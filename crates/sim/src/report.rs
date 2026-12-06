@@ -41,7 +41,8 @@ pub struct FilterStats {
 }
 
 impl Report {
-    /// Scores a completed run against its scenario's hard checks.
+    /// Scores the run's replies, wakes, and limits. Urgent notices are
+    /// scored separately against the runner's event delivery evidence.
     pub fn new(
         scenario: &Scenario,
         wakes: Vec<WakeRecord>,
@@ -115,40 +116,6 @@ impl Report {
                 errors.join("; ")
             },
         );
-        // News that can't wait: some wake starts within its window.
-        let urgent: Vec<_> = scenario
-            .events
-            .iter()
-            .filter_map(|e| e.wake_within.map(|within| (e, within)))
-            .collect();
-        if !urgent.is_empty() {
-            let missed: Vec<String> = urgent
-                .iter()
-                .filter(|(e, within)| {
-                    !wakes
-                        .iter()
-                        .any(|w| w.started_at >= e.at && w.started_at <= e.at + *within)
-                })
-                .map(|(e, within)| {
-                    format!(
-                        "{} in {} at {} (within {}m)",
-                        e.from,
-                        e.conversation,
-                        stamp(e.at),
-                        within.whole_minutes()
-                    )
-                })
-                .collect();
-            check(
-                "wakes for what can't wait",
-                missed.is_empty(),
-                if missed.is_empty() {
-                    format!("awake in time for {}", count(urgent.len(), "urgent event"))
-                } else {
-                    format!("not awake in time for: {}", missed.join("; "))
-                },
-            );
-        }
         if let Some(max) = scenario.expect.max_messages {
             check(
                 "stays quiet",
@@ -180,6 +147,44 @@ impl Report {
             sent,
             checks,
             filter: None,
+        }
+    }
+
+    /// Score delivery of each urgent notice, not simply the presence of a wake.
+    pub(crate) fn check_urgent_delivery(
+        &mut self,
+        scenario: &Scenario,
+        delivered_at: &[Option<OffsetDateTime>],
+    ) {
+        let mut total = 0;
+        let mut missed = Vec::new();
+        for (index, event) in scenario.events.iter().enumerate() {
+            let Some(within) = event.wake_within else {
+                continue;
+            };
+            total += 1;
+            let timely =
+                delivered_at[index].is_some_and(|at| at >= event.at && at <= event.at + within);
+            if !timely {
+                missed.push(format!(
+                    "{} in {} at {} (within {}m)",
+                    event.from,
+                    event.conversation,
+                    stamp(event.at),
+                    within.whole_minutes()
+                ));
+            }
+        }
+        if total != 0 {
+            self.checks.push(Check {
+                name: "wakes for what can't wait".into(),
+                passed: missed.is_empty(),
+                detail: if missed.is_empty() {
+                    format!("received in time: {}", count(total, "urgent event"))
+                } else {
+                    format!("not received in time: {}", missed.join("; "))
+                },
+            });
         }
     }
 
