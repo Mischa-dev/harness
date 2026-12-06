@@ -45,8 +45,8 @@ pub struct Event {
     /// Direct messages and mentions are addressed to the agent and wake it.
     /// Everything else waits for its next look.
     pub addressed: bool,
-    /// For news that can't wait: the agent should be awake within this
-    /// long of it arriving, whether or not it's addressed.
+    /// Time from arrival to inclusion in a wake, whether or not the urgent
+    /// notice is addressed to the agent.
     pub wake_within: Option<Duration>,
 }
 
@@ -85,7 +85,7 @@ struct FileEvent {
     conversation: String,
     from: String,
     text: String,
-    /// e.g. `30m`: the agent should be awake within this long.
+    /// e.g. `30m`: the agent should receive it within this long.
     wake_within: Option<String>,
 }
 
