@@ -1,8 +1,12 @@
 //! The agent's runtime state in SQLite (WAL), kept in its Agent OS state
-//! folder: workdays, each day's transcript, and a record of every wake.
+//! folder: workdays, each day's transcript, and a record of every wake; a
+//! full-text index of past days; and the owner's taste, from their answers
+//! to the agent's pitches.
 
 pub mod schedule;
 mod schema;
+pub mod search;
+pub mod taste;
 pub mod workday;
 pub mod workers;
 
@@ -13,6 +17,10 @@ use rusqlite::{Connection, OptionalExtension, params};
 use time::OffsetDateTime;
 
 pub use schedule::{Repeat, ScheduleBook, Scheduled};
+pub use search::{SessionHit, SessionSearch};
+pub use taste::{
+    Level, NewPitch, Pitch, Route, Standing, TasteBook, TrackRecord, Verdict, VerdictRecord,
+};
 pub use workday::{EveningReason, WorkdayPolicy};
 pub use workers::{
     LockConflict, LockPath, NewWorker, ResumeRefusal, WorkerBook, WorkerRecord, WorkerState,

@@ -95,6 +95,71 @@ pub(crate) const MIGRATIONS: &[&str] = &[
      UPDATE workers SET paths = (
          SELECT json_group_array(path) FROM path_locks WHERE worker_id = workers.id
      ) WHERE EXISTS (SELECT 1 FROM path_locks WHERE worker_id = workers.id);",
+    // 8: the agent's long memory in the state file. Every transcript
+    // message is indexed for full-text search, kept in step by triggers so
+    // the wake saver's rewrites can't leave it stale. Pitches are what the
+    // agent put in front of its owner, verdicts what the owner said, and
+    // both are searchable, so the owner's taste can be recalled by topic.
+    "CREATE VIRTUAL TABLE transcript_search USING fts5(
+         body, day_id UNINDEXED, seq UNINDEXED, role UNINDEXED,
+         tokenize = 'porter unicode61 remove_diacritics 2'
+     );
+     CREATE TRIGGER transcript_search_insert AFTER INSERT ON transcript BEGIN
+         INSERT INTO transcript_search (rowid, body, day_id, seq, role)
+         VALUES (NEW.rowid, (SELECT group_concat(CASE json_extract(b.value, '$.type')
+                     WHEN 'text' THEN json_extract(b.value, '$.text')
+                     WHEN 'tool_call' THEN json_extract(b.value, '$.name') || ' '
+                                           || json_extract(b.value, '$.arguments')
+                     WHEN 'tool_result' THEN substr(json_extract(b.value, '$.content'), 1, 4000)
+                   END, char(10))
+            FROM json_each(NEW.message, '$.content') AS b), NEW.day_id, NEW.seq,
+                 json_extract(NEW.message, '$.role'));
+     END;
+     CREATE TRIGGER transcript_search_delete AFTER DELETE ON transcript BEGIN
+         DELETE FROM transcript_search WHERE rowid = OLD.rowid;
+     END;
+     INSERT INTO transcript_search (rowid, body, day_id, seq, role)
+     SELECT rowid, (SELECT group_concat(CASE json_extract(b.value, '$.type')
+                     WHEN 'text' THEN json_extract(b.value, '$.text')
+                     WHEN 'tool_call' THEN json_extract(b.value, '$.name') || ' '
+                                           || json_extract(b.value, '$.arguments')
+                     WHEN 'tool_result' THEN substr(json_extract(b.value, '$.content'), 1, 4000)
+                   END, char(10))
+            FROM json_each(transcript.message, '$.content') AS b), day_id, seq, json_extract(message, '$.role') FROM transcript;
+
+     CREATE TABLE pitches (
+         id INTEGER PRIMARY KEY,
+         project TEXT NOT NULL,
+         route TEXT NOT NULL CHECK (route IN ('fix', 'review', 'feature', 'brief', 'idea')),
+         title TEXT NOT NULL,
+         summary TEXT NOT NULL,
+         link TEXT,
+         pitched_at INTEGER NOT NULL
+     );
+     CREATE INDEX pitches_project ON pitches(project, route);
+     CREATE TABLE verdicts (
+         id INTEGER PRIMARY KEY,
+         pitch_id INTEGER NOT NULL REFERENCES pitches(id),
+         verdict TEXT NOT NULL CHECK (verdict IN ('yes', 'maybe', 'no', 'reverted')),
+         reason TEXT,
+         evidence TEXT,
+         at INTEGER NOT NULL
+     );
+     CREATE INDEX verdicts_pitch ON verdicts(pitch_id, at);
+     CREATE INDEX verdicts_at ON verdicts(at);
+     CREATE VIRTUAL TABLE pitch_search USING fts5(
+         title, summary, reasons,
+         tokenize = 'porter unicode61 remove_diacritics 2'
+     );
+     CREATE TRIGGER pitch_search_insert AFTER INSERT ON pitches BEGIN
+         INSERT INTO pitch_search (rowid, title, summary, reasons)
+         VALUES (NEW.id, NEW.title, NEW.summary, '');
+     END;
+     CREATE TRIGGER pitch_search_verdict AFTER INSERT ON verdicts BEGIN
+         UPDATE pitch_search
+         SET reasons = reasons || char(10) || NEW.verdict || ' ' || COALESCE(NEW.reason, '')
+         WHERE rowid = NEW.pitch_id;
+     END;",
 ];
 
 pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
@@ -106,4 +171,38 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         tx.commit()?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Days saved before the index existed become searchable when it's added.
+    #[test]
+    fn the_search_index_takes_in_days_saved_before_it() {
+        let conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..7] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 7).unwrap();
+        conn.execute_batch(
+            r#"INSERT INTO days (id, started_at) VALUES (1, 0);
+               INSERT INTO transcript (day_id, seq, message) VALUES
+                 (1, 0, '{"role":"user","content":[{"type":"text","text":"the kettle is broken"}]}'),
+                 (1, 1, '{"role":"assistant","content":[{"type":"tool_call","id":"a","name":"memory_write","arguments":{"content":"teapot"}}]}');"#,
+        )
+        .unwrap();
+        migrate(&conn).unwrap();
+        let count = |word: &str| -> i64 {
+            conn.query_row(
+                "SELECT COUNT(*) FROM transcript_search WHERE transcript_search MATCH ?1",
+                [word],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(count("kettle"), 1);
+        assert_eq!(count("teapot"), 1);
+        assert_eq!(count("memory_write"), 1);
+    }
 }
