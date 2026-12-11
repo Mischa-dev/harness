@@ -34,6 +34,18 @@ impl Provider for FakeTeammate {
                 arguments,
             }));
         };
+        // Its evening: a journal entry and a handoff, so a run exercises
+        // the memory a new day starts from.
+        if is_evening(request) {
+            call(
+                "journal_write",
+                json!({"entry": format!("Evening {n}: answered what was addressed to me.")}),
+            );
+            call(
+                "memory_write",
+                json!({"file": "handoff", "content": format!("Left at evening {n}: nothing open.")}),
+            );
+        }
         for conversation in addressed_conversations(request) {
             call(
                 "message_send",
@@ -56,6 +68,15 @@ impl Provider for FakeTeammate {
             },
         })
     }
+}
+
+/// Whether the newest message is the evening turn's.
+fn is_evening(request: &ModelRequest) -> bool {
+    request.messages.last().is_some_and(|last| {
+        last.content.iter().any(|block| {
+            matches!(block, ContentBlock::Text { text } if text.starts_with("# Your evening turn"))
+        })
+    })
 }
 
 /// Conversations with a message addressed to the agent in the newest wake

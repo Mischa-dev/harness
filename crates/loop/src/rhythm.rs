@@ -3,7 +3,7 @@
 //! simulator both drive wakes through this, so the simulator tests the
 //! daemon's own rules.
 
-use harness_store::{Store, StoreError, WorkdayPolicy};
+use harness_store::{Day, EveningReason, Store, StoreError, WorkdayPolicy};
 use time::{Duration, OffsetDateTime};
 
 use crate::day::DayError;
@@ -67,16 +67,32 @@ impl Rhythm {
         self.paused.as_deref()
     }
 
-    /// Ends today before a wake at `at` if its evening is due, so the wake
-    /// starts a fresh day. Returns whether a day ended.
-    // The evening turn proper comes later; for now the day just ends.
-    pub fn close_day_if_due(&self, store: &Store, at: OffsetDateTime) -> Result<bool, StoreError> {
-        match store.current_day()? {
-            Some(day) if self.policy.evening_due(&day, at).is_some() => {
-                store.end_day(day.id, at, None)?;
-                Ok(true)
+    /// Today, if its evening turn is due before a wake at `at`, and why.
+    /// The caller runs the evening (`evening::run`), which ends the day, so
+    /// the wake starts a fresh one.
+    pub fn evening_due(
+        &self,
+        store: &Store,
+        at: OffsetDateTime,
+    ) -> Result<Option<(Day, EveningReason)>, StoreError> {
+        Ok(store
+            .current_day()?
+            .and_then(|day| self.policy.evening_due(&day, at).map(|why| (day, why))))
+    }
+
+    /// Takes in how an evening went. Only a breaker it tripped matters: the
+    /// wake that follows sets the next look. Returns the breaker, if one
+    /// tripped.
+    pub fn after_evening(&mut self, result: &Result<WakeOutcome, DayError>) -> Option<String> {
+        match result {
+            Ok(WakeOutcome {
+                end: WakeEnd::Paused { breaker },
+                ..
+            }) => {
+                self.paused = Some(breaker.clone());
+                Some(breaker.clone())
             }
-            _ => Ok(false),
+            _ => None,
         }
     }
 
@@ -182,14 +198,14 @@ mod tests {
     }
 
     #[test]
-    fn the_day_ends_at_the_quiet_hour() {
+    fn the_evening_is_due_at_the_quiet_hour() {
         let store = Store::open_in_memory().unwrap();
         let rhythm = Rhythm::new(WorkdayPolicy::default(), NOW);
         store.start_day(NOW).unwrap();
-        assert!(!rhythm.close_day_if_due(&store, NOW).unwrap());
+        assert!(rhythm.evening_due(&store, NOW).unwrap().is_none());
         // The default quiet hour is 02:00 UTC.
         let next_night = datetime!(2026-01-06 02:00 UTC);
-        assert!(rhythm.close_day_if_due(&store, next_night).unwrap());
-        assert!(store.current_day().unwrap().is_none());
+        let (_, why) = rhythm.evening_due(&store, next_night).unwrap().unwrap();
+        assert_eq!(why, EveningReason::QuietHour);
     }
 }
