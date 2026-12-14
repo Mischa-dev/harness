@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Personal assistant</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #212e2e;
+      background: #faf9f6;
+      font:
+        15px/1.55 system-ui,
+        sans-serif;
+    }
+    button,
+    input,
+    textarea {
+      font: inherit;
+      color: inherit;
+    }
+    button {
+      cursor: pointer;
+      border: 1px solid #d6dcd9;
+      border-radius: 9px;
+      background: white;
+      padding: 7px 12px;
+      margin: 3px;
+    }
+    button:hover {
+      background: #edf2ef;
+    }
+    button.primary,
+    nav button.sel {
+      background: #175849;
+      color: white;
+      border-color: #175849;
+    }
+    input,
+    textarea {
+      padding: 10px;
+      border: 1px solid #cad4ce;
+      border-radius: 8px;
+      min-width: 0;
+    }
+    #login {
+      width: min(400px, 90%);
+      margin: 20vh auto;
+    }
+    h1 {
+      font: 500 32px Georgia;
+      margin: 0 0 18px;
+    }
+    h2 {
+      font-size: 17px;
+      margin: 8px 0;
+    }
+    #app:not([hidden]) {
+      display: grid;
+      grid-template-columns: 235px 1fr;
+      height: 100dvh;
+    }
+    nav {
+      padding: 25px 14px;
+      background: #edf0eb;
+      border-right: 1px solid #dce2dc;
+    }
+    nav strong {
+      display: block;
+      font-size: 19px;
+      margin: 0 8px 25px;
+    }
+    nav button {
+      display: block;
+      text-align: left;
+      border: none;
+      background: none;
+      width: 100%;
+      margin: 4px 0;
+      padding: 10px 14px;
+    }
+    main {
+      overflow: auto;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    article,
+    footer {
+      width: min(92%, 780px);
+      margin: 0 auto;
+    }
+    article {
+      padding: 36px 0;
+      flex: 1;
+    }
+    footer {
+      position: sticky;
+      bottom: 0;
+      padding: 12px 0;
+      background: #faf9f6;
+    }
+    textarea {
+      width: 100%;
+      resize: vertical;
+    }
+    section {
+      margin: 12px 0;
+      padding: 15px 19px;
+      border-radius: 13px;
+      background: white;
+      border: 1px solid #dfe4df;
+      overflow-wrap: anywhere;
+    }
+    pre {
+      font: inherit;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      margin: 6px 0;
+    }
+    .user {
+      background: #e6f1eb;
+      margin-left: 12%;
+    }
+    small {
+      color: #566863;
+    }
+    #notice {
+      white-space: pre-wrap;
+      max-height: 25vh;
+      overflow: auto;
+      color: #804b1a;
+    }
+    #actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    input[type='file'] {
+      max-width: 60%;
+      border: 0;
+    }
+    details {
+      margin: 12px 0;
+    }
+    summary {
+      cursor: pointer;
+    }
+    @media (max-width: 700px) {
+      #app:not([hidden]) {
+        display: flex;
+        flex-direction: column;
+      }
+      nav {
+        display: flex;
+        overflow: auto;
+        padding: 6px;
+        flex: none;
+      }
+      nav button {
+        white-space: nowrap;
+      }
+      nav strong {
+        display: none;
+      }
+      main {
+        flex: 1;
+      }
+      article {
+        padding-top: 16px;
+      }
+    }
+  </style>
+  <form id="login">
+    <h1>Personal assistant</h1>
+    <p>Enter your private profile key.</p>
+    <input id="key" type="password" required autocomplete="current-password" /><button class="primary">
+      Open
+    </button>
+    <p id="error"></p>
+  </form>
+  <div id="app" hidden>
+    <nav></nav>
+    <main>
+      <article></article>
+      <footer>
+        <div id="notice"></div>
+        <form id="compose">
+          <textarea placeholder="Send a message or type /help" rows="2" aria-label="Message"></textarea>
+          <div id="actions">
+            <input type="file" multiple aria-label="Attachments" /><button class="primary">Send</button>
+          </div>
+        </form>
+      </footer>
+    </main>
+  </div>
+  <script>
+    const $ = (s) => document.querySelector(s),
+      esc = (v) =>
+        String(v ?? '')
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;')
+          .replaceAll('"', '&quot;')
+    let key = '',
+      tab = 'Chat',
+      last = '',
+      busy = false
+    const btn = (label, op, id = '', primary = false) =>
+      '<button class="' +
+      (primary ? 'primary' : '') +
+      '" data-op="' +
+      op +
+      '" data-id="' +
+      esc(id) +
+      '">' +
+      esc(label) +
+      '</button>'
+    async function api(path, data) {
+      const res = await fetch('/' + path, {
+        headers: { authorization: 'Bearer ' + key },
+        method: data ? 'POST' : 'GET',
+        body: data ? JSON.stringify(data) : undefined,
+      })
+      if (path === 'download' && res.ok) return res.blob()
+      const value = await res.json()
+      if (!res.ok) throw Error(value.error || 'Failed')
+      return value
+    }
+    const date = (t) => new Date(t).toLocaleString()
+    const box = (head, body, actions = '') =>
+      '<section><small>' + esc(head) + '</small><pre>' + esc(body) + '</pre>' + actions + '</section>'
+    async function refresh() {
+      const d = await api('state'),
+        pending = d.jobs.filter((j) => j.status === 'approval')
+      $('#login').hidden = true
+      $('#app').hidden = false
+      const nav =
+        '<strong>' +
+        esc(d.name) +
+        '</strong>' +
+        ['Chat', 'Review', 'Activity', 'Memory', 'Files', 'Usage']
+          .map((t) =>
+            btn(
+              t + (t === 'Review' && pending.length ? ' · ' + pending.length : ''),
+              'tab',
+              t,
+              tab === t,
+            ),
+          )
+          .join('') +
+        btn('Sign out', 'exit')
+      if ($('nav').innerHTML !== nav) $('nav').innerHTML = nav
+      $('#compose').hidden = tab !== 'Chat'
+      let body = ''
+      if (tab === 'Chat') {
+        body =
+          d.history
+            .map(
+              (m) =>
+                '<section class="' +
+                m.role +
+                '"><small>' +
+                esc(m.role === 'user' ? 'You' : d.name) +
+                ' · ' +
+                date(m.stamp) +
+                '</small><pre>' +
+                esc(m.body) +
+                '</pre></section>',
+            )
+            .join('') ||
+          '<p>Ask about a project, attach a file, or give me something to follow up on.</p>'
+        if (d.streaming) body += box(d.name, d.streaming)
+      }
+      if (tab === 'Review')
+        body =
+          pending
+            .map((j) =>
+              box(
+                j.id + ' · ' + date(j.stamp),
+                JSON.stringify(JSON.parse(j.body), null, 2),
+                btn('Approve once', 'approve', j.id, true) + btn('Decline', 'decline', j.id),
+              ),
+            )
+            .join('') || 'Nothing awaiting approval.'
+      if (tab === 'Activity')
+        body =
+          d.jobs
+            .map((j) =>
+              box(
+                j.kind + ' · ' + j.status + ' · ' + j.id + ' · ' + date(j.due),
+                JSON.stringify(JSON.parse(j.body), null, 2) + (j.result ? '\n' + j.result : ''),
+                ['queued', 'running', 'approval'].includes(j.status)
+                  ? btn('Cancel', 'cancel', j.id)
+                  : j.kind === 'action' || !j.result
+                    ? ''
+                    : ['useful', 'later', 'irrelevant'].map((t) => btn(t, 'rate:' + t, j.id)).join(''),
+              ),
+            )
+            .join('') +
+          '<h2>Recent events</h2>' +
+          d.events.map((e) => box(date(e.stamp) + ' · ' + e.job, e.label)).join('')
+      if (tab === 'Memory')
+        body =
+          d.notes
+            .map((n) =>
+              box(
+                n.kind + ' · ' + date(n.stamp) + ' · ' + n.source,
+                n.name + '\n' + n.value,
+                btn('Forget', 'forget', n.name),
+              ),
+            )
+            .join('') +
+          '<h2>Skill history</h2>' +
+          d.versions
+            .map((n) => box(n.name + ' · ' + date(n.stamp), n.value, btn('Restore', 'restore', n.id)))
+            .join('')
+      if (tab === 'Files')
+        body =
+          (await api('files', {}))
+            .map((id) => box('Private', id, btn('Download', 'download', id)))
+            .join('') || 'Files you attach or create will appear here.'
+      if (tab === 'Usage')
+        body =
+          d.usage
+            .map((u) =>
+              box(
+                u.d + ' UTC · ' + u.lane,
+                u.calls +
+                  ' calls · ' +
+                  u.tokens +
+                  ' reported tokens · $' +
+                  u.cost.toFixed(4) +
+                  ' estimated',
+              ),
+            )
+            .join('') +
+          box('Configured connections', [...d.servers, ...d.projects].join(', ') || 'None') +
+          '<small>Estimates depend on provider reports. A zero estimate can mean pricing is unavailable.</small>'
+      const html =
+        '<h1>' +
+        esc(tab === 'Chat' ? d.name : tab) +
+        '</h1>' +
+        d.active.map((id) => btn('Stop ' + id, 'stop', id)).join('') +
+        body
+      if (html !== last) {
+        const m = $('main'),
+          bottom = m.scrollHeight - m.clientHeight - m.scrollTop < 140 || !last
+        $('article').innerHTML = html
+        last = html
+        if (bottom && tab === 'Chat') m.scrollTop = m.scrollHeight
+      }
+    }
+    const notice = (t) => ($('#notice').textContent = t)
+    $('#login').onsubmit = async (e) => {
+      e.preventDefault()
+      key = $('#key').value
+      try {
+        await refresh()
+        $('#key').value = ''
+      } catch (e) {
+        $('#error').textContent = e.message
+        key = ''
+      }
+    }
+    $('#app').onclick = async (e) => {
+      const { op, id } = e.target.dataset
+      if (!op) return
+      try {
+        if (op === 'tab') {
+          tab = id
+          last = ''
+          notice('')
+        } else if (op === 'exit') return location.reload()
+        else if (op === 'download') {
+          const a = document.createElement('a')
+          a.href = URL.createObjectURL(await api('download', { id }))
+          a.download = id.slice(14)
+          a.click()
+          setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+        } else if (op === 'forget') await api(op, { name: id })
+        else if (op === 'restore' || op === 'stop') await api(op, { id })
+        else if (op.startsWith('rate:'))
+          await api('feedback', {
+            id,
+            rating: op.slice(5),
+            reason: prompt('What should change next time?') || '',
+          })
+        else await api('decision', { id, choice: op })
+        await refresh()
+      } catch (e) {
+        notice(e.message)
+      }
+    }
+    $('textarea').onkeydown = (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault()
+        $('#compose').requestSubmit()
+      }
+    }
+    $('#compose').onsubmit = async (e) => {
+      e.preventDefault()
+      if (busy) return
+      busy = true
+      const text = $('textarea').value,
+        files = []
+      try {
+        notice('Working…')
+        for (const file of $('input[type=file]').files) {
+          if (files.length === 4 || file.size > 5000000) throw Error('Up to four files, 5 MB each.')
+          const bytes = await new Promise((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onload = () => resolve(reader.result.split(',')[1])
+            reader.onerror = reject
+            reader.readAsDataURL(file)
+          })
+          files.push((await api('file', { name: file.name, bytes })).id)
+        }
+        const d = await api('chat', { text, files })
+        if ($('textarea').value === text) $('#compose').reset()
+        notice(text.startsWith('/') ? d.result : '')
+        await refresh()
+      } catch (e) {
+        notice(e.message)
+      } finally {
+        busy = false
+      }
+    }
+    setInterval(() => {
+      if (key && !$('#app').hidden) refresh().catch((e) => notice(e.message))
+    }, 1500)
+  </script>
+</html>
