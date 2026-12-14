@@ -1,0 +1,15 @@
+[
+  {
+    "id": "me",
+    "name": "Assistant",
+    "accessEnv": "CODEX_TEST_DASHBOARD_KEY",
+    "provider": "codex",
+    "model": "CHOOSE_RESPONSES_MODEL",
+    "baseUrl": "http://127.0.0.1:8080/v1",
+    "timezone": "America/Denver",
+    "chatCalls": 80,
+    "backgroundCalls": 8,
+    "capabilities": { "input": ["text"], "maxTokens": 1800 },
+    "servers": {}
+  }
+]
