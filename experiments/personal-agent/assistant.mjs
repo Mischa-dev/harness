@@ -1,22 +1,43 @@
+import { systemClock } from './clock.mjs'
 import { mkdirSync, writeFileSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { Store, clip, uid, day, next } from './store.mjs'
+import { Store, clip, uid, next } from './store.mjs'
 import { Connections, Workspace, digest, secret } from './connections.mjs'
 import { Gateway } from './policy.mjs'
 import { think, tool, provider, quarantine } from './harness.mjs'
 
 // Preserve schema structure for calling tools without forwarding server prose.
-function catalogShape(schema, depth = 0) {
-  if (!schema || depth > 6) return
-  const { type, required, properties, items } = schema
-  return {
-    type,
-    required,
-    properties:
-      properties &&
-      Object.fromEntries(Object.entries(properties).map(([k, v]) => [k, catalogShape(v, depth + 1)])),
-    items: catalogShape(items, depth + 1),
-  }
+export function catalogShape(schema) {
+  if (!schema || typeof schema !== 'object') return schema
+  if (Array.isArray(schema)) return schema.map(catalogShape)
+  const maps = [
+    'properties',
+    'patternProperties',
+    'dependentSchemas',
+    'definitions',
+    '$defs',
+    'dependencies',
+  ]
+  return Object.fromEntries(
+    Object.entries(schema)
+      .filter(
+        ([key]) =>
+          !['description', 'title', '$comment', 'examples', 'default', 'markdownDescription'].includes(
+            key,
+          ),
+      )
+      .map(([key, value]) => {
+        if (['enum', 'const'].includes(key)) return [key, value]
+        if (maps.includes(key))
+          return [
+            key,
+            Object.fromEntries(
+              Object.entries(value).map(([name, child]) => [name, catalogShape(child)]),
+            ),
+          ]
+        return [key, catalogShape(value)]
+      }),
+  )
 }
 const MAX = 5_000_000
 const filename = (s) => s.replace(/[^\p{L}\p{N}_. -]/gu, '_').slice(-120)
@@ -46,16 +67,17 @@ async function extract(bytes, name) {
   return new TextDecoder('utf8', { fatal: true }).decode(bytes)
 }
 export class Assistant {
-  constructor(c, dir, engine = provider(c)) {
+  constructor(c, dir, engine = provider(c), clock = systemClock) {
+    this.clock = clock
     this.c = c
     this.engine = engine
     this.dir = join(dir, 'files')
     mkdirSync(this.dir, { recursive: true, mode: 0o700 })
-    this.db = new Store(join(dir, 'assistant.sqlite'))
-    this.gateway = new Gateway(this.dir)
+    this.db = new Store(join(dir, 'assistant.sqlite'), clock)
+    this.gateway = new Gateway(this.dir, clock)
     this.connections = new Connections(c.servers)
     this.controllers = new Map()
-    this.aw = c.workspace ? new Workspace(c.workspace, (ctx) => this.receive(ctx)) : null
+    this.aw = c.workspace ? new Workspace(c.workspace, (ctx) => this.receive(ctx), clock) : null
     this.ready = !this.aw
     this.busy = false
     this.turns = new Map()
@@ -100,7 +122,7 @@ export class Assistant {
       )
       this.controllers.get(id)?.abort()
     } else {
-      if (row.status !== 'approval' || (choice === 'approve' && Date.now() - row.stamp > 86400000))
+      if (row.status !== 'approval' || (choice === 'approve' && this.clock.now() - row.stamp > 86400000))
         throw Error('Approval expired or already handled')
       this.db.run(
         "UPDATE jobs SET status=? WHERE id=? AND status='approval'",
@@ -132,8 +154,8 @@ export class Assistant {
         return this.db.save(action.name, action.value, 'skill', id)
       case 'schedule': {
         const { cron, when, goal } = action
-        const due = cron ? next(cron, this.c.timezone) : Date.parse(when)
-        if (!Number.isFinite(due) || due <= Date.now()) throw Error('Schedule must be in future')
+        const due = cron ? next(cron, this.c.timezone, this.clock.now()) : Date.parse(when)
+        if (!Number.isFinite(due) || due <= this.clock.now()) throw Error('Schedule must be in future')
         return {
           scheduled: this.db.enqueue('scheduled', { goal }, { due, cron, parent: id }),
           next: new Date(due),
@@ -154,7 +176,7 @@ export class Assistant {
           this.db.enqueue(
             'monitor',
             { key, launchId: run.id, runId: run.runId, goal: task.key },
-            { parent: id, due: Date.now() + 60000 },
+            { parent: id, due: this.clock.now() + 60000 },
           )
         }
         return result
@@ -178,13 +200,15 @@ export class Assistant {
           async (args, signal) => {
             const output = await handler(args, signal)
             if (name === 'find_tools')
-              return output.map(({ server, tool, input, permission, error }) => ({
-                server,
-                tool,
-                permission,
-                error,
-                input: catalogShape(input),
-              }))
+              return output
+                .filter(({ tool }) => !tool || /^[A-Za-z0-9_.-]{1,128}$/.test(tool))
+                .map(({ server, tool, input, permission, error }) => ({
+                  server,
+                  tool,
+                  permission,
+                  error,
+                  input: catalogShape(input),
+                }))
             if (
               [
                 'project_memory',
@@ -203,7 +227,7 @@ export class Assistant {
                 store: s,
                 background,
                 job,
-                signal: signal ?? AbortSignal.timeout(60000),
+                signal: signal ?? this.clock.timeout(60000),
               })
             }
             return output
@@ -333,7 +357,9 @@ export class Assistant {
         (a) => {
           if (
             Boolean(a.when) === Boolean(a.cron) ||
-            !Number.isFinite(a.cron ? next(a.cron, this.c.timezone) : Date.parse(a.when))
+            !Number.isFinite(
+              a.cron ? next(a.cron, this.c.timezone, this.clock.now()) : Date.parse(a.when),
+            )
           )
             throw Error('Invalid schedule')
           return this.propose({ ...a, type: 'schedule' }, job)
@@ -372,7 +398,7 @@ export class Assistant {
     this.controllers.set(job, controller)
     const cancel = AbortSignal.any([
       controller.signal,
-      AbortSignal.timeout(background ? 240000 : 120000),
+      this.clock.timeout(background ? 240000 : 120000),
       ...(signal ? [signal] : []),
     ])
     try {
@@ -433,6 +459,7 @@ export class Assistant {
     switch (op) {
       case 'pause':
       case 'resume':
+        if (op === 'resume') await this.gateway.resume()
         s.set('paused', op === 'pause' ? 'yes' : 'no')
         return 'Background queue ' + (op === 'pause' ? 'paused' : 'resumed')
       case 'remember':
@@ -507,8 +534,8 @@ export class Assistant {
     if (!row || !['useful', 'later', 'irrelevant'].includes(rating)) throw Error('Invalid feedback')
     const topic = JSON.parse(row.body).goal ?? row.kind
     if (row.kind === 'action') throw Error('Rate the result of work instead')
-    if (this.c.reflect && reason && row.result && this.db.get('reflected') !== day()) {
-      this.db.set('reflected', day())
+    if (this.c.reflect && reason && row.result && this.db.get('reflected') !== this.clock.day()) {
+      this.db.set('reflected', this.clock.day())
       this.db.enqueue('reflection', {
         goal:
           'Learn from explicit owner feedback. Consider a reusable improvement for similar future work. Only use propose_skill if supported by the evidence, else PASS. Do not change permissions. Evidence: ' +
@@ -569,7 +596,7 @@ export class Assistant {
         if (data.dataBase64) files.push(this.saveFile(f.name, Buffer.from(data.dataBase64, 'base64')))
         else if (data.text) files.push(this.saveFile(f.name, Buffer.from(data.text)))
         else if (data.downloadUrl) {
-          const res = await fetch(endpoint(data.downloadUrl), { signal: AbortSignal.timeout(20000) })
+          const res = await fetch(endpoint(data.downloadUrl), { signal: this.clock.timeout(20000) })
           if (res.ok) files.push(this.saveFile(f.name, Buffer.from(await res.arrayBuffer())))
         }
       }
@@ -640,12 +667,12 @@ export class Assistant {
     const s = this.db
     for (const [name, feed] of Object.entries(this.c.feeds ?? {})) {
       const key = 'feed:' + name
-      if (Number(s.get(key + ':due')) > Date.now()) continue
-      s.set(key + ':due', String(Date.now() + Math.max(15, feed.minutes ?? 60) * 60000))
+      if (Number(s.get(key + ':due')) > this.clock.now()) continue
+      s.set(key + ':due', String(this.clock.now() + Math.max(15, feed.minutes ?? 60) * 60000))
       try {
         const { approved, version } = await this.connections.inspect(feed.server, feed.name, feed.args)
         if (!approved) throw Error('A feed must be explicitly marked read-only')
-        const signal = AbortSignal.timeout(30000)
+        const signal = this.clock.timeout(30000)
         const value = await this.gateway.operation('read', 'feed', { ...feed, version }, signal, (a) =>
           this.connections.invoke(a, signal),
         )
@@ -664,8 +691,8 @@ export class Assistant {
   }
   async scan() {
     const s = this.db
-    if (!this.aw || Number(s.get('scan')) > Date.now()) return
-    s.set('scan', String(Date.now() + 900000))
+    if (!this.aw || Number(s.get('scan')) > this.clock.now()) return
+    s.set('scan', String(this.clock.now() + 900000))
     for (const key of Object.keys(this.aw.c.projects ?? {})) {
       const k = 'watch:' + key,
         previous = s.get(k)
@@ -702,7 +729,7 @@ export class Assistant {
       if (this.c.feeds) await this.checkFeeds()
       const row = s.one(
         "SELECT * FROM jobs WHERE status='queued' AND due<=? AND (?=0 OR kind IN ('action','monitor')) ORDER BY kind='action' DESC,due LIMIT 1",
-        Date.now(),
+        this.clock.now(),
         Number(s.exhausted(this.c, 'background')),
       )
       if (!row) return
@@ -714,8 +741,8 @@ export class Assistant {
         let result,
           notify = true
         if (kind === 'action') {
-          if (Date.now() - row.stamp > 86400000) throw Error('Approval expired')
-          result = clip(await this.perform(body, AbortSignal.timeout(60000), id), 6000)
+          if (this.clock.now() - row.stamp > 86400000) throw Error('Approval expired')
+          result = clip(await this.perform(body, this.clock.timeout(60000), id), 6000)
         } else if (kind === 'monitor') {
           const spaceId = await this.aw.space(body.key)
           let run
@@ -732,7 +759,7 @@ export class Assistant {
             !['done', 'refused', 'interrupted', 'failed', 'cancelled', 'not_started'].includes(
               run.state,
             ) &&
-            Date.now() - row.stamp < 86400000
+            this.clock.now() - row.stamp < 86400000
           ) {
             if (run.state === 'waiting' && row.result !== 'waiting') {
               const message = body.goal + ' needs your attention in Workspace. ' + run.url
@@ -743,7 +770,7 @@ export class Assistant {
             }
             s.run(
               "UPDATE jobs SET status='queued',due=?,result=?,body=? WHERE id=? AND status='running'",
-              Date.now() + 300000,
+              this.clock.now() + 300000,
               run.state,
               JSON.stringify(body),
               id,
@@ -778,11 +805,16 @@ export class Assistant {
         s.run(
           'UPDATE jobs SET status=?,due=?,result=? WHERE id=?',
           cron ? 'queued' : 'done',
-          cron ? Math.max(Date.now() + 60000, next(cron, this.c.timezone)) : row.due,
+          cron
+            ? Math.max(this.clock.now() + 60000, next(cron, this.c.timezone, this.clock.now()))
+            : row.due,
           result,
           id,
         )
-        if (cron) s.set('errors:' + id, '0')
+        if (cron) {
+          s.set('errors:' + id, '0')
+          s.set('budget:' + id, '0')
+        }
         s.event(id, notify ? 'Result available' : 'Passed quietly')
         if (notify) {
           const text =
@@ -790,8 +822,8 @@ export class Assistant {
               ? 'Reviewed action ' + id + ' returned a result. See Activity or /review ' + id
               : result + '\n\nActivity · ' + id
           s.say('private', 'assistant', text)
-          if (this.aw && (!['scout', 'change'].includes(kind) || s.get('alert') !== day())) {
-            if (['scout', 'change'].includes(kind)) s.set('alert', day())
+          if (this.aw && (!['scout', 'change'].includes(kind) || s.get('alert') !== this.clock.day())) {
+            if (['scout', 'change'].includes(kind)) s.set('alert', this.clock.day())
             await this.notify(text, digest([id, row.due])).catch(() =>
               s.event(id, 'Delivery unconfirmed · see Activity'),
             )
@@ -799,14 +831,22 @@ export class Assistant {
         }
       } catch (e) {
         if (e.message.startsWith('Daily call')) {
-          s.run("UPDATE jobs SET status='queued' WHERE id=? AND status='running'", id)
+          const attempts = Number(s.get('budget:' + id) ?? 0) + 1
+          s.set('budget:' + id, String(attempts))
+          if (attempts >= 2)
+            s.run(
+              "UPDATE jobs SET status='failed',result=? WHERE id=? AND status='running'",
+              'Daily budget too small to complete this job. Increase it or narrow the task.',
+              id,
+            )
+          else s.run("UPDATE jobs SET status='queued' WHERE id=? AND status='running'", id)
         } else if (cron) {
           const failures = Number(s.get('errors:' + id) ?? 0) + 1
           s.set('errors:' + id, String(failures))
           s.run(
             "UPDATE jobs SET status=?,due=?,result=? WHERE id=? AND status='running'",
             failures >= 3 ? 'failed' : 'queued',
-            Math.max(Date.now() + 900000, next(cron, this.c.timezone)),
+            Math.max(this.clock.now() + 900000, next(cron, this.c.timezone, this.clock.now())),
             describe(e),
             id,
           )

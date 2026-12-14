@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { Assistant } from './assistant.mjs'
 import { secret } from './connections.mjs'
-import { day, uid } from './store.mjs'
+import { uid } from './store.mjs'
 
 export function snapshot(a) {
   const s = a.db
@@ -18,7 +18,7 @@ export function snapshot(a) {
     events: s.all('SELECT * FROM events ORDER BY id DESC LIMIT 80'),
     notes: s.all('SELECT * FROM notes ORDER BY stamp DESC'),
     versions: s.all('SELECT * FROM revisions ORDER BY stamp DESC LIMIT 100'),
-    usage: s.all('SELECT * FROM usage WHERE d=?', day()),
+    usage: s.all('SELECT * FROM usage WHERE d=?', s.clock.day()),
     active: [...a.controllers.keys()],
     streaming: [...a.partial.values()].join('\n'),
   }
@@ -117,6 +117,10 @@ async function main() {
   process.umask(0o077)
   const file = resolve(process.argv[2] ?? 'profiles.json')
   if (!existsSync(file)) {
+    const [{ provider, model, baseUrl }] = JSON.parse(
+      readFileSync(new URL('./profiles.example.json', import.meta.url), 'utf8'),
+    )
+    const defaults = { provider, model, baseUrl }
     writeFileSync(
       file,
       JSON.stringify(
@@ -124,9 +128,7 @@ async function main() {
           {
             id: 'me',
             name: 'Assistant',
-            provider: 'openai',
-            model: 'gpt-4.1-mini',
-            baseUrl: 'http://127.0.0.1:8080/v1',
+            ...defaults,
             access: randomBytes(32).toString('hex'),
             timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             servers: {},

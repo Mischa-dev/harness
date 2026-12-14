@@ -66,9 +66,14 @@ test('Pi streams Chat Completions, executes tools and sees the result before ans
     }
     res.end('data: [DONE]\n\n')
   })
-  process.env.TEST_MODEL_KEY = 'unused'
   const a = new Assistant(
-    { name: 'test', model: 'local', provider: 'compatible', baseUrl: url, keyEnv: 'TEST_MODEL_KEY' },
+    {
+      name: 'test',
+      model: 'local',
+      provider: 'compatible',
+      baseUrl: url,
+      capabilities: { input: ['text', 'image'], contextWindow: 32000 },
+    },
     dir(),
   )
   assert.equal(

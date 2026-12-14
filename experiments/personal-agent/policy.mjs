@@ -1,3 +1,4 @@
+import { systemClock } from './clock.mjs'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
@@ -6,7 +7,8 @@ const binary = fileURLToPath(new URL('../../target/debug/personal-policy', impor
 
 // A single executor per profile preserves the Rust circuit breaker between turns.
 export class Gateway {
-  constructor(dir) {
+  constructor(dir, clock = systemClock) {
+    this.clock = clock
     this.dir = dir
     this.pending = []
   }
@@ -39,7 +41,7 @@ export class Gateway {
     signal?.throwIfAborted()
     if (!this.process) this.start()
     if (this.failed) throw Error('Policy executor unavailable')
-    const line = JSON.stringify({ grant, name, parameters, args })
+    const line = JSON.stringify({ grant, name, parameters, args, now: this.clock.now() })
     const p = this.process
     for (const handle of [p, p.stdin, p.stdout]) handle.ref()
     const payload = await new Promise((resolve, reject) => {
@@ -48,6 +50,9 @@ export class Gateway {
     })
     signal?.throwIfAborted()
     return handler(payload, signal)
+  }
+  resume() {
+    return this.dispatch('owner', 'resume', {}, {}, undefined, () => {})
   }
   operation(grant, name, data, signal, handler) {
     return this.dispatch(

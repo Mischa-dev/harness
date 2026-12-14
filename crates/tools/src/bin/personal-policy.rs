@@ -1,7 +1,7 @@
 //! Private line protocol with the personal assistant host. Only the host
 //! supplies tool schemas, scope and grant class. The model supplies arguments.
 use async_trait::async_trait;
-use harness_core::SystemClock;
+use harness_core::FakeClock;
 use harness_providers::{ToolCall, ToolSpec};
 use harness_tools::{
     Effect, ExecOutcome, Policy, PolicyExecutor, Tool, ToolContext, ToolError, ToolOutput,
@@ -19,6 +19,7 @@ struct Request {
     parameters: Value,
     args: Value,
     grant: String,
+    now: i64,
 }
 
 struct Dispatch {
@@ -76,8 +77,15 @@ impl Tool for Dispatch {
     }
 }
 
-async fn dispatch(executor: &mut PolicyExecutor, line: &str) -> Option<String> {
+async fn dispatch(executor: &mut PolicyExecutor, clock: &FakeClock, line: &str) -> Option<String> {
     let req: Request = serde_json::from_str(line).ok()?;
+    clock.set(
+        time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(req.now) * 1_000_000).ok()?,
+    );
+    if req.grant == "owner" && req.name == "resume" {
+        executor.resume();
+        return Some("{}".into());
+    }
     let call = ToolCall {
         id: String::new(),
         name: req.name.clone(),
@@ -98,12 +106,14 @@ async fn dispatch(executor: &mut PolicyExecutor, line: &str) -> Option<String> {
 }
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> io::Result<()> {
+    // Mirror the trusted host clock so replay and live operation share deadlines.
+    let clock = Arc::new(FakeClock::at_default_start());
     let mut exec = PolicyExecutor::new(
         Policy::conservative(std::env::current_dir()?),
-        Arc::new(SystemClock),
+        clock.clone(),
     );
     for line in io::stdin().lock().lines() {
-        let result = dispatch(&mut exec, &line?).await;
+        let result = dispatch(&mut exec, &clock, &line?).await;
         writeln!(io::stdout(), "{}", result.as_deref().unwrap_or("null"))?;
     }
     Ok(())

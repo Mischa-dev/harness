@@ -213,3 +213,66 @@ test('modern MCP schemas and expired sessions', async () => {
   await c.open('example')
   assert.equal(count, 2)
 })
+
+test('one profile clock controls the Rust breaker, cron, approval expiry and daily usage', async () => {
+  const { Clock } = await import('../clock.mjs')
+  let now = Date.parse('2030-01-01T12:00:00Z')
+  const a = new Assistant(
+    { timezone: 'UTC', backgroundCalls: 1 },
+    mkdtempSync('/tmp/profile-'),
+    {},
+    new Clock(() => now),
+  )
+  const send = () => a.gateway.operation('owner', 'notify', {}, undefined, () => true)
+  for (let i = 0; i < 30; i++) assert.ok(await send())
+  await assert.rejects(send(), /Blocked/)
+  now += 3600001
+  await assert.rejects(send(), /Blocked/)
+  await a.chat('/resume')
+  assert.ok(await send())
+  const { id } = a.propose({ type: 'schedule', goal: 'later', cron: '0 14 * * *' }, 'parent')
+  a.decide(id, 'approve')
+  await a.tick()
+  assert.equal(
+    a.db.one("select due from jobs where kind='scheduled'").due,
+    Date.parse('2030-01-01T14:00:00Z'),
+  )
+  const stale = a.propose({ type: 'skill', name: 'test', value: 'example' }, 'q')
+  a.db.reserve('background', 1)
+  assert.ok(a.db.exhausted(a.c, 'background'))
+  now += 86400001
+  assert.throws(() => a.decide(stale.id, 'approve'), /expired/)
+  assert.ok(!a.db.exhausted(a.c, 'background'))
+})
+test('MCP schema exposes constraints and strips annotations without losing named fields', async () => {
+  const { catalogShape } = await import('../assistant.mjs')
+  const schema = {
+    $defs: { option: { enum: ['one', 'two'] } },
+    properties: { title: { oneOf: [{ const: 'x' }, { $ref: '#/$defs/option' }] } },
+  }
+  assert.deepEqual(catalogShape({ ...schema, description: 'external prose' }), schema)
+})
+test('compatible provider accepts model-specific capabilities', async () => {
+  const { provider } = await import('../harness.mjs')
+  const { model } = provider({
+    provider: 'compatible',
+    model: 'test',
+    baseUrl: 'http://localhost:8000',
+    capabilities: { input: ['text'], reasoning: true, maxTokens: 777, contextWindow: 16000 },
+  })
+  assert.equal(model.reasoning, true)
+  assert.equal(model.maxTokens, 777)
+  assert.equal(model.contextWindow, 16000)
+  assert.deepEqual(model.input, ['text'])
+})
+test('a job that repeatedly consumes its entire budget stops retrying', async () => {
+  const a = bot()
+  const id = a.db.enqueue('research', { goal: 'test' })
+  a.run = async () => {
+    throw Error('Daily call budget reached')
+  }
+  await a.tick()
+  assert.equal(a.db.job(id).status, 'queued')
+  await a.tick()
+  assert.equal(a.db.job(id).status, 'failed')
+})

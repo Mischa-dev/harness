@@ -1,15 +1,16 @@
+import { systemClock } from './clock.mjs'
 // Optional personal Google MCP server. Each profile runs a separate process.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { pathToFileURL } from 'node:url'
 
-export function google(env, request = fetch) {
+export function google(env, request = fetch, clock = systemClock) {
   const server = new McpServer({ name: 'mail-calendar', version: '1.0.0' })
   let token = env.ACCESS_TOKEN,
     expires = token ? Infinity : 0
   async function api(path, body) {
-    if (Date.now() > expires) {
+    if (clock.now() > expires) {
       if (!env.REFRESH_TOKEN || !env.CLIENT_ID || !env.CLIENT_SECRET)
         throw Error('Google connection required')
       const res = await request('https://oauth2.googleapis.com/token', {
@@ -20,19 +21,19 @@ export function google(env, request = fetch) {
           client_secret: env.CLIENT_SECRET,
           client_id: env.CLIENT_ID,
         }),
-        signal: AbortSignal.timeout(10000),
+        signal: clock.timeout(10000),
       })
       if (!res.ok) throw Error('Reconnect Google account')
       const data = await res.json()
       token = data.access_token
-      expires = Date.now() + (data.expires_in - 60) * 1000
+      expires = clock.now() + (data.expires_in - 60) * 1000
     }
     const res = await request('https://www.googleapis.com/' + path, {
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       method: body ? 'POST' : 'GET',
       body: body ? JSON.stringify(body) : undefined,
       redirect: 'error',
-      signal: AbortSignal.timeout(15000),
+      signal: clock.timeout(15000),
     })
     if (!res.ok) throw Error('Google returned ' + res.status)
     return res.json()

@@ -82,3 +82,9 @@ Add one profile object per person with a unique stable ID, independent random ac
 The service uses [Pi](https://github.com/earendil-works/pi), the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) and the Apache-licensed Agent Workspace runner in `sdk/`. Agent Workspace copyright 2026 the Agent Workspace authors. See [SDK license](sdk/LICENSE).
 
 The [Hermes scheduler](https://github.com/NousResearch/hermes-agent/blob/main/cron/scheduler.py), [delegation](https://github.com/NousResearch/hermes-agent/blob/main/tools/delegate_task_tool.py) and [skill ledger](https://github.com/NousResearch/hermes-agent/blob/main/tools/skill_ledger.py) informed the design. Hermes is not a runtime dependency. Tests use local protocol endpoints and controlled API responses. Live service behavior depends on the configured accounts and model.
+
+### Compatible models
+
+For a Chat Completions proxy use `"provider": "compatible"`, the proxy's model ID and a `capabilities` object. The defaults support text, an 8192-token context and 1800 output tokens. Set `input` to `["text","image"]` only for vision models. Configure `contextWindow`, `maxTokens`, `reasoning`, Pi `compat` flags and per-million-token `cost` to match your endpoint.
+
+If the policy executor trips its outbound message limit, use `/resume` in private chat after the rolling hour clears. This resumes the executor and background queue while preserving the message count.

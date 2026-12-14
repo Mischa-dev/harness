@@ -1,3 +1,4 @@
+import { systemClock } from './clock.mjs'
 import Ajv2020 from 'ajv/dist/2020.js'
 import Ajv2019 from 'ajv/dist/2019.js'
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
@@ -39,7 +40,15 @@ export class Connections {
       })
       this.pool.set(name, pending)
     }
-    return this.pool.get(name)
+    const entry = await this.pool.get(name)
+    try {
+      await entry.refresh?.()
+    } catch (error) {
+      entry.invalidate()
+      await entry.client.close().catch(() => {})
+      throw error
+    }
+    return entry
   }
   async connect(name, invalidate) {
     let spec = this.config[name]
@@ -57,20 +66,34 @@ export class Connections {
         })
     let client = new Client({ name: 'personal-agent', version: '0.2.0' })
     client.onclose = invalidate
+    let revision = 0,
+      loaded = -1
     client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
-      invalidate()
-      await client.close().catch(() => {})
+      revision++
     })
+    const entry = {
+      client,
+      invalidate,
+      tools: [],
+      refresh: async () => {
+        if (loaded === revision) return
+        const version = revision
+        let tools = [],
+          cursor
+        do {
+          let p = await client.listTools({ cursor }, { timeout: 15000 })
+          tools.push(...p.tools.filter((t) => !spec.allow || spec.allow.includes(t.name)))
+          cursor = p.nextCursor
+        } while (cursor && tools.length < 1500)
+        if (version !== revision) throw Error('Catalog changed during discovery')
+        entry.tools = tools
+        loaded = version
+      },
+    }
     try {
       await client.connect(transport, { timeout: 15000 })
-      let tools = [],
-        cursor
-      do {
-        let p = await client.listTools({ cursor }, { timeout: 15000 })
-        tools.push(...p.tools.filter((t) => !spec.allow || spec.allow.includes(t.name)))
-        cursor = p.nextCursor
-      } while (cursor && tools.length < 1500)
-      return { client, tools, invalidate }
+      await entry.refresh()
+      return entry
     } catch (e) {
       await client.close().catch(() => {})
       throw e
@@ -147,7 +170,7 @@ export class Connections {
 }
 
 export class Workspace {
-  constructor(config, handler) {
+  constructor(config, handler, clock = systemClock) {
     this.c = config
     this.runner = new Runner({
       mcpUrl: endpoint(config.url).href,
@@ -155,7 +178,7 @@ export class Workspace {
       fetch: (url, opts) =>
         fetch(url, {
           ...opts,
-          signal: AbortSignal.any([AbortSignal.timeout(60000), ...(opts?.signal ? [opts.signal] : [])]),
+          signal: AbortSignal.any([clock.timeout(60000), ...(opts?.signal ? [opts.signal] : [])]),
         }),
       harness: 'custom',
       onRequest: handler,

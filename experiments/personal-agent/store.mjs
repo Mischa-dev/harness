@@ -1,12 +1,16 @@
+import { systemClock } from './clock.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { CronExpressionParser } from 'cron-parser'
 
 export const uid = () => randomUUID().slice(0, 13)
-export const day = () => new Date().toISOString().slice(0, 10)
+export const day = () => systemClock.day()
 export const clip = (v, n = 9000) =>
   String(typeof v === 'string' ? v : (JSON.stringify(v) ?? '')).slice(0, n)
-export const next = (cron, tz) => CronExpressionParser.parse(cron, { tz }).next().getTime()
+export const next = (cron, tz, currentDate) =>
+  CronExpressionParser.parse(cron, { tz, currentDate: new Date(currentDate) })
+    .next()
+    .getTime()
 const terms = (t) =>
   new Set(
     t
@@ -32,7 +36,8 @@ const terms = (t) =>
       ),
   )
 export class Store {
-  constructor(path) {
+  constructor(path, clock = systemClock) {
+    this.clock = clock
     this.db = new DatabaseSync(path)
     this.db.exec(`
  PRAGMA journal_mode=WAL;
@@ -66,7 +71,7 @@ export class Store {
     this.run('INSERT OR REPLACE INTO state VALUES(?,?)', k, v)
   }
   event(job, label) {
-    this.run('INSERT INTO events(job,label,stamp) VALUES(?,?,?)', job, label, Date.now())
+    this.run('INSERT INTO events(job,label,stamp) VALUES(?,?,?)', job, label, this.clock.now())
   }
   say(scope, role, body) {
     this.run(
@@ -74,7 +79,7 @@ export class Store {
       scope,
       role,
       clip(body, 24000),
-      Date.now(),
+      this.clock.now(),
     )
   }
   history(scope, query) {
@@ -94,8 +99,15 @@ export class Store {
     if (kind === 'observation' && prev && prev.kind !== 'observation') return 'Confirmed note kept'
     if (prev?.kind === 'skill' && kind !== 'skill') throw Error('Choose a different topic')
     if (kind === 'skill')
-      this.run('INSERT INTO revisions VALUES(?,?,?,?,?)', uid(), name, value, source, Date.now())
-    this.run('INSERT OR REPLACE INTO notes VALUES(?,?,?,?,?)', name, value, kind, source, Date.now())
+      this.run('INSERT INTO revisions VALUES(?,?,?,?,?)', uid(), name, value, source, this.clock.now())
+    this.run(
+      'INSERT OR REPLACE INTO notes VALUES(?,?,?,?,?)',
+      name,
+      value,
+      kind,
+      source,
+      this.clock.now(),
+    )
     return 'Saved ' + name
   }
   forget(name) {
@@ -106,7 +118,7 @@ export class Store {
     let q = terms(query)
     return this.all(
       "SELECT * FROM notes WHERE kind!='observation' OR stamp>? ORDER BY stamp DESC",
-      Date.now() - 30 * 86400000,
+      this.clock.now() - 30 * 86400000,
     )
       .map((r) => ({ ...r, score: [...terms(r.name + ' ' + r.value)].filter((t) => q.has(t)).length }))
       .filter((r) => r.score)
@@ -116,7 +128,7 @@ export class Store {
   enqueue(
     kind,
     body,
-    { due = Date.now(), cron = null, parent = null, status = 'queued', id = uid() } = {},
+    { due = this.clock.now(), cron = null, parent = null, status = 'queued', id = uid() } = {},
   ) {
     this.run(
       'INSERT OR IGNORE INTO jobs VALUES(?,?,?,?,?,?,?,NULL,?)',
@@ -127,7 +139,7 @@ export class Store {
       due,
       cron,
       parent,
-      Date.now(),
+      this.clock.now(),
     )
     return id
   }
@@ -138,7 +150,7 @@ export class Store {
     const usage = this.one(
       'SELECT sum(tokens) tokens,sum(cost) cost,sum(CASE WHEN lane=? THEN calls ELSE 0 END) calls FROM usage WHERE d=?',
       lane,
-      day(),
+      this.clock.day(),
     )
     return (
       (usage.tokens ?? 0) >= (c.dailyTokens ?? Infinity) ||
@@ -147,7 +159,7 @@ export class Store {
     )
   }
   reserve(lane, limit) {
-    const stamp = day()
+    const stamp = this.clock.day()
     if (!Number.isSafeInteger(limit) || limit < 1) throw Error('Model calls disabled')
     if (
       !this.run(
