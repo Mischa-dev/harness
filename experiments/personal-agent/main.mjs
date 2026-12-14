@@ -126,7 +126,7 @@ async function main() {
             name: 'Assistant',
             provider: 'openai',
             model: 'gpt-4.1-mini',
-            keyEnv: 'OPENAI_API_KEY',
+            baseUrl: 'http://127.0.0.1:8080/v1',
             access: randomBytes(32).toString('hex'),
             timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             servers: {},
@@ -148,13 +148,13 @@ async function main() {
     const key = c.access ?? secret(c.accessEnv)
     if (
       !/^[a-zA-Z0-9_-]+$/.test(c.id) ||
-      ids.has(c.id) ||
+      ids.has(c.id.toLowerCase()) ||
       key.length < 24 ||
       users.has('Bearer ' + key) ||
       Object.hasOwn(c.workspace?.projects ?? {}, 'private')
     )
       throw Error('Invalid profile or duplicate identity')
-    ids.add(c.id)
+    ids.add(c.id.toLowerCase())
     const dir = resolve(process.env.PERSONAL_DATA ?? 'data', c.id)
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     const a = new Assistant(c, dir)

@@ -1,29 +1,30 @@
 # Personal assistant · v:a.0.0.1
 
-This standalone source snapshot lives outside the Rust workspace. Its approval checks are local to the experiment. It does not use the Harness policy executor, credential broker or quarantine boundary. Keep it isolated from deployed teammates. Use disposable Lab accounts for testing and never give it team credentials.
+This experiment runs separately from the teammate daemon. Each profile uses the Rust Harness policy executor through a private pipe. Untrusted reads and images go through an isolated reader without tools or conversation history. Only structured, unverified claims reach chat. These reads consume additional model calls. Keep the service isolated from deployed teammates. Use disposable Lab accounts for testing.
 
 Run the service from this folder with Node 24.22 or newer. The Pi agent core runs the conversation and tool loop. Each profile has a local SQLite database, private files, a dashboard key and its own connections. Agent Workspace remains the authority for shared project knowledge. No Workspace migration is required.
 
 ## First run
 
 ```bash
+cargo build --bin personal-policy
 npm ci --ignore-scripts
 npm test
 node main.mjs
 ```
 
-On first run the program creates a private `profiles.json` and exits. Keep its generated `access` value for login. The default model uses an OpenAI **API** key billed separately from a ChatGPT subscription. In Bash, enter it locally with echo off.
+On first run the program creates a private `profiles.json` and exits. Keep its generated `access` value for login. Point `baseUrl` to a loopback forwarding proxy (default `http://127.0.0.1:8080/v1`) that supplies provider authentication and replaces the placeholder authorization header. Configure the real model key only in that proxy. The proxy must serve the API format of the selected provider, including streaming and tool calls.
 
 ```bash
-read -rs -p 'OpenAI API key ' OPENAI_API_KEY
-export OPENAI_API_KEY
+
+
 node check.mjs
 npm start
 ```
 
-Open [the local dashboard](http://127.0.0.1:7431) on the same machine. Paste the profile's dashboard key there. The model key stays on the server. Use `PORT` and `PERSONAL_DATA` to override the port and data directory. Run one process per data directory. Keep it running for scheduled work. On restart, overdue schedules run once and resume at the next occurrence. For unattended operation use a service manager with this folder as the working directory, persistent storage and a private environment.
+Open [the local dashboard](http://127.0.0.1:7431) on the same machine. Paste the profile's dashboard key there. Use `PORT` and `PERSONAL_DATA` to override the port and data directory. Run one process per data directory. Keep it running for scheduled work. On restart, overdue schedules run once and resume at the next occurrence. For unattended operation use a service manager with this folder as the working directory, persistent storage and a private environment.
 
-Edit the generated profile, taking only the sections you need from [profiles.example.json](profiles.example.json). Restart after changes. The example includes placeholder URLs and account IDs. Remove unused integrations. An alternative provider can be `anthropic` with a supported Pi model ID or `compatible` with a Chat Completions `baseUrl` including the API prefix and a tool-capable model. Each `keyEnv` names an environment variable.
+Edit the generated profile, taking only the sections you need from [profiles.example.json](profiles.example.json). Restart after changes. The example includes placeholder URLs and account IDs. Remove unused integrations. An alternative provider can be `anthropic` with a supported Pi model ID or `compatible` with a Chat Completions `baseUrl` including the API prefix and a tool-capable model.
 
 ## Agent Workspace
 

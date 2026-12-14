@@ -147,15 +147,17 @@ export class Store {
     )
   }
   reserve(lane, limit) {
+    const stamp = day()
     if (!Number.isSafeInteger(limit) || limit < 1) throw Error('Model calls disabled')
     if (
       !this.run(
         'INSERT INTO usage VALUES(?,?,1,0,0) ON CONFLICT(d,lane) DO UPDATE SET calls=calls+1 WHERE calls<?',
-        day(),
+        stamp,
         lane,
         limit,
       ).changes
     )
       throw Error('Daily call limit reached')
+    return stamp
   }
 }

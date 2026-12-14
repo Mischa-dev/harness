@@ -42,6 +42,9 @@ test('Pi streams Chat Completions, executes tools and sees the result before ans
           '\n\n',
       )
     if (received.length === 1) {
+      part({ role: 'assistant', content: '["A scanned report"]' })
+      part({}, 'stop')
+    } else if (received.length === 2) {
       part({
         role: 'assistant',
         tool_calls: [
@@ -72,11 +75,13 @@ test('Pi streams Chat Completions, executes tools and sees the result before ans
     await a.chat('write report', { files: [a.saveFile('image.png', Buffer.alloc(150000))] }),
     'Finished',
   )
-  assert.equal(received.length, 2)
-  assert.ok(received[0].tools.some((t) => t.function.name === 'find_tools'))
-  const msg = received[1].messages.find((m) => m.role === 'tool')
+  assert.equal(received.length, 3)
+  assert.ok(!received[0].tools?.length)
+  assert.ok(!JSON.stringify(received[1]).includes('image_url'))
+  assert.ok(received[1].tools.some((t) => t.function.name === 'find_tools'))
+  const msg = received[2].messages.find((m) => m.role === 'tool')
   assert.equal(a.file(JSON.parse(msg.content).file).toString(), 'checked')
-  assert.equal(a.db.one('SELECT calls FROM usage').calls, 2)
+  assert.equal(a.db.one('SELECT calls FROM usage').calls, 3)
   assert.equal(a.db.history('private', 'report').length, 1)
 })
 test('stdio discovery, validation, immutable approval and restart', async () => {

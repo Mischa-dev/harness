@@ -350,7 +350,7 @@ export type RequestContext = {
   /** Something the run produced, such as a pull request (nothing without a run). */
   result(kind: string, url: string, title?: string): Promise<void>
   /** Follow-ups people send in the thread while this request runs. */
-  onFollowup(listener: (followup: RequestContext) => void): void
+  onFollowup(listener: (followup: RequestContext) => void | Promise<void>): void
 }
 
 export type RunnerOptions = {
@@ -381,7 +381,7 @@ export type RunnerOptions = {
   claimRetryDelays?: number[]
 }
 
-type Active = { context: RequestContext; controller: AbortController; listeners: ((followup: RequestContext) => void)[]; queued: RequestContext[] }
+type Active = { context: RequestContext; controller: AbortController; listeners: ((followup: RequestContext) => void | Promise<void>)[] }
 
 /** A reply request to handle: from an event, or found by `inbox_list`. */
 export type Asked = { requestId: string; cancelled?: boolean; followsRequestId?: string | null; sessionRef?: string | null }
@@ -405,8 +405,7 @@ export class Runner {
   readonly channel: WorkspaceChannel
   private readonly options: RunnerOptions
   private readonly active = new Map<string, Active>()
-  /** Follow-ups already handed to the work running in their thread. */
-  private readonly handedOff = new Set<string>()
+  private readonly stoppedDuringClaim = new Set<string>()
   /** Requests being claimed right now, so an event and a look at the inbox don't both start one. */
   private readonly claiming = new Set<string>()
   /**
@@ -444,16 +443,18 @@ export class Runner {
   /** Handles one reply request; resolves when its work is done. */
   async dispatch(ask: Asked): Promise<void> {
     if (ask.cancelled) {
+      if (this.claiming.has(ask.requestId)) this.stoppedDuringClaim.add(ask.requestId)
       this.active.get(ask.requestId)?.controller.abort(new Error('stopped by a person'))
       return
     }
-    if (this.active.has(ask.requestId) || this.handedOff.has(ask.requestId) || this.claiming.has(ask.requestId)) return
+    if (this.active.has(ask.requestId) || this.claiming.has(ask.requestId)) return
     this.claiming.add(ask.requestId)
     let claim: Claim
     try {
       claim = await this.claim(ask.requestId)
       this.unanswered.delete(ask.requestId)
     } catch (error) {
+      this.stoppedDuringClaim.delete(ask.requestId)
       if (error instanceof ToolError && !error.retryable) this.unanswered.delete(ask.requestId)
       else this.unanswered.add(ask.requestId)
       throw error
@@ -463,17 +464,17 @@ export class Runner {
     const follows = claim.request.followsRequestId ?? ask.followsRequestId
     const parent = follows ? this.active.get(follows) : undefined
     const context = this.context(claim, ask.sessionRef ?? claim.session?.externalRef ?? null)
-    if (parent) {
-      // A follow-up joins the work already running in its thread.
-      this.handedOff.add(claim.request.requestId)
-      parent.controller.signal.addEventListener('abort', () => context.controller.abort(parent.controller.signal.reason), { once: true })
-      if (parent.listeners.length) for (const listener of parent.listeners) listener(context.context)
-      else parent.queued.push(context.context)
-      return
-    }
+    if (this.stoppedDuringClaim.delete(ask.requestId)) return
+    const abortChild = () => context.controller.abort(parent?.controller.signal.reason)
+    if (parent?.controller.signal.aborted) return
+    parent?.controller.signal.addEventListener('abort', abortChild, { once: true })
     this.active.set(claim.request.requestId, context)
     try {
-      await this.options.onRequest(context.context)
+      if (parent?.listeners.length) {
+        await Promise.allSettled(parent.listeners.map(async listener => listener(context.context))).then(results => {
+          for (const result of results) if (result.status === 'rejected') throw result.reason
+        })
+      } else await this.options.onRequest(context.context)
     } catch (error) {
       if (!context.controller.signal.aborted) {
         await this.tools.release(claim.request.requestId, 'The runner hit an error and stopped.', claim.request.generation).catch(() => {})
@@ -481,7 +482,7 @@ export class Runner {
       }
     } finally {
       this.active.delete(claim.request.requestId)
-      for (const queued of context.queued) this.handedOff.delete(queued.request.requestId)
+      parent?.controller.signal.removeEventListener('abort', abortChild)
     }
   }
 
@@ -535,7 +536,6 @@ export class Runner {
     const active: Active = {
       controller,
       listeners: [],
-      queued: [],
       context: {
         claim,
         request,
@@ -573,7 +573,6 @@ export class Runner {
         },
         onFollowup(listener) {
           active.listeners.push(listener)
-          for (const queued of active.queued.splice(0)) listener(queued)
         },
       },
     }

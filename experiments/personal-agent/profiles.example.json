@@ -5,7 +5,7 @@
     "accessEnv": "OWNER_DASHBOARD_KEY",
     "provider": "openai",
     "model": "gpt-4.1-mini",
-    "keyEnv": "OWNER_MODEL_KEY",
+    "baseUrl": "http://127.0.0.1:8080/v1",
     "timezone": "America/Denver",
     "chatCalls": 80,
     "backgroundCalls": 8,

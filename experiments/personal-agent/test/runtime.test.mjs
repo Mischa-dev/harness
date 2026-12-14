@@ -49,12 +49,12 @@ test('MCP feed stays quiet until change and coalesces identical values', async (
   })
   let value = 1
   a.connections = { inspect: async () => ({ version: '1', approved: true }), invoke: async () => value }
-  for (const n of [1, 1, 2, 2]) {
+  for (const n of [1, 1, 2, 2, 1, 2]) {
     value = n
     a.db.set('feed:inbox:due', '0')
     await a.checkFeeds()
   }
-  assert.equal(a.db.one("SELECT count(*) n FROM jobs WHERE kind='change'").n, 1)
+  assert.equal(a.db.one("SELECT count(*) n FROM jobs WHERE kind='change'").n, 3)
 })
 test('dashboard scopes files, activity and approvals to profile key', async (t) => {
   const a = bot(),
@@ -127,4 +127,89 @@ test('deduplicate within a scheduled run but require new approval next time', ()
   assert.equal(first, propose())
   a.db.run('UPDATE jobs SET due=due+86400000 WHERE id=?', job)
   assert.notEqual(first, propose())
+})
+
+test('Rust executor denies protected paths, cross-scope calls and unapproved launches before dispatch', async () => {
+  const a = bot()
+  let invoked = false
+  const run = () => {
+    invoked = true
+  }
+  for (const [grant, name, args] of [
+    ['private', 'write_file', { name: '.env' }],
+    ['project', 'recall', {}],
+    ['private', 'launch', {}],
+    ['private', 'unknown', {}],
+  ]) {
+    await assert.rejects(
+      a.gateway.dispatch(
+        grant,
+        name,
+        { properties: { name: { type: 'string' } } },
+        args,
+        undefined,
+        run,
+      ),
+      /Blocked/,
+    )
+  }
+  assert.equal(invoked, false)
+})
+test('Stop aborts an active follow-up even after its parent finishes', async () => {
+  const { Runner } = await import('../sdk/index.ts')
+  const ready = Promise.withResolvers(),
+    started = Promise.withResolvers(),
+    finish = Promise.withResolvers()
+  const runner = new Runner({
+    mcpUrl: 'http://localhost',
+    token: 'unused',
+    onRequest: async (ctx) => {
+      ctx.onFollowup(async (child) => {
+        started.resolve(child)
+        await new Promise((resolve) => child.signal.addEventListener('abort', resolve, { once: true }))
+      })
+      ready.resolve()
+      await finish.promise
+    },
+  })
+  runner.tools.claim = async (requestId) => ({
+    request: { requestId, messageExcerpt: 'test' },
+    recentMessages: [],
+  })
+  const parent = runner.dispatch({ requestId: 'parent' })
+  await ready.promise
+  const child = runner.dispatch({ requestId: 'child', followsRequestId: 'parent' })
+  const ctx = await started.promise
+  finish.resolve()
+  await parent
+  await runner.dispatch({ requestId: 'child', cancelled: true })
+  assert.ok(ctx.signal.aborted)
+  await child
+})
+test('modern MCP schemas and expired sessions', async () => {
+  const { Connections } = await import('../connections.mjs')
+  const c = new Connections({ example: {} })
+  let count = 0
+  c.connect = async (name, invalidate) => {
+    count++
+    return {
+      invalidate,
+      client: {
+        callTool: async () => {
+          throw Error('session expired')
+        },
+        close: async () => {},
+      },
+      tools: [
+        {
+          name: 'read',
+          inputSchema: { $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object' },
+        },
+      ],
+    }
+  }
+  const { version } = await c.inspect('example', 'read', {})
+  await assert.rejects(c.invoke({ version, server: 'example', name: 'read', args: {} }))
+  await c.open('example')
+  assert.equal(count, 2)
 })

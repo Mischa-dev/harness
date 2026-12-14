@@ -2,8 +2,22 @@ import { mkdirSync, writeFileSync, readFileSync, readdirSync, statSync } from 'n
 import { join } from 'node:path'
 import { Store, clip, uid, day, next } from './store.mjs'
 import { Connections, Workspace, digest, secret } from './connections.mjs'
-import { think, tool, provider } from './harness.mjs'
+import { Gateway } from './policy.mjs'
+import { think, tool, provider, quarantine } from './harness.mjs'
 
+// Preserve schema structure for calling tools without forwarding server prose.
+function catalogShape(schema, depth = 0) {
+  if (!schema || depth > 6) return
+  const { type, required, properties, items } = schema
+  return {
+    type,
+    required,
+    properties:
+      properties &&
+      Object.fromEntries(Object.entries(properties).map(([k, v]) => [k, catalogShape(v, depth + 1)])),
+    items: catalogShape(items, depth + 1),
+  }
+}
 const MAX = 5_000_000
 const filename = (s) => s.replace(/[^\p{L}\p{N}_. -]/gu, '_').slice(-120)
 const describe = (e) =>
@@ -38,6 +52,7 @@ export class Assistant {
     this.dir = join(dir, 'files')
     mkdirSync(this.dir, { recursive: true, mode: 0o700 })
     this.db = new Store(join(dir, 'assistant.sqlite'))
+    this.gateway = new Gateway(this.dir)
     this.connections = new Connections(c.servers)
     this.controllers = new Map()
     this.aw = c.workspace ? new Workspace(c.workspace, (ctx) => this.receive(ctx)) : null
@@ -95,7 +110,20 @@ export class Assistant {
     }
     this.db.event(id, choice)
   }
+  notify(text, id) {
+    return this.gateway.operation('owner', 'notify', { text, id }, undefined, (a) =>
+      this.aw.send(a.text, a.id),
+    )
+  }
   async perform(action, signal, id) {
+    const row = this.db.job(id)
+    if (row?.kind !== 'action' || row.status !== 'running' || row.body !== JSON.stringify(action))
+      throw Error('Approval required')
+    return this.gateway.operation('approved', action.type, action, signal, (approved) =>
+      this.#executeApproved(approved, signal, id),
+    )
+  }
+  async #executeApproved(action, signal, id) {
     signal.throwIfAborted()
     switch (action.type) {
       case 'mcp':
@@ -139,7 +167,49 @@ export class Assistant {
     const s = this.db,
       privateTurn = scope === 'private'
     const tools = []
-    const add = (...args) => tools.push(tool(...args))
+    const add = (name, desc, fields, handler) =>
+      tools.push(
+        tool(
+          this.gateway,
+          privateTurn ? 'private' : 'project',
+          name,
+          desc,
+          fields,
+          async (args, signal) => {
+            const output = await handler(args, signal)
+            if (name === 'find_tools')
+              return output.map(({ server, tool, input, permission, error }) => ({
+                server,
+                tool,
+                permission,
+                error,
+                input: catalogShape(input),
+              }))
+            if (
+              [
+                'project_memory',
+                'tasks',
+                'task',
+                'read_file',
+                'web_search',
+                'job_result',
+                'files',
+              ].includes(name) ||
+              (name === 'use_tool' && !output?.review)
+            ) {
+              return quarantine(name, output, {
+                engine: this.engine,
+                config: this.c,
+                store: s,
+                background,
+                job,
+                signal: signal ?? AbortSignal.timeout(60000),
+              })
+            }
+            return output
+          },
+        ),
+      )
     if (this.aw) {
       const keyOf = (key) => {
         if (!privateTurn && key !== scope) throw Error('Different project')
@@ -201,7 +271,12 @@ export class Assistant {
         const { approved, version } = await this.connections.inspect(a.server, a.name, args)
         const action = { type: 'mcp', server: a.server, name: a.name, args, version }
         s.event(job, a.server + ' / ' + a.name)
-        return approved ? this.connections.invoke(action, signal) : this.propose(action, job)
+        if (!approved) return this.propose(action, job)
+        return {
+          external: await this.gateway.operation('read', 'mcp_read', action, signal, (a) =>
+            this.connections.invoke(a, signal),
+          ),
+        }
       },
     )
     if (this.c.searchKeyEnv)
@@ -319,6 +394,13 @@ export class Assistant {
       s.event(job, background ? 'Background review' : 'Conversation')
       const tools = this.tools(scope, job, background, question)
       const reflection = s.job(job)?.kind === 'reflection'
+      if (images.length)
+        context.attachments = await quarantine(
+          'image',
+          'Describe the images',
+          { engine: this.engine, config: this.c, store: s, background, job, signal: cancel },
+          images,
+        )
       const answer = await think({
         engine: this.engine,
         config: this.c,
@@ -326,7 +408,6 @@ export class Assistant {
         tools: reflection ? tools.filter((t) => t.name === 'propose_skill') : tools,
         context,
         question,
-        images,
         job,
         signal: cancel,
         background,
@@ -412,7 +493,9 @@ export class Assistant {
       }
       case 'deliver': {
         if (!this.aw) return 'Workspace not configured'
-        await this.aw.upload(arg, this.file(arg), 'application/octet-stream', source)
+        await this.gateway.operation('owner', 'notify', { arg }, undefined, (a) =>
+          this.aw.upload(a.arg, this.file(a.arg), 'application/octet-stream', source),
+        )
         return 'Delivered to your Workspace DM.'
       }
       default:
@@ -501,16 +584,15 @@ export class Assistant {
         ? undefined
         : {
             messages: ctx.claim.recentMessages
-              .filter((x) => !x.removed)
+              .filter((x) => !x.removed && x.authorId === this.aw.c.owner)
               .slice(-6)
               .map((x) => clip(x.text, 700)),
-            memory: ctx.claim.memory?.head,
           },
     })
     if (!ctx.signal.aborted) {
-      await this.aw.runner.tools.send(r.requestId, r.generation, clip(answer, 7000), {
-        clientRequestId: r.requestId,
-      })
+      await this.gateway.operation('owner', 'notify', { answer: clip(answer, 7000) }, ctx.signal, (a) =>
+        this.aw.runner.tools.send(r.requestId, r.generation, a.answer, { clientRequestId: r.requestId }),
+      )
       if (!privateTurn) this.db.set('answered:' + r.replyConversationId, 'yes')
     }
   }
@@ -532,7 +614,7 @@ export class Assistant {
               data: this.file(f).toString('base64'),
             })
         }
-        const q = text + (files.length ? '\nAttachments: ' + files.join(', ') : '')
+        const q = text + (files.length ? '\nAttachment IDs: ' + files.join(', ') : '')
         let answer
         try {
           answer = await this.run(q, { scope, job: id, images, ...opts })
@@ -563,16 +645,15 @@ export class Assistant {
       try {
         const { approved, version } = await this.connections.inspect(feed.server, feed.name, feed.args)
         if (!approved) throw Error('A feed must be explicitly marked read-only')
-        const value = await this.connections.invoke({ ...feed, version }, AbortSignal.timeout(30000))
+        const signal = AbortSignal.timeout(30000)
+        const value = await this.gateway.operation('read', 'feed', { ...feed, version }, signal, (a) =>
+          this.connections.invoke(a, signal),
+        )
         const hash = digest(value),
           prior = s.get(key)
         if (prior === hash) continue
         if (prior) {
-          s.enqueue(
-            'change',
-            { goal: feed.goal, feed: name, hash },
-            { id: digest([name, hash, prior]).slice(0, 18) },
-          )
+          s.enqueue('change', { goal: feed.goal, feed: name, hash })
           s.event(name, 'Source changed')
         }
         s.set(key, hash)
@@ -656,9 +737,9 @@ export class Assistant {
             if (run.state === 'waiting' && row.result !== 'waiting') {
               const message = body.goal + ' needs your attention in Workspace. ' + run.url
               s.say('private', 'assistant', message)
-              await this.aw
-                .send(message, id + '-waiting')
-                .catch(() => s.event(id, 'Could not send notice'))
+              await this.notify(message, id + '-waiting').catch(() =>
+                s.event(id, 'Could not send notice'),
+              )
             }
             s.run(
               "UPDATE jobs SET status='queued',due=?,result=?,body=? WHERE id=? AND status='running'",
@@ -711,9 +792,9 @@ export class Assistant {
           s.say('private', 'assistant', text)
           if (this.aw && (!['scout', 'change'].includes(kind) || s.get('alert') !== day())) {
             if (['scout', 'change'].includes(kind)) s.set('alert', day())
-            await this.aw
-              .send(text, digest([id, row.due]))
-              .catch(() => s.event(id, 'Delivery unconfirmed · see Activity'))
+            await this.notify(text, digest([id, row.due])).catch(() =>
+              s.event(id, 'Delivery unconfirmed · see Activity'),
+            )
           }
         }
       } catch (e) {

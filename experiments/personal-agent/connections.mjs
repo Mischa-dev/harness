@@ -1,3 +1,6 @@
+import Ajv2020 from 'ajv/dist/2020.js'
+import Ajv2019 from 'ajv/dist/2019.js'
+import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -27,15 +30,18 @@ export class Connections {
   async open(name) {
     if (!Object.hasOwn(this.config, name)) throw Error('Unknown MCP server')
     if (!this.pool.has(name)) {
-      let pending = this.connect(name).catch((e) => {
-        this.pool.delete(name)
+      const invalidate = () => {
+        if (this.pool.get(name) === pending) this.pool.delete(name)
+      }
+      let pending = this.connect(name, invalidate).catch((e) => {
+        invalidate()
         throw e
       })
       this.pool.set(name, pending)
     }
     return this.pool.get(name)
   }
-  async connect(name) {
+  async connect(name, invalidate) {
     let spec = this.config[name]
     let headers = Object.fromEntries(Object.entries(spec.headers ?? {}).map(([k, v]) => [k, secret(v)]))
     if (spec.tokenEnv) headers.Authorization = 'Bearer ' + secret(spec.tokenEnv)
@@ -50,7 +56,11 @@ export class Connections {
           env: Object.fromEntries(Object.entries(spec.env ?? {}).map(([k, v]) => [k, secret(v)])),
         })
     let client = new Client({ name: 'personal-agent', version: '0.2.0' })
-    client.onclose = () => this.pool.delete(name)
+    client.onclose = invalidate
+    client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
+      invalidate()
+      await client.close().catch(() => {})
+    })
     try {
       await client.connect(transport, { timeout: 15000 })
       let tools = [],
@@ -60,7 +70,7 @@ export class Connections {
         tools.push(...p.tools.filter((t) => !spec.allow || spec.allow.includes(t.name)))
         cursor = p.nextCursor
       } while (cursor && tools.length < 1500)
-      return { client, tools }
+      return { client, tools, invalidate }
     } catch (e) {
       await client.close().catch(() => {})
       throw e
@@ -96,27 +106,38 @@ export class Connections {
       .slice(0, 8)
   }
   async inspect(server, name, args) {
-    const { client, tools } = await this.open(server)
+    const { client, tools, invalidate } = await this.open(server)
     const tool = tools.find((t) => t.name === name)
     if (!tool) throw Error('Tool unavailable')
-    const validate = new Ajv({ strict: false, validateFormats: false, addUsedSchema: false }).compile(
-      tool.inputSchema,
-    )
+    const dialect = tool.inputSchema.$schema ?? ''
+    const Validator = dialect.includes('2020-12') ? Ajv2020 : dialect.includes('2019-09') ? Ajv2019 : Ajv
+    const validate = new Validator({
+      strict: false,
+      validateFormats: false,
+      addUsedSchema: false,
+    }).compile(tool.inputSchema)
     if (!validate(args)) throw Error('Arguments do not match schema: ' + clip(validate.errors, 500))
     const spec = this.config[server]
     return {
       client,
+      invalidate,
       approved: spec.read?.includes(name),
       version: digest([spec, tool.name, tool.inputSchema]),
     }
   }
   async invoke(action, signal) {
-    const { client, version } = await this.inspect(action.server, action.name, action.args)
+    const { client, version, invalidate } = await this.inspect(action.server, action.name, action.args)
     if (action.version !== version) throw Error('Connection changed. Request a fresh review.')
-    const result = await client.callTool({ name: action.name, arguments: action.args }, undefined, {
-      signal,
-      timeout: 30000,
-    })
+    const result = await client
+      .callTool({ name: action.name, arguments: action.args }, undefined, {
+        signal,
+        timeout: 30000,
+      })
+      .catch(async (error) => {
+        invalidate()
+        await client.close().catch(() => {})
+        throw error
+      })
     if (result.isError) throw Error('Tool failed. Check the external service before retrying.')
     return result.structuredContent ?? result.content
   }

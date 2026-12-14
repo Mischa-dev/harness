@@ -109,27 +109,36 @@ export function google(env, request = fetch) {
   function validate(a) {
     if (Date.parse(a.start) >= Date.parse(a.end)) throw Error('Invalid interval')
   }
-  add('calendar_list', 'Find upcoming Google Calendar events in a time range', dates, async (a) => {
-    validate(a)
-    const result = await api(
-      events +
-        '?' +
-        new URLSearchParams({
-          singleEvents: 'true',
-          orderBy: 'startTime',
-          maxResults: '30',
-          timeMin: a.start,
-          timeMax: a.end,
-        }),
-    )
-    return result.items.map(({ summary, start, end, location, htmlLink }) => ({
-      summary,
-      start,
-      end,
-      location,
-      htmlLink,
-    }))
-  })
+  add(
+    'calendar_list',
+    'Find upcoming Google Calendar events in a time range. Continue with pageToken until nextPageToken is absent.',
+    { ...dates, pageToken: z.string().optional() },
+    async (a) => {
+      validate(a)
+      const result = await api(
+        events +
+          '?' +
+          new URLSearchParams({
+            ...(a.pageToken ? { pageToken: a.pageToken } : {}),
+            singleEvents: 'true',
+            orderBy: 'startTime',
+            maxResults: '30',
+            timeMin: a.start,
+            timeMax: a.end,
+          }),
+      )
+      return {
+        nextPageToken: result.nextPageToken,
+        items: result.items.map(({ summary, start, end, location, htmlLink }) => ({
+          summary,
+          start,
+          end,
+          location,
+          htmlLink,
+        })),
+      }
+    },
+  )
   add(
     'calendar_create',
     'Create an event on the primary calendar without inviting other people',
