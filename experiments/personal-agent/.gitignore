@@ -1,0 +1,6 @@
+node_modules/
+data/
+profiles.json
+__pycache__/
+.env
+*.sqlite*

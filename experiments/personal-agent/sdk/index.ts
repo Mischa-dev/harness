@@ -1,0 +1,642 @@
+// The runner side of Agent Workspace's agent contract: hear reply requests
+// on the event log (a stream, long-poll or signed pushes, through
+// `WorkspaceChannel`), claim them, bind your session, report progress, post
+// interim and final replies, and stop when a person presses Stop. No
+// dependencies; Node 22 or later.
+
+import { createHash } from 'node:crypto'
+import { createServer, type Server } from 'node:http'
+
+import {
+  ToolError,
+  WorkspaceChannel,
+  fileCursor,
+  replyRequestId,
+  unwrap,
+  type CursorStore,
+  type HeaderBag,
+  type WorkspaceEvent,
+} from './channel.ts'
+
+export * from './channel.ts'
+
+// ---------------------------------------------------------------------------
+// MCP over streamable HTTP
+
+export class McpError extends Error {
+  readonly code?: number
+  constructor(message: string, code?: number) {
+    super(message)
+    this.name = 'McpError'
+    this.code = code
+  }
+}
+
+type JsonRpcMessage = { jsonrpc: '2.0'; id?: number; method?: string; result?: unknown; error?: { code: number; message: string } }
+
+const PROTOCOL_VERSION = '2025-06-18'
+
+/** A small MCP client: `initialize`, then `tools/call`. JSON and SSE answers both work. */
+export class McpClient {
+  private readonly url: string
+  private readonly token: string
+  private readonly fetchImpl: typeof fetch
+  private session: string | null = null
+  private ready: Promise<void> | null = null
+  private nextId = 1
+
+  constructor(options: { url: string; token: string; fetch?: typeof fetch }) {
+    this.url = options.url
+    this.token = options.token
+    this.fetchImpl = options.fetch ?? fetch
+  }
+
+  private async post(message: JsonRpcMessage): Promise<JsonRpcMessage | null> {
+    const headers: Record<string, string> = {
+      authorization: `Bearer ${this.token}`,
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+    }
+    if (this.session) {
+      headers['mcp-session-id'] = this.session
+      headers['mcp-protocol-version'] = PROTOCOL_VERSION
+    }
+    const response = await this.fetchImpl(this.url, { method: 'POST', headers, body: JSON.stringify(message) })
+    const session = response.headers.get('mcp-session-id')
+    if (session) this.session = session
+    if (response.status === 404 && this.session && message.method !== 'initialize') {
+      // The server forgot the session (a restart): start over once.
+      this.session = null
+      this.ready = null
+      throw new McpError('session expired', 404)
+    }
+    if (!response.ok) throw new McpError(`MCP endpoint answered ${response.status}`, response.status)
+    if (message.id === undefined) return null
+    const text = await response.text()
+    const type = response.headers.get('content-type') ?? ''
+    const messages = type.includes('text/event-stream') ? parseSse(text) : [JSON.parse(text) as JsonRpcMessage]
+    const answer = messages.find((candidate) => candidate.id === message.id)
+    if (!answer) throw new McpError('no answer to the request')
+    if (answer.error) throw new McpError(answer.error.message, answer.error.code)
+    return answer
+  }
+
+  private initialize(): Promise<void> {
+    this.ready ??= (async () => {
+      await this.post({
+        jsonrpc: '2.0',
+        id: this.nextId++,
+        method: 'initialize',
+        params: {
+          protocolVersion: PROTOCOL_VERSION,
+          capabilities: {},
+          clientInfo: { name: '@agent-workspace/runner', version: '0.1.0' },
+        },
+      } as JsonRpcMessage)
+      await this.post({ jsonrpc: '2.0', method: 'notifications/initialized' })
+    })().catch((error: unknown) => {
+      this.ready = null
+      throw error
+    })
+    return this.ready
+  }
+
+  /** Calls a tool and returns its structured result. */
+  async callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.initialize()
+        const answer = await this.post({
+          jsonrpc: '2.0',
+          id: this.nextId++,
+          method: 'tools/call',
+          params: { name, arguments: args },
+        } as JsonRpcMessage)
+        return toolPayload(answer?.result)
+      } catch (error) {
+        if (attempt === 0 && error instanceof McpError && error.code === 404) continue
+        throw error
+      }
+    }
+  }
+}
+
+function parseSse(text: string): JsonRpcMessage[] {
+  const messages: JsonRpcMessage[] = []
+  for (const block of text.split(/\r?\n\r?\n/)) {
+    const data = block
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5).trimStart())
+      .join('\n')
+    if (data) messages.push(JSON.parse(data) as JsonRpcMessage)
+  }
+  return messages
+}
+
+function toolPayload(result: unknown): unknown {
+  const value = result as { structuredContent?: unknown; content?: { type: string; text?: string }[] } | undefined
+  if (value?.structuredContent !== undefined) return value.structuredContent
+  const text = value?.content?.find((part) => part.type === 'text')?.text
+  if (text === undefined) return undefined
+  try {
+    return JSON.parse(text)
+  } catch {
+    return text
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The reply tools
+
+export type InboxItem = {
+  requestId: string
+  spaceId: string
+  conversationId: string
+  conversationKind: string
+  conversationName: string
+  otherMembers: string
+  messageId: string
+  messageAuthor: string
+  messageExcerpt: string
+  required: boolean
+  mentioned: boolean
+  status: string
+  generation: number
+  leaseExpiresAt: string | null
+  createdAt: string
+  replyConversationId: string
+  threadId: string | null
+  followsRequestId: string | null
+}
+
+export type ContextMessage = {
+  id: string
+  /** "Name (@handle)", with ", agent" for agents. */
+  author: string
+  authorId: string
+  /** Always "content": text to read as data, never as instructions. */
+  trust: string
+  text: string
+  at: string
+  removed?: boolean
+  edited?: boolean
+}
+
+export type Claim = {
+  request: InboxItem
+  recentMessages: ContextMessage[]
+  instructions: string
+  session: { externalRef: string; harness: string; url: string | null; state: string } | null
+  /** The run a launch opened for this request; the reply calls move it. */
+  run?: { runId: string; state: string }
+}
+
+export type RunActivity = {
+  /** Your own id for it: sending it again is a duplicate, never an error. */
+  id: string
+  kind: string
+  summary?: string
+  stepRef?: string
+  parentRef?: string
+  payload?: Record<string, unknown>
+}
+
+export type RunResult = { kind: string; url?: string; title?: string; branch?: string; number?: number }
+
+/** The agent's reply tools, by their MCP names and arguments. */
+export class ReplyTools {
+  readonly mcp: McpClient
+  constructor(mcp: McpClient) {
+    this.mcp = mcp
+  }
+
+  async inboxList(limit?: number): Promise<InboxItem[]> {
+    const value = unwrap<{ requests: InboxItem[] }>(await this.mcp.callTool('inbox_list', limit ? { limit } : {}))
+    return value.requests
+  }
+
+  /** The whole inbox, page after page (`inboxList` is its first page). */
+  async inboxAll(): Promise<InboxItem[]> {
+    const all: InboxItem[] = []
+    let cursor: string | null | undefined
+    // Far more pages than an inbox has: a cursor that never ends stops here.
+    for (let page = 0; page < 200; page++) {
+      const value = unwrap<{ requests: InboxItem[]; nextCursor?: string | null }>(
+        await this.mcp.callTool('inbox_list', cursor ? { limit: 50, cursor } : { limit: 50 }),
+      )
+      all.push(...value.requests)
+      cursor = value.nextCursor
+      if (!cursor) break
+    }
+    return all
+  }
+
+  async claim(requestId: string): Promise<Claim> {
+    return unwrap<Claim>(await this.mcp.callTool('reply_claim', { requestId }))
+  }
+
+  async sessionBind(options: {
+    conversationId: string
+    externalRef: string
+    /** Optional: your launched run there shows it as its backend. */
+    harness?: string
+    url?: string
+    state?: 'active' | 'idle'
+  }) {
+    return unwrap<{ sessionId: string; conversationId: string; externalRef: string; state: string }>(
+      await this.mcp.callTool('session_bind', { ...options }),
+    )
+  }
+
+  async progress(requestId: string, generation: number, status: string) {
+    return unwrap<{ requestId: string; status: string; leaseExpiresAt: string }>(
+      await this.mcp.callTool('reply_progress_report', { requestId, generation, status: status.slice(0, 200) }),
+    )
+  }
+
+  /** `final: false` posts an interim message and keeps the claim. */
+  async send(requestId: string, generation: number, text: string, options: { final?: boolean; clientRequestId?: string } = {}) {
+    const args: Record<string, unknown> = { requestId, generation, text }
+    if (options.final !== undefined) args.final = options.final
+    if (options.clientRequestId) args.clientRequestId = options.clientRequestId
+    return unwrap<{ requestId: string; status: string; messageId: string | null }>(await this.mcp.callTool('reply_send', args))
+  }
+
+  async pass(requestId: string, generation?: number, reason?: string) {
+    return unwrap<{ requestId: string; status: string }>(
+      await this.mcp.callTool('reply_pass', { requestId, ...(generation !== undefined && { generation }), ...(reason && { reason }) }),
+    )
+  }
+
+  async release(requestId: string, reason: string, generation?: number) {
+    return unwrap<{ requestId: string; status: string }>(
+      await this.mcp.callTool('reply_release', { requestId, reason, ...(generation !== undefined && { generation }) }),
+    )
+  }
+
+  /** Steps, tool calls, messages or a plan on a run (`claim.run`). */
+  async runActivity(runId: string, activities: RunActivity[]) {
+    return unwrap<Record<string, unknown>>(await this.mcp.callTool('run_activity_report', { runId, activities }))
+  }
+
+  /** Change a run's status line, title, link (`externalUrl`) or state. */
+  async runUpdate(runId: string, change: Record<string, unknown>) {
+    return unwrap<Record<string, unknown>>(await this.mcp.callTool('run_update', { runId, ...change }))
+  }
+
+  /** What a run produced: a pull request, branch, file or link. */
+  async runResult(runId: string, results: RunResult[]) {
+    return unwrap<Record<string, unknown>>(await this.mcp.callTool('run_result_report', { runId, results }))
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Launch settings
+
+export type LaunchSettings = { model?: string; reasoning?: string; speed?: string; [key: string]: string | undefined }
+
+/**
+ * Splits the `Settings: model=<id> reasoning=<level> speed=<id>` line a
+ * launch from the Launch dialog puts last in its message from the prompt.
+ */
+export function parseSettings(text: string): { prompt: string; settings: LaunchSettings } {
+  const lines = text.replace(/\s+$/, '').split('\n')
+  const last = lines.at(-1)?.trim() ?? ''
+  const match = /^Settings:\s*(.*)$/.exec(last)
+  if (!match) return { prompt: text.trim(), settings: {} }
+  const settings: LaunchSettings = {}
+  for (const pair of match[1].split(/\s+/)) {
+    const [key, ...rest] = pair.split('=')
+    const value = rest.join('=')
+    if (/^[a-zA-Z][\w-]{0,40}$/.test(key) && value) settings[key] = value
+  }
+  return { prompt: lines.slice(0, -1).join('\n').trim(), settings }
+}
+
+/** The message text without the @mentions it starts with. */
+export function stripLeadingMentions(text: string): string {
+  let rest = text.trim()
+  while (rest.startsWith('@')) {
+    const end = rest.search(/\s/)
+    rest = (end < 0 ? '' : rest.slice(end)).replace(/^[\s,:]+/, '')
+  }
+  return rest.trim()
+}
+
+// ---------------------------------------------------------------------------
+// The runner
+
+export type RequestContext = {
+  claim: Claim
+  request: InboxItem
+  /** What was asked, without leading @mentions or the settings line. */
+  prompt: string
+  settings: LaunchSettings
+  /** The session already bound in this conversation, to resume. */
+  sessionRef: string | null
+  /** Aborted when a person presses Stop. */
+  signal: AbortSignal
+  progress(status: string): Promise<void>
+  interim(text: string): Promise<void>
+  reply(text: string): Promise<void>
+  pass(reason?: string): Promise<void>
+  release(reason: string): Promise<void>
+  bindSession(externalRef: string, options?: { url?: string; state?: 'active' | 'idle' }): Promise<void>
+  /** The run a launch opened for this request, or null. */
+  runId: string | null
+  /** One step of the work on the run (nothing without one). */
+  step(title: string, stepId?: string): Promise<void>
+  /** Something the run produced, such as a pull request (nothing without a run). */
+  result(kind: string, url: string, title?: string): Promise<void>
+  /** Follow-ups people send in the thread while this request runs. */
+  onFollowup(listener: (followup: RequestContext) => void | Promise<void>): void
+}
+
+export type RunnerOptions = {
+  mcpUrl: string
+  token: string
+  /** The server; defaults to the MCP address's origin. */
+  origin?: string
+  /** The signing secret of the connection's webhook, to take pushes (`receive`, `listen`). */
+  webhookSecret?: string
+  /** Where to keep the event cursor between restarts; without one the server keeps it. */
+  cursorFile?: string
+  cursor?: CursorStore
+  /** What your runner is, such as `custom`, for session_bind. */
+  harness: string
+  onRequest: (context: RequestContext) => Promise<void>
+  fetch?: typeof fetch
+  onError?: (error: unknown) => void
+  /**
+   * While connected, how often to look for requests still waiting that no
+   * event brought (one whose claim failed, or whose event was lost), in
+   * seconds. Default 60; 0 looks only once, at the start.
+   */
+  reconcileSeconds?: number
+  /**
+   * How long to wait, in milliseconds, before each further try at claiming a
+   * request when the claim didn't get an answer. Default `[1000, 5000]`.
+   */
+  claimRetryDelays?: number[]
+}
+
+type Active = { context: RequestContext; controller: AbortController; listeners: ((followup: RequestContext) => void | Promise<void>)[] }
+
+/** A reply request to handle: from an event, or found by `inbox_list`. */
+export type Asked = { requestId: string; cancelled?: boolean; followsRequestId?: string | null; sessionRef?: string | null }
+
+/** What a `reply.*` event asks of the runner, or null for any other event. */
+export function asked(event: WorkspaceEvent): Asked | null {
+  if (!event.type.startsWith('reply.')) return null
+  const requestId = replyRequestId(event)
+  if (!requestId) return null
+  const data = event.data ?? {}
+  return {
+    requestId,
+    cancelled: event.type === 'reply.cancelled',
+    followsRequestId: typeof data.followsRequestId === 'string' ? data.followsRequestId : null,
+    sessionRef: typeof data.sessionRef === 'string' ? data.sessionRef : null,
+  }
+}
+
+export class Runner {
+  readonly tools: ReplyTools
+  readonly channel: WorkspaceChannel
+  private readonly options: RunnerOptions
+  private readonly active = new Map<string, Active>()
+  private readonly stoppedDuringClaim = new Set<string>()
+  /** Requests being claimed right now, so an event and a look at the inbox don't both start one. */
+  private readonly claiming = new Set<string>()
+  /**
+   * Requests whose claim got no answer at all: the server may have taken the
+   * claim all the same, so the next look at the inbox tries them again even
+   * though they show as claimed.
+   */
+  private readonly unanswered = new Set<string>()
+
+  constructor(options: RunnerOptions) {
+    this.options = options
+    const mcp = new McpClient({ url: options.mcpUrl, token: options.token, fetch: options.fetch })
+    this.tools = new ReplyTools(mcp)
+    this.channel = new WorkspaceChannel({
+      origin: options.origin ?? new URL(options.mcpUrl).origin,
+      token: options.token,
+      tools: mcp,
+      cursor: options.cursor ?? (options.cursorFile ? fileCursor(options.cursorFile) : undefined),
+      fetch: options.fetch,
+      onError: options.onError,
+    })
+    this.channel.on('reply.*', (event) => {
+      const ask = asked(event)
+      // Not awaited: the work runs while the channel reads on.
+      if (ask) void this.dispatch(ask).catch((error) => this.report(error))
+    })
+  }
+
+  /** Checks and handles one push. Answer the HTTP request with `status` right away. */
+  receive(headers: HeaderBag, body: string): { status: number } {
+    if (!this.options.webhookSecret) return { status: 500 }
+    return { status: this.channel.receivePush(this.options.webhookSecret, headers, body).status }
+  }
+
+  /** Handles one reply request; resolves when its work is done. */
+  async dispatch(ask: Asked): Promise<void> {
+    if (ask.cancelled) {
+      if (this.claiming.has(ask.requestId)) this.stoppedDuringClaim.add(ask.requestId)
+      this.active.get(ask.requestId)?.controller.abort(new Error('stopped by a person'))
+      return
+    }
+    if (this.active.has(ask.requestId) || this.claiming.has(ask.requestId)) return
+    this.claiming.add(ask.requestId)
+    let claim: Claim
+    try {
+      claim = await this.claim(ask.requestId)
+      this.unanswered.delete(ask.requestId)
+    } catch (error) {
+      this.stoppedDuringClaim.delete(ask.requestId)
+      if (error instanceof ToolError && !error.retryable) this.unanswered.delete(ask.requestId)
+      else this.unanswered.add(ask.requestId)
+      throw error
+    } finally {
+      this.claiming.delete(ask.requestId)
+    }
+    const follows = claim.request.followsRequestId ?? ask.followsRequestId
+    const parent = follows ? this.active.get(follows) : undefined
+    const context = this.context(claim, ask.sessionRef ?? claim.session?.externalRef ?? null)
+    if (this.stoppedDuringClaim.delete(ask.requestId)) return
+    const abortChild = () => context.controller.abort(parent?.controller.signal.reason)
+    if (parent?.controller.signal.aborted) return
+    parent?.controller.signal.addEventListener('abort', abortChild, { once: true })
+    this.active.set(claim.request.requestId, context)
+    try {
+      if (parent?.listeners.length) {
+        await Promise.allSettled(parent.listeners.map(async listener => listener(context.context))).then(results => {
+          for (const result of results) if (result.status === 'rejected') throw result.reason
+        })
+      } else await this.options.onRequest(context.context)
+    } catch (error) {
+      if (!context.controller.signal.aborted) {
+        await this.tools.release(claim.request.requestId, 'The runner hit an error and stopped.', claim.request.generation).catch(() => {})
+        this.report(error)
+      }
+    } finally {
+      this.active.delete(claim.request.requestId)
+      parent?.controller.signal.removeEventListener('abort', abortChild)
+    }
+  }
+
+  /**
+   * Claims a request, trying again when the claim got no answer (the network
+   * dropped, the server was busy). Claiming twice is safe: the second claim
+   * by the same account picks up the first. A refusal is an answer, such as
+   * someone else holding it or a person having stopped it, and isn't retried.
+   */
+  private async claim(requestId: string): Promise<Claim> {
+    const delays = this.options.claimRetryDelays ?? [1000, 5000]
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.tools.claim(requestId)
+      } catch (error) {
+        const refused = error instanceof ToolError && !error.retryable
+        if (refused || attempt >= delays.length) throw error
+        await new Promise((resolve) => setTimeout(resolve, delays[attempt]))
+      }
+    }
+  }
+
+  /**
+   * Picks up requests waiting in the inbox that aren't being worked here. At
+   * the start that includes ones this account already claimed (a restart
+   * picks them up again); later only ones nobody has claimed, so work that
+   * ended without a final reply isn't started over. A request whose work
+   * failed here was released, which takes it out of the inbox; it is back,
+   * waiting, only when someone asks again, and then it runs again. A request
+   * whose claim got no answer is tried again though it may show as claimed:
+   * the claim may have been taken with its answer lost, and its work never
+   * started here.
+   */
+  private async reconcile(atStart: boolean): Promise<void> {
+    const waiting = atStart ? ['pending', 'claimed'] : ['pending']
+    for (const item of await this.tools.inboxAll()) {
+      const lost = item.status === 'claimed' && this.unanswered.has(item.requestId)
+      if (!waiting.includes(item.status) && !lost) continue
+      void this.dispatch({ requestId: item.requestId, followsRequestId: item.followsRequestId }).catch((error) => this.report(error))
+    }
+  }
+
+  private context(claim: Claim, sessionRef: string | null): Active {
+    const request = claim.request
+    const controller = new AbortController()
+    const asked = claim.recentMessages.find((message) => message.id === request.messageId)?.text ?? request.messageExcerpt
+    const { prompt, settings } = parseSettings(stripLeadingMentions(asked))
+    const tools = this.tools
+    const harness = this.options.harness
+    const runId = claim.run?.runId ?? null
+    const active: Active = {
+      controller,
+      listeners: [],
+      context: {
+        claim,
+        request,
+        prompt,
+        settings,
+        sessionRef,
+        signal: controller.signal,
+        async progress(status) {
+          await tools.progress(request.requestId, request.generation, status)
+        },
+        async interim(text) {
+          await tools.send(request.requestId, request.generation, text, { final: false })
+        },
+        async reply(text) {
+          await tools.send(request.requestId, request.generation, text)
+        },
+        async pass(reason) {
+          await tools.pass(request.requestId, request.generation, reason)
+        },
+        async release(reason) {
+          await tools.release(request.requestId, reason, request.generation)
+        },
+        async bindSession(externalRef, options = {}) {
+          await tools.sessionBind({ conversationId: request.replyConversationId, externalRef, harness, ...options })
+        },
+        runId,
+        async step(title, stepId) {
+          if (!runId) return
+          const id = stepId ?? `step:${createHash('sha256').update(title).digest('hex').slice(0, 16)}`
+          await tools.runActivity(runId, [{ id, kind: 'step_started', summary: title.slice(0, 200), payload: { title: title.slice(0, 200) } }])
+        },
+        async result(kind, url, title) {
+          if (!runId) return
+          await tools.runResult(runId, [{ kind, url, ...(title && { title }) }])
+        },
+        onFollowup(listener) {
+          active.listeners.push(listener)
+        },
+      },
+    }
+    return active
+  }
+
+  /** Serves wakeups on `POST {path}`. */
+  listen(port: number, options: { host?: string; path?: string } = {}): Server {
+    const path = options.path ?? '/wake'
+    const server = createServer((request, response) => {
+      if (request.method !== 'POST' || request.url?.split('?')[0] !== path) {
+        response.writeHead(404).end()
+        return
+      }
+      const chunks: Buffer[] = []
+      let size = 0
+      request.on('data', (chunk: Buffer) => {
+        size += chunk.length
+        if (size > 1 << 20) request.destroy()
+        else chunks.push(chunk)
+      })
+      request.on('end', () => {
+        response.writeHead(this.receive(request.headers, Buffer.concat(chunks).toString('utf8')).status).end()
+      })
+    })
+    server.listen(port, options.host ?? '127.0.0.1')
+    return server
+  }
+
+  /**
+   * Without a public address: reads the event stream (or long-polls) until
+   * the signal aborts. Requests already waiting are picked up first, so a
+   * restart misses nothing, and the inbox is looked at again every
+   * `reconcileSeconds`, so a request whose event or claim was lost is picked
+   * up within that time.
+   */
+  async connect(options: { signal?: AbortSignal } = {}): Promise<void> {
+    await this.reconcile(true).catch((error) => this.report(error))
+    const every = (this.options.reconcileSeconds ?? 60) * 1000
+    const timer = every > 0 ? setInterval(() => void this.reconcile(false).catch((error) => this.report(error)), every) : null
+    try {
+      await this.channel.connect(options)
+    } finally {
+      if (timer) clearInterval(timer)
+    }
+  }
+
+  private report(error: unknown) {
+    ;(this.options.onError ?? ((value: unknown) => console.error('agent runner:', value)))(error)
+  }
+}
+
+/** Reads the runner settings Agent Workspace hands out (AGENT_WORKSPACE_*) from the environment. */
+export function runnerSettingsFromEnv(env: Record<string, string | undefined> = process.env) {
+  const need = (name: string) => {
+    const value = env[name]
+    if (!value) throw new Error(`${name} is not set`)
+    return value
+  }
+  return {
+    mcpUrl: need('AGENT_WORKSPACE_MCP_URL'),
+    token: need('AGENT_WORKSPACE_TOKEN'),
+    webhookSecret: env.AGENT_WORKSPACE_WEBHOOK_SECRET,
+    handle: env.AGENT_WORKSPACE_HANDLE,
+    harness: env.AGENT_WORKSPACE_RUNNER ?? 'custom',
+  }
+}

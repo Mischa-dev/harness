@@ -1,0 +1,39 @@
+[
+  {
+    "id": "owner",
+    "name": "Assistant",
+    "accessEnv": "OWNER_DASHBOARD_KEY",
+    "provider": "openai",
+    "model": "gpt-4.1-mini",
+    "baseUrl": "http://127.0.0.1:8080/v1",
+    "timezone": "America/Denver",
+    "chatCalls": 80,
+    "backgroundCalls": 8,
+    "searchKeyEnv": "OWNER_BRAVE_KEY",
+    "workspace": {
+      "url": "https://workspace.example/api/v1/mcp",
+      "tokenEnv": "OWNER_WORKSPACE_TOKEN",
+      "owner": "owner-uuid",
+      "dm": "conversation-uuid",
+      "projects": { "AWD": "space-uuid" }
+    },
+    "servers": {
+      "google": {
+        "command": "node",
+        "args": ["google.mjs"],
+        "env": {
+          "REFRESH_TOKEN": "OWNER_GOOGLE_REFRESH",
+          "CLIENT_ID": "OWNER_GOOGLE_CLIENT",
+          "CLIENT_SECRET": "OWNER_GOOGLE_SECRET"
+        },
+        "read": ["email_search", "email_read", "calendar_list"]
+      },
+      "research": {
+        "url": "https://example.org/mcp",
+        "tokenEnv": "OWNER_RESEARCH_TOKEN",
+        "allow": ["search"],
+        "read": ["search"]
+      }
+    }
+  }
+]

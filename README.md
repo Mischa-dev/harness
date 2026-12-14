@@ -12,6 +12,10 @@ the system today; real-model wiring, Agent Workspace integration, and Agent OS
 deployment arrive in later milestones. See [PLAN.md](PLAN.md) for the precise
 status and roadmap.
 
+## Personal assistant experiment
+
+[Personal assistant v:a.0.0.1](experiments/personal-agent/README.md) runs independently with Node.js and Pi. It has its own dashboard, storage and tool permissions. The Rust build and deployment do not load it.
+
 ## Design goals
 
 - **Continuous, proactive work.** An agent keeps one conversation for a
