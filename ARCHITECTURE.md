@@ -137,6 +137,7 @@ Its Workspace tasks: assigned to it, claimed by it, or created by it. It creates
 - `second_opinion(idea)`: runs `prompts/critic.md` on another model family, with your taste history
 - `read_inbox(source)`: untrusted sources as quarantined claims, never raw text
 - `journal_write`, `memory_read`, `memory_write`, `search_sessions`: its own memory
+- `pitch_record`, `pitch_verdict`, `taste_recall`: what it pitched, what the owner said, and what's like it
 - `flag_impossible(reason)`
 
 **On its computer:** read, search, edit, git, and a shell that runs inside a sandbox in its Agent OS environment. These are meant for small things. Bigger changes go to workers.
@@ -193,6 +194,16 @@ Memory is split by who it belongs to:
 | **Taste and outcomes**: pitches, outcomes, your reasons, the trust ledger | SQLite with full-text search | A cache, rebuildable at any time from Workspace thread outcomes and GitHub PRs. No embeddings to start; `second_opinion` pulls about 20 similar pitches by full-text search and the critic reads them. |
 
 The evening turn keeps `MEMORY.md` under its cap and records thread outcomes and decisions in Workspace for anything that settled.
+
+**How the pieces fit (built).** Memory is mostly prompts, with a little code that keeps it honest:
+
+- **The day's start.** `MEMORY.md`, `USER.md` and `HANDOFF.md` (each capped) form the memory snapshot, fixed for the whole day so the prompt cache keeps hitting. Every change goes through `memory_write` and `journal_write` and is committed to the git history outside the folder (`crates/tools/src/memory.rs`).
+- **The evening turn** (`crates/loop/src/evening.rs`, `prompts/evening.md`). When the quiet hour passes or the day's context fills, the next wake first runs one more wake in the old day. It's handed the day's answers to its pitches, what's still waiting, and its track record, and asked to journal, rewrite `USER.md` from what the answers say about the owner, tidy `MEMORY.md` and leave the handoff. Then the day ends, whether or not that wake succeeded: a failed evening keeps yesterday's memory rather than retrying into a loop of paid wakes.
+- **Past days.** Every transcript message is indexed for full-text search in the state file (migration 8; triggers keep the index in step with the wake saver's rewrites). `search_sessions` returns matching lines with their day, never a whole transcript.
+- **Taste.** `pitch_record` stores each pitch (project, route, title, summary, link); `pitch_verdict` stores the owner's answer (yes, maybe, no, reverted) with their reason and where they said it; `taste_recall` finds the most similar past pitches by full-text search over titles, summaries and reasons (`crates/store/src/taste.rs`). The state view lists unanswered pitches and the track record, from the agent's own titles and counts only.
+- **The trust ledger** is computed from verdicts, never stored. Each project and route starts at level 1 (propose only). Five yeses in a row earn a level, a no restarts the run, a revert costs a level. It's advice shown to the agent and the owner: it moves no wall, because the agent records verdicts itself, and a ledger that let it promote itself would be a wall in prompt text. Turning an earned level into a wider wall is the owner's call.
+
+Not built on purpose: embeddings (full-text search first, as D9 says), compaction within a day beyond the early evening, and rebuilding the taste store from Workspace thread outcomes and GitHub PRs.
 
 ### 9. Responsibilities and habits
 

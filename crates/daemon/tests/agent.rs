@@ -217,6 +217,10 @@ fn scripted(clock: Arc<FakeClock>, model: ScriptedProvider) -> Agent {
         offset: time::UtcOffset::UTC,
         memory: None,
         schedule,
+        taste: Arc::new(harness_tools::Taste {
+            book: Arc::new(harness_store::TasteBook::open_in_memory().unwrap()),
+            offset: time::UtcOffset::UTC,
+        }),
         memory_settled: false,
         waiting: Vec::new(),
         filter: None,
@@ -1187,4 +1191,40 @@ fn the_charter_is_filled_in_from_the_identity() {
         agent.assembler.static_prefix,
         "You are Mara, working for Mischa.\n- keep CI green"
     );
+}
+
+/// Once the quiet hour passes, the next wake first gives the old day its
+/// evening, in that day's conversation, and then starts a new day.
+#[tokio::test]
+async fn the_first_wake_after_the_quiet_hour_follows_an_evening() {
+    let start = datetime!(2026-01-05 09:00 UTC);
+    let clock = Arc::new(FakeClock::new(start));
+    let sleep = || ("sleep", json!({"minutes": 60}));
+    let model = ScriptedProvider::new()
+        .then_calls("", vec![sleep()])
+        .then_calls("", vec![sleep()])
+        .then_calls("", vec![sleep()]);
+    let mut agent = scripted(clock.clone(), model);
+    agent.wake(vec![]).await.unwrap();
+    let monday = agent.store.current_day().unwrap().unwrap();
+
+    // The default quiet hour is 02:00 UTC.
+    clock.set(datetime!(2026-01-06 08:00 UTC));
+    agent.wake(vec![]).await.unwrap();
+    let tuesday = agent.store.current_day().unwrap().unwrap();
+    assert_ne!(tuesday.id, monday.id);
+
+    let wakes = agent.store.wakes_since(start).unwrap();
+    let kinds: Vec<(i64, bool)> = wakes
+        .iter()
+        .map(|w| (w.day_id, w.reason.contains("\"evening\"")))
+        .collect();
+    assert_eq!(
+        kinds,
+        [(monday.id, false), (monday.id, true), (tuesday.id, false)]
+    );
+    let evening = agent.store.transcript(monday.id).unwrap();
+    let asked = serde_json::to_string(&evening).unwrap();
+    assert!(asked.contains("Your evening turn"));
+    assert!(asked.contains("No answers today."));
 }

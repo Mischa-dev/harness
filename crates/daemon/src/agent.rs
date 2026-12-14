@@ -20,12 +20,15 @@ use harness_loop::{
 use harness_providers::{
     CapabilityProfile, Message, Profiles, Provider, ReqwestTransport, adapters,
 };
-use harness_store::{ScheduleBook, Store, WorkdayPolicy};
+use harness_store::{ScheduleBook, SessionSearch, Store, TasteBook, WorkdayPolicy};
 use harness_tools::sleep::MIN_SLEEP;
-use harness_tools::{Decision, Effect, MemoryFiles, Policy, PolicyExecutor, Schedule, SleepTool};
+use harness_tools::{
+    Decision, Effect, MemoryFiles, Policy, PolicyExecutor, Schedule, SearchSessions, SleepTool,
+    Taste,
+};
 use harness_workspace::{Shadow, Workspace};
 
-use harness_loop::state::{Budget, StateFacts, WorkspaceCounts};
+use harness_loop::state::{Budget, StateFacts, TasteView, WorkspaceCounts};
 use serde::Deserialize;
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
@@ -196,6 +199,8 @@ pub struct Agent {
     pub memory: Option<Arc<MemoryFiles>>,
     /// Its follow-ups and routines, shared with the schedule tools.
     pub schedule: Arc<Schedule>,
+    /// Its pitches and the owner's answers, shared with the taste tools.
+    pub taste: Arc<Taste>,
     /// Whether today's memory snapshot is in the prompt. Until it is, each
     /// wake tries again.
     pub memory_settled: bool,
@@ -253,6 +258,11 @@ impl Agent {
             book: Arc::new(ScheduleBook::open(&config.state_dir.join(STORE_FILE))?),
             offset,
         });
+        let taste = Arc::new(Taste {
+            book: Arc::new(TasteBook::open(&config.state_dir.join(STORE_FILE))?),
+            offset,
+        });
+        let search = Arc::new(SessionSearch::open(&config.state_dir.join(STORE_FILE))?);
         // Absolute, so the walls compare like with like.
         let workdir = std::path::absolute(&config.workdir).map_err(|source| AgentError::Read {
             field: "workdir",
@@ -367,6 +377,10 @@ impl Agent {
         for tool in harness_tools::schedule::tools(schedule.clone()) {
             executor.register(tool);
         }
+        for tool in harness_tools::taste::tools(taste.clone()) {
+            executor.register(tool);
+        }
+        executor.register(Box::new(SearchSessions { search, offset }));
         if let Some(shell) = &config.shell {
             if !shell.bwrap.is_absolute() || !shell.bwrap.is_file() {
                 return Err(AgentError::Invalid(
@@ -487,6 +501,7 @@ impl Agent {
             offset,
             memory: Some(memory),
             schedule,
+            taste,
             memory_settled: false,
             waiting: Vec::new(),
             filter,
@@ -592,7 +607,40 @@ impl Agent {
         interrupts: &mut dyn Interrupts,
     ) -> Result<(), harness_store::StoreError> {
         let at = self.clock.now();
-        self.rhythm.close_day_if_due(&self.store, at)?;
+        // A day whose evening is due gets it before this wake starts the
+        // next day.
+        if let Some((day, why)) = self.rhythm.evening_due(&self.store, at)? {
+            let text = harness_loop::evening::message(
+                self.owner.as_deref(),
+                why,
+                &day,
+                Some(&self.taste),
+            )?;
+            let result = harness_loop::evening::run(
+                &mut Workday {
+                    store: &mut self.store,
+                    provider: self.provider.as_ref(),
+                    executor: &mut self.executor,
+                    assembler: &self.assembler,
+                    profile: &self.profile,
+                    clock: self.clock.as_ref(),
+                    limits: self.limits,
+                },
+                &day,
+                why,
+                text,
+            )
+            .await?;
+            eprintln!("evening {}", summarize(&result));
+            if let Some(breaker) = self.rhythm.after_evening(&result) {
+                self.tell_owner_paused(&breaker, "one of its actions went over the limit")
+                    .await;
+                // What woke it waits for the owner to resume it.
+                self.waiting.extend(batch);
+                return Ok(());
+            }
+        }
+        let at = self.clock.now();
         // A new day starts from what the agent remembers now; the snapshot
         // then stays fixed all day, so the prompt cache keeps hitting. It's
         // saved, so a restart mid-day picks up the same one.
@@ -745,6 +793,7 @@ impl Agent {
                         .collect(),
                 ),
             },
+            taste: Some(TasteView::gather(&self.taste.book)?),
             shadow: self.shadow.is_some(),
         })
     }

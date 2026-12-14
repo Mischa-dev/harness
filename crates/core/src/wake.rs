@@ -32,6 +32,9 @@ pub enum WakeReason {
     Filter { reason: String },
     /// The `next_look` it chose when it last went to sleep.
     NextLook,
+    /// The day is ending: its evening turn, to write down what tomorrow
+    /// needs. `why` says what ended it.
+    Evening { why: String },
 }
 
 impl WakeReason {
@@ -74,6 +77,7 @@ impl WakeReason {
             WakeReason::Blocked { reason } => format!("one of your actions was blocked: {reason}"),
             WakeReason::Filter { reason } => reason.clone(),
             WakeReason::NextLook => "the time you chose to look again".into(),
+            WakeReason::Evening { why } => format!("your evening turn: {why}"),
         }
     }
 }
