@@ -4,12 +4,21 @@
 
 import { join } from 'node:path'
 import { Type } from 'typebox'
-import { fromZoned, localStamp, MINUTE, nextCron, parseCron } from './clock.ts'
+import { cronMinGap, fromZoned, localStamp, MINUTE, nextCron, parseCron } from './clock.ts'
 import { holdFor } from './gate.ts'
 import { appendLine, readPrompt } from './home.ts'
 import { tasteText } from './prompt.ts'
 import { registerTool } from './registry.ts'
-import type { EventRow, JobRow, QuestionRow } from './store.ts'
+import type { EventRow, JobRow, LoopRow, QuestionRow } from './store.ts'
+
+/** A schedule the model sets for itself may not run more often than this, however it is written. */
+const SHORTEST_REPEAT_MINUTES = 5
+
+/**
+ * For calls that undo something: a turn that read outside content may tidy up what such a
+ * turn made, but touching what the owner's own turns made is put to the owner first.
+ */
+const OUTSIDE = 'This turn read outside content'
 
 /** "2026-12-15 09:00" in the owner's timezone, or any ISO time with an offset. */
 export function parseWhen(text: string, tz: string): number {
@@ -29,9 +38,11 @@ const opt = <T>(schema: T) => Type.Optional(schema as never) as unknown as T
 registerTool((ctx) => ({
   name: 'notify',
   description:
-    'Send the owner a message they did not ask for. This is the only way background work reaches them, so use it when something is worth their attention and stay silent otherwise. Lead with what matters. Urgent means it cannot wait until morning.',
+    'Send the owner a message they did not ask for. This is the only way background work reaches them, so use it when something is worth their attention and stay silent otherwise. Lead with what matters. Urgent means it cannot wait until morning, and only a few urgent messages a day get through at night.',
   parameters: obj({ text: Type.String(), urgency: opt(Type.Union([Type.Literal('low'), Type.Literal('normal'), Type.Literal('urgent')])) }, ['text']),
   run: ({ text, urgency }: { text: string; urgency?: 'low' | 'normal' | 'urgent' }) => ctx.deliver(text, urgency ?? 'normal'),
+  // "Urgent" is the one word that gets a message through quiet hours, so outside text must not be able to say it unseen.
+  outsideAsks: ({ urgency }: { urgency?: string }) => (urgency === 'urgent' ? `${OUTSIDE}, and an urgent message comes through even during quiet hours.` : undefined),
 }))
 
 // --- schedules ---
@@ -52,9 +63,11 @@ registerTool((ctx) => [
       let due: number
       if (a.cron) {
         parseCron(a.cron)
+        // The same floor as every_minutes, measured on the line's next runs, so "* * * * *" is no way around it.
+        if (cronMinGap(a.cron, tz, now) < SHORTEST_REPEAT_MINUTES * MINUTE) throw Error(`That cron line runs more often than every ${SHORTEST_REPEAT_MINUTES} minutes. Leave at least ${SHORTEST_REPEAT_MINUTES} minutes between runs.`)
         due = nextCron(a.cron, tz, now)
       } else if (a.every_minutes !== undefined) {
-        if (!(a.every_minutes >= 5)) throw Error('every_minutes must be 5 or more.')
+        if (!(a.every_minutes >= SHORTEST_REPEAT_MINUTES)) throw Error(`every_minutes must be ${SHORTEST_REPEAT_MINUTES} or more.`)
         due = now + a.every_minutes * MINUTE
       } else {
         due = parseWhen(a.at!, tz)
@@ -78,6 +91,10 @@ registerTool((ctx) => [
       ctx.changed('schedules')
       return done.changes ? `Cancelled #${id}.` : `No active schedule #${id}.`
     },
+    outsideAsks: ({ id }: { id: number }) => {
+      const job = ctx.store.get<JobRow>('SELECT * FROM jobs WHERE id=? AND enabled=1', id)
+      return job && !job.tainted ? `${OUTSIDE}, and this cancels a schedule that was not set after outside content: "${job.title}".` : undefined
+    },
   },
 ])
 
@@ -91,7 +108,8 @@ registerTool((ctx) => [
     parameters: obj({ title: Type.String(), detail: opt(Type.String()), due: opt(Type.String({ description: 'YYYY-MM-DD HH:MM' })) }, ['title']),
     run: (a: { title: string; detail?: string; due?: string }) => {
       const due = a.due ? parseWhen(a.due, ctx.config.timezone) : null
-      const id = Number(ctx.store.run('INSERT INTO loops(title,detail,due,created) VALUES(?,?,?,?)', a.title, a.detail ?? '', due, ctx.clock.now()).lastInsertRowid)
+      // The loop is shown on every later turn, so it remembers whether outside content was read before it was written.
+      const id = Number(ctx.store.run('INSERT INTO loops(title,detail,due,created,tainted) VALUES(?,?,?,?,?)', a.title, a.detail ?? '', due, ctx.clock.now(), ctx.tainted() ? 1 : 0).lastInsertRowid)
       ctx.changed('loops')
       return `Loop #${id} opened.`
     },
@@ -104,6 +122,10 @@ registerTool((ctx) => [
       const done = ctx.store.run("UPDATE loops SET status=?, outcome=?, closed=? WHERE id=? AND status='open'", a.dropped ? 'dropped' : 'done', a.outcome, ctx.clock.now(), a.id)
       ctx.changed('loops')
       return done.changes ? `Loop #${a.id} closed.` : `No open loop #${a.id}.`
+    },
+    outsideAsks: ({ id }: { id: number }) => {
+      const loop = ctx.store.get<LoopRow>("SELECT * FROM loops WHERE id=? AND status='open'", id)
+      return loop && !loop.tainted ? `${OUTSIDE}, and this closes a loop that was not opened after outside content: "${loop.title}".` : undefined
     },
   },
 ])
@@ -129,7 +151,7 @@ registerTool((ctx) => ({
       ctx.store.log('idea', `"${a.title}" was held back by the reviewer: ${stopped.slice(0, 200)}`, ctx.event)
       return `A reviewer read this against the owner's past answers and advised against showing it: ${stopped}\n\nDrop it, or come back with something that answers that. Do not pitch the same idea reworded.`
     }
-    const id = Number(ctx.store.run('INSERT INTO pitches(title,why,plan,effort,created) VALUES(?,?,?,?,?)', a.title, a.why, a.plan, a.effort ?? '', now).lastInsertRowid)
+    const id = Number(ctx.store.run('INSERT INTO pitches(title,why,plan,effort,created,tainted) VALUES(?,?,?,?,?,?)', a.title, a.why, a.plan, a.effort ?? '', now, ctx.tainted() ? 1 : 0).lastInsertRowid)
     appendLine(taste, { kind: 'pitch', at: new Date(now).toISOString(), id, title: a.title, why: a.why, plan: a.plan })
     ctx.changed('pitches')
     return `Idea #${id} is in front of the owner. You'll be woken if they say do it.`
@@ -145,10 +167,17 @@ registerTool((ctx) => ({
   parameters: obj({ question: Type.String(), options: opt(Type.Array(Type.String(), { maxItems: 6 })) }, ['question']),
   run: async (a: { question: string; options?: string[] }) => {
     const { store } = ctx
-    const same = store.get<QuestionRow>("SELECT * FROM questions WHERE status='pending' AND question=?", a.question)
-    const id = same?.id ?? Number(store.run('INSERT INTO questions(event,lane,session,question,options,created) VALUES(?,?,?,?,?,?)', ctx.event, ctx.lane, ctx.session() ?? null, a.question, JSON.stringify(a.options ?? []), ctx.clock.now()).lastInsertRowid)
+    const tainted = ctx.tainted() ? 1 : 0
+    // The same question from the same kind of turn is asked once. One asked after outside content is its own card, marked as such.
+    const same = store.get<QuestionRow>("SELECT * FROM questions WHERE status='pending' AND question=? AND tainted=?", a.question, tainted)
+    const id =
+      same?.id ??
+      Number(
+        store.run('INSERT INTO questions(event,lane,session,question,options,created,tainted) VALUES(?,?,?,?,?,?,?)', ctx.event, ctx.lane, ctx.session() ?? null, a.question, JSON.stringify(a.options ?? []), ctx.clock.now(), tainted).lastInsertRowid,
+      )
     ctx.changed('questions')
-    await holdFor(`question:${id}`, ctx.config.limits.approvalWaitSeconds * 1000)
+    // The wait ends when the turn is stopped. Otherwise an answer given just after a stop would be taken by a turn that is no longer there.
+    await holdFor(`question:${id}`, ctx.config.limits.approvalWaitSeconds * 1000, ctx.signal, store)
     const row = store.get<QuestionRow>('SELECT * FROM questions WHERE id=?', id)
     if (row?.status === 'answered') return `They answered: ${row.answer}`
     return `No answer yet (question #${id}). Carry on with whatever does not depend on it and say what is waiting on them. You will be woken with their answer when it comes.`
@@ -202,7 +231,8 @@ registerTool((ctx) => [
     parameters: obj({ title: Type.String(), brief: Type.String(), profile: opt(Type.String({ description: 'A model profile for this task, when it should not use the workers\' usual one' })) }, ['title', 'brief']),
     run: (a: { title: string; brief: string; profile?: string }) => {
       if (a.profile && !ctx.config.profiles[a.profile]) throw Error(`There is no profile called "${a.profile}". Known: ${Object.keys(ctx.config.profiles).join(', ')}.`)
-      const id = ctx.assistant.enqueue('task', 'worker', { title: a.title, prompt: a.brief, profile: a.profile, from: ctx.event, tainted: ctx.tainted() })
+      // The task carries two things on: whether outside content was read before it was written, and whether the owner asked for the work it is part of.
+      const id = ctx.assistant.enqueue('task', 'worker', { title: a.title, prompt: a.brief, profile: a.profile, from: ctx.event, tainted: ctx.tainted(), asked: ctx.asked })
       return `Handed to a worker as #${id}.`
     },
   },
@@ -214,6 +244,12 @@ registerTool((ctx) => [
       if (a.cancel !== undefined) return ctx.assistant.cancelEvent(a.cancel) ? `Task #${a.cancel} stopped.` : `Task #${a.cancel} is not running or waiting.`
       const rows = ctx.store.all<EventRow>("SELECT * FROM events WHERE kind IN ('task','pitch') AND (status IN ('queued','running') OR finished>=?) ORDER BY id DESC LIMIT 20", ctx.clock.now() - 24 * 60 * MINUTE)
       return rows.length ? rows.map((t) => taskLine(t, ctx.config.timezone)).join('\n') : 'No tasks in the last day.'
+    },
+    outsideAsks: (a: { cancel?: number }) => {
+      if (a.cancel === undefined) return undefined
+      const task = ctx.store.event(a.cancel)
+      const own = !!task && (JSON.parse(task.body) as { tainted?: boolean }).tainted === true
+      return own ? undefined : `${OUTSIDE}, and this stops work that was not started after outside content (#${a.cancel}).`
     },
   },
 ])

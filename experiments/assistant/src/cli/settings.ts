@@ -9,8 +9,9 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { checkConfig, defaultConfig, jsonSchemas, layered, loadConfig, type Config } from '../config.ts'
 import { writeAtomic, type Paths } from '../home.ts'
-import { settingsPartsList } from '../registry.ts'
-import { fail } from './io.ts'
+import { channelKindNames, settingsPartsList } from '../registry.ts'
+import { near } from './args.ts'
+import { fail, reword } from './io.ts'
 
 export type Obj = Record<string, unknown>
 export const isObject = (value: unknown): value is Obj => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -188,6 +189,7 @@ export function checkFile(paths: Paths, content: unknown, local = false): string
 type Schema = {
   type?: string
   description?: string
+  required?: string[]
   properties?: Record<string, Schema>
   patternProperties?: Record<string, Schema>
   items?: Schema | Schema[]
@@ -292,10 +294,13 @@ export function brief(value: unknown, max = 60): string {
   return `${text.slice(0, max - 1)}…`
 }
 
+/** Defaults that differ from machine to machine. The committed page must read the same wherever it is generated. */
+const MACHINE_DEFAULTS: Record<string, string> = { timezone: "this machine's timezone" }
+
 /** The reference page: every setting with its type, default and what it does. */
 export function settingsMarkdown(entries: DocEntry[], program = 'assistant'): string {
-  const cell = (text: string) => text.replaceAll('|', '\\|').replace(/\s+/g, ' ')
-  const row = (e: DocEntry) => `| \`${e.path}\` | ${cell(e.type)} | ${e.perEntry ? '' : `\`${cell(brief(e.default, 80))}\``} | ${cell(e.description)} |`
+  const cell = (text: string) => reword(text, program).replaceAll('|', '\\|').replace(/\s+/g, ' ')
+  const row = (e: DocEntry) => `| \`${e.path}\` | ${cell(e.type)} | ${e.perEntry ? '' : (MACHINE_DEFAULTS[e.path] ?? `\`${cell(brief(e.default, 80))}\``)} | ${cell(e.description)} |`
   const head = '| Setting | Type | Default | What it does |\n|---|---|---|---|'
   // One table per top-level key that has settings under it; the single values share the first table.
   const groups = new Map<string, DocEntry[]>()
@@ -307,7 +312,7 @@ export function settingsMarkdown(entries: DocEntry[], program = 'assistant'): st
   const lines = [
     '# Settings reference',
     '',
-    `This page is generated from the settings schema. Refresh it with \`${program} config doc --markdown\` instead of editing it.`,
+    `This page is generated from the settings schema. Do not edit it: refresh it with \`${program} config doc --markdown > docs/configuration.md\` in the checkout (or \`npm run docs\`, which also refreshes the map).`,
     '',
     'Settings are layered, later ones winning: the defaults, then `config.json`, then `config.local.json`, then the `ASSISTANT_CONFIG` environment variable (a JSON object). A file names only what it changes.',
     '',
@@ -339,4 +344,101 @@ export function parseValue(text: string, schema: Schema | undefined): unknown {
   } catch {
     return text
   }
+}
+
+// --- saying what is wrong in a way that shows the fix ----------------------------------------------
+
+const kindOf = (schema: Schema | undefined): 'list' | 'group' | undefined => {
+  const shapes = schema?.anyOf ?? (schema ? [schema] : [])
+  if (shapes.some((s) => s.type === 'array')) return 'list'
+  if (shapes.some((s) => s.type === 'object')) return 'group'
+  return undefined
+}
+
+/** Keys whose example cannot be guessed from the type: the first of the kinds that exist. */
+const EXAMPLES: Record<string, () => unknown> = { 'channels.kind': () => channelKindNames()[0], 'sources.kind': () => 'url' }
+
+/** A value to show for a key nobody gave: what another entry of the same kind has there, or a stand-in of the right type. */
+function exampleValue(parts: string[], schema: Schema | undefined, config: unknown): unknown {
+  const known = EXAMPLES[`${parts[0]}.${parts.at(-1)}`]?.()
+  if (known !== undefined) return known
+  // For "profiles.fast.use", look at what the other profiles have under "use".
+  const siblings = getAt(config, parts.slice(0, -2))
+  if (isObject(siblings))
+    for (const entry of Object.values(siblings)) {
+      const value = isObject(entry) ? entry[parts.at(-1)!] : undefined
+      if (value !== undefined) return value
+    }
+  const shape = schema?.anyOf?.[0] ?? schema
+  if (shape?.const !== undefined) return shape.const
+  if (shape?.type === 'integer' || shape?.type === 'number') return shape.minimum ?? 1
+  if (shape?.type === 'boolean') return true
+  if (shape?.type === 'array') return []
+  if (shape?.type === 'object') return {}
+  return '...'
+}
+
+/**
+ * Why a value typed for "config set" cannot be what the setting holds, with the right form to
+ * type instead. Checked before anything else, because the general check reads a text where a
+ * list belongs letter by letter and reports nonsense. undefined: the shape is fine.
+ */
+export function shapeProblem(parts: string[], value: unknown, config: unknown, hint: (command: string) => string): string | undefined {
+  const schema = schemaAt(parts)
+  const kind = kindOf(schema)
+  const path = showPath(parts)
+  const quote = (v: unknown) => `'${JSON.stringify(v)}'`
+  const orNull = schema?.anyOf?.some((s) => s.type === 'null') ? ', or null' : ''
+  if (kind === 'list' && !Array.isArray(value) && value !== null) {
+    const shape = schema?.anyOf?.find((s) => s.type === 'array') ?? schema
+    // A list of a fixed length (quiet hours: start and end) is shown as it is now; any other as the typed word in a list.
+    const now = getAt(config, parts)
+    const example = Array.isArray(shape?.items) ? (Array.isArray(now) ? now : getAt(fullDefaults(), parts)) : [typeof value === 'string' ? value : String(value)]
+    return `${path} is a list, and ${JSON.stringify(value)} is not one. Write the list as JSON inside single quotes${orNull}:\n  ${hint(`config set ${path} ${quote(example ?? [])}`)}`
+  }
+  if (kind === 'group' && !isObject(value) && value !== null) {
+    const each = schema?.patternProperties ? Object.values(schema.patternProperties)[0] : undefined
+    if (each) return `${path} holds named entries, so set one of them by its name:\n  ${hint(`config set ${path}.<name> ${quote(exampleObject([...parts, '<name>'], each, config))}`)}`
+    const first = Object.keys((schema?.anyOf?.find((s) => s.type === 'object') ?? schema)?.properties ?? {})[0]
+    const inside = first ? `:\n  ${hint(`config set ${showPath([...parts, first])} ${quote(getAt(config, [...parts, first]) ?? exampleValue([...parts, first], schemaAt([...parts, first]), config))}`)}` : '.'
+    return `${path} is a group of settings, and ${JSON.stringify(value)} is a single value. Set one of the settings inside it${inside}\n"${hint(`config doc ${path}`)}" lists what is in it.`
+  }
+  return undefined
+}
+
+/** A complete value for a group: what it holds now, plus an example for every key it must have. */
+function exampleObject(parts: string[], schema: Schema | undefined, config: unknown, now: unknown = getAt(config, parts)): Obj {
+  const shape = schema?.anyOf?.find((s) => s.type === 'object') ?? schema
+  const out: Obj = {}
+  for (const key of shape?.required ?? []) out[key] = exampleValue([...parts, key], shape?.properties?.[key], config)
+  return { ...out, ...(isObject(now) ? now : {}) }
+}
+
+/**
+ * The check's findings with what a person needs to act on them: the nearest real name for an
+ * unknown setting, and a complete example where a required key is missing. `candidate` is the
+ * content that was checked. A line this does not recognise is passed through as it is.
+ */
+export function explainProblems(found: string[], candidate: unknown, config: unknown, hint: (command: string) => string): string[] {
+  const split = (where: string) => (where === '(top level)' ? [] : fitPath(where.split('.'), candidate))
+  return found.map((line) => {
+    const unknown = /^(.+?): unknown settings?: (.+)$/.exec(line)
+    if (unknown) {
+      const at = split(unknown[1]!)
+      const names = Object.keys(schemaAt(at)?.properties ?? {}).filter((k) => k !== '$schema')
+      if (!names.length) return line
+      const hints = unknown[2]!.split(', ').map((name) => {
+        const close = near(name, names)[0]
+        return close ? `Did you mean ${showPath([...at, close])}?` : ''
+      }).filter(Boolean)
+      return `${line}. ${hints.length ? hints.join(' ') : `The settings there are: ${names.join(', ')}.`}`
+    }
+    const missing = /^(.+?): missing: (.+)$/.exec(line)
+    if (missing) {
+      const at = split(missing[1]!)
+      const example = exampleObject(at, schemaAt(at), config, getAt(candidate, at))
+      return `${line}. An entry there needs ${missing[2]!.split(', ').map((k) => `"${k}"`).join(' and ')}. Set the whole entry at once:\n    ${hint(`config set ${showPath(at)} '${JSON.stringify(example)}'`)}`
+    }
+    return line
+  })
 }

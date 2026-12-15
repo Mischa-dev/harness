@@ -62,10 +62,13 @@ That writes `private/env` in the home, a file of `NAME=value` lines only you can
 Then choose the model and check:
 
 ```sh
-assistant models                                       # what Pi can use now
+assistant models                                       # what Pi can use now, by provider
+assistant models gpt                                   # the ones whose name has "gpt" in it
 assistant config set profiles.main.model <provider/id> # or run setup again and pick from the list
-assistant doctor                                       # settings, rules, models, channels
+assistant doctor                                       # ok, warning or problem per line, and the next step
 ```
+
+`doctor` calls no model. It says `problem` and exits with an error when the model a lane uses is not known to Pi or has no login or key, and `warning` when no model is chosen at all (Pi then picks one itself). Its last line is the one thing to do next.
 
 ## Start it
 
@@ -135,6 +138,10 @@ assistant config set port 7460 --home ~/work-assistant
 assistant service install --name work --home ~/work-assistant
 ```
 
+Without `--name`, a second home would write the same service file as the first. `service print` and `service install` say so when the home is not `~/.assistant` and no name was given.
+
+For several people rather than several assistants of your own, `assistant household` does these steps per person and checks that the homes are kept apart: see [household.md](household.md).
+
 ### Removing the service
 
 ```sh
@@ -154,7 +161,7 @@ assistant service status        # says if the service file should be refreshed
 systemctl --user restart assistant.service    # or the launchctl kickstart line above
 ```
 
-Your home is not touched by an update. `config.json` names only what you changed, so new defaults reach you on their own. A prompt you copied into the home's `prompts/` keeps winning over the built-in one, so look at what changed in `prompts/` when behaviour you expected does not arrive.
+Your home is not touched by an update. `config.json` and `policy.json` name only what you changed, so new defaults reach you on their own. [CHANGELOG.md](../CHANGELOG.md) says what each version brought. A prompt you copied into the home's `prompts/` keeps winning over the built-in one, so look at what changed in `prompts/` when behaviour you expected does not arrive.
 
 ## Backup
 

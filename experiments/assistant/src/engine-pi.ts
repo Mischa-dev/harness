@@ -9,17 +9,19 @@ import type { Provider } from '@earendil-works/pi-ai'
 import {
   createAgentSession,
   createBashToolDefinition,
+  createEditToolDefinition,
   createMcpExtension,
+  createWriteToolDefinition,
   DefaultResourceLoader,
   ModelRuntime,
   SessionManager,
   SettingsManager,
   type ExtensionAPI,
 } from '@earendil-works/pi-coding-agent'
-import { readFile } from 'node:fs/promises'
+import { access, constants, mkdir, readFile } from 'node:fs/promises'
 import type { Config } from './config.ts'
-import { classify, type Engine, type EngineChoice, type TurnRequest, type TurnResult } from './engine.ts'
-import type { Paths } from './home.ts'
+import { classify, withUnread, type Engine, type EngineChoice, type TurnRequest, type TurnResult } from './engine.ts'
+import { replaceFile, type Paths } from './home.ts'
 
 type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
 
@@ -100,6 +102,10 @@ export class PiEngine implements Engine {
     return (await runtime.getAvailable()).map((m) => `${m.provider}/${m.id}`)
   }
 
+  async knownModels(): Promise<string[]> {
+    return (await this.models()).getModels().map((m) => `${m.provider}/${m.id}`)
+  }
+
   async run(request: TurnRequest): Promise<TurnResult> {
     const { paths } = this
     const hostNames = new Set(request.tools.map((t) => t.name))
@@ -129,6 +135,11 @@ export class PiEngine implements Engine {
           },
         }),
       )
+      // Pi's write and edit tools, with one change: a file is replaced whole (written beside itself, then
+      // renamed), so a kill in the middle of a write never leaves half a memory file.
+      const writeFile = async (path: string, content: string) => replaceFile(path, content)
+      pi.registerTool(createWriteToolDefinition(request.cwd, { operations: { writeFile, mkdir: async (dir) => void (await mkdir(dir, { recursive: true })) } }))
+      pi.registerTool(createEditToolDefinition(request.cwd, { operations: { writeFile, readFile: (path) => readFile(path), access: (path) => access(path, constants.R_OK | constants.W_OK) } }))
       for (const [name, { enabled: _enabled, ...server }] of Object.entries(request.mcp)) pi.registerMcpServer(name, { exposure: 'direct', ...server } as never)
       // The gate: nothing runs until the policy has said yes.
       pi.on('tool_call', async (event) => {
@@ -197,11 +208,18 @@ export class PiEngine implements Engine {
     })
     const abort = () => void session.abort()
     request.signal.addEventListener('abort', abort, { once: true })
+    /** What was steered in, so a turn that fails can say which of it was never read. */
+    const steered: string[] = []
     try {
       await session.bindExtensions({})
       if (request.signal.aborted) throw Error('Stopped.')
       const images = await Promise.all((request.images ?? []).map(async (image) => ({ type: 'image' as const, data: (await readFile(image.path)).toString('base64'), mimeType: image.mimeType })))
-      request.controls?.({ steer: async (text) => void (await session.steer(text)) })
+      request.controls?.({
+        steer: async (text) => {
+          steered.push(text)
+          await session.steer(text)
+        },
+      })
       await session.prompt(request.prompt, images.length ? { images } : undefined)
       if (request.signal.aborted) throw Error('Stopped.')
       if (failure) throw Error(failure)
@@ -209,6 +227,15 @@ export class PiEngine implements Engine {
       // A message steered in at the very end may not have been read: hand it back so it is answered next.
       const undelivered = [...session.clearQueue().steering]
       return { text: session.getLastAssistantText() ?? '', session: manager.getSessionFile(), tokens, cost, model: used ? `${used.provider}/${used.id}` : undefined, undelivered }
+    } catch (e) {
+      // A failed or stopped turn still says which steered messages were left unread, so only those are answered afterwards.
+      let unread = steered
+      try {
+        unread = [...session.clearQueue().steering]
+      } catch {
+        // The session is past telling: treat everything steered as unread, so no message is lost.
+      }
+      throw withUnread(e, unread)
     } finally {
       request.signal.removeEventListener('abort', abort)
       unsubscribe()

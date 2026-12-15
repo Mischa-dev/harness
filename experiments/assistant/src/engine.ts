@@ -16,6 +16,12 @@ export type ToolSpec = {
   /** JSON Schema for the arguments. */
   parameters: Record<string, unknown>
   run(args: any): Promise<string | object> | string | object
+  /**
+   * Asked only in a turn that has read outside content: a reason to put this call to the owner
+   * first, or nothing to let it run. For calls that are harmless from the owner's own turn but
+   * should not happen on the word of a web page: closing a loop the owner opened, say.
+   */
+  outsideAsks?(args: any): string | undefined
 }
 
 export type EngineEvent =
@@ -68,11 +74,29 @@ export type TurnResult = {
 }
 
 export interface Engine {
+  /**
+   * Run one turn. When it throws after messages were steered in, the error should say which
+   * of them the model never read, as `undelivered` (see notRead): those are answered as
+   * messages of their own, the others are not repeated.
+   */
   run(request: TurnRequest): Promise<TurnResult>
   /** Say whether it can reach a model, for `doctor`. */
   check?(choice: EngineChoice): Promise<{ ok: boolean; detail: string }>
   /** The models it can use right now, as provider/id. */
   listModels?(): Promise<string[]>
+  /** Every model it knows of, as provider/id, whether or not a login or key for it is present. */
+  knownModels?(): Promise<string[]>
+}
+
+/** Mark an error from a turn with the steered messages the model never read. */
+export function withUnread<E>(error: E, undelivered: string[]): E {
+  if (error && typeof error === 'object') (error as { undelivered?: string[] }).undelivered = undelivered
+  return error
+}
+/** The steered messages a failed turn never read, or undefined when the engine did not say. */
+export function notRead(error: unknown): string[] | undefined {
+  const list = (error as { undelivered?: unknown } | null)?.undelivered
+  return Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : undefined
 }
 
 /** Turn an engine's tool call into a Call the policy understands. Names follow the common coding-agent set. */
@@ -143,7 +167,12 @@ export class ScriptedEngine implements Engine {
         }
       },
     }
-    const text = await this.script(api)
+    let text: string
+    try {
+      text = await this.script(api)
+    } catch (e) {
+      throw withUnread(e, steered.slice(read))
+    }
     return { text, session: request.session ?? 'scripted-session', tokens: 0, cost: 0, model: request.choice.model ?? 'scripted', undelivered: steered.slice(read) }
   }
   async check() {

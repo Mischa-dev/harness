@@ -9,6 +9,8 @@
 
 import { button, h, icon } from './dom.js'
 import * as S from './schema.js'
+import { tip } from './ui.js'
+import { explain } from './words.js'
 
 /** "unaskedTurnsPerDay" reads as "Unasked turns per day". Names people chose themselves (entries) are left alone. */
 export const humanise = (key) => {
@@ -103,7 +105,7 @@ export function settingsForm({ schema, file, defaults, effective, saved, onchang
     return h(
       'div',
       { class: 'list-edit' },
-      items.length ? h('ul', { class: 'chips' }, items.map((item, at) => h('li', { class: 'chip chip-edit' }, h('span', { class: 'mono' }, String(item)), h('button', { type: 'button', class: 'chip-x', 'aria-label': `Remove ${item}`, onclick: () => commit(path, items.filter((_v, i) => i !== at), true) }, icon('close', 13))))) : h('p', { class: 'hint' }, 'Empty.'),
+      items.length ? h('ul', { class: 'chips' }, items.map((item, at) => h('li', { class: 'chip chip-edit' }, explain(item) ? tip(h('button', { type: 'button', class: 'term term-code' }, String(item)), explain(item)) : h('span', { class: 'mono' }, String(item)), h('button', { type: 'button', class: 'chip-x', 'aria-label': `Remove ${item}`, onclick: () => commit(path, items.filter((_v, i) => i !== at), true) }, icon('close', 13))))) : h('p', { class: 'hint' }, 'Empty.'),
       h('div', { class: 'list-add' }, input, button('Add', add, { small: true })),
     )
   }
@@ -179,7 +181,7 @@ export function settingsForm({ schema, file, defaults, effective, saved, onchang
     const el = h(
       'div',
       { class: 'field', data: { path: path.join('.') } },
-      h('div', { class: 'field-label' }, h(labelled ? 'label' : 'span', { class: 'field-name', for: labelled ? id : undefined }, label), h('code', { class: 'field-key' }, path.join('.')), sub.description && h('p', { class: 'field-desc' }, sub.description)),
+      h('div', { class: 'field-label' }, h(labelled ? 'label' : 'span', { class: 'field-name', for: labelled ? id : undefined }, label), h('code', { class: 'field-key' }, path.join('.')), (sub.description || explain(key)) && h('p', { class: 'field-desc' }, sub.description || explain(key))),
       h('div', { class: 'field-control' }, control(path, sub, valueAt(path), id, optional, label), mark, problems),
     )
     drawn.set(path.join('.'), { path, el, mark, problems })
@@ -217,7 +219,7 @@ export function settingsForm({ schema, file, defaults, effective, saved, onchang
 
   // --- groups, records and their entries ---
 
-  const shown = (path, sub, force) => force || !query || S.flatten(sub, valueAt(path), path).some((f) => S.matches(query, f.path, f.description))
+  const shown = (path, sub, force) => force || !query || S.flatten(sub, valueAt(path), path).some((f) => S.matches(query, f.path, `${f.description} ${f.more}`))
 
   function children(path, sub, force) {
     const out = []
@@ -280,7 +282,8 @@ export function settingsForm({ schema, file, defaults, effective, saved, onchang
           builtIn ? inFile(at) && button('Reset entry', () => reset(at), { small: true, kind: 'quiet', title: `Put ${name} back to its defaults` }) : button('Remove', () => reset(at), { small: true, kind: 'quiet', icon: 'trash', title: `Remove ${name} from the ${what}` }),
         )
         const body = S.kindOf(item) === 'object' ? children(at, item, here) : [field(at, item, false, 'Value')]
-        return h('div', { class: 'entry' }, head, h('div', { class: 'entry-body' }, body))
+        // The entry carries its path, so a link from elsewhere (a routine, a hook) can land on it.
+        return h('div', { class: 'entry', data: { group: at.join('.') } }, head, h('div', { class: 'entry-body' }, body))
       })
     const input = h('input', { class: 'input', type: 'text', placeholder: 'Name of a new entry', 'aria-label': `Name of a new entry in ${path.join('.')}`, spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off' })
     const add = () => {

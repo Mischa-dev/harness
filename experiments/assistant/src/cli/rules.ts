@@ -6,10 +6,11 @@
 // This file is the only place the terminal calls it.
 
 import { Assistant } from '../assistant.ts'
+import type { Policy } from '../config.ts'
 import { classify } from '../engine.ts'
 import type { Paths } from '../home.ts'
 import { decide, describeCall, type Call, type Verdict } from '../policy.ts'
-import { buildTools } from '../registry.ts'
+import { inspectExtensions, ownTools } from './extensions.ts'
 import { misuse, prog } from './io.ts'
 
 export type Judged = { call: Call; summary: string; verdict: Verdict; afterOutside: Verdict; mode: string }
@@ -35,16 +36,19 @@ export function inputFor(tool: string, words: string[]): unknown {
   misuse(`Give the arguments of "${tool}" as JSON, for example: ${prog()} rules test ${tool} '{"key":"value"}'`)
 }
 
-/** The verdict for one call as things stand, and what it would be after the turn has read outside content. */
-export function judge(paths: Paths, tool: string, words: string[]): Judged {
+/**
+ * The verdict for one call as things stand, and what it would be after the turn has read
+ * outside content. `change` judges it under rules that differ from the ones on disk.
+ */
+export async function judge(paths: Paths, tool: string, words: string[], change: (policy: Policy) => Policy = (p) => p): Promise<Judged> {
   const assistant = new Assistant({ paths })
   try {
-    const { store, clock, config } = assistant
-    // The assistant's own tools are judged differently from an engine's, so their names are needed.
-    const own = new Set(buildTools({ assistant, store, clock, config, paths, lane: 'chat', event: null, session: () => undefined, tainted: () => false, deliver: () => '', changed() {} }).map((t) => t.name))
-    const call = classify(tool, inputFor(tool, words), own)
+    // The assistant's own tools are judged differently from an engine's, so their names are needed:
+    // the ones that ship with it, and the ones the home's extensions add.
+    const fromExtensions = (await inspectExtensions(assistant)).flatMap((report) => report.tools)
+    const call = classify(tool, inputFor(tool, words), new Set([...ownTools(assistant), ...fromExtensions]))
     const context = assistant.policyContext()
-    const policy = assistant.policy()
+    const policy = change(assistant.policy())
     return {
       call,
       summary: describeCall(call),
@@ -55,4 +59,19 @@ export function judge(paths: Paths, tool: string, words: string[]): Judged {
   } finally {
     assistant.store.close()
   }
+}
+
+/**
+ * A call that a rule is meant for, so the rule can be tried the moment it is added:
+ * "Bash(git push*)" gives the command "git push", "mcp__mail__send*" the tool "mcp__mail__send".
+ * undefined for a rule about a file path, which has no single call to try.
+ */
+export function sampleOf(rule: string): { tool: string; words: string[] } | undefined {
+  const parsed = /^([^()]+)(?:\((.*)\))?$/s.exec(rule.trim())
+  if (!parsed) return undefined
+  const tool = parsed[1]!.replaceAll('*', '')
+  const argument = (parsed[2] ?? '').replaceAll('*', '').trim()
+  if (/^bash$/i.test(tool)) return argument && argument !== 'complex' ? { tool: 'bash', words: [argument] } : undefined
+  if (/^(read|write)$/i.test(tool) || !tool) return undefined
+  return { tool, words: [] }
 }

@@ -3,6 +3,7 @@
 
 import { localStamp, HOUR, MINUTE, DAY, localDay } from './clock.ts'
 import { updateConfigFile, updatePolicyFile } from './home.ts'
+import { resume } from './limits.ts'
 import { describeJobs, describeLoops } from './prompt.ts'
 import { commandList, registerCommand } from './registry.ts'
 import type { EventRow } from './store.ts'
@@ -36,6 +37,7 @@ registerCommand({
       `Initiative ${s.initiative}, rules "${s.mode}".`,
       s.quietUntil ? `Quiet until ${localStamp(s.quietUntil, tz)}.` : s.quiet ? 'Quiet hours now.' : '',
       s.paused ? `Routines paused until ${localStamp(s.paused, tz)} after repeated failures.` : '',
+      s.away ? 'Routines are paused because you had not written for a while. "/resume" starts them again.' : '',
       s.overBudget ? `Unasked background work is paused: ${s.overBudget}.` : '',
       `Spent today ${money(s.spent.today)}${s.spent.dailyLimit ? ` of ${s.spent.dailyLimit}` : ''}, this month ${money(s.spent.month)}${s.spent.monthlyLimit ? ` of ${s.spent.monthlyLimit}` : ''}.`,
       ...s.problems.map((p) => `Problem: ${p}`),
@@ -193,6 +195,16 @@ registerCommand({
     a.store.setKv('quiet-until', String(now + ms))
     a.changed('state')
     return `Quiet until ${localStamp(now + ms, a.config.timezone)}.`
+  },
+})
+
+registerCommand({
+  name: 'resume',
+  description: 'Start the routines again after they were paused because you had not written for a while.',
+  run: (a) => {
+    const was = resume(a)
+    a.changed('state')
+    return was ? 'Routines are running again.' : 'The routines were not paused for absence. "/routines" shows when each runs next.'
   },
 })
 

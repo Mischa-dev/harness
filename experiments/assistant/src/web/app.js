@@ -2,26 +2,29 @@
 // tab bar on a phone), the status line at the top, the theme switch, the command palette and
 // the keyboard shortcuts. Each view is its own module (view-*.js) with the same small shape:
 //
-//   export default { id, label, icon, init(el), show(parts), when?(), badge?(), places?() }
+//   export default { id, label, icon, init(el), show(parts), hide?(), when?(), badge?(), places?() }
 //
 // To add a view: write view-<name>.js and add it to VIEWS below. `when` shows it only if a
 // route exists, so a view for an optional part appears by itself when the part is loaded.
 // docs/dashboard.md has the tour.
 
 import { $, button, copyText, h, icon, put, segmented } from './dom.js'
-import { clock, duration, plural } from './format.js'
+import { clock, cronText, duration, plural } from './format.js'
 import { closePalette, openPalette } from './palette.js'
-import { api, boot, now, on, state } from './state.js'
+import * as S from './schema.js'
+import { api, boot, has, now, on, state } from './state.js'
 import { act, go, panel, route, toast } from './ui.js'
 import chat from './view-chat.js'
 import exam from './view-exam.js'
 import memory from './view-memory.js'
 import nowView from './view-now.js'
+import ready from './view-prepared.js'
 import settings from './view-settings.js'
 import usage from './view-usage.js'
 import work from './view-work.js'
+import { TERMS, explain } from './words.js'
 
-const VIEWS = [nowView, chat, work, memory, settings, usage, exam]
+const VIEWS = [nowView, ready, chat, work, memory, settings, usage, exam]
 /** On a phone the first four get a tab; the rest are behind "More". */
 const TABS = 4
 
@@ -36,7 +39,8 @@ const available = () => VIEWS.filter((v) => !v.when || v.when())
 
 function navButton(view, compact) {
   const count = view.badge?.() ?? 0
-  return h('button', { type: 'button', class: compact ? 'tabbar-item' : 'side-item', 'aria-current': current === view.id ? 'page' : undefined, onclick: () => go(view.id), data: { view: view.id } }, icon(view.icon, compact ? 22 : 18), h('span', { class: 'nav-label' }, view.label), count ? h('span', { class: 'count', 'aria-label': `${count} waiting for you` }, String(count)) : null)
+  // A loud count is for what blocks work; a view may ask for a quiet one (drafts on offer).
+  return h('button', { type: 'button', class: compact ? 'tabbar-item' : 'side-item', 'aria-current': current === view.id ? 'page' : undefined, onclick: () => go(view.id), data: { view: view.id } }, icon(view.icon, compact ? 22 : 18), h('span', { class: 'nav-label' }, view.label), count ? h('span', { class: view.quietBadge ? 'count count-quiet' : 'count', 'aria-label': view.quietBadge ? `${count} ready` : `${count} waiting for you` }, String(count)) : null)
 }
 
 let navSig = ''
@@ -77,6 +81,7 @@ function show() {
   const parts = route()
   const views = available()
   const view = views.find((v) => v.id === parts[0]) ?? views[0]
+  if (current && current !== view.id) VIEWS.find((v) => v.id === current)?.hide?.()
   current = view.id
   for (const [id, el] of sections) el.hidden = id !== view.id
   main.dataset.view = view.id
@@ -158,8 +163,54 @@ function drawTitle() {
 
 // --- the palette and the keyboard ----------------------------------------------------------------
 
+/**
+ * Everything the palette finds beyond the views and their tabs, from what the page already
+ * has: every setting the schema describes (nested ones and named entries too, by path and by
+ * description), the routines, open loops and schedules, and the words the page explains.
+ */
+function knownPlaces() {
+  const snap = state.snap
+  const out = []
+  const config = state.config
+  if (config?.schema) {
+    for (const { path, description, more } of S.flatten(config.schema, config.effective)) {
+      if (!path.length) continue
+      const value = S.get(config.effective, path)
+      // A group has no single value to show; a setting says what it is now.
+      const now = value === undefined || (value && typeof value === 'object' && !Array.isArray(value)) ? '' : `Now: ${S.brief(value)}. `
+      out.push({ kind: 'Setting', label: path.join('.'), hint: `${now}${description || explain(path.at(-1)) || ''}`, words: more, path: ['settings', 'config', path.join('.')] })
+    }
+  }
+  for (const r of snap?.routines ?? []) out.push({ kind: 'Routine', label: r.name, hint: `${cronText(r.when)}${r.enabled ? '' : ', switched off'}. ${explain(r.name) ?? ''}`, path: ['work', 'routines', r.name] })
+  for (const l of snap?.loops ?? []) out.push({ kind: 'Open loop', label: l.title, hint: l.detail ?? '', path: ['work', 'loops'] })
+  for (const j of snap?.schedules ?? []) out.push({ kind: 'Schedule', label: j.title, hint: j.cron ? cronText(j.cron) : '', path: ['work', 'schedules'] })
+  for (const [word, text] of Object.entries(TERMS)) out.push({ kind: 'Word', label: word, hint: text, say: `${word}\n\n${text}` })
+  return out
+}
+
+/** The same for what needs a request: prompts, memory files, the rules, sources and hooks. Each list is optional. */
+async function fetchedPlaces() {
+  const quiet = (path) => api(path).catch(() => null)
+  const [prompts, state_, areas, home, rules, sources, hooks] = await Promise.all([quiet('/api/prompts'), quiet('/api/files?root=state'), quiet('/api/files?root=areas'), quiet('/api/files?root=home'), quiet('/api/policy'), has('GET', '/api/sources') ? quiet('/api/sources') : null, has('GET', '/api/hooks') ? quiet('/api/hooks') : null])
+  const out = []
+  for (const p of prompts?.prompts ?? []) out.push({ kind: 'Prompt', label: p.name, hint: p.changed ? 'Your edited copy' : 'Built in', path: ['memory', 'prompts', p.name] })
+  for (const [root, found, where] of [['state', state_, 'Memory'], ['areas', areas, 'Areas'], ['home', home, 'Character']]) for (const f of found?.files ?? []) out.push({ kind: 'File', label: f.path, hint: where, path: ['memory', 'files', root, f.path] })
+  if (rules?.schema) {
+    for (const { path, description } of S.flatten(rules.schema, rules.effective)) {
+      if (!path.length) continue
+      const value = S.get(rules.effective, path)
+      out.push({ kind: 'Rule', label: path.join('.'), hint: `${Array.isArray(value) || value === undefined ? '' : `Now: ${S.brief(value)}. `}${description || explain(path.at(-1)) || ''}`, path: ['settings', 'rules', path.join('.')] })
+    }
+    // A rule is found by what it says, too: "git push" finds the list it is in.
+    for (const list of ['allow', 'alwaysAsk', 'deny', 'learned']) for (const rule of rules.effective?.[list] ?? []) out.push({ kind: 'Rule', label: rule, hint: `In ${list}. ${explain(rule) ?? ''}`, path: ['settings', 'rules', list] })
+  }
+  for (const source of sources?.sources ?? []) out.push({ kind: 'Source', label: source.name, hint: `${source.kind ?? ''} source`, path: ['work', 'sources', source.name] })
+  for (const hook of hooks?.hooks ?? []) out.push({ kind: 'Hook', label: hook.name, hint: hook.enabled === false ? 'Switched off' : 'Outside events arrive here', path: ['work', 'hooks', hook.name] })
+  return out
+}
+
 function palette() {
-  const places = available().flatMap((v) => [{ label: v.label, path: [v.id] }, ...(v.places?.() ?? [])])
+  const places = [...available().flatMap((v) => [{ label: v.label === 'Ready' ? 'Ready for you' : v.label, path: [v.id] }, ...(v.places?.() ?? [])]), ...knownPlaces()]
   const command = (text) => async () => toast((await api('/api/command', { body: { text } })).text)
   const actions = [
     { label: 'Stop what is running in chat', run: async () => toast((await api('/api/stop?lane=chat', { method: 'POST' })).stopped ? 'Stopped.' : 'Nothing was running in chat.') },
@@ -170,7 +221,7 @@ function palette() {
     { label: 'Theme: dark', run: () => window.assistantTheme.set('dark') },
     { label: 'Theme: follow the system', run: () => window.assistantTheme.set('system') },
   ]
-  openPalette({ places, actions })
+  openPalette({ places, actions, more: fetchedPlaces() })
 }
 
 document.addEventListener('keydown', (e) => {
@@ -197,7 +248,9 @@ document.addEventListener('click', (e) => {
 
 // --- a phone's on-screen keyboard ----------------------------------------------------------------
 // The page is as tall as what is actually visible, so the message box stays above the keyboard,
-// and the tab bar steps aside while someone types.
+// and the tab bar steps aside while someone types. The class on the body is "keyboard-open":
+// a name nothing else uses (it was "typing" once, which is also the three dots of a reply
+// being written, and the two collided).
 const viewport = window.visualViewport
 if (viewport) {
   const fit = () => document.documentElement.style.setProperty('--vvh', `${Math.round(viewport.height)}px`)
@@ -206,8 +259,8 @@ if (viewport) {
 }
 if (matchMedia('(pointer: coarse)').matches) {
   const field = (el) => el instanceof Element && el.matches('textarea, input:not([type=checkbox]):not([type=radio]):not([type=file])')
-  document.addEventListener('focusin', (e) => document.body.classList.toggle('typing', field(e.target)))
-  document.addEventListener('focusout', () => document.body.classList.remove('typing'))
+  document.addEventListener('focusin', (e) => document.body.classList.toggle('keyboard-open', field(e.target)))
+  document.addEventListener('focusout', () => document.body.classList.remove('keyboard-open'))
 }
 
 // --- start ---------------------------------------------------------------------------------------

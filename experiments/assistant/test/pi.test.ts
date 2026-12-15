@@ -2,7 +2,7 @@
 // throwaway folder, and every call still has to pass the gate. No network, no login.
 
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { chmodSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
@@ -95,4 +95,29 @@ test('the next message continues the same Pi session', async () => {
   assert.match(history, /capital of Peru\?/)
   assert.match(history, /The capital of Peru is Lima\./)
   assert.deepEqual(replies(assistant), ['The capital of Peru is Lima.', 'About ten million.'])
+})
+
+test('Pi\'s write and edit tools replace a memory file whole, so a kill halfway never leaves half a file', async () => {
+  const { paths, faux, assistant } = piWorld()
+  const file = join(paths.state, 'MEMORY.md')
+  chmodSync(file, 0o640)
+  const before = statSync(file).ino
+  let afterWrite = 0
+  faux.setResponses([
+    calls(fauxToolCall('write', { path: file, content: '# Memory\n\n- Sam prefers trains.\n' })),
+    () => {
+      afterWrite = statSync(file).ino
+      return calls(fauxToolCall('edit', { path: file, edits: [{ oldText: 'trains', newText: 'night trains' }] }))
+    },
+    fauxAssistantMessage('Noted.'),
+  ])
+  assistant.receive('remember that I prefer trains')
+  await assistant.settle()
+  assert.deepEqual(replies(assistant), ['Noted.'])
+  assert.equal(readFileSync(file, 'utf8'), '# Memory\n\n- Sam prefers night trains.\n')
+  // A new file took the old one's place each time (written beside it, then renamed), with the same permissions.
+  assert.notEqual(afterWrite, before)
+  assert.notEqual(statSync(file).ino, afterWrite)
+  assert.equal(statSync(file).mode & 0o777, 0o640)
+  assert.deepEqual(readdirSync(paths.state).filter((name) => name.endsWith('.tmp')), [])
 })

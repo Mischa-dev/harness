@@ -38,7 +38,7 @@ Sources live under `sources` in `config.json`, by name.
 
 | Key | What it does |
 |---|---|
-| `kind` | `url`, `feed`, `file`, `command` or `mcp`, or a kind an extension added. |
+| `kind` | `url`, `feed`, `file`, `command`, `mcp` or `imap` (a mailbox, read-only: [mail.md](mail.md)), or a kind an extension added. |
 | `everyMinutes` | Check every this many minutes. Give this or `cron`. |
 | `cron` | Or when to check, as `minute hour day month weekday` in your timezone. |
 | `note` | Your words to the assistant: why you watch this and what you want done. It goes into the prompt, and the triage model reads it too. |

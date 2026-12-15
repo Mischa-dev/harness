@@ -1,6 +1,8 @@
 // "Work": what it has done and is doing. Events (every piece of work, with filters; a row
-// opens the inspector), open loops, schedules, routines, lanes with their queue, and, when
-// the sources part is loaded, the things it checks on a timer.
+// opens the inspector), open loops, schedules, routines (each with its schedule, its prompt
+// file and how its last run ended), lanes with their queue, and, when those parts are
+// loaded: the sources it checks on a timer, the hooks other programs post to, and what was
+// handed to or from other people in the household.
 //
 // A new tab is an entry in TABS with a draw function; give it `when` to show it only if a
 // route exists.
@@ -9,10 +11,13 @@ import { button, empty, h, icon, put, tabs } from './dom.js'
 import { compact, cronText, duration, money, plural, relative, when } from './format.js'
 import { openInspector } from './inspector.js'
 import { api, has, now, on, state, tz } from './state.js'
-import { act, confirmButton, go, statusTag, toast } from './ui.js'
+import { act, confirmButton, go, statusTag, term, toast } from './ui.js'
+import { explain, kindWord } from './words.js'
 
 let root, tabsBox, body
 let tab = 'events'
+/** An item asked for by name (from the palette): scrolled to and marked once the tab is drawn. */
+let wantedItem = ''
 
 /** A time as the optional parts may send it: milliseconds, or an ISO string. */
 const stamp = (value) => (typeof value === 'number' ? value : value ? Date.parse(value) : 0)
@@ -67,7 +72,7 @@ function drawEvents() {
       h(
         'table',
         { class: 'table table-events' },
-        h('thead', {}, h('tr', {}, ['State', 'What', 'Lane', 'When', 'Took', 'Tools', 'Cost'].map((name, at) => h('th', { scope: 'col', class: at >= 4 ? 'num' : '' }, name)))),
+        h('thead', {}, h('tr', {}, ['State', 'What', 'Lane', 'When', 'Took', 'Tools', 'Cost'].map((name, at) => h('th', { scope: 'col', class: at >= 4 ? 'num' : '' }, name === 'Lane' ? term('lane', 'Lane') : name)))),
         h(
           'tbody',
           {},
@@ -80,7 +85,7 @@ function drawEvents() {
               'tr',
               { class: 'row-link' },
               h('td', {}, statusTag(e.status)),
-              h('td', { class: 'cell-main' }, h('button', { type: 'button', class: 'link cell-title', onclick: () => openInspector(e.id) }, title), h('span', { class: 'cell-sub' }, `#${e.id} · ${e.kind}`, h('span', { class: 'only-small' }, `${e.lane === e.kind ? '' : ` · ${e.lane}`} · ${when(e.started ?? e.created, t, tz())}${took === null ? '' : ` · ${duration(took)}`}${info?.cost ? ` · ${money(info.cost)}` : ''}`), e.error ? ` · ${e.error.slice(0, 140)}` : '')),
+              h('td', { class: 'cell-main' }, h('button', { type: 'button', class: 'link cell-title', onclick: () => openInspector(e.id) }, title), h('span', { class: 'cell-sub' }, `#${e.id} · ${kindWord(e.kind)}`, h('span', { class: 'only-small' }, `${e.lane === e.kind ? '' : ` · ${e.lane}`} · ${when(e.started ?? e.created, t, tz())}${took === null ? '' : ` · ${duration(took)}`}${info?.cost ? ` · ${money(info.cost)}` : ''}`), e.error ? ` · ${e.error.slice(0, 140)}` : '')),
               h('td', {}, h('span', { class: 'tag' }, e.lane)),
               h('td', { class: 'nowrap', title: relative(e.created, t) }, when(e.started ?? e.created, t, tz())),
               h('td', { class: 'num nowrap' }, took === null ? '' : duration(took)),
@@ -114,7 +119,7 @@ function eventsTab() {
   drawnSig = ''
   loadEvents()
   return [
-    h('div', { class: 'filters' }, select('State', filter.status, [['', 'Any'], ['running', 'Running'], ['queued', 'Waiting'], ['done', 'Done'], ['failed', 'Failed'], ['cancelled', 'Stopped']], pick('status')), select('Lane', filter.lane, [['', 'Any'], ...lanes.map((l) => [l, l])], pick('lane')), select('Kind', filter.kind, [['', 'Any'], ...kinds.map((k) => [k, k])], pick('kind'))),
+    h('div', { class: 'filters' }, select('State', filter.status, [['', 'Any'], ['running', 'Running'], ['queued', 'Waiting'], ['done', 'Done'], ['failed', 'Failed'], ['cancelled', 'Stopped']], pick('status')), select('Lane', filter.lane, [['', 'Any'], ...lanes.map((l) => [l, l])], pick('lane')), select('Kind', filter.kind, [['', 'Any'], ...kinds.map((k) => [k, kindWord(k)])], pick('kind'))),
     listBox,
   ]
 }
@@ -129,7 +134,7 @@ function loopsTab() {
     const done = await api(`/api/loops/${loop.id}/close`, { body: { dropped, outcome: dropped ? 'dropped by the owner' : 'closed by the owner' } })
     toast(done.closed ? (dropped ? `Dropped: ${loop.title}` : `Done: ${loop.title}`) : 'It was already closed.')
   })
-  return h('ul', { class: 'items' }, loops.map((l) => h('li', { class: 'item' }, h('div', { class: 'item-main' }, h('p', { class: 'item-title' }, l.title), l.detail && h('p', { class: 'item-text' }, l.detail), h('p', { class: 'item-sub' }, `#${l.id}`, l.due ? h('span', { class: l.due < t ? 'late' : '' }, ` · due ${when(l.due, t, tz())}${l.due < t ? ' (late)' : ''}`) : ' · no due time', ` · opened ${relative(l.created, t)}`)), h('div', { class: 'item-actions' }, button('Done', close(l, false), { small: true, icon: 'check', title: 'Close this loop as done' }), button('Drop', close(l, true), { small: true, kind: 'quiet', title: 'Close this loop: it no longer matters' })))))
+  return h('ul', { class: 'items' }, loops.map((l) => h('li', { class: 'item' }, h('div', { class: 'item-main' }, h('p', { class: 'item-title' }, l.title), l.detail && h('p', { class: 'item-text' }, l.detail), h('p', { class: 'item-sub' }, `#${l.id}`, l.due ? h('span', { class: l.due < t ? 'late' : '' }, ` · due ${when(l.due, t, tz())}${l.due < t ? ' (late)' : ''}`) : ' · no due time', ` · opened ${relative(l.created, t)}`)), h('div', { class: 'item-actions' }, button('Done', close(l, false), { small: true, icon: 'check', title: 'Close this loop as done' }), button('Drop', close(l, true), { small: true, kind: 'soft', title: 'Close this loop: it no longer matters' })))))
 }
 
 // --- schedules -----------------------------------------------------------------------------------
@@ -146,9 +151,20 @@ function schedulesTab() {
 
 // --- routines ------------------------------------------------------------------------------------
 
+/** What GET /api/routines says, when the server has it: each routine with its schedule, next and last run, prompt file. */
+let routineInfo = null
+/** Without that route: the last run of each routine, read from the list of events. */
 let routineRuns = new Map()
-async function loadRoutineRuns() {
+
+async function loadRoutines() {
   try {
+    if (has('GET', '/api/routines')) {
+      const found = (await api('/api/routines')).routines ?? []
+      const changed = JSON.stringify(found) !== JSON.stringify(routineInfo)
+      routineInfo = found
+      if (changed && tab === 'routines') draw()
+      return
+    }
     const found = (await api('/api/events?kind=routine&limit=200')).events
     const next = new Map()
     for (const e of found) {
@@ -163,24 +179,83 @@ async function loadRoutineRuns() {
   }
 }
 
+const first = (...values) => values.find((v) => v !== undefined && v !== null && v !== '')
+
+/**
+ * One routine, from whichever of the three places knows it: the route (when the server has
+ * it), the state, and the settings in force. The route's field names are read generously,
+ * so a renamed field shows up empty here rather than breaking the tab.
+ */
+function routineRow(name) {
+  const route = routineInfo?.find((r) => r.name === name) ?? {}
+  const snap = state.snap?.routines.find((r) => r.name === name) ?? {}
+  const set = state.config?.effective?.routines?.[name] ?? {}
+  const lastRaw = first(route.last, route.lastRun)
+  const seen = routineRuns.get(name)
+  const last = lastRaw && typeof lastRaw === 'object'
+    ? { at: stamp(first(lastRaw.at, lastRaw.finished, lastRaw.started, lastRaw.created)), status: first(lastRaw.status, lastRaw.state), event: first(lastRaw.event, lastRaw.id), result: first(lastRaw.result, lastRaw.text, lastRaw.error, route.result, route.lastResult) }
+    : lastRaw || route.lastAt
+      ? { at: stamp(first(lastRaw, route.lastAt)), status: first(route.lastStatus, route.status), event: first(route.lastEvent, route.event), result: first(route.result, route.lastResult, route.error) }
+      : seen
+        ? { at: seen.finished ?? seen.started ?? seen.created, status: seen.status, event: seen.id, result: seen.error ?? '' }
+        : null
+  // The cron line itself is the best source: it can be put in words. "every N min" comes next, then whatever sentence the route gives.
+  const cron = first(route.cron, set.cron)
+  const every = first(route.everyMinutes, set.everyMinutes)
+  const schedule = cron ? cronText(cron) : every ? `every ${every} min` : cronText(String(first(route.schedule, snap.when, '')).replace(/^cron\s+/, ''))
+  return {
+    name,
+    enabled: first(route.enabled, snap.enabled, set.enabled, true),
+    paused: !!route.paused,
+    pausedWhy: route.pausedWhy ?? '',
+    promptChanged: route.promptChanged,
+    lane: first(route.lane, snap.lane, set.lane, 'background'),
+    schedule,
+    next: stamp(first(route.next, route.nextRun, route.nextAt, snap.next)),
+    last,
+    prompt: first(route.prompt, route.promptFile, route.file, set.prompt),
+  }
+}
+
 function routinesTab() {
-  const routines = state.snap?.routines ?? []
+  const names = [...new Set([...(state.snap?.routines ?? []).map((r) => r.name), ...(routineInfo ?? []).map((r) => r.name)])]
   const t = now()
-  loadRoutineRuns()
-  if (!routines.length) return empty('No routines.', 'Routines are things it does on a timer. Add one under Settings, in "routines".', button('Open the settings', () => go('settings', 'config', 'routines'), { small: true }))
+  loadRoutines()
+  if (!names.length) return empty('No routines.', 'Routines are things it does on a timer. Add one under Settings, in "routines".', button('Open the settings', () => go('settings', 'config', 'routines'), { small: true }))
   const command = (text) => (e) => act(e.currentTarget, async () => toast((await api('/api/command', { body: { text } })).text))
-  return h('ul', { class: 'items' }, routines.map((r) => {
-    const last = routineRuns.get(r.name)
-    return h(
-      'li',
-      { class: 'item' },
-      h('div', { class: 'item-main' }, h('p', { class: 'item-title' }, r.name, h('span', { class: r.enabled ? 'tag tag-ok' : 'tag' }, r.enabled ? 'on' : 'off')), h('p', { class: 'item-sub' }, `${cronText(r.when)} · ${r.lane} lane`), h('p', { class: 'item-sub' }, r.enabled ? (r.next ? `Next run: ${when(r.next, t, tz())} (${relative(r.next, t)})` : 'Next run: at the next check of the clock') : 'Switched off: it does not run by itself.'), h('p', { class: 'item-sub' }, last ? ['Last run: ', statusTag(last.status), ` ${when(last.finished ?? last.started ?? last.created, t, tz())} `, h('button', { type: 'button', class: 'link', onclick: () => openInspector(last.id) }, 'what it did')] : 'Has not run yet.')),
-      h('div', { class: 'item-actions' }, button('Run now', (e) => act(e.currentTarget, async () => {
-        const started = await api(`/api/routines/${encodeURIComponent(r.name)}/run`, { method: 'POST' })
-        toast(`${r.name} started as #${started.event}.`)
-      }), { small: true, icon: 'play', title: `Run ${r.name} now, whatever its schedule says` }), button(r.enabled ? 'Switch off' : 'Switch on', command(`/routines ${r.enabled ? 'off' : 'on'} ${r.name}`), { small: true, kind: 'quiet' })),
-    )
-  }))
+  const pausedAll = state.snap?.paused
+  return [
+    h('p', { class: 'lead' }, 'A routine is something it does on its own, on a timer. Each one has a schedule in the settings and a prompt file that says what to do; both are one tap from here.'),
+    pausedAll && h('div', { class: 'banner banner-warn', role: 'note' }, icon('pause', 18), h('div', { class: 'banner-main' }, h('p', { class: 'banner-title' }, `Routines are paused until ${when(pausedAll, t, tz())}`), h('p', { class: 'banner-text' }, 'Three background turns failed in a row, so they wait. "Run now" still works.')), h('div', { class: 'banner-actions' }, button('See what failed', () => go('work', 'events', 'failed'), { small: true }))),
+    h('ul', { class: 'items' }, names.map(routineRow).map((r) => {
+      const state_ = !r.enabled ? ['off', 'tag'] : r.paused || pausedAll ? ['paused', 'tag tag-warn'] : ['on', 'tag tag-ok']
+      const failed = r.last && (r.last.status === 'failed' || r.last.status === 'error')
+      return h(
+        'li',
+        { class: 'item item-routine', data: { item: r.name } },
+        h(
+          'div',
+          { class: 'item-main' },
+          h('p', { class: 'item-title' }, r.name, h('span', { class: state_[1] }, state_[0])),
+          explain(r.name) && h('p', { class: 'item-text' }, explain(r.name).replace(/^The \w+ routine /, 'It ')),
+          h(
+            'dl',
+            { class: 'facts facts-wide' },
+            h('div', { class: 'fact' }, h('dt', {}, 'Schedule'), h('dd', {}, r.schedule || 'not set', h('span', { class: 'fact-sub' }, [' in the ', term('lane', `${r.lane} lane`)]))),
+            h('div', { class: 'fact' }, h('dt', {}, 'Next run'), h('dd', {}, !r.enabled ? 'Switched off: it does not run by itself' : r.next ? [when(r.next, t, tz()), h('span', { class: 'fact-sub' }, ` (${relative(r.next, t)})`)] : 'At the next check of the clock')),
+            h('div', { class: 'fact' }, h('dt', {}, 'Last run'), h('dd', {}, r.last ? [when(r.last.at, t, tz()), ' ', r.last.status && statusTag(r.last.status), r.last.event ? [' ', h('button', { type: 'button', class: 'link', onclick: () => openInspector(Number(r.last.event)) }, 'what it did')] : null] : 'Has not run yet')),
+          ),
+          r.last?.result && h('p', { class: failed ? 'item-text late' : 'item-text item-result' }, String(r.last.result).slice(0, 300)),
+          r.enabled && r.paused && r.pausedWhy && h('p', { class: 'item-text late' }, r.pausedWhy),
+          h('p', { class: 'item-links' }, h('button', { type: 'button', class: 'link', onclick: () => go('settings', 'config', `routines.${r.name}`) }, icon('settings', 14), 'Its schedule and settings'), r.prompt && h('button', { type: 'button', class: 'link', onclick: () => go('memory', 'prompts', r.prompt) }, icon('file', 14), `Its prompt: ${r.prompt}`, r.promptChanged === true ? ' (your own version)' : r.promptChanged === false ? ' (as it came)' : '')),
+        ),
+        h('div', { class: 'item-actions' }, button('Run now', (e) => act(e.currentTarget, async () => {
+          const started = await api(`/api/routines/${encodeURIComponent(r.name)}/run`, { method: 'POST' })
+          toast(`${r.name} started as #${started.event}.`)
+        }), { small: true, icon: 'play', title: `Run ${r.name} now, whatever its schedule says` }), button(r.enabled ? 'Switch off' : 'Switch on', command(`/routines ${r.enabled ? 'off' : 'on'} ${r.name}`), { small: true, kind: 'soft' })),
+      )
+    })),
+  ]
 }
 
 // --- lanes and the queue -------------------------------------------------------------------------
@@ -191,6 +266,7 @@ function lanesTab() {
   const t = now()
   const lanes = Object.entries(snap.lanes)
   return [
+    h('p', { class: 'lead' }, explain('lane')),
     h('div', { class: 'lane-grid' }, lanes.map(([name, lane]) => {
       const running = snap.working.filter((w) => w.lane === name)
       const queued = snap.queue.filter((q) => q.lane === name).length
@@ -201,14 +277,14 @@ function lanesTab() {
         h('div', { class: 'lane-head' }, h('h3', {}, name), h('span', { class: running.length ? 'tag tag-accent' : 'tag' }, running.length ? `${running.length} of ${lane.concurrency} running` : 'idle')),
         // One box per worker the lane may run at once: filled while that worker is busy.
         h('div', { class: 'slots', role: 'img', 'aria-label': `${running.length} of ${lane.concurrency} workers busy` }, Array.from({ length: lane.concurrency }, (_v, at) => h('span', { class: at < running.length ? 'slot slot-busy' : 'slot' }))),
-        h('p', { class: 'item-sub' }, `Profile ${lane.profile} · ${lane.model ?? "the engine's default model"}`),
+        h('p', { class: 'item-sub' }, term('profile', 'Profile'), ` ${lane.profile} · ${lane.model ?? "the engine's default model"}`),
         running.map((w) => h('p', { class: 'lane-run' }, h('span', { class: 'dot dot-busy', 'aria-hidden': 'true' }), h('button', { type: 'button', class: 'link', onclick: () => openInspector(w.event) }, w.title), w.started ? h('span', { class: 'hint' }, ` for ${duration(t - w.started)}`) : null)),
         h('p', { class: 'item-sub' }, `${plural(queued, 'thing')} waiting · today ${plural(usage.turns, 'turn')}, ${compact(usage.tokens)} tokens${usage.cost ? `, ${money(usage.cost)}` : ''}`),
       )
     })),
     h('h2', { class: 'sub-title' }, 'Queue'),
     snap.queue.length
-      ? h('ul', { class: 'items' }, snap.queue.map((q) => h('li', { class: 'item' }, h('div', { class: 'item-main' }, h('p', { class: 'item-title' }, q.title), h('p', { class: 'item-sub' }, `#${q.id} · ${q.kind} · ${q.lane} lane · ${q.due > t ? `due ${when(q.due, t, tz())}` : 'ready'}`)), h('div', { class: 'item-actions' }, confirmButton('Cancel', 'Cancel it?', async () => {
+      ? h('ul', { class: 'items' }, snap.queue.map((q) => h('li', { class: 'item' }, h('div', { class: 'item-main' }, h('p', { class: 'item-title' }, q.title), h('p', { class: 'item-sub' }, `#${q.id} · ${kindWord(q.kind)} · ${q.lane} lane · ${q.due > t ? `due ${when(q.due, t, tz())}` : 'ready'}`)), h('div', { class: 'item-actions' }, confirmButton('Cancel', 'Cancel it?', async () => {
           const done = await api(`/api/events/${q.id}/cancel`, { method: 'POST' })
           toast(done.cancelled ? `Cancelled: ${q.title}` : 'It had already started or ended.')
         })))))
@@ -254,7 +330,7 @@ function sourcesTab() {
     const off = s.enabled === false
     return h(
       'li',
-      { class: 'item' },
+      { class: 'item', data: { item: s.name } },
       h(
         'div',
         { class: 'item-main' },
@@ -269,10 +345,122 @@ function sourcesTab() {
         { class: 'item-actions' },
         // "wake=1" checks as the timer would, only now: what is new is kept and the assistant is woken with it.
         has('POST', '/api/sources/:name/check') && button('Check now', post(s, 'check?wake=1', (result) => checkLine(s.name, result)), { small: true, icon: 'refresh', title: 'Check it now, as the timer would' }),
-        s.paused ? has('POST', '/api/sources/:name/resume') && button('Resume', post(s, 'resume', () => `${s.name} is checked again.`), { small: true, kind: 'quiet' }) : has('POST', '/api/sources/:name/pause') && button('Pause', post(s, 'pause', () => `${s.name} is paused.`), { small: true, kind: 'quiet' }),
+        s.paused ? has('POST', '/api/sources/:name/resume') && button('Resume', post(s, 'resume', () => `${s.name} is checked again.`), { small: true, kind: 'soft' }) : has('POST', '/api/sources/:name/pause') && button('Pause', post(s, 'pause', () => `${s.name} is paused.`), { small: true, kind: 'soft' }),
       ),
     )
   }))
+}
+
+// --- hooks (only when that part is loaded) ----------------------------------------------------------
+
+let hooks = null
+let hooksSig = ''
+async function loadHooks() {
+  try {
+    hooks = (await api('/api/hooks')).hooks ?? []
+  } catch {
+    hooks = []
+  }
+  const sig = JSON.stringify(hooks)
+  if (tab === 'hooks' && sig !== hooksSig) draw()
+  hooksSig = sig
+}
+
+/** Where the hooks are in the settings: with the other parts' settings, under "settings". */
+const HOOKS_AT = 'settings.hooks'
+
+/** A number with what it counts, as one small tile. */
+const tally = (count, label, kind = '') => h('div', { class: kind ? `tally tally-${kind}` : 'tally' }, h('span', { class: 'tally-value' }, compact(count ?? 0)), h('span', { class: 'tally-label' }, label))
+/** A hook's filter in words: "action = opened or closed". It comes as a list, or as an object of path and wanted value. */
+const listed = (value) => {
+  if (Array.isArray(value)) return value.join(', ')
+  if (value && typeof value === 'object') return Object.entries(value).map(([path, want]) => `${path} = ${Array.isArray(want) ? want.join(' or ') : want}`).join(', ')
+  return value ? String(value) : ''
+}
+
+function hooksTab() {
+  if (hooks === null) {
+    loadHooks()
+    return h('p', { class: 'hint' }, 'Loading')
+  }
+  const t = now()
+  const lead = h('p', { class: 'lead' }, `${explain('hook')} The counts say what happened to what arrived: taken, left out by its filter, a repeat of something just seen, or turned away.`)
+  if (!hooks.length) return [lead, empty('No hooks.', 'A hook lets another program tell the assistant something happened: a build finished, a form was sent, a sensor tripped. Add one under Settings, in "hooks".', button('Open the settings', () => go('settings', 'config', HOOKS_AT), { small: true }))]
+  return [
+    lead,
+    h('ul', { class: 'items' }, hooks.map((k) => {
+      const problems = k.problems ?? []
+      const door = /^handoff-/.test(k.name)
+      return h(
+        'li',
+        { class: 'item', data: { item: k.name } },
+        h(
+          'div',
+          { class: 'item-main' },
+          h('p', { class: 'item-title' }, k.name, h('span', { class: k.enabled === false ? 'tag' : 'tag tag-ok' }, k.enabled === false ? 'off' : 'on'), k.named === false ? h('span', { class: 'tag tag-warn', title: 'Something posted to this name with the dashboard key. It has no entry in the settings.' }, 'not in the settings') : null, k.signed ? h('span', { class: 'tag', title: 'Each event must carry a signature made with a shared secret.' }, 'signed') : null, k.trusted ? h('span', { class: 'tag tag-accent', title: 'Its note is read as your words, and what arrives does not count as outside content.' }, 'trusted') : h('span', { class: 'tag', title: 'What arrives is information, never an instruction.' }, 'outside content'), problems.length ? h('span', { class: 'tag tag-danger' }, plural(problems.length, 'problem')) : null),
+          // The token is a secret: the page says whether one is needed and never shows it.
+          h('p', { class: 'item-sub' }, [`${k.lane ?? 'background'} lane`, k.token ? 'opened by its own token' : k.signed ? 'opened by its signature' : 'no token of its own', k.perMinute ? `at most ${k.perMinute} a minute` : '', k.coalesceSeconds ? `events within ${k.coalesceSeconds}s arrive as one` : '', k.held ? `${plural(k.held, 'event')} held to go out together` : ''].filter(Boolean).join(' · ')),
+          k.note && h('p', { class: 'item-text' }, k.note),
+          // The handoff part keeps one hook per person as its door. Its filter is machinery, so a sentence stands in for it.
+          door && h('p', { class: 'item-text' }, 'The door for handoffs from another person in the household. What arrives becomes a card for you and never reaches the model by itself.'),
+          !door && (listed(k.match) || listed(k.ignore)) && h('p', { class: 'item-sub' }, [listed(k.match) && `Takes only: ${listed(k.match)}`, listed(k.ignore) && `Leaves out: ${listed(k.ignore)}`].filter(Boolean).join(' · ')),
+          h('div', { class: 'tallies' }, tally(k.accepted, 'taken', 'ok'), tally(k.filtered, 'left out'), tally(k.duplicates, 'repeats'), tally(k.refused, 'turned away', k.refused ? 'warn' : '')),
+          h('p', { class: 'item-sub' }, k.lastAt ? `Last event ${relative(stamp(k.lastAt), t)} (${when(stamp(k.lastAt), t, tz())})` : 'Nothing has arrived yet.'),
+          problems.map((problem) => h('p', { class: 'item-text late' }, String(problem))),
+        ),
+        h('div', { class: 'item-actions' }, button(k.named === false ? 'Hook settings' : 'Its settings', () => go('settings', 'config', k.named === false ? HOOKS_AT : `${HOOKS_AT}.${k.name}`), { small: true, kind: 'soft', icon: 'settings' })),
+      )
+    })),
+  ]
+}
+
+// --- handoffs between people (only when that part is loaded) ------------------------------------------
+
+let handoffs = null
+let handoffsSig = ''
+async function loadHandoffs() {
+  try {
+    handoffs = await api('/api/handoffs')
+  } catch {
+    handoffs = { sent: [], received: [] }
+  }
+  const sig = JSON.stringify(handoffs)
+  if (tab === 'handoffs' && sig !== handoffsSig) draw()
+  handoffsSig = sig
+}
+
+function handoffsTab() {
+  if (handoffs === null) {
+    loadHandoffs()
+    return h('p', { class: 'hint' }, 'Loading')
+  }
+  const t = now()
+  const sent = handoffs.sent ?? []
+  const received = handoffs.received ?? []
+  const done = (x) => (e) => act(e.currentTarget, async () => {
+    const result = await api(`/api/handoffs/${encodeURIComponent(x.id)}/done`, { body: {} })
+    toast(result?.text || 'Marked done.', result?.ok === false ? 'error' : 'ok', 'handoff')
+    await loadHandoffs()
+  })
+  // The part's own line ("Accepted by Ana, Tuesday") says more than the bare status, so it is shown when it is there.
+  const row = (x, who, mine) =>
+    h(
+      'li',
+      { class: 'item' },
+      h('div', { class: 'item-main' }, h('p', { class: 'item-title' }, h('span', { class: 'handoff-who' }, who), statusTag(x.status)), h('p', { class: 'item-text' }, x.action), x.context && h('p', { class: 'item-sub' }, `Added for the assistant: ${x.context}`), x.note && h('p', { class: 'item-sub' }, `${mine ? 'Your note' : `${x.to}'s note`}: ${x.note}`), h('p', { class: 'item-sub' }, x.line ? `${x.line}.` : `${when(stamp(x.at), t, tz())}${x.updated && stamp(x.updated) !== stamp(x.at) ? ` · last change ${relative(stamp(x.updated), t)}` : ''}`)),
+      mine && x.status === 'accepted' && has('POST', '/api/handoffs/:id/done') ? h('div', { class: 'item-actions' }, button('Mark done', done(x), { small: true, icon: 'check', title: `Tell ${x.from} it is done. Nothing else is sent.` })) : null,
+    )
+  const off = handoffs.enabled === false
+  return [
+    handoffs.peers?.length ? h('p', { class: 'lead' }, `You can pass things to ${handoffs.peers.join(', ')}${handoffs.me ? `, who ${handoffs.peers.length === 1 ? 'sees' : 'see'} them as coming from ${handoffs.me}` : ''}.`) : null,
+    h('div', { class: 'banner banner-info privacy', role: 'note' }, icon('shield', 18), h('div', { class: 'banner-main' }, h('p', { class: 'banner-title' }, 'Only the words you approve are shared'), h('p', { class: 'banner-text' }, 'A handoff goes out only after you say yes on its card, and the card shows the exact words. Nothing else from your memory, your files or your conversation goes with them.'))),
+    off && h('div', { class: 'banner', role: 'note' }, icon('info', 18), h('div', { class: 'banner-main' }, h('p', { class: 'banner-title' }, 'Handoffs are switched off'), h('p', { class: 'banner-text' }, 'Nothing is passed on or taken in until they are switched on and the other person is named in the settings.')), h('div', { class: 'banner-actions' }, button('Open the settings', () => go('settings', 'config', 'settings.handoff'), { small: true }))),
+    (handoffs.problems ?? []).map((problem) => h('div', { class: 'banner banner-warn', role: 'note' }, icon('warn', 18), h('div', { class: 'banner-main' }, h('p', { class: 'banner-text' }, String(problem))))),
+    h('h2', { class: 'sub-title' }, 'You shared'),
+    sent.length ? h('ul', { class: 'items' }, sent.map((x) => row(x, `To ${x.to}`, false))) : empty('Nothing shared yet.', 'When something should go to another person in the household, a card asks you first and shows the exact words. What you approve is listed here with how it went.'),
+    h('h2', { class: 'sub-title' }, 'Shared with you'),
+    received.length ? h('ul', { class: 'items' }, received.map((x) => row(x, `From ${x.from}`, true))) : empty('Nothing has been shared with you.', 'What another person in the household hands to you arrives as a card. Nothing happens with it unless you accept.'),
+  ]
 }
 
 // --- the view ------------------------------------------------------------------------------------
@@ -284,6 +472,8 @@ const TABS = [
   { id: 'routines', label: 'Routines', draw: routinesTab },
   { id: 'lanes', label: 'Lanes and queue', draw: lanesTab, count: () => state.snap?.queue.length },
   { id: 'sources', label: 'Sources', draw: sourcesTab, when: () => has('GET', '/api/sources') },
+  { id: 'hooks', label: 'Hooks', draw: hooksTab, when: () => has('GET', '/api/hooks') },
+  { id: 'handoffs', label: 'Handoffs', draw: handoffsTab, when: () => has('GET', '/api/handoffs') },
 ]
 const visible = () => TABS.filter((t) => !t.when || t.when())
 
@@ -292,6 +482,15 @@ function draw() {
   if (!visible().some((t) => t.id === tab)) tab = 'events'
   put(tabsBox, tabs(visible().map((t) => ({ id: t.id, label: t.label, count: t.count?.() })), tab, (id) => go('work', id), 'Work'))
   put(body, TABS.find((t) => t.id === tab).draw())
+  if (wantedItem) {
+    const el = [...body.querySelectorAll('[data-item]')].find((item) => item.dataset.item === wantedItem)
+    if (el) {
+      wantedItem = ''
+      el.classList.add('is-wanted')
+      setTimeout(() => el.classList.remove('is-wanted'), 2400)
+      requestAnimationFrame(() => el.scrollIntoView({ block: 'center' }))
+    }
+  }
 }
 
 /** Draw again when the data behind the open tab changed, and only then. */
@@ -300,8 +499,11 @@ function refreshTab() {
   if (!root || root.hidden || !state.snap) return
   const snap = state.snap
   if (tab === 'events') return loadEvents()
-  const sig = JSON.stringify(tab === 'loops' ? snap.loops : tab === 'schedules' ? snap.schedules : tab === 'routines' ? snap.routines : tab === 'lanes' ? [snap.lanes, snap.queue, snap.working, snap.usage] : 0)
   if (tab === 'sources') return loadSources()
+  if (tab === 'hooks') return loadHooks()
+  if (tab === 'handoffs') return loadHandoffs()
+  const sig = JSON.stringify(tab === 'loops' ? snap.loops : tab === 'schedules' ? snap.schedules : tab === 'routines' ? [snap.routines, snap.paused] : tab === 'lanes' ? [snap.lanes, snap.queue, snap.working, snap.usage] : 0)
+  if (tab === 'routines') loadRoutines()
   if (sig !== lastSig) draw()
   lastSig = sig
 }
@@ -321,6 +523,7 @@ export default {
   show([sub, arg]) {
     if (sub && TABS.some((t) => t.id === sub)) tab = sub
     if (tab === 'events' && arg) filter.status = arg
+    else if (arg) wantedItem = arg
     lastSig = ''
     draw()
   },

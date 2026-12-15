@@ -18,7 +18,10 @@ import { servicePlan, type ServiceInput } from '../src/cli/service.ts'
 import { runSetup } from '../src/cli/setup.ts'
 import { settingsDoc, settingsMarkdown, fullDefaults } from '../src/cli/settings.ts'
 import { initHome, resolvePaths, type Paths } from '../src/home.ts'
-import { cliCommand, registerSettings } from '../src/registry.ts'
+import { examine } from '../src/cli/doctor.ts'
+import { inspectExtensions } from '../src/cli/extensions.ts'
+import type { EngineModels } from '../src/cli/models.ts'
+import { cliCommand, registerCards, registerEngine, registerSettings } from '../src/registry.ts'
 import { startServer } from '../src/server.ts'
 import { makeHome, policyOf, until, world } from './support.ts'
 
@@ -32,6 +35,34 @@ async function run(paths: Paths, line: string[], options: { input?: string[]; in
   const [name, ...args] = line
   const recorded = recordIo(options)
   await withIo(recorded, () => cliCommand(name!)!.run(context(paths, args)))
+  return recorded
+}
+
+// An engine that only answers what it can use, so "doctor", "models" and "setup" can be run for real
+// without Pi: two providers it knows, and a login for one of them.
+const KNOWN = ['openai/gpt-5', 'openai/gpt-5-mini', 'local/llama', 'other/big']
+const USABLE = ['openai/gpt-5', 'openai/gpt-5-mini', 'local/llama']
+registerEngine('clitest', () => ({
+  run: async () => {
+    throw Error('This engine only lists models.')
+  },
+  listModels: async () => USABLE,
+  knownModels: async () => KNOWN,
+}))
+const fakeModels = async (): Promise<EngineModels> => ({ usable: USABLE, known: KNOWN })
+
+/** Setup as the command runs it, with the stand-in for the engine's list of models. */
+async function setup(paths: Paths, args: string[], options: { input?: string[]; models?: () => Promise<EngineModels> } = {}): Promise<Recorded> {
+  const recorded = recordIo({ input: options.input })
+  await withIo(recorded, async () => {
+    try {
+      await runSetup(paths, args, { models: options.models ?? fakeModels })
+    } catch (e) {
+      const failure = e as { message: string; code?: number }
+      recorded.err(failure.message)
+      recorded.exit(failure.code ?? 1)
+    }
+  })
   return recorded
 }
 
@@ -53,7 +84,7 @@ async function serve(script: Parameters<typeof world>[0]) {
 
 test('setup makes a home from flags alone and writes only what differs from the defaults', async () => {
   const paths = freshPaths()
-  const first = await run(paths, ['setup', '--yes', '--name', 'Nyx', '--owner', 'Sam', '--timezone', 'Europe/Amsterdam', '--initiative', '3', '--daily-cost', '5', '--quiet-hours', '22:30-07:30', '--model', 'openai/gpt-5'])
+  const first = await setup(paths, ['--yes', '--name', 'Nyx', '--owner', 'Sam', '--timezone', 'Europe/Amsterdam', '--initiative', '3', '--daily-cost', '5', '--quiet-hours', '22:30-07:30', '--model', 'openai/gpt-5'])
   assert.equal(first.code, 0, first.stderr)
   assert.deepEqual(fileOf(paths), {
     $schema: './config.schema.json',
@@ -65,35 +96,57 @@ test('setup makes a home from flags alone and writes only what differs from the 
     initiative: 3,
     limits: { dailyCost: 5 },
   })
-  assert.match(first.stdout, /Settings and rules pass their check\./)
-  // It ends by saying how to start it and where the dashboard is.
-  assert.match(first.stdout, /Start Nyx:\n {2}node main\.ts start --home /)
+  assert.match(first.stdout, /The settings and rules files pass their check\.\n/)
+  // It ends by saying how to start it and where the dashboard is. Every hint keeps this home.
+  assert.match(first.stdout, /\nStart Nyx:\n {2}node main\.ts start --home /)
+  assert.match(first.stdout, new RegExp(`node main\\.ts doctor --home ${paths.root} `))
   assert.match(first.stdout, /The dashboard is at http:\/\/127\.0\.0\.1:7450\//)
   assert.equal(statSync(paths.key).mode & 0o777, 0o600)
 
   // Again, with nothing to say: nothing changes. Back to a default: the key leaves the file.
   const before = readFileSync(paths.config, 'utf8')
-  assert.match((await run(paths, ['setup', '--yes'])).stdout, /Nothing was changed\./)
+  assert.match((await setup(paths, ['--yes'])).stdout, /Nothing was changed\./)
   assert.equal(readFileSync(paths.config, 'utf8'), before)
-  await run(paths, ['setup', '--yes', '--initiative', '2', '--quiet-hours', 'none'])
+  await setup(paths, ['--yes', '--initiative', '2', '--quiet-hours', 'none'])
   assert.equal('initiative' in fileOf(paths), false)
   assert.equal(fileOf(paths).quietHours, null)
 
-  const bad = await run(paths, ['setup', '--yes', '--timezone', 'Mars/Olympus'])
+  const bad = await setup(paths, ['--yes', '--timezone', 'Mars/Olympus'])
   assert.equal(bad.code, 2)
   assert.match(bad.stderr, /not a timezone/)
   assert.equal(fileOf(paths).timezone, 'Europe/Amsterdam')
 })
 
+test('setup does not claim a model works that the engine does not know or cannot reach', async () => {
+  const paths = freshPaths()
+  // A name the engine has never heard of is saved as typed, and said to be unusable.
+  const unknown = await setup(paths, ['--yes', '--background-model', 'anthropic/claude-x'])
+  assert.equal(fileOf(paths).profiles.background.model, 'anthropic/claude-x')
+  assert.match(unknown.stdout, /pi does not know the model "anthropic\/claude-x"\. It is saved as you typed it, and turns that use it will fail/)
+  assert.match(unknown.stdout, /The settings and rules files pass their check\. The model does not: see below\./)
+  assert.match(unknown.stdout, /Once the model is sorted out, start /)
+  assert.doesNotMatch(unknown.stdout, /\nStart Assistant:/)
+  // A model it knows, with no login or key for its provider.
+  const locked = await setup(paths, ['--yes', '--model', 'other/big'])
+  assert.match(locked.stdout, /"other\/big" cannot be used yet: there is no login or API key for other\./)
+  assert.match(locked.stdout, /ChatGPT\/Codex login/)
+  // No model named and nothing the engine can use: it cannot answer, and setup says so.
+  const none = await setup(freshPaths(), ['--yes'], { models: async () => ({ usable: [], known: KNOWN }) })
+  assert.match(none.stdout, /pi has no login or API key yet, so it cannot answer\./)
+  // A model that can be used gets no warning.
+  const fine = await setup(freshPaths(), ['--yes', '--model', 'openai/gpt-5'])
+  assert.doesNotMatch(fine.stdout, /cannot be used|does not know/)
+})
+
 test('setup asks, keeps what is not answered, lists models, and never takes or repeats a token', async () => {
   const paths = freshPaths()
   initHome(paths, { name: 'Old', owner: 'Sam', initiative: 3 })
-  const models = async () => ['openai/gpt-5', 'openai/gpt-5-mini', 'local/llama']
+  const models = fakeModels
   // name, owner (kept), timezone (kept), chat model by number, background by part of a name,
   // Telegram yes, the variable's name, the chat id, quiet hours (kept), initiative, both cost caps (kept).
   const answers = ['Nova', '', '', '1', 'mini', 'y', 'BOT_TOKEN', '4242', '', '4', '', '']
   const recorded = recordIo({ input: answers })
-  await withIo(recorded, () => runSetup(paths, [], { models }))
+  await withIo(recorded, () => runSetup(paths, ['--engine', 'pi'], { models }))
   const file = fileOf(paths)
   assert.equal(file.name, 'Nova')
   assert.equal(file.owner, 'Sam')
@@ -111,17 +164,17 @@ test('setup asks, keeps what is not answered, lists models, and never takes or r
   // Something that is not a variable name may be the token itself: refused, and not printed back.
   const token = '123456:AAH-secret-token-value'
   const leaked = recordIo({ input: ['', '', '', '', '', 'y', token] })
-  await assert.rejects(withIo(leaked, () => runSetup(paths, [], { models })), /Do not type the token itself/)
+  await assert.rejects(withIo(leaked, () => runSetup(paths, ['--engine', 'pi'], { models })), /Do not type the token itself/)
   assert.equal((leaked.stdout + leaked.stderr).includes(token), false)
   assert.equal(readFileSync(paths.config, 'utf8').includes(token), false)
   assert.equal(fileOf(paths).channels.telegram.tokenEnv, 'BOT_TOKEN')
 
   // With no login, it explains the two ways to sign in and carries on.
   const none = recordIo({ input: ['', '', ''] })
-  await withIo(none, () => runSetup(freshPaths(), [], { models: async () => [] }))
+  await withIo(none, () => runSetup(freshPaths(), ['--engine', 'pi'], { models: async () => ({ usable: [], known: KNOWN }) }))
   assert.match(none.stdout, /ChatGPT\/Codex login/)
   assert.match(none.stdout, /An API key in an environment variable/)
-  assert.match(none.stdout, /Settings and rules pass their check\./)
+  assert.match(none.stdout, /The settings and rules files pass their check\./)
 })
 
 // --- config ---------------------------------------------------------------------------------------
@@ -407,10 +460,12 @@ test('keys stores a secret without ever printing it', async () => {
 
 test('every client command says so when the assistant is not running, with exit code 3', async () => {
   const paths = makeHome({ port: 1 })
-  for (const line of [['status'], ['send', 'hi'], ['cards'], ['events'], ['logs'], ['stop'], ['routine'], ['usage'], ['open'], ['chat']]) {
+  for (const line of [['status'], ['send', 'hi'], ['cards'], ['cards', 'press', 'prepared', '1', 'accept'], ['events'], ['logs'], ['stop'], ['routine', 'run', 'heartbeat'], ['usage'], ['open'], ['chat']]) {
     const got = await run(paths, line)
     assert.equal(got.code, 3, line.join(' '))
     assert.match(got.stderr, /Nyx is not running: nothing answers at http:\/\/127\.0\.0\.1:1\/\nStart it with: node main\.ts start/, line.join(' '))
+    // The command it suggests is for this home, not the usual one.
+    assert.ok(got.stderr.includes(`node main.ts start --home ${paths.root}`), got.stderr)
   }
   const asJson = await run(paths, ['status', '--json'])
   assert.equal(asJson.code, 3)
@@ -418,7 +473,7 @@ test('every client command says so when the assistant is not running, with exit 
 })
 
 test('the client sends, waits for the reply, lists and answers cards, and shows the state', async () => {
-  const { client, assistant, server } = await serve(async ({ use, request }) => {
+  const { client, assistant, server, paths } = await serve(async ({ use, request }) => {
     if (/said yes/.test(request.prompt)) return (await use('bash', { command: 'git push' })).ok ? 'Pushed.' : 'Still waiting.'
     if (/push/.test(request.prompt)) {
       await use('pitch', { title: 'Tidy the downloads folder', why: '4 GB of installers', plan: 'Delete installers older than a month' })
@@ -450,7 +505,9 @@ test('the client sends, waits for the reply, lists and answers cards, and shows 
   assert.match(cards, /Needs your yes \(#1\): git push/)
   assert.match(cards, /Why it asks: "git push" always needs a yes\./)
   assert.match(cards, /Idea \(#1\): Tidy the downloads folder/)
-  assert.match(cards, /cards approve 1 {3}or {3}node main\.ts cards deny 1/)
+  // One full command per card, for this assistant (its port and home), and the other choices by their word.
+  assert.ok(cards.includes(`    node main.ts cards approve 1 --port ${server.port} --home ${paths.root}   (or: deny)\n`), cards)
+  assert.ok(cards.includes(`    node main.ts cards do 1 --port ${server.port} --home ${paths.root}   (or: later, no, less)`), cards)
   assert.match((await client(['cards', 'later', '1', 'after the move'])).stdout, /Noted\./)
   assert.match((await client(['cards', 'approve', '1'])).stdout, /Approved\./)
   await assistant.settle()
@@ -465,11 +522,18 @@ test('the client sends, waits for the reply, lists and answers cards, and shows 
   assert.match(events, /#1 .* done {2}chat {2}chat: Your message/)
   assert.equal(JSON.parse((await client(['events', '--json', '--limit', '2'])).stdout).length, 2)
   assert.match((await client(['logs'])).stdout, /ask +#3 git push/)
-  assert.match((await client(['routine'])).stdout, /heartbeat +every 30 min/)
+  assert.match((await client(['routine'])).stdout, /Routine +When +Lane +Prompt file +Next\n.*heartbeat +every 30 min +background +heartbeat\.md/s)
+  assert.match((await client(['routine', 'run', 'heartbeat'])).stdout, /Running heartbeat now as #\d+\./)
   assert.match((await client(['routine', 'heartbeat'])).stdout, /Running heartbeat now as #\d+\./)
   assert.equal((await client(['routine', 'nope'])).code, 1)
+  assert.equal((await client(['routine', 'run'])).code, 2)
   await assistant.settle()
-  assert.match((await client(['usage'])).stdout, /Day +Lane +Model +Turns +Tokens +Cost\n2026-12-14 +background +scripted +1 /)
+  // The total comes first, then a line per day and a line per lane and model. --detail has every row.
+  const usage = (await client(['usage'])).stdout
+  assert.match(usage, /^Since \d{4}-\d\d-\d\d: \d+ turns, [\d,]+ tokens, cost 0\.00\.\n\nDay +Turns +Tokens +Cost\n2026-12-14 +\d+ /)
+  assert.match(usage, /\nLane +Model +Turns +Tokens +Cost\n/)
+  assert.match(usage, /background +scripted +2 /)
+  assert.match((await client(['usage', '--detail'])).stdout, /Day +Lane +Model +Turns +Tokens +Cost\n2026-12-14 +/)
   assert.match((await client(['stop'])).stdout, /Nothing was running in the chat lane\./)
   // The link carries the key; the plain address elsewhere does not.
   assert.equal((await client(['open'])).stdout.trim(), `${server.url}?key=${server.key}`)
@@ -524,7 +588,7 @@ test('chat sends what is typed, prints the reply as it comes, and answers a card
     return 'Hello.'
   })
   // Typed: a message, a command, a message that ends at a card, a wrong key, yes, then leave.
-  const session = await client(['chat'], { input: ['hi', '/usage', 'push it', 'maybe', 'y', '/quit'] })
+  const session = await client(['chat'], { input: ['hi', '/usage', 'push it', 'maybe', 'y', '/quit'], interactive: true })
   assert.equal(session.code, 0, session.stderr)
   const text = session.stdout
   assert.match(text, /You are talking to Nyx\. \/quit leaves/)
@@ -532,10 +596,323 @@ test('chat sends what is typed, prints the reply as it comes, and answers a card
   assert.equal(text.split('Hello.').length, 2)
   assert.match(text, /Month so far/)
   assert.match(text, /· git push\n/)
-  assert.ok(text.endsWith('  · git push\nI need a yes to push.\n  Needs your yes (#1): git push\n    Why it asks: "git push" always needs a yes.\n  y = yes, n = no, Enter = decide later >\n  Type y or n, or press Enter to decide later.\n  Approved.\n'), text)
+  // At a keyboard the card is brought up, and the next line typed answers it: a wrong key is asked again.
+  assert.ok(text.endsWith('  · git push\nI need a yes to push.\n  Needs your yes (#1): git push\n    Why it asks: "git push" always needs a yes.\n  y = yes, n = no, Enter = decide later > \n  Type y or n, or press Enter to decide later.\n  y = yes, n = no, Enter = decide later > \n  Approved.\n> \n'), text)
   await assistant.settle()
   assert.equal(assistant.store.recentMessages(1)[0]!.text, 'Pushed.')
   assert.deepEqual(assistant.store.recentMessages(10).filter((m) => m.role === 'user').map((m) => [m.text, m.channel]), [['hi', 'terminal'], ['/usage', 'terminal'], ['push it', 'terminal']])
+})
+
+// --- round three: honest checks, hints that keep the home, cards from parts --------------------------
+
+test('doctor says ok, warning or problem per line, ends with one next step, and fails on a problem', async () => {
+  const paths = makeHome({ profiles: { main: { use: 'clitest' } } })
+  const doctor = (...args: string[]) => run(paths, ['doctor', ...args])
+  // No model chosen is not "ok": it runs, and it deserves a look.
+  const unset = await doctor()
+  assert.equal(unset.code, 0, unset.stderr)
+  assert.match(unset.stdout, /^ok {6}Node /)
+  assert.match(unset.stdout, /\nwarning Profile "main" \(used by .*\): no model is chosen, so clitest picks one itself\./)
+  assert.match(unset.stdout, /\nIt will run\. 1 thing deserves a look\.\nNext: Choose the model: node main\.ts config set profiles\.main\.model <provider\/id> --home /)
+  assert.doesNotMatch(unset.stdout, /\{\s*"/)
+
+  // A fallback the engine has never heard of is a problem, with the exit code to match.
+  await run(paths, ['config', 'set', 'profiles.main.model', 'openai/gpt-5'])
+  await run(paths, ['config', 'set', 'profiles.spare', '{"use":"clitest","model":"nosuch/model"}'])
+  await run(paths, ['config', 'set', 'profiles.main.fallback', '["spare"]'])
+  const broken = await doctor()
+  assert.equal(broken.code, 1)
+  assert.match(broken.stdout, /\nok {6}Profile "main" \(used by .*\): openai\/gpt-5\n/)
+  assert.match(broken.stdout, /\nproblem Profile "spare" \(used by the fallback of "main"\): clitest does not know the model "nosuch\/model"\./)
+  assert.match(broken.stdout, /\n1 of these will stop it from working\.\n/)
+  assert.match(broken.stdout, /\nNext: Give "spare" a model that exists: /)
+  const asJson = JSON.parse((await doctor('--json')).stdout) as { findings: { level: string; text: string }[]; next: string }
+  assert.equal(asJson.findings.filter((f) => f.level === 'problem').length, 1)
+
+  // A model it knows with no login for its provider cannot answer either. Unused, the same fault is only a warning.
+  await run(paths, ['config', 'set', 'profiles.spare.model', 'other/big'])
+  assert.match((await doctor()).stdout, /\nproblem Profile "spare" .*: other\/big cannot be used yet, because there is no login or API key for other\./)
+  await run(paths, ['config', 'unset', 'profiles.main.fallback'])
+  const unused = await doctor()
+  assert.equal(unused.code, 0)
+  assert.match(unused.stdout, /\nwarning Profile "spare" \(not used\): other\/big cannot be used yet/)
+
+  // With fake answers: an engine that has no login at all is a problem when the chat depends on it.
+  const none = await examine(makeHome(), { models: async () => ({ usable: [], known: KNOWN }), running: async () => false })
+  const main = none.findings.find((f) => f.text.startsWith('Profile "main"'))!
+  assert.equal(main.level, 'problem')
+  assert.match(main.text, /no model is chosen, and pi has no login or API key yet\./)
+  assert.match(none.next, /ChatGPT\/Codex login/)
+  assert.doesNotMatch(none.next, /claude code/i)
+
+  // Settings that do not pass their check stop it there, with the problems explained.
+  const bad = makeHome()
+  writeFileSync(bad.config, JSON.stringify({ name: 'Nyx', limits: { dailyCots: 4 } }))
+  const stopped = await run(bad, ['doctor'])
+  assert.equal(stopped.code, 1)
+  assert.match(stopped.stdout, /problem Settings: .*does not pass its check:\n.*dailyCots.*Did you mean limits\.dailyCost\?/s)
+})
+
+test('doctor loads the home\'s extensions without registering anything, and says where a broken one fails', async () => {
+  const paths = makeHome()
+  mkdirSync(paths.extensions, { recursive: true })
+  writeFileSync(
+    join(paths.extensions, 'tides.ts'),
+    [
+      'export default (api) => {',
+      "  api.registerTool(() => ({ name: 'cli_test_tides', description: 'High and low water.', parameters: { type: 'object', properties: {} }, run: async () => 'High at 14:10.' }))",
+      "  api.registerCommand({ name: 'clitesttides', description: 'Tides today', run: () => 'High at 14:10.' })",
+      "  api.registerHook('tick', () => { throw Error('a hook must not run in a dry load') })",
+      '}',
+      '',
+    ].join('\n'),
+  )
+  writeFileSync(join(paths.extensions, 'broken.ts'), ['export default (api) => {', '  const settings = undefined', '  api.registerCommand({ name: settings.name })', '}', ''].join('\n'))
+  writeFileSync(join(paths.extensions, 'notes.txt'), 'not code')
+
+  const { assistant } = world(() => 'ok', { paths })
+  const reports = await inspectExtensions(assistant)
+  assert.deepEqual(reports.map((r) => [r.file, r.ok]), [['broken.ts', false], ['tides.ts', true]])
+  assert.equal(reports[0]!.at, 'broken.ts:3')
+  assert.match(reports[0]!.error!, /Cannot read properties of undefined/)
+  assert.deepEqual(reports[1]!.tools, ['cli_test_tides'])
+  assert.deepEqual(reports[1]!.registered, [{ what: 'tool', names: ['cli_test_tides'] }, { what: 'chat command', names: ['/clitesttides'] }, { what: 'hook', names: ['tick'] }])
+  // Nothing reached the real registry.
+  assert.equal(cliCommand('clitesttides'), undefined)
+  assert.equal((await run(paths, ['help', '--json'])).stdout.includes('clitesttides'), false)
+  assistant.store.close()
+
+  const doctor = await run(paths, ['doctor'])
+  assert.equal(doctor.code, 1)
+  assert.match(doctor.stdout, /\nproblem Extension broken\.ts does not load: Cannot read properties of undefined.* \(broken\.ts:3\)\n/)
+  assert.match(doctor.stdout, /\nok {6}Extension tides\.ts: 1 tool \(cli_test_tides\), 1 chat command \(\/clitesttides\), 1 hook \(tick\)\n/)
+  // What the wall does with the new tool today, and the exact line that changes it.
+  const tool = /\n(ok|warning) +Its tool "cli_test_tides" (runs without asking|asks on every call): .*/.exec(doctor.stdout)
+  assert.ok(tool, doctor.stdout)
+  assert.ok(doctor.stdout.includes(tool[2] === 'runs without asking' ? `node main.ts rules ask "cli_test_tides" --home ${paths.root}` : `node main.ts rules allow "cli_test_tides" --home ${paths.root}`), doctor.stdout)
+  assert.match(doctor.stdout, /\nNext: Fix broken\.ts:3 in /)
+
+  // "rules test" knows the extension's tool as one of the assistant's own, like the running assistant does.
+  const verdict = JSON.parse((await run(paths, ['rules', 'test', '--json', 'cli_test_tides', '{}'])).stdout).verdict as { action: string; reason: string }
+  assert.equal(verdict.action === 'allow' ? verdict.reason : 'asks', tool[2] === 'runs without asking' ? 'One of my own tools.' : 'asks')
+})
+
+test('config set suggests the nearest key, refuses text where a list belongs, and shows a whole example', async () => {
+  const paths = makeHome()
+  const before = readFileSync(paths.config, 'utf8')
+  const refused = async (...line: string[]) => {
+    const got = await run(paths, ['config', 'set', ...line])
+    assert.equal(got.code, 1, line.join(' '))
+    return got.stderr
+  }
+  assert.match(await refused('limits.dailyCots', '4'), /Did you mean limits\.dailyCost\?/)
+  assert.match(await refused('profiles.main.modle', 'x'), /Did you mean profiles\.main\.model\?/)
+  // Text where a list belongs: said plainly, with the line that would work.
+  const list = await refused('profiles.main.fallback', 'fast')
+  assert.match(list, /profiles\.main\.fallback is a list/)
+  assert.ok(list.includes(`node main.ts config set profiles.main.fallback '["fast"]' --home ${paths.root}`), list)
+  assert.match(await refused('quietHours', '22:00'), /quietHours is a list/)
+  // One field of a thing that does not exist yet: the whole thing in one line.
+  const sibling = await refused('profiles.fast.model', 'openai/gpt-5-mini')
+  assert.ok(sibling.includes(`node main.ts config set profiles.fast '{"use":"pi","model":"openai/gpt-5-mini"}' --home ${paths.root}`), sibling)
+  assert.match(await refused('channels.phone.tokenEnv', 'PHONE_TOKEN'), /config set channels\.phone '\{"kind":/)
+  assert.equal(readFileSync(paths.config, 'utf8'), before)
+  const typo = await run(paths, ['config', 'get', 'limits.dailyCots'])
+  assert.equal(typo.code, 1)
+  assert.match(typo.stderr, /Did you mean limits\.dailyCost\?/)
+  // The pasted example is accepted.
+  assert.equal((await run(paths, ['config', 'set', 'profiles.fast', '{"use":"pi","model":"openai/gpt-5-mini"}'])).code, 0)
+  assert.equal((await run(paths, ['config', 'set', 'profiles.main.fallback', '["fast"]'])).code, 0)
+  assert.equal((await run(paths, ['check'])).code, 0)
+})
+
+test('prompt --routine prints what the routine would be told, offline, and unknown names get the real ones', async () => {
+  const paths = makeHome()
+  const told = await run(paths, ['prompt', '--routine', 'morning'])
+  assert.equal(told.code, 0, told.stderr)
+  // The standing instructions, the state it is shown, and the routine's own file with its blanks filled in.
+  assert.match(told.stdout, /<state>/)
+  assert.doesNotMatch(told.stdout, /\{\{\w+\}\}/)
+  const file = readFileSync(join(checkout, 'prompts', 'morning.md'), 'utf8')
+  const firstWords = file.split('\n').find((line) => line.trim() && !line.includes('{{'))!
+  assert.ok(told.stdout.includes(firstWords.trim()), told.stdout.slice(-1500))
+  // Asking does not count as the routine having run.
+  const again = await run(paths, ['prompt', '--routine', 'morning'])
+  assert.equal(again.stdout, told.stdout)
+
+  const noRoutine = await run(paths, ['prompt', '--routine', 'nope'])
+  assert.equal(noRoutine.code, 2)
+  assert.match(noRoutine.stderr, /no routine called "nope".*heartbeat.*morning/s)
+  const noLane = await run(paths, ['prompt', '--lane', 'nosuch'])
+  assert.equal(noLane.code, 2)
+  assert.match(noLane.stderr, /no lane called "nosuch".*chat.*background.*worker/s)
+  assert.equal((await run(paths, ['prompt', '--lane', 'background'])).code, 0)
+
+  // The routines are listed from the settings alone, with the file each one reads.
+  const offline = await run(makeHome({ port: 1 }), ['routine', 'list'])
+  assert.equal(offline.code, 0, offline.stderr)
+  assert.match(offline.stdout, /Routine +When +Lane +Prompt file/)
+  assert.match(offline.stdout, /heartbeat +every 30 min +background +heartbeat\.md/)
+  assert.match(offline.stdout, /Nyx is not running, so nothing runs until it is started\./)
+  assert.match(offline.stdout, /prompt --routine <name> --home /)
+  const rows = JSON.parse((await run(makeHome({ port: 1 }), ['routine', '--json'])).stdout) as { name: string; prompt: string; next: null }[]
+  assert.ok(rows.some((r) => r.name === 'morning' && r.prompt === 'morning.md' && r.next === null))
+})
+
+test('piped chat sends every line as a message while cards wait, and lists each card once', async () => {
+  const { client, assistant, paths, server } = await serve(async ({ use, request }) => {
+    if (/first push/.test(request.prompt)) await use('bash', { command: 'git push' })
+    if (/second push/.test(request.prompt)) await use('bash', { command: 'git push --tags' })
+    return 'Noted.'
+  })
+  assistant.receive('first push')
+  await assistant.settle()
+  assistant.receive('second push')
+  await assistant.settle()
+  assert.equal(assistant.store.all("SELECT id FROM approvals WHERE status='pending'").length, 2)
+
+  const session = await client(['chat'], { input: ['hello', '/help'] })
+  assert.equal(session.code, 0, session.stderr)
+  // Both lines went in as messages: neither was eaten as an answer to a card.
+  const mine = assistant.store.recentMessages(20).filter((m) => m.role === 'user' && m.channel === 'terminal').map((m) => m.text)
+  assert.deepEqual(mine, ['hello', '/help'])
+  assert.equal(assistant.store.all("SELECT id FROM approvals WHERE status='pending'").length, 2)
+  assert.match(session.stdout, /2 cards waiting for your answer:/)
+  // Each card once, with the command that answers it.
+  assert.equal(session.stdout.split('Needs your yes (#1)').length, 2, session.stdout)
+  assert.equal(session.stdout.split('Needs your yes (#2)').length, 2, session.stdout)
+  assert.ok(session.stdout.includes(`node main.ts cards approve 1 --port ${server.port} --home ${paths.root}`), session.stdout)
+  assert.doesNotMatch(session.stdout, /y = yes, n = no/)
+  assert.match(session.stdout, /\/status/)
+})
+
+test('a part\'s cards are listed with their actions and pressed from the terminal', async () => {
+  const pressed: string[] = []
+  const open = new Set(['7'])
+  registerCards({
+    part: 'clitest',
+    cards: () => [...open].map((id) => ({ id, title: 'Reply to the landlord', text: 'A draft is ready.', detail: 'Dear Ms Okafor,\nThe boiler is fixed.', actions: [{ id: 'accept', label: 'Send it', primary: true }, { id: 'revise', label: 'Change it' }, { id: 'drop', label: 'Drop it' }], created: 0 })),
+    act: (_assistant, id, action, note) => {
+      if (!open.has(id)) return { ok: false, text: '' }
+      if (action !== 'accept' && action !== 'revise' && action !== 'drop') return { ok: false, text: `"${action}" is not one of this card's actions.` }
+      pressed.push(`${id} ${action} ${note}`.trim())
+      if (action !== 'revise') open.delete(id)
+      return { ok: true, text: action === 'accept' ? 'Sent.' : action === 'revise' ? 'I will change it.' : 'Dropped.' }
+    },
+  })
+  try {
+    const { client, paths, server } = await serve(() => 'ok')
+    const cards = (await client(['cards'])).stdout
+    assert.match(cards, /Reply to the landlord \(clitest 7\)\n/)
+    assert.match(cards, /A draft is ready\./)
+    assert.match(cards, /Dear Ms Okafor,/)
+    assert.match(cards, /Send it.*Change it.*Drop it/s)
+    assert.ok(cards.includes(`node main.ts cards press clitest 7 accept --port ${server.port} --home ${paths.root}   (or: revise, drop)`), cards)
+    assert.match((await client(['status'])).stdout, /Cards {5}1 waiting for you \(1 other card\)\./)
+
+    assert.match((await client(['cards', 'press', 'clitest', '7', 'revise', 'shorter,', 'please'])).stdout, /I will change it\./)
+    assert.deepEqual(pressed, ['7 revise shorter, please'])
+    const wrong = await client(['cards', 'press', 'clitest', '7', 'explode'])
+    assert.equal(wrong.code, 1)
+    assert.match(wrong.stderr, /not one of this card's actions/)
+    assert.equal((await client(['cards', 'press', 'clitest'])).code, 2)
+
+    // In chat at a keyboard the card comes up and a number presses its button.
+    const session = await client(['chat'], { input: ['1', '/quit'], interactive: true })
+    assert.match(session.stdout, /Reply to the landlord \(clitest 7\)/)
+    assert.match(session.stdout, /1 = Send it, 2 = Change it, 3 = Drop it, Enter = decide later > /)
+    assert.match(session.stdout, /Sent\./)
+    assert.deepEqual(pressed, ['7 revise shorter, please', '7 accept'])
+    assert.match((await client(['cards'])).stdout, /Nothing is waiting for your answer\./)
+    const gone = await client(['cards', 'press', 'clitest', '7', 'accept'])
+    assert.equal(gone.code, 1)
+    assert.match(gone.stderr, /no open card "7" from clitest/)
+  } finally {
+    open.clear()
+  }
+})
+
+test('rules say when a new rule changes nothing, and the file keeps only what differs from the defaults', async () => {
+  const paths = freshPaths()
+  initHome(paths)
+  const start = readFileSync(paths.policy, 'utf8')
+  // Allowing what alwaysAsk still catches is saved, and said to change nothing yet, with the line that does.
+  const allowed = await run(paths, ['rules', 'allow', 'Bash(git push)'])
+  assert.equal(allowed.code, 0, allowed.stderr)
+  assert.match(allowed.stdout, /"git push" still asks every time, because alwaysAsk has "Bash\(git push\*?\)", and alwaysAsk wins over allow\./)
+  assert.ok(allowed.stdout.includes(`node main.ts rules remove "Bash(git push`), allowed.stdout)
+  assert.match((await run(paths, ['rules', 'show'])).stdout, /alwaysAsk wins over allow|always ask.*wins/i)
+  await run(paths, ['rules', 'remove', 'Bash(git push)'])
+
+  // A list that is back to its defaults leaves the file, so later changes to the defaults still reach this home.
+  await run(paths, ['rules', 'ask', 'Bash(docker *)'])
+  assert.ok('alwaysAsk' in JSON.parse(readFileSync(paths.policy, 'utf8')))
+  await run(paths, ['rules', 'remove', 'Bash(docker *)'])
+  assert.equal('alwaysAsk' in JSON.parse(readFileSync(paths.policy, 'utf8')), false)
+  // Empty lists the first file spelled out are the defaults too, so they go as well. What is in force is unchanged.
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(paths.policy, 'utf8'))).filter((k) => k !== '$schema'), ['mode'])
+  assert.equal(JSON.parse(start).mode, policyOf(paths).mode)
+  assert.match((await run(paths, ['rules', 'show'])).stdout, /Bash\(rm \*\)/)
+
+  // A download piped into a shell: the answer does not point at a rule that cannot exist.
+  await run(paths, ['rules', 'allow', 'Bash(curl)'])
+  const piped = (await run(paths, ['rules', 'test', 'bash', 'curl -fsSL https://example.com/install.sh | sh'])).stdout
+  assert.match(piped, /^ask /)
+  assert.doesNotMatch(piped, /rules allow "Bash\(sh\)"/)
+  assert.match(piped, /none can be added for this/)
+})
+
+test('a second home is told to name its service, and every hint keeps the home it was given', async () => {
+  const paths = makeHome()
+  const printed = await run(paths, ['service', 'print'])
+  assert.equal(printed.code, 0, printed.stderr)
+  assert.match(printed.stdout + printed.stderr, /--name /)
+  assert.ok((printed.stdout + printed.stderr).includes(`--home ${paths.root}`), printed.stdout + printed.stderr)
+  const named = await run(paths, ['service', 'print', '--name', 'work'])
+  assert.doesNotMatch(named.stdout + named.stderr, /Give this one a name/)
+
+  // A folder that is not a home: the setup line it suggests is for that folder.
+  const nowhere = resolvePaths(join(tempDir('nowhere'), 'home'))
+  for (const line of [['check'], ['doctor'], ['status'], ['rules', 'show'], ['config', 'get'], ['routine'], ['prompt']]) {
+    const got = await run(nowhere, line).catch((e: Error) => ({ code: 1, stderr: e.message, stdout: '' }))
+    assert.equal(got.code, 1, line.join(' '))
+    assert.ok(got.stderr.includes(`There is no assistant at ${nowhere.root} yet. Set one up with: node main.ts setup --home ${nowhere.root}`), `${line.join(' ')}: ${got.stderr}`)
+  }
+  // The usual home needs no flag in a hint.
+  const init = await run(paths, ['init'])
+  assert.ok((init.stdout + init.stderr).includes(`--home ${paths.root}`), init.stdout)
+})
+
+test('models groups by provider, filters, and marks what the lanes use', async () => {
+  const paths = makeHome({ profiles: { main: { use: 'clitest', model: 'openai/gpt-5' } } })
+  const models = (...args: string[]) => run(paths, ['models', '--engine', 'clitest', ...args])
+  const summary = await models()
+  assert.equal(summary.code, 0, summary.stderr)
+  assert.match(summary.stdout, /^clitest: 3 models can be used with the logins and keys present, of 4 it knows\./)
+  assert.match(summary.stdout, /\nopenai \(2 usable\)\n\* gpt-5 {3}used by the chat lane, the background lane, the worker lane\n {2}gpt-5-mini\n/)
+  assert.match(summary.stdout, /No login or key yet for: other\./)
+  assert.match(summary.stdout, /Your profiles:\n {2}main +openai\/gpt-5 +lanes: chat, background, worker +usable/)
+  const filtered = (await models('gpt')).stdout
+  assert.match(filtered, /\* gpt-5 /)
+  assert.match(filtered, /gpt-5-mini/)
+  assert.doesNotMatch(filtered, /llama/)
+  // A match that needs a login is named, not hidden.
+  assert.match((await models('big')).stdout, /Nothing usable matches "big"\. Matching, but with no login or key yet: other \(1\)\./)
+  assert.match((await models('zzz')).stdout, /Nothing matches "zzz"\./)
+  const asJson = JSON.parse((await models('--json')).stdout) as Record<string, { usable: string[]; needLogin: string[]; used: Record<string, { state: string }> }>
+  assert.deepEqual(asJson.clitest!.needLogin, ['other/big'])
+  assert.equal(asJson.clitest!.used['openai/gpt-5']!.state, 'usable')
+  assert.equal((await run(paths, ['models', '--engine', 'nosuch'])).code, 2)
+})
+
+test('version says 0.3.0, and map finds where to change a thing', async () => {
+  const paths = makeHome()
+  assert.match((await run(paths, ['version'])).stdout, /^Assistant +0\.3\.0\n/)
+  assert.equal((JSON.parse(readFileSync(join(checkout, 'package.json'), 'utf8')) as { version: string }).version, '0.3.0')
+  const found = await run(paths, ['map', 'quiet', 'hours'])
+  assert.equal(found.code, 0, found.stderr)
+  assert.match(found.stdout, /quietHours/)
+  assert.equal((await run(paths, ['map', 'zzzzqqq'])).code, 1)
 })
 
 // --- backup, restore, export ----------------------------------------------------------------------
@@ -709,6 +1086,22 @@ test('main.ts and the launcher: help, exit codes, --home, and a link from anywhe
   assert.match(main('config', '--home', other, 'get', 'name').stdout, /name = "Second"/)
   const stopped = main('status')
   assert.equal(stopped.status, 3)
+
+  // A command an extension in the home registers is found when no built-in command has that name, and help lists it.
+  mkdirSync(join(home, 'extensions'), { recursive: true })
+  writeFileSync(
+    join(home, 'extensions', 'hello-cli.ts'),
+    "export default ({ assistant, registerCli }) => {\n  registerCli({ name: 'clitest-hello', usage: 'clitest-hello', summary: 'Say hello from the home', run: () => console.log(`Hello from ${assistant.config.name}.`) })\n}\n",
+  )
+  const hello = main('clitest-hello')
+  assert.equal(hello.status, 0, hello.stderr)
+  assert.equal(hello.stdout, 'Hello from Nyx.\n')
+  assert.match(main('help').stdout, /\n {2}clitest-hello +Say hello from the home/)
+  assert.match(main('help', 'clitest-hello').stdout, /Usage\n {2}node main\.ts clitest-hello/)
+  // A built-in command never loads the home's code.
+  writeFileSync(join(home, 'extensions', 'loud.ts'), "console.log('LOADED')\nexport default () => {}\n")
+  assert.doesNotMatch(main('config', 'get', 'name').stdout, /LOADED/)
+  assert.match(main('clitest-hello').stdout, /LOADED/)
 
   // Through a symlink somewhere else, the launcher finds its checkout and calls itself "assistant".
   const bin = tempDir('bin')

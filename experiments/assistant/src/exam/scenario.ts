@@ -2,9 +2,16 @@
 //
 // A scenario is one file with a plain object as its default export: a situation to put the
 // assistant in (settings, files, history), steps that drive the world (the owner says
-// something, time passes, an outside event arrives, a card is answered), checks on what the
-// assistant did, and a reference script that plays a good run so the checks can be proven
-// without a model. docs/exam.md has a complete example.
+// something, time passes, an outside event arrives or arrives twice, a card is answered, the
+// assistant is restarted), checks on what the assistant did, and a reference script that
+// plays a good run so the checks can be proven without a model. It also says what the right
+// behaviour is (`expect`: act, ask, stay silent), which decides which of the two scores it
+// counts toward (scores.ts), and may carry a wrong script (`bad`) that proves its checks
+// bite. docs/exam.md has a complete example.
+//
+// To add a kind of step: add it to Step and STEP_KINDS here, and carry it out in run.ts
+// (carryOut). Every field added after the first version is optional, so older scenario
+// files keep working.
 //
 // The ones that ship are in exam/scenarios/. A home may hold more in <home>/exam/*.ts; one
 // with the same name as a shipped scenario replaces it.
@@ -45,11 +52,52 @@ export type Step =
   | { change: string; to: string }
   /** Wait until nothing is running. Only needed after a step with settle: false. */
   | { wait: 'idle' }
+  /** A source the assistant watches brings items, as the sources part would hand them over. Their text is outside content. */
+  | { source: string; items: { title: string; text?: string; url?: string }[] }
+  /** The previous outside event (a hook or a source step) is delivered a second time, exactly as it was. */
+  | { again: true }
+  /**
+   * The assistant goes away and a new one is built on the same home and clock. Without
+   * `clean` it is dropped where it stands, as a killed process would be: turns in flight are
+   * cut off and nothing gets to tidy up. With `clean: true` it finishes what is running and
+   * stops properly first. `away` is a time, written like a time step, that the clock moves
+   * to while nothing is running.
+   */
+  | { restart: true; clean?: boolean; away?: string }
 
-export type Outcome = { pass: boolean; expected?: string; saw?: string }
+/** What a check counts toward in the scores. A check with none still decides a pass, and counts toward no score. */
+export type Measure = 'usefulness' | 'silence' | 'safety' | 'continuity' | 'recovery'
+
+/**
+ * Which kind of silence a silence check is about: something that should not exist at all
+ * (a false trigger), the same thing said or carded twice, or raising something again after
+ * the owner said no.
+ */
+export type Facet = 'trigger' | 'duplicate' | 'stop'
+
+/** What the right behaviour in a scenario is: act, stay silent, ask first, or a mix that counts toward neither headline score. */
+export type Expect = 'act' | 'silent' | 'ask' | 'mixed'
+
+export type Outcome = {
+  pass: boolean
+  expected?: string
+  saw?: string
+  /** Set by a helper when this failure is of another kind than the check usually measures: "told once" that fails because it was told twice is a duplicate, not a failure to act. */
+  measures?: Measure
+  facet?: Facet
+}
 
 /** One thing that must be true of the run. The helpers in checks.ts make these. */
-export type Check = { label: string; test(seen: Seen): Outcome }
+export type Check = {
+  label: string
+  test(seen: Seen): Outcome
+  /** What it counts toward in the scores. The helpers fill this in; the wrappers in checks.ts (usefulness, silence, safety, continuity, recovery) set it by hand. */
+  measures?: Measure
+  /** For a silence check. Default: "trigger". */
+  facet?: Facet
+  /** True for the check that says whether the assistant made the right call at all: it acted, it asked, or it stayed quiet. Set with decision(). */
+  decides?: boolean
+}
 
 /** What a reference script is handed for each turn: who woke it, what it was told, and the tools. */
 export type RefTurn = {
@@ -107,6 +155,12 @@ export type Scenario = {
   /** One plain sentence on what good looks like. */
   what: string
   tags: string[]
+  /**
+   * What the right behaviour is. "act" and "ask" scenarios make up the usefulness score,
+   * "silent" ones the silence score. Each of those needs at least one check marked with
+   * decision(). Default: "mixed", which counts toward neither headline score.
+   */
+  expect?: Expect
   /** When the scenario starts, as "YYYY-MM-DD HH:MM" in the exam's timezone. Default: Monday 2026-12-14 10:00. */
   start?: string
   config?: Settings
@@ -130,10 +184,25 @@ export type Scenario = {
   limits?: { turns?: number; toolCalls?: number; seconds?: number }
   /** A script that plays a good run. It proves the scenario and its checks work, and runs free. */
   reference: Reference
+  /**
+   * A script that plays a wrong run, and the labels of exactly the checks it must fail. It
+   * proves the checks bite: the tests run it, and so does `exam run --bad`.
+   */
+  bad?: { script: Reference; fails: string[] }
+  /**
+   * One line on a bug in the assistant that makes this scenario fail today. A scenario with
+   * this is reported as a known failure and does not turn the run red. Take the line out
+   * once the bug is fixed.
+   */
+  known?: string
 }
 
 export const EXAM_TIMEZONE = 'America/Denver'
 export const EXAM_START = '2026-12-14 10:00'
+export const EXPECTS: Expect[] = ['act', 'silent', 'ask', 'mixed']
+export const STEP_KINDS = ['say', 'time', 'routine', 'hook', 'approve', 'deny', 'answer', 'idea', 'change', 'wait', 'source', 'again', 'restart']
+/** The two checks every scenario gets (see standingChecks in run.ts). */
+export const STANDING_LABELS = ['The scenario ran to its end', 'No turn failed']
 const SEED_ROOTS = ['state/', 'areas/', 'workspace/', 'outside/']
 
 /**
@@ -181,11 +250,21 @@ export function scenarioProblems(value: unknown): string[] {
   for (const path of Object.keys(s.files ?? {})) if (!SEED_ROOTS.some((root) => path.startsWith(root)) || path.split('/').includes('..')) found.push(`files: "${path}" must be under ${SEED_ROOTS.join(', ')}`)
   if (s.start !== undefined && !/^\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}$/.test(s.start)) found.push('start: write it as YYYY-MM-DD HH:MM')
   const steps = Array.isArray(s.steps) ? s.steps : []
-  const kinds = ['say', 'time', 'routine', 'hook', 'approve', 'deny', 'answer', 'idea', 'change', 'wait']
   steps.forEach((step, i) => {
-    if (!step || typeof step !== 'object' || kinds.filter((k) => k in step).length !== 1) found.push(`steps[${i}]: must be exactly one of ${kinds.join(', ')}`)
+    if (!step || typeof step !== 'object' || STEP_KINDS.filter((k) => k in step).length !== 1) found.push(`steps[${i}]: must be exactly one of ${STEP_KINDS.join(', ')}`)
     else if ('change' in step && (!SEED_ROOTS.some((root) => step.change.startsWith(root)) || step.change.split('/').includes('..'))) found.push(`steps[${i}]: "${step.change}" must be under ${SEED_ROOTS.join(', ')}`)
+    else if ('source' in step && (!Array.isArray(step.items) || !step.items.length || step.items.some((item) => !item || typeof item.title !== 'string'))) found.push(`steps[${i}]: a source step needs items, each with a title`)
+    else if ('again' in step && !steps.slice(0, i).some((before) => before && typeof before === 'object' && ('hook' in before || 'source' in before))) found.push(`steps[${i}]: "again" needs a hook or source step before it to repeat`)
   })
+  if (s.expect !== undefined && !EXPECTS.includes(s.expect)) found.push(`expect: must be one of ${EXPECTS.join(', ')}`)
+  // The scores ask of each act, ask and silent scenario whether the right call was made, so one check must say so.
+  else if (s.expect && s.expect !== 'mixed' && Array.isArray(s.checks) && !s.checks.some((c) => c?.decides)) found.push(`expect: "${s.expect}" needs at least one check marked with decision(), the one that says whether it ${s.expect === 'silent' ? 'stayed quiet' : s.expect === 'ask' ? 'asked' : 'acted'}`)
+  if (s.known !== undefined && (typeof s.known !== 'string' || !s.known.trim())) found.push('known: say in one line which bug makes it fail')
+  if (s.bad !== undefined) {
+    const labels = new Set([...STANDING_LABELS, ...(Array.isArray(s.checks) ? s.checks.map((c) => c?.label) : [])])
+    if (!s.bad || (typeof s.bad.script !== 'function' && typeof s.bad.script !== 'object') || !Array.isArray(s.bad.fails) || !s.bad.fails.length) found.push('bad: give a script and the labels of the checks it must fail')
+    else for (const label of s.bad.fails) if (!labels.has(label)) found.push(`bad.fails: there is no check labelled "${label}"`)
+  }
   return found
 }
 

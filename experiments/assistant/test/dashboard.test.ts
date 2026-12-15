@@ -1,7 +1,8 @@
 // The dashboard, as far as it can be checked without a browser: every file the page loads is
 // served with the right type and a strict content policy, nothing in the page's code can turn
-// text into markup, and the pure modules (markdown, settings paths, diffs, chart maths, wording)
-// do what the views rely on. The three small routes the page added are checked here too.
+// text into markup, and the pure modules (markdown, settings paths, diffs, chart maths, wording,
+// the search behind "Jump to") do what the views rely on. The three small routes the page added
+// are checked here too, and so is the rule that one class name has one job.
 //
 // A new pure helper in src/web/ gets a test here; how a view looks is checked by looking at it
 // (docs/dashboard.md says how).
@@ -219,6 +220,21 @@ test('diff: lines are marked added, removed or the same', async () => {
   assert.ok(long.length < 12 && long.some((l: { type: string }) => l.type === 'add'))
 })
 
+test('diff: a change from the history is read without its git lines', async () => {
+  const D = await load('diff.js')
+  const patch = ['diff --git a/state/USER.md b/state/USER.md', 'index 7b17fbd..2c1a9e0 100644', '--- a/state/USER.md', '+++ b/state/USER.md', '@@ -3,2 +3,2 @@ # Sam', ' - Works on the app most mornings.', '-- Prefers short answers.', '+- Prefers short answers, with the number first.', 'diff --git a/state/notes/new.md b/state/notes/new.md', 'new file mode 100644', 'index 0000000..e69de29', '--- /dev/null', '+++ b/state/notes/new.md', '@@ -0,0 +1 @@', '+--- a line that only looks like a header'].join('\n')
+  const files = D.readPatch(patch)
+  assert.deepEqual(files.map((f: { path: string }) => f.path), ['state/USER.md', 'state/notes/new.md'])
+  const shown = JSON.stringify(files)
+  assert.doesNotMatch(shown, /diff --git|index [0-9a-f]{7}|new file mode|@@/, 'no git plumbing is left')
+  assert.deepEqual(files[0].lines.map((l: { type: string }) => l.type), ['skip', 'same', 'del', 'add'])
+  assert.equal(files[0].lines[0].text, 'from line 3')
+  assert.equal(files[0].lines[2].text, '- Prefers short answers.')
+  // Inside a change, a line that starts with dashes is content, not the start of a file.
+  assert.deepEqual(files[1].lines.at(-1), { type: 'add', text: '--- a line that only looks like a header' })
+  assert.deepEqual(D.readPatch(''), [])
+})
+
 test('charts: the axis ends on a round number and stacks sit on top of each other', async () => {
   const C = await load('charts.js')
   const axis = C.niceTicks(3.4)
@@ -250,3 +266,88 @@ test('wording: times, sums and schedules read as a person would say them', async
   assert.equal(F.cronText('every 30 min'), 'every 30 min')
   assert.equal(F.isoDay(Date.UTC(2026, 11, 14, 17), 'America/Denver'), '2026-12-14')
 })
+
+test('wording: the page explains its own words, and history says who changed what', async () => {
+  const W = await load('words.js')
+  // The words a new owner will not know each have one plain line.
+  for (const word of ['lane', 'profile', 'open loop', 'sweep', 'idea', 'Bash(complex)', 'taintedMemory', 'outside content', 'hook', 'handoff']) {
+    const text = W.explain(word)
+    assert.ok(typeof text === 'string' && text.length > 20 && !text.includes('\n'), `"${word}" is explained in one line`)
+    assert.doesNotMatch(text, /https?:\/\/|—/, `"${word}" links nowhere and uses no dash for a pause`)
+  }
+  assert.equal(W.explain('Lane'), W.explain('lane'))
+  assert.equal(W.explain('no such word'), undefined)
+  assert.equal(W.kindWord('pitch'), 'idea')
+  assert.equal(W.kindWord('chat'), 'message')
+  assert.equal(W.kindWord('something new'), 'something new')
+
+  const files = [{ path: 'state/USER.md', added: 1, removed: 1 }]
+  const routine = W.historyLine({ message: 'routine #18 (background lane): reflection', by: 'assistant', files }, 'Nyx')
+  assert.deepEqual(routine, { what: 'USER.md changed', who: 'Nyx changed it during the reflection routine, in the background lane.', event: 18 })
+  const chat = W.historyLine({ message: 'chat #4 (chat lane): Remember that I prefer tea', by: 'assistant', files }, 'Nyx')
+  assert.match(chat.who, /^Nyx changed it while answering "Remember that I prefer tea", in the chat lane\.$/)
+  assert.doesNotMatch(JSON.stringify([routine, chat]), /#\d+ \(/, 'the raw subject is not shown')
+  assert.match(W.historyLine({ message: 'edited by hand', by: 'owner', files }).who, /^You changed it by hand/)
+  assert.match(W.historyLine({ message: 'changed while the assistant was not running', by: 'start', files }).who, /not running/)
+  assert.equal(W.historyLine({ message: 'restored state/USER.md to how it was in a1b2c3d', by: 'restore', files }).what, 'USER.md was put back to an earlier version')
+  assert.match(W.historyLine({ message: 'undid a1b2c3d: routine #18 (background lane): reflection', by: 'undo', files }, 'Nyx').who, /^You undid it\. .*reflection routine/)
+  assert.equal(W.historyLine({ message: 'routine #2 (background lane): sweep', by: 'assistant', files: [{ path: 'a' }, { path: 'b' }, { path: 'c' }] }, 'Nyx').what, '3 files changed')
+})
+
+test('jump: a search finds settings at any depth, by name, by description and by what a group may hold', async () => {
+  const P = await load('palette.js')
+  const S = await load('schema.js')
+  const schema = {
+    type: 'object',
+    properties: {
+      limits: { type: 'object', description: 'Ceilings.', properties: { dailyCost: { type: 'number', description: 'Stop unasked work once the day costs this much.' }, dailyTurns: { type: 'integer', description: 'Most model calls in a day.' } } },
+      routines: { type: 'object', description: 'Things done on a timer.', patternProperties: { '^.*$': { type: 'object', properties: { cron: { type: 'string', description: 'When to run.' } } } } },
+      channels: { type: 'object', description: 'Other ways to reach you.', patternProperties: { '^.*$': { type: 'object', description: 'One channel.', properties: { kind: { type: 'string', description: 'Such as "telegram" or "ntfy".' } } } } },
+    },
+  }
+  const value = { limits: { dailyCost: 4, dailyTurns: 500 }, routines: { morning: { cron: '15 8 * * *' } }, channels: {} }
+  const flat = S.flatten(schema, value)
+  const paths = flat.map((f: { path: string[] }) => f.path.join('.'))
+  for (const path of ['limits.dailyCost', 'routines.morning', 'routines.morning.cron', 'channels']) assert.ok(paths.includes(path), `${path} is indexed`)
+  // No channel exists yet, so nothing below "channels" has a path. What an entry may hold still finds the group.
+  assert.match(flat.find((f: { path: string[] }) => f.path.join('.') === 'channels').more, /telegram/)
+
+  const entries = [
+    { kind: 'Go to', label: 'Usage', hint: '' },
+    ...flat.filter((f: { path: string[] }) => f.path.length).map((f: { path: string[]; description: string; more: string }) => ({ kind: 'Setting', label: f.path.join('.'), hint: f.description, words: f.more })),
+    { kind: 'Routine', label: 'morning', hint: 'every day at 8:15' },
+    { kind: 'Prompt', label: 'morning.md', hint: 'Built in' },
+    { kind: 'Command', label: '/usage', hint: 'Turns, tokens and cost' },
+  ]
+  const found = (query: string) => P.rank(entries, query).map((e: { label: string }) => e.label)
+  assert.equal(found('dailyCost')[0], 'limits.dailyCost')
+  assert.deepEqual(found('telegram'), ['channels'])
+  assert.deepEqual(new Set(found('morning')), new Set(['morning', 'morning.md', 'routines.morning', 'routines.morning.cron']))
+  assert.equal(found('morning')[0], 'morning', 'an exact name comes first')
+  assert.ok(found('cost').includes('limits.dailyCost') && found('cost').includes('/usage'), 'a word in a name or in a description both count')
+  assert.ok(found('cost').indexOf('limits.dailyCost') < found('cost').indexOf('/usage'), 'a match in the name comes before a match in the description')
+  assert.deepEqual(found('daily turns'), ['limits.dailyTurns'], 'every word must be there, in any order')
+  assert.deepEqual(found('nothing like this'), [])
+})
+
+test('one class name has one job', () => {
+  const css = source('style.css')
+  const scripts = readdirSync(WEB).filter((f) => f.endsWith('.js'))
+  // A state the page puts on <body> (the phone keyboard is open, say) must not also be the name of a part
+  // of the page: "typing" once was both, and the dots of the chat took the layout of the whole page.
+  const states = new Set<string>()
+  for (const file of scripts) for (const m of source(file).matchAll(/document\.body\.classList\.(?:add|remove|toggle)\(\s*'([\w-]+)'/g)) states.add(m[1]!)
+  assert.ok(states.has('keyboard-open'), 'the check found the states the page sets on body')
+  for (const name of states) {
+    const uses = [...css.matchAll(new RegExp(`([\\w-]*)\\.${name}(?![\\w-])`, 'g'))].map((m) => m[1])
+    assert.ok(uses.length > 0, `body.${name} is styled`)
+    assert.deepEqual(uses.filter((before) => before !== 'body'), [], `.${name} is only ever a state of body`)
+    for (const file of scripts) assert.doesNotMatch(source(file), new RegExp(`class: '(?:[\\w-]+ )*${name}(?: [\\w-]+)*'`), `${file} draws nothing with the class ${name}`)
+  }
+  // A class made from data (the kind of a draft, the kind of a step) carries "kind" in its name, so a
+  // kind called "note" or "head" can never land on the class of another part.
+  assert.match(source('prepared.js'), /`prep prep-kind-\$\{/)
+  assert.match(source('inspector.js'), /`step step-kind-\$\{/)
+  for (const kind of ['reply', 'document', 'action', 'note']) assert.doesNotMatch(css, new RegExp(`\\.prep-${kind}(?![\\w-])`), `.prep-${kind} is not a class of its own`)
+})
+

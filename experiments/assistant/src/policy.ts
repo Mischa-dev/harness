@@ -62,12 +62,17 @@ type Step = Pick<Verdict, 'action' | 'reason' | 'rule' | 'promotable'>
 
 const glob = (pattern: string) => new RegExp('^' + pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$', 's')
 
-/** "Tool(arg)" or "Tool". The argument is a glob; without a star it also matches as a leading phrase. */
+/**
+ * "Tool(arg)" or "Tool". The argument is a glob; without a star it also matches as a leading
+ * phrase ("git commit" covers "git commit -m x"). An argument that starts with "=" matches
+ * that exact text and nothing longer: "=node build.js" does not cover "node build.js --watch".
+ */
 function ruleMatches(rule: string, tool: string, arg: string): boolean {
   const m = /^([^()]+)(?:\((.*)\))?$/s.exec(rule.trim())
   if (!m) return false
   if (!glob(m[1]!).test(tool)) return false
   if (m[2] === undefined) return true
+  if (m[2].startsWith('=')) return arg === m[2].slice(1)
   if (m[2].includes('*')) return glob(m[2]).test(arg)
   return arg === m[2] || arg.startsWith(m[2] + ' ')
 }
@@ -530,6 +535,34 @@ export function shellKind(seg: Segment): string {
   if (!MULTI.has(name)) return name
   const at = subcommandAt(seg.words)
   return at > 0 ? `${name} ${seg.words[at]}` : name
+}
+
+/**
+ * Programs that run whatever they are handed: a script file, a build target, a package's own
+ * scripts. A rule by name alone ("Bash(node)") would cover "node evil.js" once the owner had
+ * allowed "node build.js", so for these only the exact command can be learned.
+ */
+const RUNS_WHAT_IT_IS_GIVEN = new Set([
+  'node', 'nodejs', 'deno', 'bun', 'tsx', 'ts-node', 'python', 'python2', 'python3', 'pypy', 'pypy3', 'ruby', 'perl', 'php', 'lua', 'luajit', 'Rscript', 'julia', 'java', 'groovy', 'osascript',
+  'awk', 'gawk', 'mawk', 'tclsh', 'pwsh', 'make', 'gmake', 'ninja', 'just', 'rake', 'gradle', 'gradlew', 'mvn', 'ant', 'bazel', 'npx', 'pnpx', 'bunx', 'uvx', 'pipx', 'yarn',
+])
+const RUNNER_KINDS = /^(?:(?:npm|pnpm) (?:run|run-script|exec|x|dlx|test|t|start|stop|restart)|cargo (?:run|test|bench|xtask)|go (?:run|test|generate)|uv (?:run|tool)|docker (?:run|exec|compose)|kubectl (?:exec|run))$/
+/** Only letters, digits and a few signs: text that means the same thing every time it is typed. */
+const PLAIN_WORD = /^[\w@%+=:,./-]+$/
+
+/**
+ * The rule an approval of this command would teach, and whether "always allow" may be offered.
+ * Most commands are learned by their short name. One that runs whatever it is handed is
+ * learned as exactly what was typed, and not at all when what was typed is not plain text.
+ */
+function learnable(seg: Segment): { rule: string; promotable: boolean } {
+  const kind = shellKind(seg)
+  const byName = { rule: `Bash(${kind})`, promotable: seg.words.length > 0 && !carries(seg) }
+  const name = commandName(seg.words[0] ?? '')
+  if (!RUNS_WHAT_IT_IS_GIVEN.has(name) && !RUNS_WHAT_IT_IS_GIVEN.has(kind.split(' ')[0]!) && !RUNNER_KINDS.test(kind)) return byName
+  const typed = [name, ...seg.words.slice(1)].join(' ')
+  const plain = !seg.assigns && typed.length <= 300 && seg.args.every((w) => !w.glob && !w.opaque && !w.home && PLAIN_WORD.test(w.text))
+  return plain ? { rule: `Bash(=${typed})`, promotable: true } : { rule: byName.rule, promotable: false }
 }
 
 /** Programs that run another program given in their arguments. The inner command is what matters. */
@@ -1027,7 +1060,8 @@ function decideShell(call: Call, ctx: PolicyContext): Verdict {
     if (ctx.tainted) return { ...base, action: 'ask', reason: 'This turn read outside content, so anything with an effect asks first.', rule, promotable: false }
     if (anyOf(policy.allow, 'Bash', permitForms(seg)) || anyOf(policy.learned, 'Bash', permitForms(seg)) || policy.mode === 'trusted') continue
     // A wrapper or a shell is never offered as "always allow": the rule would cover whatever it runs next time.
-    return { ...base, action: 'ask', reason: `No rule allows "${shellKind(seg)}" yet.`, rule, promotable: seg.words.length > 0 && !carries(seg) }
+    // An interpreter or a build tool is offered only as the exact command that was typed.
+    return { ...base, action: 'ask', reason: `No rule allows "${shellKind(seg)}" yet.`, ...learnable(seg) }
   }
   return { ...base, action: 'allow', reason: 'Allowed.', rule: 'Bash', promotable: false }
 }

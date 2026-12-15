@@ -322,7 +322,7 @@ test('an idea waits for an answer, "do it" starts the work, and every answer is 
   assert.match(w.prompts()[2]!, /- "Rewrite your CV": less like this \(not career stuff\)\n- "Archive old newsletters": do it/)
 })
 
-test('work cut off by a restart is picked up once, with a warning, then given up on', async () => {
+test('work cut off by a restart is picked up with a warning, and given up on the third time, with a word to the owner', async () => {
   const first = world(() => new Promise<string>(() => {})) // a turn that never ends
   first.assistant.receive('long job')
   await until(() => first.assistant.working().length === 1, 'the turn to start')
@@ -335,13 +335,15 @@ test('work cut off by a restart is picked up once, with a warning, then given up
   assert.deepEqual(texts(second), ['Finished the long job.'])
   await second.assistant.stop(0)
 
-  // Cut off a second time: it is not tried a third.
+  // Cut off by a crash for the third time: it is not tried again, and the owner hears what was dropped.
+  // (test/recovery.test.ts walks through the three crashes one by one.)
   const third = world(() => 'x', { paths: first.paths })
-  third.assistant.store.run("UPDATE events SET status='running', attempts=2 WHERE id=1")
+  third.assistant.store.run("UPDATE events SET status='running', crashes=2 WHERE id=1")
   await third.assistant.start({ tickSeconds: 3600 })
   await third.assistant.settle()
   assert.equal(third.engine.requests.length, 0)
   assert.equal(third.assistant.store.event(1)!.status, 'failed')
+  assert.match(texts(third, 'note').at(-1)!, /gave up.*long job/)
   await third.assistant.stop(0)
 })
 
@@ -408,11 +410,17 @@ test('a stopped turn says so and leaves the queue working', async () => {
   const w = world(({ request }) => (n++ === 0 ? new Promise<string>((_r, reject) => request.signal.addEventListener('abort', () => reject(Error('aborted')))) : 'second'))
   w.assistant.receive('first')
   await until(() => n === 1, 'the model to start')
-  // Sent while the first is being answered, so it is handed to that turn. When the turn is stopped it still gets its own answer.
-  assert.equal(w.assistant.receive('second').how, 'steered')
+  // Sent while the first is being answered, so it is handed to that turn. Stopping the turn stops that too:
+  // a stop that started the added message as new work would do the opposite of what was asked.
+  assert.equal(w.assistant.receive('and one more thing').how, 'steered')
   assert.equal(w.assistant.cancel('chat'), true)
   await w.assistant.settle()
   assert.deepEqual(texts(w, 'note'), ['Stopped: Your message.'])
-  assert.deepEqual(texts(w), ['second'])
+  assert.deepEqual(texts(w), [])
+  assert.equal(n, 1)
   assert.equal(w.assistant.store.event(1)!.status, 'cancelled')
+  // The next message is answered as usual.
+  w.assistant.receive('next')
+  await w.assistant.settle()
+  assert.deepEqual(texts(w), ['second'])
 })

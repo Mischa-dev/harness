@@ -135,10 +135,21 @@ export function problemsUnder(byPath, path) {
   return found
 }
 
-/** Every setting a schema describes, for search: [{ path, description }]. Record entries come from `value`. */
+/** Everything a schema says about what it holds, as one run of text: the names and descriptions below it. */
+function wordsBelow(schema, depth = 0) {
+  if (!isObject(schema) || depth > 3) return ''
+  const below = [...Object.entries(isObject(schema.properties) ? schema.properties : {}).map(([key, sub]) => `${key} ${wordsBelow(sub, depth + 1)}`), wordsBelow(recordItem(schema), depth + 1)]
+  return `${schema.description ?? ''} ${below.join(' ')}`.trim()
+}
+
+/**
+ * Every setting a schema describes, for search: [{ path, description, more }]. Record entries
+ * come from `value`. A record with no entries yet (no channels, no hooks) still has `more`:
+ * what an entry of it may hold, so a search for "telegram" finds "channels".
+ */
 export function flatten(schema, value, path = []) {
   const kind = kindOf(schema)
-  const here = [{ path, description: schema?.description ?? '' }]
+  const here = [{ path, description: schema?.description ?? '', more: kind === 'record' ? wordsBelow(recordItem(schema)) : '' }]
   if (kind === 'object') {
     for (const [key, sub] of Object.entries(schema.properties)) if (key !== '$schema') here.push(...flatten(sub, value?.[key], [...path, key]))
   } else if (kind === 'record') {

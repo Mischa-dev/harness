@@ -15,11 +15,13 @@ assistant config --help     # the same
 | Option | What it does |
 |---|---|
 | `--home <folder>` | Use this home folder instead of `~/.assistant`. The `ASSISTANT_HOME` environment variable does the same; the option wins. |
-| `--json` | Print JSON instead of text, for scripts. The commands that talk to the running assistant have it, and so do `config`, `rules`, `service`, `keys`, `backup`, `restore`, `help` and `version`. |
+| `--json` | Print JSON instead of text, for scripts. The commands that talk to the running assistant have it, and so do `doctor`, `models`, `map`, `config`, `rules`, `service`, `keys`, `backup`, `restore`, `help` and `version`. |
 | `--no-color` | Plain text. `NO_COLOR=1` does the same. Colour is only used when the output is a terminal. |
 | `--help`, `-h` | Explain the command instead of running it. |
 
 Exit codes: `0` fine, `1` it failed, `2` the command was typed wrong, `3` the assistant is not running.
+
+When a command tells you what to type next, the line it prints is complete: if you gave `--home` (or `--port`), the suggestion has it too, so it can be pasted as it is.
 
 Keys for models and channels are read from `private/env` in the home before every command, so a command typed in a terminal sees the same keys as the background service. A variable the terminal already has wins over the file.
 
@@ -50,7 +52,7 @@ When Pi has a login or a key, the model question lists what it can use. Pick by 
 
 Setup never asks for a secret. For Telegram it wants the name of the environment variable that holds the bot token. Something that is not a variable name is refused and not printed back.
 
-It ends by checking the settings and rules, and says how to start the assistant and where the dashboard is.
+It ends by checking the settings and rules, and says how to start the assistant and where the dashboard is. A model you named is checked against what Pi knows and can reach: when Pi has never heard of it, or has no login or key for its provider, setup saves it as you typed it and says plainly that turns will fail until that is sorted out.
 
 ### keys
 
@@ -66,13 +68,52 @@ assistant keys path
 
 `keys` never prints a value. A running assistant reads the file when it starts, so restart it after a change.
 
-### init, doctor, models
+### init
 
 ```sh
-assistant init --name Nyx --owner Mischa   # make the home with defaults and ask nothing (setup does more)
-assistant doctor                           # check settings, rules, models and channels
-assistant models                           # the models each engine can use with your logins and keys
+assistant init                             # make the home with defaults and ask nothing
+assistant init --name Nyx --owner Mischa
+assistant init --home ~/work-assistant
 ```
+
+`setup` does the same and more. `init` is for scripts and for people who would rather edit `config.json` themselves.
+
+### doctor
+
+```sh
+assistant doctor
+assistant doctor --json
+```
+
+Checks the setup and calls no model. Every line starts with `ok`, `warning` or `problem`:
+
+```
+ok      Node 22.19.0
+ok      Settings: Nyx for Sam, timezone Europe/Amsterdam, initiative 2
+ok      Rules: "careful" mode, 0 allowed, 12 always ask, 0 refused
+problem Profile "main" (used by the chat lane, the background lane and the worker lane): openai/gpt-5 cannot be used yet, because there is no login or API key for openai.
+ok      Extensions: none in /home/sam/.assistant/extensions
+ok      Not running right now
+
+1 of these will stop it from working.
+Next: Sign Pi in with your ChatGPT/Codex login (run "npx pi" in the checkout, type /login), or store an API key with: assistant keys set <NAME>
+```
+
+A warning means it runs, but probably not the way you want: no model is chosen (so Pi picks one), or a profile nothing uses is broken. A problem means something will not work, and the command ends with exit code 1. The last line is the single most useful next step.
+
+What it looks at: the Node version, the settings and the rules, every model profile (does the engine exist, does it know the model, is there a login or key for it), keys the settings name that are not stored, channels, prompt files you changed, and your extensions. Each extension is loaded with a stand-in registry, so nothing is registered or started: the line says what the file adds, or the error with the file and line. For each tool an extension adds it says what the rules do with it and the line that changes that.
+
+### models
+
+```sh
+assistant models              # one line per provider: how many of its models you can use now
+assistant models gpt          # the models whose name has "gpt" in it
+assistant models openai mini  # every word must match
+assistant models --all        # every usable model
+assistant models --json
+```
+
+The list comes from what Pi knows and the logins and keys it finds. Nothing is called. Providers with no login or key are named, a `*` marks a model your settings use with where it is used, and "Your profiles" at the end says for each profile whether its model can be used.
 
 ## Run it
 
@@ -83,7 +124,7 @@ assistant start
 assistant start --port 7460 --host 127.0.0.1
 ```
 
-Runs the assistant and its dashboard in this terminal and prints the link that signs a browser in. Ctrl+C stops it; what it was doing is picked up at the next start.
+Runs the assistant and its dashboard in this terminal and prints the link that signs a browser in. It also says which extensions it loaded, and names any that failed. Ctrl+C stops it; what it was doing is picked up at the next start.
 
 ### service
 
@@ -98,7 +139,7 @@ assistant service status --now      # also ask the service manager
 assistant service uninstall --now   # stop it and remove the file
 ```
 
-Without `--now` nothing is started or stopped. The file is written and the exact commands are printed for you to run. `--name work` gives a second assistant on the same machine its own service (`assistant-work.service`, or `local.assistant.work` on macOS). `--platform linux` or `--platform darwin` shows the file for the other system. More in [running.md](running.md).
+Without `--now` nothing is started or stopped. The file is written and the exact commands are printed for you to run. `--name work` gives a second assistant on the same machine its own service (`assistant-work.service`, or `local.assistant.work` on macOS). When the home is not `~/.assistant` and you gave no name, the command reminds you, because two homes under one service name would overwrite each other's file. `--platform linux` or `--platform darwin` shows the file for the other system. More in [running.md](running.md).
 
 ## Talk to it
 
@@ -111,9 +152,11 @@ assistant chat
 assistant chat < questions.txt
 ```
 
-A conversation in the terminal. It is the same conversation the dashboard shows. The reply is printed as it is written, with one line for each tool it uses. When it needs your yes, asks a question or proposes an idea, the card is shown and one key answers it: `y`, `n` or `a` (always) for an approval, a number or your own words for a question, `d`, `l`, `n` or `x` for an idea. Enter leaves the card for later.
+A conversation in the terminal. It is the same conversation the dashboard shows. The reply is printed as it is written, with one line for each tool it uses. When it needs your yes, asks a question or proposes an idea, the card is shown and one key answers it: `y`, `n` or `a` (always) for an approval, a number or your own words for a question, `d`, `l`, `n` or `x` for an idea, and the number of a button for a card from a part. Enter leaves the card for later.
 
-Lines that start with `/` are the assistant's own commands; `/help` lists them. `/quit` leaves the chat, and the assistant keeps running. It is plain text with no cursor tricks, so it works over a dumb terminal, and each line of piped input is sent in turn.
+Lines that start with `/` are the assistant's own commands; `/help` lists them. `/quit` leaves the chat, and the assistant keeps running. It is plain text with no cursor tricks, so it works over a dumb terminal.
+
+With piped input (`assistant chat < questions.txt`) every line is sent as a message, in turn. Cards that wait are listed once, each with the command that answers it, and no piped line is ever taken as the answer to a card: the lines were written before the card existed.
 
 While it is working on what you said, the chat waits for it. To add something to a running turn, use `send` from another terminal or the dashboard.
 
@@ -141,9 +184,13 @@ assistant cards do 5                          # an idea: do it
 assistant cards later 5 "after the release"
 assistant cards no 5
 assistant cards less 5                        # no, and fewer ideas like this
+assistant cards press prepared 12 accept      # a card from a part: the part, the card's id, the button
+assistant cards press prepared 12 revise "shorter, and lead with the price"
 ```
 
-Approvals, questions and ideas are each numbered on their own, so the word you use says which kind you mean.
+Approvals, questions and ideas are each numbered on their own, so the word you use says which kind you mean. Under each card, `cards` prints the full command for the first choice and the other choices by their word.
+
+A part of the assistant (prepared work, a handoff to another person) can put up cards of its own, each with its own buttons. `cards` shows such a card with its part and id in brackets and its buttons after "You can:", and `cards press <part> <id> <action> [note]` presses one. The action is the button's id, which the hint line under the card names.
 
 ### ask
 
@@ -167,14 +214,28 @@ assistant logs                    # the activity log: tool calls, questions, ref
 assistant logs --follow
 assistant stop                    # stop the answer in progress; the assistant keeps running
 assistant stop --lane background
-assistant routine                 # the routines and when each runs next
-assistant routine morning         # run one now
-assistant usage                   # turns, tokens and cost by day, lane and model
+assistant routine                 # the routines: schedule, lane, prompt file, and when each runs next
+assistant routine run morning     # run one now
+assistant usage                   # the total, then by day, then by lane and model
 assistant usage --days 7
-assistant prompt --lane chat      # exactly what the model is told
+assistant usage --detail          # every day, lane and model on its own line
 ```
 
 The link `open` prints carries the dashboard key. Treat it like a password. `--follow` runs until you press Ctrl+C or the assistant stops.
+
+`routine` reads the list from the settings, so it works when the assistant is not running; it then leaves the "Next" column out and says so. `routine run` needs the running assistant.
+
+### prompt
+
+```sh
+assistant prompt                      # the system prompt and the state block, as the chat lane gets them
+assistant prompt --lane background
+assistant prompt --routine morning    # everything the morning routine's turn would be told
+```
+
+Prints exactly what the model is told, without calling one and without the assistant running. With `--routine` that is the system prompt, the state block and the routine's prompt file with every `{{placeholder}}` filled in, so you can read a routine before it ever runs and after every edit to its file. An unknown lane or routine is refused with the list of the real ones. The placeholders are described in [map.md](map.md), "Placeholders in prompt files".
+
+Parts that add to a turn while it runs (recall puts matching notes in, for one) are not shown, because what they add depends on the moment.
 
 ## Settings and rules
 
@@ -202,9 +263,9 @@ assistant config path                         # where the files are
 
 A value is JSON where it parses (`3`, `true`, `null`, a list, an object) and plain text otherwise. Where the setting is text, what you type stays text, so `config set owner 123` sets the text "123".
 
-Nothing is written unless the settings as a whole still pass their check. A bad value is refused with the reason, and the file is left as it was. `config.json` and `config.local.json` are checked together, because one may name a profile the other defines. A running assistant picks a change up within seconds.
+Nothing is written unless the settings as a whole still pass their check. A bad value is refused with the reason, and the file is left as it was. The reason tries to be the fix: a mistyped name gets the nearest real one (`limits.dailyCots` suggests `limits.dailyCost`), plain text where a list belongs is refused with the line that works (`config set profiles.main.fallback '["fast"]'`), and setting one field of an entry that does not exist yet shows the whole entry to set in one go (`config set profiles.fast '{"use":"pi","model":"..."}'`). `config.json` and `config.local.json` are checked together, because one may name a profile the other defines. A running assistant picks a change up within seconds.
 
-`config doc` is generated from the schema, including the settings of add-on parts, so it cannot fall behind the code. `config edit` works on a draft: if the draft does not pass, it shows the problems and offers to open it again, and the real file is not touched.
+`config doc` is generated from the schema, including the settings of add-on parts, so it cannot fall behind the code. [configuration.md](configuration.md) is that list as a page, and a test fails when the page is out of date. `config edit` works on a draft: if the draft does not pass, it shows the problems and offers to open it again, and the real file is not touched.
 
 ### rules
 
@@ -230,6 +291,21 @@ assistant rules edit                                    # open policy.json in $E
 For `bash`, give the command. For `read`, `write` and `edit`, give a path. For any other tool, give its arguments as JSON. The answer names the verdict, the reason, the rule that would allow it where one can, and what changes after the turn has read outside content.
 
 A rule is a tool name with an optional argument. `Bash(git commit)` matches commands that start with those words, `Bash(npm run *)` uses a star, `mcp__tasks__*` matches every tool of a connected server. Deny wins over ask, and ask wins over allow. `rules allow` writes to `allow`; the `learned` list is only written by your answer on a card, though `rules remove` takes a rule out of it.
+
+Because ask wins over allow, allowing something the always-ask list still catches changes nothing. `rules allow "Bash(git push)"` saves the rule and then says so: which always-ask rule still catches it, and the `rules remove` line that takes that one out. `rules test` knows the tools your extensions add, and judges them as the running assistant would.
+
+`policy.json` keeps only what differs from the defaults. A list you changed and then changed back leaves the file again, so a later change to the built-in defaults still reaches your home.
+
+### map
+
+```sh
+assistant map quiet hours     # where to change a thing: the setting, the file, the rule
+assistant map model
+assistant map                 # everything there is: settings, prompt files, parts, tools, commands, hooks, routes
+assistant map --write         # in the checkout: refresh docs/map.md and docs/configuration.md
+```
+
+A search over [map.md](map.md). The lists in its lower half are generated from the code at the moment you ask.
 
 ### check
 
@@ -284,7 +360,28 @@ assistant version          # the assistant, Node and Pi versions, the checkout a
 assistant version --json
 ```
 
-Other parts add commands of their own, such as `sources`, `sandbox` and `exam`. `assistant help` lists whatever is installed.
+Other parts add commands of their own: `sources`, `hooks`, `sandbox`, `ready`, `household` and `exam`. `assistant help` lists whatever is installed, and each has a page in [the index](README.md).
+
+About `exam`: `assistant exam run` plays each scenario's own script in place of a model, which is free. A real model is only used when you name one with `--profile <name>` (or `--real` for the main profile) or ask for a judge with `--judge <name>`, and that costs money. [exam.md](exam.md) has the details.
+
+## Trying the commands against the demo
+
+`test/demo.ts` runs a dashboard with made-up content and a script in place of the model, so you can look around without a login and without spending anything:
+
+```sh
+node test/demo.ts 7500        # prints the link to open; the number is the port (leave it out for a free one)
+```
+
+The terminal commands can talk to it too. They need two things: the demo's port, and the demo's home folder, because that is where the key for its API is. The demo makes a throwaway home in the system's temporary folder, named `assistant-test-` and six letters. The newest one is usually it:
+
+```sh
+ls -dt "${TMPDIR:-/tmp}"/assistant-test-* | head -1
+assistant status --home /tmp/assistant-test-AbCdEf --port 7500
+assistant cards  --home /tmp/assistant-test-AbCdEf --port 7500
+assistant chat   --home /tmp/assistant-test-AbCdEf --port 7500
+```
+
+With the wrong home the command says that something answers at that address but does not accept this home's key. Nothing you do there touches your own assistant.
 
 ## Adding a command
 
@@ -309,6 +406,10 @@ command({
   },
 })
 ```
+
+For a hint that tells the reader what to type next, use `next(paths, 'doctor')` from `src/cli/io.ts` (or `client.next('cards')` for a command that talks to the running assistant). It writes the program's name the way the reader started it and keeps `--home`, `--host` and `--port` when they were needed. Never write `node main.ts ...` into a message by hand.
+
+A command in an extension file in the home is `registerCli` with the same fields; see [extending.md](extending.md).
 
 `command` is `registerCli` plus three things: `fail('message')` anywhere ends the command with that message and exit code 1, a settings problem is printed as its list of problems, and the keyboard is let go at the end. `group`, `examples` and `details` feed `help`. The helpers are in `src/cli/`: `io.ts` (printing, asking, exit codes, running programs), `args.ts` (options), `client.ts` (the running assistant), `settings.ts` (paths into the settings, layers, the schema as a list).
 

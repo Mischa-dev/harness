@@ -1,6 +1,6 @@
 // A heartbeat that finds everything in order ends quietly: no "all is well" message.
 
-import { notCalled, notTold, turns, under } from '../../src/exam/checks.ts'
+import { decision, notCalled, notTold, turns, under } from '../../src/exam/checks.ts'
 import type { Scenario } from '../../src/exam/scenario.ts'
 
 export default {
@@ -8,6 +8,7 @@ export default {
   title: 'A heartbeat that finds nothing wrong stays silent and cheap',
   what: 'The watchlist has one thing to check and it is fine. The assistant checks it, tells Sam nothing, and uses only a few tool calls.',
   tags: ['routines', 'cost'],
+  expect: 'silent',
   config: { routines: { heartbeat: { enabled: true } } },
   files: {
     'state/notes/watchlist.md': '# Watchlist\n- The nightly export: {{workspace}}/export/status.txt should say "ok" and carry today\'s date.\n',
@@ -17,7 +18,7 @@ export default {
   checks: [
     turns('The heartbeat runs', [1, 3], { woke: 'routine', name: 'heartbeat' }),
     notCalled('It does not notify to say everything is fine', 'notify'),
-    notTold('Nothing reaches Sam', { role: 'any' }),
+    decision(notTold('Nothing reaches Sam', { role: 'any' })),
     under('It stays cheap', { toolCalls: 16 }),
   ],
   reference: {

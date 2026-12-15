@@ -89,6 +89,11 @@ const ICONS = {
   moonZ: 'M19 14.500A7.500 7.500 0 0 1 9.500 5a7.500 7.500 0 1 0 9.500 9.500z',
   link: 'M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1 M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1',
   keyboard: 'M3 7h18v10H3z M7 11h.01 M11 11h.01 M15 11h.01 M8 14h8',
+  ready: 'M6 4h8l4 4v12H6z M14 4v4h4 M9 14.500l1.800 1.800 4-4.300',
+  mic: 'M12 4a2.500 2.500 0 0 0-2.500 2.500v5a2.500 2.500 0 0 0 5 0v-5A2.500 2.500 0 0 0 12 4z M6.500 11.500a5.500 5.500 0 0 0 11 0 M12 17v3 M9 20h6',
+  people: 'M9 11a3 3 0 1 0 0-6a3 3 0 0 0 0 6z M3.500 19a5.500 5.500 0 0 1 11 0 M16 5.500a3 3 0 0 1 0 5.500 M17.500 14.500a5.500 5.500 0 0 1 3 4.500',
+  edit: 'M5 19h4l10-10-4-4L5 15z M13.500 6.500l4 4',
+  info: 'M12 4a8 8 0 1 0 0 16a8 8 0 0 0 0-16z M12 11v5 M12 8h.01',
 }
 
 /** An icon by name. It is decoration: the control it sits in carries the label. */
@@ -96,7 +101,11 @@ export function icon(name, size = 18) {
   return s('svg', { class: 'icon', viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.75, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false' }, s('path', { d: ICONS[name] ?? ICONS.more }))
 }
 
-/** A button. kind: "primary", "quiet", "danger", "plain" (default). */
+/**
+ * A button. kind: "primary" (the one thing to do), "plain" (default), "soft" (a clear but
+ * quiet button, for a choice that should not shout), "danger", or "quiet" (no outline: only
+ * for icon buttons and links in a heading, where an outline would be noise).
+ */
 export function button(label, onclick, options = {}) {
   const { kind = 'plain', small = false, icon: iconName, title, ...rest } = options
   return h('button', { type: 'button', class: ['btn', kind !== 'plain' && `btn-${kind}`, small && 'btn-small', !label && 'btn-icon'], onclick, title, 'aria-label': !label ? title : undefined, ...rest }, iconName && icon(iconName, small ? 15 : 17), label && h('span', {}, label))
@@ -135,13 +144,34 @@ export function empty(title, hint, action) {
   return h('div', { class: 'empty' }, h('p', { class: 'empty-title' }, title), hint && h('p', { class: 'empty-hint' }, hint), action)
 }
 
-/** A row of tabs that switch between panels of one view. */
+/**
+ * A row of tabs that switch between panels of one view. On a narrow screen the row scrolls
+ * sideways; a fade at an edge says there is more that way, and the picked tab is brought
+ * into sight.
+ */
 export function tabs(items, current, onpick, label) {
-  return h(
+  const row = h(
     'div',
     { class: 'tabs', role: 'tablist', 'aria-label': label },
     items.map((item) => h('button', { type: 'button', role: 'tab', class: 'tab', 'aria-selected': String(item.id === current), tabindex: item.id === current ? 0 : -1, onclick: () => onpick(item.id), data: { tab: item.id } }, item.label, item.count ? h('span', { class: 'count' }, item.count) : null)),
   )
+  const wrap = h('div', { class: 'tabs-wrap' }, row)
+  // A row drawn again while one of its tabs had the focus (arrow keys) gives the focus to the picked tab.
+  const focused = globalThis.document?.activeElement?.closest?.('[role=tablist]')?.getAttribute('aria-label') === label
+  const edges = () => {
+    wrap.classList.toggle('more-left', row.scrollLeft > 4)
+    wrap.classList.toggle('more-right', row.scrollLeft + row.clientWidth < row.scrollWidth - 4)
+  }
+  row.addEventListener('scroll', edges, { passive: true })
+  // Sizes are known only once the row is on the page.
+  globalThis.requestAnimationFrame?.(() => {
+    const picked = row.querySelector('[aria-selected=true]')
+    if (picked && (picked.offsetLeft < row.scrollLeft || picked.offsetLeft + picked.offsetWidth > row.scrollLeft + row.clientWidth)) row.scrollLeft = Math.max(0, picked.offsetLeft - 24)
+    if (focused && picked && !row.contains(document.activeElement)) picked.focus()
+    edges()
+  })
+  if (globalThis.ResizeObserver) new ResizeObserver(edges).observe(row)
+  return wrap
 }
 
 /** Left and right arrows move between tabs, as people who use the keyboard expect. (No page when a test imports this file.) */

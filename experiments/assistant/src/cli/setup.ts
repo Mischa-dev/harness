@@ -12,22 +12,20 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig, loadPolicy, type Config } from '../config.ts'
 import { initHome, resolvePaths, writeSchemas, type Paths } from '../home.ts'
-import { createEngine, engineNames } from '../registry.ts'
+import { engineNames } from '../registry.ts'
 import { flag, noStrayOptions, numberOption, option } from './args.ts'
+import { signInHelp } from './doctor.ts'
 import { envFile } from './envfile.ts'
-import { ask, fail, io, misuse, out, paint, prog, table } from './io.ts'
+import { ask, fail, io, misuse, next, out, paint, table } from './io.ts'
+import { askEngine, modelState, providerOf, type EngineModels } from './models.ts'
 import { changeConfig, fullDefaults, getAt, inForce, same, setAt, showPath, unsetAt } from './settings.ts'
 
 export type SetupDeps = {
-  /** The models an engine can use right now, as provider/id. */
-  models(engine: string, paths: Paths, config: Config): Promise<string[]>
+  /** What an engine can use right now, and every model it knows of (src/cli/models.ts). */
+  models(engine: string, paths: Paths, config: Config): Promise<EngineModels>
 }
 
-const realDeps: SetupDeps = {
-  async models(engine, paths, config) {
-    return (await (await createEngine(engine, { paths, config })).listModels?.()) ?? []
-  },
-}
+const realDeps: SetupDeps = { models: askEngine }
 
 const INITIATIVE = [
   '1  Only answers. It never proposes or starts work on its own.',
@@ -138,13 +136,14 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
   if (engine !== mainNow.use) want(['profiles', 'main', 'use'], engine)
 
   let models: string[] = []
+  /** What the engine said about its models, asked once: for the list to choose from, and to check what was chosen. */
+  let asked: EngineModels | undefined
+  const engineModels = async () => (asked ??= await deps.models(engine, paths, before).catch((e: unknown) => ({ usable: [], error: e instanceof Error ? e.message : String(e) })))
   const choosing = !yes && !ended && !(given.model && given.backgroundModel)
   if (choosing) {
-    try {
-      models = await deps.models(engine, paths, before)
-    } catch (e) {
-      out(`Could not ask ${engine} which models it can use: ${e instanceof Error ? e.message : e}`)
-    }
+    const got = await engineModels()
+    models = got.usable
+    if (got.error) out(`Could not ask ${engine} which models it can use: ${got.error}`)
     if (!models.length) {
       const checkout = fileURLToPath(new URL('../../', import.meta.url))
       out(
@@ -152,8 +151,8 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
           '',
           'No model can be used yet. There are two ways to sign Pi in, and both can wait until after this setup:',
           `  1. Your ChatGPT/Codex login: run "npx pi" in ${checkout}, type /login and pick it.`,
-          `  2. An API key in an environment variable, such as OPENAI_API_KEY. Keep it in ${envFile(paths)}: ${prog()} keys set OPENAI_API_KEY`,
-          `Afterwards "${prog()} models" lists what it can use.`,
+          `  2. An API key in an environment variable, such as OPENAI_API_KEY. Keep it in ${envFile(paths)}: ${next(paths, 'keys set OPENAI_API_KEY')}`,
+          `Afterwards "${next(paths, 'models')}" lists what it can use.`,
           '',
         ].join('\n'),
       )
@@ -175,7 +174,7 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
         list = narrowed
         continue
       }
-      // Not in the list, but written like a model: take the owner's word. "doctor" says whether it can be reached.
+      // Not in the list, but written like a model: take the owner's word. It is checked before the summary, and said there.
       if (/^[^/\s]+\/\S+$/.test(answer)) return answer
       if (!io().interactive) fail(`"${answer}" is not a model as provider/id.`)
       out(models.length ? 'Nothing in the list matches that.' : 'Write it as provider/id, or press Enter to decide later.')
@@ -214,13 +213,13 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
     }
   }
   if (tokenEnv || chatId) {
-    if (chatId === undefined && channelNow.chatId === undefined) notes.push(`Telegram is not switched on yet, because it needs your chat id. Add it with: ${prog()} setup --telegram-chat <id>`)
+    if (chatId === undefined && channelNow.chatId === undefined) notes.push(`Telegram is not switched on yet, because it needs your chat id. Add it with: ${next(paths, 'setup --telegram-chat <id>')}`)
     else {
       const env = tokenEnv ?? channelNow.tokenEnv ?? 'TELEGRAM_BOT_TOKEN'
       want(['channels', channel, 'kind'], 'telegram')
       want(['channels', channel, 'tokenEnv'], env)
       if (chatId !== undefined) want(['channels', channel, 'chatId'], chatId)
-      if (!process.env[env]) notes.push(`Telegram needs the bot token in ${env}. Store it with: ${prog()} keys set ${env}`)
+      if (!process.env[env]) notes.push(`Telegram needs the bot token in ${env}. Store it with: ${next(paths, `keys set ${env}`)}`)
     }
   }
 
@@ -265,30 +264,49 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
   loadPolicy(paths)
   for (const { parts, value } of wanted) if (!same(getAt(after, parts), value)) notes.push(`${showPath(parts)} is still ${JSON.stringify(getAt(after, parts))}: config.local.json or ASSISTANT_CONFIG sets it over config.json.`)
 
+  // --- can the models that were named be used? ----------------------------------------------------
+  // The files passing their check says nothing about the model: only the engine knows whether it exists
+  // and whether a login or key for it is here. Asked for every model named in this run.
+  const config = loadConfig(paths)
+  const named = [...new Set([chat, background].filter((m): m is string => !!m))]
+  /** Set when the assistant cannot answer yet, with what to do about it. */
+  let blocked: string | undefined
+  if (named.length) {
+    const got = await engineModels()
+    for (const model of named) {
+      const state = modelState(model, got)
+      if (state === 'unknown') notes.push((blocked = `${engine} does not know the model "${model}". It is saved as you typed it, and turns that use it will fail until it is changed. The ones it knows: ${next(paths, `models ${model.split('/').pop()!.split(/[-.:]/)[0]}`)}`))
+      else if (state === 'no-login') notes.push((blocked ??= `"${model}" cannot be used yet: there is no login or API key for ${providerOf(model)}. ${signInHelp(paths)}`))
+      else if (state === 'unchecked') notes.push(`Could not ask ${engine} whether "${model}" can be used: ${got.error}`)
+    }
+  } else if (!config.profiles.main?.model && (yes || ended || !models.length)) {
+    const got = await engineModels()
+    if (!got.error && !got.usable.length) notes.push((blocked = `${engine} has no login or API key yet, so it cannot answer. ${signInHelp(paths)}`))
+  }
+
   // --- say what happened and what is next ---------------------------------------------------------
   out()
   if (fresh) out(`Created ${paths.root}.`)
   out(changed.length ? `Set: ${changed.join(', ')}.` : fresh ? 'Everything is on its default.' : 'Nothing was changed.')
-  out('Settings and rules pass their check.')
+  out(`The settings and rules files pass their check.${blocked ? ' The model does not: see below.' : ''}`)
   for (const note of notes) out(paint.yellow(note))
   // Commands find this home by themselves when it is the usual one or ASSISTANT_HOME names it.
-  const home = paths.root === resolvePaths().root ? '' : ` --home ${paths.root}`
-  const config = loadConfig(paths)
+  const elsewhere = paths.root !== resolvePaths().root
   out(
     [
       '',
-      `Start ${config.name}:`,
-      `  ${prog()} start${home}`,
+      blocked ? `Once the model is sorted out, start ${config.name}:` : `Start ${config.name}:`,
+      `  ${next(paths, 'start')}`,
       '',
-      `The dashboard is at http://${config.host}:${config.port}/ once it runs. It needs a key: "start" prints the link that signs you in, and so does "${prog()} open${home}".`,
+      `The dashboard is at http://${config.host}:${config.port}/ once it runs. It needs a key: "start" prints the link that signs you in, and so does "${next(paths, 'open')}".`,
       '',
       'Also useful:',
       table([
-        [`  ${prog()} doctor${home}`, 'check the models and channels'],
-        [`  ${prog()} service install${home}`, 'keep it running in the background'],
-        [`  ${prog()} chat${home}`, 'talk to it from this terminal'],
+        [`  ${next(paths, 'doctor')}`, 'check the models, keys, channels and extensions'],
+        [`  ${next(paths, 'service install')}`, 'keep it running in the background'],
+        [`  ${next(paths, 'chat')}`, 'talk to it from this terminal'],
       ]),
-      ...(home ? ['', `This home is not the usual ~/.assistant. Instead of adding --home each time, you can set ASSISTANT_HOME=${paths.root} in your shell profile.`] : []),
+      ...(elsewhere ? ['', `This home is not the usual ~/.assistant. Instead of adding --home each time, you can set ASSISTANT_HOME=${paths.root} in your shell profile.`] : []),
     ].join('\n'),
   )
 }

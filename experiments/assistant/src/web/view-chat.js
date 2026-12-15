@@ -7,19 +7,23 @@
 // come in by the button, by paste or by dropping them, and a half-written message survives a
 // reload. Sending while it works steers the turn in progress (or waits, if the settings say
 // "queue"); the line under the box says which.
+//
+// When the voice part is loaded (GET /api/voice) and the browser can record, a microphone
+// button records a voice note. The microphone is asked for only when the button is tapped,
+// and the recording goes out as an ordinary attached file with the next message.
 
 import { button, copyText, h, icon, keyed, put } from './dom.js'
 import { bytes, clock, dayKey, dayTitle, duration, plural } from './format.js'
 import { openInspector } from './inspector.js'
 import { markdown } from './markdown.js'
-import { api, now, on, state, tz } from './state.js'
+import { api, has, now, on, state, tz } from './state.js'
 import { act, toast } from './ui.js'
 
 const DRAFT = 'assistant:draft'
 const MAX_FILES = 25_000_000
 const PAGE = 60
 
-let root, log, thread, input, hint, menu, filesBox, fileInput, jump, stopButton, dropVeil
+let root, log, thread, input, hint, menu, filesBox, fileInput, jump, stopButton, dropVeil, micButton
 const messages = new Map()
 /** One-line summaries of turns, by event number (GET /api/turns). */
 const turns = new Map()
@@ -70,14 +74,14 @@ function messageEl({ m, turn }) {
   return h(
     'article',
     { class: `msg msg-${m.role}`, 'aria-label': mine ? 'You' : state.snap?.name ?? 'Assistant' },
-    unasked && h('div', { class: 'msg-origin' }, icon('bolt', 14), h('span', {}, 'Sent on its own'), why && h('span', { class: 'msg-why' }, why)),
+    unasked && h('div', { class: 'msg-origin' }, icon('bolt', 14), h('span', {}, 'On its own'), why && h('span', { class: 'msg-why' }, why)),
     h('div', { class: 'msg-body' }, text.trim() ? markdown(text) : null, files.length ? h('ul', { class: 'chips' }, files.map((name) => h('li', { class: 'chip' }, icon('file', 14), name))) : null),
     h('div', { class: 'msg-foot' }, h('time', {}, clock(m.created, tz())), mine && m.channel && m.channel !== 'dashboard' ? h('span', {}, `from ${m.channel}`) : null, !mine && turnLine(m, turn), !mine && button('', (e) => copyText(m.text, e.currentTarget), { kind: 'quiet', small: true, icon: 'copy', title: 'Copy this message' })),
   )
 }
 
 function liveEl() {
-  return h('article', { class: 'msg msg-assistant msg-live', 'aria-label': `${state.snap?.name ?? 'Assistant'}, writing`, 'aria-busy': 'true' }, h('ul', { class: 'live-tools' }), h('div', { class: 'msg-body' }), h('div', { class: 'msg-foot' }, h('span', { class: 'typing' }, h('span', {}), h('span', {}), h('span', {})), h('span', { class: 'live-word' }, 'Working')))
+  return h('article', { class: 'msg msg-assistant msg-live', 'aria-label': `${state.snap?.name ?? 'Assistant'}, writing`, 'aria-busy': 'true' }, h('ul', { class: 'live-tools' }), h('div', { class: 'msg-body' }), h('div', { class: 'msg-foot' }, h('span', { class: 'writing-dots' }, h('span', {}), h('span', {}), h('span', {})), h('span', { class: 'live-word' }, 'Working')))
 }
 
 function items() {
@@ -195,18 +199,85 @@ function renderComposer() {
   const working = busy()
   stopButton.hidden = !working
   const steer = (state.config?.effective?.chat?.whileBusy ?? 'steer') === 'steer'
-  hint.textContent = working ? (steer ? `${name} is working. Send now and your message steers this turn.` : `${name} is working. Your message waits until this turn is done.`) : 'Enter sends, Shift+Enter starts a new line, / lists commands.'
-  hint.classList.toggle('is-busy', working)
+  const noted = attachments.some((f) => f.voice)
+  hint.textContent = recording ? `Recording ${recordedFor()}. Tap the microphone again to finish. ${voiceWord()}` : noted ? `The voice note goes with your next message. ${voiceWord()}` : working ? (steer ? `${name} is working. Send now and your message steers this turn.` : `${name} is working. Your message waits until this turn is done.`) : 'Enter sends, Shift+Enter starts a new line, / lists commands.'
+  // On a phone the line shows only when it says something about right now.
+  hint.classList.toggle('is-busy', working || !!recording || noted)
   input.placeholder = working && steer ? `Steer ${name}` : `Message ${name}`
+  renderMic()
+}
+
+// --- voice notes ---------------------------------------------------------------------------------
+
+/** What GET /api/voice said: { provider, available, detail }. null until asked, or when the voice part is not loaded. */
+let voice = null
+/** While a note is being recorded: { recorder, started, timer }. */
+let recording = null
+const MAX_NOTE = 5 * 60_000
+
+const canRecord = () => has('GET', '/api/voice') && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined'
+const recordedFor = () => {
+  const sec = Math.floor((performance.now() - (recording?.started ?? performance.now())) / 1000)
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
+}
+/** Whether a voice note will be turned into text, in a sentence. */
+const voiceWord = () => (!voice ? '' : voice.available ? voice.detail || `It is turned into text before ${state.snap?.name ?? 'it'} reads it.` : `It goes as sound only. ${voice.detail || 'Turning speech into text is not set up.'}`)
+
+function renderMic() {
+  if (!micButton) return
+  micButton.hidden = !canRecord()
+  if (micButton.hidden) return
+  micButton.classList.toggle('is-recording', !!recording)
+  micButton.setAttribute('aria-pressed', String(!!recording))
+  const label = recording ? `Finish the voice note (${recordedFor()})` : `Record a voice note. ${voiceWord()}`
+  micButton.title = label
+  micButton.setAttribute('aria-label', label)
+  micButton.querySelector('.mic-time').textContent = recording ? recordedFor() : ''
+}
+
+async function toggleVoice() {
+  if (recording) return recording.recorder.stop()
+  let stream
+  try {
+    // The browser asks for the microphone here, on the tap, and never before.
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+  } catch {
+    return toast('The microphone could not be used. Allow it for this page in the browser, then tap again.', 'error', 'voice')
+  }
+  const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported(t))
+  const recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined)
+  const chunks = []
+  recorder.addEventListener('dataavailable', (e) => e.data.size && chunks.push(e.data))
+  recorder.addEventListener('stop', async () => {
+    for (const track of stream.getTracks()) track.stop()
+    clearInterval(recording?.timer)
+    clearTimeout(recording?.limit)
+    const length = recordedFor()
+    recording = null
+    const kind = (recorder.mimeType || type || 'audio/webm').split(';')[0]
+    const blob = new Blob(chunks, { type: kind })
+    if (!blob.size) {
+      renderComposer()
+      return toast('Nothing was recorded. Try again, a little longer.', 'error', 'voice')
+    }
+    const at = new Date(now())
+    const name = `voice-note-${String(at.getHours()).padStart(2, '0')}${String(at.getMinutes()).padStart(2, '0')}${String(at.getSeconds()).padStart(2, '0')}.${kind.includes('mp4') ? 'm4a' : kind.includes('ogg') ? 'ogg' : 'webm'}`
+    await addFiles([new File([blob], name, { type: kind })], { voice: length })
+    renderComposer()
+  })
+  recorder.start()
+  recording = { recorder, started: performance.now(), timer: setInterval(renderComposer, 1000), limit: setTimeout(() => recorder.state === 'recording' && recorder.stop(), MAX_NOTE) }
+  renderComposer()
 }
 
 function renderFiles() {
-  put(filesBox, attachments.map((file, at) => h('li', { class: 'chip chip-edit' }, file.url ? h('img', { class: 'thumb', src: file.url, alt: '' }) : icon('file', 14), h('span', {}, file.name), h('span', { class: 'chip-size' }, bytes(file.size)), h('button', { type: 'button', class: 'chip-x', 'aria-label': `Remove ${file.name}`, onclick: () => {
+  put(filesBox, attachments.map((file, at) => h('li', { class: 'chip chip-edit' }, file.url ? h('img', { class: 'thumb', src: file.url, alt: '' }) : icon(file.voice ? 'mic' : 'file', 14), h('span', {}, file.voice ? `Voice note, ${file.voice}` : file.name), h('span', { class: 'chip-size' }, bytes(file.size)), h('button', { type: 'button', class: 'chip-x', 'aria-label': `Remove ${file.voice ? 'the voice note' : file.name}`, onclick: () => {
     if (file.url) URL.revokeObjectURL(file.url)
     attachments = attachments.filter((_f, i) => i !== at)
     renderFiles()
   } }, icon('close', 13)))))
   filesBox.hidden = !attachments.length
+  if (hint) renderComposer()
 }
 
 const readFile = (file) =>
@@ -217,7 +288,7 @@ const readFile = (file) =>
     reader.readAsDataURL(file)
   })
 
-async function addFiles(list) {
+async function addFiles(list, extra = {}) {
   for (const file of list) {
     const total = attachments.reduce((sum, f) => sum + f.size, 0) + file.size
     if (total > MAX_FILES) {
@@ -225,7 +296,7 @@ async function addFiles(list) {
       continue
     }
     try {
-      attachments.push({ name: file.name || 'pasted', mimeType: file.type || 'application/octet-stream', size: file.size, data: await readFile(file), url: file.type.startsWith('image/') ? URL.createObjectURL(file) : null })
+      attachments.push({ name: file.name || 'pasted', mimeType: file.type || 'application/octet-stream', size: file.size, data: await readFile(file), url: file.type.startsWith('image/') ? URL.createObjectURL(file) : null, ...extra })
     } catch (e) {
       toast(e.message, 'error')
     }
@@ -384,6 +455,7 @@ export default {
       const done = await api('/api/stop?lane=chat', { method: 'POST' })
       toast(done.stopped ? 'Stopped.' : 'Nothing was running.')
     }), { icon: 'stop', title: 'Stop the answer in progress', hidden: true })
+    micButton = h('button', { type: 'button', class: 'btn btn-quiet btn-icon mic', hidden: true, 'aria-pressed': 'false', onclick: toggleVoice }, icon('mic', 17), h('span', { class: 'mic-time', 'aria-hidden': 'true' }))
     jump = h('button', { type: 'button', class: 'jump', hidden: true, 'aria-label': 'Go to the latest message', onclick: toBottom }, icon('down', 18))
     dropVeil = h('div', { class: 'drop-veil', hidden: true }, h('p', {}, 'Drop files to send them with your message'))
 
@@ -391,7 +463,7 @@ export default {
       el,
       h('h1', { class: 'offscreen' }, 'Chat'),
       log,
-      h('div', { class: 'composer-wrap' }, jump, h('div', { class: 'composer' }, menu, filesBox, h('div', { class: 'composer-row' }, button('', () => fileInput.click(), { kind: 'quiet', icon: 'attach', title: 'Attach files' }), input, stopButton, button('Send', send, { kind: 'primary', icon: 'send', title: 'Send (Enter)', class: 'btn btn-primary send' })), fileInput), hint),
+      h('div', { class: 'composer-wrap' }, jump, h('div', { class: 'composer' }, menu, filesBox, h('div', { class: 'composer-row' }, button('', () => fileInput.click(), { kind: 'quiet', icon: 'attach', title: 'Attach files' }), input, micButton, stopButton, button('Send', send, { kind: 'primary', icon: 'send', title: 'Send (Enter)', class: 'btn btn-primary send' })), fileInput), hint),
       dropVeil,
     )
 
@@ -438,8 +510,14 @@ export default {
         renderLive()
       })
     })
-    on('ready', renderComposer)
-    on('config', renderComposer)
+    // Whether voice notes become text is asked once the routes are known, and again when the settings change.
+    const askVoice = async () => {
+      voice = has('GET', '/api/voice') ? await api('/api/voice').catch(() => null) : null
+      renderComposer()
+    }
+    on('ready', askVoice)
+    on('config', askVoice)
+    window.addEventListener('pagehide', () => recording?.recorder.stop())
   },
   show() {
     first = true

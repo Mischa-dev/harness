@@ -51,16 +51,41 @@ export function zoned(ts: number, tz: string): Zoned {
   }
 }
 
-/** The instant of a wall-clock time in a timezone. In a DST gap it lands just after the gap. */
+/**
+ * The instant of a wall-clock time in a timezone.
+ * A time that does not exist (clocks jump forward over it) gives the first instant after the
+ * gap: 02:30 on such a night is 03:00. A time that happens twice (clocks go back) gives the
+ * first of the two.
+ */
 export function fromZoned(z: { y: number; mo: number; d: number; h: number; mi: number }, tz: string): number {
-  const guess = Date.UTC(z.y, z.mo - 1, z.d, z.h, z.mi)
+  const wall = Date.UTC(z.y, z.mo - 1, z.d, z.h, z.mi)
+  /** How far the zone's wall clock is ahead of UTC at an instant. */
   const offsetAt = (t: number) => {
     const p = zoned(t, tz)
     return Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi) - t
   }
-  const first = guess - offsetAt(guess)
-  const second = guess - offsetAt(first)
-  return second
+  // The offset can differ on the two sides of a clock change, so try both.
+  const a = wall - offsetAt(wall)
+  const b = wall - offsetAt(a)
+  const fits = [a, b].filter((t) => t + offsetAt(t) === wall)
+  if (fits.length) return Math.min(...fits)
+  // In a gap neither fits: one candidate is before the change, the other after it. Find the minute the clocks change.
+  let before = Math.min(a, b)
+  let after = Math.max(a, b)
+  const old = offsetAt(before)
+  while (after - before > MINUTE) {
+    const mid = before + Math.floor((after - before) / (2 * MINUTE)) * MINUTE
+    if (offsetAt(mid) === old) before = mid
+    else after = mid
+  }
+  return after
+}
+
+/** Midnight at the start of the next day in the timezone: when a day's limits start afresh. */
+export function nextDayStart(ts: number, tz: string): number {
+  const z = zoned(ts, tz)
+  const next = new Date(Date.UTC(z.y, z.mo - 1, z.d + 1))
+  return fromZoned({ y: next.getUTCFullYear(), mo: next.getUTCMonth() + 1, d: next.getUTCDate(), h: 0, mi: 0 }, tz)
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -154,12 +179,24 @@ export function nextCron(expr: string, tz: string, after: number): number {
     if (!ok) continue
     for (const h of hours)
       for (const mi of minutes) {
+        // A time the clocks jump over that day comes back as the first minute after the gap, so the
+        // day's run still happens, once: every time inside the gap gives that same minute.
         const ts = fromZoned({ y, mo, d, h, mi }, tz)
         if (ts < start) continue
-        const back = zoned(ts, tz)
-        if (back.h !== h || back.mi !== mi) continue // a time that doesn't exist that day
         return ts
       }
   }
   throw Error(`Cron never fires: ${expr}`)
+}
+
+/** The shortest time between two runs of a cron line, looking at its next few runs. */
+export function cronMinGap(expr: string, tz: string, from: number, runs = 12): number {
+  let gap = Infinity
+  let last = nextCron(expr, tz, from)
+  for (let i = 1; i < runs; i++) {
+    const next = nextCron(expr, tz, last)
+    gap = Math.min(gap, next - last)
+    last = next
+  }
+  return gap
 }

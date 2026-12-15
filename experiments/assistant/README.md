@@ -1,162 +1,152 @@
 # Assistant
 
-A personal assistant that runs all day on your own machine and works on its own: it keeps
-memory, follows up on what it promised, checks things on a schedule, brings you ideas, and asks
-before anything with an effect. You talk to it in a dashboard, or from Telegram.
+A personal assistant that runs all day on your own machine, and whose point is initiative: it remembers, follows up on what it promised, watches the things you name, prepares work before you ask, and brings you ideas, while asking first before anything with an effect. One assistant serves one person: everything that is yours lives in one home folder, and a second person gets a home and an assistant of their own. Every part of it can be swapped or left out, and every behaviour that is a matter of words is a prompt file you can edit.
 
-The model loop is [Pi](https://github.com/earendil-works/pi), so it uses whatever Pi is signed in
-to: a ChatGPT/Codex login, API keys, or a local model. Everything around the loop is in this
-folder, about 3,000 lines of TypeScript with no build step, and is meant to be changed.
+You talk to it in a dashboard in your browser, from a terminal, or from Telegram.
 
-This is a new start. It shares no code with `experiments/personal-agent`.
+## What it needs
 
-## Run it
+- Node 22.18 or newer. There is no build step: Node runs the TypeScript as it is.
+- `tar`, for backups only.
+- A model. The model loop is [Pi](https://github.com/earendil-works/pi), so the assistant uses whatever Pi can reach: your ChatGPT/Codex login, or an API key for a provider. Setting it up is step 3 below.
+- Linux or macOS. It was built and tested on Linux.
 
-Needs Node 22.18 or newer.
+## Quick start
+
+The commands here were run in a throwaway home while this page was written, with three exceptions: `npm install` (the packages were already there), and `npx pi` and `start`, which need your login. The commands of step 6 were run against the demo, which has a script in place of the model.
+
+**1. Install.**
 
 ```sh
 cd experiments/assistant
 npm install
-node main.ts init --name Nyx --owner Mischa      # makes ~/.assistant with editable defaults
-npx pi                                           # once: type /login and pick your provider (or set an API key)
-node main.ts models                              # what you can use; put one in ~/.assistant/config.json
-node main.ts doctor
-node main.ts start                               # prints the dashboard link
 ```
 
-Choose a model per lane in `config.json`. Chat and background work can use different ones:
+**2. Make your assistant.** This asks a few questions (its name, yours, your timezone, the model, quiet hours, how much it may do unasked) and makes the home folder, `~/.assistant`. Enter keeps what is shown in brackets.
 
-```json
-"engines": {
-  "chat":       { "use": "pi", "model": "<provider/id>", "effort": "medium" },
-  "background": { "use": "pi", "model": "<provider/id>" }
+```sh
+node main.ts setup
+```
+
+To answer nothing and take the defaults: `node main.ts setup --yes --name Nyx --owner Sam`.
+
+**3. Give it a model.** One of these two. You do this yourself: nothing in this folder can sign in for you.
+
+- Your ChatGPT/Codex login. Run Pi once, type `/login`, pick the provider and follow what it says, then leave with Ctrl+C:
+
+  ```sh
+  npx pi
+  ```
+
+- Or an API key. This asks for the value without showing it and keeps it in the home, readable by you only:
+
+  ```sh
+  node main.ts keys set OPENAI_API_KEY
+  ```
+
+Then see what you can use, and choose:
+
+```sh
+node main.ts models                                         # by provider; "models gpt" lists the ones that match
+node main.ts config set profiles.main.model <provider/id>   # for example the id that "models" marked as usable
+```
+
+**4. Check.** One line per thing, each `ok`, `warning` or `problem`, and one next step at the end. It calls no model.
+
+```sh
+node main.ts doctor
+```
+
+**5. Start it.** It prints the dashboard link, which signs your browser in. Ctrl+C stops it, and what it was doing is picked up at the next start. (This step was not run for this page: see "Where it stands".)
+
+```sh
+node main.ts start
+```
+
+**6. From another terminal:**
+
+```sh
+node main.ts chat        # talk to it here
+node main.ts status      # what it is doing and what waits for you
+node main.ts cards       # approvals, questions and ideas that wait for your answer
+node main.ts open        # the dashboard link again
+```
+
+To keep it running in the background, started with the machine: `node main.ts service install --now` ([docs/running.md](docs/running.md)). To type `assistant` instead of `node main.ts` from any folder, link `bin/assistant` into your PATH (same page). The other pages write commands as `assistant <command>`.
+
+## A short tour
+
+**It asks before it acts.** Every tool call passes a wall of rules before it runs. Reading is free, effects ask until you allow them, and some things are refused outright. A yes is for one exact action. Try a rule without running anything:
+
+```sh
+node main.ts rules test bash "git push"
+node main.ts rules allow "Bash(git commit)"
+```
+
+**It works on a schedule.** Five routines ship: a heartbeat, a morning brief, a daily sweep for work nobody asked for, an evening reflection, and a weekly look at itself. See them, and see exactly what one would be told:
+
+```sh
+node main.ts routine
+node main.ts prompt --routine morning
+```
+
+**You decide how forward it is.** Initiative goes from 1 (only answers) to 4 (acts wherever the rules allow, and reports afterwards). Quiet hours, a daily cap on messages and a cap on spend keep it from wearing you down:
+
+```json config
+{
+  "initiative": 3,
+  "quietHours": ["22:30", "07:30"],
+  "limits": { "dailyCost": 5, "notifyPerDay": 6 }
 }
 ```
 
-`node main.ts ask "..."` sends one message from the terminal without the dashboard.
+That is a piece of `config.json` in your home. `node main.ts config set initiative 3` writes the same thing, and checks it first.
 
-## What it does
+**It notices things.** A source is something it watches so you do not have to: a web page, a feed, a file, a mailbox, the output of a program. A webhook lets a service outside tell it something. Text from outside is never trusted to give instructions: after reading any, the turn asks before every action with an effect.
 
-- **Chat** that keeps one conversation per day and starts each new one from its memory files,
-  last night's handoff and the tail of the conversation.
-- **Memory** as plain files it edits itself: `USER.md`, `MEMORY.md`, `notes/`, skills it writes
-  when it works out a procedure, a journal and a handoff note written by an evening reflection.
-  Past conversations are searchable.
-- **Open loops**: anything promised or waiting is recorded and put in front of it every turn
-  until closed.
-- **Schedules** it sets for itself (once, cron, every N minutes) and **routines** that ship
-  with it: a heartbeat, a morning brief, a daily sweep for work nobody asked for, the reflection.
-  A heartbeat with nothing to look at makes no model call.
-- **Ideas**: it proposes work on a card; you answer do it, later, no or less like this, and
-  every answer is kept and shown to the next sweep.
-- **Initiative** from 1 (only answers) to 4 (acts wherever the rules allow), one setting.
-- **Rules in code**, not in the prompt: every tool call is judged before it runs. Reading is
-  free, effects ask until you allow them, credentials and its own rules are refused outright.
-  An approval is for one exact call. After it reads outside content (the web, a connected tool,
-  a hook), effects ask for the rest of that turn even where a rule allowed them.
-- **Attention limits**: unprompted messages wait for morning during quiet hours and have a
-  daily cap, as does unasked background work.
-- **Restart recovery**: work cut off by a restart is picked up once, with a warning to check
-  what was already done.
-- **Hooks**: `POST /hook/<name>` wakes it with an outside event, which it never trusts to give
-  instructions.
+**It prepares.** When something comes in that you will have to deal with, it can get a draft or the right document ready and keep it under "Ready for you", quietly, until you look.
+
+**Its words are yours to change.** How it behaves, what each routine is told and what each initiative level means are files in `prompts/`. Put a file of the same name in your home's `prompts/` folder and yours wins.
+
+**The dashboard** shows what it is doing now, the conversation, every piece of work with each step it took, its memory, the settings and rules, usage, and the exam results. [docs/dashboard.md](docs/dashboard.md) walks through it.
 
 ## Where to change what
 
-Most changes are a file in the home folder (`~/.assistant`), not code.
+[docs/map.md](docs/map.md) starts from what you want to change (a model, a schedule, a limit, a rule, what it watches, how it reaches you) and names the exact setting, file or command. From a terminal: `node main.ts map quiet hours`.
 
-| To change | Edit |
+## Where it stands
+
+This is version 0.3.0, and it is honest to call it untried:
+
+- **No run with a real model yet.** Everything here was built and tested with a scripted stand-in for the model. The loop, the rules, the queue and the dashboard are exercised by more than 400 tests; how well a real model behaves inside them is not known. The exam ([docs/exam.md](docs/exam.md)) is how to find out, and it has not been run against a model either.
+- **The sandbox has never run.** The code that wraps shell commands in an operating-system sandbox is written and its command lines are tested, but no machine it was built on could run one.
+- **Live services are untested.** Telegram, the other channels, mail, web search providers and voice transcription are tested against recorded or made-up answers, never against the real service.
+- **The background service files** for systemd and launchd are generated and checked as text. They were not installed on a real machine.
+
+Expect rough edges at each of these the first time. `node main.ts doctor` and the activity log (`node main.ts logs`) are the places to look.
+
+## The pages
+
+[docs/README.md](docs/README.md) lists every page in reading order. The ones most people want:
+
+| Page | What it is for |
 |---|---|
-| Its character | `~/.assistant/SOUL.md` |
-| How it behaves in general | copy `prompts/system.md` to `~/.assistant/prompts/` and edit (the home copy wins) |
-| What a routine does | the same, for `heartbeat.md`, `morning.md`, `sweep.md`, `reflection.md` |
-| What each initiative level means | `prompts/initiative.md` |
-| When routines run, add or remove one | `routines` in `config.json`: a name, a prompt file, a cron line or minutes |
-| Model and effort per lane | `engines` in `config.json` |
-| Quiet hours, daily limits, how long a turn waits for a yes | `quietHours` and `limits` in `config.json` |
-| What it may do without asking | `policy.json`: `mode`, `allow`, `alwaysAsk`, `deny`, `outside`, `promoteAfter` |
-| Connected tool servers (MCP) | `mcp` in `config.json` |
-| Telegram | `telegram` in `config.json`: `{ "tokenEnv": "TELEGRAM_BOT_TOKEN", "chatId": "..." }` |
-| Add a tool, a kind of wake, a channel or an engine without touching this repo | a file in `~/.assistant/extensions/` (below) |
+| [docs/running.md](docs/running.md) | Install, sign in to a model, run it as a service, update, back up, move it |
+| [docs/cli.md](docs/cli.md) | Every terminal command |
+| [docs/map.md](docs/map.md) | Where to change what |
+| [docs/configuration.md](docs/configuration.md) | Every setting |
+| [docs/security.md](docs/security.md) | The rules, outside content, the sandbox, redaction |
+| [docs/architecture.md](docs/architecture.md) | How it works inside |
+| [docs/extending.md](docs/extending.md) | Adding a tool, a channel, a command or a part of your own |
+| [docs/glossary.md](docs/glossary.md) | The words used here |
+| [CHANGELOG.md](CHANGELOG.md) | What each round of work brought |
 
-`config.json` and `policy.json` are read again on every tick and every tool call, so edits
-apply without a restart. Prompts are read every turn.
-
-In the code, each part is small and has one job:
-
-| File | Job | The seam |
-|---|---|---|
-| `src/assistant.ts` | The queue, the two lanes, routines, approvals, ideas, notifications | `registerWake(kind, fn)`: what the model is told for a kind of event |
-| `src/tools.ts` | Its own tools: notify, schedule, loops, pitch, search, delegate, web fetch | `registerTool(factory)` |
-| `src/engine.ts` | What an engine is, and a scripted one for tests | `registerEngine(name, factory)` |
-| `src/engine-pi.ts` | The Pi adapter, 200 lines | swap or copy for another engine |
-| `src/policy.ts` | The rules: allow, ask or deny for every call | pure functions, rules are data |
-| `src/gate.ts` | Approvals: one exact call, late answers become a one-time grant | |
-| `src/prompt.ts` | Builds the system prompt and the state block from files | |
-| `src/home.ts` | Folder layout, settings, defaults | |
-| `src/store.ts` | SQLite: events, messages, schedules, loops, approvals, ideas | |
-| `src/server.ts`, `src/dashboard.html` | Dashboard, hook, Agent OS control API | |
-| `src/telegram.ts` | Telegram channel | the `Channel` type |
-
-An extension is a file whose default export gets the registration functions:
-
-```ts
-// ~/.assistant/extensions/weather.ts
-export default (api) => {
-  api.registerTool(() => ({
-    name: 'weather',
-    description: 'Current weather for a city.',
-    parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] },
-    run: async ({ city }) => (await fetch(`https://wttr.in/${encodeURIComponent(city)}?format=3`)).text(),
-  }))
-}
-```
-
-## The rules, in short
-
-`policy.json` starts in `careful` mode:
-
-- Reading files and read-only commands run freely.
-- Writing inside its workspace and memory folder runs freely; anywhere else asks.
-- Other shell commands ask until a rule allows that kind (`Bash(git commit)`). After the same
-  kind has been approved `promoteAfter` times in a row, the card offers "Always allow", which
-  writes the rule to `learned`. Only your answer on a card writes there.
-- `alwaysAsk` (deleting, pushing, sudo, ssh, sending, paying, sharing, shell too complex to
-  check) asks every time and is never offered as "always".
-- Credential paths, `policy.json`, `config.json`, the extensions folder and its database are
-  refused, in any mode.
-- Shell commands run without environment variables that look like secrets.
-- After outside content, a web address with a query string or a very long path asks first,
-  because it could carry your information out.
-
-`"mode": "trusted"` lets shell commands and writes run unless a rule says ask. The `outside` list
-names what counts as outside content; it defaults to the web tool and every connected tool
-server. Take a server you trust as much as yourself off that list by narrowing the pattern.
-
-## Limits to know about
-
-- **It has not been run with a real model here.** The tests script the model, three of them
-  through the real Pi loop. The prompts are a first version and will need tuning once you use it.
-- The rules are a check on tool calls, not a sandbox. A script the assistant writes and then runs
-  can do what your user can do, and a program can read the network without the rules noticing.
-  Run it on a machine and account where that is acceptable.
-- Telegram is tested against a stand-in for its API, not the real one.
-- Nothing polls connected tools without a model call yet: outside events arrive by hook, or the
-  heartbeat checks its watchlist.
-- No embeddings: history search is keyword search.
-
-## Under Agent OS
-
-It follows the harness contract (`Agentos/docs/HARNESS.md`) with a light touch: it reads
-`AGENTOS_DEFINITION` for the name, model endpoint and tool servers, keeps memory in the portable
-state layout, writes the activity report, serves `/agentos/v1/health` and the `turns` endpoints,
-honours `control/drain.json`, and stops on SIGTERM. `share/agentos/harness.json` is the
-manifest and `bin/assistant` the entry. It has not been run against the conformance kit.
-
-## Tests
+## Working on it
 
 ```sh
-npm test          # 44 tests, about a second, no network and no model
+npm test             # every test, with a scripted model; none calls a real one
 npm run typecheck
-node test/demo.ts # a dashboard with made-up content to look at
+npm run docs         # refresh the generated pages after adding a setting, a tool or a part
 ```
+
+The code is in `src/`, the prompts in `prompts/`, the exam's scenarios in `exam/scenarios/`. [docs/architecture.md](docs/architecture.md) is the place to start reading.

@@ -1,10 +1,26 @@
 // Runtime state in one SQLite file. Private to this runtime: nothing here is portable memory.
-// Everything a restart needs to carry on is in these tables.
+// Everything a restart needs to carry on is in these tables: the queue of events, messages
+// steered into a running turn (kept until a turn is known to have read them), cards and their
+// answers, and the counters the limits use (in kv).
+//
+// To add a column: put it in the schema below and in upgrade(), so an older database gets it.
+// Writes that must happen together go through tx().
 
-import { mkdirSync } from 'node:fs'
+import { chmodSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Clock } from './clock.ts'
+
+/** Owner-only, where the system has such a thing. A file system without modes is not a reason to stop. */
+function tighten(file: string) {
+  for (const one of [file, `${file}-wal`, `${file}-shm`]) {
+    try {
+      chmodSync(one, 0o600)
+    } catch {
+      // not there yet, or no modes here
+    }
+  }
+}
 
 export type EventRow = {
   id: number
@@ -20,6 +36,12 @@ export type EventRow = {
   session: string | null
   result: string | null
   error: string | null
+  /** How many times a crash (not a clean stop) cut it off while it was running. */
+  crashes: number
+  /** Why it was put back in the queue to wait: a limit that was reached. Empty normally. */
+  held: string | null
+  /** Set once its turn has read outside content, so what it said can be marked where it is shown later. */
+  tainted: number
 }
 
 export type MessageRow = { id: number; role: 'user' | 'assistant' | 'note'; text: string; created: number; event: number | null; channel: string | null }
@@ -38,7 +60,18 @@ export type JobRow = {
   /** Set when it was created in a turn that had read outside content. */
   tainted: number
 }
-export type LoopRow = { id: number; title: string; detail: string; due: number | null; status: 'open' | 'done' | 'dropped'; created: number; closed: number | null; outcome: string | null }
+export type LoopRow = {
+  id: number
+  title: string
+  detail: string
+  due: number | null
+  status: 'open' | 'done' | 'dropped'
+  created: number
+  closed: number | null
+  outcome: string | null
+  /** Set when it was opened in a turn that had read outside content. */
+  tainted: number
+}
 export type ApprovalRow = {
   id: number
   event: number | null
@@ -58,6 +91,10 @@ export type ApprovalRow = {
   decided: number | null
   /** The change itself (a diff, the arguments), for the card. */
   detail: string
+  /** When the card was sent to the owner's channels. Empty while it waits for quiet hours to end. */
+  shown: number | null
+  /** The owner's latest message when this was answered. A no stands until they write again. */
+  owner_msg: number | null
 }
 export type PitchRow = {
   id: number
@@ -69,6 +106,8 @@ export type PitchRow = {
   note: string | null
   created: number
   decided: number | null
+  /** Set when it was proposed in a turn that had read outside content. */
+  tainted: number
 }
 
 export type QuestionRow = {
@@ -83,15 +122,19 @@ export type QuestionRow = {
   answer: string | null
   created: number
   decided: number | null
+  /** Set when it was asked in a turn that had read outside content. */
+  tainted: number
 }
 export type StepRow = { id: number; event: number; at: number; kind: string; text: string }
+/** A message the owner sent while a turn was running, kept until it is known to have been read. */
+export type SteerRow = { id: number; event: number; text: string; channel: string; files: string; at: number; status: 'pending' | 'read' | 'requeued' | 'dropped' }
 
 const schema = `
 CREATE TABLE IF NOT EXISTS events(
   id INTEGER PRIMARY KEY, kind TEXT NOT NULL, lane TEXT NOT NULL, body TEXT NOT NULL DEFAULT '{}',
   status TEXT NOT NULL DEFAULT 'queued', due INTEGER NOT NULL, created INTEGER NOT NULL,
   started INTEGER, finished INTEGER, attempts INTEGER NOT NULL DEFAULT 0,
-  session TEXT, result TEXT, error TEXT);
+  session TEXT, result TEXT, error TEXT, crashes INTEGER NOT NULL DEFAULT 0, held TEXT, tainted INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS events_ready ON events(status, lane, due);
 CREATE TABLE IF NOT EXISTS messages(
   id INTEGER PRIMARY KEY, role TEXT NOT NULL, text TEXT NOT NULL, created INTEGER NOT NULL, event INTEGER, channel TEXT);
@@ -105,26 +148,33 @@ CREATE TABLE IF NOT EXISTS jobs(
   tainted INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS loops(
   id INTEGER PRIMARY KEY, title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', due INTEGER,
-  status TEXT NOT NULL DEFAULT 'open', created INTEGER NOT NULL, closed INTEGER, outcome TEXT);
+  status TEXT NOT NULL DEFAULT 'open', created INTEGER NOT NULL, closed INTEGER, outcome TEXT, tainted INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS approvals(
   id INTEGER PRIMARY KEY, event INTEGER, lane TEXT NOT NULL, session TEXT, tool TEXT NOT NULL, input TEXT NOT NULL,
   hash TEXT NOT NULL, kind TEXT NOT NULL, summary TEXT NOT NULL, reason TEXT NOT NULL, tainted INTEGER NOT NULL DEFAULT 0,
   promotable INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending', note TEXT, created INTEGER NOT NULL, decided INTEGER,
-  announced INTEGER NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '');
+  announced INTEGER NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '', shown INTEGER, owner_msg INTEGER);
 CREATE TABLE IF NOT EXISTS pitches(
   id INTEGER PRIMARY KEY, title TEXT NOT NULL, why TEXT NOT NULL, plan TEXT NOT NULL, effort TEXT NOT NULL DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'proposed', note TEXT, created INTEGER NOT NULL, decided INTEGER, announced INTEGER NOT NULL DEFAULT 0);
+  status TEXT NOT NULL DEFAULT 'proposed', note TEXT, created INTEGER NOT NULL, decided INTEGER, announced INTEGER NOT NULL DEFAULT 0,
+  tainted INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS questions(
   id INTEGER PRIMARY KEY, event INTEGER, lane TEXT NOT NULL, session TEXT, question TEXT NOT NULL, options TEXT NOT NULL DEFAULT '[]',
-  status TEXT NOT NULL DEFAULT 'pending', answer TEXT, created INTEGER NOT NULL, decided INTEGER, announced INTEGER NOT NULL DEFAULT 0);
+  status TEXT NOT NULL DEFAULT 'pending', answer TEXT, created INTEGER NOT NULL, decided INTEGER, announced INTEGER NOT NULL DEFAULT 0,
+  tainted INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS steps(id INTEGER PRIMARY KEY, event INTEGER NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS steps_event ON steps(event, id);
+CREATE TABLE IF NOT EXISTS steers(id INTEGER PRIMARY KEY, event INTEGER NOT NULL, text TEXT NOT NULL, channel TEXT NOT NULL, files TEXT NOT NULL DEFAULT '[]',
+  at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending');
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS usage(day TEXT NOT NULL, lane TEXT NOT NULL, model TEXT NOT NULL DEFAULT '', turns INTEGER NOT NULL DEFAULT 0,
   tokens INTEGER NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0, PRIMARY KEY(day, lane, model));
 `
 
 type Value = string | number | null
+
+/** How many crashes in the middle of the same piece of work before it is given up on. */
+export const CRASH_LIMIT = 3
 
 export class Store {
   db: DatabaseSync
@@ -136,6 +186,9 @@ export class Store {
     this.clock = clock
     this.db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=4000;')
     this.db.exec(schema)
+    // Everything the assistant knows is in here: only the account that runs it may read it.
+    // The side files SQLite makes take their mode from this one.
+    if (file !== ':memory:') tighten(file)
     this.upgrade()
   }
 
@@ -149,12 +202,34 @@ export class Store {
     add('approvals', 'detail', "TEXT NOT NULL DEFAULT ''")
     add('pitches', 'announced', 'INTEGER NOT NULL DEFAULT 0')
     add('jobs', 'tainted', 'INTEGER NOT NULL DEFAULT 0')
+    add('events', 'crashes', 'INTEGER NOT NULL DEFAULT 0')
+    add('events', 'held', 'TEXT')
+    add('events', 'tainted', 'INTEGER NOT NULL DEFAULT 0')
+    add('approvals', 'shown', 'INTEGER')
+    add('approvals', 'owner_msg', 'INTEGER')
+    for (const table of ['loops', 'pitches', 'questions']) add(table, 'tainted', 'INTEGER NOT NULL DEFAULT 0')
     if (!has('usage', 'model')) {
-      this.db.exec(`ALTER TABLE usage RENAME TO usage_old;
+      // One transaction: a kill halfway must not leave the old table renamed and the new one missing.
+      this.db.exec(`BEGIN;
+        ALTER TABLE usage RENAME TO usage_old;
         CREATE TABLE usage(day TEXT NOT NULL, lane TEXT NOT NULL, model TEXT NOT NULL DEFAULT '', turns INTEGER NOT NULL DEFAULT 0,
           tokens INTEGER NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0, PRIMARY KEY(day, lane, model));
         INSERT INTO usage(day,lane,model,turns,tokens,cost) SELECT day,lane,'',turns,tokens,cost FROM usage_old;
-        DROP TABLE usage_old;`)
+        DROP TABLE usage_old;
+        COMMIT;`)
+    }
+  }
+
+  /** Several writes that must all happen or none: a kill halfway leaves nothing half done. */
+  tx<T>(work: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const out = work()
+      this.db.exec('COMMIT')
+      return out
+    } catch (e) {
+      this.db.exec('ROLLBACK')
+      throw e
     }
   }
 
@@ -201,11 +276,40 @@ export class Store {
   finish(id: number, status: 'done' | 'failed' | 'cancelled', result: string | null, error: string | null = null) {
     this.run('UPDATE events SET status=?, finished=?, result=?, error=? WHERE id=?', status, this.clock.now(), result, error, id)
   }
-  /** After a restart, work that was running goes back in the queue once; a second crash fails it. */
-  recover(): { requeued: number; failed: number } {
-    const failed = this.run("UPDATE events SET status='failed', error='Interrupted twice by a restart', finished=? WHERE status='running' AND attempts>=2", this.clock.now())
-    const requeued = this.run("UPDATE events SET status='queued' WHERE status='running'")
-    return { requeued: Number(requeued.changes), failed: Number(failed.changes) }
+  /**
+   * After a restart, work that was still marked as running was cut off by a crash (a clean stop
+   * puts its work back itself, see requeueRunning). It goes back in the queue, up to the third
+   * time: something that takes the process down three times is given up on, and the caller
+   * tells the owner what that was.
+   */
+  recover(): { requeued: number; failed: EventRow[] } {
+    return this.tx(() => {
+      this.run("UPDATE events SET crashes=crashes+1 WHERE status='running'")
+      const failed = this.all<EventRow>(`SELECT * FROM events WHERE status='running' AND crashes>=${CRASH_LIMIT}`)
+      this.run(`UPDATE events SET status='failed', error='Cut off by a restart ${CRASH_LIMIT} times', finished=? WHERE status='running' AND crashes>=${CRASH_LIMIT}`, this.clock.now())
+      const requeued = this.run("UPDATE events SET status='queued' WHERE status='running'")
+      return { requeued: Number(requeued.changes), failed }
+    })
+  }
+  /** A clean stop: what was running goes back in the queue, and it is not counted as a crash. */
+  requeueRunning() {
+    this.run("UPDATE events SET status='queued' WHERE status='running'")
+  }
+  /** Put a claimed event back to wait for a limit to lift, as if it had not been claimed. */
+  putBack(id: number, due: number, why: string) {
+    this.run("UPDATE events SET status='queued', started=NULL, attempts=attempts-1, due=?, held=? WHERE id=?", due, why, id)
+  }
+
+  // --- messages sent while a turn was running ---
+  addSteer(event: number, text: string, channel: string, files: unknown): number {
+    return Number(this.run('INSERT INTO steers(event,text,channel,files,at) VALUES(?,?,?,?,?)', event, text, channel, JSON.stringify(files ?? []), this.clock.now()).lastInsertRowid)
+  }
+  settleSteer(id: number, status: SteerRow['status']) {
+    this.run('UPDATE steers SET status=? WHERE id=?', status, id)
+  }
+  /** Steered messages no turn is known to have read. */
+  pendingSteers(): SteerRow[] {
+    return this.all<SteerRow>("SELECT * FROM steers WHERE status='pending' ORDER BY id")
   }
 
   // --- conversation ---
@@ -263,6 +367,10 @@ export class Store {
   /** Model cost for every day that starts with this: "2026-12-14" for a day, "2026-12" for a month. */
   spent(dayPrefix: string): number {
     return this.get<{ cost: number }>('SELECT COALESCE(SUM(cost),0) cost FROM usage WHERE day LIKE ?', dayPrefix + '%')!.cost
+  }
+  /** Tokens used, by the same day prefix. This is the measure that works when a provider reports no cost. */
+  tokens(dayPrefix: string): number {
+    return this.get<{ tokens: number }>('SELECT COALESCE(SUM(tokens),0) tokens FROM usage WHERE day LIKE ?', dayPrefix + '%')!.tokens
   }
   usageRows(sinceDay: string) {
     return this.all<{ day: string; lane: string; model: string; turns: number; tokens: number; cost: number }>('SELECT * FROM usage WHERE day>=? ORDER BY day, lane, model', sinceDay)

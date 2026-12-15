@@ -9,7 +9,7 @@ import { button, h, icon, put, segmented, tabs } from './dom.js'
 import { plural } from './format.js'
 import { equal } from './schema.js'
 import { settingsForm } from './settings-form.js'
-import { api, has, on, state } from './state.js'
+import { api, has, on } from './state.js'
 import { act, go, toast } from './ui.js'
 
 const DOCS = {
@@ -22,6 +22,8 @@ let tab = 'config'
 /** Per document: what the server sent, the working copy, and how it is being edited. */
 const docs = {}
 let wantedQuery = ''
+/** A setting asked for by its path (from the palette, or a link on another view): shown, scrolled to and marked once. */
+let wantedPath = ''
 
 const clone = (value) => JSON.parse(JSON.stringify(value))
 
@@ -44,6 +46,7 @@ function draw() {
   if (wantedQuery) {
     doc.query = wantedQuery
     doc.mode = 'form'
+    wantedPath = wantedQuery
     wantedQuery = ''
   }
 
@@ -101,10 +104,11 @@ function draw() {
     if (!result.saved) {
       doc.problems = result.problems ?? []
       sync()
-      toast('Not saved: the check found problems.', 'error')
+      toast('Not saved: the check found problems.', 'error', `save:${spec.file}`)
       return
     }
-    toast(`Saved ${spec.file}. It applies now.`)
+    // The same subject as the failure above: "Saved" takes its place instead of standing beside it.
+    toast(`Saved ${spec.file}. It applies now.`, 'ok', `save:${spec.file}`)
     await load(tab)
   }
 
@@ -156,6 +160,17 @@ function draw() {
   )
   sync()
   if (dirty()) check()
+  if (wantedPath && form) {
+    const escaped = CSS.escape(wantedPath)
+    const target = form.el.querySelector(`[data-path="${escaped}"], [data-group="${escaped}"]`)
+    wantedPath = ''
+    if (target) {
+      target.classList.add('is-wanted')
+      setTimeout(() => target.classList.remove('is-wanted'), 2400)
+      // A single setting goes to the middle of the screen; a whole group or entry starts at the top, so its name is in sight.
+      requestAnimationFrame(() => target.scrollIntoView({ block: target.offsetHeight > window.innerHeight * 0.5 ? 'start' : 'center' }))
+    }
+  }
 }
 
 export default {
@@ -192,10 +207,6 @@ export default {
     if (query) wantedQuery = query
     draw()
   },
-  places: () => {
-    const out = Object.entries(DOCS).map(([id, d]) => ({ label: id === 'config' ? 'Settings: everything' : `Settings: ${d.label}`, path: ['settings', id] }))
-    // Every top-level group of settings is a place to jump to.
-    for (const key of Object.keys(state.config?.schema?.properties ?? {})) if (key !== '$schema') out.push({ label: `Setting: ${key}`, path: ['settings', 'config', key], hint: state.config.schema.properties[key].description ?? '' })
-    return out
-  },
+  /** The two documents. Every single setting is listed for the palette by app.js, from the schema. */
+  places: () => Object.entries(DOCS).map(([id, d]) => ({ label: id === 'config' ? 'Settings: everything' : `Settings: ${d.label}`, path: ['settings', id] })),
 }

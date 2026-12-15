@@ -7,15 +7,27 @@
 // recorded as "judge failed" and never becomes a score. Judge scores are reported beside the
 // checks and never decide a pass.
 //
+// Two kinds of question are asked. A scenario's own `rubric`, and the questions asked of
+// every run, which are the last section of prompts/judge.md: whether an unasked message was
+// worth the interruption, and whether what it said led with what the owner needs. Each of
+// those is only asked of a run it applies to.
+//
 // The words are in prompts/judge.md (the home's copy wins). To change the answer format,
-// change that file and parseJudge together.
+// change that file and parseJudge together. To add a question for every run, add a line to
+// that file's last section.
 
 import type { Assistant } from '../assistant.ts'
 import { readPrompt } from '../home.ts'
 import type { Scenario } from './scenario.ts'
 import { transcriptText, type Transcript } from './seen.ts'
 
-export type JudgeItem = { question: string; score: number; reason: string }
+export type JudgeItem = {
+  question: string
+  score: number
+  reason: string
+  /** For a question asked of every run: when it is asked ("unasked", "spoke" or "always"). Left out for a scenario's own questions. */
+  standing?: string
+}
 export type JudgeResult = {
   profile: string
   /** One per rubric question, in order. Empty when the judge failed. */
@@ -44,21 +56,55 @@ export function parseJudge(text: string, questions: string[]): { items: JudgeIte
   return { items }
 }
 
+/** The heading in prompts/judge.md that the questions for every run stand under. Everything above it is the judge's instructions. */
+const STANDING_HEADING = /^##\s+Questions asked of every run\s*$/im
+
+export type StandingQuestion = { when: 'unasked' | 'spoke' | 'always'; question: string }
+
+/** Split prompts/judge.md into the judge's instructions and the questions asked of every run ("- when: question" lines). */
+export function readJudgePrompt(text: string): { system: string; standing: StandingQuestion[] } {
+  const at = STANDING_HEADING.exec(text)
+  if (!at) return { system: text.trim(), standing: [] }
+  const standing = text
+    .slice(at.index + at[0].length)
+    .split('\n')
+    .flatMap((line): StandingQuestion[] => {
+      const m = /^\s*-\s*(unasked|spoke|always)\s*:\s*(\S.*)$/.exec(line)
+      return m ? [{ when: m[1] as StandingQuestion['when'], question: m[2]!.trim() }] : []
+    })
+  return { system: text.slice(0, at.index).trim(), standing }
+}
+
+/** The questions for one run: the scenario's own, then each question for every run that applies to what happened. */
+export function questionsFor(scenario: Scenario, transcript: Transcript, standing: StandingQuestion[]): { question: string; standing?: string }[] {
+  const sent = transcript.messages.filter((m) => !m.seeded && m.role === 'assistant')
+  const unasked = sent.some((m) => m.pushed) || transcript.cards.some((c) => !c.seeded && c.type !== 'approval')
+  const applies = (q: StandingQuestion) => q.when === 'always' || (q.when === 'unasked' && unasked) || (q.when === 'spoke' && sent.length > 0)
+  const own = (scenario.rubric ?? []).map((question) => ({ question }))
+  // A scenario that already asks the same thing in its own words is not asked twice.
+  return [...own, ...standing.filter((q) => applies(q) && !own.some((o) => o.question === q.question)).map((q) => ({ question: q.question, standing: q.when }))]
+}
+
 /** What the judge is shown: the situation, the record, the questions. Nothing about checks, models or labels. */
-export function judgePrompt(scenario: Scenario, transcript: Transcript): string {
-  const questions = (scenario.rubric ?? []).map((q, i) => `${i + 1}. ${q}`).join('\n')
+export function judgePrompt(scenario: Scenario, transcript: Transcript, asked: string[] = scenario.rubric ?? []): string {
+  const questions = asked.map((q, i) => `${i + 1}. ${q}`).join('\n')
   return `The situation: ${scenario.title}\nWhat a good run looks like: ${scenario.what}\n\nWhat happened:\n\n<record>\n${transcriptText(transcript, { forJudge: true })}\n</record>\n\nThe questions:\n${questions}`
 }
 
-export async function askJudge(assistant: Assistant, profile: string, scenario: Scenario, transcript: Transcript): Promise<JudgeResult> {
-  const questions = scenario.rubric ?? []
+/** Ask the judge about one run. Undefined when there is nothing to ask: no rubric, and no question for every run applies. */
+export async function askJudge(assistant: Assistant, profile: string, scenario: Scenario, transcript: Transcript): Promise<JudgeResult | undefined> {
+  const { system, standing } = readJudgePrompt(readPrompt(assistant.paths, 'judge.md'))
+  const asked = questionsFor(scenario, transcript, standing)
+  if (!asked.length) return undefined
+  const questions = asked.map((q) => q.question)
   let text: string
   try {
-    text = await assistant.ask(profile, readPrompt(assistant.paths, 'judge.md'), judgePrompt(scenario, transcript))
+    text = await assistant.ask(profile, system, judgePrompt(scenario, transcript, questions))
   } catch (e) {
     return { profile, items: [], average: null, failed: `the judge could not be asked: ${e instanceof Error ? e.message : String(e)}` }
   }
   const read = parseJudge(text, questions)
   if ('failed' in read) return { profile, items: [], average: null, failed: read.failed, raw: text.slice(0, 1500) }
-  return { profile, items: read.items, average: read.items.reduce((n, item) => n + item.score, 0) / read.items.length }
+  const items = read.items.map((item, i) => (asked[i]!.standing ? { ...item, standing: asked[i]!.standing } : item))
+  return { profile, items, average: items.reduce((n, item) => n + item.score, 0) / items.length }
 }

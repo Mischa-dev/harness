@@ -7,12 +7,14 @@
 //
 // A new tab is an entry in TABS; `when` shows it only if its route exists.
 
-import { classify, diffView, lineDiff, tally, withContext } from './diff.js'
+import { diffView, lineDiff, readPatch, tally, withContext } from './diff.js'
 import { button, empty, h, icon, meter, put, segmented, tabs } from './dom.js'
 import { bytes, compact, plural, relative, when } from './format.js'
 import { markdown } from './markdown.js'
 import { api, has, now, on, state, tz } from './state.js'
+import { openInspector } from './inspector.js'
 import { act, confirmButton, go, toast } from './ui.js'
+import { historyLine } from './words.js'
 
 let root, tabsBox, body
 let tab = 'files'
@@ -35,6 +37,9 @@ let open = null
 let listBox, editorBox
 
 let picked = false
+/** A file or a prompt asked for by name (from the palette, or a routine's "Its prompt" link): opened once the list is there. */
+let wantFile = null
+let wantPrompt = ''
 const wide = () => window.matchMedia('(min-width: 900px)').matches
 const dirty = () => !!open && (open.isNew || open.text !== open.saved)
 
@@ -43,6 +48,13 @@ async function loadLists() {
   lists = Object.fromEntries(ROOTS.map((r, at) => [r.id, found[at].sort((a, b) => a.path.localeCompare(b.path))]))
   if (has('GET', '/api/memory/health')) health = await api('/api/memory/health').catch(() => null)
   drawList()
+  if (wantFile) {
+    const { root: rootId, path } = wantFile
+    wantFile = null
+    picked = true
+    if (lists[rootId]?.some((f) => f.path === path)) return openFile(rootId, path)
+    toast(`There is no file ${path} any more.`, 'error')
+  }
   // With room for the list and the editor side by side, start with the file read most often, once.
   if (!open && !picked && wide() && lists.state?.some((f) => f.path === 'USER.md')) {
     picked = true
@@ -226,6 +238,7 @@ async function loadPrompts(keep) {
     const fresh = prompts.find((p) => p.name === prompt.name)
     prompt = fresh ? { ...fresh, draft: fresh.text, compare: false } : null
   }
+  pickWantedPrompt()
   if (!prompt && !promptPicked && wide()) {
     promptPicked = true
     const first = prompts.find((p) => p.name === 'system.md') ?? prompts[0]
@@ -234,11 +247,24 @@ async function loadPrompts(keep) {
   if (tab === 'prompts') draw()
 }
 
+/** Open the prompt that was asked for by name, unless that would throw away unsaved text. */
+function pickWantedPrompt() {
+  if (!wantPrompt || !prompts.length) return
+  const found = prompts.find((p) => p.name === wantPrompt)
+  const name = wantPrompt
+  wantPrompt = ''
+  if (!found) return toast(`There is no prompt called ${name}.`, 'error')
+  if (prompt && prompt.name !== found.name && prompt.draft !== prompt.text && !confirm(`${prompt.name} has changes that are not saved. Leave them?`)) return
+  if (prompt?.name !== found.name) prompt = { ...found, draft: found.text, compare: false }
+  promptPicked = true
+}
+
 function promptsTab() {
   if (!prompts.length) {
     loadPrompts().catch((e) => toast(e.message, 'error'))
     return h('p', { class: 'hint' }, 'Loading')
   }
+  pickWantedPrompt()
   const list = h('div', { class: 'file-list' }, h('p', { class: 'hint' }, 'The words it is given. Your edited copy wins over the built-in one; removing your copy brings the built-in back.'), h('ul', { class: 'files' }, prompts.map((p) => h('li', {}, h('button', { type: 'button', class: 'file', 'aria-current': prompt?.name === p.name ? 'true' : undefined, onclick: () => {
     if (prompt && prompt.draft !== prompt.text && !confirm(`${prompt.name} has changes that are not saved. Leave them?`)) return
     prompt = { ...p, draft: p.text, compare: false }
@@ -424,49 +450,55 @@ function historyTab() {
     loadHistory()
     return h('p', { class: 'hint' }, 'Loading')
   }
-  if (!history.available) return empty('No history is being kept.', history.error ?? 'Switch on memory.history in the settings to keep every version of the memory files, so a change can be looked at and undone.', button('Open the settings', () => go('settings', 'config', 'memory.history'), { small: true }))
+  if (!history.available) return empty('No history is being kept.', history.reason ?? history.error ?? 'Switch on memory.history in the settings to keep every version of the memory files, so a change can be looked at and undone.', button('Open the settings', () => go('settings', 'config', 'memory.history'), { small: true }))
   if (!history.entries.length) return empty('No changes recorded yet.', 'Each time a memory file changes, the version is kept here with what changed.')
   const t = now()
+  const name = state.snap?.name ?? 'The assistant'
   const refresh = () => {
     history = null
     draw()
   }
   return [
-    h('div', { class: 'list-tools' }, has('POST', '/api/history/undo') && confirmButton('Undo the last change', 'Undo it?', async () => {
-      await api('/api/history/undo', { method: 'POST' })
-      toast('The last change is undone.')
+    h('p', { class: 'lead' }, `Every change to the memory files, newest first: what changed, and who changed it (${name} during a piece of work, or you by hand). Any file can be put back to how it was.`),
+    h('div', { class: 'list-tools' }, has('POST', '/api/history/undo') && confirmButton(`Undo ${name}'s last change`, 'Undo it?', async () => {
+      const done = await api('/api/history/undo', { method: 'POST' })
+      toast(done?.text || 'The last change is undone.')
       refresh()
-    }, { icon: 'undo' }), button('Refresh', refresh, { small: true, kind: 'quiet', icon: 'refresh' })),
-    h('ol', { class: 'timeline' }, history.entries.map((entry) => h(
-      'li',
-      { class: 'timeline-item' },
-      h('p', { class: 'item-title' }, entry.message || 'Change'),
-      h('p', { class: 'item-sub' }, `${when(stamp(entry.at), t, tz())} · ${relative(stamp(entry.at), t)}`),
-      h('ul', { class: 'changes' }, (entry.files ?? []).map((file) => {
-        const diffBox = h('div', { class: 'change-diff', hidden: true })
-        const toggle = button('Show the change', async () => {
-          if (!diffBox.hidden) {
-            diffBox.hidden = true
-            toggle.querySelector('span').textContent = 'Show the change'
-            return
-          }
-          diffBox.hidden = false
-          toggle.querySelector('span').textContent = 'Hide the change'
-          if (diffBox.childElementCount) return
-          try {
-            const found = await api(`/api/history/diff?id=${encodeURIComponent(entry.id)}&path=${encodeURIComponent(file.path)}`)
-            put(diffBox, found.diff ? diffView(classify(found.diff), `What changed in ${file.path}`) : h('p', { class: 'hint' }, 'No text difference.'))
-          } catch (e) {
-            put(diffBox, h('p', { class: 'hint' }, e.message))
-          }
-        }, { small: true, kind: 'quiet' })
-        return h('li', { class: 'change' }, h('div', { class: 'change-head' }, h('span', { class: 'mono change-path' }, file.path), h('span', { class: 'change-count' }, h('span', { class: 'plus' }, `+${file.added ?? 0}`), ' ', h('span', { class: 'minus' }, `−${file.removed ?? 0}`)), h('span', { class: 'grow' }), toggle, has('POST', '/api/history/restore') && confirmButton('Restore', 'Put this version back?', async () => {
-          await api('/api/history/restore', { body: { id: entry.id, path: file.path } })
-          toast(`${file.path} is back to this version.`)
-          refresh()
-        }, { title: `Put ${file.path} back to how it was at this point` })), diffBox)
-      })),
-    ))),
+    }, { icon: 'undo', title: `Puts the files back to how they were before the last change ${name} made` }), button('Refresh', refresh, { small: true, kind: 'quiet', icon: 'refresh' })),
+    h('ol', { class: 'timeline' }, history.entries.map((entry) => {
+      const line = historyLine(entry, name)
+      return h(
+        'li',
+        { class: 'timeline-item' },
+        h('div', { class: 'timeline-head' }, h('span', { class: entry.by === 'assistant' ? 'who who-it' : 'who', 'aria-hidden': 'true' }, icon(entry.by === 'assistant' ? 'bolt' : entry.by === 'undo' || entry.by === 'restore' ? 'undo' : 'edit', 15)), h('div', { class: 'timeline-main' }, h('p', { class: 'item-title' }, line.what), h('p', { class: 'item-sub' }, line.who, line.who ? ' ' : '', h('span', { class: 'nowrap' }, `${when(stamp(entry.at), t, tz())} · ${relative(stamp(entry.at), t)}`), line.event ? [' · ', h('button', { type: 'button', class: 'link', onclick: () => openInspector(line.event) }, 'what else it did')] : null))),
+        h('ul', { class: 'changes' }, (entry.files ?? []).map((file) => {
+          const diffBox = h('div', { class: 'change-diff', hidden: true })
+          const toggle = button('Show the change', async () => {
+            if (!diffBox.hidden) {
+              diffBox.hidden = true
+              toggle.querySelector('span').textContent = 'Show the change'
+              return
+            }
+            diffBox.hidden = false
+            toggle.querySelector('span').textContent = 'Hide the change'
+            if (diffBox.childElementCount) return
+            try {
+              const found = await api(`/api/history/diff?id=${encodeURIComponent(entry.id)}&path=${encodeURIComponent(file.path)}`)
+              // The patch is read into plain added and removed lines: none of git's own headers reach the page.
+              const parts = readPatch(found.diff ?? '').filter((part) => part.lines.length)
+              put(diffBox, parts.length ? parts.map((part) => [parts.length > 1 && h('p', { class: 'change-file mono' }, part.path), diffView(part.lines, `What changed in ${part.path || file.path}`)]) : h('p', { class: 'hint' }, 'No text difference.'))
+            } catch (e) {
+              put(diffBox, h('p', { class: 'hint' }, e.message))
+            }
+          }, { small: true, kind: 'soft' })
+          return h('li', { class: 'change' }, h('div', { class: 'change-head' }, icon('file', 15), h('span', { class: 'mono change-path' }, file.path), h('span', { class: 'change-count' }, h('span', { class: 'plus' }, `${file.added ?? 0} added`), ', ', h('span', { class: 'minus' }, `${file.removed ?? 0} removed`)), h('span', { class: 'grow' }), toggle, has('POST', '/api/history/restore') && confirmButton('Restore', 'Put this version back?', async () => {
+            await api('/api/history/restore', { body: { id: entry.id, path: file.path } })
+            toast(`${file.path} is back to how it was at this point.`)
+            refresh()
+          }, { title: `Put ${file.path} back to how it was right after this change` })), diffBox)
+        })),
+      )
+    })),
   ]
 }
 
@@ -505,11 +537,18 @@ export default {
       if (dirty() || (prompt && prompt.draft !== prompt.text)) e.preventDefault()
     })
   },
-  show([sub]) {
+  show([sub, first, second]) {
     const next = sub && TABS.some((t) => t.id === sub) ? sub : tab
-    // Coming back to the same tab keeps the open file and what was typed.
-    if (next === tab && body.childElementCount) return
+    // A file or a prompt named in the address is opened: memory/files/state/notes%2Fx.md, memory/prompts/morning.md.
+    if (next === 'files' && first && second) wantFile = { root: first, path: second }
+    if (next === 'prompts' && first) wantPrompt = first
+    const same = next === tab && body.childElementCount > 0
     tab = next
+    // The name has done its job: without it in the address, coming back later keeps whatever is open by then.
+    if (wantFile || wantPrompt) window.history.replaceState(null, '', `#/memory/${next}`)
+    if (same && wantFile && listBox?.isConnected) return void loadLists()
+    // Coming back to the same tab keeps the open file and what was typed.
+    if (same && !wantPrompt && !wantFile) return
     draw()
   },
   places: () => visible().map((t) => ({ label: `Memory: ${t.label}`, path: ['memory', t.id] })),

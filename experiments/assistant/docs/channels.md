@@ -20,7 +20,7 @@ Channels do not decide what is worth your attention. The assistant does, and a c
 
 - **A message you did not just ask for** (the `notify` tool, a failed task). It has already passed the notify rules: during quiet hours only urgent ones get out, the rest wait for morning, and `limits.notifyPerDay` caps the day. What is held never reaches a channel until it is let out.
 - **An answer in a chat.** Only Telegram sends these, and only when you last wrote from Telegram. The send-only kinds skip them: the answer is already on the screen you asked from.
-- **A card** that needs you: an approval, a question, an idea. In quiet hours a card that did not come from a chat waits.
+- **A card** that needs you: an approval, a question, an idea, or a card that an add-on part put up (a request from someone else's assistant, say). In quiet hours a card that did not come from a chat waits.
 
 Secrets are never written in the settings. A token, a webhook address, a signing secret: each setting names an environment variable that holds it (`tokenEnv`, `urlEnv`, `secretEnv`). Set those variables where the assistant is started. If a named variable is missing, the channel does not start and the activity list says which one.
 
@@ -59,11 +59,16 @@ What it does:
 - **Chat.** What you write is a message to the assistant, exactly as in the dashboard. While the turn it started is running, Telegram shows "typing…".
 - **Commands.** `/status`, `/help` and the rest work as in the dashboard, with no model call. The "/" menu is filled from the assistant's own command list when the channel starts. Telegram allows only lowercase letters, digits and `_` in a menu entry, so a command with another character in its name still works but is not in the menu.
 - **Photos and files.** A photo, a document, an audio or video file is fetched (up to `maxFileMB`), saved in the workspace under `inbox/`, and handed to the assistant with your caption. Photos are shown to the model as pictures. A file over the limit is not fetched; the assistant is told a file came and why it was left.
-- **Voice notes.** A voice note is saved as a file and the assistant is told it is a voice note, how long, and that it has not been transcribed. Nothing here turns speech into text.
+- **Voice notes.** A voice note is fetched like any file and handed to the voice part, which turns it into text when a transcriber is set up ([voice.md](voice.md)). The assistant then reads `(voice note) ...` as your own words, with the audio still attached. Without a transcriber, or when it fails, the message arrives all the same, with a line saying a voice note came and that what was said is not known. "typing…" shows while the file is fetched and transcribed.
+- **Forwarded messages.** What you forward from someone else was not written or said by you. The message then starts with a line telling the assistant so: it is something to look at, not your own words or wishes.
 - **Formatting.** The model writes Markdown. It is sent as Telegram's HTML: bold, italic, strike, code, links, quotes; tables and code blocks in fixed-width type. Everything else is escaped. If Telegram refuses the formatting, the same text is sent again as plain text.
 - **Long messages** are cut at a blank line where there is one, else at a line break or the end of a sentence, into pieces under Telegram's limit of 4096 characters. A code block that is cut is closed and opened again in the next piece.
-- **Cards.** An approval card shows the command or the change itself, then buttons: Approve, No, and Always allow once that is on offer. A question card has its options as buttons, or says to reply to it. An idea card has Do it, Later, No, Less like this. After a press the card says what was decided and loses its buttons. Cards are sent as plain text, so a command arrives exactly as it will run.
-- **Staying connected.** It asks Telegram for news with long polling. After a failure it waits 1 second, then 2, 4, and so on up to a minute, and honours the wait Telegram asks for when it says "too many requests". The activity list gets one line when the connection breaks and one when it is back. Its place in Telegram's list of updates is saved before each update is handled, so a restart never handles one twice.
+- **Cards.** An approval card shows the command or the change itself, then buttons: Approve, No, and Always allow once that is on offer. A question card has its options as buttons, or says to reply to it. An idea card has Do it, Later, No, Less like this. A question or an idea written by a turn that had read outside content says so, as an approval does. Cards are sent as plain text, so a command arrives exactly as it will run.
+- **Cards from add-on parts.** A part's card shows its title, its text, and the start of its longer text (the first 1500 characters: a draft, the exact words that would be shared), with one button for each thing you can do. Telegram gives a button only 64 bytes to say what it is, so each button carries a short random token, and what the token stands for (which part, which card, which action) is kept in the assistant's state for 30 days. A press goes to the part exactly as a click in the dashboard does, after the same check that it came from one of your chats.
+- **What a press answers.** One short sentence that says what happened and what happens next, shown as a pop-up and written under the card, which then loses its buttons: "Approved. It goes ahead now.", "Declined. It will not be done.", "Accepted. Work on it starts in the background, and you hear when it is done.", "Set aside for later. Nothing is started.", "Answered: Tea. The work that was waiting on it carries on." A part's card answers in the part's own words. A press on a card that is no longer open changes nothing and says so: "Nothing changed: this card was already answered (approved)."
+- **Staying connected.** It asks Telegram for news with long polling. After a failure it waits 1 second, then 2, 4, and so on up to a minute, and honours the wait Telegram asks for when it says "too many requests". The activity list gets one line when the connection breaks and one when it is back.
+- **Nothing lost, nothing twice.** Its place in Telegram's list of updates moves only after an update has been handed to the assistant. If the program stops in the middle of a message (while a file is still coming in, say), Telegram sends that message again after the restart. So that a message is never received twice the other way round, the updates it has handled are remembered for a day, which is as long as Telegram keeps one.
+- **A message that cannot be handled** (the file server is busy, Telegram answers with an error) is tried three times, with a wait of one and then two seconds, and the messages behind it keep their order. On the third try a file that still cannot be fetched is left out and the message goes on without it, with a line saying what is missing. If the message cannot be handled at all, it is skipped, the activity list says why, and you are told in the chat to send it again.
 
 The bot token is part of every address the Bot API uses. No log line, error or activity entry from this channel repeats an address, and the token is taken out of any text Telegram sends back.
 
@@ -79,7 +84,7 @@ Push notifications to your phone through [ntfy](https://ntfy.sh), the public ser
       "server": "https://ntfy.sh",
       "topicEnv": "NTFY_TOPIC",
       "tokenEnv": "NTFY_TOKEN",
-      "priority": { "message": 3, "urgent": 5, "error": 3, "approval": 4, "question": 4, "idea": 2 },
+      "priority": { "message": 3, "urgent": 5, "error": 3, "approval": 4, "question": 4, "idea": 2, "card": 3 },
       "dashboardUrl": "https://assistant.example.net/",
       "cards": true,
       "messages": true
@@ -101,7 +106,17 @@ Push notifications to your phone through [ntfy](https://ntfy.sh), the public ser
 
 About `urgent`: the assistant does not tell a channel how urgent a message is. But a notification that arrives during quiet hours can only be an urgent one, since everything else is held, so that case gets the `urgent` priority. An urgent message sent in the daytime is a `message` like any other.
 
+`card` in `priority` is a card from an add-on part.
+
 **Cards cannot be answered from the notification.** ntfy could show an "Approve" button that calls the assistant, but the button would have to carry a credential for the assistant through the ntfy server, and anyone able to read the topic could use it to approve things. So a card only links to the dashboard, where you are signed in. The notification text itself (the command that needs a yes, the question) does pass through the ntfy server; host your own if that matters.
+
+**What a card says on a channel that only sends** (this one, webhook, Discord, Slack, desktop). These channels pass words through someone else's service, so a card is kept short there:
+
+- An approval: its one-line summary (for a command, the command itself) and why it needs a yes. Not its longer text, such as a diff.
+- A question: the question and its options. An idea: its title and why.
+- A card from an add-on part: its title and its text, and nothing else. Its longer text (a draft, the exact words that would be shared with someone) is never sent on these channels.
+
+Each ends with "Answer in the dashboard.", or "It is in the dashboard." for a card with nothing to press.
 
 Text over ntfy's size limit is cut at a sentence or paragraph and ends with "…". The whole text is in the dashboard.
 
@@ -146,7 +161,11 @@ The body:
 }
 ```
 
-`kind` is `message`, `urgent`, `error`, `approval`, `question` or `idea`. For the last three there is a `card` object in place of `message`, with everything the dashboard shows on the card. `link` is there when `dashboardUrl` is set.
+`kind` is `message`, `urgent`, `error`, `approval`, `question`, `idea` or `card`. For the last four there is a `card` object in place of `message`. `link` is there when `dashboardUrl` is set.
+
+For an approval, a question or an idea, `card` holds everything the dashboard shows on the card, which for an approval includes `detail`: the command's full text or the diff. The address is your own, so think about where it leads before you point it at someone else's service, or set `"cards": false`.
+
+For a card from an add-on part (`kind` is `card`), `card` holds `{ type: "part", part, id, title, text, created }` and never the card's longer text or its buttons.
 
 The signature is `sha256=` followed by the HMAC-SHA256 of the exact body bytes, in hex, keyed with the secret. To check it on the receiving side:
 
@@ -158,7 +177,7 @@ const ok = expected.length === header.length && timingSafeEqual(Buffer.from(expe
 
 `at` is inside the signed body, so a receiver can also refuse a request that is too old.
 
-The other direction already exists: `POST /hook/<name>` on the assistant, with the dashboard key as a bearer token, hands it an outside event. Its text is treated as outside content.
+The other direction already exists: `POST /hook/<name>` on the assistant hands it an outside event. A hook named in the settings has its own token or signature, so the sender never holds the dashboard key; an unnamed one needs the dashboard key. Its text is treated as outside content. See [hooks.md](hooks.md).
 
 ## discord
 
@@ -239,6 +258,8 @@ export default ({ registerChannelKind }) => {
       async message(row, push) {
         if (push && row.role !== 'user') await send(assistant.config.name, row.text)
       },
+      // A card from an add-on part has type "part", with title, text, detail (longer text) and actions.
+      // Leave detail out on a service that is not yours: it can hold a draft or words meant for one person.
       async card(card) {
         const text = card.type === 'approval' ? card.summary : card.type === 'question' ? card.question : card.title
         await send(`${assistant.config.name} needs you`, text)
@@ -255,9 +276,9 @@ What to keep to:
 - **Do nothing on your own.** `message` and `card` are called when the assistant has decided something goes out. A channel that sends at other moments goes around the notify rules.
 - **Throw on failure, with a safe text.** What you throw is written to the activity list under the channel's name. Keep addresses, tokens and whatever `fetch` reported out of it.
 - **Take secrets from the environment**, by a variable the settings name.
-- **A channel that takes messages in** calls `assistant.receive(text, name, files)` for a message from you, and `assistant.decide`, `assistant.answer` and `assistant.judge` for cards. It must check who is writing before any of those. `src/telegram.ts` is the example.
+- **A channel that takes messages in** calls `await assistant.take(text, name, files)` for a message from you, so that parts which read incoming messages go first (a voice note becomes text). For cards it calls `assistant.decide`, `assistant.answer` and `assistant.judge`, and `assistant.act(part, id, action)` for a button on a part's card. It must check who is writing before any of those. `src/telegram.ts` is the example.
 
-Inside this repository there is a shortcut for send-only kinds. `outlet(name, settings, send)` in `src/parts/channels.ts` handles `cards`, `messages`, `dashboardUrl`, the wording of cards and the choice of what goes out; you write only `send(notice)`, which gets `{ kind, title, text, link, at, message?, card? }`. The five kinds above are each that and little more. A new one is a file in `src/parts/` that imports `outlet` and calls `registerChannelKind`.
+Inside this repository there is a shortcut for send-only kinds. `outlet(name, settings, send)` in `src/parts/channels.ts` handles `cards`, `messages`, `dashboardUrl`, the wording of cards and the choice of what goes out; you write only `send(notice)`, which gets `{ kind, title, text, link, at, message?, card? }`. `title` and `text` are the words meant to go out. `card` is the whole card, longer text included, so do not pass it on to a service that is not the owner's. The five kinds above are each that and little more. A new one is a file in `src/parts/` that imports `outlet` and calls `registerChannelKind`.
 
 ## Limits, stated plainly
 
@@ -265,5 +286,8 @@ Inside this repository there is a shortcut for send-only kinds. `outlet(name, se
 - **Urgency does not reach channels**, except by the quiet-hours rule described under ntfy.
 - **Send-only kinds cannot answer cards.** They tell you something is waiting. You answer in the dashboard or in Telegram.
 - **Telegram albums** (several photos sent at once) arrive as separate messages, one per photo.
-- **No retry queue.** A send that fails is reported and not tried again, apart from one wait when Telegram says "too many requests".
+- **No retry queue for what goes out.** A send that fails is reported and not tried again, apart from one wait when Telegram says "too many requests". What comes in from Telegram is tried three times, as described above.
+- **Between handing a message over and noting it as handled** there is a very short moment. A crash exactly then would make Telegram send the message once more and the assistant receive it twice. Everywhere else a message arrives exactly once.
+- **Buttons on a part's card work for 30 days.** After that a press says the card is no longer open here, and the dashboard still shows it.
+- **Voice notes are only understood when a transcriber is set up.** See [voice.md](voice.md).
 - **Telegram's webhook mode is not used**, only long polling, so the assistant needs no public address.

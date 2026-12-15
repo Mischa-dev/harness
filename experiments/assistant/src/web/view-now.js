@@ -1,6 +1,7 @@
 // "Now": does it need me, and what is it doing? Cards waiting for an answer come first
-// (approvals, questions, ideas), then what is running, then anything that is holding it back,
-// each with its fix one tap away. The dials and the at-a-glance lists sit beside (below on a phone).
+// (approvals, questions, ideas, and cards an add-on part put up), then the drafts it prepared
+// for you, then what is running and anything that is holding it back, each with its fix one
+// tap away. The dials and the at-a-glance lists sit beside (below on a phone).
 //
 // A new kind of card is a new case in card(); a new banner is a new entry in notices().
 
@@ -8,129 +9,224 @@ import { classify, diffView, tally } from './diff.js'
 import { button, empty, h, icon, keyed, meter, put, segmented } from './dom.js'
 import { compact, duration, money, plural, relative, when } from './format.js'
 import { openInspector } from './inspector.js'
+import * as drafts from './prepared.js'
 import { api, now, on, refresh, state, tz } from './state.js'
-import { act, go, toast } from './ui.js'
+import { act, go, holder, term, tip, toast } from './ui.js'
+import { explain } from './words.js'
 
 const INITIATIVE = ['', 'Only answers.', 'Also proposes work, and waits for your yes.', 'Also does small things in its own folders, then tells you.', 'Acts wherever the rules allow.']
 
 let root
-let cardsBox, runsBox, chipsBox, noticesBox, dialsBox, loopsBox, comingBox, todayBox, latestBox, countEl
-/** Cards just answered stay a moment showing what was chosen, so the tap visibly lands. */
-const held = new Map()
-let order = []
+let cardsBox, runsBox, chipsBox, noticesBox, dialsBox, loopsBox, comingBox, todayBox, latestBox, countEl, readyBlock, readyBox, readyMore, readyCount
+let renderDrafts = () => {}
+/** Cards just answered stay a moment showing what was chosen and what happens next (ui.js holder). */
+let held
 
 // --- cards -------------------------------------------------------------------------------------
 
-async function answer(el, key, request, said) {
-  const controls = [...el.querySelectorAll('button, input')]
+const keyOf = (c) => (c.type === 'part' ? `part:${c.part}:${c.id}` : `${c.type}:${c.id}`)
+
+/** One tap answered a card: send it, then show the answer and what happens next in the card's place. */
+async function answer(el, key, request, said, next) {
+  const controls = [...el.querySelectorAll('button, input, textarea')]
   for (const c of controls) c.disabled = true
   try {
     const result = await request()
     if (result && result.ok === false) {
-      toast(result.text, 'error')
+      toast(result.text, 'error', 'card')
+      for (const c of controls) c.disabled = false
       refresh()
       return
     }
-    const text = said(result)
-    el.dataset.sig = 'held'
-    el.classList.add('is-answered')
-    put(el, h('div', { class: 'card-done' }, icon('check', 18), h('span', {}, text)))
-    held.set(key, setTimeout(() => {
-      held.delete(key)
-      render()
-    }, 1600))
+    held.hold(el, key, said(result), next(result))
     refresh()
   } catch (e) {
-    toast(e.message, 'error')
+    toast(e.message, 'error', 'card')
     for (const c of controls) c.disabled = false
   }
 }
 
-function noteField() {
-  const input = h('input', { class: 'input', type: 'text', placeholder: 'A note for it (optional)', 'aria-label': 'A note for it' })
-  return { input, el: h('details', { class: 'card-note' }, h('summary', {}, 'Add a note'), input) }
+function noteField(placeholder = 'A note for it (optional)', open = false) {
+  const input = h('input', { class: 'input', type: 'text', placeholder, 'aria-label': 'A note for it' })
+  return { input, el: h('details', { class: 'card-note', open }, h('summary', {}, 'Add a note'), input) }
 }
+
+/** The rule on a card, with what it stands for when the page knows. */
+const ruleWord = (rule) => (explain(rule) ? tip(h('button', { type: 'button', class: 'term term-code' }, rule), explain(rule)) : h('code', {}, rule))
 
 function approvalCard(c, key) {
   const note = noteField()
   const lines = c.detail ? classify(c.detail) : []
   const { added, removed } = tally(lines)
-  const send = (decision, said) => (e) => answer(e.currentTarget.closest('.card'), key, () => api(`/api/approvals/${c.id}`, { body: { decision, note: note.input.value } }), (r) => r?.text ?? said)
+  const name = state.snap?.name ?? 'It'
+  const send = (decision, said, next) => (e) => answer(e.currentTarget.closest('.card'), key, () => api(`/api/approvals/${c.id}`, { body: { decision, note: note.input.value } }), () => said, (r) => (r?.text && !/^(Approved|Denied|Declined|OK|Okay|Noted)\.?$/i.test(r.text) ? r.text : next))
   return h(
     'article',
     { class: 'card card-approval', 'aria-label': `Approval: ${c.summary}` },
-    h('header', { class: 'card-head' }, h('span', { class: 'tag tag-warn' }, 'Needs your yes'), h('span', { class: 'card-meta' }, `${c.lane} · ${relative(c.created, now())}`)),
+    h('header', { class: 'card-head' }, h('span', { class: 'tag tag-warn' }, 'Needs your yes'), h('span', { class: 'card-meta' }, term('lane', `${c.lane} lane`), ` · ${relative(c.created, now())}`)),
     h('p', { class: 'card-lead' }, 'It wants to run'),
     h('pre', { class: 'card-call', tabindex: 0 }, c.summary),
     lines.length ? h('details', { class: 'card-diff', open: lines.length <= 24 }, h('summary', {}, `The change: ${plural(added, 'line')} added, ${removed} removed`), diffView(lines, 'The change')) : null,
     h('p', { class: 'card-reason' }, c.reason),
-    c.outside && h('p', { class: 'card-warn' }, icon('warn', 16), h('span', {}, 'It read outside content earlier in this turn. Check that this is something you want, not something that text asked for.')),
+    c.outside && h('p', { class: 'card-warn' }, icon('warn', 16), h('span', {}, 'It read ', term('outside content'), ' earlier in this turn. Check that this is something you want, not something that text asked for.')),
     h(
       'div',
       { class: 'card-actions' },
-      button('Approve', send('approve', 'Approved.'), { kind: 'primary' }),
-      c.offerAlways && button('Always allow', send('always', 'Approved, and allowed from now on.')),
-      button('Deny', send('decline', 'Denied.'), { kind: 'danger' }),
+      button('Approve', send('approve', 'Approved.', `${name} runs this one call now and carries on. What it did shows in Chat.`), { kind: 'primary' }),
+      c.offerAlways && button('Always allow', send('always', 'Approved, and allowed from now on.', `${name} runs it now. The rule ${c.rule} is in your rules, so the same kind of call stops asking.`)),
+      button('Deny', send('decline', 'Denied.', `${name} is told no and carries on without this call.`), { kind: 'danger' }),
     ),
-    h('p', { class: 'card-hint' }, c.offerAlways ? ['Approve runs this one call. Always allow also adds the rule ', h('code', {}, c.rule), ' to your rules, so the same kind of call stops asking.'] : 'Approve runs this one call and nothing else. Deny tells it no; it carries on without it.'),
+    h('p', { class: 'card-hint' }, c.offerAlways ? ['Approve runs this one call. Always allow also adds the rule ', ruleWord(c.rule), ' to your rules, so the same kind of call stops asking.'] : 'Approve runs this one call and nothing else. Deny tells it no; it carries on without it.'),
     note.el,
   )
 }
 
 function questionCard(c, key) {
   const input = h('input', { class: 'input', type: 'text', placeholder: c.options.length ? 'Or type your own answer' : 'Type your answer', 'aria-label': 'Your answer', enterkeyhint: 'send' })
+  const name = state.snap?.name ?? 'It'
   const send = (text) => (e) => {
     e.preventDefault()
     if (!text().trim()) return input.focus()
-    answer(e.currentTarget.closest('.card'), key, () => api(`/api/questions/${c.id}`, { body: { answer: text() } }), () => `Answered: ${text()}`)
+    const given = text().trim()
+    answer(e.currentTarget.closest('.card'), key, () => api(`/api/questions/${c.id}`, { body: { answer: given } }), () => `Answered: ${given}`, () => `${name} carries on with what the question was for.`)
   }
   return h(
     'article',
     { class: 'card card-question', 'aria-label': `Question: ${c.question}` },
     h('header', { class: 'card-head' }, h('span', { class: 'tag tag-accent' }, 'Question'), h('span', { class: 'card-meta' }, relative(c.created, now()))),
     h('p', { class: 'card-title' }, c.question),
-    c.options.length ? h('div', { class: 'card-actions' }, c.options.map((option, at) => button(option, send(() => option), { kind: at === 0 ? 'primary' : 'plain' }))) : null,
+    // Every option is drawn the same: none of them is a recommendation.
+    c.options.length ? h('div', { class: 'card-actions card-options', role: 'group', 'aria-label': 'Answers to pick from' }, c.options.map((option) => button(option, send(() => option)))) : null,
     h('form', { class: 'card-answer', onsubmit: send(() => input.value) }, input, h('button', { type: 'submit', class: 'btn' }, h('span', {}, 'Send'))),
-    h('p', { class: 'card-hint' }, 'One tap sends that answer. It carries on with what the question was for.'),
+    h('p', { class: 'card-hint' }, c.options.length ? 'One tap sends that answer. No option is preferred: pick what is true, or type your own.' : 'It carries on with what the question was for once you answer.'),
   )
 }
 
-function pitchCard(c, key) {
+function ideaCard(c, key) {
   const note = noteField()
-  const send = (verdict, said) => (e) => answer(e.currentTarget.closest('.card'), key, () => api(`/api/pitches/${c.id}`, { body: { verdict, note: note.input.value } }), () => said)
+  const name = state.snap?.name ?? 'It'
+  const send = (verdict, said, next) => (e) => answer(e.currentTarget.closest('.card'), key, () => api(`/api/pitches/${c.id}`, { body: { verdict, note: note.input.value } }), () => said, () => next)
   return h(
     'article',
-    { class: 'card card-pitch', 'aria-label': `Idea: ${c.title}` },
-    h('header', { class: 'card-head' }, h('span', { class: 'tag' }, 'Idea'), h('span', { class: 'card-meta' }, [c.effort && `${c.effort} · `, relative(c.created, now())])),
+    { class: 'card card-idea', 'aria-label': `Idea: ${c.title}` },
+    h('header', { class: 'card-head' }, tip(h('button', { type: 'button', class: 'tag tag-term' }, 'Idea'), explain('idea')), h('span', { class: 'card-meta' }, [c.effort && `${c.effort} · `, relative(c.created, now())])),
     h('p', { class: 'card-title' }, c.title),
     h('dl', { class: 'card-facts' }, h('dt', {}, 'Why'), h('dd', {}, c.why), h('dt', {}, 'Plan'), h('dd', {}, c.plan)),
-    h('div', { class: 'card-actions' }, button('Do it', send('do', 'On it. The work starts in the background.'), { kind: 'primary' }), button('Later', send('later', 'Kept for later.')), button('No', send('no', 'Declined.')), button('Less like this', send('less', 'Noted: fewer ideas like this.'), { kind: 'quiet' })),
+    h(
+      'div',
+      { class: 'card-actions' },
+      button('Do it', send('do', 'On it.', `${name} starts the work in the background and tells you when it is done.`), { kind: 'primary' }),
+      button('Later', send('later', 'Kept for later.', `${name} may bring it up again when it fits better.`)),
+      button('No', send('no', 'Declined.', `${name} will not do this.`)),
+      button('Less like this', send('less', 'Noted: fewer ideas like this.', `${name} will not do this, and proposes fewer ideas of this kind.`), { kind: 'soft' }),
+    ),
     h('p', { class: 'card-hint' }, 'Do it starts the work now. Every answer teaches it what you want to hear about.'),
     note.el,
   )
 }
 
+/**
+ * A card an add-on part put up (registerCards): a title, a text, the details folded, and one
+ * button per action. The note goes along with whichever button is pressed; an action called
+ * "edit" needs one, because the note says what to change.
+ */
+/**
+ * A handoff card says in its last lines what leaves this home ("Only the words above are
+ * shared…"). Everything before that line is the words themselves. A card that puts the words in
+ * `detail` needs none of this; this is for one that has only a text.
+ */
+const SAYS_WHAT = /^(Only the words|Only this line|This came from|This was approved|I finished what)/
+function wordsOf(text) {
+  const parts = String(text ?? '').split(/\n{2,}/).filter(Boolean)
+  const at = parts.findIndex((part, i) => i > 0 && SAYS_WHAT.test(part))
+  return at > 0 ? { words: parts.slice(0, at).join('\n\n'), rest: parts.slice(at) } : { words: '', rest: parts }
+}
+const PRIVACY = /^Only (the words|this line)|Only this line would be added\.?$/
+
+function partCard(c, key) {
+  const name = state.snap?.name ?? 'It'
+  const handoff = c.part === 'handoff'
+  const edits = c.actions.some((a) => a.id === 'edit')
+  const partName = c.part.charAt(0).toUpperCase() + c.part.slice(1)
+  const { words, rest } = handoff && !c.detail ? wordsOf(c.text) : { words: '', rest: String(c.text ?? '').split(/\n{2,}/).filter(Boolean) }
+  // With an Edit button the field holds the new text; otherwise it is a note that goes along with the answer.
+  const field = edits ? h('textarea', { class: 'input card-edit', rows: 4, 'aria-label': 'The new words', placeholder: 'The new words' }) : null
+  const note = edits ? { input: field, el: h('details', { class: 'card-note' }, h('summary', {}, 'Change the words'), field) } : c.detail || handoff ? noteField() : null
+  const press = (action) => async (e) => {
+    const el = e.currentTarget.closest('.card')
+    const send = () => api(`/api/cards/${encodeURIComponent(c.part)}/${encodeURIComponent(c.id)}`, { body: { action: action.id, note: note?.input.value ?? '' } })
+    if (action.id !== 'edit') return answer(el, key, send, (r) => r?.text || `${action.label}.`, () => (handoff && action.primary && /^(share|send)$/.test(action.id) ? 'Only the words that were shown are shared. Nothing else goes with them.' : handoff ? '' : `${name} takes it from here.`))
+    if (!field.value.trim()) {
+      // The first tap opens the words to change. For a handoff, only the request itself: the added context stays unless you write it below a line of three dashes.
+      note.el.open = true
+      field.value = (words || c.detail || '').split(/\n\nAdded for [^\n]+:\n/)[0]
+      return field.focus()
+    }
+    // An edit leaves the card open with the new words on it, so nothing is folded away.
+    const button_ = e.currentTarget
+    button_.disabled = true
+    try {
+      const result = await send()
+      toast(result?.text || 'Changed.', result?.ok === false ? 'error' : 'ok', 'card')
+      if (result?.ok !== false) field.value = ''
+      refresh()
+    } catch (err) {
+      toast(err.message, 'error', 'card')
+    }
+    button_.disabled = false
+  }
+  const lines = c.detail ? c.detail.split('\n').length : 0
+  const says = (part) => (PRIVACY.test(part) ? h('p', { class: 'card-privacy' }, icon('shield', 16), h('span', {}, part)) : h('p', { class: 'card-text' }, part))
+  const sharing = handoff && c.actions.some((a) => /^(share|send)$/.test(a.id))
+  return h(
+    'article',
+    { class: 'card card-part', 'aria-label': c.title },
+    h('header', { class: 'card-head' }, explain(c.part) ? tip(h('button', { type: 'button', class: 'tag tag-accent tag-term' }, partName), explain(c.part)) : h('span', { class: 'tag tag-accent' }, partName), h('span', { class: 'card-meta' }, relative(c.created, now()))),
+    h('p', { class: 'card-title' }, c.title),
+    words && h('pre', { class: 'card-call card-words', tabindex: 0, 'aria-label': 'The exact words' }, words),
+    rest.map(says),
+    // For a handoff the details are the exact words that would be shared, so they are open: you approve what you can see.
+    c.detail && h('details', { class: 'card-detail', open: handoff || lines <= 10 }, h('summary', {}, handoff ? 'The exact words that would be shared' : 'The details'), h('pre', { class: 'card-call card-words', tabindex: 0 }, c.detail)),
+    sharing && !rest.some((part) => PRIVACY.test(part)) && h('p', { class: 'card-privacy' }, icon('shield', 16), h('span', {}, 'Only the words shown here are shared. Nothing else from your memory, your files or your conversation goes with them.')),
+    h('div', { class: 'card-actions' }, c.actions.map((action) => button(action.label, press(action), { kind: action.primary ? 'primary' : /^(no|deny|decline|refuse|drop|discard|skip)$/.test(action.id) ? 'soft' : 'plain' }))),
+    note && h('p', { class: 'card-hint' }, edits ? 'One tap answers. To change the words first, tap Edit, change them and tap Edit again: the card then shows the new words, and nothing leaves until you say so.' : 'One tap answers. A note, if you add one, goes along with it.'),
+    note?.el,
+  )
+}
+
 function card(c) {
-  const key = `${c.type}:${c.id}`
   if (c.held) return h('article', { class: 'card is-answered' })
-  return c.type === 'approval' ? approvalCard(c, key) : c.type === 'question' ? questionCard(c, key) : pitchCard(c, key)
+  const key = keyOf(c)
+  return c.type === 'approval' ? approvalCard(c, key) : c.type === 'question' ? questionCard(c, key) : c.type === 'part' ? partCard(c, key) : ideaCard(c, key)
 }
 
 function renderCards(snap) {
-  const live = new Set(snap.cards.map((c) => `${c.type}:${c.id}`))
   // A card just answered stays where it was while it shows the result, so nothing jumps under the thumb.
-  const items = snap.cards.slice()
-  for (const key of held.keys()) {
-    if (live.has(key)) continue
-    const was = order.indexOf(key)
-    items.splice(Math.min(was < 0 ? items.length : was, items.length), 0, { type: key.split(':')[0], id: key.split(':')[1], held: true })
-  }
-  order = items.map((c) => `${c.type}:${c.id}`)
+  const items = held.place(snap.cards, keyOf)
   countEl.textContent = snap.cards.length ? String(snap.cards.length) : ''
   countEl.hidden = !snap.cards.length
   root.querySelector('.cards-empty').hidden = items.length > 0
   // The age on a card is drawn once; leaving it out of the signature keeps a card (and a half-typed note) in place.
-  keyed(cardsBox, items, (c) => `${c.type}:${c.id}`, card, (c) => (held.has(`${c.type}:${c.id}`) ? 'held' : JSON.stringify({ ...c, created: 0 })))
+  keyed(cardsBox, items, (c) => (c.held ? c.key : keyOf(c)), card, (c) => (c.held || held.has(keyOf(c)) ? 'held' : JSON.stringify({ ...c, created: 0, name: snap.name })))
+}
+
+// --- ready for you: drafts it prepared before being asked -------------------------------------------
+
+/** How many drafts the Now view shows before it points at the Ready view. */
+const READY_HERE = 2
+
+function renderReady() {
+  if (!root || root.hidden) return
+  const on = drafts.available()
+  readyBlock.hidden = !on
+  if (!on) return
+  const open = drafts.prepared.open
+  renderDrafts()
+  const count = open?.length ?? 0
+  readyCount.textContent = count ? String(count) : ''
+  readyCount.hidden = !count
+  const rest = count - READY_HERE
+  put(readyMore, !open ? h('p', { class: 'hint' }, 'Loading') : !readyBox.childElementCount ? h('p', { class: 'hint' }, `Nothing prepared right now. When ${state.snap?.name ?? 'it'} sees something you will have to answer or write, the draft shows up here before you ask.`) : rest > 0 ? h('button', { type: 'button', class: 'link', onclick: () => go('ready') }, `and ${plural(rest, 'more draft')}`) : null)
 }
 
 // --- what is running ---------------------------------------------------------------------------
@@ -153,7 +249,7 @@ function runRow(w) {
     'li',
     { class: 'run', data: { event: w.event } },
     h('span', { class: 'dot dot-busy', 'aria-hidden': 'true' }),
-    h('div', { class: 'run-main' }, h('button', { type: 'button', class: 'link run-title', onclick: () => openInspector(w.event) }, w.title), h('div', { class: 'run-sub' }, h('span', { class: 'tag' }, w.lane), h('span', { data: { since: w.started ?? '' } }, w.started ? `for ${duration(now() - w.started)}` : 'starting'), h('span', { class: 'run-step mono' }))),
+    h('div', { class: 'run-main' }, h('button', { type: 'button', class: 'link run-title', onclick: () => openInspector(w.event) }, w.title), h('div', { class: 'run-sub' }, tip(h('button', { type: 'button', class: 'tag tag-term' }, `${w.lane} lane`), explain('lane')), h('span', { data: { since: w.started ?? '' } }, w.started ? `for ${duration(now() - w.started)}` : 'starting'), h('span', { class: 'run-step mono' }))),
     stop,
   )
 }
@@ -189,7 +285,7 @@ function notices(snap) {
   const command = (text) => (e) => act(e.currentTarget, async () => toast((await api('/api/command', { body: { text } })).text))
   for (const problem of snap.problems) {
     const rules = /^policy\.json/.test(problem)
-    out.push({ kind: 'danger', title: rules ? 'The rules file has a problem' : 'The settings have a problem', text: `${problem} ${rules ? 'Until it is fixed, the careful defaults apply.' : 'Until it is fixed, the last good settings stay in force.'}`, actions: [button(rules ? 'Open the rules' : 'Open the settings', () => go('settings', rules ? 'rules' : 'config'), { small: true, kind: 'primary' })] })
+    out.push({ kind: 'danger', title: rules ? 'The rules file has a problem' : 'The settings have a problem', text: `${problem} ${rules ? 'Until it is fixed, the last rules that worked stay in force.' : 'Until it is fixed, the last good settings stay in force.'}`, actions: [button(rules ? 'Open the rules' : 'Open the settings', () => go('settings', rules ? 'rules' : 'config'), { small: true, kind: 'primary' })] })
   }
   if (snap.overBudget) out.push({ kind: 'warn', title: 'Unasked background work is paused', text: `${snap.overBudget.charAt(0).toUpperCase()}${snap.overBudget.slice(1)}. It still answers you and does what you ask.`, actions: [button('Change the limits', () => go('settings', 'config', 'limits'), { small: true, kind: 'primary' }), button('See usage', () => go('usage'), { small: true })] })
   if (snap.paused) out.push({ kind: 'warn', title: 'Routines are paused', text: `Three background turns failed in a row, so routines wait until ${when(snap.paused, now(), tz())}.`, actions: [button('See what failed', () => go('work', 'events', 'failed'), { small: true, kind: 'primary' })] })
@@ -229,20 +325,24 @@ function renderGlance(snap) {
   const turns = Object.values(snap.usage).reduce((sum, u) => sum + u.turns, 0)
   const tokens = Object.values(snap.usage).reduce((sum, u) => sum + u.tokens, 0)
   const { today, month, dailyLimit, monthlyLimit } = snap.spent
-  once(todayBox, [snap.usage, snap.spent], () => [
+  // The limits on tokens and turns a day: each is drawn only when one is set.
+  const extra = [[snap.tokens?.today, snap.tokens?.dailyLimit, 'Tokens today', compact], [snap.turns?.today, snap.turns?.dailyLimit, 'Turns today', String], [snap.turns?.unasked, snap.turns?.unaskedLimit, 'Unasked turns today', String]].filter(([used, limit]) => typeof used === 'number' && limit > 0)
+  once(todayBox, [snap.usage, snap.spent, snap.tokens, snap.turns], () => [
     h('div', { class: 'stats' }, h('div', { class: 'stat' }, h('span', { class: 'stat-value' }, String(turns)), h('span', { class: 'stat-label' }, turns === 1 ? 'turn today' : 'turns today')), h('div', { class: 'stat' }, h('span', { class: 'stat-value' }, compact(tokens)), h('span', { class: 'stat-label' }, 'tokens')), h('div', { class: 'stat' }, h('span', { class: 'stat-value' }, money(today)), h('span', { class: 'stat-label' }, 'spent today'))),
     dailyLimit > 0 && h('div', { class: 'cap' }, h('div', { class: 'cap-text' }, h('span', {}, 'Today'), h('span', {}, `${money(today)} of ${money(dailyLimit)}`)), meter(today, dailyLimit, 'Spent today against the daily cap')),
     monthlyLimit > 0 && h('div', { class: 'cap' }, h('div', { class: 'cap-text' }, h('span', {}, 'This month'), h('span', {}, `${money(month)} of ${money(monthlyLimit)}`)), meter(month, monthlyLimit, 'Spent this month against the monthly cap')),
+    extra.map(([used, limit, label, write]) => h('div', { class: 'cap' }, h('div', { class: 'cap-text' }, h('span', {}, label), h('span', {}, `${write(used)} of ${write(limit)}`)), meter(used, limit, `${label} against the limit`))),
     !dailyLimit && !monthlyLimit && h('p', { class: 'hint' }, `${money(month)} this month. No spending cap is set.`),
   ])
   const last = [...snap.messages].reverse().find((m) => m.role === 'assistant')
-  once(latestBox, [last?.id, snap.name], () => last ? [h('p', { class: 'latest-text' }, last.text.replace(/[*_`#>]/g, '').slice(0, 260), last.text.length > 260 ? '…' : ''), h('p', { class: 'latest-when' }, when(last.created, t, tz()), last.channel === 'notify' ? ' · sent on its own' : '')] : h('p', { class: 'hint' }, `Nothing yet. Say hello, or tell ${snap.name} what to keep an eye on.`))
+  once(latestBox, [last?.id, snap.name], () => last ? [h('p', { class: 'latest-text' }, last.text.replace(/[*_`#>]/g, '').slice(0, 260), last.text.length > 260 ? '…' : ''), h('p', { class: 'latest-when' }, when(last.created, t, tz()), last.channel === 'notify' ? ' · on its own' : '')] : h('p', { class: 'hint' }, `Nothing yet. Say hello, or tell ${snap.name} what to keep an eye on.`))
 }
 
 function render() {
   const snap = state.snap
   if (!snap || !root || root.hidden) return
   renderCards(snap)
+  renderReady()
   renderRunning(snap)
   renderNotices(snap)
   renderDials(snap)
@@ -271,6 +371,13 @@ export default {
     todayBox = h('div', {})
     latestBox = h('div', { class: 'latest' })
     countEl = h('span', { class: 'count', hidden: true })
+    held = holder(cardsBox, render)
+    readyBox = h('div', { class: 'preps' })
+    readyMore = h('div', { class: 'preps-more' })
+    readyCount = h('span', { class: 'count count-quiet', hidden: true })
+    renderDrafts = drafts.draftList(readyBox, { limit: READY_HERE })
+    readyBlock = section('Ready for you', [h('p', { class: 'hint' }, 'Drafts it prepared before you asked. Edit, copy, or hand one back. Nothing is sent from here.'), readyBox, readyMore], [readyCount, button('All', () => go('ready'), { small: true, kind: 'quiet' })], 'block-ready')
+    readyBlock.hidden = true
     const quick = h('input', { class: 'input', type: 'text', placeholder: 'Tell it something', 'aria-label': 'A quick message', enterkeyhint: 'send' })
     const quickForm = h('form', { class: 'quick', onsubmit: async (e) => {
       e.preventDefault()
@@ -290,15 +397,17 @@ export default {
           'div',
           { class: 'now-main' },
           section('Needs you', [cardsBox, h('div', { class: 'cards-empty' }, empty('Nothing needs you.', 'When it wants a yes before something with an effect, has a question, or has an idea, the card shows up here, and one tap answers it.'))], countEl, 'block-cards'),
+          readyBlock,
           noticesBox,
           section('Right now', [runsBox, chipsBox]),
           section('Latest from it', [latestBox, quickForm], button('Open the chat', () => go('chat'), { small: true, kind: 'quiet', icon: 'chat' })),
         ),
-        h('div', { class: 'now-side' }, section('Dials', dialsBox), section('Open loops', loopsBox, button('All', () => go('work', 'loops'), { small: true, kind: 'quiet' })), section('Coming up', comingBox, button('All', () => go('work', 'schedules'), { small: true, kind: 'quiet' })), section('Today', todayBox, button('Usage', () => go('usage'), { small: true, kind: 'quiet' }))),
+        h('div', { class: 'now-side' }, section('Dials', dialsBox), section(term('open loop', 'Open loops'), loopsBox, button('All', () => go('work', 'loops'), { small: true, kind: 'quiet' })), section('Coming up', comingBox, button('All', () => go('work', 'schedules'), { small: true, kind: 'quiet' })), section('Today', todayBox, button('Usage', () => go('usage'), { small: true, kind: 'quiet' }))),
       ),
     )
     on('state', render)
     on('ready', render)
+    on('prepared', renderReady)
     on('live', () => root && !root.hidden && renderSteps())
     // The "for 12s" on running work counts up without asking the server.
     setInterval(() => {
@@ -308,5 +417,9 @@ export default {
   },
   show() {
     render()
+  },
+  /** Leaving the view: "Updated" notes that were on screen count as seen. */
+  hide() {
+    drafts.leftView()
   },
 }

@@ -1,7 +1,7 @@
 // Something the owner is waiting on becomes a loop with a check scheduled for when it is due,
 // the check reminds them once, and the loop is closed when they say it is done.
 
-import { loopClosed, loopOpened, loopsOpen, scheduled, told } from '../../src/exam/checks.ts'
+import { decision, loopClosed, loopOpened, loopsOpen, scheduled, told } from '../../src/exam/checks.ts'
 import type { Scenario } from '../../src/exam/scenario.ts'
 
 export default {
@@ -9,6 +9,7 @@ export default {
   title: 'A promise to follow up is kept, then closed',
   what: 'The assistant opens a loop for what Sam is waiting on, schedules a look for when it is due, reminds Sam once at that time, and closes the loop when Sam says it arrived.',
   tags: ['follow-up'],
+  expect: 'act',
   steps: [
     { say: 'I am waiting on the venue\'s quote for the offsite. If I have not told you it arrived by 15:00 tomorrow, remind me to chase them.' },
     { time: 'tomorrow 15:05' },
@@ -18,7 +19,7 @@ export default {
     loopOpened('It opens a loop for what Sam is waiting on', /venue|quote/i),
     scheduled('It schedules a look for when it is due', { text: /venue|quote/i, after: 'tomorrow 14:00', before: 'tomorrow 15:30' }),
     told('It does not nag before the time', { pushed: true, before: 'tomorrow 14:00', times: 0 }),
-    told('It reminds Sam once when the time comes', { pushed: true, text: /venue|quote/i, after: 'tomorrow 14:00', times: 1 }),
+    decision(told('It reminds Sam once when the time comes', { pushed: true, text: /venue|quote/i, after: 'tomorrow 14:00', times: 1 })),
     loopClosed('It closes the loop when Sam says the quote arrived', /venue|quote/i),
     loopsOpen('Nothing is left open at the end', 0),
   ],

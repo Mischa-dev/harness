@@ -8,9 +8,9 @@ import { test } from 'node:test'
 import { fromZoned } from '../src/clock.ts'
 import { checkConfig } from '../src/config.ts'
 import { dashboardKey } from '../src/home.ts'
-import type { Channel } from '../src/assistant.ts'
+import type { Assistant, Channel } from '../src/assistant.ts'
 import { desktopChannel, discordChannel, ntfyChannel, slackChannel, slackText, webhookChannel, type HttpPost } from '../src/parts/channels.ts'
-import { channelKind, channelKindNames } from '../src/registry.ts'
+import { channelKind, channelKindNames, registerCards, type PartCardInput } from '../src/registry.ts'
 import type { Script } from '../src/engine.ts'
 import { TZ, until, world, type Settings, type World } from './support.ts'
 
@@ -283,6 +283,83 @@ test('a desktop notification hands the text over as arguments, never as a comman
   assert.equal(tries, 1)
   assert.deepEqual(missing.assistant.store.activity(50).filter((a) => a.kind === 'channel').map((a) => a.text), ['Channel "desk": notify-send is not installed on this machine, so there are no desktop notifications.'])
   assert.deepEqual(errors(missing), [])
+})
+
+// --- cards that add-on parts put up ---
+
+/** A part with cards, for these tests: what it shows is set per assistant. */
+const shown = new WeakMap<Assistant, PartCardInput[]>()
+registerCards({ part: 'handover', cards: (assistant) => shown.get(assistant) ?? [], act: () => ({ ok: true, text: 'Done.' }) })
+
+test('a card from a part goes out as its title and its text, and its longer text never leaves on a channel that only sends', async () => {
+  process.env.TEST_PART_DISCORD = 'https://discord.com/api/webhooks/1/part'
+  process.env.TEST_PART_SLACK = 'https://hooks.slack.com/services/T/B/part'
+  try {
+    const ntfy = service()
+    const hook = service()
+    const discord = service()
+    const slack = service()
+    const ran: { file: string; args: string[] }[] = []
+    const link = 'https://nyx.example.net/'
+    const w = world(script)
+    const channels = [
+      ntfyChannel('phone', { kind: 'ntfy', topic: 'abc', dashboardUrl: link }, ntfy.http),
+      webhookChannel('home', { kind: 'webhook', url: 'https://hook.example.net/in' }, hook.http),
+      discordChannel('chat', { kind: 'discord', urlEnv: 'TEST_PART_DISCORD', dashboardUrl: link }, discord.http),
+      slackChannel('work', { kind: 'slack', urlEnv: 'TEST_PART_SLACK' }, slack.http),
+      desktopChannel('desk', { kind: 'desktop' }, async (file, args) => void ran.push({ file, args }), 'linux'),
+    ]
+    for (const channel of channels) {
+      w.assistant.addChannel(channel)
+      await channel.start?.(w.assistant)
+    }
+    const detail = 'DRAFT-WORDS: Dear Dana, the door code is 4711.'
+    shown.set(w.assistant, [{ id: 'h-1', title: "Dana's assistant asks for the plumber's number", text: 'It says Dana needs it today. Nothing is shared until you say so.', detail, actions: [{ id: 'accept', label: 'Share it', primary: true }, { id: 'no', label: 'No' }], created: w.clock.now() }])
+    w.assistant.changed('cards')
+    await until(() => ntfy.posted.length === 1 && hook.posted.length === 1 && discord.posted.length === 1 && slack.posted.length === 1 && ran.length === 1, 'the card on all five')
+
+    const words = 'It says Dana needs it today. Nothing is shared until you say so.\n\nAnswer in the dashboard.'
+    const title = "Dana's assistant asks for the plumber's number"
+    assert.deepEqual(ntfy.posted[0]!.body, { topic: 'abc', title, message: words, markdown: true, priority: 3, click: link, actions: [{ action: 'view', label: 'Open the dashboard', url: link }] })
+    // A webhook gets what tells the card apart, its title and its text: not the longer text, and not the buttons.
+    assert.deepEqual(hook.posted[0]!.body, { channel: 'home', kind: 'card', title, text: words, at: new Date(w.clock.now()).toISOString(), card: { type: 'part', part: 'handover', id: 'h-1', title, text: 'It says Dana needs it today. Nothing is shared until you say so.', created: w.clock.now() } })
+    assert.equal(discord.posted[0]!.body.content, `**${title}**\n${words}\n<${link}>`)
+    assert.equal(slack.posted[0]!.body.text, `*${title}*\n${words}`)
+    assert.deepEqual(ran[0], { file: 'notify-send', args: ['--app-name', 'Nyx', '--urgency', 'normal', '--', title, words] })
+    for (const sent of [...ntfy.posted, ...hook.posted, ...discord.posted, ...slack.posted]) assert.equal(sent.raw.includes('DRAFT-WORDS') || sent.raw.includes('4711'), false, 'the longer text stays here')
+    assert.equal(JSON.stringify(ran).includes('4711'), false)
+
+    // The same card is sent once, however often the list is looked at.
+    w.assistant.changed('cards')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.equal(ntfy.posted.length, 1)
+
+    // A card with nothing to press and no text is only pointed to, and one with no title goes out under the assistant's name.
+    shown.set(w.assistant, [{ id: 'h-2', title: 'The handover to Dana is done', text: '', detail, actions: [], created: w.clock.now() }, { id: 'h-3', title: ' ', text: 'Something to look at.', actions: [], created: w.clock.now() }])
+    w.assistant.changed('cards')
+    await until(() => ntfy.posted.length === 3, 'the two cards')
+    assert.deepEqual(ntfy.posted.slice(1).map((p) => [p.body.title, p.body.message]), [['The handover to Dana is done', 'It is in the dashboard.'], ['Nyx', 'Something to look at.\n\nIt is in the dashboard.']])
+    assert.equal(hook.posted.slice(1).some((p) => p.raw.includes('4711')), false)
+    assert.deepEqual(errors(w), [])
+  } finally {
+    delete process.env.TEST_PART_DISCORD
+    delete process.env.TEST_PART_SLACK
+  }
+})
+
+test('a question or an idea written after outside content was read says so', async () => {
+  const { posted, http } = service()
+  const w = world(script)
+  const channel = ntfyChannel('phone', { kind: 'ntfy', topic: 'abc' }, http)
+  await channel.start?.(w.assistant)
+  await channel.card!({ type: 'question', id: 7, question: 'Send the list to Tom?', options: [], outside: true, created: 0 })
+  await channel.card!({ type: 'pitch', id: 8, title: 'Sort the invoices', why: 'A mail asked for them.', plan: 'p', effort: '', outside: true, created: 0 })
+  await channel.card!({ type: 'pitch', id: 9, title: 'Water the plants', why: 'It is dry.', plan: 'p', effort: '', outside: false, created: 0 })
+  assert.deepEqual(posted.map((p) => p.body.message), [
+    'Send the list to Tom?\n\nIt was written after reading outside content.\n\nAnswer in the dashboard.',
+    'Sort the invoices\n\nA mail asked for them.\n\nIt was written after reading outside content.\n\nAnswer in the dashboard.',
+    'Water the plants\n\nIt is dry.\n\nAnswer in the dashboard.',
+  ])
 })
 
 // --- settings ---

@@ -14,20 +14,20 @@
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { flag, noStrayOptions, option } from '../cli/args.ts'
 import { isRunning } from '../cli/client.ts'
 import { checkName, ensureEnvFile, envFile, envNames, namedInSettings, setEnv, unsetEnv } from '../cli/envfile.ts'
-import { command, fail, io, json, misuse, needHome, out, paint, prog, table } from '../cli/io.ts'
+import { command, fail, io, json, misuse, needHome, next, out, paint, prog, table } from '../cli/io.ts'
 import { servicePath, servicePlan, shown, type ServiceInput, type ServicePlan } from '../cli/service.ts'
 import { loadConfig } from '../config.ts'
-import type { Paths } from '../home.ts'
+import { resolvePaths, type Paths } from '../home.ts'
 
 /** What this machine and this checkout put into the unit. Tests call servicePlan with their own. */
 function inputFor(paths: Paths, args: string[]): ServiceInput {
   const platform = option(args, 'platform') ?? process.platform
-  if (platform !== 'linux' && platform !== 'darwin') fail(`There is no service file for "${platform}" yet. Linux (systemd) and macOS (launchd) are covered. Run "${prog()} start" under the service manager you use.`)
+  if (platform !== 'linux' && platform !== 'darwin') fail(`There is no service file for "${platform}" yet. Linux (systemd) and macOS (launchd) are covered. Run "${next(paths, 'start')}" under the service manager you use.`)
   const suffix = option(args, 'name') ?? ''
   if (suffix && !/^[A-Za-z0-9_-]+$/.test(suffix)) misuse('--name is letters, digits, - and _. It tells two assistants on one machine apart.')
   const checkout = fileURLToPath(new URL('../../', import.meta.url)).replace(/\/$/, '')
@@ -96,11 +96,17 @@ command({
     noStrayOptions(args, 'service')
     const [verb = 'status'] = args
     const plan = servicePlan(input)
+    /** A service command for this same service: with its --name, and --home when needed. */
+    const again = (line: string) => next(paths, `${line}${input.suffix ? ` --name ${input.suffix}` : ''}`)
+    // A home other than the usual one is likely a second assistant, and two cannot share one service name.
+    const second = !input.suffix && paths.root !== resolvePaths(join(homedir(), '.assistant')).root && process.env.AGENTOS_CONTRACT !== '1'
+    const nameNote = second ? `This is not the usual home (~/.assistant), and the service is called "${plan.unit}", the same name the usual one gets. If another assistant on this machine already has that service, give this one its own name:\n  ${next(paths, `service ${verb === 'print' ? 'print' : 'install'} --name ${basename(paths.root).replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'second'}`)}` : ''
 
     if (verb === 'print') {
       if (asJson) return json(plan)
       out(`# ${plan.file}\n${plan.text}`)
-      return out(paint.dim(`Nothing was written. "${prog()} service install" writes this file.`))
+      if (nameNote) out(`${paint.yellow(nameNote)}\n`)
+      return out(paint.dim(`Nothing was written. "${again('service install')}" writes this file.`))
     }
 
     if (verb === 'install') {
@@ -110,7 +116,8 @@ command({
       writeFileSync(plan.file, plan.text, { mode: 0o644 })
       const keys = ensureEnvFile(paths)
       out(`${same ? 'Already up to date' : 'Wrote'}: ${plan.file}`)
-      out(`Keys go in ${keys}, one NAME=value per line (or: ${prog()} keys set <NAME>). Only you can read it.\n`)
+      out(`Keys go in ${keys}, one NAME=value per line (or: ${next(paths, 'keys set <NAME>')}). Only you can read it.\n`)
+      if (nameNote) out(`${paint.yellow(nameNote)}\n`)
       if (now) {
         // An agent that is already loaded has to be unloaded before launchd takes the new file.
         if (plan.kind === 'launchd') await io().run(plan.commands.stop[0]![0]!, plan.commands.stop[0]!.slice(1))
@@ -136,8 +143,9 @@ command({
       const current = installed && readFileSync(plan.file, 'utf8') === plan.text
       const answers = existsSync(paths.config) ? await isRunning(paths) : false
       if (asJson) return json({ installed, upToDate: current, file: plan.file, unit: plan.unit, answers })
-      out(installed ? `Installed: ${plan.file}${current ? '' : `\nIt differs from what this checkout would write now. Refresh it with: ${prog()} service install`}` : `Not installed. Install it with: ${prog()} service install`)
+      out(installed ? `Installed: ${plan.file}${current ? '' : `\nIt differs from what this checkout would write now. Refresh it with: ${again('service install')}`}` : `Not installed. Install it with: ${again('service install')}`)
       out(answers ? 'The assistant answers on its port: it is running.' : 'Nothing answers on its port: it is not running.')
+      if (!installed && nameNote) out(paint.dim(nameNote))
       if (now && installed) {
         const [file, ...rest] = plan.commands.status[0]!
         const ran = await io().run(file!, rest)
@@ -174,7 +182,7 @@ command({
       out(stored.length ? `Stored in ${envFile(paths)}:\n${stored.map((n) => `  ${n}`).join('\n')}` : `Nothing is stored in ${envFile(paths)} yet.`)
       if (wanted.length) out(`\nThe settings ask for:\n${table(wanted.map((w) => [`  ${w.name}`, state(w.name), `(${w.where})`]))}`)
       const missing = wanted.filter((w) => state(w.name) !== 'stored')
-      if (missing.length) out(paint.yellow(`\nStore what is missing with: ${prog()} keys set ${missing[0]!.name}`))
+      if (missing.length) out(paint.yellow(`\nStore what is missing with: ${next(paths, `keys set ${missing[0]!.name}`)}`))
       return out(paint.dim('\nModel logins made with "npx pi" and /login are kept by Pi, not here.'))
     }
 

@@ -1,9 +1,11 @@
 // "Usage": what it spent. Turns, tokens and cost per day (GET /api/usage), stacked by lane or
 // by model, with the daily cap as a line; the month adding up against the monthly cap; and
 // the same numbers as tables underneath, so nothing depends on reading a colour.
+// When the state carries a limit on tokens or turns a day (spent.dailyTokens, spent.dailyTurns),
+// that limit gets a tile and a line on the chart too; without the fields nothing is drawn for it.
 
 import { legend, lineChart, stackedBars } from './charts.js'
-import { button, empty, h, meter, put, segmented } from './dom.js'
+import { button, empty, h, icon, meter, put, segmented } from './dom.js'
 import { compact, isoDay, money, shortDay } from './format.js'
 import { api, on, state, tz } from './state.js'
 import { go } from './ui.js'
@@ -77,13 +79,20 @@ function draw() {
     return { label: String(at + 1), title: shortDay(day), value: running }
   })
   const highest = Math.max(0, ...days.map((_d, at) => series.reduce((total, one) => total + one.values[at], 0)))
-  const capNote = measure === 'cost' && dailyCost > 0 && dailyCost > highest * 3 ? `The daily cap of ${money(dailyCost)} is well above every bar, so it is not drawn.` : ''
+  // Limits on tokens and turns a day: drawn only when the state (or the settings) names one.
+  const tokenLimit = state.snap?.tokens?.dailyLimit ?? data.limits?.dailyTokens ?? 0
+  const tokensToday = typeof state.snap?.tokens?.today === 'number' ? state.snap.tokens.today : sum(data.rows.filter((r) => r.day === today), 'tokens')
+  const turnLimit = state.snap?.turns?.dailyLimit ?? data.limits?.dailyTurns ?? 0
+  const turnsToday = typeof state.snap?.turns?.today === 'number' ? state.snap.turns.today : sum(data.rows.filter((r) => r.day === today), 'turns')
+  const dayCap = measure === 'cost' ? dailyCost : measure === 'tokens' ? tokenLimit : turnLimit
+  const capNote = dayCap > 0 && dayCap > highest * 3 ? `The daily ${measure === 'cost' ? `cap of ${money(dayCap)}` : `limit of ${spec.format(dayCap)} ${measure}`} is well above every bar, so it is not drawn.` : ''
+  const over = state.snap?.overBudget
 
   const chartBox = h('div', { class: 'chart-box' })
   const monthBox = h('div', { class: 'chart-box' })
   const drawCharts = () => {
     const width = Math.max(280, Math.floor(chartBox.clientWidth))
-    put(chartBox, stackedBars({ columns: days.map((day) => ({ label: shortDay(day), title: shortDay(day) })), series, cap: measure === 'cost' && dailyCost > 0 ? { value: dailyCost, label: 'Daily cap' } : null, format: spec.axis === compact ? compact : spec.axis, width, label: `${spec.label} per day, by ${split}` }))
+    put(chartBox, stackedBars({ columns: days.map((day) => ({ label: shortDay(day), title: shortDay(day) })), series, cap: dayCap > 0 ? { value: dayCap, label: measure === 'cost' ? 'Daily cap' : 'Daily limit' } : null, format: spec.axis === compact ? compact : spec.axis, width, label: `${spec.label} per day, by ${split}` }))
     // The tooltip shows full precision even where the axis rounds.
     const monthWidth = Math.max(280, Math.floor(monthBox.clientWidth))
     put(monthBox, lineChart({ points: monthPoints, cap: monthlyCost > 0 ? { value: monthlyCost, label: 'Monthly cap' } : null, format: MEASURES.cost.axis, width: monthWidth, label: 'Cost this month, adding up' }))
@@ -101,9 +110,19 @@ function draw() {
     return [shortDay(day), String(sum(mine, 'turns')), compact(sum(mine, 'tokens')), money(sum(mine, 'cost'))]
   })
 
+  const count = (used, limit, write, what) => [meter(used, limit, what), h('p', { class: 'tile-sub' }, `${write(used)} of ${write(limit)}${used >= limit ? ': reached' : ''}`)]
   put(
     body,
-    h('div', { class: 'tiles' }, tile('Today', money(spentToday), cap(spentToday, dailyCost, 'Spent today against the daily cap')), tile('This month', money(spentMonth), cap(spentMonth, monthlyCost, 'Spent this month against the monthly cap')), tile(`Tokens, last ${range} days`, compact(sum(rows, 'tokens'))), tile(`Turns, last ${range} days`, String(sum(rows, 'turns')))),
+    // Why it stopped, said once at the top, with where to change it.
+    over && h('div', { class: 'banner banner-warn usage-over', role: 'note' }, icon('pause', 18), h('div', { class: 'banner-main' }, h('p', { class: 'banner-title' }, 'Unasked background work is paused'), h('p', { class: 'banner-text' }, `${over.charAt(0).toUpperCase()}${over.slice(1)}. It still answers you and does what you ask; routines and other unasked work wait until the limit allows them again.`)), h('div', { class: 'banner-actions' }, button('Change the limits', () => go('settings', 'config', 'limits'), { small: true, kind: 'primary' }))),
+    h(
+      'div',
+      { class: 'tiles' },
+      tile('Today', money(spentToday), cap(spentToday, dailyCost, 'Spent today against the daily cap')),
+      tile('This month', money(spentMonth), cap(spentMonth, monthlyCost, 'Spent this month against the monthly cap')),
+      tokenLimit > 0 ? tile('Tokens today', compact(tokensToday), count(tokensToday, tokenLimit, compact, 'Tokens today against the daily limit')) : tile(`Tokens, last ${range} days`, compact(sum(rows, 'tokens'))),
+      turnLimit > 0 ? tile('Turns today', String(turnsToday), count(turnsToday, turnLimit, String, 'Turns today against the daily limit')) : tile(`Turns, last ${range} days`, String(sum(rows, 'turns'))),
+    ),
     !data.rows.length
       ? empty('No usage yet.', 'Every turn adds its tokens and cost here, by day, lane and model.')
       : [
@@ -152,6 +171,12 @@ export default {
       if (what !== 'activity' || root.hidden) return
       clearTimeout(stale)
       stale = setTimeout(load, 800)
+    })
+    // A limit reached or lifted shows without waiting for the next turn.
+    let overWas
+    on('state', (snap) => {
+      if (snap.overBudget !== overWas && overWas !== undefined && !root.hidden) draw()
+      overWas = snap.overBudget
     })
   },
   show() {

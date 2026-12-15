@@ -13,8 +13,8 @@
 
 import { flag, afterDashes, noStrayOptions } from '../cli/args.ts'
 import { editChecked } from '../cli/edit.ts'
-import { command, fail, json, misuse, needHome, out, paint, prog } from '../cli/io.ts'
-import { judge } from '../cli/rules.ts'
+import { command, fail, json, misuse, needHome, next, out, paint, prog } from '../cli/io.ts'
+import { judge, sampleOf } from '../cli/rules.ts'
 import { checkPolicy, defaultPolicy, loadPolicy, type Policy } from '../config.ts'
 import { updatePolicyFile } from '../home.ts'
 import type { Verdict } from '../policy.ts'
@@ -37,6 +37,22 @@ const verdictWord = (verdict: Verdict, width = 0) => (verdict.action === 'allow'
 
 /** A list in the file starts from the default list: the file replaces a list whole, so adding to an absent one must not drop the defaults. */
 const listIn = (file: Record<string, unknown>, key: ListKey): string[] => (Array.isArray(file[key]) ? (file[key] as string[]) : [...defaultPolicy()[key]])
+
+/** The file names only what differs from the defaults: a list that is the default list again is taken out of it. */
+function dropDefaults(file: Record<string, unknown>) {
+  const defaults = defaultPolicy()
+  for (const { key } of LISTS) if (Array.isArray(file[key]) && JSON.stringify(file[key]) === JSON.stringify(defaults[key])) delete file[key]
+}
+
+/** The rules in a list that still catch a call when every other rule of that list is taken away. */
+async function culprits(paths: Parameters<typeof judge>[0], sample: { tool: string; words: string[] }, list: 'alwaysAsk' | 'deny', policy: Policy, want: 'ask' | 'deny'): Promise<string[]> {
+  const found: string[] = []
+  for (const rule of policy[list]) {
+    const alone = await judge(paths, sample.tool, sample.words, (p) => ({ ...p, alwaysAsk: [], deny: [], [list]: [rule] }))
+    if (alone.verdict.action === want) found.push(rule)
+  }
+  return found
+}
 
 command({
   name: 'rules',
@@ -80,19 +96,22 @@ command({
       // Settings of the rules file that are a single value are listed as they are, so one added later shows up here too.
       const singles = Object.entries(policy).filter(([key, value]) => typeof value === 'string' && key !== 'mode' && key !== '$schema')
       for (const [key, value] of singles) out(`${key}: ${value}`)
-      return out(paint.dim(`\nCredentials and its own rules, settings and database are refused whatever the rules say.\nThe file is ${paths.policy}. Try a call with: ${prog()} rules test bash "git push"`))
+      return out(paint.dim(`\nWhen several rules match one call, deny wins over alwaysAsk, and alwaysAsk wins over allow.\nCredentials and its own rules, settings and database are refused whatever the rules say.\nThe file is ${paths.policy}. Try a call with: ${next(paths, 'rules test bash "git push"')}`))
     }
 
     if (verb === 'test') {
       const [tool, ...words] = [...rest, ...literal]
-      if (!tool) misuse(`Usage: ${prog()} rules test <tool> <arguments> [--tainted]\nFor example: ${prog()} rules test bash "rm -rf ~/x"`)
-      const judged = judge(paths, tool, words)
+      if (!tool) misuse(`Usage: ${prog()} rules test <tool> <arguments> [--tainted]\nFor example: ${next(paths, 'rules test bash "rm -rf ~/x"')}`)
+      const judged = await judge(paths, tool, words)
       const verdict = tainted ? judged.afterOutside : judged.verdict
       if (asJson) return json({ call: { tool: judged.call.tool, kind: judged.call.kind, summary: judged.summary }, tainted, mode: judged.mode, verdict, afterOutsideContent: judged.afterOutside })
       out(`${verdictWord(verdict, 5)}  ${HAPPENS[verdict.action]}`)
       out(`  Call:  ${judged.summary}`)
       out(`  Why:   ${verdict.reason}`)
-      if (verdict.action === 'ask' && verdict.promotable) out(`  Rule:  to let it run without asking: ${prog()} rules allow "${verdict.rule}"`)
+      if (verdict.action === 'ask' && verdict.promotable) out(`  Rule:  to let it run without asking: ${next(paths, `rules allow "${verdict.rule}"`)}`)
+      // Three different reasons a call keeps asking, and they need different words.
+      else if (verdict.action === 'ask' && !tainted && /always needs a yes/.test(verdict.reason)) out(`  Rule:  a rule in alwaysAsk catches it, and that wins over any "allow" rule. "${next(paths, 'rules show')}" lists them; taking the rule out of alwaysAsk is the only way to stop it asking.`)
+      else if (verdict.action === 'ask' && !tainted && /^No rule allows/.test(verdict.reason)) out(`  Rule:  none can be added for this: ${verdict.rule} runs whatever it is handed, so allowing it would allow any command. It asks each time it is used this way.`)
       else if (verdict.action === 'ask' && !tainted) out('  Rule:  it asks every time. No "allow" rule changes that.')
       if (verdict.outside) out('  Its result counts as outside content: for the rest of that turn, anything with an effect asks first.')
       if (tainted) out(paint.dim('Judged as if the turn had already read outside content (--tainted).'))
@@ -104,18 +123,22 @@ command({
       const mode = rest[0]
       if (!mode) return out(`Mode: ${loadPolicy(paths).mode}.`)
       if (mode !== 'careful' && mode !== 'trusted') misuse('The mode is careful or trusted.')
-      const found = updatePolicyFile(paths, (file) => void (file.mode = mode))
+      const found = updatePolicyFile(paths, (file) => {
+        file.mode = mode
+        dropDefaults(file)
+      })
       if (found.length) fail(`Not saved:\n${found.map((p) => `  ${p}`).join('\n')}`)
       return out(`Mode is now ${mode}: ${MODES[mode]}.`)
     }
 
     if (verb === 'allow' || verb === 'ask' || verb === 'deny' || verb === 'remove') {
       const rule = rest.join(' ').trim()
-      if (!rule) misuse(`Usage: ${prog()} rules ${verb} "<rule>", for example: ${prog()} rules ${verb} "Bash(git commit)"`)
+      if (!rule) misuse(`Usage: ${prog()} rules ${verb} "<rule>", for example: ${next(paths, `rules ${verb} "Bash(git commit)"`)}`)
       if (!/^[^()]+(\(.*\))?$/s.test(rule)) misuse(`"${rule}" is not a rule. Write a tool name with an optional argument, such as Bash(git commit) or mcp__tasks__*.`)
       const key: ListKey = verb === 'allow' ? 'allow' : verb === 'ask' ? 'alwaysAsk' : 'deny'
       const touched: string[] = []
       const found = updatePolicyFile(paths, (file) => {
+        // Taken back out at the end when a list is the default list again.
         if (verb === 'remove') {
           for (const { key: list } of LISTS) {
             const now = listIn(file, list)
@@ -127,16 +150,27 @@ command({
           file[key] = [...listIn(file, key), rule]
           touched.push(key)
         }
+        dropDefaults(file)
       })
       if (found.length) fail(`Not saved:\n${found.map((p) => `  ${p}`).join('\n')}`)
       if (asJson) return json({ rule, changed: touched })
       if (!touched.length) return out(verb === 'remove' ? `No list holds "${rule}". Nothing was changed.` : `"${rule}" was already in ${key}. Nothing was changed.`)
       if (verb === 'remove') return out(`Took "${rule}" out of ${touched.join(' and ')}.`)
       out(`Added "${rule}" to ${key}. It applies from the next tool call.`)
-      // Say so when a stronger list would still overrule what was just added.
-      const policy: Policy = loadPolicy(paths)
-      if (key === 'allow' && (policy.deny.includes(rule) || policy.alwaysAsk.includes(rule))) out(paint.yellow(`The same rule is also in ${policy.deny.includes(rule) ? 'deny' : 'alwaysAsk'}, which wins.`))
-      return out(paint.dim(`See what it does: ${prog()} rules test <tool> <arguments>`))
+      // An allow rule is overruled by alwaysAsk and deny. Try the call the rule is for, and say so when it still does not run.
+      const sample = key === 'allow' ? sampleOf(rule) : undefined
+      if (sample) {
+        const policy: Policy = loadPolicy(paths)
+        const judged = await judge(paths, sample.tool, sample.words)
+        if (judged.verdict.action !== 'allow') {
+          const list = judged.verdict.action === 'deny' ? 'deny' : 'alwaysAsk'
+          const stronger = await culprits(paths, sample, list, policy, judged.verdict.action)
+          const what = judged.verdict.action === 'deny' ? 'is still refused' : 'still asks every time'
+          if (stronger.length) out(paint.yellow(`"${judged.summary}" ${what}, because ${list} has ${stronger.map((r) => `"${r}"`).join(' and ')}, and ${list} wins over allow.\nTo let it run, take that out as well: ${next(paths, `rules remove "${stronger[0]}"`)}`))
+          else out(paint.yellow(`"${judged.summary}" ${what}: ${judged.verdict.reason}`))
+        }
+      }
+      return out(paint.dim(`See what it does: ${next(paths, sample ? `rules test ${sample.tool} ${sample.words.map((w) => `"${w}"`).join(' ')}`.trim() : 'rules test <tool> <arguments>')}`))
     }
 
     if (verb === 'edit') return editChecked(paths.policy, checkPolicy)

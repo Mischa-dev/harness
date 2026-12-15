@@ -5,12 +5,14 @@
 //   the defaults below  <  config.json  <  config.local.json  <  ASSISTANT_CONFIG (a JSON object)
 // Objects merge key by key, so a file only names what it changes. Lists are replaced whole.
 
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Type, type Static, type TSchema } from 'typebox'
 import { Value } from 'typebox/value'
+import { parseCron } from './clock.ts'
 import type { Paths } from './home.ts'
-import { settingsPartsList } from './registry.ts'
+import { configCheckList, settingsPartsList } from './registry.ts'
 
 const closed = { additionalProperties: false } as const
 const text = (description: string, extra: Record<string, unknown> = {}) => Type.String({ description, ...extra })
@@ -146,13 +148,20 @@ export const ConfigSchema = Type.Object(
     routines: Type.Record(Type.String(), RoutineSchema, { description: 'By name. To change one, name only the keys that differ. To add one, add a prompt file and an entry.' }),
     limits: Type.Object(
       {
-        unaskedTurnsPerDay: whole('Most background turns a day that nobody asked for: routines, outside events, source changes.'),
-        notifyPerDay: whole('Most unprompted messages a day. Urgent ones are not counted out.'),
+        unaskedTurnsPerDay: whole('Most turns a day that you did not ask for: routines, outside events, source changes, schedules it set, and tasks and ideas that grew out of those. Checked again when each is about to run. A schedule or task over the limit waits for the next day; an outside event or routine is dropped.'),
+        dailyTurns: whole('A ceiling on all model calls in a day, of any kind, your own messages included, so that no loop of any shape can run without end. At the ceiling your message gets a note saying so, and other work waits for the next day. 0: no ceiling.'),
+        notifyPerDay: whole('Most unprompted messages a day. Results of work you asked for are not counted.'),
+        urgentPerDay: whole('Most messages a day that may come through quiet hours because the assistant called them urgent. After that an urgent one is treated like any other.'),
+        failureRepeatHours: whole('A failure that keeps happening is told once, then again at most every this many hours, with a count of how often it happened in between.', 1),
         approvalWaitSeconds: whole('How long a turn waits at a card for your answer before carrying on without it.'),
-        approvalExpiryHours: whole('A card nobody answered is withdrawn after this long.', 1),
-        turnMinutes: whole('A turn is stopped after this long.', 1),
-        dailyCost: Type.Number({ description: 'Stop unasked background work for the day once the day\'s model cost reaches this, in the provider\'s currency. 0: no limit.', minimum: 0 }),
+        approvalExpiryHours: whole('A card nobody answered is withdrawn after this long. A yes that nothing used lapses after this long too.', 1),
+        unattendedApprovalMinutes: whole('A card raised by work nobody is watching (anything outside the chat) is withdrawn this long after it was sent to you, and the action does not run. 0: only approvalExpiryHours applies.'),
+        pauseAfterAbsentDays: whole('When you have not written or answered anything for this many days, routines stop running until you send /resume. 0: never pause.'),
+        turnMinutes: whole('A turn is stopped after this long, and counts as failed.', 1),
+        dailyCost: Type.Number({ description: 'Stop unasked background work for the day once the day\'s model cost reaches this, in the provider\'s currency. 0: no limit. Where the provider reports no cost (a local model, a deployment\'s endpoint) this never trips: use dailyTokens.', minimum: 0 }),
         monthlyCost: Type.Number({ description: 'The same, for the calendar month. 0: no limit.', minimum: 0 }),
+        dailyTokens: whole('Stop unasked background work for the day once this many tokens were used that day. Works whatever the provider says about cost. 0: no limit.', 0, 1_000_000_000_000),
+        monthlyTokens: whole('The same, for the calendar month. 0: no limit.', 0, 1_000_000_000_000),
       },
       closed,
     ),
@@ -259,7 +268,22 @@ export const defaultConfig = (): Config => ({
     reflection: routine({ prompt: 'reflection.md', cron: '30 21 * * *', inQuietHours: true }),
     improve: routine({ prompt: 'improve.md', cron: '0 10 * * 6', minInitiative: 2 }),
   },
-  limits: { unaskedTurnsPerDay: 40, notifyPerDay: 8, approvalWaitSeconds: 180, approvalExpiryHours: 24, turnMinutes: 30, dailyCost: 0, monthlyCost: 0 },
+  limits: {
+    unaskedTurnsPerDay: 40,
+    dailyTurns: 500,
+    notifyPerDay: 8,
+    urgentPerDay: 3,
+    failureRepeatHours: 6,
+    approvalWaitSeconds: 180,
+    approvalExpiryHours: 24,
+    unattendedApprovalMinutes: 30,
+    pauseAfterAbsentDays: 7,
+    turnMinutes: 30,
+    dailyCost: 0,
+    monthlyCost: 0,
+    dailyTokens: 0,
+    monthlyTokens: 0,
+  },
   mcp: {},
   channels: {},
   sources: {},
@@ -348,8 +372,26 @@ function readObject(file: string): Record<string, unknown> | undefined {
   return value as Record<string, unknown>
 }
 
-/** Fill in what a new routine entry leaves out, and check what the schema cannot say. */
-function finish(config: Config, file: string): Config {
+/** The prompts that ship with the assistant. A home's own prompts/ folder is looked in first. */
+const builtinPrompts = fileURLToPath(new URL('../prompts/', import.meta.url))
+const isFile = (path: string) => statSync(path, { throwIfNoEntry: false })?.isFile() === true
+
+/** Why a cron line cannot be used, or undefined when it can. A line that slips through would throw later, inside the timer. */
+function cronProblem(line: string): string | undefined {
+  try {
+    parseCron(line)
+    return undefined
+  } catch (e) {
+    return `"${line}" is not a schedule. ${e instanceof Error ? e.message : String(e)}. Write it as "minute hour day month weekday", such as "15 8 * * *"`
+  }
+}
+
+/**
+ * Fill in what a new routine entry leaves out, and check what the schema cannot say.
+ * With `paths` the check can also look on disk (does a routine's prompt file exist).
+ * Parts add their own checks with registerConfigCheck (src/registry.ts).
+ */
+function finish(config: Config, file: string, paths?: Paths): Config {
   const base = routine({ prompt: '' })
   for (const [name, r] of Object.entries(config.routines)) config.routines[name] = { ...base, ...r }
   for (const [name, lane] of Object.entries(config.lanes)) config.lanes[name] = { ...{ profile: 'main', concurrency: 1 }, ...lane }
@@ -364,6 +406,17 @@ function finish(config: Config, file: string): Config {
     if (!r.cron === !r.everyMinutes) found.push(`routines.${name}: give exactly one of cron and everyMinutes`)
     if (!config.lanes[r.lane]) found.push(`routines.${name}.lane: there is no lane called "${r.lane}"`)
     if (r.profile) profile(r.profile, `routines.${name}.profile`)
+    const cron = r.cron ? cronProblem(r.cron) : undefined
+    if (cron) found.push(`routines.${name}.cron: ${cron}`)
+    // Looked for only when there is a home to look in: the home's own prompts/ folder counts.
+    if (paths && typeof r.prompt === 'string') {
+      if (!r.prompt) found.push(`routines.${name}.prompt: name the file in prompts/ that says what this routine does`)
+      else if (!isFile(join(paths.prompts, r.prompt)) && !isFile(join(builtinPrompts, r.prompt))) found.push(`routines.${name}.prompt: there is no prompt file "${r.prompt}" in ${paths.prompts} or among the built-in prompts`)
+    }
+  }
+  for (const [name, source] of Object.entries(config.sources)) {
+    const cron = typeof source.cron === 'string' && source.cron ? cronProblem(source.cron) : undefined
+    if (cron) found.push(`sources.${name}.cron: ${cron}`)
   }
   profile(config.pitches.review, 'pitches.review')
   profile(config.triage.profile, 'triage.profile')
@@ -378,6 +431,15 @@ function finish(config: Config, file: string): Config {
     for (const line of problems(part.schema as TSchema, value)) found.push(`settings.${name}${line.startsWith('(top level)') ? line.slice('(top level)'.length) : `.${line}`}`)
   }
   for (const t of config.quietHours ?? []) if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(t)) found.push(`quietHours: "${t}" is not a time written HH:MM`)
+  // Checks that parts registered. They only run on settings whose shape is already right, so a check can trust the types.
+  if (!found.length)
+    for (const check of configCheckList()) {
+      try {
+        found.push(...check(config, { paths }))
+      } catch (e) {
+        found.push(`a settings check failed: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
   if (found.length) throw new ConfigError(file, found)
   return config
 }
@@ -399,12 +461,15 @@ export function layered(config: Config, layer: unknown): Config {
   return out
 }
 
-/** The settings in force. Throws ConfigError, naming each problem, when a file does not pass. */
-export function loadConfig(paths: Paths): Config {
+/**
+ * The settings in force. Throws ConfigError, naming each problem, when a file does not pass.
+ * `instead` stands in for the content of config.json, to check a change before it is written.
+ */
+export function loadConfig(paths: Paths, instead?: { config: Record<string, unknown> }): Config {
   let config = defaultConfig()
   let last = paths.config
   for (const file of [paths.config, join(paths.root, 'config.local.json')]) {
-    const layer = readObject(file)
+    const layer = instead && file === paths.config ? instead.config : readObject(file)
     if (layer) {
       config = layered(config, layer)
       last = file
@@ -417,14 +482,21 @@ export function loadConfig(paths: Paths): Config {
       throw new ConfigError('ASSISTANT_CONFIG', ['not valid JSON'])
     }
   }
-  return finish(applyAgentOs(config, paths), last)
+  return finish(applyAgentOs(config, paths), last, paths)
 }
 
-/** Check a config.json's content without loading it: what the dashboard's editor calls before saving. */
-export function checkConfig(layer: unknown): string[] {
+/**
+ * Check a config.json's content without loading it: what an editor calls before saving.
+ * With `paths` it is checked the way it will be loaded: under config.local.json and
+ * ASSISTANT_CONFIG, so a change that only breaks together with another layer is caught.
+ * Without, it is checked alone over the defaults.
+ */
+export function checkConfig(layer: unknown, paths?: Paths): string[] {
   if (!layer || typeof layer !== 'object' || Array.isArray(layer)) return ['must be a JSON object']
   try {
-    finish(layered(defaultConfig(), layer), 'config.json')
+    // A copy is loaded, so that filling in defaults never writes into the caller's object.
+    if (paths) loadConfig({ ...paths }, { config: structuredClone(layer) as Record<string, unknown> })
+    else finish(layered(defaultConfig(), layer), 'config.json')
     return []
   } catch (e) {
     if (e instanceof ConfigError) return e.problems

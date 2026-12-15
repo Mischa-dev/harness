@@ -11,7 +11,7 @@
 //   <home>/workspace/   where it works on files
 
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync, appendFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -79,7 +79,9 @@ function updateFile(file: string, check: (value: unknown) => string[], change: (
   return found
 }
 export const updatePolicyFile = (paths: Paths, change: (file: Record<string, unknown>) => void) => updateFile(paths.policy, checkPolicy, change)
-export const updateConfigFile = (paths: Paths, change: (file: Record<string, unknown>) => void) => updateFile(paths.config, checkConfig, change)
+// config.json is checked together with the layers over it (config.local.json, ASSISTANT_CONFIG), the way it
+// will be loaded: a change that is fine alone but breaks the result is refused before it is written.
+export const updateConfigFile = (paths: Paths, change: (file: Record<string, unknown>) => void) => updateFile(paths.config, (value) => checkConfig(value, paths), change)
 
 /** The schemas beside the settings files, so an editor can complete and check them. */
 export function writeSchemas(paths: Paths) {
@@ -98,6 +100,32 @@ export function writeAtomic(file: string, text: string) {
   const tmp = join(dirname(file), `.${randomBytes(6).toString('hex')}.tmp`)
   writeFileSync(tmp, text, { mode: 0o600 })
   renameSync(tmp, file)
+}
+
+/**
+ * Replace a file that may already exist, for the model's own write and edit tools: a kill
+ * halfway leaves the old file or the new one, never half of one. Unlike writeAtomic it keeps
+ * the file's permissions and, when the path is a link, changes the file the link points at.
+ */
+export function replaceFile(file: string, text: string) {
+  let target = file
+  let mode: number | undefined
+  try {
+    target = realpathSync(file)
+    mode = statSync(target).mode & 0o777
+  } catch {
+    // A new file: it goes where it was asked for, with the usual permissions.
+  }
+  mkdirSync(dirname(target), { recursive: true })
+  const tmp = join(dirname(target), `.${randomBytes(6).toString('hex')}.tmp`)
+  try {
+    writeFileSync(tmp, text, mode === undefined ? {} : { mode })
+    if (mode !== undefined) chmodSync(tmp, mode) // the mode given at creation is cut down by the umask
+    renameSync(tmp, target)
+  } catch (e) {
+    rmSync(tmp, { force: true })
+    throw e
+  }
 }
 
 export function appendLine(file: string, value: unknown) {
@@ -155,6 +183,8 @@ export function initHome(paths: Paths, over: Record<string, unknown> = {}): stri
   }
   for (const dir of [paths.state, paths.private, paths.activity, paths.workspace, paths.prompts, paths.extensions, paths.areas])
     mkdirSync(dir, { recursive: true })
+  // The database, the dashboard key and the engine's sessions live here: nobody else on the machine should read them.
+  chmodSync(paths.private, 0o700)
   for (const dir of ['journal', 'skills', 'taste', 'trust', 'notes']) mkdirSync(join(paths.state, dir), { recursive: true })
   // The files name only what differs from the defaults, so new defaults reach an existing home.
   const defaults = defaultConfig()

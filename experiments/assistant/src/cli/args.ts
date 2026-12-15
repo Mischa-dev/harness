@@ -53,6 +53,31 @@ export function noStrayOptions(args: string[], command: string) {
   if (stray) misuse(`"${command}" has no option ${stray.split('=')[0]}. See: ${prog()} help ${command}`)
 }
 
+/** Names within a typing mistake or two of what was typed, closest first. A name that starts with what was typed counts as closest. */
+export function near(typed: string, names: string[]): string[] {
+  const distance = (a: string, b: string) => {
+    const row = Array.from({ length: b.length + 1 }, (_, i) => i)
+    for (let i = 1; i <= a.length; i++) {
+      let diagonal = row[0]!
+      row[0] = i
+      for (let j = 1; j <= b.length; j++) {
+        const above = row[j]!
+        row[j] = Math.min(above + 1, row[j - 1]! + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1))
+        diagonal = above
+      }
+    }
+    return row[b.length]!
+  }
+  const low = typed.toLowerCase()
+  // A short word is two mistakes away from too many others for that to mean anything.
+  const most = low.length >= 5 ? 2 : 1
+  return names
+    .map((name) => ({ name, d: name.toLowerCase().startsWith(low) ? 0 : distance(low, name.toLowerCase()) }))
+    .filter((n) => n.d <= most)
+    .sort((a, b) => a.d - b.d)
+    .map((n) => n.name)
+}
+
 /** The context main.ts hands a command, for running one in-process (tests do this). */
 export function context(paths: Paths, args: string[]): CliContext {
   const list = [...args]

@@ -2,7 +2,7 @@
 // The command line. Every command is registered by a part (src/cli.ts has the core ones),
 // so this file only finds the command and runs it.
 
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 // Node says "SQLite is an experimental feature" on every start. It is the database this runs on, so say it never.
@@ -17,6 +17,7 @@ const { loadParts } = await import('./src/builtin.ts')
 const { ConfigError, loadConfig } = await import('./src/config.ts')
 const { resolvePaths } = await import('./src/home.ts')
 const { cliCommand, cliList } = await import('./src/registry.ts')
+const cli = await import('./src/cli/io.ts')
 
 const args = process.argv.slice(2)
 const flag = (name: string): string | undefined => {
@@ -50,12 +51,8 @@ else if (name !== 'help' && (own.includes('--help') || own.includes('-h'))) {
   args.splice(0, args.length, name)
   name = 'help'
 }
-const needHome = () => {
-  if (!existsSync(paths.config) && process.env.AGENTOS_CONTRACT !== '1') {
-    console.error(`No assistant at ${paths.root} yet. Run: node main.ts init`)
-    process.exit(1)
-  }
-}
+// The same words and the same hint as every command that checks for itself (src/cli/io.ts).
+const needHome = () => cli.needHome(paths)
 
 async function main() {
   // The settings may name add-on parts to leave out. Without readable settings, everything loads.
@@ -66,13 +63,43 @@ async function main() {
     // The command itself reports what is wrong with the settings.
   }
   await loadParts(without)
-  const command = cliCommand(name)
+  // A command of the home's own (registerCli in an extension) is only looked for when the parts
+  // have no command of that name, or when help is asked, so every other command starts as fast
+  // as before and runs no code from the home.
+  let command = cliCommand(name)
+  const wanted = name === 'help' ? args[0] : name
+  let home: { store: { close(): void } } | undefined
+  if ((name === 'help' || !command) && !(wanted && cliCommand(wanted))) home = await homeCommands()
+  command = cliCommand(name)
+  try {
+    await run(command)
+  } finally {
+    home?.store.close()
+  }
+}
+
+/** Load the home's extensions so the commands they register can be found. Undefined when the home has none. */
+async function homeCommands(): Promise<{ store: { close(): void } } | undefined> {
+  if (!existsSync(paths.config) || !existsSync(paths.extensions)) return undefined
+  if (!readdirSync(paths.extensions).some((file) => /\.(ts|mjs|js)$/.test(file))) return undefined
+  try {
+    const { Assistant } = await import('./src/assistant.ts')
+    const assistant = new Assistant({ paths })
+    await assistant.loadExtensions()
+    return assistant
+  } catch {
+    // Settings that do not load are reported by the command that is run next.
+    return undefined
+  }
+}
+
+async function run(command: ReturnType<typeof cliCommand>) {
   if (!command) {
     // The help command explains a name it does not know. Without it (its part left out), list what there is.
     const help = cliCommand('help')
     if (help) return help.run({ paths, args: name === 'help' ? [] : [name], flag, has, needHome })
     const width = Math.max(...cliList().map((c) => c.usage.length))
-    console.log(`Usage: node main.ts <command> [--home <folder>]\n\n${cliList().map((c) => `  ${c.usage.padEnd(width)}   ${c.summary}`).join('\n')}\n`)
+    console.log(`Usage: ${cli.prog()} <command> [--home <folder>]\n\n${cliList().map((c) => `  ${c.usage.padEnd(width)}   ${c.summary}`).join('\n')}\n`)
     process.exitCode = name === 'help' || name === '--help' || name === '-h' ? 0 : 1
     return
   }
@@ -81,5 +108,6 @@ async function main() {
 
 main().catch((e) => {
   console.error(e instanceof ConfigError ? e.message : e instanceof Error ? e.message : e)
-  process.exit(1)
+  // A command that was typed wrong, or that found nothing running, says so with its exit code.
+  process.exit(e instanceof cli.CliError ? e.code : 1)
 })

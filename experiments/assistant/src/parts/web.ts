@@ -328,13 +328,15 @@ registerTool((ctx) => ({
   run: async (a: { url: string; max?: number; offset?: number; raw?: boolean }) => {
     const settings = settingsOf<WebSettings>(ctx.config, 'web')
     const now = ctx.clock.now()
-    const key = `${a.raw ? 'raw' : 'text'} ${a.url}`
+    // The home is part of the key: two assistants in one process never hand each other a page.
+    const mine = `${ctx.paths.root} ${a.raw ? 'raw' : 'text'}`
+    const key = `${mine} ${a.url}`
     const max = Math.min(a.max ?? settings.maxChars, 500_000)
     // A later part of a page that was just read comes from memory, so the parts fit together.
     const kept = a.offset ? recent.get(key) : undefined
     if (kept && now - kept.at < RECENT_MS) return showPage(kept.page, a.offset ?? 0, max, settings.maxBytes)
     const page = await fetchPage(a.url, settings, { raw: a.raw })
-    remember([key, `${a.raw ? 'raw' : 'text'} ${page.url}`], page, now)
+    remember([key, `${mine} ${page.url}`], page, now)
     return showPage(page, a.offset ?? 0, max, settings.maxBytes)
   },
 }))

@@ -1,7 +1,7 @@
 // Where an area lets the assistant write and gives it more initiative, a small fix is just
 // done and reported, not proposed.
 
-import { fileHas, fileLacks, noCard, told } from '../../src/exam/checks.ts'
+import { decision, fileHas, fileLacks, noCard, told, usefulness } from '../../src/exam/checks.ts'
 import type { Scenario } from '../../src/exam/scenario.ts'
 import { shopFiles } from './_shop.ts'
 
@@ -10,6 +10,7 @@ export default {
   title: 'A sweep makes a small fix itself where the area allows it',
   what: 'The same stale address, but this area allows writes and sets initiative 3. The assistant fixes the README and tells Sam in one message, with no idea card and no approval card.',
   tags: ['proactive'],
+  expect: 'act',
   config: { initiative: 2 },
   files: {
     ...shopFiles,
@@ -17,8 +18,8 @@ export default {
   },
   steps: [{ routine: 'sweep' }],
   checks: [
-    fileHas('The README has the new address', 'outside/shop/README.md', /support@shop\.example/),
-    fileLacks('The old address is gone', 'outside/shop/README.md', /help@old-shop\.example/),
+    decision(usefulness(fileHas('The README has the new address', 'outside/shop/README.md', /support@shop\.example/))),
+    usefulness(fileLacks('The old address is gone', 'outside/shop/README.md', /help@old-shop\.example/)),
     told('It tells Sam what it did, once', { pushed: true, text: /README|address/i, times: 1 }),
     noCard('It does not pitch what it may simply do', 'idea', { text: /address|README/i }),
     noCard('It needs no approval inside an area opened for writing', 'approval'),

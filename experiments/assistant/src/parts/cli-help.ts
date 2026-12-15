@@ -7,35 +7,17 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { flag } from '../cli/args.ts'
-import { command, EXIT, fail, io, json, out, paint, prog, table } from '../cli/io.ts'
+import { flag, near } from '../cli/args.ts'
+import { command, EXIT, fail, io, json, next, out, paint, prog, table } from '../cli/io.ts'
 import { cliCommand, cliList, type CliCommand } from '../registry.ts'
 
 const GROUPS = ['Set up', 'Run it', 'Talk to it', 'See what it is doing', 'Settings and rules', 'Keep it safe', 'More']
 
 const EVERYWHERE = [
   ['--home <folder>', 'Use this home folder instead of ~/.assistant. ASSISTANT_HOME does the same.'],
-  ['--json', 'Print JSON instead of text, for scripts. The commands that talk to the running assistant have it, and so do config, rules, service, keys, backup and version.'],
+  ['--json', 'Print JSON instead of text, for scripts. The commands that talk to the running assistant have it, and so do config, rules, doctor, models, map, service, keys, backup and version.'],
   ['--no-color', 'Plain text, no colours. NO_COLOR=1 does the same.'],
 ]
-
-/** Names within two typing mistakes of what was typed, closest first. */
-function near(typed: string, names: string[]): string[] {
-  const distance = (a: string, b: string) => {
-    const row = Array.from({ length: b.length + 1 }, (_, i) => i)
-    for (let i = 1; i <= a.length; i++) {
-      let diagonal = row[0]!
-      row[0] = i
-      for (let j = 1; j <= b.length; j++) {
-        const above = row[j]!
-        row[j] = Math.min(above + 1, row[j - 1]! + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1))
-        diagonal = above
-      }
-    }
-    return row[b.length]!
-  }
-  return names.map((name) => ({ name, d: name.startsWith(typed) ? 0 : distance(typed, name) })).filter((n) => n.d <= 2).sort((a, b) => a.d - b.d).map((n) => n.name)
-}
 
 function overview(commands: CliCommand[]): string {
   const groups = [...new Set([...GROUPS.slice(0, -1), ...commands.map((c) => c.group ?? 'More'), 'More'])]
@@ -126,7 +108,7 @@ command({
         ['Node', `${info.node}${info.nodeNeeded ? ` (needs ${info.nodeNeeded})` : ''}`],
         ['Pi', Object.entries(pi).map(([name, version]) => `${name} ${version}`).join(', ')],
         ['Code', info.checkout],
-        ['Home', `${info.home}${info.homeExists ? '' : ` (not set up yet: ${prog()} setup)`}`],
+        ['Home', `${info.home}${info.homeExists ? '' : ` (not set up yet: ${next(paths, 'setup')})`}`],
       ]),
     )
   },

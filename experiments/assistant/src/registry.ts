@@ -41,6 +41,10 @@ export type ToolContext = {
   session(): string | undefined
   /** True once this turn has read outside content. Work it starts for later should carry that along. */
   tainted(): boolean
+  /** True when the owner directly asked for this turn's work (their message, their yes, their answer). Work it hands on should carry that along. */
+  asked: boolean
+  /** Aborted when the turn is stopped. A tool that waits for something must stop waiting then. */
+  signal: AbortSignal
   /** Send the owner a message. The assistant decides whether it goes now or waits for morning. */
   deliver(text: string, urgency: 'low' | 'normal' | 'urgent'): string
   /** Tell the owner's screens that a list changed. */
@@ -65,6 +69,7 @@ export function registerWake(kind: string, wake: Wake) {
   wakes.set(kind, wake)
 }
 export const wakeFor = (kind: string) => wakes.get(kind)
+export const wakeKinds = () => [...wakes.keys()]
 
 // --- channels: ways to reach the owner other than the dashboard ----------------------------------
 
@@ -154,6 +159,8 @@ export type Hooks = {
   request: (assistant: Assistant, request: TurnRequest, event: EventRow) => void | Promise<void>
 }
 const hooks: { [K in keyof Hooks]: Hooks[K][] } = { start: [], stop: [], tick: [], 'turn:before': [], 'turn:after': [], message: [], request: [] }
+/** Every moment a hook can run at, with how many are registered for it. */
+export const hookList = () => Object.entries(hooks).map(([name, list]) => ({ name, count: list.length }))
 export function registerHook<K extends keyof Hooks>(name: K, fn: Hooks[K]) {
   hooks[name].push(fn)
 }
@@ -261,6 +268,34 @@ export const settingsPartsList = () => [...settingsParts.entries()]
 export function settingsOf<T>(config: Config, name: string): T {
   return { ...(settingsParts.get(name)?.defaults ?? {}), ...((config.settings[name] as Record<string, unknown> | undefined) ?? {}) } as T
 }
+
+// --- settings checks: problems only a part can know about -----------------------------------------
+// The settings check (src/config.ts) calls every registered check once the settings have the
+// right shape. A check returns one line per problem, starting with where it is, such as
+// "sources.blog.url: must start with http". `paths` is there when the check is for a real home,
+// so a check may look on disk; without it, only say what the settings alone show.
+
+export type ConfigCheck = (config: Config, ctx: { paths?: Paths }) => string[]
+const configChecks: ConfigCheck[] = []
+export function registerConfigCheck(check: ConfigCheck) {
+  configChecks.push(check)
+}
+export const configCheckList = () => [...configChecks]
+
+// --- things parts offer each other by name --------------------------------------------------------
+// A part that has a plug point of its own (a new kind of source, a search provider) offers
+// its register function under a name with provide(). An extension picks it up with use(), so
+// it never has to import a file of the assistant by path.
+
+const provided = new Map<string, unknown>()
+export function provide(name: string, value: unknown) {
+  provided.set(name, value)
+}
+/** What was offered under this name, or undefined when the part that offers it is not loaded. */
+export function use<T>(name: string): T | undefined {
+  return provided.get(name) as T | undefined
+}
+export const providedNames = () => [...provided.keys()]
 
 // --- command line: "node main.ts <name>" ---------------------------------------------------------
 
@@ -381,6 +416,10 @@ export type ExtensionApi = {
   registerIncoming: typeof registerIncoming
   registerCards: typeof registerCards
   registerSnapshot: typeof registerSnapshot
+  registerConfigCheck: typeof registerConfigCheck
+  /** Offer something to other extensions by name, and pick up what a part offers (see the comment at provide). */
+  provide: typeof provide
+  use: typeof use
   settingsOf: typeof settingsOf
 }
 export function extensionApi(assistant: Assistant): ExtensionApi {
@@ -402,6 +441,9 @@ export function extensionApi(assistant: Assistant): ExtensionApi {
     registerIncoming,
     registerCards,
     registerSnapshot,
+    registerConfigCheck,
+    provide,
+    use,
     settingsOf,
   }
 }

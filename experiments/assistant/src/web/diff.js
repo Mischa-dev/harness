@@ -2,7 +2,9 @@
 // underneath the editor, a prompt against its built-in version, a memory file's history.
 //
 // lineDiff(a, b) compares two texts. classify(text) reads a diff someone else already made
-// (lines that start with + or -). diffView() draws either as coloured lines.
+// (lines that start with + or -). readPatch(text) reads a whole patch as git writes it and
+// gives back one clean list of lines per file, without git's own headers. diffView() draws
+// any of them as coloured lines.
 
 /** Compare two texts line by line. Returns [{ type: 'same' | 'add' | 'del', text }]. */
 export function lineDiff(before, after) {
@@ -68,6 +70,60 @@ export function classify(text) {
     if (line.startsWith('-')) return { type: 'del', text: line.slice(1).replace(/^ /, '') }
     return { type: 'same', text: line.replace(/^ /, '') }
   })
+}
+
+/**
+ * Read a patch as git writes it: "diff --git", "index 7b17fbd..", "---", "+++" and "@@" lines
+ * are plumbing, so they are not shown. What comes back is one entry per file:
+ * [{ path, lines }], where a jump between two places in a file is one "skip" line that says
+ * where the next lines are ("from line 12").
+ */
+export function readPatch(text) {
+  const files = []
+  let file = null
+  // Inside a hunk a line that starts with "---" is a removed line, not a header.
+  let inHunk = false
+  const start = (path) => {
+    file = { path, lines: [] }
+    files.push(file)
+    inHunk = false
+  }
+  for (const line of String(text ?? '').split('\n')) {
+    const head = /^diff --git a\/(.*) b\/(.*)$/.exec(line)
+    if (head) {
+      start(head[2])
+      continue
+    }
+    if (/^\\ No newline/.test(line) || (!inHunk && /^(index [0-9a-f]+\.\.|new file mode|deleted file mode|old mode|new mode|similarity index|rename from|rename to|Binary files )/.test(line))) continue
+    const name = /^(?:---|\+\+\+) (?:[ab]\/)?(.*)$/.exec(line)
+    if (name && !inHunk && (!file || !file.lines.length)) {
+      // A patch without a "diff --git" line still names its file here. /dev/null is "no file": a new or a deleted one.
+      if (name[1] !== '/dev/null') {
+        if (!file) start(name[1])
+        else file.path = name[1]
+      }
+      continue
+    }
+    const jump = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line)
+    if (jump) {
+      if (!file) start('')
+      inHunk = true
+      // The first lines of a file need no "from line 1".
+      if (file.lines.length || +jump[1] > 1) file.lines.push({ type: 'skip', text: `from line ${jump[1]}` })
+      continue
+    }
+    if (!file) {
+      if (!line.trim()) continue
+      start('')
+    }
+    if (line.startsWith('+')) file.lines.push({ type: 'add', text: line.slice(1) })
+    else if (line.startsWith('-')) file.lines.push({ type: 'del', text: line.slice(1) })
+    else if (line.startsWith('⋯')) file.lines.push({ type: 'skip', text: line.replace(/^⋯\s*/, '') || 'unchanged lines' })
+    else file.lines.push({ type: 'same', text: line.replace(/^ /, '') })
+  }
+  // The split leaves one empty line after the last real one.
+  for (const f of files) while (f.lines.length && f.lines.at(-1).type === 'same' && !f.lines.at(-1).text) f.lines.pop()
+  return files.filter((f) => f.lines.length || f.path)
 }
 
 /** How many lines a diff adds and removes. */

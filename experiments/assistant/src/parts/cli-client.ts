@@ -5,13 +5,16 @@
 //
 // Each uses the HTTP API the dashboard uses (src/routes.ts) through src/cli/client.ts, and
 // each has --json. When the assistant is not running, they say so and end with exit code 3.
+// ("routine list" is the exception: it reads the settings, so it works either way.)
 // To add one: connect(paths, args), then client.get / client.post / client.stream.
+// A hint that names a command goes through client.next(), so it keeps --home and --port.
 
 import { flag, noStrayOptions, numberOption, option } from '../cli/args.ts'
 import { connect, type Card, type Client, type Live, type State } from '../cli/client.ts'
-import { ask, CliError, command, err, EXIT, fail, io, json, misuse, oneLine, out, paint, prog, table, write } from '../cli/io.ts'
-import type { Received } from '../assistant.ts'
+import { ask, CliError, command, err, EXIT, fail, io, json, misuse, next, oneLine, out, paint, table, write } from '../cli/io.ts'
+import type { PartCard, Received } from '../assistant.ts'
 import { localStamp, systemClock, zoned } from '../clock.ts'
+import { loadConfig } from '../config.ts'
 import type { ActivityRow } from '../store.ts'
 
 const GROUP_SEE = 'See what it is doing'
@@ -25,16 +28,23 @@ const shortTime = (ts: number, tz: string) => {
 }
 const money = (n: number) => (n ? n.toFixed(n < 1 ? 4 : 2) : '0')
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-// Cards that add-on parts put up are not drawn here yet.
-const isCore = (card: State['cards'][number]): card is Card => card.type !== 'part'
 
-const cardKind = (card: Card) => (card.type === 'pitch' ? 'idea' : card.type)
+/** Anything waiting on the owner: one of the core's three kinds, or a card an add-on part put up. */
+type AnyCard = Card | PartCard
+const cardKind = (card: AnyCard) => (card.type === 'pitch' ? 'idea' : card.type === 'part' ? 'card' : card.type)
+/** What tells one card from another across kinds: each kind numbers its own. */
+const cardKey = (card: AnyCard) => (card.type === 'part' ? `part:${card.part}:${card.id}` : `${card.type}:${card.id}`)
+const indent = (text: string) => text.split('\n').map((l) => `    ${l}`).join('\n')
 
 /** A card as the terminal shows it: what is asked, and what there is to judge it by. */
-function cardText(card: Card): string {
-  const indent = (text: string) => text.split('\n').map((l) => `    ${l}`).join('\n')
-  if (card.type === 'approval') return [`  Needs your yes (#${card.id}): ${card.summary}`, ...(card.detail ? [indent(card.detail)] : []), `    Why it asks: ${card.reason}${card.outside ? ' This turn has read outside content.' : ''}`].join('\n')
+function cardText(card: AnyCard): string {
+  if (card.type === 'approval') {
+    // The reason often says already that outside content was read. Say it once.
+    const outside = card.outside && !/outside content/i.test(card.reason) ? ' This turn has read outside content.' : ''
+    return [`  Needs your yes (#${card.id}): ${card.summary}`, ...(card.detail ? [indent(card.detail)] : []), `    Why it asks: ${card.reason}${outside}`].join('\n')
+  }
   if (card.type === 'question') return [`  Question (#${card.id}): ${card.question}`, ...card.options.map((o, i) => `    ${i + 1}. ${o}`)].join('\n')
+  if (card.type === 'part') return [`  ${card.title} (${card.part} ${card.id})`, indent(card.text), ...(card.detail ? [indent(card.detail)] : []), `    You can: ${card.actions.map((a, i) => `${i + 1}. ${a.label}`).join('   ')}`].join('\n')
   return [`  Idea (#${card.id}): ${card.title}`, `    Why: ${card.why}`, `    Plan: ${card.plan}`, ...(card.effort ? [`    Effort: ${card.effort}`] : [])].join('\n')
 }
 
@@ -75,8 +85,8 @@ command({
     rows.push(['Lanes', Object.entries(s.lanes).map(([name, l]) => `${name}: ${l.model ?? `profile "${l.profile}", the engine's default model`}, ${l.concurrency} at a time`).join('\n')])
     const next = s.queue[0]
     rows.push(['Queue', next ? `${plural(s.queue.length, 'piece')} of work waiting. Next: #${next.id} ${oneLine(next.title, 50)}${next.due > s.now ? ` at ${shortTime(next.due, tz)}` : ''}.` : 'Empty.'])
-    const kinds = ['approval', 'question', 'pitch'].map((type) => [s.cards.filter((c) => c.type === type).length, type === 'pitch' ? 'idea' : type] as const).filter(([n]) => n)
-    rows.push(['Cards', s.cards.length ? `${s.cards.length} waiting for you (${kinds.map(([n, kind]) => plural(n, kind)).join(', ')}). See them: ${prog()} cards` : 'None waiting for you.'])
+    const kinds = (['approval', 'question', 'pitch', 'part'] as const).map((type) => [s.cards.filter((c) => c.type === type).length, type === 'pitch' ? 'idea' : type === 'part' ? 'other card' : type] as const).filter(([n]) => n)
+    rows.push(['Cards', s.cards.length ? `${s.cards.length} waiting for you (${kinds.map(([n, kind]) => plural(n, kind)).join(', ')}). See them: ${client.next('cards')}` : 'None waiting for you.'])
     rows.push(['Spend', `Today ${money(s.spent.today)}${s.spent.dailyLimit ? ` of ${s.spent.dailyLimit}` : ''}, this month ${money(s.spent.month)}${s.spent.monthlyLimit ? ` of ${s.spent.monthlyLimit}` : ''}.`])
     if (s.channels.length) rows.push(['Channels', s.channels.join(', ')])
     out(`${paint.bold(`${s.name} is running`)} at ${client.url}`)
@@ -124,7 +134,7 @@ command({
     const client = connect(paths, args)
     noStrayOptions(args, 'send')
     const text = args.join(' ').trim()
-    if (!text) misuse(`Usage: ${prog()} send <text> [--wait]`)
+    if (!text) misuse(`Usage: ${client.next('send <text> [--wait]')}`)
     if (!wait) {
       const got = await client.post<Received>('api/message', { text, channel: 'terminal' })
       if (asJson) return json(got)
@@ -146,7 +156,7 @@ command({
         if (target.how === 'command' ? m.role === 'note' && m.channel === 'command' : m.role === 'assistant' && m.event === target.event) replies.push(m.text)
       } else if (live.type === 'changed' && (live.what === 'approvals' || live.what === 'questions') && target && !told) {
         told = true
-        err(`It may be waiting for your answer on a card. See it with: ${prog()} cards`)
+        err(`It may be waiting for your answer on a card. See it with: ${client.next('cards')}`)
       }
       if (done()) settle()
     }
@@ -168,7 +178,7 @@ command({
           if (limit) setTimeout(() => ((timedOut = true), resolve()), limit).unref()
         })
       if (stopped && !done()) fail(`${client.name} stopped before it answered.`, EXIT.notRunning)
-      if (timedOut && !done() && target.how !== 'command') fail(`No reply within ${timeout} seconds. It is still working: ${prog()} status`)
+      if (timedOut && !done() && target.how !== 'command') fail(`No reply within ${timeout} seconds. It is still working: ${client.next('status')}`)
       let problem: string | undefined
       if (!replies.length && target.event !== null) {
         const found = await client.get<{ event: { status: string; error: string | null } }>(`api/events/${target.event}`)
@@ -214,23 +224,28 @@ const CARD_VERBS: Record<string, { type: Card['type']; path: string; body: (text
   less: { type: 'pitch', path: 'pitches', body: (note) => ({ verdict: 'less', note }) },
 }
 
-const cardHint = (card: Card) =>
-  card.type === 'approval'
-    ? `${prog()} cards approve ${card.id}   or   ${prog()} cards deny ${card.id}${card.offerAlways ? `   or   ${prog()} cards always ${card.id}` : ''}`
-    : card.type === 'question'
-      ? `${prog()} cards answer ${card.id} <your answer>`
-      : `${prog()} cards do ${card.id}   or   later ${card.id}   or   no ${card.id}   or   less ${card.id}`
+/** How to answer a card from the terminal: the first choice as a full command, the others by their word. */
+function cardHint(card: AnyCard, client: Client): string {
+  const others = (words: string[]) => (words.length ? `   (or: ${words.join(', ')})` : '')
+  if (card.type === 'approval') return `${client.next(`cards approve ${card.id}`)}${others(['deny', ...(card.offerAlways ? ['always'] : [])])}`
+  if (card.type === 'question') return client.next(`cards answer ${card.id} <your answer>`)
+  if (card.type === 'part') return `${client.next(`cards press ${card.part} ${card.id} ${card.actions[0]?.id ?? '<action>'}`)}${others(card.actions.slice(1).map((a) => a.id))}`
+  return `${client.next(`cards do ${card.id}`)}${others(['later', 'no', 'less'])}`
+}
+
+const pressPath = (part: string, id: string) => `api/cards/${encodeURIComponent(part)}/${encodeURIComponent(id)}`
 
 command({
   name: 'cards',
-  usage: 'cards | cards approve|deny|always <id> | cards answer <id> <text> | cards do|later|no|less <id> [note]',
-  summary: 'What waits for your answer: approvals, questions and ideas',
+  usage: 'cards | cards approve|deny|always <id> | cards answer <id> <text> | cards do|later|no|less <id> [note] | cards press <part> <id> <action> [note]',
+  summary: 'What waits for your answer: approvals, questions, ideas and cards from parts',
   group: GROUP_TALK,
   details:
     'An approval is one exact action that needs your yes: approve, deny, or always (allow this kind from now on, when the card offers it). ' +
     'A question is answered in your own words or with one of its options. An idea is work it proposes: do it, later, no, or less (no, and fewer ideas like this). ' +
-    'Each kind numbers its cards on its own, so the word you use says which kind you mean.',
-  examples: ['cards', 'cards approve 3', 'cards deny 3 "not on the main branch"', 'cards answer 2 "the second one"', 'cards do 5', 'cards later 5 "after the release"', 'cards --json'],
+    'Each kind numbers its cards on its own, so the word you use says which kind you mean. ' +
+    'A part of the assistant (prepared work, a handoff) can put up cards of its own, each with its own buttons: "cards" shows the part, the card\'s id and the actions, and "cards press" presses one.',
+  examples: ['cards', 'cards approve 3', 'cards deny 3 "not on the main branch"', 'cards answer 2 "the second one"', 'cards do 5', 'cards later 5 "after the release"', 'cards press prepared 12 accept', 'cards press prepared 12 revise "shorter, and lead with the price"', 'cards --json'],
   async run({ paths, args }) {
     const asJson = flag(args, 'json')
     const client = connect(paths, args)
@@ -240,13 +255,22 @@ command({
       const { cards } = await client.get<State>('api/state')
       if (asJson) return json(cards)
       if (!cards.length) return out('Nothing is waiting for your answer.')
-      return out(cards.filter(isCore).map((card) => `${cardText(card)}\n    ${paint.dim(cardHint(card))}`).join('\n\n'))
+      return out(cards.map((card) => `${cardText(card)}\n    ${paint.dim(cardHint(card, client))}`).join('\n\n'))
+    }
+    if (verb === 'press') {
+      const [cardId, action, ...words] = rest
+      if (!id || !cardId || !action) misuse(`Usage: ${client.next('cards press <part> <id> <action> [note]')}\n"${client.next('cards')}" shows each card's part, id and actions.`)
+      const result = await client.post<Answer>(pressPath(id, cardId), { action, note: words.join(' ').trim() })
+      if (asJson) json(result)
+      if (!result.ok) fail(asJson ? '' : result.text || `There is no open card "${cardId}" from ${id}.`)
+      if (!asJson) out(result.text || 'Done.')
+      return
     }
     const action = CARD_VERBS[verb]
-    if (!action) misuse(`"cards ${verb}" is not something cards does. Try: approve, deny, always, answer, do, later, no, less.`)
-    if (!id || !/^\d+$/.test(id)) misuse(`Give the card's number: ${prog()} cards ${verb} <id>. "${prog()} cards" lists them.`)
+    if (!action) misuse(`"cards ${verb}" is not something cards does. Try: approve, deny, always, answer, do, later, no, less, press.`)
+    if (!id || !/^\d+$/.test(id)) misuse(`Give the card's number: ${client.next(`cards ${verb} <id>`)}. "${client.next('cards')}" lists them.`)
     const text = rest.join(' ').trim()
-    if (verb === 'answer' && !text) misuse(`Give the answer: ${prog()} cards answer ${id} <text>`)
+    if (verb === 'answer' && !text) misuse(`Give the answer: ${client.next(`cards answer ${id} <text>`)}`)
     const result = await client.post<Answer>(`api/${action.path}/${id}`, action.body(text))
     if (asJson) json(result)
     if (!result.ok) fail(asJson ? '' : result.text || `There is no open ${action.type === 'pitch' ? 'idea' : action.type} #${id}.`)
@@ -342,49 +366,90 @@ command({
 
 command({
   name: 'routine',
-  usage: 'routine [name]',
-  summary: 'Run one routine now, or list them',
+  usage: 'routine [list] | routine run <name>',
+  summary: 'List the routines with their schedules and prompt files, or run one now',
   group: GROUP_SEE,
-  details: 'A routine is something it does on a timer, such as the heartbeat or the morning brief. Running one now does not change when it runs next.',
-  examples: ['routine', 'routine morning', 'routine heartbeat --json'],
+  details:
+    'A routine is something it does on a timer, such as the heartbeat or the morning brief. The list comes from the settings, so it works whether or not the assistant is running; when it is, the list also says when each runs next. ' +
+    '"routine run" needs the running assistant. Running one now does not change when it runs next. To see what a routine would be told, without running it: prompt --routine <name>.',
+  examples: ['routine', 'routine list --json', 'routine run morning', 'routine run heartbeat --json'],
   async run({ paths, args }) {
     const asJson = flag(args, 'json')
     const client = connect(paths, args)
     noStrayOptions(args, 'routine')
-    const { routines, timezone: tz } = await client.get<State>('api/state')
-    const name = args[0]
+    // "routine morning" still runs it, as it always did.
+    const [verb = 'list', second] = args
+    const name = verb === 'run' ? second : verb === 'list' ? undefined : verb
+    if (verb === 'run' && !name) misuse(`Say which one: ${client.next('routine run <name>')}. "${client.next('routine')}" lists them.`)
     if (!name) {
-      if (asJson) return json(routines)
-      return out(routines.length ? table(routines.map((r) => [r.name, r.enabled ? r.when : 'off', r.enabled && r.next ? `next ${shortTime(r.next, tz)}` : '', `(${r.lane})`])) : 'There are no routines.')
+      const config = loadConfig(paths)
+      // The settings say what there is. Only a running assistant knows when each is due next.
+      const running = await client.get<State>('api/state').catch(() => undefined)
+      const nextOf = (routine: string) => running?.routines.find((r) => r.name === routine)?.next
+      const rows = Object.entries(config.routines).map(([routine, r]) => ({
+        name: routine,
+        enabled: r.enabled,
+        when: r.cron ?? `every ${r.everyMinutes} min`,
+        lane: r.lane,
+        prompt: r.prompt,
+        // Why it would not run even when its time comes.
+        held: !r.enabled ? 'off' : r.minInitiative > config.initiative ? `needs initiative ${r.minInitiative}` : '',
+        next: nextOf(routine) || null,
+      }))
+      if (asJson) return json(rows)
+      if (!rows.length) return out('There are no routines.')
+      out(table([['Routine', 'When', 'Lane', 'Prompt file', running ? 'Next' : ''], ...rows.map((r) => [r.name, r.when, r.lane, r.prompt, r.held || (r.next ? shortTime(r.next, config.timezone) : '')])]))
+      return out(paint.dim(`\n${running ? '' : `${config.name} is not running, so nothing runs until it is started. `}What one would be told: ${next(paths, 'prompt --routine <name>')}   Change one: ${next(paths, 'config doc routines')}`))
     }
+    const { routines } = await client.get<State>('api/state')
     if (!routines.some((r) => r.name === name)) fail(`There is no routine called "${name}". Known: ${routines.map((r) => r.name).join(', ') || 'none'}.`)
     const { event } = await client.post<{ event: number }>(`api/routines/${encodeURIComponent(name)}/run`)
     if (asJson) return json({ routine: name, event })
-    out(`Running ${name} now as #${event}. Follow it with: ${prog()} events --follow`)
+    out(`Running ${name} now as #${event}. Follow it with: ${client.next('events --follow')}`)
   },
 })
 
 type UsageRow = { day: string; lane: string; model: string; turns: number; tokens: number; cost: number }
+type UsageSum = { turns: number; tokens: number; cost: number }
+
+/** Rows added up by one of their columns, in the order first seen. */
+function sumBy(rows: UsageRow[], key: (row: UsageRow) => string): [string, UsageSum][] {
+  const sums = new Map<string, UsageSum>()
+  for (const r of rows) {
+    const sum = sums.get(key(r)) ?? { turns: 0, tokens: 0, cost: 0 }
+    sums.set(key(r), { turns: sum.turns + r.turns, tokens: sum.tokens + r.tokens, cost: sum.cost + r.cost })
+  }
+  return [...sums]
+}
 
 command({
   name: 'usage',
-  usage: 'usage [--days N]',
-  summary: 'Turns, tokens and cost by day, lane and model',
+  usage: 'usage [--days N] [--detail]',
+  summary: 'Turns, tokens and cost: a total, by day, and by lane and model',
   group: GROUP_SEE,
-  examples: ['usage', 'usage --days 7', 'usage --json'],
+  details: 'It opens with the total, then one line per day, then one per lane and model. --detail lists every day, lane and model on its own line, which is long. Costs are what the engine reports, in the provider\'s currency.',
+  examples: ['usage', 'usage --days 7', 'usage --detail', 'usage --json'],
   async run({ paths, args }) {
     const asJson = flag(args, 'json')
+    const detail = flag(args, 'detail')
     const days = numberOption(args, 'days') ?? 30
     const client = connect(paths, args)
     noStrayOptions(args, 'usage')
     const got = await client.get<{ since: string; rows: UsageRow[]; limits: { dailyCost: number; monthlyCost: number } }>(`api/usage?days=${days}`)
     if (asJson) return json(got)
     if (!got.rows.length) return out(`No model use since ${got.since}.`)
-    const total = got.rows.reduce((sum, r) => ({ turns: sum.turns + r.turns, tokens: sum.tokens + r.tokens, cost: sum.cost + r.cost }), { turns: 0, tokens: 0, cost: 0 })
-    const cells = (r: { turns: number; tokens: number; cost: number }) => [String(r.turns), r.tokens.toLocaleString('en-US'), money(r.cost)]
-    out(table([['Day', 'Lane', 'Model', 'Turns', 'Tokens', 'Cost'], ...got.rows.map((r) => [r.day, r.lane, r.model || 'unknown', ...cells(r)]), [`Since ${got.since}`, '', '', ...cells(total)]]))
+    const [[, total]] = sumBy(got.rows, () => '') as [[string, UsageSum]]
+    // One precision for every cost in the listing: cents, or more digits when the amounts are that small.
+    const digits = got.rows.every((r) => !r.cost || r.cost >= 0.01) ? 2 : 4
+    const cells = (r: UsageSum) => [String(r.turns), r.tokens.toLocaleString('en-US'), r.cost.toFixed(digits)]
+    out(`Since ${got.since}: ${plural(total!.turns, 'turn')}, ${total!.tokens.toLocaleString('en-US')} tokens, cost ${total!.cost.toFixed(digits)}.\n`)
+    if (detail) out(table([['Day', 'Lane', 'Model', 'Turns', 'Tokens', 'Cost'], ...got.rows.map((r) => [r.day, r.lane, r.model || 'unknown', ...cells(r)])]))
+    else {
+      out(table([['Day', 'Turns', 'Tokens', 'Cost'], ...sumBy(got.rows, (r) => r.day).map(([day, sum]) => [day, ...cells(sum)])]))
+      out(`\n${table([['Lane', 'Model', 'Turns', 'Tokens', 'Cost'], ...sumBy(got.rows, (r) => `${r.lane}\n${r.model || 'unknown'}`).map(([key, sum]) => [...key.split('\n'), ...cells(sum)])])}`)
+    }
     const { dailyCost, monthlyCost } = got.limits
-    out(paint.dim(`\nCost limits for unasked background work: ${dailyCost ? `${dailyCost} a day` : 'none a day'}, ${monthlyCost ? `${monthlyCost} a month` : 'none a month'}.`))
+    out(paint.dim(`\nCost limits for unasked background work: ${dailyCost ? `${dailyCost} a day` : 'none a day'}, ${monthlyCost ? `${monthlyCost} a month` : 'none a month'}.${detail ? '' : ` Every row: ${client.next('usage --detail')}`}`))
   },
 })
 
@@ -395,21 +460,25 @@ const CARD_KEYS: Record<Card['type'], Record<string, string>> = {
   question: {},
   pitch: { d: 'do', do: 'do', l: 'later', later: 'later', n: 'no', no: 'no', x: 'less', less: 'less' },
 }
-const cardPrompt = (card: Card) =>
+const cardPrompt = (card: AnyCard) =>
   card.type === 'approval'
     ? `  y = yes, n = no${card.offerAlways ? ', a = always allow this kind' : ''}, Enter = decide later > `
     : card.type === 'question'
       ? `  Your answer${card.options.length ? ' (a number, or your own words)' : ''}, Enter = answer later > `
-      : '  d = do it, l = later, n = no, x = no and fewer like this, Enter = decide later > '
+      : card.type === 'part'
+        ? `  ${card.actions.map((a, i) => `${i + 1} = ${a.label}`).join(', ')}, Enter = decide later > `
+        : '  d = do it, l = later, n = no, x = no and fewer like this, Enter = decide later > '
 
 async function chat(client: Client) {
+  // At a keyboard a card is brought up and the next line typed answers it. Lines from a pipe or a
+  // file were written before any card existed, so they are always messages: cards are only listed.
   const interactive = io().interactive
   const first = await client.get<State>('api/state')
-  let cards = first.cards
+  let cards: AnyCard[] = first.cards
   /** Cards brought up in this session, so each is shown once. */
   const handled = new Set<string>()
   /** The card on screen, which the next line typed answers. */
-  let showing: Card | undefined
+  let showing: AnyCard | undefined
   /** Work this session started that has not ended yet. */
   const busy = new Set<number>()
   const ended = new Set<number>()
@@ -437,23 +506,40 @@ async function chat(client: Client) {
   }
   /** Bring the next waiting card up, also while the person sits at the prompt: what they type next then answers it. */
   const present = () => {
+    if (!interactive) {
+      // Listed once each, with the command that answers it. Nothing that was piped in is taken as an answer.
+      for (const card of cards.filter((c) => !handled.has(cardKey(c)))) {
+        handled.add(cardKey(card))
+        say(`${cardText(card)}\n    ${cardHint(card, client)}`)
+      }
+      return
+    }
     if (showing) return
-    showing = cards.filter(isCore).find((c) => !handled.has(`${c.type}:${c.id}`))
+    showing = cards.find((c) => !handled.has(cardKey(c)))
     if (!showing) return
-    handled.add(`${showing.type}:${showing.id}`)
+    handled.add(cardKey(showing))
     if (prompt) prompt = cardPrompt(showing)
-    say(interactive ? cardText(showing) : `${cardText(showing)}\n${cardPrompt(showing).trimEnd()}`)
+    say(cardText(showing))
   }
-  const answerCard = async (card: Card, typed: string) => {
+  const answerCard = async (card: AnyCard, typed: string) => {
     if (!typed) {
       showing = undefined
-      return say(`  Left for later. "${prog()} cards" lists what waits.`)
+      return say(`  Left for later. "${client.next('cards')}" lists what waits.`)
     }
-    const picked = card.type === 'question' ? (card.options[+typed - 1] ?? typed) : CARD_KEYS[card.type][typed.toLowerCase()]
-    if (!picked) return say(card.type === 'approval' ? '  Type y or n, or press Enter to decide later.' : '  Type d, l, n or x, or press Enter to decide later.')
-    showing = undefined
-    const action = card.type === 'question' ? CARD_VERBS.answer! : CARD_VERBS[picked]!
-    const result = await client.post<Answer>(`api/${action.path}/${card.id}`, action.body(card.type === 'question' ? picked : '')).catch((e: unknown) => ({ ok: false, text: e instanceof Error ? e.message : String(e) }))
+    const failed = (e: unknown) => ({ ok: false, text: e instanceof Error ? e.message : String(e) })
+    let result: Answer
+    if (card.type === 'part') {
+      const action = card.actions[+typed - 1] ?? card.actions.find((a) => a.id.toLowerCase() === typed.toLowerCase())
+      if (!action) return say(`  Type ${card.actions.map((_a, i) => i + 1).join(', ')}, or press Enter to decide later.`)
+      showing = undefined
+      result = await client.post<Answer>(pressPath(card.part, card.id), { action: action.id, note: '' }).catch(failed)
+    } else {
+      const picked = card.type === 'question' ? (card.options[+typed - 1] ?? typed) : CARD_KEYS[card.type][typed.toLowerCase()]
+      if (!picked) return say(card.type === 'approval' ? '  Type y or n, or press Enter to decide later.' : '  Type d, l, n or x, or press Enter to decide later.')
+      showing = undefined
+      const action = card.type === 'question' ? CARD_VERBS.answer! : CARD_VERBS[picked]!
+      result = await client.post<Answer>(`api/${action.path}/${card.id}`, action.body(card.type === 'question' ? picked : '')).catch(failed)
+    }
     say(`  ${result.text || (result.ok ? 'Done.' : `That ${cardKind(card)} is no longer open.`)}`)
   }
 
@@ -487,14 +573,14 @@ async function chat(client: Client) {
       ended.add(live.event)
       busy.delete(live.event)
       wake()
-    } else if (live.what === 'approvals' || live.what === 'questions' || live.what === 'pitches') {
+    } else if (live.what === 'approvals' || live.what === 'questions' || live.what === 'pitches' || live.what === 'cards') {
       fetching++
       client
         .get<State>('api/state')
         .then((s) => {
           cards = s.cards
           // A card answered somewhere else is no longer this terminal's to answer.
-          if (showing && !cards.some((c) => c.type === showing!.type && c.id === showing!.id)) showing = undefined
+          if (showing && !cards.some((c) => cardKey(c) === cardKey(showing!))) showing = undefined
           if (prompt) present()
         }, () => {})
         .finally(() => {
@@ -550,7 +636,8 @@ command({
   group: GROUP_TALK,
   details:
     'It is the same conversation the dashboard shows. The reply is printed as it is written. When it needs your yes, has a question or proposes an idea, the card is shown and one key answers it. ' +
-    'Lines that start with / are its own commands (/help lists them); /quit leaves, and the assistant keeps running. Piped input works too: each line is sent in turn.',
+    'Lines that start with / are its own commands (/help lists them); /quit leaves, and the assistant keeps running. ' +
+    'Piped input works too: each line is sent in turn as a message. Cards that wait are then listed once with the command that answers each, and no piped line is taken as an answer to a card.',
   examples: ['chat', 'chat < questions.txt'],
   async run({ paths, args }) {
     const client = connect(paths, args)

@@ -9,7 +9,7 @@ import type { Assistant, Card, Live } from '../assistant.ts'
 import { loadConfig } from '../config.ts'
 import { dashboardKey, type Paths } from '../home.ts'
 import { numberOption, option } from './args.ts'
-import { CliError, EXIT, fail, prog } from './io.ts'
+import { CliError, EXIT, fail, needHome, next } from './io.ts'
 
 /** What GET /api/state returns: everything the dashboard's first screen shows. */
 export type State = ReturnType<Assistant['snapshot']>
@@ -28,6 +28,8 @@ export type Client = {
   /** The link that signs a browser in. Printed only when the owner asks for it. */
   link: string
   name: string
+  /** A command to type next that reaches this same assistant: with --home, --host and --port when they were needed to get here. */
+  next(command: string): string
   get<T = unknown>(path: string): Promise<T>
   post<T = unknown>(path: string, body?: unknown): Promise<T>
   /** Everything the assistant tells its screens, as it happens. Resolves once it is listening. */
@@ -36,15 +38,20 @@ export type Client = {
 
 /** The address comes from the settings; --host and --port say otherwise for an assistant started with them. */
 export function connect(paths: Paths, args: string[] = []): Client {
+  // Without this, asking after an assistant that was never set up would create its key file.
+  needHome(paths)
   const config = loadConfig(paths)
-  const host = option(args, 'host') ?? config.host
-  const port = numberOption(args, 'port') ?? config.port
+  const givenHost = option(args, 'host')
+  const givenPort = numberOption(args, 'port')
+  const host = givenHost ?? config.host
+  const port = givenPort ?? config.port
+  const hint = (command: string) => next(paths, `${command}${givenHost !== undefined && givenHost !== config.host ? ` --host ${givenHost}` : ''}${givenPort !== undefined && givenPort !== config.port ? ` --port ${givenPort}` : ''}`)
   // An assistant that listens on every address is reached on this machine's own.
   const reach = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host
   const url = `http://${reach.includes(':') ? `[${reach}]` : reach}:${port}/`
   const key = dashboardKey(paths)
   const auth = { authorization: `Bearer ${key}` }
-  const notRunning = () => new CliError(`${config.name} is not running: nothing answers at ${url}\nStart it with: ${prog()} start`, EXIT.notRunning)
+  const notRunning = () => new CliError(`${config.name} is not running: nothing answers at ${url}\nStart it with: ${hint('start')}`, EXIT.notRunning)
 
   const call = async (method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> => {
     let response: Response
@@ -74,6 +81,7 @@ export function connect(paths: Paths, args: string[] = []): Client {
     url,
     link: `${url}?key=${key}`,
     name: config.name,
+    next: hint,
     get: (path) => data('GET', path),
     post: (path, body) => data('POST', path, body ?? {}),
     async stream(onLive) {

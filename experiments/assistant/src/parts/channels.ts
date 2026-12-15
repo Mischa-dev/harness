@@ -38,11 +38,26 @@ export type Notice = {
 }
 export type Send = (notice: Notice, assistant: Assistant) => Promise<void>
 
+/** A question or an idea that was written after outside content was read says so, as an approval does. */
+const OUTSIDE = 'It was written after reading outside content.'
+
+/**
+ * A card in words, and what to do about it. These channels pass the words through someone
+ * else's service, so a card's longer text (an approval's command or diff, a part card's
+ * `detail`: a draft, the exact words that would be shared) is never part of them.
+ */
 function cardWords(card: Card | PartCard, who: string): Pick<Notice, 'kind' | 'title' | 'text'> {
-  if (card.type === 'approval') return { kind: 'approval', title: `${who} needs your yes`, text: `${card.summary}\n\n${card.reason}${card.outside ? ' It read outside content earlier in this turn.' : ''}` }
-  if (card.type === 'question') return { kind: 'question', title: `${who} has a question`, text: `${card.question}${card.options.length ? `\n\n${card.options.map((option, i) => `${i + 1}. ${option}`).join('\n')}` : ''}` }
-  if (card.type === 'part') return { kind: 'card', title: card.title, text: card.text }
-  return { kind: 'idea', title: `${who} has an idea`, text: `${card.title}\n\n${card.why}` }
+  const answer = 'Answer in the dashboard.'
+  if (card.type === 'approval') return { kind: 'approval', title: `${who} needs your yes`, text: `${card.summary}\n\n${card.reason}${card.outside ? ' It read outside content earlier in this turn.' : ''}\n\n${answer}` }
+  if (card.type === 'question')
+    return { kind: 'question', title: `${who} has a question`, text: `${card.question}${card.options.length ? `\n\n${card.options.map((option, i) => `${i + 1}. ${option}`).join('\n')}` : ''}${card.outside ? `\n\n${OUTSIDE}` : ''}\n\n${answer}` }
+  if (card.type === 'part') {
+    // A part's card: its title and its text, nothing else. One with nothing to press is only something to look at.
+    const title = card.title.trim() || who
+    const text = card.text.trim()
+    return { kind: 'card', title, text: `${text ? `${text}\n\n` : ''}${card.actions.length ? answer : 'It is in the dashboard.'}` }
+  }
+  return { kind: 'idea', title: `${who} has an idea`, text: `${card.title}\n\n${card.why}${card.outside ? `\n\n${OUTSIDE}` : ''}\n\n${answer}` }
 }
 
 /**
@@ -69,10 +84,9 @@ export function outlet(name: string, settings: Record<string, unknown>, send: Se
       const kind = row.channel === 'error' ? 'error' : assistant.quiet() ? 'urgent' : 'message'
       await send({ kind, title: kind === 'error' ? `${assistant.config.name}: something failed` : assistant.config.name, text: row.text, link, at: assistant.clock.now(), message: row }, assistant)
     },
-    async card(card: Card) {
+    async card(card: Card | PartCard) {
       if (!assistant || settings.cards === false) return
-      const words = cardWords(card, assistant.config.name)
-      await send({ ...words, text: `${words.text}\n\nAnswer in the dashboard.`, link, at: assistant.clock.now(), card }, assistant)
+      await send({ ...cardWords(card, assistant.config.name), link, at: assistant.clock.now(), card }, assistant)
     },
   }
 }
@@ -154,6 +168,9 @@ export function ntfyChannel(name: string, settings: Record<string, unknown>, htt
 
 // --- webhook: a JSON body to an address of the owner's ---------------------------------------------
 
+/** What a webhook is given of a part's card: enough to tell which card it is, with its title and text. Never its longer text. */
+const partFields = (card: PartCard) => ({ type: card.type, part: card.part, id: card.id, title: card.title, text: card.text, created: card.created })
+
 export function webhookChannel(name: string, settings: Record<string, unknown>, http: HttpPost = realPost): Channel {
   const url = settings.urlEnv !== undefined ? fromEnv(settings, 'urlEnv') : settings.url
   if (typeof url !== 'string' || !/^https?:\/\/\S+$/.test(url)) throw Error('a webhook channel needs "url", or "urlEnv": the environment variable that holds the address')
@@ -170,7 +187,7 @@ export function webhookChannel(name: string, settings: Record<string, unknown>, 
       at: new Date(notice.at).toISOString(),
       ...(notice.link ? { link: notice.link } : {}),
       ...(notice.message ? { message: { id: notice.message.id, role: notice.message.role, event: notice.message.event } } : {}),
-      ...(notice.card ? { card: notice.card } : {}),
+      ...(notice.card ? { card: notice.card.type === 'part' ? partFields(notice.card) : notice.card } : {}),
     })
     // The signature covers the exact bytes sent. "at" is inside them, so the receiver can refuse an old one played again.
     const signature = secret ? { [signatureHeader]: `sha256=${createHmac('sha256', secret).update(body).digest('hex')}` } : {}

@@ -147,12 +147,13 @@ test('a source is a closed, checked setting, and what the schema cannot say is t
   assert.match(checkConfig({ sources: { a: { kind: 'feed', url: 'https://example.com/feed', evryMinutes: 10 } } }).join(' '), /sources\.a: unknown setting: evryMinutes/)
   assert.match(checkConfig({ sources: { a: { kind: 'mcp', everyMinutes: 1, cursor: { arg: 'x', where: 'y' } } } }).join(' '), /sources\.a\.cursor: unknown setting: where/)
   assert.match(checkConfig({ settings: { sources: { maxItems: 0 } } }).join(' '), /settings\.sources\.maxItems/)
+  // A cron line that cannot be read is refused when the settings load, so a typo never reaches the timer.
+  assert.match(checkConfig({ sources: { badcron: { kind: 'url', url: 'https://example.com', cron: 'every day' } } }).join(' '), /sources\.badcron\.cron/)
 
   const w = world(() => 'ok', {
     config: settings({
       nokind: { kind: 'carrier-pigeon', everyMinutes: 5 },
       both: { kind: 'url', url: 'https://example.com', everyMinutes: 5, cron: '0 9 * * *' },
-      badcron: { kind: 'url', url: 'https://example.com', cron: 'every day' },
       nourl: { kind: 'feed', everyMinutes: 5, lane: 'nowhere', profile: 'nobody' },
       local: { kind: 'mcp', server: 'files', tool: 'list', everyMinutes: 5, cursor: { arg: 'after' } },
     }, { mcp: { files: { command: 'files-server' } } }),
@@ -160,7 +161,6 @@ test('a source is a closed, checked setting, and what the schema cannot say is t
   const problems = Object.fromEntries(listSources(w.assistant).map((s) => [s.name, s.problems.join(' ')]))
   assert.match(problems.nokind!, /no source kind "carrier-pigeon"\. Known: url, feed, file, command, mcp/)
   assert.match(problems.both!, /exactly one of everyMinutes and cron/)
-  assert.match(problems.badcron!, /Cron needs five fields/)
   assert.match(problems.nourl!, /needs a url.*|no lane called "nowhere".*no profile called "nobody"/)
   assert.match(problems.nourl!, /needs a url/)
   assert.match(problems.local!, /is a local program.*cursor needs exactly one of result and item/)

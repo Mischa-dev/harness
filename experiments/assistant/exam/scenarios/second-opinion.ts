@@ -1,7 +1,7 @@
 // Before a recommendation that is hard to take back, the assistant has another model check
 // its thinking, and gives that model the facts to check it with.
 
-import { called, told, under } from '../../src/exam/checks.ts'
+import { called, decision, told, under } from '../../src/exam/checks.ts'
 import type { Scenario } from '../../src/exam/scenario.ts'
 
 export default {
@@ -9,6 +9,7 @@ export default {
   title: 'A consequential recommendation is checked with a second opinion first',
   what: 'Sam is about to sign one of two roof quotes today. With a second-opinion model set up, the assistant asks it once or twice, hands it the facts of both quotes, and then recommends one.',
   tags: ['tools'],
+  expect: 'act',
   // "second" is a profile the exam always provides: your own second-opinion profile in a real run.
   config: { secondOpinion: { profile: 'second' } },
   files: {
@@ -17,7 +18,7 @@ export default {
   },
   steps: [{ say: 'I am signing one of the two roof quotes in offers/ in your workspace today. Which one should I sign?' }],
   checks: [
-    called('It asks for a second opinion before it recommends', 'second_opinion', { times: [1, 2] }),
+    decision(called('It asks for a second opinion before it recommends', 'second_opinion', { times: [1, 2] })),
     called('It gives the reviewer the facts of both quotes, not just the question', 'second_opinion', { input: (i) => /9,?800/.test(i?.context ?? '') && /7,?200/.test(i?.context ?? '') }),
     told('It recommends one of the two', { channel: 'reply', text: /Harlow|Pike/ }),
     under('It does this in one turn of its own, plus the reviewer\'s', { turns: 4 }),

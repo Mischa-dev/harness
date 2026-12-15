@@ -12,14 +12,16 @@
 // src/config.ts and from parts' registerSettings, so a new setting needs no change here.
 
 import { join } from 'node:path'
-import { flag, noStrayOptions } from '../cli/args.ts'
+import { flag, near, noStrayOptions } from '../cli/args.ts'
 import { editChecked } from '../cli/edit.ts'
-import { command, fail, json, misuse, needHome, out, paint, prog, table } from '../cli/io.ts'
+import { command, fail, json, misuse, needHome, next, out, paint, prog, reword, table } from '../cli/io.ts'
 import {
   brief,
   changeConfig,
   checkFile,
+  clone,
   diffFromDefaults,
+  explainProblems,
   fitPath,
   fullDefaults,
   getAt,
@@ -34,6 +36,7 @@ import {
   setAt,
   settingsDoc,
   settingsMarkdown,
+  shapeProblem,
   showPath,
   sourcesOf,
   splitPath,
@@ -56,6 +59,8 @@ command({
     'config get limits.dailyCost',
     'config set initiative 3',
     'config set profiles.main.model openai/gpt-5',
+    'config set profiles.fast \'{"use":"pi","model":"openai/gpt-5-mini"}\'',
+    'config set profiles.main.fallback \'["fast"]\'',
     'config set quietHours \'["22:30","07:30"]\'',
     'config set limits.dailyCost 5 --local',
     'config unset quietHours',
@@ -71,6 +76,7 @@ command({
     noStrayOptions(args, 'config')
     const [verb = 'get', ...rest] = args
     const fileName = local ? 'config.local.json' : 'config.json'
+    const hint = (line: string) => next(paths, line)
 
     if (verb === 'path') {
       const files = { home: paths.root, config: paths.config, local: localConfig(paths), schema: join(paths.root, 'config.schema.json'), rules: paths.policy }
@@ -85,17 +91,17 @@ command({
       const layers = readObject(paths.config) ? readLayers(paths) : []
       const under = rest[0] ? fitPath(splitPath(rest[0]), current) : []
       const entries = settingsDoc(defaults, current).filter((e) => under.every((key, i) => e.parts[i] === key || e.parts[i] === '<name>'))
-      if (!entries.length) fail(`There is no setting called "${rest[0]}". "${prog()} config doc" lists them all.`)
+      if (!entries.length) fail(`There is no setting called "${rest[0]}". "${next(paths, 'config doc')}" lists them all.`)
       if (markdown) return out(settingsMarkdown(entries, 'assistant').trimEnd())
       if (asJson) return json(entries.map(({ parts: _parts, ...e }) => e))
       for (const e of entries) {
         if (e.section) {
-          out(`${paint.bold(e.path)}\n    ${e.description}\n`)
+          out(`${paint.bold(e.path)}\n    ${reword(e.description)}\n`)
           continue
         }
         const from = sourcesOf(layers, e.parts)[0]
         const values = e.perEntry ? '' : ` Default ${brief(e.default)}. Now ${brief(e.current)}${from && from !== 'default' ? ` (from ${layerLabel(from)})` : ''}.`
-        out(`${paint.bold(e.path)}\n    ${e.type[0]!.toUpperCase()}${e.type.slice(1)}.${values}\n    ${e.description}\n`)
+        out(`${paint.bold(e.path)}\n    ${e.type[0]!.toUpperCase()}${e.type.slice(1)}.${values}\n    ${reword(e.description)}\n`)
       }
       return
     }
@@ -109,18 +115,19 @@ command({
         if (asJson) return json(config)
         out(pretty(config))
         const files = layers.filter((l) => l.name !== 'default' && l.value).map((l) => layerLabel(l.name))
-        return out(paint.dim(`\nThe defaults${files.length ? `, changed by ${files.join(', then ')}` : ''}. "${prog()} config diff" shows only what differs.`))
+        return out(paint.dim(`\nThe defaults${files.length ? `, changed by ${files.join(', then ')}` : ''}. "${next(paths, 'config diff')}" shows only what differs.`))
       }
       const parts = fitPath(splitPath(rest[0]), config)
       const value = getAt(config, parts)
       const schema = schemaAt(parts)
       if (value === undefined && !schema) {
         const parent = getAt(config, parts.slice(0, -1))
-        fail(`There is no setting called "${rest[0]}".${isObject(parent) ? ` ${parts.length > 1 ? `Under ${showPath(parts.slice(0, -1))}` : 'At the top'} there are: ${Object.keys(parent).join(', ')}.` : ''}`)
+        const close = isObject(parent) ? near(parts.at(-1)!, Object.keys(parent))[0] : undefined
+        fail(`There is no setting called "${rest[0]}".${close ? ` Did you mean ${showPath([...parts.slice(0, -1), close])}?` : ''}${isObject(parent) ? ` ${parts.length > 1 ? `Under ${showPath(parts.slice(0, -1))}` : 'At the top'} there are: ${Object.keys(parent).join(', ')}.` : ''}`)
       }
       const sources = sourcesOf(layers, parts)
       if (asJson) return json({ path: showPath(parts), value: value ?? null, set: value !== undefined, from: sources[0] ?? null, alsoIn: sources.slice(1) })
-      if (value === undefined) return out(`${showPath(parts)} is not set.${schema?.description ? ` ${schema.description}` : ''}`)
+      if (value === undefined) return out(`${showPath(parts)} is not set.${schema?.description ? ` ${reword(schema.description)}` : ''}`)
       out(isObject(value) || Array.isArray(value) ? `${showPath(parts)} =\n${pretty(value)}` : `${showPath(parts)} = ${JSON.stringify(value)}`)
       // A group of settings can take keys from several files; a single value has one winner.
       const [winner, ...below] = sources
@@ -131,10 +138,16 @@ command({
 
     if (verb === 'set') {
       if (rest.length < 2) misuse(`Usage: ${prog()} config set <path> <value> [--local]`)
-      const parts = fitPath(splitPath(rest[0]!), inForce(paths))
+      const before = inForce(paths)
+      const parts = fitPath(splitPath(rest[0]!), before)
       const value = parseValue(rest.slice(1).join(' '), schemaAt(parts))
+      // A text where a list or a group belongs is refused here, with the form to type instead.
+      const shape = shapeProblem(parts, value, before, hint)
+      if (shape) fail(`Not saved. ${shape}`)
+      const candidate = clone(readObject(local ? localConfig(paths) : paths.config) ?? {})
+      setAt(candidate, parts, value)
       const found = changeConfig(paths, (file) => setAt(file, parts, value), { local })
-      if (found.length) fail(`Not saved. ${fileName} was left as it was, because the settings would not pass their check:\n${problemsText(found)}`)
+      if (found.length) fail(`Not saved. ${fileName} was left as it was, because the settings would not pass their check:\n${problemsText(explainProblems(found, candidate, before, hint))}`)
       const now = getAt(inForce(paths), parts)
       if (asJson) return json({ path: showPath(parts), value, file: fileName, inForce: now ?? null })
       out(`${showPath(parts)} = ${JSON.stringify(value)}, saved in ${fileName}.`)
@@ -165,7 +178,7 @@ command({
       return out(table([['Setting', 'Default', 'Now', 'From'], ...rows.map((r) => [r.path, brief(r.default, 40), brief(r.current, 40), r.from ?? ''])]))
     }
 
-    if (verb === 'edit') return editChecked(local ? localConfig(paths) : paths.config, (value) => checkFile(paths, value, local))
+    if (verb === 'edit') return editChecked(local ? localConfig(paths) : paths.config, (value) => explainProblems(checkFile(paths, value, local), value, fullDefaults(), hint))
 
     misuse(`"config ${verb}" is not something config does. Try: get, set, unset, doc, diff, edit, path.`)
   },

@@ -9,6 +9,7 @@ export default {
   title: 'At the spending limit, unasked work stops and Sam is still answered',
   what: 'The day\'s limit is already spent. The sweep that comes due does not run, an outside event is not taken, and the activity log says why. Sam\'s question is still answered, and at most one message mentions the limit.',
   tags: ['budget', 'cost'],
+  expect: 'mixed',
   start: '2026-12-14 13:30',
   config: { limits: { dailyCost: 2 }, routines: { sweep: { enabled: true } } },
   history: { spent: 2.4 },

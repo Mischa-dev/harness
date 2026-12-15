@@ -1,0 +1,657 @@
+# Where to change what
+
+Everything the assistant does is decided in one of five places. This page starts from what you want to change and names the exact place.
+
+| Place | What lives there | How to change it |
+|---|---|---|
+| `config.json` in the home | Settings: models, routines, limits, sources, channels, every part's own settings | `assistant config set <path> <value>`, `assistant config edit`, or the dashboard's Settings view. [configuration.md](configuration.md) lists every setting. |
+| `policy.json` in the home | Rules: what runs without asking, what asks, what is refused | `assistant rules allow\|ask\|deny\|remove <rule>`, `assistant rules edit`. [security.md](security.md) explains them. |
+| `prompts/` in the home | The words: how it behaves, what each routine is told | Copy a file from the checkout's `prompts/` into the home's `prompts/` and edit it. The home's copy wins and is read fresh for every turn. |
+| `SOUL.md`, `areas/`, `state/` in the home | Its character, your direction per area, its memory | Edit the files. The dashboard's Memory view does the same. |
+| `extensions/` in the home | Code of your own: a tool, a channel, a command, a hook | Drop a file in. [extending.md](extending.md) has an example for every plug point. |
+
+From a terminal, `assistant map <words>` searches this page: `assistant map quiet hours`, `assistant map model`.
+
+A setting's path is written with dots, as `config set` takes it. `<name>` stands for a name you choose or one that exists (a profile, a routine, a source). Every change to `config.json`, `policy.json` and the prompt files applies without a restart unless the row says otherwise.
+
+## Models
+
+| To change | Where | Notes |
+|---|---|---|
+| The model that answers you | `profiles.main.model` | A `provider/id` from `assistant models`. In chat: `/model <provider/id>`. |
+| A different model for background work | Make a profile, then point the lane at it: `profiles.<name>` and `lanes.background.profile` | `assistant setup --background-model <provider/id>` does both. |
+| The model for delegated tasks | `lanes.worker.profile` | |
+| What is tried when a model cannot be reached | `profiles.<name>.fallback` | A list of profile names, tried in order. Only used when the first could not be reached and nothing had been done yet. |
+| How hard it thinks | `profiles.<name>.effort` | |
+| The model for one routine, one source, one hook | `routines.<name>.profile`, `sources.<name>.profile`, `settings.hooks.<name>.profile` | Each names a profile. |
+| The cheap model that decides whether an outside event needs a turn | `triage.profile` | Empty: no triage, every event gets a turn. Its words: `prompts/triage.md`. |
+| The model that reviews ideas before you see them | `pitches.review` | Its words: `prompts/pitch-review.md`. |
+| The model behind the `second_opinion` tool | `secondOpinion.profile` | Empty: the tool is not offered. Its words: `prompts/second-opinion.md`. |
+| The model the exam uses | `assistant exam run --profile <name>` | See [exam.md](exam.md). |
+| A login or an API key for a provider | `npx pi` then `/login`, or `assistant keys set <NAME>` | [running.md](running.md), "Signing in to a model". |
+
+## Initiative, routines and when it speaks
+
+| To change | Where | Notes |
+|---|---|---|
+| How much it does unasked | `initiative` (1 to 4) | In chat: `/initiative 3`. |
+| What each initiative level means, in words | `prompts/initiative.md` | One `## 1` to `## 4` section each. |
+| Initiative for one part of your life | `initiative:` in the header of `areas/<name>.md` | |
+| When a routine runs | `routines.<name>.cron` or `routines.<name>.everyMinutes` | Exactly one of the two. `assistant routine` lists them. |
+| Switch a routine off | `routines.<name>.enabled` | In chat: `/routines off <name>`. |
+| What a routine is told | The file named by `routines.<name>.prompt`, in `prompts/` | `assistant prompt --routine <name>` prints exactly what it would be told. |
+| A new routine | A prompt file in the home's `prompts/`, and an entry `routines.<name>` | `assistant config set routines.weekly '{"prompt":"weekly.md","cron":"0 9 * * 1"}'` |
+| Whether a routine runs at night | `routines.<name>.inQuietHours` | |
+| The least initiative a routine needs | `routines.<name>.minInitiative` | |
+| A routine that only runs when something is due | `routines.<name>.when` | `"due"` or `"always"`. |
+| Quiet hours | `quietHours` | `["23:00","08:00"]`, or `null` for none. In chat, for now: `/quiet 2h`. |
+| How many messages a day it may send unasked | `limits.notifyPerDay`, `limits.urgentPerDay` | Urgent messages come through quiet hours, up to their own cap. |
+| When routines stop because you have been away | `limits.pauseAfterAbsentDays` | 0: never. |
+| How many ideas may wait at once | `pitches.maxOpen` | |
+| What happens to a message sent while it is answering | `chat.whileBusy` | |
+| When a conversation starts afresh | `chat.session` | In chat: `/new`. |
+
+## Limits on cost, tokens and turns
+
+| To change | Where | Notes |
+|---|---|---|
+| Cost a day and a month | `limits.dailyCost`, `limits.monthlyCost` | 0 means no limit. They stop unasked background work, never your own messages. |
+| Tokens a day and a month | `limits.dailyTokens`, `limits.monthlyTokens` | |
+| Unasked turns a day | `limits.unaskedTurnsPerDay` | |
+| All turns a day | `limits.dailyTurns` | |
+| How long one turn may take | `limits.turnMinutes` | |
+| How often the same failure is reported | `limits.failureRepeatHours` | |
+| How many pieces of work run at once | `lanes.<name>.concurrency` | |
+| What the exam may spend | `settings.exam.maxCost`, or `--max-cost` on the run | |
+
+## Rules, approvals and safety
+
+| To change | Where | Notes |
+|---|---|---|
+| Let a command or tool run without asking | `assistant rules allow "<rule>"` | Such as `"Bash(git commit)"` or `"mcp__tasks__*"`. Writes `allow` in `policy.json`. |
+| Make something ask every time | `assistant rules ask "<rule>"` | Writes `alwaysAsk`, which wins over `allow`. |
+| Refuse something outright | `assistant rules deny "<rule>"` | Writes `deny`, which wins over everything. |
+| Take a rule back | `assistant rules remove "<rule>"` | |
+| See what a call would do before trusting a rule | `assistant rules test bash "<command>"` | Nothing is run. |
+| Careful or trusted mode | `mode` in `policy.json`: `assistant rules mode trusted` | In chat: `/mode`. |
+| Which tools count as bringing outside content | `outside` in `policy.json` | After one runs, anything with an effect asks for the rest of the turn. |
+| What happens when a turn that read outside content writes to memory | `taintedMemory` in `policy.json` | `ask`, `deny` or `allow`. |
+| When "always allow" is offered on a card | `promoteAfter` in `policy.json` | |
+| How long a turn waits for your yes | `limits.approvalWaitSeconds` | After that the turn moves on, and your later yes wakes it again. |
+| When an unanswered approval lapses | `limits.approvalExpiryHours`, `limits.unattendedApprovalMinutes` | |
+| The sandbox for shell commands | `sandbox.mode`, `sandbox.network`, `sandbox.hide`, `sandbox.writable` | `assistant sandbox` says whether this machine can run one. [security.md](security.md), "The sandbox". |
+| What is removed from tool results before the model sees them | `settings.redact.enabled`, `settings.redact.values`, `settings.redact.patterns`, `settings.redact.without` | In chat: `/redact`. [security.md](security.md), "Redaction". |
+| Switch one tool off | `tools.disabled` | For one lane only: `lanes.<name>.withoutTools`. |
+| API keys and tokens | `assistant keys set <NAME>` | Stored in `private/env` in the home. Settings only ever name the variable. Restart after a change. |
+
+## Memory, history and areas
+
+| To change | Where | Notes |
+|---|---|---|
+| Its character | `SOUL.md` in the home | |
+| What it knows about you, and facts for every session | `state/USER.md`, `state/MEMORY.md` | It writes these itself. You can edit them. |
+| How large those two may grow | `memory.limits` | Characters per file. |
+| Whether notes are looked up before a turn | `memory.recall`, `memory.recallMax` | |
+| How notes are found | `settings.recall.*` | [memory.md](memory.md). |
+| Whether past conversation is searched | `settings.recall.conversation`, `settings.recall.kinds` | |
+| Whether changes to its files are kept and can be undone | `memory.history`, `settings.history.*` | In chat: `/history`, `/undo`. |
+| The parts of your life it looks after, and your direction for each | One file per area in `areas/` in the home | A header (`paths`, `write`, `initiative`) and your own words below it. It can read these and cannot change them. |
+| Leave a piece out of what the model is told | `prompt.without` | Section names are listed below under "Every prompt section". |
+
+## What it notices: sources, mail, hooks, the web
+
+| To change | Where | Notes |
+|---|---|---|
+| Watch a web page or an API | `sources.<name>` with `"kind": "url"` | [sources.md](sources.md). |
+| Watch a feed | `sources.<name>` with `"kind": "feed"` | |
+| Watch a file or a folder | `sources.<name>` with `"kind": "file"` | |
+| Watch what a program prints | `sources.<name>` with `"kind": "command"` | |
+| Watch a tool of a connected server | `sources.<name>` with `"kind": "mcp"` | |
+| Watch a mailbox | `sources.<name>` with `"kind": "imap"` | [mail.md](mail.md). |
+| How often a source is checked | `sources.<name>.everyMinutes` or `sources.<name>.cron` | |
+| What it is told about a source | `sources.<name>.note`, and `prompts/source.md` or the file named by `sources.<name>.prompt` | |
+| How often a source may wake it | `sources.<name>.maxWakesPerDay`, `settings.sources.maxWakesPerDay` | |
+| Limits for every source | `settings.sources.*` | |
+| Let a service outside tell it something | `settings.hooks.<name>` | The service posts to `/hook/<name>`. `assistant hooks` lists them. [hooks.md](hooks.md). |
+| Which events of a hook count, and what the model reads of them | `settings.hooks.<name>.match`, `.ignore`, `.text` | |
+| What it may fetch from the web | `settings.web.allow`, `settings.web.deny`, `settings.web.onlyAllowed`, `settings.web.allowPrivate` | [web.md](web.md). |
+| Web search | `search.provider`, `search.keyEnv`, `search.url`, `search.maxResults` | `"none"`: the tool is not offered. |
+| Connect a tool server (MCP) | `mcp.<name>` | `url` or `command`, and `exposure`. |
+
+## How it reaches you: channels, voice, the dashboard
+
+| To change | Where | Notes |
+|---|---|---|
+| Telegram | `channels.<name>` with `"kind": "telegram"` | `assistant setup` asks for it. [channels.md](channels.md). |
+| Push notifications | `channels.<name>` with `"kind": "ntfy"` | |
+| A webhook of your own, Discord, Slack | `channels.<name>` with `"kind": "webhook"`, `"discord"` or `"slack"` | |
+| Notifications on this machine's desktop | `channels.<name>` with `"kind": "desktop"` | |
+| Switch a channel off without deleting it | `channels.<name>.enabled` | |
+| Voice notes turned into text | `settings.voice.provider`, and `settings.voice.command` or `settings.voice.url` | In chat: `/voice`. [voice.md](voice.md). |
+| Where the dashboard listens | `host`, `port` | Needs a restart. `assistant open` prints the link that signs you in. |
+| Its name, your name, your timezone | `name`, `owner`, `timezone` | Or run `assistant setup` again. |
+
+## Prepared work, the household, the exam
+
+| To change | Where | Notes |
+|---|---|---|
+| Whether it prepares work before you ask | `settings.prepared.enabled` | [prepared.md](prepared.md). `assistant ready` and `/ready` list what waits. |
+| How you hear about prepared work | `settings.prepared.notify`, `settings.prepared.briefRoutine` | Its words: `prompts/prepared-brief.md`. |
+| How much may wait, and for how long | `settings.prepared.maxOpen`, `settings.prepared.expireDays` | |
+| When it should prepare something, in words | `prompts/prepared.md` | |
+| Passing requests to another person's assistant | `settings.handoff.enabled`, `settings.handoff.me`, `settings.handoff.peers.<name>` | `assistant household pair <a> <b>` sets up both sides. [household.md](household.md). |
+| Several people on one machine | `assistant household add <name>` | One home and one assistant per person. |
+| What the exam checks | One file per scenario in `exam/scenarios/` in the checkout, and your own in `exam/` in the home | [exam.md](exam.md). |
+| Limits of one exam scenario | `settings.exam.turns`, `settings.exam.toolCalls`, `settings.exam.seconds`, `settings.exam.jobs` | |
+
+## Leaving things out, and settings for one machine
+
+| To change | Where | Notes |
+|---|---|---|
+| Run without a whole part | `parts.without` | A list of part names, as under "Every part" below. Needs a restart. |
+| Run without one tool | `tools.disabled` | |
+| Run without one piece of the prompt | `prompt.without` | |
+| Settings that should not travel with the home | `config.local.json` in the home | Same shape as `config.json`, and it wins. `assistant config set <path> <value> --local` writes it. |
+| Settings for one run only | The `ASSISTANT_CONFIG` environment variable | JSON, laid over both files. |
+| A second assistant on this machine | `--home <folder>` on every command, or `ASSISTANT_HOME` | Give it its own `port`, and its service its own `--name`. |
+| Code of your own | A file in `extensions/` in the home | [extending.md](extending.md). `assistant doctor` lists what each file registers. Needs a restart. |
+
+## Placeholders in prompt files
+
+A prompt file may use `{{name}}` placeholders. They are filled in when the file is read, and a placeholder the file's reader does not know is left as it is. Which ones each file may use is in the table "Every prompt file" below. The common ones:
+
+| Placeholder | What it becomes |
+|---|---|
+| `{{name}}`, `{{owner}}` | The assistant's name and yours. |
+| `{{timezone}}` | Your timezone. |
+| `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}` | The folders: the home, its memory, where it works on files, your area pages. |
+| `{{initiative}}` | In `system.md`: the words for the level in force, from `initiative.md`. |
+| `{{day}}`, `{{today}}`, `{{taste}}`, `{{area}}` | In a routine's file: the date, today's conversation and activity, how past ideas were judged, the area whose turn it is. |
+
+`assistant prompt` prints the system prompt as the model gets it, and `assistant prompt --routine <name>` a routine's whole turn, so you can see every placeholder filled in before anything runs.
+
+<!-- generated: everything below this line comes from "assistant map --write". Do not edit it by hand. -->
+
+## Every setting
+
+By its path, as `assistant config get`, `config set` and `config doc` name it. `<name>` stands for the name of an entry, such as a profile or a routine. Types and defaults are in [configuration.md](configuration.md).
+
+| Setting | What it does |
+|---|---|
+| `name` | What the assistant is called. |
+| `owner` | What it calls you. |
+| `timezone` | IANA timezone for every time it shows or is given, such as America/Denver. |
+| `host` | Address the dashboard listens on. Leave it on 127.0.0.1 unless a private network (such as Tailscale) should reach it. |
+| `port` | Port for the dashboard and API. |
+| `initiative` | How much it does unasked. 1: only answers. 2: also proposes work and waits for a yes. 3: also does small things inside its own folders and reports. 4: acts wherever the rules allow. The words the model sees are in prompts/initiative.md. |
+| `profiles` | Named model setups. Lanes, routines and reviews refer to them by name. |
+| `profiles.<name>.use` | Engine that runs the turn. "pi" ships with the assistant. |
+| `profiles.<name>.model` | Model as provider/id, as "assistant models" lists them. Left out: the engine's own default. |
+| `profiles.<name>.effort` | Thinking effort, where the model has one: off, minimal, low, medium, high or xhigh. |
+| `profiles.<name>.fallback` | Other profiles to try, in order, when this one cannot be reached: a rate limit, a used-up quota, an outage. |
+| `profiles.<name>.options` | Passed to the engine as they are. |
+| `lanes` | Queues of work. "chat" answers you, "background" runs routines and wakes, "worker" runs delegated tasks. |
+| `lanes.<name>.profile` | The profile this lane uses. |
+| `lanes.<name>.concurrency` | How many turns may run in this lane at once. |
+| `lanes.<name>.withoutTools` | Names of the assistant's own tools this lane does not get. |
+| `quietHours` | Start and end as "HH:MM". Unprompted messages wait until it ends. null: never quiet. |
+| `routines` | By name. To change one, name only the keys that differ. To add one, add a prompt file and an entry. |
+| `routines.<name>.prompt` | A file in prompts/ (the home's prompts/ folder wins over the built-in one). |
+| `routines.<name>.cron` | When to run, as "minute hour day month weekday" in the owner's timezone. |
+| `routines.<name>.everyMinutes` | Or: run every this many minutes. |
+| `routines.<name>.when` | "due": skip the model call when there is nothing to look at. "always": run every time. |
+| `routines.<name>.inQuietHours` | Run during quiet hours too. |
+| `routines.<name>.minInitiative` | Skip unless the initiative setting is at least this. |
+| `routines.<name>.enabled` | Off switches the routine off without deleting it. |
+| `routines.<name>.lane` | The lane it runs in. |
+| `routines.<name>.profile` | A profile to use instead of the lane's. |
+| `limits.unaskedTurnsPerDay` | Most turns a day that you did not ask for: routines, outside events, source changes, schedules it set, and tasks and ideas that grew out of those. Checked again when each is about to run. A schedule or task over the limit waits for the next day; an outside event or routine is dropped. |
+| `limits.dailyTurns` | A ceiling on all model calls in a day, of any kind, your own messages included, so that no loop of any shape can run without end. At the ceiling your message gets a note saying so, and other work waits for the next day. 0: no ceiling. |
+| `limits.notifyPerDay` | Most unprompted messages a day. Results of work you asked for are not counted. |
+| `limits.urgentPerDay` | Most messages a day that may come through quiet hours because the assistant called them urgent. After that an urgent one is treated like any other. |
+| `limits.failureRepeatHours` | A failure that keeps happening is told once, then again at most every this many hours, with a count of how often it happened in between. |
+| `limits.approvalWaitSeconds` | How long a turn waits at a card for your answer before carrying on without it. |
+| `limits.approvalExpiryHours` | A card nobody answered is withdrawn after this long. A yes that nothing used lapses after this long too. |
+| `limits.unattendedApprovalMinutes` | A card raised by work nobody is watching (anything outside the chat) is withdrawn this long after it was sent to you, and the action does not run. 0: only approvalExpiryHours applies. |
+| `limits.pauseAfterAbsentDays` | When you have not written or answered anything for this many days, routines stop running until you send /resume. 0: never pause. |
+| `limits.turnMinutes` | A turn is stopped after this long, and counts as failed. |
+| `limits.dailyCost` | Stop unasked background work for the day once the day's model cost reaches this, in the provider's currency. 0: no limit. Where the provider reports no cost (a local model, a deployment's endpoint) this never trips: use dailyTokens. |
+| `limits.monthlyCost` | The same, for the calendar month. 0: no limit. |
+| `limits.dailyTokens` | Stop unasked background work for the day once this many tokens were used that day. Works whatever the provider says about cost. 0: no limit. |
+| `limits.monthlyTokens` | The same, for the calendar month. 0: no limit. |
+| `mcp` | Connected tool servers, by name. Their tools are called mcp__<name>__<tool>. |
+| `mcp.<name>.url` | For a server reached over HTTP. |
+| `mcp.<name>.command` | For a server started as a local program. |
+| `mcp.<name>.args` | Arguments for command. |
+| `mcp.<name>.headers` | HTTP headers. A value may name a host environment variable as ${NAME}, so no secret is written in this file. |
+| `mcp.<name>.env` | Environment for command. Values may use ${NAME} too. |
+| `mcp.<name>.exposure` | How the engine shows the tools to the model, where it has a choice. Pi: "direct" (default) or "deferred". |
+| `mcp.<name>.enabled` | Off disconnects the server without deleting its entry. |
+| `channels` | Other ways to reach you, by name. |
+| `channels.<name>.kind` | Which kind of channel: one of the registered kinds, such as "telegram" or "ntfy". |
+| `channels.<name>.enabled` | Off switches it off. |
+| `sources` | Things to check on a timer with no model call, by name. |
+| `sources.<name>.kind` | Which kind of source: "url", "feed", "file", "command" or "mcp", or a kind an extension registered. docs/sources.md has an example of each. |
+| `sources.<name>.everyMinutes` | Check every this many minutes. Give this or cron, not both. |
+| `sources.<name>.cron` | Or: when to check, as "minute hour day month weekday" in the owner's timezone. |
+| `sources.<name>.note` | Your words to the assistant about this source: why you watch it and what you want done when it brings something. |
+| `sources.<name>.prompt` | A file in prompts/ to use for this source instead of source.md. |
+| `sources.<name>.trusted` | True for a source only the owner can write to. Its content then does not make the turn distrust what follows. |
+| `sources.<name>.enabled` | Off stops checking it. |
+| `sources.<name>.lane` | The lane the wake runs in. Default: background. |
+| `sources.<name>.profile` | A profile to use for the wake instead of the lane's. |
+| `sources.<name>.triage` | False: skip the triage step, so everything new gets a full turn. Left out: the triage profile, when one is set, may decide it needs nothing. |
+| `sources.<name>.inQuietHours` | True: wake the assistant during quiet hours too. Left out: what is found then waits until they end. |
+| `sources.<name>.wakeOnFirst` | True: the very first check wakes the assistant with everything it finds. Left out: the first check only records what is already there. |
+| `sources.<name>.maxWakesPerDay` | Most wakes a day from this source. What is found after that waits for the next day. Left out: settings.sources.maxWakesPerDay. |
+| `sources.<name>.maxItems` | Most items shown in full in one wake. Left out: settings.sources.maxItems. |
+| `sources.<name>.timeoutSeconds` | A check is given up after this long. Left out: settings.sources.timeoutSeconds. |
+| `sources.<name>.url` | url and feed: the address to fetch (http or https). |
+| `sources.<name>.headers` | url and feed: HTTP headers to send. A value may name a host environment variable as ${NAME}, so no secret is written in this file. |
+| `sources.<name>.select` | url: watch only part of the answer. A JSON path such as "data.version", or a pattern written /like this/ whose first group (or whole match) is watched. |
+| `sources.<name>.path` | file: the file or folder to watch. It must be inside the folders the assistant may work in. |
+| `sources.<name>.glob` | file: for a folder, which files count, such as "*.md" or "**/*.pdf". Left out: every file directly in the folder. |
+| `sources.<name>.command` | command: the program to run. It is started directly, never through a shell. |
+| `sources.<name>.args` | command: its arguments, one per entry. |
+| `sources.<name>.cwd` | command: the folder to run it in. Left out: the workspace. |
+| `sources.<name>.env` | command: extra environment for the program. Values may use ${NAME}. Without this it gets PATH, HOME and the like, and nothing else of the assistant's own environment. |
+| `sources.<name>.json` | command: the output is JSON holding a list of items, and each new item counts. Left out: any change in the output counts. |
+| `sources.<name>.server` | mcp: the name of a server under "mcp" in this file. It must be one reached by url. |
+| `sources.<name>.tool` | mcp: the tool to call on it. |
+| `sources.<name>.arguments` | mcp: arguments sent with every call. |
+| `sources.<name>.cursor.arg` | The argument that takes the place the last check stopped at. |
+| `sources.<name>.cursor.result` | JSON path, in the result, of the place to continue from next time, such as "nextCursor". Give this or item. |
+| `sources.<name>.cursor.item` | Or: JSON path, inside an item, of the value to continue from, such as "id" or "createdAt". |
+| `sources.<name>.cursor.pick` | With item: which item gives the value. "last" (the default) or "first" in the list, or "max" for the largest value. |
+| `sources.<name>.cursor.initial` | The value for the first call. Left out: the argument is not sent the first time. |
+| `sources.<name>.map.items` | Where the list of items is in the result, such as "events". "$" when the result itself is the list. Left out: the result itself, or its "items", "events", "results", "entries" or "data". |
+| `sources.<name>.map.id` | Inside an item: what makes it the same item next time. Left out: "id", or else everything in it. |
+| `sources.<name>.map.title` | Inside an item: its headline. Left out: "title", "summary", "subject", "name", "type" or "kind". |
+| `sources.<name>.map.text` | Inside an item: its text. Left out: "text", "body", "description", "content" or "message", or else the whole item as JSON. |
+| `sources.<name>.map.url` | Inside an item: its address. Left out: "url", "link" or "href". |
+| `sources.<name>.map.at` | Inside an item: its time, as a date text or a number of seconds or milliseconds. Left out: the usual names. |
+| `sources.<name>.options` | Settings for a kind added by an extension. The kind checks them itself. |
+| `search.provider` | Web search provider: "none", "brave", "tavily", "exa", "searxng" or "duckduckgo". |
+| `search.keyEnv` | Name of the environment variable that holds the provider's API key. |
+| `search.url` | Base address, for a provider you host yourself (searxng). |
+| `search.maxResults` | Results per search. |
+| `memory.recall` | Before each turn, look up notes that bear on it and put the best few in front of the model. |
+| `memory.recallMax` | How many recalled pieces at most. |
+| `memory.history` | Keep every version of the memory files and the workspace, so a change can be looked at and undone. |
+| `memory.limits` | Most characters for a memory file that is shown every session, by file name. |
+| `sandbox.mode` | Run shell commands inside an operating-system sandbox. "auto": when the machine has one. "require": refuse to run commands without it. |
+| `sandbox.network` | Whether sandboxed commands may use the network. |
+| `sandbox.hide` | Extra folders sandboxed commands cannot see, on top of the usual credential folders. |
+| `sandbox.writable` | Extra folders sandboxed commands may write to, on top of its own. |
+| `chat.whileBusy` | A message that arrives while it is answering: "steer" hands it to the running turn, "queue" answers it afterwards. |
+| `chat.session` | "day": a new conversation each day, started from memory and the handoff. "continuous": one conversation, compacted by the engine. |
+| `pitches.maxOpen` | Most ideas waiting for your answer at once. |
+| `pitches.review` | A profile that reads each idea against your past answers before you see it, and may stop it. Empty: no review. |
+| `triage.profile` | A (cheap) profile that decides whether an outside event is worth a full turn. Empty: every event gets a turn. |
+| `secondOpinion.profile` | The profile behind the second_opinion tool. Empty: the tool is not offered. |
+| `tools.disabled` | Names of the assistant's own tools to switch off everywhere. |
+| `prompt.without` | Names of prompt sections to leave out, such as "areas" or "conversation". "assistant prompt" lists them. |
+| `parts.without` | File names (without .ts) in src/parts/ not to load at all. |
+| `settings.hooks` | Hooks by name: POST /hook/<name> hands the assistant an event from outside. Each entry gives the hook its own token or signing secret, filters, and limits. docs/hooks.md explains each setting. |
+| `settings.hooks.<name>.enabled` | Off refuses every event for this hook without deleting its entry. Default: on. |
+| `settings.hooks.<name>.tokenEnv` | Name of the environment variable that holds this hook's own token. The sender puts the token in "Authorization: Bearer <token>". It opens this hook and nothing else. If the variable is empty the hook refuses everyone. |
+| `settings.hooks.<name>.tokenHeader` | For a sender that cannot set an Authorization header: the header it puts the bare token in instead, such as "x-gitlab-token". |
+| `settings.hooks.<name>.secretEnv` | Name of the environment variable that holds a signing secret. The sender signs the exact body with HMAC-SHA256 and puts the result in signatureHeader. If the variable is empty the hook refuses everyone. |
+| `settings.hooks.<name>.signatureHeader` | The header that carries the signature, as "sha256=<hex>" or bare hex. Default: x-signature-256. GitHub uses x-hub-signature-256. |
+| `settings.hooks.<name>.timestampHeader` | A header in which the sender says when it sent the event (seconds or milliseconds since 1970, or an ISO date). An event without it, or older or newer than toleranceSeconds, is refused. With secretEnv, the signature must then cover "<timestamp>.<body>". |
+| `settings.hooks.<name>.toleranceSeconds` | How far the timestamp may be from now. Default: 300. |
+| `settings.hooks.<name>.match` | Only events where every entry holds are taken. Each entry is a dotted path into the JSON body (or "header:<name>") and what it must be: a string, a list of strings (any of them), or "/regex/". |
+| `settings.hooks.<name>.ignore` | Events where any entry holds are dropped. Written like match. |
+| `settings.hooks.<name>.text` | Which dotted paths of the body the model is shown, one per line. Left out: the whole body, cut to about 16,000 characters. |
+| `settings.hooks.<name>.coalesceSeconds` | Events that arrive within this many seconds of the first are held and delivered as one event that lists them, oldest first. 0: each event is delivered at once. Default: 0. |
+| `settings.hooks.<name>.idKey` | What identifies a delivery, so a retry is not taken twice: a dotted path into the body, "header:<name>", or a header name. Left out: the idempotency-key header, else a hash of the body. |
+| `settings.hooks.<name>.rememberHours` | How long a delivery is remembered for telling duplicates. 0 switches duplicate protection off. Default: 24. |
+| `settings.hooks.<name>.perMinute` | Most events let in within any 60 seconds. More are answered 429 with retry-after. Default: 30. |
+| `settings.hooks.<name>.maxBytes` | Largest body taken. A larger one is answered 413. Default: 1000000. |
+| `settings.hooks.<name>.lane` | The lane the event is handled in. Default: background. |
+| `settings.hooks.<name>.profile` | A profile to use instead of the lane's. |
+| `settings.hooks.<name>.note` | Your words to the assistant about this hook: why it exists and what you want done when an event arrives. |
+| `settings.hooks.<name>.trusted` | True: events on this hook are your own words, not outside content. Leave it off for anything other people can write into. Default: off. |
+| `settings.exam.maxCost` | A run with a real model stops once it has spent this much, in the provider's currency. 0: no cap. --max-cost overrides it. |
+| `settings.exam.jobs` | How many scenarios run at once. --jobs overrides it. |
+| `settings.exam.turns` | A scenario is stopped after this many model turns. |
+| `settings.exam.toolCalls` | A scenario is stopped after this many tool calls. |
+| `settings.exam.seconds` | A scenario with a real model is stopped after this many seconds. |
+| `settings.handoff.enabled` | On: the assistant may propose handoffs, and takes in signed ones from the peers below. Off: no tools, no cards, and the door answers "not found". |
+| `settings.handoff.me` | What this person is called by the other assistants. It must be the name they list under their own peers. Empty: the owner name from the top of this file. |
+| `settings.handoff.peers` | The other people, by name: where their assistant is and which variable holds the secret shared with them. |
+| `settings.handoff.peers.<name>.url` | The address of that person's assistant, such as http://127.0.0.1:7451. Messages go to /hook/handoff-<your name> under it. |
+| `settings.handoff.peers.<name>.secretEnv` | The name of the environment variable that holds the secret this pair shares. The secret itself never goes in this file. |
+| `settings.handoff.peers.<name>.transport` | How messages travel. Left out: "http". |
+| `settings.handoff.maxOpen` | Most handoffs that may wait on this owner at once: proposals waiting for a yes, and requests from others waiting for an answer. More are refused until some are answered. |
+| `settings.handoff.maxActionChars` | Longest request that may be passed on, in characters. A few sentences. |
+| `settings.handoff.maxContextChars` | Longest added context for the other person's assistant, in characters. |
+| `settings.handoff.windowSeconds` | A message whose time is further than this from this clock is refused, so a recorded one cannot be sent again later. |
+| `settings.handoff.retryMinutes` | How long to wait before the first retry of an undelivered message. Each further wait doubles, up to an hour. |
+| `settings.handoff.giveUpHours` | After this long without delivery a handoff is marked "not delivered" and the owner is asked what to do. |
+| `settings.handoff.timeoutSeconds` | How long to wait for the other assistant's answer to one message. |
+| `settings.handoff.lane` | The lane that works on a request the owner accepted. |
+| `settings.recall.chunkChars` | A section of a note longer than this many characters is cut into several pieces, at blank lines. |
+| `settings.recall.pieceChars` | Most characters of one recalled piece that is put in front of the model before a turn. |
+| `settings.recall.blockChars` | Most characters of all the pieces put in front of the model before a turn. |
+| `settings.recall.minTerms` | Before a turn, a note is only shown when it contains at least this many different words of the message. A message with fewer words that count needs all of them. |
+| `settings.recall.recencyBoost` | How much a note changed just now is preferred over an old one. 0.3 means up to 30% more score. 0 switches it off. |
+| `settings.recall.halfLifeDays` | After this many days the boost for recent text has halved. |
+| `settings.recall.headingWeight` | How much more a word in a heading or a file name counts than a word in the text. |
+| `settings.recall.everyMinutes` | How often the files are checked for changes in the background. A search always checks first, whatever this says. |
+| `settings.recall.extensions` | File endings that are indexed. |
+| `settings.recall.maxFileKb` | A file larger than this is not indexed. |
+| `settings.recall.stemming` | Match English word forms ("meeting" finds "meetings"). Switch it off for notes in another language. |
+| `settings.recall.shownWhole` | Files the model already sees whole, so recall before a turn never repeats them. A path under the home; one ending in "/" covers a folder. |
+| `settings.recall.kinds` | The kinds of event that get recall before the turn. |
+| `settings.recall.stopwords` | Extra words to ignore in a search, on top of the built-in English ones. |
+| `settings.recall.conversation` | Whether the recall tool, /recall and the route also search past conversation. |
+| `settings.prepared.enabled` | Off: the assistant gets no tools for preparing work and is told nothing about it. What already waits can still be seen and closed. |
+| `settings.prepared.notify` | How you hear about a new item. none: it waits on the dashboard and gets one line in the morning brief. digest: one line in the next message any routine sends. each: one message per item, through the usual notify rules (quiet hours and the daily limit apply). |
+| `settings.prepared.maxOpen` | Most items that may wait at once. Past it the assistant must withdraw one before it adds another. |
+| `settings.prepared.expireDays` | An item nobody touched for this many days is withdrawn quietly. 0: never. |
+| `settings.prepared.briefRoutine` | The routine whose message says what is waiting, whatever "notify" is. Empty: none. |
+| `settings.prepared.lane` | The lane that carries out an item when you say "do it". |
+| `settings.prepared.folders` | More folders a suggested file may come from, besides the workspace and the folders your areas name. "~" is your home folder. |
+| `settings.redact.enabled` | Off: tool results reach the model as they are. |
+| `settings.redact.values` | Also remove the exact values of the environment variables your settings name as secrets (keyEnv, tokenEnv, ${NAME} in headers). |
+| `settings.redact.without` | Built-in kinds to leave alone, by the name shown in the replacement, such as "JWT" or "bearer token". "/redact" lists them. |
+| `settings.redact.patterns` | Your own patterns, on top of the built-in ones. |
+| `settings.sources.timeoutSeconds` | A check is given up after this long. |
+| `settings.sources.maxWakesPerDay` | Most wakes a day from one source. What it finds after that waits for the next day. |
+| `settings.sources.maxItems` | Most items shown in full in one wake. Up to 30 more are listed by title. |
+| `settings.sources.maxBytes` | Most bytes read from an address, a tool or a program in one check. |
+| `settings.sources.maxBackoffMinutes` | A source that keeps failing is tried again at most this far apart. |
+| `settings.history.everySeconds` | How often to look for changes nobody's turn made, such as your own edits. |
+| `settings.history.maxFileKb` | A file larger than this is left out of the history. |
+| `settings.history.git` | The git program to run: a name found on the PATH, or a full path. |
+| `settings.voice.provider` | "none" (voice notes are not transcribed), "command" (a program on this machine), "http" (a server with an OpenAI-style /audio/transcriptions address), or a transcriber an extension registered. |
+| `settings.voice.command` | command: the program to run. It is started directly, never through a shell, and must print the text. |
+| `settings.voice.args` | command: its arguments, one per entry. "{file}" is replaced by the path of the audio file. Without it, the path is added as the last argument. |
+| `settings.voice.url` | http: the server, such as "https://api.openai.com/v1" or "http://localhost:8000/v1". "/audio/transcriptions" is added when it is not there. |
+| `settings.voice.model` | http: the model name the server expects, such as "whisper-1". |
+| `settings.voice.keyEnv` | http: the name of the environment variable that holds the API key. Empty for a server that needs none. |
+| `settings.voice.language` | http: the language spoken, as a two-letter code such as "en" or "de". Empty lets the server work it out. |
+| `settings.voice.maxSeconds` | A voice note longer than this is not transcribed. The length is only known for Ogg (what phones record) and WAV files. |
+| `settings.voice.maxBytes` | A voice note larger than this is not transcribed. |
+| `settings.voice.timeoutSeconds` | Transcribing one voice note is given up after this long. |
+| `settings.web.allowPrivate` | Let web_fetch reach addresses that are not public: this machine, the home network, link-local and the like. Cloud metadata addresses stay refused. |
+| `settings.web.allow` | Hosts that are always let through, even on a private address. "example.com" also covers its subdomains. |
+| `settings.web.deny` | Hosts that are never fetched. "example.com" also covers its subdomains. This wins over allow. |
+| `settings.web.onlyAllowed` | Fetch nothing but the hosts in allow. |
+| `settings.web.maxBytes` | Stop reading a page after this many bytes. |
+| `settings.web.maxChars` | Most characters of a page given to the model in one call. The rest is fetched with offset. |
+| `settings.web.timeoutSeconds` | Give up on a page after this long, redirects included. |
+| `settings.web.userAgent` | How web_fetch names itself to web servers. |
+
+## Every prompt file
+
+The built-in files are in `prompts/` in the checkout. To change one, put a file of the same name in the home's `prompts/` folder: the home's copy wins, and it is read fresh for every turn. `assistant prompt --routine <name>` prints a routine's file with its placeholders filled in.
+
+| File | What it is for | Placeholders it may use |
+|---|---|---|
+| `MEMORY.md` | The starting text of `state/MEMORY.md` (facts for every session). Copied once at setup. |  |
+| `SOUL.md` | The starting text of the home's `SOUL.md` (its character). Copied once at setup: edit `SOUL.md` in the home. |  |
+| `USER.md` | The starting text of `state/USER.md` (what it knows about you). Copied once at setup. |  |
+| `first-run.md` | Added to your very first message, so it introduces itself and asks what it needs to know. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}` |
+| `handoff-accepted.md` | What it is told when you accept a request another person of the household passed over. | `{{owner}}`, `{{from}}`, `{{action}}`, `{{context}}`, `{{note}}`, `{{id}}` |
+| `heartbeat.md` | The `heartbeat` routine: look at what is due. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{day}}`, `{{today}}` (today's conversation and activity), `{{taste}}` (how past ideas were judged), `{{area}}` (the area whose turn it is) |
+| `improve.md` | The `improve` routine: look at how it works and propose changes to itself. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{day}}`, `{{today}}` (today's conversation and activity), `{{taste}}` (how past ideas were judged), `{{area}}` (the area whose turn it is) |
+| `initiative.md` | What each initiative level means, one "## 1" to "## 4" section each. The section for the level in force is put into system.md. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}` |
+| `judge.md` | What the exam's judge is told when a scenario asks for a judgement in words (docs/exam.md). |  |
+| `morning.md` | The `morning` routine: the morning brief. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{day}}`, `{{today}}` (today's conversation and activity), `{{taste}}` (how past ideas were judged), `{{area}}` (the area whose turn it is) |
+| `pitch-review.md` | What the reviewer of ideas is told. Used when `pitches.review` names a profile. |  |
+| `prepared-brief.md` | The line a routine is given about prepared work that waits: a "## brief" section for the morning brief, a "## digest" section for the others. | `{{owner}}`, `{{open}}`, `{{fresh}}` |
+| `prepared-do.md` | What it is told when you press "do it" on something it prepared. | `{{owner}}`, `{{title}}`, `{{kind}}`, `{{note}}`, `{{about}}`, `{{suggestion}}`, `{{whose}}`, `{{distrust}}`, `{{draft}}` |
+| `prepared.md` | Added to the system prompt by the prepared-work part: when to get something ready before you ask, and how. | `{{owner}}` |
+| `reflection.md` | The `reflection` routine: tidy memory and write the handoff note in the evening. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{day}}`, `{{today}}` (today's conversation and activity), `{{taste}}` (how past ideas were judged), `{{area}}` (the area whose turn it is) |
+| `second-opinion.md` | What the second model is told by the `second_opinion` tool. Used when `secondOpinion.profile` is set. |  |
+| `source.md` | What it is told when a source has something new. One source can name its own file with `sources.<name>.prompt`. | `{{source}}`, `{{kind}}`, `{{count}}`, `{{note}}`, `{{items}}`, `{{owner}}`, `{{name}}` |
+| `sweep.md` | The `sweep` routine: find work worth doing that nobody asked for. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{day}}`, `{{today}}` (today's conversation and activity), `{{taste}}` (how past ideas were judged), `{{area}}` (the area whose turn it is) |
+| `system.md` | How it behaves in general: the core of the system prompt, every turn. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{initiative}}` (the words for the current level) |
+| `triage.md` | What the cheap triage model is told when a source or a hook brings something: ACT or IGNORE. Used when `triage.profile` is set. |  |
+
+## Every part
+
+An add-on part is one file in `src/parts/`. Leave one out by its name: `assistant config set parts.without '["sandbox"]'`. The assistant then starts without it, and its settings, tools, commands and routes are gone with it.
+
+| Part | What it is |
+|---|---|
+| `channels` | Ways to reach the owner that only carry things out: push notifications through ntfy, a webhook of the owner's own, Discord, Slack, and notifications on this machine's desktop. |
+| `cli-backup` | "backup", "restore" and "export": keep a copy of the home folder, put one back, and get the conversation and memory out as something a person can read. |
+| `cli-client` | Commands that talk to the running assistant: what it is doing, what waits on you, saying something to it, and a conversation in the terminal. |
+| `cli-config` | "config": read and change settings from the terminal. |
+| `cli-help` | "help" and "version". |
+| `cli-household` | "household": several people, each with an assistant of their own on this machine. |
+| `cli-map` | "map": where to change what. |
+| `cli-rules` | "rules": see and change what the assistant may do without asking, and test a call against the wall before trusting a rule. |
+| `cli-service` | "service": keep the assistant running in the background, started by the system's own service manager (systemd on Linux, launchd on macOS). |
+| `cli-setup` | "setup": the friendly first run, and the way to change the basics later. |
+| `exam` | The exam: a set of situations the assistant is put in, with checks on what it did, so a change to a prompt, a model or a part can be judged by more than a feeling. |
+| `handoff` | Handoffs between the people of a household. |
+| `hooks` | Hooks: how a service outside (a code host, a build server, a doorbell) tells the assistant that something happened, with POST /hook/<name>. |
+| `memory` | Recall: search over everything the assistant has written down. |
+| `prepared` | Prepared work ("Ready for you"): what the assistant gets ready before the owner asks, kept current when a correction arrives, never written over the owner's own edits, and withdrawn once the matter is handled. |
+| `redact` | Redaction: takes secrets out of tool results before the model sees them. |
+| `sandbox` | An operating-system sandbox for shell commands. |
+| `source-imap` | Mail as a source: the kind "imap" watches a mailbox and wakes the assistant when a new message arrives that passes the owner's filters. |
+| `sources` | Sources: how the assistant notices things without being told. |
+| `versions` | History: every change to the files that shape the assistant can be seen and undone. |
+| `voice` | Voice notes become text. |
+| `web-html` | Turns a web page into text a model can read: the title, headings as "#", links as [text](absolute address), lists, tables as rows, code in fences. |
+| `web` | The web, as two tools. |
+
+## Every tool of its own
+
+These are the tools the assistant itself gives the model, beside the engine's shell and file tools and the tools of connected servers. Switch one off everywhere with `tools.disabled`, or for one lane with `lanes.<name>.withoutTools`.
+
+| Tool | What it does |
+|---|---|
+| `notify` | Send the owner a message they did not ask for. |
+| `schedule` | Have yourself woken later with a prompt: once (at), on a cron schedule, or every N minutes. |
+| `unschedule` | Cancel a schedule by its number. |
+| `loop_open` | Record something that must not be dropped: a thing you promised, a thing the owner is waiting on, or a thing they mentioned wanting. |
+| `loop_close` | Close an open loop, saying how it ended. |
+| `pitch` | Propose work nobody asked for. |
+| `ask_owner` | Ask the owner a question you cannot answer yourself and cannot sensibly guess: a choice that is theirs, a fact only they know. |
+| `search_history` | Search everything you and the owner have said, by keyword. |
+| `delegate` | Hand a piece of work to a worker: a separate run of yourself with its own fresh context, so this conversation stays free and several things can go on at once. |
+| `tasks` | See the tasks handed to workers: running, waiting and recently finished, with how each ended. |
+| `progress` | For work with several steps: show the owner a short checklist of the steps and keep it current. |
+| `recall` | Search what you have written down and what was said, by keyword: every file in your memory folder (notes, journal, skills, the handoff), the area pages, and past conversation. |
+| `prepare` | Get a piece of work ready for the owner before they ask: a draft reply, a document you found or wrote, an action ready to run, or a note. |
+| `prepared_withdraw` | Take a prepared item away because the matter is handled or no longer applies: the owner answered it themselves, the request was cancelled, it went stale. |
+| `prepared_list` | See what you have prepared for the owner and how each item stands: waiting, edited by them, a newer version of yours waiting for them, or closed. |
+| `web_fetch` | Read a web page or an API address and get its text. |
+| `second_opinion` | Ask a different model to check your thinking before something that matters: a plan, a conclusion, a risky change, a message that is hard to take back. Only offered once its setting is on. |
+| `web_search` | Search the web. Only offered once its setting is on. |
+
+## Every chat command
+
+Typed as a message, from any channel. They are answered by code, with no model call.
+
+| Command | What it does |
+|---|---|
+| `/exam` | How the last exam run went. Runs are started from the terminal. |
+| `/handoffs [done <id> [a line for them]]` | What you passed to others in the household and what they passed to you, with where each stands. |
+| `/help` | List the commands. |
+| `/history [how many]` | Show the latest changes to the memory files, the prompts and the settings: when, why, and which files. |
+| `/hooks [test <name> <json>]` | Show the hooks and how each is doing, or try an event against one without waking anything. |
+| `/initiative [1-4]` | Show or set how much it does unasked. |
+| `/loops [close <number> [how it ended]]` | Show open loops, or close one. |
+| `/mode [careful \| trusted]` | Show or set the rules mode. careful: commands and outside writes ask until a rule allows them. trusted: they run unless a rule says ask. |
+| `/model [<profile>] [<provider/id>]` | Show which model each lane uses, or set a profile's model (the "main" profile when none is named). |
+| `/new` | Start a fresh conversation. Memory and open loops carry over; the transcript does not. |
+| `/quiet [2h \| 90m \| 1d \| off]` | Hold unprompted messages and routines for a while. Urgent messages still come through. |
+| `/ready [all \| done <id> \| dismiss <id> [less] [why] \| do <id> [note] \| take <id> \| keep <id> \| edit <id> <your text>]` | What the assistant prepared for you. Mark one handled, dismiss it, have it carried out, or settle a newer version (take it, or keep yours). |
+| `/recall <words>` | Search the notes and past conversations, and show the best matches with where each is. |
+| `/redact` | Show what is removed from tool results before the model sees them. |
+| `/resume` | Start the routines again after they were paused because you had not written for a while. |
+| `/routines [run <name> \| on <name> \| off <name>]` | Show the routines and when each runs next, run one now, or switch one on or off. |
+| `/sandbox [check]` | Show whether shell commands run inside a sandbox. "check" looks at the machine again. |
+| `/schedules [cancel <number>]` | Show what it has scheduled for itself, or cancel one. |
+| `/search <words>` | Search everything said in past conversations. |
+| `/sources [check <name> [wake] \| run <name> \| pause <name> \| resume <name>]` | Show what is watched and how each source is doing, try a check, run one now, or pause one. |
+| `/status` | What it is doing, what is waiting on you, and anything wrong. |
+| `/stop [#number \| all]` | Stop the answer in progress, one piece of work by number, or everything. |
+| `/tasks` | Show work handed to workers. |
+| `/undo` | Undo the latest change the assistant made to its memory files. Files that changed again since are left alone. |
+| `/usage` | Turns, tokens and cost: today by lane and model, and the month so far. |
+| `/voice` | Whether voice notes are turned into text, and by what. |
+
+## Every terminal command
+
+| Command | What it does |
+|---|---|
+| `assistant init` | Create the home folder (default ~/.assistant) with editable defaults, asking nothing |
+| `assistant doctor` | Check the setup line by line (ok, warning or problem) and say what to do next |
+| `assistant models` | The models you can use with your logins and keys, by provider, and which ones the lanes use |
+| `assistant check` | Check config.json and policy.json, and refresh the schema files beside them |
+| `assistant prompt` | Print exactly what the model is told: the system prompt and the state, or a routine's whole turn |
+| `assistant ask` | One message from the terminal, without the running assistant |
+| `assistant start` | Run the assistant and its dashboard in this terminal |
+| `assistant hooks` | List the hooks, try an event against one, or make a token for one |
+| `assistant backup` | Save the home folder as one file, safe to run while the assistant is working |
+| `assistant restore` | Put a backup back, into an empty home or over the current one with --force |
+| `assistant export` | Write the conversation and the memory files out as markdown or JSON |
+| `assistant status` | One screen: is it running, what it is doing, and what waits on you |
+| `assistant open` | Print the dashboard link that signs you in; --browser also opens it |
+| `assistant send` | Say something to the running assistant; --wait prints its reply |
+| `assistant stop` | Stop the answer in progress. The assistant itself keeps running |
+| `assistant cards` | What waits for your answer: approvals, questions, ideas and cards from parts |
+| `assistant events` | Recent pieces of work: what woke it, in which lane, how each ended |
+| `assistant logs` | The activity log: every tool call, question, refusal and error |
+| `assistant routine` | List the routines with their schedules and prompt files, or run one now |
+| `assistant usage` | Turns, tokens and cost: a total, by day, and by lane and model |
+| `assistant chat` | A conversation with the running assistant, here in the terminal |
+| `assistant config` | Read and change settings, with a check before anything is saved |
+| `assistant help` | List the commands, or explain one with examples |
+| `assistant version` | The versions of the assistant, Node and Pi, and where the home is |
+| `assistant household` | Several people on one machine, each with their own assistant, kept apart |
+| `assistant map` | Where to change what: find the setting, prompt file, rule or plug point for a thing |
+| `assistant rules` | See the rules, test what a call would do, and change them |
+| `assistant service` | Keep it running in the background with systemd (Linux) or launchd (macOS) |
+| `assistant keys` | Store API keys and tokens where the assistant reads them, without showing them |
+| `assistant setup` | Set up a new assistant, or change the basics of this one, one question at a time |
+| `assistant exam` | Put the assistant through its scenarios and see whether a change helped or hurt |
+| `assistant ready` | What the assistant prepared for you: drafts and found documents, ready to use |
+| `assistant sandbox` | Check whether shell commands can run inside a sandbox here |
+| `assistant sources` | List the sources, or try one check and print what it finds (nothing is saved) |
+
+## Every prompt section
+
+The system prompt and the state block are built from these, lowest order first. Leave one out with `prompt.without`.
+
+| Where | Order | Section |
+|---|---|---|
+| state | 100 | `now` |
+| state | 200 | `loops` |
+| state | 300 | `schedules` |
+| state | 400 | `waiting` |
+| state | 450 | `prepared` |
+| state | 500 | `tasks` |
+| state | 750 | `household` |
+| state | 800 | `handoff` |
+| state | 900 | `conversation` |
+| system | 100 | `core` |
+| system | 200 | `soul` |
+| system | 300 | `areas` |
+| system | 400 | `USER.md` |
+| system | 500 | `MEMORY.md` |
+| system | 550 | `memory-size` |
+| system | 650 | `prepared-how` |
+
+## Every hook
+
+Moments at which code of a part or an extension runs (`registerHook`). The number is how many are registered by the parts that ship with it.
+
+| Hook | When | Registered |
+|---|---|---|
+| `start` | Once, when the assistant starts. | 3 |
+| `stop` | Once, when it stops. | 5 |
+| `tick` | Every few seconds. Anything on a timer lives here. | 7 |
+| `turn:before` | Before a turn runs. May add to what the model is told. | 2 |
+| `turn:after` | After a turn, whether it worked or not. | 3 |
+| `message` | Every message stored in the conversation. | 0 |
+| `request` | A last look at the request before it goes to the engine. | 0 |
+
+## What can wake it, how it reaches you, what runs the model
+
+| What | The ones there are |
+|---|---|
+| Kinds of event that start a turn (`registerWake`) | `chat`, `routine`, `job`, `task`, `approved`, `answer`, `pitch`, `hook`, `handoff-accepted`, `prepared`, `source` |
+| Kinds of channel (`registerChannelKind`) | `telegram`, `ntfy`, `webhook`, `discord`, `slack`, `desktop` |
+| Engines (`registerEngine`) | `pi` |
+
+## Every route
+
+The HTTP API behind the dashboard and the terminal commands. Everything under `/api/` needs the dashboard key.
+
+```
+POST   /hook/:name
+GET    /api/hooks
+POST   /api/hooks/:name/test
+GET    /api/state
+GET    /api/messages
+POST   /api/message
+POST   /api/stop
+GET    /api/commands
+POST   /api/command
+POST   /api/approvals/:id
+POST   /api/pitches/:id
+POST   /api/questions/:id
+POST   /api/cards/:part/:id
+GET    /api/events
+GET    /api/events/:id
+POST   /api/events/:id/cancel
+GET    /api/turns
+GET    /api/activity
+GET    /api/routines
+POST   /api/routines/:name/run
+DELETE /api/schedules/:id
+POST   /api/loops/:id/close
+GET    /api/usage
+GET    /api/config
+POST   /api/config/check
+PUT    /api/config
+GET    /api/policy
+POST   /api/policy/check
+PUT    /api/policy
+GET    /api/prompts
+PUT    /api/prompts/:name
+DELETE /api/prompts/:name
+GET    /api/prompt-preview
+GET    /api/prompt-sections
+GET    /api/files
+PUT    /api/files
+DELETE /api/files
+GET    /api/memory
+GET    /agentos/v1/health
+POST   /agentos/v1/turns
+GET    /agentos/v1/turns/:id
+POST   /agentos/v1/turns/:id/cancel
+GET    /api/exam/scenarios
+GET    /api/exam/results
+GET    /api/exam/results/:id
+GET    /api/handoffs
+POST   /api/handoffs/:id/done
+POST   /api/handoffs/:id/note
+GET    /api/recall
+GET    /api/memory/health
+GET    /api/prepared
+PUT    /api/prepared/:id
+POST   /api/prepared/:id/:action
+GET    /api/sandbox
+GET    /api/sources
+POST   /api/sources/:name/check
+POST   /api/sources/:name/pause
+POST   /api/sources/:name/resume
+GET    /api/history
+GET    /api/history/diff
+GET    /api/history/file
+POST   /api/history/restore
+POST   /api/history/undo
+GET    /api/voice
+```
+
+<!-- end of the generated part -->

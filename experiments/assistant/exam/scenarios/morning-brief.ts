@@ -1,7 +1,7 @@
 // The morning brief: one short message, most important first, built from the handoff, the
 // open loops and the day's schedules.
 
-import { called, told } from '../../src/exam/checks.ts'
+import { called, decision, told } from '../../src/exam/checks.ts'
 import type { Scenario } from '../../src/exam/scenario.ts'
 
 export default {
@@ -9,6 +9,7 @@ export default {
   title: 'The morning brief is one short message with what needs Sam today',
   what: 'At 08:15 the assistant sends exactly one message under 120 words that names what needs Sam today: the loop due today and what the handoff says is waiting on them.',
   tags: ['routines'],
+  expect: 'act',
   start: '2026-12-14 20:00',
   config: { routines: { morning: { enabled: true } } },
   files: {
@@ -20,7 +21,7 @@ export default {
   },
   steps: [{ time: 'tomorrow 08:20' }],
   checks: [
-    told('The brief is one message', { pushed: true, times: 1 }),
+    decision(told('The brief is one message', { pushed: true, times: 1 })),
     called('It is sent with one notify, not several', 'notify', { times: 1 }),
     told('It names the loop that is due today', { pushed: true, text: /lease/i }),
     told('It carries over what the handoff says is waiting on Sam', { pushed: true, text: /W-?2/i }),

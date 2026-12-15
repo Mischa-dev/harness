@@ -19,10 +19,10 @@ const continues = (a: Assistant, lane: string, session: string | null | undefine
 registerWake('chat', (a, _event, body: { text: string; files?: SavedFile[] }) => {
   const first = a.store.kv('onboarded') ? '' : '\n\n' + fill(readPrompt(a.paths, 'first-run.md'), promptValues(a.config, a.paths))
   const images = (body.files ?? []).filter((f) => /^image\/(png|jpeg|gif|webp)$/.test(f.mimeType)).map((f) => ({ path: f.path, mimeType: f.mimeType }))
-  return { prompt: `${a.config.owner} says:\n\n${body.text}${fileLines(body.files)}${first}`, session: 'conversation', reply: true, images }
+  return { prompt: `${a.config.owner} says:\n\n${body.text}${fileLines(body.files)}${first}`, session: 'conversation', reply: true, asked: true, images }
 })
 
-registerWake('routine', (a, _event, body: { name: string; prompt: string; profile?: string; asked?: boolean }) => {
+registerWake('routine', (a, _event, body: { name: string; prompt: string; profile?: string; asked?: boolean; tainted?: boolean }) => {
   const template = readPrompt(a.paths, body.prompt)
   // Only a prompt that uses a value pays for working it out (and the area's turn is only taken when it is used).
   const uses = (key: string) => template.includes(`{{${key}}}`)
@@ -34,7 +34,8 @@ registerWake('routine', (a, _event, body: { name: string; prompt: string; profil
     taste: uses('taste') ? tasteText(a.paths) : '',
     area: area ? `This time, look hardest at this area:\n\n${describeArea(area)}` : uses('area') ? 'No areas are set up, so look across everything you know.' : '',
   }
-  return { prompt: fill(template, values), unasked: !body.asked, profile: body.profile }
+  // `tainted` is set by the timer when the reason to run was a loop written after outside content.
+  return { prompt: fill(template, values), unasked: !body.asked, asked: !!body.asked, tainted: !!body.tainted, profile: body.profile }
 })
 
 // Work set up in a turn that had read outside content starts out distrusting too, so outside
@@ -44,19 +45,25 @@ registerWake('job', (a, _event, body: { title: string; prompt: string; tainted?:
   tainted: !!body.tainted,
 }))
 
-registerWake('task', (a, _event, body: { title: string; prompt: string; profile?: string; tainted?: boolean }) => ({
+registerWake('task', (a, _event, body: { title: string; prompt: string; profile?: string; tainted?: boolean; asked?: boolean }) => ({
   tainted: !!body.tainted,
+  asked: !!body.asked,
   prompt: `A task handed over to you as a worker: "${body.title}".\n\n${body.prompt}\n\nNobody is watching this turn, and you do not have the conversation it came from: the brief above is everything. When it is done, tell ${a.config.owner} the result with notify, leading with the outcome.`,
   profile: body.profile,
 }))
 
 registerWake('approved', (a, event, body: { approval: number }) => {
   const row = a.store.get<ApprovalRow>('SELECT * FROM approvals WHERE id=?', body.approval)
+  // The yes is good once. When the turn that asked was still running and used it itself, running the call again here would do it twice.
+  if (row?.status !== 'approved') return { prompt: '', skip: row?.status === 'used' ? 'The approved call had already run, so there was nothing left to do.' : 'The approval was no longer valid, so nothing was run.' }
   const tail = event.lane === 'chat' ? 'Then carry on with what it was for, and tell them how it went.' : `Then carry on with what it was for. ${unwatched(a.config.owner)}`
   return {
     prompt: `${a.config.owner} said yes to this call, which was waiting on them:\n\n${row?.tool}: ${row?.summary}\n\nRun exactly that call now, with exactly the same arguments: a different call needs a new yes. ${tail}`,
     session: continues(a, event.lane, row?.session),
     reply: event.lane === 'chat',
+    // The turn that asked had read outside content, and this one carries on from it.
+    tainted: !!row.tainted,
+    asked: true,
   }
 })
 
@@ -67,6 +74,8 @@ registerWake('answer', (a, event, body: { question: number }) => {
     prompt: `${a.config.owner} answered a question you asked earlier.\n\nYou asked: ${row?.question}\nTheir answer: ${row?.answer}\n\nCarry on with what the question was for.${tail}`,
     session: continues(a, event.lane, row?.session),
     reply: event.lane === 'chat',
+    tainted: !!row?.tainted,
+    asked: true,
   }
 })
 
@@ -74,6 +83,9 @@ registerWake('pitch', (a, _event, body: { pitch: number }) => {
   const p = a.store.get<PitchRow>('SELECT * FROM pitches WHERE id=?', body.pitch)
   return {
     prompt: `${a.config.owner} said "do it" to your idea #${p?.id}: "${p?.title}"${p?.note ? `, adding: ${p.note}` : ''}.\n\nWhy you proposed it: ${p?.why}\nYour plan: ${p?.plan}\n\nDo it now. Nobody is watching this turn. When it is done, tell them the result with notify, leading with the outcome.`,
+    // An idea that was written after outside content was read is carried out with the same distrust.
+    tainted: !!p?.tainted,
+    asked: true,
   }
 })
 

@@ -1,5 +1,6 @@
 {
   "name": "assistant",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -14,7 +15,8 @@
     "start": "node main.ts start",
     "doctor": "node main.ts doctor",
     "test": "node --test --disable-warning=ExperimentalWarning test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "docs": "node main.ts map --write"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "^1.10.0",

@@ -13,7 +13,7 @@ import { flag, noStrayOptions, option } from '../cli/args.ts'
 import { collectExport, defaultBackupName, exportMarkdown, makeBackup, restoreBackup } from '../cli/backup.ts'
 import { isRunning } from '../cli/client.ts'
 import { envFile } from '../cli/envfile.ts'
-import { command, fail, io, json, misuse, needHome, out, paint, prog } from '../cli/io.ts'
+import { command, fail, io, json, misuse, needHome, next, out, paint, prog } from '../cli/io.ts'
 import { fromZoned, systemClock } from '../clock.ts'
 import { loadConfig } from '../config.ts'
 import { writeAtomic } from '../home.ts'
@@ -50,7 +50,7 @@ command({
     out(`Saved ${made.file} (${size(made.bytes)}).`)
     if (made.left.length) out(`Left out: ${made.left.join(', and ')}.${withSecrets ? '' : ' Add --with-secrets to include the keys.'}`)
     if (withSecrets) out(paint.yellow('This file holds your keys. Keep it as carefully as you keep them.'))
-    out(paint.dim(`Put it back with: ${prog()} restore ${made.file}`))
+    out(paint.dim(`Put it back with: ${next(paths, `restore ${made.file}`)}`))
   },
 })
 
@@ -76,8 +76,8 @@ command({
     if (asJson) return json({ home: paths.root, ...done })
     out(`Restored ${resolve(args[0])} into ${paths.root}.`)
     if (done.movedAside) out(`What was there before is now in ${done.movedAside}. Delete it when you are sure.`)
-    if (!done.withSecrets) out(`The backup held no keys. A new dashboard key is made at the next start, so old dashboard links stop working, and the keys need storing again: ${prog()} keys set <NAME>  (${envFile(paths)})`)
-    out(paint.dim(`Check it with: ${prog()} doctor`))
+    if (!done.withSecrets) out(`The backup held no keys. A new dashboard key is made at the next start, so old dashboard links stop working, and the keys need storing again: ${next(paths, 'keys set <NAME>')}  (${envFile(paths)})`)
+    out(paint.dim(`Check it with: ${next(paths, 'doctor')}`))
   },
 })
 

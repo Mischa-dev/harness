@@ -63,7 +63,7 @@ test('a broken settings file changes nothing: the last good settings stay and th
   w.assistant.tick()
   assert.equal(w.assistant.config.initiative, 3)
   assert.deepEqual(w.assistant.snapshot().problems, [])
-  // A broken rules file means the careful defaults, never no rules.
+  // A broken rules file means the last rules that worked (here the careful ones the home began with), never no rules.
   writeFileSync(w.paths.policy, '{ not json')
   assert.equal(w.assistant.policy().mode, 'careful')
   assert.match(w.assistant.problems.policy.join(' '), /not valid JSON/)

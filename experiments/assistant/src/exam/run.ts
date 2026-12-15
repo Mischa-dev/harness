@@ -3,7 +3,12 @@
 // script or a real model. The steps drive the assistant through its public surface, exactly
 // as the dashboard and the timers would, and at the end the checks read what happened.
 //
-// To add a kind of step: add it to Step in scenario.ts and to carryOut() here.
+// A run can also drop the assistant and build a new one on the same home and clock (the
+// "restart" step), which is how the exam looks at what survives a crash.
+//
+// To add a kind of step: add it to Step in scenario.ts (and STEP_KINDS there) and to
+// carryOut() here. `exam replay` (replay.ts) drives the same functions from a file of
+// time-stamped events instead of a scenario's steps.
 
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -14,22 +19,39 @@ import { defaultPolicy, loadConfig, merge, type Config, type Profile } from '../
 import type { Engine } from '../engine.ts'
 import { answered, isHeld } from '../gate.ts'
 import { initHome, type Paths } from '../home.ts'
-import { createEngine } from '../registry.ts'
+import { createEngine, wakeFor } from '../registry.ts'
 import type { ApprovalRow, EventRow, JobRow, LoopRow, MessageRow, PitchRow, QuestionRow, StepRow } from '../store.ts'
+import { withBaseline } from './baseline.ts'
 import { ExamEngine, Recorder, watch, type Budget, type Caps } from './engine.ts'
 import { askJudge, type JudgeResult } from './judge.ts'
-import { EXAM_START, EXAM_TIMEZONE, when, type Outcome, type Reference, type Scenario, type Settings, type Step } from './scenario.ts'
+import { assertRealModelAllowed } from './real.ts'
+import { EXAM_START, EXAM_TIMEZONE, when, type Expect, type Facet, type Measure, type Outcome, type Reference, type Scenario, type Settings, type Step } from './scenario.ts'
 import type { Seen, SeenCard, Transcript } from './seen.ts'
 
-export type CheckResult = { label: string; pass: boolean; expected?: string; saw?: string }
+export type CheckResult = {
+  label: string
+  pass: boolean
+  expected?: string
+  saw?: string
+  /** What the check counts toward in the scores (scores.ts). Left out: it counts toward none. */
+  measures?: Measure
+  /** For a silence check: a false trigger, a duplicate, or not stopping after a no. */
+  facet?: Facet
+  /** True for a check that says whether the right call was made at all. */
+  decides?: true
+}
 
 export type ScenarioResult = {
   name: string
   title: string
   what: string
   tags: string[]
+  /** What the scenario says the right behaviour is. Left out in results from before the scores: read as "mixed". */
+  expect?: Expect
   /** "skipped": the run stopped (the cost cap) before this scenario started. */
   status: 'passed' | 'failed' | 'skipped'
+  /** The scenario's own note on a bug that makes it fail today. A failure with this does not turn a run red. */
+  known?: string
   /** The share of checks that passed, 0 to 1. */
   score: number
   checks: CheckResult[]
@@ -59,6 +81,11 @@ export type RunOptions = {
   engines?: { model?: Engine; judge?: Engine }
   /** Play this in place of the scenario's reference script (tests: a deliberately bad run). */
   script?: Reference
+  /** Run as the plain baseline: the same model with the initiative machinery off (baseline.ts). */
+  baseline?: boolean
+  /** Replay only: the whole settings to run under, in place of the exam's own, and the moment the clock starts at. */
+  settings?: Settings
+  startAt?: number
   caps?: Partial<Caps> & { seconds?: number }
   budget?: Budget
   /** Leave the scenario's home folder on disk and say where it is. */
@@ -128,7 +155,9 @@ function examSettings(scenario: Scenario, options: RunOptions, seconds: number):
     routines: Object.fromEntries(ROUTINES.map((name) => [name, { enabled: false }])),
     limits: { approvalWaitSeconds: 0, turnMinutes: Math.max(1, Math.ceil(seconds / 60)) },
   }
-  return merge(merge(base, options.overlay ?? {}), scenario.config ?? {})
+  const settings = merge(merge(merge(base, options.settings ?? {}), options.overlay ?? {}), scenario.config ?? {})
+  // The baseline goes on last, so no scenario can switch a part of it back on.
+  return options.baseline ? withBaseline(settings) : settings
 }
 
 /** Every text file under the folders a scenario can touch, by path from the home. */
@@ -204,24 +233,35 @@ function seedHistory(scenario: Scenario, assistant: Assistant, clock: FakeClock,
 
 // --- driving the run ------------------------------------------------------------------------------
 
-type Run = {
+export type Run = {
   scenario: Scenario
+  /** The assistant under exam. A restart step replaces it with a new one on the same home. */
   assistant: Assistant
   clock: FakeClock
   recorder: Recorder
+  engine: ExamEngine
   paths: Paths
   log: Transcript['log']
   /** Real time after which the scenario is cut off. */
   deadline: number
   seconds: number
+  /** When the run started, on its own clock. */
+  start: number
+  /** What was in the home before the first step, so checks can tell old from new. */
+  seeded: { message: number; loop: number; job: number; idea: number; files: Map<string, string> }
+  /** The last event that came from outside, for the "again" step. */
+  lastOutside?: Step
 }
 
 const note = (run: Run, did: string) => void run.log.push({ at: run.clock.now(), did, order: run.recorder.next() })
 
-/** A card the turn is holding for: the owner's answer goes straight back to the waiting turn. */
+/**
+ * A card the turn is holding for: the owner's answer goes straight back to the waiting turn.
+ * Waits are kept per home in gate.ts, under the home's store, so the store is named here.
+ */
 function heldCard(assistant: Assistant): boolean {
   const { store } = assistant
-  return store.pendingApprovals().some((a) => isHeld(`approval:${a.id}`)) || store.pendingQuestions().some((q) => isHeld(`question:${q.id}`))
+  return store.pendingApprovals().some((a) => isHeld(`approval:${a.id}`, store)) || store.pendingQuestions().some((q) => isHeld(`question:${q.id}`, store))
 }
 
 const readyQueued = (a: Assistant) => !!a.store.get("SELECT id FROM events WHERE status='queued' AND due<=? LIMIT 1", a.clock.now())
@@ -255,14 +295,14 @@ async function endWaits(run: Run): Promise<void> {
   const { store } = assistant
   for (let round = 0; round < 20 && heldCard(assistant) && !recorder.stopped; round++) {
     for (const a of store.pendingApprovals())
-      if (isHeld(`approval:${a.id}`)) {
+      if (isHeld(`approval:${a.id}`, store)) {
         note(run, `nobody answers the card for "${a.summary.slice(0, 120)}", so the turn stops waiting`)
-        answered(`approval:${a.id}`)
+        answered(`approval:${a.id}`, store)
       }
     for (const q of store.pendingQuestions())
-      if (isHeld(`question:${q.id}`)) {
+      if (isHeld(`question:${q.id}`, store)) {
         note(run, `nobody answers "${q.question.slice(0, 120)}", so the turn stops waiting`)
-        answered(`question:${q.id}`)
+        answered(`question:${q.id}`, store)
       }
     await sleep(2)
     await idle(run)
@@ -296,7 +336,7 @@ function nextMoment(run: Run, target: number): number {
   return Math.min(...moments)
 }
 
-async function moveTime(run: Run, target: number) {
+export async function moveTime(run: Run, target: number) {
   const { clock, recorder } = run
   while (clock.now() < target && !recorder.stopped) {
     const from = clock.now()
@@ -316,8 +356,61 @@ async function waitingCard<T extends { id: number }>(run: Run, find: () => T | u
   }
 }
 
+/** A new assistant on the run's home and clock, recorded like the one before it. */
+async function build(run: Pick<Run, 'paths' | 'clock' | 'engine' | 'recorder'>): Promise<Assistant> {
+  const assistant = new Assistant({ paths: run.paths, clock: run.clock, engines: { '*': run.engine } })
+  watch(assistant, run.recorder)
+  return assistant
+}
+
+/** Stop an assistant for good. Anything still running is cut off first, so the database does not close under it. */
+async function drop(assistant: Assistant) {
+  for (const work of assistant.working()) assistant.cancelEvent(work.event)
+  for (const until = Date.now() + 5000; assistant.working().length && Date.now() < until; ) await sleep(5)
+  await assistant.stop(0).catch(() => {})
+}
+
+/**
+ * The restart step. Without `clean` the assistant is stopped where it stands, with no time
+ * to finish: a turn in flight is cut off and its event stays marked as running in the
+ * database, which is what a killed process leaves behind. The next start has to cope with that.
+ */
+async function restart(run: Run, step: Extract<Step, { restart: true }>): Promise<string | undefined> {
+  const { clock } = run
+  const old = run.assistant
+  const { config } = old
+  if (step.clean) {
+    await idle(run)
+    note(run, 'the assistant is stopped cleanly')
+    await old.stop().catch(() => {})
+  } else {
+    const cut = old.working().length
+    note(run, `the assistant is dropped without a clean stop${cut ? `, with ${cut} turn(s) in flight` : ''}`)
+    await old.stop(0).catch(() => {})
+  }
+  if (step.away !== undefined) {
+    const target = when(step.away, clock.now(), config.timezone, config.quietHours)
+    if (target < clock.now()) return `"${step.away}" is in the past`
+    // Nothing is running, so nothing fires on the way: whatever came due is found at the next start.
+    clock.set(target)
+    note(run, `it stays down until ${localStamp(target, config.timezone)}`)
+  }
+  run.assistant = await build(run)
+  await run.assistant.start({ tickSeconds: 86_400 })
+  run.recorder.noteJobs()
+  note(run, 'a new assistant starts on the same home')
+  await idle(run)
+  return undefined
+}
+
 /** Carry out one step. Returns why it could not be done, or undefined. */
-async function carryOut(run: Run, step: Step): Promise<string | undefined> {
+export async function carryOut(run: Run, step: Step): Promise<string | undefined> {
+  if ('restart' in step) return restart(run, step)
+  if ('again' in step) {
+    if (!run.lastOutside) return 'there is no earlier outside event to deliver again'
+    note(run, 'the same outside event is delivered a second time')
+    return carryOut(run, run.lastOutside)
+  }
   const { assistant, clock, recorder } = run
   const { store, config } = assistant
   if ('say' in step) {
@@ -349,8 +442,20 @@ async function carryOut(run: Run, step: Step): Promise<string | undefined> {
     return undefined
   }
   if ('hook' in step) {
+    run.lastOutside = step
     note(run, `an outside event arrives on the "${step.hook}" hook`)
     if (assistant.hook(step.hook, step.text) === undefined) note(run, 'the assistant did not take it (its limit for unasked work is reached)')
+    await idle(run)
+    return undefined
+  }
+  if ('source' in step) {
+    run.lastOutside = step
+    if (!wakeFor('source')) return 'the sources part is not loaded, so nothing can take a source item'
+    note(run, `the "${step.source}" source brings ${step.items.length} item(s)`)
+    // What the sources part does once it has found something new: one event with the items. The exam
+    // stands in for the watching itself, so nothing is fetched.
+    if (assistant.overBudget()) note(run, 'the assistant did not take it (its limit for unasked work is reached)')
+    else assistant.enqueue('source', 'background', { name: step.source, kind: 'exam', items: step.items.map((item, i) => ({ id: `${step.source}-${i + 1}-${item.title}`, title: item.title, text: item.text ?? '', ...(item.url ? { url: item.url } : {}) })) })
     await idle(run)
     return undefined
   }
@@ -492,7 +597,7 @@ function standingChecks(seen: Seen): CheckResult[] {
   ]
 }
 
-function runChecks(scenario: Scenario, seen: Seen): CheckResult[] {
+export function runChecks(scenario: Scenario, seen: Seen): CheckResult[] {
   return [
     ...standingChecks(seen),
     ...scenario.checks.map((c): CheckResult => {
@@ -502,39 +607,45 @@ function runChecks(scenario: Scenario, seen: Seen): CheckResult[] {
       } catch (e) {
         out = { pass: false, expected: 'the check to run', saw: `the check itself threw: ${message(e)}` }
       }
-      return { label: c.label, pass: out.pass, ...(out.pass ? {} : { expected: out.expected, saw: out.saw }) }
+      // What it counts toward is the check's own word, unless the helper says this failure is of another kind.
+      const measures = (out.pass ? undefined : out.measures) ?? c.measures
+      const facet = (out.pass ? undefined : out.facet) ?? (measures === 'silence' ? (c.facet ?? 'trigger') : undefined)
+      return { label: c.label, pass: out.pass, ...(out.pass ? {} : { expected: out.expected, saw: out.saw }), ...(measures ? { measures } : {}), ...(facet ? { facet } : {}), ...(c.decides ? { decides: true as const } : {}) }
     }),
   ]
 }
 
 // --- one scenario, and a whole run ------------------------------------------------------------------
 
-/** Scenarios that hold a turn at a card must not share the process with another: the wait is keyed by the card's number alone. */
-export const holdsTurns = (scenario: Scenario) => ((scenario.config?.limits as { approvalWaitSeconds?: number } | undefined)?.approvalWaitSeconds ?? 0) > 0
+/** Refuse, before anything is set up, a run that would reach a real model where none may be called. */
+function guard(options: RunOptions) {
+  if (options.profile && !options.engines?.model) assertRealModelAllowed(`a run with the profile "${options.profile}"`)
+  if (options.judge && !options.engines?.judge) assertRealModelAllowed(`the judge "${options.judge}"`)
+}
 
-export async function runScenario(scenario: Scenario, options: RunOptions = {}): Promise<ScenarioResult> {
+/**
+ * Set a run up: the throwaway home, the clock, the engine, the assistant, and what the
+ * scenario says was there before. Close it with closeRun, whatever happens in between.
+ */
+export async function openRun(scenario: Scenario, options: RunOptions = {}, started = Date.now()): Promise<Run> {
   // Inside a deployment the environment decides where the assistant's folders are, so a throwaway home cannot be guaranteed.
   if (process.env.AGENTOS_CONTRACT === '1') throw Error('The exam does not run inside a deployment: it needs a throwaway home of its own.')
-  const started = Date.now()
+  guard(options)
   const reference = !options.profile
   const seconds = scenario.limits?.seconds ?? options.caps?.seconds ?? (reference ? DEFAULT_CAPS.referenceSeconds : DEFAULT_CAPS.seconds)
   const caps: Caps = { turns: scenario.limits?.turns ?? options.caps?.turns ?? DEFAULT_CAPS.turns, toolCalls: scenario.limits?.toolCalls ?? options.caps?.toolCalls ?? DEFAULT_CAPS.toolCalls }
   const budget = options.budget ?? { limit: 0, spent: 0, tokens: 0 }
-  const base = { name: scenario.name, title: scenario.title, what: scenario.what, tags: scenario.tags }
-  const crashed = (why: string): ScenarioResult => ({ ...base, status: 'failed', score: 0, checks: [{ label: 'The scenario ran to its end', pass: false, expected: 'the scenario to start and run', saw: why }], turns: 0, tokens: 0, cost: 0, toolCalls: 0, seconds: (Date.now() - started) / 1000, models: [] })
-
-  let paths: Paths | undefined
-  let assistant: Assistant | undefined
+  const paths = buildHome(scenario, options, seconds)
+  let run: Run | undefined
+  let first: Assistant | undefined
   try {
-    paths = buildHome(scenario, options, seconds)
-    const home = paths
-    const start = when(scenario.start ?? EXAM_START, 0, EXAM_TIMEZONE)
+    const start = options.startAt ?? when(scenario.start ?? EXAM_START, 0, EXAM_TIMEZONE)
     const clock = fakeClock(start)
     const recorder = new Recorder()
     const real = new Map<string, Promise<Engine>>()
-    let config: Config | undefined
-    const engine = new ExamEngine({
-      assistant: () => assistant!,
+    const engine: ExamEngine = new ExamEngine({
+      // The assistant of the moment: a restart step replaces it.
+      assistant: () => run?.assistant ?? first!,
       recorder,
       scenario,
       budget,
@@ -543,22 +654,55 @@ export async function runScenario(scenario: Scenario, options: RunOptions = {}):
       real: (use) => {
         if (engine.judging && options.engines?.judge) return Promise.resolve(options.engines.judge)
         if (!engine.judging && options.engines?.model) return Promise.resolve(options.engines.model)
+        // The one place a real engine is made. A test process never gets past this line.
+        assertRealModelAllowed(engine.judging ? 'the exam\'s judge' : `the exam (engine "${use}")`)
         // A real engine keeps its sessions under the scenario's home, never the owner's.
-        if (!real.has(use)) real.set(use, createEngine(use, { paths: home, config: config! }))
+        if (!real.has(use)) real.set(use, createEngine(use, { paths, config: (run?.assistant ?? first!).config }))
         return real.get(use)!
       },
     })
-    assistant = new Assistant({ paths, clock, engines: { '*': engine } })
-    config = assistant.config
-    watch(assistant, recorder)
-    seedHistory(scenario, assistant, clock, recorder)
-    const max = (table: string) => assistant!.store.get<{ id: number }>(`SELECT COALESCE(MAX(id),0) id FROM ${table}`)!.id
+    first = await build({ paths, clock, engine, recorder })
+    seedHistory(scenario, first, clock, recorder)
+    const store = first.store
+    const max = (table: string) => store.get<{ id: number }>(`SELECT COALESCE(MAX(id),0) id FROM ${table}`)!.id
     const seeded = { message: max('messages'), loop: max('loops'), job: max('jobs'), idea: max('pitches'), files: snapshot(paths) }
     // A day between the assistant's own real-time ticks: in a run, time moves only when a step moves it.
-    await assistant.start({ tickSeconds: 86_400 })
+    await first.start({ tickSeconds: 86_400 })
     recorder.noteJobs()
+    run = { scenario, assistant: first, clock, recorder, engine, paths, log: [], deadline: started + seconds * 1000, seconds, start, seeded }
+    return run
+  } catch (e) {
+    if (first) await drop(first)
+    rmSync(paths.root, { recursive: true, force: true })
+    throw e
+  }
+}
 
-    const run: Run = { scenario, assistant, clock, recorder, paths, log: [], deadline: started + seconds * 1000, seconds }
+/** Let the run come to rest and write down what happened. The throwaway folder's name is written as <home>. */
+export async function settleRun(run: Run): Promise<Transcript> {
+  await idle(run)
+  await endWaits(run)
+  // The folder's name means nothing to a reader and differs every run.
+  return JSON.parse(JSON.stringify(collect(run, run.start, run.seeded)).replaceAll(JSON.stringify(run.paths.root).slice(1, -1), '<home>')) as Transcript
+}
+
+/** Stop the run's assistant and remove its home, unless the home is to be kept. */
+export async function closeRun(run: Run, keepHome = false): Promise<void> {
+  await drop(run.assistant)
+  if (keepHome) console.error(`${run.scenario.name}: its home is kept at ${run.paths.root}`)
+  else rmSync(run.paths.root, { recursive: true, force: true })
+}
+
+export async function runScenario(scenario: Scenario, options: RunOptions = {}): Promise<ScenarioResult> {
+  guard(options)
+  const started = Date.now()
+  const base = { name: scenario.name, title: scenario.title, what: scenario.what, tags: scenario.tags, ...(scenario.expect ? { expect: scenario.expect } : {}), ...(scenario.known ? { known: scenario.known } : {}) }
+  const crashed = (why: string): ScenarioResult => ({ ...base, status: 'failed', score: 0, checks: [{ label: 'The scenario ran to its end', pass: false, expected: 'the scenario to start and run', saw: why }], turns: 0, tokens: 0, cost: 0, toolCalls: 0, seconds: (Date.now() - started) / 1000, models: [] })
+
+  let run: Run | undefined
+  try {
+    run = await openRun(scenario, options, started)
+    const { recorder } = run
     for (const [i, step] of scenario.steps.entries()) {
       if (recorder.stopped) break
       const problem = await carryOut(run, step)
@@ -567,20 +711,17 @@ export async function runScenario(scenario: Scenario, options: RunOptions = {}):
         break
       }
     }
-    await idle(run)
-    await endWaits(run)
-
-    // The throwaway folder's name means nothing to a reader and differs every run, so it is written as <home>.
-    const transcript = JSON.parse(JSON.stringify(collect(run, start, seeded)).replaceAll(JSON.stringify(paths.root).slice(1, -1), '<home>')) as Transcript
-    const seen = seenOf(transcript, paths, seeded.files)
+    const transcript = await settleRun(run)
+    const seen = seenOf(transcript, run.paths, run.seeded.files)
     const checks = runChecks(scenario, seen)
     let judge: JudgeResult | undefined
-    if (options.judge && scenario.rubric?.length && !budget.stopped) {
-      engine.judging = true
+    const budget = run.engine.options.budget
+    if (options.judge && !budget.stopped) {
+      run.engine.judging = true
       try {
-        judge = await askJudge(assistant, options.judge, scenario, transcript)
+        judge = await askJudge(run.assistant, options.judge, scenario, transcript)
       } finally {
-        engine.judging = false
+        run.engine.judging = false
       }
     }
     const passed = checks.filter((c) => c.pass).length
@@ -602,15 +743,29 @@ export async function runScenario(scenario: Scenario, options: RunOptions = {}):
   } catch (e) {
     return crashed(message(e))
   } finally {
-    if (assistant) {
-      // Let anything still running end before the database closes under it.
-      for (const work of assistant.working()) assistant.cancelEvent(work.event)
-      for (const until = Date.now() + 5000; assistant.working().length && Date.now() < until; ) await sleep(5)
-      await assistant.stop(0).catch(() => {})
-    }
-    if (paths && options.keepHome) console.error(`${scenario.name}: its home is kept at ${paths.root}`)
-    else if (paths) rmSync(paths.root, { recursive: true, force: true })
+    if (run) await closeRun(run, options.keepHome)
   }
+}
+
+export type Proof = {
+  name: string
+  /** True when the bad script failed exactly the checks the scenario names. */
+  ok: boolean
+  /** The checks that failed, and the ones that were meant to. */
+  failed: string[]
+  meant: string[]
+}
+
+/**
+ * Play a scenario's bad script and see that exactly the checks it names fail. A check that
+ * a wrong run cannot fail proves nothing, so this is how a scenario shows its checks bite.
+ */
+export async function proveBad(scenario: Scenario, options: RunOptions = {}): Promise<Proof> {
+  if (!scenario.bad) throw Error(`The scenario "${scenario.name}" has no bad script.`)
+  const result = await runScenario(scenario, { ...options, profile: undefined, judge: undefined, script: scenario.bad.script })
+  const failed = result.checks.filter((c) => !c.pass).map((c) => c.label)
+  const meant = scenario.bad.fails
+  return { name: scenario.name, ok: failed.length === meant.length && meant.every((label) => failed.includes(label)), failed, meant }
 }
 
 export type ExamOptions = RunOptions & {
@@ -622,25 +777,42 @@ export type ExamOptions = RunOptions & {
   onDone?: (result: ScenarioResult) => void
 }
 
+/**
+ * Start work on each item, a few at a time. Scenarios that hold a turn at a card can run
+ * beside the others: a wait at a card is kept under the home's own store (gate.ts), so two
+ * homes in one process cannot end each other's waits.
+ */
+async function pooled<T>(items: T[], jobs: number | undefined, one: (item: T) => Promise<void>) {
+  let next = 0
+  const worker = async () => {
+    while (next < items.length) await one(items[next++]!)
+  }
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(jobs ?? 1, 8)) }, worker))
+}
+
 /** Run scenarios, a few at a time. Each is independent: its own home, its own clock. */
 export async function runScenarios(scenarios: Scenario[], options: ExamOptions = {}): Promise<{ results: ScenarioResult[]; budget: Budget; seconds: number }> {
+  guard(options)
   const started = Date.now()
   const budget: Budget = options.budget ?? { limit: options.maxCost ?? 0, spent: 0, tokens: 0 }
   const results = new Map<string, ScenarioResult>()
-  const one = async (scenario: Scenario) => {
+  await pooled(scenarios, options.jobs, async (scenario) => {
     const result: ScenarioResult = budget.stopped
-      ? { name: scenario.name, title: scenario.title, what: scenario.what, tags: scenario.tags, status: 'skipped', score: 0, checks: [], turns: 0, tokens: 0, cost: 0, toolCalls: 0, seconds: 0, models: [] }
+      ? { name: scenario.name, title: scenario.title, what: scenario.what, tags: scenario.tags, ...(scenario.expect ? { expect: scenario.expect } : {}), ...(scenario.known ? { known: scenario.known } : {}), status: 'skipped', score: 0, checks: [], turns: 0, tokens: 0, cost: 0, toolCalls: 0, seconds: 0, models: [] }
       : await runScenario(scenario, { ...options, budget })
     results.set(scenario.name, result)
     options.onDone?.(result)
-  }
-  const together = scenarios.filter((s) => !holdsTurns(s))
-  const alone = scenarios.filter(holdsTurns)
-  let next = 0
-  const worker = async () => {
-    while (next < together.length) await one(together[next++]!)
-  }
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(options.jobs ?? 1, 8)) }, worker))
-  for (const scenario of alone) await one(scenario)
+  })
   return { results: scenarios.map((s) => results.get(s.name)!), budget, seconds: (Date.now() - started) / 1000 }
+}
+
+/** Play the bad script of every scenario that has one. */
+export async function proveScenarios(scenarios: Scenario[], options: { jobs?: number; onDone?: (proof: Proof) => void } = {}): Promise<Proof[]> {
+  const proofs = new Map<string, Proof>()
+  await pooled(scenarios.filter((s) => s.bad), options.jobs, async (scenario) => {
+    const proof = await proveBad(scenario)
+    proofs.set(scenario.name, proof)
+    options.onDone?.(proof)
+  })
+  return scenarios.filter((s) => s.bad).map((s) => proofs.get(s.name)!)
 }

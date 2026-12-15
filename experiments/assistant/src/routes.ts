@@ -1,6 +1,10 @@
-// The HTTP API behind the dashboard, the hook for outside events, and the control API a
-// deployment (Agent OS) uses. Each route is one registerRoute call, so a part or an extension
-// adds its own the same way. Every route needs the key (see server.ts).
+// The HTTP API behind the dashboard, and the control API a deployment (Agent OS) uses. Each
+// route is one registerRoute call, so a part or an extension adds its own the same way. Every
+// route needs the key (see server.ts). The one address with a door of its own, POST /hook/<name>
+// for outside events, is in src/parts/hooks.ts.
+//
+// A route that takes a body reads it with body(maxBytes), naming the most it takes: a larger
+// body is answered 413 and never kept. A route that takes no body does not read one.
 
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
@@ -10,12 +14,26 @@ import { label } from './assistant.ts'
 import { localDay } from './clock.ts'
 import { checkConfig, checkPolicy, defaultConfig, defaultPolicy, jsonSchemas } from './config.ts'
 import { builtinPrompts, listSkills, readJson, readText, writeAtomic, type Paths } from './home.ts'
+import { once } from './parts/hooks.ts'
 import { stateBlock, systemPrompt } from './prompt.ts'
 import { channelKindNames, commandFor, commandList, engineNames, refuse, registerRoute, renderSections, routeList, sectionList } from './registry.ts'
+import { SERVER_ROUTES } from './server.ts'
 import type { EventRow } from './store.ts'
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
 const object = (value: unknown): Record<string, unknown> | undefined => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined)
+
+/** The most bytes a body may have, by what the route takes. */
+const SIZE = {
+  /** A button press, a short answer, a command line. */
+  small: 64_000,
+  /** A settings file, a rules file, a prompt, a deployment's turn. */
+  file: 1_000_000,
+  /** A file from the editor. */
+  edit: 3_000_000,
+  /** A message with attachments, which travel as base64. */
+  message: 40_000_000,
+}
 
 // --- the conversation and what is going on ---
 
@@ -23,22 +41,33 @@ registerRoute('GET', '/api/state', ({ assistant }) => assistant.snapshot())
 
 registerRoute('GET', '/api/messages', ({ assistant, url }) => ({ messages: assistant.store.recentMessages(Math.min(+(url.searchParams.get('limit') ?? 80) || 80, 500), +(url.searchParams.get('before') ?? 0) || undefined) }))
 
-registerRoute('POST', '/api/message', async ({ assistant, body }) => {
-  const input = await body(40_000_000)
+/**
+ * A sender that may send twice (a retry after a lost answer, a double tap) names the message with
+ * an "idempotency-key" header or "clientId" in the body. A repeat within 24 hours gets the first
+ * result back, with the header "idempotent-replayed: true", and is not put in the queue again.
+ */
+registerRoute('POST', '/api/message', async ({ assistant, body, req, res }) => {
+  const input = await body(SIZE.message)
   const message = text(input.text).trim()
   const files: Attachment[] = (Array.isArray(input.files) ? input.files : [])
     .map(object)
     .filter((f): f is Record<string, unknown> => !!f && typeof f.data === 'string')
     .map((f) => ({ name: text(f.name) || 'file', mimeType: text(f.mimeType) || 'application/octet-stream', data: f.data as string }))
   if (!message && !files.length) throw refuse(400, 'Say something.')
-  return assistant.take(message, text(input.channel) === 'terminal' ? 'terminal' : 'dashboard', files)
+  const take = () => assistant.take(message, text(input.channel) === 'terminal' ? 'terminal' : 'dashboard', files)
+  const header = req.headers['idempotency-key']
+  const id = (typeof header === 'string' ? header.trim() : '') || (typeof input.clientId === 'string' || typeof input.clientId === 'number' ? String(input.clientId).trim() : '')
+  if (!id) return take()
+  const first = await once(assistant, 'message', id, take)
+  if (first.repeat) res.setHeader('idempotent-replayed', 'true')
+  return first.value
 })
 
 registerRoute('POST', '/api/stop', ({ assistant, url }) => ({ stopped: assistant.cancel(url.searchParams.get('lane') ?? 'chat') }))
 
 registerRoute('GET', '/api/commands', () => ({ commands: commandList().map((c) => ({ name: c.name, usage: c.usage ?? c.name, description: c.description })) }))
 registerRoute('POST', '/api/command', async ({ assistant, body }) => {
-  const input = text((await body()).text).trim().replace(/^\//, '')
+  const input = text((await body(SIZE.small)).text).trim().replace(/^\//, '')
   const [name, ...rest] = input.split(/\s+/)
   const command = name ? commandFor(name.toLowerCase()) : undefined
   if (!command) throw refuse(404, `No command called "${name}".`)
@@ -48,21 +77,21 @@ registerRoute('POST', '/api/command', async ({ assistant, body }) => {
 // --- cards ---
 
 registerRoute('POST', '/api/approvals/:id', async ({ assistant, params, body }) => {
-  const input = await body()
+  const input = await body(SIZE.small)
   const decision = text(input.decision)
   if (decision !== 'approve' && decision !== 'decline' && decision !== 'always') throw refuse(400, 'decision is approve, decline or always.')
-  return assistant.decide(+params.id!, decision, text(input.note))
+  return assistant.decide(+params.id!, decision, text(input.note), 'dashboard')
 })
 registerRoute('POST', '/api/pitches/:id', async ({ assistant, params, body }) => {
-  const input = await body()
+  const input = await body(SIZE.small)
   const verdict = text(input.verdict)
   if (verdict !== 'do' && verdict !== 'later' && verdict !== 'no' && verdict !== 'less') throw refuse(400, 'verdict is do, later, no or less.')
-  return assistant.judge(+params.id!, verdict, text(input.note))
+  return assistant.judge(+params.id!, verdict, text(input.note), 'dashboard')
 })
-registerRoute('POST', '/api/questions/:id', async ({ assistant, params, body }) => assistant.answer(+params.id!, text((await body()).answer)))
+registerRoute('POST', '/api/questions/:id', async ({ assistant, params, body }) => assistant.answer(+params.id!, text((await body(SIZE.small)).answer), 'dashboard'))
 // A button on a card that an add-on part put up.
 registerRoute('POST', '/api/cards/:part/:id', async ({ assistant, params, body }) => {
-  const input = await body()
+  const input = await body(SIZE.small)
   return assistant.act(params.part!, params.id!, text(input.action), text(input.note))
 })
 
@@ -70,8 +99,13 @@ registerRoute('POST', '/api/cards/:part/:id', async ({ assistant, params, body }
 
 const eventLine = (e: EventRow) => ({ id: e.id, kind: e.kind, lane: e.lane, status: e.status, title: label(e), created: e.created, started: e.started, finished: e.finished, attempts: e.attempts, error: e.error })
 
+const STATUSES = ['queued', 'running', 'done', 'failed', 'cancelled']
+
 registerRoute('GET', '/api/events', ({ assistant, url }) => {
   const q = url.searchParams
+  // A status nobody has would give an empty list, which reads as "nothing happened".
+  const status = q.get('status')
+  if (status && !STATUSES.includes(status)) throw refuse(400, `There is no status "${status.slice(0, 40)}". A status is one of: ${STATUSES.join(', ')}.`)
   const where: string[] = []
   const args: (string | number)[] = []
   for (const key of ['kind', 'lane', 'status'] as const) {
@@ -128,6 +162,51 @@ registerRoute('GET', '/api/activity', ({ assistant, url }) => {
   return { activity: assistant.store.all(`SELECT * FROM activity ${before ? 'WHERE id<?' : ''} ORDER BY id DESC LIMIT ?`, ...(before ? [before] : []), limit) }
 })
 
+/**
+ * Every routine with what a person wants to know about it: when it runs, when it runs next, how
+ * the last run went, which prompt it uses, and whether anything keeps it from running.
+ */
+registerRoute('GET', '/api/routines', ({ assistant }) => {
+  const { store, config, clock, paths } = assistant
+  const now = clock.now()
+  const until = +(store.kv('routines:paused-until') ?? 0)
+  const pausedUntil = until > now ? until : null
+  return {
+    now,
+    /** Set while all routines are held back after repeated failures. */
+    pausedUntil,
+    routines: Object.entries(config.routines).map(([name, r]) => {
+      const last = store.get<EventRow>("SELECT * FROM events WHERE kind='routine' AND json_extract(body,'$.name')=? ORDER BY id DESC LIMIT 1", name)
+      const paused = !r.enabled || pausedUntil !== null
+      return {
+        name,
+        enabled: r.enabled,
+        /** True when it will not run on its own right now, with the reason beside it. */
+        paused,
+        pausedWhy: !r.enabled ? 'It is switched off.' : pausedUntil !== null ? 'All routines are paused after repeated failures.' : null,
+        schedule: r.cron ? `cron ${r.cron}` : `every ${r.everyMinutes} min`,
+        cron: r.cron ?? null,
+        everyMinutes: r.everyMinutes ?? null,
+        when: r.when,
+        inQuietHours: r.inQuietHours,
+        minInitiative: r.minInitiative,
+        lane: r.lane,
+        profile: r.profile ?? null,
+        next: r.enabled ? +(store.kv(`routine:${name}:next`) ?? 0) || null : null,
+        /** The last time its schedule came due, whether or not it then ran. */
+        lastDue: +(store.kv(`routine:${name}:checked`) ?? 0) || null,
+        lastRun: last ? (last.started ?? last.created) : null,
+        lastStatus: last?.status ?? null,
+        lastResult: last ? (last.result ?? last.error ?? '').slice(0, 600) || null : null,
+        lastEvent: last?.id ?? null,
+        prompt: r.prompt,
+        /** True when the home has its own copy of the prompt, which wins over the built-in one. */
+        promptChanged: existsSync(join(paths.prompts, r.prompt)),
+      }
+    }),
+  }
+})
+
 registerRoute('POST', '/api/routines/:name/run', ({ assistant, params }) => {
   const event = assistant.runRoutine(params.name!)
   if (event === undefined) throw refuse(404, 'No such routine.')
@@ -139,7 +218,7 @@ registerRoute('DELETE', '/api/schedules/:id', ({ assistant, params }) => {
   return { cancelled: done.changes > 0 }
 })
 registerRoute('POST', '/api/loops/:id/close', async ({ assistant, params, body }) => {
-  const input = await body()
+  const input = await body(SIZE.small)
   const done = assistant.store.run("UPDATE loops SET status=?, outcome=?, closed=? WHERE id=? AND status='open'", input.dropped ? 'dropped' : 'done', text(input.outcome) || 'closed by the owner', assistant.clock.now(), +params.id!)
   assistant.changed('loops')
   return { closed: done.changes > 0 }
@@ -162,11 +241,12 @@ registerRoute('GET', '/api/config', ({ assistant }) => ({
   defaults: defaultConfig(),
   schema: jsonSchemas().config,
   problems: assistant.problems.config,
-  known: { engines: engineNames(), channelKinds: channelKindNames(), sections: sectionList(), routes: routeList() },
+  /** Every address the server answers right now: its own, these routes, and whatever parts and extensions added. */
+  known: { engines: engineNames(), channelKinds: channelKindNames(), sections: sectionList(), routes: [...SERVER_ROUTES, ...routeList()] },
 }))
-registerRoute('POST', '/api/config/check', async ({ body }) => ({ problems: checkConfig((await body()).file) }))
+registerRoute('POST', '/api/config/check', async ({ body }) => ({ problems: checkConfig((await body(SIZE.file)).file) }))
 registerRoute('PUT', '/api/config', async ({ assistant, body }) => {
-  const file = object((await body()).file)
+  const file = object((await body(SIZE.file)).file)
   if (!file) throw refuse(400, 'Send { file: { ...settings } }.')
   const problems = checkConfig(file)
   if (problems.length) return { saved: false, problems }
@@ -177,9 +257,9 @@ registerRoute('PUT', '/api/config', async ({ assistant, body }) => {
 })
 
 registerRoute('GET', '/api/policy', ({ assistant }) => ({ file: readJson(assistant.paths.policy) ?? {}, effective: assistant.policy(), defaults: defaultPolicy(), schema: jsonSchemas().policy, problems: assistant.problems.policy }))
-registerRoute('POST', '/api/policy/check', async ({ body }) => ({ problems: checkPolicy((await body()).file) }))
+registerRoute('POST', '/api/policy/check', async ({ body }) => ({ problems: checkPolicy((await body(SIZE.file)).file) }))
 registerRoute('PUT', '/api/policy', async ({ assistant, body }) => {
-  const file = object((await body()).file)
+  const file = object((await body(SIZE.file)).file)
   if (!file) throw refuse(400, 'Send { file: { ...rules } }.')
   const problems = checkPolicy(file)
   if (problems.length) return { saved: false, problems }
@@ -207,7 +287,7 @@ registerRoute('GET', '/api/prompts', ({ assistant }) => ({
   }),
 }))
 registerRoute('PUT', '/api/prompts/:name', async ({ assistant, params, body }) => {
-  writeAtomic(join(assistant.paths.prompts, safeName(params.name!)), text((await body()).text))
+  writeAtomic(join(assistant.paths.prompts, safeName(params.name!)), text((await body(SIZE.file)).text))
   return { saved: true }
 })
 /** Removing the home's copy brings the built-in prompt back. */
@@ -272,7 +352,7 @@ registerRoute('GET', '/api/files', ({ assistant, url }) => {
   return { root, path, text: readFileSync(full, 'utf8'), modified: statSync(full).mtimeMs }
 })
 registerRoute('PUT', '/api/files', async ({ assistant, body }) => {
-  const input = await body(3_000_000)
+  const input = await body(SIZE.edit)
   const root = text(input.root) || 'state'
   if (!text(input.path)) throw refuse(400, 'path is needed.')
   const full = fileAt(assistant, root, text(input.path))
@@ -300,16 +380,6 @@ registerRoute('GET', '/api/memory', ({ assistant }) => {
   }
 })
 
-// --- outside events. What arrives here is never trusted to give instructions. ---
-
-registerRoute('POST', '/hook/:name', async ({ assistant, params, body, res }) => {
-  if (!/^[\w-]{1,64}$/.test(params.name!)) throw refuse(400, 'A hook name is letters, digits, - and _.')
-  const input = await body()
-  const event = assistant.hook(params.name!, typeof input.text === 'string' ? input.text : JSON.stringify(input))
-  res.statusCode = event ? 202 : 429
-  return event ? { event } : { error: `Not taken: ${assistant.overBudget() ?? 'the limit for unasked background work is reached'}.` }
-})
-
 // --- the control API of the Agent OS harness contract (docs/HARNESS.md, sections 5 and 7) ---
 
 registerRoute('GET', '/agentos/v1/health', ({ assistant }) => {
@@ -325,7 +395,7 @@ registerRoute('GET', '/agentos/v1/health', ({ assistant }) => {
   }
 })
 registerRoute('POST', '/agentos/v1/turns', async ({ assistant, body }) => {
-  const input = await body()
+  const input = await body(SIZE.file)
   const message = text(input.input)
   const idem = text(input.idempotency_key)
   if (!message.trim() || !idem) throw refuse(400, 'input and idempotency_key are required.')

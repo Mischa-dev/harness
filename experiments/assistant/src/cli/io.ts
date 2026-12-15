@@ -13,7 +13,7 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { createInterface, type Interface } from 'node:readline/promises'
 import { ConfigError } from '../config.ts'
-import type { Paths } from '../home.ts'
+import { resolvePaths, type Paths } from '../home.ts'
 import { registerCli, type CliCommand, type CliContext } from '../registry.ts'
 
 /** What the exit code of a command means. Scripts can rely on these. */
@@ -237,9 +237,27 @@ export function command(spec: CliCommand) {
 /** How the person starts a command: "assistant" through the launcher in bin/, "node main.ts" otherwise. */
 export const prog = () => process.env.ASSISTANT_PROG || 'node main.ts'
 
+/** A word as it would be typed in a shell, with quotes only where it needs them. */
+const shellWord = (word: string) => (/^[\w@%+=:,./~-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`)
+
+/** " --home <folder>" when a bare command would find another home than this one, and nothing otherwise. */
+export function homeFlag(paths: Paths): string {
+  return paths.root === resolvePaths().root ? '' : ` --home ${shellWord(paths.root)}`
+}
+
+/**
+ * A command for the person to type next, exactly as it will work for them: started the way
+ * they started this one (prog), and with --home when this is not the home a bare command finds.
+ * Every hint goes through here, so two commands never disagree about what to type.
+ */
+export const next = (paths: Paths, command: string) => `${prog()} ${command}${homeFlag(paths)}`
+
+/** Text written elsewhere (a setting's description, an engine's message) names commands as "node main.ts ...": say it the way this person starts them. */
+export const reword = (text: string, program = prog()) => text.replaceAll('node main.ts', program)
+
 /** Stop with a hint when there is no home folder yet. Under a deployment the folders are handed over instead. */
 export function needHome(paths: Paths) {
-  if (!existsSync(paths.config) && process.env.AGENTOS_CONTRACT !== '1') fail(`There is no assistant at ${paths.root} yet. Set one up with: ${prog()} setup`)
+  if (!existsSync(paths.config) && process.env.AGENTOS_CONTRACT !== '1') fail(`There is no assistant at ${paths.root} yet. Set one up with: ${next(paths, 'setup')}`)
 }
 
 // --- how things look ------------------------------------------------------------------------------

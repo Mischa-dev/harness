@@ -71,7 +71,7 @@ function stepRow(step, previous, data) {
   const verdict = approval ? ['warn', `asked you: ${approval.status}`] : spec.verdict
   return h(
     'li',
-    { class: `step step-${step.kind}` },
+    { class: `step step-kind-${step.kind}` },
     h(
       'details',
       { open: spec.open },
