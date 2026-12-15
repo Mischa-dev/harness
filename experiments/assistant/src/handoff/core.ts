@@ -32,12 +32,13 @@ import type { Store } from '../store.ts'
 import { registerWords, say } from '../words.ts'
 import { hookFor, sameName as same } from './names.ts'
 import { fresh, HEADERS, secretFrom, verify } from './sign.ts'
-import { outbox, rowById, rowByN, rowOf, rows, rowsWith, tables, type HandoffRow, type OutboxRow } from './store.ts'
+import { outbox, outboxOf, rowById, rowByN, rowOf, rows, rowsWith, tables, type HandoffRow, type OutboxRow } from './store.ts'
 import { handoffTransport, handoffTransportNames, type SendResult } from './transport.ts'
 
 // --- settings ---------------------------------------------------------------------------------------
 
-export type Peer = { url: string; secretEnv: string; transport?: string }
+/** `trusted`: a request from this person, once accepted, runs as a clean turn (see docs/household.md for what that costs). */
+export type Peer = { url: string; secretEnv: string; transport?: string; trusted?: boolean }
 export type HandoffSettings = {
   enabled: boolean
   me: string
@@ -122,6 +123,7 @@ registerWords('handoff', {
   'not-delivered': 'Not delivered: {{reason}}.',
   'keep-trying': "Approved. {{peer}}'s assistant could not be reached just now, so I will keep trying.",
   'still-trying': "Still no answer from {{peer}}'s assistant. I will keep trying.",
+  'keep-trying-why': { text: 'Approved. Not delivered to {{peer}} yet: {{reason}}. I will keep trying.', note: "When the other assistant answered and did not take it, such as when too many requests wait for that person's answer." },
   shared: 'Shared with {{peer}}.',
   'edit-empty': 'To change the words, send the new text as the note. Nothing was changed or shared.',
   'edit-too-long': 'That is {{length}} characters and the most is {{most}}. Nothing was changed or shared.',
@@ -277,8 +279,12 @@ export async function share(assistant: Assistant, n: number): Promise<Result> {
   await flush(assistant)
   const after = rowByN(store, n)
   if (after?.status === 'failed') return { ok: false, text: word(assistant, 'not-delivered', { reason: after.reason }) }
-  return { ok: true, text: word(assistant, after?.status === 'sending' ? 'keep-trying' : 'shared', { peer: row.peer }) }
+  return { ok: true, text: waitingAnswer(assistant, after, row.peer, 'keep-trying') }
 }
+
+/** What the owner is told after approving: shared, or why it waits. A reason is kept only when the other side answered and did not take it. */
+const waitingAnswer = (assistant: Assistant, row: HandoffRow | undefined, peer: string, unreached: string) =>
+  row?.status !== 'sending' ? word(assistant, 'shared', { peer }) : row.reason ? word(assistant, 'keep-trying-why', { peer, reason: row.reason }) : word(assistant, unreached, { peer })
 
 /**
  * The owner changed the words before sharing. The text given replaces the request. A line of
@@ -330,7 +336,7 @@ export async function retry(assistant: Assistant, n: number): Promise<Result> {
   await flush(assistant)
   const after = rowByN(store, n)
   if (after?.status === 'failed') return { ok: false, text: word(assistant, 'not-delivered', { reason: after.reason }) }
-  return { ok: true, text: word(assistant, after?.status === 'sending' ? 'still-trying' : 'shared', { peer: row.peer }) }
+  return { ok: true, text: waitingAnswer(assistant, after, row.peer, 'still-trying') }
 }
 
 // --- sending: the outbox ----------------------------------------------------------------------------------
@@ -368,13 +374,18 @@ export function flush(assistant: Assistant): Promise<void> {
 
 async function pass(assistant: Assistant, signal: AbortSignal) {
   const { store, clock } = assistant
-  // Messages to one person go in the order they were approved: when one cannot be delivered, the ones behind it wait.
+  // Messages about one handoff go in the order they were made (seen, then accepted, then done), so a
+  // later one never overtakes an earlier one. Messages about different handoffs do not wait for each
+  // other: an offer the other side has no room for (429) holds back no status going to that person, and
+  // a status the other side cannot place holds back no offer. The key is the handoff's id with the peer
+  // in small letters, so a name rewritten in other capitals is still the same queue.
   const waiting = new Set<string>()
   for (const item of outbox(store)) {
     if (signal.aborted) return
-    if (waiting.has(item.peer)) continue
+    const key = `${item.peer.trim().toLowerCase()}\n${item.id}`
+    if (waiting.has(key)) continue
     if (item.due > clock.now()) {
-      waiting.add(item.peer)
+      waiting.add(key)
       continue
     }
     const config = assistant.config
@@ -394,26 +405,33 @@ async function pass(assistant: Assistant, signal: AbortSignal) {
     }
     if (signal.aborted) return
     const now = clock.now()
+    const sent = item.kind === 'offer' ? rowOf(store, 'out', item.peer, item.id) : undefined
     if (result.ok) {
       store.run('DELETE FROM handoff_outbox WHERE n=?', item.n)
-      if (item.kind === 'offer' && store.run("UPDATE handoffs SET status='sent', updated=? WHERE dir='out' AND peer=? AND id=? AND status='sending'", now, item.peer, item.id).changes) assistant.changed('handoffs')
+      if (sent && store.run("UPDATE handoffs SET status='sent', reason='', updated=? WHERE n=? AND status='sending'", now, sent.n).changes) assistant.changed('handoffs')
       continue
     }
     const tries = item.tries + 1
-    const givenUp = !result.retry || now - item.created >= s.giveUpHours * HOUR
+    const why = result.why.slice(0, 300)
+    // An offer is given up after giveUpHours and the owner decides on a card. A status is never given up:
+    // it is all the other person hears of their request, and both sides promise it arrives exactly once.
+    // Only a status the other side refused as unreadable (retry: false) is dropped, because it never could arrive.
+    const givenUp = !result.retry || (item.kind === 'offer' && now - item.created >= s.giveUpHours * HOUR)
     if (!givenUp) {
       // Wait longer after each failure, up to an hour, so an assistant that is off for the night is not knocked on all night.
       const wait = Math.min(s.retryMinutes * MINUTE * 2 ** Math.min(tries - 1, 10), HOUR)
       store.run('UPDATE handoff_outbox SET tries=?, due=? WHERE n=?', tries, now + wait, item.n)
-      waiting.add(item.peer)
+      // The owner is told why it waits only when the other side answered; "not reached" needs no reason.
+      if (sent) store.run("UPDATE handoffs SET reason=? WHERE n=? AND status='sending'", result.reached ? why : '', sent.n)
+      waiting.add(key)
       continue
     }
     store.run('DELETE FROM handoff_outbox WHERE n=?', item.n)
     if (item.kind === 'offer') {
-      store.run("UPDATE handoffs SET status='failed', reason=?, updated=? WHERE dir='out' AND peer=? AND id=? AND status='sending'", result.why.slice(0, 300), now, item.peer, item.id)
-      store.log('handoff', `A request for ${item.peer} could not be delivered: ${result.why.slice(0, 300)}.`)
+      if (sent) store.run("UPDATE handoffs SET status='failed', reason=?, updated=? WHERE n=? AND status='sending'", why, now, sent.n)
+      store.log('handoff', `A request for ${item.peer} could not be delivered: ${why}.`)
       assistant.changed('cards')
-    } else store.log('handoff', `Could not tell ${item.peer} how their request stands: ${result.why.slice(0, 300)}.`)
+    } else store.log('handoff', `Could not tell ${item.peer} how their request stands: ${why}.`)
   }
 }
 
@@ -522,7 +540,7 @@ function takeOffer(assistant: Assistant, peer: string, offer: Offer): DoorAnswer
 function takeStatus(assistant: Assistant, peer: string, news: StatusNews): DoorAnswer {
   const { store, clock } = assistant
   if (!['seen', 'accepted', 'declined', 'done'].includes(news.status)) return { status: 400, body: { error: 'That status is not understood.' } }
-  // Only the person it was sent to can report on it: the row is looked up under the name the signature proved.
+  // Only the person it was sent to can report on it: the row is looked up under the name the signature proved, in any capitals.
   const row = rowOf(store, 'out', peer, news.id)
   if (!row || RANK[row.status] === undefined) return { status: 404, body: { error: 'No such handoff.' } }
   const note = oneLine(news.note)
@@ -531,9 +549,9 @@ function takeStatus(assistant: Assistant, peer: string, news: StatusNews): DoorA
   // A second "done" may bring the line the other person approved after the first one went out.
   const lateNote = news.status === 'done' && row.status === 'done' && !!note && note !== row.note
   if (forward || lateNote) {
-    store.run('UPDATE handoffs SET status=?, note=?, updated=? WHERE n=?', news.status, note || row.note, now, row.n)
+    store.run("UPDATE handoffs SET status=?, note=?, reason='', updated=? WHERE n=?", news.status, note || row.note, now, row.n)
     // It has plainly arrived, so the offer need not be sent again.
-    store.run("DELETE FROM handoff_outbox WHERE peer=? AND id=? AND kind='offer'", peer, row.id)
+    for (const waiting of outboxOf(store, peer, row.id, 'offer')) store.run('DELETE FROM handoff_outbox WHERE n=?', waiting.n)
     assistant.changed('handoffs')
     if (news.status !== 'seen') {
       const what = news.status === 'accepted' ? 'accepted' : news.status === 'declined' ? 'declined' : lateNote ? 'added a note to' : 'finished'

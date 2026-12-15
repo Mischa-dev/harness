@@ -2,9 +2,12 @@
 //
 //   tuning_proposals   every proposal ever made: open, applied, "not now", "never", withdrawn.
 //                      "Never" lives here, so it is remembered across restarts.
-//   tuning_changes     every change applied to the setup: from a proposal, an undo, or the
-//                      owner's own edit of config.json or policy.json. Each keeps what it
-//                      changed from and to, so it can be undone.
+//   tuning_changes     every change applied to the setup: from a proposal the owner applied,
+//                      one the assistant made by itself (settings.tuning.apply "auto", and the
+//                      self part's files and code), an undo, or the owner's own edit of
+//                      config.json or policy.json. Each keeps what it changed from and to, so
+//                      it can be undone. `notice` is 1 while the one-line notice of a change
+//                      made by itself is up, with its Undo button.
 //
 // The tables are made on first use, so nothing depends on a start hook having run. To add a
 // column: add it to the schema and to `added` below, so an older database gets it too.
@@ -40,8 +43,12 @@ export type ChangeRow = {
   id: number
   at: number
   title: string
-  by: 'you' | 'proposal'
+  /** you: the owner by hand (or an undo). proposal: a proposal the owner applied. assistant: made by itself, at once. */
+  by: 'you' | 'proposal' | 'assistant'
   proposal: number | null
+  notice: number
+  /** Why it was made, for a change the assistant made by itself: shown on its notice. */
+  why: string | null
   change: string
   undone: number
   undone_at: number | null
@@ -59,7 +66,10 @@ CREATE TABLE IF NOT EXISTS tuning_changes(
   undone INTEGER NOT NULL DEFAULT 0, undone_at INTEGER);
 `
 /** Columns added after the first version, as [table, name, type]. */
-const added: [string, string, string][] = []
+const added: [string, string, string][] = [
+  ['tuning_changes', 'notice', 'INTEGER NOT NULL DEFAULT 0'],
+  ['tuning_changes', 'why', 'TEXT'],
+]
 
 const ready = new WeakSet<Store>()
 export function tables(store: Store): Store {
@@ -81,8 +91,11 @@ export const inputOf = (row: ProposalRow) => JSON.parse(row.input) as ProposalIn
 export const changeOf = (row: { change: string }) => JSON.parse(row.change) as Change
 
 /** Record an applied change. */
-export function recordChange(store: Store, at: number, title: string, by: ChangeRow['by'], change: Change, proposal: number | null = null): number {
-  return Number(tables(store).run('INSERT INTO tuning_changes(at,title,by,proposal,change) VALUES(?,?,?,?,?)', at, title, by, proposal, JSON.stringify(change)).lastInsertRowid)
+export function recordChange(store: Store, at: number, title: string, by: ChangeRow['by'], change: Change, proposal: number | null = null, why: string | null = null): number {
+  // A change the assistant made by itself puts up its notice at once.
+  return Number(
+    tables(store).run('INSERT INTO tuning_changes(at,title,by,proposal,change,notice,why) VALUES(?,?,?,?,?,?,?)', at, title, by, proposal, JSON.stringify(change), by === 'assistant' ? 1 : 0, why).lastInsertRowid,
+  )
 }
 
 export const recentChanges = (store: Store, limit = 100) => tables(store).all<ChangeRow>('SELECT * FROM tuning_changes ORDER BY id DESC LIMIT ?', limit)

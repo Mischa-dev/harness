@@ -128,6 +128,40 @@ export function tightenModes(paths: Paths): string[] {
   return changed
 }
 
+// --- what the layout cannot protect ---------------------------------------------------------------------------
+
+const names = (list: string[]) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`)
+
+/**
+ * What separate homes cannot do on this machine, said as warnings: they do not fail the check,
+ * because "household add" makes every home under the account that runs it, and that is a choice,
+ * not a mistake. Homes owned by one operating-system account are kept apart only from the
+ * assistants (each one's own rules keep it out of the other homes). Anything else that runs as
+ * that account can open every one of them.
+ */
+export function householdWarnings(household: Household): string[] {
+  if (!POSIX) return []
+  const byAccount = new Map<number, string[]>()
+  for (const person of household.people) {
+    let uid: number
+    try {
+      uid = statSync(resolvePaths(person.home).root).uid
+    } catch {
+      continue
+    }
+    byAccount.set(uid, [...(byAccount.get(uid) ?? []), person.name])
+  }
+  return [...byAccount.values()]
+    .filter((people) => people.length > 1)
+    .map(
+      (people) =>
+        `${names(people)}: ${people.length === 2 ? 'both' : `all ${people.length}`} homes belong to one account on this machine. ` +
+        "The assistants' own rules keep each out of the other homes, but nothing keeps out anything else that runs as this account: " +
+        'a program you run by hand, a script, an editor, or a coding agent started outside an assistant can read every one of these homes, messages and memory included. ' +
+        'For privacy that holds against that too, give each person their own account (or machine) and run their assistant under it.',
+    )
+}
+
 // --- the checks ------------------------------------------------------------------------------------------------
 
 const real = (path: string) => {

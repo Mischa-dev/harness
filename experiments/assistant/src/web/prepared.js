@@ -7,8 +7,8 @@
 // type. Two rules this file keeps:
 //   - Your text is never replaced without a tap. When the assistant has a newer version of a
 //     draft you edited, both are shown and you choose.
-//   - Nothing here sends anything. "Do it" asks the assistant to carry the draft out, and
-//     sending still asks for your yes on a card.
+//   - Nothing on this page sends anything by itself. "Do it" asks the assistant to carry the
+//     draft out, sending included, and what it then does shows under What it did on Now.
 //
 // A new button is one more entry in the actions row of draw(); a new kind of draft needs a
 // word in KINDS.
@@ -223,7 +223,9 @@ function draw(item, { held, name, roomy }) {
     for (const c of controls) c.disabled = true
     try {
       if (typed.has(item.id)) await save()
-      const result = await api(`/api/prepared/${encodeURIComponent(item.id)}/${action}`, { body: body() })
+      // "Do it" and "take the update" name the version on screen, so a press on a stale copy is refused, not carried out.
+      const pinned = action === 'do' || action === 'take-update' ? { revision: current().revision } : {}
+      const result = await api(`/api/prepared/${encodeURIComponent(item.id)}/${action}`, { body: { ...body(), ...pinned } })
       if (result?.ok === false) throw Error(result.text || 'That did not work.')
       typed.delete(item.id)
       if (action === 'take-update' || action === 'keep-mine') synced.delete(item.id)
@@ -313,10 +315,10 @@ function draw(item, { held, name, roomy }) {
       { class: 'prep-actions' },
       button('Done', press('done', noteOf, 'Marked as handled by you.', 'It leaves the list. Nothing was sent from here.'), { kind: 'primary', icon: 'check', title: 'You handled it yourself: it leaves the list' }),
       button('Copy', (e) => copyText(area.value, e.currentTarget), { icon: 'copy', title: 'Copy the draft as it is now' }),
-      button('Do it', press('do', noteOf, `Asked ${name} to do it.`, 'You can watch it under Work. Nothing is sent without your yes on a card.'), { icon: 'play', title: `Ask ${name} to carry it out. Sending still asks for your yes first.` }),
+      button('Do it', press('do', noteOf, `Asked ${name} to do it.`, 'You can watch it under Work, and what it did shows under Now.'), { icon: 'play', title: `Ask ${name} to carry it out, sending included.` }),
       h('span', { class: 'prep-pair' }, button('Not useful', (e) => press('dismiss', () => ({ ...noteOf(), ...(less.getAttribute('aria-pressed') === 'true' ? { less: true } : {}) }), 'Put aside.', less.getAttribute('aria-pressed') === 'true' ? 'This one leaves the list, and fewer like it will be prepared.' : 'This one leaves the list. Others like it still come.')(e), { kind: 'soft', title: 'Put this draft aside' }), less),
     ),
-    h('p', { class: 'card-hint' }, `Done: you handled it yourself. Do it: ${name} carries it out, and sending still asks for your yes first. Not useful: puts it aside. Nothing is sent from here.`),
+    h('p', { class: 'card-hint' }, `Done: you handled it yourself. Do it: ${name} carries it out, sending included. Not useful: puts it aside. Nothing is sent until you press Do it.`),
     h('details', { class: 'card-note' }, h('summary', {}, 'Add a note'), note),
   )
   // The box is as tall as its text, up to a limit; sizes are known once it is on the page.

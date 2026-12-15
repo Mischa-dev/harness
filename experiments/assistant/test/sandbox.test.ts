@@ -30,7 +30,7 @@ import {
   type SandboxPlan,
 } from '../src/parts/sandbox.ts'
 import { CREDENTIAL_HOMES } from '../src/policy.ts'
-import { commandFor, findRoute } from '../src/registry.ts'
+import { commandFor, findRoute, wrapShell } from '../src/registry.ts'
 import { until, world } from './support.ts'
 
 const config = (sandbox: Partial<Config['sandbox']> = {}): Config => ({ ...defaultConfig(), sandbox: { ...defaultConfig().sandbox, ...sandbox } })
@@ -309,8 +309,26 @@ test('status: one plain sentence for each case', () => {
   })
   assert.deepEqual(sandboxStatus(config({ mode: 'auto' }), missing.deps), { mode: 'auto', available: false, kind: 'none', detail: 'bubblewrap (the "bwrap" program) is not installed. Shell commands run without a sandbox.' })
   assert.match(sandboxStatus(config({ mode: 'require' }), missing.deps).detail, /Shell commands are refused until a sandbox works here/)
-  assert.match(sandboxStatus(config({ mode: 'off' }), works.deps).detail, /^The sandbox is switched off/)
+  // Off is the default and a choice, not a fault: said plainly, with what turning it on would take here.
+  assert.equal(
+    sandboxStatus(config({ mode: 'off' }), works.deps).detail,
+    'The sandbox is off, which is the default: shell commands run directly, as your own account, and reach what it can reach. bubblewrap is installed and works. Set sandbox.mode to "auto" to run them inside it.',
+  )
   assert.equal(sandboxStatus(config({ mode: 'off' }), works.deps).available, true)
+  assert.equal(
+    sandboxStatus(config({ mode: 'off' }), missing.deps).detail,
+    'The sandbox is off, which is the default: shell commands run directly, as your own account, and reach what it can reach. To use one: bubblewrap (the "bwrap" program) is not installed.',
+  )
+})
+
+test('/sandbox with the default settings says "off" in one plain line, and the wrapper leaves commands alone', async () => {
+  const w = world(() => 'ok')
+  assert.equal(w.assistant.config.sandbox.mode, 'off')
+  const said = String(await commandFor('sandbox')!.run(w.assistant, '', 'dashboard'))
+  assert.match(said, /^Sandbox: off\.\nThe sandbox is off, which is the default/)
+  assert.ok(!/not available|refused/.test(said))
+  const spawn = { command: 'echo hi', cwd: w.paths.workspace, env: {} }
+  assert.deepEqual(wrapShell(spawn, { config: w.assistant.config, paths: w.paths, roots: [w.paths.workspace], protected: [] }), spawn)
 })
 
 test('GET /api/sandbox and /sandbox report the same thing, and every shell command is handed to the wrapper', async () => {

@@ -1,0 +1,45 @@
+{
+  "description": "Asks before it acts. Shell commands, writes outside its own folders and connected tools wait for your yes until a rule allows them, deleting, pushing, sending and paying always ask, and it proposes work instead of doing it. This is how the assistant behaved by default before full power.",
+  "config": {
+    "initiative": 2,
+    "sandbox": {
+      "mode": "auto"
+    },
+    "limits": {
+      "unaskedTurnsPerDay": 40,
+      "notifyPerDay": 8,
+      "turnMinutes": 30
+    },
+    "settings": {
+      "tuning": {
+        "apply": "ask",
+        "applyLoosening": "ask"
+      },
+      "self": {
+        "files": "ask",
+        "code": "off"
+      }
+    }
+  },
+  "policy": {
+    "mode": "careful",
+    "afterOutside": "ask",
+    "alwaysAsk": [
+      "Bash(rm *)",
+      "Bash(sudo *)",
+      "Bash(git push*)",
+      "Bash(ssh *)",
+      "Bash(scp *)",
+      "Bash(npm publish*)",
+      "Bash(complex)",
+      "mcp__*__send*",
+      "send_mail",
+      "mcp__*__delete*",
+      "mcp__*__trash*",
+      "mcp__*__pay*",
+      "mcp__*__share*",
+      "code_agent",
+      "code_agent_run"
+    ]
+  }
+}

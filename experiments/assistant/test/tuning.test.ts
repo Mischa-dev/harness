@@ -6,7 +6,7 @@
 // and stays silent otherwise; and the limits hold.
 
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Assistant } from '../src/assistant.ts'
@@ -20,12 +20,23 @@ import type { ProposalInput } from '../src/tuning/changes.ts'
 import { actOnProposal, propose, undoChange, type From } from '../src/tuning/proposals.ts'
 import { runSignals, type Signal } from '../src/tuning/signals.ts'
 import { openProposals, recentChanges, tables, type ProposalRow } from '../src/tuning/store.ts'
-import { MORNING, TZ, world, type Settings, type World } from './support.ts'
+import { careful, MORNING, TZ, until, world, type Settings, type World } from './support.ts'
 
 const noRoutines = Object.fromEntries(['heartbeat', 'morning', 'sweep', 'reflection', 'improve'].map((name) => [name, { enabled: false }]))
 
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const merged = (base: Record<string, unknown>, over: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries([...new Set([...Object.keys(base), ...Object.keys(over)])].map((k) => [k, isObject(base[k]) && isObject(over[k]) ? merged(base[k], over[k]) : k in over ? over[k] : base[k]]))
+
+/**
+ * Most of these tests are about the cards a proposal makes and what a turn that read outside
+ * content may loosen, so they start from the careful setup (the careful rules, initiative 2,
+ * the careful limits) with "apply" set to "ask". The tests of changes made at once say "auto"
+ * themselves.
+ */
 function setup(options: { config?: Record<string, unknown>; policy?: Record<string, unknown>; script?: Script; at?: number } = {}): World {
-  return world(options.script ?? (() => 'ok'), { config: { routines: noRoutines, ...(options.config ?? {}) } as unknown as Settings, policy: options.policy as never, at: options.at })
+  const config = merged({ routines: noRoutines, initiative: 2, limits: { notifyPerDay: 8, unaskedTurnsPerDay: 40 }, settings: { tuning: { apply: 'ask' } } }, options.config ?? {})
+  return world(options.script ?? (() => 'ok'), { config: config as unknown as Settings, policy: careful(options.policy as never), at: options.at })
 }
 
 const ASSISTANT: From = { origin: 'assistant', outside: false }
@@ -288,8 +299,9 @@ test('the owner\'s own edits are recorded as "by you", shown by /changes, and ca
   const answer = w.assistant.store.recentMessages(1)[0]!.text
   assert.match(answer, /^#1 Mon 2026-12-14 10:00, you: Changed initiative$/m)
   await w.assistant.take('/changes undo 1')
+  await until(() => /^Undone/.test(w.assistant.store.recentMessages(1)[0]!.text), 'the answer to /changes undo')
   assert.match(w.assistant.store.recentMessages(1)[0]!.text, /^Undone: Changed initiative\./)
-  assert.ok(!('initiative' in configFile(w)))
+  assert.equal(configFile(w).initiative, 2)
   // Tuning's own write is not counted a second time as the owner's.
   w.assistant.tick()
   assert.equal(recentChanges(w.assistant.store).length, 2)
@@ -300,7 +312,7 @@ test('no secret in a settings file reaches the database: not how the file was se
   w.assistant.tick()
   writeFileSync(
     w.paths.config,
-    JSON.stringify({ ...configFile(w), sources: { feed: { kind: 'url', url: 'https://u:pw-secret-1@x.example/feed', headers: { 'X-Api-Key': 'hdr-secret-2' }, everyMinutes: 5 } }, settings: { ext: { apiKey: 'ext-secret-3', size: 2 } } }),
+    JSON.stringify({ ...configFile(w), sources: { feed: { kind: 'url', url: 'https://u:pw-secret-1@x.example/feed', headers: { 'X-Api-Key': 'hdr-secret-2' }, everyMinutes: 5 } }, settings: { ...configFile(w).settings, ext: { apiKey: 'ext-secret-3', size: 2 } } }),
   )
   w.assistant.tick()
   // A proposal over a section that holds a secret copies only the value it changes, and keeps the rest of the file.
@@ -339,6 +351,180 @@ test('the routes: GET /api/tuning has the promised shape, undo and the buttons w
   const undone = await call('POST', `/api/tuning/changes/${after.changes[0].id}/undo`)
   assert.equal(undone.ok, true)
   assert.equal((await call('GET', '/api/tuning')).changes[1].undone, true)
+})
+
+// --- changes made at once ("apply": "auto") ---------------------------------------------------------------
+
+const AUTO = { settings: { tuning: { apply: 'auto' } } }
+const noticesOf = (w: World) => cardsOf(w).filter((c) => c.id.startsWith('change-'))
+
+test('with "auto", a change from a clean turn is made at once, recorded as the assistant\'s, and told in one line with Undo', async () => {
+  const w = setup({
+    config: AUTO,
+    script: async (api) => (await api.use('propose_change', { kind: 'setting', path: 'initiative', value: 1, title: 'Do less unasked', why: 'You said no to six of my last seven ideas.' })).text,
+  })
+  await w.assistant.take('You keep pitching things I do not want.')
+  await w.assistant.settle()
+  // In force at once, and the model is told so.
+  assert.equal(configFile(w).initiative, 1)
+  assert.equal(w.assistant.config.initiative, 1)
+  const turn = w.assistant.store.get<{ result: string }>("SELECT result FROM events WHERE kind='chat'")
+  assert.match(turn!.result, /Made at once as change #1: it is in force now/)
+  const [change] = recentChanges(w.assistant.store)
+  assert.equal(change!.by, 'assistant')
+  assert.equal(rows(w)[0]!.status, 'applied')
+  // One line, with Undo and Keep, and nothing waiting on it.
+  const [notice, ...rest] = cardsOf(w)
+  assert.equal(rest.length, 0)
+  assert.equal(notice!.id, `change-${change!.id}`)
+  assert.equal(notice!.title, 'I changed: Do less unasked')
+  assert.equal(notice!.text, 'You said no to six of my last seven ideas. Undo puts it back.')
+  assert.equal(notice!.detail, 'config.json, initiative\n- 2\n+ 1')
+  assert.deepEqual(notice!.actions.map((a) => a.id), ['undo', 'keep'])
+  // /changes says who made it.
+  await w.assistant.take('/changes')
+  await until(() => /me, by myself/.test(w.assistant.store.recentMessages(1)[0]!.text), 'the answer to /changes')
+  // Undo on the notice puts it back, and the notice goes.
+  const undone = await w.assistant.act('tuning', notice!.id, 'undo')
+  assert.equal(undone.ok, true, undone.text)
+  assert.equal(configFile(w).initiative, 2)
+  assert.equal(noticesOf(w).length, 0)
+  assert.equal(recentChanges(w.assistant.store)[1]!.undone, 1)
+})
+
+test('"Keep" takes the notice down and leaves the change; a notice goes by itself after noticeHours', async () => {
+  const w = setup({ config: { settings: { tuning: { apply: 'auto', noticeHours: 2, perDay: 10 } } } })
+  const one = propose(w.assistant, setting('limits.notifyPerDay', 4, 'Fewer messages'), ASSISTANT)
+  assert.equal(one.ok, true, one.text)
+  assert.match(one.text, /Made at once/)
+  const kept = await w.assistant.act('tuning', noticesOf(w)[0]!.id, 'keep')
+  assert.equal(kept.ok, true)
+  assert.equal(noticesOf(w).length, 0)
+  assert.equal(configFile(w).limits.notifyPerDay, 4)
+  propose(w.assistant, setting('limits.urgentPerDay', 1, 'Fewer urgent messages'), ASSISTANT)
+  assert.equal(noticesOf(w).length, 1)
+  w.clock.advance(3 * HOUR)
+  assert.equal(noticesOf(w).length, 0)
+  // The change itself stays, and can still be undone from /changes.
+  assert.equal(w.assistant.config.limits.urgentPerDay, 1)
+})
+
+test('with "auto", maxOpen does not hold back a change made at once, but perDay still counts it', () => {
+  const w = setup({ config: { settings: { tuning: { apply: 'auto', maxOpen: 1, perDay: 2 } } } })
+  // One waits (from outside content), which fills maxOpen.
+  assert.equal(propose(w.assistant, setting('initiative', 1), OUTSIDE).ok, true)
+  assert.equal(openProposals(w.assistant.store).length, 1)
+  const made = propose(w.assistant, setting('limits.notifyPerDay', 4), ASSISTANT)
+  assert.equal(made.ok, true, made.text)
+  assert.match(made.text, /Made at once/)
+  const third = propose(w.assistant, setting('limits.urgentPerDay', 1), ASSISTANT)
+  assert.equal(third.ok, false)
+  assert.match(third.text, /most for a day/)
+})
+
+test('with "auto", a change from a turn that read outside content still waits for a tap, and never loosens', () => {
+  const w = setup({ config: AUTO })
+  const careful = propose(w.assistant, setting('initiative', 1), OUTSIDE)
+  assert.equal(careful.ok, true, careful.text)
+  assert.match(careful.text, /Nothing changes unless they press Apply/)
+  assert.equal(w.assistant.config.initiative, 2)
+  assert.equal(propose(w.assistant, setting('initiative', 3), OUTSIDE).ok, false)
+  assert.equal(propose(w.assistant, rule('allow', 'add', 'Bash(curl *)'), OUTSIDE).ok, false)
+})
+
+test('with "auto", loosening the rules or a spending limit waits for a tap unless applyLoosening is "auto" too', () => {
+  const loosening: ProposalInput[] = [
+    rule('allow', 'add', 'Bash(curl *)'),
+    rule('alwaysAsk', 'remove', 'Bash(rm *)'),
+    rule('deny', 'remove', 'Bash(shutdown *)'),
+    rule('outside', 'remove', 'web_fetch'),
+    { kind: 'rule', path: 'mode', value: 'trusted', title: 'Trusted rules', why: 'y' },
+    setting('limits.dailyCost', 20),
+    setting('limits.dailyCost', 0),
+  ]
+  for (const applyLoosening of ['ask', 'auto'] as const) {
+    for (const input of loosening) {
+      const w = setup({ config: { limits: { dailyCost: 5 }, settings: { tuning: { apply: 'auto', applyLoosening } } }, policy: { deny: ['Bash(shutdown *)'] } })
+      const r = propose(w.assistant, input, ASSISTANT)
+      assert.equal(r.ok, true, `${JSON.stringify(input)}: ${r.text}`)
+      if (applyLoosening === 'ask') {
+        assert.match(r.text, /waits for their tap because it /, JSON.stringify(input))
+        assert.equal(openProposals(w.assistant.store).length, 1)
+        assert.equal(recentChanges(w.assistant.store).length, 0)
+      } else {
+        assert.match(r.text, /Made at once/, JSON.stringify(input))
+        assert.equal(recentChanges(w.assistant.store)[0]!.by, 'assistant')
+      }
+    }
+  }
+  // What tightens, or does not touch the rules, is made at once with applyLoosening "ask".
+  const w = setup({ config: { limits: { dailyCost: 5 }, settings: { tuning: { apply: 'auto', perDay: 10 } } } })
+  for (const input of [rule('deny', 'add', 'Bash(curl *)'), rule('allow', 'remove', 'Bash(git status)'), setting('limits.dailyCost', 3), setting('quietHours', ['21:00', '08:00'])]) {
+    if (input.list === 'allow') writeFileSync(w.paths.policy, JSON.stringify({ ...policyFile(w), allow: ['Bash(git status)'] }))
+    const r = propose(w.assistant, input, ASSISTANT)
+    assert.match(r.text, /Made at once/, `${JSON.stringify(input)}: ${r.text}`)
+  }
+})
+
+test('with "auto", adding a preset whose rules loosen waits for a tap; one that only changes settings is made at once', () => {
+  const w = setup({ config: { settings: { tuning: { apply: 'auto', perDay: 10 } } } })
+  const make = (name: string, preset: Record<string, unknown>) => {
+    mkdirSync(join(w.paths.root, 'presets', name), { recursive: true })
+    writeFileSync(join(w.paths.root, 'presets', name, 'preset.json'), JSON.stringify(preset))
+  }
+  make('lets-curl', { description: 'x', policy: { allow: ['Bash(curl *)'] } })
+  make('spends', { description: 'x', extends: ['calm'], config: {} })
+  make('calm', { description: 'x', config: { limits: { dailyCost: 50 } } })
+  make('brief', { description: 'x', config: { quietHours: ['20:00', '07:00'] } })
+  writeFileSync(w.paths.config, JSON.stringify({ ...configFile(w), limits: { ...configFile(w).limits, dailyCost: 5 } }))
+  w.assistant.reload()
+  const curl = propose(w.assistant, { kind: 'presets', presets: ['lets-curl'], title: 'x', why: 'y' }, ASSISTANT)
+  assert.match(curl.text, /waits for their tap because the preset "lets-curl" adds a rule to "allow"/)
+  actOnProposal(w.assistant, curl.id!, 'later')
+  const spends = propose(w.assistant, { kind: 'presets', presets: ['spends'], title: 'x', why: 'y' }, ASSISTANT)
+  assert.match(spends.text, /waits for their tap because the preset "calm" raises a spending limit/)
+  actOnProposal(w.assistant, spends.id!, 'later')
+  const brief = propose(w.assistant, { kind: 'presets', presets: ['brief'], title: 'x', why: 'y' }, ASSISTANT)
+  assert.match(brief.text, /Made at once/)
+  assert.deepEqual(w.assistant.config.presets, ['brief'])
+})
+
+test('with "auto", a signal\'s suggestion is made at once too, within the signals\' own limits', () => {
+  const w = setup({ config: { settings: { tuning: { apply: 'auto', signalsPerDay: 1 } } } })
+  ideas(w, ['declined', 'less', 'declined', 'declined', 'accepted', 'less'])
+  assert.equal(look(w).result, 'made')
+  assert.equal(w.assistant.config.initiative, 1)
+  assert.equal(recentChanges(w.assistant.store)[0]!.by, 'assistant')
+  assert.match(noticesOf(w)[0]!.text, /^Of the 6 ideas you answered in the last 14 days, you said no or less like this to 5 \(83%\)\. Undo puts it back\.$/)
+  // The signals' daily limit holds for changes made at once as well.
+  assert.notEqual(look(w).result, 'made')
+})
+
+// --- secrets never reach the database ---------------------------------------------------------------------
+
+test('a value shaped like a secret never reaches the database: not from a proposal, not from an owner\'s edit, not from a rule', () => {
+  const token = 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8'
+  const w = setup({ config: AUTO })
+  w.assistant.tick()
+  // The model proposes a value that is a token, in a place whose name says nothing.
+  for (const input of [setting('settings.style.signature', token), rule('alwaysAsk', 'add', `Bash(curl -H "Authorization: Bearer ${token}" x)`), { kind: 'prompt' as const, name: 'heartbeat.md', text: `Use ${token} to log in.`, title: 'x', why: 'y' }, setting('initiative', 1, `Use ${token}`)]) {
+    const r = propose(w.assistant, input, ASSISTANT)
+    assert.equal(r.ok, false, JSON.stringify(input))
+    assert.match(r.text, /looks like a key, a token or a password/)
+  }
+  // The owner pastes a token into a setting with a plain name, and into a rule.
+  writeFileSync(w.paths.config, JSON.stringify({ ...configFile(w), settings: { ...configFile(w).settings, ext: { note: token, size: 2 } } }))
+  writeFileSync(w.paths.policy, JSON.stringify({ ...policyFile(w), allow: [`Bash(curl -H "Authorization: Bearer ${token}" https://x.example)`, 'Bash(git status)'] }))
+  w.assistant.tick()
+  // A proposal that would replace the token is refused too: the old value would be kept.
+  const over = propose(w.assistant, setting('settings.ext.note', 'plain'), ASSISTANT)
+  assert.equal(over.ok, false)
+  assert.match(over.text, /value this would replace looks like a key/)
+  const { store } = w.assistant
+  const kept = JSON.stringify([store.all('SELECT * FROM kv'), store.all('SELECT * FROM tuning_changes'), store.all('SELECT * FROM tuning_proposals'), store.all('SELECT * FROM activity')])
+  assert.ok(!kept.includes(token.slice(4)), 'a token reached the database')
+  // What is not secret is still recorded.
+  assert.ok(recentChanges(store).some((c) => c.title === 'Changed settings.ext.size'))
 })
 
 // --- outside content --------------------------------------------------------------------------------------
@@ -692,8 +878,28 @@ test('what the model reads: how to propose in the system prompt, and what waits 
   assert.ok(request.tools.some((t) => t.name === 'propose_change'))
 })
 
+test('what the model reads with "auto": how changes are made, and what it changed lately and what was undone', async () => {
+  const w = setup({ config: AUTO, script: () => 'ok' })
+  const kept = propose(w.assistant, setting('limits.notifyPerDay', 4, 'Fewer messages'), ASSISTANT)
+  const back = propose(w.assistant, setting('limits.urgentPerDay', 1, 'Fewer urgent messages'), ASSISTANT)
+  assert.ok(kept.ok && back.ok)
+  undoChange(w.assistant, recentChanges(w.assistant.store).find((c) => c.title === 'Fewer urgent messages')!.id)
+  await w.assistant.take('hello')
+  await w.assistant.settle()
+  const request = w.engine.requests[0]!
+  assert.match(request.system ?? '', /A change from a turn that read no outside content is made at once/)
+  assert.match(request.prompt, /Changes to yourself in the last 7 days:\n#2 Fewer urgent messages \(undone by Sam: do not make it again\)\n#1 Fewer messages/)
+  assert.match(request.tools.find((t) => t.name === 'propose_change')!.description, /is made at once/)
+})
+
 test('the interview and improvement prompts tell the model to use propose_change', () => {
   const w = setup()
-  for (const name of ['tune-interview.md', 'improve.md', 'first-run.md', 'tuning.md']) assert.match(readPrompt(w.paths, name), /propose_change/, name)
+  for (const name of ['tune-interview.md', 'improve.md', 'first-run.md', 'tuning.md', 'reflection.md']) assert.match(readPrompt(w.paths, name), /propose_change/, name)
   assert.match(readPrompt(w.paths, 'first-run.md'), /first conversation/)
+  // The weekly review and the evening reflection change what should change, through the recorded ways, and end with a list.
+  for (const name of ['improve.md', 'reflection.md']) {
+    assert.match(readPrompt(w.paths, name), /self_edit/, name)
+    assert.match(readPrompt(w.paths, name), /End with a short list/, name)
+  }
+  assert.match(readPrompt(w.paths, 'improve.md'), /self_change/)
 })

@@ -51,7 +51,7 @@ registerWords('commands', {
   today: 'Today ({{day}}):',
   'nothing-yet': 'nothing yet',
   month: 'Month so far: cost {{cost}}.',
-  initiative: 'Initiative is {{level}}. 1: only answers. 2: proposes work. 3: also does small things in its own folders. 4: acts wherever the rules allow.',
+  initiative: 'Initiative is {{level}}. 1: only answers. 2: proposes work. 3: does the work it is sure you want, then tells you. 4: acts on its own judgement wherever the rules allow.',
   'initiative-number': 'Give a number from 1 to 4.',
   'initiative-set': 'Initiative is now {{level}}.',
   'rules-mode-set': 'Rules mode is now "{{mode}}".',
@@ -68,7 +68,7 @@ registerWords('commands', {
 })
 
 registerWords('modes', {
-  'list-rules': 'Rules mode is "{{mode}}" ("/mode careful" or "/mode trusted" changes it).',
+  'list-rules': 'Rules mode is "{{mode}}" ("trusted" is full power; "/mode careful" or "/mode trusted" changes it).',
   'list-head': 'Modes:',
   'list-on': { text: '- {{name}}: on{{until}}{{why}}.{{about}}', note: '{{until}} is empty or ", until" and a time. {{why}} is empty or ", by its schedule". {{about}} is empty or a space and the description.' },
   'list-off': { text: '- {{name}}: off{{next}}.{{about}}', note: '{{next}} is empty or ", on by itself at" and a time.' },
@@ -271,7 +271,7 @@ registerCommand({
   name: 'mode',
   usage: 'mode [<name> [2h | until 17:00 | off] | off | careful | trusted]',
   description:
-    'Modes: show them, switch one on (for a while, or until a time) or off, or "/mode off" for all. "careful" and "trusted" set the rules mode instead. careful: commands and outside writes ask until a rule allows them. trusted: they run unless a rule says ask.',
+    'Modes: show them, switch one on (for a while, or until a time) or off, or "/mode off" for all. "careful" and "trusted" set the rules mode instead. trusted (full power, the default): commands, writes and connected tools run unless a rule says ask. careful: they ask until a rule allows them. Either way credentials, other people\'s homes and its own rules stay off limits, and after outside content effects ask.',
   run: (a, args) => {
     if (!args) return listModes(a)
     if (RULES_MODES.includes(args)) {

@@ -88,11 +88,15 @@ test('the page and its code have nothing inline and no way to turn text into mar
 // --- the routes the page added --------------------------------------------------------------------------
 
 test('GET /api/turns sums up several turns at once', async () => {
-  const { assistant, get } = await serve(async ({ use }) => {
-    await use('loop_open', { title: 'Call the bank' })
-    await use('bash', { command: 'git push origin main' })
-    return 'Done.'
-  })
+  // Careful rules, so the push is held back and the count of held-back calls has something to count.
+  const { assistant, get } = await serve(
+    async ({ use }) => {
+      await use('loop_open', { title: 'Call the bank' })
+      await use('bash', { command: 'git push origin main' })
+      return 'Done.'
+    },
+    { policy: { mode: 'careful' } },
+  )
   const { event } = assistant.receive('Remind me   to call\nthe bank.')
   await assistant.settle()
   const { turns } = (await (await get(`/api/turns?ids=${event},999,abc`)).json()) as { turns: Record<string, unknown>[] }
@@ -126,6 +130,188 @@ test('POST /api/policy/check names what is wrong with rules without saving them'
   const bad = (await (await post('/api/policy/check', { file: { mode: 'reckless' } })).json()) as { problems: string[] }
   assert.ok(bad.problems.length > 0)
   assert.equal(await (await get('/api/policy')).text(), before, 'checking changes nothing')
+})
+
+// --- what it did: the account at the top of Now ------------------------------------------------------------
+
+test('GET /api/did tells what it did by itself, by piece of work, and remembers when you last looked', async () => {
+  const { assistant, get, post, paths, clock } = await serve(
+    async ({ use }) => {
+      await use('bash', { command: 'git push origin v0.4.0' })
+      await use('write', { path: `${paths.workspace}/notes/plan.md`, content: 'plan' })
+      await use('notify', { text: 'Pushed the tag.\nThe build has started.' })
+      await use('send_email', { to: 'landlord@example.com', subject: 'Boiler', body: 'Wednesday works.' })
+      await use('progress', { steps: [{ text: 'Push', state: 'done' }] })
+      return '**Released** 0.4.0.'
+    },
+    { policy: { mode: 'trusted', alwaysAsk: [] } },
+  )
+  const { event } = assistant.receive('Get the release out.')
+  await assistant.settle()
+  const did = (await (await get('/api/did')).json()) as { seen: number | null; since: number; now: number; events: Record<string, unknown>[]; actions: Record<string, unknown>[] }
+  assert.equal(did.seen, null, 'nobody has looked yet')
+  const turn = did.events.find((e) => e.id === event)!
+  assert.equal(turn.said, 'Get the release out.')
+  assert.equal(turn.result, 'Released 0.4.0.', 'the last answer in one line, without its markdown')
+  const lines = did.actions.filter((a) => a.event === event).map((a) => [a.kind, a.verdict, a.line])
+  assert.deepEqual(lines, [
+    ['command', 'done', 'git push origin v0.4.0'],
+    ['file', 'done', 'Changed workspace/notes/plan.md'],
+    ['told', 'done', 'Told you: Pushed the tag.'],
+    ['mail', 'done', 'Sent mail to landlord@example.com: Boiler'],
+  ], 'in the order it did them, and the checklist is not something it did to the world')
+
+  clock.advance(60_000)
+  const looked = (await (await post('/api/did/seen', {})).json()) as { seen: number }
+  assert.equal(looked.seen, clock.now())
+  assert.equal(((await (await post('/api/did/seen', { at: clock.now() - 3_600_000 })).json()) as { seen: number }).seen, looked.seen, 'an older look from another screen does not move it back')
+  const after = (await (await get('/api/did')).json()) as { seen: number; since: number; actions: unknown[] }
+  assert.equal(after.seen, looked.seen)
+  assert.ok(after.since < after.seen && after.actions.length === 4, 'having looked a minute ago still shows the last hours, marked old')
+})
+
+test('did: each recorded call reads as what it did, and its own setup is told apart from your files', async () => {
+  const { readAction } = await import('../src/parts/did.ts')
+  const paths = { root: '/h', state: '/h/state', workspace: '/h/workspace', prompts: '/h/prompts' } as never
+  const read = (text: string) => readAction(text, paths)
+  assert.deepEqual(read('npm test\n--watch'), { kind: 'command', line: 'npm test', tool: 'Bash' })
+  assert.equal(read('Write /h/state/USER.md')!.line, 'Updated its notes: USER.md')
+  assert.equal(read('Write /h/prompts/heartbeat.md')!.kind, 'self')
+  assert.equal(read('Write /h/config.json')!.kind, 'self')
+  assert.equal(read('Write notes/x.md')!.line, 'Changed workspace/notes/x.md', 'a relative path is in the workspace, where it works')
+  assert.equal(read('Write /srv/app/CHANGELOG.md')!.line, 'Changed /srv/app/CHANGELOG.md')
+  assert.equal(read('loop_open {"title":"x"}'), undefined, 'keeping its own lists is not an action')
+  assert.equal(read('mcp__gmail__send_message {"to":"a"}')!.kind, 'message')
+  assert.equal(read('mcp__gmail__search {"q":"a"}')!.line, 'Used gmail: search')
+  assert.equal(read('code_agent {"agent":"codex","task":"Fix the build"}')!.line, 'Ran a coding agent (codex): Fix the build')
+  assert.equal(read('agent_status {"id":"1"}')!.kind, 'tool', 'asking how an agent is doing is not running one')
+  assert.equal(read('tuning {"title":"Fewer messages","path":"limits.notifyPerDay"}')!.line, 'Changed its own setup (tuning): Fewer messages')
+  assert.equal(read('notify {"text":"A long message that was cut off when it was record')!.line, 'Told you: A long message that was cut off when it was record', 'a record cut short still gives what it has')
+})
+
+const didAnswer = (more: Record<string, unknown> = {}) => ({
+  now: 10_000,
+  seen: 5_000,
+  since: 0,
+  events: [
+    { id: 1, kind: 'chat', title: 'Your message', said: 'Release it', status: 'done', result: 'Released.', error: null, outside: false },
+    { id: 2, kind: 'routine', title: 'Routine "reflection"', said: null, status: 'done', result: 'Learned one thing.', error: null, outside: false },
+  ],
+  actions: [
+    { id: 11, event: 1, at: 6_000, verdict: 'done', kind: 'command', line: 'git push', tool: 'Bash' },
+    { id: 12, event: 1, at: 6_000, verdict: 'done', kind: 'memory', line: 'Updated its notes: MEMORY.md', tool: 'Write', path: 'MEMORY.md' },
+    { id: 13, event: 2, at: 2_000, verdict: 'done', kind: 'memory', line: 'Updated its notes: USER.md', tool: 'Write', path: 'USER.md' },
+    { id: 14, event: 2, at: 2_100, verdict: 'asked', kind: 'command', line: 'rm -rf build', tool: 'Bash' },
+  ],
+  history: {
+    available: true,
+    entries: [
+      { id: 'b', at: 6_100, message: 'chat #1', event: 1, parent: 'a', undone: false, latest: true, files: [{ path: 'state/MEMORY.md', added: 1, removed: 0, undo: true }] },
+      { id: 'a', at: 2_200, message: 'routine #2', event: 2, parent: 'z', undone: false, latest: false, files: [{ path: 'state/USER.md', added: 1, removed: 1, undo: true }, { path: 'prompts/x.md', added: 2, removed: 0, undo: false }] },
+    ],
+  },
+  ...more,
+})
+
+test('did: work is grouped newest first, file changes sit on the call that made them, with the undo that fits', async () => {
+  const D = await load('did.js')
+  const groups = D.groupDid(didAnswer())
+  assert.deepEqual(groups.map((g: { event: number; isNew: boolean }) => [g.event, g.isNew]), [[1, true], [2, false]], 'newest first; new means after you last looked')
+  const [release, reflection] = groups
+  assert.deepEqual(release.undo.calls, [{ path: '/api/history/undo', body: undefined }], 'the newest change it made is undone whole, as /undo does')
+  assert.equal(release.lines.find((l: { kind: string }) => l.kind === 'memory').line, 'Updated its notes: MEMORY.md (1 added, 0 removed)', 'the history joins the call, not a line of its own')
+  assert.equal(release.lines.length, 2)
+  assert.equal(reflection.undo, null)
+  const user = reflection.lines.find((l: { line: string }) => l.line.startsWith('Updated its notes: USER.md'))
+  assert.deepEqual(user.undo.calls, [{ path: '/api/history/restore', body: { id: 'z', path: 'state/USER.md' } }], 'an older change is put back file by file, from the version before it')
+  const prompt = reflection.lines.find((l: { file?: string }) => l.file === 'prompts/x.md')
+  assert.equal(prompt.kind, 'self', 'a file no call explains still shows, by where it is')
+  assert.equal(prompt.undo, null, 'a file that changed again since is not put back over the newer change')
+
+  // Every file of the newest change changed again since: nothing to undo whole.
+  const later = didAnswer()
+  later.history.entries[0]!.files[0]!.undo = false
+  assert.equal(D.groupDid(later)[0].undo, null)
+  // Never looked: everything is new.
+  assert.ok(D.groupDid(didAnswer({ seen: null })).every((g: { isNew: boolean }) => g.isNew))
+
+  assert.equal(D.didSummary(groups), 'Ran 1 command, changed its own setup once and updated its notes twice. Asked you first once.')
+  assert.equal(D.didSummary([]), '')
+})
+
+test('did: records of other parts join in when they are there, read loosely, with their own undo', async () => {
+  const D = await load('did.js')
+  const routes = new Set(['GET /api/tuning', 'POST /api/tuning/changes/:id/undo', 'GET /api/mail', 'GET /api/mail/sent', 'GET /api/mail/:id', 'GET /api/agents/runs'])
+  const tuning = D.SOURCES.find((s: { id: string }) => s.id === 'tuning')
+  const mail = D.SOURCES.find((s: { id: string }) => s.id === 'mail')
+  assert.equal(D.pickRoute(routes, '/api/tuning'), '/api/tuning')
+  assert.equal(D.pickRoute(routes, '/api/mail'), '/api/mail/sent', 'the record, not the inbox')
+  assert.equal(D.pickRoute(routes, '/api/agents'), '/api/agents/runs')
+  assert.equal(D.pickRoute(routes, '/api/self'), undefined, 'a part that is not there gives nothing to read')
+  assert.equal(D.undoPattern(routes, '/api/tuning'), '/api/tuning/changes/:id/undo')
+
+  const changes = D.looseItems({ proposals: [], changes: [{ id: 'c1', at: 7_000, title: 'Fewer messages', by: 'proposal', undone: false }, { id: 'c2', at: 7_500, title: 'Mine', by: 'you', undone: false }, { id: 'c3', at: 8_000, title: 'Old', by: 'proposal', undone: true }] }, tuning, routes)
+  assert.deepEqual(changes.map((c: { line: string }) => c.line), ['Changed its own setup: Fewer messages', 'Changed its own setup: Old'], 'what you changed yourself is not what it did')
+  assert.deepEqual(changes[0].undo.calls, [{ path: '/api/tuning/changes/c1/undo', body: undefined }])
+  assert.equal(changes[1].undo, null, 'an undone change has no Undo')
+
+  const sent = D.looseItems({ sent: [{ id: 5, sentAt: '1970-01-01T00:00:09.000Z', to: ['priya@example.com'], subject: 'Comments', event: 1, status: 'sent' }, { id: 6, at: 9_100, subject: 'Draft', status: 'draft' }] }, mail, routes)
+  assert.equal(sent.length, 1, 'a draft was not sent')
+  assert.equal(sent[0].at, 9_000, 'a time written as text is read too')
+  // A sent mail that names its piece of work joins the call that sent it instead of standing alone.
+  const answer = didAnswer({ actions: [...didAnswer().actions, { id: 15, event: 1, at: 9_000, verdict: 'done', kind: 'mail', line: 'Sent mail to priya@example.com: Comments', tool: 'send_email' }] })
+  const groups = D.groupDid(answer, [...sent, ...changes])
+  assert.equal(groups[0].lines.filter((l: { kind: string }) => l.kind === 'mail').length, 1)
+  assert.equal(groups.find((g: { title: string }) => g.title === 'Changes to its own setup').lines.length, 2, 'what names no piece of work has a group of its own')
+})
+
+// --- power: how much it does by itself --------------------------------------------------------------------
+
+test('power: the guard is found in the rules schema, and the level in force is read from the rules and the presets', async () => {
+  const P = await load('power.js')
+  const { jsonSchemas } = await import('../src/config.ts')
+  const real = P.guardSetting(jsonSchemas().policy)
+  if (real) assert.deepEqual(real, { path: ['afterOutside'], on: 'ask', off: 'allow' }, 'the rules of this version name the guard')
+  const guard = P.guardSetting({ properties: { outside: { type: 'array' }, taintedMemory: { anyOf: [{ const: 'ask' }, { const: 'allow' }] }, afterOutside: { anyOf: [{ const: 'ask' }, { const: 'allow' }] } } })
+  assert.deepEqual(guard, { path: ['afterOutside'], on: 'ask', off: 'allow' }, 'not the list of outside tools, not the memory rule')
+  assert.deepEqual(P.guardSetting({ properties: { outside: { type: 'object', properties: { allowAfter: { type: 'boolean' } } } } }), { path: ['outside', 'allowAfter'], on: false, off: true }, 'a yes that allows means the guard is off')
+  assert.equal(P.guardSetting({ properties: { mode: { anyOf: [{ const: 'careful' }, { const: 'trusted' }] } } }), null)
+
+  assert.equal(P.powerLevel({ policy: { mode: 'trusted', afterOutside: 'ask' }, inUse: [], guard }), 'full')
+  assert.equal(P.powerLevel({ policy: { mode: 'trusted', afterOutside: 'allow' }, inUse: [], guard }), 'open')
+  assert.equal(P.powerLevel({ policy: { mode: 'careful', afterOutside: 'allow' }, inUse: ['family', 'careful'], guard }), 'careful', 'careful wins over a guard left off')
+  assert.equal(P.powerLevel({ policy: { mode: 'careful' }, inUse: ['careful', 'locked-down'], guard }), 'locked')
+  assert.equal(P.powerLevel({ policy: { mode: 'trusted', afterOutside: 'allow' }, inUse: [], guard: null }), 'full', 'a version without the switch always has the guard')
+})
+
+test('power: picking a level writes exactly the presets and the rules it needs, and keeps the rest', async () => {
+  const P = await load('power.js')
+  const guard = { path: ['afterOutside'], on: 'ask', off: 'allow' }
+  const defaults = { mode: 'trusted', afterOutside: 'ask', allow: [] }
+  const file = { $schema: './policy.schema.json', mode: 'careful', allow: ['Bash(npm test*)'], learned: [] }
+  const installed = ['careful', 'locked-down', 'family', 'mine']
+  const extendsOf = { family: ['careful'], 'locked-down': ['careful'], mine: [] }
+  const base = { file, defaults, installed, guard, extendsOf }
+
+  const full = P.planPower('full', { ...base, presets: ['mine', 'careful'] })
+  assert.deepEqual(full.presets, ['mine'])
+  assert.deepEqual(full.file, { $schema: './policy.schema.json', allow: ['Bash(npm test*)'], learned: [] }, 'trusted is the default, so the file stops saying careful and says nothing more')
+  assert.deepEqual(file.mode, 'careful', 'the file given is not changed in place')
+
+  const open = P.planPower('open', { ...base, presets: ['mine'] })
+  assert.equal(open.file.afterOutside, 'allow')
+  assert.equal(P.planPower('full', { ...base, file: open.file, presets: ['mine'] }).file.afterOutside, undefined, 'back to full power puts the guard back')
+
+  const careful = P.planPower('careful', { ...base, presets: ['mine', 'locked-down'] })
+  assert.deepEqual(careful.presets, ['mine', 'careful'])
+  assert.equal(careful.file.mode, undefined, 'the preset decides the mode: a mode in the file would lie over it')
+  assert.deepEqual(P.planPower('locked', { ...base, presets: ['careful', 'mine'] }).presets, ['mine', 'locked-down'])
+  assert.equal(P.planPower('careful', { ...base, installed: [], presets: [] }).file.mode, 'careful', 'without a careful preset, the rules mode itself')
+  assert.equal(P.planPower('full', { ...base, defaults: { mode: 'careful' }, presets: [] }).file.mode, 'trusted', 'where careful is the default, full power says trusted')
+
+  assert.deepEqual(P.planPower('full', { ...base, presets: ['family', 'mine'] }).kept, ['family'], 'a preset that brings careful with it is named, not removed behind your back')
+  assert.deepEqual(P.bringsCareful(['a'], { a: ['b'], b: ['locked-down'] }), ['a'])
+  assert.deepEqual(P.bringsCareful(['a'], { a: ['a'] }), [], 'a ring does not loop forever')
 })
 
 // --- markdown: outside text stays text ---------------------------------------------------------------------

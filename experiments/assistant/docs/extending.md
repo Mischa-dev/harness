@@ -38,7 +38,7 @@ Things to know before you write one:
 
 ## What the wall does with a new tool
 
-A tool an extension registers is one of the assistant's own tools, like `notify` or `schedule`: the wall lets it run without asking. What the tool does is up to its code, so a tool with an effect (it sends, pays, deletes) should be made to ask:
+A tool an extension registers is one of the assistant's own tools, like `notify` or `schedule`: the wall lets it run without asking, as full power does with everything else. What the tool does is up to its code. A tool you want a yes for every time (it pays, it deletes) can be made to ask:
 
 ```sh
 assistant rules ask "tides"       # this tool asks every time

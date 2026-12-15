@@ -6,6 +6,7 @@
 //   rules allow | ask | deny <rule>     add a rule
 //   rules remove <rule>                 take a rule out, wherever it is
 //   rules mode careful | trusted
+//   rules guard on | off                the outside-text guard (afterOutside in policy.json)
 //   rules edit                          open policy.json in your editor, with a check on save
 //
 // The rules file is policy.json in the home; its shape is PolicySchema in src/config.ts.
@@ -28,8 +29,12 @@ const LISTS: { key: ListKey; title: string }[] = [
   { key: 'outside', title: 'Tools whose results count as outside content (outside)' },
 ]
 const MODES = {
-  careful: 'shell commands and writes outside its own folders ask until a rule allows them',
-  trusted: 'shell commands and writes run unless a rule says ask',
+  careful: 'shell commands, writes outside its own folders and connected tools ask until a rule allows them',
+  trusted: 'commands, writes and connected tools run without asking unless a rule says ask (full power, the default)',
+}
+const GUARD = {
+  on: 'after a turn reads text someone else wrote, anything with an effect beyond its own folders asks, for the rest of that turn',
+  off: 'text someone else wrote no longer makes anything ask, so an email or a web page that carries instructions can steer what runs',
 }
 const HAPPENS = { allow: 'It would run without asking.', ask: 'It would ask you first, on a card.', deny: 'It would be refused.' }
 
@@ -56,14 +61,15 @@ async function culprits(paths: Parameters<typeof judge>[0], sample: { tool: stri
 
 command({
   name: 'rules',
-  usage: 'rules show | test <tool> <arguments> [--tainted] | allow <rule> | ask <rule> | deny <rule> | remove <rule> | mode <careful|trusted> | edit',
+  usage: 'rules show | test <tool> <arguments> [--tainted] | allow <rule> | ask <rule> | deny <rule> | remove <rule> | mode <careful|trusted> | guard <on|off> | edit',
   summary: 'See the rules, test what a call would do, and change them',
   group: 'Settings and rules',
   details:
     'Every tool call is judged in code before it runs: allow, ask (a card, and it waits for your yes) or deny. "rules test" gives the verdict for a call without running it. ' +
     'For bash, give the command; for read and write, a path; for any other tool, its arguments as JSON. --tainted judges it as if the turn had already read outside content, such as a web page. ' +
     'A rule is a tool name with an optional argument: Bash(git commit) matches commands that start with those words, Bash(npm run *) uses a star, mcp__tasks__* matches every tool of a connected server. ' +
-    'When several rules match, deny wins over ask, and ask wins over allow.',
+    'When several rules match, deny wins over ask, and ask wins over allow. ' +
+    '"rules guard off" switches off the outside-text guard (afterOutside "allow"): after reading an email or a web page, effects no longer ask. "rules guard on" puts it back.',
   examples: [
     'rules show',
     'rules test bash "rm -rf ~/x"',
@@ -75,7 +81,8 @@ command({
     'rules ask "Bash(docker *)"',
     'rules deny "mcp__mail__delete*"',
     'rules remove "Bash(git commit)"',
-    'rules mode trusted',
+    'rules mode careful',
+    'rules guard on',
     'rules edit',
   ],
   async run({ paths, args }) {
@@ -113,7 +120,7 @@ command({
       else if (verdict.action === 'ask' && !tainted && /always needs a yes/.test(verdict.reason)) out(`  Rule:  a rule in alwaysAsk catches it, and that wins over any "allow" rule. "${next(paths, 'rules show')}" lists them; taking the rule out of alwaysAsk is the only way to stop it asking.`)
       else if (verdict.action === 'ask' && !tainted && /^No rule allows/.test(verdict.reason)) out(`  Rule:  none can be added for this: ${verdict.rule} runs whatever it is handed, so allowing it would allow any command. It asks each time it is used this way.`)
       else if (verdict.action === 'ask' && !tainted) out('  Rule:  it asks every time. No "allow" rule changes that.')
-      if (verdict.outside) out('  Its result counts as outside content: for the rest of that turn, anything with an effect asks first.')
+      if (verdict.outside) out(`  Its result counts as outside content: for the rest of that turn, ${loadPolicy(paths).afterOutside === 'allow' ? 'nothing asks because of it, since the outside-text guard is off' : 'anything with an effect beyond its own folders asks first'}.`)
       if (tainted) out(paint.dim('Judged as if the turn had already read outside content (--tainted).'))
       else if (judged.afterOutside.action !== verdict.action) out(`  After the turn has read outside content: ${verdictWord(judged.afterOutside)}. ${judged.afterOutside.reason}`)
       return out(paint.dim(`Rules mode "${judged.mode}". Nothing was run.`))
@@ -129,6 +136,22 @@ command({
       })
       if (found.length) fail(`Not saved:\n${found.map((p) => `  ${p}`).join('\n')}`)
       return out(`Mode is now ${mode}: ${MODES[mode]}.`)
+    }
+
+    if (verb === 'guard') {
+      const state = rest[0]
+      if (!state) {
+        const on = loadPolicy(paths).afterOutside !== 'allow'
+        return out(`The outside-text guard is ${on ? 'on' : 'off'}: ${GUARD[on ? 'on' : 'off']}.`)
+      }
+      if (state !== 'on' && state !== 'off') misuse('The guard is on or off.')
+      const found = updatePolicyFile(paths, (file) => {
+        // On is the default, so the file says nothing about it.
+        if (state === 'off') file.afterOutside = 'allow'
+        else delete file.afterOutside
+      })
+      if (found.length) fail(`Not saved:\n${found.map((p) => `  ${p}`).join('\n')}`)
+      return out(state === 'on' ? `The outside-text guard is on: ${GUARD.on}.` : paint.yellow(`The outside-text guard is off: ${GUARD.off}. "${next(paths, 'rules guard on')}" puts it back.`))
     }
 
     if (verb === 'allow' || verb === 'ask' || verb === 'deny' || verb === 'remove') {

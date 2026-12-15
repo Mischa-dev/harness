@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { defaultPolicy, type Policy } from '../src/config.ts'
+import type { Policy } from '../src/config.ts'
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { callHash, decide, detailOf, parseShell, realPath, shellKind, type Call, type PolicyContext } from '../src/policy.ts'
+import { carefulRules } from './support.ts'
 
+// These tests are of the wall that asks, so they run under the rules of the preset "careful" (the defaults before full power).
 const ctx = (over: Partial<PolicyContext> = {}, policy: Partial<Policy> = {}): PolicyContext => ({
-  policy: { ...defaultPolicy(), ...policy },
+  policy: { ...carefulRules(), ...policy },
   roots: ['/home/a/work', '/home/a/state'],
   protected: ['/home/a/.assistant/policy.json', '/home/a/.assistant/private'],
   protectedNames: ['policy.json', 'state.db'],

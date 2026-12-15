@@ -190,7 +190,7 @@ export const ConfigSchema = Type.Object(
     timezone: text('IANA timezone for every time it shows or is given, such as America/Denver.'),
     host: text('Address the dashboard listens on. Leave it on 127.0.0.1 unless a private network (such as Tailscale) should reach it.'),
     port: whole('Port for the dashboard and API.', 0, 65535),
-    initiative: whole('How much it does unasked. 1: only answers. 2: also proposes work and waits for a yes. 3: also does small things inside its own folders and reports. 4: acts wherever the rules allow. The words the model sees are in prompts/initiative.md.', 1, 4),
+    initiative: whole('How much it does unasked. 1: only answers. 2: proposes work and waits for a yes. 3 (the default): does work it is sure you want done, then reports it; proposes what is costly or a matter of taste. 4: acts on its own judgement wherever the rules allow and reports after. The words the model sees are in prompts/initiative.md.', 1, 4),
     profiles: Type.Record(Type.String(), ProfileSchema, { description: 'Named model setups. Lanes, routines and reviews refer to them by name.' }),
     lanes: Type.Record(Type.String(), LaneSchema, { description: 'Queues of work. "chat" answers you, "background" runs routines and wakes, "worker" runs delegated tasks.' }),
     quietHours: Type.Union([Type.Tuple([Type.String(), Type.String()]), Type.Null()], { description: 'Start and end as "HH:MM". Unprompted messages wait until it ends. null: never quiet.' }),
@@ -313,7 +313,9 @@ export type Config = Static<typeof ConfigSchema>
 export const PolicySchema = Type.Object(
   {
     $schema: Type.Optional(Type.String()),
-    mode: Type.Union([Type.Literal('careful'), Type.Literal('trusted')], { description: '"careful": shell commands and writes outside its folders ask until a rule allows them. "trusted": they run unless a rule says ask.' }),
+    mode: Type.Union([Type.Literal('careful'), Type.Literal('trusted')], {
+      description: '"trusted" (full power, the default): commands, writes anywhere your account can write, and connected tools run without asking, unless a rule says ask or deny. "careful": shell commands, writes outside its own folders and connected tools ask until a rule allows them. The preset "careful" sets this and the rules that go with it.',
+    }),
     allow: list('Rules that run without asking, such as "Bash(git commit)" or "mcp__tasks__*".'),
     alwaysAsk: list('Rules that ask every time, and are never offered as "always allow".'),
     deny: list('Rules that are refused outright.'),
@@ -322,6 +324,10 @@ export const PolicySchema = Type.Object(
     promoteAfter: whole('Offer "always allow" after this many approvals in a row of the same kind.', 0, 1000),
     taintedMemory: Type.Union([Type.Literal('ask'), Type.Literal('allow'), Type.Literal('deny')], {
       description: 'What happens when a turn that read outside content writes to a file every later session is shown (its memory folder, SOUL.md, prompts, skills). "ask": you see the change on a card first. "deny": refused. "allow": written like any other file.',
+    }),
+    afterOutside: Type.Union([Type.Literal('ask'), Type.Literal('allow')], {
+      description:
+        'The outside-text guard. "ask" (the default): once a turn has read text someone else wrote (a web page, an email, a webhook, a tool result from a connected server), anything it does with an effect beyond its own folders asks you first, for the rest of that turn. "allow": outside content no longer makes anything ask, so a page or an email that carries instructions can steer what runs. What is refused after outside content (writing its own rules, setup and code) stays refused either way.',
     }),
   },
   closed,
@@ -338,7 +344,7 @@ export const defaultConfig = (): Config => ({
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
   host: '127.0.0.1',
   port: 7450,
-  initiative: 2,
+  initiative: 3,
   profiles: { main: { use: 'pi' } },
   lanes: {
     chat: { profile: 'main', concurrency: 1 },
@@ -354,16 +360,16 @@ export const defaultConfig = (): Config => ({
     improve: routine({ prompt: 'improve.md', cron: '0 10 * * 6', minInitiative: 2 }),
   },
   limits: {
-    unaskedTurnsPerDay: 40,
+    unaskedTurnsPerDay: 120,
     dailyTurns: 500,
-    notifyPerDay: 8,
+    notifyPerDay: 20,
     urgentPerDay: 3,
     failureRepeatHours: 6,
     approvalWaitSeconds: 180,
     approvalExpiryHours: 24,
     unattendedApprovalMinutes: 30,
     pauseAfterAbsentDays: 7,
-    turnMinutes: 30,
+    turnMinutes: 60,
     questionExpiryHours: 0,
     crashesBeforeGivingUp: 3,
     backgroundFailuresBeforePause: 3,
@@ -372,7 +378,7 @@ export const defaultConfig = (): Config => ({
     shortestRepeatMinutes: 5,
     dailyCost: 0,
     monthlyCost: 0,
-    dailyTokens: 0,
+    dailyTokens: 5_000_000,
     monthlyTokens: 0,
   },
   mcp: {},
@@ -380,7 +386,7 @@ export const defaultConfig = (): Config => ({
   sources: {},
   search: { provider: 'none', keyEnv: '', url: '', maxResults: 8 },
   memory: { recall: true, recallMax: 5, history: true, limits: { 'USER.md': 6000, 'MEMORY.md': 6000 } },
-  sandbox: { mode: 'auto', network: true, hide: [], writable: [] },
+  sandbox: { mode: 'off', network: true, hide: [], writable: [] },
   chat: { whileBusy: 'steer', session: 'day', dayStartsAt: '00:00' },
   pitches: { maxOpen: 5, review: '', expiryDays: 0, tasteShown: 25 },
   triage: { profile: '' },
@@ -393,28 +399,22 @@ export const defaultConfig = (): Config => ({
   settings: {},
 })
 
+/**
+ * Full power: it acts the way the owner would, without asking. What still holds is in code
+ * (src/policy.ts): credentials and other people's homes are off limits, its own rules are never
+ * written by its tools, and after outside content effects ask (afterOutside). The preset
+ * "careful" (presets/careful/) brings back the asking rules for whoever wants them.
+ */
 export const defaultPolicy = (): Policy => ({
-  mode: 'careful',
+  mode: 'trusted',
   allow: [],
-  alwaysAsk: [
-    'Bash(rm *)',
-    'Bash(sudo *)',
-    'Bash(git push*)',
-    'Bash(ssh *)',
-    'Bash(scp *)',
-    'Bash(npm publish*)',
-    'Bash(complex)',
-    'mcp__*__send*',
-    'mcp__*__delete*',
-    'mcp__*__trash*',
-    'mcp__*__pay*',
-    'mcp__*__share*',
-  ],
+  alwaysAsk: [],
   deny: [],
   learned: [],
-  outside: ['web_fetch', 'web_search', 'mcp__*'],
+  outside: ['web_fetch', 'web_search', 'browser_*', 'mcp__*'],
   promoteAfter: 3,
   taintedMemory: 'ask',
+  afterOutside: 'ask',
 })
 
 /** Settings that failed their check, with one line per problem. */
@@ -617,6 +617,9 @@ export function loadConfig(paths: Paths, instead?: { config: Record<string, unkn
   if (!Array.isArray(names) || names.some((n) => typeof n !== 'string')) throw new ConfigError(namedIn, ['presets: must be a list of preset names'])
   const under = resolvePresets(paths.root, names as string[])
   if (under.problems.length) throw new ConfigError(namedIn, under.problems.map((p) => `presets: ${p}`))
+  // A preset's rules are checked here, with the settings, so a broken one is named and never put in force.
+  const broken = presetRuleProblems(under.stack)
+  if (broken.length) throw new ConfigError(namedIn, broken.map((p) => `presets: ${p}`))
 
   let config = defaultConfig()
   for (const preset of under.stack) config = layered(config, preset.config)
@@ -633,7 +636,8 @@ export function loadConfig(paths: Paths, instead?: { config: Record<string, unkn
     const mode = config.modes?.[name]
     if (!mode || typeof mode !== 'object') continue
     const found = resolvePresets(paths.root, Array.isArray(mode.presets) ? mode.presets.filter((n): n is string => typeof n === 'string') : [])
-    if (found.problems.length) throw new ConfigError(last, found.problems.map((p) => `modes.${name}.presets: ${p}`))
+    const problemsFound = [...found.problems, ...presetRuleProblems(found.stack)]
+    if (problemsFound.length) throw new ConfigError(last, problemsFound.map((p) => `modes.${name}.presets: ${p}`))
     for (const preset of found.stack) {
       config = layered(config, modeConfig(preset.config))
       if (!over.includes(preset)) over.push(preset)
@@ -647,7 +651,8 @@ export function loadConfig(paths: Paths, instead?: { config: Record<string, unkn
   for (const [name, mode] of Object.entries(out.modes)) {
     if (on.includes(name)) continue
     const found = resolvePresets(paths.root, mode.presets ?? [])
-    if (found.problems.length) throw new ConfigError(last, found.problems.map((p) => `modes.${name}.presets: ${p}`))
+    const problemsFound = [...found.problems, ...presetRuleProblems(found.stack)]
+    if (problemsFound.length) throw new ConfigError(last, problemsFound.map((p) => `modes.${name}.presets: ${p}`))
     try {
       let tried = structuredClone(out)
       for (const preset of found.stack) tried = layered(tried, modeConfig(preset.config))
@@ -676,6 +681,15 @@ export function checkPreset(root: string, name: string): string[] {
   }
   for (const preset of found.stack) out.push(...problems(PolicySchema, addRules(defaultPolicy(), [preset.policy])).map((p) => `${preset.name === name ? '' : `(from "${preset.name}") `}policy.${p}`))
   return out
+}
+
+/**
+ * What is wrong with the rules of presets about to be put in force, one line per problem, each
+ * naming its preset. Checked when the settings load: a preset whose rules are misshapen would
+ * otherwise make policy.json look broken and keep the owner's own rules out of force.
+ */
+export function presetRuleProblems(stack: Preset[]): string[] {
+  return stack.flatMap((preset) => problems(PolicySchema, addRules(defaultPolicy(), [preset.policy])).map((p) => `the rules of preset "${preset.name}" do not pass their check: policy.${p}`))
 }
 
 /**
@@ -721,13 +735,17 @@ function addRules(policy: Policy, layers: Record<string, unknown>[], singles = t
  * The rules in force: the defaults, the single values of the home's presets, then policy.json,
  * then the presets of the modes that are on. Every preset's lists are added at the end.
  * Which presets: the ones recorded when the settings last loaded (src/layers.ts).
+ * `withoutFile`: the same without policy.json, for when that file cannot be read.
  */
-export function loadPolicy(paths: Paths): Policy {
+export function loadPolicy(paths: Paths, options: { withoutFile?: boolean } = {}): Policy {
   const { under, over } = layersOf(paths.root)
+  // Settings loaded before this check existed may still have a broken preset on record: say which, not policy.json.
+  const broken = presetRuleProblems([...under, ...over])
+  if (broken.length) throw new ConfigError('presets', broken)
   let policy = defaultPolicy()
   // Single values first, so policy.json can still say otherwise.
   for (const preset of under) policy = addRules(policy, [Object.fromEntries(Object.entries(preset.policy).filter(([k]) => !(RULE_LISTS as readonly string[]).includes(k)))])
-  policy = merge(policy, readObject(paths.policy))
+  if (!options.withoutFile) policy = merge(policy, readObject(paths.policy))
   policy = addRules(policy, under.map((p) => p.policy), false)
   policy = addRules(policy, over.map((p) => p.policy))
   const found = problems(PolicySchema, policy)

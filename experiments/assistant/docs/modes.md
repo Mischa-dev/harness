@@ -48,6 +48,16 @@ Later wins: defaults, your presets, `config.json`, `config.local.json`, **the mo
 
 For prompts, the character (`SOUL.md`) and wording (`words.json`), a mode's presets come first, before your own files. For rules, a mode's presets add to the rule lists in force and never take a rule away; their single values (such as the rules mode `careful` or `trusted`) sit over your `policy.json` while the mode is on. So a mode can loosen the rules if its presets say so. That is why only you and the mode's own schedule can switch a mode: the model has no tool for it.
 
+A mode can also tighten them for a while. With full power as the default, a mode that brings the preset `careful` makes the assistant ask before acting while it is on, for instance while you are away:
+
+```json
+"modes": {
+  "away": { "description": "Ask before acting while I travel.", "presets": ["careful"] }
+}
+```
+
+The guards that hold in every mode (credentials, other people's homes, its own rules, outside content) are in `docs/security.md`.
+
 ## Switching a mode
 
 In the chat, from any channel:
@@ -60,7 +70,7 @@ In the chat, from any channel:
 | `/mode focus until 17:00` | On until the next 17:00. `until 2026-12-16 09:00` also works. |
 | `/mode focus off` | Off now. |
 | `/mode off` | Every mode off. |
-| `/mode careful`, `/mode trusted` | Set the rules mode, as before. These are not modes. |
+| `/mode careful`, `/mode trusted` | Set the rules mode in `policy.json`. `trusted` is full power, the default; `careful` asks before effects. These are not modes. For the whole careful setup (its "always ask" rules, the sandbox, initiative 2), use the preset `careful` instead, or a mode that brings it: see below. |
 
 From the terminal: `node main.ts mode focus 2h` (see `docs/cli.md`). From the dashboard: the Modes tab. Over HTTP:
 

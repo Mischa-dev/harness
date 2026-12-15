@@ -8,6 +8,12 @@
 // hooks, voice, the routines list) answer with their real routes when they are loaded; the
 // stand-ins at the end only fill in for a part that is missing, with made-up content.
 //
+// The home runs at full power, as a new home does: it acts without asking, and the Now view leads
+// with what it did. The day before has a little of everything it does by itself: commands, a
+// release pushed, file changes with their history, a mail sent, a coding agent run on a red
+// build, a change to its own setup. Only the invoice that arrived in a watched folder waits for
+// a yes, because that turn read a file someone else wrote (the outside-text guard).
+//
 // "Make it yours" gets a home that is already somebody's: two presets of Sam's own in the home's
 // presets/ folder (and one with a mistake in it), a stack of built-in and own presets in use, a
 // mode of Sam's with a schedule and "focus" switched on for a while, a style, a few reworded
@@ -83,10 +89,15 @@ const w: World = world(
       await use('read', { path: join(w.paths.state, 'notes', 'watchlist.md') })
       await beat(3)
       if (heartbeats++ === 0) {
-        await use('bash', { command: 'gh run list --branch main --limit 3' })
-        await beat(5)
-        await use('notify', { text: 'The build on main has been red for two hours. The failing test is `leases::renew_after_expiry`, and it started with the merge of "shorter lease timeout". Want me to look into it?' })
-        return 'Checked the watchlist: the build on main is red, and I told Sam.'
+        // At full power it does not ask whether to look: it hands the red build to a coding agent and reports.
+        // The agent reads the build log itself. A build log can hold text other people wrote, so a turn that
+        // read it here would have to ask before anything with an effect (the outside-text guard).
+        await use('code_agent', { agent: 'codex', task: 'The build on main is red since the merge of "shorter lease timeout". Find why leases::renew_after_expiry fails, and fix it on a branch', repo: '~/src/app' })
+        await beat(240)
+        await use('bash', { command: 'git -C ~/src/app push -u origin fix/lease-renewal' })
+        await beat(4)
+        await use('notify', { text: 'The build on main went red after the merge of "shorter lease timeout". I had a coding agent look: the renewal ran after the lease had already expired. The fix is pushed on the branch `fix/lease-renewal`, and the tests pass there. Say "merge" and I will merge it.' })
+        return 'The build on main was red. A coding agent fixed it on a branch, and I told Sam.'
       }
       return 'Checked the open loops and the watchlist. Nothing needs anyone.'
     }
@@ -207,14 +218,23 @@ const w: World = world(
       return table
     }
     if (/release/.test(text)) {
-      await use('progress', { steps: [{ text: 'Draft the release notes', state: 'done' }, { text: 'Tag v0.4.0', state: 'done' }, { text: 'Push the tag', state: 'doing' }, { text: 'Watch the release build', state: 'todo' }] })
+      await use('progress', { steps: [{ text: 'Changelog entry', state: 'doing' }, { text: 'Run the tests', state: 'todo' }, { text: 'Tag and push v0.4.0', state: 'todo' }, { text: 'Watch the release build', state: 'todo' }] })
       await beat(8)
       await use('bash', { command: 'git status --short' })
       await beat(3)
       await use('edit', changelog)
       await beat(4)
+      await use('bash', { command: 'npm test' })
+      await beat(70)
+      await use('bash', { command: 'git tag -a v0.4.0 -m "0.4.0"' })
       await use('bash', { command: 'git push origin v0.4.0' })
-      return 'The release notes are drafted in `notes/release-0.4.md` and the tag exists here. Two things wait for your yes: the changelog edit and pushing the tag. Both cards are under **Now**.'
+      await use('progress', { steps: [{ text: 'Changelog entry', state: 'done' }, { text: 'Run the tests', state: 'done' }, { text: 'Tag and push v0.4.0', state: 'done' }, { text: 'Watch the release build', state: 'doing' }] })
+      return 'Released 0.4.0. The changelog has its entry, the tests passed, and the tag `v0.4.0` is pushed, so the release build has started. I will tell you when it is green.'
+    }
+    if (/landlord/.test(text)) {
+      await use('send_email', { to: 'landlord@example.com', subject: 'Boiler: Wednesday morning works', body: 'Hello,\n\nWednesday morning works for the plumber. Sam is home from 8 to 12.\n\nBest,\nSam' })
+      await beat(3)
+      return 'Sent. The landlord knows Wednesday morning works, between 8 and 12.'
     }
     if (/dinner|table for/.test(text)) {
       await use('ask_owner', { question: 'Which evening should I book the table at Osteria for?', options: ['Thursday 7 pm', 'Friday 8 pm', 'Saturday 7 pm'] })
@@ -261,6 +281,8 @@ const w: World = world(
       lanes: { chat: { profile: 'main', concurrency: 1 }, background: { profile: 'small', concurrency: 1 }, worker: { profile: 'main', concurrency: 2, withoutTools: ['delegate'] } },
       limits: { approvalWaitSeconds: 0, dailyCost: 4, monthlyCost: 60, dailyTokens: 400_000 },
     } as never,
+    // Full power, as a new home has it, whatever the defaults of the moment say.
+    policy: { mode: 'trusted', alwaysAsk: [] },
   },
 )
 
@@ -554,7 +576,7 @@ async function seedYours() {
           if (!done.ok) console.error(`The demo could not propose "${input.title}": ${done.text}`)
           return done.id
         }
-        at(26 * HOUR)
+        at(4 * HOUR)
         const applied = propose({ kind: 'setting', title: 'Explain less on Telegram', why: 'You answer from the phone in a word or two, and scroll past the explanations there.', path: 'settings.style.channels.telegram.explain', value: 'little' }, { origin: 'signal', outside: false })
         if (applied) tuning.actOnProposal(assistant, applied, 'apply')
         at(40 * MINUTE)
@@ -607,6 +629,8 @@ clock.advance(5 * MINUTE)
 await routine('heartbeat')
 clock.advance(4 * MINUTE)
 await said('And find a table for dinner with Ana at Osteria this week.')
+clock.set(MORNING + 2 * MINUTE)
+await said('Tell the landlord Wednesday morning works for the plumber.')
 
 // A watched folder: the first check only records what is there, the second finds the new file and wakes the assistant.
 // A few minutes before now, because a yes that unwatched work asks for is only kept for a while (limits.unattendedApprovalMinutes).
@@ -906,6 +930,8 @@ clock.set(MORNING + 31 * MINUTE)
 assistant.receive('The app bundle grew by 300 kB this month. Find out why.')
 await pause(400)
 clock.set(MORNING + 35 * MINUTE)
+// Sam last looked at the dashboard at nine last night: "What it did" marks everything since then as new.
+store.setKv('did:seen', String(MORNING - 13 * HOUR))
 // The first look at the clock only works out when each routine runs next. Nothing starts.
 assistant.tick()
 live = true

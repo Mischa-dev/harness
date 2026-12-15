@@ -435,8 +435,11 @@ const DAY = 86_400_000
 const short = (text: string) => sha(text).slice(0, 16)
 const ownThread = (id: string) => sha(id).slice(0, 12)
 
-/** The threads this message answers, among those already known. Usually one. */
-export function knownThreads(memory: ThreadMemory, mail: ThreadMail): string[] {
+/**
+ * The threads this message answers, among those already known. Usually one. `own` is for the
+ * owner's own mail from the sent mailbox, which nobody else can write to.
+ */
+export function knownThreads(memory: ThreadMemory, mail: ThreadMail, how: { own?: boolean } = {}): string[] {
   const found = new Set<string>()
   // Its own id counts too: an answer to it may have arrived first.
   for (const ref of [...mail.refs, mail.id]) {
@@ -444,13 +447,20 @@ export function knownThreads(memory: ThreadMemory, mail: ThreadMail): string[] {
     if (thread) found.add(thread)
   }
   if (found.size) return [...found]
-  // No usable reply headers: some programs drop them. Then the subject has to do, with care:
-  // a reply ("Re: ...") to a subject seen in the last month, or the same sender writing
-  // again under the same subject within a week.
+  // Reply headers that name nothing known say this answers some other conversation, whatever
+  // its subject. The subject is only a stand-in for a message that has no reply headers at all.
+  if (mail.refs.length) return []
+  // Some programs drop the reply headers. Then the subject has to do, with care.
   const { base, reply } = normalSubject(mail.subject)
   const same = base ? memory.subjects[short(base)] : undefined
-  if (same && Math.abs(mail.at - same.at) < 30 * DAY && (reply || (!!mail.from && same.from.includes(short(mail.from)) && Math.abs(mail.at - same.at) < 7 * DAY))) return [same.thread]
-  return []
+  if (!same || Math.abs(mail.at - same.at) >= 30 * DAY) return []
+  // The owner's own reply: a reply mark on a subject seen in the last month is enough.
+  if (how.own) return reply ? [same.thread] : []
+  // Anyone else must be one of the thread's own senders, so a stranger cannot join someone
+  // else's conversation by copying its subject: with a reply mark within a month, without one
+  // within a week.
+  const sender = !!mail.from && same.from.includes(short(mail.from))
+  return sender && (reply || Math.abs(mail.at - same.at) < 7 * DAY) ? [same.thread] : []
 }
 
 /** The thread of a new message: one it continues, or a new one named after the message the thread started with. */

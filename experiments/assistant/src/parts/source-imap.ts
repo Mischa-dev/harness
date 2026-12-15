@@ -12,7 +12,8 @@
 // It also notices when the owner has answered a thread themselves (a new message in the
 // sent mailbox that replies to a watched thread). Then work prepared for that thread is
 // withdrawn through the prepared part, again with no model call. The key both parts use is
-// "source:<source name>:<thread key>", and every item says its key in its text.
+// "source:<source name>:<thread key>". Every item says its key once, on its own line above the
+// mail's text, and the same words anywhere a sender could write them are changed (defang).
 //
 // To change it:
 //   - what the model reads about a mail: mailText below
@@ -177,6 +178,14 @@ const people = (list: MailAddress[], most = 5) => `${list.slice(0, most).map((a)
 /** A display name that is itself an address other than the real one is a trick to look like someone else, so the real address is shown instead. */
 const shownName = (sender: MailAddress) => (sender.name && !(sender.name.includes('@') && !sender.name.toLowerCase().includes(sender.address)) ? sender.name : sender.address)
 
+/**
+ * The key for prepared work is said once, by this code, above the mail. Text anyone can write
+ * (the subject, a name, the body) could carry a line that looks like it and points the work at
+ * another thread's key, so in those the words are changed and can no longer pass for it.
+ */
+export const KEY_LINE = 'Key for prepared work:'
+export const defang = (text: string) => text.replace(/key\s+for\s+prepared\s+work\s*:/gi, 'key (as written in the mail, not the real one):')
+
 type Mail = {
   uid: number
   id: string
@@ -195,18 +204,23 @@ function mailText(source: string, mail: Mail): string {
   const to = parseAddresses(headers.get('to')?.join(', ') ?? '')
   const cc = parseAddresses(headers.get('cc')?.join(', ') ?? '')
   const bulk = headers.has('list-id') || headers.has('list-unsubscribe') || /bulk|list|junk/i.test(headers.get('precedence')?.[0] ?? '') || /^auto-/i.test(headers.get('auto-submitted')?.[0] ?? '')
+  // What an answer needs to land in the same thread: the id of this mail, and the chain before it (the first and the newest few).
+  const refs = messageIds(headers.get('references')?.join(' '))
+  const chain = refs.length > 6 ? [refs[0]!, ...refs.slice(-5)] : refs
   const lines = [
-    `From: ${people([mail.sender])}`,
-    ...(to.length ? [`To: ${people(to)}`] : []),
-    ...(cc.length ? [`Cc: ${people(cc)}`] : []),
+    defang(`From: ${people([mail.sender])}`),
+    ...(to.length ? [defang(`To: ${people(to)}`)] : []),
+    ...(cc.length ? [defang(`Cc: ${people(cc)}`)] : []),
     mail.vouched ? `Sender check: passed (${mail.vouched}).` : 'Sender check: not done, so the From line may be forged.',
     ...(bulk ? ['This went to a mailing list or was sent in bulk.'] : []),
-    `Key for prepared work: ${preparedKey(source, mail.thread)}`,
+    `${KEY_LINE} ${preparedKey(source, mail.thread)}`,
+    ...(headers.has('message-id') ? [`Message-ID: ${mail.id}`] : []),
+    ...(chain.length ? [`References: ${chain.join(' ')}`] : []),
     ...(mail.files.length
-      ? [`Attachments (listed only, not read): ${mail.files.slice(0, 10).map((f) => `${f.name} (${f.type}, about ${fileSize(f.bytes)}${f.embedded ? ', a picture shown in the mail' : ''})`).join('; ')}${mail.files.length > 10 ? `; and ${mail.files.length - 10} more` : ''}`]
+      ? [defang(`Attachments (listed only, not read): ${mail.files.slice(0, 10).map((f) => `${f.name} (${f.type}, about ${fileSize(f.bytes)}${f.embedded ? ', a picture shown in the mail' : ''})`).join('; ')}${mail.files.length > 10 ? `; and ${mail.files.length - 10} more` : ''}`)]
       : []),
     '',
-    mail.body || '(The message has no text.)',
+    mail.body ? defang(mail.body) : '(The message has no text.)',
   ]
   return lines.join('\n')
 }
@@ -369,7 +383,7 @@ async function check(source: Source, ctx: SourceContext): Promise<SourceItem[]> 
           const at = imapDate(String(message.get('INTERNALDATE') ?? '')) ?? now
           const reply = threadMail(headers, messageIds(headers.get('message-id')?.[0])[0] ?? `<sent-${uid}@${options.host}>`, options.user.toLowerCase(), at)
           // Only a reply to something this source brought counts. A new mail of the owner's own closes nothing.
-          for (const thread of knownThreads(memory, { ...reply, from: '' })) answered.push({ thread, subject: reply.subject.slice(0, 120), at })
+          for (const thread of knownThreads(memory, reply, { own: true })) answered.push({ thread, subject: reply.subject.slice(0, 120), at })
         }
         ctx.kv.set('sent:uid', String(batch[batch.length - 1]!))
       }
@@ -395,7 +409,7 @@ async function check(source: Source, ctx: SourceContext): Promise<SourceItem[]> 
   const items = open.map((mail) => ({
     // The Message-ID, so the same mail delivered twice is one item.
     id: mail.id,
-    title: visible(`From ${shownName(mail.sender)}: ${mail.subject || '(no subject)'}`),
+    title: defang(visible(`From ${shownName(mail.sender)}: ${mail.subject || '(no subject)'}`)),
     text: mailText(ctx.name, mail),
     at: mail.at,
   }))

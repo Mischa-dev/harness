@@ -27,18 +27,21 @@ To see where anything comes from: `assistant preset diff`, or the **What is diff
 
 ## The built-in presets
 
+The plain assistant, with no preset, has full power: it runs commands, writes files, uses the network and your accounts, and sends messages without asking, except after a turn has read text someone else wrote (the outside-text guard, [security.md](security.md)). There is no `full-power` preset, because the default already is that. The characters below are built on top of it and say only what they do differently. `careful` is the way back to an assistant that asks first; `family` and `locked-down` build on it.
+
 Whole characters. Pick one; a second one over it wins where they differ.
 
 | Preset | Who it is for | What it changes |
 |---|---|---|
-| `quiet` | Someone who wants answers, not company. | Initiative 1. No morning message, no sweep, no improvement review, no ideas (the `pitch` tool is switched off). At most 2 unprompted messages a day. Its heartbeat speaks only for reminders you asked for. |
-| `chief-of-staff` | Someone with a busy day to run. | A 7:30 morning brief in a fixed order (decide, today, ready for you, moving, slipped), a 17:30 evening wrap-up and a Friday weekly review written to the workspace. Prepares drafts before you ask and proposes; nothing leaves its folders before your yes. More ideas may wait at once, up to 12 messages a day. |
-| `autopilot` | Someone who wants things done, not proposed. | Initiative 4. Heartbeat every 15 minutes, three sweeps a day, a daily report at 18:30 of what it did unasked. Up to 120 unasked turns a day, more workers side by side, "always allow" offered after 2 yeses. |
-| `builder` | A programmer. | A terse coding partner. Tests, builds, linters and local git (add, commit, branch, switch, merge, rebase) run without asking; anything that throws work away, a push, a publish or a release still asks. One continuous conversation, hour-long turns, four workers, a weekday sweep that looks for failing tests and stale branches, and the skill `ship-a-change`. |
+| `quiet` | Someone who wants answers, not company. | Initiative 1. No morning message, no sweep, no improvement review, no ideas (the `pitch` tool is switched off). At most 2 unprompted messages a day. Its heartbeat speaks only for reminders you asked for. Quiet in what it says, not timid in what it does: asked to do something, it does all of it without checking in at each step. |
+| `chief-of-staff` | Someone with a busy day to run. | A 7:30 morning brief in a fixed order (decide, today, ready for you, moving, slipped), a 17:30 evening wrap-up and a Friday weekly review written to the workspace. Prepares drafts before you ask, and proposes what it would do on its own (initiative 2) instead of doing it; what you ask for, it carries out. More ideas may wait at once. |
+| `autopilot` | Someone who wants things done, not proposed. | The most capable. Initiative 4. Heartbeat every 15 minutes, three sweeps a day, a daily report at 18:30 of everything it did unasked. Up to 250 unasked turns and 1000 turns a day, 15 million tokens a day, four workers side by side, "always allow" offered after 2 yeses. Prepared work it is sure of is carried out without waiting for "do it" (`settings.prepared.act` `"auto"`, every kind), changes to its own settings and words are applied at once with Undo (`settings.tuning.apply` `"auto"`), changes to its own code that pass the tests are merged (`settings.self.code` `"auto"`), and up to four coding agents run at once once you have set one up ([agents.md](agents.md)). |
+| `builder` | A programmer. | A terse coding partner. Under full power it already runs tests, builds and git; what it adds is a line it will not cross alone: anything that throws work away (a hard reset, `git clean`, a deleted branch, discarded changes), a forced or deleting push, a merge of a pull request, a release or a publish asks every time. Commits and pushes its own branches. One continuous conversation, four workers and up to four coding agents at once ([agents.md](agents.md)), a weekday sweep that looks for failing tests and stale branches, and the skill `ship-a-change`. |
 | `researcher` | Someone who wants to know, with evidence. | Web search (DuckDuckGo, no key needed), longer pages read, long structured answers that name their sources and say how sure they are, a second opinion when one is set up, a reading list and a Saturday reading digest. The skill `cite-sources`. |
 | `coach` | Someone working on habits or goals. | A warm morning question and an evening check-in, a Sunday look-back. Asks before it advises, keeps your goals in your words in `notes/goals.md`. No shell commands at all (a `deny` rule), no prepared work, few messages. |
-| `family` | Someone who is not technical. | Plain words, short messages, terms explained. No shell commands, no workers. Every action of a connected tool that changes something asks first, and "always allow" is never offered. Reminders on time, a simple 8:00 morning message, no sweep and no improvement review. |
-| `locked-down` | A careful start, or a shared machine. | Initiative 1. No network: web tools off and refused, network commands (`curl`, `wget`, `ssh`, `git fetch`, package installs) refused, the sandbox required and offline. Writes to system folders refused. Outside content can never write to its memory. Every shell command and every connected tool asks, "always allow" is never offered, and a card expires after an hour (10 minutes for work nobody watches). |
+| `careful` | Someone who wants to say yes before things happen. | Asks before every shell command with an effect, every write outside its own folders and every connected tool, until a rule allows it; deleting, pushing, sending and paying always ask. Initiative 2, the sandbox on where the machine has one, and the old limits. This is how the assistant behaved by default before version 0.5. It has no character of its own, so it stacks under any of the others. |
+| `family` | Someone who is not technical. | Builds on `careful`. Plain words, short messages, terms explained. No shell commands, no workers. Every action of a connected tool that changes something asks first, and "always allow" is never offered. Reminders on time, a simple 8:00 morning message, no sweep and no improvement review. |
+| `locked-down` | A careful start, or a shared machine. | Builds on `careful`. Initiative 1. No network: web tools off and refused, network commands (`curl`, `wget`, `ssh`, `git fetch`, package installs) refused, the sandbox required and offline. Writes to system folders refused. Outside content can never write to its memory. Every shell command and every connected tool asks, "always allow" is never offered, and a card expires after an hour (10 minutes for work nobody watches). |
 
 Small presets, to stack on any character:
 
@@ -72,6 +75,8 @@ Each lies over the one before. Before anything is written, the new list is check
 
 On the dashboard, the same is `PUT /api/presets`. In chat, `/preset` says what is in use, `/preset list` lists them and `/preset show <name>` says what one changes. Chat cannot change the list, and the model has no tool for it: a preset can bring rules, and the assistant must not choose its own.
 
+To have any character ask first, put `careful` under it: `assistant preset use careful chief-of-staff`, or `assistant setup --power careful`, which does the same and keeps your character. `assistant preset remove careful` gives it full power again.
+
 Two characters stacked work, and the later one wins where they differ: `["quiet", "autopilot"]` is autopilot with quiet's routines switched off; `["autopilot", "quiet"]` is quiet that still has autopilot's daily report. Usually you want one character and small presets over it.
 
 ## Making your own
@@ -99,7 +104,7 @@ What `preset save` leaves out, and says so each time:
 
 - anything under `private/` (the database, the dashboard key, sessions), your memory, notes and journal
 - what points at your own accounts, machines and people: `channels`, `mcp`, `sources`, `owner`, `timezone`, `host`, `port`, a profile's engine `options`, the household (`settings.handoff`) and webhooks (`settings.hooks`)
-- rules that let things run without asking (`allow`, your "always allow" answers, the `trusted` mode): each person gives those themselves
+- rules that let things run without asking (`allow`, your "always allow" answers) and the outside-text guard switched off (`afterOutside: "allow"`): each person gives those themselves. A `careful` rules mode and extra "always ask" rules do travel with it.
 - any value or file that looks like a key or a token
 - skills in your memory folder and your area pages
 
@@ -144,6 +149,7 @@ The code: `src/layers.ts` finds and stacks presets, `src/config.ts` applies them
 
 - **None of these characters has been run against a real model yet.** The prompts and characters are a first version, written to be tuned. The tests show that each preset loads, that its prompts reach the model filled in, and that the same message reaches a visibly different assistant under each; they cannot show that a model then behaves well.
 - Skills a preset brings are listed and copied, but whether the engine offers them to the model depends on the engine reading the preset's `skills/` folder; today only the memory folder's skills are given to it.
+- The characters other than `careful`, `family` and `locked-down` run with full power. A character's prompt can ask the model to hold back (chief-of-staff proposes, coach does no shell work); only its rules make the wall hold back. `builder`'s and `coach`'s rules do, the others' do not.
 - The rules cannot say "everything outside my folders". `locked-down` refuses writes to the system folders it names and the network by name, and the careful rules mode makes every other write outside its folders ask; it does not refuse them.
 - `family` and `coach` refuse shell commands with a `deny` rule. A preset's rules cannot be taken away by a later preset or a mode, only by taking the preset out.
 - Holiday in `everyday-modes` holds every unasked turn with a limit of 0, which also drops what sources and webhooks bring while it is on.

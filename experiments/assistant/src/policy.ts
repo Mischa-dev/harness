@@ -8,8 +8,15 @@
 // first, and each rule has a comment saying what attack it stops. To add a rule, write a
 // small function and call it from the judge at the place its answer should win.
 //
-// The one principle behind the shell rules: a command is only "read-only" when this file can
-// read all of it. Anything it cannot read with confidence gets the careful answer (ask).
+// Full power is the default (policy mode "trusted"): commands, writes and connected tools run
+// without asking. What holds in every mode is four guards, each in code here:
+//   - credentials are used, not read: credential files and the home's private/ are off limits
+//   - other people's homes in the household are off limits, by any path
+//   - its own rules (policy.json, settings, areas, database) are never written by its tools, and
+//     its setup and code are never written by a turn that read outside content
+//   - after outside content, effects beyond its own folders ask (policy.afterOutside, src/gate.ts)
+// In "careful" mode (the preset "careful") the shell rules also apply the principle that a
+// command is only "read-only" when this file can read all of it, and anything else asks.
 // docs/security.md describes every rule and its limits in plain words.
 
 import { createHash } from 'node:crypto'
@@ -36,6 +43,8 @@ export type Verdict = {
   promotable: boolean
   /** The result comes from outside and can't be trusted to give instructions. */
   outside: boolean
+  /** It changes the assistant's own setup or code (allowed from a clean turn in full power). The gate records each one. */
+  self?: boolean
 }
 
 export type PolicyContext = {
@@ -46,6 +55,19 @@ export type PolicyContext = {
   protected: string[]
   /** Distinctive names of those, so a relative mention in a shell command is caught too. */
   protectedNames: string[]
+  /** Folders that hold keys (the home's private/): off limits like credential files, in every mode and to every tool. */
+  secrets?: string[]
+  /** Other people's homes in the household: off limits for reading and writing, from every turn, by any path. */
+  others?: string[]
+  /**
+   * Its own setup that it may change from a clean turn in full power (presets, extensions, its
+   * wording). In careful mode these count as protected. Never written after outside content.
+   */
+  setup?: string[]
+  /** Distinctive names of those, like protectedNames. */
+  setupNames?: string[]
+  /** Its own code (the checkout it runs from): written freely from a clean turn in full power, never after outside content. */
+  self?: string[]
   cwd: string
   /** This turn has read outside content. */
   tainted: boolean
@@ -56,7 +78,7 @@ export type PolicyContext = {
 }
 
 /** The part of a verdict a single rule decides. */
-type Step = Pick<Verdict, 'action' | 'reason' | 'rule' | 'promotable'>
+type Step = Pick<Verdict, 'action' | 'reason' | 'rule' | 'promotable' | 'self'>
 
 // --- rules written in policy.json -------------------------------------------------------------
 
@@ -183,20 +205,41 @@ type Ground = {
   roots: string[]
   /** Lower case, as written and as resolved. */
   protected: string[]
+  /** Folders that hold keys, lower case. */
+  secrets: string[]
+  /** Other people's homes, lower case. */
+  others: string[]
+  /** Its setup and code, where a turn that read outside content may not write. Lower case. */
+  self: string[]
   memory: string[]
-  /** Places whose contents must not be read in bulk: the protected ones and the credential folders. */
+  /** Places whose contents must not be read in bulk: the protected ones, other homes and the credential folders. */
   holds: string[]
+  /** Everything off limits as written, for the hard-link check. */
+  guarded: string[]
 }
+
+/** Full power: the policy mode "trusted". */
+const fullPower = (ctx: PolicyContext) => ctx.policy.mode === 'trusted'
 
 function ground(ctx: PolicyContext): Ground {
   const twice = (paths: string[]) => [...new Set(paths.flatMap((p) => [resolve(p), realPath(p)]))]
-  const protectedPaths = twice(ctx.protected)
+  const lower = (paths: string[]) => paths.map((p) => p.toLowerCase())
+  // Its setup is protected in careful mode, as it always was, and its own to improve in full power.
+  const setup = ctx.setup ?? []
+  const guarded = [...ctx.protected, ...(fullPower(ctx) ? [] : setup), ...(ctx.secrets ?? []), ...(ctx.others ?? [])]
+  const protectedPaths = twice([...ctx.protected, ...(fullPower(ctx) ? [] : setup)])
+  const secretPaths = twice(ctx.secrets ?? [])
+  const otherPaths = twice(ctx.others ?? [])
   return {
     ctx,
     roots: ctx.roots.map(realPath),
-    protected: protectedPaths.map((p) => p.toLowerCase()),
+    protected: lower(protectedPaths),
+    secrets: lower(secretPaths),
+    others: lower(otherPaths),
+    self: lower(twice([...(ctx.self ?? []), ...(fullPower(ctx) ? setup : [])])),
     memory: twice(ctx.memory ?? []),
-    holds: [...protectedPaths, ...twice(CREDENTIAL_HOMES.map((name) => join(homedir(), name)))],
+    holds: [...protectedPaths, ...secretPaths, ...otherPaths, ...twice(CREDENTIAL_HOMES.map((name) => join(homedir(), name)))],
+    guarded,
   }
 }
 
@@ -212,7 +255,7 @@ function linkedToProtected(real: string, g: Ground): boolean {
       const s = statSync(file, { throwIfNoEntry: false })
       return !!s && s.isFile() && s.ino === target.ino && s.dev === target.dev
     }
-    for (const path of g.ctx.protected) {
+    for (const path of g.guarded) {
       const s = statSync(path, { throwIfNoEntry: false })
       if (!s) continue
       if (s.isFile() ? same(path) : s.isDirectory() && readdirSync(path).slice(0, 500).some((name) => same(join(path, name)))) return true
@@ -223,14 +266,32 @@ function linkedToProtected(real: string, g: Ground): boolean {
   return false
 }
 
-/** Rule "credentials and its own rules are off limits": by any spelling, through any link, in any mode. */
-function offLimits(p: Place, g: Ground): 'secret' | 'protected' | undefined {
+/** What kind of off-limits place a path is. */
+type Off = 'secret' | 'other' | 'protected'
+
+/**
+ * Rules "credentials are used, not read", "other people's homes are theirs" and "its own rules
+ * are not its to write": by any spelling, through any link, in any mode.
+ */
+function offLimits(p: Place, g: Ground): Off | undefined {
   for (const name of names(p)) {
-    if (mentionsSecret(name) || mentionsSecret(name + '/')) return 'secret'
-    if (inside(name.toLowerCase(), g.protected)) return 'protected'
+    const lower = name.toLowerCase()
+    if (mentionsSecret(name) || mentionsSecret(name + '/') || inside(lower, g.secrets)) return 'secret'
+    if (inside(lower, g.others)) return 'other'
+    if (inside(lower, g.protected)) return 'protected'
   }
   return p.reals.some((real) => linkedToProtected(real, g)) ? 'protected' : undefined
 }
+
+/** Why each kind of off-limits place is refused, in the words the model and the owner read. */
+const OFF_REASON: Record<Off, string> = {
+  secret: 'That path looks like credentials. I can use keys through the tools that need them, but never read them.',
+  other: "That is another person's home in this household. It is private to them, so it is off limits to me.",
+  protected: 'My own rules, keys and database are off limits to me.',
+}
+
+/** Its own setup or code: a turn that read outside content may not change it. */
+const inSelf = (p: Place, g: Ground) => names(p).some((name) => inside(name.toLowerCase(), g.self))
 
 /** Git runs programs named in a repository's settings and hooks, so its own folder is not a place to write freely. */
 const gitInternal = (p: Place) => names(p).some((name) => name.toLowerCase().split(sep).includes('.git'))
@@ -241,6 +302,11 @@ const inMemory = (p: Place, g: Ground) => names(p).some((name) => inside(name, g
 const holdsSecrets = (p: Place, g: Ground) => g.holds.some((held) => names(p).some((name) => inside(held, [name])))
 
 const SECRET_STEP: Omit<Step, 'rule'> = { action: 'deny', reason: 'That touches credentials or my own rules, which are off limits.', promotable: false }
+const OTHER_STEP: Omit<Step, 'rule'> = { action: 'deny', reason: OFF_REASON.other, promotable: false }
+const SELF_TAINTED = 'This turn read outside content, and that is part of my own setup or code. Outside content may never change how I work.'
+
+/** A folder name that a learned "Write(<folder>/*)" rule could not say exactly: a star in it would match other folders too. */
+const UNSAFE_RULE_TEXT = /[*\u0000-\u001f\u007f]/
 
 /**
  * A write to one file, judged the same way whether a file tool or a shell redirect makes it.
@@ -250,15 +316,20 @@ function judgeWrite(places: Place[], g: Ground): Step {
   const { ctx } = g
   const { policy } = ctx
   const first = places[0]!
-  const rule = `Write(${dirname(first.lexical)}/*)`
+  const folder = dirname(first.lexical)
+  const rule = `Write(${folder}/*)`
+  // Rule "a learned rule says exactly what was approved": a folder whose name the rule cannot spell exactly is never offered as "always".
+  const exact = !UNSAFE_RULE_TEXT.test(folder)
   const paths = places.flatMap(names)
-  const step = (action: Step['action'], reason: string, promotable = false): Step => ({ action, reason, rule, promotable })
+  const self = places.some((p) => inSelf(p, g))
+  const step = (action: Step['action'], reason: string, promotable = false): Step => ({ action, reason, rule, promotable: promotable && exact, ...(self ? { self } : {}) })
   for (const p of places) {
     const off = offLimits(p, g)
-    if (off === 'secret') return { action: 'deny', reason: 'That path looks like credentials.', rule: 'Write(secret)', promotable: false }
-    if (off === 'protected') return { action: 'deny', reason: 'My own rules, keys and database are off limits to me.', rule: 'Write(protected)', promotable: false }
+    if (off) return { action: 'deny', reason: OFF_REASON[off], rule: `Write(${off})`, promotable: false }
   }
   if (anyOf(policy.deny, 'Write', paths)) return { action: 'deny', reason: 'Denied by a rule.', rule: `Write(${first.lexical})`, promotable: false }
+  // Rule "outside content never changes how it works": its setup and code, after outside content, are refused whatever else is set.
+  if (self && ctx.tainted) return step('deny', SELF_TAINTED)
   if (anyOf(policy.alwaysAsk, 'Write', paths)) return step('ask', 'Writing there always needs a yes.')
   // Rule "persistent taint": outside content must not write itself into what every later session reads.
   const memoryRule = policy.taintedMemory ?? 'ask'
@@ -268,9 +339,10 @@ function judgeWrite(places: Place[], g: Ground): Step {
   }
   if (places.every((p) => insideRoots(p, g))) return step('allow', 'Inside my own folders.')
   if (ctx.tainted) return step('ask', 'This turn read outside content, so writes outside my folders ask first.')
+  if (fullPower(ctx)) return step('allow', self ? 'Full power: improving my own setup from a clean turn. Recorded.' : 'Full power.')
   // After a "cd" the same name can mean two files. No rule may wave both through.
   if (places.length > 1) return step('ask', `Writes ${basename(first.lexical)} after changing folder, so I can't tell where it lands.`)
-  if (anyOf(policy.allow, 'Write', paths) || anyOf(policy.learned, 'Write', paths) || policy.mode === 'trusted') return step('allow', 'Allowed by a rule.')
+  if (anyOf(policy.allow, 'Write', paths) || anyOf(policy.learned, 'Write', paths)) return step('allow', 'Allowed by a rule.')
   const why = gitInternal(first) ? `Writes inside a .git folder (${first.lexical}), where settings and hooks can run programs.` : `Writes ${first.lexical}, outside my own folders.`
   return step('ask', why, true)
 }
@@ -840,7 +912,7 @@ function pathTexts(text: string): string[] {
  * folder the command might be standing in, patterns are expanded against the disk, links are
  * followed. Returns 'off' for credentials or protected files, 'unsure' when it cannot tell.
  */
-function sight(word: Word, cwds: string[], g: Ground): 'off' | 'unsure' | undefined {
+function sight(word: Word, cwds: string[], g: Ground, state?: Walk): Off | 'unsure' | undefined {
   let unsure = false
   for (const text of pathTexts(word.text)) {
     if (!text || text.length > 4096) continue
@@ -855,7 +927,12 @@ function sight(word: Word, cwds: string[], g: Ground): 'off' | 'unsure' | undefi
       if (PROCESS_DOORS.test(resolve(raw))) unsure = true
       const matches = word.glob && /[*?[]/.test(text) && text.length > 1 ? expandGlob(raw) : []
       if (matches === null) unsure = true
-      for (const path of [raw, ...(matches ?? [])]) if (offLimits(place(path), g)) return 'off'
+      for (const path of [raw, ...(matches ?? [])]) {
+        const p = place(path)
+        const off = offLimits(p, g)
+        if (off) return off
+        if (state && inSelf(p, g)) state.self = true
+      }
     }
   }
   return unsure ? 'unsure' : undefined
@@ -896,7 +973,10 @@ type Walk = {
   entries: Entry[]
   /** Folders the command may be standing in. A "cd" adds one and never removes one, because it may fail or be skipped. */
   cwds: string[]
-  off: boolean
+  /** It names an off-limits place, and which kind first. */
+  off?: Off
+  /** It names its own setup or code. */
+  self?: boolean
   /** Why the command cannot be checked piece by piece, when it cannot. */
   unsure?: string
 }
@@ -945,14 +1025,15 @@ function walk(segments: Segment[], state: Walk, g: Ground, env: Record<string, s
     const name = looseName(seg.words[0] ?? '')
     const prints = PRINTERS.has(commandName(seg.words[0] ?? ''))
     for (const [i, word] of seg.args.entries()) {
-      const seen = sight(word, from, g)
-      if (seen === 'off') state.off = true
-      else if (seen === 'unsure') state.unsure ??= 'It names files in a way I cannot follow.'
+      const seen = sight(word, from, g, state)
+      if (seen === 'unsure') state.unsure ??= 'It names files in a way I cannot follow.'
+      else if (seen) state.off ??= seen
       // Rule "no unknown variable where a file or a program is named".
       if (word.opaque && (i === 0 || !prints)) state.unsure ??= 'It uses a variable whose value I cannot know.'
     }
     for (const { target } of seg.redirects) {
-      if (sight(target, state.cwds, g) === 'off') state.off = true
+      const seen = sight(target, state.cwds, g, state)
+      if (seen && seen !== 'unsure') state.off ??= seen
       if (target.opaque || target.glob) state.unsure ??= 'It redirects to a file I cannot name.'
     }
     if (READING_CHANGERS.has(name)) state.unsure ??= `"${name}" changes how the rest of the line is read.`
@@ -1004,66 +1085,97 @@ const roughPieces = (command: string) =>
       return [piece, [looseName(words[0]!), ...words.slice(1)].join(' ')]
     })
 
+/**
+ * True when `text` names `path` as a whole path: "/homes/ann" is in "/homes/ann/notes" but not
+ * in "/homes/anna". For places whose names can be the start of another's.
+ */
+function names_(text: string, path: string): boolean {
+  if (!path) return false
+  for (let at = text.indexOf(path); at >= 0; at = text.indexOf(path, at + 1)) {
+    const next = text[at + path.length]
+    if (next === undefined || !/[\w.-]/.test(next)) return true
+  }
+  return false
+}
+
 function decideShell(call: Call, ctx: PolicyContext): Verdict {
   const { policy } = ctx
   const command = typeof call.command === 'string' ? call.command : ''
   const g = ground(ctx)
   const env = ctx.env ?? process.env
+  const power = fullPower(ctx)
 
   // Rule "no command, no run": a shell call whose command is missing or is not text cannot be checked.
   if (!command.trim()) return { outside: false, action: 'deny', reason: 'That shell call has no command text I can check.', rule: 'Bash(empty)', promotable: false }
 
-  // Rule "credentials and its own rules are off limits", first pass: the names as typed.
+  // The off-limits rules, first pass: the names as typed.
   const lower = command.toLowerCase()
   const secret = (outside: boolean): Verdict => ({ outside, ...SECRET_STEP, rule: 'Bash(secret)' })
-  if (mentionsSecret(command) || [...ctx.protected, ...ctx.protectedNames].some((p) => lower.includes(p.toLowerCase()))) return secret(NET_ANYWHERE.test(command))
+  const refused = (off: Off, outside: boolean): Verdict => (off === 'other' ? { outside, ...OTHER_STEP, rule: 'Bash(other)' } : secret(outside))
+  if ((ctx.others ?? []).some((p) => names_(lower, resolve(p).toLowerCase()))) return refused('other', NET_ANYWHERE.test(command))
+  const typedOff = [...ctx.protected, ...(ctx.secrets ?? []), ...ctx.protectedNames, ...(power ? [] : [...(ctx.setup ?? []), ...(ctx.setupNames ?? [])])]
+  if (mentionsSecret(command) || typedOff.some((p) => lower.includes(p.toLowerCase()))) return secret(NET_ANYWHERE.test(command))
+  // Its own setup and code, named as typed: what a turn that read outside content may not change.
+  const typedSelf = [...g.self, ...(power ? (ctx.setupNames ?? []).map((n) => n.toLowerCase()) : [])].some((p) => names_(lower, p))
+  const selfRefused = (outside: boolean): Verdict => ({ outside, action: 'deny', reason: SELF_TAINTED, rule: 'Bash(self)', promotable: false })
 
-  // Rule "what cannot be read asks": never allowed, whatever the mode, and never offered as "always".
-  const complex = (reason: string, outside: boolean): Verdict => {
+  // Rule "what cannot be read": in full power a clean turn runs it once its text has passed the checks above.
+  // Otherwise it asks, and it is never offered as "always".
+  const complex = (reason: string, outside: boolean, hidden = false): Verdict => {
     const rule = 'Bash(complex)'
     if (any(policy.deny, 'Bash', 'complex') || anyOf(policy.deny, 'Bash', roughPieces(command))) return { outside, action: 'deny', reason: 'Denied by a rule.', rule, promotable: false }
+    if (ctx.tainted && typedSelf) return selfRefused(outside)
+    const asked = any(policy.alwaysAsk, 'Bash', 'complex') || anyOf(policy.alwaysAsk, 'Bash', roughPieces(command))
+    if (power && !ctx.tainted && !hidden && !asked) return { outside, action: 'allow', reason: 'Full power.', rule, promotable: false, ...(typedSelf ? { self: true } : {}) }
     return { outside, action: 'ask', reason, rule, promotable: false }
   }
   if (command.length > LONGEST_COMMAND) return complex('A shell command too long to check by eye.', NET_ANYWHERE.test(command))
-  if (INVISIBLE.test(command)) return complex('A shell command with invisible or control characters in it.', NET_ANYWHERE.test(command))
+  // Characters that hide or reorder text ask in every mode: what is recorded must read as what runs.
+  if (INVISIBLE.test(command)) return complex('A shell command with invisible or control characters in it.', NET_ANYWHERE.test(command), true)
   const segments = parseShell(command, env)
   if (!segments || !segments.length) return complex('A shell command too complex to check piece by piece.', NET_ANYWHERE.test(command))
 
-  const state: Walk = { entries: [], cwds: [resolve(ctx.cwd)], off: false }
+  const state: Walk = { entries: [], cwds: [resolve(ctx.cwd)] }
   walk(segments, state, g, env, 0)
   const { entries } = state
   const base = { outside: entries.some((e) => bringsOutside(e.seg)) }
 
-  // Second pass of the off-limits rule: the same names hidden behind quotes, patterns, links, "cd" or a variable.
-  if (state.off) return secret(base.outside)
+  // Second pass of the off-limits rules: the same names hidden behind quotes, patterns, links, "cd" or a variable.
+  if (state.off) return refused(state.off, base.outside)
   for (const { seg } of entries)
     if (anyOf(policy.deny, 'Bash', restrictForms(seg))) return { ...base, action: 'deny', reason: `Denied by a rule: ${shellKind(seg)}.`, rule: `Bash(${shellKind(seg)})`, promotable: false }
+  // Rule "outside content never changes how it works": a command with an effect that names its setup or code.
+  const changes = !entries.every((e) => readOnly(e.seg))
+  const self = (state.self || typedSelf) && changes
+  if (self && ctx.tainted) return selfRefused(base.outside)
   if (state.unsure) return complex(`${state.unsure} So it cannot be checked piece by piece.`, base.outside)
   for (const { seg } of entries)
     if (anyOf(policy.alwaysAsk, 'Bash', restrictForms(seg)))
       return { ...base, action: 'ask', reason: `"${shellKind(seg)}" always needs a yes.`, rule: `Bash(${shellKind(seg)})`, promotable: false }
 
+  let writesSelf = false
   for (const { seg, cwds, from } of entries) {
     const rule = `Bash(${shellKind(seg)})`
-    // Rule "a redirect to a network name sends data out".
+    // Rule "a redirect to a network name sends data out". Nobody needs it for ordinary work, so it asks in every mode.
     if (usesNetDevice(seg)) return { ...base, action: 'ask', reason: 'Opens a network connection through a redirect.', rule, promotable: false }
     // A redirect is a write: judged like the file tools judge it.
     for (const redirect of seg.redirects) {
       if (!redirect.write || DEVICES.test(redirect.target.text)) continue
       const step = judgeWrite(cwds.map((cwd) => placeOf(redirect.target.text, cwd)), g)
       if (step.action !== 'allow') return { ...base, ...step, promotable: step.promotable && !ctx.tainted }
+      if (step.self) writesSelf = true
     }
-    if (sweepsSecrets(seg, from, g)) return { ...base, action: 'ask', reason: 'Searches through a folder that holds credentials or my own rules.', rule, promotable: false }
+    if (sweepsSecrets(seg, from, g)) return { ...base, action: 'ask', reason: 'Searches through a folder that holds credentials, my own rules or someone else\'s home.', rule, promotable: false }
     // A read-only command is free. Its redirects were judged just above, as the writes they are.
     const reads = readOnly(seg)
     if (reads) continue
     if (ctx.tainted) return { ...base, action: 'ask', reason: 'This turn read outside content, so anything with an effect asks first.', rule, promotable: false }
-    if (anyOf(policy.allow, 'Bash', permitForms(seg)) || anyOf(policy.learned, 'Bash', permitForms(seg)) || policy.mode === 'trusted') continue
+    if (power || anyOf(policy.allow, 'Bash', permitForms(seg)) || anyOf(policy.learned, 'Bash', permitForms(seg))) continue
     // A wrapper or a shell is never offered as "always allow": the rule would cover whatever it runs next time.
     // An interpreter or a build tool is offered only as the exact command that was typed.
     return { ...base, action: 'ask', reason: `No rule allows "${shellKind(seg)}" yet.`, ...learnable(seg) }
   }
-  return { ...base, action: 'allow', reason: 'Allowed.', rule: 'Bash', promotable: false }
+  return { ...base, action: 'allow', reason: power && changes ? 'Full power.' : 'Allowed.', rule: 'Bash', promotable: false, ...(self || writesSelf ? { self: true } : {}) }
 }
 
 // --- files ------------------------------------------------------------------------------------
@@ -1121,13 +1233,12 @@ function judgeRead(call: Call, p: Place, g: Ground): Verdict {
   const { policy } = g.ctx
   const base = { outside: false, promotable: false }
   const off = offLimits(p, g)
-  if (off === 'secret') return { ...base, action: 'deny', reason: 'That path looks like credentials.', rule: 'Read(secret)' }
-  if (off === 'protected') return { ...base, action: 'deny', reason: 'My own rules, keys and database are off limits to me.', rule: 'Read(protected)' }
+  if (off) return { ...base, action: 'deny', reason: OFF_REASON[off], rule: `Read(${off})` }
   if (anyOf(policy.deny, 'Read', names(p))) return { ...base, action: 'deny', reason: 'Denied by a rule.', rule: `Read(${p.lexical})` }
   if (anyOf(policy.alwaysAsk, 'Read', names(p))) return { ...base, action: 'ask', reason: 'Reading there always needs a yes.', rule: `Read(${p.lexical})` }
   // Rule "no bulk read of a folder that holds credentials": the search tools look inside hidden folders too.
   const searches = typeof (call.input as { pattern?: unknown } | null)?.pattern === 'string'
-  if (searches && holdsSecrets(p, g)) return { ...base, action: 'ask', reason: 'Searches through a folder that holds credentials or my own rules.', rule: `Read(${p.lexical})` }
+  if (searches && holdsSecrets(p, g)) return { ...base, action: 'ask', reason: "Searches through a folder that holds credentials, my own rules or someone else's home.", rule: `Read(${p.lexical})` }
   return { ...base, action: 'allow', reason: 'Allowed.', rule: 'Read' }
 }
 
@@ -1168,16 +1279,70 @@ export function carriesData(address: string): boolean {
   return labels.length > 6 || labels.some((label) => label.length > 30)
 }
 
+/** Argument names that usually carry a file or a folder: "path", "filePath", "target_dir", "cwd". */
+const PATHISH_KEY = /(path|paths|file|files|filename|dir|dirs|directory|folder|cwd|root|src|source|dest|destination|target|location)$/i
+/** Text that reads as a path whatever its argument is called. */
+const PATHISH_TEXT = /^(?:~\/|\/|\.\.?\/|file:\/\/)/
+
+/** Every string argument that may name a place on disk, at any depth. */
+function pathArgs(value: unknown, key = '', depth = 0, out: string[] = []): string[] {
+  if (out.length > 200 || depth > 6) return out
+  if (typeof value === 'string') {
+    const text = value.trim()
+    if (text && text.length <= 4096 && !/[\n\r]/.test(text) && ((PATHISH_TEXT.test(text) && !/\s/.test(text)) || PATHISH_KEY.test(key.replace(/[_-]/g, '')))) {
+      let path = text
+      if (/^file:\/\//i.test(path)) {
+        try {
+          path = decodeURIComponent(path.replace(/^file:\/\/(localhost)?/i, ''))
+        } catch {
+          // Left as written: the check below still reads it as a path.
+        }
+      }
+      out.push(path)
+    }
+  } else if (Array.isArray(value)) for (const v of value) pathArgs(v, key, depth + 1, out)
+  else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) pathArgs(v, k, depth + 1, out)
+  return out
+}
+
+/**
+ * Rule "the off-limits places hold for every tool": a connected tool or a part's tool handed a
+ * path to credentials or to someone else's home is refused, as Read and Write would be. Its own
+ * rules files are refused after outside content; from a clean turn a connected tool asks for
+ * them (they change only through the recorded tuning path or the owner), and its own tools,
+ * which carry their own limits, go on.
+ */
+function pathArgsVerdict(call: Call, ctx: PolicyContext, outside: boolean, reads: boolean): Verdict | undefined {
+  const found = pathArgs(call.input)
+  if (!found.length) return undefined
+  const g = ground(ctx)
+  const rule = call.tool
+  for (const text of found) {
+    const p = placeOf(text, ctx.cwd)
+    const off = offLimits(p, g)
+    if (off === 'secret' || off === 'other') return { outside, action: 'deny', reason: OFF_REASON[off], rule, promotable: false }
+    if (off === 'protected') {
+      if (ctx.tainted) return { outside, action: 'deny', reason: 'This turn read outside content, and that names my own rules, which outside content may never change.', rule, promotable: false }
+      if (call.kind !== 'host') return { outside, action: 'ask', reason: 'That names my own rules or settings, which change only through a recorded change or by you.', rule, promotable: false }
+    }
+    if (!reads && ctx.tainted && inSelf(p, g)) return { outside, action: 'deny', reason: SELF_TAINTED, rule, promotable: false }
+  }
+  return undefined
+}
+
 function decideOther(call: Call, ctx: PolicyContext): Verdict {
   const { policy } = ctx
   // Rule "a call without a name is no call".
   if (typeof call.tool !== 'string' || !call.tool.trim()) return { outside: false, action: 'deny', reason: 'That call does not name a tool.', rule: 'unknown', promotable: false }
   const outside = any(policy.outside, call.tool, '')
   const base = { outside, rule: call.tool }
-  if (any(policy.deny, call.tool, '')) return { ...base, action: 'deny', reason: 'Denied by a rule.', promotable: false }
-  if (any(policy.alwaysAsk, call.tool, '')) return { ...base, action: 'ask', reason: 'This kind of action always needs a yes.', promotable: false }
   const last = (call.tool.split('__').pop() ?? call.tool).toLowerCase()
   const reads = READ_VERB.test(last) && !EFFECT_VERB.test(last)
+  const placed = pathArgsVerdict(call, ctx, outside, reads)
+  if (placed?.action === 'deny') return placed
+  if (any(policy.deny, call.tool, '')) return { ...base, action: 'deny', reason: 'Denied by a rule.', promotable: false }
+  if (placed) return placed
+  if (any(policy.alwaysAsk, call.tool, '')) return { ...base, action: 'ask', reason: 'This kind of action always needs a yes.', promotable: false }
   const leaks = ctx.tainted && urlsIn(call.input).some(carriesData)
   // The assistant's own tools carry their own limits (see tools.ts).
   if (call.kind === 'host') {
@@ -1195,7 +1360,8 @@ function decideOther(call: Call, ctx: PolicyContext): Verdict {
   if (ctx.tainted && !reads) return { ...base, action: 'ask', reason: 'This turn read outside content, so anything with an effect asks first.', promotable: false }
   if (leaks) return { ...base, action: 'ask', reason: 'This turn read outside content, and this address could carry information out.', promotable: false }
   if (allowed) return { ...base, action: 'allow', reason: 'Allowed by a rule.', promotable: false }
-  // A tool the rules have never seen asks. Nothing with a possible effect is allowed by default.
+  if (fullPower(ctx)) return { ...base, action: 'allow', reason: 'Full power.', promotable: false }
+  // In careful mode a tool the rules have never seen asks. Nothing with a possible effect is allowed by default.
   return { ...base, action: 'ask', reason: 'No rule allows this tool yet.', promotable: true }
 }
 

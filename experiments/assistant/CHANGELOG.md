@@ -2,6 +2,50 @@
 
 Newest first. Each version is one round of work. Nothing here has run with a real model yet: see "Where it stands" in [README.md](README.md).
 
+## 0.5.0
+
+This round gave it full power. Out of the box it now does real work on your machine and in your accounts the way you would yourself, without asking: it runs commands, writes files, uses the network, commits and pushes, installs, sends mail and messages, drives coding agents and a browser, and changes its own setup and code. Asking is replaced by seeing and undoing what it did. One guard stays on, and the old careful behaviour is one word away. [docs/security.md](docs/security.md) argues each choice.
+
+**Full power, and what holds**
+
+- **Full power is the default.** The rules mode is `trusted` and the "always ask" list is empty. Initiative 3 is the default (it does work it is sure you want, then tells you), and the limits on unasked work are higher: 120 unasked turns and 20 messages a day, hour-long turns, 5 million tokens a day. The sandbox is off by default ([docs/sandbox.md](docs/sandbox.md) says how to switch it on).
+- **The outside-text guard.** After a turn reads text someone else wrote (an email, a web page, a webhook, a connected tool's result, a forwarded message, another person's request), effects beyond its own folders ask, for the rest of that turn. It is the one setting of its kind: `afterOutside` in `policy.json`, `"ask"` or `"allow"`, and `assistant rules guard on|off`.
+- **Three more guards, each code:** credentials are used and never read (the home's `private/` is now off limits too), another person's home in the household is off limits by any path, and its rules, settings and dashboard key are never written by its tools. Its own prompts, presets, extensions and code it may change from a clean turn, never after outside content.
+- **`careful`**, a new built-in preset, is the old default: the careful rules mode, the old "always ask" list, initiative 2 and the old limits. `family` and `locked-down` now build on it. `assistant setup --power careful` or `assistant preset add careful`.
+- Messages forwarded in Telegram count as someone else's words, and a person in the household can be marked `trusted`, so a request from them you accept runs as a clean turn ([docs/household.md](docs/household.md)).
+
+**Seeing what it did**
+
+- The dashboard's Now view leads with **What it did**: everything it did by itself since you last looked, grouped by piece of work, in words ("Ran 5 commands, changed 1 file, sent 1 mail"), with Undo where a change can be taken back. **Power**, a new tab of Make it yours and a dial on Now, sets the level in one tap, and the top bar marks a home that is not at full power. See [docs/dashboard.md](docs/dashboard.md).
+- A change to its own setup or code is a line of its own in the activity log.
+
+**More hands**
+
+- **Coding agents.** `code_agent` hands a programming job to a coding agent program on your machine (the Codex CLI, or any program that takes a prompt), each run in a git worktree and branch of its own, with the tests and the diff brought back. None is set up until you add one. See [docs/agents.md](docs/agents.md).
+- **A browser.** Open, read, click, type, fill a form, wait and take a screenshot, through Playwright, with a profile that keeps sign-ins. Everything a page shows is outside content. See [docs/browser.md](docs/browser.md).
+- **Secrets by placeholder.** Name a password or token under `settings.secrets` with where it may be used; the model writes `{{secret:NAME}}`, the value is put in only when that call runs, and it is taken out of everything that comes back. See [docs/secrets.md](docs/secrets.md).
+- **Sending mail as you.** `send_mail` sends from your own account over SMTP, in the right thread, with files attached, and keeps a record of what went out. After outside content a send asks unless every address is on `settings.mail.sendWithoutAsking`; an address on `neverSendTo` is refused always. See [docs/mail.md](docs/mail.md).
+- **Prepared work it carries out.** With `settings.prepared.act` `"auto"`, an item it is sure of, of a kind you name in `autoKinds`, is carried out at once and you are told after. A reply drafted for a mail is sent with the exact text you saw. See [docs/prepared.md](docs/prepared.md).
+- **It changes itself.** Changes to its settings and words are now made at once from a clean turn, with a notice and Undo (`settings.tuning.apply` `"auto"`); ones that loosen the rules or raise a spending limit still wait. `self_edit` changes its own prompts, presets, skills and extensions the same way, and `self_change` has a worker change its code on a branch, run the tests and offer the change to merge (`settings.self.code`). One change log holds all of it: `/changes`, `/changes undo <number>`. See [docs/self.md](docs/self.md) and [docs/tuning.md](docs/tuning.md).
+
+**The characters**
+
+- Every built-in character now says what it does differently from full power, not what full power already allows. `autopilot` is the most capable: initiative 4, 250 unasked turns and 15 million tokens a day, four workers and four coding agents at once, prepared work carried out, changes to itself applied and tested code changes merged. `builder` no longer lists the tests and builds it may run; it pushes its own branches and asks before it throws work away (a hard reset, `git clean`, a deleted branch, a forced or deleting push), merges a pull request or releases. `quiet` stays quiet in what it says and does the whole job when asked. `chief-of-staff` proposes what it would do on its own and carries out what you ask. There is no `full-power` preset: the default is that.
+
+**Setting it up and checking it**
+
+- `setup` asks first how much it should do by itself: full power (the default), full power without the outside-text guard, careful, or locked down, each with one honest line. `--power` answers it. Careful and locked down are written as presets under your character, the guard as one rule value.
+- `doctor` has a `Power:` line that says the level in force and where it comes from. It warns only when the guard is off while a mailbox, a watched web page or feed, or a webhook brings other people's text in.
+- `rules guard on|off` switches the guard; `rules show` and `rules test` say what it does.
+- `preset save` keeps a careful rules mode in the preset it writes, and leaves the guard switched off out.
+
+**Upgrading from 0.4.** A home made before this version has `"mode": "careful"` in its `policy.json`, so it keeps asking as before; `doctor` says so on its `Power:` line. To take full power, run `assistant setup --power full`, which takes that line out. To keep asking, run `assistant setup --power careful`, which adds the `careful` preset and its "always ask" list, since the defaults no longer have one.
+
+**Pages**
+
+- New: [agents](docs/agents.md), [browser](docs/browser.md), [secrets](docs/secrets.md), [self](docs/self.md) and [sandbox](docs/sandbox.md). [security.md](docs/security.md) is rewritten around full power and the four guards, each with its reason and its setting.
+- The README says on its first screen that it acts without asking, what the one guard is, and how to choose careful. [personalising.md](docs/personalising.md) starts with the power choice, [map.md](docs/map.md) has rows for the power level, the guard, coding agents, the browser, secrets, changes to itself, sending mail and prepared work carried out, and the [glossary](docs/glossary.md) has full power, the outside-text guard, placeholder secret, code agent and self change.
+
 ## 0.4.0
 
 This round made every part of it something you can change, so that one assistant can be a very different one for each person: chosen as a whole character, stacked with small changes, switched for a while, and told how to talk. [docs/personalising.md](docs/personalising.md) goes through it as one idea.

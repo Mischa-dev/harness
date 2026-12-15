@@ -86,9 +86,23 @@ export function deliver(a: Assistant, text: string, urgency: Urgency, event: num
   }
   const why = waitReason(a, now)
   if (why) return note + hold(a, { text, at: now, event }, why)
+  if (sendWithHeld(a, { text, at: now, event }, now)) return `${note}Sent, together with what was waiting.`
   bump(a, notifiedKey(a, now))
   a.post('assistant', text, event, 'notify', true)
   return `${note}Sent.`
+}
+
+/**
+ * Rule "what waited goes first": a message that may go out now, while older ones are still
+ * held, goes out together with them as one message. Otherwise the new one would overtake them,
+ * and each new one would use up the day's allowance while they wait behind it. True when sent.
+ */
+function sendWithHeld(a: Assistant, item: Held, now: number): boolean {
+  const held = heldList(a)
+  if (!held.length) return false
+  a.store.setKv('held', JSON.stringify([...held, item]))
+  flushHeld(a, now)
+  return true
 }
 
 /**
@@ -109,6 +123,7 @@ export function failed(a: Assistant, event: EventRow, text: string, lane: string
   store.setKv(`failure:${key}`, JSON.stringify({ last: now, count: 0 }))
   const why = waitReason(a, now)
   if (why) return void hold(a, { text: full, at: now, event: event.id, failure: key }, why)
+  if (sendWithHeld(a, { text: full, at: now, event: event.id, failure: key }, now)) return
   bump(a, notifiedKey(a, now))
   a.post('note', full, event.id, 'error', true)
 }

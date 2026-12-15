@@ -437,6 +437,37 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 .latest-when { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
 .quick { display: flex; gap: 8px; margin-top: 12px; }
 
+/* What it did: the account at the top of Now. One article per piece of work, a line per thing it did. */
+.did-body { display: flex; flex-direction: column; gap: 12px; }
+.did-summary { font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.did-since { color: var(--muted); }
+.did-before { margin-bottom: -4px; }
+.did-list { display: flex; flex-direction: column; gap: 10px; }
+.did { border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.did.is-new { border-left: 3px solid var(--accent); }
+.did-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.did-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); align-self: flex-start; margin-top: 0.5em; }
+.did-title { flex: 1; min-width: 0; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.did-title q { font-weight: 500; }
+.did-when { flex: none; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.did-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.did-lines { display: flex; flex-direction: column; gap: 2px; }
+.did-line { display: flex; align-items: center; gap: 8px; font-size: 14px; min-height: 32px; padding: 2px 0; }
+.did-line + .did-line { border-top: 1px dashed var(--line); }
+.did-icon { flex: none; display: inline-flex; width: 24px; height: 24px; align-items: center; justify-content: center; border-radius: 6px; background: var(--raised); color: var(--muted); }
+.did-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.did-text code { font-family: var(--mono); font-size: 13px; }
+.did-line-result { color: var(--muted); }
+.did-line.is-held .did-text, .did-line.is-undone .did-text { color: var(--muted); }
+.did-line.is-undone .did-text { text-decoration: line-through; text-decoration-color: var(--faint); }
+.did-line .btn { flex: none; }
+.did-more { align-self: flex-start; font-size: 13px; color: var(--muted); }
+.did-result { font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
+.did-result strong { font-weight: 600; color: var(--text); }
+.did-failed, .did-failed strong { color: var(--danger); }
+.did-foot { display: flex; flex-wrap: wrap; gap: 8px; }
+.block-did > .did-body > .btn, .did-waiting { align-self: flex-start; }
+
 /* --- ready for you --- */
 .preps { display: flex; flex-direction: column; gap: 12px; }
 .preps-more:empty { display: none; }
@@ -933,6 +964,20 @@ details[open] > summary .step-caret, details[open] > summary .group-caret { tran
 .prompt-copy { margin-bottom: 4px; }
 .prompt-copy-hint { margin-bottom: 4px; }
 .editor-text[readonly] { background: var(--raised); color: var(--muted); }
+
+/* Power: how much it does by itself. */
+.power-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.power { border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; }
+.power.is-current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--shadow); }
+.power-level-open:not(.is-current) .power-title { color: var(--text); }
+.power-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.power-title { font-size: 16px; font-weight: 650; margin-right: 4px; }
+.power-says { font-size: 14px; color: var(--muted); max-width: 72ch; }
+.power.is-current .power-says { color: var(--text); }
+.power-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.power-kept { margin-bottom: 16px; }
+.power-now .facts { margin-bottom: 12px; }
+.power-links { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* --- charts, usage and exam --- */
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }

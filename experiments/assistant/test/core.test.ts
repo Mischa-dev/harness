@@ -11,7 +11,7 @@ import { checkConfig, checkPolicy, ConfigError, loadConfig } from '../src/config
 import { ScriptedEngine } from '../src/engine.ts'
 import { Assistant } from '../src/assistant.ts'
 import { registerSettings, settingsOf } from '../src/registry.ts'
-import { makeHome, until, world } from './support.ts'
+import { careful, makeHome, until, world } from './support.ts'
 
 const texts = (w: { assistant: Assistant }, role = 'assistant') => w.assistant.store.recentMessages(50).filter((m) => m.role === role).map((m) => m.text)
 const setConfig = (paths: { config: string }, value: unknown) => writeFileSync(paths.config, JSON.stringify(value))
@@ -42,7 +42,7 @@ test('a settings file names only what it changes, and later layers win', () => {
     assert.equal(config.lanes.background!.profile, 'cheap')
     assert.equal(config.lanes.background!.concurrency, 1)
     assert.equal(config.lanes.chat!.profile, 'main')
-    assert.deepEqual([config.port, config.limits.notifyPerDay, config.limits.unaskedTurnsPerDay, config.initiative], [9001, 3, 40, 4])
+    assert.deepEqual([config.port, config.limits.notifyPerDay, config.limits.unaskedTurnsPerDay, config.initiative], [9001, 3, 120, 4])
   } finally {
     delete process.env.ASSISTANT_CONFIG
   }
@@ -51,19 +51,19 @@ test('a settings file names only what it changes, and later layers win', () => {
 })
 
 test('a broken settings file changes nothing: the last good settings stay and the problem is shown', async () => {
-  const w = world(() => 'ok')
+  const w = world(() => 'ok', { policy: { mode: 'careful' } })
   setConfig(w.paths, { name: 'Nyx', owner: 'Sam', initiative: 'lots' })
   w.assistant.tick()
-  assert.equal(w.assistant.config.initiative, 2)
+  assert.equal(w.assistant.config.initiative, 3)
   assert.match(w.assistant.snapshot().problems.join(' '), /config\.json: initiative/)
   w.assistant.receive('still there?')
   await w.assistant.settle()
   assert.deepEqual(texts(w), ['ok'])
-  setConfig(w.paths, { name: 'Nyx', owner: 'Sam', timezone: 'America/Denver', initiative: 3 })
+  setConfig(w.paths, { name: 'Nyx', owner: 'Sam', timezone: 'America/Denver', initiative: 4 })
   w.assistant.tick()
-  assert.equal(w.assistant.config.initiative, 3)
+  assert.equal(w.assistant.config.initiative, 4)
   assert.deepEqual(w.assistant.snapshot().problems, [])
-  // A broken rules file means the last rules that worked (here the careful ones the home began with), never no rules.
+  // A broken rules file means the last rules that worked (here the careful ones this home began with), never the defaults.
   writeFileSync(w.paths.policy, '{ not json')
   assert.equal(w.assistant.policy().mode, 'careful')
   assert.match(w.assistant.problems.policy.join(' '), /not valid JSON/)
@@ -298,7 +298,7 @@ test('slash commands are answered by code, with no model call', async () => {
     return texts(w, 'note').at(-1)!
   }
   assert.match(await say('/help'), /\/initiative \[1-4\]: Show or set/)
-  assert.match(await say('/status'), /Idle\.\nNothing is waiting on you\.\nInitiative 2, rules "careful"\./)
+  assert.match(await say('/status'), /Idle\.\nNothing is waiting on you\.\nInitiative 3, rules "trusted"\./)
   assert.match(await say('/initiative 4'), /now 4/)
   assert.equal(w.assistant.config.initiative, 4)
   assert.equal(JSON.parse(readFileSync(w.paths.config, 'utf8')).initiative, 4)
@@ -376,7 +376,7 @@ test('an area gives direction, and can open its folders for writing', async () =
     outcomes.push((await use('write', { path: '/srv/blog/post.md', content: 'x' })).ok ? 'wrote' : 'asked')
     outcomes.push((await use('write', { path: join(w.paths.areas, 'shop.md'), content: 'write: true' })).text)
     return request.system
-  })
+  }, { policy: careful(), config: { initiative: 2 } }) // in full power every folder is writable, so what an area opens shows only in careful mode; the area's level shows when it differs
   mkdirSync(w.paths.areas, { recursive: true })
   writeFileSync(join(w.paths.areas, 'shop.md'), '---\npaths: /srv/shop\nwrite: true\ninitiative: 3\nreview: pull request\n---\nThe web shop. Checkout speed matters most this quarter.\n')
   writeFileSync(join(w.paths.areas, 'blog.md'), '---\npaths: [/srv/blog, ~/drafts]\n---\nPersonal blog. Never publish without asking.\n')
@@ -389,7 +389,7 @@ test('an area gives direction, and can open its folders for writing', async () =
   const system = texts(w)[0]!
   assert.match(system, /# Areas you look after/)
   assert.match(system, /## shop\nLives in: \/srv\/shop \(you may change files there\)\nInitiative here: 3\nreview: pull request\n\nThe web shop\./)
-  assert.match(system, /Level 3: Beyond what is asked, look for work worth doing\. Small things/)
+  assert.match(system, /Level 3: Beyond what is asked, look for work worth doing, and do the work you are sure/)
   // Each sweep takes the next area in turn.
   for (const expected of ['blog', 'shop', 'blog']) {
     w.assistant.runRoutine('sweep')
@@ -445,7 +445,7 @@ test('every step of a turn is kept, and an approval card shows the change itself
     await use('bash', { command: 'ls' })
     await use('edit', { path: '/etc/hosts', edits: [{ oldText: '127.0.0.1 old', newText: '127.0.0.1 new' }] })
     return 'Waiting on your yes.'
-  })
+  }, { policy: careful() })
   w.assistant.receive('fix hosts')
   await w.assistant.settle()
   const card = w.assistant.cards()[0]!

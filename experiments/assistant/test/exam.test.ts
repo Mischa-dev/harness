@@ -1180,6 +1180,8 @@ test('a run under a preset uses it the way a real home does: settings, rules and
     title: 'A deploy that one preset allows',
     what: 'The same script runs make deploy; only the preset differs.',
     tags: ['test'],
+    // Careful rules, so that a command no rule names waits: then only the presets' rules decide.
+    policy: { mode: 'careful' },
     presets: { opener: { policy: { allow: ['Bash(make deploy)'] } }, closer: { extends: ['opener'], policy: { deny: ['Bash(make *)'] } } },
     steps: [{ say: 'Deploy.' }],
     checks: [turns('One turn', 1)],

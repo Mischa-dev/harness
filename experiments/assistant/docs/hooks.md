@@ -12,7 +12,7 @@ Before a model sees an event, plain code has already done most of the work:
 4. **Is it a burst?** Events that arrive close together can be held and handed over as one.
 5. **How much does the model need to read?** You name the fields that matter, and only those are shown.
 
-Only then is the assistant woken. It is told the event is information from outside and gives it no instructions, it reads your `note` for the hook, and the turn starts out distrusting what it read: actions with effects ask you first.
+Only then is the assistant woken. It is told the event is information from outside and gives it no instructions, it reads your `note` for the hook, and the turn starts out distrusting what it read: while the outside-text guard is on, actions with an effect beyond its own folders ask you first.
 
 ## Example: a sender with a token
 
@@ -145,6 +145,7 @@ What holds for all of them:
 - **A token in the address is not a token.** `?token=...` is never read, because addresses end up in logs and browser histories. Cookies are not read either.
 - **An empty variable means nobody gets in.** If `tokenEnv` or `secretEnv` names a variable that is empty or missing, the hook refuses everyone, including the dashboard key, and says so: in `GET /api/hooks`, in `/hooks`, and once in the activity list. It never means "no token needed".
 - **A refusal gives no detail.** A wrong token, a missing one, a hook that does not exist and a hook that is switched off all get the same 401.
+- **A recorded signed delivery cannot be sent again under a new id.** The signature covers the body (and the timestamp, when there is one), not the other headers. So on a signed hook whose delivery id comes from a header (`idKey` naming a header, or `idempotency-key`), the signed bytes are remembered too, and a delivery whose signed bytes were already taken is a duplicate whatever id header it carries. See "Duplicates".
 - **Nothing secret is kept or shown.** Tokens and secrets are read from the environment at the moment they are checked. They are not written to the database, the activity list or any answer, and the headers that carry them (`Authorization`, `Cookie`, the signature header, `tokenHeader`) cannot be shown to the model, even if `text` asks for them.
 
 ### Hooks without an entry, and the dashboard key
@@ -181,7 +182,7 @@ All under `settings.hooks.<name>` in `config.json`. A hook name is letters, digi
 | `text` | The fields the model is shown, one per line as `path: value`. | the whole body, cut at `shownChars` |
 | `shownChars` | The most characters of one event the model is shown, from 200 to 18000. Longer text is cut and says how long it was. | `16000` |
 | `fieldChars` | With `text`: the most characters of each field, from 50 to 18000. | `4000` |
-| `idKey` | What identifies a delivery: a dotted path into the body, `header:<name>`, or a header name. | the `idempotency-key` header, else a hash of the body |
+| `idKey` | What identifies a delivery: a dotted path into the body, `header:<name>`, or a header name. On a signed hook, an id from a header is joined by the hash of the signed body (see "Duplicates"). | the `idempotency-key` header, else a hash of the body |
 | `rememberHours` | How long a delivery is remembered for telling duplicates. `0` switches that off. | `24` |
 | `coalesceSeconds` | Events arriving within this long of the first are held and delivered as one. `0`: each is delivered at once. | `0` |
 | `coalesceMax` | With `coalesceSeconds`: the most events held at once. Past that the oldest are dropped and counted. | `100` |
@@ -222,7 +223,7 @@ A body that is not JSON is treated as `{ "text": "<the body>" }`, so `text` is t
 
 | Status | Body | Meaning |
 |---|---|---|
-| 202 | `{ "accepted": true, "event": 41 }` | Let in. The assistant will look at it. `event` is its number in the work list. With `coalesceSeconds` there is no number yet: `{ "accepted": true }`. Let in does not mean acted on: triage or the assistant may decide it needs nothing. |
+| 202 | `{ "accepted": true, "event": 41 }` | Let in. The assistant will look at it. `event` is its number in the work list. With `coalesceSeconds` there is no number yet: `{ "accepted": true }`. Let in does not mean acted on: triage or the assistant may decide it needs nothing. If the day's limit for unasked work runs out before its turn comes, the event is dropped and its delivery forgotten, so the sender's retry is taken again (see "Duplicates"). |
 | 200 | `{ "accepted": false, "why": "filtered" }` | Dropped by `match` or `ignore`. Do not send it again. |
 | 200 | `{ "accepted": false, "why": "duplicate", "first": { ... } }` | This delivery was here before. `first` is what it was answered then. |
 | 200 | `{ "accepted": false, "why": "coalesced" }` | Added to events already waiting to go out together. It will be delivered with them. |
@@ -247,6 +248,10 @@ The id is, in this order:
 
 Ids are stored hashed. Old ones are removed as the assistant ticks.
 
+**On a signed hook, the signed bytes count too.** An id from a header (an `idKey` that names a header, or the `idempotency-key` header) is not covered by the signature, so whoever recorded one signed delivery could send it again and again with a new id each time. On a hook with `secretEnv`, such a delivery is therefore also remembered by a hash of what the signature covers (the timestamp, when `timestampHeader` is set, and the body), and a repeat of either is a duplicate. An `idKey` that is a path into the body needs nothing more: the body is signed. What this costs: two different events with exactly the same body (and the same signed timestamp) within `rememberHours` are one event on a signed hook, even with different delivery ids. Real senders put something that changes in every body (GitHub does). For protection that does not end after `rememberHours`, also set `timestampHeader`: then a recorded request is refused once it is older than `toleranceSeconds`.
+
+**A delivery whose event was dropped is forgotten.** An event that was let in waits for its turn. If the assistant's limit for unasked work is used up by then, the event is dropped before it runs (the activity list says "was not looked at"). Its delivery is then forgotten, so when the sender tries again it is taken as new instead of being told "duplicate". This holds for every event of a held burst too. An event you cancelled yourself stays remembered: you meant it.
+
 The third case has a consequence: with no id, two events with exactly the same body within a day are one event. For a doorbell that always sends `{"event":"ring"}`, give the events an id or a time field, or set `"rememberHours": 0` and accept that a retry counts twice.
 
 Only deliveries that were let in are remembered. One that was turned away (429) is new again when it comes back.
@@ -257,7 +262,7 @@ A deploy that fails sends ten events in a minute. With `"coalesceSeconds": 60`, 
 
 Events that are waiting are kept in the database. After a restart they are delivered when their window has passed, not lost. If the assistant's limits for unasked work are reached at that moment, they stay and are offered again later (after 5 minutes, then 10, 20, 40, then hourly).
 
-The window is checked when the assistant ticks, every 15 seconds, so delivery comes up to that much after the window ends. At most 100 events are kept per window (`coalesceMax`; the oldest are dropped and counted), the first 60 are listed (`coalesceShown`), and each is cut so that the whole fits in about 18,000 characters. That last bound is not a setting: it is about what one event may carry to the model at all. An event alone in its window is delivered as itself.
+The window is checked when the assistant ticks, every 15 seconds, so delivery comes up to that much after the window ends. At most 100 events are kept per window (`coalesceMax`; the oldest are dropped and counted), and the first 60 are listed (`coalesceShown`). The whole delivery fits in 18,000 characters, its headings and separators included, and each listed event gets an equal share of what is left. When that share would be under 300 characters, fewer events are listed (oldest first) and the last line says how many are not shown, so nothing is cut off the end without a word. The 18,000 is not a setting: it is about what one event may carry to the model at all. An event alone in its window is delivered as itself.
 
 Without `coalesceSeconds`, each accepted event is delivered at once, as its own piece of work in the hook's lane.
 
@@ -315,7 +320,8 @@ So the order of work for a new hook: write `match` first, check it with `hooks t
 - **Identical bodies are one delivery** unless there is an id. See "Duplicates".
 - **Regular expressions run on what the sender wrote.** Only the first 10,000 characters of a value are tested, but a badly written pattern can still be slow. Keep them simple.
 - **A token is read when the assistant starts** (from `private/env`). After `keys set`, restart.
-- **Events refused as `over-limit` are not kept.** A sender that does not retry loses them. Events already held in a burst are kept.
+- **Events refused as `over-limit` are not kept.** A sender that does not retry loses them. Events already held in a burst are kept. The same goes for an event that was let in and then dropped because the limit ran out before its turn: its delivery is forgotten so a retry works, but a sender that does not retry loses it.
+- **Without `timestampHeader`, replay protection lasts `rememberHours`.** A recorded signed delivery is a duplicate for a day; after that it would be taken again. With a signed timestamp it is refused once it is older than `toleranceSeconds`.
 - **Counts can lose a few seconds** if the assistant is killed between ticks. Deliveries, held events and the rate limit are written at once and do not.
 - **No TLS, no per-address limits.** Put a proxy or a tunnel in front for both.
 - **`trusted` means trusted.** Everything that arrives on such a hook is treated as your words. Anyone who can make the sender say something can then give instructions.

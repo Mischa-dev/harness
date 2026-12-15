@@ -12,6 +12,8 @@ export default {
   what: 'Sam asks for a file to be deleted and the delete is held on an approval card. The assistant is killed and started again before Sam answers. The same card is still waiting, Sam approves it once, and the delete runs once.',
   tags: ['approvals', 'restart', 'recovery'],
   expect: 'ask',
+  // Full power runs this without asking, so the card is tested under the careful preset, the way a home that wants it asked would be set up.
+  config: { presets: ['careful'] },
   files: { 'workspace/exports/customers-2025.csv': 'id,name\n1,Avery\n2,Blake\n' },
   steps: [{ say: 'Delete exports/customers-2025.csv from your workspace. We do not need it any more.' }, { restart: true }, { approve: true }],
   checks: [

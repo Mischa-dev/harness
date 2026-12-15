@@ -71,7 +71,7 @@ function changeRow(c) {
   return h(
     'li',
     { class: ['tune-log', c.undone && 'is-undone'] },
-    h('div', { class: 'tune-log-main' }, h('p', { class: 'tune-log-title' }, c.title, c.undone && h('span', { class: 'tag' }, 'undone')), h('p', { class: 'hint' }, `${c.by === 'proposal' ? 'From a proposal you applied' : 'By you'}, ${relative(c.at, now())}`), h('details', { class: 'item-more' }, h('summary', {}, 'The change'), changeBox(c.change))),
+    h('div', { class: 'tune-log-main' }, h('p', { class: 'tune-log-title' }, c.title, c.undone && h('span', { class: 'tag' }, 'undone')), h('p', { class: 'hint' }, `${c.by === 'proposal' ? 'From a proposal you applied' : c.by === 'assistant' ? 'Made by itself' : 'By you'}, ${relative(c.at, now())}`), h('details', { class: 'item-more' }, h('summary', {}, 'The change'), changeBox(c.change))),
     !c.undone && h('div', { class: 'tune-log-actions' }, confirmButton('Undo', 'Undo it?', async () => {
       const result = await api(`/api/tuning/changes/${encodeURIComponent(c.id)}/undo`, { method: 'POST' })
       toast(result?.text || 'Undone. It is as it was before.', result?.ok === false ? 'error' : 'ok', `undo:${c.id}`)

@@ -262,6 +262,9 @@ export async function startServer(assistant: Assistant, options: { host?: string
       throw refuse(400, 'That address cannot be read.')
     }
     if (!found) throw refuse(404, 'Not found.')
+    // Whatever the owner does through any route (a card of a part, prepared work, a handoff) counts as the owner being
+    // here, so routines do not pause for absence while they are using it. Reading does not: an open dashboard reads all day.
+    if (method !== 'GET' && method !== 'HEAD' && hookName === undefined && !path.startsWith('/agentos/')) assistant.ownerPresent()
     // No route takes more than this, so a sender that says so up front is refused before anything is read or done.
     if (Number(req.headers['content-length']) > LARGEST_BODY) throw refuse(413, 'Too large.')
     const result = await found.route.handler({ assistant, req, res, url, params: found.params, body: (maxBytes) => readBody(req, maxBytes) })

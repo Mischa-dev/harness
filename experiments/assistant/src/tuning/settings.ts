@@ -1,5 +1,9 @@
 // The settings of tuning: config.settings.tuning. docs/tuning.md explains each one.
 //
+// "apply" says whether a change from a clean turn is made at once (and the owner told, with
+// Undo) or waits for the owner's tap. "applyLoosening" says the same for the changes that
+// loosen the rules or the spending limits: docs/tuning.md argues why it waits by default.
+//
 // A signal's own numbers live under "signal": { "<signal name>": { "enabled": false, ... } }.
 // Each signal declares its numbers when it registers (signals.ts), with a default and a
 // range, and they are checked with the rest of the settings by the check at the end of this
@@ -11,6 +15,9 @@ import { settingsOf, type SettingsPart } from '../registry.ts'
 
 export type TuningSettings = {
   enabled: boolean
+  apply: 'ask' | 'auto'
+  applyLoosening: 'ask' | 'auto'
+  noticeHours: number
   maxOpen: number
   perDay: number
   notNowDays: number
@@ -23,10 +30,17 @@ export type TuningSettings = {
 }
 
 export const tuningSettingsPart: SettingsPart = {
-  description: 'Tuning: the assistant proposes exact changes to its own setup, from what it notices about how you use it, and you apply each with a tap. It never changes its setup by itself.',
+  description: 'Tuning: the assistant changes its own setup from what it notices about how you use it. Each change is recorded, you are told in one line, and Undo puts it back. Set "apply" to "ask" to approve each one first.',
   schema: Type.Object(
     {
       enabled: Type.Boolean({ description: 'Off: no proposals at all, from the assistant or from the signals. The change log and undo still work.' }),
+      apply: Type.Union([Type.Literal('ask'), Type.Literal('auto')], {
+        description: '"auto": a change from a turn that read no outside content (and a signal\'s suggestion) is made at once, recorded, and you are told in one line with an Undo button. "ask": every change waits on a card for your Apply. A change from a turn that read outside content always waits.',
+      }),
+      applyLoosening: Type.Union([Type.Literal('ask'), Type.Literal('auto')], {
+        description: 'The same, for changes that loosen the rules (an allow rule added, an ask, deny or outside rule removed, the rules set to trusted) or raise a spending limit. "ask" (the default) keeps those waiting for your tap even when "apply" is "auto".',
+      }),
+      noticeHours: Type.Integer({ minimum: 0, maximum: 168, description: 'How long the one-line notice of a change it made by itself stays up, with its Undo button. 0: no notice card; the change is still in /changes.' }),
       maxOpen: Type.Integer({ minimum: 1, maximum: 20, description: 'Most proposals waiting for your answer at once.' }),
       perDay: Type.Integer({ minimum: 1, maximum: 50, description: 'Most new proposals a day, from the assistant and the signals together.' }),
       notNowDays: Type.Integer({ minimum: 0, maximum: 365, description: 'A change you answered "Not now" is not proposed again for this many days. 0: it may come back at once.' }),
@@ -41,7 +55,7 @@ export const tuningSettingsPart: SettingsPart = {
     },
     { additionalProperties: false },
   ) as unknown as Record<string, unknown>,
-  defaults: { enabled: true, maxOpen: 3, perDay: 3, notNowDays: 14, push: true, recordOwnEdits: true, signals: true, signalEveryHours: 6, signalsPerDay: 1, signal: {} },
+  defaults: { enabled: true, apply: 'auto', applyLoosening: 'ask', noticeHours: 48, maxOpen: 3, perDay: 3, notNowDays: 14, push: true, recordOwnEdits: true, signals: true, signalEveryHours: 6, signalsPerDay: 1, signal: {} },
 }
 
 export const tuningSettings = (config: Config) => settingsOf<TuningSettings>(config, 'tuning')

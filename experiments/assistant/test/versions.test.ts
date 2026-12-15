@@ -236,6 +236,43 @@ test('/undo takes back the assistant\'s latest change, leaves later edits alone,
   assert.match(await command(w, '/history 2'), /^[0-9a-f]{7} {2}Mon 2026-12-14 10:00 {2}undid [0-9a-f]{7}: chat #1 \(chat lane\): write state\/MEMORY\.md First fact\.\n {3}state\/MEMORY\.md \+3 -1\n[0-9a-f]{7} {2}Mon 2026-12-14 10:00 {2}undid/)
 })
 
+test('/undo never takes back the owner\'s edit of the rules or the settings made while a turn ran (security finding 8)', async () => {
+  const w = scribe()
+  await begin(w.assistant)
+  // While the turn runs, Sam adds a deny rule and changes a setting in the dashboard. The scribe writes those
+  // files directly, the way the dashboard does: no tool of the model's can write them.
+  const rules = JSON.parse(read(w, 'policy.json')) as Record<string, unknown>
+  const denied = JSON.stringify({ ...rules, deny: ['Bash(curl *)'] })
+  const settings = JSON.stringify({ ...JSON.parse(read(w, 'config.json')), initiative: 1 })
+  await ask(w, `write state/MEMORY.md A wrong fact.\nwrite policy.json ${denied}\nwrite config.json ${settings}`)
+  const list = await entries(w.assistant)
+  // The owner's files are a snapshot of their own, as the owner's; the turn's holds only its own work.
+  assert.deepEqual(list.slice(0, 2).map((e) => [e.by, e.files.map((f) => f.path)]), [
+    ['assistant', ['state/MEMORY.md']],
+    ['owner', ['config.json', 'policy.json']],
+  ])
+  assert.match(list[1]!.message, /^settings or rules changed while chat #1 ran/)
+  const undone = await call(w.assistant, 'POST', '/api/history/undo')
+  assert.equal(undone.status, 200, JSON.stringify(undone.data))
+  assert.deepEqual(undone.data.restored, ['state/MEMORY.md'])
+  assert.ok((JSON.parse(read(w, 'policy.json')).deny as string[]).includes('Bash(curl *)'), 'the deny rule Sam added is still there')
+  assert.equal(JSON.parse(read(w, 'config.json')).initiative, 1)
+})
+
+test('/undo leaves the rules and the settings alone in a snapshot that holds them from before the fix', async () => {
+  const w = scribe()
+  await begin(w.assistant)
+  const rules = JSON.parse(read(w, 'policy.json')) as Record<string, unknown>
+  put(w, 'policy.json', JSON.stringify({ ...rules, deny: ['Bash(curl *)'] }) + '\n')
+  put(w, 'state/MEMORY.md', 'A wrong fact.\n')
+  // An old snapshot, as one turn's: both files in it.
+  await snapshot(w.assistant, { subject: 'chat #9 (chat lane): an old turn', by: 'assistant' })
+  const text = await command(w, '/undo')
+  assert.match(text, /Put back: state\/MEMORY\.md\./)
+  assert.match(text, /Left alone, because only you change them \(changes the assistant made to its settings and rules are undone with \/changes\): policy\.json\./)
+  assert.ok((JSON.parse(read(w, 'policy.json')).deny as string[]).includes('Bash(curl *)'))
+})
+
 // --- what is never kept ---
 
 test('secrets and private files never enter the history, whatever the ignore files say', async () => {

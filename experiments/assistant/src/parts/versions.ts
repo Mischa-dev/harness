@@ -6,6 +6,13 @@
 // and on a timer for changes nobody's turn made ("edited by hand"). Nothing is ever rewritten:
 // restoring a file or undoing a snapshot adds a new snapshot.
 //
+// Files the model's own tools can never write (the settings, the rules, the area pages: the
+// protected places of Assistant.policyContext) are never counted as a turn's work. A turn's
+// snapshot first records any change to them on its own, as the owner's, so "/undo" can never
+// take back a rule or a setting the owner changed while a turn was running. "/undo" also leaves
+// them alone in snapshots made before this rule existed. Changes the assistant makes to its
+// settings and rules go through tuning's change log, which has its own undo (/changes).
+//
 // How it stays out of the way and safe:
 //   - The git directory is <home>/private/history.git, used with --git-dir and --work-tree, so
 //     the home never becomes a repository and a repository the owner keeps there is untouched.
@@ -74,6 +81,7 @@ registerWords('history', {
   'left-alone-many': 'Left alone, because they have changed again since: {{files}}.',
   undid: { text: 'Undid {{id}} ({{message}}). {{what}}', note: '{{what}} is one or more of the sentences above, about the files.' },
   'all-changed': 'Nothing was changed. Every file of {{id}} ({{message}}) has changed again since. Restore single files instead.',
+  'left-owners': 'Left alone, because only you change them (changes the assistant made to its settings and rules are undone with /changes): {{files}}.',
   more: { text: 'and {{count}} more', note: 'After the first six files of one change in "/history".' },
 })
 const word = (assistant: Assistant, short: string, values?: Record<string, string | number>) => sayWord(assistant.paths, `history.${short}`, values)
@@ -391,20 +399,37 @@ function turnWhy(event: EventRow): Why {
   return { subject: `${event.kind} #${event.id} (${event.lane} lane)${asked ? `: ${asked}` : ''}`, by: 'assistant', more: { Lane: event.lane, Event: `${event.kind} #${event.id}` } }
 }
 
-/** Record the kept files as they are now. Returns the new snapshot's id, or undefined when nothing had changed. */
-async function commit(assistant: Assistant, why: Why, retried = false): Promise<string | undefined> {
+/** Whether a kept file lies in a place the model's tools can never write: the settings, the rules, the area pages. Only the owner (or tuning's recorded changes) change those. */
+export function ownerOnly(assistant: Assistant, path: string): boolean {
+  const file = join(assistant.paths.root, ...path.split('/'))
+  return assistant.policyContext().protected.some((place) => file === place || file.startsWith(place.endsWith(sep) ? place : place + sep))
+}
+
+/** What a snapshot of only the owner's files says, when they changed while a turn ran. */
+const setupWhy = (event: EventRow): Why => ({ subject: `settings or rules changed while ${event.kind} #${event.id} ran (not by its tools)`, by: 'owner', more: { Lane: event.lane } })
+
+/**
+ * Record the kept files as they are now. Returns the new snapshot's id, or undefined when
+ * nothing had changed. With `only`, just the files it accepts are recorded, and the rest wait
+ * for the next snapshot.
+ */
+async function commit(assistant: Assistant, why: Why, retried = false, only?: (path: string) => boolean): Promise<string | undefined> {
   const keeper = keeperOf(assistant)
   try {
     await open(assistant)
-    const files = keptFiles(assistant)
+    const files = keptFiles(assistant).filter((f) => !only || only(f.path))
     const now = new Set(files.map((f) => f.path))
-    const before = (await git(assistant, ['ls-files', '-z'])).out.toString('utf8').split('\0').filter(Boolean)
+    const before = (await git(assistant, ['ls-files', '-z'])).out
+      .toString('utf8')
+      .split('\0')
+      .filter((path) => path && (!only || only(path)))
     // Out: what was deleted, and what is no longer kept (it grew too large, say).
     const dropped = before.filter((path) => !now.has(path))
     if (dropped.length) await git(assistant, ['update-index', '--force-remove', '-z', '--stdin'], { input: dropped.join('\0') + '\0' })
     // In: exactly the files listed above. --replace lets a file take the place of a folder of the same name, and the other way round.
     if (files.length) await git(assistant, ['update-index', '--add', '--replace', '-z', '--stdin'], { input: files.map((f) => f.path).join('\0') + '\0' })
-    keeper.print = fingerprint(files)
+    // A part of the files says nothing about the whole: the next look still sees the rest as changed.
+    if (!only) keeper.print = fingerprint(files)
     // No empty snapshots: exit code 1 means something is staged.
     if ((await git(assistant, ['diff', '--cached', '--quiet'], { ok: [0, 1] })).code === 0) return undefined
     const trailers = Object.entries({ By: why.by, ...why.more }).map(([key, value]) => `${key}: ${oneLine(value, 200)}`)
@@ -415,7 +440,7 @@ async function commit(assistant: Assistant, why: Why, retried = false): Promise<
     const lock = join(gitDir(assistant.paths), 'index.lock')
     if (!retried && /index\.lock/.test(e instanceof Error ? e.message : '') && existsSync(lock)) {
       rmSync(lock, { force: true })
-      return commit(assistant, why, true)
+      return commit(assistant, why, true, only)
     }
     throw e
   }
@@ -432,7 +457,7 @@ export async function snapshot(assistant: Assistant, why: Why = byHand()): Promi
  * listing, so this is cheap enough for every turn and every tick: git only runs when
  * something changed.
  */
-async function look(assistant: Assistant, why: () => Why): Promise<string | undefined> {
+async function look(assistant: Assistant, why: () => Why, turn?: EventRow): Promise<string | undefined> {
   if (!assistant.config.memory.history) return undefined
   const keeper = keeperOf(assistant)
   const print = fingerprint(keptFiles(assistant))
@@ -442,7 +467,13 @@ async function look(assistant: Assistant, why: () => Why): Promise<string | unde
     return undefined
   }
   if (print === keeper.print) return undefined
-  return snapshot(assistant, why())
+  if (!turn) return snapshot(assistant, why())
+  if (await unavailable(assistant)) return undefined
+  // The owner's files go first, on their own and as the owner's, so the turn's snapshot (which /undo undoes) holds only what its tools could write.
+  return inOrder(assistant, async () => {
+    await commit(assistant, setupWhy(turn), false, (path) => ownerOnly(assistant, path))
+    return commit(assistant, why())
+  })
 }
 
 // --- reading the history ------------------------------------------------------------------------
@@ -589,7 +620,7 @@ export type Undone = {
   id: string | null
   restored: string[]
   removed: string[]
-  /** Files left as they are, because they changed again after the snapshot. */
+  /** Files left as they are: they changed again after the snapshot, or only the owner changes them (ownerOnly). */
   skipped: string[]
   text: string
 }
@@ -605,7 +636,8 @@ export async function undo(assistant: Assistant): Promise<Undone> {
     await commit(assistant, byHand())
     const log = await readEntries(assistant, { limit: 300 })
     const already = new Set(log.map((e) => e.undoes).filter(Boolean))
-    const target = log.find((e) => e.by === 'assistant' && !already.has(e.id))
+    // Snapshots made before the owner's files were kept apart may hold them: those are never the assistant's to take back.
+    const target = log.find((e) => e.by === 'assistant' && !already.has(e.id) && e.files.some((f) => !ownerOnly(assistant, f.path)))
     if (!target) return nothing(word(assistant, 'nothing-to-undo'))
     const parent = await git(assistant, ['rev-parse', '--verify', '--quiet', `${target.id}^`], { ok: [0, 1, 128] })
     if (parent.code !== 0) return nothing(word(assistant, 'first-snapshot'))
@@ -617,7 +649,12 @@ export async function undo(assistant: Assistant): Promise<Undone> {
     const restored: string[] = []
     const removed: string[] = []
     const skipped: string[] = []
+    const owners: string[] = []
     for (const { path } of target.files) {
+      if (ownerOnly(assistant, path)) {
+        owners.push(path)
+        continue
+      }
       const then = await blob(target.id, path)
       if ((await blob('HEAD', path)) !== then) {
         skipped.push(path)
@@ -636,10 +673,11 @@ export async function undo(assistant: Assistant): Promise<Undone> {
       restored.length ? word(assistant, 'put-back', { files: restored.join(', ') }) : '',
       removed.length ? word(assistant, 'removed', { files: removed.join(', ') }) : '',
       skipped.length ? word(assistant, skipped.length === 1 ? 'left-alone-one' : 'left-alone-many', { files: skipped.join(', ') }) : '',
+      owners.length ? word(assistant, 'left-owners', { files: owners.join(', ') }) : '',
     ].filter(Boolean)
     const named = { id: target.id.slice(0, 7), message: target.message }
     const text = made ? word(assistant, 'undid', { ...named, what: parts.join(' ') }) : word(assistant, 'all-changed', named)
-    return { undone: { id: target.id, at: target.at, message: target.message }, id: made ?? null, restored, removed, skipped, text }
+    return { undone: { id: target.id, at: target.at, message: target.message }, id: made ?? null, restored, removed, skipped: [...skipped, ...owners], text }
   })
   if (result.id) changedBack(assistant, [...result.restored, ...result.removed])
   return result
@@ -670,7 +708,7 @@ registerHook('turn:before', async (assistant, { event }) => {
 })
 
 registerHook('turn:after', async (assistant, { event }) => {
-  await look(assistant, () => turnWhy(event))
+  await look(assistant, () => turnWhy(event), event)
 })
 
 registerHook('tick', (assistant, now) => {

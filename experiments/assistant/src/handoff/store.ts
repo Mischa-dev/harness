@@ -7,12 +7,15 @@
 //                    answered, so a restart or an unreachable peer loses nothing.
 //
 // A handoff id is unique per direction and peer. That one rule gives "exactly once": a second
-// delivery of the same offer finds its row and changes nothing.
+// delivery of the same offer finds its row and changes nothing. A peer is found by its name in
+// any capitals (names.ts sameName), because the owner may rewrite "Sam" as "sam" in the settings
+// while rows and outbox entries still hold the old spelling.
 //
 // To keep more about a handoff: add a column to the CREATE TABLE, and an ALTER TABLE in
 // tables() for a database that an earlier version made.
 
 import type { Store } from '../store.ts'
+import { sameName } from './names.ts'
 
 /** What a handoff this home sent can be. The first three never left this home. */
 export type OutStatus = 'proposed' | 'dropped' | 'sending' | 'sent' | 'seen' | 'accepted' | 'declined' | 'done' | 'failed'
@@ -86,9 +89,18 @@ export function tables(store: Store): Store {
 }
 
 export const rowByN = (store: Store, n: number) => tables(store).get<HandoffRow>('SELECT * FROM handoffs WHERE n=?', n)
-export const rowOf = (store: Store, dir: 'out' | 'in', peer: string, id: string) => tables(store).get<HandoffRow>('SELECT * FROM handoffs WHERE dir=? AND peer=? AND id=?', dir, peer, id)
+/** A handoff by direction, peer and id. The peer matches in any capitals: SQL "=" would not, and a renamed peer would lose its rows. */
+export const rowOf = (store: Store, dir: 'out' | 'in', peer: string, id: string) =>
+  tables(store)
+    .all<HandoffRow>('SELECT * FROM handoffs WHERE dir=? AND id=? ORDER BY n', dir, id)
+    .find((row) => sameName(row.peer, peer))
 /** A handoff by the id both sides know. Ids are random, so one id names one handoff in practice. */
 export const rowById = (store: Store, dir: 'out' | 'in', id: string) => tables(store).get<HandoffRow>('SELECT * FROM handoffs WHERE dir=? AND id=? ORDER BY n LIMIT 1', dir, id)
 export const rows = (store: Store, dir: 'out' | 'in', limit = 200) => tables(store).all<HandoffRow>('SELECT * FROM handoffs WHERE dir=? ORDER BY n DESC LIMIT ?', dir, limit)
 export const rowsWith = (store: Store, dir: 'out' | 'in', status: string) => tables(store).all<HandoffRow>('SELECT * FROM handoffs WHERE dir=? AND status=? ORDER BY n', dir, status)
 export const outbox = (store: Store) => tables(store).all<OutboxRow>('SELECT * FROM handoff_outbox ORDER BY n')
+/** Outbox entries of one kind for one handoff, the peer matched in any capitals. */
+export const outboxOf = (store: Store, peer: string, id: string, kind: OutboxRow['kind']) =>
+  tables(store)
+    .all<OutboxRow>('SELECT * FROM handoff_outbox WHERE id=? AND kind=? ORDER BY n', id, kind)
+    .filter((row) => sameName(row.peer, peer))

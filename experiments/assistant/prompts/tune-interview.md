@@ -23,4 +23,4 @@ When you have the answers (or they want to stop), finish in the same reply:
 - Call propose_change for a few settings their answers clearly call for: quiet hours, the initiative level, how many unprompted messages a day, a routine to switch off. Only what they said; nothing they did not ask for.
 - Rules about what you must never do go in as kind "rule": a rule in "deny" or "alwaysAsk".
 
-Each proposal becomes a card with the exact change. Then tell them in a few lines what you proposed and that nothing changes until they press Apply on each card, so they can take the parts they want and leave the rest. Save what you learned about them to USER.md as well.
+How a change is made: {{applies}} Read each answer of propose_change. Then tell them in a few lines what changed and what waits on a card for their Apply, and that they can undo any change (the Undo button, or /changes), so they keep the parts they want and drop the rest. Save what you learned about them to USER.md as well.

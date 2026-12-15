@@ -13,20 +13,30 @@
 //   presets   which presets the home uses (config.json "presets")
 //   routine   a routine added, changed or switched off (config.json "routines")
 //
+// Two more kinds are never proposed, only recorded, so one change log and one undo cover
+// everything the assistant changes about itself (src/self/):
+//   file      a whole file of its own: a prompt, a preset of the home's, a skill, an extension
+//   code      a change to its own code, merged into the checkout (undone by src/self/code.ts)
+//
 // Applying goes through updateConfigFile / updatePolicyFile (which check before they write)
 // or an atomic write of the prompt file, never around them. Undo puts the earlier value back
 // only while the value is still what the change left. To add a kind: add it to KINDS, give it
 // a case in planChange, and say in fromOutside when a turn that read outside content may
-// propose it (when in doubt: never).
+// propose it (when in doubt: never), and in loosens whether it loosens the rules.
+//
+// Nothing that looks like a secret is ever planned: planChange refuses a change whose values,
+// before or after, hold one (src/tuning/secrets.ts), so none reaches the database.
 
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, rmSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type { Assistant } from '../assistant.ts'
 import { checkPolicy, ConfigError, defaultPolicy, loadConfig, type Config } from '../config.ts'
 import { promptFile, readJson, updateConfigFile, updatePolicyFile, writeAtomic, type Paths } from '../home.ts'
+import { resolvePresets } from '../layers.ts'
 import { settingsOf } from '../registry.ts'
 import { registerWords, say } from '../words.ts'
+import { holdsSecret } from './secrets.ts'
 
 registerWords('tuning', {
   'not-set': { text: '(not set)', note: 'How a value that is not set is shown in a change.' },
@@ -34,6 +44,11 @@ registerWords('tuning', {
 
 export const KINDS = ['setting', 'rule', 'prompt', 'presets', 'routine'] as const
 export type Kind = (typeof KINDS)[number]
+/** Kinds that are recorded in the change log but never proposed: the self part's own changes. */
+export type RecordedKind = Kind | 'file' | 'code'
+/** Where a "file" change lives: each place is one folder of the home (see placeDir). */
+export const PLACES = ['prompts', 'presets', 'skills', 'extensions'] as const
+export type Place = (typeof PLACES)[number]
 export const RULE_LISTS = ['allow', 'alwaysAsk', 'deny', 'outside', 'learned'] as const
 export const RULE_VALUES = ['mode', 'promoteAfter', 'taintedMemory'] as const
 
@@ -73,9 +88,13 @@ export type Edit = { key: string[]; had: boolean; fileBefore?: unknown; hadAfter
 
 /** A change worked out against the home's files: what the owner sees, and what undo needs. */
 export type Change = {
-  kind: Kind
-  /** config.json, policy.json or prompts/<name>. */
+  kind: RecordedKind
+  /** config.json, policy.json, prompts/<name>, or for a "file" change <place>/<path>. */
   file: string
+  /** For a "file" change: which folder of the home it is in. Its path inside that folder is `path`. */
+  place?: Place
+  /** For a "code" change: the checkout, the branch, and the commit that merged it (src/self/code.ts). */
+  code?: { checkout: string; branch: string; merge: string; base: string; files: string[]; revert?: boolean }
   /** What in the file, for a person: "initiative", "allow", "routines.sweep". */
   path?: string
   /** The value in force before and after, for showing. Left out when nothing is set. */
@@ -83,7 +102,7 @@ export type Change = {
   after?: unknown
   /** What is written to config.json or policy.json. Not for a prompt. */
   edits?: Edit[]
-  /** For a prompt: whether the home had its own copy, and its text, before and after. */
+  /** For a prompt or a file: whether the home had it, and its text, before and after. */
   had?: boolean
   fileBefore?: string
   hadAfter?: boolean
@@ -200,6 +219,7 @@ export function offLimits(key: string[]): string | undefined {
   if (top === 'sources' && !(key.length === 3 && ['enabled', 'everyMinutes', 'cron', 'inQuietHours'].includes(leaf!))) return `Of a source, a proposal may only change "enabled", "everyMinutes", "cron" and "inQuietHours". "${where}" is not one of them.`
   if (top === 'search' && !(key.length === 2 && name === 'maxResults')) return 'Of web search, a proposal may only change "search.maxResults".'
   if (top === 'settings' && name === 'tuning') return 'The limits on proposals themselves (settings.tuning) are the owner\'s to change, not a proposal\'s.'
+  if (top === 'settings' && name === 'self') return 'How far the assistant may change itself (settings.self) is the owner\'s to change, not a proposal\'s.'
   return undefined
 }
 
@@ -238,8 +258,22 @@ const problemsText = (problems: string[]) => `It would not pass the settings che
 /** The list a rule is in as policy.json has it: its own list, or the default one when it names none. */
 const fileList = (file: Record<string, unknown>, list: string): string[] => (Array.isArray(file[list]) ? (file[list] as string[]) : ((defaultPolicy() as Record<string, unknown>)[list] as string[]))
 
-/** Work out one proposed change against the home as it is now. Changes nothing. */
+/**
+ * Work out one proposed change against the home as it is now. Changes nothing. A change that
+ * would carry something shaped like a secret into the database, in what was asked or in the
+ * value it replaces, is refused here, before anything is kept.
+ */
 export function planChange(a: Assistant, input: ProposalInput): Planned {
+  if (holdsSecret(input, a.config))
+    return refused('This change holds something that looks like a key, a token or a password. A change to the setup never carries one: name an environment variable in the settings instead, and leave the value to the owner.')
+  const plan = planOne(a, input)
+  if (!plan.ok) return plan
+  if (holdsSecret({ before: plan.change.before, edits: plan.change.edits, fileBefore: plan.change.fileBefore }, a.config))
+    return refused('The value this would replace looks like a key, a token or a password, so it cannot be kept in the change log. The owner can change it by hand.')
+  return plan
+}
+
+function planOne(a: Assistant, input: ProposalInput): Planned {
   const { paths } = a
   const config = a.reload()
   switch (input.kind) {
@@ -488,12 +522,147 @@ export function fromOutside(a: Assistant, input: ProposalInput, change: Change):
   }
 }
 
+// --- what loosens the rules -----------------------------------------------------------------------------
+// With settings.tuning.apply "auto", a change from a clean turn is made at once. The changes
+// below still wait for the owner's tap unless settings.tuning.applyLoosening is "auto" too:
+// rules the owner wrote (an allow rule added, an ask, deny or outside rule taken away, the
+// rules set to trusted), the spending limits raised or taken away, and a preset added that
+// does either or reaches into how the assistant is run. docs/tuning.md argues why.
+
+/** The limits that are money or tokens. 0 means "no limit" for each of them. */
+const SPENDING = new Set(['dailyCost', 'monthlyCost', 'dailyTokens', 'monthlyTokens'])
+
+/** Whether a spending limit moves towards more spending. Undefined: it does not. */
+function spendingLooser(before: unknown, after: unknown): string | undefined {
+  if (num(before) === 0 || before === undefined) return undefined
+  if (num(after) === 0 || after === undefined) return 'it takes a spending limit away'
+  return num(after) > num(before) ? 'it raises a spending limit' : undefined
+}
+
+const listOf = (policy: Record<string, unknown>, key: string) => (Array.isArray(policy[key]) ? (policy[key] as unknown[]).map(String) : [])
+
+/**
+ * Whether going from one (partial) policy to another loosens the rules, and how. A value code
+ * cannot judge (one it does not know, or one taken away so the one below applies) counts as
+ * loosening: when in doubt, the owner decides.
+ */
+export function policyLooser(before: Record<string, unknown>, after: Record<string, unknown>): string | undefined {
+  for (const key of ['allow', 'learned']) if (listOf(after, key).some((r) => !listOf(before, key).includes(r))) return `it adds a rule to "${key}"`
+  for (const key of ['alwaysAsk', 'deny', 'outside']) if (listOf(before, key).some((r) => !listOf(after, key).includes(r))) return `it removes a rule from "${key}"`
+  const lists = new Set<string>(RULE_LISTS)
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (lists.has(key) || key === '$schema' || same(before[key], after[key])) continue
+    const was = before[key]
+    const is = after[key]
+    if (key === 'mode') {
+      if (is === 'careful') continue
+      return 'it sets the rules to "trusted"'
+    }
+    if (key === 'taintedMemory') {
+      const order = ['allow', 'ask', 'deny']
+      if (is !== undefined && order.indexOf(String(is)) > order.indexOf(String(was ?? 'ask'))) continue
+      return 'it lets outside content reach memory more easily'
+    }
+    if (key === 'promoteAfter') {
+      if (is !== undefined && num(is) > num(was)) continue
+      return 'it offers "always allow" sooner'
+    }
+    if (key === 'afterOutside') {
+      if (is === 'ask') continue
+      return 'it switches off the outside-text guard'
+    }
+    return `it changes the rules' "${key}", which code cannot judge`
+  }
+  return undefined
+}
+
+/** Whether a partial config.json (a preset's) raises a spending limit over the settings in force, or reaches into how the assistant is run. */
+export function configLooser(config: Config, partial: Record<string, unknown>): string | undefined {
+  for (const [key, value] of leaves([], partial)) {
+    if (!key.length) continue
+    if (key[0] === 'limits' && key.length === 2 && SPENDING.has(key[1]!)) {
+      const why = spendingLooser(inForce(config, key), value)
+      if (why) return why
+    } else if (key[0] !== 'routines' && key[0] !== 'presets' && offLimits(key)) return `it sets "${key.join('.')}", which only the owner decides`
+  }
+  return undefined
+}
+
+/**
+ * Why this change waits for the owner's tap even when changes are made at once, or undefined
+ * when it may be made at once. Only the rules, the spending limits and the presets can loosen.
+ */
+export function loosens(a: Assistant, change: Change): string | undefined {
+  switch (change.kind) {
+    case 'rule':
+      if (change.rule) {
+        const { list, add, rule } = change.rule
+        return policyLooser({ [list]: add ? [] : [rule] }, { [list]: add ? [rule] : [] })
+      }
+      return policyLooser({ [change.path!]: change.before }, { [change.path!]: change.after })
+    case 'setting':
+      for (const e of change.edits ?? []) {
+        if (e.key[0] === 'limits' && e.key.length === 2 && SPENDING.has(e.key[1]!)) {
+          const why = spendingLooser(inForce(a.config, e.key), e.hadAfter ? e.fileAfter : undefined)
+          if (why) return why
+        }
+        // A whole limits section: each spending limit in it.
+        if (e.key.length === 1 && e.key[0] === 'limits' && isObject(e.fileAfter))
+          for (const name of SPENDING) {
+            const why = name in e.fileAfter ? spendingLooser(inForce(a.config, ['limits', name]), e.fileAfter[name]) : undefined
+            if (why) return why
+          }
+      }
+      return undefined
+    case 'presets': {
+      const before = new Set((change.before as string[]) ?? [])
+      for (const name of (change.after as string[]) ?? []) {
+        if (before.has(name)) continue
+        for (const preset of resolvePresets(a.paths.root, [name]).stack) {
+          const why = policyLooser({}, preset.policy) ?? configLooser(a.config, preset.config)
+          if (why) return `the preset "${preset.name}" ${why.replace(/^it /, '')}`
+        }
+      }
+      return undefined
+    }
+    default:
+      return undefined
+  }
+}
+
 // --- applying and undoing ----------------------------------------------------------------------------
+
+/** The folder of the home a "file" change lives in. */
+export function placeDir(paths: Paths, place: Place): string {
+  if (place === 'prompts') return paths.prompts
+  if (place === 'presets') return join(paths.root, 'presets')
+  if (place === 'skills') return join(paths.state, 'skills')
+  return paths.extensions
+}
+
+/** A change that holds a whole file (a prompt, or a file of the self part), and where that file is. */
+export function wholeFile(paths: Paths, change: Change): string | undefined {
+  if (change.kind === 'prompt') return join(paths.prompts, change.path!)
+  if (change.kind === 'file' && change.place && (PLACES as readonly string[]).includes(change.place)) {
+    // The path was checked when the change was made (src/self/files.ts); a stored one that climbs out is refused all the same.
+    const rel = String(change.path ?? '')
+    if (!rel || rel.split('/').some((p) => !p || p === '.' || p === '..') || rel.startsWith('/')) return undefined
+    return join(placeDir(paths, change.place), ...rel.split('/'))
+  }
+  return undefined
+}
 
 /** Write a planned change to the home. Returns the problems when the file's own check refused it; nothing was written then. */
 export function writeChange(paths: Paths, change: Change): string[] {
-  if (change.kind === 'prompt') {
-    writeAtomic(join(paths.prompts, change.path!), String(change.fileAfter))
+  if (change.kind === 'code') return ['A change to the code is undone through git, not written as a file.']
+  if (change.kind === 'prompt' || change.kind === 'file') {
+    const file = wholeFile(paths, change)
+    if (!file) return [`${change.file} is not a place a change can write.`]
+    if (!change.hadAfter) rmSync(file, { force: true })
+    else {
+      mkdirSync(dirname(file), { recursive: true })
+      writeAtomic(file, String(change.fileAfter))
+    }
     return []
   }
   if (change.file === 'policy.json')
@@ -511,10 +680,11 @@ export function writeChange(paths: Paths, change: Change): string[] {
 
 /** Where a change stands now: still as it left things, or the first place that moved on (`at`) and the value there now. */
 export function stillAsLeft(paths: Paths, change: Change): { still: boolean; now?: unknown; at?: Edit } {
-  if (change.kind === 'prompt') {
-    const own = join(paths.prompts, change.path!)
-    const now = existsSync(own) ? readFileSync(own, 'utf8') : undefined
-    return { still: change.hadAfter ? now === change.fileAfter : now === undefined, now }
+  if (change.kind === 'code') return { still: true }
+  if (change.kind === 'prompt' || change.kind === 'file') {
+    const own = wholeFile(paths, change)
+    const now = own && existsSync(own) ? readFileSync(own, 'utf8') : undefined
+    return { still: !!own && (change.hadAfter ? now === change.fileAfter : now === undefined), now }
   }
   const file = readFile(change.file === 'policy.json' ? paths.policy : paths.config)
   if (change.rule) {
@@ -535,19 +705,14 @@ export function inverse(change: Change): Change {
     before: change.after,
     after: change.before,
     ...(change.edits ? { edits: change.edits.map((e) => ({ key: e.key, had: e.hadAfter, fileBefore: e.fileAfter, hadAfter: e.had, fileAfter: e.fileBefore })) } : {}),
-    ...(change.kind === 'prompt' ? { had: change.hadAfter, fileBefore: change.fileAfter, hadAfter: change.had, fileAfter: change.fileBefore } : {}),
+    ...(change.kind === 'prompt' || change.kind === 'file' ? { had: change.hadAfter, fileBefore: change.fileAfter, hadAfter: change.had, fileAfter: change.fileBefore } : {}),
     ...(change.rule ? { rule: { ...change.rule, add: !change.rule.add } } : {}),
   }
 }
 
-/** Undo for a prompt the home did not have before: its own copy goes, and the one below it applies again. */
+/** Undo: the change the other way round. For a prompt the home did not have before, its own copy goes, and the one below it applies again. */
 export function writeInverse(paths: Paths, change: Change): string[] {
-  const back = inverse(change)
-  if (back.kind === 'prompt' && !back.hadAfter) {
-    rmSync(join(paths.prompts, back.path!), { force: true })
-    return []
-  }
-  return writeChange(paths, back)
+  return writeChange(paths, inverse(change))
 }
 
 // --- showing a change ----------------------------------------------------------------------------------
@@ -579,8 +744,10 @@ export function lineDiff(before: string, after: string, context = 2): string {
 
 /** The exact before and after, as the owner reads them on a card. */
 export function describeChange(change: Change, paths: Paths): string {
-  const head = change.path && change.kind !== 'prompt' ? `${change.file}, ${change.path}` : change.file
+  const head = change.path && change.kind !== 'prompt' && change.kind !== 'file' && change.kind !== 'code' ? `${change.file}, ${change.path}` : change.file
   if (change.kind === 'prompt') return `${head}\n${lineDiff(String(change.before ?? ''), String(change.after ?? ''))}`
+  if (change.kind === 'file') return `${head}${change.hadAfter ? (change.had ? '' : ' (new)') : ' (removed)'}\n${lineDiff(String(change.fileBefore ?? ''), String(change.fileAfter ?? ''))}`
+  if (change.kind === 'code' && change.code) return `${change.code.branch}, merged as ${change.code.merge.slice(0, 7)}\n${change.code.files.join('\n')}`
   if (change.rule) return `${head}\n${change.rule.add ? '+' : '-'} ${change.rule.rule}`
   const side = (mark: string, value: unknown) =>
     (isObject(value) ? JSON.stringify(value, null, 2) : shown(value, paths))

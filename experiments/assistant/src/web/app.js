@@ -12,6 +12,7 @@ import { $, button, copyText, h, icon, put, segmented } from './dom.js'
 import { clock, cronText, duration, plural } from './format.js'
 import { modes, onNow, switchMode, untilText } from './modes.js'
 import { closePalette, openPalette } from './palette.js'
+import { levelOf } from './power.js'
 import * as S from './schema.js'
 import { api, boot, has, now, on, state } from './state.js'
 import { act, go, panel, route, toast } from './ui.js'
@@ -26,6 +27,7 @@ import work from './view-work.js'
 import yours, { morePlaces } from './view-yours.js'
 import { TERMS, explain } from './words.js'
 import { promptSource } from './yours.js'
+import { power } from './yours-power.js'
 
 const VIEWS = [nowView, ready, chat, work, memory, yours, settings, usage, exam]
 /** On a phone the first four get a tab; the rest are behind "More". */
@@ -151,10 +153,10 @@ function drawTop() {
   const cards = snap?.cards.length ?? 0
   const marks = flags(snap)
   const modesNow = onNow()
-  const signature = JSON.stringify([cards, current, snap?.name, marks.map((f) => f.text), modesNow.map((m) => [m.name, m.until, m.description])])
+  const signature = JSON.stringify([cards, current, snap?.name, marks.map((f) => f.text), modesNow.map((m) => [m.name, m.until, m.description]), power.level])
   if (tools.dataset.sig === signature) return
   tools.dataset.sig = signature
-  put(tools, modesNow.map(modePill), marks.map((f) => h('button', { type: 'button', class: `pill pill-${f.kind} flag-pill`, title: f.title, onclick: toBanners }, f.text)), cards && current !== 'now' ? h('button', { type: 'button', class: 'pill pill-warn need-pill', onclick: () => go('now') }, `${cards} ${cards === 1 ? 'needs' : 'need'} you`) : null, h('button', { type: 'button', class: 'pill pill-quiet jump-pill', onclick: palette, title: 'Jump to anything (Ctrl or Cmd + K)' }, icon('search', 15), h('span', {}, 'Jump to'), h('kbd', {}, navigator.platform?.startsWith('Mac') ? '⌘K' : 'Ctrl K')))
+  put(tools, powerPill(), modesNow.map(modePill), marks.map((f) => h('button', { type: 'button', class: `pill pill-${f.kind} flag-pill`, title: f.title, onclick: toBanners }, f.text)), cards && current !== 'now' ? h('button', { type: 'button', class: 'pill pill-warn need-pill', onclick: () => go('now') }, `${cards} ${cards === 1 ? 'needs' : 'need'} you`) : null, h('button', { type: 'button', class: 'pill pill-quiet jump-pill', onclick: palette, title: 'Jump to anything (Ctrl or Cmd + K)' }, icon('search', 15), h('span', {}, 'Jump to'), h('kbd', {}, navigator.platform?.startsWith('Mac') ? '⌘K' : 'Ctrl K')))
 }
 
 /**
@@ -174,6 +176,16 @@ function modePill(mode) {
     h('button', { type: 'button', class: 'pill-mode-name', onclick: () => go('yours', 'modes', mode.name) }, icon('bolt', 14), h('span', {}, mode.name), until && h('span', { class: 'pill-mode-until' }, `until ${until}`)),
     h('button', { type: 'button', class: 'pill-mode-off', 'aria-label': `Switch ${mode.name} off`, title: `Switch ${mode.name} off`, onclick: off }, icon('close', 13)),
   )
+}
+
+/**
+ * Which assistant this is, when it is not the full-power one a new home has: the outside-text
+ * guard is off, or the rules are careful or locked down. Small, on every view; a tap opens Power.
+ */
+function powerPill() {
+  if (!power.level || power.level === 'full') return null
+  const level = levelOf(power.level)
+  return h('button', { type: 'button', class: `pill ${power.level === 'open' ? 'pill-danger' : 'pill-info'} power-pill`, title: level.says, onclick: () => go('yours', 'power') }, icon(power.level === 'open' ? 'warn' : 'shield', 14), h('span', {}, level.short))
 }
 
 function drawTitle() {
@@ -313,6 +325,7 @@ on('online', (value) => {
 on('ready', show)
 on('config', drawNav)
 on('modes', drawTop)
+on('power', drawTop)
 on('message', (m) => {
   if (m.role !== 'user' && document.hidden) unseen++
   drawTitle()

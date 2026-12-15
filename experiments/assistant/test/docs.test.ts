@@ -67,6 +67,9 @@ test('the generated half of docs/map.md is current, and the page still has its h
     // What makes it a different assistant per person.
     '`presets`', 'presets/<name>/', '`extends`', 'household add <name> --preset', 'mode <name> 2h', 'modes.<name>', 'modes.<name>.when', 'settings.style.length', 'settings.style.channels.<channel>',
     'prompts/style.md', 'words.json', 'words set <key>', 'preset diff', 'preset save',
+    // How much it does by itself, and its hands.
+    'setup --power', 'preset add careful', 'afterOutside', 'rules guard off', 'settings.agents.<name>', 'settings.browser.enabled', 'settings.secrets.<name>', 'settings.self.files',
+    'settings.self.code', 'settings.tuning.apply', 'settings.mail.host', 'settings.prepared.act',
   ])
     assert.ok(hand.includes(place), `docs/map.md no longer says where to change: ${place}`)
 })
@@ -162,4 +165,10 @@ test('the guide to making it yours goes through every layer, says what wins, and
   const readme = read('README.md')
   const first = readme.slice(0, readme.indexOf('## What it needs'))
   for (const typed of ['setup --preset', 'preset list', 'mode focus 2h', 'docs/personalising.md']) assert.ok(first.includes(typed), `the README's first screen does not show ${typed}`)
+  // And, before anything else, that it acts without asking, the one guard, and how to have it ask.
+  const opening = readme.slice(0, readme.indexOf('**It becomes a different assistant'))
+  for (const said of ['without asking', 'outside-text guard', 'preset add careful', 'docs/security.md']) assert.ok(opening.includes(said), `the README's opening does not say ${said}`)
+  // The power choice is the guide's first step.
+  assert.ok(guide.indexOf('## 1. Choose how much it may do by itself') > 0, 'docs/personalising.md does not start with the power choice')
+  assert.ok(read(join('docs', 'README.md')).indexOf('security.md') < read(join('docs', 'README.md')).indexOf('presets.md'), 'docs/README.md does not list how much it may do before the presets')
 })

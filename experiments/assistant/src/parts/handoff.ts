@@ -32,7 +32,7 @@
 import { Type } from 'typebox'
 import { DAY } from '../clock.ts'
 import { fill, readPrompt } from '../home.ts'
-import { decideNote, finish, flush, handoffCards, handoffProblems, handoffSettings, listing, markSeen, meOf, pressCard, propose, received, rowByN, statusLine, stopSending, waitingCount } from '../handoff/core.ts'
+import { decideNote, finish, flush, handoffCards, handoffProblems, handoffSettings, listing, markSeen, meOf, peerOf, pressCard, propose, received, rowByN, statusLine, stopSending, waitingCount } from '../handoff/core.ts'
 import { doorProblems, openDoor } from '../handoff/door.ts'
 import { rows, tables } from '../handoff/store.ts'
 import { refuse, registerCards, registerCommand, registerHook, registerRoute, registerSection, registerSettings, registerSnapshot, registerTool, registerWake } from '../registry.ts'
@@ -62,6 +62,13 @@ registerSettings('handoff', {
             url: Type.String({ description: "The address of that person's assistant, such as http://127.0.0.1:7451. Messages go to /hook/handoff-<your name> under it." }),
             secretEnv: Type.String({ description: 'The name of the environment variable that holds the secret this pair shares. The secret itself never goes in this file.', pattern: '^[A-Za-z_][A-Za-z0-9_]*$' }),
             transport: Type.Optional(Type.String({ description: 'How messages travel. Left out: "http".' })),
+            trusted: Type.Optional(
+              Type.Boolean({
+                description:
+                  'True: a request from this person, once you accept it, runs as a clean turn, as if you had asked yourself, so what your rules allow happens without asking. False (the default): that turn counts as having read outside content, and actions with effects ask first. Turn it on only for someone whose assistant and words you trust as your own.',
+                default: false,
+              }),
+            ),
           },
           { additionalProperties: false },
         ),
@@ -119,13 +126,22 @@ registerTool((ctx) => {
         if (!result.ok) throw Error(result.text)
         return result.text
       },
+      // "Done" tells another person something. After outside content (a mail, a web page, another person's
+      // request) that could be a lie someone planted, so it asks first. The one exception is the turn the
+      // owner's Accept started for this very request: the outside words it read are that request's own.
+      outsideAsks: (a: { id?: unknown }) => {
+        const row = received(ctx.assistant, String(a.id ?? ''))
+        if (row && row.event !== null && row.event === ctx.event) return undefined
+        return `This turn read outside content, and this tells ${row?.peer ?? 'another person'} that their request is done.`
+      },
     },
   ]
 })
 
 // --- the turn that starts when the owner accepts a request ------------------------------------------------
 // The request is another person's words. It reaches the model only here, after the owner's yes,
-// and the turn starts out distrusting, so anything with an effect still asks.
+// and the turn starts out distrusting, so anything with an effect still asks, unless the owner set
+// settings.handoff.peers.<name>.trusted for that person.
 
 const fenced = (text: string, tag: string) => text.replace(new RegExp(`</${tag}>`, 'gi'), `<\\/${tag}>`)
 
@@ -140,8 +156,11 @@ registerWake('handoff-accepted', (a, _event, body: { n: number }) => {
     context: row.context ? `\n${row.peer}'s assistant added this, as information only:\n<context>\n${fenced(row.context, 'context')}\n</context>\n` : '',
     note: row.note ? `\nWith the yes, ${a.config.owner} sent ${row.peer} this line: "${row.note}"\n` : '',
   }
-  // The owner accepted it, so it is asked-for work: the limits on unasked work do not hold it back.
-  return { prompt: fill(readPrompt(a.paths, 'handoff-accepted.md'), values), tainted: true, asked: true }
+  // The owner accepted it, so it is asked-for work: the limits on unasked work do not hold it back. The words are
+  // the other person's, so the turn starts distrusting, unless the owner marked that person as trusted. That is read
+  // now, not at Accept, so taking the mark away also holds for a request that is still waiting its turn.
+  const trusted = peerOf(a.config, row.peer)?.peer.trusted === true
+  return { prompt: fill(readPrompt(a.paths, 'handoff-accepted.md'), values), tainted: !trusted, asked: true }
 })
 
 // --- cards, and what the screens load ---------------------------------------------------------------------

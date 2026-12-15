@@ -655,12 +655,13 @@ test('an mcp source is held to the rules: a tool they deny, or one that always a
   const source = (tool: string, name = 'chat') => ({ kind: 'mcp', server: name, tool, everyMinutes: 5 })
   const paths = makeHome(
     settings({ list: source('message_list'), send: source('send_message'), denied: source('issue_list', 'tracker') }, { mcp: { chat: { url: server.url }, tracker: { url: server.url } } }),
-    { deny: ['mcp__tracker__*'] },
+    // The careful rules, which say anything named "send" always needs a yes. This test is about the wall, so it names them.
+    { mode: 'careful', alwaysAsk: ['mcp__*__send*'], deny: ['mcp__tracker__*'] },
   )
   const w = world(() => 'ok', { paths })
   // A tool no rule mentions is called: writing the source into the settings was the owner's yes.
   assert.equal((await checkSource(w.assistant, 'list')).ok, true)
-  // The default rules say anything named "send" always needs a yes. A source cannot ask, so it does not call.
+  // Those rules say anything named "send" always needs a yes. A source cannot ask, so it does not call.
   assert.match((await checkSource(w.assistant, 'send')).error!, /the rules say mcp__chat__send_message always needs your yes, and a source has nobody to ask/)
   assert.match((await checkSource(w.assistant, 'denied')).error!, /the rules deny mcp__tracker__issue_list/)
   assert.deepEqual(server.seen.filter((s) => s.rpc === 'tools/call').map((s) => s.params.name), ['message_list'])

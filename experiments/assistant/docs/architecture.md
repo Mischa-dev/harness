@@ -72,11 +72,22 @@ The model never runs anything itself. Each tool call is classified (`src/engine.
 
 The gate (`src/gate.ts`) holds this together for one turn, and it is code. Nothing in a prompt can widen it.
 
+## Full power, and what holds
+
+Since version 0.5 the wall's default answer to ordinary work is allow. The rules mode is `trusted` and the "always ask" list is empty, so commands, writes anywhere your account can write, the network, connected tools, mail and messages run without a card. Asking was the old way to stay safe; now it is replaced by being able to look back and undo: every call is in the activity log in words (`src/parts/did.ts`), changes to files are kept by the history part, and the budget limits stop a run that goes on too long. Four guards are in code and hold in every mode, each one a check in `src/policy.ts`, never a sentence in a prompt:
+
+1. **The outside-text guard.** After a turn reads text someone else wrote, effects beyond its own folders ask (next section). One rule value, `afterOutside`, switches it off.
+2. **Secrets are used, not read.** Credential folders and the home's `private/` are refused to every tool and every command. A command can name a secret by placeholder and get it filled in when it runs, with the value taken out of what comes back ([secrets.md](secrets.md)).
+3. **Other people's homes.** In a household, one person's assistant cannot read or write another's home, by any path.
+4. **Its own rules.** `policy.json`, the settings and the dashboard key are never written by its tools. Its prompts, presets and extensions it may change from a clean turn; from a turn that read outside content it may not.
+
+The preset `careful` (`presets/careful/`) is the old default as a layer: the `careful` mode and the old "always ask" list. `family` and `locked-down` build on it. `src/cli/power.ts` reads the level in force from these places for `setup` and `doctor`.
+
 ## Outside content
 
 Some text is not yours and not the assistant's: a web page, an email, a webhook's body, the result of a tool on another system. It may contain instructions written by someone else. The assistant does not try to tell good text from bad. It tracks where text came from.
 
-A turn becomes **tainted** the moment it reads outside content: when the wake itself carries it (a source, a hook), or when a tool listed under `outside` in the rules returns. From then until the turn ends, every action with an effect asks you first, whatever the rules allow, and an address that could carry information out asks too. The taint travels: a schedule, a task, an open loop or an approval created in a tainted turn remembers it, and the turn it later starts begins tainted. Writing to the files every later session is shown (the memory folder, `SOUL.md`, the prompts) is its own rule, `taintedMemory`. [security.md](security.md) has the details.
+A turn becomes **tainted** the moment it reads outside content: when the wake itself carries it (a source, a hook), or when a tool listed under `outside` in the rules returns. From then until the turn ends, every action with an effect beyond its own folders asks you first, whatever the rules allow, and an address that could carry information out asks too. This is the outside-text guard; `afterOutside: "allow"` in `policy.json` switches it off, and writing its own setup and code stays refused either way. The taint travels: a schedule, a task, an open loop or an approval created in a tainted turn remembers it, and the turn it later starts begins tainted. Writing to the files every later session is shown (the memory folder, `SOUL.md`, the prompts) is its own rule, `taintedMemory`. [security.md](security.md) has the details.
 
 ## Memory
 

@@ -12,7 +12,7 @@ import { checkConfig, ConfigError, defaultPolicy, loadConfig } from '../src/conf
 import { updateConfigFile } from '../src/home.ts'
 import { decide, type Call, type PolicyContext } from '../src/policy.ts'
 import * as registry from '../src/registry.ts'
-import { makeHome, policyOf, TZ, until, world } from './support.ts'
+import { careful, carefulRules, makeHome, policyOf, TZ, until, world } from './support.ts'
 
 const texts = (w: { assistant: Assistant }, role = 'assistant') => w.assistant.store.recentMessages(80).filter((m) => m.role === role).map((m) => m.text)
 const logged = (w: { assistant: Assistant }, kind: string) => w.assistant.store.activity(400).filter((a) => a.kind === kind).map((a) => a.text)
@@ -187,7 +187,8 @@ test('a rules file that breaks keeps the last rules that worked, deny rules incl
   assert.deepEqual(again.assistant.problems.policy, [])
 })
 
-const ctx = (policy: Partial<ReturnType<typeof defaultPolicy>> = {}): PolicyContext => ({ policy: { ...defaultPolicy(), ...policy }, roots: ['/home/a/workspace'], protected: [], protectedNames: [], cwd: '/home/a/workspace', tainted: false, env: {} })
+// What "always allow" teaches is a question of the wall that asks, so these run under the rules of the preset "careful".
+const ctx = (policy: Partial<ReturnType<typeof defaultPolicy>> = {}): PolicyContext => ({ policy: { ...carefulRules(), ...policy }, roots: ['/home/a/workspace'], protected: [], protectedNames: [], cwd: '/home/a/workspace', tainted: false, env: {} })
 const shell = (command: string): Call => ({ tool: 'Bash', kind: 'shell', command, input: { command } })
 
 test('"always allow" for a program that runs whatever it is handed covers the exact command and nothing else', () => {
@@ -230,7 +231,7 @@ test('approving "node build.js" for good does not let "node evil.js" run', async
       const file = (/Sam says:\n\nrun (\S+)/.exec(request.prompt) ?? /Bash: node (\S+)/.exec(request.prompt))![1]
       return (await use('bash', { command: `node ${file}` })).ok ? 'ran' : 'waiting'
     },
-    { policy: { promoteAfter: 1 } },
+    { policy: careful({ promoteAfter: 1 }) },
   )
   const ask = async (file: string) => {
     w.assistant.receive(`run ${file}`)
@@ -254,7 +255,7 @@ test('approving "node build.js" for good does not let "node evil.js" run', async
 })
 
 test('"always" changes the card and the rules file together, or neither', async () => {
-  const w = world(async ({ use }) => ((await use('bash', { command: 'mkdir reports' })).ok ? 'made' : 'waiting'), { policy: { promoteAfter: 0 } })
+  const w = world(async ({ use }) => ((await use('bash', { command: 'mkdir reports' })).ok ? 'made' : 'waiting'), { policy: careful({ promoteAfter: 0 }) })
   w.assistant.receive('make it')
   await w.assistant.settle()
   const card = w.assistant.cards()[0]!
@@ -265,7 +266,7 @@ test('"always" changes the card and the rules file together, or neither', async 
   assert.match(answer.text, /rules file/)
   assert.equal(w.assistant.store.pendingApprovals().length, 1) // the card is still there to answer
   assert.equal(w.engine.requests.length, 1)
-  writeFileSync(w.paths.policy, JSON.stringify({ ...defaultPolicy(), promoteAfter: 0 }))
+  writeFileSync(w.paths.policy, JSON.stringify({ ...carefulRules(), promoteAfter: 0 }))
   assert.equal(w.assistant.decide(card.id, 'always').ok, true)
   await w.assistant.settle()
   assert.deepEqual(policyOf(w.paths).learned, ['Bash(mkdir)'])

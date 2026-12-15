@@ -11,7 +11,9 @@
 // address with a password in it). So how a file was last seen is kept in memory only, never
 // in the database, and a value in a place that looks like a key, a secret or an address, or
 // in a section a proposal may never touch (tool servers, models, channels, sources), is not
-// recorded at all. Edits made while the assistant was not running are not recorded either.
+// recorded at all. Nor is a value whose text looks like a secret wherever it sits, such as a
+// token pasted into a rule (src/tuning/secrets.ts). Edits made while the assistant was not
+// running are not recorded either.
 
 import { existsSync, readFileSync } from 'node:fs'
 import type { Assistant } from '../assistant.ts'
@@ -19,6 +21,7 @@ import { registerWords, say } from '../words.ts'
 import type { Store } from '../store.ts'
 import { getIn, leaves, looksSecret, offLimits, same, type Change } from './changes.ts'
 import { tuningSettings } from './settings.ts'
+import { holdsSecret } from './secrets.ts'
 import { recordChange } from './store.ts'
 
 registerWords('tuning', {
@@ -85,6 +88,7 @@ export function watchOwnEdits(a: Assistant) {
       const was = getIn(before, key)
       const is = getIn(after, key)
       if ((was.had === is.had && same(was.value, is.value)) || !recordable(f.name, key)) continue
+      if (holdsSecret(key.join('.'), a.config) || holdsSecret(was.value, a.config) || holdsSecret(is.value, a.config)) continue
       if (recorded++ >= MOST) break
       const change: Change = { kind: f.kind, file: f.name, path: key.join('.'), before: was.value, after: is.value, edits: [{ key, had: was.had, fileBefore: was.value, hadAfter: is.had, fileAfter: is.value }] }
       recordChange(a.store, a.clock.now(), say(a.paths, 'tuning.edit-title', { what: key.join('.') }), 'you', change)

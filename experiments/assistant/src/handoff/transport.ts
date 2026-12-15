@@ -28,8 +28,12 @@ export type SendContext = {
   timeoutMs: number
   signal: AbortSignal
 }
-/** `retry: false` means the other side understood and refused, so sending it again cannot help. `why` is shown to the owner. */
-export type SendResult = { ok: true } | { ok: false; retry: boolean; why: string }
+/**
+ * `retry: false` means the other side understood and refused, so sending it again cannot help. `why` is shown to the owner.
+ * `reached: true` means the other assistant answered and did not take it (it is full, or the secrets differ), so the
+ * owner is told `why` at once instead of "could not be reached".
+ */
+export type SendResult = { ok: true } | { ok: false; retry: boolean; why: string; reached?: boolean }
 export type HandoffTransport = (ctx: SendContext) => Promise<SendResult>
 
 const transports = new Map<string, HandoffTransport>()
@@ -67,10 +71,10 @@ registerHandoffTransport('http', async ({ peer, from, body, now, timeoutMs, sign
     })
     await response.arrayBuffer().catch(() => undefined)
     if (response.ok) return { ok: true }
-    if ([400, 409, 413, 422].includes(response.status)) return { ok: false, retry: false, why: `${peer.name}'s assistant refused it as too long or not in a form it reads (${response.status})` }
-    if (response.status === 401 || response.status === 403) return { ok: false, retry: true, why: `${peer.name}'s assistant did not let it in. Both sides need the same secret, each other's names in their settings, and clocks that agree` }
-    if (response.status === 429) return { ok: false, retry: true, why: `${peer.name} has too many requests waiting for an answer` }
-    return { ok: false, retry: true, why: `${peer.name}'s assistant answered ${response.status}` }
+    if ([400, 409, 413, 422].includes(response.status)) return { ok: false, retry: false, reached: true, why: `${peer.name}'s assistant refused it as too long or not in a form it reads (${response.status})` }
+    if (response.status === 401 || response.status === 403) return { ok: false, retry: true, reached: true, why: `${peer.name}'s assistant did not let it in. Both sides need the same secret, each other's names in their settings, and clocks that agree` }
+    if (response.status === 429) return { ok: false, retry: true, reached: true, why: `${peer.name} has too many requests waiting for an answer` }
+    return { ok: false, retry: true, reached: true, why: `${peer.name}'s assistant answered ${response.status}` }
   } catch {
     return { ok: false, retry: true, why: `${peer.name}'s assistant did not answer` }
   }

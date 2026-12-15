@@ -8,7 +8,7 @@ import type { Assistant } from '../src/assistant.ts'
 import { fromZoned, HOUR, MINUTE } from '../src/clock.ts'
 import { checkConfig } from '../src/config.ts'
 import type { MessageRow } from '../src/store.ts'
-import { TZ, until, world } from './support.ts'
+import { careful, TZ, until, world } from './support.ts'
 
 const off = (...names: string[]) => Object.fromEntries(names.map((name) => [name, { enabled: false }]))
 const noRoutines = off('heartbeat', 'morning', 'sweep', 'reflection', 'improve') as never
@@ -34,7 +34,7 @@ test('limits.noesInARow: the turn stops asking after that many noes', async () =
       for (const name of ['a', 'b']) seen.push((await use('bash', { command: `rm ${name}.txt` })).text)
       return 'Stopped.'
     },
-    { config: { limits: { approvalWaitSeconds: 5, noesInARow: 1 } } },
+    { config: { limits: { approvalWaitSeconds: 5, noesInARow: 1 } }, policy: careful() },
   )
   w.assistant.receive('clean up')
   await until(() => w.assistant.cards()[0]?.id === 1, 'the first card')

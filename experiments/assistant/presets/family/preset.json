@@ -1,5 +1,6 @@
 {
   "description": "For someone who is not technical. Plain words and short messages, no shell or programming tools, and everything that does something asks first. Reminders and a simple morning message.",
+  "extends": ["careful"],
   "config": {
     "initiative": 2,
     "routines": {

@@ -14,7 +14,7 @@ import { makeHome, until, world, type Settings } from './support.ts'
 
 /** A home with the research lane, and the prompt files it names. */
 function researchHome() {
-  const paths = makeHome(RESEARCH)
+  const paths = makeHome({ initiative: 2, ...RESEARCH })
   writeFileSync(join(paths.prompts, 'research-system.md'), 'RESEARCH SYSTEM for {{owner}}.\n\n{{initiative}}')
   writeFileSync(join(paths.prompts, 'dig.md'), 'Dig into one open question.')
   return paths
@@ -54,7 +54,7 @@ test('a lane the owner adds runs a routine with its own tools, sections, initiat
   // Only the tools it names, and not the one its initiative level does without.
   assert.deepEqual(request.tools.map((t) => t.name).sort(), ['loop_open', 'notify'])
   assert.equal(w.assistant.turnMinutes('research'), 7)
-  assert.equal(w.assistant.turnMinutes('chat'), 30)
+  assert.equal(w.assistant.turnMinutes('chat'), 60) // limits.turnMinutes, the default
   assert.ok(w.assistant.snapshot().lanes.research)
 
   // The chat lane is untouched by any of it.

@@ -44,8 +44,10 @@ const script: Script = async ({ use, request }) => {
   }
   return 'A plain answer in the chat.'
 }
+/** Careful rules, so "push it" brings an approval card: these tests are about how a channel shows a card, not about which rules ask. */
+const careful = { mode: 'careful', alwaysAsk: ['Bash(git push*)'] } as const
 async function connect(make: () => Channel, options: { config?: Settings; at?: number } = {}): Promise<World & { job(title: string): Promise<void> }> {
-  const w = world(script, options)
+  const w = world(script, { ...options, policy: { ...careful, alwaysAsk: [...careful.alwaysAsk] } })
   const channel = make()
   w.assistant.addChannel(channel)
   await channel.start?.(w.assistant)

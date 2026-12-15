@@ -55,9 +55,10 @@ export function overBudget(a: Assistant): string | undefined {
 /** One more model call today, of any kind. */
 export const countTurn = (a: Assistant) => bump(a, `turns:${today(a)}`)
 
-/** Whether today's allowance of unasked turns still has room once the events of this kind already waiting are counted. */
-export function roomAtTheDoor(a: Assistant, kind: string): boolean {
-  const waiting = a.store.get<{ n: number }>("SELECT COUNT(*) n FROM events WHERE kind=? AND status='queued' AND held IS NULL", kind)?.n ?? 0
+/** Whether today's allowance of unasked turns still has room once the events already waiting outside the chat are counted. */
+export function roomAtTheDoor(a: Assistant): boolean {
+  // Every unasked event already waiting counts, whatever its kind: a burst of routines must not leave room for a flood of hooks.
+  const waiting = a.store.get<{ n: number }>("SELECT COUNT(*) n FROM events WHERE kind<>'chat' AND status='queued' AND held IS NULL")?.n ?? 0
   return count(a, `unasked:${today(a)}`) + waiting < a.config.limits.unaskedTurnsPerDay
 }
 

@@ -1,25 +1,63 @@
 {
-  "description": "Acts first and reports after, wherever the rules allow. More unasked work a day, short reports of what it did.",
+  "description": "The most capable character. Acts first and reports after: more unasked work a day, more workers side by side, prepared work carried out, changes to its own setup applied, and a daily report of everything it did.",
   "config": {
     "initiative": 4,
     "lanes": {
-      "background": { "concurrency": 2 },
-      "worker": { "concurrency": 3 }
+      "background": {
+        "concurrency": 2
+      },
+      "worker": {
+        "concurrency": 4
+      }
     },
     "routines": {
-      "heartbeat": { "everyMinutes": 15 },
-      "sweep": { "cron": "0 10,14,18 * * *" },
-      "report": { "prompt": "report.md", "cron": "30 18 * * *", "minInitiative": 3 }
+      "heartbeat": {
+        "everyMinutes": 15
+      },
+      "sweep": {
+        "cron": "0 10,14,18 * * *"
+      },
+      "report": {
+        "prompt": "report.md",
+        "cron": "30 18 * * *",
+        "minInitiative": 3
+      }
     },
     "limits": {
-      "unaskedTurnsPerDay": 120,
-      "notifyPerDay": 10,
-      "approvalWaitSeconds": 30
+      "unaskedTurnsPerDay": 250,
+      "dailyTurns": 1000,
+      "approvalWaitSeconds": 30,
+      "dailyTokens": 15000000
     },
-    "pitches": { "maxOpen": 3 },
+    "pitches": {
+      "maxOpen": 3
+    },
     "settings": {
-      "prepared": { "notify": "digest" },
-      "style": { "length": "brief", "tone": "plain", "explain": "little" }
+      "prepared": {
+        "notify": "digest",
+        "act": "auto",
+        "autoKinds": [
+          "reply",
+          "document",
+          "action",
+          "note"
+        ]
+      },
+      "style": {
+        "length": "brief",
+        "tone": "plain",
+        "explain": "little"
+      },
+      "tuning": {
+        "apply": "auto"
+      },
+      "self": {
+        "files": "auto",
+        "code": "auto"
+      },
+      "agents": {
+        "parallel": 4
+      }
     }
   },
   "policy": {

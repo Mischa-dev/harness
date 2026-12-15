@@ -3,21 +3,37 @@
   "config": {
     "initiative": 2,
     "lanes": {
-      "worker": { "concurrency": 3 }
+      "worker": {
+        "concurrency": 3
+      }
     },
     "routines": {
-      "morning": { "enabled": false },
-      "sweep": { "cron": "0 14 * * 2,4" },
-      "reading": { "prompt": "reading-digest.md", "cron": "0 9 * * 6", "minInitiative": 2 }
+      "morning": {
+        "enabled": false
+      },
+      "sweep": {
+        "cron": "0 14 * * 2,4"
+      },
+      "reading": {
+        "prompt": "reading-digest.md",
+        "cron": "0 9 * * 6",
+        "minInitiative": 2
+      }
     },
     "limits": {
-      "turnMinutes": 45,
       "notifyPerDay": 5
     },
-    "search": { "provider": "duckduckgo", "maxResults": 10 },
-    "memory": { "recallMax": 8 },
+    "search": {
+      "provider": "duckduckgo",
+      "maxResults": 10
+    },
+    "memory": {
+      "recallMax": 8
+    },
     "settings": {
-      "web": { "maxChars": 40000 },
+      "web": {
+        "maxChars": 40000
+      },
       "style": {
         "length": "thorough",
         "tone": "plain",

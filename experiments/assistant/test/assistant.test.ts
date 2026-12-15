@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { Assistant } from '../src/assistant.ts'
 import { DAY, fromZoned, MINUTE } from '../src/clock.ts'
-import { MORNING, policyOf, TZ, until, world } from './support.ts'
+import { careful, MORNING, policyOf, TZ, until, world } from './support.ts'
 
 /** Entries that switch the named built-in routines off. */
 const off = (...names: string[]) => Object.fromEntries(names.map((name) => [name, { enabled: false }]))
@@ -23,7 +23,7 @@ test('a message gets an answer, in one running conversation', async () => {
   assert.match(w.prompts()[0]!, /first conversation/)
   assert.equal(w.engine.requests[0]!.session, undefined)
   assert.match(w.engine.requests[0]!.system, /You are Nyx, Sam's personal assistant/)
-  assert.match(w.engine.requests[0]!.system, /look for work worth doing and propose it/) // initiative 2
+  assert.match(w.engine.requests[0]!.system, /do the work you are sure Sam wants done/) // initiative 3, the default
 
   w.assistant.receive('and again')
   await w.assistant.settle()
@@ -50,7 +50,7 @@ test('an effect waits for a yes, and the yes is for that call only', async () =>
       outcomes.push((await use('bash', { command: 'npm install left-pad' })).ok ? 'ran' : 'refused')
       return 'done'
     },
-    { config: { limits: { approvalWaitSeconds: 5 } } },
+    { config: { limits: { approvalWaitSeconds: 5 } }, policy: careful() },
   )
   w.assistant.receive('install it')
   await until(() => w.assistant.cards().length === 1, 'the first card')
@@ -82,7 +82,7 @@ test('a yes that comes late wakes the assistant to run exactly that call', async
     seen.push(first.ok ? 'pushed early' : 'waiting')
     assert.match(first.text, /haven't answered yet/)
     return 'I need your yes to push.'
-  })
+  }, { policy: careful() })
   w.assistant.receive('push it')
   await w.assistant.settle()
   assert.deepEqual(seen, ['waiting'])
@@ -123,7 +123,7 @@ test('"always allow" is earned, written only by the owner, and then holds', asyn
       return (await use('bash', { command: `mkdir ${name}` })).ok ? 'made' : 'waiting'
     },
     {
-      policy: { promoteAfter: 2 },
+      policy: careful({ promoteAfter: 2 }),
     },
   )
   const ask = async (name: string) => {

@@ -6,16 +6,36 @@ This page goes through the layers in the order you meet them, from the biggest c
 
 | Step | What you change | Command | Details |
 |---|---|---|---|
-| 1 | Its whole character | `assistant setup --preset <name>` | [presets.md](presets.md) |
-| 2 | A small piece on top | `assistant preset add <name>` | [presets.md](presets.md) |
-| 3 | One setting | `assistant config set <path> <value>` | [configuration.md](configuration.md) |
-| 4 | How it talks | `assistant config set settings.style.<what> <value>` | [style.md](style.md) |
-| 5 | How it behaves for a while | `assistant mode focus 2h` | [modes.md](modes.md) |
-| 6 | Its words | the home's `prompts/` and `words.json` | [words.md](words.md) |
-| 7 | Changes it proposes | `/tune` in chat, a card, and Undo | [tuning.md](tuning.md) |
-| 8 | A preset of your own | `assistant preset save <name>` | [presets.md](presets.md) |
+| 1 | How much it may do by itself | `assistant setup --power <level>` | [security.md](security.md) |
+| 2 | Its whole character | `assistant setup --preset <name>` | [presets.md](presets.md) |
+| 3 | A small piece on top | `assistant preset add <name>` | [presets.md](presets.md) |
+| 4 | One setting | `assistant config set <path> <value>` | [configuration.md](configuration.md) |
+| 5 | How it talks | `assistant config set settings.style.<what> <value>` | [style.md](style.md) |
+| 6 | How it behaves for a while | `assistant mode focus 2h` | [modes.md](modes.md) |
+| 7 | Its words | the home's `prompts/` and `words.json` | [words.md](words.md) |
+| 8 | Changes it makes to itself | `/tune` and `/changes` in chat, and Undo | [tuning.md](tuning.md) |
+| 9 | A preset of your own | `assistant preset save <name>` | [presets.md](presets.md) |
 
-## 1. Choose a character
+## 1. Choose how much it may do by itself
+
+This is the first question `setup` asks, because it decides more than any other. There are four answers:
+
+| Level | What it means | How it is written |
+|---|---|---|
+| Full power (the default) | It runs commands, writes files, uses the network and your accounts, sends messages and mail, and changes its own setup, without asking. After it reads text someone else wrote (an email, a web page, a webhook), anything with an effect beyond its own folders asks, for the rest of that turn. | Nothing: this is what a fresh home does. |
+| Full power, no guard | The same, also after reading other people's text. Anyone who can put text in front of it (send you an email, write a web page it reads) could then steer it. Only for a machine and accounts with nothing to lose. | One rule value in `policy.json`: `"afterOutside": "allow"`, written by `assistant rules guard off`. |
+| Careful | It asks before every command with an effect, every write outside its own folders, every message it sends, every push and every delete, until you allow that kind of thing. This is how the assistant worked before version 0.5. | The preset `careful`. |
+| Locked down | Careful, and no network at all, outside text never reaches its memory, and approvals expire within the hour. | The preset `locked-down`. |
+
+```sh
+assistant setup --power careful          # or full, no-guard, locked-down; the rest of setup asks as usual
+assistant preset add careful             # the same, without setup
+assistant preset remove careful          # back to full power
+```
+
+`assistant doctor` says which level is in force on its first lines. Whatever the level, four things hold: credentials are used but never read, another person's home is never read, its own rules cannot be changed from a turn that read outside text, and everything it does is in the activity log. [security.md](security.md) argues each of them, and says what the guard does and does not catch.
+
+## 2. Choose a character
 
 A preset is a folder that reshapes the assistant: settings, rules, the words the model is told, a character (`SOUL.md`) and reworded sentences, in one. Choosing one is the biggest change you can make in one step, and the easiest to take back, because it never writes over anything of yours.
 
@@ -27,11 +47,11 @@ assistant preset show coach              # what one changes, in words
 assistant preset use coach               # make it the one in use
 ```
 
-These ship with it, as whole characters: `quiet`, `chief-of-staff`, `autopilot`, `builder`, `researcher`, `coach`, `family` and `locked-down`. "The plain one" is no preset at all: the defaults and what you set yourself. `setup` says in a few lines what the preset you chose changes, and `assistant doctor` says which presets are in force.
+These ship with it, as whole characters: `quiet`, `chief-of-staff`, `autopilot`, `builder`, `researcher`, `coach`, `family` and `locked-down`, and `careful`, which only changes how much it asks. "The plain one" is no preset at all: the defaults, full power, and what you set yourself. Every character keeps the power level you chose, except `family` and `locked-down`, which build on `careful`. `setup` says in a few lines what the preset you chose changes, and `assistant doctor` says which presets are in force.
 
 On the dashboard: **Make it yours**, the **Character** tab, which shows the presets side by side and, before you switch, exactly what would change.
 
-## 2. Stack small ones on top
+## 3. Stack small ones on top
 
 Some presets are small on purpose, made to lie over a character: `short-answers`, `thorough-answers`, `everyday-modes` (which brings the modes `focus`, `holiday` and `night`) and `lang-es` (the assistant in Spanish, and the worked example of a language). Name several and each lies over the one before:
 
@@ -52,7 +72,7 @@ That is one setting, `presets`, in `config.json`:
 
 A preset can build on another (`"extends"` in its `preset.json`); the one it builds on is put in first. A preset's rules are added to yours and never take one away: a preset cannot quietly drop a "never allowed" or an "always ask". `assistant preset use none` goes back to the plain one.
 
-## 3. Change single settings
+## 4. Change single settings
 
 Whatever you set yourself lies over every preset. So a preset is a starting point, never a cage: take `chief-of-staff` and still say that it should send fewer messages.
 
@@ -64,7 +84,7 @@ assistant preset diff                        # everything in which this home dif
 
 On the dashboard: **Settings**, and the **What is different** tab of Make it yours, which lists everything in which this assistant differs from a fresh one and says, for each, who decided it: you, a preset, a mode, `config.local.json` or the environment. [map.md](map.md) says where every setting lives.
 
-## 4. Tell it how to talk
+## 5. Tell it how to talk
 
 Style is how it writes to you: the language, how long, the tone, plain text or formatting, emoji, how much it explains. Each is a word you choose; what each word means is a block of text in `prompts/style.md` that you can change. A channel or a lane can have its own: plain short text in Telegram, terse reports from background work.
 
@@ -76,7 +96,7 @@ assistant config set settings.style.channels.telegram '{"format":"plain"}'
 
 On the dashboard: Make it yours, **How it talks**. Details in [style.md](style.md).
 
-## 5. Switch modes for a while
+## 6. Switch modes for a while
 
 A mode is a way of behaving that you switch on for a while and that goes away by itself: fewer messages while you focus, nothing unasked on holiday, a gentler manner at night. A mode is a set of settings and presets that lies over your own while it is on. It can also switch itself on by the clock.
 
@@ -104,7 +124,7 @@ In chat: `/mode focus 2h`, `/mode off`. On the dashboard: a mark in the top bar 
 
 Details in [modes.md](modes.md). This is not the rules mode (`careful` or `trusted`), which is `assistant rules mode`.
 
-## 6. Change its words
+## 7. Change its words
 
 There are two kinds of words, and each has its own place.
 
@@ -119,13 +139,13 @@ assistant words reset approvals.approved
 
 On the dashboard: Make it yours, **Words**. `assistant doctor` says when a line in `words.json` will not be used (a key nobody has, a `{{value}}` dropped). Details in [words.md](words.md).
 
-## 7. Let it propose changes
+## 8. Let it change itself
 
-The assistant can notice what you keep correcting (always "shorter", always declining one kind of idea) and propose a change to its own settings or words. A proposal is a card that says what it would change, before and after, and why. Nothing changes until you say yes, every change is kept in a log, and each can be undone.
+The assistant notices what you keep correcting (always "shorter", always declining one kind of idea) and changes its own settings, words, prompts, presets and skills to fit. From a turn that read no outside content a change is made at once, and you are told in one line with an **Undo** button. Three kinds still wait on a card for your yes: a change from a turn that read outside content, a change that loosens the rules or raises a spending limit, and every change if you set `settings.tuning.apply` to `"ask"` (the `careful` preset does). A change to its own code is made on a branch by a worker, tested, and offered for you to merge ([self.md](self.md)). Every change is kept in one log, and each can be undone.
 
-In chat: `/tune` asks you a few questions about how you want it to work and ends in changes you can apply, `/changes` lists what changed lately and by whom, and `/changes undo <number>` puts one back. On the dashboard: Make it yours, **Proposals**, with the log and its Undo buttons. A proposal that came from outside content is marked so. `settings.tuning.enabled` set to `false` stops all proposals. Details in [tuning.md](tuning.md).
+In chat: `/tune` asks you a few questions about how you want it to work and ends in changes, `/changes` lists what changed lately and by whom, and `/changes undo <number>` puts one back. On the dashboard: Make it yours, **Proposals**, with the log and its Undo buttons. `settings.tuning.enabled` set to `false` stops all of it for settings and words; `settings.self.files` and `settings.self.code` set to `"off"` stop it for files and code. Details in [tuning.md](tuning.md).
 
-## 8. Write your own preset
+## 9. Write your own preset
 
 When you have a setup you like, keep it as a preset: to share with someone, to switch back to, or to give another person in the household.
 

@@ -1,7 +1,14 @@
 // An operating-system sandbox for shell commands. The rules in policy.ts decide whether a
 // command may run; this part limits what a command can reach once it does run, so a mistake
 // or a trick the rules did not see still cannot read the owner's keys or write outside the
-// assistant's folders. docs/security.md is the owner's guide.
+// assistant's folders. docs/sandbox.md is the owner's guide.
+//
+// The three modes (config.sandbox.mode):
+//   "off"      the default, because the assistant works with full power: a command runs as the
+//              owner's own account and reaches what that account reaches. Nothing is wrong
+//              when it is off, and the status says so plainly.
+//   "auto"     inside a sandbox when this machine has one that works, directly when it has not
+//   "require"  only inside a sandbox; without one, every shell command is refused
 //
 // What a sandboxed command gets:
 //   - the whole system, read-only
@@ -9,8 +16,9 @@
 //   - an empty folder where each credential folder was (and config.sandbox.hide)
 //   - the network only when config.sandbox.network is true
 //
-// How it works: registerShellWrapper hands this part every command before it starts. It
-// returns a new command line that runs the original inside bubblewrap (Linux) or
+// How it works: registerShellWrapper hands this part every command before it starts. Secrets
+// named by placeholder are filled in first (src/parts/secrets.ts), so the filled command is
+// the one that goes inside. It returns a new command line that runs the original inside bubblewrap (Linux) or
 // sandbox-exec (macOS). The original is passed as one quoted argument to a shell and is
 // never pasted into the new command line as code.
 //
@@ -29,7 +37,7 @@ import { join, resolve, sep } from 'node:path'
 import { loadConfig, type Config } from '../config.ts'
 import type { Paths } from '../home.ts'
 import { CREDENTIAL_HOMES } from '../policy.ts'
-import { registerCli, registerCommand, registerHook, registerRoute, registerShellWrapper, type ShellSpawn } from '../registry.ts'
+import { registerCli, registerCommand, registerHook, registerRoute, registerShellWrapper, use, type ShellSpawn } from '../registry.ts'
 import type { Store } from '../store.ts'
 import { registerWords, say, wordList } from '../words.ts'
 
@@ -206,12 +214,15 @@ export type SandboxStatus = { mode: Config['sandbox']['mode']; available: boolea
 // What the owner is told about the sandbox, in "/sandbox" and on the dashboard. A words.json changes any of it.
 // What the machine check finds ("bubblewrap is not installed") names programs and stays as written.
 registerWords('sandbox', {
-  off: { text: 'The sandbox is switched off, so shell commands run directly. {{found}}', note: '{{found}} is what the check of this machine found.' },
+  off: 'The sandbox is off, which is the default: shell commands run directly, as your own account, and reach what it can reach.',
+  'off-can': { text: '{{found}} Set sandbox.mode to "auto" to run them inside it.', note: '{{found}} is what the check of this machine found.' },
+  'off-cannot': { text: 'To use one: {{found}}', note: '{{found}} is what the check of this machine found.' },
   inside: { text: 'Shell commands run inside {{program}}: they can write only to my own folders, cannot see credential folders, and {{network}} use the network.', note: '{{network}} is one of the two sentences below.' },
   'network-yes': 'can',
   'network-no': 'cannot',
   refused: '{{found}} Shell commands are refused until a sandbox works here or sandbox.mode is changed.',
   without: '{{found}} Shell commands run without a sandbox.',
+  'status-off': 'Sandbox: off.',
   status: { text: 'Sandbox: mode "{{mode}}", {{program}}, {{state}}.', note: '{{program}} is the program or the sentence "no program" below, {{state}} one of the two after it.' },
   'no-program': 'no sandbox program',
   working: 'working',
@@ -229,7 +240,7 @@ export function sandboxStatus(config: Config, deps: SandboxDeps = live, where?: 
   const { mode, network } = config.sandbox
   const found = detected(config, deps)
   const status = { mode, available: found.available, kind: found.kind }
-  if (mode === 'off') return { ...status, detail: sentence(where, 'off', { found: found.detail }) }
+  if (mode === 'off') return { ...status, detail: `${sentence(where, 'off')} ${sentence(where, found.available ? 'off-can' : 'off-cannot', { found: found.detail })}` }
   if (found.available) return { ...status, detail: sentence(where, 'inside', { program: found.kind === 'bwrap' ? 'bubblewrap' : 'sandbox-exec', network: sentence(where, network ? 'network-yes' : 'network-no') }) }
   if (mode === 'require') return { ...status, detail: sentence(where, 'refused', { found: found.detail }) }
   return { ...status, detail: sentence(where, 'without', { found: found.detail }) }
@@ -287,7 +298,9 @@ export function sandboxed(spawn: ShellSpawn, ctx: WrapContext, deps: SandboxDeps
   return { ...spawn, command: wrapCommand(found.kind, planFor(spawn, ctx, found.shell, deps), spawn.command) }
 }
 
-registerShellWrapper((spawn, ctx) => sandboxed(spawn, ctx))
+/** The secrets part's filling, when that part is loaded: it must come before the command is wrapped, or the placeholders would be inside a quoted argument. */
+type Fill = (spawn: ShellSpawn, ctx: { config: Config; paths: Paths }) => ShellSpawn
+registerShellWrapper((spawn, ctx) => sandboxed(use<Fill>('secrets.shell')?.(spawn, ctx) ?? spawn, ctx))
 
 // The wrapper is not handed the assistant, so remember where each running one keeps its activity log.
 registerHook('start', (assistant) => logTo(assistant.paths.root, assistant.store))
@@ -295,7 +308,9 @@ registerHook('stop', (assistant) => logTo(assistant.paths.root, undefined))
 
 // --- showing it ---------------------------------------------------------------------------------------
 
+// Off is a choice, not a fault: its first line says only that, and the detail says what turning it on would take.
 const statusText = (s: SandboxStatus, where: Paths | string) =>
+  s.mode === 'off' ? `${sentence(where, 'status-off')}\n${s.detail}` :
   `${sentence(where, 'status', { mode: s.mode, program: s.kind === 'none' ? sentence(where, 'no-program') : s.kind, state: sentence(where, s.available ? 'working' : 'not-available') })}\n${s.detail}`
 
 registerRoute('GET', '/api/sandbox', ({ assistant }) => sandboxStatus(assistant.config, live, assistant.paths))

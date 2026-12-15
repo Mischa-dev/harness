@@ -10,7 +10,7 @@ To look at it with made-up content and no model:
 node test/demo.ts 0
 ```
 
-It prints an address, and under it the home folder it made. Everything in the demo lives in that throwaway folder and the "model" is a script. The demo fills the optional parts (prepared drafts, handoffs, hooks, voice notes) through their own code, so the page shows what those parts really answer. Its home is already somebody's: two presets of its own in `presets/` (and one with a mistake in it, to show how that looks), three presets in use, a mode with a schedule and **focus** switched on for an hour and a half, a style, two reworded sentences, and proposals. Open the files in the home folder and change them while the page is open. Where a part this page draws is not loaded, the demo answers its routes with a stand-in built from the same files, and says so in its code.
+It prints an address, and under it the home folder it made. Everything in the demo lives in that throwaway folder and the "model" is a script. The demo home runs at full power, as a new home does, and the day before has a little of everything it does by itself: commands, a release pushed, file changes with their history, a mail sent, a coding agent run on a red build, changes to its own setup. Only the invoice that arrived in a watched folder waits for a yes, because that turn read a file someone else wrote. The demo fills the optional parts (prepared drafts, handoffs, hooks, voice notes) through their own code, so the page shows what those parts really answer. Its home is already somebody's: two presets of its own in `presets/` (and one with a mistake in it, to show how that looks), three presets in use, a mode with a schedule and **focus** switched on for an hour and a half, a style, two reworded sentences, and proposals. Open the files in the home folder and change them while the page is open. Where a part this page draws is not loaded, the demo answers its routes with a stand-in built from the same files, and says so in its code.
 
 ## The views
 
@@ -20,9 +20,17 @@ Words that mean something particular here (lane, profile, open loop, sweep, a ru
 
 ### Now
 
-What needs you, then what it is doing.
+What it did, what needs you, then what it is doing.
 
-- **Cards** come first. A card is one of four things:
+- **What it did** comes first, because it acts without asking and this is where that is seen and taken back. It is the account of what it did by itself since you last looked, grouped by piece of work (your message, a routine, a source that woke it), newest first:
+  - one line at the top sums it up: "Ran 5 commands, changed 1 file, sent 1 mail, ran 1 coding agent, told you 3 things and changed its own setup twice. Asked you first once."
+  - each piece of work is named by what you said, or by the routine or source, with the time. Under it, a line for each thing it did: a command as it ran it, a file it changed, its notes, its own setup (prompts, presets, settings, rules), mail and messages it sent, what it told you, coding agents and workers it started, reminders it set. A call that waited for your yes or that a rule refused says so. Then **How it ended**: its last answer, in one line, or why it failed.
+  - the title and **Details** open the inspector for every step.
+  - **Undo** where a change can be taken back. The newest file change it made is undone whole (**Undo the file change**, the same as `/undo`); an older one is put back file by file (**Put back**), but only a file that has not changed again since, so later work is never lost. A change to its own setup recorded by the tuning part has **Undo** too. Mail that was sent and commands that ran cannot be taken back, and have no button.
+  - a dot and a coloured edge mark what is new since you last looked. "Last looked" moves when you leave Now, when the page goes to the background while Now is open, or when you press **Mark as seen**, and it is kept by the server, so the phone and the laptop agree. While you look, the marks stay. With nothing new, it says so and shows what came before.
+  - four pieces of work show at first, and **Show all** shows the rest. When cards wait for you, a link at the top leads down to them.
+  - where they are loaded, the records other parts keep join in: changes to its own setup (`/api/tuning`, `/api/self`), mail it sent (`/api/mail`), coding agents it ran (`/api/agents`). Each sits on the piece of work it names, or in a group of its own. A part that is not there adds nothing and shows nothing.
+- **Cards** come next. A card is one of four things:
   - *Needs your yes*: a call the rules hold back. It shows the command or the file, the change as added and removed lines, why it was held, and a warning when the turn had read outside content. **Approve** runs that one call. **Deny** tells it no. **Always allow** appears when the rules permit learning it.
   - *Question*: something only you can answer. Tap an option or type your own. The options are drawn alike: none is the suggested one.
   - *Idea*: work it proposes. **Do it**, **Later**, **No**, or **Less like this**.
@@ -32,7 +40,7 @@ What needs you, then what it is doing.
 - **Ready for you** comes directly under the cards when the prepared part is loaded: the first two drafts, with a link to the rest. See the Ready view below.
 - **Banners** follow when something is off: the settings or rules file has a problem, the spending limit is reached, routines are paused after failures, quiet time is on. Each has a button that fixes it or takes you to where it is fixed. The same states show as small marks in the top bar on every view. A **mode that is on** gets a banner of its own: its name, until when, what it is for, **Switch off**, and **What it changes**.
 - **Right now** lists each running piece of work with its lane, how long it has run, the tool it is on, and **Stop**.
-- The side column has the dials (initiative, quiet for an hour or more, careful or trusted rules), open loops, what is coming up, and today's numbers against the caps. Tokens and turns are drawn against a limit only when the state carries both the count and the limit.
+- The side column has the dials (initiative, quiet for an hour or more, and **Power**: the level in force in a word and a line, with a button to change it), open loops, what is coming up, and today's numbers against the caps. Tokens and turns are drawn against a limit only when the state carries both the count and the limit.
 
 ### Ready
 
@@ -43,11 +51,11 @@ Each draft shows, in this order: what it is about, why it is worth your time now
 - **The text is edited in place** and saved a moment after you stop typing. Once you have changed it, it is yours: the assistant no longer changes it.
 - **Updated: ...** appears once on a draft the assistant refreshed and you had not touched. It says what changed. After you have seen it, it is gone, on every screen.
 - **A newer version is available** appears when the assistant wrote a newer version of a draft you edited. Your text stays as it is. **See and take the update** shows the difference first, line by line, and only **Take the update** replaces your text. **Keep mine** drops the newer version.
-- **Done**: you handled it yourself. **Copy**: the text as it stands. **Do it**: the assistant carries it out in a turn of its own, and anything that sends or shares still asks for your yes on a card. **Not useful** puts it aside, and with **and fewer like this** switched on it also tells the assistant to prepare fewer of that kind.
+- **Done**: you handled it yourself. **Copy**: the text as it stands. **Do it**: the assistant carries it out in a turn of its own, sending included, and what it did shows under **What it did** on Now. **Not useful** puts it aside, and with **and fewer like this** switched on it also tells the assistant to prepare fewer of that kind.
 - A draft made from a mail, a page or a file someone else wrote is marked **from outside content**.
 - **Earlier** lists the drafts that closed and why: done, put aside, or withdrawn by the assistant because the matter went away.
 
-Nothing on this view sends anything, and nothing on it says a draft was sent.
+Nothing is sent until you press **Do it**, and nothing on this view says a draft was sent.
 
 ### Chat
 
@@ -89,8 +97,17 @@ The core records what a tool was asked to do and what the rules said. It does no
 
 ### Make it yours
 
-Where a person makes this assistant theirs: everything that decides how it behaves towards you, in six tabs. Each tab draws from one route of an optional part. Where this version has no such route (it answers 404), the tab says calmly that it is not available in this version, and the rest of the page goes on.
+Where a person makes this assistant theirs: everything that decides how it behaves towards you, in seven tabs. Each tab draws from one route of an optional part. Where this version has no such route (it answers 404), the tab says calmly that it is not available in this version, and the rest of the page goes on.
 
+- **Power** (`GET /api/policy`, `PUT /api/policy`, `GET /api/presets`, `PUT /api/presets`). How much it does by itself, in one tap, each with a sentence on what it means:
+  - **Full power** (what a new home has): the rules in `trusted` mode with the outside-text guard on. It does what you would do yourself without asking, and one guard stays: after it reads text someone else wrote, anything with an effect beyond its own folders asks for the rest of that turn.
+  - **Full power, without the outside-text guard**: the same with `afterOutside` set to `allow`. Its button asks twice, because anyone who can put text in front of it could then steer it.
+  - **Careful**: the built-in `careful` preset in your list of presets.
+  - **Locked down**: the built-in `locked-down` preset.
+
+  Picking one writes only what it needs: the `careful` or `locked-down` preset goes in or out of your list (your other presets stay, in their order), and the rules file gets `mode` and `afterOutside` (left out where they equal the defaults; left out for careful and locked down, because a preset's single values lie under the home's own rules file). A preset you use that brings careful with it (`family` extends `careful`) is named, not removed. A mode that is on can bring rules of its own, and lies over the choice while it is on. Under the four, **In force right now** shows the rules mode, the guard and the presets.
+
+  The top bar shows a small mark on every view when the assistant is not at full power: **Guard off** in red, **Careful** or **Locked down** in green. A tap opens this tab. The guard's setting is found in the rules schema by its name, so a version without it offers no "without the guard".
 - **Character** (`GET /api/presets`, `PUT /api/presets`, `GET /api/presets/:name`). At the top, the layers in use as a stack with the winner on top: the modes that are on, what you set yourself, the presets from the last named to the first, and what ships. Each preset has **up**, **down** and **Remove**. Below it, the gallery of every installed preset: its name, one line on what it is, whether it is in use, and what it changes in words, grouped as settings, rules, prompts, character, words and skills. **See everything** opens all of it with the preset's files. A preset with a problem says what is wrong and cannot be chosen.
 
   Nothing changes until you apply it. As soon as the stack is changed (add, remove, move), **What will change** appears: for this home, exactly which settings go from what to what and from which preset, which rules are added or removed, which prompts, the character, how many sentences are reworded, and which skills come or go. A setting or prompt you set yourself stays, and its line says so, because your own files win over every preset. **Apply** sends the whole list; the problems the server answers with are shown right there. **Discard** puts the stack back.
@@ -163,15 +180,29 @@ All in `src/web/`. Each file starts with a comment saying what it is and how to 
 | `schema.js`, `settings-form.js` | Reading a JSON schema, and the form drawn from it. |
 | `charts.js` | The bar and line charts, as SVG. |
 | `inspector.js` | The turn inspector. |
+| `did.js`, `now-did.js` | **What it did** on Now: the grouping, the undo that fits each change, how other parts' records join in and the sentence at the top (`did.js`, no browser code, tested), and the drawing (`now-did.js`). A part with a record of its own joins by one entry in `SOURCES`. |
+| `power.js` | The four levels of **Power**, which one is in force, and exactly what picking one writes. No browser code, tested. |
 | `palette.js` | **Jump to**: the box, and the ranking of what it finds. `app.js` gives it the places. |
 | `prepared.js` | Loading the prepared drafts and drawing one. The Now view and the Ready view both use it. |
 | `view-now.js`, `view-prepared.js`, `view-chat.js`, `view-work.js`, `view-memory.js`, `view-yours.js`, `view-settings.js`, `view-usage.js`, `view-exam.js` | One per view. |
 | `yours.js` | The thinking behind **Make it yours**, with no browser code: the stack of presets and its order, the before and after list, what a preset changes in words, where a difference comes from and where it is edited, schedules in words, the quick choices for a mode, finding and checking sentences, reading a proposed change. Tested in `test/dashboard.test.ts`. |
-| `yours-character.js`, `yours-modes.js`, `yours-talk.js`, `yours-words.js`, `yours-tuning.js`, `yours-different.js` | One per tab of **Make it yours**. A new tab is a file in the same shape, added to `TABS` in `view-yours.js`. |
+| `yours-power.js`, `yours-character.js`, `yours-modes.js`, `yours-talk.js`, `yours-words.js`, `yours-tuning.js`, `yours-different.js` | One per tab of **Make it yours**. `yours-power.js` also keeps the level in force for the top bar and the dial on Now (`on('power', fn)`). A new tab is a file in the same shape, added to `TABS` in `view-yours.js`. |
 | `modes.js` | The list of modes, kept for the three places that show them: the top bar, the Now view and the Modes tab. |
 | `icon.svg` | The tab icon. |
 
 The server serves these flat, as `/web/<file>`, so there are no subfolders.
+
+Two routes are the page's own part, `src/parts/did.ts` (switch it off with `"did"` in `parts.without`; Now then leaves **What it did** out):
+
+- `GET /api/did`: what it did by itself since you last looked (and never less than the last `settings.did.hours`, never more than `settings.did.days`): `{ now, seen, since, events, actions, history }`. `actions` are the calls the gate recorded, each put in words with its kind; `events` the pieces of work they belong to, with how each ended in one line; `history` the file changes its turns made (when the versions part is on), with what can be undone. Add `?since=<ms>` for another start.
+- `POST /api/did/seen` with `{ at? }`: you have looked. A later look wins; an older one never moves it back.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `settings.did.hours` | `24` | How many hours back it shows when you looked recently. What came since you last looked is marked new. Example: `{ "settings": { "did": { "hours": 48 } } }` |
+| `settings.did.days` | `7` | The most days back it shows, however long ago you last looked. |
+
+To make a new kind of tool read well, give it a line in `readAction()` in `src/parts/did.ts`.
 
 Three routes exist for the page alone, next to their relatives in `src/routes.ts`:
 
@@ -234,8 +265,10 @@ Rules that keep the page safe and calm:
 
 ## Checking it
 
-`test/dashboard.test.ts` checks what can be checked without a browser: every file the page loads is served with the content policy, nothing in the page's code can turn text into markup or run text as code, the pure modules (markdown, settings paths, diffs, chart maths, wording, the search behind **Jump to**, and the thinking behind **Make it yours**: the stack of presets, the before and after list, grouping the differences, modes in words) behave, and no class name is used for two things.
+`test/dashboard.test.ts` checks what can be checked without a browser: every file the page loads is served with the content policy, nothing in the page's code can turn text into markup or run text as code, the pure modules (markdown, settings paths, diffs, chart maths, wording, the search behind **Jump to**, the thinking behind **Make it yours**: the stack of presets, the before and after list, grouping the differences, modes in words; **What it did**: how each call reads, the grouping, the undo that fits, other parts' records; and **Power**: finding the guard, the level in force, what picking one writes) behave, `GET /api/did` and `POST /api/did/seen` answer as described, and no class name is used for two things.
 
 How it looks is checked by looking: start the demo, open the address at a desktop and a phone size, in light and dark, and walk every view.
+
+Limits of **What it did**, said plainly: the core records what each call was asked to do and what the rules said, not what the call returned, so a line says what it did and **How it ended** is the piece of work's last answer. A file changed outside the home (a repository, `/srv/app`) is listed but has no Undo: only the home's files are in the history. Changes made by a command (`sed -i`, a script) show as file changes only where the history catches them. The records of the mail, self and agents parts are read loosely by the names their lists usually have; a part that names its list otherwise shows nothing until `SOURCES` in `did.js` learns the name.
 
 Limits of **Make it yours**, said plainly: the before and after list is worked out in the page from what `GET /api/presets` says each preset changes, the home's `config.json` and its own prompts. It does not see `config.local.json` or the environment, which still win over a preset, and a mode that is on lies over all of it; **What is different** shows those. A rule list in a preset is always added to the rules in force, so removing a preset removes only the rules it brought.

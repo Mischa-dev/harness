@@ -16,10 +16,11 @@ const unwatched = (owner: string) => `Nobody is watching this turn. If ${owner} 
 /** The conversation an answer continues: the one that asked, or the chat's when it came from there. */
 const continues = (a: Assistant, lane: string, session: string | null | undefined) => session ?? (lane === 'chat' ? 'conversation' : undefined)
 
-registerWake('chat', (a, _event, body: { text: string; files?: SavedFile[] }) => {
+registerWake('chat', (a, _event, body: { text: string; files?: SavedFile[]; tainted?: boolean }) => {
   const first = a.store.kv('onboarded') ? '' : '\n\n' + fill(readPrompt(a.paths, 'first-run.md'), promptValues(a.config, a.paths))
   const images = (body.files ?? []).filter((f) => /^image\/(png|jpeg|gif|webp)$/.test(f.mimeType)).map((f) => ({ path: f.path, mimeType: f.mimeType }))
-  return { prompt: `${a.config.owner} says:\n\n${body.text}${fileLines(body.files)}${first}`, session: 'conversation', reply: true, asked: true, images }
+  // `tainted`: the owner passed on someone else's words (a forwarded message), so the turn starts as having read outside content.
+  return { prompt: `${a.config.owner} says:\n\n${body.text}${fileLines(body.files)}${first}`, session: 'conversation', reply: true, asked: true, images, ...(body.tainted ? { tainted: true } : {}) }
 })
 
 registerWake('routine', (a, _event, body: { name: string; prompt: string; profile?: string; asked?: boolean; tainted?: boolean }) => {

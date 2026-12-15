@@ -1,5 +1,6 @@
 {
   "description": "Careful to the extreme. Answers only, no network, no writes to system folders, outside content can never reach its memory, never offers \"always allow\", and approvals expire quickly.",
+  "extends": ["careful"],
   "config": {
     "initiative": 1,
     "routines": {

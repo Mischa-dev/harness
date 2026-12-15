@@ -11,7 +11,7 @@ import { after, test } from 'node:test'
 import { context } from '../src/cli/args.ts'
 import { recordIo, withIo } from '../src/cli/io.ts'
 import { checkConfig } from '../src/config.ts'
-import { MINUTE, HOUR } from '../src/clock.ts'
+import { localDay, MINUTE, HOUR } from '../src/clock.ts'
 import type { Script } from '../src/engine.ts'
 import type { Paths } from '../src/home.ts'
 import { registerHookHandler } from '../src/parts/hooks.ts'
@@ -683,4 +683,94 @@ test('a registered handler answers its hooks instead of the model, the longest p
   await s.assistant.settle()
   assert.deepEqual(s.hookEvents().map((e) => (JSON.parse(e.body) as { name: string }).name), ['other'])
   assert.throws(() => registerHookHandler('bad prefix', () => undefined), /start of a hook name/)
+})
+
+// --- the reviews' findings: a dropped event is forgotten, a burst says what it left out, replays are caught ---
+
+test('an accepted event that a limit drops before its turn is forgotten, so the sender\'s retry is taken', async () => {
+  const token = secretEnv('DROPPED')
+  // Work in the background lane that holds it until the test lets go, so the hook events wait their turn behind it.
+  let holding = false
+  const waiting: (() => void)[] = []
+  const script: Script = ({ request }) => (/"busy"/.test(request.prompt) && holding ? new Promise<string>((done) => waiting.push(() => done('done'))) : 'x')
+  const release = () => {
+    holding = false
+    for (const go of waiting.splice(0)) go()
+  }
+  const s = await serve(script, { ci: { tokenEnv: token.env }, builds: { tokenEnv: token.env, coalesceSeconds: 30, text: ['n'] } })
+  const post = (name: string, body: unknown) => s.send(`/hook/${name}`, { body, headers: s.bearer(token.value) })
+  const overToday = `unasked:${localDay(s.clock.now(), s.assistant.config.timezone)}`
+  /** Hold the lane, let `queue` put events behind it, run out of today's allowance, then let the lane go: the waiting events are dropped. */
+  const dropWhatWaits = async (queue: () => Promise<void> | void) => {
+    holding = true
+    s.assistant.enqueue('job', 'background', { title: 'busy', prompt: 'p' })
+    await queue()
+    s.assistant.store.setKv(overToday, '100000')
+    release()
+    await s.assistant.settle()
+    s.assistant.store.delKv(overToday)
+  }
+  let first: unknown
+  await dropWhatWaits(async () => void (first = (await post('ci', { run: 1 })).data))
+  assert.equal((first as { accepted: boolean }).accepted, true)
+  assert.deepEqual(s.hookEvents().map((e) => e.status), ['cancelled'])
+  // The sender tries again: it is taken as new, not answered "duplicate".
+  assert.equal((await post('ci', { run: 1 })).status, 202)
+  await s.assistant.settle()
+  assert.equal((await post('ci', { run: 1 })).data.why, 'duplicate', 'one that was not dropped is still a duplicate')
+
+  // The same for the events of a burst: every one of them is forgotten when the burst is dropped.
+  assert.equal((await post('builds', { n: 1 })).status, 202)
+  assert.equal((await post('builds', { n: 2 })).data.why, 'coalesced')
+  s.clock.advance(31_000)
+  await dropWhatWaits(() => s.assistant.tick())
+  assert.equal(s.hookEvents().at(-1)!.status, 'cancelled')
+  assert.deepEqual((await post('builds', { n: 1 })).data, { accepted: true })
+  assert.equal((await post('builds', { n: 2 })).data.why, 'coalesced')
+  // What the test route says agrees.
+  const trial = await s.owner('/api/hooks/ci/test', { body: { run: 1 } })
+  assert.equal(trial.data.outcome, 'duplicate')
+})
+
+test('a large burst fits what one event may carry, and says how many of its events are not shown', async () => {
+  const token = secretEnv('BIGBURST')
+  const s = await serve(() => 'x', { b: { tokenEnv: token.env, coalesceSeconds: 60, perMinute: 600, text: ['n', 'log'] } })
+  for (let n = 1; n <= 60; n++) assert.ok([200, 202].includes((await s.send('/hook/b', { body: { n, log: 'y'.repeat(1000) }, headers: s.bearer(token.value) })).status))
+  s.clock.advance(61_000)
+  s.assistant.tick()
+  const text = (JSON.parse(s.hookEvents()[0]!.body) as { text: string }).text
+  // Nothing was cut off the end by the limit on one event: the last line is the count of what is left out.
+  assert.ok(text.length <= 18_000, `${text.length} characters`)
+  const listed = text.match(/^--- event \d+ of 60 ---$/gm)?.length ?? 0
+  const left = Number(/\n\n(\d+) more are not shown\.$/.exec(text)?.[1] ?? 0)
+  assert.ok(listed >= 40, `${listed} listed`)
+  assert.equal(listed + left, 60)
+  // Every event that is listed is whole or says it was cut.
+  for (const part of text.split(/^--- event \d+ of 60 ---\n/m).slice(1)) assert.match(part.split('\n\n')[0]!, /log: y+(… \(cut, \d+ characters in all\))?$/)
+})
+
+test('a recorded signed delivery sent again with a new id header is still a duplicate', async () => {
+  const secret = secretEnv('REPLAY')
+  const s = await serve(() => 'x', {
+    gh: { secretEnv: secret.env, signatureHeader: 'x-hub-signature-256', idKey: 'header:x-github-delivery' },
+    plain: { secretEnv: secret.env },
+    bodyId: { secretEnv: secret.env, idKey: 'delivery.id' },
+  })
+  const body = JSON.stringify({ action: 'opened', number: 9 })
+  const signed = { 'x-hub-signature-256': `sha256=${sign(secret.value, body)}` }
+  assert.equal((await s.send('/hook/gh', { body, headers: { ...signed, 'x-github-delivery': 'd-1' } })).status, 202)
+  // The headers that carry an id are not signed, so whoever recorded the request can change them. The signed body is what counts.
+  assert.equal((await s.send('/hook/gh', { body, headers: { ...signed, 'x-github-delivery': 'd-2' } })).data.why, 'duplicate')
+  assert.equal((await s.send('/hook/plain', { body, headers: { 'x-signature-256': sign(secret.value, body), 'idempotency-key': 'k-1' } })).status, 202)
+  assert.equal((await s.send('/hook/plain', { body, headers: { 'x-signature-256': sign(secret.value, body), 'idempotency-key': 'k-2' } })).data.why, 'duplicate')
+  // The sender's own retry under the same id, and a new event under a new id, work as before.
+  assert.equal((await s.send('/hook/gh', { body, headers: { ...signed, 'x-github-delivery': 'd-1' } })).data.why, 'duplicate')
+  const other = JSON.stringify({ action: 'closed', number: 9 })
+  assert.equal((await s.send('/hook/gh', { body: other, headers: { 'x-hub-signature-256': sign(secret.value, other), 'x-github-delivery': 'd-3' } })).status, 202)
+  // An id inside the signed body is signed, so two bodies with the same id are one delivery and nothing more is needed.
+  const one = JSON.stringify({ delivery: { id: 'x-1' }, attempt: 1 })
+  const two = JSON.stringify({ delivery: { id: 'x-1' }, attempt: 2 })
+  assert.equal((await s.send('/hook/bodyId', { body: one, headers: { 'x-signature-256': sign(secret.value, one) } })).status, 202)
+  assert.equal((await s.send('/hook/bodyId', { body: two, headers: { 'x-signature-256': sign(secret.value, two) } })).data.why, 'duplicate')
+  assert.equal(s.hookEvents().length, 4)
 })

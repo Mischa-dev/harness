@@ -6,6 +6,9 @@
 //   1. the exact values of the environment variables that the settings name as secrets
 //      (every "...Env" setting and every "${NAME}" in config.json), wherever they turn up
 //   2. text shaped like a well-known key or token (the RULES table below)
+// The values of the secrets the assistant uses by placeholder (src/parts/secrets.ts) are put
+// back as their placeholder, "{{secret:NAME}}", so the model reads what it wrote; and no rule
+// here touches a placeholder, because a placeholder is a name and not a secret.
 //
 // To change it:
 //   - a new shape: add a line to RULES (kind, pattern, and the group to keep if any)
@@ -16,7 +19,9 @@
 
 import { Type } from 'typebox'
 import type { Config } from '../config.ts'
-import { registerCommand, registerResultFilter, registerSettings, settingsOf } from '../registry.ts'
+import type { Paths } from '../home.ts'
+import { registerCommand, registerResultFilter, registerSettings, settingsOf, use } from '../registry.ts'
+import type { SecretsApi } from './secrets.ts'
 import { registerWords, say } from '../words.ts'
 
 type Custom = { kind: string; regex: string }
@@ -48,8 +53,8 @@ export const removed = (kind: string) => `[removed: looks like ${/^[aeiou]/i.tes
  */
 export type Rule = { kind: string; regex: RegExp; keep?: number }
 
-/** Not already a replacement: stops a general rule from eating what a specific rule left behind. */
-const FRESH = '(?!\\[removed:)'
+/** Not already a replacement, and not a secret's placeholder: stops a general rule from eating what a specific rule left behind, or a name the model wrote. */
+const FRESH = '(?!\\[removed:|\\{\\{secret:)'
 
 export const RULES: Rule[] = [
   // A whole private key, or what is left of one when the output was cut short.
@@ -129,18 +134,25 @@ export function secretNames(config: unknown): string[] {
   return [...names].sort()
 }
 
+/** A value to remove, and what to put in its place when that is not the usual "[removed: ...]" (a secret's placeholder). */
+export type Value = { name: string; value: string; as?: string }
+
 /** Remove exact values. Longest first, so a value that contains another is taken whole. */
-export function removeValues(text: string, values: { name: string; value: string }[]): string {
+export function removeValues(text: string, values: Value[]): string {
   let out = text
-  for (const { name, value } of [...values].sort((a, b) => b.value.length - a.value.length)) if (out.includes(value)) out = out.split(value).join(removed(`secret from your settings (${name})`))
+  for (const { name, value, as } of [...values].sort((a, b) => b.value.length - a.value.length)) if (out.includes(value)) out = out.split(value).join(as ?? removed(`secret from your settings (${name})`))
   return out
 }
 
-type Compiled = { enabled: boolean; rules: Rule[]; values: { name: string; value: string }[]; problems: string[] }
+type Compiled = { enabled: boolean; rules: Rule[]; values: Value[]; problems: string[] }
 
-/** Built once per loaded set of settings: the environment is read here and nowhere else, and nothing read is ever logged. */
-const compiledFor = new WeakMap<Config, Compiled>()
-export function compile(config: Config, env: Record<string, string | undefined> = process.env): Compiled {
+/**
+ * Built once per loaded set of settings and home: the environment is read here and nowhere
+ * else, and nothing read is ever logged. `paths` lets the secrets kept in files of the home's
+ * private folder be found too; without it only those in environment variables are.
+ */
+const compiledFor = new WeakMap<Config, Map<string, Compiled>>()
+export function compile(config: Config, env: Record<string, string | undefined> = process.env, paths?: Paths): Compiled {
   const settings = settingsOf<Settings>(config, 'redact')
   const problems: string[] = []
   const custom: Rule[] = []
@@ -152,16 +164,22 @@ export function compile(config: Config, env: Record<string, string | undefined> 
     }
   }
   const without = new Set(settings.without ?? [])
-  const values = settings.values
+  const values: Value[] = settings.values
     ? secretNames(config)
         .map((name) => ({ name, value: env[name] ?? '' }))
         .filter((v) => v.value.length >= SHORTEST_VALUE)
     : []
+  // The secrets used by placeholder are always taken out, whatever `values` says: their values were put in by the assistant itself.
+  const secrets = use<SecretsApi>('secrets')
+  if (secrets) values.push(...secrets.values(config, paths, env).map((v) => ({ ...v, as: `{{secret:${v.name}}}` })))
   return { enabled: settings.enabled, rules: [...custom, ...RULES.filter((r) => !without.has(r.kind))], values, problems }
 }
-const compiled = (config: Config): Compiled => {
-  let made = compiledFor.get(config)
-  if (!made) compiledFor.set(config, (made = compile(config)))
+const compiled = (config: Config, paths?: Paths): Compiled => {
+  let byHome = compiledFor.get(config)
+  if (!byHome) compiledFor.set(config, (byHome = new Map()))
+  const key = paths?.root ?? ''
+  let made = byHome.get(key)
+  if (!made) byHome.set(key, (made = compile(config, process.env, paths)))
   return made
 }
 
@@ -171,9 +189,9 @@ export function redact(text: string, config: Config, made: Compiled = compiled(c
   return applyRules(removeValues(text, made.values), made.rules)
 }
 
-registerResultFilter((_tool, text, { config }) => {
+registerResultFilter((_tool, text, { config, paths }) => {
   try {
-    return redact(text, config)
+    return redact(text, config, compiled(config, paths))
   } catch {
     // A filter that fails must not hand the unfiltered text on as if it had been checked.
     return '[removed: this result could not be checked for secrets]'

@@ -96,6 +96,23 @@ A setting's path is written with dots, as `config set` takes it. `<name>` stands
 | How long a turn in one lane may take | `lanes.<name>.turnMinutes` | In place of `limits.turnMinutes`. |
 | What the exam may spend | `settings.exam.maxCost`, or `--max-cost` on the run | |
 
+## How much it does by itself, and its hands
+
+| To change | Where | Notes |
+|---|---|---|
+| How much it may do without asking (the power level) | `assistant setup --power full\|no-guard\|careful\|locked-down` | Full power is the default. Careful and locked down are the presets `careful` and `locked-down`; `assistant doctor` says which level is in force. [security.md](security.md). |
+| Have it ask before acting, as before 0.5 | `presets` with `careful`: `assistant preset add careful` | `assistant preset remove careful` gives it full power again. `family` and `locked-down` build on it. |
+| The outside-text guard (effects ask after reading someone else's text) | `afterOutside` in `policy.json`: `assistant rules guard off`, `assistant rules guard on` | `"ask"` (on, the default) or `"allow"`. `doctor` warns when it is off while a mailbox, a watched page or a webhook brings outside text in. |
+| What it did by itself | The dashboard's Now view, `assistant logs` | How far back the Now view reaches: `settings.did.hours`, `settings.did.days`. |
+| Coding agents it can hand a programming job to | `settings.agents.<name>` (`command`, `args`, `worktree`, `test`), `settings.agents.parallel` | None until you add one. [agents.md](agents.md) has ready examples. |
+| A browser it drives | `settings.browser.enabled`, `settings.browser.allow`, `settings.browser.block`, `settings.browser.headless` | Its tools appear once Playwright is installed. [browser.md](browser.md). |
+| A password or token it may use without seeing it | `settings.secrets.<name>`: `env` or `file`, and `for` | The model writes `{{secret:NAME}}`; the value is put in only where `for` allows. [secrets.md](secrets.md). |
+| Changes it makes to itself | `settings.self.files` (`auto`, `ask`, `off`), `settings.self.code` (`propose`, `auto`, `off`) | Each is recorded with Undo: `/changes`, `/changes undo <number>`. [self.md](self.md). |
+| Changes to its own settings and words it proposes | `settings.tuning.apply` (`auto` or `ask`), `settings.tuning.applyLoosening` | [tuning.md](tuning.md). |
+| Sending mail as you | `settings.mail.host`, `settings.mail.user`, `settings.mail.passwordSecret`, `settings.mail.from` | Empty host: no sending. [mail.md](mail.md). |
+| Who it may mail without asking after outside text, and who never | `settings.mail.sendWithoutAsking`, `settings.mail.neverSendTo` | |
+| Prepared work carried out without waiting for "do it" | `settings.prepared.act` (`auto`), `settings.prepared.autoKinds` | Only items it is sure of, of the kinds named. [prepared.md](prepared.md). |
+
 ## Rules, approvals and safety
 
 | To change | Where | Notes |
@@ -105,8 +122,8 @@ A setting's path is written with dots, as `config set` takes it. `<name>` stands
 | Refuse something outright | `assistant rules deny "<rule>"` | Writes `deny`, which wins over everything. |
 | Take a rule back | `assistant rules remove "<rule>"` | |
 | See what a call would do before trusting a rule | `assistant rules test bash "<command>"` | Nothing is run. |
-| Careful or trusted mode | `mode` in `policy.json`: `assistant rules mode trusted` | In chat: `/mode`. |
-| Which tools count as bringing outside content | `outside` in `policy.json` | After one runs, anything with an effect asks for the rest of the turn. |
+| Careful or trusted rules mode | `mode` in `policy.json`: `assistant rules mode careful` | `trusted` (full power) is the default. The preset `careful` brings this mode with its "always ask" list. In chat: `/mode careful`. |
+| Which tools count as bringing outside content | `outside` in `policy.json` | After one runs, anything with an effect beyond its own folders asks for the rest of the turn, while the outside-text guard is on. |
 | What happens when a turn that read outside content writes to memory | `taintedMemory` in `policy.json` | `ask`, `deny` or `allow`. |
 | When "always allow" is offered on a card | `promoteAfter` in `policy.json` | |
 | How long a turn waits for your yes | `limits.approvalWaitSeconds` | After that the turn moves on, and your later yes wakes it again. |
@@ -225,7 +242,7 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `timezone` | IANA timezone for every time it shows or is given, such as America/Denver. |
 | `host` | Address the dashboard listens on. Leave it on 127.0.0.1 unless a private network (such as Tailscale) should reach it. |
 | `port` | Port for the dashboard and API. |
-| `initiative` | How much it does unasked. 1: only answers. 2: also proposes work and waits for a yes. 3: also does small things inside its own folders and reports. 4: acts wherever the rules allow. The words the model sees are in prompts/initiative.md. |
+| `initiative` | How much it does unasked. 1: only answers. 2: proposes work and waits for a yes. 3 (the default): does work it is sure you want done, then reports it; proposes what is costly or a matter of taste. 4: acts on its own judgement wherever the rules allow and reports after. The words the model sees are in prompts/initiative.md. |
 | `profiles` | Named model setups. Lanes, routines and reviews refer to them by name. |
 | `profiles.<name>.use` | Engine that runs the turn. "pi" ships with the assistant. |
 | `profiles.<name>.model` | Model as provider/id, as "assistant models" lists them. Left out: the engine's own default. |
@@ -383,10 +400,32 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.hooks.<name>.trusted` | True: events on this hook are your own words, not outside content. Leave it off for anything other people can write into. Default: off. |
 | `settings.hooks.<name>.prompt` | A file in prompts/ that says what the model is told when an event arrives on this hook, instead of hook.md (hook-trusted.md for a trusted hook). |
 | `settings.hooks.<name>.triage` | False: skip the triage step, so every event gets a full turn. Default: on, so the triage profile, when one is set, may decide an event needs nothing. |
+| `settings.agents.default` | The agent used when a call names none. Empty: the only one there is. |
+| `settings.agents.parallel` | How many coding agents may run at the same time. The worker lane needs as many at once (lanes.worker.concurrency). |
+| `settings.agents.worktrees` | Where worktrees are made. Empty: worktrees/ in the assistant's workspace. A relative path is taken from the home folder. |
+| `settings.agents.removeEmptyWorktrees` | Take a worktree and its branch away again when the agent changed nothing in it. |
+| `settings.agents.resultChars` | Most characters of the diff, the test output and the agent's answer that are given back, each. |
+| `settings.agents.progressSeconds` | How often, while an agent works, the last lines it printed are shown as progress. |
+| `settings.agents.testMinutes` | How long a test command may take. |
+| `settings.agents.test` | A test command for agents that have none of their own, such as ["npm", "test"]. Empty: no tests. |
+| `settings.browser.enabled` | Off: no browser tools, even with Playwright installed. |
+| `settings.browser.playwright` | Where Playwright is, as a package name or a path. Empty: looked for in the assistant's folder, NODE_PATH and the global packages of this Node. |
+| `settings.browser.executable` | A Chrome or Chromium program to use instead of the one Playwright installs. Empty: Playwright's own. |
+| `settings.browser.headless` | Run without a window. Set it to false to watch it work, or to sign in to a site by hand once. |
+| `settings.browser.profile` | The profile folder, kept between runs so sign-ins stay. Empty: private/browser in the home. A relative path is taken from the home folder. |
+| `settings.browser.allow` | Sites the browser may open. Empty: any site. "example.com" also covers its subdomains. |
+| `settings.browser.block` | Sites the browser never opens, even when a link leads there. Wins over allow. |
+| `settings.browser.timeoutSeconds` | How long a page, a click or a wait may take. |
+| `settings.browser.readChars` | Most characters of a page given back in one call. The rest comes with offset. |
+| `settings.browser.screenshots` | Where screenshots are saved. Empty: screenshots/ in the workspace. A relative path is taken from the home folder. |
+| `settings.browser.closeAfterMinutes` | Close the browser after this long unused. 0: keep it open until the assistant stops. |
+| `settings.browser.afterOutside` | A page is outside content, so every browser turn has read some. "secrets": what asks first is typing a secret whose settings do not name the site. "actions": every click, typing and form asks too. |
 | `settings.redact.enabled` | Off: tool results reach the model as they are. |
 | `settings.redact.values` | Also remove the exact values of the environment variables your settings name as secrets (keyEnv, tokenEnv, ${NAME} in headers). |
 | `settings.redact.without` | Built-in kinds to leave alone, by the name shown in the replacement, such as "JWT" or "bearer token". "/redact" lists them. |
 | `settings.redact.patterns` | Your own patterns, on top of the built-in ones. |
+| `settings.did.hours` | How many hours back it shows when you looked recently. What happened since you last looked is marked new. |
+| `settings.did.days` | The most days back it shows, however long ago you last looked. |
 | `settings.exam.maxCost` | A run with a real model stops once it has spent this much, in the provider's currency. 0: no cap. --max-cost overrides it. |
 | `settings.exam.jobs` | How many scenarios run at once. --jobs overrides it. |
 | `settings.exam.turns` | A scenario is stopped after this many model turns. |
@@ -398,6 +437,7 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.handoff.peers.<name>.url` | The address of that person's assistant, such as http://127.0.0.1:7451. Messages go to /hook/handoff-<your name> under it. |
 | `settings.handoff.peers.<name>.secretEnv` | The name of the environment variable that holds the secret this pair shares. The secret itself never goes in this file. |
 | `settings.handoff.peers.<name>.transport` | How messages travel. Left out: "http". |
+| `settings.handoff.peers.<name>.trusted` | True: a request from this person, once you accept it, runs as a clean turn, as if you had asked yourself, so what your rules allow happens without asking. False (the default): that turn counts as having read outside content, and actions with effects ask first. Turn it on only for someone whose assistant and words you trust as your own. |
 | `settings.handoff.maxOpen` | Most handoffs that may wait on this owner at once: proposals waiting for a yes, and requests from others waiting for an answer. More are refused until some are answered. |
 | `settings.handoff.maxActionChars` | Longest request that may be passed on, in characters. A few sentences. |
 | `settings.handoff.maxContextChars` | Longest added context for the other person's assistant, in characters. |
@@ -409,6 +449,17 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.handoff.stateDays` | How many days a handoff you passed on stays in what the assistant sees at the start of every turn, after it last changed. |
 | `settings.handoff.stateItems` | The most handoffs of each kind (passed on, accepted from others) the assistant sees at the start of every turn. |
 | `settings.handoff.listed` | How many handoffs of each kind "/handoffs" lists. |
+| `settings.mail.host` | Your provider's server for sending mail, such as "smtp.fastmail.com". Empty: sending is off. |
+| `settings.mail.port` | 465 for TLS from the start, 587 for STARTTLS. |
+| `settings.mail.security` | tls: encrypted from the first byte (port 465). starttls: starts plain and switches to TLS before signing in (port 587). The password is never sent unencrypted either way. |
+| `settings.mail.user` | The name you sign in with, usually your address. |
+| `settings.mail.passwordSecret` | The name of the secret that holds the password: one named under settings.secrets, or else an environment variable. Never the password itself. |
+| `settings.mail.from` | The address mail is sent from, such as "sam@example.com". |
+| `settings.mail.name` | The name shown beside the address. Empty: the owner's name from the settings. |
+| `settings.mail.sendWithoutAsking` | Addresses ("dana@example.com") or domains ("@example.com") it may send to without asking even in a turn that read outside content. Everyone else asks first in such a turn. |
+| `settings.mail.neverSendTo` | Addresses or "@domain" entries it never sends to, whoever asks and however the turn started. |
+| `settings.mail.maxAttachMB` | The most all attached files of one mail may add up to, in megabytes. 0: no attachments. |
+| `settings.mail.timeoutSeconds` | How long one step of talking to the server may take before the send is given up. |
 | `settings.recall.chunkChars` | A section of a note longer than this many characters is cut into several pieces, at blank lines. |
 | `settings.recall.pieceChars` | Most characters of one recalled piece that is put in front of the model before a turn. |
 | `settings.recall.blockChars` | Most characters of all the pieces put in front of the model before a turn. |
@@ -434,6 +485,20 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.prepared.lane` | The lane that carries out an item when you say "do it". |
 | `settings.prepared.folders` | More folders a suggested file may come from, besides the workspace and the folders your areas name. "~" is your home folder. |
 | `settings.prepared.shownInState` | How many waiting items the assistant sees listed at the start of every turn. The rest are counted, and prepared_list shows them all. |
+| `settings.prepared.act` | ask: an item waits until you say "do it". auto: an item the assistant is sure of, of a kind listed in autoKinds, is carried out at once and you are told after. |
+| `settings.prepared.autoKinds` | With act "auto": the kinds that may be carried out without waiting. Empty (the default): none, so every kind still waits for you. |
+| `settings.secrets` | Secrets the assistant can use by name without seeing them. Each one is "NAME": { "env" or "file", "for": [where it may be used], "about" }. |
+| `settings.secrets.<name>.env` | The environment variable that holds the value, such as "GITHUB_TOKEN". |
+| `settings.secrets.<name>.file` | Or a file in the home's private folder that holds the value, such as "secrets/github". One of env and file. |
+| `settings.secrets.<name>.for` | Where it may be filled in, as rules: "Bash(git push*)" for shell commands that match, "browser_type" or "browser_type(https://github.com/*)" for typing into a page, "mcp__github__*" for a connected tool, "code_agent(codex)" for a coding agent. Anywhere else the call is refused. |
+| `settings.secrets.<name>.about` | What it is, in a few words, shown to the assistant beside its name: "my GitHub token, for pushing". |
+| `settings.self.files` | Its own prompts, the home's presets, its skills and its extensions. "auto": changed at once from a turn that read no outside content, recorded, and you are told with an Undo button. "ask": each change waits on a card for your Apply. "off": it cannot change them this way. |
+| `settings.self.code` | Changes to its own code, made by a worker on a new branch and checked there. "propose": you get a card with the diff and the check results, and Merge merges it. "auto": a change that passes is merged into the checkout and the assistant restarts. "off": no self_change tool. |
+| `settings.self.editsPerDay` | Most changes to its own files a day, made or waiting. |
+| `settings.self.checkout` | The folder the assistant runs from, inside a git checkout. Empty: the folder this code is in. |
+| `settings.self.checks` | What must pass before a change to the code is offered, each a program and its arguments, run in the changed copy. Default: the tests and the typecheck. |
+| `settings.self.checkMinutes` | How long one check may run before it counts as failed. |
+| `settings.self.restart` | After merging a change to the code, restart through the service manager when the assistant runs under one. Off, or when it runs in a terminal: you are told to restart it. |
 | `settings.sources.timeoutSeconds` | A check is given up after this long. |
 | `settings.sources.maxWakesPerDay` | Most wakes a day from one source. What it finds after that waits for the next day. |
 | `settings.sources.maxItems` | Most items shown in full in one wake. Up to listedByTitle more are listed by title. |
@@ -466,6 +531,9 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.style.lanes.<name>.explain` | How much it explains. little: the result, for someone who knows the subject. normal: as much as the question calls for. teach: why as well as what, with terms explained and the steps shown. |
 | `settings.style.lanes.<name>.extra` | More words for this one. Added after the general "extra", not instead of it. |
 | `settings.tuning.enabled` | Off: no proposals at all, from the assistant or from the signals. The change log and undo still work. |
+| `settings.tuning.apply` | "auto": a change from a turn that read no outside content (and a signal's suggestion) is made at once, recorded, and you are told in one line with an Undo button. "ask": every change waits on a card for your Apply. A change from a turn that read outside content always waits. |
+| `settings.tuning.applyLoosening` | The same, for changes that loosen the rules (an allow rule added, an ask, deny or outside rule removed, the rules set to trusted) or raise a spending limit. "ask" (the default) keeps those waiting for your tap even when "apply" is "auto". |
+| `settings.tuning.noticeHours` | How long the one-line notice of a change it made by itself stays up, with its Undo button. 0: no notice card; the change is still in /changes. |
 | `settings.tuning.maxOpen` | Most proposals waiting for your answer at once. |
 | `settings.tuning.perDay` | Most new proposals a day, from the assistant and the signals together. |
 | `settings.tuning.notNowDays` | A change you answered "Not now" is not proposed again for this many days. 0: it may come back at once. |
@@ -507,16 +575,17 @@ Presets in the checkout's `presets/` folder. Name the ones to use in `presets` (
 
 | Preset | What it is | What it changes |
 |---|---|---|
-| `autopilot` | Acts first and reports after, wherever the rules allow. More unasked work a day, short reports of what it did. | It sets 16 settings (initiative, lanes.background.concurrency, lanes.worker.concurrency, routines.heartbeat.everyMinutes, routines.sweep.cron and 11 more), brings its own words for initiative.md, morning.md and report.md, and has a character of its own (SOUL.md). |
-| `builder` | A coding partner. Terse, works in repositories, more workers side by side. Tests, builds and local git run without asking; a push still asks. | It sets 15 settings (initiative, lanes.background.concurrency, lanes.worker.concurrency, chat.session, routines.morning.enabled and 10 more), adds 54 rules, brings its own words for initiative.md and sweep.md, has a character of its own (SOUL.md), and comes with the skill ship-a-change. |
-| `chief-of-staff` | Runs your day: a morning brief, an evening wrap-up, a weekly review. Prepares work before you ask, keeps open loops moving, proposes and waits for a yes. | It sets 20 settings (initiative, routines.heartbeat.everyMinutes, routines.morning.cron, routines.sweep.cron, routines.evening.prompt and 15 more), brings its own words for evening.md, heartbeat.md, initiative.md, morning.md and 1 more, and has a character of its own (SOUL.md). |
+| `autopilot` | The most capable character. Acts first and reports after: more unasked work a day, more workers side by side, prepared work carried out, changes to its own setup applied, and a daily report of everything it did. | It sets 23 settings (initiative, lanes.background.concurrency, lanes.worker.concurrency, routines.heartbeat.everyMinutes, routines.sweep.cron and 18 more), brings its own words for initiative.md, morning.md and report.md, and has a character of its own (SOUL.md). |
+| `builder` | A coding partner. Terse, works in repositories, more workers side by side, one long conversation. Commits, pushes branches and runs anything a build needs, but asks before it throws away work or rewrites history others have. | It sets 14 settings (initiative, lanes.background.concurrency, lanes.worker.concurrency, chat.session, routines.morning.enabled and 9 more), adds 25 rules, brings its own words for initiative.md and sweep.md, has a character of its own (SOUL.md), and comes with the skill ship-a-change. |
+| `careful` | Asks before it acts. Shell commands, writes outside its own folders and connected tools wait for your yes until a rule allows them, deleting, pushing, sending and paying always ask, and it proposes work instead of doing it. This is how the assistant behaved by default before full power. | It sets 9 settings (initiative, sandbox.mode, limits.unaskedTurnsPerDay, limits.notifyPerDay, limits.turnMinutes and 4 more), asks for the "careful" rules mode, and adds 15 rules. |
+| `chief-of-staff` | Runs your day: a morning brief, an evening wrap-up, a weekly review. Prepares work before you ask, keeps open loops moving, and proposes what it would do on its own before doing it. What you ask for, it carries out. | It sets 18 settings (initiative, routines.heartbeat.everyMinutes, routines.morning.cron, routines.sweep.cron, routines.evening.prompt and 13 more), brings its own words for evening.md, heartbeat.md, initiative.md, morning.md and 1 more, and has a character of its own (SOUL.md). |
 | `coach` | A warm daily check-in. Asks more than it tells, remembers what you said you wanted, and does no shell work. | It sets 18 settings (initiative, routines.morning.cron, routines.sweep.enabled, routines.checkin.prompt, routines.checkin.cron and 13 more), adds 1 rule, brings its own words for checkin.md, initiative.md, look-back.md and morning.md, and has a character of its own (SOUL.md). |
 | `everyday-modes` | Three modes to switch on for a while: focus (nothing unprompted but urgent), holiday (no routines, everything held) and night (quiet). Switch one on with /mode focus. | It adds the modes focus, holiday and night. |
-| `family` | For someone who is not technical. Plain words and short messages, no shell or programming tools, and everything that does something asks first. Reminders and a simple morning message. | It sets 16 settings (initiative, routines.morning.cron, routines.sweep.enabled, routines.improve.enabled, limits.notifyPerDay and 11 more), adds 20 rules, brings its own words for heartbeat.md, initiative.md and morning.md, and has a character of its own (SOUL.md). |
+| `family` | For someone who is not technical. Plain words and short messages, no shell or programming tools, and everything that does something asks first. Reminders and a simple morning message. | Builds on `careful`. It sets 16 settings (initiative, routines.morning.cron, routines.sweep.enabled, routines.improve.enabled, limits.notifyPerDay and 11 more), adds 20 rules, brings its own words for heartbeat.md, initiative.md and morning.md, and has a character of its own (SOUL.md). |
 | `lang-es` | Spanish: the assistant writes to you in Spanish, and the sentences its own code says (cards, buttons, notices) are in Spanish too. A worked example of a language preset; a native speaker has not checked the wording yet. | It sets 1 setting (settings.style.language), and rewords 235 sentences. |
-| `locked-down` | Careful to the extreme. Answers only, no network, no writes to system folders, outside content can never reach its memory, never offers "always allow", and approvals expire quickly. | It sets 15 settings (initiative, routines.sweep.enabled, routines.improve.enabled, limits.unaskedTurnsPerDay, limits.notifyPerDay and 10 more), asks for the "careful" rules mode, adds 47 rules, brings its own words for heartbeat.md and initiative.md, and has a character of its own (SOUL.md). |
-| `quiet` | Speaks when spoken to. No ideas, no morning message, almost nothing unprompted. | It sets 14 settings (initiative, routines.morning.enabled, routines.sweep.enabled, routines.improve.enabled, limits.notifyPerDay and 9 more), brings its own words for heartbeat.md and initiative.md, and has a character of its own (SOUL.md). |
-| `researcher` | Reads widely and shows its sources. Web search, long structured answers that say how sure it is, a second opinion when one is set up, and a weekly reading digest. | It sets 18 settings (initiative, lanes.worker.concurrency, routines.morning.enabled, routines.sweep.cron, routines.reading.prompt and 13 more), brings its own words for initiative.md, reading-digest.md and sweep.md, has a character of its own (SOUL.md), and comes with the skill cite-sources. |
+| `locked-down` | Careful to the extreme. Answers only, no network, no writes to system folders, outside content can never reach its memory, never offers "always allow", and approvals expire quickly. | Builds on `careful`. It sets 15 settings (initiative, routines.sweep.enabled, routines.improve.enabled, limits.unaskedTurnsPerDay, limits.notifyPerDay and 10 more), asks for the "careful" rules mode, adds 47 rules, brings its own words for heartbeat.md and initiative.md, and has a character of its own (SOUL.md). |
+| `quiet` | Speaks when spoken to. No ideas, no morning message, almost nothing unprompted. Quiet in what it says, not timid in what it does: asked to do something, it does all of it. | It sets 14 settings (initiative, routines.morning.enabled, routines.sweep.enabled, routines.improve.enabled, limits.notifyPerDay and 9 more), brings its own words for heartbeat.md and initiative.md, and has a character of its own (SOUL.md). |
+| `researcher` | Reads widely and shows its sources. Web search, long structured answers that say how sure it is, a second opinion when one is set up, and a weekly reading digest. | It sets 17 settings (initiative, lanes.worker.concurrency, routines.morning.enabled, routines.sweep.cron, routines.reading.prompt and 12 more), brings its own words for initiative.md, reading-digest.md and sweep.md, has a character of its own (SOUL.md), and comes with the skill cite-sources. |
 | `short-answers` | Short answers: a few sentences, the result without the explanation, no emoji. Changes only how it writes, so it stacks on any character. | It sets 4 settings (settings.style.length, settings.style.explain, settings.style.emoji and settings.style.extra). |
 | `thorough-answers` | Thorough answers: the answer, then the reasoning, what was checked and what was set aside, with terms explained. Changes only how it writes, so it stacks on any character. | It sets 4 settings (settings.style.length, settings.style.explain, settings.style.format and settings.style.extra). |
 
@@ -529,6 +598,7 @@ The built-in files are in `prompts/` in the checkout. To change one, put a file 
 | `MEMORY.md` | The starting text of `state/MEMORY.md` (facts for every session). Copied once at setup. |  |
 | `SOUL.md` | The starting text of the home's `SOUL.md` (its character). Copied once at setup: edit `SOUL.md` in the home. |  |
 | `USER.md` | The starting text of `state/USER.md` (what it knows about you). Copied once at setup. |  |
+| `code-agent.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{agent}}`, `{{folder}}`, `{{task}}`, `{{owner}}` |
 | `first-run.md` | Added to your very first message, so it introduces itself and asks what it needs to know. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}` |
 | `handoff-accepted.md` | What it is told when you accept a request another person of the household passed over. | `{{owner}}`, `{{from}}`, `{{action}}`, `{{context}}`, `{{note}}`, `{{id}}` |
 | `heartbeat.md` | The `heartbeat` routine: look at what is due. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{day}}`, `{{today}}` (today's conversation and activity), `{{taste}}` (how past ideas were judged), `{{area}}` (the area whose turn it is) |
@@ -541,17 +611,20 @@ The built-in files are in `prompts/` in the checkout. To change one, put a file 
 | `morning.md` | The `morning` routine: the morning brief. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{day}}`, `{{today}}` (today's conversation and activity), `{{taste}}` (how past ideas were judged), `{{area}}` (the area whose turn it is) |
 | `pitch-review.md` | What the reviewer of ideas is told. Used when `pitches.review` names a profile. |  |
 | `prepared-brief.md` | The line a routine is given about prepared work that waits: a "## brief" section for the morning brief, a "## digest" section for the others. | `{{owner}}`, `{{open}}`, `{{fresh}}` |
-| `prepared-do.md` | What it is told when you press "do it" on something it prepared. | `{{owner}}`, `{{title}}`, `{{kind}}`, `{{note}}`, `{{about}}`, `{{suggestion}}`, `{{whose}}`, `{{distrust}}`, `{{draft}}` |
+| `prepared-do.md` | What it is told when you press "do it" on something it prepared. | `{{owner}}`, `{{title}}`, `{{kind}}`, `{{note}}`, `{{about}}`, `{{suggestion}}`, `{{whose}}`, `{{distrust}}`, `{{draft}}`, `{{send}}` |
 | `prepared.md` | Added to the system prompt by the prepared-work part: when to get something ready before you ask, and how. | `{{owner}}` |
 | `reflection.md` | The `reflection` routine: tidy memory and write the handoff note in the evening. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{day}}`, `{{today}}` (today's conversation and activity), `{{taste}}` (how past ideas were judged), `{{area}}` (the area whose turn it is) |
 | `second-opinion.md` | What the second model is told by the `second_opinion` tool. Used when `secondOpinion.profile` is set. |  |
+| `secrets.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{list}}` |
+| `self-change.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{goal}}`, `{{dir}}`, `{{branch}}`, `{{checks}}`, `{{owner}}` |
+| `self.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}` |
 | `source.md` | What it is told when a source has something new. One source can name its own file with `sources.<name>.prompt`. | `{{source}}`, `{{kind}}`, `{{count}}`, `{{note}}`, `{{items}}`, `{{owner}}`, `{{name}}` |
 | `style.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}`, `{{channel}}`, `{{language}}` |
 | `sweep.md` | The `sweep` routine: find work worth doing that nobody asked for. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{day}}`, `{{today}}` (today's conversation and activity), `{{taste}}` (how past ideas were judged), `{{area}}` (the area whose turn it is) |
 | `system.md` | How it behaves in general: the core of the system prompt, every turn. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{initiative}}` (the words for the current level) |
 | `triage.md` | What the cheap triage model is told when a source or a hook brings something: ACT or IGNORE. Used when `triage.profile` is set. |  |
-| `tune-interview.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}`, `{{note}}`, `{{setup}}`, `{{presets}}` |
-| `tuning.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}` |
+| `tune-interview.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}`, `{{note}}`, `{{setup}}`, `{{presets}}`, `{{applies}}` |
+| `tuning.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{applies}}`, `{{owner}}` |
 
 ## Every part
 
@@ -559,6 +632,8 @@ An add-on part is one file in `src/parts/`. Leave one out by its name: `assistan
 
 | Part | What it is |
 |---|---|
+| `agents` | Coding agents: the assistant hands a coding task to a coding agent program on this machine (the Codex CLI, or any program that takes a prompt) and gets back the agent's answer, the test output and the diff. |
+| `browser` | A real browser as tools: open a page, read it, click, type, fill a form, wait for something, take a screenshot the model can look at. |
 | `channels` | Ways to reach the owner that only carry things out: push notifications through ntfy, a webhook of the owner's own, Discord, Slack, and notifications on this machine's desktop. |
 | `cli-backup` | "backup", "restore" and "export": keep a copy of the home folder, put one back, and get the conversation and memory out as something a person can read. |
 | `cli-client` | Commands that talk to the running assistant: what it is doing, what waits on you, saying something to it, and a conversation in the terminal. |
@@ -572,14 +647,18 @@ An add-on part is one file in `src/parts/`. Leave one out by its name: `assistan
 | `cli-service` | "service": keep the assistant running in the background, started by the system's own service manager (systemd on Linux, launchd on macOS). |
 | `cli-setup` | "setup": the friendly first run, and the way to change the basics later. |
 | `cli-words` | "words": see and change the sentences the assistant's own code says, from the terminal. |
+| `did` | What it did: one read route that gathers, for the dashboard's Now view, what the assistant did by itself since the owner last looked. |
 | `exam` | The exam: a set of situations the assistant is put in, with checks on what it did, so a change to a prompt, a model or a part can be judged by more than a feeling. |
 | `handoff` | Handoffs between the people of a household. |
 | `hooks` | Hooks: how a service outside (a code host, a build server, a doorbell) tells the assistant that something happened, with POST /hook/<name>. |
+| `mail-send` | Sending mail as the owner: the model's tool send_mail, the settings under settings.mail, and GET /api/mail/sent, the record of what went out. |
 | `memory` | Recall: search over everything the assistant has written down. |
 | `prepared` | Prepared work ("Ready for you"): what the assistant gets ready before the owner asks, kept current when a correction arrives, never written over the owner's own edits, and withdrawn once the matter is handled. |
 | `presets` | Presets, for the owner: which ones this home uses, what each one changes, and how this home differs from a fresh one. |
 | `redact` | Redaction: takes secrets out of tool results before the model sees them. |
 | `sandbox` | An operating-system sandbox for shell commands. |
+| `secrets` | Secrets by placeholder: the assistant can use a password or a token without ever seeing it. |
+| `self` | Self: the assistant changes itself, visibly and reversibly. |
 | `source-imap` | Mail as a source: the kind "imap" watches a mailbox and wakes the assistant when a new message arrives that passes the owner's filters. |
 | `sources` | Sources: how the assistant notices things without being told. |
 | `style` | Style: how the model is told to write to the owner, as settings (config.settings.style). |
@@ -607,11 +686,21 @@ These are the tools the assistant itself gives the model, beside the engine's sh
 | `delegate` | Hand a piece of work to a worker: a separate run of yourself with its own fresh context, so this conversation stays free and several things can go on at once. |
 | `tasks` | See the tasks handed to workers: running, waiting and recently finished, with how each ended. |
 | `progress` | For work with several steps: show the owner a short checklist of the steps and keep it current. |
+| `browser_open` | Open a web page in a real browser (Chrome) and get the start of its text. |
+| `browser_read` | Read the page that is open: its text (all of it, or what one CSS selector covers), and the fields, buttons and links with a selector for each. |
+| `browser_click` | Click something on the open page, by CSS selector or by the text it shows. |
+| `browser_type` | Type into one field of the open page, replacing what is in it. |
+| `browser_fill` | Fill several fields of a form at once, each by CSS selector, and click a button to send it if you give one. |
+| `browser_wait` | Wait until something shows on the open page (a CSS selector, or some text), or for a number of seconds. |
+| `browser_screenshot` | Take a picture of the open page and save it. |
+| `browser_close` | Close the browser. |
 | `recall` | Search what you have written down and what was said, by keyword: every file in your memory folder (notes, journal, skills, the handoff), the area pages, and past conversation. |
 | `prepare` | Get a piece of work ready for the owner before they ask: a draft reply, a document you found or wrote, an action ready to run, or a note. |
 | `prepared_withdraw` | Take a prepared item away because the matter is handled or no longer applies: the owner answered it themselves, the request was cancelled, it went stale. |
 | `prepared_list` | See what you have prepared for the owner and how each item stands: waiting, edited by them, a newer version of yours waiting for them, or closed. |
-| `propose_change` | Propose one exact change to your own setup: a setting, a rule, one of your prompts, which presets you use, or a routine. |
+| `self_edit` | Change one of your own files: a prompt (your copy of it), a preset of your home, a skill, or an extension. |
+| `self_change` | Change your own code: a fix or a feature in how you work that no setting, prompt, skill or extension can give. |
+| `propose_change` | Make or propose one exact change to your own setup: a setting, a rule, one of your prompts, which presets you use, or a routine. |
 | `web_fetch` | Read a web page or an API address and get its text. |
 | `second_opinion` | Ask a different model to check your thinking before something that matters: a plan, a conclusion, a risky change, a message that is hard to take back. Only offered once its setting is on. |
 | `web_search` | Search the web. Only offered once its setting is on. |
@@ -622,6 +711,8 @@ Typed as a message, from any channel. They are answered by code, with no model c
 
 | Command | What it does |
 |---|---|
+| `/agents [examples]` | Show the coding agents that are set up and whether each program is on this machine. "examples" shows ready settings to copy. |
+| `/browser [close]` | Show whether the browser tools are available and where the browser keeps its sign-ins. "close" closes it. |
 | `/changes [undo <number>]` | What changed in my setup lately, and by whom. "undo <number>" puts one back. |
 | `/exam` | How the last exam run went. Runs are started from the terminal. |
 | `/handoffs [done <id> [a line for them]]` | What you passed to others in the household and what they passed to you, with where each stands. |
@@ -630,7 +721,7 @@ Typed as a message, from any channel. They are answered by code, with no model c
 | `/hooks [test <name> <json>]` | Show the hooks and how each is doing, or try an event against one without waking anything. |
 | `/initiative [1-4]` | Show or set how much it does unasked. |
 | `/loops [close <number> [how it ended]]` | Show open loops, or close one. |
-| `/mode [<name> [2h \| until 17:00 \| off] \| off \| careful \| trusted]` | Modes: show them, switch one on (for a while, or until a time) or off, or "/mode off" for all. "careful" and "trusted" set the rules mode instead. careful: commands and outside writes ask until a rule allows them. trusted: they run unless a rule says ask. |
+| `/mode [<name> [2h \| until 17:00 \| off] \| off \| careful \| trusted]` | Modes: show them, switch one on (for a while, or until a time) or off, or "/mode off" for all. "careful" and "trusted" set the rules mode instead. trusted (full power, the default): commands, writes and connected tools run unless a rule says ask. careful: they ask until a rule allows them. Either way credentials, other people's homes and its own rules stay off limits, and after outside content effects ask. |
 | `/model [<profile>] [<provider/id>]` | Show which model each lane uses, or set a profile's model (the "main" profile when none is named). |
 | `/new` | Start a fresh conversation. Memory and open loops carry over; the transcript does not. |
 | `//preset [list \| show <name>]` | Which presets are in use, and what a preset changes |
@@ -643,6 +734,8 @@ Typed as a message, from any channel. They are answered by code, with no model c
 | `/sandbox [check]` | Show whether shell commands run inside a sandbox. "check" looks at the machine again. |
 | `/schedules [cancel <number>]` | Show what it has scheduled for itself, or cancel one. |
 | `/search <words>` | Search everything said in past conversations. |
+| `/secrets` | Show the secrets the assistant can use by placeholder, whether each has a value, and where each may go. Never the values. |
+| `/self` | What I am changing about my own files and code: changes waiting for you, and changes to my code under way or done. |
 | `/sources [check <name> [wake] \| run <name> \| pause <name> \| resume <name>]` | Show what is watched and how each source is doing, try a check, run one now, or pause one. |
 | `/status` | What it is doing, what is waiting on you, and anything wrong. |
 | `/stop [#number \| all]` | Stop the answer in progress, one piece of work by number, or everything. |
@@ -721,7 +814,9 @@ The system prompt and the state block are built from these, lowest order first. 
 | system | 500 | `MEMORY.md` |
 | system | 550 | `memory-size` |
 | system | 650 | `prepared-how` |
+| system | 660 | `secrets` |
 | system | 660 | `tuning-how` |
+| system | 670 | `self-how` |
 
 ## Every hook
 
@@ -729,11 +824,11 @@ Moments at which code of a part or an extension runs (`registerHook`). The numbe
 
 | Hook | When | Registered |
 |---|---|---|
-| `start` | Once, when the assistant starts. | 3 |
-| `stop` | Once, when it stops. | 5 |
-| `tick` | Every few seconds. Anything on a timer lives here. | 8 |
+| `start` | Once, when the assistant starts. | 4 |
+| `stop` | Once, when it stops. | 6 |
+| `tick` | Every few seconds. Anything on a timer lives here. | 9 |
 | `turn:before` | Before a turn runs. May add to what the model is told. | 2 |
-| `turn:after` | After a turn, whether it worked or not. | 3 |
+| `turn:after` | After a turn, whether it worked or not. | 4 |
 | `message` | Every message stored in the conversation. | 0 |
 | `request` | A last look at the request before it goes to the engine. | 0 |
 
@@ -741,7 +836,7 @@ Moments at which code of a part or an extension runs (`registerHook`). The numbe
 
 | What | The ones there are |
 |---|---|
-| Kinds of event that start a turn (`registerWake`) | `chat`, `routine`, `job`, `task`, `approved`, `answer`, `pitch`, `hook`, `handoff-accepted`, `prepared`, `source`, `tune` |
+| Kinds of event that start a turn (`registerWake`) | `chat`, `routine`, `job`, `task`, `approved`, `answer`, `pitch`, `hook`, `handoff-accepted`, `prepared`, `self-change`, `source`, `tune` |
 | Kinds of channel (`registerChannelKind`) | `telegram`, `ntfy`, `webhook`, `discord`, `slack`, `desktop` |
 | Engines (`registerEngine`) | `pi` |
 
@@ -756,9 +851,15 @@ Functions a part offers by name with `provide`, for other parts and extensions t
 | `proposeChange` |
 | `registerSignal` |
 | `registerTranscriber` |
+| `secrets` |
+| `secrets.shell` |
+| `selfEdit` |
+| `selfSettled` |
 | `sources.registerKind` |
 | `style.for` |
+| `tool-arguments` |
 | `tuningSignals` |
+| `undoAnyChange` |
 | `undoChange` |
 | `withdrawPrepared` |
 | `words` |
@@ -812,15 +913,20 @@ GET    /agentos/v1/health
 POST   /agentos/v1/turns
 GET    /agentos/v1/turns/:id
 POST   /agentos/v1/turns/:id/cancel
+GET    /api/agents
+GET    /api/browser
 GET    /api/words
 PUT    /api/words/:key
 DELETE /api/words/:key
+GET    /api/did
+POST   /api/did/seen
 GET    /api/exam/scenarios
 GET    /api/exam/results
 GET    /api/exam/results/:id
 GET    /api/handoffs
 POST   /api/handoffs/:id/done
 POST   /api/handoffs/:id/note
+GET    /api/mail/sent
 GET    /api/recall
 GET    /api/memory/health
 GET    /api/prepared
@@ -831,6 +937,8 @@ GET    /api/presets/:name
 PUT    /api/presets
 GET    /api/differences
 GET    /api/sandbox
+GET    /api/secrets
+GET    /api/self
 GET    /api/sources
 POST   /api/sources/:name/check
 POST   /api/sources/:name/pause

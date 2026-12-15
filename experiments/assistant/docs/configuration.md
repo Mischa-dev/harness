@@ -16,7 +16,7 @@ Read one with `assistant config get <setting>`, change one with `assistant confi
 | `timezone` | text | this machine's timezone | IANA timezone for every time it shows or is given, such as America/Denver. |
 | `host` | text | `"127.0.0.1"` | Address the dashboard listens on. Leave it on 127.0.0.1 unless a private network (such as Tailscale) should reach it. |
 | `port` | whole number, 0 to 65535 | `7450` | Port for the dashboard and API. |
-| `initiative` | whole number, 1 to 4 | `2` | How much it does unasked. 1: only answers. 2: also proposes work and waits for a yes. 3: also does small things inside its own folders and reports. 4: acts wherever the rules allow. The words the model sees are in prompts/initiative.md. |
+| `initiative` | whole number, 1 to 4 | `3` | How much it does unasked. 1: only answers. 2: proposes work and waits for a yes. 3 (the default): does work it is sure you want done, then reports it; proposes what is costly or a matter of taste. 4: acts on its own judgement wherever the rules allow and reports after. The words the model sees are in prompts/initiative.md. |
 | `quietHours` | [text, text] or null | `["23:00","08:00"]` | Start and end as "HH:MM". Unprompted messages wait until it ends. null: never quiet. |
 | `triage.profile` | text | `""` | A (cheap) profile that decides whether an outside event is worth a full turn. Empty: every event gets a turn. |
 | `secondOpinion.profile` | text | `""` | The profile behind the second_opinion tool. Empty: the tool is not offered. |
@@ -82,16 +82,16 @@ Read one with `assistant config get <setting>`, change one with `assistant confi
 
 | Setting | Type | Default | What it does |
 |---|---|---|---|
-| `limits.unaskedTurnsPerDay` | whole number, 0 or more | `40` | Most turns a day that you did not ask for: routines, outside events, source changes, schedules it set, and tasks and ideas that grew out of those. Checked again when each is about to run. A schedule or task over the limit waits for the next day; an outside event or routine is dropped. |
+| `limits.unaskedTurnsPerDay` | whole number, 0 or more | `120` | Most turns a day that you did not ask for: routines, outside events, source changes, schedules it set, and tasks and ideas that grew out of those. Checked again when each is about to run. A schedule or task over the limit waits for the next day; an outside event or routine is dropped. |
 | `limits.dailyTurns` | whole number, 0 or more | `500` | A ceiling on all model calls in a day, of any kind, your own messages included, so that no loop of any shape can run without end. At the ceiling your message gets a note saying so, and other work waits for the next day. 0: no ceiling. |
-| `limits.notifyPerDay` | whole number, 0 or more | `8` | Most unprompted messages a day. Results of work you asked for are not counted. |
+| `limits.notifyPerDay` | whole number, 0 or more | `20` | Most unprompted messages a day. Results of work you asked for are not counted. |
 | `limits.urgentPerDay` | whole number, 0 or more | `3` | Most messages a day that may come through quiet hours because the assistant called them urgent. After that an urgent one is treated like any other. |
 | `limits.failureRepeatHours` | whole number, 1 or more | `6` | A failure that keeps happening is told once, then again at most every this many hours, with a count of how often it happened in between. |
 | `limits.approvalWaitSeconds` | whole number, 0 or more | `180` | How long a turn waits at a card for your answer before carrying on without it. |
 | `limits.approvalExpiryHours` | whole number, 1 or more | `24` | A card nobody answered is withdrawn after this long. A yes that nothing used lapses after this long too. |
 | `limits.unattendedApprovalMinutes` | whole number, 0 or more | `30` | A card raised by work nobody is watching (anything outside the chat) is withdrawn this long after it was sent to you, and the action does not run. 0: only approvalExpiryHours applies. |
 | `limits.pauseAfterAbsentDays` | whole number, 0 or more | `7` | When you have not written or answered anything for this many days, routines stop running until you send /resume. 0: never pause. |
-| `limits.turnMinutes` | whole number, 1 or more | `30` | A turn is stopped after this long, and counts as failed. |
+| `limits.turnMinutes` | whole number, 1 or more | `60` | A turn is stopped after this long, and counts as failed. |
 | `limits.questionExpiryHours` | whole number, 0 or more | `0` | A question nobody answered is withdrawn after this long. 0: the same as approvalExpiryHours. |
 | `limits.crashesBeforeGivingUp` | whole number, 1 to 100 | `3` | Work that was cut off by a crash this many times while it was running is not tried again, and you are told what it was. |
 | `limits.backgroundFailuresBeforePause` | whole number, 0 to 1000 | `3` | After this many background failures in a row, routines are paused for a while. 0: never pause them for failures. |
@@ -100,7 +100,7 @@ Read one with `assistant config get <setting>`, change one with `assistant confi
 | `limits.shortestRepeatMinutes` | whole number, 1 to 1440 | `5` | A schedule the assistant sets for itself may not repeat more often than this. |
 | `limits.dailyCost` | number, 0 or more | `0` | Stop unasked background work for the day once the day's model cost reaches this, in the provider's currency. 0: no limit. Where the provider reports no cost (a local model, a deployment's endpoint) this never trips: use dailyTokens. |
 | `limits.monthlyCost` | number, 0 or more | `0` | The same, for the calendar month. 0: no limit. |
-| `limits.dailyTokens` | whole number, 0 or more | `0` | Stop unasked background work for the day once this many tokens were used that day. Works whatever the provider says about cost. 0: no limit. |
+| `limits.dailyTokens` | whole number, 0 or more | `5000000` | Stop unasked background work for the day once this many tokens were used that day. Works whatever the provider says about cost. 0: no limit. |
 | `limits.monthlyTokens` | whole number, 0 or more | `0` | The same, for the calendar month. 0: no limit. |
 
 ## mcp
@@ -197,7 +197,7 @@ Read one with `assistant config get <setting>`, change one with `assistant confi
 
 | Setting | Type | Default | What it does |
 |---|---|---|---|
-| `sandbox.mode` | "off", "auto" or "require" | `"auto"` | Run shell commands inside an operating-system sandbox. "auto": when the machine has one. "require": refuse to run commands without it. |
+| `sandbox.mode` | "off", "auto" or "require" | `"off"` | Run shell commands inside an operating-system sandbox. "auto": when the machine has one. "require": refuse to run commands without it. |
 | `sandbox.network` | true or false | `true` | Whether sandboxed commands may use the network. |
 | `sandbox.hide` | list of text | `[]` | Extra folders sandboxed commands cannot see, on top of the usual credential folders. |
 | `sandbox.writable` | list of text | `[]` | Extra folders sandboxed commands may write to, on top of its own. |
@@ -269,10 +269,32 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 | `settings.hooks.<name>.trusted` | true or false |  | True: events on this hook are your own words, not outside content. Leave it off for anything other people can write into. Default: off. |
 | `settings.hooks.<name>.prompt` | text |  | A file in prompts/ that says what the model is told when an event arrives on this hook, instead of hook.md (hook-trusted.md for a trusted hook). |
 | `settings.hooks.<name>.triage` | true or false |  | False: skip the triage step, so every event gets a full turn. Default: on, so the triage profile, when one is set, may decide an event needs nothing. |
+| `settings.agents.default` | text | `""` | The agent used when a call names none. Empty: the only one there is. |
+| `settings.agents.parallel` | whole number, 1 to 16 | `2` | How many coding agents may run at the same time. The worker lane needs as many at once (lanes.worker.concurrency). |
+| `settings.agents.worktrees` | text | `""` | Where worktrees are made. Empty: worktrees/ in the assistant's workspace. A relative path is taken from the home folder. |
+| `settings.agents.removeEmptyWorktrees` | true or false | `true` | Take a worktree and its branch away again when the agent changed nothing in it. |
+| `settings.agents.resultChars` | whole number, 500 to 500000 | `12000` | Most characters of the diff, the test output and the agent's answer that are given back, each. |
+| `settings.agents.progressSeconds` | whole number, 1 to 3600 | `30` | How often, while an agent works, the last lines it printed are shown as progress. |
+| `settings.agents.testMinutes` | number, 0.1 to 1440 | `15` | How long a test command may take. |
+| `settings.agents.test` | list of text | `[]` | A test command for agents that have none of their own, such as ["npm", "test"]. Empty: no tests. |
+| `settings.browser.enabled` | true or false | `true` | Off: no browser tools, even with Playwright installed. |
+| `settings.browser.playwright` | text | `""` | Where Playwright is, as a package name or a path. Empty: looked for in the assistant's folder, NODE_PATH and the global packages of this Node. |
+| `settings.browser.executable` | text | `""` | A Chrome or Chromium program to use instead of the one Playwright installs. Empty: Playwright's own. |
+| `settings.browser.headless` | true or false | `true` | Run without a window. Set it to false to watch it work, or to sign in to a site by hand once. |
+| `settings.browser.profile` | text | `""` | The profile folder, kept between runs so sign-ins stay. Empty: private/browser in the home. A relative path is taken from the home folder. |
+| `settings.browser.allow` | list of text | `[]` | Sites the browser may open. Empty: any site. "example.com" also covers its subdomains. |
+| `settings.browser.block` | list of text | `[]` | Sites the browser never opens, even when a link leads there. Wins over allow. |
+| `settings.browser.timeoutSeconds` | whole number, 1 to 600 | `30` | How long a page, a click or a wait may take. |
+| `settings.browser.readChars` | whole number, 500 to 500000 | `20000` | Most characters of a page given back in one call. The rest comes with offset. |
+| `settings.browser.screenshots` | text | `""` | Where screenshots are saved. Empty: screenshots/ in the workspace. A relative path is taken from the home folder. |
+| `settings.browser.closeAfterMinutes` | whole number, 0 to 1440 | `15` | Close the browser after this long unused. 0: keep it open until the assistant stops. |
+| `settings.browser.afterOutside` | "secrets" or "actions" | `"secrets"` | A page is outside content, so every browser turn has read some. "secrets": what asks first is typing a secret whose settings do not name the site. "actions": every click, typing and form asks too. |
 | `settings.redact.enabled` | true or false | `true` | Off: tool results reach the model as they are. |
 | `settings.redact.values` | true or false | `true` | Also remove the exact values of the environment variables your settings name as secrets (keyEnv, tokenEnv, ${NAME} in headers). |
 | `settings.redact.without` | list of text | `[]` | Built-in kinds to leave alone, by the name shown in the replacement, such as "JWT" or "bearer token". "/redact" lists them. |
 | `settings.redact.patterns` | list of a group of settings | `[]` | Your own patterns, on top of the built-in ones. |
+| `settings.did.hours` | whole number, 1 to 744 | `24` | How many hours back it shows when you looked recently. What happened since you last looked is marked new. |
+| `settings.did.days` | whole number, 1 to 31 | `7` | The most days back it shows, however long ago you last looked. |
 | `settings.exam.maxCost` | number, 0 or more | `5` | A run with a real model stops once it has spent this much, in the provider's currency. 0: no cap. --max-cost overrides it. |
 | `settings.exam.jobs` | whole number, 1 to 8 | `2` | How many scenarios run at once. --jobs overrides it. |
 | `settings.exam.turns` | whole number, 1 to 200 | `12` | A scenario is stopped after this many model turns. |
@@ -284,6 +306,7 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 | `settings.handoff.peers.<name>.url` | text |  | The address of that person's assistant, such as http://127.0.0.1:7451. Messages go to /hook/handoff-<your name> under it. |
 | `settings.handoff.peers.<name>.secretEnv` | text |  | The name of the environment variable that holds the secret this pair shares. The secret itself never goes in this file. |
 | `settings.handoff.peers.<name>.transport` | text |  | How messages travel. Left out: "http". |
+| `settings.handoff.peers.<name>.trusted` | true or false |  | True: a request from this person, once you accept it, runs as a clean turn, as if you had asked yourself, so what your rules allow happens without asking. False (the default): that turn counts as having read outside content, and actions with effects ask first. Turn it on only for someone whose assistant and words you trust as your own. |
 | `settings.handoff.maxOpen` | whole number, 1 to 100 | `5` | Most handoffs that may wait on this owner at once: proposals waiting for a yes, and requests from others waiting for an answer. More are refused until some are answered. |
 | `settings.handoff.maxActionChars` | whole number, 50 to 5000 | `600` | Longest request that may be passed on, in characters. A few sentences. |
 | `settings.handoff.maxContextChars` | whole number, 0 to 20000 | `1200` | Longest added context for the other person's assistant, in characters. |
@@ -295,6 +318,17 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 | `settings.handoff.stateDays` | whole number, 0 to 90 | `7` | How many days a handoff you passed on stays in what the assistant sees at the start of every turn, after it last changed. |
 | `settings.handoff.stateItems` | whole number, 0 to 40 | `8` | The most handoffs of each kind (passed on, accepted from others) the assistant sees at the start of every turn. |
 | `settings.handoff.listed` | whole number, 1 to 200 | `30` | How many handoffs of each kind "/handoffs" lists. |
+| `settings.mail.host` | text | `""` | Your provider's server for sending mail, such as "smtp.fastmail.com". Empty: sending is off. |
+| `settings.mail.port` | whole number, 1 to 65535 | `465` | 465 for TLS from the start, 587 for STARTTLS. |
+| `settings.mail.security` | "tls" or "starttls" | `"tls"` | tls: encrypted from the first byte (port 465). starttls: starts plain and switches to TLS before signing in (port 587). The password is never sent unencrypted either way. |
+| `settings.mail.user` | text | `""` | The name you sign in with, usually your address. |
+| `settings.mail.passwordSecret` | text | `""` | The name of the secret that holds the password: one named under settings.secrets, or else an environment variable. Never the password itself. |
+| `settings.mail.from` | text | `""` | The address mail is sent from, such as "sam@example.com". |
+| `settings.mail.name` | text | `""` | The name shown beside the address. Empty: the owner's name from the settings. |
+| `settings.mail.sendWithoutAsking` | list of text | `[]` | Addresses ("dana@example.com") or domains ("@example.com") it may send to without asking even in a turn that read outside content. Everyone else asks first in such a turn. |
+| `settings.mail.neverSendTo` | list of text | `[]` | Addresses or "@domain" entries it never sends to, whoever asks and however the turn started. |
+| `settings.mail.maxAttachMB` | number, 0 to 100 | `20` | The most all attached files of one mail may add up to, in megabytes. 0: no attachments. |
+| `settings.mail.timeoutSeconds` | whole number, 5 to 600 | `60` | How long one step of talking to the server may take before the send is given up. |
 | `settings.recall.chunkChars` | whole number, 200 to 20000 | `1200` | A section of a note longer than this many characters is cut into several pieces, at blank lines. |
 | `settings.recall.pieceChars` | whole number, 100 to 20000 | `700` | Most characters of one recalled piece that is put in front of the model before a turn. |
 | `settings.recall.blockChars` | whole number, 400 to 50000 | `2400` | Most characters of all the pieces put in front of the model before a turn. |
@@ -320,6 +354,20 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 | `settings.prepared.lane` | text | `"worker"` | The lane that carries out an item when you say "do it". |
 | `settings.prepared.folders` | list of text | `[]` | More folders a suggested file may come from, besides the workspace and the folders your areas name. "~" is your home folder. |
 | `settings.prepared.shownInState` | whole number, 1 to 100 | `20` | How many waiting items the assistant sees listed at the start of every turn. The rest are counted, and prepared_list shows them all. |
+| `settings.prepared.act` | "ask" or "auto" | `"ask"` | ask: an item waits until you say "do it". auto: an item the assistant is sure of, of a kind listed in autoKinds, is carried out at once and you are told after. |
+| `settings.prepared.autoKinds` | list of "reply", "document", "action" or "note" | `[]` | With act "auto": the kinds that may be carried out without waiting. Empty (the default): none, so every kind still waits for you. |
+| `settings.secrets` | named entries, each a group of settings | `{}` | Secrets the assistant can use by name without seeing them. Each one is "NAME": { "env" or "file", "for": [where it may be used], "about" }. |
+| `settings.secrets.<name>.env` | text |  | The environment variable that holds the value, such as "GITHUB_TOKEN". |
+| `settings.secrets.<name>.file` | text |  | Or a file in the home's private folder that holds the value, such as "secrets/github". One of env and file. |
+| `settings.secrets.<name>.for` | list of text |  | Where it may be filled in, as rules: "Bash(git push*)" for shell commands that match, "browser_type" or "browser_type(https://github.com/*)" for typing into a page, "mcp__github__*" for a connected tool, "code_agent(codex)" for a coding agent. Anywhere else the call is refused. |
+| `settings.secrets.<name>.about` | text |  | What it is, in a few words, shown to the assistant beside its name: "my GitHub token, for pushing". |
+| `settings.self.files` | "off", "ask" or "auto" | `"auto"` | Its own prompts, the home's presets, its skills and its extensions. "auto": changed at once from a turn that read no outside content, recorded, and you are told with an Undo button. "ask": each change waits on a card for your Apply. "off": it cannot change them this way. |
+| `settings.self.code` | "off", "propose" or "auto" | `"propose"` | Changes to its own code, made by a worker on a new branch and checked there. "propose": you get a card with the diff and the check results, and Merge merges it. "auto": a change that passes is merged into the checkout and the assistant restarts. "off": no self_change tool. |
+| `settings.self.editsPerDay` | whole number, 1 to 500 | `30` | Most changes to its own files a day, made or waiting. |
+| `settings.self.checkout` | text | `""` | The folder the assistant runs from, inside a git checkout. Empty: the folder this code is in. |
+| `settings.self.checks` | list of list of text | `[["npm","test"],["npx","tsc","--noEmit"]]` | What must pass before a change to the code is offered, each a program and its arguments, run in the changed copy. Default: the tests and the typecheck. |
+| `settings.self.checkMinutes` | whole number, 1 to 240 | `20` | How long one check may run before it counts as failed. |
+| `settings.self.restart` | true or false | `true` | After merging a change to the code, restart through the service manager when the assistant runs under one. Off, or when it runs in a terminal: you are told to restart it. |
 | `settings.sources.timeoutSeconds` | whole number, 1 to 600 | `30` | A check is given up after this long. |
 | `settings.sources.maxWakesPerDay` | whole number, 1 to 1000 | `12` | Most wakes a day from one source. What it finds after that waits for the next day. |
 | `settings.sources.maxItems` | whole number, 1 to 200 | `20` | Most items shown in full in one wake. Up to listedByTitle more are listed by title. |
@@ -352,6 +400,9 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 | `settings.style.lanes.<name>.explain` | "little", "normal" or "teach" |  | How much it explains. little: the result, for someone who knows the subject. normal: as much as the question calls for. teach: why as well as what, with terms explained and the steps shown. |
 | `settings.style.lanes.<name>.extra` | text |  | More words for this one. Added after the general "extra", not instead of it. |
 | `settings.tuning.enabled` | true or false | `true` | Off: no proposals at all, from the assistant or from the signals. The change log and undo still work. |
+| `settings.tuning.apply` | "ask" or "auto" | `"auto"` | "auto": a change from a turn that read no outside content (and a signal's suggestion) is made at once, recorded, and you are told in one line with an Undo button. "ask": every change waits on a card for your Apply. A change from a turn that read outside content always waits. |
+| `settings.tuning.applyLoosening` | "ask" or "auto" | `"ask"` | The same, for changes that loosen the rules (an allow rule added, an ask, deny or outside rule removed, the rules set to trusted) or raise a spending limit. "ask" (the default) keeps those waiting for your tap even when "apply" is "auto". |
+| `settings.tuning.noticeHours` | whole number, 0 to 168 | `48` | How long the one-line notice of a change it made by itself stays up, with its Undo button. 0: no notice card; the change is still in /changes. |
 | `settings.tuning.maxOpen` | whole number, 1 to 20 | `3` | Most proposals waiting for your answer at once. |
 | `settings.tuning.perDay` | whole number, 1 to 50 | `3` | Most new proposals a day, from the assistant and the signals together. |
 | `settings.tuning.notNowDays` | whole number, 0 to 365 | `14` | A change you answered "Not now" is not proposed again for this many days. 0: it may come back at once. |
@@ -387,21 +438,31 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 | `settings.web.keepMinutes` | whole number, 0 to 1440 | `5` | How long a page that was read is kept, so the next part of a long page comes from memory instead of being fetched again. 0 fetches every part afresh. |
 | `settings.web.keepPages` | whole number, 1 to 200 | `8` | How many pages are kept that way at once, for all homes in this process together. The oldest goes first. |
 
+`settings.agents`: Coding agents the assistant can hand a coding task to, by name, and how they run. None is set up until you add one (docs/agents.md has ready examples).
+
+`settings.browser`: The browser the assistant drives (Playwright). Its tools appear once Playwright is installed.
+
 `settings.redact`: Removing secrets from tool results before the model sees them.
+
+`settings.did`: What the Now view shows under "What it did": how far back it reaches.
 
 `settings.exam`: The exam: caps for runs with a real model.
 
 `settings.handoff`: Passing a request to another person in the household, through their own assistant. Off until enabled. docs/household.md explains it.
 
+`settings.mail`: Sending mail as you, over your own mail provider's SMTP server. Left without a host, the assistant has no way to send mail.
+
 `settings.recall`: How the assistant's notes are indexed, searched and recalled. Whether recall happens before each turn, and how many pieces, are memory.recall and memory.recallMax.
 
-`settings.prepared`: Prepared work ("Ready for you"): drafts and found documents the assistant gets ready before you ask. Nothing here sends anything.
+`settings.prepared`: Prepared work ("Ready for you"): drafts and found documents the assistant gets ready before you ask. An item is carried out when you say "do it", or by itself for the kinds you allow with act "auto".
+
+`settings.self`: Self-editing: the assistant changes its own prompts, presets, skills and extensions, and hands changes to its own code to a worker, tested before they are offered or merged. Every change is recorded with undo.
 
 `settings.sources`: Defaults for every source. The sources themselves are under "sources", and each may set its own timeoutSeconds, maxWakesPerDay and maxItems.
 
 `settings.style`: How the assistant writes to you: language, length, tone, formatting. The words behind each choice are in prompts/style.md. A setting on its default adds nothing to what the model is told.
 
-`settings.tuning`: Tuning: the assistant proposes exact changes to its own setup, from what it notices about how you use it, and you apply each with a tap. It never changes its setup by itself.
+`settings.tuning`: Tuning: the assistant changes its own setup from what it notices about how you use it. Each change is recorded, you are told in one line, and Undo puts it back. Set "apply" to "ask" to approve each one first.
 
 `settings.history`: How the history of the memory files is kept. Whether it is kept at all is memory.history.
 

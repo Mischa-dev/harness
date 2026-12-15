@@ -135,7 +135,7 @@ Skills are under `state/skills/`, so they are covered. Never kept: `private/`, `
 
 **When a snapshot is taken.**
 
-- After each turn that changed a kept file. The message says what caused it: `chat #12 (chat lane): remember that the boat is in the shed`.
+- After each turn that changed a kept file. The message says what caused it: `chat #12 (chat lane): remember that the boat is in the shed`. Only files the model's tools can write are in that snapshot. The settings, the rules and the area pages (`config.json`, `policy.json`, `areas/`) are files only you change: if they changed while the turn ran (you edited them in the dashboard, or tuning applied a change), they get a snapshot of their own first, as yours, with the message `settings or rules changed while chat #12 ran (not by its tools)`.
 - Every `settings.history.everySeconds`, before each turn, and when you save a file in the dashboard, for changes no turn made. The message is `edited by hand`.
 - When the assistant starts, for whatever changed while it was not running.
 
@@ -152,6 +152,7 @@ There are no empty snapshots. Looking for changes is a directory listing, so git
 
 - `POST /api/history/restore` with `{ "id": "...", "path": "state/MEMORY.md" }` puts one file back as it was in that snapshot. What was there is recorded first. A file that did not exist in that snapshot is removed.
 - `/undo` in chat, or `POST /api/history/undo`, undoes the most recent snapshot the assistant made: each file it changed goes back to how it was just before. A file that has changed again since is left alone and named in the answer, so later work is never lost. Asking again undoes the one before.
+- `/undo` never touches `config.json`, `policy.json` or `areas/`, not even in a snapshot made before they were kept apart: they are named in the answer as left alone. So a deny rule you added while a turn was running cannot be taken away by undoing that turn. Changes the assistant made to its settings and rules are undone through tuning's change log instead (`/changes undo <number>`, [tuning.md](tuning.md)), and so are changes to its own prompts, skills, presets, extensions and code ([self.md](self.md)).
 
 **By hand.** It is an ordinary git history, so you can read it with git:
 

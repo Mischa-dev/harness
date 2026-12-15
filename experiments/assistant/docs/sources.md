@@ -13,7 +13,7 @@ This is how the assistant hears about things you did not tell it. Routines make 
 5. **Triage.** If `triage.profile` names a profile, that model reads the event first and answers ACT or IGNORE. IGNORE ends it there.
 6. **The turn.** Otherwise the assistant decides between nothing, a note in memory, an open loop, a message to you, or an idea card. It is told to prefer silence when in doubt.
 
-The turn starts out distrusting what it read, like any outside content: actions with effects ask you first. A source that only you can write to can say `"trusted": true`, and then its content does not do that.
+The turn starts out distrusting what it read, like any outside content: while the outside-text guard is on, actions with an effect beyond its own folders ask you first. A source that only you can write to can say `"trusted": true`, and then its content does not do that.
 
 Quiet hours, the daily budget for unasked work (`limits.unaskedTurnsPerDay`, the cost limits) and the source's own daily limit never stop the checking. They only delay the wake. What was found is kept and handed over, as one event, as soon as a wake is allowed again.
 
@@ -251,7 +251,7 @@ Notes:
 - Use the address of your workspace's MCP server and a token of your own in the environment (`WORKSPACE_TOKEN` here).
 - If your connection needs an argument on every call (for example `actAs`), put it in `arguments`.
 - The events carry ids, not text. The assistant sees each event as JSON and opens what it names with the workspace's own tools, which it already has because the server is under `mcp`.
-- Other people can cause these events, so leave the source untrusted. The turn then asks before actions with effects.
+- Other people can cause these events, so leave the source untrusted. The turn then asks before actions with an effect beyond its own folders.
 - If more than `limit` events arrive between two checks, the rest come with the next check. The cursor does not skip them.
 
 ## Trying a source

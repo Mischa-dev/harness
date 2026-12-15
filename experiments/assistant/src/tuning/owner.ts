@@ -7,7 +7,7 @@ import type { Assistant } from '../assistant.ts'
 import { DAY, localStamp } from '../clock.ts'
 import { refuse, type CardSource, type Command, type RouteHandler } from '../registry.ts'
 import { registerWords, say } from '../words.ts'
-import { actOnProposal, changeView, proposalCards, proposalView, undoChange } from './proposals.ts'
+import { actOnCard, changeView, noticesUp, proposalCards, proposalView, undoAnyChange } from './proposals.ts'
 import { tuningSettings } from './settings.ts'
 import { runSignals } from './signals.ts'
 import { changeById, openProposals, proposalById, recentChanges, recentProposals, tables } from './store.ts'
@@ -15,6 +15,7 @@ import { changeById, openProposals, proposalById, recentChanges, recentProposals
 registerWords('tuning', {
   'by-you': { text: 'you', note: 'Who made a change, in /changes.' },
   'by-proposal': { text: 'you, from a proposal', note: 'Who made a change, in /changes.' },
+  'by-assistant': { text: 'me, by myself', note: 'Who made a change, in /changes: the assistant, at once, without waiting for a tap.' },
   'undone-mark': { text: ' (undone)', note: 'Added after a change in /changes that was undone. Keep the space at the start.' },
   'change-line': '#{{id}} {{when}}, {{by}}: {{title}}{{undone}}',
   'changes-none': 'Nothing about my setup has changed yet.',
@@ -39,7 +40,7 @@ registerWords('tuning', {
 export const cardSource: CardSource = {
   part: 'tuning',
   cards: proposalCards,
-  act: (a, id, action) => actOnProposal(a, Number(id), action),
+  act: (a, id, action) => actOnCard(a, id, action),
 }
 
 // --- routes --------------------------------------------------------------------------------------------
@@ -53,7 +54,7 @@ const idOf = (text: string | undefined) => (/^\d+$/.test(text ?? '') ? Number(te
 export const undoRoute: RouteHandler = ({ assistant, params }) => {
   const id = idOf(params.id)
   if (!changeById(assistant.store, id)) throw refuse(404, 'No such change.')
-  return undoChange(assistant, id)
+  return undoAnyChange(assistant, id)
 }
 
 /** POST /api/tuning/proposals/:id/:action, the same as pressing the card's button. */
@@ -66,6 +67,7 @@ export const actRoute: RouteHandler = ({ assistant, params }) => {
 
 export const snapshot = (a: Assistant) => ({
   open: openProposals(a.store).length,
+  notices: noticesUp(a).length,
   changesThisWeek: tables(a.store).get<{ n: number }>('SELECT COUNT(*) n FROM tuning_changes WHERE at>=?', a.clock.now() - 7 * DAY)!.n,
 })
 
@@ -75,19 +77,19 @@ export const changesCommand: Command = {
   name: 'changes',
   usage: 'changes [undo <number>]',
   description: 'What changed in my setup lately, and by whom. "undo <number>" puts one back.',
-  run: (a, args) => {
+  run: async (a, args) => {
     const words = args.trim().split(/\s+/).filter(Boolean)
     if (words[0] === 'undo') {
       const id = Number((words[1] ?? '').replace('#', ''))
       if (!Number.isInteger(id) || id <= 0) return say(a.paths, 'tuning.changes-usage')
-      return undoChange(a, id).text
+      return (await undoAnyChange(a, id)).text
     }
     if (words.length) return say(a.paths, 'tuning.changes-usage')
     const rows = recentChanges(a.store, 10)
     const waiting = openProposals(a.store).length
     const tz = a.config.timezone
     const lines = rows.map((r) =>
-      say(a.paths, 'tuning.change-line', { id: r.id, when: localStamp(r.at, tz), by: say(a.paths, r.by === 'proposal' ? 'tuning.by-proposal' : 'tuning.by-you'), title: r.title, undone: r.undone ? say(a.paths, 'tuning.undone-mark') : '' }),
+      say(a.paths, 'tuning.change-line', { id: r.id, when: localStamp(r.at, tz), by: say(a.paths, r.by === 'proposal' ? 'tuning.by-proposal' : r.by === 'assistant' ? 'tuning.by-assistant' : 'tuning.by-you'), title: r.title, undone: r.undone ? say(a.paths, 'tuning.undone-mark') : '' }),
     )
     return [rows.length ? lines.join('\n') : say(a.paths, 'tuning.changes-none'), waiting ? say(a.paths, 'tuning.changes-waiting', { count: waiting }) : '', rows.length ? say(a.paths, 'tuning.changes-hint') : ''].filter(Boolean).join('\n\n')
   },

@@ -1,5 +1,5 @@
 {
-  "description": "Speaks when spoken to. No ideas, no morning message, almost nothing unprompted.",
+  "description": "Speaks when spoken to. No ideas, no morning message, almost nothing unprompted. Quiet in what it says, not timid in what it does: asked to do something, it does all of it.",
   "config": {
     "initiative": 1,
     "routines": {

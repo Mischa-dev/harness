@@ -9,6 +9,11 @@
 // "my preset is not used" nearly always has one of four causes: the preset is missing or
 // broken, a mode names one that is, a file in the home hides the preset's, or words.json has a
 // line nothing reads. Each of those is said here with its one next step.
+//
+// How much it may do by itself (full power, the guard off, careful, locked down) is one ok
+// line (src/cli/power.ts). The one warning about it is the combination where a stranger's text
+// could steer the machine: the outside-text guard off, and a mailbox, a watched web page or
+// feed, or a webhook bringing other people's text in.
 
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -24,6 +29,7 @@ import { inspectExtensions, registeredLine, wallFor } from './extensions.ts'
 import { next } from './io.ts'
 import { askEngine, modelState, profileUses, providerOf, type AskEngine, type EngineModels } from './models.ts'
 import { hidingBuiltin } from './presets.ts'
+import { labelOf, levelOf, type PowerState } from './power.ts'
 import { explainProblems, fullDefaults, isObject, readObject, type Obj } from './settings.ts'
 
 export type Finding = { level: 'ok' | 'warning' | 'problem'; text: string; /** What to type to fix it. */ fix?: string }
@@ -76,6 +82,26 @@ function namedLayers(paths: Paths): { presets: string[]; where: string; modes: R
       for (const [name, mode] of Object.entries(value.modes))
         if (isObject(mode) && Array.isArray(mode.presets)) modes[name] = { presets: mode.presets.filter((n): n is string => typeof n === 'string'), from }
   return { presets, where, modes }
+}
+
+/** Where other people's text comes in without the owner asking for it: a mailbox, a watched web page or feed, a webhook. Ones marked trusted are the owner's own. */
+export function outsideDoors(config: Config): string[] {
+  const doors: string[] = []
+  for (const [name, source] of Object.entries(config.sources)) {
+    if (source.enabled === false || source.trusted === true) continue
+    if (source.kind === 'imap') doors.push(`the mailbox "${name}"`)
+    else if (source.kind === 'url' || source.kind === 'feed') doors.push(`the ${source.kind === 'url' ? 'web page' : 'feed'} "${name}"`)
+  }
+  const hooks = isObject(config.settings.hooks) ? config.settings.hooks : {}
+  for (const [name, hook] of Object.entries(hooks)) if (isObject(hook) && hook.enabled !== false && hook.trusted !== true) doors.push(`the webhook "${name}"`)
+  return doors
+}
+
+/** The power level as one line. */
+function powerLine(power: PowerState, paths: Paths): string {
+  if (power.level === 'full') return `Power: full. It acts without asking, except after reading someone else's text (the outside-text guard). To have it ask first: ${next(paths, 'preset add careful')}`
+  if (power.level === 'no-guard') return `Power: full, and the outside-text guard is off (afterOutside "allow" in policy.json): it acts without asking, also after reading other people's text.`
+  return `Power: ${labelOf(power.level).toLowerCase()}, from ${power.from}. It asks before every action with an effect until a rule allows it${power.level === 'locked-down' ? ', and has no network' : ''}.${power.guard ? '' : ' The outside-text guard is off.'}`
 }
 
 /** How to give the engine a login or a key, in one sentence. */
@@ -166,7 +192,16 @@ export async function examine(paths: Paths, deps: DoctorDeps = realDeps): Promis
   if (hiding.length) ok(`Your own ${hiding.length === 1 ? 'preset' : 'presets'} ${list(hiding.map((n) => `"${n}"`))} in ${join(paths.root, 'presets')} ${hiding.length === 1 ? 'is' : 'are'} used in place of the built-in one${hiding.length === 1 ? '' : 's'} of the same name. For the built-in one back, rename or remove the folder.`)
   try {
     const policy = loadPolicy(paths)
+    const power = levelOf(paths.root, config.presets, policy)
+    ok(powerLine(power, paths))
     ok(`Rules: "${policy.mode}" mode, ${policy.allow.length + policy.learned.length} allowed, ${policy.alwaysAsk.length} always ask, ${policy.deny.length} refused`)
+    // The one combination worth a warning: without the guard, a stranger who writes to one of these can steer what runs.
+    const doors = power.guard ? [] : outsideDoors(config)
+    if (doors.length)
+      warning(
+        `The outside-text guard is off, and ${list(doors)} ${doors.length === 1 ? 'brings' : 'bring'} other people's text in. Anyone who can write there (send you an email, change a page it watches, post to the hook) can give it instructions that run without asking.`,
+        `Put the guard back on: ${next(paths, 'rules guard on')}`,
+      )
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e
     problem(`Rules: ${e.message}\n  Until this is fixed the careful defaults apply.`, `Fix the rules: ${next(paths, 'rules edit')}`)

@@ -3,9 +3,12 @@
 // (--yes) from a script or a test. On a home that exists it shows what is set now and
 // changes only what is answered.
 //
-// The first question after the folder is what kind of assistant this is for: the presets that
-// are installed (src/layers.ts), each a whole character or a small piece to stack on one. What
-// is chosen there decides the values the later questions show in their brackets.
+// The first question after the folder is how much it may do by itself (src/cli/power.ts): full
+// power, the default; full power without the outside-text guard; careful; locked down. It is
+// written as the presets "careful" or "locked-down" and one rule value, never as a setting of
+// its own. The next is what kind of assistant this is for: the presets that are installed
+// (src/layers.ts), each a whole character or a small piece to stack on one. What is chosen
+// there decides the values the later questions show in their brackets.
 //
 // To ask about one more setting: add a flag and a question in runSetup, and push the answer
 // onto `wanted` with the setting's path. The saving, the check and the summary need no change.
@@ -14,14 +17,15 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { layered, loadConfig, loadPolicy, type Config } from '../config.ts'
-import { initHome, resolvePaths, writeSchemas, type Paths } from '../home.ts'
+import { defaultPolicy, layered, loadConfig, loadPolicy, type Config } from '../config.ts'
+import { initHome, resolvePaths, updatePolicyFile, writeSchemas, type Paths } from '../home.ts'
 import { engineNames } from '../registry.ts'
 import { flag, listOption, noStrayOptions, numberOption, option } from './args.ts'
 import { signInHelp } from './doctor.ts'
 import { envFile } from './envfile.ts'
 import { ask, fail, io, misuse, next, out, paint, table } from './io.ts'
 import { askEngine, modelState, providerOf, type EngineModels } from './models.ts'
+import { labelOf, LEVELS, levelOf, parsePower, policyFor, powerOf, presetsFor, type Power } from './power.ts'
 import { changeLines, installed, presetNames, presetProblems } from './presets.ts'
 import { changeConfig, fullDefaults, getAt, inForce, inForceWith, presetLayers, readObject, same, setAt, showPath, unsetAt } from './settings.ts'
 
@@ -35,8 +39,8 @@ const realDeps: SetupDeps = { models: askEngine }
 const INITIATIVE = [
   '1  Only answers. It never proposes or starts work on its own.',
   '2  Also proposes work, and waits for your yes.',
-  '3  Also does small things inside its own folders, then tells you.',
-  '4  Acts wherever the rules allow, and reports afterwards.',
+  '3  Also does work it is sure you want, then tells you. Proposes what is costly or a matter of taste.',
+  '4  Acts on its own judgement wherever it may, and reports afterwards.',
 ]
 
 const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/
@@ -65,6 +69,7 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
     name: option(args, 'name'),
     owner: option(args, 'owner'),
     timezone: option(args, 'timezone'),
+    power: option(args, 'power'),
     presets: listOption(args, 'preset'),
     engine: option(args, 'engine'),
     model: option(args, 'model'),
@@ -120,6 +125,16 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
   out(fresh ? `Setting up a new assistant in ${paths.root}.` : `Changing the assistant in ${paths.root}. It keeps what you do not answer.`)
   if (!yes) out(`Press Enter to keep the value in [brackets].\n`)
 
+  // --- how much it may do by itself ---------------------------------------------------------------
+  // Asked first, because it decides more than any other answer.
+  const powerWords = LEVELS.map((l) => l.id).join(', ')
+  if (given.power !== undefined && !parsePower(given.power)) misuse(`--power is one of: ${powerWords}.`)
+  const powerNow = levelOf(paths.root, before.presets, fresh ? defaultPolicy() : loadPolicy(paths))
+  if (given.power === undefined && !yes) out(`How much should it do by itself?\n${LEVELS.map((l, i) => `  ${i + 1}  ${l.label}. ${l.line}`).join('\n')}`)
+  /** The level answered. undefined keeps the one the home has. */
+  const power: Power | undefined = given.power !== undefined ? parsePower(given.power) : await checked('Power (a number or a name)', powerNow.level, parsePower, `Answer 1 to 4, or one of: ${powerWords}.`)
+  if (power && !yes && given.power === undefined) out()
+
   // --- what kind of assistant ---------------------------------------------------------------------
   // A preset is a whole character (or a small piece to stack on one). It comes first because it
   // decides what every later question shows as the value to keep.
@@ -148,6 +163,16 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
         if (!io().interactive) fail(`Nothing was changed.\n${found.join('\n')}`)
         out(found.join('\n'))
       }
+    }
+  }
+  // The level is written as presets: "careful" or "locked-down" first, under the character.
+  if (power) {
+    const base = presets ?? before.presets
+    const withLevel = presetsFor(paths.root, power, base)
+    if (!same(withLevel, base)) {
+      const found = presetProblems(paths, withLevel, fileNow)
+      if (found.length) fail(`Nothing was changed.\n${found.join('\n')}`)
+      presets = withLevel
     }
   }
   if (presets) {
@@ -314,9 +339,21 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
     }
   })
   if (found.length) fail(`Not saved, because the settings would not pass their check:\n${found.map((p) => `  ${p}`).join('\n')}`)
+  // The rest of the level: policy.json says nothing about the rules mode, and turns the guard off only for "no-guard".
+  if (power) {
+    let moved = false
+    const wrong = updatePolicyFile(paths, (file) => {
+      const was = JSON.stringify(file)
+      policyFor(power, file)
+      moved = JSON.stringify(file) !== was
+    })
+    if (wrong.length) fail(`Not saved, because the rules would not pass their check:\n${wrong.map((p) => `  ${p}`).join('\n')}`)
+    if (moved && !changed.includes('presets')) changed.push('power')
+  }
   writeSchemas(paths)
   const after = inForce(paths)
-  loadPolicy(paths)
+  const powerAfter = powerOf(paths, after.presets)
+  if (power && powerAfter.level !== power) notes.push(`It is ${labelOf(powerAfter.level).toLowerCase()}, not ${labelOf(power).toLowerCase()}: ${powerAfter.from} asks for that.${powerAfter.level === 'careful' ? ' Choose a character that does not build on "careful" to change it.' : ''}`)
   if (presets && !same(after.presets, presets)) notes.push(`The presets in force are still ${after.presets.join(', ') || 'none'}: config.local.json or ASSISTANT_CONFIG names them over config.json.`)
   for (const { parts, value } of wanted) if (!same(getAt(after, parts), value)) notes.push(`${showPath(parts)} is still ${JSON.stringify(getAt(after, parts))}: config.local.json or ASSISTANT_CONFIG sets it over config.json.`)
 
@@ -344,6 +381,7 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
   out()
   if (fresh) out(`Created ${paths.root}.`)
   out(changed.length ? `Set: ${changed.join(', ')}.` : fresh ? 'Everything is on its default.' : 'Nothing was changed.')
+  out(`Power: ${labelOf(powerAfter.level).toLowerCase()}${powerAfter.level === 'full' ? ', with the outside-text guard on' : ''}.`)
   out(`The settings and rules files pass their check.${blocked ? ' The model does not: see below.' : ''}`)
   for (const note of notes) out(paint.yellow(note))
   // Commands find this home by themselves when it is the usual one or ASSISTANT_HOME names it.

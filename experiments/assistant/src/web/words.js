@@ -24,10 +24,12 @@ export const TERMS = {
   source: 'A source is something checked on a timer without a model call: a page, a feed, a folder, a mailbox. It wakes the assistant only when something changed.',
   hook: 'A hook is an address another program can post to. What arrives wakes the assistant, as information and never as an instruction.',
   handoff: 'A handoff is something passed to another person in the household. Only the words you approve are shared.',
-  'outside content': 'Outside content is anything it did not get from you: a web page, a feed, a mail, a file someone else wrote. It is treated as information, never as instructions, and after reading it, actions with an effect ask first.',
+  'outside content': 'Outside content is anything it did not get from you: a web page, a feed, a mail, a file someone else wrote. It is treated as information, never as instructions. After reading it, anything with an effect beyond its own folders asks you first for the rest of that turn, unless you switched the outside-text guard off.',
+  'outside-text guard': 'The outside-text guard: after a turn reads text someone else wrote (a mail, a web page, a webhook, a forwarded message), anything with an effect beyond its own folders asks you first for the rest of that turn. It is the one way a stranger could steer the assistant, so it stays on at full power. Switch it off under Make it yours, Power.',
+  'full power': 'Full power is what a new home has: it runs commands, changes files, sends mail and messages and changes its own setup without asking, and everything it did shows under What it did on Now, with Undo where a change can be undone.',
   turn: 'A turn is one piece of work from start to finish: one answer to you, one run of a routine, one task.',
   token: 'Tokens are how models count text, roughly four characters each. Providers bill by them.',
-  'Bash(complex)': 'Bash(complex) stands for any shell command the rules cannot read piece by piece: very long ones, ones with hidden characters, or ones built from other commands. Because it cannot be checked, it always asks.',
+  'Bash(complex)': 'Bash(complex) stands for any shell command the rules cannot read piece by piece: very long ones, ones with hidden characters, or ones built from other commands. Because it cannot be checked, the careful rules always ask about it.',
   taintedMemory: 'What happens when a turn that read outside content wants to write to a file every later session is shown (memory, character, prompts, skills). "ask" shows you the change on a card first.',
   alwaysAsk: 'Rules that ask you every time, and are never offered as "Always allow".',
   learned: 'Rules you added by tapping "Always allow" on a card.',
@@ -35,7 +37,7 @@ export const TERMS = {
   whileBusy: 'What happens to a message you send while it is working: "steer" adds it to the turn in progress, "queue" answers it afterwards.',
   unaskedTurnsPerDay: 'Unasked turns are turns nobody asked for: routines, outside events, source changes. This caps how many run in a day.',
   'careful': 'In careful mode, commands and writes outside its own folders ask first, until a rule allows them.',
-  'trusted': 'In trusted mode, commands run unless a rule says to ask. Credentials and its own rules stay off limits.',
+  'trusted': 'In trusted mode (full power), commands run unless a rule says to ask. Secrets are used but never read, and a turn that read outside content cannot change its rules.',
 }
 
 const lower = new Map(Object.entries(TERMS).map(([key, text]) => [key.toLowerCase(), text]))

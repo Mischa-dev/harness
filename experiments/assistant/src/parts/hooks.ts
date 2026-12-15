@@ -21,7 +21,8 @@
 //   - what "/hooks" answers: the sentences registered under "hooks." below, in a words.json
 //   - events under some names handled by other code than the model: registerHookHandler
 //
-// State. Table hooks_seen: one row per delivery id, until it is forgotten. In the kv table:
+// State. Table hooks_seen: one row per delivery id, until it is forgotten, with the event it became
+// (so a delivery whose event a limit dropped before its turn is forgotten again). In the kv table:
 //   hooks:<name>:held    events waiting to go out as one
 //   hooks:<name>:rate    when the last events were let in (for the rate limit)
 //   hooks:<name>:stats   counters and the time of the last event
@@ -311,7 +312,8 @@ const wanted = (want: string | string[]) => (Array.isArray(want) ? want : [want]
 
 export type Verdict =
   | { outcome: 'filtered'; rule: string; why: string }
-  | { outcome: 'accepted'; text: string; id: string; idFrom: string }
+  /** `ids`: what tells this delivery from another. A repeat of any of them is a duplicate. `id` is the first. */
+  | { outcome: 'accepted'; text: string; id: string; ids: string[]; idFrom: string }
 
 /**
  * What plain code makes of one event, without touching any state: dropped by a filter (and which),
@@ -356,16 +358,28 @@ export function judge(name: string, hook: HookSettings, raw: Buffer, headers: In
   // What tells one delivery from another: the sender's own id where it gives one, else the bytes themselves.
   let id: string | undefined
   let idFrom = ''
+  /** The id came from a header, which no signature covers. */
+  let unsigned = false
   if (hook.idKey) {
-    const value = texts(look(hook.idKey))[0] ?? (/^header:/i.test(hook.idKey) ? undefined : header(headers, hook.idKey))
-    if (value) [id, idFrom] = [`key\n${value}`, `idKey "${hook.idKey}"`]
+    const inBody = /^header:/i.test(hook.idKey) ? undefined : texts(at(body, hook.idKey))[0]
+    const value = inBody ?? texts(look(hook.idKey))[0] ?? (/^header:/i.test(hook.idKey) ? undefined : header(headers, hook.idKey))
+    if (value) [id, idFrom, unsigned] = [`key\n${value}`, `idKey "${hook.idKey}"`, inBody === undefined]
   }
   if (!id) {
     const key = header(headers, 'idempotency-key')?.trim()
-    if (key) [id, idFrom] = [`key\n${key}`, 'the idempotency-key header']
+    if (key) [id, idFrom, unsigned] = [`key\n${key}`, 'the idempotency-key header', true]
   }
   if (!id) [id, idFrom] = [`body\n${sha(raw)}`, 'a hash of the body']
-  return { outcome: 'accepted', text: clip(text, hook.shownChars), id: sha(id), idFrom }
+  const ids = [sha(id)]
+  // A signed hook proves the body (and the timestamp, when it has one), never the other headers. Whoever
+  // recorded a signed delivery could send it again under a new id header and be taken each time. So the
+  // signed bytes are remembered too, and a delivery whose signed bytes were already taken is a duplicate.
+  if (hook.secretEnv && unsigned) {
+    const stamp = hook.timestampHeader ? (header(headers, hook.timestampHeader)?.trim() ?? '') : ''
+    ids.push(sha(`signed\n${stamp}\n${sha(raw)}`))
+    idFrom += ' and the signed body'
+  }
+  return { outcome: 'accepted', text: clip(text, hook.shownChars), id: ids[0]!, ids, idFrom }
 }
 
 // --- deliveries already seen ------------------------------------------------------------------------
@@ -375,16 +389,34 @@ export function judge(name: string, hook: HookSettings, raw: Buffer, headers: In
 const tables = new WeakSet<Store>()
 function table(store: Store): Store {
   if (!tables.has(store)) {
-    store.db.exec('CREATE TABLE IF NOT EXISTS hooks_seen(scope TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, until INTEGER NOT NULL, answer TEXT NOT NULL, PRIMARY KEY(scope, id)); CREATE INDEX IF NOT EXISTS hooks_seen_until ON hooks_seen(until);')
+    store.db.exec('CREATE TABLE IF NOT EXISTS hooks_seen(scope TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, until INTEGER NOT NULL, answer TEXT NOT NULL, event INTEGER, PRIMARY KEY(scope, id)); CREATE INDEX IF NOT EXISTS hooks_seen_until ON hooks_seen(until);')
+    // A database an earlier version made has no "event" column yet.
+    if (!store.all<{ name: string }>('PRAGMA table_info(hooks_seen)').some((c) => c.name === 'event')) store.db.exec('ALTER TABLE hooks_seen ADD COLUMN event INTEGER')
     tables.add(store)
   }
   return store
 }
 
-/** The answer given when this id was first seen, with when that was, or undefined when it is new (or forgotten). */
+/**
+ * Whether the work list dropped this event before its turn because a limit was reached (src/limits.ts
+ * admit(), "drop"; the assistant marks it cancelled with an error that starts "Not run:"). An event the
+ * owner cancelled has no such error and is not counted: they meant it.
+ */
+const droppedByLimit = (store: Store, event: number) => !!store.get("SELECT id FROM events WHERE id=? AND status='cancelled' AND error LIKE 'Not run:%'", event)
+
+/**
+ * The answer given when this id was first seen, with when that was, or undefined when it is new (or
+ * forgotten). A delivery that was answered "accepted" and whose event a limit then dropped before
+ * its turn is forgotten here, so the sender's retry is taken as new instead of being told "duplicate".
+ */
 export function firstAnswer(assistant: Assistant, scope: string, id: string): { answer: unknown; at: number } | undefined {
-  const row = table(assistant.store).get<{ at: number; answer: string }>('SELECT at, answer FROM hooks_seen WHERE scope=? AND id=? AND until>?', scope, sha(id), assistant.clock.now())
+  const { store } = assistant
+  const row = table(store).get<{ at: number; answer: string; event: number | null }>('SELECT at, answer, event FROM hooks_seen WHERE scope=? AND id=? AND until>?', scope, sha(id), assistant.clock.now())
   if (!row) return undefined
+  if (row.event !== null && droppedByLimit(store, row.event)) {
+    store.run('DELETE FROM hooks_seen WHERE scope=? AND event=?', scope, row.event)
+    return undefined
+  }
   try {
     return { answer: JSON.parse(row.answer) as unknown, at: row.at }
   } catch {
@@ -392,10 +424,23 @@ export function firstAnswer(assistant: Assistant, scope: string, id: string): { 
   }
 }
 
-/** Remember the answer to an id, for this many hours. */
-export function rememberAnswer(assistant: Assistant, scope: string, id: string, answer: unknown, hours = 24) {
+/** Remember the answer to an id, for this many hours, with the event it became when there is one. */
+export function rememberAnswer(assistant: Assistant, scope: string, id: string, answer: unknown, hours = 24, event?: number) {
   const now = assistant.clock.now()
-  table(assistant.store).run('INSERT INTO hooks_seen(scope,id,at,until,answer) VALUES(?,?,?,?,?) ON CONFLICT(scope,id) DO UPDATE SET at=excluded.at, until=excluded.until, answer=excluded.answer', scope, sha(id), now, now + hours * HOUR, JSON.stringify(answer ?? null))
+  table(assistant.store).run(
+    'INSERT INTO hooks_seen(scope,id,at,until,answer,event) VALUES(?,?,?,?,?,?) ON CONFLICT(scope,id) DO UPDATE SET at=excluded.at, until=excluded.until, answer=excluded.answer, event=excluded.event',
+    scope,
+    sha(id),
+    now,
+    now + hours * HOUR,
+    JSON.stringify(answer ?? null),
+    event ?? null,
+  )
+}
+
+/** The event a held burst became, for every delivery in it, so they are all forgotten if a limit drops it. */
+function rememberEvent(assistant: Assistant, scope: string, ids: string[], event: number) {
+  for (const id of ids) table(assistant.store).run('UPDATE hooks_seen SET event=? WHERE scope=? AND id=?', event, scope, sha(id))
 }
 
 const flights = new WeakMap<Assistant, Map<string, Promise<unknown>>>()
@@ -459,18 +504,21 @@ function overRate(assistant: Assistant, name: string, perMinute: number, now: nu
 
 // --- bursts: events held to go out as one -----------------------------------------------------------
 
-type Held = { since: number; events: { at: number; text: string }[]; dropped: number; retry?: number; tries?: number }
+/** `ids`: the delivery ids of each held event, so they can be forgotten together if a limit drops the burst. */
+type Held = { since: number; events: { at: number; text: string; ids?: string[] }[]; dropped: number; retry?: number; tries?: number }
 /** What one held event keeps of its text. Not a setting: BURST_TEXT below is shared between the events anyway. */
 const HELD_TEXT = 6_000
-/** About what one hook event may carry (assistant.hook cuts at 20,000), shared between the events of a burst. */
+/** About what one hook event may carry (assistant.hook cuts at 20,000), shared between the events of a burst, headers included. */
 const BURST_TEXT = 18_000
+/** The least of its text a listed event of a burst is shown. When the burst is too big for that, fewer are listed and the rest counted. */
+const BURST_EACH = 300
 
 /** Put an event with the ones waiting. True when others were already waiting, false when this one opens the window. */
-function hold(assistant: Assistant, name: string, text: string, now: number, most: number): boolean {
+function hold(assistant: Assistant, name: string, text: string, ids: string[], now: number, most: number): boolean {
   const { store } = assistant
   const held = readJson<Held>(store, heldKey(name))
   const next: Held = held?.events?.length ? held : { since: now, events: [], dropped: 0 }
-  next.events.push({ at: now, text: clip(text, HELD_TEXT) })
+  next.events.push({ at: now, text: clip(text, HELD_TEXT), ids })
   const over = next.events.length - Math.max(1, most)
   if (over > 0) {
     next.events.splice(0, over) // the oldest go, and the event that is delivered says how many
@@ -480,17 +528,35 @@ function hold(assistant: Assistant, name: string, text: string, now: number, mos
   return !!held?.events?.length
 }
 
+/** Text cut to at most `max` characters, the note that it was cut included. */
+function cutTo(text: string, max: number): string {
+  if (text.length <= max) return text
+  const note = `… (cut, ${text.length} characters in all)`
+  return `${text.slice(0, Math.max(0, max - note.length))}${note}`
+}
+
+/**
+ * The text of a held burst, within BURST_TEXT with every header and separator counted, so nothing is
+ * cut off its end later without notice. Each listed event gets an equal share of what is left. When
+ * that share would fall under BURST_EACH, fewer events are listed (the oldest first) and the last line
+ * says how many are not shown.
+ */
 function burstText(held: Held, tz: string, show: number): string {
-  if (held.events.length === 1 && !held.dropped) return held.events[0]!.text
-  const shown = held.events.slice(0, Math.max(1, show))
-  const each = Math.max(300, Math.floor(BURST_TEXT / shown.length))
+  if (held.events.length === 1 && !held.dropped) return cutTo(held.events[0]!.text, BURST_TEXT)
   const total = held.events.length + held.dropped
-  const hidden = total - shown.length
-  return [
-    `${total} events arrived on this hook between ${localStamp(held.since, tz)} and ${localStamp(held.events.at(-1)!.at, tz)}. They are listed oldest first.`,
-    ...shown.map((e, i) => `--- event ${i + 1} of ${total} ---\n${clip(e.text, each)}`),
-    ...(hidden > 0 ? [`${hidden} more are not shown.`] : []),
-  ].join('\n\n')
+  const head = `${total} events arrived on this hook between ${localStamp(held.since, tz)} and ${localStamp(held.events.at(-1)!.at, tz)}. They are listed oldest first.`
+  const label = (i: number) => `--- event ${i + 1} of ${total} ---\n`
+  const tail = (listed: number) => (total > listed ? `${total - listed} more are not shown.` : '')
+  /** Characters left for the events' own text when `listed` of them are shown: the head, the labels, the blank lines and the tail are taken first. */
+  const room = (listed: number) => {
+    let fixed = head.length + (tail(listed) ? 2 + tail(listed).length : 0)
+    for (let i = 0; i < listed; i++) fixed += 2 + label(i).length
+    return BURST_TEXT - fixed
+  }
+  let listed = Math.min(Math.max(1, show), held.events.length)
+  while (listed > 1 && room(listed) < listed * BURST_EACH) listed--
+  const each = Math.floor(room(listed) / listed)
+  return [head, ...held.events.slice(0, listed).map((e, i) => `${label(i)}${cutTo(e.text, each)}`), ...(tail(listed) ? [tail(listed)] : [])].join('\n\n')
 }
 
 const delivery = (hook: HookSettings) => ({ lane: hook.lane, ...(hook.note ? { note: hook.note } : {}), ...(hook.trusted ? { trusted: true } : {}), ...(hook.profile ? { profile: hook.profile } : {}) })
@@ -511,6 +577,7 @@ function flush(assistant: Assistant, name: string, now: number): number | undefi
     store.setKv(heldKey(name), JSON.stringify({ ...held, tries, retry: now + Math.min(HOUR, 5 * MINUTE * 2 ** (tries - 1)) }))
     return undefined
   }
+  rememberEvent(assistant, `hook:${name}`, held.events.flatMap((e) => e.ids ?? []), event)
   store.delKv(heldKey(name))
   return event
 }
@@ -575,6 +642,9 @@ registerHook('stop', (assistant) => saveStats(assistant))
 
 // --- taking an event in -----------------------------------------------------------------------------
 
+/** The first answer to any of a delivery's ids. */
+const firstOf = (assistant: Assistant, scope: string, ids: string[]) => ids.map((id) => firstAnswer(assistant, scope, id)).find(Boolean)
+
 type Answer = { status: number; body: Record<string, unknown>; retryAfter?: number }
 
 /**
@@ -591,7 +661,7 @@ function takeIn(assistant: Assistant, name: string, hook: HookSettings, raw: Buf
   }
   const scope = `hook:${name}`
   if (hook.rememberHours > 0) {
-    const first = firstAnswer(assistant, scope, verdict.id)
+    const first = firstOf(assistant, scope, verdict.ids)
     if (first) {
       bump(assistant, name, 'duplicates')
       return { status: 200, body: { accepted: false, why: 'duplicate', first: first.answer } }
@@ -604,11 +674,12 @@ function takeIn(assistant: Assistant, name: string, hook: HookSettings, raw: Buf
   }
 
   let answer: Answer
+  let event: number | undefined
   if (hook.coalesceSeconds > 0) {
-    const joined = hold(assistant, name, verdict.text, now, hook.coalesceMax)
+    const joined = hold(assistant, name, verdict.text, verdict.ids, now, hook.coalesceMax)
     answer = joined ? { status: 200, body: { accepted: false, why: 'coalesced' } } : { status: 202, body: { accepted: true } }
   } else {
-    const event = assistant.hook(name, verdict.text, delivery(hook))
+    event = assistant.hook(name, verdict.text, delivery(hook))
     // Not remembered, so the same delivery can be taken when the sender tries again later.
     if (event === undefined) {
       bump(assistant, name, 'refused')
@@ -616,7 +687,8 @@ function takeIn(assistant: Assistant, name: string, hook: HookSettings, raw: Buf
     }
     answer = { status: 202, body: { accepted: true, event } }
   }
-  if (hook.rememberHours > 0) rememberAnswer(assistant, scope, verdict.id, answer.body, hook.rememberHours)
+  // With the event it became: if a limit drops that event before its turn, the delivery is forgotten again (firstAnswer).
+  if (hook.rememberHours > 0) for (const id of verdict.ids) rememberAnswer(assistant, scope, id, answer.body, hook.rememberHours, event)
   bump(assistant, name, 'accepted')
   return answer
 }
@@ -812,7 +884,7 @@ export function tryHook(assistant: Assistant, name: string, raw: Buffer, headers
   const base = { name, named: !!hook, coalesceSeconds: settings.coalesceSeconds, lane: settings.lane, trusted: settings.trusted, note: settings.note ?? null, problems: hookProblems(assistant.config, name, hook) }
   const verdict = judge(name, settings, raw, headers)
   if (verdict.outcome === 'filtered') return { ...base, accepted: false, outcome: 'filtered', rule: verdict.rule, why: verdict.why }
-  const first = settings.rememberHours > 0 ? firstAnswer(assistant, `hook:${name}`, verdict.id) : undefined
+  const first = settings.rememberHours > 0 ? firstOf(assistant, `hook:${name}`, verdict.ids) : undefined
   if (first) return { ...base, accepted: false, outcome: 'duplicate', why: `The same delivery was taken at ${localStamp(first.at, assistant.config.timezone)}. Deliveries are told apart by ${verdict.idFrom}.`, idFrom: verdict.idFrom }
   return { ...base, accepted: true, outcome: 'accepted', text: verdict.text, idFrom: verdict.idFrom }
 }

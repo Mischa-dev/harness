@@ -167,7 +167,10 @@ export function savePreset(paths: Paths, name: string, options: { description?: 
     const mine = Array.isArray(policyFile[list]) ? (policyFile[list] as unknown[]) : []
     if (mine.length) left.push(`${mine.length} ${list === 'allow' ? 'allow' : '"always allow"'} rule${mine.length === 1 ? '' : 's'} of policy.json: rules that let things run without asking are each person's own to give.`)
   }
-  if (policyFile.mode === 'trusted') left.push('The "trusted" rules mode: whoever uses the preset decides that for themselves.')
+  // Asking more is a setup worth sharing; asking less is each person's own choice.
+  if (policyFile.mode === 'careful' && defaults.mode !== 'careful') policy.mode = 'careful'
+  if (policyFile.mode === 'trusted' && defaults.mode !== 'trusted') left.push('The "trusted" rules mode: whoever uses the preset decides that for themselves.')
+  if (policyFile.afterOutside === 'allow') left.push('afterOutside "allow" (the outside-text guard switched off): whoever uses the preset decides that for themselves.')
   if (policyFile.taintedMemory === 'deny') policy.taintedMemory = 'deny'
   else if (policyFile.taintedMemory === 'allow') left.push('taintedMemory "allow": it lets outside content reach memory, which is each person\'s own choice.')
   if (typeof policyFile.promoteAfter === 'number' && policyFile.promoteAfter > defaults.promoteAfter) policy.promoteAfter = policyFile.promoteAfter

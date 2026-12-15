@@ -6,7 +6,10 @@ import { test } from 'node:test'
 import type { Assistant } from '../src/assistant.ts'
 import { DAY, fromZoned, MINUTE } from '../src/clock.ts'
 import type { ApprovalRow } from '../src/store.ts'
-import { TZ, until, world } from './support.ts'
+import { careful, TZ, until, world as anyWorld } from './support.ts'
+
+// Every test here is about cards, so every one runs under the rules of the preset "careful", where effects ask.
+const world: typeof anyWorld = (script, options = {}) => anyWorld(script, { ...options, policy: careful(options.policy) })
 
 const texts = (w: { assistant: Assistant }, role = 'assistant') => w.assistant.store.recentMessages(50).filter((m) => m.role === role).map((m) => m.text)
 const approval = (w: { assistant: Assistant }, id: number) => w.assistant.store.get<ApprovalRow>('SELECT * FROM approvals WHERE id=?', id)!

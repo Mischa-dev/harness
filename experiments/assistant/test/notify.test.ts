@@ -8,7 +8,7 @@ import type { Assistant } from '../src/assistant.ts'
 import { fromZoned, HOUR, MINUTE } from '../src/clock.ts'
 import * as gate from '../src/gate.ts'
 import type { MessageRow } from '../src/store.ts'
-import { TZ, until, world, type World } from './support.ts'
+import { careful, TZ, until, world, type World } from './support.ts'
 
 const off = (...names: string[]) => Object.fromEntries(names.map((name) => [name, { enabled: false }]))
 const noRoutines = off('heartbeat', 'morning', 'sweep', 'reflection', 'improve')
@@ -128,7 +128,7 @@ test('the reply to a yes or an answer given on a card is pushed to the channel i
     if (/flight/.test(request.prompt)) return (await use('ask_owner', { question: 'Window or aisle?' })).text
     await use('bash', { command: 'git push origin main' })
     return 'I need your yes to push.'
-  })
+  }, { policy: careful() })
   const got = phone(w)
   const tablet = phone(w, 'tablet')
   w.assistant.receive('push it')
@@ -182,7 +182,7 @@ test('two assistants in one process never hear each other\'s answers', async () 
         seen.push((await use('bash', { command: 'git push origin main' })).ok ? 'pushed' : 'refused')
         return 'done'
       },
-      { config: { limits: { approvalWaitSeconds: 5 } } },
+      { config: { limits: { approvalWaitSeconds: 5 } }, policy: careful() },
     )
     return { w, seen }
   }

@@ -10,12 +10,12 @@ import { Assistant } from '../src/assistant.ts'
 import { fakeClock } from '../src/clock.ts'
 import { PiEngine } from '../src/engine-pi.ts'
 import { loadConfig } from '../src/config.ts'
-import { makeHome, MORNING, until } from './support.ts'
+import { careful, makeHome, MORNING, until } from './support.ts'
 
-function piWorld(waitSeconds = 0) {
+function piWorld(waitSeconds = 0, policy = {}) {
   const faux = fauxProvider()
   const model = faux.getModel()
-  const paths = makeHome({ limits: { approvalWaitSeconds: waitSeconds }, profiles: { main: { use: 'pi', model: `${model.provider}/${model.id}` } }, sandbox: { mode: 'off' } })
+  const paths = makeHome({ limits: { approvalWaitSeconds: waitSeconds }, profiles: { main: { use: 'pi', model: `${model.provider}/${model.id}` } }, sandbox: { mode: 'off' } }, policy)
   const engine = new PiEngine(
     { paths, config: loadConfig(paths) },
     { providers: [faux.provider], runtime: { authPath: join(paths.private, 'test-auth.json'), modelsPath: join(paths.private, 'test-models.json') } },
@@ -55,7 +55,7 @@ test('Pi runs the turn: its tools and ours work, hard rules hold, secrets stay o
 })
 
 test('Pi waits at the gate for the owner, runs on yes, and does not run on no', async () => {
-  const { paths, faux, assistant } = piWorld(5)
+  const { paths, faux, assistant } = piWorld(5, careful()) // the wall that asks
   let afterNo = ''
   faux.setResponses([
     calls(fauxToolCall('bash', { command: 'mkdir made-by-pi' })),

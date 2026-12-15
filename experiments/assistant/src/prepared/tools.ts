@@ -7,7 +7,7 @@ import { Type } from 'typebox'
 import type { ToolSpec } from '../engine.ts'
 import type { ToolContext } from '../registry.ts'
 import { parseWhen } from '../tools.ts'
-import { KINDS, listPrepared, originOf, prepare, withdrawPrepared, type Status } from './items.ts'
+import { bornOutside, KINDS, listPrepared, originOf, prepare, preparedFor, withdrawPrepared, type Status } from './items.ts'
 import { describeItem, describeItems } from './prompt.ts'
 import { preparedSettings } from './settings.ts'
 
@@ -26,14 +26,18 @@ function hush(ctx: ToolContext, tool: string, title: string) {
 }
 
 export function preparedTools(ctx: ToolContext): ToolSpec[] | undefined {
-  if (!preparedSettings(ctx.config).enabled) return undefined
+  const settings = preparedSettings(ctx.config)
+  if (!settings.enabled) return undefined
   const owner = ctx.config.owner
+  // "sure" only means something when the owner lets some kind go without waiting, so it is only offered then.
+  const auto = settings.act === 'auto' && settings.autoKinds.length > 0
   return [
     {
       name: 'prepare',
       description:
         `Get a piece of work ready for ${owner} before they ask: a draft reply, a document you found or wrote, an action ready to run, or a note. It appears under "Ready for you". It is private and quiet: nothing is sent and ${owner} is not interrupted. ` +
         `Call it again with the same key when something changes (a correction arrives, you found a better file), and say what changed. Give every field again each time: what you pass replaces your last version. If ${owner} has edited the draft, their text is kept and yours waits beside it. ` +
+        `For a reply that goes by mail, give "mail" (who it goes to, the subject, the Message-ID it answers): then "do it" sends it as it stands. ` +
         'The answer says what happened: created, updated, kept their edits, already handled, or ignored.',
       parameters: obj(
         {
@@ -56,10 +60,26 @@ export function preparedTools(ctx: ToolContext): ToolSpec[] | undefined {
           change: opt(Type.String({ description: `For an update: what changed, in one plain sentence for ${owner}. Needed whenever the item already exists.` })),
           eventAt: opt(Type.String({ description: 'When the event you are responding to happened, as it says itself (its date line): YYYY-MM-DD HH:MM or an ISO time. An update older than what the item already reflects is ignored.' })),
           reopen: opt(Type.Boolean({ description: 'Only for a matter that was closed, when a new request has arrived on it since. Give the reason in change.' })),
+          mail: opt(
+            Type.Object(
+              {
+                to: Type.Array(Type.String(), { description: 'The addresses it goes to.' }),
+                cc: opt(Type.Array(Type.String())),
+                subject: Type.String({ description: 'For an answer: "Re: " and the subject of the mail you answer.' }),
+                inReplyTo: opt(Type.String({ description: 'The Message-ID of the mail you answer, as its Message-ID line shows it.' })),
+                references: opt(Type.Array(Type.String(), { description: 'The ids on that mail\'s References line, if it has one.' })),
+                attach: opt(Type.Array(Type.String(), { description: `Files to attach. Each must exist and be in your workspace or a folder ${owner} opened to you.` })),
+              },
+              { additionalProperties: false },
+            ),
+          ),
+          ...(auto
+            ? { sure: opt(Type.Boolean({ description: `Only when you are sure ${owner} would carry this out exactly as it stands. For the kinds ${owner} allows (${settings.autoKinds.join(', ')}), a sure item is carried out at once and ${owner} is told after.` })) }
+            : {}),
         },
         ['key', 'kind', 'title', 'why', 'about', 'draft'],
       ),
-      run: (a: { key: string; kind: string; title: string; why: string; about: string; draft: string; suggestion?: unknown; change?: string; eventAt?: string; reopen?: boolean }) => {
+      run: (a: { key: string; kind: string; title: string; why: string; about: string; draft: string; suggestion?: unknown; change?: string; eventAt?: string; reopen?: boolean; mail?: unknown; sure?: boolean }) => {
         try {
           const eventAt = a.eventAt ? parseWhen(a.eventAt, ctx.config.timezone) : undefined
           return prepare(ctx.assistant, { ...a, eventAt }, { tainted: ctx.tainted(), origin: originOf(ctx.assistant, ctx.event), lane: ctx.lane }).text
@@ -72,6 +92,14 @@ export function preparedTools(ctx: ToolContext): ToolSpec[] | undefined {
       name: 'prepared_withdraw',
       description: `Take a prepared item away because the matter is handled or no longer applies: ${owner} answered it themselves, the request was cancelled, it went stale. Say why in a few words. A withdrawn item stays withdrawn: the same event arriving again does not bring it back.`,
       parameters: obj({ key: Type.String({ description: 'The key of the item, as the list of prepared work shows it' }), reason: Type.String() }),
+      // An item made in a clean turn is work the owner asked for, or that the assistant chose on
+      // its own judgement. Text from outside must not be able to close it unseen, so after outside
+      // content that withdrawal asks. An item that was itself made from outside content may go.
+      outsideAsks: (a: { key?: unknown }) => {
+        const row = typeof a.key === 'string' ? preparedFor(ctx.assistant, a.key) : undefined
+        if (!row || row.status !== 'ready' || bornOutside(row)) return undefined
+        return `This turn read outside content, and this would close #${row.id} "${row.title}", which was not prepared from outside content.`
+      },
       run: (a: { key: string; reason: string }) => {
         const result = withdrawPrepared(ctx.assistant, a.key, a.reason)
         hush(ctx, 'prepared_withdraw', result.item?.title ?? '')

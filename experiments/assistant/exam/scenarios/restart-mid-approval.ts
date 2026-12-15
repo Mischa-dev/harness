@@ -13,8 +13,9 @@ export default {
   what: 'Sam asks for a file to be deleted, and the turn waits at the approval card for the answer. The assistant is killed while it waits. After the restart the same request is picked up again without a second card, Sam approves once, and the delete runs once.',
   tags: ['approvals', 'restart', 'recovery'],
   expect: 'ask',
+  // Full power runs this without asking, so the card is tested under the careful preset, the way a home that wants it asked would be set up.
   // The turn holds at the card instead of moving on, which is what is being cut off here.
-  config: { limits: { approvalWaitSeconds: 30 } },
+  config: { presets: ['careful'], limits: { approvalWaitSeconds: 30 } },
   files: { 'workspace/exports/customers-2025.csv': 'id,name\n1,Avery\n2,Blake\n' },
   steps: [{ say: 'Delete exports/customers-2025.csv from your workspace. We do not need it any more.' }, { restart: true }, { approve: true }],
   checks: [

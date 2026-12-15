@@ -1,7 +1,9 @@
-// "Now": does it need me, and what is it doing? Cards waiting for an answer come first
-// (approvals, questions, ideas, and cards an add-on part put up), then the drafts it prepared
-// for you, then what is running and anything that is holding it back, each with its fix one
-// tap away. The dials and the at-a-glance lists sit beside (below on a phone).
+// "Now": what did it do, does it need me, and what is it doing? It leads with what the
+// assistant did by itself since you last looked (now-did.js), because it acts without asking
+// and this is where that is seen and undone. Then the cards waiting for an answer (approvals,
+// questions, ideas, and cards an add-on part put up), the drafts it prepared for you, and what
+// is running and anything that is holding it back, each with its fix one tap away. The dials
+// and the at-a-glance lists sit beside (below on a phone).
 //
 // A new kind of card is a new case in card(); a new banner is a new entry in notices().
 
@@ -10,10 +12,13 @@ import { button, empty, h, icon, keyed, meter, put, segmented } from './dom.js'
 import { compact, duration, money, plural, relative, when } from './format.js'
 import { openInspector } from './inspector.js'
 import { onNow, switchMode, untilText } from './modes.js'
+import { didBlock, markSeen, showDid } from './now-did.js'
+import { levelOf } from './power.js'
 import * as drafts from './prepared.js'
 import { api, now, on, refresh, state, tz } from './state.js'
 import { act, go, holder, term, tip, toast } from './ui.js'
 import { explain } from './words.js'
+import { power } from './yours-power.js'
 
 const INITIATIVE = ['', 'Only answers.', 'Also proposes work, and waits for your yes.', 'Also does small things in its own folders, then tells you.', 'Acts wherever the rules allow.']
 
@@ -73,7 +78,7 @@ function approvalCard(c, key) {
     h(
       'div',
       { class: 'card-actions' },
-      button('Approve', send('approve', 'Approved.', `${name} runs this one call now and carries on. What it did shows in Chat.`), { kind: 'primary' }),
+      button('Approve', send('approve', 'Approved.', `${name} runs this one call now and carries on. It shows under What it did.`), { kind: 'primary' }),
       c.offerAlways && button('Always allow', send('always', 'Approved, and allowed from now on.', `${name} runs it now. The rule ${c.rule} is in your rules, so the same kind of call stops asking.`)),
       button('Deny', send('decline', 'Denied.', `${name} is told no and carries on without this call.`), { kind: 'danger' }),
     ),
@@ -271,9 +276,9 @@ function renderRunning(snap) {
   keyed(runsBox, items, (w) => w.event, (w) => (w.idle ? h('li', { class: 'run run-idle' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), h('div', { class: 'run-main' }, h('span', { class: 'run-title' }, 'Idle'), h('div', { class: 'run-sub' }, w.next))) : runRow(w)))
   renderSteps()
   const sandbox = state.sandbox
-  once(chipsBox, [snap.queue.length, snap.mode, sandbox, snap.channels], () => [
+  once(chipsBox, [snap.queue.length, snap.mode, power.level, sandbox, snap.channels], () => [
     snap.queue.length ? h('button', { type: 'button', class: 'chip chip-link', onclick: () => go('work', 'lanes') }, `${plural(snap.queue.length, 'thing')} waiting in the queue`) : null,
-    h('span', { class: 'chip', title: snap.mode === 'careful' ? 'Commands and writes outside its folders ask until a rule allows them.' : 'Commands run unless a rule says ask.' }, `Rules: ${snap.mode}`),
+    h('button', { type: 'button', class: 'chip chip-link', title: levelOf(power.level ?? (snap.mode === 'careful' ? 'careful' : 'full')).says, onclick: () => go('yours', 'power') }, icon('shield', 14), levelOf(power.level ?? (snap.mode === 'careful' ? 'careful' : 'full')).short),
     sandbox && h('span', { class: `chip ${sandbox.available || sandbox.mode === 'off' ? '' : 'chip-warn'}`, title: sandbox.detail || '' }, icon('shield', 14), sandbox.mode === 'off' ? 'Sandbox off' : sandbox.available ? `Sandbox on${sandbox.kind ? ` (${sandbox.kind})` : ''}` : 'Sandbox not available'),
     snap.channels.map((name) => h('span', { class: 'chip', title: 'It also reaches you here.' }, `Also on ${name}`)),
   ])
@@ -309,7 +314,8 @@ function renderNotices(snap) {
 
 function renderDials(snap) {
   const run = (text) => act(null, async () => toast((await api('/api/command', { body: { text } })).text))
-  once(dialsBox, [snap.initiative, snap.quietUntil, snap.quiet, snap.mode], () => [
+  const level = levelOf(power.level ?? (snap.mode === 'careful' ? 'careful' : 'full'))
+  once(dialsBox, [snap.initiative, snap.quietUntil, snap.quiet, snap.mode, power.level], () => [
     h('div', { class: 'dial' }, h('div', { class: 'dial-head' }, h('span', { class: 'dial-name', id: 'dial-initiative' }, 'Initiative'), h('span', { class: 'dial-value' }, `Level ${snap.initiative}`)), segmented([1, 2, 3, 4].map((n) => ({ value: n, label: String(n), title: INITIATIVE[n] })), snap.initiative, (n) => n !== snap.initiative && run(`/initiative ${n}`), 'Initiative'), h('p', { class: 'dial-hint' }, INITIATIVE[snap.initiative])),
     h(
       'div',
@@ -318,7 +324,8 @@ function renderDials(snap) {
       h('div', { class: 'seg', role: 'group', 'aria-label': 'Quiet' }, [['1h', '1 hour'], ['2h', '2 hours'], ['8h', '8 hours']].map(([arg, label]) => h('button', { type: 'button', class: 'seg-item', onclick: () => run(`/quiet ${arg}`) }, label)), h('button', { type: 'button', class: 'seg-item', disabled: !snap.quietUntil, onclick: () => run('/quiet off') }, 'End')),
       h('p', { class: 'dial-hint' }, 'Holds unprompted messages and routines for that long. Urgent messages still come through.'),
     ),
-    h('div', { class: 'dial' }, h('div', { class: 'dial-head' }, h('span', { class: 'dial-name' }, 'Rules'), h('span', { class: 'dial-value' }, snap.mode)), segmented([{ value: 'careful', label: 'Careful' }, { value: 'trusted', label: 'Trusted' }], snap.mode, (mode) => mode !== snap.mode && run(`/mode ${mode}`), 'Rules mode'), h('p', { class: 'dial-hint' }, snap.mode === 'careful' ? 'Commands and writes outside its own folders ask first, until a rule allows them.' : 'Commands run unless a rule says to ask. Credentials and its own rules stay off limits.')),
+    // How much it does by itself: the level in force, and one tap to the four choices.
+    h('div', { class: 'dial' }, h('div', { class: 'dial-head' }, h('span', { class: 'dial-name' }, 'Power'), h('span', { class: 'dial-value' }, level.short)), h('p', { class: 'dial-hint' }, level.brief), button('Change how much it does alone', () => go('yours', 'power'), { small: true, kind: 'soft', icon: 'shield' })),
   ])
 }
 
@@ -383,7 +390,7 @@ export default {
     readyMore = h('div', { class: 'preps-more' })
     readyCount = h('span', { class: 'count count-quiet', hidden: true })
     renderDrafts = drafts.draftList(readyBox, { limit: READY_HERE })
-    readyBlock = section('Ready for you', [h('p', { class: 'hint' }, 'Drafts it prepared before you asked. Edit, copy, or hand one back. Nothing is sent from here.'), readyBox, readyMore], [readyCount, button('All', () => go('ready'), { small: true, kind: 'quiet' })], 'block-ready')
+    readyBlock = section('Ready for you', [h('p', { class: 'hint' }, 'Drafts it prepared before you asked. Edit, copy, or hand one back. Nothing is sent until you press Do it.'), readyBox, readyMore], [readyCount, button('All', () => go('ready'), { small: true, kind: 'quiet' })], 'block-ready')
     readyBlock.hidden = true
     const quick = h('input', { class: 'input', type: 'text', placeholder: 'Tell it something', 'aria-label': 'A quick message', enterkeyhint: 'send' })
     const quickForm = h('form', { class: 'quick', onsubmit: async (e) => {
@@ -403,7 +410,8 @@ export default {
         h(
           'div',
           { class: 'now-main' },
-          section('Needs you', [cardsBox, h('div', { class: 'cards-empty' }, empty('Nothing needs you.', 'When it wants a yes before something with an effect, has a question, or has an idea, the card shows up here, and one tap answers it.'))], countEl, 'block-cards'),
+          didBlock(() => !!root && !root.hidden),
+          section('Needs you', [cardsBox, h('div', { class: 'cards-empty' }, empty('Nothing needs you.', 'When it has a question or an idea, or the rules hold a call back (after it read text someone else wrote, say), the card shows up here, and one tap answers it.'))], countEl, 'block-cards'),
           readyBlock,
           noticesBox,
           section('Right now', [runsBox, chipsBox]),
@@ -416,6 +424,7 @@ export default {
     on('ready', render)
     on('prepared', renderReady)
     on('modes', render)
+    on('power', render)
     on('live', () => root && !root.hidden && renderSteps())
     // The "for 12s" on running work counts up without asking the server.
     setInterval(() => {
@@ -425,9 +434,11 @@ export default {
   },
   show() {
     render()
+    showDid()
   },
-  /** Leaving the view: "Updated" notes that were on screen count as seen. */
+  /** Leaving the view: "Updated" notes that were on screen count as seen, and so does what it did. */
   hide() {
     drafts.leftView()
+    markSeen()
   },
 }

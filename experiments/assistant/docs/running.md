@@ -30,7 +30,7 @@ assistant version     # the assistant, Node and Pi versions, and where the home 
 assistant setup
 ```
 
-It asks what kind of assistant you want (a preset: a whole character such as `chief-of-staff` or `coach`, or the plain one), what to call the assistant and you, your timezone, which model to use, whether to reach it from Telegram, your quiet hours, how much it may do unasked and what it may spend. Enter keeps what is shown. The character can be changed at any time and never writes over what you set yourself: [personalising.md](personalising.md). It then makes the home folder (`~/.assistant` unless you choose another), checks it, and tells you how to start.
+It asks first how much it may do by itself: full power (the default: it acts on your machine and accounts without asking, except after reading someone else's text), full power without that guard, careful (it asks before every effect) or locked down. Then what kind of assistant you want (a preset: a whole character such as `chief-of-staff` or `coach`, or the plain one), what to call the assistant and you, your timezone, which model to use, whether to reach it from Telegram, your quiet hours, how much it may do unasked and what it may spend. Enter keeps what is shown. The character can be changed at any time and never writes over what you set yourself: [personalising.md](personalising.md). It then makes the home folder (`~/.assistant` unless you choose another), checks it, and tells you how to start.
 
 The home holds everything that is yours: `config.json` and `policy.json` (settings and rules), `SOUL.md`, `prompts/` and `words.json` (its character and words), `presets/` (presets of your own, if you write any), `state/` (memory), `workspace/` (where it works on files), `activity/` (what it did) and `private/` (the database, the dashboard key, your keys). The checkout holds only code, so updating the code never touches your assistant.
 
@@ -162,6 +162,8 @@ systemctl --user restart assistant.service    # or the launchctl kickstart line 
 ```
 
 Your home is not touched by an update. `config.json` and `policy.json` name only what you changed, so new defaults reach you on their own. [CHANGELOG.md](../CHANGELOG.md) says what each version brought. A prompt you copied into the home's `prompts/` keeps winning over the built-in one, so look at what changed in `prompts/` when behaviour you expected does not arrive.
+
+**From 0.4 to 0.5.** Full power became the default, but a home made before 0.5 has `"mode": "careful"` written in its `policy.json`, so it keeps asking as before. `assistant doctor` shows it on its `Power:` line. To take full power: `assistant setup --power full` (it takes the mode out of `policy.json`). To keep asking and say so: `assistant setup --power careful`.
 
 ## Backup
 

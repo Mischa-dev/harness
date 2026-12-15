@@ -9,7 +9,8 @@
 //                                --preset gives that person's assistant its own character
 //   household list               each person: home, port, presets, running or not
 //   household service <verb>     the service command, once per person, each under their own name
-//   household check [--fix]      what would let one person's assistant, or one person, reach another's
+//   household check [--fix]      what would let one person's assistant, or one person, reach another's,
+//                                and (as warnings) what separate homes under one account cannot protect
 //   household pair <a> <b>       let two people's assistants pass requests to each other (docs/household.md)
 //   household remove <name>      take a person off the list (their home is left alone)
 //
@@ -32,7 +33,7 @@ import { changeLines, presetNames, presetProblems } from '../cli/presets.ts'
 import { readObject } from '../cli/settings.ts'
 import { loadConfig, type Config } from '../config.ts'
 import { hookEntry } from '../handoff/door.ts'
-import { addressOf, checkHousehold, findPerson, freePort, householdFile, readHousehold, tightenModes, writeHousehold, type Household, type Person } from '../handoff/household.ts'
+import { addressOf, checkHousehold, findPerson, freePort, householdFile, householdWarnings, readHousehold, tightenModes, writeHousehold, type Household, type Person } from '../handoff/household.ts'
 import { hookFor, NAME, secretName, slug } from '../handoff/names.ts'
 import { MIN_SECRET } from '../handoff/sign.ts'
 import { initHome, resolvePaths, updateConfigFile, type Paths } from '../home.ts'
@@ -256,15 +257,23 @@ command({
       noStrayOptions(args, 'household')
       const closed = fix ? household.people.flatMap((person) => (existsSync(person.home) ? tightenModes(resolvePaths(person.home)) : [])) : []
       const found = checkHousehold(household)
+      // Warnings say what the layout cannot protect. They are printed, and they do not change the exit code.
+      const warnings = householdWarnings(household)
       if (asJson) {
-        json({ file, people: household.people.map((p) => p.name), closed, problems: found })
+        json({ file, people: household.people.map((p) => p.name), closed, problems: found, warnings })
         if (found.length) fail('')
         return
       }
       for (const path of closed) out(`Closed to other accounts: ${path}`)
       if (!household.people.length) return out(`Nobody is listed in ${file} yet.`)
-      if (!found.length) return out(`${household.people.length === 1 ? 'One home' : `${household.people.length} homes`} checked: each has its own folder, database, port and dashboard key, closed to other accounts on this machine.`)
+      const warn = () => warnings.length && out(`\nGood to know:\n${warnings.map((line) => `- ${line}`).join('\n')}`)
+      if (!found.length) {
+        out(`${household.people.length === 1 ? 'One home' : `${household.people.length} homes`} checked: each has its own folder, database, port and dashboard key, closed to other accounts on this machine.`)
+        warn()
+        return
+      }
       out(found.map((line) => `- ${line}`).join('\n'))
+      warn()
       fail(`\n${found.length} thing${found.length === 1 ? '' : 's'} to fix.${found.some((line) => line.includes('has mode')) ? ` File modes: ${prog()} household check --fix` : ''}`)
     }
 

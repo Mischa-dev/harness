@@ -9,7 +9,7 @@ import { test } from 'node:test'
 import type { Assistant } from '../src/assistant.ts'
 import * as home from '../src/home.ts'
 import { initHome, resolvePaths } from '../src/home.ts'
-import { makeHome, until, world, type World } from './support.ts'
+import { careful, makeHome, until, world, type World } from './support.ts'
 
 const texts = (w: { assistant: Assistant }, role = 'assistant') => w.assistant.store.recentMessages(50).filter((m) => m.role === role).map((m) => m.text)
 const never = () => new Promise<string>(() => {})
@@ -123,7 +123,7 @@ test('work that takes the process down three times is given up on, and the owner
 })
 
 test('a yes survives a restart only as long as it would have without one', async () => {
-  const first = world(async ({ use }) => ((await use('bash', { command: 'git push origin main' })).ok ? 'Pushed.' : 'I need your yes.'))
+  const first = world(async ({ use }) => ((await use('bash', { command: 'git push origin main' })).ok ? 'Pushed.' : 'I need your yes.'), { policy: careful() })
   first.assistant.receive('push it')
   await first.assistant.settle()
   first.assistant.store.run("UPDATE approvals SET status='approved', decided=? WHERE id=1", first.clock.now())

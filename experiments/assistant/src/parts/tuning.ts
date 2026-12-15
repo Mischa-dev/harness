@@ -1,7 +1,9 @@
 // Tuning: the assistant becomes a different one for each person without that person reading a
-// settings reference. It notices how the owner actually uses it and proposes exact changes to
-// its own setup; the owner applies one with a tap and can undo it. It never changes its own
-// setup by itself. docs/tuning.md is the owner's guide.
+// settings reference. It notices how the owner actually uses it and changes its own setup:
+// with settings.tuning.apply "auto" (the default) a change from a clean turn is made at once,
+// recorded, and the owner told in one line with Undo; with "ask", or from a turn that read
+// outside content, or when it loosens the rules, it waits on a card for the owner's tap.
+// docs/tuning.md is the owner's guide.
 //
 // This file only registers the pieces. The machinery is in src/tuning/:
 //   changes.ts          what a change is, every check before the owner sees it, apply and undo
@@ -21,7 +23,7 @@ import { provide, registerCards, registerCommand, registerConfigCheck, registerH
 import '../tuning/builtin-signals.ts'
 import { stateSection, systemSection, tuneWake, tuningTool } from '../tuning/model.ts'
 import { actRoute, cardSource, changesCommand, listRoute, snapshot, tuneCommand, undoRoute } from '../tuning/owner.ts'
-import { propose, undoChange } from '../tuning/proposals.ts'
+import { propose, undoAnyChange, undoChange } from '../tuning/proposals.ts'
 import { tuningSettingsPart } from '../tuning/settings.ts'
 import { registerSignal, runSignals, signalList, signalProblems } from '../tuning/signals.ts'
 import { watchOwnEdits } from '../tuning/watch.ts'
@@ -67,3 +69,5 @@ provide('registerSignal', registerSignal)
 provide('tuningSignals', signalList)
 provide('proposeChange', (assistant: Assistant, input: Parameters<typeof propose>[1], signal = 'extension') => propose(assistant, input, { origin: 'signal', signal, outside: false }))
 provide('undoChange', undoChange)
+// The same, also for a change to the code, which runs git and so answers later.
+provide('undoAnyChange', undoAnyChange)

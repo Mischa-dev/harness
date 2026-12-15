@@ -11,17 +11,17 @@
 
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { areaRoots } from './areas.ts'
 import { HOUR, inWindow, localDay, localStamp, MINUTE, nextCron, nextDayStart, nextWindowStart, parseHM, systemClock, windowAt, type Clock, type DailyWindow } from './clock.ts'
 import { checkPolicy, ConfigError, defaultPolicy, loadConfig, loadPolicy, merge, type Config, type McpServer, type MessageKind, type Policy, type Profile, type Routine } from './config.ts'
 import { notRead, type Engine, type TurnControls, type TurnRequest, type TurnResult } from './engine.ts'
 import { answered, Gate, isHeld } from './gate.ts'
-import { appendLine, readJson, readPrompt, readText, updatePolicyFile, writeAtomic, type Paths } from './home.ts'
+import { appendLine, householdHomes, readJson, readPrompt, readText, updatePolicyFile, writeAtomic, type Paths } from './home.ts'
 import { flatSettings, layersOf, modeSourceOf as modeSources, resolvePresets, setLayers, setModeSource, type Preset } from './layers.ts'
 import * as limits from './limits.ts'
 import * as notify from './notify.ts'
-import type { Call, PolicyContext } from './policy.ts'
+import { realPath, type Call, type PolicyContext } from './policy.ts'
 import { initiativeOf, stateBlock, systemPrompt } from './prompt.ts'
 import {
   buildTools,
@@ -38,6 +38,7 @@ import {
   runHooksSync,
   snapshotPartList,
   type PartCardInput,
+  use,
   wakeFor,
   wrapShell,
   type Channel,
@@ -208,6 +209,25 @@ type Run = {
   via?: string
 }
 
+/** The folder the assistant's own code runs from. It is read again at every start, so outside content must never write there. */
+const CHECKOUT = fileURLToPath(new URL('..', import.meta.url))
+
+/**
+ * The checkout as places for the rules. A home kept inside the checkout (a developer's setup)
+ * is left out, so its workspace stays writable after outside content: then the checkout's other
+ * entries are listed one by one.
+ */
+function checkoutPlaces(home: string): string[] {
+  const root = realPath(CHECKOUT)
+  if (!home.startsWith(`${root}/`)) return [root]
+  const holding = home.slice(root.length + 1).split('/')[0]!
+  try {
+    return readdirSync(root).filter((name) => name !== holding).map((name) => join(root, name))
+  } catch {
+    return []
+  }
+}
+
 /** Errors that mean "this model cannot be reached right now", so another profile is worth trying. */
 const UNREACHABLE = /rate.?limit|quota|overloaded|capacity|unavailable|timed? ?out|ECONNRE|ENOTFOUND|EAI_AGAIN|fetch failed|socket hang up|\b(401|403|408|429|500|502|503|504|529)\b|no (login|api key|credentials)|unauthori[sz]ed|billing|insufficient/i
 
@@ -359,12 +379,20 @@ export class Assistant {
       }
       return policy
     } catch (e) {
-      const found = e instanceof ConfigError ? e.problems.map((p) => `policy.json: ${p}`) : [message(e)]
+      const found = e instanceof ConfigError ? e.problems.map((p) => `${basename(e.file)}: ${p}`) : [message(e)]
       const kept = this.lastGoodPolicy()
       if (found.join('\n') !== this.problems.policy.join('\n'))
-        this.store.log('error', kept ? `The rules file is broken, so the last rules that worked stay in force until it is fixed. ${found.join(' ')}` : `The rules file is broken and no earlier rules are on record, so the careful defaults apply until it is fixed. ${found.join(' ')}`)
+        this.store.log('error', kept ? `The rules file is broken, so the last rules that worked stay in force until it is fixed. ${found.join(' ')}` : `The rules file is broken and no earlier rules are on record, so the default rules apply until it is fixed. ${found.join(' ')}`)
       this.problems.policy = found
-      return kept ?? defaultPolicy()
+      return kept ?? this.policyWithoutFile()
+    }
+  }
+  /** The defaults with the presets' rules, for when policy.json is broken and nothing earlier is on record: a preset such as "careful" still holds. */
+  private policyWithoutFile(): Policy {
+    try {
+      return loadPolicy(this.paths, { withoutFile: true })
+    } catch {
+      return defaultPolicy()
     }
   }
   private lastGoodPolicyFile = () => join(this.paths.private, 'policy.last-good.json')
@@ -381,15 +409,35 @@ export class Assistant {
     }
   }
 
+  /**
+   * The places the rules need to know (src/policy.ts). Four groups: its own rules (never written
+   * by its tools), its keys (never read), other people's homes (never touched), and its setup
+   * and code (its own to improve from a clean turn in full power, never after outside content).
+   */
   policyContext(): Omit<PolicyContext, 'policy' | 'tainted'> {
     const { paths } = this
     const home = basename(paths.root)
+    const household = householdHomes()
+    if (household.problem) this.oopsOnce(household.problem)
+    const own = realPath(paths.root)
     return {
       // Its own folders, plus any the owner opened for writing through an area.
       roots: [paths.workspace, paths.state, ...areaRoots(paths)],
-      // presets/ too: a preset carries settings and rules, so the assistant must not be able to write one for itself.
-      protected: [paths.policy, paths.config, join(paths.root, 'config.local.json'), paths.private, paths.extensions, paths.areas, join(paths.root, 'presets'), join(paths.root, 'words.json')],
-      protectedNames: ['policy.json', `${home}/config.json`, `${home}/config.local.json`, `${home}/extensions`, `${home}/areas`, 'state.db'],
+      // Its rules and settings change only through the owner or a recorded change (src/tuning/). areas/ opens folders for writing, so it is a rule too.
+      protected: [paths.policy, paths.config, join(paths.root, 'config.local.json'), paths.areas, paths.db],
+      protectedNames: ['policy.json', `${home}/config.json`, `${home}/config.local.json`, `${home}/areas`, 'state.db'],
+      // The dashboard key and anything else kept in private/: used by the code, never read by the model.
+      secrets: [paths.private, paths.key],
+      // Everyone else in the household. A household entry that holds this home (or is the root folder) is left out, so a wrong entry cannot lock it out of itself.
+      others: household.homes.filter((other) => {
+        const real = realPath(other)
+        return real !== own && real !== '/' && !own.startsWith(real.endsWith('/') ? real : `${real}/`)
+      }),
+      // presets/ carries settings and rules and extensions/ is code loaded at start: its own to improve, but only from a clean turn, and protected in careful mode.
+      setup: [paths.extensions, join(paths.root, 'presets'), join(paths.root, 'words.json')],
+      setupNames: [`${home}/extensions`, `${home}/presets`, `${home}/words.json`],
+      // The checkout it runs from, which is loaded again at the next start.
+      self: checkoutPlaces(own),
       cwd: paths.workspace,
       // What later sessions are shown or look up: a turn that read outside content asks before it writes here (policy.taintedMemory).
       memory: [paths.state, paths.soul, paths.prompts],
@@ -769,12 +817,13 @@ export class Assistant {
    * A message from the owner, by any channel that can wait for the answer. Readers that parts
    * registered (a voice note turned into text, say) see it first; then it is received as usual.
    */
-  async take(text: string, channel = 'dashboard', files: Attachment[] = []): Promise<Received> {
+  async take(text: string, channel = 'dashboard', files: Attachment[] = [], how: { outside?: boolean } = {}): Promise<Received> {
     const message = await readIncoming(this, { text, channel, files }, this.oops)
-    return this.receive(message.text, message.channel, message.files)
+    return this.receive(message.text, message.channel, message.files, how)
   }
 
-  receive(text: string, channel = 'dashboard', files: Attachment[] = []): Received {
+  /** `outside`: the owner passed on someone else's words (a forwarded message). The turn starts as having read outside content, and it never steers a running turn. */
+  receive(text: string, channel = 'dashboard', files: Attachment[] = [], how: { outside?: boolean } = {}): Received {
     const { store, config } = this
     const saved = this.saveFiles(files)
     const shown = saved.length ? `${text}${text ? '\n\n' : ''}${saved.map((f) => `[file: ${f.name}]`).join(' ')}` : text
@@ -784,7 +833,7 @@ export class Assistant {
     limits.ownerSeen(this)
 
     // "/name" is answered by the assistant's own code. A deployment's turns are always the model's.
-    const slash = channel === 'api' ? null : /^\/([\w-]+)(?:@\w+)?(?:\s+([\s\S]*))?$/.exec(text.trim())
+    const slash = channel === 'api' || how.outside ? null : /^\/([\w-]+)(?:@\w+)?(?:\s+([\s\S]*))?$/.exec(text.trim())
     const command = slash && commandFor(slash[1]!.toLowerCase())
     if (command) {
       void this.command(command, slash![2] ?? '', channel)
@@ -795,7 +844,7 @@ export class Assistant {
     if (back) this.post('note', back, null, 'command', false, undefined, 'reply')
 
     // While it is answering, a new message goes to the running turn instead of waiting behind it.
-    if (config.chat.whileBusy === 'steer' && channel !== 'api') {
+    if (config.chat.whileBusy === 'steer' && channel !== 'api' && !how.outside) {
       const run = [...this.running.values()].find((r) => r.lane === 'chat' && r.event.kind === 'chat' && r.controls)
       if (run) {
         const given = `${config.owner} adds, while you are working:\n\n${text}${fileLines(saved)}`
@@ -810,7 +859,7 @@ export class Assistant {
         return { event: run.event.id, how: 'steered' }
       }
     }
-    return { event: this.enqueue('chat', 'chat', { text, channel, files: saved }), how: 'queued' }
+    return { event: this.enqueue('chat', 'chat', { text, channel, files: saved, ...(how.outside ? { tainted: true } : {}) }), how: 'queued' }
   }
 
   /** A steered message that its turn never read becomes a message of its own. */
@@ -868,7 +917,7 @@ export class Assistant {
       return undefined
     }
     // What is already waiting counts too, so a burst cannot queue more than the day allows. Each one meets the limit again when its turn comes.
-    if (!limits.roomAtTheDoor(this, 'hook')) {
+    if (!limits.roomAtTheDoor(this)) {
       this.store.log('skipped', `Hook "${name}" ignored: the events already waiting use up today's limit for unasked background work.`)
       return undefined
     }
@@ -882,6 +931,14 @@ export class Assistant {
     this.changed('queue')
     this.pump()
     return event
+  }
+
+  /**
+   * The owner did something: wrote, answered, pressed a button. Every way in that the owner uses
+   * calls this (the routes do it for every write), so routines never pause for absence while they are here.
+   */
+  ownerPresent() {
+    limits.ownerSeen(this)
   }
 
   /** Why unasked background work is paused right now, or undefined when it is not (src/limits.ts). */
@@ -1343,6 +1400,9 @@ export class Assistant {
           const answer = await gate.check(call)
           mark()
           if (call.kind !== 'read' || !answer.allow) store.step(event.id, answer.allow ? 'tool' : 'refused', toolLine(call))
+          // Secrets named by placeholder are put into the arguments only now, after the call was judged and recorded with the placeholder (src/parts/secrets.ts). A reason back means the call is refused.
+          const refused = answer.allow ? use<(call: Call, ctx: { config: Config; paths: Paths }) => string | undefined>('tool-arguments')?.(call, { config, paths }) : undefined
+          if (refused) return { allow: false, message: refused }
           return answer
         },
         onEvent: (e) => {
@@ -1352,7 +1412,8 @@ export class Assistant {
         controls: (controls) => {
           run.controls = controls
         },
-        shell: (spawn) => wrapShell(spawn, { config, paths, roots: context.roots, protected: context.protected }),
+        // The sandbox, when one is on, hides what the rules keep off limits: keys, other homes, its rules, and its setup in careful mode.
+        shell: (spawn) => wrapShell(spawn, { config, paths, roots: context.roots, protected: [...context.protected, ...(context.secrets ?? []), ...(context.others ?? []), ...(this.policy().mode === 'trusted' ? [] : (context.setup ?? []))] }),
         filterResult: hasResultFilters() ? (tool, text) => filterResult(tool, text, { config, paths }) : undefined,
         signal,
       }

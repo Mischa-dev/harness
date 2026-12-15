@@ -36,13 +36,15 @@ export const editRoute: RouteHandler = async ({ assistant, params, body }) => {
   return answer(editPrepared(assistant, id, input.draft, typeof input.revision === 'number' ? input.revision : undefined))
 }
 
-/** POST /api/prepared/:id/:action { note?, less? } */
+/** POST /api/prepared/:id/:action { note?, less?, revision? } */
 export const actRoute: RouteHandler = async ({ assistant, params, body }) => {
   const action = params.action as Action
   if (!ACTIONS.includes(action)) throw refuse(400, `The action is one of: ${ACTIONS.join(', ')}.`)
   const id = idOf(assistant, params.id)
   const input = await body()
-  return answer(actOnPrepared(assistant, id, action, { note: typeof input.note === 'string' ? input.note : '', less: input.less === true }))
+  // The revision on the owner's screen: "do it" and "take the update" are refused when the item has moved on since.
+  const revision = typeof input.revision === 'number' && Number.isInteger(input.revision) ? input.revision : undefined
+  return answer(actOnPrepared(assistant, id, action, { note: typeof input.note === 'string' ? input.note : '', less: input.less === true, ...(revision !== undefined ? { revision } : {}) }))
 }
 
 export const snapshot = (assistant: Assistant) => preparedCounts(assistant)

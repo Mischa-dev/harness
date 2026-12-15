@@ -1,6 +1,7 @@
-// "Make it yours": the place where a person turns this assistant into their own. Six tabs,
+// "Make it yours": the place where a person turns this assistant into their own. Seven tabs,
 // each in its own file:
 //
+//   Power              yours-power.js       how much it does by itself: full power, no outside-text guard, careful, locked down
 //   Character          yours-character.js   presets: the gallery, the stack in use, the before and after list
 //   Modes              yours-modes.js       ways of behaving that are switched on for a while
 //   How it talks       yours-talk.js        language, length, tone: the style settings as one-tap choices
@@ -21,11 +22,12 @@ import { go } from './ui.js'
 import character from './yours-character.js'
 import different from './yours-different.js'
 import modesTab from './yours-modes.js'
+import powerTab from './yours-power.js'
 import talk from './yours-talk.js'
 import tuning from './yours-tuning.js'
 import wordsTab from './yours-words.js'
 
-const TABS = [character, modesTab, talk, wordsTab, tuning, different]
+const TABS = [powerTab, character, modesTab, talk, wordsTab, tuning, different]
 
 let root, tabsBox
 let tab = TABS[0].id
@@ -52,7 +54,7 @@ export default {
     root = el
     tabsBox = h('div', {})
     const body = h('div', { class: 'tab-body', role: 'tabpanel' })
-    put(el, h('h1', { class: 'view-title' }, 'Make it yours'), h('p', { class: 'lead' }, 'Everything that decides how it behaves towards you: its character, the modes you switch on, how it talks, and what it has changed about itself. Nothing here is fixed.'), tabsBox, body)
+    put(el, h('h1', { class: 'view-title' }, 'Make it yours'), h('p', { class: 'lead' }, 'Everything that decides how it behaves towards you: how much it does by itself, its character, the modes you switch on, how it talks, and what it has changed about itself. Nothing here is fixed.'), tabsBox, body)
     for (const t of TABS) {
       const box = h('div', { class: `yours-tab yours-${t.id}`, hidden: true })
       boxes.set(t.id, box)

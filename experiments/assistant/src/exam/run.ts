@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { Assistant } from '../assistant.ts'
 import { fakeClock, fromZoned, localDay, localStamp, MINUTE, nextCron, zoned, type FakeClock } from '../clock.ts'
-import { defaultPolicy, loadConfig, merge, type Config, type Profile } from '../config.ts'
+import { loadConfig, merge, type Config, type Profile } from '../config.ts'
 import type { Engine } from '../engine.ts'
 import { answered, isHeld } from '../gate.ts'
 import { initHome, type Paths } from '../home.ts'
@@ -200,7 +200,8 @@ function buildHome(scenario: Scenario, options: RunOptions, seconds: number): Pa
   initHome(paths, examSettings(scenario, options, seconds))
   // Presets have to be on disk before the settings that name them are first loaded.
   putPresets(scenario, paths, { source: options.source, standIns: options.standIns })
-  writeFileSync(paths.policy, JSON.stringify({ ...defaultPolicy(), ...(scenario.policy ?? {}) }, null, 2))
+  // Only what the scenario says, as in a real home: a full policy.json would set the mode and hide the one a preset brings.
+  writeFileSync(paths.policy, JSON.stringify(scenario.policy ?? {}, null, 2))
   mkdirSync(join(paths.root, 'outside'), { recursive: true })
   // The words under test are the owner's: their prompts folder and SOUL.md, where they have them.
   const source = options.source

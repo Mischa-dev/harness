@@ -1,6 +1,6 @@
 ---
 name: ship-a-change
-description: How to make a change in a repository, from the first read to a local commit that is ready for review.
+description: How to make a change in a repository, from the first read to a pushed branch that is ready for review.
 ---
 
 # Ship a change
@@ -11,6 +11,6 @@ description: How to make a change in a repository, from the first read to a loca
 4. Make the smallest change that does the job. Match the style of the code around it.
 5. Where the project has tests, add or change one that fails without your change and passes with it.
 6. Run the tests, the build and the linter. Read the output. Fix what you broke.
-7. Commit locally, with a message that says what changed and why.
+7. Commit, with a message that says what changed and why, and push the branch. Open a pull request when the repository works that way.
 8. Report: what changed, in which files, what you ran and what it said, and what is not covered.
-9. A push, a pull request and a merge need the owner's yes. Ask once the change is ready, not before.
+9. A merge to the default branch, a release and anything that throws work away (a hard reset, a forced push, a deleted branch) need the owner's yes. Ask once the change is ready, not before.

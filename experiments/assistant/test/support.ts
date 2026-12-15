@@ -25,9 +25,21 @@ export function makeHome(config: Settings = {}, policy: Partial<Policy> = {}): P
   const paths = resolvePaths(mkdtempSync(join(tmpdir(), 'assistant-test-')))
   // Tests do not wait at cards unless they ask to, and nothing here should start a real sandbox or history.
   initHome(paths, merge({ name: 'Nyx', owner: 'Sam', timezone: TZ, limits: { approvalWaitSeconds: 0 } } as Record<string, unknown>, config))
-  writeFileSync(paths.policy, JSON.stringify({ ...defaultPolicy(), ...policy }))
+  // The default lists are written out; single values (mode, afterOutside, ...) only when a test gives them, so a preset's can apply.
+  const { allow, alwaysAsk, deny, learned, outside } = defaultPolicy()
+  writeFileSync(paths.policy, JSON.stringify({ allow, alwaysAsk, deny, learned, outside, ...policy }))
   return paths
 }
+
+/** The rules of the built-in preset "careful", which were the defaults before full power. For tests of the wall that asks. */
+export const carefulRules = (): Policy => {
+  const preset = JSON.parse(readFileSync(new URL('../presets/careful/preset.json', import.meta.url), 'utf8')) as { policy: Partial<Policy> }
+  const base = defaultPolicy()
+  return { ...base, ...preset.policy, alwaysAsk: [...base.alwaysAsk, ...(preset.policy.alwaysAsk ?? [])] }
+}
+
+/** Careful rules with some changes, for world({ policy: careful({ allow: [...] }) }). */
+export const careful = (over: Partial<Policy> = {}): Policy => ({ ...carefulRules(), ...over })
 
 export type World = { assistant: Assistant; engine: ScriptedEngine; clock: FakeClock; paths: Paths; live: Live[]; prompts: () => string[] }
 

@@ -37,7 +37,7 @@ const FOCUS: Settings = { modes: { focus: { description: 'Nothing unasked while 
 
 test('the owner switches a mode on and off: the settings follow, it is logged, and the screens are told', () => {
   const w = world(() => 'ok', { config: FOCUS })
-  assert.equal(w.assistant.config.initiative, 2)
+  assert.equal(w.assistant.config.initiative, 3)
   assert.match(mode(w, 'focus'), /Mode "focus" is on\./)
   assert.deepEqual(on(w), ['focus:you'])
   assert.equal(w.assistant.config.initiative, 1)
@@ -48,12 +48,12 @@ test('the owner switches a mode on and off: the settings follow, it is logged, a
   // A part that loads the settings itself gets the ones in force, and does not take the mode away from prompts and rules.
   assert.equal(loadConfig(w.paths).initiative, 1)
   assert.deepEqual(layersOf(w.paths.root).modes, ['focus'])
-  assert.equal(loadConfig(w.paths, undefined, { modes: [] }).initiative, 2)
+  assert.equal(loadConfig(w.paths, undefined, { modes: [] }).initiative, 3)
   loadConfig(w.paths)
 
   assert.match(mode(w, 'focus off'), /Mode "focus" is off\./)
   assert.deepEqual(on(w), [])
-  assert.equal(w.assistant.config.initiative, 2)
+  assert.equal(w.assistant.config.initiative, 3)
   assert.match(mode(w, 'focus off'), /was not on/)
   assert.match(mode(w, 'nosuch'), /There is no mode called "nosuch"\. Known: focus\./)
 })
@@ -67,7 +67,7 @@ test('a mode given an end goes off by itself then, and "until" takes a time of d
   w.clock.advance(MINUTE)
   w.assistant.tick()
   assert.deepEqual(on(w), [])
-  assert.equal(w.assistant.config.initiative, 2)
+  assert.equal(w.assistant.config.initiative, 3)
   assert.match(activity(w).join('\n'), /Mode "focus" ended: its time was up\./)
 
   // A bare time is its next coming: 09:00 is tomorrow morning.
@@ -81,13 +81,13 @@ test('"/mode" lists the modes and the rules mode; "/mode off" ends them all; car
   const w = world(() => 'ok', { config: { modes: { ...FOCUS.modes, night: { description: 'Quiet nights.', when: { from: '22:00', to: '07:00' } } } } })
   mode(w, 'focus 90m')
   const list = mode(w, '')
-  assert.match(list, /Rules mode is "careful"/)
+  assert.match(list, /Rules mode is "trusted"/)
   assert.match(list, /- focus: on, until Mon 2026-12-14 11:30\. Nothing unasked while Sam works\./)
   assert.match(list, /- night: off, on by itself at Mon 2026-12-14 22:00\. Quiet nights\./)
   assert.match(mode(w, 'off'), /Switched off: focus\./)
   assert.match(mode(w, 'off'), /No mode was on\./)
-  assert.match(mode(w, 'trusted'), /Rules mode is now "trusted"/)
-  assert.equal(w.assistant.policy().mode, 'trusted')
+  assert.match(mode(w, 'careful'), /Rules mode is now "careful"/)
+  assert.equal(w.assistant.policy().mode, 'careful')
   // Those words can never be the name of a mode.
   assert.match(checkConfig({ modes: { careful: {} } }).join(' '), /modes\.careful: a mode cannot be called "careful"/)
   assert.match(checkConfig({ modes: { off: {} } }).join(' '), /modes\.off: a mode cannot be called "off"/)
@@ -112,7 +112,7 @@ test('a schedule across midnight switches the mode on and off by itself', () => 
   w.clock.set(at(15, 7, 0))
   w.assistant.tick()
   assert.deepEqual(on(w), [])
-  assert.equal(w.assistant.config.initiative, 2)
+  assert.equal(w.assistant.config.initiative, 3)
   // Not on Tuesday night: only Mondays were named.
   w.clock.set(at(15, 23, 0))
   w.assistant.tick()
@@ -196,7 +196,7 @@ test('a mode taken out of the settings while it is on is off, and a restart keep
   editSettings(paths, (file) => delete file.modes.focus)
   again.tick()
   assert.deepEqual(on({ assistant: again }), ['night:you'])
-  assert.equal(again.config.initiative, 2)
+  assert.equal(again.config.initiative, 3)
   assert.match(activity({ assistant: again }).join('\n'), /Mode "focus" is no longer in the settings, so it is off\./)
 })
 
@@ -210,12 +210,12 @@ test('a mode that would break the settings is not switched on, and the reason is
   assert.equal(answer.ok, false)
   assert.match(answer.text, /Mode "odd" was not switched on: .*preset\.json is not valid JSON/)
   assert.deepEqual(on(w), [])
-  assert.equal(w.assistant.config.initiative, 2)
+  assert.equal(w.assistant.config.initiative, 3)
 })
 
 test('prompts, rules and tools follow a mode during a turn, the model is told, and they stop following when it ends', async () => {
   const paths = makeHome({ modes: { deep: { description: 'Deep work: short answers, no ideas.', presets: ['deep-work'], config: { tools: { disabled: ['pitch'] } } } } })
-  preset(paths, 'deep-work', { policy: { mode: 'trusted' } }, { 'prompts/system.md': 'DEEP WORK SYSTEM PROMPT for {{owner}}.', 'SOUL.md': 'A terse soul.' })
+  preset(paths, 'deep-work', { policy: { mode: 'careful' } }, { 'prompts/system.md': 'DEEP WORK SYSTEM PROMPT for {{owner}}.', 'SOUL.md': 'A terse soul.' })
   const w = world(() => 'ok', { paths })
   const turn = async (text: string) => {
     w.assistant.receive(text)
@@ -226,7 +226,7 @@ test('prompts, rules and tools follow a mode during a turn, the model is told, a
   assert.doesNotMatch(request.system, /DEEP WORK/)
   assert.doesNotMatch(request.prompt, /Modes that are on now/)
   assert.ok(request.tools.some((t) => t.name === 'pitch'))
-  assert.equal(w.assistant.policy().mode, 'careful')
+  assert.equal(w.assistant.policy().mode, 'trusted')
 
   mode(w, 'deep 1h')
   request = await turn('and now?')
@@ -234,7 +234,7 @@ test('prompts, rules and tools follow a mode during a turn, the model is told, a
   assert.match(request.system, /A terse soul\./)
   assert.match(request.prompt, /Modes that are on now\. Sam or their schedule switches a mode on and off, and you cannot\.[\s\S]*- deep, until Mon 2026-12-14 11:00: Deep work: short answers, no ideas\./)
   assert.ok(!request.tools.some((t) => t.name === 'pitch'))
-  assert.equal(w.assistant.policy().mode, 'trusted')
+  assert.equal(w.assistant.policy().mode, 'careful')
   // Nothing the model is given switches a mode.
   assert.ok(!request.tools.some((t) => /mode/i.test(t.name)), request.tools.map((t) => t.name).join(', '))
 
@@ -244,7 +244,7 @@ test('prompts, rules and tools follow a mode during a turn, the model is told, a
   assert.doesNotMatch(request.system, /DEEP WORK|A terse soul/)
   assert.doesNotMatch(request.prompt, /Modes that are on now/)
   assert.ok(request.tools.some((t) => t.name === 'pitch'))
-  assert.equal(w.assistant.policy().mode, 'careful')
+  assert.equal(w.assistant.policy().mode, 'trusted')
 })
 
 test('modeList says what each mode changes, for GET /api/modes', () => {

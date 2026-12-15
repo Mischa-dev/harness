@@ -9,6 +9,10 @@
 //
 // To change how long things wait, see `limits` in the settings. To change what asks, see
 // src/policy.ts; a tool can also bring its own reason to ask (ToolSpec.outsideAsks).
+//
+// The outside-text guard is honoured here and nowhere else: policy.afterOutside "ask" (the
+// default) keeps every ask that reading outside content brings; "allow" lets through whatever a
+// clean turn would be let through. A refusal is never lifted by it.
 
 import { EventEmitter } from 'node:events'
 import type { Policy } from './config.ts'
@@ -114,7 +118,15 @@ export class Gate {
 
   judge(call: Call): Verdict {
     const { policy, context, asks } = this.deps
-    const verdict = decide(call, { ...context(), policy: policy(), tainted: this.tainted })
+    const rules = policy()
+    const ctx = { ...context(), policy: rules }
+    const verdict = decide(call, { ...ctx, tainted: this.tainted })
+    if (this.tainted && rules.afterOutside === 'allow') {
+      // The owner switched the guard off: outside content makes nothing ask. What a clean turn would be asked still asks.
+      if (verdict.action !== 'ask') return verdict
+      const clean = decide(call, { ...ctx, tainted: false })
+      return clean.action === 'allow' ? { ...clean, outside: verdict.outside || clean.outside } : verdict
+    }
     if (verdict.action !== 'allow' || !this.tainted || call.kind !== 'host') return verdict
     const reason = asks?.(call)
     return reason ? { ...verdict, action: 'ask', reason, rule: call.tool, promotable: false } : verdict
@@ -124,6 +136,8 @@ export class Gate {
     const { store, event, lane } = this.deps
     const verdict = this.judge(call)
     if (call.kind !== 'read') store.log(verdict.action === 'allow' ? 'tool' : verdict.action, describeCall(call).slice(0, 500), event)
+    // A change to its own setup or code is recorded under a kind of its own, so "what did you change about yourself" has an answer.
+    if (verdict.action === 'allow' && verdict.self) store.log('self', `Changed my own setup or code: ${describeCall(call).slice(0, 480)}`, event)
     if (verdict.action === 'deny') return { allow: false, message: `${verdict.reason} This is a hard rule, so don't look for another way to do it.` }
     if (verdict.action === 'allow') return this.pass(call, verdict)
     const most = this.deps.noes ?? NOES_IN_A_ROW

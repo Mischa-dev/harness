@@ -64,6 +64,32 @@ export function resolvePaths(root?: string): Paths {
   }
 }
 
+/**
+ * The home folders of everyone in the household file, read the way src/handoff/household.ts
+ * reads it (ASSISTANT_HOUSEHOLD, or ~/.assistant-household.json). The rules use this list to
+ * keep other people's homes off limits. A missing or unreadable file names nobody; the reason
+ * comes back so it can be shown. Kept small and separate from the household part, so the rules
+ * hold even when that part is not loaded.
+ */
+export function householdHomes(): { homes: string[]; problem?: string } {
+  const file = resolve(process.env.ASSISTANT_HOUSEHOLD ?? join(homedir(), '.assistant-household.json'))
+  const stat = statSync(file, { throwIfNoEntry: false })
+  if (!stat?.isFile()) return { homes: [] }
+  if (seenHousehold?.file === file && seenHousehold.mtime === stat.mtimeMs && seenHousehold.size === stat.size) return seenHousehold.found
+  let found: { homes: string[]; problem?: string }
+  try {
+    const people = (JSON.parse(readFileSync(file, 'utf8')) as { people?: unknown }).people
+    if (!Array.isArray(people)) throw Error('it must hold { "people": [ ... ] }')
+    found = { homes: people.flatMap((p) => (p && typeof (p as { home?: unknown }).home === 'string' && (p as { home: string }).home ? [resolve((p as { home: string }).home)] : [])) }
+  } catch (e) {
+    found = { homes: [], problem: `The household file ${file} cannot be read, so other people's homes are not known to the rules: ${e instanceof Error ? e.message : String(e)}` }
+  }
+  seenHousehold = { file, mtime: stat.mtimeMs, size: stat.size, found }
+  return found
+}
+/** The household file as last read, so a rules check per tool call does not parse it every time. */
+let seenHousehold: { file: string; mtime: number; size: number; found: { homes: string[]; problem?: string } } | undefined
+
 export function readJson(file: string): unknown {
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined
 }
@@ -226,7 +252,8 @@ export function initHome(paths: Paths, over: Record<string, unknown> = {}): stri
   // The files name only what differs from the defaults, so new defaults reach an existing home.
   const defaults = defaultConfig()
   put(paths.config, JSON.stringify({ $schema: './config.schema.json', name: defaults.name, owner: defaults.owner, timezone: defaults.timezone, ...over }, null, 2) + '\n')
-  put(paths.policy, JSON.stringify({ $schema: './policy.schema.json', mode: 'careful', allow: [], learned: [] }, null, 2) + '\n')
+  // No mode is written: the default (full power) or a preset such as "careful" decides, and policy.json can still say otherwise.
+  put(paths.policy, JSON.stringify({ $schema: './policy.schema.json', allow: [], learned: [] }, null, 2) + '\n')
   writeSchemas(paths)
   put(paths.soul, readFileSync(join(builtinPrompts, 'SOUL.md'), 'utf8'))
   put(join(paths.state, 'USER.md'), readFileSync(join(builtinPrompts, 'USER.md'), 'utf8'))

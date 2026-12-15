@@ -1,22 +1,26 @@
-// Proposals: one exact change put in front of the owner as a card, applied only when they
-// press Apply, and the change log with undo.
+// Proposals: one exact change to the setup, made at once or put in front of the owner as a
+// card, and the change log with undo.
 //
-//   checkProposal   every check a proposal goes through before the owner sees it
-//   propose         check it, then put it up as a card (from the model's tool or a signal)
+//   checkProposal   every check a proposal goes through before it is made or shown
+//   propose         check it, then make it at once (settings.tuning.apply "auto") or put it up
+//                   as a card (from the model's tool, a signal or an extension)
 //   actOnProposal   the owner pressed Apply, Not now or Never
 //   undoChange      put back what an applied change replaced, if nothing has moved since
+//   undoAnyChange   the same, also for a change to the code (src/self/code.ts), which needs git
 //
-// Nothing here applies a change by itself. The only path to writeChange is actOnProposal with
-// "apply", which is reached by the owner's press on the card (the dashboard, a channel's
-// button, or the /api/tuning route the dashboard calls with its key). The model's tool only
-// ever creates a card.
+// When a change is made at once: only with "apply" set to "auto", only from a turn that read
+// no outside content (or a signal, which is code over the store), and, for a change that
+// loosens the rules or a spending limit (changes.ts, loosens), only with "applyLoosening" set
+// to "auto" too. It is recorded "by assistant" and the owner gets a one-line notice card with
+// Undo, which waits for nothing. Everything else waits for the owner's press on its card (the
+// dashboard, a channel's button, or the /api/tuning route the dashboard calls with its key).
 
 import type { Assistant } from '../assistant.ts'
-import { DAY, localStamp, nextDayStart } from '../clock.ts'
+import { DAY, HOUR, localStamp, nextDayStart } from '../clock.ts'
 import type { PartCardInput } from '../registry.ts'
 import type { Store } from '../store.ts'
 import { registerWords, say } from '../words.ts'
-import { describeChange, fromOutside, planChange, same, shown, stillAsLeft, writeChange, writeInverse, inverse, type Change, type ProposalInput } from './changes.ts'
+import { describeChange, fromOutside, loosens, planChange, same, shown, stillAsLeft, writeChange, writeInverse, inverse, type Change, type ProposalInput } from './changes.ts'
 import { tuningSettings } from './settings.ts'
 import { changeById, changeOf, inputOf, openProposals, proposalById, recordChange, tables, type ChangeRow, type ProposalRow } from './store.ts'
 import { markSeen } from './watch.ts'
@@ -45,10 +49,29 @@ registerWords('tuning', {
   'undo-moved': 'Nothing was undone: {{what}} is now {{now}}, not {{left}} as "{{title}}" left it. Change it by hand if you still want the old value.',
   'undo-moved-rule': 'Nothing was undone: "{{rule}}" in {{list}} is no longer as "{{title}}" left it. Change it by hand if you still want to.',
   'undo-moved-prompt': 'Nothing was undone: {{file}} was changed again after "{{title}}". Change it by hand if you still want the old text.',
+  'notice-title': { text: 'I changed: {{title}}', note: 'The one-line notice of a change the assistant made to itself at once.' },
+  'notice-text': { text: '{{why}}Undo puts it back.', note: '{{why}} is the reason it gave, followed by a space, or empty.' },
+  undo: { text: 'Undo', note: 'Button on the notice of a change the assistant made to itself.' },
+  keep: { text: 'Keep', note: 'Button on the notice of a change the assistant made to itself: the notice goes, the change stays.' },
+  kept: 'Kept. It stays in /changes if you want to undo it later.',
 })
 
 export type From = { origin: 'assistant' | 'signal'; signal?: string; outside: boolean; event?: number | null }
-export type Checked = { ok: true; change: Change; fingerprint: string } | { ok: false; why: string }
+/** `now`: the change is made at once. `waits`: why it waits for the owner's tap although changes are made at once. */
+export type Checked = { ok: true; change: Change; fingerprint: string; now: boolean; waits?: string } | { ok: false; why: string }
+
+/**
+ * Whether a change is made at once rather than put on a card: "apply" is "auto", the turn read
+ * no outside content, and the change does not loosen the rules or a spending limit, unless
+ * "applyLoosening" is "auto" as well.
+ */
+export function madeAtOnce(a: Assistant, change: Change, from: From): { now: boolean; waits?: string } {
+  const settings = tuningSettings(a.config)
+  if (settings.apply !== 'auto' || from.outside) return { now: false }
+  const why = loosens(a, change)
+  if (why && settings.applyLoosening !== 'auto') return { now: false, waits: why }
+  return { now: true }
+}
 
 /** The start of the owner's day, for "a day" in the limits. */
 export const startOfToday = (a: Assistant) => nextDayStart(a.clock.now() - DAY, a.config.timezone)
@@ -84,13 +107,15 @@ export function checkProposal(a: Assistant, input: ProposalInput, from: From, op
   // A signal that was told "Never" stays quiet about the same setting, whatever value it would suggest next.
   if (from.signal && store.get("SELECT id FROM tuning_proposals WHERE signal=? AND status='never' AND json_extract(change,'$.file')=? AND COALESCE(json_extract(change,'$.path'),'')=?", from.signal, plan.change.file, plan.change.path ?? ''))
     return { ok: false, why: `${owner(a)} answered "Never" to a suggestion of the "${from.signal}" signal about ${plan.change.path ?? plan.change.file}.` }
+  const atOnce = madeAtOnce(a, plan.change, from)
   if (options.limits !== false) {
     const open = openProposals(a.store).length
-    if (open >= settings.maxOpen) return { ok: false, why: `${open} proposed changes are already waiting for ${owner(a)}'s answer, which is the most at once. Wait for those answers before proposing more.` }
+    // maxOpen is about what waits for the owner: a change made at once waits for nothing.
+    if (!atOnce.now && open >= settings.maxOpen) return { ok: false, why: `${open} proposed changes are already waiting for ${owner(a)}'s answer, which is the most at once. Wait for those answers before proposing more.` }
     const today = store.get<{ n: number }>('SELECT COUNT(*) n FROM tuning_proposals WHERE created>=?', startOfToday(a))!.n
     if (today >= settings.perDay) return { ok: false, why: `${today} changes were already proposed today, which is the most for a day. If this one still holds tomorrow, propose it then.` }
   }
-  return plan
+  return { ...plan, ...atOnce }
 }
 
 /** Check a proposal and, when it passes, put it in front of the owner as a card. The answer is for the model. */
@@ -116,9 +141,16 @@ export function propose(a: Assistant, input: ProposalInput, from: From): { ok: b
     ).lastInsertRowid,
   )
   a.store.log('tuning', `Proposed #${id}: ${clean.title}${from.signal ? ` (signal ${from.signal})` : ''}${from.outside ? ' (after outside content)' : ''}`, from.event ?? null)
+  if (checked.now) {
+    const made = applyProposal(a, proposalById(a.store, id)!, 'assistant')
+    if (made.ok)
+      return { ok: true, id, text: `Made at once as change #${made.change}: it is in force now. ${owner(a)} was told in one line, with an Undo button. Do not make it again or some other way. If it matters to what you are saying, mention it in one line.` }
+    return { ok: false, id, text: made.text }
+  }
   a.changed('tuning')
   a.changed('cards')
-  return { ok: true, id, text: `Proposal #${id} is in front of ${owner(a)} as a card showing the exact change, with Apply, Not now and Never. Nothing changes unless they press Apply. Do not propose it again, and do not make the change some other way.` }
+  const waits = checked.waits ? ` It waits for their tap because ${checked.waits} (settings.tuning.applyLoosening).` : ''
+  return { ok: true, id, text: `Proposal #${id} is in front of ${owner(a)} as a card showing the exact change, with Apply, Not now and Never. Nothing changes unless they press Apply.${waits} Do not propose it again, and do not make the change some other way.` }
 }
 
 // --- the card -------------------------------------------------------------------------------------------
@@ -134,9 +166,29 @@ function detailOf(a: Assistant, row: ProposalRow): string {
   return detail
 }
 
+/** The changes made at once whose one-line notice is still up: not answered, not undone, younger than noticeHours. */
+export function noticesUp(a: Assistant): ChangeRow[] {
+  const hours = tuningSettings(a.config).noticeHours
+  if (!hours) return []
+  return tables(a.store).all<ChangeRow>('SELECT * FROM tuning_changes WHERE notice=1 AND undone=0 AND at>=? ORDER BY id', a.clock.now() - hours * HOUR)
+}
+
 export function proposalCards(a: Assistant): PartCardInput[] {
   const { push } = tuningSettings(a.config)
-  return openProposals(a.store).map((row) => ({
+  // A change it made by itself: told in one line, with Undo. Nothing waits on this card.
+  const notices = noticesUp(a).map((row) => ({
+    id: `change-${row.id}`,
+    title: say(a.paths, 'tuning.notice-title', { title: row.title }),
+    text: say(a.paths, 'tuning.notice-text', { why: row.why ? `${row.why.trim()} ` : '' }),
+    detail: describeChange(changeOf(row), a.paths),
+    actions: [
+      { id: 'undo', label: say(a.paths, 'tuning.undo') },
+      { id: 'keep', label: say(a.paths, 'tuning.keep'), primary: true },
+    ],
+    quiet: !push,
+    created: row.at,
+  }))
+  return [...notices, ...openProposals(a.store).map((row) => ({
     id: String(row.id),
     title: row.title,
     text: [row.why, say(a.paths, row.origin === 'signal' ? 'tuning.from-signal' : 'tuning.from-assistant'), row.outside ? say(a.paths, 'tuning.outside') : ''].filter(Boolean).join('\n\n'),
@@ -148,7 +200,21 @@ export function proposalCards(a: Assistant): PartCardInput[] {
     ],
     quiet: !push,
     created: row.created,
-  }))
+  }))]
+}
+
+/** A button on one of tuning's cards: a proposal (its number), or the notice of a change made at once ("change-<number>"). */
+export async function actOnCard(a: Assistant, id: string, action: string): Promise<{ ok: boolean; text: string }> {
+  const notice = /^change-(\d+)$/.exec(id)
+  if (!notice) return actOnProposal(a, Number(id), action)
+  const changeId = Number(notice[1])
+  if (action === 'keep') {
+    tables(a.store).run('UPDATE tuning_changes SET notice=0 WHERE id=?', changeId)
+    a.changed('cards')
+    return { ok: true, text: say(a.paths, 'tuning.kept') }
+  }
+  if (action === 'undo') return undoAnyChange(a, changeId)
+  return { ok: false, text: say(a.paths, 'tuning.action') }
 }
 
 function settle(a: Assistant, row: ProposalRow, status: ProposalRow['status'], note: string | null = null) {
@@ -173,9 +239,16 @@ export function actOnProposal(a: Assistant, id: number, action: string): { ok: b
     return { ok: true, text: say(a.paths, 'tuning.never-done') }
   }
   if (action !== 'apply') return { ok: false, text: say(a.paths, 'tuning.action') }
+  const made = applyProposal(a, row, 'proposal')
+  return { ok: made.ok, text: made.text }
+}
 
-  // The setup may have moved since the card went up: everything is checked again, and what
-  // the owner saw must still be what is there, or nothing is written.
+/**
+ * Write a proposal's change: the owner's Apply ("proposal"), or made at once ("assistant").
+ * The setup may have moved since the proposal was made: everything is checked again, and
+ * what the owner saw must still be what is there, or nothing is written.
+ */
+function applyProposal(a: Assistant, row: ProposalRow, by: 'proposal' | 'assistant'): { ok: boolean; text: string; change?: number } {
   const input = inputOf(row)
   const seen = changeOf(row)
   const plan = planChange(a, input)
@@ -204,23 +277,54 @@ export function actOnProposal(a: Assistant, id: number, action: string): { ok: b
     return { ok: false, text: say(a.paths, 'tuning.failed', { reason: problems.join('; ') }) }
   }
   settle(a, row, 'applied')
-  const changeId = recordChange(a.store, a.clock.now(), row.title, 'proposal', plan.change, row.id)
+  const changeId = recordChange(a.store, a.clock.now(), row.title, by, plan.change, row.id, by === 'assistant' ? row.why : null)
   markSeen(a)
   a.reload()
-  a.store.log('tuning', `Applied #${row.id}: ${row.title} (change #${changeId})`)
+  a.store.log('tuning', `${by === 'assistant' ? 'Made at once' : 'Applied'} #${row.id}: ${row.title} (change #${changeId})`, row.event)
   a.changed('settings')
-  return { ok: true, text: say(a.paths, 'tuning.applied', { title: row.title, id: changeId }) }
+  a.changed('cards')
+  return { ok: true, change: changeId, text: say(a.paths, 'tuning.applied', { title: row.title, id: changeId }) }
 }
 
-/** Put back what an applied change replaced, as long as the value is still what the change left. */
+// A change to the code is undone through git, by the self part. It registers how here, so this
+// file needs nothing of git, and without the self part such a change cannot be undone from here.
+type CodeUndo = (a: Assistant, row: ChangeRow, change: Change) => Promise<{ ok: boolean; text: string }>
+let codeUndo: CodeUndo | undefined
+export function setCodeUndo(undo: CodeUndo | undefined) {
+  codeUndo = undo
+}
+
+/** Mark a change undone and record the undo itself, so it can be undone in turn. */
+export function recordUndo(a: Assistant, row: ChangeRow, back: Change): number {
+  const at = a.clock.now()
+  a.store.run('UPDATE tuning_changes SET undone=1, undone_at=?, notice=0 WHERE id=?', at, row.id)
+  const id = recordChange(a.store, at, say(a.paths, 'tuning.undo-title', { title: row.title }), 'you', back)
+  a.store.log('tuning', `Undid change #${row.id}: ${row.title}`)
+  a.changed('tuning')
+  a.changed('cards')
+  return id
+}
+
+/** Undo any change, a change to the code included. What the routes, the cards and /changes call. */
+export async function undoAnyChange(a: Assistant, id: number): Promise<{ ok: boolean; text: string }> {
+  const row = changeById(a.store, id)
+  if (row && !row.undone && changeOf(row).kind === 'code') {
+    if (!codeUndo) return { ok: false, text: say(a.paths, 'tuning.failed', { reason: 'the part that changes the code (self) is not loaded' }) }
+    return codeUndo(a, row, changeOf(row))
+  }
+  return undoChange(a, id)
+}
+
+/** Put back what an applied change replaced, as long as the value is still what the change left. A change to the code needs undoAnyChange. */
 export function undoChange(a: Assistant, id: number): { ok: boolean; text: string } {
   const row = changeById(a.store, id)
   if (!row) return { ok: false, text: say(a.paths, 'tuning.undo-missing', { id }) }
   if (row.undone) return { ok: false, text: say(a.paths, 'tuning.undo-already', { id }) }
   const change = changeOf(row)
+  if (change.kind === 'code') return { ok: false, text: say(a.paths, 'tuning.failed', { reason: 'a change to the code is undone with /changes undo, which runs git' }) }
   const now = stillAsLeft(a.paths, change)
   if (!now.still) {
-    if (change.kind === 'prompt') return { ok: false, text: say(a.paths, 'tuning.undo-moved-prompt', { title: row.title, file: change.file }) }
+    if (change.kind === 'prompt' || change.kind === 'file') return { ok: false, text: say(a.paths, 'tuning.undo-moved-prompt', { title: row.title, file: change.file }) }
     if (change.rule) return { ok: false, text: say(a.paths, 'tuning.undo-moved-rule', { title: row.title, rule: change.rule.rule, list: change.rule.list }) }
     return { ok: false, text: say(a.paths, 'tuning.undo-moved', { title: row.title, what: now.at?.key.join('.') ?? change.path ?? change.file, now: shown(now.now, a.paths), left: shown(now.at?.fileAfter, a.paths) }) }
   }
@@ -231,20 +335,20 @@ export function undoChange(a: Assistant, id: number): { ok: boolean; text: strin
     problems = [e instanceof Error ? e.message : String(e)]
   }
   if (problems.length) return { ok: false, text: say(a.paths, 'tuning.failed', { reason: problems.join('; ') }) }
-  const at = a.clock.now()
-  a.store.run('UPDATE tuning_changes SET undone=1, undone_at=? WHERE id=?', at, row.id)
-  const back = recordChange(a.store, at, say(a.paths, 'tuning.undo-title', { title: row.title }), 'you', inverse(change))
+  const back = recordUndo(a, row, inverse(change))
   markSeen(a)
   a.reload()
-  a.store.log('tuning', `Undid change #${row.id}: ${row.title}`)
-  a.changed('tuning')
   a.changed('settings')
   return { ok: true, text: say(a.paths, 'tuning.undone', { title: row.title, id: back }) }
 }
 
 // --- as the dashboard and the API see them --------------------------------------------------------------
 
-const visible = (change: Change) => ({ file: change.file, path: change.path ?? null, before: change.before ?? null, after: change.after ?? null })
+// A file of the self part keeps its text as fileBefore and fileAfter only (once is enough in the database); it is shown the same way as a prompt.
+const visible = (change: Change) =>
+  change.kind === 'file'
+    ? { file: change.file, path: change.path ?? null, before: change.fileBefore ?? null, after: change.fileAfter ?? null }
+    : { file: change.file, path: change.path ?? null, before: change.before ?? null, after: change.after ?? null }
 
 export const proposalView = (row: ProposalRow) => ({
   id: row.id,
@@ -261,4 +365,4 @@ export const proposalView = (row: ProposalRow) => ({
   note: row.note,
 })
 
-export const changeView = (row: ChangeRow) => ({ id: row.id, at: row.at, title: row.title, by: row.by, undone: !!row.undone, undoneAt: row.undone_at, proposal: row.proposal, change: visible(changeOf(row)) })
+export const changeView = (row: ChangeRow) => ({ id: row.id, at: row.at, title: row.title, by: row.by, undone: !!row.undone, undoneAt: row.undone_at, proposal: row.proposal, why: row.why ?? null, kind: changeOf(row).kind, change: visible(changeOf(row)) })

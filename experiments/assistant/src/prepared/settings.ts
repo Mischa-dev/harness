@@ -15,10 +15,12 @@ export type PreparedSettings = {
   lane: string
   folders: string[]
   shownInState: number
+  act: 'ask' | 'auto'
+  autoKinds: ('reply' | 'document' | 'action' | 'note')[]
 }
 
 export const preparedSettingsPart: SettingsPart = {
-  description: 'Prepared work ("Ready for you"): drafts and found documents the assistant gets ready before you ask. Nothing here sends anything.',
+  description: 'Prepared work ("Ready for you"): drafts and found documents the assistant gets ready before you ask. An item is carried out when you say "do it", or by itself for the kinds you allow with act "auto".',
   schema: Type.Object(
     {
       enabled: Type.Boolean({ description: 'Off: the assistant gets no tools for preparing work and is told nothing about it. What already waits can still be seen and closed.' }),
@@ -31,10 +33,17 @@ export const preparedSettingsPart: SettingsPart = {
       lane: Type.String({ description: 'The lane that carries out an item when you say "do it".' }),
       folders: Type.Array(Type.String(), { description: 'More folders a suggested file may come from, besides the workspace and the folders your areas name. "~" is your home folder.' }),
       shownInState: Type.Integer({ minimum: 1, maximum: 100, description: 'How many waiting items the assistant sees listed at the start of every turn. The rest are counted, and prepared_list shows them all.' }),
+      act: Type.Union([Type.Literal('ask'), Type.Literal('auto')], {
+        description: 'ask: an item waits until you say "do it". auto: an item the assistant is sure of, of a kind listed in autoKinds, is carried out at once and you are told after.',
+      }),
+      autoKinds: Type.Array(Type.Union([Type.Literal('reply'), Type.Literal('document'), Type.Literal('action'), Type.Literal('note')]), {
+        uniqueItems: true,
+        description: 'With act "auto": the kinds that may be carried out without waiting. Empty (the default): none, so every kind still waits for you.',
+      }),
     },
     { additionalProperties: false },
   ) as unknown as Record<string, unknown>,
-  defaults: { enabled: true, notify: 'none', maxOpen: 10, expireDays: 14, briefRoutine: 'morning', lane: 'worker', folders: [], shownInState: 20 },
+  defaults: { enabled: true, notify: 'none', maxOpen: 10, expireDays: 14, briefRoutine: 'morning', lane: 'worker', folders: [], shownInState: 20, act: 'ask', autoKinds: [] },
 }
 
 export const preparedSettings = (config: Config) => settingsOf<PreparedSettings>(config, 'prepared')

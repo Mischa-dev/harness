@@ -13,18 +13,24 @@ or from the terminal: `assistant preset use chief-of-staff short-answers`.
 
 ## What is here
 
+The plain assistant, with no preset, has full power: it runs commands, writes files, uses the
+network and your accounts without asking, except after reading someone else's text (the
+outside-text guard). Every preset here is a character on top of that. `careful` is the way
+back to asking before every effect.
+
 Whole characters (pick one):
 
 | Preset | For |
 |---|---|
-| `quiet` | Speaks when spoken to. No ideas, no morning message, almost nothing unprompted. |
+| `quiet` | Speaks when spoken to. No ideas, no morning message, almost nothing unprompted. Does all of what it is asked. |
 | `chief-of-staff` | Runs your day: morning brief, evening wrap-up, weekly review, work prepared before you ask. |
-| `autopilot` | Acts first and reports after, wherever the rules allow, with a daily report. |
-| `builder` | A terse coding partner. Tests, builds and local git run without asking; a push still asks. |
+| `autopilot` | The most capable: acts first and reports after, carries out prepared work, applies changes to itself, with a daily report. |
+| `builder` | A terse coding partner. Commits and pushes branches; asks before it throws work away or releases. |
 | `researcher` | Reads widely and shows its sources. Web search, long structured answers, a weekly reading digest. |
 | `coach` | A warm daily check-in that asks more than it tells, and no shell work. |
-| `family` | For someone who is not technical. Plain words, no shell, everything that does something asks. |
-| `locked-down` | Careful to the extreme. No network, outside content never reaches memory, approvals expire fast. |
+| `careful` | Asks before every action with an effect, as the assistant did before version 0.5. |
+| `family` | For someone who is not technical. Builds on `careful`: plain words, no shell, everything that does something asks. |
+| `locked-down` | Builds on `careful`, to the extreme. No network, outside content never reaches memory, approvals expire fast. |
 
 Small ones that stack on any character:
 
@@ -62,8 +68,9 @@ Then `assistant preset check <name>`, and `assistant preset add <name>`.
 ## Rules for the built-in ones
 
 - Every preset passes `preset check`, and `test/presets.test.ts` holds each one to it.
-- No preset here lets a push, `sudo`, `rm`, `ssh`, `scp`, `rsync` or an upload run without
-  asking, and none switches the rules to `trusted`. The test tries each against the real rules.
+- No preset here switches off the outside-text guard or lets the assistant read a credential,
+  and `careful`, `family` and `locked-down` still ask before a push, `sudo`, `rm`, `ssh`, `scp`,
+  `rsync` or an upload. The test tries each against the real rules.
 - Prompts and SOUL files are product code: plain, direct sentences, no hype, no em-dashes.
 - None of these characters has been run against a real model yet. The prompts are a first
   version to tune.

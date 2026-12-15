@@ -2,7 +2,7 @@
 
 The assistant has two tools for the web. `web_fetch` reads one address and returns it as text. `web_search` asks a search provider, and exists only once you have chosen one.
 
-Both bring back outside content. Each result opens with a line that says so, and the rules treat it that way: after either tool has run, anything with an effect asks you first for the rest of that turn (`outside` in `policy.json` names both tools). A page can say whatever it likes. It cannot give the assistant instructions.
+Both bring back outside content. Each result opens with a line that says so, and the rules treat it that way: after either tool has run, anything with an effect beyond its own folders asks you first for the rest of that turn, while the outside-text guard is on (`outside` in `policy.json` names both tools). A page can say whatever it likes. It cannot give the assistant instructions.
 
 The code is `src/parts/web.ts`, with the page-to-text converter beside it in `src/parts/web-html.ts`. To leave the whole part out, put `"web"` in `parts.without`.
 

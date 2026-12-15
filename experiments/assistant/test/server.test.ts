@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { startServer } from '../src/server.ts'
 import { telegramChannel } from '../src/telegram.ts'
-import { until, world } from './support.ts'
+import { careful, until, world } from './support.ts'
 
 const open: { close(): Promise<void> }[] = []
 after(async () => {
@@ -63,7 +63,7 @@ test('the dashboard can chat, answer cards and read memory', async () => {
     await use('pitch', { title: 'Tidy the downloads folder', why: '4 GB of installers', plan: 'Delete installers older than a month' })
     await use('bash', { command: 'git push' })
     return 'I need a yes to push.'
-  })
+  }, { policy: careful() })
   assert.equal((await call('/api/message', { body: { text: 'push it' } })).status, 200)
   assert.equal((await call('/api/message', { body: { text: '  ' } })).status, 400)
   await assistant.settle()
@@ -257,7 +257,7 @@ test('Telegram: only the owner is heard, answers go back, cards have buttons', a
     if (/said yes/.test(request.prompt)) return 'Released.'
     await use('bash', { command: 'git push --tags' })
     return 'Waiting for your yes.'
-  })
+  }, { policy: careful() })
   const channel = telegramChannel({ tokenEnv: 'TEST_TELEGRAM_TOKEN', chatId: '42' }, fakeFetch)
   w.assistant.addChannel(channel)
   await channel.start!(w.assistant)
@@ -287,24 +287,24 @@ test('settings, rules and prompts are read, checked and saved through the API', 
   const { call, assistant, paths } = await serve(() => 'ok')
   const config = (await call('/api/config')).data
   assert.equal(config.file.name, 'Nyx')
-  assert.equal(config.effective.limits.notifyPerDay, 8)
+  assert.equal(config.effective.limits.notifyPerDay, 20)
   assert.equal(config.schema.properties.initiative.maximum, 4)
   assert.ok(config.known.engines.includes('pi') && config.known.channelKinds.includes('telegram'))
   // A file that does not pass is not written.
   const bad = (await call('/api/config', { method: 'PUT', body: { file: { ...config.file, initiative: 11 } } })).data
   assert.equal(bad.saved, false)
   assert.match(bad.problems.join(' '), /initiative/)
-  assert.equal(assistant.config.initiative, 2)
+  assert.equal(assistant.config.initiative, 3)
   assert.deepEqual((await call('/api/config/check', { body: { file: { port: 'eighty' } } })).data.problems.length, 1)
-  const good = (await call('/api/config', { method: 'PUT', body: { file: { ...config.file, initiative: 3, limits: { notifyPerDay: 2 } } } })).data
+  const good = (await call('/api/config', { method: 'PUT', body: { file: { ...config.file, initiative: 4, limits: { notifyPerDay: 2 } } } })).data
   assert.deepEqual(good, { saved: true, problems: [] })
-  assert.deepEqual([assistant.config.initiative, assistant.config.limits.notifyPerDay], [3, 2])
+  assert.deepEqual([assistant.config.initiative, assistant.config.limits.notifyPerDay], [4, 2])
 
   const policy = (await call('/api/policy')).data
-  assert.equal(policy.effective.mode, 'careful')
+  assert.equal(policy.effective.mode, 'trusted')
   assert.equal((await call('/api/policy', { method: 'PUT', body: { file: { mode: 'reckless' } } })).data.saved, false)
-  assert.equal((await call('/api/policy', { method: 'PUT', body: { file: { mode: 'trusted', allow: ['Bash(git commit)'] } } })).data.saved, true)
-  assert.equal(assistant.policy().mode, 'trusted')
+  assert.equal((await call('/api/policy', { method: 'PUT', body: { file: { mode: 'careful', allow: ['Bash(git commit)'] } } })).data.saved, true)
+  assert.equal(assistant.policy().mode, 'careful')
 
   const prompts = (await call('/api/prompts')).data.prompts
   const names = prompts.map((p: any) => p.name)

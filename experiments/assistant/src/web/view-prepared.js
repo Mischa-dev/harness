@@ -15,7 +15,7 @@ function render() {
   if (!root || root.hidden) return
   const name = state.snap?.name ?? 'The assistant'
   const open = prepared.open
-  lead.textContent = open?.length ? `${plural(open.length, 'draft')} ${open.length === 1 ? 'is' : 'are'} ready. Each one says what it is about and why now. Nothing is sent from here.` : ''
+  lead.textContent = open?.length ? `${plural(open.length, 'draft')} ${open.length === 1 ? 'is' : 'are'} ready. Each one says what it is about and why now. Nothing is sent until you press Do it.` : ''
   lead.hidden = !open?.length
   renderList()
   const nothing = !!open && !listBox.childElementCount
