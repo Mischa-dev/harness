@@ -12,7 +12,7 @@ Before a model sees an event, plain code has already done most of the work:
 4. **Is it a burst?** Events that arrive close together can be held and handed over as one.
 5. **How much does the model need to read?** You name the fields that matter, and only those are shown.
 
-Only then is the assistant woken. It is told the event is information from outside and gives it no instructions, it reads your `note` for the hook, and the turn starts out distrusting what it read: while the outside-text guard is on, actions with an effect beyond its own folders ask you first.
+Only then is the assistant woken. It is told the event is information from outside and gives it no instructions, it reads your `note` for the hook, and the turn starts out distrusting what it read: it may not change the assistant's own setup, and while the outside-text guard is on (it is off by default), actions with an effect beyond its own folders ask you first.
 
 ## Example: a sender with a token
 

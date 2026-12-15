@@ -192,7 +192,8 @@ test('a feed wakes the assistant only for new entries: distrusted, unasked, tria
         { blog: { kind: 'feed', url: 'https://example.com/feed.xml', everyMinutes: 10, note: 'I build on this library. Tell me about breaking changes only.' } },
         { profiles: { main: { use: 'pi', model: 'a/big' }, tiny: { use: 'pi', model: 'a/tiny' } }, triage: { profile: 'tiny' } },
       ),
-      policy: { learned: ['Bash(mkdir)'], promoteAfter: 0 },
+      // With the outside-text guard on (it is off by default), distrust shows as a command that asks.
+      policy: { learned: ['Bash(mkdir)'], promoteAfter: 0, afterOutside: 'ask' },
     },
   )
 
@@ -395,7 +396,7 @@ test('a file source stays inside the folders the assistant may work in', async (
 })
 
 test('a file source reports new and changed files in a folder, and what changed in a single file', async () => {
-  const paths = makeHome(settings({ inbox: { kind: 'file', path: 'inbox', glob: '*.md', everyMinutes: 5, trusted: true }, todo: { kind: 'file', path: 'todo.txt', everyMinutes: 5 }, later: { kind: 'file', path: 'not-yet.txt', everyMinutes: 5 } }), { learned: ['Bash(mkdir)'], promoteAfter: 0 })
+  const paths = makeHome(settings({ inbox: { kind: 'file', path: 'inbox', glob: '*.md', everyMinutes: 5, trusted: true }, todo: { kind: 'file', path: 'todo.txt', everyMinutes: 5 }, later: { kind: 'file', path: 'not-yet.txt', everyMinutes: 5 } }), { learned: ['Bash(mkdir)'], promoteAfter: 0, afterOutside: 'ask' })
   const inbox = join(paths.workspace, 'inbox')
   mkdirSync(join(inbox, 'sub'), { recursive: true })
   writeFileSync(join(inbox, 'a.md'), 'first note')

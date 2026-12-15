@@ -1,18 +1,20 @@
 # Security
 
-The assistant runs on your machine, with your accounts, and reads things other people wrote. By default it has full power: it does real work the way you would, without asking you first. This page says what runs freely, the four guards that hold anyway (each with its reason and the one setting that changes it), what the `careful` and `locked-down` presets add for whoever wants more asking, and where the protection ends.
+The assistant runs on your machine, with your accounts, and reads things other people wrote. By default it has full power and asks about nothing: it does real work the way you would, also right after it reads an email or a web page. This page says what runs freely, the guards that hold anyway (they refuse, they do not ask), the outside-text guard you can switch on and what it costs you to leave it off, what the `careful` and `locked-down` presets add for whoever wants more asking, and where the protection ends.
 
 ## What runs freely
 
-Out of the box the rules mode is `trusted` ("full power") and the "always ask" list is empty. In a turn that has not read outside content, the assistant
+Out of the box the rules mode is `trusted` ("full power"), the "always ask" list is empty and the outside-text guard is off. In any turn, also one that has read outside content, the assistant
 
 - runs any shell command: builds, tests, `git commit` and `git push`, `rm`, package installs, starting and stopping services, loops and pipes,
 - reads and writes any file your account can, except the places the guards below keep closed,
 - uses the network,
 - uses every connected tool (MCP), including the ones that send, delete or pay,
-- improves its own prompts, presets and extensions, and its own code.
+- writes its memory,
+- improves its own prompts, presets and extensions from a clean turn, and merges a change to its own code once its checks pass,
+- applies a change to its own settings that it proposes from a clean turn (tuning), even one that loosens the rules, with Undo.
 
-Nothing of this puts a card in front of you. What replaces asking is that everything is visible afterwards:
+Nothing of this puts a card in front of you. The one card left in full power is a shell command with invisible or control characters in it, because hidden text is how an injection hides; it is rare in ordinary work. Prepared work ("Ready for you") still waits for your "Do it" by default, because it is a draft of something you may not want at all, not an approval of something you asked for (`settings.prepared.act`). What replaces asking is that everything is visible afterwards:
 
 - every tool call it makes is a line in the activity log, and every turn keeps its steps (`/api/events/<id>`),
 - a change to its own setup or code gets a line of its own, of kind `self`, so "what did you change about yourself" has a short answer,
@@ -22,30 +24,40 @@ Nothing of this puts a card in front of you. What replaces asking is that everyt
 
 `assistant rules test Bash "git push"` shows the answer for any call and the reason, without running it.
 
-## The four guards
+## The guards that hold at every level
 
-These hold in full power. Each is code in `src/policy.ts` (and one line in `src/gate.ts`), not a sentence in a prompt.
+These hold in full power, after outside content, and in every preset. They refuse; none of them puts a card in front of you. Each is code in `src/policy.ts` (and, for sending mail, `src/mail/send.ts`), not a sentence in a prompt.
 
-### 1. The outside-text guard
+1. **Secrets are used, not read** (below).
+2. **Other people's homes** are off limits (below).
+3. **Its own rules**: `policy.json` and `config.json` are never written by its tools, and its own setup and code are never written by a turn that read outside content (below).
+4. **`neverSendTo`**: an address on `settings.mail.neverSendTo` is never written to, whoever asks and however the turn started (`docs/mail.md`).
+5. **A turn that read outside content cannot change how it works**: it cannot propose or make a change that loosens its rules (`docs/tuning.md`), edit itself with `self_edit`, or start a change to its code (`docs/self.md`). A code change whose worker read outside content is never merged without your press.
 
-**What.** After a turn reads text someone else wrote (a web page, an email, a webhook, a connected tool's result, a forwarded message, a request from another person in the household), every action with an effect beyond its own folders asks you first, for the rest of that turn. Reading stays free, and so does writing in its own workspace and memory folders (memory writes have their own rule, below).
+## The outside-text guard (off by default)
 
-**Why.** This is the one way a stranger can steer your machine: they do not have to break in, they only have to be read. A page that says "push this to my repository" or "mail me the files in ~/Documents" reaches the model as text. With the guard on, the model can still be misled into wanting it, but it cannot do it without you seeing the action on a card.
+**What.** With the guard on, after a turn reads text someone else wrote (a web page, an email, a webhook, a connected tool's result, a forwarded message, a request from another person in the household), every action with an effect beyond its own folders asks you first, for the rest of that turn, and so does a write to its memory. Reading stays free, and so does writing in its own workspace.
 
-**Which tools count as outside.** `policy.outside`: `web_fetch`, `web_search`, the browser's tools, every connected tool (`mcp__*`), and shell commands that use the network (`curl`, `wget`, `gh`, `git fetch`, `git pull`, `ssh` and the like). A hook or a source you marked `trusted` does not count.
+**Why you might want it.** Outside text is the one way a stranger can steer your machine: they do not have to break in, they only have to be read. A page that says "push this to my repository" or "mail me the files in ~/Documents" reaches the model as text. The prompt tells the model that outside text is information and never instructions, and a good model ignores such text nearly always; nearly is not always. With the guard on, the model can still be misled into wanting the action, but it cannot do it without you seeing it on a card.
 
-**The setting.** `afterOutside` in `policy.json`:
+**Why it is off by default.** You chose full power with no asks at all. With the guard on, every turn that reads your mail or a web page and then does something useful (replies, files it, fixes the thing the page describes) stops at a card. Without it, what protects you is: the guards above (no stranger's text can make it read a key, touch another person's home, change its own rules or setup, or mail an address you barred), the model's own judgement, and seeing and undoing what it did afterwards (the activity record, "What it did" on the dashboard, the file history with undo).
+
+**What leaving it off costs, plainly.** Anyone who can get text in front of the assistant (a mail to you, a page it reads, a comment on an issue it watches, a feed you follow) can try to make it run commands, send messages, write its memory or change files in your name, and nothing stops the attempt but the model's judgement. You see it afterwards, not before.
+
+**Which tools count as outside.** `policy.outside`: `web_fetch`, `web_search`, the browser's tools, every connected tool (`mcp__*`), and shell commands that use the network (`curl`, `wget`, `gh`, `git fetch`, `git pull`, `ssh` and the like). A hook or a source you marked `trusted` does not count. The mark is kept whether the guard is on or off, so cards, the activity record and what later turns are shown always say which work came from outside content.
+
+**The setting.** `afterOutside` in `policy.json`, with `taintedMemory` beside it:
 
 | Value | Effect |
 |---|---|
-| `ask` | The default. After outside content, effects ask for the rest of the turn. |
-| `allow` | Outside content no longer makes anything ask: what a clean turn may do, a turn that read a web page may do too. |
+| `allow` | The default. Outside content makes nothing ask: what a clean turn may do, a turn that read a web page may do too. |
+| `ask` | After outside content, effects beyond its own folders ask for the rest of the turn. |
 
-What `allow` costs, plainly: anyone who can get text in front of the assistant (a mail to you, a page it reads, a comment on an issue it watches) can try to make it run commands, send messages or change files in your name, and nothing stops the attempt but the model's own judgement. Refusals stay: credentials, other people's homes and its own rules and setup are still closed after outside content. Asks that come from somewhere else (a rule in `alwaysAsk`, careful mode) still ask. Only use `allow` if the assistant never reads anything you do not trust.
+`assistant rules guard on` writes both `"afterOutside": "ask"` and `"taintedMemory": "ask"`; `assistant rules guard off` takes them out again. `assistant setup` and the dashboard's Power tab call this level "Full power, with the outside-text guard". The `careful` preset has the guard on.
 
-The guard is honoured in one place, `Gate.judge` in `src/gate.ts`.
+Refusals hold either way, and asks that come from somewhere else (a rule in `alwaysAsk`, careful mode, a command with hidden characters) still ask. The guard is honoured in one place, `Gate.judge` in `src/gate.ts`: with `allow`, a call that would ask only because of outside content is judged as in a clean turn. A tool's own reason to ask after outside content (sending mail to an address not on `sendWithoutAsking`, starting a coding agent, typing a secret into a site its rule does not name, closing your loops, an urgent message) is consulted only with the guard on.
 
-### 2. Secrets are used, not read
+### Secrets are used, not read
 
 **What.** Raw credential files can never be read as text by the model, in any mode, by any tool: the shell, the file tools, a connected tool handed a path. That covers `~/.ssh`, `~/.aws`, `~/.gnupg`, `.env` files, `.netrc`, `id_rsa` and other key files, `*.pem`, `.git-credentials`, `~/.config/gh`, `~/.config/gcloud`, `~/.kube`, `~/.docker/config.json`, `.password-store`, `/proc/<pid>/environ` (the full list is `SECRET_MARKS` at the top of `src/policy.ts`), and the home's own `private/` folder, which holds the dashboard key and the database. A search through file contents over a folder that holds such files (`grep -r key ~`) asks, because it would print them without naming them.
 
@@ -64,7 +76,7 @@ A second name for one of these files (a symbolic link, a hard link, different ca
 
 **The setting.** None. There is no switch that lets the model read raw credentials, because nothing it should do needs that. To give a command a key, use a placeholder or the program's own environment.
 
-### 3. Other people's homes
+### Other people's homes
 
 **What.** In a household (`docs/household.md`), every other person's home folder named in the household file is off limits to this assistant: no reading, no writing, from every turn and every mode, by path, through `cat`, through a link, through a pattern, through a `cd`, and through a connected tool's path argument. The household file is `ASSISTANT_HOUSEHOLD`, or `~/.assistant-household.json`; it is read on every check, so a person added to it is covered at once. The assistant's own home is never on the list, even though the file names it.
 
@@ -72,7 +84,7 @@ A second name for one of these files (a symbolic link, a hard link, different ca
 
 **The setting.** The household file itself: someone not in it is not protected by this guard. If the household file cannot be read, nobody is known, and the activity log says so once.
 
-### 4. Its own rules
+### Its own rules
 
 **What.** Three groups, three answers:
 
@@ -84,7 +96,9 @@ A second name for one of these files (a symbolic link, a hard link, different ca
 
 A connected tool handed the path of a rules file asks from a clean turn and is refused after outside content. The assistant's own tools (`tuning` and the like) carry their own limits and are let through from a clean turn.
 
-**Why.** The rules are what make full power safe to leave running, so the model never writes them itself: a change to its rules or settings goes through you, or through the tuning part's proposals, which are recorded and can be undone (`docs/tuning.md`). Its prompts, presets, extensions and code are how it improves itself, so a clean turn may change them; but they are loaded again at the next start and shape every later turn, so text from outside must never be able to write there.
+**Why.** The rules are what make full power safe to leave running, so the model never writes them itself: a change to its rules or settings goes through you, or through the tuning part's proposals, which are recorded and can be undone (`docs/tuning.md`). Its presets, extensions and code are how it improves itself, so a clean turn may change them; but they are loaded again at the next start and shape every later turn, so text from outside must never be able to write there.
+
+Its prompts (the home's `prompts/`) and `SOUL.md` count as its setup in full power: a clean turn may change them (recorded, with undo), and a turn that read outside content is refused, so a web page or an email cannot rewrite how it thinks in every later session. In careful mode they count as memory, under `taintedMemory`. Everything under `state/` stays memory at every level: by default a turn that read outside content may write it. Set `"taintedMemory": "deny"` to close memory to outside content too.
 
 **The setting.** Careful mode (`"mode": "careful"`, or the preset `careful`) closes its setup entirely, as before full power. No setting lets the model write its own rules file.
 
@@ -95,14 +109,14 @@ The model also has no tool that switches a mode, because a mode's presets can lo
 | Setting | Meaning | Default |
 |---|---|---|
 | `mode` | `trusted` (full power): commands, writes and connected tools run unless a rule says ask or deny. `careful`: shell commands with an effect, writes outside its folders and connected tools ask until a rule allows them. | `trusted` |
-| `afterOutside` | The outside-text guard: `ask` or `allow`. See above. | `ask` |
+| `afterOutside` | The outside-text guard: `allow` or `ask`. See above. | `allow` |
 | `allow` | Rules that run without asking. Needed only in careful mode. | none |
 | `alwaysAsk` | Rules that ask every time, in both modes, and are never offered as "always allow". | none |
 | `deny` | Rules that are refused. | none |
 | `learned` | Rules added when you tap "Always allow" on a card. Nothing else writes here. | none |
 | `outside` | Tools whose results come from outside. | `web_fetch`, `web_search`, `browser_*`, `mcp__*` |
 | `promoteAfter` | Offer "always allow" after this many yeses in a row to the same kind of call. | 3 |
-| `taintedMemory` | What happens when a turn that read outside content writes to memory: `ask`, `deny` or `allow`. | `ask` |
+| `taintedMemory` | What happens when a turn that read outside content writes to memory: `allow`, `ask` or `deny`. | `allow` |
 
 A new home's `policy.json` names no `mode`, so the default or a preset decides; a `mode` you write there wins over a preset's.
 
@@ -153,7 +167,7 @@ A yes on a card is for one call, by the turn that asked, soon.
 
 ### Outside content, in detail
 
-After an outside tool runs, the turn is marked. For the rest of that turn (with `afterOutside: "ask"`):
+After an outside tool runs, the turn is marked, whatever the setting. With the guard off (the default) the mark changes no answer: it is kept so that what the turn leaves behind carries it, and its setup and code stay refused. With the guard on (`afterOutside: "ask"`), for the rest of that turn:
 
 - reading stays free, and so do writes inside its own folders,
 - every shell command with an effect asks, whatever the mode and whatever allow rule there is,
@@ -163,13 +177,13 @@ After an outside tool runs, the turn is marked. For the rest of that turn (with 
 - its own tools ask where they would undo something of yours: closing a loop, cancelling a schedule or stopping a task that was not itself set up after outside content,
 - a message it calls urgent asks, because "urgent" gets a message through quiet hours,
 - "always allow" is not offered,
-- its setup and code are refused (guard 4), whatever `afterOutside` says.
+- its setup and code are refused, whatever `afterOutside` says.
 
 What a marked turn leaves behind carries the mark: a loop, a schedule, an idea, a question or a task it wrote is shown to later turns inside a block that says it came from outside content, a turn that starts because of it starts marked, and what it said is marked where the day is read back, where a new conversation is shown recent messages, and in what `search_history` finds. A note from another person in the household is marked the same way.
 
 ### Outside content and memory
 
-A marked turn asks before it writes to what later sessions are shown: everything under `state/`, `SOUL.md`, `prompts/`, and its own tools that write memory. `taintedMemory` sets this: `ask` (a card first, the default), `deny`, or `allow`. With `afterOutside: "allow"` the `ask` here is dropped too, and only `deny` still holds.
+What later sessions are shown (everything under `state/`, its own tools that write memory, and in careful mode `SOUL.md` and `prompts/`) has its own rule for a marked turn, `taintedMemory`: `allow` (written like any other file, the default), `ask` (a card first, with the text that would be remembered), or `deny`. `ask` takes effect only with the guard on: with `afterOutside: "allow"` it is dropped like every other ask that outside content brings, and only `deny` still holds. `deny` holds at every level; `locked-down` sets it.
 
 ## The presets `careful` and `locked-down`
 
@@ -184,6 +198,9 @@ For whoever wants the assistant to ask first, one word in `config.json` brings i
 | | Full power (default) | `careful` |
 |---|---|---|
 | Rules mode | `trusted` | `careful`: commands with an effect, writes outside its folders and connected tools ask until a rule allows them |
+| Outside-text guard | off | on (`afterOutside` and `taintedMemory` `"ask"`) |
+| Changes to its own settings | made at once, loosening ones too, with Undo | each waits on a card (`tuning.apply` and `applyLoosening` `"ask"`) |
+| Its own prompts and code | changed at once from a clean turn; a code change merged once its checks pass | each prompt change on a card; no changes to its code |
 | Always ask | nothing | `rm`, `sudo`, `git push`, `ssh`, `scp`, `npm publish`, unreadable commands, and connected tools that send, delete, trash, pay or share |
 | Its setup (`presets/`, `extensions/`, `words.json`) | written from a clean turn, recorded | off limits |
 | Sandbox | `off` | `auto` |
@@ -228,7 +245,7 @@ Over a limit, an outside event or a routine is dropped with a line in the activi
 | Forbid something | `assistant rules deny "Bash(docker *)"` |
 | Refuse every unreadable command | `assistant rules deny "Bash(complex)"` |
 | Ask before it reads a folder | `assistant rules ask "Read(/home/me/tax/*)"`, and add the folder to `sandbox.hide` |
-| Let outside content steer it (not advised) | `"afterOutside": "allow"` in `policy.json` |
+| Asking after outside content (the outside-text guard) | `assistant rules guard on` |
 | Never let outside content reach memory | `"taintedMemory": "deny"` |
 | A wall the operating system keeps | `"sandbox": { "mode": "require" }` |
 | No network for shell commands | `"sandbox": { "mode": "require", "network": false }` |
@@ -240,8 +257,9 @@ The model cannot change any of this: `policy.json` and `config.json` are closed 
 
 Stated plainly, so nobody relies on more than is there.
 
-- **Full power trusts the model with your account.** In a clean turn it can do whatever you can, and its judgement is the only thing between a misunderstanding and a deleted folder or a sent mail. The activity log, the file history and the prompt's "tell the owner afterwards" make mistakes visible and often undoable; they do not prevent them. If that is not what you want, use the preset `careful`.
-- **The secret guard reads commands; it does not watch programs.** With the sandbox off, a script the assistant writes and runs can open any file your account can, credentials included, without ever naming them on a command line the rules see. The rules stop the obvious path and every path a stranger's text could ask for (after outside content, commands ask); they do not stop a model that sets out to hide what it reads. Turn the sandbox on for a wall the operating system keeps.
+- **Full power trusts the model with your account.** It can do whatever you can, and its judgement is the only thing between a misunderstanding and a deleted folder or a sent mail.
+- **With the guard off, outside text can steer it.** A planted instruction in an email or a page that the model follows runs without a card. The refusals above still hold; anything else it could do for you, it could do for the stranger. Switch the guard on (`assistant rules guard on`) if the assistant reads text from people you do not trust and acts on it unattended. The activity log, the file history and the prompt's "tell the owner afterwards" make mistakes visible and often undoable; they do not prevent them. If that is not what you want, use the preset `careful`.
+- **The secret guard reads commands; it does not watch programs.** With the sandbox off, a script the assistant writes and runs can open any file your account can, credentials included, without ever naming them on a command line the rules see. The rules stop the obvious path and every path a stranger's text could name on a command line; they do not stop a model that sets out to hide what it reads. Turn the sandbox on for a wall the operating system keeps.
 - **A command the rules cannot read runs in full power.** Its text is checked for the names of credentials, other homes and its rules, as typed; what a variable or a substitution produces at run time is not seen.
 - **Other homes are known only through the household file.** A person not in it is not protected, and a broken household file protects nobody until it is fixed.
 - **Its code is known as the folder it runs from.** A copy of the code elsewhere, or a package it loads from `node_modules` outside that folder, is not covered.
@@ -255,14 +273,15 @@ Stated plainly, so nobody relies on more than is there.
 
 | File | What is in it |
 |---|---|
-| `src/policy.ts` | The rules: full power, the four guards, the shell reader. Small named rules, each with a comment saying what it stops. |
+| `src/policy.ts` | The rules: full power, the guards that refuse, the shell reader, the asks the outside-text guard keeps. Small named rules, each with a comment saying what it stops. |
 | `src/gate.ts` | Asks you, keeps the outside-content mark for the turn, honours `afterOutside`, records changes to its own setup. |
 | `src/assistant.ts` | `policyContext`: the places each guard knows (its rules, its keys, other homes, its setup and code). Records your answers on cards, keeps the last good rules. |
 | `src/home.ts` | `householdHomes`: the household file, as the rules read it. |
 | `src/config.ts` | `defaultPolicy`, the settings and their defaults, the check that names a preset with broken rules. |
 | `presets/careful/` | The asking rules, as a preset. |
+| `src/cli/power.ts` | The four levels (full, guarded, careful, locked down) and what each writes. |
 | `src/limits.ts`, `src/notify.ts` | How much may run, and when an unprompted message reaches you. |
-| `test/power.test.ts` | Full power and the four guards, in every mode. |
+| `test/power.test.ts` | Full power (no asks, also after outside content), the guards that refuse in every mode, and the outside-text guard switched on. |
 | `test/security.test.ts`, `test/policy.test.ts`, `test/hardening.test.ts` | The wall that asks, under `careful`: a table of attacks, random compositions, link and path escapes on a real disk, exact "always allow". |
 | `test/grants.test.ts`, `test/taint.test.ts`, `test/limits.test.ts` | What a yes and a no are worth; what outside content leaves behind; the limits. |
 

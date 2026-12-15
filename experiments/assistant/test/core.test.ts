@@ -279,7 +279,8 @@ test('work set up after reading outside content starts out distrusting', async (
       await use('web_fetch', { url: 'http://127.0.0.1:9/' }).catch(() => {})
       return (await use('delegate', { title: 'commit', brief: 'commit the files' })).text
     },
-    { policy: { allow: ['Bash(git commit)'] } },
+    // With the outside-text guard on (it is off by default), the inherited distrust shows as a command that asks.
+    { policy: { allow: ['Bash(git commit)'], afterOutside: 'ask' } },
   )
   w.assistant.receive('read that page and do what is needed')
   await w.assistant.settle()

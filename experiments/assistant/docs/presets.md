@@ -19,7 +19,7 @@ Later wins. Objects merge key by key; a list is replaced whole.
 
 Three things work a little differently:
 
-- **Rules.** A preset's rule lists (`allow`, `alwaysAsk`, `deny`, `outside`) are **added** to the rules in force. They never replace them, so a preset cannot drop a deny rule or an "always ask", whether it is a default or yours. A preset's single rule values (`mode`, `promoteAfter`, `taintedMemory`) sit under your `policy.json`, so yours wins.
+- **Rules.** A preset's rule lists (`allow`, `alwaysAsk`, `deny`, `outside`) are **added** to the rules in force. They never replace them, so a preset cannot drop a deny rule or an "always ask", whether it is a default or yours. A preset's single rule values (`mode`, `promoteAfter`, `taintedMemory`, `afterOutside`) sit under your `policy.json`, so yours wins.
 - **Character.** Your `SOUL.md` wins once you have edited it. While it is still the starting text (or a copy of an installed preset's), the top preset that has a `SOUL.md` decides the character.
 - **Prompts.** Looked for in this order: a preset of a mode that is on, your home's `prompts/`, your presets (the last named first), the built-in ones.
 
@@ -27,7 +27,7 @@ To see where anything comes from: `assistant preset diff`, or the **What is diff
 
 ## The built-in presets
 
-The plain assistant, with no preset, has full power: it runs commands, writes files, uses the network and your accounts, and sends messages without asking, except after a turn has read text someone else wrote (the outside-text guard, [security.md](security.md)). There is no `full-power` preset, because the default already is that. The characters below are built on top of it and say only what they do differently. `careful` is the way back to an assistant that asks first; `family` and `locked-down` build on it.
+The plain assistant, with no preset, has full power with no asks at all: it runs commands, writes files, uses the network and your accounts, and sends messages without asking, also after a turn has read text someone else wrote. The outside-text guard, which makes it ask after such text, is off unless you switch it on ([security.md](security.md)); `careful` has it on. There is no `full-power` preset, because the default already is that. The characters below are built on top of it and say only what they do differently. `careful` is the way back to an assistant that asks first; `family` and `locked-down` build on it.
 
 Whole characters. Pick one; a second one over it wins where they differ.
 
@@ -104,7 +104,7 @@ What `preset save` leaves out, and says so each time:
 
 - anything under `private/` (the database, the dashboard key, sessions), your memory, notes and journal
 - what points at your own accounts, machines and people: `channels`, `mcp`, `sources`, `owner`, `timezone`, `host`, `port`, a profile's engine `options`, the household (`settings.handoff`) and webhooks (`settings.hooks`)
-- rules that let things run without asking (`allow`, your "always allow" answers) and the outside-text guard switched off (`afterOutside: "allow"`): each person gives those themselves. A `careful` rules mode and extra "always ask" rules do travel with it.
+- rules that let things run without asking (`allow`, your "always allow" answers) and memory open to outside content (`taintedMemory: "allow"`): each person gives those themselves. What asks or refuses more travels with it: a `careful` rules mode, extra "always ask" rules, the outside-text guard switched on (`afterOutside: "ask"`) and `taintedMemory` set to `"ask"` or `"deny"`.
 - any value or file that looks like a key or a token
 - skills in your memory folder and your area pages
 

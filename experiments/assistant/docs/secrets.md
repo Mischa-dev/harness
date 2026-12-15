@@ -69,7 +69,7 @@ Make the rules as narrow as the work allows. `"Bash(git push*)"` also covers `gi
 
 ## After outside content
 
-Once a turn has read text someone else wrote, effects ask first (the outside-text guard, `docs/security.md`). A shell command or a connected tool that uses a secret is such an effect. For the browser, which reads outside content by its nature, typing a secret asks only when its rule does not name a site: with `"browser_type(https://github.com/*)"` it goes in without a card, because no page can send it anywhere else.
+By default nothing asks after outside content (full power, no asks), so what keeps a secret where it belongs is its `for` rules: a secret is filled in only where they allow, whoever asks. Write them narrowly. With the outside-text guard on (`docs/security.md`), effects ask first once a turn has read text someone else wrote, and a shell command or a connected tool that uses a secret is such an effect. For the browser, which reads outside content by its nature, typing a secret then asks only when its rule does not name a site: with `"browser_type(https://github.com/*)"` it goes in without a card, because no page can send it anywhere else.
 
 ## Limits, stated plainly
 

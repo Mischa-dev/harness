@@ -22,18 +22,18 @@ This is the first question `setup` asks, because it decides more than any other.
 
 | Level | What it means | How it is written |
 |---|---|---|
-| Full power (the default) | It runs commands, writes files, uses the network and your accounts, sends messages and mail, and changes its own setup, without asking. After it reads text someone else wrote (an email, a web page, a webhook), anything with an effect beyond its own folders asks, for the rest of that turn. | Nothing: this is what a fresh home does. |
-| Full power, no guard | The same, also after reading other people's text. Anyone who can put text in front of it (send you an email, write a web page it reads) could then steer it. Only for a machine and accounts with nothing to lose. | One rule value in `policy.json`: `"afterOutside": "allow"`, written by `assistant rules guard off`. |
+| Full power (the default) | It runs commands, writes files, uses the network and your accounts, sends messages and mail, and changes its own setup, with no approval cards at all. That includes after it reads text someone else wrote, so anyone who can put text in front of it (an email to you, a web page it reads) could steer what it does. Undo and "What it did" on the dashboard are how you see and reverse it. | Nothing: this is what a fresh home does. |
+| Full power, with the outside-text guard | The same, except after it reads text someone else wrote (an email, a web page, a webhook): then anything with an effect beyond its own folders, and any write to its memory, asks, for the rest of that turn. | Two rule values in `policy.json`: `"afterOutside": "ask"` and `"taintedMemory": "ask"`, written by `assistant rules guard on`. |
 | Careful | It asks before every command with an effect, every write outside its own folders, every message it sends, every push and every delete, until you allow that kind of thing. This is how the assistant worked before version 0.5. | The preset `careful`. |
 | Locked down | Careful, and no network at all, outside text never reaches its memory, and approvals expire within the hour. | The preset `locked-down`. |
 
 ```sh
-assistant setup --power careful          # or full, no-guard, locked-down; the rest of setup asks as usual
+assistant setup --power careful          # or full, guarded, locked-down; the rest of setup asks as usual
 assistant preset add careful             # the same, without setup
 assistant preset remove careful          # back to full power
 ```
 
-`assistant doctor` says which level is in force on its first lines. Whatever the level, four things hold: credentials are used but never read, another person's home is never read, its own rules cannot be changed from a turn that read outside text, and everything it does is in the activity log. [security.md](security.md) argues each of them, and says what the guard does and does not catch.
+`assistant doctor` says which level is in force on its first lines. Whatever the level, these hold, because they refuse rather than ask: credentials are used but never read, another person's home is never read, its own rules are never written by its tools, its own setup cannot be changed from a turn that read outside text, and everything it does is in the activity log. [security.md](security.md) argues each of them, and says what the guard does and does not catch.
 
 ## 2. Choose a character
 

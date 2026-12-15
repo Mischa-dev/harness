@@ -13,10 +13,10 @@ or from the terminal: `assistant preset use chief-of-staff short-answers`.
 
 ## What is here
 
-The plain assistant, with no preset, has full power: it runs commands, writes files, uses the
-network and your accounts without asking, except after reading someone else's text (the
-outside-text guard). Every preset here is a character on top of that. `careful` is the way
-back to asking before every effect.
+The plain assistant, with no preset, has full power with no asks at all: it runs commands,
+writes files, uses the network and your accounts without asking, also after reading someone
+else's text. Every preset here is a character on top of that. `careful` is the way back to
+asking before every effect, with the outside-text guard on.
 
 Whole characters (pick one):
 
@@ -68,8 +68,8 @@ Then `assistant preset check <name>`, and `assistant preset add <name>`.
 ## Rules for the built-in ones
 
 - Every preset passes `preset check`, and `test/presets.test.ts` holds each one to it.
-- No preset here switches off the outside-text guard or lets the assistant read a credential,
-  and `careful`, `family` and `locked-down` still ask before a push, `sudo`, `rm`, `ssh`, `scp`,
+- No preset here lets the assistant read a credential. `careful`, `family` and `locked-down`
+  have the outside-text guard on, and still ask before a push, `sudo`, `rm`, `ssh`, `scp`,
   `rsync` or an upload. The test tries each against the real rules.
 - Prompts and SOUL files are product code: plain, direct sentences, no hype, no em-dashes.
 - None of these characters has been run against a real model yet. The prompts are a first

@@ -103,7 +103,8 @@ test('"urgent" gets past quiet hours only a few times a day, and never unseen fr
       const title = /has come due: "(.+?)"/.exec(request.prompt)![1]!
       return (await use('notify', { text: title, urgency: 'urgent' })).text
     },
-    { at: fromZoned({ y: 2026, mo: 12, d: 15, h: 2, mi: 0 }, TZ), config: { routines: noRoutines as never } },
+    // The last part tests the outside-text guard, which is off by default: it is switched on here.
+    { at: fromZoned({ y: 2026, mo: 12, d: 15, h: 2, mi: 0 }, TZ), config: { routines: noRoutines as never }, policy: { afterOutside: 'ask' } },
   )
   const job = (title: string) => {
     w.assistant.store.enqueue('job', 'background', { title, prompt: title })

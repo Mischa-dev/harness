@@ -56,7 +56,7 @@ A mode can also tighten them for a while. With full power as the default, a mode
 }
 ```
 
-The guards that hold in every mode (credentials, other people's homes, its own rules, outside content) are in `docs/security.md`.
+The guards that hold in every mode (credentials, other people's homes, its own rules, and its setup closed to a turn that read outside content) are in `docs/security.md`. A mode can also switch the outside-text guard on for a while: give it a preset that sets `"afterOutside": "ask"`, such as `careful`.
 
 ## Switching a mode
 

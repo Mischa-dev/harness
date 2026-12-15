@@ -13,7 +13,7 @@ This is how the assistant hears about things you did not tell it. Routines make 
 5. **Triage.** If `triage.profile` names a profile, that model reads the event first and answers ACT or IGNORE. IGNORE ends it there.
 6. **The turn.** Otherwise the assistant decides between nothing, a note in memory, an open loop, a message to you, or an idea card. It is told to prefer silence when in doubt.
 
-The turn starts out distrusting what it read, like any outside content: while the outside-text guard is on, actions with an effect beyond its own folders ask you first. A source that only you can write to can say `"trusted": true`, and then its content does not do that.
+The turn starts out distrusting what it read, like any outside content: it may not change the assistant's own setup, and while the outside-text guard is on (it is off by default), actions with an effect beyond its own folders ask you first. A source that only you can write to can say `"trusted": true`, and then its content does not do that.
 
 Quiet hours, the daily budget for unasked work (`limits.unaskedTurnsPerDay`, the cost limits) and the source's own daily limit never stop the checking. They only delay the wake. What was found is kept and handed over, as one event, as soon as a wake is allowed again.
 

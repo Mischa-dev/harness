@@ -277,17 +277,21 @@ test('power: the guard is found in the rules schema, and the level in force is r
   assert.deepEqual(P.guardSetting({ properties: { outside: { type: 'object', properties: { allowAfter: { type: 'boolean' } } } } }), { path: ['outside', 'allowAfter'], on: false, off: true }, 'a yes that allows means the guard is off')
   assert.equal(P.guardSetting({ properties: { mode: { anyOf: [{ const: 'careful' }, { const: 'trusted' }] } } }), null)
 
-  assert.equal(P.powerLevel({ policy: { mode: 'trusted', afterOutside: 'ask' }, inUse: [], guard }), 'full')
-  assert.equal(P.powerLevel({ policy: { mode: 'trusted', afterOutside: 'allow' }, inUse: [], guard }), 'open')
+  assert.equal(P.powerLevel({ policy: { mode: 'trusted', afterOutside: 'allow' }, inUse: [], guard }), 'full')
+  assert.equal(P.powerLevel({ policy: { mode: 'trusted', afterOutside: 'ask' }, inUse: [], guard }), 'guarded')
   assert.equal(P.powerLevel({ policy: { mode: 'careful', afterOutside: 'allow' }, inUse: ['family', 'careful'], guard }), 'careful', 'careful wins over a guard left off')
-  assert.equal(P.powerLevel({ policy: { mode: 'careful' }, inUse: ['careful', 'locked-down'], guard }), 'locked')
-  assert.equal(P.powerLevel({ policy: { mode: 'trusted', afterOutside: 'allow' }, inUse: [], guard: null }), 'full', 'a version without the switch always has the guard')
+  assert.equal(P.powerLevel({ policy: { mode: 'careful' }, inUse: ['careful', 'locked-down'], guard }), 'locked-down')
+  assert.equal(P.powerLevel({ policy: { mode: 'trusted', afterOutside: 'allow' }, inUse: [], guard: null }), 'guarded', 'a version without the switch always has the guard')
+  // The same ids, in the same order, as the command line's levels.
+  const { LEVELS } = await import('../src/cli/power.ts')
+  assert.deepEqual(P.LEVELS.map((l: { id: string }) => l.id), LEVELS.map((l) => l.id))
+  assert.match(P.levelOf('full').says, /steer/, 'full power says plainly that other people\'s text could steer it')
 })
 
 test('power: picking a level writes exactly the presets and the rules it needs, and keeps the rest', async () => {
   const P = await load('power.js')
   const guard = { path: ['afterOutside'], on: 'ask', off: 'allow' }
-  const defaults = { mode: 'trusted', afterOutside: 'ask', allow: [] }
+  const defaults = { mode: 'trusted', afterOutside: 'allow', taintedMemory: 'allow', allow: [] }
   const file = { $schema: './policy.schema.json', mode: 'careful', allow: ['Bash(npm test*)'], learned: [] }
   const installed = ['careful', 'locked-down', 'family', 'mine']
   const extendsOf = { family: ['careful'], 'locked-down': ['careful'], mine: [] }
@@ -298,14 +302,19 @@ test('power: picking a level writes exactly the presets and the rules it needs, 
   assert.deepEqual(full.file, { $schema: './policy.schema.json', allow: ['Bash(npm test*)'], learned: [] }, 'trusted is the default, so the file stops saying careful and says nothing more')
   assert.deepEqual(file.mode, 'careful', 'the file given is not changed in place')
 
-  const open = P.planPower('open', { ...base, presets: ['mine'] })
-  assert.equal(open.file.afterOutside, 'allow')
-  assert.equal(P.planPower('full', { ...base, file: open.file, presets: ['mine'] }).file.afterOutside, undefined, 'back to full power puts the guard back')
+  const guarded = P.planPower('guarded', { ...base, presets: ['mine'] })
+  assert.equal(guarded.file.afterOutside, 'ask')
+  assert.equal(guarded.file.taintedMemory, 'ask', 'the guard also keeps outside content from reaching memory without a card')
+  assert.equal(P.planPower('guarded', { ...base, file: { taintedMemory: 'deny' }, presets: [] }).file.taintedMemory, 'deny', 'a stricter memory rule of your own stays')
+  const back = P.planPower('full', { ...base, file: guarded.file, presets: ['mine'] }).file
+  assert.equal(back.afterOutside, undefined, 'back to full power takes the guard out again')
+  assert.equal(back.taintedMemory, undefined)
 
   const careful = P.planPower('careful', { ...base, presets: ['mine', 'locked-down'] })
   assert.deepEqual(careful.presets, ['mine', 'careful'])
   assert.equal(careful.file.mode, undefined, 'the preset decides the mode: a mode in the file would lie over it')
-  assert.deepEqual(P.planPower('locked', { ...base, presets: ['careful', 'mine'] }).presets, ['mine', 'locked-down'])
+  assert.deepEqual(P.planPower('locked-down', { ...base, presets: ['careful', 'mine'] }).presets, ['mine', 'locked-down'])
+  assert.equal(P.planPower('careful', { ...base, file: guarded.file, presets: [] }).file.afterOutside, undefined, 'the careful preset brings its own guard')
   assert.equal(P.planPower('careful', { ...base, installed: [], presets: [] }).file.mode, 'careful', 'without a careful preset, the rules mode itself')
   assert.equal(P.planPower('full', { ...base, defaults: { mode: 'careful' }, presets: [] }).file.mode, 'trusted', 'where careful is the default, full power says trusted')
 

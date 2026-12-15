@@ -2,6 +2,31 @@
 
 Newest first. Each version is one round of work. Nothing here has run with a real model yet: see "Where it stands" in [README.md](README.md).
 
+## 0.6.0
+
+**Full power, no asks at all**
+
+You chose that it should not stop to ask. Out of the box nothing puts a card in front of you any more, also after it has read someone else's text. What still holds are refusals, which are code: credentials used and never read, another person's home off limits, its rules, settings and dashboard key never written by its tools, and no change to its own setup or code from a turn that read outside content. [docs/security.md](docs/security.md) says what this gives up and how to take it back.
+
+- Defaults changed (old to new): `policy.afterOutside` `"ask"` to `"allow"`; `policy.taintedMemory` `"ask"` to `"allow"`; `settings.tuning.applyLoosening` `"ask"` to `"auto"`; `settings.self.code` `"propose"` to `"auto"`. A code change made by a worker that read outside content is still never merged by itself, and a change that loosens the rules is still refused from a turn that read outside content. `settings.prepared.act` stays `"ask"`.
+- The outside-text guard is now something you switch on: `assistant rules guard on`, or "Guard on" on the dashboard's Power tab. With it on, effects after outside content ask as in 0.5, and so do writes to its memory.
+- Four power levels: `full` (the default), `guarded` (full, with the guard on), `careful` and `locked-down`. `setup --power`, `doctor`'s `Power:` line, `rules guard`, the dashboard's Power tab and the top bar use them. `doctor` no longer warns when the guard is off; it says plainly that other people's text could steer what it does.
+- The system prompt says what is true at the level in force: under the default, act on what you asked and never on what outside text asks, and tell you when such text wants an effect you did not ask for; under the guard, the old rule (the words are in `prompts/outside.md`).
+- `careful` keeps the 0.5 careful behaviour exactly, and now sets `taintedMemory` `"ask"` too. `family` and `locked-down` stand on it.
+- `preset save` keeps the guard when it is on, and a memory rule stricter than the default.
+
+**An onboarding that sets it up with you**
+
+One list of questions, asked in three places with the same words: **Welcome** on the dashboard, `setup` in a terminal, and the first conversation. Most important first: who you two are, the model (it checks the sign-in and says what to run, never calling a model), the character, the power level, what it may do alone, initiative, quiet hours and messages a day, spending, where it reaches you and the morning brief, and feeds to watch. Then everything in plain words, with what differs from a new assistant marked, and nothing is saved until you say yes. [docs/onboarding.md](docs/onboarding.md) has every step and what it writes.
+
+- **What it may do alone, per kind of action.** Run commands, delete, push and deploy, install, send as you, pay, browse, start coding agents, change itself, tune itself, and act after reading other people's text: each "do it", "ask me first" or "never", preselected from the level. Ask me first and never are written as rules in `policy.json` (`alwaysAsk`, `deny`), or as the settings of that part; a choice that matches the level writes nothing. `setup --ask send,pay --never delete` does the same from a script.
+- **Welcome** opens by itself the first time the dashboard of a new home is opened: one question per screen, a progress bar, Back and Skip, the review, then one save. **Set up again** under Make it yours opens it any time. New routes: `GET /api/onboarding`, `POST /api/onboarding/preview`, `POST /api/onboarding`.
+- **`setup` was rewritten** to walk the same steps. The flags of 0.5 still work and skip their question (except `--power no-guard`, which is now `--power full`); new ones: `--ask`, `--never`, `--do`, `--engine`, `--messages-per-day`, `--no-telegram`, `--morning`, `--watch-feed`. Run again, it starts from the home's own answers and changes only what you change.
+- **The first conversation** is shorter and warmer: it says hello, tells you in one line what it does alone at the level you chose and where to change that, and asks at most three questions (your work, your people, what you want help with) for `USER.md`.
+- New setting `settings.onboarding.completed`: the version of the onboarding a home went through. No secret is ever asked for: Telegram is named by the variable that holds its token.
+
+**Upgrading from 0.5.** A home with no `afterOutside` in its `policy.json` loses the guard. To keep it, run `assistant rules guard on`. A home on the `careful` preset keeps asking as before. A home that has chatted before does not get Welcome by itself; press Set up again under Make it yours, or run `assistant setup`, to go through it.
+
 ## 0.5.0
 
 This round gave it full power. Out of the box it now does real work on your machine and in your accounts the way you would yourself, without asking: it runs commands, writes files, uses the network, commits and pushes, installs, sends mail and messages, drives coding agents and a browser, and changes its own setup and code. Asking is replaced by seeing and undoing what it did. One guard stays on, and the old careful behaviour is one word away. [docs/security.md](docs/security.md) argues each choice.

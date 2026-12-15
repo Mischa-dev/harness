@@ -323,11 +323,11 @@ export const PolicySchema = Type.Object(
     outside: list('Tools whose results come from outside. After one runs, actions with effects ask for the rest of the turn.'),
     promoteAfter: whole('Offer "always allow" after this many approvals in a row of the same kind.', 0, 1000),
     taintedMemory: Type.Union([Type.Literal('ask'), Type.Literal('allow'), Type.Literal('deny')], {
-      description: 'What happens when a turn that read outside content writes to a file every later session is shown (its memory folder, SOUL.md, prompts, skills). "ask": you see the change on a card first. "deny": refused. "allow": written like any other file.',
+      description: 'What happens when a turn that read outside content writes to a file every later session is shown (its memory folder, SOUL.md, prompts, skills). "allow" (the default): written like any other file. "ask": you see the change on a card first. "deny": refused. The preset "careful" sets "ask".',
     }),
     afterOutside: Type.Union([Type.Literal('ask'), Type.Literal('allow')], {
       description:
-        'The outside-text guard. "ask" (the default): once a turn has read text someone else wrote (a web page, an email, a webhook, a tool result from a connected server), anything it does with an effect beyond its own folders asks you first, for the rest of that turn. "allow": outside content no longer makes anything ask, so a page or an email that carries instructions can steer what runs. What is refused after outside content (writing its own rules, setup and code) stays refused either way.',
+        'The outside-text guard. "allow" (the default): outside content makes nothing ask, so a page or an email that carries instructions could steer what runs; the activity record and undo are how you see and reverse what it did. "ask": once a turn has read text someone else wrote (a web page, an email, a webhook, a tool result from a connected server), anything it does with an effect beyond its own folders asks you first, for the rest of that turn. What is refused after outside content (writing its own rules, setup and code) stays refused either way.',
     }),
   },
   closed,
@@ -400,10 +400,11 @@ export const defaultConfig = (): Config => ({
 })
 
 /**
- * Full power: it acts the way the owner would, without asking. What still holds is in code
- * (src/policy.ts): credentials and other people's homes are off limits, its own rules are never
- * written by its tools, and after outside content effects ask (afterOutside). The preset
- * "careful" (presets/careful/) brings back the asking rules for whoever wants them.
+ * Full power, no asks: it acts the way the owner would, also after reading other people's text.
+ * What still holds is in code (src/policy.ts) and refuses rather than asks: credentials and other
+ * people's homes are off limits, its own rules are never written by its tools, and its setup is
+ * never written by a turn that read outside content. The outside-text guard (afterOutside "ask")
+ * and the preset "careful" (presets/careful/) bring back asking for whoever wants it.
  */
 export const defaultPolicy = (): Policy => ({
   mode: 'trusted',
@@ -413,8 +414,8 @@ export const defaultPolicy = (): Policy => ({
   learned: [],
   outside: ['web_fetch', 'web_search', 'browser_*', 'mcp__*'],
   promoteAfter: 3,
-  taintedMemory: 'ask',
-  afterOutside: 'ask',
+  taintedMemory: 'allow',
+  afterOutside: 'allow',
 })
 
 /** Settings that failed their check, with one line per problem. */

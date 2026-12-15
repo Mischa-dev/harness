@@ -9,12 +9,13 @@
 // small function and call it from the judge at the place its answer should win.
 //
 // Full power is the default (policy mode "trusted"): commands, writes and connected tools run
-// without asking. What holds in every mode is four guards, each in code here:
+// without asking, also after outside content. What holds in every mode refuses, in code here:
 //   - credentials are used, not read: credential files and the home's private/ are off limits
 //   - other people's homes in the household are off limits, by any path
 //   - its own rules (policy.json, settings, areas, database) are never written by its tools, and
 //     its setup and code are never written by a turn that read outside content
-//   - after outside content, effects beyond its own folders ask (policy.afterOutside, src/gate.ts)
+// The outside-text guard is opt-in: with policy.afterOutside "ask", effects beyond its own
+// folders ask after outside content (the verdicts here; src/gate.ts drops them when it is "allow").
 // In "careful" mode (the preset "careful") the shell rules also apply the principle that a
 // command is only "read-only" when this file can read all of it, and anything else asks.
 // docs/security.md describes every rule and its limits in plain words.
@@ -66,6 +67,14 @@ export type PolicyContext = {
   setup?: string[]
   /** Distinctive names of those, like protectedNames. */
   setupNames?: string[]
+  /**
+   * Its own words (the home's prompts/ and SOUL.md). In careful mode they are memory, under
+   * taintedMemory. In full power, where nothing asks, they count as its setup: written freely
+   * from a clean turn, never after outside content, so a page cannot rewrite how it thinks for good.
+   */
+  ownWords?: string[]
+  /** Distinctive names of those, like setupNames. */
+  ownWordsNames?: string[]
   /** Its own code (the checkout it runs from): written freely from a clean turn in full power, never after outside content. */
   self?: string[]
   cwd: string
@@ -236,7 +245,7 @@ function ground(ctx: PolicyContext): Ground {
     protected: lower(protectedPaths),
     secrets: lower(secretPaths),
     others: lower(otherPaths),
-    self: lower(twice([...(ctx.self ?? []), ...(fullPower(ctx) ? setup : [])])),
+    self: lower(twice([...(ctx.self ?? []), ...(fullPower(ctx) ? [...setup, ...(ctx.ownWords ?? [])] : [])])),
     memory: twice(ctx.memory ?? []),
     holds: [...protectedPaths, ...secretPaths, ...otherPaths, ...twice(CREDENTIAL_HOMES.map((name) => join(homedir(), name)))],
     guarded,
@@ -1116,7 +1125,7 @@ function decideShell(call: Call, ctx: PolicyContext): Verdict {
   const typedOff = [...ctx.protected, ...(ctx.secrets ?? []), ...ctx.protectedNames, ...(power ? [] : [...(ctx.setup ?? []), ...(ctx.setupNames ?? [])])]
   if (mentionsSecret(command) || typedOff.some((p) => lower.includes(p.toLowerCase()))) return secret(NET_ANYWHERE.test(command))
   // Its own setup and code, named as typed: what a turn that read outside content may not change.
-  const typedSelf = [...g.self, ...(power ? (ctx.setupNames ?? []).map((n) => n.toLowerCase()) : [])].some((p) => names_(lower, p))
+  const typedSelf = [...g.self, ...(power ? [...(ctx.setupNames ?? []), ...(ctx.ownWordsNames ?? [])].map((n) => n.toLowerCase()) : [])].some((p) => names_(lower, p))
   const selfRefused = (outside: boolean): Verdict => ({ outside, action: 'deny', reason: SELF_TAINTED, rule: 'Bash(self)', promotable: false })
 
   // Rule "what cannot be read": in full power a clean turn runs it once its text has passed the checks above.

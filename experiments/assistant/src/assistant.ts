@@ -436,10 +436,13 @@ export class Assistant {
       // presets/ carries settings and rules and extensions/ is code loaded at start: its own to improve, but only from a clean turn, and protected in careful mode.
       setup: [paths.extensions, join(paths.root, 'presets'), join(paths.root, 'words.json')],
       setupNames: [`${home}/extensions`, `${home}/presets`, `${home}/words.json`],
+      // Its prompts and SOUL.md: its own setup in full power (never written after outside content), memory in careful mode.
+      ownWords: [paths.prompts, paths.soul],
+      ownWordsNames: [`${home}/prompts`, `${home}/SOUL.md`],
       // The checkout it runs from, which is loaded again at the next start.
       self: checkoutPlaces(own),
       cwd: paths.workspace,
-      // What later sessions are shown or look up: a turn that read outside content asks before it writes here (policy.taintedMemory).
+      // What later sessions are shown or look up: policy.taintedMemory says what a turn that read outside content may do here.
       memory: [paths.state, paths.soul, paths.prompts],
     }
   }

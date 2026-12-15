@@ -739,7 +739,7 @@ function carryIfSure(assistant: Assistant, item: PreparedRow, input: PrepareInpu
   return {
     what: item.revision > 1 ? 'updated' : 'created',
     carried: event,
-    text: `${item.revision > 1 ? 'updated' : 'created'}: #${item.id}, and ${owner} lets you carry out ${item.kind} items you are sure of without waiting, so it is being carried out now (#${event}) under the usual rules. ${owner} is told after.${ctx.tainted ? ' This turn read outside content, so anything with an effect may still ask them first.' : ''}`,
+    text: `${item.revision > 1 ? 'updated' : 'created'}: #${item.id}, and ${owner} lets you carry out ${item.kind} items you are sure of without waiting, so it is being carried out now (#${event}) under the usual rules. ${owner} is told after.${ctx.tainted && assistant.policy().afterOutside === 'ask' ? ' This turn read outside content, so anything with an effect may still ask them first.' : ''}`,
     item: byId(assistant.store, item.id),
   }
 }

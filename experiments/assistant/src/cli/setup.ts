@@ -1,33 +1,39 @@
-// The first run: a short conversation that makes the home folder and writes the few settings
-// most people change. Every question has a flag, so it also runs with no questions at all
-// (--yes) from a script or a test. On a home that exists it shows what is set now and
-// changes only what is answered.
+// "setup": the onboarding at the command line. It walks the same steps as the dashboard's
+// Welcome (src/onboarding/steps.ts), in the same order and with the same words: who you two
+// are, the model, what kind of assistant, how much it does by itself, what it may do alone per
+// kind of action, initiative, messages, spending, where it reaches you, what it watches. Then it
+// shows everything in plain words, with what differs from a new assistant marked, and writes
+// nothing until that is accepted. The answers become settings and rules in src/onboarding/plan.ts,
+// the same code the dashboard saves through.
 //
-// The first question after the folder is how much it may do by itself (src/cli/power.ts): full
-// power, the default; full power without the outside-text guard; careful; locked down. It is
-// written as the presets "careful" or "locked-down" and one rule value, never as a setting of
-// its own. The next is what kind of assistant this is for: the presets that are installed
-// (src/layers.ts), each a whole character or a small piece to stack on one. What is chosen
-// there decides the values the later questions show in their brackets.
+// Every question has a flag, so it also runs with no questions at all (--yes takes every
+// default, or what the home has now) from a script or a test. A flag answers its question,
+// which is then not asked. On a home that exists it starts from that home's answers and keeps
+// everything it does not ask about.
 //
-// To ask about one more setting: add a flag and a question in runSetup, and push the answer
-// onto `wanted` with the setting's path. The saving, the check and the summary need no change.
+// To ask one more thing: add a step in src/onboarding/steps.ts. A `fields` step is asked field
+// by field here with no change to this file; add a flag below only if a script should be able
+// to answer it (put it in `given` and set it in `fromFlags`).
 
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { defaultPolicy, layered, loadConfig, loadPolicy, type Config } from '../config.ts'
-import { initHome, resolvePaths, updatePolicyFile, writeSchemas, type Paths } from '../home.ts'
+import type { Config } from '../config.ts'
+import { loadConfig } from '../config.ts'
+import { resolvePaths, type Paths } from '../home.ts'
 import { engineNames } from '../registry.ts'
+import { KINDS, PICK_WORDS, type Pick } from '../onboarding/actions.ts'
+import { groundFor, homeBase } from '../onboarding/ground.ts'
+import { checkModel, signInLines } from '../onboarding/model.ts'
+import { currentAnswers, planOf, saveAnswers, startingAnswers, type Plan } from '../onboarding/plan.ts'
+import { hhmm, STEPS, TIME, validTimezone, VARIABLE, type Answers, type Field, type Step } from '../onboarding/steps.ts'
 import { flag, listOption, noStrayOptions, numberOption, option } from './args.ts'
 import { signInHelp } from './doctor.ts'
-import { envFile } from './envfile.ts'
 import { ask, fail, io, misuse, next, out, paint, table } from './io.ts'
 import { askEngine, modelState, providerOf, type EngineModels } from './models.ts'
-import { labelOf, LEVELS, levelOf, parsePower, policyFor, powerOf, presetsFor, type Power } from './power.ts'
-import { changeLines, installed, presetNames, presetProblems } from './presets.ts'
-import { changeConfig, fullDefaults, getAt, inForce, inForceWith, presetLayers, readObject, same, setAt, showPath, unsetAt } from './settings.ts'
+import { labelOf, LEVELS, parsePower, powerOf } from './power.ts'
+import { changeLines, presetNames, presetProblems } from './presets.ts'
+import { inForce, readObject } from './settings.ts'
 
 export type SetupDeps = {
   /** What an engine can use right now, and every model it knows of (src/cli/models.ts). */
@@ -36,31 +42,15 @@ export type SetupDeps = {
 
 const realDeps: SetupDeps = { models: askEngine }
 
-const INITIATIVE = [
-  '1  Only answers. It never proposes or starts work on its own.',
-  '2  Also proposes work, and waits for your yes.',
-  '3  Also does work it is sure you want, then tells you. Proposes what is costly or a matter of taste.',
-  '4  Acts on its own judgement wherever it may, and reports afterwards.',
-]
-
-const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/
-const TIME = /^([01]?\d|2[0-3]):[0-5]\d$/
-
-const validTimezone = (tz: string) => {
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz })
-    return true
-  } catch {
-    return false
-  }
-}
-
 /** "23:00-08:00" or "none", as the quietHours setting. undefined when it is neither. */
 export function parseQuietHours(text: string): [string, string] | null | undefined {
   if (/^(none|off|never|no)$/i.test(text.trim())) return null
   const [from, to, ...more] = text.split(/\s*(?:-|–|\bto\b)\s*/).map((t) => t.trim())
   return from && to && !more.length && TIME.test(from) && TIME.test(to) ? [from, to] : undefined
 }
+
+const PICK_KEYS: Record<string, Pick> = { d: 'do', do: 'do', 'do-it': 'do', a: 'ask', ask: 'ask', n: 'never', never: 'never' }
+const YES_NO = (a: string) => (/^(y|yes|n|no)$/i.test(a) ? a[0]!.toLowerCase() === 'y' : undefined)
 
 export async function runSetup(start: Paths, args: string[], deps: SetupDeps = realDeps): Promise<void> {
   if (process.env.AGENTOS_CONTRACT === '1') fail('Under Agent OS the deployment sets the assistant up. Change its definition there.')
@@ -74,15 +64,47 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
     engine: option(args, 'engine'),
     model: option(args, 'model'),
     backgroundModel: option(args, 'background-model'),
+    do: listOption(args, 'do'),
+    ask: listOption(args, 'ask'),
+    never: listOption(args, 'never'),
+    initiative: numberOption(args, 'initiative'),
+    quiet: option(args, 'quiet-hours'),
+    perDay: numberOption(args, 'messages-per-day'),
+    dailyCost: numberOption(args, 'daily-cost'),
+    monthlyCost: numberOption(args, 'monthly-cost'),
     telegramEnv: option(args, 'telegram-token-env'),
     telegramChat: option(args, 'telegram-chat'),
     noTelegram: flag(args, 'no-telegram'),
-    quiet: option(args, 'quiet-hours'),
-    initiative: numberOption(args, 'initiative'),
-    dailyCost: numberOption(args, 'daily-cost'),
-    monthlyCost: numberOption(args, 'monthly-cost'),
+    morning: option(args, 'morning'),
+    feeds: listOption(args, 'watch-feed'),
   }
   noStrayOptions(args, 'setup')
+
+  // --- flags are checked before anything is asked -------------------------------------------------
+  const levelIds = LEVELS.map((l) => l.id).join(', ')
+  const power = given.power === undefined ? undefined : parsePower(given.power)
+  if (given.power !== undefined && !power) misuse(`--power is one of: ${levelIds}.`)
+  if (given.timezone && !validTimezone(given.timezone)) misuse(`"${given.timezone}" is not a timezone this machine knows. Use a name such as Europe/Amsterdam.`)
+  const engines = engineNames()
+  if (given.engine && !engines.includes(given.engine)) misuse(`There is no engine called "${given.engine}". Known: ${engines.join(', ')}.`)
+  const flaggedPicks: Record<string, Pick> = {}
+  for (const pick of ['do', 'ask', 'never'] as const)
+    for (const id of given[pick] ?? []) {
+      const kind = KINDS.find((k) => k.id === id)
+      if (!kind) misuse(`--${pick} takes kinds of action: ${KINDS.map((k) => k.id).join(', ')}.`)
+      if (!kind.lines[pick]) misuse(`"${id}" cannot be set to "${pick}".`)
+      flaggedPicks[id] = pick
+    }
+  if (given.initiative !== undefined && ![1, 2, 3, 4].includes(given.initiative)) misuse('--initiative is 1, 2, 3 or 4.')
+  const quietBad = 'Write quiet hours as 23:00-08:00, or "none".'
+  if (given.quiet !== undefined && parseQuietHours(given.quiet) === undefined) misuse(quietBad)
+  if (given.perDay !== undefined && !(Number.isInteger(given.perDay) && given.perDay >= 0)) misuse('--messages-per-day is a whole number, 0 or more.')
+  for (const [key, value] of [['daily-cost', given.dailyCost], ['monthly-cost', given.monthlyCost]] as const) if (value !== undefined && !(Number.isFinite(value) && value >= 0)) misuse(`--${key} is 0 or more.`)
+  // Never repeat what was typed here: if it is not a variable name, it may be the token itself.
+  const notAVariable = 'That is not the name of a variable. Do not type the token itself: give the name of the environment variable that holds it, such as TELEGRAM_BOT_TOKEN.'
+  if (given.telegramEnv && !VARIABLE.test(given.telegramEnv)) misuse(notAVariable)
+  if (given.morning !== undefined && !/^(off|none|no)$/i.test(given.morning) && !TIME.test(given.morning)) misuse('--morning is a time such as 08:15, or "off".')
+  for (const url of given.feeds ?? []) if (!/^https?:\/\/\S+$/.test(url)) misuse(`--watch-feed takes a web address (http or https), not "${url}".`)
 
   // --- asking -------------------------------------------------------------------------------------
   let ended = false
@@ -109,6 +131,7 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
       out(problem)
     }
   }
+  const asking = () => !yes && !ended
 
   // --- where it lives -----------------------------------------------------------------------------
   let paths = start
@@ -118,249 +141,233 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
     if (where) paths = resolvePaths(where === '~' ? homedir() : where.startsWith('~/') ? join(homedir(), where.slice(2)) : where)
   }
   const fresh = !existsSync(paths.config)
-  const defaults = fullDefaults()
   // On a home that exists, a settings file that does not pass its check stops here with the problems.
-  let before: Config = fresh ? defaults : inForce(paths)
+  if (!fresh) inForce(paths)
   const fileNow = fresh ? undefined : readObject(paths.config)
   out(fresh ? `Setting up a new assistant in ${paths.root}.` : `Changing the assistant in ${paths.root}. It keeps what you do not answer.`)
-  if (!yes) out(`Press Enter to keep the value in [brackets].\n`)
+  if (!yes) out(`Press Enter to keep the value in [brackets]. Nothing is saved until you have seen all of it.`)
 
-  // --- how much it may do by itself ---------------------------------------------------------------
-  // Asked first, because it decides more than any other answer.
-  const powerWords = LEVELS.map((l) => l.id).join(', ')
-  if (given.power !== undefined && !parsePower(given.power)) misuse(`--power is one of: ${powerWords}.`)
-  const powerNow = levelOf(paths.root, before.presets, fresh ? defaultPolicy() : loadPolicy(paths))
-  if (given.power === undefined && !yes) out(`How much should it do by itself?\n${LEVELS.map((l, i) => `  ${i + 1}  ${l.label}. ${l.line}`).join('\n')}`)
-  /** The level answered. undefined keeps the one the home has. */
-  const power: Power | undefined = given.power !== undefined ? parsePower(given.power) : await checked('Power (a number or a name)', powerNow.level, parsePower, `Answer 1 to 4, or one of: ${powerWords}.`)
-  if (power && !yes && given.power === undefined) out()
+  let answers: Answers = currentAnswers(paths)
+  const touched = new Set<string>()
+  /** Record an answer, and after the character or the level, show the later steps as they would be with them. */
+  const answer = <K extends keyof Answers>(id: K, value: Answers[K]) => {
+    answers = { ...answers, [id]: value }
+    touched.add(id)
+    if (id === 'character' || id === 'power') answers = startingAnswers(paths, answers, [...touched])
+  }
+  const steps = STEPS.filter((s) => s.id !== 'review')
+  const header = (step: Step) => {
+    if (!asking()) return
+    out(`\n${paint.bold(`${steps.indexOf(step) + 1}/${steps.length}  ${step.title}`)}\n${paint.dim(step.why)}`)
+    for (const note of step.notes ?? []) out(paint.dim(note))
+  }
+  const step = (id: string) => STEPS.find((s) => s.id === id)!
+  const fieldOf = (s: Step, id: string) => s.fields!.find((f) => f.id === id)!
 
-  // --- what kind of assistant ---------------------------------------------------------------------
-  // A preset is a whole character (or a small piece to stack on one). It comes first because it
-  // decides what every later question shows as the value to keep.
-  /** The presets to build on, when that was answered. undefined keeps the ones the home has. */
-  let presets: string[] | undefined
-  if (given.presets) {
-    presets = presetNames(given.presets)
-    const found = presetProblems(paths, presets, fileNow)
-    if (found.length) misuse(`Nothing was changed.\n${found.join('\n')}`)
-  } else {
-    // A preset whose own file is broken is not offered. "doctor" says what is wrong with it.
-    const choices = installed(paths.root).filter((p) => !p.problems.length)
-    if (!yes && choices.length) {
-      out(`What kind of assistant do you want? Each of these is a preset: settings, rules, words and a character in one.\n${table([['   0', 'the plain one', 'No preset: the defaults, and what you answer below.'], ...choices.map((p, i) => [`  ${String(i + 1).padStart(2)}`, p.name, p.description || ''])])}`)
-      out('Several can be stacked, with commas: each lies over the one before, and what you set yourself lies over all of them.')
-      for (;;) {
-        const answer = await question('Which (numbers or names)', before.presets.join(', ') || 'the plain one')
-        if (answer === undefined) break
-        const names = presetNames(answer.split(/[\s,]+/).filter(Boolean).map((word) => (/^\d+$/.test(word) ? (word === '0' ? 'none' : (choices[+word - 1]?.name ?? word)) : word)))
-        const found = presetProblems(paths, names, fileNow)
-        if (!found.length) {
-          presets = names
-          break
-        }
-        // With piped answers the next line belongs to the next question, so a bad one stops the setup.
-        if (!io().interactive) fail(`Nothing was changed.\n${found.join('\n')}`)
-        out(found.join('\n'))
-      }
+  /** Ask a field of a `fields` step, in the step's own words. */
+  const askField = async (field: Field, now: unknown): Promise<unknown> => {
+    const label = field.hint && field.kind !== 'toggle' ? `${field.label} (${field.hint.replace(/\.$/, '')})` : field.label
+    if (field.kind === 'toggle') return checked(`${field.label}? (y or n)`, now ? 'y' : 'n', YES_NO, 'Answer y or n.')
+    if (field.kind === 'time') return checked(label, String(now ?? ''), (a) => (TIME.test(a) ? hhmm(a) : undefined), 'Write a time as HH:MM, such as 08:15.')
+    if (field.kind === 'number') return checked(label, String(now), (a) => (a.trim() !== '' && Number.isFinite(Number(a)) && Number(a) >= (field.min ?? -Infinity) ? Number(a) : undefined), `Answer a number${field.min !== undefined ? `, ${field.min} or more` : ''}.`)
+    if (field.kind === 'variable') return checked(label, String(now ?? ''), (a) => (VARIABLE.test(a) ? a : undefined), notAVariable)
+    if (field.kind === 'lines') {
+      const list = now as string[]
+      const typed = await question(`${label}, separated by spaces`, list.join(' ') || 'none')
+      return typed === undefined ? undefined : /^(none|-)$/i.test(typed) ? [] : typed.split(/[\s,]+/).filter(Boolean)
     }
+    if (field.id === 'timezone') return checked(label, String(now ?? ''), (a) => (validTimezone(a) ? a : undefined), 'That is not a timezone this machine knows. Use a name such as Europe/Amsterdam or America/Denver.')
+    return question(label, String(now ?? ''))
   }
-  // The level is written as presets: "careful" or "locked-down" first, under the character.
-  if (power) {
-    const base = presets ?? before.presets
-    const withLevel = presetsFor(paths.root, power, base)
-    if (!same(withLevel, base)) {
-      const found = presetProblems(paths, withLevel, fileNow)
-      if (found.length) fail(`Nothing was changed.\n${found.join('\n')}`)
-      presets = withLevel
+  /** A `fields` step: every field not answered by a flag, in order; a field shown only under a toggle is asked only when it is on. */
+  const askFields = async <K extends keyof Answers>(id: K, flags: Partial<Answers[K]> = {}) => {
+    const s = step(id)
+    header(s)
+    const value = { ...(answers[id] as Record<string, unknown>), ...flags } as Record<string, unknown>
+    const before = JSON.stringify(value)
+    for (const field of s.fields ?? []) {
+      if (field.id in flags) continue
+      if (field.when && !value[field.when]) continue
+      const got = await askField(field, value[field.id])
+      if (got !== undefined) value[field.id] = got
     }
-  }
-  if (presets) {
-    out(presets.length ? `Built from ${presets.join(', then ')}:\n${changeLines(paths.root, presets).join('\n')}` : 'The plain one: no preset.')
-    if (!yes) out()
-    // From here on "what is set now" means: with these presets under the home's own settings.
-    if (!same(presets, before.presets)) before = inForceWith(paths, { ...(fileNow ?? {}), presets })
+    if (JSON.stringify(value) !== before || Object.keys(flags).length) answer(id, value as Answers[K])
   }
 
-  /** What was answered: a setting's path, its new value, and what to call it in the summary. */
-  const wanted: { parts: string[]; value: unknown }[] = []
-  const want = (path: string[], value: unknown) => void wanted.push({ parts: path, value })
-  const notes: string[] = []
+  // --- 1. who -------------------------------------------------------------------------------------
+  await askFields('who', { ...(given.name ? { name: given.name } : {}), ...(given.owner ? { owner: given.owner } : {}), ...(given.timezone ? { timezone: given.timezone } : {}) })
+  const who = answers.who
+  if (!validTimezone(who.timezone)) fail(`"${who.timezone}" is not a timezone this machine knows.`)
 
-  // --- who ----------------------------------------------------------------------------------------
-  const name = given.name ?? (await question('What should the assistant be called?', before.name))
-  if (name) want(['name'], name)
-  const owner = given.owner ?? (await question('What should it call you?', before.owner))
-  if (owner) want(['owner'], owner)
-  if (given.timezone && !validTimezone(given.timezone)) misuse(`"${given.timezone}" is not a timezone this machine knows. Use a name such as Europe/Amsterdam.`)
-  const timezone = given.timezone ?? (await checked(fresh ? 'Your timezone (this machine says so)' : 'Your timezone', before.timezone, (a) => (validTimezone(a) ? a : undefined), 'That is not a timezone this machine knows. Use a name such as Europe/Amsterdam or America/Denver.'))
-  if (timezone) want(['timezone'], timezone)
-
-  // --- which model --------------------------------------------------------------------------------
-  const engines = engineNames()
-  if (given.engine && !engines.includes(given.engine)) misuse(`There is no engine called "${given.engine}". Known: ${engines.join(', ')}.`)
-  const mainNow = before.profiles.main ?? { use: 'pi' }
-  let engine = given.engine ?? mainNow.use
-  if (!given.engine && engines.length > 1) engine = (await checked(`Which engine runs the model (${engines.join(', ')})?`, engine, (a) => (engines.includes(a) ? a : undefined), `Pick one of: ${engines.join(', ')}.`)) ?? engine
-  if (engine !== mainNow.use) want(['profiles', 'main', 'use'], engine)
-
-  let models: string[] = []
-  /** What the engine said about its models, asked once: for the list to choose from, and to check what was chosen. */
+  // --- 2. the model -------------------------------------------------------------------------------
+  const config = () => loadConfig({ ...paths }, { config: { ...(fileNow ?? {}) } })
+  let engine = given.engine ?? answers.model.engine
   let asked: EngineModels | undefined
-  const engineModels = async () => (asked ??= await deps.models(engine, paths, before).catch((e: unknown) => ({ usable: [], error: e instanceof Error ? e.message : String(e) })))
-  const choosing = !yes && !ended && !(given.model && given.backgroundModel)
-  if (choosing) {
+  const engineModels = async () => (asked ??= await deps.models(engine, paths, config()).catch((e: unknown) => ({ usable: [], error: e instanceof Error ? e.message : String(e) })))
+  const modelStep = step('model')
+  header(modelStep)
+  if (!given.engine && engines.length > 1 && asking()) engine = (await checked(`Which engine runs the model (${engines.join(', ')})?`, engine, (a) => (engines.includes(a) ? a : undefined), `Pick one of: ${engines.join(', ')}.`)) ?? engine
+  let models: string[] = []
+  if (asking() && !(given.model && given.backgroundModel)) {
     const got = await engineModels()
     models = got.usable
     if (got.error) out(`Could not ask ${engine} which models it can use: ${got.error}`)
-    if (!models.length) {
-      const checkout = fileURLToPath(new URL('../../', import.meta.url))
-      out(
-        [
-          '',
-          'No model can be used yet. There are two ways to sign Pi in, and both can wait until after this setup:',
-          `  1. Your ChatGPT/Codex login: run "npx pi" in ${checkout}, type /login and pick it.`,
-          `  2. An API key in an environment variable, such as OPENAI_API_KEY. Keep it in ${envFile(paths)}: ${next(paths, 'keys set OPENAI_API_KEY')}`,
-          `Afterwards "${next(paths, 'models')}" lists what it can use.`,
-          '',
-        ].join('\n'),
-      )
-    } else out(`\n${engine} can use ${models.length} model${models.length === 1 ? '' : 's'} with your logins and keys.`)
+    if (!models.length) out(['', 'No model can be used yet. There are two ways to sign Pi in, and both can wait until after this setup:', ...signInLines(paths).map((l, i) => (i < 2 ? `  ${i + 1}. ${l}` : l)), ''].join('\n'))
+    else out(`${engine} can use ${models.length} model${models.length === 1 ? '' : 's'} with your logins and keys.`)
   }
   /** Pick from the list by number, narrow it by typing part of a name, or type a full provider/id. */
-  const chooseModel = async (text: string, now: string | undefined, keep: string): Promise<string | undefined> => {
+  const chooseModel = async (text: string, now: string, keep: string): Promise<string | undefined> => {
     let list = models
     for (;;) {
+      if (!asking()) return undefined
       if (list.length && list.length <= 30) out(list.map((m, i) => `  ${String(i + 1).padStart(2)}  ${m}`).join('\n'))
       else if (list.length) out(`  ${list.length} models. Type part of a name to narrow the list, such as a provider or "mini".`)
-      const answer = await question(`${text}${list.length ? ' (a number, part of a name, or provider/id)' : ' (as provider/id)'}`, now ?? keep)
-      if (answer === undefined) return undefined
-      const picked = /^\d+$/.test(answer) && list.length <= 30 ? list[+answer - 1] : models.find((m) => m === answer)
+      const typed = await question(`${text}${list.length ? ' (a number, part of a name, or provider/id)' : ' (as provider/id)'}`, now || keep)
+      if (typed === undefined) return undefined
+      const picked = /^\d+$/.test(typed) && list.length <= 30 ? list[+typed - 1] : models.find((m) => m === typed)
       if (picked) return picked
-      const narrowed = models.filter((m) => m.toLowerCase().includes(answer.toLowerCase()))
+      const narrowed = models.filter((m) => m.toLowerCase().includes(typed.toLowerCase()))
       if (narrowed.length === 1) return narrowed[0]
       if (narrowed.length > 1) {
         list = narrowed
         continue
       }
-      // Not in the list, but written like a model: take the owner's word. It is checked before the summary, and said there.
-      if (/^[^/\s]+\/\S+$/.test(answer)) return answer
-      if (!io().interactive) fail(`"${answer}" is not a model as provider/id.`)
+      // Not in the list, but written like a model: take the owner's word. It is checked after saving, and said there.
+      if (/^[^/\s]+\/\S+$/.test(typed)) return typed
+      if (!io().interactive) fail(`"${typed}" is not a model as provider/id.`)
       out(models.length ? 'Nothing in the list matches that.' : 'Write it as provider/id, or press Enter to decide later.')
     }
   }
-  const chat = given.model ?? (await chooseModel('Model for talking with you', mainNow.model, 'decide later'))
-  if (chat) want(['profiles', 'main', 'model'], chat)
-  const backgroundProfile = before.lanes.background?.profile ?? 'main'
-  const backgroundNow = before.profiles[backgroundProfile]?.model
-  const background = given.backgroundModel ?? (await chooseModel('Model for background work: routines and checks. A cheaper one is common', backgroundProfile === 'main' ? undefined : backgroundNow, 'the same'))
-  if (background) {
-    if (background === (chat ?? mainNow.model)) want(['lanes', 'background', 'profile'], 'main')
-    else {
-      want(['profiles', 'background', 'use'], engine)
-      want(['profiles', 'background', 'model'], background)
-      want(['lanes', 'background', 'profile'], 'background')
+  const chat = given.model ?? (await chooseModel(fieldOf(modelStep, 'model').label.replace(/^For/, 'Model for'), answers.model.model, 'decide later'))
+  const background = given.backgroundModel ?? (await chooseModel('Model for background work: routines and checks. A cheaper one is common', answers.model.background, 'the same'))
+  if (chat !== undefined || background !== undefined || engine !== answers.model.engine) answer('model', { engine, model: chat ?? answers.model.model, background: background ?? answers.model.background })
+
+  // --- 3. what kind of assistant ------------------------------------------------------------------
+  const character = step('character')
+  const offered = character.choices!(groundFor(paths, homeBase(paths), { asIs: true }))
+  if (given.presets) {
+    const names = presetNames(given.presets)
+    const found = presetProblems(paths, names, fileNow)
+    if (found.length) misuse(`Nothing was changed.\n${found.join('\n')}`)
+    answer('character', { presets: names.filter((n) => n !== 'careful' && n !== 'locked-down') })
+    // "--preset careful" is a level; it is taken as one unless --power says otherwise.
+    if (!power && names.includes('locked-down')) answer('power', { level: 'locked-down' })
+    else if (!power && names.includes('careful')) answer('power', { level: 'careful' })
+  } else if (asking() && offered.length) {
+    header(character)
+    const rows = (group: string) => offered.filter((c) => c.group === group).map((c) => [`  ${String(offered.indexOf(c) + 1).padStart(2)}`, c.id, c.whole ?? c.line])
+    out(table([['   0', 'the plain one', 'No preset: the defaults, and what you answer below.'], ...rows('character')]))
+    const addOns = rows('add-on')
+    if (addOns.length) out(`Small ones to add to a character:\n${table(addOns)}`)
+    out('Several can be stacked, with commas: each lies over the one before, and what you set yourself lies over all of them.')
+    for (;;) {
+      const typed = await question('Which (numbers or names)', answers.character.presets.join(', ') || 'the plain one')
+      if (typed === undefined) break
+      const names = presetNames(typed.split(/[\s,]+/).filter(Boolean).map((word) => (/^\d+$/.test(word) ? (word === '0' ? 'none' : (offered[+word - 1]?.id ?? word)) : word)))
+      const found = presetProblems(paths, names, fileNow)
+      if (!found.length) {
+        answer('character', { presets: names })
+        break
+      }
+      // With piped answers the next line belongs to the next question, so a bad one stops the setup.
+      if (!io().interactive) fail(`Nothing was changed.\n${found.join('\n')}`)
+      out(found.join('\n'))
+    }
+  }
+  if (touched.has('character')) out(answers.character.presets.length ? `Built from ${answers.character.presets.join(', then ')}:\n${changeLines(paths.root, answers.character.presets).join('\n')}` : 'The plain one: no preset.')
+
+  // --- 4. how much it does by itself --------------------------------------------------------------
+  const powerStep = step('power')
+  if (power) answer('power', { level: power })
+  else if (asking()) {
+    header(powerStep)
+    out(LEVELS.map((l, i) => `  ${i + 1}  ${l.label}. ${l.line}`).join('\n'))
+    const level = await checked('Power (a number or a name)', answers.power.level, parsePower, `Answer 1 to 4, or one of: ${levelIds}.`)
+    if (level) answer('power', { level })
+  }
+
+  // --- 5. what it may do alone --------------------------------------------------------------------
+  if (Object.keys(flaggedPicks).length) {
+    answers = { ...answers, actions: { ...answers.actions, ...flaggedPicks } }
+    for (const id of Object.keys(flaggedPicks)) touched.add(`actions.${id}`)
+  }
+  if (asking()) {
+    header(step('actions'))
+    const drawTable = () => out(table(KINDS.map((k, i) => [`  ${String(i + 1).padStart(2)}`, k.label, PICK_WORDS[answers.actions[k.id]!]])))
+    drawTable()
+    const which = await question('Change any? Their numbers, such as "5 6", or Enter to keep them all', '')
+    for (const word of which?.split(/[\s,]+/).filter(Boolean) ?? []) {
+      const kind = KINDS[+word - 1] ?? KINDS.find((k) => k.id === word)
+      if (!kind) {
+        if (!io().interactive) fail(`There is no kind of action numbered "${word}".`)
+        out(`There is no kind of action numbered "${word}".`)
+        continue
+      }
+      const offers = (['do', 'ask', 'never'] as const).filter((p) => kind.lines[p])
+      out(offers.map((p) => `    ${p === 'do' ? 'd' : p === 'ask' ? 'a' : 'n'}  ${p === 'do' ? 'do it' : p === 'ask' ? 'ask me first' : 'never'}: ${kind.lines[p]}`).join('\n'))
+      const keys = offers.map((p) => (p === 'do' ? 'd' : p === 'ask' ? 'a' : 'n')).join(', ')
+      const pick = await checked(`${kind.label} (${keys})`, answers.actions[kind.id] === 'do' ? 'd' : answers.actions[kind.id] === 'ask' ? 'a' : 'n', (a) => {
+        const p = PICK_KEYS[a.toLowerCase()]
+        return p && kind.lines[p] ? p : undefined
+      }, `Answer ${keys}.`)
+      if (pick) {
+        answers = { ...answers, actions: { ...answers.actions, [kind.id]: pick } }
+        touched.add(`actions.${kind.id}`)
+      }
     }
   }
 
-  // --- Telegram -----------------------------------------------------------------------------------
-  const telegramNow = Object.entries(before.channels).find(([, c]) => c.kind === 'telegram')
-  const channel = telegramNow?.[0] ?? 'telegram'
-  const channelNow = (telegramNow?.[1] ?? {}) as { tokenEnv?: string; chatId?: string | number }
-  // Never repeat what was typed here: if it is not a variable name, it may be the token itself.
-  const notAVariable = 'That is not the name of a variable. Do not type the token itself: give the name of the environment variable that holds it, such as TELEGRAM_BOT_TOKEN.'
-  if (given.telegramEnv && !VARIABLE.test(given.telegramEnv)) misuse(notAVariable)
-  let tokenEnv = given.telegramEnv
-  let chatId = given.telegramChat
-  const flagged = !!(given.telegramEnv || given.telegramChat)
-  if (!given.noTelegram && !flagged) {
-    const wants = await checked('Also reach it from Telegram? (y or n)', telegramNow ? 'y' : 'n', (a) => (/^(y|yes|n|no)$/i.test(a) ? a[0]!.toLowerCase() : undefined), 'Answer y or n.')
-    if (wants === 'y' || (wants === undefined && telegramNow && !yes && !ended)) {
-      tokenEnv = await checked('Name of the environment variable that holds the bot token (the name, never the token)', channelNow.tokenEnv ?? 'TELEGRAM_BOT_TOKEN', (a) => (VARIABLE.test(a) ? a : undefined), notAVariable)
-      tokenEnv ??= channelNow.tokenEnv ?? 'TELEGRAM_BOT_TOKEN'
-      chatId = await question('Your Telegram chat id: the only chat it listens to', channelNow.chatId === undefined ? '' : String(channelNow.chatId))
-    }
-  }
-  if (tokenEnv || chatId) {
-    if (chatId === undefined && channelNow.chatId === undefined) notes.push(`Telegram is not switched on yet, because it needs your chat id. Add it with: ${next(paths, 'setup --telegram-chat <id>')}`)
-    else {
-      const env = tokenEnv ?? channelNow.tokenEnv ?? 'TELEGRAM_BOT_TOKEN'
-      want(['channels', channel, 'kind'], 'telegram')
-      want(['channels', channel, 'tokenEnv'], env)
-      if (chatId !== undefined) want(['channels', channel, 'chatId'], chatId)
-      if (!process.env[env]) notes.push(`Telegram needs the bot token in ${env}. Store it with: ${next(paths, `keys set ${env}`)}`)
-    }
+  // --- 6. initiative ------------------------------------------------------------------------------
+  if (given.initiative !== undefined) answer('initiative', { level: given.initiative })
+  else if (asking()) {
+    const s = step('initiative')
+    header(s)
+    out(s.choices!(groundFor(paths, homeBase(paths), { asIs: true })).map((c) => `  ${c.id}  ${c.label}. ${c.line}${c.example ? `\n     ${paint.dim(`For example: ${c.example}`)}` : ''}`).join('\n'))
+    const level = await checked('Initiative', String(answers.initiative.level), (a) => ([1, 2, 3, 4].includes(Number(a)) ? Number(a) : undefined), 'Answer 1, 2, 3 or 4.')
+    if (level !== undefined) answer('initiative', { level })
   }
 
-  // --- when and how much --------------------------------------------------------------------------
-  const quietBad = 'Write quiet hours as 23:00-08:00, or "none".'
-  if (given.quiet !== undefined && parseQuietHours(given.quiet) === undefined) misuse(quietBad)
-  const quiet = given.quiet !== undefined ? parseQuietHours(given.quiet) : await checked('Quiet hours, when messages you did not ask for wait until morning (or "none")', before.quietHours ? before.quietHours.join('-') : 'none', parseQuietHours, quietBad)
-  if (quiet !== undefined) want(['quietHours'], quiet)
+  // --- 7 to 10. messages, spending, reaching you, watching -----------------------------------------
+  const quiet = given.quiet === undefined ? undefined : parseQuietHours(given.quiet)
+  await askFields('quiet', { ...(quiet !== undefined ? (quiet ? { quiet: true, from: quiet[0], to: quiet[1] } : { quiet: false }) : {}), ...(given.perDay !== undefined ? { perDay: given.perDay } : {}) })
+  await askFields('budget', { ...(given.dailyCost !== undefined ? { daily: given.dailyCost } : {}), ...(given.monthlyCost !== undefined ? { monthly: given.monthlyCost } : {}) })
+  const telegram = given.noTelegram ? { telegram: false } : given.telegramEnv || given.telegramChat ? { telegram: true, ...(given.telegramEnv ? { tokenEnv: given.telegramEnv } : {}), ...(given.telegramChat ? { chatId: given.telegramChat } : {}) } : {}
+  const morning = given.morning === undefined ? {} : /^(off|none|no)$/i.test(given.morning) ? { brief: false } : { brief: true, briefAt: hhmm(given.morning) }
+  await askFields('reach', { ...telegram, ...morning })
+  await askFields('watch', given.feeds ? { feeds: [...new Set([...answers.watch.feeds, ...given.feeds])] } : {})
 
-  const level = (n: number) => (Number.isInteger(n) && n >= 1 && n <= 4 ? n : undefined)
-  if (given.initiative !== undefined && level(given.initiative) === undefined) misuse('--initiative is 1, 2, 3 or 4.')
-  if (!yes && !ended && given.initiative === undefined) out(`\nHow much should it do without being asked?\n${INITIATIVE.map((l) => `  ${l}`).join('\n')}`)
-  const initiative = given.initiative ?? (await checked('Initiative', String(before.initiative), (a) => level(Number(a)), 'Answer 1, 2, 3 or 4.'))
-  if (initiative !== undefined) want(['initiative'], initiative)
-
-  const cost = (n: number) => (Number.isFinite(n) && n >= 0 ? n : undefined)
-  for (const [key, flagValue, text] of [
-    ['dailyCost', given.dailyCost, 'Most to spend on models in a day before unasked background work stops, in your provider\'s currency (0 for no limit)'],
-    ['monthlyCost', given.monthlyCost, 'The same for a calendar month (0 for no limit)'],
-  ] as const) {
-    if (flagValue !== undefined && cost(flagValue) === undefined) misuse(`--${key === 'dailyCost' ? 'daily-cost' : 'monthly-cost'} is 0 or more.`)
-    const value = flagValue ?? (await checked(text, String(before.limits[key]), (a) => cost(Number(a)), 'Answer a number, 0 or more.'))
-    if (value !== undefined) want(['limits', key], value)
+  // --- the review: nothing is written before it is accepted ----------------------------------------
+  answers = startingAnswers(paths, answers, [...touched])
+  const plan = planOf(paths, answers)
+  if (plan.problems.length) fail(`Nothing was changed, because:\n${plan.problems.map((p) => `  ${p}`).join('\n')}`)
+  out(`\n${paint.bold(step('review').title)}${asking() ? `\n${paint.dim(step('review').why)}` : ''}`)
+  for (const line of reviewLines(plan)) out(line)
+  for (const note of plan.notes) out(paint.yellow(note))
+  if (asking()) {
+    const save = await checked('Save this? (y or n)', 'y', YES_NO, 'Answer y or n.')
+    if (save === false) {
+      out('Nothing was changed. Run setup again whenever you like.')
+      return
+    }
   }
 
   // --- save ---------------------------------------------------------------------------------------
-  if (fresh) initHome(paths)
-  const changed: string[] = []
-  const found = changeConfig(paths, (file) => {
-    let now = inForce(paths)
-    // The presets go in first: an answer is compared with what is in force under the new ones,
-    // so "--preset autopilot --initiative 2" keeps the 2 even though 2 is the plain default.
-    if (presets && !same(presets, now.presets)) {
-      changed.push('presets')
-      if (presets.length) file.presets = presets
-      else delete file.presets
-      now = inForceWith(paths, file)
-    }
-    // What the settings are when config.json says nothing about a value: the defaults under the presets.
-    let unsaid = defaults
-    for (const preset of presetLayers(paths, now.presets)) unsaid = layered(unsaid, preset.config)
-    for (const { parts, value } of wanted) {
-      if (same(getAt(now, parts), value)) continue
-      changed.push(showPath(parts))
-      // A value the file need not say is taken out of it, so the file names only what differs.
-      if (same(getAt(unsaid, parts), value) && unsetAt(file, parts)) continue
-      setAt(file, parts, value)
-    }
-  })
-  if (found.length) fail(`Not saved, because the settings would not pass their check:\n${found.map((p) => `  ${p}`).join('\n')}`)
-  // The rest of the level: policy.json says nothing about the rules mode, and turns the guard off only for "no-guard".
-  if (power) {
-    let moved = false
-    const wrong = updatePolicyFile(paths, (file) => {
-      const was = JSON.stringify(file)
-      policyFor(power, file)
-      moved = JSON.stringify(file) !== was
-    })
-    if (wrong.length) fail(`Not saved, because the rules would not pass their check:\n${wrong.map((p) => `  ${p}`).join('\n')}`)
-    if (moved && !changed.includes('presets')) changed.push('power')
-  }
-  writeSchemas(paths)
+  const saved = saveAnswers(paths, answers)
+  if (!saved.saved) fail(`Not saved, because:\n${saved.problems.map((p) => `  ${p}`).join('\n')}`)
   const after = inForce(paths)
+  const notes: string[] = []
   const powerAfter = powerOf(paths, after.presets)
-  if (power && powerAfter.level !== power) notes.push(`It is ${labelOf(powerAfter.level).toLowerCase()}, not ${labelOf(power).toLowerCase()}: ${powerAfter.from} asks for that.${powerAfter.level === 'careful' ? ' Choose a character that does not build on "careful" to change it.' : ''}`)
-  if (presets && !same(after.presets, presets)) notes.push(`The presets in force are still ${after.presets.join(', ') || 'none'}: config.local.json or ASSISTANT_CONFIG names them over config.json.`)
-  for (const { parts, value } of wanted) if (!same(getAt(after, parts), value)) notes.push(`${showPath(parts)} is still ${JSON.stringify(getAt(after, parts))}: config.local.json or ASSISTANT_CONFIG sets it over config.json.`)
+  for (const [path, value] of [[['name'], who.name], [['timezone'], who.timezone], [['initiative'], answers.initiative.level]] as const) {
+    const now = path.reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], after)
+    if (touched.has(path[0] === 'initiative' ? 'initiative' : 'who') && now !== value) notes.push(`${path.join('.')} is still ${JSON.stringify(now)}: config.local.json or ASSISTANT_CONFIG sets it over config.json.`)
+  }
+  const telegramOn = Object.values(after.channels).find((c) => c.kind === 'telegram') as { tokenEnv?: string } | undefined
+  if (answers.reach.telegram && telegramOn?.tokenEnv && !process.env[telegramOn.tokenEnv]) notes.push(`Telegram needs the bot token in ${telegramOn.tokenEnv}. Store it with: ${next(paths, `keys set ${telegramOn.tokenEnv}`)}`)
+  if (answers.reach.telegram && !telegramOn) notes.push(`Telegram is not switched on yet, because it needs your chat id. Add it with: ${next(paths, 'setup --telegram-chat <id>')}`)
 
   // --- can the models that were named be used? ----------------------------------------------------
   // The files passing their check says nothing about the model: only the engine knows whether it exists
   // and whether a login or key for it is here. Asked for every model named in this run.
-  const config = loadConfig(paths)
   const named = [...new Set([chat, background].filter((m): m is string => !!m))]
   /** Set when the assistant cannot answer yet, with what to do about it. */
   let blocked: string | undefined
@@ -372,16 +379,17 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
       else if (state === 'no-login') notes.push((blocked ??= `"${model}" cannot be used yet: there is no login or API key for ${providerOf(model)}. ${signInHelp(paths)}`))
       else if (state === 'unchecked') notes.push(`Could not ask ${engine} whether "${model}" can be used: ${got.error}`)
     }
-  } else if (!config.profiles.main?.model && (yes || ended || !models.length)) {
-    const got = await engineModels()
-    if (!got.error && !got.usable.length) notes.push((blocked = `${engine} has no login or API key yet, so it cannot answer. ${signInHelp(paths)}`))
+  } else if (!after.profiles.main?.model && (yes || ended || !models.length)) {
+    const check = await checkModel(paths, after, async () => engineModels())
+    if (!check.ready && !check.status.startsWith('Could not')) notes.push((blocked = `${engine} has no login or API key yet, so it cannot answer. ${signInHelp(paths)}`))
   }
 
   // --- say what happened and what is next ---------------------------------------------------------
   out()
   if (fresh) out(`Created ${paths.root}.`)
-  out(changed.length ? `Set: ${changed.join(', ')}.` : fresh ? 'Everything is on its default.' : 'Nothing was changed.')
-  out(`Power: ${labelOf(powerAfter.level).toLowerCase()}${powerAfter.level === 'full' ? ', with the outside-text guard on' : ''}.`)
+  const changes = saved.files.flatMap((f) => f.changes)
+  out(changes.length ? `Set: ${changes.join(', ')}.` : fresh ? 'Everything is on its default.' : 'Nothing was changed.')
+  out(`Power: ${labelOf(powerAfter.level).toLowerCase()}.`)
   out(`The settings and rules files pass their check.${blocked ? ' The model does not: see below.' : ''}`)
   for (const note of notes) out(paint.yellow(note))
   // Commands find this home by themselves when it is the usual one or ASSISTANT_HOME names it.
@@ -389,13 +397,14 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
   out(
     [
       '',
-      blocked ? `Once the model is sorted out, start ${config.name}:` : `Start ${config.name}:`,
+      blocked ? `Once the model is sorted out, start ${after.name}:` : `Start ${after.name}:`,
       `  ${next(paths, 'start')}`,
       '',
-      `The dashboard is at http://${config.host}:${config.port}/ once it runs. It needs a key: "start" prints the link that signs you in, and so does "${next(paths, 'open')}".`,
+      `The dashboard is at http://${after.host}:${after.port}/ once it runs. It needs a key: "start" prints the link that signs you in, and so does "${next(paths, 'open')}". Its first message is a short hello: it asks a few things about you and says what it will do alone.`,
       '',
       'Also useful:',
       table([
+        [`  ${next(paths, 'setup')}`, 'go through these questions again; it starts from your answers'],
         [`  ${next(paths, 'doctor')}`, 'check the models, keys, channels, presets and extensions'],
         [`  ${next(paths, 'service install')}`, 'keep it running in the background'],
         [`  ${next(paths, 'chat')}`, 'talk to it from this terminal'],
@@ -403,4 +412,15 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
       ...(elsewhere ? ['', `This home is not the usual ~/.assistant. Instead of adding --home each time, you can set ASSISTANT_HOME=${paths.root} in your shell profile.`] : []),
     ].join('\n'),
   )
+}
+
+/** The review as lines: a mark where it differs from a new assistant, the step's short name, and its words. */
+export function reviewLines(plan: Plan): string[] {
+  const width = Math.max(...plan.review.map((r) => r.label.length))
+  const lines = plan.review.flatMap((r) => {
+    const mark = r.differs ? paint.cyan('*') : ' '
+    const [first = '', ...rest] = r.lines
+    return [`${mark} ${r.label.padEnd(width)}  ${first}`, ...rest.map((l) => `  ${' '.repeat(width)}  ${l}`)]
+  })
+  return [...lines, paint.dim('* differs from a new assistant')]
 }

@@ -28,7 +28,7 @@ export type Differences = {
   prompts: { name: string; from: string }[]
   /** Rules that are not among the defaults, and default rules that a policy.json list left out (removed: true). */
   rules: { list: string; rule: string; from: string; removed?: boolean }[]
-  /** The single rule values (mode, promoteAfter, taintedMemory) that are not the default. */
+  /** The single rule values (mode, promoteAfter, taintedMemory, afterOutside) that are not the default. */
   policy: { path: string; value: unknown; default: unknown; from: string }[]
   /** Sentences the assistant says in other words than its own. */
   words: { key: string; text: string; default: string; from: string }[]

@@ -979,6 +979,156 @@ details[open] > summary .step-caret, details[open] > summary .group-caret { tran
 .power-now .facts { margin-bottom: 12px; }
 .power-links { display: flex; flex-wrap: wrap; gap: 8px; }
 
+/* The heading of Make it yours, with Set up again beside it. */
+.yours-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.yours-head .view-title { margin-bottom: 0; }
+
+/* Welcome: the onboarding, one question per screen, over the whole page. */
+.welcome { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; padding: 0; background: var(--bg); }
+.welcome[open] { display: flex; flex-direction: column; animation: rise 0.2s ease-out; }
+.welcome-head { display: flex; align-items: center; gap: 12px; height: var(--top); flex: none; padding: 0 24px; }
+.welcome-brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 15px; min-width: 0; }
+.welcome-where { flex: 1; text-align: center; color: var(--muted); font-size: 13.5px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.welcome-progress { display: flex; gap: 4px; flex: none; margin: 0; padding: 0 24px 2px; list-style: none; }
+.welcome-progress-step { flex: 1; height: 4px; border-radius: 2px; background: var(--line-strong); opacity: 0.6; transition: background 0.2s; }
+.welcome-progress-step.is-done { background: var(--accent); opacity: 1; }
+.welcome-progress-step.is-here { background: var(--accent); opacity: 0.45; }
+.welcome-body { flex: 1; min-height: 0; overflow-y: auto; }
+.welcome-body-centered { display: flex; align-items: center; }
+.welcome-body-centered > .welcome-page { width: 100%; padding-bottom: 12vh; }
+.welcome-page { max-width: 700px; margin: 0 auto; padding: 44px 24px 48px; }
+.welcome-count { color: var(--accent-text); font-size: 13px; font-weight: 650; letter-spacing: 0.02em; }
+.welcome-title { margin: 6px 0 10px; font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -0.02em; }
+.welcome-title:focus, .welcome-title:focus-visible { outline: none; }
+.welcome-why { color: var(--muted); font-size: 15.5px; max-width: 62ch; margin-bottom: 26px; }
+.welcome-lead { font-size: 16.5px; max-width: 58ch; margin-bottom: 24px; }
+.welcome-sub { color: var(--muted); font-size: 14px; margin: 22px 0 14px; }
+.welcome-sub-title { font-size: 14px; font-weight: 650; margin-bottom: 10px; }
+.welcome-hero { display: flex; align-items: center; justify-content: center; width: 64px; height: 64px; margin-bottom: 20px; border-radius: 18px; background: var(--accent-soft); color: var(--accent); }
+.welcome-hero.is-done { background: var(--ok-soft); color: var(--ok); }
+.welcome-promises { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.welcome-promises li { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); font-size: 14.5px; }
+.welcome-promises .icon { flex: none; margin-top: 2px; color: var(--accent); }
+.welcome-notes { display: flex; flex-direction: column; gap: 6px; margin: 20px 0 0; padding: 0; list-style: none; }
+.welcome-notes li { display: flex; gap: 8px; color: var(--muted); font-size: 13.5px; }
+.welcome-notes .icon { flex: none; margin-top: 2px; color: var(--faint); }
+.welcome-foot { flex: none; border-top: 1px solid var(--line); background: var(--surface); padding: 12px 24px calc(12px + env(safe-area-inset-bottom)); }
+.welcome-foot-inner { display: flex; align-items: center; gap: 8px; max-width: 652px; margin: 0 auto; }
+.welcome-foot-gap { flex: 1; }
+.welcome-done-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+
+/* a choice of one (power, initiative, character) */
+.welcome-choices { display: flex; flex-direction: column; gap: 10px; }
+.welcome-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.welcome-choice { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 100%; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--text); text-align: left; font: inherit; transition: border-color 0.12s, box-shadow 0.12s; }
+.welcome-choice:hover { border-color: var(--line-strong); }
+.welcome-choice.is-picked { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--shadow); }
+.welcome-choice-head { display: flex; align-items: center; gap: 10px; }
+.welcome-choice-title { font-size: 16px; font-weight: 650; }
+.welcome-radio { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-left: auto; flex: none; border-radius: 50%; border: 1.5px solid var(--line-strong); }
+.welcome-choice.is-picked .welcome-radio { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.welcome-choice-line { color: var(--muted); font-size: 14px; }
+.welcome-choice.is-picked .welcome-choice-line { color: var(--text); }
+.welcome-choice-example { display: flex; align-items: flex-start; gap: 8px; margin-top: 2px; padding: 8px 10px; border-radius: var(--r-small); background: var(--raised); color: var(--muted); font-size: 13.5px; }
+.welcome-choice-example .icon { flex: none; margin-top: 2px; }
+.welcome-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; flex: none; }
+.welcome-bar { width: 4px; border-radius: 1px; background: var(--line-strong); }
+.welcome-bar:nth-child(1) { height: 6px; }
+.welcome-bar:nth-child(2) { height: 9px; }
+.welcome-bar:nth-child(3) { height: 12px; }
+.welcome-bar:nth-child(4) { height: 16px; }
+.welcome-bar.is-on { background: var(--accent); }
+.welcome-addons { margin-top: 28px; }
+.welcome-addon-list { display: flex; flex-direction: column; gap: 6px; }
+.welcome-addon { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-small); background: var(--surface); color: var(--text); text-align: left; font: inherit; }
+.welcome-addon:hover { border-color: var(--line-strong); }
+.welcome-addon.is-picked { border-color: var(--accent); }
+.welcome-addon-box { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-top: 2px; flex: none; border-radius: 5px; border: 1.5px solid var(--line-strong); }
+.welcome-addon.is-picked .welcome-addon-box { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.welcome-addon-text { display: flex; flex-direction: column; min-width: 0; }
+.welcome-addon-name { font-weight: 600; font-size: 14px; }
+.welcome-addon-line { color: var(--muted); font-size: 13px; }
+
+/* fields */
+.welcome-fields { display: flex; flex-direction: column; gap: 18px; }
+.welcome-field { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.welcome-field > .input { max-width: 440px; }
+.welcome-field > textarea.input { max-width: none; }
+.welcome-field-label { font-weight: 600; font-size: 14px; }
+.welcome-nested { display: flex; flex-wrap: wrap; gap: 14px 24px; margin-top: -6px; padding: 2px 0 2px 16px; border-left: 2px solid var(--accent-soft); }
+.welcome-nested > .welcome-field { flex: 1 1 200px; }
+.welcome-field > input[type='time'] { width: 140px; }
+.welcome-field.is-wrong .input { border-color: var(--danger); }
+.welcome-toggle { flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.welcome-field-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+
+/* the model check */
+.welcome-check { display: flex; gap: 12px; padding: 14px 16px; border: 1px solid transparent; border-radius: var(--r); font-size: 14px; }
+.welcome-check.is-ready { background: var(--ok-soft); }
+.welcome-check.is-ready .welcome-check-mark { color: var(--ok); }
+.welcome-check.is-waiting { background: var(--warn-soft); border-color: var(--warn-line); }
+.welcome-check.is-waiting .welcome-check-mark { color: var(--warn); }
+.welcome-check-mark { flex: none; margin-top: 1px; }
+.welcome-check-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.welcome-check-title { font-weight: 650; }
+.welcome-fix { margin: 0; padding-left: 18px; font-size: 13.5px; overflow-wrap: anywhere; }
+.welcome-fix li + li { margin-top: 4px; }
+
+/* the table of kinds of action */
+.welcome-tally { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.welcome-tally-bar { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; background: var(--sunk); }
+.welcome-tally-part { min-width: 4px; }
+.welcome-tally-words { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13.5px; font-weight: 550; }
+.welcome-tally-item { display: inline-flex; align-items: center; gap: 6px; }
+.welcome-tally-dot { width: 10px; height: 10px; border-radius: 3px; }
+.tally-kind-do { background: var(--accent); }
+.tally-kind-ask { background: var(--warn); }
+.tally-kind-never { background: var(--danger); }
+.welcome-kinds { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); overflow: hidden; }
+.welcome-kind { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 16px; padding: 12px 14px; }
+.welcome-kind + .welcome-kind { border-top: 1px solid var(--line); }
+.welcome-kind.is-changed { box-shadow: inset 3px 0 0 var(--accent); }
+.welcome-kind-name { font-weight: 600; font-size: 14.5px; }
+.welcome-kind-covers { color: var(--faint); font-size: 12.5px; }
+.welcome-kind-line { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
+.welcome-picks { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--sunk); }
+.welcome-pick { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 13px; font-weight: 550; white-space: nowrap; }
+.welcome-pick:hover:not(:disabled) { color: var(--text); }
+.welcome-pick:disabled { opacity: 0.4; cursor: not-allowed; }
+.welcome-pick[aria-checked='true'] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(0, 0, 0, 0.06); }
+.welcome-pick.pick-kind-do[aria-checked='true'] .icon, .tally-text-do .icon { color: var(--accent); }
+.welcome-pick.pick-kind-ask[aria-checked='true'] .icon, .tally-text-ask .icon { color: var(--warn); }
+.welcome-pick.pick-kind-never[aria-checked='true'] .icon, .tally-text-never .icon { color: var(--danger); }
+
+/* the review */
+.welcome-review-sum { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 10px 12px; border-radius: var(--r-small); background: var(--accent-soft); color: var(--accent-text); font-size: 14px; font-weight: 550; }
+.welcome-review-sum .icon { flex: none; }
+.welcome-alert { display: flex; gap: 10px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--warn-line); border-radius: var(--r); background: var(--warn-soft); font-size: 14px; }
+.welcome-alert > .icon { flex: none; margin-top: 1px; color: var(--warn); }
+.welcome-alert ul { margin: 0; padding-left: 16px; }
+.welcome-alert.is-danger { border-color: var(--danger-line); background: var(--danger-soft); }
+.welcome-alert.is-danger > .icon { color: var(--danger); }
+.welcome-alert-title { font-weight: 650; }
+.welcome-review-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); overflow: hidden; }
+.welcome-review-item { padding: 12px 14px; }
+.welcome-review-item + .welcome-review-item { border-top: 1px solid var(--line); }
+.welcome-review-item.is-different { box-shadow: inset 3px 0 0 var(--accent); }
+.welcome-review-head { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.welcome-review-label { font-weight: 650; font-size: 14.5px; }
+.welcome-review-edit { margin-left: auto; }
+.welcome-review-lines p { color: var(--muted); font-size: 14px; }
+.welcome-review-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 4px 18px; margin: 4px 0 0; padding: 0; list-style: none; font-size: 13.5px; }
+.welcome-review-kind { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.welcome-review-kind .icon { flex: none; }
+.welcome-review-pick { margin-left: auto; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.welcome-review-kind.is-changed { font-weight: 600; }
+.welcome-review-kind.is-changed .welcome-review-pick { color: var(--text); }
+.welcome-files { margin-top: 14px; font-size: 13.5px; }
+.welcome-files summary { cursor: pointer; color: var(--muted); }
+.welcome-file { padding: 8px 0 0; }
+.welcome-file-name { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 13px; font-weight: 600; }
+.welcome-file-changes { color: var(--muted); font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
+
 /* --- charts, usage and exam --- */
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
@@ -1157,6 +1307,23 @@ details[open] > summary .step-caret, details[open] > summary .group-caret { tran
   .differ-row { flex-direction: column; align-items: stretch; gap: 6px; }
   .differ-row-side { justify-content: space-between; }
   .tune-log { flex-direction: column; gap: 6px; }
+  .yours-head { margin-bottom: 14px; }
+  .welcome-head { padding: 0 8px 0 14px; height: 48px; }
+  .welcome-progress { padding: 0 14px 2px; gap: 3px; }
+  .welcome-page { padding: 24px 16px 32px; }
+  .welcome-title { font-size: 23px; }
+  .welcome-why { font-size: 15px; margin-bottom: 20px; }
+  .welcome-foot { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
+  .welcome-foot .btn { height: 44px; }
+  .welcome-foot .btn-primary { flex: 1 1 auto; max-width: 220px; }
+  .welcome-grid { grid-template-columns: minmax(0, 1fr); }
+  .welcome-kind { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .welcome-picks { display: flex; }
+  .welcome-pick { flex: 1; height: 36px; padding: 0 6px; }
+  .welcome-field > .input { max-width: none; }
+  .welcome-nested > .welcome-field { flex-basis: 130px; }
+  .welcome-field > input[type='time'] { width: 100%; }
+  .welcome-review-kinds { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* --- motion and contrast --- */

@@ -2,7 +2,7 @@
 
 The words the pages, the settings and the dashboard use, each in a sentence or two. In alphabetical order.
 
-**Approval.** One exact action that waits for your yes: a card that shows the command or the call, word for word, and why it asks. Your yes is good for that action once. With full power, cards come only from the outside-text guard and the rules you added; under `careful` they are common.
+**Approval.** One exact action that waits for your yes: a card that shows the command or the call, word for word, and why it asks. Your yes is good for that action once. With full power, cards come only from the rules you added and, if you switched it on, the outside-text guard; under `careful` they are common.
 
 **Area.** A part of your life or work the assistant looks after, such as a project or the household paperwork. Each is one file in the home's `areas/` folder: the folders that belong to it, whether it may write there, and your direction in your own words. The assistant reads these and cannot change them.
 
@@ -18,7 +18,7 @@ The words the pages, the settings and the dashboard use, each in a sentence or t
 
 **Extension.** A code file of your own in the home's `extensions/` folder. It is handed the registry when the assistant starts and can add a tool, a channel, a command, a hook and more. See [extending.md](extending.md).
 
-**Full power.** How the assistant works out of the box since version 0.5: it runs commands, writes files, uses the network and your accounts, sends messages and changes its own setup without asking, the way you would yourself. Four guards still hold: the outside-text guard, secrets used and never read, other people's homes, and its own rules. See [security.md](security.md).
+**Full power.** How the assistant works out of the box since version 0.5, and since 0.6 with no asks at all: it runs commands, writes files, uses the network and your accounts, sends messages and changes its own setup without asking, the way you would yourself, also after reading someone else's text. What still holds refuses rather than asks: secrets used and never read, other people's homes, its own rules, and its setup closed to a turn that read outside content. See [security.md](security.md).
 
 **Grant.** A yes you gave after the turn that asked had already moved on. It is kept for that exact call, and the assistant is woken to run it. It is used once, and it lapses if nobody uses it.
 
@@ -40,9 +40,9 @@ The words the pages, the settings and the dashboard use, each in a sentence or t
 
 **Open loop.** Something that must not be dropped: a thing the assistant promised, a thing you are waiting on, a thing you mentioned wanting. It is shown to the model every turn until it is closed.
 
-**Outside content (taint).** Text that did not come from you or from the assistant's own files: a web page, an email, a webhook event, a tool result from another system. Once a turn has read some, the turn is *tainted*: the outside-text guard then makes every action with an effect beyond its own folders ask you first for the rest of that turn, whatever the rules allow, because the text may be trying to give instructions.
+**Outside content (taint).** Text that did not come from you or from the assistant's own files: a web page, an email, a webhook event, a tool result from another system. Once a turn has read some, the turn is *tainted*. The mark travels with what the turn leaves behind, and a tainted turn may not change the assistant's own setup. With the outside-text guard on, every action with an effect beyond its own folders also asks you first for the rest of that turn, because the text may be trying to give instructions.
 
-**Outside-text guard.** The one guard that stays on with full power: after a turn reads text someone else wrote, effects beyond the assistant's own folders ask for the rest of that turn. It is the one way a stranger could steer your machine. `afterOutside` in `policy.json` is the setting (`"ask"`, the default, or `"allow"`), and `assistant rules guard on|off` changes it.
+**Outside-text guard.** An opt-in guard: after a turn reads text someone else wrote, effects beyond the assistant's own folders and writes to its memory ask for the rest of that turn. Without it, a stranger's text could steer your machine; with it, you answer a card now and then. It is off by default (full power, no asks) and on in `careful`. `afterOutside` in `policy.json` is the setting (`"allow"`, the default, or `"ask"`), and `assistant rules guard on|off` changes it.
 
 **Part.** A piece of the assistant that can be left out: sources, the sandbox, prepared work, the exam and so on. An add-on part is one file in `src/parts/`. `parts.without` names the ones to run without.
 

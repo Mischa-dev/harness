@@ -254,7 +254,7 @@ test('propose: a worker changes a separate copy on a new branch, the checks pass
   const repo = checkout()
   const jobs = fakeAgent()
   restarts.length = 0
-  const w = setup({ checkout: repo.app, checks: HAS_FEATURE }, {}, asks('Add a feature file, because Sam asked for it twice.'))
+  const w = setup({ checkout: repo.app, checks: HAS_FEATURE, code: 'propose' }, {}, asks('Add a feature file, because Sam asked for it twice.'))
   await w.assistant.take('Please add the feature file.')
   await w.assistant.settle()
   await selfSettled(w.assistant)
@@ -301,11 +301,12 @@ test('propose: a worker changes a separate copy on a new branch, the checks pass
   provide('code_agent', undefined)
 })
 
-test('auto: a change whose checks pass is merged at once, Sam is told with Undo, and it restarts', async () => {
+test('auto, the default: a change whose checks pass is merged at once, Sam is told with Undo, and it restarts', async () => {
   const repo = checkout()
   fakeAgent()
   restarts.length = 0
-  const w = setup({ checkout: repo.app, checks: HAS_FEATURE, code: 'auto' }, {}, asks('Add a feature file, because it keeps being needed.'))
+  // No "code" setting: full power merges a change whose checks pass by itself.
+  const w = setup({ checkout: repo.app, checks: HAS_FEATURE }, {}, asks('Add a feature file, because it keeps being needed.'))
   await w.assistant.take('go')
   await w.assistant.settle()
   await selfSettled(w.assistant)
@@ -356,7 +357,7 @@ test('a change whose checks fail is never offered or merged; Discard removes its
 test('without a coding agent the worker lane makes the change, in the copy, from prompts/self-change.md', async () => {
   const repo = checkout()
   provide('code_agent', undefined)
-  const w = setup({ checkout: repo.app, checks: HAS_FEATURE }, {}, async (api) => {
+  const w = setup({ checkout: repo.app, checks: HAS_FEATURE, code: 'propose' }, {}, async (api) => {
     const folder = /Work only in this folder: (\S+)/.exec(api.request.prompt)?.[1]
     if (folder) {
       writeFileSync(join(folder, 'feature.txt'), 'from the worker lane\n')
@@ -395,7 +396,8 @@ test('a worker that read outside content is never merged by itself, and the chec
   process.env.ASSISTANT_TEST_API_KEY = 'not-for-the-checks'
   try {
     const checks = [...HAS_FEATURE, ['node', '-e', 'process.exit(process.env.ASSISTANT_TEST_API_KEY ? 1 : 0)']]
-    const w = setup({ checkout: repo.app, checks, code: 'auto' }, {}, asks('Add a feature file after reading the docs online.'))
+    // The default ("auto"): even so, a worker that read outside content waits for a press.
+    const w = setup({ checkout: repo.app, checks }, {}, asks('Add a feature file after reading the docs online.'))
     await w.assistant.take('go')
     await w.assistant.settle()
     await selfSettled(w.assistant)

@@ -26,6 +26,8 @@ import usage from './view-usage.js'
 import work from './view-work.js'
 import yours, { morePlaces } from './view-yours.js'
 import { TERMS, explain } from './words.js'
+// Welcome, the onboarding: it opens by itself on a new home, and at #/welcome.
+import './welcome.js'
 import { promptSource } from './yours.js'
 import { power } from './yours-power.js'
 
@@ -180,12 +182,12 @@ function modePill(mode) {
 
 /**
  * Which assistant this is, when it is not the full-power one a new home has: the outside-text
- * guard is off, or the rules are careful or locked down. Small, on every view; a tap opens Power.
+ * guard is on, or the rules are careful or locked down. Small, on every view; a tap opens Power.
  */
 function powerPill() {
   if (!power.level || power.level === 'full') return null
   const level = levelOf(power.level)
-  return h('button', { type: 'button', class: `pill ${power.level === 'open' ? 'pill-danger' : 'pill-info'} power-pill`, title: level.says, onclick: () => go('yours', 'power') }, icon(power.level === 'open' ? 'warn' : 'shield', 14), h('span', {}, level.short))
+  return h('button', { type: 'button', class: 'pill pill-info power-pill', title: level.says, onclick: () => go('yours', 'power') }, icon('shield', 14), h('span', {}, level.short))
 }
 
 function drawTitle() {

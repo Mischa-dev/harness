@@ -2,7 +2,7 @@
 
 The assistant has two tools for the web. `web_fetch` reads one address and returns it as text. `web_search` asks a search provider, and exists only once you have chosen one.
 
-Both bring back outside content. Each result opens with a line that says so, and the rules treat it that way: after either tool has run, anything with an effect beyond its own folders asks you first for the rest of that turn, while the outside-text guard is on (`outside` in `policy.json` names both tools). A page can say whatever it likes. It cannot give the assistant instructions.
+Both bring back outside content. Each result opens with a line that says so, and the rules treat it that way: after either tool has run, the turn may not change the assistant's own setup, and while the outside-text guard is on (it is off by default), anything with an effect beyond its own folders asks you first for the rest of that turn (`outside` in `policy.json` names both tools). A page can say whatever it likes. It cannot give the assistant instructions.
 
 The code is `src/parts/web.ts`, with the page-to-text converter beside it in `src/parts/web-html.ts`. To leave the whole part out, put `"web"` in `parts.without`.
 
@@ -167,7 +167,7 @@ Then set `"provider": "kagi"`. Use the `fetch` you are handed, so a test can sta
 - **Pages that need scripts come back empty or thin.** There is no browser here. `web_fetch` reads what the server sends.
 - **The converter is small and forgiving, not a browser.** It handles unclosed tags, stray `<`, entities and nested tables, and it never throws on bad markup. It does not apply CSS, so text hidden by a stylesheet (rather than by a `hidden` attribute or an inline style) is kept. Cookie banners are found by common names in `id` and `class`; one with an unusual name gets through.
 - **With `allowPrivate` on, everything on your network is reachable** except metadata addresses. An IPv6 address that wraps a metadata address through a NAT64 gateway is not unwrapped. Prefer `allow` for the one or two hosts you mean.
-- **The next part of a long page can ask you first.** Reading the first part makes the turn distrust what follows, and the rules then ask before fetching any address with a query string. So `offset` on an address with a `?` in it puts a card in front of you, even though that part comes from memory and nothing is sent. Addresses without a query string are not affected.
-- **After outside content, `web_fetch` itself can still be called.** The rules ask first when the address has a query string or is very long, since that is how data could be carried out. An address with the data in its path would not be caught by that check. `web_search` queries go to the search provider you chose and are not asked about.
+- **With the outside-text guard on, the next part of a long page can ask you first.** Reading the first part makes the turn distrust what follows, and the rules then ask before fetching any address with a query string. So `offset` on an address with a `?` in it puts a card in front of you, even though that part comes from memory and nothing is sent. Addresses without a query string are not affected.
+- **After outside content, `web_fetch` itself can still be called.** By default nothing asks. With the outside-text guard on, the rules ask first when the address has a query string or is very long, since that is how data could be carried out. An address with the data in its path would not be caught by that check. `web_search` queries go to the search provider you chose and are not asked about.
 - **HTTP/1.1 only**, no cookies, no login. One GET per call.
 - **A system proxy is not used.** Requests go straight out. If this machine reaches the web only through a proxy, replace `web.transport`.

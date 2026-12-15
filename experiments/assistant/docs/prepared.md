@@ -93,7 +93,7 @@ All three go through the gate like every tool.
 | Tool | What it does |
 |---|---|
 | `prepare({ key, kind, title, why, about, draft, suggestion?, change?, eventAt?, reopen?, mail?, sure? })` | Creates the item for a matter, or updates the one that exists. `kind` is `reply`, `document`, `action` or `note`. `change` is one plain sentence on what changed, and is required whenever an existing item would change. `mail` (`{ to, cc?, subject, inReplyTo?, references?, attach? }`, replies only) says where the reply goes, so "do it" can send it; the addresses and message ids are checked, and an attached file must be in the same folders as a suggested one. `sure` is only offered when your settings let some kind go without waiting. The answer says what happened in words: `created`, `updated: draft refreshed`, `kept the owner's edits; your version is waiting for them`, `reopened`, `nothing changed`, `already handled, nothing done`, `ignored: older than what is there`, `already seen, nothing done`. |
-| `prepared_withdraw({ key, reason })` | Closes an item because the matter is handled or no longer applies. In a turn that read outside content, closing an item that was not itself prepared from outside content asks you first: a stranger's mail cannot quietly remove work you asked for. |
+| `prepared_withdraw({ key, reason })` | Closes an item because the matter is handled or no longer applies. With the outside-text guard on, in a turn that read outside content, closing an item that was not itself prepared from outside content asks you first: a stranger's mail cannot quietly remove work you asked for. With the guard off (the default) it is closed, and the activity record says by which turn. |
 | `prepared_list({ status?, drafts? })` | What is prepared and how each item stands. `drafts: true` adds the texts. The text of an item that came from outside content is shown only in a turn that already distrusts what it read. |
 
 What the model is told:
@@ -193,7 +193,7 @@ It talks to the running assistant. Editing a draft is not offered in the termina
 
 For a reply with `mail`, the turn is handed the exact arguments for `send_mail`, without the text: `send_mail` takes the text you approved, word for word, from the request. A different text, a different address or a different file is refused. Each revision of an item is sent once: a second call, or the same turn run again after a crash, sends nothing and says the mail already went. See [mail.md](mail.md) for sending.
 
-Every call the turn makes goes through the gate. When the item was prepared from outside content (an email, say), the turn starts out distrusting, so the outside-text guard applies: a send asks you first unless every address is on `settings.mail.sendWithoutAsking`, and a file attached asks unless it is the one you approved. If you switched the guard off (`policy.afterOutside: "allow"`), it goes as it would from a clean turn.
+Every call the turn makes goes through the gate. Your "do it" is the yes: by default (full power, no asks) the turn sends as it would from your own message. When the item was prepared from outside content (an email, say), the turn starts out distrusting; with the outside-text guard on (`policy.afterOutside: "ask"`), a send then asks you first unless every address is on `settings.mail.sendWithoutAsking`, and a file attached asks unless it is the one you approved.
 
 For an item without `mail` (an action, a document, a reply with nowhere to send it), the turn is told to carry it out with the tools it has, and to tell you plainly what is left for you when it has none.
 
@@ -208,7 +208,7 @@ With `act: "auto"` and a kind listed in `autoKinds`, an item the assistant marks
 What still holds back an item:
 
 - An item you edited, or one with a newer version waiting for you, always waits for you.
-- An item prepared from outside content is carried out by a turn that distrusts, so the outside-text guard still asks before anything with an effect, as above. In practice: a reply to a mail goes out without you only when every address is on `settings.mail.sendWithoutAsking`.
+- With the outside-text guard on, an item prepared from outside content is carried out by a turn that distrusts, so the guard still asks before anything with an effect, as above. In practice: a reply to a mail then goes out without you only when every address is on `settings.mail.sendWithoutAsking`. With the guard off (the default), it goes.
 - `sure` is the model's judgement. The default (`act: "ask"`, `autoKinds: []`) never acts on it.
 
 ### Dismissing teaches it

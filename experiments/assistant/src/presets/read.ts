@@ -17,14 +17,14 @@ import { flatSettings, listPresets, resolvePresets, type Preset } from '../layer
 /** The rule lists of policy.json. A preset's lists are added to the rules in force. */
 export const RULE_LISTS = ['allow', 'alwaysAsk', 'deny', 'learned', 'outside'] as const
 /** The single values of policy.json. A preset's sit under policy.json. */
-export const RULE_VALUES = ['mode', 'promoteAfter', 'taintedMemory'] as const
+export const RULE_VALUES = ['mode', 'promoteAfter', 'taintedMemory', 'afterOutside'] as const
 
 export type Changes = {
   /** Every setting it sets, as a path and the value. A list is one value, because a layer replaces a list whole. */
   settings: { path: string; value: unknown }[]
   /** Every rule it adds, by list. */
   rules: { list: string; rule: string }[]
-  /** The single rule values it sets (mode, promoteAfter, taintedMemory). */
+  /** The single rule values it sets (mode, promoteAfter, taintedMemory, afterOutside). */
   policy: { path: string; value: unknown }[]
   /** Prompt files it brings, by name. */
   prompts: string[]

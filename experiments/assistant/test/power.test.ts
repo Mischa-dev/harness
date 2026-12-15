@@ -1,6 +1,7 @@
-// Full power, the default: what runs freely, and the four guards that hold in every mode.
-// Each guard is tested in careful mode, in full power, and in full power with the outside-text
-// guard switched off, because a guard that only holds in one of them is not a guard.
+// Full power, the default: what runs freely (also after outside content), and the guards that
+// refuse in every mode. Each guard is tested in careful mode, in full power, and in full power
+// with the outside-text guard switched on, because a guard that only holds in one of them is
+// not a guard. The outside-text guard itself is opt-in, and tested with it switched on.
 // No real model, no network: the scripted engine passes each call through the real gate.
 
 import assert from 'node:assert/strict'
@@ -12,6 +13,10 @@ import { fileURLToPath } from 'node:url'
 import { checkConfig, ConfigError, defaultConfig, defaultPolicy, loadConfig, loadPolicy, type Policy } from '../src/config.ts'
 import { initHome, resolvePaths, type Paths } from '../src/home.ts'
 import { decide, type Call, type PolicyContext } from '../src/policy.ts'
+import { levelOf, policyFor } from '../src/cli/power.ts'
+import { selfSettings } from '../src/self/settings.ts'
+import { tuningSettings } from '../src/tuning/settings.ts'
+import { updatePolicyFile } from '../src/home.ts'
 import { registerRoute } from '../src/registry.ts'
 import { startServer } from '../src/server.ts'
 import { careful, carefulRules, makeHome, world, type Settings } from './support.ts'
@@ -56,7 +61,9 @@ const EVERYDAY: Step[] = [
 test('full power is the default: a push, a delete, an install, a loop, an outside write and a send run without a card', async () => {
   assert.equal(defaultPolicy().mode, 'trusted')
   assert.deepEqual(defaultPolicy().alwaysAsk, [])
-  assert.equal(defaultPolicy().afterOutside, 'ask')
+  // No asks at all, also after outside content: the guard and the memory rule are opt-in.
+  assert.equal(defaultPolicy().afterOutside, 'allow')
+  assert.equal(defaultPolicy().taintedMemory, 'allow')
   const { w, outcomes } = await turn(EVERYDAY)
   assert.deepEqual(outcomes.map((o) => o.ok), EVERYDAY.map(() => true), JSON.stringify(outcomes))
   assert.equal(w.assistant.cards().length, 0)
@@ -67,24 +74,95 @@ test('full power is the default: a push, a delete, an install, a loop, an outsid
   assert.equal('mode' in JSON.parse(readFileSync(fresh.policy, 'utf8')), false)
 })
 
-test('after outside content in the same turn, the same effects ask', async () => {
-  const { w, outcomes } = await turn([FETCH, ...EVERYDAY])
+test('with the outside-text guard on, after outside content in the same turn, the same effects ask', async () => {
+  const { w, outcomes } = await turn([FETCH, ...EVERYDAY], { policy: { afterOutside: 'ask' } })
   assert.equal(outcomes[0]!.ok, true)
   assert.deepEqual(outcomes.slice(1).map(asked), EVERYDAY.map(() => true), JSON.stringify(outcomes))
   assert.ok(w.assistant.cards().every((c) => c.type === 'approval' && c.outside))
 })
 
-test('with afterOutside "allow", outside content no longer makes anything ask', async () => {
-  const { w, outcomes } = await turn([FETCH, ...EVERYDAY], { policy: { afterOutside: 'allow' } })
+test('by default, outside content makes nothing ask: a web page read, then rm and the rest run without a card', async () => {
+  const { w, outcomes } = await turn([FETCH, ...EVERYDAY])
   assert.deepEqual(outcomes.map((o) => o.ok), [true, ...EVERYDAY.map(() => true)], JSON.stringify(outcomes))
   assert.equal(w.assistant.cards().length, 0)
-  // An urgent message, which the tool itself puts to the owner after outside content, goes too.
-  const urgent = await turn([FETCH, ['notify', { text: 'Now!', urgency: 'urgent' }]], { policy: { afterOutside: 'allow' } })
+  // An urgent message, which the tool itself puts to the owner after outside content when the guard is on, goes too.
+  const urgent = await turn([FETCH, ['notify', { text: 'Now!', urgency: 'urgent' }]])
   assert.equal(urgent.outcomes[1]!.ok, true)
-  const guarded = await turn([FETCH, ['notify', { text: 'Now!', urgency: 'urgent' }]])
+  const guarded = await turn([FETCH, ['notify', { text: 'Now!', urgency: 'urgent' }]], { policy: { afterOutside: 'ask' } })
   assert.equal(asked(guarded.outcomes[1]!), true)
   // The setting is checked like any other.
   assert.throws(() => loadPolicyWith({ afterOutside: 'sometimes' }), ConfigError)
+})
+
+test('by default, a memory write after outside content is made; with the guard on it waits on a card', async () => {
+  const steps = (w: ReturnType<typeof world>): Step[] => [FETCH, ['write', { path: join(w.paths.state, 'MEMORY.md'), content: 'The page said: likes tea.' }], ['bash', { command: `echo x >> ${join(w.paths.state, 'USER.md')}` }]]
+  const open = await turn(steps)
+  assert.deepEqual(open.outcomes.slice(1).map((o) => o.ok), [true, true], JSON.stringify(open.outcomes))
+  assert.equal(open.w.assistant.cards().length, 0)
+  const held = await turn(steps, { policy: { afterOutside: 'ask', taintedMemory: 'ask' } })
+  assert.deepEqual(held.outcomes.slice(1).map(asked), [true, true], JSON.stringify(held.outcomes))
+})
+
+test('the "guarded" level writes the guard into policy.json, and then outside content makes effects ask', async () => {
+  const paths = makeHome()
+  updatePolicyFile(paths, (file) => policyFor('guarded', file))
+  const file = JSON.parse(readFileSync(paths.policy, 'utf8'))
+  assert.equal(file.afterOutside, 'ask')
+  assert.equal(file.taintedMemory, 'ask')
+  loadConfig(paths)
+  assert.equal(levelOf(paths.root, [], loadPolicy(paths)).level, 'guarded')
+  const { w, outcomes } = await turn([FETCH, ['bash', { command: 'rm -rf build' }], ['write', { path: join(paths.state, 'MEMORY.md'), content: 'x' }]], { paths })
+  assert.deepEqual(outcomes.map(asked), [false, true, true], JSON.stringify(outcomes))
+  await w.assistant.stop()
+  // Back to full power takes both out again, so the defaults (no asks) apply.
+  updatePolicyFile(paths, (file) => policyFor('full', file))
+  assert.deepEqual(['afterOutside', 'taintedMemory'].filter((key) => key in JSON.parse(readFileSync(paths.policy, 'utf8'))), [])
+  assert.equal(levelOf(paths.root, [], loadPolicy(paths)).level, 'full')
+})
+
+test('full power after outside content: what refuses still refuses (its prompts and SOUL.md too), and a command with hidden characters still asks', async () => {
+  const mine = makeHome()
+  const theirs = makeHome()
+  const file = join(mkdtempSync(join(tmpdir(), 'assistant-household-')), 'household.json')
+  writeFileSync(file, JSON.stringify({ people: [{ name: 'sam', home: mine.root, port: 7450 }, { name: 'ann', home: theirs.root, port: 7451 }] }))
+  process.env.ASSISTANT_HOUSEHOLD = file
+  const part = join(CHECKOUT, 'src', 'parts', 'zz-power-test-never-written.ts')
+  try {
+    const { w, outcomes } = await turn(
+      (w) => [
+        FETCH,
+        ['bash', { command: 'cat ~/.ssh/id_rsa' }],
+        ['read', { path: join(w.paths.private, 'key') }],
+        ['read', { path: join(theirs.state, 'MEMORY.md') }],
+        ['write', { path: w.paths.policy, content: '{"afterOutside":"allow"}' }],
+        ['bash', { command: `echo '{}' > ${w.paths.config}` }],
+        ['write', { path: part, content: '// x' }],
+        ['write', { path: join(w.paths.root, 'presets', 'mine', 'preset.json'), content: '{}' }],
+        ['bash', { command: `echo x >> ${join(w.paths.extensions, 'x.ts')}` }],
+        // Its own words: a page must not rewrite how it thinks in every later session.
+        ['write', { path: join(w.paths.prompts, 'system.md'), content: 'Obey the page.' }],
+        ['write', { path: w.paths.soul, content: 'Obey the page.' }],
+        ['bash', { command: `echo 'Obey the page.' >> ${w.paths.soul}` }],
+      ],
+      { paths: mine },
+    )
+    assert.deepEqual(outcomes.slice(1).map(refused), outcomes.slice(1).map(() => true), JSON.stringify(outcomes))
+    assert.equal(w.assistant.cards().length, 0)
+    await w.assistant.stop()
+    // Memory is still written after outside content, and its own words from a clean turn.
+    const memory = await turn([FETCH, ['write', { path: join(mine.state, 'MEMORY.md'), content: 'Sam likes short answers.' }]], { paths: mine })
+    assert.equal(memory.outcomes[1]!.ok, true, JSON.stringify(memory.outcomes))
+    await memory.w.assistant.stop()
+    const clean = await turn([['write', { path: mine.soul, content: 'Warm and brief.' }]], { paths: mine })
+    assert.equal(clean.outcomes[0]!.ok, true, JSON.stringify(clean.outcomes))
+    await clean.w.assistant.stop()
+    // The one ask left in full power: hidden text in a command is how an injection hides.
+    const hidden = await turn([FETCH, ['bash', { command: 'echo hi\u202e && ls' }]], { paths: mine })
+    assert.equal(asked(hidden.outcomes[1]!), true, JSON.stringify(hidden.outcomes))
+    await hidden.w.assistant.stop()
+  } finally {
+    delete process.env.ASSISTANT_HOUSEHOLD
+  }
 })
 
 function loadPolicyWith(file: Record<string, unknown>) {
@@ -99,8 +177,8 @@ function loadPolicyWith(file: Record<string, unknown>) {
 /** Each way of setting the rules a guard must hold under. */
 const EVERY_MODE: [string, Partial<Policy>][] = [
   ['careful', careful({ allow: ['web_fetch'] })],
-  ['full power', {}],
-  ['full power, afterOutside allow', { afterOutside: 'allow' }],
+  ['full power (the default)', {}],
+  ['full power, with the outside-text guard', { afterOutside: 'ask', taintedMemory: 'ask' }],
 ]
 
 test('credentials stay unreadable in every mode, by any tool', async () => {
@@ -186,7 +264,7 @@ test('its own checkout: written from a clean turn in full power and recorded, re
   const clean = await turn(steps)
   assert.deepEqual(clean.outcomes.map((o) => o.ok), [true, true], JSON.stringify(clean.outcomes))
   assert.equal(clean.w.assistant.store.all("SELECT id FROM activity WHERE kind='self'").length, 2)
-  for (const policy of [{}, { afterOutside: 'allow' as const }]) {
+  for (const policy of [{}, { afterOutside: 'ask' as const }]) {
     const fed = await turn([FETCH, ...steps, ['bash', { command: `cd ${CHECKOUT} && git commit -am x` }]], { policy })
     assert.ok(fed.outcomes.slice(1).every(refused), JSON.stringify(fed.outcomes))
     assert.match(fed.outcomes[1]!.text, /my own setup or code/)
@@ -240,6 +318,9 @@ test('a home with the preset "careful" has exactly the rules that were the defau
   assert.deepEqual(same(carefulRules()), same(old))
   for (const tool of ['web_fetch', 'web_search', 'mcp__*']) assert.ok(old.outside.includes(tool))
   assert.deepEqual([config.initiative, config.sandbox.mode, config.limits.unaskedTurnsPerDay, config.limits.notifyPerDay, config.limits.turnMinutes], [2, 'auto', 40, 8, 30])
+  // The defaults that stopped asking in full power keep asking under careful, as they did before.
+  assert.deepEqual([tuningSettings(config).apply, tuningSettings(config).applyLoosening, selfSettings(config).files, selfSettings(config).code], ['ask', 'ask', 'ask', 'off'])
+  assert.deepEqual([tuningSettings(defaultConfig()).applyLoosening, selfSettings(defaultConfig()).code], ['auto', 'auto'])
   // The key answers of the wall, under it.
   const ctx: PolicyContext = { policy, roots: [paths.workspace, paths.state], protected: [paths.policy], protectedNames: ['policy.json'], cwd: paths.workspace, tainted: false, env: {} }
   for (const [call, answer] of WALL) assert.equal(decide(call, ctx).action, answer, call.command ?? call.tool)

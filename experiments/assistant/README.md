@@ -2,7 +2,7 @@
 
 A personal assistant that runs all day on your own machine and does real work there, the way you would yourself. **Out of the box it acts without asking:** it runs commands, reads and writes your files, uses the network, commits and pushes with git, installs packages, starts and stops services, sends messages and email from your accounts, drives coding agents and a browser, and changes its own prompts and setup. Its point is initiative: it remembers, follows up on what it promised, watches the things you name, prepares work before you ask, and brings you ideas. One assistant serves one person: everything that is yours lives in one home folder, and a second person gets a home and an assistant of their own.
 
-**One guard stays on: the outside-text guard.** After a turn reads text someone else wrote (an email, a web page, a webhook, another person's request, a forwarded message), anything with an effect beyond its own folders asks you first, for the rest of that turn. That is the one way a stranger could steer your machine. Three more things hold and cost it no power: it uses your keys and passwords without ever seeing them, it cannot read another person's home, and it cannot change its own rules after reading outside text. Everything it does is in the activity log (`node main.ts logs`), and changes it makes to files are kept so they can be undone. [docs/security.md](docs/security.md) argues each of these.
+**No approval cards by default, also after it reads other people's text.** That is the trade-off you should know: anyone who can put text in front of it (an email to you, a web page it reads, a webhook) could try to steer what it does, and only the model's judgement stands in the way. Four things hold anyway and cost it no power, because they refuse rather than ask: it uses your keys and passwords without ever seeing them, it cannot read another person's home, it never writes its own rules, and it cannot change its own setup after reading outside text. Everything it does is in the activity log (`node main.ts logs`) and in "What it did" on the dashboard, and changes it makes to files are kept so they can be undone. To have it ask after reading someone else's text, switch on the outside-text guard: `node main.ts rules guard on`. [docs/security.md](docs/security.md) argues each of these.
 
 **Want it to ask first?** The first question of `node main.ts setup` is how much it should do by itself: choose careful, and it asks before every command with an effect, every write outside its folders, every message it sends. Or at any time:
 
@@ -40,13 +40,13 @@ cd experiments/assistant
 npm install
 ```
 
-**2. Make your assistant.** This asks a few questions (how much it may do by itself, what kind of assistant you want, its name, yours, your timezone, the model, quiet hours, how much it may do unasked) and makes the home folder, `~/.assistant`. Enter keeps what is shown in brackets.
+**2. Make your assistant.** This asks ten short questions, most important first: who you two are, the model, what kind of assistant you want, how much it does by itself, what it may do alone (each kind of action: do it, ask me first, or never), how much it starts on its own, quiet hours, spending, where it reaches you, and anything to watch. Each comes preselected; Enter keeps what is shown in brackets. Then it shows everything in plain words and saves nothing until you say yes. It makes the home folder, `~/.assistant`.
 
 ```sh
 node main.ts setup
 ```
 
-To answer nothing and take the defaults (full power, with the guard): `node main.ts setup --yes --name Nyx --owner Sam`. To start from a character: add `--preset <name>`. To have it ask first: add `--power careful`.
+To answer nothing and take the defaults (full power, nothing asks): `node main.ts setup --yes --name Nyx --owner Sam`. To start from a character: add `--preset <name>`. To have it ask first: add `--power careful`, or only for some kinds of action: `--ask send,pay --never delete`. You can also skip this step: the dashboard asks the same questions the first time you open it (Welcome), and both can be run again at any time ([docs/onboarding.md](docs/onboarding.md)).
 
 **3. Give it a model.** One of these two. You do this yourself: nothing in this folder can sign in for you.
 
@@ -94,7 +94,7 @@ To keep it running in the background, started with the machine: `node main.ts se
 
 ## A short tour
 
-**It acts, and shows you what it did.** Every tool call still passes a wall of rules in code before it runs, but by default the wall lets ordinary work through: commands, files, the network, your accounts. It refuses to read credentials or touch its own rules, and after outside text it asks. Asking is replaced by being able to look back: `node main.ts logs` lists everything it did, and file changes can be undone. Make one thing ask every time, or see what a call would do, without running anything:
+**It acts, and shows you what it did.** Every tool call still passes a wall of rules in code before it runs, but by default the wall lets ordinary work through: commands, files, the network, your accounts. It refuses to read credentials or touch its own rules, and after outside text it may not change its own setup; with the outside-text guard on, it also asks before anything with an effect. Asking is replaced by being able to look back: `node main.ts logs` lists everything it did, and file changes can be undone. Make one thing ask every time, or see what a call would do, without running anything:
 
 ```sh
 node main.ts rules test bash "git push"
@@ -120,7 +120,7 @@ node main.ts prompt --routine morning
 
 That is a piece of `config.json` in your home. `node main.ts config set initiative 3` writes the same thing, and checks it first.
 
-**It notices things.** A source is something it watches so you do not have to: a web page, a feed, a file, a mailbox, the output of a program. A webhook lets a service outside tell it something. Text from outside is never trusted to give instructions: after reading any, the turn asks before every action with an effect beyond its own folders.
+**It notices things.** A source is something it watches so you do not have to: a web page, a feed, a file, a mailbox, the output of a program. A webhook lets a service outside tell it something. Text from outside is never trusted to give instructions: the model is told it is information, the turn is marked, and with the outside-text guard on it asks before every action with an effect beyond its own folders.
 
 **It prepares, and carries out.** When something comes in that you will have to deal with, it can get a draft or the right document ready and keep it under "Ready for you", quietly, until you say "do it". For the kinds you allow, it carries out what it is sure of at once and tells you after.
 
@@ -141,7 +141,7 @@ That is a piece of `config.json` in your home. `node main.ts config set initiati
 This is version 0.5.0, and it is honest to call it untried:
 
 - **No run with a real model yet.** Everything here was built and tested with a scripted stand-in for the model. The loop, the rules, the queue, the presets and modes, and the dashboard are exercised by more than 700 tests; how well a real model behaves inside them is not known. That a preset changes the settings, rules and words is tested; how differently a real model then behaves is not. The exam ([docs/exam.md](docs/exam.md)) is how to find out, and it has not been run against a model either.
-- **Full power has not met a real model.** That the rules let ordinary work through, refuse credentials and ask after outside text is tested call by call. What a real model then does with that freedom on your machine is not known. Until you have watched it for a while, read `node main.ts logs` at the end of the day, or start with `--power careful` and take it away later.
+- **Full power has not met a real model.** That the rules let ordinary work through, refuse credentials and, with the guard on, ask after outside text is tested call by call. What a real model then does with that freedom on your machine, including with a planted instruction in a mail it reads, is not known. Until you have watched it for a while, read `node main.ts logs` at the end of the day, or start with `--power careful` and take it away later.
 - **The sandbox has never run.** The code that wraps shell commands in an operating-system sandbox is written and its command lines are tested, but no machine it was built on could run one.
 - **Live services are untested.** Telegram, the other channels, mail, web search providers and voice transcription are tested against recorded or made-up answers, never against the real service.
 - **The background service files** for systemd and launchd are generated and checked as text. They were not installed on a real machine.
@@ -159,7 +159,7 @@ Expect rough edges at each of these the first time. `node main.ts doctor` and th
 | [docs/personalising.md](docs/personalising.md) | Making it yours: how much it may do, presets, modes, style, words, proposals |
 | [docs/map.md](docs/map.md) | Where to change what |
 | [docs/configuration.md](docs/configuration.md) | Every setting |
-| [docs/security.md](docs/security.md) | Full power and the one guard, the rules, secrets, the sandbox, redaction |
+| [docs/security.md](docs/security.md) | Full power, the guards that refuse, the outside-text guard you can switch on, the rules, secrets, the sandbox, redaction |
 | [docs/architecture.md](docs/architecture.md) | How it works inside |
 | [docs/extending.md](docs/extending.md) | Adding a tool, a channel, a command or a part of your own |
 | [docs/glossary.md](docs/glossary.md) | The words used here |

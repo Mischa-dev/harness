@@ -10,9 +10,9 @@
 // To change how long things wait, see `limits` in the settings. To change what asks, see
 // src/policy.ts; a tool can also bring its own reason to ask (ToolSpec.outsideAsks).
 //
-// The outside-text guard is honoured here and nowhere else: policy.afterOutside "ask" (the
-// default) keeps every ask that reading outside content brings; "allow" lets through whatever a
-// clean turn would be let through. A refusal is never lifted by it.
+// The outside-text guard is honoured here and nowhere else: policy.afterOutside "allow" (the
+// default) lets through whatever a clean turn would be let through; "ask" keeps every ask that
+// reading outside content brings, a tool's own outsideAsks included. A refusal is never lifted.
 
 import { EventEmitter } from 'node:events'
 import type { Policy } from './config.ts'

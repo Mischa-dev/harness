@@ -50,8 +50,8 @@ The first question is how much it should do by itself. Each answer has a line th
 
 | Answer | What it writes |
 |---|---|
-| `full`: full power, the default. It acts without asking; after a turn reads someone else's text, effects beyond its folders ask. | Nothing. `careful` and `locked-down` are taken out of `presets`, and `policy.json` says nothing about the rules mode or the guard. |
-| `no-guard`: the same, also after reading other people's text. | `"afterOutside": "allow"` in `policy.json`. |
+| `full`: full power, the default. No approval cards at all, also after it reads someone else's text, so that text could steer it; undo and "What it did" show and reverse what it did. | Nothing. `careful` and `locked-down` are taken out of `presets`, and `policy.json` says nothing about the rules mode or the guard. |
+| `guarded` (also `guard`, `with-guard`): the same, but after reading someone else's text, effects beyond its folders and writes to its memory ask. | `"afterOutside": "ask"` and `"taintedMemory": "ask"` in `policy.json`. |
 | `careful`: asks before every command with an effect, every write outside its folders, every message it sends. | The preset `careful`, first in `presets`, under your character. |
 | `locked-down`: careful, with no network and approvals that expire within the hour. | The preset `locked-down`, first in `presets`. |
 
@@ -119,7 +119,7 @@ ok      Node 22.19.0
 ok      Settings: Nyx for Sam, timezone Europe/Amsterdam, initiative 3
 ok      Presets: chief-of-staff, then everyday-modes. Your own settings, prompts and rules lie over them.
 ok      Modes: focus, holiday, night. Switch one on for a while: assistant mode focus 2h
-ok      Power: full. It acts without asking, except after reading someone else's text (the outside-text guard). To have it ask first: assistant preset add careful
+ok      Power: full. It acts without asking, also after reading someone else's text; the dashboard's "What it did" shows what it did, with undo. To have it ask after such text: assistant rules guard on. To have it ask before every effect: assistant preset add careful
 ok      Rules: "trusted" mode, 0 allowed, 0 always ask, 0 refused
 problem Profile "main" (used by the chat lane, the background lane and the worker lane): openai/gpt-5 cannot be used yet, because there is no login or API key for openai.
 ok      Extensions: none in /home/sam/.assistant/extensions
@@ -133,7 +133,7 @@ A warning means it runs, but probably not the way you want: no model is chosen (
 
 What it looks at: the Node version, the presets and modes, the settings, how much it may do by itself and the rules, every model profile (does the engine exist, does it know the model, is there a login or key for it), keys the settings name that are not stored, channels, prompt files you changed, the sentences in `words.json`, and your extensions.
 
-The power line says which level is in force (full, full without the guard, careful, locked down) and where it comes from: the default, a preset by name, or `policy.json`. It is never a warning by itself. The one warning about power is the combination where a stranger's text could steer the assistant: the outside-text guard off, and a mailbox, a watched web page or feed, or a webhook that is not marked `trusted` bringing other people's text in. Its next step is `assistant rules guard on`.
+The power line says which level is in force (full, full with the outside-text guard, careful, locked down) and where it comes from: the default, a preset by name, or `policy.json`. It is never a warning. When the guard is off (the default) and a mailbox, a watched web page or feed, or a webhook that is not marked `trusted` brings other people's text in, one more `ok` line says so: anyone who can write there could steer what it does without a card, and `assistant rules guard on` makes it ask after such text. It is information, not a warning, because full power without asks is a choice you made, and a warning on every run would only teach you to skip the list.
 
 The presets and modes are looked at first, because a missing one stops the settings from loading at all. Each of these has its own line and one next step:
 
@@ -340,8 +340,8 @@ assistant rules deny "mcp__mail__delete*"
 assistant rules remove "Bash(git commit)"
 assistant rules mode careful                            # the rules mode alone; "preset add careful" brings its rules too
 assistant rules guard                                   # is the outside-text guard on?
-assistant rules guard off                               # afterOutside "allow": outside text no longer makes anything ask
-assistant rules guard on
+assistant rules guard on                                # afterOutside and taintedMemory "ask": after outside text, effects and memory writes ask
+assistant rules guard off                               # back to the default: outside text makes nothing ask
 assistant rules edit                                    # open policy.json in $EDITOR, checked on save
 ```
 

@@ -110,9 +110,13 @@ test('setup makes a home from flags alone and writes only what differs from the 
     quietHours: ['22:30', '07:30'],
     initiative: 4,
     limits: { dailyCost: 5 },
+    // The home went through the onboarding, so the dashboard does not open Welcome by itself.
+    settings: { onboarding: { completed: 1 } },
   })
   // Full power is the default, and setup says so; nothing about it is written.
-  assert.match(first.stdout, /Power: full power, with the outside-text guard on\.\nThe settings and rules files pass their check\.\n/)
+  assert.match(first.stdout, /Power: full power\.\nThe settings and rules files pass their check\.\n/)
+  // The review comes before anything is saved, with what differs from a new assistant marked.
+  assert.match(first.stdout, /Here is everything, before anything is saved\n\* You two +Nyx calls you Sam, in Europe\/Amsterdam\.\n[\s\S]*\* Initiative +Initiative 4: acts on its own judgement\.\n[\s\S]*\* differs from a new assistant/)
   assert.deepEqual(JSON.parse(readFileSync(paths.policy, 'utf8')), { $schema: './policy.schema.json', allow: [], learned: [] })
   // It ends by saying how to start it and where the dashboard is. Every hint keeps this home.
   assert.match(first.stdout, /\nStart Nyx:\n {2}node main\.ts start --home /)
@@ -159,11 +163,13 @@ test('setup asks, keeps what is not answered, lists models, and never takes or r
   const paths = freshPaths()
   initHome(paths, { name: 'Old', owner: 'Sam', initiative: 3 })
   const models = fakeModels
-  // The power (kept), the kind of assistant (kept: the plain one), name, owner (kept), timezone (kept), chat model by number, background by part of a name,
-  // Telegram yes, the variable's name, the chat id, quiet hours (kept), initiative, both cost caps (kept).
+  // The steps in order, Enter keeping what is shown: name, owner (kept), timezone (kept); the chat model by number,
+  // background by part of a name; the character (kept: the plain one); the power (kept); the table (kept); initiative;
+  // quiet hours on (kept), from, until, messages a day (kept); both cost caps (kept); Telegram yes, the variable's name,
+  // the chat id; the morning brief (kept), its time (kept); feeds (none). The input then ends: the review is accepted.
   // A preset of the home's own makes sure the kind is asked, whatever is built in.
   makePreset(paths.root, 'calm', CALM)
-  const answers = ['', '', 'Nova', '', '', '1', 'mini', 'y', 'BOT_TOKEN', '4242', '', '4', '', '']
+  const answers = ['Nova', '', '', '1', 'mini', '', '', '', '4', '', '', '', '', '', '', 'y', 'BOT_TOKEN', '4242', '', '', '']
   const recorded = recordIo({ input: answers })
   await withIo(recorded, () => runSetup(paths, ['--engine', 'pi'], { models }))
   const file = fileOf(paths)
@@ -174,18 +180,22 @@ test('setup asks, keeps what is not answered, lists models, and never takes or r
   assert.deepEqual(file.lanes, { background: { profile: 'background' } })
   assert.deepEqual(file.channels, { telegram: { kind: 'telegram', tokenEnv: 'BOT_TOKEN', chatId: '4242' } })
   assert.equal('limits' in file, false)
-  assert.match(recorded.stdout, /What should the assistant be called\? \[Old\]/)
+  assert.match(recorded.stdout, /Its name \[Old\]/)
   assert.match(recorded.stdout, /Initiative \[3\]/)
-  assert.match(recorded.stdout, /2 {2}Also proposes work, and waits for your yes\./)
-  // How much it may do comes first, each level with its line, and Enter keeps full power.
-  assert.match(recorded.stdout, /^[\s\S]*How much should it do by itself\?\n {2}1 {2}Full power \(the default\)\. It runs commands[\s\S]*\n {2}4 {2}Locked down\.[\s\S]*Power \(a number or a name\) \[full\]: [\s\S]*What kind of assistant/)
+  assert.match(recorded.stdout, /2 {2}Proposes, then waits\. It looks for work worth doing and proposes it\./)
+  // The steps come in the order of src/onboarding/steps.ts, each with its number, its question and why.
+  assert.match(recorded.stdout, /1\/10 {2}Who are you two\?[\s\S]*2\/10 {2}Which model does it think with\?[\s\S]*3\/10 {2}What kind of assistant do you want\?[\s\S]*4\/10 {2}How much should it do by itself\?\nThis decides more than any other answer\./)
+  // Each level with its line, and Enter keeps full power.
+  assert.match(recorded.stdout, /\n {2}1 {2}Full power \(the default\)\. It runs commands[\s\S]*\n {2}4 {2}Locked down\.[\s\S]*Power \(a number or a name\) \[full\]: [\s\S]*What may it do alone\?/)
+  // The table of kinds of action, each with what it does now.
+  assert.match(recorded.stdout, / 5 {2}Send email and messages as you +does it\n/)
   assert.equal('presets' in fileOf(paths), false)
-  assert.match(recorded.stdout, /Set: name, profiles\.main\.model, .*initiative\./)
+  assert.match(recorded.stdout, /Set: name, initiative, profiles\.main\.model, .*channels\.telegram\.chatId\./)
   assert.match(recorded.stdout, /keys set BOT_TOKEN/)
 
   // Something that is not a variable name may be the token itself: refused, and not printed back.
   const token = '123456:AAH-secret-token-value'
-  const leaked = recordIo({ input: ['', '', '', '', '', '', '', 'y', token] })
+  const leaked = recordIo({ input: [...Array(15).fill(''), '', token] })
   await assert.rejects(withIo(leaked, () => runSetup(paths, ['--engine', 'pi'], { models })), /Do not type the token itself/)
   assert.equal((leaked.stdout + leaked.stderr).includes(token), false)
   assert.equal(readFileSync(paths.config, 'utf8').includes(token), false)
@@ -195,8 +205,36 @@ test('setup asks, keeps what is not answered, lists models, and never takes or r
   const none = recordIo({ input: ['', '', '', '', ''] })
   await withIo(none, () => runSetup(freshPaths(), ['--engine', 'pi'], { models: async () => ({ usable: [], known: KNOWN }) }))
   assert.match(none.stdout, /ChatGPT\/Codex login/)
-  assert.match(none.stdout, /An API key in an environment variable/)
+  assert.match(none.stdout, /an API key in an environment variable/)
   assert.match(none.stdout, /The settings and rules files pass their check\./)
+})
+
+test('setup tightens kinds of action by flag or at the table, and writes nothing when the review is declined', async () => {
+  const paths = freshPaths()
+  const flagged = await setup(paths, ['--yes', '--ask', 'send,push', '--never', 'pay'])
+  assert.equal(flagged.code, 0, flagged.stderr)
+  const rules = policyOf(paths) as unknown as Record<string, string[]>
+  assert.ok(rules.alwaysAsk!.includes('send_mail') && rules.alwaysAsk!.includes('Bash(git push)'))
+  assert.ok(rules.deny!.includes('mcp__*__pay*'))
+  assert.match(flagged.stdout, /\* Alone +Run commands and change files on this machine: does it\.\n[\s\S]*Send email and messages as you: asks you first \(changed\)\.\n[\s\S]*Spend money or pay: never \(changed\)\./)
+  const bad = await setup(paths, ['--yes', '--never', 'outside'])
+  assert.equal(bad.code, 2)
+  assert.match(bad.stderr, /"outside" cannot be set to "never"/)
+  assert.match((await setup(paths, ['--yes', '--ask', 'nosuch'])).stderr, /--ask takes kinds of action: commands, delete, push/)
+
+  // At the table: kind 6 (pay) back to "do it". Then "n" at the review: nothing is written. (Name, owner, timezone,
+  // two models, the character, the power; the table and the pick; eleven more kept; the review.)
+  const before = { config: readFileSync(paths.config, 'utf8'), policy: readFileSync(paths.policy, 'utf8') }
+  const declined = recordIo({ input: ['', '', '', '', '', '', '', '6', 'd', ...Array(11).fill(''), 'n'] })
+  await withIo(declined, () => runSetup(paths, ['--engine', 'pi'], { models: fakeModels }))
+  assert.match(declined.stdout, /Spend money or pay: does it\./)
+  assert.match(declined.stdout, /Nothing was changed\. Run setup again whenever you like\./)
+  assert.deepEqual({ config: readFileSync(paths.config, 'utf8'), policy: readFileSync(paths.policy, 'utf8') }, before)
+  // The same, accepted: the deny rules onboarding wrote are gone, the others stay.
+  const accepted = recordIo({ input: ['', '', '', '', '', '', '', '6', 'd', ...Array(11).fill(''), 'y'] })
+  await withIo(accepted, () => runSetup(paths, ['--engine', 'pi'], { models: fakeModels }))
+  assert.equal('deny' in policyOf(paths), false)
+  assert.ok((policyOf(paths) as unknown as Record<string, string[]>).alwaysAsk!.includes('send_mail'))
 })
 
 // --- config ---------------------------------------------------------------------------------------
@@ -687,40 +725,45 @@ test('doctor says ok, warning or problem per line, ends with one next step, and 
   assert.match(stopped.stdout, /problem Settings: .*does not pass its check:\n.*dailyCots.*Did you mean limits\.dailyCost\?/s)
 })
 
-test('doctor reports the power level, and warns only when the guard is off and other people\'s text comes in', async () => {
+test('doctor reports the power level, and says without a warning when the guard is off and other people\'s text comes in', async () => {
   const paths = makeHome()
   writeFileSync(paths.policy, JSON.stringify({ allow: [], learned: [] }))
   const look = async () => (await examine(paths, { models: fakeModels, running: async () => false })).findings
   const power = (found: { text: string }[]) => found.find((f) => f.text.startsWith('Power: '))!
   let found = await look()
-  assert.match(power(found).text, /^Power: full\. It acts without asking, except after reading someone else's text \(the outside-text guard\)\. To have it ask first: node main\.ts preset add careful/)
+  assert.match(power(found).text, /^Power: full\. It acts without asking, also after reading someone else's text; .*To have it ask after such text: node main\.ts rules guard on.*\. To have it ask before every effect: node main\.ts preset add careful/)
+  assert.ok(!found.some((f) => f.level === 'warning' && /guard|other people/.test(f.text)), JSON.stringify(found))
 
-  // The guard off on its own is a choice, said as it is, not a warning.
-  writeFileSync(paths.policy, JSON.stringify({ allow: [], learned: [], afterOutside: 'allow' }))
-  found = await look()
-  assert.match(power(found).text, /^Power: full, and the outside-text guard is off/)
-  assert.ok(!found.some((f) => f.level === 'warning' && /outside-text guard/.test(f.text)))
-
-  // A mailbox, a watched page or a webhook with the guard off: that is how a stranger could steer it.
+  // A mailbox, a watched page or a webhook with the guard off (the default): said once, plainly, as information, with the way to switch the guard on.
   writeFileSync(paths.config, JSON.stringify({ ...fileOf(paths), sources: { inbox: { kind: 'imap', everyMinutes: 5, options: { host: 'imap.example.com', user: 'sam', passwordEnv: 'MAIL_PASSWORD' } }, notes: { kind: 'file', everyMinutes: 5, path: join(paths.workspace, 'notes.md') } } }))
   found = await look()
-  const warned = found.find((f) => f.level === 'warning' && /outside-text guard is off/.test(f.text))
-  assert.ok(warned, JSON.stringify(found))
-  assert.match(warned!.text, /the mailbox "inbox" brings other people's text in/)
-  assert.doesNotMatch(warned!.text, /notes/)
-  assert.match(warned!.fix!, /rules guard on/)
+  const said = found.find((f) => /outside-text guard is off/.test(f.text))
+  assert.ok(said, JSON.stringify(found))
+  assert.equal(said!.level, 'ok', 'full power without asks is the owner\'s choice: no warning on every run')
+  assert.match(said!.text, /through the mailbox "inbox"/)
+  assert.doesNotMatch(said!.text, /notes/)
+  assert.match(said!.text, /rules guard on/)
+  assert.ok(!found.some((f) => f.level === 'warning' && /guard|other people/.test(f.text)), JSON.stringify(found))
 
-  // With the guard back on the same sources are fine.
+  // With the guard on, the same sources need no line, and the power line says the guard is on.
   const on = await run(paths, ['rules', 'guard', 'on'])
   assert.equal(on.code, 0, on.stderr)
-  assert.equal('afterOutside' in JSON.parse(readFileSync(paths.policy, 'utf8')), false)
+  const file = JSON.parse(readFileSync(paths.policy, 'utf8'))
+  assert.deepEqual([file.afterOutside, file.taintedMemory], ['ask', 'ask'])
   found = await look()
   assert.ok(!found.some((f) => /outside-text guard is off/.test(f.text)))
+  assert.match(power(found).text, /^Power: full, with the outside-text guard on, from policy\.json/)
+  // And off again: the file says nothing about it, so the default applies.
+  assert.equal((await run(paths, ['rules', 'guard', 'off'])).code, 0)
+  assert.deepEqual(['afterOutside', 'taintedMemory'].filter((key) => key in JSON.parse(readFileSync(paths.policy, 'utf8'))), [])
 
   // Careful, from a preset, names the preset.
   writeFileSync(paths.config, JSON.stringify({ ...fileOf(paths), sources: {}, presets: ['family'] }))
   found = await look()
   assert.match(power(found).text, /^Power: careful, from the preset "family"\. It asks before every action with an effect/)
+  // "rules guard off" lies over a preset that puts the guard on.
+  assert.equal((await run(paths, ['rules', 'guard', 'off'])).code, 0)
+  assert.equal(JSON.parse(readFileSync(paths.policy, 'utf8')).afterOutside, 'allow')
 })
 
 test('doctor loads the home\'s extensions without registering anything, and says where a broken one fails', async () => {
@@ -979,11 +1022,11 @@ test('models groups by provider, filters, and marks what the lanes use', async (
   assert.equal((await run(paths, ['models', '--engine', 'nosuch'])).code, 2)
 })
 
-test('version says 0.5.0, and map finds where to change a thing', async () => {
+test('version says 0.6.0, and map finds where to change a thing', async () => {
   const paths = makeHome()
-  assert.match((await run(paths, ['version'])).stdout, /^Assistant +0\.5\.0\n/)
-  assert.equal((JSON.parse(readFileSync(join(checkout, 'package.json'), 'utf8')) as { version: string }).version, '0.5.0')
-  assert.equal((JSON.parse(readFileSync(join(checkout, 'share', 'agentos', 'harness.json'), 'utf8')) as { version: string }).version, '0.5.0')
+  assert.match((await run(paths, ['version'])).stdout, /^Assistant +0\.6\.0\n/)
+  assert.equal((JSON.parse(readFileSync(join(checkout, 'package.json'), 'utf8')) as { version: string }).version, '0.6.0')
+  assert.equal((JSON.parse(readFileSync(join(checkout, 'share', 'agentos', 'harness.json'), 'utf8')) as { version: string }).version, '0.6.0')
   const found = await run(paths, ['map', 'quiet', 'hours'])
   assert.equal(found.code, 0, found.stderr)
   assert.match(found.stdout, /quietHours/)
@@ -1037,7 +1080,7 @@ test('setup --preset builds the home from a preset, checks it first, and keeps a
   assert.equal('presets' in fileOf(paths), false)
 })
 
-test('setup --power writes careful and locked down as presets, the guard as one rule value, and full power as nothing', async () => {
+test('setup --power writes careful and locked down as presets, the guard as rule values, and full power as nothing', async () => {
   const paths = freshPaths()
   const policy = () => JSON.parse(readFileSync(paths.policy, 'utf8'))
   let r = await setup(paths, ['--yes', '--power', 'careful', '--preset', 'coach'])
@@ -1046,16 +1089,18 @@ test('setup --power writes careful and locked down as presets, the guard as one 
   assert.deepEqual(fileOf(paths).presets, ['careful', 'coach'])
   assert.match(r.stdout, /Power: careful\./)
   assert.equal(loadPolicy(paths).mode, 'careful')
+  // Careful asks before sending already: the table's "ask me first" writes no rule of its own.
+  assert.equal('alwaysAsk' in policy(), false)
 
-  // Without the guard: careful comes out, and policy.json says afterOutside "allow". The character stays.
-  r = await setup(paths, ['--yes', '--power', 'no-guard'])
+  // With the guard: careful comes out, and policy.json turns the guard on. The character stays.
+  r = await setup(paths, ['--yes', '--power', 'guarded'])
   assert.equal(r.code, 0, r.stderr)
   assert.deepEqual(fileOf(paths).presets, ['coach'])
-  assert.equal(policy().afterOutside, 'allow')
+  assert.equal(policy().afterOutside, 'ask')
   assert.equal(loadPolicy(paths).mode, 'trusted')
-  assert.match(r.stdout, /Power: full power, without the outside-text guard\./)
+  assert.match(r.stdout, /Power: full power, with the outside-text guard\./)
 
-  // Locked down replaces careful, and back to full power takes the guard's value out again.
+  // Locked down replaces careful, and back to full power takes the guard's values out again.
   r = await setup(paths, ['--yes', '--power', 'locked-down'])
   assert.deepEqual(fileOf(paths).presets, ['locked-down', 'coach'])
   assert.equal('afterOutside' in policy(), false)
@@ -1065,24 +1110,25 @@ test('setup --power writes careful and locked down as presets, the guard as one 
 
   // A character that builds on careful keeps asking whatever the level, and setup says so.
   r = await setup(paths, ['--yes', '--power', 'full', '--preset', 'family'])
-  assert.match(r.stdout, /It is careful, not full power: the preset "family" asks for that\./)
+  assert.match(r.stdout, /It will be careful, not full power: the preset "family" asks for that\./)
   assert.equal(loadPolicy(paths).mode, 'careful')
 
-  // At the question: a number picks the level.
-  const asked = recordIo({ input: ['3', 'none'] })
-  await withIo(asked, () => runSetup(paths, [], { models: fakeModels }))
+  // At the question: a number picks the level. (Name, owner, timezone, two models, the character, then the level.)
+  const asked = recordIo({ input: ['', '', '', '', '', 'none', '3'] })
+  await withIo(asked, () => runSetup(paths, ['--engine', 'pi'], { models: fakeModels }))
   assert.deepEqual(fileOf(paths).presets, ['careful'])
 
   const bad = await setup(paths, ['--yes', '--power', 'reckless'])
   assert.equal(bad.code, 2)
-  assert.match(bad.stderr, /--power is one of: full, no-guard, careful, locked-down\./)
+  assert.match(bad.stderr, /--power is one of: full, guarded, careful, locked-down\./)
 })
 
-test('setup asks what kind of assistant first, lists the presets with their lines, and leaves out broken ones', async () => {
+test('setup asks what kind of assistant after the model, lists the presets with their lines, and leaves out broken ones', async () => {
   const paths = freshPaths()
   makePreset(paths.root, 'calm', CALM)
   makePreset(paths.root, 'broken', '{ not json')
-  const recorded = recordIo({ input: ['', 'calm', 'Nova'] })
+  // Name, owner and timezone kept, the engine (kept), both models (kept), then the character.
+  const recorded = recordIo({ input: ['Nova', '', '', '', '', '', 'calm'] })
   await withIo(recorded, () => runSetup(paths, [], { models: fakeModels }))
   assert.match(recorded.stdout, /What kind of assistant do you want\?/)
   assert.match(recorded.stdout, /\n +0 +the plain one +No preset/)
@@ -1095,7 +1141,7 @@ test('setup asks what kind of assistant first, lists the presets with their line
   assert.equal(loadConfig(paths).initiative, 1)
 
   // With piped answers a name that is not there stops it, and nothing changes.
-  const wrong = recordIo({ input: ['', 'nosuch'] })
+  const wrong = recordIo({ input: ['', '', '', '', '', '', 'nosuch'] })
   await assert.rejects(withIo(wrong, () => runSetup(paths, [], { models: fakeModels })), /There is no preset called "nosuch"/)
   assert.deepEqual(fileOf(paths).presets, ['calm'])
 })

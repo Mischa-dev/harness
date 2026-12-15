@@ -24,6 +24,7 @@
   "policy": {
     "mode": "careful",
     "afterOutside": "ask",
+    "taintedMemory": "ask",
     "alwaysAsk": [
       "Bash(rm *)",
       "Bash(sudo *)",

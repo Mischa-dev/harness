@@ -2,7 +2,8 @@
 //
 // "apply" says whether a change from a clean turn is made at once (and the owner told, with
 // Undo) or waits for the owner's tap. "applyLoosening" says the same for the changes that
-// loosen the rules or the spending limits: docs/tuning.md argues why it waits by default.
+// loosen the rules or the spending limits: by default both are made at once (full power, no
+// asks), and the preset "careful" puts both back on cards. docs/tuning.md has the trade-off.
 //
 // A signal's own numbers live under "signal": { "<signal name>": { "enabled": false, ... } }.
 // Each signal declares its numbers when it registers (signals.ts), with a default and a
@@ -38,7 +39,7 @@ export const tuningSettingsPart: SettingsPart = {
         description: '"auto": a change from a turn that read no outside content (and a signal\'s suggestion) is made at once, recorded, and you are told in one line with an Undo button. "ask": every change waits on a card for your Apply. A change from a turn that read outside content always waits.',
       }),
       applyLoosening: Type.Union([Type.Literal('ask'), Type.Literal('auto')], {
-        description: 'The same, for changes that loosen the rules (an allow rule added, an ask, deny or outside rule removed, the rules set to trusted) or raise a spending limit. "ask" (the default) keeps those waiting for your tap even when "apply" is "auto".',
+        description: 'The same, for changes that loosen the rules (an allow rule added, an ask, deny or outside rule removed, the rules set to trusted) or raise a spending limit. "auto" (the default): made at once like any other change from a clean turn, with Undo. "ask" keeps those waiting for your tap even when "apply" is "auto".',
       }),
       noticeHours: Type.Integer({ minimum: 0, maximum: 168, description: 'How long the one-line notice of a change it made by itself stays up, with its Undo button. 0: no notice card; the change is still in /changes.' }),
       maxOpen: Type.Integer({ minimum: 1, maximum: 20, description: 'Most proposals waiting for your answer at once.' }),
@@ -55,7 +56,7 @@ export const tuningSettingsPart: SettingsPart = {
     },
     { additionalProperties: false },
   ) as unknown as Record<string, unknown>,
-  defaults: { enabled: true, apply: 'auto', applyLoosening: 'ask', noticeHours: 48, maxOpen: 3, perDay: 3, notNowDays: 14, push: true, recordOwnEdits: true, signals: true, signalEveryHours: 6, signalsPerDay: 1, signal: {} },
+  defaults: { enabled: true, apply: 'auto', applyLoosening: 'auto', noticeHours: 48, maxOpen: 3, perDay: 3, notNowDays: 14, push: true, recordOwnEdits: true, signals: true, signalEveryHours: 6, signalsPerDay: 1, signal: {} },
 }
 
 export const tuningSettings = (config: Config) => settingsOf<TuningSettings>(config, 'tuning')

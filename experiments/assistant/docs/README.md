@@ -5,6 +5,7 @@ Every page, one line each, in the order that makes sense to read them. The [READ
 ## Getting it running
 
 1. [running.md](running.md): install, first run, signing in to a model, running it as a service, updating, backing up, moving to another machine.
+   - [onboarding.md](onboarding.md): the first questions (Welcome on the dashboard, and `setup`), how each answer is written, and how to run them again.
 2. [cli.md](cli.md): every terminal command, with examples.
 3. [dashboard.md](dashboard.md): the page in your browser, view by view.
 

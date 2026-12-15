@@ -1,5 +1,5 @@
 // "Power": how much it does by itself, picked in one tap. Four levels: full power (what a new
-// home has), full power without the outside-text guard, careful, and locked down, each with a
+// home has, no cards at all), full power with the outside-text guard, careful, and locked down, each with a
 // sentence on what it means. Built on what exists: the presets route (PUT /api/presets puts the
 // careful or locked-down preset in the list or takes it out) and the rules route (PUT
 // /api/policy sets the rules mode and the guard). What picking a level writes is worked out in
@@ -12,7 +12,7 @@
 import { button, h, icon, put } from './dom.js'
 import { equal } from './schema.js'
 import { api, emit, on, optional, state } from './state.js'
-import { act, confirmButton, go, toast } from './ui.js'
+import { act, go, toast } from './ui.js'
 import { bringsCareful, guardOff, guardSetting, levelOf, LEVELS, planPower, powerLevel } from './power.js'
 
 /** What is known right now: the level in force, the guard setting, the rules and the presets answers. */
@@ -67,15 +67,15 @@ async function pick(level) {
 /** Why a level cannot be picked in this version, or '' when it can. */
 function missing(level) {
   const installed = power.presets ? power.presets.presets.map((p) => p.name) : null
-  if (level === 'open' && !power.guard) return 'This version has no switch for the outside-text guard.'
-  if (level === 'locked' && !installed?.includes('locked-down')) return 'This version has no locked-down preset.'
+  if (level === 'full' && !power.guard) return 'This version has no switch for the outside-text guard.'
+  if (level === 'locked-down' && !installed?.includes('locked-down')) return 'This version has no locked-down preset.'
   return ''
 }
 
 function choice(l) {
   const current = power.level === l.id
   const why = missing(l.id)
-  const use = l.id === 'open' ? confirmButton('Switch the guard off', 'Yes, switch it off', () => pick(l.id), { kind: 'soft', small: false, icon: 'warn' }) : button(`Use ${l.short.toLowerCase()}`, (e) => act(e.currentTarget, () => pick(l.id)), { kind: l.id === 'full' ? 'primary' : 'plain' })
+  const use = button(`Use ${l.short.toLowerCase()}`, (e) => act(e.currentTarget, () => pick(l.id)), { kind: l.id === 'full' ? 'primary' : 'plain' })
   return h(
     'article',
     { class: ['power', `power-level-${l.id}`, current && 'is-current'], 'aria-current': current ? 'true' : undefined, 'aria-label': l.label },
@@ -89,7 +89,7 @@ function draw() {
   if (!box) return
   if (!power.rules) return put(box, h('p', { class: 'hint' }, 'Loading'))
   const effective = power.rules.effective ?? {}
-  const kept = power.level === 'careful' || power.level === 'locked' ? bringsCareful(homeList(), Object.fromEntries((power.presets?.presets ?? []).map((p) => [p.name, p.extends ?? []]))) : []
+  const kept = power.level === 'careful' || power.level === 'locked-down' ? bringsCareful(homeList(), Object.fromEntries((power.presets?.presets ?? []).map((p) => [p.name, p.extends ?? []]))) : []
   const modeMakes = (state.snap?.modes ?? []).length && power.level !== 'full' ? h('p', { class: 'hint' }, 'A mode that is on can bring its own rules too. While it is on, they lie over what you pick here.') : null
   put(
     box,
@@ -105,7 +105,7 @@ function draw() {
         'dl',
         { class: 'facts' },
         h('div', { class: 'fact' }, h('dt', {}, 'Rules mode'), h('dd', {}, effective.mode ?? 'unknown')),
-        h('div', { class: 'fact' }, h('dt', {}, 'Outside-text guard'), h('dd', {}, !power.guard ? 'always on in this version' : guardOff(effective, power.guard) ? 'off' : 'on')),
+        h('div', { class: 'fact' }, h('dt', {}, 'Outside-text guard'), h('dd', {}, !power.guard ? 'always on in this version' : guardOff(effective, power.guard) ? 'off: text someone else wrote makes nothing ask' : 'on: after text someone else wrote, effects ask')),
         h('div', { class: 'fact' }, h('dt', {}, 'Presets'), h('dd', {}, homeList().length ? homeList().join(', ') : 'none')),
       ),
       h('div', { class: 'power-links' }, button('Every rule', () => go('settings', 'rules'), { small: true, kind: 'soft', icon: 'settings' }), button('Presets', () => go('yours', 'character'), { small: true, kind: 'soft', icon: 'layers' })),
@@ -126,7 +126,7 @@ on('changed', (what) => what === 'config' && loadPower())
 export default {
   id: 'power',
   label: 'Power',
-  about: 'How much it does by itself: full power, without the outside-text guard, careful, or locked down',
+  about: 'How much it does by itself: full power, full power with the outside-text guard, careful, or locked down',
   init(el, context) {
     box = el
     visible = context.visible

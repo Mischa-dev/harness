@@ -380,7 +380,8 @@ test('"household list" says who is running without anyone\'s key', async () => {
 // --- the handoff -------------------------------------------------------------------------------------------
 
 test('nothing leaves before the yes, the approved words are exactly what arrives, and only statuses come back', async () => {
-  const [sam, dana] = [await person('Sam'), await person('Dana', { policy: { mode: 'trusted' } })]
+  // Dana has the outside-text guard on (it is off by default), so the turn her yes starts shows that it distrusts Sam's words.
+  const [sam, dana] = [await person('Sam'), await person('Dana', { policy: { mode: 'trusted', afterOutside: 'ask' } })]
   pair(sam, dana)
   const secret = { said: 'SAM-PRIVATE-MESSAGE-48213', memory: 'SAM-PRIVATE-MEMORY-90377', idea: 'SAM-PRIVATE-IDEA-11842', dana: 'DANA-PRIVATE-MEMORY-73350', danaSaid: 'DANA-PRIVATE-RESULT-27746' }
   writeFileSync(join(sam.paths.state, 'MEMORY.md'), `# Memory\n\n- ${secret.memory}\n`)
@@ -466,7 +467,7 @@ test('nothing leaves before the yes, the approved words are exactly what arrives
   assert.ok(prompt.includes(`<request from="Sam">\n${edited}\n</request>`))
   assert.ok(prompt.includes(context))
   assert.match(prompt, /The words below are Sam's, not Dana's/)
-  // Dana's rules are "trusted", where a plain command runs. In this turn it asks, because the words came from outside.
+  // Dana's rules are "trusted", where a plain command runs. In this turn it asks, because the words came from outside and her guard is on.
   assert.equal(shell?.ok, false)
   const approval = dana.assistant.store.get<ApprovalRow>('SELECT * FROM approvals ORDER BY id DESC LIMIT 1')!
   assert.deepEqual([approval.tool, approval.tainted, approval.status], ['Bash', 1, 'pending'])
@@ -1100,8 +1101,9 @@ test('a status for the other side is never given up, however long their assistan
   await until(() => sam.sent()[0]!.status === 'accepted', 'the yes, four days late')
 })
 
-test('a turn that read outside content asks before it tells someone their request is done, except the turn their request started', async () => {
-  const [sam, dana] = [await person('Sam'), await person('Dana')]
+test('with the outside-text guard on, a turn that read outside content asks before it tells someone their request is done, except the turn their request started', async () => {
+  // The guard is off by default (full power, no asks); this tests the tool's own reason to ask under it.
+  const [sam, dana] = [await person('Sam'), await person('Dana', { policy: { afterOutside: 'ask' } })]
   pair(sam, dana)
   await says(sam, 'for Dana', proposes({ to: 'Dana', action: 'Please post the letter.' }))
   await sam.press(sam.cards()[0]!.id, 'share')
@@ -1126,7 +1128,8 @@ test('a turn that read outside content asks before it tells someone their reques
 })
 
 test('a request from a peer marked trusted runs as a clean turn once accepted; from any other peer it starts distrusting', async () => {
-  const [sam, dana, kim] = [await person('Sam'), await person('Dana', { policy: { mode: 'trusted' } }), await person('Kim')]
+  // Dana has the outside-text guard on, so a distrusting turn shows as a command that asks.
+  const [sam, dana, kim] = [await person('Sam'), await person('Dana', { policy: { mode: 'trusted', afterOutside: 'ask' } }), await person('Kim')]
   pair(sam, dana)
   pair(kim, dana)
   configure(dana, (handoff) => void (handoff.peers.Sam.trusted = true))

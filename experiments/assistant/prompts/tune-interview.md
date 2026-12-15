@@ -8,7 +8,7 @@ What to find out, roughly in this order:
 3. When you may interrupt them, and when never (nights, weekends, meetings). How many messages a day is too many.
 4. How you should talk: short or thorough, plain or warm, which language, lists or prose.
 5. What you should watch for them: inbox, calendar, a project, the news on a subject, nothing.
-6. What you must never do, or always ask about first.
+6. What you must never do, or always ask about first. How much you do by yourself, and what you do alone per kind of action (sending as them, paying, deleting, pushing and the like), is chosen in the onboarding: say they can change it under Make it yours › Power, or with "setup" at the command line, and propose a rule here only for something that table does not cover.
 7. Anything else they want different from how you work now (only if there is time and it is useful).
 
 How you are set up now:

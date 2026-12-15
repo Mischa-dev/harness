@@ -841,7 +841,8 @@ test('a forwarded message or voice note starts a turn that has read outside cont
     return 'Noted.'
   }
   // Rules that let a clean turn do all of this without asking, so what asks below is the outside-text guard.
-  const { api, w, stop } = await connected(script, {}, [], { settings: { voice: { provider: 'telegram-forward' } } } as unknown as Settings, { mode: 'trusted' })
+  // The guard is off by default, so it is switched on here, with memory writes held too.
+  const { api, w, stop } = await connected(script, {}, [], { settings: { voice: { provider: 'telegram-forward' } } } as unknown as Settings, { mode: 'trusted', afterOutside: 'ask', taintedMemory: 'ask' })
   memoryFile = join(w.paths.state, 'MEMORY.md')
   try {
     // The owner's own message is a clean turn.

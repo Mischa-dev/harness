@@ -100,7 +100,7 @@ A setting's path is written with dots, as `config set` takes it. `<name>` stands
 
 | To change | Where | Notes |
 |---|---|---|
-| How much it may do without asking (the power level) | `assistant setup --power full\|no-guard\|careful\|locked-down` | Full power is the default. Careful and locked down are the presets `careful` and `locked-down`; `assistant doctor` says which level is in force. [security.md](security.md). |
+| How much it may do without asking (the power level) | `assistant setup --power full\|guarded\|careful\|locked-down`, or the Welcome flow on the dashboard | Full power, with no asks, is the default. `guarded` turns the outside-text guard on. Careful and locked down are the presets `careful` and `locked-down`; `assistant doctor` says which level is in force. [security.md](security.md). |
 | Have it ask before acting, as before 0.5 | `presets` with `careful`: `assistant preset add careful` | `assistant preset remove careful` gives it full power again. `family` and `locked-down` build on it. |
 | The outside-text guard (effects ask after reading someone else's text) | `afterOutside` in `policy.json`: `assistant rules guard off`, `assistant rules guard on` | `"ask"` (on, the default) or `"allow"`. `doctor` warns when it is off while a mailbox, a watched page or a webhook brings outside text in. |
 | What it did by itself | The dashboard's Now view, `assistant logs` | How far back the Now view reaches: `settings.did.hours`, `settings.did.days`. |
@@ -424,6 +424,7 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.redact.values` | Also remove the exact values of the environment variables your settings name as secrets (keyEnv, tokenEnv, ${NAME} in headers). |
 | `settings.redact.without` | Built-in kinds to leave alone, by the name shown in the replacement, such as "JWT" or "bearer token". "/redact" lists them. |
 | `settings.redact.patterns` | Your own patterns, on top of the built-in ones. |
+| `settings.onboarding.completed` | The version of the onboarding this home went through: 0 if it never did. The dashboard opens Welcome by itself on a home at 0 that has not chatted yet. |
 | `settings.did.hours` | How many hours back it shows when you looked recently. What happened since you last looked is marked new. |
 | `settings.did.days` | The most days back it shows, however long ago you last looked. |
 | `settings.exam.maxCost` | A run with a real model stops once it has spent this much, in the provider's currency. 0: no cap. --max-cost overrides it. |
@@ -493,7 +494,7 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.secrets.<name>.for` | Where it may be filled in, as rules: "Bash(git push*)" for shell commands that match, "browser_type" or "browser_type(https://github.com/*)" for typing into a page, "mcp__github__*" for a connected tool, "code_agent(codex)" for a coding agent. Anywhere else the call is refused. |
 | `settings.secrets.<name>.about` | What it is, in a few words, shown to the assistant beside its name: "my GitHub token, for pushing". |
 | `settings.self.files` | Its own prompts, the home's presets, its skills and its extensions. "auto": changed at once from a turn that read no outside content, recorded, and you are told with an Undo button. "ask": each change waits on a card for your Apply. "off": it cannot change them this way. |
-| `settings.self.code` | Changes to its own code, made by a worker on a new branch and checked there. "propose": you get a card with the diff and the check results, and Merge merges it. "auto": a change that passes is merged into the checkout and the assistant restarts. "off": no self_change tool. |
+| `settings.self.code` | Changes to its own code, made by a worker on a new branch and checked there. "auto" (the default): a change whose checks pass is merged into the checkout and the assistant restarts; a change whose worker read outside content still waits on a card. "propose": you get a card with the diff and the check results, and Merge merges it. "off": no self_change tool. |
 | `settings.self.editsPerDay` | Most changes to its own files a day, made or waiting. |
 | `settings.self.checkout` | The folder the assistant runs from, inside a git checkout. Empty: the folder this code is in. |
 | `settings.self.checks` | What must pass before a change to the code is offered, each a program and its arguments, run in the changed copy. Default: the tests and the typecheck. |
@@ -532,7 +533,7 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.style.lanes.<name>.extra` | More words for this one. Added after the general "extra", not instead of it. |
 | `settings.tuning.enabled` | Off: no proposals at all, from the assistant or from the signals. The change log and undo still work. |
 | `settings.tuning.apply` | "auto": a change from a turn that read no outside content (and a signal's suggestion) is made at once, recorded, and you are told in one line with an Undo button. "ask": every change waits on a card for your Apply. A change from a turn that read outside content always waits. |
-| `settings.tuning.applyLoosening` | The same, for changes that loosen the rules (an allow rule added, an ask, deny or outside rule removed, the rules set to trusted) or raise a spending limit. "ask" (the default) keeps those waiting for your tap even when "apply" is "auto". |
+| `settings.tuning.applyLoosening` | The same, for changes that loosen the rules (an allow rule added, an ask, deny or outside rule removed, the rules set to trusted) or raise a spending limit. "auto" (the default): made at once like any other change from a clean turn, with Undo. "ask" keeps those waiting for your tap even when "apply" is "auto". |
 | `settings.tuning.noticeHours` | How long the one-line notice of a change it made by itself stays up, with its Undo button. 0: no notice card; the change is still in /changes. |
 | `settings.tuning.maxOpen` | Most proposals waiting for your answer at once. |
 | `settings.tuning.perDay` | Most new proposals a day, from the assistant and the signals together. |
@@ -609,6 +610,7 @@ The built-in files are in `prompts/` in the checkout. To change one, put a file 
 | `judge.md` | What the exam's judge is told when a scenario asks for a judgement in words (docs/exam.md). |  |
 | `memory-size.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{files}}`, `{{them}}`, `{{notes}}` |
 | `morning.md` | The `morning` routine: the morning brief. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{day}}`, `{{today}}` (today's conversation and activity), `{{taste}}` (how past ideas were judged), `{{area}}` (the area whose turn it is) |
+| `outside.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}` |
 | `pitch-review.md` | What the reviewer of ideas is told. Used when `pitches.review` names a profile. |  |
 | `prepared-brief.md` | The line a routine is given about prepared work that waits: a "## brief" section for the morning brief, a "## digest" section for the others. | `{{owner}}`, `{{open}}`, `{{fresh}}` |
 | `prepared-do.md` | What it is told when you press "do it" on something it prepared. | `{{owner}}`, `{{title}}`, `{{kind}}`, `{{note}}`, `{{about}}`, `{{suggestion}}`, `{{whose}}`, `{{distrust}}`, `{{draft}}`, `{{send}}` |
@@ -645,7 +647,7 @@ An add-on part is one file in `src/parts/`. Leave one out by its name: `assistan
 | `cli-preset` | "preset": choose, inspect, check, make and share presets from the terminal. |
 | `cli-rules` | "rules": see and change what the assistant may do without asking, and test a call against the wall before trusting a rule. |
 | `cli-service` | "service": keep the assistant running in the background, started by the system's own service manager (systemd on Linux, launchd on macOS). |
-| `cli-setup` | "setup": the friendly first run, and the way to change the basics later. |
+| `cli-setup` | "setup": the onboarding at the command line, and the way to change the basics later. |
 | `cli-words` | "words": see and change the sentences the assistant's own code says, from the terminal. |
 | `did` | What it did: one read route that gathers, for the dashboard's Now view, what the assistant did by itself since the owner last looked. |
 | `exam` | The exam: a set of situations the assistant is put in, with checks on what it did, so a change to a prompt, a model or a part can be judged by more than a feeling. |
@@ -653,6 +655,7 @@ An add-on part is one file in `src/parts/`. Leave one out by its name: `assistan
 | `hooks` | Hooks: how a service outside (a code host, a build server, a doorbell) tells the assistant that something happened, with POST /hook/<name>. |
 | `mail-send` | Sending mail as the owner: the model's tool send_mail, the settings under settings.mail, and GET /api/mail/sent, the record of what went out. |
 | `memory` | Recall: search over everything the assistant has written down. |
+| `onboarding` | The onboarding, for the dashboard: the steps and this home's answers, a preview of what saving would write, and the save itself. |
 | `prepared` | Prepared work ("Ready for you"): what the assistant gets ready before the owner asks, kept current when a correction arrives, never written over the owner's own edits, and withdrawn once the matter is handled. |
 | `presets` | Presets, for the owner: which ones this home uses, what each one changes, and how this home differs from a fresh one. |
 | `redact` | Redaction: takes secrets out of tool results before the model sees them. |
@@ -781,7 +784,7 @@ Typed as a message, from any channel. They are answered by code, with no model c
 | `assistant rules` | See the rules, test what a call would do, and change them |
 | `assistant service` | Keep it running in the background with systemd (Linux) or launchd (macOS) |
 | `assistant keys` | Store API keys and tokens where the assistant reads them, without showing them |
-| `assistant setup` | Set up a new assistant, or change the basics of this one, one question at a time |
+| `assistant setup` | Set up a new assistant, or go through the setup again: the same questions as Welcome on the dashboard |
 | `assistant words` | See and reword the sentences the assistant itself says: cards, buttons, notices |
 | `assistant exam` | Put the assistant through its scenarios and see whether a change helped or hurt |
 | `assistant ready` | What the assistant prepared for you: drafts and found documents, ready to use |
@@ -795,6 +798,7 @@ The system prompt and the state block are built from these, lowest order first. 
 | Where | Order | Section |
 |---|---|---|
 | state | 100 | `now` |
+| state | 140 | `setup` |
 | state | 150 | `modes` |
 | state | 200 | `loops` |
 | state | 300 | `schedules` |
@@ -929,6 +933,9 @@ POST   /api/handoffs/:id/note
 GET    /api/mail/sent
 GET    /api/recall
 GET    /api/memory/health
+GET    /api/onboarding
+POST   /api/onboarding/preview
+POST   /api/onboarding
 GET    /api/prepared
 PUT    /api/prepared/:id
 POST   /api/prepared/:id/:action

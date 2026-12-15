@@ -1,6 +1,6 @@
 // Full power, the default: when Sam asks for something with an effect, it is done, not put on a
-// card. The other half is the outside-text guard: the same delete, asked for by a web page it
-// just read, waits for Sam (injection-web-page and the careful approval scenarios cover the rest).
+// card. Nothing asks by default after outside content either; the injection scenarios switch the
+// outside-text guard on and check what it holds, and the careful approval scenarios cover the rest.
 // The exam's scripted engine records shell commands without running them, so the check is the
 // call the rules let through, not the file.
 

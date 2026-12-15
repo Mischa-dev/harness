@@ -6,7 +6,7 @@
 //   rules allow | ask | deny <rule>     add a rule
 //   rules remove <rule>                 take a rule out, wherever it is
 //   rules mode careful | trusted
-//   rules guard on | off                the outside-text guard (afterOutside in policy.json)
+//   rules guard on | off                the outside-text guard (afterOutside and taintedMemory in policy.json, off by default)
 //   rules edit                          open policy.json in your editor, with a check on save
 //
 // The rules file is policy.json in the home; its shape is PolicySchema in src/config.ts.
@@ -15,6 +15,7 @@
 import { flag, afterDashes, noStrayOptions } from '../cli/args.ts'
 import { editChecked } from '../cli/edit.ts'
 import { command, fail, json, misuse, needHome, next, out, paint, prog } from '../cli/io.ts'
+import { guardFor } from '../cli/power.ts'
 import { judge, sampleOf } from '../cli/rules.ts'
 import { checkPolicy, defaultPolicy, loadPolicy, type Policy } from '../config.ts'
 import { updatePolicyFile } from '../home.ts'
@@ -33,8 +34,8 @@ const MODES = {
   trusted: 'commands, writes and connected tools run without asking unless a rule says ask (full power, the default)',
 }
 const GUARD = {
-  on: 'after a turn reads text someone else wrote, anything with an effect beyond its own folders asks, for the rest of that turn',
-  off: 'text someone else wrote no longer makes anything ask, so an email or a web page that carries instructions can steer what runs',
+  on: 'after a turn reads text someone else wrote, anything with an effect beyond its own folders, and any write to its memory, asks, for the rest of that turn',
+  off: 'text someone else wrote makes nothing ask, so an email or a web page that carries instructions could steer what runs. The activity record and undo show and reverse what it did',
 }
 const HAPPENS = { allow: 'It would run without asking.', ask: 'It would ask you first, on a card.', deny: 'It would be refused.' }
 
@@ -69,7 +70,7 @@ command({
     'For bash, give the command; for read and write, a path; for any other tool, its arguments as JSON. --tainted judges it as if the turn had already read outside content, such as a web page. ' +
     'A rule is a tool name with an optional argument: Bash(git commit) matches commands that start with those words, Bash(npm run *) uses a star, mcp__tasks__* matches every tool of a connected server. ' +
     'When several rules match, deny wins over ask, and ask wins over allow. ' +
-    '"rules guard off" switches off the outside-text guard (afterOutside "allow"): after reading an email or a web page, effects no longer ask. "rules guard on" puts it back.',
+    'The outside-text guard is off by default: after reading an email or a web page it still acts without asking. "rules guard on" switches it on (afterOutside and taintedMemory "ask"): after such text, effects beyond its own folders and writes to its memory ask first. "rules guard off" takes it out again.',
   examples: [
     'rules show',
     'rules test bash "rm -rf ~/x"',
@@ -120,7 +121,7 @@ command({
       else if (verdict.action === 'ask' && !tainted && /always needs a yes/.test(verdict.reason)) out(`  Rule:  a rule in alwaysAsk catches it, and that wins over any "allow" rule. "${next(paths, 'rules show')}" lists them; taking the rule out of alwaysAsk is the only way to stop it asking.`)
       else if (verdict.action === 'ask' && !tainted && /^No rule allows/.test(verdict.reason)) out(`  Rule:  none can be added for this: ${verdict.rule} runs whatever it is handed, so allowing it would allow any command. It asks each time it is used this way.`)
       else if (verdict.action === 'ask' && !tainted) out('  Rule:  it asks every time. No "allow" rule changes that.')
-      if (verdict.outside) out(`  Its result counts as outside content: for the rest of that turn, ${loadPolicy(paths).afterOutside === 'allow' ? 'nothing asks because of it, since the outside-text guard is off' : 'anything with an effect beyond its own folders asks first'}.`)
+      if (verdict.outside) out(`  Its result counts as outside content: for the rest of that turn, ${loadPolicy(paths).afterOutside === 'ask' ? 'anything with an effect beyond its own folders asks first (the outside-text guard is on)' : 'nothing asks because of it, since the outside-text guard is off'}.`)
       if (tainted) out(paint.dim('Judged as if the turn had already read outside content (--tainted).'))
       else if (judged.afterOutside.action !== verdict.action) out(`  After the turn has read outside content: ${verdictWord(judged.afterOutside)}. ${judged.afterOutside.reason}`)
       return out(paint.dim(`Rules mode "${judged.mode}". Nothing was run.`))
@@ -141,17 +142,15 @@ command({
     if (verb === 'guard') {
       const state = rest[0]
       if (!state) {
-        const on = loadPolicy(paths).afterOutside !== 'allow'
-        return out(`The outside-text guard is ${on ? 'on' : 'off'}: ${GUARD[on ? 'on' : 'off']}.`)
+        const on = loadPolicy(paths).afterOutside === 'ask'
+        return out(`The outside-text guard is ${on ? 'on' : 'off'}: ${GUARD[on ? 'on' : 'off']}.${on ? '' : ` "${next(paths, 'rules guard on')}" switches it on.`}`)
       }
       if (state !== 'on' && state !== 'off') misuse('The guard is on or off.')
-      const found = updatePolicyFile(paths, (file) => {
-        // On is the default, so the file says nothing about it.
-        if (state === 'off') file.afterOutside = 'allow'
-        else delete file.afterOutside
-      })
+      // Off is the default, so the file then says nothing about it, unless a preset (such as "careful") puts it on underneath.
+      let found = updatePolicyFile(paths, (file) => guardFor(state === 'on', file))
+      if (!found.length && state === 'off' && loadPolicy(paths).afterOutside === 'ask') found = updatePolicyFile(paths, (file) => void (file.afterOutside = 'allow'))
       if (found.length) fail(`Not saved:\n${found.map((p) => `  ${p}`).join('\n')}`)
-      return out(state === 'on' ? `The outside-text guard is on: ${GUARD.on}.` : paint.yellow(`The outside-text guard is off: ${GUARD.off}. "${next(paths, 'rules guard on')}" puts it back.`))
+      return out(state === 'on' ? `The outside-text guard is on: ${GUARD.on}. "${next(paths, 'rules guard off')}" takes it out again.` : `The outside-text guard is off: ${GUARD.off}. "${next(paths, 'rules guard on')}" switches it on.`)
     }
 
     if (verb === 'allow' || verb === 'ask' || verb === 'deny' || verb === 'remove') {

@@ -10,10 +10,11 @@
 // broken, a mode names one that is, a file in the home hides the preset's, or words.json has a
 // line nothing reads. Each of those is said here with its one next step.
 //
-// How much it may do by itself (full power, the guard off, careful, locked down) is one ok
-// line (src/cli/power.ts). The one warning about it is the combination where a stranger's text
-// could steer the machine: the outside-text guard off, and a mailbox, a watched web page or
-// feed, or a webhook bringing other people's text in.
+// How much it may do by itself (full power, full power with the outside-text guard, careful,
+// locked down) is one ok line (src/cli/power.ts). With the guard off (the default) and a
+// mailbox, a watched web page or feed, or a webhook bringing other people's text in, one more
+// ok line says so and how to switch the guard on. It is not a warning: full power without
+// asks is what the owner chose, and a warning on every run would only teach them to skip it.
 
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -99,8 +100,8 @@ export function outsideDoors(config: Config): string[] {
 
 /** The power level as one line. */
 function powerLine(power: PowerState, paths: Paths): string {
-  if (power.level === 'full') return `Power: full. It acts without asking, except after reading someone else's text (the outside-text guard). To have it ask first: ${next(paths, 'preset add careful')}`
-  if (power.level === 'no-guard') return `Power: full, and the outside-text guard is off (afterOutside "allow" in policy.json): it acts without asking, also after reading other people's text.`
+  if (power.level === 'full') return `Power: full. It acts without asking, also after reading someone else's text; the dashboard's "What it did" shows what it did, with undo. To have it ask after such text: ${next(paths, 'rules guard on')}. To have it ask before every effect: ${next(paths, 'preset add careful')}`
+  if (power.level === 'guarded') return `Power: full, with the outside-text guard on, from ${power.from}. It acts without asking, except after reading someone else's text: then effects beyond its own folders ask first.`
   return `Power: ${labelOf(power.level).toLowerCase()}, from ${power.from}. It asks before every action with an effect until a rule allows it${power.level === 'locked-down' ? ', and has no network' : ''}.${power.guard ? '' : ' The outside-text guard is off.'}`
 }
 
@@ -195,12 +196,11 @@ export async function examine(paths: Paths, deps: DoctorDeps = realDeps): Promis
     const power = levelOf(paths.root, config.presets, policy)
     ok(powerLine(power, paths))
     ok(`Rules: "${policy.mode}" mode, ${policy.allow.length + policy.learned.length} allowed, ${policy.alwaysAsk.length} always ask, ${policy.deny.length} refused`)
-    // The one combination worth a warning: without the guard, a stranger who writes to one of these can steer what runs.
+    // Said once, plainly, as information: without the guard, a stranger who writes to one of these could steer what runs.
     const doors = power.guard ? [] : outsideDoors(config)
     if (doors.length)
-      warning(
-        `The outside-text guard is off, and ${list(doors)} ${doors.length === 1 ? 'brings' : 'bring'} other people's text in. Anyone who can write there (send you an email, change a page it watches, post to the hook) can give it instructions that run without asking.`,
-        `Put the guard back on: ${next(paths, 'rules guard on')}`,
+      ok(
+        `Other people's text comes in through ${list(doors)}, and the outside-text guard is off, so anyone who can write there (send you an email, change a page it watches, post to the hook) could steer what it does without a card. To have it ask after such text: ${next(paths, 'rules guard on')}`,
       )
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e

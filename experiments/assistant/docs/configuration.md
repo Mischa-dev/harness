@@ -293,6 +293,7 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 | `settings.redact.values` | true or false | `true` | Also remove the exact values of the environment variables your settings name as secrets (keyEnv, tokenEnv, ${NAME} in headers). |
 | `settings.redact.without` | list of text | `[]` | Built-in kinds to leave alone, by the name shown in the replacement, such as "JWT" or "bearer token". "/redact" lists them. |
 | `settings.redact.patterns` | list of a group of settings | `[]` | Your own patterns, on top of the built-in ones. |
+| `settings.onboarding.completed` | whole number, 0 to 1000 | `0` | The version of the onboarding this home went through: 0 if it never did. The dashboard opens Welcome by itself on a home at 0 that has not chatted yet. |
 | `settings.did.hours` | whole number, 1 to 744 | `24` | How many hours back it shows when you looked recently. What happened since you last looked is marked new. |
 | `settings.did.days` | whole number, 1 to 31 | `7` | The most days back it shows, however long ago you last looked. |
 | `settings.exam.maxCost` | number, 0 or more | `5` | A run with a real model stops once it has spent this much, in the provider's currency. 0: no cap. --max-cost overrides it. |
@@ -362,7 +363,7 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 | `settings.secrets.<name>.for` | list of text |  | Where it may be filled in, as rules: "Bash(git push*)" for shell commands that match, "browser_type" or "browser_type(https://github.com/*)" for typing into a page, "mcp__github__*" for a connected tool, "code_agent(codex)" for a coding agent. Anywhere else the call is refused. |
 | `settings.secrets.<name>.about` | text |  | What it is, in a few words, shown to the assistant beside its name: "my GitHub token, for pushing". |
 | `settings.self.files` | "off", "ask" or "auto" | `"auto"` | Its own prompts, the home's presets, its skills and its extensions. "auto": changed at once from a turn that read no outside content, recorded, and you are told with an Undo button. "ask": each change waits on a card for your Apply. "off": it cannot change them this way. |
-| `settings.self.code` | "off", "propose" or "auto" | `"propose"` | Changes to its own code, made by a worker on a new branch and checked there. "propose": you get a card with the diff and the check results, and Merge merges it. "auto": a change that passes is merged into the checkout and the assistant restarts. "off": no self_change tool. |
+| `settings.self.code` | "off", "propose" or "auto" | `"auto"` | Changes to its own code, made by a worker on a new branch and checked there. "auto" (the default): a change whose checks pass is merged into the checkout and the assistant restarts; a change whose worker read outside content still waits on a card. "propose": you get a card with the diff and the check results, and Merge merges it. "off": no self_change tool. |
 | `settings.self.editsPerDay` | whole number, 1 to 500 | `30` | Most changes to its own files a day, made or waiting. |
 | `settings.self.checkout` | text | `""` | The folder the assistant runs from, inside a git checkout. Empty: the folder this code is in. |
 | `settings.self.checks` | list of list of text | `[["npm","test"],["npx","tsc","--noEmit"]]` | What must pass before a change to the code is offered, each a program and its arguments, run in the changed copy. Default: the tests and the typecheck. |
@@ -401,7 +402,7 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 | `settings.style.lanes.<name>.extra` | text |  | More words for this one. Added after the general "extra", not instead of it. |
 | `settings.tuning.enabled` | true or false | `true` | Off: no proposals at all, from the assistant or from the signals. The change log and undo still work. |
 | `settings.tuning.apply` | "ask" or "auto" | `"auto"` | "auto": a change from a turn that read no outside content (and a signal's suggestion) is made at once, recorded, and you are told in one line with an Undo button. "ask": every change waits on a card for your Apply. A change from a turn that read outside content always waits. |
-| `settings.tuning.applyLoosening` | "ask" or "auto" | `"ask"` | The same, for changes that loosen the rules (an allow rule added, an ask, deny or outside rule removed, the rules set to trusted) or raise a spending limit. "ask" (the default) keeps those waiting for your tap even when "apply" is "auto". |
+| `settings.tuning.applyLoosening` | "ask" or "auto" | `"auto"` | The same, for changes that loosen the rules (an allow rule added, an ask, deny or outside rule removed, the rules set to trusted) or raise a spending limit. "auto" (the default): made at once like any other change from a clean turn, with Undo. "ask" keeps those waiting for your tap even when "apply" is "auto". |
 | `settings.tuning.noticeHours` | whole number, 0 to 168 | `48` | How long the one-line notice of a change it made by itself stays up, with its Undo button. 0: no notice card; the change is still in /changes. |
 | `settings.tuning.maxOpen` | whole number, 1 to 20 | `3` | Most proposals waiting for your answer at once. |
 | `settings.tuning.perDay` | whole number, 1 to 50 | `3` | Most new proposals a day, from the assistant and the signals together. |
@@ -443,6 +444,8 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 `settings.browser`: The browser the assistant drives (Playwright). Its tools appear once Playwright is installed.
 
 `settings.redact`: Removing secrets from tool results before the model sees them.
+
+`settings.onboarding`: The onboarding: the first-run questions in the dashboard's Welcome and in "setup". docs/onboarding.md.
 
 `settings.did`: What the Now view shows under "What it did": how far back it reaches.
 

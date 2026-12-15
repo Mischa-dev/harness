@@ -170,9 +170,10 @@ export function savePreset(paths: Paths, name: string, options: { description?: 
   // Asking more is a setup worth sharing; asking less is each person's own choice.
   if (policyFile.mode === 'careful' && defaults.mode !== 'careful') policy.mode = 'careful'
   if (policyFile.mode === 'trusted' && defaults.mode !== 'trusted') left.push('The "trusted" rules mode: whoever uses the preset decides that for themselves.')
-  if (policyFile.afterOutside === 'allow') left.push('afterOutside "allow" (the outside-text guard switched off): whoever uses the preset decides that for themselves.')
+  // The outside-text guard is off by default; a home that switched it on (afterOutside, taintedMemory "ask") asks more, and that travels.
+  if (policyFile.afterOutside === 'ask' && defaults.afterOutside !== 'ask') policy.afterOutside = 'ask'
   if (policyFile.taintedMemory === 'deny') policy.taintedMemory = 'deny'
-  else if (policyFile.taintedMemory === 'allow') left.push('taintedMemory "allow": it lets outside content reach memory, which is each person\'s own choice.')
+  else if (policyFile.taintedMemory === 'ask' && defaults.taintedMemory === 'allow') policy.taintedMemory = 'ask'
   if (typeof policyFile.promoteAfter === 'number' && policyFile.promoteAfter > defaults.promoteAfter) policy.promoteAfter = policyFile.promoteAfter
 
   // --- prompts, character, wording ---

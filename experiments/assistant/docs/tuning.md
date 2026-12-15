@@ -2,11 +2,11 @@
 
 Presets and settings make the assistant a different one for each person. Tuning makes that happen without you reading a settings reference. The assistant notices how you actually use it, and changes its own setup to fit: one exact change at a time, each recorded with its before and after, each one you can undo with a tap.
 
-By default (`"apply": "auto"`) a change from a turn that read no outside content is made at once, and you are told in one line with an **Undo** button. Three kinds of change still wait for your tap:
+By default (`"apply": "auto"`, `"applyLoosening": "auto"`) a change from a turn that read no outside content is made at once, also one that loosens the rules or raises a spending limit, and you are told in one line with an **Undo** button. What still waits for your tap:
 
-- a change proposed in a turn that read outside content (an email, a web page, a feed),
-- a change that loosens the rules or raises a spending limit (`"applyLoosening": "ask"`, the default, argued below),
-- every change, if you set `"apply": "ask"`. The `careful` preset does that.
+- a change proposed in a turn that read outside content (an email, a web page, a feed), which may only make it more careful or quieter; anything looser is refused outright,
+- a change that loosens the rules or raises a spending limit, if you set `"applyLoosening": "ask"` (argued below),
+- every change, if you set `"apply": "ask"`. The `careful` preset sets both to `"ask"`.
 
 Changes to its own prompts, presets, skills, extensions and code go through the self part ([self.md](self.md)) and land in the same change log, with the same Undo.
 
@@ -86,7 +86,7 @@ In `config.json`, under `settings.tuning`. These are the defaults:
     "tuning": {
       "enabled": true,
       "apply": "auto",
-      "applyLoosening": "ask",
+      "applyLoosening": "auto",
       "noticeHours": 48,
       "maxOpen": 3,
       "perDay": 3,
@@ -106,7 +106,7 @@ In `config.json`, under `settings.tuning`. These are the defaults:
 |---|---|
 | `enabled` | Off: no proposals at all, from the assistant or from the signals, and the model is not given the tool. The change log and undo still work. |
 | `apply` | `"auto"`: a change from a turn that read no outside content, or from a signal, is made at once, recorded, and you get a one-line notice with Undo. `"ask"`: every change waits on a card for your Apply. |
-| `applyLoosening` | `"ask"`: a change that loosens the rules or raises a spending limit waits for your tap even with `apply` set to `"auto"`. `"auto"`: those are made at once too. See "Why loosening waits" below. |
+| `applyLoosening` | `"auto"` (the default): a change that loosens the rules or raises a spending limit is made at once too, with Undo. `"ask"`: those wait for your tap even with `apply` set to `"auto"`. See "When loosening should wait" below. |
 | `noticeHours` | How long the notice of a change made at once stays up (0 to 168). 0: no notice; the change is still in `/changes`. |
 | `maxOpen` | Most proposals waiting for your answer at once (1 to 20). |
 | `perDay` | Most new proposals a day, from the assistant and the signals together (1 to 50). |
@@ -124,15 +124,15 @@ To approve every change yourself, as before full power:
 { "settings": { "tuning": { "apply": "ask" } } }
 ```
 
-### Why loosening waits
+### When loosening should wait
 
-With `"apply": "auto"` almost every change is made at once, because each one is small, recorded, and one tap from undone, and asking first would make you do the assistant's work. A few changes still wait by default (`"applyLoosening": "ask"`):
+With `"apply": "auto"` every change from a clean turn is made at once by default, because each one is small, recorded, and one tap from undone, and asking first would make you do the assistant's work. You chose full power with no asks. Set `"applyLoosening": "ask"` (the `careful` preset does) to have these few kinds wait for your tap:
 
 - **Rules you wrote.** An allow rule added, an ask, deny or outside rule taken away, the rules set to `trusted`, outside content let into memory more easily, "Always allow" offered sooner, or the outside-text guard switched off. A deny or ask rule is usually your own explicit word about something that must not happen without you. The assistant deciding by itself to take it away puts its judgement over yours on exactly the point where you said you wanted yours. Undo after the fact does not help here: the point of such a rule is the moment before.
 - **Spending limits** (`limits.dailyCost`, `monthlyCost`, `dailyTokens`, `monthlyTokens`) raised or taken away. Money spent is not undone by Undo.
 - **A preset added** whose rules or settings do either of those, or that sets something only you decide (where it listens, which models and keys, tool servers, these settings).
 
-Under the default rules (`trusted`, nothing that always asks) there is little left to loosen, so this rarely costs a tap. When it does, the card says why it waits. If you want the assistant to manage its own rules as well, set `"applyLoosening": "auto"`; a turn that read outside content still never loosens anything.
+Under the default rules (`trusted`, nothing that always asks) there is little left to loosen, so `"ask"` rarely costs a tap; when it does, the card says why it waits. With the default `"auto"` the assistant manages its own rules as well, and the notice of each change has Undo. Either way, a turn that read outside content never loosens anything.
 
 For example, to make the quiet-hours signal stricter and switch off the one about approvals:
 
@@ -200,7 +200,7 @@ Extensions also get `use('proposeChange')(assistant, change, name)` to propose a
 
 These are walls in code, tested, whatever the model, a signal or an extension asks:
 
-- **Make a change at once that you did not allow.** A change is made without your press only with `apply` set to `"auto"`, only from a turn that read no outside content (or a signal), and, for a change that loosens the rules or a spending limit, only with `applyLoosening` set to `"auto"` too. Every other change waits for Apply on its card (the dashboard, a channel's button, or `POST /api/tuning/proposals/:id/apply`, which needs the dashboard key). Every change, made at once or applied, is in the change log with Undo.
+- **Make a change at once that you did not allow.** A change is made without your press only with `apply` set to `"auto"` (the default), only from a turn that read no outside content (or a signal), and, for a change that loosens the rules or a spending limit, only with `applyLoosening` set to `"auto"` too (also the default). Every other change waits for Apply on its card (the dashboard, a channel's button, or `POST /api/tuning/proposals/:id/apply`, which needs the dashboard key). Every change, made at once or applied, is in the change log with Undo.
 - **Keep a secret.** See "The change log and undo".
 - **Touch what runs the assistant.** No proposal can change `host`, `port`, `profiles`, `mcp`, `sandbox`, `parts`, `modes`, this part's own settings (`settings.tuning`), any setting whose name looks like a key, token, secret, password, header, address (`url`) or environment variable, any key of a channel other than `gets` and `enabled`, any key of a source other than `enabled`, `everyMinutes`, `cron` and `inQuietHours`, or web search other than `maxResults`. A proposal only ever writes `config.json`, `policy.json` or `prompts/<a prompt the assistant has>`, so `private/`, the dashboard key and `extensions/` are out of reach.
 - **Add to `learned`.** Only your "Always allow" on a card does that.

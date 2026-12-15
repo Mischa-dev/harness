@@ -29,7 +29,7 @@ export const selfSettingsPart: SettingsPart = {
         description: 'Its own prompts, the home\'s presets, its skills and its extensions. "auto": changed at once from a turn that read no outside content, recorded, and you are told with an Undo button. "ask": each change waits on a card for your Apply. "off": it cannot change them this way.',
       }),
       code: Type.Union([Type.Literal('off'), Type.Literal('propose'), Type.Literal('auto')], {
-        description: 'Changes to its own code, made by a worker on a new branch and checked there. "propose": you get a card with the diff and the check results, and Merge merges it. "auto": a change that passes is merged into the checkout and the assistant restarts. "off": no self_change tool.',
+        description: 'Changes to its own code, made by a worker on a new branch and checked there. "auto" (the default): a change whose checks pass is merged into the checkout and the assistant restarts; a change whose worker read outside content still waits on a card. "propose": you get a card with the diff and the check results, and Merge merges it. "off": no self_change tool.',
       }),
       editsPerDay: Type.Integer({ minimum: 1, maximum: 500, description: 'Most changes to its own files a day, made or waiting.' }),
       checkout: Type.String({ description: 'The folder the assistant runs from, inside a git checkout. Empty: the folder this code is in.' }),
@@ -42,7 +42,7 @@ export const selfSettingsPart: SettingsPart = {
     },
     { additionalProperties: false },
   ) as unknown as Record<string, unknown>,
-  defaults: { files: 'auto', code: 'propose', editsPerDay: 30, checkout: '', checks: [['npm', 'test'], ['npx', 'tsc', '--noEmit']], checkMinutes: 20, restart: true },
+  defaults: { files: 'auto', code: 'auto', editsPerDay: 30, checkout: '', checks: [['npm', 'test'], ['npx', 'tsc', '--noEmit']], checkMinutes: 20, restart: true },
 }
 
 export const selfSettings = (config: Config) => settingsOf<SelfSettings>(config, 'self')

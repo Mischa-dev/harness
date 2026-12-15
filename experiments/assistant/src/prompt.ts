@@ -51,6 +51,17 @@ export function initiativeText(config: Config, paths: Paths, level = config.init
   return fill((section ?? all).trim(), promptValues(config, paths))
 }
 
+/**
+ * What happens after a turn reads outside content, by the outside-text guard in the rules
+ * (policy.afterOutside), from prompts/outside.md ("## allow" and "## ask"), so the model is
+ * told what is true for this home: no asks by default, or a card when the guard is on.
+ */
+export function afterOutsideText(config: Config, paths: Paths, rule: string | undefined): string {
+  const parts = readPrompt(paths, 'outside.md').split(/^## +(\w+)\s*$/m) // ['', 'allow', text, 'ask', text]
+  const at = parts.indexOf(rule === 'ask' ? 'ask' : 'allow')
+  return at > 0 ? fill(parts[at + 1]!.trim(), promptValues(config, paths)) : ''
+}
+
 function context(assistant: Assistant, more: Partial<SectionContext> = {}): SectionContext {
   return { assistant, config: assistant.config, paths: assistant.paths, store: assistant.store, clock: assistant.clock, ...more }
 }
@@ -109,7 +120,11 @@ registerSection({
   where: 'system',
   order: 100,
   // A lane may bring its own file in place of system.md, and its own initiative level.
-  render: ({ config, paths, lane }) => fill(readPrompt(paths, laneOf(config, lane)?.system || 'system.md'), Object.assign(promptValues(config, paths), { initiative: initiativeText(config, paths, initiativeOf(config, lane)) })),
+  render: ({ assistant, config, paths, lane }) =>
+    fill(
+      readPrompt(paths, laneOf(config, lane)?.system || 'system.md'),
+      Object.assign(promptValues(config, paths), { initiative: initiativeText(config, paths, initiativeOf(config, lane)), afterOutside: afterOutsideText(config, paths, assistant.policy().afterOutside) }),
+    ),
 })
 
 // The character: the home's own SOUL.md once the owner has edited it, otherwise the one of the top preset in force (soulOf in src/home.ts).

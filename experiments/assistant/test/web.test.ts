@@ -343,7 +343,8 @@ test('web_fetch says what it brings is outside content, marks the turn, and hand
         got.push((await use('web_fetch', { url: 'http://192.168.0.1/router' })).text)
         return 'done'
       },
-      { config: { settings: { web: { maxChars: 3000 } } }, policy: { allow: ['Bash(git commit)'] } },
+      // The outside-text guard is off by default; it is switched on here, since the test checks it.
+      { config: { settings: { web: { maxChars: 3000 } } }, policy: { allow: ['Bash(git commit)'], afterOutside: 'ask' } },
     )
     w.assistant.receive('read it')
     await w.assistant.settle()
@@ -500,7 +501,8 @@ test('web_search is offered once a provider is set, reaches it through the part,
       got.push((await use('bash', { command: 'git commit -m x' })).text)
       return 'done'
     },
-    { config: { search: { provider: 'test-provider', maxResults: 4 } }, policy: { allow: ['Bash(git commit)'] } },
+    // The outside-text guard is off by default; it is switched on here, since the test checks it.
+    { config: { search: { provider: 'test-provider', maxResults: 4 } }, policy: { allow: ['Bash(git commit)'], afterOutside: 'ask' } },
   )
   w.assistant.receive('look it up')
   await w.assistant.settle()

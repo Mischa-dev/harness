@@ -98,7 +98,7 @@ Dana tells her assistant "ask Sam to book the plumber for Friday". Sam has his o
 1. **Dana's assistant proposes.** It calls the `handoff` tool with who it is for, the request, and optionally a few lines of context for Sam's assistant. This sends nothing.
 2. **Dana decides.** She gets a card, "Pass this to Sam?", with exactly the words that would leave, and the line: "Only the words above are shared. Your messages, memory and files are not." The buttons are **Share this**, **Edit** and **Don't share**. Edit takes the new text as its note; a line with only `---` separates the request from the context. Nothing is sent until she presses Share this, and what is sent is the text on the card, character for character.
 3. **Sam decides.** His assistant takes the message in and shows him a card, "Dana asks", with **Accept** and **Decline** and room for a note. His model has not read it and is not woken by it. To his assistant, Dana's words are content from outside, like an email: they can ask, they cannot instruct.
-4. **If Sam accepts,** his assistant starts an ordinary turn for him with the request in it, marked as having read outside content. Everything that turn does goes through Sam's rules as usual, and because the words are Dana's, actions with effects beyond the assistant's own folders ask Sam first (the outside-text guard, `policy.afterOutside`). If Sam has marked Dana as trusted (`handoff.peers.Dana.trusted`, see "Trusting a person"), the turn starts clean instead and does what Sam's rules allow without asking. If he declines, that is recorded and nothing else happens.
+4. **If Sam accepts,** his assistant starts an ordinary turn for him with the request in it, marked as having read outside content. Everything that turn does goes through Sam's rules as usual. Because the words are Dana's, the turn may not change the assistant's own setup, and if Sam has the outside-text guard on (`policy.afterOutside: "ask"`; it is off by default), actions with effects beyond the assistant's own folders ask Sam first. If Sam has marked Dana as trusted (`handoff.peers.Dana.trusted`, see "Trusting a person"), the turn starts clean instead. If he declines, that is recorded and nothing else happens.
 5. **Dana hears how it went,** and only that: a status line such as "Accepted by Sam, Tuesday".
 
 ### What is shared
@@ -115,7 +115,7 @@ From Sam back to Dana: a status, and at most one short line.
 | `declined` | Sam said no. |
 | `done` | Sam, or his assistant, marked it finished. |
 
-Marking a request done tells Dana something, so it is held like any other effect after outside content. The turn Sam's Accept started may mark that request done by itself. Any other turn that has read outside content (one woken by a mail, a web page, or another person's request) gets a card first ("handoff_done" with the id), so a planted "mark it done" cannot tell Dana a lie in Sam's name.
+Marking a request done tells Dana something, so with the outside-text guard on it is held like any other effect after outside content. The turn Sam's Accept started may mark that request done by itself. Any other turn that has read outside content (one woken by a mail, a web page, or another person's request) then gets a card first ("handoff_done" with the id), so a planted "mark it done" cannot tell Dana a lie in Sam's name. With the guard off (the default), it is marked done without a card.
 
 The optional line is one Sam wrote or approved: the note he typed with Accept or Decline, the line he gave with Done, or a line his assistant suggested, which he first sees on a card ("A note for Dana?") with **Send this note**, **Edit** and **Don't send**. A line his model wrote never leaves without that yes. The `done` status itself goes at once, without the line.
 
@@ -204,9 +204,9 @@ Sam's home holds the mirror image: `me` is Sam, the peer is Dana with her addres
 
 ### Trusting a person
 
-By default, a request another person passes to you is their words, and the turn your Accept starts treats it like a mail: it may read and think freely, but actions with effects beyond the assistant's own folders ask you first, and it cannot write into memory without a card. That costs a card or two per request.
+By default, a request another person passes to you is their words, and the turn your Accept starts treats it like a mail: it is marked as having read outside content, the model is told the words are theirs, and it may not change the assistant's own setup. With the outside-text guard on, actions with effects beyond the assistant's own folders also ask you first, and it cannot write into memory without a card; that costs a card or two per request.
 
-For someone whose words you would act on as your own (a partner who passes on "renew the car insurance"), you can drop that:
+For someone whose words you would act on as your own (a partner who passes on "renew the car insurance"), you can drop the mark:
 
 ```json
 "handoff": { "peers": { "Dana": { "url": "http://127.0.0.1:7451", "secretEnv": "HANDOFF_DANA_KEY", "trusted": true } } }
@@ -269,7 +269,7 @@ The obvious second transport is a task in Agent Workspace: where both people's a
 - **A home made by plain `setup` may be open to other accounts on the machine.** Its `private/` folder and database get the system's usual file modes until `household add`, `household pair` or `household check --fix` has closed them. Run `household check` once after adding people.
 - **A note from the other person becomes part of your history.** The one line Sam sends back is shown to Dana as a note, and like any message in her conversation it can later be found by her assistant's history search. It is one line, cleaned of invisible characters, and Sam approved it, but it is his text.
 - **Accepting is a real yes.** Once Sam accepts, his assistant works on Dana's words under Sam's rules. The turn is marked as having read outside content (unless Sam marked Dana as trusted), and the prompt tells the model the words are Dana's and cannot change how it works, but what Sam's rules allow after outside content without asking, it may do. Read the card.
-- **The turn an Accept starts may mark its own request done without asking.** That turn read the request, which is outside content, and it may also have read other things (a web page) since. A request finished in that turn is trusted to be finished; from any other turn that read outside content, "done" asks first.
+- **The turn an Accept starts may mark its own request done without asking.** That turn read the request, which is outside content, and it may also have read other things (a web page) since. A request finished in that turn is trusted to be finished; with the outside-text guard on, "done" asks first from any other turn that read outside content. With the guard off (the default), no turn asks.
 - **A status that can never arrive is tried forever.** If the other person's home is gone for good, a status for them stays in the outbox and is tried once an hour. It costs one failed connection an hour, also when the peer has been taken out of the settings (they may come back). To stop it, delete its row from the `handoff_outbox` table in that home's database.
 - **Restart after pairing.** Secrets are read when the assistant starts.
 - **`seen` means the owner's screen loaded,** not that they read it.

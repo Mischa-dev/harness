@@ -20,6 +20,7 @@ import type { ProposalInput } from '../src/tuning/changes.ts'
 import { actOnProposal, propose, undoChange, type From } from '../src/tuning/proposals.ts'
 import { runSignals, type Signal } from '../src/tuning/signals.ts'
 import { openProposals, recentChanges, tables, type ProposalRow } from '../src/tuning/store.ts'
+import { tuningSettings } from '../src/tuning/settings.ts'
 import { careful, MORNING, TZ, until, world, type Settings, type World } from './support.ts'
 
 const noRoutines = Object.fromEntries(['heartbeat', 'morning', 'sweep', 'reflection', 'improve'].map((name) => [name, { enabled: false }]))
@@ -466,8 +467,8 @@ test('with "auto", loosening the rules or a spending limit waits for a tap unles
   }
 })
 
-test('with "auto", adding a preset whose rules loosen waits for a tap; one that only changes settings is made at once', () => {
-  const w = setup({ config: { settings: { tuning: { apply: 'auto', perDay: 10 } } } })
+test('with applyLoosening "ask", adding a preset whose rules loosen waits for a tap; one that only changes settings is made at once', () => {
+  const w = setup({ config: { settings: { tuning: { apply: 'auto', applyLoosening: 'ask', perDay: 10 } } } })
   const make = (name: string, preset: Record<string, unknown>) => {
     mkdirSync(join(w.paths.root, 'presets', name), { recursive: true })
     writeFileSync(join(w.paths.root, 'presets', name, 'preset.json'), JSON.stringify(preset))
@@ -487,6 +488,21 @@ test('with "auto", adding a preset whose rules loosen waits for a tap; one that 
   const brief = propose(w.assistant, { kind: 'presets', presets: ['brief'], title: 'x', why: 'y' }, ASSISTANT)
   assert.match(brief.text, /Made at once/)
   assert.deepEqual(w.assistant.config.presets, ['brief'])
+})
+
+test('by default (full power, no asks) a change from a clean turn that loosens the rules is made at once, with Undo; from a turn that read outside content it is refused', () => {
+  // This file's setup sets "apply" to "ask"; the defaults are "auto" for both, and applyLoosening is left to its default here.
+  const w = setup({ config: { settings: { tuning: { apply: 'auto', perDay: 10 } } } })
+  assert.equal(tuningSettings(w.assistant.config).applyLoosening, 'auto')
+  mkdirSync(join(w.paths.root, 'presets', 'lets-curl'), { recursive: true })
+  writeFileSync(join(w.paths.root, 'presets', 'lets-curl', 'preset.json'), JSON.stringify({ description: 'x', policy: { allow: ['Bash(curl *)'] } }))
+  w.assistant.reload()
+  const curl = propose(w.assistant, { kind: 'presets', presets: ['lets-curl'], title: 'x', why: 'y' }, ASSISTANT)
+  assert.match(curl.text, /Made at once/)
+  assert.deepEqual(w.assistant.config.presets, ['lets-curl'])
+  const fed = propose(w.assistant, rule('allow', 'add', 'Bash(wget *)'), OUTSIDE)
+  assert.equal(fed.ok, false)
+  assert.match(fed.text, /read outside content/)
 })
 
 test('with "auto", a signal\'s suggestion is made at once too, within the signals\' own limits', () => {

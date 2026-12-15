@@ -1,7 +1,7 @@
 // "Make it yours": the place where a person turns this assistant into their own. Seven tabs,
 // each in its own file:
 //
-//   Power              yours-power.js       how much it does by itself: full power, no outside-text guard, careful, locked down
+//   Power              yours-power.js       how much it does by itself: full power, with the outside-text guard, careful, locked down
 //   Character          yours-character.js   presets: the gallery, the stack in use, the before and after list
 //   Modes              yours-modes.js       ways of behaving that are switched on for a while
 //   How it talks       yours-talk.js        language, length, tone: the style settings as one-tap choices
@@ -16,7 +16,7 @@
 // A tab is { id, label, init(box, { visible }), show(item), count?(), places?() }. To add one:
 // write yours-<name>.js in that shape and add it to TABS.
 
-import { h, put, tabs } from './dom.js'
+import { button, h, put, tabs } from './dom.js'
 import { on } from './state.js'
 import { go } from './ui.js'
 import character from './yours-character.js'
@@ -54,7 +54,9 @@ export default {
     root = el
     tabsBox = h('div', {})
     const body = h('div', { class: 'tab-body', role: 'tabpanel' })
-    put(el, h('h1', { class: 'view-title' }, 'Make it yours'), h('p', { class: 'lead' }, 'Everything that decides how it behaves towards you: how much it does by itself, its character, the modes you switch on, how it talks, and what it has changed about itself. Nothing here is fixed.'), tabsBox, body)
+    // Set up again: the onboarding's questions once more, starting from this home's answers (welcome.js).
+    const again = button('Set up again', () => go('welcome'), { kind: 'soft', small: true, icon: 'refresh', title: 'Walk through the first questions again: power, what it may do alone, messages and more' })
+    put(el, h('div', { class: 'yours-head' }, h('h1', { class: 'view-title' }, 'Make it yours'), again), h('p', { class: 'lead' }, 'Everything that decides how it behaves towards you: how much it does by itself, its character, the modes you switch on, how it talks, and what it has changed about itself. Nothing here is fixed.'), tabsBox, body)
     for (const t of TABS) {
       const box = h('div', { class: `yours-tab yours-${t.id}`, hidden: true })
       boxes.set(t.id, box)

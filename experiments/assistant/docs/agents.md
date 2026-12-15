@@ -120,7 +120,7 @@ The diff is against the commit the run started from, so it holds both what the a
 ## Safety
 
 - The call is judged by the rules like any other. A rule can deny it (`"deny": ["code_agent"]`) or make it always ask (`"alwaysAsk": ["code_agent"]`); the `careful` preset lists it there.
-- From a turn that has read outside content (an email, a web page, a webhook), starting an agent asks you first: the task text may carry someone else's instructions, and the agent runs programs. Your yes goes with the run, so the worker does not ask again.
+- With the outside-text guard on (`assistant rules guard on`; it is off by default), starting an agent from a turn that has read outside content (an email, a web page, a webhook) asks you first: the task text may carry someone else's instructions, and the agent runs programs. Your yes goes with the run, so the worker does not ask again. With the guard off, it starts without a card.
 - Programs are started from their name and an argument list. No setting, task or folder name is ever read by a shell.
 - Secrets in the task or the agent's environment are filled in only for agents their settings name, and every result is cleaned of them before it is stored or shown.
 

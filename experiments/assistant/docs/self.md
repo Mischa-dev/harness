@@ -22,8 +22,8 @@ The model is told how in `prompts/self.md` (a section of the system prompt), and
 2. A worker makes the change there. When the hands part's coding agent is loaded, it does the work (`use('code_agent')`); otherwise a turn of the assistant's own `worker` lane does, with the words of `prompts/self-change.md`.
 3. What the worker left is committed on the branch, and the checks run in the copy: by default `npm test` and `npx tsc --noEmit`. They run with a small environment (the path, the home folder, a temporary folder, the language, `CI=1`) and none of your keys, so a test cannot reach a model or a service with them.
 4. Only when every check passes is the change offered:
-   - `"code": "propose"` (the default): a card with the goal, the check results and the diff, and two buttons, **Merge** and **Discard**.
-   - `"code": "auto"`: it is merged at once, and you get the one-line notice with Undo.
+   - `"code": "auto"` (the default): it is merged at once, and you get the one-line notice with Undo.
+   - `"code": "propose"`: a card with the goal, the check results and the diff, and two buttons, **Merge** and **Discard**.
 5. Merge is `git merge --no-ff` into the checkout's current branch, so the change is one merge commit. Then the assistant restarts to load the new code: under the service manager (`node main.ts service install`) it waits until nothing is running, stops cleanly and exits with code 75, which the service files answer by starting it again. In a terminal, or under Agent OS, it does not stop itself; the notice says to restart it.
 6. A change whose checks fail is never offered or merged. It shows on the dashboard only (not pushed to your phone), with the output of the check that failed and a **Discard** button, which removes the copy and the branch.
 
@@ -53,7 +53,7 @@ In `config.json`, under `settings.self`. These are the defaults:
   "settings": {
     "self": {
       "files": "auto",
-      "code": "propose",
+      "code": "auto",
       "editsPerDay": 30,
       "checkout": "",
       "checks": [["npm", "test"], ["npx", "tsc", "--noEmit"]],
@@ -67,7 +67,7 @@ In `config.json`, under `settings.self`. These are the defaults:
 | Setting | Meaning |
 |---|---|
 | `files` | `"auto"`: its own files change at once from a clean turn, with a notice and Undo. `"ask"`: each change waits on a card for your Apply. `"off"`: no `self_edit` tool. |
-| `code` | `"propose"`: a tested change to the code waits on a card for Merge. `"auto"`: a tested change is merged and the assistant restarts. `"off"`: no `self_change` tool. |
+| `code` | `"auto"` (the default): a tested change is merged and the assistant restarts, unless its worker read outside content. `"propose"`: a tested change to the code waits on a card for Merge. `"off"`: no `self_change` tool. |
 | `editsPerDay` | Most changes to its own files a day, made or waiting (1 to 500). |
 | `checkout` | The folder the assistant runs from, inside a git checkout. Empty: the folder its code is in. |
 | `checks` | What must pass before a change to the code is offered, each a program and its arguments (never a shell line), run in the changed copy's assistant folder. |
@@ -80,7 +80,7 @@ To approve every change to its files yourself and keep it out of its code, as th
 { "settings": { "self": { "files": "ask", "code": "off" } } }
 ```
 
-A change to a preset's rules that loosens them waits for your tap even with `"files": "auto"`, unless `settings.tuning.applyLoosening` is `"auto"` ([tuning.md](tuning.md), "Why loosening waits"). These settings, and tuning's, can never be changed by the assistant itself: not by a proposal, and not by a preset it writes.
+A change to a preset's rules that loosens them is made at once with `"files": "auto"` while `settings.tuning.applyLoosening` is `"auto"` (the default), and waits for your tap when it is `"ask"` ([tuning.md](tuning.md), "When loosening should wait"). These settings, and tuning's, can never be changed by the assistant itself: not by a proposal, and not by a preset it writes.
 
 ## What it never does
 
@@ -107,7 +107,7 @@ These are walls in code, with tests:
 Said plainly:
 
 - **Nothing here has run against a real model.** The tests use a scripted model and a fake coding agent in a throwaway git checkout. Whether a real model makes changes that help, keeps to one well-argued change, or writes code that passes the checks is untested. Run the exam with your model, and watch the notices for a week.
-- **Passing the checks is not the same as being right.** The tests and the typecheck catch what they catch. A change that passes can still be a bad idea; that is why `"code"` defaults to `"propose"`, and why every merge has Undo.
+- **Passing the checks is not the same as being right.** The tests and the typecheck catch what they catch. A change that passes can still be a bad idea. With `"code": "auto"` (the default) it is merged without you reading it first; every merge has Undo, and `"propose"` puts the diff in front of you before anything is merged.
 - **An extension is code that runs with the assistant's full power**, inside its process: it can do anything the assistant can, beside every wall. With `"files": "auto"` the assistant can write one from a clean turn, and it runs at the next start. If that is more than you want, set `"files": "ask"`.
 - **The restart under the service manager stops the assistant** once nothing is running. Work queued but not started waits for the new process, which recovers it.
 - **A restart while a change is being checked** marks it failed; its copy stays until you discard it.

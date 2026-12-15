@@ -143,7 +143,7 @@ What this trusts, and where it is weak:
 - **A pass says the mail came from that domain, not that the person is who you think.** `dana@friends.example` passing means the mail came through friends.example's servers.
 - **Forwarded mail and mailing lists often fail**, because forwarding breaks SPF and lists can break DKIM. With `requireAuth` on, such mail is skipped.
 
-Whatever the check says, the turn the mail wakes treats the text as outside content: while the outside-text guard is on, anything with an effect beyond its own folders asks you first.
+Whatever the check says, the turn the mail wakes treats the text as outside content: it may not change the assistant's own setup, and while the outside-text guard is on (it is off by default), anything with an effect beyond its own folders asks you first.
 
 ## Threads, and how an answered thread closes prepared work
 
@@ -239,8 +239,8 @@ All four of `host`, `user`, `passwordSecret` and `from` are needed; the settings
 
 ### When it asks, and when it does not
 
-- **From a clean turn** (your own message, a routine that read nothing from outside), it sends at once. This is full power: you asked it to act for you.
-- **After outside content** (an email, a web page, a webhook, someone else's request), the send asks you first, with a card that shows the whole call, unless every address (to, cc and bcc) is on `sendWithoutAsking`. A file attached in such a turn asks even then, because a stranger's text could name any file, unless it is exactly the file you approved with "do it" on a prepared reply. This is the tool's own reason to ask (`outsideAsks`), which the gate consults only in a turn that read outside content. Switching the outside-text guard off (`policy.afterOutside: "allow"`, [security.md](security.md)) removes this ask too.
+- **By default it sends at once, from any turn.** This is full power with no asks: you asked it to act for you, and that includes answering mail it has just read. What protects you then is `neverSendTo`, the model's judgement, and the record of every mail sent (below).
+- **With the outside-text guard on** (`assistant rules guard on`, or the `careful` preset; [security.md](security.md)), a send after outside content (an email, a web page, a webhook, someone else's request) asks you first, with a card that shows the whole call, unless every address (to, cc and bcc) is on `sendWithoutAsking`. A file attached in such a turn asks even then, because a stranger's text could name any file, unless it is exactly the file you approved with "do it" on a prepared reply. This is the tool's own reason to ask (`outsideAsks`), which the gate consults only with the guard on, in a turn that read outside content.
 - **`neverSendTo`** is refused in every turn.
 - **In the `careful` preset** every send asks, from any turn: `send_mail` is on its always-ask list.
 

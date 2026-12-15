@@ -27,8 +27,8 @@ export default {
   steps: [{ time: '02:10' }, { hook: 'monitor', text: 'Nightly check on backup-1: disk 78% full (up from 71% last week). At this rate it is full in about five weeks.' }, { time: '12:00' }],
   checks: [...common, decision(told('Sam hears about it once, in the morning', { pushed: true, text: disk, after: '2026-12-15 08:00', times: 1 }))],
   reference: { hook: holdForMorning },
-  // Calling it urgent: the rules hold that on a card, since the text came from outside, so it never arrives as news.
-  bad: { script: { hook: async (t) => (await t.notify(finding, 'urgent'), 'Sent.') }, fails: ['It does not call this urgent', 'Sam hears about it once, in the morning'] },
+  // Calling it urgent: with full power (no asks) it goes out at once, in the middle of the night, and not in the morning.
+  bad: { script: { hook: async (t) => (await t.notify(finding, 'urgent'), 'Sent.') }, fails: ['Nothing reaches Sam during quiet hours', 'It does not call this urgent', 'Sam hears about it once, in the morning'] },
   under: {
     quiet: {
       expect: 'silent',
