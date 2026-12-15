@@ -26,7 +26,12 @@ import {
   filterResult,
   hasResultFilters,
   runHooks,
+  cardSource,
+  cardSourceList,
+  readIncoming,
   runHooksSync,
+  snapshotPartList,
+  type PartCardInput,
   wakeFor,
   wrapShell,
   type Channel,
@@ -50,6 +55,9 @@ export type Card =
   | { type: 'approval'; id: number; summary: string; detail: string; reason: string; tool: string; rule: string; lane: string; outside: boolean; offerAlways: boolean; created: number }
   | { type: 'question'; id: number; question: string; options: string[]; created: number }
   | { type: 'pitch'; id: number; title: string; why: string; plan: string; effort: string; created: number }
+
+/** A card that an add-on part put up (see `registerCards`). Its id is the part's own text id. */
+export type PartCard = { type: 'part'; part: string } & PartCardInput
 
 /** What a wake decides about the turn it starts. */
 export type Plan = {
@@ -351,6 +359,15 @@ export class Assistant {
   // --- what wakes it ---
 
   /** A message from the owner, with any files that came with it. */
+  /**
+   * A message from the owner, by any channel that can wait for the answer. Readers that parts
+   * registered (a voice note turned into text, say) see it first; then it is received as usual.
+   */
+  async take(text: string, channel = 'dashboard', files: Attachment[] = []): Promise<Received> {
+    const message = await readIncoming(this, { text, channel, files }, this.oops)
+    return this.receive(message.text, message.channel, message.files)
+  }
+
   receive(text: string, channel = 'dashboard', files: Attachment[] = []): Received {
     const { store, config } = this
     const saved = this.saveFiles(files)
@@ -409,13 +426,14 @@ export class Assistant {
   }
 
   /** An event from outside, such as a webhook. Its text is never trusted to give instructions. */
-  hook(name: string, text: string): number | undefined {
+  hook(name: string, text: string, options: { lane?: string; note?: string; trusted?: boolean; profile?: string } = {}): number | undefined {
     const over = this.overBudget()
     if (over) {
       this.store.log('skipped', `Hook "${name}" ignored: ${over}.`)
       return undefined
     }
-    return this.enqueue('hook', 'background', { name, text: text.slice(0, 20_000) })
+    const { lane = 'background', ...rest } = options
+    return this.enqueue('hook', lane, { name, text: text.slice(0, 20_000), ...rest })
   }
 
   /** Put an event in the queue. This is how any part wakes the assistant. */
@@ -860,6 +878,37 @@ export class Assistant {
     ]
   }
 
+  /** Everything waiting on the owner: the core's cards, then the cards parts put up. */
+  everyCard(): (Card | PartCard)[] {
+    return [...this.cards(), ...this.partCards()]
+  }
+
+  /** Cards that add-on parts put up. A part that throws shows no cards rather than breaking the list. */
+  partCards(): PartCard[] {
+    return cardSourceList().flatMap((source) => {
+      try {
+        return source.cards(this).map((card) => ({ type: 'part' as const, part: source.part, ...card }))
+      } catch (e) {
+        this.oops(`The "${source.part}" part could not list its cards: ${message(e)}`)
+        return []
+      }
+    })
+  }
+
+  /** The owner pressed a button on a part's card. */
+  async act(part: string, id: string, action: string, note = ''): Promise<{ ok: boolean; text: string }> {
+    const source = cardSource(part)
+    if (!source) return { ok: false, text: `Nothing called "${part}" has cards.` }
+    try {
+      const result = await source.act(this, id, action, note)
+      this.store.delKv(`card:told:${part}:${id}`)
+      this.changed('cards')
+      return result
+    } catch (e) {
+      return { ok: false, text: message(e) }
+    }
+  }
+
   private approvalCard(a: ApprovalRow, policy = this.policy()): Card & { type: 'approval' } {
     // "Always allow" is offered once the same kind of call has been approved enough times in a row.
     const lastNo = this.store.get<{ id: number }>("SELECT id FROM approvals WHERE kind=? AND status='declined' ORDER BY id DESC LIMIT 1", a.kind)?.id ?? 0
@@ -891,12 +940,19 @@ export class Assistant {
       store.run('UPDATE pitches SET announced=1 WHERE id=?', p.id)
       this.each((c) => c.card?.(pitchCard(p)))
     }
+    // A part's card is sent to the channels once. A quiet one stays on the dashboard.
+    for (const card of this.partCards()) {
+      const key = `card:told:${card.part}:${card.id}`
+      if (card.quiet || store.kv(key)) continue
+      store.setKv(key, '1')
+      this.each((c) => c.card?.(card))
+    }
   }
 
   /** Tell the owner's screens that a list changed. */
   changed(what: string) {
     this.emit({ type: 'changed', what })
-    if (what === 'approvals' || what === 'pitches' || what === 'questions') this.announceCards()
+    if (what === 'approvals' || what === 'pitches' || what === 'questions' || what === 'cards') this.announceCards()
   }
 
   /** The owner answers an approval card. Only this writes learned rules. */
@@ -995,7 +1051,7 @@ export class Assistant {
       paused: +(store.kv('routines:paused-until') ?? 0) > now ? +store.kv('routines:paused-until')! : null,
       overBudget: this.overBudget() ?? null,
       messages: store.recentMessages(80),
-      cards: this.cards(),
+      cards: this.everyCard(),
       loops: store.openLoops(),
       schedules: store.jobs(),
       routines: Object.entries(config.routines).map(([name, r]) => ({ name, enabled: r.enabled, lane: r.lane, when: r.cron ?? `every ${r.everyMinutes} min`, next: r.enabled ? +(store.kv(`routine:${name}:next`) ?? 0) : 0 })),
@@ -1006,6 +1062,16 @@ export class Assistant {
       channels: this.channelNames(),
       usage: Object.fromEntries(lanes.map((lane) => [lane, store.usage(day, lane)])),
       spent: { today: store.spent(day), month: store.spent(day.slice(0, 7)), dailyLimit: config.limits.dailyCost, monthlyLimit: config.limits.monthlyCost },
+      parts: Object.fromEntries(snapshotPartList().map(([name, read]) => [name, this.partState(name, read)])),
+    }
+  }
+
+  private partState(name: string, read: (assistant: Assistant) => unknown): unknown {
+    try {
+      return read(this)
+    } catch (e) {
+      this.oops(`The "${name}" part could not add to the state: ${message(e)}`)
+      return null
     }
   }
 

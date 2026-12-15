@@ -5,7 +5,7 @@
 // This file imports only types, so anything may import it without a cycle.
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { Assistant, Card, Plan } from './assistant.ts'
+import type { Assistant, Attachment, Card, PartCard, Plan } from './assistant.ts'
 import type { Config, Profile } from './config.ts'
 import type { Engine, ToolSpec, TurnRequest, TurnResult } from './engine.ts'
 import type { Paths } from './home.ts'
@@ -75,7 +75,7 @@ export type Channel = {
   /** A message for the owner. push is true when they did not just ask for it. */
   message?(message: MessageRow, push: boolean): void | Promise<void>
   /** Something needs an answer. */
-  card?(card: Card): void | Promise<void>
+  card?(card: Card | PartCard): void | Promise<void>
 }
 /** Makes a channel from its entry in config.channels. */
 export type ChannelFactory = (settings: Record<string, unknown>, name: string) => Channel
@@ -294,6 +294,72 @@ export function registerCli(command: CliCommand) {
 export const cliCommand = (name: string) => cliCommands.get(name)
 export const cliList = () => [...cliCommands.values()]
 
+// --- messages on their way in -----------------------------------------------------------------------
+
+/** A message from the owner before the assistant has seen it. */
+export type Incoming = { text: string; channel: string; files: Attachment[] }
+/**
+ * A reader looks at an incoming message first and may change it: turn a voice note into text,
+ * read a picture, drop a file. Readers run in the order they were registered. Returning nothing
+ * leaves the message as it is.
+ */
+export type IncomingReader = (assistant: Assistant, message: Incoming) => Incoming | void | Promise<Incoming | void>
+const incomingReaders: IncomingReader[] = []
+export function registerIncoming(reader: IncomingReader) {
+  incomingReaders.push(reader)
+}
+/** A reader that throws is logged and skipped: a broken add-on must not eat the owner's message. */
+export async function readIncoming(assistant: Assistant, message: Incoming, onError: (text: string) => void): Promise<Incoming> {
+  for (const reader of incomingReaders) {
+    try {
+      message = (await reader(assistant, message)) ?? message
+    } catch (e) {
+      onError(`A reader of incoming messages failed: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+  return message
+}
+
+// --- cards a part puts in front of the owner ----------------------------------------------------------
+
+/**
+ * A card from an add-on part: a title, a few lines, and buttons. The dashboard, Telegram and the
+ * command line all draw it the same way, so a part gets a place in front of the owner without
+ * touching any of them. `id` is the part's own, and must stay the same while the card is open.
+ */
+export type PartCardInput = {
+  id: string
+  title: string
+  text: string
+  /** Longer text shown folded: a draft, a diff, the exact words that would be shared. */
+  detail?: string
+  actions: { id: string; label: string; primary?: boolean }[]
+  /** True: show it on the dashboard only, never push it to a phone. */
+  quiet?: boolean
+  created: number
+}
+export type CardSource = {
+  part: string
+  cards(assistant: Assistant): PartCardInput[]
+  /** The owner pressed a button. Return what to tell them. */
+  act(assistant: Assistant, id: string, action: string, note: string): { ok: boolean; text: string } | Promise<{ ok: boolean; text: string }>
+}
+const cardSources = new Map<string, CardSource>()
+export function registerCards(source: CardSource) {
+  cardSources.set(source.part, source)
+}
+export const cardSource = (part: string) => cardSources.get(part)
+export const cardSourceList = () => [...cardSources.values()]
+
+// --- a part's own piece of the state the dashboard loads ------------------------------------------------
+
+const snapshotParts = new Map<string, (assistant: Assistant) => unknown>()
+/** Add `parts.<name>` to what `/api/state` returns, so a part's view can draw from the first load. Keep it small and quick. */
+export function registerSnapshot(name: string, read: (assistant: Assistant) => unknown) {
+  snapshotParts.set(name, read)
+}
+export const snapshotPartList = () => [...snapshotParts.entries()]
+
 // --- what an extension file is handed -------------------------------------------------------------
 
 export type ExtensionApi = {
@@ -312,6 +378,9 @@ export type ExtensionApi = {
   registerRoute: typeof registerRoute
   registerSettings: typeof registerSettings
   registerCli: typeof registerCli
+  registerIncoming: typeof registerIncoming
+  registerCards: typeof registerCards
+  registerSnapshot: typeof registerSnapshot
   settingsOf: typeof settingsOf
 }
 export function extensionApi(assistant: Assistant): ExtensionApi {
@@ -330,6 +399,9 @@ export function extensionApi(assistant: Assistant): ExtensionApi {
     registerRoute,
     registerSettings,
     registerCli,
+    registerIncoming,
+    registerCards,
+    registerSnapshot,
     settingsOf,
   }
 }

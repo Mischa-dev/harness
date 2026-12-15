@@ -31,7 +31,7 @@ registerRoute('POST', '/api/message', async ({ assistant, body }) => {
     .filter((f): f is Record<string, unknown> => !!f && typeof f.data === 'string')
     .map((f) => ({ name: text(f.name) || 'file', mimeType: text(f.mimeType) || 'application/octet-stream', data: f.data as string }))
   if (!message && !files.length) throw refuse(400, 'Say something.')
-  return assistant.receive(message, text(input.channel) === 'terminal' ? 'terminal' : 'dashboard', files)
+  return assistant.take(message, text(input.channel) === 'terminal' ? 'terminal' : 'dashboard', files)
 })
 
 registerRoute('POST', '/api/stop', ({ assistant, url }) => ({ stopped: assistant.cancel(url.searchParams.get('lane') ?? 'chat') }))
@@ -60,6 +60,11 @@ registerRoute('POST', '/api/pitches/:id', async ({ assistant, params, body }) =>
   return assistant.judge(+params.id!, verdict, text(input.note))
 })
 registerRoute('POST', '/api/questions/:id', async ({ assistant, params, body }) => assistant.answer(+params.id!, text((await body()).answer)))
+// A button on a card that an add-on part put up.
+registerRoute('POST', '/api/cards/:part/:id', async ({ assistant, params, body }) => {
+  const input = await body()
+  return assistant.act(params.part!, params.id!, text(input.action), text(input.note))
+})
 
 // --- work: the queue, what ran, and each step it took ---
 

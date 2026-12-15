@@ -25,6 +25,9 @@ const shortTime = (ts: number, tz: string) => {
 }
 const money = (n: number) => (n ? n.toFixed(n < 1 ? 4 : 2) : '0')
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+// Cards that add-on parts put up are not drawn here yet.
+const isCore = (card: State['cards'][number]): card is Card => card.type !== 'part'
+
 const cardKind = (card: Card) => (card.type === 'pitch' ? 'idea' : card.type)
 
 /** A card as the terminal shows it: what is asked, and what there is to judge it by. */
@@ -237,7 +240,7 @@ command({
       const { cards } = await client.get<State>('api/state')
       if (asJson) return json(cards)
       if (!cards.length) return out('Nothing is waiting for your answer.')
-      return out(cards.map((card) => `${cardText(card)}\n    ${paint.dim(cardHint(card))}`).join('\n\n'))
+      return out(cards.filter(isCore).map((card) => `${cardText(card)}\n    ${paint.dim(cardHint(card))}`).join('\n\n'))
     }
     const action = CARD_VERBS[verb]
     if (!action) misuse(`"cards ${verb}" is not something cards does. Try: approve, deny, always, answer, do, later, no, less.`)
@@ -435,7 +438,7 @@ async function chat(client: Client) {
   /** Bring the next waiting card up, also while the person sits at the prompt: what they type next then answers it. */
   const present = () => {
     if (showing) return
-    showing = cards.find((c) => !handled.has(`${c.type}:${c.id}`))
+    showing = cards.filter(isCore).find((c) => !handled.has(`${c.type}:${c.id}`))
     if (!showing) return
     handled.add(`${showing.type}:${showing.id}`)
     if (prompt) prompt = cardPrompt(showing)

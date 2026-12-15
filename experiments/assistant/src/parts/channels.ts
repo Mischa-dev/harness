@@ -16,7 +16,7 @@
 
 import { execFile } from 'node:child_process'
 import { createHmac } from 'node:crypto'
-import type { Assistant, Card, Channel } from '../assistant.ts'
+import type { Assistant, Card, Channel, PartCard } from '../assistant.ts'
 import { registerChannelKind } from '../registry.ts'
 import type { MessageRow } from '../store.ts'
 import { splitMessage } from '../telegram.ts'
@@ -26,7 +26,7 @@ import { splitMessage } from '../telegram.ts'
 /** One thing to tell the owner, already put into words. */
 export type Notice = {
   /** "urgent" is a notification that came through during quiet hours, which only urgent ones do. */
-  kind: 'message' | 'urgent' | 'error' | 'approval' | 'question' | 'idea'
+  kind: 'message' | 'urgent' | 'error' | 'approval' | 'question' | 'idea' | 'card'
   title: string
   text: string
   /** The dashboard's address, when the channel's settings give one. Never holds the key. */
@@ -34,13 +34,14 @@ export type Notice = {
   /** When, by the assistant's clock. */
   at: number
   message?: MessageRow
-  card?: Card
+  card?: Card | PartCard
 }
 export type Send = (notice: Notice, assistant: Assistant) => Promise<void>
 
-function cardWords(card: Card, who: string): Pick<Notice, 'kind' | 'title' | 'text'> {
+function cardWords(card: Card | PartCard, who: string): Pick<Notice, 'kind' | 'title' | 'text'> {
   if (card.type === 'approval') return { kind: 'approval', title: `${who} needs your yes`, text: `${card.summary}\n\n${card.reason}${card.outside ? ' It read outside content earlier in this turn.' : ''}` }
   if (card.type === 'question') return { kind: 'question', title: `${who} has a question`, text: `${card.question}${card.options.length ? `\n\n${card.options.map((option, i) => `${i + 1}. ${option}`).join('\n')}` : ''}` }
+  if (card.type === 'part') return { kind: 'card', title: card.title, text: card.text }
   return { kind: 'idea', title: `${who} has an idea`, text: `${card.title}\n\n${card.why}` }
 }
 
@@ -117,7 +118,7 @@ async function post(http: HttpPost, what: string, url: string, headers: Record<s
 
 // --- ntfy: push notifications to a phone ----------------------------------------------------------
 
-const NTFY_PRIORITY: Record<Notice['kind'], number> = { message: 3, urgent: 5, error: 3, approval: 4, question: 4, idea: 2 }
+const NTFY_PRIORITY: Record<Notice['kind'], number> = { message: 3, urgent: 5, error: 3, approval: 4, question: 4, idea: 2, card: 3 }
 const NTFY_TAGS: Partial<Record<Notice['kind'], string>> = { urgent: 'rotating_light', error: 'warning', approval: 'lock', question: 'question', idea: 'bulb' }
 
 /**
