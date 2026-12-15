@@ -8,6 +8,7 @@ import { test } from 'node:test'
 import { checkConfig, checkPreset, ConfigError, loadConfig, loadPolicy } from '../src/config.ts'
 import { promptFile, readPrompt, type Paths } from '../src/home.ts'
 import { allLayered, findLayered, layersOf, listPresets, places, resolvePresets } from '../src/layers.ts'
+import { registerWords, say, wordProblems, wordsOf } from '../src/words.ts'
 import { makeHome, world } from './support.ts'
 
 function preset(paths: Paths, name: string, file: Record<string, unknown> | undefined, others: Record<string, string> = {}) {
@@ -160,4 +161,27 @@ test('the assistant cannot write itself a preset: the home\'s presets folder is 
   await w.assistant.settle()
   assert.match(answer, /off limits/)
   assert.equal(listPresets(w.paths.root).some((p) => p.name === 'mine'), false)
+})
+
+test('a sentence the code says can be reworded by the home or a preset, and an edit applies at once', () => {
+  registerWords('layers-test', { hello: 'Hello, {{who}}.', bye: { text: 'Bye.', note: 'said at the end' } })
+  const paths = makeHome()
+  assert.equal(say(paths, 'layers-test.hello', { who: 'Sam' }), 'Hello, Sam.')
+  preset(paths, 'dutch', {}, { 'words.json': JSON.stringify({ 'layers-test.hello': 'Hallo, {{who}}.', 'layers-test.bye': 'Dag.' }) })
+  settings(paths, { presets: ['dutch'] })
+  loadConfig(paths)
+  assert.equal(say(paths, 'layers-test.hello', { who: 'Sam' }), 'Hallo, Sam.')
+  // The home's own file wins over its presets; a key it does not name keeps the preset's wording.
+  writeFileSync(join(paths.root, 'words.json'), JSON.stringify({ 'layers-test.hello': 'Hey {{who}}!', 'nothing.here': 'x', 'layers-test.bye': 3 }))
+  assert.equal(say(paths.root, 'layers-test.hello', { who: 'Sam' }), 'Hey Sam!')
+  assert.equal(say(paths, 'layers-test.bye'), 'Dag.')
+  assert.deepEqual(wordsOf(paths).filter((w) => w.part === 'layers-test').map((w) => [w.key, w.text, w.default, w.from]), [
+    ['layers-test.bye', 'Dag.', 'Bye.', 'preset dutch'],
+    ['layers-test.hello', 'Hey {{who}}!', 'Hello, {{who}}.', 'home'],
+  ])
+  assert.match(wordProblems(paths).join(' | '), /"layers-test\.bye" must be text.*"nothing\.here", which is not a sentence/)
+  // A file that cannot be read changes nothing.
+  writeFileSync(join(paths.root, 'words.json'), '{ broken')
+  assert.equal(say(paths, 'layers-test.hello', { who: 'Sam' }), 'Hallo, Sam.')
+  assert.throws(() => say(paths, 'layers-test.nope'), /No sentence is registered/)
 })
