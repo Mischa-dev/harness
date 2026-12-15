@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Assistant</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --surface: #ffffff; --raised: #fbfaf8; --text: #1b1a18; --muted: #6d6a63; --line: #e5e2da;
+    --accent: #3d5bd9; --accent-text: #ffffff; --accent-soft: #eef1fd; --warn: #a5560a; --warn-soft: #fdf3e3;
+    --danger: #bb2c2c; --ok: #2a7d3c; --shadow: 0 1px 2px rgba(20, 18, 12, .06), 0 4px 16px rgba(20, 18, 12, .05);
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #131315; --surface: #1c1c20; --raised: #222227; --text: #ececee; --muted: #9a99a2; --line: #2d2d35;
+      --accent: #8fa3fb; --accent-text: #11131c; --accent-soft: #23283f; --warn: #f0b35c; --warn-soft: #332815;
+      --danger: #f08080; --ok: #6fcf85; --shadow: 0 1px 2px rgba(0, 0, 0, .4);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; display: flex; flex-direction: column; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  header { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--surface); }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: -.01em; }
+  .status { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; min-width: 0; }
+  .status span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+  .dot.busy { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .meta { margin-left: auto; color: var(--muted); font-size: 12.5px; display: flex; gap: 12px; align-items: center; white-space: nowrap; }
+  .ghost { border: 1px solid var(--line); background: transparent; border-radius: 8px; padding: 4px 10px; font-size: 13px; }
+  .ghost:hover { background: var(--raised); }
+  nav { display: none; border-bottom: 1px solid var(--line); background: var(--surface); }
+  nav button { flex: 1; border: 0; background: none; padding: 10px; font-size: 14px; color: var(--muted); border-bottom: 2px solid transparent; }
+  nav button.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  .count { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--warn); color: var(--surface); font-size: 11.5px; font-weight: 700; line-height: 18px; text-align: center; margin-left: 4px; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 390px; }
+  #chat { display: flex; flex-direction: column; min-height: 0; }
+  #messages { flex: 1; overflow-y: auto; padding: 22px 18px 8px; }
+  .thread { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .msg { max-width: 88%; }
+  .msg .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.user { align-self: flex-end; background: var(--accent); color: var(--accent-text); padding: 8px 13px; border-radius: 16px 16px 4px 16px; }
+  .msg.assistant { align-self: flex-start; }
+  .msg.note { align-self: center; color: var(--muted); font-size: 13px; text-align: center; max-width: 100%; }
+  .msg .when { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+  .msg.user .when { display: none; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; color: var(--accent); background: var(--accent-soft); border-radius: 5px; padding: 1px 6px; margin-bottom: 4px; }
+  .msg code, .card code { font-family: var(--mono); font-size: .88em; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; padding: 0 4px; }
+  .msg.user code { background: rgba(255, 255, 255, .18); border-color: transparent; }
+  .msg pre { background: var(--raised); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; overflow-x: auto; margin: 6px 0; white-space: pre; }
+  .msg pre code { border: 0; padding: 0; background: none; }
+  .msg a { color: var(--accent); }
+  .steps { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
+  .step { font-family: var(--mono); font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 560px; }
+  .typing::after { content: "▍"; animation: pulse 1s steps(2) infinite; color: var(--muted); }
+  .empty { color: var(--muted); text-align: center; margin: 12vh auto 0; max-width: 420px; }
+  .empty b { display: block; color: var(--text); font-size: 18px; margin-bottom: 6px; }
+  form { padding: 10px 18px calc(14px + env(safe-area-inset-bottom)); }
+  .composer { max-width: 760px; margin: 0 auto; display: flex; gap: 8px; align-items: flex-end; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 8px 8px 8px 14px; box-shadow: var(--shadow); }
+  .composer:focus-within { border-color: var(--accent); }
+  textarea { flex: 1; border: 0; outline: 0; resize: none; background: none; color: inherit; font: inherit; max-height: 180px; padding: 5px 0; }
+  .send { border: 0; background: var(--accent); color: var(--accent-text); border-radius: 10px; padding: 7px 14px; font-weight: 600; }
+  .send.stop { background: var(--danger); color: #fff; }
+  .send:disabled { opacity: .45; cursor: default; }
+  aside { border-left: 1px solid var(--line); overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 22px; background: var(--bg); }
+  section h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; font-weight: 650; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; box-shadow: var(--shadow); margin-bottom: 10px; }
+  .card.approval { border-left: 3px solid var(--warn); }
+  .card.pitch { border-left: 3px solid var(--accent); }
+  .card .kind { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--warn); }
+  .card.pitch .kind { color: var(--accent); }
+  .card .what { font-weight: 600; margin: 4px 0; overflow-wrap: anywhere; }
+  .card .what code { display: block; padding: 6px 8px; white-space: pre-wrap; font-weight: 400; }
+  .card p { margin: 4px 0; color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .card p.plan { color: var(--text); }
+  .warnline { color: var(--warn) !important; background: var(--warn-soft); border-radius: 6px; padding: 4px 8px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .actions button { border: 1px solid var(--line); background: var(--raised); border-radius: 8px; padding: 5px 11px; font-size: 13.5px; font-weight: 550; }
+  .actions button:hover { border-color: var(--muted); }
+  .actions .yes { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .actions .no { color: var(--danger); }
+  .card input { width: 100%; margin-top: 8px; border: 1px solid var(--line); background: var(--raised); color: inherit; border-radius: 8px; padding: 5px 9px; font: inherit; font-size: 13px; }
+  .quiet { color: var(--muted); font-size: 13.5px; }
+  ul.rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  ul.rows li { display: flex; gap: 8px; justify-content: space-between; align-items: baseline; font-size: 13.5px; }
+  ul.rows li span:first-child { overflow-wrap: anywhere; }
+  ul.rows .sub { color: var(--muted); font-size: 12px; white-space: nowrap; flex: none; }
+  .late { color: var(--danger) !important; }
+  .feed li { justify-content: flex-start; }
+  .feed .k { flex: none; font-size: 11px; font-weight: 650; color: var(--muted); width: 62px; text-transform: uppercase; letter-spacing: .03em; padding-top: 2px; }
+  .feed .k.error, .feed .k.deny, .feed .k.declined { color: var(--danger); }
+  .feed .k.ask, .feed .k.held, .feed .k.paused { color: var(--warn); }
+  .feed .t { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--text); width: min(760px, 94vw); max-height: 86vh; padding: 0; box-shadow: 0 20px 60px rgba(0, 0, 0, .3); }
+  dialog::backdrop { background: rgba(0, 0, 0, .4); }
+  dialog .head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--surface); }
+  dialog .head b { font-size: 15px; }
+  dialog .in { padding: 4px 16px 16px; }
+  dialog h3 { font-size: 13px; margin: 16px 0 6px; font-family: var(--mono); color: var(--muted); }
+  dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--raised); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; margin: 0; font: 13px/1.5 var(--mono); }
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; }
+    nav { display: flex; }
+    aside { border-left: 0; }
+    body[data-tab="chat"] aside, body[data-tab="you"] #chat, body[data-tab="activity"] #chat { display: none; }
+    body[data-tab="you"] .only-activity, body[data-tab="activity"] .only-you { display: none; }
+    .meta .usage { display: none; }
+  }
+</style>
+</head>
+<body data-tab="chat">
+<header>
+  <h1 id="name">Assistant</h1>
+  <div class="status"><span class="dot" id="dot"></span><span id="status">Connecting</span></div>
+  <div class="meta"><span class="usage" id="usage"></span><button class="ghost" id="memory">Memory</button></div>
+</header>
+<nav>
+  <button data-tab="chat" class="on">Chat</button>
+  <button data-tab="you">For you<span class="count" id="count" hidden></span></button>
+  <button data-tab="activity">Activity</button>
+</nav>
+<main>
+  <div id="chat">
+    <div id="messages"><div class="thread" id="thread"></div></div>
+    <form id="form"><div class="composer">
+      <textarea id="input" rows="1" placeholder="Message" autofocus></textarea>
+      <button class="send" id="send">Send</button>
+    </div></form>
+  </div>
+  <aside>
+    <section class="only-you"><h2>Needs you</h2><div id="cards"></div></section>
+    <section class="only-you"><h2>Open loops</h2><div id="loops"></div></section>
+    <section class="only-you"><h2>Coming up</h2><div id="coming"></div></section>
+    <section class="only-activity"><h2>Activity</h2><div id="activity"></div></section>
+  </aside>
+</main>
+<dialog id="dialog"><div class="head"><b>What it remembers</b><button class="ghost" id="close">Close</button></div><div class="in" id="memory-body"></div></dialog>
+<script>
+const $ = (id) => document.getElementById(id)
+let S = null
+let live = null // the chat turn in progress: { event, text, steps }
+let unseen = 0
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+// A small, safe subset of Markdown: code, bold and links. Everything is escaped first.
+function md(text) {
+  const blocks = []
+  let out = esc(text).replace(/```[^\n]*\n([\s\S]*?)(```|$)/g, (_all, code) => { blocks.push(code); return `\u0000${blocks.length - 1}\u0000` })
+  out = out.replace(/`([^`\n]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>')
+  return out.replace(/\u0000(\d+)\u0000/g, (_all, i) => `<pre><code>${blocks[+i]}</code></pre>`)
+}
+const fmt = (opts) => new Intl.DateTimeFormat(undefined, { timeZone: S?.timezone, ...opts })
+const day = (ts) => fmt({ year: 'numeric', month: '2-digit', day: '2-digit' }).format(ts)
+function when(ts) {
+  const time = fmt({ hour: 'numeric', minute: '2-digit' }).format(ts)
+  return day(ts) === day(S?.now ?? Date.now()) ? time : `${fmt({ weekday: 'short', month: 'short', day: 'numeric' }).format(ts)}, ${time}`
+}
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  if (res.status === 401) { document.body.innerHTML = '<div class="empty"><b>Signed out</b>Open the link that was printed when the assistant started.</div>'; throw Error('signed out') }
+  return res.json()
+}
+
+function atBottom() { const m = $('messages'); return m.scrollHeight - m.scrollTop - m.clientHeight < 80 }
+function toBottom() { const m = $('messages'); m.scrollTop = m.scrollHeight }
+
+function renderMessages() {
+  const stick = atBottom()
+  const parts = S.messages.map((m) => {
+    const tag = m.role === 'assistant' && m.channel === 'notify' ? '<div class="tag">On its own</div>' : ''
+    return `<div class="msg ${m.role}">${tag}<div class="body">${m.role === 'note' ? esc(m.text) : md(m.text)}</div>${m.role === 'note' ? '' : `<div class="when">${when(m.created)}</div>`}</div>`
+  })
+  if (!parts.length && !live) parts.push(`<div class="empty"><b>${esc(S.name)} is running.</b>Say hello, give it something to do, or tell it what to keep an eye on. It will also work on its own and bring you what it finds.</div>`)
+  $('thread').innerHTML = parts.join('') + '<div id="live"></div>'
+  renderLive()
+  if (stick) toBottom()
+}
+function renderLive() {
+  const el = $('live')
+  if (!el) return
+  const stick = atBottom()
+  if (!live) el.innerHTML = ''
+  else {
+    const steps = live.steps.slice(-3).map((s) => `<div class="step">${esc(s)}</div>`).join('')
+    el.innerHTML = `<div class="msg assistant"><div class="steps">${steps}</div><div class="body typing">${md(live.text)}</div></div>`
+  }
+  if (stick) toBottom()
+}
+
+function renderCards() {
+  const cards = S.cards
+  $('count').hidden = !cards.length
+  $('count').textContent = cards.length
+  $('cards').innerHTML = cards.length ? cards.map((c) => c.type === 'approval' ? `
+    <div class="card approval" data-id="${c.id}">
+      <div class="kind">Needs your yes</div>
+      <div class="what"><code>${esc(c.summary)}</code></div>
+      <p>${esc(c.reason)}</p>
+      ${c.outside ? '<p class="warnline">It read outside content earlier in this turn. Check this is something you want.</p>' : ''}
+      <div class="actions">
+        <button class="yes" data-act="approve">Approve</button>
+        ${c.offerAlways ? `<button data-act="always" title="${esc(c.rule)}">Always allow</button>` : ''}
+        <button class="no" data-act="decline">No</button>
+      </div>
+      <input placeholder="Add a note (optional)" aria-label="Note">
+    </div>` : `
+    <div class="card pitch" data-id="${c.id}">
+      <div class="kind">Idea${c.effort ? ` · ${esc(c.effort)}` : ''}</div>
+      <div class="what">${esc(c.title)}</div>
+      <p>${esc(c.why)}</p>
+      <p class="plan">${esc(c.plan)}</p>
+      <div class="actions">
+        <button class="yes" data-verdict="do">Do it</button>
+        <button data-verdict="later">Later</button>
+        <button class="no" data-verdict="no">No</button>
+        <button data-verdict="less">Less like this</button>
+      </div>
+      <input placeholder="Add a note (optional)" aria-label="Note">
+    </div>`).join('') : '<div class="quiet">Nothing needs you.</div>'
+}
+function renderSide() {
+  renderCards()
+  $('loops').innerHTML = S.loops.length ? `<ul class="rows">${S.loops.map((l) => `<li><span>${esc(l.title)}</span>${l.due ? `<span class="sub ${l.due < S.now ? 'late' : ''}">${when(l.due)}</span>` : ''}</li>`).join('')}</ul>` : '<div class="quiet">Nothing open.</div>'
+  const coming = [...S.schedules.map((j) => ({ title: j.title, at: j.due })), ...S.routines.filter((r) => r.next).map((r) => ({ title: r.name, at: r.next, routine: true }))].sort((a, b) => a.at - b.at)
+  $('coming').innerHTML = coming.length ? `<ul class="rows">${coming.map((c) => `<li><span>${esc(c.title)}${c.routine ? ' <span class="sub">routine</span>' : ''}</span><span class="sub">${when(c.at)}</span></li>`).join('')}</ul>` : '<div class="quiet">Nothing scheduled.</div>'
+  const feed = S.activity.filter((a) => a.kind !== 'tool').slice(-40).reverse()
+  $('activity').innerHTML = feed.length ? `<ul class="rows feed">${feed.map((a) => `<li title="${esc(when(a.at))}"><span class="k ${esc(a.kind)}">${esc(a.kind)}</span><span class="t">${esc(a.text)}</span></li>`).join('')}</ul>` : '<div class="quiet">Nothing yet.</div>'
+}
+function renderHead() {
+  $('name').textContent = S.name
+  const chat = S.working.find((w) => w.lane === 'chat')
+  const back = S.working.find((w) => w.lane === 'background')
+  const names = { routine: 'a routine', job: 'a schedule', task: 'a background task', approved: 'an approved action', pitch: 'an idea you approved', hook: 'an outside event' }
+  $('dot').className = 'dot' + (chat || back ? ' busy' : '')
+  $('status').textContent = chat ? 'Working on your message' : back ? `Working in the background on ${names[back.kind] || back.kind}` : 'Idle'
+  const u = S.usage, turns = u.chat.turns + u.background.turns, cost = u.chat.cost + u.background.cost
+  $('usage').textContent = `Today: ${turns} turn${turns === 1 ? '' : 's'}${cost ? ` · $${cost.toFixed(2)}` : ''} · initiative ${S.initiative}`
+  const send = $('send'), stop = !!chat && !$('input').value.trim()
+  send.textContent = stop ? 'Stop' : 'Send'
+  send.classList.toggle('stop', stop)
+  document.title = (S.cards.length + unseen ? `(${S.cards.length + unseen}) ` : '') + S.name
+}
+function render() { renderHead(); renderMessages(); renderSide() }
+
+let pending = null
+function refresh() {
+  if (pending) return pending
+  pending = new Promise((r) => setTimeout(r, 60)).then(() => api('/api/state')).then((s) => { S = s; if (!S.working.some((w) => w.lane === 'chat')) live = null; render() }).finally(() => { pending = null })
+  return pending
+}
+
+function connect() {
+  const stream = new EventSource('/api/stream')
+  stream.onopen = refresh
+  stream.onmessage = (e) => {
+    const ev = JSON.parse(e.data)
+    if (!S) return
+    if (ev.type === 'delta' && ev.lane === 'chat') { live ??= { event: ev.event, text: '', steps: [] }; live.text += ev.text; renderLive() }
+    else if (ev.type === 'tool' && ev.lane === 'chat') { live ??= { event: ev.event, text: '', steps: [] }; live.steps.push(ev.text); renderLive() }
+    else if (ev.type === 'working') {
+      if (ev.lane === 'chat') live = ev.event ? { event: ev.event, text: '', steps: [] } : null
+      refresh()
+    } else if (ev.type === 'message') {
+      if (ev.message.role !== 'user' && document.hidden) unseen++
+      if (ev.message.role === 'assistant' && live) live.text = ''
+      refresh()
+    } else refresh()
+  }
+  stream.onerror = () => { $('status').textContent = 'Reconnecting'; $('dot').className = 'dot busy' }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { unseen = 0; if (S) renderHead() } })
+
+const input = $('input')
+function grow() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 180) + 'px' }
+input.addEventListener('input', () => { grow(); if (S) renderHead() })
+input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('form').requestSubmit() } })
+$('form').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const text = input.value.trim()
+  if (!text) { if (S?.working.some((w) => w.lane === 'chat')) await api('/api/stop', {}); return }
+  input.value = ''; grow()
+  await api('/api/message', { text })
+  toBottom()
+})
+$('cards').addEventListener('click', async (e) => {
+  const button = e.target.closest('button'); if (!button) return
+  const card = button.closest('.card'), id = card.dataset.id, note = card.querySelector('input').value
+  card.querySelectorAll('button').forEach((b) => (b.disabled = true))
+  if (button.dataset.act) await api(`/api/approvals/${id}`, { decision: button.dataset.act, note })
+  else await api(`/api/pitches/${id}`, { verdict: button.dataset.verdict, note })
+  refresh()
+})
+document.querySelector('nav').addEventListener('click', (e) => {
+  const tab = e.target.closest('button')?.dataset.tab; if (!tab) return
+  document.body.dataset.tab = tab
+  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab))
+  if (tab === 'chat') toBottom()
+})
+$('memory').addEventListener('click', async () => {
+  const m = await api('/api/memory')
+  const skills = m.skills.length ? m.skills.map((s) => `${s.name}: ${s.description}`).join('\n') : 'None yet. It writes one when it works out a procedure worth repeating.'
+  $('memory-body').innerHTML = m.files.map((f) => `<h3>${esc(f.name)}</h3><pre>${esc(f.text.trim() || '(empty)')}</pre>`).join('') + `<h3>skills</h3><pre>${esc(skills)}</pre><h3>SOUL.md</h3><pre>${esc(m.soul.trim())}</pre>`
+  $('dialog').showModal()
+})
+$('close').addEventListener('click', () => $('dialog').close())
+
+connect()
+setInterval(() => { if (S && !document.hidden) refresh() }, 60000)
+</script>
+</body>
+</html>
