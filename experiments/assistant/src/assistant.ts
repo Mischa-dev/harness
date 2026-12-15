@@ -271,7 +271,8 @@ export class Assistant {
     return {
       // Its own folders, plus any the owner opened for writing through an area.
       roots: [paths.workspace, paths.state, ...areaRoots(paths)],
-      protected: [paths.policy, paths.config, join(paths.root, 'config.local.json'), paths.private, paths.extensions, paths.areas],
+      // presets/ too: a preset carries settings and rules, so the assistant must not be able to write one for itself.
+      protected: [paths.policy, paths.config, join(paths.root, 'config.local.json'), paths.private, paths.extensions, paths.areas, join(paths.root, 'presets')],
       protectedNames: ['policy.json', `${home}/config.json`, `${home}/config.local.json`, `${home}/extensions`, `${home}/areas`, 'state.db'],
       cwd: paths.workspace,
       // What later sessions are shown or look up: a turn that read outside content asks before it writes here (policy.taintedMemory).

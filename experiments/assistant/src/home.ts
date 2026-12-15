@@ -16,6 +16,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkConfig, checkPolicy, defaultConfig, jsonSchemas } from './config.ts'
+import { places } from './layers.ts'
 
 export type Paths = {
   root: string
@@ -133,12 +134,24 @@ export function appendLine(file: string, value: unknown) {
   appendFileSync(file, JSON.stringify(value) + '\n', { mode: 0o600 })
 }
 
-/** A prompt by file name: the home's own copy wins, so prompts can be changed without touching the code. */
+/**
+ * A prompt by file name. The winner, first to last: a preset of a mode that is on, the home's
+ * own prompts/ folder, the home's presets, then the one that ships with the assistant. So
+ * prompts can be changed without touching the code, and a preset can bring its own.
+ */
 export function readPrompt(paths: Paths, name: string): string {
-  const own = join(paths.prompts, name)
-  if (existsSync(own)) return readFileSync(own, 'utf8')
+  return readFileSync(promptFile(paths, name).file, 'utf8')
+}
+
+/** Where a prompt comes from: the file, and in words which layer it is ("home", "preset coach", "built in"). */
+export function promptFile(paths: Paths, name: string): { file: string; from: string } {
+  for (const place of places(paths.root)) {
+    // The home's prompt folder can be somewhere else than <root>/prompts (a deployment), a preset's never is.
+    const file = place.from === 'home' ? join(paths.prompts, name) : join(place.dir, 'prompts', name)
+    if (statSync(file, { throwIfNoEntry: false })?.isFile()) return { file, from: place.from }
+  }
   const builtin = join(builtinPrompts, name)
-  if (existsSync(builtin)) return readFileSync(builtin, 'utf8')
+  if (existsSync(builtin)) return { file: builtin, from: 'built in' }
   throw Error(`No prompt named ${name}`)
 }
 

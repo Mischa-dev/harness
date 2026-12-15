@@ -10,6 +10,7 @@ Read one with `assistant config get <setting>`, change one with `assistant confi
 
 | Setting | Type | Default | What it does |
 |---|---|---|---|
+| `presets` | list of text | `[]` | Presets this assistant is built from, by name: each lies over the one before, and your own settings lie over all of them. A preset is a folder in presets/ (yours, or the built-in ones) with settings, rules, prompts and a character. "assistant preset list" shows them. |
 | `name` | text | `"Assistant"` | What the assistant is called. |
 | `owner` | text | `"you"` | What it calls you. |
 | `timezone` | text | this machine's timezone | IANA timezone for every time it shows or is given, such as America/Denver. |
@@ -22,6 +23,15 @@ Read one with `assistant config get <setting>`, change one with `assistant confi
 | `tools.disabled` | list of text | `[]` | Names of the assistant's own tools to switch off everywhere. |
 | `prompt.without` | list of text | `[]` | Names of prompt sections to leave out, such as "areas" or "conversation". "assistant prompt" lists them. |
 | `parts.without` | list of text | `[]` | File names (without .ts) in src/parts/ not to load at all. |
+
+## modes
+
+| Setting | Type | Default | What it does |
+|---|---|---|---|
+| `modes` | named entries, each a group of settings | `{}` | Named ways of behaving that are switched on for a while ("focus", "holiday", "night"). While one is on, its settings and presets lie over your own. In chat: /mode <name>. |
+| `modes.<name>.description` | text |  | What this mode is for, in a line. |
+| `modes.<name>.presets` | list of text |  | Presets that lie over your own settings, prompts and rules while this mode is on. |
+| `modes.<name>.config` | named entries, each anything |  | Settings that apply while this mode is on, shaped like config.json. Only what differs. |
 
 ## profiles
 

@@ -2,8 +2,10 @@
 // feeds the dashboard's settings form and the reference in docs/configuration.md.
 //
 // What is loaded, later layers winning:
-//   the defaults below  <  config.json  <  config.local.json  <  ASSISTANT_CONFIG (a JSON object)
+//   the defaults below  <  the home's presets  <  config.json  <  config.local.json
+//     <  the modes that are on  <  ASSISTANT_CONFIG (a JSON object)
 // Objects merge key by key, so a file only names what it changes. Lists are replaced whole.
+// Presets and modes are how one assistant becomes a different one per person: src/layers.ts.
 
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,6 +14,7 @@ import { Type, type Static, type TSchema } from 'typebox'
 import { Value } from 'typebox/value'
 import { parseCron } from './clock.ts'
 import type { Paths } from './home.ts'
+import { layersOf, resolvePresets, setLayers, type Preset } from './layers.ts'
 import { configCheckList, settingsPartsList } from './registry.ts'
 
 const closed = { additionalProperties: false } as const
@@ -133,9 +136,20 @@ export const SourceSchema = Type.Object(
   { ...closed, description: 'Something checked on a timer by plain code, with no model call. The assistant is woken only when it has something new. Which keys apply depends on the kind.' },
 )
 
+export const ModeSchema = Type.Object(
+  {
+    description: Type.Optional(text('What this mode is for, in a line.')),
+    presets: Type.Optional(list('Presets that lie over your own settings, prompts and rules while this mode is on.')),
+    config: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: 'Settings that apply while this mode is on, shaped like config.json. Only what differs.' })),
+  },
+  closed,
+)
+
 export const ConfigSchema = Type.Object(
   {
     $schema: Type.Optional(Type.String()),
+    presets: list('Presets this assistant is built from, by name: each lies over the one before, and your own settings lie over all of them. A preset is a folder in presets/ (yours, or the built-in ones) with settings, rules, prompts and a character. "assistant preset list" shows them.'),
+    modes: Type.Record(Type.String(), ModeSchema, { description: 'Named ways of behaving that are switched on for a while ("focus", "holiday", "night"). While one is on, its settings and presets lie over your own. In chat: /mode <name>.' }),
     name: text('What the assistant is called.'),
     owner: text('What it calls you.'),
     timezone: text('IANA timezone for every time it shows or is given, such as America/Denver.'),
@@ -220,6 +234,7 @@ export const ConfigSchema = Type.Object(
 )
 
 export type Profile = Static<typeof ProfileSchema>
+export type Mode = Static<typeof ModeSchema>
 export type LaneSettings = Static<typeof LaneSchema>
 export type Routine = Static<typeof RoutineSchema>
 export type McpServer = Static<typeof McpServerSchema>
@@ -248,6 +263,8 @@ export type Policy = Static<typeof PolicySchema>
 const routine = (over: Partial<Routine> & { prompt: string }): Routine => ({ when: 'always', inQuietHours: false, minInitiative: 1, enabled: true, lane: 'background', ...over })
 
 export const defaultConfig = (): Config => ({
+  presets: [],
+  modes: {},
   name: 'Assistant',
   owner: 'you',
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
@@ -391,7 +408,7 @@ function cronProblem(line: string): string | undefined {
  * With `paths` the check can also look on disk (does a routine's prompt file exist).
  * Parts add their own checks with registerConfigCheck (src/registry.ts).
  */
-function finish(config: Config, file: string, paths?: Paths): Config {
+function finish(config: Config, file: string, paths?: Paths, presets: Preset[] = []): Config {
   const base = routine({ prompt: '' })
   for (const [name, r] of Object.entries(config.routines)) config.routines[name] = { ...base, ...r }
   for (const [name, lane] of Object.entries(config.lanes)) config.lanes[name] = { ...{ profile: 'main', concurrency: 1 }, ...lane }
@@ -411,7 +428,7 @@ function finish(config: Config, file: string, paths?: Paths): Config {
     // Looked for only when there is a home to look in: the home's own prompts/ folder counts.
     if (paths && typeof r.prompt === 'string') {
       if (!r.prompt) found.push(`routines.${name}.prompt: name the file in prompts/ that says what this routine does`)
-      else if (!isFile(join(paths.prompts, r.prompt)) && !isFile(join(builtinPrompts, r.prompt))) found.push(`routines.${name}.prompt: there is no prompt file "${r.prompt}" in ${paths.prompts} or among the built-in prompts`)
+      else if (!isFile(join(paths.prompts, r.prompt)) && !isFile(join(builtinPrompts, r.prompt)) && !presets.some((p) => isFile(join(p.dir, 'prompts', r.prompt)))) found.push(`routines.${name}.prompt: there is no prompt file "${r.prompt}" in ${paths.prompts} or among the built-in prompts`)
     }
   }
   for (const [name, source] of Object.entries(config.sources)) {
@@ -461,28 +478,101 @@ export function layered(config: Config, layer: unknown): Config {
   return out
 }
 
+/** What a mode's own settings may not carry: which presets and modes exist is not something a mode changes. */
+const modeConfig = (config: unknown): Record<string, unknown> => {
+  const { presets: _presets, modes: _modes, ...rest } = (config ?? {}) as Record<string, unknown>
+  return rest
+}
+
 /**
  * The settings in force. Throws ConfigError, naming each problem, when a file does not pass.
  * `instead` stands in for the content of config.json, to check a change before it is written.
+ * `options.modes` names the modes that are on right now, in the order they were switched on.
+ *
+ * Loading also records which presets are in force for this home (src/layers.ts), so prompts,
+ * rules and words come from the same ones. A check of a file that is not saved yet does not.
  */
-export function loadConfig(paths: Paths, instead?: { config: Record<string, unknown> }): Config {
-  let config = defaultConfig()
+export function loadConfig(paths: Paths, instead?: { config: Record<string, unknown> }, options: { modes?: string[] } = {}): Config {
+  const files = [paths.config, join(paths.root, 'config.local.json')]
+  const layers = files.map((file) => ({ file, layer: instead && file === paths.config ? instead.config : readObject(file) }))
   let last = paths.config
-  for (const file of [paths.config, join(paths.root, 'config.local.json')]) {
-    const layer = instead && file === paths.config ? instead.config : readObject(file)
-    if (layer) {
-      config = layered(config, layer)
-      last = file
-    }
-  }
+  let env: unknown
   if (process.env.ASSISTANT_CONFIG) {
     try {
-      config = layered(config, JSON.parse(process.env.ASSISTANT_CONFIG))
+      env = JSON.parse(process.env.ASSISTANT_CONFIG)
     } catch {
       throw new ConfigError('ASSISTANT_CONFIG', ['not valid JSON'])
     }
   }
-  return finish(applyAgentOs(config, paths), last, paths)
+  // Which presets: lists are replaced whole, so the last layer that names them decides.
+  let names: unknown = []
+  let namedIn = paths.config
+  for (const { file, layer } of [...layers, { file: 'ASSISTANT_CONFIG', layer: env as Record<string, unknown> | undefined }])
+    if (layer && typeof layer === 'object' && 'presets' in layer) {
+      names = (layer as { presets: unknown }).presets
+      namedIn = file
+    }
+  if (!Array.isArray(names) || names.some((n) => typeof n !== 'string')) throw new ConfigError(namedIn, ['presets: must be a list of preset names'])
+  const under = resolvePresets(paths.root, names as string[])
+  if (under.problems.length) throw new ConfigError(namedIn, under.problems.map((p) => `presets: ${p}`))
+
+  let config = defaultConfig()
+  for (const preset of under.stack) config = layered(config, preset.config)
+  for (const { file, layer } of layers)
+    if (layer) {
+      config = layered(config, layer)
+      last = file
+    }
+  // The modes that are on lie over the home's own settings. One that no longer exists is skipped.
+  const over: Preset[] = []
+  const on: string[] = []
+  for (const name of options.modes ?? []) {
+    const mode = config.modes?.[name]
+    if (!mode || typeof mode !== 'object') continue
+    const found = resolvePresets(paths.root, Array.isArray(mode.presets) ? mode.presets.filter((n): n is string => typeof n === 'string') : [])
+    if (found.problems.length) throw new ConfigError(last, found.problems.map((p) => `modes.${name}.presets: ${p}`))
+    for (const preset of found.stack) {
+      config = layered(config, modeConfig(preset.config))
+      if (!over.includes(preset)) over.push(preset)
+    }
+    config = layered(config, modeConfig(mode.config))
+    on.push(name)
+  }
+  if (env !== undefined) config = layered(config, env)
+  const out = finish(applyAgentOs(config, paths), last, paths, [...under.stack, ...over])
+  // Every mode is checked, on or not: one that would break the settings is found now, not when it is switched on.
+  for (const [name, mode] of Object.entries(out.modes)) {
+    if (on.includes(name)) continue
+    const found = resolvePresets(paths.root, mode.presets ?? [])
+    if (found.problems.length) throw new ConfigError(last, found.problems.map((p) => `modes.${name}.presets: ${p}`))
+    try {
+      let tried = structuredClone(out)
+      for (const preset of found.stack) tried = layered(tried, modeConfig(preset.config))
+      finish(layered(tried, modeConfig(mode.config)), last, paths, [...under.stack, ...found.stack])
+    } catch (e) {
+      if (e instanceof ConfigError) throw new ConfigError(last, e.problems.map((p) => `modes.${name}: ${p}`))
+      throw e
+    }
+  }
+  if (!instead) setLayers(paths.root, { under: under.stack, over, modes: on })
+  return out
+}
+
+/** What is wrong with a preset on its own, laid over the defaults: its file, its settings, its rules. */
+export function checkPreset(root: string, name: string): string[] {
+  const found = resolvePresets(root, [name])
+  if (found.problems.length) return found.problems
+  const out: string[] = []
+  try {
+    let config = defaultConfig()
+    for (const preset of found.stack) config = layered(config, preset.config)
+    finish(config, `preset ${name}`, undefined, found.stack)
+  } catch (e) {
+    if (e instanceof ConfigError) out.push(...e.problems.map((p) => `config.${p}`))
+    else throw e
+  }
+  for (const preset of found.stack) out.push(...problems(PolicySchema, addRules(defaultPolicy(), [preset.policy])).map((p) => `${preset.name === name ? '' : `(from "${preset.name}") `}policy.${p}`))
+  return out
 }
 
 /**
@@ -504,8 +594,39 @@ export function checkConfig(layer: unknown, paths?: Paths): string[] {
   }
 }
 
+const RULE_LISTS = ['allow', 'alwaysAsk', 'deny', 'learned', 'outside'] as const
+
+/**
+ * Rules from presets, laid onto the rules in force. A preset's lists are added, never put in
+ * place of what is there: a preset can bring rules, and cannot quietly drop a deny rule or an
+ * "always ask" the owner or the defaults have. Its single values (mode, promoteAfter,
+ * taintedMemory) apply as given.
+ */
+function addRules(policy: Policy, layers: Record<string, unknown>[], singles = true): Policy {
+  const out = { ...policy } as Policy & Record<string, unknown>
+  for (const layer of layers)
+    for (const [key, value] of Object.entries(layer)) {
+      if ((RULE_LISTS as readonly string[]).includes(key)) {
+        if (Array.isArray(value)) out[key] = [...new Set([...((out[key] as string[]) ?? []), ...value])]
+        else out[key] = value // not a list: left for the check to name
+      } else if (singles) out[key] = value
+    }
+  return out
+}
+
+/**
+ * The rules in force: the defaults, the single values of the home's presets, then policy.json,
+ * then the presets of the modes that are on. Every preset's lists are added at the end.
+ * Which presets: the ones recorded when the settings last loaded (src/layers.ts).
+ */
 export function loadPolicy(paths: Paths): Policy {
-  const policy = merge(defaultPolicy(), readObject(paths.policy))
+  const { under, over } = layersOf(paths.root)
+  let policy = defaultPolicy()
+  // Single values first, so policy.json can still say otherwise.
+  for (const preset of under) policy = addRules(policy, [Object.fromEntries(Object.entries(preset.policy).filter(([k]) => !(RULE_LISTS as readonly string[]).includes(k)))])
+  policy = merge(policy, readObject(paths.policy))
+  policy = addRules(policy, under.map((p) => p.policy), false)
+  policy = addRules(policy, over.map((p) => p.policy))
   const found = problems(PolicySchema, policy)
   if (found.length) throw new ConfigError(paths.policy, found)
   return policy

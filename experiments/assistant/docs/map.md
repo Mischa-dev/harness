@@ -178,6 +178,11 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 
 | Setting | What it does |
 |---|---|
+| `presets` | Presets this assistant is built from, by name: each lies over the one before, and your own settings lie over all of them. A preset is a folder in presets/ (yours, or the built-in ones) with settings, rules, prompts and a character. "assistant preset list" shows them. |
+| `modes` | Named ways of behaving that are switched on for a while ("focus", "holiday", "night"). While one is on, its settings and presets lie over your own. In chat: /mode <name>. |
+| `modes.<name>.description` | What this mode is for, in a line. |
+| `modes.<name>.presets` | Presets that lie over your own settings, prompts and rules while this mode is on. |
+| `modes.<name>.config` | Settings that apply while this mode is on, shaped like config.json. Only what differs. |
 | `name` | What the assistant is called. |
 | `owner` | What it calls you. |
 | `timezone` | IANA timezone for every time it shows or is given, such as America/Denver. |
