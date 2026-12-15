@@ -1,0 +1,299 @@
+// The channels that only send: ntfy, webhook, Discord, Slack and desktop notifications.
+// Each is driven through the assistant, so what is checked is what really goes out after the
+// notify rules have had their say. HTTP and the notification programs are stand-ins.
+
+import assert from 'node:assert/strict'
+import { createHmac } from 'node:crypto'
+import { test } from 'node:test'
+import { fromZoned } from '../src/clock.ts'
+import { checkConfig } from '../src/config.ts'
+import { dashboardKey } from '../src/home.ts'
+import type { Channel } from '../src/assistant.ts'
+import { desktopChannel, discordChannel, ntfyChannel, slackChannel, slackText, webhookChannel, type HttpPost } from '../src/parts/channels.ts'
+import { channelKind, channelKindNames } from '../src/registry.ts'
+import type { Script } from '../src/engine.ts'
+import { TZ, until, world, type Settings, type World } from './support.ts'
+
+type Posted = { url: string; headers: Record<string, string>; raw: string; body: any }
+/** A stand-in for the service on the other end. fail may return a status to answer with, or an Error to throw as fetch does. */
+function service(fail?: (posted: Posted) => number | Error | undefined) {
+  const posted: Posted[] = []
+  const http: HttpPost = async (url, init) => {
+    const entry = { url, headers: init.headers, raw: init.body, body: JSON.parse(init.body) }
+    posted.push(entry)
+    const failure = fail?.(entry)
+    if (failure instanceof Error) throw failure
+    return { ok: !failure, status: failure ?? 200 }
+  }
+  return { posted, http }
+}
+
+/** The model notifies with the title of the job it was woken for, and asks before a push. */
+const script: Script = async ({ use, request }) => {
+  const job = /has come due: "(.+?)"/.exec(request.prompt)?.[1]
+  if (job) return (await use('notify', { text: job, urgency: job.startsWith('urgent') ? 'urgent' : 'normal' })).text
+  if (/Sam says:\n\npush it/.test(request.prompt)) {
+    await use('bash', { command: 'git push origin main' })
+    return 'Waiting for your yes.'
+  }
+  if (/Sam says:\n\nask me/.test(request.prompt)) {
+    await use('ask_owner', { question: 'Tea or coffee?', options: ['Tea', 'Coffee'] })
+    return 'Asked.'
+  }
+  return 'A plain answer in the chat.'
+}
+async function connect(make: () => Channel, options: { config?: Settings; at?: number } = {}): Promise<World & { job(title: string): Promise<void> }> {
+  const w = world(script, options)
+  const channel = make()
+  w.assistant.addChannel(channel)
+  await channel.start?.(w.assistant)
+  return {
+    ...w,
+    async job(title: string) {
+      w.assistant.store.enqueue('job', 'background', { title, prompt: title })
+      await w.assistant.settle()
+      await new Promise((resolve) => setTimeout(resolve, 5)) // channels are told on the next turn of the event loop
+    },
+  }
+}
+const errors = (w: World) => w.assistant.store.activity(200).filter((a) => a.kind === 'error').map((a) => a.text)
+const all = (w: World) => JSON.stringify(w.assistant.store.activity(500))
+
+// --- ntfy ---
+
+test('ntfy gets what the notify rules let out, and nothing else', async () => {
+  const night = fromZoned({ y: 2026, mo: 12, d: 15, h: 2, mi: 0 }, TZ)
+  const { posted, http } = service()
+  const w = await connect(() => ntfyChannel('phone', { kind: 'ntfy', topic: 'nyx-7Qp2' }, http), { at: night, config: { limits: { notifyPerDay: 2 } } })
+
+  // Quiet hours: an ordinary notification waits, an urgent one goes through, and loudly.
+  await w.job('backup finished')
+  assert.equal(posted.length, 0)
+  await w.job('urgent: the house is on fire')
+  assert.equal(posted.length, 1)
+  assert.deepEqual(posted[0]!.url, 'https://ntfy.sh/')
+  assert.deepEqual(posted[0]!.body, { topic: 'nyx-7Qp2', title: 'Nyx', message: 'urgent: the house is on fire', markdown: true, priority: 5, tags: ['rotating_light'] })
+  assert.equal(posted[0]!.headers.authorization, undefined)
+
+  // Morning: what was held arrives as one ordinary notification.
+  w.clock.set(fromZoned({ y: 2026, mo: 12, d: 15, h: 9, mi: 0 }, TZ))
+  w.assistant.tick()
+  await until(() => posted.length === 2, 'the held notification')
+  assert.deepEqual([posted[1]!.body.message, posted[1]!.body.priority, posted[1]!.body.tags], ['backup finished', 3, undefined])
+  // The day's limit is used up: the next one is held, and ntfy hears nothing.
+  await w.job('one more thing')
+  assert.equal(posted.length, 2, JSON.stringify(posted.map((p) => p.body)))
+
+  // An answer in the chat is not a notification.
+  w.assistant.receive('hello')
+  await w.assistant.settle()
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.equal(posted.length, 2)
+})
+
+test('ntfy cards open the dashboard and carry nothing that could approve', async () => {
+  process.env.TEST_NTFY_TOKEN = 'tk_ntfy_secret_token'
+  process.env.TEST_NTFY_TOPIC = 'private-topic-9x'
+  try {
+    const { posted, http } = service()
+    const settings = { kind: 'ntfy', server: 'https://ntfy.example.net/', topicEnv: 'TEST_NTFY_TOPIC', tokenEnv: 'TEST_NTFY_TOKEN', dashboardUrl: 'https://nyx.example.net/', priority: { approval: 5 } }
+    const w = await connect(() => ntfyChannel('phone', settings, http))
+    w.assistant.receive('push it')
+    await until(() => posted.length === 1, 'the approval card')
+    const card = posted[0]!
+    assert.equal(card.url, 'https://ntfy.example.net/')
+    assert.equal(card.headers.authorization, 'Bearer tk_ntfy_secret_token')
+    assert.deepEqual(card.body, {
+      topic: 'private-topic-9x',
+      title: 'Nyx needs your yes',
+      message: 'git push origin main\n\n"git push" always needs a yes.\n\nAnswer in the dashboard.',
+      markdown: true,
+      priority: 5,
+      tags: ['lock'],
+      click: 'https://nyx.example.net/',
+      actions: [{ action: 'view', label: 'Open the dashboard', url: 'https://nyx.example.net/' }],
+    })
+    // Nothing in the notification is a credential for the assistant.
+    assert.equal(card.raw.includes(dashboardKey(w.paths)), false)
+    await w.assistant.settle()
+
+    w.assistant.receive('ask me')
+    await until(() => posted.length === 2, 'the question card')
+    assert.deepEqual([posted[1]!.body.title, posted[1]!.body.message, posted[1]!.body.priority], ['Nyx has a question', 'Tea or coffee?\n\n1. Tea\n2. Coffee\n\nAnswer in the dashboard.', 4])
+    w.assistant.answer(1, 'Tea')
+    await w.assistant.settle()
+
+    // "cards": false keeps cards off a channel.
+    const quiet = service()
+    const w2 = await connect(() => ntfyChannel('phone', { kind: 'ntfy', topic: 'abc', cards: false }, quiet.http))
+    w2.assistant.receive('push it')
+    await w2.assistant.settle()
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    assert.equal(quiet.posted.length, 0)
+  } finally {
+    delete process.env.TEST_NTFY_TOKEN
+    delete process.env.TEST_NTFY_TOPIC
+  }
+})
+
+test('a long notification is cut for ntfy, by bytes', async () => {
+  const { posted, http } = service()
+  const w = await connect(() => ntfyChannel('phone', { kind: 'ntfy', topic: 'abc' }, http))
+  w.assistant.post('assistant', `${'Ünïcödé sentence number one. '.repeat(400)}`, null, 'notify', true)
+  await until(() => posted.length === 1, 'the notification')
+  const message = posted[0]!.body.message as string
+  assert.ok(Buffer.byteLength(message) <= 3800 && message.length > 1000)
+  assert.match(message, /one\. …$/)
+})
+
+test('a failure is reported without the address, the topic or the token', async () => {
+  process.env.TEST_NTFY_TOKEN = 'tk_ntfy_secret_token'
+  process.env.TEST_DISCORD_URL = 'https://discord.com/api/webhooks/123/SECRET-discord-part'
+  try {
+    const throwing = (posted: Posted) => Object.assign(new TypeError(`fetch failed for ${posted.url} with ${JSON.stringify(posted.headers)}`), { cause: { code: 'ECONNREFUSED' } })
+    const ntfy = service(throwing)
+    const w = await connect(() => ntfyChannel('phone', { kind: 'ntfy', topic: 'secret-topic-name', tokenEnv: 'TEST_NTFY_TOKEN' }, ntfy.http))
+    await w.job('something happened')
+    await until(() => errors(w).length === 1, 'the failure in the activity list')
+    assert.deepEqual(errors(w), ['Channel phone: ntfy could not be reached (ECONNREFUSED).'])
+
+    const discord = service(() => 404)
+    const w2 = await connect(() => discordChannel('chat', { kind: 'discord', urlEnv: 'TEST_DISCORD_URL' }, discord.http))
+    await w2.job('something else happened')
+    await until(() => errors(w2).length === 1, 'the failure in the activity list')
+    assert.deepEqual(errors(w2), ['Channel chat: Discord answered HTTP 404.'])
+    for (const text of [all(w), all(w2)]) for (const secret of ['tk_ntfy_secret_token', 'secret-topic-name', 'SECRET-discord-part', 'discord.com']) assert.equal(text.includes(secret), false, secret)
+    // The owner still has the message in the conversation.
+    assert.ok(w2.assistant.store.recentMessages(5).some((m) => m.text === 'something else happened'))
+  } finally {
+    delete process.env.TEST_NTFY_TOKEN
+    delete process.env.TEST_DISCORD_URL
+  }
+})
+
+// --- webhook ---
+
+test('a webhook gets a signed JSON body', async () => {
+  process.env.TEST_HOOK_SECRET = 'hook-signing-secret'
+  process.env.TEST_HOOK_TOKEN = 'hook-bearer-token'
+  try {
+    const { posted, http } = service()
+    const settings = { kind: 'webhook', url: 'http://192.168.1.10:8123/api/webhook/nyx', secretEnv: 'TEST_HOOK_SECRET', headers: { Authorization: 'Bearer ${TEST_HOOK_TOKEN}' } }
+    const w = await connect(() => webhookChannel('home', settings, http))
+    await w.job('the washing machine is done')
+    assert.equal(posted.length, 1)
+    const sent = posted[0]!
+    assert.equal(sent.url, 'http://192.168.1.10:8123/api/webhook/nyx')
+    assert.deepEqual({ ...sent.body, message: { ...sent.body.message, id: 0, event: 0 } }, { channel: 'home', kind: 'message', title: 'Nyx', text: 'the washing machine is done', at: new Date(w.clock.now()).toISOString(), message: { id: 0, role: 'assistant', event: 0 } })
+    // The receiver checks the signature over the bytes it got, with the secret both sides hold.
+    assert.equal(sent.headers['x-assistant-signature'], `sha256=${createHmac('sha256', 'hook-signing-secret').update(sent.raw).digest('hex')}`)
+    assert.equal(sent.headers.authorization, 'Bearer hook-bearer-token')
+    assert.equal(sent.headers['content-type'], 'application/json')
+
+    // A card arrives whole, for a receiver that wants to show it its own way.
+    w.assistant.receive('push it')
+    await until(() => posted.length === 2, 'the card')
+    assert.deepEqual([posted[1]!.body.kind, posted[1]!.body.card.type, posted[1]!.body.card.summary], ['approval', 'approval', 'git push origin main'])
+
+    // A secret that is named but missing stops the channel: it never sends unsigned instead.
+    delete process.env.TEST_HOOK_SECRET
+    assert.throws(() => webhookChannel('home', settings, http), /environment variable TEST_HOOK_SECRET is not set/)
+    assert.throws(() => webhookChannel('home', { kind: 'webhook', url: 'ftp://example.com' }, http), /needs "url"/)
+    assert.throws(() => webhookChannel('home', { kind: 'webhook', url: 'https://example.com/hook', secretEnv: 'the secret itself!' }, http), /name of an environment variable/)
+  } finally {
+    delete process.env.TEST_HOOK_SECRET
+    delete process.env.TEST_HOOK_TOKEN
+  }
+})
+
+// --- Discord and Slack ---
+
+test('Discord gets the text in pieces it accepts, and nobody is pinged', async () => {
+  process.env.TEST_DISCORD_URL = 'https://discord.com/api/webhooks/123/abc'
+  try {
+    const { posted, http } = service()
+    const w = await connect(() => discordChannel('chat', { kind: 'discord', urlEnv: 'TEST_DISCORD_URL', username: 'Nyx', dashboardUrl: 'https://nyx.example.net/' }, http))
+    await w.job('@everyone the build is **green**')
+    assert.deepEqual(posted.map((p) => [p.url, p.body]), [['https://discord.com/api/webhooks/123/abc', { content: '@everyone the build is **green**\n<https://nyx.example.net/>', allowed_mentions: { parse: [] }, username: 'Nyx' }]])
+
+    const long = Array.from({ length: 30 }, (_v, i) => `Paragraph ${i}. ${'word '.repeat(120).trim()}.`).join('\n\n')
+    w.assistant.post('assistant', long, null, 'notify', true)
+    await until(() => posted.length === 6, 'five pieces')
+    const parts = posted.slice(1).map((p) => p.body.content as string)
+    assert.ok(parts.every((p) => p.length <= 2000))
+    assert.ok(parts.slice(0, 4).every((p) => /^Paragraph \d+\./.test(p) && p.endsWith('word.')))
+    assert.match(parts[4]!, /\(Cut here\. The whole text is in the dashboard\.\)$/)
+    assert.throws(() => discordChannel('chat', { kind: 'discord' }, http), /needs "urlEnv"/)
+  } finally {
+    delete process.env.TEST_DISCORD_URL
+  }
+})
+
+test('Slack gets its own kind of formatting, with its special characters escaped', async () => {
+  process.env.TEST_SLACK_URL = 'https://hooks.slack.com/services/T0/B0/abc'
+  try {
+    assert.equal(slackText('# Done\n\n**Bold** and *italic* and ~~gone~~, see [the log](https://example.com/a?b=1&c=2).\n- one <!channel>\n- `a < b`'), '*Done*\n\n*Bold* and _italic_ and ~gone~, see <https://example.com/a?b=1&amp;c=2|the log>.\n• one &lt;!channel&gt;\n• `a &lt; b`')
+    assert.equal(slackText('```js\nif (a < b) { **x** }\n```'), '```\nif (a &lt; b) { **x** }\n```')
+    const { posted, http } = service()
+    const w = await connect(() => slackChannel('work', { kind: 'slack', urlEnv: 'TEST_SLACK_URL' }, http))
+    w.assistant.receive('push it')
+    await until(() => posted.length === 1, 'the card')
+    assert.deepEqual(posted.map((p) => [p.url, p.body]), [['https://hooks.slack.com/services/T0/B0/abc', { text: '*Nyx needs your yes*\ngit push origin main\n\n"git push" always needs a yes.\n\nAnswer in the dashboard.' }]])
+  } finally {
+    delete process.env.TEST_SLACK_URL
+  }
+})
+
+// --- desktop ---
+
+test('a desktop notification hands the text over as arguments, never as a command', async () => {
+  const hostile = '-rf $(rm -rf ~) `id`; echo "pwned" && <b>x</b>'
+  const ran: { file: string; args: string[] }[] = []
+  const run = async (file: string, args: string[]) => void ran.push({ file, args })
+
+  const linux = await connect(() => desktopChannel('desk', { kind: 'desktop' }, run, 'linux'))
+  linux.assistant.post('assistant', hostile, null, 'notify', true)
+  await until(() => ran.length === 1, 'notify-send')
+  assert.deepEqual(ran[0], { file: 'notify-send', args: ['--app-name', 'Nyx', '--urgency', 'normal', '--', 'Nyx', hostile] })
+
+  const mac = await connect(() => desktopChannel('desk', { kind: 'desktop' }, run, 'darwin'))
+  mac.assistant.post('assistant', hostile, null, 'notify', true)
+  await until(() => ran.length === 2, 'osascript')
+  assert.deepEqual(ran[1], { file: 'osascript', args: ['-e', 'on run argv', '-e', 'display notification (item 2 of argv) with title (item 1 of argv)', '-e', 'end run', 'Nyx', hostile] })
+
+  // Anywhere else it does nothing, and says so once.
+  const other = await connect(() => desktopChannel('desk', { kind: 'desktop' }, run, 'win32'))
+  other.assistant.post('assistant', 'hello', null, 'notify', true)
+  other.assistant.post('assistant', 'hello again', null, 'notify', true)
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal(ran.length, 2)
+  assert.deepEqual(other.assistant.store.activity(50).filter((a) => a.kind === 'channel').map((a) => a.text), ['Channel "desk": desktop notifications work on Linux and macOS only, so this channel stays quiet here.'])
+  assert.deepEqual(errors(other), [])
+
+  // The program is not installed: one line, then silence.
+  let tries = 0
+  const missing = await connect(() => desktopChannel('desk', { kind: 'desktop' }, async () => {
+    tries++
+    throw Object.assign(Error('spawn notify-send ENOENT'), { code: 'ENOENT' })
+  }, 'linux'))
+  missing.assistant.post('assistant', 'one', null, 'notify', true)
+  await until(() => missing.assistant.store.activity(50).some((a) => /not installed/.test(a.text)), 'the one line')
+  for (const text of ['two', 'three']) missing.assistant.post('assistant', text, null, 'notify', true)
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal(tries, 1)
+  assert.deepEqual(missing.assistant.store.activity(50).filter((a) => a.kind === 'channel').map((a) => a.text), ['Channel "desk": notify-send is not installed on this machine, so there are no desktop notifications.'])
+  assert.deepEqual(errors(missing), [])
+})
+
+// --- settings ---
+
+test('the kinds are registered, accept their settings in config.json, and refuse a dashboard link that holds the key', () => {
+  for (const kind of ['telegram', 'ntfy', 'webhook', 'discord', 'slack', 'desktop']) assert.ok(channelKindNames().includes(kind), kind)
+  assert.deepEqual(checkConfig({ channels: { phone: { kind: 'ntfy', topic: 'abc', priority: { approval: 5 } }, desk: { kind: 'desktop', enabled: false } } }), [])
+  assert.equal(channelKind('ntfy')!({ kind: 'ntfy', topic: 'abc' }, 'phone').name, 'phone')
+  assert.throws(() => channelKind('ntfy')!({ kind: 'ntfy' }, 'phone'), /needs "topic"/)
+  assert.throws(() => channelKind('ntfy')!({ kind: 'ntfy', topic: 'has spaces' }, 'phone'), /needs "topic"/)
+  assert.throws(() => channelKind('ntfy')!({ kind: 'ntfy', topic: 'abc', priority: { approval: 9 } }, 'phone'), /number from 1 to 5/)
+  assert.throws(() => channelKind('ntfy')!({ kind: 'ntfy', topic: 'abc', dashboardUrl: 'https://nyx.example.net/?key=abc123' }, 'phone'), /without the key/)
+  assert.throws(() => channelKind('slack')!({ kind: 'slack', urlEnv: 'TEST_SLACK_URL_NOT_SET' }, 'work'), /environment variable TEST_SLACK_URL_NOT_SET is not set/)
+})

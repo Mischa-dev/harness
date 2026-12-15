@@ -13,6 +13,7 @@ const out = (text = '') => console.log(text)
 
 registerCli({
   name: 'init',
+  group: 'Set up',
   usage: 'init [--name N] [--owner N] [--timezone TZ]',
   summary: 'Create the home folder (default ~/.assistant) with editable defaults',
   run({ paths, flag }) {
@@ -29,6 +30,7 @@ registerCli({
 
 registerCli({
   name: 'doctor',
+  group: 'Set up',
   usage: 'doctor',
   summary: 'Check the setup: settings, rules, models, channels',
   async run({ paths, needHome }) {
@@ -79,6 +81,7 @@ registerCli({
 
 registerCli({
   name: 'models',
+  group: 'Set up',
   usage: 'models',
   summary: 'List the models each engine can use with your logins and keys',
   async run({ paths }) {
@@ -95,6 +98,7 @@ registerCli({
 
 registerCli({
   name: 'check',
+  group: 'Settings and rules',
   usage: 'check',
   summary: 'Check config.json and policy.json, and refresh the schema files beside them',
   run({ paths, needHome }) {
@@ -116,6 +120,7 @@ registerCli({
 
 registerCli({
   name: 'prompt',
+  group: 'See what it is doing',
   usage: 'prompt [--lane L]',
   summary: 'Print exactly what the model is told, section by section',
   run({ paths, flag, needHome }) {
@@ -131,6 +136,7 @@ registerCli({
 
 registerCli({
   name: 'ask',
+  group: 'Talk to it',
   usage: 'ask "<message>"',
   summary: 'One message from the terminal, no dashboard',
   async run({ paths, args, needHome }) {
@@ -171,6 +177,7 @@ registerCli({
 
 registerCli({
   name: 'start',
+  group: 'Run it',
   usage: 'start [--port N] [--host H]',
   summary: 'Run the assistant and its dashboard',
   async run({ paths, flag, needHome }) {

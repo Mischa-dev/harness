@@ -275,7 +275,18 @@ export type CliContext = {
   /** Stop with a hint when there is no home folder yet. */
   needHome(): void
 }
-export type CliCommand = { name: string; usage: string; summary: string; run(ctx: CliContext): void | Promise<void> }
+export type CliCommand = {
+  name: string
+  usage: string
+  summary: string
+  /** The heading "help" lists it under, such as "Settings and rules". Left out: "More". */
+  group?: string
+  /** Lines "help <name>" shows as examples, each a full command without the program name. */
+  examples?: string[]
+  /** A few more sentences for "help <name>". */
+  details?: string
+  run(ctx: CliContext): void | Promise<void>
+}
 const cliCommands = new Map<string, CliCommand>()
 export function registerCli(command: CliCommand) {
   cliCommands.set(command.name, command)

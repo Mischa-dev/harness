@@ -1,0 +1,294 @@
+// The first run: a short conversation that makes the home folder and writes the few settings
+// most people change. Every question has a flag, so it also runs with no questions at all
+// (--yes) from a script or a test. On a home that exists it shows what is set now and
+// changes only what is answered.
+//
+// To ask about one more setting: add a flag and a question in runSetup, and push the answer
+// onto `wanted` with the setting's path. The saving, the check and the summary need no change.
+
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { loadConfig, loadPolicy, type Config } from '../config.ts'
+import { initHome, resolvePaths, writeSchemas, type Paths } from '../home.ts'
+import { createEngine, engineNames } from '../registry.ts'
+import { flag, noStrayOptions, numberOption, option } from './args.ts'
+import { envFile } from './envfile.ts'
+import { ask, fail, io, misuse, out, paint, prog, table } from './io.ts'
+import { changeConfig, fullDefaults, getAt, inForce, same, setAt, showPath, unsetAt } from './settings.ts'
+
+export type SetupDeps = {
+  /** The models an engine can use right now, as provider/id. */
+  models(engine: string, paths: Paths, config: Config): Promise<string[]>
+}
+
+const realDeps: SetupDeps = {
+  async models(engine, paths, config) {
+    return (await (await createEngine(engine, { paths, config })).listModels?.()) ?? []
+  },
+}
+
+const INITIATIVE = [
+  '1  Only answers. It never proposes or starts work on its own.',
+  '2  Also proposes work, and waits for your yes.',
+  '3  Also does small things inside its own folders, then tells you.',
+  '4  Acts wherever the rules allow, and reports afterwards.',
+]
+
+const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/
+const TIME = /^([01]?\d|2[0-3]):[0-5]\d$/
+
+const validTimezone = (tz: string) => {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** "23:00-08:00" or "none", as the quietHours setting. undefined when it is neither. */
+export function parseQuietHours(text: string): [string, string] | null | undefined {
+  if (/^(none|off|never|no)$/i.test(text.trim())) return null
+  const [from, to, ...more] = text.split(/\s*(?:-|–|\bto\b)\s*/).map((t) => t.trim())
+  return from && to && !more.length && TIME.test(from) && TIME.test(to) ? [from, to] : undefined
+}
+
+export async function runSetup(start: Paths, args: string[], deps: SetupDeps = realDeps): Promise<void> {
+  if (process.env.AGENTOS_CONTRACT === '1') fail('Under Agent OS the deployment sets the assistant up. Change its definition there.')
+  const yes = flag(args, 'yes')
+  const given = {
+    name: option(args, 'name'),
+    owner: option(args, 'owner'),
+    timezone: option(args, 'timezone'),
+    engine: option(args, 'engine'),
+    model: option(args, 'model'),
+    backgroundModel: option(args, 'background-model'),
+    telegramEnv: option(args, 'telegram-token-env'),
+    telegramChat: option(args, 'telegram-chat'),
+    noTelegram: flag(args, 'no-telegram'),
+    quiet: option(args, 'quiet-hours'),
+    initiative: numberOption(args, 'initiative'),
+    dailyCost: numberOption(args, 'daily-cost'),
+    monthlyCost: numberOption(args, 'monthly-cost'),
+  }
+  noStrayOptions(args, 'setup')
+
+  // --- asking -------------------------------------------------------------------------------------
+  let ended = false
+  /** One question. undefined means "keep what is shown": Enter, --yes, or the end of piped answers. */
+  const question = async (text: string, shown = ''): Promise<string | undefined> => {
+    if (yes || ended) return undefined
+    const answer = await ask(`${text}${shown ? ` [${shown}]` : ''}: `)
+    if (answer === undefined) {
+      // At a keyboard this is Ctrl+C or Ctrl+D: stop before anything is written.
+      if (io().interactive) fail('Stopped. Nothing was changed.')
+      ended = true
+      return undefined
+    }
+    return answer.trim() || undefined
+  }
+  /** Ask until the answer passes. With piped answers a bad one stops the setup, because the next line belongs to the next question. */
+  const checked = async <T>(text: string, shown: string, read: (answer: string) => T | undefined, problem: string): Promise<T | undefined> => {
+    for (;;) {
+      const answer = await question(text, shown)
+      if (answer === undefined) return undefined
+      const value = read(answer)
+      if (value !== undefined) return value
+      if (!io().interactive) fail(problem)
+      out(problem)
+    }
+  }
+
+  // --- where it lives -----------------------------------------------------------------------------
+  let paths = start
+  const usual = join(homedir(), '.assistant')
+  if (!yes && !process.env.ASSISTANT_HOME && paths.root === usual && !existsSync(paths.config)) {
+    const where = await question('Where should its home folder go? It holds the settings, the memory and the conversation', '~/.assistant')
+    if (where) paths = resolvePaths(where === '~' ? homedir() : where.startsWith('~/') ? join(homedir(), where.slice(2)) : where)
+  }
+  const fresh = !existsSync(paths.config)
+  const defaults = fullDefaults()
+  // On a home that exists, a settings file that does not pass its check stops here with the problems.
+  const before: Config = fresh ? defaults : inForce(paths)
+  out(fresh ? `Setting up a new assistant in ${paths.root}.` : `Changing the assistant in ${paths.root}. It keeps what you do not answer.`)
+  if (!yes) out(`Press Enter to keep the value in [brackets].\n`)
+
+  /** What was answered: a setting's path, its new value, and what to call it in the summary. */
+  const wanted: { parts: string[]; value: unknown }[] = []
+  const want = (path: string[], value: unknown) => void wanted.push({ parts: path, value })
+  const notes: string[] = []
+
+  // --- who ----------------------------------------------------------------------------------------
+  const name = given.name ?? (await question('What should the assistant be called?', before.name))
+  if (name) want(['name'], name)
+  const owner = given.owner ?? (await question('What should it call you?', before.owner))
+  if (owner) want(['owner'], owner)
+  if (given.timezone && !validTimezone(given.timezone)) misuse(`"${given.timezone}" is not a timezone this machine knows. Use a name such as Europe/Amsterdam.`)
+  const timezone = given.timezone ?? (await checked(fresh ? 'Your timezone (this machine says so)' : 'Your timezone', before.timezone, (a) => (validTimezone(a) ? a : undefined), 'That is not a timezone this machine knows. Use a name such as Europe/Amsterdam or America/Denver.'))
+  if (timezone) want(['timezone'], timezone)
+
+  // --- which model --------------------------------------------------------------------------------
+  const engines = engineNames()
+  if (given.engine && !engines.includes(given.engine)) misuse(`There is no engine called "${given.engine}". Known: ${engines.join(', ')}.`)
+  const mainNow = before.profiles.main ?? { use: 'pi' }
+  let engine = given.engine ?? mainNow.use
+  if (!given.engine && engines.length > 1) engine = (await checked(`Which engine runs the model (${engines.join(', ')})?`, engine, (a) => (engines.includes(a) ? a : undefined), `Pick one of: ${engines.join(', ')}.`)) ?? engine
+  if (engine !== mainNow.use) want(['profiles', 'main', 'use'], engine)
+
+  let models: string[] = []
+  const choosing = !yes && !ended && !(given.model && given.backgroundModel)
+  if (choosing) {
+    try {
+      models = await deps.models(engine, paths, before)
+    } catch (e) {
+      out(`Could not ask ${engine} which models it can use: ${e instanceof Error ? e.message : e}`)
+    }
+    if (!models.length) {
+      const checkout = fileURLToPath(new URL('../../', import.meta.url))
+      out(
+        [
+          '',
+          'No model can be used yet. There are two ways to sign Pi in, and both can wait until after this setup:',
+          `  1. Your ChatGPT/Codex login: run "npx pi" in ${checkout}, type /login and pick it.`,
+          `  2. An API key in an environment variable, such as OPENAI_API_KEY. Keep it in ${envFile(paths)}: ${prog()} keys set OPENAI_API_KEY`,
+          `Afterwards "${prog()} models" lists what it can use.`,
+          '',
+        ].join('\n'),
+      )
+    } else out(`\n${engine} can use ${models.length} model${models.length === 1 ? '' : 's'} with your logins and keys.`)
+  }
+  /** Pick from the list by number, narrow it by typing part of a name, or type a full provider/id. */
+  const chooseModel = async (text: string, now: string | undefined, keep: string): Promise<string | undefined> => {
+    let list = models
+    for (;;) {
+      if (list.length && list.length <= 30) out(list.map((m, i) => `  ${String(i + 1).padStart(2)}  ${m}`).join('\n'))
+      else if (list.length) out(`  ${list.length} models. Type part of a name to narrow the list, such as a provider or "mini".`)
+      const answer = await question(`${text}${list.length ? ' (a number, part of a name, or provider/id)' : ' (as provider/id)'}`, now ?? keep)
+      if (answer === undefined) return undefined
+      const picked = /^\d+$/.test(answer) && list.length <= 30 ? list[+answer - 1] : models.find((m) => m === answer)
+      if (picked) return picked
+      const narrowed = models.filter((m) => m.toLowerCase().includes(answer.toLowerCase()))
+      if (narrowed.length === 1) return narrowed[0]
+      if (narrowed.length > 1) {
+        list = narrowed
+        continue
+      }
+      // Not in the list, but written like a model: take the owner's word. "doctor" says whether it can be reached.
+      if (/^[^/\s]+\/\S+$/.test(answer)) return answer
+      if (!io().interactive) fail(`"${answer}" is not a model as provider/id.`)
+      out(models.length ? 'Nothing in the list matches that.' : 'Write it as provider/id, or press Enter to decide later.')
+    }
+  }
+  const chat = given.model ?? (await chooseModel('Model for talking with you', mainNow.model, 'decide later'))
+  if (chat) want(['profiles', 'main', 'model'], chat)
+  const backgroundProfile = before.lanes.background?.profile ?? 'main'
+  const backgroundNow = before.profiles[backgroundProfile]?.model
+  const background = given.backgroundModel ?? (await chooseModel('Model for background work: routines and checks. A cheaper one is common', backgroundProfile === 'main' ? undefined : backgroundNow, 'the same'))
+  if (background) {
+    if (background === (chat ?? mainNow.model)) want(['lanes', 'background', 'profile'], 'main')
+    else {
+      want(['profiles', 'background', 'use'], engine)
+      want(['profiles', 'background', 'model'], background)
+      want(['lanes', 'background', 'profile'], 'background')
+    }
+  }
+
+  // --- Telegram -----------------------------------------------------------------------------------
+  const telegramNow = Object.entries(before.channels).find(([, c]) => c.kind === 'telegram')
+  const channel = telegramNow?.[0] ?? 'telegram'
+  const channelNow = (telegramNow?.[1] ?? {}) as { tokenEnv?: string; chatId?: string | number }
+  // Never repeat what was typed here: if it is not a variable name, it may be the token itself.
+  const notAVariable = 'That is not the name of a variable. Do not type the token itself: give the name of the environment variable that holds it, such as TELEGRAM_BOT_TOKEN.'
+  if (given.telegramEnv && !VARIABLE.test(given.telegramEnv)) misuse(notAVariable)
+  let tokenEnv = given.telegramEnv
+  let chatId = given.telegramChat
+  const flagged = !!(given.telegramEnv || given.telegramChat)
+  if (!given.noTelegram && !flagged) {
+    const wants = await checked('Also reach it from Telegram? (y or n)', telegramNow ? 'y' : 'n', (a) => (/^(y|yes|n|no)$/i.test(a) ? a[0]!.toLowerCase() : undefined), 'Answer y or n.')
+    if (wants === 'y' || (wants === undefined && telegramNow && !yes && !ended)) {
+      tokenEnv = await checked('Name of the environment variable that holds the bot token (the name, never the token)', channelNow.tokenEnv ?? 'TELEGRAM_BOT_TOKEN', (a) => (VARIABLE.test(a) ? a : undefined), notAVariable)
+      tokenEnv ??= channelNow.tokenEnv ?? 'TELEGRAM_BOT_TOKEN'
+      chatId = await question('Your Telegram chat id: the only chat it listens to', channelNow.chatId === undefined ? '' : String(channelNow.chatId))
+    }
+  }
+  if (tokenEnv || chatId) {
+    if (chatId === undefined && channelNow.chatId === undefined) notes.push(`Telegram is not switched on yet, because it needs your chat id. Add it with: ${prog()} setup --telegram-chat <id>`)
+    else {
+      const env = tokenEnv ?? channelNow.tokenEnv ?? 'TELEGRAM_BOT_TOKEN'
+      want(['channels', channel, 'kind'], 'telegram')
+      want(['channels', channel, 'tokenEnv'], env)
+      if (chatId !== undefined) want(['channels', channel, 'chatId'], chatId)
+      if (!process.env[env]) notes.push(`Telegram needs the bot token in ${env}. Store it with: ${prog()} keys set ${env}`)
+    }
+  }
+
+  // --- when and how much --------------------------------------------------------------------------
+  const quietBad = 'Write quiet hours as 23:00-08:00, or "none".'
+  if (given.quiet !== undefined && parseQuietHours(given.quiet) === undefined) misuse(quietBad)
+  const quiet = given.quiet !== undefined ? parseQuietHours(given.quiet) : await checked('Quiet hours, when messages you did not ask for wait until morning (or "none")', before.quietHours ? before.quietHours.join('-') : 'none', parseQuietHours, quietBad)
+  if (quiet !== undefined) want(['quietHours'], quiet)
+
+  const level = (n: number) => (Number.isInteger(n) && n >= 1 && n <= 4 ? n : undefined)
+  if (given.initiative !== undefined && level(given.initiative) === undefined) misuse('--initiative is 1, 2, 3 or 4.')
+  if (!yes && !ended && given.initiative === undefined) out(`\nHow much should it do without being asked?\n${INITIATIVE.map((l) => `  ${l}`).join('\n')}`)
+  const initiative = given.initiative ?? (await checked('Initiative', String(before.initiative), (a) => level(Number(a)), 'Answer 1, 2, 3 or 4.'))
+  if (initiative !== undefined) want(['initiative'], initiative)
+
+  const cost = (n: number) => (Number.isFinite(n) && n >= 0 ? n : undefined)
+  for (const [key, flagValue, text] of [
+    ['dailyCost', given.dailyCost, 'Most to spend on models in a day before unasked background work stops, in your provider\'s currency (0 for no limit)'],
+    ['monthlyCost', given.monthlyCost, 'The same for a calendar month (0 for no limit)'],
+  ] as const) {
+    if (flagValue !== undefined && cost(flagValue) === undefined) misuse(`--${key === 'dailyCost' ? 'daily-cost' : 'monthly-cost'} is 0 or more.`)
+    const value = flagValue ?? (await checked(text, String(before.limits[key]), (a) => cost(Number(a)), 'Answer a number, 0 or more.'))
+    if (value !== undefined) want(['limits', key], value)
+  }
+
+  // --- save ---------------------------------------------------------------------------------------
+  if (fresh) initHome(paths)
+  const now = inForce(paths)
+  const changed: string[] = []
+  const found = changeConfig(paths, (file) => {
+    for (const { parts, value } of wanted) {
+      if (same(getAt(now, parts), value)) continue
+      changed.push(showPath(parts))
+      // A value that is the default again is taken out of the file, so the file names only what differs.
+      if (same(getAt(defaults, parts), value) && unsetAt(file, parts)) continue
+      setAt(file, parts, value)
+    }
+  })
+  if (found.length) fail(`Not saved, because the settings would not pass their check:\n${found.map((p) => `  ${p}`).join('\n')}`)
+  writeSchemas(paths)
+  const after = inForce(paths)
+  loadPolicy(paths)
+  for (const { parts, value } of wanted) if (!same(getAt(after, parts), value)) notes.push(`${showPath(parts)} is still ${JSON.stringify(getAt(after, parts))}: config.local.json or ASSISTANT_CONFIG sets it over config.json.`)
+
+  // --- say what happened and what is next ---------------------------------------------------------
+  out()
+  if (fresh) out(`Created ${paths.root}.`)
+  out(changed.length ? `Set: ${changed.join(', ')}.` : fresh ? 'Everything is on its default.' : 'Nothing was changed.')
+  out('Settings and rules pass their check.')
+  for (const note of notes) out(paint.yellow(note))
+  // Commands find this home by themselves when it is the usual one or ASSISTANT_HOME names it.
+  const home = paths.root === resolvePaths().root ? '' : ` --home ${paths.root}`
+  const config = loadConfig(paths)
+  out(
+    [
+      '',
+      `Start ${config.name}:`,
+      `  ${prog()} start${home}`,
+      '',
+      `The dashboard is at http://${config.host}:${config.port}/ once it runs. It needs a key: "start" prints the link that signs you in, and so does "${prog()} open${home}".`,
+      '',
+      'Also useful:',
+      table([
+        [`  ${prog()} doctor${home}`, 'check the models and channels'],
+        [`  ${prog()} service install${home}`, 'keep it running in the background'],
+        [`  ${prog()} chat${home}`, 'talk to it from this terminal'],
+      ]),
+      ...(home ? ['', `This home is not the usual ~/.assistant. Instead of adding --home each time, you can set ASSISTANT_HOME=${paths.root} in your shell profile.`] : []),
+    ].join('\n'),
+  )
+}

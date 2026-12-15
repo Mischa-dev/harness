@@ -209,7 +209,8 @@ test('Telegram: only the owner is heard, answers go back, cards have buttons', a
   const card = sent.find((s) => s.params.reply_markup)!
   assert.match(card.params.text, /Needs your yes:\n\ngit push --tags/)
   assert.deepEqual(card.params.reply_markup.inline_keyboard[0].map((b: any) => b.text), ['Approve', 'No'])
-  assert.ok(sent.every((s) => s.params.chat_id === '42'))
+  // Every call that names a chat names the owner's. (Setting the command menu names none.)
+  assert.ok(sent.every((s) => s.params.chat_id === undefined || s.params.chat_id === '42'))
 
   // The owner presses Approve.
   updates.push([{ update_id: 3, callback_query: { id: 'cb', data: card.params.reply_markup.inline_keyboard[0][0].callback_data, message: { chat: { id: 42 }, message_id: 9 } } }])

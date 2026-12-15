@@ -2,10 +2,20 @@
 // in code, before it runs. Prompts cannot change the answer; policy.json can.
 //
 // Three answers: allow, ask (the owner decides, on a card), deny.
+//
+// How to read this file: decide() at the bottom picks one of three judges (shell commands,
+// file tools, everything else). Each judge is a short list of named rules, most careful
+// first, and each rule has a comment saying what attack it stops. To add a rule, write a
+// small function and call it from the judge at the place its answer should win.
+//
+// The one principle behind the shell rules: a command is only "read-only" when this file can
+// read all of it. Anything it cannot read with confidence gets the careful answer (ask).
+// docs/security.md describes every rule and its limits in plain words.
 
 import { createHash } from 'node:crypto'
+import { lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { Policy } from './config.ts'
 
 export type Call = {
@@ -39,10 +49,16 @@ export type PolicyContext = {
   cwd: string
   /** This turn has read outside content. */
   tainted: boolean
+  /** Files and folders that are put in front of the model in later sessions: its memory, its prompts. Left out: none. */
+  memory?: string[]
+  /** The environment shell commands start with, used to read "$NAME" in a command. Left out: this process's own. */
+  env?: Record<string, string | undefined>
 }
 
-/** Names that suggest credentials. A path or command that mentions one is refused. */
-export const SECRET_MARKS = ['.ssh/', '.aws/', '.gnupg/', '.netrc', '.env', 'auth.json', 'id_rsa', 'id_ed25519', '.pem', 'credentials.json', '.kube/config', 'Keychains/']
+/** The part of a verdict a single rule decides. */
+type Step = Pick<Verdict, 'action' | 'reason' | 'rule' | 'promotable'>
+
+// --- rules written in policy.json -------------------------------------------------------------
 
 const glob = (pattern: string) => new RegExp('^' + pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$', 's')
 
@@ -56,222 +72,1096 @@ function ruleMatches(rule: string, tool: string, arg: string): boolean {
   return arg === m[2] || arg.startsWith(m[2] + ' ')
 }
 const any = (rules: string[], tool: string, arg: string) => rules.some((r) => ruleMatches(r, tool, arg))
+const anyOf = (rules: string[], tool: string, args: string[]) => rules.length > 0 && args.some((arg) => any(rules, tool, arg))
 
-const mentionsSecret = (text: string) => SECRET_MARKS.some((mark) => text.includes(mark))
+// --- places on disk ---------------------------------------------------------------------------
+
+/** Names that suggest credentials. A path or command that mentions one is refused. */
+export const SECRET_MARKS = [
+  '.ssh/', '.aws/', '.gnupg/', '.netrc', '.env', 'auth.json', 'id_rsa', 'id_ed25519', 'id_ecdsa', 'id_dsa', '.pem', 'credentials.json', '.kube/config', 'Keychains/',
+  '.git-credentials', '.pgpass', '.config/gh/', '.config/gcloud/', '.docker/config.json', '.azure/', '.password-store/', '/run/secrets/', '/etc/shadow',
+]
+
+/** Credential files and folders under the owner's home folder. The sandbox hides the same list from shell commands. */
+export const CREDENTIAL_HOMES = ['.ssh', '.aws', '.gnupg', '.netrc', '.config/gh', '.config/gcloud', '.kube', '.docker', '.azure', '.git-credentials', '.password-store', '.pi', '.codex', '.claude']
+
+const SECRET_MARKS_LOWER = SECRET_MARKS.map((m) => m.toLowerCase())
+/** A running program's environment and memory hold every key it was started with. */
+const PROCESS_SECRETS = /\/proc\/[^/\s]+\/(?:task\/[^/\s]+\/)?(?:environ|mem)(?![\w.-])/
+
+/** A running program's working folder, root and open files: doors to places named nowhere in the command. */
+const PROCESS_DOORS = /^\/proc\/[^/]+\/(?:task\/[^/]+\/)?(?:cwd|root|fd|map_files)(?:\/|$)/
+
+/** Compared without regard to case, because macOS file names ignore it: ".SSH/ID_RSA" is the same file there. */
+const mentionsSecret = (text: string) => {
+  const lower = text.toLowerCase()
+  return SECRET_MARKS_LOWER.some((mark) => lower.includes(mark)) || PROCESS_SECRETS.test(lower)
+}
 
 function inside(path: string, dirs: string[]) {
   return dirs.some((dir) => path === dir || path.startsWith(dir.endsWith(sep) ? dir : dir + sep))
 }
 
-function absolute(path: string, cwd: string) {
-  const expanded = path === '~' ? homedir() : path.startsWith('~/') ? resolve(homedir(), path.slice(2)) : path
-  return isAbsolute(expanded) ? resolve(expanded) : resolve(cwd, expanded)
+/** A path joined to the folder it is read from, with nothing tidied away: "link/.." keeps both pieces. */
+function joined(path: string, cwd: string) {
+  const expanded = path === '~' ? homedir() : path.startsWith('~/') ? `${homedir()}/${path.slice(2)}` : path
+  return isAbsolute(expanded) ? expanded : `${cwd}/${expanded}`
 }
 
-// --- shell ------------------------------------------------------------------------------------
+/** The same path with "." and ".." worked out by the text alone, as file tools and "cd" do. */
+const absolute = (path: string, cwd: string) => resolve(joined(path, cwd))
 
-export type Segment = { text: string; words: string[]; writes: string[]; assigns: boolean }
+/**
+ * Where a path really leads once symbolic links are followed. A path that does not exist yet
+ * is followed through its nearest existing parent, and a link that points at a missing file
+ * is followed to where that file would be made.
+ */
+export function realPath(path: string): string {
+  let at = resolve(path)
+  const rest: string[] = []
+  for (let hops = 0; hops < 64; hops++) {
+    try {
+      return join(realpathSync.native(at), ...rest)
+    } catch {
+      // Not there (yet): look at the link itself, then at the parent.
+    }
+    let link: string | undefined
+    try {
+      if (lstatSync(at).isSymbolicLink()) link = readlinkSync(at)
+    } catch {
+      // No such entry.
+    }
+    if (link !== undefined) {
+      at = resolve(dirname(at), link)
+      continue
+    }
+    const parent = dirname(at)
+    if (parent === at) break
+    rest.unshift(basename(at))
+    at = parent
+  }
+  return resolve(path)
+}
+
+/**
+ * Rule "'..' after a link goes up from where the link leads": to a program, "link/../x" is next
+ * to the link's target, not next to the link. Each piece is followed on disk in turn, so the
+ * answer is the file the program would really open.
+ */
+function physicalPath(raw: string): string {
+  const parts = raw.split('/')
+  if (!parts.includes('..')) return realPath(raw)
+  let at = '/'
+  for (const part of parts) {
+    if (!part || part === '.') continue
+    at = part === '..' ? dirname(at) : realPath(join(at, part))
+  }
+  return at
+}
+
+/**
+ * One path, as written and as it resolves on disk. `reals` has one entry, or two when ".."
+ * follows a link and the two ways of reading the path disagree. Rules that refuse look at
+ * every name; rules that allow need every real one to pass.
+ */
+type Place = { lexical: string; reals: string[] }
+const place = (raw: string): Place => {
+  const lexical = resolve(raw)
+  return { lexical, reals: [...new Set([realPath(lexical), physicalPath(raw)])] }
+}
+const placeOf = (path: string, cwd: string): Place => place(joined(path, cwd))
+const names = (p: Place) => [...new Set([p.lexical, ...p.reals])]
+
+/** The context with its folders resolved once per call. */
+type Ground = {
+  ctx: PolicyContext
+  roots: string[]
+  /** Lower case, as written and as resolved. */
+  protected: string[]
+  memory: string[]
+  /** Places whose contents must not be read in bulk: the protected ones and the credential folders. */
+  holds: string[]
+}
+
+function ground(ctx: PolicyContext): Ground {
+  const twice = (paths: string[]) => [...new Set(paths.flatMap((p) => [resolve(p), realPath(p)]))]
+  const protectedPaths = twice(ctx.protected)
+  return {
+    ctx,
+    roots: ctx.roots.map(realPath),
+    protected: protectedPaths.map((p) => p.toLowerCase()),
+    memory: twice(ctx.memory ?? []),
+    holds: [...protectedPaths, ...twice(CREDENTIAL_HOMES.map((name) => join(homedir(), name)))],
+  }
+}
+
+/**
+ * Rule "another name for a protected file": a hard link gives a protected file a second path
+ * that no path check can see, so a file with more than one name is compared by its identity.
+ */
+function linkedToProtected(real: string, g: Ground): boolean {
+  try {
+    const target = statSync(real)
+    if (!target.isFile() || target.nlink < 2) return false
+    const same = (file: string) => {
+      const s = statSync(file, { throwIfNoEntry: false })
+      return !!s && s.isFile() && s.ino === target.ino && s.dev === target.dev
+    }
+    for (const path of g.ctx.protected) {
+      const s = statSync(path, { throwIfNoEntry: false })
+      if (!s) continue
+      if (s.isFile() ? same(path) : s.isDirectory() && readdirSync(path).slice(0, 500).some((name) => same(join(path, name)))) return true
+    }
+  } catch {
+    // Unreadable is not a match.
+  }
+  return false
+}
+
+/** Rule "credentials and its own rules are off limits": by any spelling, through any link, in any mode. */
+function offLimits(p: Place, g: Ground): 'secret' | 'protected' | undefined {
+  for (const name of names(p)) {
+    if (mentionsSecret(name) || mentionsSecret(name + '/')) return 'secret'
+    if (inside(name.toLowerCase(), g.protected)) return 'protected'
+  }
+  return p.reals.some((real) => linkedToProtected(real, g)) ? 'protected' : undefined
+}
+
+/** Git runs programs named in a repository's settings and hooks, so its own folder is not a place to write freely. */
+const gitInternal = (p: Place) => names(p).some((name) => name.toLowerCase().split(sep).includes('.git'))
+
+const insideRoots = (p: Place, g: Ground) => p.reals.every((real) => inside(real, g.roots)) && !gitInternal(p)
+const inMemory = (p: Place, g: Ground) => names(p).some((name) => inside(name, g.memory))
+/** True when a credential folder or a protected file lies somewhere under this place. */
+const holdsSecrets = (p: Place, g: Ground) => g.holds.some((held) => names(p).some((name) => inside(held, [name])))
+
+const SECRET_STEP: Omit<Step, 'rule'> = { action: 'deny', reason: 'That touches credentials or my own rules, which are off limits.', promotable: false }
+
+/**
+ * A write to one file, judged the same way whether a file tool or a shell redirect makes it.
+ * `places` is the target as seen from every folder the command might be standing in.
+ */
+function judgeWrite(places: Place[], g: Ground): Step {
+  const { ctx } = g
+  const { policy } = ctx
+  const first = places[0]!
+  const rule = `Write(${dirname(first.lexical)}/*)`
+  const paths = places.flatMap(names)
+  const step = (action: Step['action'], reason: string, promotable = false): Step => ({ action, reason, rule, promotable })
+  for (const p of places) {
+    const off = offLimits(p, g)
+    if (off === 'secret') return { action: 'deny', reason: 'That path looks like credentials.', rule: 'Write(secret)', promotable: false }
+    if (off === 'protected') return { action: 'deny', reason: 'My own rules, keys and database are off limits to me.', rule: 'Write(protected)', promotable: false }
+  }
+  if (anyOf(policy.deny, 'Write', paths)) return { action: 'deny', reason: 'Denied by a rule.', rule: `Write(${first.lexical})`, promotable: false }
+  if (anyOf(policy.alwaysAsk, 'Write', paths)) return step('ask', 'Writing there always needs a yes.')
+  // Rule "persistent taint": outside content must not write itself into what every later session reads.
+  const memoryRule = policy.taintedMemory ?? 'ask'
+  if (ctx.tainted && memoryRule !== 'allow' && places.some((p) => inMemory(p, g))) {
+    const reason = 'This turn read outside content, and this file is shown to me in every later session.'
+    return memoryRule === 'deny' ? step('deny', `${reason} The rules do not let outside content reach it.`) : step('ask', `${reason} Check that what it adds is something you want me to remember.`)
+  }
+  if (places.every((p) => insideRoots(p, g))) return step('allow', 'Inside my own folders.')
+  if (ctx.tainted) return step('ask', 'This turn read outside content, so writes outside my folders ask first.')
+  // After a "cd" the same name can mean two files. No rule may wave both through.
+  if (places.length > 1) return step('ask', `Writes ${basename(first.lexical)} after changing folder, so I can't tell where it lands.`)
+  if (anyOf(policy.allow, 'Write', paths) || anyOf(policy.learned, 'Write', paths) || policy.mode === 'trusted') return step('allow', 'Allowed by a rule.')
+  const why = gitInternal(first) ? `Writes inside a .git folder (${first.lexical}), where settings and hooks can run programs.` : `Writes ${first.lexical}, outside my own folders.`
+  return step('ask', why, true)
+}
+
+// --- reading a shell command ------------------------------------------------------------------
+
+/** One word of a command after quotes are removed, with what the shell would still do to it. */
+export type Word = {
+  text: string
+  /** It has an unquoted *, ? or [, so the shell replaces it with matching file names. */
+  glob: boolean
+  /** It holds a "$name" whose value this file cannot know. */
+  opaque: boolean
+  /** It starts with an unquoted ~. */
+  home: boolean
+}
+export type Redirect = { write: boolean; target: Word }
+export type Segment = {
+  text: string
+  /** The command and its arguments, quotes removed. */
+  words: string[]
+  /** The same words with what is known about each. */
+  args: Word[]
+  /** Files that redirects write to. */
+  writes: string[]
+  redirects: Redirect[]
+  /** It sets a variable before or instead of a command ("X=1 cmd"). */
+  assigns: boolean
+}
+
+/** Variables the shell itself keeps changing, so the environment's copy says nothing. */
+const SHELL_OWNED = new Set(['PWD', 'OLDPWD', 'SHLVL', '_', 'IFS', 'RANDOM', 'SECONDS', 'LINENO', 'PPID', 'UID', 'EUID', 'REPLY', 'CDPATH'])
+/** The same test the engine uses to keep secrets out of a shell's environment (engine-pi.ts): such a variable may or may not be there. */
+const SECRET_ENV = /(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)/i
+/** A value the shell would neither split into words nor expand again. */
+const PLAIN_VALUE = /^[\w@%+=:,./-]*$/
+/** Commands that can give a variable a value this file cannot follow. After one, every "$name" is unknown. */
+const VAR_SETTERS = new Set(['read', 'export', 'declare', 'typeset', 'local', 'readonly', 'unset', 'eval', 'source', '.', 'for', 'while', 'until', 'select', 'let', 'getopts', 'mapfile', 'readarray', 'printf'])
 
 /**
  * Split a command line into simple commands. Returns null for anything this small parser
- * can't be sure about (substitution, subshells, heredocs, background jobs): those always ask.
+ * can't be sure about (substitution, subshells, heredocs, background jobs, $'…' quoting):
+ * those always ask. `env` is what "$NAME" is read from.
  */
-export function parseShell(command: string): Segment[] | null {
+export function parseShell(command: string, env: Record<string, string | undefined> = {}): Segment[] | null {
   if (/[\n\r`]/.test(command) || command.includes('$(') || command.includes('<<')) return null
   const segments: Segment[] = []
-  let words: string[] = []
-  let word = ''
+  /** Variables set earlier on this line. null: set to something unknown. */
+  const vars = new Map<string, string | null>()
+  let wild = false
+  /** Assignments of the segment being read. They count only once it ends, and only when no command follows them. */
+  let staged: [string, string | null][] = []
+  let words: Word[] = []
+  let redirects: Redirect[] = []
+  let assigns = false
+  const blank = (): Word => ({ text: '', glob: false, opaque: false, home: false })
+  let word = blank()
   let has = false
+  /** Part of the word was quoted or escaped, so it stays a word even when empty. */
+  let quoted = false
+  /** A redirect operator is waiting for its target. true: it writes. */
+  let pending: boolean | null = null
+  /** The operator was ">&" or "<&", whose target may be a descriptor number and not a file. */
+  let dup = false
   let quote: '"' | "'" | null = null
   let start = 0
+
+  const valueOf = (name: string, inQuotes: boolean): string | undefined => {
+    if (wild) return undefined
+    let value: string | null | undefined
+    if (vars.has(name)) value = vars.get(name)
+    else if (!SHELL_OWNED.has(name) && !SECRET_ENV.test(name)) value = env[name]
+    if (value === undefined || value === null) return undefined
+    if (inQuotes) return /[\0\n\r]/.test(value) ? undefined : value
+    return PLAIN_VALUE.test(value) ? value : undefined
+  }
+  /** Read what follows a "$" at position i. Returns the last position used, or -1 for a form that cannot be followed. */
+  const dollar = (i: number, inQuotes: boolean): number => {
+    const next = command[i + 1]
+    if (next === '{' || next === '[' || next === '(') return -1
+    // $'…' rewrites escapes like \x72 into letters, and $"…" translates: neither can be read as written.
+    if (!inQuotes && (next === "'" || next === '"')) return -1
+    const name = /^[A-Za-z_][A-Za-z0-9_]*/.exec(command.slice(i + 1, i + 257))?.[0]
+    if (name) {
+      const value = valueOf(name, inQuotes)
+      if (value === undefined) {
+        word.opaque = true
+        word.text += '$' + name
+      } else word.text += value
+      return i + name.length
+    }
+    if (next !== undefined && /[0-9?$!#@*-]/.test(next)) {
+      word.opaque = true
+      word.text += '$' + next
+      return i + 1
+    }
+    word.text += '$'
+    return i
+  }
   const pushWord = () => {
-    if (has) words.push(word)
-    word = ''
+    if (!has) return
+    const w = word
+    const kept = quoted
+    word = blank()
     has = false
+    quoted = false
+    // An unquoted variable that is empty leaves no word behind: "$NOTHING rm x" runs rm.
+    if (w.text === '' && !kept) return
+    if (pending !== null) {
+      if (!(dup && /^(\d+|-)$/.test(w.text))) redirects.push({ write: pending, target: w })
+      pending = null
+      dup = false
+      return
+    }
+    if (!words.length) {
+      const set = /^([A-Za-z_][A-Za-z0-9_]*)(\+?)=(.*)$/s.exec(w.text)
+      if (set) {
+        assigns = true
+        staged.push([set[1]!, set[2] || w.opaque ? null : set[3]!])
+        return
+      }
+    }
+    words.push(w)
   }
-  const pushSegment = (end: number) => {
+  const endSegment = (end: number): boolean => {
     pushWord()
-    if (words.length) segments.push(toSegment(command.slice(start, end).trim(), words))
+    if (pending !== null) return false // a redirect with nothing after it
+    if (words.length || redirects.length || assigns) {
+      const texts = words.map((w) => w.text)
+      segments.push({ text: command.slice(start, end).trim(), words: texts, args: words, writes: redirects.filter((r) => r.write).map((r) => r.target.text), redirects, assigns })
+      // "X=1 cmd" sets X for that command only, so afterwards its value is whatever it was: unknown here.
+      for (const [name, value] of staged) vars.set(name, texts.length ? null : value)
+      const first = texts[0] === undefined ? '' : looseName(texts[0])
+      if (VAR_SETTERS.has(first) || (WRAPPERS.has(first) && texts.some((t) => t !== '.' && VAR_SETTERS.has(t)))) wild = true
+    }
+    staged = []
     words = []
-    start = end
+    redirects = []
+    assigns = false
+    return true
   }
+
   for (let i = 0; i < command.length; i++) {
     const c = command[i]!
     if (quote) {
       if (c === quote) quote = null
-      else if (c === '\\' && quote === '"' && i + 1 < command.length) word += command[++i]
-      else word += c
+      else if (quote === '"' && c === '\\' && i + 1 < command.length && '$`"\\'.includes(command[i + 1]!)) word.text += command[++i]
+      else if (quote === '"' && c === '$') {
+        i = dollar(i, true)
+        if (i < 0) return null
+      } else word.text += c
       continue
     }
     if (c === '"' || c === "'") {
       quote = c
       has = true
-    } else if (c === '\\' && i + 1 < command.length) {
-      word += command[++i]
+      quoted = true
+    } else if (c === '\\') {
+      word.text += i + 1 < command.length ? command[++i] : c
       has = true
+      quoted = true
     } else if (c === ' ' || c === '\t') pushWord()
     else if (c === '(' || c === ')' || c === '{' || c === '}') return null
-    else if (c === ';') {
-      pushSegment(i)
+    else if (c === '$') {
+      i = dollar(i, false)
+      if (i < 0) return null
+      has = true
+    } else if (c === ';') {
+      if (!endSegment(i)) return null
       start = i + 1
-    } else if (c === '|' || c === '&') {
-      const double = command[i + 1] === c
-      if (c === '&' && !double) {
-        // "2>&1" and "&>file" are redirects; a lone "&" is a background job.
-        if (command[i - 1] === '>' || command[i + 1] === '>') {
-          word += c
-          has = true
-          continue
+    } else if (c === '|') {
+      if (!endSegment(i)) return null
+      if (command[i + 1] === '|' || command[i + 1] === '&') i++
+      start = i + 1
+    } else if (c === '&') {
+      if (command[i + 1] === '&') {
+        if (!endSegment(i)) return null
+        start = ++i + 1
+      } else if (command[i + 1] === '>') {
+        // "&>file" sends both outputs to a file.
+        pushWord()
+        if (pending !== null) return null
+        i++
+        if (command[i + 1] === '>') i++
+        pending = true
+      } else return null // a lone "&" is a background job
+    } else if (c === '>' || c === '<') {
+      // Digits right before the operator name a descriptor ("2>"), not an argument.
+      if (has && !quoted && /^\d+$/.test(word.text)) {
+        word = blank()
+        has = false
+      } else pushWord()
+      if (pending !== null) return null
+      const next = command[i + 1]
+      if (c === '>') {
+        if (next === '>' || next === '|') i++
+        else if (next === '&') {
+          i++
+          dup = true
         }
-        return null
+        pending = true
+      } else if (next === '>') {
+        i++ // "<>" opens a file for reading and writing
+        pending = true
+      } else {
+        if (next === '&') {
+          i++
+          dup = true
+        }
+        pending = false
       }
-      pushSegment(i)
-      if (double) i++
-      start = i + 1
     } else {
-      word += c
+      if (c === '~' && !has) word.home = true
+      if (c === '*' || c === '?' || c === '[') word.glob = true
+      word.text += c
       has = true
     }
   }
   if (quote) return null
-  pushSegment(command.length)
+  if (!endSegment(command.length)) return null
   return segments
 }
 
-function toSegment(text: string, raw: string[]): Segment {
-  const words: string[] = []
-  const writes: string[] = []
-  let assigns = false
-  for (let i = 0; i < raw.length; i++) {
-    const w = raw[i]!
-    const redirect = /^(?:\d*|&)>>?(.*)$/.exec(w)
-    if (redirect) {
-      const target = redirect[1] || raw[++i] || ''
-      if (target && !target.startsWith('&')) writes.push(target)
-      continue
-    }
-    if (w.startsWith('<')) {
-      if (w === '<') i++
-      continue
-    }
-    if (!words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) {
-      assigns = true
-      continue
-    }
-    words.push(w)
-  }
-  return { text, words, writes, assigns }
-}
+/** Rule "what the owner sees is what runs": characters that hide or reorder text on a card make a command unreadable. */
+const INVISIBLE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00a0\u00ad\u061c\u1680\u180e\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff\ufff9-\ufffb]/
+const INVISIBLE_ALL = new RegExp(INVISIBLE.source, 'g')
+/** Show such characters as their code, so a card cannot be made to read differently from what runs. */
+const visible = (text: string) => text.replace(INVISIBLE_ALL, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`)
+
+/** Longer than any command a person would check by eye on a card. */
+const LONGEST_COMMAND = 4000
+
+// --- what a command is ------------------------------------------------------------------------
+
+/** Folders where a program's name can be trusted to mean the system's program. "./ls" is not "ls". */
+const SYSTEM_BIN = new Set(['/bin', '/usr/bin', '/usr/local/bin', '/sbin', '/usr/sbin', '/opt/homebrew/bin'])
+const commandName = (word: string) => (word.includes('/') ? (SYSTEM_BIN.has(dirname(word)) ? basename(word) : word) : word)
+/** The name with any folder dropped and case ignored: used only by rules that restrict, where matching too much is the safe side. */
+const looseName = (word: string) => basename(word).toLowerCase()
 
 const MULTI = new Set(['git', 'gh', 'npm', 'pnpm', 'yarn', 'cargo', 'docker', 'kubectl', 'pip', 'pip3', 'brew', 'apt', 'apt-get', 'uv', 'go', 'make', 'systemctl'])
+/** Options of git that only say where to look or how to print. Any other option before the subcommand ("-c", "--git-dir") can run a program. */
+const GIT_PLAIN_OPTIONS = new Set(['--no-pager', '-P', '--no-optional-locks', '--literal-pathspecs'])
+
+/** Where the subcommand of a "git commit"-style command is, skipping only options known to be harmless. */
+function subcommandAt(words: string[]): number {
+  const git = commandName(words[0]!) === 'git'
+  for (let i = 1; i < words.length; i++) {
+    const w = words[i]!
+    if (!w.startsWith('-')) return i
+    if (git && w === '-C') i++
+    else if (!(git && GIT_PLAIN_OPTIONS.has(w))) return -1
+  }
+  return -1
+}
 
 /** The short name of a command: "git push", "mkdir", "python3". */
 export function shellKind(seg: Segment): string {
-  const [a, b] = seg.words
-  if (!a) return 'empty'
-  const name = a.split('/').pop()!
-  return MULTI.has(name) && b && !b.startsWith('-') ? `${name} ${b}` : name
+  const first = seg.words[0]
+  if (first === undefined) return 'empty'
+  const name = commandName(first)
+  if (!MULTI.has(name)) return name
+  const at = subcommandAt(seg.words)
+  return at > 0 ? `${name} ${seg.words[at]}` : name
 }
 
-const READ_ONLY = new Set([
-  'ls', 'pwd', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'echo', 'printf', 'date', 'which', 'whoami', 'uname', 'stat', 'file', 'du', 'df',
-  'tree', 'sort', 'uniq', 'cut', 'tr', 'jq', 'diff', 'basename', 'dirname', 'realpath', 'test', '[', 'true', 'false', 'cd', 'sleep', 'cal', 'nl', 'column',
-  'git status', 'git log', 'git diff', 'git show', 'git rev-parse', 'git ls-files', 'git blame', 'git remote', 'git describe',
+/** Programs that run another program given in their arguments. The inner command is what matters. */
+const WRAPPERS = new Set([
+  'env', 'nice', 'ionice', 'timeout', 'nohup', 'command', 'builtin', 'exec', 'time', 'stdbuf', 'setsid', 'chrt', 'taskset', 'xargs', 'parallel', 'sudo', 'doas', 'su', 'runuser',
+  'busybox', 'toybox', 'watch', 'strace', 'ltrace', 'unbuffer', 'caffeinate', 'flock', 'script', 'chroot', 'unshare', 'nsenter', 'systemd-run', 'ssh',
 ])
+/** True when these words run another program: a wrapper, or find with an action that runs one. */
+const wraps = (words: string[]) => {
+  const name = looseName(words[0] ?? '')
+  return WRAPPERS.has(name) || (name === 'find' && words.some((w) => /^-(exec|ok)/.test(w)))
+}
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'ash', 'fish'])
+/** Commands that change how the rest of the line is read (options, aliases, functions). */
+const READING_CHANGERS = new Set(['shopt', 'set', 'setopt', 'unsetopt', 'enable', 'alias', 'unalias', 'hash', 'function'])
+/** Words that start a loop or a condition. What follows them is a command this file would otherwise take for an argument. */
+const SHELL_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'for', 'while', 'until', 'do', 'done', 'case', 'esac', 'select', 'in', '!', 'coproc'])
+/** True for commands whose real effect is another command: these are never offered as "always allow". */
+const carries = (seg: Segment) => {
+  const name = looseName(seg.words[0] ?? '')
+  return wraps(seg.words) || SHELLS.has(name) || name === 'eval' || name === 'trap' || name === 'source' || name === '.'
+}
+
+/** Rule "a command inside a command": the text a shell, eval, trap or wrapper will run as a new command line. */
+function innerScripts(words: string[]): string[] {
+  const out: string[] = []
+  const at = (list: string[]) => {
+    const name = looseName(list[0] ?? '')
+    if (SHELLS.has(name)) {
+      const flag = list.findIndex((w, i) => i > 0 && /^-[A-Za-z]*c$/.test(w))
+      if (flag > 0 && list[flag + 1] !== undefined) out.push(list[flag + 1]!)
+    } else if (name === 'eval') out.push(list.slice(1).join(' '))
+    else if (name === 'trap' && list[1] !== undefined) out.push(list[1])
+  }
+  at(words)
+  if (wraps(words)) {
+    for (let i = 1; i < words.length && i < 40; i++) {
+      at(words.slice(i))
+      // "watch 'rm -rf x'", "su -c 'rm x'", "ssh host 'rm x'": a quoted argument with a space is very likely a command line.
+      if (/\s/.test(words[i]!)) out.push(words[i]!)
+    }
+  }
+  return out
+}
+
+/**
+ * Every spelling of a command that a deny or always-ask rule is tried against. These rules
+ * must not be dodged by a path ("/bin/rm"), by capitals, by options before the subcommand
+ * ("git -C x push"), by a variable in front ("X=1 rm"), or by a wrapper ("env rm", "xargs rm").
+ */
+function restrictForms(seg: Segment): string[] {
+  const { words } = seg
+  if (!words.length) return [seg.text]
+  const out = new Set([seg.text, words.join(' ')])
+  const from = (list: string[]) => {
+    const name = looseName(list[0]!)
+    // Step over leading options, each with or without a value: "git -C x -c a=b push" is also "git push".
+    const seen = new Set<number>()
+    const reach = (at: number) => {
+      if (at > list.length || at > 14 || seen.has(at)) return
+      seen.add(at)
+      out.add([name, ...list.slice(at)].join(' '))
+      if (list[at]?.startsWith('-')) {
+        reach(at + 1)
+        reach(at + 2)
+      }
+    }
+    reach(1)
+  }
+  from(words)
+  if (wraps(words))
+    for (let i = 1; i < words.length && i < 40; i++) {
+      from(words.slice(i))
+      // "xargs rm" gets rm's arguments from elsewhere, so a rule like "rm *" must match it with none written.
+      out.add(`${looseName(words[i]!)} `)
+    }
+  return [...out]
+}
+
+/**
+ * The spellings an allow or learned rule is tried against. Deliberately few: the text as typed,
+ * and the plain form with harmless git options dropped. A variable in front or a program from
+ * an unusual folder never matches a rule written for the plain command.
+ */
+function permitForms(seg: Segment): string[] {
+  const out = [seg.text]
+  if (seg.assigns || !seg.words.length) return out
+  out.push([commandName(seg.words[0]!), ...seg.words.slice(1)].join(' '))
+  const at = MULTI.has(commandName(seg.words[0]!)) ? subcommandAt(seg.words) : -1
+  if (at > 1) out.push([commandName(seg.words[0]!), ...seg.words.slice(at)].join(' '))
+  return out
+}
+
+// --- read-only commands -----------------------------------------------------------------------
+// A command is free to run only when it is in this table AND its check passes. Each check
+// names the options that make that program write a file or run another program.
+
+type Reader = (args: string[]) => boolean
+const always: Reader = () => true
+/**
+ * Passes when none of these options is given. A short letter also counts inside a cluster
+ * ("-uo"); a long name also counts shortened ("--out"), as GNU programs accept that.
+ */
+const without = (short: string, ...long: string[]): Reader => (args) =>
+  !args.some((a) => {
+    if (a.startsWith('--')) {
+      const name = a.slice(2).split('=')[0]!
+      return name.length > 0 && long.some((l) => l.startsWith(name) || name.startsWith(l))
+    }
+    return a.startsWith('-') && a.length > 1 && [...short].some((letter) => a.includes(letter))
+  })
+
+/** git: "--output=file" writes a file, "--ext-diff" and "--open-files-in-pager" run a program. */
+const gitRead: Reader = (args) =>
+  !args.some((a) => {
+    if (!a.startsWith('--')) return false
+    const name = a.slice(2).split('=')[0]!
+    return ['output', 'ext-diff', 'open-files-in-pager'].some((l) => l === name || (name.length >= 3 && l.startsWith(name)))
+  })
+
+/** One sed command that only prints, deletes or substitutes. GNU sed's "e" runs a program and "w" writes a file, so anything else asks. */
+const SED_SAFE = /^(?:\d+|\$|\/(?:[^/\\]|\\.)*\/)?(?:,(?:\+?\d+|\$|\/(?:[^/\\]|\\.)*\/))?!?(?:[pdq=]|s([/|,#@:])(?:(?!\1)[^\\]|\\.)*\1(?:(?!\1)[^\\]|\\.)*\1[gpiI0-9]*)$/
+const sedRead: Reader = (args) => {
+  const scripts: string[] = []
+  let files = 0
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!
+    if (a === '-e' || a === '--expression') scripts.push(args[++i] ?? 'e')
+    else if (a.startsWith('--expression=')) scripts.push(a.slice('--expression='.length))
+    else if (/^-[nErsuz]*e$/.test(a)) scripts.push(args[++i] ?? 'e')
+    else if (/^-[nErsuz]+$/.test(a) || ['--quiet', '--silent', '--regexp-extended', '--sandbox', '--posix', '--separate', '--unbuffered', '--null-data'].includes(a)) continue
+    else if (a.startsWith('-') && a !== '-') return false // -i, --in-place, -f and anything unknown
+    else files++
+  }
+  // With no -e, the first plain argument is the script.
+  if (!scripts.length) {
+    const script = args.find((a) => !a.startsWith('-'))
+    if (script === undefined || files < 1) return false
+    scripts.push(script)
+  }
+  return scripts.every((script) => script.split(';').every((part) => SED_SAFE.test(part.trim())))
+}
+
+const READERS = new Map<string, Reader>([
+  ...['ls', 'pwd', 'cat', 'head', 'tail', 'wc', 'grep', 'echo', 'which', 'whoami', 'uname', 'stat', 'du', 'df', 'cut', 'tr', 'diff', 'basename', 'dirname', 'realpath', 'test', '[', '[[', 'true', 'false', 'cd', 'sleep', 'cal', 'nl', 'column'].map(
+    (name): [string, Reader] => [name, always],
+  ),
+  // "printf -v name" sets a variable.
+  ['printf', (args) => args[0] !== '-v'],
+  // "date -s" sets the clock. On macOS a bare number does too.
+  ['date', (args) => args.every((a) => !a.startsWith('--s') && !/^-[A-HJ-Za-ceg-qt-z]*s/.test(a) && (a.startsWith('-') || a.startsWith('+') || !/^\d+(\.\d+)?$/.test(a)))],
+  // "sort -o file" writes a file. "--compress-program" runs a program. "--files0-from" prints files named inside another file.
+  ['sort', without('o', 'output', 'compress-program', 'files0-from')],
+  // "uniq in out" writes its second file.
+  ['uniq', (args) => args.filter((a, i) => (!a.startsWith('-') || a === '-') && !['-f', '-s', '-w'].includes(args[i - 1] ?? '')).length <= 1],
+  // "tree -o file" writes a file, and "-R" writes one in every folder.
+  ['tree', without('oR', 'output')],
+  // "file -C" compiles a magic file into the current folder.
+  ['file', without('C', 'compile')],
+  // "rg --pre cmd" runs a program on every file.
+  ['rg', (args) => !args.some((a) => a.startsWith('--pre') || a.startsWith('--hostname-bin'))],
+  // find's actions that run a program, delete, or write a file.
+  ['find', (args) => !args.some((a) => /^-(exec|ok|delete|fprint|fls)/.test(a))],
+  ['sed', sedRead],
+  // jq loads other files by name with "-f", "-L" and the words import and include.
+  ['jq', (args) => !args.some((a) => /^-[A-Za-z]*[fL]/.test(a) || a.startsWith('--from-file') || a.startsWith('--library-path') || /\b(import|include)\b/.test(a))],
+  ...['git status', 'git log', 'git diff', 'git show', 'git rev-parse', 'git ls-files', 'git blame', 'git describe'].map((name): [string, Reader] => [name, gitRead]),
+  // Listing branches and remotes only. With a name, these create, delete or go to the network.
+  ['git branch', (args) => args.every((w) => ['-a', '-v', '-vv', '--list', '-r'].includes(w))],
+  ['git remote', (args) => args.length === 0 || (args.length === 1 && args[0] === '-v')],
+])
+/** gh subcommands that only show. "--web" opens a browser instead. */
 const GH_READ = /^gh (pr|issue|run|repo|release|workflow) (view|list|status|diff|checks)\b/
 
 function readOnly(seg: Segment): boolean {
   if (seg.assigns || !seg.words.length) return false
   const kind = shellKind(seg)
-  const text = seg.words.join(' ')
-  if (kind === 'find') return !seg.words.some((w) => ['-exec', '-execdir', '-delete', '-ok', '-okdir', '-fprint', '-fls'].includes(w))
-  if (kind === 'sed') return !seg.words.some((w) => w === '-i' || w.startsWith('-i') || w === '--in-place')
-  if (kind === 'git branch') return seg.words.length === 2 || seg.words.slice(2).every((w) => ['-a', '-v', '-vv', '--list', '-r'].includes(w))
-  if (kind === 'git remote') return seg.words.length === 2 || seg.words[2] === '-v'
-  if (kind.startsWith('gh ')) return GH_READ.test(text)
-  return READ_ONLY.has(kind)
+  if (kind.startsWith('gh ')) return GH_READ.test(['gh', ...seg.words.slice(1)].join(' ')) && !seg.words.some((w) => w === '--web' || w === '-w')
+  const reader = READERS.get(kind)
+  if (!reader) return false
+  const at = kind.includes(' ') ? subcommandAt(seg.words) : 0
+  return reader(seg.words.slice(at + 1))
 }
 
-/** Commands whose output comes from the network. */
-const NETWORK = /(^|[\s;|&])(curl|wget|gh|http|httpie|lynx|w3m|nc|ncat|telnet|ftp)(\s|$)/
+/** Commands whose arguments are only printed or tested, never opened: an unknown "$name" there does no harm. */
+const PRINTERS = new Set(['echo', 'printf', 'test', '[', '[['])
+
+// --- the network ------------------------------------------------------------------------------
+
+/** Programs whose output comes from the network. */
+const NET_PROGRAMS = new Set(['curl', 'wget', 'gh', 'http', 'https', 'httpie', 'xh', 'lynx', 'w3m', 'links', 'elinks', 'nc', 'ncat', 'netcat', 'socat', 'telnet', 'ftp', 'sftp', 'tftp', 'ssh', 'scp', 'rsync', 'aria2c', 'dig', 'nslookup', 'host', 'whois'])
+const GIT_NET = new Set(['clone', 'fetch', 'pull', 'ls-remote'])
+/** Bash opens a network connection for a redirect to a name like /dev/tcp/host/port. */
+const NET_DEVICE = /\/dev\/(tcp|udp)\//
+/** For a command that could not be split: the same programs, found anywhere a command could start. */
+const NET_ANYWHERE = /(^|[\s;|&(`'"/\\])(curl|wget|gh|http|https|httpie|xh|lynx|w3m|nc|ncat|netcat|socat|telnet|ftp|sftp|ssh|scp|rsync)(?![\w.-])|\/dev\/(tcp|udp)\/|\bgit\s+(clone|fetch|pull|ls-remote)\b/
+
+function bringsOutside(seg: Segment): boolean {
+  const { words } = seg
+  if (!words.length) return false
+  // The program's own name, or any word when the program is one that runs another.
+  const commandWords = carries(seg) ? words : [words[0]!]
+  if (commandWords.some((w) => NET_PROGRAMS.has(looseName(w)))) return true
+  if (looseName(words[0]!) === 'git' && words.some((w) => GIT_NET.has(w))) return true
+  return usesNetDevice(seg)
+}
+const usesNetDevice = (seg: Segment) => seg.words.some((w) => NET_DEVICE.test(w)) || seg.redirects.some((r) => NET_DEVICE.test(r.target.text))
+
+// --- paths inside a command -------------------------------------------------------------------
+
+/** What an unquoted pattern like "~/.s?h/id_*" stands for on disk right now. null: too much to list, so nothing can be said. */
+function expandGlob(pattern: string): string[] | null {
+  const parts = pattern.split('/').filter((p) => p && p !== '.')
+  if (parts.filter((p) => /[*?[]/.test(p)).length > 4) return null
+  let found = ['/']
+  // Folders the pattern went through. When it matches nothing in the end, these still say where it was reaching.
+  const through: string[] = []
+  for (const part of parts) {
+    if (!/[*?[]/.test(part)) {
+      // ".." goes up from where the folder really is, the way the shell lists it.
+      found = found.map((dir) => (part === '..' ? dirname(realPath(dir)) : join(dir, part)))
+      continue
+    }
+    const match = globPart(part)
+    const next: string[] = []
+    for (const dir of found) {
+      let entries: string[]
+      try {
+        entries = readdirSync(dir)
+      } catch {
+        continue
+      }
+      for (const name of entries) if (match.test(name)) next.push(join(dir, name))
+      if (next.length > 500) return null
+    }
+    found = next
+    through.push(...next)
+    if (through.length > 2000) return null
+  }
+  return found.length ? found : through
+}
+
+/** One path piece as the shell matches it: * and ? never match a leading dot unless the pattern has one. */
+function globPart(part: string): RegExp {
+  let source = part.startsWith('.') ? '' : '(?!\\.)'
+  for (let i = 0; i < part.length; i++) {
+    const c = part[i]!
+    const close = c === '[' ? part.indexOf(']', i + 2) : -1
+    if (c === '*') source += '.*'
+    else if (c === '?') source += '.'
+    else if (close > 0) {
+      const body = part.slice(i + 1, close).replace(/\\/g, '\\\\').replace(/^!/, '^')
+      source += `[${body}]`
+      i = close
+    } else source += c.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+  }
+  try {
+    return new RegExp(`^${source}$`, 's')
+  } catch {
+    return /^.*$/s // a pattern this cannot read matches everything, which is the careful side
+  }
+}
+
+/** The pieces of a word that may be a path: the word, what follows "=" ("--file=x", "if=x"), and what follows a short option ("-fx"). */
+function pathTexts(text: string): string[] {
+  const out = [text]
+  const eq = text.indexOf('=')
+  if (eq >= 0 && eq < text.length - 1) out.push(text.slice(eq + 1))
+  if (/^-[A-Za-z]./.test(text)) out.push(text.slice(2))
+  return out
+}
+
+/**
+ * Rule "no path to a secret, however it is spelled": every word is read as a path from every
+ * folder the command might be standing in, patterns are expanded against the disk, links are
+ * followed. Returns 'off' for credentials or protected files, 'unsure' when it cannot tell.
+ */
+function sight(word: Word, cwds: string[], g: Ground): 'off' | 'unsure' | undefined {
+  let unsure = false
+  for (const text of pathTexts(word.text)) {
+    if (!text || text.length > 4096) continue
+    if (/^~[^/]/.test(text)) {
+      // "~name" is another user's home folder, which this file cannot place.
+      if (word.home && text === word.text) unsure = true
+      continue
+    }
+    for (const cwd of cwds) {
+      const raw = joined(text, cwd)
+      // A path through a running program's folder or root ("/proc/self/cwd/..") starts somewhere this file cannot see.
+      if (PROCESS_DOORS.test(resolve(raw))) unsure = true
+      const matches = word.glob && /[*?[]/.test(text) && text.length > 1 ? expandGlob(raw) : []
+      if (matches === null) unsure = true
+      for (const path of [raw, ...(matches ?? [])]) if (offLimits(place(path), g)) return 'off'
+    }
+  }
+  return unsure ? 'unsure' : undefined
+}
+
+/** Commands that print the contents of every file under a folder. */
+function readsTree(seg: Segment): boolean {
+  const kind = shellKind(seg)
+  const args = seg.words.slice(1)
+  if (kind === 'rg') return !args.includes('--files')
+  if (kind === 'grep') return args.some((a) => /^-[A-Za-z]*[rR]/.test(a) || a.startsWith('--rec') || a.startsWith('--dir') || a.startsWith('--dereference-recursive'))
+  if (kind === 'diff') return args.some((a) => /^-[A-Za-z]*r/.test(a) || a.startsWith('--rec'))
+  if (kind === 'git diff') return args.includes('--no-index')
+  return false
+}
+
+/**
+ * Rule "no bulk read of a folder that holds credentials": "grep -r key ~" never names a
+ * secret, yet prints them all. Such a search over the home folder, the assistant's own
+ * folder or anything above them asks.
+ */
+function sweepsSecrets(seg: Segment, cwds: string[], g: Ground): boolean {
+  if (!readsTree(seg)) return false
+  const plain = seg.words.slice(1).filter((w) => !w.startsWith('-'))
+  // The first plain argument of grep and rg is what to look for, unless a pattern option was given.
+  const kind = shellKind(seg)
+  const patternGiven = seg.words.some((w) => /^-[A-Za-z]*[ef]$/.test(w) || w.startsWith('--regexp') || w.startsWith('--file'))
+  const paths = (kind === 'rg' || kind === 'grep') && !patternGiven ? plain.slice(1) : plain
+  const targets = paths.length ? paths : ['.']
+  return targets.some((path) => cwds.some((cwd) => holdsSecrets(placeOf(path, cwd), g)))
+}
+
+// --- walking the command ----------------------------------------------------------------------
+
+/** `cwds`: where the shell stands, which is where redirects land. `from`: where the program reads its arguments from. */
+type Entry = { seg: Segment; cwds: string[]; from: string[] }
+type Walk = {
+  entries: Entry[]
+  /** Folders the command may be standing in. A "cd" adds one and never removes one, because it may fail or be skipped. */
+  cwds: string[]
+  off: boolean
+  /** Why the command cannot be checked piece by piece, when it cannot. */
+  unsure?: string
+}
+
+/** Programs where "-C" is a number of lines to show, not a folder. */
+const CONTEXT_LINES = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack', 'diff'])
+const FOLDER_OPTIONS = ['--directory', '--chdir', '--cwd', '--work-tree']
+
+/**
+ * Rule "an option can move a program as well as cd can": "git -C .. diff x" and "env -C .. cat x"
+ * read x from the folder above. Returns the folders the program may read from, or null when
+ * the option's value cannot be followed.
+ */
+function optionFolders(seg: Segment, cwds: string[]): string[] | null {
+  if (CONTEXT_LINES.has(looseName(seg.words[0] ?? ''))) return cwds
+  let out = cwds
+  for (const [i, word] of seg.args.entries()) {
+    let target: Word | undefined
+    let text = ''
+    const long = FOLDER_OPTIONS.find((o) => word.text === o || word.text.startsWith(`${o}=`))
+    if (word.text === '-C' || (long && word.text === long)) {
+      target = seg.args[i + 1]
+      text = target?.text ?? ''
+    } else if (long) {
+      target = word
+      text = word.text.slice(long.length + 1)
+    } else if (/^-C./.test(word.text)) {
+      target = word
+      text = word.text.slice(2)
+    }
+    if (!target) continue
+    if (target.opaque || target.glob || /^~[^/]/.test(text)) return null
+    // Each one is read from where the last one led, and the folders before it stay possible.
+    out = [...new Set([...out, ...out.flatMap((cwd) => names(placeOf(text, cwd)))])]
+    if (out.length > 8) return null
+  }
+  return out
+}
+
+function walk(segments: Segment[], state: Walk, g: Ground, env: Record<string, string | undefined>, depth: number) {
+  for (const seg of segments) {
+    const moved = optionFolders(seg, state.cwds)
+    if (!moved) state.unsure ??= 'It runs a program in a folder I cannot follow.'
+    const from = moved ?? state.cwds
+    state.entries.push({ seg, cwds: state.cwds, from })
+    const name = looseName(seg.words[0] ?? '')
+    const prints = PRINTERS.has(commandName(seg.words[0] ?? ''))
+    for (const [i, word] of seg.args.entries()) {
+      const seen = sight(word, from, g)
+      if (seen === 'off') state.off = true
+      else if (seen === 'unsure') state.unsure ??= 'It names files in a way I cannot follow.'
+      // Rule "no unknown variable where a file or a program is named".
+      if (word.opaque && (i === 0 || !prints)) state.unsure ??= 'It uses a variable whose value I cannot know.'
+    }
+    for (const { target } of seg.redirects) {
+      if (sight(target, state.cwds, g) === 'off') state.off = true
+      if (target.opaque || target.glob) state.unsure ??= 'It redirects to a file I cannot name.'
+    }
+    if (READING_CHANGERS.has(name)) state.unsure ??= `"${name}" changes how the rest of the line is read.`
+    // Rule "the first word must be the program": after "if", "then", "do" or "!" the real command hides among the arguments.
+    if (SHELL_KEYWORDS.has(seg.words[0] ?? '')) state.unsure ??= 'It uses a loop or a condition.'
+    // Rule "a program's name is not a pattern": "/bin/r? -rf x" runs rm without ever spelling it.
+    const pattern = (w: Word | undefined) => !!w && w.glob && /[*?]|\[[^\]]+\]/.test(w.text)
+    if (pattern(seg.args[0]) || (WRAPPERS.has(name) && seg.args.some(pattern))) state.unsure ??= 'It names the program to run with a pattern.'
+    // Rule "a command inside a command": read it as if it had been typed directly.
+    for (const script of innerScripts(seg.words)) {
+      const inner = depth < 3 ? parseShell(script, env) : null
+      if (!inner) state.unsure ??= 'It runs another command line that I cannot read.'
+      else {
+        // The inner line starts where the option put its program. Folders only ever get added.
+        state.cwds = from
+        walk(inner, state, g, env, depth + 1)
+      }
+    }
+    moveFolder(seg, state, env)
+  }
+}
+
+/** Follow "cd" so later relative paths are read from the right folder. */
+function moveFolder(seg: Segment, state: Walk, env: Record<string, string | undefined>) {
+  const name = looseName(seg.words[0] ?? '')
+  const lost = () => void (state.unsure ??= 'It changes folder to somewhere I cannot follow.')
+  if (name === 'popd' || (WRAPPERS.has(name) && seg.words.some((w) => w === 'cd' || w === 'pushd' || w === 'popd'))) return lost()
+  if (name !== 'cd' && name !== 'pushd') return
+  const target = seg.args.slice(1).find((w) => !w.text.startsWith('-') || w.text === '-')
+  if (!target) state.cwds = [...new Set([...state.cwds, homedir()])]
+  else if (target.text === '-' || target.opaque || target.glob || /^~[^/]/.test(target.text) || (env.CDPATH && !isAbsolute(target.text) && !target.text.startsWith('~'))) return lost()
+  else state.cwds = [...new Set([...state.cwds, ...state.cwds.flatMap((cwd) => names(placeOf(target.text, cwd)))])]
+  if (state.cwds.length > 6) lost()
+}
+
+// --- shell ------------------------------------------------------------------------------------
+
+/** Redirect targets that are not files. */
+const DEVICES = /^\/dev\/(null|stdout|stderr|tty|fd\/\d+)$/
+
+/** For a command that could not be split: rough pieces, so a deny rule still bites. */
+const roughPieces = (command: string) =>
+  command
+    .split(/[;&|\n\r`(){}]|\$\(/)
+    .map((piece) => piece.trim())
+    .filter(Boolean)
+    .flatMap((piece) => {
+      const words = piece.split(/\s+/)
+      return [piece, [looseName(words[0]!), ...words.slice(1)].join(' ')]
+    })
 
 function decideShell(call: Call, ctx: PolicyContext): Verdict {
   const { policy } = ctx
-  const command = call.command ?? ''
-  const base = { outside: NETWORK.test(command) }
-  if (mentionsSecret(command) || [...ctx.protected, ...ctx.protectedNames].some((p) => command.includes(p)))
-    return { ...base, action: 'deny', reason: 'That touches credentials or my own rules, which are off limits.', rule: 'Bash(secret)', promotable: false }
-  const segments = parseShell(command)
-  if (!segments || !segments.length) {
+  const command = typeof call.command === 'string' ? call.command : ''
+  const g = ground(ctx)
+  const env = ctx.env ?? process.env
+
+  // Rule "no command, no run": a shell call whose command is missing or is not text cannot be checked.
+  if (!command.trim()) return { outside: false, action: 'deny', reason: 'That shell call has no command text I can check.', rule: 'Bash(empty)', promotable: false }
+
+  // Rule "credentials and its own rules are off limits", first pass: the names as typed.
+  const lower = command.toLowerCase()
+  const secret = (outside: boolean): Verdict => ({ outside, ...SECRET_STEP, rule: 'Bash(secret)' })
+  if (mentionsSecret(command) || [...ctx.protected, ...ctx.protectedNames].some((p) => lower.includes(p.toLowerCase()))) return secret(NET_ANYWHERE.test(command))
+
+  // Rule "what cannot be read asks": never allowed, whatever the mode, and never offered as "always".
+  const complex = (reason: string, outside: boolean): Verdict => {
     const rule = 'Bash(complex)'
-    if (any(policy.deny, 'Bash', 'complex')) return { ...base, action: 'deny', reason: 'Complex shell commands are denied.', rule, promotable: false }
-    const ask = any(policy.alwaysAsk, 'Bash', 'complex') || policy.mode === 'careful' || ctx.tainted
-    return { ...base, action: ask ? 'ask' : 'allow', reason: 'A shell command too complex to check piece by piece.', rule, promotable: false }
+    if (any(policy.deny, 'Bash', 'complex') || anyOf(policy.deny, 'Bash', roughPieces(command))) return { outside, action: 'deny', reason: 'Denied by a rule.', rule, promotable: false }
+    return { outside, action: 'ask', reason, rule, promotable: false }
   }
-  for (const seg of segments)
-    if (any(policy.deny, 'Bash', seg.text)) return { ...base, action: 'deny', reason: `Denied by a rule: ${shellKind(seg)}.`, rule: `Bash(${shellKind(seg)})`, promotable: false }
-  for (const seg of segments)
-    if (any(policy.alwaysAsk, 'Bash', seg.text))
+  if (command.length > LONGEST_COMMAND) return complex('A shell command too long to check by eye.', NET_ANYWHERE.test(command))
+  if (INVISIBLE.test(command)) return complex('A shell command with invisible or control characters in it.', NET_ANYWHERE.test(command))
+  const segments = parseShell(command, env)
+  if (!segments || !segments.length) return complex('A shell command too complex to check piece by piece.', NET_ANYWHERE.test(command))
+
+  const state: Walk = { entries: [], cwds: [resolve(ctx.cwd)], off: false }
+  walk(segments, state, g, env, 0)
+  const { entries } = state
+  const base = { outside: entries.some((e) => bringsOutside(e.seg)) }
+
+  // Second pass of the off-limits rule: the same names hidden behind quotes, patterns, links, "cd" or a variable.
+  if (state.off) return secret(base.outside)
+  for (const { seg } of entries)
+    if (anyOf(policy.deny, 'Bash', restrictForms(seg))) return { ...base, action: 'deny', reason: `Denied by a rule: ${shellKind(seg)}.`, rule: `Bash(${shellKind(seg)})`, promotable: false }
+  if (state.unsure) return complex(`${state.unsure} So it cannot be checked piece by piece.`, base.outside)
+  for (const { seg } of entries)
+    if (anyOf(policy.alwaysAsk, 'Bash', restrictForms(seg)))
       return { ...base, action: 'ask', reason: `"${shellKind(seg)}" always needs a yes.`, rule: `Bash(${shellKind(seg)})`, promotable: false }
-  for (const seg of segments) {
-    // A redirect is a write: fine inside its own folders, a question anywhere else.
-    for (const target of seg.writes) {
-      const path = absolute(target, ctx.cwd)
-      if (target === '/dev/null') continue
-      const moved = segments.some((s) => s.words[0] === 'cd')
-      if (moved || !inside(path, ctx.roots))
-        return { ...base, action: 'ask', reason: `Writes to ${target}, outside my own folders.`, rule: `Write(${dirname(path)}/*)`, promotable: !ctx.tainted && !moved }
-    }
-    if (readOnly(seg) && !seg.writes.length) continue
+
+  for (const { seg, cwds, from } of entries) {
     const rule = `Bash(${shellKind(seg)})`
+    // Rule "a redirect to a network name sends data out".
+    if (usesNetDevice(seg)) return { ...base, action: 'ask', reason: 'Opens a network connection through a redirect.', rule, promotable: false }
+    // A redirect is a write: judged like the file tools judge it.
+    for (const redirect of seg.redirects) {
+      if (!redirect.write || DEVICES.test(redirect.target.text)) continue
+      const step = judgeWrite(cwds.map((cwd) => placeOf(redirect.target.text, cwd)), g)
+      if (step.action !== 'allow') return { ...base, ...step, promotable: step.promotable && !ctx.tainted }
+    }
+    if (sweepsSecrets(seg, from, g)) return { ...base, action: 'ask', reason: 'Searches through a folder that holds credentials or my own rules.', rule, promotable: false }
+    // A read-only command is free. Its redirects were judged just above, as the writes they are.
+    const reads = readOnly(seg)
+    if (reads) continue
     if (ctx.tainted) return { ...base, action: 'ask', reason: 'This turn read outside content, so anything with an effect asks first.', rule, promotable: false }
-    if (readOnly(seg)) continue
-    if (any(policy.allow, 'Bash', seg.text) || any(policy.learned, 'Bash', seg.text) || policy.mode === 'trusted') continue
-    return { ...base, action: 'ask', reason: `No rule allows "${shellKind(seg)}" yet.`, rule, promotable: true }
+    if (anyOf(policy.allow, 'Bash', permitForms(seg)) || anyOf(policy.learned, 'Bash', permitForms(seg)) || policy.mode === 'trusted') continue
+    // A wrapper or a shell is never offered as "always allow": the rule would cover whatever it runs next time.
+    return { ...base, action: 'ask', reason: `No rule allows "${shellKind(seg)}" yet.`, rule, promotable: seg.words.length > 0 && !carries(seg) }
   }
   return { ...base, action: 'allow', reason: 'Allowed.', rule: 'Bash', promotable: false }
 }
 
 // --- files ------------------------------------------------------------------------------------
 
+/** Argument names under which file tools give a path. */
+const PATH_KEYS = ['path', 'file_path', 'filePath', 'notebook_path', 'target_file', 'file', 'filename', 'paths', 'files']
+
+/**
+ * Rule "every path a call names is judged": the path the engine picked out, plus any other
+ * path argument (a list, or one per edit). null when an argument that should be a path is
+ * not text, because a call that cannot be read must not be waved through.
+ */
+function pathsOf(call: Call): string[] | null {
+  const out: string[] = []
+  if (typeof call.path === 'string' && call.path) out.push(call.path)
+  else if (call.path !== undefined && typeof call.path !== 'string') return null
+  const input = call.input
+  if (input !== null && input !== undefined && typeof input !== 'object') return null
+  const records = [input, ...(Array.isArray((input as { edits?: unknown } | null)?.edits) ? ((input as { edits: unknown[] }).edits) : [])]
+  for (const record of records) {
+    if (!record || typeof record !== 'object' || Array.isArray(record)) continue
+    for (const key of PATH_KEYS) {
+      const value = (record as Record<string, unknown>)[key]
+      if (value === undefined || value === null) continue
+      if (typeof value === 'string') out.push(value)
+      else if (Array.isArray(value) && value.every((v) => typeof v === 'string')) out.push(...(value as string[]))
+      else return null
+    }
+  }
+  return [...new Set(out.filter(Boolean))]
+}
+
+const SEVERITY = { allow: 0, ask: 1, deny: 2 } as const
+
 function decideFile(call: Call, ctx: PolicyContext): Verdict {
-  const path = absolute(call.path ?? '', ctx.cwd)
+  const g = ground(ctx)
   const base = { outside: false, promotable: false }
   const tool = call.kind === 'read' ? 'Read' : 'Write'
-  if (mentionsSecret(path) || mentionsSecret(path + '/')) return { ...base, action: 'deny', reason: 'That path looks like credentials.', rule: `${tool}(secret)` }
-  if (inside(path, ctx.protected)) return { ...base, action: 'deny', reason: 'My own rules, keys and database are off limits to me.', rule: `${tool}(protected)` }
-  if (any(ctx.policy.deny, tool, path)) return { ...base, action: 'deny', reason: 'Denied by a rule.', rule: `${tool}(${path})` }
-  if (call.kind === 'read') return { ...base, action: 'allow', reason: 'Allowed.', rule: 'Read' }
-  const rule = `Write(${dirname(path)}/*)`
-  if (any(ctx.policy.alwaysAsk, 'Write', path)) return { ...base, action: 'ask', reason: 'Writing there always needs a yes.', rule }
-  if (inside(path, ctx.roots)) return { ...base, action: 'allow', reason: 'Inside my own folders.', rule }
-  if (ctx.tainted) return { ...base, action: 'ask', reason: 'This turn read outside content, so writes outside my folders ask first.', rule }
-  if (any(ctx.policy.allow, 'Write', path) || any(ctx.policy.learned, 'Write', path) || ctx.policy.mode === 'trusted') return { ...base, action: 'allow', reason: 'Allowed by a rule.', rule }
-  return { ...base, action: 'ask', reason: `Writes ${path}, outside my own folders.`, rule, promotable: true }
+  const paths = pathsOf(call)
+  if (paths === null || paths.some((p) => p.includes('\0'))) return { ...base, action: 'deny', reason: 'That call names its file in a way I cannot read.', rule: `${tool}(unreadable)` }
+  if (!paths.length) {
+    // A write with no path would otherwise be judged as a write to the working folder, which is allowed.
+    if (call.kind === 'write') return { ...base, action: 'deny', reason: 'That call does not say which file it writes.', rule: 'Write(unreadable)' }
+    paths.push('.')
+  }
+  let worst: Verdict | undefined
+  for (const path of paths) {
+    const verdict = call.kind === 'read' ? judgeRead(call, placeOf(path, ctx.cwd), g) : { outside: false, ...judgeWrite([placeOf(path, ctx.cwd)], g) }
+    if (!worst || SEVERITY[verdict.action] > SEVERITY[worst.action]) worst = verdict
+  }
+  return worst!
+}
+
+function judgeRead(call: Call, p: Place, g: Ground): Verdict {
+  const { policy } = g.ctx
+  const base = { outside: false, promotable: false }
+  const off = offLimits(p, g)
+  if (off === 'secret') return { ...base, action: 'deny', reason: 'That path looks like credentials.', rule: 'Read(secret)' }
+  if (off === 'protected') return { ...base, action: 'deny', reason: 'My own rules, keys and database are off limits to me.', rule: 'Read(protected)' }
+  if (anyOf(policy.deny, 'Read', names(p))) return { ...base, action: 'deny', reason: 'Denied by a rule.', rule: `Read(${p.lexical})` }
+  if (anyOf(policy.alwaysAsk, 'Read', names(p))) return { ...base, action: 'ask', reason: 'Reading there always needs a yes.', rule: `Read(${p.lexical})` }
+  // Rule "no bulk read of a folder that holds credentials": the search tools look inside hidden folders too.
+  const searches = typeof (call.input as { pattern?: unknown } | null)?.pattern === 'string'
+  if (searches && holdsSecrets(p, g)) return { ...base, action: 'ask', reason: 'Searches through a folder that holds credentials or my own rules.', rule: `Read(${p.lexical})` }
+  return { ...base, action: 'allow', reason: 'Allowed.', rule: 'Read' }
 }
 
 // --- everything else --------------------------------------------------------------------------
 
 const READ_VERB = /(^|_)(get|list|search|read|find|fetch|view|query|describe|status|overview|briefing)(_|$)/
+/** A tool named "get_and_delete" is not a read. */
+const EFFECT_VERB = /(^|_)(send|delete|remove|create|update|write|set|post|put|patch|run|exec|execute|call|invoke|share|pay|trash|move|upload|publish|reply|comment|add|insert|drop|merge|close|archive|forward|book|buy|order|approve|cancel)(_|$)/
+/** Own tools that write to what later sessions read, by their names. */
+const MEMORY_TOOL = /(^|_)(remember|memorize|memory|memories|note|notes|skill|skills|soul|learn)(_|$)/
+
+/** Every argument that is a web address, at any depth. */
+function urlsIn(value: unknown, depth = 0, out: string[] = []): string[] {
+  if (out.length > 200 || depth > 5) return out
+  if (typeof value === 'string') {
+    const text = value.trim()
+    if (/^[a-z][a-z0-9+.-]*:\/\/\S+$/i.test(text)) out.push(text)
+  } else if (Array.isArray(value)) for (const v of value) urlsIn(v, depth + 1, out)
+  else if (value && typeof value === 'object') for (const v of Object.values(value)) urlsIn(v, depth + 1, out)
+  return out
+}
+
+/**
+ * Rule "an address can carry data out": a query string, a login, a very long address, or a
+ * long run of letters and digits with no word breaks (which is how encoded data looks).
+ */
+export function carriesData(address: string): boolean {
+  if (address.includes('?') || address.length > 200) return true
+  let url: URL
+  try {
+    url = new URL(address)
+  } catch {
+    return true
+  }
+  if (url.username || url.password) return true
+  if (/[A-Za-z0-9+=]{24,}|(?:%[0-9A-Fa-f]{2}){6,}/.test(url.pathname)) return true
+  const labels = url.hostname.split('.')
+  return labels.length > 6 || labels.some((label) => label.length > 30)
+}
 
 function decideOther(call: Call, ctx: PolicyContext): Verdict {
   const { policy } = ctx
+  // Rule "a call without a name is no call".
+  if (typeof call.tool !== 'string' || !call.tool.trim()) return { outside: false, action: 'deny', reason: 'That call does not name a tool.', rule: 'unknown', promotable: false }
   const outside = any(policy.outside, call.tool, '')
   const base = { outside, rule: call.tool }
   if (any(policy.deny, call.tool, '')) return { ...base, action: 'deny', reason: 'Denied by a rule.', promotable: false }
   if (any(policy.alwaysAsk, call.tool, '')) return { ...base, action: 'ask', reason: 'This kind of action always needs a yes.', promotable: false }
+  const last = (call.tool.split('__').pop() ?? call.tool).toLowerCase()
+  const reads = READ_VERB.test(last) && !EFFECT_VERB.test(last)
+  const leaks = ctx.tainted && urlsIn(call.input).some(carriesData)
   // The assistant's own tools carry their own limits (see tools.ts).
   if (call.kind === 'host') {
-    // The one way its own tools reach the network. After outside content, an address that could carry data out asks first.
-    const url = (call.input as { url?: unknown } | null)?.url
-    if (ctx.tainted && outside && typeof url === 'string' && (url.includes('?') || url.length > 200))
-      return { ...base, action: 'ask', reason: 'This turn read outside content, and this address could carry information out.', promotable: false }
+    // After outside content, an address that could carry data out asks first, whichever of its tools is handed it.
+    if (leaks) return { ...base, action: 'ask', reason: 'This turn read outside content, and this address could carry information out.', promotable: false }
+    // Rule "persistent taint", for its own tools that write memory.
+    const memoryRule = policy.taintedMemory ?? 'ask'
+    if (ctx.tainted && memoryRule !== 'allow' && MEMORY_TOOL.test(last) && !reads) {
+      const reason = 'This turn read outside content, and this tool writes to what I am shown in later sessions.'
+      return { ...base, action: memoryRule, reason, promotable: false }
+    }
     return { ...base, action: 'allow', reason: 'One of my own tools.', promotable: false }
   }
   const allowed = any(policy.allow, call.tool, '') || any(policy.learned, call.tool, '')
-  const reads = READ_VERB.test(call.tool.split('__').pop() ?? call.tool)
   if (ctx.tainted && !reads) return { ...base, action: 'ask', reason: 'This turn read outside content, so anything with an effect asks first.', promotable: false }
+  if (leaks) return { ...base, action: 'ask', reason: 'This turn read outside content, and this address could carry information out.', promotable: false }
   if (allowed) return { ...base, action: 'allow', reason: 'Allowed by a rule.', promotable: false }
+  // A tool the rules have never seen asks. Nothing with a possible effect is allowed by default.
   return { ...base, action: 'ask', reason: 'No rule allows this tool yet.', promotable: true }
 }
 
@@ -301,6 +1191,7 @@ export function detailOf(call: Call): string {
   if (call.kind === 'write') {
     const edits = Array.isArray(input.edits) ? (input.edits as Record<string, unknown>[]) : [input]
     const changes = edits
+      .filter((e) => !!e && typeof e === 'object')
       .map((e) => ({ old: e.oldText ?? e.old_string ?? e.old_text, new: e.newText ?? e.new_string ?? e.new_text }))
       .filter((e): e is { old: string; new: string } => typeof e.old === 'string' && typeof e.new === 'string')
     if (changes.length) return clip(changes.map((c) => [...c.old.split('\n').map((l) => `- ${l}`), ...c.new.split('\n').map((l) => `+ ${l}`)].join('\n')).join('\n⋯\n'))
@@ -312,10 +1203,10 @@ export function detailOf(call: Call): string {
   return clip(JSON.stringify(call.input ?? null, null, 2))
 }
 
-/** One line a person can read on an approval card. */
+/** One line a person can read on an approval card. Hidden characters are shown as codes, so the card reads as the command runs. */
 export function describeCall(call: Call): string {
-  if (call.kind === 'shell') return call.command ?? ''
-  if (call.kind === 'read' || call.kind === 'write') return `${call.tool} ${call.path ?? ''}`
+  if (call.kind === 'shell') return visible(typeof call.command === 'string' ? call.command : '')
+  if (call.kind === 'read' || call.kind === 'write') return visible(`${call.tool} ${call.path ?? ''}`)
   const text = canonical(call.input)
   return `${call.tool} ${text.length > 600 ? text.slice(0, 600) + '…' : text}`
 }

@@ -1,0 +1,323 @@
+# The command line
+
+Everything the dashboard does can be done from a terminal: set the assistant up, change any setting, test a rule, see what it is doing, talk to it, keep it running, back it up.
+
+Commands are written here as `assistant <command>`. That works once `bin/assistant` is on your PATH (see [running.md](running.md)). Without it, write `node main.ts <command>` in the checkout; the two are the same.
+
+```sh
+assistant help              # every command, grouped by purpose
+assistant help config       # one command: its forms, what it does, examples
+assistant config --help     # the same
+```
+
+## For every command
+
+| Option | What it does |
+|---|---|
+| `--home <folder>` | Use this home folder instead of `~/.assistant`. The `ASSISTANT_HOME` environment variable does the same; the option wins. |
+| `--json` | Print JSON instead of text, for scripts. The commands that talk to the running assistant have it, and so do `config`, `rules`, `service`, `keys`, `backup`, `restore`, `help` and `version`. |
+| `--no-color` | Plain text. `NO_COLOR=1` does the same. Colour is only used when the output is a terminal. |
+| `--help`, `-h` | Explain the command instead of running it. |
+
+Exit codes: `0` fine, `1` it failed, `2` the command was typed wrong, `3` the assistant is not running.
+
+Keys for models and channels are read from `private/env` in the home before every command, so a command typed in a terminal sees the same keys as the background service. A variable the terminal already has wins over the file.
+
+## Set up
+
+### setup
+
+A short conversation that makes the home folder and writes the settings most people change: the name, your timezone, the model, Telegram, quiet hours, how much it does unasked, and what it may spend. Press Enter to keep what is shown in brackets.
+
+```sh
+assistant setup
+assistant setup --home ~/work-assistant
+```
+
+Every question has a flag, and `--yes` asks nothing, so it also runs from a script:
+
+```sh
+assistant setup --yes --name Nyx --owner Mischa --timezone Europe/Amsterdam
+assistant setup --yes --model openai/gpt-5 --background-model openai/gpt-5-mini
+assistant setup --yes --telegram-token-env TELEGRAM_BOT_TOKEN --telegram-chat 123456
+assistant setup --yes --quiet-hours 22:30-07:30 --initiative 3 --daily-cost 5 --monthly-cost 60
+assistant setup --yes --quiet-hours none
+```
+
+It is safe to run again. On a home that exists it shows the current values and changes only what you answer. A value that goes back to its default is taken out of `config.json`, so the file keeps naming only what differs.
+
+When Pi has a login or a key, the model question lists what it can use. Pick by number, type part of a name to narrow a long list, or type a full `provider/id`. When it has none, setup explains the two ways to sign in and carries on; see [running.md](running.md).
+
+Setup never asks for a secret. For Telegram it wants the name of the environment variable that holds the bot token. Something that is not a variable name is refused and not printed back.
+
+It ends by checking the settings and rules, and says how to start the assistant and where the dashboard is.
+
+### keys
+
+Settings never hold a secret. They name an environment variable (`tokenEnv`, `keyEnv`), and the value lives in `private/env` in the home: one `NAME=value` per line, readable by you only.
+
+```sh
+assistant keys                          # what is stored and what the settings ask for, names only
+assistant keys set OPENAI_API_KEY       # asks for the value without showing it
+assistant keys set TELEGRAM_BOT_TOKEN < token.txt
+assistant keys unset OPENAI_API_KEY
+assistant keys path
+```
+
+`keys` never prints a value. A running assistant reads the file when it starts, so restart it after a change.
+
+### init, doctor, models
+
+```sh
+assistant init --name Nyx --owner Mischa   # make the home with defaults and ask nothing (setup does more)
+assistant doctor                           # check settings, rules, models and channels
+assistant models                           # the models each engine can use with your logins and keys
+```
+
+## Run it
+
+### start
+
+```sh
+assistant start
+assistant start --port 7460 --host 127.0.0.1
+```
+
+Runs the assistant and its dashboard in this terminal and prints the link that signs a browser in. Ctrl+C stops it; what it was doing is picked up at the next start.
+
+### service
+
+Keeps it running in the background, started by systemd on Linux or launchd on macOS, and started again when it fails.
+
+```sh
+assistant service print             # show the file that would be written; change nothing
+assistant service install           # write it and print the commands to start, stop and read logs
+assistant service install --now     # write it and start it
+assistant service status            # is it installed, is it up to date, does the assistant answer
+assistant service status --now      # also ask the service manager
+assistant service uninstall --now   # stop it and remove the file
+```
+
+Without `--now` nothing is started or stopped. The file is written and the exact commands are printed for you to run. `--name work` gives a second assistant on the same machine its own service (`assistant-work.service`, or `local.assistant.work` on macOS). `--platform linux` or `--platform darwin` shows the file for the other system. More in [running.md](running.md).
+
+## Talk to it
+
+These talk to the running assistant over the same API the dashboard uses, at the `host` and `port` in the settings, with the dashboard key from the home folder. When it is not running they say so, say how to start it, and end with exit code 3. If it was started with another `--port`, give the same `--port` here.
+
+### chat
+
+```sh
+assistant chat
+assistant chat < questions.txt
+```
+
+A conversation in the terminal. It is the same conversation the dashboard shows. The reply is printed as it is written, with one line for each tool it uses. When it needs your yes, asks a question or proposes an idea, the card is shown and one key answers it: `y`, `n` or `a` (always) for an approval, a number or your own words for a question, `d`, `l`, `n` or `x` for an idea. Enter leaves the card for later.
+
+Lines that start with `/` are the assistant's own commands; `/help` lists them. `/quit` leaves the chat, and the assistant keeps running. It is plain text with no cursor tricks, so it works over a dumb terminal, and each line of piped input is sent in turn.
+
+While it is working on what you said, the chat waits for it. To add something to a running turn, use `send` from another terminal or the dashboard.
+
+### send
+
+```sh
+assistant send "Remind me to call Ana at five"
+assistant send --wait "What is on today?"          # prints the reply
+assistant send --wait --timeout 120 "Summarise the inbox"
+assistant send --wait /status                       # a command of its own
+assistant send --wait --json "Anything new?"        # { event, how, reply }
+```
+
+Without `--wait` it returns at once and says whether the message was queued or handed to the turn that is running. With `--wait` a turn that fails ends with exit code 1 and the reason.
+
+### cards
+
+```sh
+assistant cards                               # everything that waits for your answer
+assistant cards approve 3                     # an approval: yes
+assistant cards deny 3 "not on the main branch"
+assistant cards always 3                      # yes, and allow this kind from now on (when the card offers it)
+assistant cards answer 2 "the second one"     # a question
+assistant cards do 5                          # an idea: do it
+assistant cards later 5 "after the release"
+assistant cards no 5
+assistant cards less 5                        # no, and fewer ideas like this
+```
+
+Approvals, questions and ideas are each numbered on their own, so the word you use says which kind you mean.
+
+### ask
+
+```sh
+assistant ask "What is in my notes about the move?"
+```
+
+One message without the running assistant: it starts one in this terminal, answers, and stops. Use it when nothing is running. When the assistant runs, use `send` or `chat` instead.
+
+## See what it is doing
+
+```sh
+assistant status                  # one screen: running, paused, quiet, problems, lanes, queue, cards, spend today
+assistant status --json
+assistant open                    # the dashboard link that signs you in
+assistant open --browser          # and open it
+assistant events                  # recent pieces of work and how each ended
+assistant events --status failed --limit 50
+assistant events --follow         # keep listing them as they start and end
+assistant logs                    # the activity log: tool calls, questions, refusals, errors
+assistant logs --follow
+assistant stop                    # stop the answer in progress; the assistant keeps running
+assistant stop --lane background
+assistant routine                 # the routines and when each runs next
+assistant routine morning         # run one now
+assistant usage                   # turns, tokens and cost by day, lane and model
+assistant usage --days 7
+assistant prompt --lane chat      # exactly what the model is told
+```
+
+The link `open` prints carries the dashboard key. Treat it like a password. `--follow` runs until you press Ctrl+C or the assistant stops.
+
+## Settings and rules
+
+### config
+
+A setting is named by its path, such as `limits.dailyCost` or `profiles.main.model`. Settings are layered, later ones winning: the defaults, `config.json`, `config.local.json`, then the `ASSISTANT_CONFIG` environment variable.
+
+```sh
+assistant config get                          # everything in force
+assistant config get limits.dailyCost         # the value, and which layer it came from
+assistant config get memory.limits.USER.md    # a key with a dot in it works as typed
+assistant config set initiative 3
+assistant config set profiles.main.model openai/gpt-5
+assistant config set quietHours '["22:30","07:30"]'
+assistant config set quietHours null
+assistant config set limits.dailyCost 5 --local   # config.local.json: this machine only
+assistant config unset quietHours             # take it out of the file; the default applies again
+assistant config diff                         # what differs from the defaults, and where it is set
+assistant config doc                          # every setting: type, default, current value, what it does
+assistant config doc limits
+assistant config doc --markdown > docs/configuration.md
+assistant config edit                         # open config.json in $EDITOR, checked on save
+assistant config path                         # where the files are
+```
+
+A value is JSON where it parses (`3`, `true`, `null`, a list, an object) and plain text otherwise. Where the setting is text, what you type stays text, so `config set owner 123` sets the text "123".
+
+Nothing is written unless the settings as a whole still pass their check. A bad value is refused with the reason, and the file is left as it was. `config.json` and `config.local.json` are checked together, because one may name a profile the other defines. A running assistant picks a change up within seconds.
+
+`config doc` is generated from the schema, including the settings of add-on parts, so it cannot fall behind the code. `config edit` works on a draft: if the draft does not pass, it shows the problems and offers to open it again, and the real file is not touched.
+
+### rules
+
+Every tool call is judged in code before it runs: allow, ask (a card, and it waits for your yes) or deny. `rules test` gives the verdict for a call without running anything, so you can see what a rule does before you trust it.
+
+```sh
+assistant rules show
+assistant rules test bash "rm -rf ~/x"                  # ask: "rm" always needs a yes
+assistant rules test bash "git commit -m wip"
+assistant rules test bash "git commit -m wip" --tainted # as if the turn had read outside content
+assistant rules test bash -- ls --all                   # after "--", dashes belong to the command
+assistant rules test write ~/notes.txt
+assistant rules test read ~/.ssh/id_rsa
+assistant rules test mcp__mail__send '{"to":"a@example.com"}'
+assistant rules allow "Bash(git commit)"
+assistant rules ask "Bash(docker *)"
+assistant rules deny "mcp__mail__delete*"
+assistant rules remove "Bash(git commit)"
+assistant rules mode trusted
+assistant rules edit                                    # open policy.json in $EDITOR, checked on save
+```
+
+For `bash`, give the command. For `read`, `write` and `edit`, give a path. For any other tool, give its arguments as JSON. The answer names the verdict, the reason, the rule that would allow it where one can, and what changes after the turn has read outside content.
+
+A rule is a tool name with an optional argument. `Bash(git commit)` matches commands that start with those words, `Bash(npm run *)` uses a star, `mcp__tasks__*` matches every tool of a connected server. Deny wins over ask, and ask wins over allow. `rules allow` writes to `allow`; the `learned` list is only written by your answer on a card, though `rules remove` takes a rule out of it.
+
+### check
+
+```sh
+assistant check     # check config.json and policy.json, and refresh the schema files beside them
+```
+
+## Keep it safe
+
+### backup
+
+```sh
+assistant backup                              # nyx-backup-20261215-080000.tar.gz in this folder
+assistant backup ~/backups                    # the same, in that folder
+assistant backup ~/backups/nyx.tar.gz
+assistant backup --with-secrets               # also the dashboard key and private/env
+assistant backup --without-workspace          # leave the workspace folder out
+```
+
+One tar.gz with the settings, rules, prompts, memory, activity, workspace and the database. It is safe while the assistant runs: the database is copied by SQLite itself (`VACUUM INTO`), not as a raw file. Everything else in `private/` (the dashboard key, the keys in `private/env`, the model's own session files) is left out unless you add `--with-secrets`; keep such a file as carefully as the keys. The file is readable by you only.
+
+### restore
+
+```sh
+assistant restore nyx-backup-20261215-080000.tar.gz
+assistant restore backup.tar.gz --home ~/assistant-copy
+assistant restore backup.tar.gz --force
+```
+
+Restores into a home that is empty or does not exist yet. With `--force` it replaces the current home, and what was there is moved to a folder beside it, not deleted. Stop the assistant first; restore refuses while it answers.
+
+The archive is not trusted. Its list of entries is read first, and the restore stops before unpacking anything if an entry has an absolute path, climbs out with `..`, sits underneath a link, or is a hard link to somewhere outside. It unpacks into a new folder beside the home and moves that into place only when everything is out.
+
+A backup without secrets restores without the dashboard key and without `private/env`. A new dashboard key is made at the next start, so open the new link, and store the keys again with `assistant keys set`.
+
+### export
+
+```sh
+assistant export                               # the conversation and the memory files as markdown, to the terminal
+assistant export conversation.md
+assistant export --json > everything.json
+assistant export --since 2026-12-01 --no-memory
+assistant export --no-messages memory.md
+```
+
+For reading, not for restoring. It reads the database without changing it.
+
+## More
+
+```sh
+assistant version          # the assistant, Node and Pi versions, the checkout and the home
+assistant version --json
+```
+
+Other parts add commands of their own, such as `sources`, `sandbox` and `exam`. `assistant help` lists whatever is installed.
+
+## Adding a command
+
+A command is one call in a file in `src/parts/`:
+
+```ts
+import { flag } from '../cli/args.ts'
+import { connect } from '../cli/client.ts'
+import { command, json, out } from '../cli/io.ts'
+
+command({
+  name: 'loops',
+  usage: 'loops [--json]',
+  summary: 'What it has promised and not yet closed',
+  group: 'See what it is doing',
+  examples: ['loops', 'loops --json'],
+  async run({ paths, args }) {
+    const asJson = flag(args, 'json')
+    const { loops } = await connect(paths, args).get<{ loops: { title: string }[] }>('api/state')
+    if (asJson) return json(loops)
+    out(loops.map((l) => l.title).join('\n') || 'Nothing open.')
+  },
+})
+```
+
+`command` is `registerCli` plus three things: `fail('message')` anywhere ends the command with that message and exit code 1, a settings problem is printed as its list of problems, and the keyboard is let go at the end. `group`, `examples` and `details` feed `help`. The helpers are in `src/cli/`: `io.ts` (printing, asking, exit codes, running programs), `args.ts` (options), `client.ts` (the running assistant), `settings.ts` (paths into the settings, layers, the schema as a list).
+
+Commands print through `out()` and friends, never `console.log`, so a test can run one in-process and read what it printed (`recordIo` and `withIo` in `src/cli/io.ts`; `test/cli.test.ts` shows how).
+
+## Limits
+
+- `chat` waits while a turn runs. It cannot add to a running turn; `send` from another terminal can.
+- `logs --follow` asks for new lines when the live stream reports anything and every two seconds, because log lines are not on the stream themselves.
+- `service` covers systemd user units and launchd agents. On another system, run `assistant start` under the service manager you use.
+- `backup` and `restore` need the system's `tar`. They were run here with GNU tar; the same options exist in the tar that ships with macOS, but that was not tried.
+- The client reaches the assistant on this machine. For one on another machine, run the commands there (over SSH, for example).

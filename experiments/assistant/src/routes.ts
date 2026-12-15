@@ -11,7 +11,7 @@ import { localDay } from './clock.ts'
 import { checkConfig, checkPolicy, defaultConfig, defaultPolicy, jsonSchemas } from './config.ts'
 import { builtinPrompts, listSkills, readJson, readText, writeAtomic, type Paths } from './home.ts'
 import { stateBlock, systemPrompt } from './prompt.ts'
-import { channelKindNames, commandFor, commandList, engineNames, refuse, registerRoute, routeList, sectionList } from './registry.ts'
+import { channelKindNames, commandFor, commandList, engineNames, refuse, registerRoute, renderSections, routeList, sectionList } from './registry.ts'
 import type { EventRow } from './store.ts'
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
@@ -91,6 +91,31 @@ registerRoute('GET', '/api/events/:id', ({ assistant, params }) => {
   return { ...found, progress: progress ? (JSON.parse(progress) as unknown) : null }
 })
 registerRoute('POST', '/api/events/:id/cancel', ({ assistant, params }) => ({ cancelled: assistant.cancelEvent(+params.id!) }))
+/** A one-line summary of several pieces of work at once ("used 4 tools, 12s"), for the chat and the event list. */
+registerRoute('GET', '/api/turns', ({ assistant, url }) => {
+  const ids = (url.searchParams.get('ids') ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 300)
+  if (!ids.length) return { turns: [] }
+  const marks = ids.map(() => '?').join(',')
+  const steps = assistant.store.all<{ event: number; kind: string; n: number }>(`SELECT event, kind, COUNT(*) n FROM steps WHERE event IN (${marks}) AND kind IN ('tool','refused') GROUP BY event, kind`, ...ids)
+  // The answer step ends with "(model, N tokens, cost X)": the only place a turn's own cost is kept.
+  const answers = assistant.store.all<{ event: number; text: string }>(`SELECT event, text FROM steps WHERE event IN (${marks}) AND kind='answer' ORDER BY id`, ...ids)
+  const count = (event: number, kind: string) => steps.find((s) => s.event === event && s.kind === kind)?.n ?? 0
+  // The start of the message that began a chat turn, so a list can name it by what was said.
+  const said = (e: EventRow) => {
+    try {
+      const text = (JSON.parse(e.body) as { text?: unknown }).text
+      return typeof text === 'string' ? text.replace(/\s+/g, ' ').trim().slice(0, 140) : null
+    } catch {
+      return null
+    }
+  }
+  return {
+    turns: assistant.store.all<EventRow>(`SELECT * FROM events WHERE id IN (${marks})`, ...ids).map((e) => {
+      const tail = /\(([^()\n]*), (\d+) tokens(?:, cost ([\d.]+))?\)\s*$/.exec(answers.findLast((a) => a.event === e.id)?.text ?? '')
+      return { ...eventLine(e), said: e.kind === 'chat' ? said(e) : null, tools: count(e.id, 'tool'), refused: count(e.id, 'refused'), model: tail?.[1] ?? null, tokens: tail ? +tail[2]! : null, cost: tail?.[3] ? +tail[3] : null }
+    }),
+  }
+})
 
 registerRoute('GET', '/api/activity', ({ assistant, url }) => {
   const before = +(url.searchParams.get('before') ?? 0)
@@ -147,6 +172,7 @@ registerRoute('PUT', '/api/config', async ({ assistant, body }) => {
 })
 
 registerRoute('GET', '/api/policy', ({ assistant }) => ({ file: readJson(assistant.paths.policy) ?? {}, effective: assistant.policy(), defaults: defaultPolicy(), schema: jsonSchemas().policy, problems: assistant.problems.policy }))
+registerRoute('POST', '/api/policy/check', async ({ body }) => ({ problems: checkPolicy((await body()).file) }))
 registerRoute('PUT', '/api/policy', async ({ assistant, body }) => {
   const file = object((await body()).file)
   if (!file) throw refuse(400, 'Send { file: { ...rules } }.')
@@ -188,6 +214,16 @@ registerRoute('DELETE', '/api/prompts/:name', ({ assistant, params }) => {
 registerRoute('GET', '/api/prompt-preview', ({ assistant, url }) => {
   const lane = url.searchParams.get('lane') ?? 'chat'
   return { lane, system: systemPrompt(assistant, lane), state: stateBlock(assistant, { lane, fresh: true }), sections: sectionList() }
+})
+/** The same, one named section at a time, so the dashboard can show which block says what and how long each is. */
+registerRoute('GET', '/api/prompt-sections', ({ assistant, url }) => {
+  const lane = url.searchParams.get('lane') ?? 'chat'
+  const all = sectionList()
+  const off = assistant.config.prompt.without
+  const context = { assistant, config: assistant.config, paths: assistant.paths, store: assistant.store, clock: assistant.clock, lane, fresh: true }
+  // Leaving out every other section renders exactly this one.
+  const only = (name: string, where: 'system' | 'state') => renderSections(where, context, all.filter((s) => s.name !== name).map((s) => s.name))[0] ?? ''
+  return { lane, sections: all.map((s) => ({ ...s, off: off.includes(s.name), text: off.includes(s.name) ? '' : only(s.name, s.where) })) }
 })
 
 // --- the assistant's files: memory, notes, skills, the soul, the areas ---

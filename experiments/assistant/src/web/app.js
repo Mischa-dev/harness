@@ -1,0 +1,249 @@
+// The dashboard's frame: which views exist, the navigation (a side bar on a wide screen, a
+// tab bar on a phone), the status line at the top, the theme switch, the command palette and
+// the keyboard shortcuts. Each view is its own module (view-*.js) with the same small shape:
+//
+//   export default { id, label, icon, init(el), show(parts), when?(), badge?(), places?() }
+//
+// To add a view: write view-<name>.js and add it to VIEWS below. `when` shows it only if a
+// route exists, so a view for an optional part appears by itself when the part is loaded.
+// docs/dashboard.md has the tour.
+
+import { $, button, copyText, h, icon, put, segmented } from './dom.js'
+import { clock, duration, plural } from './format.js'
+import { closePalette, openPalette } from './palette.js'
+import { api, boot, now, on, state } from './state.js'
+import { act, go, panel, route, toast } from './ui.js'
+import chat from './view-chat.js'
+import exam from './view-exam.js'
+import memory from './view-memory.js'
+import nowView from './view-now.js'
+import settings from './view-settings.js'
+import usage from './view-usage.js'
+import work from './view-work.js'
+
+const VIEWS = [nowView, chat, work, memory, settings, usage, exam]
+/** On a phone the first four get a tab; the rest are behind "More". */
+const TABS = 4
+
+const main = $('main')
+const sections = new Map()
+let current = null
+let unseen = 0
+
+const available = () => VIEWS.filter((v) => !v.when || v.when())
+
+// --- navigation ----------------------------------------------------------------------------------
+
+function navButton(view, compact) {
+  const count = view.badge?.() ?? 0
+  return h('button', { type: 'button', class: compact ? 'tabbar-item' : 'side-item', 'aria-current': current === view.id ? 'page' : undefined, onclick: () => go(view.id), data: { view: view.id } }, icon(view.icon, compact ? 22 : 18), h('span', { class: 'nav-label' }, view.label), count ? h('span', { class: 'count', 'aria-label': `${count} waiting for you` }, String(count)) : null)
+}
+
+let navSig = ''
+function drawNav() {
+  const views = available()
+  // Built again only when a label, a count or the open view changed, so a tap never lands on a button that is being replaced.
+  const sig = JSON.stringify([current, views.map((v) => [v.id, v.badge?.() ?? 0])])
+  if (sig === navSig) return
+  navSig = sig
+  put($('side-nav'), views.map((v) => navButton(v, false)))
+  const more = views.slice(TABS)
+  put($('tabbar'), views.slice(0, TABS).map((v) => navButton(v, true)), h('button', { type: 'button', class: 'tabbar-item', 'aria-current': more.some((v) => v.id === current) ? 'page' : undefined, 'aria-haspopup': 'dialog', onclick: openMore }, icon('more', 22), h('span', { class: 'nav-label' }, 'More')))
+}
+
+function themeSwitch() {
+  const pick = (value) => {
+    window.assistantTheme.set(value)
+    for (const el of document.querySelectorAll('.theme-switch')) el.replaceWith(themeSwitch())
+  }
+  const control = segmented([{ value: 'system', label: 'Auto', icon: 'auto', title: 'Follow the system' }, { value: 'light', label: 'Light', icon: 'sun' }, { value: 'dark', label: 'Dark', icon: 'moon' }], window.assistantTheme.get(), pick, 'Theme')
+  control.classList.add('theme-switch')
+  return control
+}
+
+/** On a phone: the views that have no tab, and the theme. */
+function openMore() {
+  const sheet = panel('More', { className: 'sheet' })
+  put(sheet.body, h('div', { class: 'sheet-list' }, available().slice(TABS).map((v) => h('button', { type: 'button', class: 'sheet-item', onclick: () => {
+    sheet.close()
+    go(v.id)
+  } }, icon(v.icon, 20), h('span', {}, v.label))), h('button', { type: 'button', class: 'sheet-item', onclick: () => {
+    sheet.close()
+    palette()
+  } }, icon('search', 20), h('span', {}, 'Jump to anything'))), h('p', { class: 'sheet-label' }, 'Theme'), themeSwitch())
+}
+
+function show() {
+  const parts = route()
+  const views = available()
+  const view = views.find((v) => v.id === parts[0]) ?? views[0]
+  current = view.id
+  for (const [id, el] of sections) el.hidden = id !== view.id
+  main.dataset.view = view.id
+  drawNav()
+  drawTop()
+  view.show(parts.slice(1))
+}
+
+// --- the status line -----------------------------------------------------------------------------
+
+/** "Background task "X"" reads better in a sentence as "X", and "Routine "x"" as "routine "x"". */
+const workName = (title) => /^Background task (".+")$/.exec(title)?.[1] ?? title.charAt(0).toLowerCase() + title.slice(1)
+
+/** States worth seeing from every view, worst first. Each has its banner, with the fix, under Now. */
+function flags(snap) {
+  if (!snap) return []
+  const out = []
+  if (snap.problems.length) out.push({ kind: 'danger', text: plural(snap.problems.length, 'problem'), title: 'The settings or the rules have a problem. Open it to see the fix.' })
+  if (snap.overBudget) out.push({ kind: 'warn', text: 'Over budget', title: 'Unasked background work is paused until the limit allows it again.' })
+  if (snap.paused) out.push({ kind: 'warn', text: 'Routines paused', title: 'Routines wait after repeated failures.' })
+  if (snap.quietUntil) out.push({ kind: 'info', text: `Quiet until ${clock(snap.quietUntil, snap.timezone)}`, title: 'Unprompted messages and routines wait.' })
+  else if (snap.quiet) out.push({ kind: 'info', text: 'Quiet hours', title: 'Unprompted messages wait until quiet hours end.' })
+  return out
+}
+
+function toBanners() {
+  go('now')
+  // The view is drawn first; then its banners are brought into sight.
+  setTimeout(() => document.querySelector('.banners')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60)
+}
+
+function drawTop() {
+  const snap = state.snap
+  const status = $('top-status')
+  const tools = $('top-tools')
+  const dot = status.querySelector('.dot')
+  const text = status.querySelector('.top-text')
+  let stop = status.querySelector('.top-stop')
+  // What you are waiting for comes first: the answer to your message, then background work.
+  const first = snap?.working.find((w) => w.kind === 'chat') ?? snap?.working[0]
+  let word = 'Connecting'
+  let look = 'dot dot-wait'
+  if (state.online === 'signedout') word = 'Signed out'
+  else if (state.online === 'reconnecting') word = 'Reconnecting'
+  else if (snap && first) {
+    const others = snap.working.length - 1
+    word = `${first.kind === 'chat' ? 'Working on your message' : `Working on ${workName(first.title)}`} · ${first.lane}${first.started ? ` · ${duration(now() - first.started)}` : ''}${others ? ` · and ${plural(others, 'other')}` : ''}`
+    look = 'dot dot-busy'
+  } else if (snap) {
+    word = snap.quietUntil || snap.quiet ? 'Idle · quiet' : 'Idle'
+    look = 'dot dot-idle'
+  }
+  if (text.textContent !== word) text.textContent = word
+  dot.className = look
+  // The Stop button is kept between redraws, so it is never swapped out mid-tap.
+  if (first && state.online === 'live') {
+    if (!stop || stop.dataset.event !== String(first.event)) {
+      stop?.remove()
+      stop = button('Stop', (e) => act(e.currentTarget, async () => toast((await api(`/api/events/${first.event}/cancel`, { method: 'POST' })).cancelled ? 'Stopped.' : 'It had already finished.')), { small: true, icon: 'stop', title: `Stop ${first.title}`, class: 'btn btn-small top-stop', data: { event: first.event } })
+      status.append(stop)
+    }
+  } else stop?.remove()
+
+  const cards = snap?.cards.length ?? 0
+  const marks = flags(snap)
+  const signature = JSON.stringify([cards, current, snap?.name, marks.map((f) => f.text)])
+  if (tools.dataset.sig === signature) return
+  tools.dataset.sig = signature
+  put(tools, marks.map((f) => h('button', { type: 'button', class: `pill pill-${f.kind} flag-pill`, title: f.title, onclick: toBanners }, f.text)), cards && current !== 'now' ? h('button', { type: 'button', class: 'pill pill-warn need-pill', onclick: () => go('now') }, `${cards} ${cards === 1 ? 'needs' : 'need'} you`) : null, h('button', { type: 'button', class: 'pill pill-quiet jump-pill', onclick: palette, title: 'Jump to anything (Ctrl or Cmd + K)' }, icon('search', 15), h('span', {}, 'Jump to'), h('kbd', {}, navigator.platform?.startsWith('Mac') ? '⌘K' : 'Ctrl K')))
+}
+
+function drawTitle() {
+  const snap = state.snap
+  if (!snap) return
+  const waiting = snap.cards.length + unseen
+  document.title = `${waiting ? `(${waiting}) ` : ''}${snap.name}`
+  $('brand-name').textContent = snap.name
+}
+
+// --- the palette and the keyboard ----------------------------------------------------------------
+
+function palette() {
+  const places = available().flatMap((v) => [{ label: v.label, path: [v.id] }, ...(v.places?.() ?? [])])
+  const command = (text) => async () => toast((await api('/api/command', { body: { text } })).text)
+  const actions = [
+    { label: 'Stop what is running in chat', run: async () => toast((await api('/api/stop?lane=chat', { method: 'POST' })).stopped ? 'Stopped.' : 'Nothing was running in chat.') },
+    { label: 'Quiet for 2 hours', hint: 'Hold unprompted messages and routines', run: command('/quiet 2h') },
+    { label: 'End quiet', run: command('/quiet off') },
+    { label: 'Start a fresh conversation', hint: 'Memory and open loops carry over; the transcript does not', run: command('/new') },
+    { label: 'Theme: light', run: () => window.assistantTheme.set('light') },
+    { label: 'Theme: dark', run: () => window.assistantTheme.set('dark') },
+    { label: 'Theme: follow the system', run: () => window.assistantTheme.set('system') },
+  ]
+  openPalette({ places, actions })
+}
+
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault()
+    if (document.querySelector('dialog.palette')) closePalette()
+    else palette()
+    return
+  }
+  // "/" from anywhere that is not a text field goes to the message box.
+  const typing = e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]')
+  if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector('dialog[open]')) {
+    e.preventDefault()
+    go('chat')
+    requestAnimationFrame(() => document.querySelector('.composer-input')?.focus())
+  }
+})
+
+// One listener copies any code block: the button says so by carrying data-copy.
+document.addEventListener('click', (e) => {
+  const control = e.target instanceof Element ? e.target.closest('[data-copy]') : null
+  if (control) copyText(control.closest('.codeblock')?.querySelector('code')?.textContent ?? '', control)
+})
+
+// --- a phone's on-screen keyboard ----------------------------------------------------------------
+// The page is as tall as what is actually visible, so the message box stays above the keyboard,
+// and the tab bar steps aside while someone types.
+const viewport = window.visualViewport
+if (viewport) {
+  const fit = () => document.documentElement.style.setProperty('--vvh', `${Math.round(viewport.height)}px`)
+  viewport.addEventListener('resize', fit)
+  fit()
+}
+if (matchMedia('(pointer: coarse)').matches) {
+  const field = (el) => el instanceof Element && el.matches('textarea, input:not([type=checkbox]):not([type=radio]):not([type=file])')
+  document.addEventListener('focusin', (e) => document.body.classList.toggle('typing', field(e.target)))
+  document.addEventListener('focusout', () => document.body.classList.remove('typing'))
+}
+
+// --- start ---------------------------------------------------------------------------------------
+
+for (const view of VIEWS) {
+  const el = h('section', { class: `view view-${view.id}`, hidden: true, 'aria-label': view.label })
+  sections.set(view.id, el)
+  main.append(el)
+  view.init(el)
+}
+put($('side-foot'), themeSwitch(), h('button', { type: 'button', class: 'side-item side-help', onclick: palette }, icon('keyboard', 18), h('span', { class: 'nav-label' }, 'Jump to'), h('kbd', {}, navigator.platform?.startsWith('Mac') ? '⌘K' : 'Ctrl K')))
+
+window.addEventListener('hashchange', show)
+on('state', () => {
+  drawTop()
+  drawTitle()
+  drawNav()
+})
+on('online', (value) => {
+  drawTop()
+  if (value === 'signedout') put(main, h('div', { class: 'empty signed-out' }, h('p', { class: 'empty-title' }, 'Signed out'), h('p', { class: 'empty-hint' }, 'Open the link that was printed when the assistant started. It carries the key.')))
+})
+// Once the routes are known, views for optional parts can appear, and the address may name one.
+on('ready', show)
+on('config', drawNav)
+on('message', (m) => {
+  if (m.role !== 'user' && document.hidden) unseen++
+  drawTitle()
+})
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return
+  unseen = 0
+  drawTitle()
+})
+// The time on the status line counts up by itself.
+setInterval(() => state.snap?.working.length && drawTop(), 1000)
+
+show()
+boot()

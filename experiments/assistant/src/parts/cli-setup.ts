@@ -1,0 +1,26 @@
+// "setup": the friendly first run, and the way to change the basics later. It asks a few
+// questions (or takes them as flags), writes the home folder, checks the result and says
+// how to start. The flow itself is in src/cli/setup.ts.
+
+import { command } from '../cli/io.ts'
+import { runSetup } from '../cli/setup.ts'
+
+command({
+  name: 'setup',
+  usage: 'setup [--yes] [--name N] [--owner N] [--timezone TZ] [--model provider/id] [--background-model provider/id] [--telegram-token-env NAME --telegram-chat ID] [--quiet-hours 23:00-08:00|none] [--initiative 1-4] [--daily-cost N] [--monthly-cost N]',
+  summary: 'Set up a new assistant, or change the basics of this one, one question at a time',
+  group: 'Set up',
+  details:
+    'It asks for a name, your timezone, which model to use, whether to reach it from Telegram, quiet hours, how much it may do unasked and what it may spend. ' +
+    'Press Enter to keep what is shown. Anything given as a flag is not asked. --yes asks nothing and keeps everything else as it is, which suits scripts. ' +
+    'It is safe to run again: it changes only what you answer. Secrets are never asked for: Telegram wants the name of the environment variable that holds the bot token.',
+  examples: [
+    'setup',
+    'setup --home ~/work-assistant',
+    'setup --yes --name Nyx --owner Mischa --timezone Europe/Amsterdam',
+    'setup --yes --model openai/gpt-5 --initiative 3 --daily-cost 5',
+    'setup --yes --telegram-token-env TELEGRAM_BOT_TOKEN --telegram-chat 123456',
+    'setup --yes --quiet-hours none',
+  ],
+  run: ({ paths, args }) => runSetup(paths, args),
+})

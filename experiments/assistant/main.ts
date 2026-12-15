@@ -3,6 +3,7 @@
 // so this file only finds the command and runs it.
 
 import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 
 // Node says "SQLite is an experimental feature" on every start. It is the database this runs on, so say it never.
 const warn = process.emitWarning.bind(process)
@@ -28,7 +29,27 @@ const has = (name: string): boolean => {
   return at >= 0
 }
 const paths = resolvePaths(flag('home'))
-const name = args.shift() ?? 'help'
+// Commands print through src/cli/io.ts, which leaves colour out when NO_COLOR is set.
+if (has('no-color')) process.env.NO_COLOR = '1'
+// Keys for models and channels live in <home>/private/env (NAME=value lines), so a command typed
+// in a terminal sees what the background service sees. What the terminal already set wins.
+const envFile = join(paths.private, 'env')
+if (existsSync(envFile)) {
+  try {
+    process.loadEnvFile(envFile)
+  } catch {
+    // A file that cannot be read is no reason to refuse every command.
+  }
+}
+let name = args.shift() ?? 'help'
+// "--help" or "-h" before or after a command asks for its help. Words after a lone "--" belong to the command.
+const own = args.includes('--') ? args.slice(0, args.indexOf('--')) : args
+if (name === '--help' || name === '-h') name = 'help'
+else if (name === '--version' || name === '-V') name = 'version'
+else if (name !== 'help' && (own.includes('--help') || own.includes('-h'))) {
+  args.splice(0, args.length, name)
+  name = 'help'
+}
 const needHome = () => {
   if (!existsSync(paths.config) && process.env.AGENTOS_CONTRACT !== '1') {
     console.error(`No assistant at ${paths.root} yet. Run: node main.ts init`)
@@ -47,6 +68,9 @@ async function main() {
   await loadParts(without)
   const command = cliCommand(name)
   if (!command) {
+    // The help command explains a name it does not know. Without it (its part left out), list what there is.
+    const help = cliCommand('help')
+    if (help) return help.run({ paths, args: name === 'help' ? [] : [name], flag, has, needHome })
     const width = Math.max(...cliList().map((c) => c.usage.length))
     console.log(`Usage: node main.ts <command> [--home <folder>]\n\n${cliList().map((c) => `  ${c.usage.padEnd(width)}   ${c.summary}`).join('\n')}\n`)
     process.exitCode = name === 'help' || name === '--help' || name === '-h' ? 0 : 1

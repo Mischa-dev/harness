@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { defaultPolicy, type Policy } from '../src/config.ts'
-import { callHash, decide, parseShell, type Call, type PolicyContext } from '../src/policy.ts'
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { callHash, decide, detailOf, parseShell, realPath, shellKind, type Call, type PolicyContext } from '../src/policy.ts'
 
 const ctx = (over: Partial<PolicyContext> = {}, policy: Partial<Policy> = {}): PolicyContext => ({
   policy: { ...defaultPolicy(), ...policy },
@@ -112,4 +115,100 @@ test('an approval is for exactly one call', () => {
   assert.equal(a, callHash({ tool: 'Bash', kind: 'shell', command: 'git push origin main', input: { command: 'git push origin main' } }))
   assert.notEqual(a, callHash(sh('git push origin main --force')))
   assert.equal(callHash({ tool: 't', kind: 'mcp', input: { a: 1, b: 2 } }), callHash({ tool: 't', kind: 'mcp', input: { b: 2, a: 1 } }))
+})
+
+// --- how a command line is read ---------------------------------------------------------------
+
+const parsed = (command: string, env: Record<string, string> = {}) => parseShell(command, env)!
+const shape = (command: string, env: Record<string, string> = {}) => parsed(command, env).map((s) => [s.words, s.writes, s.assigns])
+
+test('the parser: words, quotes and separators', () => {
+  assert.deepEqual(shape('ls -la'), [[['ls', '-la'], [], false]])
+  assert.deepEqual(shape(`echo "a b" 'c d' e\\ f "g\\"h" 'i"j'`), [[['echo', 'a b', 'c d', 'e f', 'g"h', 'i"j'], [], false]])
+  assert.deepEqual(shape('a; b && c || d | e |& f'), [['a'], ['b'], ['c'], ['d'], ['e'], ['f']].map((w) => [w, [], false]))
+  assert.deepEqual(shape("echo 'a; b && c | d > e'"), [[['echo', 'a; b && c | d > e'], [], false]])
+  // Inside double quotes a backslash only escapes what the shell says it escapes.
+  assert.deepEqual(parsed('echo "a\\nb" "c\\\\d"')[0]!.words, ['echo', 'a\\nb', 'c\\d'])
+  assert.deepEqual(parsed('echo ""')[0]!.words, ['echo', ''])
+  for (const command of ['echo "open', "echo 'open", 'a &', 'a & b', '(a)', '{ a; }', 'a `b`', 'a $(b)', 'a <<EOF', 'a <<< b', 'a\nb', "a $'b'", 'a $"b"', 'a ${b}', 'a "${b}"', 'a $[1+1]', 'a >', 'a > > b', 'a <(b)'])
+    assert.equal(parseShell(command), null, command)
+})
+
+test('the parser: redirects', () => {
+  assert.deepEqual(shape('echo hi > out.txt'), [[['echo', 'hi'], ['out.txt'], false]])
+  assert.deepEqual(shape('echo hi>out.txt'), [[['echo', 'hi'], ['out.txt'], false]])
+  assert.deepEqual(shape('echo hi >> a 2> b &> c >| d >& e 1<> f'), [[['echo', 'hi'], ['a', 'b', 'c', 'd', 'e', 'f'], false]])
+  // Copies of a descriptor are not files, and an input is not a write.
+  assert.deepEqual(shape('cmd 2>&1 >&2 <&0 2>&- < in.txt'), [[['cmd'], [], false]])
+  assert.deepEqual(parsed('cmd < in.txt')[0]!.redirects.map((r) => [r.write, r.target.text]), [[false, 'in.txt']])
+  // A number is a descriptor only when it touches the operator.
+  assert.deepEqual(shape('echo 2 > out'), [[['echo', '2'], ['out'], false]])
+  assert.deepEqual(shape('> out'), [[[], ['out'], false]])
+  assert.deepEqual(shape('> out cmd arg'), [[['cmd', 'arg'], ['out'], false]])
+  assert.deepEqual(shape('echo "a > b"'), [[['echo', 'a > b'], [], false]])
+})
+
+test('the parser: variables are filled in only when their value is known and harmless', () => {
+  const env = { HOME: '/home/a', EMPTY: '', SPACED: 'a b', STAR: '*', MY_TOKEN: 'x', PWD: '/somewhere' }
+  const words = (command: string) => parsed(command, env)[0]!.args.map((w) => (w.opaque ? `?${w.text}` : w.text))
+  assert.deepEqual(words('ls $HOME/x "$HOME" \'$HOME\''), ['ls', '/home/a/x', '/home/a', '$HOME'])
+  // An empty variable without quotes leaves no word, so the next word is the command.
+  assert.deepEqual(words('$EMPTY rm x'), ['rm', 'x'])
+  assert.deepEqual(words('"$EMPTY" rm x'), ['', 'rm', 'x'])
+  // A value with a space or a pattern would be split or expanded again: unknown unless quoted.
+  assert.deepEqual(words('ls $SPACED "$SPACED" $STAR'), ['ls', '?$SPACED', 'a b', '?$STAR'])
+  // Unset, secret-named, shell-managed and positional ones are unknown.
+  assert.deepEqual(words('ls $NOPE $MY_TOKEN $PWD $1 $? $@ "$#"'), ['ls', '?$NOPE', '?$MY_TOKEN', '?$PWD', '?$1', '?$?', '?$@', '?$#'])
+  assert.deepEqual(words('echo $ a$'), ['echo', '$', 'a$'])
+  // A plain assignment is followed. One in front of a command, or after a command that can set variables, is not.
+  assert.deepEqual(parsed('A=x; ls $A', env)[1]!.words, ['ls', 'x'])
+  assert.deepEqual(parsed('A=x B=y; ls $A$B', env)[1]!.words, ['ls', 'xy'])
+  assert.equal(parsed('A=x true; ls $A', env)[1]!.args[1]!.opaque, true)
+  assert.equal(parsed('A=x ls $A', env)[0]!.args[1]!.opaque, true)
+  assert.equal(parsed('A=$NOPE; ls $A', env)[1]!.args[1]!.opaque, true)
+  assert.equal(parsed('read HOME; ls $HOME', env)[1]!.args[1]!.opaque, true)
+  assert.equal(parsed('export HOME=/x; ls $HOME', env)[1]!.args[1]!.opaque, true)
+  assert.deepEqual(parsed('ls . && ls $HOME', env)[1]!.words, ['ls', '/home/a'])
+  assert.deepEqual(shape('FOO=1 BAR=2 cmd x'), [[['cmd', 'x'], [], true]])
+  assert.deepEqual(shape('FOO=1'), [[[], [], true]])
+})
+
+test('the parser: patterns and ~ count only when the shell would expand them', () => {
+  const flags = (command: string) => parsed(command)[0]!.args.slice(1).map((w) => [w.text, w.glob, w.home])
+  assert.deepEqual(flags('ls *.md "*.md" \\*.md a?c [ab]c'), [['*.md', true, false], ['*.md', false, false], ['*.md', false, false], ['a?c', true, false], ['[ab]c', true, false]])
+  assert.deepEqual(flags('ls ~ ~/x "~/x" a~b'), [['~', false, true], ['~/x', false, true], ['~/x', false, false], ['a~b', false, false]])
+})
+
+test('the short name of a command', () => {
+  const kind = (command: string) => shellKind(parsed(command)[0]!)
+  assert.equal(kind('git push origin main'), 'git push')
+  assert.equal(kind('git -C repo --no-pager status'), 'git status')
+  assert.equal(kind('git -c a=b status'), 'git') // an option that can run a program: not a known subcommand
+  assert.equal(kind('/usr/bin/git log'), 'git log')
+  assert.equal(kind('./git log'), './git')
+  assert.equal(kind('npm --silent publish'), 'npm')
+  assert.equal(kind('mkdir -p x'), 'mkdir')
+  assert.equal(kind('X=1'), 'empty')
+})
+
+test('real paths: links are followed, and a path that does not exist yet goes through its nearest parent', () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'assistant-policy-')))
+  mkdirSync(join(base, 'real', 'deep'), { recursive: true })
+  symlinkSync(join(base, 'real'), join(base, 'link'))
+  symlinkSync(join(base, 'nowhere', 'file'), join(base, 'dangling'))
+  symlinkSync('loop-b', join(base, 'loop-a'))
+  symlinkSync('loop-a', join(base, 'loop-b'))
+  assert.equal(realPath(join(base, 'link', 'deep')), join(base, 'real', 'deep'))
+  assert.equal(realPath(join(base, 'link', 'new', 'file.txt')), join(base, 'real', 'new', 'file.txt'))
+  assert.equal(realPath(join(base, 'link', '..', 'link', 'deep', 'x')), join(base, 'real', 'deep', 'x'))
+  assert.equal(realPath(join(base, 'dangling')), join(base, 'nowhere', 'file'))
+  assert.equal(realPath(join(base, 'plain', 'a', 'b')), join(base, 'plain', 'a', 'b'))
+  assert.equal(typeof realPath(join(base, 'loop-a', 'x')), 'string') // a loop of links ends, it does not hang
+})
+
+test('the card detail survives odd arguments', () => {
+  assert.equal(detailOf({ tool: 'Write', kind: 'write', path: 'a', input: { edits: [null, 5, { oldText: 'a', newText: 'b' }] } }), '- a\n+ b')
+  assert.equal(detailOf({ tool: 'Write', kind: 'write', path: 'a', input: null }), '')
+  assert.equal(detailOf({ tool: 'Write', kind: 'write', path: 'a', input: { content: 'x\ny' } }), '+ x\n+ y')
+  assert.equal(detailOf({ tool: 'Bash', kind: 'shell', command: 'ls', input: { command: 'ls' } }), '')
 })

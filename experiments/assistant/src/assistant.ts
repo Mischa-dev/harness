@@ -197,6 +197,8 @@ export class Assistant {
       protected: [paths.policy, paths.config, join(paths.root, 'config.local.json'), paths.private, paths.extensions, paths.areas],
       protectedNames: ['policy.json', `${home}/config.json`, `${home}/config.local.json`, `${home}/extensions`, `${home}/areas`, 'state.db'],
       cwd: paths.workspace,
+      // What later sessions are shown or look up: a turn that read outside content asks before it writes here (policy.taintedMemory).
+      memory: [paths.state, paths.soul, paths.prompts],
     }
   }
 

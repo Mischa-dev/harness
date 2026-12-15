@@ -73,14 +73,62 @@ export const ChannelSchema = Type.Object(
 
 export const SourceSchema = Type.Object(
   {
-    kind: text('Which kind of source: one of the registered kinds, such as "url", "command", "file", "feed" or "mcp".'),
-    everyMinutes: whole('How often to check.', 1),
-    prompt: Type.Optional(text('What to tell the assistant when it changes. Left out: a general "decide whether this needs anything".')),
+    kind: text('Which kind of source: "url", "feed", "file", "command" or "mcp", or a kind an extension registered. docs/sources.md has an example of each.'),
+    everyMinutes: Type.Optional(whole('Check every this many minutes. Give this or cron, not both.', 1)),
+    cron: Type.Optional(text('Or: when to check, as "minute hour day month weekday" in the owner\'s timezone.')),
+    note: Type.Optional(text('Your words to the assistant about this source: why you watch it and what you want done when it brings something.')),
+    prompt: Type.Optional(text('A file in prompts/ to use for this source instead of source.md.')),
     trusted: Type.Optional(flag('True for a source only the owner can write to. Its content then does not make the turn distrust what follows.')),
     enabled: Type.Optional(flag('Off stops checking it.')),
     lane: Type.Optional(text('The lane the wake runs in. Default: background.')),
+    profile: Type.Optional(text('A profile to use for the wake instead of the lane\'s.')),
+    triage: Type.Optional(flag('False: skip the triage step, so everything new gets a full turn. Left out: the triage profile, when one is set, may decide it needs nothing.')),
+    inQuietHours: Type.Optional(flag('True: wake the assistant during quiet hours too. Left out: what is found then waits until they end.')),
+    wakeOnFirst: Type.Optional(flag('True: the very first check wakes the assistant with everything it finds. Left out: the first check only records what is already there.')),
+    maxWakesPerDay: Type.Optional(whole('Most wakes a day from this source. What is found after that waits for the next day. Left out: settings.sources.maxWakesPerDay.', 1, 1000)),
+    maxItems: Type.Optional(whole('Most items shown in full in one wake. Left out: settings.sources.maxItems.', 1, 200)),
+    timeoutSeconds: Type.Optional(whole('A check is given up after this long. Left out: settings.sources.timeoutSeconds.', 1, 600)),
+    url: Type.Optional(text('url and feed: the address to fetch (http or https).')),
+    headers: Type.Optional(Type.Record(Type.String(), Type.String(), { description: 'url and feed: HTTP headers to send. A value may name a host environment variable as ${NAME}, so no secret is written in this file.' })),
+    select: Type.Optional(text('url: watch only part of the answer. A JSON path such as "data.version", or a pattern written /like this/ whose first group (or whole match) is watched.')),
+    path: Type.Optional(text('file: the file or folder to watch. It must be inside the folders the assistant may work in.')),
+    glob: Type.Optional(text('file: for a folder, which files count, such as "*.md" or "**/*.pdf". Left out: every file directly in the folder.')),
+    command: Type.Optional(text('command: the program to run. It is started directly, never through a shell.')),
+    args: Type.Optional(list('command: its arguments, one per entry.')),
+    cwd: Type.Optional(text('command: the folder to run it in. Left out: the workspace.')),
+    env: Type.Optional(Type.Record(Type.String(), Type.String(), { description: 'command: extra environment for the program. Values may use ${NAME}. Without this it gets PATH, HOME and the like, and nothing else of the assistant\'s own environment.' })),
+    json: Type.Optional(flag('command: the output is JSON holding a list of items, and each new item counts. Left out: any change in the output counts.')),
+    server: Type.Optional(text('mcp: the name of a server under "mcp" in this file. It must be one reached by url.')),
+    tool: Type.Optional(text('mcp: the tool to call on it.')),
+    arguments: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: 'mcp: arguments sent with every call.' })),
+    cursor: Type.Optional(
+      Type.Object(
+        {
+          arg: text('The argument that takes the place the last check stopped at.'),
+          result: Type.Optional(text('JSON path, in the result, of the place to continue from next time, such as "nextCursor". Give this or item.')),
+          item: Type.Optional(text('Or: JSON path, inside an item, of the value to continue from, such as "id" or "createdAt".')),
+          pick: Type.Optional(Type.Union([Type.Literal('last'), Type.Literal('first'), Type.Literal('max')], { description: 'With item: which item gives the value. "last" (the default) or "first" in the list, or "max" for the largest value.' })),
+          initial: Type.Optional(Type.Union([Type.String(), Type.Number()], { description: 'The value for the first call. Left out: the argument is not sent the first time.' })),
+        },
+        { ...closed, description: 'mcp: how to ask only for what is new since the last check.' },
+      ),
+    ),
+    map: Type.Optional(
+      Type.Object(
+        {
+          items: Type.Optional(text('Where the list of items is in the result, such as "events". "$" when the result itself is the list. Left out: the result itself, or its "items", "events", "results", "entries" or "data".')),
+          id: Type.Optional(text('Inside an item: what makes it the same item next time. Left out: "id", or else everything in it.')),
+          title: Type.Optional(text('Inside an item: its headline. Left out: "title", "summary", "subject", "name", "type" or "kind".')),
+          text: Type.Optional(text('Inside an item: its text. Left out: "text", "body", "description", "content" or "message", or else the whole item as JSON.')),
+          url: Type.Optional(text('Inside an item: its address. Left out: "url", "link" or "href".')),
+          at: Type.Optional(text('Inside an item: its time, as a date text or a number of seconds or milliseconds. Left out: the usual names.')),
+        },
+        { ...closed, description: 'mcp, command with json, and url: where the items are in a JSON result, as JSON paths such as "data.events" or "author.name". For url, giving this makes each new item count instead of any change.' },
+      ),
+    ),
+    options: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: 'Settings for a kind added by an extension. The kind checks them itself.' })),
   },
-  { additionalProperties: true, description: 'Something checked on a timer with no model call. The assistant is woken only when it changes. The other keys depend on the kind.' },
+  { ...closed, description: 'Something checked on a timer by plain code, with no model call. The assistant is woken only when it has something new. Which keys apply depends on the kind.' },
 )
 
 export const ConfigSchema = Type.Object(
@@ -180,6 +228,9 @@ export const PolicySchema = Type.Object(
     learned: list('Rules you added by tapping "Always allow". Only your answer on a card writes here.'),
     outside: list('Tools whose results come from outside. After one runs, actions with effects ask for the rest of the turn.'),
     promoteAfter: whole('Offer "always allow" after this many approvals in a row of the same kind.', 0, 1000),
+    taintedMemory: Type.Union([Type.Literal('ask'), Type.Literal('allow'), Type.Literal('deny')], {
+      description: 'What happens when a turn that read outside content writes to a file every later session is shown (its memory folder, SOUL.md, prompts, skills). "ask": you see the change on a card first. "deny": refused. "allow": written like any other file.',
+    }),
   },
   closed,
 )
@@ -246,6 +297,7 @@ export const defaultPolicy = (): Policy => ({
   learned: [],
   outside: ['web_fetch', 'web_search', 'mcp__*'],
   promoteAfter: 3,
+  taintedMemory: 'ask',
 })
 
 /** Settings that failed their check, with one line per problem. */
@@ -334,7 +386,7 @@ function finish(config: Config, file: string): Config {
  * One layer over another. A routine runs on a cron line or every so many minutes, never both,
  * so a layer that gives one of the two replaces whichever the layer below had.
  */
-function layered(config: Config, layer: unknown): Config {
+export function layered(config: Config, layer: unknown): Config {
   const out = merge(config, layer)
   const routines = (layer as { routines?: Record<string, Record<string, unknown> | null> } | null)?.routines
   if (routines && typeof routines === 'object')
