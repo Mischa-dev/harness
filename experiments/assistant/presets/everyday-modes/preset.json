@@ -1,0 +1,43 @@
+{
+  "description": "Three modes to switch on for a while: focus (nothing unprompted but urgent), holiday (no routines, everything held) and night (quiet). Switch one on with /mode focus.",
+  "config": {
+    "modes": {
+      "focus": {
+        "description": "Nothing unprompted except what is urgent. Ideas and routine messages wait until focus ends.",
+        "config": {
+          "initiative": 1,
+          "limits": { "notifyPerDay": 0 },
+          "routines": {
+            "sweep": { "enabled": false },
+            "improve": { "enabled": false }
+          }
+        }
+      },
+      "holiday": {
+        "description": "No routines and no unasked work. Everything it would tell you is held until you are back; it still answers when you write.",
+        "config": {
+          "initiative": 1,
+          "limits": { "unaskedTurnsPerDay": 0, "notifyPerDay": 0, "urgentPerDay": 1 },
+          "routines": {
+            "heartbeat": { "enabled": false },
+            "morning": { "enabled": false },
+            "sweep": { "enabled": false },
+            "reflection": { "enabled": false },
+            "improve": { "enabled": false }
+          }
+        }
+      },
+      "night": {
+        "description": "Quiet: messages wait for the morning, only urgent ones come through, and nothing new is started.",
+        "config": {
+          "initiative": 1,
+          "limits": { "notifyPerDay": 0, "urgentPerDay": 1 },
+          "routines": {
+            "sweep": { "enabled": false },
+            "improve": { "enabled": false }
+          }
+        }
+      }
+    }
+  }
+}

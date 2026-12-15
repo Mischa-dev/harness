@@ -1,0 +1,13 @@
+{
+  "description": "Short answers: a few sentences, the result without the explanation, no emoji. Changes only how it writes, so it stacks on any character.",
+  "config": {
+    "settings": {
+      "style": {
+        "length": "brief",
+        "explain": "little",
+        "emoji": "never",
+        "extra": "Answer in at most three sentences unless asked for more. No summary of what was asked, no offer of further help."
+      }
+    }
+  }
+}

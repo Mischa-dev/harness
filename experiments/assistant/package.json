@@ -1,0 +1,30 @@
+{
+  "name": "assistant",
+  "version": "0.7.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "assistant": "bin/assistant"
+  },
+  "scripts": {
+    "setup": "node main.ts setup",
+    "init": "node main.ts init",
+    "start": "node main.ts start",
+    "doctor": "node main.ts doctor",
+    "test": "node --test --disable-warning=ExperimentalWarning test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "docs": "node main.ts map --write"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "^1.10.0",
+    "@earendil-works/pi-coding-agent": "^1.10.0",
+    "typebox": "^1.4.9"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "typescript": "^5.9.0"
+  }
+}
