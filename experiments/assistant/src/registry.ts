@@ -1,0 +1,326 @@
+// Every pluggable part of the assistant registers here. A module adds a part by calling one
+// of these functions when it is loaded; src/builtin.ts loads the parts that ship with it, and
+// a file in the home's extensions folder can call the same functions.
+//
+// This file imports only types, so anything may import it without a cycle.
+
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Assistant, Card, Plan } from './assistant.ts'
+import type { Config, Profile } from './config.ts'
+import type { Engine, ToolSpec, TurnRequest, TurnResult } from './engine.ts'
+import type { Paths } from './home.ts'
+import type { Clock } from './clock.ts'
+import type { EventRow, MessageRow, Store } from './store.ts'
+
+// --- engines: what runs a turn -------------------------------------------------------------------
+
+export type EngineFactory = (ctx: { paths: Paths; config: Config }) => Engine | Promise<Engine>
+const engines = new Map<string, EngineFactory>()
+export function registerEngine(name: string, factory: EngineFactory) {
+  engines.set(name, factory)
+}
+export const engineNames = () => [...engines.keys()]
+export async function createEngine(name: string, ctx: { paths: Paths; config: Config }): Promise<Engine> {
+  const factory = engines.get(name)
+  if (!factory) throw Error(`No engine named "${name}". Known: ${engineNames().join(', ') || 'none'}`)
+  return factory(ctx)
+}
+
+// --- tools: what the assistant itself gives the model --------------------------------------------
+
+export type ToolContext = {
+  assistant: Assistant
+  store: Store
+  clock: Clock
+  config: Config
+  paths: Paths
+  lane: string
+  /** The event this turn is handling. */
+  event: number | null
+  /** The engine session this turn runs in, once known. */
+  session(): string | undefined
+  /** True once this turn has read outside content. Work it starts for later should carry that along. */
+  tainted(): boolean
+  /** Send the owner a message. The assistant decides whether it goes now or waits for morning. */
+  deliver(text: string, urgency: 'low' | 'normal' | 'urgent'): string
+  /** Tell the owner's screens that a list changed. */
+  changed(what: string): void
+}
+export type ToolFactory = (ctx: ToolContext) => ToolSpec | ToolSpec[] | undefined
+const tools: ToolFactory[] = []
+export function registerTool(factory: ToolFactory) {
+  tools.push(factory)
+}
+export function buildTools(ctx: ToolContext): ToolSpec[] {
+  const disabled = new Set(ctx.config.tools.disabled)
+  const laneOff = new Set(ctx.config.lanes[ctx.lane]?.withoutTools ?? [])
+  return tools.flatMap((f) => f(ctx) ?? []).filter((t) => !disabled.has(t.name) && !laneOff.has(t.name))
+}
+
+// --- wakes: what the model is told for each kind of event ----------------------------------------
+
+export type Wake = (assistant: Assistant, event: EventRow, body: any) => Plan
+const wakes = new Map<string, Wake>()
+export function registerWake(kind: string, wake: Wake) {
+  wakes.set(kind, wake)
+}
+export const wakeFor = (kind: string) => wakes.get(kind)
+
+// --- channels: ways to reach the owner other than the dashboard ----------------------------------
+
+export type Channel = {
+  name: string
+  start?(assistant: Assistant): void | Promise<void>
+  stop?(): void | Promise<void>
+  /** A message for the owner. push is true when they did not just ask for it. */
+  message?(message: MessageRow, push: boolean): void | Promise<void>
+  /** Something needs an answer. */
+  card?(card: Card): void | Promise<void>
+}
+/** Makes a channel from its entry in config.channels. */
+export type ChannelFactory = (settings: Record<string, unknown>, name: string) => Channel
+const channelKinds = new Map<string, ChannelFactory>()
+export function registerChannelKind(kind: string, factory: ChannelFactory) {
+  channelKinds.set(kind, factory)
+}
+export const channelKind = (kind: string) => channelKinds.get(kind)
+export const channelKindNames = () => [...channelKinds.keys()]
+
+// --- commands: "/name" in chat, answered by the assistant's own code with no model call ----------
+
+export type Command = {
+  name: string
+  /** One line for /help. */
+  description: string
+  usage?: string
+  run(assistant: Assistant, args: string, channel: string): string | Promise<string>
+}
+const commands = new Map<string, Command>()
+export function registerCommand(command: Command) {
+  commands.set(command.name, command)
+}
+export const commandFor = (name: string) => commands.get(name)
+export const commandList = () => [...commands.values()].sort((a, b) => a.name.localeCompare(b.name))
+
+// --- prompt sections: extra blocks in what the model is told -------------------------------------
+
+export type SectionContext = { assistant: Assistant; config: Config; paths: Paths; store: Store; clock: Clock; lane?: string; event?: EventRow; fresh?: boolean }
+export type Section = {
+  name: string
+  /** "system": the stable part, a few changes a day at most. "state": the block that opens every turn. */
+  where: 'system' | 'state'
+  /** Lower comes first. Built-in sections use 100 to 900. */
+  order?: number
+  render(ctx: SectionContext): string | undefined
+}
+const sections: Section[] = []
+export function registerSection(section: Section) {
+  const at = sections.findIndex((s) => s.name === section.name)
+  if (at >= 0) sections[at] = section
+  else sections.push(section)
+}
+export const sectionList = () => [...sections].sort((a, b) => a.where.localeCompare(b.where) || (a.order ?? 500) - (b.order ?? 500)).map((s) => ({ name: s.name, where: s.where, order: s.order ?? 500 }))
+export function renderSections(where: Section['where'], ctx: SectionContext, without: string[] = []): string[] {
+  return sections
+    .filter((s) => s.where === where && !without.includes(s.name))
+    .sort((a, b) => (a.order ?? 500) - (b.order ?? 500))
+    .map((s) => {
+      try {
+        return s.render(ctx)?.trim()
+      } catch (e) {
+        // One broken section must not cost the whole prompt.
+        ctx.store.log('error', `Prompt section "${s.name}" failed: ${e instanceof Error ? e.message : String(e)}`)
+        return undefined
+      }
+    })
+    .filter((text): text is string => !!text)
+}
+
+// --- hooks: code that runs at fixed moments ------------------------------------------------------
+
+export type Hooks = {
+  /** Once, when the assistant starts. */
+  start: (assistant: Assistant) => void | Promise<void>
+  stop: (assistant: Assistant) => void | Promise<void>
+  /** Every few seconds. Anything time-based belongs here, and must be quick. */
+  tick: (assistant: Assistant, now: number) => void
+  /** Before a turn runs. May change the plan (for example, add to the prompt). */
+  'turn:before': (assistant: Assistant, turn: { event: EventRow; plan: Plan; body: any }) => void | Promise<void>
+  /** After a turn, whether it worked or not. */
+  'turn:after': (assistant: Assistant, turn: { event: EventRow; plan?: Plan; result?: TurnResult; error?: string }) => void | Promise<void>
+  /** Every message stored in the conversation. */
+  message: (assistant: Assistant, message: MessageRow) => void
+  /** Last look at an engine request before it is sent. May change it. */
+  request: (assistant: Assistant, request: TurnRequest, event: EventRow) => void | Promise<void>
+}
+const hooks: { [K in keyof Hooks]: Hooks[K][] } = { start: [], stop: [], tick: [], 'turn:before': [], 'turn:after': [], message: [], request: [] }
+export function registerHook<K extends keyof Hooks>(name: K, fn: Hooks[K]) {
+  hooks[name].push(fn)
+}
+/** Run every hook of a kind. A hook that throws is reported and does not stop the others. */
+export async function runHooks<K extends keyof Hooks>(name: K, onError: (text: string) => void, ...args: Parameters<Hooks[K]>): Promise<void> {
+  for (const fn of hooks[name]) {
+    try {
+      await (fn as (...a: unknown[]) => unknown)(...args)
+    } catch (e) {
+      onError(`Hook ${name}: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+}
+export function runHooksSync<K extends 'tick' | 'message'>(name: K, onError: (text: string) => void, ...args: Parameters<Hooks[K]>): void {
+  for (const fn of hooks[name]) {
+    try {
+      ;(fn as (...a: unknown[]) => unknown)(...args)
+    } catch (e) {
+      onError(`Hook ${name}: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+}
+
+// --- shell wrappers: change how a shell command is started (a sandbox, for one) ------------------
+
+export type ShellSpawn = { command: string; cwd: string; env: Record<string, string | undefined> }
+export type ShellWrapper = (spawn: ShellSpawn, ctx: { config: Config; paths: Paths; roots: string[]; protected: string[] }) => ShellSpawn
+const shellWrappers: ShellWrapper[] = []
+export function registerShellWrapper(wrapper: ShellWrapper) {
+  shellWrappers.push(wrapper)
+}
+export function wrapShell(spawn: ShellSpawn, ctx: Parameters<ShellWrapper>[1]): ShellSpawn {
+  return shellWrappers.reduce((s, wrap) => wrap(s, ctx), spawn)
+}
+
+// --- result filters: change a tool's result before the model sees it (redaction, for one) --------
+
+export type ResultFilter = (tool: string, text: string, ctx: { config: Config; paths: Paths }) => string
+const resultFilters: ResultFilter[] = []
+export function registerResultFilter(filter: ResultFilter) {
+  resultFilters.push(filter)
+}
+export const hasResultFilters = () => resultFilters.length > 0
+export function filterResult(tool: string, text: string, ctx: { config: Config; paths: Paths }): string {
+  return resultFilters.reduce((t, f) => f(tool, t, ctx), text)
+}
+
+// --- routes: the HTTP API behind the dashboard ---------------------------------------------------
+
+export type RouteContext = {
+  assistant: Assistant
+  req: IncomingMessage
+  res: ServerResponse
+  url: URL
+  /** The parts of the path matched by ":name" pieces of the route's pattern. */
+  params: Record<string, string>
+  /** The JSON body, or { text } for a plain one. Empty for GET. maxBytes raises the usual 1 MB limit. */
+  body(maxBytes?: number): Promise<Record<string, unknown>>
+}
+/** Return a value to answer 200 with it as JSON. Throw refuse(status, text) to refuse. Return undefined after answering by hand. */
+export type RouteHandler = (ctx: RouteContext) => unknown | Promise<unknown>
+export type Route = { method: string; pattern: string; handler: RouteHandler; match: RegExp; names: string[] }
+const routes: Route[] = []
+export function registerRoute(method: string, pattern: string, handler: RouteHandler) {
+  const names: string[] = []
+  const source = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/:(\w+)/g, (_all, name: string) => {
+    names.push(name)
+    return '([^/]+)'
+  })
+  const route = { method, pattern, handler, match: new RegExp(`^${source}$`), names }
+  const at = routes.findIndex((r) => r.method === method && r.pattern === pattern)
+  if (at >= 0) routes[at] = route
+  else routes.push(route)
+}
+export function findRoute(method: string, path: string): { route: Route; params: Record<string, string> } | undefined {
+  for (const route of routes) {
+    if (route.method !== method) continue
+    const m = route.match.exec(path)
+    if (m) return { route, params: Object.fromEntries(route.names.map((name, i) => [name, decodeURIComponent(m[i + 1]!)])) }
+  }
+  return undefined
+}
+export class Refusal extends Error {
+  status: number
+  constructor(status: number, text: string) {
+    super(text)
+    this.status = status
+  }
+}
+export const refuse = (status: number, text: string) => new Refusal(status, text)
+
+export const routeList = () => routes.map((r) => ({ method: r.method, pattern: r.pattern }))
+
+// --- settings: a part's own section of config.json -----------------------------------------------
+// A part that needs settings registers a schema and defaults under a name. They live at
+// config.settings.<name>, are checked with everything else, and show up in the settings editor.
+
+export type SettingsPart = { schema: Record<string, unknown>; defaults: Record<string, unknown>; description?: string }
+const settingsParts = new Map<string, SettingsPart>()
+export function registerSettings(name: string, part: SettingsPart) {
+  settingsParts.set(name, part)
+}
+export const settingsPartsList = () => [...settingsParts.entries()]
+/** A part's settings, typed by the caller, with its defaults filled in. */
+export function settingsOf<T>(config: Config, name: string): T {
+  return { ...(settingsParts.get(name)?.defaults ?? {}), ...((config.settings[name] as Record<string, unknown> | undefined) ?? {}) } as T
+}
+
+// --- command line: "node main.ts <name>" ---------------------------------------------------------
+
+export type CliContext = {
+  paths: Paths
+  /** The words after the command, with flags already taken out by flag(). */
+  args: string[]
+  /** Take "--name value" out of the arguments. */
+  flag(name: string): string | undefined
+  /** Take "--name" out of the arguments. */
+  has(name: string): boolean
+  /** Stop with a hint when there is no home folder yet. */
+  needHome(): void
+}
+export type CliCommand = { name: string; usage: string; summary: string; run(ctx: CliContext): void | Promise<void> }
+const cliCommands = new Map<string, CliCommand>()
+export function registerCli(command: CliCommand) {
+  cliCommands.set(command.name, command)
+}
+export const cliCommand = (name: string) => cliCommands.get(name)
+export const cliList = () => [...cliCommands.values()]
+
+// --- what an extension file is handed -------------------------------------------------------------
+
+export type ExtensionApi = {
+  assistant: Assistant
+  registerEngine: typeof registerEngine
+  registerTool: typeof registerTool
+  registerWake: typeof registerWake
+  registerChannelKind: typeof registerChannelKind
+  /** Add a ready-made channel directly. */
+  registerChannel(channel: Channel): void
+  registerCommand: typeof registerCommand
+  registerSection: typeof registerSection
+  registerHook: typeof registerHook
+  registerShellWrapper: typeof registerShellWrapper
+  registerResultFilter: typeof registerResultFilter
+  registerRoute: typeof registerRoute
+  registerSettings: typeof registerSettings
+  registerCli: typeof registerCli
+  settingsOf: typeof settingsOf
+}
+export function extensionApi(assistant: Assistant): ExtensionApi {
+  return {
+    assistant,
+    registerEngine,
+    registerTool,
+    registerWake,
+    registerChannelKind,
+    registerChannel: (channel) => assistant.addChannel(channel),
+    registerCommand,
+    registerSection,
+    registerHook,
+    registerShellWrapper,
+    registerResultFilter,
+    registerRoute,
+    registerSettings,
+    registerCli,
+    settingsOf,
+  }
+}
+
+export type { Profile }

@@ -1,9 +1,13 @@
 // An engine runs one turn: it takes a prompt, lets the model use tools, and returns the answer.
 // Everything else in the assistant is engine-neutral, so an engine is a small adapter.
-// To add one: implement Engine, then call registerEngine("name", factory) (see README).
+// To add one: implement Engine, then call registerEngine("name", factory) (see registry.ts).
 
-import type { Config, EngineChoice, Lane, Paths } from './home.ts'
+import type { McpServer } from './config.ts'
 import type { Call } from './policy.ts'
+import type { ShellSpawn } from './registry.ts'
+
+/** Which model to use, and how. A profile from the settings without its fallbacks. */
+export type EngineChoice = { use: string; model?: string; effort?: string; options?: Record<string, unknown> }
 
 /** A tool the assistant itself provides, in a form any engine can offer to its model. */
 export type ToolSpec = {
@@ -21,8 +25,14 @@ export type EngineEvent =
 
 export type GateAnswer = { allow: true } | { allow: false; message: string }
 
+/** What can be done to a turn while it runs. */
+export type TurnControls = {
+  /** Hand the model a new message from the owner before its next step. */
+  steer(text: string): Promise<void>
+}
+
 export type TurnRequest = {
-  lane: Lane
+  lane: string
   system: string
   prompt: string
   cwd: string
@@ -30,11 +40,19 @@ export type TurnRequest = {
   session?: string
   choice: EngineChoice
   tools: ToolSpec[]
-  mcp: Config['mcp']
+  mcp: Record<string, McpServer>
   skillDirs: string[]
+  /** Pictures that came with the message. */
+  images?: { path: string; mimeType: string }[]
   /** Called before every tool call. The engine must obey the answer. */
   gate(call: Call): Promise<GateAnswer>
   onEvent(event: EngineEvent): void
+  /** Called once the turn can be steered. An engine that cannot steer never calls it. */
+  controls?(controls: TurnControls): void
+  /** How to start a shell command: the engine passes each one through this (a sandbox lives here). */
+  shell?(spawn: ShellSpawn): ShellSpawn
+  /** Passes every tool result's text through this before the model sees it (redaction lives here). */
+  filterResult?(tool: string, text: string): string
   signal: AbortSignal
 }
 
@@ -43,27 +61,18 @@ export type TurnResult = {
   session?: string
   tokens: number
   cost: number
+  /** The model that answered, as provider/id, when the engine knows. */
+  model?: string
+  /** Steering messages the turn ended without reading. The assistant answers them as new messages. */
+  undelivered?: string[]
 }
 
 export interface Engine {
   run(request: TurnRequest): Promise<TurnResult>
   /** Say whether it can reach a model, for `doctor`. */
   check?(choice: EngineChoice): Promise<{ ok: boolean; detail: string }>
-}
-
-export type EngineFactory = (ctx: { paths: Paths; config: Config }) => Engine | Promise<Engine>
-
-const factories = new Map<string, EngineFactory>()
-export function registerEngine(name: string, factory: EngineFactory) {
-  factories.set(name, factory)
-}
-export function engineNames() {
-  return [...factories.keys()]
-}
-export async function createEngine(name: string, ctx: { paths: Paths; config: Config }): Promise<Engine> {
-  const factory = factories.get(name)
-  if (!factory) throw Error(`No engine named "${name}". Known: ${engineNames().join(', ') || 'none'}`)
-  return factory(ctx)
+  /** The models it can use right now, as provider/id. */
+  listModels?(): Promise<string[]>
 }
 
 /** Turn an engine's tool call into a Call the policy understands. Names follow the common coding-agent set. */
@@ -85,6 +94,8 @@ export function classify(tool: string, input: unknown, hostTools: ReadonlySet<st
 
 export type ScriptApi = {
   request: TurnRequest
+  /** Messages the owner sent while this turn was running. */
+  steered: string[]
   /** Ask to use a tool, as a model would. Host tools really run; others only pass the gate. */
   use(tool: string, input: unknown): Promise<{ ok: boolean; text: string }>
   say(text: string): void
@@ -98,11 +109,20 @@ export class ScriptedEngine implements Engine {
     this.script = script
   }
   async run(request: TurnRequest): Promise<TurnResult> {
+    if (request.signal.aborted) throw Error('Stopped.')
     this.requests.push(request)
     const host = new Map(request.tools.map((t) => [t.name, t]))
     const names = new Set(host.keys())
+    const steered: string[] = []
+    let read = 0
+    request.controls?.({ steer: async (text) => void steered.push(text) })
     const api: ScriptApi = {
       request,
+      // A script that looks at what was steered has read it, as a model would at its next step.
+      get steered() {
+        read = steered.length
+        return steered
+      },
       say: (delta) => request.onEvent({ type: 'text', delta }),
       use: async (tool, input) => {
         const call = classify(tool, input, names)
@@ -124,7 +144,7 @@ export class ScriptedEngine implements Engine {
       },
     }
     const text = await this.script(api)
-    return { text, session: request.session ?? 'scripted-session', tokens: 0, cost: 0 }
+    return { text, session: request.session ?? 'scripted-session', tokens: 0, cost: 0, model: request.choice.model ?? 'scripted', undelivered: steered.slice(read) }
   }
   async check() {
     return { ok: true, detail: 'scripted' }

@@ -7,9 +7,10 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { Assistant } from '../src/assistant.ts'
 import { DAY, fromZoned, MINUTE } from '../src/clock.ts'
-import { defaultConfig } from '../src/home.ts'
 import { MORNING, policyOf, TZ, until, world } from './support.ts'
 
+/** Entries that switch the named built-in routines off. */
+const off = (...names: string[]) => Object.fromEntries(names.map((name) => [name, { enabled: false }]))
 const texts = (w: { assistant: Assistant }, role = 'assistant') => w.assistant.store.recentMessages(50).filter((m) => m.role === role).map((m) => m.text)
 
 test('a message gets an answer, in one running conversation', async () => {
@@ -49,7 +50,7 @@ test('an effect waits for a yes, and the yes is for that call only', async () =>
       outcomes.push((await use('bash', { command: 'npm install left-pad' })).ok ? 'ran' : 'refused')
       return 'done'
     },
-    { config: { limits: { ...defaultConfig().limits, approvalWaitSeconds: 5 } } },
+    { config: { limits: { approvalWaitSeconds: 5 } } },
   )
   w.assistant.receive('install it')
   await until(() => w.assistant.cards().length === 1, 'the first card')
@@ -175,7 +176,7 @@ test('notifications wait for morning at night, and there is a daily limit', asyn
       const title = /has come due: "(.+?)"/.exec(request.prompt)![1]!
       return (await use('notify', { text: title, urgency: title.startsWith('urgent') ? 'urgent' : 'normal' })).text
     },
-    { at: night, config: { limits: { ...defaultConfig().limits, notifyPerDay: 2 } } },
+    { at: night, config: { limits: { notifyPerDay: 2 } } },
   )
   const job = (title: string) => {
     w.assistant.store.enqueue('job', 'background', { title, prompt: title })
@@ -266,11 +267,12 @@ test('routines respect quiet hours, the initiative setting and the daily limit',
   const w = world(() => 'ok', {
     config: {
       initiative: 1,
-      routines: [
-        { name: 'sweep', prompt: 'sweep.md', everyMinutes: 60, when: 'always', minInitiative: 2 },
-        { name: 'check', prompt: 'heartbeat.md', everyMinutes: 60, when: 'always' },
-      ],
-      limits: { ...defaultConfig().limits, backgroundTurnsPerDay: 2 },
+      routines: {
+        ...off('heartbeat', 'morning', 'reflection', 'improve'),
+        sweep: { everyMinutes: 60 },
+        check: { prompt: 'heartbeat.md', everyMinutes: 60 },
+      } as never,
+      limits: { unaskedTurnsPerDay: 2 },
     },
   })
   const hour = async () => {
@@ -357,9 +359,9 @@ test('failures are said out loud, and repeated ones pause the routines', async (
   assert.ok(w.assistant.store.activity(50).some((a) => a.kind === 'paused'))
 })
 
-test('delegated work runs in the background and reports back', async () => {
+test('delegated work runs in a worker and reports back', async () => {
   const w = world(async ({ use, request }) => {
-    if (request.lane === 'background') {
+    if (request.lane === 'worker') {
       assert.equal(request.tools.some((t) => t.name === 'delegate'), false)
       assert.match(request.prompt, /Compare three laptops/)
       return (await use('notify', { text: 'The comparison is in laptops.md.' })).text
@@ -368,7 +370,7 @@ test('delegated work runs in the background and reports back', async () => {
   })
   w.assistant.receive('compare laptops for me')
   await w.assistant.settle()
-  assert.deepEqual(texts(w), ['Started in the background as #2.', 'The comparison is in laptops.md.'])
+  assert.deepEqual(texts(w).sort(), ['Handed to a worker as #2.', 'The comparison is in laptops.md.'])
 })
 
 test('past conversations can be searched, and activity is reported for Agent OS', async () => {
@@ -405,8 +407,9 @@ test('a stopped turn says so and leaves the queue working', async () => {
   let n = 0
   const w = world(({ request }) => (n++ === 0 ? new Promise<string>((_r, reject) => request.signal.addEventListener('abort', () => reject(Error('aborted')))) : 'second'))
   w.assistant.receive('first')
-  await until(() => w.assistant.working().length === 1, 'the turn to start')
-  w.assistant.receive('second')
+  await until(() => n === 1, 'the model to start')
+  // Sent while the first is being answered, so it is handed to that turn. When the turn is stopped it still gets its own answer.
+  assert.equal(w.assistant.receive('second').how, 'steered')
   assert.equal(w.assistant.cancel('chat'), true)
   await w.assistant.settle()
   assert.deepEqual(texts(w, 'note'), ['Stopped: Your message.'])

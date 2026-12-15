@@ -6,28 +6,36 @@ import { join } from 'node:path'
 import { Assistant, type Live } from '../src/assistant.ts'
 import { fakeClock, type FakeClock } from '../src/clock.ts'
 import { ScriptedEngine, type Script } from '../src/engine.ts'
-import { defaultConfig, defaultPolicy, initHome, resolvePaths, type Config, type Paths, type Policy } from '../src/home.ts'
+import { loadParts } from '../src/builtin.ts'
+import { defaultPolicy, merge, type Config, type Policy } from '../src/config.ts'
+import { initHome, resolvePaths, type Paths } from '../src/home.ts'
 import { fromZoned } from '../src/clock.ts'
+
+// Every part that ships with the assistant, as main.ts loads them.
+await loadParts()
+
+/** Settings as a config.json would give them: only what differs from the defaults, at any depth. */
+export type Settings = { [K in keyof Config]?: Config[K] extends Record<string, unknown> ? Partial<Config[K]> | Config[K] : Config[K] }
 
 export const TZ = 'America/Denver'
 /** A Monday at 10:00 in Denver: outside quiet hours. */
 export const MORNING = fromZoned({ y: 2026, mo: 12, d: 14, h: 10, mi: 0 }, TZ)
 
-export function makeHome(config: Partial<Config> = {}, policy: Partial<Policy> = {}): Paths {
+export function makeHome(config: Settings = {}, policy: Partial<Policy> = {}): Paths {
   const paths = resolvePaths(mkdtempSync(join(tmpdir(), 'assistant-test-')))
-  const base = defaultConfig()
-  initHome(paths, { name: 'Nyx', owner: 'Sam', timezone: TZ, ...config, limits: { ...base.limits, approvalWaitSeconds: 0, ...config.limits } })
+  // Tests do not wait at cards unless they ask to, and nothing here should start a real sandbox or history.
+  initHome(paths, merge({ name: 'Nyx', owner: 'Sam', timezone: TZ, limits: { approvalWaitSeconds: 0 } } as Record<string, unknown>, config))
   writeFileSync(paths.policy, JSON.stringify({ ...defaultPolicy(), ...policy }))
   return paths
 }
 
 export type World = { assistant: Assistant; engine: ScriptedEngine; clock: FakeClock; paths: Paths; live: Live[]; prompts: () => string[] }
 
-export function world(script: Script, options: { config?: Partial<Config>; policy?: Partial<Policy>; paths?: Paths; at?: number } = {}): World {
+export function world(script: Script, options: { config?: Settings; policy?: Partial<Policy>; paths?: Paths; at?: number } = {}): World {
   const paths = options.paths ?? makeHome(options.config, options.policy)
   const clock = fakeClock(options.at ?? MORNING)
   const engine = new ScriptedEngine(script)
-  const assistant = new Assistant({ paths, clock, engines: { chat: engine, background: engine } })
+  const assistant = new Assistant({ paths, clock, engines: { '*': engine } })
   const live: Live[] = []
   assistant.subscribe((e) => live.push(e))
   return { assistant, engine, clock, paths, live, prompts: () => engine.requests.map((r) => r.prompt) }

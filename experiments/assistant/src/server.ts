@@ -1,18 +1,21 @@
-// The assistant's door: a dashboard for the owner, a hook for outside events, and the
-// control API a deployment (Agent OS) uses. It listens on this machine only, and every
-// route needs the key.
+// The assistant's door. It serves the dashboard, keeps the live stream open, checks the key,
+// and hands every other request to the route registry (src/routes.ts, and whatever parts add).
+// It listens on this machine only unless the settings say otherwise, and every route needs the key.
 
 import { timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { join } from 'node:path'
+import { extname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Assistant, Live } from './assistant.ts'
-import { dashboardKey, listSkills, readText } from './home.ts'
-import type { EventRow } from './store.ts'
+import { dashboardKey } from './home.ts'
+import { findRoute, Refusal, refuse } from './registry.ts'
 
 export type Running = { url: string; key: string; port: number; close(): Promise<void> }
 
-const page = () => readFileSync(new URL('./dashboard.html', import.meta.url), 'utf8')
+const web = (name: string) => fileURLToPath(new URL(`./web/${name}`, import.meta.url))
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon' }
+const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
 const same = (a: string, b: string) => {
   const x = Buffer.from(a)
@@ -20,20 +23,12 @@ const same = (a: string, b: string) => {
   return x.length === y.length && timingSafeEqual(x, y)
 }
 
-class Refusal extends Error {
-  status: number
-  constructor(status: number, text: string) {
-    super(text)
-    this.status = status
-  }
-}
-
-async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readBody(req: IncomingMessage, maxBytes = 1_000_000): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req) {
     size += (chunk as Buffer).length
-    if (size > 1_000_000) throw new Refusal(413, 'Too large.')
+    if (size > maxBytes) throw refuse(413, 'Too large.')
     chunks.push(chunk as Buffer)
   }
   if (!chunks.length) return {}
@@ -45,13 +40,13 @@ async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
     } catch {
       // fall through
     }
-    throw new Refusal(400, 'The body must be a JSON object.')
+    throw refuse(400, 'The body must be a JSON object.')
   }
   return { text }
 }
 
 export async function startServer(assistant: Assistant, options: { host?: string; port?: number } = {}): Promise<Running> {
-  const host = options.host ?? '127.0.0.1'
+  const host = options.host ?? assistant.config.host
   const key = dashboardKey(assistant.paths)
   // A deployment delivers its own key for the control API.
   const controlKeyFile = process.env.AGENTOS_CONTRACT === '1' ? process.env.AGENTOS_CONTROL_KEY_FILE : undefined
@@ -79,17 +74,14 @@ export async function startServer(assistant: Assistant, options: { host?: string
     const cookie = /(?:^|;\s*)assistant_key=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
     if (!cookie || !same(cookie, key)) return false
     // A cookie is sent by the browser on its own, so a write must come from this page and no other site.
-    if (req.method !== 'GET') {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
       const origin = req.headers.origin
       if (origin && new URL(origin).host !== req.headers.host) return false
+      // Without an Origin header, the browser's own word on where the request came from decides.
+      const site = req.headers['sec-fetch-site']
+      if (!origin && site && site !== 'same-origin' && site !== 'none') return false
     }
     return true
-  }
-
-  const turnAnswer = (event: EventRow) => {
-    const state = event.status === 'done' ? 'finished' : event.status === 'failed' ? 'failed' : event.status === 'cancelled' ? 'cancelled' : 'running'
-    const output = state === 'finished' ? (event.result ?? '') : state === 'failed' ? (event.error ?? '') : undefined
-    return { turn_id: `t${event.id}`, state, ...(output === undefined ? {} : { output: output.slice(0, 900_000) }) }
   }
 
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
@@ -98,21 +90,22 @@ export async function startServer(assistant: Assistant, options: { host?: string
     const method = req.method ?? 'GET'
 
     // On loopback, a page on another site can still aim a browser at this port under its own name: refuse those.
-    if (host === '127.0.0.1' && !/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(req.headers.host ?? '')) throw new Refusal(403, 'Wrong host.')
+    if ((host === '127.0.0.1' || host === 'localhost' || host === '::1') && !/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(req.headers.host ?? '')) throw refuse(403, 'Wrong host.')
 
     // Opening the link with the key sets the cookie, then drops the key from the address bar.
     if (method === 'GET' && path === '/' && url.searchParams.has('key')) {
-      if (!same(url.searchParams.get('key') ?? '', key)) throw new Refusal(401, 'Wrong key.')
-      res.writeHead(302, { 'set-cookie': `assistant_key=${key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`, location: '/' })
+      if (!same(url.searchParams.get('key') ?? '', key)) throw refuse(401, 'Wrong key.')
+      res.writeHead(302, { 'set-cookie': `assistant_key=${key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`, location: '/', 'referrer-policy': 'no-referrer' })
       return res.end()
     }
-    if (!allowed(req, url)) throw new Refusal(401, 'This needs the key. Open the link printed when the assistant started.')
+    if (!allowed(req, url)) throw refuse(401, 'This needs the key. Open the link printed when the assistant started.')
 
-    if (method === 'GET' && path === '/') {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'" })
-      return res.end(page())
+    // The dashboard: one page and whatever files it brings, all from src/web/.
+    const asset = path === '/' ? 'index.html' : /^\/web\/([\w.-]+)$/.exec(path)?.[1]
+    if (method === 'GET' && asset && !asset.includes('..') && existsSync(web(asset)) && TYPES[extname(asset)]) {
+      res.writeHead(200, { 'content-type': TYPES[extname(asset)], 'cache-control': 'no-store', 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
+      return res.end(readFileSync(web(asset)))
     }
-    if (method === 'GET' && path === '/api/state') return json(res, 200, assistant.snapshot())
     if (method === 'GET' && path === '/api/stream') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' })
       res.write(': connected\n\n')
@@ -120,83 +113,17 @@ export async function startServer(assistant: Assistant, options: { host?: string
       req.on('close', () => streams.delete(res))
       return
     }
-    if (method === 'GET' && path === '/api/memory') {
-      const state = assistant.paths.state
-      return json(res, 200, {
-        files: ['USER.md', 'MEMORY.md', 'handoff.md', 'notes/watchlist.md'].map((name) => ({ name, text: readText(join(state, name)) })),
-        skills: listSkills(assistant.paths).map((s) => ({ name: s.name, description: s.description })),
-        soul: readText(assistant.paths.soul),
-      })
-    }
-    if (method === 'POST' && path === '/api/message') {
-      const text = String((await body(req)).text ?? '').trim()
-      if (!text) throw new Refusal(400, 'Say something.')
-      return json(res, 200, { event: assistant.receive(text) })
-    }
-    if (method === 'POST' && path === '/api/stop') return json(res, 200, { stopped: assistant.cancel(url.searchParams.get('lane') === 'background' ? 'background' : 'chat') })
 
-    const approval = /^\/api\/approvals\/(\d+)$/.exec(path)
-    if (method === 'POST' && approval) {
-      const input = await body(req)
-      const decision = String(input.decision)
-      if (decision !== 'approve' && decision !== 'decline' && decision !== 'always') throw new Refusal(400, 'decision is approve, decline or always.')
-      return json(res, 200, assistant.decide(+approval[1]!, decision, String(input.note ?? '')))
-    }
-    const pitch = /^\/api\/pitches\/(\d+)$/.exec(path)
-    if (method === 'POST' && pitch) {
-      const input = await body(req)
-      const verdict = String(input.verdict)
-      if (verdict !== 'do' && verdict !== 'later' && verdict !== 'no' && verdict !== 'less') throw new Refusal(400, 'verdict is do, later, no or less.')
-      return json(res, 200, assistant.judge(+pitch[1]!, verdict, String(input.note ?? '')))
-    }
-
-    // Outside events. What arrives here is never trusted to give instructions.
-    const hook = /^\/hook\/([\w-]{1,64})$/.exec(path)
-    if (method === 'POST' && hook) {
-      const input = await body(req)
-      const text = typeof input.text === 'string' ? input.text : JSON.stringify(input)
-      const event = assistant.hook(hook[1]!, text)
-      return json(res, event ? 202 : 429, event ? { event } : { error: "Today's limit for unasked background work is reached." })
-    }
-
-    // --- the control API of the Agent OS harness contract (docs/HARNESS.md, sections 5 and 7) ---
-    if (method === 'GET' && path === '/agentos/v1/health') {
-      const drain = assistant.drainRequest()
-      return json(res, 200, {
-        contract: 1,
-        pid: process.pid,
-        status: 'ready',
-        admission: drain ? 'draining' : 'accepting',
-        active_work: assistant.working().length,
-        drain: drain ? { request_id: drain.request_id, acknowledged_at: drain.acknowledged_at } : null,
-        updated_at: new Date().toISOString(),
-      })
-    }
-    if (method === 'POST' && path === '/agentos/v1/turns') {
-      const input = await body(req)
-      const text = String(input.input ?? '')
-      const idem = String(input.idempotency_key ?? '')
-      if (!text.trim() || !idem) throw new Refusal(400, 'input and idempotency_key are required.')
-      const known = assistant.store.kv(`turn:${idem}`)
-      if (known) return json(res, 200, { turn_id: `t${known}`, acceptance: 'accepted' })
-      if (assistant.drainRequest()) throw new Refusal(503, 'Draining.')
-      const event = assistant.receive(text, 'api')
-      assistant.store.setKv(`turn:${idem}`, String(event))
-      return json(res, 200, { turn_id: `t${event}`, acceptance: 'accepted' })
-    }
-    const turn = /^\/agentos\/v1\/turns\/t(\d+)(\/cancel)?$/.exec(path)
-    if (turn) {
-      const event = assistant.store.event(+turn[1]!)
-      if (!event || event.kind !== 'chat') throw new Refusal(404, 'No such turn.')
-      if (method === 'GET' && !turn[2]) return json(res, 200, turnAnswer(event))
-      if (method === 'POST' && turn[2]) return json(res, 200, { cancelled: assistant.cancelEvent(event.id) })
-    }
-    throw new Refusal(404, 'Not found.')
+    const found = findRoute(method, path)
+    if (!found) throw refuse(404, 'Not found.')
+    const result = await found.route.handler({ assistant, req, res, url, params: found.params, body: (maxBytes) => readBody(req, maxBytes) })
+    if (result !== undefined && !res.writableEnded) json(res, res.statusCode || 200, result)
   }
 
   const server: Server = createServer((req, res) => {
     handle(req, res).catch((e) => {
       const status = e instanceof Refusal ? e.status : 500
+      if (!(e instanceof Refusal)) assistant.store.log('error', `Request ${req.method} ${(req.url ?? '').split('?')[0]} failed: ${e instanceof Error ? e.message : String(e)}`)
       if (!res.headersSent) json(res, status, { error: e instanceof Error ? e.message : String(e) })
       else res.end()
     })
@@ -208,7 +135,7 @@ export async function startServer(assistant: Assistant, options: { host?: string
   })
   const bound = (server.address() as { port: number }).port
   return {
-    url: `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${bound}/`,
+    url: `http://${host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host}:${bound}/`,
     key,
     port: bound,
     close: () =>

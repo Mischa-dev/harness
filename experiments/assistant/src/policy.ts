@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
-import type { Policy } from './home.ts'
+import type { Policy } from './config.ts'
 
 export type Call = {
   tool: string
@@ -291,6 +291,25 @@ function canonical(value: unknown): string {
 /** An approval is for exactly these arguments. Change one character and it is a new question. */
 export function callHash(call: Call): string {
   return createHash('sha256').update(call.tool + '\n' + canonical(call.input)).digest('hex')
+}
+
+/** What an approval card shows under the one-line summary: the change itself, where there is one to show. */
+export function detailOf(call: Call): string {
+  const input = (call.input ?? {}) as Record<string, unknown>
+  const text = (key: string) => (typeof input[key] === 'string' ? (input[key] as string) : undefined)
+  const clip = (value: string, max = 3000) => (value.length > max ? value.slice(0, max) + `\n…(${value.length - max} more characters)` : value)
+  if (call.kind === 'write') {
+    const edits = Array.isArray(input.edits) ? (input.edits as Record<string, unknown>[]) : [input]
+    const changes = edits
+      .map((e) => ({ old: e.oldText ?? e.old_string ?? e.old_text, new: e.newText ?? e.new_string ?? e.new_text }))
+      .filter((e): e is { old: string; new: string } => typeof e.old === 'string' && typeof e.new === 'string')
+    if (changes.length) return clip(changes.map((c) => [...c.old.split('\n').map((l) => `- ${l}`), ...c.new.split('\n').map((l) => `+ ${l}`)].join('\n')).join('\n⋯\n'))
+    const content = text('content')
+    if (content !== undefined) return clip(content.split('\n').map((l) => `+ ${l}`).join('\n'))
+    return ''
+  }
+  if (call.kind === 'shell' || call.kind === 'read') return ''
+  return clip(JSON.stringify(call.input ?? null, null, 2))
 }
 
 /** One line a person can read on an approval card. */

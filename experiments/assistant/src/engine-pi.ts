@@ -16,8 +16,10 @@ import {
   SettingsManager,
   type ExtensionAPI,
 } from '@earendil-works/pi-coding-agent'
-import { classify, type Engine, type TurnRequest, type TurnResult } from './engine.ts'
-import type { Config, EngineChoice, Paths } from './home.ts'
+import { readFile } from 'node:fs/promises'
+import type { Config } from './config.ts'
+import { classify, type Engine, type EngineChoice, type TurnRequest, type TurnResult } from './engine.ts'
+import type { Paths } from './home.ts'
 
 type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
 
@@ -121,10 +123,13 @@ export class PiEngine implements Engine {
       pi.registerTool(
         createBashToolDefinition(request.cwd, {
           exposeSessionEnvironment: false,
-          spawnHook: (ctx) => ({ ...ctx, env: Object.fromEntries(Object.entries(ctx.env).filter(([name]) => !SECRET_ENV.test(name))) }),
+          spawnHook: (ctx) => {
+            const clean = { ...ctx, env: Object.fromEntries(Object.entries(ctx.env).filter(([name]) => !SECRET_ENV.test(name))) }
+            return request.shell ? (request.shell(clean) as typeof ctx) : clean
+          },
         }),
       )
-      for (const [name, server] of Object.entries(request.mcp)) pi.registerMcpServer(name, { exposure: 'direct', ...server } as never)
+      for (const [name, { enabled: _enabled, ...server }] of Object.entries(request.mcp)) pi.registerMcpServer(name, { exposure: 'direct', ...server } as never)
       // The gate: nothing runs until the policy has said yes.
       pi.on('tool_call', async (event) => {
         const call = classify(event.toolName, event.input, hostNames)
@@ -135,7 +140,15 @@ export class PiEngine implements Engine {
       })
       pi.on('tool_result', async (event) => {
         request.onEvent({ type: 'tool_done', tool: event.toolName, ok: !event.isError })
-        return undefined
+        if (!request.filterResult) return undefined
+        let changed = false
+        const content = event.content.map((part) => {
+          if (part.type !== 'text') return part
+          const text = request.filterResult!(event.toolName, part.text)
+          changed ||= text !== part.text
+          return { ...part, text }
+        })
+        return changed ? { content } : undefined
       })
     }
 
@@ -187,10 +200,15 @@ export class PiEngine implements Engine {
     try {
       await session.bindExtensions({})
       if (request.signal.aborted) throw Error('Stopped.')
-      await session.prompt(request.prompt)
+      const images = await Promise.all((request.images ?? []).map(async (image) => ({ type: 'image' as const, data: (await readFile(image.path)).toString('base64'), mimeType: image.mimeType })))
+      request.controls?.({ steer: async (text) => void (await session.steer(text)) })
+      await session.prompt(request.prompt, images.length ? { images } : undefined)
       if (request.signal.aborted) throw Error('Stopped.')
       if (failure) throw Error(failure)
-      return { text: session.getLastAssistantText() ?? '', session: manager.getSessionFile(), tokens, cost }
+      const used = session.model
+      // A message steered in at the very end may not have been read: hand it back so it is answered next.
+      const undelivered = [...session.clearQueue().steering]
+      return { text: session.getLastAssistantText() ?? '', session: manager.getSessionFile(), tokens, cost, model: used ? `${used.provider}/${used.id}` : undefined, undelivered }
     } finally {
       request.signal.removeEventListener('abort', abort)
       unsubscribe()

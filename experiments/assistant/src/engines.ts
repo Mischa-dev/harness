@@ -3,6 +3,6 @@
 // To add one: write an adapter (see engine.ts) and add a line here, or call registerEngine
 // from a file in the home's extensions folder.
 
-import { registerEngine } from './engine.ts'
+import { registerEngine } from './registry.ts'
 
 registerEngine('pi', async (ctx) => new (await import('./engine-pi.ts')).PiEngine(ctx))

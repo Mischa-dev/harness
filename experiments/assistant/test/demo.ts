@@ -24,7 +24,7 @@ const w = world(
     for (const part of ['Done. ', 'I opened loops for **the contract comments** (due 4 pm) ', 'and the domain renewal, ', 'and I will ask about the dentist this evening.']) say(part)
     return 'Done. I opened loops for **the contract comments** (due 4 pm) and the domain renewal, and I will ask about the dentist this evening.'
   },
-  { config: { name: 'Nyx', owner: 'Sam', limits: { backgroundTurnsPerDay: 40, notifyPerDay: 8, approvalWaitSeconds: 0, turnMinutes: 30 } } },
+  { config: { name: 'Nyx', owner: 'Sam', limits: { approvalWaitSeconds: 0 } } },
 )
 writeFileSync(join(w.paths.state, 'notes', 'watchlist.md'), '- the build on main\n')
 const server = await startServer(w.assistant, { port: +(process.argv[2] ?? 0) })

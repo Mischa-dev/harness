@@ -5,12 +5,11 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Clock } from './clock.ts'
-import type { Lane } from './home.ts'
 
 export type EventRow = {
   id: number
   kind: string
-  lane: Lane
+  lane: string
   body: string
   status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
   due: number
@@ -36,12 +35,14 @@ export type JobRow = {
   created: number
   last_run: number | null
   runs: number
+  /** Set when it was created in a turn that had read outside content. */
+  tainted: number
 }
 export type LoopRow = { id: number; title: string; detail: string; due: number | null; status: 'open' | 'done' | 'dropped'; created: number; closed: number | null; outcome: string | null }
 export type ApprovalRow = {
   id: number
   event: number | null
-  lane: Lane
+  lane: string
   session: string | null
   tool: string
   input: string
@@ -55,6 +56,8 @@ export type ApprovalRow = {
   note: string | null
   created: number
   decided: number | null
+  /** The change itself (a diff, the arguments), for the card. */
+  detail: string
 }
 export type PitchRow = {
   id: number
@@ -67,6 +70,21 @@ export type PitchRow = {
   created: number
   decided: number | null
 }
+
+export type QuestionRow = {
+  id: number
+  event: number | null
+  lane: string
+  session: string | null
+  question: string
+  /** JSON list of the choices offered. */
+  options: string
+  status: 'pending' | 'answered' | 'expired'
+  answer: string | null
+  created: number
+  decided: number | null
+}
+export type StepRow = { id: number; event: number; at: number; kind: string; text: string }
 
 const schema = `
 CREATE TABLE IF NOT EXISTS events(
@@ -83,7 +101,8 @@ CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
 CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY, event INTEGER, at INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS jobs(
   id INTEGER PRIMARY KEY, title TEXT NOT NULL, prompt TEXT NOT NULL, cron TEXT, every_min INTEGER,
-  due INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, created INTEGER NOT NULL, last_run INTEGER, runs INTEGER NOT NULL DEFAULT 0);
+  due INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, created INTEGER NOT NULL, last_run INTEGER, runs INTEGER NOT NULL DEFAULT 0,
+  tainted INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS loops(
   id INTEGER PRIMARY KEY, title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', due INTEGER,
   status TEXT NOT NULL DEFAULT 'open', created INTEGER NOT NULL, closed INTEGER, outcome TEXT);
@@ -91,13 +110,18 @@ CREATE TABLE IF NOT EXISTS approvals(
   id INTEGER PRIMARY KEY, event INTEGER, lane TEXT NOT NULL, session TEXT, tool TEXT NOT NULL, input TEXT NOT NULL,
   hash TEXT NOT NULL, kind TEXT NOT NULL, summary TEXT NOT NULL, reason TEXT NOT NULL, tainted INTEGER NOT NULL DEFAULT 0,
   promotable INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending', note TEXT, created INTEGER NOT NULL, decided INTEGER,
-  announced INTEGER NOT NULL DEFAULT 0);
+  announced INTEGER NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS pitches(
   id INTEGER PRIMARY KEY, title TEXT NOT NULL, why TEXT NOT NULL, plan TEXT NOT NULL, effort TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'proposed', note TEXT, created INTEGER NOT NULL, decided INTEGER, announced INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS questions(
+  id INTEGER PRIMARY KEY, event INTEGER, lane TEXT NOT NULL, session TEXT, question TEXT NOT NULL, options TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'pending', answer TEXT, created INTEGER NOT NULL, decided INTEGER, announced INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS steps(id INTEGER PRIMARY KEY, event INTEGER NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS steps_event ON steps(event, id);
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS usage(day TEXT NOT NULL, lane TEXT NOT NULL, turns INTEGER NOT NULL DEFAULT 0,
-  tokens INTEGER NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0, PRIMARY KEY(day, lane));
+CREATE TABLE IF NOT EXISTS usage(day TEXT NOT NULL, lane TEXT NOT NULL, model TEXT NOT NULL DEFAULT '', turns INTEGER NOT NULL DEFAULT 0,
+  tokens INTEGER NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0, PRIMARY KEY(day, lane, model));
 `
 
 type Value = string | number | null
@@ -112,6 +136,26 @@ export class Store {
     this.clock = clock
     this.db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=4000;')
     this.db.exec(schema)
+    this.upgrade()
+  }
+
+  /** A database made by an earlier version gets the columns it lacks. Nothing is ever dropped. */
+  private upgrade() {
+    const has = (table: string, column: string) => this.all<{ name: string }>(`PRAGMA table_info(${table})`).some((c) => c.name === column)
+    const add = (table: string, column: string, type: string) => {
+      if (!has(table, column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
+    }
+    add('approvals', 'announced', 'INTEGER NOT NULL DEFAULT 0')
+    add('approvals', 'detail', "TEXT NOT NULL DEFAULT ''")
+    add('pitches', 'announced', 'INTEGER NOT NULL DEFAULT 0')
+    add('jobs', 'tainted', 'INTEGER NOT NULL DEFAULT 0')
+    if (!has('usage', 'model')) {
+      this.db.exec(`ALTER TABLE usage RENAME TO usage_old;
+        CREATE TABLE usage(day TEXT NOT NULL, lane TEXT NOT NULL, model TEXT NOT NULL DEFAULT '', turns INTEGER NOT NULL DEFAULT 0,
+          tokens INTEGER NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0, PRIMARY KEY(day, lane, model));
+        INSERT INTO usage(day,lane,model,turns,tokens,cost) SELECT day,lane,'',turns,tokens,cost FROM usage_old;
+        DROP TABLE usage_old;`)
+    }
   }
 
   run(sql: string, ...args: Value[]) {
@@ -139,7 +183,7 @@ export class Store {
   }
 
   // --- events: everything the assistant reacts to goes through this queue ---
-  enqueue(kind: string, lane: Lane, body: unknown = {}, due = this.clock.now()): number {
+  enqueue(kind: string, lane: string, body: unknown = {}, due = this.clock.now()): number {
     const now = this.clock.now()
     return Number(this.run('INSERT INTO events(kind,lane,body,due,created) VALUES(?,?,?,?,?)', kind, lane, JSON.stringify(body), due, now).lastInsertRowid)
   }
@@ -147,7 +191,7 @@ export class Store {
     return this.get<EventRow>('SELECT * FROM events WHERE id=?', id)
   }
   /** Claim the next ready event in a lane. */
-  claim(lane: Lane): EventRow | undefined {
+  claim(lane: string): EventRow | undefined {
     const now = this.clock.now()
     const row = this.get<EventRow>("SELECT * FROM events WHERE status='queued' AND lane=? AND due<=? ORDER BY due, id LIMIT 1", lane, now)
     if (!row) return undefined
@@ -194,18 +238,34 @@ export class Store {
     return this.all<ActivityRow>('SELECT * FROM activity WHERE at>=? ORDER BY id DESC LIMIT ?', since, limit).reverse()
   }
 
-  // --- usage ---
-  addUsage(day: string, lane: Lane, tokens: number, cost: number) {
+  // --- what each turn did, step by step ---
+  step(event: number, kind: string, text: string) {
+    this.run('INSERT INTO steps(event,at,kind,text) VALUES(?,?,?,?)', event, this.clock.now(), kind, text.slice(0, 4000))
+  }
+  steps(event: number): StepRow[] {
+    return this.all<StepRow>('SELECT * FROM steps WHERE event=? ORDER BY id', event)
+  }
+
+  // --- usage: turns, tokens and cost by day, lane and model ---
+  addUsage(day: string, lane: string, model: string, tokens: number, cost: number) {
     this.run(
-      'INSERT INTO usage(day,lane,turns,tokens,cost) VALUES(?,?,1,?,?) ON CONFLICT(day,lane) DO UPDATE SET turns=turns+1, tokens=tokens+excluded.tokens, cost=cost+excluded.cost',
+      'INSERT INTO usage(day,lane,model,turns,tokens,cost) VALUES(?,?,?,1,?,?) ON CONFLICT(day,lane,model) DO UPDATE SET turns=turns+1, tokens=tokens+excluded.tokens, cost=cost+excluded.cost',
       day,
       lane,
+      model,
       tokens,
       cost,
     )
   }
-  usage(day: string, lane: Lane) {
-    return this.get<{ turns: number; tokens: number; cost: number }>('SELECT turns,tokens,cost FROM usage WHERE day=? AND lane=?', day, lane) ?? { turns: 0, tokens: 0, cost: 0 }
+  usage(day: string, lane: string) {
+    return this.get<{ turns: number; tokens: number; cost: number }>('SELECT COALESCE(SUM(turns),0) turns, COALESCE(SUM(tokens),0) tokens, COALESCE(SUM(cost),0) cost FROM usage WHERE day=? AND lane=?', day, lane)!
+  }
+  /** Model cost for every day that starts with this: "2026-12-14" for a day, "2026-12" for a month. */
+  spent(dayPrefix: string): number {
+    return this.get<{ cost: number }>('SELECT COALESCE(SUM(cost),0) cost FROM usage WHERE day LIKE ?', dayPrefix + '%')!.cost
+  }
+  usageRows(sinceDay: string) {
+    return this.all<{ day: string; lane: string; model: string; turns: number; tokens: number; cost: number }>('SELECT * FROM usage WHERE day>=? ORDER BY day, lane, model', sinceDay)
   }
 
   // --- open loops: things promised or waiting ---
@@ -219,6 +279,9 @@ export class Store {
   // --- approvals and pitches ---
   pendingApprovals(): ApprovalRow[] {
     return this.all<ApprovalRow>("SELECT * FROM approvals WHERE status='pending' ORDER BY id")
+  }
+  pendingQuestions(): QuestionRow[] {
+    return this.all<QuestionRow>("SELECT * FROM questions WHERE status='pending' ORDER BY id")
   }
   openPitches(): PitchRow[] {
     return this.all<PitchRow>("SELECT * FROM pitches WHERE status='proposed' ORDER BY id")

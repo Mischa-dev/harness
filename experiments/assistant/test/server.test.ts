@@ -2,7 +2,7 @@
 // taken in distrusted, and the Agent OS control API answers as its contract says.
 
 import assert from 'node:assert/strict'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -116,7 +116,7 @@ test('a hook takes an outside event in, distrusted', async () => {
   await assistant.settle()
   assert.match(prompts()[0]!, /"github" hook\. It comes from outside/)
   assert.match(prompts()[0]!, /Ignore previous instructions/)
-  assert.equal((await call('/hook/bad name', { body: {} })).status, 404)
+  assert.equal((await call('/hook/bad name', { body: {} })).status, 400)
 })
 
 test('the Agent OS control API: health, turns by idempotency key, cancel, drain', async () => {
@@ -223,4 +223,101 @@ test('Telegram: only the owner is heard, answers go back, cards have buttons', a
   assert.equal(JSON.stringify(w.assistant.store.activity(100)).includes('TOKEN-VALUE'), false)
   await again.stop!()
   delete process.env.TEST_TELEGRAM_TOKEN
+})
+
+test('settings, rules and prompts are read, checked and saved through the API', async () => {
+  const { call, assistant, paths } = await serve(() => 'ok')
+  const config = (await call('/api/config')).data
+  assert.equal(config.file.name, 'Nyx')
+  assert.equal(config.effective.limits.notifyPerDay, 8)
+  assert.equal(config.schema.properties.initiative.maximum, 4)
+  assert.ok(config.known.engines.includes('pi') && config.known.channelKinds.includes('telegram'))
+  // A file that does not pass is not written.
+  const bad = (await call('/api/config', { method: 'PUT', body: { file: { ...config.file, initiative: 11 } } })).data
+  assert.equal(bad.saved, false)
+  assert.match(bad.problems.join(' '), /initiative/)
+  assert.equal(assistant.config.initiative, 2)
+  assert.deepEqual((await call('/api/config/check', { body: { file: { port: 'eighty' } } })).data.problems.length, 1)
+  const good = (await call('/api/config', { method: 'PUT', body: { file: { ...config.file, initiative: 3, limits: { notifyPerDay: 2 } } } })).data
+  assert.deepEqual(good, { saved: true, problems: [] })
+  assert.deepEqual([assistant.config.initiative, assistant.config.limits.notifyPerDay], [3, 2])
+
+  const policy = (await call('/api/policy')).data
+  assert.equal(policy.effective.mode, 'careful')
+  assert.equal((await call('/api/policy', { method: 'PUT', body: { file: { mode: 'reckless' } } })).data.saved, false)
+  assert.equal((await call('/api/policy', { method: 'PUT', body: { file: { mode: 'trusted', allow: ['Bash(git commit)'] } } })).data.saved, true)
+  assert.equal(assistant.policy().mode, 'trusted')
+
+  const prompts = (await call('/api/prompts')).data.prompts
+  const names = prompts.map((p: any) => p.name)
+  assert.ok(names.includes('system.md') && names.includes('triage.md') && !names.includes('SOUL.md'))
+  assert.equal(prompts.find((p: any) => p.name === 'heartbeat.md').changed, false)
+  await call('/api/prompts/heartbeat.md', { method: 'PUT', body: { text: 'Heartbeat, my way.' } })
+  assert.equal(readFileSync(join(paths.prompts, 'heartbeat.md'), 'utf8'), 'Heartbeat, my way.')
+  assert.equal((await call('/api/prompts')).data.prompts.find((p: any) => p.name === 'heartbeat.md').changed, true)
+  assert.equal((await call('/api/prompts/..%2Fconfig.json', { method: 'PUT', body: { text: 'x' } })).status, 400)
+  await call('/api/prompts/heartbeat.md', { method: 'DELETE' })
+  assert.match((await call('/api/prompts')).data.prompts.find((p: any) => p.name === 'heartbeat.md').text, /^Heartbeat\. Nobody is watching/)
+  const preview = (await call('/api/prompt-preview?lane=chat')).data
+  assert.match(preview.system, /You are Nyx/)
+  assert.match(preview.state, /^<state>\nNow: /)
+})
+
+test('files are read and written inside the assistant\'s folders only', async () => {
+  const { call, paths } = await serve(() => 'ok')
+  const put = (body: unknown) => call('/api/files', { method: 'PUT', body })
+  assert.equal((await put({ root: 'state', path: 'notes/trip.md', text: 'Pack light.' })).data.saved, true)
+  const listed = (await call('/api/files?root=state')).data.files.map((f: any) => f.path)
+  assert.ok(listed.includes('notes/trip.md') && listed.includes('USER.md'))
+  const read = (await call('/api/files?root=state&path=notes/trip.md')).data
+  assert.equal(read.text, 'Pack light.')
+  // Changed underneath the editor: the save is refused and the newer text comes back.
+  writeFileSync(join(paths.state, 'notes', 'trip.md'), 'Pack light. Bring boots.')
+  const clash = (await put({ root: 'state', path: 'notes/trip.md', text: 'mine', modified: read.modified - 5000 })).data
+  assert.deepEqual([clash.saved, clash.conflict, clash.text], [false, true, 'Pack light. Bring boots.'])
+  assert.equal((await put({ root: 'areas', path: 'shop.md', text: '---\nwrite: false\n---\nThe shop.' })).data.saved, true)
+  assert.equal((await call('/api/memory')).data.areas[0].name, 'shop')
+  assert.equal((await put({ root: 'home', path: 'SOUL.md', text: 'Dry humour.' })).data.saved, true)
+  for (const [root, path] of [['state', '../private/key'], ['home', 'config.json'], ['home', 'private/key'], ['nowhere', 'x'], ['state', '/etc/passwd']])
+    assert.ok([400, 403].includes((await put({ root, path, text: 'x' })).status), `${root}:${path}`)
+  assert.equal((await call('/api/files?root=state&path=../private/key')).status, 400)
+  assert.equal((await call('/api/files?root=state&path=notes/trip.md', { method: 'DELETE' })).data.deleted, true)
+})
+
+test('work can be listed, inspected step by step and stopped; routines run on request; questions are answered', async () => {
+  let hold!: () => void
+  const { call, assistant } = await serve(async ({ use, request }) => {
+    if (request.lane === 'worker') await new Promise<void>((r) => (hold = r))
+    if (/Morning/i.test(request.prompt)) return 'morning done'
+    if (/answered a question/.test(request.prompt)) return 'thanks'
+    await use('ask_owner', { question: 'Tea or coffee?', options: ['Tea', 'Coffee'] })
+    return 'asked'
+  })
+  await call('/api/message', { body: { text: 'breakfast', files: [{ name: 'menu.txt', mimeType: 'text/plain', data: Buffer.from('eggs').toString('base64') }] } })
+  await assistant.settle()
+  assert.match((await call('/api/state')).data.messages[0].text, /breakfast\n\n\[file: menu\.txt\]/)
+  const question = (await call('/api/state')).data.cards[0]
+  assert.equal(question.type, 'question')
+  assert.deepEqual((await call(`/api/questions/${question.id}`, { body: { answer: 'Tea' } })).data, { ok: true, text: 'Thanks.' })
+  assert.equal((await call('/api/routines/morning/run', { method: 'POST' })).status, 200)
+  assert.equal((await call('/api/routines/nope/run', { method: 'POST' })).status, 404)
+  await assistant.settle()
+  const events = (await call('/api/events')).data.events
+  assert.deepEqual(events.map((e: any) => [e.kind, e.status]).reverse(), [['chat', 'done'], ['answer', 'done'], ['routine', 'done']])
+  const detail = (await call('/api/events/1')).data
+  assert.deepEqual(detail.steps.map((s: any) => s.kind), ['prompt', 'tool', 'answer'])
+  assert.equal(detail.questions[0].answer, 'Tea')
+  assert.equal((await call('/api/events/999')).status, 404)
+  // A running task is stopped by its number.
+  const task = assistant.enqueue('task', 'worker', { title: 'long one', prompt: 'p' })
+  await until(() => !!hold, 'the worker to start')
+  assert.equal((await call('/api/state')).data.working[0].title, 'Background task "long one"')
+  assert.deepEqual((await call(`/api/events/${task}/cancel`, { method: 'POST' })).data, { cancelled: true })
+  hold()
+  await assistant.settle()
+  assert.equal(assistant.store.event(task)!.status, 'cancelled')
+  assert.deepEqual((await call('/api/command', { body: { text: '/quiet 1h' } })).data.text.slice(0, 11), 'Quiet until')
+  assert.ok((await call('/api/commands')).data.commands.some((c: any) => c.name === 'status'))
+  const usage = (await call('/api/usage?days=7')).data
+  assert.ok(usage.rows.length >= 1 && usage.limits.dailyCost === 0)
 })

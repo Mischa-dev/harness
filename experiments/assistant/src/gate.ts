@@ -5,20 +5,51 @@
 // the approval becomes a one-time grant and the assistant is woken to run that same call.
 
 import { EventEmitter } from 'node:events'
+import type { Policy } from './config.ts'
 import type { GateAnswer } from './engine.ts'
-import type { Lane, Policy } from './home.ts'
-import { callHash, decide, describeCall, type Call, type PolicyContext, type Verdict } from './policy.ts'
+import { callHash, decide, describeCall, detailOf, type Call, type PolicyContext, type Verdict } from './policy.ts'
 import type { ApprovalRow, Store } from './store.ts'
 
-/** Fires "decided:<id>" when the owner answers an approval. */
-export const approvals = new EventEmitter()
-approvals.setMaxListeners(0)
+// --- waiting for the owner ---------------------------------------------------------------------
+// A turn that needs an answer (a yes on a card, a reply to a question) holds here for a while.
+// Whoever records the answer calls answered(key). Keys are "approval:<id>" and "question:<id>".
+
+const answers = new EventEmitter()
+answers.setMaxListeners(0)
+const held = new Set<string>()
+
+/** True while a live turn is holding for this answer. Otherwise the answer wakes the assistant. */
+export const isHeld = (key: string) => held.has(key)
+export const answered = (key: string) => void answers.emit(key)
+
+/** Resolves true when the answer arrives, false when the wait runs out or the turn is stopped. */
+export function holdFor(key: string, ms: number, signal?: AbortSignal): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (ms <= 0 || signal?.aborted) return resolve(false)
+    const done = (got: boolean) => {
+      clearTimeout(timer)
+      answers.off(key, onAnswer)
+      signal?.removeEventListener('abort', onAbort)
+      held.delete(key)
+      resolve(got)
+    }
+    const onAnswer = () => done(true)
+    const onAbort = () => done(false)
+    const timer = setTimeout(() => done(false), ms)
+    timer.unref()
+    held.add(key)
+    answers.once(key, onAnswer)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+// --- the gate ----------------------------------------------------------------------------------
 
 export type GateDeps = {
   store: Store
   policy: () => Policy
   context: () => Omit<PolicyContext, 'policy' | 'tainted'>
-  lane: Lane
+  lane: string
   event: number | null
   session: () => string | undefined
   /** How long to hold the turn for an answer before moving on. */
@@ -31,6 +62,8 @@ export type GateDeps = {
 export class Gate {
   /** Set once this turn has read content from outside. */
   tainted = false
+  /** How many calls with a possible effect have been let through. Zero means the turn can be retried safely. */
+  passed = 0
   deps: GateDeps
   constructor(deps: GateDeps) {
     this.deps = deps
@@ -46,19 +79,19 @@ export class Gate {
     const verdict = this.judge(call)
     if (call.kind !== 'read') store.log(verdict.action === 'allow' ? 'tool' : verdict.action, describeCall(call).slice(0, 500), event)
     if (verdict.action === 'deny') return { allow: false, message: `${verdict.reason} This is a hard rule, so don't look for another way to do it.` }
-    if (verdict.action === 'allow') return this.pass(verdict)
+    if (verdict.action === 'allow') return this.pass(call, verdict)
 
     const hash = callHash(call)
     const grant = store.get<ApprovalRow>("SELECT * FROM approvals WHERE hash=? AND status='approved' ORDER BY id DESC LIMIT 1", hash)
     if (grant) {
       store.run("UPDATE approvals SET status='used' WHERE id=?", grant.id)
-      return this.pass(verdict)
+      return this.pass(call, verdict)
     }
     let row = store.get<ApprovalRow>("SELECT * FROM approvals WHERE hash=? AND status='pending'", hash)
     if (!row) {
       const id = Number(
         store.run(
-          'INSERT INTO approvals(event,lane,session,tool,input,hash,kind,summary,reason,tainted,promotable,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+          'INSERT INTO approvals(event,lane,session,tool,input,hash,kind,summary,reason,tainted,promotable,created,detail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
           event,
           this.deps.lane,
           this.deps.session() ?? null,
@@ -71,15 +104,18 @@ export class Gate {
           this.tainted ? 1 : 0,
           verdict.promotable ? 1 : 0,
           store.clock.now(),
+          detailOf(call),
         ).lastInsertRowid,
       )
       row = store.get<ApprovalRow>('SELECT * FROM approvals WHERE id=?', id)!
       this.deps.announce(row)
     }
-    const decided = await this.wait(row.id)
+    const read = () => store.get<ApprovalRow>('SELECT * FROM approvals WHERE id=?', row.id)
+    if (read()?.status === 'pending') await holdFor(`approval:${row.id}`, this.deps.waitMs, this.deps.signal)
+    const decided = read()
     if (decided?.status === 'approved') {
       store.run("UPDATE approvals SET status='used' WHERE id=?", row.id)
-      return this.pass(verdict)
+      return this.pass(call, verdict)
     }
     if (decided?.status === 'declined')
       return { allow: false, message: `The owner said no${decided.note ? `: ${decided.note}` : ''}. Don't retry it. Carry on without it, or stop and say what you couldn't do.` }
@@ -89,35 +125,9 @@ export class Gate {
     }
   }
 
-  private pass(verdict: Verdict): GateAnswer {
+  private pass(call: Call, verdict: Verdict): GateAnswer {
     if (verdict.outside) this.tainted = true
+    if (call.kind !== 'read') this.passed++
     return { allow: true }
   }
-
-  private wait(id: number): Promise<ApprovalRow | undefined> {
-    const { store, waitMs, signal } = this.deps
-    const read = () => store.get<ApprovalRow>('SELECT * FROM approvals WHERE id=?', id)
-    return new Promise((resolve) => {
-      const current = read()
-      if (current && current.status !== 'pending') return resolve(current)
-      if (waitMs <= 0) return resolve(undefined)
-      const done = (row?: ApprovalRow) => {
-        clearTimeout(timer)
-        approvals.off(`decided:${id}`, onDecided)
-        signal?.removeEventListener('abort', onAbort)
-        waiting.delete(id)
-        resolve(row)
-      }
-      const onDecided = () => done(read())
-      const onAbort = () => done(undefined)
-      const timer = setTimeout(() => done(undefined), waitMs)
-      timer.unref()
-      waiting.add(id)
-      approvals.once(`decided:${id}`, onDecided)
-      signal?.addEventListener('abort', onAbort, { once: true })
-    })
-  }
 }
-
-/** Approvals a live turn is waiting on right now. Others are answered by waking the assistant. */
-export const waiting = new Set<number>()

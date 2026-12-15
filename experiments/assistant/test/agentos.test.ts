@@ -7,8 +7,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Assistant } from '../src/assistant.ts'
+import '../src/builtin.ts'
 import { ScriptedEngine } from '../src/engine.ts'
-import { loadConfig, resolvePaths } from '../src/home.ts'
+import { loadConfig } from '../src/config.ts'
+import { resolvePaths } from '../src/home.ts'
 
 test('under Agent OS the launch environment decides folders, name, model and tool servers', async () => {
   const root = mkdtempSync(join(tmpdir(), 'agentos-'))
@@ -44,8 +46,8 @@ test('under Agent OS the launch environment decides folders, name, model and too
     assert.equal(config.name, 'Vesper')
     assert.equal(config.port, 7999)
     assert.equal(config.initiative, 3)
-    assert.deepEqual(config.engines.chat, { use: 'pi', model: 'main-model', options: { baseUrl: 'http://127.0.0.1:9/v1', keyFile: join(root, 'creds', 'model-key'), protocol: 'anthropic-messages' } })
-    assert.deepEqual(config.mcp.tasks, { url: 'http://127.0.0.1:9/mcp', command: undefined, args: undefined, headers: { Authorization: 'Bearer ${TASKS_TOKEN}' } })
+    assert.deepEqual(config.profiles.main, { use: 'pi', model: 'main-model', options: { baseUrl: 'http://127.0.0.1:9/v1', keyFile: join(root, 'creds', 'model-key'), protocol: 'anthropic-messages' } })
+    assert.deepEqual(config.mcp.tasks, { url: 'http://127.0.0.1:9/mcp', headers: { Authorization: 'Bearer ${TASKS_TOKEN}' } })
 
     // It runs with nothing but those empty folders, and keeps memory and the report where the contract says.
     const engine = new ScriptedEngine(async ({ use, request }) => {
@@ -53,7 +55,7 @@ test('under Agent OS the launch environment decides folders, name, model and too
       writeFileSync(join(root, 'state', 'handoff.md'), 'Tomorrow: the report.')
       return request.system.includes('You are Vesper') ? 'ready' : 'wrong name'
     })
-    const assistant = new Assistant({ paths, engines: { chat: engine, background: engine } })
+    const assistant = new Assistant({ paths, engines: { '*': engine } })
     await assistant.start({ tickSeconds: 3600 })
     assistant.receive('hello')
     await assistant.settle()

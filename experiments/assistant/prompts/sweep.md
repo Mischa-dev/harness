@@ -6,6 +6,8 @@ Look at what you know: USER.md and MEMORY.md, open loops, recent conversations (
 - something they do by hand again and again that you could take over
 - a decision they are stuck on that research would unblock
 
+{{area}}
+
 How they judged your earlier ideas (learn from it; "less" means fewer ideas of that kind):
 {{taste}}
 

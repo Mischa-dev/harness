@@ -1,0 +1,309 @@
+// The HTTP API behind the dashboard, the hook for outside events, and the control API a
+// deployment (Agent OS) uses. Each route is one registerRoute call, so a part or an extension
+// adds its own the same way. Every route needs the key (see server.ts).
+
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { join, relative, resolve, sep } from 'node:path'
+import { loadAreas } from './areas.ts'
+import type { Assistant, Attachment } from './assistant.ts'
+import { label } from './assistant.ts'
+import { localDay } from './clock.ts'
+import { checkConfig, checkPolicy, defaultConfig, defaultPolicy, jsonSchemas } from './config.ts'
+import { builtinPrompts, listSkills, readJson, readText, writeAtomic, type Paths } from './home.ts'
+import { stateBlock, systemPrompt } from './prompt.ts'
+import { channelKindNames, commandFor, commandList, engineNames, refuse, registerRoute, routeList, sectionList } from './registry.ts'
+import type { EventRow } from './store.ts'
+
+const text = (value: unknown) => (typeof value === 'string' ? value : '')
+const object = (value: unknown): Record<string, unknown> | undefined => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined)
+
+// --- the conversation and what is going on ---
+
+registerRoute('GET', '/api/state', ({ assistant }) => assistant.snapshot())
+
+registerRoute('GET', '/api/messages', ({ assistant, url }) => ({ messages: assistant.store.recentMessages(Math.min(+(url.searchParams.get('limit') ?? 80) || 80, 500), +(url.searchParams.get('before') ?? 0) || undefined) }))
+
+registerRoute('POST', '/api/message', async ({ assistant, body }) => {
+  const input = await body(40_000_000)
+  const message = text(input.text).trim()
+  const files: Attachment[] = (Array.isArray(input.files) ? input.files : [])
+    .map(object)
+    .filter((f): f is Record<string, unknown> => !!f && typeof f.data === 'string')
+    .map((f) => ({ name: text(f.name) || 'file', mimeType: text(f.mimeType) || 'application/octet-stream', data: f.data as string }))
+  if (!message && !files.length) throw refuse(400, 'Say something.')
+  return assistant.receive(message, text(input.channel) === 'terminal' ? 'terminal' : 'dashboard', files)
+})
+
+registerRoute('POST', '/api/stop', ({ assistant, url }) => ({ stopped: assistant.cancel(url.searchParams.get('lane') ?? 'chat') }))
+
+registerRoute('GET', '/api/commands', () => ({ commands: commandList().map((c) => ({ name: c.name, usage: c.usage ?? c.name, description: c.description })) }))
+registerRoute('POST', '/api/command', async ({ assistant, body }) => {
+  const input = text((await body()).text).trim().replace(/^\//, '')
+  const [name, ...rest] = input.split(/\s+/)
+  const command = name ? commandFor(name.toLowerCase()) : undefined
+  if (!command) throw refuse(404, `No command called "${name}".`)
+  return { text: await command.run(assistant, rest.join(' '), 'dashboard') }
+})
+
+// --- cards ---
+
+registerRoute('POST', '/api/approvals/:id', async ({ assistant, params, body }) => {
+  const input = await body()
+  const decision = text(input.decision)
+  if (decision !== 'approve' && decision !== 'decline' && decision !== 'always') throw refuse(400, 'decision is approve, decline or always.')
+  return assistant.decide(+params.id!, decision, text(input.note))
+})
+registerRoute('POST', '/api/pitches/:id', async ({ assistant, params, body }) => {
+  const input = await body()
+  const verdict = text(input.verdict)
+  if (verdict !== 'do' && verdict !== 'later' && verdict !== 'no' && verdict !== 'less') throw refuse(400, 'verdict is do, later, no or less.')
+  return assistant.judge(+params.id!, verdict, text(input.note))
+})
+registerRoute('POST', '/api/questions/:id', async ({ assistant, params, body }) => assistant.answer(+params.id!, text((await body()).answer)))
+
+// --- work: the queue, what ran, and each step it took ---
+
+const eventLine = (e: EventRow) => ({ id: e.id, kind: e.kind, lane: e.lane, status: e.status, title: label(e), created: e.created, started: e.started, finished: e.finished, attempts: e.attempts, error: e.error })
+
+registerRoute('GET', '/api/events', ({ assistant, url }) => {
+  const q = url.searchParams
+  const where: string[] = []
+  const args: (string | number)[] = []
+  for (const key of ['kind', 'lane', 'status'] as const) {
+    const value = q.get(key)
+    if (value) {
+      where.push(`${key}=?`)
+      args.push(value)
+    }
+  }
+  if (q.get('before')) {
+    where.push('id<?')
+    args.push(+q.get('before')!)
+  }
+  const limit = Math.min(+(q.get('limit') ?? 60) || 60, 300)
+  const rows = assistant.store.all<EventRow>(`SELECT * FROM events ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`, ...args, limit)
+  return { events: rows.map(eventLine) }
+})
+registerRoute('GET', '/api/events/:id', ({ assistant, params }) => {
+  const found = assistant.inspect(+params.id!)
+  if (!found) throw refuse(404, 'No such event.')
+  const progress = assistant.store.kv(`progress:${params.id}`)
+  return { ...found, progress: progress ? (JSON.parse(progress) as unknown) : null }
+})
+registerRoute('POST', '/api/events/:id/cancel', ({ assistant, params }) => ({ cancelled: assistant.cancelEvent(+params.id!) }))
+
+registerRoute('GET', '/api/activity', ({ assistant, url }) => {
+  const before = +(url.searchParams.get('before') ?? 0)
+  const limit = Math.min(+(url.searchParams.get('limit') ?? 100) || 100, 500)
+  return { activity: assistant.store.all(`SELECT * FROM activity ${before ? 'WHERE id<?' : ''} ORDER BY id DESC LIMIT ?`, ...(before ? [before] : []), limit) }
+})
+
+registerRoute('POST', '/api/routines/:name/run', ({ assistant, params }) => {
+  const event = assistant.runRoutine(params.name!)
+  if (event === undefined) throw refuse(404, 'No such routine.')
+  return { event }
+})
+registerRoute('DELETE', '/api/schedules/:id', ({ assistant, params }) => {
+  const done = assistant.store.run('UPDATE jobs SET enabled=0 WHERE id=? AND enabled=1', +params.id!)
+  assistant.changed('schedules')
+  return { cancelled: done.changes > 0 }
+})
+registerRoute('POST', '/api/loops/:id/close', async ({ assistant, params, body }) => {
+  const input = await body()
+  const done = assistant.store.run("UPDATE loops SET status=?, outcome=?, closed=? WHERE id=? AND status='open'", input.dropped ? 'dropped' : 'done', text(input.outcome) || 'closed by the owner', assistant.clock.now(), +params.id!)
+  assistant.changed('loops')
+  return { closed: done.changes > 0 }
+})
+
+registerRoute('GET', '/api/usage', ({ assistant, url }) => {
+  const days = Math.min(+(url.searchParams.get('days') ?? 30) || 30, 366)
+  const now = assistant.clock.now()
+  const tz = assistant.config.timezone
+  return { since: localDay(now - days * 86_400_000, tz), rows: assistant.store.usageRows(localDay(now - days * 86_400_000, tz)), limits: assistant.config.limits }
+})
+
+// --- settings, rules and prompts: read, check, save ---
+
+registerRoute('GET', '/api/config', ({ assistant }) => ({
+  /** What config.json says: only what differs from the defaults. This is what the editor changes. */
+  file: readJson(assistant.paths.config) ?? {},
+  /** Every setting as it is in force, defaults and all layers applied. */
+  effective: assistant.config,
+  defaults: defaultConfig(),
+  schema: jsonSchemas().config,
+  problems: assistant.problems.config,
+  known: { engines: engineNames(), channelKinds: channelKindNames(), sections: sectionList(), routes: routeList() },
+}))
+registerRoute('POST', '/api/config/check', async ({ body }) => ({ problems: checkConfig((await body()).file) }))
+registerRoute('PUT', '/api/config', async ({ assistant, body }) => {
+  const file = object((await body()).file)
+  if (!file) throw refuse(400, 'Send { file: { ...settings } }.')
+  const problems = checkConfig(file)
+  if (problems.length) return { saved: false, problems }
+  writeAtomic(assistant.paths.config, JSON.stringify(file, null, 2) + '\n')
+  assistant.reload()
+  assistant.changed('config')
+  return { saved: true, problems: assistant.problems.config }
+})
+
+registerRoute('GET', '/api/policy', ({ assistant }) => ({ file: readJson(assistant.paths.policy) ?? {}, effective: assistant.policy(), defaults: defaultPolicy(), schema: jsonSchemas().policy, problems: assistant.problems.policy }))
+registerRoute('PUT', '/api/policy', async ({ assistant, body }) => {
+  const file = object((await body()).file)
+  if (!file) throw refuse(400, 'Send { file: { ...rules } }.')
+  const problems = checkPolicy(file)
+  if (problems.length) return { saved: false, problems }
+  writeAtomic(assistant.paths.policy, JSON.stringify(file, null, 2) + '\n')
+  assistant.changed('config')
+  return { saved: true, problems: [] }
+})
+
+const promptNames = (paths: Paths) => {
+  const names = new Set<string>()
+  for (const dir of [builtinPrompts, paths.prompts]) if (existsSync(dir)) for (const f of readdirSync(dir)) if (f.endsWith('.md')) names.add(f)
+  // These three are starting content for the home's own files, not prompts that are read at run time.
+  for (const seed of ['SOUL.md', 'USER.md', 'MEMORY.md']) names.delete(seed)
+  return [...names].sort()
+}
+const safeName = (name: string) => {
+  if (!/^[\w.-]+\.md$/.test(name) || name.includes('..')) throw refuse(400, 'A prompt is a file name ending in .md.')
+  return name
+}
+registerRoute('GET', '/api/prompts', ({ assistant }) => ({
+  prompts: promptNames(assistant.paths).map((name) => {
+    const own = join(assistant.paths.prompts, name)
+    const builtin = join(builtinPrompts, name)
+    return { name, text: readText(existsSync(own) ? own : builtin), builtin: existsSync(builtin) ? readText(builtin) : null, changed: existsSync(own) }
+  }),
+}))
+registerRoute('PUT', '/api/prompts/:name', async ({ assistant, params, body }) => {
+  writeAtomic(join(assistant.paths.prompts, safeName(params.name!)), text((await body()).text))
+  return { saved: true }
+})
+/** Removing the home's copy brings the built-in prompt back. */
+registerRoute('DELETE', '/api/prompts/:name', ({ assistant, params }) => {
+  rmSync(join(assistant.paths.prompts, safeName(params.name!)), { force: true })
+  return { reset: true }
+})
+/** Exactly what the model would be told right now, for a lane: the way to see what a prompt edit does. */
+registerRoute('GET', '/api/prompt-preview', ({ assistant, url }) => {
+  const lane = url.searchParams.get('lane') ?? 'chat'
+  return { lane, system: systemPrompt(assistant, lane), state: stateBlock(assistant, { lane, fresh: true }), sections: sectionList() }
+})
+
+// --- the assistant's files: memory, notes, skills, the soul, the areas ---
+
+const fileRoots = (paths: Paths): Record<string, string> => ({ state: paths.state, areas: paths.areas, workspace: paths.workspace, home: paths.root })
+/** In "home" only these may be read or written through the API: never the key, the database or the settings. */
+const HOME_FILES = ['SOUL.md']
+
+function fileAt(assistant: Assistant, root: string, path: string): string {
+  const base = fileRoots(assistant.paths)[root]
+  if (!base) throw refuse(400, 'root is state, areas, workspace or home.')
+  const full = resolve(base, path)
+  if (full !== base && !full.startsWith(base + sep)) throw refuse(400, 'That path leaves the folder.')
+  if (root === 'home' && !HOME_FILES.includes(relative(base, full))) throw refuse(403, 'Only SOUL.md is edited this way.')
+  return full
+}
+
+function tree(dir: string, base = dir, depth = 0): { path: string; size: number; modified: number }[] {
+  if (!existsSync(dir) || depth > 5) return []
+  const out: { path: string; size: number; modified: number }[] = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) out.push(...tree(full, base, depth + 1))
+    else if (entry.isFile()) {
+      const stat = statSync(full)
+      out.push({ path: relative(base, full), size: stat.size, modified: stat.mtimeMs })
+    }
+    if (out.length > 2000) break
+  }
+  return out
+}
+
+registerRoute('GET', '/api/files', ({ assistant, url }) => {
+  const root = url.searchParams.get('root') ?? 'state'
+  const path = url.searchParams.get('path')
+  if (!path) return { root, files: root === 'home' ? HOME_FILES.map((p) => ({ path: p, size: readText(join(assistant.paths.root, p)).length, modified: 0 })) : tree(fileAt(assistant, root, '.')) }
+  const full = fileAt(assistant, root, path)
+  if (!existsSync(full) || !statSync(full).isFile()) throw refuse(404, 'No such file.')
+  if (statSync(full).size > 2_000_000) throw refuse(413, 'Too large to show.')
+  return { root, path, text: readFileSync(full, 'utf8'), modified: statSync(full).mtimeMs }
+})
+registerRoute('PUT', '/api/files', async ({ assistant, body }) => {
+  const input = await body(3_000_000)
+  const root = text(input.root) || 'state'
+  if (!text(input.path)) throw refuse(400, 'path is needed.')
+  const full = fileAt(assistant, root, text(input.path))
+  // Someone else (the assistant itself, most likely) changed it since the editor read it: don't overwrite blindly.
+  if (typeof input.modified === 'number' && existsSync(full) && Math.abs(statSync(full).mtimeMs - input.modified) > 1) return { saved: false, conflict: true, text: readFileSync(full, 'utf8'), modified: statSync(full).mtimeMs }
+  writeAtomic(full, text(input.text))
+  assistant.changed('files')
+  return { saved: true, modified: statSync(full).mtimeMs }
+})
+registerRoute('DELETE', '/api/files', ({ assistant, url }) => {
+  const full = fileAt(assistant, url.searchParams.get('root') ?? 'state', url.searchParams.get('path') ?? '')
+  if (!existsSync(full) || !statSync(full).isFile()) throw refuse(404, 'No such file.')
+  rmSync(full)
+  assistant.changed('files')
+  return { deleted: true }
+})
+
+registerRoute('GET', '/api/memory', ({ assistant }) => {
+  const { paths, config } = assistant
+  return {
+    files: ['USER.md', 'MEMORY.md', 'handoff.md', 'notes/watchlist.md'].map((name) => ({ name, text: readText(join(paths.state, name)), limit: config.memory.limits[name] ?? null })),
+    skills: listSkills(paths).map((s) => ({ name: s.name, description: s.description })),
+    soul: readText(paths.soul),
+    areas: loadAreas(paths).map((a) => ({ name: a.name, paths: a.paths, write: a.write, initiative: a.initiative ?? null, direction: a.direction })),
+  }
+})
+
+// --- outside events. What arrives here is never trusted to give instructions. ---
+
+registerRoute('POST', '/hook/:name', async ({ assistant, params, body, res }) => {
+  if (!/^[\w-]{1,64}$/.test(params.name!)) throw refuse(400, 'A hook name is letters, digits, - and _.')
+  const input = await body()
+  const event = assistant.hook(params.name!, typeof input.text === 'string' ? input.text : JSON.stringify(input))
+  res.statusCode = event ? 202 : 429
+  return event ? { event } : { error: `Not taken: ${assistant.overBudget() ?? 'the limit for unasked background work is reached'}.` }
+})
+
+// --- the control API of the Agent OS harness contract (docs/HARNESS.md, sections 5 and 7) ---
+
+registerRoute('GET', '/agentos/v1/health', ({ assistant }) => {
+  const drain = assistant.drainRequest()
+  return {
+    contract: 1,
+    pid: process.pid,
+    status: 'ready',
+    admission: drain ? 'draining' : 'accepting',
+    active_work: assistant.working().length,
+    drain: drain ? { request_id: drain.request_id, acknowledged_at: drain.acknowledged_at } : null,
+    updated_at: new Date().toISOString(),
+  }
+})
+registerRoute('POST', '/agentos/v1/turns', async ({ assistant, body }) => {
+  const input = await body()
+  const message = text(input.input)
+  const idem = text(input.idempotency_key)
+  if (!message.trim() || !idem) throw refuse(400, 'input and idempotency_key are required.')
+  const known = assistant.store.kv(`turn:${idem}`)
+  if (known) return { turn_id: `t${known}`, acceptance: 'accepted' }
+  if (assistant.drainRequest()) throw refuse(503, 'Draining.')
+  const { event } = assistant.receive(message, 'api')
+  assistant.store.setKv(`turn:${idem}`, String(event))
+  return { turn_id: `t${event}`, acceptance: 'accepted' }
+})
+const turnOf = (assistant: Assistant, id: string) => {
+  const event = /^t\d+$/.test(id) ? assistant.store.event(+id.slice(1)) : undefined
+  if (!event || event.kind !== 'chat') throw refuse(404, 'No such turn.')
+  return event
+}
+registerRoute('GET', '/agentos/v1/turns/:id', ({ assistant, params }) => {
+  const event = turnOf(assistant, params.id!)
+  const state = event.status === 'done' ? 'finished' : event.status === 'failed' ? 'failed' : event.status === 'cancelled' ? 'cancelled' : 'running'
+  const output = state === 'finished' ? (event.result ?? '') : state === 'failed' ? (event.error ?? '') : undefined
+  return { turn_id: `t${event.id}`, state, ...(output === undefined ? {} : { output: output.slice(0, 900_000) }) }
+})
+registerRoute('POST', '/agentos/v1/turns/:id/cancel', ({ assistant, params }) => ({ cancelled: assistant.cancelEvent(turnOf(assistant, params.id!).id) }))

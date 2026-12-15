@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { defaultPolicy, type Policy } from '../src/home.ts'
+import { defaultPolicy, type Policy } from '../src/config.ts'
 import { callHash, decide, parseShell, type Call, type PolicyContext } from '../src/policy.ts'
 
 const ctx = (over: Partial<PolicyContext> = {}, policy: Partial<Policy> = {}): PolicyContext => ({

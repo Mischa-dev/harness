@@ -9,20 +9,18 @@ import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@ear
 import { Assistant } from '../src/assistant.ts'
 import { fakeClock } from '../src/clock.ts'
 import { PiEngine } from '../src/engine-pi.ts'
-import { defaultConfig, loadConfig } from '../src/home.ts'
+import { loadConfig } from '../src/config.ts'
 import { makeHome, MORNING, until } from './support.ts'
 
 function piWorld(waitSeconds = 0) {
-  const paths = makeHome({ limits: { ...defaultConfig().limits, approvalWaitSeconds: waitSeconds } })
   const faux = fauxProvider()
   const model = faux.getModel()
+  const paths = makeHome({ limits: { approvalWaitSeconds: waitSeconds }, profiles: { main: { use: 'pi', model: `${model.provider}/${model.id}` } }, sandbox: { mode: 'off' } })
   const engine = new PiEngine(
     { paths, config: loadConfig(paths) },
     { providers: [faux.provider], runtime: { authPath: join(paths.private, 'test-auth.json'), modelsPath: join(paths.private, 'test-models.json') } },
   )
-  const assistant = new Assistant({ paths, clock: fakeClock(MORNING), engines: { chat: engine, background: engine } })
-  assistant.config.engines.chat.model = `${model.provider}/${model.id}`
-  // tick() reloads the config from disk, so these tests never call it.
+  const assistant = new Assistant({ paths, clock: fakeClock(MORNING), engines: { '*': engine } })
   return { paths, faux, assistant }
 }
 const calls = (...items: Parameters<typeof fauxAssistantMessage>[0] & unknown[]) => fauxAssistantMessage(items as never, { stopReason: 'toolUse' })
@@ -53,7 +51,7 @@ test('Pi runs the turn: its tools and ours work, hard rules hold, secrets stay o
   assert.match(denied, /hard rule/)
   assert.match(system, /You are Nyx, Sam's personal assistant/)
   assert.equal(assistant.cards().length, 0)
-  assert.ok(assistant.store.kv('session:chat:2026-12-14')?.endsWith('.jsonl'))
+  assert.ok(assistant.conversation('chat')?.endsWith('.jsonl'))
 })
 
 test('Pi waits at the gate for the owner, runs on yes, and does not run on no', async () => {
