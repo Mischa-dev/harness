@@ -690,7 +690,10 @@ test('doctor loads the home\'s extensions without registering anything, and says
   const tool = /\n(ok|warning) +Its tool "cli_test_tides" (runs without asking|asks on every call): .*/.exec(doctor.stdout)
   assert.ok(tool, doctor.stdout)
   assert.ok(doctor.stdout.includes(tool[2] === 'runs without asking' ? `node main.ts rules ask "cli_test_tides" --home ${paths.root}` : `node main.ts rules allow "cli_test_tides" --home ${paths.root}`), doctor.stdout)
-  assert.match(doctor.stdout, /\nNext: Fix broken\.ts:3 in /)
+  // With a model that can be reached, the broken extension is the next thing to fix. (Here the
+  // engine's answer is given, so the test does not depend on whether this machine has a login.)
+  const signedIn = await examine(paths, { models: async () => ({ usable: KNOWN, known: KNOWN }), running: async () => false })
+  assert.match(signedIn.next, /^Fix broken\.ts:3 in /)
 
   // "rules test" knows the extension's tool as one of the assistant's own, like the running assistant does.
   const verdict = JSON.parse((await run(paths, ['rules', 'test', '--json', 'cli_test_tides', '{}'])).stdout).verdict as { action: string; reason: string }
