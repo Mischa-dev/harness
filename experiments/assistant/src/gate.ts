@@ -91,10 +91,14 @@ export type GateDeps = {
    */
   asks?: (call: Call) => string | undefined
   signal?: AbortSignal
+  /** After this many noes in a row in one turn, the turn stops being allowed to ask (limits.noesInARow). */
+  noes?: number
 }
 
-/** After this many noes in a row in one turn, the turn stops being allowed to ask. */
+/** Without a setting: after this many noes in a row in one turn, the turn stops being allowed to ask. */
 const NOES_IN_A_ROW = 3
+/** Small numbers as words, so the model reads the sentence it always read when the setting is left alone. */
+const COUNT_WORDS = ['no', 'once', 'twice', 'three times', 'four times', 'five times', 'six times', 'seven times', 'eight times', 'nine times', 'ten times']
 
 export class Gate {
   /** Set once this turn has read content from outside. */
@@ -122,8 +126,9 @@ export class Gate {
     if (call.kind !== 'read') store.log(verdict.action === 'allow' ? 'tool' : verdict.action, describeCall(call).slice(0, 500), event)
     if (verdict.action === 'deny') return { allow: false, message: `${verdict.reason} This is a hard rule, so don't look for another way to do it.` }
     if (verdict.action === 'allow') return this.pass(call, verdict)
-    if (this.noes >= NOES_IN_A_ROW)
-      return { allow: false, message: 'The owner has said no three times in a row in this turn, so nothing more is put to them now. Stop asking. Finish what needs no approval, and tell them plainly what you did not do.' }
+    const most = this.deps.noes ?? NOES_IN_A_ROW
+    if (this.noes >= most)
+      return { allow: false, message: `The owner has said no ${COUNT_WORDS[most] ?? `${most} times`} in a row in this turn, so nothing more is put to them now. Stop asking. Finish what needs no approval, and tell them plainly what you did not do.` }
 
     const hash = callHash(call)
     const taint = this.tainted ? 1 : 0

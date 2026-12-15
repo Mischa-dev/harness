@@ -16,7 +16,7 @@ import { checkConfig, checkPolicy, defaultConfig, defaultPolicy, jsonSchemas } f
 import { builtinPrompts, listSkills, readJson, readText, writeAtomic, type Paths } from './home.ts'
 import { once } from './parts/hooks.ts'
 import { stateBlock, systemPrompt } from './prompt.ts'
-import { channelKindNames, commandFor, commandList, engineNames, refuse, registerRoute, renderSections, routeList, sectionList } from './registry.ts'
+import { channelKindNames, commandFor, commandList, engineNames, refuse, registerRoute, renderSections, routeList, sectionList, settingsPartsList } from './registry.ts'
 import { SERVER_ROUTES } from './server.ts'
 import type { EventRow } from './store.ts'
 
@@ -95,9 +95,25 @@ registerRoute('POST', '/api/cards/:part/:id', async ({ assistant, params, body }
   return assistant.act(params.part!, params.id!, text(input.action), text(input.note))
 })
 
+// --- modes: ways of behaving switched on for a while (docs/modes.md) ---
+
+// Every mode in the settings, with whether it is on, until when, and who switched it on.
+registerRoute('GET', '/api/modes', ({ assistant }) => ({ modes: assistant.modeList() }))
+// The owner switches one: { on: true, minutes?: number, until?: ms } or { on: false }. The answer says what happened in words.
+registerRoute('POST', '/api/modes/:name', async ({ assistant, params, body }) => {
+  const input = await body(SIZE.small)
+  if (typeof input.on !== 'boolean') throw refuse(400, 'on is true or false.')
+  const minutes = input.minutes === undefined || input.minutes === null ? undefined : Number(input.minutes)
+  const until = input.until === undefined || input.until === null ? undefined : Number(input.until)
+  if (minutes !== undefined && !(minutes > 0 && Number.isFinite(minutes))) throw refuse(400, 'minutes is a number above 0.')
+  if (until !== undefined && !Number.isFinite(until)) throw refuse(400, 'until is a time in milliseconds since 1970.')
+  if (!assistant.config.modes[params.name!] && !assistant.modesOn().some((m) => m.name === params.name)) throw refuse(404, `There is no mode called "${params.name}".`)
+  return assistant.setMode(params.name!, input.on, { minutes, until })
+})
+
 // --- work: the queue, what ran, and each step it took ---
 
-const eventLine = (e: EventRow) => ({ id: e.id, kind: e.kind, lane: e.lane, status: e.status, title: label(e), created: e.created, started: e.started, finished: e.finished, attempts: e.attempts, error: e.error })
+const eventLine = (e: EventRow, where?: Paths) => ({ id: e.id, kind: e.kind, lane: e.lane, status: e.status, title: label(e, where), created: e.created, started: e.started, finished: e.finished, attempts: e.attempts, error: e.error })
 
 const STATUSES = ['queued', 'running', 'done', 'failed', 'cancelled']
 
@@ -121,7 +137,7 @@ registerRoute('GET', '/api/events', ({ assistant, url }) => {
   }
   const limit = Math.min(+(q.get('limit') ?? 60) || 60, 300)
   const rows = assistant.store.all<EventRow>(`SELECT * FROM events ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`, ...args, limit)
-  return { events: rows.map(eventLine) }
+  return { events: rows.map((e) => eventLine(e, assistant.paths)) }
 })
 registerRoute('GET', '/api/events/:id', ({ assistant, params }) => {
   const found = assistant.inspect(+params.id!)
@@ -151,7 +167,7 @@ registerRoute('GET', '/api/turns', ({ assistant, url }) => {
   return {
     turns: assistant.store.all<EventRow>(`SELECT * FROM events WHERE id IN (${marks})`, ...ids).map((e) => {
       const tail = /\(([^()\n]*), (\d+) tokens(?:, cost ([\d.]+))?\)\s*$/.exec(answers.findLast((a) => a.event === e.id)?.text ?? '')
-      return { ...eventLine(e), said: e.kind === 'chat' ? said(e) : null, tools: count(e.id, 'tool'), refused: count(e.id, 'refused'), model: tail?.[1] ?? null, tokens: tail ? +tail[2]! : null, cost: tail?.[3] ? +tail[3] : null }
+      return { ...eventLine(e, assistant.paths), said: e.kind === 'chat' ? said(e) : null, tools: count(e.id, 'tool'), refused: count(e.id, 'refused'), model: tail?.[1] ?? null, tokens: tail ? +tail[2]! : null, cost: tail?.[3] ? +tail[3] : null }
     }),
   }
 })
@@ -238,7 +254,8 @@ registerRoute('GET', '/api/config', ({ assistant }) => ({
   file: readJson(assistant.paths.config) ?? {},
   /** Every setting as it is in force, defaults and all layers applied. */
   effective: assistant.config,
-  defaults: defaultConfig(),
+  // A part's own settings have their defaults too, so a form can show what a setting left unset is.
+  defaults: { ...defaultConfig(), settings: Object.fromEntries(settingsPartsList().map(([name, part]) => [name, part.defaults ?? {}])) },
   schema: jsonSchemas().config,
   problems: assistant.problems.config,
   /** Every address the server answers right now: its own, these routes, and whatever parts and extensions added. */

@@ -99,12 +99,26 @@ Nothing in `src/assistant.ts` knows about Telegram, sources or the sandbox. Each
 
 `assistant map` prints what is registered right now, and [map.md](map.md) keeps the same lists on a page.
 
+## Layers: one assistant, a different one per person
+
+Nothing about how the assistant behaves towards its owner is fixed in code: numbers, schedules, rules, the words the model is told, the character and the sentences the code says all come from files, and those files come in layers. `src/layers.ts` is the one place that knows the layers, so "where does this come from" has one answer.
+
+- **Presets** are folders (`presets/<name>/` in the checkout for the built-in ones, in the home for the owner's, which win by name). Each may hold `preset.json` (settings, rules, what it extends), `prompts/`, `SOUL.md`, `words.json` and `skills/`. The home names its presets in the `presets` setting, and they lie under the home's own files.
+- **Modes** (`modes` in the settings) are sets of settings and presets that lie over the home's own files while they are on. Which modes are on is kept in the database, so a restart keeps them; the settings are loaded again with them whenever one is switched.
+- **Loading the settings** (`loadConfig` in `src/config.ts`) lays the layers in order: defaults, presets, `config.json`, `config.local.json`, the modes that are on, `ASSISTANT_CONFIG`. It records which presets and modes are in force for that home, and every other reader follows that record: `loadPolicy` for the rules (a preset's rule lists are added, never put in place of what is there), `readPrompt` and `promptFile` in `src/home.ts` for prompt files, `soulOf` for the character, and `say` in `src/words.ts` for the sentences.
+- **Words** are the sentences the code says. A part registers each with a key and its default wording (`registerWords`) and says it with `say(paths, key, values)`; the `words.json` files of every layer are merged over the defaults.
+
+Each reader asks `places(root)` (or `findLayered`, `allLayered`) for the folders in the order they win: the presets of the modes that are on, the home, the home's presets, then what ships with the assistant. The table of what wins over what, from the owner's side, is in [personalising.md](personalising.md). The home's `presets/` folder and `words.json` are off limits to the assistant's own tools: a preset can carry rules, so only the owner adds one.
+
 ## Where state lives
 
 | What | Where | Notes |
 |---|---|---|
+| Presets | `presets/` in the checkout (built in) and in the home (yours); `presets` in `config.json` names the ones in use | Read when the settings load. Never written by the assistant. |
+| Which modes are on | `private/state.db` | Kept across a restart. |
 | Settings and rules | `config.json`, `config.local.json`, `policy.json` in the home | The settings are read again on every tick, the rules on every call. Settings that do not pass their check are not applied: the last good ones stay in force. A broken rules file means the careful defaults until it is fixed. |
-| Words | `prompts/` in the checkout, and the home's `prompts/` for your own copies | Read fresh for every turn. |
+| Words the model is told | `prompts/` in the checkout, a preset's `prompts/`, and the home's `prompts/` for your own copies | Read fresh for every turn. |
+| Sentences the code says | the defaults in the code, `words.json` in presets and the home | Merged through the layers. |
 | Character and direction | `SOUL.md`, `areas/` | Yours. |
 | Memory | `state/` | Portable: it can move to another machine or runtime as it is. |
 | The queue, the conversation, cards, schedules, loops, usage | `private/state.db` (SQLite) | This runtime only. |
@@ -132,6 +146,7 @@ At start, `recover()` in `src/store.ts` finds the events still marked as running
 | `src/wakes.ts`, `src/prompt.ts`, `src/tools.ts`, `src/commands.ts` | What the model is told, what it can call, what `/commands` do. |
 | `src/engine.ts`, `src/engine-pi.ts` | What an engine is, and the one for Pi. |
 | `src/store.ts`, `src/home.ts`, `src/config.ts` | The database, the home folder, the settings and their check. |
+| `src/layers.ts`, `src/words.ts`, `presets/` | Presets and modes, where each layered file comes from, the sentences the code says, the built-in presets. |
 | `src/server.ts`, `src/routes.ts`, `src/web/` | The HTTP server, its API, the dashboard. |
 | `src/cli.ts`, `src/cli/`, `src/parts/cli-*.ts` | The terminal commands. |
 | `src/parts/` | Everything that can be left out. |

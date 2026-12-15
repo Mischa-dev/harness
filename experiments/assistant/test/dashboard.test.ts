@@ -330,6 +330,160 @@ test('jump: a search finds settings at any depth, by name, by description and by
   assert.deepEqual(found('nothing like this'), [])
 })
 
+// --- "Make it yours" (yours.js) ---------------------------------------------------------------------------
+
+type Any = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+const preset = (name: string, changes: Any = {}, more: Any = {}) => ({ name, description: '', builtin: true, extends: [], inUse: false, problems: [], changes: { settings: [], rules: [], prompts: [], soul: false, words: 0, skills: [], ...changes }, ...more })
+
+test('yours: the stack brings in what a preset extends first, applies each once, and moves one place at a time', async () => {
+  const Y = await load('yours.js')
+  const byName = new Map([preset('short'), preset('mine', {}, { extends: ['short'] }), preset('loop', {}, { extends: ['loop2'] }), preset('loop2', {}, { extends: ['loop'] })].map((p) => [p.name, p]))
+  assert.deepEqual(Y.resolveStack(['mine', 'short'], byName), { stack: ['short', 'mine'], missing: [] }, 'what is extended comes first, and only once')
+  assert.deepEqual(Y.resolveStack(['gone', 'mine'], byName).missing, ['gone'])
+  assert.deepEqual(Y.resolveStack(['loop'], byName).stack, ['loop2', 'loop'], 'a preset that extends itself in a ring does not loop forever')
+
+  const list = ['a', 'b', 'c']
+  assert.deepEqual(Y.moveInStack(list, 'a', 'up'), ['b', 'a', 'c'], '"up" is towards winning: later in the list')
+  assert.deepEqual(Y.moveInStack(list, 'c', 'up'), list, 'the top one cannot go higher')
+  assert.deepEqual(Y.moveInStack(list, 'a', 'down'), list)
+  assert.deepEqual(list, ['a', 'b', 'c'], 'the list itself is never changed in place')
+  assert.deepEqual(Y.addToStack(list, 'b'), list)
+  assert.deepEqual(Y.addToStack(list, 'd'), ['a', 'b', 'c', 'd'], 'an added preset lies over the others')
+  assert.deepEqual(Y.removeFromStack(list, 'b'), ['a', 'c'])
+
+  // Drawn with the winner on top: modes, your own files, the presets from the last named, then what ships.
+  const rows = Y.stackRows(['short', 'mine'], byName, [{ name: 'focus', until: 5 }])
+  assert.deepEqual(rows.map((r: Any) => r.name ?? r.kind), ['focus', 'own', 'mine', 'short', 'base'])
+  assert.deepEqual(rows.filter((r: Any) => r.kind === 'preset').map((r: Any) => [r.place, r.canUp, r.canDown]), [[2, false, true], [1, true, false]])
+  assert.deepEqual(Y.stackRows(['mine'], byName).find((r: Any) => r.name === 'mine').brings, ['short'], 'a row says what comes along with it')
+})
+
+test('yours: the before and after list says exactly what changes for this home, and what your own files hold back', async () => {
+  const Y = await load('yours.js')
+  const presets = [
+    preset('base', { settings: [{ path: 'initiative', value: 3 }, { path: 'limits.notifyPerDay', value: 8 }], prompts: ['morning.md'], rules: [{ list: 'alwaysAsk', rule: 'Bash(docker *)' }] }),
+    preset('terse', { settings: [{ path: 'initiative', value: 1 }, { path: 'settings.style.length', value: 'brief' }], prompts: ['morning.md', 'sweep.md'], words: 4, soul: true, skills: ['release'] }),
+  ]
+  const p = Y.previewStack({ presets, before: ['base'], after: ['base', 'terse'], file: { settings: { style: { length: 'thorough' } } }, defaults: { initiative: 2, settings: { style: { length: 'normal' } } }, ownPrompts: ['sweep.md'] })
+  assert.deepEqual(p.added, ['terse'])
+  assert.deepEqual(p.removed, [])
+  assert.deepEqual(p.settings.find((s: Any) => s.path === 'initiative'), { path: 'initiative', before: 3, after: 1, from: 'terse', was: 'base' })
+  const held = p.settings.find((s: Any) => s.path === 'settings.style.length')
+  assert.equal(held.held, true, 'a setting you set yourself stays, and the row says so')
+  assert.equal(held.after, 'thorough')
+  assert.equal(held.wanted, 'brief')
+  assert.equal(p.settings.some((s: Any) => s.path === 'limits.notifyPerDay'), false, 'what does not change is not listed')
+  assert.deepEqual(p.prompts.map((x: Any) => [x.name, x.before, x.after, x.held]), [['morning.md', 'base', 'terse', false], ['sweep.md', null, 'terse', true]])
+  assert.deepEqual(p.character, { before: null, after: 'terse' })
+  assert.deepEqual(p.words, [{ preset: 'terse', count: 4, change: 'added' }])
+  assert.deepEqual(p.skills, [{ name: 'release', change: 'added' }])
+  assert.equal(p.count, 5, 'held rows do not count as changes: initiative, a prompt, the character, the words, a skill')
+
+  // Taking a preset away: its settings go back to the defaults, its rules go.
+  const back = Y.previewStack({ presets, before: ['base'], after: [], defaults: { initiative: 2, limits: { notifyPerDay: 5 } } })
+  assert.deepEqual(back.settings.map((s: Any) => [s.path, s.before, s.after, s.from]), [['initiative', 3, 2, null], ['limits.notifyPerDay', 8, 5, null]])
+  assert.deepEqual(back.rules, [{ list: 'alwaysAsk', rule: 'Bash(docker *)', from: 'base', change: 'removed' }])
+
+  // The same presets in another order: only what the winner decides differently is listed.
+  const order = Y.previewStack({ presets, before: ['base', 'terse'], after: ['terse', 'base'], defaults: {} })
+  assert.equal(order.moved, true)
+  assert.deepEqual(order.settings.map((s: Any) => [s.path, s.before, s.after]), [['initiative', 1, 3]])
+  assert.deepEqual(Y.previewStack({ presets, before: [], after: ['nope'] }).missing, ['nope'])
+})
+
+test('yours: what is different is grouped, says who decided each line, and leads to where it is edited', async () => {
+  const Y = await load('yours.js')
+  assert.deepEqual(Y.sourceOf('preset quiet'), { kind: 'preset', name: 'quiet', label: 'the preset quiet', short: 'preset quiet' })
+  assert.equal(Y.sourceOf('home').kind, 'you')
+  assert.equal(Y.sourceOf('mode night').kind, 'mode')
+  assert.equal(Y.sourceOf('local').kind, 'local')
+  assert.equal(Y.sourceOf('environment').kind, 'environment')
+  assert.equal(Y.sourceOf(undefined).kind, 'builtin')
+
+  const d = Y.groupDifferences({
+    settings: [{ path: 'initiative', value: 1, default: 2, from: 'mode focus' }, { path: 'limits.notifyPerDay', value: 3, default: 8, from: 'home' }, { path: 'port', value: 9000, default: 7450, from: 'local' }],
+    prompts: [{ name: 'morning.md', from: 'preset sam' }],
+    rules: [{ list: 'alwaysAsk', rule: 'Bash(docker *)', from: 'home' }],
+    words: [{ key: 'approvals.approved', text: 'Done.', default: 'Approved.', from: 'home' }],
+    soul: { from: null },
+  })
+  assert.deepEqual(d.groups.map((g: Any) => [g.id, g.items.length]), [['settings', 3], ['prompts', 1], ['rules', 1], ['words', 1]], 'an empty group is left out, and so is a character that is as it ships')
+  assert.equal(d.total, 6)
+  assert.deepEqual(d.sources.map((s: Any) => [s.kind, s.count]), [['you', 3], ['preset', 1], ['mode', 1], ['local', 1]])
+  const place = (group: string, key: string) => d.groups.find((g: Any) => g.id === group).items.find((i: Any) => i.key === key).place
+  assert.deepEqual(place('settings', 'initiative'), ['yours', 'modes', 'focus'], 'a mode is changed under Modes')
+  assert.deepEqual(place('settings', 'limits.notifyPerDay'), ['settings', 'config', 'limits.notifyPerDay'], 'your own setting opens at that setting')
+  assert.equal(place('settings', 'port'), null, 'what is set on the machine has no place to edit here')
+  assert.deepEqual(place('prompts', 'morning.md'), ['yours', 'character', 'sam'])
+  assert.deepEqual(place('words', 'approvals.approved'), ['yours', 'words', 'approvals.approved'])
+  assert.deepEqual(Y.groupDifferences({}), { groups: [], total: 0, sources: [] }, 'a fresh assistant has nothing to list')
+  const modes = Y.groupDifferences({ settings: [{ path: 'modes.focus.description', value: 'Heads down.', from: 'preset everyday' }, { path: 'modes.focus.config.initiative', value: 1, from: 'preset everyday' }, { path: 'modes.night.config.initiative', value: 1, from: 'home' }] })
+  assert.deepEqual(modes.groups[0].items.map((i: Any) => [i.title, i.now, i.place]), [['The mode "focus"', '2 settings of its own, used while it is on', ['yours', 'modes', 'focus']], ['The mode "night"', 'one setting of its own, used while it is on', ['yours', 'modes', 'night']]], 'a mode\'s own settings are one line per mode, leading to it')
+})
+
+test('yours: modes read as words, and "until tonight" becomes "until tomorrow morning" late in the evening', async () => {
+  const Y = await load('yours.js')
+  assert.equal(Y.scheduleWords({ from: '07:30', to: '08:45', days: ['mon', 'tue', 'wed', 'thu', 'fri'] }), 'on weekdays from 07:30 to 08:45')
+  assert.equal(Y.scheduleWords({ from: '22:00', to: '07:00' }), 'every day from 22:00 to 07:00')
+  assert.equal(Y.scheduleWords({ from: '10:00', to: '12:00', days: ['sat', 'sun'] }), 'at weekends from 10:00 to 12:00')
+  assert.equal(Y.scheduleWords(null), '')
+  assert.match(Y.scheduleWords({ odd: 1 }), /odd 1/, 'a shape it does not know is still read out')
+
+  const at = (hour: number, minute = 0) => Date.UTC(2026, 11, 14, hour, minute)
+  const afternoon = Y.quickChoices(at(15), 'UTC')
+  assert.deepEqual(afternoon.map((c: Any) => [c.id, c.minutes]), [['hour', 60], ['tonight', 7 * 60], ['open', null]])
+  const late = Y.quickChoices(at(21, 30), 'UTC')
+  assert.deepEqual(late[1], { id: 'morning', label: 'Until tomorrow morning', minutes: 9.5 * 60, says: 'until 7 am' }, 'with less than 45 minutes to 10 pm, the long choice is the next morning')
+  assert.equal(Y.quickChoices(at(23, 0), 'Europe/Amsterdam')[1].minutes, 7 * 60, 'the time of day is where the assistant lives')
+
+  assert.deepEqual(Y.modesOn([{ name: 'focus', until: 9, why: 'you' }], [{ name: 'focus', description: 'Heads down.', on: true }, { name: 'night', on: false }]), [{ name: 'focus', until: 9, why: 'you', description: 'Heads down.' }])
+  assert.deepEqual(Y.modesOn(undefined, [{ name: 'night', on: true, until: null }]).map((m: Any) => m.name), ['night'], 'without the state, the list says which are on')
+  assert.equal(Y.modeLine({ on: true, why: 'you' }), 'On until you switch it off.')
+  assert.equal(Y.modeLine({ on: true, why: 'schedule' }, '8:45 AM'), 'On until 8:45 AM. Its schedule switched it on.')
+})
+
+test('yours: what a preset changes reads in groups, words are found and checked, and a change reads as lines', async () => {
+  const Y = await load('yours.js')
+  const groups = Y.changeGroups({ settings: [{ path: 'settings.style.length', value: 'brief' }], rules: [{ list: 'deny', rule: 'Bash' }, { list: 'deny', rule: 'web_fetch' }], prompts: ['morning.md'], soul: true, words: 1 })
+  assert.deepEqual(groups.map((g: Any) => g.id), ['settings', 'rules', 'prompts', 'character', 'words'])
+  assert.equal(groups[0].lines[0].text, 'Style › Length: brief', 'a part\'s setting reads without "settings" in front')
+  assert.equal(groups[1].lines[0].text, 'Never allowed: Bash, web_fetch', 'rules of one list are one line')
+  assert.equal(Y.changeSummary({ settings: [1, 2], words: 1 }), '2 settings · 1 sentence')
+
+  const words = [
+    { key: 'approvals.approved', part: 'approvals', text: 'Done.', default: 'Approved.', from: 'home' },
+    { key: 'approvals.declined', part: 'approvals', text: 'Declined.', default: 'Declined.' },
+    { key: 'modes.on', part: 'modes', text: 'Mode "{{name}}" is on.', default: 'Mode "{{name}}" is on.' },
+  ]
+  assert.deepEqual(Y.filterWords(words, 'approved').map((w: Any) => w.key), ['approvals.approved'], 'the default wording is searched too')
+  assert.deepEqual(Y.filterWords(words, '', 'changed').map((w: Any) => w.key), ['approvals.approved'])
+  assert.deepEqual(Y.groupWords(words).map((g: Any) => [g.part, g.words.length, g.changed]), [['approvals', 2, 1], ['modes', 1, 0]])
+  assert.deepEqual(Y.placeholderNotes('{{count}} waiting for {{name}}', 'Waiting: {{count}} {{who}}'), { missing: ['name'], unknown: ['who'] })
+
+  assert.deepEqual(Y.changeView({ file: 'config.json', path: 'routines.morning.cron', before: '30 7 * * *', after: '45 7 * * *' }).short, { before: '30 7 * * *', after: '45 7 * * *' })
+  const long = Y.changeView({ file: 'prompts/x.md', before: 'one\ntwo\nthree', after: 'one\n2\nthree' })
+  assert.equal(long.short, null)
+  assert.deepEqual([long.added, long.removed], [1, 1])
+  assert.equal(Y.changeView({ file: 'prompts/heartbeat.md', path: 'heartbeat.md', before: 'a', after: 'b' }).where, 'prompts/heartbeat.md', 'a prompt is named once')
+  assert.deepEqual(Y.changeView({ file: 'new.md', before: '', after: 'a\nb' }).lines.map((l: Any) => l.type), ['add', 'add'], 'a new file is all added lines')
+
+  const card = { type: 'part', part: 'tuning', id: 't7', actions: [{ id: 'apply', label: 'Apply', primary: true }, { id: 'skip', label: 'Skip' }] }
+  assert.deepEqual(Y.proposalActions({ id: 't7' }, [card]), { card: 't7', actions: card.actions }, 'the part\'s own buttons are pressed when its card is there')
+  assert.deepEqual(Y.proposalActions({ id: 3 }, []).actions.map((a: Any) => a.id), ['apply', 'later', 'never'])
+  assert.equal(Y.proposalOpen({ status: 'open' }), true)
+  assert.equal(Y.proposalOpen({ status: 'applied' }), false)
+
+  assert.deepEqual(Y.promptSource({ from: 'preset quiet' }), { kind: 'preset', name: 'quiet', label: 'preset quiet' })
+  assert.equal(Y.promptSource({ from: 'home' }).kind, 'yours')
+  assert.equal(Y.promptSource({ changed: true }).kind, 'yours', 'without "from", an edited copy is yours')
+  assert.equal(Y.promptSource({ changed: false }).kind, 'builtin')
+
+  const notes = Y.optionNotes('How long its answers are. brief: a few sentences. normal: as long as the answer needs. thorough: the answer, then the reasoning.', ['brief', 'normal', 'thorough'])
+  assert.deepEqual(notes, { brief: 'A few sentences.', normal: 'As long as the answer needs.', thorough: 'The answer, then the reasoning.' })
+  assert.deepEqual(Y.optionNotes('plain: plain text only. markdown: lists and tables.', ['markdown', 'plain']), { plain: 'Plain text only.', markdown: 'Lists and tables.' }, 'an option whose line starts with its own name is still split right')
+  assert.deepEqual(Y.optionNotes('never, sometimes or often.', ['never', 'sometimes', 'often']), {}, 'a description that does not explain each option gives nothing')
+})
+
 test('one class name has one job', () => {
   const css = source('style.css')
   const scripts = readdirSync(WEB).filter((f) => f.endsWith('.js'))

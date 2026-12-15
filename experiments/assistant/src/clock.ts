@@ -200,3 +200,77 @@ export function cronMinGap(expr: string, tz: string, from: number, runs = 12): n
   }
   return gap
 }
+
+// --- daily windows and times of day: what modes and the digest run on -----------------------------
+
+/** A stretch of the day that repeats: from one "HH:MM" to another, on every day or only the named ones. */
+export type DailyWindow = { from: string; to: string; days?: readonly string[] }
+
+export const DAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
+
+/** The calendar date some whole days away from the one `ts` falls on in the timezone, with its weekday. */
+function dateAt(ts: number, tz: string, offset: number): { y: number; mo: number; d: number; dow: number } {
+  const z = zoned(ts, tz)
+  const date = new Date(Date.UTC(z.y, z.mo - 1, z.d + offset))
+  return { y: date.getUTCFullYear(), mo: date.getUTCMonth() + 1, d: date.getUTCDate(), dow: date.getUTCDay() }
+}
+
+/** One run of a window: the one that starts on the date `offset` days from `ts`. Undefined when that day is not one of its days. */
+function windowOn(window: DailyWindow, tz: string, ts: number, offset: number): { start: number; end: number } | undefined {
+  const day = dateAt(ts, tz, offset)
+  if (window.days?.length && !window.days.includes(DAY_NAMES[day.dow]!)) return undefined
+  const from = parseHM(window.from)
+  const to = parseHM(window.to)
+  // An end at or before the start is on the next day: 22:00 to 07:00 crosses midnight, 00:00 to 00:00 is the whole day.
+  const next = to.h * 60 + to.mi <= from.h * 60 + from.mi ? dateAt(ts, tz, offset + 1) : day
+  return { start: fromZoned({ ...day, ...from }, tz), end: fromZoned({ y: next.y, mo: next.mo, d: next.d, ...to }, tz) }
+}
+
+/**
+ * The run of a daily window that `ts` is inside, as two instants, or undefined outside it.
+ * `days` names the days a run starts on, so "fri 22:00 to 06:00" still holds on Saturday at 03:00.
+ * The times are wall-clock times in the timezone: on a night the clocks change, the run is an
+ * hour shorter or longer, and it still starts and ends at the times written.
+ */
+export function windowAt(window: DailyWindow, tz: string, ts: number): { start: number; end: number } | undefined {
+  for (const offset of [-1, 0]) {
+    const run = windowOn(window, tz, ts, offset)
+    if (run && run.start <= ts && ts < run.end) return run
+  }
+  return undefined
+}
+
+/** When a daily window next starts after `ts`, or undefined when it never does (no day named that exists). */
+export function nextWindowStart(window: DailyWindow, tz: string, ts: number): number | undefined {
+  for (let offset = 0; offset <= 8; offset++) {
+    const run = windowOn(window, tz, ts, offset)
+    if (run && run.start > ts) return run.start
+  }
+  return undefined
+}
+
+/** The instants at which the given "HH:MM" times fall on the days around `ts`, in order. */
+function timesAround(times: readonly string[], tz: string, ts: number): number[] {
+  const out: number[] = []
+  for (const offset of [-1, 0, 1]) {
+    const day = dateAt(ts, tz, offset)
+    for (const time of times) out.push(fromZoned({ ...day, ...parseHM(time) }, tz))
+  }
+  return out.sort((a, b) => a - b)
+}
+
+/** The latest moment at or before `ts` that one of these times of day came round. Undefined for an empty list. */
+export function lastTimeOfDay(times: readonly string[], tz: string, ts: number): number | undefined {
+  return timesAround(times, tz, ts).findLast((t) => t <= ts)
+}
+
+/** The first moment after `ts` that one of these times of day comes round. Undefined for an empty list. */
+export function nextTimeOfDay(times: readonly string[], tz: string, ts: number): number | undefined {
+  return timesAround(times, tz, ts).find((t) => t > ts)
+}
+
+/** "17:05": the time of day of an instant in the timezone. */
+export function localTime(ts: number, tz: string): string {
+  const z = zoned(ts, tz)
+  return `${pad(z.h)}:${pad(z.mi)}`
+}

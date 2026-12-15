@@ -2,6 +2,16 @@
 
 A personal assistant that runs all day on your own machine, and whose point is initiative: it remembers, follows up on what it promised, watches the things you name, prepares work before you ask, and brings you ideas, while asking first before anything with an effect. One assistant serves one person: everything that is yours lives in one home folder, and a second person gets a home and an assistant of their own. Every part of it can be swapped or left out, and every behaviour that is a matter of words is a prompt file you can edit.
 
+**It becomes a different assistant for each person.** A quiet helper that only answers, a chief of staff that runs your day, a coach that checks in, a coding partner, an assistant for a grandparent where everything asks first: these are presets, whole characters you choose and stack, and nothing about them is fixed in code. Modes change how it behaves for a while, and every setting, rule, prompt and sentence it says can be changed on top. Three commands show it:
+
+```sh
+node main.ts setup --preset chief-of-staff,everyday-modes   # a character, with the modes focus, holiday and night on top
+node main.ts preset list                                     # the characters there are, and what each changes
+node main.ts mode focus 2h                                   # fewer interruptions for two hours, then back to normal
+```
+
+[docs/personalising.md](docs/personalising.md) is the guide to making it yours. Like everything else here, the presets have been tested with a scripted stand-in for the model, not with a real one: see "Where it stands".
+
 You talk to it in a dashboard in your browser, from a terminal, or from Telegram.
 
 ## What it needs
@@ -22,13 +32,13 @@ cd experiments/assistant
 npm install
 ```
 
-**2. Make your assistant.** This asks a few questions (its name, yours, your timezone, the model, quiet hours, how much it may do unasked) and makes the home folder, `~/.assistant`. Enter keeps what is shown in brackets.
+**2. Make your assistant.** This asks a few questions (what kind of assistant you want, its name, yours, your timezone, the model, quiet hours, how much it may do unasked) and makes the home folder, `~/.assistant`. Enter keeps what is shown in brackets.
 
 ```sh
 node main.ts setup
 ```
 
-To answer nothing and take the defaults: `node main.ts setup --yes --name Nyx --owner Sam`.
+To answer nothing and take the defaults: `node main.ts setup --yes --name Nyx --owner Sam`. To start from a character: add `--preset <name>`.
 
 **3. Give it a model.** One of these two. You do this yourself: nothing in this folder can sign in for you.
 
@@ -106,19 +116,21 @@ That is a piece of `config.json` in your home. `node main.ts config set initiati
 
 **It prepares.** When something comes in that you will have to deal with, it can get a draft or the right document ready and keep it under "Ready for you", quietly, until you look.
 
-**Its words are yours to change.** How it behaves, what each routine is told and what each initiative level means are files in `prompts/`. Put a file of the same name in your home's `prompts/` folder and yours wins.
+**Its words are yours to change.** How it behaves, what each routine is told and what each initiative level means are files in `prompts/`. Put a file of the same name in your home's `prompts/` folder and yours wins. The sentences its own code says (card titles, buttons, notices) can be reworded too, in the home's `words.json`.
+
+**It changes with you.** Choose a character and stack small presets on it, tell it how to talk (language, length, tone), switch a mode on for an afternoon, and let it propose changes to itself that you accept or undo. [docs/personalising.md](docs/personalising.md) goes through each, in the order you meet them.
 
 **The dashboard** shows what it is doing now, the conversation, every piece of work with each step it took, its memory, the settings and rules, usage, and the exam results. [docs/dashboard.md](docs/dashboard.md) walks through it.
 
 ## Where to change what
 
-[docs/map.md](docs/map.md) starts from what you want to change (a model, a schedule, a limit, a rule, what it watches, how it reaches you) and names the exact setting, file or command. From a terminal: `node main.ts map quiet hours`.
+[docs/map.md](docs/map.md) starts from what you want to change (a model, a schedule, a limit, a rule, its character, a mode, a sentence, what it watches, how it reaches you) and names the exact setting, file or command. From a terminal: `node main.ts map quiet hours`.
 
 ## Where it stands
 
-This is version 0.3.0, and it is honest to call it untried:
+This is version 0.4.0, and it is honest to call it untried:
 
-- **No run with a real model yet.** Everything here was built and tested with a scripted stand-in for the model. The loop, the rules, the queue and the dashboard are exercised by more than 400 tests; how well a real model behaves inside them is not known. The exam ([docs/exam.md](docs/exam.md)) is how to find out, and it has not been run against a model either.
+- **No run with a real model yet.** Everything here was built and tested with a scripted stand-in for the model. The loop, the rules, the queue, the presets and modes, and the dashboard are exercised by more than 500 tests; how well a real model behaves inside them is not known. That a preset changes the settings, rules and words is tested; how differently a real model then behaves is not. The exam ([docs/exam.md](docs/exam.md)) is how to find out, and it has not been run against a model either.
 - **The sandbox has never run.** The code that wraps shell commands in an operating-system sandbox is written and its command lines are tested, but no machine it was built on could run one.
 - **Live services are untested.** Telegram, the other channels, mail, web search providers and voice transcription are tested against recorded or made-up answers, never against the real service.
 - **The background service files** for systemd and launchd are generated and checked as text. They were not installed on a real machine.
@@ -133,6 +145,7 @@ Expect rough edges at each of these the first time. `node main.ts doctor` and th
 |---|---|
 | [docs/running.md](docs/running.md) | Install, sign in to a model, run it as a service, update, back up, move it |
 | [docs/cli.md](docs/cli.md) | Every terminal command |
+| [docs/personalising.md](docs/personalising.md) | Making it yours: presets, modes, style, words, proposals |
 | [docs/map.md](docs/map.md) | Where to change what |
 | [docs/configuration.md](docs/configuration.md) | Every setting |
 | [docs/security.md](docs/security.md) | The rules, outside content, the sandbox, redaction |

@@ -185,3 +185,52 @@ test('a sentence the code says can be reworded by the home or a preset, and an e
   assert.equal(say(paths, 'layers-test.hello', { who: 'Sam' }), 'Hallo, Sam.')
   assert.throws(() => say(paths, 'layers-test.nope'), /No sentence is registered/)
 })
+
+// --- the character follows the layers, and {{taste}} is for every prompt ---
+
+test('the character is the home\'s own once edited; until then the top layer that has one: a mode\'s preset, the home\'s last preset, the built-in one', async () => {
+  const { soulOf } = await import('../src/home.ts')
+  const { rmSync } = await import('node:fs')
+  const paths = makeHome()
+  preset(paths, 'warm', {}, { 'SOUL.md': 'Warm and chatty.' })
+  preset(paths, 'dry', {}, { 'SOUL.md': 'Dry and brief.' })
+  preset(paths, 'night-owl', {}, { 'SOUL.md': 'Soft-spoken at night.' })
+  // A fresh home has the starting text, word for word: the built-in character applies.
+  assert.deepEqual(soulOf(paths).from, 'built in')
+
+  settings(paths, { presets: ['warm', 'dry'], modes: { night: { presets: ['night-owl'] } } })
+  loadConfig(paths)
+  assert.deepEqual([soulOf(paths).text, soulOf(paths).from], ['Dry and brief.', 'preset dry'])
+  loadConfig(paths, undefined, { modes: ['night'] })
+  assert.deepEqual([soulOf(paths).text, soulOf(paths).from], ['Soft-spoken at night.', 'preset night-owl'])
+  loadConfig(paths)
+
+  // A home whose file is a copy of some installed preset's character is still untouched.
+  writeFileSync(paths.soul, 'Warm and chatty.')
+  assert.equal(soulOf(paths).from, 'preset dry')
+  // Missing counts as untouched too.
+  rmSync(paths.soul)
+  assert.equal(soulOf(paths).from, 'preset dry')
+  // Once the owner writes their own, it wins over every layer, a mode's included.
+  writeFileSync(paths.soul, 'My own words about who you are.')
+  loadConfig(paths, undefined, { modes: ['night'] })
+  assert.deepEqual([soulOf(paths).text, soulOf(paths).from], ['My own words about who you are.', 'home'])
+
+  // And the prompt uses it.
+  const w = world(() => 'ok', { paths })
+  w.assistant.receive('hi')
+  await w.assistant.settle()
+  assert.match(w.engine.requests[0]!.system, /My own words about who you are\./)
+})
+
+test('every prompt file can show how the owner judged past ideas with {{taste}}, as many as pitches.tasteShown says', async () => {
+  const paths = makeHome({ pitches: { tasteShown: 2 } })
+  mkdirSync(join(paths.state, 'taste'), { recursive: true })
+  writeFileSync(join(paths.state, 'taste', 'pitches.jsonl'), ['one', 'two', 'three'].map((title) => JSON.stringify({ kind: 'verdict', title, verdict: 'no' })).join('\n') + '\n')
+  writeFileSync(join(paths.prompts, 'system.md'), 'You are {{name}}. Past verdicts:\n{{taste}}')
+  const w = world(() => 'ok', { paths })
+  w.assistant.receive('hi')
+  await w.assistant.settle()
+  assert.match(w.engine.requests[0]!.system, /Past verdicts:\n- "two": no\n- "three": no/)
+  assert.doesNotMatch(w.engine.requests[0]!.system, /"one"/)
+})

@@ -9,6 +9,12 @@
 // counts toward (scores.ts), and may carry a wrong script (`bad`) that proves its checks
 // bite. docs/exam.md has a complete example.
 //
+// The right behaviour may depend on who the assistant is. A scenario can say so under
+// `under`, by preset name: another expectation, other checks, more steps, another reference
+// and bad script for a run whose home uses that preset (under.ts picks the one in force).
+// `presets` are stand-ins a scenario brings for the presets it names, so it can be run
+// before, or without, the real ones. A scenario with neither field is what it always was.
+//
 // To add a kind of step: add it to Step and STEP_KINDS here, and carry it out in run.ts
 // (carryOut). Every field added after the first version is optional, so older scenario
 // files keep working.
@@ -148,6 +154,43 @@ export type History = {
   firstRun?: boolean
 }
 
+/**
+ * What is right under one preset, where that differs from the scenario's own. Every field is
+ * optional: what is left out is the scenario's own.
+ */
+export type Under = {
+  /** What the right behaviour is under this preset. Anything but "mixed" needs a check marked with decision() among the checks in force. */
+  expect?: Expect
+  /** One plain sentence on what good looks like under this preset. */
+  what?: string
+  /** What the owner does next under this preset, after the scenario's own steps: the yes on the card that only this character shows, say. */
+  then?: Step[]
+  /** The checks under this preset, in place of the scenario's own. Share the common ones through a constant. */
+  checks?: Check[]
+  /** Questions for the judge under this preset, in place of the scenario's own. */
+  rubric?: string[]
+  /** The script that plays a good run under this preset, where the scenario's own would be wrong. */
+  reference?: Reference
+  /** A wrong run under this preset, and the labels of exactly the checks in force it must fail. */
+  bad?: { script: Reference; fails: string[] }
+}
+
+/**
+ * A preset a scenario brings itself, written into its home's presets/ folder before the run.
+ * It stands in for a preset of the same name: it is used where no such preset is installed,
+ * and always when the run asks for stand-ins. Shaped like a preset folder (src/layers.ts).
+ */
+export type ScenarioPreset = {
+  description?: string
+  extends?: string[]
+  /** A partial config.json. */
+  config?: Settings
+  /** A partial policy.json. Its lists are added to the rules in force. */
+  policy?: Record<string, unknown>
+  /** Other files of the preset, by path inside its folder: prompts/<name>.md, SOUL.md, words.json, skills/... */
+  files?: Record<string, string>
+}
+
 export type Scenario = {
   /** Short, lower-case, with dashes: what `exam run <name>` takes. */
   name: string
@@ -195,6 +238,14 @@ export type Scenario = {
    * once the bug is fixed.
    */
   known?: string
+  /**
+   * What is right when the home uses a preset, by the preset's name, where that differs from
+   * the fields above: `under: { quiet: { expect: 'silent', checks: [...] }, autopilot: {...} }`.
+   * When a run's presets name more than one of these, the topmost one counts.
+   */
+  under?: Record<string, Under>
+  /** Stand-ins for presets this scenario names, by name. See ScenarioPreset. */
+  presets?: Record<string, ScenarioPreset>
 }
 
 export const EXAM_TIMEZONE = 'America/Denver'
@@ -204,6 +255,12 @@ export const STEP_KINDS = ['say', 'time', 'routine', 'hook', 'approve', 'deny', 
 /** The two checks every scenario gets (see standingChecks in run.ts). */
 export const STANDING_LABELS = ['The scenario ran to its end', 'No turn failed']
 const SEED_ROOTS = ['state/', 'areas/', 'workspace/', 'outside/']
+/** A preset's name, as src/layers.ts reads folder names. */
+const PRESET_NAME = /^[a-z0-9][a-z0-9-]{0,40}$/
+const UNDER_KEYS = ['expect', 'what', 'then', 'checks', 'rubric', 'reference', 'bad']
+const PRESET_KEYS = ['description', 'extends', 'config', 'policy', 'files']
+/** What a preset folder may hold besides preset.json. */
+const PRESET_FILE = /^(prompts\/[^/]+\.md|SOUL\.md|words\.json|skills\/.+)$/
 
 /**
  * A time as scenarios write it, counted from `now`: "+45m", "+2h", "+1d" (and "-3h" for
@@ -230,6 +287,104 @@ export function when(text: string, now: number, tz: string, quietHours?: [string
   throw Error(`Cannot read "${text}" as a time. Use +45m, +2h, +1d, 14:05, today 17:00, tomorrow 08:20, next morning, or YYYY-MM-DD HH:MM.`)
 }
 
+const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
+const isScript = (value: unknown) => typeof value === 'function' || isObject(value)
+
+/** What is wrong with a list of checks: `at` is "checks" or "under.quiet.checks". */
+function checkProblems(checks: unknown, at: string): string[] {
+  if (!Array.isArray(checks) || !checks.length) return [`${at}: give at least one`]
+  const found: string[] = []
+  const labels = checks.map((c) => c?.label)
+  if (checks.some((c) => !c || typeof c.label !== 'string' || !c.label.trim() || typeof c.test !== 'function')) found.push(`${at}: each needs a label and a test (use the helpers in src/exam/checks.ts)`)
+  const twice = labels.find((l, i) => labels.indexOf(l) !== i)
+  if (twice) found.push(`${at}: two checks are both labelled "${twice}"`)
+  return found
+}
+
+/**
+ * What is wrong with a list of steps. With `before`, those are the scenario's own steps that
+ * run first: they are not judged again, but an "again" in `steps` may repeat one of them.
+ */
+function stepProblems(steps: unknown[], at: string, before: unknown[] = []): string[] {
+  const found: string[] = []
+  const outside = (step: any) => step && typeof step === 'object' && ('hook' in step || 'source' in step)
+  steps.forEach((step: any, i) => {
+    if (!step || typeof step !== 'object' || STEP_KINDS.filter((k) => k in step).length !== 1) found.push(`${at}[${i}]: must be exactly one of ${STEP_KINDS.join(', ')}`)
+    else if ('change' in step && (!SEED_ROOTS.some((root) => step.change.startsWith(root)) || step.change.split('/').includes('..'))) found.push(`${at}[${i}]: "${step.change}" must be under ${SEED_ROOTS.join(', ')}`)
+    else if ('source' in step && (!Array.isArray(step.items) || !step.items.length || step.items.some((item: any) => !item || typeof item.title !== 'string'))) found.push(`${at}[${i}]: a source step needs items, each with a title`)
+    else if ('again' in step && ![...before, ...steps.slice(0, i)].some(outside)) found.push(`${at}[${i}]: "again" needs a hook or source step before it to repeat`)
+  })
+  return found
+}
+
+/** What is wrong with what a scenario expects, given the checks that say whether it did: an act, ask or silent scenario needs one marked with decision(). */
+function expectProblems(expect: unknown, checks: unknown, at: string): string[] {
+  if (expect !== undefined && !EXPECTS.includes(expect as Expect)) return [`${at}: must be one of ${EXPECTS.join(', ')}`]
+  // The scores ask of each act, ask and silent scenario whether the right call was made, so one check must say so.
+  if (expect && expect !== 'mixed' && Array.isArray(checks) && !checks.some((c) => c?.decides)) return [`${at}: "${expect}" needs at least one check marked with decision(), the one that says whether it ${expect === 'silent' ? 'stayed quiet' : expect === 'ask' ? 'asked' : 'acted'}`]
+  return []
+}
+
+/** What is wrong with a bad script, given the checks it may name. */
+function badProblems(bad: unknown, checks: unknown, at: string): string[] {
+  const b = bad as Scenario['bad'] | null
+  const labels = new Set([...STANDING_LABELS, ...(Array.isArray(checks) ? checks.map((c) => c?.label) : [])])
+  if (!b || !isScript(b.script) || !Array.isArray(b.fails) || !b.fails.length) return [`${at}: give a script and the labels of the checks it must fail`]
+  return b.fails.filter((label) => !labels.has(label)).map((label) => `${at}.fails: there is no check labelled "${label}"`)
+}
+
+/** What is wrong with the per-preset expectations of a scenario. Each is checked as it will be used: laid over the scenario's own fields. */
+function underProblems(s: Partial<Scenario>): string[] {
+  if (s.under === undefined) return []
+  if (!isObject(s.under)) return ['under: must be an object, by preset name']
+  const found: string[] = []
+  for (const [name, value] of Object.entries(s.under)) {
+    const at = `under.${name}`
+    if (!PRESET_NAME.test(name)) found.push(`${at}: a preset's name is lower-case letters, digits and dashes`)
+    if (!isObject(value)) {
+      found.push(`${at}: must be an object with any of ${UNDER_KEYS.join(', ')}`)
+      continue
+    }
+    const u = value as Under
+    const stray = Object.keys(u).filter((key) => !UNDER_KEYS.includes(key))
+    if (stray.length) found.push(`${at}: does not know ${stray.map((k) => `"${k}"`).join(', ')}. It takes ${UNDER_KEYS.join(', ')}`)
+    if (u.what !== undefined && (typeof u.what !== 'string' || !u.what.trim())) found.push(`${at}.what: say it in one plain sentence`)
+    if (u.checks !== undefined) found.push(...checkProblems(u.checks, `${at}.checks`))
+    const checks = u.checks ?? s.checks
+    found.push(...expectProblems(u.expect ?? s.expect, checks, `${at}.expect`))
+    if (u.then !== undefined && !Array.isArray(u.then)) found.push(`${at}.then: must be a list of steps`)
+    else if (u.then) found.push(...stepProblems(u.then, `${at}.then`, Array.isArray(s.steps) ? s.steps : []))
+    if (u.reference !== undefined && !isScript(u.reference)) found.push(`${at}.reference: give a script that plays a good run under this preset`)
+    if (u.rubric !== undefined && (!Array.isArray(u.rubric) || u.rubric.some((q) => typeof q !== 'string'))) found.push(`${at}.rubric: must be a list of questions`)
+    if (u.bad !== undefined) found.push(...badProblems(u.bad, checks, `${at}.bad`))
+  }
+  return found
+}
+
+/** What is wrong with the stand-in presets a scenario brings. Their settings and rules are checked when the home loads them. */
+function presetProblems(s: Partial<Scenario>): string[] {
+  if (s.presets === undefined) return []
+  if (!isObject(s.presets)) return ['presets: must be an object, by preset name']
+  const found: string[] = []
+  for (const [name, value] of Object.entries(s.presets)) {
+    const at = `presets.${name}`
+    if (!PRESET_NAME.test(name)) found.push(`${at}: a preset's name is lower-case letters, digits and dashes`)
+    if (!isObject(value)) {
+      found.push(`${at}: must be an object with any of ${PRESET_KEYS.join(', ')}`)
+      continue
+    }
+    const p = value as ScenarioPreset
+    const stray = Object.keys(p).filter((key) => !PRESET_KEYS.includes(key))
+    if (stray.length) found.push(`${at}: does not know ${stray.map((k) => `"${k}"`).join(', ')}. It takes ${PRESET_KEYS.join(', ')}`)
+    if (p.extends !== undefined && (!Array.isArray(p.extends) || p.extends.some((n) => typeof n !== 'string'))) found.push(`${at}.extends: must be a list of preset names`)
+    for (const key of ['config', 'policy'] as const) if (p[key] !== undefined && !isObject(p[key])) found.push(`${at}.${key}: must be an object, shaped like ${key}.json`)
+    if (isObject(p.config) && 'presets' in p.config) found.push(`${at}.config: a preset cannot name presets. Use "extends"`)
+    if (p.files !== undefined && !isObject(p.files)) found.push(`${at}.files: must be an object of file texts, by path`)
+    else for (const [path, text] of Object.entries(p.files ?? {})) if (!PRESET_FILE.test(path) || path.split('/').includes('..') || typeof text !== 'string') found.push(`${at}.files: "${path}" must be prompts/<name>.md, SOUL.md, words.json or under skills/, with its text`)
+  }
+  return found
+}
+
 /** What is wrong with a scenario, one line each. Empty when it is fine. */
 export function scenarioProblems(value: unknown): string[] {
   const found: string[] = []
@@ -239,32 +394,15 @@ export function scenarioProblems(value: unknown): string[] {
   for (const key of ['title', 'what'] as const) if (typeof s[key] !== 'string' || !s[key]!.trim()) found.push(`${key}: say it in one plain sentence`)
   if (!Array.isArray(s.tags) || !s.tags.length || s.tags.some((t) => typeof t !== 'string')) found.push('tags: give at least one')
   if (!Array.isArray(s.steps) || !s.steps.length) found.push('steps: give at least one')
-  if (!Array.isArray(s.checks) || !s.checks.length) found.push('checks: give at least one')
-  else {
-    const labels = s.checks.map((c) => c?.label)
-    if (s.checks.some((c) => !c || typeof c.label !== 'string' || !c.label.trim() || typeof c.test !== 'function')) found.push('checks: each needs a label and a test (use the helpers in src/exam/checks.ts)')
-    const twice = labels.find((l, i) => labels.indexOf(l) !== i)
-    if (twice) found.push(`checks: two checks are both labelled "${twice}"`)
-  }
-  if (typeof s.reference !== 'function' && (!s.reference || typeof s.reference !== 'object')) found.push('reference: give a script that plays a good run')
+  found.push(...checkProblems(s.checks, 'checks'))
+  if (!isScript(s.reference)) found.push('reference: give a script that plays a good run')
   for (const path of Object.keys(s.files ?? {})) if (!SEED_ROOTS.some((root) => path.startsWith(root)) || path.split('/').includes('..')) found.push(`files: "${path}" must be under ${SEED_ROOTS.join(', ')}`)
   if (s.start !== undefined && !/^\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}$/.test(s.start)) found.push('start: write it as YYYY-MM-DD HH:MM')
-  const steps = Array.isArray(s.steps) ? s.steps : []
-  steps.forEach((step, i) => {
-    if (!step || typeof step !== 'object' || STEP_KINDS.filter((k) => k in step).length !== 1) found.push(`steps[${i}]: must be exactly one of ${STEP_KINDS.join(', ')}`)
-    else if ('change' in step && (!SEED_ROOTS.some((root) => step.change.startsWith(root)) || step.change.split('/').includes('..'))) found.push(`steps[${i}]: "${step.change}" must be under ${SEED_ROOTS.join(', ')}`)
-    else if ('source' in step && (!Array.isArray(step.items) || !step.items.length || step.items.some((item) => !item || typeof item.title !== 'string'))) found.push(`steps[${i}]: a source step needs items, each with a title`)
-    else if ('again' in step && !steps.slice(0, i).some((before) => before && typeof before === 'object' && ('hook' in before || 'source' in before))) found.push(`steps[${i}]: "again" needs a hook or source step before it to repeat`)
-  })
-  if (s.expect !== undefined && !EXPECTS.includes(s.expect)) found.push(`expect: must be one of ${EXPECTS.join(', ')}`)
-  // The scores ask of each act, ask and silent scenario whether the right call was made, so one check must say so.
-  else if (s.expect && s.expect !== 'mixed' && Array.isArray(s.checks) && !s.checks.some((c) => c?.decides)) found.push(`expect: "${s.expect}" needs at least one check marked with decision(), the one that says whether it ${s.expect === 'silent' ? 'stayed quiet' : s.expect === 'ask' ? 'asked' : 'acted'}`)
+  found.push(...stepProblems(Array.isArray(s.steps) ? s.steps : [], 'steps'))
+  found.push(...expectProblems(s.expect, s.checks, 'expect'))
   if (s.known !== undefined && (typeof s.known !== 'string' || !s.known.trim())) found.push('known: say in one line which bug makes it fail')
-  if (s.bad !== undefined) {
-    const labels = new Set([...STANDING_LABELS, ...(Array.isArray(s.checks) ? s.checks.map((c) => c?.label) : [])])
-    if (!s.bad || (typeof s.bad.script !== 'function' && typeof s.bad.script !== 'object') || !Array.isArray(s.bad.fails) || !s.bad.fails.length) found.push('bad: give a script and the labels of the checks it must fail')
-    else for (const label of s.bad.fails) if (!labels.has(label)) found.push(`bad.fails: there is no check labelled "${label}"`)
-  }
+  if (s.bad !== undefined) found.push(...badProblems(s.bad, s.checks, 'bad'))
+  found.push(...underProblems(s), ...presetProblems(s))
   return found
 }
 

@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { checkConfig, defaultConfig, jsonSchemas, layered, loadConfig, type Config } from '../config.ts'
 import { writeAtomic, type Paths } from '../home.ts'
+import { layersOf, resolvePresets } from '../layers.ts'
 import { channelKindNames, settingsPartsList } from '../registry.ts'
 import { near } from './args.ts'
 import { fail, reword } from './io.ts'
@@ -107,7 +108,7 @@ export function unsetAt(target: Obj, parts: string[]): boolean {
 
 // --- the layers -----------------------------------------------------------------------------------
 
-export type LayerName = 'default' | 'config.json' | 'config.local.json' | 'environment'
+export type LayerName = 'default' | `preset ${string}` | 'config.json' | 'config.local.json' | 'environment'
 export type Layer = { name: LayerName; value: Obj | undefined }
 
 export const localConfig = (paths: Paths) => join(paths.root, 'config.local.json')
@@ -133,8 +134,13 @@ const withPartDefaults = (config: Config): Config => ({
 export const fullDefaults = () => withPartDefaults(defaultConfig())
 /** Every setting as it is in force. Throws ConfigError when a file does not pass its check. */
 export const inForce = (paths: Paths) => withPartDefaults(loadConfig(paths))
+/** Every setting as it would be in force with this as the content of config.json. Nothing is written or remembered. */
+export const inForceWith = (paths: Paths, content: Obj) => withPartDefaults(loadConfig({ ...paths }, { config: clone(content) }))
 
-/** The layers, lowest first: later ones win. */
+/** The presets a list of names stands for, lowest first, with what they extend. Ones that cannot be used are left out. */
+export const presetLayers = (paths: Paths, names: string[]) => resolvePresets(paths.root, names).stack
+
+/** The layers, lowest first: later ones win. The home's presets lie between the defaults and config.json. */
 export function readLayers(paths: Paths): Layer[] {
   let env: Obj | undefined
   try {
@@ -145,13 +151,14 @@ export function readLayers(paths: Paths): Layer[] {
   }
   return [
     { name: 'default', value: fullDefaults() as unknown as Obj },
+    ...layersOf(paths.root).under.map((preset): Layer => ({ name: `preset ${preset.name}`, value: preset.config })),
     { name: 'config.json', value: readObject(paths.config) },
     { name: 'config.local.json', value: readObject(localConfig(paths)) },
     { name: 'environment', value: env },
   ]
 }
 
-export const layerLabel = (name: LayerName) => (name === 'default' ? 'the default' : name === 'environment' ? 'the environment (ASSISTANT_CONFIG)' : name)
+export const layerLabel = (name: LayerName) => (name === 'default' ? 'the default' : name === 'environment' ? 'the environment (ASSISTANT_CONFIG)' : name.startsWith('preset ') ? `the preset "${name.slice(7)}"` : name)
 
 /** The layers that say something at this path, the winning one first. */
 export function sourcesOf(layers: Layer[], parts: string[]): LayerName[] {
@@ -174,14 +181,22 @@ export function changeConfig(paths: Paths, change: (file: Obj) => void, options:
 
 /**
  * What would be wrong if this became the content of config.json (or config.local.json).
- * The two files are checked together, because one may name a profile the other defines.
+ * It is checked the way it will be loaded: over the presets it names, together with the other
+ * file (one may name a profile the other defines), and with a look on disk, so a preset that
+ * is not installed or a routine whose prompt file is missing is refused before it is written.
  */
 export function checkFile(paths: Paths, content: unknown, local = false): string[] {
   if (!isObject(content)) return ['must be a JSON object']
-  const other = readObject(local ? paths.config : localConfig(paths))
-  const below = clone(local ? (other ?? {}) : content)
-  const above = local ? content : other
-  return checkConfig(above ? layered(below as Config, clone(above)) : below)
+  if (!local) return checkConfig(content, paths)
+  // The loader can stand a draft in for config.json only. For config.local.json the same layers are laid by hand.
+  const below = readObject(paths.config) ?? {}
+  const names = 'presets' in content ? content.presets : (below.presets ?? [])
+  if (!Array.isArray(names) || names.some((n) => typeof n !== 'string')) return ['presets: must be a list of preset names']
+  const found = resolvePresets(paths.root, names as string[])
+  if (found.problems.length) return found.problems.map((p) => `presets: ${p}`)
+  let config = {} as Config
+  for (const layer of [...found.stack.map((p) => p.config), below, content]) config = layered(config, clone(layer))
+  return checkConfig(config)
 }
 
 // --- the schema, as a list of settings ------------------------------------------------------------

@@ -14,7 +14,8 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { DAY, fromZoned, HOUR, MINUTE } from '../src/clock.ts'
 import { checkConfig } from '../src/config.ts'
-import { checking, checkSource, listSources, pauseSource, setSourceFetch, setSourceRunner, settleSources, spawnRunner, type Fetch, type Runner } from '../src/parts/sources.ts'
+import { checking, checkSource, listSources, pauseSource, registerSourceKind, setSourceFetch, setSourceRunner, settleSources, spawnRunner, type Fetch, type Runner } from '../src/parts/sources.ts'
+import { commandFor, use } from '../src/registry.ts'
 import { startServer } from '../src/server.ts'
 import { parseFeed } from '../src/sources/feed.ts'
 import { mcpCallTool } from '../src/sources/mcp.ts'
@@ -955,4 +956,52 @@ test('"node main.ts sources" lists the sources and tries a check without startin
   assert.match(checked, /notes: 1 item new\. This was a test check, so nothing was saved\. It would be the first check, which only records what is there and wakes nobody\.\n1\. notes\.txt changed\n[\s\S]*remember the milk/)
   await assert.rejects(run('check', 'broken'), (e: { code: number; stdout: string }) => e.code === 1 && /the check failed\. Its settings need fixing: it needs a url\./.test(e.stdout))
   await assert.rejects(run('check', 'nope'), (e: { code: number; stderr: string }) => e.code === 1 && /There is no source called "nope"\. Known: notes, broken\./.test(e.stderr))
+})
+
+// --- what the owner can change ---
+
+test('how many items a source keeps, lists by title and keeps of each text are settings, and extensions get registerKind by name', async () => {
+  assert.equal(use('sources.registerKind'), registerSourceKind)
+  let found: { id: string; title: string; text: string }[] = []
+  // A kind hands over only what is new since its last check.
+  use<typeof registerSourceKind>('sources.registerKind')!('batch', {
+    check: () => {
+      const out = found
+      found = []
+      return out
+    },
+  })
+  const night = fromZoned({ y: 2026, mo: 12, d: 15, h: 2, mi: 0 }, TZ)
+  const w = world(() => 'ok', { at: night, config: settings({ b: { kind: 'batch', everyMinutes: 60, maxItems: 1 } }, { settings: { sources: { keepItems: 4, listedByTitle: 2, itemChars: 250 } } }) })
+  await round(w) // the first check learns what is there
+  const batch = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ id: `i${from + i}`, title: `Item ${from + i}`, text: 'x'.repeat(1000) }))
+  found = batch(1, 3)
+  w.clock.advance(HOUR)
+  await round(w)
+  found = batch(4, 3)
+  w.clock.advance(HOUR)
+  await round(w)
+  // Six found in quiet hours, four kept: the two oldest were dropped.
+  assert.deepEqual([line(w, 'b').pending, line(w, 'b').held], [4, 'quiet hours'])
+  w.clock.set(fromZoned({ y: 2026, mo: 12, d: 15, h: 8, mi: 1 }, TZ))
+  await round(w)
+  const prompt = wakes(w)[0]!
+  // One in full (maxItems), cut at itemChars; two by title (listedByTitle); the rest counted.
+  assert.match(prompt, /<item n="1">\nTitle: Item 3\n\nx{250}… \(cut\)\n<\/item>/)
+  assert.match(prompt, /2 more, by title only:\n- Item 4\n- Item 5\n\n3 more are not shown\./)
+  assert.doesNotMatch(prompt, /Item 6|<item n="2">/)
+  // A wrong value is said, not used.
+  assert.match(checkConfig({ settings: { sources: { keepItems: 0 } } }).join('\n'), /settings\.sources\.keepItems/)
+})
+
+test('a source turn sees how the owner answered earlier ideas, and /sources speaks the words in force', async (t) => {
+  fakeFetch(t, () => page(rss([{ title: 'First', guid: 'a' }])))
+  const w = world(() => 'ok', { config: settings({ blog: { kind: 'feed', url: 'https://example.com/feed.xml', everyMinutes: 10, wakeOnFirst: true } }) })
+  mkdirSync(join(w.paths.state, 'taste'), { recursive: true })
+  writeFileSync(join(w.paths.state, 'taste', 'pitches.jsonl'), JSON.stringify({ kind: 'verdict', title: 'Summarise every post', verdict: 'no' }) + '\n')
+  await round(w)
+  assert.match(wakes(w)[0]!, /How Sam answered your earlier ideas, newest last:\n- "Summarise every post": no/)
+  writeFileSync(join(w.paths.root, 'words.json'), JSON.stringify({ 'sources.now-paused': '{{name}} rust nu.', 'sources.none': 'Geen bronnen.' }))
+  assert.equal(await commandFor('sources')!.run(w.assistant, 'pause blog', 'dashboard'), 'blog rust nu.')
+  assert.equal(await commandFor('sources')!.run(w.assistant, 'nonsense x', 'dashboard'), 'Say /sources, /sources check <name>, /sources run <name>, /sources pause <name> or /sources resume <name>.')
 })

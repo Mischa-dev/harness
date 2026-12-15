@@ -14,6 +14,13 @@
 import type { Assistant } from './assistant.ts'
 import { DAY, localDay } from './clock.ts'
 import type { EventRow } from './store.ts'
+import { registerWords } from './words.ts'
+
+registerWords('limits', {
+  'stopped-ceiling': { text: 'I have stopped for today, because {{why}}. What was waiting runs tomorrow, and your messages are not answered until then. To carry on sooner, raise limits.dailyTurns in the settings.', note: '{{why}} is a reason such as "today\'s ceiling of 500 turns is reached".' },
+  'stopped-unasked': 'I have stopped starting work you did not ask for, because {{why}}. Schedules and tasks wait until the limit lifts, and outside events and routines are skipped. Your own messages are answered as usual.',
+  'welcome-back': 'While you were away I paused the routines, because nobody had written for {{days}} days. Schedules you set still ran. Send /resume to start the routines again.',
+})
 
 const today = (a: Assistant) => localDay(a.clock.now(), a.config.timezone)
 const count = (a: Assistant, key: string) => +(a.store.kv(key) ?? 0)
@@ -109,10 +116,7 @@ export function firstTimeToday(a: Assistant, why: string): boolean {
 /** Tell the owner that a limit is stopping work: once a day per limit, not once per event, and by the ordinary rules for unprompted messages. */
 export function tellOnce(a: Assistant, stop: { why: string; limit: 'unasked' | 'ceiling' }) {
   if (!firstTimeToday(a, stop.why)) return
-  const text =
-    stop.limit === 'ceiling'
-      ? `I have stopped for today, because ${stop.why}. What was waiting runs tomorrow, and your messages are not answered until then. To carry on sooner, raise limits.dailyTurns in the settings.`
-      : `I have stopped starting work you did not ask for, because ${stop.why}. Schedules and tasks wait until the limit lifts, and outside events and routines are skipped. Your own messages are answered as usual.`
+  const text = a.say(stop.limit === 'ceiling' ? 'limits.stopped-ceiling' : 'limits.stopped-unasked', { why: stop.why })
   a.deliver(text, 'normal', null, 'background')
 }
 
@@ -144,7 +148,7 @@ export function welcomeBack(a: Assistant): string | undefined {
   const { store } = a
   if (!away(a) || store.kv('away:told')) return undefined
   store.setKv('away:told', '1')
-  return `While you were away I paused the routines, because nobody had written for ${a.config.limits.pauseAfterAbsentDays} days. Schedules you set still ran. Send /resume to start the routines again.`
+  return a.say('limits.welcome-back', { days: a.config.limits.pauseAfterAbsentDays })
 }
 
 /** End the pause. True when there was one. */

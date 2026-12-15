@@ -2,6 +2,34 @@
 
 Newest first. Each version is one round of work. Nothing here has run with a real model yet: see "Where it stands" in [README.md](README.md).
 
+## 0.4.0
+
+This round made every part of it something you can change, so that one assistant can be a very different one for each person: chosen as a whole character, stacked with small changes, switched for a while, and told how to talk. [docs/personalising.md](docs/personalising.md) goes through it as one idea.
+
+**A different assistant per person**
+
+- **Presets.** A preset is a folder of settings, rules, prompt files, a character (`SOUL.md`), reworded sentences and skills that reshapes the assistant in one step. Twelve ship with it: the whole characters `quiet`, `chief-of-staff`, `autopilot`, `builder`, `researcher`, `coach`, `family` and `locked-down`, and the small ones `short-answers`, `thorough-answers`, `everyday-modes` and `lang-es` (Spanish, the worked example of a language). Name several and each lies over the one before; what you set yourself lies over all of them, and a preset's rules are added to yours, never put in their place. Your own go in the home's `presets/` folder. `assistant preset` lists, shows, uses, adds, removes, checks, makes and saves them, and `assistant preset diff` says how this home differs from a fresh one and where each difference comes from. See [docs/presets.md](docs/presets.md).
+- **Modes.** A way of behaving switched on for a while (`focus`, `holiday`, `night`, or your own under `modes`), by you or by the clock. While it is on, its settings and presets lie over your own; it is kept across a restart. `/mode focus 2h` in chat, `assistant mode focus 2h` in a terminal. See [docs/modes.md](docs/modes.md).
+- **Style.** How it writes to you, as settings: the language, the length, the tone, formatting, emoji, how much it explains, and words of your own; a channel or a lane can have its own. What each choice means is a block in `prompts/style.md`. See [docs/style.md](docs/style.md).
+- **Words.** Every sentence its own code says (card titles, buttons, notices, the answers to chat commands) has a key and can be reworded in the home's `words.json` or a preset's. `assistant words` lists, sets, resets, checks, exports and imports them. See [docs/words.md](docs/words.md).
+- **Proposals.** It can propose changes to its own settings and words, from what you keep correcting, as a card with the change before and after and the reason. Nothing changes until you say yes, and every change is kept in a log and can be undone. `/tune` in chat asks a few questions and ends in changes you can apply; `/changes` shows what changed and by whom. See [docs/tuning.md](docs/tuning.md).
+- **A different character for each person in a household.** `assistant household add <name> --preset <names>` gives each person's assistant its own presets, and `household list` shows them.
+- **More behaviour is a setting.** A digest of everything it tells you unasked at set times (`notify.digest.at`), which kinds of message each channel gets (`channels.<name>.gets`), lanes as ways of working with their own tools, prompt sections, initiative, system prompt and time limit, what an initiative level may not even be offered (`initiativeLevels`), when an unanswered idea is withdrawn, how much of the recent conversation a new one is shown, and many limits that were numbers in the code. The parts did the same: [docs/map.md](docs/map.md) names each place, and [docs/configuration.md](docs/configuration.md) lists every setting.
+
+**Setting it up and finding your way**
+
+- `setup` first asks what kind of assistant you want, listing the installed presets with a line each, and says what the one you chose changes. `--preset` answers it without the question, on `setup`, `init` and `household add`. A preset that is not installed is refused with the list of the ones that are, and the choice is checked with the real settings check before anything is written.
+- `doctor` names a preset that is missing or broken, a mode whose presets are, a preset of yours that stands in for a built-in one, lines in `words.json` that will not be used, and prompt files in the home that hide a preset's, each with one next step.
+- `status` shows the presets in use and the modes that are on. `prompt` says for every prompt file whether it comes from the home, a preset or the built-in ones. `config get` names the preset a value comes from.
+- `mode` lists the modes, switches one on for a while or off, and `mode off` ends them all.
+- The dashboard has a new view, **Make it yours**, with a tab each for the character, modes, how it talks, words, proposals and everything that differs from a fresh assistant. The modes that are on are shown in the top bar of every view. See [docs/dashboard.md](docs/dashboard.md).
+- The exam can run as a character (`exam run --preset quiet`), side by side for several presets, and scenarios can expect different behaviour per preset. See [docs/exam.md](docs/exam.md).
+
+**Pages**
+
+- New: [making it yours](docs/personalising.md), with the table of what wins over what, and pages for [presets](docs/presets.md), [modes](docs/modes.md), [style](docs/style.md), [words](docs/words.md) and [proposals](docs/tuning.md).
+- [map.md](docs/map.md) has rows for every new thing to change, and its generated half lists the built-in presets and the services parts offer each other. [extending.md](docs/extending.md) shows how an extension registers sentences, ships a preset, offers and uses services, and adds a signal for proposals.
+
 ## 0.3.0
 
 This round made it something a new person can set up and understand, and added the parts that let it work ahead of you.

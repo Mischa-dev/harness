@@ -1,27 +1,34 @@
 // A form drawn from a JSON schema: every setting with its description, the right control for
 // its type, whether it differs from the default, and any problem the server's check found,
-// beside the field it is about.
+// beside the field it is about. A choice whose options carry a description says under the
+// buttons what the picked one does.
 //
 // It edits `file` in place (the settings file: only what differs from the defaults) and calls
 // onchange after every edit. The schema decides everything, so a part that registers its own
 // settings shows up here with no change to this code. A new control type is a new case in
 // control() and a new kind in schema.js.
+//
+// The same form draws one group by itself (the "How it talks" tab does this with
+// settings.style): pass that group's schema, its part of the file and of the defaults, and
+// `prefix` (where the group sits, so keys and links still say the whole path). `plain` leaves
+// out the "General" box around the top-level settings. `explainChoice(path, option, schema)` gives a
+// line for an option when the schema has none;
+// `schema` is that choice's own schema, description and all.
 
 import { button, h, icon } from './dom.js'
 import * as S from './schema.js'
 import { tip } from './ui.js'
 import { explain } from './words.js'
 
-/** "unaskedTurnsPerDay" reads as "Unasked turns per day". Names people chose themselves (entries) are left alone. */
-export const humanise = (key) => {
-  const words = String(key).replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ')
-  return words === key && /[^a-z]/.test(key) ? key : words.charAt(0).toUpperCase() + words.slice(1).toLowerCase()
-}
+const { humanise } = S
+export { humanise }
 
 let serial = 0
 
-export function settingsForm({ schema, file, defaults, effective, saved, onchange, what = 'settings file' }) {
-  const root = h('div', { class: 'sform' })
+export function settingsForm({ schema, file, defaults, effective, saved, onchange, what = 'settings file', prefix = [], plain = false, explainChoice }) {
+  const root = h('div', { class: plain ? 'sform sform-plain' : 'sform' })
+  /** The whole path of a setting, as text: the place this form sits at, then the path inside it. */
+  const whole = (path) => [...prefix, ...path].join('.')
   let query = ''
   let byPath = new Map()
   /** Every drawn field by its dotted path, so marks and problems are updated in place while someone types. */
@@ -73,19 +80,31 @@ export function settingsForm({ schema, file, defaults, effective, saved, onchang
 
   function choice(path, sub, value, label) {
     const options = S.choices(sub)
-    if (options.length > 4) {
+    // What the picked option does, in a line under the control: from the schema, or from whoever drew the form.
+    const notes = S.choiceNotes(sub)
+    const noteOf = (option) => (option === undefined ? '' : (notes[String(option)] ?? explainChoice?.(path, option, sub) ?? ''))
+    const note = h('p', { class: 'choice-note', 'aria-live': 'polite', hidden: !noteOf(value) }, noteOf(value))
+    const picked = (option) => {
+      note.textContent = noteOf(option)
+      note.hidden = !note.textContent
+      commit(path, option)
+    }
+    const explained = options.some((o) => noteOf(o))
+    const wrap = (control) => (explained ? h('div', { class: 'control-stack' }, control, note) : control)
+    // A few short options are buttons, one tap each; many or long ones are a list to pick from.
+    if (options.length > 6 || options.map(String).join('').length > 40) {
       const select = h('select', { class: 'input', 'aria-label': label }, value === undefined && h('option', { value: '' }, 'Not set'), options.map((o) => h('option', { value: String(o), selected: o === value }, String(o))))
-      select.addEventListener('change', () => commit(path, options.find((o) => String(o) === select.value)))
-      return select
+      select.addEventListener('change', () => picked(options.find((o) => String(o) === select.value)))
+      return wrap(select)
     }
     const group = h('div', { class: 'seg', role: 'group', 'aria-label': label })
     for (const option of options) {
-      group.append(h('button', { type: 'button', class: 'seg-item', 'aria-pressed': String(option === value), onclick: (e) => {
+      group.append(h('button', { type: 'button', class: 'seg-item', 'aria-pressed': String(option === value), title: noteOf(option) || undefined, onclick: (e) => {
         for (const other of group.children) other.setAttribute('aria-pressed', String(other === e.currentTarget))
-        commit(path, option)
+        picked(option)
       } }, String(option)))
     }
-    return group
+    return wrap(group)
   }
 
   function list(path, value, label) {
@@ -180,8 +199,8 @@ export function settingsForm({ schema, file, defaults, effective, saved, onchang
     const problems = h('ul', { class: 'field-problems', hidden: true })
     const el = h(
       'div',
-      { class: 'field', data: { path: path.join('.') } },
-      h('div', { class: 'field-label' }, h(labelled ? 'label' : 'span', { class: 'field-name', for: labelled ? id : undefined }, label), h('code', { class: 'field-key' }, path.join('.')), (sub.description || explain(key)) && h('p', { class: 'field-desc' }, sub.description || explain(key))),
+      { class: 'field', data: { path: whole(path) } },
+      h('div', { class: 'field-label' }, h(labelled ? 'label' : 'span', { class: 'field-name', for: labelled ? id : undefined }, label), h('code', { class: 'field-key' }, whole(path)), (sub.description || explain(key)) && h('p', { class: 'field-desc' }, sub.description || explain(key))),
       h('div', { class: 'field-control' }, control(path, sub, valueAt(path), id, optional, label), mark, problems),
     )
     drawn.set(path.join('.'), { path, el, mark, problems })
@@ -198,7 +217,7 @@ export function settingsForm({ schema, file, defaults, effective, saved, onchang
       const overridden = inForce !== undefined && !S.equal(inForce, valueAt(path))
       mark.replaceChildren()
       if (changed) mark.append(h('span', { class: 'changed-dot', 'aria-hidden': 'true' }), h('span', {}, standard === undefined ? `Set in the ${what}.` : `Changed. Default: ${S.brief(standard)}.`), h('button', { type: 'button', class: 'link', onclick: () => reset(path) }, standard === undefined ? 'Remove' : 'Reset'))
-      if (overridden) mark.append(h('span', { class: 'override', title: 'Another layer decides this value: config.local.json, ASSISTANT_CONFIG, a deployment, or a default the assistant fills in.' }, `In force: ${S.brief(inForce)}`))
+      if (overridden) mark.append(h('span', { class: 'override', title: 'Another layer decides this value: a preset, a mode that is on, config.local.json, ASSISTANT_CONFIG, or a default the assistant fills in. "Make it yours" shows which.' }, `In force: ${S.brief(inForce)}`))
       const found = (byPath.get(path.join('.')) ?? []).map((message) => h('li', {}, message))
       problems.replaceChildren(...found)
       problems.hidden = !found.length
@@ -283,7 +302,7 @@ export function settingsForm({ schema, file, defaults, effective, saved, onchang
         )
         const body = S.kindOf(item) === 'object' ? children(at, item, here) : [field(at, item, false, 'Value')]
         // The entry carries its path, so a link from elsewhere (a routine, a hook) can land on it.
-        return h('div', { class: 'entry', data: { group: at.join('.') } }, head, h('div', { class: 'entry-body' }, body))
+        return h('div', { class: 'entry', data: { group: whole(at) } }, head, h('div', { class: 'entry-body' }, body))
       })
     const input = h('input', { class: 'input', type: 'text', placeholder: 'Name of a new entry', 'aria-label': `Name of a new entry in ${path.join('.')}`, spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off' })
     const add = () => {
@@ -308,8 +327,8 @@ export function settingsForm({ schema, file, defaults, effective, saved, onchang
     const nested = path.length > 1
     return h(
       'details',
-      { class: nested ? 'group group-nested' : 'group', open: true, data: { group: path.join('.') } },
-      h('summary', { class: 'group-head' }, h('span', { class: 'group-caret' }, icon('right', 15)), h('span', { class: 'group-title' }, humanise(path.at(-1))), h('code', { class: 'field-key' }, path.join('.')), h('span', { class: 'tag tag-accent', hidden: true, data: { changed: path.join('\u0000') } }, 'changed'), h('span', { class: 'tag tag-warn', hidden: true, data: { count: path.join('\u0000') } })),
+      { class: nested ? 'group group-nested' : 'group', open: true, data: { group: whole(path) } },
+      h('summary', { class: 'group-head' }, h('span', { class: 'group-caret' }, icon('right', 15)), h('span', { class: 'group-title' }, humanise(path.at(-1))), h('code', { class: 'field-key' }, whole(path)), h('span', { class: 'tag tag-accent', hidden: true, data: { changed: path.join('\u0000') } }, 'changed'), h('span', { class: 'tag tag-warn', hidden: true, data: { count: path.join('\u0000') } })),
       sub.description && h('p', { class: 'group-desc' }, sub.description),
       h('div', { class: 'group-body' }, body),
     )
@@ -328,7 +347,7 @@ export function settingsForm({ schema, file, defaults, effective, saved, onchang
       if (kind === 'object' || kind === 'record') groups.push(node([key], sub, !required.has(key), false))
       else scalars.push(field([key], sub, !required.has(key)))
     }
-    const general = scalars.length ? h('details', { class: 'group', open: true, data: { group: '' } }, h('summary', { class: 'group-head' }, h('span', { class: 'group-caret' }, icon('right', 15)), h('span', { class: 'group-title' }, 'General')), h('div', { class: 'group-body' }, scalars)) : null
+    const general = !scalars.length ? null : plain ? h('div', { class: 'group group-plain' }, h('div', { class: 'group-body' }, scalars)) : h('details', { class: 'group', open: true, data: { group: '' } }, h('summary', { class: 'group-head' }, h('span', { class: 'group-caret' }, icon('right', 15)), h('span', { class: 'group-title' }, 'General')), h('div', { class: 'group-body' }, scalars))
     root.replaceChildren(...[general, ...groups].filter(Boolean))
     if (!root.children.length) root.append(h('div', { class: 'empty' }, h('p', { class: 'empty-title' }, 'No setting matches.'), h('p', { class: 'empty-hint' }, 'Search looks at names and descriptions. Try a shorter word.')))
     if (!query) for (const d of root.querySelectorAll('details.group')) if (closed.has(d.dataset.group)) d.open = false

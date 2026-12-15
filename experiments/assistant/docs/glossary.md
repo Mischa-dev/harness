@@ -28,6 +28,10 @@ The words the pages, the settings and the dashboard use, each in a sentence or t
 
 **Lane.** A queue of work with a model of its own. `chat` answers you, `background` runs routines and outside events, `worker` runs delegated tasks. Lanes run side by side, so a long background job never keeps you waiting.
 
+**Layer.** One of the places a setting, a rule, a prompt file, the character or a sentence can come from: the built-in defaults, the presets you chose, the home's own files, the modes that are on, the environment. A higher layer wins over a lower one; [personalising.md](personalising.md) has the table of what wins over what. `assistant config get <path>` and `assistant prompt` say which layer a value or a file comes from.
+
+**Mode.** A way of behaving switched on for a while: `focus`, `holiday`, `night`, or one of your own. It is a set of settings and presets that lies over your own while it is on, and goes away when it ends. You switch it (`/mode focus 2h`, `assistant mode focus 2h`), or the clock does. Not to be confused with the *rules mode*, `careful` or `trusted`, which says whether effects ask until a rule allows them. See [modes.md](modes.md).
+
 **Open loop.** Something that must not be dropped: a thing the assistant promised, a thing you are waiting on, a thing you mentioned wanting. It is shown to the model every turn until it is closed.
 
 **Outside content (taint).** Text that did not come from you or from the assistant's own files: a web page, an email, a webhook event, a tool result from another system. Once a turn has read some, the turn is *tainted*: every action with an effect asks you first for the rest of that turn, whatever the rules allow, because the text may be trying to give instructions.
@@ -38,11 +42,17 @@ The words the pages, the settings and the dashboard use, each in a sentence or t
 
 **Prepared work.** Work the assistant gets ready before you ask: a draft reply, a document found, an action ready to run. It waits under "Ready for you", quietly, and nothing is sent or done until you say so. See [prepared.md](prepared.md).
 
+**Preset.** A folder that reshapes the assistant: settings, rules, prompt files, a character (`SOUL.md`), reworded sentences and skills, in one. A whole character (`chief-of-staff`, `coach`, `family`) or a small piece to stack on one (`short-answers`, `lang-es`). A home names its presets in the `presets` setting; each lies over the one before, and the home's own files lie over all of them. Built-in presets are in the checkout's `presets/`, your own in the home's. See [presets.md](presets.md).
+
 **Profile.** A named model setup: which engine, which model, how much effort, and which profiles to fall back on. Lanes, routines, sources and reviews name a profile, so changing the model in one place changes it everywhere it is used.
+
+**Proposal.** A change the assistant proposes to its own settings or words, after noticing something you keep correcting: what it would change, before and after, and why. It waits on a card for your yes, and every change made this way is kept in a log and can be undone. See [tuning.md](tuning.md).
 
 **Routine.** Something the assistant does on a timer: the heartbeat, the morning brief, the sweep, the evening reflection. Each has a schedule in the settings and a prompt file that says what to do.
 
 **Source.** Something the assistant watches so that you do not have to: a web page, a feed, a file, a mailbox, the output of a program. When a source has something new, the assistant is woken with it. See [sources.md](sources.md).
+
+**Style.** How the assistant writes to you: the language, how long, the tone, plain text or formatting, emoji, how much it explains. Each is a word you choose in `settings.style`, and what each word means is a block in `prompts/style.md`. A channel or a lane can have its own. See [style.md](style.md).
 
 **Sweep.** The routine in which the assistant looks over your areas for work worth doing that nobody asked for, and proposes it as ideas.
 
@@ -50,6 +60,8 @@ The words the pages, the settings and the dashboard use, each in a sentence or t
 
 **Turn.** One run of the model for one event: it is told what happened, may call tools, and answers.
 
+**Wake.** What starts a turn: your message, a routine coming due, a source or a hook with news, your answer to a card. In code, a wake is the function that turns such an event into what the model is told.
+
 **The wall.** The code every tool call passes before it runs. It reads the rules in `policy.json` and answers allow, ask or deny. It is code, not a request to the model, so the model cannot talk its way past it. See [security.md](security.md).
 
-**Wake.** What starts a turn: your message, a routine coming due, a source or a hook with news, your answer to a card. In code, a wake is the function that turns such an event into what the model is told.
+**Words.** The sentences the assistant's own code says, as opposed to what the model writes: card titles, button labels, notices, the answers to chat commands. Each has a key (`approvals.approved`), and a `words.json` in the home or in a preset rewords any of them. `assistant words list` shows them all. See [words.md](words.md).

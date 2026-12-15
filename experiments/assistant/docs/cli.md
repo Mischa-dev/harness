@@ -29,7 +29,7 @@ Keys for models and channels are read from `private/env` in the home before ever
 
 ### setup
 
-A short conversation that makes the home folder and writes the settings most people change: the name, your timezone, the model, Telegram, quiet hours, how much it does unasked, and what it may spend. Press Enter to keep what is shown in brackets.
+A short conversation that makes the home folder and writes the settings most people change: what kind of assistant you want, the name, your timezone, the model, Telegram, quiet hours, how much it does unasked, and what it may spend. Press Enter to keep what is shown in brackets.
 
 ```sh
 assistant setup
@@ -45,6 +45,16 @@ assistant setup --yes --telegram-token-env TELEGRAM_BOT_TOKEN --telegram-chat 12
 assistant setup --yes --quiet-hours 22:30-07:30 --initiative 3 --daily-cost 5 --monthly-cost 60
 assistant setup --yes --quiet-hours none
 ```
+
+The first question is what kind of assistant you want. It lists the presets that are installed (the built-in ones and any in the home's `presets/` folder), each with its line, and "the plain one", which is no preset. Answer with numbers or names; several, with commas, are stacked, each over the one before. A preset whose own files are broken is not offered (`doctor` says what is wrong with it). Without the question:
+
+```sh
+assistant setup --preset chief-of-staff
+assistant setup --yes --preset coach --preset short-answers     # the same as --preset coach,short-answers
+assistant setup --yes --preset none                             # back to the plain one
+```
+
+The choice is written as `presets` in `config.json`, and replaces the list that was there. Before anything is written it is checked the way the settings will load, so a name that is not installed is refused with the list of the ones that are, and a preset that would break the settings with what you already have is refused with the reason. Setup then says in two lines per preset what it is and what it changes (settings, rules, prompt files, a character, reworded sentences, skills, modes). The later questions show the values as they are with the presets you chose, and an answer that differs from what the presets say is kept in `config.json` even when it is the plain default: `--preset autopilot --initiative 2` keeps the 2. [personalising.md](personalising.md) explains presets as part of the whole.
 
 It is safe to run again. On a home that exists it shows the current values and changes only what you answer. A value that goes back to its default is taken out of `config.json`, so the file keeps naming only what differs.
 
@@ -73,10 +83,11 @@ assistant keys path
 ```sh
 assistant init                             # make the home with defaults and ask nothing
 assistant init --name Nyx --owner Mischa
+assistant init --preset chief-of-staff,short-answers
 assistant init --home ~/work-assistant
 ```
 
-`setup` does the same and more. `init` is for scripts and for people who would rather edit `config.json` themselves.
+`setup` does the same and more. `init` is for scripts and for people who would rather edit `config.json` themselves. `--preset` is checked as in `setup`: an unknown name is refused and nothing is made. `init` never changes a home that exists, so on one it leaves the presets alone and prints the `setup` line that changes them.
 
 ### doctor
 
@@ -90,6 +101,8 @@ Checks the setup and calls no model. Every line starts with `ok`, `warning` or `
 ```
 ok      Node 22.19.0
 ok      Settings: Nyx for Sam, timezone Europe/Amsterdam, initiative 2
+ok      Presets: chief-of-staff, then everyday-modes. Your own settings, prompts and rules lie over them.
+ok      Modes: focus, holiday, night. Switch one on for a while: assistant mode focus 2h
 ok      Rules: "careful" mode, 0 allowed, 12 always ask, 0 refused
 problem Profile "main" (used by the chat lane, the background lane and the worker lane): openai/gpt-5 cannot be used yet, because there is no login or API key for openai.
 ok      Extensions: none in /home/sam/.assistant/extensions
@@ -101,7 +114,15 @@ Next: Sign Pi in with your ChatGPT/Codex login (run "npx pi" in the checkout, ty
 
 A warning means it runs, but probably not the way you want: no model is chosen (so Pi picks one), or a profile nothing uses is broken. A problem means something will not work, and the command ends with exit code 1. The last line is the single most useful next step.
 
-What it looks at: the Node version, the settings and the rules, every model profile (does the engine exist, does it know the model, is there a login or key for it), keys the settings name that are not stored, channels, prompt files you changed, and your extensions. Each extension is loaded with a stand-in registry, so nothing is registered or started: the line says what the file adds, or the error with the file and line. For each tool an extension adds it says what the rules do with it and the line that changes that.
+What it looks at: the Node version, the presets and modes, the settings and the rules, every model profile (does the engine exist, does it know the model, is there a login or key for it), keys the settings name that are not stored, channels, prompt files you changed, the sentences in `words.json`, and your extensions.
+
+The presets and modes are looked at first, because a missing one stops the settings from loading at all. Each of these has its own line and one next step:
+
+- A preset named in the settings that is not installed, or whose `preset.json` is broken (or extends one that is): a problem, with the `config set presets` line that takes it out.
+- A mode whose presets are missing or broken: a problem, with the line that gives the mode presets that exist. Every mode is checked, on or not.
+- A preset in the home with the name of a built-in one: a note that yours is used in its place. That is how you change a built-in preset, so it is not a fault.
+- A line in `words.json` (the home's or a preset's) that will not be used: a key that names no sentence, a `{{value}}` dropped or made up, a file that cannot be read.
+- A prompt file in the home's `prompts/` that hides a preset's or the built-in one: a note listing them, and the file to remove to use the preset's again. Each extension is loaded with a stand-in registry, so nothing is registered or started: the line says what the file adds, or the error with the file and line. For each tool an extension adds it says what the rules do with it and the line that changes that.
 
 ### models
 
@@ -192,6 +213,18 @@ Approvals, questions and ideas are each numbered on their own, so the word you u
 
 A part of the assistant (prepared work, a handoff to another person) can put up cards of its own, each with its own buttons. `cards` shows such a card with its part and id in brackets and its buttons after "You can:", and `cards press <part> <id> <action> [note]` presses one. The action is the button's id, which the hint line under the card names.
 
+### mode
+
+```sh
+assistant mode                 # the modes, what each changes, which are on and until when
+assistant mode focus 2h        # on for two hours (90m, 2h, 1d)
+assistant mode night           # on until you switch it off, or its schedule ends it
+assistant mode focus off
+assistant mode off             # every mode that is on, off now
+```
+
+A mode is a way of behaving that lies over your own settings while it is on: fewer messages while you focus, nothing unasked on holiday. Modes are entries under `modes` in the settings, and a preset can bring some (`everyday-modes` brings `focus`, `holiday` and `night`). The list also works when the assistant is not running, read from the settings; switching one needs the running assistant, which keeps the modes that are on across a restart. What it prints after a switch is what the assistant then says is on. A running assistant from before modes existed is said to have none. This is not the rules mode (`careful` or `trusted`), which is `assistant rules mode`. More in [modes.md](modes.md).
+
 ### ask
 
 ```sh
@@ -203,7 +236,7 @@ One message without the running assistant: it starts one in this terminal, answe
 ## See what it is doing
 
 ```sh
-assistant status                  # one screen: running, paused, quiet, problems, lanes, queue, cards, spend today
+assistant status                  # one screen: running, presets, modes that are on, paused, quiet, problems, lanes, queue, cards, spend today
 assistant status --json
 assistant open                    # the dashboard link that signs you in
 assistant open --browser          # and open it
@@ -234,6 +267,8 @@ assistant prompt --routine morning    # everything the morning routine's turn wo
 ```
 
 Prints exactly what the model is told, without calling one and without the assistant running. With `--routine` that is the system prompt, the state block and the routine's prompt file with every `{{placeholder}}` filled in, so you can read a routine before it ever runs and after every edit to its file. An unknown lane or routine is refused with the list of the real ones. The placeholders are described in [map.md](map.md), "Placeholders in prompt files".
+
+It also lists the prompt files with the layer each comes from: `home` (the home's `prompts/`), `preset <name>`, or `built in`. A file in the home always wins over a preset's, which is the usual answer to "why is my preset's prompt not used". The presets of a mode are counted only by the running assistant, because modes are switched there.
 
 Parts that add to a turn while it runs (recall puts matching notes in, for one) are not shown, because what they add depends on the moment.
 
@@ -360,7 +395,9 @@ assistant version          # the assistant, Node and Pi versions, the checkout a
 assistant version --json
 ```
 
-Other parts add commands of their own: `sources`, `hooks`, `sandbox`, `ready`, `household` and `exam`. `assistant help` lists whatever is installed, and each has a page in [the index](README.md).
+Other parts add commands of their own: `sources`, `hooks`, `sandbox`, `ready`, `household`, `exam`, `preset` (list, show, use, add, remove, check, diff, new and save presets, [presets.md](presets.md)) and `words` (the sentences the assistant says, [words.md](words.md)). `assistant help` lists whatever is installed, and each has a page in [the index](README.md).
+
+`household add <name> --preset <names>` gives each person's assistant its own presets, and `household list` shows them; [personalising.md](personalising.md) has an example of three people with three characters.
 
 About `exam`: `assistant exam run` plays each scenario's own script in place of a model, which is free. A real model is only used when you name one with `--profile <name>` (or `--real` for the main profile) or ask for a judge with `--judge <name>`, and that costs money. [exam.md](exam.md) has the details.
 

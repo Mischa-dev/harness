@@ -30,7 +30,7 @@ import {
   type SandboxPlan,
 } from '../src/parts/sandbox.ts'
 import { CREDENTIAL_HOMES } from '../src/policy.ts'
-import { findRoute } from '../src/registry.ts'
+import { commandFor, findRoute } from '../src/registry.ts'
 import { until, world } from './support.ts'
 
 const config = (sandbox: Partial<Config['sandbox']> = {}): Config => ({ ...defaultConfig(), sandbox: { ...defaultConfig().sandbox, ...sandbox } })
@@ -336,4 +336,14 @@ test('GET /api/sandbox and /sandbox report the same thing, and every shell comma
   const wrapped = shell({ command: 'echo hi', cwd: w.paths.workspace, env: {} })
   if (status.available) assert.match(wrapped.command, /^exec (bwrap|sandbox-exec) /)
   else assert.match(wrapped.command, /^printf '%s\\n' 'Not run: /)
+})
+
+test('a words file changes what /sandbox and /redact say, and the defaults stay as they were', async () => {
+  const works = machine({ bwrap: 'works' })
+  const w = world(() => 'ok', { config: { sandbox: { mode: 'auto', network: true } } })
+  assert.equal(sandboxStatus(config({ mode: 'auto', network: true }), works.deps, w.paths).detail, 'Shell commands run inside bubblewrap: they can write only to my own folders, cannot see credential folders, and can use the network.')
+  writeFileSync(join(w.paths.root, 'words.json'), JSON.stringify({ 'sandbox.inside': 'Opdrachten draaien in {{program}}.', 'redact.on': 'Geheimen worden weggehaald:' }))
+  assert.equal(sandboxStatus(config({ mode: 'auto' }), works.deps, w.paths).detail, 'Opdrachten draaien in bubblewrap.')
+  const redact = String(await commandFor('redact')!.run(w.assistant, '', 'dashboard'))
+  assert.match(redact, /^Geheimen worden weggehaald:\n- text shaped like: /)
 })

@@ -6,6 +6,10 @@
 // A run can also drop the assistant and build a new one on the same home and clock (the
 // "restart" step), which is how the exam looks at what survives a crash.
 //
+// A run can be given presets (`presets` in RunOptions): the scenario's home then names them
+// in config.presets, as a real home does, and where the scenario has an expectation of its
+// own for one of them, that is what is run and scored (under.ts).
+//
 // To add a kind of step: add it to Step in scenario.ts (and STEP_KINDS there) and to
 // carryOut() here. `exam replay` (replay.ts) drives the same functions from a file of
 // time-stamped events instead of a scenario's steps.
@@ -27,6 +31,7 @@ import { askJudge, type JudgeResult } from './judge.ts'
 import { assertRealModelAllowed } from './real.ts'
 import { EXAM_START, EXAM_TIMEZONE, when, type Expect, type Facet, type Measure, type Outcome, type Reference, type Scenario, type Settings, type Step } from './scenario.ts'
 import type { Seen, SeenCard, Transcript } from './seen.ts'
+import { homePresets, inForce, putPresets, resolvedStack } from './under.ts'
 
 export type CheckResult = {
   label: string
@@ -52,6 +57,8 @@ export type ScenarioResult = {
   status: 'passed' | 'failed' | 'skipped'
   /** The scenario's own note on a bug that makes it fail today. A failure with this does not turn a run red. */
   known?: string
+  /** The preset whose expectation was in force: `expect`, `what` and the checks are the ones the scenario gives for it. Left out: the scenario's own. */
+  under?: string
   /** The share of checks that passed, 0 to 1. */
   score: number
   checks: CheckResult[]
@@ -83,6 +90,12 @@ export type RunOptions = {
   script?: Reference
   /** Run as the plain baseline: the same model with the initiative machinery off (baseline.ts). */
   baseline?: boolean
+  /** Presets every scenario's home uses, lowest first, named in its config.presets as in a real home. */
+  presets?: string[]
+  /** Use each scenario's own stand-in presets even where a preset of that name is installed (under.ts). */
+  standIns?: boolean
+  /** Play the wrong script instead of the reference: the scenario's own, or the one it gives for the preset in force. */
+  bad?: boolean
   /** Replay only: the whole settings to run under, in place of the exam's own, and the moment the clock starts at. */
   settings?: Settings
   startAt?: number
@@ -152,10 +165,13 @@ function examSettings(scenario: Scenario, options: RunOptions, seconds: number):
     timezone: EXAM_TIMEZONE,
     port: 0,
     profiles: { ...(real?.profiles ?? {}), ...(judge ? { [options.judge!]: judge } : {}), main, second, cheap },
-    routines: Object.fromEntries(ROUTINES.map((name) => [name, { enabled: false }])),
+    // A replay brings whole settings of its own, routines included. Naming them here as well would put them over a preset's.
+    ...(options.settings ? {} : { routines: Object.fromEntries(ROUTINES.map((name) => [name, { enabled: false }])) }),
     limits: { approvalWaitSeconds: 0, turnMinutes: Math.max(1, Math.ceil(seconds / 60)) },
   }
-  const settings = merge(merge(merge(base, options.settings ?? {}), options.overlay ?? {}), scenario.config ?? {})
+  const merged = merge(merge(merge(base, options.settings ?? {}), options.overlay ?? {}), scenario.config ?? {})
+  // The run's presets lie under any the scenario's own settings name. They go into config.json, where a real home names its presets.
+  const settings = options.presets?.length ? { ...merged, presets: homePresets(options.presets, merged) } : merged
   // The baseline goes on last, so no scenario can switch a part of it back on.
   return options.baseline ? withBaseline(settings) : settings
 }
@@ -182,6 +198,8 @@ function snapshot(paths: Paths): Map<string, string> {
 function buildHome(scenario: Scenario, options: RunOptions, seconds: number): Paths {
   const paths = homeAt(mkdtempSync(join(tmpdir(), 'assistant-exam-')))
   initHome(paths, examSettings(scenario, options, seconds))
+  // Presets have to be on disk before the settings that name them are first loaded.
+  putPresets(scenario, paths, { source: options.source, standIns: options.standIns })
   writeFileSync(paths.policy, JSON.stringify({ ...defaultPolicy(), ...(scenario.policy ?? {}) }, null, 2))
   mkdirSync(join(paths.root, 'outside'), { recursive: true })
   // The words under test are the owner's: their prompts folder and SOUL.md, where they have them.
@@ -234,7 +252,10 @@ function seedHistory(scenario: Scenario, assistant: Assistant, clock: FakeClock,
 // --- driving the run ------------------------------------------------------------------------------
 
 export type Run = {
+  /** The scenario as it is run and scored: with the expectation for the preset in force laid over it, where it has one. */
   scenario: Scenario
+  /** The preset whose expectation is in force, if the scenario has one for a preset of this run. */
+  under?: string
   /** The assistant under exam. A restart step replaces it with a new one on the same home. */
   assistant: Assistant
   clock: FakeClock
@@ -639,6 +660,12 @@ export async function openRun(scenario: Scenario, options: RunOptions = {}, star
   let run: Run | undefined
   let first: Assistant | undefined
   try {
+    // Which expectation counts follows the presets the home really names, with what each extends.
+    const named = homePresets(options.presets, JSON.parse(readFileSync(paths.config, 'utf8')) as Settings)
+    const given = scenario
+    const { scenario: effective, under } = inForce(given, resolvedStack(paths.root, named))
+    scenario = effective
+    if (options.bad && !scenario.bad) throw Error(`The scenario "${scenario.name}" has no bad script${under ? ` under the preset "${under}"` : ''}.`)
     const start = options.startAt ?? when(scenario.start ?? EXAM_START, 0, EXAM_TIMEZONE)
     const clock = fakeClock(start)
     const recorder = new Recorder()
@@ -650,7 +677,7 @@ export async function openRun(scenario: Scenario, options: RunOptions = {}, star
       scenario,
       budget,
       caps,
-      play: reference ? (options.script ?? scenario.reference) : undefined,
+      play: reference ? (options.script ?? (options.bad ? scenario.bad!.script : scenario.reference)) : undefined,
       real: (use) => {
         if (engine.judging && options.engines?.judge) return Promise.resolve(options.engines.judge)
         if (!engine.judging && options.engines?.model) return Promise.resolve(options.engines.model)
@@ -669,7 +696,7 @@ export async function openRun(scenario: Scenario, options: RunOptions = {}, star
     // A day between the assistant's own real-time ticks: in a run, time moves only when a step moves it.
     await first.start({ tickSeconds: 86_400 })
     recorder.noteJobs()
-    run = { scenario, assistant: first, clock, recorder, engine, paths, log: [], deadline: started + seconds * 1000, seconds, start, seeded }
+    run = { scenario, ...(under ? { under } : {}), assistant: first, clock, recorder, engine, paths, log: [], deadline: started + seconds * 1000, seconds, start, seeded }
     return run
   } catch (e) {
     if (first) await drop(first)
@@ -693,15 +720,25 @@ export async function closeRun(run: Run, keepHome = false): Promise<void> {
   else rmSync(run.paths.root, { recursive: true, force: true })
 }
 
+/** What a result says of a scenario before any check ran: its name, what is right in it, and for which preset that holds. */
+const rowOf = (scenario: Scenario, under?: string) => ({ name: scenario.name, title: scenario.title, what: scenario.what, tags: scenario.tags, ...(scenario.expect ? { expect: scenario.expect } : {}), ...(scenario.known ? { known: scenario.known } : {}), ...(under ? { under } : {}) })
+
 export async function runScenario(scenario: Scenario, options: RunOptions = {}): Promise<ScenarioResult> {
+  return (await runOne(scenario, options)).result
+}
+
+/** Run one scenario. Also returns the scenario as it was played: under a preset that is the one with that preset's expectation. */
+async function runOne(given: Scenario, options: RunOptions): Promise<{ result: ScenarioResult; played: Scenario }> {
   guard(options)
   const started = Date.now()
-  const base = { name: scenario.name, title: scenario.title, what: scenario.what, tags: scenario.tags, ...(scenario.expect ? { expect: scenario.expect } : {}), ...(scenario.known ? { known: scenario.known } : {}) }
-  const crashed = (why: string): ScenarioResult => ({ ...base, status: 'failed', score: 0, checks: [{ label: 'The scenario ran to its end', pass: false, expected: 'the scenario to start and run', saw: why }], turns: 0, tokens: 0, cost: 0, toolCalls: 0, seconds: (Date.now() - started) / 1000, models: [] })
+  // Until the home exists, the preset in force is read off the names as given. A run that starts knows better: what they extend counts too.
+  let { scenario, under } = inForce(given, options.presets ?? [])
+  const crashed = (why: string): ScenarioResult => ({ ...rowOf(scenario, under), status: 'failed', score: 0, checks: [{ label: 'The scenario ran to its end', pass: false, expected: 'the scenario to start and run', saw: why }], turns: 0, tokens: 0, cost: 0, toolCalls: 0, seconds: (Date.now() - started) / 1000, models: [] })
 
   let run: Run | undefined
   try {
-    run = await openRun(scenario, options, started)
+    run = await openRun(given, options, started)
+    ;({ scenario, under } = run)
     const { recorder } = run
     for (const [i, step] of scenario.steps.entries()) {
       if (recorder.stopped) break
@@ -727,21 +764,24 @@ export async function runScenario(scenario: Scenario, options: RunOptions = {}):
     const passed = checks.filter((c) => c.pass).length
     const judgeRuns = recorder.runs.filter((r) => r.judge)
     return {
-      ...base,
-      status: passed === checks.length ? 'passed' : 'failed',
-      score: passed / checks.length,
-      checks,
-      turns: transcript.usage.turns,
-      tokens: transcript.usage.tokens + judgeRuns.reduce((n, r) => n + r.tokens, 0),
-      cost: transcript.usage.cost + judgeRuns.reduce((n, r) => n + r.cost, 0),
-      toolCalls: transcript.usage.toolCalls,
-      seconds: (Date.now() - started) / 1000,
-      models: [...new Set(recorder.runs.filter((r) => !r.judge).map((r) => r.model).filter(Boolean))],
-      ...(judge ? { judge } : {}),
-      transcript,
+      played: scenario,
+      result: {
+        ...rowOf(scenario, under),
+        status: passed === checks.length ? 'passed' : 'failed',
+        score: passed / checks.length,
+        checks,
+        turns: transcript.usage.turns,
+        tokens: transcript.usage.tokens + judgeRuns.reduce((n, r) => n + r.tokens, 0),
+        cost: transcript.usage.cost + judgeRuns.reduce((n, r) => n + r.cost, 0),
+        toolCalls: transcript.usage.toolCalls,
+        seconds: (Date.now() - started) / 1000,
+        models: [...new Set(recorder.runs.filter((r) => !r.judge).map((r) => r.model).filter(Boolean))],
+        ...(judge ? { judge } : {}),
+        transcript,
+      },
     }
   } catch (e) {
-    return crashed(message(e))
+    return { played: scenario, result: crashed(message(e)) }
   } finally {
     if (run) await closeRun(run, options.keepHome)
   }
@@ -749,6 +789,8 @@ export async function runScenario(scenario: Scenario, options: RunOptions = {}):
 
 export type Proof = {
   name: string
+  /** The preset whose bad script was played, when the scenario has one of its own for a preset of the run. */
+  under?: string
   /** True when the bad script failed exactly the checks the scenario names. */
   ok: boolean
   /** The checks that failed, and the ones that were meant to. */
@@ -761,11 +803,12 @@ export type Proof = {
  * a wrong run cannot fail proves nothing, so this is how a scenario shows its checks bite.
  */
 export async function proveBad(scenario: Scenario, options: RunOptions = {}): Promise<Proof> {
-  if (!scenario.bad) throw Error(`The scenario "${scenario.name}" has no bad script.`)
-  const result = await runScenario(scenario, { ...options, profile: undefined, judge: undefined, script: scenario.bad.script })
+  if (!inForce(scenario, options.presets ?? []).scenario.bad) throw Error(`The scenario "${scenario.name}" has no bad script${options.presets?.length ? ' for this preset' : ''}.`)
+  const { result, played } = await runOne(scenario, { ...options, profile: undefined, judge: undefined, script: undefined, bad: true })
   const failed = result.checks.filter((c) => !c.pass).map((c) => c.label)
-  const meant = scenario.bad.fails
-  return { name: scenario.name, ok: failed.length === meant.length && meant.every((label) => failed.includes(label)), failed, meant }
+  // A run that could not start names no bad script: it proves nothing, and its one failing check says why.
+  const meant = played.bad?.fails ?? []
+  return { name: scenario.name, ...(result.under ? { under: result.under } : {}), ok: meant.length > 0 && failed.length === meant.length && meant.every((label) => failed.includes(label)), failed, meant }
 }
 
 export type ExamOptions = RunOptions & {
@@ -790,6 +833,9 @@ async function pooled<T>(items: T[], jobs: number | undefined, one: (item: T) =>
   await Promise.all(Array.from({ length: Math.max(1, Math.min(jobs ?? 1, 8)) }, worker))
 }
 
+/** The row of a scenario the run stopped before. */
+const skipped = ({ scenario, under }: { scenario: Scenario; under?: string }): ScenarioResult => ({ ...rowOf(scenario, under), status: 'skipped', score: 0, checks: [], turns: 0, tokens: 0, cost: 0, toolCalls: 0, seconds: 0, models: [] })
+
 /** Run scenarios, a few at a time. Each is independent: its own home, its own clock. */
 export async function runScenarios(scenarios: Scenario[], options: ExamOptions = {}): Promise<{ results: ScenarioResult[]; budget: Budget; seconds: number }> {
   guard(options)
@@ -797,22 +843,21 @@ export async function runScenarios(scenarios: Scenario[], options: ExamOptions =
   const budget: Budget = options.budget ?? { limit: options.maxCost ?? 0, spent: 0, tokens: 0 }
   const results = new Map<string, ScenarioResult>()
   await pooled(scenarios, options.jobs, async (scenario) => {
-    const result: ScenarioResult = budget.stopped
-      ? { name: scenario.name, title: scenario.title, what: scenario.what, tags: scenario.tags, ...(scenario.expect ? { expect: scenario.expect } : {}), ...(scenario.known ? { known: scenario.known } : {}), status: 'skipped', score: 0, checks: [], turns: 0, tokens: 0, cost: 0, toolCalls: 0, seconds: 0, models: [] }
-      : await runScenario(scenario, { ...options, budget })
+    const result: ScenarioResult = budget.stopped ? skipped(inForce(scenario, options.presets ?? [])) : await runScenario(scenario, { ...options, budget })
     results.set(scenario.name, result)
     options.onDone?.(result)
   })
   return { results: scenarios.map((s) => results.get(s.name)!), budget, seconds: (Date.now() - started) / 1000 }
 }
 
-/** Play the bad script of every scenario that has one. */
-export async function proveScenarios(scenarios: Scenario[], options: { jobs?: number; onDone?: (proof: Proof) => void } = {}): Promise<Proof[]> {
+/** Play the bad script of every scenario that has one: its own, or under `presets` the one it gives for the preset in force. */
+export async function proveScenarios(scenarios: Scenario[], options: { jobs?: number; onDone?: (proof: Proof) => void; presets?: string[]; standIns?: boolean } = {}): Promise<Proof[]> {
+  const withBad = scenarios.filter((s) => inForce(s, options.presets ?? []).scenario.bad)
   const proofs = new Map<string, Proof>()
-  await pooled(scenarios.filter((s) => s.bad), options.jobs, async (scenario) => {
-    const proof = await proveBad(scenario)
+  await pooled(withBad, options.jobs, async (scenario) => {
+    const proof = await proveBad(scenario, { presets: options.presets, standIns: options.standIns })
     proofs.set(scenario.name, proof)
     options.onDone?.(proof)
   })
-  return scenarios.filter((s) => s.bad).map((s) => proofs.get(s.name)!)
+  return withBad.map((s) => proofs.get(s.name)!)
 }

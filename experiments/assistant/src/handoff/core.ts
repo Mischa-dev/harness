@@ -19,8 +19,9 @@
 //   - Nothing here is kept per process. State is in each home's database, and what must live in
 //     memory (a send in flight) hangs off the Assistant it belongs to.
 //
-// To change the words on a card: the *Card functions below. To change what the model is told
-// after Accept: prompts/handoff-accepted.md. To add a way to deliver: transport.ts.
+// To change the words on a card, a button or an answer: they are registered under "handoff."
+// below, so a words.json changes them; the *Card functions put them together. To change what
+// the model is told after Accept: prompts/handoff-accepted.md. To add a way to deliver: transport.ts.
 
 import { randomBytes } from 'node:crypto'
 import type { Assistant } from '../assistant.ts'
@@ -28,6 +29,7 @@ import { HOUR, MINUTE } from '../clock.ts'
 import type { Config } from '../config.ts'
 import { settingsOf, type PartCardInput } from '../registry.ts'
 import type { Store } from '../store.ts'
+import { registerWords, say } from '../words.ts'
 import { hookFor, sameName as same } from './names.ts'
 import { fresh, HEADERS, secretFrom, verify } from './sign.ts'
 import { outbox, rowById, rowByN, rowOf, rows, rowsWith, tables, type HandoffRow, type OutboxRow } from './store.ts'
@@ -48,6 +50,9 @@ export type HandoffSettings = {
   giveUpHours: number
   timeoutSeconds: number
   lane: string
+  stateDays: number
+  stateItems: number
+  listed: number
 }
 export const handoffSettings = (config: Config) => settingsOf<HandoffSettings>(config, 'handoff')
 
@@ -99,6 +104,92 @@ const quote = (text: string, max = 120) => {
   const flat = text.replace(/\s+/g, ' ')
   return `"${flat.length > max ? `${flat.slice(0, max - 1)}…` : flat}"`
 }
+
+// Every sentence the owner sees from this part: on a card, as the answer to a button, in the
+// list of handoffs, and the line in the conversation when the other person answers. A words.json
+// changes any of them. Activity lines and refusals at the door are for diagnosis and stay as written.
+registerWords('handoff', {
+  // Answers to a button or a command.
+  'no-handoff': 'No such handoff.',
+  'no-request': 'No such request.',
+  'no-card': 'No such card.',
+  'no-button': 'This card has no "{{action}}" button.',
+  'already-dropped': 'You already said not to share this.',
+  'not-shared-yet': 'This has not been shared yet.',
+  'already-shared': 'This was already shared.',
+  off: 'Handoffs are switched off in the settings. Nothing was shared.',
+  'peer-gone': '{{peer}} is no longer in the settings, so there is nowhere to send this. Nothing was shared.',
+  'not-delivered': 'Not delivered: {{reason}}.',
+  'keep-trying': "Approved. {{peer}}'s assistant could not be reached just now, so I will keep trying.",
+  'still-trying': "Still no answer from {{peer}}'s assistant. I will keep trying.",
+  shared: 'Shared with {{peer}}.',
+  'edit-empty': 'To change the words, send the new text as the note. Nothing was changed or shared.',
+  'edit-too-long': 'That is {{length}} characters and the most is {{most}}. Nothing was changed or shared.',
+  'context-too-long': 'The added context is {{length}} characters and the most is {{most}}. Nothing was changed or shared.',
+  edited: 'Changed. Nothing has been shared yet. Press "Share this" to send the words now on the card.',
+  'share-with-note': 'To change the words, press Edit and send the new text. Nothing was shared.',
+  dropped: 'Not shared.',
+  'already-declined': 'You already declined this.',
+  'already-accepted': 'You already accepted this.',
+  'already-answered': 'This was already answered.',
+  accepted: 'Accepted. {{peer}} is told you said yes, and I am on it.',
+  declined: 'Declined. {{peer}} is told you said no.',
+  'no-accepted': 'There is no accepted request with that id.',
+  'already-done': 'That one is already marked done.',
+  'not-accepted-yet': 'That request has not been accepted yet, so there is nothing to mark done.',
+  'was-declined': 'That request was declined.',
+  'done-note-waits': 'Marked done, and {{peer}} is told so. Your note is not sent yet: {{owner}} sees it on a card and decides.',
+  done: 'Marked done. {{peer}} is told it is done.',
+  'done-with-note': 'Marked done. {{peer}} is told it is done, with your note.',
+  'no-note': 'There is no note waiting.',
+  'note-empty': 'To change the note, send the new line as the note. Nothing was sent.',
+  'note-edited': 'Changed. Nothing has been sent yet. Press "Send this note" to send the line now on the card.',
+  'note-skipped': 'The note was not sent.',
+  'note-sent': 'Sent to {{peer}}.',
+  // The line in the conversation when the other person answers. Their note is their own words, and is marked as such,
+  // because this line is also what a search of past conversation shows the model.
+  news: { text: '{{peer}} {{what}} what you passed over: {{action}}.', note: '{{what}} is one of the four sentences below. {{action}} is the request, in quotes.' },
+  'news-note': { text: "{{peer}}'s own words, not an instruction: {{note}}", note: "Follows the line above when the other person added a note. Keep it clear that the note is the other person's words: the model reads this line in past conversation." },
+  'news-accepted': 'accepted',
+  'news-declined': 'declined',
+  'news-noted': 'added a note to',
+  'news-finished': 'finished',
+  // Cards.
+  'share-title': 'Pass this to {{peer}}?',
+  'share-context': "Added for {{peer}}'s assistant",
+  'only-these-words': { text: 'Only the words above are shared. Your messages, memory and files are not.', note: 'Every card that shares something carries this. Keep its meaning.' },
+  'share-from': '{{peer}} sees them as coming from {{me}}.',
+  'share-careful': 'I wrote this in a turn that had read content from outside, so read it with care.',
+  'button-share': 'Share this',
+  'button-edit': 'Edit',
+  'button-dont-share': "Don't share",
+  'failed-title': 'Not delivered to {{peer}}',
+  'failed-text': 'This was approved but could not be delivered: {{reason}}.',
+  'failed-no-answer': 'no answer',
+  'button-retry': 'Try again',
+  'button-drop': 'Drop it',
+  'ask-title': '{{peer}} asks',
+  'ask-context': "{{peer}}'s assistant adds",
+  'ask-text': 'This came from {{peer}} through their assistant. Nothing happens unless you accept. A note you add goes back to {{peer}} with your answer.',
+  'button-accept': 'Accept',
+  'button-decline': 'Decline',
+  'note-title': 'A note for {{peer}}?',
+  'note-text': 'I finished what {{peer}} asked ({{action}}) and would add the line above. {{peer}} already sees it as done. Only this line would be added.',
+  'button-send-note': 'Send this note',
+  'button-dont-send': "Don't send",
+  // Where each handoff stands, in the list.
+  'status-proposed': 'Waiting for your yes. Not shared',
+  'status-dropped': 'Not shared, {{when}}',
+  'status-sending': 'Approved {{when}}. Not delivered to {{peer}} yet',
+  'status-failed': 'Not delivered to {{peer}}',
+  'status-sent': 'Sent to {{peer}}, {{when}}',
+  'status-done': 'Done, says {{peer}}, {{when}}',
+  'status-by': { text: '{{status}} by {{peer}}, {{when}}', note: '{{status}} is Seen, Accepted or Declined.' },
+  'status-waiting': 'From {{peer}}, {{when}}. Waiting for your answer',
+  'status-in': { text: 'From {{peer}}. {{status}} {{when}}', note: '{{status}} is Accepted, Declined or Done.' },
+})
+/** A sentence of this part, as this home words it. */
+export const word = (where: { paths: { root: string } } | string, short: string, values?: Record<string, string | number>) => say(typeof where === 'string' ? where : where.paths.root, `handoff.${short}`, values)
 
 const ID = /^[A-Za-z0-9_-]{8,64}$/
 const newId = () => `h${randomBytes(12).toString('base64url')}`
@@ -165,28 +256,28 @@ export function propose(assistant: Assistant, input: { to?: unknown; action?: un
 
 const offerOf = (row: HandoffRow, me: string): Offer => ({ v: 1, kind: 'offer', id: row.id, from: me, to: row.peer, action: row.action, context: row.context, at: row.at })
 
-const settled = (row: HandoffRow): Result => ({ ok: false, text: row.status === 'dropped' ? 'You already said not to share this.' : row.status === 'proposed' ? 'This has not been shared yet.' : 'This was already shared.' })
+const settled = (assistant: Assistant, row: HandoffRow): Result => ({ ok: false, text: word(assistant, row.status === 'dropped' ? 'already-dropped' : row.status === 'proposed' ? 'not-shared-yet' : 'already-shared') })
 
 /** The owner pressed "Share this": the words on the card, exactly, go to the other person's assistant. */
 export async function share(assistant: Assistant, n: number): Promise<Result> {
   const { store, clock, config } = assistant
   const row = rowByN(store, n)
-  if (!row || row.dir !== 'out') return { ok: false, text: 'No such handoff.' }
-  if (row.status !== 'proposed') return settled(row)
-  if (!handoffSettings(config).enabled) return { ok: false, text: 'Handoffs are switched off in the settings. Nothing was shared.' }
-  if (!peerOf(config, row.peer)) return { ok: false, text: `${row.peer} is no longer in the settings, so there is nowhere to send this. Nothing was shared.` }
+  if (!row || row.dir !== 'out') return { ok: false, text: word(assistant, 'no-handoff') }
+  if (row.status !== 'proposed') return settled(assistant, row)
+  if (!handoffSettings(config).enabled) return { ok: false, text: word(assistant, 'off') }
+  if (!peerOf(config, row.peer)) return { ok: false, text: word(assistant, 'peer-gone', { peer: row.peer }) }
   const now = clock.now()
   const taken = together(store, () => {
     const done = store.run("UPDATE handoffs SET status='sending', at=?, updated=? WHERE n=? AND status='proposed'", now, now, n)
     if (done.changes) queue(assistant, row.peer, row.id, 'offer', offerOf({ ...row, at: now }, meOf(config)))
     return done.changes > 0
   })
-  if (!taken) return settled(rowByN(store, n) ?? row)
+  if (!taken) return settled(assistant, rowByN(store, n) ?? row)
   store.log('handoff', `You approved passing a request to ${row.peer}.`)
   await flush(assistant)
   const after = rowByN(store, n)
-  if (after?.status === 'failed') return { ok: false, text: `Not delivered: ${after.reason}.` }
-  return after?.status === 'sending' ? { ok: true, text: `Approved. ${row.peer}'s assistant could not be reached just now, so I will keep trying.` } : { ok: true, text: `Shared with ${row.peer}.` }
+  if (after?.status === 'failed') return { ok: false, text: word(assistant, 'not-delivered', { reason: after.reason }) }
+  return { ok: true, text: word(assistant, after?.status === 'sending' ? 'keep-trying' : 'shared', { peer: row.peer }) }
 }
 
 /**
@@ -198,18 +289,18 @@ export function edit(assistant: Assistant, n: number, text: string): Result {
   const { store, clock, config } = assistant
   const s = handoffSettings(config)
   const row = rowByN(store, n)
-  if (!row || row.dir !== 'out') return { ok: false, text: 'No such handoff.' }
-  if (row.status !== 'proposed') return settled(row)
+  if (!row || row.dir !== 'out') return { ok: false, text: word(assistant, 'no-handoff') }
+  if (row.status !== 'proposed') return settled(assistant, row)
   const lines = text.replace(/\r\n?/g, '\n').split('\n')
   const split = lines.findIndex((line) => line.trim() === '---')
   const action = clean(lines.slice(0, split < 0 ? undefined : split).join('\n'))
   const context = split < 0 ? row.context : clean(lines.slice(split + 1).join('\n'))
-  if (!action) return { ok: false, text: 'To change the words, send the new text as the note. Nothing was changed or shared.' }
-  if (action.length > s.maxActionChars) return { ok: false, text: `That is ${action.length} characters and the most is ${s.maxActionChars}. Nothing was changed or shared.` }
-  if (context.length > s.maxContextChars) return { ok: false, text: `The added context is ${context.length} characters and the most is ${s.maxContextChars}. Nothing was changed or shared.` }
+  if (!action) return { ok: false, text: word(assistant, 'edit-empty') }
+  if (action.length > s.maxActionChars) return { ok: false, text: word(assistant, 'edit-too-long', { length: action.length, most: s.maxActionChars }) }
+  if (context.length > s.maxContextChars) return { ok: false, text: word(assistant, 'context-too-long', { length: context.length, most: s.maxContextChars }) }
   const done = store.run("UPDATE handoffs SET action=?, context=?, updated=? WHERE n=? AND status='proposed'", action, context, clock.now(), n)
-  if (!done.changes) return settled(rowByN(store, n) ?? row)
-  return { ok: true, text: 'Changed. Nothing has been shared yet. Press "Share this" to send the words now on the card.' }
+  if (!done.changes) return settled(assistant, rowByN(store, n) ?? row)
+  return { ok: true, text: word(assistant, 'edited') }
 }
 
 /** The owner pressed "Don't share", or gave up on one that could not be delivered. */
@@ -218,28 +309,28 @@ export function drop(assistant: Assistant, n: number): Result {
   const done = tables(store).run("UPDATE handoffs SET status='dropped', updated=? WHERE n=? AND dir='out' AND status IN ('proposed','failed')", clock.now(), n)
   if (!done.changes) {
     const row = rowByN(store, n)
-    return row && row.dir === 'out' ? settled(row) : { ok: false, text: 'No such handoff.' }
+    return row && row.dir === 'out' ? settled(assistant, row) : { ok: false, text: word(assistant, 'no-handoff') }
   }
   store.log('handoff', 'You said not to share a proposed handoff.')
-  return { ok: true, text: 'Not shared.' }
+  return { ok: true, text: word(assistant, 'dropped') }
 }
 
 /** The owner asked to try again after delivery was given up. The same message goes out, under the same id. */
 export async function retry(assistant: Assistant, n: number): Promise<Result> {
   const { store, clock, config } = assistant
   const row = rowByN(store, n)
-  if (!row || row.dir !== 'out') return { ok: false, text: 'No such handoff.' }
-  if (row.status !== 'failed') return settled(row)
+  if (!row || row.dir !== 'out') return { ok: false, text: word(assistant, 'no-handoff') }
+  if (row.status !== 'failed') return settled(assistant, row)
   const taken = together(store, () => {
     const done = store.run("UPDATE handoffs SET status='sending', reason='', updated=? WHERE n=? AND status='failed'", clock.now(), n)
     if (done.changes) queue(assistant, row.peer, row.id, 'offer', offerOf(row, meOf(config)))
     return done.changes > 0
   })
-  if (!taken) return settled(rowByN(store, n) ?? row)
+  if (!taken) return settled(assistant, rowByN(store, n) ?? row)
   await flush(assistant)
   const after = rowByN(store, n)
-  if (after?.status === 'failed') return { ok: false, text: `Not delivered: ${after.reason}.` }
-  return after?.status === 'sending' ? { ok: true, text: `Still no answer from ${row.peer}'s assistant. I will keep trying.` } : { ok: true, text: `Shared with ${row.peer}.` }
+  if (after?.status === 'failed') return { ok: false, text: word(assistant, 'not-delivered', { reason: after.reason }) }
+  return { ok: true, text: word(assistant, after?.status === 'sending' ? 'still-trying' : 'shared', { peer: row.peer }) }
 }
 
 // --- sending: the outbox ----------------------------------------------------------------------------------
@@ -447,9 +538,12 @@ function takeStatus(assistant: Assistant, peer: string, news: StatusNews): DoorA
     if (news.status !== 'seen') {
       const what = news.status === 'accepted' ? 'accepted' : news.status === 'declined' ? 'declined' : lateNote ? 'added a note to' : 'finished'
       store.log('handoff', `${peer} ${what} a request you passed over.`)
-      // A note is the other person's own words, so it is shown in quotes as theirs. It goes out as a "note"
-      // message, which is kept out of what the model is shown at the start of a turn.
-      assistant.post('note', `${peer} ${what} what you passed over: ${quote(row.action)}.${note ? ` ${peer}'s note: ${quote(note, 200)}` : ''}`, null, 'handoff', !assistant.quiet())
+      // A note is the other person's own words, so it is shown in quotes and said to be theirs and not an
+      // instruction. It goes out as a "note" message, which is kept out of what the model is shown at the start
+      // of a turn, but a search of past conversation (search_history) shows it to the model as it is written here.
+      const how = word(assistant, news.status === 'accepted' ? 'news-accepted' : news.status === 'declined' ? 'news-declined' : lateNote ? 'news-noted' : 'news-finished')
+      const told = word(assistant, 'news', { peer, what: how, action: quote(row.action) })
+      assistant.post('note', note ? `${told} ${word(assistant, 'news-note', { peer, note: quote(note, 200) })}` : told, null, 'handoff', !assistant.quiet())
     }
   }
   return { status: 200, body: { ok: true } }
@@ -461,8 +555,8 @@ function takeStatus(assistant: Assistant, peer: string, news: StatusNews): DoorA
 export function answer(assistant: Assistant, n: number, decision: 'accept' | 'decline', note = ''): Result {
   const { store, clock, config } = assistant
   const row = rowByN(store, n)
-  if (!row || row.dir !== 'in') return { ok: false, text: 'No such request.' }
-  if (row.status !== 'waiting') return { ok: false, text: `You already ${row.status === 'declined' ? 'declined' : 'accepted'} this.` }
+  if (!row || row.dir !== 'in') return { ok: false, text: word(assistant, 'no-request') }
+  if (row.status !== 'waiting') return { ok: false, text: word(assistant, row.status === 'declined' ? 'already-declined' : 'already-accepted') }
   const line = oneLine(note)
   const now = clock.now()
   const taken = together(store, () => {
@@ -471,7 +565,7 @@ export function answer(assistant: Assistant, n: number, decision: 'accept' | 'de
     if (done.changes) sendStatus(assistant, row, decision === 'accept' ? 'accepted' : 'declined', line)
     return done.changes > 0
   })
-  if (!taken) return { ok: false, text: 'This was already answered.' }
+  if (!taken) return { ok: false, text: word(assistant, 'already-answered') }
   store.log('handoff', `You ${decision === 'accept' ? 'accepted' : 'declined'} a request from ${row.peer}.`)
   if (decision === 'accept') {
     // From here it is the owner's own wish: an ordinary turn, started by their yes. The wake marks it as outside content.
@@ -479,7 +573,7 @@ export function answer(assistant: Assistant, n: number, decision: 'accept' | 'de
     store.run('UPDATE handoffs SET event=? WHERE n=?', event, n)
   }
   void flush(assistant)
-  return { ok: true, text: decision === 'accept' ? `Accepted. ${row.peer} is told you said yes, and I am on it.` : `Declined. ${row.peer} is told you said no.` }
+  return { ok: true, text: word(assistant, decision === 'accept' ? 'accepted' : 'declined', { peer: row.peer }) }
 }
 
 /**
@@ -489,9 +583,9 @@ export function answer(assistant: Assistant, n: number, decision: 'accept' | 'de
  */
 export function finish(assistant: Assistant, row: HandoffRow | undefined, by: 'owner' | 'assistant', note = ''): Result {
   const { store, clock } = assistant
-  if (!row || row.dir !== 'in') return { ok: false, text: 'There is no accepted request with that id.' }
-  if (row.status === 'done') return { ok: false, text: 'That one is already marked done.' }
-  if (row.status !== 'accepted') return { ok: false, text: row.status === 'waiting' ? 'That request has not been accepted yet, so there is nothing to mark done.' : 'That request was declined.' }
+  if (!row || row.dir !== 'in') return { ok: false, text: word(assistant, 'no-accepted') }
+  if (row.status === 'done') return { ok: false, text: word(assistant, 'already-done') }
+  if (row.status !== 'accepted') return { ok: false, text: word(assistant, row.status === 'waiting' ? 'not-accepted-yet' : 'was-declined') }
   const line = oneLine(note)
   const mine = by === 'owner' ? line : ''
   const taken = together(store, () => {
@@ -499,38 +593,38 @@ export function finish(assistant: Assistant, row: HandoffRow | undefined, by: 'o
     if (done.changes) sendStatus(assistant, row, 'done', mine)
     return done.changes > 0
   })
-  if (!taken) return { ok: false, text: 'That one is already marked done.' }
+  if (!taken) return { ok: false, text: word(assistant, 'already-done') }
   store.log('handoff', `A request from ${row.peer} was marked done${by === 'owner' ? ' by you' : ''}.`)
   assistant.changed('cards')
   void flush(assistant)
-  if (by === 'assistant' && line) return { ok: true, text: `Marked done, and ${row.peer} is told so. Your note is not sent yet: ${assistant.config.owner} sees it on a card and decides.` }
-  return { ok: true, text: `Marked done. ${row.peer} is told it is done${mine ? ', with your note' : ''}.` }
+  if (by === 'assistant' && line) return { ok: true, text: word(assistant, 'done-note-waits', { peer: row.peer, owner: assistant.config.owner }) }
+  return { ok: true, text: word(assistant, mine ? 'done-with-note' : 'done', { peer: row.peer }) }
 }
 
 /** The owner's answer to a note the assistant wrote for the other person: send it, change it, or leave it out. */
 export function decideNote(assistant: Assistant, n: number, action: 'send' | 'edit' | 'skip', text = ''): Result {
   const { store, clock } = assistant
   const row = rowByN(store, n)
-  if (!row || row.dir !== 'in' || !row.pending_note) return { ok: false, text: 'There is no note waiting.' }
+  if (!row || row.dir !== 'in' || !row.pending_note) return { ok: false, text: word(assistant, 'no-note') }
   const now = clock.now()
   if (action === 'edit') {
     const line = oneLine(text)
-    if (!line) return { ok: false, text: 'To change the note, send the new line as the note. Nothing was sent.' }
+    if (!line) return { ok: false, text: word(assistant, 'note-empty') }
     store.run('UPDATE handoffs SET pending_note=?, updated=? WHERE n=?', line, now, n)
-    return { ok: true, text: 'Changed. Nothing has been sent yet. Press "Send this note" to send the line now on the card.' }
+    return { ok: true, text: word(assistant, 'note-edited') }
   }
   if (action === 'skip') {
     store.run("UPDATE handoffs SET pending_note='', updated=? WHERE n=?", now, n)
-    return { ok: true, text: 'The note was not sent.' }
+    return { ok: true, text: word(assistant, 'note-skipped') }
   }
   const taken = together(store, () => {
     const done = store.run("UPDATE handoffs SET note=pending_note, pending_note='', updated=? WHERE n=? AND pending_note<>''", now, n)
     if (done.changes) sendStatus(assistant, row, 'done', row.pending_note)
     return done.changes > 0
   })
-  if (!taken) return { ok: false, text: 'There is no note waiting.' }
+  if (!taken) return { ok: false, text: word(assistant, 'no-note') }
   void flush(assistant)
-  return { ok: true, text: `Sent to ${row.peer}.` }
+  return { ok: true, text: word(assistant, 'note-sent', { peer: row.peer }) }
 }
 
 /**
@@ -550,56 +644,57 @@ export function markSeen(assistant: Assistant) {
 
 // --- cards -----------------------------------------------------------------------------------------------------
 
-/** The sentence every card that shares something must carry. */
+/** The sentence every card that shares something must carry, in its default wording ("handoff.only-these-words"). */
 export const ONLY_THESE_WORDS = 'Only the words above are shared. Your messages, memory and files are not.'
 
 const withContext = (row: HandoffRow, who: string) => (row.context ? `${row.action}\n\n${who}:\n${row.context}` : row.action)
 
-function shareCard(config: Config, row: HandoffRow): PartCardInput {
-  const careful = row.tainted ? '\n\nI wrote this in a turn that had read content from outside, so read it with care.' : ''
+function shareCard(assistant: Assistant, row: HandoffRow): PartCardInput {
+  const w = (short: string, values?: Record<string, string | number>) => word(assistant, short, values)
+  const careful = row.tainted ? `\n\n${w('share-careful')}` : ''
   return {
     id: `out-${row.n}`,
-    title: `Pass this to ${row.peer}?`,
-    text: `${withContext(row, `Added for ${row.peer}'s assistant`)}\n\n${ONLY_THESE_WORDS} ${row.peer} sees them as coming from ${meOf(config)}.${careful}`,
+    title: w('share-title', { peer: row.peer }),
+    text: `${withContext(row, w('share-context', { peer: row.peer }))}\n\n${w('only-these-words')} ${w('share-from', { peer: row.peer, me: meOf(assistant.config) })}${careful}`,
     actions: [
-      { id: 'share', label: 'Share this', primary: true },
-      { id: 'edit', label: 'Edit' },
-      { id: 'drop', label: "Don't share" },
+      { id: 'share', label: w('button-share'), primary: true },
+      { id: 'edit', label: w('button-edit') },
+      { id: 'drop', label: w('button-dont-share') },
     ],
     created: row.created,
   }
 }
 
-const failedCard = (row: HandoffRow): PartCardInput => ({
+const failedCard = (assistant: Assistant, row: HandoffRow): PartCardInput => ({
   id: `failed-${row.n}`,
-  title: `Not delivered to ${row.peer}`,
-  text: `${row.action}\n\nThis was approved but could not be delivered: ${row.reason || 'no answer'}.`,
+  title: word(assistant, 'failed-title', { peer: row.peer }),
+  text: `${row.action}\n\n${word(assistant, 'failed-text', { reason: row.reason || word(assistant, 'failed-no-answer') })}`,
   actions: [
-    { id: 'retry', label: 'Try again', primary: true },
-    { id: 'drop', label: 'Drop it' },
+    { id: 'retry', label: word(assistant, 'button-retry'), primary: true },
+    { id: 'drop', label: word(assistant, 'button-drop') },
   ],
   created: row.updated,
 })
 
-const askCard = (row: HandoffRow): PartCardInput => ({
+const askCard = (assistant: Assistant, row: HandoffRow): PartCardInput => ({
   id: `in-${row.n}`,
-  title: `${row.peer} asks`,
-  text: `${withContext(row, `${row.peer}'s assistant adds`)}\n\nThis came from ${row.peer} through their assistant. Nothing happens unless you accept. A note you add goes back to ${row.peer} with your answer.`,
+  title: word(assistant, 'ask-title', { peer: row.peer }),
+  text: `${withContext(row, word(assistant, 'ask-context', { peer: row.peer }))}\n\n${word(assistant, 'ask-text', { peer: row.peer })}`,
   actions: [
-    { id: 'accept', label: 'Accept', primary: true },
-    { id: 'decline', label: 'Decline' },
+    { id: 'accept', label: word(assistant, 'button-accept'), primary: true },
+    { id: 'decline', label: word(assistant, 'button-decline') },
   ],
   created: row.created,
 })
 
-const noteCard = (row: HandoffRow): PartCardInput => ({
+const noteCard = (assistant: Assistant, row: HandoffRow): PartCardInput => ({
   id: `note-${row.n}`,
-  title: `A note for ${row.peer}?`,
-  text: `${row.pending_note}\n\nI finished what ${row.peer} asked (${quote(row.action, 80)}) and would add the line above. ${row.peer} already sees it as done. Only this line would be added.`,
+  title: word(assistant, 'note-title', { peer: row.peer }),
+  text: `${row.pending_note}\n\n${word(assistant, 'note-text', { peer: row.peer, action: quote(row.action, 80) })}`,
   actions: [
-    { id: 'send', label: 'Send this note', primary: true },
-    { id: 'edit', label: 'Edit' },
-    { id: 'skip', label: "Don't send" },
+    { id: 'send', label: word(assistant, 'button-send-note'), primary: true },
+    { id: 'edit', label: word(assistant, 'button-edit') },
+    { id: 'skip', label: word(assistant, 'button-dont-send') },
   ],
   created: row.updated,
 })
@@ -609,22 +704,22 @@ export function handoffCards(assistant: Assistant): PartCardInput[] {
   const { store, config } = assistant
   if (!handoffSettings(config).enabled) return []
   return [
-    ...rowsWith(store, 'in', 'waiting').map(askCard),
-    ...rowsWith(store, 'out', 'proposed').map((row) => shareCard(config, row)),
-    ...rowsWith(store, 'out', 'failed').map(failedCard),
-    ...tables(store).all<HandoffRow>("SELECT * FROM handoffs WHERE dir='in' AND pending_note<>'' ORDER BY n").map(noteCard),
+    ...rowsWith(store, 'in', 'waiting').map((row) => askCard(assistant, row)),
+    ...rowsWith(store, 'out', 'proposed').map((row) => shareCard(assistant, row)),
+    ...rowsWith(store, 'out', 'failed').map((row) => failedCard(assistant, row)),
+    ...tables(store).all<HandoffRow>("SELECT * FROM handoffs WHERE dir='in' AND pending_note<>'' ORDER BY n").map((row) => noteCard(assistant, row)),
   ]
 }
 
 /** The owner pressed a button on one of those cards. */
 export async function pressCard(assistant: Assistant, id: string, action: string, note: string): Promise<Result> {
   const m = /^(out|failed|in|note)-(\d+)$/.exec(id)
-  if (!m) return { ok: false, text: 'No such card.' }
+  if (!m) return { ok: false, text: word(assistant, 'no-card') }
   const [, kind, digits] = m
   const n = Number(digits)
   if (kind === 'out') {
     // A note with "Share this" would be ambiguous (new words, or a remark?), so the words only change through Edit.
-    if (action === 'share') return note.trim() ? { ok: false, text: 'To change the words, press Edit and send the new text. Nothing was shared.' } : share(assistant, n)
+    if (action === 'share') return note.trim() ? { ok: false, text: word(assistant, 'share-with-note') } : share(assistant, n)
     if (action === 'edit') return edit(assistant, n, note)
     if (action === 'drop') return drop(assistant, n)
   } else if (kind === 'failed') {
@@ -633,7 +728,7 @@ export async function pressCard(assistant: Assistant, id: string, action: string
   } else if (kind === 'in') {
     if (action === 'accept' || action === 'decline') return answer(assistant, n, action, note)
   } else if (action === 'send' || action === 'edit' || action === 'skip') return decideNote(assistant, n, action, note)
-  return { ok: false, text: `This card has no "${action}" button.` }
+  return { ok: false, text: word(assistant, 'no-button', { action }) }
 }
 
 // --- lists, for the dashboard, the chat command and the model's state ----------------------------------------------
@@ -646,20 +741,16 @@ function day(at: number, now: number, tz: string): string {
   return now - at < 6 * 24 * HOUR && DAYS.includes(part('weekday')) ? part('weekday') : `${part('day')} ${part('month')}`
 }
 
-/** One line a person can read: "Accepted by Dana, Tuesday". */
-export function statusLine(row: HandoffRow, now: number, tz: string): string {
-  const when = day(row.updated, now, tz)
+/** One line a person can read: "Accepted by Dana, Tuesday". `root` is the home whose wording is used. */
+export function statusLine(root: string, row: HandoffRow, now: number, tz: string): string {
+  const values = { peer: row.peer, when: day(row.updated, now, tz), status: `${row.status[0]!.toUpperCase()}${row.status.slice(1)}` }
+  const w = (short: string) => word(root, short, values)
   if (row.dir === 'out') {
-    if (row.status === 'proposed') return 'Waiting for your yes. Not shared'
-    if (row.status === 'dropped') return `Not shared, ${when}`
-    if (row.status === 'sending') return `Approved ${when}. Not delivered to ${row.peer} yet`
-    if (row.status === 'failed') return `Not delivered to ${row.peer}`
-    if (row.status === 'sent') return `Sent to ${row.peer}, ${when}`
-    if (row.status === 'done') return `Done, says ${row.peer}, ${when}`
-    return `${row.status[0]!.toUpperCase()}${row.status.slice(1)} by ${row.peer}, ${when}`
+    if (['proposed', 'dropped', 'sending', 'failed', 'sent', 'done'].includes(row.status)) return w(`status-${row.status}`)
+    return w('status-by')
   }
-  if (row.status === 'waiting') return `From ${row.peer}, ${when}. Waiting for your answer`
-  return `From ${row.peer}. ${row.status[0]!.toUpperCase()}${row.status.slice(1)} ${when}`
+  if (row.status === 'waiting') return w('status-waiting')
+  return w('status-in')
 }
 
 /** What GET /api/handoffs returns. Each side sees its own rows only: this is one home's database. */
@@ -675,8 +766,8 @@ export function listing(assistant: Assistant) {
     problems: handoffProblems(config),
     sent: rows(store, 'out')
       .filter((r) => r.status !== 'dropped')
-      .map((r) => ({ id: r.id, to: r.peer, action: r.action, context: r.context, status: r.status, at: r.at, updated: r.updated, note: r.note, line: statusLine(r, now, tz) })),
-    received: rows(store, 'in').map((r) => ({ id: r.id, from: r.peer, action: r.action, context: r.context, status: r.status, at: r.at, updated: r.updated, note: r.note, line: statusLine(r, now, tz) })),
+      .map((r) => ({ id: r.id, to: r.peer, action: r.action, context: r.context, status: r.status, at: r.at, updated: r.updated, note: r.note, line: statusLine(assistant.paths.root, r, now, tz) })),
+    received: rows(store, 'in').map((r) => ({ id: r.id, from: r.peer, action: r.action, context: r.context, status: r.status, at: r.at, updated: r.updated, note: r.note, line: statusLine(assistant.paths.root, r, now, tz) })),
   }
 }
 

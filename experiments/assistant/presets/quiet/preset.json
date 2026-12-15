@@ -1,0 +1,22 @@
+{
+  "description": "Speaks when spoken to. No ideas, no morning message, almost nothing unprompted.",
+  "config": {
+    "initiative": 1,
+    "routines": {
+      "morning": { "enabled": false },
+      "sweep": { "enabled": false },
+      "improve": { "enabled": false }
+    },
+    "limits": {
+      "notifyPerDay": 2,
+      "urgentPerDay": 1,
+      "unaskedTurnsPerDay": 15
+    },
+    "pitches": { "maxOpen": 1 },
+    "tools": { "disabled": ["pitch"] },
+    "settings": {
+      "prepared": { "enabled": false },
+      "style": { "length": "brief", "tone": "plain", "emoji": "never", "explain": "little" }
+    }
+  }
+}

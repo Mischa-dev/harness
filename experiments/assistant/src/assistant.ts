@@ -13,15 +13,16 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'nod
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { areaRoots } from './areas.ts'
-import { HOUR, inWindow, localDay, MINUTE, nextCron, nextDayStart, systemClock, type Clock } from './clock.ts'
-import { checkPolicy, ConfigError, defaultPolicy, loadConfig, loadPolicy, merge, type Config, type McpServer, type Policy, type Profile, type Routine } from './config.ts'
+import { HOUR, inWindow, localDay, localStamp, MINUTE, nextCron, nextDayStart, nextWindowStart, parseHM, systemClock, windowAt, type Clock, type DailyWindow } from './clock.ts'
+import { checkPolicy, ConfigError, defaultPolicy, loadConfig, loadPolicy, merge, type Config, type McpServer, type MessageKind, type Policy, type Profile, type Routine } from './config.ts'
 import { notRead, type Engine, type TurnControls, type TurnRequest, type TurnResult } from './engine.ts'
 import { answered, Gate, isHeld } from './gate.ts'
 import { appendLine, readJson, readPrompt, readText, updatePolicyFile, writeAtomic, type Paths } from './home.ts'
+import { flatSettings, layersOf, modeSourceOf as modeSources, resolvePresets, setLayers, setModeSource, type Preset } from './layers.ts'
 import * as limits from './limits.ts'
 import * as notify from './notify.ts'
 import type { Call, PolicyContext } from './policy.ts'
-import { stateBlock, systemPrompt } from './prompt.ts'
+import { initiativeOf, stateBlock, systemPrompt } from './prompt.ts'
 import {
   buildTools,
   channelKind,
@@ -43,9 +44,95 @@ import {
   type Command,
   type ExtensionApi,
 } from './registry.ts'
-import { CRASH_LIMIT, Store, type ApprovalRow, type EventRow, type JobRow, type LoopRow, type MessageRow, type PitchRow, type QuestionRow } from './store.ts'
+import { Store, type ApprovalRow, type EventRow, type JobRow, type LoopRow, type MessageRow, type PitchRow, type QuestionRow } from './store.ts'
+import { registerWords, say } from './words.ts'
 
 export type { Channel } from './registry.ts'
+
+// --- the sentences this file says to the owner itself ---------------------------------------------
+// A home's or a preset's words.json can reword any of them (src/words.ts). What the model is
+// told is not here: that is in prompts/ and src/wakes.ts.
+
+registerWords('work', {
+  chat: { text: 'Your message', note: 'What a piece of work is called in a sentence, such as: Your message failed: ...' },
+  job: 'Schedule',
+  task: 'Background task',
+  routine: 'Routine',
+  approved: 'The approved action',
+  answer: 'Your answer',
+  pitch: 'The idea you approved',
+  hook: 'Hook',
+  source: 'Source',
+  prepared: 'The prepared item you said yes to',
+  'handoff-accepted': 'The request you accepted',
+})
+
+registerWords('turns', {
+  'gave-up': { text: 'I gave up on something after a restart cut it off {{times}} times while it was running: {{what}}{{said}}. It will not be tried again by itself. If you still want it, ask again.', note: '{{said}} is empty, or a colon and the start of the message in quotes.' },
+  'out-of-time': 'It ran out of time: one turn may take {{minutes}} minutes.',
+  'stopped-early': 'Stopped before it finished.',
+  stopped: 'Stopped: {{what}}.',
+  failed: '{{what}} failed: {{error}}',
+  'not-answered': '{{what}} was not answered: {{why}}. Nothing more runs until tomorrow, unless limits.dailyTurns is raised in the settings.',
+  'command-failed': '/{{name}} failed: {{error}}',
+})
+
+registerWords('approvals', {
+  missing: 'No such approval.',
+  already: { text: 'Already {{status}}.', note: '{{status}} is approved, declined, used or expired.' },
+  declined: 'Declined.',
+  approved: 'Approved.',
+  'approved-always': 'Approved, and "{{rule}}" is allowed from now on.',
+  'approved-once': 'Approved this once. This kind of call cannot be allowed for good yet.',
+  'rules-broken': 'Nothing was decided, because the rules file could not be changed: {{error}} Fix policy.json, or answer with a plain yes.',
+})
+
+registerWords('ideas', {
+  missing: 'No such idea.',
+  already: 'Already answered: {{status}}.',
+  'on-it': 'On it.',
+  noted: 'Noted.',
+})
+
+registerWords('questions', {
+  missing: 'No such question.',
+  already: 'Already {{status}}.',
+  empty: 'Say something.',
+  thanks: 'Thanks.',
+})
+
+registerWords('cards', { 'no-part': 'Nothing called "{{part}}" has cards.' })
+
+registerWords('modes', {
+  on: 'Mode "{{name}}" is on.',
+  'on-until': 'Mode "{{name}}" is on until {{until}}.',
+  off: 'Mode "{{name}}" is off.',
+  'off-until-next': 'Mode "{{name}}" is off. Its schedule switches it on again {{next}}.',
+  'not-on': 'Mode "{{name}}" was not on.',
+  unknown: 'There is no mode called "{{name}}". Known: {{known}}.',
+  none: 'There are no modes. A mode is an entry under "modes" in the settings, or comes with a preset.',
+  past: 'That time has already passed.',
+  'not-switched': 'Mode "{{name}}" was not switched on: {{why}}',
+  'all-off': { text: 'Switched off: {{names}}.', note: '{{names}} is a list of mode names.' },
+  'none-on': 'No mode was on.',
+})
+
+/** A mode that is on: who switched it on, when, and when it ends by itself (null: when it is switched off). */
+export type ModeOn = { name: string; why: 'you' | 'schedule'; since: number; until: number | null }
+
+/** A mode from the settings with what is true of it right now. What "/mode" and GET /api/modes show. */
+export type ModeInfo = {
+  name: string
+  description: string
+  on: boolean
+  until: number | null
+  why: 'you' | 'schedule' | null
+  when: DailyWindow | null
+  /** When its schedule next switches it on, for a mode that has one and is off. */
+  next: number | null
+  presets: string[]
+  settings: { path: string; value: unknown }[]
+}
 
 // --- what the owner's screens are told, live ---------------------------------------------------
 
@@ -152,10 +239,19 @@ export class Assistant {
   constructor(options: AssistantOptions) {
     this.paths = options.paths
     this.clock = options.clock ?? systemClock
-    this.config = loadConfig(this.paths)
+    // The store comes first: it remembers which modes are on, and the settings are loaded with those.
+    this.store = new Store(this.paths.db, this.clock)
+    try {
+      this.config = loadConfig(this.paths, undefined, { modes: this.modesOn().map((m) => m.name) })
+    } catch (e) {
+      this.store.close()
+      throw e
+    }
+    this.forgetGoneModes()
+    // A part that loads the settings itself gets the modes that are on too (src/layers.ts).
+    setModeSource(this.paths.root, this.modeSource)
     // A deployment hands over empty folders, so make the ones the work needs.
     for (const dir of [this.paths.workspace, join(this.paths.state, 'notes'), join(this.paths.state, 'skills')]) mkdirSync(dir, { recursive: true })
-    this.store = new Store(this.paths.db, this.clock)
     this.given = options.engines ?? {}
     // Read the rules once now, so the last good ones are on record before anything can break the file.
     this.policy()
@@ -183,11 +279,30 @@ export class Assistant {
   channelNames(): string[] {
     return this.channels.map((c) => c.name)
   }
-  private each(run: (channel: Channel) => void | Promise<void> | undefined) {
-    for (const channel of this.channels)
+  /**
+   * Whether a channel is sent this kind of message. This is the one place a channel's "gets"
+   * setting is honoured: a channel that does not name it, or was added by code, gets everything.
+   */
+  channelGets(channel: string, kind: MessageKind): boolean {
+    const wanted = this.config.channels[channel]?.gets
+    return !Array.isArray(wanted) || wanted.includes(kind)
+  }
+  /** Hand something of a kind to every channel that gets that kind. */
+  private each(kind: MessageKind, run: (channel: Channel) => void | Promise<void> | undefined) {
+    for (const channel of this.channels) {
+      if (!this.channelGets(channel.name, kind)) continue
       void Promise.resolve()
         .then(() => run(channel))
         .catch((e) => this.store.log('error', `Channel ${channel.name}: ${message(e)}`))
+    }
+  }
+  /** A sentence of the assistant's own, in the wording in force for this home (src/words.ts). */
+  say(key: string, values: Record<string, string | number> = {}): string {
+    return say(this.paths, key, values)
+  }
+  /** What a piece of work is called in a sentence, in this home's words. */
+  label(event: EventRow): string {
+    return label(event, this.paths)
   }
   private oops = (text: string) => void this.store.log('error', text)
   /** Log a problem that would otherwise repeat on every tick only the first time it is seen. */
@@ -211,8 +326,9 @@ export class Assistant {
    */
   reload(): Config {
     try {
-      this.config = loadConfig(this.paths)
+      this.config = loadConfig(this.paths, undefined, { modes: this.modesOn().map((m) => m.name) })
       this.problems.config = []
+      this.forgetGoneModes()
     } catch (e) {
       const found = e instanceof ConfigError ? e.problems.map((p) => `${basename(e.file)}: ${p}`) : [message(e)]
       if (found.join('\n') !== this.problems.config.join('\n')) this.store.log('error', `Settings not applied, the last good ones stay in force. ${found.join(' ')}`)
@@ -272,12 +388,193 @@ export class Assistant {
       // Its own folders, plus any the owner opened for writing through an area.
       roots: [paths.workspace, paths.state, ...areaRoots(paths)],
       // presets/ too: a preset carries settings and rules, so the assistant must not be able to write one for itself.
-      protected: [paths.policy, paths.config, join(paths.root, 'config.local.json'), paths.private, paths.extensions, paths.areas, join(paths.root, 'presets')],
+      protected: [paths.policy, paths.config, join(paths.root, 'config.local.json'), paths.private, paths.extensions, paths.areas, join(paths.root, 'presets'), join(paths.root, 'words.json')],
       protectedNames: ['policy.json', `${home}/config.json`, `${home}/config.local.json`, `${home}/extensions`, `${home}/areas`, 'state.db'],
       cwd: paths.workspace,
       // What later sessions are shown or look up: a turn that read outside content asks before it writes here (policy.taintedMemory).
       memory: [paths.state, paths.soul, paths.prompts],
     }
+  }
+
+  // --- modes: ways of behaving that are on for a while (src/layers.ts, docs/modes.md) ---
+  // Which modes are on is kept in the store, so a restart keeps them. The owner switches one
+  // (a chat command, the dashboard, the command line) and so does a mode's own schedule. The
+  // model has no tool for it, because a mode's presets can loosen the rules.
+
+  private modeSource = () => this.modesOn().map((m) => m.name)
+  /** The modes that are on, in the order they were switched on. */
+  modesOn(): ModeOn[] {
+    try {
+      const saved = JSON.parse(this.store.kv('modes') ?? '[]') as Partial<ModeOn>[]
+      return saved
+        .filter((m): m is Partial<ModeOn> & { name: string } => typeof m?.name === 'string')
+        .map((m) => ({ name: m.name, why: m.why === 'schedule' ? 'schedule' : 'you', since: +(m.since ?? 0), until: typeof m.until === 'number' ? m.until : null }))
+    } catch {
+      return []
+    }
+  }
+  private saveModes(list: ModeOn[]) {
+    if (list.length) this.store.setKv('modes', JSON.stringify(list))
+    else this.store.delKv('modes')
+  }
+  /** Modes the owner switched off by hand inside their window, by the start of that window: they stay off until the next one begins. */
+  private modesHeldOff(): Record<string, number> {
+    try {
+      return JSON.parse(this.store.kv('modes:off') ?? '{}') as Record<string, number>
+    } catch {
+      return {}
+    }
+  }
+  private holdModeOff(name: string, windowStart: number | undefined) {
+    const marks = this.modesHeldOff()
+    if (windowStart === undefined) delete marks[name]
+    else marks[name] = windowStart
+    if (Object.keys(marks).length) this.store.setKv('modes:off', JSON.stringify(marks))
+    else this.store.delKv('modes:off')
+  }
+
+  /** Every mode in the settings, with whether it is on, until when, and who switched it. */
+  modeList(): ModeInfo[] {
+    const now = this.clock.now()
+    const on = new Map(this.modesOn().map((m) => [m.name, m]))
+    return Object.entries(this.config.modes).map(([name, mode]) => {
+      const live = on.get(name)
+      return {
+        name,
+        description: mode.description ?? '',
+        on: !!live,
+        until: live?.until ?? null,
+        why: live?.why ?? null,
+        when: mode.when ?? null,
+        next: mode.when && !live ? (nextWindowStart(mode.when, this.config.timezone, now) ?? null) : null,
+        presets: mode.presets ?? [],
+        settings: flatSettings(mode.config ?? {}),
+      }
+    })
+  }
+
+  /**
+   * The owner switches a mode on or off. On: until it is switched off, or for `minutes`, or until
+   * the moment `until`. Inside the mode's own scheduled window, with no end named, it goes back
+   * on its schedule and ends when the window does. Off inside its window: it stays off until the
+   * next window begins. Nothing is switched on unless the settings load with it.
+   */
+  setMode(name: string, on: boolean, options: { minutes?: number; until?: number } = {}): { ok: boolean; text: string } {
+    const now = this.clock.now()
+    const tz = this.config.timezone
+    const mode = this.config.modes[name]
+    const list = this.modesOn()
+    const was = list.find((m) => m.name === name)
+    const known = Object.keys(this.config.modes)
+    const unknown = () => ({ ok: false, text: known.length ? this.say('modes.unknown', { name, known: known.join(', ') }) : this.say('modes.none') })
+    const window = mode?.when ? windowAt(mode.when, tz, now) : undefined
+    if (!on) {
+      if (!was) return mode ? { ok: false, text: this.say('modes.not-on', { name }) } : unknown()
+      limits.ownerSeen(this)
+      if (window) this.holdModeOff(name, window.start)
+      this.putModes(list.filter((m) => m.name !== name), [`Mode "${name}" was switched off by you.${window ? ' It stays off until its next scheduled start.' : ''}`])
+      const next = window && mode?.when ? nextWindowStart(mode.when, tz, now) : undefined
+      return { ok: true, text: next ? this.say('modes.off-until-next', { name, next: localStamp(next, tz) }) : this.say('modes.off', { name }) }
+    }
+    if (!mode) return unknown()
+    let until = options.until ?? (options.minutes !== undefined ? now + options.minutes * MINUTE : null)
+    if (until !== null && !(until > now)) return { ok: false, text: this.say('modes.past') }
+    // Inside its own window with no end named, it is simply back on its schedule.
+    const scheduled = until === null && !!window
+    if (window && until === null) until = window.end
+    const entry: ModeOn = { name, why: scheduled ? 'schedule' : 'you', since: was?.since ?? now, until }
+    const line = `Mode "${name}" was switched on by you${until ? `, until ${localStamp(until, tz)}` : ''}.`
+    const problem = this.putModes(was ? list.map((m) => (m.name === name ? entry : m)) : [...list, entry], [line], true)
+    if (problem) return { ok: false, text: this.say('modes.not-switched', { name, why: problem }) }
+    limits.ownerSeen(this)
+    this.holdModeOff(name, undefined)
+    return { ok: true, text: until ? this.say('modes.on-until', { name, until: localStamp(until, tz) }) : this.say('modes.on', { name }) }
+  }
+
+  /**
+   * Put a list of modes in force: the settings are loaded again with it, each line is logged, and
+   * the owner's screens are told. With `adding`, nothing changes unless the settings load with the
+   * new list, and the reason comes back. Taking a mode away always happens: if the settings
+   * cannot be read right now (a file is broken), the last good ones stay in force as they do for
+   * any edit, but the ended mode's presets go at once, so its rules and prompts never outlive it.
+   */
+  private putModes(list: ModeOn[], lines: string[], adding = false): string | undefined {
+    const names = list.map((m) => m.name)
+    if (adding) {
+      try {
+        this.config = loadConfig(this.paths, undefined, { modes: names })
+        this.problems.config = []
+      } catch (e) {
+        return e instanceof ConfigError ? e.problems.join(' ') : message(e)
+      }
+      this.saveModes(list)
+    } else {
+      this.saveModes(list)
+      this.reload()
+      if (this.problems.config.length) {
+        const over: Preset[] = []
+        for (const name of names) for (const preset of resolvePresets(this.paths.root, this.config.modes[name]?.presets ?? []).stack) if (!over.some((p) => p.name === preset.name)) over.push(preset)
+        setLayers(this.paths.root, { under: layersOf(this.paths.root).under, over, modes: names })
+      }
+    }
+    for (const line of lines) this.store.log('mode', line)
+    this.changed('modes')
+    return undefined
+  }
+
+  /** A mode that is on and no longer in the settings is off: the settings were already loaded without it. */
+  private forgetGoneModes() {
+    const list = this.modesOn()
+    const gone = list.filter((m) => !this.config.modes[m.name])
+    if (!gone.length) return
+    this.saveModes(list.filter((m) => this.config.modes[m.name]))
+    for (const m of gone) this.store.log('mode', `Mode "${m.name}" is no longer in the settings, so it is off.`)
+    this.changed('modes')
+  }
+
+  /** Called by the timer: end the modes whose time is up, and follow each mode's schedule. */
+  private modesTick(now: number) {
+    const tz = this.config.timezone
+    const modes = this.config.modes
+    const before = this.modesOn()
+    const held = this.modesHeldOff()
+    const kept: ModeOn[] = []
+    const ended: string[] = []
+    for (const m of before) {
+      const when = modes[m.name]?.when
+      const window = when ? windowAt(when, tz, now) : undefined
+      if (m.why === 'schedule' && !window) ended.push(`Mode "${m.name}" ended, as scheduled.`)
+      else if (m.why === 'you' && m.until !== null && m.until <= now) {
+        ended.push(`Mode "${m.name}" ended: its time was up.`)
+        // The owner gave it an end inside its window: the schedule does not switch it straight back on.
+        if (window) this.holdModeOff(m.name, (held[m.name] = window.start))
+      } else kept.push(m.why === 'schedule' && window && m.until !== window.end ? { ...m, until: window.end } : m)
+    }
+    if (ended.length) this.putModes(kept, ended)
+    else if (JSON.stringify(kept) !== JSON.stringify(before)) {
+      // Only an end time moved (the schedule was edited): nothing starts or ends.
+      this.saveModes(kept)
+      this.changed('modes')
+    }
+    for (const [name, mode] of Object.entries(modes)) {
+      const window = mode.when ? windowAt(mode.when, tz, now) : undefined
+      // "Off by hand" holds for the window it was said in, and is forgotten once that window is over.
+      if (held[name] !== undefined && held[name] !== window?.start) this.holdModeOff(name, undefined)
+      else if (held[name] !== undefined) continue
+      const list = this.modesOn()
+      if (!window || list.some((m) => m.name === name)) continue
+      const problem = this.putModes([...list, { name, why: 'schedule', since: now, until: window.end }], [`Mode "${name}" is on until ${localStamp(window.end, tz)}, as scheduled.`], true)
+      if (problem) this.oopsOnce(`Mode "${name}" could not be switched on as scheduled: ${problem}`)
+    }
+  }
+
+  /** How much the assistant does unasked in a lane: the lane's own level when it sets one, else the initiative setting. */
+  initiativeOf(lane?: string): number {
+    return initiativeOf(this.config, lane)
+  }
+  /** How long one turn in a lane may take, in minutes. */
+  turnMinutes(lane: string): number {
+    return this.config.lanes[lane]?.turnMinutes ?? this.config.limits.turnMinutes
   }
 
   /** The profile a lane uses, or a named one. */
@@ -350,7 +647,7 @@ export class Assistant {
   async start(options: { tickSeconds?: number } = {}) {
     const { store } = this
     // Whatever is still marked as running was cut off by a crash: a clean stop puts its work back itself.
-    const recovered = store.recover()
+    const recovered = store.recover(this.config.limits.crashesBeforeGivingUp)
     if (recovered.requeued || recovered.failed.length) store.log('recovered', `After a restart: ${recovered.requeued} put back in the queue, ${recovered.failed.length} given up on.`)
     // A message sent while a turn was running, which no turn is known to have read, is answered as a message of its own.
     for (const steer of store.pendingSteers()) {
@@ -385,10 +682,10 @@ export class Assistant {
   private gaveUp(event: EventRow) {
     const body = JSON.parse(event.body) as { text?: string }
     const said = event.kind === 'chat' && body.text ? `: "${body.text.slice(0, 300)}"` : ''
-    const text = `I gave up on something after a restart cut it off ${CRASH_LIMIT} times while it was running: ${label(event)}${said}. It will not be tried again by itself. If you still want it, ask again.`
+    const text = this.say('turns.gave-up', { times: this.config.limits.crashesBeforeGivingUp, what: this.label(event), said })
     this.store.log('error', text, event.id)
     // The owner's own message is said in the chat, and pushed: they may have written it hours ago. Other work follows the rules for failure notes.
-    if (event.kind === 'chat') this.post('note', text, event.id, 'error', true)
+    if (event.kind === 'chat') this.post('note', text, event.id, 'error', true, undefined, 'reply')
     else notify.failed(this, event, text, event.lane, false)
   }
 
@@ -402,6 +699,7 @@ export class Assistant {
     for (const channel of this.channels) await Promise.resolve(channel.stop?.()).catch(() => {})
     // This was a stop, not a crash: what was cut off goes back in the queue without a mark against it.
     this.store.requeueRunning()
+    if (modeSources(this.paths.root) === this.modeSource) setModeSource(this.paths.root, undefined)
     this.store.close()
   }
 
@@ -452,7 +750,7 @@ export class Assistant {
   }
 
   working(): { lane: string; event: number; kind: string; title: string; started: number | null }[] {
-    return [...this.running.values()].map((r) => ({ lane: r.lane, event: r.event.id, kind: r.event.kind, title: label(r.event), started: r.event.started }))
+    return [...this.running.values()].map((r) => ({ lane: r.lane, event: r.event.id, kind: r.event.kind, title: this.label(r.event), started: r.event.started }))
   }
 
   /** Resolves when the queue has nothing ready and nothing is running (tests, and `ask`). */
@@ -494,7 +792,7 @@ export class Assistant {
     }
     // Back after a long silence: say once that the routines were paused, and how to start them again.
     const back = limits.welcomeBack(this)
-    if (back) this.post('note', back, null, 'command', false)
+    if (back) this.post('note', back, null, 'command', false, undefined, 'reply')
 
     // While it is answering, a new message goes to the running turn instead of waiting behind it.
     if (config.chat.whileBusy === 'steer' && channel !== 'api') {
@@ -542,9 +840,9 @@ export class Assistant {
     try {
       text = await command.run(this, args.trim(), channel)
     } catch (e) {
-      text = `/${command.name} failed: ${message(e)}`
+      text = this.say('turns.command-failed', { name: command.name, error: message(e) })
     }
-    if (text.trim()) this.post('note', text, null, 'command', false)
+    if (text.trim()) this.post('note', text, null, 'command', false, undefined, 'reply')
   }
 
   /** Files that came with a message are kept in the workspace, where the assistant can read them. */
@@ -603,7 +901,10 @@ export class Assistant {
     if (this.stopping) return
     const { store, clock } = this
     const before = JSON.stringify(this.config.channels)
-    const config = this.reload()
+    this.reload()
+    // A mode ending or starting loads the settings again, so everything below sees the ones now in force.
+    this.guarded('Following the modes', () => this.modesTick(clock.now()))
+    const config = this.config
     if (JSON.stringify(config.channels) !== before) void this.syncChannels()
     this.drainRequest()
     const now = clock.now()
@@ -689,7 +990,16 @@ export class Assistant {
     const { store, config } = this
     const cutoff = now - config.limits.approvalExpiryHours * HOUR
     let changed = store.run("UPDATE approvals SET status='expired', decided=? WHERE status='pending' AND created<?", now, cutoff).changes > 0
-    changed = store.run("UPDATE questions SET status='expired', decided=? WHERE status='pending' AND created<?", now, cutoff).changes > 0 || changed
+    const questionCutoff = now - (config.limits.questionExpiryHours || config.limits.approvalExpiryHours) * HOUR
+    changed = store.run("UPDATE questions SET status='expired', decided=? WHERE status='pending' AND created<?", now, questionCutoff).changes > 0 || changed
+    // An idea nobody answered is withdrawn too, when the settings give ideas a life (pitches.expiryDays).
+    if (config.pitches.expiryDays > 0) {
+      for (const idea of store.all<PitchRow>("SELECT * FROM pitches WHERE status='proposed' AND created<?", now - config.pitches.expiryDays * 24 * HOUR)) {
+        store.run("UPDATE pitches SET status='expired', decided=? WHERE id=? AND status='proposed'", now, idea.id)
+        store.log('idea', `"${idea.title}": no answer in ${config.pitches.expiryDays} days, so it was withdrawn.`)
+        this.emit({ type: 'changed', what: 'pitches' })
+      }
+    }
     const minutes = config.limits.unattendedApprovalMinutes
     if (minutes > 0) {
       for (const card of store.all<ApprovalRow>("SELECT * FROM approvals WHERE status='pending' AND lane!='chat' AND shown IS NOT NULL AND shown<=?", now - minutes * MINUTE)) {
@@ -714,7 +1024,7 @@ export class Assistant {
     if (limits.away(this)) return ''
     if (+(store.kv('routines:paused-until') ?? 0) > now) return 'paused after repeated failures'
     if (this.draining) return 'draining'
-    if (routine.minInitiative > config.initiative) return 'initiative setting is lower'
+    if (routine.minInitiative > this.initiativeOf(routine.lane)) return 'initiative setting is lower'
     if (!routine.inQuietHours && this.quiet(now)) return 'quiet hours'
     const over = this.overBudget()
     if (over) {
@@ -798,7 +1108,7 @@ export class Assistant {
       if (plan.skip !== undefined) {
         setAside = true
         store.finish(event.id, 'done', plan.skip)
-        store.log('skipped', `${label(event)}: ${plan.skip}`, event.id)
+        store.log('skipped', `${this.label(event)}: ${plan.skip}`, event.id)
         return
       }
       // Asked: the owner's own message, yes or answer, or work handed on from one. Everything else outside the chat is unasked.
@@ -824,13 +1134,13 @@ export class Assistant {
         } catch (e) {
           if (abort.signal.aborted) throw e
           // The sorter is a saving, not a wall: when it cannot be reached the event gets its full turn.
-          store.log('error', `${label(event)}: the triage model could not be asked, so the event gets a full turn unsorted. ${message(e).slice(0, 300)}`, event.id)
+          store.log('error', `${this.label(event)}: the triage model could not be asked, so the event gets a full turn unsorted. ${message(e).slice(0, 300)}`, event.id)
         }
         if (/^\s*IGNORE\b/i.test(verdict)) {
           // Nothing nobody asked for was done, so nothing is counted against the day.
           if (unasked) limits.refund(this)
           store.finish(event.id, 'done', `Looked at and left alone: ${verdict.replace(/^\s*IGNORE\b[:\s-]*/i, '').slice(0, 300)}`)
-          store.log('skipped', `${label(event)}: needs nothing. ${verdict.replace(/^\s*IGNORE\b[:\s-]*/i, '').slice(0, 200)}`, event.id)
+          store.log('skipped', `${this.label(event)}: needs nothing. ${verdict.replace(/^\s*IGNORE\b[:\s-]*/i, '').slice(0, 200)}`, event.id)
           return
         }
       }
@@ -844,8 +1154,8 @@ export class Assistant {
       if (plan.reply && result.text.trim()) {
         // The reply to a yes or an answer given on a card goes to where the owner gave it: they have left the chat they started in.
         const answered = event.kind === 'approved' || event.kind === 'answer' || run.via !== undefined
-        this.post('assistant', result.text, event.id, 'reply', answered, run.via)
-      } else if (result.text.trim()) store.log('done', `${label(event)}: ${result.text.trim().slice(0, 600)}`, event.id)
+        this.post('assistant', result.text, event.id, 'reply', answered, run.via, 'reply')
+      } else if (result.text.trim()) store.log('done', `${this.label(event)}: ${result.text.trim().slice(0, 600)}`, event.id)
       if (event.kind === 'chat') store.setKv('onboarded', '1')
       if (lane !== 'chat') store.delKv('background:failures')
       // A message steered in too late to be read is answered as a message of its own.
@@ -856,26 +1166,29 @@ export class Assistant {
       // Out of time is a failure like any other. Only a stop the owner asked for is a stop.
       const timedOut = run.ended === 'timeout'
       const stopped = abort.signal.aborted && !timedOut
-      error = timedOut ? `It ran out of time: one turn may take ${config.limits.turnMinutes} minutes.` : stopped ? 'Stopped before it finished.' : message(e)
+      error = timedOut ? this.say('turns.out-of-time', { minutes: this.turnMinutes(lane) }) : stopped ? this.say('turns.stopped-early') : message(e)
       store.finish(event.id, stopped ? 'cancelled' : 'failed', null, error)
       store.step(event.id, 'error', error)
-      store.log('error', `${label(event)}: ${error}`, event.id)
+      store.log('error', `${this.label(event)}: ${error}`, event.id)
       this.report('error', `${event.kind} in ${lane} failed`, { event: event.id })
       // A failed routine shows in Activity. Anything the owner is waiting on says so in the chat.
       const quietKind = event.kind === 'routine' || plan?.triage
       if (!quietKind) {
-        if (stopped) this.post('note', `Stopped: ${label(event)}.`, event.id, 'error', lane !== 'chat')
-        else notify.failed(this, event, `${label(event)} failed: ${error}`, lane, asked)
+        if (stopped) this.post('note', this.say('turns.stopped', { what: this.label(event) }), event.id, 'error', lane !== 'chat', undefined, 'reply')
+        else notify.failed(this, event, this.say('turns.failed', { what: this.label(event), error }), lane, asked)
       }
       // What was steered into a turn that failed still deserves an answer, unless the model had read it or the owner stopped the turn.
       this.settleSteers(run, stopped ? 'dropped' : notRead(e))
       if (lane !== 'chat' && !stopped) {
         const failures = +(store.kv('background:failures') ?? 0) + 1
         store.setKv('background:failures', String(failures))
-        if (failures >= 3) {
-          store.setKv('routines:paused-until', String(this.clock.now() + HOUR))
+        // How many in a row, and how long the pause is, are settings (limits.backgroundFailuresBeforePause, limits.pauseAfterFailuresMinutes).
+        const most = this.config.limits.backgroundFailuresBeforePause
+        if (most > 0 && failures >= most) {
+          const minutes = this.config.limits.pauseAfterFailuresMinutes
+          store.setKv('routines:paused-until', String(this.clock.now() + minutes * MINUTE))
           store.delKv('background:failures')
-          store.log('paused', 'Three background failures in a row: routines are paused for an hour.')
+          store.log('paused', `${most} background failures in a row: routines are paused for ${minutes} minutes.`)
         }
       }
     } finally {
@@ -892,17 +1205,17 @@ export class Assistant {
     if (stop.how === 'wait') {
       // Back in the queue until the day turns. The timer lets it go sooner if the limit lifts (a setting was raised).
       store.putBack(event.id, nextDayStart(this.clock.now(), config.timezone), stop.limit)
-      if (!event.held) store.log('waiting', `${label(event)} waits: ${stop.why}. It runs when the limit lifts.`, event.id)
+      if (!event.held) store.log('waiting', `${this.label(event)} waits: ${stop.why}. It runs when the limit lifts.`, event.id)
     } else if (stop.how === 'drop') {
       store.finish(event.id, 'cancelled', null, `Not run: ${stop.why}.`)
-      store.log('skipped', `${label(event)} was not looked at: ${stop.why}.`, event.id)
+      store.log('skipped', `${this.label(event)} was not looked at: ${stop.why}.`, event.id)
     } else {
-      const text = `${label(event)} was not answered: ${stop.why}. Nothing more runs until tomorrow, unless limits.dailyTurns is raised in the settings.`
+      const text = this.say('turns.not-answered', { what: this.label(event), why: stop.why })
       store.finish(event.id, 'failed', null, text)
       store.log('error', text, event.id)
       // The note itself tells them, so the once-a-day notice is marked as given.
       limits.firstTimeToday(this, stop.why)
-      this.post('note', text, event.id, 'error', false)
+      this.post('note', text, event.id, 'error', false, undefined, 'reply')
       return
     }
     limits.tellOnce(this, stop)
@@ -910,7 +1223,7 @@ export class Assistant {
 
   /** Run something with the turn's time limit on it. The clock starts when the work does, not while it waits its turn. */
   private async timed<T>(run: Run, work: () => Promise<T>): Promise<T> {
-    const timer = setTimeout(() => this.abort(run, 'timeout'), this.config.limits.turnMinutes * MINUTE)
+    const timer = setTimeout(() => this.abort(run, 'timeout'), this.turnMinutes(run.lane) * MINUTE)
     timer.unref()
     try {
       return await work()
@@ -926,8 +1239,14 @@ export class Assistant {
     const raw = this.store.kv(`session:${lane}`)
     if (!raw) return undefined
     const saved = JSON.parse(raw) as { day: string; handle: string }
-    if (this.config.chat.session === 'day' && saved.day !== localDay(this.clock.now(), this.config.timezone)) return undefined
+    if (this.config.chat.session === 'day' && saved.day !== this.sessionDay()) return undefined
     return saved.handle
+  }
+
+  /** The day a conversation belongs to. It turns at chat.dayStartsAt, so a late night can stay in the evening's conversation. */
+  private sessionDay(now = this.clock.now()): string {
+    const { h, mi } = parseHM(this.config.chat.dayStartsAt)
+    return localDay(now - (h * 60 + mi) * MINUTE, this.config.timezone)
   }
 
   /** Start the lane's conversation afresh. Memory and the handoff carry over; the transcript does not. */
@@ -972,6 +1291,7 @@ export class Assistant {
       session: () => session,
       waitMs: config.limits.approvalWaitSeconds * 1000,
       grantMs: config.limits.approvalExpiryHours * HOUR,
+      noes: config.limits.noesInARow,
       announce: () => this.changed('approvals'),
       asks: (call) => outsideAsks(tools, call),
       signal,
@@ -1052,7 +1372,7 @@ export class Assistant {
           // An answer that arrives after this turn wakes the assistant in the same conversation.
           store.run('UPDATE approvals SET session=? WHERE event=? AND session IS NULL', session, event.id)
           store.run('UPDATE questions SET session=? WHERE event=? AND session IS NULL', session, event.id)
-          if (plan.session === 'conversation') store.setKv(`session:${lane}`, JSON.stringify({ day, handle: session }))
+          if (plan.session === 'conversation') store.setKv(`session:${lane}`, JSON.stringify({ day: this.sessionDay(), handle: session }))
         }
         const model = result.model ?? profile.model ?? profile.use
         store.addUsage(day, lane, model, result.tokens, result.cost)
@@ -1108,13 +1428,15 @@ export class Assistant {
   /**
    * Put a message in the conversation and send it to the channels. `push` says the owner did
    * not just ask for it here; with `only`, just that channel is told so (the one they answered on).
+   * `kind` says what sort of message it is, for channels that only take some kinds (a channel's
+   * "gets" setting). Left out: "unprompted" when it is pushed, "reply" otherwise.
    */
-  post(role: MessageRow['role'], text: string, event: number | null, channel: string, push: boolean, only?: string): MessageRow {
+  post(role: MessageRow['role'], text: string, event: number | null, channel: string, push: boolean, only?: string, kind: MessageKind = push ? 'unprompted' : 'reply'): MessageRow {
     const id = this.store.say(role, text, event, channel)
     const row = this.store.get<MessageRow>('SELECT * FROM messages WHERE id=?', id)!
     this.emit({ type: 'message', message: row })
     runHooksSync('message', this.oops, this, row)
-    this.each((c) => c.message?.(row, push && (only === undefined || c.name === only)))
+    this.each(kind, (c) => c.message?.(row, push && (only === undefined || c.name === only)))
     this.report('message.sent', `${role} message`, { event })
     return row
   }
@@ -1159,7 +1481,7 @@ export class Assistant {
   /** The owner pressed a button on a part's card. */
   async act(part: string, id: string, action: string, note = ''): Promise<{ ok: boolean; text: string }> {
     const source = cardSource(part)
-    if (!source) return { ok: false, text: `Nothing called "${part}" has cards.` }
+    if (!source) return { ok: false, text: this.say('cards.no-part', { part }) }
     try {
       const result = await source.act(this, id, action, note)
       limits.ownerSeen(this)
@@ -1191,24 +1513,24 @@ export class Assistant {
       // `shown` starts the clock on a card nobody is watching, so one raised at night is not gone by morning.
       store.run('UPDATE approvals SET announced=1, shown=? WHERE id=?', this.clock.now(), a.id)
       const card = this.approvalCard(a)
-      this.each((c) => c.card?.(card))
+      this.each('card', (c) => c.card?.(card))
     }
     for (const q of store.all<QuestionRow>("SELECT * FROM questions WHERE status='pending' AND announced=0 ORDER BY id")) {
       if (quiet && q.lane !== 'chat') continue
       store.run('UPDATE questions SET announced=1 WHERE id=?', q.id)
-      this.each((c) => c.card?.(questionCard(q)))
+      this.each('card', (c) => c.card?.(questionCard(q)))
     }
     if (quiet) return
     for (const p of store.all<PitchRow>("SELECT * FROM pitches WHERE status='proposed' AND announced=0 ORDER BY id")) {
       store.run('UPDATE pitches SET announced=1 WHERE id=?', p.id)
-      this.each((c) => c.card?.(pitchCard(p)))
+      this.each('card', (c) => c.card?.(pitchCard(p)))
     }
     // A part's card is sent to the channels once. A quiet one stays on the dashboard.
     for (const card of this.partCards()) {
       const key = `card:told:${card.part}:${card.id}`
       if (card.quiet || store.kv(key)) continue
       store.setKv(key, '1')
-      this.each((c) => c.card?.(card))
+      this.each('card', (c) => c.card?.(card))
     }
   }
 
@@ -1225,8 +1547,8 @@ export class Assistant {
   decide(id: number, decision: 'approve' | 'decline' | 'always', note = '', via?: string): { ok: boolean; text: string } {
     const { store, clock } = this
     const row = store.get<ApprovalRow>('SELECT * FROM approvals WHERE id=?', id)
-    if (!row) return { ok: false, text: 'No such approval.' }
-    if (row.status !== 'pending') return { ok: false, text: `Already ${row.status}.` }
+    if (!row) return { ok: false, text: this.say('approvals.missing') }
+    if (row.status !== 'pending') return { ok: false, text: this.say('approvals.already', { status: row.status }) }
     const yes = decision !== 'decline'
     const card = this.approvalCard(row) // before this answer is counted
     const learn = decision === 'always' && card.offerAlways
@@ -1246,9 +1568,9 @@ export class Assistant {
         if (found.length) throw Error(found.join(' '))
       })
     } catch (e) {
-      return { ok: false, text: `Nothing was decided, because the rules file could not be changed: ${message(e)} Fix policy.json, or answer with a plain yes.` }
+      return { ok: false, text: this.say('approvals.rules-broken', { error: message(e) }) }
     }
-    const text = !yes ? 'Declined.' : learn ? `Approved, and "${row.kind}" is allowed from now on.` : decision === 'always' ? 'Approved this once. This kind of call cannot be allowed for good yet.' : 'Approved.'
+    const text = !yes ? this.say('approvals.declined') : learn ? this.say('approvals.approved-always', { rule: row.kind }) : decision === 'always' ? this.say('approvals.approved-once') : this.say('approvals.approved')
     limits.ownerSeen(this)
     appendLine(join(this.paths.state, 'trust', 'ledger.jsonl'), { at: new Date(clock.now()).toISOString(), rule: row.kind, tool: row.tool, verdict: decision, outside: !!row.tainted })
     store.log(yes ? 'approved' : 'declined', row.summary.slice(0, 300), row.event)
@@ -1273,8 +1595,8 @@ export class Assistant {
   judge(id: number, verdict: 'do' | 'later' | 'no' | 'less', note = '', via?: string): { ok: boolean; text: string } {
     const { store, clock } = this
     const row = store.get<PitchRow>('SELECT * FROM pitches WHERE id=?', id)
-    if (!row) return { ok: false, text: 'No such idea.' }
-    if (row.status !== 'proposed') return { ok: false, text: `Already answered: ${row.status}.` }
+    if (!row) return { ok: false, text: this.say('ideas.missing') }
+    if (row.status !== 'proposed') return { ok: false, text: this.say('ideas.already', { status: row.status }) }
     const status = { do: 'accepted', later: 'later', no: 'declined', less: 'less' }[verdict]
     store.run('UPDATE pitches SET status=?, note=?, decided=? WHERE id=?', status, note || null, clock.now(), id)
     limits.ownerSeen(this)
@@ -1282,16 +1604,16 @@ export class Assistant {
     store.log('idea', `"${row.title}": ${verdict}`)
     if (verdict === 'do') this.enqueue('pitch', 'worker', { pitch: id, title: row.title, ...(via ? { via } : {}) })
     this.emit({ type: 'changed', what: 'pitches' })
-    return { ok: true, text: verdict === 'do' ? 'On it.' : 'Noted.' }
+    return { ok: true, text: this.say(verdict === 'do' ? 'ideas.on-it' : 'ideas.noted') }
   }
 
   /** The owner answers a question the assistant asked. */
   answer(id: number, text: string, via?: string): { ok: boolean; text: string } {
     const { store, clock } = this
     const row = store.get<QuestionRow>('SELECT * FROM questions WHERE id=?', id)
-    if (!row) return { ok: false, text: 'No such question.' }
-    if (row.status !== 'pending') return { ok: false, text: `Already ${row.status}.` }
-    if (!text.trim()) return { ok: false, text: 'Say something.' }
+    if (!row) return { ok: false, text: this.say('questions.missing') }
+    if (row.status !== 'pending') return { ok: false, text: this.say('questions.already', { status: row.status }) }
+    if (!text.trim()) return { ok: false, text: this.say('questions.empty') }
     store.run("UPDATE questions SET status='answered', answer=?, decided=? WHERE id=?", text.trim(), clock.now(), id)
     limits.ownerSeen(this)
     store.log('answered', `"${row.question.slice(0, 120)}": ${text.trim().slice(0, 200)}`, row.event)
@@ -1301,7 +1623,7 @@ export class Assistant {
       answered(`question:${id}`, store)
     } else this.enqueue('answer', row.lane, { question: id, ...(via ? { via } : {}) })
     this.emit({ type: 'changed', what: 'questions' })
-    return { ok: true, text: 'Thanks.' }
+    return { ok: true, text: this.say('questions.thanks') }
   }
 
   /**
@@ -1333,7 +1655,12 @@ export class Assistant {
       owner: config.owner,
       timezone: config.timezone,
       initiative: config.initiative,
+      /** The rules mode (careful or trusted). The modes that are on are in `modes`. */
       mode: this.policy().mode,
+      /** The modes that are on, in the order they were switched on. */
+      modes: this.modesOn().map(({ name, until, why }) => ({ name, until, why })),
+      /** The presets this home is built from, as its settings name them. */
+      presets: config.presets,
       now,
       problems: [...this.problems.config, ...this.problems.policy],
       quiet: this.quiet(now),
@@ -1347,7 +1674,7 @@ export class Assistant {
       loops: store.openLoops(),
       schedules: store.jobs(),
       routines: Object.entries(config.routines).map(([name, r]) => ({ name, enabled: r.enabled, lane: r.lane, when: r.cron ?? `every ${r.everyMinutes} min`, next: r.enabled ? +(store.kv(`routine:${name}:next`) ?? 0) : 0 })),
-      queue: store.all<EventRow>("SELECT * FROM events WHERE status='queued' ORDER BY due, id LIMIT 50").map((e) => ({ id: e.id, kind: e.kind, lane: e.lane, title: label(e), due: e.due })),
+      queue: store.all<EventRow>("SELECT * FROM events WHERE status='queued' ORDER BY due, id LIMIT 50").map((e) => ({ id: e.id, kind: e.kind, lane: e.lane, title: this.label(e), due: e.due })),
       activity: store.activity(80),
       working: this.working(),
       lanes: Object.fromEntries(Object.entries(config.lanes).map(([name, l]) => [name, { profile: l.profile, model: this.profile(name).model ?? null, concurrency: l.concurrency }])),
@@ -1375,7 +1702,7 @@ export class Assistant {
     const event = store.event(id)
     if (!event) return undefined
     return {
-      event: { ...event, title: label(event) },
+      event: { ...event, title: this.label(event) },
       steps: store.steps(id),
       activity: store.all('SELECT * FROM activity WHERE event=? ORDER BY id', id),
       messages: store.all<MessageRow>('SELECT * FROM messages WHERE event=? ORDER BY id', id),
@@ -1418,24 +1745,19 @@ const toolLine = (call: { kind: string; tool: string; command?: string; path?: s
 
 export const fileLines = (files: SavedFile[] = []) => (files.length ? `\n\nFiles that came with it:\n${files.map((f) => `- ${f.path} (${f.mimeType})`).join('\n')}` : '')
 
-/** What a piece of work is called in a sentence: 'Schedule "water the plants"'. */
-export function label(event: EventRow): string {
+/** The kinds of work that have a name of their own (the "work" sentences above). Any other kind is called by its kind. */
+const NAMED_WORK = new Set(['chat', 'job', 'task', 'routine', 'approved', 'answer', 'pitch', 'hook', 'source', 'prepared', 'handoff-accepted'])
+/** A home that is not there (a caller that names none) says the default wording. */
+const NO_HOME = '/nonexistent/assistant-home'
+
+/**
+ * What a piece of work is called in a sentence: 'Schedule "water the plants"'. With `where`
+ * (a home), in that home's own wording; without, in the default wording.
+ */
+export function label(event: EventRow, where?: Paths | string): string {
   const body = JSON.parse(event.body) as { name?: string; title?: string }
-  const names: Record<string, string> = {
-    chat: 'Your message',
-    job: 'Schedule',
-    task: 'Background task',
-    routine: 'Routine',
-    approved: 'The approved action',
-    answer: 'Your answer',
-    pitch: 'The idea you approved',
-    hook: 'Hook',
-    source: 'Source',
-    prepared: 'The prepared item you said yes to',
-    'handoff-accepted': 'The request you accepted',
-  }
   const what = body.title ?? body.name
-  return `${names[event.kind] ?? event.kind}${what ? ` "${what}"` : ''}`
+  return `${NAMED_WORK.has(event.kind) ? say(where ?? NO_HOME, `work.${event.kind}`) : event.kind}${what ? ` "${what}"` : ''}`
 }
 
 /** ${NAME} in a header or env value is filled from the host environment at call time. Servers switched off are left out. */

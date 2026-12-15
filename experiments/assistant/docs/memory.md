@@ -143,7 +143,7 @@ There are no empty snapshots. Looking for changes is a directory listing, so git
 
 **Looking.**
 
-- `/history [n]` in chat lists the latest changes: id, time, why, and the files with lines added and removed.
+- `/history [n]` in chat lists the latest changes: id, time, why, and the files with lines added and removed. Without `n` it shows `settings.history.listed` (10). What `/history` and `/undo` say in their own words can be reworded under `history.<key>` in your home's `words.json` ([words.md](words.md)).
 - `GET /api/history?path=&limit=` returns `{ available, entries: [{ id, at, message, by, files: [{ path, added, removed }] }] }`. `by` is `assistant`, `owner`, `start`, `restore` or `undo`. With `path`, only snapshots that changed that file or folder. When there is no history, `available` is false and `reason` says why.
 - `GET /api/history/diff?id=&path=` returns `{ diff }`, a unified diff of what that snapshot changed (`path` is optional).
 - `GET /api/history/file?id=&path=` returns `{ text }`, the file as it was in that snapshot.
@@ -211,6 +211,8 @@ In `config.json`. Only name what you change.
 | `kinds` | `["chat", "job", "task", "hook"]` | The kinds of event that get recall before the turn. |
 | `stopwords` | `[]` | Extra words to ignore, on top of the built-in English ones. Example: `["der", "die", "das", "und"]`. |
 | `conversation` | `true` | Whether the tool, `/recall` and the route also search past conversation. |
+| `results` | `6` | How many results the `recall` tool gives when the model does not say, and how many `/recall` shows. From 1 to 20. |
+| `conversationChars` | `1200` | Most characters of one past message a search result shows. A longer one is cut with `…`. |
 
 ### `settings.history`
 
@@ -219,6 +221,7 @@ In `config.json`. Only name what you change.
 | `everySeconds` | `60` | How often to look for changes no turn made. |
 | `maxFileKb` | `2048` | A larger file is left out of the history. |
 | `git` | `"git"` | The git program to run. Example: `"/opt/homebrew/bin/git"`. |
+| `listed` | `10` | How many changes `/history` shows when it is not given a number. From 1 to 50. |
 
 ## Changing how it works
 
@@ -229,7 +232,8 @@ Everything is in two files, and each starts with a comment that says where thing
 - **Ranking:** the `score` function inside `search()`. It is three lines.
 - **What is shown before a turn, and its wording:** `recallBlock()`.
 - **Which events get recall, and from which text:** the `turn:before` hook and `wakeText()`.
-- **The over-limit notice:** the `memory-size` section, in the same file.
+- **The over-limit notice:** its words are `prompts/memory-size.md` (put your own copy in your home's `prompts/` folder or a preset's). It can use `{{files}}` (one line per file that is too long), `{{them}}` ("it" or "them"), `{{notes}}` (the notes folder) and the values every prompt file has. The section that fills it in is `memory-size` in `src/parts/memory.ts`.
+- **What `/recall` says when it has nothing to show:** `recall.no-words` and `recall.nothing`, in your home's `words.json` ([words.md](words.md)).
 - **What the history keeps:** `tracked()` and `kept()` in `src/parts/versions.ts`.
 - **When snapshots are taken and what their messages say:** the hooks at the bottom of that file, and `turnWhy()`.
 - **What the model is told about memory:** `prompts/system.md` (the Memory section) and `prompts/reflection.md`.

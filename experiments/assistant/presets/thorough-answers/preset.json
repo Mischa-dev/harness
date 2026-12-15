@@ -1,0 +1,13 @@
+{
+  "description": "Thorough answers: the answer, then the reasoning, what was checked and what was set aside, with terms explained. Changes only how it writes, so it stacks on any character.",
+  "config": {
+    "settings": {
+      "style": {
+        "length": "thorough",
+        "explain": "teach",
+        "format": "markdown",
+        "extra": "Lead with the answer in one or two sentences, then give the detail under short headings."
+      }
+    }
+  }
+}

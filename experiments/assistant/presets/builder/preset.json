@@ -1,0 +1,103 @@
+{
+  "description": "A coding partner. Terse, works in repositories, more workers side by side. Tests, builds and local git run without asking; a push still asks.",
+  "config": {
+    "initiative": 3,
+    "lanes": {
+      "background": {
+        "concurrency": 2
+      },
+      "worker": {
+        "concurrency": 4
+      }
+    },
+    "chat": {
+      "session": "continuous"
+    },
+    "routines": {
+      "morning": {
+        "enabled": false
+      },
+      "sweep": {
+        "cron": "0 9 * * 1-5"
+      }
+    },
+    "limits": {
+      "turnMinutes": 60,
+      "notifyPerDay": 6,
+      "unaskedTurnsPerDay": 60
+    },
+    "memory": {
+      "recallMax": 8
+    },
+    "settings": {
+      "style": {
+        "length": "brief",
+        "tone": "dry",
+        "format": "markdown",
+        "emoji": "never",
+        "explain": "little"
+      }
+    }
+  },
+  "policy": {
+    "promoteAfter": 2,
+    "allow": [
+      "Bash(npm test)",
+      "Bash(npm run test)",
+      "Bash(npm run build)",
+      "Bash(npm run lint)",
+      "Bash(npm run typecheck)",
+      "Bash(npm run check)",
+      "Bash(pnpm test)",
+      "Bash(yarn test)",
+      "Bash(node --test)",
+      "Bash(npx tsc --noEmit)",
+      "Bash(cargo check)",
+      "Bash(cargo build)",
+      "Bash(cargo test)",
+      "Bash(cargo clippy)",
+      "Bash(cargo fmt)",
+      "Bash(go build)",
+      "Bash(go test)",
+      "Bash(go vet)",
+      "Bash(pytest)",
+      "Bash(python -m pytest)",
+      "Bash(python3 -m pytest)",
+      "Bash(make build)",
+      "Bash(make test)",
+      "Bash(make check)",
+      "Bash(mkdir)",
+      "Bash(git add)",
+      "Bash(git commit)",
+      "Bash(git switch)",
+      "Bash(git checkout -b)",
+      "Bash(git branch)",
+      "Bash(git stash)",
+      "Bash(git merge)",
+      "Bash(git rebase)",
+      "Bash(git cherry-pick)",
+      "Bash(git mv)",
+      "Bash(git tag)",
+      "Bash(git worktree)"
+    ],
+    "alwaysAsk": [
+      "Bash(git reset --hard*)",
+      "Bash(git clean*)",
+      "Bash(git branch -D*)",
+      "Bash(git checkout -- *)",
+      "Bash(git tag -d*)",
+      "Bash(git worktree remove*)",
+      "Bash(git stash drop*)",
+      "Bash(git stash clear*)",
+      "Bash(cargo publish*)",
+      "Bash(docker push*)",
+      "Bash(gh pr merge*)",
+      "Bash(gh release*)",
+      "Bash(git switch -f*)",
+      "Bash(git switch --force*)",
+      "Bash(git switch --discard-changes*)",
+      "Bash(git checkout -f*)",
+      "Bash(git checkout .*)"
+    ]
+  }
+}

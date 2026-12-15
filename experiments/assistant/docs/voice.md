@@ -116,8 +116,11 @@ All under `settings.voice`:
 | `maxSeconds` | A voice note longer than this is not transcribed. Default 600. |
 | `maxBytes` | A voice note larger than this is not transcribed. Default 25,000,000. |
 | `timeoutSeconds` | Transcribing one voice note is given up after this long. Default 120. |
+| `maxChars` | The most characters of one transcript that are kept, from 100 to 100,000. A longer one is cut and says so. Default 10,000. |
 
 An edit applies to the next voice note, without a restart.
+
+What `/voice` and the dashboard say about voice notes ("Voice notes are transcribed by ...", the limits line) can be reworded in your home's `words.json` under `voice.<key>`. [words.md](words.md) lists every key. The `(voice note)` mark in front of a transcript stays as it is: the model reads it to know the words were spoken, not typed.
 
 ## What counts as a voice note
 
@@ -174,6 +177,6 @@ Then set `"provider": "mine"`. Inside the checkout, a file in `src/parts/` impor
 - **The length of a recording is only known for Ogg and WAV files.** For MP3, M4A and the rest, `maxSeconds` cannot be applied and only `maxBytes` and `timeoutSeconds` hold.
 - **No conversion.** The file is handed over as it came. A program that only reads WAV needs a wrapper that converts, as in the example.
 - **One transcriber at a time**, and voice notes in one message are transcribed one after another. A long recording holds up that one message until it is done or times out. Telegram shows "typing…" meanwhile.
-- **At most 10,000 characters of text** per voice note are kept. A longer one is cut and says so.
+- **At most 10,000 characters of text** per voice note are kept (`maxChars`). A longer one is cut and says so.
 - **No speaker names, no timestamps, no translation.** The text is what the transcriber prints.
 - **The assistant does not answer in speech.**

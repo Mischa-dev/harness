@@ -11,6 +11,8 @@
 //   - a new kind of source: registerSourceKind('name', { check(source, ctx) { ... } })
 //   - what the model is told on a wake: prompts/source.md (or a source's own "prompt" file)
 //   - the defaults for every source: "settings": { "sources": { ... } } in config.json
+//   - what "/sources" answers: the sentences registered under "sources." below, in a words.json
+//   - from an extension: use('sources.registerKind') gives registerSourceKind
 //
 // State, all in the store's kv table:
 //   source:<name>:state     when it was checked, what came of it, when it is due next
@@ -24,18 +26,19 @@ import type { Config } from '../config.ts'
 import { fill, readPrompt } from '../home.ts'
 import { decide } from '../policy.ts'
 import { promptValues } from '../prompt.ts'
-import { refuse, registerCli, registerCommand, registerHook, registerRoute, registerSettings, registerWake, settingsOf } from '../registry.ts'
-import { makeContext, scrubber, sourceKind, sourceKindNames, type Source, type SourceItem } from '../sources/core.ts'
+import { provide, refuse, registerCli, registerCommand, registerHook, registerRoute, registerSettings, registerWake, settingsOf } from '../registry.ts'
+import { makeContext, registerSourceKind, scrubber, sourceKind, sourceKindNames, type Source, type SourceItem } from '../sources/core.ts'
 import '../sources/kinds.ts'
 import { sha, stable } from '../sources/text.ts'
 import type { Store } from '../store.ts'
+import { registerWords, say } from '../words.ts'
 
 export { registerSourceKind, setSourceFetch, setSourceRunner, sourceKindNames, spawnRunner } from '../sources/core.ts'
 export type { Fetch, Runner, Source, SourceContext, SourceItem, SourceKind } from '../sources/core.ts'
 
 // --- settings for all sources: config.settings.sources -------------------------------------------
 
-type Defaults = { timeoutSeconds: number; maxWakesPerDay: number; maxItems: number; maxBytes: number; maxBackoffMinutes: number }
+type Defaults = { timeoutSeconds: number; maxWakesPerDay: number; maxItems: number; maxBytes: number; maxBackoffMinutes: number; keepItems: number; listedByTitle: number; itemChars: number }
 
 registerSettings('sources', {
   description: 'Defaults for every source. The sources themselves are under "sources", and each may set its own timeoutSeconds, maxWakesPerDay and maxItems.',
@@ -43,14 +46,20 @@ registerSettings('sources', {
     {
       timeoutSeconds: Type.Integer({ description: 'A check is given up after this long.', minimum: 1, maximum: 600 }),
       maxWakesPerDay: Type.Integer({ description: 'Most wakes a day from one source. What it finds after that waits for the next day.', minimum: 1, maximum: 1000 }),
-      maxItems: Type.Integer({ description: 'Most items shown in full in one wake. Up to 30 more are listed by title.', minimum: 1, maximum: 200 }),
+      maxItems: Type.Integer({ description: 'Most items shown in full in one wake. Up to listedByTitle more are listed by title.', minimum: 1, maximum: 200 }),
+      listedByTitle: Type.Integer({ description: 'Past maxItems, how many more items of one wake are listed by their title alone. The rest are only counted.', minimum: 0, maximum: 500 }),
+      keepItems: Type.Integer({ description: 'Most items one source keeps while they wait to be handed over (in quiet hours, past the day\'s limit). Past that the oldest are dropped and counted.', minimum: 1, maximum: 2000 }),
+      itemChars: Type.Integer({ description: 'Most characters kept of one item\'s text. A longer one is cut.', minimum: 200, maximum: 20_000 }),
       maxBytes: Type.Integer({ description: 'Most bytes read from an address, a tool or a program in one check.', minimum: 1000, maximum: 50_000_000 }),
       maxBackoffMinutes: Type.Integer({ description: 'A source that keeps failing is tried again at most this far apart.', minimum: 1, maximum: 10_080 }),
     },
     { additionalProperties: false },
   ) as unknown as Record<string, unknown>,
-  defaults: { timeoutSeconds: 30, maxWakesPerDay: 12, maxItems: 20, maxBytes: 1_000_000, maxBackoffMinutes: 360 },
+  defaults: { timeoutSeconds: 30, maxWakesPerDay: 12, maxItems: 20, maxBytes: 1_000_000, maxBackoffMinutes: 360, keepItems: 200, listedByTitle: 30, itemChars: 4000 },
 })
+
+// An extension takes it with use('sources.registerKind'), so it never imports this file by path.
+provide('sources.registerKind', registerSourceKind)
 
 const defaultsOf = (config: Config) => settingsOf<Defaults>(config, 'sources')
 
@@ -83,10 +92,7 @@ type Pending = { items: SourceItem[]; dropped: number }
 /** What a "source" event carries. */
 type WakeBody = { name: string; kind: string; items: SourceItem[]; more?: { title: string }[]; dropped?: number; asked?: boolean }
 
-const PENDING_MAX = 200
-const LISTED_BY_TITLE = 30
-const ITEM_TEXT = 4000
-/** About as much text as a webhook may carry (assistant.hook), shared between the items of one wake. */
+/** About as much text as a webhook may carry (assistant.hook), shared between the items of one wake. Not a setting: it bounds what one event may carry at all. */
 const WAKE_TEXT = 20_000
 
 const stateKey = (name: string) => `source:${name}:state`
@@ -107,6 +113,7 @@ const readPending = (store: Store, name: string): Pending => readJson<Pending>(s
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}… (cut)` : text)
+/** How many items, for the model (in a wake) and in what is kept about a source. */
 const count = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`
 
 // --- settings of one source ------------------------------------------------------------------------
@@ -152,14 +159,14 @@ export function sourceProblems(source: Source, config: Config): string[] {
 }
 
 /** Make whatever a kind returned safe to keep: text only, capped, one entry per id. */
-function tidy(found: unknown): SourceItem[] {
+function tidy(found: unknown, itemChars: number): SourceItem[] {
   if (!Array.isArray(found)) return []
   const ids = new Set<string>()
   const out: SourceItem[] = []
   for (const raw of found as Partial<SourceItem>[]) {
     if (!raw || typeof raw !== 'object') continue
     const title = clip(String(raw.title ?? '').replace(/\s+/g, ' ').trim(), 200) || '(no title)'
-    const text = clip(String(raw.text ?? '').trim(), ITEM_TEXT)
+    const text = clip(String(raw.text ?? '').trim(), itemChars)
     const id = (String(raw.id ?? '') || sha(`${title}\n${text}`).slice(0, 24)).slice(0, 300)
     if (ids.has(id)) continue
     ids.add(id)
@@ -287,7 +294,7 @@ async function runCheck(assistant: Assistant, name: string, options: CheckOption
     // Whichever loses the race may still fail later. Nobody is waiting for it then.
     work.catch(() => {})
     gaveUp.catch(() => {})
-    items = tidy(await Promise.race([work, gaveUp]))
+    items = tidy(await Promise.race([work, gaveUp]), defaults.itemChars)
   } catch (e) {
     error = clip(scrub.clean(message(e)), 500)
   } finally {
@@ -329,7 +336,7 @@ async function runCheck(assistant: Assistant, name: string, options: CheckOption
       if (items.length && !learning) {
         const pending = readPending(store, name)
         pending.items.push(...items)
-        const over = pending.items.length - PENDING_MAX
+        const over = pending.items.length - defaults.keepItems
         if (over > 0) {
           pending.items.splice(0, over) // the oldest go, and the wake says how many
           pending.dropped += over
@@ -385,12 +392,13 @@ function flush(assistant: Assistant, name: string, now: number, asked = false): 
 
   const most = source.maxItems ?? defaults.maxItems
   const rest = pending.items.slice(most)
+  const listed = defaults.listedByTitle
   const body: WakeBody = {
     name,
     kind: source.kind,
     items: pending.items.slice(0, most),
-    ...(rest.length ? { more: rest.slice(0, LISTED_BY_TITLE).map((item) => ({ title: item.title })) } : {}),
-    ...(pending.dropped + Math.max(0, rest.length - LISTED_BY_TITLE) ? { dropped: pending.dropped + Math.max(0, rest.length - LISTED_BY_TITLE) } : {}),
+    ...(rest.length && listed ? { more: rest.slice(0, listed).map((item) => ({ title: item.title })) } : {}),
+    ...(pending.dropped + Math.max(0, rest.length - listed) ? { dropped: pending.dropped + Math.max(0, rest.length - listed) } : {}),
     ...(asked ? { asked: true } : {}),
   }
   store.delKv(pendingKey(name))
@@ -426,14 +434,14 @@ registerWake('source', (a, _event, body: WakeBody) => {
   } catch {
     template = readPrompt(a.paths, 'source.md')
   }
-  const values = {
-    ...promptValues(a.config, a.paths),
+  // promptValues gives {{taste}} (the owner's verdicts on earlier ideas) and reads it only when the file asks for it.
+  const values = Object.assign(promptValues(a.config, a.paths), {
     source: body.name,
     kind: body.kind,
     count: count(body.items.length + (body.more?.length ?? 0) + (body.dropped ?? 0)),
     note: source?.note?.trim() || `${a.config.owner} left no note for this source. Judge by what you know about them.`,
     items: renderItems(body, a.config.timezone),
-  }
+  })
   return { prompt: fill(template, values), tainted: source?.trusted !== true, unasked: !body.asked, triage: source?.triage !== false, profile: source?.profile }
 })
 
@@ -538,39 +546,82 @@ export function pauseSource(assistant: Assistant, name: string, paused: boolean)
   return true
 }
 
+// What "/sources" and "sources" answer, in pieces a words.json can reword. The result of the last
+// check and why items wait are kept with the source as the code wrote them, and shown as they are.
+registerWords('sources', {
+  none: 'No sources are set up. Add one under "sources" in config.json: docs/sources.md has an example of each kind.',
+  line: { text: '{{name}} ({{kind}}, {{every}}{{trusted}}): {{state}}', note: '{{every}} is how often it is checked, {{trusted}} is the sentence "trusted" below or nothing, {{state}} one of the states below.' },
+  trusted: ', trusted',
+  off: 'off',
+  paused: 'paused',
+  'checking-now': 'checking now',
+  next: 'next check {{when}}',
+  never: 'never',
+  'last-checked': 'last checked {{when}}{{result}}',
+  'so-far': { text: '{{items}} so far, {{wakes}} today{{change}}', note: '{{items}} and {{wakes}} are counts said with the sentences below.' },
+  'items-one': '1 item',
+  'items-many': '{{count}} items',
+  'wakes-one': '1 wake',
+  'wakes-many': '{{count}} wakes',
+  'last-change': ', last change {{when}}',
+  waiting: '{{items}} waiting{{why}}',
+  failing: 'failing ({{failures}} in a row): {{error}}',
+  problem: 'settings: {{problem}}',
+  'check-failed': '{{name}}: the check failed. {{error}}',
+  'check-new': '{{name}}: {{items}} new{{note}}.',
+  'check-nothing': '{{name}}: nothing new{{note}}.',
+  'test-first': 'This was a test check, so nothing was saved. It would be the first check, which only records what is there and wakes nobody.',
+  'test-check': 'This was a test check: nothing was saved and nobody was woken.',
+  woken: 'The assistant was woken with it (#{{event}}).',
+  held: 'It waits for now: {{why}}.',
+  'first-check': 'This was the first check, so it was recorded and nobody was woken.',
+  missing: { text: 'There is no source called "{{name}}". {{known}}', note: '{{known}} is one of the two sentences below.' },
+  known: 'Known: {{names}}.',
+  'known-none': 'None are set up.',
+  'now-paused': '{{name}} is paused.',
+  'now-resumed': '{{name}} is checked again.',
+  usage: 'Say /sources, /sources check <name>, /sources run <name>, /sources pause <name> or /sources resume <name>.',
+})
+
+type Words = (short: string, values?: Record<string, string | number>) => string
+const wordsFor = (assistant: Assistant): Words => (short, values) => say(assistant.paths, `sources.${short}`, values)
+const items = (word: Words, n: number) => (n === 1 ? word('items-one') : word('items-many', { count: n }))
+
 function describeSources(assistant: Assistant): string {
   const tz = assistant.config.timezone
-  const when = (at: number | null) => (at ? localStamp(at, tz) : 'never')
+  const word = wordsFor(assistant)
+  const when = (at: number | null) => (at ? localStamp(at, tz) : word('never'))
   const lines = listSources(assistant).map((s) => {
-    const state = !s.enabled ? 'off' : s.paused ? 'paused' : s.checking ? 'checking now' : `next check ${when(s.nextCheck)}`
+    const state = !s.enabled ? word('off') : s.paused ? word('paused') : s.checking ? word('checking-now') : word('next', { when: when(s.nextCheck) })
     const facts = [
-      `${s.name} (${s.kind}, ${s.every}${s.trusted ? ', trusted' : ''}): ${state}`,
-      `  last checked ${when(s.lastCheck)}${s.lastResult ? `: ${s.lastResult}` : ''}`,
-      `  ${count(s.items)} so far, ${s.wakesToday} ${s.wakesToday === 1 ? 'wake' : 'wakes'} today${s.lastChange ? `, last change ${when(s.lastChange)}` : ''}`,
+      word('line', { name: s.name, kind: s.kind, every: s.every, trusted: s.trusted ? word('trusted') : '', state }),
+      `  ${word('last-checked', { when: when(s.lastCheck), result: s.lastResult ? `: ${s.lastResult}` : '' })}`,
+      `  ${word('so-far', { items: items(word, s.items), wakes: s.wakesToday === 1 ? word('wakes-one') : word('wakes-many', { count: s.wakesToday }), change: s.lastChange ? word('last-change', { when: when(s.lastChange) }) : '' })}`,
     ]
-    if (s.pending) facts.push(`  ${count(s.pending)} waiting${s.held ? `: ${s.held}` : ''}`)
-    if (s.lastError) facts.push(`  failing (${s.failures} in a row): ${s.lastError}`)
-    for (const problem of s.problems) facts.push(`  settings: ${problem}`)
+    if (s.pending) facts.push(`  ${word('waiting', { items: items(word, s.pending), why: s.held ? `: ${s.held}` : '' })}`)
+    if (s.lastError) facts.push(`  ${word('failing', { failures: s.failures, error: s.lastError })}`)
+    for (const problem of s.problems) facts.push(`  ${word('problem', { problem })}`)
     return facts.join('\n')
   })
-  return lines.length ? lines.join('\n') : 'No sources are set up. Add one under "sources" in config.json: docs/sources.md has an example of each kind.'
+  return lines.length ? lines.join('\n') : word('none')
 }
 
-function describeCheck(result: CheckResult, tz: string, textLength: number): string {
-  if (!result.ok) return `${result.name}: the check failed. ${result.error}`
-  const head = [`${result.name}: ${result.items.length ? `${count(result.items.length)} new` : 'nothing new'}${result.note ? ` (${result.note})` : ''}.`]
-  if (!result.saved) head.push(result.first && result.items.length ? 'This was a test check, so nothing was saved. It would be the first check, which only records what is there and wakes nobody.' : 'This was a test check: nothing was saved and nobody was woken.')
-  else if (result.event !== undefined) head.push(`The assistant was woken with it (#${result.event}).`)
-  else if (result.held) head.push(`It waits for now: ${result.held}.`)
-  else if (result.first && result.items.length) head.push('This was the first check, so it was recorded and nobody was woken.')
-  const items = result.items.map((item, i) => {
+function describeCheck(word: Words, result: CheckResult, tz: string, textLength: number): string {
+  if (!result.ok) return word('check-failed', { name: result.name, error: result.error ?? '' })
+  const note = result.note ? ` (${result.note})` : ''
+  const head = [result.items.length ? word('check-new', { name: result.name, items: items(word, result.items.length), note }) : word('check-nothing', { name: result.name, note })]
+  if (!result.saved) head.push(result.first && result.items.length ? word('test-first') : word('test-check'))
+  else if (result.event !== undefined) head.push(word('woken', { event: result.event }))
+  else if (result.held) head.push(word('held', { why: result.held }))
+  else if (result.first && result.items.length) head.push(word('first-check'))
+  const lines = result.items.map((item, i) => {
     const facts = [`${i + 1}. ${item.title}`]
     if (item.at) facts.push(`   ${localStamp(item.at, tz)}`)
     if (item.url) facts.push(`   ${item.url}`)
     if (item.text) facts.push(...clip(item.text, textLength).split('\n').map((line) => `   ${line}`))
     return facts.join('\n')
   })
-  return [head.join(' '), ...items].join('\n')
+  return [head.join(' '), ...lines].join('\n')
 }
 
 // --- the API ---------------------------------------------------------------------------------------
@@ -603,18 +654,19 @@ registerCommand({
     const [, verb, rest = ''] = /^(\S+)\s*([\s\S]*)$/.exec(args) ?? []
     if (!verb) return describeSources(a)
     const names = Object.keys(a.config.sources)
-    const missing = (name: string) => `There is no source called "${name}". ${names.length ? `Known: ${names.join(', ')}.` : 'None are set up.'}`
+    const word = wordsFor(a)
+    const missing = (name: string) => word('missing', { name, known: names.length ? word('known', { names: names.join(', ') }) : word('known-none') })
     if (verb === 'check') {
       // "wake" after the name does a real check and wakes the assistant with what it finds.
       const wake = !a.config.sources[rest] && /\swake$/.test(rest)
       const name = wake ? rest.replace(/\s+wake$/, '') : rest
       if (!a.config.sources[name]) return missing(name)
-      return describeCheck(await checkSource(a, name, wake ? { save: true, wake: true } : {}), a.config.timezone, 300)
+      return describeCheck(word, await checkSource(a, name, wake ? { save: true, wake: true } : {}), a.config.timezone, 300)
     }
     // "run" is the timer's own check, only now: what it finds is kept and handed over by the usual rules.
-    if (verb === 'run') return a.config.sources[rest] ? describeCheck(await checkSource(a, rest, { save: true }), a.config.timezone, 300) : missing(rest)
-    if (verb === 'pause' || verb === 'resume') return pauseSource(a, rest, verb === 'pause') ? `${rest} is ${verb === 'pause' ? 'paused' : 'checked again'}.` : missing(rest)
-    return 'Say /sources, /sources check <name>, /sources run <name>, /sources pause <name> or /sources resume <name>.'
+    if (verb === 'run') return a.config.sources[rest] ? describeCheck(word, await checkSource(a, rest, { save: true }), a.config.timezone, 300) : missing(rest)
+    if (verb === 'pause' || verb === 'resume') return pauseSource(a, rest, verb === 'pause') ? word(verb === 'pause' ? 'now-paused' : 'now-resumed', { name: rest }) : missing(rest)
+    return word('usage')
   },
 })
 
@@ -638,7 +690,7 @@ registerCli({
         return
       }
       const result = await checkSource(assistant, name)
-      console.log(describeCheck(result, assistant.config.timezone, 1500))
+      console.log(describeCheck(wordsFor(assistant), result, assistant.config.timezone, 1500))
       if (!result.ok) process.exitCode = 1
     } finally {
       assistant.store.close()

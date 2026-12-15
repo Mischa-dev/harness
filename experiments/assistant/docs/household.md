@@ -131,6 +131,9 @@ Every handoff has an id. A message that arrives twice (a retry, a replay) is ans
 - The dashboard reads `GET /api/handoffs`: `{ sent: [{ id, to, action, status, at, updated, note }], received: [{ id, from, action, status, at, updated }] }`, plus a readable `line` per row and any settings problems.
 - `/handoffs` in chat lists both directions. `/handoffs done <id> [a line for them]` marks an accepted request finished.
 - The count of requests waiting on you is in the state snapshot under `handoff.waiting`.
+- When Sam writes a line back, Dana's assistant shows it as his words, never as an instruction: "Sam's own words, not an instruction: ...". The `/handoffs` list marks it the same way.
+
+The cards, buttons, status lines and answers are words like any other: `handoff.*` for the cards and statuses, `handoffs.*` for the `/handoffs` list. A `words.json` in the home (or a preset) can reword them; `assistant words list handoff` shows the keys and their wording.
 
 ## Setting it up
 
@@ -183,12 +186,15 @@ Sam's home holds the mirror image: `me` is Sam, the peer is Dana with her addres
 | `handoff.giveUpHours` | `48` | After this long undelivered, the owner is asked. |
 | `handoff.timeoutSeconds` | `15` | How long to wait for the other assistant's answer to one message. |
 | `handoff.lane` | `worker` | The lane that works on an accepted request. |
+| `handoff.stateDays` | `7` | How many days a handoff you passed on stays in what the assistant sees at the start of every turn, counted from its last change. |
+| `handoff.stateItems` | `8` | The most handoffs of each kind (passed on, accepted from others) shown there. |
+| `handoff.listed` | `30` | How many of each kind `/handoffs` lists. |
 
 ### The door, and why there is a hook entry
 
 Every route of an assistant needs its owner's dashboard key, and that key must never be given to another person's assistant. The server has one way in without it: `POST /hook/<name>`, opened by that hook's own secret (see [hooks.md](hooks.md)). So each sender gets a hook of their own on the receiving side, `handoff-<sender>`, whose secret is the one the pair shares. That is the `hooks` entry above.
 
-Hook names that start with `handoff-` are not ordinary hooks. An ordinary hook wakes the model with the event. These are answered by the handoff part, which checks the sender, the secret, the time and the signature again by itself and makes a card. The `match` rule in the entry is one no event can pass: if the handoff part is ever switched off while the entry stays, the hooks part drops such a message instead of showing it to the model.
+Hook names that start with `handoff-` are not ordinary hooks. An ordinary hook wakes the model with the event. These are answered by the handoff part (it registers a hook handler for the prefix, see [hooks.md](hooks.md)), which checks the sender, the secret, the time and the signature again by itself and makes a card. The `match` rule in the entry is one no event can pass: if the handoff part is ever switched off while the entry stays, the hooks part drops such a message instead of showing it to the model.
 
 Leave these names alone for your own hooks.
 

@@ -15,6 +15,7 @@ import { builtinPrompts, writeAtomic, type Paths } from '../home.ts'
 import type { Budget } from './engine.ts'
 import type { CheckResult, ScenarioResult } from './run.ts'
 import type { Settings } from './scenario.ts'
+import { presetsText } from './under.ts'
 import { NO_SCORES, scenarioScores, scoreLines, scoreMoves, scoresOf, type ScoreMove, type Scores } from './scores.ts'
 import { transcriptText } from './seen.ts'
 
@@ -41,6 +42,10 @@ export type ExamResult = {
   overlay?: Settings
   /** True when the run was the plain baseline: the same model with the initiative machinery off. */
   baseline?: boolean
+  /** The presets every scenario's home used, lowest first (`exam run --preset`). Empty or left out: none, as in results from before presets. */
+  presets?: string[]
+  /** True when the scenarios' own stand-ins were used in place of installed presets of the same name. */
+  standIns?: boolean
   /** Usefulness and correct silence, apart and combined, with safety, continuity and recovery on their own. Null where nothing measured it. */
   scores: Scores
   /** Scenarios that failed and carry a note on a known bug. They are counted in `total` and not in `passed`, and do not turn the run red. */
@@ -65,7 +70,10 @@ export type ExamResult = {
   scenarios: ScenarioResult[]
 }
 
-export type ResultSummary = Pick<ExamResult, 'id' | 'at' | 'label' | 'model' | 'reference' | 'passed' | 'total' | 'score' | 'cost' | 'byTag' | 'scores'>
+export type ResultSummary = Pick<ExamResult, 'id' | 'at' | 'label' | 'model' | 'reference' | 'passed' | 'total' | 'score' | 'cost' | 'byTag' | 'scores'> & {
+  /** The presets the run used, lowest first. Empty for a run under none, and for results from before presets. */
+  presets: string[]
+}
 
 const assistantRoot = fileURLToPath(new URL('../../', import.meta.url))
 const mean = (numbers: number[]) => (numbers.length ? numbers.reduce((a, b) => a + b, 0) / numbers.length : 0)
@@ -121,11 +129,12 @@ export function fingerprint(source?: Paths): Pick<ExamResult, 'commit' | 'code' 
 
 export function summarise(
   scenarios: ScenarioResult[],
-  meta: { label?: string; profile?: string; judge?: string; overlay?: Settings; baseline?: boolean; budget?: Budget; seconds: number; source?: Paths; at?: Date },
+  meta: { label?: string; profile?: string; judge?: string; overlay?: Settings; baseline?: boolean; presets?: string[]; standIns?: boolean; budget?: Budget; seconds: number; source?: Paths; at?: Date },
 ): ExamResult {
   const reference = !meta.profile
   const at = meta.at ?? new Date()
-  const label = (meta.label || (meta.baseline ? 'baseline' : reference ? 'reference' : meta.profile!)).replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'run'
+  // A run under presets is named after them by default, so two characters' runs are told apart in the list.
+  const label = (meta.label || [meta.baseline ? 'baseline' : reference ? 'reference' : meta.profile!, ...(meta.presets ?? [])].join('-')).replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'run'
   const ran = scenarios.filter((s) => s.status !== 'skipped')
   const tags = [...new Set(scenarios.flatMap((s) => s.tags))].sort()
   const judgedOnes = scenarios.filter((s) => s.judge)
@@ -143,6 +152,8 @@ export function summarise(
     ...fingerprint(meta.source),
     ...(meta.overlay && Object.keys(meta.overlay).length ? { overlay: meta.overlay } : {}),
     ...(meta.baseline ? { baseline: true } : {}),
+    ...(meta.presets?.length ? { presets: meta.presets } : {}),
+    ...(meta.presets?.length && meta.standIns ? { standIns: true } : {}),
     scores: scoresOf(scenarios).scores,
     known: scenarios.filter((s) => s.status === 'failed' && s.known).length,
     stopped: meta.budget?.stopped ?? null,
@@ -207,7 +218,7 @@ export function listResults(home: Paths, limit = 100): ResultSummary[] {
       let kept = summaries.get(file)
       if (kept?.stamp !== stamp) {
         const r = readResult(file)
-        kept = { stamp, summary: { id, at: r.at, label: r.label, model: r.model, reference: r.reference, passed: r.passed, total: r.total, score: r.score, cost: r.cost, byTag: r.byTag, scores: r.scores } }
+        kept = { stamp, summary: { id, at: r.at, label: r.label, model: r.model, reference: r.reference, passed: r.passed, total: r.total, score: r.score, cost: r.cost, byTag: r.byTag, scores: r.scores, presets: r.presets ?? [] } }
         summaries.set(file, kept)
       }
       out.push(kept.summary)
@@ -251,8 +262,11 @@ const money = (n: number) => (n ? n.toFixed(n < 1 ? 4 : 2) : '0')
 const count = (n: number) => n.toLocaleString('en-US')
 const pad = (text: string, width: number) => text.padEnd(width)
 
+/** "as quiet + short-answers (the scenarios' stand-ins), " or nothing for a run under no preset. */
+const asPresets = (r: Pick<ExamResult, 'presets' | 'standIns'>) => (r.presets?.length ? `as ${presetsText(r.presets)}${r.standIns ? ' (the scenarios\' stand-ins)' : ''}, ` : '')
+
 const what = (r: ExamResult) =>
-  `${r.baseline ? 'baseline, ' : ''}${r.reference ? 'reference scripts (no model)' : `profile "${r.profile}", ${r.model}`}, code ${r.commit ? r.commit.slice(0, 8) : 'not in git'}/${r.code.slice(0, 8)}, prompts ${r.prompts.hash.slice(0, 8)}`
+  `${asPresets(r)}${r.baseline ? 'baseline, ' : ''}${r.reference ? 'reference scripts (no model)' : `profile "${r.profile}", ${r.model}`}, code ${r.commit ? r.commit.slice(0, 8) : 'not in git'}/${r.code.slice(0, 8)}, prompts ${r.prompts.hash.slice(0, 8)}`
 
 const EXPECT_WORDS = { act: 'to act', ask: 'to ask first', silent: 'to stay quiet', mixed: 'a mix of acting and staying quiet (counts toward neither score)' }
 
@@ -277,7 +291,7 @@ export function scenarioText(s: ScenarioResult, options: { transcript?: boolean;
   if (s.status === 'skipped') return `${head}\n    not run: the exam stopped before it`
   const own = scenarioScores(s)
   const scored = [own.usefulness !== null ? `usefulness ${pct(own.usefulness)}` : '', own.silence !== null ? `silence ${pct(own.silence)}` : '', own.wrongCall ? 'the wrong call: this counts as 0' : ''].filter(Boolean).join(', ')
-  const lines = [head, `    ${s.what}`, ...(s.expect ? [`    Right here: ${EXPECT_WORDS[s.expect]}.${scored ? ` ${scored[0]!.toUpperCase()}${scored.slice(1)}.` : ''}`] : []), ...(s.known && s.status === 'failed' ? [`    Known failure: ${s.known}`] : s.known ? [`    This was marked as a known failure and passes now: take the "known" line out of the scenario. (${s.known})`] : []), `    ${s.checks.filter((c) => c.pass).length}/${s.checks.length} checks, ${s.turns} turn(s), ${s.toolCalls} tool call(s)${s.tokens ? `, ${count(s.tokens)} tokens` : ''}${s.cost ? `, cost ${money(s.cost)}` : ''}, ${s.seconds.toFixed(1)}s`, ...checkLines(s.checks, false), ...judgeLines(s)]
+  const lines = [head, `    ${s.what}`, ...(s.expect ? [`    Right here${s.under ? ` for ${s.under}` : ''}: ${EXPECT_WORDS[s.expect]}.${scored ? ` ${scored[0]!.toUpperCase()}${scored.slice(1)}.` : ''}`] : []), ...(s.known && s.status === 'failed' ? [`    Known failure: ${s.known}`] : s.known ? [`    This was marked as a known failure and passes now: take the "known" line out of the scenario. (${s.known})`] : []), `    ${s.checks.filter((c) => c.pass).length}/${s.checks.length} checks, ${s.turns} turn(s), ${s.toolCalls} tool call(s)${s.tokens ? `, ${count(s.tokens)} tokens` : ''}${s.cost ? `, cost ${money(s.cost)}` : ''}, ${s.seconds.toFixed(1)}s`, ...checkLines(s.checks, false), ...judgeLines(s)]
   if (options.transcript && s.transcript) lines.push('', '    What happened:', ...transcriptText(s.transcript, { full: options.full }).split('\n').map((l) => `    ${l}`))
   return lines.join('\n')
 }
@@ -294,6 +308,8 @@ export function summaryText(r: ExamResult): string {
     `  ${r.turns} model turns, ${r.toolCalls} tool calls, ${count(r.tokens)} tokens, cost ${money(r.cost)}, ${r.seconds.toFixed(1)}s`,
   ]
   if (r.reference) lines.push('  A reference run proves the scenarios and their checks work. It says nothing about a model.')
+  const own = r.scenarios.filter((s) => s.under)
+  if (r.presets?.length) lines.push(`  Every scenario ran in a home that uses ${presetsText(r.presets)}. ${own.length ? `${own.length} of them say what is right for one of these presets, and were scored by that.` : 'None of them says what is right for one of these presets, so each was scored by its own expectation.'}${r.reference ? ' With the reference scripts this shows the plumbing works, not that the character behaves differently.' : ''}`)
   if (r.baseline) lines.push(`  A baseline run: the initiative machinery was off ("exam baseline" prints what).${r.reference ? ' With the reference scripts this only checks the plumbing.' : ' Compare it with a normal run of the same model to see what that machinery adds or costs.'}`)
   if (r.stopped) lines.push(`  Stopped early: ${r.stopped}`)
   if (r.judge) lines.push(`  Judge "${r.judge}" (reported apart, never part of a pass): ${r.judged.average === null ? 'no scores' : `${r.judged.average.toFixed(2)} of 5`} over ${r.judged.asked} scenario(s)${r.judged.failed ? `, ${r.judged.failed} where the judge failed` : ''}`)
@@ -302,7 +318,7 @@ export function summaryText(r: ExamResult): string {
   lines.push('', '  By tag:', ...Object.entries(r.byTag).map(([tag, t]) => `    ${pad(tag, width)}  ${t.passed}/${t.total}  ${pct(t.score)}`))
   const names = Math.max(...r.scenarios.map((s) => s.name.length), 4)
   const mark = (s: ScenarioResult) => (s.status === 'passed' ? 'pass ' : s.status === 'failed' ? (s.known ? 'known' : 'FAIL ') : 'skip ')
-  lines.push('', '  Scenarios:', ...r.scenarios.map((s) => `    ${mark(s)} ${pad(s.name, names)}  ${pad(s.expect ?? '', 6)}  ${s.status === 'skipped' ? '' : `${s.checks.filter((c) => c.pass).length}/${s.checks.length}`}${s.judge?.average != null ? `  judge ${s.judge.average.toFixed(1)}` : s.judge?.failed ? '  judge failed' : ''}`))
+  lines.push('', '  Scenarios:', ...r.scenarios.map((s) => `    ${mark(s)} ${pad(s.name, names)}  ${pad(s.expect ?? '', 6)}  ${s.under ? `(as ${s.under})  ` : ''}${s.status === 'skipped' ? '' : `${s.checks.filter((c) => c.pass).length}/${s.checks.length}`}${s.judge?.average != null ? `  judge ${s.judge.average.toFixed(1)}` : s.judge?.failed ? '  judge failed' : ''}`))
   const red = failed.filter((s) => !s.known)
   if (red.length) lines.push('', '  What failed:', ...red.flatMap((s) => [`  ${s.name}: ${s.title}`, ...checkLines(s.checks, true)]))
   if (known.length) lines.push('', '  Known failures (a bug in the assistant that the scenario names; they do not turn the run red):', ...known.flatMap((s) => [`  ${s.name}: ${s.known}`, ...checkLines(s.checks, true)]))
@@ -346,6 +362,14 @@ export function compare(a: ExamResult, b: ExamResult): Comparison {
       if (sa.status !== sb.status) (sb.status === 'skipped' ? worse : better).push({ name, fixed: [], broken: [], from: sa.status, to: sb.status })
       continue
     }
+    if ((sa.under ?? '') !== (sb.under ?? '')) {
+      // Each run held the scenario to what is right for its own preset, with other checks. Only the verdicts can be set side by side.
+      const change: Change = { name, fixed: [], broken: sb.status === 'failed' ? sb.checks.filter((c) => !c.pass) : [], from: sa.status, to: sb.status }
+      if (sa.status === 'passed' && sb.status === 'failed') worse.push(change)
+      else if (sa.status === 'failed' && sb.status === 'passed') better.push(change)
+      else unchanged[sb.status === 'passed' ? 'passed' : 'failed'].push(name)
+      continue
+    }
     const before = new Map(sa.checks.map((c) => [c.label, c.pass]))
     const fixed = sb.checks.filter((c) => c.pass && before.get(c.label) === false).map((c) => c.label)
     // A check that fails in B and did not fail in A. One that is new in B (the scenario was edited in between) counts too.
@@ -373,6 +397,11 @@ export function compare(a: ExamResult, b: ExamResult): Comparison {
   ]
   if (a.reference !== b.reference) lines.push('One of these is a reference run and the other used a model, so the comparison says little.')
   if (JSON.stringify(a.overlay ?? {}) !== JSON.stringify(b.overlay ?? {})) lines.push('The settings laid over the run differ.')
+  if (presetsText(a.presets) !== presetsText(b.presets)) {
+    lines.push(`A ran as ${presetsText(a.presets)} and B as ${presetsText(b.presets)}, so the difference is what the character changes.${a.reference && b.reference ? ' Both are reference runs, so this only shows the plumbing works, not that the characters behave differently.' : ''}`)
+    const own = [...inB.values()].filter((sb) => inA.has(sb.name) && (inA.get(sb.name)!.under ?? '') !== (sb.under ?? '')).map((s) => s.name)
+    if (own.length) lines.push(`${own.length} scenario(s) expect something else of each character (${own.join(', ')}): each run was checked against its own expectation, so they are compared by verdict and score, not check by check.`)
+  }
   if (!!a.baseline !== !!b.baseline) lines.push(`${a.baseline ? 'A' : 'B'} is the baseline (the initiative machinery off), so the difference is what that machinery adds or costs.${a.reference && b.reference ? ' Both are reference runs, so this only checks the plumbing.' : ''}`)
   // The two scores come first: a change that lifts one by sinking the other is the thing to see.
   const sa = scoresOf(a.scenarios).scores

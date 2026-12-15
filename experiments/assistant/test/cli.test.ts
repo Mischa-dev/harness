@@ -17,7 +17,10 @@ import { realRun, recordIo, withIo, type Recorded, type Runner } from '../src/cl
 import { servicePlan, type ServiceInput } from '../src/cli/service.ts'
 import { runSetup } from '../src/cli/setup.ts'
 import { settingsDoc, settingsMarkdown, fullDefaults } from '../src/cli/settings.ts'
-import { initHome, resolvePaths, type Paths } from '../src/home.ts'
+import { initHome, promptFile, resolvePaths, type Paths } from '../src/home.ts'
+import { loadConfig } from '../src/config.ts'
+import { listPresets } from '../src/layers.ts'
+import { minutesOf } from '../src/parts/cli-mode.ts'
 import { examine } from '../src/cli/doctor.ts'
 import { inspectExtensions } from '../src/cli/extensions.ts'
 import type { EngineModels } from '../src/cli/models.ts'
@@ -50,6 +53,17 @@ registerEngine('clitest', () => ({
   knownModels: async () => KNOWN,
 }))
 const fakeModels = async (): Promise<EngineModels> => ({ usable: USABLE, known: KNOWN })
+
+/** A preset in a home's own presets/ folder. */
+function makePreset(root: string, name: string, preset: { description?: string; extends?: string[]; config?: Record<string, unknown>; policy?: Record<string, unknown>; prompts?: Record<string, string> } | string) {
+  const dir = join(root, 'presets', name)
+  mkdirSync(join(dir, 'prompts'), { recursive: true })
+  if (typeof preset === 'string') return writeFileSync(join(dir, 'preset.json'), preset)
+  const { prompts = {}, ...file } = preset
+  writeFileSync(join(dir, 'preset.json'), JSON.stringify(file))
+  for (const [prompt, text] of Object.entries(prompts)) writeFileSync(join(dir, 'prompts', prompt), text)
+}
+const CALM = { description: 'Calm and brief: speaks when it matters.', config: { initiative: 1, limits: { notifyPerDay: 2 } }, prompts: { 'morning.md': 'CALM MORNING for {{owner}}.\n' } }
 
 /** Setup as the command runs it, with the stand-in for the engine's list of models. */
 async function setup(paths: Paths, args: string[], options: { input?: string[]; models?: () => Promise<EngineModels> } = {}): Promise<Recorded> {
@@ -142,9 +156,11 @@ test('setup asks, keeps what is not answered, lists models, and never takes or r
   const paths = freshPaths()
   initHome(paths, { name: 'Old', owner: 'Sam', initiative: 3 })
   const models = fakeModels
-  // name, owner (kept), timezone (kept), chat model by number, background by part of a name,
+  // The kind of assistant (kept: the plain one), name, owner (kept), timezone (kept), chat model by number, background by part of a name,
   // Telegram yes, the variable's name, the chat id, quiet hours (kept), initiative, both cost caps (kept).
-  const answers = ['Nova', '', '', '1', 'mini', 'y', 'BOT_TOKEN', '4242', '', '4', '', '']
+  // A preset of the home's own makes sure the first question is asked, whatever is built in.
+  makePreset(paths.root, 'calm', CALM)
+  const answers = ['', 'Nova', '', '', '1', 'mini', 'y', 'BOT_TOKEN', '4242', '', '4', '', '']
   const recorded = recordIo({ input: answers })
   await withIo(recorded, () => runSetup(paths, ['--engine', 'pi'], { models }))
   const file = fileOf(paths)
@@ -163,14 +179,14 @@ test('setup asks, keeps what is not answered, lists models, and never takes or r
 
   // Something that is not a variable name may be the token itself: refused, and not printed back.
   const token = '123456:AAH-secret-token-value'
-  const leaked = recordIo({ input: ['', '', '', '', '', 'y', token] })
+  const leaked = recordIo({ input: ['', '', '', '', '', '', 'y', token] })
   await assert.rejects(withIo(leaked, () => runSetup(paths, ['--engine', 'pi'], { models })), /Do not type the token itself/)
   assert.equal((leaked.stdout + leaked.stderr).includes(token), false)
   assert.equal(readFileSync(paths.config, 'utf8').includes(token), false)
   assert.equal(fileOf(paths).channels.telegram.tokenEnv, 'BOT_TOKEN')
 
   // With no login, it explains the two ways to sign in and carries on.
-  const none = recordIo({ input: ['', '', ''] })
+  const none = recordIo({ input: ['', '', '', ''] })
   await withIo(none, () => runSetup(freshPaths(), ['--engine', 'pi'], { models: async () => ({ usable: [], known: KNOWN }) }))
   assert.match(none.stdout, /ChatGPT\/Codex login/)
   assert.match(none.stdout, /An API key in an environment variable/)
@@ -908,14 +924,321 @@ test('models groups by provider, filters, and marks what the lanes use', async (
   assert.equal((await run(paths, ['models', '--engine', 'nosuch'])).code, 2)
 })
 
-test('version says 0.3.0, and map finds where to change a thing', async () => {
+test('version says 0.4.0, and map finds where to change a thing', async () => {
   const paths = makeHome()
-  assert.match((await run(paths, ['version'])).stdout, /^Assistant +0\.3\.0\n/)
-  assert.equal((JSON.parse(readFileSync(join(checkout, 'package.json'), 'utf8')) as { version: string }).version, '0.3.0')
+  assert.match((await run(paths, ['version'])).stdout, /^Assistant +0\.4\.0\n/)
+  assert.equal((JSON.parse(readFileSync(join(checkout, 'package.json'), 'utf8')) as { version: string }).version, '0.4.0')
+  assert.equal((JSON.parse(readFileSync(join(checkout, 'share', 'agentos', 'harness.json'), 'utf8')) as { version: string }).version, '0.4.0')
   const found = await run(paths, ['map', 'quiet', 'hours'])
   assert.equal(found.code, 0, found.stderr)
   assert.match(found.stdout, /quietHours/)
   assert.equal((await run(paths, ['map', 'zzzzqqq'])).code, 1)
+})
+
+// --- presets, modes and the layers ----------------------------------------------------------------
+// Each test makes its own presets in the throwaway home's presets/ folder, so nothing here depends
+// on what the built-in ones say this week.
+
+test('setup --preset builds the home from a preset, checks it first, and keeps an answer the preset would change', async () => {
+  const paths = freshPaths()
+  makePreset(paths.root, 'calm', CALM)
+  makePreset(paths.root, 'terse', { description: 'Short answers.', extends: ['calm'], config: { limits: { notifyPerDay: 1 } } })
+
+  // A name nobody knows is refused with the ones there are, and nothing is made.
+  const unknown = await setup(paths, ['--yes', '--preset', 'nosuch'])
+  assert.equal(unknown.code, 2)
+  assert.match(unknown.stderr, /Nothing was changed\.\nThere is no preset called "nosuch"\. The presets here are: .*\bcalm\b.*\bterse\b.*For none of them: --preset none\./)
+  assert.equal(existsSync(paths.config), false)
+
+  const made = await setup(paths, ['--yes', '--name', 'Nyx', '--preset', 'terse'])
+  assert.equal(made.code, 0, made.stderr)
+  assert.deepEqual(fileOf(paths).presets, ['terse'])
+  // What it builds on is said too, before it, with what each changes.
+  assert.match(made.stdout, /Built from terse:\n {2}calm \(which terse builds on\): Calm and brief: speaks when it matters\.\n {4}It sets 2 settings \(initiative and limits\.notifyPerDay\), and brings its own words for morning\.md\.\n {2}terse: Short answers\./)
+  // The home loads with the presets in force, the settings and the words alike.
+  const config = loadConfig(paths)
+  assert.equal(config.initiative, 1)
+  assert.equal(config.limits.notifyPerDay, 1)
+  assert.equal('initiative' in fileOf(paths), false)
+  assert.equal(promptFile(paths, 'morning.md').from, 'preset calm')
+
+  // An answer equal to the plain default still differs from what the preset says, so it is written.
+  await setup(paths, ['--yes', '--initiative', '2'])
+  assert.equal(fileOf(paths).initiative, 2)
+  assert.equal(loadConfig(paths).initiative, 2)
+  // Repeated and comma separated are the same list; "none" is the plain assistant.
+  await setup(paths, ['--yes', '--preset', 'calm', '--preset', 'terse'])
+  assert.deepEqual(fileOf(paths).presets, ['calm', 'terse'])
+  const plain = await setup(paths, ['--yes', '--preset', 'none'])
+  assert.match(plain.stdout, /The plain one: no preset\./)
+  assert.equal('presets' in fileOf(paths), false)
+  assert.equal(loadConfig(paths).limits.notifyPerDay, fullDefaults().limits.notifyPerDay)
+
+  // A preset that does not pass the settings check is refused before anything is written.
+  makePreset(paths.root, 'wild', { config: { initiative: 9 } })
+  const wild = await setup(paths, ['--yes', '--preset', 'wild'])
+  assert.equal(wild.code, 2)
+  assert.match(wild.stderr, /initiative/)
+  assert.equal('presets' in fileOf(paths), false)
+})
+
+test('setup asks what kind of assistant first, lists the presets with their lines, and leaves out broken ones', async () => {
+  const paths = freshPaths()
+  makePreset(paths.root, 'calm', CALM)
+  makePreset(paths.root, 'broken', '{ not json')
+  const recorded = recordIo({ input: ['calm', 'Nova'] })
+  await withIo(recorded, () => runSetup(paths, [], { models: fakeModels }))
+  assert.match(recorded.stdout, /What kind of assistant do you want\?/)
+  assert.match(recorded.stdout, /\n +0 +the plain one +No preset/)
+  assert.match(recorded.stdout, / calm +Calm and brief: speaks when it matters\./)
+  assert.doesNotMatch(recorded.stdout, /\bbroken\b/)
+  // The preset decides what the later questions show as the value to keep.
+  assert.match(recorded.stdout, /Built from calm:/)
+  assert.deepEqual(fileOf(paths).presets, ['calm'])
+  assert.equal(fileOf(paths).name, 'Nova')
+  assert.equal(loadConfig(paths).initiative, 1)
+
+  // With piped answers a name that is not there stops it, and nothing changes.
+  const wrong = recordIo({ input: ['nosuch'] })
+  await assert.rejects(withIo(wrong, () => runSetup(paths, [], { models: fakeModels })), /There is no preset called "nosuch"/)
+  assert.deepEqual(fileOf(paths).presets, ['calm'])
+})
+
+test('init --preset makes a home built from presets, and refuses an unknown one without making anything', async () => {
+  const paths = freshPaths()
+  makePreset(paths.root, 'calm', CALM)
+  const unknown = await run(paths, ['init', '--preset', 'calm,nosuch'])
+  assert.equal(unknown.code, 2)
+  assert.match(unknown.stderr, /There is no preset called "nosuch"\. The presets here are: .*calm/)
+  assert.equal(existsSync(paths.config), false)
+  const made = await run(paths, ['init', '--preset', 'calm', '--name', 'Nyx'])
+  assert.equal(made.code, 0, made.stderr)
+  assert.deepEqual(fileOf(paths).presets, ['calm'])
+  assert.match(made.stdout, /Built from calm:\n {2}calm: Calm and brief/)
+  assert.equal(loadConfig(paths).initiative, 1)
+  // init never changes a home that exists, and says how to.
+  const again = await run(paths, ['init', '--preset', 'none'])
+  assert.match(again.stdout, /The presets were not changed: .*setup --yes --preset none/)
+  assert.deepEqual(fileOf(paths).presets, ['calm'])
+})
+
+test('household add --preset gives each person an assistant of their own character, and list shows it', async () => {
+  const dir = tempDir('household')
+  const file = join(dir, 'household.json')
+  const household = (...line: string[]) => run(resolvePaths(join(dir, 'unused')), ['household', ...line, '--file', file])
+  const homes = { Dana: join(dir, 'dana'), Robin: join(dir, 'robin') }
+  // Each person's home has its own presets folder, so the test needs nothing built in.
+  makePreset(homes.Dana, 'calm', CALM)
+  makePreset(homes.Robin, 'coachy', { description: 'Pushes a little.', config: { initiative: 3 } })
+
+  const refused = await household('add', 'Dana', '--home', homes.Dana, '--preset', 'nosuch')
+  assert.equal(refused.code, 2)
+  assert.match(refused.stderr, /There is no preset called "nosuch"\. The presets here are: .*calm/)
+  assert.equal(existsSync(join(homes.Dana, 'config.json')), false)
+  assert.equal(existsSync(file), false)
+
+  const dana = await household('add', 'Dana', '--home', homes.Dana, '--preset', 'calm')
+  assert.equal(dana.code, 0, dana.stderr)
+  assert.match(dana.stdout, / {2}Presets +calm\n/)
+  assert.match(dana.stdout, /Dana's assistant is built from calm:/)
+  assert.equal((await household('add', 'Robin', '--home', homes.Robin, '--preset', 'coachy')).code, 0)
+  assert.equal(loadConfig(resolvePaths(homes.Dana)).initiative, 1)
+  assert.equal(loadConfig(resolvePaths(homes.Robin)).initiative, 3)
+
+  const listed = JSON.parse((await household('list', '--json')).stdout) as { people: { name: string; presets: string[] }[] }
+  assert.deepEqual(listed.people.map((p) => [p.name, p.presets]), [['Dana', ['calm']], ['Robin', ['coachy']]])
+  assert.match((await household('list')).stdout, /Presets/)
+
+  // On a home that exists, --preset replaces that home's list and keeps everything else.
+  assert.equal((await household('add', 'Dana', '--home', homes.Dana, '--preset', 'none')).code, 0)
+  assert.equal('presets' in JSON.parse(readFileSync(join(homes.Dana, 'config.json'), 'utf8')), false)
+  assert.equal(JSON.parse(readFileSync(join(homes.Dana, 'config.json'), 'utf8')).owner, 'Dana')
+})
+
+test('doctor names a missing or broken preset, a mode whose presets are missing, words that will not be used, and what hides what', async () => {
+  const deps = { models: async () => ({ usable: KNOWN, known: KNOWN }), running: async () => false }
+  const level = (found: { findings: { level: string; text: string; fix?: string }[] }, start: string) => found.findings.find((f) => f.text.startsWith(start))
+
+  // A preset that is not installed: a problem, with the line that takes it out.
+  const missing = makeHome()
+  writeFileSync(missing.config, JSON.stringify({ ...fileOf(missing), presets: ['gone'] }))
+  const one = await examine(missing, deps)
+  const gone = level(one, 'Preset "gone"')!
+  assert.equal(gone.level, 'problem')
+  assert.match(gone.text, /is named in config\.json and is not installed\./)
+  assert.match(gone.fix!, /config unset presets --home /)
+  // The settings line does not say the same thing twice.
+  assert.match(level(one, 'Settings:')!.text, /not loaded, because of the preset above/)
+  assert.match(one.next, /Take "gone" out of the presets/)
+
+  // A broken preset.json is a problem too, and says what is wrong with it.
+  const broken = makeHome()
+  makePreset(broken.root, 'calm', CALM)
+  makePreset(broken.root, 'bad', '{ nope')
+  writeFileSync(broken.config, JSON.stringify({ ...fileOf(broken), presets: ['calm', 'bad'] }))
+  const bad = level(await examine(broken, deps), 'Preset "bad"')!
+  assert.equal(bad.level, 'problem')
+  assert.match(bad.text, /cannot be used: preset\.json is not valid JSON/)
+  assert.match(bad.fix!, /config set presets '\["calm"\]'/)
+
+  // A mode that names a preset that is not there.
+  const moded = makeHome()
+  writeFileSync(moded.config, JSON.stringify({ ...fileOf(moded), modes: { focus: { presets: ['gone'] } } }))
+  const mode = level(await examine(moded, deps), 'Mode "focus"')!
+  assert.equal(mode.level, 'problem')
+  assert.match(mode.text, /names a preset that cannot be used: "gone" \(there is no preset of that name\)/)
+  assert.match(mode.fix!, /config set modes\.focus\.presets '\[\]'/)
+
+  // A home that works: its presets, a home preset over a built-in one, words that will not be used, and prompts that hide a preset's.
+  const paths = makeHome()
+  makePreset(paths.root, 'calm', CALM)
+  const builtin = listPresets(paths.root).find((p) => p.builtin)
+  assert.ok(builtin, 'the checkout has built-in presets')
+  makePreset(paths.root, builtin.name, { description: 'My own version.' })
+  writeFileSync(paths.config, JSON.stringify({ ...fileOf(paths), presets: ['calm'] }))
+  writeFileSync(join(paths.root, 'words.json'), JSON.stringify({ 'nosuch.sentence': 'Hello.' }))
+  mkdirSync(paths.prompts, { recursive: true })
+  writeFileSync(join(paths.prompts, 'morning.md'), 'MY MORNING\n')
+  const found = await examine(paths, deps)
+  assert.equal(level(found, 'Presets:')!.text, 'Presets: calm (yours). Your own settings, prompts and rules lie over them.')
+  const hiding = level(found, 'Your own preset')!
+  assert.equal(hiding.level, 'ok')
+  assert.match(hiding.text, new RegExp(`"${builtin.name}" in .* is used in place of the built-in one of the same name`))
+  const words = level(found, 'Words:')!
+  assert.equal(words.level, 'warning')
+  assert.match(words.text, /a line in words\.json will not be used:\n.*names "nosuch\.sentence", which is not a sentence the assistant has/)
+  const prompts = level(found, 'Prompts in this home:')!
+  assert.match(prompts.text, /morning\.md \(hides the one of preset "calm"\)/)
+  assert.match(prompts.text, /To use the preset's file instead, remove .*morning\.md\./)
+  assert.equal(found.findings.filter((f) => f.level === 'problem').length, 0, JSON.stringify(found.findings, null, 1))
+})
+
+test('prompt says which layer each prompt file comes from', async () => {
+  const paths = makeHome()
+  makePreset(paths.root, 'calm', CALM)
+  writeFileSync(paths.config, JSON.stringify({ ...fileOf(paths), presets: ['calm'] }))
+  const told = await run(paths, ['prompt', '--routine', 'morning'])
+  assert.equal(told.code, 0, told.stderr)
+  assert.match(told.stdout, /# Its words: .*presets\/calm\/prompts\/morning\.md \(from preset calm\) \(copy it to /)
+  assert.match(told.stdout, /\n {2}morning\.md +preset calm +/)
+  assert.match(told.stdout, /\n {2}system\.md +built in +/)
+  assert.match(told.stdout, /CALM MORNING for Sam\./)
+  // The home's own file wins over the preset's, and says so.
+  mkdirSync(paths.prompts, { recursive: true })
+  writeFileSync(join(paths.prompts, 'morning.md'), 'MINE for {{owner}}.\n')
+  const mine = await run(paths, ['prompt', '--routine', 'morning'])
+  assert.match(mine.stdout, /# Its words: .*morning\.md \(from the home, which wins over every preset and the built-in file\)/)
+  assert.match(mine.stdout, /\n {2}morning\.md +home +/)
+  assert.match(mine.stdout, /MINE for Sam\./)
+})
+
+/** A stand-in for the running assistant's modes routes, so "mode" is tested without depending on how the assistant serves them. */
+async function fakeModes(answer: (method: string, path: string, body: unknown) => { status?: number; body: unknown }) {
+  const { createServer } = await import('node:http')
+  const server = createServer((request, response) => {
+    let text = ''
+    request.on('data', (chunk) => (text += chunk))
+    request.on('end', () => {
+      const result = answer(request.method!, request.url!, text ? JSON.parse(text) : undefined)
+      response.writeHead(result.status ?? 200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify(result.body))
+    })
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  open.push({ close: () => new Promise<void>((done) => server.close(() => done())) })
+  return (server.address() as { port: number }).port
+}
+
+test('mode lists the modes, switches one on for a while and off, and says plainly when the assistant has no modes', async () => {
+  assert.equal(minutesOf('90m'), 90)
+  assert.equal(minutesOf('2h'), 120)
+  assert.equal(minutesOf('1d'), 1440)
+  assert.equal(minutesOf('soon'), undefined)
+  assert.equal(minutesOf('0h'), undefined)
+
+  // Not running: the modes come from the settings, and none is on.
+  const paths = makeHome({ port: 1, modes: { focus: { description: 'Heads down', config: { initiative: 1 } } } })
+  const offline = await run(paths, ['mode'])
+  assert.equal(offline.code, 0, offline.stderr)
+  assert.match(offline.stdout, /focus +Heads down · sets initiative/)
+  assert.match(offline.stdout, /Nyx is not running, so no mode is on\. Switch one on: node main\.ts mode focus 2h --home /)
+  assert.equal((await run(paths, ['mode', 'focus', '2h'])).code, 3)
+  assert.equal((await run(paths, ['mode', 'focus', 'soon'])).code, 2)
+
+  // Running: what is asked for is sent, and what is printed is what the assistant says afterwards.
+  const until = Date.UTC(2026, 11, 15, 16, 0)
+  const sent: unknown[] = []
+  let on = false
+  const port = await fakeModes((method, path, body) => {
+    if (method === 'POST' && path === '/api/modes/focus') {
+      sent.push(body)
+      on = (body as { on: boolean }).on
+      return { body: { ok: true } }
+    }
+    if (method === 'POST') return { body: { ok: false, text: 'Mode "night" was not switched on: its preset is missing.' } }
+    return { body: { modes: [{ name: 'focus', description: 'Heads down', on, until: on ? until : null, why: on ? 'you' : null, when: null, presets: [], settings: [{ path: 'initiative', value: 1 }] }, { name: 'night', description: '', on: false, until: null, why: null, when: null, presets: ['gone'], settings: [] }] } }
+  })
+  const mode = (...line: string[]) => run(paths, ['mode', ...line, '--port', String(port)])
+  const listed = await mode()
+  assert.match(listed.stdout, /focus +off +Heads down · sets initiative/)
+  assert.match(listed.stdout, /night +off +lays gone over your own/)
+  const switched = await mode('focus', '2h')
+  assert.equal(switched.code, 0, switched.stderr)
+  assert.deepEqual(sent.at(-1), { on: true, minutes: 120 })
+  assert.match(switched.stdout, /^focus is on until .+\. It sets initiative\.\n/)
+  assert.match(switched.stdout, /End it sooner: node main\.ts mode focus off --port \d+ --home /)
+  assert.match((await mode()).stdout, /focus +on until /)
+  const off = await mode('focus', 'off')
+  assert.deepEqual(sent.at(-1), { on: false })
+  assert.match(off.stdout, /focus is off\. Your own settings apply again\./)
+  assert.deepEqual((await mode('focus')).code, 0)
+  assert.deepEqual(sent.at(-1), { on: true })
+  // "mode off" ends every mode that is on.
+  assert.match((await mode('off')).stdout, /^Switched off: focus\./)
+  assert.deepEqual(sent.at(-1), { on: false })
+  assert.match((await mode('off')).stdout, /^No mode was on\./)
+  // A refusal is the assistant's own sentence. A name that is not there gets the ones that are.
+  const refused = await mode('night')
+  assert.equal(refused.code, 1)
+  assert.match(refused.stderr, /its preset is missing/)
+  const typo = await mode('focsu', '1h')
+  assert.equal(typo.code, 2)
+  assert.match(typo.stderr, /There is no mode called "focsu"\. Did you mean focus\? The modes are: focus, night\./)
+
+  // An assistant that does not serve modes is said to, in plain words.
+  const old = await fakeModes(() => ({ status: 404, body: { error: 'Not found' } }))
+  const none = await run(paths, ['mode', '--port', String(old)])
+  assert.equal(none.code, 1)
+  assert.match(none.stderr, /Nyx is running, but it does not answer \/api\/modes/)
+})
+
+test('mode switches a mode in the running assistant, and status shows it', async () => {
+  const w = world(() => 'ok', { config: { modes: { focus: { description: 'Heads down', config: { initiative: 1 } } } } })
+  const server = await startServer(w.assistant, { port: 0 })
+  open.push(server)
+  const mode = (...line: string[]) => run(w.paths, ['mode', ...line, '--port', String(server.port)])
+  const on = await mode('focus', '2h')
+  assert.equal(on.code, 0, on.stderr)
+  assert.match(on.stdout, /^focus is on until /)
+  assert.deepEqual(w.assistant.modesOn().map((m) => m.name), ['focus'])
+  assert.equal(w.assistant.config.initiative, 1)
+  assert.match((await run(w.paths, ['status', '--port', String(server.port)])).stdout, /Modes +focus is on until /)
+  assert.match((await mode('off')).stdout, /^Switched off: focus\./)
+  assert.deepEqual(w.assistant.modesOn(), [])
+})
+
+test('status shows the presets in use and the modes that are on, when the state carries them', async () => {
+  const { assistant, client } = await serve(() => 'ok')
+  const before = await client(['status'])
+  assert.equal(before.code, 0, before.stderr)
+  const snapshot = assistant.snapshot.bind(assistant)
+  assistant.snapshot = () => ({ ...snapshot(), presets: ['chief-of-staff', 'short-answers'], modes: [{ name: 'focus', until: null, why: 'you' }, { name: 'night', until: null, why: 'schedule' }] })
+  const after = await client(['status'])
+  assert.match(after.stdout, /Presets +chief-of-staff, then short-answers\n/)
+  assert.match(after.stdout, /Modes +focus is on\n +night is on, by its schedule\n/)
+  const asJson = JSON.parse((await client(['status', '--json'])).stdout) as { presets: string[]; modes: { name: string }[] }
+  assert.deepEqual(asJson.presets, ['chief-of-staff', 'short-answers'])
+  assert.deepEqual(asJson.modes.map((m) => m.name), ['focus', 'night'])
 })
 
 // --- backup, restore, export ----------------------------------------------------------------------

@@ -14,6 +14,7 @@ export type PreparedSettings = {
   briefRoutine: string
   lane: string
   folders: string[]
+  shownInState: number
 }
 
 export const preparedSettingsPart: SettingsPart = {
@@ -29,10 +30,11 @@ export const preparedSettingsPart: SettingsPart = {
       briefRoutine: Type.String({ description: 'The routine whose message says what is waiting, whatever "notify" is. Empty: none.' }),
       lane: Type.String({ description: 'The lane that carries out an item when you say "do it".' }),
       folders: Type.Array(Type.String(), { description: 'More folders a suggested file may come from, besides the workspace and the folders your areas name. "~" is your home folder.' }),
+      shownInState: Type.Integer({ minimum: 1, maximum: 100, description: 'How many waiting items the assistant sees listed at the start of every turn. The rest are counted, and prepared_list shows them all.' }),
     },
     { additionalProperties: false },
   ) as unknown as Record<string, unknown>,
-  defaults: { enabled: true, notify: 'none', maxOpen: 10, expireDays: 14, briefRoutine: 'morning', lane: 'worker', folders: [] },
+  defaults: { enabled: true, notify: 'none', maxOpen: 10, expireDays: 14, briefRoutine: 'morning', lane: 'worker', folders: [], shownInState: 20 },
 }
 
 export const preparedSettings = (config: Config) => settingsOf<PreparedSettings>(config, 'prepared')

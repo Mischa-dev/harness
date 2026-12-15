@@ -24,7 +24,7 @@ What comes back depends on what the address holds:
 - **Plain text**, XML, CSV and the like come as they are.
 - **Anything binary** (an image, a PDF, a zip) is refused, with its type and size. A file that claims to be text but holds binary data is refused too.
 
-A long page comes in parts. The first lines of the result say which characters this part holds and what to call for the next one, for example `{"url": "https://example.com/long", "offset": 20000}`. Later parts of a page read in the last five minutes come from memory, so the parts fit together and the site is asked once.
+A long page comes in parts. The first lines of the result say which characters this part holds and what to call for the next one, for example `{"url": "https://example.com/long", "offset": 20000}`. Later parts of a page read in the last five minutes (`keepMinutes`) come from memory, so the parts fit together and the site is asked once.
 
 ### What it refuses
 
@@ -59,7 +59,9 @@ Under `settings.web` in `config.json`. Every key is optional; these are the defa
       "maxBytes": 3000000,
       "maxChars": 20000,
       "timeoutSeconds": 30,
-      "userAgent": "personal-assistant/0.2 (web_fetch)"
+      "userAgent": "personal-assistant/0.2 (web_fetch)",
+      "keepMinutes": 5,
+      "keepPages": 8
     }
   }
 }
@@ -75,6 +77,8 @@ Under `settings.web` in `config.json`. Every key is optional; these are the defa
 | `maxChars` | Most characters of page text given to the model in one call. The rest is there with `offset`. |
 | `timeoutSeconds` | Give up after this long. |
 | `userAgent` | How it names itself to web servers. Some sites refuse names they do not know; change it here if one does. |
+| `keepMinutes` | How long a page that was read is kept, so the next part of a long page comes from memory instead of a second request. `0` fetches every part afresh, which can make the parts not fit together on a page that changes. Default 5. |
+| `keepPages` | How many pages are kept that way at once, for every home in this process together. The oldest goes first. Default 8. |
 
 Examples:
 

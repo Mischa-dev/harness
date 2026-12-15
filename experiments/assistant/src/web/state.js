@@ -2,7 +2,7 @@
 //
 // One call to /api/state draws everything; after that the event stream (/api/stream) says what
 // changed. Text being written arrives on the stream as it is produced and is kept in `live`.
-// Views listen with on('state' | 'message' | 'live' | 'changed' | 'online' | 'ready', fn).
+// Views listen with on('state' | 'message' | 'live' | 'changed' | 'config' | 'online' | 'ready', fn).
 //
 // The key never reaches this code: the server keeps it in a cookie scripts cannot read, and
 // the browser sends it with every same-origin request by itself.
@@ -74,6 +74,19 @@ export async function api(path, options = {}) {
   }
   if (!res.ok) throw new ApiError(res.status, data?.error ?? `The request failed (${res.status}).`)
   return data
+}
+
+/**
+ * Ask for something only some versions have. Never throws: { data } when it answered,
+ * { missing: true } when this version has no such address (404), { error } for anything else.
+ * A view built on a part that may not be there draws all three calmly.
+ */
+export async function optional(path, options) {
+  try {
+    return { data: await api(path, options) }
+  } catch (e) {
+    return e.status === 404 ? { missing: true } : { error: e.message || 'It could not be loaded.' }
+  }
 }
 
 function setOnline(value) {
@@ -179,12 +192,17 @@ export async function boot() {
   emit('ready')
 }
 
-/** The settings changed: read them again, since routes, names and limits may have too. */
-on('changed', async (what) => {
-  if (what !== 'config') return
+/** Read the settings again (routes, names and limits come with them) and tell the views. */
+export async function reloadConfig() {
   const config = await api('/api/config').catch(() => null)
-  if (!config) return
+  if (!config) return null
   state.config = config
   state.routes = new Set((config.known?.routes ?? []).map((r) => `${r.method} ${r.pattern}`))
   emit('config')
+  return config
+}
+
+/** The settings changed: read them again, since routes, names and limits may have too. */
+on('changed', (what) => {
+  if (what === 'config') reloadConfig()
 })

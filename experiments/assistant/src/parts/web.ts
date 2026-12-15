@@ -23,8 +23,8 @@ import { htmlToText, inlineText, tokenize } from './web-html.ts'
 
 // --- settings --------------------------------------------------------------------------------------
 
-export type WebSettings = { allowPrivate: boolean; allow: string[]; deny: string[]; onlyAllowed: boolean; maxBytes: number; maxChars: number; timeoutSeconds: number; userAgent: string }
-export const webDefaults: WebSettings = { allowPrivate: false, allow: [], deny: [], onlyAllowed: false, maxBytes: 3_000_000, maxChars: 20_000, timeoutSeconds: 30, userAgent: 'personal-assistant/0.2 (web_fetch)' }
+export type WebSettings = { allowPrivate: boolean; allow: string[]; deny: string[]; onlyAllowed: boolean; maxBytes: number; maxChars: number; timeoutSeconds: number; userAgent: string; keepMinutes: number; keepPages: number }
+export const webDefaults: WebSettings = { allowPrivate: false, allow: [], deny: [], onlyAllowed: false, maxBytes: 3_000_000, maxChars: 20_000, timeoutSeconds: 30, userAgent: 'personal-assistant/0.2 (web_fetch)', keepMinutes: 5, keepPages: 8 }
 
 registerSettings('web', {
   description: 'What web_fetch may reach, and its limits.',
@@ -38,6 +38,8 @@ registerSettings('web', {
       maxChars: Type.Integer({ description: 'Most characters of a page given to the model in one call. The rest is fetched with offset.', minimum: 500, maximum: 500_000 }),
       timeoutSeconds: Type.Integer({ description: 'Give up on a page after this long, redirects included.', minimum: 1, maximum: 300 }),
       userAgent: Type.String({ description: 'How web_fetch names itself to web servers.' }),
+      keepMinutes: Type.Integer({ description: 'How long a page that was read is kept, so the next part of a long page comes from memory instead of being fetched again. 0 fetches every part afresh.', minimum: 0, maximum: 1440 }),
+      keepPages: Type.Integer({ description: 'How many pages are kept that way at once, for all homes in this process together. The oldest goes first.', minimum: 1, maximum: 200 }),
     },
     { additionalProperties: false },
   ) as unknown as Record<string, unknown>,
@@ -284,14 +286,12 @@ export async function fetchPage(address: string, settings: WebSettings, options:
 
 /** Pages read a moment ago, so asking for the next part of a long one does not fetch it again. */
 const recent = new Map<string, { page: Page; at: number }>()
-const RECENT_MS = 5 * 60_000
-const RECENT_MOST = 8
-function remember(keys: string[], page: Page, now: number) {
+function remember(keys: string[], page: Page, now: number, most: number) {
   for (const key of keys) {
     recent.delete(key)
     recent.set(key, { page, at: now })
   }
-  while (recent.size > RECENT_MOST) recent.delete(recent.keys().next().value!)
+  while (recent.size > most) recent.delete(recent.keys().next().value!)
 }
 
 /** What the model sees: one line saying what this is, where in the page it is, then the text. */
@@ -334,9 +334,10 @@ registerTool((ctx) => ({
     const max = Math.min(a.max ?? settings.maxChars, 500_000)
     // A later part of a page that was just read comes from memory, so the parts fit together.
     const kept = a.offset ? recent.get(key) : undefined
-    if (kept && now - kept.at < RECENT_MS) return showPage(kept.page, a.offset ?? 0, max, settings.maxBytes)
+    if (kept && now - kept.at < settings.keepMinutes * 60_000) return showPage(kept.page, a.offset ?? 0, max, settings.maxBytes)
     const page = await fetchPage(a.url, settings, { raw: a.raw })
-    remember([key, `${mine} ${page.url}`], page, now)
+    // Two keys, the address asked for and the one a redirect ended at, so this page takes up to two places.
+    if (settings.keepMinutes > 0) remember([key, `${mine} ${page.url}`], page, now, Math.max(2, settings.keepPages * 2))
     return showPage(page, a.offset ?? 0, max, settings.maxBytes)
   },
 }))

@@ -899,3 +899,23 @@ test('the "ready" terminal command lists, shows and closes items through the run
     await server.close()
   }
 })
+
+// --- what the owner can change ---
+
+test('"shownInState" sets how many waiting items each turn lists, and a words file changes what the owner is told', async () => {
+  const w = scene({ config: { settings: { prepared: { shownInState: 2, notify: 'each' } } } })
+  for (const n of [1, 2, 3]) direct(w.assistant, { key: `k${n}`, title: `Item ${n}` }, false)
+  await w.say('anything new?')
+  const state = w.engine.requests.at(-1)!.prompt
+  assert.equal((state.match(/^#\d+ \[reply\] Item \d/gm) ?? []).length, 2)
+  assert.match(state, /and 1 more: prepared_list shows them all\./)
+  assert.match(checkConfig({ settings: { prepared: { shownInState: 0 } } }).join('\n'), /settings\.prepared\.shownInState/)
+
+  writeFileSync(join(w.paths.root, 'words.json'), JSON.stringify({ 'prepared.new': 'Klaar voor je: "{{title}}"', 'ready.none-open': 'Niets klaar.', 'prepared.handled': 'Afgehandeld.' }))
+  await w.arrive(REQUEST, prepares(flyer('Saturday')))
+  await new Promise((r) => setImmediate(r))
+  assert.equal(w.pushes.at(-1), 'Klaar voor je: "Reply to Dana with the Saturday flyer"')
+  for (const item of listPrepared(w.assistant, 'open')) assert.equal(actOnPrepared(w.assistant, item.id, 'done').text, 'Afgehandeld.')
+  await w.say('/ready')
+  assert.equal(w.notes().at(-1), 'Niets klaar.')
+})

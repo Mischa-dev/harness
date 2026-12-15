@@ -168,7 +168,9 @@ export function scoreMoves(a: ScenarioResult[], b: ScenarioResult[]): ScoreMove[
       const broke = sb.checks.filter((c) => counts(c) && !c.pass && was.get(c.label) !== false).map((c) => c.label)
       const fixed = sb.checks.filter((c) => counts(c) && c.pass && was.get(c.label) === false).map((c) => c.label)
       const call = y.wrongCall && !x.wrongCall ? 'made the wrong call' : x.wrongCall && !y.wrongCall ? 'made the right call' : ''
-      const why = [call, broke.length ? `now fails: ${broke.join('; ')}` : '', fixed.length ? `now passes: ${fixed.join('; ')}` : ''].filter(Boolean).join('. ')
+      // Under another preset a scenario may be held to another expectation, with other checks: that is the move, not a check.
+      const held = (sa.under ?? '') !== (sb.under ?? '') && (sa.expect ?? 'mixed') !== (sb.expect ?? 'mixed') ? `held to "${sb.expect ?? 'mixed'}"${sb.under ? ` as ${sb.under}` : ' (its own)'} in place of "${sa.expect ?? 'mixed'}"${sa.under ? ` as ${sa.under}` : ' (its own)'}` : ''
+      const why = [held, call, broke.length ? `now fails: ${broke.join('; ')}` : '', fixed.length ? `now passes: ${fixed.join('; ')}` : ''].filter(Boolean).join('. ')
       moves.push({ name: sb.name, score, from: x[score], to: y[score], why: why || (sa.status === 'skipped' || sb.status === 'skipped' ? 'not run in one of the two' : 'the checks behind it changed') })
     }
   }

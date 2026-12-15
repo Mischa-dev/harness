@@ -17,6 +17,7 @@
 // To change it:
 //   - what the model reads about a mail: mailText below
 //   - which settings there are: OPTIONS and readOptions (they live under the source's "options")
+//   - the line on a prepared item when its thread was answered: "mail.answered" in a words.json
 //   - how a thread is recognised: threadOf in src/sources/mail.ts
 //
 // State, in the source's own memory (store kv, "source:<name>:data:<key>"):
@@ -29,6 +30,7 @@ import { existsSync } from 'node:fs'
 import type { Assistant } from '../assistant.ts'
 import * as registry from '../registry.ts'
 import { registerHook } from '../registry.ts'
+import { registerWords, say } from '../words.ts'
 import { registerSourceKind, type Source, type SourceContext, type SourceItem } from '../sources/core.ts'
 import { openImap, sectionBytes, type ImapMessage, type ImapSession } from '../sources/imap.ts'
 import {
@@ -71,6 +73,7 @@ export type MailOptions = {
   ignore: string[]
   maxBody: number
   threads: boolean
+  perCheck: number
 }
 
 /** Every key a mail source understands, with what it must be. Anything else under "options" is reported as a mistake. */
@@ -87,6 +90,7 @@ const OPTIONS: Record<keyof MailOptions, string> = {
   ignore: 'a list of at most 100 short patterns',
   maxBody: 'a number of characters from 200 to 3000',
   threads: 'true or false',
+  perCheck: 'a whole number of messages from 1 to 200 (left out: 30)',
 }
 
 const FROM_MAX = 50
@@ -126,6 +130,8 @@ export function readOptions(source: Source): { options: MailOptions; problems: s
   else if (passwordEnv && !process.env[passwordEnv]) problems.push(`the environment variable ${passwordEnv} is not set.`)
   const maxBody = given.maxBody ?? 1500
   if (!(typeof maxBody === 'number' && Number.isInteger(maxBody) && maxBody >= 200 && maxBody <= 3000)) bad('maxBody')
+  const perCheck = given.perCheck ?? 30
+  if (!(typeof perCheck === 'number' && Number.isInteger(perCheck) && perCheck >= 1 && perCheck <= 200)) bad('perCheck')
   const sent = text('sent', false)
   const authServer = text('authServer', false).toLowerCase()
   const options: MailOptions = {
@@ -141,6 +147,7 @@ export function readOptions(source: Source): { options: MailOptions; problems: s
     ignore: list('ignore', IGNORE_MAX, (entry) => entry.length >= 2 && entry.length <= 200),
     maxBody: typeof maxBody === 'number' ? maxBody : 1500,
     threads: flag('threads', true),
+    perCheck: typeof perCheck === 'number' && Number.isInteger(perCheck) && perCheck >= 1 ? Math.min(200, perCheck) : 30,
   }
   return { options, problems }
 }
@@ -209,8 +216,6 @@ function mailText(source: string, mail: Mail): string {
 /** The headers a check asks for. Never the whole header block: that can be long, and nothing else in it is used. */
 const FIELDS = 'FROM SENDER TO CC SUBJECT DATE MESSAGE-ID IN-REPLY-TO REFERENCES AUTHENTICATION-RESULTS LIST-ID LIST-UNSUBSCRIBE PRECEDENCE AUTO-SUBMITTED'
 const SENT_FIELDS = 'SUBJECT MESSAGE-ID IN-REPLY-TO REFERENCES'
-/** Most messages looked at in one check. More than this wait for the next one, oldest first. */
-const BATCH = 30
 /** A mailbox check reads headers and a slice of text per message, and needs at least this much room whatever the general limit says. */
 const LEAST_BYTES = 256_000
 const HTML_SLICE = 48_000
@@ -277,7 +282,7 @@ async function check(source: Source, ctx: SourceContext): Promise<SourceItem[]> 
     const inbox = await newUids(session, ctx, options.mailbox, '')
     if ('first' in inbox) notes.push(inbox.first === 'new' ? `first look at ${options.mailbox}: ${inbox.exists} messages are there already, and mail that arrives from now on counts` : `the server renumbered ${options.mailbox}, so it starts again from the newest message`)
     else if (inbox.uids.length) {
-      const batch = inbox.uids.slice(0, BATCH)
+      const batch = inbox.uids.slice(0, options.perCheck)
       const found = await session.fetch(batch, `(UID INTERNALDATE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (${FIELDS})])`)
       const skipped = { 'not on the from list': 0, 'matched an ignore pattern': 0, 'failed the sender check': 0, 'had no sender that can be read': 0 }
       let reached = inbox.last
@@ -355,7 +360,7 @@ async function check(source: Source, ctx: SourceContext): Promise<SourceItem[]> 
     if (options.sent) {
       const sent = await newUids(session, ctx, options.sent, 'sent:')
       if (!('first' in sent) && sent.uids.length) {
-        const batch = sent.uids.slice(0, BATCH)
+        const batch = sent.uids.slice(0, options.perCheck)
         const found = await session.fetch(batch, `(UID INTERNALDATE BODY.PEEK[HEADER.FIELDS (${SENT_FIELDS})])`)
         for (const uid of batch) {
           const message = found.get(uid)
@@ -430,6 +435,12 @@ async function withdrawer(assistant: Assistant): Promise<Withdraw | undefined> {
   return typeof part?.withdrawPrepared === 'function' ? (part.withdrawPrepared as Withdraw) : undefined
 }
 
+// Why work prepared for a thread was withdrawn, as the owner sees it on the prepared item.
+registerWords('mail', {
+  answered: 'You answered this thread yourself.',
+  'answered-subject': 'You answered this thread yourself ("{{subject}}").',
+})
+
 const closing = new WeakMap<Assistant, Promise<void>>()
 
 /** Hand the threads the owner answered to the prepared part. Called by the timer; resolves when all are handed over. */
@@ -446,7 +457,7 @@ export function closeAnswered(assistant: Assistant): Promise<void> {
       if (!withdraw) continue
       for (const reply of JSON.parse(raw) as Answered[]) {
         try {
-          await withdraw(assistant, preparedKey(name, reply.thread), `You answered this thread yourself${reply.subject ? ` ("${reply.subject}")` : ''}.`)
+          await withdraw(assistant, preparedKey(name, reply.thread), reply.subject ? say(assistant.paths, 'mail.answered-subject', { subject: reply.subject }) : say(assistant.paths, 'mail.answered'))
         } catch (e) {
           assistant.store.log('error', `Mail source "${name}": prepared work for an answered thread could not be withdrawn: ${e instanceof Error ? e.message : String(e)}`)
         }

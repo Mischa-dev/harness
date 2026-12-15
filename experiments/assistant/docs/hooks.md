@@ -178,16 +178,22 @@ All under `settings.hooks.<name>` in `config.json`. A hook name is letters, digi
 | `toleranceSeconds` | How far that time may be from now, either way. | `300` |
 | `match` | Fields that must all hold for an event to be taken. See "Filters". | none: every event is taken |
 | `ignore` | Fields of which any one drops the event. | none |
-| `text` | The fields the model is shown, one per line as `path: value`. | the whole body, cut at about 16,000 characters |
+| `text` | The fields the model is shown, one per line as `path: value`. | the whole body, cut at `shownChars` |
+| `shownChars` | The most characters of one event the model is shown, from 200 to 18000. Longer text is cut and says how long it was. | `16000` |
+| `fieldChars` | With `text`: the most characters of each field, from 50 to 18000. | `4000` |
 | `idKey` | What identifies a delivery: a dotted path into the body, `header:<name>`, or a header name. | the `idempotency-key` header, else a hash of the body |
 | `rememberHours` | How long a delivery is remembered for telling duplicates. `0` switches that off. | `24` |
 | `coalesceSeconds` | Events arriving within this long of the first are held and delivered as one. `0`: each is delivered at once. | `0` |
+| `coalesceMax` | With `coalesceSeconds`: the most events held at once. Past that the oldest are dropped and counted. | `100` |
+| `coalesceShown` | With `coalesceSeconds`: how many of the held events are listed in full, oldest first. The rest are counted. | `60` |
 | `perMinute` | Most events let in within any 60 seconds. | `30` |
 | `maxBytes` | Largest body taken. | `1000000` |
 | `lane` | The lane the event is handled in. | `background` |
 | `profile` | A profile to use instead of the lane's. | the lane's |
 | `note` | Your words to the assistant: why this hook exists and what you want done. It is shown as yours, above the event. | none |
 | `trusted` | `true`: events on this hook count as your own words, not outside content, so the turn does not start out distrusting. Only for a hook nobody else can write into. | `false` |
+| `prompt` | A file in `prompts/` (your home's, or a preset's) that says what the model is told about an event on this hook, such as `"doorbell.md"`. See "What the model is told". | `hook.md`, or `hook-trusted.md` for a trusted hook |
+| `triage` | `false` skips the cheap first look, so every accepted event gets a full turn. With it on, the `triage` profile (when one is set) may decide an event needs nothing. | `true` |
 
 `GET /api/hooks` and `/hooks` list what is wrong with a hook's settings: an empty variable, a token short enough to guess, no token at all, a regular expression that cannot be read, a lane or profile that does not exist.
 
@@ -251,9 +257,27 @@ A deploy that fails sends ten events in a minute. With `"coalesceSeconds": 60`, 
 
 Events that are waiting are kept in the database. After a restart they are delivered when their window has passed, not lost. If the assistant's limits for unasked work are reached at that moment, they stay and are offered again later (after 5 minutes, then 10, 20, 40, then hourly).
 
-The window is checked when the assistant ticks, every 15 seconds, so delivery comes up to that much after the window ends. At most 100 events are kept per window (the oldest are dropped and counted), the first 60 are listed, and each is cut so that the whole fits in about 18,000 characters. An event alone in its window is delivered as itself.
+The window is checked when the assistant ticks, every 15 seconds, so delivery comes up to that much after the window ends. At most 100 events are kept per window (`coalesceMax`; the oldest are dropped and counted), the first 60 are listed (`coalesceShown`), and each is cut so that the whole fits in about 18,000 characters. That last bound is not a setting: it is about what one event may carry to the model at all. An event alone in its window is delivered as itself.
 
 Without `coalesceSeconds`, each accepted event is delivered at once, as its own piece of work in the hook's lane.
+
+## What the model is told
+
+When an event is accepted, the model gets the words in `prompts/hook.md`, or `prompts/hook-trusted.md` for a hook marked `trusted`. Both are prompt files like any other: put your own copy in your home's `prompts/` folder, or in a preset's, and it is used instead. A hook can name a file of its own with `"prompt": "doorbell.md"`, so one hook can be handled quite differently from the rest. A named file that is missing falls back to the standard one, so an event is never lost to a typo.
+
+A prompt file can use these values: `{{hook}}` (the hook's name), `{{note}}` (your note, or a line saying there is none), `{{event}}` (what the model is shown of the event), `{{taste}}` (your latest answers to the assistant's ideas, so an event is not turned into an idea you already said no to), and every value all prompt files have (`{{owner}}`, `{{name}}`, `{{timezone}}` and the rest).
+
+Whether the turn distrusts what it reads is decided by `trusted`, never by the prompt file: a file that calls the event your own words does not make it so.
+
+## What `/hooks` says
+
+Every line `/hooks` and `/hooks test` answer in a chat is a sentence registered under `hooks.<key>`, so your home's `words.json` (or a preset's) can reword it: `{ "hooks.none": "No hooks yet." }`. [words.md](words.md) lists every key. The problems it lists name settings and stay as written.
+
+## Other code that answers a hook
+
+A part can take the events of some hooks for itself, so they never wake the model. `registerHookHandler(prefix, handler)` in `src/parts/hooks.ts` (or `use('hooks.registerHandler')` from an extension) is asked first, after the hook's token or signature let the request in, for every hook whose name starts with `prefix`. The longest prefix wins. The handler gets `{ assistant, name, headers, owner, read(maxBytes), ctx }` and what it returns is the answer's body; filters, duplicates, the rate limit and the wake are its own business then. `owner` is true when the request came with the dashboard key instead of the hook's own proof. The household's handoff door ([household.md](household.md)) is built this way, for hooks named `handoff-<sender>`.
+
+If the part that registered a handler is not loaded, its events are ordinary hook events again. Give such a hook a `match` rule nothing passes when that must not happen, as the handoff hooks do.
 
 ## Trying and watching
 
@@ -303,7 +327,7 @@ So the order of work for a new hook: write `match` first, check it with `hooks t
 |---|---|
 | `src/parts/hooks.ts` | Everything above: settings, the check of a hook's token and signature, filters, duplicates, bursts, the rate limit, the routes, `/hooks`, `hooks`. |
 | `src/server.ts` | The door. Every route needs the dashboard key; the one exception, `POST /hook/<name>`, is a single branch there that asks the hooks part. |
-| `src/wakes.ts` | The `hook` wake: what the model is told about an event. |
+| `prompts/hook.md`, `prompts/hook-trusted.md` | What the model is told about an event. The `hook` wake that fills them in is at the end of `src/parts/hooks.ts`. |
 | `test/hooks.test.ts` | Each rule on this page, against a real server with a scripted model. |
 
-To add a setting: add it to `HookSchema` and `DEFAULTS` in `src/parts/hooks.ts` and use it in `admit()` (who gets in) or `takeIn()` (what happens to an event). To change what the model is told, edit the `hook` wake. Removing `src/parts/hooks.ts` removes hooks altogether; `src/routes.ts` imports one helper from it (the table that makes `POST /api/message` idempotent), which then has to go too.
+To add a setting: add it to `HookSchema` and `DEFAULTS` in `src/parts/hooks.ts` and use it in `admit()` (who gets in) or `takeIn()` (what happens to an event). To change what the model is told, edit the prompt files. Removing `src/parts/hooks.ts` removes hooks altogether; `src/routes.ts` imports one helper from it (the table that makes `POST /api/message` idempotent), which then has to go too.

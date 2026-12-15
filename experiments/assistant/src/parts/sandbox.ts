@@ -18,6 +18,7 @@
 //   - what is hidden by default: CREDENTIAL_HOMES in policy.ts and systemHidden() below
 //   - how the sandbox is started: bwrapArgs() and seatbeltProfile(), both pure functions
 //   - another sandbox program: add a kind to detect() and a case to wrapCommand()
+//   - what "/sandbox" and the dashboard say: the sentences under "sandbox." below, in a words.json
 // Everything that touches the machine (running a program, looking at a path) comes in
 // through `SandboxDeps`, so tests pass fakes.
 
@@ -30,6 +31,7 @@ import type { Paths } from '../home.ts'
 import { CREDENTIAL_HOMES } from '../policy.ts'
 import { registerCli, registerCommand, registerHook, registerRoute, registerShellWrapper, type ShellSpawn } from '../registry.ts'
 import type { Store } from '../store.ts'
+import { registerWords, say, wordList } from '../words.ts'
 
 export type SandboxKind = 'bwrap' | 'sandbox-exec' | 'none'
 /** What the machine offers. `shell` is the shell commands are handed to inside the sandbox. */
@@ -201,15 +203,36 @@ export const recheck = () => void (cached = undefined)
 
 export type SandboxStatus = { mode: Config['sandbox']['mode']; available: boolean; kind: SandboxKind; detail: string }
 
-export function sandboxStatus(config: Config, deps: SandboxDeps = live): SandboxStatus {
+// What the owner is told about the sandbox, in "/sandbox" and on the dashboard. A words.json changes any of it.
+// What the machine check finds ("bubblewrap is not installed") names programs and stays as written.
+registerWords('sandbox', {
+  off: { text: 'The sandbox is switched off, so shell commands run directly. {{found}}', note: '{{found}} is what the check of this machine found.' },
+  inside: { text: 'Shell commands run inside {{program}}: they can write only to my own folders, cannot see credential folders, and {{network}} use the network.', note: '{{network}} is one of the two sentences below.' },
+  'network-yes': 'can',
+  'network-no': 'cannot',
+  refused: '{{found}} Shell commands are refused until a sandbox works here or sandbox.mode is changed.',
+  without: '{{found}} Shell commands run without a sandbox.',
+  status: { text: 'Sandbox: mode "{{mode}}", {{program}}, {{state}}.', note: '{{program}} is the program or the sentence "no program" below, {{state}} one of the two after it.' },
+  'no-program': 'no sandbox program',
+  working: 'working',
+  'not-available': 'not available',
+})
+
+/** A sentence of this part. Without a home (a test, a check of the machine alone) it is the default wording. */
+function sentence(where: Paths | string | undefined, short: string, values: Record<string, string | number> = {}): string {
+  if (where !== undefined) return say(where, `sandbox.${short}`, values)
+  const text = wordList().find((w) => w.key === `sandbox.${short}`)!.text
+  return text.replace(/\{\{(\w+)\}\}/g, (all, name: string) => (name in values ? String(values[name]) : all))
+}
+
+export function sandboxStatus(config: Config, deps: SandboxDeps = live, where?: Paths | string): SandboxStatus {
   const { mode, network } = config.sandbox
   const found = detected(config, deps)
   const status = { mode, available: found.available, kind: found.kind }
-  if (mode === 'off') return { ...status, detail: `The sandbox is switched off, so shell commands run directly. ${found.detail}` }
-  if (found.available)
-    return { ...status, detail: `Shell commands run inside ${found.kind === 'bwrap' ? 'bubblewrap' : 'sandbox-exec'}: they can write only to my own folders, cannot see credential folders, and ${network ? 'can' : 'cannot'} use the network.` }
-  if (mode === 'require') return { ...status, detail: `${found.detail} Shell commands are refused until a sandbox works here or sandbox.mode is changed.` }
-  return { ...status, detail: `${found.detail} Shell commands run without a sandbox.` }
+  if (mode === 'off') return { ...status, detail: sentence(where, 'off', { found: found.detail }) }
+  if (found.available) return { ...status, detail: sentence(where, 'inside', { program: found.kind === 'bwrap' ? 'bubblewrap' : 'sandbox-exec', network: sentence(where, network ? 'network-yes' : 'network-no') }) }
+  if (mode === 'require') return { ...status, detail: sentence(where, 'refused', { found: found.detail }) }
+  return { ...status, detail: sentence(where, 'without', { found: found.detail }) }
 }
 
 // --- the wrapper ------------------------------------------------------------------------------------
@@ -272,9 +295,10 @@ registerHook('stop', (assistant) => logTo(assistant.paths.root, undefined))
 
 // --- showing it ---------------------------------------------------------------------------------------
 
-const statusText = (s: SandboxStatus) => `Sandbox: mode "${s.mode}", ${s.kind === 'none' ? 'no sandbox program' : s.kind}, ${s.available ? 'working' : 'not available'}.\n${s.detail}`
+const statusText = (s: SandboxStatus, where: Paths | string) =>
+  `${sentence(where, 'status', { mode: s.mode, program: s.kind === 'none' ? sentence(where, 'no-program') : s.kind, state: sentence(where, s.available ? 'working' : 'not-available') })}\n${s.detail}`
 
-registerRoute('GET', '/api/sandbox', ({ assistant }) => sandboxStatus(assistant.config))
+registerRoute('GET', '/api/sandbox', ({ assistant }) => sandboxStatus(assistant.config, live, assistant.paths))
 
 registerCommand({
   name: 'sandbox',
@@ -282,7 +306,7 @@ registerCommand({
   description: 'Show whether shell commands run inside a sandbox. "check" looks at the machine again.',
   run: (assistant, args) => {
     if (args.trim() === 'check') recheck()
-    return statusText(sandboxStatus(assistant.config))
+    return statusText(sandboxStatus(assistant.config, live, assistant.paths), assistant.paths)
   },
 })
 
@@ -292,8 +316,8 @@ registerCli({
   summary: 'Check whether shell commands can run inside a sandbox here',
   run({ paths, needHome }) {
     needHome()
-    const status = sandboxStatus(loadConfig(paths))
-    console.log(statusText(status))
+    const status = sandboxStatus(loadConfig(paths), live, paths)
+    console.log(statusText(status, paths))
     if (status.mode === 'require' && !status.available) process.exitCode = 1
   },
 })

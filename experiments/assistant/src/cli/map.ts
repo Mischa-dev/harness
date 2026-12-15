@@ -1,6 +1,7 @@
-// The generated half of "where to change what" (docs/map.md): every setting, prompt file,
-// part, tool, command, prompt section, hook, wake, channel kind and route, read from the
-// schema, the prompts folder and the registry, so the page cannot fall behind the code.
+// The generated half of "where to change what" (docs/map.md): every setting, built-in preset,
+// prompt file, part, tool, command, prompt section, hook, wake, channel kind, service and route,
+// read from the schema, the presets and prompts folders and the registry, so the page cannot
+// fall behind the code.
 //
 // generatedMap() returns that half as markdown. "map --write" puts it between the two marker
 // lines in docs/map.md and refreshes docs/configuration.md; a test fails when the committed
@@ -17,9 +18,11 @@ import { fileURLToPath } from 'node:url'
 import { Assistant } from '../assistant.ts'
 import { defaultConfig } from '../config.ts'
 import { builtinPrompts, initHome, resolvePaths } from '../home.ts'
-import { buildTools, channelKindNames, cliList, commandList, engineNames, hookList, routeList, sectionList, wakeKinds } from '../registry.ts'
+import { listPresets } from '../layers.ts'
+import { buildTools, channelKindNames, cliList, commandList, engineNames, hookList, providedNames, routeList, sectionList, wakeKinds } from '../registry.ts'
 import { toolContext } from './extensions.ts'
 import { reword } from './io.ts'
+import { changeSentence } from './presets.ts'
 import { fullDefaults, settingsDoc, settingsMarkdown } from './settings.ts'
 
 export const checkout = fileURLToPath(new URL('../../', import.meta.url))
@@ -105,10 +108,20 @@ function toolRows(): string[][] {
   return [...rows.values()]
 }
 
-/** The generated half of docs/map.md, as markdown. The same on every machine. */
+/** The presets that ship in the checkout, read with a home that has none of its own. */
+function builtinPresetRows(): string[][] {
+  const root = mkdtempSync(join(tmpdir(), 'assistant-map-'))
+  try {
+    return listPresets(root).map((p) => [`\`${p.name}\``, p.problems.length ? `Cannot be used: ${p.problems.join('; ')}` : p.description || 'No description.', `${p.extends.length ? `Builds on ${p.extends.map((e) => `\`${e}\``).join(', ')}. ` : ''}${p.problems.length ? '' : changeSentence(p)}`])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
 /** The placeholders a prompt file uses, read from the file, for the files this page has no hand-written list for. */
 const namedIn = (file: string) => [...new Set(readFileSync(join(builtinPrompts, file), 'utf8').match(/\{\{\w+\}\}/g) ?? [])].map((p) => `\`${p}\``).join(', ')
 
+/** The generated half of docs/map.md, as markdown. The same on every machine. */
 export function generatedMap(): string {
   const defaults = fullDefaults()
   const settings = settingsDoc(defaults, defaults).filter((e) => !e.section)
@@ -122,6 +135,12 @@ export function generatedMap(): string {
     'By its path, as `assistant config get`, `config set` and `config doc` name it. `<name>` stands for the name of an entry, such as a profile or a routine. Types and defaults are in [configuration.md](configuration.md).',
     '',
     tableOf(['Setting', 'What it does'], settings.map((e) => [`\`${e.path}\``, reword(e.description, 'assistant')])),
+    '',
+    '## Every built-in preset',
+    '',
+    'Presets in the checkout\'s `presets/` folder. Name the ones to use in `presets` (`assistant setup --preset <names>`); each lies over the one before, and the home\'s own files lie over all of them. A folder of the same name in the home\'s `presets/` is used in place of a built-in one. [personalising.md](personalising.md) explains them.',
+    '',
+    tableOf(['Preset', 'What it is', 'What it changes'], builtinPresetRows()),
     '',
     '## Every prompt file',
     '',
@@ -170,6 +189,12 @@ export function generatedMap(): string {
       ['Kinds of channel (`registerChannelKind`)', channelKindNames().map((k) => `\`${k}\``).join(', ')],
       ['Engines (`registerEngine`)', engineNames().map((k) => `\`${k}\``).join(', ')],
     ]),
+    '',
+    '## Every service parts offer',
+    '',
+    'Functions a part offers by name with `provide`, for other parts and extensions to pick up with `use` ([extending.md](extending.md)). A name is missing here when the part that offers it is left out.',
+    '',
+    tableOf(['Name'], providedNames().sort().map((n) => [`\`${n}\``])),
     '',
     '## Every route',
     '',

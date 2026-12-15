@@ -207,3 +207,83 @@ test('two assistants in one process never hear each other\'s answers', async () 
   assert.equal(gate.isHeld('approval:1'), false)
   assert.equal(typeof gate.answered, 'function')
 })
+
+// --- the digest and what each channel gets (notify.digest, channels.<name>.gets) ---
+
+test('with a digest, news that is not urgent is collected and sent as one message at the digest times', async () => {
+  const MORNING_9 = fromZoned({ y: 2026, mo: 12, d: 14, h: 9, mi: 0 }, TZ)
+  const w = world(
+    async ({ use, request }) => {
+      const job = /has come due: "(.+?)"/.exec(request.prompt)?.[1]
+      if (job) return (await use('notify', { text: job, urgency: job.startsWith('urgent') ? 'urgent' : 'normal' })).text
+      return 'An answer to you.'
+    },
+    { at: MORNING_9, config: { routines: noRoutines as never, notify: { digest: { at: ['12:00', '18:00'] } } } },
+  )
+  const got = phone(w)
+  const job = async (title: string) => {
+    w.assistant.store.enqueue('job', 'background', { title, prompt: title })
+    await w.assistant.settle()
+  }
+  await job('the backup finished')
+  await job('a parcel is on its way')
+  // An answer to the owner and an urgent message still go at once.
+  w.assistant.receive('hello')
+  await w.assistant.settle()
+  await job('urgent: the server is down')
+  await flush()
+  assert.deepEqual(texts(w), ['An answer to you.', 'urgent: the server is down'])
+  assert.deepEqual(w.assistant.store.all<{ text: string }>("SELECT text FROM activity WHERE kind='held' ORDER BY id").map((r) => r.text), ['the backup finished', 'a parcel is on its way'])
+
+  // Before noon nothing more; at noon one message with both.
+  w.clock.set(fromZoned({ y: 2026, mo: 12, d: 14, h: 11, mi: 59 }, TZ))
+  w.assistant.tick()
+  assert.equal(texts(w).length, 2)
+  w.clock.set(fromZoned({ y: 2026, mo: 12, d: 14, h: 12, mi: 0 }, TZ))
+  w.assistant.tick()
+  await flush()
+  assert.equal(texts(w).at(-1), 'Since the last digest:\n\n- the backup finished\n- a parcel is on its way')
+  assert.deepEqual(got.at(-1), { text: texts(w).at(-1), push: true, kind: 'notify' })
+
+  // Something after noon waits for 18:00, not for the next tick.
+  w.clock.set(fromZoned({ y: 2026, mo: 12, d: 14, h: 12, mi: 30 }, TZ))
+  await job('the report is ready')
+  w.assistant.tick()
+  assert.equal(texts(w).length, 3)
+  w.clock.set(fromZoned({ y: 2026, mo: 12, d: 14, h: 18, mi: 1 }, TZ))
+  w.assistant.tick()
+  assert.equal(texts(w).at(-1), 'the report is ready')
+})
+
+test('each channel gets only the kinds of message its settings name, and one that names none gets everything', async () => {
+  const w = world(
+    async ({ use, request }) => {
+      const job = /has come due: "(.+?)"/.exec(request.prompt)?.[1]
+      if (job) return (await use('notify', { text: job, urgency: job.startsWith('urgent') ? 'urgent' : 'normal' })).text
+      if (/ask me/.test(request.prompt)) return (await use('ask_owner', { question: 'Tea or coffee?', options: ['Tea', 'Coffee'] })).text
+      return 'An answer to you.'
+    },
+    { config: { routines: noRoutines as never, channels: { pager: { kind: 'ntfy', enabled: false, gets: ['urgent', 'card'] }, desk: { kind: 'ntfy', enabled: false } } as never } },
+  )
+  const pager: string[] = []
+  const desk: string[] = []
+  const record = (into: string[]) => ({ message: (row: MessageRow) => void (row.role !== 'user' && into.push(row.text)), card: (card: { type: string }) => void into.push(`card:${card.type}`) })
+  w.assistant.addChannel({ name: 'pager', ...record(pager) })
+  w.assistant.addChannel({ name: 'desk', ...record(desk) })
+  const job = async (title: string) => {
+    w.assistant.store.enqueue('job', 'background', { title, prompt: title })
+    await w.assistant.settle()
+  }
+  w.assistant.receive('hello')
+  await w.assistant.settle()
+  await job('the backup finished')
+  await job('urgent: the server is down')
+  w.assistant.receive('ask me something')
+  await w.assistant.settle()
+  await flush()
+  assert.deepEqual(pager, ['urgent: the server is down', 'card:question'])
+  assert.ok(['An answer to you.', 'the backup finished', 'urgent: the server is down', 'card:question'].every((t) => desk.includes(t)), desk.join(' | '))
+  assert.equal(w.assistant.channelGets('pager', 'reply'), false)
+  assert.equal(w.assistant.channelGets('desk', 'digest'), true)
+  assert.equal(w.assistant.channelGets('added-by-code', 'unprompted'), true)
+})

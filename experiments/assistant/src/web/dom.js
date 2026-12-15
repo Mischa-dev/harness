@@ -94,6 +94,8 @@ const ICONS = {
   people: 'M9 11a3 3 0 1 0 0-6a3 3 0 0 0 0 6z M3.500 19a5.500 5.500 0 0 1 11 0 M16 5.500a3 3 0 0 1 0 5.500 M17.500 14.500a5.500 5.500 0 0 1 3 4.500',
   edit: 'M5 19h4l10-10-4-4L5 15z M13.500 6.500l4 4',
   info: 'M12 4a8 8 0 1 0 0 16a8 8 0 0 0 0-16z M12 11v5 M12 8h.01',
+  yours: 'M11 5l1.700 4.300L17 11l-4.300 1.700L11 17l-1.700-4.300L5 11l4.300-1.700z M18 15v4 M16 17h4 M18 4v3 M16.500 5.500h3',
+  layers: 'M12 4l8 4-8 4-8-4z M4 12l8 4 8-4 M4 16l8 4 8-4',
 }
 
 /** An icon by name. It is decoration: the control it sits in carries the label. */
@@ -142,6 +144,16 @@ export function keyed(container, items, key, render, sig = (item) => JSON.string
 /** What an empty list says: what will appear here, and how to make it appear. */
 export function empty(title, hint, action) {
   return h('div', { class: 'empty' }, h('p', { class: 'empty-title' }, title), hint && h('p', { class: 'empty-hint' }, hint), action)
+}
+
+/** What a panel says when this version has no part behind it: calm, and clear that nothing is broken. */
+export function unavailable(what, hint = 'The part that provides it is not installed, or is switched off. Everything else works as usual.') {
+  return h('div', { class: 'empty unavailable' }, icon('info', 20), h('p', { class: 'empty-title' }, `${what} not available in this version.`), h('p', { class: 'empty-hint' }, hint))
+}
+
+/** A titled box: the heading, anything that belongs beside it, and the content. */
+export function block(title, body, extra, name = '') {
+  return h('section', { class: name ? `block ${name}` : 'block' }, h('div', { class: 'block-head' }, h('h2', {}, title), extra), body)
 }
 
 /**

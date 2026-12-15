@@ -9,6 +9,7 @@ import { classify, diffView, tally } from './diff.js'
 import { button, empty, h, icon, keyed, meter, put, segmented } from './dom.js'
 import { compact, duration, money, plural, relative, when } from './format.js'
 import { openInspector } from './inspector.js'
+import { onNow, switchMode, untilText } from './modes.js'
 import * as drafts from './prepared.js'
 import { api, now, on, refresh, state, tz } from './state.js'
 import { act, go, holder, term, tip, toast } from './ui.js'
@@ -289,13 +290,19 @@ function notices(snap) {
   }
   if (snap.overBudget) out.push({ kind: 'warn', title: 'Unasked background work is paused', text: `${snap.overBudget.charAt(0).toUpperCase()}${snap.overBudget.slice(1)}. It still answers you and does what you ask.`, actions: [button('Change the limits', () => go('settings', 'config', 'limits'), { small: true, kind: 'primary' }), button('See usage', () => go('usage'), { small: true })] })
   if (snap.paused) out.push({ kind: 'warn', title: 'Routines are paused', text: `Three background turns failed in a row, so routines wait until ${when(snap.paused, now(), tz())}.`, actions: [button('See what failed', () => go('work', 'events', 'failed'), { small: true, kind: 'primary' })] })
+  // A mode that is on changes how it behaves: say which, until when, and how to end it, so nobody has to wonder.
+  for (const mode of onNow()) {
+    const until = untilText(mode.until)
+    const off = (e) => act(e.currentTarget, async () => toast((await switchMode(mode.name, false))?.text || `${mode.name} is off.`))
+    out.push({ kind: 'info', icon: 'bolt', title: `${mode.name} is on${until ? ` until ${until}` : mode.why === 'schedule' ? ', on its schedule' : ''}`, text: `${mode.description ? `${mode.description.replace(/\.?$/, '.')} ` : ''}While it is on, its settings lie over yours.`, actions: [button('Switch off', off, { small: true, kind: 'primary' }), button('What it changes', () => go('yours', 'modes', mode.name), { small: true })] })
+  }
   if (snap.quietUntil) out.push({ kind: 'info', title: `Quiet until ${when(snap.quietUntil, now(), tz())}`, text: 'Unprompted messages and routines wait. Urgent messages still come through.', actions: [button('End quiet now', command('/quiet off'), { small: true, kind: 'primary' })] })
   else if (snap.quiet) out.push({ kind: 'info', title: 'Quiet hours', text: 'Unprompted messages wait until quiet hours end. Urgent ones still come through.', actions: [button('Change quiet hours', () => go('settings', 'config', 'quietHours'), { small: true })] })
   return out
 }
 
 function renderNotices(snap) {
-  once(noticesBox, [snap.problems, snap.overBudget, snap.paused, snap.quietUntil, snap.quiet], () => notices(snap).map((n) => h('div', { class: `banner banner-${n.kind}`, role: n.kind === 'danger' ? 'alert' : 'note' }, icon(n.kind === 'info' ? 'pause' : 'warn', 18), h('div', { class: 'banner-main' }, h('p', { class: 'banner-title' }, n.title), h('p', { class: 'banner-text' }, n.text)), h('div', { class: 'banner-actions' }, n.actions))))
+  once(noticesBox, [snap.problems, snap.overBudget, snap.paused, snap.quietUntil, snap.quiet, onNow()], () => notices(snap).map((n) => h('div', { class: `banner banner-${n.kind}`, role: n.kind === 'danger' ? 'alert' : 'note' }, icon(n.icon ?? (n.kind === 'info' ? 'pause' : 'warn'), 18), h('div', { class: 'banner-main' }, h('p', { class: 'banner-title' }, n.title), h('p', { class: 'banner-text' }, n.text)), h('div', { class: 'banner-actions' }, n.actions))))
 }
 
 // --- dials: the few choices worth one tap --------------------------------------------------------
@@ -408,6 +415,7 @@ export default {
     on('state', render)
     on('ready', render)
     on('prepared', renderReady)
+    on('modes', render)
     on('live', () => root && !root.hidden && renderSteps())
     // The "for 12s" on running work counts up without asking the server.
     setInterval(() => {

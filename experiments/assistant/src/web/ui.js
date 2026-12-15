@@ -173,6 +173,15 @@ export function statusTag(status) {
   return h('span', { class: `tag tag-${kinds[status] ?? 'plain'}` }, words[status] ?? String(status))
 }
 
+/**
+ * A tag that says who decided something: you, a preset, a mode, the local file, the
+ * environment, or what ships. `source` is what sourceOf() in yours.js gives.
+ */
+export function sourceTag(source) {
+  // The dot has the colour the same kind of source has in the bar on "What is different".
+  return h('span', { class: 'tag from-tag', title: `From ${source.label}` }, h('span', { class: `source-dot source-${source.kind}`, 'aria-hidden': 'true' }), source.short)
+}
+
 /** Text that may be long: cut after `max` characters, with a button that shows the rest. */
 export function longText(text, max = 1200, className = 'pre') {
   const box = h('pre', { class: className, tabindex: 0 })

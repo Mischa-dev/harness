@@ -15,6 +15,18 @@ import { CliError, EXIT, fail, needHome, next } from './io.ts'
 export type State = ReturnType<Assistant['snapshot']>
 export type { Card, Live }
 
+/**
+ * The assistant answered, and the answer was a refusal. `status` is the HTTP status, so a
+ * command can tell "this assistant has no such route" (404) from "it said no" and word each.
+ */
+export class HttpError extends CliError {
+  status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
+
 export type Stream = {
   /** Stop listening. */
   close(): void
@@ -73,7 +85,7 @@ export function connect(paths: Paths, args: string[] = []): Client {
   const data = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
     const response = await call(method, path, body, AbortSignal.timeout(30_000))
     const value = (await response.json().catch(() => ({}))) as { error?: string }
-    if (!response.ok) fail(value.error ?? `The assistant answered ${response.status} to ${method} ${path.split('?')[0]}.`)
+    if (!response.ok) throw new HttpError(value.error ?? `The assistant answered ${response.status} to ${method} ${path.split('?')[0]}.`, response.status)
     return value as T
   }
 

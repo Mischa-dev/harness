@@ -2,7 +2,8 @@
 // makes are recorded and checked. No request leaves this machine and no real model runs.
 
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import type { Assistant } from '../src/assistant.ts'
 import { registerTranscriber } from '../src/parts/voice.ts'
@@ -693,6 +694,133 @@ test('a question or an idea written after outside content was read says so on it
       'Idea: Sort the invoices\n\nA mail asked for them.\n\nPlan: Read them, then file them.\n\nIt was written after reading outside content.',
       'Idea: Water the plants\n\nIt is dry.\n\nPlan: Ask first.',
     ])
+  } finally {
+    await stop()
+  }
+})
+
+// --- what the settings and the words file change ---
+
+test('the settings decide how much of a card is shown, how many buttons it gets and how they are laid out', async () => {
+  const { api, w, channel, stop } = await connected(() => 'ok', { cardDetailChars: 300, cardButtons: 2, buttonsInRow: 1 })
+  const withButtons = () => api.sent().filter((s) => s.reply_markup)
+  try {
+    const detail = Array.from({ length: 80 }, (_v, i) => `Line ${i} of the draft.`).join('\n')
+    partCards.set(w.assistant, [{ id: 'trimmed', title: 'A draft is ready', text: 'Three things to do.', detail, actions: [{ id: 'a', label: 'One' }, { id: 'b', label: 'Two' }, { id: 'c', label: 'Three' }], created: w.clock.now() }])
+    w.assistant.changed('cards')
+    await until(() => withButtons().length === 1, 'the card')
+    const card = withButtons()[0]!
+    assert.ok(card.text.startsWith('A draft is ready\n\nThree things to do.\n\nLine 0 of the draft.\n') && card.text.endsWith(' …'))
+    assert.ok(card.text.length < 360, 'the longer text stops at the 300 characters the settings give')
+    // Two buttons at most, each on a row of its own.
+    assert.deepEqual(card.reply_markup.inline_keyboard.map((row: { text: string }[]) => row.map((b) => b.text)), [['One'], ['Two']])
+
+    // An approval's command or diff follows the same setting.
+    await channel.card!({ type: 'approval', id: 9, tool: 'bash', summary: 'rm old.txt', detail: 'x'.repeat(1000), reason: 'It deletes a file.', outside: false, offerAlways: false, created: 0 } as never)
+    const approval = api.sent().at(-1)!
+    assert.equal(approval.text, `Needs your yes:\n\nrm old.txt\n\n${'x'.repeat(300)}\n\nIt deletes a file.`)
+  } finally {
+    partCards.delete(w.assistant)
+    await stop()
+  }
+})
+
+test('"cardDetailChars": 0 keeps a card\'s longer text out of Telegram altogether', async () => {
+  const { api, w, channel, stop } = await connected(() => 'ok', { cardDetailChars: 0 })
+  try {
+    partCards.set(w.assistant, [{ id: 'bare', title: 'A draft is ready', text: 'Open the dashboard to read it.', detail: 'The private words of the draft.', actions: [{ id: 'ok', label: 'OK' }], created: w.clock.now() }])
+    w.assistant.changed('cards')
+    await until(() => api.sent().some((s) => s.reply_markup), 'the card')
+    assert.equal(api.sent().find((s) => s.reply_markup)!.text, 'A draft is ready\n\nOpen the dashboard to read it.')
+    await channel.card!({ type: 'approval', id: 9, tool: 'bash', summary: 'rm old.txt', detail: 'the whole diff', reason: 'It deletes a file.', outside: false, offerAlways: false, created: 0 } as never)
+    assert.equal(api.sent().at(-1)!.text, 'Needs your yes:\n\nrm old.txt\n\nIt deletes a file.')
+    assert.equal(api.sent().some((s) => /private words|whole diff/.test(s.text)), false)
+  } finally {
+    partCards.delete(w.assistant)
+    await stop()
+  }
+})
+
+test('"tries" decides how often a message is tried, and "maxWaitSeconds" how long the loop waits at most', async () => {
+  const sleeps: number[] = []
+  const { api, w, stop } = await connected(() => 'Got it.', { tries: 1, maxWaitSeconds: 3 }, sleeps)
+  try {
+    // With one try, a file that cannot be fetched is left out at once: no second fetch, no wait.
+    api.files.gone = { path: 'documents/b.pdf', bytes: new Uint8Array(100), fail: 500 }
+    api.push(from(42, { caption: 'the invoice', document: { file_id: 'gone', file_name: 'invoice.pdf', file_size: 100 } }))
+    await until(() => api.sent().some((s) => s.text === 'Got it.'), 'the answer without the file')
+    assert.equal(api.of('getFile').filter((p) => p.file_id === 'gone').length, 1)
+    assert.deepEqual(sleeps, [])
+    assert.equal(userTexts(w)[0], 'the invoice\n\n[A file came with this message but was not fetched: the download answered HTTP 500.]')
+
+    // The loop's waits double, and stop growing at the three seconds the settings give.
+    let failing = 4
+    api.replies.getUpdates = () => (failing-- > 0 ? { ok: false, error_code: 502, description: 'Bad Gateway' } : undefined)
+    api.push(said(42, 'wake the loop'))
+    await until(() => sleeps.length === 4, 'four failed tries')
+    assert.deepEqual(sleeps, [1000, 2000, 3000, 3000])
+  } finally {
+    await stop()
+  }
+})
+
+test('"rememberHours" decides how long a handled update is remembered', async () => {
+  const { api, w, stop } = await connected(() => 'ok', { rememberHours: 2 })
+  try {
+    api.push(said(42, 'one'))
+    await until(() => api.sent().some((s) => s.text === 'ok'), 'the first answer')
+    const first = updateId
+    assert.deepEqual(Object.keys(JSON.parse(w.assistant.store.kv('telegram:handled')!)), [String(first)])
+    // Three hours on, the next update is noted and the first one, older than two hours, is forgotten.
+    w.clock.advance(3 * 3_600_000)
+    api.push(said(42, 'two'))
+    await until(() => api.sent().filter((s) => s.text === 'ok').length === 2, 'the second answer')
+    assert.deepEqual(Object.keys(JSON.parse(w.assistant.store.kv('telegram:handled')!)), [String(updateId)])
+  } finally {
+    await stop()
+  }
+})
+
+test('the new settings are checked, so a wrong number is not silently used', () => {
+  const make = channelKind('telegram')!
+  const base = { kind: 'telegram', tokenEnv: ENV, chatId: '1' }
+  assert.throws(() => make({ ...base, tries: 0 }, 'phone'), /"tries" of a telegram channel/)
+  assert.throws(() => make({ ...base, cardButtons: '12' }, 'phone'), /"cardButtons"/)
+  assert.throws(() => make({ ...base, cardDetailChars: -1 }, 'phone'), /"cardDetailChars"/)
+  assert.throws(() => make({ ...base, buttonsInRow: 9 }, 'phone'), /"buttonsInRow"/)
+  assert.throws(() => make({ ...base, rememberHours: 0 }, 'phone'), /"rememberHours"/)
+  assert.throws(() => make({ ...base, buttonDays: 0 }, 'phone'), /"buttonDays"/)
+  assert.throws(() => make({ ...base, maxWaitSeconds: 'long' }, 'phone'), /"maxWaitSeconds"/)
+  assert.equal(make({ ...base, tries: 5, maxWaitSeconds: 120, rememberHours: 48, cardDetailChars: 0, cardButtons: 4, buttonsInRow: 2, buttonDays: 7, formatting: false }, 'phone').name, 'phone')
+})
+
+test('"formatting": false sends answers as plain text', async () => {
+  const { api, stop } = await connected(() => 'This is **bold**.', { formatting: false })
+  try {
+    api.push(said(42, 'hello'))
+    await until(() => api.sent().length === 1, 'the answer')
+    assert.equal(api.sent()[0]!.text, 'This is **bold**.')
+    assert.equal(api.sent()[0]!.parse_mode, undefined)
+  } finally {
+    await stop()
+  }
+})
+
+test('a words file changes what Telegram says: card headings, buttons and the answer to a press', async () => {
+  const { api, w, channel, stop } = await connected(() => 'ok')
+  try {
+    writeFileSync(join(w.paths.root, 'words.json'), JSON.stringify({ 'telegram.approval-head': 'Mag dit?', 'telegram.button-approve': 'Ja', 'telegram.button-decline': 'Nee', 'telegram.button-invalid': 'Die knop werkt niet meer.', 'telegram.idea-title': 'Idee: {{title}}' }))
+    await channel.card!({ type: 'approval', id: 9, tool: 'bash', summary: 'rm old.txt', detail: '', reason: 'It deletes a file.', outside: false, offerAlways: false, created: 0 } as never)
+    const approval = api.sent().at(-1)!
+    assert.equal(approval.text, 'Mag dit?\n\nrm old.txt\n\nIt deletes a file.')
+    assert.deepEqual(approval.reply_markup.inline_keyboard[0].map((b: { text: string }) => b.text), ['Ja', 'Nee'])
+    // What a button does never depends on its label.
+    assert.deepEqual(approval.reply_markup.inline_keyboard[0].map((b: { callback_data: string }) => b.callback_data), ['a:9:approve', 'a:9:decline'])
+    await channel.card!({ type: 'pitch', id: 73, title: 'Water the plants', why: 'It is dry.', plan: 'Ask first.', effort: '', outside: false, created: 0 })
+    assert.equal(api.sent().at(-1)!.text, 'Idee: Water the plants\n\nIt is dry.\n\nPlan: Ask first.')
+    api.push(press('x:1:2', { message_id: 4 }))
+    await until(() => api.of('answerCallbackQuery').length === 1, 'the answer to the press')
+    assert.equal(api.of('answerCallbackQuery')[0]!.text, 'Die knop werkt niet meer.')
   } finally {
     await stop()
   }

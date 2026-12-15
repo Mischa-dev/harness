@@ -55,10 +55,19 @@ const tools: ToolFactory[] = []
 export function registerTool(factory: ToolFactory) {
   tools.push(factory)
 }
+/**
+ * The assistant's own tools for one turn. Left out: those switched off everywhere
+ * (tools.disabled), those the lane does without (lanes.<name>.withoutTools), all but the lane's
+ * own list when it names one (lanes.<name>.onlyTools), and those the initiative level in force
+ * for the lane does not offer (initiativeLevels.<level>.withoutTools).
+ */
 export function buildTools(ctx: ToolContext): ToolSpec[] {
-  const disabled = new Set(ctx.config.tools.disabled)
-  const laneOff = new Set(ctx.config.lanes[ctx.lane]?.withoutTools ?? [])
-  return tools.flatMap((f) => f(ctx) ?? []).filter((t) => !disabled.has(t.name) && !laneOff.has(t.name))
+  const { config } = ctx
+  const lane = config.lanes[ctx.lane]
+  const level = lane?.initiative ?? config.initiative
+  const off = new Set([...config.tools.disabled, ...(lane?.withoutTools ?? []), ...(config.initiativeLevels?.[String(level)]?.withoutTools ?? [])])
+  const only = lane?.onlyTools ? new Set(lane.onlyTools) : undefined
+  return tools.flatMap((f) => f(ctx) ?? []).filter((t) => !off.has(t.name) && (!only || only.has(t.name)))
 }
 
 // --- wakes: what the model is told for each kind of event ----------------------------------------

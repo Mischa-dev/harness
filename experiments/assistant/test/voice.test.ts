@@ -358,3 +358,12 @@ test('/voice and GET /api/voice say whether voice notes are transcribed and by w
   assert.match(JSON.stringify(await transcribe(unknown.assistant, note('x'))), /there is no transcriber called \\"whisperr\\"/)
   assert.equal(existsSync(join(w.paths.root, 'fake-transcriber.mjs')), true)
 })
+
+test('"maxChars" decides how much of a transcript is kept, and a words file changes what /voice says', async () => {
+  registerTranscriber('backwards', { available: () => ({ ok: true, detail: 'a test transcriber' }), transcribe: async (file) => [...file.data.toString('latin1')].reverse().join('') })
+  const w = world(() => 'ok', { config: voice({ provider: 'backwards', maxChars: 120 }) })
+  const result = await transcribe(w.assistant, note('x'.repeat(500)))
+  assert.ok('text' in result && result.text === `${'x'.repeat(120)} … (cut: the voice note goes on)`, JSON.stringify(result))
+  writeFileSync(join(w.paths.root, 'words.json'), JSON.stringify({ 'voice.ready': 'Notas de voz: {{detail}}.' }))
+  assert.equal(voiceStatus(w.assistant).detail, 'Notas de voz: a test transcriber.')
+})

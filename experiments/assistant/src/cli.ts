@@ -3,17 +3,19 @@
 // (src/parts/cli-*.ts) and main.ts stays a few lines. The longer pieces of work live in
 // src/cli/: doctor.ts (the checks), models.ts (what an engine can use), extensions.ts.
 
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { Assistant } from './assistant.ts'
-import { flag, noStrayOptions, numberOption, option } from './cli/args.ts'
+import { flag, listOption, noStrayOptions, numberOption, option } from './cli/args.ts'
 import { examine, signInHelp } from './cli/doctor.ts'
 import { command, EXIT, fail, io, json, misuse, needHome, next, out, paint, prog, table } from './cli/io.ts'
 import { askEngine, modelsInUse, modelState, providerOf } from './cli/models.ts'
+import { changeLines, presetNames, presetProblems } from './cli/presets.ts'
 import { explainProblems, fullDefaults, readObject } from './cli/settings.ts'
 import { ConfigError, loadConfig, loadPolicy } from './config.ts'
-import { builtinPrompts, initHome, writeSchemas } from './home.ts'
+import { builtinPrompts, initHome, promptFile, writeSchemas, type Paths } from './home.ts'
+import { layersOf } from './layers.ts'
 import { stateBlock, systemPrompt } from './prompt.ts'
 import { engineNames, sectionList, wakeFor } from './registry.ts'
 import { startServer } from './server.ts'
@@ -22,20 +24,34 @@ import type { EventRow } from './store.ts'
 command({
   name: 'init',
   group: 'Set up',
-  usage: 'init [--name N] [--owner N] [--timezone TZ]',
+  usage: 'init [--name N] [--owner N] [--timezone TZ] [--preset NAME[,NAME]]',
   summary: 'Create the home folder (default ~/.assistant) with editable defaults, asking nothing',
-  details: 'It writes the folders, config.json, policy.json and the first memory files, and never overwrites what is there. "setup" does the same and then asks about the model, quiet hours and the rest; use that unless a script only needs the folder.',
-  examples: ['init', 'init --name Nyx --owner Mischa --timezone Europe/Amsterdam', 'init --home ~/work-assistant'],
+  details:
+    'It writes the folders, config.json, policy.json and the first memory files, and never overwrites what is there. "setup" does the same and then asks about the model, quiet hours and the rest; use that unless a script only needs the folder. ' +
+    '--preset names the presets the new assistant is built from (a whole character, or several stacked, each over the one before). A preset that is not installed is refused with the list of the ones that are, and nothing is made.',
+  examples: ['init', 'init --name Nyx --owner Mischa --timezone Europe/Amsterdam', 'init --preset chief-of-staff,short-answers', 'init --home ~/work-assistant'],
   run({ paths, args }) {
     const over: Record<string, unknown> = {}
     for (const key of ['name', 'owner', 'timezone']) {
       const value = option(args, key)
       if (value) over[key] = value
     }
+    const typed = listOption(args, 'preset')
     noStrayOptions(args, 'init')
+    const presets = typed ? presetNames(typed) : []
+    if (typed) {
+      // Checked the way the settings will load, before a single file is written.
+      const found = presetProblems(paths, presets, existsSync(paths.config) ? undefined : over)
+      if (found.length) misuse(`Nothing was made.\n${found.join('\n')}`)
+      if (presets.length) over.presets = presets
+    }
+    const existed = existsSync(paths.config)
     const made = initHome(paths, over)
     out(made.length ? `Created:\n${made.map((f) => `  ${f}`).join('\n')}` : `Already set up at ${paths.root}. Nothing was changed.`)
-    out(`\nNext:\n  1. Give it a model. ${signInHelp(paths)}\n  2. Choose the model and the rest: ${next(paths, 'setup')}\n  3. Check it: ${next(paths, 'doctor')}\n  4. Start it: ${next(paths, 'start')}`)
+    if (presets.length && !existed) out(`\nBuilt from ${presets.join(', then ')}:\n${changeLines(paths.root, presets).join('\n')}`)
+    // init never changes a home that exists, so presets asked for there are not applied. Say how to.
+    else if (typed && existed) out(`The presets were not changed: init never touches settings that exist. To change them: ${next(paths, `setup --yes --preset ${presets.join(',') || 'none'}`)}`)
+    out(`\nNext:\n  1. Give it a model. ${signInHelp(paths)}\n  2. Choose its character, the model and the rest: ${next(paths, 'setup')}\n  3. Check it: ${next(paths, 'doctor')}\n  4. Start it: ${next(paths, 'start')}`)
   },
 })
 
@@ -178,6 +194,28 @@ command({
   },
 })
 
+/**
+ * Every prompt file this home can read, with the layer the one in force comes from: a preset
+ * of a mode that is on, the home's own prompts/ folder, one of its presets, or built in.
+ * This is what answers "why is my preset's prompt not used": the home's own file wins.
+ */
+function promptLayers(paths: Paths): { name: string; file: string; from: string }[] {
+  const { under, over } = layersOf(paths.root)
+  const names = new Set<string>()
+  for (const dir of [builtinPrompts, paths.prompts, ...[...under, ...over].map((p) => join(p.dir, 'prompts'))])
+    if (statSync(dir, { throwIfNoEntry: false })?.isDirectory()) for (const file of readdirSync(dir)) if (file.endsWith('.md')) names.add(file)
+  return [...names].sort().map((name) => ({ name, ...promptFile(paths, name) }))
+}
+
+/** The lines "prompt" prints about where the words come from: one per file that is not the built-in one, and a count of the rest. */
+function promptLayerLines(paths: Paths, always: string[] = []): string {
+  const all = promptLayers(paths)
+  const shown = all.filter((p) => p.from !== 'built in' || always.includes(p.name))
+  const rest = all.length - shown.length
+  const rows = [...shown.map((p) => [`  ${p.name}`, p.from, p.file]), ...(rest ? [[`  ${shown.length ? `the other ${rest}` : `all ${rest}`}`, 'built in', builtinPrompts]] : [])]
+  return `# Prompt files, and the layer each comes from (a mode's preset wins over the home's own file, which wins over its presets, which win over the built-in one)\n${table(rows)}`
+}
+
 command({
   name: 'prompt',
   group: 'See what it is doing',
@@ -187,6 +225,7 @@ command({
     'Without options it prints the prompt sections, the system prompt for the chat lane and the state block that opens a turn. --lane picks another lane. ' +
     '--routine prints what that routine\'s turn would be told right now: the system prompt of its lane, the state block, and its prompt file with every {{placeholder}} filled in. ' +
     'It reads the home as it is and calls no model, so it is the way to check an edit to a prompt file before the routine runs. The assistant need not be running. ' +
+    'It also lists the prompt files with the layer each comes from (the home, a preset by name, or built in), which shows at a glance when a file in the home hides a preset\'s. Modes are switched in the running assistant, so a mode\'s presets are not counted here. ' +
     'Placeholders every prompt file may use: {{name}}, {{owner}}, {{timezone}}, {{home}}, {{state}}, {{workspace}}, {{areas}}. system.md also has {{initiative}}. A routine\'s file also has {{day}}, {{today}}, {{taste}} and {{area}}. docs/map.md lists them all.',
   examples: ['prompt', 'prompt --lane background', 'prompt --routine morning', 'prompt --routine sweep | less'],
   async run({ paths, args }) {
@@ -209,12 +248,19 @@ command({
       const profile = assistant.profile(lane, routine?.profile)
       if (!routine) {
         out(`# Sections (leave one out with: ${next(paths, 'config set prompt.without \'["<name>"]\'')})\n${sectionList().map((s) => `  ${s.where.padEnd(6)} ${String(s.order).padStart(4)}  ${s.name}`).join('\n')}\n`)
+        out(`${promptLayerLines(paths, ['system.md'])}\n`)
         out(`# System prompt, lane "${lane}" (model: ${profile.model ?? 'the engine\'s own default'})\n\n${systemPrompt(assistant, lane)}\n`)
         out(`# State block at the start of a fresh turn\n\n${stateBlock(assistant, { lane, fresh: true })}`)
         return
       }
-      const own = existsSync(join(paths.prompts, routine.prompt))
-      if (!own && !existsSync(join(builtinPrompts, routine.prompt))) fail(`The "${routineName}" routine names the prompt file ${routine.prompt}, and there is no such file in ${paths.prompts} or among the built-in prompts.`)
+      // The routine's file comes from whichever layer has it: the home, one of its presets, or the built-in prompts.
+      let words: { file: string; from: string }
+      try {
+        words = promptFile(paths, routine.prompt)
+      } catch {
+        fail(`The "${routineName}" routine names the prompt file ${routine.prompt}, and there is no such file in ${paths.prompts}, in a preset of this home or among the built-in prompts.`)
+      }
+      const mine = join(paths.prompts, routine.prompt)
       const wake = wakeFor('routine')
       if (!wake) fail('Nothing handles routines here: the part that does was left out.')
       // The sweep takes turns through the areas and remembers whose turn it was. Looking must not use up a turn.
@@ -227,7 +273,8 @@ command({
       else assistant.store.setKv('areas:last', turn)
       const when = routine.cron ? `at "${routine.cron}"` : `every ${routine.everyMinutes} minutes`
       out(`# Routine "${routineName}": runs ${when}${routine.enabled ? '' : ' (switched off)'} in the ${lane} lane, model ${profile.model ?? 'the engine\'s own default'}`)
-      out(`# Its words: ${own ? join(paths.prompts, routine.prompt) : `the built-in prompts/${routine.prompt} (copy it to ${join(paths.prompts, routine.prompt)} to change it)`}\n`)
+      out(`# Its words: ${words.from === 'home' ? `${words.file} (from the home, which wins over every preset and the built-in file)` : `${words.from === 'built in' ? `the built-in prompts/${routine.prompt}` : `${words.file} (from ${words.from})`} (copy it to ${mine} to change it)`}\n`)
+      out(`${promptLayerLines(paths, ['system.md', routine.prompt])}\n`)
       out(`# System prompt, lane "${lane}"\n\n${systemPrompt(assistant, lane)}\n`)
       out(`# What the turn is told: the state block, then the prompt file with its placeholders filled in\n\n${stateBlock(assistant, { lane, event, fresh: true })}\n\n${plan.prompt}`)
       out(paint.dim('\n# Not shown: what parts add at the moment a turn runs, such as notes recalled from memory.'))

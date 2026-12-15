@@ -12,6 +12,7 @@ import { fail, json, misuse, out, paint, prog } from '../cli/io.ts'
 import type { Assistant } from '../assistant.ts'
 import { localStamp } from '../clock.ts'
 import { refuse, type CliCommand, type Command, type RouteHandler } from '../registry.ts'
+import { registerWords, say } from '../words.ts'
 import { ACTIONS, actOnPrepared, editPrepared, listPrepared, preparedById, preparedCounts, viewOf, type Action, type PreparedRow, type PreparedView, type Result } from './items.ts'
 
 // --- routes --------------------------------------------------------------------------------------------
@@ -48,14 +49,32 @@ export const snapshot = (assistant: Assistant) => preparedCounts(assistant)
 
 // --- "/ready" in chat ---------------------------------------------------------------------------------
 
+// What "/ready" answers in chat. A words.json changes any of it.
+registerWords('ready', {
+  line: { text: '#{{id}} [{{kind}}] {{title}}: {{status}}', note: 'One item in the list. {{status}} is done, dismissed, withdrawn, or the "ready" line below.' },
+  ready: { text: 'ready ({{facts}})', note: '{{facts}} are the sentences below, joined with commas.' },
+  revision: 'revision {{revision}}',
+  edited: 'you edited it',
+  'update-waiting': 'a newer version is waiting',
+  updated: 'updated',
+  'none-yet': 'Nothing has been prepared yet.',
+  'none-open': 'Nothing is ready for you.',
+  footer: 'The drafts are on the dashboard. "/ready done|dismiss|do <number>" closes one.',
+  'edit-usage': 'Usage: /ready edit <number> <your text>',
+  'unknown-verb': '"/ready {{verb}}" is not something it does. Try: /ready, /ready all, done, dismiss, do, take, keep, edit.',
+  'give-number': 'Give the item\'s number: /ready {{verb}} <number>. "/ready" lists them.',
+})
+
 /** One item as a chat line: its number, title and how it stands. No draft, no reason, nothing from the source. */
-function chatLine(row: PreparedRow): string {
-  if (row.status !== 'ready') return `#${row.id} [${row.kind}] ${row.title}: ${row.status}`
-  const facts = [`revision ${row.revision}`]
-  if (row.owner_draft !== null) facts.push('you edited it')
-  if (row.pending_update) facts.push('a newer version is waiting')
-  else if (row.revision > 1 && row.seen < row.revision) facts.push('updated')
-  return `#${row.id} [${row.kind}] ${row.title}: ready (${facts.join(', ')})`
+function chatLine(assistant: Assistant, row: PreparedRow): string {
+  const word = (short: string, values?: Record<string, string | number>) => say(assistant.paths, `ready.${short}`, values)
+  const line = (status: string) => word('line', { id: row.id, kind: row.kind, title: row.title, status })
+  if (row.status !== 'ready') return line(row.status)
+  const facts = [word('revision', { revision: row.revision })]
+  if (row.owner_draft !== null) facts.push(word('edited'))
+  if (row.pending_update) facts.push(word('update-waiting'))
+  else if (row.revision > 1 && row.seen < row.revision) facts.push(word('updated'))
+  return line(word('ready', { facts: facts.join(', ') }))
 }
 
 const VERBS: Record<string, Action> = { done: 'done', dismiss: 'dismiss', do: 'do', take: 'take-update', keep: 'keep-mine' }
@@ -66,21 +85,22 @@ export const readyCommand: Command = {
   description: 'What the assistant prepared for you. Mark one handled, dismiss it, have it carried out, or settle a newer version (take it, or keep yours).',
   run: (a, args) => {
     const [verb = '', idText = '', ...rest] = args.split(/\s+/).filter(Boolean)
+    const word = (short: string, values?: Record<string, string | number>) => say(a.paths, `ready.${short}`, values)
     if (!verb || verb === 'all') {
       const rows = listPrepared(a, verb === 'all' ? 'all' : 'open')
-      if (!rows.length) return verb === 'all' ? 'Nothing has been prepared yet.' : 'Nothing is ready for you.'
-      return `${rows.map(chatLine).join('\n')}\n\nThe drafts are on the dashboard. "/ready done|dismiss|do <number>" closes one.`
+      if (!rows.length) return word(verb === 'all' ? 'none-yet' : 'none-open')
+      return `${rows.map((row) => chatLine(a, row)).join('\n')}\n\n${word('footer')}`
     }
     const id = /^#?\d+$/.test(idText) ? Number(idText.replace('#', '')) : NaN
     if (verb === 'edit') {
       // Everything after the number is the owner's text, line breaks included.
       const text = /^edit\s+#?\d+\s+([\s\S]+)$/.exec(args)?.[1]
-      if (!Number.isInteger(id) || !text) return 'Usage: /ready edit <number> <your text>'
+      if (!Number.isInteger(id) || !text) return word('edit-usage')
       return editPrepared(a, id, text).text
     }
     const action = VERBS[verb]
-    if (!action) return `"/ready ${verb}" is not something it does. Try: /ready, /ready all, done, dismiss, do, take, keep, edit.`
-    if (!Number.isInteger(id)) return `Give the item's number: /ready ${verb} <number>. "/ready" lists them.`
+    if (!action) return word('unknown-verb', { verb })
+    if (!Number.isInteger(id)) return word('give-number', { verb })
     const less = action === 'dismiss' && rest[0] === 'less'
     return actOnPrepared(a, id, action, { less, note: (less ? rest.slice(1) : rest).join(' ') }).text
   },

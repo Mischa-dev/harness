@@ -4,18 +4,27 @@
 // examine() returns the findings; the command in src/cli.ts prints them. Each finding is
 // "ok", "warning" (it runs, but not the way you probably want) or "problem" (something will
 // not work), and may carry the command that fixes it. To add a check: push a finding.
+//
+// The layers (presets, modes, the home's own prompts and words) get their own lines, because
+// "my preset is not used" nearly always has one of four causes: the preset is missing or
+// broken, a mode names one that is, a file in the home hides the preset's, or words.json has a
+// line nothing reads. Each of those is said here with its one next step.
 
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { Assistant } from '../assistant.ts'
-import { ConfigError, loadConfig, loadPolicy, type Config } from '../config.ts'
-import type { Paths } from '../home.ts'
-import { channelKindNames, engineNames } from '../registry.ts'
+import { checkPreset, ConfigError, loadConfig, loadPolicy, type Config } from '../config.ts'
+import { builtinPrompts, type Paths } from '../home.ts'
+import { findPreset, layersOf, listPresets, resolvePresets } from '../layers.ts'
+import { channelKindNames, cliCommand, engineNames } from '../registry.ts'
+import { wordProblems } from '../words.ts'
 import { isRunning } from './client.ts'
 import { envNames, namedInSettings } from './envfile.ts'
 import { inspectExtensions, registeredLine, wallFor } from './extensions.ts'
 import { next } from './io.ts'
 import { askEngine, modelState, profileUses, providerOf, type AskEngine, type EngineModels } from './models.ts'
-import { explainProblems, fullDefaults, readObject } from './settings.ts'
+import { hidingBuiltin } from './presets.ts'
+import { explainProblems, fullDefaults, isObject, readObject, type Obj } from './settings.ts'
 
 export type Finding = { level: 'ok' | 'warning' | 'problem'; text: string; /** What to type to fix it. */ fix?: string }
 export type Examination = { findings: Finding[]; /** The single most useful next step, as a sentence. */ next: string; running: boolean }
@@ -24,6 +33,50 @@ export type DoctorDeps = { models: AskEngine; running(paths: Paths): Promise<boo
 const realDeps: DoctorDeps = { models: askEngine, running: (paths) => isRunning(paths) }
 
 const list = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : (items[0] ?? ''))
+
+const isFile = (path: string) => statSync(path, { throwIfNoEntry: false })?.isFile() === true
+
+/** A settings file as it is on disk, or nothing when it is missing or cannot be read. Never throws: the settings check reports a broken file. */
+function rawFile(file: string): Obj | undefined {
+  try {
+    return readObject(file)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The presets and modes the settings name, read from the files themselves, so they can be
+ * looked at even when the settings as a whole do not load (which is exactly what a missing
+ * preset causes). Lists are replaced whole by a later file, groups are merged, as loading does.
+ */
+function namedLayers(paths: Paths): { presets: string[]; where: string; modes: Record<string, { presets: string[]; from: string }> } {
+  let presets: string[] = []
+  let where = 'config.json'
+  const files: { from: string; value: Obj | undefined }[] = [
+    { from: 'config.json', value: rawFile(paths.config) },
+    { from: 'config.local.json', value: rawFile(join(paths.root, 'config.local.json')) },
+  ]
+  try {
+    const env = process.env.ASSISTANT_CONFIG ? (JSON.parse(process.env.ASSISTANT_CONFIG) as unknown) : undefined
+    if (isObject(env)) files.push({ from: 'ASSISTANT_CONFIG', value: env })
+  } catch {
+    // The settings check says so.
+  }
+  for (const { from, value } of files)
+    if (Array.isArray(value?.presets)) {
+      presets = value.presets.filter((n): n is string => typeof n === 'string')
+      where = from
+    }
+  // A preset can define modes too (the built-in "everyday-modes" does), so its settings are read first.
+  const modes: Record<string, { presets: string[]; from: string }> = {}
+  const sources = [...resolvePresets(paths.root, presets).stack.map((p) => ({ from: `the preset "${p.name}"`, value: p.config as Obj | undefined })), ...files]
+  for (const { from, value } of sources)
+    if (isObject(value?.modes))
+      for (const [name, mode] of Object.entries(value.modes))
+        if (isObject(mode) && Array.isArray(mode.presets)) modes[name] = { presets: mode.presets.filter((n): n is string => typeof n === 'string'), from }
+  return { presets, where, modes }
+}
 
 /** How to give the engine a login or a key, in one sentence. */
 export const signInHelp = (paths: Paths) => `Sign Pi in with your ChatGPT/Codex login (run "npx pi" in the checkout, type /login), or store an API key with: ${next(paths, 'keys set <NAME>')}`
@@ -44,17 +97,73 @@ export async function examine(paths: Paths, deps: DoctorDeps = realDeps): Promis
   if (node.localeCompare('22.18.0', undefined, { numeric: true }) >= 0) ok(`Node ${node}`)
   else problem(`Node ${node} is too old: this needs 22.18 or newer.`, 'Install a current Node, or point ASSISTANT_NODE at one.')
 
+  // --- presets and modes: looked at before the settings, because a missing one stops the settings from loading ---
+  const named = namedLayers(paths)
+  const known = listPresets(paths.root).map((p) => p.name)
+  const knownText = known.length ? `The presets here: ${known.join(', ')}.` : 'No presets are installed here.'
+  const presetsLine = (keep: string[]) => next(paths, keep.length ? `config set presets '${JSON.stringify(keep)}'` : 'config unset presets')
+  /**
+   * What is wrong with one preset's own files, as a sentence, or undefined when it can be read:
+   * it is missing, its preset.json is broken, or it extends one that is. Whether its settings
+   * fit this home is the settings check's to say, further down: a preset may lean on a profile
+   * the home defines, so judging it alone here would call a working one broken.
+   */
+  const wrongWith = (name: string): string | undefined => {
+    if (!findPreset(paths.root, name)) return 'there is no preset of that name'
+    const found = resolvePresets(paths.root, [name]).problems
+    return found.length ? found.map((p) => p.replace(`preset "${name}": `, '').replace(/\. Known: .*$/, '')).join('; ') : undefined
+  }
+  let layersBroken = false
+  for (const name of named.presets) {
+    const wrong = wrongWith(name)
+    if (!wrong) continue
+    layersBroken = true
+    const rest = named.presets.filter((n) => n !== name)
+    const missing = !findPreset(paths.root, name)
+    problem(
+      missing ? `Preset "${name}" is named in ${named.where} and is not installed. ${knownText}\n  Until this is fixed the settings do not load, and the assistant keeps the last ones that did.` : `Preset "${name}" (${findPreset(paths.root, name)!.dir}) cannot be used: ${wrong}\n  Until this is fixed the settings do not load.`,
+      missing ? `Take "${name}" out of the presets, or put its folder in ${join(paths.root, 'presets')}: ${presetsLine(rest)}` : `Fix that file, or take "${name}" out of the presets: ${presetsLine(rest)}`,
+    )
+  }
+  for (const [mode, { presets, from }] of Object.entries(named.modes)) {
+    const bad = presets.filter((name) => wrongWith(name))
+    if (!bad.length) continue
+    layersBroken = true
+    const keep = presets.filter((name) => !bad.includes(name))
+    problem(
+      `Mode "${mode}" (from ${from}) names ${bad.length === 1 ? 'a preset' : 'presets'} that cannot be used: ${bad.map((name) => `"${name}" (${wrongWith(name)})`).join(', ')}. ${knownText}\n  A mode is checked whether it is on or not, so until this is fixed the settings do not load.`,
+      `Give the "${mode}" mode presets that exist: ${next(paths, `config set modes.${mode}.presets '${JSON.stringify(keep)}'`)}`,
+    )
+  }
+
   let config: Config
   try {
     config = loadConfig(paths)
     ok(`Settings: ${config.name} for ${config.owner}, timezone ${config.timezone}, initiative ${config.initiative}`)
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e
-    const shown = explainProblems(e.problems, readObject(paths.config) ?? {}, fullDefaults(), (line) => next(paths, line))
-    problem(`Settings: ${e.file} does not pass its check:\n${shown.map((p) => `  ${p}`).join('\n')}`, `Fix the settings (${next(paths, 'config edit')} checks them as you save), then run this again.`)
+    // What the lines above already said about presets is not said again.
+    const others = layersBroken ? e.problems.filter((p) => !/^(presets|modes\.[^:]+\.presets): /.test(p)) : e.problems
+    const shown = explainProblems(others, readObject(paths.config) ?? {}, fullDefaults(), (line) => next(paths, line))
+    if (shown.length) problem(`Settings: ${e.file} does not pass its check:\n${shown.map((p) => `  ${p}`).join('\n')}`, `Fix the settings (${next(paths, 'config edit')} checks them as you save), then run this again.`)
+    else problem('Settings: not loaded, because of the preset above. Everything else is checked once that is fixed.')
+    // When a preset in use does not pass on its own either, the fault is most likely in the preset, not in config.json.
+    if (!layersBroken)
+      for (const name of [...new Set([...named.presets, ...Object.values(named.modes).flatMap((m) => m.presets)])]) {
+        const own = checkPreset(paths.root, name)
+        if (own.length) warning(`Preset "${name}" does not pass the check on its own, which may be the cause of the line above:\n${own.map((p) => `  ${p}`).join('\n')}`, `Look at ${join(findPreset(paths.root, name)?.dir ?? name, 'preset.json')}, or take "${name}" out of the presets: ${presetsLine(named.presets.filter((n) => n !== name))}`)
+      }
     // Everything below reads the settings, so it waits until they load.
     return done()
   }
+  const layers = layersOf(paths.root)
+  if (layers.under.length) ok(`Presets: ${layers.under.map((p) => `${p.name}${p.builtin ? '' : ' (yours)'}`).join(', then ')}. Your own settings, prompts and rules lie over them.`)
+  else ok(`Presets: none, this is the plain assistant.${known.length && cliCommand('preset') ? ` "${next(paths, 'preset list')}" shows the ${known.length} there are.` : ''}`)
+  const modeNames = Object.keys(config.modes)
+  if (modeNames.length) ok(`Modes: ${modeNames.join(', ')}${cliCommand('mode') ? `. Switch one on for a while: ${next(paths, `mode ${modeNames[0]} 2h`)}` : ''}`)
+  // A note, not a fault: this is how an owner changes a built-in preset. It only surprises when it was not meant.
+  const hiding = hidingBuiltin(paths.root)
+  if (hiding.length) ok(`Your own ${hiding.length === 1 ? 'preset' : 'presets'} ${list(hiding.map((n) => `"${n}"`))} in ${join(paths.root, 'presets')} ${hiding.length === 1 ? 'is' : 'are'} used in place of the built-in one${hiding.length === 1 ? '' : 's'} of the same name. For the built-in one back, rename or remove the folder.`)
   try {
     const policy = loadPolicy(paths)
     ok(`Rules: "${policy.mode}" mode, ${policy.allow.length + policy.learned.length} allowed, ${policy.alwaysAsk.length} always ask, ${policy.deny.length} refused`)
@@ -111,8 +220,19 @@ export async function examine(paths: Paths, deps: DoctorDeps = realDeps): Promis
   }
 
   // --- the home's own code and words ---
-  const changedPrompts = existsSync(paths.prompts) ? readdirSync(paths.prompts).filter((f) => f.endsWith('.md')) : []
-  if (changedPrompts.length) ok(`Prompts changed in this home: ${changedPrompts.join(', ')} (each wins over the built-in file of the same name)`)
+  // The home's file always wins. That is the point of it, and also the usual reason "my preset's prompt is not used".
+  const changedPrompts = existsSync(paths.prompts) ? readdirSync(paths.prompts).filter((f) => f.endsWith('.md')).sort() : []
+  if (changedPrompts.length) {
+    const hides = (file: string) => {
+      const preset = [...layers.under].reverse().find((p) => isFile(join(p.dir, 'prompts', file)))
+      return preset ? `hides the one of preset "${preset.name}"` : isFile(join(builtinPrompts, file)) ? 'hides the built-in one' : 'only here'
+    }
+    const overPreset = changedPrompts.filter((f) => hides(f).includes('preset'))
+    ok(
+      `Prompts in this home: ${changedPrompts.map((f) => `${f} (${hides(f)})`).join(', ')}. The home's file wins over a preset's and the built-in one of the same name.` +
+        (overPreset.length ? `\n  To use the preset's ${overPreset.length === 1 ? 'file' : 'files'} instead, remove ${overPreset.map((f) => join(paths.prompts, f)).join(' and ')}.` : ''),
+    )
+  }
   let assistant: Assistant | undefined
   try {
     assistant = new Assistant({ paths })
@@ -136,6 +256,11 @@ export async function examine(paths: Paths, deps: DoctorDeps = realDeps): Promis
   } finally {
     assistant?.store.close()
   }
+
+  // words.json: a file that cannot be read changes nothing, and a key that names no sentence is never said. Both are silent otherwise.
+  // Looked at after the extensions were loaded above, because an extension may register sentences of its own.
+  const words = wordProblems(paths)
+  if (words.length) warning(`Words: ${words.length === 1 ? 'a line' : `${words.length} lines`} in words.json will not be used:\n${words.map((w) => `  ${w}`).join('\n')}`, cliCommand('words') ? `See the sentences there are and their keys: ${next(paths, 'words')}` : `Fix or remove those lines in ${join(paths.root, 'words.json')} (a preset's words.json sits in its own folder).`)
 
   const running = await deps.running(paths)
   ok(running ? `Running at http://${config.host}:${config.port}/` : 'Not running right now')

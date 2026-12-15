@@ -1,0 +1,8 @@
+{
+  "description": "Spanish: the assistant writes to you in Spanish, and the sentences its own code says (cards, buttons, notices) are in Spanish too. A worked example of a language preset; a native speaker has not checked the wording yet.",
+  "config": {
+    "settings": {
+      "style": { "language": "Spanish" }
+    }
+  }
+}

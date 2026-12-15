@@ -30,9 +30,9 @@ assistant version     # the assistant, Node and Pi versions, and where the home 
 assistant setup
 ```
 
-It asks what to call the assistant and you, your timezone, which model to use, whether to reach it from Telegram, your quiet hours, how much it may do unasked and what it may spend. Enter keeps what is shown. It then makes the home folder (`~/.assistant` unless you choose another), checks it, and tells you how to start.
+It asks what kind of assistant you want (a preset: a whole character such as `chief-of-staff` or `coach`, or the plain one), what to call the assistant and you, your timezone, which model to use, whether to reach it from Telegram, your quiet hours, how much it may do unasked and what it may spend. Enter keeps what is shown. The character can be changed at any time and never writes over what you set yourself: [personalising.md](personalising.md). It then makes the home folder (`~/.assistant` unless you choose another), checks it, and tells you how to start.
 
-The home holds everything that is yours: `config.json` and `policy.json` (settings and rules), `SOUL.md` and `prompts/` (its character and words), `state/` (memory), `workspace/` (where it works on files), `activity/` (what it did) and `private/` (the database, the dashboard key, your keys). The checkout holds only code, so updating the code never touches your assistant.
+The home holds everything that is yours: `config.json` and `policy.json` (settings and rules), `SOUL.md`, `prompts/` and `words.json` (its character and words), `presets/` (presets of your own, if you write any), `state/` (memory), `workspace/` (where it works on files), `activity/` (what it did) and `private/` (the database, the dashboard key, your keys). The checkout holds only code, so updating the code never touches your assistant.
 
 If the home is not `~/.assistant`, either add `--home <folder>` to each command or set `ASSISTANT_HOME` in your shell profile.
 

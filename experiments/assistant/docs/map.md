@@ -1,6 +1,6 @@
 # Where to change what
 
-Everything the assistant does is decided in one of five places. This page starts from what you want to change and names the exact place.
+Everything the assistant does is decided in one of these places. This page starts from what you want to change and names the exact place. The presets you choose lie under all of the home's own files, and the modes that are on lie over them: [personalising.md](personalising.md) explains the layers as one idea, with the table of what wins over what.
 
 | Place | What lives there | How to change it |
 |---|---|---|
@@ -8,6 +8,9 @@ Everything the assistant does is decided in one of five places. This page starts
 | `policy.json` in the home | Rules: what runs without asking, what asks, what is refused | `assistant rules allow\|ask\|deny\|remove <rule>`, `assistant rules edit`. [security.md](security.md) explains them. |
 | `prompts/` in the home | The words: how it behaves, what each routine is told | Copy a file from the checkout's `prompts/` into the home's `prompts/` and edit it. The home's copy wins and is read fresh for every turn. |
 | `SOUL.md`, `areas/`, `state/` in the home | Its character, your direction per area, its memory | Edit the files. The dashboard's Memory view does the same. |
+| `presets` in `config.json`, and `presets/` folders | Whole characters and small pieces, each a folder of settings, rules, prompts, a `SOUL.md` and sentences | `assistant setup --preset <names>`, `assistant preset list`. The checkout's `presets/` holds the built-in ones, the home's `presets/` your own. [presets.md](presets.md). |
+| `modes` in `config.json` | Ways of behaving switched on for a while | `assistant mode <name> 2h`, `/mode` in chat. [modes.md](modes.md). |
+| `words.json` in the home | The sentences its own code says: card titles, buttons, notices, answers to chat commands | `assistant words set <key> <text>`, or the Words tab of Make it yours. [words.md](words.md). |
 | `extensions/` in the home | Code of your own: a tool, a channel, a command, a hook | Drop a file in. [extending.md](extending.md) has an example for every plug point. |
 
 From a terminal, `assistant map <words>` searches this page: `assistant map quiet hours`, `assistant map model`.
@@ -30,6 +33,30 @@ A setting's path is written with dots, as `config set` takes it. `<name>` stands
 | The model the exam uses | `assistant exam run --profile <name>` | See [exam.md](exam.md). |
 | A login or an API key for a provider | `npx pi` then `/login`, or `assistant keys set <NAME>` | [running.md](running.md), "Signing in to a model". |
 
+## Character, presets, modes, style and words
+
+| To change | Where | Notes |
+|---|---|---|
+| What kind of assistant it is, as a whole | `presets` in `config.json` | `assistant setup --preset chief-of-staff`, or the first question of `assistant setup`. `assistant preset list` shows what there is. [presets.md](presets.md). |
+| A small change on top of a character | `presets`, with more names: `["coach","short-answers"]` | Each lies over the one before. `assistant preset add short-answers`, `assistant preset use coach short-answers`. |
+| Back to the plain assistant | `assistant preset use none` | Takes `presets` out of `config.json`. |
+| A preset of your own | A folder `presets/<name>/` in the home, with any of `preset.json`, `SOUL.md`, `prompts/`, `words.json`, `skills/` | `assistant preset new <name>` makes an empty one. A folder with the name of a built-in preset is used in its place. [personalising.md](personalising.md), "Write your own preset". |
+| Your setup as a preset, to share | `assistant preset save <name> --to <folder>` | |
+| What a preset builds on | `extends` in its `preset.json` | The ones it extends are put in first. |
+| Something a preset sets that you want otherwise | The same setting in `config.json`: `assistant config set <path> <value>` | Your own settings, rules and prompt files always lie over the presets. `assistant config get <path>` names the preset a value comes from. |
+| A different assistant for each person in a household | `assistant household add <name> --preset <names>` | Each home names its own presets. `assistant household list` shows them. |
+| Switch a way of behaving on for a while | `assistant mode <name> 2h`, `assistant mode <name> off`, `assistant mode off` | In chat: `/mode focus 2h`. A mode that is on lies over your own settings. [modes.md](modes.md). |
+| A mode of your own | `modes.<name>`: `description`, `config`, `presets`, `when` | `"when": {"from":"22:00","to":"07:00"}` switches it by the clock. The names `careful`, `trusted` and `off` are taken. |
+| A mode switched on by the clock | `modes.<name>.when` | `from`, `to`, and `days`. |
+| How it talks: language, length, tone, formatting, emoji, how much it explains | `settings.style.language`, `settings.style.length`, `settings.style.tone`, `settings.style.format`, `settings.style.emoji`, `settings.style.explain`, `settings.style.extra` | The Make it yours view, "How it talks". [style.md](style.md). |
+| How it talks on one channel, or in one lane | `settings.style.channels.<channel>`, `settings.style.lanes.<lane>` | A channel's style wins over a lane's. |
+| What each style word means | `prompts/style.md` | One `## length: brief` block per choice. Copy it to the home's `prompts/` to change it. |
+| A sentence the code says (a card, a button, a notice) | `words.json` in the home: `{ "<key>": "<your wording>" }` | `assistant words list` gives the keys, `assistant words set <key> <text>`, `assistant words reset <key>`. [words.md](words.md). |
+| The whole assistant in another language | `presets` with a language preset, such as `lang-es` | It sets `settings.style.language` and rewords the sentences. |
+| Where a prompt file comes from: the home, a preset, or built in | `assistant prompt`, `assistant prompt --routine <name>` | A file in the home's `prompts/` wins over a preset's. `assistant doctor` lists the ones that hide one. |
+| Changes it proposes to itself | The Proposals tab of Make it yours; in chat `/tune`, `/changes`, `/changes undo <number>` | Nothing changes until you say yes, and every change can be undone. `settings.tuning.enabled`, `settings.tuning.maxOpen`, `settings.tuning.perDay`. [tuning.md](tuning.md). |
+| Everything in which it differs from a fresh assistant | `assistant preset diff`, or the "What is different" tab of Make it yours | Says for each difference whether it came from you, a preset, a mode, `config.local.json` or the environment. |
+
 ## Initiative, routines and when it speaks
 
 | To change | Where | Notes |
@@ -48,6 +75,10 @@ A setting's path is written with dots, as `config set` takes it. `<name>` stands
 | How many messages a day it may send unasked | `limits.notifyPerDay`, `limits.urgentPerDay` | Urgent messages come through quiet hours, up to their own cap. |
 | When routines stop because you have been away | `limits.pauseAfterAbsentDays` | 0: never. |
 | How many ideas may wait at once | `pitches.maxOpen` | |
+| When an idea you have not answered is withdrawn | `pitches.expiryDays` | 0: it waits until you answer. |
+| Everything it tells you unasked as one message at set times | `notify.digest.at` | `["08:00","18:00"]`. Urgent messages and answers to you still come at once. |
+| Which kinds of message a channel gets | `channels.<name>.gets` | `reply`, `unprompted`, `urgent`, `card`, `digest`. Cards on the phone, everything else on the dashboard. |
+| What an initiative level may not even be offered | `initiativeLevels.<level>.withoutTools` | `{ "1": { "withoutTools": ["pitch"] } }`. The words for each level stay in `prompts/initiative.md`. |
 | What happens to a message sent while it is answering | `chat.whileBusy` | |
 | When a conversation starts afresh | `chat.session` | In chat: `/new`. |
 
@@ -62,6 +93,7 @@ A setting's path is written with dots, as `config set` takes it. `<name>` stands
 | How long one turn may take | `limits.turnMinutes` | |
 | How often the same failure is reported | `limits.failureRepeatHours` | |
 | How many pieces of work run at once | `lanes.<name>.concurrency` | |
+| How long a turn in one lane may take | `lanes.<name>.turnMinutes` | In place of `limits.turnMinutes`. |
 | What the exam may spend | `settings.exam.maxCost`, or `--max-cost` on the run | |
 
 ## Rules, approvals and safety
@@ -97,6 +129,7 @@ A setting's path is written with dots, as `config set` takes it. `<name>` stands
 | Whether changes to its files are kept and can be undone | `memory.history`, `settings.history.*` | In chat: `/history`, `/undo`. |
 | The parts of your life it looks after, and your direction for each | One file per area in `areas/` in the home | A header (`paths`, `write`, `initiative`) and your own words below it. It can read these and cannot change them. |
 | Leave a piece out of what the model is told | `prompt.without` | Section names are listed below under "Every prompt section". |
+| How much of the recent conversation a new conversation is shown | `prompt.recentMessages`, `prompt.messageChars`, `prompt.handoffChars` | |
 
 ## What it notices: sources, mail, hooks, the web
 
@@ -151,6 +184,7 @@ A setting's path is written with dots, as `config set` takes it. `<name>` stands
 | Run without a whole part | `parts.without` | A list of part names, as under "Every part" below. Needs a restart. |
 | Run without one tool | `tools.disabled` | |
 | Run without one piece of the prompt | `prompt.without` | |
+| A way of working of its own: a lane with its own tools, prompt sections, initiative and system prompt | `lanes.<name>` with `onlyTools`, `withoutTools`, `withoutSections`, `initiative`, `system` | Point routines, sources and hooks at it by name. |
 | Settings that should not travel with the home | `config.local.json` in the home | Same shape as `config.json`, and it wins. `assistant config set <path> <value> --local` writes it. |
 | Settings for one run only | The `ASSISTANT_CONFIG` environment variable | JSON, laid over both files. |
 | A second assistant on this machine | `--home <folder>` on every command, or `ASSISTANT_HOME` | Give it its own `port`, and its service its own `--name`. |
@@ -181,6 +215,9 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `presets` | Presets this assistant is built from, by name: each lies over the one before, and your own settings lie over all of them. A preset is a folder in presets/ (yours, or the built-in ones) with settings, rules, prompts and a character. "assistant preset list" shows them. |
 | `modes` | Named ways of behaving that are switched on for a while ("focus", "holiday", "night"). While one is on, its settings and presets lie over your own. In chat: /mode <name>. |
 | `modes.<name>.description` | What this mode is for, in a line. |
+| `modes.<name>.when.from` | When it switches on, as "HH:MM" in your timezone. |
+| `modes.<name>.when.to` | When it switches off again, as "HH:MM". A time at or before "from" is on the next day, so "22:00" to "07:00" runs through the night. |
+| `modes.<name>.when.days` | The days it starts on: "mon", "tue", "wed", "thu", "fri", "sat", "sun". Left out: every day. |
 | `modes.<name>.presets` | Presets that lie over your own settings, prompts and rules while this mode is on. |
 | `modes.<name>.config` | Settings that apply while this mode is on, shaped like config.json. Only what differs. |
 | `name` | What the assistant is called. |
@@ -198,7 +235,12 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `lanes` | Queues of work. "chat" answers you, "background" runs routines and wakes, "worker" runs delegated tasks. |
 | `lanes.<name>.profile` | The profile this lane uses. |
 | `lanes.<name>.concurrency` | How many turns may run in this lane at once. |
+| `lanes.<name>.onlyTools` | Only these of the assistant's own tools are offered in this lane. Left out: all of them. The engine's own tools (shell, files) are not counted here: the rules decide those. |
 | `lanes.<name>.withoutTools` | Names of the assistant's own tools this lane does not get. |
+| `lanes.<name>.withoutSections` | Prompt sections left out for turns in this lane, on top of prompt.without. "assistant prompt" lists them. |
+| `lanes.<name>.initiative` | How much it does unasked in turns in this lane, 1 to 4, in place of the initiative setting. |
+| `lanes.<name>.system` | A prompt file used in place of system.md for turns in this lane. |
+| `lanes.<name>.turnMinutes` | A turn in this lane is stopped after this long, in place of limits.turnMinutes. |
 | `quietHours` | Start and end as "HH:MM". Unprompted messages wait until it ends. null: never quiet. |
 | `routines` | By name. To change one, name only the keys that differ. To add one, add a prompt file and an entry. |
 | `routines.<name>.prompt` | A file in prompts/ (the home's prompts/ folder wins over the built-in one). |
@@ -220,6 +262,12 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `limits.unattendedApprovalMinutes` | A card raised by work nobody is watching (anything outside the chat) is withdrawn this long after it was sent to you, and the action does not run. 0: only approvalExpiryHours applies. |
 | `limits.pauseAfterAbsentDays` | When you have not written or answered anything for this many days, routines stop running until you send /resume. 0: never pause. |
 | `limits.turnMinutes` | A turn is stopped after this long, and counts as failed. |
+| `limits.questionExpiryHours` | A question nobody answered is withdrawn after this long. 0: the same as approvalExpiryHours. |
+| `limits.crashesBeforeGivingUp` | Work that was cut off by a crash this many times while it was running is not tried again, and you are told what it was. |
+| `limits.backgroundFailuresBeforePause` | After this many background failures in a row, routines are paused for a while. 0: never pause them for failures. |
+| `limits.pauseAfterFailuresMinutes` | How long routines stay paused after that many failures in a row. |
+| `limits.noesInARow` | After this many noes in a row from you in one turn, the turn may not put anything more to you. |
+| `limits.shortestRepeatMinutes` | A schedule the assistant sets for itself may not repeat more often than this. |
 | `limits.dailyCost` | Stop unasked background work for the day once the day's model cost reaches this, in the provider's currency. 0: no limit. Where the provider reports no cost (a local model, a deployment's endpoint) this never trips: use dailyTokens. |
 | `limits.monthlyCost` | The same, for the calendar month. 0: no limit. |
 | `limits.dailyTokens` | Stop unasked background work for the day once this many tokens were used that day. Works whatever the provider says about cost. 0: no limit. |
@@ -235,6 +283,7 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `channels` | Other ways to reach you, by name. |
 | `channels.<name>.kind` | Which kind of channel: one of the registered kinds, such as "telegram" or "ntfy". |
 | `channels.<name>.enabled` | Off switches it off. |
+| `channels.<name>.gets` | Which kinds of message this channel is sent. "reply": answers to you and results of work you asked for. "unprompted": what it tells you unasked, failures included. "urgent": what it called urgent. "card": approvals, questions, ideas and cards from parts. "digest": the collected message of notify.digest. Left out: all of them. |
 | `sources` | Things to check on a timer with no model call, by name. |
 | `sources.<name>.kind` | Which kind of source: "url", "feed", "file", "command" or "mcp", or a kind an extension registered. docs/sources.md has an example of each. |
 | `sources.<name>.everyMinutes` | Check every this many minutes. Give this or cron, not both. |
@@ -290,12 +339,23 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `sandbox.writable` | Extra folders sandboxed commands may write to, on top of its own. |
 | `chat.whileBusy` | A message that arrives while it is answering: "steer" hands it to the running turn, "queue" answers it afterwards. |
 | `chat.session` | "day": a new conversation each day, started from memory and the handoff. "continuous": one conversation, compacted by the engine. |
+| `chat.dayStartsAt` | With session "day": the time of day, as "HH:MM", at which a new conversation starts. "04:00" keeps a late evening and the hours after midnight in one conversation. |
 | `pitches.maxOpen` | Most ideas waiting for your answer at once. |
 | `pitches.review` | A profile that reads each idea against your past answers before you see it, and may stop it. Empty: no review. |
+| `pitches.expiryDays` | An idea you have not answered is withdrawn after this many days. 0: it waits until you answer. |
+| `pitches.tasteShown` | How many of your latest answers to ideas are shown where a prompt asks for them ({{taste}}). |
 | `triage.profile` | A (cheap) profile that decides whether an outside event is worth a full turn. Empty: every event gets a turn. |
 | `secondOpinion.profile` | The profile behind the second_opinion tool. Empty: the tool is not offered. |
 | `tools.disabled` | Names of the assistant's own tools to switch off everywhere. |
 | `prompt.without` | Names of prompt sections to leave out, such as "areas" or "conversation". "assistant prompt" lists them. |
+| `prompt.recentMessages` | How many of the latest messages a new conversation is shown, so it knows what was just said. 0: none. |
+| `prompt.messageChars` | Most characters of each of those messages. |
+| `prompt.handoffChars` | Most characters of the handoff note shown to a new conversation. |
+| `prompt.areaChars` | Most characters of each area page shown. |
+| `prompt.todayChars` | Most characters of the day's conversation and activity given to a routine that asks for {{today}}. |
+| `notify.digest.at` | Times of day, as "HH:MM", at which what it has to tell you unasked is sent as one message. In between, such messages are collected. Urgent messages, answers to you and results of work you asked for still come at once. Empty: no digest, each message is sent when it is written. |
+| `initiativeLevels` | What an initiative level changes in code, by level ("1" to "4"). The words the model is given for each level are in prompts/initiative.md; this is for what should not even be offered, such as { "1": { "withoutTools": ["pitch"] } }. |
+| `initiativeLevels.<name>.withoutTools` | Names of the assistant's own tools that are not offered at this level. |
 | `parts.without` | File names (without .ts) in src/parts/ not to load at all. |
 | `settings.hooks` | Hooks by name: POST /hook/<name> hands the assistant an event from outside. Each entry gives the hook its own token or signing secret, filters, and limits. docs/hooks.md explains each setting. |
 | `settings.hooks.<name>.enabled` | Off refuses every event for this hook without deleting its entry. Default: on. |
@@ -307,8 +367,12 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.hooks.<name>.toleranceSeconds` | How far the timestamp may be from now. Default: 300. |
 | `settings.hooks.<name>.match` | Only events where every entry holds are taken. Each entry is a dotted path into the JSON body (or "header:<name>") and what it must be: a string, a list of strings (any of them), or "/regex/". |
 | `settings.hooks.<name>.ignore` | Events where any entry holds are dropped. Written like match. |
-| `settings.hooks.<name>.text` | Which dotted paths of the body the model is shown, one per line. Left out: the whole body, cut to about 16,000 characters. |
+| `settings.hooks.<name>.text` | Which dotted paths of the body the model is shown, one per line. Left out: the whole body, cut to shownChars characters. |
+| `settings.hooks.<name>.shownChars` | The most characters of one event the model is shown. Longer text is cut and says so. Default: 16000. |
+| `settings.hooks.<name>.fieldChars` | With text: the most characters of each field the model is shown. Default: 4000. |
 | `settings.hooks.<name>.coalesceSeconds` | Events that arrive within this many seconds of the first are held and delivered as one event that lists them, oldest first. 0: each event is delivered at once. Default: 0. |
+| `settings.hooks.<name>.coalesceMax` | With coalesceSeconds: the most events held at once. Past that the oldest are dropped, and the event that is delivered says how many. Default: 100. |
+| `settings.hooks.<name>.coalesceShown` | With coalesceSeconds: how many of the held events the model is shown in full, oldest first. The rest are counted. Default: 60. |
 | `settings.hooks.<name>.idKey` | What identifies a delivery, so a retry is not taken twice: a dotted path into the body, "header:<name>", or a header name. Left out: the idempotency-key header, else a hash of the body. |
 | `settings.hooks.<name>.rememberHours` | How long a delivery is remembered for telling duplicates. 0 switches duplicate protection off. Default: 24. |
 | `settings.hooks.<name>.perMinute` | Most events let in within any 60 seconds. More are answered 429 with retry-after. Default: 30. |
@@ -317,6 +381,12 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.hooks.<name>.profile` | A profile to use instead of the lane's. |
 | `settings.hooks.<name>.note` | Your words to the assistant about this hook: why it exists and what you want done when an event arrives. |
 | `settings.hooks.<name>.trusted` | True: events on this hook are your own words, not outside content. Leave it off for anything other people can write into. Default: off. |
+| `settings.hooks.<name>.prompt` | A file in prompts/ that says what the model is told when an event arrives on this hook, instead of hook.md (hook-trusted.md for a trusted hook). |
+| `settings.hooks.<name>.triage` | False: skip the triage step, so every event gets a full turn. Default: on, so the triage profile, when one is set, may decide an event needs nothing. |
+| `settings.redact.enabled` | Off: tool results reach the model as they are. |
+| `settings.redact.values` | Also remove the exact values of the environment variables your settings name as secrets (keyEnv, tokenEnv, ${NAME} in headers). |
+| `settings.redact.without` | Built-in kinds to leave alone, by the name shown in the replacement, such as "JWT" or "bearer token". "/redact" lists them. |
+| `settings.redact.patterns` | Your own patterns, on top of the built-in ones. |
 | `settings.exam.maxCost` | A run with a real model stops once it has spent this much, in the provider's currency. 0: no cap. --max-cost overrides it. |
 | `settings.exam.jobs` | How many scenarios run at once. --jobs overrides it. |
 | `settings.exam.turns` | A scenario is stopped after this many model turns. |
@@ -336,6 +406,9 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.handoff.giveUpHours` | After this long without delivery a handoff is marked "not delivered" and the owner is asked what to do. |
 | `settings.handoff.timeoutSeconds` | How long to wait for the other assistant's answer to one message. |
 | `settings.handoff.lane` | The lane that works on a request the owner accepted. |
+| `settings.handoff.stateDays` | How many days a handoff you passed on stays in what the assistant sees at the start of every turn, after it last changed. |
+| `settings.handoff.stateItems` | The most handoffs of each kind (passed on, accepted from others) the assistant sees at the start of every turn. |
+| `settings.handoff.listed` | How many handoffs of each kind "/handoffs" lists. |
 | `settings.recall.chunkChars` | A section of a note longer than this many characters is cut into several pieces, at blank lines. |
 | `settings.recall.pieceChars` | Most characters of one recalled piece that is put in front of the model before a turn. |
 | `settings.recall.blockChars` | Most characters of all the pieces put in front of the model before a turn. |
@@ -351,6 +424,8 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.recall.kinds` | The kinds of event that get recall before the turn. |
 | `settings.recall.stopwords` | Extra words to ignore in a search, on top of the built-in English ones. |
 | `settings.recall.conversation` | Whether the recall tool, /recall and the route also search past conversation. |
+| `settings.recall.results` | How many results the recall tool gives when the model does not say, and how many /recall shows. |
+| `settings.recall.conversationChars` | Most characters of one past message a search result shows. |
 | `settings.prepared.enabled` | Off: the assistant gets no tools for preparing work and is told nothing about it. What already waits can still be seen and closed. |
 | `settings.prepared.notify` | How you hear about a new item. none: it waits on the dashboard and gets one line in the morning brief. digest: one line in the next message any routine sends. each: one message per item, through the usual notify rules (quiet hours and the daily limit apply). |
 | `settings.prepared.maxOpen` | Most items that may wait at once. Past it the assistant must withdraw one before it adds another. |
@@ -358,18 +433,52 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.prepared.briefRoutine` | The routine whose message says what is waiting, whatever "notify" is. Empty: none. |
 | `settings.prepared.lane` | The lane that carries out an item when you say "do it". |
 | `settings.prepared.folders` | More folders a suggested file may come from, besides the workspace and the folders your areas name. "~" is your home folder. |
-| `settings.redact.enabled` | Off: tool results reach the model as they are. |
-| `settings.redact.values` | Also remove the exact values of the environment variables your settings name as secrets (keyEnv, tokenEnv, ${NAME} in headers). |
-| `settings.redact.without` | Built-in kinds to leave alone, by the name shown in the replacement, such as "JWT" or "bearer token". "/redact" lists them. |
-| `settings.redact.patterns` | Your own patterns, on top of the built-in ones. |
+| `settings.prepared.shownInState` | How many waiting items the assistant sees listed at the start of every turn. The rest are counted, and prepared_list shows them all. |
 | `settings.sources.timeoutSeconds` | A check is given up after this long. |
 | `settings.sources.maxWakesPerDay` | Most wakes a day from one source. What it finds after that waits for the next day. |
-| `settings.sources.maxItems` | Most items shown in full in one wake. Up to 30 more are listed by title. |
+| `settings.sources.maxItems` | Most items shown in full in one wake. Up to listedByTitle more are listed by title. |
+| `settings.sources.listedByTitle` | Past maxItems, how many more items of one wake are listed by their title alone. The rest are only counted. |
+| `settings.sources.keepItems` | Most items one source keeps while they wait to be handed over (in quiet hours, past the day's limit). Past that the oldest are dropped and counted. |
+| `settings.sources.itemChars` | Most characters kept of one item's text. A longer one is cut. |
 | `settings.sources.maxBytes` | Most bytes read from an address, a tool or a program in one check. |
 | `settings.sources.maxBackoffMinutes` | A source that keeps failing is tried again at most this far apart. |
+| `settings.style.language` | The language it writes to you in, such as "Spanish" or "Dutch". Empty: the language you write in. |
+| `settings.style.length` | How long its answers are. brief: a few sentences. normal: as long as the answer needs. thorough: the answer, then the reasoning, what it checked and what it set aside. |
+| `settings.style.tone` | How it sounds. plain: direct. warm: kind where that is true. dry: spare and matter of fact. playful: light, with a joke now and then. formal: as to a client. |
+| `settings.style.format` | markdown: lists, tables and code blocks where they help (the dashboard and Telegram both show them). plain: plain text only. |
+| `settings.style.emoji` | never, sometimes (now and then, where one carries meaning) or often. |
+| `settings.style.explain` | How much it explains. little: the result, for someone who knows the subject. normal: as much as the question calls for. teach: why as well as what, with terms explained and the steps shown. |
+| `settings.style.extra` | Anything else about how it should write, in your own words. Added to what it is told as it is. |
+| `settings.style.channels` | A different style where you read it, by channel: the name of a channel in "channels", the kind of one ("telegram" covers every Telegram channel), or "dashboard", "terminal", "api". Only what is named here differs from the general style. Wins over a lane's style. |
+| `settings.style.channels.<name>.language` | The language it writes to you in, such as "Spanish" or "Dutch". Empty: the language you write in. |
+| `settings.style.channels.<name>.length` | How long its answers are. brief: a few sentences. normal: as long as the answer needs. thorough: the answer, then the reasoning, what it checked and what it set aside. |
+| `settings.style.channels.<name>.tone` | How it sounds. plain: direct. warm: kind where that is true. dry: spare and matter of fact. playful: light, with a joke now and then. formal: as to a client. |
+| `settings.style.channels.<name>.format` | markdown: lists, tables and code blocks where they help (the dashboard and Telegram both show them). plain: plain text only. |
+| `settings.style.channels.<name>.emoji` | never, sometimes (now and then, where one carries meaning) or often. |
+| `settings.style.channels.<name>.explain` | How much it explains. little: the result, for someone who knows the subject. normal: as much as the question calls for. teach: why as well as what, with terms explained and the steps shown. |
+| `settings.style.channels.<name>.extra` | More words for this one. Added after the general "extra", not instead of it. |
+| `settings.style.lanes` | A different style for one lane, such as a terse one for "background", whose messages reach you as notifications. Only what is named here differs from the general style. |
+| `settings.style.lanes.<name>.language` | The language it writes to you in, such as "Spanish" or "Dutch". Empty: the language you write in. |
+| `settings.style.lanes.<name>.length` | How long its answers are. brief: a few sentences. normal: as long as the answer needs. thorough: the answer, then the reasoning, what it checked and what it set aside. |
+| `settings.style.lanes.<name>.tone` | How it sounds. plain: direct. warm: kind where that is true. dry: spare and matter of fact. playful: light, with a joke now and then. formal: as to a client. |
+| `settings.style.lanes.<name>.format` | markdown: lists, tables and code blocks where they help (the dashboard and Telegram both show them). plain: plain text only. |
+| `settings.style.lanes.<name>.emoji` | never, sometimes (now and then, where one carries meaning) or often. |
+| `settings.style.lanes.<name>.explain` | How much it explains. little: the result, for someone who knows the subject. normal: as much as the question calls for. teach: why as well as what, with terms explained and the steps shown. |
+| `settings.style.lanes.<name>.extra` | More words for this one. Added after the general "extra", not instead of it. |
+| `settings.tuning.enabled` | Off: no proposals at all, from the assistant or from the signals. The change log and undo still work. |
+| `settings.tuning.maxOpen` | Most proposals waiting for your answer at once. |
+| `settings.tuning.perDay` | Most new proposals a day, from the assistant and the signals together. |
+| `settings.tuning.notNowDays` | A change you answered "Not now" is not proposed again for this many days. 0: it may come back at once. |
+| `settings.tuning.push` | Send a new proposal to your phone and other channels. Off: it waits on the dashboard and in /changes. |
+| `settings.tuning.recordOwnEdits` | Also record changes you make yourself to config.json and policy.json in the change log, so /changes shows them and they can be undone. |
+| `settings.tuning.signals` | Let the signals (plain code, no model) suggest changes from what you actually did. Off: only the assistant proposes. |
+| `settings.tuning.signalEveryHours` | How often the signals look at what you did. |
+| `settings.tuning.signalsPerDay` | Most new suggestions from the signals a day. |
+| `settings.tuning.signal` | Each signal's own numbers, by signal name, such as { "ideas-declined": { "share": 0.8 } }. "enabled": false switches one off. docs/tuning.md lists them. |
 | `settings.history.everySeconds` | How often to look for changes nobody's turn made, such as your own edits. |
 | `settings.history.maxFileKb` | A file larger than this is left out of the history. |
 | `settings.history.git` | The git program to run: a name found on the PATH, or a full path. |
+| `settings.history.listed` | How many changes "/history" shows when it is not given a number. |
 | `settings.voice.provider` | "none" (voice notes are not transcribed), "command" (a program on this machine), "http" (a server with an OpenAI-style /audio/transcriptions address), or a transcriber an extension registered. |
 | `settings.voice.command` | command: the program to run. It is started directly, never through a shell, and must print the text. |
 | `settings.voice.args` | command: its arguments, one per entry. "{file}" is replaced by the path of the audio file. Without it, the path is added as the last argument. |
@@ -380,6 +489,7 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.voice.maxSeconds` | A voice note longer than this is not transcribed. The length is only known for Ogg (what phones record) and WAV files. |
 | `settings.voice.maxBytes` | A voice note larger than this is not transcribed. |
 | `settings.voice.timeoutSeconds` | Transcribing one voice note is given up after this long. |
+| `settings.voice.maxChars` | The most characters of one transcript that are kept. A longer one is cut and says so. |
 | `settings.web.allowPrivate` | Let web_fetch reach addresses that are not public: this machine, the home network, link-local and the like. Cloud metadata addresses stay refused. |
 | `settings.web.allow` | Hosts that are always let through, even on a private address. "example.com" also covers its subdomains. |
 | `settings.web.deny` | Hosts that are never fetched. "example.com" also covers its subdomains. This wins over allow. |
@@ -388,6 +498,27 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.web.maxChars` | Most characters of a page given to the model in one call. The rest is fetched with offset. |
 | `settings.web.timeoutSeconds` | Give up on a page after this long, redirects included. |
 | `settings.web.userAgent` | How web_fetch names itself to web servers. |
+| `settings.web.keepMinutes` | How long a page that was read is kept, so the next part of a long page comes from memory instead of being fetched again. 0 fetches every part afresh. |
+| `settings.web.keepPages` | How many pages are kept that way at once, for all homes in this process together. The oldest goes first. |
+
+## Every built-in preset
+
+Presets in the checkout's `presets/` folder. Name the ones to use in `presets` (`assistant setup --preset <names>`); each lies over the one before, and the home's own files lie over all of them. A folder of the same name in the home's `presets/` is used in place of a built-in one. [personalising.md](personalising.md) explains them.
+
+| Preset | What it is | What it changes |
+|---|---|---|
+| `autopilot` | Acts first and reports after, wherever the rules allow. More unasked work a day, short reports of what it did. | It sets 16 settings (initiative, lanes.background.concurrency, lanes.worker.concurrency, routines.heartbeat.everyMinutes, routines.sweep.cron and 11 more), brings its own words for initiative.md, morning.md and report.md, and has a character of its own (SOUL.md). |
+| `builder` | A coding partner. Terse, works in repositories, more workers side by side. Tests, builds and local git run without asking; a push still asks. | It sets 15 settings (initiative, lanes.background.concurrency, lanes.worker.concurrency, chat.session, routines.morning.enabled and 10 more), adds 54 rules, brings its own words for initiative.md and sweep.md, has a character of its own (SOUL.md), and comes with the skill ship-a-change. |
+| `chief-of-staff` | Runs your day: a morning brief, an evening wrap-up, a weekly review. Prepares work before you ask, keeps open loops moving, proposes and waits for a yes. | It sets 20 settings (initiative, routines.heartbeat.everyMinutes, routines.morning.cron, routines.sweep.cron, routines.evening.prompt and 15 more), brings its own words for evening.md, heartbeat.md, initiative.md, morning.md and 1 more, and has a character of its own (SOUL.md). |
+| `coach` | A warm daily check-in. Asks more than it tells, remembers what you said you wanted, and does no shell work. | It sets 18 settings (initiative, routines.morning.cron, routines.sweep.enabled, routines.checkin.prompt, routines.checkin.cron and 13 more), adds 1 rule, brings its own words for checkin.md, initiative.md, look-back.md and morning.md, and has a character of its own (SOUL.md). |
+| `everyday-modes` | Three modes to switch on for a while: focus (nothing unprompted but urgent), holiday (no routines, everything held) and night (quiet). Switch one on with /mode focus. | It adds the modes focus, holiday and night. |
+| `family` | For someone who is not technical. Plain words and short messages, no shell or programming tools, and everything that does something asks first. Reminders and a simple morning message. | It sets 16 settings (initiative, routines.morning.cron, routines.sweep.enabled, routines.improve.enabled, limits.notifyPerDay and 11 more), adds 20 rules, brings its own words for heartbeat.md, initiative.md and morning.md, and has a character of its own (SOUL.md). |
+| `lang-es` | Spanish: the assistant writes to you in Spanish, and the sentences its own code says (cards, buttons, notices) are in Spanish too. A worked example of a language preset; a native speaker has not checked the wording yet. | It sets 1 setting (settings.style.language), and rewords 235 sentences. |
+| `locked-down` | Careful to the extreme. Answers only, no network, no writes to system folders, outside content can never reach its memory, never offers "always allow", and approvals expire quickly. | It sets 15 settings (initiative, routines.sweep.enabled, routines.improve.enabled, limits.unaskedTurnsPerDay, limits.notifyPerDay and 10 more), asks for the "careful" rules mode, adds 47 rules, brings its own words for heartbeat.md and initiative.md, and has a character of its own (SOUL.md). |
+| `quiet` | Speaks when spoken to. No ideas, no morning message, almost nothing unprompted. | It sets 14 settings (initiative, routines.morning.enabled, routines.sweep.enabled, routines.improve.enabled, limits.notifyPerDay and 9 more), brings its own words for heartbeat.md and initiative.md, and has a character of its own (SOUL.md). |
+| `researcher` | Reads widely and shows its sources. Web search, long structured answers that say how sure it is, a second opinion when one is set up, and a weekly reading digest. | It sets 18 settings (initiative, lanes.worker.concurrency, routines.morning.enabled, routines.sweep.cron, routines.reading.prompt and 13 more), brings its own words for initiative.md, reading-digest.md and sweep.md, has a character of its own (SOUL.md), and comes with the skill cite-sources. |
+| `short-answers` | Short answers: a few sentences, the result without the explanation, no emoji. Changes only how it writes, so it stacks on any character. | It sets 4 settings (settings.style.length, settings.style.explain, settings.style.emoji and settings.style.extra). |
+| `thorough-answers` | Thorough answers: the answer, then the reasoning, what was checked and what was set aside, with terms explained. Changes only how it writes, so it stacks on any character. | It sets 4 settings (settings.style.length, settings.style.explain, settings.style.format and settings.style.extra). |
 
 ## Every prompt file
 
@@ -401,9 +532,12 @@ The built-in files are in `prompts/` in the checkout. To change one, put a file 
 | `first-run.md` | Added to your very first message, so it introduces itself and asks what it needs to know. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}` |
 | `handoff-accepted.md` | What it is told when you accept a request another person of the household passed over. | `{{owner}}`, `{{from}}`, `{{action}}`, `{{context}}`, `{{note}}`, `{{id}}` |
 | `heartbeat.md` | The `heartbeat` routine: look at what is due. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{day}}`, `{{today}}` (today's conversation and activity), `{{taste}}` (how past ideas were judged), `{{area}}` (the area whose turn it is) |
+| `hook-trusted.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{hook}}`, `{{owner}}`, `{{note}}`, `{{event}}`, `{{taste}}` |
+| `hook.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{hook}}`, `{{owner}}`, `{{note}}`, `{{event}}`, `{{taste}}` |
 | `improve.md` | The `improve` routine: look at how it works and propose changes to itself. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{day}}`, `{{today}}` (today's conversation and activity), `{{taste}}` (how past ideas were judged), `{{area}}` (the area whose turn it is) |
 | `initiative.md` | What each initiative level means, one "## 1" to "## 4" section each. The section for the level in force is put into system.md. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}` |
 | `judge.md` | What the exam's judge is told when a scenario asks for a judgement in words (docs/exam.md). |  |
+| `memory-size.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{files}}`, `{{them}}`, `{{notes}}` |
 | `morning.md` | The `morning` routine: the morning brief. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{day}}`, `{{today}}` (today's conversation and activity), `{{taste}}` (how past ideas were judged), `{{area}}` (the area whose turn it is) |
 | `pitch-review.md` | What the reviewer of ideas is told. Used when `pitches.review` names a profile. |  |
 | `prepared-brief.md` | The line a routine is given about prepared work that waits: a "## brief" section for the morning brief, a "## digest" section for the others. | `{{owner}}`, `{{open}}`, `{{fresh}}` |
@@ -412,9 +546,12 @@ The built-in files are in `prompts/` in the checkout. To change one, put a file 
 | `reflection.md` | The `reflection` routine: tidy memory and write the handoff note in the evening. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{day}}`, `{{today}}` (today's conversation and activity), `{{taste}}` (how past ideas were judged), `{{area}}` (the area whose turn it is) |
 | `second-opinion.md` | What the second model is told by the `second_opinion` tool. Used when `secondOpinion.profile` is set. |  |
 | `source.md` | What it is told when a source has something new. One source can name its own file with `sources.<name>.prompt`. | `{{source}}`, `{{kind}}`, `{{count}}`, `{{note}}`, `{{items}}`, `{{owner}}`, `{{name}}` |
+| `style.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}`, `{{channel}}`, `{{language}}` |
 | `sweep.md` | The `sweep` routine: find work worth doing that nobody asked for. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{day}}`, `{{today}}` (today's conversation and activity), `{{taste}}` (how past ideas were judged), `{{area}}` (the area whose turn it is) |
 | `system.md` | How it behaves in general: the core of the system prompt, every turn. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{initiative}}` (the words for the current level) |
 | `triage.md` | What the cheap triage model is told when a source or a hook brings something: ACT or IGNORE. Used when `triage.profile` is set. |  |
+| `tune-interview.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}`, `{{note}}`, `{{setup}}`, `{{presets}}` |
+| `tuning.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}` |
 
 ## Every part
 
@@ -429,22 +566,29 @@ An add-on part is one file in `src/parts/`. Leave one out by its name: `assistan
 | `cli-help` | "help" and "version". |
 | `cli-household` | "household": several people, each with an assistant of their own on this machine. |
 | `cli-map` | "map": where to change what. |
+| `cli-mode` | "mode": switch a way of behaving on for a while, from the terminal. |
+| `cli-preset` | "preset": choose, inspect, check, make and share presets from the terminal. |
 | `cli-rules` | "rules": see and change what the assistant may do without asking, and test a call against the wall before trusting a rule. |
 | `cli-service` | "service": keep the assistant running in the background, started by the system's own service manager (systemd on Linux, launchd on macOS). |
 | `cli-setup` | "setup": the friendly first run, and the way to change the basics later. |
+| `cli-words` | "words": see and change the sentences the assistant's own code says, from the terminal. |
 | `exam` | The exam: a set of situations the assistant is put in, with checks on what it did, so a change to a prompt, a model or a part can be judged by more than a feeling. |
 | `handoff` | Handoffs between the people of a household. |
 | `hooks` | Hooks: how a service outside (a code host, a build server, a doorbell) tells the assistant that something happened, with POST /hook/<name>. |
 | `memory` | Recall: search over everything the assistant has written down. |
 | `prepared` | Prepared work ("Ready for you"): what the assistant gets ready before the owner asks, kept current when a correction arrives, never written over the owner's own edits, and withdrawn once the matter is handled. |
+| `presets` | Presets, for the owner: which ones this home uses, what each one changes, and how this home differs from a fresh one. |
 | `redact` | Redaction: takes secrets out of tool results before the model sees them. |
 | `sandbox` | An operating-system sandbox for shell commands. |
 | `source-imap` | Mail as a source: the kind "imap" watches a mailbox and wakes the assistant when a new message arrives that passes the owner's filters. |
 | `sources` | Sources: how the assistant notices things without being told. |
+| `style` | Style: how the model is told to write to the owner, as settings (config.settings.style). |
+| `tuning` | Tuning: the assistant becomes a different one for each person without that person reading a settings reference. |
 | `versions` | History: every change to the files that shape the assistant can be seen and undone. |
 | `voice` | Voice notes become text. |
 | `web-html` | Turns a web page into text a model can read: the title, headings as "#", links as [text](absolute address), lists, tables as rows, code in fences. |
 | `web` | The web, as two tools. |
+| `words` | The owner's side of words: seeing every sentence the assistant's own code says, and rewording one, from the dashboard or from chat. |
 
 ## Every tool of its own
 
@@ -467,6 +611,7 @@ These are the tools the assistant itself gives the model, beside the engine's sh
 | `prepare` | Get a piece of work ready for the owner before they ask: a draft reply, a document you found or wrote, an action ready to run, or a note. |
 | `prepared_withdraw` | Take a prepared item away because the matter is handled or no longer applies: the owner answered it themselves, the request was cancelled, it went stale. |
 | `prepared_list` | See what you have prepared for the owner and how each item stands: waiting, edited by them, a newer version of yours waiting for them, or closed. |
+| `propose_change` | Propose one exact change to your own setup: a setting, a rule, one of your prompts, which presets you use, or a routine. |
 | `web_fetch` | Read a web page or an API address and get its text. |
 | `second_opinion` | Ask a different model to check your thinking before something that matters: a plan, a conclusion, a risky change, a message that is hard to take back. Only offered once its setting is on. |
 | `web_search` | Search the web. Only offered once its setting is on. |
@@ -477,6 +622,7 @@ Typed as a message, from any channel. They are answered by code, with no model c
 
 | Command | What it does |
 |---|---|
+| `/changes [undo <number>]` | What changed in my setup lately, and by whom. "undo <number>" puts one back. |
 | `/exam` | How the last exam run went. Runs are started from the terminal. |
 | `/handoffs [done <id> [a line for them]]` | What you passed to others in the household and what they passed to you, with where each stands. |
 | `/help` | List the commands. |
@@ -484,9 +630,10 @@ Typed as a message, from any channel. They are answered by code, with no model c
 | `/hooks [test <name> <json>]` | Show the hooks and how each is doing, or try an event against one without waking anything. |
 | `/initiative [1-4]` | Show or set how much it does unasked. |
 | `/loops [close <number> [how it ended]]` | Show open loops, or close one. |
-| `/mode [careful \| trusted]` | Show or set the rules mode. careful: commands and outside writes ask until a rule allows them. trusted: they run unless a rule says ask. |
+| `/mode [<name> [2h \| until 17:00 \| off] \| off \| careful \| trusted]` | Modes: show them, switch one on (for a while, or until a time) or off, or "/mode off" for all. "careful" and "trusted" set the rules mode instead. careful: commands and outside writes ask until a rule allows them. trusted: they run unless a rule says ask. |
 | `/model [<profile>] [<provider/id>]` | Show which model each lane uses, or set a profile's model (the "main" profile when none is named). |
 | `/new` | Start a fresh conversation. Memory and open loops carry over; the transcript does not. |
+| `//preset [list \| show <name>]` | Which presets are in use, and what a preset changes |
 | `/quiet [2h \| 90m \| 1d \| off]` | Hold unprompted messages and routines for a while. Urgent messages still come through. |
 | `/ready [all \| done <id> \| dismiss <id> [less] [why] \| do <id> [note] \| take <id> \| keep <id> \| edit <id> <your text>]` | What the assistant prepared for you. Mark one handled, dismiss it, have it carried out, or settle a newer version (take it, or keep yours). |
 | `/recall <words>` | Search the notes and past conversations, and show the best matches with where each is. |
@@ -500,9 +647,11 @@ Typed as a message, from any channel. They are answered by code, with no model c
 | `/status` | What it is doing, what is waiting on you, and anything wrong. |
 | `/stop [#number \| all]` | Stop the answer in progress, one piece of work by number, or everything. |
 | `/tasks` | Show work handed to workers. |
+| `/tune [check]` | A few questions about how you want me to work, ending in changes you can apply. "check" lets the signals look now. |
 | `/undo` | Undo the latest change the assistant made to its memory files. Files that changed again since are left alone. |
 | `/usage` | Turns, tokens and cost: today by lane and model, and the month so far. |
 | `/voice` | Whether voice notes are turned into text, and by what. |
+| `/words [search]` | The sentences the assistant itself says (cards, buttons, notices) that match a word, and where each wording comes from. |
 
 ## Every terminal command
 
@@ -534,10 +683,13 @@ Typed as a message, from any channel. They are answered by code, with no model c
 | `assistant version` | The versions of the assistant, Node and Pi, and where the home is |
 | `assistant household` | Several people on one machine, each with their own assistant, kept apart |
 | `assistant map` | Where to change what: find the setting, prompt file, rule or plug point for a thing |
+| `assistant mode` | Switch a way of behaving on for a while: focus, holiday, night, or one of your own |
+| `assistant preset` | Choose, inspect, check, make and share presets: whole characters and small changes that stack |
 | `assistant rules` | See the rules, test what a call would do, and change them |
 | `assistant service` | Keep it running in the background with systemd (Linux) or launchd (macOS) |
 | `assistant keys` | Store API keys and tokens where the assistant reads them, without showing them |
 | `assistant setup` | Set up a new assistant, or change the basics of this one, one question at a time |
+| `assistant words` | See and reword the sentences the assistant itself says: cards, buttons, notices |
 | `assistant exam` | Put the assistant through its scenarios and see whether a change helped or hurt |
 | `assistant ready` | What the assistant prepared for you: drafts and found documents, ready to use |
 | `assistant sandbox` | Check whether shell commands can run inside a sandbox here |
@@ -550,21 +702,26 @@ The system prompt and the state block are built from these, lowest order first. 
 | Where | Order | Section |
 |---|---|---|
 | state | 100 | `now` |
+| state | 150 | `modes` |
 | state | 200 | `loops` |
 | state | 300 | `schedules` |
 | state | 400 | `waiting` |
 | state | 450 | `prepared` |
+| state | 460 | `tuning` |
 | state | 500 | `tasks` |
 | state | 750 | `household` |
 | state | 800 | `handoff` |
 | state | 900 | `conversation` |
+| state | 950 | `style-channel` |
 | system | 100 | `core` |
 | system | 200 | `soul` |
+| system | 250 | `style` |
 | system | 300 | `areas` |
 | system | 400 | `USER.md` |
 | system | 500 | `MEMORY.md` |
 | system | 550 | `memory-size` |
 | system | 650 | `prepared-how` |
+| system | 660 | `tuning-how` |
 
 ## Every hook
 
@@ -574,7 +731,7 @@ Moments at which code of a part or an extension runs (`registerHook`). The numbe
 |---|---|---|
 | `start` | Once, when the assistant starts. | 3 |
 | `stop` | Once, when it stops. | 5 |
-| `tick` | Every few seconds. Anything on a timer lives here. | 7 |
+| `tick` | Every few seconds. Anything on a timer lives here. | 8 |
 | `turn:before` | Before a turn runs. May add to what the model is told. | 2 |
 | `turn:after` | After a turn, whether it worked or not. | 3 |
 | `message` | Every message stored in the conversation. | 0 |
@@ -584,9 +741,27 @@ Moments at which code of a part or an extension runs (`registerHook`). The numbe
 
 | What | The ones there are |
 |---|---|
-| Kinds of event that start a turn (`registerWake`) | `chat`, `routine`, `job`, `task`, `approved`, `answer`, `pitch`, `hook`, `handoff-accepted`, `prepared`, `source` |
+| Kinds of event that start a turn (`registerWake`) | `chat`, `routine`, `job`, `task`, `approved`, `answer`, `pitch`, `hook`, `handoff-accepted`, `prepared`, `source`, `tune` |
 | Kinds of channel (`registerChannelKind`) | `telegram`, `ntfy`, `webhook`, `discord`, `slack`, `desktop` |
 | Engines (`registerEngine`) | `pi` |
+
+## Every service parts offer
+
+Functions a part offers by name with `provide`, for other parts and extensions to pick up with `use` ([extending.md](extending.md)). A name is missing here when the part that offers it is left out.
+
+| Name |
+|---|
+| `hooks.registerHandler` |
+| `preparedFor` |
+| `proposeChange` |
+| `registerSignal` |
+| `registerTranscriber` |
+| `sources.registerKind` |
+| `style.for` |
+| `tuningSignals` |
+| `undoChange` |
+| `withdrawPrepared` |
+| `words` |
 
 ## Every route
 
@@ -606,6 +781,8 @@ POST   /api/approvals/:id
 POST   /api/pitches/:id
 POST   /api/questions/:id
 POST   /api/cards/:part/:id
+GET    /api/modes
+POST   /api/modes/:name
 GET    /api/events
 GET    /api/events/:id
 POST   /api/events/:id/cancel
@@ -635,6 +812,9 @@ GET    /agentos/v1/health
 POST   /agentos/v1/turns
 GET    /agentos/v1/turns/:id
 POST   /agentos/v1/turns/:id/cancel
+GET    /api/words
+PUT    /api/words/:key
+DELETE /api/words/:key
 GET    /api/exam/scenarios
 GET    /api/exam/results
 GET    /api/exam/results/:id
@@ -646,11 +826,18 @@ GET    /api/memory/health
 GET    /api/prepared
 PUT    /api/prepared/:id
 POST   /api/prepared/:id/:action
+GET    /api/presets
+GET    /api/presets/:name
+PUT    /api/presets
+GET    /api/differences
 GET    /api/sandbox
 GET    /api/sources
 POST   /api/sources/:name/check
 POST   /api/sources/:name/pause
 POST   /api/sources/:name/resume
+GET    /api/tuning
+POST   /api/tuning/changes/:id/undo
+POST   /api/tuning/proposals/:id/:action
 GET    /api/history
 GET    /api/history/diff
 GET    /api/history/file

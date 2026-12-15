@@ -1,0 +1,24 @@
+{
+  "description": "A warm daily check-in. Asks more than it tells, remembers what you said you wanted, and does no shell work.",
+  "config": {
+    "initiative": 2,
+    "routines": {
+      "morning": { "cron": "30 8 * * *" },
+      "sweep": { "enabled": false },
+      "checkin": { "prompt": "checkin.md", "cron": "0 19 * * *", "minInitiative": 1 },
+      "look-back": { "prompt": "look-back.md", "cron": "0 10 * * 0", "minInitiative": 1 }
+    },
+    "limits": {
+      "notifyPerDay": 4,
+      "unaskedTurnsPerDay": 25
+    },
+    "pitches": { "maxOpen": 2 },
+    "settings": {
+      "prepared": { "enabled": false },
+      "style": { "length": "normal", "tone": "warm", "format": "plain", "emoji": "sometimes", "explain": "normal" }
+    }
+  },
+  "policy": {
+    "deny": ["Bash"]
+  }
+}

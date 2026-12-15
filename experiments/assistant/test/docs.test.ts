@@ -64,6 +64,9 @@ test('the generated half of docs/map.md is current, and the page still has its h
     'settings.history', 'areas/', '"kind": "url"', '"kind": "feed"', '"kind": "file"', '"kind": "command"', '"kind": "mcp"', '"kind": "imap"', 'settings.hooks.<name>', 'settings.web.allow',
     'search.provider', '"kind": "telegram"', '"kind": "ntfy"', '"webhook"', '"discord"', '"slack"', '"kind": "desktop"', 'settings.voice.provider', 'settings.prepared.enabled',
     'settings.handoff.enabled', 'household', 'settings.exam.maxCost', '`host`, `port`', 'parts.without', 'tools.disabled', 'prompt.without', 'config.local.json', 'keys set', 'extensions/',
+    // What makes it a different assistant per person.
+    '`presets`', 'presets/<name>/', '`extends`', 'household add <name> --preset', 'mode <name> 2h', 'modes.<name>', 'modes.<name>.when', 'settings.style.length', 'settings.style.channels.<channel>',
+    'prompts/style.md', 'words.json', 'words set <key>', 'preset diff', 'preset save',
   ])
     assert.ok(hand.includes(place), `docs/map.md no longer says where to change: ${place}`)
 })
@@ -139,9 +142,24 @@ test('links between the pages point at files that exist, and the index lists eve
 })
 
 test('what the owner reads has no em-dashes and names no other coding agent as the backend', () => {
-  for (const page of ['README.md', 'CHANGELOG.md', 'docs/README.md', 'docs/map.md', 'docs/configuration.md', 'docs/architecture.md', 'docs/extending.md', 'docs/glossary.md', 'docs/cli.md', 'docs/running.md']) {
+  for (const page of ['README.md', 'CHANGELOG.md', 'docs/README.md', 'docs/map.md', 'docs/configuration.md', 'docs/architecture.md', 'docs/extending.md', 'docs/glossary.md', 'docs/cli.md', 'docs/running.md', 'docs/personalising.md']) {
     const text = read(page)
     assert.equal(text.includes(String.fromCharCode(0x2014)), false, `${page} has an em-dash`)
     assert.doesNotMatch(text, /claude code/i, page)
   }
+})
+
+test('the guide to making it yours goes through every layer, says what wins, and the README shows it on its first screen', () => {
+  const guide = read(join('docs', 'personalising.md'))
+  // Each step links to its detailed page, in the order a person meets them.
+  const steps = ['presets.md', 'configuration.md', 'style.md', 'modes.md', 'words.md', 'tuning.md'].map((page) => guide.indexOf(`(${page})`))
+  assert.ok(steps.every((at) => at > 0), 'docs/personalising.md does not link to every detailed page')
+  assert.deepEqual([...steps].sort((a, b) => a - b), steps, 'the steps are not in the order a person meets them')
+  // One table says what wins over what, for each kind of thing a layer can change.
+  const table = guide.slice(guide.indexOf('## What wins over what'))
+  for (const what of ['| Settings |', '| Rules |', '| Prompt files |', '| Character |', '| Sentences |']) assert.ok(table.includes(what), `the table of what wins has no row ${what}`)
+  // The README says it right after what it is, with the three commands that show it, before the install steps.
+  const readme = read('README.md')
+  const first = readme.slice(0, readme.indexOf('## What it needs'))
+  for (const typed of ['setup --preset', 'preset list', 'mode focus 2h', 'docs/personalising.md']) assert.ok(first.includes(typed), `the README's first screen does not show ${typed}`)
 })

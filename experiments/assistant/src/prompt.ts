@@ -15,15 +15,32 @@ import { describeArea, loadAreas } from './areas.ts'
 import type { Assistant } from './assistant.ts'
 import { localDay, localStamp, type Clock } from './clock.ts'
 import type { Config } from './config.ts'
-import { fill, readPrompt, readText, type Paths } from './home.ts'
+import { fill, readPrompt, readText, soulOf, type Paths } from './home.ts'
 import { registerSection, renderSections, type SectionContext } from './registry.ts'
 import type { EventRow, JobRow, LoopRow, Store } from './store.ts'
 
 export const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max) + `\n…(cut at ${max} characters: shorten this file)` : text)
 
+/**
+ * The values every prompt file may use: {{name}}, {{owner}}, {{timezone}}, {{state}}, {{workspace}},
+ * {{home}}, {{areas}} and {{taste}} (how the owner judged past ideas). To add one for all prompts, add it here.
+ */
 export function promptValues(config: Config, paths: Paths): Record<string, string> {
-  return { name: config.name, owner: config.owner, timezone: config.timezone, state: paths.state, workspace: paths.workspace, home: paths.root, areas: paths.areas }
+  const values: Record<string, string> = { name: config.name, owner: config.owner, timezone: config.timezone, state: paths.state, workspace: paths.workspace, home: paths.root, areas: paths.areas }
+  // Read from the taste log only when something asks for it, and then once.
+  let taste: string | undefined
+  Object.defineProperty(values, 'taste', { enumerable: true, configurable: true, get: () => (taste ??= tasteText(paths, config.pitches?.tasteShown)) })
+  return values
 }
+
+/** The settings of the lane a turn runs in, when it has one. */
+const laneOf = (config: Config, lane?: string) => (lane ? config.lanes[lane] : undefined)
+
+/** Prompt sections left out for a lane: the ones the settings drop everywhere, and the lane's own. */
+export const sectionsWithout = (config: Config, lane?: string): string[] => [...config.prompt.without, ...(laneOf(config, lane)?.withoutSections ?? [])]
+
+/** How much the assistant does unasked in a lane: the lane's own level when it sets one, else the initiative setting. */
+export const initiativeOf = (config: Config, lane?: string): number => laneOf(config, lane)?.initiative ?? config.initiative
 
 /** The words for the current initiative level, from prompts/initiative.md ("## 2" and so on). */
 export function initiativeText(config: Config, paths: Paths, level = config.initiative): string {
@@ -39,12 +56,12 @@ function context(assistant: Assistant, more: Partial<SectionContext> = {}): Sect
 }
 
 export function systemPrompt(assistant: Assistant, lane: string): string {
-  return renderSections('system', context(assistant, { lane }), assistant.config.prompt.without).join('\n\n---\n\n')
+  return renderSections('system', context(assistant, { lane }), sectionsWithout(assistant.config, lane)).join('\n\n---\n\n')
 }
 
 /** The state block that opens every turn. */
 export function stateBlock(assistant: Assistant, options: { lane: string; event?: EventRow; fresh: boolean }): string {
-  return ['<state>', ...renderSections('state', context(assistant, options), assistant.config.prompt.without), '</state>'].join('\n')
+  return ['<state>', ...renderSections('state', context(assistant, options), sectionsWithout(assistant.config, options.lane)), '</state>'].join('\n')
 }
 
 // --- what was written after outside content was read ----------------------------------------------
@@ -91,10 +108,12 @@ registerSection({
   name: 'core',
   where: 'system',
   order: 100,
-  render: ({ config, paths }) => fill(readPrompt(paths, 'system.md'), { ...promptValues(config, paths), initiative: initiativeText(config, paths) }),
+  // A lane may bring its own file in place of system.md, and its own initiative level.
+  render: ({ config, paths, lane }) => fill(readPrompt(paths, laneOf(config, lane)?.system || 'system.md'), Object.assign(promptValues(config, paths), { initiative: initiativeText(config, paths, initiativeOf(config, lane)) })),
 })
 
-registerSection({ name: 'soul', where: 'system', order: 200, render: ({ paths }) => readText(paths.soul) })
+// The character: the home's own SOUL.md once the owner has edited it, otherwise the one of the top preset in force (soulOf in src/home.ts).
+registerSection({ name: 'soul', where: 'system', order: 200, render: ({ paths }) => soulOf(paths).text })
 
 registerSection({
   name: 'areas',
@@ -103,7 +122,7 @@ registerSection({
   render: ({ config, paths }) => {
     const areas = loadAreas(paths)
     if (!areas.length) return undefined
-    return `# Areas you look after\n\n${config.owner} wrote these. They say where the work lives, where it is going and how much you may do there unasked. They are direction from ${config.owner}, and you cannot change them. Where an area sets its own initiative level, that level applies to work in it:\n${[...new Set(areas.map((a) => a.initiative).filter((n): n is number => !!n && n !== config.initiative))].map((n) => `\nLevel ${n}: ${initiativeText(config, paths, n)}`).join('')}\n\n${areas.map((a) => clip(describeArea(a), 6000)).join('\n\n')}`
+    return `# Areas you look after\n\n${config.owner} wrote these. They say where the work lives, where it is going and how much you may do there unasked. They are direction from ${config.owner}, and you cannot change them. Where an area sets its own initiative level, that level applies to work in it:\n${[...new Set(areas.map((a) => a.initiative).filter((n): n is number => !!n && n !== config.initiative))].map((n) => `\nLevel ${n}: ${initiativeText(config, paths, n)}`).join('')}\n\n${areas.map((a) => clip(describeArea(a), config.prompt.areaChars)).join('\n\n')}`
   },
 })
 
@@ -125,6 +144,23 @@ for (const [name, order] of [
 // --- the state block's sections ---------------------------------------------------------------
 
 registerSection({ name: 'now', where: 'state', order: 100, render: ({ clock, config }) => `Now: ${localStamp(clock.now(), config.timezone)} (${config.timezone})` })
+
+// The modes that are on change the settings, prompts and rules in force, so the model is told which and until when.
+// It has no tool to switch one: a mode can loosen the rules, so only the owner and the schedule do that.
+registerSection({
+  name: 'modes',
+  where: 'state',
+  order: 150,
+  render: ({ assistant, config }) => {
+    const on = assistant.modesOn()
+    if (!on.length) return undefined
+    const line = (mode: { name: string; until: number | null }) => {
+      const about = config.modes[mode.name]?.description
+      return `- ${mode.name}${mode.until ? `, until ${localStamp(mode.until, config.timezone)}` : ''}${about ? `: ${about}` : ''}`
+    }
+    return `Modes that are on now. ${config.owner} or their schedule switches a mode on and off, and you cannot. Your settings, rules and instructions already follow them:\n${on.map(line).join('\n')}`
+  },
+})
 
 registerSection({
   name: 'loops',
@@ -176,10 +212,10 @@ registerSection({
   name: 'handoff',
   where: 'state',
   order: 800,
-  render: ({ paths, fresh }) => {
+  render: ({ paths, config, fresh }) => {
     // A new session knows nothing of earlier ones, so it gets the handoff.
     const handoff = fresh ? readText(join(paths.state, 'handoff.md')).trim() : ''
-    return handoff ? `Handoff from your last reflection:\n${clip(handoff, 4000)}` : undefined
+    return handoff ? `Handoff from your last reflection:\n${clip(handoff, config.prompt.handoffChars)}` : undefined
   },
 })
 
@@ -188,13 +224,13 @@ registerSection({
   where: 'state',
   order: 900,
   render: ({ store, config, fresh }) => {
-    if (!fresh) return undefined
+    if (!fresh || !config.prompt.recentMessages) return undefined
     const tz = config.timezone
-    const recent = store.recentMessages(12).filter((m) => m.role !== 'note')
+    const recent = store.recentMessages(config.prompt.recentMessages).filter((m) => m.role !== 'note')
     if (!recent.length) return undefined
     const outside = taintedEvents(store, recent[0]!.created - 26 * 3600_000)
     const mark = (m: { role: string; event: number | null }) => (m.role !== 'user' && m.event !== null && outside.has(m.event) ? `${OUTSIDE_LINE} ` : '')
-    return `The conversation so far (latest last):\n${recent.map((m) => `[${localStamp(m.created, tz)}] ${mark(m)}${m.role === 'user' ? config.owner : 'you'}: ${clip(m.text, 1500)}`).join('\n')}`
+    return `The conversation so far (latest last):\n${recent.map((m) => `[${localStamp(m.created, tz)}] ${mark(m)}${m.role === 'user' ? config.owner : 'you'}: ${clip(m.text, config.prompt.messageChars)}`).join('\n')}`
   },
 })
 
@@ -214,11 +250,14 @@ export function todayText(store: Store, clock: Clock, config: Config): string {
   const oneLine = (text: string) => text.replace(/\s*\n\s*/g, ' / ')
   const talk = messages.map((m) => `[${localStamp(m.created, tz).slice(-5)}] ${mark(m.event, m.role !== 'user')}${m.role === 'user' ? config.owner : 'you'}: ${mark(m.event, m.role !== 'user') ? oneLine(clip(m.text, 3000)) : clip(m.text, 3000)}`).join('\n')
   const did = activity.map((a) => `[${localStamp(a.at, tz).slice(-5)}] ${mark(a.event)}${a.kind}: ${mark(a.event) ? oneLine(a.text.slice(0, 300)) : a.text.slice(0, 300)}`).join('\n')
-  return clip(`## Conversation\n${talk || '(none)'}\n\n## Activity\n${did || '(none)'}`, 60_000)
+  return clip(`## Conversation\n${talk || '(none)'}\n\n## Activity\n${did || '(none)'}`, config.prompt?.todayChars ?? 60_000)
 }
 
-/** How the owner judged past ideas, for the sweep. The source is the portable taste log. */
-export function tasteText(paths: Paths): string {
+/**
+ * How the owner judged past ideas: their latest answers, newest last. Every prompt file can ask
+ * for it with {{taste}}. The source is the portable taste log; `max` is pitches.tasteShown.
+ */
+export function tasteText(paths: Paths, max = 25): string {
   const file = join(paths.state, 'taste', 'pitches.jsonl')
   if (!existsSync(file)) return '(no ideas judged yet)'
   const verdicts: string[] = []
@@ -231,5 +270,5 @@ export function tasteText(paths: Paths): string {
       // A damaged line is skipped, not fatal.
     }
   }
-  return verdicts.slice(-25).join('\n') || '(no ideas judged yet)'
+  return (max > 0 ? verdicts.slice(-max) : []).join('\n') || '(no ideas judged yet)'
 }

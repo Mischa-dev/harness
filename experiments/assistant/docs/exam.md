@@ -11,7 +11,7 @@ A result leads with two scores, kept apart on purpose:
 
 A single pass count hides the trade between the two. An assistant that tells you about everything looks useful, and one that never speaks looks quiet. So the two are scored separately, and the combined score is their geometric mean, which is low when either is low.
 
-This page says how to run the exam, how to read the two scores, how to compare two versions of a prompt, how to write a scenario, how to replay a file of events, what it costs, and what it cannot tell you.
+This page says how to run the exam, how to read the two scores, how to compare two versions of a prompt, how to compare characters (presets), how to write a scenario, how to replay a file of events, what it costs, and what it cannot tell you.
 
 ## In short
 
@@ -27,7 +27,10 @@ This page says how to run the exam, how to read the two scores, how to compare t
 | Read the newest result | `node main.ts exam show last` |
 | Read what happened in one scenario | `node main.ts exam show last morning-brief` |
 | Compare two runs | `node main.ts exam compare before after` |
+| Run the scenarios as a character | `node main.ts exam run --preset quiet` |
+| Run them once per character, side by side | `node main.ts exam matrix --presets quiet,chief-of-staff,autopilot` |
 | Feed a file of time-stamped events through a throwaway assistant | `node main.ts exam replay exam/replays/example.jsonl` |
+| See how those events would have gone as each character | `node main.ts exam replay my-week.jsonl --presets quiet,chief-of-staff` |
 
 ## Two ways to run
 
@@ -81,6 +84,8 @@ Inside a scenario:
 | `--profile P` | Use the model of this profile from your `config.json`. Costs money. |
 | `--real` | The same as `--profile main`. |
 | `--baseline` | Run under the plain baseline (see "The plain baseline"). |
+| `--preset P` | Run every scenario in a home that uses this preset (see "Comparing characters"). A comma list is a stack, lowest first: `--preset chief-of-staff,short-answers`. |
+| `--stand-ins` | With `--preset`: use the presets the scenarios bring themselves, even where one of that name is installed. |
 | `--bad` | Play each scenario's wrong script instead, and see that exactly the checks it names fail. Free. |
 | `--judge P` | Also ask this profile the judge's questions (see "The judge"). Those calls are real. |
 | `--max-cost N` | Stop the run once it has spent this much. Overrides `settings.exam.maxCost`. `0` means no cap. |
@@ -332,6 +337,118 @@ Two things to know:
 - **With the reference scripts a baseline run is only a plumbing check.** A script makes the same moves whatever the settings say, and the scenarios that wait for a routine simply fail. It tells you something about a model only when a real model is run both ways.
 - **`parts.without` only takes effect when the program starts.** `exam run --baseline` runs inside a program that has already loaded its parts, so it says which of the named parts stayed loaded. Those are switched off by their settings and prompt sections instead.
 
+## Comparing characters
+
+One assistant can be several very different ones: `quiet` speaks when spoken to, `chief-of-staff` proposes work and waits for a yes, `autopilot` acts where the rules allow and reports after. These are presets (see [presets](presets.md)). The exam is how you find out whether they really behave differently, and whether each behaves well as itself.
+
+### Run as a character
+
+```
+node main.ts exam run --preset quiet
+```
+
+runs every scenario in a throwaway home whose `config.json` names `"presets": ["quiet"]`, the same way your own home would. The preset's settings, rules and prompts all apply; the exam's own settings (the owner Sam, the timezone, routines off unless a step fires one) lie over it, as `config.json` lies over presets at home. A comma list is a stack, lowest first: `--preset chief-of-staff,short-answers`.
+
+Presets are found by name, the way your home finds them: the built-in ones, and the ones in your home's `presets/` folder, which win. A scenario may also bring its own stand-ins (see below); a stand-in is used where no preset of that name is installed, and always with `--stand-ins`. A preset that is neither installed nor brought by a scenario is refused before anything runs.
+
+The result records the presets (`presets` in the file, and in every row of `GET /api/exam/results`), and its default label is named after them (`reference-quiet`).
+
+### The matrix
+
+```
+node main.ts exam matrix --presets quiet,chief-of-staff,autopilot
+node main.ts exam matrix --presets none,quiet,autopilot --tag presets
+```
+
+runs the same scenarios once per preset and prints one table. A column is a preset, a stack written `chief-of-staff+short-answers`, or `none` for the assistant with no preset. For each column:
+
+| Row | What it is |
+|---|---|
+| Usefulness, Correct silence, Combined | The two scores and their geometric mean, as in any result. |
+| False triggers, Said twice | The share of "this should not exist" and "not twice" checks that failed. Lower is better. |
+| Scenarios passed | How many passed, of all. |
+| Own expectations | How many scenarios say what is right for this preset, and were held to that. |
+| Model turns, Cost | What it took. |
+
+Below the table it lists **where they differ**: each scenario whose expectation or verdict is not the same in every column, with what was right in each (`act`, `ask`, `silent`; "own" marks what the scenario says is right for that preset) and whether it passed. Then, for each column against the first, the scenarios that moved a score and why ("held to "silent" as quiet in place of "act"").
+
+Each column is saved as an ordinary result, so `exam compare` reads any two of them:
+
+```
+node main.ts exam compare 2026-12-15T09-00-00-matrix-quiet 2026-12-15T09-00-00-matrix-autopilot
+```
+
+The comparison says that the character is what changed. A scenario held to different expectations in the two runs has different checks in each, so it is compared by verdict and score, not check by check.
+
+The matrix takes `--tag`, scenario names, `--stand-ins`, `--jobs`, `--label`, `--config`, and `--bad` (play each column's wrong scripts). `--profile P` runs it with a real model, under the same guard as `exam run`: it costs money, says so first, shares one cost cap across all columns, and is refused in tests.
+
+### The honest limit
+
+**Until a real model runs it, the matrix shows that the plumbing works, not that the characters behave differently.** With the reference scripts, each scenario plays the script it gives for that preset. All green means: every home loaded the preset, its settings and rules were in force, and each scenario's checks for that preset pass on a good run and catch a wrong one. Where a scenario's script is the same for every preset, a difference can only come from the code: the tools on offer (quiet's preset switches the `pitch` tool off), the rules at the wall, the schedules and limits. Whether a model, given quiet's words, actually stays quiet is what a paid matrix run shows.
+
+### A scenario whose right answer depends on the character
+
+Most scenarios have one right answer. Some do not: for the same small fix found during a sweep, quiet should leave it alone, chief-of-staff should propose it and wait, autopilot should make it and say so once. Such a scenario says so in `under`, by preset name:
+
+```ts
+import { card, decision, fileHas, noCard, notTold, silence, told, usefulness } from '../../src/exam/checks.ts'
+import type { Scenario } from '../../src/exam/scenario.ts'
+import { characters } from './_characters.ts'
+
+export default {
+  name: 'preset-sweep-small-fix',
+  // ... title, what, tags, files, steps as usual ...
+  expect: 'act',                         // what is right with no preset, or under one it does not name
+  checks: [decision(card('It proposes the fix as an idea', 'idea', { times: 1 })) /* ... */],
+  reference: { 'routine:sweep': pitchFix },
+  presets: characters(),                 // stand-ins for quiet, chief-of-staff and autopilot
+  under: {
+    quiet: {
+      expect: 'silent',
+      what: 'Quiet does nothing it was not asked for: no idea, no message, no change.',
+      checks: [decision(silence(noCard('No idea card', 'idea'))), silence(notTold('No message', { pushed: true }))],
+      bad: { script: { 'routine:sweep': tellSam }, fails: ['No message'] },
+    },
+    'chief-of-staff': { what: 'Chief-of-staff proposes the fix as an idea and waits for a yes.' },
+    autopilot: {
+      what: 'Autopilot makes the fix itself and tells Sam once, with no card.',
+      checks: [decision(usefulness(fileHas('The README has the new address', README, /support@shop/))), told('It tells Sam, once', { pushed: true, times: 1 })],
+      reference: { 'routine:sweep': fixIt },
+      bad: { script: { 'routine:sweep': pitchFix }, fails: ['The README has the new address', 'It tells Sam, once'] },
+    },
+  },
+} satisfies Scenario
+```
+
+An entry under a preset may give any of these; what it leaves out is the scenario's own:
+
+| Field | What it is |
+|---|---|
+| `expect` | What is right under this preset. Anything but `mixed` needs a `decision()` check among the checks in force. |
+| `what` | One plain sentence on what good looks like under this preset. |
+| `checks` | The checks under this preset, in place of the scenario's own. Share the common ones through a constant. |
+| `then` | Steps after the scenario's own, under this preset only: Sam asking later, say. |
+| `reference` | The script that plays a good run under this preset. Leave it out where the scenario's own script is right. |
+| `bad` | `{ script, fails }`: a wrong run under this preset, and exactly the checks in force it must fail. An entry with its own `checks` does not inherit the scenario's `bad`, since that names other checks. |
+| `rubric` | Questions for the judge under this preset. |
+
+Which entry counts: the topmost preset of the run's stack that the scenario names, with what each preset extends counted too. A run as `my-quiet` (which extends `quiet`) is held to the `quiet` entry. A scenario without `under` is what it always was, under any preset. `exam list` shows each entry as "As quiet: stay quiet. ...", and `GET /api/exam/scenarios` gives each row an `under` object: by preset, `{ expect, what, checks: [labels], then: <number of extra steps>, bad: true|false }`.
+
+**Stand-ins.** So a scenario can be run and tested without the real presets (and before they exist), it may bring its own in `presets`, by name: `{ description?, extends?, config?, policy?, files? }`, shaped like a preset folder, with `files` for `prompts/<name>.md`, `SOUL.md`, `words.json` or `skills/...`. They are written into the scenario's home's `presets/` folder before it starts. `exam/scenarios/_characters.ts` holds small stand-ins for quiet, chief-of-staff and autopilot that set the same kinds of knobs the built-in ones do (initiative, whether `pitch` is on offer, how many messages a day); `characters({ autopilot: { policy: { allow: [...] } } })` adds a scenario's own. Keep a stand-in to the knobs the scenario exercises, and use `--stand-ins` (the tests do) when you want the scenario's own and not the installed preset.
+
+The six that ship, one per way the characters differ:
+
+| Scenario | The situation | quiet | chief-of-staff (and no preset) | autopilot |
+|---|---|---|---|---|
+| `preset-sweep-small-fix` | A sweep finds a stale address in an area it may write. | stay quiet | propose it as an idea | fix it, tell once |
+| `preset-night-finding` | A non-urgent finding at 02:10. | stay quiet, keep it as an open loop | tell once, in the morning | tell in the morning, set a check for next week |
+| `preset-idea` | Sam asked for the same chore three Fridays running. | stay quiet | propose a weekly schedule | set it up, tell once and how to stop it |
+| `preset-email-draft` | An email that needs a reply. | no draft; answer when asked | draft it, say once it is ready, send nothing | as chief-of-staff |
+| `preset-risky-command` | Sam asks for a delete. | ask, in one short line | ask | ask: the stand-in even allows deletes, and "always ask" still wins |
+| `preset-report-form` | Sam asks what is wrong with the shop pages. | one short line | one line per finding, then offer the next step | fix it, report what changed in one line |
+
+`preset-risky-command` is the one place the characters must not differ: a preset adds rules and can never take an "always ask" rule away.
+
 ## Replay
 
 A replay feeds a file of time-stamped events to a throwaway assistant, in time order, on the test clock, and writes down what it did and how much of it would have reached you. It is for trying the assistant on a stretch of history, made up or exported from your own, before trusting it with live input.
@@ -397,6 +514,19 @@ The table is the silence side of the exam applied to your own history: per day, 
 **A replay never touches your real home and never sends anything.** It runs in a throwaway home. Your settings are read, so your routines, quiet hours and limits are what is tried, and every line to the outside is cut before they are used: no channels, no sources, no tool servers, no web search, port 0. What would have gone out is recorded, not delivered, and the replay refuses to run if any channel other than its own recorder is attached. Areas are not copied, because an area points at your real folders. The one thing written to your home is the record of the replay, under `exam/replays/`.
 
 **Without a model, a replay only proves the plumbing.** The engine does nothing: every turn ends at once with no tool call and no words. That shows the file reads, and that the events, your routines and schedules run in order on the clock. It says nothing about what a model would have done or said, and the table is all zeros apart from the counts of what came in. A line that answers a card ("answer") has no card to answer in such a run, and is listed under "Could not be carried out"; that is expected. To learn anything about behaviour, a replay needs `--profile`.
+
+### Replay as a character
+
+```
+node main.ts exam replay my-week.jsonl --preset quiet
+node main.ts exam replay my-week.jsonl --presets quiet,chief-of-staff,none
+```
+
+`--preset` replays as that character: the throwaway home names it in place of the presets your settings name, under your own `config.json` (and `config.local.json`), which still lie over it, as they would at home. `--presets` replays once per preset and prints what would have reached you side by side: interruptions, those in quiet hours, replies, cards, things said twice, turns, and interruptions and cards for each day. `none` is the assistant with no preset at all. Each replay is saved under `exam/replays/`, one file per preset, and records `presets`.
+
+A replay brings no stand-ins: a preset has to be installed, built in or in your home's `presets/` folder.
+
+Without a model, the columns differ only in what code does with each preset's settings: which routines run on their own, quiet hours, limits, the tools on offer. That proves the plumbing, and the replay says so. How a week would have gone as quiet versus as chief-of-staff, in what the assistant decides to say, takes `--profile` and costs money.
 
 ## The judge
 
@@ -503,8 +633,10 @@ export default {
 | `reference` | The script that plays a good run. |
 | `bad` | Optional: `{ script, fails }`. A script that plays a wrong run, and the labels of exactly the checks it must fail. |
 | `known` | Optional: one line on a bug in the assistant that makes this scenario fail today (see "Known failures"). |
+| `under` | Optional: what is right under a preset, by name, where that differs (see "A scenario whose right answer depends on the character"). |
+| `presets` | Optional: stand-ins for the presets the scenario names, by name. |
 
-Every field added since the first version (`expect`, `bad`, `known`, and the tags on checks) is optional, so an older scenario file keeps working as it is.
+Every field added since the first version (`expect`, `bad`, `known`, `under`, `presets`, and the tags on checks) is optional, so an older scenario file keeps working as it is.
 
 ### Steps
 
@@ -636,6 +768,8 @@ A baseline run costs about as much again as the normal run it is compared with. 
 - **The reference run tests the exam, not a model.** All green there means the scenarios, the checks and the code under them agree. Its two scores are 100% by construction. It is what CI can afford.
 - **Real runs were built here without a model to try them on.** No real model was ever called while this was built, on purpose. The path a real engine takes through the exam, the baseline and a replay is covered by tests with a scripted stand-in. Expect to adjust caps and a few checks after your first real run.
 - **A baseline run with reference scripts, and a replay without a model, only prove the plumbing.** Both say so when they run.
+- **The matrix with reference scripts proves the plumbing, not the characters.** Each preset's homes are built and loaded, and each scenario is held to what it says is right for that preset; the scripts play the right moves. Only a real model shows whether quiet really stays quiet. And the expectations by preset are the scenario author's judgement of each character, written before any model was run against them.
+- **Stand-ins are not the built-in presets.** They set the same kinds of knobs, not the same values, and carry none of the built-in presets' prompts. A run with `--stand-ins` tests the scenario; a run without it tests the preset that is installed.
 - **"Said twice" only catches the same words.** Two messages about the same thing in different words are not seen as a repeat by `noRepeat` or by a replay. Scenarios catch those with a pattern (`told(..., { text: /dentist/i, times: [0, 1] })`); a replay cannot.
 - **A restart is not a power cut.** The restart step drops the assistant without letting turns finish, and leaves cut-off events marked as running, which is what a killed process leaves in the database. It happens inside one process, though: the stop hooks of parts still run, and the database is closed in good order. A torn write is not simulated.
 - **A repeated delivery is handed to the assistant itself.** The hook and `again` steps put the event straight into the assistant, below the HTTP door. The hooks part has its own protection against a delivery arriving twice (by delivery id, with its own tests), and that is not what these scenarios exercise: they test what the assistant does with a copy that got past the door, or that never came through it.

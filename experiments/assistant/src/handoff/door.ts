@@ -16,18 +16,15 @@
 // answered here instead: the message is checked again against the peer's secret
 // (core.ts receive(), which trusts nothing the door did) and becomes a card for the owner.
 //
-// How the takeover works: the hooks part registers the route POST /hook/:name. This file is
-// loaded after it (the import below makes sure) and registers the same route again, which
-// replaces it; names that are not ours are handed to the route that was there before. If the
-// hooks part ever grows a way to register a handler for a hook name, use that here instead.
+// How the takeover works: the hooks part asks a handler registered with registerHookHandler
+// before it does anything else with an event that its door let in. This file registers one for
+// every name that starts with "handoff-". If this part is not loaded, the hooks part treats such
+// an event as an ordinary one, and the "match" rule below makes sure it is dropped, never a turn.
 //
-// To move the door: change hookFor() in names.ts (both sides use it) and the route below.
+// To move the door: change HOOK_PREFIX and hookFor() in names.ts (both sides use them).
 
-import '../parts/hooks.ts'
 import type { Config } from '../config.ts'
-import { hookOf } from '../parts/hooks.ts'
-import { findRoute, refuse, registerRoute, type RouteHandler } from '../registry.ts'
-import { readRaw } from '../server.ts'
+import { hookOf, registerHookHandler } from '../parts/hooks.ts'
 import { handoffSettings, meOf, receive } from './core.ts'
 import { HOOK_PREFIX, hookFor, sameName } from './names.ts'
 import { HEADERS } from './sign.ts'
@@ -36,8 +33,8 @@ import { HEADERS } from './sign.ts'
 const MAX_BYTES = 64_000
 
 /**
- * A rule no event can pass. If the takeover below is ever missing (this part switched off while
- * the hook stays in settings, or another extension replacing the route), the hooks part would
+ * A rule no event can pass. If the handler below is ever missing (this part switched off while
+ * the hook stays in settings, or another extension replacing it), the hooks part would
  * treat a signed handoff message as an ordinary event and wake the model with the other
  * person's words. With this rule it drops the message as filtered instead.
  */
@@ -62,19 +59,11 @@ export function doorProblems(config: Config): string[] {
   return found
 }
 
-/** Take over the hook route for names that start with "handoff-". Called once, by src/parts/handoff.ts. */
+/** Answer the hooks whose names start with "handoff-" here instead of waking the model. Called once, by src/parts/handoff.ts. */
 export function openDoor() {
-  const before = findRoute('POST', `/hook/${HOOK_PREFIX}probe`)?.route
-  const others: RouteHandler =
-    before?.handler ??
-    (() => {
-      throw refuse(404, 'Not found.')
-    })
-  registerRoute('POST', before?.pattern ?? '/hook/:name', async (ctx) => {
-    const name = /^\/hook\/([\w-]{1,64})$/.exec(ctx.url.pathname)?.[1] ?? ''
-    if (!name.startsWith(HOOK_PREFIX)) return others(ctx)
+  registerHookHandler(HOOK_PREFIX, async ({ assistant, name, headers, read, ctx }) => {
     // The exact bytes: the signature is over these, so they are read before anything parses them.
-    const answer = receive(ctx.assistant, name, await readRaw(ctx.req, MAX_BYTES), ctx.req.headers)
+    const answer = receive(assistant, name, await read(MAX_BYTES), headers)
     ctx.res.statusCode = answer.status
     return answer.body
   })

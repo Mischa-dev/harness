@@ -37,11 +37,21 @@ A send that fails is written to the activity list as one line with the channel's
       "chatId": "123456789",
       "chatIds": [],
       "maxFileMB": 20,
-      "typing": true
+      "typing": true,
+      "formatting": true,
+      "cardDetailChars": 1500,
+      "cardButtons": 12,
+      "buttonsInRow": 3,
+      "buttonDays": 30,
+      "tries": 3,
+      "maxWaitSeconds": 60,
+      "rememberHours": 24
     }
   }
 }
 ```
+
+Only `tokenEnv` and a chat are needed. The values shown for the rest are the defaults.
 
 | Key | What it does |
 |---|---|
@@ -50,6 +60,18 @@ A send that fails is written to the activity list as one line with the channel's
 | `chatIds` | More chats that may talk to it. An answer goes back to the chat the message came from. |
 | `maxFileMB` | The largest file it fetches from a message. Default 20, which is also where Telegram's own bot service stops. |
 | `typing` | `false` switches the "typing…" sign off. |
+| `formatting` | `false` sends answers as plain text, exactly as the model wrote them, instead of Telegram's bold, italic and code. |
+| `cardDetailChars` | How many characters of a card's longer text are shown: an approval's command or diff, a part card's draft. Default 1500. `0` shows none of it, so the longer text stays in the dashboard. At most 3500. |
+| `cardButtons` | The most buttons on a card from an add-on part. Default 12. Actions past that number are in the dashboard only. |
+| `buttonsInRow` | How many short buttons of such a card sit side by side. Default 3. `1` gives every button a row of its own. A label over 14 characters always gets its own row. |
+| `buttonDays` | How long a button on such a card works. Default 30 days. |
+| `tries` | How often a message that cannot be handled is tried before it is skipped. Default 3. `1` never tries again. |
+| `maxWaitSeconds` | The longest wait between two tries while Telegram cannot be reached. Default 60. |
+| `rememberHours` | How long a handled update is remembered, so one that Telegram sends again is not received twice. Default 24, which is as long as Telegram keeps an update. Under 24 a message can arrive twice after a long outage. |
+
+A number outside its range stops the channel from starting, and the activity list says which key is wrong.
+
+**The words it says.** Every sentence this channel says itself (a card's heading, each button, the answer after a press, "I could not read a message...") can be reworded in your home's `words.json`, or a preset's, under `telegram.<key>`: for example `{ "telegram.button-approve": "Yes", "telegram.approved": "OK, going ahead." }`. [words.md](words.md) says how to see every key with its wording. A button does the same thing whatever its label says.
 
 Setting it up: make a bot with @BotFather and put its token in the environment variable. Write the bot one message, then look up your chat id (for a private chat it is your own user id; @userinfobot tells you). Put it in `chatId`.
 
@@ -64,11 +86,11 @@ What it does:
 - **Formatting.** The model writes Markdown. It is sent as Telegram's HTML: bold, italic, strike, code, links, quotes; tables and code blocks in fixed-width type. Everything else is escaped. If Telegram refuses the formatting, the same text is sent again as plain text.
 - **Long messages** are cut at a blank line where there is one, else at a line break or the end of a sentence, into pieces under Telegram's limit of 4096 characters. A code block that is cut is closed and opened again in the next piece.
 - **Cards.** An approval card shows the command or the change itself, then buttons: Approve, No, and Always allow once that is on offer. A question card has its options as buttons, or says to reply to it. An idea card has Do it, Later, No, Less like this. A question or an idea written by a turn that had read outside content says so, as an approval does. Cards are sent as plain text, so a command arrives exactly as it will run.
-- **Cards from add-on parts.** A part's card shows its title, its text, and the start of its longer text (the first 1500 characters: a draft, the exact words that would be shared), with one button for each thing you can do. Telegram gives a button only 64 bytes to say what it is, so each button carries a short random token, and what the token stands for (which part, which card, which action) is kept in the assistant's state for 30 days. A press goes to the part exactly as a click in the dashboard does, after the same check that it came from one of your chats.
+- **Cards from add-on parts.** A part's card shows its title, its text, and the start of its longer text (the first 1500 characters, or `cardDetailChars`: a draft, the exact words that would be shared), with one button for each thing you can do (12 at most, or `cardButtons`). Telegram gives a button only 64 bytes to say what it is, so each button carries a short random token, and what the token stands for (which part, which card, which action) is kept in the assistant's state for 30 days (`buttonDays`). A press goes to the part exactly as a click in the dashboard does, after the same check that it came from one of your chats.
 - **What a press answers.** One short sentence that says what happened and what happens next, shown as a pop-up and written under the card, which then loses its buttons: "Approved. It goes ahead now.", "Declined. It will not be done.", "Accepted. Work on it starts in the background, and you hear when it is done.", "Set aside for later. Nothing is started.", "Answered: Tea. The work that was waiting on it carries on." A part's card answers in the part's own words. A press on a card that is no longer open changes nothing and says so: "Nothing changed: this card was already answered (approved)."
-- **Staying connected.** It asks Telegram for news with long polling. After a failure it waits 1 second, then 2, 4, and so on up to a minute, and honours the wait Telegram asks for when it says "too many requests". The activity list gets one line when the connection breaks and one when it is back.
-- **Nothing lost, nothing twice.** Its place in Telegram's list of updates moves only after an update has been handed to the assistant. If the program stops in the middle of a message (while a file is still coming in, say), Telegram sends that message again after the restart. So that a message is never received twice the other way round, the updates it has handled are remembered for a day, which is as long as Telegram keeps one.
-- **A message that cannot be handled** (the file server is busy, Telegram answers with an error) is tried three times, with a wait of one and then two seconds, and the messages behind it keep their order. On the third try a file that still cannot be fetched is left out and the message goes on without it, with a line saying what is missing. If the message cannot be handled at all, it is skipped, the activity list says why, and you are told in the chat to send it again.
+- **Staying connected.** It asks Telegram for news with long polling. After a failure it waits 1 second, then 2, 4, and so on up to a minute (`maxWaitSeconds`), and honours the wait Telegram asks for when it says "too many requests". The activity list gets one line when the connection breaks and one when it is back.
+- **Nothing lost, nothing twice.** Its place in Telegram's list of updates moves only after an update has been handed to the assistant. If the program stops in the middle of a message (while a file is still coming in, say), Telegram sends that message again after the restart. So that a message is never received twice the other way round, the updates it has handled are remembered for a day (`rememberHours`), which is as long as Telegram keeps one.
+- **A message that cannot be handled** (the file server is busy, Telegram answers with an error) is tried three times (`tries`), with a wait of one and then two seconds, and the messages behind it keep their order. On the last try a file that still cannot be fetched is left out and the message goes on without it, with a line saying what is missing. If the message cannot be handled at all, it is skipped, the activity list says why, and you are told in the chat to send it again.
 
 The bot token is part of every address the Bot API uses. No log line, error or activity entry from this channel repeats an address, and the token is taken out of any text Telegram sends back.
 
@@ -85,9 +107,13 @@ Push notifications to your phone through [ntfy](https://ntfy.sh), the public ser
       "topicEnv": "NTFY_TOPIC",
       "tokenEnv": "NTFY_TOKEN",
       "priority": { "message": 3, "urgent": 5, "error": 3, "approval": 4, "question": 4, "idea": 2, "card": 3 },
+      "tags": { "urgent": "rotating_light", "error": "warning", "approval": "lock", "question": "question", "idea": "bulb" },
+      "maxChars": 3500,
       "dashboardUrl": "https://assistant.example.net/",
       "cards": true,
-      "messages": true
+      "messages": true,
+      "only": ["message", "urgent", "error", "approval", "question", "idea", "card"],
+      "cardDetail": false
     }
   }
 }
@@ -100,9 +126,15 @@ Push notifications to your phone through [ntfy](https://ntfy.sh), the public ser
 | `topicEnv` | Or the environment variable that holds the topic. On the public server anyone who knows the topic can read it, so treat it as a password: make it long and random and prefer this key. |
 | `tokenEnv` | The environment variable that holds an ntfy access token, for a protected topic. Optional. |
 | `priority` | ntfy priorities, 1 (lowest) to 5 (highest), for each kind of thing. Name only the ones you change. The values shown are the defaults. |
+| `tags` | The small sign ntfy shows beside each kind of thing, by ntfy's tag names. Name only the ones you change; `""` shows none. The values shown are the defaults. |
+| `maxChars` | The longest notification text, in characters. Default 3500, which is also the most: ntfy turns anything much longer into an attached file. |
 | `dashboardUrl` | The address you open the dashboard at from your phone. Tapping a notification opens it, and a card gets an "Open the dashboard" button. It must not contain the key. |
 | `cards` | `false` sends no cards. |
 | `messages` | `false` sends no messages, cards only. |
+| `only` | A list of the kinds of thing this channel sends: `message`, `urgent`, `error`, `approval`, `question`, `idea`, `card`. Leave it out for all of them. `["urgent", "approval"]` makes a channel that speaks up only for those two. |
+| `cardDetail` | How much of a card's longer text this channel is given. See below. Default: none of it (a webhook: an approval's whole). |
+
+`cards`, `messages`, `only`, `cardDetail` and `dashboardUrl` work the same on every kind below.
 
 About `urgent`: the assistant does not tell a channel how urgent a message is. But a notification that arrives during quiet hours can only be an urgent one, since everything else is held, so that case gets the `urgent` priority. An urgent message sent in the daytime is a `message` like any other.
 
@@ -114,9 +146,22 @@ About `urgent`: the assistant does not tell a channel how urgent a message is. B
 
 - An approval: its one-line summary (for a command, the command itself) and why it needs a yes. Not its longer text, such as a diff.
 - A question: the question and its options. An idea: its title and why.
-- A card from an add-on part: its title and its text, and nothing else. Its longer text (a draft, the exact words that would be shared with someone) is never sent on these channels.
+- A card from an add-on part: its title and its text, and nothing else. Its longer text (a draft, the exact words that would be shared with someone) is not sent on these channels.
 
 Each ends with "Answer in the dashboard.", or "It is in the dashboard." for a card with nothing to press.
+
+**`cardDetail`: letting the longer text out.** The longer text is an approval's full command or diff, and a part card's draft or the exact words that would be shared. Whether a channel gets it is yours to say, per channel:
+
+| Value | What the channel gets |
+|---|---|
+| `false` | None of it. The default on ntfy, Discord, Slack and desktop. |
+| `true` | All of it. |
+| a number, such as `500` | Its first 500 characters, cut where a line or sentence ends. |
+| `{ "approval": true, "part": false }` | One of the above for approvals and one for cards from add-on parts. This is the default on a webhook. Name only the one you change. |
+
+On ntfy, Discord, Slack and desktop the longer text is put into the words, before the last line. On a webhook it is in the `card` object as `detail`. Turn it on only for a service you trust with a diff of your files or a draft of your mail: a diff or a draft says far more than a summary does.
+
+**The words these channels add** ("Answer in the dashboard.", "Nyx needs your yes", "Open the dashboard", the line that says a text was cut) can be reworded in your home's `words.json` under `channels.<key>`, for example `{ "channels.answer": "Open the dashboard to answer." }`. [words.md](words.md) says how to see every key.
 
 Text over ntfy's size limit is cut at a sentence or paragraph and ends with "…". The whole text is in the dashboard.
 
@@ -145,7 +190,9 @@ One HTTP POST with a JSON body to an address of yours: a home automation hub, a 
 | `secretEnv` | The environment variable that holds a signing secret. When set, every request is signed. Optional. |
 | `signatureHeader` | The header the signature goes in. Default `x-assistant-signature`. |
 | `headers` | Extra headers. A value may name an environment variable as `${NAME}`. |
-| `cards`, `messages`, `dashboardUrl` | As for ntfy. |
+| `maxChars` | The longest `text` in the body, in characters. Default 20000. |
+| `cardDetail` | How much of a card's longer text is in the `card` object. Default `{ "approval": true, "part": false }`: an approval arrives whole, a part's card without its longer text. `false` keeps both back. |
+| `cards`, `messages`, `only`, `dashboardUrl` | As for ntfy. |
 
 The body:
 
@@ -163,9 +210,9 @@ The body:
 
 `kind` is `message`, `urgent`, `error`, `approval`, `question`, `idea` or `card`. For the last four there is a `card` object in place of `message`. `link` is there when `dashboardUrl` is set.
 
-For an approval, a question or an idea, `card` holds everything the dashboard shows on the card, which for an approval includes `detail`: the command's full text or the diff. The address is your own, so think about where it leads before you point it at someone else's service, or set `"cards": false`.
+For an approval, a question or an idea, `card` holds everything the dashboard shows on the card, which for an approval includes `detail`: the command's full text or the diff. The address is your own, so think about where it leads before you point it at someone else's service. `"cardDetail": false` sends the approval with an empty `detail`, a number sends that many characters of it, and `"cards": false` sends no cards at all.
 
-For a card from an add-on part (`kind` is `card`), `card` holds `{ type: "part", part, id, title, text, created }` and never the card's longer text or its buttons.
+For a card from an add-on part (`kind` is `card`), `card` holds `{ type: "part", part, id, title, text, created }`: not the card's longer text, and never its buttons. With `"cardDetail": { "part": true }` (or a number) the object also has `detail`.
 
 The signature is `sha256=` followed by the HMAC-SHA256 of the exact body bytes, in hex, keyed with the secret. To check it on the receiving side:
 
@@ -191,9 +238,10 @@ Posts to a Discord channel through a webhook address (Channel settings, Integrat
 |---|---|
 | `urlEnv` | The environment variable that holds the webhook address. Needed. The address is the password, so it is never written in the settings. |
 | `username` | The name the posts appear under. Default: the webhook's own name. |
-| `cards`, `messages`, `dashboardUrl` | As for ntfy. |
+| `maxPosts` | The most posts one long text becomes. Default 5, at most 20. |
+| `cards`, `messages`, `only`, `cardDetail`, `dashboardUrl` | As for ntfy. |
 
-Discord reads the model's Markdown as it is. A post holds at most 2000 characters, so a long text is sent as up to five posts, cut at paragraphs; past that the last post says the rest is in the dashboard. Nothing the text says can ping anyone: mentions such as `@everyone` are switched off for every post.
+Discord reads the model's Markdown as it is. A post holds at most 2000 characters, so a long text is sent as up to five posts (`maxPosts`), cut at paragraphs; past that the last post says the rest is in the dashboard. Nothing the text says can ping anyone: mentions such as `@everyone` are switched off for every post.
 
 ## slack
 
@@ -206,21 +254,28 @@ Posts to a Slack channel through an incoming-webhook address (make a Slack app, 
 | Key | What it does |
 |---|---|
 | `urlEnv` | The environment variable that holds the webhook address. Needed. |
-| `cards`, `messages`, `dashboardUrl` | As for ntfy. |
+| `maxPosts` | The most posts one long text becomes. Default 5, at most 20. |
+| `cards`, `messages`, `only`, `cardDetail`, `dashboardUrl` | As for ntfy. |
 
-The model's Markdown is rewritten the way Slack writes it (`*bold*`, `_italic_`, `~strike~`, `<address|text>`), and Slack's special characters are escaped, so text cannot produce `<!channel>`. A long text is sent as up to five posts.
+The model's Markdown is rewritten the way Slack writes it (`*bold*`, `_italic_`, `~strike~`, `<address|text>`), and Slack's special characters are escaped, so text cannot produce `<!channel>`. A long text is sent as up to five posts (`maxPosts`).
 
 ## desktop
 
 A notification on the desktop of the machine the assistant runs on.
 
 ```json
-{ "channels": { "desk": { "kind": "desktop" } } }
+{ "channels": { "desk": { "kind": "desktop", "maxChars": 400, "urgency": { "urgent": "critical", "idea": "low" } } } }
 ```
 
-It has no settings of its own beyond `cards` and `messages`. On Linux it runs `notify-send` (part of `libnotify`; a notification service must be running in your session). On macOS it runs `osascript`. On anything else, or when the program is not installed, the channel stays quiet and says so once in the activity list.
+| Key | What it does |
+|---|---|
+| `maxChars` | The longest text of a notification. Default 400, from 200 to 5000. |
+| `urgency` | How pressing each kind of thing is shown on Linux: `low`, `normal` or `critical` for `message`, `urgent`, `error`, `approval`, `question`, `idea`, `card`. Name only the ones you change. Default: `urgent` is `critical`, `idea` is `low`, the rest `normal`. macOS has no such steps. |
+| `cards`, `messages`, `only`, `cardDetail` | As for ntfy. |
 
-The title and text are handed to the program as arguments, never built into a command or a script, so nothing in a message can run. The text is cut to about 400 characters.
+On Linux it runs `notify-send` (part of `libnotify`; a notification service must be running in your session). On macOS it runs `osascript`. On anything else, or when the program is not installed, the channel stays quiet and says so once in the activity list.
+
+The title and text are handed to the program as arguments, never built into a command or a script, so nothing in a message can run. The text is cut to about 400 characters (`maxChars`).
 
 If the assistant runs as a background service, it may have no desktop session to notify. Then `notify-send` fails each time and the activity list says so; use ntfy instead.
 
@@ -278,7 +333,7 @@ What to keep to:
 - **Take secrets from the environment**, by a variable the settings name.
 - **A channel that takes messages in** calls `await assistant.take(text, name, files)` for a message from you, so that parts which read incoming messages go first (a voice note becomes text). For cards it calls `assistant.decide`, `assistant.answer` and `assistant.judge`, and `assistant.act(part, id, action)` for a button on a part's card. It must check who is writing before any of those. `src/telegram.ts` is the example.
 
-Inside this repository there is a shortcut for send-only kinds. `outlet(name, settings, send)` in `src/parts/channels.ts` handles `cards`, `messages`, `dashboardUrl`, the wording of cards and the choice of what goes out; you write only `send(notice)`, which gets `{ kind, title, text, link, at, message?, card? }`. `title` and `text` are the words meant to go out. `card` is the whole card, longer text included, so do not pass it on to a service that is not the owner's. The five kinds above are each that and little more. A new one is a file in `src/parts/` that imports `outlet` and calls `registerChannelKind`.
+Inside this repository there is a shortcut for send-only kinds. `outlet(name, settings, send)` in `src/parts/channels.ts` handles `cards`, `messages`, `only`, `cardDetail`, `dashboardUrl`, the wording of cards and the choice of what goes out; you write only `send(notice)`, which gets `{ kind, title, text, link, at, message?, card?, detail? }`. `title` and `text` are the words meant to go out. `card` is the card with as much of its longer text as the channel's `cardDetail` allows (none unless the owner set it), and `detail` is that part by itself. A fifth argument, `{ detail: { approval, part }, detailInText }`, sets what your kind gets when the settings do not say, and whether the longer text is put into `text` for you. The five kinds above are each that and little more. A new one is a file in `src/parts/` that imports `outlet` and calls `registerChannelKind`.
 
 ## Limits, stated plainly
 
@@ -288,6 +343,6 @@ Inside this repository there is a shortcut for send-only kinds. `outlet(name, se
 - **Telegram albums** (several photos sent at once) arrive as separate messages, one per photo.
 - **No retry queue for what goes out.** A send that fails is reported and not tried again, apart from one wait when Telegram says "too many requests". What comes in from Telegram is tried three times, as described above.
 - **Between handing a message over and noting it as handled** there is a very short moment. A crash exactly then would make Telegram send the message once more and the assistant receive it twice. Everywhere else a message arrives exactly once.
-- **Buttons on a part's card work for 30 days.** After that a press says the card is no longer open here, and the dashboard still shows it.
+- **Buttons on a part's card work for 30 days** (`buttonDays`). After that a press says the card is no longer open here, and the dashboard still shows it.
 - **Voice notes are only understood when a transcriber is set up.** See [voice.md](voice.md).
 - **Telegram's webhook mode is not used**, only long polling, so the assistant needs no public address.

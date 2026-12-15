@@ -3,6 +3,10 @@
 // (--yes) from a script or a test. On a home that exists it shows what is set now and
 // changes only what is answered.
 //
+// The first question after the folder is what kind of assistant this is for: the presets that
+// are installed (src/layers.ts), each a whole character or a small piece to stack on one. What
+// is chosen there decides the values the later questions show in their brackets.
+//
 // To ask about one more setting: add a flag and a question in runSetup, and push the answer
 // onto `wanted` with the setting's path. The saving, the check and the summary need no change.
 
@@ -10,15 +14,16 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadConfig, loadPolicy, type Config } from '../config.ts'
+import { layered, loadConfig, loadPolicy, type Config } from '../config.ts'
 import { initHome, resolvePaths, writeSchemas, type Paths } from '../home.ts'
 import { engineNames } from '../registry.ts'
-import { flag, noStrayOptions, numberOption, option } from './args.ts'
+import { flag, listOption, noStrayOptions, numberOption, option } from './args.ts'
 import { signInHelp } from './doctor.ts'
 import { envFile } from './envfile.ts'
 import { ask, fail, io, misuse, next, out, paint, table } from './io.ts'
 import { askEngine, modelState, providerOf, type EngineModels } from './models.ts'
-import { changeConfig, fullDefaults, getAt, inForce, same, setAt, showPath, unsetAt } from './settings.ts'
+import { changeLines, installed, presetNames, presetProblems } from './presets.ts'
+import { changeConfig, fullDefaults, getAt, inForce, inForceWith, presetLayers, readObject, same, setAt, showPath, unsetAt } from './settings.ts'
 
 export type SetupDeps = {
   /** What an engine can use right now, and every model it knows of (src/cli/models.ts). */
@@ -60,6 +65,7 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
     name: option(args, 'name'),
     owner: option(args, 'owner'),
     timezone: option(args, 'timezone'),
+    presets: listOption(args, 'preset'),
     engine: option(args, 'engine'),
     model: option(args, 'model'),
     backgroundModel: option(args, 'background-model'),
@@ -109,9 +115,47 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
   const fresh = !existsSync(paths.config)
   const defaults = fullDefaults()
   // On a home that exists, a settings file that does not pass its check stops here with the problems.
-  const before: Config = fresh ? defaults : inForce(paths)
+  let before: Config = fresh ? defaults : inForce(paths)
+  const fileNow = fresh ? undefined : readObject(paths.config)
   out(fresh ? `Setting up a new assistant in ${paths.root}.` : `Changing the assistant in ${paths.root}. It keeps what you do not answer.`)
   if (!yes) out(`Press Enter to keep the value in [brackets].\n`)
+
+  // --- what kind of assistant ---------------------------------------------------------------------
+  // A preset is a whole character (or a small piece to stack on one). It comes first because it
+  // decides what every later question shows as the value to keep.
+  /** The presets to build on, when that was answered. undefined keeps the ones the home has. */
+  let presets: string[] | undefined
+  if (given.presets) {
+    presets = presetNames(given.presets)
+    const found = presetProblems(paths, presets, fileNow)
+    if (found.length) misuse(`Nothing was changed.\n${found.join('\n')}`)
+  } else {
+    // A preset whose own file is broken is not offered. "doctor" says what is wrong with it.
+    const choices = installed(paths.root).filter((p) => !p.problems.length)
+    if (!yes && choices.length) {
+      out(`What kind of assistant do you want? Each of these is a preset: settings, rules, words and a character in one.\n${table([['   0', 'the plain one', 'No preset: the defaults, and what you answer below.'], ...choices.map((p, i) => [`  ${String(i + 1).padStart(2)}`, p.name, p.description || ''])])}`)
+      out('Several can be stacked, with commas: each lies over the one before, and what you set yourself lies over all of them.')
+      for (;;) {
+        const answer = await question('Which (numbers or names)', before.presets.join(', ') || 'the plain one')
+        if (answer === undefined) break
+        const names = presetNames(answer.split(/[\s,]+/).filter(Boolean).map((word) => (/^\d+$/.test(word) ? (word === '0' ? 'none' : (choices[+word - 1]?.name ?? word)) : word)))
+        const found = presetProblems(paths, names, fileNow)
+        if (!found.length) {
+          presets = names
+          break
+        }
+        // With piped answers the next line belongs to the next question, so a bad one stops the setup.
+        if (!io().interactive) fail(`Nothing was changed.\n${found.join('\n')}`)
+        out(found.join('\n'))
+      }
+    }
+  }
+  if (presets) {
+    out(presets.length ? `Built from ${presets.join(', then ')}:\n${changeLines(paths.root, presets).join('\n')}` : 'The plain one: no preset.')
+    if (!yes) out()
+    // From here on "what is set now" means: with these presets under the home's own settings.
+    if (!same(presets, before.presets)) before = inForceWith(paths, { ...(fileNow ?? {}), presets })
+  }
 
   /** What was answered: a setting's path, its new value, and what to call it in the summary. */
   const wanted: { parts: string[]; value: unknown }[] = []
@@ -247,14 +291,25 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
 
   // --- save ---------------------------------------------------------------------------------------
   if (fresh) initHome(paths)
-  const now = inForce(paths)
   const changed: string[] = []
   const found = changeConfig(paths, (file) => {
+    let now = inForce(paths)
+    // The presets go in first: an answer is compared with what is in force under the new ones,
+    // so "--preset autopilot --initiative 2" keeps the 2 even though 2 is the plain default.
+    if (presets && !same(presets, now.presets)) {
+      changed.push('presets')
+      if (presets.length) file.presets = presets
+      else delete file.presets
+      now = inForceWith(paths, file)
+    }
+    // What the settings are when config.json says nothing about a value: the defaults under the presets.
+    let unsaid = defaults
+    for (const preset of presetLayers(paths, now.presets)) unsaid = layered(unsaid, preset.config)
     for (const { parts, value } of wanted) {
       if (same(getAt(now, parts), value)) continue
       changed.push(showPath(parts))
-      // A value that is the default again is taken out of the file, so the file names only what differs.
-      if (same(getAt(defaults, parts), value) && unsetAt(file, parts)) continue
+      // A value the file need not say is taken out of it, so the file names only what differs.
+      if (same(getAt(unsaid, parts), value) && unsetAt(file, parts)) continue
       setAt(file, parts, value)
     }
   })
@@ -262,6 +317,7 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
   writeSchemas(paths)
   const after = inForce(paths)
   loadPolicy(paths)
+  if (presets && !same(after.presets, presets)) notes.push(`The presets in force are still ${after.presets.join(', ') || 'none'}: config.local.json or ASSISTANT_CONFIG names them over config.json.`)
   for (const { parts, value } of wanted) if (!same(getAt(after, parts), value)) notes.push(`${showPath(parts)} is still ${JSON.stringify(getAt(after, parts))}: config.local.json or ASSISTANT_CONFIG sets it over config.json.`)
 
   // --- can the models that were named be used? ----------------------------------------------------
@@ -302,7 +358,7 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
       '',
       'Also useful:',
       table([
-        [`  ${next(paths, 'doctor')}`, 'check the models, keys, channels and extensions'],
+        [`  ${next(paths, 'doctor')}`, 'check the models, keys, channels, presets and extensions'],
         [`  ${next(paths, 'service install')}`, 'keep it running in the background'],
         [`  ${next(paths, 'chat')}`, 'talk to it from this terminal'],
       ]),

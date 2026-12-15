@@ -17,6 +17,7 @@
 import { Type } from 'typebox'
 import type { Config } from '../config.ts'
 import { registerCommand, registerResultFilter, registerSettings, settingsOf } from '../registry.ts'
+import { registerWords, say } from '../words.ts'
 
 type Custom = { kind: string; regex: string }
 type Settings = { enabled: boolean; values: boolean; without: string[]; patterns: Custom[] }
@@ -179,21 +180,35 @@ registerResultFilter((_tool, text, { config }) => {
   }
 })
 
+// What "/redact" says. A words.json changes any of it. The replacement in a result ("[removed: ...]") is read by the model and stays as the code writes it.
+registerWords('redact', {
+  off: 'Redaction is off: tool results reach the model as they are. Set settings.redact.enabled to true to switch it on.',
+  on: 'Redaction is on. Removed from every tool result:',
+  shapes: '- text shaped like: {{kinds}}',
+  'own-one': '- 1 pattern of your own',
+  'own-many': '- {{count}} patterns of your own',
+  values: '- the values of the environment variables your settings name: {{names}}',
+  'values-none': 'none are set right now',
+  'values-off': '- values of environment variables named in settings: off',
+  problem: 'Problem: {{problem}}',
+})
+
 registerCommand({
   name: 'redact',
   description: 'Show what is removed from tool results before the model sees them.',
   run: (assistant) => {
     const made = compile(assistant.config)
     const settings = settingsOf<Settings>(assistant.config, 'redact')
-    if (!made.enabled) return 'Redaction is off: tool results reach the model as they are. Set settings.redact.enabled to true to switch it on.'
+    const word = (short: string, values?: Record<string, string | number>) => say(assistant.paths, `redact.${short}`, values)
+    if (!made.enabled) return word('off')
     const own = (settings.patterns ?? []).length
     return [
-      'Redaction is on. Removed from every tool result:',
-      `- text shaped like: ${ruleKinds().filter((k) => !(settings.without ?? []).includes(k)).join(', ')}`,
-      own ? `- ${own} pattern${own === 1 ? '' : 's'} of your own` : '',
+      word('on'),
+      word('shapes', { kinds: ruleKinds().filter((k) => !(settings.without ?? []).includes(k)).join(', ') }),
+      own ? (own === 1 ? word('own-one') : word('own-many', { count: own })) : '',
       // The names are settings, not secrets. The values are never shown.
-      settings.values ? `- the values of the environment variables your settings name: ${made.values.map((v) => v.name).join(', ') || 'none are set right now'}` : '- values of environment variables named in settings: off',
-      ...made.problems.map((p) => `Problem: ${p}`),
+      settings.values ? word('values', { names: made.values.map((v) => v.name).join(', ') || word('values-none') }) : word('values-off'),
+      ...made.problems.map((problem) => word('problem', { problem })),
     ]
       .filter(Boolean)
       .join('\n')

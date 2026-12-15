@@ -21,7 +21,8 @@
 //
 // To change what is kept: tracked() and kept(). To change when snapshots happen: the hooks at
 // the bottom. To change the words of a snapshot's message: turnWhy(). The numbers are settings
-// (config.settings.history, described in docs/memory.md). To switch the whole part off, set
+// (config.settings.history, described in docs/memory.md). What "/history" and "/undo" say is
+// registered under "history." below, for a words.json. To switch the whole part off, set
 // memory.history to false, or name "versions" in config.parts.without.
 
 import { execFile } from 'node:child_process'
@@ -36,12 +37,13 @@ import type { Config } from '../config.ts'
 import type { Paths } from '../home.ts'
 import { refuse, registerCommand, registerHook, registerRoute, registerSettings, settingsOf } from '../registry.ts'
 import type { EventRow } from '../store.ts'
+import { registerWords, say as sayWord } from '../words.ts'
 
 // --- settings -----------------------------------------------------------------------------------
 
-export type HistorySettings = { everySeconds: number; maxFileKb: number; git: string }
+export type HistorySettings = { everySeconds: number; maxFileKb: number; git: string; listed: number }
 
-const DEFAULTS: HistorySettings = { everySeconds: 60, maxFileKb: 2048, git: 'git' }
+const DEFAULTS: HistorySettings = { everySeconds: 60, maxFileKb: 2048, git: 'git', listed: 10 }
 
 registerSettings('history', {
   description: 'How the history of the memory files is kept. Whether it is kept at all is memory.history.',
@@ -51,12 +53,30 @@ registerSettings('history', {
       everySeconds: Type.Integer({ minimum: 5, maximum: 86_400, description: 'How often to look for changes nobody\'s turn made, such as your own edits.' }),
       maxFileKb: Type.Integer({ minimum: 1, maximum: 1_000_000, description: 'A file larger than this is left out of the history.' }),
       git: Type.String({ minLength: 1, description: 'The git program to run: a name found on the PATH, or a full path.' }),
+      listed: Type.Integer({ minimum: 1, maximum: 50, description: 'How many changes "/history" shows when it is not given a number.' }),
     },
     { additionalProperties: false },
   ) as unknown as Record<string, unknown>,
 })
 
 const settings = (config: Config) => settingsOf<HistorySettings>(config, 'history')
+
+// What "/history", "/undo" and the history routes say to the owner. A words.json changes any of it.
+registerWords('history', {
+  off: 'History is switched off (memory.history is false).',
+  'no-git': 'The git program ("{{program}}") could not be run. Install git and restart the assistant.',
+  empty: 'No changes recorded yet.',
+  'nothing-to-undo': 'There is no snapshot made by the assistant to undo.',
+  'first-snapshot': 'That is the very first snapshot. There is nothing before it to go back to.',
+  'put-back': 'Put back: {{files}}.',
+  removed: 'Removed (new in that snapshot): {{files}}.',
+  'left-alone-one': 'Left alone, because it has changed again since: {{files}}.',
+  'left-alone-many': 'Left alone, because they have changed again since: {{files}}.',
+  undid: { text: 'Undid {{id}} ({{message}}). {{what}}', note: '{{what}} is one or more of the sentences above, about the files.' },
+  'all-changed': 'Nothing was changed. Every file of {{id}} ({{message}}) has changed again since. Restore single files instead.',
+  more: { text: 'and {{count}} more', note: 'After the first six files of one change in "/history".' },
+})
+const word = (assistant: Assistant, short: string, values?: Record<string, string | number>) => sayWord(assistant.paths, `history.${short}`, values)
 
 // --- what is kept -------------------------------------------------------------------------------
 
@@ -316,11 +336,11 @@ function later(assistant: Assistant, work: () => Promise<unknown>) {
 /** Why there is no history right now, or undefined when there is. */
 export async function unavailable(assistant: Assistant): Promise<string | undefined> {
   const { config } = assistant
-  if (!config.memory.history) return 'History is switched off (memory.history is false).'
+  if (!config.memory.history) return word(assistant, 'off')
   const program = settings(config).git
   if (!(await gitWorks(program))) {
     say(assistant, 'history', `History is off: the git program ("${program}") could not be run. Install git and restart, or set memory.history to false.`)
-    return `The git program ("${program}") could not be run. Install git and restart the assistant.`
+    return word(assistant, 'no-git', { program })
   }
   return undefined
 }
@@ -586,9 +606,9 @@ export async function undo(assistant: Assistant): Promise<Undone> {
     const log = await readEntries(assistant, { limit: 300 })
     const already = new Set(log.map((e) => e.undoes).filter(Boolean))
     const target = log.find((e) => e.by === 'assistant' && !already.has(e.id))
-    if (!target) return nothing('There is no snapshot made by the assistant to undo.')
+    if (!target) return nothing(word(assistant, 'nothing-to-undo'))
     const parent = await git(assistant, ['rev-parse', '--verify', '--quiet', `${target.id}^`], { ok: [0, 1, 128] })
-    if (parent.code !== 0) return nothing('That is the very first snapshot. There is nothing before it to go back to.')
+    if (parent.code !== 0) return nothing(word(assistant, 'first-snapshot'))
     const before = parent.out.toString('utf8').trim()
     const blob = async (rev: string, path: string) => {
       const found = await git(assistant, ['rev-parse', '--verify', '--quiet', `${rev}:${path}`], { ok: [0, 1, 128] })
@@ -613,11 +633,12 @@ export async function undo(assistant: Assistant): Promise<Undone> {
     }
     const made = restored.length || removed.length ? await commit(assistant, { subject: `undid ${target.id.slice(0, 7)}: ${target.message}`, by: 'undo', more: { Undoes: target.id } }) : undefined
     const parts = [
-      restored.length ? `Put back: ${restored.join(', ')}.` : '',
-      removed.length ? `Removed (new in that snapshot): ${removed.join(', ')}.` : '',
-      skipped.length ? `Left alone, because ${skipped.length === 1 ? 'it has' : 'they have'} changed again since: ${skipped.join(', ')}.` : '',
+      restored.length ? word(assistant, 'put-back', { files: restored.join(', ') }) : '',
+      removed.length ? word(assistant, 'removed', { files: removed.join(', ') }) : '',
+      skipped.length ? word(assistant, skipped.length === 1 ? 'left-alone-one' : 'left-alone-many', { files: skipped.join(', ') }) : '',
     ].filter(Boolean)
-    const text = made ? `Undid ${target.id.slice(0, 7)} (${target.message}). ${parts.join(' ')}` : `Nothing was changed. Every file of ${target.id.slice(0, 7)} (${target.message}) has changed again since. Restore single files instead.`
+    const named = { id: target.id.slice(0, 7), message: target.message }
+    const text = made ? word(assistant, 'undid', { ...named, what: parts.join(' ') }) : word(assistant, 'all-changed', named)
     return { undone: { id: target.id, at: target.at, message: target.message }, id: made ?? null, restored, removed, skipped, text }
   })
   if (result.id) changedBack(assistant, [...result.restored, ...result.removed])
@@ -717,13 +738,13 @@ registerCommand({
   run: async (assistant, args) => {
     const reason = await unavailable(assistant)
     if (reason) return reason
-    const list = await entries(assistant, { limit: Math.min(+args || 10, 50) })
-    if (!list.length) return 'No changes recorded yet.'
+    const list = await entries(assistant, { limit: Math.min(+args || settings(assistant.config).listed, 50) })
+    if (!list.length) return word(assistant, 'empty')
     const tz = assistant.config.timezone
     return list
       .map((e) => {
         const files = e.files.slice(0, 6).map((f) => `${f.path} +${f.added} -${f.removed}`)
-        if (e.files.length > 6) files.push(`and ${e.files.length - 6} more`)
+        if (e.files.length > 6) files.push(word(assistant, 'more', { count: e.files.length - 6 }))
         return `${e.id.slice(0, 7)}  ${localStamp(e.at, tz)}  ${e.message}\n   ${files.join(', ')}`
       })
       .join('\n')

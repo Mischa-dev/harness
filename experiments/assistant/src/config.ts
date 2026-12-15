@@ -14,7 +14,7 @@ import { Type, type Static, type TSchema } from 'typebox'
 import { Value } from 'typebox/value'
 import { parseCron } from './clock.ts'
 import type { Paths } from './home.ts'
-import { layersOf, resolvePresets, setLayers, type Preset } from './layers.ts'
+import { layersOf, modesInForce, resolvePresets, setLayers, type Preset } from './layers.ts'
 import { configCheckList, settingsPartsList } from './registry.ts'
 
 const closed = { additionalProperties: false } as const
@@ -38,9 +38,14 @@ export const LaneSchema = Type.Object(
   {
     profile: text('The profile this lane uses.'),
     concurrency: whole('How many turns may run in this lane at once.', 1, 16),
+    onlyTools: Type.Optional(list('Only these of the assistant\'s own tools are offered in this lane. Left out: all of them. The engine\'s own tools (shell, files) are not counted here: the rules decide those.')),
     withoutTools: Type.Optional(list('Names of the assistant\'s own tools this lane does not get.')),
+    withoutSections: Type.Optional(list('Prompt sections left out for turns in this lane, on top of prompt.without. "node main.ts prompt" lists them.')),
+    initiative: Type.Optional(whole('How much it does unasked in turns in this lane, 1 to 4, in place of the initiative setting.', 1, 4)),
+    system: Type.Optional(text('A prompt file used in place of system.md for turns in this lane.')),
+    turnMinutes: Type.Optional(whole('A turn in this lane is stopped after this long, in place of limits.turnMinutes.', 1)),
   },
-  { ...closed, description: 'A queue of work with its own model and its own number of workers.' },
+  { ...closed, description: 'A queue of work with its own model, its own number of workers, and its own way of working: which tools and prompt sections it gets, how much it does unasked, how long a turn may take. Routines, sources and hooks name the lane they run in.' },
 )
 
 export const RoutineSchema = Type.Object(
@@ -71,8 +76,21 @@ export const McpServerSchema = Type.Object(
   { ...closed, description: 'A connected tool server (MCP).' },
 )
 
+/** The kinds of message a channel can be sent. A channel's "gets" names the ones it wants. */
+export const MESSAGE_KINDS = ['reply', 'unprompted', 'urgent', 'card', 'digest'] as const
+export type MessageKind = (typeof MESSAGE_KINDS)[number]
+
 export const ChannelSchema = Type.Object(
-  { kind: text('Which kind of channel: one of the registered kinds, such as "telegram" or "ntfy".'), enabled: Type.Optional(flag('Off switches it off.')) },
+  {
+    kind: text('Which kind of channel: one of the registered kinds, such as "telegram" or "ntfy".'),
+    enabled: Type.Optional(flag('Off switches it off.')),
+    gets: Type.Optional(
+      Type.Array(Type.Union([Type.Literal('reply'), Type.Literal('unprompted'), Type.Literal('urgent'), Type.Literal('card'), Type.Literal('digest')]), {
+        description:
+          'Which kinds of message this channel is sent. "reply": answers to you and results of work you asked for. "unprompted": what it tells you unasked, failures included. "urgent": what it called urgent. "card": approvals, questions, ideas and cards from parts. "digest": the collected message of notify.digest. Left out: all of them.',
+      }),
+    ),
+  },
   { additionalProperties: true, description: 'A way to reach the owner other than the dashboard. The other keys depend on the kind.' },
 )
 
@@ -136,9 +154,26 @@ export const SourceSchema = Type.Object(
   { ...closed, description: 'Something checked on a timer by plain code, with no model call. The assistant is woken only when it has something new. Which keys apply depends on the kind.' },
 )
 
+export const ModeWhenSchema = Type.Object(
+  {
+    from: text('When it switches on, as "HH:MM" in your timezone.'),
+    to: text('When it switches off again, as "HH:MM". A time at or before "from" is on the next day, so "22:00" to "07:00" runs through the night.'),
+    days: Type.Optional(
+      Type.Array(Type.Union([Type.Literal('mon'), Type.Literal('tue'), Type.Literal('wed'), Type.Literal('thu'), Type.Literal('fri'), Type.Literal('sat'), Type.Literal('sun')]), {
+        description: 'The days it starts on: "mon", "tue", "wed", "thu", "fri", "sat", "sun". Left out: every day.',
+      }),
+    ),
+  },
+  { ...closed, description: 'Switch this mode on and off by the clock. Left out: only you switch it.' },
+)
+
+/** Words "/mode" already uses for something else, so no mode can be called by them. */
+export const RESERVED_MODE_NAMES = ['careful', 'trusted', 'off']
+
 export const ModeSchema = Type.Object(
   {
     description: Type.Optional(text('What this mode is for, in a line.')),
+    when: Type.Optional(ModeWhenSchema),
     presets: Type.Optional(list('Presets that lie over your own settings, prompts and rules while this mode is on.')),
     config: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: 'Settings that apply while this mode is on, shaped like config.json. Only what differs.' })),
   },
@@ -172,6 +207,12 @@ export const ConfigSchema = Type.Object(
         unattendedApprovalMinutes: whole('A card raised by work nobody is watching (anything outside the chat) is withdrawn this long after it was sent to you, and the action does not run. 0: only approvalExpiryHours applies.'),
         pauseAfterAbsentDays: whole('When you have not written or answered anything for this many days, routines stop running until you send /resume. 0: never pause.'),
         turnMinutes: whole('A turn is stopped after this long, and counts as failed.', 1),
+        questionExpiryHours: whole('A question nobody answered is withdrawn after this long. 0: the same as approvalExpiryHours.'),
+        crashesBeforeGivingUp: whole('Work that was cut off by a crash this many times while it was running is not tried again, and you are told what it was.', 1, 100),
+        backgroundFailuresBeforePause: whole('After this many background failures in a row, routines are paused for a while. 0: never pause them for failures.', 0, 1000),
+        pauseAfterFailuresMinutes: whole('How long routines stay paused after that many failures in a row.', 1),
+        noesInARow: whole('After this many noes in a row from you in one turn, the turn may not put anything more to you.', 1, 100),
+        shortestRepeatMinutes: whole('A schedule the assistant sets for itself may not repeat more often than this.', 1, 1440),
         dailyCost: Type.Number({ description: 'Stop unasked background work for the day once the day\'s model cost reaches this, in the provider\'s currency. 0: no limit. Where the provider reports no cost (a local model, a deployment\'s endpoint) this never trips: use dailyTokens.', minimum: 0 }),
         monthlyCost: Type.Number({ description: 'The same, for the calendar month. 0: no limit.', minimum: 0 }),
         dailyTokens: whole('Stop unasked background work for the day once this many tokens were used that day. Works whatever the provider says about cost. 0: no limit.', 0, 1_000_000_000_000),
@@ -213,6 +254,7 @@ export const ConfigSchema = Type.Object(
       {
         whileBusy: Type.Union([Type.Literal('steer'), Type.Literal('queue')], { description: 'A message that arrives while it is answering: "steer" hands it to the running turn, "queue" answers it afterwards.' }),
         session: Type.Union([Type.Literal('day'), Type.Literal('continuous')], { description: '"day": a new conversation each day, started from memory and the handoff. "continuous": one conversation, compacted by the engine.' }),
+        dayStartsAt: text('With session "day": the time of day, as "HH:MM", at which a new conversation starts. "04:00" keeps a late evening and the hours after midnight in one conversation.'),
       },
       closed,
     ),
@@ -220,13 +262,39 @@ export const ConfigSchema = Type.Object(
       {
         maxOpen: whole('Most ideas waiting for your answer at once.', 1, 50),
         review: text('A profile that reads each idea against your past answers before you see it, and may stop it. Empty: no review.'),
+        expiryDays: whole('An idea you have not answered is withdrawn after this many days. 0: it waits until you answer.', 0, 3650),
+        tasteShown: whole('How many of your latest answers to ideas are shown where a prompt asks for them ({{taste}}).', 0, 500),
       },
       closed,
     ),
     triage: Type.Object({ profile: text('A (cheap) profile that decides whether an outside event is worth a full turn. Empty: every event gets a turn.') }, closed),
     secondOpinion: Type.Object({ profile: text('The profile behind the second_opinion tool. Empty: the tool is not offered.') }, closed),
     tools: Type.Object({ disabled: list('Names of the assistant\'s own tools to switch off everywhere.') }, closed),
-    prompt: Type.Object({ without: list('Names of prompt sections to leave out, such as "areas" or "conversation". "node main.ts prompt" lists them.') }, closed),
+    prompt: Type.Object(
+      {
+        without: list('Names of prompt sections to leave out, such as "areas" or "conversation". "node main.ts prompt" lists them.'),
+        recentMessages: whole('How many of the latest messages a new conversation is shown, so it knows what was just said. 0: none.', 0, 200),
+        messageChars: whole('Most characters of each of those messages.', 100, 100_000),
+        handoffChars: whole('Most characters of the handoff note shown to a new conversation.', 100, 100_000),
+        areaChars: whole('Most characters of each area page shown.', 100, 100_000),
+        todayChars: whole('Most characters of the day\'s conversation and activity given to a routine that asks for {{today}}.', 1000, 1_000_000),
+      },
+      closed,
+    ),
+    notify: Type.Object(
+      {
+        digest: Type.Object(
+          {
+            at: list('Times of day, as "HH:MM", at which what it has to tell you unasked is sent as one message. In between, such messages are collected. Urgent messages, answers to you and results of work you asked for still come at once. Empty: no digest, each message is sent when it is written.'),
+          },
+          closed,
+        ),
+      },
+      closed,
+    ),
+    initiativeLevels: Type.Record(Type.String(), Type.Object({ withoutTools: Type.Optional(list('Names of the assistant\'s own tools that are not offered at this level.')) }, closed), {
+      description: 'What an initiative level changes in code, by level ("1" to "4"). The words the model is given for each level are in prompts/initiative.md; this is for what should not even be offered, such as { "1": { "withoutTools": ["pitch"] } }.',
+    }),
     parts: Type.Object({ without: list('File names (without .ts) in src/parts/ not to load at all.') }, closed),
     settings: Type.Record(Type.String(), Type.Record(Type.String(), Type.Unknown()), { description: 'Settings of add-on parts and extensions, by the part\'s name. Each part checks its own.' }),
   },
@@ -296,6 +364,12 @@ export const defaultConfig = (): Config => ({
     unattendedApprovalMinutes: 30,
     pauseAfterAbsentDays: 7,
     turnMinutes: 30,
+    questionExpiryHours: 0,
+    crashesBeforeGivingUp: 3,
+    backgroundFailuresBeforePause: 3,
+    pauseAfterFailuresMinutes: 60,
+    noesInARow: 3,
+    shortestRepeatMinutes: 5,
     dailyCost: 0,
     monthlyCost: 0,
     dailyTokens: 0,
@@ -307,12 +381,14 @@ export const defaultConfig = (): Config => ({
   search: { provider: 'none', keyEnv: '', url: '', maxResults: 8 },
   memory: { recall: true, recallMax: 5, history: true, limits: { 'USER.md': 6000, 'MEMORY.md': 6000 } },
   sandbox: { mode: 'auto', network: true, hide: [], writable: [] },
-  chat: { whileBusy: 'steer', session: 'day' },
-  pitches: { maxOpen: 5, review: '' },
+  chat: { whileBusy: 'steer', session: 'day', dayStartsAt: '00:00' },
+  pitches: { maxOpen: 5, review: '', expiryDays: 0, tasteShown: 25 },
   triage: { profile: '' },
   secondOpinion: { profile: '' },
   tools: { disabled: [] },
-  prompt: { without: [] },
+  prompt: { without: [], recentMessages: 12, messageChars: 1500, handoffChars: 4000, areaChars: 6000, todayChars: 60_000 },
+  notify: { digest: { at: [] } },
+  initiativeLevels: {},
   parts: { without: [] },
   settings: {},
 })
@@ -361,6 +437,14 @@ export function merge<T>(base: T, over: unknown): T {
   return out as T
 }
 
+/** " (a, b, c)" when the place a problem is at takes only a few fixed values, so the line can name them. */
+function allowedValues(schema: TSchema, schemaPath = ''): string {
+  let at: unknown = schema
+  for (const key of schemaPath.replace(/^#\/?/, '').replace(/\/anyOf\/\d+$/, '').split('/').filter(Boolean)) at = (at as Record<string, unknown> | undefined)?.[key]
+  const options = (at as { anyOf?: { const?: unknown }[] } | undefined)?.anyOf
+  return Array.isArray(options) && options.length && options.every((o) => typeof o?.const === 'string' || typeof o?.const === 'number') ? ` (${options.map((o) => o.const).join(', ')})` : ''
+}
+
 /** What is wrong with a value, in words a person can act on. One line per place. */
 export function problems(schema: TSchema, value: unknown): string[] {
   const seen = new Map<string, string>()
@@ -371,7 +455,7 @@ export function problems(schema: TSchema, value: unknown): string[] {
     let message = error.message
     if (error.keyword === 'additionalProperties') message = `unknown setting${(error.params?.additionalProperties?.length ?? 0) > 1 ? 's' : ''}: ${error.params?.additionalProperties?.join(', ')}`
     else if (error.keyword === 'required') message = `missing: ${error.params?.requiredProperties?.join(', ')}`
-    else if (error.keyword === 'const' || error.keyword === 'anyOf') message = 'is not one of the allowed values'
+    else if (error.keyword === 'const' || error.keyword === 'anyOf') message = `is not one of the allowed values${allowedValues(schema, (e as { schemaPath?: string }).schemaPath)}`
     if (!seen.has(where)) seen.set(where, `${where}: ${message}`)
   }
   return [...seen.values()]
@@ -416,8 +500,13 @@ function finish(config: Config, file: string, paths?: Paths, presets: Preset[] =
   const profile = (name: string, where: string) => {
     if (name && !config.profiles[name]) found.push(`${where}: there is no profile called "${name}"`)
   }
+  // A prompt file is looked for only when there is a home to look in: the home's own prompts/ folder and its presets count.
+  const promptMissing = (file: string) => !!paths && !isFile(join(paths.prompts, file)) && !isFile(join(builtinPrompts, file)) && !presets.some((p) => isFile(join(p.dir, 'prompts', file)))
   for (const name of ['chat', 'background', 'worker']) if (!config.lanes[name]) found.push(`lanes: the "${name}" lane is needed`)
-  for (const [name, lane] of Object.entries(config.lanes)) profile(lane.profile, `lanes.${name}.profile`)
+  for (const [name, lane] of Object.entries(config.lanes)) {
+    profile(lane.profile, `lanes.${name}.profile`)
+    if (typeof lane.system === 'string' && (!lane.system || promptMissing(lane.system))) found.push(`lanes.${name}.system: there is no prompt file "${lane.system}"${paths ? ` in ${paths.prompts} or among the built-in prompts` : ''}`)
+  }
   for (const [name, p] of Object.entries(config.profiles)) for (const f of p.fallback ?? []) profile(f, `profiles.${name}.fallback`)
   for (const [name, r] of Object.entries(config.routines)) {
     if (!r.cron === !r.everyMinutes) found.push(`routines.${name}: give exactly one of cron and everyMinutes`)
@@ -428,7 +517,7 @@ function finish(config: Config, file: string, paths?: Paths, presets: Preset[] =
     // Looked for only when there is a home to look in: the home's own prompts/ folder counts.
     if (paths && typeof r.prompt === 'string') {
       if (!r.prompt) found.push(`routines.${name}.prompt: name the file in prompts/ that says what this routine does`)
-      else if (!isFile(join(paths.prompts, r.prompt)) && !isFile(join(builtinPrompts, r.prompt)) && !presets.some((p) => isFile(join(p.dir, 'prompts', r.prompt)))) found.push(`routines.${name}.prompt: there is no prompt file "${r.prompt}" in ${paths.prompts} or among the built-in prompts`)
+      else if (promptMissing(r.prompt)) found.push(`routines.${name}.prompt: there is no prompt file "${r.prompt}" in ${paths.prompts} or among the built-in prompts`)
     }
   }
   for (const [name, source] of Object.entries(config.sources)) {
@@ -447,7 +536,18 @@ function finish(config: Config, file: string, paths?: Paths, presets: Preset[] =
     const value = { ...part.defaults, ...(config.settings[name] ?? {}) }
     for (const line of problems(part.schema as TSchema, value)) found.push(`settings.${name}${line.startsWith('(top level)') ? line.slice('(top level)'.length) : `.${line}`}`)
   }
-  for (const t of config.quietHours ?? []) if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(t)) found.push(`quietHours: "${t}" is not a time written HH:MM`)
+  const notTime = (t: unknown) => typeof t !== 'string' || !/^([01]?\d|2[0-3]):[0-5]\d$/.test(t)
+  for (const t of config.quietHours ?? []) if (notTime(t)) found.push(`quietHours: "${t}" is not a time written HH:MM`)
+  if (config.chat && notTime(config.chat.dayStartsAt)) found.push(`chat.dayStartsAt: "${config.chat.dayStartsAt}" is not a time written HH:MM`)
+  for (const t of config.notify?.digest?.at ?? []) if (notTime(t)) found.push(`notify.digest.at: "${t}" is not a time written HH:MM`)
+  for (const level of Object.keys(config.initiativeLevels ?? {})) if (!/^[1-4]$/.test(level)) found.push(`initiativeLevels: "${level}" is not a level. The levels are "1" to "4"`)
+  for (const [name, mode] of Object.entries(config.modes ?? {})) {
+    // "/mode careful" and "/mode trusted" set the rules mode, and "/mode off" ends every mode: a mode by one of those names could never be switched.
+    if (RESERVED_MODE_NAMES.includes(name)) found.push(`modes.${name}: a mode cannot be called "${name}", because "/mode ${name}" already means something else. Pick another name`)
+    else if (!/^[A-Za-z0-9][\w-]{0,40}$/.test(name)) found.push(`modes.${name}: a mode's name is one word of letters, digits, "-" and "_"`)
+    const when = mode && typeof mode === 'object' ? mode.when : undefined
+    if (when && typeof when === 'object') for (const key of ['from', 'to'] as const) if (notTime(when[key])) found.push(`modes.${name}.when.${key}: "${when[key]}" is not a time written HH:MM`)
+  }
   // Checks that parts registered. They only run on settings whose shape is already right, so a check can trust the types.
   if (!found.length)
     for (const check of configCheckList()) {
@@ -488,6 +588,8 @@ const modeConfig = (config: unknown): Record<string, unknown> => {
  * The settings in force. Throws ConfigError, naming each problem, when a file does not pass.
  * `instead` stands in for the content of config.json, to check a change before it is written.
  * `options.modes` names the modes that are on right now, in the order they were switched on.
+ * Left out, they are the ones the running assistant of this home has on (none when no assistant
+ * for it runs in this process). Pass `{ modes: [] }` for the settings with no mode on.
  *
  * Loading also records which presets are in force for this home (src/layers.ts), so prompts,
  * rules and words come from the same ones. A check of a file that is not saved yet does not.
@@ -526,7 +628,8 @@ export function loadConfig(paths: Paths, instead?: { config: Record<string, unkn
   // The modes that are on lie over the home's own settings. One that no longer exists is skipped.
   const over: Preset[] = []
   const on: string[] = []
-  for (const name of options.modes ?? []) {
+  // Left out: the modes the running assistant of this home has on (none outside one), so a part that loads the settings gets the ones in force.
+  for (const name of options.modes ?? modesInForce(paths.root)) {
     const mode = config.modes?.[name]
     if (!mode || typeof mode !== 'object') continue
     const found = resolvePresets(paths.root, Array.isArray(mode.presets) ? mode.presets.filter((n): n is string => typeof n === 'string') : [])

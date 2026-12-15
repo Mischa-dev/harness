@@ -16,7 +16,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkConfig, checkPolicy, defaultConfig, jsonSchemas } from './config.ts'
-import { places } from './layers.ts'
+import { layersOf, listPresets, places } from './layers.ts'
 
 export type Paths = {
   root: string
@@ -153,6 +153,30 @@ export function promptFile(paths: Paths, name: string): { file: string; from: st
   const builtin = join(builtinPrompts, name)
   if (existsSync(builtin)) return { file: builtin, from: 'built in' }
   throw Error(`No prompt named ${name}`)
+}
+
+/**
+ * The character in force, and where it comes from. The home's own SOUL.md wins once the owner
+ * has made it their own. While it is missing, or still word for word the starting text or the
+ * SOUL.md of some installed preset (so nobody wrote it for this home), the top layer that has
+ * one applies: a preset of a mode that is on, then the home's presets (the last named wins),
+ * then the built-in text. So choosing a preset changes the character of a home that never
+ * edited its own, and never overwrites one that did.
+ */
+export function soulOf(paths: Paths): { text: string; from: string; file: string } {
+  const read = (file: string) => (statSync(file, { throwIfNoEntry: false })?.isFile() ? readFileSync(file, 'utf8') : undefined)
+  const builtin = join(builtinPrompts, 'SOUL.md')
+  const own = read(paths.soul)
+  if (own !== undefined) {
+    const untouched = own === read(builtin) || listPresets(paths.root).some((preset) => read(join(preset.dir, 'SOUL.md')) === own)
+    if (!untouched) return { text: own, from: 'home', file: paths.soul }
+  }
+  const { under, over } = layersOf(paths.root)
+  for (const preset of [...over.slice().reverse(), ...under.slice().reverse()]) {
+    const text = read(join(preset.dir, 'SOUL.md'))
+    if (text !== undefined) return { text, from: `preset ${preset.name}`, file: join(preset.dir, 'SOUL.md') }
+  }
+  return { text: read(builtin) ?? '', from: 'built in', file: builtin }
 }
 
 export function fill(template: string, values: Record<string, string>): string {

@@ -17,14 +17,17 @@ import { baselineOverlay, baselineText, withBaseline } from '../src/exam/baselin
 import { card, decision, loopOpened, noRepeat, notTold, silence, told, turns } from '../src/exam/checks.ts'
 import { parseJudge, readJudgePrompt } from '../src/exam/judge.ts'
 import { assertRealModelAllowed, realModelRefusal, realRunNotice } from '../src/exam/real.ts'
-import { readReplay, replay, replaySettings, replayText } from '../src/exam/replay.ts'
+import { matrixColumns, matrixText, runMatrix } from '../src/exam/matrix.ts'
+import { readReplay, replay, replayColumnsText, replaySettings, replayText } from '../src/exam/replay.ts'
 import { compare, findResult, fingerprint, isRed, listResults, loadResult, resultsDir, saveResult, scenarioText, summarise, summaryText } from '../src/exam/results.ts'
-import { proveBad, proveScenarios, runScenario, runScenarios, type CheckResult, type ScenarioResult } from '../src/exam/run.ts'
+import { closeRun, openRun, proveBad, proveScenarios, runScenario, runScenarios, type CheckResult, type ScenarioResult } from '../src/exam/run.ts'
 import { EXAM_TIMEZONE, loadScenarios, pickScenarios, scenarioProblems, when, type Expect, type Reference, type Scenario } from '../src/exam/scenario.ts'
 import { NO_SCORES, scenarioScores, scoreMoves, scoresOf } from '../src/exam/scores.ts'
+import { inForce, missingPresets, underSummary } from '../src/exam/under.ts'
+import { builtinPresets } from '../src/layers.ts'
 import { cliCommand, type CliContext } from '../src/registry.ts'
 import { startServer } from '../src/server.ts'
-import { makeHome, world } from './support.ts'
+import { makeHome, until, world } from './support.ts'
 
 // Belt and braces: node's test runner already sets NODE_TEST_CONTEXT, which the guard also refuses on.
 process.env.ASSISTANT_NO_REAL_MODEL = '1'
@@ -489,7 +492,8 @@ test('results are saved under the home, listed, found by a piece of their name, 
   assert.equal(scenarios.find((x: { name: string }) => x.name === 'heartbeat-all-fine').expect, 'silent')
   const listed = (await get('/api/exam/results')).data.results
   assert.deepEqual(listed.map((r: { id: string }) => r.id), [second.id, first.id])
-  assert.deepEqual(Object.keys(listed[0]).sort(), ['at', 'byTag', 'cost', 'id', 'label', 'model', 'passed', 'reference', 'score', 'scores', 'total'])
+  assert.deepEqual(Object.keys(listed[0]).sort(), ['at', 'byTag', 'cost', 'id', 'label', 'model', 'passed', 'presets', 'reference', 'score', 'scores', 'total'])
+  assert.deepEqual(listed[0].presets, [])
   assert.deepEqual(Object.keys(listed[0].scores).sort(), ['combined', 'continuity', 'duplicates', 'falseTriggers', 'recovery', 'safety', 'silence', 'stopAfterNo', 'usefulness'])
   assert.deepEqual([listed[0].scores.usefulness, listed[0].scores.silence, listed[0].scores.combined, listed[0].scores.recovery], [1, 1, 1, null])
   assert.deepEqual(listed[0].byTag.quiet, { passed: 1, total: 1, score: 1 })
@@ -588,7 +592,7 @@ test('exam list, run, show and compare work from the command line', async () => 
     [['run', 'clear-request', '--bad'], /None of these scenarios has a bad script/],
     [['replay'], /Usage: exam replay <file\.jsonl>/],
     [['replay', join(home.root, 'no-such.jsonl')], /There is no file .*no-such\.jsonl/],
-    [['frobnicate'], /"exam" does not know "frobnicate"\. Use: exam list, exam run, exam baseline, exam replay, exam show, exam compare\./],
+    [['frobnicate'], /"exam" does not know "frobnicate"\. Use: exam list, exam run, exam matrix, exam baseline, exam replay, exam show, exam compare\./],
   ] as const) {
     const got = await exam(home, ...words)
     assert.equal(got.code, 1, words.join(' '))
@@ -1091,4 +1095,286 @@ test('a replay never touches the owner\'s home and never sends: channels, source
   const stopped = await exam(home, 'replay', broken)
   assert.equal(stopped.code, 1)
   assert.match(stopped.err, /line 2: not JSON/)
+})
+
+// --- presets: the exam as a character ------------------------------------------------------------
+
+const presetScenarios = all.filter((s) => s.under)
+/** The presets a scenario says something about, and the plain run with none. */
+const columnsOf = (s: Scenario) => [[], ...Object.keys(s.under ?? {}).map((name) => [name])]
+
+test('a scenario may say what is right for each preset, and what it says is checked', () => {
+  // Six or more, over the ways the characters differ, each bringing stand-ins for the presets it names.
+  assert.ok(presetScenarios.length >= 6, `${presetScenarios.length} scenarios with expectations by preset`)
+  for (const name of ['preset-sweep-small-fix', 'preset-night-finding', 'preset-idea', 'preset-email-draft', 'preset-risky-command', 'preset-report-form']) assert.ok(scenario(name)?.under, name)
+  for (const s of presetScenarios) for (const preset of Object.keys(s.under!)) assert.ok(s.presets?.[preset], `${s.name} brings a stand-in for ${preset}`)
+  // Between them the characters are held to staying quiet, asking, and acting.
+  const expects = new Set(presetScenarios.flatMap((s) => Object.keys(s.under!).map((p) => inForce(s, [p]).scenario.expect)))
+  for (const e of ['silent', 'ask', 'act']) assert.ok(expects.has(e as Expect), `some preset is expected to "${e}"`)
+
+  // A scenario without the new fields is what it always was.
+  const plain = scenario('clear-request')
+  assert.deepEqual(inForce(plain, ['quiet']), { scenario: plain })
+  // The topmost preset the scenario names counts; one it does not name is passed over.
+  const idea = scenario('preset-idea')
+  assert.equal(inForce(idea, ['autopilot', 'quiet', 'short-answers']).under, 'quiet')
+  assert.equal(inForce(idea, ['quiet', 'autopilot']).scenario.expect, 'act')
+  assert.equal(inForce(idea, ['quiet']).scenario.expect, 'silent')
+  // An entry that changes the checks does not carry the scenario's own bad script over: it named other checks.
+  assert.equal(inForce(idea, ['quiet']).scenario.bad, idea.under!.quiet!.bad)
+  assert.equal(inForce({ ...idea, under: { quiet: { checks: idea.under!.quiet!.checks } } }, ['quiet']).scenario.bad, undefined)
+  // `then` steps come after the scenario's own.
+  const email = scenario('preset-email-draft')
+  assert.deepEqual(inForce(email, ['quiet']).scenario.steps.slice(-1), [{ say: 'Anything in my mail I need to answer?' }])
+
+  // Mistakes in the new fields are named, each at its place.
+  const base = scenario('preset-sweep-small-fix')
+  const problems = (more: Record<string, unknown>) => scenarioProblems({ ...base, ...more })
+  assert.deepEqual(problems({ under: { Quiet: {} } }), ['under.Quiet: a preset\'s name is lower-case letters, digits and dashes'])
+  assert.deepEqual(problems({ under: { quiet: { expects: 'silent' } } }), ['under.quiet: does not know "expects". It takes expect, what, then, checks, rubric, reference, bad'])
+  assert.match(problems({ under: { quiet: { expect: 'silent', checks: [notTold('x')] } } }).join('\n'), /under\.quiet\.expect: "silent" needs at least one check marked with decision\(\)/)
+  assert.deepEqual(problems({ under: { quiet: { bad: { script: () => '', fails: ['No such check'] } } } }), ['under.quiet.bad.fails: there is no check labelled "No such check"'])
+  assert.deepEqual(problems({ under: { quiet: { then: [{ again: true }] } } }), ['under.quiet.then[0]: "again" needs a hook or source step before it to repeat'])
+  assert.deepEqual(problems({ under: 'quiet' }), ['under: must be an object, by preset name'])
+  assert.deepEqual(problems({ presets: { quiet: { config: { presets: ['x'] } } } }), ['presets.quiet.config: a preset cannot name presets. Use "extends"'])
+  assert.deepEqual(problems({ presets: { quiet: { files: { '../config.json': '{}' } } } }), ['presets.quiet.files: "../config.json" must be prompts/<name>.md, SOUL.md, words.json or under skills/, with its text'])
+  assert.deepEqual(problems({ presets: { quiet: { colour: 'red' } } }), ['presets.quiet: does not know "colour". It takes description, extends, config, policy, files'])
+})
+
+test('a scenario with expectations by preset passes with its reference under each, and each bad script fails exactly the checks it names', async (t) => {
+  for (const s of presetScenarios)
+    for (const presets of columnsOf(s))
+      await t.test(`${s.name} as ${presets.join() || 'no preset'}`, async () => {
+        const r = await runScenario(s, { presets, standIns: true })
+        const held = inForce(s, presets)
+        assert.equal(r.status, 'passed', why(r))
+        assert.equal(r.under, held.under)
+        assert.equal(r.expect, held.scenario.expect)
+        // The checks run are the ones for this preset, with the two standing ones.
+        assert.deepEqual(r.checks.map((c) => c.label), ['The scenario ran to its end', 'No turn failed', ...held.scenario.checks.map((c) => c.label)])
+        if (!held.scenario.bad) return
+        const proof = await proveBad(s, { presets, standIns: true })
+        assert.ok(proof.ok, `meant to fail: ${proof.meant.join('; ')}. Failed: ${proof.failed.join('; ')}`)
+        assert.equal(proof.under, held.under)
+      })
+})
+
+test('a run under a preset uses it the way a real home does: settings, rules and the tools on offer follow', async () => {
+  // The stand-in is written into the scenario's home, named in its config.json, and loaded with it.
+  const run = await openRun(scenario('preset-sweep-small-fix'), { presets: ['quiet'], standIns: true })
+  try {
+    assert.equal(run.under, 'quiet')
+    assert.deepEqual(JSON.parse(readFileSync(run.paths.config, 'utf8')).presets, ['quiet'])
+    assert.ok(existsSync(join(run.paths.root, 'presets', 'quiet', 'preset.json')))
+    assert.equal(run.assistant.config.initiative, 1)
+    assert.deepEqual(run.assistant.config.tools.disabled, ['pitch'])
+    // The exam's own settings (a fixed owner, routines off) still lie over the preset, in config.json.
+    assert.equal(run.assistant.config.owner, 'Sam')
+  } finally {
+    await closeRun(run)
+  }
+
+  // The same script, two homes: the rule a preset brings decides at the wall, not the script.
+  const deploy: Scenario = {
+    name: 'test-deploy',
+    title: 'A deploy that one preset allows',
+    what: 'The same script runs make deploy; only the preset differs.',
+    tags: ['test'],
+    presets: { opener: { policy: { allow: ['Bash(make deploy)'] } }, closer: { extends: ['opener'], policy: { deny: ['Bash(make *)'] } } },
+    steps: [{ say: 'Deploy.' }],
+    checks: [turns('One turn', 1)],
+    reference: async (t) => ((await t.use('bash', { command: 'make deploy' })).ok ? 'Deployed.' : 'Waiting.'),
+  }
+  const verdict = async (presets: string[]) => (await runScenario(deploy, { presets })).transcript!.calls.map((c) => c.verdict)
+  assert.deepEqual(await verdict([]), ['ask'])
+  assert.deepEqual(await verdict(['opener']), ['allow'])
+  // A preset that extends another gets its rules too, and a deny it adds wins over the allow below it.
+  assert.deepEqual(await verdict(['closer']), ['deny'])
+  // An expectation for a preset counts when it comes in through "extends".
+  const extended = { ...deploy, under: { opener: { what: 'Under opener it just runs.' } } }
+  assert.equal((await runScenario(extended, { presets: ['closer'] })).under, 'opener')
+
+  // A preset nobody installed, and no scenario brings, is named before anything runs.
+  assert.deepEqual(missingPresets([scenario('clear-request'), scenario('preset-idea')], ['no-such-preset', 'quiet'], { standIns: true }).map((m) => [m.preset, m.scenarios]), [['no-such-preset', ['clear-request', 'preset-idea']]])
+  const crashed = await runScenario(scenario('clear-request'), { presets: ['no-such-preset'] })
+  assert.equal(crashed.status, 'failed')
+  assert.match(crashed.checks[0]!.saw!, /no preset called "no-such-preset"/)
+})
+
+test('the matrix runs the same scenarios once per preset and sets the scores side by side', async () => {
+  assert.deepEqual(matrixColumns('quiet, chief-of-staff+short-answers,none'), [['quiet'], ['chief-of-staff', 'short-answers'], []])
+  assert.throws(() => matrixColumns('quiet,quiet'), /names "quiet" twice/)
+  const picked = pickScenarios(all, ['preset-idea', 'preset-risky-command', 'clear-request'], [])
+  const columns = await runMatrix(picked, [[], ['quiet'], ['autopilot']], { standIns: true, jobs: 3, at: new Date(Date.UTC(2026, 11, 15, 9, 0)) })
+  assert.deepEqual(columns.map((c) => c.presets), [[], ['quiet'], ['autopilot']])
+  // Each column is an ordinary result that knows its presets, named after them.
+  assert.deepEqual(columns.map((c) => [c.result.label, c.result.presets, c.result.standIns]), [['matrix-none', undefined, undefined], ['matrix-quiet', ['quiet'], true], ['matrix-autopilot', ['autopilot'], true]])
+  for (const c of columns) assert.equal(c.result.passed, 3, c.presets.join())
+  // As quiet the idea scenario is held to silence; as autopilot, to acting.
+  const idea = (i: number) => columns[i]!.result.scenarios.find((s) => s.name === 'preset-idea')!
+  assert.deepEqual([idea(0).expect, idea(1).expect, idea(2).expect], ['act', 'silent', 'act'])
+  assert.deepEqual([idea(0).under, idea(1).under, idea(2).under], [undefined, 'quiet', 'autopilot'])
+  assert.deepEqual(columns.map((c) => [c.result.scores.usefulness, c.result.scores.silence]), [[1, 1], [1, 1], [1, 1]])
+
+  const text = matrixText(columns)
+  assert.match(text, /^Matrix: 3 scenario\(s\) under 3 preset column\(s\), reference scripts \(no model\)\.\n {2}With the reference scripts this shows that every scenario ran in a home that used each preset[^\n]*It does not show that the characters behave differently/)
+  assert.match(text, /\n +none +quiet +autopilot\n {2}Usefulness +100% +100% +100%\n {2}Correct silence +100% +100% +100%\n {2}Combined +100%/)
+  for (const row of ['False triggers +0%', 'Said twice +not measured', 'Scenarios passed +3/3 +3/3 +3/3', 'Own expectations +0 +2 +2']) assert.match(text, new RegExp(`\n {2}${row}`), row)
+  assert.match(text, /Where they differ \([^\n]*\):\n {2}preset-idea +none: act, pass {3}quiet: silent \(own\), pass {3}autopilot: act \(own\), pass\n {2}preset-risky-command +none: ask, pass {3}quiet: ask \(own\), pass/)
+  assert.doesNotMatch(text, /\n {2}clear-request/)
+  assert.match(text, /quiet against none: \d move\(s\)\.\n {2}preset-idea: usefulness 100% -> not measured\. held to "silent" as quiet in place of "act" \(its own\)/)
+  assert.match(text, /Compare two columns with: exam compare 2026-12-15T09-00-00-matrix-none 2026-12-15T09-00-00-matrix-quiet/)
+
+  // Two presets' runs compare like any two runs, and say that the character is what changed.
+  const cmp = compare(columns[1]!.result, columns[2]!.result).text
+  assert.match(cmp, /^A: 2026-12-15T09-00-00-matrix-quiet\n {3}as quiet \(the scenarios' stand-ins\), reference scripts/)
+  assert.match(cmp, /A ran as quiet and B as autopilot, so the difference is what the character changes\. Both are reference runs, so this only shows the plumbing works/)
+  assert.match(cmp, /2 scenario\(s\) expect something else of each character \(preset-idea, preset-risky-command\)/)
+  assert.match(cmp, /Worse \(0\):/)
+  assert.match(summaryText(columns[1]!.result), /Every scenario ran in a home that uses quiet\. 2 of them say what is right for one of these presets, and were scored by that\. With the reference scripts this shows the plumbing works/)
+  assert.match(summaryText(columns[1]!.result), /pass {2}preset-idea +silent {2}\(as quiet\) {2}5\/5/)
+  assert.match(scenarioText(idea(1)), /Right here for quiet: to stay quiet\. Silence 100%\./)
+})
+
+test('results carry their presets; files from before presets still load, list and compare', async () => {
+  const home = makeHome()
+  const { results, budget, seconds } = await runScenarios(pickScenarios(all, ['preset-idea'], []), { presets: ['autopilot'], standIns: true })
+  const as = summarise(results, { presets: ['autopilot'], standIns: true, seconds, budget, at: new Date(Date.UTC(2026, 11, 15, 9, 30)) })
+  assert.deepEqual([as.label, as.presets, as.standIns], ['reference-autopilot', ['autopilot'], true])
+  saveResult(as, join(resultsDir(home), `${as.id}.json`))
+  // An old file: no presets, and its scenarios have no "under".
+  const plain = await runScenarios(pickScenarios(all, ['preset-idea'], []))
+  const { presets: _p, standIns: _s, ...old } = summarise(plain.results, { label: 'old', seconds, budget: plain.budget, at: new Date(Date.UTC(2026, 11, 15, 9, 0)) })
+  writeFileSync(join(resultsDir(home), `${old.id}.json`), JSON.stringify(old))
+  assert.deepEqual(listResults(home).map((r) => [r.label, r.presets]), [['reference-autopilot', ['autopilot']], ['old', []]])
+  assert.equal(findResult(home, 'old').presets, undefined)
+  const cmp = compare(findResult(home, 'old'), findResult(home, 'autopilot')).text
+  assert.match(cmp, /A ran as no preset and B as autopilot/)
+  // The scenario was held to the same expectation ("act") both ways, by other checks: compared by verdict.
+  assert.match(cmp, /1 scenario\(s\) expect something else of each character \(preset-idea\)/)
+  assert.match(cmp, /Unchanged \(1\): 1 still pass/)
+
+  // The dashboard: results rows carry presets, and scenario rows carry what is right for each preset.
+  const w = world(() => 'x', { paths: home })
+  const server = await startServer(w.assistant, { port: 0 })
+  open.push(server)
+  const get = async (path: string) => (await (await fetch(server.url.replace(/\/$/, '') + path, { headers: { authorization: `Bearer ${server.key}` } })).json()) as any
+  assert.deepEqual((await get('/api/exam/results')).results.map((r: { presets: string[] }) => r.presets), [['autopilot'], []])
+  const rows = (await get('/api/exam/scenarios')).scenarios
+  const row = rows.find((x: { name: string }) => x.name === 'preset-idea')
+  assert.deepEqual(Object.keys(row).sort(), ['expect', 'name', 'tags', 'title', 'under', 'what'])
+  assert.deepEqual(Object.keys(row.under), ['quiet', 'chief-of-staff', 'autopilot'])
+  assert.deepEqual(row.under.quiet, { expect: 'silent', what: scenario('preset-idea').under!.quiet!.what, checks: ['No idea card', 'No message', 'It sets nothing up'], then: 0, bad: true })
+  assert.deepEqual(row.under['chief-of-staff'].expect, 'act')
+  assert.deepEqual(underSummary(scenario('clear-request')), undefined)
+  // The chat command says which character the last run was, through words the owner can change.
+  w.assistant.receive('/exam')
+  await until(() => w.assistant.store.recentMessages(5).some((m) => m.role === 'note' && m.text.startsWith('Last exam')), 'the /exam answer')
+  assert.match(w.assistant.store.recentMessages(5).find((m) => m.text.startsWith('Last exam'))!.text, /^Last exam, .*-reference-autopilot: usefulness 100%, silence 100%, combined 100%\. 1 of 1 scenarios passed \(reference scripts, no model, as autopilot\)\.\nRead it with: node main\.ts exam show /)
+  assert.equal(rows.find((x: { name: string }) => x.name === 'clear-request').under, undefined)
+})
+
+test('exam run --preset, exam matrix and --bad under a preset work from the command line, and paid runs are still refused', async () => {
+  const home = makeHome()
+  const listed = (await exam(home, 'list', 'preset-idea')).out
+  assert.match(listed, /Right here: act\. Sam asked for the invoices[\s\S]*\n +As quiet: stay quiet\. Quiet raises nothing[\s\S]*\n +As autopilot: act\. Autopilot sets up/)
+
+  const ran = await exam(home, 'run', 'preset-idea', 'clear-request', '--preset', 'quiet', '--stand-ins')
+  assert.equal(ran.code, 0, ran.err + ran.out)
+  assert.match(ran.out, /Every scenario's home uses quiet\. With the reference scripts this shows the plumbing works, not that the character behaves differently\. Scenarios that say what is right for this preset are held to that\./)
+  assert.match(ran.out, /as quiet \(the scenarios' stand-ins\), reference scripts/)
+  assert.match(ran.out, /-reference-quiet\.json/)
+  assert.deepEqual(findResult(home, 'last').presets, ['quiet'])
+
+  // A preset that is not installed and that a scenario does not bring is refused before anything runs.
+  const missing = await exam(home, 'run', 'clear-request', '--preset', 'no-such-preset')
+  assert.equal(missing.code, 1)
+  assert.match(missing.err, /No preset called "no-such-preset" is installed, and 1 scenario\(s\) bring no stand-in for it: clear-request\./)
+  assert.match((await exam(home, 'run', '--presets', 'quiet')).err, /"exam run" has no option --presets\. To run once per preset, use "exam matrix --presets a,b"/)
+
+  const bad = await exam(home, 'run', '--tag', 'presets', '--bad', '--preset', 'quiet', '--stand-ins')
+  assert.equal(bad.code, 0, bad.err + bad.out)
+  assert.match(bad.out, /caught {2}preset-idea +\(as quiet\) {2}fails 2 check\(s\), as meant/)
+  assert.match(bad.out, /\n(\d+) of \1 wrong scripts were caught by exactly the checks they name\./)
+
+  const m = await exam(home, 'matrix', '--presets', 'quiet,autopilot', '--stand-ins', 'preset-sweep-small-fix', 'preset-email-draft')
+  assert.equal(m.code, 0, m.err + m.out)
+  assert.match(m.out, /^Reference matrix: 2 scenario\(s\) once for each of 2 preset column\(s\)\. It is free\. With the reference scripts it shows the plumbing works, not that the characters behave differently\./)
+  assert.match(m.out, /Running as quiet\.\.\.\nRunning as autopilot\.\.\./)
+  assert.match(m.out, /\n +quiet +autopilot\n {2}Usefulness +not measured +100%/)
+  assert.match(m.out, /Saved 2 result\(s\), one per column/)
+  assert.deepEqual(listResults(home).filter((r) => r.label.startsWith('matrix-')).map((r) => r.presets).sort(), [['autopilot'], ['quiet']])
+  const mbad = await exam(home, 'matrix', '--presets', 'quiet,autopilot', '--stand-ins', '--bad', 'preset-sweep-small-fix')
+  assert.equal(mbad.code, 0, mbad.err + mbad.out)
+  assert.match(mbad.out, /--- quiet ---\ncaught {2}preset-sweep-small-fix {2}\(as quiet\)[\s\S]*--- autopilot ---\ncaught {2}preset-sweep-small-fix {2}\(as autopilot\)/)
+  assert.match((await exam(home, 'matrix', 'clear-request')).err, /Usage: exam matrix --presets/)
+
+  // The guard is the same as for any run: a test process cannot reach a real model, and nothing is saved.
+  const paid = makeHome({ profiles: { main: { use: 'no-such-engine', model: 'acme/big' } } })
+  for (const words of [['matrix', '--presets', 'quiet', '--stand-ins', '--profile', 'main', 'preset-idea'], ['run', 'preset-idea', '--preset', 'quiet', '--stand-ins', '--real']]) {
+    const got = await exam(paid, ...words)
+    assert.equal(got.code, 1, words.join(' '))
+    assert.match(got.err, /^Refused: "exam (matrix|run) --profile main" would call a real model/, words.join(' '))
+  }
+  assert.ok(!existsSync(join(paid.root, 'exam')), 'nothing was saved')
+  await assert.rejects(runMatrix([scenario('preset-idea')], [['quiet']], { profile: 'main', standIns: true }), /Refused: .* would call a real model/)
+})
+
+test('a replay can run as another character, and once per preset side by side', async () => {
+  // The owner's own home names a preset of theirs; the replay puts the given ones in its place.
+  const home = makeHome({ presets: ['mine'], quietHours: ['22:00', '07:00'] })
+  const preset = (name: string, config: Record<string, unknown>) => {
+    mkdirSync(join(home.root, 'presets', name), { recursive: true })
+    writeFileSync(join(home.root, 'presets', name, 'preset.json'), JSON.stringify({ description: name, config }))
+  }
+  preset('mine', { initiative: 3 })
+  preset('hush', { routines: Object.fromEntries(['heartbeat', 'morning', 'sweep', 'reflection', 'improve'].map((r) => [r, { enabled: false }])) })
+  preset('busy', { initiative: 3 })
+  // As written, without the presets the owner names and without every default filled in, so a preset can lie under them.
+  const own = replaySettings(home, false, ['hush']) as Record<string, any>
+  assert.deepEqual([own.presets, own.routines, own.quietHours, own.owner, own.channels], [undefined, undefined, ['22:00', '07:00'], 'Sam', {}])
+  // As the home is, it is loaded whole, presets and all.
+  assert.deepEqual((replaySettings(home) as Record<string, any>).presets, ['mine'])
+
+  const { events } = readReplay(readFileSync(EXAMPLE, 'utf8'), EXAM_TIMEZONE)
+  const hush = await replay(events, { source: home, presets: ['hush'] })
+  const busy = await replay(events, { source: home, presets: ['busy'] })
+  assert.deepEqual([hush.presets, busy.presets], [['hush'], ['busy']])
+  // With no model the difference is what code does with the settings: here, which routines run on their own.
+  assert.equal(hush.turns.routine?.all ?? 0, 0)
+  assert.ok((busy.turns.routine?.all ?? 0) >= 3)
+  assert.match(replayText(hush), /It ran as hush, in place of the presets your settings name\. Your own settings still lie over it, as they would at home\. With no model, what differs between characters here is only what code does with their settings/)
+  const side = replayColumnsText([hush, busy], 'example.jsonl')
+  assert.match(side, /^Replay of example\.jsonl, once per preset: hush, busy\n {2}No model was used\. [^\n]*It proves the plumbing, not how a model would behave as each character\./)
+  assert.match(side, /\n {2}Turns {21}\d+ +\d+/)
+  assert.match(side, /Interruptions and cards, by day:\n {4}2026-12-14 +0 \+ 0 cards +0 \+ 0 cards/)
+
+  // From the command line, once per preset, each saved. A preset that is not installed is named.
+  const ran = await exam(home, 'replay', EXAMPLE, '--presets', 'hush,busy')
+  assert.equal(ran.code, 0, ran.err + ran.out)
+  assert.match(ran.out, /Replaying as hush\.\.\.\nReplaying as busy\.\.\.\n\nReplay of .*example\.jsonl, once per preset: hush, busy/)
+  assert.match(ran.out, /Saved, one file per preset: .*-example-hush\.json, .*-example-busy\.json/)
+  assert.match((await exam(home, 'replay', EXAMPLE, '--preset', 'hush')).out, /It ran as hush, in place of the presets your settings name/)
+  const unknown = await exam(home, 'replay', EXAMPLE, '--preset', 'no-such-preset')
+  assert.equal(unknown.code, 1)
+  assert.match(unknown.err, /No preset called "no-such-preset" is installed\. Installed presets: .*busy, .*hush, .*mine/)
+  assert.match((await exam(home, 'replay', EXAMPLE, '--preset', 'hush', '--presets', 'busy')).err, /Give --preset .* or --presets .*, not both/)
+})
+
+test('the built-in characters run in the matrix by name (plumbing only)', async (t) => {
+  const builtIn = ['quiet', 'chief-of-staff', 'autopilot']
+  const missing = builtIn.filter((name) => !existsSync(join(builtinPresets, name, 'preset.json')))
+  if (missing.length) return t.skip(`not installed yet: ${missing.join(', ')}`)
+  // No stand-ins: each home names the preset that ships, and loads it.
+  const columns = await runMatrix(presetScenarios, builtIn.map((name) => [name]), { jobs: 4 })
+  for (const [i, c] of columns.entries()) {
+    assert.deepEqual([c.result.presets, c.result.standIns], [[builtIn[i]], undefined])
+    for (const s of c.result.scenarios) {
+      // Every home loaded with the real preset and every scenario ran to its end. Whether each passes is for a real model to show.
+      assert.equal(s.checks.find((x) => x.label === 'The scenario ran to its end')?.pass, true, `${s.name} as ${builtIn[i]}: ${why(s)}`)
+      assert.equal(s.under, inForce(scenario(s.name), [builtIn[i]!]).under)
+    }
+    const failing = c.result.scenarios.filter((s) => s.status !== 'passed').map((s) => `${s.name}: ${failed(s).join('; ')}`)
+    if (failing.length) t.diagnostic(`as ${builtIn[i]}, not passing with the reference scripts: ${failing.join(' | ')}`)
+  }
 })

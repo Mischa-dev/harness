@@ -23,8 +23,10 @@
 //
 // To change it: the chunking is chunkMarkdown(), the words that count are queryTerms(), the
 // ranking is the `score` function in search(), what auto-recall shows is recallBlock(). The
-// numbers are settings (config.settings.recall, described in docs/memory.md). To switch the
-// whole part off, name "memory" in config.parts.without.
+// numbers are settings (config.settings.recall, described in docs/memory.md). What the model is
+// told when a memory file is too long is prompts/memory-size.md. What "/recall" says when it
+// finds nothing is registered under "recall." in a words.json. To switch the whole part off,
+// name "memory" in config.parts.without.
 
 import { readdirSync, readFileSync, statSync, type Dirent } from 'node:fs'
 import { extname, isAbsolute, join, relative, sep } from 'node:path'
@@ -32,9 +34,11 @@ import { Type } from 'typebox'
 import type { Assistant } from '../assistant.ts'
 import { DAY, localDay, localStamp, MINUTE } from '../clock.ts'
 import type { Config } from '../config.ts'
-import type { Paths } from '../home.ts'
+import { fill, readPrompt, type Paths } from '../home.ts'
+import { promptValues } from '../prompt.ts'
 import { registerCommand, registerHook, registerRoute, registerSection, registerSettings, registerTool, settingsOf } from '../registry.ts'
 import type { Store } from '../store.ts'
+import { registerWords, say } from '../words.ts'
 
 // --- settings -----------------------------------------------------------------------------------
 
@@ -54,6 +58,8 @@ export type RecallSettings = {
   kinds: string[]
   stopwords: string[]
   conversation: boolean
+  results: number
+  conversationChars: number
 }
 
 const DEFAULTS: RecallSettings = {
@@ -72,6 +78,8 @@ const DEFAULTS: RecallSettings = {
   kinds: ['chat', 'job', 'task', 'hook'],
   stopwords: [],
   conversation: true,
+  results: 6,
+  conversationChars: 1200,
 }
 
 registerSettings('recall', {
@@ -94,6 +102,8 @@ registerSettings('recall', {
       kinds: Type.Array(Type.String(), { description: 'The kinds of event that get recall before the turn.' }),
       stopwords: Type.Array(Type.String(), { description: 'Extra words to ignore in a search, on top of the built-in English ones.' }),
       conversation: Type.Boolean({ description: 'Whether the recall tool, /recall and the route also search past conversation.' }),
+      results: Type.Integer({ minimum: 1, maximum: 20, description: 'How many results the recall tool gives when the model does not say, and how many /recall shows.' }),
+      conversationChars: Type.Integer({ minimum: 200, maximum: 20_000, description: 'Most characters of one past message a search result shows.' }),
     },
     { additionalProperties: false },
   ) as unknown as Record<string, unknown>,
@@ -498,7 +508,7 @@ export function search(assistant: Assistant, query: string, options: SearchOptio
         path: 'conversation',
         line: row.id,
         heading: row.role === 'user' ? config.owner : config.name,
-        text: row.text.length > 1200 ? row.text.slice(0, 1200) + '…' : row.text,
+        text: row.text.length > s.conversationChars ? row.text.slice(0, s.conversationChars) + '…' : row.text,
         at: row.created,
         score: score(row.rank, (matched.get(row.id) ?? []).length, row.created),
       })
@@ -670,7 +680,8 @@ registerSection({
       const cut = f.chars > f.limit * 2 ? ` You only see its first ${count(f.limit * 2)} characters: the rest is cut off.` : ''
       return `- ${f.file} is ${count(f.chars)} characters, ${count(f.chars - f.limit)} over its limit of ${count(f.limit)}.${cut}`
     })
-    return `# Memory files that have grown too long\n\n${lines.join('\n')}\n\nTidy ${over.length === 1 ? 'it' : 'them'} at your next reflection. Move detail into a file of its own under ${join(paths.state, 'notes')} (one subject per file), leave one line that says the note exists, and delete what is stale. What you move out stays findable with recall.`
+    // What to do about it is words, so a home or a preset can change them: prompts/memory-size.md.
+    return fill(readPrompt(paths, 'memory-size.md'), Object.assign(promptValues(assistant.config, paths), { files: lines.join('\n'), them: over.length === 1 ? 'it' : 'them', notes: join(paths.state, 'notes') })).trim()
   },
 })
 
@@ -691,14 +702,14 @@ registerTool((ctx) => ({
   description:
     'Search what you have written down and what was said, by keyword: every file in your memory folder (notes, journal, skills, the handoff), the area pages, and past conversation. Use it before you say you do not know something about the owner or their work, and whenever a question touches a person, a project or a decision you may have noted. It matches words, not meaning, so use the words a note would use, and try a second wording when the first finds nothing. Each result names the file, the line and the heading, so you can open the file and read the rest.',
   parameters: Type.Object(
-    { query: Type.String({ description: 'A few words to look for' }), max: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: 'How many results. Default 6.' })) },
+    { query: Type.String({ description: 'A few words to look for' }), max: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: `How many results. Default ${settings(ctx.config).results}.` })) },
     { additionalProperties: false },
   ) as unknown as Record<string, unknown>,
   run: ({ query, max }: { query: string; max?: number }) => {
     const { config, paths } = ctx
     // The message that started this turn is in the conversation index already. It is the question, not a memory.
     const started = ctx.event === null ? undefined : ctx.store.event(ctx.event)?.created
-    const hits = search(ctx.assistant, String(query ?? ''), { max: max ?? 6, prefix: true, before: started === undefined ? undefined : started - 5000 })
+    const hits = search(ctx.assistant, String(query ?? ''), { max: max ?? settings(config).results, prefix: true, before: started === undefined ? undefined : started - 5000 })
     if (!hits.length) return 'Nothing found. This search matches words, not meaning: try other words for the same thing.'
     return hits
       .map((hit, i) => {
@@ -723,14 +734,20 @@ function around(text: string, terms: string[], max = 180): string {
   return `${start > 0 ? '…' : ''}${flat.slice(start, start + max)}${start + max < flat.length ? '…' : ''}`
 }
 
+// What "/recall" says when it has nothing to show. A words.json changes either.
+registerWords('recall', {
+  'no-words': 'Give some words to look for.',
+  nothing: 'Nothing found. This matches words, not meaning: try other words.',
+})
+
 registerCommand({
   name: 'recall',
   usage: 'recall <words>',
   description: 'Search the notes and past conversations, and show the best matches with where each is.',
   run: (assistant, args) => {
-    if (!args.trim()) return 'Give some words to look for.'
-    const hits = search(assistant, args, { max: 6, prefix: true })
-    if (!hits.length) return 'Nothing found. This matches words, not meaning: try other words.'
+    if (!args.trim()) return say(assistant.paths, 'recall.no-words')
+    const hits = search(assistant, args, { max: settings(assistant.config).results, prefix: true })
+    if (!hits.length) return say(assistant.paths, 'recall.nothing')
     const terms = words(args)
     const tz = assistant.config.timezone
     return hits

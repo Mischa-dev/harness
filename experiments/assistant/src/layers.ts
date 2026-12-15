@@ -164,6 +164,30 @@ export function layersOf(root: string): Layers {
   return { under: resolvePresets(root, names).stack, over: [], modes: [] }
 }
 
+// Which modes are on is known to the running assistant (it keeps them in its store). It says so
+// here, so that a part that loads the settings itself, with loadConfig(paths), gets the settings
+// in force and does not take the modes' presets away from prompts and rules by loading them.
+const modeSources = new Map<string, () => string[]>()
+
+/** The running assistant of a home says where to read which modes are on. Undefined: it no longer does. */
+export function setModeSource(root: string, read: (() => string[]) | undefined) {
+  if (read) modeSources.set(root, read)
+  else modeSources.delete(root)
+}
+
+/** Who says which modes are on for a home, if anyone. */
+export const modeSourceOf = (root: string) => modeSources.get(root)
+
+/** The modes that are on for a home, as its running assistant says; none when no assistant for it runs in this process. */
+export function modesInForce(root: string): string[] {
+  try {
+    return modeSources.get(root)?.() ?? []
+  } catch {
+    // The assistant was closed: nothing is on as far as this process knows.
+    return []
+  }
+}
+
 export type Place = { dir: string; from: string }
 
 /**
@@ -192,4 +216,12 @@ export function allLayered(root: string, relative: string): (Place & { file: str
     .map((place) => ({ ...place, file: join(place.dir, relative) }))
     .filter((p) => statSync(p.file, { throwIfNoEntry: false })?.isFile())
     .reverse()
+}
+
+/**
+ * A partial settings object as a flat list, one line for each value it sets: "limits.notifyPerDay" = 2.
+ * Lists count as one value, because a layer replaces a list whole. For showing what a preset or a mode changes.
+ */
+export function flatSettings(config: Record<string, unknown>, prefix = ''): { path: string; value: unknown }[] {
+  return Object.entries(config).flatMap(([key, value]) => (isObject(value) && Object.keys(value).length ? flatSettings(value, `${prefix}${key}.`) : [{ path: `${prefix}${key}`, value }]))
 }

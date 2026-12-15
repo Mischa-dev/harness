@@ -5,8 +5,9 @@
 // and service, so nobody's messages are ever in a place another person's assistant can read.
 // This command makes that easy to set up and checks that it stays true:
 //
-//   household add <name>         make that person's home if it is missing, on a free port
-//   household list               each person: home, port, running or not
+//   household add <name>         make that person's home if it is missing, on a free port;
+//                                --preset gives that person's assistant its own character
+//   household list               each person: home, port, presets, running or not
 //   household service <verb>     the service command, once per person, each under their own name
 //   household check [--fix]      what would let one person's assistant, or one person, reach another's
 //   household pair <a> <b>       let two people's assistants pass requests to each other (docs/household.md)
@@ -24,9 +25,11 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parseEnv } from 'node:util'
-import { flag, noStrayOptions, numberOption, option } from '../cli/args.ts'
+import { flag, listOption, noStrayOptions, numberOption, option } from '../cli/args.ts'
 import { ensureEnvFile, envFile, setEnv } from '../cli/envfile.ts'
 import { command, fail, json, misuse, out, paint, prog, table } from '../cli/io.ts'
+import { changeLines, presetNames, presetProblems } from '../cli/presets.ts'
+import { readObject } from '../cli/settings.ts'
 import { loadConfig, type Config } from '../config.ts'
 import { hookEntry } from '../handoff/door.ts'
 import { addressOf, checkHousehold, findPerson, freePort, householdFile, readHousehold, tightenModes, writeHousehold, type Household, type Person } from '../handoff/household.ts'
@@ -74,10 +77,10 @@ async function answers(config: Config | undefined, person: Person): Promise<'run
 
 async function add(ctx: CliContext, file: string, household: Household) {
   const { args } = ctx
-  const given = { home: option(args, 'home'), port: numberOption(args, 'port'), assistant: option(args, 'assistant'), timezone: option(args, 'timezone'), usual: flag(args, 'usual'), url: option(args, 'url') }
+  const given = { home: option(args, 'home'), port: numberOption(args, 'port'), assistant: option(args, 'assistant'), timezone: option(args, 'timezone'), usual: flag(args, 'usual'), url: option(args, 'url'), presets: listOption(args, 'preset') }
   noStrayOptions(args, 'household')
   const name = args[1]?.trim()
-  if (!name) misuse(`Usage: ${prog()} household add <name> [--home <folder>] [--port <n>]`)
+  if (!name) misuse(`Usage: ${prog()} household add <name> [--home <folder>] [--port <n>] [--preset <name>]`)
   if (!NAME.test(name)) misuse('A name is up to 40 letters, digits, spaces, dots, dashes or apostrophes, starting with a letter or digit.')
   if (given.port !== undefined && !(Number.isInteger(given.port) && given.port > 0 && given.port < 65536)) misuse('--port is a number from 1 to 65535.')
   const known = findPerson(household, name)
@@ -90,11 +93,18 @@ async function add(ctx: CliContext, file: string, household: Household) {
 
   const taken = household.people.filter((p) => p !== known).map((p) => p.port)
   const fresh = !existsSync(paths.config)
+  // Each person's home names its own presets, so each assistant can be a different character.
+  // Checked the way that home's settings will load, before the home is made or changed.
+  const presets = given.presets ? presetNames(given.presets) : undefined
+  if (presets) {
+    const found = presetProblems(paths, presets, fresh ? undefined : readObject(paths.config))
+    if (found.length) misuse(`Nothing was changed.\n${found.join('\n')}`)
+  }
   let port: number
   if (fresh) {
     port = given.port ?? (await freePort(taken))
     if (taken.includes(port)) fail(`Port ${port} is already ${household.people.find((p) => p.port === port)!.name}'s.`)
-    initHome(paths, { ...(given.assistant ? { name: given.assistant } : {}), owner: name, ...(given.timezone ? { timezone: given.timezone } : {}), port })
+    initHome(paths, { ...(given.assistant ? { name: given.assistant } : {}), owner: name, ...(given.timezone ? { timezone: given.timezone } : {}), port, ...(presets?.length ? { presets } : {}) })
   } else {
     // A home that exists keeps its name, owner and everything else. Only a port that would collide is changed.
     const config = configOf(paths) ?? fail(`The settings in ${paths.root} do not pass their check. Fix them first: ${prog()} check --home ${paths.root}`)
@@ -107,6 +117,13 @@ async function add(ctx: CliContext, file: string, household: Household) {
       const problems = updateConfigFile(paths, (settings) => void (settings.port = port))
       if (problems.length) fail(`The port could not be saved:\n${problems.map((p) => `  ${p}`).join('\n')}`)
     }
+    if (presets) {
+      const problems = updateConfigFile(paths, (settings) => {
+        if (presets.length) settings.presets = presets
+        else delete settings.presets
+      })
+      if (problems.length) fail(`The presets could not be saved:\n${problems.map((p) => `  ${p}`).join('\n')}`)
+    }
   }
   // Nobody else on this machine gets to look into the home, the database or the key.
   tightenModes(paths)
@@ -115,7 +132,9 @@ async function add(ctx: CliContext, file: string, household: Household) {
   writeHousehold(file, { people: known ? household.people.map((p) => (p === known ? person : p)) : [...household.people, person] })
   const home = ` --home ${paths.root}`
   out(`${fresh ? 'Created a home for' : known ? 'Updated' : 'Added'} ${person.name}.`)
-  out(table([['  Home', paths.root], ['  Port', String(port)], ['  Listed in', file]]))
+  const inUse = configOf(paths)?.presets ?? []
+  out(table([['  Home', paths.root], ['  Port', String(port)], ['  Presets', inUse.join(', ') || 'none (the plain assistant)'], ['  Listed in', file]]))
+  if (presets?.length) out(`\n${person.name}'s assistant is built from ${presets.join(', then ')}:\n${changeLines(paths.root, presets).join('\n')}`)
   out(
     [
       '',
@@ -190,16 +209,17 @@ function pair(args: string[], file: string, household: Household) {
 
 command({
   name: 'household',
-  usage: 'household add <name> [--home F] [--port N] | list | service <print|install|uninstall|status> [--now] | check [--fix] | pair <a> <b> [--rotate] | remove <name>',
+  usage: 'household add <name> [--home F] [--port N] [--preset NAME[,NAME]] | list | service <print|install|uninstall|status> [--now] | check [--fix] | pair <a> <b> [--rotate] | remove <name>',
   summary: 'Several people on one machine, each with their own assistant, kept apart',
   group: 'Run it',
   details:
     'One assistant serves one person. For a household, each person gets a home folder of their own: their own database, memory, rules, dashboard key, port and service. Nothing is shared, so nothing has to be kept apart inside one assistant. ' +
     '"add" makes a person\'s home if it is missing (on a free port) and lists them in the household file; "--usual" uses the usual home (~/.assistant) for that person. ' +
-    '"list" shows who is running without reading anything of theirs. "service" runs the service command once per person, each under their own name. ' +
+    '"add --preset <name>" builds that person\'s assistant from a preset (give it more than once, or with commas, to stack several; "none" for the plain one), so each person can have a different character; on a home that exists it replaces that home\'s list. ' +
+    '"list" shows each person\'s presets and who is running, without reading anything else of theirs. "service" runs the service command once per person, each under their own name. ' +
     '"check" looks for anything that would let one person reach another: a shared home, database, port or dashboard key, a home other accounts can open, a handoff peer without a secret; "--fix" closes file modes. ' +
     '"pair" lets two people\'s assistants pass requests to each other, each only with its owner\'s yes. The household file (--file, default ~/.assistant-household.json) holds names, folders, ports and addresses, never a key.',
-  examples: ['household add Dana', 'household add Sam --usual', 'household add Kim --home ~/kim-assistant --port 7460', 'household list', 'household service install --now', 'household check', 'household check --fix', 'household pair Dana Sam', 'household remove Kim'],
+  examples: ['household add Dana', 'household add Dana --preset chief-of-staff', 'household add Robin --preset coach,short-answers', 'household add Sam --usual', 'household add Kim --home ~/kim-assistant --port 7460', 'household list', 'household service install --now', 'household check', 'household check --fix', 'household pair Dana Sam', 'household remove Kim'],
   async run(ctx) {
     const { args } = ctx
     const asJson = flag(args, 'json')
@@ -222,13 +242,13 @@ command({
       const people = await Promise.all(
         household.people.map(async (person) => {
           const config = configOf(resolvePaths(person.home))
-          return { name: person.name, home: person.home, port: config?.port ?? person.port, state: !existsSync(person.home) ? ('no home folder' as const) : await answers(config, person) }
+          return { name: person.name, home: person.home, port: config?.port ?? person.port, presets: config?.presets ?? [], state: !existsSync(person.home) ? ('no home folder' as const) : await answers(config, person) }
         }),
       )
       if (asJson) return json({ file, people })
       if (!people.length) return out(`Nobody is listed in ${file} yet. Add someone with: ${prog()} household add <name>`)
-      out(table([['Name', 'Home', 'Port', ''], ...people.map((p) => [p.name, p.home, String(p.port), p.state])]))
-      return out(paint.dim(`\nEach person signs in to their own dashboard with their own link: ${prog()} open --home <their home>`))
+      out(table([['Name', 'Home', 'Port', 'Presets', ''], ...people.map((p) => [p.name, p.home, String(p.port), p.presets.join(', ') || 'none', p.state])]))
+      return out(paint.dim(`\nEach person signs in to their own dashboard with their own link: ${prog()} open --home <their home>\nTo give someone another character: ${prog()} household add <name> --preset <preset>`))
     }
 
     if (verb === 'check') {

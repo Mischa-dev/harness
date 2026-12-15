@@ -51,7 +51,7 @@ Sources live under `sources` in `config.json`, by name.
 | `inQuietHours` | `true` wakes the assistant during quiet hours too. |
 | `wakeOnFirst` | `true` makes the first check wake the assistant with everything it finds. |
 | `maxWakesPerDay` | Most wakes a day from this source. Default 12. |
-| `maxItems` | Most items shown in full in one wake. Default 20. Up to 30 more are listed by title. |
+| `maxItems` | Most items shown in full in one wake. Default 20. Up to `listedByTitle` more (default 30) are listed by title. |
 | `timeoutSeconds` | A check is given up after this long. Default 30. |
 | `options` | Settings for a kind an extension added. |
 
@@ -62,12 +62,23 @@ Defaults for all sources are under `settings.sources`:
 ```json
 {
   "settings": {
-    "sources": { "timeoutSeconds": 30, "maxWakesPerDay": 12, "maxItems": 20, "maxBytes": 1000000, "maxBackoffMinutes": 360 }
+    "sources": { "timeoutSeconds": 30, "maxWakesPerDay": 12, "maxItems": 20, "listedByTitle": 30, "keepItems": 200, "itemChars": 4000, "maxBytes": 1000000, "maxBackoffMinutes": 360 }
   }
 }
 ```
 
-`maxBytes` is the most that is read from an address, a tool or a program in one check.
+The values shown are the defaults.
+
+| Key | What it does |
+|---|---|
+| `maxItems` | Most items shown in full in one wake, unless a source sets its own. |
+| `listedByTitle` | Past `maxItems`, how many more items of one wake are listed by their title alone. The rest are only counted ("12 more are not shown"). `0` lists none. |
+| `keepItems` | Most items one source keeps while they wait to be handed over (in quiet hours, past the day's limit, while the budget for unasked work is used up). Past that the oldest are dropped, and the wake says how many. |
+| `itemChars` | Most characters kept of one item's text, from 200 to 20000. A longer one is cut. |
+| `maxBytes` | The most that is read from an address, a tool or a program in one check. |
+| `maxBackoffMinutes` | A source that keeps failing is tried again at most this far apart. |
+
+All the items of one wake together are cut to fit about 20,000 characters, however these are set. That bound is not a setting: it is what one event may carry to the model.
 
 ## The kinds
 
@@ -280,7 +291,8 @@ All routes need the dashboard key.
 
 ## Changing how it behaves
 
-- **What the model is told:** edit `prompts/source.md` in your home's `prompts/` folder (it wins over the built-in one), or give one source its own file with `prompt`. The file may use `{{source}}`, `{{kind}}`, `{{count}}`, `{{note}}`, `{{items}}`, `{{owner}}` and `{{name}}`.
+- **What the model is told:** edit `prompts/source.md` in your home's `prompts/` folder (it wins over the built-in one), or give one source its own file with `prompt`. The file may use `{{source}}`, `{{kind}}`, `{{count}}`, `{{note}}`, `{{items}}`, `{{taste}}` (your latest answers to the assistant's ideas, so a source does not turn into an idea you already said no to), `{{owner}}`, `{{name}}` and the other values every prompt file has.
+- **What `/sources` says:** every line of it is a sentence registered under `sources.<key>`, so your home's `words.json` (or a preset's) can reword it: `{ "sources.none": "Nothing is watched yet." }`. [words.md](words.md) lists every key. The result of the last check and the reason items wait are kept with the source as they were written, and shown as they are.
 - **What triage is told:** `prompts/triage.md`, shared with webhooks.
 - **Leave the whole part out:** `"parts": { "without": ["sources"] }`.
 
@@ -290,9 +302,8 @@ A kind is one function that returns what is new. Put a file in your home's `exte
 
 ```ts
 // ~/.assistant/extensions/weather-source.ts
-import { registerSourceKind } from '/path/to/assistant/src/parts/sources.ts'
-
-export default function () {
+export default function (api) {
+  const registerSourceKind = api.use('sources.registerKind')
   registerSourceKind('weather', {
     // Optional: what is missing from a source's settings.
     problems: (source) => (source.options?.city ? [] : ['it needs options.city.']),
@@ -311,7 +322,7 @@ export default function () {
 "storms": { "kind": "weather", "everyMinutes": 30, "options": { "city": "Denver" } }
 ```
 
-Write the import with the full path of the assistant's own folder. What `ctx` gives you:
+`use('sources.registerKind')` gives the same function as `registerSourceKind` in `src/parts/sources.ts`, without importing a file of the assistant by its path (an import with the full path works too). What `ctx` gives you:
 
 - `ctx.http(url, { headers, method, body })`: a request with the timeout, the size cap and the redirect rules below.
 - `ctx.run(command, args, options)`: a program with an argument list.

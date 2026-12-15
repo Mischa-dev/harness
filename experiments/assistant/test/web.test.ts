@@ -367,6 +367,35 @@ test('web_fetch says what it brings is outside content, marks the turn, and hand
   }
 })
 
+test('"keepMinutes" decides how long a page read a moment ago is kept for its next part, and 0 keeps none', async () => {
+  const long = Array.from({ length: 400 }, (_v, i) => `<p>Paragraph ${i} of the long page.</p>`).join('')
+  const before = { ...web }
+  try {
+    const asked = async (keepMinutes: number, waitMinutes: number) => {
+      const { transport, asked } = site({ 'https://example.com/kept': () => answer(200, { 'content-type': 'text/html' }, long) })
+      Object.assign(web, { lookup: names(), transport })
+      const w = world(
+        async ({ use }) => {
+          const first = (await use('web_fetch', { url: 'https://example.com/kept' })).text
+          w.clock.advance(waitMinutes * 60_000)
+          await use('web_fetch', { url: 'https://example.com/kept', offset: +/"offset": (\d+)/.exec(first)![1]! })
+          return 'done'
+        },
+        { config: { settings: { web: { maxChars: 3000, keepMinutes } } } },
+      )
+      w.assistant.receive('read it')
+      await w.assistant.settle()
+      return asked.length
+    }
+    assert.equal(await asked(5, 4), 1, 'within the time, the next part comes from memory')
+    assert.equal(await asked(5, 6), 2, 'after it, the page is fetched again')
+    assert.equal(await asked(0, 0), 2, '0 keeps nothing')
+  } finally {
+    Object.assign(web, before)
+  }
+  assert.match(checkConfig({ settings: { web: { keepPages: 0 } } }).join('\n'), /settings\.web\.keepPages/)
+})
+
 test('the web settings are checked with everything else', () => {
   assert.deepEqual(checkConfig({ settings: { web: { allowPrivate: true, allow: ['nas.home'], maxBytes: 100_000 } } }), [])
   assert.match(checkConfig({ settings: { web: { maxBytes: 5 } } }).join(' '), /settings\.web\.maxBytes/)

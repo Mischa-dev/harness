@@ -4,11 +4,13 @@
 
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { fromZoned } from '../src/clock.ts'
 import { checkConfig } from '../src/config.ts'
 import { dashboardKey } from '../src/home.ts'
-import type { Assistant, Channel } from '../src/assistant.ts'
+import type { Assistant, Card, Channel, PartCard } from '../src/assistant.ts'
 import { desktopChannel, discordChannel, ntfyChannel, slackChannel, slackText, webhookChannel, type HttpPost } from '../src/parts/channels.ts'
 import { channelKind, channelKindNames, registerCards, type PartCardInput } from '../src/registry.ts'
 import type { Script } from '../src/engine.ts'
@@ -373,4 +375,120 @@ test('the kinds are registered, accept their settings in config.json, and refuse
   assert.throws(() => channelKind('ntfy')!({ kind: 'ntfy', topic: 'abc', priority: { approval: 9 } }, 'phone'), /number from 1 to 5/)
   assert.throws(() => channelKind('ntfy')!({ kind: 'ntfy', topic: 'abc', dashboardUrl: 'https://nyx.example.net/?key=abc123' }, 'phone'), /without the key/)
   assert.throws(() => channelKind('slack')!({ kind: 'slack', urlEnv: 'TEST_SLACK_URL_NOT_SET' }, 'work'), /environment variable TEST_SLACK_URL_NOT_SET is not set/)
+})
+
+// --- what the settings and the words file change ---
+
+const approvalCard = (detail: string): Card => ({ type: 'approval', id: 5, tool: 'edit', rule: '', lane: 'chat', summary: 'Edit notes.md', detail, reason: 'It changes a file outside the workspace.', outside: false, offerAlways: false, created: 0 })
+const partCard = (detail: string): PartCard => ({ type: 'part', part: 'handover', id: 'h-9', title: 'A draft for Dana', text: 'Ready to send.', detail, actions: [{ id: 'send', label: 'Send' }], created: 0 })
+
+test('"cardDetail" decides how much of a card\'s longer text a channel is given, and a webhook sends an approval whole only by default', async () => {
+  const diff = `DIFF-START\n${'- old line\n+ new line\n'.repeat(40)}DIFF-END`
+  const draft = 'DRAFT-WORDS: Dear Dana, the door code is 4711.'
+  const w = world(script)
+  const webhook = async (cardDetail?: unknown) => {
+    const { posted, http } = service()
+    const channel = webhookChannel('home', { kind: 'webhook', url: 'https://hook.example.net/in', ...(cardDetail !== undefined ? { cardDetail } : {}) }, http)
+    await channel.start?.(w.assistant)
+    await channel.card!(approvalCard(diff))
+    await channel.card!(partCard(draft))
+    return posted
+  }
+  // As shipped: the approval's diff arrives whole, the part's draft does not arrive.
+  const shipped = await webhook()
+  assert.equal(shipped[0]!.body.card.detail, diff)
+  assert.equal('detail' in shipped[1]!.body.card, false)
+  assert.equal(shipped[1]!.raw.includes('4711'), false)
+  // false: neither leaves, and the words never held them.
+  const none = await webhook(false)
+  assert.equal(none[0]!.body.card.detail, '')
+  assert.equal(none.some((p) => p.raw.includes('DIFF-START') || p.raw.includes('4711')), false)
+  assert.equal(none[0]!.body.card.summary, 'Edit notes.md')
+  // A number: the start of it, cut where a line ends.
+  const some = await webhook(200)
+  assert.ok(some[0]!.body.card.detail.startsWith('DIFF-START\n- old line') && some[0]!.body.card.detail.endsWith(' …') && some[0]!.body.card.detail.length <= 202)
+  assert.equal(some[0]!.raw.includes('DIFF-END'), false)
+  assert.equal(some[1]!.body.card.detail, draft)
+  // One rule each: the draft goes, the diff stays.
+  const each = await webhook({ approval: false, part: true })
+  assert.equal(each[0]!.raw.includes('DIFF-START'), false)
+  assert.equal(each[1]!.body.card.detail, draft)
+  assert.equal(each[1]!.body.text, 'Ready to send.\n\nAnswer in the dashboard.', 'a webhook carries the longer text in the card, not in the words')
+
+  // A channel that sends words gets none of it by default, and puts what the setting allows before the last line.
+  const ntfy = service()
+  const quiet = ntfyChannel('phone', { kind: 'ntfy', topic: 'abc' }, ntfy.http)
+  const loud = ntfyChannel('phone', { kind: 'ntfy', topic: 'abc', cardDetail: { approval: 60, part: true } }, ntfy.http)
+  for (const channel of [quiet, loud]) await channel.start?.(w.assistant)
+  await quiet.card!(approvalCard('rm -rf build'))
+  await loud.card!(approvalCard('rm -rf build'))
+  await loud.card!(partCard(draft))
+  assert.deepEqual(ntfy.posted.map((p) => p.body.message), [
+    'Edit notes.md\n\nIt changes a file outside the workspace.\n\nAnswer in the dashboard.',
+    'Edit notes.md\n\nrm -rf build\n\nIt changes a file outside the workspace.\n\nAnswer in the dashboard.',
+    `Ready to send.\n\n${draft}\n\nAnswer in the dashboard.`,
+  ])
+  assert.throws(() => webhookChannel('home', { kind: 'webhook', url: 'https://hook.example.net/in', cardDetail: 'everything' }, service().http), /"cardDetail" says how much/)
+  assert.throws(() => ntfyChannel('phone', { kind: 'ntfy', topic: 'abc', cardDetail: { ideas: true } }, service().http), /"cardDetail" says how much/)
+})
+
+test('"only" limits a channel to the kinds of thing it names', async () => {
+  const { posted, http } = service()
+  const w = await connect(() => ntfyChannel('phone', { kind: 'ntfy', topic: 'abc', only: ['approval', 'error'] }, http))
+  await w.job('the washing machine is done')
+  assert.equal(posted.length, 0, 'a plain message is not among them')
+  w.assistant.receive('ask me')
+  await w.assistant.settle()
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal(posted.length, 0, 'nor is a question')
+  w.assistant.receive('push it')
+  await until(() => posted.length === 1, 'the approval')
+  assert.equal(posted[0]!.body.title, 'Nyx needs your yes')
+  assert.throws(() => ntfyChannel('phone', { kind: 'ntfy', topic: 'abc', only: ['approvals'] }, http), /"only" is a list/)
+  assert.throws(() => ntfyChannel('phone', { kind: 'ntfy', topic: 'abc', only: 'approval' }, http), /"only" is a list/)
+})
+
+test('how long a text may be, how many posts it becomes, and the signs each kind carries are settings', async () => {
+  process.env.TEST_LIMIT_DISCORD = 'https://discord.com/api/webhooks/1/limit'
+  try {
+    const long = Array.from({ length: 400 }, (_v, i) => `Sentence number ${i} of a long report.`).join(' ')
+    const ntfy = service()
+    const discord = service()
+    const ran: { file: string; args: string[] }[] = []
+    const w = world(script)
+    const channels = [
+      ntfyChannel('phone', { kind: 'ntfy', topic: 'abc', maxChars: 300, tags: { message: 'bell', error: '' } }, ntfy.http),
+      discordChannel('chat', { kind: 'discord', urlEnv: 'TEST_LIMIT_DISCORD', maxPosts: 2 }, discord.http),
+      desktopChannel('desk', { kind: 'desktop', maxChars: 200, urgency: { message: 'low', error: 'critical' } }, async (file, args) => void ran.push({ file, args }), 'linux'),
+    ]
+    for (const channel of channels) await channel.start?.(w.assistant)
+    for (const channel of channels) await channel.message!({ id: 1, role: 'assistant', text: long, created: 0, event: null, channel: 'notify' }, true)
+    for (const channel of channels) await channel.message!({ id: 2, role: 'assistant', text: 'It broke.', created: 0, event: null, channel: 'error' }, true)
+    assert.ok(ntfy.posted[0]!.body.message.length <= 300 && ntfy.posted[0]!.body.message.endsWith(' …'))
+    assert.deepEqual(ntfy.posted[0]!.body.tags, ['bell'])
+    assert.equal('tags' in ntfy.posted[1]!.body, false, 'an empty tag name shows no sign')
+    assert.equal(discord.posted.length, 3, 'two posts for the long text, one for the short')
+    assert.match(discord.posted[1]!.body.content, /\n\n\(Cut here\. The whole text is in the dashboard\.\)$/)
+    assert.ok(ran[0]!.args.at(-1)!.length <= 200)
+    assert.deepEqual([ran[0]!.args[3], ran[1]!.args[3]], ['low', 'critical'])
+
+    assert.throws(() => ntfyChannel('phone', { kind: 'ntfy', topic: 'abc', maxChars: 9000 }, ntfy.http), /"maxChars" is a whole number from 200 to 3500/)
+    assert.throws(() => ntfyChannel('phone', { kind: 'ntfy', topic: 'abc', tags: { message: 'not a tag!' } }, ntfy.http), /"tags" of an ntfy channel/)
+    assert.throws(() => discordChannel('chat', { kind: 'discord', urlEnv: 'TEST_LIMIT_DISCORD', maxPosts: 0 }, discord.http), /"maxPosts" is a whole number from 1 to 20/)
+    assert.throws(() => desktopChannel('desk', { kind: 'desktop', urgency: { message: 'loud' } }, async () => {}, 'linux'), /"urgency" of a desktop channel/)
+  } finally {
+    delete process.env.TEST_LIMIT_DISCORD
+  }
+})
+
+test('a words file changes the sentences these channels add', async () => {
+  const { posted, http } = service()
+  const w = world(script)
+  writeFileSync(join(w.paths.root, 'words.json'), JSON.stringify({ 'channels.answer': 'Antwoord in het dashboard.', 'channels.approval-title': '{{name}} vraagt je ja', 'channels.open': 'Open het dashboard' }))
+  const channel = ntfyChannel('phone', { kind: 'ntfy', topic: 'abc', dashboardUrl: 'https://nyx.example.net/' }, http)
+  await channel.start?.(w.assistant)
+  await channel.card!(approvalCard(''))
+  assert.equal(posted[0]!.body.title, 'Nyx vraagt je ja')
+  assert.equal(posted[0]!.body.message, 'Edit notes.md\n\nIt changes a file outside the workspace.\n\nAntwoord in het dashboard.')
+  assert.equal(posted[0]!.body.actions[0].label, 'Open het dashboard')
 })

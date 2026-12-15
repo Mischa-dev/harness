@@ -14,6 +14,9 @@ Decide what this needs, and pick the smallest thing that fits:
 - A note in memory, when it is worth knowing later and not worth an interruption.
 - An open loop (loop_open), when it is something to come back to or to wait on.
 - A message to {{owner}} (notify), when they would want to know now. Lead with what happened and what, if anything, they need to decide.
-- An idea card (pitch), when it points at work worth doing that they have not asked for.
+- An idea card (pitch), when it points at work worth doing that they have not asked for. Look first at how {{owner}} answered your earlier ideas, below. Do not propose again what they said no to, and take "less like this" as a wish for fewer ideas of that kind.
 
 When in doubt, stay silent. Do not notify to say that nothing happened.
+
+How {{owner}} answered your earlier ideas, newest last:
+{{taste}}

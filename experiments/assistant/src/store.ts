@@ -278,15 +278,17 @@ export class Store {
   }
   /**
    * After a restart, work that was still marked as running was cut off by a crash (a clean stop
-   * puts its work back itself, see requeueRunning). It goes back in the queue, up to the third
-   * time: something that takes the process down three times is given up on, and the caller
-   * tells the owner what that was.
+   * puts its work back itself, see requeueRunning). It goes back in the queue, up to the
+   * `limit`th time (limits.crashesBeforeGivingUp, 3 unless set): something that takes the process
+   * down that often is given up on, and the caller tells the owner what that was.
    */
-  recover(): { requeued: number; failed: EventRow[] } {
+  recover(limit = CRASH_LIMIT): { requeued: number; failed: EventRow[] } {
+    // The limit is a setting (limits.crashesBeforeGivingUp); a whole number, so it is safe to write into the statement.
+    const most = Math.max(1, Math.floor(limit))
     return this.tx(() => {
       this.run("UPDATE events SET crashes=crashes+1 WHERE status='running'")
-      const failed = this.all<EventRow>(`SELECT * FROM events WHERE status='running' AND crashes>=${CRASH_LIMIT}`)
-      this.run(`UPDATE events SET status='failed', error='Cut off by a restart ${CRASH_LIMIT} times', finished=? WHERE status='running' AND crashes>=${CRASH_LIMIT}`, this.clock.now())
+      const failed = this.all<EventRow>(`SELECT * FROM events WHERE status='running' AND crashes>=${most}`)
+      this.run(`UPDATE events SET status='failed', error='Cut off by a restart ${most} times', finished=? WHERE status='running' AND crashes>=${most}`, this.clock.now())
       const requeued = this.run("UPDATE events SET status='queued' WHERE status='running'")
       return { requeued: Number(requeued.changes), failed }
     })

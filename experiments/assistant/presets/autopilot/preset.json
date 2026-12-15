@@ -1,0 +1,28 @@
+{
+  "description": "Acts first and reports after, wherever the rules allow. More unasked work a day, short reports of what it did.",
+  "config": {
+    "initiative": 4,
+    "lanes": {
+      "background": { "concurrency": 2 },
+      "worker": { "concurrency": 3 }
+    },
+    "routines": {
+      "heartbeat": { "everyMinutes": 15 },
+      "sweep": { "cron": "0 10,14,18 * * *" },
+      "report": { "prompt": "report.md", "cron": "30 18 * * *", "minInitiative": 3 }
+    },
+    "limits": {
+      "unaskedTurnsPerDay": 120,
+      "notifyPerDay": 10,
+      "approvalWaitSeconds": 30
+    },
+    "pitches": { "maxOpen": 3 },
+    "settings": {
+      "prepared": { "notify": "digest" },
+      "style": { "length": "brief", "tone": "plain", "explain": "little" }
+    }
+  },
+  "policy": {
+    "promoteAfter": 2
+  }
+}

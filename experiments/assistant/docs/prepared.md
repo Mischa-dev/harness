@@ -69,6 +69,7 @@ Under `settings.prepared` in `config.json`. Everything has a default; write only
 | `briefRoutine` | `"morning"` | The routine whose turn is told what is waiting, whatever `notify` is. Empty: none. |
 | `lane` | `"worker"` | The lane that carries out an item when you say "do it". |
 | `folders` | `[]` | More folders a suggested file may come from, besides the workspace and the folders your areas name. `~` is your home folder. |
+| `shownInState` | `20` | How many waiting items the assistant sees listed at the start of every turn (1 to 100). The rest are counted, and `prepared_list` shows them all. A lower number makes every turn's prompt shorter; a higher one helps it avoid preparing the same matter twice when many wait. |
 
 A misspelled key is reported as an unknown setting.
 
@@ -160,6 +161,8 @@ The page is told about every change through the `prepared` change signal, and th
 
 The list in chat shows titles and how each item stands, never a draft: a chat answer is stored in the conversation and sent to your channels, and the drafts are meant to stay in the home.
 
+Every sentence `/ready` answers with is registered under `ready.<key>`, and every answer to a button under `prepared.<key>`, so your home's `words.json` (or a preset's) can reword them: `{ "ready.none-open": "All clear." }`. [words.md](words.md) lists every key.
+
 ### In the terminal
 
 ```
@@ -190,7 +193,7 @@ By default you hear nothing until the morning brief. The turn of the routine nam
 
 With `notify: "digest"` every other routine gets a similar line when something is new, and adds it only to a message it sends anyway.
 
-With `notify: "each"` the code itself sends one low-urgency message per new or changed item through the usual notify path.
+With `notify: "each"` the code itself sends one low-urgency message per new or changed item through the usual notify path. Its wording is `prepared.new` (`Ready for you: "<title>"`), `prepared.again`, `prepared.updated` and `prepared.newer-waiting`, and your home's `words.json` can change each of them. The words of the brief and digest lines are `prompts/prepared-brief.md`.
 
 ## Withdrawing an item from code
 

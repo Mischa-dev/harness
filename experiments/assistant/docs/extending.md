@@ -1,6 +1,6 @@
 # Adding to it with code of your own
 
-Most changes need no code: a setting, a rule or a prompt file does it ([map.md](map.md) says which). When you want something the assistant does not have (a tool, a way to reach you, a command, a new thing to watch), you add a file to your home. This page shows every place code can plug in, each with a small complete example.
+Most changes need no code: a setting, a rule, a prompt file, a reworded sentence or a preset does it ([map.md](map.md) says which, and [personalising.md](personalising.md) shows them as one idea). When you want something the assistant does not have (a tool, a way to reach you, a command, a new thing to watch), you add a file to your home. This page shows every place code can plug in, each with a small complete example.
 
 ## An extension file
 
@@ -404,6 +404,94 @@ export default ({ provide }) => {
   provide('tides.table', (place) => ({ place, high: '14:10', low: '20:25' }))
 }
 ```
+
+### Sentences the owner reads
+
+Anything your code shows the owner (a card's title, a button, a notice, the answer to a chat command) is a sentence they may want to reword, or read in another language. Register each with a short key and its default wording, and say it with `say`: a `words.json` in the home or in a preset then rewords it, and `assistant words list` shows it beside the built-in ones. Use your extension's name as the first part of the key. Text the model reads is not a sentence: that belongs in a prompt file.
+
+```ts extension
+// extensions/tides-words.ts
+import { registerWords, say } from 'ASSISTANT/src/words.ts'
+
+registerWords('tides', {
+  high: { text: 'High tide at {{place}} is at {{time}}.', note: '{{place}} is a harbour, {{time}} a time of day.' },
+})
+
+export default ({ assistant, registerCommand }) => {
+  registerCommand({
+    name: 'high-tide',
+    description: 'When the next high tide is.',
+    run: () => say(assistant.paths, 'tides.high', { place: 'Harlingen', time: '14:10' }),
+  })
+}
+```
+
+```json
+{ "tides.high": "Hoogwater in {{place}} om {{time}}." }
+```
+
+Register at the top of the file, as here, so the sentences are known as soon as the file is loaded: `assistant doctor` then knows that a line in `words.json` for `tides.high` is used. A rewording that drops or invents a `{{value}}` is refused by `assistant words set` and named by `assistant doctor`. [words.md](words.md) has the rest.
+
+### A preset of your own, beside an extension
+
+A preset is a folder, not code, so there is no `register` function for one: the assistant looks for presets only in the checkout's `presets/` and the home's `presets/`. An extension that wants to come with a way of behaving ships the folder next to it, and the owner copies it into the home:
+
+```
+~/.assistant/
+  extensions/tides.ts
+  presets/sailor/
+    preset.json     { "description": "Talks like a harbour master.", "config": { "settings": { "tides": { "days": 3 } } } }
+    SOUL.md
+    words.json      { "tides.high": "High water at {{place}}, {{time}}. Mind the sandbanks." }
+```
+
+and names it with `assistant setup --preset sailor`. A preset's `config` may set your extension's own settings (under `settings.<name>`), and its `words.json` may reword your sentences, so a preset can give an extension a character too. A preset may also carry keys of its own in `preset.json` beside `config` and `policy`: they are kept in the preset's `extra`, for a part or extension that gives them a meaning (read them with `findPreset` or `layersOf` from `src/layers.ts`). The assistant's own tools can never write into the home's `presets/`. [presets.md](presets.md) has the folder in full.
+
+### Providing and using services
+
+The same `provide` and `use` let parts and extensions offer each other a function by name, as a service, so one can build on another without knowing its file. The style part, for one, offers `style.for`: the words that say how the owner wants to be written to, for a channel or a lane. An extension that has the model write something for the owner adds them to its own prompt:
+
+```ts extension
+// extensions/tides-summary.ts
+export default ({ assistant, registerCommand, use }) => {
+  registerCommand({
+    name: 'tide-summary',
+    description: 'A summary of the week\'s tides, written the way the owner likes to read.',
+    run: async () => {
+      // undefined when the style part is left out: the summary is then written without it.
+      const styleFor = use('style.for')
+      const style = styleFor ? styleFor(assistant, { lane: 'background' }) : ''
+      return assistant.ask('main', `Summarise tide tables for the owner.\n${style}`, 'High 14:10, low 20:25.')
+    },
+  })
+}
+```
+
+Always allow for `use` returning `undefined`: the part that provides a service may be left out with `parts.without`. [map.md](map.md), "Every service parts offer", lists the names the parts that ship offer.
+
+### A signal for proposals
+
+The tuning part proposes changes to the assistant's own settings and words ([tuning.md](tuning.md)). Some proposals come from the model; others come from *signals*: plain code that looks at what the owner did and returns at most one proposed change, with the numbers that justify it. The tuning part offers `registerSignal` as a service (and `proposeChange`, to propose a change directly). A proposal from a signal goes through the same checks as any other and waits on a card for the owner's yes, so a signal cannot change anything by itself.
+
+```ts
+// extensions/tides-signal.ts
+export default ({ use }) => {
+  const registerSignal = use('registerSignal')
+  if (!registerSignal) return // the tuning part is left out
+  registerSignal({
+    name: 'tides-days',
+    description: 'Proposes more days of tides when the owner keeps asking about the weekend.',
+    settings: { times: { default: 3, min: 1, max: 50, description: 'How many such questions before it proposes.' } },
+    run: (ctx) => {
+      const asked = ctx.store.recentMessages(200).filter((m) => m.role === 'user' && /weekend/i.test(m.text) && /tide/i.test(m.text)).length
+      if (asked < ctx.settings.times) return undefined
+      return { kind: 'setting', path: 'settings.tides.days', value: 3, title: 'Show three days of tides', why: `You asked about the weekend's tides ${asked} times lately.` }
+    },
+  })
+}
+```
+
+Its numbers are settings (`settings.tuning.signal.tides-days.times`, and `enabled: false` to switch it off). The shape of a signal and of a proposed change is in `src/tuning/signals.ts` and `src/tuning/changes.ts`. This example is not loaded by the page's test, because it depends on the tuning part.
 
 ## Plug points that belong to a part
 

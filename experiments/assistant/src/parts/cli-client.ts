@@ -50,6 +50,9 @@ function cardText(card: AnyCard): string {
 
 type Answer = { ok: boolean; text: string }
 
+/** What the state says about the layers in force, once the running assistant carries it. */
+type LayersInState = { presets?: string[]; modes?: { name: string; until: number | null; why: 'you' | 'schedule' | null }[] }
+
 // --- status ---------------------------------------------------------------------------------------
 
 command({
@@ -73,11 +76,15 @@ command({
       }
       throw e
     }
+    // Which presets it is built from and which modes are on: drawn only when the running assistant says so (an older one does not).
+    const { presets, modes } = s as State & LayersInState
     if (asJson)
-      return json({ running: true, url: client.url, name: s.name, mode: s.mode, initiative: s.initiative, problems: s.problems, quiet: s.quiet, quietUntil: s.quietUntil, paused: s.paused, overBudget: s.overBudget, working: s.working, lanes: s.lanes, queue: s.queue, cards: s.cards, spent: s.spent, channels: s.channels })
+      return json({ running: true, url: client.url, name: s.name, mode: s.mode, initiative: s.initiative, ...(presets ? { presets } : {}), ...(modes ? { modes } : {}), problems: s.problems, quiet: s.quiet, quietUntil: s.quietUntil, paused: s.paused, overBudget: s.overBudget, working: s.working, lanes: s.lanes, queue: s.queue, cards: s.cards, spent: s.spent, channels: s.channels })
     const tz = s.timezone
     const rows: string[][] = []
     if (s.problems.length) rows.push(['Problems', paint.red(s.problems.join('\n'))])
+    if (presets?.length) rows.push(['Presets', presets.join(', then ')])
+    if (modes?.length) rows.push(['Modes', modes.map((m) => `${m.name} is on${m.until ? ` until ${localStamp(m.until, tz)}` : ''}${m.why === 'schedule' ? ', by its schedule' : ''}`).join('\n')])
     if (s.paused) rows.push(['Paused', `Routines are paused until ${localStamp(s.paused, tz)}.`])
     if (s.quiet || s.quietUntil) rows.push(['Quiet', s.quietUntil ? `Messages you did not ask for wait until ${localStamp(s.quietUntil, tz)}.` : 'Quiet hours: messages you did not ask for wait until they end.'])
     if (s.overBudget) rows.push(['Budget', `Unasked background work is stopped: ${s.overBudget}.`])

@@ -314,3 +314,26 @@ test('/recall and the route show the best matches with where each is', async () 
   assert.deepEqual((await call(w.assistant, '/api/recall?q=where%20is%20the%20key%20to%20the%20car&auto=1')).data.hits, [])
   assert.deepEqual((await call(w.assistant, '/api/recall?q=%22%20OR%20*')).data.hits, [])
 })
+
+// --- what the owner can change ---
+
+test('"results" and "conversationChars" decide how much a search shows; the size warning and /recall\'s words can be changed', async () => {
+  const w = world(() => 'ok', { config: { memory: { limits: { 'MEMORY.md': 300 } }, settings: { recall: { results: 2, conversationChars: 300 } } } })
+  for (let i = 0; i < 4; i++) note(w, `state/notes/plant-${i}.md`, `# Plant ${i}\n\nThe fern needs water on Fridays.`)
+  w.assistant.store.say('user', `fern ${'and more about the fern '.repeat(40)}`)
+  w.clock.advance(60_000)
+  await ask(w, '/recall fern')
+  const shown = w.assistant.store.recentMessages(5).filter((m) => m.role === 'note').at(-1)!.text
+  assert.equal(shown.split('\n').filter((line) => /^\d+\. /.test(line)).length, 2)
+  const said = search(w.assistant, 'fern', { sources: ['conversation'] })[0]!
+  assert.equal(said.text.length, 301)
+
+  writeFileSync(join(w.paths.root, 'words.json'), JSON.stringify({ 'recall.nothing': 'Niets gevonden.' }))
+  await ask(w, '/recall zebra')
+  assert.equal(w.assistant.store.recentMessages(5).at(-1)!.text, 'Niets gevonden.')
+
+  note(w, 'state/MEMORY.md', `# Memory\n${'A fact worth keeping. '.repeat(40)}`)
+  mkdirSync(w.paths.prompts, { recursive: true })
+  writeFileSync(join(w.paths.prompts, 'memory-size.md'), 'Too long for {{owner}}:\n{{files}}\nShorten {{them}}.')
+  assert.match(systemPrompt(w.assistant, 'chat'), new RegExp(`Too long for Sam:\\n- ${join(w.paths.state, 'MEMORY.md')} is 888 characters[^\\n]*\\nShorten it\\.`))
+})

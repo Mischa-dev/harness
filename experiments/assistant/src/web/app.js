@@ -10,6 +10,7 @@
 
 import { $, button, copyText, h, icon, put, segmented } from './dom.js'
 import { clock, cronText, duration, plural } from './format.js'
+import { modes, onNow, switchMode, untilText } from './modes.js'
 import { closePalette, openPalette } from './palette.js'
 import * as S from './schema.js'
 import { api, boot, has, now, on, state } from './state.js'
@@ -22,9 +23,11 @@ import ready from './view-prepared.js'
 import settings from './view-settings.js'
 import usage from './view-usage.js'
 import work from './view-work.js'
+import yours, { morePlaces } from './view-yours.js'
 import { TERMS, explain } from './words.js'
+import { promptSource } from './yours.js'
 
-const VIEWS = [nowView, ready, chat, work, memory, settings, usage, exam]
+const VIEWS = [nowView, ready, chat, work, memory, yours, settings, usage, exam]
 /** On a phone the first four get a tab; the rest are behind "More". */
 const TABS = 4
 
@@ -147,10 +150,30 @@ function drawTop() {
 
   const cards = snap?.cards.length ?? 0
   const marks = flags(snap)
-  const signature = JSON.stringify([cards, current, snap?.name, marks.map((f) => f.text)])
+  const modesNow = onNow()
+  const signature = JSON.stringify([cards, current, snap?.name, marks.map((f) => f.text), modesNow.map((m) => [m.name, m.until, m.description])])
   if (tools.dataset.sig === signature) return
   tools.dataset.sig = signature
-  put(tools, marks.map((f) => h('button', { type: 'button', class: `pill pill-${f.kind} flag-pill`, title: f.title, onclick: toBanners }, f.text)), cards && current !== 'now' ? h('button', { type: 'button', class: 'pill pill-warn need-pill', onclick: () => go('now') }, `${cards} ${cards === 1 ? 'needs' : 'need'} you`) : null, h('button', { type: 'button', class: 'pill pill-quiet jump-pill', onclick: palette, title: 'Jump to anything (Ctrl or Cmd + K)' }, icon('search', 15), h('span', {}, 'Jump to'), h('kbd', {}, navigator.platform?.startsWith('Mac') ? '⌘K' : 'Ctrl K')))
+  put(tools, modesNow.map(modePill), marks.map((f) => h('button', { type: 'button', class: `pill pill-${f.kind} flag-pill`, title: f.title, onclick: toBanners }, f.text)), cards && current !== 'now' ? h('button', { type: 'button', class: 'pill pill-warn need-pill', onclick: () => go('now') }, `${cards} ${cards === 1 ? 'needs' : 'need'} you`) : null, h('button', { type: 'button', class: 'pill pill-quiet jump-pill', onclick: palette, title: 'Jump to anything (Ctrl or Cmd + K)' }, icon('search', 15), h('span', {}, 'Jump to'), h('kbd', {}, navigator.platform?.startsWith('Mac') ? '⌘K' : 'Ctrl K')))
+}
+
+/**
+ * A mode that is on, small but on every view: its name (a tap shows what it changes) and a
+ * button that switches it off. Nobody should wonder why it behaves differently right now.
+ */
+function modePill(mode) {
+  const until = untilText(mode.until)
+  const off = (e) =>
+    act(e.currentTarget, async () => {
+      const result = await switchMode(mode.name, false)
+      toast(result?.text || `${mode.name} is off.`, result?.ok === false ? 'error' : 'ok', `mode:${mode.name}`)
+    })
+  return h(
+    'span',
+    { class: 'pill pill-mode', title: `${mode.description ? `${mode.description} ` : ''}It lies over your own settings while it is on.` },
+    h('button', { type: 'button', class: 'pill-mode-name', onclick: () => go('yours', 'modes', mode.name) }, icon('bolt', 14), h('span', {}, mode.name), until && h('span', { class: 'pill-mode-until' }, `until ${until}`)),
+    h('button', { type: 'button', class: 'pill-mode-off', 'aria-label': `Switch ${mode.name} off`, title: `Switch ${mode.name} off`, onclick: off }, icon('close', 13)),
+  )
 }
 
 function drawTitle() {
@@ -193,7 +216,7 @@ async function fetchedPlaces() {
   const quiet = (path) => api(path).catch(() => null)
   const [prompts, state_, areas, home, rules, sources, hooks] = await Promise.all([quiet('/api/prompts'), quiet('/api/files?root=state'), quiet('/api/files?root=areas'), quiet('/api/files?root=home'), quiet('/api/policy'), has('GET', '/api/sources') ? quiet('/api/sources') : null, has('GET', '/api/hooks') ? quiet('/api/hooks') : null])
   const out = []
-  for (const p of prompts?.prompts ?? []) out.push({ kind: 'Prompt', label: p.name, hint: p.changed ? 'Your edited copy' : 'Built in', path: ['memory', 'prompts', p.name] })
+  for (const p of prompts?.prompts ?? []) out.push({ kind: 'Prompt', label: p.name, hint: { yours: 'Your own copy', preset: `From the ${promptSource(p).label}`, builtin: 'Built in' }[promptSource(p).kind], path: ['memory', 'prompts', p.name] })
   for (const [root, found, where] of [['state', state_, 'Memory'], ['areas', areas, 'Areas'], ['home', home, 'Character']]) for (const f of found?.files ?? []) out.push({ kind: 'File', label: f.path, hint: where, path: ['memory', 'files', root, f.path] })
   if (rules?.schema) {
     for (const { path, description } of S.flatten(rules.schema, rules.effective)) {
@@ -221,7 +244,10 @@ function palette() {
     { label: 'Theme: dark', run: () => window.assistantTheme.set('dark') },
     { label: 'Theme: follow the system', run: () => window.assistantTheme.set('system') },
   ]
-  openPalette({ places, actions, more: fetchedPlaces() })
+  // Each mode can be switched from here too: on for an hour, or off.
+  for (const m of modes.list ?? []) actions.push(m.on ? { label: `Switch ${m.name} off`, hint: m.description, run: () => switchMode(m.name, false).then((r) => toast(r?.text || `${m.name} is off.`)) } : { label: `Switch ${m.name} on for an hour`, hint: m.description, run: () => switchMode(m.name, true, 60).then((r) => toast(r?.text || `${m.name} is on.`)) })
+  const more = Promise.all([fetchedPlaces(), morePlaces()]).then((lists) => lists.flat())
+  openPalette({ places, actions, more })
 }
 
 document.addEventListener('keydown', (e) => {
@@ -286,6 +312,7 @@ on('online', (value) => {
 // Once the routes are known, views for optional parts can appear, and the address may name one.
 on('ready', show)
 on('config', drawNav)
+on('modes', drawTop)
 on('message', (m) => {
   if (m.role !== 'user' && document.hidden) unseen++
   drawTitle()

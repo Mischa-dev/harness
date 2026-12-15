@@ -83,17 +83,17 @@ function part(text: string, name: string): string {
   return (at > 0 ? pieces[at + 1]! : '').trim()
 }
 
-const SHOWN = 20
-
 /** The state block's section: what is waiting, so the model updates or withdraws instead of preparing the same thing twice. */
 export function stateSection(ctx: SectionContext): string | undefined {
   const { assistant, config, paths, event } = ctx
-  if (!preparedSettings(config).enabled) return undefined
+  const settings = preparedSettings(config)
+  if (!settings.enabled) return undefined
   const open = listPrepared(assistant, 'open')
   if (!open.length) return undefined
   const owner = config.owner
-  const out = [`Ready for ${owner} (work you prepared that waits for them; update or withdraw these, do not add the same matter twice):`, describeItems(open.slice(0, SHOWN), owner)]
-  if (open.length > SHOWN) out.push(`and ${open.length - SHOWN} more: prepared_list shows them all.`)
+  const shown = settings.shownInState
+  const out = [`Ready for ${owner} (work you prepared that waits for them; update or withdraw these, do not add the same matter twice):`, describeItems(open.slice(0, shown), owner)]
+  if (open.length > shown) out.push(`and ${open.length - shown} more: prepared_list shows them all.`)
   const which = mention(ctx, event)
   const fresh = open.filter((r) => r.told < r.revision).length
   // The brief always says what is waiting. Any other routine only passes on what is new.

@@ -7,7 +7,7 @@ import { describeArea, nextArea } from './areas.ts'
 import { fileLines, type Assistant, type SavedFile } from './assistant.ts'
 import { localDay } from './clock.ts'
 import { fill, readPrompt } from './home.ts'
-import { promptValues, tasteText, todayText } from './prompt.ts'
+import { promptValues, todayText } from './prompt.ts'
 import { registerWake } from './registry.ts'
 import type { ApprovalRow, PitchRow, QuestionRow } from './store.ts'
 
@@ -27,13 +27,12 @@ registerWake('routine', (a, _event, body: { name: string; prompt: string; profil
   // Only a prompt that uses a value pays for working it out (and the area's turn is only taken when it is used).
   const uses = (key: string) => template.includes(`{{${key}}}`)
   const area = uses('area') ? nextArea(a.paths, a.store) : undefined
-  const values = {
-    ...promptValues(a.config, a.paths),
+  // Object.assign, not a spread: {{taste}} in promptValues is only read when the file uses it.
+  const values = Object.assign(promptValues(a.config, a.paths), {
     day: localDay(a.clock.now(), a.config.timezone),
     today: uses('today') ? todayText(a.store, a.clock, a.config) : '',
-    taste: uses('taste') ? tasteText(a.paths) : '',
     area: area ? `This time, look hardest at this area:\n\n${describeArea(area)}` : uses('area') ? 'No areas are set up, so look across everything you know.' : '',
-  }
+  })
   // `tainted` is set by the timer when the reason to run was a loop written after outside content.
   return { prompt: fill(template, values), unasked: !body.asked, asked: !!body.asked, tainted: !!body.tainted, profile: body.profile }
 })

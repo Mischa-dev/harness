@@ -165,6 +165,22 @@ export function matches(query, path, description = '') {
   return words.every((word) => text.includes(word))
 }
 
+/** "unaskedTurnsPerDay" reads as "Unasked turns per day". Names people chose themselves (entries) are left alone. */
+export const humanise = (key) => {
+  const words = String(key).replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ')
+  return words === key && /[^a-z]/.test(key) ? key : words.charAt(0).toUpperCase() + words.slice(1).toLowerCase()
+}
+
+/**
+ * What each option of a choice does, when the schema says so: { option: 'one line' }. A part
+ * writes it as a description on each option (Type.Literal('short', { description: '...' })).
+ */
+export function choiceNotes(schema) {
+  const out = {}
+  for (const option of Array.isArray(schema?.anyOf) ? schema.anyOf : []) if (isObject(option) && 'const' in option && typeof (option.description ?? option.title) === 'string') out[String(option.const)] = option.description ?? option.title
+  return out
+}
+
 /** How a value reads in one short line ("on", "8", "none", "3 items"). */
 export function brief(value) {
   if (value === undefined) return 'not set'

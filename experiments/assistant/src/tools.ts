@@ -1,6 +1,7 @@
 // The assistant's own tools: the ones that make it an assistant and not a chat window.
 // Each is a small factory. To add one, write a factory and call registerTool (docs/extending.md).
-// A tool can be switched off by name in config.tools.disabled, or for one lane in its withoutTools.
+// A tool can be switched off by name in config.tools.disabled, for one lane in its withoutTools
+// (or left out by its onlyTools), or for an initiative level in initiativeLevels (registry.buildTools).
 
 import { join } from 'node:path'
 import { Type } from 'typebox'
@@ -11,8 +12,8 @@ import { tasteText } from './prompt.ts'
 import { registerTool } from './registry.ts'
 import type { EventRow, JobRow, LoopRow, QuestionRow } from './store.ts'
 
-/** A schedule the model sets for itself may not run more often than this, however it is written. */
-const SHORTEST_REPEAT_MINUTES = 5
+/** A schedule the model sets for itself may not run more often than this, however it is written (limits.shortestRepeatMinutes). */
+const shortestRepeat = (config: { limits: { shortestRepeatMinutes?: number } }) => config.limits.shortestRepeatMinutes ?? 5
 
 /**
  * For calls that undo something: a turn that read outside content may tidy up what such a
@@ -59,6 +60,7 @@ registerTool((ctx) => [
     run: (a: { title: string; prompt: string; at?: string; cron?: string; every_minutes?: number }) => {
       const now = ctx.clock.now()
       const tz = ctx.config.timezone
+      const SHORTEST_REPEAT_MINUTES = shortestRepeat(ctx.config)
       if ([a.at, a.cron, a.every_minutes].filter((v) => v !== undefined).length !== 1) throw Error('Give exactly one of at, cron or every_minutes.')
       let due: number
       if (a.cron) {
@@ -145,7 +147,7 @@ registerTool((ctx) => ({
     const now = ctx.clock.now()
     const taste = join(ctx.paths.state, 'taste', 'pitches.jsonl')
     // A second model may read the idea against the owner's past answers first, and stop a weak one.
-    const stopped = await ctx.assistant.reviewPitch(a, tasteText(ctx.paths))
+    const stopped = await ctx.assistant.reviewPitch(a, tasteText(ctx.paths, ctx.config.pitches.tasteShown))
     if (stopped) {
       appendLine(taste, { kind: 'filtered', at: new Date(now).toISOString(), title: a.title, why: a.why, plan: a.plan, reason: stopped })
       ctx.store.log('idea', `"${a.title}" was held back by the reviewer: ${stopped.slice(0, 200)}`, ctx.event)

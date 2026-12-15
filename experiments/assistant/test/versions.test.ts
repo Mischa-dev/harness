@@ -413,3 +413,16 @@ test('without git the feature turns itself off, says so once, and turns still wo
   assert.equal(w.assistant.store.activity(200).filter((a) => a.kind === 'error').length, 0)
   assert.equal(existsSync(gitDir(w.paths)), false)
 })
+
+test('"listed" sets how many changes /history shows, and a words file changes what /history and /undo say', async () => {
+  const w = scribe({ memory: { history: true }, settings: { history: { listed: 2 } } } as Settings)
+  await begin(w.assistant)
+  for (const n of [1, 2, 3]) await ask(w, `write state/notes/n${n}.md Note ${n}.`)
+  const shown = await command(w, '/history')
+  assert.equal(shown.split('\n').filter((line) => /^[0-9a-f]{7} {2}/.test(line)).length, 2)
+  assert.equal((await command(w, '/history 3')).split('\n').filter((line) => /^[0-9a-f]{7} {2}/.test(line)).length, 3)
+
+  const off = scribe({ memory: { history: false } })
+  writeFileSync(join(off.paths.root, 'words.json'), JSON.stringify({ 'history.off': 'Geschiedenis staat uit.' }))
+  assert.equal(await command(off, '/undo'), 'Geschiedenis staat uit.')
+})

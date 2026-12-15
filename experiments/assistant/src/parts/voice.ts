@@ -13,6 +13,7 @@
 //
 // To add a transcriber: registerTranscriber('name', { available(settings), transcribe(file, options) })
 // from a file in src/parts/ or the home's extensions folder, then set provider to its name.
+// What "/voice" says is registered under "voice." below, so a words.json can reword it.
 //
 // The key for an "http" server is named by an environment variable and never appears in an
 // error. Not run against a real speech model here: the tests use a stand-in program and a
@@ -27,6 +28,7 @@ import type { Assistant, Attachment } from '../assistant.ts'
 import * as registry from '../registry.ts'
 import { registerCommand, registerIncoming, registerRoute, registerSettings, settingsOf } from '../registry.ts'
 import { spawnRunner, type Runner } from '../sources/core.ts'
+import { registerWords, say } from '../words.ts'
 
 // --- settings: config.settings.voice ----------------------------------------------------------------
 
@@ -41,6 +43,7 @@ export type VoiceSettings = {
   maxSeconds: number
   maxBytes: number
   timeoutSeconds: number
+  maxChars: number
 }
 
 registerSettings('voice', {
@@ -57,10 +60,11 @@ registerSettings('voice', {
       maxSeconds: Type.Integer({ description: 'A voice note longer than this is not transcribed. The length is only known for Ogg (what phones record) and WAV files.', minimum: 1, maximum: 86_400 }),
       maxBytes: Type.Integer({ description: 'A voice note larger than this is not transcribed.', minimum: 1000, maximum: 500_000_000 }),
       timeoutSeconds: Type.Integer({ description: 'Transcribing one voice note is given up after this long.', minimum: 1, maximum: 3600 }),
+      maxChars: Type.Integer({ description: 'The most characters of one transcript that are kept. A longer one is cut and says so.', minimum: 100, maximum: 100_000 }),
     },
     { additionalProperties: false },
   ) as unknown as Record<string, unknown>,
-  defaults: { provider: 'none', command: '', args: [], url: '', model: '', keyEnv: '', language: '', maxSeconds: 600, maxBytes: 25_000_000, timeoutSeconds: 120 },
+  defaults: { provider: 'none', command: '', args: [], url: '', model: '', keyEnv: '', language: '', maxSeconds: 600, maxBytes: 25_000_000, timeoutSeconds: 120, maxChars: 10_000 },
 })
 
 export const voiceSettings = (assistant: Assistant) => settingsOf<VoiceSettings>(assistant.config, 'voice')
@@ -264,7 +268,6 @@ export function audioSeconds(data: Buffer): number | undefined {
 
 // --- reading a message as it comes in ----------------------------------------------------------------
 
-const CHARS_MAX = 10_000
 const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`
 
 /** Printed by a speech program when it heard nothing. */
@@ -297,7 +300,7 @@ export async function transcribe(assistant: Assistant, file: Pick<Attachment, 'n
       .replace(/\s+/g, ' ')
       .trim()
     if (!heard || SILENCE.test(heard)) return { problem: 'nothing could be heard in it' }
-    return { text: heard.length > CHARS_MAX ? `${heard.slice(0, CHARS_MAX)} … (cut: the voice note goes on)` : heard }
+    return { text: heard.length > settings.maxChars ? `${heard.slice(0, settings.maxChars)} … (cut: the voice note goes on)` : heard }
   } catch (e) {
     // A key must not reach the conversation, whatever a transcriber put in its error.
     const key = settings.keyEnv ? process.env[settings.keyEnv] : undefined
@@ -328,18 +331,28 @@ registerIncoming(async (assistant, message) => {
 
 // --- status: GET /api/voice and /voice ---------------------------------------------------------------
 
+// What the dashboard and "/voice" say about voice notes. A words.json changes any of it.
+registerWords('voice', {
+  off: 'Voice notes are not transcribed. Set settings.voice.provider to "command" or "http". docs/voice.md has a full example of each.',
+  unknown: { text: 'There is no transcriber called "{{provider}}". Known: {{known}}.', note: '{{provider}} is what the settings name, {{known}} the transcribers there are.' },
+  ready: { text: 'Voice notes are transcribed by {{detail}}.', note: '{{detail}} is what the transcriber says it uses, such as a program or an address.' },
+  'not-ready': { text: 'Voice notes cannot be transcribed yet: {{detail}}.', note: '{{detail}} is what is missing, as the transcriber says it.' },
+  limits: 'Limits: {{size}}, {{seconds}} seconds of audio (where the length can be told), {{timeout}} seconds to finish.',
+})
+
 export function voiceStatus(assistant: Assistant): { provider: string; available: boolean; detail: string } {
   const settings = voiceSettings(assistant)
-  if (settings.provider === 'none') return { provider: 'none', available: false, detail: 'Voice notes are not transcribed. Set settings.voice.provider to "command" or "http". docs/voice.md has a full example of each.' }
+  const word = (short: string, values?: Record<string, string | number>) => say(assistant.paths, `voice.${short}`, values)
+  if (settings.provider === 'none') return { provider: 'none', available: false, detail: word('off') }
   const transcriber = transcribers.get(settings.provider)
-  if (!transcriber) return { provider: settings.provider, available: false, detail: `There is no transcriber called "${settings.provider}". Known: ${transcriberNames().join(', ')}.` }
+  if (!transcriber) return { provider: settings.provider, available: false, detail: word('unknown', { provider: settings.provider, known: transcriberNames().join(', ') }) }
   let state: { ok: boolean; detail: string }
   try {
     state = transcriber.available(settings)
   } catch (e) {
     state = { ok: false, detail: e instanceof Error ? e.message : String(e) }
   }
-  return { provider: settings.provider, available: state.ok, detail: state.ok ? `Voice notes are transcribed by ${state.detail}.` : `Voice notes cannot be transcribed yet: ${state.detail}.` }
+  return { provider: settings.provider, available: state.ok, detail: word(state.ok ? 'ready' : 'not-ready', { detail: state.detail }) }
 }
 
 registerRoute('GET', '/api/voice', ({ assistant }) => voiceStatus(assistant))
@@ -351,6 +364,6 @@ registerCommand({
     const status = voiceStatus(assistant)
     const settings = voiceSettings(assistant)
     if (status.provider === 'none') return status.detail
-    return `${status.detail}\nLimits: ${megabytes(settings.maxBytes)}, ${settings.maxSeconds} seconds of audio (where the length can be told), ${settings.timeoutSeconds} seconds to finish.`
+    return `${status.detail}\n${say(assistant.paths, 'voice.limits', { size: megabytes(settings.maxBytes), seconds: settings.maxSeconds, timeout: settings.timeoutSeconds })}`
   },
 })

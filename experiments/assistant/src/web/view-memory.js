@@ -15,6 +15,7 @@ import { api, has, now, on, state, tz } from './state.js'
 import { openInspector } from './inspector.js'
 import { act, confirmButton, go, toast } from './ui.js'
 import { historyLine } from './words.js'
+import { promptSource } from './yours.js'
 
 let root, tabsBox, body
 let tab = 'files'
@@ -265,15 +266,30 @@ function promptsTab() {
     return h('p', { class: 'hint' }, 'Loading')
   }
   pickWantedPrompt()
-  const list = h('div', { class: 'file-list' }, h('p', { class: 'hint' }, 'The words it is given. Your edited copy wins over the built-in one; removing your copy brings the built-in back.'), h('ul', { class: 'files' }, prompts.map((p) => h('li', {}, h('button', { type: 'button', class: 'file', 'aria-current': prompt?.name === p.name ? 'true' : undefined, onclick: () => {
+  // Which layer each prompt comes from: yours, a preset's (by name), or the one it ships with.
+  const layerTag = (source) => (source.kind === 'yours' ? h('span', { class: 'tag tag-accent' }, 'yours') : source.kind === 'preset' ? h('span', { class: 'tag tag-ok', title: `From the preset ${source.name}` }, source.label) : h('span', { class: 'file-size' }, 'built in'))
+  const list = h('div', { class: 'file-list' }, h('p', { class: 'hint' }, 'The words it is given. Your own copy wins over a preset\'s, and a preset\'s over the built-in one; removing your copy brings the one below back.'), h('ul', { class: 'files' }, prompts.map((p) => h('li', {}, h('button', { type: 'button', class: 'file', 'aria-current': prompt?.name === p.name ? 'true' : undefined, onclick: () => {
     if (prompt && prompt.draft !== prompt.text && !confirm(`${prompt.name} has changes that are not saved. Leave them?`)) return
     prompt = { ...p, draft: p.text, compare: false }
     draw()
-  } }, h('span', { class: 'file-name' }, p.name), p.changed ? h('span', { class: 'tag tag-accent' }, 'edited') : h('span', { class: 'file-size' }, 'built in'))))))
+  } }, h('span', { class: 'file-name' }, p.name), layerTag(promptSource(p)))))))
   root.classList.toggle('has-open', !!prompt)
   if (!prompt) return h('div', { class: 'split' }, list, h('div', { class: 'editor' }, empty('Pick a prompt to read or change it.', 'system.md is how it behaves in general. Each routine has its own file. initiative.md says what each initiative level means.')))
-  const area = h('textarea', { class: 'editor-text', spellcheck: 'false', 'aria-label': `Contents of ${prompt.name}`, value: prompt.draft })
+  const source = promptSource(prompt)
+  // A built-in or a preset's prompt is read here, not changed: editing it means making your own copy first, which then wins.
+  const locked = source.kind !== 'yours' && !prompt.copying
+  const area = h('textarea', { class: 'editor-text', spellcheck: 'false', 'aria-label': `Contents of ${prompt.name}`, value: prompt.draft, readonly: locked })
   const status = h('span', { class: 'editor-status' })
+  const from = source.kind === 'preset' ? `the preset ${source.name}` : 'the built-in prompt'
+  const copyNote = locked
+    ? h('div', { class: 'banner banner-info prompt-copy' }, icon('file', 18), h('div', { class: 'banner-main' }, h('p', { class: 'banner-title' }, source.kind === 'preset' ? `From the preset ${source.name}` : 'Built in'), h('p', { class: 'banner-text' }, `To change it, make your own copy. Yours then wins over ${from}, and removing it brings ${from} back.`)), h('div', { class: 'banner-actions' }, button('Make my own copy', () => {
+        prompt.copying = true
+        draw()
+        requestAnimationFrame(() => document.querySelector('.view-memory .editor-text')?.focus())
+      }, { small: true, kind: 'primary', icon: 'copy' })))
+    : prompt.copying && source.kind !== 'yours'
+      ? h('p', { class: 'hint prompt-copy-hint' }, `Your own copy, starting from ${from}. Nothing is written until you save.`)
+      : null
   const saveButton = button('Save', (e) => act(e.currentTarget, async () => {
     await api(`/api/prompts/${encodeURIComponent(prompt.name)}`, { method: 'PUT', body: { text: prompt.draft } })
     toast(`Saved ${prompt.name}. It applies from the next turn.`)
@@ -281,9 +297,9 @@ function promptsTab() {
   }), { kind: 'primary' })
   const sync = () => {
     const changed = prompt.draft !== prompt.text
-    status.textContent = changed ? 'Changes not saved' : prompt.changed ? 'Your edited copy' : 'Built in'
+    status.textContent = changed ? 'Changes not saved' : source.kind === 'yours' ? 'Your own copy' : prompt.copying ? 'Your copy, not saved yet' : source.kind === 'preset' ? `From ${source.label}` : 'Built in'
     status.classList.toggle('is-dirty', changed)
-    saveButton.disabled = !changed
+    saveButton.disabled = !changed && !(prompt.copying && source.kind !== 'yours')
   }
   area.addEventListener('input', () => {
     prompt.draft = area.value
@@ -307,11 +323,12 @@ function promptsTab() {
     h('div', { class: 'editor-tools' }, against && button(prompt.compare ? 'Back to editing' : `Compare with built-in${counts.added + counts.removed ? ` (+${counts.added} −${counts.removed})` : ''}`, () => {
       prompt.compare = !prompt.compare
       draw()
-    }, { small: true }), h('span', { class: 'grow' }), prompt.changed && confirmButton('Back to built-in', 'Remove your copy?', async () => {
+    }, { small: true }), h('span', { class: 'grow' }), source.kind === 'yours' && confirmButton(prompt.from && !/^(home|you|yours)$/.test(prompt.from) ? 'Remove my copy' : 'Back to built-in', 'Remove your copy?', async () => {
       await api(`/api/prompts/${encodeURIComponent(prompt.name)}`, { method: 'DELETE' })
-      toast(`${prompt.name} is the built-in version again.`)
+      toast(`${prompt.name}: your copy is removed.`)
       await loadPrompts(true)
     }, { icon: 'undo' }), saveButton),
+    copyNote,
     prompt.compare ? (against.length ? diffView(against, 'Your text against the built-in prompt') : h('p', { class: 'hint' }, 'The same as the built-in prompt.')) : area,
   )
   queueMicrotask(sync)

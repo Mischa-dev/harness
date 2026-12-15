@@ -22,6 +22,17 @@ export function option(args: string[], name: string): string | undefined {
   return value
 }
 
+/**
+ * Take every "--name value" out of the arguments, for an option that may be given more than
+ * once or with commas: "--preset a --preset b" and "--preset a,b" are the same list.
+ * undefined when the option was not given at all.
+ */
+export function listOption(args: string[], name: string): string[] | undefined {
+  let found: string[] | undefined
+  for (let value = option(args, name); value !== undefined; value = option(args, name)) (found ??= []).push(...value.split(',').map((v) => v.trim()).filter(Boolean))
+  return found
+}
+
 /** Take "--name" out of the arguments. */
 export function flag(args: string[], name: string): boolean {
   const at = args.indexOf(`--${name}`)

@@ -29,7 +29,33 @@ import type { Assistant } from '../assistant.ts'
 import { DAY, localStamp } from '../clock.ts'
 import { appendLine } from '../home.ts'
 import type { Store } from '../store.ts'
+import { registerWords, say } from '../words.ts'
 import { preparedSettings } from './settings.ts'
+
+// What the owner is told by this part's own code: the message when an item arrives or changes
+// (with notify "each"), and the answer to a button or a "/ready" command. A words.json changes
+// any of them. What the model's tools answer is for the model and stays as written below.
+registerWords('prepared', {
+  new: { text: 'Ready for you: "{{title}}"', note: 'The message about a new item, with notify "each".' },
+  again: 'Ready for you again: "{{title}}"',
+  'newer-waiting': 'A newer version is waiting in Ready for you: "{{title}}"',
+  updated: 'Updated in Ready for you: "{{title}}"',
+  'no-item': 'No such item.',
+  closed: { text: 'That item is already {{status}}.', note: '{{status}} is done, dismissed or withdrawn.' },
+  empty: 'The draft is empty. To drop the item, dismiss it.',
+  'too-long': 'That is {{length}} characters, and {{most}} is the most.',
+  saved: 'Saved your version. The assistant will not change it from now on.',
+  'saved-crossed': 'Saved your version. The assistant wrote a newer one while you were editing: it is set aside for you to look at.',
+  noted: 'Noted.',
+  handled: 'Marked as handled.',
+  dismissed: 'Dismissed.',
+  'dismissed-less': 'Dismissed. Noted: fewer like this.',
+  'no-update': 'No newer version is waiting for this item.',
+  'kept-mine': 'Kept your version. The newer one was dropped.',
+  'took-update': 'Took the newer version. It replaced your edit.',
+  'on-it': 'On it (#{{event}}). It runs under your usual rules, so what needs your yes still asks.',
+})
+const word = (assistant: Assistant, short: string, values?: Record<string, string | number>) => say(assistant.paths, `prepared.${short}`, values)
 
 export const KINDS = ['reply', 'document', 'action', 'note'] as const
 export type Kind = (typeof KINDS)[number]
@@ -425,7 +451,7 @@ export function prepare(assistant: Assistant, input: PrepareInput, ctx: PrepareC
     const item = byKey(store, key)!
     if (made.changes) {
       store.log('prepared', `Ready for you: "${title}"`, origin.event)
-      announce(assistant, item, `Ready for you: "${title}"`, ctx.lane, origin.event)
+      announce(assistant, item, word(assistant, 'new', { title }), ctx.lane, origin.event)
       assistant.changed('prepared')
     }
     return { what: 'created', text: `created: #${item.id} is in Ready for ${owner}. Nothing was sent, and ${owner} was not interrupted.`, item }
@@ -455,7 +481,7 @@ export function prepare(assistant: Assistant, input: PrepareInput, ctx: PrepareC
     )
     store.log('prepared', `Ready for you again: "${title}"`, origin.event)
     const item = byId(store, row.id)!
-    announce(assistant, item, `Ready for you again: "${title}"`, ctx.lane, origin.event)
+    announce(assistant, item, word(assistant, 'again', { title }), ctx.lane, origin.event)
     assistant.changed('prepared')
     return { what: 'reopened', text: `reopened: #${row.id} is in Ready for ${owner} again, with your reason. Nothing was sent.`, item }
   }
@@ -480,7 +506,7 @@ export function prepare(assistant: Assistant, input: PrepareInput, ctx: PrepareC
     store.run('UPDATE prepared SET pending_update=?, source=?, revision=revision+1, tainted=MAX(tainted,?), event_at=?, updated=? WHERE id=?', JSON.stringify(waiting), trailWith(row, origin), tainted, eventAt, now, row.id)
     store.log('prepared', `A newer version is waiting: "${row.title}"`, origin.event)
     const item = byId(store, row.id)!
-    announce(assistant, item, `A newer version is waiting in Ready for you: "${row.title}"`, ctx.lane, origin.event)
+    announce(assistant, item, word(assistant, 'newer-waiting', { title: row.title }), ctx.lane, origin.event)
     assistant.changed('prepared')
     return { what: 'waiting', text: `kept the owner's edits; your version is waiting for them. ${owner} chooses whether to take it. Their text was not touched.`, item }
   }
@@ -502,7 +528,7 @@ export function prepare(assistant: Assistant, input: PrepareInput, ctx: PrepareC
   )
   store.log('prepared', `Updated in Ready for you: "${title}"`, origin.event)
   const item = byId(store, row.id)!
-  announce(assistant, item, `Updated in Ready for you: "${title}"`, ctx.lane, origin.event)
+  announce(assistant, item, word(assistant, 'updated', { title }), ctx.lane, origin.event)
   assistant.changed('prepared')
   return { what: 'updated', text: `updated: draft refreshed (#${row.id}, revision ${item.revision}). The item now says what changed. Nothing was sent.`, item }
 }
@@ -570,11 +596,11 @@ export function markTold(assistant: Assistant) {
 export function editPrepared(assistant: Assistant, id: number, text: unknown, revision?: number): Result {
   const { store, clock } = assistant
   const row = preparedById(assistant, id)
-  if (!row) return { ok: false, text: 'No such item.' }
-  if (row.status !== 'ready') return { ok: false, text: `That item is already ${row.status}.`, item: row }
+  if (!row) return { ok: false, text: word(assistant, 'no-item') }
+  if (row.status !== 'ready') return { ok: false, text: word(assistant, 'closed', { status: row.status }), item: row }
   const draft = bodyText(text)
-  if (!draft) return { ok: false, text: 'The draft is empty. To drop the item, dismiss it.', item: row }
-  if (draft.length > DRAFT_MAX) return { ok: false, text: `That is ${draft.length} characters, and ${DRAFT_MAX} is the most.`, item: row }
+  if (!draft) return { ok: false, text: word(assistant, 'empty'), item: row }
+  if (draft.length > DRAFT_MAX) return { ok: false, text: word(assistant, 'too-long', { length: draft.length, most: DRAFT_MAX }), item: row }
   const now = clock.now()
   const crossed = row.owner_draft === null && row.pending_update === null && revision !== undefined && Number.isFinite(revision) && revision < row.revision
   const aside: PendingUpdate | null = crossed ? { draft: row.draft, suggestion: parse<Suggestion>(row.suggestion), note: row.change_note ?? 'The assistant updated its draft while you were editing.', at: now, title: row.title, why: row.why } : null
@@ -583,7 +609,7 @@ export function editPrepared(assistant: Assistant, id: number, text: unknown, re
   assistant.changed('prepared')
   return {
     ok: true,
-    text: aside ? 'Saved your version. The assistant wrote a newer one while you were editing: it is set aside for you to look at.' : 'Saved your version. The assistant will not change it from now on.',
+    text: word(assistant, aside ? 'saved-crossed' : 'saved'),
     item: byId(store, row.id),
   }
 }
@@ -608,8 +634,8 @@ function taste(assistant: Assistant, row: PreparedRow, verdict: 'do it' | 'no' |
 export function actOnPrepared(assistant: Assistant, id: number, action: Action, more: { note?: string; less?: boolean } = {}): Result {
   const { store, clock, config } = assistant
   const row = preparedById(assistant, id)
-  if (!row) return { ok: false, text: 'No such item.' }
-  if (row.status !== 'ready') return { ok: false, text: `That item is already ${row.status}.`, item: row }
+  if (!row) return { ok: false, text: word(assistant, 'no-item') }
+  if (row.status !== 'ready') return { ok: false, text: word(assistant, 'closed', { status: row.status }), item: row }
   const note = oneLine(more.note, 500)
   const now = clock.now()
 
@@ -619,26 +645,26 @@ export function actOnPrepared(assistant: Assistant, id: number, action: Action, 
       store.run('UPDATE prepared SET seen=revision WHERE id=?', row.id)
       assistant.changed('prepared')
     }
-    return { ok: true, text: 'Noted.', item: byId(store, row.id) }
+    return { ok: true, text: word(assistant, 'noted'), item: byId(store, row.id) }
   }
   if (action === 'done') {
     const item = close(assistant, row, 'done', note ? `you handled it: ${note}` : 'you handled it')
     store.log('prepared', `Handled by you: "${row.title}"`)
-    return { ok: true, text: 'Marked as handled.', item }
+    return { ok: true, text: word(assistant, 'handled'), item }
   }
   if (action === 'dismiss') {
     const item = close(assistant, row, 'dismissed', `${more.less ? 'less like this' : 'not useful'}${note ? `: ${note}` : ''}`)
     taste(assistant, row, more.less ? 'less like this' : 'no', note)
     store.log('prepared', `Dismissed: "${row.title}"${more.less ? ' (less like this)' : ''}`)
-    return { ok: true, text: more.less ? 'Dismissed. Noted: fewer like this.' : 'Dismissed.', item }
+    return { ok: true, text: word(assistant, more.less ? 'dismissed-less' : 'dismissed'), item }
   }
   if (action === 'take-update' || action === 'keep-mine') {
     const pending = parse<PendingUpdate>(row.pending_update)
-    if (!pending) return { ok: false, text: 'No newer version is waiting for this item.', item: row }
+    if (!pending) return { ok: false, text: word(assistant, 'no-update'), item: row }
     if (action === 'keep-mine') {
       store.run('UPDATE prepared SET pending_update=NULL, seen=revision, updated=? WHERE id=?', now, row.id)
       assistant.changed('prepared')
-      return { ok: true, text: 'Kept your version. The newer one was dropped.', item: byId(store, row.id) }
+      return { ok: true, text: word(assistant, 'kept-mine'), item: byId(store, row.id) }
     }
     store.run(
       'UPDATE prepared SET draft=?, owner_draft=NULL, suggestion=?, title=?, why=?, change_note=?, pending_update=NULL, seen=revision, updated=? WHERE id=?',
@@ -651,7 +677,7 @@ export function actOnPrepared(assistant: Assistant, id: number, action: Action, 
       row.id,
     )
     assistant.changed('prepared')
-    return { ok: true, text: 'Took the newer version. It replaced your edit.', item: byId(store, row.id) }
+    return { ok: true, text: word(assistant, 'took-update'), item: byId(store, row.id) }
   }
   // "do": hand the item to an ordinary turn. This part sends nothing itself: the turn runs under
   // the usual rules, and starts out distrusting when the item was prepared from outside content.
@@ -659,5 +685,5 @@ export function actOnPrepared(assistant: Assistant, id: number, action: Action, 
   const event = assistant.enqueue('prepared', preparedSettings(config).lane, { item: row.id, title: row.title, note })
   const item = close(assistant, row, 'done', `you said do it (#${event})`)
   store.log('prepared', `You said do it: "${row.title}"`, event)
-  return { ok: true, text: `On it (#${event}). It runs under your usual rules, so what needs your yes still asks.`, item }
+  return { ok: true, text: word(assistant, 'on-it', { event }), item }
 }

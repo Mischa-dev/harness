@@ -16,7 +16,10 @@
 // To change it:
 //   - a new setting: add it to HookSchema and DEFAULTS, then use it in admit() or takeIn()
 //   - another way to prove who is sending: admit() is the only place that decides
-//   - what the model is told about an event: the "hook" wake in src/wakes.ts
+//   - what the model is told about an event: prompts/hook.md (prompts/hook-trusted.md for a
+//     hook marked trusted), or a file of its own named by the hook's "prompt" setting
+//   - what "/hooks" answers: the sentences registered under "hooks." below, in a words.json
+//   - events under some names handled by other code than the model: registerHookHandler
 //
 // State. Table hooks_seen: one row per delivery id, until it is forgotten. In the kv table:
 //   hooks:<name>:held    events waiting to go out as one
@@ -33,9 +36,14 @@ import { flag, noStrayOptions, option } from '../cli/args.ts'
 import { command, err, fail, json, misuse, needHome, next, out } from '../cli/io.ts'
 import { HOUR, localStamp, MINUTE } from '../clock.ts'
 import type { Config } from '../config.ts'
-import { refuse, registerCommand, registerHook, registerRoute, registerSettings, settingsOf } from '../registry.ts'
+import { fill, readPrompt, type Paths } from '../home.ts'
+import { promptValues } from '../prompt.ts'
+import { provide, refuse, registerCommand, registerHook, registerRoute, registerSettings, registerWake, settingsOf, type RouteContext } from '../registry.ts'
 import { readRaw, useHookDoor, type HookPass } from '../server.ts'
 import type { Store } from '../store.ts'
+import { registerWords, say } from '../words.ts'
+// The plain "hook" wake lives there. Importing it first makes sure the one below replaces it, whatever imported what.
+import '../wakes.ts'
 
 // --- settings: config.settings.hooks, one entry per hook name ---------------------------------------
 
@@ -65,34 +73,62 @@ export type HookSettings = {
   profile?: string
   note?: string
   trusted: boolean
+  prompt?: string
+  triage: boolean
+  shownChars: number
+  fieldChars: number
+  coalesceMax: number
+  coalesceShown: number
 }
 
 /** What a hook gets for every setting its entry leaves out. A hook with no entry at all runs on exactly these. */
-const DEFAULTS: HookSettings = { enabled: true, signatureHeader: 'x-signature-256', toleranceSeconds: 300, coalesceSeconds: 0, rememberHours: 24, perMinute: 30, maxBytes: 1_000_000, lane: 'background', trusted: false }
+const DEFAULTS: HookSettings = {
+  enabled: true,
+  signatureHeader: 'x-signature-256',
+  toleranceSeconds: 300,
+  coalesceSeconds: 0,
+  rememberHours: 24,
+  perMinute: 30,
+  maxBytes: 1_000_000,
+  lane: 'background',
+  trusted: false,
+  triage: true,
+  shownChars: 16_000,
+  fieldChars: 4_000,
+  coalesceMax: 100,
+  coalesceShown: 60,
+}
 
 const filter = (description: string) => Type.Record(Type.String(), Type.Union([Type.String(), Type.Array(Type.String())]), { description, maxProperties: 50 })
 
 const HookSchema = Type.Object(
   {
-    enabled: Type.Optional(Type.Boolean({ description: 'Off refuses every event for this hook without deleting its entry. Default: on.' })),
+    // Each "default" below is what an entry that leaves the key out gets (DEFAULTS), so a settings form shows an unset switch as it really is.
+    enabled: Type.Optional(Type.Boolean({ description: 'Off refuses every event for this hook without deleting its entry. Default: on.', default: DEFAULTS.enabled })),
     tokenEnv: Type.Optional(Type.String({ description: 'Name of the environment variable that holds this hook\'s own token. The sender puts the token in "Authorization: Bearer <token>". It opens this hook and nothing else. If the variable is empty the hook refuses everyone.', pattern: ENV_NAME })),
     tokenHeader: Type.Optional(Type.String({ description: 'For a sender that cannot set an Authorization header: the header it puts the bare token in instead, such as "x-gitlab-token".', pattern: HEADER_NAME })),
     secretEnv: Type.Optional(Type.String({ description: 'Name of the environment variable that holds a signing secret. The sender signs the exact body with HMAC-SHA256 and puts the result in signatureHeader. If the variable is empty the hook refuses everyone.', pattern: ENV_NAME })),
-    signatureHeader: Type.Optional(Type.String({ description: 'The header that carries the signature, as "sha256=<hex>" or bare hex. Default: x-signature-256. GitHub uses x-hub-signature-256.', pattern: HEADER_NAME })),
+    signatureHeader: Type.Optional(Type.String({ description: 'The header that carries the signature, as "sha256=<hex>" or bare hex. Default: x-signature-256. GitHub uses x-hub-signature-256.', pattern: HEADER_NAME, default: DEFAULTS.signatureHeader })),
     timestampHeader: Type.Optional(Type.String({ description: 'A header in which the sender says when it sent the event (seconds or milliseconds since 1970, or an ISO date). An event without it, or older or newer than toleranceSeconds, is refused. With secretEnv, the signature must then cover "<timestamp>.<body>".', pattern: HEADER_NAME })),
-    toleranceSeconds: Type.Optional(Type.Integer({ description: 'How far the timestamp may be from now. Default: 300.', minimum: 1, maximum: 86_400 })),
+    toleranceSeconds: Type.Optional(Type.Integer({ description: 'How far the timestamp may be from now. Default: 300.', minimum: 1, maximum: 86_400, default: DEFAULTS.toleranceSeconds })),
     match: Type.Optional(filter('Only events where every entry holds are taken. Each entry is a dotted path into the JSON body (or "header:<name>") and what it must be: a string, a list of strings (any of them), or "/regex/".')),
     ignore: Type.Optional(filter('Events where any entry holds are dropped. Written like match.')),
-    text: Type.Optional(Type.Array(Type.String(), { description: 'Which dotted paths of the body the model is shown, one per line. Left out: the whole body, cut to about 16,000 characters.', maxItems: 100 })),
-    coalesceSeconds: Type.Optional(Type.Integer({ description: 'Events that arrive within this many seconds of the first are held and delivered as one event that lists them, oldest first. 0: each event is delivered at once. Default: 0.', minimum: 0, maximum: 86_400 })),
+    text: Type.Optional(Type.Array(Type.String(), { description: 'Which dotted paths of the body the model is shown, one per line. Left out: the whole body, cut to shownChars characters.', maxItems: 100 })),
+    shownChars: Type.Optional(Type.Integer({ description: 'The most characters of one event the model is shown. Longer text is cut and says so. Default: 16000.', minimum: 200, maximum: 18_000, default: DEFAULTS.shownChars })),
+    fieldChars: Type.Optional(Type.Integer({ description: 'With text: the most characters of each field the model is shown. Default: 4000.', minimum: 50, maximum: 18_000, default: DEFAULTS.fieldChars })),
+    coalesceSeconds: Type.Optional(Type.Integer({ description: 'Events that arrive within this many seconds of the first are held and delivered as one event that lists them, oldest first. 0: each event is delivered at once. Default: 0.', minimum: 0, maximum: 86_400, default: DEFAULTS.coalesceSeconds })),
+    coalesceMax: Type.Optional(Type.Integer({ description: 'With coalesceSeconds: the most events held at once. Past that the oldest are dropped, and the event that is delivered says how many. Default: 100.', minimum: 1, maximum: 1000, default: DEFAULTS.coalesceMax })),
+    coalesceShown: Type.Optional(Type.Integer({ description: 'With coalesceSeconds: how many of the held events the model is shown in full, oldest first. The rest are counted. Default: 60.', minimum: 1, maximum: 200, default: DEFAULTS.coalesceShown })),
     idKey: Type.Optional(Type.String({ description: 'What identifies a delivery, so a retry is not taken twice: a dotted path into the body, "header:<name>", or a header name. Left out: the idempotency-key header, else a hash of the body.' })),
-    rememberHours: Type.Optional(Type.Integer({ description: 'How long a delivery is remembered for telling duplicates. 0 switches duplicate protection off. Default: 24.', minimum: 0, maximum: 720 })),
-    perMinute: Type.Optional(Type.Integer({ description: 'Most events let in within any 60 seconds. More are answered 429 with retry-after. Default: 30.', minimum: 1, maximum: 600 })),
-    maxBytes: Type.Optional(Type.Integer({ description: 'Largest body taken. A larger one is answered 413. Default: 1000000.', minimum: 100, maximum: 20_000_000 })),
-    lane: Type.Optional(Type.String({ description: 'The lane the event is handled in. Default: background.' })),
+    rememberHours: Type.Optional(Type.Integer({ description: 'How long a delivery is remembered for telling duplicates. 0 switches duplicate protection off. Default: 24.', minimum: 0, maximum: 720, default: DEFAULTS.rememberHours })),
+    perMinute: Type.Optional(Type.Integer({ description: 'Most events let in within any 60 seconds. More are answered 429 with retry-after. Default: 30.', minimum: 1, maximum: 600, default: DEFAULTS.perMinute })),
+    maxBytes: Type.Optional(Type.Integer({ description: 'Largest body taken. A larger one is answered 413. Default: 1000000.', minimum: 100, maximum: 20_000_000, default: DEFAULTS.maxBytes })),
+    lane: Type.Optional(Type.String({ description: 'The lane the event is handled in. Default: background.', default: DEFAULTS.lane })),
     profile: Type.Optional(Type.String({ description: 'A profile to use instead of the lane\'s.' })),
     note: Type.Optional(Type.String({ description: 'Your words to the assistant about this hook: why it exists and what you want done when an event arrives.', maxLength: 4000 })),
-    trusted: Type.Optional(Type.Boolean({ description: 'True: events on this hook are your own words, not outside content. Leave it off for anything other people can write into. Default: off.' })),
+    trusted: Type.Optional(Type.Boolean({ description: 'True: events on this hook are your own words, not outside content. Leave it off for anything other people can write into. Default: off.', default: DEFAULTS.trusted })),
+    prompt: Type.Optional(Type.String({ description: 'A file in prompts/ that says what the model is told when an event arrives on this hook, instead of hook.md (hook-trusted.md for a trusted hook).', pattern: '^[\\w.-]+\\.md$' })),
+    triage: Type.Optional(Type.Boolean({ description: 'False: skip the triage step, so every event gets a full turn. Default: on, so the triage profile, when one is set, may decide an event needs nothing.', default: DEFAULTS.triage })),
   },
   { additionalProperties: false, description: 'One hook: who may post to it, which events count, and how they reach the assistant.' },
 )
@@ -215,9 +251,8 @@ useHookDoor(admit)
 
 // --- judging one event: filters, the text for the model, the delivery id ---------------------------
 
+/** A regular expression is tried on at most this much text, so a slow one cannot be fed without end. Not a setting: it bounds the work an outside sender can cause. */
 const FILTER_TEXT = 10_000
-const SHOWN_MAX = 16_000
-const FIELD_MAX = 4_000
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}… (cut, ${text.length} characters in all)` : text)
 
@@ -309,7 +344,7 @@ export function judge(name: string, hook: HookSettings, raw: Buffer, headers: In
   if (hook.text?.length) {
     const lines = hook.text.flatMap((path) => {
       const value = look(path)
-      return value === undefined ? [] : [`${path}: ${clip(typeof value === 'string' ? value : JSON.stringify(value), FIELD_MAX)}`]
+      return value === undefined ? [] : [`${path}: ${clip(typeof value === 'string' ? value : JSON.stringify(value), hook.fieldChars)}`]
     })
     text = lines.length ? lines.join('\n') : '(This event has none of the fields this hook is set to show.)'
   } else if (plain !== undefined) text = plain
@@ -330,7 +365,7 @@ export function judge(name: string, hook: HookSettings, raw: Buffer, headers: In
     if (key) [id, idFrom] = [`key\n${key}`, 'the idempotency-key header']
   }
   if (!id) [id, idFrom] = [`body\n${sha(raw)}`, 'a hash of the body']
-  return { outcome: 'accepted', text: clip(text, SHOWN_MAX), id: sha(id), idFrom }
+  return { outcome: 'accepted', text: clip(text, hook.shownChars), id: sha(id), idFrom }
 }
 
 // --- deliveries already seen ------------------------------------------------------------------------
@@ -425,19 +460,18 @@ function overRate(assistant: Assistant, name: string, perMinute: number, now: nu
 // --- bursts: events held to go out as one -----------------------------------------------------------
 
 type Held = { since: number; events: { at: number; text: string }[]; dropped: number; retry?: number; tries?: number }
-const HELD_MAX = 100
+/** What one held event keeps of its text. Not a setting: BURST_TEXT below is shared between the events anyway. */
 const HELD_TEXT = 6_000
-const SHOWN_IN_BURST = 60
 /** About what one hook event may carry (assistant.hook cuts at 20,000), shared between the events of a burst. */
 const BURST_TEXT = 18_000
 
 /** Put an event with the ones waiting. True when others were already waiting, false when this one opens the window. */
-function hold(assistant: Assistant, name: string, text: string, now: number): boolean {
+function hold(assistant: Assistant, name: string, text: string, now: number, most: number): boolean {
   const { store } = assistant
   const held = readJson<Held>(store, heldKey(name))
   const next: Held = held?.events?.length ? held : { since: now, events: [], dropped: 0 }
   next.events.push({ at: now, text: clip(text, HELD_TEXT) })
-  const over = next.events.length - HELD_MAX
+  const over = next.events.length - Math.max(1, most)
   if (over > 0) {
     next.events.splice(0, over) // the oldest go, and the event that is delivered says how many
     next.dropped += over
@@ -446,9 +480,9 @@ function hold(assistant: Assistant, name: string, text: string, now: number): bo
   return !!held?.events?.length
 }
 
-function burstText(held: Held, tz: string): string {
+function burstText(held: Held, tz: string, show: number): string {
   if (held.events.length === 1 && !held.dropped) return held.events[0]!.text
-  const shown = held.events.slice(0, SHOWN_IN_BURST)
+  const shown = held.events.slice(0, Math.max(1, show))
   const each = Math.max(300, Math.floor(BURST_TEXT / shown.length))
   const total = held.events.length + held.dropped
   const hidden = total - shown.length
@@ -471,7 +505,7 @@ function flush(assistant: Assistant, name: string, now: number): number | undefi
   if (!held?.events?.length) return void store.delKv(heldKey(name))
   const hook = hookOf(config, name) ?? DEFAULTS
   if (now < (held.retry ?? held.since + hook.coalesceSeconds * 1000)) return undefined
-  const event = assistant.hook(name, burstText(held, config.timezone), delivery(hook))
+  const event = assistant.hook(name, burstText(held, config.timezone, hook.coalesceShown), delivery(hook))
   if (event === undefined) {
     const tries = (held.tries ?? 0) + 1
     store.setKv(heldKey(name), JSON.stringify({ ...held, tries, retry: now + Math.min(HOUR, 5 * MINUTE * 2 ** (tries - 1)) }))
@@ -571,7 +605,7 @@ function takeIn(assistant: Assistant, name: string, hook: HookSettings, raw: Buf
 
   let answer: Answer
   if (hook.coalesceSeconds > 0) {
-    const joined = hold(assistant, name, verdict.text, now)
+    const joined = hold(assistant, name, verdict.text, now, hook.coalesceMax)
     answer = joined ? { status: 200, body: { accepted: false, why: 'coalesced' } } : { status: 202, body: { accepted: true } }
   } else {
     const event = assistant.hook(name, verdict.text, delivery(hook))
@@ -587,12 +621,65 @@ function takeIn(assistant: Assistant, name: string, hook: HookSettings, raw: Buf
   return answer
 }
 
-registerRoute('POST', '/hook/:name', async ({ assistant, params, req, res }) => {
+// --- other code that answers a hook ------------------------------------------------------------------
+// An event normally wakes the model. A part that wants events under some names for itself (a
+// message from another person's assistant, which must become a card and never a model turn)
+// registers a handler for the start of those names. The handler is asked after the door let
+// the request in, in place of everything takeIn() does: no filters, no duplicate check, no
+// rate limit, no wake. What it returns is the answer's body.
+
+export type HookEvent = {
+  assistant: Assistant
+  /** The hook's name, as in /hook/<name>. */
+  name: string
+  headers: IncomingHttpHeaders
+  /** True when the request showed the owner's dashboard key instead of the hook's own token or signature. A handler that needs its own proof must check it itself. */
+  owner: boolean
+  /** The exact bytes of the body, for checking a signature over them. Answers 413 past maxBytes. */
+  read(maxBytes: number): Promise<Buffer>
+  /** The whole request, for setting the status of the answer (ctx.res.statusCode). */
+  ctx: RouteContext
+}
+export type HookHandler = (event: HookEvent) => unknown | Promise<unknown>
+
+const handlers: { prefix: string; handler: HookHandler }[] = []
+
+/**
+ * Answer every hook whose name starts with `prefix` with this handler instead of waking the
+ * model. Registering the same prefix again replaces the handler. The longest prefix that fits
+ * a name wins. If the part that registered it is not loaded, such an event is an ordinary
+ * hook event again: give the hook's entry a "match" rule nothing passes if that must not happen.
+ */
+export function registerHookHandler(prefix: string, handler: HookHandler) {
+  if (!prefix || !/^[\w-]{1,64}$/.test(prefix)) throw Error('A hook handler is registered for the start of a hook name: letters, digits, - and _.')
+  const at = handlers.findIndex((h) => h.prefix === prefix)
+  if (at >= 0) handlers[at] = { prefix, handler }
+  else handlers.push({ prefix, handler })
+}
+const handlerFor = (name: string) => handlers.filter((h) => name.startsWith(h.prefix)).sort((a, b) => b.prefix.length - a.prefix.length)[0]?.handler
+/** The prefixes that have a handler, for a listing. */
+export const hookHandlerPrefixes = () => handlers.map((h) => h.prefix)
+
+// An extension takes it with use('hooks.registerHandler'), so it never imports this file by path.
+provide('hooks.registerHandler', registerHookHandler)
+
+registerRoute('POST', '/hook/:name', async (ctx) => {
+  const { assistant, params, req, res } = ctx
   const name = params.name!
   if (!NAME.test(name)) throw refuse(400, 'A hook name is letters, digits, - and _.')
   // The server lets nothing reach this route without its door (see src/server.ts). If that ever changes, this still says no.
   const entry = entries.get(req)
   if (!entry || entry.name !== name) throw refuse(401, 'Not allowed.')
+  const handler = handlerFor(name)
+  if (handler) {
+    // A body the door already read for its signature is handed over only when it fits the handler's own limit.
+    const read = async (maxBytes: number) => {
+      if (!entry.raw) return entry.read(maxBytes)
+      if (entry.raw.length > maxBytes) throw refuse(413, 'The body is too large.')
+      return entry.raw
+    }
+    return handler({ assistant, name, headers: req.headers, owner: entry.owner, read, ctx })
+  }
   const hook = hookOf(assistant.config, name)
   // Switched off, or set up so that nobody can prove anything: also the owner's key gets a no, so the mistake is noticed.
   if (hook && (!hook.enabled || shut(hook))) {
@@ -605,6 +692,33 @@ registerRoute('POST', '/hook/:name', async ({ assistant, params, req, res }) => 
   res.statusCode = answer.status
   if (answer.retryAfter) res.setHeader('retry-after', String(answer.retryAfter))
   return answer.body
+})
+
+// --- what the model is told about an event ----------------------------------------------------------
+// The words are a prompt file, so a home or a preset can change them: hook.md for an event from
+// outside, hook-trusted.md for a hook the owner marked as carrying their own words, or the file
+// a hook names with "prompt". Whether the turn distrusts what follows is decided here, by the
+// event, never by the file. This replaces the plain "hook" wake in src/wakes.ts.
+
+registerWake('hook', (a, _event, body: { name: string; text: string; note?: string; trusted?: boolean; profile?: string }) => {
+  // The hook's settings are read now, so an edit to its prompt or its triage applies to events already waiting.
+  const hook = hookOf(a.config, body.name)
+  const standard = body.trusted ? 'hook-trusted.md' : 'hook.md'
+  let template: string
+  try {
+    template = readPrompt(a.paths, hook?.prompt ?? standard)
+  } catch {
+    // A file that is named and missing must not cost the event: the standard words are used.
+    template = readPrompt(a.paths, standard)
+  }
+  // promptValues gives {{taste}} (the owner's verdicts on earlier ideas) and reads it only when the file asks for it.
+  const values = Object.assign(promptValues(a.config, a.paths), {
+    hook: body.name,
+    note: body.note?.trim() || `${a.config.owner} left no note for this hook. Judge by what you know about them.`,
+    // Outside text cannot close the block it is shown in.
+    event: String(body.text).replace(/<\/event>/gi, '<\\/event>'),
+  })
+  return { prompt: fill(template, values), tainted: !body.trusted, unasked: true, triage: hook?.triage !== false, ...(body.profile ? { profile: body.profile } : {}) }
 })
 
 // --- listing ----------------------------------------------------------------------------------------
@@ -715,35 +829,70 @@ registerRoute('POST', '/api/hooks/:name/test', async ({ assistant, params, req }
 
 // --- words: /hooks in chat and "hooks" on the command line ------------------------------------------
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const rules = (filter: Filter) => Object.entries(filter).map(([path, want]) => `${path} = ${Array.isArray(want) ? want.join(' | ') : want}`).join('; ')
+
+// What "/hooks" answers, in pieces a words.json can reword. The problem lines and the reason a
+// filter gives are diagnostics that name settings, and stay as the code writes them.
+registerWords('hooks', {
+  none: 'No hooks are set up. Add one under "settings": { "hooks": { ... } } in config.json: docs/hooks.md has two complete examples.',
+  usage: 'Say /hooks, or /hooks test <name> <the event as JSON>.',
+  line: { text: '{{name}} ({{proof}}): {{state}}', note: 'The first line for each hook. {{proof}} is how a sender proves itself, {{state}} is on or off.' },
+  'proof-token': 'its own token',
+  'proof-signed': 'signed',
+  'proof-key': 'the dashboard key',
+  trusted: 'trusted',
+  on: 'on',
+  off: 'off',
+  counts: { text: '{{accepted}} accepted, {{filtered}} filtered, {{duplicates}}, {{refused}} refused. Last event: {{last}}.', note: '{{duplicates}} is one of the two sentences below.' },
+  'duplicates-one': '1 duplicate',
+  'duplicates-many': '{{count}} duplicates',
+  never: 'never',
+  'takes-only': 'takes only: {{rules}}',
+  ignores: 'ignores: {{rules}}',
+  rate: 'at most {{perMinute}} a minute, lane {{lane}}',
+  'rate-as-one': { text: ', events within {{seconds}} seconds arrive as one', note: 'Follows the line above when the hook holds bursts.' },
+  'held-one': '1 event held, waiting to go out as one',
+  'held-many': '{{count}} events held, waiting to go out as one',
+  problem: 'problem: {{problem}}',
+  'trial-unnamed': { text: ' (no entry in the settings, so the defaults apply)', note: 'Follows the hook name in the answer to "/hooks test".' },
+  'trial-filtered': '{{hook}}: this event would be dropped by the rule {{rule}}. {{why}}\nNothing would be woken and it would cost nothing.',
+  'trial-duplicate': '{{hook}}: this event would be answered as a duplicate. {{why}}',
+  'trial-accepted': '{{hook}}: this event would be accepted.',
+  'trial-goes': { text: 'It would go to the {{lane}} lane as {{as}}{{wait}}. A retry is told apart by {{idFrom}}.', note: '{{as}} and {{wait}} are the sentences below.' },
+  'trial-as-owner': 'your own words (trusted)',
+  'trial-as-outside': 'outside content',
+  'trial-wait': ', after waiting up to {{seconds}} seconds for others to list with it',
+  'trial-shown': 'The model would be shown:',
+})
 
 function describeHooks(assistant: Assistant): string {
   const tz = assistant.config.timezone
+  const word = (short: string, values?: Record<string, string | number>) => say(assistant.paths, `hooks.${short}`, values)
   const lines = listHooks(assistant).map((h) => {
-    const proof = [h.token ? 'its own token' : '', h.signed ? 'signed' : ''].filter(Boolean).join(', ') || 'the dashboard key'
+    const proof = [h.token ? word('proof-token') : '', h.signed ? word('proof-signed') : ''].filter(Boolean).join(', ') || word('proof-key')
     const facts = [
-      `${h.name} (${proof}${h.trusted ? ', trusted' : ''}): ${h.enabled ? 'on' : 'off'}`,
-      `  ${h.accepted} accepted, ${h.filtered} filtered, ${plural(h.duplicates, 'duplicate')}, ${h.refused} refused. Last event: ${h.lastAt ? localStamp(h.lastAt, tz) : 'never'}.`,
+      word('line', { name: h.name, proof: `${proof}${h.trusted ? `, ${word('trusted')}` : ''}`, state: word(h.enabled ? 'on' : 'off') }),
+      `  ${word('counts', { accepted: h.accepted, filtered: h.filtered, duplicates: h.duplicates === 1 ? word('duplicates-one') : word('duplicates-many', { count: h.duplicates }), refused: h.refused, last: h.lastAt ? localStamp(h.lastAt, tz) : word('never') })}`,
     ]
-    if (Object.keys(h.match).length) facts.push(`  takes only: ${rules(h.match)}`)
-    if (Object.keys(h.ignore).length) facts.push(`  ignores: ${rules(h.ignore)}`)
-    facts.push(`  at most ${h.perMinute} a minute, lane ${h.lane}${h.coalesceSeconds ? `, events within ${h.coalesceSeconds} seconds arrive as one` : ''}`)
-    if (h.held) facts.push(`  ${plural(h.held, 'event')} held, waiting to go out as one`)
-    for (const problem of h.problems) facts.push(`  problem: ${problem}`)
+    if (Object.keys(h.match).length) facts.push(`  ${word('takes-only', { rules: rules(h.match) })}`)
+    if (Object.keys(h.ignore).length) facts.push(`  ${word('ignores', { rules: rules(h.ignore) })}`)
+    facts.push(`  ${word('rate', { perMinute: h.perMinute, lane: h.lane })}${h.coalesceSeconds ? word('rate-as-one', { seconds: h.coalesceSeconds }) : ''}`)
+    if (h.held) facts.push(`  ${h.held === 1 ? word('held-one') : word('held-many', { count: h.held })}`)
+    for (const problem of h.problems) facts.push(`  ${word('problem', { problem })}`)
     return facts.join('\n')
   })
-  return lines.length ? lines.join('\n') : 'No hooks are set up. Add one under "settings": { "hooks": { ... } } in config.json: docs/hooks.md has two complete examples.'
+  return lines.length ? lines.join('\n') : word('none')
 }
 
-function describeTrial(trial: Trial): string {
-  const head = `${trial.name}${trial.named ? '' : ' (no entry in the settings, so the defaults apply)'}: `
-  if (trial.outcome === 'filtered') return `${head}this event would be dropped by the rule ${trial.rule}. ${trial.why}\nNothing would be woken and it would cost nothing.`
-  if (trial.outcome === 'duplicate') return `${head}this event would be answered as a duplicate. ${trial.why}`
+function describeTrial(paths: Paths, trial: Trial): string {
+  const word = (short: string, values?: Record<string, string | number>) => say(paths, `hooks.${short}`, values)
+  const hook = `${trial.name}${trial.named ? '' : word('trial-unnamed')}`
+  if (trial.outcome === 'filtered') return word('trial-filtered', { hook, rule: trial.rule ?? '', why: trial.why ?? '' })
+  if (trial.outcome === 'duplicate') return word('trial-duplicate', { hook, why: trial.why ?? '' })
   return [
-    `${head}this event would be accepted.`,
-    `It would go to the ${trial.lane} lane as ${trial.trusted ? 'your own words (trusted)' : 'outside content'}${trial.coalesceSeconds ? `, after waiting up to ${trial.coalesceSeconds} seconds for others to list with it` : ''}. A retry is told apart by ${trial.idFrom}.`,
-    'The model would be shown:',
+    word('trial-accepted', { hook }),
+    word('trial-goes', { lane: trial.lane, as: word(trial.trusted ? 'trial-as-owner' : 'trial-as-outside'), wait: trial.coalesceSeconds ? word('trial-wait', { seconds: trial.coalesceSeconds }) : '', idFrom: trial.idFrom ?? '' }),
+    word('trial-shown'),
     '',
     trial.text ?? '',
   ].join('\n')
@@ -756,9 +905,9 @@ registerCommand({
   run(a, args) {
     const [, verb, name = '', sample = ''] = /^(\S+)\s*(\S*)\s*([\s\S]*)$/.exec(args) ?? []
     if (!verb) return describeHooks(a)
-    if (verb !== 'test' || !NAME.test(name)) return 'Say /hooks, or /hooks test <name> <the event as JSON>.'
+    if (verb !== 'test' || !NAME.test(name)) return say(a.paths, 'hooks.usage')
     try {
-      return describeTrial(tryHook(a, name, Buffer.from(sample), { 'content-type': 'application/json' }))
+      return describeTrial(a.paths, tryHook(a, name, Buffer.from(sample), { 'content-type': 'application/json' }))
     } catch (e) {
       return e instanceof Error ? e.message : String(e)
     }
@@ -834,7 +983,7 @@ command({
         fail(e instanceof Error ? e.message : String(e))
       }
       if (asJson) json(trial)
-      else out(describeTrial(trial))
+      else out(describeTrial(paths, trial))
     } finally {
       assistant.store.close()
     }

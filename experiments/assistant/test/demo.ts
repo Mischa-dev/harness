@@ -7,9 +7,15 @@
 // The optional parts (sandbox, memory health, history, sources, exam, prepared work, handoffs,
 // hooks, voice, the routines list) answer with their real routes when they are loaded; the
 // stand-ins at the end only fill in for a part that is missing, with made-up content.
+//
+// "Make it yours" gets a home that is already somebody's: two presets of Sam's own in the home's
+// presets/ folder (and one with a mistake in it), a stack of built-in and own presets in use, a
+// mode of Sam's with a schedule and "focus" switched on for a while, a style, a few reworded
+// sentences, and proposals to look at. The home folder is printed under the address, so its
+// files can be opened and changed while the page is open.
 
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DAY, HOUR, MINUTE, localDay } from '../src/clock.ts'
 import type { TurnRequest } from '../src/engine.ts'
@@ -515,6 +521,60 @@ async function seedLate() {
     })
 }
 
+/** Make it Sam's: presets of his own, a stack in use, a mode on, a style, reworded sentences. Changes only files, as a person would. */
+async function seedYours() {
+  await filling('"Make it yours"', async () => {
+    at(3 * DAY)
+    const preset = (name: string, files: Record<string, string>) => {
+      for (const [file, text] of Object.entries(files)) put(join(paths.root, 'presets', name, file), text)
+    }
+    preset('sam-weekdays', {
+      'preset.json': JSON.stringify({ description: "Sam's working week: quiet in the evening, short on the phone, and a yes before anything touches Docker.", extends: ['short-answers'], config: { quietHours: ['21:30', '07:00'], settings: { style: { tone: 'warm', channels: { telegram: { length: 'brief', format: 'plain' } } } } }, policy: { alwaysAsk: ['Bash(docker *)'], allow: ['Bash(npm test*)'] } }, null, 2),
+      'prompts/morning.md': 'Morning brief for {{owner}}. Three things at most, the most pressing first, each in one line. Then the first meeting and when it starts. Nothing else.\n',
+    })
+    preset('plain-buttons', {
+      'preset.json': JSON.stringify({ description: 'Shorter, plainer words on the buttons it puts on cards.' }, null, 2),
+      'words.json': JSON.stringify({ 'telegram.button-approve': 'Yes, do it', 'telegram.button-decline': 'No', 'telegram.button-later': 'Not now', 'ideas.noted': 'Got it.' }, null, 2),
+    })
+    // A preset with a mistake in it: the gallery says what is wrong, and it cannot be chosen.
+    preset('night-owl', { 'preset.json': '{ "description": "Works late, sleeps in: routines move two hours later.", "extends": 5, "config": { "quietHours": ["02:00", "10:00"] } }\n' })
+    configure((config) => {
+      config.presets = ['chief-of-staff', 'everyday-modes', 'sam-weekdays']
+      config.modes = { 'school-run': { description: 'Weekday mornings while the children get to school: only what is urgent, in a line.', when: { from: '07:30', to: '08:45', days: ['mon', 'tue', 'wed', 'thu', 'fri'] }, config: { limits: { notifyPerDay: 1 }, settings: { style: { length: 'brief' } } } } }
+      config.settings!.style = { explain: 'little', lanes: { background: { length: 'brief' } } }
+    })
+    // Sam's own wording for two sentences, in the home's words.json.
+    put(join(paths.root, 'words.json'), JSON.stringify({ 'approvals.approved': 'Done, approved.', 'commands.nothing-waiting': 'All clear: nothing is waiting on you.' }, null, 2))
+    // Proposals it made about itself, through the tuning part's own code when it is loaded: one applied a day ago, two waiting.
+    if (!missing('GET', '/api/tuning')) {
+      const tuning = await import('../src/tuning/proposals.ts').catch(() => undefined)
+      if (tuning) {
+        const propose = (input: Record<string, unknown>, from: { origin: 'assistant' | 'signal'; outside: boolean }) => {
+          const done = tuning.propose(assistant, input as never, from)
+          if (!done.ok) console.error(`The demo could not propose "${input.title}": ${done.text}`)
+          return done.id
+        }
+        at(26 * HOUR)
+        const applied = propose({ kind: 'setting', title: 'Explain less on Telegram', why: 'You answer from the phone in a word or two, and scroll past the explanations there.', path: 'settings.style.channels.telegram.explain', value: 'little' }, { origin: 'signal', outside: false })
+        if (applied) tuning.actOnProposal(assistant, applied, 'apply')
+        at(40 * MINUTE)
+        propose({ kind: 'routine', title: 'Send the morning brief at 7:45 instead of 7:30', why: 'On four of the last five days you opened it after 7:45, and twice it was buried under newer messages by then.', name: 'morning', action: 'change', routine: { cron: '45 7 * * *' } }, { origin: 'signal', outside: false })
+        at(30 * MINUTE)
+        propose({ kind: 'setting', title: 'Fewer messages a day: 8 instead of 12', why: 'An article on interruptions it read this morning, and the four messages you left unread yesterday, both point to fewer.', path: 'limits.notifyPerDay', value: 8 }, { origin: 'assistant', outside: true })
+        at(20 * MINUTE)
+        // The words in force, whichever layer they come from, with one line added.
+        const heartbeat = (await import('../src/home.ts')).readPrompt(paths, 'heartbeat.md')
+        propose({ kind: 'prompt', title: 'Lead the heartbeat with what changed', why: 'Its reports start with the same lines every time, and the one new thing comes last.', name: 'heartbeat.md', text: heartbeat.replace('Go through, in order:', 'Lead with what changed since the last look, in one line.\n\nGo through, in order:') }, { origin: 'assistant', outside: false })
+      }
+    }
+    // Focus, switched on ten minutes ago for an hour and a half.
+    at(10 * MINUTE)
+    const switcher = assistant as unknown as { setMode?: (name: string, on: boolean, options?: { minutes?: number }) => { ok: boolean; text: string } }
+    const done = switcher.setMode?.('focus', true, { minutes: 90 })
+    if (done && !done.ok) console.error(`The demo could not switch focus on: ${done.text}`)
+  })
+}
+
 // --- the story: two days of work, ending now ---------------------------------------------------------
 
 const said = async (text: string) => {
@@ -571,6 +631,7 @@ try {
 }
 
 await seedLate()
+await seedYours()
 
 // Exam runs to look at, in the files the exam part reads. The newest is last.
 // Each run also carries the two scores the exam gives (how useful, how quiet) and the two combined.
@@ -720,6 +781,125 @@ if (!('dailyTokens' in assistant.snapshot().spent)) {
   }
 }
 
+// "Make it yours": stand-ins for the presets, modes, differences and tuning routes, built from the home's
+// real files (src/layers.ts reads the presets), registered only where the real part is not loaded.
+type Flat = { path: string; value: unknown }
+const readJsonFile = (file: string): Record<string, unknown> => {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
+  } catch {
+    return {}
+  }
+}
+const filesIn = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir).flatMap((f) => (statSync(join(dir, f)).isDirectory() ? filesIn(join(dir, f)).map((g) => `${f}/${g}`) : [f])) : [])
+const layersModule = await import('../src/layers.ts')
+const configModule = await import('../src/config.ts')
+const rulesOf = (policy: Record<string, unknown>) => Object.entries(policy).flatMap(([list, rules]) => (Array.isArray(rules) ? rules.map((rule) => ({ list, rule: String(rule) })) : []))
+const presetView = (p: ReturnType<typeof layersModule.listPresets>[number]) => {
+  const inUse = assistant.config.presets ?? []
+  const stack = layersModule.resolvePresets(paths.root, inUse).stack.map((x) => x.name)
+  let problems = p.problems
+  try {
+    if (!p.problems.length) problems = configModule.checkPreset(paths.root, p.name)
+  } catch {
+    // The check itself is the presets worker's: without it the file's own problems are enough.
+  }
+  return { name: p.name, description: p.description, builtin: p.builtin, extends: p.extends, inUse: stack.includes(p.name), problems, changes: { settings: layersModule.flatSettings(p.config), rules: rulesOf(p.policy), prompts: filesIn(join(p.dir, 'prompts')).filter((f) => f.endsWith('.md')), soul: existsSync(join(p.dir, 'SOUL.md')), words: Object.keys(readJsonFile(join(p.dir, 'words.json'))).filter((k) => k !== '$schema').length, skills: existsSync(join(p.dir, 'skills')) ? readdirSync(join(p.dir, 'skills')) : [] } }
+}
+if (missing('GET', '/api/presets')) {
+  registerRoute('GET', '/api/presets', () => ({ inUse: assistant.config.presets ?? [], presets: layersModule.listPresets(paths.root).map(presetView) }))
+  registerRoute('GET', '/api/presets/:name', ({ params }) => {
+    const p = layersModule.findPreset(paths.root, params.name!)
+    if (!p) throw refuse(404, `There is no preset called "${params.name}".`)
+    return { ...presetView(p), files: filesIn(p.dir).map((f) => ({ path: f, text: readFileSync(join(p.dir, f), 'utf8') })) }
+  })
+  registerRoute('PUT', '/api/presets', async ({ body }) => {
+    const names = (await body()).presets
+    if (!Array.isArray(names) || !names.every((n) => typeof n === 'string')) throw refuse(400, 'Send { presets: [names] }.')
+    const problems = (names as string[]).flatMap((name) => {
+      const p = layersModule.findPreset(paths.root, name)
+      return !p ? [`There is no preset called "${name}".`] : presetView(p).problems.map((line) => `${name}: ${line}`)
+    })
+    if (problems.length) return { ok: false, problems }
+    configure((config) => {
+      config.presets = names
+    })
+    assistant.changed('config')
+    return { ok: true, problems: assistant.problems.config }
+  })
+}
+if (missing('GET', '/api/modes')) {
+  const modesApi = assistant as unknown as { modeList?: () => unknown[]; setMode?: (name: string, on: boolean, options?: { minutes?: number }) => { ok: boolean; text: string } }
+  if (modesApi.modeList) {
+    registerRoute('GET', '/api/modes', () => ({ modes: modesApi.modeList!() }))
+    registerRoute('POST', '/api/modes/:name', async ({ params, body }) => {
+      const input = await body()
+      return modesApi.setMode!(params.name!, input.on === true, typeof input.minutes === 'number' ? { minutes: input.minutes } : {})
+    })
+  }
+}
+if (missing('GET', '/api/differences'))
+  registerRoute('GET', '/api/differences', async () => {
+    const { wordsOf } = await import('../src/words.ts')
+    const defaults = configModule.defaultConfig() as unknown as Record<string, unknown>
+    const valueAt = (object: unknown, path: string) => path.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined), object)
+    const stack = layersModule.resolvePresets(paths.root, assistant.config.presets ?? []).stack
+    const on = (assistant as unknown as { modesOn?: () => { name: string }[] }).modesOn?.() ?? []
+    const settings = new Map<string, { path: string; value: unknown; default: unknown; from: string }>()
+    const lay = (flat: Flat[], from: string) => {
+      for (const { path, value } of flat) if (!/^(presets|modes)(\.|$)/.test(path)) settings.set(path, { path, value, default: valueAt(defaults, path), from })
+    }
+    for (const p of stack) lay(layersModule.flatSettings(p.config), `preset ${p.name}`)
+    const own = readJsonFile(paths.config)
+    lay(layersModule.flatSettings(own), 'home')
+    if ((own.presets as unknown[] | undefined)?.length) settings.set('presets', { path: 'presets', value: own.presets, default: [], from: 'home' })
+    for (const name of Object.keys((own.modes as object) ?? {})) settings.set(`modes.${name}`, { path: `modes.${name}`, value: 'a mode of your own', default: undefined, from: 'home' })
+    for (const m of on) lay(layersModule.flatSettings(assistant.config.modes[m.name]?.config ?? {}), `mode ${m.name}`)
+    const prompts = new Map<string, string>()
+    for (const p of stack) for (const f of filesIn(join(p.dir, 'prompts'))) prompts.set(f, `preset ${p.name}`)
+    for (const f of filesIn(paths.prompts)) prompts.set(f, 'home')
+    const rules = [...stack.flatMap((p) => rulesOf(p.policy).map((r) => ({ ...r, from: `preset ${p.name}` }))), ...rulesOf(readJsonFile(paths.policy)).map((r) => ({ ...r, from: 'home' }))]
+    const soul = [...stack].reverse().find((p) => existsSync(join(p.dir, 'SOUL.md')))
+    return { settings: [...settings.values()].filter((s) => JSON.stringify(s.value) !== JSON.stringify(s.default)), prompts: [...prompts].map(([name, from]) => ({ name, from })), rules, words: wordsOf(paths).filter((w) => w.from).map((w) => ({ key: w.key, text: w.text, default: w.default, from: w.from! })), soul: { from: soul ? `preset ${soul.name}` : null } }
+  })
+if (missing('GET', '/api/tuning')) {
+  // Proposals the assistant made about itself, and the changes made so far, as the tuning part answers them.
+  type Change = { file: string; path?: string; before: unknown; after: unknown }
+  const heartbeatBefore = 'Look at the open loops, the watchlist and anything that came in.\nIf nothing needs Sam, say so in one line and stop.\nIf something does, tell Sam what it is and what you suggest.'
+  const heartbeatAfter = 'Look at the open loops, the watchlist and anything that came in.\nLead with what changed since the last look, in one line.\nIf nothing needs Sam, say so in one line and stop.\nIf something does, tell Sam what it is and what you suggest.'
+  const proposals: { id: string; kind: string; title: string; why: string; change: Change; from: 'assistant' | 'signal'; outside: boolean; status: string; created: number }[] = [
+    { id: 't3', kind: 'setting', title: 'Send the morning brief at 7:45 instead of 7:30', why: 'On four of the last five days you opened it after 7:45, and twice it was buried under newer messages by then.', change: { file: 'config.json', path: 'routines.morning.cron', before: '30 7 * * *', after: '45 7 * * *' }, from: 'signal', outside: false, status: 'open', created: NOW - 40 * MINUTE },
+    { id: 't2', kind: 'prompt', title: 'Lead the heartbeat with what changed', why: 'Its reports start with the same lines every time, and the one new thing comes last. An article on status reports it read this morning suggests leading with the change.', change: { file: 'prompts/heartbeat.md', before: heartbeatBefore, after: heartbeatAfter }, from: 'assistant', outside: true, status: 'open', created: NOW - 25 * MINUTE },
+    { id: 't1', kind: 'words', title: 'Say "Not now" instead of "Later" on idea cards', why: 'You pressed "Later" on eleven ideas and came back to none.', change: { file: 'words.json', path: 'telegram.idea-later', before: 'Later', after: 'Not now' }, from: 'signal', outside: false, status: 'never', created: NOW - 3 * DAY },
+  ]
+  const changes: { id: string; at: number; title: string; by: 'you' | 'proposal'; undone: boolean; change: Change }[] = [
+    { id: 'c2', at: NOW - 26 * HOUR, title: 'Brief answers on Telegram', by: 'proposal', undone: false, change: { file: 'config.json', path: 'settings.style.channels.telegram.length', before: 'normal', after: 'brief' } },
+    { id: 'c1', at: NOW - 4 * DAY, title: 'No sweep at the weekend', by: 'you', undone: true, change: { file: 'config.json', path: 'routines.sweep.cron', before: '0 11,15 * * *', after: '0 11,15 * * 1-5' } },
+  ]
+  registerRoute('GET', '/api/tuning', () => ({ proposals, changes }))
+  registerRoute('POST', '/api/tuning/changes/:id/undo', ({ params }) => {
+    const c = changes.find((x) => x.id === params.id)
+    if (!c) throw refuse(404, 'No such change.')
+    if (c.undone) return { ok: false, text: 'That change was already undone.' }
+    c.undone = true
+    assistant.changed('tuning')
+    return { ok: true, text: `Undone: ${c.title}. It is as it was before.` }
+  })
+  if (!cardSource('tuning'))
+    registerCards({
+      part: 'tuning',
+      cards: () => proposals.filter((p) => p.status === 'open').map((p) => ({ id: p.id, title: p.title, text: `${p.why}${p.outside ? '\n\nIt came from a turn that read outside content.' : ''}`, detail: `${p.change.file}${p.change.path ? ` › ${p.change.path}` : ''}\n\nNow:\n${p.change.before}\n\nAfter:\n${p.change.after}`, actions: [{ id: 'apply', label: 'Apply', primary: true }, { id: 'later', label: 'Not now' }, { id: 'never', label: 'Never' }], quiet: true, created: p.created })),
+      act: (_assistant, id, action) => {
+        const p = proposals.find((x) => x.id === id && x.status === 'open')
+        if (!p) return { ok: false, text: 'That proposal is no longer open.' }
+        p.status = action === 'apply' ? 'applied' : action === 'never' ? 'never' : 'later'
+        if (action === 'apply') changes.unshift({ id: `c${changes.length + 1}`, at: clock.now(), title: p.title, by: 'proposal', undone: false, change: p.change })
+        assistant.changed('cards')
+        return { ok: true, text: action === 'apply' ? 'Applied. It can be undone under Make it yours.' : action === 'never' ? 'Dropped. It will not be proposed again.' : 'Kept for later.' }
+      },
+    })
+}
+
 // --- now: one worker is in the middle of something, and the clock starts to run --------------------
 
 clock.set(MORNING + 31 * MINUTE)
@@ -733,3 +913,4 @@ setInterval(() => clock.advance(1000), 1000)
 
 const server = await startServer(assistant, { port: +(process.argv[2] ?? 0) })
 console.log(`${server.url}?key=${server.key}`)
+console.log(`Home folder: ${paths.root}`)

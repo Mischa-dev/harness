@@ -432,7 +432,7 @@ test('the settings of a mail source are checked, and the password is only ever n
   delete process.env.TEST_IMAP_MISSING
   const of = (options: Record<string, unknown>) => readOptions({ kind: 'imap', everyMinutes: 5, options } as never)
   const good = { host: 'imap.example.net', user: 'sam@example.net', passwordEnv: ENV }
-  assert.deepEqual(of(good), { problems: [], options: { host: 'imap.example.net', port: 993, user: 'sam@example.net', passwordEnv: ENV, mailbox: 'INBOX', from: [], requireAuth: true, ignore: [], maxBody: 1500, threads: true } })
+  assert.deepEqual(of(good), { problems: [], options: { host: 'imap.example.net', port: 993, user: 'sam@example.net', passwordEnv: ENV, mailbox: 'INBOX', from: [], requireAuth: true, ignore: [], maxBody: 1500, threads: true, perCheck: 30 } })
   assert.deepEqual(of({ ...good, from: ['Tom@Friends.example', '@family.example'], sent: 'Sent', requireAuth: false }).options.from, ['tom@friends.example', '@family.example'])
   assert.match(of({ user: 'x', passwordEnv: ENV }).problems.join(' '), /options\.host must be the mail server/)
   assert.match(of({ ...good, passwordEnv: 'my actual password!' }).problems.join(' '), /name of an environment variable, never the password itself/)
@@ -873,6 +873,19 @@ test('a busy mailbox is read a batch at a time, oldest first, and nothing is los
   const second = await check(w)
   assert.deepEqual(second.items.map((i) => i.id), Array.from({ length: 10 }, (_v, i) => `<n${i + 31}@x>`))
   assert.equal((await check(w)).items.length, 0)
+})
+
+test('"perCheck" sets how many messages one check reads, and a wrong value is said, not used', async (t) => {
+  const server = await fakeImap(t, { INBOX: { validity: 1, mails: [] } })
+  trustFake(t)
+  const w = mailWorld(server, { perCheck: 4 }, { maxItems: 100 })
+  await check(w)
+  for (let uid = 1; uid <= 6; uid++) server.boxes.INBOX!.mails.push(plain(uid, ['From: tom@friends.example', `Subject: Number ${uid}`, `Message-ID: <p${uid}@x>`, passed('friends.example')], `Text ${uid}.`))
+  const first = await check(w)
+  assert.deepEqual(first.items.map((i) => i.id), ['<p1@x>', '<p2@x>', '<p3@x>', '<p4@x>'])
+  assert.match(first.note!, /2 more wait for the next check/)
+  assert.deepEqual((await check(w)).items.map((i) => i.id), ['<p5@x>', '<p6@x>'])
+  assert.match(readOptions({ kind: 'imap', everyMinutes: 5, options: { host: 'h', user: 'u', passwordEnv: ENV, perCheck: 0 } } as never).problems.join(' '), /options\.perCheck must be a whole number of messages from 1 to 200/)
 })
 
 test('the password never reaches an error, the activity list, the state or the model', async (t) => {

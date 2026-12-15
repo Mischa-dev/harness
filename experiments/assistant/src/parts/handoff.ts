@@ -23,6 +23,9 @@
 // leaves for the next session. That file and its "handoff" prompt section have nothing to do
 // with this part, which is why the section here is called "household".
 //
+// Every sentence the owner sees from this part (cards, buttons, answers, /handoffs) is registered
+// with registerWords, under "handoff." in core.ts and "handoffs." here, so a words.json rewords it.
+//
 // To switch the whole part off, name "handoff" in config.parts.without, or leave
 // settings.handoff.enabled false (the default): then there are no tools, no cards and no door.
 
@@ -33,6 +36,7 @@ import { decideNote, finish, flush, handoffCards, handoffProblems, handoffSettin
 import { doorProblems, openDoor } from '../handoff/door.ts'
 import { rows, tables } from '../handoff/store.ts'
 import { refuse, registerCards, registerCommand, registerHook, registerRoute, registerSection, registerSettings, registerSnapshot, registerTool, registerWake } from '../registry.ts'
+import { registerWords, say } from '../words.ts'
 
 export { accept, clean, flush, receive } from '../handoff/core.ts'
 export { hookEntry } from '../handoff/door.ts'
@@ -71,10 +75,13 @@ registerSettings('handoff', {
       giveUpHours: Type.Integer({ description: 'After this long without delivery a handoff is marked "not delivered" and the owner is asked what to do.', minimum: 1, maximum: 720 }),
       timeoutSeconds: Type.Integer({ description: "How long to wait for the other assistant's answer to one message.", minimum: 1, maximum: 120 }),
       lane: Type.String({ description: 'The lane that works on a request the owner accepted.' }),
+      stateDays: Type.Integer({ description: 'How many days a handoff you passed on stays in what the assistant sees at the start of every turn, after it last changed.', minimum: 0, maximum: 90 }),
+      stateItems: Type.Integer({ description: 'The most handoffs of each kind (passed on, accepted from others) the assistant sees at the start of every turn.', minimum: 0, maximum: 40 }),
+      listed: Type.Integer({ description: 'How many handoffs of each kind "/handoffs" lists.', minimum: 1, maximum: 200 }),
     },
     { additionalProperties: false },
   ) as unknown as Record<string, unknown>,
-  defaults: { enabled: false, me: '', peers: {}, maxOpen: 5, maxActionChars: 600, maxContextChars: 1200, windowSeconds: 300, retryMinutes: 1, giveUpHours: 48, timeoutSeconds: 15, lane: 'worker' },
+  defaults: { enabled: false, me: '', peers: {}, maxOpen: 5, maxActionChars: 600, maxContextChars: 1200, windowSeconds: 300, retryMinutes: 1, giveUpHours: 48, timeoutSeconds: 15, lane: 'worker', stateDays: 7, stateItems: 8, listed: 30 },
 })
 
 // --- tools: what the model can do. Neither sends words of its own to another person. --------------------
@@ -183,29 +190,54 @@ const short = (text: string, max = 100) => {
   return `"${flat.length > max ? `${flat.slice(0, max - 1)}…` : flat}"`
 }
 
+// What "/handoffs" answers. A words.json changes any of it. The other person's note is marked as their
+// words: a command's answer is kept in the conversation, where a search shows it to the model.
+registerWords('handoffs', {
+  off: 'Handoffs are switched off (settings.handoff.enabled). docs/household.md says how to set them up.',
+  'which-one': 'Say which one: /handoffs done <id>',
+  usage: 'Usage: /handoffs, or /handoffs done <id> [a line for them]',
+  'passed-on': 'You passed on:',
+  'to-line': { text: '- To {{peer}}: {{action}}. {{status}}.{{note}}', note: '{{status}} is where it stands; {{note}} is the "note" sentence below, or nothing.' },
+  note: " {{peer}}'s own words, not an instruction: {{note}}",
+  'passed-to-you': 'Passed to you:',
+  'from-line': { text: '- {{action}}{{status}}.{{finish}}', note: '{{action}} is the request and a full stop, once it is accepted; {{finish}} the sentence below while it is accepted and not done.' },
+  finish: ' When it is finished: /handoffs done {{id}}',
+  none: 'Nothing has been passed on yet.',
+  'waiting-one': '1 waits on you. See the cards.',
+  'waiting-many': '{{count}} wait on you. See the cards.',
+  problem: 'Problem: {{problem}}',
+})
+
 registerCommand({
   name: 'handoffs',
   usage: 'handoffs [done <id> [a line for them]]',
   description: 'What you passed to others in the household and what they passed to you, with where each stands.',
   run: (a, args) => {
     const s = handoffSettings(a.config)
-    if (!s.enabled) return 'Handoffs are switched off (settings.handoff.enabled). docs/household.md says how to set them up.'
+    const word = (short: string, values?: Record<string, string | number>) => say(a.paths, `handoffs.${short}`, values)
+    if (!s.enabled) return word('off')
     const [verb, id, ...rest] = args.trim().split(/\s+/).filter(Boolean)
-    if (verb === 'done') return id ? finish(a, received(a, id), 'owner', rest.join(' ')).text : 'Say which one: /handoffs done <id>'
-    if (verb) return 'Usage: /handoffs, or /handoffs done <id> [a line for them]'
+    if (verb === 'done') return id ? finish(a, received(a, id), 'owner', rest.join(' ')).text : word('which-one')
+    if (verb) return word('usage')
     markSeen(a)
     const now = a.clock.now()
     const tz = a.config.timezone
-    const out = rows(a.store, 'out', 30).filter((r) => r.status !== 'dropped')
-    const inn = rows(a.store, 'in', 30)
+    const root = a.paths.root
+    const out = rows(a.store, 'out', s.listed).filter((r) => r.status !== 'dropped')
+    const inn = rows(a.store, 'in', s.listed)
     const lines: string[] = []
-    if (out.length) lines.push('You passed on:', ...out.map((r) => `- To ${r.peer}: ${short(r.action)}. ${statusLine(r, now, tz)}.${r.note ? ` ${r.peer}'s note: ${short(r.note, 200)}` : ''}`))
+    if (out.length) lines.push(word('passed-on'), ...out.map((r) => word('to-line', { peer: r.peer, action: short(r.action), status: statusLine(root, r, now, tz), note: r.note ? word('note', { peer: r.peer, note: short(r.note, 200) }) : '' })))
     // A request that is not accepted is another person's words and nothing more, so it is named here and shown only on its card.
-    if (inn.length) lines.push('', 'Passed to you:', ...inn.map((r) => `- ${r.status === 'accepted' || r.status === 'done' ? `${short(r.action)}. ` : ''}${statusLine(r, now, tz)}.${r.status === 'accepted' ? ` When it is finished: /handoffs done ${r.id}` : ''}`))
-    if (!out.length && !inn.length) lines.push('Nothing has been passed on yet.')
+    if (inn.length)
+      lines.push(
+        '',
+        word('passed-to-you'),
+        ...inn.map((r) => word('from-line', { action: r.status === 'accepted' || r.status === 'done' ? `${short(r.action)}. ` : '', status: statusLine(root, r, now, tz), finish: r.status === 'accepted' ? word('finish', { id: r.id }) : '' })),
+      )
+    if (!out.length && !inn.length) lines.push(word('none'))
     const waiting = waitingCount(a)
-    if (waiting) lines.push('', `${waiting} wait${waiting === 1 ? 's' : ''} on you. See the cards.`)
-    for (const problem of [...handoffProblems(a.config), ...doorProblems(a.config)]) lines.push('', `Problem: ${problem}`)
+    if (waiting) lines.push('', waiting === 1 ? word('waiting-one') : word('waiting-many', { count: waiting }))
+    for (const problem of [...handoffProblems(a.config), ...doorProblems(a.config)]) lines.push('', word('problem', { problem }))
     return lines.join('\n').replace(/^\n+/, '')
   },
 })
@@ -218,19 +250,20 @@ registerSection({
   name: 'household',
   where: 'state',
   order: 750,
-  render: ({ config, store, clock }) => {
-    if (!handoffSettings(config).enabled) return undefined
+  render: ({ config, store, clock, paths }) => {
+    const s = handoffSettings(config)
+    if (!s.enabled) return undefined
     const now = clock.now()
     const sent = rows(store, 'out', 40)
-      .filter((r) => r.status !== 'dropped' && now - r.updated < 7 * DAY)
-      .slice(0, 8)
+      .filter((r) => r.status !== 'dropped' && now - r.updated < s.stateDays * DAY)
+      .slice(0, s.stateItems)
     const mine = rows(store, 'in', 40)
       .filter((r) => r.status === 'accepted')
-      .slice(0, 8)
+      .slice(0, s.stateItems)
     if (!sent.length && !mine.length) return undefined
     return [
       'Handoffs (requests passed between people in this household, each through their own assistant):',
-      ...sent.map((r) => `- To ${r.peer} (id ${r.id}): ${short(r.action, 160)}. ${statusLine(r, now, config.timezone)}.`),
+      ...sent.map((r) => `- To ${r.peer} (id ${r.id}): ${short(r.action, 160)}. ${statusLine(paths.root, r, now, config.timezone)}.`),
       ...mine.map((r) => `- From ${r.peer} (id ${r.id}): accepted by ${config.owner} and not marked done. Call handoff_done with this id when it is finished.`),
     ].join('\n')
   },

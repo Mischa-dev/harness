@@ -288,6 +288,8 @@ Work you asked for (your message, a task from the chat, an idea you said "do it"
 
 The model cannot change any of this. `policy.json` and `config.json` are off limits to it, and only your answer on a card adds a learned rule.
 
+Presets and modes can change the rules too (see `docs/presets.md` and `docs/modes.md`): a preset's rule lists are added to yours and never take a rule away, but its single values (such as the rules mode) can sit over your `policy.json` while a mode that brings it is on. So the home's `presets/` folder and `words.json` are off limits to the model's tools, and the model has no tool that switches a mode: only you and a mode's own schedule do.
+
 ## Limits
 
 Stated plainly, so nobody relies on more than is there.

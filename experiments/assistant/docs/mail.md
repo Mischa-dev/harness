@@ -35,7 +35,8 @@ For a provider that gives you an app password (Fastmail, Gmail, iCloud and most 
            "requireAuth": true,
            "ignore": ["no-reply@", "newsletter", "unsubscribe"],
            "maxBody": 1500,
-           "threads": true
+           "threads": true,
+           "perCheck": 30
          }
        }
      }
@@ -83,10 +84,11 @@ The settings every source has (`everyMinutes` or `cron`, `note`, `lane`, `maxIte
 | `ignore` | Patterns for mail that never counts. A pattern matches anywhere in the sender (name and address) or the subject, whatever the case. `*` stands for any run of characters. At most 100. |
 | `maxBody` | How many characters of a message's text the assistant is shown. 200 to 3000, default 1500. |
 | `threads` | Default `true`: messages of one conversation share one key. `false` gives every message its own. |
+| `perCheck` | How many new messages one check reads, oldest first. More wait for the next check. 1 to 200, default 30. The same number holds for the sent mailbox. |
 
 A key that is not in this table is reported as a mistake, so a typo does not pass silently. Problems show in `node main.ts sources` and in `/sources`.
 
-Editing `options` makes the next check a first check again: it notes where the mailbox stands and brings nothing.
+Editing `options` (also `perCheck` or `maxBody`) makes the next check a first check again: it notes where the mailbox stands and brings nothing.
 
 Never set `"trusted": true` on a mail source. Anyone can write to your mailbox, so what arrives there must stay outside content.
 
@@ -159,7 +161,7 @@ To do this the source remembers, for up to 1500 message ids and 300 subjects, a 
 
 **When you answer a thread yourself.** With `sent` set, each check also looks at the headers of new mail in your sent mailbox. A sent message that replies to a thread this source brought to the assistant means the matter is handled. Then, in plain code and with no model call:
 
-- prepared work filed under that thread's key is withdrawn, with the reason `You answered this thread yourself ("<subject>").` It leaves "Ready for you" and stays in the list of closed items, so the same mail arriving again does not bring it back.
+- prepared work filed under that thread's key is withdrawn, with the reason `You answered this thread yourself ("<subject>").` Your home's `words.json` can reword that line as `mail.answered-subject` (and `mail.answered` for a thread without a subject). It leaves "Ready for you" and stays in the list of closed items, so the same mail arriving again does not bring it back.
 - a message of that thread that arrived in the same check, before your reply, is dropped and wakes nobody.
 
 A new mail of your own that answers nothing closes nothing. A reply from the other side after yours is news again, under the same key.
@@ -173,7 +175,7 @@ The withdrawal happens on the assistant's next timer tick after the check, throu
 - **It polls.** There is no push (IMAP IDLE). Mail is noticed at the next check, so within `everyMinutes`.
 - **No sending.** The assistant cannot answer mail from here. A draft it prepares is text for you to send from your own mail program.
 - **TLS from the start only.** No STARTTLS on port 143, and no way to accept a certificate that does not check out. A server with a self-signed certificate cannot be used.
-- **One mailbox per source,** and at most 30 new messages per check, oldest first. More wait for the next check. Nothing is skipped.
+- **One mailbox per source,** and at most 30 new messages per check (`perCheck`), oldest first. More wait for the next check. Nothing is skipped.
 - **Only the start of the text is read**, and only one part of the message: the plain text, or the HTML when there is no plain text. Text inside attachments, pictures and calendar invitations is not read.
 - **Mail that is moved out of the watched mailbox before the next check is missed.** A filter in your mail program that files mail on arrival hides it from a source that watches `INBOX`.
 - **If the server renumbers the mailbox** (rare; it happens when a mailbox is rebuilt), the source starts again from the newest message and what arrived in between is not brought.

@@ -10,7 +10,7 @@ To look at it with made-up content and no model:
 node test/demo.ts 0
 ```
 
-It prints an address. Everything in the demo lives in a throwaway folder and the "model" is a script. The demo fills the optional parts (prepared drafts, handoffs, hooks, voice notes) through their own code, so the page shows what those parts really answer.
+It prints an address, and under it the home folder it made. Everything in the demo lives in that throwaway folder and the "model" is a script. The demo fills the optional parts (prepared drafts, handoffs, hooks, voice notes) through their own code, so the page shows what those parts really answer. Its home is already somebody's: two presets of its own in `presets/` (and one with a mistake in it, to show how that looks), three presets in use, a mode with a schedule and **focus** switched on for an hour and a half, a style, two reworded sentences, and proposals. Open the files in the home folder and change them while the page is open. Where a part this page draws is not loaded, the demo answers its routes with a stand-in built from the same files, and says so in its code.
 
 ## The views
 
@@ -30,7 +30,7 @@ What needs you, then what it is doing.
 
   One tap answers a card. The card keeps its place and its height for a moment, shows what you chose and what happens next, and then folds away. While the list closes up, the buttons of the other cards take no taps, so a second tap in the same spot cannot answer the next card. The line under the buttons says what each tap does. Nothing is undone by a second tap, so read that line.
 - **Ready for you** comes directly under the cards when the prepared part is loaded: the first two drafts, with a link to the rest. See the Ready view below.
-- **Banners** follow when something is off: the settings or rules file has a problem, the spending limit is reached, routines are paused after failures, quiet time is on. Each has a button that fixes it or takes you to where it is fixed. The same states show as small marks in the top bar on every view.
+- **Banners** follow when something is off: the settings or rules file has a problem, the spending limit is reached, routines are paused after failures, quiet time is on. Each has a button that fixes it or takes you to where it is fixed. The same states show as small marks in the top bar on every view. A **mode that is on** gets a banner of its own: its name, until when, what it is for, **Switch off**, and **What it changes**.
 - **Right now** lists each running piece of work with its lane, how long it has run, the tool it is on, and **Stop**.
 - The side column has the dials (initiative, quiet for an hour or more, careful or trusted rules), open loops, what is coming up, and today's numbers against the caps. Tokens and turns are drawn against a limit only when the state carries both the count and the limit.
 
@@ -82,10 +82,25 @@ The core records what a tool was asked to do and what the rules said. It does no
 ### Memory
 
 - **Files**: the memory files, the character file, the area pages and the workspace. `USER.md` and `MEMORY.md` have a bar showing their size against the limit. Open, edit, save (**Ctrl/Cmd+S**), create, delete. If the file changed on disk while you were editing, saving shows both versions and asks which to keep.
-- **Prompts**: the words it is given. An edited copy wins over the built-in one; **Compare with built-in** shows the difference and **Back to built-in** removes your copy.
+- **Prompts**: the words it is given. Each one says which layer it comes from: **yours**, a **preset** by name, or **built in** (when the server names the layer in a `from` field; without it, an edited copy is yours and the rest is built in). A built-in or a preset's prompt opens to read. To change it, **Make my own copy** first: your copy then wins, and **Back to built-in** (or **Remove my copy**) brings the one below back. **Compare with built-in** shows the difference.
 - **What it sees**: the prompt as it would be sent right now for a lane, section by section, with the size of each.
 - **Search** (memory part): the same lookup that puts notes in front of it before a turn.
 - **History** (versions part): every recorded change in plain words: which files changed, and who changed them (the assistant, during which piece of work, or you by hand). **Show the change** lists added and removed lines under the file's name, with nothing of git in it. **Restore** puts one file back, and **Undo the last change** undoes the assistant's last one.
+
+### Make it yours
+
+Where a person makes this assistant theirs: everything that decides how it behaves towards you, in six tabs. Each tab draws from one route of an optional part. Where this version has no such route (it answers 404), the tab says calmly that it is not available in this version, and the rest of the page goes on.
+
+- **Character** (`GET /api/presets`, `PUT /api/presets`, `GET /api/presets/:name`). At the top, the layers in use as a stack with the winner on top: the modes that are on, what you set yourself, the presets from the last named to the first, and what ships. Each preset has **up**, **down** and **Remove**. Below it, the gallery of every installed preset: its name, one line on what it is, whether it is in use, and what it changes in words, grouped as settings, rules, prompts, character, words and skills. **See everything** opens all of it with the preset's files. A preset with a problem says what is wrong and cannot be chosen.
+
+  Nothing changes until you apply it. As soon as the stack is changed (add, remove, move), **What will change** appears: for this home, exactly which settings go from what to what and from which preset, which rules are added or removed, which prompts, the character, how many sentences are reworded, and which skills come or go. A setting or prompt you set yourself stays, and its line says so, because your own files win over every preset. **Apply** sends the whole list; the problems the server answers with are shown right there. **Discard** puts the stack back.
+- **Modes** (`GET /api/modes`, `POST /api/modes/:name`). Each mode with what it is for, whether it is on and until when, its schedule in words ("On by itself on weekdays from 07:30 to 08:45"), and what it changes. One tap switches it on: **1 hour**, **Until tonight** (late in the evening this becomes **Until tomorrow morning**), or **Until I switch it off**. A mode that is on has **Switch off**, and the same three choices change when it ends. The modes that are on are also in the top bar on every view (the name opens this tab, the cross switches it off) and in a banner under **Now**, so nobody has to wonder why it behaves differently right now. **Jump to** can switch each one too.
+- **How it talks** (`settings.style` in `config.json`). Language, length, tone, format, emoji, how much it explains, your own words, and the same per channel and per lane. It is the settings form over that one group, so the style part's settings appear by themselves. Under each choice a line says what the picked one does. **In force** beside a choice means a preset or a mode decides it right now. Under the form, **What it is told right now** shows the words the saved choices add to its prompt. Saving is checked by the server first, like the Settings view.
+- **Words** (`GET /api/words`, `PUT` and `DELETE /api/words/:key`). Every sentence the assistant's own code says (card titles, buttons, notices, answers to commands), grouped by part and searchable by name, either wording, part or note. Tap a sentence to reword it in place; **Ctrl/Cmd+Enter** saves. A reworded sentence shows the default under it, where the wording comes from (you, or a preset by name), and **Back to the default**. The values a sentence fills in (`{{count}}`) are listed; a wording that names a value nothing fills in cannot be saved, and one that leaves a value out says so. Problems the words files have are listed at the top.
+- **Proposals** (`GET /api/tuning`, `POST /api/cards/tuning/:id`, `POST /api/tuning/changes/:id/undo`). Changes the assistant proposes to itself, each with the reason, the file and the exact before and after (side by side when each is one line, as added and removed lines otherwise). One that grew out of a turn that read outside content is marked. **Apply**, **Not now** and **Never** press the proposal's card, the same card that is under **Now**. Below, every change made, newest first, with **Undo**.
+- **What is different** (`GET /api/differences`). Everything in which this assistant differs from a fresh one, grouped as settings, prompts, rules, words and character. Each line says who decided it (you, a preset by name, a mode, the local file, the environment) and leads to where it is changed. A bar at the top shows how much comes from where; tap a colour to see only those lines. With nothing different it says: "This assistant is exactly as it ships."
+
+**Jump to** finds every tab, preset, mode, style setting, sentence and open proposal by name.
 
 ### Settings
 
@@ -150,7 +165,10 @@ All in `src/web/`. Each file starts with a comment saying what it is and how to 
 | `inspector.js` | The turn inspector. |
 | `palette.js` | **Jump to**: the box, and the ranking of what it finds. `app.js` gives it the places. |
 | `prepared.js` | Loading the prepared drafts and drawing one. The Now view and the Ready view both use it. |
-| `view-now.js`, `view-prepared.js`, `view-chat.js`, `view-work.js`, `view-memory.js`, `view-settings.js`, `view-usage.js`, `view-exam.js` | One per view. |
+| `view-now.js`, `view-prepared.js`, `view-chat.js`, `view-work.js`, `view-memory.js`, `view-yours.js`, `view-settings.js`, `view-usage.js`, `view-exam.js` | One per view. |
+| `yours.js` | The thinking behind **Make it yours**, with no browser code: the stack of presets and its order, the before and after list, what a preset changes in words, where a difference comes from and where it is edited, schedules in words, the quick choices for a mode, finding and checking sentences, reading a proposed change. Tested in `test/dashboard.test.ts`. |
+| `yours-character.js`, `yours-modes.js`, `yours-talk.js`, `yours-words.js`, `yours-tuning.js`, `yours-different.js` | One per tab of **Make it yours**. A new tab is a file in the same shape, added to `TABS` in `view-yours.js`. |
+| `modes.js` | The list of modes, kept for the three places that show them: the top bar, the Now view and the Modes tab. |
 | `icon.svg` | The tab icon. |
 
 The server serves these flat, as `/web/<file>`, so there are no subfolders.
@@ -161,12 +179,14 @@ Three routes exist for the page alone, next to their relatives in `src/routes.ts
 - `GET /api/prompt-sections?lane=`: the prompt, one section at a time.
 - `POST /api/policy/check`: what is wrong with a rules file, without saving it.
 
+`GET /api/config` also carries each part's own defaults under `defaults.settings`, so a form can show what a setting left unset is.
+
 ## Adding a panel for a new part
 
 A part that wants to show something does two things.
 
 1. **Register a read route** in the part's own file, for example `registerRoute('GET', '/api/weather', ...)`.
-2. **Show it only when the route exists.** The page learns which routes the server has from `/api/config` and asks with `has('GET', '/api/weather')`. It never probes with a request that might fail, so a part that is switched off leaves no error and no empty box.
+2. **Show it only when the route exists.** The page learns which routes the server has from `/api/config` and asks with `has('GET', '/api/weather')`. It never probes with a request that might fail, so a part that is switched off leaves no error and no empty box. Where a panel belongs on the page whether or not its part is there (the tabs of **Make it yours**), load it with `optional(path)` from `state.js`: it never throws, and answers `{ data }`, `{ missing: true }` for a 404, or `{ error }`. Draw `missing` with `unavailable('Weather is')` from `dom.js`.
 
 For a tab inside an existing view, add an entry to that view's `TABS` list:
 
@@ -214,6 +234,8 @@ Rules that keep the page safe and calm:
 
 ## Checking it
 
-`test/dashboard.test.ts` checks what can be checked without a browser: every file the page loads is served with the content policy, nothing in the page's code can turn text into markup or run text as code, the pure modules (markdown, settings paths, diffs, chart maths, wording, the search behind **Jump to**) behave, and no class name is used for two things.
+`test/dashboard.test.ts` checks what can be checked without a browser: every file the page loads is served with the content policy, nothing in the page's code can turn text into markup or run text as code, the pure modules (markdown, settings paths, diffs, chart maths, wording, the search behind **Jump to**, and the thinking behind **Make it yours**: the stack of presets, the before and after list, grouping the differences, modes in words) behave, and no class name is used for two things.
 
 How it looks is checked by looking: start the demo, open the address at a desktop and a phone size, in light and dark, and walk every view.
+
+Limits of **Make it yours**, said plainly: the before and after list is worked out in the page from what `GET /api/presets` says each preset changes, the home's `config.json` and its own prompts. It does not see `config.local.json` or the environment, which still win over a preset, and a mode that is on lies over all of it; **What is different** shows those. A rule list in a preset is always added to the rules in force, so removing a preset removes only the rules it brought.
