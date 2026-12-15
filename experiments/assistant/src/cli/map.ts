@@ -21,6 +21,7 @@ import { builtinPrompts, initHome, resolvePaths } from '../home.ts'
 import { listPresets } from '../layers.ts'
 import { buildTools, channelKindNames, cliList, commandList, engineNames, hookList, providedNames, routeList, sectionList, wakeKinds } from '../registry.ts'
 import { toolContext } from './extensions.ts'
+import { browserDeps } from '../browser/session.ts'
 import { reword } from './io.ts'
 import { changeSentence } from './presets.ts'
 import { fullDefaults, settingsDoc, settingsMarkdown } from './settings.ts'
@@ -90,9 +91,13 @@ function headerOf(file: string): string {
 function toolRows(): string[][] {
   const root = mkdtempSync(join(tmpdir(), 'assistant-map-'))
   const rows = new Map<string, string[]>()
+  // The browser tools exist only where Playwright is installed. The page must not depend on this machine, so
+  // the first pass acts as if it were missing and the second as if it were found.
+  const locate = browserDeps.locate
   try {
     // Twice: as a new home has it, then with the settings that switch optional tools on.
     for (const [over, note] of [[{}, ''], [{ search: { provider: 'duckduckgo' }, secondOpinion: { profile: 'main' } }, ' Only offered once its setting is on.']] as const) {
+      browserDeps.locate = note ? () => 'playwright' : () => undefined
       const paths = resolvePaths(join(root, note ? 'on' : 'plain'))
       initHome(paths, { name: 'Assistant', owner: 'the owner', timezone: 'UTC', ...over })
       const assistant = new Assistant({ paths })
@@ -103,6 +108,7 @@ function toolRows(): string[][] {
       }
     }
   } finally {
+    browserDeps.locate = locate
     rmSync(root, { recursive: true, force: true })
   }
   return [...rows.values()]

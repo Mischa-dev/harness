@@ -686,14 +686,6 @@ These are the tools the assistant itself gives the model, beside the engine's sh
 | `delegate` | Hand a piece of work to a worker: a separate run of yourself with its own fresh context, so this conversation stays free and several things can go on at once. |
 | `tasks` | See the tasks handed to workers: running, waiting and recently finished, with how each ended. |
 | `progress` | For work with several steps: show the owner a short checklist of the steps and keep it current. |
-| `browser_open` | Open a web page in a real browser (Chrome) and get the start of its text. |
-| `browser_read` | Read the page that is open: its text (all of it, or what one CSS selector covers), and the fields, buttons and links with a selector for each. |
-| `browser_click` | Click something on the open page, by CSS selector or by the text it shows. |
-| `browser_type` | Type into one field of the open page, replacing what is in it. |
-| `browser_fill` | Fill several fields of a form at once, each by CSS selector, and click a button to send it if you give one. |
-| `browser_wait` | Wait until something shows on the open page (a CSS selector, or some text), or for a number of seconds. |
-| `browser_screenshot` | Take a picture of the open page and save it. |
-| `browser_close` | Close the browser. |
 | `recall` | Search what you have written down and what was said, by keyword: every file in your memory folder (notes, journal, skills, the handoff), the area pages, and past conversation. |
 | `prepare` | Get a piece of work ready for the owner before they ask: a draft reply, a document you found or wrote, an action ready to run, or a note. |
 | `prepared_withdraw` | Take a prepared item away because the matter is handled or no longer applies: the owner answered it themselves, the request was cancelled, it went stale. |
@@ -703,6 +695,14 @@ These are the tools the assistant itself gives the model, beside the engine's sh
 | `propose_change` | Make or propose one exact change to your own setup: a setting, a rule, one of your prompts, which presets you use, or a routine. |
 | `web_fetch` | Read a web page or an API address and get its text. |
 | `second_opinion` | Ask a different model to check your thinking before something that matters: a plan, a conclusion, a risky change, a message that is hard to take back. Only offered once its setting is on. |
+| `browser_open` | Open a web page in a real browser (Chrome) and get the start of its text. Only offered once its setting is on. |
+| `browser_read` | Read the page that is open: its text (all of it, or what one CSS selector covers), and the fields, buttons and links with a selector for each. Only offered once its setting is on. |
+| `browser_click` | Click something on the open page, by CSS selector or by the text it shows. Only offered once its setting is on. |
+| `browser_type` | Type into one field of the open page, replacing what is in it. Only offered once its setting is on. |
+| `browser_fill` | Fill several fields of a form at once, each by CSS selector, and click a button to send it if you give one. Only offered once its setting is on. |
+| `browser_wait` | Wait until something shows on the open page (a CSS selector, or some text), or for a number of seconds. Only offered once its setting is on. |
+| `browser_screenshot` | Take a picture of the open page and save it. Only offered once its setting is on. |
+| `browser_close` | Close the browser. Only offered once its setting is on. |
 | `web_search` | Search the web. Only offered once its setting is on. |
 
 ## Every chat command
