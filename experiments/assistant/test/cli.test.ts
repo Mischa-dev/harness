@@ -1022,11 +1022,11 @@ test('models groups by provider, filters, and marks what the lanes use', async (
   assert.equal((await run(paths, ['models', '--engine', 'nosuch'])).code, 2)
 })
 
-test('version says 0.6.0, and map finds where to change a thing', async () => {
+test('version says 0.7.0, and map finds where to change a thing', async () => {
   const paths = makeHome()
   assert.match((await run(paths, ['version'])).stdout, /^Assistant +0\.6\.0\n/)
-  assert.equal((JSON.parse(readFileSync(join(checkout, 'package.json'), 'utf8')) as { version: string }).version, '0.6.0')
-  assert.equal((JSON.parse(readFileSync(join(checkout, 'share', 'agentos', 'harness.json'), 'utf8')) as { version: string }).version, '0.6.0')
+  assert.equal((JSON.parse(readFileSync(join(checkout, 'package.json'), 'utf8')) as { version: string }).version, '0.7.0')
+  assert.equal((JSON.parse(readFileSync(join(checkout, 'share', 'agentos', 'harness.json'), 'utf8')) as { version: string }).version, '0.7.0')
   const found = await run(paths, ['map', 'quiet', 'hours'])
   assert.equal(found.code, 0, found.stderr)
   assert.match(found.stdout, /quietHours/)
