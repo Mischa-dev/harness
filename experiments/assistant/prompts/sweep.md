@@ -5,6 +5,7 @@ Look at what you know: USER.md and MEMORY.md, open loops, recent conversations (
 - something broken, stale or about to become a problem
 - something they do by hand again and again that you could take over
 - a decision they are stuck on that research would unblock
+- a goal they keep coming back to that would take days: at initiative 3 or 4 it can become a mission (mission_start), if no open mission covers it already
 
 {{area}}
 

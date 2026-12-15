@@ -11,6 +11,9 @@
 // When the voice part is loaded (GET /api/voice) and the browser can record, a microphone
 // button records a voice note. The microphone is asked for only when the button is tapped,
 // and the recording goes out as an ordinary attached file with the next message.
+//
+// The Talk button (voice-chat.js) opens voice chat above the message box: hold to talk or
+// hands-free, with answers read aloud. #/chat/talk opens it directly.
 
 import { button, copyText, h, icon, keyed, put } from './dom.js'
 import { bytes, clock, dayKey, dayTitle, duration, plural } from './format.js'
@@ -18,6 +21,7 @@ import { openInspector } from './inspector.js'
 import { markdown } from './markdown.js'
 import { api, has, now, on, state, tz } from './state.js'
 import { act, toast } from './ui.js'
+import { openTalk, talkBar, talkButton, useVoiceNotes } from './voice-chat.js'
 
 const DRAFT = 'assistant:draft'
 const MAX_FILES = 25_000_000
@@ -463,7 +467,7 @@ export default {
       el,
       h('h1', { class: 'offscreen' }, 'Chat'),
       log,
-      h('div', { class: 'composer-wrap' }, jump, h('div', { class: 'composer' }, menu, filesBox, h('div', { class: 'composer-row' }, button('', () => fileInput.click(), { kind: 'quiet', icon: 'attach', title: 'Attach files' }), input, micButton, stopButton, button('Send', send, { kind: 'primary', icon: 'send', title: 'Send (Enter)', class: 'btn btn-primary send' })), fileInput), hint),
+      h('div', { class: 'composer-wrap' }, jump, talkBar(), h('div', { class: 'composer' }, menu, filesBox, h('div', { class: 'composer-row' }, button('', () => fileInput.click(), { kind: 'quiet', icon: 'attach', title: 'Attach files' }), input, micButton, talkButton(), stopButton, button('Send', send, { kind: 'primary', icon: 'send', title: 'Send (Enter)', class: 'btn btn-primary send' })), fileInput), hint),
       dropVeil,
     )
 
@@ -517,10 +521,14 @@ export default {
     }
     on('ready', askVoice)
     on('config', askVoice)
+    // Voice chat (voice-chat.js) falls back to a voice note where the browser cannot listen.
+    useVoiceNotes(toggleVoice, canRecord)
     window.addEventListener('pagehide', () => recording?.recorder.stop())
   },
-  show() {
+  show(parts = []) {
     first = true
+    // #/chat/talk opens voice chat, as the installed app's "Talk" shortcut does.
+    if (parts[0] === 'talk') openTalk()
     render()
     grow()
     if (matchMedia('(pointer: fine)').matches) input.focus()

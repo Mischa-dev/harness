@@ -289,11 +289,69 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 | `settings.browser.screenshots` | text | `""` | Where screenshots are saved. Empty: screenshots/ in the workspace. A relative path is taken from the home folder. |
 | `settings.browser.closeAfterMinutes` | whole number, 0 to 1440 | `15` | Close the browser after this long unused. 0: keep it open until the assistant stops. |
 | `settings.browser.afterOutside` | "secrets" or "actions" | `"secrets"` | A page is outside content, so every browser turn has read some. "secrets": what asks first is typing a secret whose settings do not name the site. "actions": every click, typing and form asks too. |
+| `settings.calendar.calendars` | named entries, each a group of settings | `{}` | Your calendars, by a short name such as "work" or "family". |
+| `settings.calendar.calendars.<name>.kind` | "caldav" or "ics" |  | "caldav": a CalDAV calendar collection (Fastmail, iCloud, Nextcloud, Radicale), which it can also change. "ics": a calendar file at an address, read only. |
+| `settings.calendar.calendars.<name>.url` | text |  | The address of the calendar collection or the .ics file. A private address (one with a token in it) belongs in a secret: write {{secret:NAME}} here instead. |
+| `settings.calendar.calendars.<name>.user` | text |  | The user name for a CalDAV server. |
+| `settings.calendar.calendars.<name>.secret` | text |  | The name of a secret (settings.secrets) that holds the password, app password or token. Its "for" must list "calendar". With a user: sent as a password; without: as a bearer token. |
+| `settings.calendar.calendars.<name>.label` | text |  | A name to show instead of the key, such as "Work". |
+| `settings.calendar.calendars.<name>.writable` | true or false |  | False: never change this calendar, even when it is CalDAV. Left out: CalDAV calendars can be changed, ICS ones never. |
+| `settings.calendar.calendars.<name>.enabled` | true or false |  | False: stop reading it, keep the entry. |
+| `settings.calendar.syncMinutes` | whole number, 1 to 1440 | `15` | Read each calendar again every this many minutes. |
+| `settings.calendar.daysBack` | whole number, 0 to 366 | `30` | Keep this many days of the past, for "when did we last meet". |
+| `settings.calendar.daysAhead` | whole number, 1 to 732 | `60` | Keep this many days ahead. |
+| `settings.calendar.default` | text | `""` | The calendar new events go to, by its name. Empty: the first one that can be changed. |
+| `settings.calendar.me` | list of text | `[]` | Your own email addresses, so a meeting counts as "with people" only when someone else is in it, and you are left out of a brief's list of who. |
+| `settings.calendar.workHours` | [text, text] | `["09:00","17:00"]` | The hours free time is looked for in, as ["HH:MM", "HH:MM"] in your timezone, unless a call says otherwise. |
+| `settings.calendar.workDays` | list of text | `["mon","tue","wed","thu","fri"]` | The days free time is looked for on: "mon" to "sun". |
+| `settings.calendar.bufferMinutes` | whole number, 0 to 240 | `10` | Minutes kept free before and after a meeting when free time is looked for. |
+| `settings.calendar.slotMinutes` | whole number, 1 to 120 | `15` | Free time starts on a multiple of this many minutes (15: 10:00, 10:15, ...). |
+| `settings.calendar.section` | true or false | `true` | Show today's and tomorrow's events at the top of every turn. The words are prompts/calendar.md. |
+| `settings.calendar.sectionMaxEvents` | whole number, 1 to 100 | `12` | At most this many events a day in that list. |
+| `settings.calendar.meetingPrep.enabled` | true or false | `true` | Before a meeting with other people, prepare a short brief: who, when you last met or spoke, and what is open with them. It lands in Ready (prepared work). |
+| `settings.calendar.meetingPrep.minutesBefore` | whole number, 1 to 1440 | `30` | How many minutes before the start the brief is prepared. |
+| `settings.calendar.meetingPrep.by` | "model" or "code" | `"model"` | "model": a background turn writes the brief from the facts code gathered, and can look in memory (prompts/meeting-prep.md). "code": the facts are put together as the brief with no model call, which costs nothing. |
+| `settings.calendar.meetingPrep.lane` | text | `"background"` | The lane the brief is written in when "by" is "model". |
+| `settings.calendar.meetingPrep.skip` | list of text | `[]` | Words in a title that mean no brief, such as "lunch" or "focus". Matched without regard to case. |
+| `settings.chief.enabled` | true or false | `true` | On: the four run, each by its own switch below. Off in a new home, because it adds unasked turns every day; the chief-of-staff preset switches it on. Off: none of the four runs, and the assistant gets none of their tools. What was written stays. |
+| `settings.chief.lane` | text | `"background"` | The lane the plan, the review and the note run in. |
+| `settings.chief.plan.enabled` | true or false | `true` | Send a plan for the day. |
+| `settings.chief.plan.cron` | text | `"5 8 * * *"` | When, as "minute hour day month weekday" in your timezone. Default: 08:05 every day, just after quiet hours end. |
+| `settings.chief.plan.items` | whole number, 1 to 15 | `5` | Most items in the ranked list. |
+| `settings.chief.plan.words` | whole number, 40 to 600 | `160` | Most words in the plan message. |
+| `settings.chief.plan.mine` | whole number, 0 to 10 | `3` | Most lines on what it will do itself today. |
+| `settings.chief.plan.blocks` | true or false | `true` | Suggest time blocks for the day when it can see a calendar. |
+| `settings.chief.plan.fyi` | true or false | `true` | End the plan with one line on mail sorted as FYI since the last plan. |
+| `settings.chief.plan.withMorning` | true or false | `true` | When the morning brief runs after the plan went out, tell it what the plan said so it does not say it again. |
+| `settings.chief.triage.enabled` | true or false | `true` | Sort new mail into needs you, reply drafted, FYI and ignore. |
+| `settings.chief.triage.sources` | list of text | `[]` | The sources whose items are mail to sort, by name. Empty: every source of kind "imap". |
+| `settings.chief.triage.learn` | true or false | `true` | Learn from what you do with drafted replies (done, dismissed, less like this) which senders and topics need a draft. |
+| `settings.chief.triage.quietAfter` | whole number, 1 to 20 | `2` | After this many dismissed drafts from one sender or on one topic, its mail is sorted as FYI and gets no draft. "Less like this" counts as this many at once. |
+| `settings.chief.review.enabled` | true or false | `true` | Write a weekly review and send a short summary. |
+| `settings.chief.review.cron` | text | `"0 16 * * 5"` | When. Default: Friday 16:00. |
+| `settings.chief.review.words` | whole number, 30 to 400 | `120` | Most words in the summary message. The review file can be longer. |
+| `settings.chief.review.folder` | text | `"reviews"` | The folder under state/ the reviews are written to. |
+| `settings.chief.tomorrow.enabled` | true or false | `true` | At the end of the day, write a short note for tomorrow that rolls unfinished items forward. |
+| `settings.chief.tomorrow.cron` | text | `"30 21 * * *"` | When it runs on its own. Default: 21:30. |
+| `settings.chief.tomorrow.withReflection` | true or false | `true` | When the evening reflection routine is on, write the note as part of it instead of in a turn of its own. |
+| `settings.chief.tomorrow.send` | true or false | `false` | Also send the note to you. Off: it only feeds the next plan. |
+| `settings.chief.tomorrow.items` | whole number, 1 to 15 | `5` | Most items carried forward. |
 | `settings.redact.enabled` | true or false | `true` | Off: tool results reach the model as they are. |
 | `settings.redact.values` | true or false | `true` | Also remove the exact values of the environment variables your settings name as secrets (keyEnv, tokenEnv, ${NAME} in headers). |
 | `settings.redact.without` | list of text | `[]` | Built-in kinds to leave alone, by the name shown in the replacement, such as "JWT" or "bearer token". "/redact" lists them. |
 | `settings.redact.patterns` | list of a group of settings | `[]` | Your own patterns, on top of the built-in ones. |
 | `settings.onboarding.completed` | whole number, 0 to 1000 | `0` | The version of the onboarding this home went through: 0 if it never did. The dashboard opens Welcome by itself on a home at 0 that has not chatted yet. |
+| `settings.homeAssistant.url` | text | `""` | The address of your Home Assistant, such as "http://homeassistant.local:8123". Empty: the tools are not offered. |
+| `settings.homeAssistant.secret` | text | `"HOME_ASSISTANT_TOKEN"` | The name of the secret (settings.secrets) that holds a long-lived access token, made in Home Assistant under your profile, Security. Its "for" must list "home_assistant". |
+| `settings.homeAssistant.never` | list of text | `[]` | Services it never calls, as "domain.service", such as "lock.unlock" or "alarm_control_panel.alarm_disarm". A whole domain as "lock.*". |
+| `settings.homeAssistant.maxStates` | whole number, 1 to 5000 | `200` | Most entities listed in one answer. |
+| `settings.homeAssistant.timeoutSeconds` | whole number, 1 to 120 | `15` | A request is given up after this long. |
+| `settings.crew.maxMembers` | whole number, 1 to 16 | `5` | Most members one crew may have. |
+| `settings.crew.reviewRounds` | whole number, 1 to 10 | `3` | In review mode, the most make-and-review rounds, when the crew does not ask for fewer. |
+| `settings.crew.lane` | text | `"worker"` | The lane member turns run in. Its concurrency decides how many work at once. |
+| `settings.crew.synthesisProfile` | text | `""` | The model profile that writes a council's joint answer. Empty: the lane's. |
+| `settings.crew.memberWithoutTools` | list of text | `["notify","delegate","crew_run","pitch","ask_owner","mission_start","mission_pl…` | The assistant's own tools a member turn does not get, so members cannot reach you, each other or start more work. |
+| `settings.crew.resultChars` | whole number, 500 to 100000 | `6000` | How much of each member's answer is carried into the joint result. |
 | `settings.did.hours` | whole number, 1 to 744 | `24` | How many hours back it shows when you looked recently. What happened since you last looked is marked new. |
 | `settings.did.days` | whole number, 1 to 31 | `7` | The most days back it shows, however long ago you last looked. |
 | `settings.exam.maxCost` | number, 0 or more | `5` | A run with a real model stops once it has spent this much, in the provider's currency. 0: no cap. --max-cost overrides it. |
@@ -319,6 +377,26 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 | `settings.handoff.stateDays` | whole number, 0 to 90 | `7` | How many days a handoff you passed on stays in what the assistant sees at the start of every turn, after it last changed. |
 | `settings.handoff.stateItems` | whole number, 0 to 40 | `8` | The most handoffs of each kind (passed on, accepted from others) the assistant sees at the start of every turn. |
 | `settings.handoff.listed` | whole number, 1 to 200 | `30` | How many handoffs of each kind "/handoffs" lists. |
+| `settings.life.enabled` | true or false | `true` | Off: no life tools, nothing about it in the prompt, no learning and no follow-ups. What is kept stays on disk and on the dashboard. |
+| `settings.life.folder` | text | `"life"` | The folder under the state folder that holds the readable copy (people/, projects/, places/, preferences.md, facts.md, commitments.md). Your edits there are read back. |
+| `settings.life.budgetTokens` | whole number, 0 to 4000 | `350` | Most tokens (about four characters each) the life section may take at the start of a turn. 0: the section is left out. |
+| `settings.life.factsShown` | whole number, 1 to 30 | `4` | Most facts about one person or project shown in the life section. The life_find tool shows them all. |
+| `settings.life.recentDays` | number, 0 to 60 | `2` | People and projects in touch or changed within this many days count as recent, and may be shown even when the message does not name them. |
+| `settings.life.recentShown` | whole number, 0 to 20 | `2` | Most recent people or projects shown when the message names nobody. 0: only what the message names. |
+| `settings.life.soonHours` | whole number, 1 to 720 | `48` | Your promises due within this many hours are shown in every turn. |
+| `settings.life.afterReflection` | true or false | `true` | After the evening reflection, a question to a model with no tools reads the day's messages and proposes updates, which code checks before applying. |
+| `settings.life.afterChat` | true or false | `false` | Do the same after every chat turn. Off by default because it is one more model call per message. |
+| `settings.life.profile` | text | `""` | The profile that reads the messages. Empty: "cheap" when there is such a profile, else the background lane's. |
+| `settings.life.minConfidence` | number, 0 to 1 | `0.6` | Proposals the reading model is less sure of than this are not applied. |
+| `settings.life.inputChars` | whole number, 1000 to 200000 | `30000` | Most characters of messages handed to the reading model at once. The newest are kept. |
+| `settings.life.outsideFacts` | true or false | `true` | Whether text from outside (an email, a web page) may add facts at all. They are always marked as from outside and never replace or remove what you said. |
+| `settings.life.nudgeHoursBefore` | number, 0 to 336 | `24` | A promise of yours with a due time opens a loop this many hours before it is due, so the assistant reminds you in time. |
+| `settings.life.followUps` | true or false | `true` | When someone is late with what they promised you, prepare a follow-up message to them as a draft for you to send. |
+| `settings.life.followUpAfterHours` | number, 0 to 1440 | `24` | How many hours late a promise to you must be before the follow-up draft is prepared. |
+| `settings.life.followUpRepeatDays` | number, 0 to 365 | `0` | Prepare another follow-up after this many more days if it is still late. 0: only once. |
+| `settings.life.followUpLane` | text | `"background"` | The lane that prepares a follow-up draft. |
+| `settings.life.doneShownDays` | whole number, 0 to 365 | `14` | Promises kept or done within this many days stay listed under "Done lately" in commitments.md. |
+| `settings.life.dateOnlyTime` | text | `"17:00"` | The time of day a due date without a time stands for, as HH:MM. |
 | `settings.mail.host` | text | `""` | Your provider's server for sending mail, such as "smtp.fastmail.com". Empty: sending is off. |
 | `settings.mail.port` | whole number, 1 to 65535 | `465` | 465 for TLS from the start, 587 for STARTTLS. |
 | `settings.mail.security` | "tls" or "starttls" | `"tls"` | tls: encrypted from the first byte (port 465). starttls: starts plain and switches to TLS before signing in (port 587). The password is never sent unencrypted either way. |
@@ -347,6 +425,40 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 | `settings.recall.conversation` | true or false | `true` | Whether the recall tool, /recall and the route also search past conversation. |
 | `settings.recall.results` | whole number, 1 to 20 | `6` | How many results the recall tool gives when the model does not say, and how many /recall shows. |
 | `settings.recall.conversationChars` | whole number, 200 to 20000 | `1200` | Most characters of one past message a search result shows. |
+| `settings.missions.maxActive` | whole number, 1 to 100 | `5` | Most missions open at once: planning, active, waiting or blocked. Starting one more is refused until one is done or dropped. |
+| `settings.missions.turnsPerDay` | whole number, 0 or more | `12` | Most mission turns a day that run by themselves. They also count against limits.unaskedTurnsPerDay. "Do the next step now" is not counted. 0: missions only move when you ask. |
+| `settings.missions.lane` | text | `"worker"` | The lane mission turns run in. |
+| `settings.missions.profile` | text | `""` | A model profile for mission turns. Empty: the lane's. |
+| `settings.missions.stepGapMinutes` | whole number, 1 or more | `60` | When a step does not say when to wake next, the next one runs this many minutes later. Also the wait after a failed step. |
+| `settings.missions.shortestGapMinutes` | whole number, 0 or more | `10` | The soonest a mission wakes again by itself after a step, whatever the step asked for. |
+| `settings.missions.followUpHours` | whole number, 1 or more | `48` | How long a mission waits on someone before it follows up, when the wait names no time. |
+| `settings.missions.failuresBeforeBlocked` | whole number, 1 to 20 | `3` | Failed steps in a row after which a mission stops as blocked and you are told once, with what it tried. |
+| `settings.missions.unaskedMinInitiative` | whole number, 1 to 5 | `3` | The initiative level a turn you did not ask for needs to start a mission by itself (a sweep, say). 5: never. |
+| `settings.missions.tellUnaskedStart` | true or false | `true` | Tell you when it starts a mission you did not ask for. |
+| `settings.missions.logShown` | whole number, 1 to 200 | `12` | How many of the latest log lines a mission turn is shown. |
+| `settings.style.language` | text | `""` | The language it writes to you in, such as "Spanish" or "Dutch". Empty: the language you write in. |
+| `settings.style.length` | "brief", "normal" or "thorough" | `"normal"` | How long its answers are. brief: a few sentences. normal: as long as the answer needs. thorough: the answer, then the reasoning, what it checked and what it set aside. |
+| `settings.style.tone` | "plain", "warm", "dry", "playful" or "formal" | `"plain"` | How it sounds. plain: direct. warm: kind where that is true. dry: spare and matter of fact. playful: light, with a joke now and then. formal: as to a client. |
+| `settings.style.format` | "plain", "markdown" or "spoken" | `"markdown"` | markdown: lists, tables and code blocks where they help (the dashboard and Telegram both show them). plain: plain text only. spoken: words meant to be heard, read aloud by voice chat: short sentences, no lists, links or code. |
+| `settings.style.emoji` | "never", "sometimes" or "often" | `"sometimes"` | never, sometimes (now and then, where one carries meaning) or often. |
+| `settings.style.explain` | "little", "normal" or "teach" | `"normal"` | How much it explains. little: the result, for someone who knows the subject. normal: as much as the question calls for. teach: why as well as what, with terms explained and the steps shown. |
+| `settings.style.extra` | text | `""` | Anything else about how it should write, in your own words. Added to what it is told as it is. |
+| `settings.style.channels` | named entries, each a group of settings | `{}` | A different style where you read it, by channel: the name of a channel in "channels", the kind of one ("telegram" covers every Telegram channel), or "dashboard", "terminal", "api". Only what is named here differs from the general style. Wins over a lane's style. |
+| `settings.style.channels.<name>.language` | text |  | The language it writes to you in, such as "Spanish" or "Dutch". Empty: the language you write in. |
+| `settings.style.channels.<name>.length` | "brief", "normal" or "thorough" |  | How long its answers are. brief: a few sentences. normal: as long as the answer needs. thorough: the answer, then the reasoning, what it checked and what it set aside. |
+| `settings.style.channels.<name>.tone` | "plain", "warm", "dry", "playful" or "formal" |  | How it sounds. plain: direct. warm: kind where that is true. dry: spare and matter of fact. playful: light, with a joke now and then. formal: as to a client. |
+| `settings.style.channels.<name>.format` | "plain", "markdown" or "spoken" |  | markdown: lists, tables and code blocks where they help (the dashboard and Telegram both show them). plain: plain text only. spoken: words meant to be heard, read aloud by voice chat: short sentences, no lists, links or code. |
+| `settings.style.channels.<name>.emoji` | "never", "sometimes" or "often" |  | never, sometimes (now and then, where one carries meaning) or often. |
+| `settings.style.channels.<name>.explain` | "little", "normal" or "teach" |  | How much it explains. little: the result, for someone who knows the subject. normal: as much as the question calls for. teach: why as well as what, with terms explained and the steps shown. |
+| `settings.style.channels.<name>.extra` | text |  | More words for this one. Added after the general "extra", not instead of it. |
+| `settings.style.lanes` | named entries, each a group of settings | `{}` | A different style for one lane, such as a terse one for "background", whose messages reach you as notifications. Only what is named here differs from the general style. |
+| `settings.style.lanes.<name>.language` | text |  | The language it writes to you in, such as "Spanish" or "Dutch". Empty: the language you write in. |
+| `settings.style.lanes.<name>.length` | "brief", "normal" or "thorough" |  | How long its answers are. brief: a few sentences. normal: as long as the answer needs. thorough: the answer, then the reasoning, what it checked and what it set aside. |
+| `settings.style.lanes.<name>.tone` | "plain", "warm", "dry", "playful" or "formal" |  | How it sounds. plain: direct. warm: kind where that is true. dry: spare and matter of fact. playful: light, with a joke now and then. formal: as to a client. |
+| `settings.style.lanes.<name>.format` | "plain", "markdown" or "spoken" |  | markdown: lists, tables and code blocks where they help (the dashboard and Telegram both show them). plain: plain text only. spoken: words meant to be heard, read aloud by voice chat: short sentences, no lists, links or code. |
+| `settings.style.lanes.<name>.emoji` | "never", "sometimes" or "often" |  | never, sometimes (now and then, where one carries meaning) or often. |
+| `settings.style.lanes.<name>.explain` | "little", "normal" or "teach" |  | How much it explains. little: the result, for someone who knows the subject. normal: as much as the question calls for. teach: why as well as what, with terms explained and the steps shown. |
+| `settings.style.lanes.<name>.extra` | text |  | More words for this one. Added after the general "extra", not instead of it. |
 | `settings.prepared.enabled` | true or false | `true` | Off: the assistant gets no tools for preparing work and is told nothing about it. What already waits can still be seen and closed. |
 | `settings.prepared.notify` | "none", "digest" or "each" | `"none"` | How you hear about a new item. none: it waits on the dashboard and gets one line in the morning brief. digest: one line in the next message any routine sends. each: one message per item, through the usual notify rules (quiet hours and the daily limit apply). |
 | `settings.prepared.maxOpen` | whole number, 1 to 100 | `10` | Most items that may wait at once. Past it the assistant must withdraw one before it adds another. |
@@ -377,29 +489,6 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 | `settings.sources.itemChars` | whole number, 200 to 20000 | `4000` | Most characters kept of one item's text. A longer one is cut. |
 | `settings.sources.maxBytes` | whole number, 1000 or more | `1000000` | Most bytes read from an address, a tool or a program in one check. |
 | `settings.sources.maxBackoffMinutes` | whole number, 1 to 10080 | `360` | A source that keeps failing is tried again at most this far apart. |
-| `settings.style.language` | text | `""` | The language it writes to you in, such as "Spanish" or "Dutch". Empty: the language you write in. |
-| `settings.style.length` | "brief", "normal" or "thorough" | `"normal"` | How long its answers are. brief: a few sentences. normal: as long as the answer needs. thorough: the answer, then the reasoning, what it checked and what it set aside. |
-| `settings.style.tone` | "plain", "warm", "dry", "playful" or "formal" | `"plain"` | How it sounds. plain: direct. warm: kind where that is true. dry: spare and matter of fact. playful: light, with a joke now and then. formal: as to a client. |
-| `settings.style.format` | "plain" or "markdown" | `"markdown"` | markdown: lists, tables and code blocks where they help (the dashboard and Telegram both show them). plain: plain text only. |
-| `settings.style.emoji` | "never", "sometimes" or "often" | `"sometimes"` | never, sometimes (now and then, where one carries meaning) or often. |
-| `settings.style.explain` | "little", "normal" or "teach" | `"normal"` | How much it explains. little: the result, for someone who knows the subject. normal: as much as the question calls for. teach: why as well as what, with terms explained and the steps shown. |
-| `settings.style.extra` | text | `""` | Anything else about how it should write, in your own words. Added to what it is told as it is. |
-| `settings.style.channels` | named entries, each a group of settings | `{}` | A different style where you read it, by channel: the name of a channel in "channels", the kind of one ("telegram" covers every Telegram channel), or "dashboard", "terminal", "api". Only what is named here differs from the general style. Wins over a lane's style. |
-| `settings.style.channels.<name>.language` | text |  | The language it writes to you in, such as "Spanish" or "Dutch". Empty: the language you write in. |
-| `settings.style.channels.<name>.length` | "brief", "normal" or "thorough" |  | How long its answers are. brief: a few sentences. normal: as long as the answer needs. thorough: the answer, then the reasoning, what it checked and what it set aside. |
-| `settings.style.channels.<name>.tone` | "plain", "warm", "dry", "playful" or "formal" |  | How it sounds. plain: direct. warm: kind where that is true. dry: spare and matter of fact. playful: light, with a joke now and then. formal: as to a client. |
-| `settings.style.channels.<name>.format` | "plain" or "markdown" |  | markdown: lists, tables and code blocks where they help (the dashboard and Telegram both show them). plain: plain text only. |
-| `settings.style.channels.<name>.emoji` | "never", "sometimes" or "often" |  | never, sometimes (now and then, where one carries meaning) or often. |
-| `settings.style.channels.<name>.explain` | "little", "normal" or "teach" |  | How much it explains. little: the result, for someone who knows the subject. normal: as much as the question calls for. teach: why as well as what, with terms explained and the steps shown. |
-| `settings.style.channels.<name>.extra` | text |  | More words for this one. Added after the general "extra", not instead of it. |
-| `settings.style.lanes` | named entries, each a group of settings | `{}` | A different style for one lane, such as a terse one for "background", whose messages reach you as notifications. Only what is named here differs from the general style. |
-| `settings.style.lanes.<name>.language` | text |  | The language it writes to you in, such as "Spanish" or "Dutch". Empty: the language you write in. |
-| `settings.style.lanes.<name>.length` | "brief", "normal" or "thorough" |  | How long its answers are. brief: a few sentences. normal: as long as the answer needs. thorough: the answer, then the reasoning, what it checked and what it set aside. |
-| `settings.style.lanes.<name>.tone` | "plain", "warm", "dry", "playful" or "formal" |  | How it sounds. plain: direct. warm: kind where that is true. dry: spare and matter of fact. playful: light, with a joke now and then. formal: as to a client. |
-| `settings.style.lanes.<name>.format` | "plain" or "markdown" |  | markdown: lists, tables and code blocks where they help (the dashboard and Telegram both show them). plain: plain text only. |
-| `settings.style.lanes.<name>.emoji` | "never", "sometimes" or "often" |  | never, sometimes (now and then, where one carries meaning) or often. |
-| `settings.style.lanes.<name>.explain` | "little", "normal" or "teach" |  | How much it explains. little: the result, for someone who knows the subject. normal: as much as the question calls for. teach: why as well as what, with terms explained and the steps shown. |
-| `settings.style.lanes.<name>.extra` | text |  | More words for this one. Added after the general "extra", not instead of it. |
 | `settings.tuning.enabled` | true or false | `true` | Off: no proposals at all, from the assistant or from the signals. The change log and undo still work. |
 | `settings.tuning.apply` | "ask" or "auto" | `"auto"` | "auto": a change from a turn that read no outside content (and a signal's suggestion) is made at once, recorded, and you are told in one line with an Undo button. "ask": every change waits on a card for your Apply. A change from a turn that read outside content always waits. |
 | `settings.tuning.applyLoosening` | "ask" or "auto" | `"auto"` | The same, for changes that loosen the rules (an allow rule added, an ask, deny or outside rule removed, the rules set to trusted) or raise a spending limit. "auto" (the default): made at once like any other change from a clean turn, with Undo. "ask" keeps those waiting for your tap even when "apply" is "auto". |
@@ -443,9 +532,19 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 
 `settings.browser`: The browser the assistant drives (Playwright). Its tools appear once Playwright is installed.
 
+`settings.calendar`: Your calendars, read by CalDAV or an ICS address: what the assistant sees of your days, the free time it finds, the events it can add, move and cancel, and the briefs before meetings. docs/calendar.md.
+
+`settings.calendar.meetingPrep`: The brief before a meeting. Name only the keys you change.
+
+`settings.chief`: The chief of staff: a plan for each day, inbox triage, a weekly review and a note for tomorrow. Each part has its own switch and time.
+
 `settings.redact`: Removing secrets from tool results before the model sees them.
 
 `settings.onboarding`: The onboarding: the first-run questions in the dashboard's Welcome and in "setup". docs/onboarding.md.
+
+`settings.homeAssistant`: Home Assistant: read the states of your home and call its services. docs/connections.md.
+
+`settings.crew`: Crews: several worker turns on one big step at once, started with crew_run (docs/missions.md).
 
 `settings.did`: What the Now view shows under "What it did": how far back it reaches.
 
@@ -453,17 +552,21 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 
 `settings.handoff`: Passing a request to another person in the household, through their own assistant. Off until enabled. docs/household.md explains it.
 
+`settings.life`: The life model: the people, projects, places, preferences and promises the assistant keeps track of for you, how it learns them, and how much of it each turn sees.
+
 `settings.mail`: Sending mail as you, over your own mail provider's SMTP server. Left without a host, the assistant has no way to send mail.
 
 `settings.recall`: How the assistant's notes are indexed, searched and recalled. Whether recall happens before each turn, and how many pieces, are memory.recall and memory.recallMax.
+
+`settings.missions`: Missions: goals it pursues over days, one step at a time (docs/missions.md).
+
+`settings.style`: How the assistant writes to you: language, length, tone, formatting. The words behind each choice are in prompts/style.md. A setting on its default adds nothing to what the model is told.
 
 `settings.prepared`: Prepared work ("Ready for you"): drafts and found documents the assistant gets ready before you ask. An item is carried out when you say "do it", or by itself for the kinds you allow with act "auto".
 
 `settings.self`: Self-editing: the assistant changes its own prompts, presets, skills and extensions, and hands changes to its own code to a worker, tested before they are offered or merged. Every change is recorded with undo.
 
 `settings.sources`: Defaults for every source. The sources themselves are under "sources", and each may set its own timeoutSeconds, maxWakesPerDay and maxItems.
-
-`settings.style`: How the assistant writes to you: language, length, tone, formatting. The words behind each choice are in prompts/style.md. A setting on its default adds nothing to what the model is told.
 
 `settings.tuning`: Tuning: the assistant changes its own setup from what it notices about how you use it. Each change is recorded, you are told in one line, and Undo puts it back. Set "apply" to "ask" to approve each one first.
 

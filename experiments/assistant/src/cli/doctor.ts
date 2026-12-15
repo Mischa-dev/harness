@@ -22,7 +22,7 @@ import { Assistant } from '../assistant.ts'
 import { checkPreset, ConfigError, loadConfig, loadPolicy, type Config } from '../config.ts'
 import { builtinPrompts, type Paths } from '../home.ts'
 import { findPreset, layersOf, listPresets, resolvePresets } from '../layers.ts'
-import { channelKindNames, cliCommand, engineNames } from '../registry.ts'
+import { channelKindNames, cliCommand, engineNames, use } from '../registry.ts'
 import { wordProblems } from '../words.ts'
 import { isRunning } from './client.ts'
 import { envNames, namedInSettings } from './envfile.ts'
@@ -248,6 +248,9 @@ export async function examine(paths: Paths, deps: DoctorDeps = realDeps): Promis
   else if (stored.length) ok(`Keys: ${stored.length} stored, and every one the settings name is set`)
 
   for (const [name, server] of Object.entries(config.mcp)) ok(`Connected tool server "${name}": ${server.url ?? server.command ?? 'no address'}${server.enabled === false ? ' (switched off)' : ''}`)
+  // One line per connection that is set up (src/parts/connections.ts), when that part is loaded.
+  type ConnectionLine = { level: 'ok' | 'warning'; text: string; fix?: string }
+  for (const line of use<(c: Config, p: Paths, env?: Record<string, string | undefined>, command?: (line: string) => string) => ConnectionLine[]>('connections.doctor')?.(config, paths, process.env, (line) => next(paths, line)) ?? []) findings.push(line)
   for (const [name, channel] of Object.entries(config.channels)) {
     if (channel.enabled === false) ok(`Channel "${name}": ${channel.kind} (switched off)`)
     else if (!channelKindNames().includes(channel.kind)) problem(`Channel "${name}": there is no kind of channel called "${channel.kind}". Known: ${channelKindNames().join(', ')}. An extension can add one.`)

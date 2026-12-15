@@ -17,8 +17,11 @@ import * as S from './schema.js'
 import { api, boot, has, now, on, state } from './state.js'
 import { act, go, panel, route, toast } from './ui.js'
 import chat from './view-chat.js'
+import connections from './view-connections.js'
 import exam from './view-exam.js'
+import life from './view-life.js'
 import memory from './view-memory.js'
+import missions from './view-missions.js'
 import nowView from './view-now.js'
 import ready from './view-prepared.js'
 import settings from './view-settings.js'
@@ -31,7 +34,7 @@ import './welcome.js'
 import { promptSource } from './yours.js'
 import { power } from './yours-power.js'
 
-const VIEWS = [nowView, ready, chat, work, memory, yours, settings, usage, exam]
+const VIEWS = [nowView, ready, chat, work, missions, memory, life, yours, connections, settings, usage, exam]
 /** On a phone the first four get a tab; the rest are behind "More". */
 const TABS = 4
 

@@ -34,15 +34,21 @@ Every page, one line each, in the order that makes sense to read them. The [READ
 ## What it notices and how it reaches you
 
 20. [sources.md](sources.md): things it watches for you: a web page, a feed, a file, a program, a connected tool.
+   - [connections.md](connections.md): your own tools connected to it (calendar, Google, Notion, Linear, Slack, GitHub, a notes folder, Home Assistant, Agent Workspace), each with its status, a test, and what it needs.
 21. [mail.md](mail.md): a mailbox as a source, and sending mail as you.
+   - [calendar.md](calendar.md): your calendars by CalDAV or ICS: today and tomorrow in every turn, free time, adding, moving and cancelling events, and a brief before each meeting.
 22. [hooks.md](hooks.md): webhooks, for services that tell it when something happens.
 23. [web.md](web.md): reading web pages and searching.
 24. [channels.md](channels.md): Telegram, push notifications, Discord, Slack, a webhook of your own, the desktop.
 25. [voice.md](voice.md): voice notes turned into text.
+   - [phone-and-voice.md](phone-and-voice.md): the dashboard installed as an app on your phone, notifications through the browser (Web Push) with buttons to answer, and talking with it by voice.
 
 ## Working ahead and working together
 
 26. [prepared.md](prepared.md): work it gets ready before you ask ("Ready for you"), and carries out when you say so or by itself.
+   - [missions.md](missions.md): goals it works on over days, one step at a time, and crews of workers on one big step.
+   - [chief-of-staff.md](chief-of-staff.md): the daily plan, the inbox sorted for you, the weekly review and the note for tomorrow.
+   - [life.md](life.md): the people, projects and promises in your life it keeps track of, in files you can edit, and the follow-ups that come from them.
 27. [household.md](household.md): several people, one assistant each, and passing a request from one to another.
 
 ## Changing it

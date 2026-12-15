@@ -412,7 +412,7 @@ export const defaultPolicy = (): Policy => ({
   alwaysAsk: [],
   deny: [],
   learned: [],
-  outside: ['web_fetch', 'web_search', 'browser_*', 'mcp__*'],
+  outside: ['web_fetch', 'web_search', 'browser_*', 'mcp__*', 'calendar_list'],
   promoteAfter: 3,
   taintedMemory: 'allow',
   afterOutside: 'allow',

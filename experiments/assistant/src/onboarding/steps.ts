@@ -23,6 +23,7 @@ import { LEVELS, labelOf, type Power } from '../cli/power.ts'
 import type { Draft } from './actions.ts'
 import { KINDS, PICK_WORDS, readKinds, type Pick, type View } from './actions.ts'
 import { LEVEL_PRESETS, type Ground } from './ground.ts'
+import { checkConnect, CONNECT_NOTES, connectFields, describeConnect, readConnect, writeConnect, type ConnectAnswer } from '../connections/onboarding.ts'
 
 export type Field = {
   id: string
@@ -56,6 +57,7 @@ export type Answers = {
   budget: { daily: number; monthly: number }
   reach: { telegram: boolean; tokenEnv: string; chatId: string; brief: boolean; briefAt: string }
   watch: { feeds: string[] }
+  connect: ConnectAnswer
 }
 export type StepId = keyof Answers | 'review'
 
@@ -72,6 +74,8 @@ export type Step = {
   /** More to know, one sentence each, under the question. */
   notes?: string[]
   choices?(g: Ground): Choice[]
+  /** The fields as they are for one home, where they depend on it (the connect step says where each connection stands). Left out: `fields`. */
+  fieldsFor?(g: Ground): Field[]
   read?(g: Ground): unknown
   check?(answer: never, g: Ground): string[]
   write?(answer: never, draft: Draft, g: Ground): void
@@ -378,6 +382,21 @@ export const STEPS: Step[] = [
       for (const url of a.feeds) if (!have.has(url)) draft.put(['sources', feedName(url, taken)], { kind: 'feed', url, everyMinutes: 60 })
     },
     describe: (a: Answers['watch']) => [a.feeds.length ? `Watches ${a.feeds.length} feed${a.feeds.length === 1 ? '' : 's'}.` : 'Nothing to watch yet.'],
+  },
+  {
+    id: 'connect',
+    label: 'Connections',
+    title: 'Connect your things',
+    why: 'Optional. Each one gives it more to work with: your calendar, your notes, your work tools, your home. Only settings and the names of keys are written here; the review says how to store each key.',
+    form: 'fields',
+    optional: true,
+    notes: CONNECT_NOTES,
+    fields: connectFields(),
+    fieldsFor: (g) => connectFields(g),
+    read: (g) => readConnect(g),
+    check: (a: Answers['connect'], g) => checkConnect(a, g),
+    write: (a: Answers['connect'], draft, g) => writeConnect(a, draft, g),
+    describe: (a: Answers['connect']) => describeConnect(a),
   },
   {
     id: 'review',

@@ -166,7 +166,8 @@ function examSettings(scenario: Scenario, options: RunOptions, seconds: number):
     port: 0,
     profiles: { ...(real?.profiles ?? {}), ...(judge ? { [options.judge!]: judge } : {}), main, second, cheap },
     // A replay brings whole settings of its own, routines included. Naming them here as well would put them over a preset's.
-    ...(options.settings ? {} : { routines: Object.fromEntries(ROUTINES.map((name) => [name, { enabled: false }])) }),
+    // The chief of staff's own timers (src/parts/chief.ts) are off too, unless a scenario turns them on.
+    ...(options.settings ? {} : { routines: Object.fromEntries(ROUTINES.map((name) => [name, { enabled: false }])), settings: { chief: { enabled: false } } }),
     limits: { approvalWaitSeconds: 0, turnMinutes: Math.max(1, Math.ceil(seconds / 60)) },
   }
   const merged = merge(merge(merge(base, options.settings ?? {}), options.overlay ?? {}), scenario.config ?? {})

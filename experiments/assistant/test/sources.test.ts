@@ -26,7 +26,8 @@ import { makeHome, TZ, until, world, type Settings, type World } from './support
 
 /** No routine fires while a test moves the clock, so the only turns are the ones a source starts. */
 const noRoutines = Object.fromEntries(['heartbeat', 'morning', 'sweep', 'reflection', 'improve'].map((name) => [name, { enabled: false }]))
-const settings = (sources: Record<string, unknown>, more: Record<string, unknown> = {}) => ({ routines: noRoutines, sources, ...more }) as unknown as Settings
+// The chief of staff's timers are off: these tests count the turns sources cause.
+const settings = (sources: Record<string, unknown>, more: Record<string, unknown> = {}) => ({ routines: noRoutines, sources, settings: { chief: { enabled: false } }, ...more }) as unknown as Settings
 
 type Seen = { url: string; method: string; headers: Record<string, string> }
 /** Replace the fetch every source uses. The stand-in is taken away again when the test ends. */
@@ -769,7 +770,7 @@ test('quiet hours and limits delay the wake, never the check, and what was found
   assert.match(wakes(w)[1]!, /Title: Later today/)
 
   // The budget for unasked work is used up: checks go on, wakes wait.
-  writeFileSync(w.paths.config, JSON.stringify({ name: 'Nyx', owner: 'Sam', timezone: TZ, routines: noRoutines, limits: { unaskedTurnsPerDay: 1, approvalWaitSeconds: 0 }, sources: { blog: { kind: 'feed', url: 'https://example.com/feed.xml', everyMinutes: 60, maxWakesPerDay: 5 } } }))
+  writeFileSync(w.paths.config, JSON.stringify({ name: 'Nyx', owner: 'Sam', timezone: TZ, routines: noRoutines, settings: { chief: { enabled: false } }, limits: { unaskedTurnsPerDay: 1, approvalWaitSeconds: 0 }, sources: { blog: { kind: 'feed', url: 'https://example.com/feed.xml', everyMinutes: 60, maxWakesPerDay: 5 } } }))
   add('Over budget')
   w.clock.advance(HOUR)
   await round(w)

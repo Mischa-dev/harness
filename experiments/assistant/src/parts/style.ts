@@ -41,7 +41,7 @@ import type { EventRow } from '../store.ts'
 export const CHOICES = {
   length: ['brief', 'normal', 'thorough'],
   tone: ['plain', 'warm', 'dry', 'playful', 'formal'],
-  format: ['plain', 'markdown'],
+  format: ['plain', 'markdown', 'spoken'],
   emoji: ['never', 'sometimes', 'often'],
   explain: ['little', 'normal', 'teach'],
 } as const
@@ -61,7 +61,7 @@ const DESCRIPTIONS: Record<keyof Style, string> = {
   language: 'The language it writes to you in, such as "Spanish" or "Dutch". Empty: the language you write in.',
   length: 'How long its answers are. brief: a few sentences. normal: as long as the answer needs. thorough: the answer, then the reasoning, what it checked and what it set aside.',
   tone: 'How it sounds. plain: direct. warm: kind where that is true. dry: spare and matter of fact. playful: light, with a joke now and then. formal: as to a client.',
-  format: 'markdown: lists, tables and code blocks where they help (the dashboard and Telegram both show them). plain: plain text only.',
+  format: 'markdown: lists, tables and code blocks where they help (the dashboard and Telegram both show them). plain: plain text only. spoken: words meant to be heard, read aloud by voice chat: short sentences, no lists, links or code.',
   emoji: 'never, sometimes (now and then, where one carries meaning) or often.',
   explain: 'How much it explains. little: the result, for someone who knows the subject. normal: as much as the question calls for. teach: why as well as what, with terms explained and the steps shown.',
   extra: 'Anything else about how it should write, in your own words. Added to what it is told as it is.',
@@ -158,11 +158,24 @@ function lines(words: Words, style: Style, keys: readonly Key[]): string[] {
 
 const general = (settings: StyleSettings): Style => Object.fromEntries((Object.keys(STYLE_DEFAULTS) as (keyof Style)[]).map((key) => [key, settings[key] ?? STYLE_DEFAULTS[key]])) as Style
 
+/**
+ * Styles a part gives a channel of its own, such as short spoken answers for "voice" (the
+ * dashboard's voice chat, src/parts/pocket.ts). The owner's settings for that channel lie over
+ * them, one setting at a time. A part registers one with use('style.channel')(name, style).
+ */
+const partChannels = new Map<string, Partial<Style>>()
+export function registerChannelStyle(channel: string, style: Partial<Style>) {
+  partChannels.set(channel, style)
+}
+provide('style.channel', registerChannelStyle)
+
 /** What a channel overrides: by its own name first, then by its kind, so "telegram" covers a Telegram channel called "phone". */
 function channelOverride(config: Config, settings: StyleSettings, channel: string | undefined): Partial<Style> | undefined {
   if (!channel) return undefined
   const kind = (config.channels as Record<string, { kind?: unknown } | undefined>)[channel]?.kind
-  return settings.channels?.[channel] ?? (typeof kind === 'string' ? settings.channels?.[kind] : undefined)
+  const own = settings.channels?.[channel] ?? (typeof kind === 'string' ? settings.channels?.[kind] : undefined)
+  const part = partChannels.get(channel)
+  return part ? { ...part, ...own } : own
 }
 
 const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
@@ -228,7 +241,9 @@ export function stateSection({ config, paths, lane, event }: SectionContext): st
   if (!changed.length && !channelExtra) return undefined
   const words = wordsFor(config, paths)
   // A default's words are said here, and only here: the system prompt may have said otherwise.
-  return [words.block('channel', { channel }), ...lines(words, full, changed), channelExtra].filter(Boolean).join('\n')
+  // A channel may have an opening of its own in style.md ("## channel: voice"); the general one otherwise.
+  const opening = words.block(`channel: ${channel.toLowerCase()}`, { channel }) || words.block('channel', { channel })
+  return [opening, ...lines(words, full, changed), channelExtra].filter(Boolean).join('\n')
 }
 
 // After the character (200) and before the areas and memory files: it is part of who the assistant is for this owner.

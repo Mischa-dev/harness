@@ -13,12 +13,15 @@ import { compact, duration, money, plural, relative, when } from './format.js'
 import { openInspector } from './inspector.js'
 import { onNow, switchMode, untilText } from './modes.js'
 import { didBlock, markSeen, showDid } from './now-did.js'
+import { todayBlock } from './now-today.js'
 import { levelOf } from './power.js'
 import * as drafts from './prepared.js'
 import { api, now, on, refresh, state, tz } from './state.js'
 import { act, go, holder, term, tip, toast } from './ui.js'
 import { explain } from './words.js'
 import { power } from './yours-power.js'
+import { pocketBlock } from './pocket.js'
+import { canListen } from './voice-chat.js'
 
 const INITIATIVE = ['', 'Only answers.', 'Also proposes work, and waits for your yes.', 'Also does small things in its own folders, then tells you.', 'Acts wherever the rules allow.']
 
@@ -400,10 +403,12 @@ export default {
       quick.value = ''
       await act(null, () => api('/api/message', { body: { text } }))
       go('chat')
-    } }, quick, h('button', { type: 'submit', class: 'btn btn-primary' }, icon('send', 16), h('span', {}, 'Send')))
+    } }, quick, canListen() ? button('', () => go('chat', 'talk'), { icon: 'mic', title: 'Talk by voice', class: 'btn btn-icon quick-talk' }) : null, h('button', { type: 'submit', class: 'btn btn-primary' }, icon('send', 16), h('span', {}, 'Send')))
     put(
       el,
       h('h1', { class: 'view-title' }, 'Now'),
+      // Install the app, turn notifications on: offered once per device, until done or put off (pocket.js).
+      pocketBlock(),
       h(
         'div',
         { class: 'now-grid' },
@@ -411,6 +416,7 @@ export default {
           'div',
           { class: 'now-main' },
           didBlock(() => !!root && !root.hidden),
+          todayBlock(),
           section('Needs you', [cardsBox, h('div', { class: 'cards-empty' }, empty('Nothing needs you.', 'When it has a question or an idea, or the rules hold a call back (after it read text someone else wrote, say), the card shows up here, and one tap answers it.'))], countEl, 'block-cards'),
           readyBlock,
           noticesBox,

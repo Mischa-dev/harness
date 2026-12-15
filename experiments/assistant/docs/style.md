@@ -39,7 +39,7 @@ Put it in `config.json` (or a preset's `preset.json` under `"config"`). The sett
 | `language` | any text | `""` | The language it writes to you in, such as `"Spanish"`. Empty: the language you write in. Names, code, commands and quotes stay as they are. |
 | `length` | `brief`, `normal`, `thorough` | `normal` | `brief`: one to three sentences, or a short list. `thorough`: the answer, then the reasoning, what it checked and what it set aside. |
 | `tone` | `plain`, `warm`, `dry`, `playful`, `formal` | `plain` | How it sounds. |
-| `format` | `plain`, `markdown` | `markdown` | `plain`: no Markdown at all, for a channel that shows it as raw symbols. |
+| `format` | `plain`, `markdown`, `spoken` | `markdown` | `plain`: no Markdown at all, for a channel that shows it as raw symbols. `spoken`: words meant to be heard, for voice chat: short sentences, no lists, links or code. |
 | `emoji` | `never`, `sometimes`, `often` | `sometimes` | |
 | `explain` | `little`, `normal`, `teach` | `normal` | `little`: the result, for someone who knows the subject. `teach`: why as well as what, terms explained, steps shown. |
 | `extra` | any text | `""` | Anything else, in your own words. Added to what the model is told as it is. |
@@ -55,6 +55,7 @@ What you say in a message ("give me the long version") wins over all of these, f
 `channels` and `lanes` hold only what differs. Everything they leave out comes from the general style.
 
 - **A channel** is named the way messages record it: `dashboard`, `terminal`, `api`, or the name of a channel in `"channels"` (such as `phone`). The kind of a channel works too: `"telegram"` covers every Telegram channel. A channel's own name wins over its kind.
+- **`voice`** is the dashboard's voice chat. It comes with a style of its own: `length` `brief`, `format` `spoken`, `emoji` `never`, and its opening is the block `## channel: voice`. What you set under `channels.voice` lies over that, one setting at a time. [phone-and-voice.md](phone-and-voice.md) has the rest.
 - **A lane** is one of `config.lanes`: `chat`, `background`, `worker`, or one of yours. A lane that does not exist is refused by the settings check, because its style would never apply.
 
 When a lane and a channel both set the same thing, **the channel wins**. Where the words are read says more about how they should look than which queue the work ran in. The lane's other settings still apply.

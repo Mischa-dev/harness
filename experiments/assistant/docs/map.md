@@ -420,11 +420,69 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.browser.screenshots` | Where screenshots are saved. Empty: screenshots/ in the workspace. A relative path is taken from the home folder. |
 | `settings.browser.closeAfterMinutes` | Close the browser after this long unused. 0: keep it open until the assistant stops. |
 | `settings.browser.afterOutside` | A page is outside content, so every browser turn has read some. "secrets": what asks first is typing a secret whose settings do not name the site. "actions": every click, typing and form asks too. |
+| `settings.calendar.calendars` | Your calendars, by a short name such as "work" or "family". |
+| `settings.calendar.calendars.<name>.kind` | "caldav": a CalDAV calendar collection (Fastmail, iCloud, Nextcloud, Radicale), which it can also change. "ics": a calendar file at an address, read only. |
+| `settings.calendar.calendars.<name>.url` | The address of the calendar collection or the .ics file. A private address (one with a token in it) belongs in a secret: write {{secret:NAME}} here instead. |
+| `settings.calendar.calendars.<name>.user` | The user name for a CalDAV server. |
+| `settings.calendar.calendars.<name>.secret` | The name of a secret (settings.secrets) that holds the password, app password or token. Its "for" must list "calendar". With a user: sent as a password; without: as a bearer token. |
+| `settings.calendar.calendars.<name>.label` | A name to show instead of the key, such as "Work". |
+| `settings.calendar.calendars.<name>.writable` | False: never change this calendar, even when it is CalDAV. Left out: CalDAV calendars can be changed, ICS ones never. |
+| `settings.calendar.calendars.<name>.enabled` | False: stop reading it, keep the entry. |
+| `settings.calendar.syncMinutes` | Read each calendar again every this many minutes. |
+| `settings.calendar.daysBack` | Keep this many days of the past, for "when did we last meet". |
+| `settings.calendar.daysAhead` | Keep this many days ahead. |
+| `settings.calendar.default` | The calendar new events go to, by its name. Empty: the first one that can be changed. |
+| `settings.calendar.me` | Your own email addresses, so a meeting counts as "with people" only when someone else is in it, and you are left out of a brief's list of who. |
+| `settings.calendar.workHours` | The hours free time is looked for in, as ["HH:MM", "HH:MM"] in your timezone, unless a call says otherwise. |
+| `settings.calendar.workDays` | The days free time is looked for on: "mon" to "sun". |
+| `settings.calendar.bufferMinutes` | Minutes kept free before and after a meeting when free time is looked for. |
+| `settings.calendar.slotMinutes` | Free time starts on a multiple of this many minutes (15: 10:00, 10:15, ...). |
+| `settings.calendar.section` | Show today's and tomorrow's events at the top of every turn. The words are prompts/calendar.md. |
+| `settings.calendar.sectionMaxEvents` | At most this many events a day in that list. |
+| `settings.calendar.meetingPrep.enabled` | Before a meeting with other people, prepare a short brief: who, when you last met or spoke, and what is open with them. It lands in Ready (prepared work). |
+| `settings.calendar.meetingPrep.minutesBefore` | How many minutes before the start the brief is prepared. |
+| `settings.calendar.meetingPrep.by` | "model": a background turn writes the brief from the facts code gathered, and can look in memory (prompts/meeting-prep.md). "code": the facts are put together as the brief with no model call, which costs nothing. |
+| `settings.calendar.meetingPrep.lane` | The lane the brief is written in when "by" is "model". |
+| `settings.calendar.meetingPrep.skip` | Words in a title that mean no brief, such as "lunch" or "focus". Matched without regard to case. |
+| `settings.chief.enabled` | On: the four run, each by its own switch below. Off in a new home, because it adds unasked turns every day; the chief-of-staff preset switches it on. Off: none of the four runs, and the assistant gets none of their tools. What was written stays. |
+| `settings.chief.lane` | The lane the plan, the review and the note run in. |
+| `settings.chief.plan.enabled` | Send a plan for the day. |
+| `settings.chief.plan.cron` | When, as "minute hour day month weekday" in your timezone. Default: 08:05 every day, just after quiet hours end. |
+| `settings.chief.plan.items` | Most items in the ranked list. |
+| `settings.chief.plan.words` | Most words in the plan message. |
+| `settings.chief.plan.mine` | Most lines on what it will do itself today. |
+| `settings.chief.plan.blocks` | Suggest time blocks for the day when it can see a calendar. |
+| `settings.chief.plan.fyi` | End the plan with one line on mail sorted as FYI since the last plan. |
+| `settings.chief.plan.withMorning` | When the morning brief runs after the plan went out, tell it what the plan said so it does not say it again. |
+| `settings.chief.triage.enabled` | Sort new mail into needs you, reply drafted, FYI and ignore. |
+| `settings.chief.triage.sources` | The sources whose items are mail to sort, by name. Empty: every source of kind "imap". |
+| `settings.chief.triage.learn` | Learn from what you do with drafted replies (done, dismissed, less like this) which senders and topics need a draft. |
+| `settings.chief.triage.quietAfter` | After this many dismissed drafts from one sender or on one topic, its mail is sorted as FYI and gets no draft. "Less like this" counts as this many at once. |
+| `settings.chief.review.enabled` | Write a weekly review and send a short summary. |
+| `settings.chief.review.cron` | When. Default: Friday 16:00. |
+| `settings.chief.review.words` | Most words in the summary message. The review file can be longer. |
+| `settings.chief.review.folder` | The folder under state/ the reviews are written to. |
+| `settings.chief.tomorrow.enabled` | At the end of the day, write a short note for tomorrow that rolls unfinished items forward. |
+| `settings.chief.tomorrow.cron` | When it runs on its own. Default: 21:30. |
+| `settings.chief.tomorrow.withReflection` | When the evening reflection routine is on, write the note as part of it instead of in a turn of its own. |
+| `settings.chief.tomorrow.send` | Also send the note to you. Off: it only feeds the next plan. |
+| `settings.chief.tomorrow.items` | Most items carried forward. |
 | `settings.redact.enabled` | Off: tool results reach the model as they are. |
 | `settings.redact.values` | Also remove the exact values of the environment variables your settings name as secrets (keyEnv, tokenEnv, ${NAME} in headers). |
 | `settings.redact.without` | Built-in kinds to leave alone, by the name shown in the replacement, such as "JWT" or "bearer token". "/redact" lists them. |
 | `settings.redact.patterns` | Your own patterns, on top of the built-in ones. |
 | `settings.onboarding.completed` | The version of the onboarding this home went through: 0 if it never did. The dashboard opens Welcome by itself on a home at 0 that has not chatted yet. |
+| `settings.homeAssistant.url` | The address of your Home Assistant, such as "http://homeassistant.local:8123". Empty: the tools are not offered. |
+| `settings.homeAssistant.secret` | The name of the secret (settings.secrets) that holds a long-lived access token, made in Home Assistant under your profile, Security. Its "for" must list "home_assistant". |
+| `settings.homeAssistant.never` | Services it never calls, as "domain.service", such as "lock.unlock" or "alarm_control_panel.alarm_disarm". A whole domain as "lock.*". |
+| `settings.homeAssistant.maxStates` | Most entities listed in one answer. |
+| `settings.homeAssistant.timeoutSeconds` | A request is given up after this long. |
+| `settings.crew.maxMembers` | Most members one crew may have. |
+| `settings.crew.reviewRounds` | In review mode, the most make-and-review rounds, when the crew does not ask for fewer. |
+| `settings.crew.lane` | The lane member turns run in. Its concurrency decides how many work at once. |
+| `settings.crew.synthesisProfile` | The model profile that writes a council's joint answer. Empty: the lane's. |
+| `settings.crew.memberWithoutTools` | The assistant's own tools a member turn does not get, so members cannot reach you, each other or start more work. |
+| `settings.crew.resultChars` | How much of each member's answer is carried into the joint result. |
 | `settings.did.hours` | How many hours back it shows when you looked recently. What happened since you last looked is marked new. |
 | `settings.did.days` | The most days back it shows, however long ago you last looked. |
 | `settings.exam.maxCost` | A run with a real model stops once it has spent this much, in the provider's currency. 0: no cap. --max-cost overrides it. |
@@ -450,6 +508,26 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.handoff.stateDays` | How many days a handoff you passed on stays in what the assistant sees at the start of every turn, after it last changed. |
 | `settings.handoff.stateItems` | The most handoffs of each kind (passed on, accepted from others) the assistant sees at the start of every turn. |
 | `settings.handoff.listed` | How many handoffs of each kind "/handoffs" lists. |
+| `settings.life.enabled` | Off: no life tools, nothing about it in the prompt, no learning and no follow-ups. What is kept stays on disk and on the dashboard. |
+| `settings.life.folder` | The folder under the state folder that holds the readable copy (people/, projects/, places/, preferences.md, facts.md, commitments.md). Your edits there are read back. |
+| `settings.life.budgetTokens` | Most tokens (about four characters each) the life section may take at the start of a turn. 0: the section is left out. |
+| `settings.life.factsShown` | Most facts about one person or project shown in the life section. The life_find tool shows them all. |
+| `settings.life.recentDays` | People and projects in touch or changed within this many days count as recent, and may be shown even when the message does not name them. |
+| `settings.life.recentShown` | Most recent people or projects shown when the message names nobody. 0: only what the message names. |
+| `settings.life.soonHours` | Your promises due within this many hours are shown in every turn. |
+| `settings.life.afterReflection` | After the evening reflection, a question to a model with no tools reads the day's messages and proposes updates, which code checks before applying. |
+| `settings.life.afterChat` | Do the same after every chat turn. Off by default because it is one more model call per message. |
+| `settings.life.profile` | The profile that reads the messages. Empty: "cheap" when there is such a profile, else the background lane's. |
+| `settings.life.minConfidence` | Proposals the reading model is less sure of than this are not applied. |
+| `settings.life.inputChars` | Most characters of messages handed to the reading model at once. The newest are kept. |
+| `settings.life.outsideFacts` | Whether text from outside (an email, a web page) may add facts at all. They are always marked as from outside and never replace or remove what you said. |
+| `settings.life.nudgeHoursBefore` | A promise of yours with a due time opens a loop this many hours before it is due, so the assistant reminds you in time. |
+| `settings.life.followUps` | When someone is late with what they promised you, prepare a follow-up message to them as a draft for you to send. |
+| `settings.life.followUpAfterHours` | How many hours late a promise to you must be before the follow-up draft is prepared. |
+| `settings.life.followUpRepeatDays` | Prepare another follow-up after this many more days if it is still late. 0: only once. |
+| `settings.life.followUpLane` | The lane that prepares a follow-up draft. |
+| `settings.life.doneShownDays` | Promises kept or done within this many days stay listed under "Done lately" in commitments.md. |
+| `settings.life.dateOnlyTime` | The time of day a due date without a time stands for, as HH:MM. |
 | `settings.mail.host` | Your provider's server for sending mail, such as "smtp.fastmail.com". Empty: sending is off. |
 | `settings.mail.port` | 465 for TLS from the start, 587 for STARTTLS. |
 | `settings.mail.security` | tls: encrypted from the first byte (port 465). starttls: starts plain and switches to TLS before signing in (port 587). The password is never sent unencrypted either way. |
@@ -478,6 +556,40 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.recall.conversation` | Whether the recall tool, /recall and the route also search past conversation. |
 | `settings.recall.results` | How many results the recall tool gives when the model does not say, and how many /recall shows. |
 | `settings.recall.conversationChars` | Most characters of one past message a search result shows. |
+| `settings.missions.maxActive` | Most missions open at once: planning, active, waiting or blocked. Starting one more is refused until one is done or dropped. |
+| `settings.missions.turnsPerDay` | Most mission turns a day that run by themselves. They also count against limits.unaskedTurnsPerDay. "Do the next step now" is not counted. 0: missions only move when you ask. |
+| `settings.missions.lane` | The lane mission turns run in. |
+| `settings.missions.profile` | A model profile for mission turns. Empty: the lane's. |
+| `settings.missions.stepGapMinutes` | When a step does not say when to wake next, the next one runs this many minutes later. Also the wait after a failed step. |
+| `settings.missions.shortestGapMinutes` | The soonest a mission wakes again by itself after a step, whatever the step asked for. |
+| `settings.missions.followUpHours` | How long a mission waits on someone before it follows up, when the wait names no time. |
+| `settings.missions.failuresBeforeBlocked` | Failed steps in a row after which a mission stops as blocked and you are told once, with what it tried. |
+| `settings.missions.unaskedMinInitiative` | The initiative level a turn you did not ask for needs to start a mission by itself (a sweep, say). 5: never. |
+| `settings.missions.tellUnaskedStart` | Tell you when it starts a mission you did not ask for. |
+| `settings.missions.logShown` | How many of the latest log lines a mission turn is shown. |
+| `settings.style.language` | The language it writes to you in, such as "Spanish" or "Dutch". Empty: the language you write in. |
+| `settings.style.length` | How long its answers are. brief: a few sentences. normal: as long as the answer needs. thorough: the answer, then the reasoning, what it checked and what it set aside. |
+| `settings.style.tone` | How it sounds. plain: direct. warm: kind where that is true. dry: spare and matter of fact. playful: light, with a joke now and then. formal: as to a client. |
+| `settings.style.format` | markdown: lists, tables and code blocks where they help (the dashboard and Telegram both show them). plain: plain text only. spoken: words meant to be heard, read aloud by voice chat: short sentences, no lists, links or code. |
+| `settings.style.emoji` | never, sometimes (now and then, where one carries meaning) or often. |
+| `settings.style.explain` | How much it explains. little: the result, for someone who knows the subject. normal: as much as the question calls for. teach: why as well as what, with terms explained and the steps shown. |
+| `settings.style.extra` | Anything else about how it should write, in your own words. Added to what it is told as it is. |
+| `settings.style.channels` | A different style where you read it, by channel: the name of a channel in "channels", the kind of one ("telegram" covers every Telegram channel), or "dashboard", "terminal", "api". Only what is named here differs from the general style. Wins over a lane's style. |
+| `settings.style.channels.<name>.language` | The language it writes to you in, such as "Spanish" or "Dutch". Empty: the language you write in. |
+| `settings.style.channels.<name>.length` | How long its answers are. brief: a few sentences. normal: as long as the answer needs. thorough: the answer, then the reasoning, what it checked and what it set aside. |
+| `settings.style.channels.<name>.tone` | How it sounds. plain: direct. warm: kind where that is true. dry: spare and matter of fact. playful: light, with a joke now and then. formal: as to a client. |
+| `settings.style.channels.<name>.format` | markdown: lists, tables and code blocks where they help (the dashboard and Telegram both show them). plain: plain text only. spoken: words meant to be heard, read aloud by voice chat: short sentences, no lists, links or code. |
+| `settings.style.channels.<name>.emoji` | never, sometimes (now and then, where one carries meaning) or often. |
+| `settings.style.channels.<name>.explain` | How much it explains. little: the result, for someone who knows the subject. normal: as much as the question calls for. teach: why as well as what, with terms explained and the steps shown. |
+| `settings.style.channels.<name>.extra` | More words for this one. Added after the general "extra", not instead of it. |
+| `settings.style.lanes` | A different style for one lane, such as a terse one for "background", whose messages reach you as notifications. Only what is named here differs from the general style. |
+| `settings.style.lanes.<name>.language` | The language it writes to you in, such as "Spanish" or "Dutch". Empty: the language you write in. |
+| `settings.style.lanes.<name>.length` | How long its answers are. brief: a few sentences. normal: as long as the answer needs. thorough: the answer, then the reasoning, what it checked and what it set aside. |
+| `settings.style.lanes.<name>.tone` | How it sounds. plain: direct. warm: kind where that is true. dry: spare and matter of fact. playful: light, with a joke now and then. formal: as to a client. |
+| `settings.style.lanes.<name>.format` | markdown: lists, tables and code blocks where they help (the dashboard and Telegram both show them). plain: plain text only. spoken: words meant to be heard, read aloud by voice chat: short sentences, no lists, links or code. |
+| `settings.style.lanes.<name>.emoji` | never, sometimes (now and then, where one carries meaning) or often. |
+| `settings.style.lanes.<name>.explain` | How much it explains. little: the result, for someone who knows the subject. normal: as much as the question calls for. teach: why as well as what, with terms explained and the steps shown. |
+| `settings.style.lanes.<name>.extra` | More words for this one. Added after the general "extra", not instead of it. |
 | `settings.prepared.enabled` | Off: the assistant gets no tools for preparing work and is told nothing about it. What already waits can still be seen and closed. |
 | `settings.prepared.notify` | How you hear about a new item. none: it waits on the dashboard and gets one line in the morning brief. digest: one line in the next message any routine sends. each: one message per item, through the usual notify rules (quiet hours and the daily limit apply). |
 | `settings.prepared.maxOpen` | Most items that may wait at once. Past it the assistant must withdraw one before it adds another. |
@@ -508,29 +620,6 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.sources.itemChars` | Most characters kept of one item's text. A longer one is cut. |
 | `settings.sources.maxBytes` | Most bytes read from an address, a tool or a program in one check. |
 | `settings.sources.maxBackoffMinutes` | A source that keeps failing is tried again at most this far apart. |
-| `settings.style.language` | The language it writes to you in, such as "Spanish" or "Dutch". Empty: the language you write in. |
-| `settings.style.length` | How long its answers are. brief: a few sentences. normal: as long as the answer needs. thorough: the answer, then the reasoning, what it checked and what it set aside. |
-| `settings.style.tone` | How it sounds. plain: direct. warm: kind where that is true. dry: spare and matter of fact. playful: light, with a joke now and then. formal: as to a client. |
-| `settings.style.format` | markdown: lists, tables and code blocks where they help (the dashboard and Telegram both show them). plain: plain text only. |
-| `settings.style.emoji` | never, sometimes (now and then, where one carries meaning) or often. |
-| `settings.style.explain` | How much it explains. little: the result, for someone who knows the subject. normal: as much as the question calls for. teach: why as well as what, with terms explained and the steps shown. |
-| `settings.style.extra` | Anything else about how it should write, in your own words. Added to what it is told as it is. |
-| `settings.style.channels` | A different style where you read it, by channel: the name of a channel in "channels", the kind of one ("telegram" covers every Telegram channel), or "dashboard", "terminal", "api". Only what is named here differs from the general style. Wins over a lane's style. |
-| `settings.style.channels.<name>.language` | The language it writes to you in, such as "Spanish" or "Dutch". Empty: the language you write in. |
-| `settings.style.channels.<name>.length` | How long its answers are. brief: a few sentences. normal: as long as the answer needs. thorough: the answer, then the reasoning, what it checked and what it set aside. |
-| `settings.style.channels.<name>.tone` | How it sounds. plain: direct. warm: kind where that is true. dry: spare and matter of fact. playful: light, with a joke now and then. formal: as to a client. |
-| `settings.style.channels.<name>.format` | markdown: lists, tables and code blocks where they help (the dashboard and Telegram both show them). plain: plain text only. |
-| `settings.style.channels.<name>.emoji` | never, sometimes (now and then, where one carries meaning) or often. |
-| `settings.style.channels.<name>.explain` | How much it explains. little: the result, for someone who knows the subject. normal: as much as the question calls for. teach: why as well as what, with terms explained and the steps shown. |
-| `settings.style.channels.<name>.extra` | More words for this one. Added after the general "extra", not instead of it. |
-| `settings.style.lanes` | A different style for one lane, such as a terse one for "background", whose messages reach you as notifications. Only what is named here differs from the general style. |
-| `settings.style.lanes.<name>.language` | The language it writes to you in, such as "Spanish" or "Dutch". Empty: the language you write in. |
-| `settings.style.lanes.<name>.length` | How long its answers are. brief: a few sentences. normal: as long as the answer needs. thorough: the answer, then the reasoning, what it checked and what it set aside. |
-| `settings.style.lanes.<name>.tone` | How it sounds. plain: direct. warm: kind where that is true. dry: spare and matter of fact. playful: light, with a joke now and then. formal: as to a client. |
-| `settings.style.lanes.<name>.format` | markdown: lists, tables and code blocks where they help (the dashboard and Telegram both show them). plain: plain text only. |
-| `settings.style.lanes.<name>.emoji` | never, sometimes (now and then, where one carries meaning) or often. |
-| `settings.style.lanes.<name>.explain` | How much it explains. little: the result, for someone who knows the subject. normal: as much as the question calls for. teach: why as well as what, with terms explained and the steps shown. |
-| `settings.style.lanes.<name>.extra` | More words for this one. Added after the general "extra", not instead of it. |
 | `settings.tuning.enabled` | Off: no proposals at all, from the assistant or from the signals. The change log and undo still work. |
 | `settings.tuning.apply` | "auto": a change from a turn that read no outside content (and a signal's suggestion) is made at once, recorded, and you are told in one line with an Undo button. "ask": every change waits on a card for your Apply. A change from a turn that read outside content always waits. |
 | `settings.tuning.applyLoosening` | The same, for changes that loosen the rules (an allow rule added, an ask, deny or outside rule removed, the rules set to trusted) or raise a spending limit. "auto" (the default): made at once like any other change from a clean turn, with Undo. "ask" keeps those waiting for your tap even when "apply" is "auto". |
@@ -579,13 +668,13 @@ Presets in the checkout's `presets/` folder. Name the ones to use in `presets` (
 | `autopilot` | The most capable character. Acts first and reports after: more unasked work a day, more workers side by side, prepared work carried out, changes to its own setup applied, and a daily report of everything it did. | It sets 23 settings (initiative, lanes.background.concurrency, lanes.worker.concurrency, routines.heartbeat.everyMinutes, routines.sweep.cron and 18 more), brings its own words for initiative.md, morning.md and report.md, and has a character of its own (SOUL.md). |
 | `builder` | A coding partner. Terse, works in repositories, more workers side by side, one long conversation. Commits, pushes branches and runs anything a build needs, but asks before it throws away work or rewrites history others have. | It sets 14 settings (initiative, lanes.background.concurrency, lanes.worker.concurrency, chat.session, routines.morning.enabled and 9 more), adds 25 rules, brings its own words for initiative.md and sweep.md, has a character of its own (SOUL.md), and comes with the skill ship-a-change. |
 | `careful` | Asks before it acts. Shell commands, writes outside its own folders and connected tools wait for your yes until a rule allows them, deleting, pushing, sending and paying always ask, and it proposes work instead of doing it. This is how the assistant behaved by default before full power. | It sets 9 settings (initiative, sandbox.mode, limits.unaskedTurnsPerDay, limits.notifyPerDay, limits.turnMinutes and 4 more), asks for the "careful" rules mode, and adds 15 rules. |
-| `chief-of-staff` | Runs your day: a morning brief, an evening wrap-up, a weekly review. Prepares work before you ask, keeps open loops moving, and proposes what it would do on its own before doing it. What you ask for, it carries out. | It sets 18 settings (initiative, routines.heartbeat.everyMinutes, routines.morning.cron, routines.sweep.cron, routines.evening.prompt and 13 more), brings its own words for evening.md, heartbeat.md, initiative.md, morning.md and 1 more, and has a character of its own (SOUL.md). |
+| `chief-of-staff` | Runs your day: a morning brief, an evening wrap-up, a weekly review. Prepares work before you ask, keeps open loops moving, and proposes what it would do on its own before doing it. What you ask for, it carries out. | It sets 20 settings (initiative, routines.heartbeat.everyMinutes, routines.morning.cron, routines.sweep.cron, routines.evening.prompt and 15 more), brings its own words for evening.md, heartbeat.md, initiative.md, morning.md and 1 more, and has a character of its own (SOUL.md). |
 | `coach` | A warm daily check-in. Asks more than it tells, remembers what you said you wanted, and does no shell work. | It sets 18 settings (initiative, routines.morning.cron, routines.sweep.enabled, routines.checkin.prompt, routines.checkin.cron and 13 more), adds 1 rule, brings its own words for checkin.md, initiative.md, look-back.md and morning.md, and has a character of its own (SOUL.md). |
 | `everyday-modes` | Three modes to switch on for a while: focus (nothing unprompted but urgent), holiday (no routines, everything held) and night (quiet). Switch one on with /mode focus. | It adds the modes focus, holiday and night. |
 | `family` | For someone who is not technical. Plain words and short messages, no shell or programming tools, and everything that does something asks first. Reminders and a simple morning message. | Builds on `careful`. It sets 16 settings (initiative, routines.morning.cron, routines.sweep.enabled, routines.improve.enabled, limits.notifyPerDay and 11 more), adds 20 rules, brings its own words for heartbeat.md, initiative.md and morning.md, and has a character of its own (SOUL.md). |
 | `lang-es` | Spanish: the assistant writes to you in Spanish, and the sentences its own code says (cards, buttons, notices) are in Spanish too. A worked example of a language preset; a native speaker has not checked the wording yet. | It sets 1 setting (settings.style.language), and rewords 235 sentences. |
 | `locked-down` | Careful to the extreme. Answers only, no network, no writes to system folders, outside content can never reach its memory, never offers "always allow", and approvals expire quickly. | Builds on `careful`. It sets 15 settings (initiative, routines.sweep.enabled, routines.improve.enabled, limits.unaskedTurnsPerDay, limits.notifyPerDay and 10 more), asks for the "careful" rules mode, adds 47 rules, brings its own words for heartbeat.md and initiative.md, and has a character of its own (SOUL.md). |
-| `quiet` | Speaks when spoken to. No ideas, no morning message, almost nothing unprompted. Quiet in what it says, not timid in what it does: asked to do something, it does all of it. | It sets 14 settings (initiative, routines.morning.enabled, routines.sweep.enabled, routines.improve.enabled, limits.notifyPerDay and 9 more), brings its own words for heartbeat.md and initiative.md, and has a character of its own (SOUL.md). |
+| `quiet` | Speaks when spoken to. No ideas, no morning message, almost nothing unprompted. Quiet in what it says, not timid in what it does: asked to do something, it does all of it. | It sets 15 settings (initiative, routines.morning.enabled, routines.sweep.enabled, routines.improve.enabled, limits.notifyPerDay and 10 more), brings its own words for heartbeat.md and initiative.md, and has a character of its own (SOUL.md). |
 | `researcher` | Reads widely and shows its sources. Web search, long structured answers that say how sure it is, a second opinion when one is set up, and a weekly reading digest. | It sets 17 settings (initiative, lanes.worker.concurrency, routines.morning.enabled, routines.sweep.cron, routines.reading.prompt and 12 more), brings its own words for initiative.md, reading-digest.md and sweep.md, has a character of its own (SOUL.md), and comes with the skill cite-sources. |
 | `short-answers` | Short answers: a few sentences, the result without the explanation, no emoji. Changes only how it writes, so it stacks on any character. | It sets 4 settings (settings.style.length, settings.style.explain, settings.style.emoji and settings.style.extra). |
 | `thorough-answers` | Thorough answers: the answer, then the reasoning, what was checked and what was set aside, with terms explained. Changes only how it writes, so it stacks on any character. | It sets 4 settings (settings.style.length, settings.style.explain, settings.style.format and settings.style.extra). |
@@ -599,19 +688,31 @@ The built-in files are in `prompts/` in the checkout. To change one, put a file 
 | `MEMORY.md` | The starting text of `state/MEMORY.md` (facts for every session). Copied once at setup. |  |
 | `SOUL.md` | The starting text of the home's `SOUL.md` (its character). Copied once at setup: edit `SOUL.md` in the home. |  |
 | `USER.md` | The starting text of `state/USER.md` (what it knows about you). Copied once at setup. |  |
+| `calendar.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}`, `{{timezone}}`, `{{today}}`, `{{todayEvents}}`, `{{tomorrow}}`, `{{tomorrowEvents}}`, `{{problems}}` |
 | `code-agent.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{agent}}`, `{{folder}}`, `{{task}}`, `{{owner}}` |
+| `crew-council.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}`, `{{goal}}`, `{{answers}}` |
+| `crew-done.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{status}}`, `{{crew}}`, `{{mode}}`, `{{goal}}`, `{{outside}}`, `{{result}}`, `{{next}}` |
+| `crew-member.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}`, `{{goal}}`, `{{role}}`, `{{task}}`, `{{context}}` |
+| `crew-review.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}`, `{{goal}}`, `{{role}}`, `{{task}}`, `{{round}}`, `{{rounds}}`, `{{work}}` |
 | `first-run.md` | Added to your very first message, so it introduces itself and asks what it needs to know. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}` |
 | `handoff-accepted.md` | What it is told when you accept a request another person of the household passed over. | `{{owner}}`, `{{from}}`, `{{action}}`, `{{context}}`, `{{note}}`, `{{id}}` |
 | `heartbeat.md` | The `heartbeat` routine: look at what is due. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{day}}`, `{{today}}` (today's conversation and activity), `{{taste}}` (how past ideas were judged), `{{area}}` (the area whose turn it is) |
 | `hook-trusted.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{hook}}`, `{{owner}}`, `{{note}}`, `{{event}}`, `{{taste}}` |
 | `hook.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{hook}}`, `{{owner}}`, `{{note}}`, `{{event}}`, `{{taste}}` |
 | `improve.md` | The `improve` routine: look at how it works and propose changes to itself. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{day}}`, `{{today}}` (today's conversation and activity), `{{taste}}` (how past ideas were judged), `{{area}}` (the area whose turn it is) |
+| `inbox.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}`, `{{prefs}}` |
 | `initiative.md` | What each initiative level means, one "## 1" to "## 4" section each. The section for the level in force is put into system.md. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}` |
 | `judge.md` | What the exam's judge is told when a scenario asks for a judgement in words (docs/exam.md). |  |
+| `life-extract.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}`, `{{name}}`, `{{today}}`, `{{timezone}}`, `{{known}}`, `{{wrong}}` |
+| `life-followup.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}`, `{{person}}`, `{{what}}`, `{{due}}`, `{{late}}`, `{{origin}}`, `{{outside}}`, `{{about}}`, `{{id}}`, `{{key}}` |
+| `life.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}` |
+| `meeting-prep.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}`, `{{minutes}}`, `{{facts}}`, `{{key}}` |
 | `memory-size.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{files}}`, `{{them}}`, `{{notes}}` |
+| `mission.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{id}}`, `{{owner}}`, `{{reason}}`, `{{mission}}`, `{{failures}}` |
 | `morning.md` | The `morning` routine: the morning brief. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{day}}`, `{{today}}` (today's conversation and activity), `{{taste}}` (how past ideas were judged), `{{area}}` (the area whose turn it is) |
 | `outside.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}` |
 | `pitch-review.md` | What the reviewer of ideas is told. Used when `pitches.review` names a profile. |  |
+| `plan.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{day}}`, `{{again}}`, `{{facts}}`, `{{owner}}`, `{{items}}`, `{{mine}}`, `{{blocks}}`, `{{words}}` |
 | `prepared-brief.md` | The line a routine is given about prepared work that waits: a "## brief" section for the morning brief, a "## digest" section for the others. | `{{owner}}`, `{{open}}`, `{{fresh}}` |
 | `prepared-do.md` | What it is told when you press "do it" on something it prepared. | `{{owner}}`, `{{title}}`, `{{kind}}`, `{{note}}`, `{{about}}`, `{{suggestion}}`, `{{whose}}`, `{{distrust}}`, `{{draft}}`, `{{send}}` |
 | `prepared.md` | Added to the system prompt by the prepared-work part: when to get something ready before you ask, and how. | `{{owner}}` |
@@ -624,9 +725,11 @@ The built-in files are in `prompts/` in the checkout. To change one, put a file 
 | `style.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}`, `{{channel}}`, `{{language}}` |
 | `sweep.md` | The `sweep` routine: find work worth doing that nobody asked for. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{day}}`, `{{today}}` (today's conversation and activity), `{{taste}}` (how past ideas were judged), `{{area}}` (the area whose turn it is) |
 | `system.md` | How it behaves in general: the core of the system prompt, every turn. | `{{name}}`, `{{owner}}`, `{{timezone}}`, `{{home}}`, `{{state}}`, `{{workspace}}`, `{{areas}}`, and `{{initiative}}` (the words for the current level) |
+| `tomorrow.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{facts}}`, `{{items}}` |
 | `triage.md` | What the cheap triage model is told when a source or a hook brings something: ACT or IGNORE. Used when `triage.profile` is set. |  |
 | `tune-interview.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}`, `{{note}}`, `{{setup}}`, `{{presets}}`, `{{applies}}` |
 | `tuning.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{applies}}`, `{{owner}}` |
+| `week.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{week}}`, `{{facts}}`, `{{state}}`, `{{owner}}`, `{{words}}`, `{{file}}` |
 
 ## Every part
 
@@ -636,7 +739,9 @@ An add-on part is one file in `src/parts/`. Leave one out by its name: `assistan
 |---|---|
 | `agents` | Coding agents: the assistant hands a coding task to a coding agent program on this machine (the Codex CLI, or any program that takes a prompt) and gets back the agent's answer, the test output and the diff. |
 | `browser` | A real browser as tools: open a page, read it, click, type, fill a form, wait for something, take a screenshot the model can look at. |
+| `calendar` | The calendar: the owner's calendars read by CalDAV or an ICS address, kept in a local copy, shown at the top of every turn (today and tomorrow), searched for free time, changed on request (CalDAV only), and a brief prepared before each meeting with other people. |
 | `channels` | Ways to reach the owner that only carry things out: push notifications through ntfy, a webhook of the owner's own, Discord, Slack, and notifications on this machine's desktop. |
+| `chief` | The chief of staff: the routines that run the owner's day. |
 | `cli-backup` | "backup", "restore" and "export": keep a copy of the home folder, put one back, and get the conversation and memory out as something a person can read. |
 | `cli-client` | Commands that talk to the running assistant: what it is doing, what waits on you, saying something to it, and a conversation in the terminal. |
 | `cli-config` | "config": read and change settings from the terminal. |
@@ -649,13 +754,19 @@ An add-on part is one file in `src/parts/`. Leave one out by its name: `assistan
 | `cli-service` | "service": keep the assistant running in the background, started by the system's own service manager (systemd on Linux, launchd on macOS). |
 | `cli-setup` | "setup": the onboarding at the command line, and the way to change the basics later. |
 | `cli-words` | "words": see and change the sentences the assistant's own code says, from the terminal. |
+| `connections` | Connections: the owner's real tools, each connected in one step. |
+| `crew` | Crews: for a big step, the model puts several workers on it at once with crew_run, in one of three ways (parallel, review, council), and gets their results back together. |
 | `did` | What it did: one read route that gathers, for the dashboard's Now view, what the assistant did by itself since the owner last looked. |
 | `exam` | The exam: a set of situations the assistant is put in, with checks on what it did, so a change to a prompt, a model or a part can be judged by more than a feeling. |
 | `handoff` | Handoffs between the people of a household. |
+| `home-assistant` | Home Assistant: the assistant reads the states of the owner's home (lights, sensors, thermostats, locks, media players) and calls its services (turn on, set the temperature, lock), through Home Assistant's REST API. |
 | `hooks` | Hooks: how a service outside (a code host, a build server, a doorbell) tells the assistant that something happened, with POST /hook/<name>. |
+| `life` | The life model: the people, projects, places, preferences, recurring facts and promises in the owner's life, kept by the assistant and used in every turn. |
 | `mail-send` | Sending mail as the owner: the model's tool send_mail, the settings under settings.mail, and GET /api/mail/sent, the record of what went out. |
 | `memory` | Recall: search over everything the assistant has written down. |
+| `missions` | Missions: goals the assistant pursues over days or weeks, one step per turn. |
 | `onboarding` | The onboarding, for the dashboard: the steps and this home's answers, a preview of what saving would write, and the save itself. |
+| `pocket` | The assistant in your pocket: the dashboard as an app you install on a phone or a computer, and talking with it by voice. |
 | `prepared` | Prepared work ("Ready for you"): what the assistant gets ready before the owner asks, kept current when a correction arrives, never written over the owner's own edits, and withdrawn once the matter is handled. |
 | `presets` | Presets, for the owner: which ones this home uses, what each one changes, and how this home differs from a fresh one. |
 | `redact` | Redaction: takes secrets out of tool results before the model sees them. |
@@ -670,6 +781,7 @@ An add-on part is one file in `src/parts/`. Leave one out by its name: `assistan
 | `voice` | Voice notes become text. |
 | `web-html` | Turns a web page into text a model can read: the title, headings as "#", links as [text](absolute address), lists, tables as rows, code in fences. |
 | `web` | The web, as two tools. |
+| `webpush` | Notifications on the owner's phone and computer through the browser itself (Web Push), with no app store, no account at a notification service and no cost. |
 | `words` | The owner's side of words: seeing every sentence the assistant's own code says, and rewording one, from the dashboard or from chat. |
 
 ## Every tool of its own
@@ -689,7 +801,20 @@ These are the tools the assistant itself gives the model, beside the engine's sh
 | `delegate` | Hand a piece of work to a worker: a separate run of yourself with its own fresh context, so this conversation stays free and several things can go on at once. |
 | `tasks` | See the tasks handed to workers: running, waiting and recently finished, with how each ended. |
 | `progress` | For work with several steps: show the owner a short checklist of the steps and keep it current. |
+| `plan_today` | Set today's plan: the ranked list of what matters most for the owner today, most important first, each with why. |
+| `plan_done` | Tick items of today's plan off as done, by their number in the list (1 is the first). |
+| `crew_run` | Put a crew of workers on a big step at once. |
+| `life_note` | Record what you learn about the owner's life, so it is there in later turns: a person, a project, a place, a preference or a recurring fact, or a promise. |
+| `life_forget` | Remove something from the life model: a whole person, project, place, preference or fact (kind and name), some of its lines (add field, and value to pick lines that contain it), or a promise (kind "commitment" and its id). |
+| `life_find` | Look up people, projects, places, preferences, facts and promises in the owner's life model by name or by any words in them. |
 | `recall` | Search what you have written down and what was said, by keyword: every file in your memory folder (notes, journal, skills, the handoff), the area pages, and past conversation. |
+| `mission_start` | Start a mission: a goal you will pursue over days or weeks, one step per turn, woken by yourself at the times you set. |
+| `mission_plan` | Write or revise a mission's plan: its milestones in order, each with its steps and a check that shows it is reached. |
+| `mission_step` | Record a step of a mission: what you did, what came of it, and the evidence. |
+| `mission_wait` | Put a mission on hold while it waits on a person (a reply, a decision) or on a time (a delivery, a deadline). |
+| `mission_done` | Finish a mission whose goal is met. |
+| `mission_drop` | Give up a mission whose goal no longer makes sense or cannot be reached. |
+| `missions` | See the missions: the open ones and those finished lately, or one in full (its plan and log) by id. |
 | `prepare` | Get a piece of work ready for the owner before they ask: a draft reply, a document you found or wrote, an action ready to run, or a note. |
 | `prepared_withdraw` | Take a prepared item away because the matter is handled or no longer applies: the owner answered it themselves, the request was cancelled, it went stale. |
 | `prepared_list` | See what you have prepared for the owner and how each item stands: waiting, edited by them, a newer version of yours waiting for them, or closed. |
@@ -716,17 +841,23 @@ Typed as a message, from any channel. They are answered by code, with no model c
 |---|---|
 | `/agents [examples]` | Show the coding agents that are set up and whether each program is on this machine. "examples" shows ready settings to copy. |
 | `/browser [close]` | Show whether the browser tools are available and where the browser keeps its sign-ins. "close" closes it. |
+| `/calendar` | Today's and tomorrow's events, from the local copy of your calendars. |
 | `/changes [undo <number>]` | What changed in my setup lately, and by whom. "undo <number>" puts one back. |
+| `/connections` | Which of your tools are connected, and what each still needs. Names of keys only. |
 | `/exam` | How the last exam run went. Runs are started from the terminal. |
 | `/handoffs [done <id> [a line for them]]` | What you passed to others in the household and what they passed to you, with where each stands. |
 | `/help` | List the commands. |
 | `/history [how many]` | Show the latest changes to the memory files, the prompts and the settings: when, why, and which files. |
 | `/hooks [test <name> <json>]` | Show the hooks and how each is doing, or try an event against one without waking anything. |
+| `/inbox [forget <sender or topic>]` | What it learnt about which mail gets a drafted reply, and a way to take one back. |
 | `/initiative [1-4]` | Show or set how much it does unasked. |
 | `/loops [close <number> [how it ended]]` | Show open loops, or close one. |
+| `/mission <number> [pause \| resume \| drop \| now]` | Show one mission with its plan and log, or pause, resume, drop it, or run its next step now. |
+| `/missions` | List the missions: the open ones and those finished lately. |
 | `/mode [<name> [2h \| until 17:00 \| off] \| off \| careful \| trusted]` | Modes: show them, switch one on (for a while, or until a time) or off, or "/mode off" for all. "careful" and "trusted" set the rules mode instead. trusted (full power, the default): commands, writes and connected tools run unless a rule says ask. careful: they ask until a rule allows them. Either way credentials, other people's homes and its own rules stay off limits, and after outside content effects ask. |
 | `/model [<profile>] [<provider/id>]` | Show which model each lane uses, or set a profile's model (the "main" profile when none is named). |
 | `/new` | Start a fresh conversation. Memory and open loops carry over; the transcript does not. |
+| `/plan [now \| done <n>]` | Show today's plan, make one now, or tick an item off. |
 | `//preset [list \| show <name>]` | Which presets are in use, and what a preset changes |
 | `/quiet [2h \| 90m \| 1d \| off]` | Hold unprompted messages and routines for a while. Urgent messages still come through. |
 | `/ready [all \| done <id> \| dismiss <id> [less] [why] \| do <id> [note] \| take <id> \| keep <id> \| edit <id> <your text>]` | What the assistant prepared for you. Mark one handled, dismiss it, have it carried out, or settle a newer version (take it, or keep yours). |
@@ -747,6 +878,8 @@ Typed as a message, from any channel. They are answered by code, with no model c
 | `/undo` | Undo the latest change the assistant made to its memory files. Files that changed again since are left alone. |
 | `/usage` | Turns, tokens and cost: today by lane and model, and the month so far. |
 | `/voice` | Whether voice notes are turned into text, and by what. |
+| `/waiting` | What other people promised you and you are waiting on, late ones first. |
+| `/who <name>` | What the assistant knows about a person (or project, place): facts, where they came from, open promises both ways. |
 | `/words [search]` | The sentences the assistant itself says (cards, buttons, notices) that match a word, and where each wording comes from. |
 
 ## Every terminal command
@@ -800,12 +933,15 @@ The system prompt and the state block are built from these, lowest order first. 
 | state | 100 | `now` |
 | state | 140 | `setup` |
 | state | 150 | `modes` |
+| state | 160 | `calendar` |
 | state | 200 | `loops` |
 | state | 300 | `schedules` |
 | state | 400 | `waiting` |
 | state | 450 | `prepared` |
+| state | 460 | `life` |
 | state | 460 | `tuning` |
 | state | 500 | `tasks` |
+| state | 520 | `missions` |
 | state | 750 | `household` |
 | state | 800 | `handoff` |
 | state | 900 | `conversation` |
@@ -818,6 +954,7 @@ The system prompt and the state block are built from these, lowest order first. 
 | system | 500 | `MEMORY.md` |
 | system | 550 | `memory-size` |
 | system | 650 | `prepared-how` |
+| system | 660 | `life-how` |
 | system | 660 | `secrets` |
 | system | 660 | `tuning-how` |
 | system | 670 | `self-how` |
@@ -828,20 +965,20 @@ Moments at which code of a part or an extension runs (`registerHook`). The numbe
 
 | Hook | When | Registered |
 |---|---|---|
-| `start` | Once, when the assistant starts. | 4 |
-| `stop` | Once, when it stops. | 6 |
-| `tick` | Every few seconds. Anything on a timer lives here. | 9 |
-| `turn:before` | Before a turn runs. May add to what the model is told. | 2 |
-| `turn:after` | After a turn, whether it worked or not. | 4 |
+| `start` | Once, when the assistant starts. | 5 |
+| `stop` | Once, when it stops. | 7 |
+| `tick` | Every few seconds. Anything on a timer lives here. | 14 |
+| `turn:before` | Before a turn runs. May add to what the model is told. | 4 |
+| `turn:after` | After a turn, whether it worked or not. | 7 |
 | `message` | Every message stored in the conversation. | 0 |
-| `request` | A last look at the request before it goes to the engine. | 0 |
+| `request` | A last look at the request before it goes to the engine. | 1 |
 
 ## What can wake it, how it reaches you, what runs the model
 
 | What | The ones there are |
 |---|---|
-| Kinds of event that start a turn (`registerWake`) | `chat`, `routine`, `job`, `task`, `approved`, `answer`, `pitch`, `hook`, `handoff-accepted`, `prepared`, `self-change`, `source`, `tune` |
-| Kinds of channel (`registerChannelKind`) | `telegram`, `ntfy`, `webhook`, `discord`, `slack`, `desktop` |
+| Kinds of event that start a turn (`registerWake`) | `chat`, `routine`, `job`, `task`, `approved`, `answer`, `pitch`, `hook`, `meeting-prep`, `chief`, `crew-member`, `crew`, `handoff-accepted`, `life-followup`, `mission`, `prepared`, `self-change`, `source`, `tune` |
+| Kinds of channel (`registerChannelKind`) | `telegram`, `ntfy`, `webhook`, `discord`, `slack`, `desktop`, `webpush` |
 | Engines (`registerEngine`) | `pi` |
 
 ## Every service parts offer
@@ -850,16 +987,21 @@ Functions a part offers by name with `provide`, for other parts and extensions t
 
 | Name |
 |---|
+| `connections.doctor` |
 | `hooks.registerHandler` |
+| `life` |
 | `preparedFor` |
 | `proposeChange` |
+| `registerChiefFacts` |
 | `registerSignal` |
 | `registerTranscriber` |
+| `runChief` |
 | `secrets` |
 | `secrets.shell` |
 | `selfEdit` |
 | `selfSettled` |
 | `sources.registerKind` |
+| `style.channel` |
 | `style.for` |
 | `tool-arguments` |
 | `tuningSignals` |
@@ -919,9 +1061,16 @@ GET    /agentos/v1/turns/:id
 POST   /agentos/v1/turns/:id/cancel
 GET    /api/agents
 GET    /api/browser
+GET    /api/calendar
+POST   /api/calendar/sync
+GET    /api/chief
+POST   /api/chief/plan/:n
+POST   /api/chief/run/:job
 GET    /api/words
 PUT    /api/words/:key
 DELETE /api/words/:key
+GET    /api/connections
+POST   /api/connections/:id/test
 GET    /api/did
 POST   /api/did/seen
 GET    /api/exam/scenarios
@@ -930,12 +1079,23 @@ GET    /api/exam/results/:id
 GET    /api/handoffs
 POST   /api/handoffs/:id/done
 POST   /api/handoffs/:id/note
+GET    /api/life
+GET    /api/life/:kind/:id
+POST   /api/life/:kind
+POST   /api/life/:kind/:id
 GET    /api/mail/sent
 GET    /api/recall
 GET    /api/memory/health
+GET    /api/missions
+GET    /api/missions/:id
+POST   /api/missions/:id/:action
 GET    /api/onboarding
 POST   /api/onboarding/preview
 POST   /api/onboarding
+GET    /manifest.webmanifest
+GET    /sw.js
+GET    /icons/:file
+POST   /api/talk
 GET    /api/prepared
 PUT    /api/prepared/:id
 POST   /api/prepared/:id/:action
@@ -959,6 +1119,12 @@ GET    /api/history/file
 POST   /api/history/restore
 POST   /api/history/undo
 GET    /api/voice
+GET    /api/webpush
+POST   /api/webpush/devices
+DELETE /api/webpush/devices/:id
+POST   /api/webpush/test
+GET    /api/webpush/notices/:id
+POST   /api/webpush/notices/:id/act
 ```
 
 <!-- end of the generated part -->

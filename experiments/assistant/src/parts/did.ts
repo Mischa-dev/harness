@@ -48,7 +48,7 @@ export type ActionKind = 'command' | 'file' | 'memory' | 'self' | 'mail' | 'mess
 export type Action = { kind: ActionKind; line: string; tool: string; path?: string }
 
 /** Calls that only keep its own lists or read: they are not something it did to the world, so the account leaves them out. */
-const SKIP = new Set(['progress', 'search_history', 'recall', 'ask_owner', 'pitch', 'second_opinion', 'history', 'handoffs', 'loop_open', 'loop_close'])
+const SKIP = new Set(['progress', 'search_history', 'recall', 'ask_owner', 'pitch', 'second_opinion', 'history', 'handoffs', 'loop_open', 'loop_close', 'missions', 'mission_plan', 'mission_step', 'mission_wait'])
 /** Host tools that change the assistant's own setup: its settings, rules, prompts, words, style. */
 const SELF_TOOLS = new Set(['tuning', 'preset', 'words', 'style', 'undo'])
 /** Files at the top of the home that shape the assistant itself. */
@@ -122,6 +122,11 @@ export function readAction(text: string, paths: Paths): Action | undefined {
   if (name === 'notify') return said('told', `Told you: ${arg('text')}`)
   if (name === 'handoff') return said('message', `Passed to ${arg('to') || 'someone'}: ${arg('action')}`)
   if (name === 'delegate') return said('worker', `Handed to a worker: ${arg('title', 'brief')}`)
+  // Missions and crews (src/parts/missions.ts, crew.ts): starting and ending one is worth a line; the steps are in the mission's own log.
+  if (name === 'crew_run') return said('worker', `Ran a crew (${arg('mode')}): ${arg('goal')}`)
+  if (name === 'mission_start') return said('worker', `Started a mission: ${arg('title', 'goal')}`)
+  if (name === 'mission_done') return said('worker', `Finished a mission: ${arg('summary')}`)
+  if (name === 'mission_drop') return said('worker', `Dropped a mission: ${arg('why')}`)
   if (name === 'schedule') return said('schedule', `Set itself a reminder: ${arg('title', 'prompt')}`)
   if (name === 'unschedule') return said('schedule', 'Cancelled a reminder it had set')
   if (name === 'web_fetch') return said('web', `Read ${arg('url')}`)

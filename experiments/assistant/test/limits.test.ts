@@ -150,7 +150,8 @@ test('an event that triage leaves alone does not use up the day\'s allowance, an
 })
 
 test('when the owner has been silent for a week the routines pause, and the owner is told once and resumes with one command', async () => {
-  const w = world(() => 'ok', { config: { quietHours: null, routines: { ...noRoutines, check: { prompt: 'heartbeat.md', everyMinutes: 60, when: 'always' } } as never } })
+  // The chief of staff's own timers are off here: this test counts the turns of one routine.
+  const w = world(() => 'ok', { config: { quietHours: null, settings: { chief: { enabled: false } }, routines: { ...noRoutines, check: { prompt: 'heartbeat.md', everyMinutes: 60, when: 'always' } } } as never })
   const hour = async () => {
     w.clock.advance(61 * MINUTE)
     w.assistant.tick()
@@ -181,7 +182,7 @@ test('when the owner has been silent for a week the routines pause, and the owne
   assert.equal(w.engine.requests.filter((r) => r.lane === 'background').length, 2)
   assert.equal(w.assistant.snapshot().away, false)
   // 0 switches the pause off.
-  const never = world(() => 'ok', { config: { quietHours: null, limits: { pauseAfterAbsentDays: 0 }, routines: { ...noRoutines, check: { prompt: 'heartbeat.md', everyMinutes: 60, when: 'always' } } as never } })
+  const never = world(() => 'ok', { config: { quietHours: null, limits: { pauseAfterAbsentDays: 0 }, settings: { chief: { enabled: false } }, routines: { ...noRoutines, check: { prompt: 'heartbeat.md', everyMinutes: 60, when: 'always' } } } as never })
   never.assistant.tick()
   never.clock.advance(30 * DAY)
   never.assistant.tick()

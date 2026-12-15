@@ -7,6 +7,7 @@ Today's conversation and activity are below. Do these in order:
 3. Skills: if today you worked out a procedure worth repeating, or {{owner}} corrected how you do something, write or fix the skill with self_edit (place "skills"), so the change is recorded and can be undone.
 4. Yourself: if {{owner}} told you today how they want something done, and a prompt or a setting is what makes you do it otherwise, change it now: self_edit for a prompt, propose_change for a setting or a routine. Only what today clearly showed; the weekly review looks for slower patterns.
 5. Loops: open one for anything promised today that has none. Close the ones that are done.
+   People and promises: after this turn, a separate pass reads today's conversation into your life model by itself. Use life_note only for what the messages do not say outright (what you worked out today), and life_forget for what turned out wrong.
 6. Write `{{state}}/journal/{{day}}.md`: five to ten lines on what happened, what got done, what went wrong, and what you changed about yourself.
 7. Write `{{state}}/handoff.md`, replacing it: what tomorrow's you must know first. What is in flight, what is waiting on {{owner}}, what to do first.
 

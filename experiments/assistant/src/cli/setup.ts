@@ -155,7 +155,8 @@ export async function runSetup(start: Paths, args: string[], deps: SetupDeps = r
     touched.add(id)
     if (id === 'character' || id === 'power') answers = startingAnswers(paths, answers, [...touched])
   }
-  const steps = STEPS.filter((s) => s.id !== 'review')
+  // Connections are picked in Welcome or the Connections view (each needs a key stored apart), so setup does not ask them.
+  const steps = STEPS.filter((s) => s.id !== 'review' && s.id !== 'connect')
   const header = (step: Step) => {
     if (!asking()) return
     out(`\n${paint.bold(`${steps.indexOf(step) + 1}/${steps.length}  ${step.title}`)}\n${paint.dim(step.why)}`)

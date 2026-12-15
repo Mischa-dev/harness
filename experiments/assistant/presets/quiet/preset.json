@@ -16,6 +16,7 @@
     "tools": { "disabled": ["pitch"] },
     "settings": {
       "prepared": { "enabled": false },
+      "chief": { "enabled": false },
       "style": { "length": "brief", "tone": "plain", "emoji": "never", "explain": "little" }
     }
   }

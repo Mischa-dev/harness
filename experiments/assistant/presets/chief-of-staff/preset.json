@@ -27,6 +27,12 @@
       "maxOpen": 8
     },
     "settings": {
+      "chief": {
+        "enabled": true,
+        "plan": {
+          "cron": "20 7 * * *"
+        }
+      },
       "prepared": {
         "enabled": true,
         "notify": "digest",

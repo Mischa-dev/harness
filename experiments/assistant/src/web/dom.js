@@ -96,6 +96,7 @@ const ICONS = {
   info: 'M12 4a8 8 0 1 0 0 16a8 8 0 0 0 0-16z M12 11v5 M12 8h.01',
   yours: 'M11 5l1.700 4.300L17 11l-4.300 1.700L11 17l-1.700-4.300L5 11l4.300-1.700z M18 15v4 M16 17h4 M18 4v3 M16.500 5.500h3',
   layers: 'M12 4l8 4-8 4-8-4z M4 12l8 4 8-4 M4 16l8 4 8-4',
+  mission: 'M6 21V4 M6 4h11l-2.500 4 2.500 4H6',
 }
 
 /** An icon by name. It is decoration: the control it sits in carries the label. */

@@ -38,7 +38,7 @@ function stepsFor(a: Assistant) {
     why: step.why,
     form: step.form,
     optional: !!step.optional,
-    fields: step.fields ?? [],
+    fields: step.fieldsFor?.(g) ?? step.fields ?? [],
     notes: step.notes ?? [],
     choices: step.choices?.(g) ?? [],
     ...(step.form === 'table' ? { kinds: KINDS.map((k) => ({ id: k.id, label: k.label, covers: k.covers, lines: k.lines, loosens: k.loosens })) } : {}),
