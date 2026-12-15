@@ -1024,7 +1024,7 @@ test('models groups by provider, filters, and marks what the lanes use', async (
 
 test('version says 0.7.0, and map finds where to change a thing', async () => {
   const paths = makeHome()
-  assert.match((await run(paths, ['version'])).stdout, /^Assistant +0\.6\.0\n/)
+  assert.match((await run(paths, ['version'])).stdout, /^Assistant +0\.7\.0\n/)
   assert.equal((JSON.parse(readFileSync(join(checkout, 'package.json'), 'utf8')) as { version: string }).version, '0.7.0')
   assert.equal((JSON.parse(readFileSync(join(checkout, 'share', 'agentos', 'harness.json'), 'utf8')) as { version: string }).version, '0.7.0')
   const found = await run(paths, ['map', 'quiet', 'hours'])
