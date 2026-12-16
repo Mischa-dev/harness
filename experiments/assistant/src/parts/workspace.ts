@@ -222,7 +222,7 @@ registerRoute('POST', '/aw/install', async ({ assistant, body }) => {
 // --- a panel request --------------------------------------------------------------------------------
 
 type Block = Record<string, unknown>
-type Panel = { title?: string; blocks: Block[]; state?: string; refresh?: { afterSeconds: number } }
+type Panel = { format?: 'aw-panel/1'; title?: string; blocks: Block[]; state?: string; refresh?: { afterSeconds: number } }
 type Answer = { panel: Panel } | { errors: Record<string, string> } | { done: { message?: string } } | { close: true }
 type Pressed = { id: string; values: Record<string, unknown> }
 /** What a builder gets: the assistant, the button pressed (if any) and the state the panel last gave. */
@@ -234,7 +234,7 @@ registerRoute('POST', '/aw/panels/:id', async ({ assistant, params, body }) => {
   const input = await body(MAX_BODY)
   const viewer = text((input.viewer as Record<string, unknown> | undefined)?.account)
   const owners = workspaceOf(assistant.config).owners
-  if (!owners.includes(viewer)) return { panel: notYours(viewer) }
+  if (!owners.includes(viewer)) return { panel: { format: 'aw-panel/1', ...notYours(viewer) } }
   const action = input.action && typeof input.action === 'object' ? (input.action as { id?: unknown; values?: unknown }) : undefined
   const pressed = action && typeof action.id === 'string' ? { id: action.id, values: (action.values && typeof action.values === 'object' ? action.values : {}) as Record<string, unknown> } : undefined
   // A press is the owner here, as it is on the dashboard.
@@ -249,6 +249,8 @@ registerRoute('POST', '/aw/panels/:id', async ({ assistant, params, body }) => {
     answer = { panel: { blocks: [callout(`That didn't work: ${message}`, 'danger')] } }
   }
   if (said && 'panel' in answer) answer.panel.blocks.unshift(callout(said, 'success'))
+  // Every panel names its format, as Workspace requires.
+  if ('panel' in answer) answer.panel = { format: 'aw-panel/1', ...answer.panel }
   return answer
 })
 

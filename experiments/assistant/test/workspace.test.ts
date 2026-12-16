@@ -168,6 +168,7 @@ test('every panel is a well-formed aw-panel/1 answer under 64 KB', async () => {
     const { status, data } = await panel(id)
     assert.equal(status, 200, id)
     assert.deepEqual(Object.keys(data), ['panel'], id)
+    assert.equal(data.panel.format, 'aw-panel/1', id)
     assert.ok(JSON.stringify(data.panel).length < 64 * 1024, `${id}: under 64 KB`)
     const refresh = data.panel.refresh?.afterSeconds
     if (refresh !== undefined) assert.ok(refresh >= 5 && refresh <= 3600, id)
