@@ -42,6 +42,7 @@ Every page, one line each, in the order that makes sense to read them. The [READ
 24. [channels.md](channels.md): Telegram, push notifications, Discord, Slack, a webhook of your own, the desktop.
 25. [voice.md](voice.md): voice notes turned into text.
    - [phone-and-voice.md](phone-and-voice.md): the dashboard installed as an app on your phone, notifications through the browser (Web Push) with buttons to answer, and talking with it by voice.
+   - [workspace.md](workspace.md): its views as tabs, a Home card and settings inside an Agent Workspace, as a connected module.
 
 ## Working ahead and working together
 

@@ -2,6 +2,19 @@
 
 Newest first. Each version is one round of work. Nothing here has run with a real model yet: see "Where it stands" in [README.md](README.md).
 
+## Unreleased
+
+**In Agent Workspace**
+
+- **Chat in Agent Workspace**: the assistant is a Workspace agent you talk to in a direct message (channel kind `workspace`, `src/parts/workspace-chat.ts`). A turn's tool calls show as its status line, its messages come back on the request that started it, a second message joins the running turn, and Stop stops it. Things it says on its own go to your direct message. It reads Workspace's event stream, so chat needs no public address. Only `settings.workspace.owners` may talk to it.
+- Approvals, questions, ideas and part cards become Workspace requests in your inbox; the answer is handed back like a press on the dashboard.
+- Workspace events wake it in the background: a free filter by event type (`channels.<name>.wake`), gathered for `wakeSeconds`, then one triaged turn with `prompts/workspace-event.md`.
+- As a connected module it now shows only a card on Home and a settings panel (`src/parts/workspace.ts`); the manifest is public, the install code is traded only at `settings.workspace.url`, and a panel request needs the workspace's signature from within five minutes.
+- `src/workspace/client.ts`: one shared client for Workspace's tool server, for any part. Workspace's runner SDK is vendored in `src/vendor/aw-runner`.
+- **Notes in Workspace** (`src/parts/workspace-knowledge.ts`): what it knows about you lives in Workspace's private knowledge scope, where you read, correct and forget it. Shown at the start of every turn, read again on `knowledge.changed`; tools `workspace_note_save` and `workspace_note_forget`, which never write about you after outside content without asking.
+- **Ideas as opportunities**: with `settings.workspace.space`, a pitch becomes a private Workspace opportunity; four-part feedback becomes its verdict, and `opportunity.taught` and `opportunity.due` wake a turn.
+- New setting `settings.workspace.tokenEnv` (default `AGENT_WORKSPACE_TOKEN`).
+
 ## 0.7.0
 
 **Missions and crews**

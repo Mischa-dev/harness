@@ -658,6 +658,16 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.web.userAgent` | How web_fetch names itself to web servers. |
 | `settings.web.keepMinutes` | How long a page that was read is kept, so the next part of a long page comes from memory instead of being fetched again. 0 fetches every part afresh. |
 | `settings.web.keepPages` | How many pages are kept that way at once, for all homes in this process together. The oldest goes first. |
+| `settings.workspaceKnowledge.enabled` | Read and write notes in Workspace. Needs the Workspace chat set up. |
+| `settings.workspaceKnowledge.refreshMinutes` | How often the notes are read again when nothing says they changed. |
+| `settings.workspaceKnowledge.maxChars` | Most characters of notes shown at the start of a turn. |
+| `settings.workspace.enabled` | Answer the /aw/ routes. Off: they need the dashboard key like everything else. |
+| `settings.workspace.url` | The workspace's address, such as https://workspace.example.com. |
+| `settings.workspace.publicUrl` | Where the workspace reaches this assistant, such as https://assistant.example.com. |
+| `settings.workspace.owners` | Workspace account ids that see the assistant in its panels. |
+| `settings.workspace.key` | The module's key, publisher.module. |
+| `settings.workspace.space` | The owner's personal space (its id), where its ideas are kept as opportunities. Without it, an idea is an inbox request. |
+| `settings.workspace.tokenEnv` | The key holding the assistant's Workspace agent token, for its chat and its reports (default AGENT_WORKSPACE_TOKEN). |
 
 ## Every built-in preset
 
@@ -730,6 +740,7 @@ The built-in files are in `prompts/` in the checkout. To change one, put a file 
 | `tune-interview.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}`, `{{note}}`, `{{setup}}`, `{{presets}}`, `{{applies}}` |
 | `tuning.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{applies}}`, `{{owner}}` |
 | `week.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{week}}`, `{{facts}}`, `{{state}}`, `{{owner}}`, `{{words}}`, `{{file}}` |
+| `workspace-event.md` | Used by the part it is named after: see that part's page in [the index](README.md). | `{{owner}}`, `{{count}}`, `{{events}}`, `{{taste}}` |
 
 ## Every part
 
@@ -783,6 +794,9 @@ An add-on part is one file in `src/parts/`. Leave one out by its name: `assistan
 | `web` | The web, as two tools. |
 | `webpush` | Notifications on the owner's phone and computer through the browser itself (Web Push), with no app store, no account at a notification service and no cost. |
 | `words` | The owner's side of words: seeing every sentence the assistant's own code says, and rewording one, from the dashboard or from chat. |
+| `workspace-chat` | The assistant's chat in Agent Workspace: its owner talks to it in a direct message there, the way they would with a person, and it answers as a Workspace agent. |
+| `workspace-knowledge` | What the assistant knows about its owner, kept in Agent Workspace's private knowledge scope (the "knowledge" module) instead of only in files on this machine. |
+| `workspace` | The assistant inside Agent Workspace, as a connected module: a small card on Home with what needs the owner, and its settings under Settings, Modules. |
 
 ## Every tool of its own
 
@@ -936,6 +950,7 @@ The system prompt and the state block are built from these, lowest order first. 
 | state | 160 | `calendar` |
 | state | 200 | `loops` |
 | state | 300 | `schedules` |
+| state | 350 | `workspace-knowledge` |
 | state | 400 | `waiting` |
 | state | 450 | `prepared` |
 | state | 460 | `life` |
@@ -967,7 +982,7 @@ Moments at which code of a part or an extension runs (`registerHook`). The numbe
 |---|---|---|
 | `start` | Once, when the assistant starts. | 5 |
 | `stop` | Once, when it stops. | 7 |
-| `tick` | Every few seconds. Anything on a timer lives here. | 14 |
+| `tick` | Every few seconds. Anything on a timer lives here. | 15 |
 | `turn:before` | Before a turn runs. May add to what the model is told. | 4 |
 | `turn:after` | After a turn, whether it worked or not. | 7 |
 | `message` | Every message stored in the conversation. | 0 |
@@ -977,8 +992,8 @@ Moments at which code of a part or an extension runs (`registerHook`). The numbe
 
 | What | The ones there are |
 |---|---|
-| Kinds of event that start a turn (`registerWake`) | `chat`, `routine`, `job`, `task`, `approved`, `answer`, `pitch`, `hook`, `meeting-prep`, `chief`, `crew-member`, `crew`, `handoff-accepted`, `life-followup`, `mission`, `prepared`, `self-change`, `source`, `tune` |
-| Kinds of channel (`registerChannelKind`) | `telegram`, `ntfy`, `webhook`, `discord`, `slack`, `desktop`, `webpush` |
+| Kinds of event that start a turn (`registerWake`) | `chat`, `routine`, `job`, `task`, `approved`, `answer`, `pitch`, `hook`, `meeting-prep`, `chief`, `crew-member`, `crew`, `handoff-accepted`, `life-followup`, `mission`, `prepared`, `self-change`, `source`, `tune`, `workspace-event` |
+| Kinds of channel (`registerChannelKind`) | `telegram`, `ntfy`, `webhook`, `discord`, `slack`, `desktop`, `webpush`, `workspace` |
 | Engines (`registerEngine`) | `pi` |
 
 ## Every service parts offer
@@ -1009,6 +1024,7 @@ Functions a part offers by name with `provide`, for other parts and extensions t
 | `undoChange` |
 | `withdrawPrepared` |
 | `words` |
+| `workspace.client` |
 
 ## Every route
 
@@ -1125,6 +1141,9 @@ DELETE /api/webpush/devices/:id
 POST   /api/webpush/test
 GET    /api/webpush/notices/:id
 POST   /api/webpush/notices/:id/act
+GET    /aw/manifest.json
+POST   /aw/install
+POST   /aw/panels/:id
 ```
 
 <!-- end of the generated part -->
