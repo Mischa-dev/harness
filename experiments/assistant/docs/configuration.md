@@ -527,11 +527,15 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 | `settings.web.userAgent` | text | `"personal-assistant/0.2 (web_fetch)"` | How web_fetch names itself to web servers. |
 | `settings.web.keepMinutes` | whole number, 0 to 1440 | `5` | How long a page that was read is kept, so the next part of a long page comes from memory instead of being fetched again. 0 fetches every part afresh. |
 | `settings.web.keepPages` | whole number, 1 to 200 | `8` | How many pages are kept that way at once, for all homes in this process together. The oldest goes first. |
+| `settings.workspaceKnowledge.enabled` | true or false | `true` | Read and write notes in Workspace. Needs the Workspace chat set up. |
+| `settings.workspaceKnowledge.refreshMinutes` | number, 1 to 1440 | `30` | How often the notes are read again when nothing says they changed. |
+| `settings.workspaceKnowledge.maxChars` | whole number, 500 to 40000 | `6000` | Most characters of notes shown at the start of a turn. |
 | `settings.workspace.enabled` | true or false | `false` | Answer the /aw/ routes. Off: they need the dashboard key like everything else. |
 | `settings.workspace.url` | text | `""` | The workspace's address, such as https://workspace.example.com. |
 | `settings.workspace.publicUrl` | text | `""` | Where the workspace reaches this assistant, such as https://assistant.example.com. |
 | `settings.workspace.owners` | list of text | `[]` | Workspace account ids that see the assistant in its panels. |
 | `settings.workspace.key` | text | `"assistant.personal"` | The module's key, publisher.module. |
+| `settings.workspace.space` | text | `not set` | The owner's personal space (its id), where its ideas are kept as opportunities. Without it, an idea is an inbox request. |
 | `settings.workspace.tokenEnv` | text | `"AGENT_WORKSPACE_TOKEN"` | The key holding the assistant's Workspace agent token, for its chat and its reports (default AGENT_WORKSPACE_TOKEN). |
 
 `settings.agents`: Coding agents the assistant can hand a coding task to, by name, and how they run. None is set up until you add one (docs/agents.md has ready examples).
@@ -581,5 +585,7 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 `settings.voice`: Turning voice notes into text. Off until a provider is chosen. docs/voice.md has a full example of each.
 
 `settings.web`: What web_fetch may reach, and its limits.
+
+`settings.workspaceKnowledge`: Notes about the owner kept in Agent Workspace's private knowledge scope. docs/workspace.md explains them.
 
 `settings.workspace`: The assistant as a module of an Agent Workspace: its views drawn there as panels. docs/workspace.md explains each setting.

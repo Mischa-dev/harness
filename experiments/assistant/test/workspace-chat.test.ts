@@ -181,3 +181,47 @@ test('a Workspace event of a listed type wakes it once, with ids and no text; ot
     await stop()
   }
 })
+
+test('with a personal space, an idea becomes a private opportunity, and the owner’s four-part feedback becomes its verdict', async () => {
+  const answers: Record<string, unknown> = { opportunity_record: { id: 'opp-1' } }
+  const w0 = world(() => 'ok', { config: { name: 'Nyx', settings: { workspace: { owners: [OWNER], space: 'space-me' } } } as Settings })
+  const fake = fakeWorkspace(answers)
+  const channel = workspaceChat('workspace', { progressSeconds: 0, wake: DEFAULT_WAKE, wakeSeconds: 0 }, () => fake.wire)
+  w0.assistant.addChannel(channel)
+  await channel.start!(w0.assistant)
+  try {
+    const id = Number(w0.assistant.store.run("INSERT INTO pitches(title, why, plan, effort, status, created) VALUES ('Try the mobile preview with your sister','It works now','Send her the link Saturday','','proposed',0)").lastInsertRowid)
+    await channel.card!({ type: 'pitch', id, title: 'Try the mobile preview with your sister', why: 'It works now', plan: 'Send her the link Saturday', effort: '', outside: false, created: 0 })
+    const record = fake.calls.find((c) => c.tool === 'opportunity_record')!
+    assert.equal(record.args.spaceId, 'space-me')
+    assert.equal(record.args.private, true)
+    assert.equal(record.args.forAccount, OWNER)
+    assert.equal(record.args.stage, 'suggested')
+    assert.ok(!fake.calls.some((c) => c.tool === 'request_create'), 'no inbox request as well')
+
+    answers.opportunity_get = { opportunity: { id: 'opp-1' }, feedback: [{ interest: 'yes', timing: 'too_early', execution: 'good', permission: 'tell_me', note: 'after the weekend', accountId: OWNER }] }
+    fake.event({ type: 'opportunity.responded', id: 'evt-r', data: { opportunityId: 'opp-1' } } as unknown as WorkspaceEvent)
+    await until(() => w0.assistant.store.get<{ status: string }>('SELECT status FROM pitches WHERE id=?', id)?.status !== 'proposed', 'the verdict')
+    const row = w0.assistant.store.get<{ status: string; note: string }>('SELECT status, note FROM pitches WHERE id=?', id)!
+    assert.equal(row.status, 'later')
+    assert.match(row.note, /after the weekend.*permission tell_me.*timing too_early/)
+  } finally {
+    await channel.stop!()
+  }
+})
+
+test('something the owner teaches it wakes a turn, even when its type is not on the wake list', async () => {
+  const w0 = world(() => 'Noted.', { config: { name: 'Nyx', settings: { workspace: { owners: [OWNER] } } } as Settings })
+  const fake = fakeWorkspace()
+  const channel = workspaceChat('workspace', { progressSeconds: 0, wake: [], wakeSeconds: 0 }, () => fake.wire)
+  w0.assistant.addChannel(channel)
+  await channel.start!(w0.assistant)
+  try {
+    fake.event({ type: 'opportunity.taught', id: 'evt-t', data: { opportunityId: 'opp-9', origin: 'taught' } } as unknown as WorkspaceEvent)
+    await until(() => w0.assistant.store.all("SELECT id FROM events WHERE kind='workspace-event'").length > 0, 'the wake')
+    await w0.assistant.settle()
+    assert.ok(w0.prompts().some((p) => p.includes('opportunity.taught') && p.includes('opportunityId=opp-9')))
+  } finally {
+    await channel.stop!()
+  }
+})

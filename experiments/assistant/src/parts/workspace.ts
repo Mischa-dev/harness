@@ -56,6 +56,8 @@ export type WorkspaceSettings = {
   owners: string[]
   /** The module's key in the workspace, publisher.module. */
   key: string
+  /** The owner's personal space, for opportunities. */
+  space?: string
   /** The environment variable holding the agent account's bearer token. */
   tokenEnv: string
 }
@@ -71,6 +73,7 @@ registerSettings('workspace', {
       publicUrl: Type.Optional(Type.String({ description: 'Where the workspace reaches this assistant, such as https://assistant.example.com.' })),
       owners: Type.Optional(Type.Array(Type.String({ maxLength: 80 }), { description: 'Workspace account ids that see the assistant in its panels.' })),
       key: Type.Optional(Type.String({ pattern: '^[a-z0-9-]+\\.[a-z0-9-]+$', description: "The module's key, publisher.module." })),
+      space: Type.Optional(Type.String({ maxLength: 80, description: "The owner's personal space (its id), where its ideas are kept as opportunities. Without it, an idea is an inbox request." })),
       tokenEnv: Type.Optional(Type.String({ pattern: '^[A-Z][A-Z0-9_]*$', description: "The key holding the assistant's Workspace agent token, for its chat and its reports (default AGENT_WORKSPACE_TOKEN)." })),
     },
     { additionalProperties: false },

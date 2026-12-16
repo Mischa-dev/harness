@@ -26,6 +26,13 @@
 //     drops. Those that pass are gathered for wakeSeconds and handed over as one wake, which
 //     the triage model may still decide needs no turn (prompts/workspace-event.md).
 //     Which events reach the assistant at all is the agent's subscription in Workspace.
+//   - An idea (a pitch) becomes a Workspace opportunity in settings.workspace.space (the owner's
+//     personal space), private to the owner, at stage "suggested". The owner's feedback on it
+//     (interest, timing, execution, permission) comes back as opportunity.responded and is
+//     turned into the assistant's own verdict. Something the owner teaches it ("I wish you had
+//     suggested this", opportunity.taught) and an opportunity whose wait is over
+//     (opportunity.due) each wake a turn. Without a space, an idea is a request like any card.
+//   - knowledge.changed (the owner corrected or forgot a note) reads the notes again.
 //   - A card (an approval, a question, an idea, a part's card) becomes a Workspace request
 //     in that conversation, with the card's choices as options. The answer comes back as a
 //     request.answered event and is handed to the assistant like a press on the dashboard.
@@ -40,6 +47,7 @@ import { provide, registerChannelKind, registerWake, settingsOf } from '../regis
 import type { MessageRow } from '../store.ts'
 import { Runner, type RequestContext, type WorkspaceEvent } from '../vendor/aw-runner/index.ts'
 import { workspaceClient, workspaceLink, type WorkspaceClient } from '../workspace/client.ts'
+import { refreshKnowledge } from './workspace-knowledge.ts'
 
 provide('workspace.client', workspaceClient)
 
@@ -275,7 +283,65 @@ export function workspaceChat(name: string, settings: ChatSettings, makeWire?: (
     return { title: card.title, detail: [card.text, card.detail].filter(Boolean).join('\n\n'), kind: 'question', text: false }
   }
 
+  const space = () => (assistant ? settingsOf<{ space?: string }>(assistant.config, 'workspace').space : undefined)
+  const OPP_KEY = `workspace-chat:${name}:opportunities`
+  const opportunities = (): { opportunity: string; pitch: number }[] => JSON.parse(assistant?.store.kv(OPP_KEY) ?? '[]')
+  const keepOpportunities = (list: { opportunity: string; pitch: number }[]) => assistant?.store.setKv(OPP_KEY, JSON.stringify(list.slice(-500)))
+
+  /** An idea as a Workspace opportunity, private to the owner. */
+  async function recordPitch(card: Extract<Card, { type: 'pitch' }>, spaceId: string) {
+    const result = (await wire!.call('opportunity_record', {
+      spaceId,
+      title: card.title.slice(0, 300),
+      why: card.why.slice(0, 2000),
+      detail: [card.plan && `Plan: ${card.plan}`, card.effort && `Effort: ${card.effort}`].filter(Boolean).join('\n\n').slice(0, 8000),
+      stage: 'suggested',
+      holder: 'me',
+      forAccount: owners()[0],
+      private: true,
+      data: { pitch: card.id, outside: card.outside },
+      clientRequestId: `assistant-pitch-${card.id}`,
+    })) as { id?: string; opportunity?: { id?: string } }
+    const id = result?.id ?? result?.opportunity?.id
+    if (id) keepOpportunities([...opportunities(), { opportunity: id, pitch: card.id }])
+  }
+
+  type Feedback = { interest?: string; timing?: string; execution?: string; permission?: string; note?: string; by?: string; accountId?: string }
+  /** The owner's four-part feedback, as the one verdict the assistant keeps. */
+  function verdictOf(f: Feedback): 'do' | 'later' | 'no' | 'less' | null {
+    if (f.interest === 'no') return f.permission === 'never' ? 'less' : 'no'
+    if (f.timing === 'too_early') return 'later'
+    if (f.interest === 'yes' || f.permission === 'just_do') return 'do'
+    if (f.interest === 'maybe') return 'later'
+    return null
+  }
+
+  async function onResponded(event: WorkspaceEvent) {
+    const opportunityId = (event.data as { opportunityId?: string } | undefined)?.opportunityId
+    const mapped = opportunityId && opportunities().find((o) => o.opportunity === opportunityId)
+    if (!mapped || !wire || !assistant) return
+    const got = (await wire.call('opportunity_get', { opportunityId })) as { feedback?: Feedback[]; opportunity?: { feedback?: Feedback[] } }
+    const all = got?.feedback ?? got?.opportunity?.feedback ?? []
+    const latest = [...all].reverse().find((f) => !f.accountId || owners().includes(f.accountId))
+    if (!latest) return
+    const verdict = verdictOf(latest)
+    const note = [latest.note, latest.execution && `execution ${latest.execution}`, latest.permission && `permission ${latest.permission}`, latest.timing && `timing ${latest.timing}`].filter(Boolean).join('; ')
+    if (verdict) {
+      const result = assistant.judge(mapped.pitch, verdict, note, name)
+      if (result.ok) keepOpportunities(opportunities().filter((o) => o !== mapped))
+    }
+  }
+
+  /** The owner taught it something, or a wait is over: one turn reads the opportunity and decides. */
+  async function onOpportunity(event: WorkspaceEvent) {
+    if (!assistant) return
+    const opportunityId = (event.data as { opportunityId?: string } | undefined)?.opportunityId
+    if (!opportunityId) return
+    gather(event)
+  }
+
   async function askCard(card: Card | PartCard) {
+    if (card.type === 'pitch' && space() && wire) return recordPitch(card, space()!)
     const conversation = home()
     if (!conversation || !wire) return
     const words = wordsOf(card)
@@ -329,7 +395,11 @@ export function workspaceChat(name: string, settings: ChatSettings, makeWire?: (
           signal,
           (ask) => onRequest(ask),
           (event) => {
-            if (event.type === 'request.answered') void onAnswered(event).catch((e) => log(e instanceof Error ? e.message : String(e)))
+            const failed = (e: unknown) => log(e instanceof Error ? e.message : String(e))
+            if (event.type === 'request.answered') void onAnswered(event).catch(failed)
+            else if (event.type === 'knowledge.changed') void refreshKnowledge(a)
+            else if (event.type === 'opportunity.responded') void onResponded(event).catch(failed)
+            else if (event.type === 'opportunity.taught' || event.type === 'opportunity.due') void onOpportunity(event).catch(failed)
             else if (!event.type.startsWith('reply.') && wakes(settings.wake, event.type)) gather(event)
           },
         )
