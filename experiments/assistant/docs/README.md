@@ -30,6 +30,7 @@ Every page, one line each, in the order that makes sense to read them. The [READ
 17. [secrets.md](secrets.md): passwords and tokens it uses by placeholder without ever seeing them.
 18. [self.md](self.md): changes it makes to its own prompts, presets, extensions and code, each with undo.
 19. [sandbox.md](sandbox.md): running shell commands inside an operating-system sandbox, for those who want one.
+   - [host.md](host.md): real work on its machine: programs kept running across restarts, a worktree per job, services, deploys with rollback, tunnels, the machine report, and undo for every change.
 
 ## What it notices and how it reaches you
 

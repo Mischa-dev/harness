@@ -124,7 +124,7 @@ That is a piece of `config.json` in your home. `node main.ts config set initiati
 
 **It prepares, and carries out.** When something comes in that you will have to deal with, it can get a draft or the right document ready and keep it under "Ready for you", quietly, until you say "do it". For the kinds you allow, it carries out what it is sure of at once and tells you after.
 
-**It has hands.** It can hand a programming job to a coding agent on your machine, drive a browser, send mail from your account, and use passwords and tokens by placeholder without ever seeing them ([docs/agents.md](docs/agents.md), [docs/browser.md](docs/browser.md), [docs/mail.md](docs/mail.md), [docs/secrets.md](docs/secrets.md)).
+**It has hands.** It can hand a programming job to a coding agent on your machine, drive a browser, send mail from your account, and use passwords and tokens by placeholder without ever seeing them ([docs/agents.md](docs/agents.md), [docs/browser.md](docs/browser.md), [docs/mail.md](docs/mail.md), [docs/secrets.md](docs/secrets.md)). On its own machine it keeps programs running across restarts, works in a worktree per job, installs services, deploys with automatic rollback and opens tunnels, and every change it makes there is written down with how to undo it ([docs/host.md](docs/host.md)).
 
 **Its words are yours to change.** How it behaves, what each routine is told and what each initiative level means are files in `prompts/`. Put a file of the same name in your home's `prompts/` folder and yours wins. The sentences its own code says (card titles, buttons, notices) can be reworded too, in the home's `words.json`.
 

@@ -377,6 +377,25 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 | `settings.handoff.stateDays` | whole number, 0 to 90 | `7` | How many days a handoff you passed on stays in what the assistant sees at the start of every turn, after it last changed. |
 | `settings.handoff.stateItems` | whole number, 0 to 40 | `8` | The most handoffs of each kind (passed on, accepted from others) the assistant sees at the start of every turn. |
 | `settings.handoff.listed` | whole number, 1 to 200 | `30` | How many handoffs of each kind "/handoffs" lists. |
+| `settings.host.folder` | text | `""` | Where clones, job worktrees and releases go. Empty: workspace/host in the home. |
+| `settings.host.manager` | "auto", "systemd", "launchd" or "supervisor" | `"auto"` | What keeps services running. auto: systemd or launchd when they answer, its own supervisor otherwise. |
+| `settings.host.launcher` | "auto", "detached" or "systemd-run" | `"auto"` | How long-running processes are started so they outlive the assistant. auto: systemd-run when the assistant runs as a systemd service. |
+| `settings.host.restartDelaySeconds` | whole number, 0 to 600 | `3` |  |
+| `settings.host.maxRestarts` | whole number, 0 to 100 | `5` | A process that ends this many times in ten minutes is given up on. |
+| `settings.host.keepLogKb` | whole number, 16 or more | `2048` |  |
+| `settings.host.keepReleases` | whole number, 1 to 100 | `5` |  |
+| `settings.host.buildMinutes` | whole number, 1 to 1440 | `20` |  |
+| `settings.host.keepChanges` | whole number, 10 to 100000 | `500` |  |
+| `settings.host.tunnel` | text | `"cloudflared"` | The tunnel kind expose uses when none is named. |
+| `settings.host.tunnels` | named entries, each a group of settings | `{ cloudflared, tailscale, ngrok, ssh }` | Kinds of tunnel, by name. {{port}} in args is the local port. |
+| `settings.host.tunnels.<name>.command` | text |  |  |
+| `settings.host.tunnels.<name>.args` | list of text |  |  |
+| `settings.host.tunnels.<name>.url` | text |  | A regular expression that finds the public address in what the tunnel prints. |
+| `settings.host.tunnels.<name>.about` | text |  |  |
+| `settings.host.report.everyMinutes` | whole number, 0 to 1440 | `5` | How often the machine report goes to Agent Workspace. 0: never on a timer. |
+| `settings.host.report.toWorkspace` | true or false | `true` | Send the machine report to Agent Workspace, when the assistant is connected to it. |
+| `settings.host.report.name` | text | `""` | The machine's name in the report. Empty: its host name. |
+| `settings.host.onFailure` | "fix", "tell" or "nothing" | `not set` | When a kept process or service gives up: fix (a worker looks at it and fixes it or tells you), tell (only a message), nothing. |
 | `settings.life.enabled` | true or false | `true` | Off: no life tools, nothing about it in the prompt, no learning and no follow-ups. What is kept stays on disk and on the dashboard. |
 | `settings.life.folder` | text | `"life"` | The folder under the state folder that holds the readable copy (people/, projects/, places/, preferences.md, facts.md, commitments.md). Your edits there are read back. |
 | `settings.life.budgetTokens` | whole number, 0 to 4000 | `350` | Most tokens (about four characters each) the life section may take at the start of a turn. 0: the section is left out. |
@@ -551,6 +570,8 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 `settings.exam`: The exam: caps for runs with a real model.
 
 `settings.handoff`: Passing a request to another person in the household, through their own assistant. Off until enabled. docs/household.md explains it.
+
+`settings.host`: Real work on this machine: long-running processes, repository workspaces, services, deploys, tunnels, and the journal of host changes (docs/host.md).
 
 `settings.life`: The life model: the people, projects, places, preferences and promises the assistant keeps track of for you, how it learns them, and how much of it each turn sees.
 

@@ -2,6 +2,18 @@
 
 Newest first. Each version is one round of work. Nothing here has run with a real model yet: see "Where it stands" in [README.md](README.md).
 
+## Unreleased
+
+**Real work on its machine** ([docs/host.md](docs/host.md))
+
+- **Kept processes** (`process` tool): dev servers, workers and watchers that outlive the turn and the assistant's own restarts. Each starts in a session of its own (or as a transient systemd unit when the assistant runs under systemd), logs to `state/host/logs/`, and is found again after a restart. `restart` is `no`, `on-failure` or `always`, with a doubling back-off and a give-up after `settings.host.maxRestarts` in ten minutes; then a worker turn reads the log and fixes it, or tells you (`settings.host.onFailure`).
+- **Repository workspaces** (`repo` tool): a clone once per repository, and a git worktree on a branch of its own for every job, fetched fresh, under `workspace/host/`.
+- **Services** (`service` tool): user units under systemd or launchd, or the assistant's own supervisor where there is neither. Environment values, secrets included, go to a file in `private/host/` and never into the unit.
+- **Deploys** (`deploy` tool): a release per deploy from a repository or folder, build steps, `current` switched, the service restarted, a health check, and an automatic rollback when the build or the check fails. `deploy rollback` goes back by hand.
+- **Tunnels** (`expose` tool): a public address for a local port, kept running. Kinds are settings (`cloudflared`, `tailscale`, `ngrok`, `ssh` ready).
+- **Undo for every host change**: each one is in `state/host/changes.json` with the steps that reverse it; `host undo <n>` (tool, `/host undo`, `assistant host undo`) carries them out. Changes made with the shell are noted with `host note`, and files copied aside first with `host backup`.
+- **The machine report**: `assistant host`, `/host`, `GET /api/host`, in the format `machine-report/1`. Sent to Agent Workspace every few minutes as the agent's Machine view when the assistant is connected there (`settings.host.report`). Every turn's state now says what runs on the machine and what needs a look.
+
 ## 0.7.0
 
 **Missions and crews**

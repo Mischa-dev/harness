@@ -131,6 +131,14 @@ export function readAction(text: string, paths: Paths): Action | undefined {
   if (name === 'unschedule') return said('schedule', 'Cancelled a reminder it had set')
   if (name === 'web_fetch') return said('web', `Read ${arg('url')}`)
   if (name === 'web_search') return said('web', `Searched the web for "${arg('query')}"`)
+  // The host part (src/parts/host.ts): one line per action that changes the machine; its own journal has the undo.
+  if (name === 'process' || name === 'service' || name === 'deploy' || name === 'expose' || name === 'repo' || name === 'host') {
+    const action = arg('action')
+    if (['list', 'logs', 'status', 'report', 'changes'].includes(action)) return undefined
+    const what = arg('name', 'url', 'folder', 'what', 'job', 'port')
+    const verbs: Record<string, string> = { process: 'a process', service: 'the service', deploy: 'the deploy', expose: 'a tunnel', repo: 'a repository', host: 'the machine' }
+    return said('command', `On this machine: ${action} ${verbs[name]}${what ? ` ${what}` : ''}`)
+  }
   if (SELF_TOOLS.has(name)) {
     const what = arg('title', 'name', 'key', 'path', 'action')
     return said('self', `Changed its own setup (${tool})${what ? `: ${what}` : ''}`)
