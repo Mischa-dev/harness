@@ -1,61 +1,64 @@
 # In Agent Workspace
 
-The assistant can live inside an [Agent Workspace](https://github.com/Mischa-dev/agent-workspace) as a **connected module**. Its views show up there as tabs of a space, a card on Home and a settings panel. Workspace draws them with its own pieces, in its own style, on the phone and the desktop alike. Nothing of the assistant is built into Workspace, and nothing in Workspace has to change when the assistant does: the assistant says what each view holds, Workspace draws it.
+The assistant lives in an [Agent Workspace](https://github.com/Mischa-dev/agent-workspace) the way a coworker does. You talk to it in a direct message. What it needs from you arrives as requests in your inbox. Its work shows up as ordinary Workspace things: tasks, runs, pages, comments. Nothing of the assistant is built into Workspace: it is a Workspace agent like any other, plus a small connected module for a Home card and its settings.
 
-`src/parts/workspace.ts` is the whole of it.
+| Where | What it is | Code |
+|---|---|---|
+| Its **direct message** | Your chat with it. While it works, a status line under its name says which tool it is using; long answers come as several messages. A second message while it works joins the running turn. **Stop** stops it. Things it says on its own (a routine, a finished mission, a reminder) land here too. | `src/parts/workspace-chat.ts` |
+| Your **inbox** | Its approvals, questions and ideas, as Workspace requests with a button per answer. Your answer goes straight back to it. | same |
+| **Events** | A task assigned to it, a failing check, a comment that mentions it: these wake it in the background, gathered for half a minute. | same, `prompts/workspace-event.md` |
+| A card on **Home** | How things stand, and the first three things that need you. | `src/parts/workspace.ts` |
+| **Settings, Modules**, its menu, **Assistant settings** | Initiative, power, presets, and the modes, tap one to switch it. | same |
 
-## What shows where
+Everything else (the inspector, the history of file changes, presets, words, rules, onboarding) stays on the assistant's own dashboard, which keeps working without Workspace.
 
-| In Workspace | What it is |
-|---|---|
-| A tab **Now** in a space | What it did since you last looked, what needs you (approvals, questions, ideas, cards of parts) with a button for each answer, what runs right now with **Stop**, and today's spending. |
-| A tab **Chat** | The last messages and a box to write in. Its reply shows a few seconds later. |
-| A tab **Work** | Events with **Cancel**, open loops (tap one to mark it done), routines with **Run**, and what waits. |
-| A tab **Ready** | Prepared drafts, editable in place, with **Do it**, **I did it** and **Not useful**. |
-| A tab **Usage** | Spending against the limits, cost by day and lane, today by lane. |
-| A tab **Memory** | What it keeps in mind about you. Read only here. |
-| A card on **Home** | How things stand, and the first three things that need you. |
-| **Settings, Modules**, its menu, **Assistant settings** | Initiative, power, presets, and the modes, tap one to switch it. |
+## One agent per person
 
-Everything else (the inspector, the history of file changes, presets, words, rules, onboarding) stays on the assistant's own dashboard.
+Each person gets their own assistant: their own home folder, their own Workspace agent account, their own direct message. A household runs one assistant per person (see `assistant household`), never one shared between them. `settings.workspace.owners` holds that person's account id, and only they can talk to it or see its card.
 
-The tabs refresh by themselves: every few seconds while something runs, and every half a minute or more when nothing does. Workspace has no live stream for a module, so a reply in Chat arrives on the next refresh, not word by word.
+## Setting up the chat
 
-## Setting it up
-
-1. **Give the assistant an https address the workspace can reach.** The assistant listens on this machine only. A tunnel or a reverse proxy in front of it is the usual way (the same as for [hooks](hooks.md)). Only the `/aw/` paths need to be reachable from outside, and they let nothing else through.
-2. **Turn it on** in `config.json`:
+1. **Make it an agent.** In Workspace, open **Agents, Add an agent**, pick **Custom runner**, and give it a handle. You get a token once. The URL can be left as anything: the assistant reads Workspace's event stream itself, so it needs no public address for chat.
+2. **Store the token** in its keys, never in the settings: `assistant keys set AGENT_WORKSPACE_TOKEN`.
+3. **Turn the chat on** in `config.json`:
 
    ```json
    {
      "settings": {
-       "workspace": {
-         "enabled": true,
-         "url": "https://workspace.example.com",
-         "publicUrl": "https://assistant.example.com",
-         "owners": []
-       }
+       "workspace": { "url": "https://workspace.example.com", "owners": [] }
+     },
+     "channels": {
+       "workspace": { "kind": "workspace" }
      }
    }
    ```
 
-   `url` is your workspace's address. `publicUrl` is where the workspace reaches the assistant.
-3. **Connect it in the workspace.** As an admin, open **Settings, Modules, Connect a module**, and give it `https://assistant.example.com/aw/manifest.json`. It asks for no permissions. Workspace sends the assistant a one-time code. The assistant trades it at `url`, and only there, for the secret Workspace signs its requests with.
-4. **Open your personal space.** Its sidebar now has the tabs. The first time, each one says your account id and asks you to add it to `owners`. Add it, save, and the tabs show the assistant.
+4. **Write to it.** The first message is turned away with a sentence that names your account id. Put it in `owners`, save, and write again.
 
-## Who sees it
+Settings of the channel, all optional:
 
-Workspace shows a module's tabs to anyone who may read the space, and tells the assistant who is looking. The assistant answers only the accounts in `owners`; everyone else sees one line saying how to be added, and nothing of the assistant. Keep the tabs in your personal space, or hide them for others with a layout.
+| Setting | Default | What it does |
+|---|---|---|
+| `conversation` | the last direct message you wrote from | Where things it says on its own go. |
+| `progressSeconds` | 5 | How often the status line may change. |
+| `wake` | assigned and delegated tasks, task and page comments, mentions, failed checks, merged pull requests, finished runs, raised requests, reminders and schedules | Event types that wake it. `pull_request.*` takes a whole family, `*` takes all. |
+| `wakeSeconds` | 30 | How long events are gathered into one wake. |
+
+Which events reach it at all is the agent's subscription in Workspace (the Agents page, or `events/subscribe`). Events carry ids only, never text, so the `wake` filter costs nothing: an event it drops starts no model call. Events that pass go to a background turn with `prompts/workspace-event.md`, and the triage model may still decide they need nothing.
+
+## Setting up the Home card and settings panel
+
+1. **Give the assistant an https address the workspace can reach**, with a tunnel or a reverse proxy (the same as for [hooks](hooks.md)). Only the `/aw/` paths need to be reachable, and they let nothing else through.
+2. Add `"enabled": true` and `"publicUrl": "https://assistant.example.com"` to `settings.workspace`.
+3. As an admin, open **Settings, Modules, Connect a module**, and give it `https://assistant.example.com/aw/manifest.json`. Workspace sends a one-time code; the assistant trades it at `url`, and only there, for the secret Workspace signs its requests with.
 
 ## How it is kept safe
 
-- A panel request is accepted only when it carries the workspace's signature (Standard Webhooks: `webhook-id`, `webhook-timestamp`, `webhook-signature`), made within five minutes. Anything else needs the dashboard key, as every other route does.
-- The install code is only traded at the workspace in `url`. A code that says to trade it elsewhere is refused, so another server can't make itself the assistant's workspace.
-- The signing secret is kept in `private/workspace-module.json` (mode 600). It is never drawn in a panel and never said in an answer. The account secret the workspace also hands over is not kept: these panels only answer, they never call the workspace.
-- A button does exactly what the same button on the dashboard does, through the same route.
+- Only the accounts in `owners` can talk to it, answer its requests or see its card. Anyone else's message is released with one sentence, and starts no turn.
+- The token is read from the environment, never from the settings or the store, and never said in a message.
+- A panel request is accepted only with the workspace's signature (Standard Webhooks), made within five minutes. The install code is traded only at the workspace in `url`, so another server can't make itself the assistant's workspace. The signing secret is kept in `private/workspace-module.json` (mode 600).
+- An answer to one of its requests does exactly what the same button on the dashboard does.
 
-## Changing it
+## Other parts that talk to Workspace
 
-- What a view shows: its function under "the panels" in `src/parts/workspace.ts`.
-- A new view: add a builder to `PANELS`. The manifest lists it at once; press **Check for changes** on the module in the workspace's settings to pick it up.
-- The blocks a panel may use are Workspace's `aw-panel/1`: text, fields, list, table, buttons, form, status, chart and section. Workspace checks every answer and refuses one that breaks its rules.
+Use `workspaceClient(config)` from `src/workspace/client.ts` (also offered as `use('workspace.client')`): one connection to Workspace's tool server, with the same address and token. It is built on Workspace's own runner SDK, vendored unchanged in `src/vendor/aw-runner`.

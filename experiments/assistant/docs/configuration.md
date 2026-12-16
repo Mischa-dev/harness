@@ -532,6 +532,7 @@ Settings of add-on parts and extensions, by the part's name. Each part checks it
 | `settings.workspace.publicUrl` | text | `""` | Where the workspace reaches this assistant, such as https://assistant.example.com. |
 | `settings.workspace.owners` | list of text | `[]` | Workspace account ids that see the assistant in its panels. |
 | `settings.workspace.key` | text | `"assistant.personal"` | The module's key, publisher.module. |
+| `settings.workspace.tokenEnv` | text | `"AGENT_WORKSPACE_TOKEN"` | The key holding the assistant's Workspace agent token, for its chat and its reports (default AGENT_WORKSPACE_TOKEN). |
 
 `settings.agents`: Coding agents the assistant can hand a coding task to, by name, and how they run. None is set up until you add one (docs/agents.md has ready examples).
 

@@ -110,9 +110,9 @@ test('an install code is traded only at the workspace in the settings', async ()
 
 test('a panel needs the workspace signature, made within five minutes', async () => {
   const { panel, w } = await installed()
-  assert.equal((await panel('now', {}, `whsec_${randomBytes(32).toString('base64')}`)).status, 401)
-  assert.equal((await panel('now', {}, SECRET, Math.floor(w.clock.now() / 1000) - 600)).status, 401)
-  const good = await panel('now')
+  assert.equal((await panel('brief', {}, `whsec_${randomBytes(32).toString('base64')}`)).status, 401)
+  assert.equal((await panel('brief', {}, SECRET, Math.floor(w.clock.now() / 1000) - 600)).status, 401)
+  const good = await panel('brief')
   assert.equal(good.status, 200)
   assert.ok(good.data.panel.blocks.length > 0)
 })
@@ -120,7 +120,7 @@ test('a panel needs the workspace signature, made within five minutes', async ()
 test('someone not listed sees one line on how to be added, and nothing of the assistant', async () => {
   const { panel, w } = await installed()
   w.assistant.store.run("INSERT INTO questions(lane, question, options, created) VALUES('chat', 'Secret dinner plans?', '[]', ?)", w.clock.now())
-  const { data } = await panel('now', { viewer: { account: 'someone-else' } })
+  const { data } = await panel('brief', { viewer: { account: 'someone-else' } })
   const text = JSON.stringify(data)
   assert.ok(!text.includes('Secret dinner plans'))
   assert.match(text, /settings\.workspace\.owners/)
@@ -129,9 +129,9 @@ test('someone not listed sees one line on how to be added, and nothing of the as
 test('a press answers the card as the dashboard would', async () => {
   const { panel, w } = await installed()
   const id = Number(w.assistant.store.run("INSERT INTO questions(lane, question, options, created) VALUES('chat', 'Which evening?', '[\"Thursday\",\"Friday\"]', ?)", w.clock.now()).lastInsertRowid)
-  const first = await panel('now')
+  const first = await panel('brief')
   assert.match(JSON.stringify(first.data), /Which evening\?/)
-  const after = await panel('now', { action: { id: `question:${id}:1`, values: { option: 'Friday' } } })
+  const after = await panel('brief', { action: { id: `question:${id}:1`, values: { option: 'Friday' } } })
   assert.equal(w.assistant.store.get<{ answer: string }>('SELECT answer FROM questions WHERE id=?', id)?.answer, 'Friday')
   assert.ok(!JSON.stringify(after.data).includes('Which evening?'))
 })
@@ -174,14 +174,6 @@ test('every panel is a well-formed aw-panel/1 answer under 64 KB', async () => {
     if (refresh !== undefined) assert.ok(refresh >= 5 && refresh <= 3600, id)
     wellFormed(data.panel.blocks, id)
   }
-})
-
-test('a message sent from the chat panel goes in like one from the dashboard', async () => {
-  const { panel, w } = await installed()
-  const empty = await panel('chat', { action: { id: 'send', values: { message: '  ' } } })
-  assert.ok(empty.data.errors?.message)
-  await panel('chat', { action: { id: 'send', values: { message: 'Book the table for Friday.' } } })
-  assert.ok(w.assistant.store.recentMessages(10).some((m: { text: string }) => m.text === 'Book the table for Friday.'))
 })
 
 test('no answer ever says the signing secret', () => {

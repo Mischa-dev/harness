@@ -6,8 +6,12 @@ Newest first. Each version is one round of work. Nothing here has run with a rea
 
 **In Agent Workspace**
 
-- The assistant can be installed in an Agent Workspace as a connected module (`src/parts/workspace.ts`, [docs/workspace.md](docs/workspace.md)). Its views show there as tabs of a space (Now, Chat, Work, Ready, Usage, Memory), a card on Home and a settings panel, drawn by Workspace in its own blocks. Buttons answer cards, run routines, stop and cancel work, edit and carry out drafts, and switch modes, through the same routes as the dashboard.
-- A second door in `src/server.ts`, for `/aw/` only: the manifest is public, the install code is traded only at the workspace in `settings.workspace.url`, and a panel request needs the workspace's signature from within five minutes. Only the accounts in `settings.workspace.owners` see the assistant.
+- **Chat in Agent Workspace**: the assistant is a Workspace agent you talk to in a direct message (channel kind `workspace`, `src/parts/workspace-chat.ts`). A turn's tool calls show as its status line, its messages come back on the request that started it, a second message joins the running turn, and Stop stops it. Things it says on its own go to your direct message. It reads Workspace's event stream, so chat needs no public address. Only `settings.workspace.owners` may talk to it.
+- Approvals, questions, ideas and part cards become Workspace requests in your inbox; the answer is handed back like a press on the dashboard.
+- Workspace events wake it in the background: a free filter by event type (`channels.<name>.wake`), gathered for `wakeSeconds`, then one triaged turn with `prompts/workspace-event.md`.
+- As a connected module it now shows only a card on Home and a settings panel (`src/parts/workspace.ts`); the manifest is public, the install code is traded only at `settings.workspace.url`, and a panel request needs the workspace's signature from within five minutes.
+- `src/workspace/client.ts`: one shared client for Workspace's tool server, for any part. Workspace's runner SDK is vendored in `src/vendor/aw-runner`.
+- New setting `settings.workspace.tokenEnv` (default `AGENT_WORKSPACE_TOKEN`).
 
 ## 0.7.0
 
