@@ -3,12 +3,15 @@
 // It listens on this machine only unless the settings say otherwise.
 //
 // Who is let in: every route needs the owner's key (the dashboard key as a cookie or a bearer
-// token, or a deployment's control key for /agentos/). There is exactly one exception, written
-// out in handle() below: POST /hook/<name> may also come in on that hook's own token or
-// signature, which opens that one route and nothing else. The check of a hook's token is the
-// hooks part's (src/parts/hooks.ts hands it over with useHookDoor). Without that part, a hook
-// needs the key like everything else. To change who may pass, change allowed() and that one
-// branch; do not add a second exception somewhere else.
+// token, or a deployment's control key for /agentos/). There are exactly two exceptions, both
+// written out in handle() below, each with its own door that a part hands over:
+//   - POST /hook/<name> may also come in on that hook's own token or signature, which opens that
+//     one route and nothing else (src/parts/hooks.ts, useHookDoor).
+//   - /aw/<path> may also come in from the Agent Workspace this assistant is installed in as a
+//     connected module, signed with the secret that workspace gave it (src/parts/workspace.ts,
+//     useModuleDoor). It opens the /aw/ routes and nothing else.
+// Without the part, its paths need the key like everything else. To change who may pass, change
+// allowed() and those two branches; do not add another exception somewhere else.
 //
 // Bodies: a route reads its body with ctx.body(maxBytes) (a JSON object) or readRaw(req, maxBytes)
 // (the exact bytes). A body over the limit is answered with 413 and is not kept in memory.
@@ -59,6 +62,19 @@ let hookDoor: HookDoor | undefined
 /** The hooks part hands over its check here. There is one, for the one path above; this is not a way to open other routes. */
 export function useHookDoor(door: HookDoor) {
   hookDoor = door
+}
+
+// --- the door for the Agent Workspace module ---------------------------------------------------------
+
+/** The paths the workspace module answers. Its door decides who may reach them; no other path gets to it. */
+const MODULE_PATH = /^\/aw\/([\w./-]{1,80})$/
+
+/** Decides whether a request may reach /aw/<sub>. True lets it in to that route only. */
+export type ModuleDoor = (assistant: Assistant, method: string, sub: string, req: IncomingMessage, pass: HookPass) => boolean | Promise<boolean>
+let moduleDoor: ModuleDoor | undefined
+/** The workspace part hands over its check here. One door, for the /aw/ paths; not a way to open other routes. */
+export function useModuleDoor(door: ModuleDoor) {
+  moduleDoor = door
 }
 
 // --- reading a body ---------------------------------------------------------------------------------
@@ -215,6 +231,7 @@ export async function startServer(assistant: Assistant, options: { host?: string
     res.setHeader('referrer-policy', 'no-referrer')
 
     const hookName = method === 'POST' ? HOOK_PATH.exec(path)?.[1] : undefined
+    const moduleSub = MODULE_PATH.exec(path)?.[1]
 
     // On loopback, a page on another site can still aim a browser at this port under its own name: refuse those.
     // That danger is a browser handing over what it holds for this address (the cookie). A hook's own token is
@@ -222,7 +239,9 @@ export async function startServer(assistant: Assistant, options: { host?: string
     // a tunnel or a reverse proxy in front of a loopback bind is the usual way a webhook gets here, and it
     // arrives with the public name. The owner's key under another name stays refused, also on a hook path.
     const foreign = (host === '127.0.0.1' || host === 'localhost' || host === '::1') && !/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(req.headers.host ?? '')
-    if (foreign && hookName === undefined) throw refuse(403, 'Wrong host.')
+    // The workspace module's paths come in the same way, from a server through a tunnel or a proxy, and are
+    // judged by their signature below.
+    if (foreign && hookName === undefined && moduleSub === undefined) throw refuse(403, 'Wrong host.')
 
     // Opening the link with the key sets the cookie, then drops the key from the address bar.
     if (method === 'GET' && path === '/' && url.searchParams.has('key')) {
@@ -237,6 +256,11 @@ export async function startServer(assistant: Assistant, options: { host?: string
       // never the address, so a token in a query string opens nothing. What it lets in reaches
       // POST /hook/<name> and no other route, because no other path gets to this branch.
       const letIn = hookDoor ? await hookDoor(assistant, hookName, req, { owner, read: (maxBytes) => readRaw(req, maxBytes) }) : owner
+      if (!letIn) throw foreign ? refuse(403, 'Wrong host.') : refuse(401, KEY_NEEDED)
+    } else if (moduleSub !== undefined) {
+      // The second exception: what the workspace this assistant is installed in sends, checked by the
+      // workspace part's door. What it lets in reaches the /aw/ routes and no other.
+      const letIn = moduleDoor ? await moduleDoor(assistant, method, moduleSub, req, { owner, read: (maxBytes) => readRaw(req, maxBytes) }) : owner
       if (!letIn) throw foreign ? refuse(403, 'Wrong host.') : refuse(401, KEY_NEEDED)
     } else if (!owner) throw refuse(401, KEY_NEEDED)
 
@@ -264,7 +288,7 @@ export async function startServer(assistant: Assistant, options: { host?: string
     if (!found) throw refuse(404, 'Not found.')
     // Whatever the owner does through any route (a card of a part, prepared work, a handoff) counts as the owner being
     // here, so routines do not pause for absence while they are using it. Reading does not: an open dashboard reads all day.
-    if (method !== 'GET' && method !== 'HEAD' && hookName === undefined && !path.startsWith('/agentos/')) assistant.ownerPresent()
+    if (method !== 'GET' && method !== 'HEAD' && hookName === undefined && moduleSub === undefined && !path.startsWith('/agentos/')) assistant.ownerPresent()
     // No route takes more than this, so a sender that says so up front is refused before anything is read or done.
     if (Number(req.headers['content-length']) > LARGEST_BODY) throw refuse(413, 'Too large.')
     const result = await found.route.handler({ assistant, req, res, url, params: found.params, body: (maxBytes) => readBody(req, maxBytes) })

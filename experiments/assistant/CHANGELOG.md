@@ -2,6 +2,13 @@
 
 Newest first. Each version is one round of work. Nothing here has run with a real model yet: see "Where it stands" in [README.md](README.md).
 
+## Unreleased
+
+**In Agent Workspace**
+
+- The assistant can be installed in an Agent Workspace as a connected module (`src/parts/workspace.ts`, [docs/workspace.md](docs/workspace.md)). Its views show there as tabs of a space (Now, Chat, Work, Ready, Usage, Memory), a card on Home and a settings panel, drawn by Workspace in its own blocks. Buttons answer cards, run routines, stop and cancel work, edit and carry out drafts, and switch modes, through the same routes as the dashboard.
+- A second door in `src/server.ts`, for `/aw/` only: the manifest is public, the install code is traded only at the workspace in `settings.workspace.url`, and a panel request needs the workspace's signature from within five minutes. Only the accounts in `settings.workspace.owners` see the assistant.
+
 ## 0.7.0
 
 **Missions and crews**

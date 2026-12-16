@@ -658,6 +658,11 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.web.userAgent` | How web_fetch names itself to web servers. |
 | `settings.web.keepMinutes` | How long a page that was read is kept, so the next part of a long page comes from memory instead of being fetched again. 0 fetches every part afresh. |
 | `settings.web.keepPages` | How many pages are kept that way at once, for all homes in this process together. The oldest goes first. |
+| `settings.workspace.enabled` | Answer the /aw/ routes. Off: they need the dashboard key like everything else. |
+| `settings.workspace.url` | The workspace's address, such as https://workspace.example.com. |
+| `settings.workspace.publicUrl` | Where the workspace reaches this assistant, such as https://assistant.example.com. |
+| `settings.workspace.owners` | Workspace account ids that see the assistant in its panels. |
+| `settings.workspace.key` | The module's key, publisher.module. |
 
 ## Every built-in preset
 
@@ -783,6 +788,7 @@ An add-on part is one file in `src/parts/`. Leave one out by its name: `assistan
 | `web` | The web, as two tools. |
 | `webpush` | Notifications on the owner's phone and computer through the browser itself (Web Push), with no app store, no account at a notification service and no cost. |
 | `words` | The owner's side of words: seeing every sentence the assistant's own code says, and rewording one, from the dashboard or from chat. |
+| `workspace` | The assistant inside Agent Workspace, as a connected module. |
 
 ## Every tool of its own
 
@@ -1125,6 +1131,9 @@ DELETE /api/webpush/devices/:id
 POST   /api/webpush/test
 GET    /api/webpush/notices/:id
 POST   /api/webpush/notices/:id/act
+GET    /aw/manifest.json
+POST   /aw/install
+POST   /aw/panels/:id
 ```
 
 <!-- end of the generated part -->
