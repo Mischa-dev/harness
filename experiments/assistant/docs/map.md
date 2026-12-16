@@ -508,6 +508,25 @@ By its path, as `assistant config get`, `config set` and `config doc` name it. `
 | `settings.handoff.stateDays` | How many days a handoff you passed on stays in what the assistant sees at the start of every turn, after it last changed. |
 | `settings.handoff.stateItems` | The most handoffs of each kind (passed on, accepted from others) the assistant sees at the start of every turn. |
 | `settings.handoff.listed` | How many handoffs of each kind "/handoffs" lists. |
+| `settings.host.folder` | Where clones, job worktrees and releases go. Empty: workspace/host in the home. |
+| `settings.host.manager` | What keeps services running. auto: systemd or launchd when they answer, its own supervisor otherwise. |
+| `settings.host.launcher` | How long-running processes are started so they outlive the assistant. auto: systemd-run when the assistant runs as a systemd service. |
+| `settings.host.restartDelaySeconds` |  |
+| `settings.host.maxRestarts` | A process that ends this many times in ten minutes is given up on. |
+| `settings.host.keepLogKb` |  |
+| `settings.host.keepReleases` |  |
+| `settings.host.buildMinutes` |  |
+| `settings.host.keepChanges` |  |
+| `settings.host.tunnel` | The tunnel kind expose uses when none is named. |
+| `settings.host.tunnels` | Kinds of tunnel, by name. {{port}} in args is the local port. |
+| `settings.host.tunnels.<name>.command` |  |
+| `settings.host.tunnels.<name>.args` |  |
+| `settings.host.tunnels.<name>.url` | A regular expression that finds the public address in what the tunnel prints. |
+| `settings.host.tunnels.<name>.about` |  |
+| `settings.host.report.everyMinutes` | How often the machine report goes to Agent Workspace. 0: never on a timer. |
+| `settings.host.report.toWorkspace` | Send the machine report to Agent Workspace, when the assistant is connected to it. |
+| `settings.host.report.name` | The machine's name in the report. Empty: its host name. |
+| `settings.host.onFailure` | When a kept process or service gives up: fix (a worker looks at it and fixes it or tells you), tell (only a message), nothing. |
 | `settings.life.enabled` | Off: no life tools, nothing about it in the prompt, no learning and no follow-ups. What is kept stays on disk and on the dashboard. |
 | `settings.life.folder` | The folder under the state folder that holds the readable copy (people/, projects/, places/, preferences.md, facts.md, commitments.md). Your edits there are read back. |
 | `settings.life.budgetTokens` | Most tokens (about four characters each) the life section may take at the start of a turn. 0: the section is left out. |
@@ -761,6 +780,7 @@ An add-on part is one file in `src/parts/`. Leave one out by its name: `assistan
 | `handoff` | Handoffs between the people of a household. |
 | `home-assistant` | Home Assistant: the assistant reads the states of the owner's home (lights, sensors, thermostats, locks, media players) and calls its services (turn on, set the temperature, lock), through Home Assistant's REST API. |
 | `hooks` | Hooks: how a service outside (a code host, a build server, a doorbell) tells the assistant that something happened, with POST /hook/<name>. |
+| `host` | Real work on the machine the assistant runs on: the "host" part. |
 | `life` | The life model: the people, projects, places, preferences, recurring facts and promises in the owner's life, kept by the assistant and used in every turn. |
 | `mail-send` | Sending mail as the owner: the model's tool send_mail, the settings under settings.mail, and GET /api/mail/sent, the record of what went out. |
 | `memory` | Recall: search over everything the assistant has written down. |
@@ -804,6 +824,12 @@ These are the tools the assistant itself gives the model, beside the engine's sh
 | `plan_today` | Set today's plan: the ranked list of what matters most for the owner today, most important first, each with why. |
 | `plan_done` | Tick items of today's plan off as done, by their number in the list (1 is the first). |
 | `crew_run` | Put a crew of workers on a big step at once. |
+| `process` | Keep a program running on this machine beyond this turn and beyond your own restarts: a dev server, a worker, a watcher, a long build. |
+| `repo` | Repository workspaces on this machine. |
+| `service` | Services on this machine: programs kept running whether or not you are, started with the machine and again when they fail, under systemd or launchd where there is one and under your own supervisor otherwise. |
+| `deploy` | Deploy something to this machine and keep it running: from a repository added with repo (at a branch, tag or commit) or a folder. |
+| `expose` | Give a port on this machine a public address on the internet through a tunnel, or close one. |
+| `host` | This machine and what you have changed on it. |
 | `life_note` | Record what you learn about the owner's life, so it is there in later turns: a person, a project, a place, a preference or a recurring fact, or a promise. |
 | `life_forget` | Remove something from the life model: a whole person, project, place, preference or fact (kind and name), some of its lines (add field, and value to pick lines that contain it), or a promise (kind "commitment" and its id). |
 | `life_find` | Look up people, projects, places, preferences, facts and promises in the owner's life model by name or by any words in them. |
@@ -849,6 +875,7 @@ Typed as a message, from any channel. They are answered by code, with no model c
 | `/help` | List the commands. |
 | `/history [how many]` | Show the latest changes to the memory files, the prompts and the settings: when, why, and which files. |
 | `/hooks [test <name> <json>]` | Show the hooks and how each is doing, or try an event against one without waking anything. |
+| `/host [changes\|undo <n>\|send]` | What runs on this machine and what I changed on it. "changes" lists the changes with their undo; "undo 12" reverses one; "send" sends the report to Agent Workspace now. |
 | `/inbox [forget <sender or topic>]` | What it learnt about which mail gets a drafted reply, and a way to take one back. |
 | `/initiative [1-4]` | Show or set how much it does unasked. |
 | `/loops [close <number> [how it ended]]` | Show open loops, or close one. |
@@ -920,6 +947,7 @@ Typed as a message, from any channel. They are answered by code, with no model c
 | `assistant setup` | Set up a new assistant, or go through the setup again: the same questions as Welcome on the dashboard |
 | `assistant words` | See and reword the sentences the assistant itself says: cards, buttons, notices |
 | `assistant exam` | Put the assistant through its scenarios and see whether a change helped or hurt |
+| `assistant host` | What runs on this machine, what the assistant changed on it, and undo |
 | `assistant ready` | What the assistant prepared for you: drafts and found documents, ready to use |
 | `assistant sandbox` | Check whether shell commands can run inside a sandbox here |
 | `assistant sources` | List the sources, or try one check and print what it finds (nothing is saved) |
@@ -942,6 +970,7 @@ The system prompt and the state block are built from these, lowest order first. 
 | state | 460 | `tuning` |
 | state | 500 | `tasks` |
 | state | 520 | `missions` |
+| state | 640 | `host` |
 | state | 750 | `household` |
 | state | 800 | `handoff` |
 | state | 900 | `conversation` |
@@ -965,9 +994,9 @@ Moments at which code of a part or an extension runs (`registerHook`). The numbe
 
 | Hook | When | Registered |
 |---|---|---|
-| `start` | Once, when the assistant starts. | 5 |
+| `start` | Once, when the assistant starts. | 6 |
 | `stop` | Once, when it stops. | 7 |
-| `tick` | Every few seconds. Anything on a timer lives here. | 14 |
+| `tick` | Every few seconds. Anything on a timer lives here. | 15 |
 | `turn:before` | Before a turn runs. May add to what the model is told. | 4 |
 | `turn:after` | After a turn, whether it worked or not. | 7 |
 | `message` | Every message stored in the conversation. | 0 |
@@ -1079,6 +1108,10 @@ GET    /api/exam/results/:id
 GET    /api/handoffs
 POST   /api/handoffs/:id/done
 POST   /api/handoffs/:id/note
+GET    /api/host
+GET    /api/host/logs/:name
+POST   /api/host/undo/:id
+POST   /api/host/report/send
 GET    /api/life
 GET    /api/life/:kind/:id
 POST   /api/life/:kind
