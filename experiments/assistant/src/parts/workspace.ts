@@ -285,9 +285,38 @@ const clip = (v: unknown, n = 200) => {
   const t = text(v).replace(/\s+/g, ' ').trim()
   return t.length > n ? `${t.slice(0, n - 1)}…` : t
 }
-const long = (v: unknown, n = 4000) => {
-  const t = text(v).trim()
-  return t.length > n ? `${t.slice(0, n - 1)}…` : t
+/**
+ * Markdown as plain paragraphs. A panel's text is plain (only some Workspace versions draw bold and links), and a line
+ * break inside one block is not kept, so each paragraph becomes a block of its own.
+ */
+export function plain(v: unknown): string[] {
+  const lines = text(v)
+    .replace(/```[\w-]*\n?/g, '')
+    .split('\n')
+    .map((line) => {
+      const row = /^\s*\|(.*)\|\s*$/.exec(line)
+      if (row) return /^[\s|:-]+$/.test(row[1]!) ? '' : row[1]!.split('|').map((c) => c.trim()).filter(Boolean).join(' · ')
+      return line.replace(/^\s*#{1,6}\s+/, '').replace(/^\s*[-*]\s+/, '• ')
+    })
+    .map((line) => line.replace(/\*\*(.+?)\*\*/g, '$1').replace(/__(.+?)__/g, '$1').replace(/`([^`]+)`/g, '$1').replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '$1 ($2)'))
+  const paragraphs: string[] = []
+  let current: string[] = []
+  for (const line of lines) {
+    // A list item or a table row stands on its own; a blank line ends a paragraph.
+    if (!line.trim() || line.startsWith('• ') || line.includes(' · ')) {
+      if (current.length) paragraphs.push(current.join(' '))
+      current = []
+      if (line.trim()) paragraphs.push(line.trim())
+    } else current.push(line.trim())
+  }
+  if (current.length) paragraphs.push(current.join(' '))
+  return paragraphs.filter(Boolean).map((p) => (p.length > 4000 ? `${p.slice(0, 3999)}…` : p))
+}
+/** Paragraphs as text blocks, at most `most` of them. */
+const prose = (v: unknown, style?: string, most = 40): Block[] => {
+  const all = plain(v)
+  const shown = all.slice(0, most).map((p) => ({ type: 'text', text: p, ...(style ? { style } : {}) }))
+  return all.length > most ? [...shown, { type: 'text', text: `… and ${all.length - most} more paragraphs.`, style: 'muted' }] : shown
 }
 const iso = (ms: unknown) => (typeof ms === 'number' && ms > 0 ? new Date(ms).toISOString() : undefined)
 const callout = (line: string, tone?: string): Block => ({ type: 'text', text: clip(line, 4000), style: 'callout', ...(tone ? { tone } : {}) })
@@ -331,8 +360,8 @@ async function cardBlocks(view: View, limit = 20): Promise<Block[]> {
     if (card.type === 'approval') {
       blocks.push(
         section(`Needs your yes: ${clip(card.summary, 150)}`, [
-          { type: 'text', text: long(`${text(card.reason)}${outside}`) || 'A rule holds this call back.' },
-          ...(text(card.detail) ? [{ type: 'text', text: long('```\n' + text(card.detail) + '\n```'), style: 'body' }] : []),
+          ...prose(`${text(card.reason) || 'A rule holds this call back.'}${outside}`),
+          ...prose(card.detail, 'muted', 20),
           {
             type: 'buttons',
             items: [
@@ -360,7 +389,7 @@ async function cardBlocks(view: View, limit = 20): Promise<Block[]> {
     } else if (card.type === 'pitch') {
       blocks.push(
         section(`Idea: ${clip(card.title, 150)}`, [
-          { type: 'text', text: long(`${text(card.why)}${outside}`) },
+          ...prose(`${text(card.why)}${outside}`),
           { type: 'fields', items: [{ label: 'Plan', value: clip(card.plan) }, { label: 'Effort', value: clip(card.effort) || '-' }] },
           {
             type: 'buttons',
@@ -377,8 +406,8 @@ async function cardBlocks(view: View, limit = 20): Promise<Block[]> {
       const actions = (Array.isArray(card.actions) ? card.actions : []) as { id?: unknown; label?: unknown; primary?: unknown }[]
       blocks.push(
         section(clip(card.title, 200), [
-          ...(text(card.text) ? [{ type: 'text', text: long(card.text) }] : []),
-          ...(text(card.detail) ? [{ type: 'text', text: long('```\n' + text(card.detail) + '\n```') }] : []),
+          ...prose(card.text),
+          ...prose(card.detail, 'muted', 20),
           ...(actions.length
             ? [{ type: 'buttons', items: actions.slice(0, 10).map((a) => ({ label: clip(a.label, 60) || clip(a.id, 60), action: { id: `card:${idOf(card.part)}:${idOf(card.id)}:${idOf(a.id)}` }, style: a.primary ? 'primary' : 'secondary' })) }]
             : []),
@@ -479,11 +508,11 @@ async function chat(view: View): Promise<Answer> {
   const s = await snapshot(assistant)
   const name = clip(s.name) || 'Assistant'
   const busy = ((s.working ?? []) as { lane?: string }[]).some((w) => w.lane === 'chat')
-  const blocks: Block[] = messages.slice(-20).map((m) =>
-    m.role === 'user'
-      ? { type: 'text', text: long(`**You:** ${m.text}`), style: 'muted' }
-      : { type: 'text', text: long(`**${name}:** ${m.text}`) },
+  let blocks: Block[] = messages.slice(-20).map((m) =>
+    section(m.role === 'user' ? 'You' : name, prose(m.text, m.role === 'user' ? 'muted' : undefined, 30)),
   )
+  // A panel is 64 KB at most: the oldest messages give way.
+  while (blocks.length > 1 && JSON.stringify(blocks).length > 56 * 1024) blocks = blocks.slice(1)
   if (!blocks.length) blocks.push(muted('No messages yet.'))
   if (busy) blocks.push({ type: 'status', state: 'working', label: `${name} is writing` })
   blocks.push({
@@ -586,8 +615,8 @@ async function ready(view: View): Promise<Answer> {
   if (!items.length) return { panel: { blocks: [muted('Nothing is ready for you.')], refresh: { afterSeconds: 60 } } }
   const blocks: Block[] = items.slice(0, 15).map((i) =>
     section(clip(i.title), [
-      { type: 'text', text: long(text(i.why)) },
-      ...(text(i.about) ? [muted(text(i.about))] : []),
+      ...prose(i.why),
+      ...prose(i.about, 'muted', 5),
       {
         type: 'form',
         id: `draft-${idOf(i.id)}`,
@@ -664,7 +693,7 @@ async function memory(view: View): Promise<Answer> {
   if (!files.length) return { panel: { blocks: [muted('It keeps nothing in mind yet.')] } }
   return {
     panel: {
-      blocks: files.slice(0, 20).map((f) => section(f.name, [{ type: 'text', text: long(f.text) || '(empty)' }, muted(`${f.text.length}${f.limit ? ` of ${f.limit}` : ''} characters`)])),
+      blocks: files.slice(0, 20).map((f) => section(f.name, [...(plain(f.text).length ? prose(f.text, undefined, 60) : [muted('(empty)')]), muted(`${f.text.length}${f.limit ? ` of ${f.limit}` : ''} characters`)])),
       refresh: { afterSeconds: 300 },
     },
   }
