@@ -8,6 +8,8 @@ members = [
     "crates/codemode",
     "crates/assistant",
     "editions/dated",
+    "examples/ask",
+    "lab",
 ]
 
 [workspace.package]

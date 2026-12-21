@@ -22,6 +22,15 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
 
+fn peak_rss_kb() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .unwrap_or_default()
+        .lines()
+        .find(|l| l.starts_with("VmHWM"))
+        .and_then(|l| l.split_whitespace().nth(1).and_then(|v| v.parse().ok()))
+        .unwrap_or(0)
+}
+
 type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Json>>>>;
 
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
@@ -129,7 +138,7 @@ async fn main() {
     let script = req["script"].as_str().unwrap_or("");
     let opts = RunOptions { limits, mode: Mode::Function, typescript: false, cancel: Some(cancel), ..RunOptions::default() };
     let r = engine.run(script, &tools, opts).await;
-    let stats = json!({"engine_start_ms": engine_ms, "wall_ms": r.stats.wall.as_secs_f64()*1000.0, "guest_ms": r.stats.guest.as_secs_f64()*1000.0, "host_calls": r.stats.host_calls, "memory_bytes": r.stats.memory_bytes});
+    let stats = json!({"engine_start_ms": engine_ms, "wall_ms": r.stats.wall.as_secs_f64()*1000.0, "guest_ms": r.stats.guest.as_secs_f64()*1000.0, "host_calls": r.stats.host_calls, "memory_bytes": r.stats.memory_bytes, "peak_rss_kb": peak_rss_kb()});
     let done = match r.outcome {
         Outcome::Completed(v) => json!({"type":"done","ok":true,"value":v.to_json(),"stats":stats}),
         Outcome::Failed(e) => json!({"type":"done","ok":false,"error":{"kind":format!("{:?}", e.kind),"name":e.name,"message":e.message.chars().take(300).collect::<String>()},"stats":stats}),

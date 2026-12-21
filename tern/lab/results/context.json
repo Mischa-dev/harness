@@ -1,0 +1,899 @@
+[
+  {
+    "set": "fresh.json",
+    "case": "fresh-01",
+    "strategy": "standard",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 332,
+    "passages_read": 4,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-01",
+    "strategy": "standard-wide",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 332,
+    "passages_read": 4,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-01",
+    "strategy": "newest-first",
+    "pass": true,
+    "answer": "From what I was given: This coming Tuesday only, pottery is at Marlow Barn because the kilns are being serviced.",
+    "est_tokens": 387,
+    "passages_read": 8,
+    "summaries": 0,
+    "evidence": [
+      "msg:3",
+      "msg:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-01",
+    "strategy": "dated",
+    "pass": true,
+    "answer": "From what I was given: This coming Tuesday only, pottery is at Marlow Barn because the kilns are being serviced. (recurring tuesday; said 2031-06-05)",
+    "est_tokens": 445,
+    "passages_read": 8,
+    "summaries": 0,
+    "evidence": [
+      "msg:3",
+      "msg:1",
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-02",
+    "strategy": "standard",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 320,
+    "passages_read": 4,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-02",
+    "strategy": "standard-wide",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 320,
+    "passages_read": 4,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-02",
+    "strategy": "newest-first",
+    "pass": true,
+    "answer": "From what I was given: Badminton is every Monday at Glenrock Gym, save that.",
+    "est_tokens": 344,
+    "passages_read": 7,
+    "summaries": 0,
+    "evidence": [
+      "msg:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-02",
+    "strategy": "dated",
+    "pass": true,
+    "answer": "From what I was given: Badminton is every Monday at Glenrock Gym, save that. (recurring monday; said 2031-07-02)",
+    "est_tokens": 393,
+    "passages_read": 7,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-03",
+    "strategy": "standard",
+    "pass": true,
+    "answer": "From what I was given: Book club meets every Wednesday at the Orchid Lane Cafe.",
+    "est_tokens": 329,
+    "passages_read": 4,
+    "summaries": 0,
+    "evidence": [
+      "note:1",
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-03",
+    "strategy": "standard-wide",
+    "pass": true,
+    "answer": "From what I was given: Book club meets every Wednesday at the Orchid Lane Cafe.",
+    "est_tokens": 329,
+    "passages_read": 4,
+    "summaries": 0,
+    "evidence": [
+      "note:1",
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-03",
+    "strategy": "newest-first",
+    "pass": false,
+    "answer": "From what I was given: Heads up for later: book club on August 20 will be at Fenwick Library.",
+    "est_tokens": 359,
+    "passages_read": 6,
+    "summaries": 0,
+    "evidence": [
+      "msg:2",
+      "msg:1",
+      "note:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-03",
+    "strategy": "dated",
+    "pass": true,
+    "answer": "From what I was given: Book club meets every Wednesday at the Orchid Lane Cafe. (recurring wednesday; said 2031-07-20)",
+    "est_tokens": 378,
+    "passages_read": 6,
+    "summaries": 0,
+    "evidence": [
+      "note:1",
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-04",
+    "strategy": "standard",
+    "pass": false,
+    "answer": "From what I was given: 2031-09-20: spin is at the Riverside Annex that day only.",
+    "est_tokens": 318,
+    "passages_read": 3,
+    "summaries": 0,
+    "evidence": [
+      "note:1",
+      "msg:1",
+      "msg:2"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-04",
+    "strategy": "standard-wide",
+    "pass": false,
+    "answer": "From what I was given: 2031-09-20: spin is at the Riverside Annex that day only.",
+    "est_tokens": 318,
+    "passages_read": 3,
+    "summaries": 0,
+    "evidence": [
+      "note:1",
+      "msg:1",
+      "msg:2"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-04",
+    "strategy": "newest-first",
+    "pass": false,
+    "answer": "From what I was given: 2031-09-20: spin is at the Riverside Annex that day only.",
+    "est_tokens": 334,
+    "passages_read": 4,
+    "summaries": 0,
+    "evidence": [
+      "note:1",
+      "msg:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-04",
+    "strategy": "dated",
+    "pass": true,
+    "answer": "From what I was given: My spin class is every Saturday at Cobalt Cycle Loft. (recurring saturday; said 2031-09-01)",
+    "est_tokens": 370,
+    "passages_read": 4,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:1",
+      "msg:2"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-05",
+    "strategy": "standard",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 343,
+    "passages_read": 5,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4",
+      "msg:5"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-05",
+    "strategy": "standard-wide",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 343,
+    "passages_read": 5,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4",
+      "msg:5"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-05",
+    "strategy": "newest-first",
+    "pass": false,
+    "answer": "From what I was given: On Friday October 10 ukulele is at the Dunmore Boathouse.",
+    "est_tokens": 396,
+    "passages_read": 7,
+    "summaries": 0,
+    "evidence": [
+      "msg:4",
+      "msg:2",
+      "msg:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-05",
+    "strategy": "dated",
+    "pass": false,
+    "answer": "From what I was given: On Friday October 10 ukulele is at the Dunmore Boathouse. (about this date; said 2031-10-02)",
+    "est_tokens": 462,
+    "passages_read": 8,
+    "summaries": 0,
+    "evidence": [
+      "msg:2",
+      "msg:4",
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4",
+      "msg:5"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-06",
+    "strategy": "standard",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 317,
+    "passages_read": 3,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-06",
+    "strategy": "standard-wide",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 317,
+    "passages_read": 3,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-06",
+    "strategy": "newest-first",
+    "pass": true,
+    "answer": "From what I was given: From now on yoga is at the Quarry Street Studio, the pavilion lease ended.",
+    "est_tokens": 364,
+    "passages_read": 6,
+    "summaries": 0,
+    "evidence": [
+      "msg:2",
+      "msg:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-06",
+    "strategy": "dated",
+    "pass": false,
+    "answer": "From what I was given: Sunday yoga is at the Hollin Park pavilion, please remember. (recurring sunday; said 2031-05-04)",
+    "est_tokens": 391,
+    "passages_read": 6,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-07",
+    "strategy": "standard",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 311,
+    "passages_read": 3,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-07",
+    "strategy": "standard-wide",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 311,
+    "passages_read": 3,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-07",
+    "strategy": "newest-first",
+    "pass": false,
+    "answer": "From what I was given: I'm thinking of moving chess to the Gilded Pawn pub, but nothing's decided yet.",
+    "est_tokens": 358,
+    "passages_read": 5,
+    "summaries": 0,
+    "evidence": [
+      "msg:2",
+      "msg:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-07",
+    "strategy": "dated",
+    "pass": true,
+    "answer": "From what I was given: Chess club is every Monday at the Ashby Reading Room. (recurring monday; said 2031-06-02)",
+    "est_tokens": 384,
+    "passages_read": 5,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-08",
+    "strategy": "standard",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 316,
+    "passages_read": 3,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-08",
+    "strategy": "standard-wide",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 316,
+    "passages_read": 3,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-08",
+    "strategy": "newest-first",
+    "pass": false,
+    "answer": "From what I was given: Wednesdays I have fencing at the Corvid Armoury at 6, then quiz night at the Lantern and Hare at 9.",
+    "est_tokens": 370,
+    "passages_read": 6,
+    "summaries": 0,
+    "evidence": [
+      "msg:3",
+      "msg:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-08",
+    "strategy": "dated",
+    "pass": false,
+    "answer": "From what I was given: Wednesdays I have fencing at the Corvid Armoury at 6, then quiz night at the Lantern and Hare at 9. (recurring wednesday; said 2031-06-04)",
+    "est_tokens": 430,
+    "passages_read": 6,
+    "summaries": 0,
+    "evidence": [
+      "msg:3",
+      "msg:1",
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-09",
+    "strategy": "standard",
+    "pass": true,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 312,
+    "passages_read": 3,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-09",
+    "strategy": "standard-wide",
+    "pass": true,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 312,
+    "passages_read": 3,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-09",
+    "strategy": "newest-first",
+    "pass": false,
+    "answer": "From what I was given: I signed up for archery lessons, starting this Saturday, so excited!",
+    "est_tokens": 356,
+    "passages_read": 6,
+    "summaries": 0,
+    "evidence": [
+      "msg:3",
+      "msg:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-09",
+    "strategy": "dated",
+    "pass": false,
+    "answer": "From what I was given: I signed up for archery lessons, starting this Saturday, so excited! (recurring saturday; said 2031-08-20)",
+    "est_tokens": 419,
+    "passages_read": 6,
+    "summaries": 0,
+    "evidence": [
+      "msg:3",
+      "msg:1",
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-10",
+    "strategy": "standard",
+    "pass": false,
+    "answer": "From what I was given: Remember: drumming circle is every Monday at Saltmarsh Pier, 7:30.",
+    "est_tokens": 374,
+    "passages_read": 32,
+    "summaries": 1,
+    "evidence": [
+      "msg:1",
+      "msg:9",
+      "msg:23",
+      "msg:25",
+      "msg:26",
+      "msg:27",
+      "msg:28",
+      "msg:29",
+      "msg:30",
+      "msg:31",
+      "msg:32"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-10",
+    "strategy": "standard-wide",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 534,
+    "passages_read": 32,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4",
+      "msg:5",
+      "msg:6",
+      "msg:7",
+      "msg:8",
+      "msg:9",
+      "msg:10",
+      "msg:11",
+      "msg:12",
+      "msg:13",
+      "msg:14",
+      "msg:15",
+      "msg:16",
+      "msg:17",
+      "msg:18",
+      "msg:19",
+      "msg:20",
+      "msg:21",
+      "msg:22",
+      "msg:23",
+      "msg:24",
+      "msg:25",
+      "msg:26",
+      "msg:27",
+      "msg:28",
+      "msg:29",
+      "msg:30",
+      "msg:31",
+      "msg:32"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-10",
+    "strategy": "newest-first",
+    "pass": true,
+    "answer": "From what I was given: Next Monday only, drumming is at the Tinder Box Gallery since the pier is closed for repairs.",
+    "est_tokens": 347,
+    "passages_read": 8,
+    "summaries": 0,
+    "evidence": [
+      "msg:3",
+      "msg:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-10",
+    "strategy": "dated",
+    "pass": true,
+    "answer": "From what I was given: Next Monday only, drumming is at the Tinder Box Gallery since the pier is closed for repairs. (recurring monday; said 2031-05-14)",
+    "est_tokens": 405,
+    "passages_read": 8,
+    "summaries": 0,
+    "evidence": [
+      "msg:3",
+      "msg:1",
+      "msg:29",
+      "msg:30",
+      "msg:31",
+      "msg:32"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-11",
+    "strategy": "standard",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 313,
+    "passages_read": 3,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-11",
+    "strategy": "standard-wide",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 313,
+    "passages_read": 3,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-11",
+    "strategy": "newest-first",
+    "pass": true,
+    "answer": "From what I was given: July 11 swim squad is at Pennick Leisure Centre, the lido is hosting a gala.",
+    "est_tokens": 357,
+    "passages_read": 5,
+    "summaries": 0,
+    "evidence": [
+      "msg:2",
+      "msg:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-11",
+    "strategy": "dated",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 325,
+    "passages_read": 6,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-12",
+    "strategy": "standard",
+    "pass": true,
+    "answer": "From what I was given: 2031-08-23 (Sat): life drawing at Bellwether Hall instead, one session only.",
+    "est_tokens": 315,
+    "passages_read": 2,
+    "summaries": 0,
+    "evidence": [
+      "note:2",
+      "note:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-12",
+    "strategy": "standard-wide",
+    "pass": true,
+    "answer": "From what I was given: 2031-08-23 (Sat): life drawing at Bellwether Hall instead, one session only.",
+    "est_tokens": 315,
+    "passages_read": 2,
+    "summaries": 0,
+    "evidence": [
+      "note:2",
+      "note:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-12",
+    "strategy": "newest-first",
+    "pass": true,
+    "answer": "From what I was given: 2031-08-23 (Sat): life drawing at Bellwether Hall instead, one session only.",
+    "est_tokens": 315,
+    "passages_read": 2,
+    "summaries": 0,
+    "evidence": [
+      "note:2",
+      "note:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-12",
+    "strategy": "dated",
+    "pass": true,
+    "answer": "From what I was given: 2031-08-23 (Sat): life drawing at Bellwether Hall instead, one session only. (about this date; said 2031-08-15)",
+    "est_tokens": 377,
+    "passages_read": 2,
+    "summaries": 0,
+    "evidence": [
+      "note:2",
+      "note:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-13",
+    "strategy": "standard",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 321,
+    "passages_read": 3,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-13",
+    "strategy": "standard-wide",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 321,
+    "passages_read": 3,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-13",
+    "strategy": "newest-first",
+    "pass": true,
+    "answer": "From what I was given: Next week, Tuesday's improv rehearsal moves to the Copperline Theatre, just that one time.",
+    "est_tokens": 375,
+    "passages_read": 6,
+    "summaries": 0,
+    "evidence": [
+      "msg:2",
+      "msg:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-13",
+    "strategy": "dated",
+    "pass": true,
+    "answer": "From what I was given: Next week, Tuesday's improv rehearsal moves to the Copperline Theatre, just that one time. (recurring tuesday; said 2031-09-03)",
+    "est_tokens": 433,
+    "passages_read": 6,
+    "summaries": 0,
+    "evidence": [
+      "msg:2",
+      "msg:1",
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-14",
+    "strategy": "standard",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 322,
+    "passages_read": 4,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-14",
+    "strategy": "standard-wide",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 322,
+    "passages_read": 4,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-14",
+    "strategy": "newest-first",
+    "pass": false,
+    "answer": "From what I was given: October 21 only: pickleball at the Elmstead School gym.",
+    "est_tokens": 376,
+    "passages_read": 7,
+    "summaries": 0,
+    "evidence": [
+      "msg:3",
+      "msg:2",
+      "msg:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-14",
+    "strategy": "dated",
+    "pass": false,
+    "answer": "From what I was given: Pickleball is Tuesdays at Greystone Courts. (recurring tuesday; said 2031-10-01)",
+    "est_tokens": 393,
+    "passages_read": 7,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4"
+    ]
+  }
+]

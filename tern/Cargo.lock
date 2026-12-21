@@ -3080,6 +3080,15 @@ name = "tern-approval"
 version = "0.1.0"
 
 [[package]]
+name = "tern-ask"
+version = "0.1.0"
+dependencies = [
+ "tern-genai",
+ "tern-model",
+ "tokio",
+]
+
+[[package]]
 name = "tern-codemode"
 version = "0.1.0"
 dependencies = [
@@ -3107,6 +3116,21 @@ dependencies = [
  "genai",
  "serde_json",
  "tern-model",
+ "tokio",
+]
+
+[[package]]
+name = "tern-lab"
+version = "0.1.0"
+dependencies = [
+ "jiff 0.2.46",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tern",
+ "tern-dated",
+ "tern-model",
+ "tern-turn",
  "tokio",
 ]
 
