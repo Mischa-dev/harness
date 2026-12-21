@@ -13,6 +13,7 @@ pub mod outbox;
 pub mod packs;
 pub mod setup;
 pub mod skills;
+pub mod sources;
 pub mod store;
 #[cfg(feature = "telegram")]
 pub mod telegram;
@@ -254,6 +255,10 @@ impl Assistant {
     pub fn rebuild_tools(&mut self) {
         let mut tb = self.extra_tools.clone();
         builtin_tools(self, &mut tb);
+        if !self.cfg.sources.calendar.is_empty() {
+            let p = std::path::PathBuf::from(&self.cfg.sources.calendar);
+            sources::install(if p.is_absolute() { p } else { self.home.join(p) }, &mut tb);
+        }
         if self.cfg.features.code_mode {
             codemode::install(self, &mut tb);
         }

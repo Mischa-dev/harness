@@ -13,6 +13,15 @@ pub struct Config {
     pub features: Features,
     pub telegram: TelegramCfg,
     pub mcp: Vec<McpServerCfg>,
+    pub sources: Sources,
+}
+
+/// Local data sources (read-only tools). Empty means not installed.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sources {
+    /// A calendar file (JSON; see fixtures/calendar-week.json).
+    pub calendar: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -46,7 +55,7 @@ pub struct AssistantCfg {
     pub missed_reminders: String,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Features {
     pub reminders: bool,
@@ -55,6 +64,8 @@ pub struct Features {
     pub skills: Vec<String>,
     /// Allow sending to recipients other than the owner (always asks first).
     pub messaging: bool,
+    /// Operations a Code Mode script may call. A separate grant from direct calls.
+    pub code_ops: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -86,6 +97,18 @@ impl Default for ModelCfg {
     }
 }
 
+impl Default for Features {
+    fn default() -> Self {
+        Features {
+            reminders: true,
+            code_mode: false,
+            skills: vec![],
+            messaging: false,
+            code_ops: ["calendar_list", "rehearsals_list", "calendar_conflicts", "note_search", "reminder_list"].map(String::from).to_vec(),
+        }
+    }
+}
+
 impl Default for AssistantCfg {
     fn default() -> Self {
         AssistantCfg {
@@ -106,9 +129,10 @@ impl Default for Config {
         Config {
             model: ModelCfg::default(),
             assistant: AssistantCfg::default(),
-            features: Features { reminders: true, ..Default::default() },
+            features: Features::default(),
             telegram: TelegramCfg { token_env: "TELEGRAM_BOT_TOKEN".into(), ..Default::default() },
             mcp: vec![],
+            sources: Sources::default(),
         }
     }
 }
