@@ -191,9 +191,19 @@ fn backup_and_restore() {
     run(home, &["restore", copy.to_str().unwrap()]);
     assert!(run(home, &["notes"]).contains("I like tea"));
     assert!(run(home, &["reminders"]).contains("paused"));
+    // Whatever is wrong with the file, the data here stays as it was.
     std::fs::write(home.join("junk"), "not a database").unwrap();
-    assert!(!nib(home).args(["restore", home.join("junk").to_str().unwrap()]).output().unwrap().status.success());
-    assert!(run(home, &["notes"]).contains("I like tea"));
+    rusqlite::Connection::open(home.join("other")).unwrap().execute("CREATE TABLE songs (x)", []).unwrap();
+    std::fs::copy(&copy, home.join("newer")).unwrap();
+    rusqlite::Connection::open(home.join("newer")).unwrap().pragma_update(None, "user_version", 99).unwrap();
+    for bad in ["junk", "other", "newer", "missing"] {
+        let out = nib(home).args(["restore", home.join(bad).to_str().unwrap()]).output().unwrap();
+        assert!(!out.status.success() && text(&out).contains("Nothing was changed"), "{bad}: {}", text(&out));
+        assert!(run(home, &["notes"]).contains("I like tea"));
+    }
+    let left =
+        std::fs::read_dir(home).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains("restoring"));
+    assert_eq!(left.count(), 0);
 }
 
 /// The files are the owner's alone.

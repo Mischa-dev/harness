@@ -16,6 +16,8 @@ use crate::{
 /// Later than this and a delivery says it is late.
 const LATE: i64 = 5 * 60;
 const MAX_TRIES: i64 = 5;
+/// Long enough for something prepared, such as a brief.
+pub const MAX_TEXT: usize = 8_000;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Reminder {
@@ -101,8 +103,8 @@ pub enum Change {
 impl Store {
     pub fn add_reminder(&self, r: &NewReminder<'_>) -> Result<Reminder> {
         let text = r.text.trim();
-        if text.is_empty() || text.len() > 1_000 {
-            return say("a reminder needs between 1 and 1000 characters");
+        if text.is_empty() || text.len() > MAX_TEXT {
+            return say(format!("a reminder needs between 1 and {MAX_TEXT} characters"));
         }
         if r.due < self.now() - 60 {
             return say(format!("{} has already passed", when::friendly(r.due, self.now(), &self.zone)));

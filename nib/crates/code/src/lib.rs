@@ -6,7 +6,7 @@
 //! host    {"run":{"script":"...","tools":["name"],"input":...,"now_ms":N,"limits":{...}}}
 //! worker  {"call":{"id":1,"tool":"name","arguments":{}}}
 //! host    {"reply":{"id":1,"ok":...}} or {"reply":{"id":1,"error":{"code":"...","message":"..."}}}
-//! worker  {"done":{"result":...,"error":null,"logs":[],"truncated":false,"calls":1,"stats":{...}}}
+//! worker  {"done":{"result":...,"error":null,"logs":[],"truncated":false,"calls":1,"unfinished":0,"stats":{...}}}
 //! ```
 //!
 //! `ready` does not wait for `run`, so the host can start a worker early. `{"stop":{}}` or end of input stops the
@@ -155,12 +155,10 @@ fn execute(engine: &Engine, host: &Arc<Host>, run: Run) -> anyhow::Result<Done> 
     if truncated {
         logs.pop(); // The library's own note about it.
     }
+    let mut unfinished = 0;
     let outcome = match ran.outcome {
         Outcome::Completed(value) => {
-            let unfinished = u64::from(ran.stats.host_calls) - host.finished.load(Ordering::Relaxed);
-            if unfinished > 0 {
-                logs.push(format!("{unfinished} tool calls were not awaited, so they may not have run"));
-            }
+            unfinished = u64::from(ran.stats.host_calls) - host.finished.load(Ordering::Relaxed);
             unwrap_result(value, limits.result_bytes)
         }
         Outcome::Failed(error) => Err(host.explain(&error)),
@@ -176,6 +174,7 @@ fn execute(engine: &Engine, host: &Arc<Host>, run: Run) -> anyhow::Result<Done> 
         logs,
         truncated,
         calls: host.calls.load(Ordering::Relaxed),
+        unfinished,
         stats: Stats {
             wall_us: micros(ran.stats.wall),
             cpu_us: micros(ran.stats.guest),

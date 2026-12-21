@@ -212,7 +212,7 @@ fn a_reply_is_data() {
 fn calls_left_unawaited_are_reported() {
     let done = Worker::start("t(); return 'sent'", &["t"], json!({})).done();
     assert_eq!((&done["result"], &done["calls"]), (&json!("sent"), &json!(0)));
-    assert!(done["logs"][0].as_str().unwrap().contains("1 tool calls were not awaited"), "{done}");
+    assert_eq!(done["unfinished"], 1, "{done}");
 }
 
 #[test]

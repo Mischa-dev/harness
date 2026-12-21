@@ -88,6 +88,8 @@ pub struct Done {
     /// Some logs were dropped.
     pub truncated: bool,
     pub calls: u64,
+    /// Calls the program did not wait for. They may not have run.
+    pub unfinished: u64,
     pub stats: Stats,
 }
 

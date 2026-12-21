@@ -79,6 +79,8 @@ pub struct CodeResult {
     pub error: Option<(String, String)>,
     pub logs: Vec<String>,
     pub truncated: bool,
+    /// Calls that had no answer when the program ended.
+    pub unfinished: u64,
     pub stats: Value,
     pub start_ms: u64,
     pub total_ms: u64,
@@ -143,7 +145,7 @@ where
     // starts when the program does, because a first start compiles the engine.
     let deadline = tokio::time::sleep(Duration::from_secs(START_SECONDS));
     tokio::pin!(deadline);
-    let (mut made, mut line) = (0u64, Vec::new());
+    let (mut made, mut answered, mut line) = (0u64, 0u64, Vec::new());
     let ended = loop {
         tokio::select! {
             biased;
@@ -151,6 +153,7 @@ where
             () = &mut deadline => break Some(("timeout", "the helper did not finish in time".to_string())),
             Some(done) = pending.join_next(), if !pending.is_empty() => {
                 let Ok((id, result)) = done else { continue };
+                answered += 1;
                 let reply = match result {
                     Ok(output) => {
                         // An incomplete read is an error to the program, so
@@ -195,6 +198,8 @@ where
                     out.result = done["result"].clone();
                     out.logs = done["logs"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(str::to_string)).collect();
                     out.truncated = done["truncated"].as_bool().unwrap_or(false);
+                    // The host's own count, or the helper's if that is higher.
+                    out.unfinished = done["unfinished"].as_u64().unwrap_or(0).max(made - answered);
                     out.stats = done["stats"].clone();
                     let error = &done["error"];
                     break error.is_object().then(|| ("", String::new())).map(|_| {
@@ -378,11 +383,20 @@ async fn execute(desk: &Arc<Desk>, script: &str) -> ToolResult {
         let also = if listed.is_empty() { String::new() } else { format!(" Failed calls: {}", listed.join("; ")) };
         return Err(ToolError::Failed(format!("the program ended early ({kind}): {message}.{also}")));
     }
-    let data = json!({ "result": done.result, "calls": calls, "failed_calls": trouble.len(), "ms": done.total_ms });
+    let data = json!({
+        "result": done.result, "calls": calls, "failed_calls": trouble.len(),
+        "unanswered_calls": done.unfinished, "ms": done.total_ms,
+    });
     let mut view = done.result.to_string();
+    if done.unfinished > 0 {
+        view = format!(
+            "The program ended without waiting for {} of its calls, so this may be incomplete. Result: {view}",
+            done.unfinished
+        );
+    }
     if !trouble.is_empty() {
         view = format!("{} of {calls} calls failed ({}). Result: {view}", trouble.len(), listed.join("; "));
     }
     let out = Output::data(data).view(view);
-    Ok(if trouble.is_empty() { out } else { out.partial() })
+    Ok(if trouble.is_empty() && done.unfinished == 0 { out } else { out.partial() })
 }

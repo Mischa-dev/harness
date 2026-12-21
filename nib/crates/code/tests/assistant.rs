@@ -146,6 +146,16 @@ async fn a_program_cannot_widen_its_own_permission() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_call_nobody_waited_for_is_admitted() {
+    let world = World::new();
+    for code in ["broken().catch(() => {}); return 0;", "slow().catch(() => {}); return 0;"] {
+        let (outcome, told) = world.program(code).await;
+        assert_eq!(states(&outcome).last(), Some(&("run_code", "partial")), "{code}");
+        assert!(told.contains("may be incomplete") || told.contains("failed"), "{told}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_incomplete_read_cannot_pass_as_complete() {
     let world = World::new();
     let runs = world

@@ -6,7 +6,13 @@
 use std::{path::Path, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use nib::{Assistant, Chat, Part, Quiet, config::replace, outbox::Destinations, reminders::NewReminder, when};
+use nib::{
+    Assistant, Chat, Part, Quiet,
+    config::replace,
+    outbox::Destinations,
+    reminders::{MAX_TEXT, NewReminder},
+    when,
+};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
@@ -93,9 +99,18 @@ async fn write(assistant: &Assistant, b: &Brief, stop: CancellationToken) -> Res
         }
         Err(e) => (format!("I could not write this: {e}"), format!("failed: {e}")),
     };
+    let mut text = format!("{}\n\n{text}", b.ask);
+    if text.len() > MAX_TEXT {
+        let mut end = MAX_TEXT - 100;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+        text += "\n\n(cut here, the rest is in the conversation)";
+    }
     store.add_reminder(&NewReminder {
         space: b.space,
-        text: &format!("{}\n\n{text}", b.ask),
+        text: &text,
         due: store.now(),
         repeat: None,
         via: &b.via,
@@ -118,9 +133,22 @@ impl Part for Briefs {
     }
 
     async fn run(&self, assistant: Arc<Assistant>, stop: CancellationToken) -> Result<(), String> {
+        let mut said = None;
         while !stop.is_cancelled() {
-            for brief in claim(&assistant)? {
-                write(&assistant, &brief, stop.clone()).await?;
+            // One mistake, such as a half-edited file, does not end the rest.
+            let problem = match claim(&assistant) {
+                Ok(due) => {
+                    let mut problem = None;
+                    for brief in due {
+                        problem = write(&assistant, &brief, stop.clone()).await.err().or(problem);
+                    }
+                    problem
+                }
+                Err(e) => Some(e),
+            };
+            if problem != said {
+                problem.iter().for_each(|e| eprintln!("briefs: {e}"));
+                said = problem;
             }
             tokio::select! {
                 () = stop.cancelled() => {}
@@ -166,10 +194,13 @@ impl Part for Briefs {
                     return Err("write it as: briefs add 07:30 weekdays [on telegram] WHAT TO ASK".into());
                 }
                 let (via, recipient) = assistant.place(&assistant.config()?, 1, via)?;
-                // The first time is the first repeat after now, counted from yesterday.
-                let now = when::local(store.now(), &store.zone);
-                let yesterday = now.date().yesterday().map_err(|e| e.to_string())?;
-                let (next, due) = when::next_repeat(&format!("{yesterday}T{time}"), repeat, store.now(), &store.zone)
+                // The first time is the first repeat after now, counted from
+                // the last day it could have been.
+                let mut before = when::local(store.now(), &store.zone).date();
+                for _ in 0..if repeat == "weekly" { 7 } else { 1 } {
+                    before = before.yesterday().map_err(|e| e.to_string())?;
+                }
+                let (next, due) = when::next_repeat(&format!("{before}T{time}"), repeat, store.now(), &store.zone)
                     .ok_or_else(|| format!("{time:?} is not a time like 07:30"))?;
                 let shown = next.replace('T', " ");
                 change(&store.home, |all| {

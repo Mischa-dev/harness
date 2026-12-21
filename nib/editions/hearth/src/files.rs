@@ -65,6 +65,7 @@ fn inside(folders: &[PathBuf], path: &str) -> Result<(PathBuf, PathBuf), String>
     if asked.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err("a path cannot contain ..".into());
     }
+    let mut found = vec![];
     for folder in folders {
         let Ok(root) = folder.canonicalize() else { continue };
         // An absolute path replaces the folder here and is checked below.
@@ -85,9 +86,26 @@ fn inside(folders: &[PathBuf], path: &str) -> Result<(PathBuf, PathBuf), String>
         if within.components().any(|c| private(&c.as_os_str().to_string_lossy())) {
             return Err(format!("{path} is hidden or may hold credentials, so it stays closed"));
         }
-        return Ok((real, root));
+        // One folder can be inside another.
+        if found.iter().all(|(other, _)| *other != real) {
+            found.push((real, root));
+        }
     }
-    Err(format!("{path} is not in a folder you chose"))
+    // With several folders, a file that is there wins over one that could be.
+    if found.len() > 1 && found.iter().any(|(real, _)| real.exists()) {
+        found.retain(|(real, _)| real.exists());
+    }
+    match found.len() {
+        0 => Err(format!("{path} is not in a folder you chose")),
+        1 => Ok(found.remove(0)),
+        _ => Err(format!("{path} could be in more than one of the chosen folders. Use its full path")),
+    }
+}
+
+/// How a file is named to the model: by its full path when there are several
+/// folders, so that the same name cannot mean two files.
+fn named(set: &Settings, path: &Path, shown: &str) -> String {
+    if set.folders.len() > 1 { path.to_string_lossy().into_owned() } else { shown.into() }
 }
 
 fn walk(root: &Path, at: &Path, visit: &mut dyn FnMut(&Path, &str) -> bool) -> bool {
@@ -118,13 +136,19 @@ fn read_text(path: &Path) -> Result<String, String> {
 
 fn list(set: &Settings, a: &Value) -> Result<Output, String> {
     let starts = match a["folder"].as_str().filter(|f| !f.is_empty()) {
-        Some(folder) => vec![inside(&set.folders, folder)?],
+        Some(folder) => {
+            let found = inside(&set.folders, folder)?;
+            if !found.0.is_dir() {
+                return Err(format!("there is no folder {folder}"));
+            }
+            vec![found]
+        }
         None => set.folders.iter().filter_map(|f| f.canonicalize().ok()).map(|f| (f.clone(), f)).collect(),
     };
     let (mut all, mut whole) = (vec![], true);
     for (at, root) in starts {
-        whole &= walk(&root, &at, &mut |_, shown| {
-            all.push(shown.to_string());
+        whole &= walk(&root, &at, &mut |path, shown| {
+            all.push(named(set, path, shown));
             all.len() < 500
         });
     }
@@ -136,17 +160,15 @@ fn read(set: &Settings, a: &Value) -> Result<Output, String> {
     let (path, _) = inside(&set.folders, a["path"].as_str().unwrap_or(""))?;
     let text = read_text(&path)?;
     let from = a["from_line"].as_u64().unwrap_or(1).max(1) as usize;
-    let (mut shown, mut whole) = (String::new(), true);
+    let mut shown = String::new();
     for (i, line) in text.lines().enumerate().skip(from - 1) {
         if shown.len() + line.len() > VIEW_BYTES {
             shown += &format!("(continues at line {})", i + 1);
-            whole = false;
             break;
         }
         shown += &format!("{:>5}  {line}\n", i + 1);
     }
-    let out = Output::data(json!({ "text": text })).view(shown);
-    Ok(if whole { out } else { out.partial() })
+    Ok(Output::data(json!({ "text": text })).view(shown))
 }
 
 fn search(set: &Settings, a: &Value) -> Result<Output, String> {
@@ -154,13 +176,17 @@ fn search(set: &Settings, a: &Value) -> Result<Output, String> {
     if wanted.trim().is_empty() {
         return Err("search for what?".into());
     }
-    let (mut hits, mut whole) = (vec![], true);
+    let (mut hits, mut whole, mut skipped) = (vec![], true, 0);
     for root in set.folders.iter().filter_map(|f| f.canonicalize().ok()) {
         whole &= walk(&root, &root, &mut |path, shown| {
-            for (i, line) in read_text(path).unwrap_or_default().lines().enumerate() {
+            let text = read_text(path).unwrap_or_else(|_| {
+                skipped += 1;
+                String::new()
+            });
+            for (i, line) in text.lines().enumerate() {
                 if line.to_lowercase().contains(&wanted) {
                     let text: String = line.trim().chars().take(200).collect();
-                    hits.push(json!({ "path": shown, "line": i + 1, "text": text }));
+                    hits.push(json!({ "path": named(set, path, shown), "line": i + 1, "text": text }));
                 }
             }
             hits.len() < 100
@@ -168,8 +194,11 @@ fn search(set: &Settings, a: &Value) -> Result<Output, String> {
     }
     let line =
         |h: &Value| format!("{}:{} {}", h["path"].as_str().unwrap_or(""), h["line"], h["text"].as_str().unwrap_or(""));
-    let view =
+    let mut view =
         if hits.is_empty() { "Nothing found.".into() } else { hits.iter().map(line).collect::<Vec<_>>().join("\n") };
+    if skipped > 0 {
+        view += &format!("\n({skipped} files were not searched, because they are large, not text or unreadable)");
+    }
     let out = Output::data(json!(hits)).view(view);
     Ok(if whole { out } else { out.partial() })
 }
@@ -198,6 +227,32 @@ fn edit(set: &Settings, a: &Value) -> Result<Output, String> {
     Ok(Output::data(json!({ "bytes": text.len() })).view("Changed."))
 }
 
+/// Everything a check started, ended together.
+struct Group(Option<u32>);
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        if let Some(id) = self.0.and_then(|id| i32::try_from(id).ok()) {
+            let _ = nix::sys::signal::killpg(nix::unistd::Pid::from_raw(id), nix::sys::signal::Signal::SIGKILL);
+        }
+    }
+}
+
+/// Read to the end so that the program never waits, and keep the last part.
+async fn tail(from: Option<impl tokio::io::AsyncRead + Unpin>) -> Vec<u8> {
+    const KEEP: usize = 64 << 10;
+    let (mut all, mut buffer) = (vec![], [0; 8192]);
+    let Some(mut from) = from else { return all };
+    while let Ok(n @ 1..) = from.read(&mut buffer).await {
+        all.extend_from_slice(&buffer[..n]);
+        if all.len() > 2 * KEEP {
+            all.drain(..all.len() - KEEP);
+        }
+    }
+    all
+}
+
 async fn check(desk: &Desk, set: &Settings, a: &Value) -> ToolResult {
     let failed = |why: String| ToolError::Failed(why);
     let name = a["name"].as_str().unwrap_or("");
@@ -216,31 +271,21 @@ async fn check(desk: &Desk, set: &Settings, a: &Value) -> ToolResult {
     for keep in ["PATH", "HOME", "LANG", "TMPDIR", "SystemRoot"] {
         std::env::var_os(keep).map(|value| run.env(keep, value));
     }
+    #[cfg(unix)]
+    run.process_group(0);
     let mut child = run.spawn().map_err(|e| failed(format!("{program} did not start: {e}")))?;
-    let (mut out, mut err) = (vec![], vec![]);
+    let group = Group(child.id());
     let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
     let finished = async {
-        let read = |from: Option<Box<dyn tokio::io::AsyncRead + Send + Unpin>>| from;
-        let mut stdout = read(stdout.map(|s| Box::new(s) as _));
-        let mut stderr = read(stderr.map(|s| Box::new(s) as _));
-        let a = async {
-            if let Some(s) = &mut stdout {
-                let _ = s.take(FILE_BYTES).read_to_end(&mut out).await;
-            }
-        };
-        let b = async {
-            if let Some(s) = &mut stderr {
-                let _ = s.take(FILE_BYTES).read_to_end(&mut err).await;
-            }
-        };
-        tokio::join!(a, b);
-        child.wait().await
+        let (out, err) = tokio::join!(tail(stdout), tail(stderr));
+        child.wait().await.map(|status| (status, out, err))
     };
-    let status = tokio::select! {
-        status = finished => status.map_err(|e| failed(e.to_string()))?,
+    let (status, out, err) = tokio::select! {
+        done = finished => done.map_err(|e| failed(e.to_string()))?,
         () = desk.stop.cancelled() => return Err(ToolError::Uncertain("you stopped it while it was running".into())),
         () = tokio::time::sleep(Duration::from_secs(110)) => return Err(ToolError::Uncertain("it took longer than 110 seconds and was ended".into())),
     };
+    drop(group);
     let text = format!("{}{}", String::from_utf8_lossy(&out), String::from_utf8_lossy(&err));
     let skip = text.chars().count().saturating_sub(8_000);
     let tail: String = text.chars().skip(skip).collect();
@@ -351,5 +396,35 @@ mod tests {
         assert!(song("la").is_err(), "it is not clear which one");
         assert!(song("la\nla").is_ok());
         assert_eq!(std::fs::read_to_string(root.path().join("src/song.txt")).unwrap(), "la do");
+    }
+
+    #[test]
+    fn two_folders_with_the_same_file_name_stay_apart() {
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::write(a.path().join("notes.md"), "ours").unwrap();
+        std::fs::write(b.path().join("notes.md"), "theirs, wanted").unwrap();
+        std::fs::write(b.path().join("only-b.md"), "one").unwrap();
+        std::fs::write(b.path().join("photo.jpg"), [0xff, 0xd8, 0xff]).unwrap();
+        let set = Settings { folders: vec![a.path().into(), b.path().into()], ..Settings::default() };
+        let found = search(&set, &json!({ "text": "wanted" })).unwrap();
+        assert!(found.view.unwrap().contains("1 files were not searched"));
+        let path = found.data[0]["path"].as_str().unwrap().to_string();
+        edit(&set, &json!({ "path": path, "old": "wanted", "new": "done" })).unwrap();
+        assert_eq!(std::fs::read_to_string(b.path().join("notes.md")).unwrap(), "theirs, done");
+        assert_eq!(std::fs::read_to_string(a.path().join("notes.md")).unwrap(), "ours");
+        assert!(edit(&set, &json!({ "path": "notes.md", "old": "ours", "new": "x" })).is_err(), "which one?");
+        assert!(edit(&set, &json!({ "path": "new.md", "old": "", "new": "x" })).is_err(), "where?");
+        assert!(read(&set, &json!({ "path": "only-b.md" })).is_ok());
+        assert!(list(&set, &json!({ "folder": "nowhere" })).is_err());
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn a_talkative_program_is_read_to_the_end() {
+        let mut run = tokio::process::Command::new("seq");
+        let mut child = run.args(["1", "600000"]).stdout(Stdio::piped()).spawn().unwrap();
+        let text = tail(child.stdout.take()).await;
+        assert!(text.len() < 200_000 && text.ends_with(b"600000\n"));
+        assert!(child.wait().await.unwrap().success());
     }
 }
