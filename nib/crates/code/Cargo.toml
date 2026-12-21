@@ -1,0 +1,22 @@
+[package]
+name = "nib-code"
+description = "Runs one model-written JavaScript program in a WebAssembly sandbox for nib."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+# modebox-core needs a newer compiler than the rest of nib.
+rust-version = "1.96"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+modebox-core = { version = "=0.2.0", default-features = false }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process", "thread"] }

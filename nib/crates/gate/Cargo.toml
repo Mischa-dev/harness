@@ -1,0 +1,11 @@
+[package]
+name = "nib-gate"
+description = "The decisions that authorize consequential work. Pure, small, and checked with Kani."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
