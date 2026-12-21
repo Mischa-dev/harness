@@ -154,7 +154,8 @@ pub fn day_in(text: &str, today: Date) -> Option<Date> {
             return Some(date);
         }
         if let Some(month) = month(word)
-            && let Some(day) = number(next).or_else(|| number(if previous == "of" && i > 1 { &words[i - 2] } else { previous }))
+            && let Some(day) =
+                number(next).or_else(|| number(if previous == "of" && i > 1 { &words[i - 2] } else { previous }))
         {
             let year = words.get(i + 2).or(words.get(i + 1)).and_then(|y| y.parse::<i16>().ok()).filter(|y| *y > 1900);
             let date = Date::new(year.unwrap_or(today.year()), month, day).ok()?;

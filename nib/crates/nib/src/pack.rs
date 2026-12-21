@@ -179,7 +179,12 @@ pub fn show(edition: &Edition, config: &Config, pack: &Pack) {
 }
 
 /// Switch to a pack. Each thing it asks for is a separate question.
-pub fn activate(edition: &Edition, config: &mut Config, pack: &Pack, all: bool) -> Result<Vec<crate::config::Schedule>, String> {
+pub fn activate(
+    edition: &Edition,
+    config: &mut Config,
+    pack: &Pack,
+    all: bool,
+) -> Result<Vec<crate::config::Schedule>, String> {
     let agent = &pack.agent;
     if !edition.contexts.contains_key(&agent.context) || !edition.drivers.contains_key(&agent.driver) {
         return Err("this edition cannot run that agent, so nothing changed".into());
@@ -209,7 +214,8 @@ pub fn activate(edition: &Edition, config: &mut Config, pack: &Pack, all: bool) 
         let yes = agree(format!("Switch on {want}? It {}.", part.about()));
         config.local.features.insert(want.clone(), yes);
     }
-    let schedules = agent.schedules.iter().filter(|s| agree(format!("Schedule \"{}\" at {}, {}?", s.text, s.at, s.repeat)));
+    let schedules =
+        agent.schedules.iter().filter(|s| agree(format!("Schedule \"{}\" at {}, {}?", s.text, s.at, s.repeat)));
     let schedules = schedules.cloned().collect();
 
     let previous = toml::to_string_pretty(&config.agent).map_err(|e| e.to_string())?;

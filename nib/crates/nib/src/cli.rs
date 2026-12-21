@@ -58,7 +58,8 @@ pub fn home() -> PathBuf {
     if let Some(home) = std::env::var_os("NIB_HOME") {
         return home.into();
     }
-    let base = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default();
+    let base =
+        std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default();
     base.join(".nib")
 }
 
@@ -183,7 +184,11 @@ async fn settle_after_restart(assistant: &Arc<Assistant>, space: i64) -> Done {
             ))
         );
     }
-    let waiting: Vec<_> = store.actions(space, true, 50)?.into_iter().filter(|a| matches!(a.state.as_str(), "waiting" | "approved")).collect();
+    let waiting: Vec<_> = store
+        .actions(space, true, 50)?
+        .into_iter()
+        .filter(|a| matches!(a.state.as_str(), "waiting" | "approved"))
+        .collect();
     if !waiting.is_empty() {
         println!("{}", style.dim(&format!("{} message(s) wait for you. `nib actions` lists them.", waiting.len())));
     }
@@ -383,7 +388,8 @@ async fn pipe(assistant: &Arc<Assistant>, space: i64) -> Done<ExitCode> {
             chat = Arc::new(Chat::temporary(space));
         } else if let Some(text) = message["say"].as_str() {
             let stop = CancellationToken::new();
-            let (assistant, chat, lines, token, text) = (assistant.clone(), chat.clone(), lines.clone(), stop.clone(), text.to_string());
+            let (assistant, chat, lines, token, text) =
+                (assistant.clone(), chat.clone(), lines.clone(), stop.clone(), text.to_string());
             let task = tokio::spawn(async move {
                 let destinations = match assistant.config() {
                     Ok(config) => assistant.destinations(&config),
@@ -440,7 +446,10 @@ async fn up(assistant: Arc<Assistant>, space: i64, args: &[String]) -> Done {
             ("terminal".to_string(), Ok(()))
         });
     }
-    println!("Running: {}. Reminders and messages work while this stays open and the computer is awake. Ctrl-C ends it.", names.join(", "));
+    println!(
+        "Running: {}. Reminders and messages work while this stays open and the computer is awake. Ctrl-C ends it.",
+        names.join(", ")
+    );
     while let Some(done) = tasks.join_next().await {
         if let Ok((name, Err(e))) = done {
             // One broken part leaves the others running.
@@ -461,7 +470,9 @@ fn service() -> Done {
              <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>\n</dict></plist>",
             home.display()
         );
-        eprintln!("Save this as ~/Library/LaunchAgents/nib.plist, then run: launchctl load ~/Library/LaunchAgents/nib.plist");
+        eprintln!(
+            "Save this as ~/Library/LaunchAgents/nib.plist, then run: launchctl load ~/Library/LaunchAgents/nib.plist"
+        );
     } else {
         println!(
             "[Unit]\nDescription=nib, for reminders and messages\n\n[Service]\nExecStart={program} up\nEnvironment=NIB_HOME={}\n\
@@ -478,8 +489,11 @@ fn restore(home: &Path, args: &[String]) -> Done {
     let to = home.join("nib.db");
     let old = home.join(format!("nib.before-restore-{}.db", crate::store::unique()));
     {
-        let check = rusqlite::Connection::open_with_flags(from, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
-        let fine: String = check.query_row("PRAGMA integrity_check", [], |r| r.get(0)).map_err(|_| format!("{from} is not a nib backup"))?;
+        let check = rusqlite::Connection::open_with_flags(from, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| e.to_string())?;
+        let fine: String = check
+            .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+            .map_err(|_| format!("{from} is not a nib backup"))?;
         if fine != "ok" {
             return Err(format!("{from} is damaged, so nothing changed"));
         }
@@ -503,7 +517,9 @@ fn restore(home: &Path, args: &[String]) -> Done {
     let zone = when::zone(Config::load(home)?.local.zone.as_deref().unwrap_or(""))?;
     let store = crate::Store::open(home, clock(home)?, zone)?;
     store.pause_everything("restored from a backup, check it before resuming")?;
-    println!("Restored. Reminders are paused and unused approvals are withdrawn until you look at them (`nib reminders`).");
+    println!(
+        "Restored. Reminders are paused and unused approvals are withdrawn until you look at them (`nib reminders`)."
+    );
     if old.exists() {
         println!("The data that was here is in {}.", old.display());
     }
@@ -518,7 +534,9 @@ pub async fn command(assistant: &Arc<Assistant>, args: &[String], interactive: b
     let mut config = assistant.config()?;
     let word = |i: usize| args.get(i).map_or("", String::as_str);
     let rest = |i: usize| args.get(i..).unwrap_or_default().join(" ");
-    let number = |i: usize| word(i).trim_start_matches(['n', 'm']).parse::<i64>().map_err(|_| format!("{:?} is not a number", word(i)));
+    let number = |i: usize| {
+        word(i).trim_start_matches(['n', 'm']).parse::<i64>().map_err(|_| format!("{:?} is not a number", word(i)))
+    };
     match word(0) {
         "help" => println!("{HELP}"),
         "setup" => {
@@ -536,7 +554,8 @@ pub async fn command(assistant: &Arc<Assistant>, args: &[String], interactive: b
                 }
                 _ => {
                     let yes = text.ends_with("--yes");
-                    let changed = setup::describe(edition, &mut config, text.trim_end_matches("--yes").trim(), yes).await?;
+                    let changed =
+                        setup::describe(edition, &mut config, text.trim_end_matches("--yes").trim(), yes).await?;
                     if changed && !config.is_set_up() {
                         setup::choose_model(&mut config).await?;
                     }
@@ -558,7 +577,9 @@ pub async fn command(assistant: &Arc<Assistant>, args: &[String], interactive: b
             let gone = store.forget(space, word(1))?;
             println!("Forgot {}: \"{}\".", word(1), short(&gone.what, 80));
             if let Some(message) = gone.transcript {
-                println!("The message it came from (m{message}) is still in the transcript, but will not be used again. `nib forget m{message}` erases it too.");
+                println!(
+                    "The message it came from (m{message}) is still in the transcript, but will not be used again. `nib forget m{message}` erases it too."
+                );
             }
             if gone.summaries_dropped > 0 {
                 println!("{} summary made from it was dropped.", gone.summaries_dropped);
@@ -639,7 +660,8 @@ pub async fn command(assistant: &Arc<Assistant>, args: &[String], interactive: b
             let access = ToolAccess { direct: Some(direct), script: Some(word(3) == "scripts") };
             config.local.tools.insert(word(1).into(), access);
             config.save_local()?;
-            let script = if word(3) == "scripts" { " Programs in Code Mode may call it too, if it only reads." } else { "" };
+            let script =
+                if word(3) == "scripts" { " Programs in Code Mode may call it too, if it only reads." } else { "" };
             println!("{} is {}.{script} It takes effect on the next message.", word(1), word(2));
         }
         "set" => set(edition, &mut config, word(1), &rest(2))?,
@@ -667,7 +689,8 @@ pub async fn command(assistant: &Arc<Assistant>, args: &[String], interactive: b
                 }
                 for s in pack::activate(edition, &mut config, &opened, all)? {
                     let now = when::local(store.now(), &store.zone);
-                    let due = when::moment_in(&format!("at {}", s.at), &now).ok_or_else(|| format!("{:?} is not a time", s.at))?;
+                    let due = when::moment_in(&format!("at {}", s.at), &now)
+                        .ok_or_else(|| format!("{:?} is not a time", s.at))?;
                     let made = store.add_reminder(&NewReminder {
                         space,
                         text: &s.text,
@@ -687,7 +710,10 @@ pub async fn command(assistant: &Arc<Assistant>, args: &[String], interactive: b
             }
             "export" => {
                 pack::export(&config, edition, Path::new(word(2)))?;
-                println!("Wrote {}. It has no accounts, notes, messages, contacts or approvals in it. Read it before sharing.", word(2));
+                println!(
+                    "Wrote {}. It has no accounts, notes, messages, contacts or approvals in it. Read it before sharing.",
+                    word(2)
+                );
             }
             _ => return Err("nib pack show, use or export FOLDER, or nib pack undo".into()),
         },
@@ -751,7 +777,9 @@ fn notes(assistant: &Assistant, space: i64, args: &[String]) -> Done {
             let gone = store.forget(space, args.get(2).map_or("", String::as_str))?;
             println!("Forgot \"{}\".", short(&gone.what, 80));
             if let Some(m) = gone.transcript {
-                println!("The message it came from (m{m}) is still in the transcript, but will not be used again. `nib forget m{m}` erases it too.");
+                println!(
+                    "The message it came from (m{m}) is still in the transcript, but will not be used again. `nib forget m{m}` erases it too."
+                );
             }
         }
         other => return Err(format!("notes cannot {other}. Try add, edit, forget or all")),
@@ -774,7 +802,12 @@ fn conversations(assistant: &Assistant, space: i64, args: &[String]) -> Done {
             for c in store.conversations(space, 30)? {
                 let branch = c.parent.map(|p| format!(", branched from {p}")).unwrap_or_default();
                 let when = when::friendly(c.last_at, store.now(), &store.zone);
-                println!("{}: {} ({} messages, {when}{branch})", c.id, if c.title.is_empty() { "untitled" } else { &c.title }, c.messages);
+                println!(
+                    "{}: {} ({} messages, {when}{branch})",
+                    c.id,
+                    if c.title.is_empty() { "untitled" } else { &c.title },
+                    c.messages
+                );
             }
         }
         "show" => {
@@ -845,7 +878,9 @@ async fn actions(assistant: &Arc<Assistant>, config: &Config, space: i64, args: 
         }
         "lost" => {
             store.resolve(id, false)?;
-            println!("Marked as not delivered. Nothing was sent. `nib actions again {id}` prepares a new copy for approval.");
+            println!(
+                "Marked as not delivered. Nothing was sent. `nib actions again {id}` prepares a new copy for approval."
+            );
         }
         "again" => {
             if !matches!(action.state.as_str(), "failed" | "declined") {
@@ -888,7 +923,8 @@ fn switch(assistant: &Assistant, config: &mut Config, space: i64, name: &str, on
     };
     let store = &assistant.store;
     if !on {
-        let stranded: Vec<_> = store.reminders(space, false)?.into_iter().filter(|r| r.via == name && r.state == "waiting").collect();
+        let stranded: Vec<_> =
+            store.reminders(space, false)?.into_iter().filter(|r| r.via == name && r.state == "waiting").collect();
         if !stranded.is_empty() {
             store.strand(name, None, &format!("{name} is switched off"))?;
             println!("These were going to arrive on {name} and are now paused:");
@@ -922,7 +958,11 @@ fn tools(assistant: &Arc<Assistant>, config: &Config, space: i64) -> Done {
             Effect::Act => "acts outside nib",
         };
         let script = if access.script && effect <= Effect::Read { ", scripts may call it" } else { "" };
-        println!("{}: {direct}{script}. {kind}. From {part}, about {} tokens in each request", spec.name, spec.bytes().div_ceil(4));
+        println!(
+            "{}: {direct}{script}. {kind}. From {part}, about {} tokens in each request",
+            spec.name,
+            spec.bytes().div_ceil(4)
+        );
     }
     Ok(())
 }
@@ -943,7 +983,8 @@ fn set(edition: &Edition, config: &mut Config, what: &str, value: &str) -> Done 
         }
         "instructions" if !value.is_empty() => config.local.instructions = Some(value.into()),
         "limit" if !value.is_empty() => {
-            config.local.limits.tokens_per_day = Some(value.parse().map_err(|_| "the daily limit is a number of tokens")?);
+            config.local.limits.tokens_per_day =
+                Some(value.parse().map_err(|_| "the daily limit is a number of tokens")?);
         }
         _ => return Err("nib set context, loop, zone, instructions or limit, then a value".into()),
     }
@@ -984,9 +1025,15 @@ fn data(assistant: &Assistant, config: &Config, space: i64) -> Done {
     let (store, home) = (&assistant.store, &config.home);
     let size = |name: &str| home.join(name).metadata().map(|m| m.len()).unwrap_or(0);
     println!("Everything is in {}", home.display());
-    println!("  nib.db        conversations, notes, reminders and records ({} KB)", (size("nib.db") + size("nib.db-wal")) / 1024);
+    println!(
+        "  nib.db        conversations, notes, reminders and records ({} KB)",
+        (size("nib.db") + size("nib.db-wal")) / 1024
+    );
     println!("  agent.toml    who the agent is. local.toml, your choices here");
-    println!("  secrets.toml  keys, readable only by you{}", if home.join("secrets.toml").exists() { "" } else { " (none saved)" });
+    println!(
+        "  secrets.toml  keys, readable only by you{}",
+        if home.join("secrets.toml").exists() { "" } else { " (none saved)" }
+    );
     println!("It is not encrypted. Anyone who can read your files can read it.");
     let (notes, conversations) = (store.notes(space, false)?.len(), store.conversations(space, 100_000)?.len());
     println!("\n{notes} notes, {conversations} conversations, {} tokens used today.", store.spent_today()?);
@@ -996,12 +1043,16 @@ fn data(assistant: &Assistant, config: &Config, space: i64) -> Done {
             if to.local {
                 println!("Answers come from {} ({}). What you type stays on this computer.", to.model, to.host);
             } else {
-                println!("Answers come from {} at {}. Each message, the notes and history sent with it, and tool results go there. They may keep it under their own policy, which nib cannot see or change.", to.model, to.host);
+                println!(
+                    "Answers come from {} at {}. Each message, the notes and history sent with it, and tool results go there. They may keep it under their own policy, which nib cannot see or change.",
+                    to.model, to.host
+                );
             }
         }
         Err(e) => println!("{e}"),
     }
-    let connected: Vec<&str> = assistant.edition.parts.iter().filter(|p| config.feature(p.name())).map(|p| p.name()).collect();
+    let connected: Vec<&str> =
+        assistant.edition.parts.iter().filter(|p| config.feature(p.name())).map(|p| p.name()).collect();
     println!("Features on: {}. nib itself sends no usage data anywhere.", connected.join(", "));
     Ok(())
 }
@@ -1018,7 +1069,9 @@ pub fn describe_report(assistant: &Assistant, space: i64, r: &Report) -> Done<St
         let mut out = String::new();
         for reference in refs.iter().take(40) {
             let text = match crate::store::split_ref(reference) {
-                Some(('n', id)) => store.note(space, id).map(|n| if n.state == "forgotten" { "(forgotten)".into() } else { n.text }),
+                Some(('n', id)) => {
+                    store.note(space, id).map(|n| if n.state == "forgotten" { "(forgotten)".into() } else { n.text })
+                }
                 Some(('m', id)) => store.message_text(space, id),
                 _ => Ok("?".into()),
             };
@@ -1058,7 +1111,14 @@ pub fn describe_report(assistant: &Assistant, space: i64, r: &Report) -> Done<St
         out += &format!("Cost: about ${dollars:.4} at the prices in local.toml\n");
     }
     for c in &r.calls {
-        out += &format!("  {}{}: {}, {} bytes, {} ms\n", if c.script { "from a program, " } else { "" }, c.tool, c.state, c.bytes, c.ms);
+        out += &format!(
+            "  {}{}: {}, {} bytes, {} ms\n",
+            if c.script { "from a program, " } else { "" },
+            c.tool,
+            c.state,
+            c.bytes,
+            c.ms
+        );
     }
     let model: u64 = r.requests.iter().map(|q| q.ms).sum();
     let tools: u64 = r.calls.iter().filter(|c| !c.script).map(|c| c.ms).sum();
@@ -1083,7 +1143,9 @@ fn explain(assistant: &Assistant, space: i64, words: &str) -> Done {
     let evidence: Vec<_> = found.iter().filter(|p| store.known_before(space, &p.id, turn).unwrap_or(false)).collect();
     println!("About turn {turn}, which answered with the {} context:", report.context);
     if evidence.is_empty() {
-        println!("Nothing you had saved or said before that turn contains {words:?}. It was never saved, or in other words.");
+        println!(
+            "Nothing you had saved or said before that turn contains {words:?}. It was never saved, or in other words."
+        );
         return Ok(());
     }
     let mut reached = false;
@@ -1099,10 +1161,14 @@ fn explain(assistant: &Assistant, space: i64, words: &str) -> Done {
         println!("  {} {fate}: {}", p.id, short(&p.text, 80));
     }
     if reached {
-        println!("The information reached the model. If the answer ignored it, the model or the wording is the place to look.");
+        println!(
+            "The information reached the model. If the answer ignored it, the model or the wording is the place to look."
+        );
         println!("nib cannot see why a model answered as it did.");
     } else {
-        println!("It was saved and did not reach the model. Rewording the note will not fix that. How context is chosen would.");
+        println!(
+            "It was saved and did not reach the model. Rewording the note will not fix that. How context is chosen would."
+        );
     }
     Ok(())
 }

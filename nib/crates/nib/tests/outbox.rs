@@ -110,7 +110,9 @@ fn a_stop_and_an_acceptance_have_one_order() {
 fn a_change_after_approval_is_refused() {
     let world = World::at("2031-04-01T18:00");
     let store = store(&world);
-    for (column, value) in [("recipient", "bo@example.com"), ("content", "Send money"), ("account", "work"), ("kind", "call")] {
+    for (column, value) in
+        [("recipient", "bo@example.com"), ("content", "Send money"), ("account", "work"), ("kind", "call")]
+    {
         let id = approved(&store, None);
         let raw = rusqlite::Connection::open(world.path().join("nib.db")).unwrap();
         raw.execute(&format!("UPDATE actions SET {column} = ?1 WHERE id = ?2"), rusqlite::params![value, id]).unwrap();
@@ -175,7 +177,9 @@ async fn a_message_needs_a_yes_each_time() {
         ]));
         let nib = world.scripted(&script);
         let (person, mailbox) = (Person::who_says(answer), Mailbox::new("mail"));
-        nib.turn(&chat(&nib), "Tell Ana I am late", person.clone(), CancellationToken::new(), to(&mailbox)).await.unwrap();
+        nib.turn(&chat(&nib), "Tell Ana I am late", person.clone(), CancellationToken::new(), to(&mailbox))
+            .await
+            .unwrap();
         let asked = person.asked.lock().unwrap();
         assert_eq!((asked.len(), asked[0].detail.as_str()), (1, "Running late"));
         assert!(asked[0].title.contains("ana@example.com"));
@@ -228,7 +232,11 @@ async fn missed_reminders_come_late_as_one_message_or_are_skipped() {
     nib::reminders::deliver_due(&store, &to(&mailbox)).await.unwrap();
     let arrived = mailbox.arrived.lock().unwrap();
     assert_eq!(arrived.len(), 1, "one digest and not a burst");
-    assert!(arrived[0].2.contains("dentist") && arrived[0].2.contains("plants") && arrived[0].2.contains("was due yesterday 09:00"));
+    assert!(
+        arrived[0].2.contains("dentist")
+            && arrived[0].2.contains("plants")
+            && arrived[0].2.contains("was due yesterday 09:00")
+    );
     assert!(!arrived[0].2.contains("brief"));
     assert_eq!(store.reminder(1, brief).unwrap().local, "2031-04-02T08:30");
 }
@@ -306,7 +314,9 @@ async fn thinking_it_over_is_not_a_timeout() {
     });
     let nib = world.offline();
     let mailbox = Mailbox::new("mail");
-    let outcome =
-        nib.turn(&chat(&nib), "Tell Ana I am late", Arc::new(Slow), CancellationToken::new(), to(&mailbox)).await.unwrap();
+    let outcome = nib
+        .turn(&chat(&nib), "Tell Ana I am late", Arc::new(Slow), CancellationToken::new(), to(&mailbox))
+        .await
+        .unwrap();
     assert_eq!((mailbox.count(), outcome.report.ended.as_str()), (1, "done"));
 }

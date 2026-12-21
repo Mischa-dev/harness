@@ -19,11 +19,8 @@ const HOSTED: &[(&str, &str, &str, &str)] = &[
 ];
 
 /// Programs that serve models on this computer.
-const LOCAL: &[(&str, &str, u16)] = &[
-    ("Ollama", "ollama", 11434),
-    ("LM Studio", "openai-chat", 1234),
-    ("llama.cpp", "openai-chat", 8080),
-];
+const LOCAL: &[(&str, &str, u16)] =
+    &[("Ollama", "ollama", 11434), ("LM Studio", "openai-chat", 1234), ("llama.cpp", "openai-chat", 8080)];
 
 struct Choice {
     label: String,
@@ -40,8 +37,13 @@ fn protocol(name: &str) -> Protocol {
 async fn choices(home: &Path) -> Vec<Choice> {
     let mut out = vec![];
     for (name, wire, port) in LOCAL {
-        let endpoint = if *wire == "ollama" { format!("http://localhost:{port}/") } else { format!("http://localhost:{port}/v1/") };
-        let open = tokio::time::timeout(Duration::from_millis(300), tokio::net::TcpStream::connect(("127.0.0.1", *port)));
+        let endpoint = if *wire == "ollama" {
+            format!("http://localhost:{port}/")
+        } else {
+            format!("http://localhost:{port}/v1/")
+        };
+        let open =
+            tokio::time::timeout(Duration::from_millis(300), tokio::net::TcpStream::connect(("127.0.0.1", *port)));
         if !matches!(open.await, Ok(Ok(_))) {
             continue;
         }
@@ -49,7 +51,12 @@ async fn choices(home: &Path) -> Vec<Choice> {
         for model in models.into_iter().take(12) {
             out.push(Choice {
                 label: format!("{model}, on this computer with {name}. Private and free"),
-                model: Model { protocol: wire.to_string(), endpoint: endpoint.clone(), name: model, ..Model::offline() },
+                model: Model {
+                    protocol: wire.to_string(),
+                    endpoint: endpoint.clone(),
+                    name: model,
+                    ..Model::offline()
+                },
                 service: None,
             });
         }
@@ -102,7 +109,9 @@ pub async fn choose_model(config: &mut Config) -> Result<bool, String> {
     };
     let mut model = picked.model;
     if model.protocol != "offline" && model.endpoint.is_empty() {
-        let Some(endpoint) = ask("Address, such as http://localhost:8000/v1/: ").filter(|a| !a.is_empty()) else { return Ok(false) };
+        let Some(endpoint) = ask("Address, such as http://localhost:8000/v1/: ").filter(|a| !a.is_empty()) else {
+            return Ok(false);
+        };
         model.endpoint = endpoint;
         if confirm("Does it need a key?") {
             model.key = "NIB_MODEL_KEY".into();
@@ -191,7 +200,10 @@ pub fn understand(text: &str, edition: &Edition) -> Plan {
         let negative = has(&["no ", "not ", "don't", "never", "without", "turn off", "disable", "stop "]);
         let mut understood = false;
         if has(&["ask before", "ask me before", "ask first", "check with me"]) {
-            plan.notes.push("Messages to other people always wait for your yes. It can only write to people you list yourself.".into());
+            plan.notes.push(
+                "Messages to other people always wait for your yes. It can only write to people you list yourself."
+                    .into(),
+            );
             plan.on.push("messages".into());
             continue;
         }

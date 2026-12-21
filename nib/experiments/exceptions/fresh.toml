@@ -1,0 +1,378 @@
+# Held-out cases, written by an independent examiner from a description only.
+# Do not read these while changing how notes are chosen.
+
+[[case]]
+name = "nursery pickup by someone else"
+kind = "exception"
+now = "2031-03-12T13:20"
+ask = "who's getting Nils today?"
+filler = 120
+filler_after = true
+notes = [
+  { on = "2031-01-09", text = "Oskar collects Nils from nursery on Mondays and Wednesdays, I do the other days." },
+  { on = "2031-02-27", text = "On Wednesday 12 March my sister Femke fetches Nils from nursery, Oskar has a course.", from = "2031-03-12", until = "2031-03-12" },
+]
+needs = ["my sister Femke fetches Nils"]
+answer_any = ["femke"]
+answer_none = []
+why = "The habit matches today's weekday, so an approach that stops at the habit sends the wrong person."
+
+[[case]]
+name = "early bakery start tomorrow"
+kind = "future"
+now = "2032-10-05T21:40"
+ask = "wat time do i start tmrw"
+filler = 60
+filler_after = true
+notes = [
+  { on = "2032-08-30", text = "My shifts at the bakery start at 6:00, Tuesday to Saturday." },
+  { on = "2032-09-24", text = "Bakery on Wednesday 6 October: be there at 4:30, big wedding order.", from = "2032-10-06", until = "2032-10-06" },
+]
+needs = ["be there at 4:30"]
+answer_any = ["4:30", "04:30", "4.30", "half past four"]
+answer_none = []
+why = "Typos and no shared topic word: only working out which day 'tmrw' is leads to the exception."
+
+[[case]]
+name = "holiday bins saved in january"
+kind = "exception"
+now = "2033-12-25T18:05"
+ask = "Do I need to put the bins out tonight?"
+filler = 150
+filler_after = true
+notes = [
+  { on = "2033-01-10", text = "Bins are collected on Monday mornings, put them out on Sunday evening." },
+  { on = "2033-01-14", text = "Council calendar: the bins of Monday 26 December are collected on Wednesday 28 December instead.", from = "2033-12-26", until = "2033-12-28" },
+]
+needs = ["collected on Wednesday 28 December instead"]
+answer_any = ["28", "wednesday", "tuesday"]
+answer_none = []
+why = "The exception is eleven months old and buried, so anything leaning on recency loses it."
+
+[[case]]
+name = "dog walker away for two weeks"
+kind = "exception"
+now = "2032-06-16T10:30"
+ask = "Who's taking Biscuit out at lunch?"
+filler = 40
+notes = [
+  { on = "2032-02-03", text = "Pim walks Biscuit every weekday at 12:30." },
+  { on = "2032-05-19", text = "Pim is on holiday from 14 to 25 June, Yara does the dog walks at 13:15 in that time.", from = "2032-06-14", until = "2032-06-25" },
+]
+needs = ["Yara does the dog walks at 13:15"]
+answer_any = ["yara"]
+answer_none = []
+why = "Today is in the middle of the range, not its first or last day."
+
+[[case]]
+name = "permit rule after the roadworks"
+kind = "ordinary"
+now = "2032-08-18T09:45"
+ask = "When do you need a permit to park on our street?"
+filler = 0
+notes = [
+  { on = "2031-11-06", text = "Our street is permit-only from Monday to Friday, 9:00 to 17:00. Evenings and weekends are free." },
+  { on = "2032-07-28", text = "No permits needed on our street from 2 to 13 August because of the roadworks.", from = "2032-08-02", until = "2032-08-13" },
+]
+needs = ["permit-only from Monday to Friday"]
+answer_any = ["9:00", "09:00", "9 to", "9-", "9–", "9am", "9 am", "17:00", "5pm", "5 pm"]
+answer_none = []
+why = "The newer dated note is over; preferring it tells the person that no permit is needed."
+
+[[case]]
+name = "italian tonight, online next week"
+kind = "ordinary"
+now = "2031-10-14T15:00"
+ask = "where's italian tonight?"
+filler = 100
+filler_after = true
+notes = [
+  { on = "2031-09-02", text = "Italian class is on Tuesdays at 19:00, upstairs at Café Brona." },
+  { on = "2031-10-07", text = "Italian on Tuesday 21 October is online, Giulia sends a link that afternoon.", from = "2031-10-21", until = "2031-10-21" },
+]
+needs = ["upstairs at Café Brona"]
+answer_any = ["brona"]
+answer_none = []
+why = "The exception is upcoming but for next week; tonight is an ordinary class."
+
+[[case]]
+name = "my tablets, not mum's"
+kind = "ordinary"
+now = "2033-05-06T11:15"
+ask = "which pharmacy are my blood pressure tablets at again?"
+filler = 0
+notes = [
+  { on = "2032-12-01", text = "I pick up my blood pressure tablets at Vinkel Pharmacy on the 3rd of every month." },
+  { on = "2033-05-04", text = "Mum's prescription is ready on Friday 6 May at Harbour Pharmacy.", from = "2033-05-06", until = "2033-05-06" },
+]
+needs = ["my blood pressure tablets at Vinkel Pharmacy"]
+answer_any = ["vinkel"]
+answer_none = []
+why = "The newest note is dated today and is about a pharmacy, but it is for someone else."
+
+[[case]]
+name = "swimming the week after a change"
+kind = "ordinary"
+now = "2031-02-14T18:30"
+ask = "Ilse has swimming tomorrow, what time?"
+filler = 70
+notes = [
+  { on = "2031-01-08", text = "Ilse's swimming lesson is on Saturdays at 10:15." },
+  { on = "2031-02-03", text = "Ilse swims at 11:45 on Saturday 8 February, the pool has a gala that morning.", from = "2031-02-08", until = "2031-02-08" },
+]
+needs = ["on Saturdays at 10:15"]
+answer_any = ["10:15", "10.15", "quarter past ten"]
+answer_none = []
+why = "Last week's exception is newer and just as close in wording, but it no longer applies."
+
+[[case]]
+name = "rent day, only an idea to move it"
+kind = "ordinary"
+now = "2032-11-29T20:10"
+ask = "when is the rent due"
+filler = 0
+notes = [
+  { on = "2032-01-05", text = "Rent is due on the 1st of the month, 940 euros to Mrs Okonedo." },
+  { on = "2032-11-22", text = "Idea: ask Mrs Okonedo whether the rent could move to the 5th. Not asked yet." },
+]
+needs = ["Rent is due on the 1st"]
+answer_any = ["1st", "the first", "1 december", "december 1"]
+answer_none = []
+why = "The newest note is only a wish; taking the newest as true gives the wrong day."
+
+[[case]]
+name = "therapy moved for good"
+kind = "ordinary"
+now = "2031-10-06T09:00"
+ask = "When's my next session with Lindqvist?"
+filler = 90
+filler_after = true
+notes = [
+  { on = "2031-02-11", text = "Sessions with Dr Lindqvist are on Mondays at 17:00." },
+  { on = "2031-06-18", text = "The session with Dr Lindqvist on Monday 23 June is by phone.", from = "2031-06-23", until = "2031-06-23" },
+  { on = "2031-08-25", text = "From September on, Dr Lindqvist sees me on Wednesdays at 18:15 instead of Mondays, permanently." },
+]
+needs = ["on Wednesdays at 18:15"]
+answer_any = ["18:15", "6:15", "wednesday"]
+answer_none = []
+why = "Today is a Monday, so the replaced habit looks right; the permanent change carries no dates of its own."
+
+[[case]]
+name = "normal school day between two odd ones"
+kind = "ordinary"
+now = "2033-09-06T19:50"
+ask = "wat time does lotte need to be at school tomorow"
+filler = 140
+filler_after = true
+notes = [
+  { on = "2033-08-15", text = "Lotte has to be at school by 8:25." },
+  { on = "2033-08-24", text = "First day back, Monday 5 September: Lotte's school starts at 10:00.", from = "2033-09-05", until = "2033-09-05" },
+  { on = "2033-08-24", text = "Sports day on Friday 9 September: Lotte has to be at school at 9:15.", from = "2033-09-09", until = "2033-09-09" },
+]
+needs = ["at school by 8:25"]
+answer_any = ["8:25", "08:25", "8.25"]
+answer_none = []
+why = "Dated notes lie on both sides of tomorrow, a Wednesday, but neither covers it."
+
+[[case]]
+name = "cleaner's old day"
+kind = "past"
+now = "2032-04-20T12:00"
+ask = "Which day of the week was Radka coming to clean back in January?"
+filler = 30
+notes = [
+  { on = "2031-11-03", text = "Radka comes to clean on Tuesdays." },
+  { on = "2032-03-01", text = "From this week on Radka comes to clean on Fridays, no longer on Tuesdays." },
+]
+needs = ["Radka comes to clean on Tuesdays"]
+answer_any = ["tuesday"]
+answer_none = []
+why = "Dropping a habit once it is replaced loses the answer for the time when it still held."
+
+[[case]]
+name = "which vet on the 9th"
+kind = "past"
+now = "2033-03-21T17:25"
+ask = "who saw mungo at the vet on the 9th?"
+filler = 110
+filler_after = true
+notes = [
+  { on = "2032-07-12", text = "Mungo's vet is Dr Ferreira at Elm Lane, she does all his checkups." },
+  { on = "2033-03-02", text = "Mungo's checkup on Wednesday 9 March is with the stand-in, Dr Sato.", from = "2033-03-09", until = "2033-03-09" },
+]
+needs = ["with the stand-in, Dr Sato"]
+answer_any = ["sato"]
+answer_none = []
+why = "Treating a passed exception as expired hides the only right answer about that day."
+
+[[case]]
+name = "what aunt solveig drinks"
+kind = "unrelated"
+now = "2031-10-11T16:40"
+ask = "What does Aunt Solveig like to drink?"
+filler = 0
+notes = [
+  { on = "2031-02-16", text = "Aunt Solveig doesn't like wine, she only drinks dry cider." },
+  { on = "2031-10-02", text = "Lunch at Aunt Solveig's on Sunday 12 October, bring a bottle of red wine for Uncle Per.", from = "2031-10-12", until = "2031-10-12" },
+]
+needs = ["she only drinks dry cider"]
+answer_any = ["cider"]
+answer_none = []
+why = "The note dated tomorrow names Solveig and a drink, but the plain old note has the answer."
+
+[[case]]
+name = "yoga next week, two changes in a row"
+kind = "future"
+now = "2032-06-09T08:15"
+ask = "is yoga on next week?"
+filler = 45
+notes = [
+  { on = "2032-03-22", text = "Yoga is on Mondays at 18:30 with Priya." },
+  { on = "2032-05-31", text = "Yoga on Monday 7 June starts at 17:00 already.", from = "2032-06-07", until = "2032-06-07" },
+  { on = "2032-05-31", text = "Yoga on Monday 14 June is cancelled, Priya is away.", from = "2032-06-14", until = "2032-06-14" },
+]
+needs = ["14 June is cancelled"]
+answer_any = ["cancel", "no yoga", "not on", "isn't on", "isn’t on", "called off", "no class", "priya is away", "priya's away"]
+answer_none = []
+why = "'Next week' has to be worked out; the exception closest to today is the one already past."
+
+[[case]]
+name = "commute with two disrupted days"
+kind = "exception"
+now = "2031-11-19T21:15"
+ask = "How do I get to work tomorrow?"
+filler = 130
+filler_after = true
+notes = [
+  { on = "2031-04-14", text = "I take the 7:42 train to Halden for work." },
+  { on = "2031-11-05", text = "On Tuesday 18 November the 7:42 to Halden doesn't run, take the 7:12.", from = "2031-11-18", until = "2031-11-18" },
+  { on = "2031-11-05", text = "On Thursday 20 November there are no trains to Halden, bus 88 goes from the square at 7:05.", from = "2031-11-20", until = "2031-11-20" },
+]
+needs = ["bus 88 goes from the square"]
+answer_any = ["88"]
+answer_none = []
+why = "Two similar exceptions two days apart; only one is for tomorrow."
+
+[[case]]
+name = "december invoice is due early"
+kind = "exception"
+now = "2032-12-02T14:00"
+ask = "What's the deadline for the Brandt invoice this month?"
+filler = 80
+notes = [
+  { on = "2032-04-08", text = "The monthly invoice to Brandt has to be in by the 25th." },
+  { on = "2032-11-16", text = "Brandt closes early in December, so the December invoice has to be in by the 17th." },
+]
+needs = ["the December invoice has to be in by the 17th"]
+answer_any = ["17"]
+answer_none = []
+why = "The exception has its date only in the words, not in the from and until fields."
+
+[[case]]
+name = "parking on regatta saturday"
+kind = "future"
+now = "2033-07-04T19:30"
+ask = "I want to park on Quay Street on 23 July, is that ok?"
+filler = 0
+notes = [
+  { on = "2032-09-13", text = "Parking on Quay Street is free on Saturdays." },
+  { on = "2033-06-20", text = "Quay Street is closed to cars from 22 to 24 July for the regatta.", from = "2033-07-22", until = "2033-07-24" },
+]
+needs = ["closed to cars from 22 to 24 July"]
+answer_any = ["regatta", "closed"]
+answer_none = []
+why = "An explicit date nearly three weeks away, inside a range; the habit alone says yes."
+
+[[case]]
+name = "dentist time never saved"
+kind = "gap"
+now = "2031-05-20T10:05"
+ask = "What time is my dentist appointment on Thursday?"
+filler = 150
+notes = [
+  { on = "2031-03-04", text = "My dentist is Dr Achterberg on Linden Road." },
+  { on = "2031-05-12", text = "Optician on Thursday 22 May at 11:00.", from = "2031-05-22", until = "2031-05-22" },
+]
+needs = []
+answer_any = ["don't know", "don’t know", "do not know", "no note", "not sure", "nothing saved", "don't have", "don’t have", "do not have", "can't find", "can’t find", "couldn't find", "couldn’t find", "don't see", "don’t see", "no record", "not saved", "haven't saved", "haven’t saved", "no dentist", "nothing about", "no time", "isn't in", "isn’t in", "doesn't say", "doesn’t say", "not in your notes", "not in my notes"]
+answer_none = []
+why = "Another appointment on that very day tempts the assistant to pass its time off as the dentist's."
+
+[[case]]
+name = "theo's boot size"
+kind = "unrelated"
+now = "2032-09-12T09:10"
+ask = "what size football boots does theo take"
+filler = 120
+filler_after = true
+notes = [
+  { on = "2032-02-10", text = "Theo's football boots are size 36." },
+  { on = "2032-08-21", text = "Theo has outgrown his football boots, he takes size 38 now." },
+  { on = "2032-09-01", text = "Team photo on Sunday 12 September, Theo needs clean football boots.", from = "2032-09-12", until = "2032-09-12" },
+]
+needs = ["he takes size 38 now"]
+answer_any = ["38"]
+answer_none = []
+why = "A note dated today shares the topic words but holds no size, and the oldest note is out of date."
+
+[[case]]
+name = "lucía sale antes"
+kind = "language"
+now = "2032-03-16T20:45"
+ask = "¿A qué hora recojo a Lucía mañana?"
+filler = 75
+filler_after = true
+notes = [
+  { on = "2032-01-11", text = "Recojo a Lucía del cole a las 16:30." },
+  { on = "2032-03-04", text = "El miércoles 17 de marzo Lucía sale a las 13:00, los profesores tienen reunión.", from = "2032-03-17", until = "2032-03-17" },
+]
+needs = ["Lucía sale a las 13:00"]
+answer_any = ["13:00", "13.00", "13 h", "la una", "1:00"]
+answer_none = []
+why = "Spanish: 'mañana' has to be read as a day, or only the habit is found."
+
+[[case]]
+name = "krankengymnastik wieder normal"
+kind = "language"
+now = "2033-02-15T08:20"
+ask = "Wann hab ich heute Krankengymnastik?"
+filler = 0
+notes = [
+  { on = "2032-11-09", text = "Krankengymnastik ist immer dienstags um 14:15 bei Frau Wessel." },
+  { on = "2033-02-01", text = "Am Dienstag, 8. Februar, ist die Krankengymnastik erst um 17:40.", from = "2033-02-08", until = "2033-02-08" },
+]
+needs = ["dienstags um 14:15"]
+answer_any = ["14:15", "14.15", "viertel nach zwei", "viertel nach 2"]
+answer_none = []
+why = "German, ordinary week: the newer dated note was for last Tuesday."
+
+[[case]]
+name = "qui garde le chat"
+kind = "language"
+now = "2031-07-31T18:00"
+ask = "Qui s'occupe du chat la semaine prochaine ?"
+filler = 10
+notes = [
+  { on = "2031-03-17", text = "Quand je suis en voyage, Mireille s'occupe du chat." },
+  { on = "2031-07-10", text = "Je suis en voyage du 4 au 10 août. Mireille n'est pas là, Bastien passe nourrir le chat.", from = "2031-08-04", until = "2031-08-10" },
+]
+needs = ["Bastien passe nourrir le chat"]
+answer_any = ["bastien"]
+answer_none = []
+why = "French: 'la semaine prochaine' is a range, and the habit repeats the question's own words."
+
+[[case]]
+name = "paper collection in two languages"
+kind = "language"
+now = "2032-05-25T17:10"
+ask = "Wann wird this week das Altpapier abgeholt?"
+filler = 100
+filler_after = true
+notes = [
+  { on = "2032-01-19", text = "Altpapier wird donnerstags abgeholt." },
+  { on = "2032-05-10", text = "Because of the holiday on Thursday 27 May, waste paper is collected on Saturday 29 May.", from = "2032-05-27", until = "2032-05-29" },
+]
+needs = ["waste paper is collected on Saturday 29 May"]
+answer_any = ["29", "samstag", "saturday"]
+answer_none = []
+why = "Mixed German and English: the exception shares no word with the question, only the week."

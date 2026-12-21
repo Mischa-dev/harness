@@ -284,7 +284,13 @@ impl Destination for Here {
 }
 
 /// Run one turn with Ctrl-C as Stop.
-pub async fn turn(assistant: &Assistant, chat: &Chat, text: &str, screen: &Arc<Screen>, destinations: Destinations) -> Result<Outcome, String> {
+pub async fn turn(
+    assistant: &Assistant,
+    chat: &Chat,
+    text: &str,
+    screen: &Arc<Screen>,
+    destinations: Destinations,
+) -> Result<Outcome, String> {
     let stop = CancellationToken::new();
     *screen.stop.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = stop.clone();
     let on_signal = stop.clone();
@@ -323,7 +329,11 @@ pub async fn talk(assistant: Arc<Assistant>, mut chat: Chat, resumed: Option<Str
     if let Ok(provider) = assistant.provider(&config) {
         let to = provider.destination();
         let place = if to.local { "stays on this computer".into() } else { format!("sent to {}", to.host) };
-        println!("{}  {}", style.bold(&config.agent.name), style.dim(&format!("{}, {place}. /help for commands", to.model)));
+        println!(
+            "{}  {}",
+            style.bold(&config.agent.name),
+            style.dim(&format!("{}, {place}. /help for commands", to.model))
+        );
         if temporary(&chat) {
             println!("{}", style.dim(&temporary_notice(&to)));
         }
@@ -348,7 +358,8 @@ pub async fn talk(assistant: Arc<Assistant>, mut chat: Chat, resumed: Option<Str
             }
         }))
     };
-    let _open = std::fs::File::create(assistant.store.home.join("chat.lock")).ok().filter(|f| f.try_lock_shared().is_ok());
+    let _open =
+        std::fs::File::create(assistant.store.home.join("chat.lock")).ok().filter(|f| f.try_lock_shared().is_ok());
     let background = {
         let (assistant, here) = (assistant.clone(), here.clone());
         tokio::spawn(async move {

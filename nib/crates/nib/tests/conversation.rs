@@ -32,7 +32,14 @@ async fn a_conversation_survives_a_restart() {
     let id = second.store.conversations(1, 1).unwrap()[0].id;
     say(&second, &Chat::private(1, id), "What is my name?").await;
     let sent = &script.requests()[0].messages;
-    assert_eq!(sent.iter().map(Message::text).collect::<Vec<_>>(), ["My name is Ana.", "Nice to meet you, Ana.", "[Tuesday 2031-04-01, 12:00, America/New_York]\nWhat is my name?"]);
+    assert_eq!(
+        sent.iter().map(Message::text).collect::<Vec<_>>(),
+        [
+            "My name is Ana.",
+            "Nice to meet you, Ana.",
+            "[Tuesday 2031-04-01, 12:00, America/New_York]\nWhat is my name?"
+        ]
+    );
 }
 
 #[tokio::test]
@@ -157,7 +164,14 @@ async fn a_cut_off_response_is_never_presented_as_finished_and_runs_nothing() {
 #[tokio::test]
 async fn malformed_and_unknown_calls_are_rejected_and_explained() {
     let world = World::at("2031-04-01T18:00");
-    let bad = End { malformed: vec![nib_model::MalformedCall { id: "1".into(), name: "remember".into(), raw: "{\"text\": \"x".into() }], ..End::new(Stop::Tools) };
+    let bad = End {
+        malformed: vec![nib_model::MalformedCall {
+            id: "1".into(),
+            name: "remember".into(),
+            raw: "{\"text\": \"x".into(),
+        }],
+        ..End::new(Stop::Tools)
+    };
     let script = Arc::new(Script::new([
         vec![Event::End(bad)],
         Script::call("2", "launch_missiles", json!({})),
@@ -175,9 +189,13 @@ async fn malformed_and_unknown_calls_are_rejected_and_explained() {
 async fn a_denied_tool_is_absent_and_cannot_be_called_anyway() {
     let world = World::at("2031-04-01T18:00");
     world.configure(|c| {
-        c.local.tools.insert("remember".into(), nib::config::ToolAccess { direct: Some(nib::config::Setting::Off), script: None });
+        c.local.tools.insert(
+            "remember".into(),
+            nib::config::ToolAccess { direct: Some(nib::config::Setting::Off), script: None },
+        );
     });
-    let script = Arc::new(Script::new([Script::call("1", "remember", json!({ "text": "x" })), Script::text("I cannot.")]));
+    let script =
+        Arc::new(Script::new([Script::call("1", "remember", json!({ "text": "x" })), Script::text("I cannot.")]));
     let nib = world.scripted(&script);
     say(&nib, &chat(&nib), "Remember x").await;
     assert!(!script.requests()[0].tools.iter().any(|t| t.name == "remember"));
@@ -188,14 +206,23 @@ async fn a_denied_tool_is_absent_and_cannot_be_called_anyway() {
 async fn an_ask_tool_waits_for_the_person() {
     let world = World::at("2031-04-01T18:00");
     world.configure(|c| {
-        c.local.tools.insert("remember".into(), nib::config::ToolAccess { direct: Some(nib::config::Setting::Ask), script: None });
+        c.local.tools.insert(
+            "remember".into(),
+            nib::config::ToolAccess { direct: Some(nib::config::Setting::Ask), script: None },
+        );
     });
     for (answer, notes) in [(Answer::No, 0), (Answer::Later, 0), (Answer::Yes, 1)] {
         let nib = world.offline();
         let person = Person::who_says(answer);
-        nib.turn(&chat(&nib), "Remember that I like tea", person.clone(), CancellationToken::new(), Destinations::default())
-            .await
-            .unwrap();
+        nib.turn(
+            &chat(&nib),
+            "Remember that I like tea",
+            person.clone(),
+            CancellationToken::new(),
+            Destinations::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(person.asked.lock().unwrap().len(), 1);
         assert_eq!(nib.store.notes(1, false).unwrap().len(), notes, "{answer:?}");
     }
@@ -207,7 +234,8 @@ async fn spaces_do_not_see_each_other() {
     let nib = world.offline();
     say(&nib, &chat(&nib), "Remember that Ana's surprise party is on Friday").await;
     let choir = nib.store.make_space("choir", true).unwrap();
-    let script = Arc::new(Script::new([Script::call("1", "recall", json!({ "words": "party" })), Script::text("Nothing.")]));
+    let script =
+        Arc::new(Script::new([Script::call("1", "recall", json!({ "words": "party" })), Script::text("Nothing.")]));
     let nib = world.scripted(&script);
     let room = Chat { shared: true, ..Chat::private(choir, nib.store.new_conversation(choir).unwrap()) };
     say(&nib, &room, "What about a party?").await;
@@ -285,7 +313,8 @@ async fn what_is_off_costs_nothing() {
     let mut sent = vec![];
     for extra in [0, 100] {
         let script = Arc::new(Script::new([Script::text("hi")]));
-        let edition = (0..extra).fold(Edition::standard(), |e, i| e.part(Loud(format!("loud{i}")))).provider(script.clone());
+        let edition =
+            (0..extra).fold(Edition::standard(), |e, i| e.part(Loud(format!("loud{i}")))).provider(script.clone());
         let nib = world.open(edition);
         say(&nib, &chat(&nib), "hello").await;
         sent.push(script.requests().remove(0));

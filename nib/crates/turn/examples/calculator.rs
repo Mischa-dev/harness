@@ -15,9 +15,13 @@ struct Tip {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), ToolError> {
     let number = json!({ "type": "number", "minimum": 0 });
-    let tip = function("tip", "The tip on a bill.", Effect::Pure, &[("bill", number.clone()), ("percent", number)], |t: Tip| {
-        Ok(Output::data(json!((t.bill * t.percent).round() / 100.0)))
-    });
+    let tip = function(
+        "tip",
+        "The tip on a bill.",
+        Effect::Pure,
+        &[("bill", number.clone()), ("percent", number)],
+        |t: Tip| Ok(Output::data(json!((t.bill * t.percent).round() / 100.0))),
+    );
     let mut tools = Tools::default();
     tools.add(tip).map_err(ToolError::Failed)?;
 

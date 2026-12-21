@@ -32,6 +32,7 @@ pub struct Live {
     pub id: String,
     /// The conversation it belongs to, as pages name it.
     pub chat: String,
+    pub question: String,
     pub stop: CancellationToken,
     /// Questions still open by then wait in the list of actions instead.
     patience: Instant,
@@ -49,10 +50,11 @@ struct Log {
 }
 
 impl Live {
-    pub fn new(chat: String, stop: CancellationToken, seconds: u64) -> Arc<Self> {
+    pub fn new(chat: String, question: String, stop: CancellationToken, seconds: u64) -> Arc<Self> {
         Arc::new(Self {
             id: unique(),
             chat,
+            question,
             stop,
             patience: Instant::now() + Duration::from_secs(seconds.saturating_sub(15).max(5)),
             log: Mutex::default(),
@@ -194,7 +196,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_question_nobody_sees_waits_for_later() {
-        let live = Live::new("1".into(), CancellationToken::new(), 600);
+        let live = Live::new("1".into(), "Tell Ana".into(), CancellationToken::new(), 600);
         let began = Instant::now();
         assert_eq!(live.decide(&question()).await, Answer::Later);
         assert!(began.elapsed() >= ALONE && began.elapsed() < ALONE * 2);
@@ -203,7 +205,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_question_on_an_open_page_waits_until_the_answer_would_be_cut_off() {
-        let live = Live::new("1".into(), CancellationToken::new(), 600);
+        let live = Live::new("1".into(), "Tell Ana".into(), CancellationToken::new(), 600);
         let _open = live.read();
         let began = Instant::now();
         assert_eq!(live.decide(&question()).await, Answer::Later);

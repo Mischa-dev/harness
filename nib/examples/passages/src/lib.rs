@@ -5,7 +5,10 @@
 //! words. An outside author can write this. It uses nothing private.
 
 use async_trait::async_trait;
-use nib_turn::{Brief, Context, Kind, Material, Passage, Selection, context::{preamble, question}};
+use nib_turn::{
+    Brief, Context, Kind, Material, Passage, Selection,
+    context::{preamble, question},
+};
 
 #[derive(Clone, Debug)]
 pub struct Passages {

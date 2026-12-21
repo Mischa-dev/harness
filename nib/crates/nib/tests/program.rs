@@ -125,7 +125,8 @@ fn running_out_of_disk_never_sends_what_was_not_recorded() {
 fn killed_during_an_answer_it_says_so_and_keeps_the_question() {
     let home = home();
     let home = home.path();
-    let mut child = nib(home).args(["ask", "count to 500"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut child =
+        nib(home).args(["ask", "count to 500"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
     let mut first = [0; 3];
     std::io::Read::read_exact(child.stdout.as_mut().unwrap(), &mut first).unwrap();
     child.kill().unwrap();

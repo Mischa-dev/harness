@@ -53,5 +53,11 @@ async fn main() -> ExitCode {
         result = answer() => result,
         _ = tokio::signal::ctrl_c() => Err("stopped".into()),
     };
-    result.map_or_else(|why| { eprintln!("{why}"); ExitCode::FAILURE }, |()| ExitCode::SUCCESS)
+    result.map_or_else(
+        |why| {
+            eprintln!("{why}");
+            ExitCode::FAILURE
+        },
+        |()| ExitCode::SUCCESS,
+    )
 }

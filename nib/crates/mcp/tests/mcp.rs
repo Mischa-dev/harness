@@ -369,6 +369,22 @@ mod processes {
         assert!(gone_within(&ids, Duration::from_secs(10)));
     }
 
+    /// As when nib exits: nothing runs the connection any more.
+    #[test]
+    fn dropping_the_part_does_not_need_the_runtime() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let (lab, hands) = runtime.block_on(async {
+            let lab = Lab::trusted("child", &[("add", Reach::Read)]).await;
+            let hands = lab.tools(Mcp::new()).await;
+            hands.call("t_add", json!({ "a": 1, "b": 2 })).await.unwrap();
+            (lab, hands)
+        });
+        let ids = ids(&lab);
+        assert!(ids.len() == 2 && ids.iter().all(|id| running(*id)));
+        drop(hands);
+        assert!(gone_within(&ids, Duration::from_secs(1)));
+    }
+
     #[test]
     fn leaving_the_program_kills_the_group_at_once() {
         for threads in [false, true] {

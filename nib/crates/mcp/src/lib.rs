@@ -15,6 +15,7 @@
 //! tools = { read_file = { as = "open", effect = "read", schema = "..." } }
 //! ```
 
+mod command;
 mod part;
 mod review;
 mod server;

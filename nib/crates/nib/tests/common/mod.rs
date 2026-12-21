@@ -35,7 +35,11 @@ impl World {
     /// Starts at a local time in New York.
     pub fn at(local: &str) -> Self {
         let home = tempfile::tempdir().unwrap();
-        std::fs::write(home.path().join("local.toml"), "zone = \"America/New_York\"\n[model]\nprotocol = \"offline\"\n").unwrap();
+        std::fs::write(
+            home.path().join("local.toml"),
+            "zone = \"America/New_York\"\n[model]\nprotocol = \"offline\"\n",
+        )
+        .unwrap();
         let world = Self { home, clock: Arc::new(Hand(AtomicI64::new(0))) };
         world.go(local);
         world

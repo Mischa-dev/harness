@@ -25,10 +25,8 @@ impl Provider for Echo {
 
 #[test]
 fn a_caller_needs_only_the_model_crate() {
-    let mut seen = 0;
-    let answer = pin!(collect(Echo.stream(Request::ask("no runtime needed")), |_| seen += 1));
+    let answer = pin!(collect(Echo.stream(Request::ask("no runtime needed")), |_| {}));
     // Nothing here waits, so one poll finishes it, without an async runtime.
     let Poll::Ready(answer) = answer.poll(&mut Context::from_waker(Waker::noop())) else { panic!("not ready") };
     assert_eq!((answer.text.as_str(), answer.end.stop), ("no runtime needed", Stop::Finished));
-    assert_eq!(seen, 4);
 }

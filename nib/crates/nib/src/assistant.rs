@@ -453,15 +453,22 @@ impl Run {
     }
 
     fn permit(&self, via: Via, name: &str, effect: Effect) -> Permit {
-        let access = self.desk.config.access(name, effect);
+        let mut access = self.desk.config.access(name, effect);
+        // A program cannot start another program, whatever the settings say.
+        access.script &= name != crate::parts::RUN_CODE;
         // For a script, keeping records counts as acting.
         let acts = if via == Via::Script { effect > Effect::Read } else { effect == Effect::Act };
         nib_gate::may_call(access, via, acts, self.desk.stop.is_cancelled())
     }
 
     pub(crate) fn script_tools(&self) -> Vec<(ToolSpec, Option<String>)> {
-        let allowed = |t: &&Arc<dyn nib_turn::Tool>| self.permit(Via::Script, &t.spec().name, t.effect()) == Permit::On;
-        self.tools.iter().filter(allowed).map(|t| (t.spec(), t.returns())).collect()
+        let mut out = vec![];
+        for (name, tool) in self.tools.iter() {
+            if self.permit(Via::Script, name, tool.effect()) == Permit::On {
+                out.push((tool.spec(), tool.returns()));
+            }
+        }
+        out
     }
 
     pub(crate) fn current_call(&self) -> i64 {

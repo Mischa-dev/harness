@@ -45,7 +45,13 @@ async fn main() -> Result<(), String> {
         note("n2", 2, "2031-04-01", "Rehearsing at the Library instead. Same time.", Some("2031-04-03")),
     ]);
     let brief = Brief {
-        now: Now { day: "2031-04-02".into(), time: "09:00".into(), weekday: "Wednesday".into(), zone: "America/New_York".into(), unix: 0 },
+        now: Now {
+            day: "2031-04-02".into(),
+            time: "09:00".into(),
+            weekday: "Wednesday".into(),
+            zone: "America/New_York".into(),
+            unix: 0,
+        },
         question: std::env::args().nth(1).unwrap_or("Where on April 3?".into()),
         ..Brief::default()
     };

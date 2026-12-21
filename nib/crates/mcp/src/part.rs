@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use nib::{Config, Desk, Part, Show};
+use nib::{Assistant, Config, Desk, Part, Show};
 use nib_model::ToolSpec;
 use nib_turn::{Effect, Output, Tool, ToolError, ToolResult, tool::check};
 use rmcp::{
@@ -43,6 +43,7 @@ impl Mcp {
     }
 }
 
+#[async_trait]
 impl Part for Mcp {
     fn name(&self) -> &str {
         "mcp"
@@ -57,6 +58,9 @@ impl Part for Mcp {
         }
         let tool = |chosen| Remote { chosen, config: desk.config.clone(), pool: self.pool.clone(), limit: self.limit };
         ready.into_iter().map(|c| Arc::new(tool(c)) as Arc<dyn Tool>).collect()
+    }
+    async fn command(&self, assistant: &Arc<Assistant>, arguments: &[String]) -> Result<(), String> {
+        crate::command::run(assistant, arguments).await
     }
 }
 

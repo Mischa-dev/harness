@@ -3,6 +3,13 @@
 //! A [`Route`] pins the wire protocol, endpoint and model. Nothing here infers
 //! a provider from a model name, retries, follows a redirect, or turns on a
 //! tool the provider hosts. `genai` types never leave this crate.
+//!
+//! The wire carries a few settings the caller did not choose. Anthropic insists
+//! on an output limit, so without one `genai` sends the most it believes the
+//! model allows. OpenAI Responses is asked not to store the response, and to
+//! include its reasoning. `genai` leaves out a temperature for models it knows
+//! to reject one, and does not say so. For Gemini alone, a model name ending in
+//! an effort such as `-high` also sets the thinking level.
 
 use std::time::Duration;
 
@@ -11,14 +18,14 @@ use genai::{
     Client, ModelIden, ServiceTarget,
     adapter::AdapterKind,
     chat::{
-        ChatMessage, ChatOptions, ChatRequest, ChatRole, ChatStreamEvent, ContentPart, MessageContent, StopReason,
-        StreamEnd, Tool, ToolResponse,
+        ChatMessage, ChatOptions, ChatRequest, ChatRole, ChatStreamEvent, ContentPart, MessageContent, ReasoningEffort,
+        StopReason, StreamEnd, Tool, ToolConfig, ToolResponse,
     },
     resolver::{AuthData, Endpoint},
 };
 use nib_model::{
     Destination, End, Event, EventStream, Failure, FailureKind, MalformedCall, Message, Provider, Request, Stop,
-    ToolCall, Usage,
+    ToolCall, ToolSpec, Usage,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -103,13 +110,16 @@ impl Remote {
         let host = url.port().map_or_else(|| name.to_string(), |port| format!("{name}:{port}"));
         // Ollama serves some models from its own cloud through the local port.
         let relayed = route.model.ends_with(":cloud") || route.model.ends_with("-cloud");
-        let http = reqwest::Client::builder()
+        let mut http = reqwest::Client::builder()
             // A redirect would move the conversation to a destination nobody chose.
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(10))
-            .read_timeout(Duration::from_secs(300))
-            .build()
-            .map_err(|e| format!("could not start the HTTP client: {e}"))?;
+            .read_timeout(Duration::from_secs(300));
+        if loopback {
+            // A proxy from the environment would take a local request off this machine.
+            http = http.no_proxy();
+        }
+        let http = http.build().map_err(|e| format!("could not start the HTTP client: {e}"))?;
         let client = Client::builder().with_reqwest(http).build().map_err(|e| e.to_string())?;
         Ok(Self { route, host, local: loopback && !relayed, client })
     }
@@ -150,8 +160,21 @@ impl Provider for Remote {
         if let Some(temperature) = request.temperature {
             options = options.with_temperature(temperature);
         }
-        let (client, target, tag) = (self.client.clone(), self.target(), self.state_tag());
-        let request = to_genai(request, &tag);
+        let protocol = self.route.protocol;
+        if let Some(tool) = request.tools.iter().find(|t| protocol == Protocol::Gemini && is_gemini_hosted(&t.name)) {
+            let message = format!("the tool name {} would turn on a tool that Gemini hosts", tool.name);
+            let failure = Failure { kind: FailureKind::Rejected, message };
+            return nib_model::events([Event::End(End::new(Stop::Failed(failure)))]);
+        }
+        let (client, mut target, tag) = (self.client.clone(), self.target(), self.state_tag());
+        // `genai` reads "qwen-max" as the model "qwen" at maximum effort. The extra dash hides the
+        // ending from it, and the body gets the real name. Gemini has its model in the URL instead.
+        let named_in_body = matches!(protocol, Protocol::OpenaiChat | Protocol::OpenaiResponses | Protocol::Anthropic);
+        if named_in_body && ReasoningEffort::from_model_name(&self.route.model).0.is_some() {
+            target.model = ModelIden::new(protocol.adapter(), format!("{}-", self.route.model));
+            options = options.with_extra_body(json!({ "model": self.route.model }));
+        }
+        let request = to_genai(request, &tag, protocol);
         let start = async move {
             match client.exec_chat_stream(target, request, Some(&options)).await {
                 Err(error) => nib_model::events([Event::End(failed(&error))]),
@@ -197,7 +220,7 @@ impl Remote {
     }
 }
 
-fn to_genai(request: Request, tag: &str) -> ChatRequest {
+fn to_genai(request: Request, tag: &str, protocol: Protocol) -> ChatRequest {
     let mut messages: Vec<ChatMessage> = Vec::with_capacity(request.messages.len());
     for message in request.messages {
         match message {
@@ -237,15 +260,35 @@ fn to_genai(request: Request, tag: &str) -> ChatRequest {
         out = out.with_system(request.system);
     }
     if !request.tools.is_empty() {
-        out = out.with_tools(
-            request
-                .tools
-                .into_iter()
-                .map(|t| Tool::new(t.name).with_description(t.description).with_schema(t.parameters))
-                .collect::<Vec<_>>(),
-        );
+        out = out.with_tools(request.tools.into_iter().map(|t| to_genai_tool(t, protocol)).collect::<Vec<_>>());
     }
     out
+}
+
+fn to_genai_tool(tool: ToolSpec, protocol: Protocol) -> Tool {
+    let ToolSpec { name, description, parameters } = tool;
+    // `genai` replaces any tool with this name by the provider's own web search. It merges the
+    // config over that, which puts the caller's tool back.
+    let config = match protocol {
+        _ if name != "web_search" => None,
+        Protocol::Anthropic => {
+            Some(json!({ "type": "custom", "description": description, "input_schema": parameters }))
+        }
+        Protocol::OpenaiResponses => {
+            Some(json!({ "type": "function", "name": name, "description": description, "parameters": parameters }))
+        }
+        _ => None,
+    };
+    let tool = Tool::new(name).with_description(description).with_schema(parameters);
+    match config {
+        Some(config) => tool.with_config(ToolConfig::Custom(config)),
+        None => tool,
+    }
+}
+
+/// Names that `genai` sends to Gemini as a hosted tool, with no way around it.
+fn is_gemini_hosted(name: &str) -> bool {
+    matches!(name, "googleSearch" | "googleSearchRetrieval" | "codeExecution" | "urlContext")
 }
 
 fn finished(end: StreamEnd, tag: &str) -> End {
@@ -314,11 +357,12 @@ fn failed(error: &genai::Error) -> End {
     End::new(Stop::Failed(Failure { kind, message }))
 }
 
-/// An error after some of the response may have arrived.
+/// An error from the stream. `genai` connects on the first read, so this can
+/// also be a request that never got an answer.
 fn broken(error: &genai::Error) -> End {
     let (kind, message) = explain(error);
     End::new(match kind {
-        FailureKind::Unreachable | FailureKind::Other => Stop::Incomplete(message),
+        FailureKind::Other => Stop::Incomplete(message),
         _ => Stop::Failed(Failure { kind, message }),
     })
 }
@@ -329,7 +373,7 @@ fn explain(error: &genai::Error) -> (FailureKind, String) {
         let kind = match code {
             401 | 403 => FailureKind::Credential,
             404 => FailureKind::Model,
-            408 | 429 | 500..=599 => FailureKind::Busy,
+            402 | 408 | 429 | 500..=599 => FailureKind::Busy,
             300..=399 => FailureKind::Rejected,
             _ => FailureKind::Rejected,
         };
@@ -348,7 +392,13 @@ fn explain(error: &genai::Error) -> (FailureKind, String) {
             if let Some(E::StreamResponseNotSse { status: code, body, .. }) = error.downcast_ref::<E>() {
                 return status(code.as_u16(), body);
             }
-            (FailureKind::Unreachable, chain(error.as_ref()))
+            let kind = match error.downcast_ref::<reqwest::Error>() {
+                Some(e) if e.is_request() => FailureKind::Unreachable,
+                // Such as a key with a line break in it. Nothing was sent.
+                Some(e) if e.is_builder() => FailureKind::Rejected,
+                _ => FailureKind::Other,
+            };
+            (kind, chain(error.as_ref()))
         }
         E::WebModelCall { webc_error, .. } | E::WebAdapterCall { webc_error, .. } => {
             (FailureKind::Unreachable, chain(webc_error))

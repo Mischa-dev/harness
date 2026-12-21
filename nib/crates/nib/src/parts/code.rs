@@ -22,6 +22,8 @@ use crate::part::{Desk, Part};
 /// files, network or credentials. Every call it makes comes back here.
 pub struct Code;
 
+pub const RUN_CODE: &str = "run_code";
+
 /// Where the helper is, if it is installed.
 fn helper(home: &Path) -> Option<PathBuf> {
     let name = if cfg!(windows) { "nib-code.exe" } else { "nib-code" };
@@ -311,7 +313,7 @@ impl Part for Code {
                      There is no network, file, module or timer access. Available functions:\n{}",
                     if signatures.is_empty() { "(none)".into() } else { signatures.join("\n") }
                 );
-                spec("run_code", &description, &[("code", json!({ "type": "string" }))])
+                spec(RUN_CODE, &description, &[("code", json!({ "type": "string" }))])
             }
             fn effect(&self) -> Effect {
                 Effect::Read

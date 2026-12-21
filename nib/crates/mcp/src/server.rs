@@ -54,12 +54,27 @@ impl ClientHandler for Refusing {
     }
 }
 
-/// The server's process group. The SDK stops it politely on `close`. If we are
-/// dropped before that finishes, as when nib exits, this kills it at once.
+/// The server and everything it started. The SDK stops them politely when a
+/// connection is closed. Dropping one kills them at once instead, because nib
+/// may be about to exit and nothing would finish the polite way.
+#[derive(Clone, Default)]
+pub struct Group(Arc<Mutex<Option<i32>>>);
+
+impl Group {
+    fn kill(&self) {
+        let leader = lock(&self.0).take();
+        #[cfg(unix)]
+        if let Some(leader) = leader {
+            let _ = nix::sys::signal::killpg(nix::unistd::Pid::from_raw(leader), nix::sys::signal::Signal::SIGKILL);
+        }
+        #[cfg(not(unix))]
+        let _ = leader;
+    }
+}
+
 struct Child {
     process: TokioChildProcess,
-    #[cfg(unix)]
-    group: Option<nix::unistd::Pid>,
+    group: Group,
 }
 
 impl Transport<RoleClient> for Child {
@@ -75,26 +90,22 @@ impl Transport<RoleClient> for Child {
     }
     async fn close(&mut self) -> std::io::Result<()> {
         self.process.close().await?;
-        #[cfg(unix)]
-        {
-            self.group = None;
-        }
+        // Nothing is left to kill, and the number may be used again.
+        *lock(&self.group.0) = None;
         Ok(())
     }
 }
 
-#[cfg(unix)]
 impl Drop for Child {
     fn drop(&mut self) {
-        if let Some(group) = self.group {
-            let _ = nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL);
-        }
+        self.group.kill();
     }
 }
 
 /// A server that answered, and what it offers.
 pub struct Connected {
     pub service: Service,
+    pub group: Group,
     pub cleaner: Cleaner,
     pub tools: Vec<Listed>,
     /// It listed more tools than we read.
@@ -127,11 +138,8 @@ pub async fn connect(config: &Config, name: &str, server: &Server, program: &Pro
         .spawn()
         .map_err(|e| format!("{name} did not start: {e}"))?;
     let errors = last_words(errors.expect("stderr is piped"));
-    let child = Child {
-        #[cfg(unix)]
-        group: process.id().and_then(|id| i32::try_from(id).ok()).map(nix::unistd::Pid::from_raw),
-        process,
-    };
+    let group = Group(Arc::new(Mutex::new(process.id().and_then(|id| i32::try_from(id).ok()))));
+    let child = Child { process, group: group.clone() };
 
     let talking = async {
         let service = serve_client(Refusing, child).await.map_err(|e| e.to_string())?;
@@ -140,7 +148,7 @@ pub async fn connect(config: &Config, name: &str, server: &Server, program: &Pro
         Ok::<_, String>((service, tools, more))
     };
     let why = match tokio::time::timeout(CONNECT, talking).await {
-        Ok(Ok((service, tools, more))) => return Ok(Connected { service, cleaner, tools, more }),
+        Ok(Ok((service, tools, more))) => return Ok(Connected { service, group, cleaner, tools, more }),
         Ok(Err(why)) => why,
         Err(_) => format!("it was not ready within {} seconds", CONNECT.as_secs()),
     };
@@ -197,6 +205,13 @@ pub struct Live {
     pub tools: BTreeMap<String, String>,
     entry: Server,
     used: Mutex<Instant>,
+    group: Group,
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.group.kill();
+    }
 }
 
 impl Live {
@@ -238,9 +253,10 @@ impl Pool {
                  The owner has to review it again"
             ));
         }
-        let Connected { service, cleaner, tools, .. } = connect(config, name, server, &program).await?;
+        let Connected { service, group, cleaner, tools, .. } = connect(config, name, server, &program).await?;
         let tools = tools.into_iter().map(|t| (t.name, t.hash)).collect();
-        let live = Arc::new(Live { service, cleaner, tools, entry: server.clone(), used: Mutex::new(Instant::now()) });
+        let live =
+            Arc::new(Live { service, group, cleaner, tools, entry: server.clone(), used: Mutex::new(Instant::now()) });
         *held = Some(live.clone());
         tokio::spawn(stop_when_idle(Arc::downgrade(&slot), Arc::downgrade(&live), self.idle));
         Ok(live)

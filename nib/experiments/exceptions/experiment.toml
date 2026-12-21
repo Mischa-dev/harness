@@ -1,0 +1,33 @@
+name = "Exceptions to a habit"
+question = "Why does it name the usual place when an exception was saved, and what is the smallest change that fixes it without harming ordinary weeks?"
+
+# The first version is the one in use. The others are compared with it.
+[[version]]
+name = "current"
+program = "nib"
+context = "standard"
+about = "Up to 4 KB of notes. When they do not all fit, those that match the question's words, then the newest."
+
+[[version]]
+name = "more-room"
+program = "candidate-exceptions"
+context = "more-room"
+about = "The cheap alternative: the same choice with 16 KB of room."
+
+[[version]]
+name = "today-first"
+program = "candidate-exceptions"
+context = "today-first"
+about = "Notes dated for today go first."
+
+[[version]]
+name = "asked-day"
+program = "candidate-exceptions"
+context = "asked-day"
+about = "Notes dated for the day the question is about go first, then habits of that weekday."
+
+[[version]]
+name = "passages"
+program = "candidate-exceptions"
+context = "passages"
+about = "A different strategy: only the few notes that bear on the day or share words, never a summary."

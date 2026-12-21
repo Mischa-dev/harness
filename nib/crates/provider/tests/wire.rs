@@ -288,6 +288,12 @@ fn stops(protocol: Protocol) -> [&'static str; 4] {
     }
 }
 
+/// The stream up to and including the event that contains `marker`.
+fn through<'a>(body: &'a str, marker: &str) -> &'a str {
+    let at = body.find(marker).unwrap();
+    &body[..at + body[at..].find("\n\n").unwrap() + 2]
+}
+
 fn weather() -> ToolSpec {
     let parameters = json!({ "type": "object", "properties": { "city": { "type": "string" } }, "required": ["city"] });
     ToolSpec { name: "weather".into(), description: "Look up the weather.".into(), parameters }
@@ -419,10 +425,8 @@ async fn a_tool_is_never_swapped_for_one_the_provider_hosts() {
         assert_eq!(inner.get("parameters").or(inner.get("input_schema")), Some(&tool.parameters), "{protocol:?}");
     }
     let server = Server::start(vec![Reply::error(500, "")]).await;
-    let request = Request {
-        tools: vec![ToolSpec { name: "codeExecution".into(), ..weather() }],
-        ..Request::ask("Hello?")
-    };
+    let request =
+        Request { tools: vec![ToolSpec { name: "codeExecution".into(), ..weather() }], ..Request::ask("Hello?") };
     let (response, _) = ask(&server.remote(Protocol::Gemini), request).await;
     assert_eq!((failure(&response), server.requests()), (FailureKind::Rejected, 0));
 }
@@ -466,12 +470,14 @@ async fn a_cut_connection_is_incomplete_and_proposes_nothing() {
         let said = text(protocol, &["Hel", "lo there"], stops(protocol)[0]);
         let called = calls(protocol, &[("a", "weather", &["{\"city\":", "\"Oslo\"}"])], stops(protocol)[1]);
         // The last case has every argument byte and lacks only the provider's word that it finished.
-        let cases = [(&said, "lo there", "Hel"), (&called, "\\\"Oslo", "Looking."), (&called, "\"usage\":{\"o", "Looking.")];
-        for (body, marker, text) in cases {
-            let Some(at) = body.find(marker) else {
-                assert_eq!(protocol, Protocol::OpenaiChat, "{marker}");
-                continue;
-            };
+        let word = format!("\"{}\"", stops(protocol)[1]);
+        let last = called.rfind(&word).unwrap();
+        let cases = [
+            (&said, said.find("lo there").unwrap(), "Hel"),
+            (&called, called.find("\\\"Oslo").unwrap(), "Looking."),
+            (&called, last, "Looking."),
+        ];
+        for (body, at, text) in cases {
             // A dropped connection, and one that closes as if all were well.
             for after in [After::Cut, After::Finish] {
                 let (response, _, _) = replay(protocol, Reply::sse(&body[..at]).after(after)).await;
@@ -516,9 +522,9 @@ async fn a_refusal_is_not_an_answer() {
 async fn an_error_inside_the_stream_is_a_failure() {
     let error = json!({ "type": "error", "error": { "type": "overloaded_error", "message": "invented reason" } });
     for protocol in BOTH {
-        let body = text(protocol, &["Hel"], stops(protocol)[0]);
-        let cut = body.find("Hel").unwrap() + body[body.find("Hel").unwrap()..].find("\n\n").unwrap() + 2;
-        let (response, _, _) = replay(protocol, Reply::sse(&(body[..cut].to_string() + &anthropic(error.clone())))).await;
+        let said = text(protocol, &["Hel"], stops(protocol)[0]);
+        let body = through(&said, "Hel").to_string() + &anthropic(error.clone());
+        let (response, _, _) = replay(protocol, Reply::sse(&body)).await;
         assert_eq!((failure(&response), response.text.as_str()), (FailureKind::Busy, "Hel"));
         assert!(format!("{:?}", response.end.stop).contains("invented reason"));
     }
@@ -558,6 +564,18 @@ async fn nobody_answering_is_unreachable() {
         let route = Route { protocol, endpoint, model: "test-model".into(), key: None };
         let (response, _) = ask(&Remote::new(route).unwrap(), Request::ask("Hello?")).await;
         assert_eq!(failure(&response), FailureKind::Unreachable);
+    }
+}
+
+#[tokio::test]
+async fn a_key_that_cannot_be_a_header_is_rejected_without_a_request() {
+    for protocol in BOTH {
+        let server = Server::start(vec![Reply::error(500, "")]).await;
+        let key = Some("invented\nkey".into());
+        let route = Route { protocol, endpoint: server.url.clone(), model: "test-model".into(), key };
+        let (response, _) = ask(&Remote::new(route).unwrap(), Request::ask("Hello?")).await;
+        assert_eq!((failure(&response), server.requests()), (FailureKind::Rejected, 0));
+        assert!(!format!("{:?}", response.end).contains("invented"));
     }
 }
 
@@ -623,14 +641,16 @@ async fn a_loopback_request_never_goes_through_a_proxy() {
 async fn dropping_the_stream_closes_the_connection() {
     for protocol in BOTH {
         let body = text(protocol, &["Hel"], stops(protocol)[0]);
-        let started = body.find("Hel").unwrap() + 40;
         // Once in the middle of an answer, once while waiting for the first word.
-        for pieces in [vec![body.as_bytes()[..started].to_vec(), b"\"}\n\n".to_vec()], vec![]] {
-            let mut server = Server::start(vec![Reply::pieces(pieces.clone()).after(After::Hang)]).await;
+        for (body, words) in [(through(&body, "Hel"), 1), ("", 0)] {
+            let mut server = Server::start(vec![Reply::sse(body).after(After::Hang)]).await;
             let mut stream = server.remote(protocol).stream(Request::ask("Hello?"));
-            let wait = Duration::from_millis(100);
-            while let Ok(Some(_)) = tokio::time::timeout(wait, nib_model::next(&mut stream)).await {}
-            assert_eq!(server.requests(), 1);
+            let (wait, mut heard) = (Duration::from_millis(100), 0);
+            while let Ok(event) = tokio::time::timeout(wait, nib_model::next(&mut stream)).await {
+                assert_eq!(event, Some(Event::Text("Hel".into())));
+                heard += 1;
+            }
+            assert_eq!((server.requests(), heard), (1, words));
             let dropped = Instant::now();
             drop(stream);
             let took = server.client_left().await.duration_since(dropped);
@@ -678,9 +698,8 @@ async fn parallel_calls_keep_their_results_on_the_wire() {
                 hurry
             ])
         } else {
-            let result = |id: &str, content: &str| {
-                json!({ "type": "tool_result", "tool_use_id": id, "content": content })
-            };
+            let result =
+                |id: &str, content: &str| json!({ "type": "tool_result", "tool_use_id": id, "content": content });
             json!([
                 asked,
                 { "role": "assistant", "content": [

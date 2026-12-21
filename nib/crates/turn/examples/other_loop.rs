@@ -17,7 +17,11 @@ impl Driver for QuietUnlessNeeded {
         let text = match host.call(&check).await {
             Ok(inbox) if inbox.complete && inbox.data == json!([]) => "Nothing new.".to_string(),
             Ok(inbox) => {
-                let request = Request { system: "Say what is new in one line.".into(), messages: vec![Message::user(inbox.for_model())], ..Request::default() };
+                let request = Request {
+                    system: "Say what is new in one line.".into(),
+                    messages: vec![Message::user(inbox.for_model())],
+                    ..Request::default()
+                };
                 let response = host.infer(request).await?;
                 out.push(Message::assistant(response.text));
                 return Ok(response.end.stop);
@@ -35,9 +39,15 @@ async fn main() {
     for (day, inbox) in [("quiet", json!([])), ("busy", json!(["Invoice from the piano tuner"]))] {
         let model = Script::new([Script::text("The piano tuner sent an invoice.")]);
         let mut tools = Tools::default();
-        let read = function("inbox", "New messages.", Effect::Read, &[], move |_: Value| Ok(Output::data(inbox.clone())));
+        let read =
+            function("inbox", "New messages.", Effect::Read, &[], move |_: Value| Ok(Output::data(inbox.clone())));
         tools.add(read).expect("one tool");
-        let host = Plain { provider: &model, tools: &tools, request: Request::default(), on_text: Box::new(|text| println!("  {text}")) };
+        let host = Plain {
+            provider: &model,
+            tools: &tools,
+            request: Request::default(),
+            on_text: Box::new(|text| println!("  {text}")),
+        };
         println!("{day} day:");
         let mut transcript = vec![];
         QuietUnlessNeeded.run(&host, &mut transcript).await.expect("nothing stops it");

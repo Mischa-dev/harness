@@ -1,6 +1,6 @@
 //! Tools. One function is enough. Nothing here needs a model or an assistant.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{cell::Cell, collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
 use nib_model::ToolSpec;
@@ -171,8 +171,8 @@ impl Tools {
     pub fn get(&self, name: &str) -> Option<&Arc<dyn Tool>> {
         self.0.get(name)
     }
-    pub fn iter(&self) -> impl Iterator<Item = &Arc<dyn Tool>> {
-        self.0.values()
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &Arc<dyn Tool>)> {
+        self.0.iter().map(|(name, tool)| (name.as_str(), tool))
     }
     pub fn retain(&mut self, mut keep: impl FnMut(&str, &dyn Tool) -> bool) {
         self.0.retain(|name, tool| keep(name, tool.as_ref()));
@@ -190,25 +190,25 @@ impl Tools {
 
 /// Check a value against the part of JSON Schema that tool arguments use:
 /// types, enums, constants, required and unknown properties, array items,
-/// numeric and length bounds, and `anyOf`. Anything else is an error, because
-/// skipping a constraint silently would let through what the author forbade.
+/// numeric and length bounds, `anyOf`, `allOf` and references to the schema's
+/// own definitions. Ask [`supported`] first about a schema you did not write,
+/// because a keyword this does not know is not checked.
 pub fn check(schema: &Value, value: &Value) -> Result<(), String> {
-    at(schema, value, "")
+    Checker { root: schema, steps: Cell::new(1_000_000) }.at(schema, value, "", 0)
 }
 
 /// Whether [`check`] understands every keyword in a schema.
 pub fn supported(schema: &Value) -> Result<(), String> {
-    const KNOWN: &[&str] = &[
-        "type",
-        "properties",
-        "required",
-        "additionalProperties",
-        "items",
-        "enum",
-        "const",
-        "anyOf",
+    known(schema, schema)
+}
+
+fn known(root: &Value, schema: &Value) -> Result<(), String> {
+    const KNOWN: &[&str] = &["type", "required", "enum", "const"];
+    const BOUNDS: &[&str] = &[
         "minimum",
         "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
         "minLength",
         "maxLength",
         "minItems",
@@ -222,98 +222,144 @@ pub fn supported(schema: &Value) -> Result<(), String> {
         _ => return Err("a schema must be an object".into()),
     };
     for (key, sub) in map {
-        if !KNOWN.contains(&key.as_str()) && !NOTES.contains(&key.as_str()) {
-            return Err(format!("unsupported schema keyword {key}"));
-        }
         match key.as_str() {
-            "properties" => sub.as_object().into_iter().flat_map(|m| m.values()).try_for_each(supported)?,
-            "items" => supported(sub)?,
-            "additionalProperties" => supported(sub)?,
-            "anyOf" => sub.as_array().into_iter().flatten().try_for_each(supported)?,
-            _ => {}
+            "properties" | "$defs" | "definitions" => {
+                sub.as_object().into_iter().flat_map(|m| m.values()).try_for_each(|s| known(root, s))?;
+            }
+            "items" | "additionalProperties" => known(root, sub)?,
+            "anyOf" | "allOf" => sub.as_array().into_iter().flatten().try_for_each(|s| known(root, s))?,
+            "$ref" => drop(refer(root, sub)?),
+            // An older draft wrote true or false here, which means something else.
+            bound if BOUNDS.contains(&bound) && !sub.is_number() => return Err(format!("{bound} must be a number")),
+            other if [KNOWN, BOUNDS, NOTES].iter().any(|list| list.contains(&other)) => {}
+            other => return Err(format!("unsupported schema keyword {other}")),
         }
     }
     Ok(())
 }
 
-fn at(schema: &Value, value: &Value, path: &str) -> Result<(), String> {
-    let here = || if path.is_empty() { "the arguments".to_string() } else { path.to_string() };
-    let schema = match schema {
-        Value::Bool(true) => return Ok(()),
-        Value::Bool(false) => return Err(format!("{} is not allowed", here())),
-        Value::Object(map) => map,
-        _ => return Err("the tool has an invalid schema".into()),
+/// The definition a `$ref` names. Only whole definitions at the top of the same
+/// schema, because those are the ones [`supported`] has looked at.
+fn refer<'a>(root: &'a Value, reference: &Value) -> Result<&'a Value, String> {
+    let find = |text: &str| {
+        if text == "#" {
+            return Some(root);
+        }
+        let (list, name) = text.strip_prefix("#/")?.split_once('/')?;
+        let plain = matches!(list, "$defs" | "definitions") && !name.contains(['/', '~', '%']);
+        if plain { root.get(list)?.get(name) } else { None }
     };
-    if let Some(types) = schema.get("type") {
-        let names: Vec<&str> = match types {
-            Value::String(s) => vec![s],
-            Value::Array(a) => a.iter().filter_map(Value::as_str).collect(),
-            _ => return Err("the tool has an invalid schema type".into()),
+    reference.as_str().and_then(find).ok_or_else(|| format!("unsupported schema reference {reference}"))
+}
+
+struct Checker<'a> {
+    root: &'a Value,
+    /// References can loop, or branch without end. Both the depth and the total
+    /// work are limited, and running out counts as a mismatch.
+    steps: Cell<u32>,
+}
+
+impl Checker<'_> {
+    fn at(&self, schema: &Value, value: &Value, path: &str, depth: usize) -> Result<(), String> {
+        let here = || if path.is_empty() { "the arguments".to_string() } else { path.to_string() };
+        self.steps.set(self.steps.get().saturating_sub(1));
+        if depth > 128 || self.steps.get() == 0 {
+            return Err(format!("{} is too large or too deeply nested to check", here()));
+        }
+        let at = |schema: &Value, value: &Value, path: &str| self.at(schema, value, path, depth + 1);
+        let schema = match schema {
+            Value::Bool(true) => return Ok(()),
+            Value::Bool(false) => return Err(format!("{} is not allowed", here())),
+            Value::Object(map) => map,
+            _ => return Err("the tool has an invalid schema".into()),
         };
-        if !names.iter().any(|name| is_type(name, value)) {
-            return Err(format!("{} should be {}", here(), names.join(" or ")));
+        if let Some(reference) = schema.get("$ref") {
+            at(refer(self.root, reference)?, value, path)?;
         }
-    }
-    if let Some(allowed) = schema.get("enum").and_then(Value::as_array)
-        && !allowed.contains(value)
-    {
-        let list = allowed.iter().map(Value::to_string).collect::<Vec<_>>().join(", ");
-        return Err(format!("{} should be one of {list}", here()));
-    }
-    if let Some(constant) = schema.get("const")
-        && constant != value
-    {
-        return Err(format!("{} should be {constant}", here()));
-    }
-    if let Some(options) = schema.get("anyOf").and_then(Value::as_array)
-        && !options.iter().any(|o| at(o, value, path).is_ok())
-    {
-        return Err(format!("{} matches none of the allowed forms", here()));
-    }
-    let bound = |key: &str| schema.get(key).and_then(Value::as_f64);
-    let within = |n: f64, low: &str, high: &str, what: &str| {
-        if bound(low).is_some_and(|b| n < b) {
-            return Err(format!("{} {what} is below {}", here(), schema[low]));
+        for each in schema.get("allOf").and_then(Value::as_array).into_iter().flatten() {
+            at(each, value, path)?;
         }
-        if bound(high).is_some_and(|b| n > b) {
-            return Err(format!("{} {what} is above {}", here(), schema[high]));
+        if let Some(types) = schema.get("type") {
+            let names: Vec<&str> = match types {
+                Value::String(s) => vec![s],
+                Value::Array(a) => a.iter().filter_map(Value::as_str).collect(),
+                _ => return Err("the tool has an invalid schema type".into()),
+            };
+            if !names.iter().any(|name| is_type(name, value)) {
+                return Err(format!("{} should be {}", here(), names.join(" or ")));
+            }
+        }
+        if let Some(allowed) = schema.get("enum").and_then(Value::as_array)
+            && !allowed.contains(value)
+        {
+            let list = allowed.iter().map(Value::to_string).collect::<Vec<_>>().join(", ");
+            return Err(format!("{} should be one of {list}", here()));
+        }
+        if let Some(constant) = schema.get("const")
+            && constant != value
+        {
+            return Err(format!("{} should be {constant}", here()));
+        }
+        if let Some(options) = schema.get("anyOf").and_then(Value::as_array)
+            && !options.iter().any(|o| at(o, value, path).is_ok())
+        {
+            return Err(format!("{} matches none of the allowed forms", here()));
+        }
+        let bound = |key: &str| schema.get(key).and_then(Value::as_f64);
+        let within = |n: f64, low: &str, high: &str, what: &str| {
+            if bound(low).is_some_and(|b| n < b) {
+                return Err(format!("{} {what} is below {}", here(), schema[low]));
+            }
+            if bound(high).is_some_and(|b| n > b) {
+                return Err(format!("{} {what} is above {}", here(), schema[high]));
+            }
+            Ok(())
+        };
+        match value {
+            Value::Number(n) => {
+                let n = n.as_f64().unwrap_or(f64::NAN);
+                within(n, "minimum", "maximum", "value")?;
+                if bound("exclusiveMinimum").is_some_and(|b| n <= b) {
+                    return Err(format!("{} should be above {}", here(), schema["exclusiveMinimum"]));
+                }
+                if bound("exclusiveMaximum").is_some_and(|b| n >= b) {
+                    return Err(format!("{} should be below {}", here(), schema["exclusiveMaximum"]));
+                }
+            }
+            Value::String(s) => within(s.chars().count() as f64, "minLength", "maxLength", "length")?,
+            Value::Array(items) => {
+                within(items.len() as f64, "minItems", "maxItems", "length")?;
+                if let Some(each) = schema.get("items") {
+                    for (i, item) in items.iter().enumerate() {
+                        at(each, item, &format!("{path}[{i}]"))?;
+                    }
+                }
+            }
+            Value::Object(map) => {
+                let join = |key: &str| if path.is_empty() { key.to_string() } else { format!("{path}.{key}") };
+                for name in
+                    schema.get("required").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str)
+                {
+                    if !map.contains_key(name) {
+                        return Err(format!("{} is missing", join(name)));
+                    }
+                }
+                let properties = schema.get("properties").and_then(Value::as_object);
+                for (key, item) in map {
+                    match properties.and_then(|p| p.get(key)) {
+                        Some(sub) => at(sub, item, &join(key))?,
+                        None => match schema.get("additionalProperties") {
+                            None => {}
+                            Some(Value::Bool(false)) => return Err(format!("{} is not a known argument", join(key))),
+                            Some(sub) => at(sub, item, &join(key))?,
+                        },
+                    }
+                }
+            }
+            _ => {}
         }
         Ok(())
-    };
-    match value {
-        Value::Number(n) => within(n.as_f64().unwrap_or(f64::NAN), "minimum", "maximum", "value")?,
-        Value::String(s) => within(s.chars().count() as f64, "minLength", "maxLength", "length")?,
-        Value::Array(items) => {
-            within(items.len() as f64, "minItems", "maxItems", "length")?;
-            if let Some(each) = schema.get("items") {
-                for (i, item) in items.iter().enumerate() {
-                    at(each, item, &format!("{path}[{i}]"))?;
-                }
-            }
-        }
-        Value::Object(map) => {
-            let join = |key: &str| if path.is_empty() { key.to_string() } else { format!("{path}.{key}") };
-            for name in schema.get("required").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str)
-            {
-                if !map.contains_key(name) {
-                    return Err(format!("{} is missing", join(name)));
-                }
-            }
-            let properties = schema.get("properties").and_then(Value::as_object);
-            for (key, item) in map {
-                match properties.and_then(|p| p.get(key)) {
-                    Some(sub) => at(sub, item, &join(key))?,
-                    None => match schema.get("additionalProperties") {
-                        None => {}
-                        Some(Value::Bool(false)) => return Err(format!("{} is not a known argument", join(key))),
-                        Some(sub) => at(sub, item, &join(key))?,
-                    },
-                }
-            }
-        }
-        _ => {}
     }
-    Ok(())
 }
 
 fn is_type(name: &str, value: &Value) -> bool {
@@ -328,5 +374,71 @@ fn is_type(name: &str, value: &Value) -> bool {
             value.as_i64().is_some() || value.as_u64().is_some() || value.as_f64().is_some_and(|f| f.fract() == 0.0)
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn exclusive_bounds_leave_out_the_bound() {
+        let schema = json!({ "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 10 });
+        assert!(supported(&schema).is_ok());
+        assert!(check(&schema, &json!(0.5)).is_ok());
+        assert_eq!(check(&schema, &json!(0)).unwrap_err(), "the arguments should be above 0");
+        assert_eq!(check(&schema, &json!(10)).unwrap_err(), "the arguments should be below 10");
+        assert!(supported(&json!({ "minimum": 0, "exclusiveMinimum": true })).is_err());
+    }
+
+    #[test]
+    fn references_and_all_of_are_followed() {
+        // The shape pydantic writes for a nested model with a default.
+        let schema = json!({
+            "$defs": { "Place": { "type": "object", "properties": { "city": { "type": "string" } }, "required": ["city"] } },
+            "type": "object",
+            "properties": {
+                "to": { "$ref": "#/$defs/Place", "description": "where" },
+                "from": { "allOf": [{ "$ref": "#/$defs/Place" }], "default": {} },
+                "via": { "anyOf": [{ "$ref": "#/$defs/Place" }, { "type": "null" }] }
+            }
+        });
+        assert!(supported(&schema).is_ok());
+        assert!(check(&schema, &json!({ "to": { "city": "Oslo" }, "via": null })).is_ok());
+        assert_eq!(check(&schema, &json!({ "to": {} })).unwrap_err(), "to.city is missing");
+        assert_eq!(check(&schema, &json!({ "from": { "city": 1 } })).unwrap_err(), "from.city should be string");
+        assert!(check(&schema, &json!({ "via": {} })).is_err());
+    }
+
+    #[test]
+    fn what_cannot_be_checked_is_refused() {
+        for bad in ["#/$defs/Gone", "#/properties/a", "#/$defs/A/properties", "other.json", "https://x.example/a"] {
+            let schema = json!({ "$defs": { "A": { "properties": {} } }, "properties": { "a": { "$ref": bad } } });
+            assert!(supported(&schema).is_err(), "{bad}");
+            assert!(check(&schema, &json!({ "a": 1 })).is_err(), "{bad}");
+        }
+        assert!(supported(&json!({ "$defs": { "A": { "pattern": "^a" } } })).is_err());
+        assert!(supported(&json!({ "oneOf": [] })).is_err());
+    }
+
+    #[test]
+    fn a_recursive_schema_ends() {
+        let tree = json!({
+            "$defs": { "Node": { "type": "object", "properties": {
+                "name": { "type": "string" }, "children": { "type": "array", "items": { "$ref": "#/$defs/Node" } }
+            }}},
+            "$ref": "#/$defs/Node"
+        });
+        assert!(supported(&tree).is_ok());
+        assert!(check(&tree, &json!({ "children": [{ "name": "a", "children": [{ "name": "b" }] }] })).is_ok());
+        assert!(check(&tree, &json!({ "children": [{ "children": [{ "name": 1 }] }] })).is_err());
+
+        // These never reach a smaller value. The second also doubles each time.
+        let circle = json!({ "$defs": { "A": { "$ref": "#/$defs/A" } }, "$ref": "#/$defs/A" });
+        assert!(check(&circle, &json!(1)).is_err());
+        let double = json!({ "anyOf": [{ "$ref": "#" }, { "$ref": "#" }] });
+        assert!(check(&double, &json!(1)).is_err());
     }
 }

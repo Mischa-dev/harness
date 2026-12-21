@@ -26,7 +26,7 @@ impl Part for Web {
         "web"
     }
     fn about(&self) -> &str {
-        "a page on this computer for talking, notes, reminders and approvals"
+        "gives you a page on this computer for talking, notes, reminders and approvals"
     }
 
     /// Only while someone is looking at a page. Otherwise a reminder waits.
