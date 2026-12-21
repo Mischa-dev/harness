@@ -419,3 +419,20 @@ async fn a_long_conversation_survives_forgetting_its_beginning() {
     let sizes: Vec<usize> = outcome.report.requests.iter().map(|r| r.bytes).collect();
     assert!(sizes.len() > 2 && sizes.iter().all(|s| *s < 80_000), "{sizes:?}");
 }
+
+/// Seen with a real small model: it saved the exception and dropped the rule.
+#[tokio::test]
+async fn an_exception_cannot_replace_the_usual_fact() {
+    let world = World::at("2031-04-01T18:00");
+    let exception = |replaces: Option<&str>| {
+        let mut a = json!({ "text": "Choir is at the Library", "from": "2031-04-03", "until": "2031-04-03" });
+        replaces.iter().for_each(|n| a["replaces"] = json!(n));
+        Script::call("a", "remember", a)
+    };
+    let script = Arc::new(Script::new([exception(Some("n1")), exception(None), Script::text("Noted.")]));
+    let nib = world.scripted(&script);
+    nib.store.add_note(1, "Choir is at North Hall", None, None, None).unwrap();
+    say(&nib, &chat(&nib), "Just this Thursday we are at the Library").await;
+    let kept: Vec<String> = nib.store.notes(1, false).unwrap().into_iter().map(|n| n.text).collect();
+    assert_eq!(kept, ["Choir is at North Hall", "Choir is at the Library"]);
+}

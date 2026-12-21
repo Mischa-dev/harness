@@ -55,6 +55,15 @@ impl Part for Notes {
                         _ => return Err(ToolError::Arguments(format!("{reference} is not a note like n3"))),
                     },
                 };
+                // A model that mixes these up would lose the usual fact for good.
+                if let (Some(_), Some(old)) = (days, replaces)
+                    && desk.store.note(desk.space, old).is_ok_and(|n| n.days.is_none())
+                {
+                    return Err(ToolError::Arguments(format!(
+                        "n{old} is a usual fact, and something for certain days does not replace it. \
+                         Nothing was saved. Call remember again without replaces, and both will be kept"
+                    )));
+                }
                 let id = desk
                     .store
                     .add_note(desk.space, text(&a, "text"), days, desk.message, replaces)
