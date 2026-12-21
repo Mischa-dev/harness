@@ -29,7 +29,8 @@ async fn main() {
     match args.first().map(String::as_str) {
         Some("context") => context_cmd(&args[1..]).await,
         Some("codemode") => codemode_cmd().await,
-        _ => eprintln!("usage: tern-lab context [CASES.json...] | codemode"),
+        Some("bench") => bench_cmd().await,
+        _ => eprintln!("usage: tern-lab context [CASES.json...] | codemode | bench"),
     }
 }
 
@@ -397,4 +398,119 @@ async fn codemode_cmd() {
     let _ = std::fs::write(root().join("lab/results/codemode.md"), &report);
     let _ = std::fs::write(root().join("lab/results/codemode.json"), serde_json::to_string_pretty(&out).unwrap());
     eprintln!("\nwrote lab/results/codemode.md");
+}
+
+// ------------------------------------------------------------------ bench
+
+/// Bytes the model is sent before the conversation itself: system text plus tool descriptions.
+fn fixed_request_bytes(a: &tern::Assistant) -> (usize, usize, usize) {
+    let s = a.session(OWNER, false).unwrap();
+    let plan = a.preview(&s, "hi").unwrap();
+    let specs = a.offered_specs(&s);
+    (plan.system.len(), serde_json::to_string(&specs).unwrap().len(), specs.len())
+}
+
+fn median(v: &mut [f64]) -> f64 {
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    v[v.len() / 2]
+}
+
+async fn bench_cmd() {
+    let mut report = String::from("# Costs of optional parts, startup and harness overhead\n\nMeasured by `tern-lab bench` (debug or release, as noted at the bottom). Token figures are estimates (bytes/4).\n\n## What each optional part adds to every request\n\n| configuration | system bytes | tool-description bytes | tools offered | est. tokens per request before the conversation |\n|---|---|---|---|---|\n");
+    let mut out = vec![];
+    let cal = root().join("fixtures/calendar-week.json");
+    type Tweak = Box<dyn Fn(&mut Config, &Path)>;
+    let configs: Vec<(&str, Tweak)> = vec![
+        ("minimal: reminders off, nothing optional", Box::new(|c, _| c.features.reminders = false)),
+        ("default", Box::new(|_, _| {})),
+        ("default + 100 installed, unselected skills", Box::new(|_, h| make_skills(h, 100))),
+        ("default + 1 selected skill", Box::new(|c, h| {
+            make_skills(h, 1);
+            c.features.skills = vec!["skill-000".into()];
+        })),
+        ("default + messaging others", Box::new(|c, _| c.features.messaging = true)),
+        ("default + calendar source", Box::new(move |c, _| c.sources.calendar = cal_path())),
+        ("default + calendar + Code Mode", Box::new(move |c, _| {
+            c.sources.calendar = cal_path();
+            c.features.code_mode = true;
+        })),
+    ];
+    let _ = cal;
+    for (label, f) in &configs {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = Config::default();
+        f(&mut cfg, dir.path());
+        let a = Builder::with_config(dir.path(), cfg).provider(Arc::new(Reader::default()) as Arc<dyn Provider>).build().unwrap();
+        let (sys, tools, n) = fixed_request_bytes(&a);
+        report.push_str(&format!("| {label} | {sys} | {tools} | {n} | {} |\n", (sys + tools) / 4));
+        out.push(json!({"config": label, "system_bytes": sys, "tool_bytes": tools, "tools": n}));
+    }
+
+    // Startup: building the assistant (open database, read config, build tools).
+    report.push_str("\n## Startup (library build of the assistant, n=21)\n\n| state | median ms | max ms |\n|---|---|---|\n");
+    for (label, notes) in [("fresh home", 0usize), ("home with 2,000 notes and 2,000 messages", 2000)] {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let a = Builder::with_config(dir.path(), Config::default()).provider(Arc::new(Reader::default()) as Arc<dyn Provider>).build().unwrap();
+            let st = a.store.lock().unwrap();
+            st.conn.execute_batch("BEGIN").unwrap();
+            let conv = st.new_conversation(OWNER, 0).unwrap();
+            for i in 0..notes {
+                st.add_note(OWNER, &format!("note {i} about topic {}", i % 37), "bench", "2031-04-01", 0).unwrap();
+                st.append(conv, &Message::user(format!("message {i}")), "2031-04-01", 0).unwrap();
+            }
+            st.conn.execute_batch("COMMIT").unwrap();
+        }
+        let mut ms = vec![];
+        for _ in 0..21 {
+            let t = Instant::now();
+            let a = Builder::with_config(dir.path(), Config::default()).provider(Arc::new(Reader::default()) as Arc<dyn Provider>).build().unwrap();
+            let _ = a.session(OWNER, false).unwrap();
+            ms.push(t.elapsed().as_secs_f64() * 1000.0);
+        }
+        let max = ms.iter().cloned().fold(0.0, f64::max);
+        let med = median(&mut ms);
+        report.push_str(&format!("| {label} | {med:.2} | {max:.2} |\n"));
+        out.push(json!({"startup": label, "median_ms": med, "max_ms": max}));
+    }
+
+    // Harness overhead: everything the assistant does around an instant model.
+    report.push_str("\n## Harness work per turn with an instant scripted model (n=300 turns, one conversation)\n\n| measure | median | p95 | max |\n|---|---|---|---|\n");
+    let dir = tempfile::tempdir().unwrap();
+    let n = 300;
+    let prov = Arc::new(Scripted::new((0..n).map(|i| Scripted::text(&format!("reply {i}"))).collect::<Vec<_>>()));
+    let a = Builder::with_config(dir.path(), Config::default()).provider(prov as Arc<dyn Provider>).build().unwrap();
+    let mut s = a.session(OWNER, false).unwrap();
+    let (mut pre, mut total) = (vec![], vec![]);
+    for i in 0..n {
+        let mut ui = Collect::default();
+        let t = Instant::now();
+        let r = a.turn(&mut s, &format!("question number {i} about rehearsals"), &mut ui, Cancel::new()).await;
+        total.push(t.elapsed().as_secs_f64() * 1e6);
+        pre.push(r.harness_us as f64);
+    }
+    for (label, v) in [("before the model request (context + plan audit), µs", &mut pre), ("whole turn incl. durable writes (fsync), µs", &mut total)] {
+        let max = v.iter().cloned().fold(0.0, f64::max);
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let p95 = v[v.len() * 95 / 100];
+        report.push_str(&format!("| {label} | {:.0} | {p95:.0} | {max:.0} |\n", v[v.len() / 2]));
+        out.push(json!({"turn_measure": label, "median": v[v.len() / 2], "p95": p95, "max": max}));
+    }
+    report.push_str(&format!("\nBuild profile: {}.\n", if cfg!(debug_assertions) { "debug (expect release to be faster)" } else { "release" }));
+    print!("{report}");
+    let _ = std::fs::write(root().join("lab/results/bench.md"), &report);
+    let _ = std::fs::write(root().join("lab/results/bench.json"), serde_json::to_string_pretty(&out).unwrap());
+    eprintln!("wrote lab/results/bench.md");
+}
+
+fn cal_path() -> String {
+    root().join("fixtures/calendar-week.json").display().to_string()
+}
+
+fn make_skills(home: &Path, n: usize) {
+    for i in 0..n {
+        let d = home.join("skills").join(format!("skill-{i:03}"));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("SKILL.md"), format!("---\nname: skill-{i:03}\ndescription: Skill number {i}, which does something specific and moderately long to describe.\n---\n{}", "Body text. ".repeat(200))).unwrap();
+    }
 }
