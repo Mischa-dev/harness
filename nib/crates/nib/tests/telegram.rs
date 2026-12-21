@@ -140,7 +140,8 @@ impl Api {
         self.push(update, chat, from, json!({ "text": text }));
     }
     fn push(&self, update: i64, chat: i64, from: i64, extra: Value) {
-        let mut message = json!({ "message_id": update, "date": 1_900_000_000, "chat": room(chat), "from": user(from) });
+        let mut message =
+            json!({ "message_id": update, "date": 1_900_000_000, "chat": room(chat), "from": user(from) });
         message.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         self.updates.lock().unwrap().push(json!({ "update_id": update, "message": message }));
     }
@@ -169,19 +170,16 @@ impl Api {
     /// The question with buttons, and the id its message got.
     async fn question(&self, nth: usize) -> (i64, Value) {
         for _ in 0..500 {
-            {
+            let found = {
                 let calls = self.calls.lock().unwrap();
-                let sent: Vec<&Value> = calls.iter().filter(|(m, _)| m == "SendMessage").map(|(_, b)| b).collect();
-                let with = sent.iter().enumerate().filter(|(_, b)| b["reply_markup"].is_object()).nth(nth);
-                if let Some((position, body)) = with {
-                    let found = (1000 + position as i64, (*body).clone());
-                    drop(calls);
-                    // Let the bot hear which id it got.
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                    return found;
-                }
+                let sent = calls.iter().filter(|(m, _)| m == "SendMessage").map(|(_, b)| b).enumerate();
+                sent.filter(|(_, b)| b["reply_markup"].is_object()).nth(nth).map(|(i, b)| (1000 + i as i64, b.clone()))
+            };
+            // Also lets the bot hear which id it got.
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            if let Some(found) = found {
+                return found;
             }
-            tokio::time::sleep(Duration::from_millis(20)).await;
         }
         panic!("no question was asked: {:?}", self.calls.lock().unwrap());
     }
@@ -404,6 +402,38 @@ async fn a_repeat_does_nothing_and_a_second_message_does() {
     // Someone who says it twice means it twice.
     bench.api.say(11, OWNER, OWNER, text);
     soon(|| reminders().len() == 2).await;
+
+    bench.clock.0.fetch_add(61, Ordering::SeqCst);
+    let destinations = bench.assistant.destinations(&bench.assistant.config().unwrap());
+    let sent = nib::reminders::deliver_due(&bench.assistant.store, &destinations).await.unwrap();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(bench.api.texts(OWNER).iter().filter(|t| *t == "Reminder: call the plumber").count(), 2);
+}
+
+#[tokio::test]
+async fn a_question_nobody_answers_waits_with_its_buttons() {
+    let bench = Bench::paired().await;
+    let mut config = bench.assistant.config().unwrap();
+    config.local.limits.approval_seconds = 1;
+    config.save_local().unwrap();
+    bench.api.say(10, OWNER, OWNER, "tell ana no hurry");
+    let question = bench.api.question(0).await;
+    bench.api.hears(OWNER, "waits for the person's approval").await;
+    assert_eq!((bench.state(1).as_str(), bench.inbox()), ("waiting", 0));
+    bench.api.press(11, OWNER, &question, 0, OWNER);
+    bench.api.hears(OWNER, "Approved and delivered").await;
+    assert_eq!((bench.state(1).as_str(), bench.inbox()), ("delivered", 1));
+
+    // Stopping while it asks declines it, and the buttons know.
+    config.local.limits.approval_seconds = 60;
+    config.save_local().unwrap();
+    bench.api.say(12, OWNER, OWNER, "tell ana too late");
+    let question = bench.api.question(1).await;
+    bench.api.say(13, OWNER, OWNER, "/stop");
+    bench.api.hears(OWNER, "(stopped)").await;
+    bench.api.press(14, OWNER, &question, 0, OWNER);
+    bench.api.hears(OWNER, "already declined").await;
+    assert_eq!((bench.state(2).as_str(), bench.inbox()), ("declined", 1));
 }
 
 #[tokio::test]
@@ -602,7 +632,10 @@ async fn unlinking_pauses_its_reminders() {
 #[tokio::test]
 async fn polling_trouble_is_explained_and_slows_down() {
     let mut bench = Bench::new().await;
-    *bench.api.polling.lock().unwrap() = Some((409, "Conflict: terminated by other getUpdates request; make sure that only one bot instance is running"));
+    *bench.api.polling.lock().unwrap() = Some((
+        409,
+        "Conflict: terminated by other getUpdates request; make sure that only one bot instance is running",
+    ));
     bench.start();
     tokio::time::sleep(Duration::from_millis(2500)).await;
     let polls = bench.api.count("GetUpdates");

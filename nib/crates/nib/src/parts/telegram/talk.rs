@@ -34,12 +34,7 @@ const PACE: Duration = Duration::from_secs(1);
 impl Hub {
     /// Do what one message asks. `temporary` is this chat's temporary
     /// conversation, if it is in one.
-    pub(super) async fn handle(
-        self: &Arc<Self>,
-        chat: ChatId,
-        job: &Job,
-        temporary: &mut Option<Chat>,
-    ) -> Result<()> {
+    pub(super) async fn handle(self: &Arc<Self>, chat: ChatId, job: &Job, temporary: &mut Option<Chat>) -> Result<()> {
         let store = self.store();
         // It may have been unlinked while this waited in the queue.
         let Some(link) = links::link(store, &chat.to_string())? else { return Ok(()) };
@@ -61,12 +56,17 @@ impl Hub {
         }
         let text = match job.command.as_str() {
             "ask" => {
-                let talk = Arc::new(Talk { hub: self.clone(), chat, reply, group: reply.is_some(), text: Mutex::default() });
+                let talk =
+                    Arc::new(Talk { hub: self.clone(), chat, reply, group: reply.is_some(), text: Mutex::default() });
                 let saved;
                 let here = match temporary {
                     Some(chat) => chat,
                     None => {
-                        saved = Chat { history: History::Saved(self.conversation(&link)?), shared: link.is_group(), ..fresh() };
+                        saved = Chat {
+                            history: History::Saved(self.conversation(&link)?),
+                            shared: link.is_group(),
+                            ..fresh()
+                        };
                         &saved
                     }
                 };
@@ -142,7 +142,6 @@ impl Hub {
             .into()
     }
 }
-
 
 /// The person's side of one turn.
 struct Talk {

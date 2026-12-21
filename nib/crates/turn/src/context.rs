@@ -64,6 +64,12 @@ pub struct Now {
     pub zone: String,
 }
 
+impl Now {
+    pub fn line(&self) -> String {
+        format!("[{} {}, {}, {}]", self.weekday, self.day, self.time, self.zone)
+    }
+}
+
 /// What a strategy has to work with, besides [`Material`].
 #[derive(Clone, Debug, Default)]
 pub struct Brief {
@@ -200,7 +206,7 @@ impl Context for Standard {
                 _ => Message::user(passage.text),
             });
         }
-        out.messages.push(Message::user(&brief.question));
+        out.messages.push(question(brief));
         Ok(out)
     }
 }
@@ -225,19 +231,23 @@ impl Standard {
     }
 }
 
-/// The owner's instructions, the date, and what enabled features offer.
+/// The owner's instructions and what enabled features offer. It has nothing in
+/// it that changes from minute to minute, so a provider can reuse its work on
+/// everything that comes before the question.
 pub fn preamble(brief: &Brief) -> String {
-    let now = &brief.now;
     let mut text = brief.instructions.trim().to_string();
-    if !text.is_empty() {
-        text.push_str("\n\n");
-    }
-    text.push_str(&format!("It is {} {}, {} ({}).", now.weekday, now.day, now.time, now.zone));
     for offer in &brief.offers {
-        text.push_str("\n\n");
+        if !text.is_empty() {
+            text.push_str("\n\n");
+        }
         text.push_str(offer);
     }
     text
+}
+
+/// What the person asked, with the local time they asked it.
+pub fn question(brief: &Brief) -> Message {
+    Message::user(format!("{}\n{}", brief.now.line(), brief.question))
 }
 
 async fn summarize(material: &dyn Material, earlier: Option<Derived>, older: &[Passage]) -> Result<Derived, String> {

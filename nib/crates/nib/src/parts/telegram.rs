@@ -42,8 +42,8 @@ use crate::{
     store::{Result, Store},
 };
 use api::{Account, describe, edit, send};
-use links::{Waiting, link};
 pub use links::{Link, begin_pairing, links, unlink};
+use links::{Waiting, link};
 
 pub struct Telegram;
 
@@ -82,7 +82,11 @@ impl Part for Telegram {
         match words.as_slice() {
             ["pair"] | ["pair", _] => {
                 let space = store.space(words.get(1).unwrap_or(&"me"))?;
-                let name = bot_name(&assistant.config()?).await?;
+                let config = assistant.config()?;
+                if !config.feature("telegram") {
+                    return Err("telegram is off. `nib on telegram` first".into());
+                }
+                let name = bot_name(&config).await?;
                 let code = begin_pairing(store, space)?;
                 println!("Open https://t.me/{name}?start={code} on your phone, or send this to @{name}: {code}");
                 println!("It works once, within ten minutes, while `nib up` is running.");
@@ -258,8 +262,10 @@ impl Hub {
                 return Ok(());
             }
             while tasks.try_join_next().is_some() {}
-            let mut ask =
-                poller.get_updates().timeout(30).allowed_updates([AllowedUpdate::Message, AllowedUpdate::CallbackQuery]);
+            let mut ask = poller
+                .get_updates()
+                .timeout(30)
+                .allowed_updates([AllowedUpdate::Message, AllowedUpdate::CallbackQuery]);
             if let Some((offset, _)) = next.filter(|(_, at)| fresh(*at)) {
                 ask = ask.offset(offset);
             }
@@ -385,8 +391,7 @@ impl Hub {
         if !links::receive(self.store(), &key, Some(&waiting))? {
             return Ok(());
         }
-        let job =
-            Job { key, message: message.id, command, text: rest.to_string(), stop: self.stop.child_token() };
+        let job = Job { key, message: message.id, command, text: rest.to_string(), stop: self.stop.child_token() };
         let gone = rooms.get(&chat).is_none_or(|r| r.jobs.is_closed());
         if gone {
             let (jobs, queue) = mpsc::unbounded_channel();
@@ -527,7 +532,10 @@ impl Hub {
         {
             let mut questions = lock(&self.questions);
             let here = questions.get(&nonce).is_some_and(|q| (q.chat, q.message) == (chat, id));
-            if here && let Some(open) = questions.remove(&nonce) && !open.answer.is_closed() {
+            if here
+                && let Some(open) = questions.remove(&nonce)
+                && !open.answer.is_closed()
+            {
                 // The waiting turn acts on this, so the buttons must not.
                 links::use_buttons(self.store(), &nonce)?;
                 if open.answer.send(yes).is_ok() {

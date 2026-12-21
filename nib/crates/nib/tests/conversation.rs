@@ -32,7 +32,7 @@ async fn a_conversation_survives_a_restart() {
     let id = second.store.conversations(1, 1).unwrap()[0].id;
     say(&second, &Chat::private(1, id), "What is my name?").await;
     let sent = &script.requests()[0].messages;
-    assert_eq!(sent.iter().map(Message::text).collect::<Vec<_>>(), ["My name is Ana.", "Nice to meet you, Ana.", "What is my name?"]);
+    assert_eq!(sent.iter().map(Message::text).collect::<Vec<_>>(), ["My name is Ana.", "Nice to meet you, Ana.", "[Tuesday 2031-04-01, 12:00, America/New_York]\nWhat is my name?"]);
 }
 
 #[tokio::test]

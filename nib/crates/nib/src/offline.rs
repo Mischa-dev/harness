@@ -82,9 +82,8 @@ fn decide(request: &Request) -> Move {
             .collect();
         return Move::Say(results.into_iter().rev().collect::<Vec<_>>().join("\n"));
     }
-    let said = last.text().trim();
+    let (now, said) = clock(last.text());
     let lower = said.to_lowercase();
-    let now = clock(&request.system);
     let day = now.as_ref().and_then(|n| when::day_in(said, n.date())).map(|d| d.to_string());
     let any = |words: &[&str]| words.iter().any(|w| contains(&lower, w));
 
@@ -324,12 +323,15 @@ fn subject(said: &str) -> String {
     said.to_string()
 }
 
-/// The date line every strategy writes: `It is Thursday 2031-04-03, 17:05 (Zone).`
-fn clock(system: &str) -> Option<jiff::Zoned> {
-    let line = system.lines().find_map(|l| l.strip_prefix("It is "))?;
-    let mut parts = line.split([' ', ',', '(', ')']).filter(|p| !p.is_empty());
-    let (_, day, time, zone) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
-    format!("{day}T{time}[{zone}]").parse().ok()
+/// The time line strategies put before a question, as `Now::line` writes it.
+fn clock(text: &str) -> (Option<jiff::Zoned>, &str) {
+    let read = || {
+        let (line, rest) = text.strip_prefix('[')?.split_once("]\n")?;
+        let parts: Vec<&str> = line.split([' ', ',']).filter(|p| !p.is_empty()).collect();
+        let [_, day, time, zone] = parts[..] else { return None };
+        Some((format!("{day}T{time}[{zone}]").parse().ok(), rest.trim()))
+    };
+    read().unwrap_or((None, text.trim()))
 }
 
 /// Notes as [`Passage::line`] writes them.
