@@ -3103,6 +3103,7 @@ version = "0.1.0"
 dependencies = [
  "jiff 0.2.46",
  "serde_json",
+ "tempfile",
  "tern",
  "tern-model",
  "tern-turn",

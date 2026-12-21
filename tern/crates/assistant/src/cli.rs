@@ -91,7 +91,7 @@ async fn run(customize: fn(Builder) -> Builder) -> i32 {
             Ok(())
         }
         "context" => context_cmd(a, &rest),
-        "skills" => skills_cmd(&a),
+        "skills" => skills_cmd(&mut a, &rest),
         "pack" => tern::packs::cli(&a, &rest),
         "status" => status(&a),
         "import" => import(&a, &rest),
@@ -648,7 +648,13 @@ fn context_cmd(mut a: Assistant, args: &[String]) -> Result<(), String> {
     }
 }
 
-fn skills_cmd(a: &Assistant) -> Result<(), String> {
+fn skills_cmd(a: &mut Assistant, args: &[String]) -> Result<(), String> {
+    if args.first().map(String::as_str) == Some("remove") {
+        let name = args.get(1).ok_or("usage: tern skills remove NAME")?;
+        tern::packs::remove_skill(a, name)?;
+        println!("removed {name}; a pack update will not turn it back on");
+        return Ok(());
+    }
     let installed = tern::skills::installed(&a.home);
     let selected = &a.cfg.features.skills;
     if installed.is_empty() {

@@ -11,3 +11,6 @@ tern-turn = { path = "../../crates/turn" }
 tern-model = { path = "../../crates/model" }
 jiff = "0.2"
 serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
