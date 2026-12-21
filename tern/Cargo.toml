@@ -4,6 +4,7 @@ members = [
     "crates/model",
     "crates/genai",
     "crates/turn",
+    "crates/assistant",
 ]
 
 [workspace.package]

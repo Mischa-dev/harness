@@ -17,6 +17,10 @@ pub const MAX_RESULT_BYTES: usize = 16 * 1024;
 pub struct ToolCtx {
     /// The identity on whose behalf the call runs. Set by the host, never by the model.
     pub principal: String,
+    /// Provenance the host attaches to anything this call creates (e.g. `msg:42`).
+    pub origin: String,
+    /// Where replies for this conversation are delivered (e.g. `inbox`, `telegram:42`).
+    pub channel: String,
     pub cancel: Cancel,
 }
 
