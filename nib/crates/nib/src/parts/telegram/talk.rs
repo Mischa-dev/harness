@@ -72,8 +72,11 @@ impl Hub {
                 };
                 let destinations = self.assistant.destinations(&config);
                 let turn = self.assistant.turn(here, &job.text, talk.clone(), job.stop.clone(), destinations);
-                talk.answer(turn).await;
-                return Ok(());
+                return if talk.answer(turn).await {
+                    Ok(())
+                } else {
+                    crate::store::say("an answer could not be shown")
+                };
             }
             "new" => {
                 *temporary = None;
@@ -155,7 +158,7 @@ struct Talk {
 
 impl Talk {
     /// Show the answer as it is written, then as it ended.
-    async fn answer(&self, turn: impl Future<Output = Result<Outcome>>) {
+    async fn answer(&self, turn: impl Future<Output = Result<Outcome>>) -> bool {
         let over = CancellationToken::new();
         let turn = async {
             let outcome = turn.await;
@@ -167,7 +170,7 @@ impl Talk {
         let (outcome, (message, shown)) = tokio::join!(turn, self.stream(&over));
         let hub = &self.hub;
         if !matches!(links::link(hub.store(), &self.chat.to_string()), Ok(Some(_))) {
-            return;
+            return true;
         }
         let text = self.ending(outcome);
         let mut parts = split(&text).into_iter();
@@ -178,14 +181,22 @@ impl Talk {
             match edit(&hub.bot, self.chat, id, first).await {
                 Ok(()) => {}
                 Err(RequestError::Api(ApiError::MessageToEditNotFound | ApiError::MessageCantBeEdited)) => {
-                    hub.tell(self.chat, first, self.reply).await;
+                    if !hub.tell(self.chat, first, self.reply).await {
+                        return false;
+                    }
                 }
-                Err(e) => eprintln!("telegram: an answer was not finished on screen: {}", describe(&e)),
+                Err(e) => {
+                    eprintln!("telegram: an answer was not finished on screen: {}", describe(&e));
+                    return false;
+                }
             }
         }
         for part in parts {
-            hub.tell(self.chat, part, self.reply).await;
+            if !hub.tell(self.chat, part, self.reply).await {
+                return false;
+            }
         }
+        true
     }
 
     /// Keep one message up to date while the turn runs. Returns it with the

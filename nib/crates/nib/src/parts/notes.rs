@@ -64,6 +64,7 @@ impl Part for Notes {
                     view += &if from == until { format!(" (only {from})") } else { format!(" ({from} to {until})") };
                 }
                 if let Some(old) = replaces {
+                    desk.let_go([format!("n{old}")]);
                     view += &format!(". It replaces n{old}");
                 }
                 Ok(Output::data(json!({ "note": format!("n{id}") })).view(view))
@@ -74,6 +75,7 @@ impl Part for Notes {
                     return Err(ToolError::Arguments(format!("{reference:?} is not a note like n3")));
                 }
                 let gone = desk.store.forget(desk.space, reference).map_err(|e| ToolError::Failed(e.to_string()))?;
+                desk.let_go(gone.gone);
                 let transcript = match gone.transcript {
                     Some(id) => format!(
                         " The message it came from (m{id}) is still in the transcript but will not be recalled. \

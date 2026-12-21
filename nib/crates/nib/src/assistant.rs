@@ -229,6 +229,7 @@ impl Assistant {
             destinations: Destinations::default(),
             run: OnceLock::new(),
             asking: AtomicUsize::new(0),
+            let_go: Mutex::default(),
         });
         let mut all = vec![];
         for part in self.edition.parts.iter().filter(|p| config.feature(p.name())) {
@@ -267,7 +268,6 @@ impl Assistant {
                     turn: Some(turn),
                     kind: Kind::Said,
                     text,
-                    detail: &[],
                     state: "whole",
                 })?;
                 (Some(*conversation), Some(turn), Some(message))
@@ -288,6 +288,7 @@ impl Assistant {
             destinations,
             run: OnceLock::new(),
             asking: AtomicUsize::new(0),
+            let_go: Mutex::default(),
         });
 
         let (mut tools, mut offers) = (Tools::default(), vec![]);
@@ -376,7 +377,6 @@ impl Assistant {
                         turn: Some(turn),
                         kind: Kind::Replied,
                         text: &text,
-                        detail: &new,
                         state: whole,
                     })?;
                 }
@@ -603,7 +603,9 @@ impl Run {
         request.temperature = request.temperature.or(model.and_then(|m| m.temperature));
 
         // Permission can change while a turn runs, so look again now.
-        let used = lock(&self.report).used.clone();
+        // What this turn itself forgot or replaced is no reason to stop.
+        let own = lock(&self.desk.let_go).clone();
+        let used: Vec<String> = lock(&self.report).used.iter().filter(|id| !own.contains(*id)).cloned().collect();
         let allowed = self.desk.store.all_allowed(self.desk.space, &used).map_err(|e| Halt::Context(e.to_string()))?;
         if !allowed {
             return Err(Halt::Context(
@@ -655,7 +657,11 @@ impl Run {
         let response = done.unwrap_or_else(|| Response { text: streamed, end: End::new(Stop::Cancelled) });
 
         let usage = response.end.usage;
-        let output = usage.map_or(response.text.len().div_ceil(4) as u64, |u| u.output);
+        // Without a count from the provider, tool arguments and programs are
+        // output too.
+        let written = response.text.len()
+            + response.end.calls.iter().map(|c| c.name.len() + c.arguments.to_string().len()).sum::<usize>();
+        let output = usage.map_or(written.div_ceil(4) as u64, |u| u.output);
         let input = usage.map_or(estimate, |u| u.input);
         if let Err(e) = self.desk.store.settle(reservation, input + output) {
             self.desk.client.show(Show::Notice(&e.to_string()));

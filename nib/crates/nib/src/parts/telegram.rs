@@ -333,7 +333,9 @@ impl Hub {
         };
         let say = |tasks: &mut JoinSet<()>, text: &'static str| {
             let hub = self.clone();
-            tasks.spawn(async move { hub.tell(chat, text, None).await });
+            tasks.spawn(async move {
+                let _ = hub.tell(chat, text, None).await;
+            });
         };
 
         if private {
@@ -461,14 +463,17 @@ impl Hub {
                 job = queue.recv() => job,
             };
             let Some(job) = job else { return };
+            let mut told = true;
             if let Err(e) = self.handle(chat, &job, &mut temporary).await {
                 eprintln!("telegram: {e}");
-                self.tell(chat, "Something went wrong on the computer nib runs on.", Some(job.message)).await;
+                let sorry = "Something went wrong on the computer nib runs on, so the answer may be missing here.";
+                told = self.tell(chat, sorry, Some(job.message)).await;
             }
             if job.command == "ask" {
                 lock(&running).pop_front();
             }
-            if let Err(e) = links::answered(self.store(), &job.key) {
+            // If not even that arrived, the next start mentions the message.
+            if told && let Err(e) = links::answered(self.store(), &job.key) {
                 eprintln!("telegram: {e}");
             }
         }
@@ -479,7 +484,7 @@ impl Hub {
     async fn own_up(self: Arc<Self>, key: String, waiting: Waiting) {
         let chat = ChatId(waiting.chat);
         if let Ok(Some(_)) = link(self.store(), &chat.to_string()) {
-            let text = "nib stopped before it finished with this message. I have not tried it again. \
+            let text = "nib stopped before it finished with this message or could show you the answer. I have not tried it again. \
                         Check /reminders if it asked for one, and send it again if you still need it.";
             if let Err(e) = send(&self.bot, chat, text, Some(MessageId(waiting.message)), None).await {
                 eprintln!("telegram: could not say that a message was interrupted: {}", describe(&e));
@@ -491,13 +496,15 @@ impl Hub {
         let _ = links::answered(self.store(), &key);
     }
 
-    async fn tell(&self, chat: ChatId, text: &str, reply: Option<MessageId>) {
+    /// False if any of it was not sent.
+    async fn tell(&self, chat: ChatId, text: &str, reply: Option<MessageId>) -> bool {
         for part in api::split(text) {
             if let Err(e) = send(&self.bot, chat, part, reply, None).await {
                 eprintln!("telegram: a message was not sent: {}", describe(&e));
-                return;
+                return false;
             }
         }
+        true
     }
 
     /// Someone pressed a button. It counts only from the person who paired

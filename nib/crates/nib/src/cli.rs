@@ -169,7 +169,7 @@ async fn settle_after_restart(assistant: &Arc<Assistant>, space: i64) -> Done {
     }
     let destinations = assistant.destinations(&assistant.config()?);
     let open = destinations.reconcile(store, space).await?;
-    store.mark_unsure_reminders()?;
+    store.settle_left_over()?;
     for action in open {
         println!(
             "{}",
@@ -429,16 +429,30 @@ async fn up(assistant: Arc<Assistant>, space: i64, args: &[String]) -> Done {
     let mut names = vec![];
     for part in assistant.edition.parts.iter().filter(|p| config.feature(p.name())) {
         names.push(part.name().to_string());
-        let (part, assistant, stop) = (part.clone(), assistant.clone(), stop.clone());
-        tasks.spawn(async move { (part.name().to_string(), part.run(assistant, stop).await) });
+        let (part, assistant, stop) = (part.clone(), assistant.clone(), stop.child_token());
+        tasks.spawn(async move {
+            let name = part.name().to_string();
+            let watch = switched_off(&assistant, &name, &stop);
+            let (done, ()) = tokio::join!(
+                async {
+                    let done = part.run(assistant.clone(), stop.clone()).await;
+                    stop.cancel();
+                    done
+                },
+                watch
+            );
+            (name, done)
+        });
     }
     // A log file is not a person, so without a terminal these wait for one.
-    if std::io::stdout().is_terminal() {
+    let terminal = std::io::stdout().is_terminal();
+    let _ = std::fs::write(assistant.store.home.join("up.lock"), if terminal { "terminal" } else { "" });
+    if terminal && config.feature("reminders") {
         let (assistant, stop) = (assistant.clone(), stop.clone());
         tasks.spawn(async move {
             let mut to = Destinations::default();
             to.add(Arc::new(Here::new(|text| println!("{text}"))));
-            while !stop.is_cancelled() {
+            while !stop.is_cancelled() && assistant.config().is_ok_and(|c| c.feature("reminders")) {
                 if let Err(e) = crate::reminders::deliver_due(&assistant.store, &to).await {
                     return ("terminal".to_string(), Err(e.to_string()));
                 }
@@ -458,6 +472,23 @@ async fn up(assistant: Arc<Assistant>, space: i64, args: &[String]) -> Done {
         }
     }
     Ok(())
+}
+
+/// Stop a part's background work soon after its feature is switched off.
+async fn switched_off(assistant: &Assistant, name: &str, stop: &CancellationToken) {
+    while !stop.is_cancelled() {
+        // Settings that cannot be read right now change nothing.
+        if assistant.config().is_ok_and(|c| !c.feature(name)) {
+            println!("{name} was switched off, so its work here ended.");
+            return stop.cancel();
+        }
+        tokio::select! { () = stop.cancelled() => {}, () = tokio::time::sleep(std::time::Duration::from_secs(1)) => {} }
+    }
+}
+
+/// Text that came from somewhere else, without control characters.
+fn plain(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control() || *c == '\n').collect::<String>().replace('\n', "\n  ")
 }
 
 fn service() -> Done {
@@ -489,21 +520,27 @@ fn restore(home: &Path, args: &[String]) -> Done {
     let from = args.first().ok_or("restore from which file?")?;
     let to = home.join("nib.db");
     let old = home.join(format!("nib.before-restore-{}.db", crate::store::unique()));
-    {
-        let check = rusqlite::Connection::open_with_flags(from, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(|e| e.to_string())?;
-        let fine: String = check
-            .query_row("PRAGMA integrity_check", [], |r| r.get(0))
-            .map_err(|_| format!("{from} is not a nib backup"))?;
-        if fine != "ok" {
-            return Err(format!("{from} is damaged, so nothing changed"));
-        }
-    }
+    let text = |e: std::io::Error| e.to_string();
+    crate::store::private_dir(home).map_err(text)?;
     for entry in std::fs::read_dir(home.join("run")).into_iter().flatten().flatten() {
         if std::fs::File::open(entry.path()).is_ok_and(|f| f.try_lock().is_err()) {
             return Err("nib is running with this data. Close it first".into());
         }
     }
+    // Everything that can fail happens on a copy, before the data here moves.
+    struct Copy(std::path::PathBuf);
+    impl Drop for Copy {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    let copy = Copy(home.join(format!("nib.restoring-{}.db", crate::store::unique())));
+    let unchanged = |why: String| format!("{why}. Nothing was changed");
+    std::fs::copy(from, &copy.0)
+        .and_then(|_| std::fs::File::open(&copy.0)?.sync_all())
+        .map_err(|e| unchanged(format!("could not copy {from}: {e}")))?;
+    crate::store::owner_only(&copy.0);
+    crate::store::check_copy(&copy.0).map_err(|why| unchanged(format!("{from} {why}")))?;
     if to.exists() {
         // Fold the journal in, so the file kept aside is complete.
         let db = rusqlite::Connection::open(&to).map_err(|e| e.to_string())?;
@@ -514,12 +551,16 @@ fn restore(home: &Path, args: &[String]) -> Done {
     for suffix in ["-wal", "-shm"] {
         let _ = std::fs::remove_file(home.join(format!("nib.db{suffix}")));
     }
-    std::fs::create_dir_all(home).and_then(|()| std::fs::copy(from, &to)).map_err(|e| e.to_string())?;
+    if let Err(e) = std::fs::rename(&copy.0, &to) {
+        let _ = std::fs::rename(&old, &to);
+        return Err(unchanged(format!("could not put the copy in place: {e}")));
+    }
     let zone = when::zone(Config::load(home)?.local.zone.as_deref().unwrap_or(""))?;
     let store = crate::Store::open(home, clock(home)?, zone)?;
     store.pause_everything("restored from a backup, check it before resuming")?;
     println!(
-        "Restored. Reminders are paused and unused approvals are withdrawn until you look at them (`nib reminders`)."
+        "Restored. Reminders are paused and unused approvals are withdrawn until you look at them (`nib reminders`). \
+         Paired chats were unpaired, in case you unpaired one after this copy was made."
     );
     if old.exists() {
         println!("The data that was here is in {}.", old.display());
@@ -582,10 +623,15 @@ pub async fn command(assistant: &Arc<Assistant>, args: &[String], interactive: b
                     "The message it came from (m{message}) is still in the transcript, but will not be used again. `nib forget m{message}` erases it too."
                 );
             }
+            for n in &gone.notes {
+                println!("Note n{n} was made from it and is still kept. `nib forget n{n}` erases that.");
+            }
             if gone.summaries_dropped > 0 {
                 println!("{} summary made from it was dropped.", gone.summaries_dropped);
             }
-            println!("Backups you made, and anything already sent to a model provider, are out of reach.");
+            println!(
+                "Out of reach: other messages that repeat it, backups you made, and anything already sent to a model provider."
+            );
         }
         "remind" => {
             let text = rest(1);
@@ -856,7 +902,8 @@ async fn actions(assistant: &Arc<Assistant>, config: &Config, space: i64, args: 
     }
     match verb {
         "approve" => {
-            println!("To {} via {}:\n  {}", action.recipient, action.via, action.content);
+            // Nothing in the text may move the cursor or hide a part of it.
+            println!("To {} via {}:\n  {}", plain(&action.recipient), action.via, plain(&action.content));
             if action.state == "waiting" {
                 if !args.iter().any(|a| a == "--yes") && !confirm("Send exactly this?") {
                     println!("Not sent. It still waits.");
@@ -1092,7 +1139,7 @@ fn data(assistant: &Assistant, config: &Config, space: i64) -> Done {
         Ok(provider) => {
             let to = provider.destination();
             if to.local {
-                println!("Answers come from {} ({}). What you type stays on this computer.", to.model, to.host);
+                println!("Answers come from {} ({}), on this computer.", to.model, to.host);
             } else {
                 println!(
                     "Answers come from {} at {}. Each message, the notes and history sent with it, and tool results go there. They may keep it under their own policy, which nib cannot see or change.",
@@ -1101,6 +1148,9 @@ fn data(assistant: &Assistant, config: &Config, space: i64) -> Done {
             }
         }
         Err(e) => println!("{e}"),
+    }
+    for part in assistant.edition.parts.iter().filter(|p| config.feature(p.name()) && p.destination(config).is_some()) {
+        println!("Connected: {}. It {}.", part.name(), part.about());
     }
     let connected: Vec<&str> =
         assistant.edition.parts.iter().filter(|p| config.feature(p.name())).map(|p| p.name()).collect();

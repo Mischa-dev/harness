@@ -66,7 +66,8 @@ pub struct Now {
 
 impl Now {
     pub fn line(&self) -> String {
-        format!("[{} {}, {}, {}]", self.weekday, self.day, self.time, self.zone)
+        let zone = if self.zone.is_empty() { "local time" } else { &self.zone };
+        format!("[{} {}, {}, {zone}]", self.weekday, self.day, self.time)
     }
 }
 
@@ -186,7 +187,7 @@ impl Context for Standard {
         older.reverse();
         let waiting: usize = older.iter().map(|p| p.text.len()).sum();
         let summary = if waiting > self.slack_bytes {
-            Some(summarize(material, summary, &older).await?)
+            Some(summarize(material, summary, &older, brief.max_bytes).await?)
         } else {
             // Not worth a request yet, so send the older messages as they are.
             older.reverse();
@@ -254,7 +255,40 @@ pub fn question(brief: &Brief) -> Message {
     Message::user(format!("{}\n{}", brief.now.line(), brief.question))
 }
 
-async fn summarize(material: &dyn Material, earlier: Option<Derived>, older: &[Passage]) -> Result<Derived, String> {
+/// How much to condense in one request.
+const PORTION: usize = 60_000;
+
+/// Condense older messages, in portions when there are many, for example after
+/// something in them was forgotten. Each portion is kept when it is done, so a
+/// limit reached halfway does not start this over.
+async fn summarize(
+    material: &dyn Material,
+    mut earlier: Option<Derived>,
+    mut older: &[Passage],
+    max_bytes: usize,
+) -> Result<Derived, String> {
+    let portion = PORTION.min(max_bytes / 2);
+    loop {
+        let mut bytes = 0;
+        let fits = older.iter().take_while(|p| {
+            bytes += p.text.len();
+            bytes <= portion
+        });
+        let (now, later) = older.split_at(fits.count().max(1).min(older.len()));
+        let derived = condense(material, earlier, now, portion).await?;
+        if later.is_empty() {
+            return Ok(derived);
+        }
+        (earlier, older) = (Some(derived), later);
+    }
+}
+
+async fn condense(
+    material: &dyn Material,
+    earlier: Option<Derived>,
+    older: &[Passage],
+    portion: usize,
+) -> Result<Derived, String> {
     let mut text = String::new();
     let mut sources = vec![];
     if let Some(earlier) = earlier {
@@ -263,7 +297,12 @@ async fn summarize(material: &dyn Material, earlier: Option<Derived>, older: &[P
     }
     for passage in older {
         let who = if passage.kind == Kind::Replied { "Assistant" } else { "Person" };
-        text.push_str(&format!("{who} on {}: {}\n", passage.day, passage.text));
+        let mut end = passage.text.len().min(portion);
+        while !passage.text.is_char_boundary(end) {
+            end -= 1;
+        }
+        let cut = if end < passage.text.len() { " [the rest was too long to include]" } else { "" };
+        text.push_str(&format!("{who} on {}: {}{cut}\n", passage.day, &passage.text[..end]));
         sources.push(passage.id.clone());
     }
     let request = Request {

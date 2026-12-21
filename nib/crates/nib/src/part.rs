@@ -72,9 +72,16 @@ pub struct Desk {
     pub(crate) run: std::sync::OnceLock<Weak<Run>>,
     /// Questions the person is looking at.
     pub(crate) asking: std::sync::atomic::AtomicUsize,
+    /// Notes and messages this turn itself forgot or replaced.
+    pub(crate) let_go: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 impl Desk {
+    /// Go on after this turn changed something it had read. A change made
+    /// anywhere else still stops the turn before its next request.
+    pub fn let_go(&self, references: impl IntoIterator<Item = String>) {
+        self.let_go.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend(references);
+    }
     /// Put a decision to the person. Time they take does not count against the
     /// limits on tools and turns. `None` means the turn was stopped first.
     pub async fn decide(&self, question: &Question) -> Option<Answer> {

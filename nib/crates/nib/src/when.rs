@@ -46,7 +46,17 @@ pub fn zone(name: &str) -> Result<TimeZone, String> {
 }
 
 pub fn system_zone() -> String {
-    TimeZone::system().iana_name().unwrap_or("UTC").to_string()
+    name(&TimeZone::system())
+}
+
+/// Some computers do not say what their time zone is called. An empty name
+/// means the computer's own zone, which [`zone`] understands.
+fn name(zone: &TimeZone) -> String {
+    match zone.iana_name() {
+        Some(name) => name.into(),
+        None if *zone == TimeZone::UTC => "UTC".into(),
+        None => String::new(),
+    }
 }
 
 pub fn local(unix: i64, zone: &TimeZone) -> Zoned {
@@ -60,7 +70,7 @@ pub fn now(unix: i64, zone: &TimeZone) -> Now {
         day: local.date().to_string(),
         time: local.strftime("%H:%M").to_string(),
         weekday: local.strftime("%A").to_string(),
-        zone: zone.iana_name().unwrap_or("UTC").to_string(),
+        zone: name(zone),
     }
 }
 

@@ -284,11 +284,12 @@ async fn a_repeat_that_does_not_arrive_is_retried_and_one_in_doubt_is_reported()
     mailbox.next.lock().unwrap().push(Delivery::NotSent("no network".into()));
     nib::reminders::deliver_due(&store, &to(&mailbox)).await.unwrap();
     let daily = store.reminder(1, id).unwrap();
-    assert!(daily.local == "2031-04-02T09:00" && daily.note.unwrap().contains("no network"));
+    assert!(daily.state == "waiting" && daily.note.unwrap().contains("no network"));
     world.pass(31);
     nib::reminders::deliver_due(&store, &to(&mailbox)).await.unwrap();
     assert_eq!(mailbox.count(), 1, "today's still arrives");
-    assert_eq!(store.reminders(1, false).unwrap().len(), 1, "and the retry is finished");
+    let daily = store.reminder(1, id).unwrap();
+    assert!(daily.local == "2031-04-02T09:00" && daily.note.is_none(), "and tomorrow's is next");
 
     world.go("2031-04-02T09:00");
     mailbox.next.lock().unwrap().push(Delivery::Unknown("timed out".into()));
@@ -344,4 +345,117 @@ async fn thinking_it_over_is_not_a_timeout() {
         .await
         .unwrap();
     assert_eq!((mailbox.count(), outcome.report.ended.as_str()), (1, "done"));
+}
+
+/// Run in a process of its own by the test below.
+#[tokio::test]
+async fn helper_that_delivers() {
+    let Ok(home) = std::env::var("NIB_TEST_HOME") else { return };
+    let store =
+        Store::open(std::path::Path::new(&home), Arc::new(nib::when::System), nib::when::zone("UTC").unwrap()).unwrap();
+    let _ = nib::reminders::deliver_due(&store, &to(&Mailbox::new("mail"))).await;
+}
+
+/// Losing power between queueing a reminder and handing it over. What the
+/// owner does afterwards counts, and so does how late it has become.
+#[tokio::test]
+async fn a_queued_reminder_can_still_be_cancelled_or_become_late_after_a_crash() {
+    use nib::reminders::Change;
+    let crashed = |repeat: Option<&str>, late: &str| {
+        let world = World::at("2031-04-01T09:00");
+        // The helper uses the real clock, so it finds this long overdue.
+        world.clock.0.store(1_000_000_000, std::sync::atomic::Ordering::SeqCst);
+        let first = store(&world);
+        let due = nib::when::local(1_000_000_000, &first.zone).strftime("%Y-%m-%dT%H:%M").to_string();
+        let id = reminder(&first, "pills", &due, repeat, late);
+        drop(first);
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["helper_that_delivers", "--exact"])
+            .env("NIB_TEST_HOME", world.path())
+            .env("NIB_CRASH_AT", "before-accept")
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "it was cut off");
+        (world, id)
+    };
+    for repeat in [None, Some("daily")] {
+        let (world, id) = crashed(repeat, "deliver");
+        let store = store(&world);
+        store.change_reminder(1, id, Change::Cancel).unwrap();
+        let mailbox = Mailbox::new("mail");
+        nib::reminders::deliver_due(&store, &to(&mailbox)).await.unwrap();
+        assert_eq!(mailbox.count(), 0, "cancelled, {repeat:?}");
+    }
+    let (world, id) = crashed(None, "deliver");
+    world.pass(20 * 3600);
+    let after = store(&world);
+    let mailbox = Mailbox::new("mail");
+    nib::reminders::deliver_due(&after, &to(&mailbox)).await.unwrap();
+    nib::reminders::deliver_due(&after, &to(&mailbox)).await.unwrap();
+    assert_eq!(mailbox.count(), 1);
+    assert!(mailbox.arrived.lock().unwrap()[0].2.contains("late, it was due"), "it says so");
+    assert_eq!(after.reminder(1, id).unwrap().state, "done");
+}
+
+/// A stop in the middle of a slow send leaves something the owner can settle.
+#[tokio::test]
+async fn an_abandoned_send_is_unresolved_right_away() {
+    struct Slow;
+    #[async_trait::async_trait]
+    impl nib::outbox::Destination for Slow {
+        fn name(&self) -> &str {
+            "mail"
+        }
+        async fn deliver(&self, _: &str, _: &str, _: &str) -> Delivery {
+            std::future::pending().await
+        }
+    }
+    let world = World::at("2031-04-01T18:00");
+    let store = store(&world);
+    let id = approved(&store, None);
+    let mut slow = Destinations::default();
+    slow.add(Arc::new(Slow));
+    let waited = tokio::time::timeout(std::time::Duration::from_millis(50), slow.attempt(&store, id)).await;
+    assert!(waited.is_err());
+    assert_eq!(store.action(id).unwrap().state, "unresolved");
+    store.resolve(id, false).unwrap();
+}
+
+/// The files themselves copied while nib runs, and put back later.
+#[tokio::test]
+async fn a_raw_copy_put_back_does_not_send_again() {
+    let world = World::at("2031-04-01T18:00");
+    let first = store(&world);
+    reminder(&first, "pay", "2031-04-01T18:01", None, "deliver");
+    let files = ["nib.db", "nib.db-wal"];
+    for f in files {
+        std::fs::copy(world.path().join(f), world.path().join(format!("old-{f}"))).unwrap();
+    }
+    world.pass(90);
+    let mailbox = Mailbox::new("mail");
+    nib::reminders::deliver_due(&first, &to(&mailbox)).await.unwrap();
+    drop(first);
+    for f in files {
+        std::fs::copy(world.path().join(format!("old-{f}")), world.path().join(f)).unwrap();
+    }
+    let _ = std::fs::remove_file(world.path().join("nib.db-shm"));
+    let after = store(&world);
+    nib::reminders::deliver_due(&after, &to(&mailbox)).await.unwrap();
+    assert_eq!((mailbox.count(), after.reminders(1, false).unwrap()[0].state.as_str()), (1, "paused"));
+}
+
+#[tokio::test]
+async fn the_31st_stays_the_31st() {
+    let world = World::at("2031-01-31T09:00");
+    let store = store(&world);
+    let id = reminder(&store, "rent", "2031-01-31T09:00", Some("monthly"), "deliver");
+    let mailbox = Mailbox::new("mail");
+    let mut days = vec![];
+    for _ in 0..3 {
+        nib::reminders::deliver_due(&store, &to(&mailbox)).await.unwrap();
+        let next = store.reminder(1, id).unwrap();
+        world.go(&next.local);
+        days.push(next.local[..10].to_string());
+    }
+    assert_eq!(days, ["2031-02-28", "2031-03-31", "2031-04-30"]);
 }

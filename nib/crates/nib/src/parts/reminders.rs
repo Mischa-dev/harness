@@ -37,10 +37,15 @@ impl Store {
 
     /// Whether anything is running that can deliver on time.
     pub fn delivery_promise(&self, r: &Reminder) -> String {
-        let host_up = self.home.join("up.lock").exists()
-            && std::fs::File::open(self.home.join("up.lock")).is_ok_and(|f| f.try_lock().is_err());
+        let lock = self.home.join("up.lock");
+        let host_up = std::fs::File::open(&lock).is_ok_and(|f| f.try_lock().is_err());
+        let has_terminal = std::fs::read_to_string(&lock).is_ok_and(|t| t == "terminal");
         let place = if r.via == "terminal" { "here in the terminal".to_string() } else { format!("on {}", r.via) };
-        if host_up {
+        if host_up && r.via == "terminal" && !has_terminal {
+            "`nib up` is running in the background, where it has no terminal to show this in. \
+             It arrives when nib is open in a terminal, late if need be. Choose a paired app to be sure."
+                .into()
+        } else if host_up {
             format!("`nib up` is running, so it will arrive {place} as long as this computer stays awake.")
         } else {
             format!(

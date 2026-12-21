@@ -199,7 +199,10 @@ impl Store {
     /// The authorization decision, at the one place it is made. Reads the
     /// approval and the stop flag and records the answer in one transaction.
     pub fn accept(&self, id: i64) -> Result<Result<Action, Refusal>> {
-        self.write(|tx| {
+        // Counted, so that a copy of the database from before this moment is
+        // recognized as old if someone puts it back.
+        let mut epoch = 0;
+        let answer = self.write(|tx| {
             let action = tx.query_row(&format!("{ACTION} WHERE id = ?1"), [id], read)?;
             let stopped: i64 = match action.turn {
                 Some(turn) => tx
@@ -237,6 +240,11 @@ impl Store {
             let (next, verdict) = nib_gate::decide(&Grant { terms: approved, expires_at }, state, attempt);
             match verdict {
                 Verdict::Accept => {
+                    epoch = tx.query_row(
+                        "UPDATE meta SET value = value + 1 WHERE key = 'epoch' RETURNING CAST(value AS INTEGER)",
+                        [],
+                        |r| r.get(0),
+                    )?;
                     tx.execute("UPDATE grants SET state = ?2 WHERE action = ?1", [id, next.to_row().1])?;
                     tx.execute(
                         "UPDATE actions SET state = 'accepted', process = ?2, changed = ?3 WHERE id = ?1",
@@ -257,7 +265,11 @@ impl Store {
                 }
                 Verdict::Noted => unreachable!("an attempt is accepted or refused"),
             }
-        })
+        })?;
+        if epoch > 0 {
+            self.epoch_reached(epoch);
+        }
+        Ok(answer)
     }
 
     pub(crate) fn finish(&self, id: i64, state: &str, receipt: Option<&str>, note: Option<&str>) -> Result<()> {
@@ -282,14 +294,6 @@ impl Store {
         })
     }
 
-    /// Actions that were approved and never attempted, for example because the
-    /// process stopped first. These are safe to go ahead with.
-    pub fn ready(&self) -> Result<Vec<i64>> {
-        let db = self.db();
-        let mut q = db.prepare("SELECT id FROM actions WHERE state = 'approved' ORDER BY id")?;
-        Ok(q.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)
-    }
-
     /// The owner says what happened to an unresolved action.
     pub fn resolve(&self, id: i64, arrived: bool) -> Result<()> {
         let action = self.action(id)?;
@@ -306,7 +310,7 @@ impl Store {
     }
 }
 
-fn withdraw(tx: &rusqlite::Transaction<'_>, id: i64) -> Result<()> {
+pub(crate) fn withdraw(tx: &rusqlite::Transaction<'_>, id: i64) -> Result<()> {
     let code: Option<i64> =
         tx.query_row("SELECT state FROM grants WHERE action = ?1", [id], |r| r.get(0)).optional()?;
     if let Some(code) = code {
@@ -347,8 +351,20 @@ impl Destinations {
             Err(why) => return Ok(Attempt::Refused(why)),
         };
         crash_point("after-accept");
+        // If this is abandoned halfway, by a stop for example, nobody knows
+        // whether it arrived.
+        struct Handed<'a>(&'a Store, i64);
+        impl Drop for Handed<'_> {
+            fn drop(&mut self) {
+                if self.1 != 0 {
+                    let _ = self.0.finish(self.1, "unresolved", None, Some("stopped while it was being sent"));
+                }
+            }
+        }
+        let mut handed = Handed(store, id);
         let key = format!("nib-{id}");
         let delivery = destination.deliver(&key, &action.recipient, &action.content).await;
+        handed.1 = 0;
         crash_point("after-delivery");
         self.record(store, id, delivery)
     }

@@ -353,3 +353,69 @@ async fn an_old_note_is_found_among_many() {
     assert!(outcome.report.used.contains(&"n1".to_string()), "{:?}", outcome.report.used.len());
     assert!(outcome.report.used.len() < 150);
 }
+
+/// Asking for a note to go, or to change, is part of the conversation.
+#[tokio::test]
+async fn a_turn_goes_on_after_its_own_forgetting_and_correcting() {
+    let forget = ("forget", json!({ "note": "n1" }));
+    let correct = ("remember", json!({ "text": "Dentist is Friday", "replaces": "n1" }));
+    for (tool, arguments) in [forget, correct] {
+        let world = World::at("2031-04-01T18:00");
+        let script = Arc::new(Script::new([Script::call("a", tool, arguments), Script::text("Done.")]));
+        let nib = world.scripted(&script);
+        nib.store.add_note(1, "Dentist is Thursday", None, None, None).unwrap();
+        let outcome = say(&nib, &chat(&nib), "The dentist one is wrong").await;
+        assert_eq!((outcome.report.ended.as_str(), outcome.text.as_str()), ("done", "Done."), "{tool}");
+    }
+}
+
+/// Forgetting looks everywhere the text was kept.
+#[tokio::test]
+async fn forgetting_reaches_every_copy() {
+    let world = World::at("2031-04-01T18:00");
+    let script = Arc::new(Script::new([
+        Script::text("Noted."),
+        Script::call("a", "recall", json!({ "words": "pistachio" })),
+        Script::text("Dana cannot eat those."),
+    ]));
+    let nib = world.scripted(&script);
+    let first = chat(&nib);
+    say(&nib, &first, "Dana reacts to pistachio").await;
+    say(&nib, &chat(&nib), "What about Dana?").await;
+    // By its answer, which must also take the question out of the title.
+    nib.store.forget(1, "m2").unwrap();
+    // A note takes its earlier wordings along.
+    nib.store.add_note(1, "Card pistachio 4471", None, None, None).unwrap();
+    nib.store.add_note(1, "Card pistachio 4471, the blue one", None, None, Some(1)).unwrap();
+    nib.store.forget(1, "n2").unwrap();
+    let mut kept = String::new();
+    for table in ["messages", "notes", "conversations", "words", "derived", "turns"] {
+        let db = rusqlite::Connection::open(world.path().join("nib.db")).unwrap();
+        let mut q = db.prepare(&format!("SELECT * FROM {table}")).unwrap();
+        let width = q.column_count();
+        let mut rows = q.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            (0..width).for_each(|i| kept += &format!("{:?} ", row.get_ref(i).unwrap().as_str().unwrap_or("")));
+        }
+    }
+    assert!(!kept.contains("pistachio"), "{kept}");
+}
+
+/// Dropping a summary means condensing a lot again, in portions.
+#[tokio::test]
+async fn a_long_conversation_survives_forgetting_its_beginning() {
+    let world = World::at("2031-04-01T18:00");
+    let answers = (0..400).map(|_| Script::text(&"answer words ".repeat(60)));
+    let script = Arc::new(Script::new(answers.collect::<Vec<_>>()));
+    let nib = world.scripted(&script);
+    let chat = chat(&nib);
+    for i in 0..160 {
+        let outcome = say(&nib, &chat, &format!("question {i} {}", "some words ".repeat(80))).await;
+        assert_eq!(outcome.report.ended, "done");
+    }
+    assert_eq!(nib.store.forget(1, "m1").unwrap().summaries_dropped, 1);
+    let outcome = say(&nib, &chat, "hello again").await;
+    assert_eq!((outcome.report.ended.as_str(), outcome.report.why), ("done", None));
+    let sizes: Vec<usize> = outcome.report.requests.iter().map(|r| r.bytes).collect();
+    assert!(sizes.len() > 2 && sizes.iter().all(|s| *s < 80_000), "{sizes:?}");
+}

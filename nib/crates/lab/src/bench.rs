@@ -128,14 +128,7 @@ fn filled(home: &Home, messages: usize, notes: usize) -> Result<i64> {
     for i in 0..messages {
         let kind = if i % 2 == 0 { Kind::Said } else { Kind::Replied };
         let text = format!("Message {i} about the garden, the shed, a train to Lisbon and the {i}th thing to buy.");
-        nib.store.add_message(NewMessage {
-            conversation,
-            turn: None,
-            kind,
-            text: &text,
-            detail: &[],
-            state: "whole",
-        })?;
+        nib.store.add_message(NewMessage { conversation, turn: None, kind, text: &text, state: "whole" })?;
     }
     for i in 0..notes {
         nib.store.add_note(1, &format!("Shelf {i} in the cellar holds jars from {i} years ago."), None, None, None)?;

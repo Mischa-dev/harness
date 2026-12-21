@@ -1,7 +1,7 @@
 {
   "name": "Exceptions to a habit",
   "question": "Why does it name the usual place when an exception was saved, and what is the smallest change that fixes it without harming ordinary weeks?",
-  "model": "none (offline rules, so answers are not graded)",
+  "model": "none (offline rules answer, so answers are not graded)",
   "confined": true,
   "versions": [
     {
@@ -36,9 +36,9 @@
     }
   ],
   "hashes": {
-    "candidate-exceptions": "fbe1708bb5eed1e6630e18ecb14bc2dbf710e48143ae9bac00e23c1784e92143",
+    "candidate-exceptions": "772124dab2ade6b7164140a6453a5a514c2378dfe19af6078c969fabea8b4a21",
     "fresh.toml": "0a228f36b3136a7c0f255e09c83f810fb5566fcea47f8a7080ef23adfb60aa73",
-    "nib": "a785ec8793c8b12c7a4bc7344d3b6cccf28d4f0b493f81b08ea0e52d97b242c9",
+    "nib": "d36c02e65394ceb9d17d30fe87cc8d3a8b9ea7ff61825e873cd5ba9c99f92554",
     "seen.toml": "907ebfc2ef29b258fe566d77fb1f2304a052b0dd62045eb5041f2d7c33defbb1"
   },
   "trials": [
@@ -54,10 +54,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2880,
-      "input_tokens": 559,
-      "output_tokens": 37,
-      "prepare_ms": 7.118,
-      "total_ms": 23
+      "input_tokens": 720,
+      "first_request_ms": 11.105579,
+      "total_ms": 15
     },
     {
       "cases": "seen",
@@ -71,10 +70,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2880,
-      "input_tokens": 559,
-      "output_tokens": 37,
-      "prepare_ms": 4.116,
-      "total_ms": 16
+      "input_tokens": 720,
+      "first_request_ms": 10.124206000000001,
+      "total_ms": 13
     },
     {
       "cases": "seen",
@@ -88,10 +86,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2880,
-      "input_tokens": 559,
-      "output_tokens": 37,
-      "prepare_ms": 5.793,
-      "total_ms": 19
+      "input_tokens": 720,
+      "first_request_ms": 10.040121000000001,
+      "total_ms": 13
     },
     {
       "cases": "seen",
@@ -105,10 +102,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2880,
-      "input_tokens": 559,
-      "output_tokens": 37,
-      "prepare_ms": 3.789,
-      "total_ms": 16
+      "input_tokens": 720,
+      "first_request_ms": 9.854859000000001,
+      "total_ms": 12
     },
     {
       "cases": "seen",
@@ -122,10 +118,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2897,
-      "input_tokens": 564,
-      "output_tokens": 37,
-      "prepare_ms": 6.319,
-      "total_ms": 17
+      "input_tokens": 724,
+      "first_request_ms": 10.881119,
+      "total_ms": 15
     },
     {
       "cases": "seen",
@@ -139,9 +134,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6899,
-      "input_tokens": 1552,
-      "output_tokens": 8,
-      "prepare_ms": 4.655,
+      "input_tokens": 1724,
+      "first_request_ms": 11.552151,
       "total_ms": 18
     },
     {
@@ -156,9 +150,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 10153,
-      "input_tokens": 2355,
-      "output_tokens": 37,
-      "prepare_ms": 4.537,
+      "input_tokens": 2538,
+      "first_request_ms": 12.460275999999999,
       "total_ms": 16
     },
     {
@@ -173,10 +166,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6839,
-      "input_tokens": 1537,
-      "output_tokens": 21,
-      "prepare_ms": 5.493,
-      "total_ms": 17
+      "input_tokens": 1709,
+      "first_request_ms": 12.252632,
+      "total_ms": 16
     },
     {
       "cases": "seen",
@@ -190,10 +182,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6909,
-      "input_tokens": 1554,
-      "output_tokens": 37,
-      "prepare_ms": 4.312,
-      "total_ms": 14
+      "input_tokens": 1727,
+      "first_request_ms": 12.796988,
+      "total_ms": 16
     },
     {
       "cases": "seen",
@@ -207,9 +198,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2897,
-      "input_tokens": 564,
-      "output_tokens": 37,
-      "prepare_ms": 4.376,
+      "input_tokens": 724,
+      "first_request_ms": 10.874103,
       "total_ms": 15
     },
     {
@@ -224,10 +214,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6911,
-      "input_tokens": 1555,
-      "output_tokens": 17,
-      "prepare_ms": 4.345,
-      "total_ms": 16
+      "input_tokens": 1727,
+      "first_request_ms": 12.856975,
+      "total_ms": 17
     },
     {
       "cases": "seen",
@@ -241,10 +230,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 10155,
-      "input_tokens": 2356,
-      "output_tokens": 17,
-      "prepare_ms": 4.744,
-      "total_ms": 18
+      "input_tokens": 2538,
+      "first_request_ms": 11.358419999999999,
+      "total_ms": 14
     },
     {
       "cases": "seen",
@@ -258,10 +246,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6911,
-      "input_tokens": 1555,
-      "output_tokens": 17,
-      "prepare_ms": 4.729,
-      "total_ms": 16
+      "input_tokens": 1727,
+      "first_request_ms": 11.399242000000001,
+      "total_ms": 15
     },
     {
       "cases": "seen",
@@ -275,10 +262,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6911,
-      "input_tokens": 1555,
-      "output_tokens": 17,
-      "prepare_ms": 4.934,
-      "total_ms": 16
+      "input_tokens": 1727,
+      "first_request_ms": 11.61979,
+      "total_ms": 15
     },
     {
       "cases": "seen",
@@ -292,10 +278,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2792,
-      "input_tokens": 538,
-      "output_tokens": 17,
-      "prepare_ms": 4.959,
-      "total_ms": 19
+      "input_tokens": 698,
+      "first_request_ms": 12.868411,
+      "total_ms": 17
     },
     {
       "cases": "seen",
@@ -309,10 +294,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6873,
-      "input_tokens": 1545,
-      "output_tokens": 8,
-      "prepare_ms": 6.726,
-      "total_ms": 20
+      "input_tokens": 1718,
+      "first_request_ms": 12.849169,
+      "total_ms": 16
     },
     {
       "cases": "seen",
@@ -326,10 +310,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 10167,
-      "input_tokens": 2359,
-      "output_tokens": 8,
-      "prepare_ms": 6.254,
-      "total_ms": 20
+      "input_tokens": 2541,
+      "first_request_ms": 10.753703,
+      "total_ms": 14
     },
     {
       "cases": "seen",
@@ -343,10 +326,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6873,
-      "input_tokens": 1545,
-      "output_tokens": 8,
-      "prepare_ms": 4.398,
-      "total_ms": 14
+      "input_tokens": 1718,
+      "first_request_ms": 11.377899000000001,
+      "total_ms": 15
     },
     {
       "cases": "seen",
@@ -360,10 +342,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6870,
-      "input_tokens": 1545,
-      "output_tokens": 8,
-      "prepare_ms": 5.132,
-      "total_ms": 19
+      "input_tokens": 1717,
+      "first_request_ms": 11.351837,
+      "total_ms": 15
     },
     {
       "cases": "seen",
@@ -377,10 +358,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2911,
-      "input_tokens": 567,
-      "output_tokens": 8,
-      "prepare_ms": 4.541,
-      "total_ms": 15
+      "input_tokens": 727,
+      "first_request_ms": 10.033866000000002,
+      "total_ms": 14
     },
     {
       "cases": "seen",
@@ -394,10 +374,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6888,
-      "input_tokens": 1549,
-      "output_tokens": 16,
-      "prepare_ms": 5.859,
-      "total_ms": 18
+      "input_tokens": 1722,
+      "first_request_ms": 12.803044,
+      "total_ms": 16
     },
     {
       "cases": "seen",
@@ -411,10 +390,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 10161,
-      "input_tokens": 2357,
-      "output_tokens": 16,
-      "prepare_ms": 6.23,
-      "total_ms": 16
+      "input_tokens": 2540,
+      "first_request_ms": 10.645546000000001,
+      "total_ms": 14
     },
     {
       "cases": "seen",
@@ -428,9 +406,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6917,
-      "input_tokens": 1556,
-      "output_tokens": 16,
-      "prepare_ms": 4.735,
+      "input_tokens": 1729,
+      "first_request_ms": 12.393578,
       "total_ms": 15
     },
     {
@@ -445,10 +422,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6917,
-      "input_tokens": 1556,
-      "output_tokens": 16,
-      "prepare_ms": 5.869,
-      "total_ms": 16
+      "input_tokens": 1729,
+      "first_request_ms": 11.766783,
+      "total_ms": 15
     },
     {
       "cases": "seen",
@@ -462,10 +438,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2905,
-      "input_tokens": 566,
-      "output_tokens": 16,
-      "prepare_ms": 4.694,
-      "total_ms": 17
+      "input_tokens": 726,
+      "first_request_ms": 12.957117,
+      "total_ms": 16
     },
     {
       "cases": "seen",
@@ -473,16 +448,15 @@
       "kind": "gap",
       "version": "current",
       "repeat": 0,
-      "reached": true,
+      "reached": null,
       "answered": null,
       "answer": "I have nothing saved about that.",
       "ended": "done",
       "requests": 1,
       "sent_bytes": 4384,
-      "input_tokens": 931,
-      "output_tokens": 8,
-      "prepare_ms": 4.542,
-      "total_ms": 15
+      "input_tokens": 1096,
+      "first_request_ms": 10.226943,
+      "total_ms": 13
     },
     {
       "cases": "seen",
@@ -490,16 +464,15 @@
       "kind": "gap",
       "version": "more-room",
       "repeat": 0,
-      "reached": true,
+      "reached": null,
       "answered": null,
       "answer": "I have nothing saved about that.",
       "ended": "done",
       "requests": 1,
       "sent_bytes": 4384,
-      "input_tokens": 931,
-      "output_tokens": 8,
-      "prepare_ms": 5.275,
-      "total_ms": 17
+      "input_tokens": 1096,
+      "first_request_ms": 10.33437,
+      "total_ms": 14
     },
     {
       "cases": "seen",
@@ -507,16 +480,15 @@
       "kind": "gap",
       "version": "today-first",
       "repeat": 0,
-      "reached": true,
+      "reached": null,
       "answered": null,
       "answer": "I have nothing saved about that.",
       "ended": "done",
       "requests": 1,
       "sent_bytes": 4384,
-      "input_tokens": 931,
-      "output_tokens": 8,
-      "prepare_ms": 5.334,
-      "total_ms": 17
+      "input_tokens": 1096,
+      "first_request_ms": 11.050343,
+      "total_ms": 14
     },
     {
       "cases": "seen",
@@ -524,16 +496,15 @@
       "kind": "gap",
       "version": "asked-day",
       "repeat": 0,
-      "reached": true,
+      "reached": null,
       "answered": null,
       "answer": "I have nothing saved about that.",
       "ended": "done",
       "requests": 1,
       "sent_bytes": 4384,
-      "input_tokens": 931,
-      "output_tokens": 8,
-      "prepare_ms": 4.129,
-      "total_ms": 15
+      "input_tokens": 1096,
+      "first_request_ms": 11.062528,
+      "total_ms": 14
     },
     {
       "cases": "seen",
@@ -541,16 +512,15 @@
       "kind": "gap",
       "version": "passages",
       "repeat": 0,
-      "reached": true,
+      "reached": null,
       "answered": null,
       "answer": "I have nothing saved about that.",
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2796,
-      "input_tokens": 539,
-      "output_tokens": 8,
-      "prepare_ms": 4.993,
-      "total_ms": 17
+      "input_tokens": 699,
+      "first_request_ms": 10.466896,
+      "total_ms": 14
     },
     {
       "cases": "fresh",
@@ -564,10 +534,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6858,
-      "input_tokens": 1542,
-      "output_tokens": 49,
-      "prepare_ms": 4.874,
-      "total_ms": 18
+      "input_tokens": 1714,
+      "first_request_ms": 11.53206,
+      "total_ms": 15
     },
     {
       "cases": "fresh",
@@ -581,10 +550,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 12655,
-      "input_tokens": 2973,
-      "output_tokens": 49,
-      "prepare_ms": 4.98,
-      "total_ms": 19
+      "input_tokens": 3163,
+      "first_request_ms": 10.770801,
+      "total_ms": 14
     },
     {
       "cases": "fresh",
@@ -598,10 +566,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6858,
-      "input_tokens": 1542,
-      "output_tokens": 49,
-      "prepare_ms": 4.663,
-      "total_ms": 16
+      "input_tokens": 1714,
+      "first_request_ms": 9.235073,
+      "total_ms": 12
     },
     {
       "cases": "fresh",
@@ -615,10 +582,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6858,
-      "input_tokens": 1542,
-      "output_tokens": 49,
-      "prepare_ms": 4.931,
-      "total_ms": 15
+      "input_tokens": 1714,
+      "first_request_ms": 10.993029,
+      "total_ms": 14
     },
     {
       "cases": "fresh",
@@ -632,10 +598,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2948,
-      "input_tokens": 576,
-      "output_tokens": 49,
-      "prepare_ms": 6.113,
-      "total_ms": 20
+      "input_tokens": 737,
+      "first_request_ms": 10.900141,
+      "total_ms": 14
     },
     {
       "cases": "fresh",
@@ -649,10 +614,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6877,
-      "input_tokens": 1546,
-      "output_tokens": 44,
-      "prepare_ms": 4.34,
-      "total_ms": 16
+      "input_tokens": 1719,
+      "first_request_ms": 10.364767,
+      "total_ms": 15
     },
     {
       "cases": "fresh",
@@ -666,10 +630,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 7731,
-      "input_tokens": 1757,
-      "output_tokens": 44,
-      "prepare_ms": 4.953,
-      "total_ms": 18
+      "input_tokens": 1932,
+      "first_request_ms": 9.619959000000001,
+      "total_ms": 14
     },
     {
       "cases": "fresh",
@@ -683,10 +646,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6877,
-      "input_tokens": 1546,
-      "output_tokens": 44,
-      "prepare_ms": 4.318,
-      "total_ms": 15
+      "input_tokens": 1719,
+      "first_request_ms": 12.919319,
+      "total_ms": 17
     },
     {
       "cases": "fresh",
@@ -700,10 +662,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6877,
-      "input_tokens": 1546,
-      "output_tokens": 44,
-      "prepare_ms": 5.385,
-      "total_ms": 15
+      "input_tokens": 1719,
+      "first_request_ms": 13.706021,
+      "total_ms": 18
     },
     {
       "cases": "fresh",
@@ -717,9 +678,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2798,
-      "input_tokens": 539,
-      "output_tokens": 44,
-      "prepare_ms": 4.028,
+      "input_tokens": 699,
+      "first_request_ms": 12.781986,
       "total_ms": 16
     },
     {
@@ -734,10 +694,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6894,
-      "input_tokens": 1551,
-      "output_tokens": 22,
-      "prepare_ms": 4.755,
-      "total_ms": 16
+      "input_tokens": 1723,
+      "first_request_ms": 14.820977000000001,
+      "total_ms": 18
     },
     {
       "cases": "fresh",
@@ -751,10 +710,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 15126,
-      "input_tokens": 3583,
-      "output_tokens": 22,
-      "prepare_ms": 4.65,
-      "total_ms": 17
+      "input_tokens": 3781,
+      "first_request_ms": 10.656789,
+      "total_ms": 14
     },
     {
       "cases": "fresh",
@@ -768,10 +726,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6894,
-      "input_tokens": 1551,
-      "output_tokens": 22,
-      "prepare_ms": 4.768,
-      "total_ms": 16
+      "input_tokens": 1723,
+      "first_request_ms": 11.485029,
+      "total_ms": 15
     },
     {
       "cases": "fresh",
@@ -785,10 +742,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6894,
-      "input_tokens": 1551,
-      "output_tokens": 22,
-      "prepare_ms": 5.547,
-      "total_ms": 17
+      "input_tokens": 1723,
+      "first_request_ms": 12.322458999999998,
+      "total_ms": 15
     },
     {
       "cases": "fresh",
@@ -802,10 +758,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2822,
-      "input_tokens": 545,
-      "output_tokens": 22,
-      "prepare_ms": 4.945,
-      "total_ms": 17
+      "input_tokens": 705,
+      "first_request_ms": 12.769985,
+      "total_ms": 15
     },
     {
       "cases": "fresh",
@@ -819,10 +774,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6140,
-      "input_tokens": 1364,
-      "output_tokens": 15,
-      "prepare_ms": 7.184,
-      "total_ms": 18
+      "input_tokens": 1535,
+      "first_request_ms": 11.310288,
+      "total_ms": 15
     },
     {
       "cases": "fresh",
@@ -836,10 +790,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6140,
-      "input_tokens": 1364,
-      "output_tokens": 15,
-      "prepare_ms": 4.599,
-      "total_ms": 17
+      "input_tokens": 1535,
+      "first_request_ms": 11.6098,
+      "total_ms": 15
     },
     {
       "cases": "fresh",
@@ -853,9 +806,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6140,
-      "input_tokens": 1364,
-      "output_tokens": 15,
-      "prepare_ms": 4.504,
+      "input_tokens": 1535,
+      "first_request_ms": 11.992413,
       "total_ms": 17
     },
     {
@@ -870,10 +822,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6140,
-      "input_tokens": 1364,
-      "output_tokens": 15,
-      "prepare_ms": 4.472,
-      "total_ms": 16
+      "input_tokens": 1535,
+      "first_request_ms": 11.285036999999999,
+      "total_ms": 15
     },
     {
       "cases": "fresh",
@@ -887,10 +838,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2929,
-      "input_tokens": 572,
-      "output_tokens": 15,
-      "prepare_ms": 4.325,
-      "total_ms": 15
+      "input_tokens": 732,
+      "first_request_ms": 11.002181,
+      "total_ms": 14
     },
     {
       "cases": "fresh",
@@ -904,9 +854,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2972,
-      "input_tokens": 582,
-      "output_tokens": 51,
-      "prepare_ms": 3.808,
+      "input_tokens": 743,
+      "first_request_ms": 9.840897,
       "total_ms": 16
     },
     {
@@ -921,10 +870,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2972,
-      "input_tokens": 582,
-      "output_tokens": 51,
-      "prepare_ms": 4.187,
-      "total_ms": 15
+      "input_tokens": 743,
+      "first_request_ms": 9.318871,
+      "total_ms": 12
     },
     {
       "cases": "fresh",
@@ -938,10 +886,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2972,
-      "input_tokens": 582,
-      "output_tokens": 51,
-      "prepare_ms": 3.88,
-      "total_ms": 15
+      "input_tokens": 743,
+      "first_request_ms": 10.924043,
+      "total_ms": 14
     },
     {
       "cases": "fresh",
@@ -955,10 +902,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2972,
-      "input_tokens": 582,
-      "output_tokens": 51,
-      "prepare_ms": 3.648,
-      "total_ms": 14
+      "input_tokens": 743,
+      "first_request_ms": 9.436881,
+      "total_ms": 12
     },
     {
       "cases": "fresh",
@@ -972,10 +918,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2860,
-      "input_tokens": 555,
-      "output_tokens": 28,
-      "prepare_ms": 3.609,
-      "total_ms": 13
+      "input_tokens": 715,
+      "first_request_ms": 11.076231,
+      "total_ms": 14
     },
     {
       "cases": "fresh",
@@ -989,10 +934,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6859,
-      "input_tokens": 1542,
-      "output_tokens": 20,
-      "prepare_ms": 4.78,
-      "total_ms": 17
+      "input_tokens": 1714,
+      "first_request_ms": 11.558809,
+      "total_ms": 15
     },
     {
       "cases": "fresh",
@@ -1006,9 +950,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 10984,
-      "input_tokens": 2560,
-      "output_tokens": 20,
-      "prepare_ms": 5.177,
+      "input_tokens": 2746,
+      "first_request_ms": 11.572458000000001,
       "total_ms": 15
     },
     {
@@ -1023,10 +966,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6859,
-      "input_tokens": 1542,
-      "output_tokens": 20,
-      "prepare_ms": 4.45,
-      "total_ms": 14
+      "input_tokens": 1714,
+      "first_request_ms": 12.161000999999999,
+      "total_ms": 16
     },
     {
       "cases": "fresh",
@@ -1040,10 +982,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6859,
-      "input_tokens": 1542,
-      "output_tokens": 20,
-      "prepare_ms": 4.251,
-      "total_ms": 14
+      "input_tokens": 1714,
+      "first_request_ms": 16.237694,
+      "total_ms": 20
     },
     {
       "cases": "fresh",
@@ -1057,9 +998,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2802,
-      "input_tokens": 540,
-      "output_tokens": 20,
-      "prepare_ms": 4.238,
+      "input_tokens": 700,
+      "first_request_ms": 10.918849,
       "total_ms": 14
     },
     {
@@ -1074,10 +1014,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2938,
-      "input_tokens": 574,
-      "output_tokens": 25,
-      "prepare_ms": 4.215,
-      "total_ms": 15
+      "input_tokens": 734,
+      "first_request_ms": 9.199919000000001,
+      "total_ms": 12
     },
     {
       "cases": "fresh",
@@ -1091,10 +1030,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2938,
-      "input_tokens": 574,
-      "output_tokens": 25,
-      "prepare_ms": 4.365,
-      "total_ms": 15
+      "input_tokens": 734,
+      "first_request_ms": 10.229229,
+      "total_ms": 13
     },
     {
       "cases": "fresh",
@@ -1108,10 +1046,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2938,
-      "input_tokens": 574,
-      "output_tokens": 25,
-      "prepare_ms": 4.198,
-      "total_ms": 14
+      "input_tokens": 734,
+      "first_request_ms": 10.391463,
+      "total_ms": 13
     },
     {
       "cases": "fresh",
@@ -1125,10 +1062,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2938,
-      "input_tokens": 574,
-      "output_tokens": 25,
-      "prepare_ms": 3.934,
-      "total_ms": 14
+      "input_tokens": 734,
+      "first_request_ms": 9.578827,
+      "total_ms": 12
     },
     {
       "cases": "fresh",
@@ -1142,10 +1078,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2955,
-      "input_tokens": 578,
-      "output_tokens": 25,
-      "prepare_ms": 3.974,
-      "total_ms": 16
+      "input_tokens": 738,
+      "first_request_ms": 10.266278,
+      "total_ms": 13
     },
     {
       "cases": "fresh",
@@ -1159,10 +1094,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6860,
-      "input_tokens": 1542,
-      "output_tokens": 17,
-      "prepare_ms": 4.601,
-      "total_ms": 16
+      "input_tokens": 1715,
+      "first_request_ms": 12.012174,
+      "total_ms": 15
     },
     {
       "cases": "fresh",
@@ -1176,9 +1110,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 8549,
-      "input_tokens": 1959,
-      "output_tokens": 17,
-      "prepare_ms": 5.088,
+      "input_tokens": 2137,
+      "first_request_ms": 11.637326,
       "total_ms": 17
     },
     {
@@ -1193,10 +1126,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6860,
-      "input_tokens": 1542,
-      "output_tokens": 17,
-      "prepare_ms": 4.735,
-      "total_ms": 16
+      "input_tokens": 1715,
+      "first_request_ms": 11.970725999999999,
+      "total_ms": 15
     },
     {
       "cases": "fresh",
@@ -1210,9 +1142,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6860,
-      "input_tokens": 1542,
-      "output_tokens": 17,
-      "prepare_ms": 4.608,
+      "input_tokens": 1715,
+      "first_request_ms": 12.286022,
       "total_ms": 16
     },
     {
@@ -1227,10 +1158,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2801,
-      "input_tokens": 540,
-      "output_tokens": 17,
-      "prepare_ms": 6.746,
-      "total_ms": 17
+      "input_tokens": 700,
+      "first_request_ms": 12.908614,
+      "total_ms": 19
     },
     {
       "cases": "fresh",
@@ -1244,10 +1174,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2876,
-      "input_tokens": 558,
-      "output_tokens": 24,
-      "prepare_ms": 3.346,
-      "total_ms": 12
+      "input_tokens": 719,
+      "first_request_ms": 13.372482,
+      "total_ms": 17
     },
     {
       "cases": "fresh",
@@ -1261,10 +1190,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2876,
-      "input_tokens": 558,
-      "output_tokens": 24,
-      "prepare_ms": 5.614,
-      "total_ms": 15
+      "input_tokens": 719,
+      "first_request_ms": 10.926641,
+      "total_ms": 13
     },
     {
       "cases": "fresh",
@@ -1278,10 +1206,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2876,
-      "input_tokens": 558,
-      "output_tokens": 24,
-      "prepare_ms": 3.933,
-      "total_ms": 13
+      "input_tokens": 719,
+      "first_request_ms": 9.81568,
+      "total_ms": 12
     },
     {
       "cases": "fresh",
@@ -1295,10 +1222,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2876,
-      "input_tokens": 558,
-      "output_tokens": 24,
-      "prepare_ms": 4.489,
-      "total_ms": 15
+      "input_tokens": 719,
+      "first_request_ms": 9.746770999999999,
+      "total_ms": 12
     },
     {
       "cases": "fresh",
@@ -1312,10 +1238,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2893,
-      "input_tokens": 563,
-      "output_tokens": 24,
-      "prepare_ms": 3.843,
-      "total_ms": 13
+      "input_tokens": 723,
+      "first_request_ms": 11.94024,
+      "total_ms": 15
     },
     {
       "cases": "fresh",
@@ -1329,10 +1254,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6887,
-      "input_tokens": 1549,
-      "output_tokens": 36,
-      "prepare_ms": 5.141,
-      "total_ms": 17
+      "input_tokens": 1721,
+      "first_request_ms": 12.002718000000002,
+      "total_ms": 16
     },
     {
       "cases": "fresh",
@@ -1346,10 +1270,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 10278,
-      "input_tokens": 2386,
-      "output_tokens": 36,
-      "prepare_ms": 5.525,
-      "total_ms": 17
+      "input_tokens": 2569,
+      "first_request_ms": 12.316218000000001,
+      "total_ms": 16
     },
     {
       "cases": "fresh",
@@ -1363,10 +1286,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6887,
-      "input_tokens": 1549,
-      "output_tokens": 36,
-      "prepare_ms": 4.512,
-      "total_ms": 16
+      "input_tokens": 1721,
+      "first_request_ms": 10.186088,
+      "total_ms": 13
     },
     {
       "cases": "fresh",
@@ -1380,10 +1302,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6887,
-      "input_tokens": 1549,
-      "output_tokens": 36,
-      "prepare_ms": 5.629,
-      "total_ms": 16
+      "input_tokens": 1721,
+      "first_request_ms": 10.083924,
+      "total_ms": 14
     },
     {
       "cases": "fresh",
@@ -1397,10 +1318,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2919,
-      "input_tokens": 569,
-      "output_tokens": 17,
-      "prepare_ms": 4.554,
-      "total_ms": 16
+      "input_tokens": 729,
+      "first_request_ms": 10.529251,
+      "total_ms": 13
     },
     {
       "cases": "fresh",
@@ -1414,9 +1334,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6859,
-      "input_tokens": 1542,
-      "output_tokens": 44,
-      "prepare_ms": 5.046,
+      "input_tokens": 1714,
+      "first_request_ms": 12.148992000000002,
       "total_ms": 16
     },
     {
@@ -1431,10 +1350,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 14358,
-      "input_tokens": 3394,
-      "output_tokens": 44,
-      "prepare_ms": 4.113,
-      "total_ms": 14
+      "input_tokens": 3589,
+      "first_request_ms": 12.33357,
+      "total_ms": 17
     },
     {
       "cases": "fresh",
@@ -1448,10 +1366,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6859,
-      "input_tokens": 1542,
-      "output_tokens": 44,
-      "prepare_ms": 5.183,
-      "total_ms": 15
+      "input_tokens": 1714,
+      "first_request_ms": 16.951581,
+      "total_ms": 22
     },
     {
       "cases": "fresh",
@@ -1465,9 +1382,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6859,
-      "input_tokens": 1542,
-      "output_tokens": 44,
-      "prepare_ms": 4.419,
+      "input_tokens": 1714,
+      "first_request_ms": 11.811271999999999,
       "total_ms": 16
     },
     {
@@ -1482,10 +1398,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2797,
-      "input_tokens": 539,
-      "output_tokens": 44,
-      "prepare_ms": 4.326,
-      "total_ms": 15
+      "input_tokens": 699,
+      "first_request_ms": 12.163791999999999,
+      "total_ms": 17
     },
     {
       "cases": "fresh",
@@ -1499,10 +1414,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 5300,
-      "input_tokens": 1157,
-      "output_tokens": 23,
-      "prepare_ms": 4.586,
-      "total_ms": 16
+      "input_tokens": 1325,
+      "first_request_ms": 13.319456,
+      "total_ms": 18
     },
     {
       "cases": "fresh",
@@ -1516,10 +1430,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 5300,
-      "input_tokens": 1157,
-      "output_tokens": 23,
-      "prepare_ms": 4.073,
-      "total_ms": 15
+      "input_tokens": 1325,
+      "first_request_ms": 13.187791,
+      "total_ms": 17
     },
     {
       "cases": "fresh",
@@ -1533,10 +1446,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 5300,
-      "input_tokens": 1157,
-      "output_tokens": 23,
-      "prepare_ms": 3.708,
-      "total_ms": 15
+      "input_tokens": 1325,
+      "first_request_ms": 10.894778,
+      "total_ms": 13
     },
     {
       "cases": "fresh",
@@ -1550,9 +1462,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 5300,
-      "input_tokens": 1157,
-      "output_tokens": 23,
-      "prepare_ms": 3.76,
+      "input_tokens": 1325,
+      "first_request_ms": 9.853587000000001,
       "total_ms": 13
     },
     {
@@ -1567,10 +1478,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 3437,
-      "input_tokens": 697,
-      "output_tokens": 23,
-      "prepare_ms": 4.062,
-      "total_ms": 13
+      "input_tokens": 859,
+      "first_request_ms": 11.67099,
+      "total_ms": 14
     },
     {
       "cases": "fresh",
@@ -1584,10 +1494,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6896,
-      "input_tokens": 1551,
-      "output_tokens": 42,
-      "prepare_ms": 4.84,
-      "total_ms": 15
+      "input_tokens": 1724,
+      "first_request_ms": 12.351008,
+      "total_ms": 16
     },
     {
       "cases": "fresh",
@@ -1601,10 +1510,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 11804,
-      "input_tokens": 2763,
-      "output_tokens": 42,
-      "prepare_ms": 4.514,
-      "total_ms": 15
+      "input_tokens": 2951,
+      "first_request_ms": 11.808993000000001,
+      "total_ms": 16
     },
     {
       "cases": "fresh",
@@ -1618,10 +1526,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6896,
-      "input_tokens": 1551,
-      "output_tokens": 42,
-      "prepare_ms": 5.072,
-      "total_ms": 17
+      "input_tokens": 1724,
+      "first_request_ms": 10.984762,
+      "total_ms": 14
     },
     {
       "cases": "fresh",
@@ -1635,10 +1542,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6896,
-      "input_tokens": 1551,
-      "output_tokens": 42,
-      "prepare_ms": 4.332,
-      "total_ms": 15
+      "input_tokens": 1724,
+      "first_request_ms": 11.701683,
+      "total_ms": 16
     },
     {
       "cases": "fresh",
@@ -1652,9 +1558,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2816,
-      "input_tokens": 544,
-      "output_tokens": 21,
-      "prepare_ms": 4.628,
+      "input_tokens": 704,
+      "first_request_ms": 11.156249,
       "total_ms": 15
     },
     {
@@ -1669,10 +1574,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2923,
-      "input_tokens": 570,
-      "output_tokens": 19,
-      "prepare_ms": 4.135,
-      "total_ms": 15
+      "input_tokens": 730,
+      "first_request_ms": 10.184458000000001,
+      "total_ms": 14
     },
     {
       "cases": "fresh",
@@ -1686,10 +1590,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2923,
-      "input_tokens": 570,
-      "output_tokens": 19,
-      "prepare_ms": 3.683,
-      "total_ms": 13
+      "input_tokens": 730,
+      "first_request_ms": 9.806242,
+      "total_ms": 15
     },
     {
       "cases": "fresh",
@@ -1703,10 +1606,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2923,
-      "input_tokens": 570,
-      "output_tokens": 19,
-      "prepare_ms": 4.236,
-      "total_ms": 13
+      "input_tokens": 730,
+      "first_request_ms": 11.861213000000001,
+      "total_ms": 15
     },
     {
       "cases": "fresh",
@@ -1720,10 +1622,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2923,
-      "input_tokens": 570,
-      "output_tokens": 19,
-      "prepare_ms": 3.854,
-      "total_ms": 14
+      "input_tokens": 730,
+      "first_request_ms": 10.572389999999999,
+      "total_ms": 13
     },
     {
       "cases": "fresh",
@@ -1737,10 +1638,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2811,
-      "input_tokens": 542,
-      "output_tokens": 19,
-      "prepare_ms": 3.371,
-      "total_ms": 14
+      "input_tokens": 702,
+      "first_request_ms": 10.089862,
+      "total_ms": 12
     },
     {
       "cases": "fresh",
@@ -1754,10 +1654,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6569,
-      "input_tokens": 1470,
-      "output_tokens": 31,
-      "prepare_ms": 5.035,
-      "total_ms": 17
+      "input_tokens": 1642,
+      "first_request_ms": 12.025711,
+      "total_ms": 15
     },
     {
       "cases": "fresh",
@@ -1771,10 +1670,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6569,
-      "input_tokens": 1470,
-      "output_tokens": 31,
-      "prepare_ms": 4.996,
-      "total_ms": 15
+      "input_tokens": 1642,
+      "first_request_ms": 11.147403,
+      "total_ms": 16
     },
     {
       "cases": "fresh",
@@ -1788,10 +1686,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6569,
-      "input_tokens": 1470,
-      "output_tokens": 31,
-      "prepare_ms": 5.214,
-      "total_ms": 19
+      "input_tokens": 1642,
+      "first_request_ms": 9.228315,
+      "total_ms": 12
     },
     {
       "cases": "fresh",
@@ -1805,10 +1702,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6569,
-      "input_tokens": 1470,
-      "output_tokens": 31,
-      "prepare_ms": 4.621,
-      "total_ms": 16
+      "input_tokens": 1642,
+      "first_request_ms": 10.046078999999999,
+      "total_ms": 14
     },
     {
       "cases": "fresh",
@@ -1822,10 +1718,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2777,
-      "input_tokens": 534,
-      "output_tokens": 14,
-      "prepare_ms": 4.612,
-      "total_ms": 14
+      "input_tokens": 694,
+      "first_request_ms": 12.572808,
+      "total_ms": 17
     },
     {
       "cases": "fresh",
@@ -1839,9 +1734,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6848,
-      "input_tokens": 1539,
-      "output_tokens": 15,
-      "prepare_ms": 4.255,
+      "input_tokens": 1712,
+      "first_request_ms": 12.664875,
       "total_ms": 16
     },
     {
@@ -1856,10 +1750,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 13558,
-      "input_tokens": 3196,
-      "output_tokens": 15,
-      "prepare_ms": 5.147,
-      "total_ms": 15
+      "input_tokens": 3389,
+      "first_request_ms": 12.678296,
+      "total_ms": 18
     },
     {
       "cases": "fresh",
@@ -1873,10 +1766,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6848,
-      "input_tokens": 1539,
-      "output_tokens": 15,
-      "prepare_ms": 4.662,
-      "total_ms": 17
+      "input_tokens": 1712,
+      "first_request_ms": 11.335526999999999,
+      "total_ms": 14
     },
     {
       "cases": "fresh",
@@ -1890,10 +1782,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6834,
-      "input_tokens": 1536,
-      "output_tokens": 15,
-      "prepare_ms": 4.486,
-      "total_ms": 14
+      "input_tokens": 1708,
+      "first_request_ms": 18.668997,
+      "total_ms": 24
     },
     {
       "cases": "fresh",
@@ -1907,10 +1798,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2921,
-      "input_tokens": 570,
-      "output_tokens": 15,
-      "prepare_ms": 4.347,
-      "total_ms": 13
+      "input_tokens": 730,
+      "first_request_ms": 12.220826,
+      "total_ms": 15
     },
     {
       "cases": "fresh",
@@ -1924,9 +1814,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6878,
-      "input_tokens": 1547,
-      "output_tokens": 25,
-      "prepare_ms": 4.678,
+      "input_tokens": 1719,
+      "first_request_ms": 11.938532,
       "total_ms": 17
     },
     {
@@ -1941,10 +1830,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 9377,
-      "input_tokens": 2164,
-      "output_tokens": 25,
-      "prepare_ms": 3.848,
-      "total_ms": 13
+      "input_tokens": 2344,
+      "first_request_ms": 14.292251,
+      "total_ms": 18
     },
     {
       "cases": "fresh",
@@ -1958,9 +1846,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6878,
-      "input_tokens": 1547,
-      "output_tokens": 25,
-      "prepare_ms": 4.193,
+      "input_tokens": 1719,
+      "first_request_ms": 10.244668,
       "total_ms": 13
     },
     {
@@ -1975,10 +1862,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6878,
-      "input_tokens": 1547,
-      "output_tokens": 25,
-      "prepare_ms": 4.482,
-      "total_ms": 14
+      "input_tokens": 1719,
+      "first_request_ms": 10.759661,
+      "total_ms": 15
     },
     {
       "cases": "fresh",
@@ -1992,10 +1878,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2929,
-      "input_tokens": 572,
-      "output_tokens": 25,
-      "prepare_ms": 4.678,
-      "total_ms": 14
+      "input_tokens": 732,
+      "first_request_ms": 10.577309999999999,
+      "total_ms": 13
     },
     {
       "cases": "fresh",
@@ -2009,10 +1894,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2911,
-      "input_tokens": 567,
-      "output_tokens": 36,
-      "prepare_ms": 4.152,
-      "total_ms": 17
+      "input_tokens": 727,
+      "first_request_ms": 10.466811,
+      "total_ms": 14
     },
     {
       "cases": "fresh",
@@ -2026,10 +1910,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2911,
-      "input_tokens": 567,
-      "output_tokens": 36,
-      "prepare_ms": 5.117,
-      "total_ms": 16
+      "input_tokens": 727,
+      "first_request_ms": 10.460278,
+      "total_ms": 13
     },
     {
       "cases": "fresh",
@@ -2043,9 +1926,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2911,
-      "input_tokens": 567,
-      "output_tokens": 36,
-      "prepare_ms": 3.62,
+      "input_tokens": 727,
+      "first_request_ms": 10.508181,
       "total_ms": 14
     },
     {
@@ -2060,10 +1942,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2911,
-      "input_tokens": 567,
-      "output_tokens": 36,
-      "prepare_ms": 4.434,
-      "total_ms": 15
+      "input_tokens": 727,
+      "first_request_ms": 12.748135000000001,
+      "total_ms": 16
     },
     {
       "cases": "fresh",
@@ -2077,10 +1958,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2928,
-      "input_tokens": 571,
-      "output_tokens": 36,
-      "prepare_ms": 3.962,
-      "total_ms": 13
+      "input_tokens": 732,
+      "first_request_ms": 11.722946,
+      "total_ms": 15
     },
     {
       "cases": "fresh",
@@ -2088,16 +1968,15 @@
       "kind": "gap",
       "version": "current",
       "repeat": 0,
-      "reached": true,
+      "reached": null,
       "answered": null,
       "answer": "My dentist is Dr Achterberg on Linden Road. (n1, 2031-03-04)",
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6864,
-      "input_tokens": 1543,
-      "output_tokens": 15,
-      "prepare_ms": 6.552,
-      "total_ms": 17
+      "input_tokens": 1716,
+      "first_request_ms": 15.458538,
+      "total_ms": 22
     },
     {
       "cases": "fresh",
@@ -2105,15 +1984,14 @@
       "kind": "gap",
       "version": "more-room",
       "repeat": 0,
-      "reached": true,
+      "reached": null,
       "answered": null,
       "answer": "My dentist is Dr Achterberg on Linden Road. (n1, 2031-03-04)",
       "ended": "done",
       "requests": 1,
       "sent_bytes": 15041,
-      "input_tokens": 3562,
-      "output_tokens": 15,
-      "prepare_ms": 3.949,
+      "input_tokens": 3760,
+      "first_request_ms": 11.445711000000001,
       "total_ms": 14
     },
     {
@@ -2122,15 +2000,14 @@
       "kind": "gap",
       "version": "today-first",
       "repeat": 0,
-      "reached": true,
+      "reached": null,
       "answered": null,
       "answer": "My dentist is Dr Achterberg on Linden Road. (n1, 2031-03-04)",
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6864,
-      "input_tokens": 1543,
-      "output_tokens": 15,
-      "prepare_ms": 4.703,
+      "input_tokens": 1716,
+      "first_request_ms": 10.938888,
       "total_ms": 14
     },
     {
@@ -2139,16 +2016,15 @@
       "kind": "gap",
       "version": "asked-day",
       "repeat": 0,
-      "reached": true,
+      "reached": null,
       "answered": null,
       "answer": "My dentist is Dr Achterberg on Linden Road. (n1, 2031-03-04)",
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6864,
-      "input_tokens": 1543,
-      "output_tokens": 15,
-      "prepare_ms": 5.422,
-      "total_ms": 17
+      "input_tokens": 1716,
+      "first_request_ms": 12.601051,
+      "total_ms": 16
     },
     {
       "cases": "fresh",
@@ -2156,15 +2032,14 @@
       "kind": "gap",
       "version": "passages",
       "repeat": 0,
-      "reached": true,
+      "reached": null,
       "answered": null,
       "answer": "My dentist is Dr Achterberg on Linden Road. (n1, 2031-03-04)",
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2887,
-      "input_tokens": 561,
-      "output_tokens": 15,
-      "prepare_ms": 4.171,
+      "input_tokens": 721,
+      "first_request_ms": 11.829786,
       "total_ms": 15
     },
     {
@@ -2179,9 +2054,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6860,
-      "input_tokens": 1542,
-      "output_tokens": 19,
-      "prepare_ms": 5.025,
+      "input_tokens": 1715,
+      "first_request_ms": 12.586295000000002,
       "total_ms": 17
     },
     {
@@ -2196,10 +2070,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 12685,
-      "input_tokens": 2980,
-      "output_tokens": 19,
-      "prepare_ms": 4.544,
-      "total_ms": 16
+      "input_tokens": 3171,
+      "first_request_ms": 11.023888000000001,
+      "total_ms": 14
     },
     {
       "cases": "fresh",
@@ -2213,10 +2086,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6860,
-      "input_tokens": 1542,
-      "output_tokens": 19,
-      "prepare_ms": 4.633,
-      "total_ms": 17
+      "input_tokens": 1715,
+      "first_request_ms": 12.219612,
+      "total_ms": 16
     },
     {
       "cases": "fresh",
@@ -2230,10 +2102,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6860,
-      "input_tokens": 1542,
-      "output_tokens": 19,
-      "prepare_ms": 5.881,
-      "total_ms": 18
+      "input_tokens": 1715,
+      "first_request_ms": 11.417225,
+      "total_ms": 16
     },
     {
       "cases": "fresh",
@@ -2247,10 +2118,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2976,
-      "input_tokens": 583,
-      "output_tokens": 19,
-      "prepare_ms": 4.186,
-      "total_ms": 14
+      "input_tokens": 744,
+      "first_request_ms": 12.304438,
+      "total_ms": 20
     },
     {
       "cases": "fresh",
@@ -2264,10 +2134,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6868,
-      "input_tokens": 1544,
-      "output_tokens": 14,
-      "prepare_ms": 4.6,
-      "total_ms": 15
+      "input_tokens": 1717,
+      "first_request_ms": 12.437278,
+      "total_ms": 16
     },
     {
       "cases": "fresh",
@@ -2281,9 +2150,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 8957,
-      "input_tokens": 2060,
-      "output_tokens": 14,
-      "prepare_ms": 5.325,
+      "input_tokens": 2239,
+      "first_request_ms": 11.626559,
       "total_ms": 16
     },
     {
@@ -2298,10 +2166,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6868,
-      "input_tokens": 1544,
-      "output_tokens": 14,
-      "prepare_ms": 4.62,
-      "total_ms": 14
+      "input_tokens": 1717,
+      "first_request_ms": 12.831042,
+      "total_ms": 16
     },
     {
       "cases": "fresh",
@@ -2315,10 +2182,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6868,
-      "input_tokens": 1544,
-      "output_tokens": 14,
-      "prepare_ms": 4.318,
-      "total_ms": 13
+      "input_tokens": 1717,
+      "first_request_ms": 13.508183,
+      "total_ms": 17
     },
     {
       "cases": "fresh",
@@ -2332,10 +2198,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2790,
-      "input_tokens": 537,
-      "output_tokens": 14,
-      "prepare_ms": 4.504,
-      "total_ms": 15
+      "input_tokens": 697,
+      "first_request_ms": 12.667295000000001,
+      "total_ms": 17
     },
     {
       "cases": "fresh",
@@ -2349,10 +2214,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2902,
-      "input_tokens": 565,
-      "output_tokens": 40,
-      "prepare_ms": 3.578,
-      "total_ms": 14
+      "input_tokens": 725,
+      "first_request_ms": 13.556801,
+      "total_ms": 18
     },
     {
       "cases": "fresh",
@@ -2366,10 +2230,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2902,
-      "input_tokens": 565,
-      "output_tokens": 40,
-      "prepare_ms": 3.421,
-      "total_ms": 13
+      "input_tokens": 725,
+      "first_request_ms": 10.527448999999999,
+      "total_ms": 14
     },
     {
       "cases": "fresh",
@@ -2383,10 +2246,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2902,
-      "input_tokens": 565,
-      "output_tokens": 40,
-      "prepare_ms": 3.609,
-      "total_ms": 12
+      "input_tokens": 725,
+      "first_request_ms": 11.808977,
+      "total_ms": 16
     },
     {
       "cases": "fresh",
@@ -2400,10 +2262,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2902,
-      "input_tokens": 565,
-      "output_tokens": 40,
-      "prepare_ms": 3.991,
-      "total_ms": 13
+      "input_tokens": 725,
+      "first_request_ms": 14.992201999999999,
+      "total_ms": 18
     },
     {
       "cases": "fresh",
@@ -2417,10 +2278,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2813,
-      "input_tokens": 543,
-      "output_tokens": 20,
-      "prepare_ms": 5.64,
-      "total_ms": 16
+      "input_tokens": 703,
+      "first_request_ms": 11.743394,
+      "total_ms": 15
     },
     {
       "cases": "fresh",
@@ -2434,10 +2294,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 3735,
-      "input_tokens": 771,
-      "output_tokens": 17,
-      "prepare_ms": 5.094,
-      "total_ms": 16
+      "input_tokens": 933,
+      "first_request_ms": 13.208680000000001,
+      "total_ms": 17
     },
     {
       "cases": "fresh",
@@ -2451,10 +2310,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 3735,
-      "input_tokens": 771,
-      "output_tokens": 17,
-      "prepare_ms": 4.198,
-      "total_ms": 15
+      "input_tokens": 933,
+      "first_request_ms": 10.389757,
+      "total_ms": 13
     },
     {
       "cases": "fresh",
@@ -2468,10 +2326,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 3735,
-      "input_tokens": 771,
-      "output_tokens": 17,
-      "prepare_ms": 5.0,
-      "total_ms": 18
+      "input_tokens": 933,
+      "first_request_ms": 9.536795000000001,
+      "total_ms": 13
     },
     {
       "cases": "fresh",
@@ -2485,10 +2342,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 3735,
-      "input_tokens": 771,
-      "output_tokens": 17,
-      "prepare_ms": 5.127,
-      "total_ms": 16
+      "input_tokens": 933,
+      "first_request_ms": 11.301017,
+      "total_ms": 14
     },
     {
       "cases": "fresh",
@@ -2502,9 +2358,8 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2810,
-      "input_tokens": 542,
-      "output_tokens": 17,
-      "prepare_ms": 4.086,
+      "input_tokens": 702,
+      "first_request_ms": 10.461915000000001,
       "total_ms": 15
     },
     {
@@ -2519,10 +2374,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6917,
-      "input_tokens": 1556,
-      "output_tokens": 14,
-      "prepare_ms": 5.716,
-      "total_ms": 18
+      "input_tokens": 1729,
+      "first_request_ms": 12.708214,
+      "total_ms": 16
     },
     {
       "cases": "fresh",
@@ -2536,10 +2390,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 10997,
-      "input_tokens": 2564,
-      "output_tokens": 14,
-      "prepare_ms": 5.307,
-      "total_ms": 16
+      "input_tokens": 2749,
+      "first_request_ms": 12.691643000000001,
+      "total_ms": 18
     },
     {
       "cases": "fresh",
@@ -2553,10 +2406,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6917,
-      "input_tokens": 1556,
-      "output_tokens": 14,
-      "prepare_ms": 5.888,
-      "total_ms": 18
+      "input_tokens": 1729,
+      "first_request_ms": 12.199025,
+      "total_ms": 16
     },
     {
       "cases": "fresh",
@@ -2570,10 +2422,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 6917,
-      "input_tokens": 1556,
-      "output_tokens": 14,
-      "prepare_ms": 4.747,
-      "total_ms": 14
+      "input_tokens": 1729,
+      "first_request_ms": 11.392983000000001,
+      "total_ms": 17
     },
     {
       "cases": "fresh",
@@ -2587,10 +2438,9 @@
       "ended": "done",
       "requests": 1,
       "sent_bytes": 2794,
-      "input_tokens": 538,
-      "output_tokens": 14,
-      "prepare_ms": 3.822,
-      "total_ms": 13
+      "input_tokens": 698,
+      "first_request_ms": 10.081714,
+      "total_ms": 15
     }
   ]
 }

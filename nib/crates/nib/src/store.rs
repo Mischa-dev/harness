@@ -11,7 +11,6 @@ use std::{
 };
 
 use jiff::tz::TimeZone;
-use nib_model::Message;
 use nib_turn::{Derived, Kind, Now, Passage};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use serde::Serialize;
@@ -58,7 +57,7 @@ pub fn say<T>(text: impl Into<String>) -> Result<T> {
     Err(Error::Say(text.into()))
 }
 
-const SCHEMA_VERSION: i64 = 1;
+pub(crate) const SCHEMA_VERSION: i64 = 1;
 const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE spaces (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, shared INTEGER NOT NULL);
@@ -67,7 +66,7 @@ CREATE TABLE conversations (
   parent INTEGER REFERENCES conversations, parent_message INTEGER, created INTEGER NOT NULL);
 CREATE TABLE messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT, conversation INTEGER NOT NULL REFERENCES conversations, turn INTEGER,
-  kind TEXT NOT NULL, text TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '[]', state TEXT NOT NULL,
+  kind TEXT NOT NULL, text TEXT NOT NULL, state TEXT NOT NULL,
   -- 0 keeps a message in the transcript but out of every future model input.
   recall INTEGER NOT NULL DEFAULT 1, at INTEGER NOT NULL, day TEXT NOT NULL);
 CREATE INDEX messages_by_conversation ON messages (conversation, id);
@@ -95,7 +94,9 @@ CREATE TABLE grants (
   content TEXT NOT NULL, expires_at INTEGER NOT NULL, state INTEGER NOT NULL DEFAULT 0, given_by TEXT NOT NULL);
 CREATE TABLE reminders (
   id INTEGER PRIMARY KEY AUTOINCREMENT, space INTEGER NOT NULL, text TEXT NOT NULL, local TEXT NOT NULL,
-  zone TEXT NOT NULL, due INTEGER NOT NULL, repeat TEXT, via TEXT NOT NULL, recipient TEXT NOT NULL,
+  zone TEXT NOT NULL, due INTEGER NOT NULL,
+  -- The time a repeat counts from, so that the 31st stays the 31st.
+  start TEXT NOT NULL, repeat TEXT, via TEXT NOT NULL, recipient TEXT NOT NULL,
   late TEXT NOT NULL, state TEXT NOT NULL, action INTEGER, note TEXT, tries INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
 CREATE INDEX reminders_by_due ON reminders (state, due);
 CREATE TABLE links (
@@ -154,6 +155,10 @@ pub struct Forgotten {
     /// The transcript message it came from, which still exists.
     pub transcript: Option<i64>,
     pub summaries_dropped: usize,
+    /// Notes made from a forgotten message. They are still kept.
+    pub notes: Vec<i64>,
+    /// Everything that left future recall, such as `n3` and `m12`.
+    pub gone: Vec<String>,
 }
 
 impl Store {
@@ -290,13 +295,29 @@ impl Store {
         }
         let next = epoch.max(seen) + 1;
         self.set_meta("epoch", &next.to_string())?;
-        let _ = std::fs::write(&beside, next.to_string());
+        self.epoch_reached(next);
         Ok(())
     }
 
+    /// Note beside the database how far it has come.
+    pub(crate) fn epoch_reached(&self, epoch: i64) {
+        let beside = self.home.join("epoch");
+        let seen = std::fs::read_to_string(&beside).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+        let _ = std::fs::write(&beside, epoch.max(seen).to_string());
+    }
+
+    /// Whether the process that took on some work is still running.
+    pub(crate) fn is_running(&self, process: &str) -> bool {
+        process == self.process
+            || File::open(self.home.join("run").join(format!("{process}.lock"))).is_ok_and(|f| f.try_lock().is_err())
+    }
+
     /// Pause every promise and withdraw every unused approval.
+    /// Chats paired with another app are unpaired, because the copy may be
+    /// older than an unpairing.
     pub fn pause_everything(&self, why: &str) -> Result<()> {
         self.write(|tx| {
+            tx.execute("DELETE FROM links", [])?;
             tx.execute("UPDATE reminders SET state = 'paused', note = ?1 WHERE state = 'waiting'", [why])?;
             tx.execute("UPDATE grants SET state = 2 WHERE state = 0", [])?;
             tx.execute("UPDATE actions SET state = 'waiting', note = ?1 WHERE state = 'approved'", [why])?;
@@ -423,18 +444,9 @@ impl Store {
                 tx.query_row("SELECT space FROM conversations WHERE id = ?1", [m.conversation], |r| r.get(0))?;
             let kind = if m.kind == Kind::Replied { "replied" } else { "said" };
             tx.execute(
-                "INSERT INTO messages (conversation, turn, kind, text, detail, state, at, day)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![
-                    m.conversation,
-                    m.turn,
-                    kind,
-                    m.text,
-                    serde_json::to_string(m.detail).unwrap_or_default(),
-                    m.state,
-                    now,
-                    day
-                ],
+                "INSERT INTO messages (conversation, turn, kind, text, state, at, day)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![m.conversation, m.turn, kind, m.text, m.state, now, day],
             )?;
             let id = tx.last_insert_rowid();
             if !m.text.is_empty() {
@@ -656,19 +668,31 @@ impl Store {
                     )
                     .optional()?;
                 let Some((text, source)) = found else { return say(format!("there is no note n{id}")) };
+                gone.clear();
                 out.what = text;
-                tx.execute(
-                    "UPDATE notes SET state = 'forgotten', text = '', from_day = NULL, to_day = NULL WHERE id = ?1",
-                    [id],
-                )?;
-                if let Some(source) = source {
-                    // The question and the answer both repeat the fact.
-                    gone.extend(exchange(tx, source)?.iter().map(|m| format!("m{m}")));
-                    if gone.len() > 1 {
-                        out.transcript = Some(source);
+                // Its earlier wordings say much the same, so they go too.
+                let earlier: Vec<(i64, Option<i64>)> = {
+                    let mut q = tx.prepare(
+                        "WITH RECURSIVE line(id) AS (SELECT ?1 UNION SELECT n.id FROM notes n JOIN line ON n.replaced_by = line.id)
+                         SELECT n.id, n.source FROM line JOIN notes n ON n.id = line.id",
+                    )?;
+                    q.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?
+                };
+                for (id, source) in earlier {
+                    tx.execute(
+                        "UPDATE notes SET state = 'forgotten', text = '', from_day = NULL, to_day = NULL WHERE id = ?1",
+                        [id],
+                    )?;
+                    gone.push(format!("n{id}"));
+                    if let Some(source) = source {
+                        // The question and the answer both repeat the fact.
+                        gone.extend(exchange(tx, source)?.iter().map(|m| format!("m{m}")));
                     }
+                    forget_calls(tx, source)?;
                 }
-                forget_calls(tx, source)?;
+                gone.sort();
+                gone.dedup();
+                out.transcript = source.filter(|s| gone.contains(&format!("m{s}")));
             } else {
                 let found: Option<(String, i64)> = tx
                     .query_row(
@@ -685,10 +709,16 @@ impl Store {
                 gone = ids.iter().map(|m| format!("m{m}")).collect();
                 forget_calls(tx, Some(id))?;
                 for m in ids {
-                    tx.execute("UPDATE messages SET text = '', detail = '[]', state = 'forgotten' WHERE id = ?1", [m])?;
+                    // A title is the start of what someone said.
+                    tx.execute(
+                        "UPDATE conversations SET title = 'untitled' WHERE title <> '' AND (id = ?1 OR parent = ?1)
+                         AND instr((SELECT text FROM messages WHERE id = ?2), title) = 1",
+                        [conversation, m],
+                    )?;
+                    tx.execute("UPDATE messages SET text = '', state = 'forgotten' WHERE id = ?1", [m])?;
+                    let mut q = tx.prepare_cached("SELECT id FROM notes WHERE source = ?1 AND state = 'current'")?;
+                    out.notes.extend(q.query_map([m], |r| r.get::<_, i64>(0))?.collect::<Result<Vec<_>, _>>()?);
                 }
-                let title = "UPDATE conversations SET title = 'untitled' WHERE title <> '' AND instr(?2, title) = 1 AND (id = ?1 OR parent = ?1)";
-                tx.execute(title, params![conversation, text])?;
                 out.what = text;
             }
             for reference in &gone {
@@ -701,6 +731,7 @@ impl Store {
                     [reference],
                 )?;
             }
+            out.gone = gone;
             Ok(out)
         })
     }
@@ -894,8 +925,22 @@ pub struct NewMessage<'a> {
     pub turn: Option<i64>,
     pub kind: Kind,
     pub text: &'a str,
-    pub detail: &'a [Message],
     pub state: &'a str,
+}
+
+/// Whether a file is a sound nib database this version can read.
+pub(crate) fn check_copy(path: &Path) -> Result<(), String> {
+    let not = |_| "is not a nib backup".to_string();
+    let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(not)?;
+    let fine: String = db.query_row("PRAGMA integrity_check", [], |r| r.get(0)).map_err(not)?;
+    if fine != "ok" {
+        return Err("is damaged".into());
+    }
+    let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(not)?;
+    if version > SCHEMA_VERSION {
+        return Err(format!("was written by a newer version (format {version}, this one reads {SCHEMA_VERSION})"));
+    }
+    db.query_row("SELECT COUNT(*) FROM spaces, notes, reminders, grants WHERE 0", [], |_| Ok(())).map_err(not)
 }
 
 const NOTE: &str = "SELECT id, text, from_day, to_day, source, state, replaced_by, day FROM notes";
