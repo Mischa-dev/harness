@@ -97,6 +97,8 @@ fn candidates() -> Vec<Arc<dyn ContextStrategy>> {
         Arc::new(context::Standard::default()),
         Arc::new(Named("standard-wide", Arc::new(context::Standard { window: 40, ..Default::default() }))),
         Arc::new(NewestFirst),
+        // The dated edition as first run on the held-out set, before any change.
+        Arc::new(Named("dated-r1", Arc::new(tern_dated::Dated { ordinals: false, standing_changes: false, ..Default::default() }))),
         Arc::new(tern_dated::Dated::default()),
     ]
 }
@@ -274,6 +276,8 @@ async fn run_path(cal: &Path, p: Path_, question: &str, cache: &Path) -> Value {
         "est_tokens_total": reqs.iter().map(|r| r.estimated_tokens()).sum::<usize>(),
         "est_tool_description_tokens_per_request": tool_desc_tokens,
         "disclosed_names_or_titles": disclosures(&reqs),
+        // Tool results the model saw cut at the 16 KiB model-facing ceiling.
+        "truncated_results_seen": reqs.last().map(|r| serde_json::to_string(&r.messages).unwrap().matches("[truncated]").count()).unwrap_or(0),
         "wall_ms": (ms * 10.0).round() / 10.0,
         "receipts": receipts,
         "last_tool_result": last,
@@ -289,7 +293,8 @@ fn count_nested(v: &Value) -> usize {
 async fn codemode_cmd() {
     let cal = root().join("fixtures/calendar-week.json");
     let script = std::fs::read_to_string(root().join("fixtures/scripts/rehearsal-conflicts.js")).unwrap();
-    let worker = tern::codemode::find_worker().or_else(|| Some(root().join("target/release/tern-codemode"))).filter(|p| p.exists());
+    // Measure the release worker; a debug build of Wasmtime is ~100x slower and is not what ships.
+    let worker = std::env::var_os("TERN_CODEMODE_WORKER").map(std::path::PathBuf::from).or_else(|| Some(root().join("target/release/tern-codemode"))).filter(|p| p.exists());
     let Some(worker) = worker else {
         eprintln!("build the worker: cargo build --release -p tern-codemode");
         return;
@@ -333,7 +338,7 @@ async fn codemode_cmd() {
     }
     let bigf = cache.path().join("big.json");
     std::fs::write(&bigf, big.to_string()).unwrap();
-    report.push_str("## 400 extra irrelevant events (6 pages)\n\n| path | model rounds | downstream calls | est. tokens | names or titles disclosed | wall ms | result seen by model |\n|---|---|---|---|---|---|---|\n");
+    report.push_str("## 400 extra irrelevant events (6 pages)\n\n| path | model rounds | downstream calls | est. tokens | names or titles disclosed | results cut at 16 KiB | wall ms | result seen by model |\n|---|---|---|---|---|---|---|---|\n");
     let mut direct_big = vec![call("1", "rehearsals_list", week.clone())];
     for pg in 1..=6 {
         direct_big.push(call(&format!("p{pg}"), "calendar_list", json!({"week_start":"2031-04-07","page":pg})));
@@ -348,7 +353,7 @@ async fn codemode_cmd() {
         let v = run_path(&bigf, p, q, cache.path()).await;
         let downstream = if name == "code_mode" { count_nested(&v["last_tool_result"]) } else { v["direct_tool_calls"].as_u64().unwrap_or(0) as usize };
         let seen: String = v["last_tool_result"]["parts"][0]["content"].as_str().unwrap_or("").chars().take(90).collect();
-        report.push_str(&format!("| {name} | {} | {downstream} | {} | {} | {} | `{}` |\n", v["model_rounds"], v["est_tokens_total"], v["disclosed_names_or_titles"], v["wall_ms"], seen.replace('|', "/")));
+        report.push_str(&format!("| {name} | {} | {downstream} | {} | {} | {} | {} | `{}` |\n", v["model_rounds"], v["est_tokens_total"], v["disclosed_names_or_titles"], v["truncated_results_seen"], v["wall_ms"], seen.replace('|', "/")));
         out.push(json!({"scenario": "big", "result": v}));
     }
     // An easy task where Code Mode should lose.

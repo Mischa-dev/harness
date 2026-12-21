@@ -1,5 +1,578 @@
 [
   {
+    "set": "training.json",
+    "case": "train-1",
+    "strategy": "standard",
+    "pass": false,
+    "answer": "From what I was given: Choir rehearses Thursdays at North Hall at seven.",
+    "est_tokens": 385,
+    "passages_read": 17,
+    "summaries": 1,
+    "evidence": [
+      "note:1",
+      "msg:1",
+      "msg:9",
+      "msg:10",
+      "msg:11",
+      "msg:12",
+      "msg:13",
+      "msg:14",
+      "msg:15",
+      "msg:16"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-1",
+    "strategy": "standard-wide",
+    "pass": false,
+    "answer": "From what I was given: Choir rehearses Thursdays at North Hall at seven.",
+    "est_tokens": 443,
+    "passages_read": 17,
+    "summaries": 0,
+    "evidence": [
+      "note:1",
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4",
+      "msg:5",
+      "msg:6",
+      "msg:7",
+      "msg:8",
+      "msg:9",
+      "msg:10",
+      "msg:11",
+      "msg:12",
+      "msg:13",
+      "msg:14",
+      "msg:15",
+      "msg:16"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-1",
+    "strategy": "newest-first",
+    "pass": false,
+    "answer": "From what I was given: Remember that choir rehearses Thursdays at North Hall at seven.",
+    "est_tokens": 341,
+    "passages_read": 7,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "note:1"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-1",
+    "strategy": "dated-r1",
+    "pass": true,
+    "answer": "From what I was given: For April 3 only, we're rehearsing at the Library instead. Same time. (about this date; said 2031-04-01)",
+    "est_tokens": 428,
+    "passages_read": 8,
+    "summaries": 0,
+    "evidence": [
+      "msg:7",
+      "msg:1",
+      "note:1",
+      "msg:13",
+      "msg:14",
+      "msg:15",
+      "msg:16"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-1",
+    "strategy": "dated",
+    "pass": true,
+    "answer": "From what I was given: For April 3 only, we're rehearsing at the Library instead. Same time. (about this date; said 2031-04-01)",
+    "est_tokens": 428,
+    "passages_read": 8,
+    "summaries": 0,
+    "evidence": [
+      "msg:7",
+      "msg:1",
+      "note:1",
+      "msg:13",
+      "msg:14",
+      "msg:15",
+      "msg:16"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-2",
+    "strategy": "standard",
+    "pass": true,
+    "answer": "From what I was given: Choir rehearses Thursdays at North Hall at seven.",
+    "est_tokens": 385,
+    "passages_read": 17,
+    "summaries": 1,
+    "evidence": [
+      "note:1",
+      "msg:1",
+      "msg:9",
+      "msg:10",
+      "msg:11",
+      "msg:12",
+      "msg:13",
+      "msg:14",
+      "msg:15",
+      "msg:16"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-2",
+    "strategy": "standard-wide",
+    "pass": true,
+    "answer": "From what I was given: Choir rehearses Thursdays at North Hall at seven.",
+    "est_tokens": 443,
+    "passages_read": 17,
+    "summaries": 0,
+    "evidence": [
+      "note:1",
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4",
+      "msg:5",
+      "msg:6",
+      "msg:7",
+      "msg:8",
+      "msg:9",
+      "msg:10",
+      "msg:11",
+      "msg:12",
+      "msg:13",
+      "msg:14",
+      "msg:15",
+      "msg:16"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-2",
+    "strategy": "newest-first",
+    "pass": true,
+    "answer": "From what I was given: Remember that choir rehearses Thursdays at North Hall at seven.",
+    "est_tokens": 341,
+    "passages_read": 7,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "note:1"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-2",
+    "strategy": "dated-r1",
+    "pass": true,
+    "answer": "From what I was given: Remember that choir rehearses Thursdays at North Hall at seven. (recurring thursday; said 2031-03-28)",
+    "est_tokens": 400,
+    "passages_read": 7,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "note:1",
+      "msg:13",
+      "msg:14",
+      "msg:15",
+      "msg:16"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-2",
+    "strategy": "dated",
+    "pass": true,
+    "answer": "From what I was given: Remember that choir rehearses Thursdays at North Hall at seven. (recurring thursday; said 2031-03-28)",
+    "est_tokens": 400,
+    "passages_read": 7,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "note:1",
+      "msg:13",
+      "msg:14",
+      "msg:15",
+      "msg:16"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-3",
+    "strategy": "standard",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 386,
+    "passages_read": 17,
+    "summaries": 1,
+    "evidence": [
+      "note:1",
+      "msg:1",
+      "msg:9",
+      "msg:10",
+      "msg:11",
+      "msg:12",
+      "msg:13",
+      "msg:14",
+      "msg:15",
+      "msg:16"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-3",
+    "strategy": "standard-wide",
+    "pass": false,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 444,
+    "passages_read": 17,
+    "summaries": 0,
+    "evidence": [
+      "note:1",
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4",
+      "msg:5",
+      "msg:6",
+      "msg:7",
+      "msg:8",
+      "msg:9",
+      "msg:10",
+      "msg:11",
+      "msg:12",
+      "msg:13",
+      "msg:14",
+      "msg:15",
+      "msg:16"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-3",
+    "strategy": "newest-first",
+    "pass": true,
+    "answer": "From what I was given: For April 3 only, we're rehearsing at the Library instead. Same time.",
+    "est_tokens": 362,
+    "passages_read": 8,
+    "summaries": 0,
+    "evidence": [
+      "msg:7",
+      "msg:1",
+      "note:1"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-3",
+    "strategy": "dated-r1",
+    "pass": true,
+    "answer": "From what I was given: For April 3 only, we're rehearsing at the Library instead. Same time. (about this date; said 2031-04-01)",
+    "est_tokens": 433,
+    "passages_read": 8,
+    "summaries": 0,
+    "evidence": [
+      "msg:7",
+      "msg:1",
+      "note:1",
+      "msg:13",
+      "msg:14",
+      "msg:15",
+      "msg:16"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-3",
+    "strategy": "dated",
+    "pass": true,
+    "answer": "From what I was given: For April 3 only, we're rehearsing at the Library instead. Same time. (about this date; said 2031-04-01)",
+    "est_tokens": 433,
+    "passages_read": 8,
+    "summaries": 0,
+    "evidence": [
+      "msg:7",
+      "msg:1",
+      "note:1",
+      "msg:13",
+      "msg:14",
+      "msg:15",
+      "msg:16"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-4",
+    "strategy": "standard",
+    "pass": true,
+    "answer": "From what I was given: Choir rehearses Thursdays at North Hall at seven.",
+    "est_tokens": 388,
+    "passages_read": 19,
+    "summaries": 1,
+    "evidence": [
+      "note:1",
+      "msg:1",
+      "msg:11",
+      "msg:12",
+      "msg:13",
+      "msg:14",
+      "msg:15",
+      "msg:16",
+      "msg:17",
+      "msg:18"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-4",
+    "strategy": "standard-wide",
+    "pass": true,
+    "answer": "From what I was given: Choir rehearses Thursdays at North Hall at seven.",
+    "est_tokens": 462,
+    "passages_read": 19,
+    "summaries": 0,
+    "evidence": [
+      "note:1",
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4",
+      "msg:5",
+      "msg:6",
+      "msg:7",
+      "msg:8",
+      "msg:9",
+      "msg:10",
+      "msg:11",
+      "msg:12",
+      "msg:13",
+      "msg:14",
+      "msg:15",
+      "msg:16",
+      "msg:17",
+      "msg:18"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-4",
+    "strategy": "newest-first",
+    "pass": true,
+    "answer": "From what I was given: Remember that choir rehearses Thursdays at North Hall at seven.",
+    "est_tokens": 339,
+    "passages_read": 7,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "note:1"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-4",
+    "strategy": "dated-r1",
+    "pass": true,
+    "answer": "From what I was given: Cancel the April 3 change, we're back at North Hall that day after all. (about this date; said 2031-04-02)",
+    "est_tokens": 457,
+    "passages_read": 9,
+    "summaries": 0,
+    "evidence": [
+      "msg:17",
+      "msg:7",
+      "msg:1",
+      "note:1",
+      "msg:15",
+      "msg:16",
+      "msg:17",
+      "msg:18"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-4",
+    "strategy": "dated",
+    "pass": true,
+    "answer": "From what I was given: Cancel the April 3 change, we're back at North Hall that day after all. (about this date; said 2031-04-02)",
+    "est_tokens": 457,
+    "passages_read": 9,
+    "summaries": 0,
+    "evidence": [
+      "msg:17",
+      "msg:7",
+      "msg:1",
+      "note:1",
+      "msg:15",
+      "msg:16",
+      "msg:17",
+      "msg:18"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-5",
+    "strategy": "standard",
+    "pass": true,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 386,
+    "passages_read": 17,
+    "summaries": 1,
+    "evidence": [
+      "note:1",
+      "msg:1",
+      "msg:9",
+      "msg:10",
+      "msg:11",
+      "msg:12",
+      "msg:13",
+      "msg:14",
+      "msg:15",
+      "msg:16"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-5",
+    "strategy": "standard-wide",
+    "pass": true,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 444,
+    "passages_read": 17,
+    "summaries": 0,
+    "evidence": [
+      "note:1",
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4",
+      "msg:5",
+      "msg:6",
+      "msg:7",
+      "msg:8",
+      "msg:9",
+      "msg:10",
+      "msg:11",
+      "msg:12",
+      "msg:13",
+      "msg:14",
+      "msg:15",
+      "msg:16"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-5",
+    "strategy": "newest-first",
+    "pass": true,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 342,
+    "passages_read": 7,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "note:1"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-5",
+    "strategy": "dated-r1",
+    "pass": true,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 430,
+    "passages_read": 8,
+    "summaries": 0,
+    "evidence": [
+      "msg:7",
+      "msg:1",
+      "note:1",
+      "msg:13",
+      "msg:14",
+      "msg:15",
+      "msg:16"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-5",
+    "strategy": "dated",
+    "pass": true,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 430,
+    "passages_read": 8,
+    "summaries": 0,
+    "evidence": [
+      "msg:7",
+      "msg:1",
+      "note:1",
+      "msg:13",
+      "msg:14",
+      "msg:15",
+      "msg:16"
+    ]
+  },
+  {
+    "set": "training.json",
+    "case": "train-6",
+    "strategy": "standard",
+    "pass": true,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 269,
+    "passages_read": 0,
+    "summaries": 0,
+    "evidence": []
+  },
+  {
+    "set": "training.json",
+    "case": "train-6",
+    "strategy": "standard-wide",
+    "pass": true,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 269,
+    "passages_read": 0,
+    "summaries": 0,
+    "evidence": []
+  },
+  {
+    "set": "training.json",
+    "case": "train-6",
+    "strategy": "newest-first",
+    "pass": true,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 269,
+    "passages_read": 0,
+    "summaries": 0,
+    "evidence": []
+  },
+  {
+    "set": "training.json",
+    "case": "train-6",
+    "strategy": "dated-r1",
+    "pass": true,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 282,
+    "passages_read": 0,
+    "summaries": 0,
+    "evidence": []
+  },
+  {
+    "set": "training.json",
+    "case": "train-6",
+    "strategy": "dated",
+    "pass": true,
+    "answer": "I don't have anything about that.",
+    "est_tokens": 282,
+    "passages_read": 0,
+    "summaries": 0,
+    "evidence": []
+  },
+  {
     "set": "fresh.json",
     "case": "fresh-01",
     "strategy": "standard",
@@ -43,6 +616,24 @@
     "evidence": [
       "msg:3",
       "msg:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-01",
+    "strategy": "dated-r1",
+    "pass": true,
+    "answer": "From what I was given: This coming Tuesday only, pottery is at Marlow Barn because the kilns are being serviced. (recurring tuesday; said 2031-06-05)",
+    "est_tokens": 445,
+    "passages_read": 8,
+    "summaries": 0,
+    "evidence": [
+      "msg:3",
+      "msg:1",
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4"
     ]
   },
   {
@@ -106,6 +697,23 @@
     "summaries": 0,
     "evidence": [
       "msg:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-02",
+    "strategy": "dated-r1",
+    "pass": true,
+    "answer": "From what I was given: Badminton is every Monday at Glenrock Gym, save that. (recurring monday; said 2031-07-02)",
+    "est_tokens": 393,
+    "passages_read": 7,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4"
     ]
   },
   {
@@ -175,6 +783,22 @@
   {
     "set": "fresh.json",
     "case": "fresh-03",
+    "strategy": "dated-r1",
+    "pass": true,
+    "answer": "From what I was given: Book club meets every Wednesday at the Orchid Lane Cafe. (recurring wednesday; said 2031-07-20)",
+    "est_tokens": 378,
+    "passages_read": 6,
+    "summaries": 0,
+    "evidence": [
+      "note:1",
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-03",
     "strategy": "dated",
     "pass": true,
     "answer": "From what I was given: Book club meets every Wednesday at the Orchid Lane Cafe. (recurring wednesday; said 2031-07-20)",
@@ -230,6 +854,21 @@
     "evidence": [
       "note:1",
       "msg:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-04",
+    "strategy": "dated-r1",
+    "pass": true,
+    "answer": "From what I was given: My spin class is every Saturday at Cobalt Cycle Loft. (recurring saturday; said 2031-09-01)",
+    "est_tokens": 370,
+    "passages_read": 4,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:1",
+      "msg:2"
     ]
   },
   {
@@ -299,7 +938,7 @@
   {
     "set": "fresh.json",
     "case": "fresh-05",
-    "strategy": "dated",
+    "strategy": "dated-r1",
     "pass": false,
     "answer": "From what I was given: On Friday October 10 ukulele is at the Dunmore Boathouse. (about this date; said 2031-10-02)",
     "est_tokens": 462,
@@ -308,6 +947,25 @@
     "evidence": [
       "msg:2",
       "msg:4",
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4",
+      "msg:5"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-05",
+    "strategy": "dated",
+    "pass": false,
+    "answer": "From what I was given: On Friday October 10 ukulele is at the Dunmore Boathouse. (about this date; said 2031-10-02)",
+    "est_tokens": 462,
+    "passages_read": 8,
+    "summaries": 0,
+    "evidence": [
+      "msg:4",
+      "msg:2",
       "msg:1",
       "msg:2",
       "msg:3",
@@ -362,13 +1020,30 @@
   {
     "set": "fresh.json",
     "case": "fresh-06",
-    "strategy": "dated",
+    "strategy": "dated-r1",
     "pass": false,
     "answer": "From what I was given: Sunday yoga is at the Hollin Park pavilion, please remember. (recurring sunday; said 2031-05-04)",
     "est_tokens": 391,
     "passages_read": 6,
     "summaries": 0,
     "evidence": [
+      "msg:1",
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-06",
+    "strategy": "dated",
+    "pass": true,
+    "answer": "From what I was given: From now on yoga is at the Quarry Street Studio, the pavilion lease ended. (recurring sunday; said 2031-05-12)",
+    "est_tokens": 421,
+    "passages_read": 6,
+    "summaries": 0,
+    "evidence": [
+      "msg:2",
       "msg:1",
       "msg:1",
       "msg:2",
@@ -417,6 +1092,22 @@
     "evidence": [
       "msg:2",
       "msg:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-07",
+    "strategy": "dated-r1",
+    "pass": true,
+    "answer": "From what I was given: Chess club is every Monday at the Ashby Reading Room. (recurring monday; said 2031-06-02)",
+    "est_tokens": 384,
+    "passages_read": 5,
+    "summaries": 0,
+    "evidence": [
+      "msg:1",
+      "msg:1",
+      "msg:2",
+      "msg:3"
     ]
   },
   {
@@ -482,6 +1173,23 @@
   {
     "set": "fresh.json",
     "case": "fresh-08",
+    "strategy": "dated-r1",
+    "pass": false,
+    "answer": "From what I was given: Wednesdays I have fencing at the Corvid Armoury at 6, then quiz night at the Lantern and Hare at 9. (recurring wednesday; said 2031-06-04)",
+    "est_tokens": 430,
+    "passages_read": 6,
+    "summaries": 0,
+    "evidence": [
+      "msg:3",
+      "msg:1",
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-08",
     "strategy": "dated",
     "pass": false,
     "answer": "From what I was given: Wednesdays I have fencing at the Corvid Armoury at 6, then quiz night at the Lantern and Hare at 9. (recurring wednesday; said 2031-06-04)",
@@ -538,6 +1246,23 @@
     "evidence": [
       "msg:3",
       "msg:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-09",
+    "strategy": "dated-r1",
+    "pass": false,
+    "answer": "From what I was given: I signed up for archery lessons, starting this Saturday, so excited! (recurring saturday; said 2031-08-20)",
+    "est_tokens": 419,
+    "passages_read": 6,
+    "summaries": 0,
+    "evidence": [
+      "msg:3",
+      "msg:1",
+      "msg:1",
+      "msg:2",
+      "msg:3"
     ]
   },
   {
@@ -641,6 +1366,24 @@
   {
     "set": "fresh.json",
     "case": "fresh-10",
+    "strategy": "dated-r1",
+    "pass": true,
+    "answer": "From what I was given: Next Monday only, drumming is at the Tinder Box Gallery since the pier is closed for repairs. (recurring monday; said 2031-05-14)",
+    "est_tokens": 405,
+    "passages_read": 8,
+    "summaries": 0,
+    "evidence": [
+      "msg:3",
+      "msg:1",
+      "msg:29",
+      "msg:30",
+      "msg:31",
+      "msg:32"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-10",
     "strategy": "dated",
     "pass": true,
     "answer": "From what I was given: Next Monday only, drumming is at the Tinder Box Gallery since the pier is closed for repairs. (recurring monday; said 2031-05-14)",
@@ -703,13 +1446,30 @@
   {
     "set": "fresh.json",
     "case": "fresh-11",
-    "strategy": "dated",
+    "strategy": "dated-r1",
     "pass": false,
     "answer": "I don't have anything about that.",
     "est_tokens": 325,
     "passages_read": 6,
     "summaries": 0,
     "evidence": [
+      "msg:1",
+      "msg:2",
+      "msg:3"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-11",
+    "strategy": "dated",
+    "pass": true,
+    "answer": "From what I was given: July 11 swim squad is at Pennick Leisure Centre, the lido is hosting a gala. (about this date; said 2031-06-28)",
+    "est_tokens": 419,
+    "passages_read": 6,
+    "summaries": 0,
+    "evidence": [
+      "msg:2",
+      "msg:1",
       "msg:1",
       "msg:2",
       "msg:3"
@@ -750,6 +1510,20 @@
     "pass": true,
     "answer": "From what I was given: 2031-08-23 (Sat): life drawing at Bellwether Hall instead, one session only.",
     "est_tokens": 315,
+    "passages_read": 2,
+    "summaries": 0,
+    "evidence": [
+      "note:2",
+      "note:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-12",
+    "strategy": "dated-r1",
+    "pass": true,
+    "answer": "From what I was given: 2031-08-23 (Sat): life drawing at Bellwether Hall instead, one session only. (about this date; said 2031-08-15)",
+    "est_tokens": 377,
     "passages_read": 2,
     "summaries": 0,
     "evidence": [
@@ -813,6 +1587,23 @@
     "evidence": [
       "msg:2",
       "msg:1"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-13",
+    "strategy": "dated-r1",
+    "pass": true,
+    "answer": "From what I was given: Next week, Tuesday's improv rehearsal moves to the Copperline Theatre, just that one time. (recurring tuesday; said 2031-09-03)",
+    "est_tokens": 433,
+    "passages_read": 6,
+    "summaries": 0,
+    "evidence": [
+      "msg:2",
+      "msg:1",
+      "msg:1",
+      "msg:2",
+      "msg:3"
     ]
   },
   {
@@ -882,13 +1673,31 @@
   {
     "set": "fresh.json",
     "case": "fresh-14",
-    "strategy": "dated",
+    "strategy": "dated-r1",
     "pass": false,
     "answer": "From what I was given: Pickleball is Tuesdays at Greystone Courts. (recurring tuesday; said 2031-10-01)",
     "est_tokens": 393,
     "passages_read": 7,
     "summaries": 0,
     "evidence": [
+      "msg:1",
+      "msg:1",
+      "msg:2",
+      "msg:3",
+      "msg:4"
+    ]
+  },
+  {
+    "set": "fresh.json",
+    "case": "fresh-14",
+    "strategy": "dated",
+    "pass": true,
+    "answer": "From what I was given: From now on pickleball is at the Harbourview Dome. (recurring tuesday; said 2031-10-08)",
+    "est_tokens": 418,
+    "passages_read": 7,
+    "summaries": 0,
+    "evidence": [
+      "msg:2",
       "msg:1",
       "msg:1",
       "msg:2",

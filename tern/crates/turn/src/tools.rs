@@ -110,6 +110,11 @@ impl Toolbox {
     }
     /// Validate and run one call. Unknown tools and invalid arguments never run.
     pub async fn dispatch(&self, ctx: &ToolCtx, call: &ToolCall) -> Reply {
+        self.dispatch_within(ctx, call, MAX_RESULT_BYTES).await
+    }
+    /// [`dispatch`](Self::dispatch) with a different result ceiling, for callers
+    /// whose results never reach the model directly (a Code Mode script).
+    pub async fn dispatch_within(&self, ctx: &ToolCtx, call: &ToolCall, max_bytes: usize) -> Reply {
         let Some(t) = self.tools.get(&call.name) else {
             return Reply::error(&call.id, format!("no tool named {}", call.name));
         };
@@ -120,8 +125,8 @@ impl Toolbox {
             return Reply::error(&call.id, "stopped before this call ran");
         }
         match t.call(ctx, call.arguments.clone()).await {
-            Ok(v) => bounded(&call.id, render(&v), false),
-            Err(e) => bounded(&call.id, e, true),
+            Ok(v) => bounded(&call.id, render(&v), false, max_bytes),
+            Err(e) => bounded(&call.id, e, true, max_bytes),
         }
     }
 }
@@ -133,10 +138,10 @@ fn render(v: &Value) -> String {
     }
 }
 
-fn bounded(id: &str, mut s: String, is_error: bool) -> Reply {
-    let truncated = s.len() > MAX_RESULT_BYTES;
+fn bounded(id: &str, mut s: String, is_error: bool, max: usize) -> Reply {
+    let truncated = s.len() > max;
     if truncated {
-        let mut cut = MAX_RESULT_BYTES;
+        let mut cut = max;
         while !s.is_char_boundary(cut) {
             cut -= 1;
         }
@@ -280,7 +285,7 @@ mod tests {
 
     #[test]
     fn big_results_are_cut_and_flagged() {
-        let r = bounded("x", "é".repeat(MAX_RESULT_BYTES), false);
+        let r = bounded("x", "é".repeat(MAX_RESULT_BYTES), false, MAX_RESULT_BYTES);
         assert!(r.truncated && r.content.ends_with("[truncated]"));
     }
 }

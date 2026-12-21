@@ -173,7 +173,7 @@ impl CodeRun {
                         complete = false;
                         json!({"type":"result","id":id,"ok":false,"error":"stopped","name":"Stopped"})
                     } else if let Some(t) = tool {
-                        let r = self.tools.dispatch(ctx, &ToolCall { id: format!("script-{id}"), name: t.clone(), arguments: msg["args"].clone() }).await;
+                        let r = self.tools.dispatch_within(ctx, &ToolCall { id: format!("script-{id}"), name: t.clone(), arguments: msg["args"].clone() }, self.limits.max_value_bytes as usize).await;
                         let status = if r.is_error { "failed" } else { "ok" };
                         if r.is_error || r.truncated {
                             complete = false;

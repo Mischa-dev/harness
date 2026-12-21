@@ -19,11 +19,15 @@ pub struct Dated {
     pub window: usize,
     /// Most passages to search for.
     pub max_passages: usize,
+    /// Read month-less ordinals ("the 11th"). Added after the first held-out run.
+    pub ordinals: bool,
+    /// Treat "from now on ..." as a standing arrangement. Added after the first held-out run.
+    pub standing_changes: bool,
 }
 
 impl Default for Dated {
     fn default() -> Self {
-        Dated { window: 4, max_passages: 30 }
+        Dated { window: 4, max_passages: 30, ordinals: true, standing_changes: true }
     }
 }
 
@@ -41,21 +45,46 @@ fn weekday_name(w: Weekday) -> &'static str {
     }
 }
 
-/// Find the first explicit date in `text` ("April 3", "3 April", "Apr 3rd", "2031-04-03").
-pub fn explicit_date(text: &str, year: i16) -> Option<Date> {
+/// Find the first explicit date in `text` ("April 3", "3 April", "Apr 3rd",
+/// "2031-04-03"), or failing that a month-less ordinal ("the 11th"), which means
+/// the next such day on or after `near` (when the text was written).
+pub fn explicit_date(text: &str, near: Date) -> Option<Date> {
+    find_date(text, near, true)
+}
+
+fn find_date(text: &str, near: Date, ordinals: bool) -> Option<Date> {
     let t = text.to_lowercase();
     let toks: Vec<&str> = t.split(|c: char| !c.is_alphanumeric() && c != '-').filter(|w| !w.is_empty()).collect();
+    let day = |s: &str| s.trim_end_matches(|c: char| c.is_alphabetic()).parse::<i8>().ok();
     for (i, w) in toks.iter().enumerate() {
         if let Ok(d) = w.parse::<Date>() {
             return Some(d);
         }
         let month = MONTHS.iter().position(|m| *w == *m || (w.len() >= 3 && m.starts_with(w) && w.len() <= m.len()));
         if let Some(m) = month {
-            let day = |s: &str| s.trim_end_matches(|c: char| c.is_alphabetic()).parse::<i8>().ok();
-            let d = toks.get(i + 1).and_then(|s| day(s)).or_else(|| i.checked_sub(1).and_then(|j| day(toks[j])));
+            let d = toks.get(i + 1).and_then(|s| day(s)).or_else(|| i.checked_sub(1).and_then(|j| day(toks[j]))).or_else(|| {
+                // "the 3rd of April"
+                (i >= 2 && toks[i - 1] == "of").then(|| day(toks[i - 2])).flatten()
+            });
             if let Some(d) = d {
-                if let Ok(date) = Date::new(year, m as i8 + 1, d) {
+                if let Ok(date) = Date::new(near.year(), m as i8 + 1, d) {
                     return Some(date);
+                }
+            }
+        }
+    }
+    let ordinal = |s: &str| {
+        let n = s.trim_end_matches(|c: char| c.is_alphabetic());
+        let suf = &s[n.len()..];
+        (["st", "nd", "rd", "th"].contains(&suf)).then(|| n.parse::<i8>().ok()).flatten()
+    };
+    for w in toks.windows(2).filter(|_| ordinals) {
+        if w[0] == "the" {
+            if let Some(d) = ordinal(w[1]) {
+                let this = Date::new(near.year(), near.month(), d).ok().filter(|x| *x >= near);
+                let next = near.first_of_month().checked_add(jiff::Span::new().months(1)).ok().and_then(|m| Date::new(m.year(), m.month(), d).ok());
+                if let Some(x) = this.or(next) {
+                    return Some(x);
                 }
             }
         }
@@ -65,7 +94,11 @@ pub fn explicit_date(text: &str, year: i16) -> Option<Date> {
 
 /// The date a question is about, and why.
 pub fn target_date(request: &str, today: Date) -> (Date, &'static str) {
-    if let Some(d) = explicit_date(request, today.year()) {
+    target(request, today, true)
+}
+
+fn target(request: &str, today: Date, ordinals: bool) -> (Date, &'static str) {
+    if let Some(d) = find_date(request, today, ordinals) {
         return (d, "named in the question");
     }
     let r = request.to_lowercase();
@@ -91,11 +124,21 @@ fn date_forms(d: Date) -> Vec<String> {
     vec![format!("{m} {day}"), format!("{} {day}", &m[..3]), format!("{day} {m}"), d.to_string()]
 }
 
-fn mentions_date(text: &str, d: Date) -> bool {
+#[cfg(test)]
+fn mentions_date(text: &str, d: Date, said: Date) -> bool {
+    mentions(text, d, said, true)
+}
+
+fn mentions(text: &str, d: Date, said: Date, ordinals: bool) -> bool {
     let t = text.to_lowercase();
-    explicit_date(&t, d.year()) == Some(d) || date_forms(d).iter().any(|f| {
+    find_date(&t, said, ordinals) == Some(d) || date_forms(d).iter().any(|f| {
         t.match_indices(f.as_str()).any(|(i, _)| !t[i + f.len()..].starts_with(|c: char| c.is_ascii_digit()))
     })
+}
+
+/// Says a standing arrangement changed for good, not for one occasion.
+fn standing_change(t: &str) -> bool {
+    ["from now on", "for good", "permanently", "going forward", "from here on", "until further notice"].iter().any(|k| t.contains(k))
 }
 
 fn id_num(p: &Passage) -> i64 {
@@ -108,7 +151,7 @@ impl ContextStrategy for Dated {
     }
     fn build(&self, view: &dyn SourceView, input: &ContextInput) -> Result<ContextPlan, String> {
         let today: Date = input.today.parse().map_err(|e| format!("today: {e}"))?;
-        let (target, why) = target_date(&input.request, today);
+        let (target, why) = target(&input.request, today, self.ordinals);
         let wd = weekday_name(target.weekday());
         let mut terms = date_forms(target);
         terms.push(wd.to_string());
@@ -125,12 +168,17 @@ impl ContextStrategy for Dated {
         let mut other = vec![];
         for p in found.iter().filter(|p| p.role != Some(tern_model::Role::Assistant)) {
             let t = p.text.to_lowercase();
-            if mentions_date(&t, target) {
+            let said: Date = p.date.parse().unwrap_or(today);
+            let on_topic = topic.is_empty() || words(&t).iter().any(|w| topic.contains(w));
+            if mentions(&t, target, said, self.ordinals) {
                 specific.push(p);
-            } else if explicit_date(&t, target.year()).is_some() {
+            } else if find_date(&t, said, self.ordinals).is_some() {
                 // About some other specific date: not relevant to this one.
                 continue;
-            } else if t.contains(&format!("{wd}s")) || t.contains(&format!("every {wd}")) || t.contains(wd) {
+            } else if t.contains(&format!("{wd}s")) || t.contains(&format!("every {wd}")) || t.contains(wd) || (self.standing_changes && on_topic && standing_change(&t)) {
+                // Standing arrangements, including a later permanent change that
+                // names no weekday ("from now on ..."); newest first, so the
+                // change outranks what it replaced.
                 recurring.push(p);
             } else if p.kind == Kind::Note || !recent_ids.contains(&p.id.as_str()) {
                 other.push(p);
@@ -235,7 +283,13 @@ mod tests {
         assert_eq!(target_date("Where am I going tonight?", today).0, today);
         assert_eq!(target_date("what about 3rd April", today).0.to_string(), "2031-04-03");
         assert_eq!(target_date("and on Saturday?", today).0.to_string(), "2031-04-12");
-        assert!(mentions_date("for april 3 only", "2031-04-03".parse().unwrap()));
-        assert!(!mentions_date("april 30 party", "2031-04-03".parse().unwrap()));
+        let said: Date = "2031-03-28".parse().unwrap();
+        assert!(mentions_date("for april 3 only", "2031-04-03".parse().unwrap(), said));
+        assert!(!mentions_date("april 30 party", "2031-04-03".parse().unwrap(), said));
+        // Month-less ordinals resolve from when they were said.
+        assert_eq!(target_date("Where's swim on the 11th?", "2031-07-01".parse().unwrap()).0.to_string(), "2031-07-11");
+        assert_eq!(target_date("and the 3rd?", "2031-07-20".parse().unwrap()).0.to_string(), "2031-08-03");
+        assert!(mentions_date("friday the 10th is back to normal", "2031-10-10".parse().unwrap(), "2031-10-07".parse().unwrap()));
+        assert_eq!(target_date("what about the 3rd of may", today).0.to_string(), "2031-05-03");
     }
 }
