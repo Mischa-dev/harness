@@ -124,7 +124,7 @@ impl Hands {
 }
 
 fn quick() -> Mcp {
-    Mcp::with_limits(Duration::from_millis(300), Duration::from_secs(300))
+    Mcp::with_limits(Duration::from_secs(1), Duration::from_secs(300))
 }
 
 #[tokio::test]

@@ -40,7 +40,7 @@ pub fn clip(text: &str, max: usize) -> String {
     if text.len() <= max {
         return text.into();
     }
-    let end = text.floor_char_boundary(max);
+    let end = (0..=max).rev().find(|&i| text.is_char_boundary(i)).unwrap_or(0);
     format!("{}\n[cut: {end} of {} bytes shown]", &text[..end], text.len())
 }
 

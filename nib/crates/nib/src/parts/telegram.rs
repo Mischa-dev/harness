@@ -76,6 +76,36 @@ impl Part for Telegram {
         Account::load(config).ok().map(|account| Arc::new(account) as Arc<dyn Destination>)
     }
 
+    async fn command(&self, assistant: &Arc<Assistant>, arguments: &[String]) -> Result<(), String> {
+        let store = &assistant.store;
+        let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+        match words.as_slice() {
+            ["pair"] | ["pair", _] => {
+                let space = store.space(words.get(1).unwrap_or(&"me"))?;
+                let name = bot_name(&assistant.config()?).await?;
+                let code = begin_pairing(store, space)?;
+                println!("Open https://t.me/{name}?start={code} on your phone, or send this to @{name}: {code}");
+                println!("It works once, within ten minutes, while `nib up` is running.");
+            }
+            [] | ["links"] => {
+                let all = links(store)?;
+                if all.is_empty() {
+                    println!("No chat is linked. `nib telegram pair` links yours.");
+                }
+                for link in all {
+                    let kind = if link.is_group() { "group" } else { "private chat" };
+                    println!("{}: {} ({kind})", link.chat, link.title);
+                }
+            }
+            ["unlink", chat] => match unlink(store, chat)? {
+                0 => println!("Unlinked."),
+                n => println!("Unlinked. {n} waiting reminder(s) went there and are now paused, see `nib reminders`."),
+            },
+            _ => return Err("use `nib telegram pair`, `nib telegram links` or `nib telegram unlink CHAT`".into()),
+        }
+        Ok(())
+    }
+
     async fn run(&self, assistant: Arc<Assistant>, stop: CancellationToken) -> Result<(), String> {
         let account = Account::load(&assistant.config()?)?;
         // Asking for updates holds the line for up to 30 seconds.
@@ -539,13 +569,9 @@ impl Hub {
             return Ok("Declined".into());
         }
         let config = self.assistant.config()?;
-        // A turn that is over can authorize nothing. The person can, so from
-        // here the action stands on their approval alone.
-        store.db().execute(
-            "UPDATE actions SET turn = NULL WHERE id = ?1 AND state = 'waiting'
-             AND turn IN (SELECT id FROM turns WHERE state <> 'running')",
-            [shown.id],
-        )?;
+        // The turn gave up waiting, or is over. From here the action stands on
+        // this person's approval alone.
+        store.detach(shown.id)?;
         store.approve(shown, config.local.limits.approval_seconds, "owner, on Telegram")?;
         Ok(match self.assistant.destinations(&config).attempt(store, shown.id).await? {
             Attempt::Delivered(_) => "Approved and delivered".into(),

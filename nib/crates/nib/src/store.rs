@@ -283,7 +283,9 @@ impl Store {
         let beside = self.home.join("epoch");
         let seen: i64 = std::fs::read_to_string(&beside).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
         let epoch: i64 = self.meta("epoch")?.and_then(|t| t.parse().ok()).unwrap_or(0);
-        if epoch < seen {
+        // A copy made by `backup` says so itself.
+        let copied = self.db().execute("DELETE FROM meta WHERE key = 'backup'", [])? > 0;
+        if epoch < seen || copied {
             self.pause_everything("restored from an older copy, check it before resuming")?;
         }
         let next = epoch.max(seen) + 1;
@@ -407,7 +409,9 @@ impl Store {
             tx.execute("UPDATE links SET conversation = NULL WHERE conversation = ?1", [conversation])?;
             tx.execute("DELETE FROM conversations WHERE id = ?1", [conversation])?;
             Ok(())
-        })
+        })?;
+        self.fold_journal();
+        Ok(())
     }
 
     // Messages
@@ -476,10 +480,17 @@ impl Store {
         Ok(out)
     }
 
+    /// The latest messages as a person would read them, following branches.
     pub fn transcript(&self, conversation: i64, limit: usize) -> Result<Vec<Said>> {
         let db = self.db();
         let mut q = db.prepare(
-            "SELECT id, kind, text, state, at FROM messages WHERE conversation = ?1 ORDER BY id DESC LIMIT ?2",
+            "WITH RECURSIVE line(id, upto) AS (
+               SELECT ?1, 9223372036854775807
+               UNION ALL
+               SELECT c.parent, min(c.parent_message, line.upto) FROM line JOIN conversations c ON c.id = line.id
+               WHERE c.parent IS NOT NULL)
+             SELECT m.id, m.kind, m.text, m.state, m.at FROM line JOIN messages m ON m.conversation = line.id AND m.id <= line.upto
+             ORDER BY m.id DESC LIMIT ?2",
         )?;
         let rows = q.query_map(params![conversation, limit as i64], |r| {
             Ok(Said { id: r.get(0)?, kind: r.get(1)?, text: r.get(2)?, state: r.get(3)?, at: r.get(4)? })
@@ -618,6 +629,18 @@ impl Store {
     /// Forget a note or a message. The text is erased, anything summarized from
     /// it is dropped, and the exchange a note came from leaves future recall.
     pub fn forget(&self, space: i64, reference: &str) -> Result<Forgotten> {
+        let out = self.erase(space, reference)?;
+        self.fold_journal();
+        Ok(out)
+    }
+
+    /// The journal keeps earlier pages until it is folded into the database.
+    /// If another process is reading, its own next write does this.
+    fn fold_journal(&self) {
+        let _ = self.db().query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+    }
+
+    fn erase(&self, space: i64, reference: &str) -> Result<Forgotten> {
         let Some((kind, id)) = split_ref(reference) else {
             return say(format!("{reference:?} is not a note like n3 or a message like m12"));
         };
@@ -640,28 +663,33 @@ impl Store {
                 )?;
                 if let Some(source) = source {
                     // The question and the answer both repeat the fact.
-                    let mut q = tx.prepare(
-                        "SELECT id FROM messages WHERE id = ?1 OR turn = (SELECT turn FROM messages WHERE id = ?1 AND turn IS NOT NULL)",
-                    )?;
-                    for m in q.query_map([source], |r| r.get::<_, i64>(0))? {
-                        gone.push(format!("m{}", m?));
-                    }
+                    gone.extend(exchange(tx, source)?.iter().map(|m| format!("m{m}")));
                     if gone.len() > 1 {
                         out.transcript = Some(source);
                     }
                 }
+                forget_calls(tx, source)?;
             } else {
-                let found: Option<String> = tx
+                let found: Option<(String, i64)> = tx
                     .query_row(
-                        "SELECT m.text FROM messages m JOIN conversations c ON c.id = m.conversation
+                        "SELECT m.text, m.conversation FROM messages m JOIN conversations c ON c.id = m.conversation
                          WHERE m.id = ?1 AND c.space = ?2",
                         [id, space],
-                        |r| r.get(0),
+                        |r| Ok((r.get(0)?, r.get(1)?)),
                     )
                     .optional()?;
-                let Some(text) = found else { return say(format!("there is no message m{id}")) };
+                let Some((text, conversation)) = found else { return say(format!("there is no message m{id}")) };
+                // A question and its answer usually repeat each other, so they
+                // go together.
+                let ids = exchange(tx, id)?;
+                gone = ids.iter().map(|m| format!("m{m}")).collect();
+                forget_calls(tx, Some(id))?;
+                for m in ids {
+                    tx.execute("UPDATE messages SET text = '', detail = '[]', state = 'forgotten' WHERE id = ?1", [m])?;
+                }
+                let title = "UPDATE conversations SET title = 'untitled' WHERE title <> '' AND instr(?2, title) = 1 AND (id = ?1 OR parent = ?1)";
+                tx.execute(title, params![conversation, text])?;
                 out.what = text;
-                tx.execute("UPDATE messages SET text = '', detail = '[]', state = 'forgotten' WHERE id = ?1", [id])?;
             }
             for reference in &gone {
                 tx.execute("DELETE FROM words WHERE ref = ?1", [reference])?;
@@ -846,6 +874,7 @@ impl Store {
         }
         self.db().execute("VACUUM INTO ?1", [to.to_string_lossy()])?;
         owner_only(to);
+        Connection::open(to)?.execute("INSERT INTO meta VALUES ('backup', '1')", [])?;
         Ok(())
     }
 }
@@ -893,6 +922,23 @@ fn message_passage(r: &Row<'_>) -> rusqlite::Result<Passage> {
     Ok(Passage { id: format!("m{}", r.get::<_, i64>(0)?), kind, at: r.get(2)?, day: r.get(3)?, text, days: None })
 }
 
+/// A message and the others from the same turn.
+fn exchange(tx: &Transaction<'_>, message: i64) -> Result<Vec<i64>> {
+    let mut q = tx.prepare(
+        "SELECT id FROM messages WHERE id = ?1 OR turn = (SELECT turn FROM messages WHERE id = ?1 AND turn IS NOT NULL)",
+    )?;
+    Ok(q.query_map([message], |r| r.get(0))?.collect::<Result<_, _>>()?)
+}
+
+/// Tool arguments repeat what was said. Keep that a call was made, not its text.
+fn forget_calls(tx: &Transaction<'_>, message: Option<i64>) -> Result<()> {
+    let sql = "UPDATE calls SET arguments = '(forgotten)', note = NULL
+               WHERE turn = (SELECT turn FROM messages WHERE id = ?1 AND turn IS NOT NULL)";
+    tx.execute(sql, [message])?;
+    Ok(())
+}
+
+/// `n3` is note 3 and `m12` is message 12.
 pub fn split_ref(reference: &str) -> Option<(char, i64)> {
     let kind = reference.chars().next().filter(|c| matches!(c, 'n' | 'm'))?;
     Some((kind, reference[1..].parse().ok()?))
