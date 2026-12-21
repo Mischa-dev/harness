@@ -35,6 +35,13 @@ pub struct Version {
     pub program: String,
     pub context: String,
     pub about: String,
+    /// A `context.js` in the experiment's folder, for a version that is only
+    /// one file. Nothing is compiled, and keeping it means copying that file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// Lines for its local.toml, such as other instructions.
+    #[serde(default, skip_serializing_if = "toml::Table::is_empty")]
+    pub settings: toml::Table,
 }
 
 #[derive(Debug, Deserialize)]
@@ -89,8 +96,9 @@ pub struct Trial {
     pub kind: String,
     pub version: String,
     pub repeat: usize,
-    /// Every needed note was in what the model was sent.
-    pub reached: bool,
+    /// Every needed note was in what the model was sent. `None` when the case
+    /// needs none, so that it cannot count as a success.
+    pub reached: Option<bool>,
     /// The answer passed. `None` when no real model was asked.
     pub answered: Option<bool>,
     pub answer: String,
@@ -99,10 +107,21 @@ pub struct Trial {
     pub requests: usize,
     /// Size of the first request.
     pub sent_bytes: usize,
+    /// A quarter of the bytes the recorder received in all requests. The
+    /// candidate's own count is not used.
     pub input_tokens: u64,
-    pub output_tokens: u64,
-    pub prepare_ms: f64,
+    /// From starting the program to its first connection, confinement included.
+    pub first_request_ms: f64,
     pub total_ms: u64,
+}
+
+impl Trial {
+    /// Whether it did what the case asks. A run that did not finish passes
+    /// nothing, whatever it sent before.
+    fn passed(&self) -> Option<bool> {
+        let good = self.answered.or(self.reached)?;
+        Some(good && self.ended == "done")
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -204,23 +223,45 @@ fn grade(case: &Case, answer: &str) -> bool {
     case.answer_any.iter().any(has) && !case.answer_none.iter().any(has)
 }
 
-async fn trial(
-    o: &Options,
-    set: &str,
-    case: &Case,
-    start: &Path,
-    v: &Version,
-    repeat: usize,
+/// What stays the same for every trial.
+struct Bench<'a> {
+    o: &'a Options,
     confined: bool,
-) -> Result<Trial> {
+    /// The sandbox, compiled once for versions that are a file.
+    sandbox: tempfile::TempDir,
+}
+
+fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    std::fs::set_permissions(to, from.metadata()?.permissions())?;
+    for entry in std::fs::read_dir(from)?.flatten() {
+        let next = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_folder(&entry.path(), &next)?;
+        } else {
+            std::fs::copy(entry.path(), next)?;
+        }
+    }
+    Ok(())
+}
+
+async fn trial(b: &Bench<'_>, set: &str, case: &Case, start: &Path, v: &Version, repeat: usize) -> Result<Trial> {
+    let (o, confined) = (b.o, b.confined);
     let recorder = Recorder::start(o.live.as_ref().map(|l| l.0.clone())).await.map_err(|e| e.to_string())?;
     let home = copy(start)?;
     let model = o.live.as_ref().map_or("offline", |l| l.1.as_str());
+    if let Some(file) = &v.file {
+        let from = o.folder.join(file);
+        std::fs::copy(&from, home.path().join("context.js")).map_err(|e| format!("{}: {e}", from.display()))?;
+        copy_folder(&b.sandbox.path().join("cache"), &home.path().join("cache")).map_err(|e| e.to_string())?;
+    }
     let settings = format!(
         "zone = \"America/New_York\"\ncontext = {:?}\n[model]\nprotocol = \"openai-chat\"\nendpoint = \"http://127.0.0.1:{}/v1/\"\nname = {model:?}\ntemperature = 0.0\nmax_output_tokens = 200\n",
         v.context, recorder.port
     );
-    std::fs::write(home.path().join("local.toml"), settings).map_err(|e| e.to_string())?;
+    let mut settings: toml::Table = toml::from_str(&settings).map_err(|e| e.to_string())?;
+    settings.extend(v.settings.clone());
+    std::fs::write(home.path().join("local.toml"), settings.to_string()).map_err(|e| e.to_string())?;
     let program = o.programs.join(&v.program).canonicalize().map_err(|e| format!("{}: {e}", v.program))?;
     let mut run = if confined {
         let mut c = tokio::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
@@ -243,8 +284,9 @@ async fn trial(
     let limit = Duration::from_secs(if o.live.is_some() { 300 } else { 20 });
     let done = tokio::time::timeout(limit, run.output()).await;
     let total_ms = began.elapsed().as_millis() as u64;
+    let first_request_ms = recorder.first_at().map_or(0.0, |at| at.duration_since(began).as_secs_f64() * 1000.0);
     let sent = recorder.take();
-    let (mut answer, mut ended, mut prepare_ms, mut tokens) = (String::new(), "timed out".to_string(), 0.0, (0, 0));
+    let (mut answer, mut ended) = (String::new(), "timed out".to_string());
     if let Ok(done) = done {
         let done = done.map_err(|e| e.to_string())?;
         let out = String::from_utf8_lossy(&done.stdout);
@@ -256,32 +298,27 @@ async fn trial(
         let r = &result["report"];
         answer = result["text"].as_str().unwrap_or("").to_string();
         ended = match r["ended"].as_str() {
-            Some("done") => "done".into(),
+            Some("done") if done.status.success() => "done".into(),
+            Some("done") => format!("crashed after answering: {}", done.status),
             Some(other) => format!("{other}: {}", r["why"].as_str().unwrap_or("")),
             None => format!("crashed: {}", String::from_utf8_lossy(&done.stderr).lines().last().unwrap_or("")),
         };
-        prepare_ms = r["prepare_us"].as_f64().unwrap_or(0.0) / 1000.0;
-        for q in r["requests"].as_array().into_iter().flatten() {
-            tokens.0 += q["input_tokens"].as_u64().unwrap_or(0);
-            tokens.1 += q["output_tokens"].as_u64().unwrap_or(0);
-        }
     }
-    let first = sent.first().map(words).unwrap_or_default();
+    let all = sent.iter().map(words).collect::<String>();
     Ok(Trial {
         cases: set.into(),
         case: case.name.clone(),
         kind: case.kind.clone(),
         version: v.name.clone(),
         repeat,
-        reached: !sent.is_empty() && case.needs.iter().all(|n| first.contains(n.as_str())),
+        reached: (!case.needs.is_empty()).then(|| case.needs.iter().all(|n| all.contains(n.as_str()))),
         answered: o.live.is_some().then(|| ended == "done" && grade(case, &answer)),
         answer,
         ended,
         requests: sent.len(),
         sent_bytes: sent.first().map_or(0, |r| r.to_string().len()),
-        input_tokens: tokens.0,
-        output_tokens: tokens.1,
-        prepare_ms,
+        input_tokens: sent.iter().map(|r| r.to_string().len() as u64).sum::<u64>() / 4,
+        first_request_ms,
         total_ms,
     })
 }
@@ -303,6 +340,19 @@ pub async fn run(o: &Options, mut progress: impl FnMut(&str)) -> Result<Findings
     let mut hashes = BTreeMap::new();
     for v in &plan.version {
         hashes.insert(v.program.clone(), hash(&o.programs.join(&v.program))?);
+        if let Some(file) = &v.file {
+            hashes.insert(file.clone(), hash(&o.folder.join(file))?);
+        }
+    }
+    let bench = Bench { o, confined, sandbox: tempfile::tempdir().map_err(|e| e.to_string())? };
+    if plan.version.iter().any(|v| v.file.is_some()) {
+        use nib::parts::{Helper, ScriptLimits, run_script};
+        // Compiled here from the helper being tested. A trial only reads it.
+        let cache = Helper::find(bench.sandbox.path()).ok_or("a version that is a file needs nib-code")?.cache;
+        let helper = Helper { program: o.programs.join("nib-code"), cache };
+        let nothing = |_, _| std::future::ready(Err(nib_turn::ToolError::Stopped));
+        let stop = tokio_util::sync::CancellationToken::new();
+        run_script(&helper, "return 1;", &[], 0, &ScriptLimits::default(), stop, nothing).await?;
     }
     let mut trials = vec![];
     for set in &o.cases {
@@ -313,12 +363,19 @@ pub async fn run(o: &Options, mut progress: impl FnMut(&str)) -> Result<Findings
             let start = seed(case)?;
             for repeat in 0..o.repeats.max(1) {
                 for v in &plan.version {
-                    let t = trial(o, set, case, start.path(), v, repeat, confined).await?;
+                    let t = trial(&bench, set, case, start.path(), v, repeat).await?;
                     progress(&format!(
                         "{set} / {} / {}: {}",
                         t.case,
                         t.version,
-                        if t.reached { "reached the model" } else { "did not reach" }
+                        match (t.answered, t.reached) {
+                            _ if t.ended != "done" => &t.ended,
+                            (Some(true), _) => "right",
+                            (Some(false), _) => "wrong",
+                            (None, Some(true)) => "reached the model",
+                            (None, Some(false)) => "did not reach the model",
+                            (None, None) => "nothing to reach",
+                        }
                     ));
                     trials.push(t);
                 }
@@ -328,7 +385,7 @@ pub async fn run(o: &Options, mut progress: impl FnMut(&str)) -> Result<Findings
     let model = o
         .live
         .as_ref()
-        .map_or("none (offline rules, so answers are not graded)".into(), |(at, m)| format!("{m} at {at}"));
+        .map_or("none (offline rules answer, so answers are not graded)".into(), |(at, m)| format!("{m} at {at}"));
     Ok(Findings { name: plan.name, question: plan.question, model, confined, versions: plan.version, hashes, trials })
 }
 
@@ -345,7 +402,7 @@ impl Findings {
             "Model: {}. Candidates were {}.\n",
             self.model,
             if self.confined {
-                "confined by the kernel to their own copy of the data and one local port"
+                "confined by the kernel: files outside their own copy of the data could not be read or changed, and the only network allowed was TCP to one port number"
             } else {
                 "NOT confined"
             }
@@ -363,7 +420,7 @@ impl Findings {
             let trials: Vec<&Trial> = self.trials.iter().filter(|t| t.cases == set).collect();
             let live = trials.iter().any(|t| t.answered.is_some());
             out += &format!(
-                "\n## {set} cases\n\nEach cell says whether the needed notes reached the model{}.\n\n| Case | Kind |",
+                "\n## {set} cases\n\nEach cell says whether the needed notes reached the model{}. A dash means the case needs no note.\n\n| Case | Kind |",
                 if live { ", then whether the answer was right" } else { "" }
             );
             self.versions.iter().for_each(|v| out += &format!(" {} |", v.name));
@@ -385,7 +442,11 @@ impl Findings {
                         0 => "**no**".into(),
                         n => format!("{n} of {}", these.len()),
                     };
-                    out += &format!(" {}", share(these.iter().filter(|t| t.reached).count()));
+                    if these.iter().all(|t| t.reached.is_none()) {
+                        out += " –";
+                    } else {
+                        out += &format!(" {}", share(these.iter().filter(|t| t.reached == Some(true)).count()));
+                    }
                     if live {
                         out += &format!(", {}", share(these.iter().filter(|t| t.answered == Some(true)).count()));
                     }
@@ -397,23 +458,27 @@ impl Findings {
                 }
                 out.push('\n');
             }
-            out += "\n| Version | Reached | Right answers | Against current | First request | Input tokens | Local work |\n|---|---|---|---|---|---|---|\n";
+            out += "\n| Version | Reached | Right answers | Against current | First request | Input tokens, estimated | Start to first request |\n|---|---|---|---|---|---|---|\n";
             let current = &self.versions[0].name;
             for v in &self.versions {
                 let mine: Vec<&&Trial> = trials.iter().filter(|t| t.version == v.name).collect();
-                let of = |f: &dyn Fn(&Trial) -> f64| median(mine.iter().map(|t| f(t)).collect());
-                let passed = |t: &Trial| t.answered.unwrap_or(t.reached);
+                // Something that crashed early is not cheap.
+                let finished = || mine.iter().filter(|t| t.ended == "done");
+                let of = |f: &dyn Fn(&Trial) -> f64| median(finished().map(|t| f(t)).collect());
                 let base = |t: &Trial| {
                     trials
                         .iter()
                         .find(|b| b.version == *current && b.case == t.case && b.repeat == t.repeat)
-                        .is_some_and(|b| passed(b))
+                        .and_then(|b| b.passed())
                 };
-                let wins = mine.iter().filter(|t| passed(t) && !base(t)).count();
-                let losses: Vec<&str> =
-                    mine.iter().filter(|t| !passed(t) && base(t)).map(|t| t.case.as_str()).collect();
+                let wins = mine.iter().filter(|t| t.passed() == Some(true) && base(t) == Some(false)).count();
+                let losses: Vec<&str> = mine
+                    .iter()
+                    .filter(|t| t.passed() == Some(false) && base(t) == Some(true))
+                    .map(|t| t.case.as_str())
+                    .collect();
                 let answers = if live {
-                    format!("{} of {}", mine.iter().filter(|t| t.answered == Some(true)).count(), mine.len())
+                    format!("{} of {}", mine.iter().filter(|t| t.passed() == Some(true)).count(), mine.len())
                 } else {
                     "not graded".into()
                 };
@@ -429,15 +494,15 @@ impl Findings {
                 out += &format!(
                     "| {} | {} of {} | {answers} | {against} | {:.1} KB | {:.0} | {:.1} ms |\n",
                     v.name,
-                    mine.iter().filter(|t| t.reached).count(),
-                    mine.len(),
+                    mine.iter().filter(|t| t.reached == Some(true) && t.ended == "done").count(),
+                    mine.iter().filter(|t| t.reached.is_some()).count(),
                     of(&|t| t.sent_bytes as f64 / 1024.0),
                     of(&|t| t.input_tokens as f64),
-                    of(&|t| t.prepare_ms),
+                    of(&|t| t.first_request_ms),
                 );
             }
         }
-        out += "\nCosts are medians. Compared files, by SHA-256:\n\n";
+        out += "\nCosts are medians of the runs that finished. Compared files, by SHA-256:\n\n";
         for (name, hash) in &self.hashes {
             out += &format!("- `{name}` {}\n", &hash[..16]);
         }

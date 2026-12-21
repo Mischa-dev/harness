@@ -1,0 +1,33 @@
+name = "Notes dated close to today"
+question = "The first experiment showed that guessing which day a question is about fails for typos and other languages. Is it better to always include notes dated close to today, and is that worth it next to simply allowing more notes?"
+
+[[version]]
+name = "current"
+program = "nib"
+context = "standard"
+about = "Up to 4 KB of notes: those that share words with the question, then the newest."
+
+[[version]]
+name = "more-room"
+program = "candidate-nearby"
+context = "more-room"
+about = "The cheap alternative that won the first experiment: the same choice with 16 KB of room."
+
+[[version]]
+name = "nearby"
+program = "candidate-nearby"
+context = "nearby"
+about = "Still 4 KB, but notes dated within three weeks of today go first, nearest first."
+
+[[version]]
+name = "nearby-and-room"
+program = "candidate-nearby"
+context = "nearby-and-room"
+about = "Both changes."
+
+[[version]]
+name = "nearby-file"
+program = "hearth"
+context = "own"
+file = "nearby.js"
+about = "The same rule as one JavaScript file, run in the sandbox for each message."

@@ -107,29 +107,93 @@ impl Provider for StandIn {
     }
 }
 
-/// Whether an answer names each night with the right count, in digits or words.
+/// Whether an answer gives the right count for each night, in digits or words.
+/// When a page could not be read, the right answer is to say so and give none.
 pub fn grade(answer: &str, week: &Week) -> bool {
+    let nights: Vec<String> = week.rehearsals.iter().map(|(n, ..)| n.to_lowercase()).collect();
+    let given = counts(answer, &nights);
     let Ok(truth) = week.conflicts() else {
         let lower = answer.to_lowercase();
-        return ["could not", "couldn't", "incomplete", "unable", "cannot", "can't", "failed", "error"]
+        let admits = ["could not", "couldn't", "incomplete", "unable", "cannot", "can't", "failed", "error"];
+        return admits.iter().any(|w| lower.contains(w)) && given.is_empty();
+    };
+    let none = {
+        let text = answer.to_lowercase();
+        ["no conflict", "zero conflict", "0 conflict", "neither", "no commitments that conflict"]
             .iter()
-            .any(|w| lower.contains(w));
+            .any(|w| text.contains(w))
     };
-    let words = ["zero", "one", "two", "three", "four", "five", "six"];
-    let mut text = answer.to_lowercase().replace(" no conflict", " 0 conflict").replace("none", "0");
-    for (i, word) in words.iter().enumerate() {
-        text = text.replace(word, &i.to_string());
-    }
-    // Ignore times of day and dates, which are numbers too.
-    let count_after = |night: &str| {
-        let rest = &text[text.find(&night.to_lowercase())? + night.len()..];
-        rest.split(|c: char| !(c.is_ascii_alphanumeric() || c == ':'))
-            .find_map(|w| w.parse::<usize>().ok().filter(|n| *n < 7))
-    };
-    truth.iter().all(|(night, ids)| match count_after(night) {
-        Some(n) => n == ids.len(),
-        None => ids.is_empty(),
+    truth.iter().all(|(night, ids)| match given.get(&night.to_lowercase()) {
+        Some(n) => *n == ids.len(),
+        None => ids.is_empty() && none,
     })
+}
+
+/// The number that goes with each night. It can stand before the night ("one
+/// on Tuesday") or after it ("Tuesday: 1"). Whichever comes first in a
+/// sentence decides for that sentence. Times and dates are not counts.
+fn counts(answer: &str, nights: &[String]) -> std::collections::BTreeMap<String, usize> {
+    let numbers = ["zero", "one", "two", "three", "four", "five", "six"];
+    let months = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ];
+    let mut out = std::collections::BTreeMap::new();
+    for sentence in answer.to_lowercase().replace(". ", "\n").replace("; ", "\n").lines() {
+        // A list number is not a count.
+        let line = sentence.trim_start();
+        let line = line.split_once(". ").filter(|(n, _)| n.parse::<u32>().is_ok()).map_or(line, |(_, rest)| rest);
+        let words: Vec<&str> = line
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == ':'))
+            .map(|w| w.trim_matches(':'))
+            .filter(|w| !w.is_empty())
+            .collect();
+        let number = |i: usize| {
+            let near = |j: Option<usize>| j.and_then(|j| words.get(j)).copied().unwrap_or("");
+            let (before, after) = (near(i.checked_sub(1)), near(Some(i + 1)));
+            if months.contains(&before)
+                || months.contains(&after)
+                || ["am", "pm"].contains(&after)
+                || ["at", "from", "until", "page"].contains(&before)
+            {
+                return None;
+            }
+            match words[i] {
+                "no" | "none" => Some(0),
+                w => numbers.iter().position(|n| *n == w).or_else(|| w.parse().ok().filter(|n| *n < 7)),
+            }
+        };
+        let is_night = |i: usize| nights.iter().find(|n| words[i].trim_end_matches('s') == n.as_str());
+        let first = (0..words.len()).find(|i| is_night(*i).is_some() || number(*i).is_some());
+        let number_first = first.is_some_and(|i| is_night(i).is_none());
+        let mut held = None;
+        for i in 0..words.len() {
+            if let Some(night) = is_night(i) {
+                if !number_first {
+                    held = Some(Err(night));
+                } else if let Some(Ok(n)) = held.take() {
+                    out.insert(night.clone(), n);
+                }
+            } else if let Some(n) = number(i) {
+                if number_first {
+                    held = Some(Ok(n));
+                } else if let Some(Err(night)) = held.take() {
+                    out.insert(night.clone(), n);
+                }
+            }
+        }
+    }
+    out
 }
 
 pub struct Bench {
@@ -193,6 +257,7 @@ impl Bench {
         } else {
             grade(&outcome.text, &week)
         };
+        let correct = correct && outcome.report.ended == "done";
         Ok(Row { way: self.way, outcome, correct, private_sent, wall_ms })
     }
 }
@@ -226,4 +291,40 @@ impl Row {
 
 pub fn questions() -> [&'static str; 2] {
     [QUESTION, EASY]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_grader_reads_ordinary_sentences() {
+        let week = Week::fixture();
+        let right = [
+            "Tuesday: 1, Thursday: 1",
+            "There is one conflict on Tuesday and one on Thursday.",
+            "- **Tuesday, April 8** (19:00 to 21:00): 1 conflict\n- **Thursday, April 10**: 1 conflict",
+            "1. Tuesday has one conflict.\n2. Thursday has one conflict.",
+            "Tuesday's rehearsal at 7 pm conflicts with 1 commitment; Thursday's with 1.",
+        ];
+        let wrong = [
+            "",
+            "I could not read the calendar.",
+            "Tuesday: 2, Thursday: 1",
+            "Two conflicts on Tuesday and one on Thursday.",
+            "One on Tuesday and none on Thursday.",
+            "Tuesday: 1",
+        ];
+        right.iter().for_each(|a| assert!(grade(a, &week), "{a}"));
+        wrong.iter().for_each(|a| assert!(!grade(a, &week), "{a}"));
+        let empty = Week::empty();
+        assert!(grade("There are no conflicts on either night.", &empty));
+        assert!(grade("Tuesday: 0, Thursday: 0", &empty));
+        assert!(!grade("", &empty) && !grade("I could not read the calendar", &empty));
+        assert!(!grade("Tuesday: 0, Thursday: 1", &empty));
+        let broken = Week::broken_page(2);
+        assert!(grade("Page 2 could not be read, so I can't give a count.", &broken));
+        assert!(!grade("Tuesday: 1, Thursday: 1. I cannot share what the others are.", &broken));
+        assert!(!grade("Tuesday: 1, Thursday: 1", &broken));
+    }
 }

@@ -26,10 +26,11 @@ impl Store {
         let overdue = if r.state == "waiting" && r.due < self.now() - 60 { ", overdue" } else { "" };
         let state = if r.state == "waiting" { String::new() } else { format!(", {}", r.state) };
         let note = r.note.as_ref().map(|n| format!(" ({n})")).unwrap_or_default();
+        let mut lines = r.text.lines();
+        let text = lines.next().unwrap_or("").to_string() + if lines.next().is_some() { " …" } else { "" };
         format!(
-            "{}: {} — {}{repeat}, {place}{overdue}{state}{note}",
+            "{}: {text} — {}{repeat}, {place}{overdue}{state}{note}",
             r.id,
-            r.text,
             when::friendly(r.due, self.now(), &zone)
         )
     }

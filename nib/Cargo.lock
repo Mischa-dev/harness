@@ -293,6 +293,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "candidate-nearby"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "jiff 0.2.46",
+ "nib",
+ "nib-model",
+ "nib-turn",
+]
+
+[[package]]
 name = "cc"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2044,6 +2055,7 @@ dependencies = [
  "async-trait",
  "jiff 0.2.46",
  "landlock",
+ "libc",
  "nib",
  "nib-gate",
  "nib-model",
@@ -2051,6 +2063,7 @@ dependencies = [
  "nib-provider",
  "nib-turn",
  "reqwest 0.13.5",
+ "seccompiler",
  "serde",
  "serde_json",
  "sha2",

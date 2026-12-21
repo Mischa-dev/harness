@@ -339,3 +339,17 @@ async fn switching_a_part_off_removes_its_text_and_tools() {
     assert!(size[0].0 >= 5 && size[1].0 == 0);
     assert!(size[1].1 < 700, "a bare turn sends {} bytes", size[1].1);
 }
+
+/// Hundreds of newer notes must not put an old one out of reach.
+#[tokio::test]
+async fn an_old_note_is_found_among_many() {
+    let world = World::at("2031-04-01T18:00");
+    let nib = world.offline();
+    nib.store.add_note(1, "The hallway bulbs are E14, warm white", None, None, None).unwrap();
+    for i in 0..700 {
+        nib.store.add_note(1, &format!("Jar {i} is on shelf {}", i % 9), None, None, None).unwrap();
+    }
+    let outcome = say(&nib, &chat(&nib), "Which bulbs does the hallway take?").await;
+    assert!(outcome.report.used.contains(&"n1".to_string()), "{:?}", outcome.report.used.len());
+    assert!(outcome.report.used.len() < 150);
+}

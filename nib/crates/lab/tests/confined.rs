@@ -27,6 +27,29 @@ fn a_candidate_sees_its_copy_and_one_port_and_nothing_else() {
     assert!(!ok("read line < /etc/passwd".into()), "it can read the system");
     assert!(ok(format!("exec 3<>/dev/tcp/127.0.0.1/{}", port(&open))), "its one port works");
     assert!(!ok(format!("exec 3<>/dev/tcp/127.0.0.1/{}", port(&shut))), "it can reach another port");
+    let other = outside.path().join("mode");
+    std::fs::write(&other, "").unwrap();
+    for (what, script) in [
+        ("UDP", "import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM)".to_string()),
+        ("a Unix socket", "import socket; socket.socket(socket.AF_UNIX)".into()),
+        ("permissions", format!("import os; os.chmod({other:?}, 0o666)")),
+        ("a signal to another program", format!("import os; os.kill({}, 0)", std::process::id())),
+    ] {
+        let python = |confined: bool, code: &str| {
+            let mut c = Command::new(if confined { env!("CARGO_BIN_EXE_nib-lab") } else { "/usr/bin/python3" });
+            if confined {
+                c.args(["confined", home.path().to_str().unwrap(), &port(&open), "/usr/bin/python3"]);
+            }
+            c.args(["-S", "-E", "-c", code]).output().unwrap()
+        };
+        if !python(false, &script).status.success() || !python(true, "import socket, os").status.success() {
+            eprintln!("skipped {what}: no usable python3 here");
+            continue;
+        }
+        let out = python(true, &script);
+        assert!(!out.status.success(), "it can use {what}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("not permitted"), "{out:?}");
+    }
     // Whatever it starts is confined too.
     assert!(!ok(format!("/bin/bash -c 'read line < {}'", secret.display())), "a child escapes");
 }

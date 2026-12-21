@@ -65,7 +65,10 @@ async fn run() -> Result<(), String> {
             let folder = PathBuf::from(word(1));
             let options = experiment::Options {
                 cases: named("cases").unwrap_or("seen".into()).split(',').map(str::to_string).collect(),
-                programs: named("programs").map(PathBuf::from).or(here.parent().map(PathBuf::from)).unwrap_or_default(),
+                programs: std::path::absolute(
+                    named("programs").map(PathBuf::from).or(here.parent().map(PathBuf::from)).unwrap_or_default(),
+                )
+                .map_err(|e| e.to_string())?,
                 live: args.live,
                 repeats: named("repeats").and_then(|n| n.parse().ok()).unwrap_or(1),
                 folder: folder.clone(),

@@ -15,6 +15,7 @@ use tokio::{
 pub struct Recorder {
     pub port: u16,
     seen: Arc<Mutex<Vec<Value>>>,
+    first: Arc<Mutex<Option<std::time::Instant>>>,
     serving: tokio::task::JoinHandle<()>,
 }
 
@@ -30,17 +31,24 @@ impl Recorder {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let port = listener.local_addr()?.port();
         let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
-        let keep = seen.clone();
+        let first: Arc<Mutex<Option<std::time::Instant>>> = Arc::default();
+        let (keep, at) = (seen.clone(), first.clone());
         let client = reqwest::Client::builder().no_proxy().build().map_err(std::io::Error::other)?;
         let serving = tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
+                at.lock().expect("recorder lock").get_or_insert_with(std::time::Instant::now);
                 let (keep, upstream, client) = (keep.clone(), upstream.clone(), client.clone());
                 tokio::spawn(async move {
                     let _ = answer(stream, &keep, upstream.as_deref(), &client).await;
                 });
             }
         });
-        Ok(Self { port, seen, serving })
+        Ok(Self { port, seen, first, serving })
+    }
+
+    /// When the first connection arrived.
+    pub fn first_at(&self) -> Option<std::time::Instant> {
+        *self.first.lock().expect("recorder lock")
     }
 
     pub fn is_empty(&self) -> bool {

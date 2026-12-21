@@ -218,7 +218,11 @@ impl Standard {
         let mut notes = material.notes(500)?;
         let total: usize = notes.iter().map(|n| n.line().len()).sum();
         if total > self.notes_bytes {
-            let best: Vec<String> = material.search(&brief.question, 50)?.into_iter().map(|p| p.id).collect();
+            let found = material.search(&brief.question, 50)?;
+            let best: Vec<String> = found.iter().map(|p| p.id.clone()).collect();
+            // A match can be older than all of the notes read above.
+            let read: std::collections::BTreeSet<String> = notes.iter().map(|n| n.id.clone()).collect();
+            notes.extend(found.into_iter().filter(|p| p.kind == Kind::Note && !read.contains(&p.id)));
             notes.sort_by_key(|n| best.iter().position(|id| *id == n.id).unwrap_or(usize::MAX));
         }
         let (mut kept, mut left_out, mut bytes) = (vec![], vec![], 0);
