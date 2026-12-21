@@ -39,13 +39,22 @@ pub struct FnTool<F> {
 }
 
 /// Build a tool whose arguments deserialize into `A`.
-pub fn tool<A, F>(name: &str, description: &str, parameters: Value, f: F) -> FnTool<impl Fn(&ToolCtx, Value) -> ToolResult + Send + Sync>
+pub fn tool<A, F>(
+    name: &str,
+    description: &str,
+    parameters: Value,
+    f: F,
+) -> FnTool<impl Fn(&ToolCtx, Value) -> ToolResult + Send + Sync>
 where
     A: DeserializeOwned,
     F: Fn(&ToolCtx, A) -> ToolResult + Send + Sync,
 {
     FnTool {
-        spec: ToolSpec { name: name.into(), description: description.into(), parameters },
+        spec: ToolSpec {
+            name: name.into(),
+            description: description.into(),
+            parameters,
+        },
         f: move |ctx: &ToolCtx, v: Value| {
             let a: A = serde_json::from_value(v).map_err(|e| format!("invalid arguments: {e}"))?;
             f(ctx, a)
@@ -74,7 +83,12 @@ pub struct Reply {
 
 impl Reply {
     pub fn error(call_id: &str, msg: impl Into<String>) -> Self {
-        Reply { call_id: call_id.into(), content: msg.into(), is_error: true, truncated: false }
+        Reply {
+            call_id: call_id.into(),
+            content: msg.into(),
+            is_error: true,
+            truncated: false,
+        }
     }
 }
 
@@ -106,7 +120,11 @@ impl Toolbox {
     }
     /// Specs for the tools `visible` admits.
     pub fn specs(&self, visible: impl Fn(&str) -> bool) -> Vec<ToolSpec> {
-        self.tools.values().map(|t| t.spec()).filter(|s| visible(&s.name)).collect()
+        self.tools
+            .values()
+            .map(|t| t.spec())
+            .filter(|s| visible(&s.name))
+            .collect()
     }
     /// Validate and run one call. Unknown tools and invalid arguments never run.
     pub async fn dispatch(&self, ctx: &ToolCtx, call: &ToolCall) -> Reply {
@@ -148,7 +166,12 @@ fn bounded(id: &str, mut s: String, is_error: bool, max: usize) -> Reply {
         s.truncate(cut);
         s.push_str("\n[truncated]");
     }
-    Reply { call_id: id.into(), content: s, is_error, truncated }
+    Reply {
+        call_id: id.into(),
+        content: s,
+        is_error,
+        truncated,
+    }
 }
 
 /// Validate a value against the JSON Schema subset tools use:
@@ -159,7 +182,9 @@ pub fn validate(schema: &Value, v: &Value) -> Result<(), String> {
 }
 
 fn validate_at(schema: &Value, v: &Value, path: &str) -> Result<(), String> {
-    let Some(s) = schema.as_object() else { return Ok(()) };
+    let Some(s) = schema.as_object() else {
+        return Ok(());
+    };
     if let Some(t) = s.get("type").and_then(Value::as_str) {
         let ok = match t {
             "object" => v.is_object(),
@@ -175,25 +200,25 @@ fn validate_at(schema: &Value, v: &Value, path: &str) -> Result<(), String> {
             return Err(format!("{path} should be {t}"));
         }
     }
-    if let Some(e) = s.get("enum").and_then(Value::as_array) {
-        if !e.contains(v) {
-            return Err(format!("{path} must be one of {}", Value::Array(e.clone())));
-        }
+    if let Some(e) = s.get("enum").and_then(Value::as_array)
+        && !e.contains(v)
+    {
+        return Err(format!("{path} must be one of {}", Value::Array(e.clone())));
     }
-    if let (Some(n), Some(min)) = (v.as_f64(), s.get("minimum").and_then(Value::as_f64)) {
-        if n < min {
-            return Err(format!("{path} below minimum {min}"));
-        }
+    if let (Some(n), Some(min)) = (v.as_f64(), s.get("minimum").and_then(Value::as_f64))
+        && n < min
+    {
+        return Err(format!("{path} below minimum {min}"));
     }
-    if let (Some(n), Some(max)) = (v.as_f64(), s.get("maximum").and_then(Value::as_f64)) {
-        if n > max {
-            return Err(format!("{path} above maximum {max}"));
-        }
+    if let (Some(n), Some(max)) = (v.as_f64(), s.get("maximum").and_then(Value::as_f64))
+        && n > max
+    {
+        return Err(format!("{path} above maximum {max}"));
     }
-    if let (Some(st), Some(m)) = (v.as_str(), s.get("maxLength").and_then(Value::as_u64)) {
-        if st.chars().count() as u64 > m {
-            return Err(format!("{path} longer than {m}"));
-        }
+    if let (Some(st), Some(m)) = (v.as_str(), s.get("maxLength").and_then(Value::as_u64))
+        && st.chars().count() as u64 > m
+    {
+        return Err(format!("{path} longer than {m}"));
     }
     if let Some(obj) = v.as_object() {
         let props = s.get("properties").and_then(Value::as_object);
@@ -256,7 +281,11 @@ mod tests {
     fn a_tool_runs_without_any_model() {
         let mut tb = Toolbox::new();
         tb.add(adder());
-        let call = ToolCall { id: "1".into(), name: "add".into(), arguments: json!({"a":2,"b":3}) };
+        let call = ToolCall {
+            id: "1".into(),
+            name: "add".into(),
+            arguments: json!({"a":2,"b":3}),
+        };
         let r = block_on(tb.dispatch(&ToolCtx::default(), &call));
         assert_eq!(r.content, "5.0");
         assert!(!r.is_error);
@@ -266,8 +295,17 @@ mod tests {
     fn invalid_or_unknown_calls_never_run() {
         let mut tb = Toolbox::new();
         tb.add(adder());
-        for (name, args) in [("add", json!({"a":2})), ("add", json!({"a":2,"b":"x"})), ("add", json!({"a":1,"b":2,"c":3})), ("nope", json!({}))] {
-            let call = ToolCall { id: "1".into(), name: name.into(), arguments: args };
+        for (name, args) in [
+            ("add", json!({"a":2})),
+            ("add", json!({"a":2,"b":"x"})),
+            ("add", json!({"a":1,"b":2,"c":3})),
+            ("nope", json!({})),
+        ] {
+            let call = ToolCall {
+                id: "1".into(),
+                name: name.into(),
+                arguments: args,
+            };
             let r = block_on(tb.dispatch(&ToolCtx::default(), &call));
             assert!(r.is_error, "{r:?}");
         }
@@ -279,7 +317,11 @@ mod tests {
         tb.add(adder());
         let ctx = ToolCtx::default();
         ctx.cancel.cancel();
-        let call = ToolCall { id: "1".into(), name: "add".into(), arguments: json!({"a":2,"b":3}) };
+        let call = ToolCall {
+            id: "1".into(),
+            name: "add".into(),
+            arguments: json!({"a":2,"b":3}),
+        };
         assert!(block_on(tb.dispatch(&ctx, &call)).is_error);
     }
 

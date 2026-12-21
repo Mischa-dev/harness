@@ -56,7 +56,8 @@ pub struct Requires {
 }
 
 pub fn load(dir: &Path) -> Result<Pack, String> {
-    let s = std::fs::read_to_string(dir.join("pack.toml")).map_err(|e| format!("{}: {e}", dir.join("pack.toml").display()))?;
+    let s = std::fs::read_to_string(dir.join("pack.toml"))
+        .map_err(|e| format!("{}: {e}", dir.join("pack.toml").display()))?;
     let mut p: Pack = toml::from_str(&s).map_err(|e| format!("pack.toml: {e}"))?;
     if let Ok(i) = std::fs::read_to_string(dir.join("instructions.md")) {
         p.choices.purpose = Some(i.trim().to_string());
@@ -75,11 +76,20 @@ pub struct Review {
 
 pub fn review(a: &Assistant, dir: &Path, p: &Pack) -> Review {
     let cfg = &a.cfg;
-    let mut r = Review { changes: vec![], missing: vec![], requested: p.requests.access.clone(), skipped_by_owner: vec![], executables: vec![] };
+    let mut r = Review {
+        changes: vec![],
+        missing: vec![],
+        requested: p.requests.access.clone(),
+        skipped_by_owner: vec![],
+        executables: vec![],
+    };
     let removed = removed_skills(a);
     if let Some(c) = &p.choices.context {
         if c != &cfg.assistant.context {
-            r.changes.push(format!("context strategy: {} -> {c}", cfg.assistant.context));
+            r.changes.push(format!(
+                "context strategy: {} -> {c}",
+                cfg.assistant.context
+            ));
         }
         if !a.contexts.contains_key(c) {
             r.missing.push(format!("context strategy {c:?} is not in this edition ({}); it needs an edition that includes it", a.edition));
@@ -87,22 +97,27 @@ pub fn review(a: &Assistant, dir: &Path, p: &Pack) -> Review {
     }
     if let Some(d) = &p.choices.driver {
         if d != &cfg.assistant.driver {
-            r.changes.push(format!("loop: {} -> {d}", cfg.assistant.driver));
+            r.changes
+                .push(format!("loop: {} -> {d}", cfg.assistant.driver));
         }
         if !a.drivers.contains_key(d) {
-            r.missing.push(format!("loop {d:?} is not in this edition ({})", a.edition));
+            r.missing
+                .push(format!("loop {d:?} is not in this edition ({})", a.edition));
         }
     }
-    if let Some(x) = p.choices.reminders {
-        if x != cfg.features.reminders {
-            r.changes.push(format!("reminders: {} -> {x}", cfg.features.reminders));
-        }
+    if let Some(x) = p.choices.reminders
+        && x != cfg.features.reminders
+    {
+        r.changes
+            .push(format!("reminders: {} -> {x}", cfg.features.reminders));
     }
     if let Some(n) = &p.choices.name {
-        r.changes.push(format!("name: {} -> {n}", cfg.assistant.name));
+        r.changes
+            .push(format!("name: {} -> {n}", cfg.assistant.name));
     }
     if p.choices.purpose.is_some() {
-        r.changes.push("instructions: replaced by the pack's instructions.md".into());
+        r.changes
+            .push("instructions: replaced by the pack's instructions.md".into());
     }
     for s in &p.choices.skills {
         if removed.contains(s) {
@@ -113,13 +128,16 @@ pub fn review(a: &Assistant, dir: &Path, p: &Pack) -> Review {
             r.changes.push(format!("add skill {s}"));
         }
         let sd = dir.join("skills").join(s);
-        if !sd.join("SKILL.md").exists() && !a.home.join("skills").join(s).join("SKILL.md").exists() {
-            r.missing.push(format!("skill {s} has no SKILL.md in the pack or locally"));
+        if !sd.join("SKILL.md").exists() && !a.home.join("skills").join(s).join("SKILL.md").exists()
+        {
+            r.missing
+                .push(format!("skill {s} has no SKILL.md in the pack or locally"));
         }
         if let Ok(rd) = std::fs::read_dir(&sd) {
             for e in rd.flatten() {
                 if e.file_name() != "SKILL.md" {
-                    r.executables.push(format!("skills/{s}/{}", e.file_name().to_string_lossy()));
+                    r.executables
+                        .push(format!("skills/{s}/{}", e.file_name().to_string_lossy()));
                 }
             }
         }
@@ -127,14 +145,28 @@ pub fn review(a: &Assistant, dir: &Path, p: &Pack) -> Review {
     for e in &p.requires.editions {
         let name = e.split_whitespace().next().unwrap_or("");
         if name != a.edition && format!("tern-{}", a.edition) != name {
-            r.missing.push(format!("requires executable {e}; this is edition {} {}", a.edition, env!("CARGO_PKG_VERSION")));
+            r.missing.push(format!(
+                "requires executable {e}; this is edition {} {}",
+                a.edition,
+                env!("CARGO_PKG_VERSION")
+            ));
         }
     }
     r
 }
 
 fn removed_skills(a: &Assistant) -> BTreeSet<String> {
-    a.store.lock().unwrap().setting("owner.removed_skills").map(|s| s.split(',').filter(|x| !x.is_empty()).map(String::from).collect()).unwrap_or_default()
+    a.store
+        .lock()
+        .unwrap()
+        .setting("owner.removed_skills")
+        .map(|s| {
+            s.split(',')
+                .filter(|x| !x.is_empty())
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Remove a skill as the owner. Remembered so a pack update cannot re-add it.
@@ -143,7 +175,10 @@ pub fn remove_skill(a: &mut Assistant, name: &str) -> Result<(), String> {
     a.cfg.save(&a.home)?;
     let mut r = removed_skills(a);
     r.insert(name.into());
-    a.store.lock().unwrap().set_setting("owner.removed_skills", &r.into_iter().collect::<Vec<_>>().join(","))
+    a.store.lock().unwrap().set_setting(
+        "owner.removed_skills",
+        &r.into_iter().collect::<Vec<_>>().join(","),
+    )
 }
 
 pub fn apply(a: &Assistant, dir: &Path, p: &Pack, grants: &[String]) -> Result<Config, String> {
@@ -194,12 +229,18 @@ pub fn apply(a: &Assistant, dir: &Path, p: &Pack, grants: &[String]) -> Result<C
         }
     }
     cfg.save(&a.home)?;
-    a.store.lock().unwrap().set_setting("pack.applied", &format!("{} {}", p.name, p.version))?;
+    a.store
+        .lock()
+        .unwrap()
+        .set_setting("pack.applied", &format!("{} {}", p.name, p.version))?;
     Ok(cfg)
 }
 
 pub fn cli(a: &Assistant, args: &[String]) -> Result<(), String> {
-    let dir = args.get(1).map(Path::new).ok_or("usage: tern pack inspect|apply DIR [--grant ACCESS]...")?;
+    let dir = args
+        .get(1)
+        .map(Path::new)
+        .ok_or("usage: tern pack inspect|apply DIR [--grant ACCESS]...")?;
     let p = load(dir)?;
     let rv = review(a, dir, &p);
     println!("{} {}: {}", p.name, p.version, p.description);
@@ -220,7 +261,11 @@ pub fn cli(a: &Assistant, args: &[String]) -> Result<(), String> {
     }
     println!("  carries  no history, credentials, approvals or schedules");
     if args[0] == "apply" {
-        let grants: Vec<String> = args.windows(2).filter(|w| w[0] == "--grant").map(|w| w[1].clone()).collect();
+        let grants: Vec<String> = args
+            .windows(2)
+            .filter(|w| w[0] == "--grant")
+            .map(|w| w[1].clone())
+            .collect();
         apply(a, dir, &p, &grants)?;
         println!("applied. `tern status` shows the result.");
     }

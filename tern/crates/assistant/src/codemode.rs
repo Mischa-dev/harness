@@ -32,7 +32,14 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { timeout_ms: 10_000, cpu_ms: 2_000, memory_bytes: 32 << 20, max_calls: 40, max_value_bytes: 64 << 10, max_script_bytes: 8_000 }
+        Limits {
+            timeout_ms: 10_000,
+            cpu_ms: 2_000,
+            memory_bytes: 32 << 20,
+            max_calls: 40,
+            max_value_bytes: 64 << 10,
+            max_script_bytes: 8_000,
+        }
     }
 }
 
@@ -50,13 +57,30 @@ pub fn dotted(tool: &str) -> String {
 }
 
 fn signature(s: &ToolSpec) -> String {
-    let props = s.parameters["properties"].as_object().cloned().unwrap_or_default();
-    let req: Vec<&str> = s.parameters["required"].as_array().map(|r| r.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let props = s.parameters["properties"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    let req: Vec<&str> = s.parameters["required"]
+        .as_array()
+        .map(|r| r.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
     let args: Vec<String> = props
         .iter()
-        .map(|(k, v)| format!("{k}{}: {}", if req.contains(&k.as_str()) { "" } else { "?" }, v["type"].as_str().unwrap_or("any")))
+        .map(|(k, v)| {
+            format!(
+                "{k}{}: {}",
+                if req.contains(&k.as_str()) { "" } else { "?" },
+                v["type"].as_str().unwrap_or("any")
+            )
+        })
         .collect();
-    format!("{}({{{}}}) - {}", dotted(&s.name), args.join(", "), s.description)
+    format!(
+        "{}({{{}}}) - {}",
+        dotted(&s.name),
+        args.join(", "),
+        s.description
+    )
 }
 
 pub fn find_worker() -> Option<PathBuf> {
@@ -65,34 +89,69 @@ pub fn find_worker() -> Option<PathBuf> {
     }
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
-    for cand in [dir.join("tern-codemode"), dir.parent()?.join("tern-codemode")] {
-        if cand.exists() {
-            return Some(cand);
-        }
-    }
-    None
+    [
+        dir.join("tern-codemode"),
+        dir.parent()?.join("tern-codemode"),
+    ]
+    .into_iter()
+    .find(|c| c.exists())
 }
 
 pub fn install(a: &Assistant, tb: &mut Toolbox) {
     // The script grant: configured operations that exist, never protected ones,
     // never code_run itself.
-    let ops: Vec<String> = a.cfg.features.code_ops.iter().filter(|o| tb.get(o).is_some() && !crate::PROTECTED.contains(&o.as_str()) && *o != "code_run").cloned().collect();
+    let ops: Vec<String> = a
+        .cfg
+        .features
+        .code_ops
+        .iter()
+        .filter(|o| {
+            tb.get(o).is_some() && !crate::PROTECTED.contains(&o.as_str()) && *o != "code_run"
+        })
+        .cloned()
+        .collect();
     let cache = a.home.join("codemode-cache");
-    tb.add(CodeRun { tools: tb.clone(), ops, worker: find_worker(), cache, limits: Limits::default() });
+    tb.add(CodeRun {
+        tools: tb.clone(),
+        ops,
+        worker: find_worker(),
+        cache,
+        limits: Limits::default(),
+    });
 }
 
 impl CodeRun {
-    pub fn standalone(tools: Toolbox, ops: Vec<String>, worker: Option<PathBuf>, cache: PathBuf, limits: Limits) -> Self {
-        CodeRun { tools, ops, worker, cache, limits }
+    pub fn standalone(
+        tools: Toolbox,
+        ops: Vec<String>,
+        worker: Option<PathBuf>,
+        cache: PathBuf,
+        limits: Limits,
+    ) -> Self {
+        CodeRun {
+            tools,
+            ops,
+            worker,
+            cache,
+            limits,
+        }
     }
 }
 
 impl Tool for CodeRun {
     fn spec(&self) -> ToolSpec {
-        let sigs: Vec<String> = self.ops.iter().filter_map(|o| self.tools.get(o)).map(|t| format!("  {}", signature(&t.spec()))).collect();
+        let sigs: Vec<String> = self
+            .ops
+            .iter()
+            .filter_map(|o| self.tools.get(o))
+            .map(|t| format!("  {}", signature(&t.spec())))
+            .collect();
         ToolSpec {
             name: "code_run".into(),
-            description: format!("Run a short JavaScript async function body in an isolated sandbox. Available operations:\n{}\nReturn a small JSON value. The host reports separately whether every read completed.", sigs.join("\n")),
+            description: format!(
+                "Run a short JavaScript async function body in an isolated sandbox. Available operations:\n{}\nReturn a small JSON value. The host reports separately whether every read completed.",
+                sigs.join("\n")
+            ),
             parameters: json!({"type":"object","properties":{"script":{"type":"string","maxLength": self.limits.max_script_bytes}},"required":["script"],"additionalProperties":false}),
         }
     }
@@ -101,7 +160,11 @@ impl Tool for CodeRun {
         Box::pin(async move {
             let script = args["script"].as_str().unwrap_or_default();
             let r = self.run(ctx, script).await;
-            if r["ok"] == true { Ok(r) } else { Err(r.to_string()) }
+            if r["ok"] == true {
+                Ok(r)
+            } else {
+                Err(r.to_string())
+            }
         })
     }
 }
@@ -112,10 +175,21 @@ impl CodeRun {
         let t0 = Instant::now();
         let fail = |kind: &str, msg: String| json!({"ok": false, "error": {"kind": kind, "message": msg}, "host": {"complete": false, "calls": [], "worker": "not started"}});
         if script.len() > self.limits.max_script_bytes {
-            return fail("TooLarge", format!("script is {} bytes; the limit is {}", script.len(), self.limits.max_script_bytes));
+            return fail(
+                "TooLarge",
+                format!(
+                    "script is {} bytes; the limit is {}",
+                    script.len(),
+                    self.limits.max_script_bytes
+                ),
+            );
         }
         let Some(worker) = &self.worker else {
-            return fail("Unavailable", "the Code Mode worker (tern-codemode) is not installed; ordinary tools still work".into());
+            return fail(
+                "Unavailable",
+                "the Code Mode worker (tern-codemode) is not installed; ordinary tools still work"
+                    .into(),
+            );
         };
         let _ = std::fs::create_dir_all(&self.cache);
         #[cfg(unix)]
@@ -140,13 +214,21 @@ impl CodeRun {
         let ops: Vec<String> = self.ops.iter().map(|o| dotted(o)).collect();
         let start = json!({"type":"run","script":script,"ops":ops,"cache_dir":self.cache,
             "limits":{"timeout_ms":l.timeout_ms,"cpu_ms":l.cpu_ms,"memory_bytes":l.memory_bytes,"max_calls":l.max_calls,"max_value_bytes":l.max_value_bytes}});
-        if stdin.write_all(format!("{start}\n").as_bytes()).await.is_err() {
-            return fail("Unavailable", "the worker exited before accepting the script".into());
+        if stdin
+            .write_all(format!("{start}\n").as_bytes())
+            .await
+            .is_err()
+        {
+            return fail(
+                "Unavailable",
+                "the worker exited before accepting the script".into(),
+            );
         }
         let mut calls: Vec<Value> = vec![];
         let mut complete = true;
         let mut stopped = false;
-        let mut deadline = tokio::time::Instant::now() + Duration::from_millis(l.timeout_ms + 3_000);
+        let mut deadline =
+            tokio::time::Instant::now() + Duration::from_millis(l.timeout_ms + 3_000);
         let done: Option<Value> = loop {
             let line = tokio::select! {
                 l = lines.next_line() => l,
@@ -160,7 +242,9 @@ impl CodeRun {
                 _ = tokio::time::sleep_until(deadline) => break None,
             };
             let Ok(Some(line)) = line else { break None };
-            let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
+            let Ok(msg) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
             match msg["type"].as_str() {
                 Some("call") => {
                     let id = msg["id"].clone();
@@ -173,7 +257,18 @@ impl CodeRun {
                         complete = false;
                         json!({"type":"result","id":id,"ok":false,"error":"stopped","name":"Stopped"})
                     } else if let Some(t) = tool {
-                        let r = self.tools.dispatch_within(ctx, &ToolCall { id: format!("script-{id}"), name: t.clone(), arguments: msg["args"].clone() }, self.limits.max_value_bytes as usize).await;
+                        let r = self
+                            .tools
+                            .dispatch_within(
+                                ctx,
+                                &ToolCall {
+                                    id: format!("script-{id}"),
+                                    name: t.clone(),
+                                    arguments: msg["args"].clone(),
+                                },
+                                self.limits.max_value_bytes as usize,
+                            )
+                            .await;
                         let status = if r.is_error { "failed" } else { "ok" };
                         if r.is_error || r.truncated {
                             complete = false;
@@ -182,14 +277,19 @@ impl CodeRun {
                         if r.is_error {
                             json!({"type":"result","id":id,"ok":false,"error":r.content,"name":"OperationFailed"})
                         } else {
-                            let v = serde_json::from_str::<Value>(&r.content).unwrap_or(Value::String(r.content));
+                            let v = serde_json::from_str::<Value>(&r.content)
+                                .unwrap_or(Value::String(r.content));
                             json!({"type":"result","id":id,"ok":true,"value":v})
                         }
                     } else {
                         calls.push(json!({"op": op, "status": "denied"}));
                         json!({"type":"result","id":id,"ok":false,"error":format!("{op} is not permitted in scripts"),"name":"PermissionDenied"})
                     };
-                    if stdin.write_all(format!("{reply}\n").as_bytes()).await.is_err() {
+                    if stdin
+                        .write_all(format!("{reply}\n").as_bytes())
+                        .await
+                        .is_err()
+                    {
                         break None;
                     }
                 }
@@ -200,7 +300,10 @@ impl CodeRun {
         drop(stdin);
         // Worker exit is tracked separately from returning a result.
         let exit = match tokio::time::timeout(Duration::from_millis(500), child.wait()).await {
-            Ok(Ok(s)) => format!("exited ({})", s.code().map_or("signal".into(), |c| c.to_string())),
+            Ok(Ok(s)) => format!(
+                "exited ({})",
+                s.code().map_or("signal".into(), |c| c.to_string())
+            ),
             _ => {
                 let _ = child.kill().await;
                 "killed by host".to_string()
@@ -219,8 +322,12 @@ impl CodeRun {
                 json!({"ok": true, "result": v, "host": host})
             }
             Some(d) => json!({"ok": false, "error": d["error"], "host": host}),
-            None if stopped => json!({"ok": false, "error": {"kind": "Stopped", "message": "stopped by the user; not replayed"}, "host": host}),
-            None => json!({"ok": false, "error": {"kind": "WorkerLost", "message": "the worker exited or timed out without a result"}, "host": host}),
+            None if stopped => {
+                json!({"ok": false, "error": {"kind": "Stopped", "message": "stopped by the user; not replayed"}, "host": host})
+            }
+            None => {
+                json!({"ok": false, "error": {"kind": "WorkerLost", "message": "the worker exited or timed out without a result"}, "host": host})
+            }
         }
     }
 }

@@ -65,11 +65,23 @@ pub fn decide(g: Grant, c: Contender) -> (Grant, Decision) {
     match c {
         Contender::Stop => match g.status {
             // Stop wins only if it arrives first. Accepted work stays accepted.
-            GrantStatus::Open => (Grant { status: GrantStatus::Stopped, ..g }, Decision::Recorded),
+            GrantStatus::Open => (
+                Grant {
+                    status: GrantStatus::Stopped,
+                    ..g
+                },
+                Decision::Recorded,
+            ),
             _ => (g, Decision::Recorded),
         },
         Contender::Revoke => match g.status {
-            GrantStatus::Open => (Grant { status: GrantStatus::Revoked, ..g }, Decision::Recorded),
+            GrantStatus::Open => (
+                Grant {
+                    status: GrantStatus::Revoked,
+                    ..g
+                },
+                Decision::Recorded,
+            ),
             _ => (g, Decision::Recorded),
         },
         Contender::Accept { binding, now } => match g.status {
@@ -78,7 +90,13 @@ pub fn decide(g: Grant, c: Contender) -> (Grant, Decision) {
             GrantStatus::Revoked => (g, Decision::Refuse(Refusal::Revoked)),
             GrantStatus::Open if now >= g.expires_at => (g, Decision::Refuse(Refusal::Expired)),
             GrantStatus::Open if binding != g.binding => (g, Decision::Refuse(Refusal::Mismatch)),
-            GrantStatus::Open => (Grant { status: GrantStatus::Consumed, ..g }, Decision::Allow),
+            GrantStatus::Open => (
+                Grant {
+                    status: GrantStatus::Consumed,
+                    ..g
+                },
+                Decision::Allow,
+            ),
         },
     }
 }
@@ -88,7 +106,11 @@ pub fn decide(g: Grant, c: Contender) -> (Grant, Decision) {
 #[cfg(any(kani, test))]
 pub fn decide_broken(g: Grant, c: Contender) -> (Grant, Decision) {
     match (g.status, c) {
-        (GrantStatus::Consumed, Contender::Accept { binding, now }) if binding == g.binding && now < g.expires_at => (g, Decision::Allow),
+        (GrantStatus::Consumed, Contender::Accept { binding, now })
+            if binding == g.binding && now < g.expires_at =>
+        {
+            (g, Decision::Allow)
+        }
         _ => decide(g, c),
     }
 }
@@ -109,10 +131,21 @@ mod tests {
     use super::*;
 
     fn g() -> Grant {
-        Grant { status: GrantStatus::Open, binding: Binding { action: 1, recipient: 2, payload: 3 }, expires_at: 100 }
+        Grant {
+            status: GrantStatus::Open,
+            binding: Binding {
+                action: 1,
+                recipient: 2,
+                payload: 3,
+            },
+            expires_at: 100,
+        }
     }
     fn ok(now: i64) -> Contender {
-        Contender::Accept { binding: g().binding, now }
+        Contender::Accept {
+            binding: g().binding,
+            now,
+        }
     }
 
     #[test]
@@ -140,7 +173,10 @@ mod tests {
     fn changed_recipient_and_expiry_refused() {
         let mut b = g().binding;
         b.recipient = 9;
-        assert_eq!(decide(g(), Contender::Accept { binding: b, now: 5 }).1, Decision::Refuse(Refusal::Mismatch));
+        assert_eq!(
+            decide(g(), Contender::Accept { binding: b, now: 5 }).1,
+            Decision::Refuse(Refusal::Mismatch)
+        );
         assert_eq!(decide(g(), ok(100)).1, Decision::Refuse(Refusal::Expired));
     }
 
@@ -157,12 +193,19 @@ mod proofs {
     use super::*;
 
     fn any_binding() -> Binding {
-        Binding { action: kani::any::<u8>() as u64, recipient: kani::any::<u8>() as u64, payload: kani::any::<u8>() as u64 }
+        Binding {
+            action: kani::any::<u8>() as u64,
+            recipient: kani::any::<u8>() as u64,
+            payload: kani::any::<u8>() as u64,
+        }
     }
 
     fn any_contender() -> Contender {
         match kani::any::<u8>() % 3 {
-            0 => Contender::Accept { binding: any_binding(), now: kani::any::<i8>() as i64 },
+            0 => Contender::Accept {
+                binding: any_binding(),
+                now: kani::any::<i8>() as i64,
+            },
             1 => Contender::Stop,
             _ => Contender::Revoke,
         }
@@ -175,7 +218,11 @@ mod proofs {
     fn check(decide_fn: fn(Grant, Contender) -> (Grant, Decision)) {
         let bound = any_binding();
         let expires_at = kani::any::<i8>() as i64;
-        let mut g = Grant { status: GrantStatus::Open, binding: bound, expires_at };
+        let mut g = Grant {
+            status: GrantStatus::Open,
+            binding: bound,
+            expires_at,
+        };
         let mut allows = 0u8;
         let mut stopped_before_allow = false;
         let n: u8 = kani::any();
@@ -186,7 +233,10 @@ mod proofs {
             let (g2, d) = decide_fn(g, c);
             if d == Decision::Allow {
                 allows += 1;
-                assert!(!stopped_before_allow, "an acceptance after Stop was allowed");
+                assert!(
+                    !stopped_before_allow,
+                    "an acceptance after Stop was allowed"
+                );
                 if let Contender::Accept { binding, now } = c {
                     assert!(binding == bound && now < expires_at);
                 } else {
@@ -218,8 +268,18 @@ mod proofs {
         let expires_at = kani::any::<i8>() as i64;
         let now = kani::any::<i8>() as i64;
         kani::assume(now < expires_at);
-        let g = Grant { status: GrantStatus::Open, binding: bound, expires_at };
-        let (_, d) = decide(g, Contender::Accept { binding: bound, now });
+        let g = Grant {
+            status: GrantStatus::Open,
+            binding: bound,
+            expires_at,
+        };
+        let (_, d) = decide(
+            g,
+            Contender::Accept {
+                binding: bound,
+                now,
+            },
+        );
         assert!(d == Decision::Allow);
     }
 

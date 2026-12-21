@@ -9,6 +9,8 @@ pub use tern_approval as approval;
 pub mod cli;
 pub mod codemode;
 pub mod config;
+#[cfg(feature = "mcp")]
+pub mod mcp;
 pub mod outbox;
 pub mod packs;
 pub mod setup;
@@ -17,8 +19,6 @@ pub mod sources;
 pub mod store;
 #[cfg(feature = "telegram")]
 pub mod telegram;
-#[cfg(feature = "mcp")]
-pub mod mcp;
 pub mod view;
 pub mod when;
 
@@ -134,7 +134,16 @@ impl Builder {
         contexts.insert("standard".into(), Arc::new(context::Standard::default()));
         let mut drivers: BTreeMap<String, Arc<dyn Driver>> = BTreeMap::new();
         drivers.insert("standard".into(), Arc::new(driver::Standard));
-        Builder { home: home.into(), cfg, provider: None, contexts, drivers, tools: Toolbox::new(), clock: None, edition: "standard".into() }
+        Builder {
+            home: home.into(),
+            cfg,
+            provider: None,
+            contexts,
+            drivers,
+            tools: Toolbox::new(),
+            clock: None,
+            edition: "standard".into(),
+        }
     }
     pub fn config_mut(&mut self) -> &mut Config {
         &mut self.cfg
@@ -176,15 +185,25 @@ impl Builder {
     pub fn build(self) -> Result<Assistant, String> {
         std::fs::create_dir_all(&self.home).map_err(|e| format!("{}: {e}", self.home.display()))?;
         let store = Arc::new(Mutex::new(Store::open(&self.home.join("tern.db"))?));
-        let clock: Arc<dyn Clock> = self.clock.unwrap_or_else(|| Arc::from(config::clock_from_env()));
+        let clock: Arc<dyn Clock> = self
+            .clock
+            .unwrap_or_else(|| Arc::from(config::clock_from_env()));
         let provider = match self.provider {
             Some(p) => p,
             None => provider_from_config(&self.cfg)?,
         };
         let channels = outbox::Channels::default();
-        channels.add(Arc::new(outbox::FileChannel { name: "inbox".into(), path: self.home.join("inbox.jsonl"), supports_lookup: true }));
+        channels.add(Arc::new(outbox::FileChannel {
+            name: "inbox".into(),
+            path: self.home.join("inbox.jsonl"),
+            supports_lookup: true,
+        }));
         // Simulated remote destinations for demos and tests (local files).
-        channels.add(Arc::new(outbox::FileChannel { name: "sim".into(), path: self.home.join("sim/outbox.jsonl"), supports_lookup: false }));
+        channels.add(Arc::new(outbox::FileChannel {
+            name: "sim".into(),
+            path: self.home.join("sim/outbox.jsonl"),
+            supports_lookup: false,
+        }));
         let mut a = Assistant {
             home: self.home,
             cfg: self.cfg,
@@ -208,13 +227,34 @@ pub fn provider_from_config(cfg: &Config) -> Result<Arc<dyn Provider>, String> {
     let m = &cfg.model;
     if m.provider == "offline" {
         let pacer: tern_model::offline::Pacer = Arc::new(|d| Box::pin(tokio::time::sleep(d)));
-        let step = std::env::var("TERN_OFFLINE_PACE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(30);
-        return Ok(Arc::new(tern_model::offline::Reader::paced(pacer, std::time::Duration::from_millis(step))));
+        let step = std::env::var("TERN_OFFLINE_PACE_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(30);
+        return Ok(Arc::new(tern_model::offline::Reader::paced(
+            pacer,
+            std::time::Duration::from_millis(step),
+        )));
     }
-    let api = tern_genai::Api::parse(&m.provider).ok_or_else(|| format!("unknown provider {:?} (offline, anthropic, openai, ollama)", m.provider))?;
-    let endpoint = if m.endpoint.is_empty() { api.default_endpoint().to_string() } else { m.endpoint.clone() };
-    let key = if m.api_key_env.is_empty() { None } else { std::env::var(&m.api_key_env).ok() };
-    Ok(Arc::new(tern_genai::GenaiProvider::new(api, &endpoint, &m.model, key)?))
+    let api = tern_genai::Api::parse(&m.provider).ok_or_else(|| {
+        format!(
+            "unknown provider {:?} (offline, anthropic, openai, ollama)",
+            m.provider
+        )
+    })?;
+    let endpoint = if m.endpoint.is_empty() {
+        api.default_endpoint().to_string()
+    } else {
+        m.endpoint.clone()
+    };
+    let key = if m.api_key_env.is_empty() {
+        None
+    } else {
+        std::env::var(&m.api_key_env).ok()
+    };
+    Ok(Arc::new(tern_genai::GenaiProvider::new(
+        api, &endpoint, &m.model, key,
+    )?))
 }
 
 pub struct Assistant {
@@ -257,7 +297,14 @@ impl Assistant {
         builtin_tools(self, &mut tb);
         if !self.cfg.sources.calendar.is_empty() {
             let p = std::path::PathBuf::from(&self.cfg.sources.calendar);
-            sources::install(if p.is_absolute() { p } else { self.home.join(p) }, &mut tb);
+            sources::install(
+                if p.is_absolute() {
+                    p
+                } else {
+                    self.home.join(p)
+                },
+                &mut tb,
+            );
         }
         if self.cfg.features.code_mode {
             codemode::install(self, &mut tb);
@@ -286,15 +333,37 @@ impl Assistant {
                 None => s.new_conversation(identity, self.now_secs())?,
             })
         };
-        Ok(Session { identity: identity.into(), conversation, channel: "inbox".into(), temp: vec![], temp_seq: 0 })
+        Ok(Session {
+            identity: identity.into(),
+            conversation,
+            channel: "inbox".into(),
+            temp: vec![],
+            temp_seq: 0,
+        })
     }
     pub fn new_conversation(&self, identity: &str) -> Result<Session, String> {
-        let c = self.store.lock().unwrap().new_conversation(identity, self.now_secs())?;
-        Ok(Session { identity: identity.into(), conversation: Some(c), channel: "inbox".into(), temp: vec![], temp_seq: 0 })
+        let c = self
+            .store
+            .lock()
+            .unwrap()
+            .new_conversation(identity, self.now_secs())?;
+        Ok(Session {
+            identity: identity.into(),
+            conversation: Some(c),
+            channel: "inbox".into(),
+            temp: vec![],
+            temp_seq: 0,
+        })
     }
     pub fn resume(&self, identity: &str, conversation: i64) -> Result<Session, String> {
         match self.store.lock().unwrap().conversation_owner(conversation) {
-            Some(o) if o == identity => Ok(Session { identity: identity.into(), conversation: Some(conversation), channel: "inbox".into(), temp: vec![], temp_seq: 0 }),
+            Some(o) if o == identity => Ok(Session {
+                identity: identity.into(),
+                conversation: Some(conversation),
+                channel: "inbox".into(),
+                temp: vec![],
+                temp_seq: 0,
+            }),
             _ => Err(format!("no conversation {conversation} for this identity")),
         }
     }
@@ -334,7 +403,10 @@ impl Assistant {
     fn loop_driver(&self) -> Result<Arc<dyn Driver>, String> {
         let n = &self.cfg.assistant.driver;
         self.drivers.get(n).cloned().ok_or_else(|| {
-            format!("loop {n:?} is not part of this edition (available: {}). Nothing was sent.", self.drivers.keys().cloned().collect::<Vec<_>>().join(", "))
+            format!(
+                "loop {n:?} is not part of this edition (available: {}). Nothing was sent.",
+                self.drivers.keys().cloned().collect::<Vec<_>>().join(", ")
+            )
         })
     }
 
@@ -344,7 +416,12 @@ impl Assistant {
         self.plan_with(&*strategy, session, text)
     }
 
-    pub fn plan_with(&self, strategy: &dyn ContextStrategy, session: &Session, text: &str) -> Result<context::ContextPlan, String> {
+    pub fn plan_with(
+        &self,
+        strategy: &dyn ContextStrategy,
+        session: &Session,
+        text: &str,
+    ) -> Result<context::ContextPlan, String> {
         let tz = self.cfg.tz();
         let now = self.now();
         let input = ContextInput {
@@ -359,7 +436,12 @@ impl Assistant {
             let v = view::temporary(&session.temp);
             context::plan_turn(strategy, &v, &input)
         } else {
-            let v = view::DbView { store: &self.store, identity: session.identity.clone(), conversation: session.conversation, notes_allowed: true };
+            let v = view::DbView {
+                store: &self.store,
+                identity: session.identity.clone(),
+                conversation: session.conversation,
+                notes_allowed: true,
+            };
             context::plan_turn(strategy, &v, &input)
         }
     }
@@ -386,16 +468,37 @@ impl Assistant {
     }
 
     /// One user turn. `cancel` is the Stop button.
-    pub async fn turn(&self, session: &mut Session, text: &str, ui: &mut dyn Ui, cancel: Cancel) -> TurnReport {
+    pub async fn turn(
+        &self,
+        session: &mut Session,
+        text: &str,
+        ui: &mut dyn Ui,
+        cancel: Cancel,
+    ) -> TurnReport {
         let t0 = Instant::now();
-        let run = format!("run-{}-{}", self.now_secs(), std::process::id() as u64 * 1000 + (t0.elapsed().subsec_nanos() % 1000) as u64);
-        self.runs.lock().unwrap().insert(run.clone(), cancel.clone());
+        let run = format!(
+            "run-{}-{}",
+            self.now_secs(),
+            std::process::id() as u64 * 1000 + (t0.elapsed().subsec_nanos() % 1000) as u64
+        );
+        self.runs
+            .lock()
+            .unwrap()
+            .insert(run.clone(), cancel.clone());
         let r = self.turn_inner(session, text, ui, cancel, &run, t0).await;
         self.runs.lock().unwrap().remove(&run);
         r
     }
 
-    async fn turn_inner(&self, session: &mut Session, text: &str, ui: &mut dyn Ui, cancel: Cancel, run: &str, t0: Instant) -> TurnReport {
+    async fn turn_inner(
+        &self,
+        session: &mut Session,
+        text: &str,
+        ui: &mut dyn Ui,
+        cancel: Cancel,
+        run: &str,
+        t0: Instant,
+    ) -> TurnReport {
         let fail = |status: Status, strategy: &str, driver: &str| TurnReport {
             status,
             text: String::new(),
@@ -412,7 +515,13 @@ impl Assistant {
         };
         let (strategy, drv) = match (self.context_strategy(), self.loop_driver()) {
             (Ok(s), Ok(d)) => (s, d),
-            (Err(e), _) | (_, Err(e)) => return fail(Status::Failed { reason: e }, &self.cfg.assistant.context, &self.cfg.assistant.driver),
+            (Err(e), _) | (_, Err(e)) => {
+                return fail(
+                    Status::Failed { reason: e },
+                    &self.cfg.assistant.context,
+                    &self.cfg.assistant.driver,
+                );
+            }
         };
         let plan = match self.plan_with(&*strategy, session, text) {
             Ok(p) => p,
@@ -422,13 +531,32 @@ impl Assistant {
         let today = config::local_date(self.now(), &tz);
         // The user's message is durable before any model request.
         let origin = if let Some(c) = session.conversation {
-            match self.store.lock().unwrap().append(c, &tern_model::Message::user(text), &today, self.now_secs()) {
+            match self.store.lock().unwrap().append(
+                c,
+                &tern_model::Message::user(text),
+                &today,
+                self.now_secs(),
+            ) {
                 Ok(id) => format!("msg:{id}"),
-                Err(e) => return fail(Status::Failed { reason: format!("could not save your message: {e}") }, strategy.name(), drv.name()),
+                Err(e) => {
+                    return fail(
+                        Status::Failed {
+                            reason: format!("could not save your message: {e}"),
+                        },
+                        strategy.name(),
+                        drv.name(),
+                    );
+                }
             }
         } else {
             session.temp_seq += 1;
-            session.temp.push(Passage { id: format!("tmp:{}", session.temp_seq), kind: context::Kind::Message, date: today.clone(), role: Some(Role::User), text: text.into() });
+            session.temp.push(Passage {
+                id: format!("tmp:{}", session.temp_seq),
+                kind: context::Kind::Message,
+                date: today.clone(),
+                role: Some(Role::User),
+                text: text.into(),
+            });
             "temporary".into()
         };
         let tools = self.offered_specs(session);
@@ -449,9 +577,20 @@ impl Assistant {
             t0,
             channel: session.channel.clone(),
         };
-        let start = Start { plan: plan.clone(), tools, max_rounds: self.cfg.assistant.max_rounds };
+        let start = Start {
+            plan: plan.clone(),
+            tools,
+            max_rounds: self.cfg.assistant.max_rounds,
+        };
         let end = drv.run(start, &mut host).await;
-        let TurnHost { requests, receipts, input_tokens, output_tokens, first_request_us, .. } = host;
+        let TurnHost {
+            requests,
+            receipts,
+            input_tokens,
+            output_tokens,
+            first_request_us,
+            ..
+        } = host;
         let total_ms = t0.elapsed().as_millis();
         let status_s = serde_json::to_value(&end.status).unwrap_or(Value::Null);
         let mut turn_id = None;
@@ -491,7 +630,13 @@ impl Assistant {
                 let t = m.text();
                 if !t.is_empty() {
                     session.temp_seq += 1;
-                    session.temp.push(Passage { id: format!("tmp:{}", session.temp_seq), kind: context::Kind::Message, date: today.clone(), role: Some(m.role), text: t });
+                    session.temp.push(Passage {
+                        id: format!("tmp:{}", session.temp_seq),
+                        kind: context::Kind::Message,
+                        date: today.clone(),
+                        role: Some(m.role),
+                        text: t,
+                    });
                 }
             }
         }
@@ -513,12 +658,33 @@ impl Assistant {
 
     /// Run a tool directly, as the owner, without a model or a conversation.
     pub async fn call_tool(&self, identity: &str, name: &str, args: Value) -> CallResult {
-        let ctx = ToolCtx { principal: identity.into(), origin: "direct".into(), channel: "inbox".into(), cancel: Cancel::new() };
+        let ctx = ToolCtx {
+            principal: identity.into(),
+            origin: "direct".into(),
+            channel: "inbox".into(),
+            cancel: Cancel::new(),
+        };
         if PROTECTED.contains(&name) {
-            return CallResult { content: format!("{name} needs a one-use approval; use it in a conversation"), is_error: true };
+            return CallResult {
+                content: format!("{name} needs a one-use approval; use it in a conversation"),
+                is_error: true,
+            };
         }
-        let r = self.tools.dispatch(&ctx, &tern_model::ToolCall { id: "direct".into(), name: name.into(), arguments: args }).await;
-        CallResult { content: r.content, is_error: r.is_error }
+        let r = self
+            .tools
+            .dispatch(
+                &ctx,
+                &tern_model::ToolCall {
+                    id: "direct".into(),
+                    name: name.into(),
+                    arguments: args,
+                },
+            )
+            .await;
+        CallResult {
+            content: r.content,
+            is_error: r.is_error,
+        }
     }
 
     /// Recover in-flight deliveries, then deliver anything due.
@@ -529,7 +695,13 @@ impl Assistant {
         if !self.cfg.features.reminders {
             return vec![];
         }
-        outbox::tick(&self.store, &self.channels, self.now_secs(), &self.cfg.assistant.missed_reminders).await
+        outbox::tick(
+            &self.store,
+            &self.channels,
+            self.now_secs(),
+            &self.cfg.assistant.missed_reminders,
+        )
+        .await
     }
 }
 
@@ -554,7 +726,12 @@ impl Host for TurnHost<'_> {
     fn model(&mut self, req: Request) -> BoxFuture<'_, Outcome> {
         Box::pin(async move {
             if self.cancel.is_cancelled() {
-                return Outcome { finish: Finish::Cancelled, text: String::new(), usage: None, continuation: None };
+                return Outcome {
+                    finish: Finish::Cancelled,
+                    text: String::new(),
+                    usage: None,
+                    continuation: None,
+                };
             }
             if self.first_request_us.is_none() {
                 self.first_request_us = Some(self.t0.elapsed().as_micros());
@@ -568,8 +745,10 @@ impl Host for TurnHost<'_> {
             };
             let out = self.a.provider.stream(&req, &self.cancel, &mut sink).await;
             if let Some(u) = out.usage {
-                self.input_tokens = Some(self.input_tokens.unwrap_or(0) + u.input_tokens.unwrap_or(0));
-                self.output_tokens = Some(self.output_tokens.unwrap_or(0) + u.output_tokens.unwrap_or(0));
+                self.input_tokens =
+                    Some(self.input_tokens.unwrap_or(0) + u.input_tokens.unwrap_or(0));
+                self.output_tokens =
+                    Some(self.output_tokens.unwrap_or(0) + u.output_tokens.unwrap_or(0));
             }
             out
         })
@@ -578,17 +757,31 @@ impl Host for TurnHost<'_> {
     fn call(&mut self, call: tern_model::ToolCall) -> BoxFuture<'_, CallResult> {
         Box::pin(async move {
             let t = Instant::now();
-            let deny = |why: String| CallResult { content: why, is_error: true };
+            let deny = |why: String| CallResult {
+                content: why,
+                is_error: true,
+            };
             // Discovery is not authorization: only offered tools may be called.
             let r = if !self.offered.contains(&call.name) {
-                deny(format!("{} is not available in this conversation", call.name))
+                deny(format!(
+                    "{} is not available in this conversation",
+                    call.name
+                ))
             } else if PROTECTED.contains(&call.name.as_str()) {
                 self.protected(&call).await
             } else {
                 self.ui.tool_started(&call.name, &call.arguments);
-                let ctx = ToolCtx { principal: self.identity.clone(), origin: self.origin.clone(), channel: self.channel.clone(), cancel: self.cancel.clone() };
+                let ctx = ToolCtx {
+                    principal: self.identity.clone(),
+                    origin: self.origin.clone(),
+                    channel: self.channel.clone(),
+                    cancel: self.cancel.clone(),
+                };
                 let r = self.a.tools.dispatch(&ctx, &call).await;
-                CallResult { content: r.content, is_error: r.is_error }
+                CallResult {
+                    content: r.content,
+                    is_error: r.is_error,
+                }
             };
             let summary: String = r.content.chars().take(160).collect();
             self.ui.tool_finished(&call.name, !r.is_error, &summary);
@@ -610,22 +803,47 @@ impl TurnHost<'_> {
     /// A message to someone else: a one-use grant bound to the exact recipient and
     /// text, a human decision, then an acceptance that competes with Stop.
     async fn protected(&mut self, call: &tern_model::ToolCall) -> CallResult {
-        let to = call.arguments["to"].as_str().unwrap_or_default().to_string();
-        let text = call.arguments["text"].as_str().unwrap_or_default().to_string();
+        let to = call.arguments["to"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let text = call.arguments["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
         if to.is_empty() || text.is_empty() {
-            return CallResult { content: "send_message needs `to` and `text`".into(), is_error: true };
+            return CallResult {
+                content: "send_message needs `to` and `text`".into(),
+                is_error: true,
+            };
         }
         let (channel, target) = match to.split_once(':') {
             Some((c, t)) => (c.to_string(), t.to_string()),
             None => ("sim".to_string(), to.clone()),
         };
         if self.a.channels.get(&channel).is_none() {
-            return CallResult { content: format!("no channel {channel} is connected"), is_error: true };
+            return CallResult {
+                content: format!("no channel {channel} is connected"),
+                is_error: true,
+            };
         }
         let now = self.a.now_secs();
-        let grant = match self.a.store.lock().unwrap().create_grant(&self.identity, "send_message", &to, &text, now + 300, &self.run, now) {
+        let grant = match self.a.store.lock().unwrap().create_grant(
+            &self.identity,
+            "send_message",
+            &to,
+            &text,
+            now + 300,
+            &self.run,
+            now,
+        ) {
             Ok(g) => g,
-            Err(e) => return CallResult { content: e, is_error: true },
+            Err(e) => {
+                return CallResult {
+                    content: e,
+                    is_error: true,
+                };
+            }
         };
         let what = format!("Send to {to}:\n  \"{text}\"\n(one use, expires in 5 minutes)");
         let approved = {
@@ -642,11 +860,24 @@ impl TurnHost<'_> {
             }
             if !approved {
                 let _ = s.contend_grant(grant, GrantContender::Revoke, self.a.now_secs());
-                return CallResult { content: "the owner did not approve this message; nothing was sent".into(), is_error: true };
+                return CallResult {
+                    content: "the owner did not approve this message; nothing was sent".into(),
+                    is_error: true,
+                };
             }
-            let d = s.contend_grant(grant, GrantContender::Accept { action: "send_message", recipient: &to, payload: &text }, self.a.now_secs());
+            let d = s.contend_grant(
+                grant,
+                GrantContender::Accept {
+                    action: "send_message",
+                    recipient: &to,
+                    payload: &text,
+                },
+                self.a.now_secs(),
+            );
             let rem = if matches!(d, Ok(approval::Decision::Allow)) {
-                s.add_reminder(&self.identity, &text, now, "UTC", &channel, &target, now).and_then(|id| s.reminder(id)).map(|r| r.ok_or_else(|| "lost the delivery record".to_string()))
+                s.add_reminder(&self.identity, &text, now, "UTC", &channel, &target, now)
+                    .and_then(|id| s.reminder(id))
+                    .map(|r| r.ok_or_else(|| "lost the delivery record".to_string()))
             } else {
                 Ok(Err(String::new()))
             };
@@ -656,18 +887,43 @@ impl TurnHost<'_> {
             Ok(approval::Decision::Allow) => {
                 let r = match rem {
                     Ok(Ok(r)) => r,
-                    Ok(Err(e)) | Err(e) => return CallResult { content: e, is_error: true },
+                    Ok(Err(e)) | Err(e) => {
+                        return CallResult {
+                            content: e,
+                            is_error: true,
+                        };
+                    }
                 };
                 self.ui.tool_started("send_message", &call.arguments);
-                match outbox::deliver(&self.a.store, &self.a.channels, &r, now, "deliver_late").await {
-                    Some(outbox::Report::Delivered { .. }) => CallResult { content: format!("sent to {to}"), is_error: false },
-                    Some(other) => CallResult { content: format!("not confirmed: {other:?}"), is_error: true },
-                    None => CallResult { content: "a delivery for this message already exists".into(), is_error: true },
+                match outbox::deliver(&self.a.store, &self.a.channels, &r, now, "deliver_late")
+                    .await
+                {
+                    Some(outbox::Report::Delivered { .. }) => CallResult {
+                        content: format!("sent to {to}"),
+                        is_error: false,
+                    },
+                    Some(other) => CallResult {
+                        content: format!("not confirmed: {other:?}"),
+                        is_error: true,
+                    },
+                    None => CallResult {
+                        content: "a delivery for this message already exists".into(),
+                        is_error: true,
+                    },
                 }
             }
-            Ok(approval::Decision::Refuse(why)) => CallResult { content: format!("refused: {why:?}; nothing was sent"), is_error: true },
-            Ok(_) => CallResult { content: "refused".into(), is_error: true },
-            Err(e) => CallResult { content: e, is_error: true },
+            Ok(approval::Decision::Refuse(why)) => CallResult {
+                content: format!("refused: {why:?}; nothing was sent"),
+                is_error: true,
+            },
+            Ok(_) => CallResult {
+                content: "refused".into(),
+                is_error: true,
+            },
+            Err(e) => CallResult {
+                content: e,
+                is_error: true,
+            },
         }
     }
 }

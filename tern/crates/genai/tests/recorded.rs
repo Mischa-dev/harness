@@ -10,7 +10,12 @@ use tern_genai::{Api, GenaiProvider};
 use tern_model::*;
 
 /// Serve one HTTP response; return the endpoint and a receiver for the request body.
-fn serve(status: &str, content_type: &str, body: String, close_early: bool) -> (String, mpsc::Receiver<String>) {
+fn serve(
+    status: &str,
+    content_type: &str,
+    body: String,
+    close_early: bool,
+) -> (String, mpsc::Receiver<String>) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     let (tx, rx) = mpsc::channel();
@@ -27,7 +32,11 @@ fn serve(status: &str, content_type: &str, body: String, close_early: bool) -> (
             if let Some(i) = text.find("\r\n\r\n") {
                 let len = text
                     .lines()
-                    .find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap()))
+                    .find_map(|l| {
+                        l.to_lowercase()
+                            .strip_prefix("content-length:")
+                            .map(|v| v.trim().parse::<usize>().unwrap())
+                    })
                     .unwrap_or(0);
                 if req.len() >= i + 4 + len {
                     tx.send(text[i + 4..].to_string()).unwrap();
@@ -38,7 +47,10 @@ fn serve(status: &str, content_type: &str, body: String, close_early: bool) -> (
         let head = if close_early {
             format!("HTTP/1.1 {status}\r\ncontent-type: {ct}\r\nconnection: close\r\n\r\n")
         } else {
-            format!("HTTP/1.1 {status}\r\ncontent-type: {ct}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len())
+            format!(
+                "HTTP/1.1 {status}\r\ncontent-type: {ct}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                body.len()
+            )
         };
         s.write_all(head.as_bytes()).unwrap();
         s.write_all(body.as_bytes()).unwrap();
@@ -48,7 +60,10 @@ fn serve(status: &str, content_type: &str, body: String, close_early: bool) -> (
 }
 
 fn sse(events: &[(&str, serde_json::Value)]) -> String {
-    events.iter().map(|(e, d)| format!("event: {e}\ndata: {d}\n\n")).collect()
+    events
+        .iter()
+        .map(|(e, d)| format!("event: {e}\ndata: {d}\n\n"))
+        .collect()
 }
 
 fn openai_sse(chunks: &[serde_json::Value]) -> String {
@@ -67,15 +82,42 @@ async fn run(p: &GenaiProvider, req: &Request) -> (Outcome, Vec<Event>) {
 
 fn anthropic_tool_stream() -> String {
     sse(&[
-        ("message_start", json!({"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-x","content":[],"stop_reason":null,"usage":{"input_tokens":25,"output_tokens":1}}})),
-        ("content_block_start", json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}})),
-        ("content_block_delta", json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Let me check."}})),
-        ("content_block_stop", json!({"type":"content_block_stop","index":0})),
-        ("content_block_start", json!({"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"notes_search","input":{}}})),
-        ("content_block_delta", json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"query\": "}})),
-        ("content_block_delta", json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\"choir\"}"}})),
-        ("content_block_stop", json!({"type":"content_block_stop","index":1})),
-        ("message_delta", json!({"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":30}})),
+        (
+            "message_start",
+            json!({"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-x","content":[],"stop_reason":null,"usage":{"input_tokens":25,"output_tokens":1}}}),
+        ),
+        (
+            "content_block_start",
+            json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
+        ),
+        (
+            "content_block_delta",
+            json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Let me check."}}),
+        ),
+        (
+            "content_block_stop",
+            json!({"type":"content_block_stop","index":0}),
+        ),
+        (
+            "content_block_start",
+            json!({"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"notes_search","input":{}}}),
+        ),
+        (
+            "content_block_delta",
+            json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"query\": "}}),
+        ),
+        (
+            "content_block_delta",
+            json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\"choir\"}"}}),
+        ),
+        (
+            "content_block_stop",
+            json!({"type":"content_block_stop","index":1}),
+        ),
+        (
+            "message_delta",
+            json!({"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":30}}),
+        ),
         ("message_stop", json!({"type":"message_stop"})),
     ])
 }
@@ -84,14 +126,23 @@ fn req_with_tool() -> Request {
     Request {
         system: Some("Be brief.".into()),
         messages: vec![Message::user("Where is choir?")],
-        tools: vec![ToolSpec { name: "notes_search".into(), description: "Search notes".into(), parameters: json!({"type":"object","properties":{"query":{"type":"string"}}}) }],
+        tools: vec![ToolSpec {
+            name: "notes_search".into(),
+            description: "Search notes".into(),
+            parameters: json!({"type":"object","properties":{"query":{"type":"string"}}}),
+        }],
         ..Default::default()
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn anthropic_text_then_complete_tool_call() {
-    let (ep, body) = serve("200 OK", "text/event-stream", anthropic_tool_stream(), false);
+    let (ep, body) = serve(
+        "200 OK",
+        "text/event-stream",
+        anthropic_tool_stream(),
+        false,
+    );
     let p = GenaiProvider::new(Api::Anthropic, &ep, "claude-x", Some("test-key".into())).unwrap();
     let (out, events) = run(&p, &req_with_tool()).await;
     assert_eq!(out.text, "Let me check.");
@@ -118,7 +169,11 @@ async fn anthropic_cut_mid_tool_call_never_proposes_it() {
     let (ep, _b) = serve("200 OK", "text/event-stream", cut.to_string(), true);
     let p = GenaiProvider::new(Api::Anthropic, &ep, "claude-x", Some("k".into())).unwrap();
     let (out, _) = run(&p, &req_with_tool()).await;
-    assert!(matches!(out.finish, Finish::Incomplete { .. }), "{:?}", out.finish);
+    assert!(
+        matches!(out.finish, Finish::Incomplete { .. }),
+        "{:?}",
+        out.finish
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -135,7 +190,13 @@ async fn openai_compatible_streams_text_and_usage() {
     assert_eq!(out.text, "Hello.");
     assert_eq!(out.finish, Finish::Stop);
     assert_eq!(out.usage.and_then(|u| u.input_tokens), Some(9));
-    assert_eq!(events.iter().filter(|e| matches!(e, Event::TextDelta { .. })).count(), 2);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, Event::TextDelta { .. }))
+            .count(),
+        2
+    );
     let sent: serde_json::Value = serde_json::from_str(&req.recv().unwrap()).unwrap();
     assert_eq!(sent["model"], "local-model");
     assert!(p.destination().local);
@@ -177,9 +238,14 @@ async fn missing_key_and_unreachable_are_distinct() {
     let p = GenaiProvider::new(Api::Anthropic, "http://127.0.0.1:9/v1/", "claude-x", None).unwrap();
     let (out, _) = run(&p, &Request::ask("hi")).await;
     assert!(matches!(out.finish, Finish::Failed { error } if error.kind == ErrorKind::Auth));
-    let p = GenaiProvider::new(Api::OpenAi, "http://127.0.0.1:9/v1/", "m", Some("k".into())).unwrap();
+    let p =
+        GenaiProvider::new(Api::OpenAi, "http://127.0.0.1:9/v1/", "m", Some("k".into())).unwrap();
     let (out, _) = run(&p, &Request::ask("hi")).await;
-    assert!(matches!(&out.finish, Finish::Failed { error } if error.kind == ErrorKind::Unreachable), "{:?}", out.finish);
+    assert!(
+        matches!(&out.finish, Finish::Failed { error } if error.kind == ErrorKind::Unreachable),
+        "{:?}",
+        out.finish
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -191,11 +257,23 @@ async fn cancel_returns_promptly_with_partial_text() {
         let (mut s, _) = l.accept().unwrap();
         let mut buf = [0u8; 65536];
         let _ = s.read(&mut buf);
-        let chunk = format!("data: {}\n\n", json!({"id":"c","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"Partial"},"finish_reason":null}]}));
-        s.write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n{chunk}").as_bytes()).unwrap();
+        let chunk = format!(
+            "data: {}\n\n",
+            json!({"id":"c","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"Partial"},"finish_reason":null}]})
+        );
+        s.write_all(
+            format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n{chunk}").as_bytes(),
+        )
+        .unwrap();
         std::thread::sleep(std::time::Duration::from_secs(10));
     });
-    let p = GenaiProvider::new(Api::OpenAi, &format!("http://127.0.0.1:{port}/v1/"), "m", Some("k".into())).unwrap();
+    let p = GenaiProvider::new(
+        Api::OpenAi,
+        &format!("http://127.0.0.1:{port}/v1/"),
+        "m",
+        Some("k".into()),
+    )
+    .unwrap();
     let cancel = Cancel::new();
     let c2 = cancel.clone();
     let mut got_text = false;

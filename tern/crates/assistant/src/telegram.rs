@@ -21,11 +21,21 @@ use teloxide_core::types::{ChatId, ChatKind, UpdateKind};
 use tern_model::{BoxFuture, Cancel};
 
 pub fn bot(a: &Assistant) -> Result<Bot, String> {
-    let env = if a.cfg.telegram.token_env.is_empty() { "TELEGRAM_BOT_TOKEN" } else { &a.cfg.telegram.token_env };
+    let env = if a.cfg.telegram.token_env.is_empty() {
+        "TELEGRAM_BOT_TOKEN"
+    } else {
+        &a.cfg.telegram.token_env
+    };
     let token = std::env::var(env).map_err(|_| format!("Telegram is enabled but ${env} is not set. Create a bot with @BotFather and export its token."))?;
     let mut b = Bot::new(token);
     if !a.cfg.telegram.api_url.is_empty() {
-        b = b.set_api_url(a.cfg.telegram.api_url.parse().map_err(|e| format!("telegram.api_url: {e}"))?);
+        b = b.set_api_url(
+            a.cfg
+                .telegram
+                .api_url
+                .parse()
+                .map_err(|e| format!("telegram.api_url: {e}"))?,
+        );
     }
     Ok(b)
 }
@@ -38,13 +48,22 @@ impl Channel for TelegramChannel {
     fn name(&self) -> &str {
         "telegram"
     }
-    fn send<'a>(&'a self, target: &'a str, text: &'a str, _key: &'a str) -> BoxFuture<'a, Result<(), String>> {
+    fn send<'a>(
+        &'a self,
+        target: &'a str,
+        text: &'a str,
+        _key: &'a str,
+    ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let chat: i64 = target.parse().map_err(|_| format!("bad telegram chat {target}"))?;
+            let chat: i64 = target
+                .parse()
+                .map_err(|_| format!("bad telegram chat {target}"))?;
             match self.bot.send_message(ChatId(chat), text).await {
                 Ok(_) => Ok(()),
                 // A network failure after the request left may still have delivered.
-                Err(teloxide_core::RequestError::Network(e)) => Err(format!("unknown: network error after sending: {e}")),
+                Err(teloxide_core::RequestError::Network(e)) => {
+                    Err(format!("unknown: network error after sending: {e}"))
+                }
                 Err(e) => Err(e.to_string()),
             }
         })
@@ -67,7 +86,10 @@ pub async fn cli(a: &Assistant, args: &[String]) -> Result<(), String> {
     match args.first().map(String::as_str).unwrap_or("status") {
         "pair" => {
             let code = random_code();
-            a.store.lock().unwrap().create_pairing(&code, "telegram", OWNER, a.now_secs() + 600)?;
+            a.store
+                .lock()
+                .unwrap()
+                .create_pairing(&code, "telegram", OWNER, a.now_secs() + 600)?;
             println!("Send this to your bot within 10 minutes:\n\n  /pair {code}\n");
             if !a.cfg.telegram.enabled {
                 println!("Telegram is off. Turn it on with `tern setup` and run `tern serve`.");
@@ -82,15 +104,30 @@ pub async fn cli(a: &Assistant, args: &[String]) -> Result<(), String> {
             let mut paused = 0;
             for r in s.reminders(None)? {
                 if r.channel == "telegram" && r.status == "scheduled" {
-                    s.set_reminder_status(&r.identity, r.id, &["scheduled"], "paused", "Telegram was unpaired; not moved elsewhere")?;
+                    s.set_reminder_status(
+                        &r.identity,
+                        r.id,
+                        &["scheduled"],
+                        "paused",
+                        "Telegram was unpaired; not moved elsewhere",
+                    )?;
                     paused += 1;
                 }
             }
-            println!("Unpaired {n} Telegram account(s). {paused} reminder(s) for Telegram paused (not moved elsewhere).");
+            println!(
+                "Unpaired {n} Telegram account(s). {paused} reminder(s) for Telegram paused (not moved elsewhere)."
+            );
             Ok(())
         }
         _ => {
-            println!("telegram: {}", if a.cfg.telegram.enabled { "enabled" } else { "disabled (no connection, no credential read)" });
+            println!(
+                "telegram: {}",
+                if a.cfg.telegram.enabled {
+                    "enabled"
+                } else {
+                    "disabled (no connection, no credential read)"
+                }
+            );
             for (ext, id) in a.store.lock().unwrap().links("telegram")? {
                 println!("  paired: telegram user {ext} -> {id}");
             }
@@ -102,7 +139,8 @@ pub async fn cli(a: &Assistant, args: &[String]) -> Result<(), String> {
 /// Start long polling. Returns the task handle.
 pub async fn start(a: Arc<Assistant>) -> Result<Option<tokio::task::JoinHandle<()>>, String> {
     let bot = bot(&a)?;
-    a.channels.add(Arc::new(TelegramChannel { bot: bot.clone() }));
+    a.channels
+        .add(Arc::new(TelegramChannel { bot: bot.clone() }));
     let h = tokio::spawn(async move {
         let mut offset: i32 = 0;
         loop {
@@ -117,20 +155,29 @@ pub async fn start(a: Arc<Assistant>) -> Result<Option<tokio::task::JoinHandle<(
             };
             for u in updates {
                 offset = offset.max(u.id.0 as i32 + 1);
-                let fresh = a.store.lock().unwrap().first_sighting("telegram", &u.id.0.to_string(), a.now_secs()).unwrap_or(false);
+                let fresh = a
+                    .store
+                    .lock()
+                    .unwrap()
+                    .first_sighting("telegram", &u.id.0.to_string(), a.now_secs())
+                    .unwrap_or(false);
                 if !fresh {
                     continue;
                 }
                 if let UpdateKind::Message(m) = u.kind {
-                    let Some(text) = m.text().map(str::to_string) else { continue };
-                    let Some(from) = m.from.as_ref().map(|u| u.id.0.to_string()) else { continue };
+                    let Some(text) = m.text().map(str::to_string) else {
+                        continue;
+                    };
+                    let Some(from) = m.from.as_ref().map(|u| u.id.0.to_string()) else {
+                        continue;
+                    };
                     let chat = m.chat.id.0;
                     let private = matches!(m.chat.kind, ChatKind::Private(_));
                     let reply = handle(&a, chat, private, &from, &text).await;
-                    if let Some(r) = reply {
-                        if let Err(e) = bot.send_message(ChatId(chat), r).await {
-                            eprintln!("telegram: reply failed: {e}");
-                        }
+                    if let Some(r) = reply
+                        && let Err(e) = bot.send_message(ChatId(chat), r).await
+                    {
+                        eprintln!("telegram: reply failed: {e}");
                     }
                 }
             }
@@ -152,21 +199,37 @@ impl Ui for TgUi {
     fn tool_finished(&mut self, _n: &str, _ok: bool, _s: &str) {}
     fn approve(&mut self, _what: &str) -> BoxFuture<'_, bool> {
         // Chat text is not a trusted approval channel.
-        self.text.push_str("\n(That needs your approval in the terminal; it was not done.)");
+        self.text
+            .push_str("\n(That needs your approval in the terminal; it was not done.)");
         Box::pin(async { false })
     }
 }
 
 /// Handle one message. Public so tests can drive it without a network.
-pub async fn handle(a: &Assistant, chat: i64, private: bool, from: &str, text: &str) -> Option<String> {
+pub async fn handle(
+    a: &Assistant,
+    chat: i64,
+    private: bool,
+    from: &str,
+    text: &str,
+) -> Option<String> {
     if let Some(code) = text.trim().strip_prefix("/pair ") {
         if !private {
             return Some("Pair in a private chat with the bot.".into());
         }
-        return Some(match a.store.lock().unwrap().redeem_pairing(code.trim(), "telegram", from, a.now_secs()) {
-            Ok(Some(_)) => "Paired. You can talk to me here; reminders you set here arrive here.".into(),
-            _ => "That code is not valid or has expired.".into(),
-        });
+        return Some(
+            match a.store.lock().unwrap().redeem_pairing(
+                code.trim(),
+                "telegram",
+                from,
+                a.now_secs(),
+            ) {
+                Ok(Some(_)) => {
+                    "Paired. You can talk to me here; reminders you set here arrive here.".into()
+                }
+                _ => "That code is not valid or has expired.".into(),
+            },
+        );
     }
     let linked = a.store.lock().unwrap().link("telegram", from);
     let identity = if private {
@@ -176,9 +239,7 @@ pub async fn handle(a: &Assistant, chat: i64, private: bool, from: &str, text: &
         }
     } else {
         // A shared room is its own identity: no access to anyone's private notes.
-        if linked.is_none() {
-            return None;
-        }
+        linked.as_ref()?;
         format!("room:telegram:{chat}")
     };
     // One conversation per Telegram chat.
@@ -196,11 +257,17 @@ pub async fn handle(a: &Assistant, chat: i64, private: bool, from: &str, text: &
     };
     let mut session = a.resume(&identity, conv).ok()?;
     session.channel = format!("telegram:{chat}");
-    let mut ui = TgUi { text: String::new() };
+    let mut ui = TgUi {
+        text: String::new(),
+    };
     let r = a.turn(&mut session, text, &mut ui, Cancel::new()).await;
     let mut out = ui.text;
     if let tern_turn::driver::Status::Failed { reason } = r.status {
         out.push_str(&format!("\n[{reason}]"));
     }
-    if out.trim().is_empty() { None } else { Some(out) }
+    if out.trim().is_empty() {
+        None
+    } else {
+        Some(out)
+    }
 }

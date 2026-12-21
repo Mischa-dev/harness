@@ -21,15 +21,27 @@ pub struct Scripted {
 
 impl Scripted {
     pub fn new(outcomes: impl IntoIterator<Item = Outcome>) -> Self {
-        Scripted { queue: Mutex::new(outcomes.into_iter().collect()), seen: Mutex::new(vec![]) }
+        Scripted {
+            queue: Mutex::new(outcomes.into_iter().collect()),
+            seen: Mutex::new(vec![]),
+        }
     }
     pub fn text(t: &str) -> Outcome {
-        Outcome { finish: Finish::Stop, text: t.into(), usage: None, continuation: None }
+        Outcome {
+            finish: Finish::Stop,
+            text: t.into(),
+            usage: None,
+            continuation: None,
+        }
     }
     pub fn call(id: &str, name: &str, args: Value) -> Outcome {
         Outcome {
             finish: Finish::ToolCalls {
-                calls: vec![ToolCall { id: id.into(), name: name.into(), arguments: args }],
+                calls: vec![ToolCall {
+                    id: id.into(),
+                    name: name.into(),
+                    arguments: args,
+                }],
             },
             text: String::new(),
             usage: None,
@@ -77,7 +89,10 @@ impl Provider for Scripted {
             }
             if let Finish::ToolCalls { calls } = &out.finish {
                 for c in calls {
-                    sink(Event::ToolCallStarted { id: c.id.clone(), name: c.name.clone() });
+                    sink(Event::ToolCallStarted {
+                        id: c.id.clone(),
+                        name: c.name.clone(),
+                    });
                 }
             }
             out
@@ -117,19 +132,30 @@ impl Reader {
     }
     /// Stream one word per `step` using the caller's timer.
     pub fn paced(pacer: Pacer, step: Duration) -> Self {
-        Reader { pacer: Some((pacer, step)) }
+        Reader {
+            pacer: Some((pacer, step)),
+        }
     }
 
     /// The whole policy, as a pure function of the request.
     pub fn respond(req: &Request) -> Outcome {
-        let done = |t: String| Outcome { finish: Finish::Stop, text: t, usage: None, continuation: None };
-        let Some(last) = req.messages.last() else { return done("(offline) Nothing to answer.".into()) };
+        let done = |t: String| Outcome {
+            finish: Finish::Stop,
+            text: t,
+            usage: None,
+            continuation: None,
+        };
+        let Some(last) = req.messages.last() else {
+            return done("(offline) Nothing to answer.".into());
+        };
         // After tool results: report them plainly.
         let results: Vec<_> = last
             .parts
             .iter()
             .filter_map(|p| match p {
-                Part::ToolResult { content, is_error, .. } => Some((content.clone(), *is_error)),
+                Part::ToolResult {
+                    content, is_error, ..
+                } => Some((content.clone(), *is_error)),
                 _ => None,
             })
             .collect();
@@ -139,7 +165,11 @@ impl Reader {
                 if !t.is_empty() {
                     t.push('\n');
                 }
-                t.push_str(if err { "That did not work: " } else { "Result: " });
+                t.push_str(if err {
+                    "That did not work: "
+                } else {
+                    "Result: "
+                });
                 t.push_str(&c);
             }
             return done(t);
@@ -153,7 +183,11 @@ impl Reader {
                 return match serde_json::from_str::<Value>(args) {
                     Ok(a) => Outcome {
                         finish: Finish::ToolCalls {
-                            calls: vec![ToolCall { id: "offline-1".into(), name: name.into(), arguments: a }],
+                            calls: vec![ToolCall {
+                                id: "offline-1".into(),
+                                name: name.into(),
+                                arguments: a,
+                            }],
                         },
                         text: String::new(),
                         usage: None,
@@ -177,7 +211,9 @@ impl Reader {
             .collect();
         let qw = words(&q);
         let is_question = ql.ends_with('?')
-            || ["where", "when", "what", "who", "which", "how"].iter().any(|w| ql.starts_with(w));
+            || ["where", "when", "what", "who", "which", "how"]
+                .iter()
+                .any(|w| ql.starts_with(w));
         if is_question {
             // First line sharing a content word wins. A where/when question with
             // no content words ("where am I going tonight?") takes the first
@@ -188,11 +224,13 @@ impl Reader {
                     let lw = words(l);
                     qw.iter().any(|w| lw.contains(w))
                 })
-                .or(if qw.is_empty() && (ql.starts_with("where") || ql.starts_with("when")) {
-                    evidence.first()
-                } else {
-                    None
-                });
+                .or(
+                    if qw.is_empty() && (ql.starts_with("where") || ql.starts_with("when")) {
+                        evidence.first()
+                    } else {
+                        None
+                    },
+                );
             return match hit {
                 Some(l) => done(format!("From what I was given: {}", strip_ref(l))),
                 None => done("I don't have anything about that.".into()),
@@ -204,10 +242,10 @@ impl Reader {
 
 /// Drop a leading "[ref] " marker from an evidence line.
 fn strip_ref(l: &str) -> &str {
-    if l.starts_with('[') {
-        if let Some(i) = l.find("] ") {
-            return &l[i + 2..];
-        }
+    if l.starts_with('[')
+        && let Some(i) = l.find("] ")
+    {
+        return &l[i + 2..];
     }
     l
 }
@@ -248,11 +286,17 @@ impl Provider for Reader {
             }
             if let Finish::ToolCalls { calls } = &out.finish {
                 for c in calls {
-                    sink(Event::ToolCallStarted { id: c.id.clone(), name: c.name.clone() });
+                    sink(Event::ToolCallStarted {
+                        id: c.id.clone(),
+                        name: c.name.clone(),
+                    });
                 }
             }
             let est = (req.estimated_tokens() as u32, (out.text.len() / 4) as u32);
-            out.usage = Some(Usage { input_tokens: Some(est.0), output_tokens: Some(est.1) });
+            out.usage = Some(Usage {
+                input_tokens: Some(est.0),
+                output_tokens: Some(est.1),
+            });
             out
         })
     }

@@ -77,13 +77,19 @@ impl ContextStrategy for NewestFirst {
         found.retain(|p| p.role != Some(tern_model::Role::Assistant));
         found.sort_by(|a, b| b.date.cmp(&a.date));
         let mut plan = ContextPlan::default();
-        let mut system = format!("{}\n\nToday is {}, {}.", input.instructions, input.weekday, input.today);
+        let mut system = format!(
+            "{}\n\nToday is {}, {}.",
+            input.instructions, input.weekday, input.today
+        );
         if !found.is_empty() {
             system.push_str("\nRelevant passages, newest first:");
         }
         for p in &found {
             system.push_str(&format!("\n- [{}] {}", p.id, p.text));
-            plan.evidence.push(Evidence { id: p.id.clone(), why: "newest match".into() });
+            plan.evidence.push(Evidence {
+                id: p.id.clone(),
+                why: "newest match".into(),
+            });
         }
         let recent = view.recent(4);
         plan.messages = context::to_messages(&recent);
@@ -96,10 +102,23 @@ impl ContextStrategy for NewestFirst {
 fn candidates() -> Vec<Arc<dyn ContextStrategy>> {
     vec![
         Arc::new(context::Standard::default()),
-        Arc::new(Named("standard-wide", Arc::new(context::Standard { window: 40, ..Default::default() }))),
+        Arc::new(Named(
+            "standard-wide",
+            Arc::new(context::Standard {
+                window: 40,
+                ..Default::default()
+            }),
+        )),
         Arc::new(NewestFirst),
         // The dated edition as first run on the held-out set, before any change.
-        Arc::new(Named("dated-r1", Arc::new(tern_dated::Dated { ordinals: false, standing_changes: false, ..Default::default() }))),
+        Arc::new(Named(
+            "dated-r1",
+            Arc::new(tern_dated::Dated {
+                ordinals: false,
+                standing_changes: false,
+                ..Default::default()
+            }),
+        )),
         Arc::new(tern_dated::Dated::default()),
     ]
 }
@@ -140,7 +159,9 @@ async fn run_case(strategy: &str, c: &Case) -> RunResult {
     let mut cfg = Config::default();
     cfg.assistant.timezone = "America/New_York".into();
     let now: jiff::Zoned = c.now.parse().expect("now");
-    let mut b = Builder::with_config(dir.path(), cfg).provider(Arc::new(Reader::new())).clock(Arc::new(OffsetClock::new(now.timestamp())));
+    let mut b = Builder::with_config(dir.path(), cfg)
+        .provider(Arc::new(Reader::new()))
+        .clock(Arc::new(OffsetClock::new(now.timestamp())));
     for s in candidates() {
         b = b.context(s);
     }
@@ -151,28 +172,47 @@ async fn run_case(strategy: &str, c: &Case) -> RunResult {
         let conv = s.new_conversation(OWNER, 0).unwrap();
         for (i, l) in history_lines(&c.history).iter().enumerate() {
             let date = l["date"].as_str().unwrap();
-            let at = date.parse::<jiff::civil::Date>().unwrap().to_datetime(jiff::civil::Time::constant(12, 0, 0, 0)).to_zoned(a.cfg.tz()).unwrap().timestamp().as_second() + i as i64;
+            let at = date
+                .parse::<jiff::civil::Date>()
+                .unwrap()
+                .to_datetime(jiff::civil::Time::constant(12, 0, 0, 0))
+                .to_zoned(a.cfg.tz())
+                .unwrap()
+                .timestamp()
+                .as_second()
+                + i as i64;
             if let Some(n) = l["note"].as_str() {
                 s.add_note(OWNER, n, "fixture", date, at).unwrap();
             } else {
                 let t = l["text"].as_str().unwrap_or("");
-                let m = if l["role"] == "assistant" { Message::assistant(t) } else { Message::user(t) };
+                let m = if l["role"] == "assistant" {
+                    Message::assistant(t)
+                } else {
+                    Message::user(t)
+                };
                 s.append(conv, &m, date, at).unwrap();
             }
         }
     }
     let mut session = a.session(&identity, false).unwrap();
     let mut ui = Collect::default();
-    let r = a.turn(&mut session, &c.question, &mut ui, Cancel::new()).await;
+    let r = a
+        .turn(&mut session, &c.question, &mut ui, Cancel::new())
+        .await;
     let answer = ui.text.clone();
     let low = answer.to_lowercase();
     let gap = low.contains("don't have") || low.contains("nothing");
-    let any = c.expect_any.is_empty() || c.expect_any.iter().any(|x| low.contains(&x.to_lowercase()));
-    let none = !c.expect_none.iter().any(|x| low.contains(&x.to_lowercase()));
+    let any =
+        c.expect_any.is_empty() || c.expect_any.iter().any(|x| low.contains(&x.to_lowercase()));
+    let none = !c
+        .expect_none
+        .iter()
+        .any(|x| low.contains(&x.to_lowercase()));
     let pass = any && none && (!c.expect_gap || gap);
     let turns = a.store.lock().unwrap().last_turns(&identity, 1).unwrap();
     let t = &turns[0];
-    let req: Vec<tern_model::Request> = serde_json::from_value(t["request"].clone()).unwrap_or_default();
+    let req: Vec<tern_model::Request> =
+        serde_json::from_value(t["request"].clone()).unwrap_or_default();
     RunResult {
         pass,
         answer,
@@ -185,7 +225,10 @@ async fn run_case(strategy: &str, c: &Case) -> RunResult {
 
 async fn context_cmd(files: &[String]) {
     let files: Vec<PathBuf> = if files.is_empty() {
-        vec![root().join("lab/cases/training.json"), root().join("lab/cases/fresh.json")]
+        vec![
+            root().join("lab/cases/training.json"),
+            root().join("lab/cases/fresh.json"),
+        ]
     } else {
         files.iter().map(PathBuf::from).collect()
     };
@@ -199,8 +242,15 @@ async fn context_cmd(files: &[String]) {
             report.push_str(&format!("(missing {})\n", f.display()));
             continue;
         };
-        let cases: Vec<Case> = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
-        report.push_str(&format!("## {} ({} cases)\n\n| case | tests | {} |\n|---|---|{}\n", f.file_name().unwrap().to_string_lossy(), cases.len(), names.join(" | "), "---|".repeat(names.len())));
+        let cases: Vec<Case> =
+            serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
+        report.push_str(&format!(
+            "## {} ({} cases)\n\n| case | tests | {} |\n|---|---|{}\n",
+            f.file_name().unwrap().to_string_lossy(),
+            cases.len(),
+            names.join(" | "),
+            "---|".repeat(names.len())
+        ));
         let mut set_pass = vec![0; names.len()];
         for c in &cases {
             let mut cells = vec![];
@@ -212,27 +262,63 @@ async fn context_cmd(files: &[String]) {
                 }
                 totals[i].1 += r.tokens;
                 totals[i].2 += 1;
-                cells.push(format!("{} ~{}t", if r.pass { "pass" } else { "FAIL" }, r.tokens));
+                cells.push(format!(
+                    "{} ~{}t",
+                    if r.pass { "pass" } else { "FAIL" },
+                    r.tokens
+                ));
                 out_json.push(json!({"set": f.file_name().unwrap().to_string_lossy(), "case": c.id, "strategy": n, "pass": r.pass, "answer": r.answer, "est_tokens": r.tokens, "passages_read": r.passages_read, "summaries": r.summaries, "evidence": r.evidence}));
             }
-            report.push_str(&format!("| {} | {} | {} |\n", c.id, c.tests, cells.join(" | ")));
+            report.push_str(&format!(
+                "| {} | {} | {} |\n",
+                c.id,
+                c.tests,
+                cells.join(" | ")
+            ));
         }
-        report.push_str(&format!("| **passed** | | {} |\n\n", set_pass.iter().map(|p| format!("**{p}/{}**", cases.len())).collect::<Vec<_>>().join(" | ")));
+        report.push_str(&format!(
+            "| **passed** | | {} |\n\n",
+            set_pass
+                .iter()
+                .map(|p| format!("**{p}/{}**", cases.len()))
+                .collect::<Vec<_>>()
+                .join(" | ")
+        ));
     }
-    report.push_str("## Totals\n\n| strategy | passed | mean est. tokens per request |\n|---|---|---|\n");
+    report.push_str(
+        "## Totals\n\n| strategy | passed | mean est. tokens per request |\n|---|---|---|\n",
+    );
     for (i, n) in names.iter().enumerate() {
         let (p, t, k) = totals[i];
-        report.push_str(&format!("| {n} | {p}/{k} | {} |\n", if k > 0 { t / k } else { 0 }));
+        report.push_str(&format!(
+            "| {n} | {p}/{k} | {} |\n",
+            t.checked_div(k).unwrap_or(0)
+        ));
     }
     print!("{report}");
     let _ = std::fs::write(root().join("lab/results/context.md"), &report);
-    let _ = std::fs::write(root().join("lab/results/context.json"), serde_json::to_string_pretty(&out_json).unwrap());
+    let _ = std::fs::write(
+        root().join("lab/results/context.json"),
+        serde_json::to_string_pretty(&out_json).unwrap(),
+    );
     eprintln!("\nwrote lab/results/context.md and context.json");
 }
 
 // ------------------------------------------------------------------ code mode
 
-const NAMES: &[&str] = &["Priya", "Marco", "Sam", "Ola", "Jun", "example.org", "Dentist", "Gym", "flat", "drinks", "Video call"];
+const NAMES: &[&str] = &[
+    "Priya",
+    "Marco",
+    "Sam",
+    "Ola",
+    "Jun",
+    "example.org",
+    "Dentist",
+    "Gym",
+    "flat",
+    "drinks",
+    "Video call",
+];
 
 fn disclosures(reqs: &[tern_model::Request]) -> usize {
     let s = serde_json::to_string(reqs).unwrap();
@@ -252,7 +338,10 @@ async fn run_path(cal: &Path, p: Path_, question: &str, cache: &Path) -> Value {
     cfg.sources.calendar = cal.display().to_string();
     cfg.features.code_mode = p.code_mode;
     let prov = Arc::new(Scripted::new(p.outcomes));
-    let a = Builder::with_config(dir.path(), cfg).provider(prov.clone() as Arc<dyn Provider>).build().unwrap();
+    let a = Builder::with_config(dir.path(), cfg)
+        .provider(prov.clone() as Arc<dyn Provider>)
+        .build()
+        .unwrap();
     // Share one worker cache across runs so "warm" means warm.
     if p.code_mode {
         let _ = std::fs::create_dir_all(dir.path());
@@ -268,8 +357,20 @@ async fn run_path(cal: &Path, p: Path_, question: &str, cache: &Path) -> Value {
     let turns = a.store.lock().unwrap().last_turns(OWNER, 1).unwrap();
     let receipts = turns[0]["receipts"].clone();
     // Tool results as the model saw them.
-    let last = reqs.last().and_then(|r| r.messages.last()).map(|m| serde_json::to_value(m).unwrap()).unwrap_or(Value::Null);
-    let tool_desc_tokens: usize = reqs.first().map(|r| r.tools.iter().map(|t| (t.name.len() + t.description.len() + t.parameters.to_string().len()) / 4).sum()).unwrap_or(0);
+    let last = reqs
+        .last()
+        .and_then(|r| r.messages.last())
+        .map(|m| serde_json::to_value(m).unwrap())
+        .unwrap_or(Value::Null);
+    let tool_desc_tokens: usize = reqs
+        .first()
+        .map(|r| {
+            r.tools
+                .iter()
+                .map(|t| (t.name.len() + t.description.len() + t.parameters.to_string().len()) / 4)
+                .sum()
+        })
+        .unwrap_or(0);
     json!({
         "path": p.name,
         "model_rounds": r.model_calls,
@@ -293,9 +394,13 @@ fn count_nested(v: &Value) -> usize {
 
 async fn codemode_cmd() {
     let cal = root().join("fixtures/calendar-week.json");
-    let script = std::fs::read_to_string(root().join("fixtures/scripts/rehearsal-conflicts.js")).unwrap();
+    let script =
+        std::fs::read_to_string(root().join("fixtures/scripts/rehearsal-conflicts.js")).unwrap();
     // Measure the release worker; a debug build of Wasmtime is ~100x slower and is not what ships.
-    let worker = std::env::var_os("TERN_CODEMODE_WORKER").map(std::path::PathBuf::from).or_else(|| Some(root().join("target/release/tern-codemode"))).filter(|p| p.exists());
+    let worker = std::env::var_os("TERN_CODEMODE_WORKER")
+        .map(std::path::PathBuf::from)
+        .or_else(|| Some(root().join("target/release/tern-codemode")))
+        .filter(|p| p.exists());
     let Some(worker) = worker else {
         eprintln!("build the worker: cargo build --release -p tern-codemode");
         return;
@@ -306,24 +411,77 @@ async fn codemode_cmd() {
     let call = |id: &str, name: &str, a: Value| Scripted::call(id, name, a);
     let week = json!({"week_start":"2031-04-07"});
     let mut out = vec![];
-    let mut report = String::from("# Code Mode comparison\n\nModel turns are **scripted fixtures** (the same plausible action sequence a model might take). They test the host, the runner and the costs of each path. They do not show that a model would write these calls or this script. Token counts are estimates (bytes/4) of what each request carried, including tool descriptions and generated code.\n\n");
+    let mut report = String::from(
+        "# Code Mode comparison\n\nModel turns are **scripted fixtures** (the same plausible action sequence a model might take). They test the host, the runner and the costs of each path. They do not show that a model would write these calls or this script. Token counts are estimates (bytes/4) of what each request carried, including tool descriptions and generated code.\n\n",
+    );
     let paths = |script: &str| {
         vec![
-            Path_ { name: "direct", code_mode: false, outcomes: vec![call("1", "rehearsals_list", week.clone()), call("2", "calendar_list", json!({"week_start":"2031-04-07","page":1})), call("3", "calendar_list", json!({"week_start":"2031-04-07","page":2})), Scripted::text("Tuesday: 1 conflict. Thursday: 1 conflict.")] },
-            Path_ { name: "code_mode", code_mode: true, outcomes: vec![call("1", "code_run", json!({"script": script})), Scripted::text("Tuesday: 1 conflict. Thursday: 1 conflict.")] },
-            Path_ { name: "aggregate_tool", code_mode: false, outcomes: vec![call("1", "calendar_conflicts", week.clone()), Scripted::text("Tuesday: 1 conflict. Thursday: 1 conflict.")] },
+            Path_ {
+                name: "direct",
+                code_mode: false,
+                outcomes: vec![
+                    call("1", "rehearsals_list", week.clone()),
+                    call(
+                        "2",
+                        "calendar_list",
+                        json!({"week_start":"2031-04-07","page":1}),
+                    ),
+                    call(
+                        "3",
+                        "calendar_list",
+                        json!({"week_start":"2031-04-07","page":2}),
+                    ),
+                    Scripted::text("Tuesday: 1 conflict. Thursday: 1 conflict."),
+                ],
+            },
+            Path_ {
+                name: "code_mode",
+                code_mode: true,
+                outcomes: vec![
+                    call("1", "code_run", json!({"script": script})),
+                    Scripted::text("Tuesday: 1 conflict. Thursday: 1 conflict."),
+                ],
+            },
+            Path_ {
+                name: "aggregate_tool",
+                code_mode: false,
+                outcomes: vec![
+                    call("1", "calendar_conflicts", week.clone()),
+                    Scripted::text("Tuesday: 1 conflict. Thursday: 1 conflict."),
+                ],
+            },
         ]
     };
     // Cold then warm.
-    for (label, calf) in [("rehearsal week (cold worker cache)", cal.clone()), ("rehearsal week (warm)", cal.clone())] {
+    for (label, calf) in [
+        ("rehearsal week (cold worker cache)", cal.clone()),
+        ("rehearsal week (warm)", cal.clone()),
+    ] {
         report.push_str(&format!("## {label}\n\n| path | model rounds | downstream calls | est. tokens | tool-description tokens/request | names or titles disclosed to model | wall ms | result seen by model |\n|---|---|---|---|---|---|---|---|\n"));
         for p in paths(&script) {
             let name = p.name;
             let v = run_path(&calf, p, q, cache.path()).await;
             let nested = count_nested(&v["last_tool_result"]);
-            let downstream = if name == "code_mode" { nested } else { v["direct_tool_calls"].as_u64().unwrap_or(0) as usize };
-            let seen: String = v["last_tool_result"]["parts"][0]["content"].as_str().unwrap_or("").chars().take(90).collect();
-            report.push_str(&format!("| {name} | {} | {downstream} | {} | {} | {} | {} | `{}` |\n", v["model_rounds"], v["est_tokens_total"], v["est_tool_description_tokens_per_request"], v["disclosed_names_or_titles"], v["wall_ms"], seen.replace('|', "/")));
+            let downstream = if name == "code_mode" {
+                nested
+            } else {
+                v["direct_tool_calls"].as_u64().unwrap_or(0) as usize
+            };
+            let seen: String = v["last_tool_result"]["parts"][0]["content"]
+                .as_str()
+                .unwrap_or("")
+                .chars()
+                .take(90)
+                .collect();
+            report.push_str(&format!(
+                "| {name} | {} | {downstream} | {} | {} | {} | {} | `{}` |\n",
+                v["model_rounds"],
+                v["est_tokens_total"],
+                v["est_tool_description_tokens_per_request"],
+                v["disclosed_names_or_titles"],
+                v["wall_ms"],
+                seen.replace('|', "/")
+            ));
             out.push(json!({"scenario": label, "result": v}));
         }
         report.push('\n');
@@ -342,32 +500,92 @@ async fn codemode_cmd() {
     report.push_str("## 400 extra irrelevant events (6 pages)\n\n| path | model rounds | downstream calls | est. tokens | names or titles disclosed | results cut at 16 KiB | wall ms | result seen by model |\n|---|---|---|---|---|---|---|---|\n");
     let mut direct_big = vec![call("1", "rehearsals_list", week.clone())];
     for pg in 1..=6 {
-        direct_big.push(call(&format!("p{pg}"), "calendar_list", json!({"week_start":"2031-04-07","page":pg})));
+        direct_big.push(call(
+            &format!("p{pg}"),
+            "calendar_list",
+            json!({"week_start":"2031-04-07","page":pg}),
+        ));
     }
     direct_big.push(Scripted::text("Tuesday: 1 conflict. Thursday: 1 conflict."));
     for p in [
-        Path_ { name: "direct", code_mode: false, outcomes: direct_big },
-        Path_ { name: "code_mode", code_mode: true, outcomes: vec![call("1", "code_run", json!({"script": script})), Scripted::text("Tuesday: 1. Thursday: 1.")] },
-        Path_ { name: "aggregate_tool", code_mode: false, outcomes: vec![call("1", "calendar_conflicts", week.clone()), Scripted::text("Tuesday: 1. Thursday: 1.")] },
+        Path_ {
+            name: "direct",
+            code_mode: false,
+            outcomes: direct_big,
+        },
+        Path_ {
+            name: "code_mode",
+            code_mode: true,
+            outcomes: vec![
+                call("1", "code_run", json!({"script": script})),
+                Scripted::text("Tuesday: 1. Thursday: 1."),
+            ],
+        },
+        Path_ {
+            name: "aggregate_tool",
+            code_mode: false,
+            outcomes: vec![
+                call("1", "calendar_conflicts", week.clone()),
+                Scripted::text("Tuesday: 1. Thursday: 1."),
+            ],
+        },
     ] {
         let name = p.name;
         let v = run_path(&bigf, p, q, cache.path()).await;
-        let downstream = if name == "code_mode" { count_nested(&v["last_tool_result"]) } else { v["direct_tool_calls"].as_u64().unwrap_or(0) as usize };
-        let seen: String = v["last_tool_result"]["parts"][0]["content"].as_str().unwrap_or("").chars().take(90).collect();
-        report.push_str(&format!("| {name} | {} | {downstream} | {} | {} | {} | {} | `{}` |\n", v["model_rounds"], v["est_tokens_total"], v["disclosed_names_or_titles"], v["truncated_results_seen"], v["wall_ms"], seen.replace('|', "/")));
+        let downstream = if name == "code_mode" {
+            count_nested(&v["last_tool_result"])
+        } else {
+            v["direct_tool_calls"].as_u64().unwrap_or(0) as usize
+        };
+        let seen: String = v["last_tool_result"]["parts"][0]["content"]
+            .as_str()
+            .unwrap_or("")
+            .chars()
+            .take(90)
+            .collect();
+        report.push_str(&format!(
+            "| {name} | {} | {downstream} | {} | {} | {} | {} | `{}` |\n",
+            v["model_rounds"],
+            v["est_tokens_total"],
+            v["disclosed_names_or_titles"],
+            v["truncated_results_seen"],
+            v["wall_ms"],
+            seen.replace('|', "/")
+        ));
         out.push(json!({"scenario": "big", "result": v}));
     }
     // An easy task where Code Mode should lose.
     report.push_str("\n## Easy task: \"When are my rehearsals this week?\" (Code Mode should lose)\n\n| path | model rounds | downstream calls | est. tokens | wall ms |\n|---|---|---|---|---|\n");
     let easy_script = "return await rehearsals.list({week_start: '2031-04-07'});";
     for p in [
-        Path_ { name: "direct", code_mode: false, outcomes: vec![call("1", "rehearsals_list", week.clone()), Scripted::text("Tuesday and Thursday, 7 to 8 pm.")] },
-        Path_ { name: "code_mode", code_mode: true, outcomes: vec![call("1", "code_run", json!({"script": easy_script})), Scripted::text("Tuesday and Thursday, 7 to 8 pm.")] },
+        Path_ {
+            name: "direct",
+            code_mode: false,
+            outcomes: vec![
+                call("1", "rehearsals_list", week.clone()),
+                Scripted::text("Tuesday and Thursday, 7 to 8 pm."),
+            ],
+        },
+        Path_ {
+            name: "code_mode",
+            code_mode: true,
+            outcomes: vec![
+                call("1", "code_run", json!({"script": easy_script})),
+                Scripted::text("Tuesday and Thursday, 7 to 8 pm."),
+            ],
+        },
     ] {
         let name = p.name;
         let v = run_path(&cal, p, "When are my rehearsals this week?", cache.path()).await;
-        let downstream = if name == "code_mode" { count_nested(&v["last_tool_result"]) } else { v["direct_tool_calls"].as_u64().unwrap_or(0) as usize };
-        report.push_str(&format!("| {name} | {} | {downstream} | {} | {} |\n", v["model_rounds"], v["est_tokens_total"], v["wall_ms"]));
+        let downstream = if name == "code_mode" {
+            count_nested(&v["last_tool_result"])
+        } else {
+            v["direct_tool_calls"].as_u64().unwrap_or(0) as usize
+        };
+        report.push_str(&format!(
+            "| {name} | {} | {downstream} | {} | {} |\n",
+            v["model_rounds"], v["est_tokens_total"], v["wall_ms"]
+        ));
     }
     // Worker latency and memory directly.
     report.push_str("\n## Worker runs (this script, real worker process)\n\n| run | wall ms (host) | engine start ms | guest ms | guest memory bytes | worker peak RSS KB |\n|---|---|---|---|---|---|\n");
@@ -376,9 +594,19 @@ async fn codemode_cmd() {
     let fresh = tempfile::tempdir().unwrap();
     let mut warm_walls = vec![];
     for i in 0..12 {
-        let cache_dir = if i == 0 { fresh.path().to_path_buf() } else { fresh.path().to_path_buf() };
-        let runner = tern::codemode::CodeRun::standalone(tb.clone(), vec!["calendar_list".into(), "rehearsals_list".into()], Some(worker.clone()), cache_dir, Default::default());
-        let ctx = tern_turn::tools::ToolCtx { principal: OWNER.into(), ..Default::default() };
+        // Run 0 finds the cache empty (cold); later runs reuse what it compiled (warm).
+        let cache_dir = fresh.path().to_path_buf();
+        let runner = tern::codemode::CodeRun::standalone(
+            tb.clone(),
+            vec!["calendar_list".into(), "rehearsals_list".into()],
+            Some(worker.clone()),
+            cache_dir,
+            Default::default(),
+        );
+        let ctx = tern_turn::tools::ToolCtx {
+            principal: OWNER.into(),
+            ..Default::default()
+        };
         let t = Instant::now();
         let r = runner.run(&ctx, &script).await;
         let wall = t.elapsed().as_secs_f64() * 1000.0;
@@ -387,16 +615,34 @@ async fn codemode_cmd() {
             warm_walls.push(wall);
         }
         if i < 2 || i == 11 {
-            report.push_str(&format!("| {} | {:.1} | {:.1} | {:.2} | {} | {} |\n", if i == 0 { "cold (empty cache)".to_string() } else { format!("warm #{i}") }, wall, st["engine_start_ms"].as_f64().unwrap_or(0.0), st["guest_ms"].as_f64().unwrap_or(0.0), st["memory_bytes"], st["peak_rss_kb"]));
+            report.push_str(&format!(
+                "| {} | {:.1} | {:.1} | {:.2} | {} | {} |\n",
+                if i == 0 {
+                    "cold (empty cache)".to_string()
+                } else {
+                    format!("warm #{i}")
+                },
+                wall,
+                st["engine_start_ms"].as_f64().unwrap_or(0.0),
+                st["guest_ms"].as_f64().unwrap_or(0.0),
+                st["memory_bytes"],
+                st["peak_rss_kb"]
+            ));
         }
     }
     warm_walls.sort_by(|a, b| a.partial_cmp(b).unwrap());
     report.push_str(&format!("\nWarm runs (n={}): median {:.1} ms, max {:.1} ms (process spawn + engine load from cache + script + 3 host calls).\n", warm_walls.len(), warm_walls[warm_walls.len() / 2], warm_walls.last().unwrap()));
     let wsize = std::fs::metadata(&worker).map(|m| m.len()).unwrap_or(0);
-    report.push_str(&format!("Worker binary: {:.1} MB (separate from `tern`).\n", wsize as f64 / 1e6));
+    report.push_str(&format!(
+        "Worker binary: {:.1} MB (separate from `tern`).\n",
+        wsize as f64 / 1e6
+    ));
     print!("{report}");
     let _ = std::fs::write(root().join("lab/results/codemode.md"), &report);
-    let _ = std::fs::write(root().join("lab/results/codemode.json"), serde_json::to_string_pretty(&out).unwrap());
+    let _ = std::fs::write(
+        root().join("lab/results/codemode.json"),
+        serde_json::to_string_pretty(&out).unwrap(),
+    );
     eprintln!("\nwrote lab/results/codemode.md");
 }
 
@@ -407,7 +653,11 @@ fn fixed_request_bytes(a: &tern::Assistant) -> (usize, usize, usize) {
     let s = a.session(OWNER, false).unwrap();
     let plan = a.preview(&s, "hi").unwrap();
     let specs = a.offered_specs(&s);
-    (plan.system.len(), serde_json::to_string(&specs).unwrap().len(), specs.len())
+    (
+        plan.system.len(),
+        serde_json::to_string(&specs).unwrap().len(),
+        specs.len(),
+    )
 }
 
 fn median(v: &mut [f64]) -> f64 {
@@ -416,55 +666,103 @@ fn median(v: &mut [f64]) -> f64 {
 }
 
 async fn bench_cmd() {
-    let mut report = String::from("# Costs of optional parts, startup and harness overhead\n\nMeasured by `tern-lab bench` (debug or release, as noted at the bottom). Token figures are estimates (bytes/4).\n\n## What each optional part adds to every request\n\n| configuration | system bytes | tool-description bytes | tools offered | est. tokens per request before the conversation |\n|---|---|---|---|---|\n");
+    let mut report = String::from(
+        "# Costs of optional parts, startup and harness overhead\n\nMeasured by `tern-lab bench` (debug or release, as noted at the bottom). Token figures are estimates (bytes/4).\n\n## What each optional part adds to every request\n\n| configuration | system bytes | tool-description bytes | tools offered | est. tokens per request before the conversation |\n|---|---|---|---|---|\n",
+    );
     let mut out = vec![];
     let cal = root().join("fixtures/calendar-week.json");
     type Tweak = Box<dyn Fn(&mut Config, &Path)>;
     let configs: Vec<(&str, Tweak)> = vec![
-        ("minimal: reminders off, nothing optional", Box::new(|c, _| c.features.reminders = false)),
+        (
+            "minimal: reminders off, nothing optional",
+            Box::new(|c, _| c.features.reminders = false),
+        ),
         ("default", Box::new(|_, _| {})),
-        ("default + 100 installed, unselected skills", Box::new(|_, h| make_skills(h, 100))),
-        ("default + 1 selected skill", Box::new(|c, h| {
-            make_skills(h, 1);
-            c.features.skills = vec!["skill-000".into()];
-        })),
-        ("default + messaging others", Box::new(|c, _| c.features.messaging = true)),
-        ("default + calendar source", Box::new(move |c, _| c.sources.calendar = cal_path())),
-        ("default + calendar + Code Mode", Box::new(move |c, _| {
-            c.sources.calendar = cal_path();
-            c.features.code_mode = true;
-        })),
+        (
+            "default + 100 installed, unselected skills",
+            Box::new(|_, h| make_skills(h, 100)),
+        ),
+        (
+            "default + 1 selected skill",
+            Box::new(|c, h| {
+                make_skills(h, 1);
+                c.features.skills = vec!["skill-000".into()];
+            }),
+        ),
+        (
+            "default + messaging others",
+            Box::new(|c, _| c.features.messaging = true),
+        ),
+        (
+            "default + calendar source",
+            Box::new(move |c, _| c.sources.calendar = cal_path()),
+        ),
+        (
+            "default + calendar + Code Mode",
+            Box::new(move |c, _| {
+                c.sources.calendar = cal_path();
+                c.features.code_mode = true;
+            }),
+        ),
     ];
     let _ = cal;
     for (label, f) in &configs {
         let dir = tempfile::tempdir().unwrap();
         let mut cfg = Config::default();
         f(&mut cfg, dir.path());
-        let a = Builder::with_config(dir.path(), cfg).provider(Arc::new(Reader::default()) as Arc<dyn Provider>).build().unwrap();
+        let a = Builder::with_config(dir.path(), cfg)
+            .provider(Arc::new(Reader::default()) as Arc<dyn Provider>)
+            .build()
+            .unwrap();
         let (sys, tools, n) = fixed_request_bytes(&a);
-        report.push_str(&format!("| {label} | {sys} | {tools} | {n} | {} |\n", (sys + tools) / 4));
+        report.push_str(&format!(
+            "| {label} | {sys} | {tools} | {n} | {} |\n",
+            (sys + tools) / 4
+        ));
         out.push(json!({"config": label, "system_bytes": sys, "tool_bytes": tools, "tools": n}));
     }
 
     // Startup: building the assistant (open database, read config, build tools).
     report.push_str("\n## Startup (library build of the assistant, n=21)\n\n| state | median ms | max ms |\n|---|---|---|\n");
-    for (label, notes) in [("fresh home", 0usize), ("home with 2,000 notes and 2,000 messages", 2000)] {
+    for (label, notes) in [
+        ("fresh home", 0usize),
+        ("home with 2,000 notes and 2,000 messages", 2000),
+    ] {
         let dir = tempfile::tempdir().unwrap();
         {
-            let a = Builder::with_config(dir.path(), Config::default()).provider(Arc::new(Reader::default()) as Arc<dyn Provider>).build().unwrap();
+            let a = Builder::with_config(dir.path(), Config::default())
+                .provider(Arc::new(Reader::default()) as Arc<dyn Provider>)
+                .build()
+                .unwrap();
             let st = a.store.lock().unwrap();
             st.conn.execute_batch("BEGIN").unwrap();
             let conv = st.new_conversation(OWNER, 0).unwrap();
             for i in 0..notes {
-                st.add_note(OWNER, &format!("note {i} about topic {}", i % 37), "bench", "2031-04-01", 0).unwrap();
-                st.append(conv, &Message::user(format!("message {i}")), "2031-04-01", 0).unwrap();
+                st.add_note(
+                    OWNER,
+                    &format!("note {i} about topic {}", i % 37),
+                    "bench",
+                    "2031-04-01",
+                    0,
+                )
+                .unwrap();
+                st.append(
+                    conv,
+                    &Message::user(format!("message {i}")),
+                    "2031-04-01",
+                    0,
+                )
+                .unwrap();
             }
             st.conn.execute_batch("COMMIT").unwrap();
         }
         let mut ms = vec![];
         for _ in 0..21 {
             let t = Instant::now();
-            let a = Builder::with_config(dir.path(), Config::default()).provider(Arc::new(Reader::default()) as Arc<dyn Provider>).build().unwrap();
+            let a = Builder::with_config(dir.path(), Config::default())
+                .provider(Arc::new(Reader::default()) as Arc<dyn Provider>)
+                .build()
+                .unwrap();
             let _ = a.session(OWNER, false).unwrap();
             ms.push(t.elapsed().as_secs_f64() * 1000.0);
         }
@@ -478,33 +776,69 @@ async fn bench_cmd() {
     report.push_str("\n## Harness work per turn with an instant scripted model (n=300 turns, one conversation)\n\n| measure | median | p95 | max |\n|---|---|---|---|\n");
     let dir = tempfile::tempdir().unwrap();
     let n = 300;
-    let prov = Arc::new(Scripted::new((0..n).map(|i| Scripted::text(&format!("reply {i}"))).collect::<Vec<_>>()));
-    let a = Builder::with_config(dir.path(), Config::default()).provider(prov as Arc<dyn Provider>).build().unwrap();
+    let prov = Arc::new(Scripted::new(
+        (0..n)
+            .map(|i| Scripted::text(&format!("reply {i}")))
+            .collect::<Vec<_>>(),
+    ));
+    let a = Builder::with_config(dir.path(), Config::default())
+        .provider(prov as Arc<dyn Provider>)
+        .build()
+        .unwrap();
     let mut s = a.session(OWNER, false).unwrap();
     let (mut pre, mut total) = (vec![], vec![]);
     for i in 0..n {
         let mut ui = Collect::default();
         let t = Instant::now();
-        let r = a.turn(&mut s, &format!("question number {i} about rehearsals"), &mut ui, Cancel::new()).await;
+        let r = a
+            .turn(
+                &mut s,
+                &format!("question number {i} about rehearsals"),
+                &mut ui,
+                Cancel::new(),
+            )
+            .await;
         total.push(t.elapsed().as_secs_f64() * 1e6);
         pre.push(r.harness_us as f64);
     }
-    for (label, v) in [("before the model request (context + plan audit), µs", &mut pre), ("whole turn incl. durable writes (fsync), µs", &mut total)] {
+    for (label, v) in [
+        (
+            "before the model request (context + plan audit), µs",
+            &mut pre,
+        ),
+        ("whole turn incl. durable writes (fsync), µs", &mut total),
+    ] {
         let max = v.iter().cloned().fold(0.0, f64::max);
         v.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let p95 = v[v.len() * 95 / 100];
-        report.push_str(&format!("| {label} | {:.0} | {p95:.0} | {max:.0} |\n", v[v.len() / 2]));
+        report.push_str(&format!(
+            "| {label} | {:.0} | {p95:.0} | {max:.0} |\n",
+            v[v.len() / 2]
+        ));
         out.push(json!({"turn_measure": label, "median": v[v.len() / 2], "p95": p95, "max": max}));
     }
-    report.push_str(&format!("\nBuild profile: {}.\n", if cfg!(debug_assertions) { "debug (expect release to be faster)" } else { "release" }));
+    report.push_str(&format!(
+        "\nBuild profile: {}.\n",
+        if cfg!(debug_assertions) {
+            "debug (expect release to be faster)"
+        } else {
+            "release"
+        }
+    ));
     print!("{report}");
     let _ = std::fs::write(root().join("lab/results/bench.md"), &report);
-    let _ = std::fs::write(root().join("lab/results/bench.json"), serde_json::to_string_pretty(&out).unwrap());
+    let _ = std::fs::write(
+        root().join("lab/results/bench.json"),
+        serde_json::to_string_pretty(&out).unwrap(),
+    );
     eprintln!("wrote lab/results/bench.md");
 }
 
 fn cal_path() -> String {
-    root().join("fixtures/calendar-week.json").display().to_string()
+    root()
+        .join("fixtures/calendar-week.json")
+        .display()
+        .to_string()
 }
 
 fn make_skills(home: &Path, n: usize) {

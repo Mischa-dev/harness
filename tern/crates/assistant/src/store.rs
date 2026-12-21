@@ -12,6 +12,9 @@ pub struct Store {
     pub conn: Connection,
 }
 
+/// One edit of a note: (old text, new text, time, kind of change).
+pub type NoteChange = (Option<String>, Option<String>, i64, String);
+
 pub type Res<T> = Result<T, String>;
 
 fn e(x: rusqlite::Error) -> String {
@@ -114,7 +117,8 @@ impl Store {
             std::fs::create_dir_all(d).map_err(|x| x.to_string())?;
         }
         let conn = Connection::open(path).map_err(e)?;
-        conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(e)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(e)?;
         conn.execute_batch(SCHEMA).map_err(e)?;
         #[cfg(unix)]
         {
@@ -132,7 +136,13 @@ impl Store {
 
     // ---- settings
     pub fn setting(&self, key: &str) -> Option<String> {
-        self.conn.query_row("SELECT value FROM settings WHERE key=?", [key], |r| r.get(0)).optional().ok().flatten()
+        self.conn
+            .query_row("SELECT value FROM settings WHERE key=?", [key], |r| {
+                r.get(0)
+            })
+            .optional()
+            .ok()
+            .flatten()
     }
     pub fn set_setting(&self, key: &str, value: &str) -> Res<()> {
         self.conn
@@ -143,7 +153,12 @@ impl Store {
 
     // ---- conversations
     pub fn new_conversation(&self, identity: &str, now: i64) -> Res<i64> {
-        self.conn.execute("INSERT INTO conversations(identity,created,updated) VALUES(?,?,?)", params![identity, now, now]).map_err(e)?;
+        self.conn
+            .execute(
+                "INSERT INTO conversations(identity,created,updated) VALUES(?,?,?)",
+                params![identity, now, now],
+            )
+            .map_err(e)?;
         Ok(self.conn.last_insert_rowid())
     }
     pub fn latest_conversation(&self, identity: &str) -> Option<i64> {
@@ -154,7 +169,13 @@ impl Store {
             .flatten()
     }
     pub fn conversation_owner(&self, id: i64) -> Option<String> {
-        self.conn.query_row("SELECT identity FROM conversations WHERE id=?", [id], |r| r.get(0)).optional().ok().flatten()
+        self.conn
+            .query_row("SELECT identity FROM conversations WHERE id=?", [id], |r| {
+                r.get(0)
+            })
+            .optional()
+            .ok()
+            .flatten()
     }
     pub fn conversations(&self, identity: &str) -> Res<Vec<(i64, String, i64, i64)>> {
         let mut st = self
@@ -164,7 +185,11 @@ impl Store {
                  (SELECT COUNT(*) FROM messages m WHERE m.conversation=c.id) FROM conversations c WHERE identity=? ORDER BY updated DESC LIMIT 50",
             )
             .map_err(e)?;
-        let rows = st.query_map([identity], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(e)?;
+        let rows = st
+            .query_map([identity], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
+            .map_err(e)?;
         rows.collect::<Result<_, _>>().map_err(e)
     }
 
@@ -182,15 +207,30 @@ impl Store {
             )
             .map_err(e)?;
         let id = self.conn.last_insert_rowid();
-        self.conn.execute("UPDATE conversations SET updated=? WHERE id=?", params![now, conv]).map_err(e)?;
+        self.conn
+            .execute(
+                "UPDATE conversations SET updated=? WHERE id=?",
+                params![now, conv],
+            )
+            .map_err(e)?;
         Ok(id)
     }
     fn row_msg(r: &rusqlite::Row) -> rusqlite::Result<StoredMessage> {
         let role: String = r.get(1)?;
-        let role = if role == "user" { Role::User } else { Role::Assistant };
+        let role = if role == "user" {
+            Role::User
+        } else {
+            Role::Assistant
+        };
         let parts: String = r.get(2)?;
         let parts = serde_json::from_str(&parts).unwrap_or_default();
-        Ok(StoredMessage { id: r.get(0)?, role, message: Message { role, parts }, local_date: r.get(3)?, created: r.get(4)? })
+        Ok(StoredMessage {
+            id: r.get(0)?,
+            role,
+            message: Message { role, parts },
+            local_date: r.get(3)?,
+            created: r.get(4)?,
+        })
     }
     /// Messages in a conversation, oldest first: the `limit` messages preceding the `skip` newest.
     pub fn messages(&self, conv: i64, skip: usize, limit: usize) -> Res<Vec<StoredMessage>> {
@@ -198,18 +238,35 @@ impl Store {
             .conn
             .prepare("SELECT id,role,parts,local_date,created FROM messages WHERE conversation=? ORDER BY id DESC LIMIT ? OFFSET ?")
             .map_err(e)?;
-        let mut v: Vec<StoredMessage> = st.query_map(params![conv, limit as i64, skip as i64], Self::row_msg).map_err(e)?.collect::<Result<_, _>>().map_err(e)?;
+        let mut v: Vec<StoredMessage> = st
+            .query_map(params![conv, limit as i64, skip as i64], Self::row_msg)
+            .map_err(e)?
+            .collect::<Result<_, _>>()
+            .map_err(e)?;
         v.reverse();
         Ok(v)
     }
     pub fn message_count(&self, conv: i64) -> usize {
-        self.conn.query_row("SELECT COUNT(*) FROM messages WHERE conversation=?", [conv], |r| r.get::<_, i64>(0)).unwrap_or(0) as usize
+        self.conn
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE conversation=?",
+                [conv],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap_or(0) as usize
     }
-    pub fn search_messages(&self, conv: i64, terms: &[String], limit: usize) -> Res<Vec<StoredMessage>> {
+    pub fn search_messages(
+        &self,
+        conv: i64,
+        terms: &[String],
+        limit: usize,
+    ) -> Res<Vec<StoredMessage>> {
         if terms.is_empty() {
             return Ok(vec![]);
         }
-        let mut sql = String::from("SELECT id,role,parts,local_date,created FROM messages WHERE conversation=?1 AND (");
+        let mut sql = String::from(
+            "SELECT id,role,parts,local_date,created FROM messages WHERE conversation=?1 AND (",
+        );
         for i in 0..terms.len() {
             if i > 0 {
                 sql.push_str(" OR ");
@@ -220,14 +277,26 @@ impl Store {
         let mut st = self.conn.prepare(&sql).map_err(e)?;
         let mut p: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(conv)];
         for t in terms {
-            p.push(Box::new(format!("%{}%", t.to_lowercase().replace('%', "").replace('_', ""))));
+            p.push(Box::new(format!(
+                "%{}%",
+                t.to_lowercase().replace(['%', '_'], "")
+            )));
         }
-        let rows = st.query_map(rusqlite::params_from_iter(p.iter()), Self::row_msg).map_err(e)?;
+        let rows = st
+            .query_map(rusqlite::params_from_iter(p.iter()), Self::row_msg)
+            .map_err(e)?;
         rows.collect::<Result<_, _>>().map_err(e)
     }
 
     // ---- notes
-    pub fn add_note(&self, identity: &str, text: &str, source: &str, local_date: &str, now: i64) -> Res<i64> {
+    pub fn add_note(
+        &self,
+        identity: &str,
+        text: &str,
+        source: &str,
+        local_date: &str,
+        now: i64,
+    ) -> Res<i64> {
         self.conn
             .execute(
                 "INSERT INTO notes(identity,text,source,local_date,created,updated) VALUES(?,?,?,?,?,?)",
@@ -235,7 +304,12 @@ impl Store {
             )
             .map_err(e)?;
         let id = self.conn.last_insert_rowid();
-        self.conn.execute("INSERT INTO note_history VALUES(?,NULL,?,?,'created')", params![id, text, now]).map_err(e)?;
+        self.conn
+            .execute(
+                "INSERT INTO note_history VALUES(?,NULL,?,?,'created')",
+                params![id, text, now],
+            )
+            .map_err(e)?;
         Ok(id)
     }
     fn row_note(r: &rusqlite::Row) -> rusqlite::Result<Note> {
@@ -267,12 +341,24 @@ impl Store {
             .map_err(e)
     }
     pub fn edit_note(&self, identity: &str, id: i64, text: &str, now: i64) -> Res<()> {
-        let old = self.note(identity, id)?.ok_or_else(|| format!("no note {id}"))?;
+        let old = self
+            .note(identity, id)?
+            .ok_or_else(|| format!("no note {id}"))?;
         if old.status != "current" {
             return Err(format!("note {id} was forgotten; add a new note instead"));
         }
-        self.conn.execute("UPDATE notes SET text=?, updated=? WHERE id=? AND identity=?", params![text, now, id, identity]).map_err(e)?;
-        self.conn.execute("INSERT INTO note_history VALUES(?,?,?,?,'edited')", params![id, old.text, text, now]).map_err(e)?;
+        self.conn
+            .execute(
+                "UPDATE notes SET text=?, updated=? WHERE id=? AND identity=?",
+                params![text, now, id, identity],
+            )
+            .map_err(e)?;
+        self.conn
+            .execute(
+                "INSERT INTO note_history VALUES(?,?,?,?,'edited')",
+                params![id, old.text, text, now],
+            )
+            .map_err(e)?;
         Ok(())
     }
     /// Forget: the note leaves recall, and its text is erased from this database
@@ -285,19 +371,49 @@ impl Store {
         if n == 0 {
             return Err(format!("no current note {id}"));
         }
-        self.conn.execute("UPDATE note_history SET old_text=NULL, new_text=NULL WHERE note=?", [id]).map_err(e)?;
-        self.conn.execute("INSERT INTO note_history VALUES(?,NULL,NULL,?,'forgotten')", params![id, now]).map_err(e)?;
+        self.conn
+            .execute(
+                "UPDATE note_history SET old_text=NULL, new_text=NULL WHERE note=?",
+                [id],
+            )
+            .map_err(e)?;
+        self.conn
+            .execute(
+                "INSERT INTO note_history VALUES(?,NULL,NULL,?,'forgotten')",
+                params![id, now],
+            )
+            .map_err(e)?;
         Ok(())
     }
-    pub fn note_history(&self, id: i64) -> Res<Vec<(Option<String>, Option<String>, i64, String)>> {
-        let mut st = self.conn.prepare("SELECT old_text,new_text,at,change FROM note_history WHERE note=? ORDER BY rowid").map_err(e)?;
-        let rows = st.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(e)?;
+    pub fn note_history(&self, id: i64) -> Res<Vec<NoteChange>> {
+        let mut st = self
+            .conn
+            .prepare(
+                "SELECT old_text,new_text,at,change FROM note_history WHERE note=? ORDER BY rowid",
+            )
+            .map_err(e)?;
+        let rows = st
+            .query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .map_err(e)?;
         rows.collect::<Result<_, _>>().map_err(e)
     }
 
     // ---- turn traces
     #[allow(clippy::too_many_arguments)]
-    pub fn record_turn(&self, conv: Option<i64>, identity: &str, now: i64, strategy: &str, driver: &str, dest: &Value, plan: &Value, request: &Value, status: &str, stats: [i64; 7], receipts: &Value) -> Res<i64> {
+    pub fn record_turn(
+        &self,
+        conv: Option<i64>,
+        identity: &str,
+        now: i64,
+        strategy: &str,
+        driver: &str,
+        dest: &Value,
+        plan: &Value,
+        request: &Value,
+        status: &str,
+        stats: [i64; 7],
+        receipts: &Value,
+    ) -> Res<i64> {
         self.conn
             .execute(
                 "INSERT INTO turns(conversation,identity,at,strategy,driver,destination,plan,request,status,model_calls,tool_calls,input_tokens,output_tokens,harness_us,first_request_us,total_ms,receipts)
@@ -330,7 +446,16 @@ impl Store {
 
     // ---- reminders and deliveries
     #[allow(clippy::too_many_arguments)]
-    pub fn add_reminder(&self, identity: &str, text: &str, due_at: i64, tz: &str, channel: &str, target: &str, now: i64) -> Res<i64> {
+    pub fn add_reminder(
+        &self,
+        identity: &str,
+        text: &str,
+        due_at: i64,
+        tz: &str,
+        channel: &str,
+        target: &str,
+        now: i64,
+    ) -> Res<i64> {
         self.conn
             .execute(
                 "INSERT INTO reminders(identity,text,due_at,tz,channel,target,status,created) VALUES(?,?,?,?,?,?,'scheduled',?)",
@@ -354,11 +479,19 @@ impl Store {
     }
     pub fn reminders(&self, identity: Option<&str>) -> Res<Vec<Reminder>> {
         let (sql, p): (&str, Vec<String>) = match identity {
-            Some(i) => ("SELECT id,identity,text,due_at,tz,channel,target,status,detail FROM reminders WHERE identity=? ORDER BY due_at", vec![i.into()]),
-            None => ("SELECT id,identity,text,due_at,tz,channel,target,status,detail FROM reminders ORDER BY due_at", vec![]),
+            Some(i) => (
+                "SELECT id,identity,text,due_at,tz,channel,target,status,detail FROM reminders WHERE identity=? ORDER BY due_at",
+                vec![i.into()],
+            ),
+            None => (
+                "SELECT id,identity,text,due_at,tz,channel,target,status,detail FROM reminders ORDER BY due_at",
+                vec![],
+            ),
         };
         let mut st = self.conn.prepare(sql).map_err(e)?;
-        let rows = st.query_map(rusqlite::params_from_iter(p.iter()), Self::row_rem).map_err(e)?;
+        let rows = st
+            .query_map(rusqlite::params_from_iter(p.iter()), Self::row_rem)
+            .map_err(e)?;
         rows.collect::<Result<_, _>>().map_err(e)
     }
     pub fn reminder(&self, id: i64) -> Res<Option<Reminder>> {
@@ -367,24 +500,60 @@ impl Store {
             .optional()
             .map_err(e)
     }
-    pub fn set_reminder_status(&self, identity: &str, id: i64, from: &[&str], to: &str, detail: &str) -> Res<bool> {
-        let r = self.reminder(id)?.filter(|r| r.identity == identity).ok_or_else(|| format!("no reminder {id}"))?;
+    pub fn set_reminder_status(
+        &self,
+        identity: &str,
+        id: i64,
+        from: &[&str],
+        to: &str,
+        detail: &str,
+    ) -> Res<bool> {
+        let r = self
+            .reminder(id)?
+            .filter(|r| r.identity == identity)
+            .ok_or_else(|| format!("no reminder {id}"))?;
         if !from.contains(&r.status.as_str()) {
             return Ok(false);
         }
-        self.conn.execute("UPDATE reminders SET status=?, detail=? WHERE id=?", params![to, detail, id]).map_err(e)?;
+        self.conn
+            .execute(
+                "UPDATE reminders SET status=?, detail=? WHERE id=?",
+                params![to, detail, id],
+            )
+            .map_err(e)?;
         Ok(true)
     }
-    pub fn update_reminder(&self, identity: &str, id: i64, text: Option<&str>, due_at: Option<i64>, channel: Option<(&str, &str)>) -> Res<()> {
-        let r = self.reminder(id)?.filter(|r| r.identity == identity).ok_or_else(|| format!("no reminder {id}"))?;
+    pub fn update_reminder(
+        &self,
+        identity: &str,
+        id: i64,
+        text: Option<&str>,
+        due_at: Option<i64>,
+        channel: Option<(&str, &str)>,
+    ) -> Res<()> {
+        let r = self
+            .reminder(id)?
+            .filter(|r| r.identity == identity)
+            .ok_or_else(|| format!("no reminder {id}"))?;
         if r.status != "scheduled" && r.status != "paused" {
-            return Err(format!("reminder {id} is {} and can no longer be changed", r.status));
+            return Err(format!(
+                "reminder {id} is {} and can no longer be changed",
+                r.status
+            ));
         }
-        let (ch, tg) = channel.map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or((r.channel, r.target));
+        let (ch, tg) = channel
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .unwrap_or((r.channel, r.target));
         self.conn
             .execute(
                 "UPDATE reminders SET text=?, due_at=?, channel=?, target=? WHERE id=?",
-                params![text.unwrap_or(&r.text), due_at.unwrap_or(r.due_at), ch, tg, id],
+                params![
+                    text.unwrap_or(&r.text),
+                    due_at.unwrap_or(r.due_at),
+                    ch,
+                    tg,
+                    id
+                ],
             )
             .map_err(e)?;
         Ok(())
@@ -413,7 +582,11 @@ impl Store {
         if n == 0 {
             return Ok(None);
         }
-        tx.execute("UPDATE reminders SET status='sending' WHERE id=? AND status='scheduled'", [r.id]).map_err(e)?;
+        tx.execute(
+            "UPDATE reminders SET status='sending' WHERE id=? AND status='scheduled'",
+            [r.id],
+        )
+        .map_err(e)?;
         tx.commit().map_err(e)?;
         self.delivery_for(r.id)
     }
@@ -425,8 +598,16 @@ impl Store {
     /// Undo a reservation whose destination was never contacted.
     pub fn release_reservation(&self, reminder: i64) -> Res<()> {
         let tx = self.conn.unchecked_transaction().map_err(e)?;
-        tx.execute("DELETE FROM deliveries WHERE reminder=? AND state='reserved'", [reminder]).map_err(e)?;
-        tx.execute("UPDATE reminders SET status='scheduled' WHERE id=? AND status='sending'", [reminder]).map_err(e)?;
+        tx.execute(
+            "DELETE FROM deliveries WHERE reminder=? AND state='reserved'",
+            [reminder],
+        )
+        .map_err(e)?;
+        tx.execute(
+            "UPDATE reminders SET status='scheduled' WHERE id=? AND status='sending'",
+            [reminder],
+        )
+        .map_err(e)?;
         tx.commit().map_err(e)
     }
     pub fn delivery_for(&self, reminder: i64) -> Res<Option<Delivery>> {
@@ -437,41 +618,92 @@ impl Store {
             .optional()
             .map_err(e)
     }
-    pub fn finish_delivery(&self, reminder: i64, state: &str, rem_status: &str, detail: &str, now: i64) -> Res<()> {
+    pub fn finish_delivery(
+        &self,
+        reminder: i64,
+        state: &str,
+        rem_status: &str,
+        detail: &str,
+        now: i64,
+    ) -> Res<()> {
         let tx = self.conn.unchecked_transaction().map_err(e)?;
-        tx.execute("UPDATE deliveries SET state=?, detail=?, updated=? WHERE reminder=?", params![state, detail, now, reminder]).map_err(e)?;
-        tx.execute("UPDATE reminders SET status=?, detail=? WHERE id=?", params![rem_status, detail, reminder]).map_err(e)?;
+        tx.execute(
+            "UPDATE deliveries SET state=?, detail=?, updated=? WHERE reminder=?",
+            params![state, detail, now, reminder],
+        )
+        .map_err(e)?;
+        tx.execute(
+            "UPDATE reminders SET status=?, detail=? WHERE id=?",
+            params![rem_status, detail, reminder],
+        )
+        .map_err(e)?;
         tx.commit().map_err(e)
     }
     /// Deliveries that were in flight when the process last stopped.
     pub fn in_flight(&self) -> Res<Vec<Delivery>> {
         let mut st = self.conn.prepare("SELECT id,reminder,channel,target,idem_key,state,detail FROM deliveries WHERE state IN ('reserved','dispatching')").map_err(e)?;
         let rows = st
-            .query_map([], |r| Ok(Delivery { id: r.get(0)?, reminder: r.get(1)?, channel: r.get(2)?, target: r.get(3)?, idem_key: r.get(4)?, state: r.get(5)?, detail: r.get(6)? }))
+            .query_map([], |r| {
+                Ok(Delivery {
+                    id: r.get(0)?,
+                    reminder: r.get(1)?,
+                    channel: r.get(2)?,
+                    target: r.get(3)?,
+                    idem_key: r.get(4)?,
+                    state: r.get(5)?,
+                    detail: r.get(6)?,
+                })
+            })
             .map_err(e)?;
         rows.collect::<Result<_, _>>().map_err(e)
     }
     /// The owner resolves an unresolved delivery: either mark it delivered or
     /// explicitly allow one more attempt.
-    pub fn resolve_unresolved(&self, identity: &str, reminder: i64, resend: bool, now: i64) -> Res<()> {
-        let r = self.reminder(reminder)?.filter(|r| r.identity == identity).ok_or("no such reminder")?;
+    pub fn resolve_unresolved(
+        &self,
+        identity: &str,
+        reminder: i64,
+        resend: bool,
+        now: i64,
+    ) -> Res<()> {
+        let r = self
+            .reminder(reminder)?
+            .filter(|r| r.identity == identity)
+            .ok_or("no such reminder")?;
         if r.status != "unresolved" {
-            return Err(format!("reminder {reminder} is {}, not unresolved", r.status));
+            return Err(format!(
+                "reminder {reminder} is {}, not unresolved",
+                r.status
+            ));
         }
         let tx = self.conn.unchecked_transaction().map_err(e)?;
         if resend {
-            tx.execute("DELETE FROM deliveries WHERE reminder=?", [reminder]).map_err(e)?;
+            tx.execute("DELETE FROM deliveries WHERE reminder=?", [reminder])
+                .map_err(e)?;
             tx.execute("UPDATE reminders SET status='scheduled', due_at=?, detail='resend chosen by owner' WHERE id=?", params![now, reminder]).map_err(e)?;
         } else {
             tx.execute("UPDATE deliveries SET state='delivered', detail='confirmed by owner', updated=? WHERE reminder=?", params![now, reminder]).map_err(e)?;
-            tx.execute("UPDATE reminders SET status='delivered', detail='confirmed by owner' WHERE id=?", [reminder]).map_err(e)?;
+            tx.execute(
+                "UPDATE reminders SET status='delivered', detail='confirmed by owner' WHERE id=?",
+                [reminder],
+            )
+            .map_err(e)?;
         }
         tx.commit().map_err(e)
     }
 
     // ---- one-use grants
     #[allow(clippy::too_many_arguments)]
-    pub fn create_grant(&self, identity: &str, action: &str, recipient: &str, payload: &str, expires_at: i64, run: &str, now: i64) -> Res<i64> {
+    pub fn create_grant(
+        &self,
+        identity: &str,
+        action: &str,
+        recipient: &str,
+        payload: &str,
+        expires_at: i64,
+        run: &str,
+        now: i64,
+    ) -> Res<i64> {
         self.conn
             .execute(
                 "INSERT INTO grants(identity,action,recipient,payload,expires_at,status,run,created) VALUES(?,?,?,?,?,'open',?,?)",
@@ -485,24 +717,49 @@ impl Store {
     /// write the result, all under an IMMEDIATE transaction so contenders in
     /// any process are serialized by SQLite's write lock.
     pub fn contend_grant(&mut self, grant: i64, c: GrantContender<'_>, now: i64) -> Res<Decision> {
-        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(e)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(e)?;
         let row: Option<(String, String, String, String, i64)> = tx
-            .query_row("SELECT status,action,recipient,payload,expires_at FROM grants WHERE id=?", [grant], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+            .query_row(
+                "SELECT status,action,recipient,payload,expires_at FROM grants WHERE id=?",
+                [grant],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
             .optional()
             .map_err(e)?;
-        let Some((status, action, recipient, payload, expires_at)) = row else { return Err(format!("no grant {grant}")) };
+        let Some((status, action, recipient, payload, expires_at)) = row else {
+            return Err(format!("no grant {grant}"));
+        };
         let status = match status.as_str() {
             "open" => GrantStatus::Open,
             "consumed" => GrantStatus::Consumed,
             "stopped" => GrantStatus::Stopped,
             _ => GrantStatus::Revoked,
         };
-        let g = Grant { status, binding: Binding { action: approval::h(&action), recipient: approval::h(&recipient), payload: approval::h(&payload) }, expires_at };
+        let g = Grant {
+            status,
+            binding: Binding {
+                action: approval::h(&action),
+                recipient: approval::h(&recipient),
+                payload: approval::h(&payload),
+            },
+            expires_at,
+        };
         let contender = match c {
-            GrantContender::Accept { action: a, recipient: r, payload: p } => {
+            GrantContender::Accept {
+                action: a,
+                recipient: r,
+                payload: p,
+            } => {
                 // Compare full values too, so a hash collision cannot widen a grant.
                 let exact = a == action && r == recipient && p == payload;
-                let mut b = Binding { action: approval::h(a), recipient: approval::h(r), payload: approval::h(p) };
+                let mut b = Binding {
+                    action: approval::h(a),
+                    recipient: approval::h(r),
+                    payload: approval::h(p),
+                };
                 if !exact && b == g.binding {
                     b.action = !b.action; // a hash collision is still a mismatch
                 }
@@ -524,54 +781,114 @@ impl Store {
         Ok(d)
     }
     pub fn grant_status(&self, grant: i64) -> Res<String> {
-        self.conn.query_row("SELECT status FROM grants WHERE id=?", [grant], |r| r.get(0)).map_err(e)
+        self.conn
+            .query_row("SELECT status FROM grants WHERE id=?", [grant], |r| {
+                r.get(0)
+            })
+            .map_err(e)
     }
     pub fn grants_for_run(&self, run: &str) -> Res<Vec<i64>> {
-        let mut st = self.conn.prepare("SELECT id FROM grants WHERE run=? AND status='open'").map_err(e)?;
+        let mut st = self
+            .conn
+            .prepare("SELECT id FROM grants WHERE run=? AND status='open'")
+            .map_err(e)?;
         let rows = st.query_map([run], |r| r.get(0)).map_err(e)?;
         rows.collect::<Result<_, _>>().map_err(e)
     }
 
     // ---- links between external accounts and identities
     pub fn link(&self, channel: &str, external: &str) -> Option<String> {
-        self.conn.query_row("SELECT identity FROM links WHERE channel=? AND external_id=?", params![channel, external], |r| r.get(0)).optional().ok().flatten()
+        self.conn
+            .query_row(
+                "SELECT identity FROM links WHERE channel=? AND external_id=?",
+                params![channel, external],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
     }
     pub fn links(&self, channel: &str) -> Res<Vec<(String, String)>> {
-        let mut st = self.conn.prepare("SELECT external_id, identity FROM links WHERE channel=?").map_err(e)?;
-        let rows = st.query_map([channel], |r| Ok((r.get(0)?, r.get(1)?))).map_err(e)?;
+        let mut st = self
+            .conn
+            .prepare("SELECT external_id, identity FROM links WHERE channel=?")
+            .map_err(e)?;
+        let rows = st
+            .query_map([channel], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(e)?;
         rows.collect::<Result<_, _>>().map_err(e)
     }
     pub fn unlink_channel(&self, channel: &str) -> Res<usize> {
-        self.conn.execute("DELETE FROM links WHERE channel=?", [channel]).map_err(e)
+        self.conn
+            .execute("DELETE FROM links WHERE channel=?", [channel])
+            .map_err(e)
     }
-    pub fn create_pairing(&self, code: &str, channel: &str, identity: &str, expires_at: i64) -> Res<()> {
-        self.conn.execute("DELETE FROM pairing WHERE channel=?", [channel]).map_err(e)?;
-        self.conn.execute("INSERT INTO pairing VALUES(?,?,?,?)", params![code, channel, identity, expires_at]).map_err(e)?;
+    pub fn create_pairing(
+        &self,
+        code: &str,
+        channel: &str,
+        identity: &str,
+        expires_at: i64,
+    ) -> Res<()> {
+        self.conn
+            .execute("DELETE FROM pairing WHERE channel=?", [channel])
+            .map_err(e)?;
+        self.conn
+            .execute(
+                "INSERT INTO pairing VALUES(?,?,?,?)",
+                params![code, channel, identity, expires_at],
+            )
+            .map_err(e)?;
         Ok(())
     }
     /// Consume a pairing code once. Returns the identity it binds to.
-    pub fn redeem_pairing(&self, code: &str, channel: &str, external: &str, now: i64) -> Res<Option<String>> {
+    pub fn redeem_pairing(
+        &self,
+        code: &str,
+        channel: &str,
+        external: &str,
+        now: i64,
+    ) -> Res<Option<String>> {
         let tx = self.conn.unchecked_transaction().map_err(e)?;
         let id: Option<String> = tx
-            .query_row("SELECT identity FROM pairing WHERE code=? AND channel=? AND expires_at>?", params![code, channel, now], |r| r.get(0))
+            .query_row(
+                "SELECT identity FROM pairing WHERE code=? AND channel=? AND expires_at>?",
+                params![code, channel, now],
+                |r| r.get(0),
+            )
             .optional()
             .map_err(e)?;
         if let Some(i) = &id {
-            tx.execute("DELETE FROM pairing WHERE code=?", [code]).map_err(e)?;
-            tx.execute("INSERT OR REPLACE INTO links VALUES(?,?,?,?)", params![channel, external, i, now]).map_err(e)?;
+            tx.execute("DELETE FROM pairing WHERE code=?", [code])
+                .map_err(e)?;
+            tx.execute(
+                "INSERT OR REPLACE INTO links VALUES(?,?,?,?)",
+                params![channel, external, i, now],
+            )
+            .map_err(e)?;
         }
         tx.commit().map_err(e)?;
         Ok(id)
     }
     /// True the first time an event id is seen on a channel (redelivery guard).
     pub fn first_sighting(&self, channel: &str, event: &str, now: i64) -> Res<bool> {
-        let n = self.conn.execute("INSERT OR IGNORE INTO seen_events VALUES(?,?,?)", params![channel, event, now]).map_err(e)?;
+        let n = self
+            .conn
+            .execute(
+                "INSERT OR IGNORE INTO seen_events VALUES(?,?,?)",
+                params![channel, event, now],
+            )
+            .map_err(e)?;
         Ok(n == 1)
     }
 }
 
 pub enum GrantContender<'a> {
-    Accept { action: &'a str, recipient: &'a str, payload: &'a str },
+    Accept {
+        action: &'a str,
+        recipient: &'a str,
+        payload: &'a str,
+    },
     Stop,
     Revoke,
 }

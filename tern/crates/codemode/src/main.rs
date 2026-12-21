@@ -13,7 +13,10 @@
 //! beyond what modebox-core provides (UTC Date). Only the named operations
 //! exist, and each one is decided by the host.
 
-use modebox_core::{Call, Cancel, Engine, EngineConfig, Limits, Mode, Outcome, RunOptions, ToolError, Toolbox, Value};
+use modebox_core::{
+    Call, Cancel, Engine, EngineConfig, Limits, Mode, Outcome, RunOptions, ToolError, Toolbox,
+    Value,
+};
 use serde_json::{Value as Json, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -69,14 +72,16 @@ async fn main() {
         let cancel = cancel.clone();
         tokio::spawn(async move {
             while let Ok(Some(l)) = lines.next_line().await {
-                let Ok(v) = serde_json::from_str::<Json>(&l) else { continue };
+                let Ok(v) = serde_json::from_str::<Json>(&l) else {
+                    continue;
+                };
                 match v["type"].as_str() {
                     Some("cancel") => cancel.cancel(),
                     Some("result") => {
-                        if let Some(id) = v["id"].as_u64() {
-                            if let Some(tx) = pending.lock().unwrap().remove(&id) {
-                                let _ = tx.send(v);
-                            }
+                        if let Some(id) = v["id"].as_u64()
+                            && let Some(tx) = pending.lock().unwrap().remove(&id)
+                        {
+                            let _ = tx.send(v);
                         }
                     }
                     _ => {}
@@ -89,19 +94,24 @@ async fn main() {
     let next = Arc::new(AtomicU64::new(1));
     let mut tools = Toolbox::new();
     for op in req["ops"].as_array().cloned().unwrap_or_default() {
-        let Some(op) = op.as_str().map(String::from) else { continue };
+        let Some(op) = op.as_str().map(String::from) else {
+            continue;
+        };
         let (pending, next, out) = (pending.clone(), next.clone(), out_tx.clone());
         let name = op.clone();
         tools.func(&op, move |call: Call| {
-            let (pending, next, out, name) = (pending.clone(), next.clone(), out.clone(), name.clone());
+            let (pending, next, out, name) =
+                (pending.clone(), next.clone(), out.clone(), name.clone());
             async move {
                 let id = next.fetch_add(1, Ordering::SeqCst);
                 let (tx, rx) = oneshot::channel();
                 pending.lock().unwrap().insert(id, tx);
-                let _ = out.send(json!({"type":"call","id":id,"op":name,"args":call.input().to_json()}));
+                let _ = out
+                    .send(json!({"type":"call","id":id,"op":name,"args":call.input().to_json()}));
                 match rx.await {
                     Ok(v) if v["ok"] == true => Ok(Value::from(v["value"].clone())),
-                    Ok(v) => Err(ToolError::new(v["error"].as_str().unwrap_or("failed")).with_name(v["name"].as_str().unwrap_or("Error"))),
+                    Ok(v) => Err(ToolError::new(v["error"].as_str().unwrap_or("failed"))
+                        .with_name(v["name"].as_str().unwrap_or("Error"))),
                     Err(_) => Err(ToolError::new("host did not answer").with_name("HostGone")),
                 }
             }
@@ -136,13 +146,23 @@ async fn main() {
     };
     let engine_ms = t.elapsed().as_secs_f64() * 1000.0;
     let script = req["script"].as_str().unwrap_or("");
-    let opts = RunOptions { limits, mode: Mode::Function, typescript: false, cancel: Some(cancel), ..RunOptions::default() };
+    let opts = RunOptions {
+        limits,
+        mode: Mode::Function,
+        typescript: false,
+        cancel: Some(cancel),
+        ..RunOptions::default()
+    };
     let r = engine.run(script, &tools, opts).await;
     let stats = json!({"engine_start_ms": engine_ms, "wall_ms": r.stats.wall.as_secs_f64()*1000.0, "guest_ms": r.stats.guest.as_secs_f64()*1000.0, "host_calls": r.stats.host_calls, "memory_bytes": r.stats.memory_bytes, "peak_rss_kb": peak_rss_kb()});
     let done = match r.outcome {
         Outcome::Completed(v) => json!({"type":"done","ok":true,"value":v.to_json(),"stats":stats}),
-        Outcome::Failed(e) => json!({"type":"done","ok":false,"error":{"kind":format!("{:?}", e.kind),"name":e.name,"message":e.message.chars().take(300).collect::<String>()},"stats":stats}),
-        Outcome::Suspended(_) => json!({"type":"done","ok":false,"error":{"kind":"Suspended","message":"suspension is not supported"},"stats":stats}),
+        Outcome::Failed(e) => {
+            json!({"type":"done","ok":false,"error":{"kind":format!("{:?}", e.kind),"name":e.name,"message":e.message.chars().take(300).collect::<String>()},"stats":stats})
+        }
+        Outcome::Suspended(_) => {
+            json!({"type":"done","ok":false,"error":{"kind":"Suspended","message":"suspension is not supported"},"stats":stats})
+        }
     };
     let _ = out_tx.send(done);
     drop(out_tx);

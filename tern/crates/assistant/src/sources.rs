@@ -46,18 +46,28 @@ fn one() -> u32 {
 }
 
 fn ts(s: &str) -> Result<Timestamp, String> {
-    s.parse::<jiff::Zoned>().map(|z| z.timestamp()).or_else(|_| s.parse::<Timestamp>()).map_err(|e| format!("bad time {s}: {e}"))
+    s.parse::<jiff::Zoned>()
+        .map(|z| z.timestamp())
+        .or_else(|_| s.parse::<Timestamp>())
+        .map_err(|e| format!("bad time {s}: {e}"))
 }
 
 fn load(path: &PathBuf) -> Result<(Cal, TimeZone), String> {
-    let c: Cal = serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| format!("calendar unavailable: {e}"))?).map_err(|e| e.to_string())?;
+    let c: Cal = serde_json::from_str(
+        &std::fs::read_to_string(path).map_err(|e| format!("calendar unavailable: {e}"))?,
+    )
+    .map_err(|e| e.to_string())?;
     let tz = TimeZone::get(&c.tz).map_err(|e| e.to_string())?;
     Ok((c, tz))
 }
 
 fn norm(start: &str, end: &str, tz: &TimeZone) -> Result<(i64, i64, String), String> {
     let (s, e) = (ts(start)?, ts(end)?);
-    Ok((s.as_millisecond(), e.as_millisecond(), s.to_zoned(tz.clone()).date().to_string()))
+    Ok((
+        s.as_millisecond(),
+        e.as_millisecond(),
+        s.to_zoned(tz.clone()).date().to_string(),
+    ))
 }
 
 #[derive(Deserialize)]

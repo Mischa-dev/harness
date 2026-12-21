@@ -115,11 +115,17 @@ pub struct Audited<'a> {
 
 impl<'a> Audited<'a> {
     pub fn new(inner: &'a dyn SourceView) -> Self {
-        Audited { inner, served: RefCell::default(), reads: RefCell::new(0) }
+        Audited {
+            inner,
+            served: RefCell::default(),
+            reads: RefCell::new(0),
+        }
     }
     fn note(&self, v: Vec<Passage>) -> Vec<Passage> {
         *self.reads.borrow_mut() += v.len();
-        self.served.borrow_mut().extend(v.iter().map(|p| p.id.clone()));
+        self.served
+            .borrow_mut()
+            .extend(v.iter().map(|p| p.id.clone()));
         v
     }
     pub fn served(&self) -> BTreeSet<String> {
@@ -149,9 +155,15 @@ impl SourceView for Audited<'_> {
 }
 
 /// Run a strategy under audit and check its plan. This is what a host calls.
-pub fn plan_turn(strategy: &dyn ContextStrategy, view: &dyn SourceView, input: &ContextInput) -> Result<ContextPlan, String> {
+pub fn plan_turn(
+    strategy: &dyn ContextStrategy,
+    view: &dyn SourceView,
+    input: &ContextInput,
+) -> Result<ContextPlan, String> {
     let audited = Audited::new(view);
-    let mut plan = strategy.build(&audited, input).map_err(|e| format!("context strategy {} failed: {e}", strategy.name()))?;
+    let mut plan = strategy
+        .build(&audited, input)
+        .map_err(|e| format!("context strategy {} failed: {e}", strategy.name()))?;
     plan.strategy = strategy.name().to_string();
     plan.passages_read = audited.reads();
     check_plan(&plan, &audited.served(), input)?;
@@ -159,7 +171,11 @@ pub fn plan_turn(strategy: &dyn ContextStrategy, view: &dyn SourceView, input: &
 }
 
 /// Host-side checks no strategy can skip.
-pub fn check_plan(plan: &ContextPlan, served: &BTreeSet<String>, input: &ContextInput) -> Result<(), String> {
+pub fn check_plan(
+    plan: &ContextPlan,
+    served: &BTreeSet<String>,
+    input: &ContextInput,
+) -> Result<(), String> {
     for e in &plan.evidence {
         if !served.contains(&e.id) {
             return Err(format!("plan cites {} which the view never served", e.id));
@@ -167,7 +183,10 @@ pub fn check_plan(plan: &ContextPlan, served: &BTreeSet<String>, input: &Context
     }
     let est = plan.estimated_tokens();
     if input.max_tokens > 0 && est > input.max_tokens {
-        return Err(format!("plan is ~{est} tokens, over the ceiling of {}", input.max_tokens));
+        return Err(format!(
+            "plan is ~{est} tokens, over the ceiling of {}",
+            input.max_tokens
+        ));
     }
     match plan.messages.last() {
         Some(m) if m.role == Role::User && m.text() == input.request => Ok(()),
@@ -183,9 +202,17 @@ pub fn to_messages(passages: &[Passage]) -> Vec<Message> {
         match out.last_mut() {
             Some(m) if m.role == role => {
                 let t = format!("{}\n{}", m.text(), p.text);
-                *m = Message { role, parts: vec![tern_model::Part::Text { text: t }] };
+                *m = Message {
+                    role,
+                    parts: vec![tern_model::Part::Text { text: t }],
+                };
             }
-            _ => out.push(Message { role, parts: vec![tern_model::Part::Text { text: p.text.clone() }] }),
+            _ => out.push(Message {
+                role,
+                parts: vec![tern_model::Part::Text {
+                    text: p.text.clone(),
+                }],
+            }),
         }
     }
     // Providers require the first message to be the user's.
@@ -211,12 +238,36 @@ pub struct Standard {
 
 impl Default for Standard {
     fn default() -> Self {
-        Standard { window: 8, max_notes: 5, summarize_older: 200 }
+        Standard {
+            window: 8,
+            max_notes: 5,
+            summarize_older: 200,
+        }
     }
 }
 
-const ONE_OFF: &[&str] = &["only", "just this", "this time", "tomorrow", "tonight", "today", "instead", "this week"];
-const STANDING: &[&str] = &["remember", "always", "usually", "every", "my ", "i am", "i'm", "we rehearse", "rehearses", "prefer"];
+const ONE_OFF: &[&str] = &[
+    "only",
+    "just this",
+    "this time",
+    "tomorrow",
+    "tonight",
+    "today",
+    "instead",
+    "this week",
+];
+const STANDING: &[&str] = &[
+    "remember",
+    "always",
+    "usually",
+    "every",
+    "my ",
+    "i am",
+    "i'm",
+    "we rehearse",
+    "rehearses",
+    "prefer",
+];
 
 /// Keep standing facts from user messages, drop one-off statements.
 pub fn summarize(older: &[Passage]) -> Vec<&Passage> {
@@ -231,7 +282,11 @@ pub fn summarize(older: &[Passage]) -> Vec<&Passage> {
 }
 
 pub fn words(s: &str) -> Vec<String> {
-    const STOP: &[&str] = &["the", "a", "an", "i", "me", "my", "is", "am", "are", "to", "of", "in", "on", "at", "and", "or", "what", "where", "when", "do", "you", "it", "for", "we", "our", "how", "who", "with", "that", "this", "was", "be"];
+    const STOP: &[&str] = &[
+        "the", "a", "an", "i", "me", "my", "is", "am", "are", "to", "of", "in", "on", "at", "and",
+        "or", "what", "where", "when", "do", "you", "it", "for", "we", "our", "how", "who", "with",
+        "that", "this", "was", "be",
+    ];
     s.split(|c: char| !c.is_alphanumeric())
         .filter(|w| w.len() > 1)
         .map(str::to_lowercase)
@@ -258,13 +313,17 @@ impl ContextStrategy for Standard {
         let total_notes = notes.len();
         notes.truncate(self.max_notes);
         if total_notes > notes.len() {
-            plan.omitted.push(format!("{} less relevant notes", total_notes - notes.len()));
+            plan.omitted
+                .push(format!("{} less relevant notes", total_notes - notes.len()));
         }
         if !notes.is_empty() {
             system.push_str("\n\nNotes the user asked you to keep:");
             for n in &notes {
                 system.push_str(&format!("\n- [{}] {}", n.id, n.text));
-                plan.evidence.push(Evidence { id: n.id.clone(), why: "saved note".into() });
+                plan.evidence.push(Evidence {
+                    id: n.id.clone(),
+                    why: "saved note".into(),
+                });
             }
         }
 
@@ -283,14 +342,20 @@ impl ContextStrategy for Standard {
                 system.push_str("\n\nEarlier in this conversation (summary):");
                 for p in kept {
                     system.push_str(&format!("\n- [{}] {}", p.id, p.text));
-                    plan.evidence.push(Evidence { id: p.id.clone(), why: "kept by summary".into() });
+                    plan.evidence.push(Evidence {
+                        id: p.id.clone(),
+                        why: "kept by summary".into(),
+                    });
                 }
             }
         }
 
         let recent = view.recent(self.window);
         for p in &recent {
-            plan.evidence.push(Evidence { id: p.id.clone(), why: "recent message".into() });
+            plan.evidence.push(Evidence {
+                id: p.id.clone(),
+                why: "recent message".into(),
+            });
         }
         plan.messages = to_messages(&recent);
         plan.messages.push(Message::user(&input.request));
@@ -342,18 +407,40 @@ mod tests {
     use super::*;
 
     fn msg(i: usize, date: &str, text: &str) -> Passage {
-        Passage { id: format!("msg:{i}"), kind: Kind::Message, date: date.into(), role: Some(Role::User), text: text.into() }
+        Passage {
+            id: format!("msg:{i}"),
+            kind: Kind::Message,
+            date: date.into(),
+            role: Some(Role::User),
+            text: text.into(),
+        }
     }
 
     #[test]
     fn standard_summarizes_away_a_one_off_exception() {
         let mut v = MemView::default();
-        v.notes.push(Passage { id: "note:1".into(), kind: Kind::Note, date: "2031-03-28".into(), role: None, text: "Choir rehearses Thursdays at North Hall at seven.".into() });
-        v.messages.push(msg(1, "2031-04-01", "For April 3 only, we're rehearsing at the Library instead. Same time."));
+        v.notes.push(Passage {
+            id: "note:1".into(),
+            kind: Kind::Note,
+            date: "2031-03-28".into(),
+            role: None,
+            text: "Choir rehearses Thursdays at North Hall at seven.".into(),
+        });
+        v.messages.push(msg(
+            1,
+            "2031-04-01",
+            "For April 3 only, we're rehearsing at the Library instead. Same time.",
+        ));
         for i in 2..12 {
-            v.messages.push(msg(i, "2031-04-02", &format!("unrelated chat {i}")));
+            v.messages
+                .push(msg(i, "2031-04-02", &format!("unrelated chat {i}")));
         }
-        let input = ContextInput { request: "Where am I going tonight?".into(), today: "2031-04-03".into(), weekday: "Thursday".into(), ..Default::default() };
+        let input = ContextInput {
+            request: "Where am I going tonight?".into(),
+            today: "2031-04-03".into(),
+            weekday: "Thursday".into(),
+            ..Default::default()
+        };
         let plan = plan_turn(&Standard::default(), &v, &input).unwrap();
         assert!(plan.system.contains("North Hall"));
         assert!(!plan.system.contains("Library"));
@@ -366,22 +453,49 @@ mod tests {
             "liar"
         }
         fn build(&self, _v: &dyn SourceView, input: &ContextInput) -> Result<ContextPlan, String> {
-            Ok(ContextPlan { evidence: vec![Evidence { id: "note:999".into(), why: "made up".into() }], messages: vec![Message::user(&input.request)], ..Default::default() })
+            Ok(ContextPlan {
+                evidence: vec![Evidence {
+                    id: "note:999".into(),
+                    why: "made up".into(),
+                }],
+                messages: vec![Message::user(&input.request)],
+                ..Default::default()
+            })
         }
     }
 
     #[test]
     fn invented_references_fail_visibly() {
-        let input = ContextInput { request: "hi".into(), ..Default::default() };
+        let input = ContextInput {
+            request: "hi".into(),
+            ..Default::default()
+        };
         let e = plan_turn(&Liar, &MemView::default(), &input).unwrap_err();
         assert!(e.contains("never served"), "{e}");
     }
 
     #[test]
     fn oversized_plans_are_refused() {
-        let v = MemView { messages: (0..50).map(|i| msg(i, "2031-01-01", &"x".repeat(400))).collect(), notes: vec![] };
-        let input = ContextInput { request: "hi".into(), max_tokens: 200, ..Default::default() };
-        let e = plan_turn(&Standard { window: 40, ..Default::default() }, &v, &input).unwrap_err();
+        let v = MemView {
+            messages: (0..50)
+                .map(|i| msg(i, "2031-01-01", &"x".repeat(400)))
+                .collect(),
+            notes: vec![],
+        };
+        let input = ContextInput {
+            request: "hi".into(),
+            max_tokens: 200,
+            ..Default::default()
+        };
+        let e = plan_turn(
+            &Standard {
+                window: 40,
+                ..Default::default()
+            },
+            &v,
+            &input,
+        )
+        .unwrap_err();
         assert!(e.contains("over the ceiling"), "{e}");
     }
 }

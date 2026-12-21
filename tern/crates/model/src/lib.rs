@@ -32,10 +32,16 @@ pub enum Role {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Part {
-    Text { text: String },
+    Text {
+        text: String,
+    },
     /// A complete, parsed proposal from the model. Never a fragment.
     ToolCall(ToolCall),
-    ToolResult { call_id: String, content: String, is_error: bool },
+    ToolResult {
+        call_id: String,
+        content: String,
+        is_error: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -46,10 +52,16 @@ pub struct Message {
 
 impl Message {
     pub fn user(text: impl Into<String>) -> Self {
-        Message { role: Role::User, parts: vec![Part::Text { text: text.into() }] }
+        Message {
+            role: Role::User,
+            parts: vec![Part::Text { text: text.into() }],
+        }
     }
     pub fn assistant(text: impl Into<String>) -> Self {
-        Message { role: Role::Assistant, parts: vec![Part::Text { text: text.into() }] }
+        Message {
+            role: Role::Assistant,
+            parts: vec![Part::Text { text: text.into() }],
+        }
     }
     /// Concatenated text parts.
     pub fn text(&self) -> String {
@@ -95,7 +107,10 @@ pub struct Request {
 
 impl Request {
     pub fn ask(question: impl Into<String>) -> Self {
-        Request { messages: vec![Message::user(question)], ..Default::default() }
+        Request {
+            messages: vec![Message::user(question)],
+            ..Default::default()
+        }
     }
     /// Rough size estimate: ~4 bytes per token. Labelled an estimate everywhere it is shown.
     pub fn estimated_tokens(&self) -> usize {
@@ -126,12 +141,19 @@ pub struct Usage {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
-    TextDelta { text: String },
+    TextDelta {
+        text: String,
+    },
     /// The model began proposing a call. Arguments are not usable yet.
-    ToolCallStarted { id: String, name: String },
+    ToolCallStarted {
+        id: String,
+        name: String,
+    },
     /// Something the caller should be able to see: a retry, truncation, an
     /// unsupported feature that was dropped, missing usage.
-    Notice { text: String },
+    Notice {
+        text: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -186,7 +208,12 @@ pub struct Outcome {
 impl Outcome {
     pub fn failed(kind: ErrorKind, message: impl Into<String>) -> Self {
         Outcome {
-            finish: Finish::Failed { error: ProviderError { kind, message: message.into() } },
+            finish: Finish::Failed {
+                error: ProviderError {
+                    kind,
+                    message: message.into(),
+                },
+            },
             text: String::new(),
             usage: None,
             continuation: None,

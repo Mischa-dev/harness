@@ -15,27 +15,64 @@ pub struct DbView<'a> {
 }
 
 fn msg_passage(m: &StoredMessage) -> Passage {
-    Passage { id: format!("msg:{}", m.id), kind: Kind::Message, date: m.local_date.clone(), role: Some(m.role), text: m.message.text() }
+    Passage {
+        id: format!("msg:{}", m.id),
+        kind: Kind::Message,
+        date: m.local_date.clone(),
+        role: Some(m.role),
+        text: m.message.text(),
+    }
 }
 
 pub fn note_passage(n: &Note) -> Passage {
-    Passage { id: format!("note:{}", n.id), kind: Kind::Note, date: n.local_date.clone(), role: None, text: n.text.clone() }
+    Passage {
+        id: format!("note:{}", n.id),
+        kind: Kind::Note,
+        date: n.local_date.clone(),
+        role: None,
+        text: n.text.clone(),
+    }
 }
 
 impl SourceView for DbView<'_> {
     fn recent(&self, limit: usize) -> Vec<Passage> {
-        let Some(c) = self.conversation else { return vec![] };
-        self.store.lock().unwrap().messages(c, 0, limit).unwrap_or_default().iter().filter(|m| !m.message.text().is_empty()).map(msg_passage).collect()
+        let Some(c) = self.conversation else {
+            return vec![];
+        };
+        self.store
+            .lock()
+            .unwrap()
+            .messages(c, 0, limit)
+            .unwrap_or_default()
+            .iter()
+            .filter(|m| !m.message.text().is_empty())
+            .map(msg_passage)
+            .collect()
     }
     fn older(&self, skip: usize, limit: usize) -> Vec<Passage> {
-        let Some(c) = self.conversation else { return vec![] };
-        self.store.lock().unwrap().messages(c, skip, limit).unwrap_or_default().iter().filter(|m| !m.message.text().is_empty()).map(msg_passage).collect()
+        let Some(c) = self.conversation else {
+            return vec![];
+        };
+        self.store
+            .lock()
+            .unwrap()
+            .messages(c, skip, limit)
+            .unwrap_or_default()
+            .iter()
+            .filter(|m| !m.message.text().is_empty())
+            .map(msg_passage)
+            .collect()
     }
     fn notes(&self, limit: usize) -> Vec<Passage> {
         if !self.notes_allowed {
             return vec![];
         }
-        let mut v = self.store.lock().unwrap().notes(&self.identity, false).unwrap_or_default();
+        let mut v = self
+            .store
+            .lock()
+            .unwrap()
+            .notes(&self.identity, false)
+            .unwrap_or_default();
         v.truncate(limit);
         v.iter().map(note_passage).collect()
     }
@@ -43,7 +80,12 @@ impl SourceView for DbView<'_> {
         let s = self.store.lock().unwrap();
         let mut out: Vec<Passage> = vec![];
         if let Some(c) = self.conversation {
-            out.extend(s.search_messages(c, terms, limit).unwrap_or_default().iter().map(msg_passage));
+            out.extend(
+                s.search_messages(c, terms, limit)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(msg_passage),
+            );
         }
         if self.notes_allowed {
             let terms: Vec<String> = terms.iter().map(|t| t.to_lowercase()).collect();
@@ -60,11 +102,16 @@ impl SourceView for DbView<'_> {
         out
     }
     fn message_count(&self) -> usize {
-        self.conversation.map(|c| self.store.lock().unwrap().message_count(c)).unwrap_or(0)
+        self.conversation
+            .map(|c| self.store.lock().unwrap().message_count(c))
+            .unwrap_or(0)
     }
 }
 
 /// A temporary conversation's view: only its own in-memory messages.
 pub fn temporary(messages: &[Passage]) -> MemView {
-    MemView { messages: messages.to_vec(), notes: vec![] }
+    MemView {
+        messages: messages.to_vec(),
+        notes: vec![],
+    }
 }

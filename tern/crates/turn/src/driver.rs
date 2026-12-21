@@ -45,7 +45,9 @@ pub enum Status {
     Truncated,
     /// The round limit ended the turn.
     LimitReached,
-    Failed { reason: String },
+    Failed {
+        reason: String,
+    },
 }
 
 /// What a driver hands back: messages to append to history and a status.
@@ -59,7 +61,12 @@ pub struct End {
 
 impl End {
     pub fn final_text(&self) -> String {
-        self.messages.iter().rev().find(|m| m.role == Role::Assistant).map(|m| m.text()).unwrap_or_default()
+        self.messages
+            .iter()
+            .rev()
+            .find(|m| m.role == Role::Assistant)
+            .map(|m| m.text())
+            .unwrap_or_default()
     }
 }
 
@@ -79,7 +86,12 @@ impl Driver for Standard {
     fn run<'a>(&'a self, start: Start, host: &'a mut dyn Host) -> BoxFuture<'a, End> {
         Box::pin(async move {
             let mut new: Vec<Message> = vec![];
-            let end = |new: Vec<Message>, status, m, t| End { messages: new, status, model_calls: m, tool_calls: t };
+            let end = |new: Vec<Message>, status, m, t| End {
+                messages: new,
+                status,
+                model_calls: m,
+                tool_calls: t,
+            };
             let (mut mc, mut tc) = (0, 0);
             for _round in 0..start.max_rounds.max(1) {
                 if host.stopped() {
@@ -114,10 +126,24 @@ impl Driver for Standard {
                         if !out.text.is_empty() {
                             new.push(Message::assistant(format!("{} [interrupted]", out.text)));
                         }
-                        return end(new, Status::Failed { reason: format!("the response was cut off: {detail}") }, mc, tc);
+                        return end(
+                            new,
+                            Status::Failed {
+                                reason: format!("the response was cut off: {detail}"),
+                            },
+                            mc,
+                            tc,
+                        );
                     }
                     Finish::Failed { error } => {
-                        return end(new, Status::Failed { reason: error.message }, mc, tc);
+                        return end(
+                            new,
+                            Status::Failed {
+                                reason: error.message,
+                            },
+                            mc,
+                            tc,
+                        );
                     }
                     Finish::ToolCalls { calls } => {
                         let mut parts = vec![];
@@ -125,19 +151,32 @@ impl Driver for Standard {
                             parts.push(Part::Text { text: out.text });
                         }
                         parts.extend(calls.iter().cloned().map(Part::ToolCall));
-                        new.push(Message { role: Role::Assistant, parts });
+                        new.push(Message {
+                            role: Role::Assistant,
+                            parts,
+                        });
                         let mut results = vec![];
                         for c in calls {
                             // Every proposed call gets a result, so call/result pairs stay intact.
                             let r = if host.stopped() {
-                                CallResult { content: "not run: stopped".into(), is_error: true }
+                                CallResult {
+                                    content: "not run: stopped".into(),
+                                    is_error: true,
+                                }
                             } else {
                                 tc += 1;
                                 host.call(c.clone()).await
                             };
-                            results.push(Part::ToolResult { call_id: c.id, content: r.content, is_error: r.is_error });
+                            results.push(Part::ToolResult {
+                                call_id: c.id,
+                                content: r.content,
+                                is_error: r.is_error,
+                            });
                         }
-                        new.push(Message { role: Role::User, parts: results });
+                        new.push(Message {
+                            role: Role::User,
+                            parts: results,
+                        });
                     }
                 }
             }

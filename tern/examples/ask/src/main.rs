@@ -11,17 +11,29 @@ use tern_model::{Cancel, Event, Finish, Provider, Request};
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let mut opt = |k: &str| args.iter().position(|a| a == k).map(|i| { let v = args.get(i + 1).cloned().unwrap_or_default(); args.drain(i..=(i + 1).min(args.len() - 1)); v });
+    let mut opt = |k: &str| {
+        args.iter().position(|a| a == k).map(|i| {
+            let v = args.get(i + 1).cloned().unwrap_or_default();
+            args.drain(i..=(i + 1).min(args.len() - 1));
+            v
+        })
+    };
     let provider = opt("--provider");
     let model = opt("--model").unwrap_or_default();
     let endpoint = opt("--endpoint");
     let key_env = opt("--key-env");
     let offline = args.iter().any(|a| a == "--offline");
-    let question: String = args.iter().filter(|a| !a.starts_with("--")).cloned().collect::<Vec<_>>().join(" ");
+    let question: String = args
+        .iter()
+        .filter(|a| !a.starts_with("--"))
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(" ");
     let p: Box<dyn Provider> = if offline || provider.is_none() {
         Box::new(tern_model::offline::Reader::new())
     } else {
-        let api = tern_genai::Api::parse(provider.as_deref().unwrap()).expect("provider: anthropic|openai|ollama");
+        let api = tern_genai::Api::parse(provider.as_deref().unwrap())
+            .expect("provider: anthropic|openai|ollama");
         let ep = endpoint.unwrap_or_else(|| api.default_endpoint().into());
         let key = key_env.and_then(|k| std::env::var(k).ok());
         Box::new(tern_genai::GenaiProvider::new(api, &ep, &model, key).expect("provider"))

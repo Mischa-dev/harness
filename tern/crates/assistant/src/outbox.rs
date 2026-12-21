@@ -18,7 +18,12 @@ use tern_model::BoxFuture;
 pub trait Channel: Send + Sync {
     fn name(&self) -> &str;
     /// Deliver `text` to `target`. `key` is stable across retries of one delivery.
-    fn send<'a>(&'a self, target: &'a str, text: &'a str, key: &'a str) -> BoxFuture<'a, Result<(), String>>;
+    fn send<'a>(
+        &'a self,
+        target: &'a str,
+        text: &'a str,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<(), String>>;
     /// Did a delivery with this key arrive? `None` means the channel cannot tell.
     fn lookup(&self, key: &str) -> Option<bool>;
 }
@@ -46,12 +51,21 @@ impl Channel for FileChannel {
     fn name(&self) -> &str {
         &self.name
     }
-    fn send<'a>(&'a self, target: &'a str, text: &'a str, key: &'a str) -> BoxFuture<'a, Result<(), String>> {
+    fn send<'a>(
+        &'a self,
+        target: &'a str,
+        text: &'a str,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
             if let Some(d) = self.path.parent() {
                 std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
             }
-            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&self.path).map_err(|e| e.to_string())?;
+            let mut f = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&self.path)
+                .map_err(|e| e.to_string())?;
             let line = json!({"key": key, "to": target, "text": text}).to_string();
             writeln!(f, "{line}").map_err(|e| e.to_string())?;
             f.sync_all().map_err(|e| e.to_string())
@@ -101,25 +115,64 @@ pub enum Report {
 }
 
 /// Deliver one reminder exactly through the journal.
-pub async fn deliver(store: &Mutex<Store>, channels: &Channels, r: &Reminder, now: i64, missed: &str) -> Option<Report> {
+pub async fn deliver(
+    store: &Mutex<Store>,
+    channels: &Channels,
+    r: &Reminder,
+    now: i64,
+    missed: &str,
+) -> Option<Report> {
     let late = now - r.due_at;
     if late > 15 * 60 && missed == "skip" {
         let s = store.lock().unwrap();
-        let _ = s.set_reminder_status(&r.identity, r.id, &["scheduled"], "missed", &format!("skipped: found {} min late", late / 60));
-        return Some(Report::Skipped { reminder: r.id, reason: format!("{} min late", late / 60) });
+        let _ = s.set_reminder_status(
+            &r.identity,
+            r.id,
+            &["scheduled"],
+            "missed",
+            &format!("skipped: found {} min late", late / 60),
+        );
+        return Some(Report::Skipped {
+            reminder: r.id,
+            reason: format!("{} min late", late / 60),
+        });
     }
     let Some(ch) = channels.get(&r.channel) else {
         // No channel: the promise cannot be fulfilled. Pause visibly; never fall back elsewhere.
         let s = store.lock().unwrap();
-        let _ = s.set_reminder_status(&r.identity, r.id, &["scheduled"], "paused", &format!("channel {} is not available", r.channel));
-        return Some(Report::Failed { reminder: r.id, reason: format!("channel {} is not available; paused", r.channel) });
+        let _ = s.set_reminder_status(
+            &r.identity,
+            r.id,
+            &["scheduled"],
+            "paused",
+            &format!("channel {} is not available", r.channel),
+        );
+        return Some(Report::Failed {
+            reminder: r.id,
+            reason: format!("channel {} is not available; paused", r.channel),
+        });
     };
-    let d = store.lock().unwrap().begin_delivery(r, now).ok().flatten()?;
+    let d = store
+        .lock()
+        .unwrap()
+        .begin_delivery(r, now)
+        .ok()
+        .flatten()?;
     crash_point("before_accept");
     store.lock().unwrap().mark_dispatching(r.id, now).ok()?;
     let text = if late > 15 * 60 {
-        let due = jiff::Timestamp::from_second(r.due_at).ok().and_then(|t| jiff::tz::TimeZone::get(&r.tz).ok().map(|z| t.to_zoned(z)).or(Some(t.to_zoned(jiff::tz::TimeZone::UTC))));
-        format!("Reminder (overdue, was due {}): {}", due.map(|z| z.strftime("%a %b %-d %H:%M").to_string()).unwrap_or_default(), r.text)
+        let due = jiff::Timestamp::from_second(r.due_at).ok().and_then(|t| {
+            jiff::tz::TimeZone::get(&r.tz)
+                .ok()
+                .map(|z| t.to_zoned(z))
+                .or(Some(t.to_zoned(jiff::tz::TimeZone::UTC)))
+        });
+        format!(
+            "Reminder (overdue, was due {}): {}",
+            due.map(|z| z.strftime("%a %b %-d %H:%M").to_string())
+                .unwrap_or_default(),
+            r.text
+        )
     } else {
         format!("Reminder: {}", r.text)
     };
@@ -128,16 +181,31 @@ pub async fn deliver(store: &Mutex<Store>, channels: &Channels, r: &Reminder, no
     let s = store.lock().unwrap();
     Some(match res {
         Ok(()) => {
-            let _ = s.finish_delivery(r.id, "delivered", "delivered", if late > 15 * 60 { "delivered late" } else { "" }, now);
-            Report::Delivered { reminder: r.id, late_by_secs: late.max(0) }
+            let _ = s.finish_delivery(
+                r.id,
+                "delivered",
+                "delivered",
+                if late > 15 * 60 { "delivered late" } else { "" },
+                now,
+            );
+            Report::Delivered {
+                reminder: r.id,
+                late_by_secs: late.max(0),
+            }
         }
         Err(e) if e.starts_with("unknown:") => {
             let _ = s.finish_delivery(r.id, "unknown", "unresolved", &e, now);
-            Report::Unresolved { reminder: r.id, reason: e }
+            Report::Unresolved {
+                reminder: r.id,
+                reason: e,
+            }
         }
         Err(e) => {
             let _ = s.finish_delivery(r.id, "failed", "failed", &e, now);
-            Report::Failed { reminder: r.id, reason: e }
+            Report::Failed {
+                reminder: r.id,
+                reason: e,
+            }
         }
     })
 }
@@ -150,23 +218,46 @@ pub fn recover(store: &Mutex<Store>, channels: &Channels, now: i64) -> Vec<Repor
         if d.state == "reserved" {
             // The destination was never contacted: retrying is not a resend.
             let _ = s.release_reservation(d.reminder);
-            out.push(Report::Reconciled { reminder: d.reminder, outcome: "interrupted before sending; will send normally".into() });
+            out.push(Report::Reconciled {
+                reminder: d.reminder,
+                outcome: "interrupted before sending; will send normally".into(),
+            });
             continue;
         }
         match channels.get(&d.channel).and_then(|c| c.lookup(&d.idem_key)) {
             Some(true) => {
-                let _ = s.finish_delivery(d.reminder, "delivered", "delivered", "confirmed by destination after restart", now);
-                out.push(Report::Reconciled { reminder: d.reminder, outcome: "the destination has it; marked delivered without resending".into() });
+                let _ = s.finish_delivery(
+                    d.reminder,
+                    "delivered",
+                    "delivered",
+                    "confirmed by destination after restart",
+                    now,
+                );
+                out.push(Report::Reconciled {
+                    reminder: d.reminder,
+                    outcome: "the destination has it; marked delivered without resending".into(),
+                });
             }
             Some(false) => {
-                let _ = s.conn.execute("DELETE FROM deliveries WHERE reminder=?", [d.reminder]);
+                let _ = s
+                    .conn
+                    .execute("DELETE FROM deliveries WHERE reminder=?", [d.reminder]);
                 let _ = s.conn.execute("UPDATE reminders SET status='scheduled', detail='destination confirmed it never arrived' WHERE id=?", [d.reminder]);
-                out.push(Report::Reconciled { reminder: d.reminder, outcome: "the destination confirms it never arrived; will send".into() });
+                out.push(Report::Reconciled {
+                    reminder: d.reminder,
+                    outcome: "the destination confirms it never arrived; will send".into(),
+                });
             }
             None => {
-                let why = format!("interrupted while sending to {}; it may or may not have arrived, and {} cannot tell us. Not resent.", d.channel, d.channel);
+                let why = format!(
+                    "interrupted while sending to {}; it may or may not have arrived, and {} cannot tell us. Not resent.",
+                    d.channel, d.channel
+                );
                 let _ = s.finish_delivery(d.reminder, "unknown", "unresolved", &why, now);
-                out.push(Report::Unresolved { reminder: d.reminder, reason: why });
+                out.push(Report::Unresolved {
+                    reminder: d.reminder,
+                    reason: why,
+                });
             }
         }
     }
@@ -174,7 +265,12 @@ pub fn recover(store: &Mutex<Store>, channels: &Channels, now: i64) -> Vec<Repor
 }
 
 /// Deliver everything due.
-pub async fn tick(store: &Mutex<Store>, channels: &Channels, now: i64, missed: &str) -> Vec<Report> {
+pub async fn tick(
+    store: &Mutex<Store>,
+    channels: &Channels,
+    now: i64,
+    missed: &str,
+) -> Vec<Report> {
     let due = store.lock().unwrap().due(now).unwrap_or_default();
     let mut out = vec![];
     for r in due {

@@ -32,8 +32,15 @@ fn load(home: &Path, dir: &str) -> Option<Skill> {
     let d = home.join("skills").join(dir);
     let text = std::fs::read_to_string(d.join("SKILL.md")).ok()?;
     let (name, description) = parse(&text)?;
-    let has_executables = std::fs::read_dir(&d).ok()?.flatten().any(|e| e.file_name() != "SKILL.md");
-    Some(Skill { name, description, has_executables })
+    let has_executables = std::fs::read_dir(&d)
+        .ok()?
+        .flatten()
+        .any(|e| e.file_name() != "SKILL.md");
+    Some(Skill {
+        name,
+        description,
+        has_executables,
+    })
 }
 
 /// Selected skills only. Unselected skills cost nothing: not even a directory read.
@@ -44,17 +51,32 @@ pub fn selected(home: &Path, names: &[String]) -> Vec<Skill> {
 /// Everything installed (only when the owner asks).
 pub fn installed(home: &Path) -> Vec<(String, Option<Skill>)> {
     let mut v: Vec<_> = std::fs::read_dir(home.join("skills"))
-        .map(|r| r.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().to_string()).collect())
+        .map(|r| {
+            r.flatten()
+                .filter(|e| e.path().is_dir())
+                .map(|e| e.file_name().to_string_lossy().to_string())
+                .collect()
+        })
         .unwrap_or_default();
     v.sort();
-    v.into_iter().map(|n| { let s = load(home, &n); (n, s) }).collect()
+    v.into_iter()
+        .map(|n| {
+            let s = load(home, &n);
+            (n, s)
+        })
+        .collect()
 }
 
 pub fn body(home: &Path, name: &str) -> Result<serde_json::Value, String> {
     if name.contains('/') || name.contains("..") {
         return Err("bad skill name".into());
     }
-    let text = std::fs::read_to_string(home.join("skills").join(name).join("SKILL.md")).map_err(|e| e.to_string())?;
-    let body = text.splitn(3, "\n---").nth(1).map(|b| b.trim_start_matches(['\n', '-']).to_string()).unwrap_or(text);
+    let text = std::fs::read_to_string(home.join("skills").join(name).join("SKILL.md"))
+        .map_err(|e| e.to_string())?;
+    let body = text
+        .split("\n---")
+        .nth(1)
+        .map(|b| b.trim_start_matches(['\n', '-']).to_string())
+        .unwrap_or(text);
     Ok(serde_json::Value::String(body.trim().to_string()))
 }

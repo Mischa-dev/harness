@@ -93,7 +93,12 @@ pub struct McpServerCfg {
 
 impl Default for ModelCfg {
     fn default() -> Self {
-        ModelCfg { provider: "offline".into(), model: "reader".into(), endpoint: String::new(), api_key_env: String::new() }
+        ModelCfg {
+            provider: "offline".into(),
+            model: "reader".into(),
+            endpoint: String::new(),
+            api_key_env: String::new(),
+        }
     }
 }
 
@@ -104,7 +109,15 @@ impl Default for Features {
             code_mode: false,
             skills: vec![],
             messaging: false,
-            code_ops: ["calendar_list", "rehearsals_list", "calendar_conflicts", "note_search", "reminder_list"].map(String::from).to_vec(),
+            code_ops: [
+                "calendar_list",
+                "rehearsals_list",
+                "calendar_conflicts",
+                "note_search",
+                "reminder_list",
+            ]
+            .map(String::from)
+            .to_vec(),
         }
     }
 }
@@ -130,7 +143,10 @@ impl Default for Config {
             model: ModelCfg::default(),
             assistant: AssistantCfg::default(),
             features: Features::default(),
-            telegram: TelegramCfg { token_env: "TELEGRAM_BOT_TOKEN".into(), ..Default::default() },
+            telegram: TelegramCfg {
+                token_env: "TELEGRAM_BOT_TOKEN".into(),
+                ..Default::default()
+            },
             mcp: vec![],
             sources: Sources::default(),
         }
@@ -191,7 +207,10 @@ pub struct OffsetClock {
 
 impl OffsetClock {
     pub fn new(base: Timestamp) -> Self {
-        OffsetClock { base, started: Instant::now() }
+        OffsetClock {
+            base,
+            started: Instant::now(),
+        }
     }
 }
 

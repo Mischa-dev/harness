@@ -3107,6 +3107,7 @@ dependencies = [
  "tern",
  "tern-model",
  "tern-turn",
+ "tokio",
 ]
 
 [[package]]

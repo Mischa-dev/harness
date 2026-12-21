@@ -7,7 +7,10 @@
 
 use futures_util::StreamExt;
 use genai::adapter::AdapterKind;
-use genai::chat::{ChatMessage, ChatOptions, ChatRequest, ChatStreamEvent, ContentPart, MessageContent, StopReason, Tool, ToolCall as GToolCall, ToolResponse};
+use genai::chat::{
+    ChatMessage, ChatOptions, ChatRequest, ChatStreamEvent, ContentPart, MessageContent,
+    StopReason, Tool, ToolCall as GToolCall, ToolResponse,
+};
 use genai::resolver::{AuthData, Endpoint};
 use genai::{ModelIden, ServiceTarget};
 use serde_json::Value;
@@ -64,13 +67,26 @@ pub struct GenaiProvider {
 
 impl GenaiProvider {
     /// `endpoint` must end with `/`. `api_key` is held in memory only.
-    pub fn new(api: Api, endpoint: &str, model: &str, api_key: Option<String>) -> Result<Self, String> {
+    pub fn new(
+        api: Api,
+        endpoint: &str,
+        model: &str,
+        api_key: Option<String>,
+    ) -> Result<Self, String> {
         let mut ep = endpoint.to_string();
         if !ep.ends_with('/') {
             ep.push('/');
         }
-        let host = ep.split("://").nth(1).unwrap_or(&ep).split('/').next().unwrap_or("").to_string();
-        let local = host.starts_with("localhost") || host.starts_with("127.") || host.starts_with("[::1]");
+        let host = ep
+            .split("://")
+            .nth(1)
+            .unwrap_or(&ep)
+            .split('/')
+            .next()
+            .unwrap_or("")
+            .to_string();
+        let local =
+            host.starts_with("localhost") || host.starts_with("127.") || host.starts_with("[::1]");
         let has_key = api_key.is_some();
         let target = ServiceTarget {
             endpoint: Endpoint::from_owned(ep.clone()),
@@ -88,7 +104,9 @@ impl GenaiProvider {
         let retention = if local {
             "Requests go to a server on this machine.".to_string()
         } else {
-            format!("Requests, including the context shown in /trace, are sent to {host}. That provider's own retention policy applies; this app cannot delete copies held there.")
+            format!(
+                "Requests, including the context shown in /trace, are sent to {host}. That provider's own retention policy applies; this app cannot delete copies held there."
+            )
         };
         Ok(GenaiProvider {
             client,
@@ -121,8 +139,16 @@ impl GenaiProvider {
                         fn_arguments: c.arguments.clone(),
                         thought_signatures: None,
                     }),
-                    Part::ToolResult { call_id, content, is_error } => {
-                        let c = if *is_error { format!("ERROR: {content}") } else { content.clone() };
+                    Part::ToolResult {
+                        call_id,
+                        content,
+                        is_error,
+                    } => {
+                        let c = if *is_error {
+                            format!("ERROR: {content}")
+                        } else {
+                            content.clone()
+                        };
                         results.push(ToolResponse::new(call_id.clone(), c));
                     }
                 }
@@ -137,7 +163,11 @@ impl GenaiProvider {
                     }
                 }
                 Role::Assistant => {
-                    let mut parts: Vec<ContentPart> = texts.into_iter().filter(|t| !t.is_empty()).map(ContentPart::Text).collect();
+                    let mut parts: Vec<ContentPart> = texts
+                        .into_iter()
+                        .filter(|t| !t.is_empty())
+                        .map(ContentPart::Text)
+                        .collect();
                     parts.extend(calls.into_iter().map(ContentPart::ToolCall));
                     if !parts.is_empty() {
                         msgs.push(ChatMessage::assistant(MessageContent::from_parts(parts)));
@@ -153,7 +183,11 @@ impl GenaiProvider {
             cr = cr.with_tools(
                 req.tools
                     .iter()
-                    .map(|t| Tool::new(t.name.clone()).with_description(t.description.clone()).with_schema(t.parameters.clone()))
+                    .map(|t| {
+                        Tool::new(t.name.clone())
+                            .with_description(t.description.clone())
+                            .with_schema(t.parameters.clone())
+                    })
                     .collect::<Vec<_>>(),
             );
         }
@@ -165,7 +199,13 @@ impl GenaiProvider {
 pub fn classify(msg: &str) -> ErrorKind {
     let m = msg.to_lowercase();
     let has = |s: &str| m.contains(s);
-    if has("'401") || has("'403") || has("401 unauthorized") || has("requires api key") || has("noauth") || has("authentication") {
+    if has("'401")
+        || has("'403")
+        || has("401 unauthorized")
+        || has("requires api key")
+        || has("noauth")
+        || has("authentication")
+    {
         ErrorKind::Auth
     } else if has("'404") || has("model not found") || has("not_found") {
         ErrorKind::UnknownModel
@@ -173,7 +213,13 @@ pub fn classify(msg: &str) -> ErrorKind {
         ErrorKind::RateLimited
     } else if has("'400") || has("'422") || has("invalid_request") {
         ErrorKind::BadRequest
-    } else if has("connect") || has("error sending request") || has("dns") || has("timed out") || has("timeout") || has("unreachable") {
+    } else if has("connect")
+        || has("error sending request")
+        || has("dns")
+        || has("timed out")
+        || has("timeout")
+        || has("unreachable")
+    {
         ErrorKind::Unreachable
     } else {
         ErrorKind::Other
@@ -198,7 +244,12 @@ impl Provider for GenaiProvider {
         self.dest.clone()
     }
 
-    fn stream<'a>(&'a self, req: &'a Request, cancel: &'a Cancel, sink: &'a mut (dyn FnMut(Event) + Send)) -> BoxFuture<'a, Outcome> {
+    fn stream<'a>(
+        &'a self,
+        req: &'a Request,
+        cancel: &'a Cancel,
+        sink: &'a mut (dyn FnMut(Event) + Send),
+    ) -> BoxFuture<'a, Outcome> {
         Box::pin(async move {
             if !self.has_key && self.dest.provider == "anthropic" {
                 return Outcome::failed(ErrorKind::Auth, "no API key is configured for anthropic");
@@ -213,7 +264,10 @@ impl Provider for GenaiProvider {
                 opts = opts.with_temperature(t as f64);
             }
             if req.continuation.is_some() {
-                sink(Event::Notice { text: "continuation state is not supported by this adapter and was not sent".into() });
+                sink(Event::Notice {
+                    text: "continuation state is not supported by this adapter and was not sent"
+                        .into(),
+                });
             }
             let spec = genai::ModelSpec::from_target(self.target.clone());
             let start = self.client.exec_chat_stream(spec, chat, Some(&opts));
@@ -240,14 +294,26 @@ impl Provider for GenaiProvider {
                 };
                 let ev = match next {
                     None => {
-                        return Outcome { finish: Finish::Incomplete { detail: "stream ended without a finish".into() }, text, usage: None, continuation: None };
+                        return Outcome {
+                            finish: Finish::Incomplete {
+                                detail: "stream ended without a finish".into(),
+                            },
+                            text,
+                            usage: None,
+                            continuation: None,
+                        };
                     }
                     Some(Err(e)) => {
                         let s = e.to_string();
                         if text.is_empty() && started.is_empty() {
                             return Outcome::failed(classify(&s), s);
                         }
-                        return Outcome { finish: Finish::Incomplete { detail: s }, text, usage: None, continuation: None };
+                        return Outcome {
+                            finish: Finish::Incomplete { detail: s },
+                            text,
+                            usage: None,
+                            continuation: None,
+                        };
                     }
                     Some(Ok(ev)) => ev,
                 };
@@ -259,7 +325,10 @@ impl Provider for GenaiProvider {
                     ChatStreamEvent::ToolCallChunk(c) => {
                         if !started.contains(&c.tool_call.call_id) {
                             started.push(c.tool_call.call_id.clone());
-                            sink(Event::ToolCallStarted { id: c.tool_call.call_id, name: c.tool_call.fn_name });
+                            sink(Event::ToolCallStarted {
+                                id: c.tool_call.call_id,
+                                name: c.tool_call.fn_name,
+                            });
                         }
                     }
                     ChatStreamEvent::End(end) => {
@@ -268,16 +337,31 @@ impl Provider for GenaiProvider {
                             output_tokens: u.completion_tokens.map(|x| x as u32),
                         });
                         if usage.is_none() {
-                            sink(Event::Notice { text: "the provider reported no token usage".into() });
+                            sink(Event::Notice {
+                                text: "the provider reported no token usage".into(),
+                            });
                         }
-                        let calls = end.captured_content.as_ref().map(|c| c.tool_calls()).unwrap_or_default();
+                        let calls = end
+                            .captured_content
+                            .as_ref()
+                            .map(|c| c.tool_calls())
+                            .unwrap_or_default();
                         let mut out_calls = vec![];
                         for c in calls {
                             match complete_args(&c.fn_arguments) {
-                                Some(a) => out_calls.push(ToolCall { id: c.call_id.clone(), name: c.fn_name.clone(), arguments: a }),
+                                Some(a) => out_calls.push(ToolCall {
+                                    id: c.call_id.clone(),
+                                    name: c.fn_name.clone(),
+                                    arguments: a,
+                                }),
                                 None => {
                                     return Outcome {
-                                        finish: Finish::Incomplete { detail: format!("arguments for {} were not a complete JSON object", c.fn_name) },
+                                        finish: Finish::Incomplete {
+                                            detail: format!(
+                                                "arguments for {} were not a complete JSON object",
+                                                c.fn_name
+                                            ),
+                                        },
                                         text,
                                         usage,
                                         continuation: None,
@@ -288,11 +372,23 @@ impl Provider for GenaiProvider {
                         let finish = match &end.captured_stop_reason {
                             _ if !out_calls.is_empty() => Finish::ToolCalls { calls: out_calls },
                             Some(StopReason::MaxTokens(_)) => Finish::Length,
-                            Some(StopReason::ContentFilter(r)) => Finish::Failed { error: ProviderError { kind: ErrorKind::Other, message: format!("the provider filtered the response ({r})") } },
-                            Some(StopReason::ToolCall(_)) => Finish::Incomplete { detail: "the provider announced tool calls but sent none".into() },
+                            Some(StopReason::ContentFilter(r)) => Finish::Failed {
+                                error: ProviderError {
+                                    kind: ErrorKind::Other,
+                                    message: format!("the provider filtered the response ({r})"),
+                                },
+                            },
+                            Some(StopReason::ToolCall(_)) => Finish::Incomplete {
+                                detail: "the provider announced tool calls but sent none".into(),
+                            },
                             _ => Finish::Stop,
                         };
-                        return Outcome { finish, text, usage, continuation: None };
+                        return Outcome {
+                            finish,
+                            text,
+                            usage,
+                            continuation: None,
+                        };
                     }
                     _ => {}
                 }

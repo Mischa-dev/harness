@@ -25,9 +25,18 @@ pub struct Wish {
 /// Read a sentence into choices. Unrecognized clauses are reported, not guessed.
 pub fn understand(text: &str) -> Wish {
     let mut w = Wish::default();
-    for clause in text.split(['.', ';', '\n']).map(str::trim).filter(|c| !c.is_empty()) {
+    for clause in text
+        .split(['.', ';', '\n'])
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+    {
         let c = clause.to_lowercase();
-        let neg = c.starts_with("no ") || c.starts_with("turn off") || c.starts_with("don't") || c.starts_with("do not") || c.starts_with("without") || c.contains("disable");
+        let neg = c.starts_with("no ")
+            || c.starts_with("turn off")
+            || c.starts_with("don't")
+            || c.starts_with("do not")
+            || c.starts_with("without")
+            || c.contains("disable");
         let mut hit = false;
         if c.contains("telegram") {
             w.telegram = Some(!neg);
@@ -45,17 +54,27 @@ pub fn understand(text: &str) -> Wish {
             w.local_model = true;
             hit = true;
         }
-        for (k, v) in [("claude", "anthropic"), ("anthropic", "anthropic"), ("openai", "openai"), ("gpt", "openai")] {
+        for (k, v) in [
+            ("claude", "anthropic"),
+            ("anthropic", "anthropic"),
+            ("openai", "openai"),
+            ("gpt", "openai"),
+        ] {
             if c.contains(k) {
                 w.hosted = Some(v.into());
                 hit = true;
             }
         }
-        if c.contains("ask before messag") || c.contains("ask before send") || c.contains("ask me before") {
+        if c.contains("ask before messag")
+            || c.contains("ask before send")
+            || c.contains("ask me before")
+        {
             w.ask_before_messaging = true;
             w.messaging = Some(true);
             hit = true;
-        } else if c.contains("messag") && (c.contains("anyone") || c.contains("others") || c.contains("people")) {
+        } else if c.contains("messag")
+            && (c.contains("anyone") || c.contains("others") || c.contains("people"))
+        {
             w.messaging = Some(!neg);
             hit = true;
         }
@@ -100,8 +119,16 @@ pub fn apply(mut cfg: Config, w: &Wish) -> Config {
         cfg.model.api_key_env = String::new();
     } else if let Some(h) = &w.hosted {
         cfg.model.provider = h.clone();
-        cfg.model.model = if h == "anthropic" { "claude-sonnet-4-5".into() } else { "gpt-4o-mini".into() };
-        cfg.model.api_key_env = if h == "anthropic" { "ANTHROPIC_API_KEY".into() } else { "OPENAI_API_KEY".into() };
+        cfg.model.model = if h == "anthropic" {
+            "claude-sonnet-4-5".into()
+        } else {
+            "gpt-4o-mini".into()
+        };
+        cfg.model.api_key_env = if h == "anthropic" {
+            "ANTHROPIC_API_KEY".into()
+        } else {
+            "OPENAI_API_KEY".into()
+        };
         cfg.model.endpoint = String::new();
     }
     cfg
@@ -115,7 +142,14 @@ pub fn preview(before: &Config, after: &Config, w: &Wish) -> String {
         out.push('\n');
     };
     line("You will get:".into());
-    line(format!("  * chat in the terminal, persistent conversations{}", if w.notes != Some(false) { ", private notes you can edit and forget" } else { "" }));
+    line(format!(
+        "  * chat in the terminal, persistent conversations{}",
+        if w.notes != Some(false) {
+            ", private notes you can edit and forget"
+        } else {
+            ""
+        }
+    ));
     if after.features.reminders {
         line("  * reminders. Delivered while `tern serve` (or a chat) is running on this device; if it is off, they arrive late and are marked overdue.".into());
     }
@@ -144,7 +178,10 @@ pub fn preview(before: &Config, after: &Config, w: &Wish) -> String {
         line("Turning Telegram off: reminders addressed to Telegram will pause (not move elsewhere). `tern reminders` shows them.".into());
     }
     if !w.unknown.is_empty() {
-        line(format!("Not understood (nothing changed for these): {}", w.unknown.join(" | ")));
+        line(format!(
+            "Not understood (nothing changed for these): {}",
+            w.unknown.join(" | ")
+        ));
     }
     out
 }
@@ -155,7 +192,11 @@ fn ask(q: &str, default: &str) -> String {
     let mut s = String::new();
     let _ = std::io::stdin().lock().read_line(&mut s);
     let s = s.trim();
-    if s.is_empty() { default.to_string() } else { s.to_string() }
+    if s.is_empty() {
+        default.to_string()
+    } else {
+        s.to_string()
+    }
 }
 
 pub async fn run(home: &Path, args: &[String]) -> i32 {
@@ -167,7 +208,12 @@ pub async fn run(home: &Path, args: &[String]) -> i32 {
         }
     };
     if let Some(i) = args.iter().position(|a| a == "--describe") {
-        let text = args[i + 1..].iter().filter(|a| *a != "--apply").cloned().collect::<Vec<_>>().join(" ");
+        let text = args[i + 1..]
+            .iter()
+            .filter(|a| *a != "--apply")
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ");
         let w = understand(&text);
         let after = apply(before.clone(), &w);
         print!("{}", preview(&before, &after, &w));
@@ -176,7 +222,10 @@ pub async fn run(home: &Path, args: &[String]) -> i32 {
                 eprintln!("{e}");
                 return 1;
             }
-            println!("Saved to {}. Nothing was granted beyond what is listed above.", home.join("config.toml").display());
+            println!(
+                "Saved to {}. Nothing was granted beyond what is listed above.",
+                home.join("config.toml").display()
+            );
         } else {
             println!("(preview only: add --apply to save)");
         }
@@ -185,7 +234,10 @@ pub async fn run(home: &Path, args: &[String]) -> i32 {
     // Direct choices.
     let mut cfg = before.clone();
     println!("tern setup. Enter keeps the value in brackets.");
-    let p = ask("Model provider: offline, anthropic, openai, ollama", &cfg.model.provider);
+    let p = ask(
+        "Model provider: offline, anthropic, openai, ollama",
+        &cfg.model.provider,
+    );
     cfg.model.provider = p.clone();
     if p != "offline" {
         let def = match p.as_str() {
@@ -193,20 +245,50 @@ pub async fn run(home: &Path, args: &[String]) -> i32 {
             "openai" => "gpt-4o-mini",
             _ => "llama3.2",
         };
-        cfg.model.model = ask("Model", if cfg.model.model.is_empty() || cfg.model.model == "reader" { def } else { &cfg.model.model });
+        cfg.model.model = ask(
+            "Model",
+            if cfg.model.model.is_empty() || cfg.model.model == "reader" {
+                def
+            } else {
+                &cfg.model.model
+            },
+        );
         cfg.model.endpoint = ask("Endpoint (blank for default)", &cfg.model.endpoint);
         if p != "ollama" {
-            let def = if p == "anthropic" { "ANTHROPIC_API_KEY" } else { "OPENAI_API_KEY" };
-            cfg.model.api_key_env = ask("Environment variable that holds your API key", if cfg.model.api_key_env.is_empty() { def } else { &cfg.model.api_key_env });
+            let def = if p == "anthropic" {
+                "ANTHROPIC_API_KEY"
+            } else {
+                "OPENAI_API_KEY"
+            };
+            cfg.model.api_key_env = ask(
+                "Environment variable that holds your API key",
+                if cfg.model.api_key_env.is_empty() {
+                    def
+                } else {
+                    &cfg.model.api_key_env
+                },
+            );
         }
     } else {
         cfg.model.model = "reader".into();
     }
     cfg.assistant.purpose = ask("One sentence of purpose (optional)", &cfg.assistant.purpose);
-    cfg.features.reminders = ask("Reminders (y/n)", if cfg.features.reminders { "y" } else { "n" }) == "y";
-    cfg.telegram.enabled = ask("Telegram (y/n)", if cfg.telegram.enabled { "y" } else { "n" }) == "y";
-    cfg.features.messaging = ask("Allow messages to others, each approved by you (y/n)", if cfg.features.messaging { "y" } else { "n" }) == "y";
-    cfg.features.code_mode = ask("Code Mode (y/n)", if cfg.features.code_mode { "y" } else { "n" }) == "y";
+    cfg.features.reminders = ask(
+        "Reminders (y/n)",
+        if cfg.features.reminders { "y" } else { "n" },
+    ) == "y";
+    cfg.telegram.enabled = ask(
+        "Telegram (y/n)",
+        if cfg.telegram.enabled { "y" } else { "n" },
+    ) == "y";
+    cfg.features.messaging = ask(
+        "Allow messages to others, each approved by you (y/n)",
+        if cfg.features.messaging { "y" } else { "n" },
+    ) == "y";
+    cfg.features.code_mode = ask(
+        "Code Mode (y/n)",
+        if cfg.features.code_mode { "y" } else { "n" },
+    ) == "y";
     let tz = ask("Time zone (IANA, blank = system)", &cfg.assistant.timezone);
     cfg.assistant.timezone = tz;
     let w = Wish::default();
@@ -227,7 +309,9 @@ mod tests {
 
     #[test]
     fn the_one_sentence_setup() {
-        let w = understand("I want Telegram, private notes and reminders. Use my local model. Ask before messaging anyone else. No access to my files.");
+        let w = understand(
+            "I want Telegram, private notes and reminders. Use my local model. Ask before messaging anyone else. No access to my files.",
+        );
         assert_eq!(w.telegram, Some(true));
         assert_eq!(w.reminders, Some(true));
         assert!(w.local_model && w.ask_before_messaging && w.no_files);
@@ -242,7 +326,10 @@ mod tests {
 
     #[test]
     fn turning_telegram_off_keeps_the_rest() {
-        let on = apply(Config::default(), &understand("I want Telegram and reminders. Use my local model."));
+        let on = apply(
+            Config::default(),
+            &understand("I want Telegram and reminders. Use my local model."),
+        );
         let w = understand("Turn off Telegram. Keep everything else.");
         let off = apply(on.clone(), &w);
         assert!(!off.telegram.enabled);
