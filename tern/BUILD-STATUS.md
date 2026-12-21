@@ -1,16 +1,17 @@
-# BUILD-STATUS (working note for recovery)
+# BUILD-STATUS
 
-Workspace: `tern/` (own Cargo workspace; repo's teammate-runtime crates untouched).
-Crates: model (inference vocab + offline), genai (provider adapter), turn (context/tools/loop), assistant (`tern` lib+bin).
+For the handoff, see `MORNING.md`. This file is the short working state.
 
-## Working
-- tern-model: Request/Event/Outcome/Provider/Cancel; offline Scripted + Reader.
-- tern-genai: genai 0.7 adapter, pinned ServiceTarget; 7 recorded-wire tests (Anthropic + OpenAI SSE, cut stream, auth, unreachable, cancel).
-- tern-turn: tools (validate, bounded), context (Standard w/ summary, plan_turn audit), driver (Standard loop).
-- tern: store (SQLite), notes, reminders + journaled outbox, one-use grants (decide + kani harness), terminal chat, ask/rpc/serve, setup --describe, packs, skills, telegram (teloxide-core).
+## State (end of the overnight session)
+- All five demonstrations run offline: `scripts/demo.sh`.
+- 48 tests pass (`cargo test --workspace --all-features`). The minimal edition's tests pass. clippy with `-D warnings` and fmt are clean.
+- Kani: 2 harnesses verify; the broken variant is caught (`scripts/prove.sh`).
+- Lab results are in `lab/results/` (context, codemode, bench).
+- cargo-dist archives build for Linux x86_64.
+- Commits are on the local branch `claude/sweet-thompson-vs74bg`, **not pushed** (the brief forbids publishing without approval).
 
-## Checks last passing
-- cargo test -p tern-genai, -p tern-turn; manual offline chat with restart + note edit + /trace.
-
-## Next
-- dated-context edition (demo 2), rehearsal fixture script; stop test; temp chat test; tern-ask consumer; Code Mode worker; crash demo; kani run; lab.
+## Open
+- Real-model evaluation of the context candidates (needs a budget).
+- Live Telegram, MCP and provider runs (need credentials and authorization).
+- A third fresh case set before any further change to `dated`.
+- An OS service install for always-on reminders.

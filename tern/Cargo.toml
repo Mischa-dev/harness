@@ -28,3 +28,8 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 lto = "thin"
 codegen-units = 4
 strip = true
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"
