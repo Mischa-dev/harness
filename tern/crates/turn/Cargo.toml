@@ -1,0 +1,11 @@
+[package]
+name = "tern-turn"
+description = "An ordinary agent turn: context selection, tool handling and a replaceable loop, each usable alone."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+tern-model = { path = "../model" }
+serde = { workspace = true }
+serde_json = { workspace = true }
