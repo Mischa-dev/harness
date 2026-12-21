@@ -1,0 +1,12 @@
+[package]
+name = "tern-ask"
+description = "An independent application: asks a model one question using only tern-model and an adapter."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+tern-model = { path = "../../crates/model" }
+tern-genai = { path = "../../crates/genai" }
+tokio = { version = "1", features = ["rt", "macros"] }

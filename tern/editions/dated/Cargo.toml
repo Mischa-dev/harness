@@ -1,0 +1,17 @@
+[package]
+name = "tern-dated"
+description = "An edition of tern composed from outside: a date-aware context strategy that never summarizes, and a direct loop."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+tern = { path = "../../crates/assistant" }
+tern-turn = { path = "../../crates/turn" }
+tern-model = { path = "../../crates/model" }
+jiff = "0.2"
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

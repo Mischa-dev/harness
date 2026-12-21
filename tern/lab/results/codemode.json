@@ -1,0 +1,396 @@
+[
+  {
+    "scenario": "rehearsal week (cold worker cache)",
+    "result": {
+      "path": "direct",
+      "model_rounds": 4,
+      "direct_tool_calls": 3,
+      "est_tokens_total": 2772,
+      "est_tool_description_tokens_per_request": 427,
+      "disclosed_names_or_titles": 11,
+      "truncated_results_seen": 0,
+      "wall_ms": 5.1,
+      "receipts": [
+        {
+          "call": "rehearsals_list",
+          "id": "1",
+          "ok": true,
+          "ms": 0,
+          "result_bytes": 168
+        },
+        {
+          "call": "calendar_list",
+          "id": "2",
+          "ok": true,
+          "ms": 0,
+          "result_bytes": 617
+        },
+        {
+          "call": "calendar_list",
+          "id": "3",
+          "ok": true,
+          "ms": 0,
+          "result_bytes": 817
+        }
+      ],
+      "last_tool_result": {
+        "role": "user",
+        "parts": [
+          {
+            "type": "tool_result",
+            "call_id": "3",
+            "content": "{\"events\":[{\"ref\":\"cal:p2:0\",\"id\":\"A\",\"rev\":1,\"status\":\"confirmed\",\"start_ms\":1933456500000,\"end_ms\":1933457400000,\"local_date\":\"2031-04-08\",\"title\":\"Dentist call with Priya\",\"attendees\":[\"priya@example.org\"]},{\"ref\":\"cal:p2:1\",\"id\":\"C\",\"rev\":2,\"status\":\"cancelled\",\"start_ms\":1933629600000,\"end_ms\":1933630800000,\"local_date\":\"2031-04-10\",\"title\":\"Call with Sam about the flat\",\"attendees\":[\"sam@example.org\"]},{\"ref\":\"cal:p2:2\",\"id\":\"D\",\"rev\":1,\"status\":\"confirmed\",\"start_ms\":1933632600000,\"end_ms\":1933634400000,\"local_date\":\"2031-04-10\",\"title\":\"Late drinks with Ola\",\"attendees\":[\"ola@example.org\"]},{\"ref\":\"cal:p2:3\",\"id\":\"E\",\"rev\":1,\"status\":\"confirmed\",\"start_ms\":1933631100000,\"end_ms\":1933632900000,\"local_date\":\"2031-04-10\",\"title\":\"Video call with Jun\",\"attendees\":[\"jun@example.org\"]}],\"next_page\":null}",
+            "is_error": false
+          }
+        ]
+      },
+      "status": {
+        "status": "finished"
+      }
+    }
+  },
+  {
+    "scenario": "rehearsal week (cold worker cache)",
+    "result": {
+      "path": "code_mode",
+      "model_rounds": 2,
+      "direct_tool_calls": 1,
+      "est_tokens_total": 2067,
+      "est_tool_description_tokens_per_request": 669,
+      "disclosed_names_or_titles": 0,
+      "truncated_results_seen": 0,
+      "wall_ms": 962.4,
+      "receipts": [
+        {
+          "call": "code_run",
+          "id": "1",
+          "ok": true,
+          "ms": 959,
+          "result_bytes": 564
+        }
+      ],
+      "last_tool_result": {
+        "role": "user",
+        "parts": [
+          {
+            "type": "tool_result",
+            "call_id": "1",
+            "content": "{\"ok\":true,\"result\":{\"nights\":[{\"date\":\"2031-04-08\",\"conflicts\":1},{\"date\":\"2031-04-10\",\"conflicts\":1}]},\"host\":{\"complete\":true,\"stopped\":false,\"calls\":[{\"op\":\"rehearsals.list\",\"status\":\"ok\",\"ms\":0,\"bytes\":168,\"truncated\":false},{\"op\":\"calendar.list\",\"status\":\"ok\",\"ms\":0,\"bytes\":617,\"truncated\":false},{\"op\":\"calendar.list\",\"status\":\"ok\",\"ms\":0,\"bytes\":817,\"truncated\":false}],\"denied\":0,\"worker\":\"exited (0)\",\"wall_ms\":959,\"stats\":{\"engine_start_ms\":949.619287,\"wall_ms\":3.122635,\"guest_ms\":0.826214,\"host_calls\":3,\"memory_bytes\":4915200,\"peak_rss_kb\":111544}}}",
+            "is_error": false
+          }
+        ]
+      },
+      "status": {
+        "status": "finished"
+      }
+    }
+  },
+  {
+    "scenario": "rehearsal week (cold worker cache)",
+    "result": {
+      "path": "aggregate_tool",
+      "model_rounds": 2,
+      "direct_tool_calls": 1,
+      "est_tokens_total": 1071,
+      "est_tool_description_tokens_per_request": 427,
+      "disclosed_names_or_titles": 0,
+      "truncated_results_seen": 0,
+      "wall_ms": 1.9,
+      "receipts": [
+        {
+          "call": "calendar_conflicts",
+          "id": "1",
+          "ok": true,
+          "ms": 0,
+          "result_bytes": 112
+        }
+      ],
+      "last_tool_result": {
+        "role": "user",
+        "parts": [
+          {
+            "type": "tool_result",
+            "call_id": "1",
+            "content": "{\"complete\":true,\"nights\":[{\"local_date\":\"2031-04-08\",\"conflicts\":1},{\"local_date\":\"2031-04-10\",\"conflicts\":1}]}",
+            "is_error": false
+          }
+        ]
+      },
+      "status": {
+        "status": "finished"
+      }
+    }
+  },
+  {
+    "scenario": "rehearsal week (warm)",
+    "result": {
+      "path": "direct",
+      "model_rounds": 4,
+      "direct_tool_calls": 3,
+      "est_tokens_total": 2772,
+      "est_tool_description_tokens_per_request": 427,
+      "disclosed_names_or_titles": 11,
+      "truncated_results_seen": 0,
+      "wall_ms": 3.9,
+      "receipts": [
+        {
+          "call": "rehearsals_list",
+          "id": "1",
+          "ok": true,
+          "ms": 0,
+          "result_bytes": 168
+        },
+        {
+          "call": "calendar_list",
+          "id": "2",
+          "ok": true,
+          "ms": 0,
+          "result_bytes": 617
+        },
+        {
+          "call": "calendar_list",
+          "id": "3",
+          "ok": true,
+          "ms": 0,
+          "result_bytes": 817
+        }
+      ],
+      "last_tool_result": {
+        "role": "user",
+        "parts": [
+          {
+            "type": "tool_result",
+            "call_id": "3",
+            "content": "{\"events\":[{\"ref\":\"cal:p2:0\",\"id\":\"A\",\"rev\":1,\"status\":\"confirmed\",\"start_ms\":1933456500000,\"end_ms\":1933457400000,\"local_date\":\"2031-04-08\",\"title\":\"Dentist call with Priya\",\"attendees\":[\"priya@example.org\"]},{\"ref\":\"cal:p2:1\",\"id\":\"C\",\"rev\":2,\"status\":\"cancelled\",\"start_ms\":1933629600000,\"end_ms\":1933630800000,\"local_date\":\"2031-04-10\",\"title\":\"Call with Sam about the flat\",\"attendees\":[\"sam@example.org\"]},{\"ref\":\"cal:p2:2\",\"id\":\"D\",\"rev\":1,\"status\":\"confirmed\",\"start_ms\":1933632600000,\"end_ms\":1933634400000,\"local_date\":\"2031-04-10\",\"title\":\"Late drinks with Ola\",\"attendees\":[\"ola@example.org\"]},{\"ref\":\"cal:p2:3\",\"id\":\"E\",\"rev\":1,\"status\":\"confirmed\",\"start_ms\":1933631100000,\"end_ms\":1933632900000,\"local_date\":\"2031-04-10\",\"title\":\"Video call with Jun\",\"attendees\":[\"jun@example.org\"]}],\"next_page\":null}",
+            "is_error": false
+          }
+        ]
+      },
+      "status": {
+        "status": "finished"
+      }
+    }
+  },
+  {
+    "scenario": "rehearsal week (warm)",
+    "result": {
+      "path": "code_mode",
+      "model_rounds": 2,
+      "direct_tool_calls": 1,
+      "est_tokens_total": 2071,
+      "est_tool_description_tokens_per_request": 669,
+      "disclosed_names_or_titles": 0,
+      "truncated_results_seen": 0,
+      "wall_ms": 12.1,
+      "receipts": [
+        {
+          "call": "code_run",
+          "id": "1",
+          "ok": true,
+          "ms": 9,
+          "result_bytes": 579
+        }
+      ],
+      "last_tool_result": {
+        "role": "user",
+        "parts": [
+          {
+            "type": "tool_result",
+            "call_id": "1",
+            "content": "{\"ok\":true,\"result\":{\"nights\":[{\"date\":\"2031-04-08\",\"conflicts\":1},{\"date\":\"2031-04-10\",\"conflicts\":1}]},\"host\":{\"complete\":true,\"stopped\":false,\"calls\":[{\"op\":\"rehearsals.list\",\"status\":\"ok\",\"ms\":0,\"bytes\":168,\"truncated\":false},{\"op\":\"calendar.list\",\"status\":\"ok\",\"ms\":0,\"bytes\":617,\"truncated\":false},{\"op\":\"calendar.list\",\"status\":\"ok\",\"ms\":0,\"bytes\":817,\"truncated\":false}],\"denied\":0,\"worker\":\"exited (0)\",\"wall_ms\":9,\"stats\":{\"engine_start_ms\":4.381803,\"wall_ms\":2.7713780000000003,\"guest_ms\":0.8162379999999999,\"host_calls\":3,\"memory_bytes\":4915200,\"peak_rss_kb\":20600}}}",
+            "is_error": false
+          }
+        ]
+      },
+      "status": {
+        "status": "finished"
+      }
+    }
+  },
+  {
+    "scenario": "rehearsal week (warm)",
+    "result": {
+      "path": "aggregate_tool",
+      "model_rounds": 2,
+      "direct_tool_calls": 1,
+      "est_tokens_total": 1071,
+      "est_tool_description_tokens_per_request": 427,
+      "disclosed_names_or_titles": 0,
+      "truncated_results_seen": 0,
+      "wall_ms": 1.8,
+      "receipts": [
+        {
+          "call": "calendar_conflicts",
+          "id": "1",
+          "ok": true,
+          "ms": 0,
+          "result_bytes": 112
+        }
+      ],
+      "last_tool_result": {
+        "role": "user",
+        "parts": [
+          {
+            "type": "tool_result",
+            "call_id": "1",
+            "content": "{\"complete\":true,\"nights\":[{\"local_date\":\"2031-04-08\",\"conflicts\":1},{\"local_date\":\"2031-04-10\",\"conflicts\":1}]}",
+            "is_error": false
+          }
+        ]
+      },
+      "status": {
+        "status": "finished"
+      }
+    }
+  },
+  {
+    "scenario": "big",
+    "result": {
+      "path": "direct",
+      "model_rounds": 8,
+      "direct_tool_calls": 7,
+      "est_tokens_total": 79049,
+      "est_tool_description_tokens_per_request": 427,
+      "disclosed_names_or_titles": 11,
+      "truncated_results_seen": 4,
+      "wall_ms": 38.8,
+      "receipts": [
+        {
+          "call": "rehearsals_list",
+          "id": "1",
+          "ok": true,
+          "ms": 1,
+          "result_bytes": 168
+        },
+        {
+          "call": "calendar_list",
+          "id": "p1",
+          "ok": true,
+          "ms": 3,
+          "result_bytes": 16396
+        },
+        {
+          "call": "calendar_list",
+          "id": "p2",
+          "ok": true,
+          "ms": 3,
+          "result_bytes": 16396
+        },
+        {
+          "call": "calendar_list",
+          "id": "p3",
+          "ok": true,
+          "ms": 3,
+          "result_bytes": 16396
+        },
+        {
+          "call": "calendar_list",
+          "id": "p4",
+          "ok": true,
+          "ms": 3,
+          "result_bytes": 16396
+        },
+        {
+          "call": "calendar_list",
+          "id": "p5",
+          "ok": true,
+          "ms": 1,
+          "result_bytes": 617
+        },
+        {
+          "call": "calendar_list",
+          "id": "p6",
+          "ok": true,
+          "ms": 3,
+          "result_bytes": 817
+        }
+      ],
+      "last_tool_result": {
+        "role": "user",
+        "parts": [
+          {
+            "type": "tool_result",
+            "call_id": "p6",
+            "content": "{\"events\":[{\"ref\":\"cal:p6:0\",\"id\":\"A\",\"rev\":1,\"status\":\"confirmed\",\"start_ms\":1933456500000,\"end_ms\":1933457400000,\"local_date\":\"2031-04-08\",\"title\":\"Dentist call with Priya\",\"attendees\":[\"priya@example.org\"]},{\"ref\":\"cal:p6:1\",\"id\":\"C\",\"rev\":2,\"status\":\"cancelled\",\"start_ms\":1933629600000,\"end_ms\":1933630800000,\"local_date\":\"2031-04-10\",\"title\":\"Call with Sam about the flat\",\"attendees\":[\"sam@example.org\"]},{\"ref\":\"cal:p6:2\",\"id\":\"D\",\"rev\":1,\"status\":\"confirmed\",\"start_ms\":1933632600000,\"end_ms\":1933634400000,\"local_date\":\"2031-04-10\",\"title\":\"Late drinks with Ola\",\"attendees\":[\"ola@example.org\"]},{\"ref\":\"cal:p6:3\",\"id\":\"E\",\"rev\":1,\"status\":\"confirmed\",\"start_ms\":1933631100000,\"end_ms\":1933632900000,\"local_date\":\"2031-04-10\",\"title\":\"Video call with Jun\",\"attendees\":[\"jun@example.org\"]}],\"next_page\":null}",
+            "is_error": false
+          }
+        ]
+      },
+      "status": {
+        "status": "finished"
+      }
+    }
+  },
+  {
+    "scenario": "big",
+    "result": {
+      "path": "code_mode",
+      "model_rounds": 2,
+      "direct_tool_calls": 1,
+      "est_tokens_total": 2145,
+      "est_tool_description_tokens_per_request": 669,
+      "disclosed_names_or_titles": 0,
+      "truncated_results_seen": 0,
+      "wall_ms": 54.2,
+      "receipts": [
+        {
+          "call": "code_run",
+          "id": "1",
+          "ok": true,
+          "ms": 51,
+          "result_bytes": 874
+        }
+      ],
+      "last_tool_result": {
+        "role": "user",
+        "parts": [
+          {
+            "type": "tool_result",
+            "call_id": "1",
+            "content": "{\"ok\":true,\"result\":{\"nights\":[{\"date\":\"2031-04-08\",\"conflicts\":1},{\"date\":\"2031-04-10\",\"conflicts\":1}]},\"host\":{\"complete\":true,\"stopped\":false,\"calls\":[{\"op\":\"rehearsals.list\",\"status\":\"ok\",\"ms\":1,\"bytes\":168,\"truncated\":false},{\"op\":\"calendar.list\",\"status\":\"ok\",\"ms\":4,\"bytes\":20296,\"truncated\":false},{\"op\":\"calendar.list\",\"status\":\"ok\",\"ms\":3,\"bytes\":20296,\"truncated\":false},{\"op\":\"calendar.list\",\"status\":\"ok\",\"ms\":3,\"bytes\":20296,\"truncated\":false},{\"op\":\"calendar.list\",\"status\":\"ok\",\"ms\":3,\"bytes\":20296,\"truncated\":false},{\"op\":\"calendar.list\",\"status\":\"ok\",\"ms\":1,\"bytes\":617,\"truncated\":false},{\"op\":\"calendar.list\",\"status\":\"ok\",\"ms\":2,\"bytes\":817,\"truncated\":false}],\"denied\":0,\"worker\":\"exited (0)\",\"wall_ms\":50,\"stats\":{\"engine_start_ms\":5.456474999999999,\"wall_ms\":41.802629,\"guest_ms\":3.696729,\"host_calls\":7,\"memory_bytes\":5111808,\"peak_rss_kb\":21964}}}",
+            "is_error": false
+          }
+        ]
+      },
+      "status": {
+        "status": "finished"
+      }
+    }
+  },
+  {
+    "scenario": "big",
+    "result": {
+      "path": "aggregate_tool",
+      "model_rounds": 2,
+      "direct_tool_calls": 1,
+      "est_tokens_total": 1071,
+      "est_tool_description_tokens_per_request": 427,
+      "disclosed_names_or_titles": 0,
+      "truncated_results_seen": 0,
+      "wall_ms": 9.4,
+      "receipts": [
+        {
+          "call": "calendar_conflicts",
+          "id": "1",
+          "ok": true,
+          "ms": 7,
+          "result_bytes": 112
+        }
+      ],
+      "last_tool_result": {
+        "role": "user",
+        "parts": [
+          {
+            "type": "tool_result",
+            "call_id": "1",
+            "content": "{\"complete\":true,\"nights\":[{\"local_date\":\"2031-04-08\",\"conflicts\":1},{\"local_date\":\"2031-04-10\",\"conflicts\":1}]}",
+            "is_error": false
+          }
+        ]
+      },
+      "status": {
+        "status": "finished"
+      }
+    }
+  }
+]
