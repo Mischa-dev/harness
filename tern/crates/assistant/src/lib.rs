@@ -5,7 +5,8 @@
 //! parts, and an outside crate can replace any of them through
 //! [`Builder`]: the context strategy, the loop, the provider, or the tools.
 
-pub mod approval;
+pub use tern_approval as approval;
+pub mod cli;
 pub mod codemode;
 pub mod config;
 pub mod outbox;

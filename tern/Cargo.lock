@@ -2171,11 +2171,27 @@ dependencies = [
  "serde_json",
  "teloxide-core",
  "tempfile",
+ "tern-approval",
  "tern-genai",
  "tern-model",
  "tern-turn",
  "tokio",
  "toml",
+]
+
+[[package]]
+name = "tern-approval"
+version = "0.1.0"
+
+[[package]]
+name = "tern-dated"
+version = "0.1.0"
+dependencies = [
+ "jiff 0.2.46",
+ "serde_json",
+ "tern",
+ "tern-model",
+ "tern-turn",
 ]
 
 [[package]]

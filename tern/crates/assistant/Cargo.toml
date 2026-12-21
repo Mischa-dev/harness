@@ -21,6 +21,7 @@ mcp = ["dep:rmcp"]
 tern-model = { path = "../model" }
 tern-turn = { path = "../turn" }
 tern-genai = { path = "../genai" }
+tern-approval = { path = "../approval" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal", "io-std", "io-util", "process"] }

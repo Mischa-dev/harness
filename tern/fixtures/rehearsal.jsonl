@@ -1,0 +1,18 @@
+// Fictional history for demonstration 2 (section 3 of the brief). Invented people and places.
+{"date":"2031-03-28","role":"user","text":"Remember that choir rehearses Thursdays at North Hall at seven."}
+{"date":"2031-03-28","note":"Choir rehearses Thursdays at North Hall at seven."}
+{"date":"2031-03-28","role":"assistant","text":"Saved: choir rehearses Thursdays at North Hall at seven."}
+{"date":"2031-03-29","role":"user","text":"Add oat milk and lemons to the shopping list idea."}
+{"date":"2031-03-29","role":"assistant","text":"Noted for when you write the list."}
+{"date":"2031-03-30","role":"user","text":"How long should I steep green tea?"}
+{"date":"2031-03-30","role":"assistant","text":"About two to three minutes at 80 C."}
+{"date":"2031-04-01","role":"user","text":"For April 3 only, we're rehearsing at the Library instead. Same time."}
+{"date":"2031-04-01","role":"assistant","text":"Got it."}
+{"date":"2031-04-02","role":"user","text":"What's a good name for a houseplant?"}
+{"date":"2031-04-02","role":"assistant","text":"Fernando, if it is a fern."}
+{"date":"2031-04-02","role":"user","text":"Ha. Remind me what rhymes with orange."}
+{"date":"2031-04-02","role":"assistant","text":"Very little. Door hinge, loosely."}
+{"date":"2031-04-02","role":"user","text":"Should I water it weekly?"}
+{"date":"2031-04-02","role":"assistant","text":"Check the soil first; most ferns like it slightly moist."}
+{"date":"2031-04-02","role":"user","text":"Thanks, that's all for today."}
+{"date":"2031-04-02","role":"assistant","text":"Good night."}

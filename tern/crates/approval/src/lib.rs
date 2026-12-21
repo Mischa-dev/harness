@@ -2,7 +2,7 @@
 //!
 //! [`decide`] is the production decision. It is a pure function so that the
 //! same code is (a) called inside the SQLite transaction that serializes real
-//! contenders ([`crate::store::Store::accept_grant`]) and (b) checked with Kani
+//! contenders (`tern::store::Store::contend_grant`) and (b) checked with Kani
 //! over every ordering of up to four events (see `proofs` at the bottom).
 
 /// What a grant authorizes: exactly one action, to one recipient, with one payload.
@@ -151,7 +151,7 @@ mod tests {
     }
 }
 
-/// Kani proofs. Run with `cargo kani -p tern --harness <name>` (see PROOFS.md).
+/// Kani proofs. Run with `cargo kani -p tern-approval --harness <name>` (see PROOFS.md).
 #[cfg(kani)]
 mod proofs {
     use super::*;
