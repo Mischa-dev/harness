@@ -178,6 +178,13 @@ impl Store {
         })
     }
 
+    /// Separate a waiting action from the turn that proposed it, so the owner
+    /// can approve it later on its own. That turn's stop still counted until now.
+    pub fn detach(&self, id: i64) -> Result<()> {
+        self.db().execute("UPDATE actions SET turn = NULL WHERE id = ?1 AND state = 'waiting'", [id])?;
+        Ok(())
+    }
+
     pub fn decline(&self, id: i64) -> Result<()> {
         self.write(|tx| {
             withdraw(tx, id)?;

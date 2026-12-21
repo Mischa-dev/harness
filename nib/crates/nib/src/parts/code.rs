@@ -23,11 +23,19 @@ use crate::part::{Desk, Part};
 pub struct Code;
 
 /// Where the helper is, if it is installed.
-pub fn helper(home: &Path) -> Option<PathBuf> {
+fn helper(home: &Path) -> Option<PathBuf> {
     let name = if cfg!(windows) { "nib-code.exe" } else { "nib-code" };
     let beside = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(name)));
     let set = std::env::var_os("NIB_CODE").map(PathBuf::from);
     set.into_iter().chain(beside).chain([home.join("bin").join(name)]).find(|p| p.is_file())
+}
+
+/// Where the helper keeps its compiled engine. It is native code, so only the
+/// owner may write there. Without it each program starts about a second later.
+fn code_cache(home: &Path) -> PathBuf {
+    let dir = home.join("cache").join("code");
+    let _ = crate::store::private_dir(&home.join("cache")).and_then(|()| crate::store::private_dir(&dir));
+    dir
 }
 
 /// Limits on one program, all enforced outside the program.
@@ -74,13 +82,26 @@ pub struct CodeResult {
     pub total_ms: u64,
 }
 
+/// The program that runs scripts, and where it keeps its compiled engine.
+#[derive(Clone, Debug)]
+pub struct Helper {
+    pub program: PathBuf,
+    pub cache: PathBuf,
+}
+
+impl Helper {
+    /// The one installed for this data, if there is one.
+    pub fn find(home: &Path) -> Option<Self> {
+        Some(Self { program: helper(home)?, cache: code_cache(home) })
+    }
+}
+
 /// Run one program in a fresh helper process. `call` handles each operation.
 /// The helper is ended before this returns, whatever happened.
 pub async fn run_script<F, Fut>(
-    helper: &Path,
+    helper: &Helper,
     script: &str,
     names: &[String],
-    input: Option<Value>,
     now: i64,
     limits: &ScriptLimits,
     stop: CancellationToken,
@@ -94,7 +115,9 @@ where
     if script.len() > limits.script_bytes {
         return Err(format!("the program is longer than {} bytes", limits.script_bytes));
     }
-    let mut child = tokio::process::Command::new(helper)
+    let mut child = tokio::process::Command::new(&helper.program)
+        .arg("--cache")
+        .arg(&helper.cache)
         .env_clear()
         .current_dir("/")
         .stdin(Stdio::piped())
@@ -107,10 +130,7 @@ where
     // A line can hold one value plus its envelope and escapes.
     let line_limit = limits.value_bytes.max(limits.result_bytes) * 2 + 65_536;
     let mut lines = BufReader::new(child.stdout.take().ok_or("no stdout")?);
-    let mut run = json!({ "script": script, "tools": names, "now_ms": now * 1000, "limits": limits });
-    if let Some(input) = input {
-        run["input"] = input;
-    }
+    let run = json!({ "script": script, "tools": names, "now_ms": now * 1000, "limits": limits });
     let first = format!("{}\n", json!({ "run": run }));
     let send = |e: std::io::Error| format!("the Code Mode helper stopped listening: {e}");
     stdin.write_all(first.as_bytes()).await.map_err(send)?;
@@ -288,7 +308,7 @@ impl Part for Code {
                     "Run a short JavaScript program and get back only what it returns. Use it to filter, join, count \
                      or page through many results. For a single lookup call the tool directly. Write the body of an \
                      async function and end with `return`. Return only what the answer needs. Failed calls throw. \
-                     There is no network, file or module access. Available functions:\n{}",
+                     There is no network, file, module or timer access. Available functions:\n{}",
                     if signatures.is_empty() { "(none)".into() } else { signatures.join("\n") }
                 );
                 spec("run_code", &description, &[("code", json!({ "type": "string" }))])
@@ -305,7 +325,7 @@ impl Part for Code {
 }
 
 async fn execute(desk: &Arc<Desk>, script: &str) -> ToolResult {
-    let helper = helper(&desk.config.home).ok_or_else(|| {
+    let helper = Helper::find(&desk.config.home).ok_or_else(|| {
         ToolError::Failed("the Code Mode helper (nib-code) is not installed, so use the tools directly".into())
     })?;
     let limits: ScriptLimits = match desk.config.local.extra.get("code") {
@@ -335,7 +355,7 @@ async fn execute(desk: &Arc<Desk>, script: &str) -> ToolResult {
             result
         }
     };
-    let done = run_script(&helper, script, &names, None, desk.store.now(), &limits, desk.stop.clone(), call)
+    let done = run_script(&helper, script, &names, desk.store.now(), &limits, desk.stop.clone(), call)
         .await
         .map_err(ToolError::Failed)?;
     let trouble = account.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();

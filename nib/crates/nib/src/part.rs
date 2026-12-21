@@ -44,6 +44,10 @@ pub trait Part: Send + Sync {
     fn destination(&self, _config: &Config) -> Option<Arc<dyn Destination>> {
         None
     }
+    /// Handle `nib NAME ...` for this part, such as pairing an account.
+    async fn command(&self, _assistant: &Arc<Assistant>, _arguments: &[String]) -> Result<(), String> {
+        Err(format!("{} has no commands of its own", self.name()))
+    }
     /// Work to do while `nib up` runs. Returns when `stop` fires.
     async fn run(&self, _assistant: Arc<Assistant>, _stop: CancellationToken) -> Result<(), String> {
         Ok(())

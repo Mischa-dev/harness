@@ -154,7 +154,7 @@ pub fn day_in(text: &str, today: Date) -> Option<Date> {
             return Some(date);
         }
         if let Some(month) = month(word)
-            && let Some(day) = number(next).or_else(|| number(previous))
+            && let Some(day) = number(next).or_else(|| number(if previous == "of" && i > 1 { &words[i - 2] } else { previous }))
         {
             let year = words.get(i + 2).or(words.get(i + 1)).and_then(|y| y.parse::<i16>().ok()).filter(|y| *y > 1900);
             let date = Date::new(year.unwrap_or(today.year()), month, day).ok()?;
@@ -294,10 +294,12 @@ mod tests {
     fn days() {
         assert_eq!(day("Where am I going tonight?").as_deref(), Some("2031-04-03"));
         assert_eq!(day("where on April 10?").as_deref(), Some("2031-04-10"));
-        assert_eq!(day("on the 10th of April").as_deref(), None);
+        assert_eq!(day("on the 10th of April").as_deref(), Some("2031-04-10"));
         assert_eq!(day("next Thursday").as_deref(), Some("2031-04-10"));
         assert_eq!(day("where did we meet on Tuesday").as_deref(), Some("2031-04-01"));
-        assert_eq!(day("January 5").as_deref(), Some("2032-01-05"));
+        assert_eq!(day("January 5").as_deref(), Some("2031-01-05"));
+        let december = thursday().date().with().month(12).build().unwrap();
+        assert_eq!(day_in("January 5", december).unwrap().to_string(), "2032-01-05");
         assert_eq!(day("I may be late").as_deref(), None);
     }
 

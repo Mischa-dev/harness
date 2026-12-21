@@ -9,7 +9,7 @@ publish.workspace = true
 [features]
 # The official edition. A smaller one can leave Telegram out entirely.
 default = ["telegram"]
-telegram = ["dep:teloxide-core"]
+telegram = ["dep:teloxide-core", "dep:reqwest", "dep:getrandom"]
 
 [dependencies]
 nib-model.workspace = true
@@ -22,10 +22,14 @@ rusqlite.workspace = true
 rustyline = { version = "17", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
+sha2 = { version = "0.10", default-features = false }
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = { version = "0.7", default-features = false }
 toml.workspace = true
 teloxide-core = { version = "0.13", default-features = false, features = ["rustls"], optional = true }
+# Both are already in the tree through teloxide-core.
+reqwest = { version = "0.12", default-features = false, features = ["json"], optional = true }
+getrandom = { version = "0.4", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

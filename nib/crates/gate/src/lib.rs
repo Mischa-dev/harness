@@ -10,6 +10,11 @@
 #[cfg(kani)]
 mod proofs;
 
+/// The source these decisions were built from, and the record of what was
+/// proved about it. A record for other source proves nothing here.
+pub const SOURCE: [&str; 2] = [include_str!("lib.rs"), include_str!("proofs.rs")];
+pub const EVIDENCE: &str = include_str!("../evidence.json");
+
 /// The exact action an approval covers. Changing any part changes the action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Terms<'a> {

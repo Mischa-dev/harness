@@ -810,6 +810,35 @@ impl Store {
         Ok(new)
     }
 
+    /// The chat paired with a space on another service, if there is one.
+    pub fn linked_chat(&self, via: &str, space: i64) -> Result<Option<String>> {
+        let sql = "SELECT chat FROM links WHERE via = ?1 AND space = ?2 ORDER BY created LIMIT 1";
+        Ok(self.db().query_row(sql, params![via, space], |r| r.get(0)).optional()?)
+    }
+
+    pub fn message_text(&self, space: i64, id: i64) -> Result<String> {
+        let sql = "SELECT m.text FROM messages m JOIN conversations c ON c.id = m.conversation WHERE m.id = ?1 AND c.space = ?2";
+        Ok(self.db().query_row(sql, [id, space], |r| r.get(0))?)
+    }
+
+    /// Whether a note or message existed before a turn began.
+    pub fn known_before(&self, space: i64, reference: &str, turn: i64) -> Result<bool> {
+        let (sql, id) = match split_ref(reference) {
+            Some(('n', id)) => (
+                "SELECT n.source IS NULL AND n.at <= t.started OR n.source IN (SELECT id FROM messages WHERE turn < t.id)
+                 FROM notes n, turns t WHERE n.id = ?1 AND n.space = ?2 AND t.id = ?3",
+                id,
+            ),
+            Some((_, id)) => (
+                "SELECT m.turn < ?3 FROM messages m JOIN conversations c ON c.id = m.conversation
+                 WHERE m.id = ?1 AND c.space = ?2",
+                id,
+            ),
+            None => return Ok(false),
+        };
+        Ok(self.db().query_row(sql, [id, space, turn], |r| r.get(0)).optional()?.unwrap_or(false))
+    }
+
     /// Copy the database to a file while it is in use.
     pub fn backup(&self, to: &Path) -> Result<()> {
         if to.exists() {
@@ -892,12 +921,12 @@ pub fn unique() -> String {
 }
 
 #[cfg(unix)]
-fn private_dir(path: &Path) -> std::io::Result<()> {
+pub(crate) fn private_dir(path: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(path)
 }
 #[cfg(not(unix))]
-fn private_dir(path: &Path) -> std::io::Result<()> {
+pub(crate) fn private_dir(path: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(path)
 }
 

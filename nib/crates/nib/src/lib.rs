@@ -4,17 +4,18 @@
 //! them. [`cli::main`] is the whole command line over any edition.
 
 pub mod assistant;
-
+pub mod cli;
 pub mod config;
+pub mod evidence;
 pub mod offline;
 pub mod outbox;
-
+pub mod pack;
 pub mod part;
 pub mod parts;
 pub mod reminders;
-
+pub mod setup;
 pub mod store;
-
+pub mod term;
 pub mod when;
 
 pub use assistant::{Assistant, Chat, History, Outcome, Report};

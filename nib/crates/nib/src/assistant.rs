@@ -200,6 +200,29 @@ impl Assistant {
         all
     }
 
+    /// Every tool the switched-on parts offer in a private chat here.
+    pub fn tool_list(self: &Arc<Self>, config: &Config, space: i64) -> Result<Vec<(String, ToolSpec, Effect)>> {
+        let desk = Arc::new(Desk {
+            store: self.store.clone(),
+            config: Arc::new(config.clone()),
+            space,
+            conversation: None,
+            turn: None,
+            message: None,
+            via: "terminal".into(),
+            recipient: "you".into(),
+            stop: CancellationToken::new(),
+            client: Arc::new(crate::part::Quiet),
+            destinations: Destinations::default(),
+            run: OnceLock::new(),
+        });
+        let mut all = vec![];
+        for part in self.edition.parts.iter().filter(|p| config.feature(p.name())) {
+            all.extend(part.tools(&desk).iter().map(|t| (part.name().to_string(), t.spec(), t.effect())));
+        }
+        Ok(all)
+    }
+
     /// Answer one message.
     pub async fn turn(
         &self,

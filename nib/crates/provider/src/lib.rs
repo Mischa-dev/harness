@@ -379,3 +379,14 @@ fn clip(text: &str) -> String {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if text.chars().count() > 300 { text.chars().take(300).chain("…".chars()).collect() } else { text }
 }
+
+/// Ask an endpoint which models it offers. Sends the key and nothing else.
+pub async fn models(protocol: Protocol, endpoint: &str, key: Option<&str>) -> Result<Vec<String>, String> {
+    let route = Route { protocol, endpoint: endpoint.into(), model: "none".into(), key: key.map(str::to_string) };
+    let remote = Remote::new(route)?;
+    let (endpoint, auth) = (remote.target().endpoint, remote.target().auth);
+    let client = &remote.client;
+    let names = client.all_model_names(protocol.adapter(), (endpoint, auth));
+    let names = tokio::time::timeout(Duration::from_secs(10), names).await.map_err(|_| "no answer in 10 seconds")?;
+    names.map_err(|e| explain(&e).1)
+}

@@ -312,11 +312,13 @@ fn refused(code: &str, message: impl Into<String>) -> ToolError {
 
 fn read_message(input: &mut impl BufRead, line_bytes: usize) -> Result<FromHost, Failure> {
     let mut line = Vec::new();
-    let read = input.take(line_bytes as u64 + 1).read_until(b'\n', &mut line);
+    let read = input.by_ref().take(line_bytes as u64 + 1).read_until(b'\n', &mut line);
     if read.is_err() || line.is_empty() {
         return Err(Failure::new(Kind::Stopped, "the host went away"));
     }
     if line.len() > line_bytes {
+        // Read to its end, or the host could be left writing to a closed pipe.
+        let _ = input.skip_until(b'\n');
         return Err(Failure::new(Kind::TooLarge, format!("the host sent a line over {line_bytes} bytes")));
     }
     serde_json::from_slice(&line).map_err(|e| Failure::new(Kind::Stopped, format!("bad line from the host: {e}")))
