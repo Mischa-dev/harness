@@ -9,12 +9,12 @@ mod skills;
 #[cfg(feature = "telegram")]
 pub mod telegram;
 
-pub use code::{Code, CodeResult, Helper, RUN_CODE, ScriptLimits, run_script};
+pub use code::{Code, CodeResult, Helper, ScriptLimits, run_script};
 pub use history::History;
 pub use messages::{Messages, deliver_approved};
 pub use notes::Notes;
 pub use reminders::Reminders;
-pub use skills::{Skill, Skills, find_skills, read_skill};
+pub use skills::{Skill, Skills, catalog, find_skills, read_skill, suggestion};
 
 use std::sync::Arc;
 

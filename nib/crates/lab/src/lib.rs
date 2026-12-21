@@ -1,5 +1,6 @@
 //! Demonstrations, measurements and experiments, from outside the assistant.
 
+pub mod bench;
 pub mod calendar;
 pub mod compare;
 pub mod confine;

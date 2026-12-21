@@ -8,7 +8,10 @@ use serde::Serialize;
 use serde_json::json;
 
 use super::{desk_tool, spec, text};
-use crate::part::{Desk, Part};
+use crate::{
+    config::Config,
+    part::{Desk, Part},
+};
 
 /// Procedures written for people and models, in the Agent Skills format. Only
 /// the skills switched on add a line to a request. The rest cost nothing.
@@ -66,12 +69,38 @@ pub fn read_skill(folder: &Path) -> Result<Skill, String> {
 
 /// Skills installed here, whether or not they are on.
 pub fn find_skills(home: &Path) -> Vec<Skill> {
-    let mut found: Vec<Skill> = std::fs::read_dir(home.join("skills"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| read_skill(&e.path()).ok())
-        .collect();
+    skills_in(&home.join("skills"))
+}
+
+/// Skills in the owner's catalogs. None of them is installed by being there.
+pub fn catalog(config: &Config) -> Vec<Skill> {
+    config.local.catalogs.iter().flat_map(|folder| skills_in(folder)).collect()
+}
+
+/// One skill from a catalog that seems to fit what was just asked. Never one
+/// that is installed, was removed, or was dismissed. Runs here, after the
+/// answer, and tells no model about it.
+pub fn suggestion(config: &Config, question: &str) -> Option<Skill> {
+    if config.local.catalogs.is_empty() || !config.feature("skills") {
+        return None;
+    }
+    let words = |text: &str| -> std::collections::BTreeSet<String> {
+        let long = text.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() > 3);
+        long.map(|w| w.to_lowercase().trim_end_matches('s').to_string()).collect()
+    };
+    let asked = words(question);
+    let known = |s: &Skill| {
+        config.local.dismissed.contains(&s.name)
+            || config.local.skills.contains_key(&s.name)
+            || config.home.join("skills").join(&s.name).exists()
+    };
+    let shared = |s: &Skill| words(&format!("{} {}", s.name, s.description)).intersection(&asked).count();
+    catalog(config).into_iter().filter(|s| !known(s) && shared(s) >= 2).max_by_key(shared)
+}
+
+fn skills_in(folder: &Path) -> Vec<Skill> {
+    let mut found: Vec<Skill> =
+        std::fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|e| read_skill(&e.path()).ok()).collect();
     found.sort_by(|a, b| a.name.cmp(&b.name));
     found
 }

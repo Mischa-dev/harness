@@ -115,6 +115,18 @@ impl Desk {
     pub fn script_tools(&self) -> Vec<(nib_model::ToolSpec, Option<String>)> {
         self.run.get().and_then(Weak::upgrade).map(|run| run.script_tools()).unwrap_or_default()
     }
+    /// Ask the model on behalf of a part. It counts against the same limits
+    /// and appears in the trace under `purpose`. The text is not shown.
+    pub async fn infer(
+        &self,
+        request: nib_model::Request,
+        purpose: &str,
+    ) -> Result<nib_model::Response, nib_turn::Halt> {
+        match self.run.get().and_then(Weak::upgrade) {
+            Some(run) => run.ask(request, purpose).await,
+            None => Err(nib_turn::Halt::Stopped),
+        }
+    }
     /// The id of the call record a tool is running under.
     pub fn current_call(&self) -> i64 {
         self.run.get().and_then(Weak::upgrade).map_or(0, |run| run.current_call())

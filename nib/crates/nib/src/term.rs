@@ -388,6 +388,7 @@ pub async fn talk(assistant: Arc<Assistant>, mut chat: Chat, resumed: Option<Str
 
     let prompt = if style.0 { "\x1b[36m›\x1b[0m " } else { "> " };
     let mut last: Option<Outcome> = None;
+    let mut suggested = false;
     loop {
         // The editor blocks, so it moves to its own thread and back.
         at_prompt.store(true, Ordering::Relaxed);
@@ -456,6 +457,19 @@ pub async fn talk(assistant: Arc<Assistant>, mut chat: Chat, resumed: Option<Str
             Ok(outcome) => {
                 if let Some(footer) = footer(&outcome, style) {
                     println!("{footer}");
+                }
+                if !suggested
+                    && !temporary(&chat)
+                    && let Some(skill) = crate::parts::suggestion(&assistant.config()?, line)
+                {
+                    suggested = true;
+                    println!(
+                        "{}",
+                        style.dim(&format!(
+                            "The skill {} might help here: {}\n/skills add {} installs it. /skills never {} hides this for good.",
+                            skill.name, skill.description, skill.name, skill.name
+                        ))
+                    );
                 }
                 last = Some(outcome);
             }

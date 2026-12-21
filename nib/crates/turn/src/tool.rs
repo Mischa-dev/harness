@@ -99,6 +99,11 @@ pub trait Tool: Send + Sync {
     fn returns(&self) -> Option<String> {
         None
     }
+    /// Whether running it makes calls of its own. A host keeps such a tool out
+    /// of reach of scripts, so that nothing nests without a limit.
+    fn starts_calls(&self) -> bool {
+        false
+    }
     /// Arguments have already been checked against the schema.
     async fn call(&self, arguments: Value) -> ToolResult;
 }

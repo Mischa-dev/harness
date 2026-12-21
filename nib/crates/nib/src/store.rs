@@ -745,7 +745,17 @@ impl Store {
             "UPDATE turns SET state = ?2, ended = ?3, report = ?4 WHERE id = ?1",
             params![turn, state, self.now(), serde_json::to_string(report).unwrap_or_default()],
         )?;
+        // Calls nobody waited for, such as a stopped program's.
+        self.db().execute("UPDATE calls SET state = 'abandoned' WHERE turn = ?1 AND state = 'running'", [turn])?;
         Ok(())
+    }
+    /// `(tool, via, state)` for each call a turn made, in order. This is kept
+    /// as it happens, so it is there after a crash when the report is not.
+    pub fn calls(&self, turn: i64) -> Result<Vec<(String, String, String)>> {
+        let db = self.db();
+        let mut q = db.prepare("SELECT tool, via, state FROM calls WHERE turn = ?1 ORDER BY id")?;
+        let rows = q.query_map([turn], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
     pub fn report(&self, turn: Option<i64>) -> Result<Option<(i64, String, String)>> {
         let found = self.db().query_row(

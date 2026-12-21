@@ -20,3 +20,12 @@ tokio = { workspace = true, features = ["rt", "sync", "time"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["process", "thread"] }
+
+[dev-dependencies]
+nib = { workspace = true }
+nib-model.workspace = true
+nib-turn.workspace = true
+toml.workspace = true
+tempfile = "3"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio-util = { version = "0.7", default-features = false }

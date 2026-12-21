@@ -253,6 +253,26 @@ impl Store {
         self.write(|tx| {
             let now = self.now();
             let once = "WHERE action = ?1 AND state = 'sending'";
+            // A repeat has already moved on to its next time. Say what became
+            // of the last one, and give one that did not arrive its own retry.
+            let again = "WHERE action = ?1 AND state = 'waiting' AND repeat IS NOT NULL";
+            if let Attempt::NotSent(_) = attempt {
+                tx.execute(
+                    &format!(
+                        "INSERT INTO reminders (space, text, local, zone, due, via, recipient, late, state, note, tries, created)
+                         SELECT space, text, local, zone, ?2 + 30, via, recipient, late, 'waiting', 'trying again for number ' || id, 1, ?2
+                         FROM reminders {again}"
+                    ),
+                    [action, now],
+                )?;
+            }
+            let last = match attempt {
+                Attempt::Delivered(_) => None,
+                Attempt::Unresolved(why) => Some(format!("the last one may not have arrived: {why}")),
+                Attempt::Refused(why) => Some(format!("the last one was not sent, because {}", crate::outbox::refusal(*why))),
+                Attempt::NotSent(why) => Some(format!("the last one did not arrive yet: {why}")),
+            };
+            tx.execute(&format!("UPDATE reminders SET note = ?2 {again}"), params![action, last])?;
             match attempt {
                 Attempt::Delivered(_) => {
                     tx.execute(&format!("UPDATE reminders SET state = 'done' {once}"), [action])?;
@@ -290,6 +310,12 @@ impl Store {
         self.db().execute(
             "UPDATE reminders SET state = 'unsure', note = 'nib stopped while sending it, so it may have arrived'
              WHERE state = 'sending' AND action IN (SELECT id FROM actions WHERE state = 'unresolved')",
+            [],
+        )?;
+        self.db().execute(
+            "UPDATE reminders SET note = 'nib stopped while sending the last one, so it may not have arrived'
+             WHERE state = 'waiting' AND repeat IS NOT NULL
+             AND action IN (SELECT id FROM actions WHERE state = 'unresolved')",
             [],
         )?;
         self.db().execute(

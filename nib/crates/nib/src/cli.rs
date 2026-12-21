@@ -18,7 +18,7 @@ use crate::{
     outbox::{Attempt, Destinations},
     pack,
     part::{Answer, Client, Edition, Question, Show},
-    parts::{find_skills, read_skill},
+    parts::{self, find_skills, read_skill},
     reminders::{Change, NewReminder},
     setup,
     store::Conversation,
@@ -48,7 +48,7 @@ nib features                 what is on, and why (nib on NAME, nib off NAME)
 nib tools                    what each tool may do (nib allow TOOL on|ask|off [scripts])
 nib set context|loop|zone|instructions VALUE
 nib changes                  how this differs from the original (nib reset KEY undoes one)
-nib skills                   (add FOLDER, on NAME, off NAME)
+nib skills                   (catalog FOLDER, add NAME, on, off or never NAME)
 nib pack show|use|export FOLDER, nib pack undo
 nib data                     where your data is, and what leaves this computer
 nib backup FILE | nib restore FILE
@@ -264,8 +264,9 @@ impl Client for Lines {
         }
         let (send, receive) = tokio::sync::oneshot::channel();
         let id = {
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+            let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let mut asked = self.asked.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let id = asked.len() as u64 + 1;
             asked.insert(id, send);
             id
         };
@@ -621,7 +622,7 @@ pub async fn command(assistant: &Arc<Assistant>, args: &[String], interactive: b
                     store.move_reminder(space, number(2)?, Some(due.timestamp().as_second()), None)?
                 }
                 "send" => {
-                    let to = destination_for(assistant, &config, space, word(3))?;
+                    let to = assistant.place(&config, space, word(3))?;
                     store.move_reminder(space, number(2)?, None, Some((&to.0, &to.1)))?
                 }
                 other => return Err(format!("reminders cannot {other}")),
@@ -635,6 +636,10 @@ pub async fn command(assistant: &Arc<Assistant>, args: &[String], interactive: b
             let (turn, _, report) = store.report(turn)?.ok_or("no turn has been recorded yet")?;
             if args.iter().any(|a| a == "--json") {
                 println!("{report}");
+            } else if report == "{}" {
+                println!("Turn {turn} never finished, because nib stopped. Before that it made these calls:");
+                let calls = store.calls(turn)?;
+                calls.iter().for_each(|(tool, via, state)| println!("  {tool} ({via}): {state}"));
             } else {
                 let report: Report = serde_json::from_str(&report).map_err(|e| e.to_string())?;
                 println!("Turn {turn}. {}", describe_report(assistant, space, &report)?);
@@ -648,7 +653,7 @@ pub async fn command(assistant: &Arc<Assistant>, args: &[String], interactive: b
             }
         }
         "why" => println!("{}", config.why(word(1))),
-        "on" | "off" => switch(assistant, &mut config, space, word(1), word(0) == "on")?,
+        "on" | "off" => switch(assistant, &mut config, space, word(1), word(0) == "on").await?,
         "tools" => tools(assistant, &config, space)?,
         "allow" => {
             let direct = match word(2) {
@@ -903,19 +908,26 @@ async fn actions(assistant: &Arc<Assistant>, config: &Config, space: i64, args: 
     Ok(())
 }
 
-fn destination_for(assistant: &Assistant, config: &Config, space: i64, name: &str) -> Done<(String, String)> {
-    if name == "terminal" {
-        return Ok(("terminal".into(), "you".into()));
-    }
-    let linked = assistant.store.linked_chat(name, space)?;
-    match linked {
-        Some(chat) if config.feature(name) => Ok((name.into(), chat)),
-        Some(_) => Err(format!("{name} is off. `nib on {name}` first")),
-        None => Err(format!("{name} is not paired. Choose terminal, or pair it with `nib {name} pair`")),
+/// The first program would wait while the sandbox compiles. Do that now.
+async fn prepare_code(config: &Config) {
+    let Some(helper) = crate::parts::Helper::find(&config.home) else {
+        println!("The helper program nib-code is not installed next to nib, so programs cannot run yet.");
+        return;
+    };
+    let limits = crate::parts::ScriptLimits::default();
+    let nothing = |_, _| std::future::ready(Err(nib_turn::ToolError::Stopped));
+    let tried =
+        crate::parts::run_script(&helper, "return 1;", &[], 0, &limits, CancellationToken::new(), nothing).await;
+    match tried {
+        Ok(done) if done.error.is_none() => {
+            println!("The sandbox works. It can call only tools you grant with `nib allow TOOL on scripts`.");
+        }
+        Ok(done) => println!("The sandbox did not start: {}", done.error.map(|e| e.1).unwrap_or_default()),
+        Err(why) => println!("The sandbox did not start: {why}"),
     }
 }
 
-fn switch(assistant: &Assistant, config: &mut Config, space: i64, name: &str, on: bool) -> Done {
+async fn switch(assistant: &Assistant, config: &mut Config, space: i64, name: &str, on: bool) -> Done {
     let edition = &assistant.edition;
     let Some(part) = edition.parts.iter().find(|p| p.name() == name) else {
         let names: Vec<&str> = edition.parts.iter().map(|p| p.name()).collect();
@@ -938,8 +950,8 @@ fn switch(assistant: &Assistant, config: &mut Config, space: i64, name: &str, on
     config.save_local()?;
     if on {
         println!("{name} is on. It {}.", part.about());
-        if name == "code" && crate::parts::Helper::find(&config.home).is_none() {
-            println!("The helper program nib-code is not installed next to nib, so programs cannot run yet.");
+        if name == "code" {
+            prepare_code(config).await;
         }
     } else {
         println!("{name} is off. It adds nothing to requests and does no work. What it saved is still here.");
@@ -993,22 +1005,61 @@ fn set(edition: &Edition, config: &mut Config, what: &str, value: &str) -> Done 
     Ok(())
 }
 
+/// In a catalog, installed, on, and described in each request are different
+/// facts, so each is shown.
 fn skills(config: &mut Config, args: &[String]) -> Done {
     let name = args.get(2).map_or("", String::as_str);
     match args.get(1).map_or("", String::as_str) {
         "" => {
-            let installed = find_skills(&config.home);
-            if installed.is_empty() {
-                println!("None installed. `nib skills add FOLDER` adds one that has a SKILL.md.");
+            let (offered, installed) = (parts::catalog(config), find_skills(&config.home));
+            let mut names: Vec<&str> = offered.iter().chain(&installed).map(|s| s.name.as_str()).collect();
+            names.sort_unstable();
+            names.dedup();
+            if names.is_empty() {
+                println!("None. `nib skills add FOLDER` adds one that has a SKILL.md.");
+                println!("`nib skills catalog FOLDER` lists a folder of them to choose from.");
             }
-            for s in installed {
-                let state = if config.skill(&s.name) { "on " } else { "off" };
-                println!("{state}  {}: {}", s.name, s.description);
+            for name in names {
+                let find = |list: &[parts::Skill]| list.iter().find(|s| s.name == name).cloned();
+                let (listed, here) = (find(&offered), find(&installed));
+                let on = config.skill(name);
+                let mut facts = vec![];
+                facts.extend(listed.is_some().then_some("in a catalog"));
+                facts.push(if here.is_some() { "installed" } else { "not installed" });
+                facts.push(if on { "on" } else { "off" });
+                let sent = here.as_ref().filter(|_| on && config.feature("skills"));
+                let size = sent.map(|s| (s.name.len() + s.description.len() + 4).div_ceil(4));
+                let included =
+                    size.map_or("not in requests".into(), |n| format!("one line in each request, about {n} tokens"));
+                if config.local.dismissed.iter().any(|d| d == name) {
+                    facts.push("never suggested");
+                }
+                println!("{name}: {}, {included}", facts.join(", "));
+                if let Some(s) = here.or(listed) {
+                    println!("  {}", s.description);
+                }
             }
         }
+        "catalog" => {
+            let folder = Path::new(name).canonicalize().map_err(|e| format!("{name}: {e}"))?;
+            if !config.local.catalogs.contains(&folder) {
+                config.local.catalogs.push(folder);
+                config.save_local()?;
+            }
+            println!("{} skills to choose from. None was installed.", parts::catalog(config).len());
+        }
         "add" => {
-            let skill = pack::install_skill(&config.home, Path::new(name))?;
+            let listed = parts::catalog(config).into_iter().find(|s| s.name == name);
+            let folder = listed.and_then(|s| s.path.parent().map(Path::to_path_buf)).unwrap_or(name.into());
+            let skill = pack::install_skill(&config.home, &folder)?;
             println!("Installed {}. It is off and costs nothing until `nib skills on {}`.", skill.name, skill.name);
+        }
+        "never" => {
+            if !config.local.dismissed.iter().any(|d| d == name) {
+                config.local.dismissed.push(name.into());
+                config.save_local()?;
+            }
+            println!("{name} will not be suggested again.");
         }
         verb @ ("on" | "off") => {
             read_skill(&config.home.join("skills").join(name)).map_err(|_| format!("{name:?} is not installed"))?;
@@ -1016,7 +1067,7 @@ fn skills(config: &mut Config, args: &[String]) -> Done {
             config.save_local()?;
             println!("{name} is {verb}.");
         }
-        other => return Err(format!("skills cannot {other}. Try add, on or off")),
+        other => return Err(format!("skills cannot {other}. Try catalog, add, on, off or never")),
     }
     Ok(())
 }

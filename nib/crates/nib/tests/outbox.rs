@@ -274,6 +274,31 @@ async fn a_failed_reminder_retries_and_an_uncertain_one_does_not() {
     assert_eq!(mailbox.count(), 0);
 }
 
+/// The next morning's reminder must not hide that this morning's was lost.
+#[tokio::test]
+async fn a_repeat_that_does_not_arrive_is_retried_and_one_in_doubt_is_reported() {
+    let world = World::at("2031-04-01T09:00");
+    let store = store(&world);
+    let mailbox = Mailbox::new("mail");
+    let id = reminder(&store, "pills", "2031-04-01T09:00", Some("daily"), "deliver");
+    mailbox.next.lock().unwrap().push(Delivery::NotSent("no network".into()));
+    nib::reminders::deliver_due(&store, &to(&mailbox)).await.unwrap();
+    let daily = store.reminder(1, id).unwrap();
+    assert!(daily.local == "2031-04-02T09:00" && daily.note.unwrap().contains("no network"));
+    world.pass(31);
+    nib::reminders::deliver_due(&store, &to(&mailbox)).await.unwrap();
+    assert_eq!(mailbox.count(), 1, "today's still arrives");
+    assert_eq!(store.reminders(1, false).unwrap().len(), 1, "and the retry is finished");
+
+    world.go("2031-04-02T09:00");
+    mailbox.next.lock().unwrap().push(Delivery::Unknown("timed out".into()));
+    nib::reminders::deliver_due(&store, &to(&mailbox)).await.unwrap();
+    world.pass(600);
+    nib::reminders::deliver_due(&store, &to(&mailbox)).await.unwrap();
+    assert_eq!(mailbox.count(), 1, "one in doubt is not repeated");
+    assert!(store.reminder(1, id).unwrap().note.unwrap().contains("may not have arrived"));
+}
+
 /// Copying an old database back must not bring back approvals or reminders
 /// that were used since.
 #[tokio::test]

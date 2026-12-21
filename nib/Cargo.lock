@@ -2002,15 +2002,40 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "modebox-core",
+ "nib",
+ "nib-model",
+ "nib-turn",
  "rustix",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
+ "tokio-util",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]
 name = "nib-gate"
 version = "0.1.0"
+
+[[package]]
+name = "nib-hearth"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "nib",
+ "nib-mcp",
+ "nib-model",
+ "nib-passages",
+ "nib-turn",
+ "nib-web",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "toml 0.9.12+spec-1.1.0",
+]
 
 [[package]]
 name = "nib-lab"
@@ -2031,6 +2056,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+ "tokio-stream",
  "tokio-util",
  "toml 0.9.12+spec-1.1.0",
 ]

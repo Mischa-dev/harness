@@ -56,6 +56,7 @@ async fn run() -> Result<(), String> {
     let args = parse()?;
     let word = |i: usize| args.words.get(i).map_or("", String::as_str);
     match word(0) {
+        "bench" => nib_lab::bench::run().await,
         "demo" => nib_lab::demo::run(word(1)).await,
         "calendar" => calendar(args.live).await,
         "experiment" => {

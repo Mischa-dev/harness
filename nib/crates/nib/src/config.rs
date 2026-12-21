@@ -103,6 +103,9 @@ pub struct Local {
     /// People it may offer to message, each with one address.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub contacts: BTreeMap<String, Contact>,
+    /// Folders of skills to choose from. Listing one installs nothing.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub catalogs: Vec<PathBuf>,
     /// Suggestions the owner never wants to see again.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub dismissed: Vec<String>,

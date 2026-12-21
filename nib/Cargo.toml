@@ -2,7 +2,7 @@
 # nothing with the teammate runtime in the parent directory.
 [workspace]
 resolver = "3"
-members = ["crates/*", "examples/*", "experiments/*/candidate"]
+members = ["crates/*", "examples/*", "editions/*", "experiments/*/candidate"]
 default-members = ["crates/nib"]
 
 [workspace.package]
@@ -31,6 +31,21 @@ toml = "0.9"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
+
+# The sandbox compiles its engine on first use, which is painful when the
+# compiler itself is not optimized.
+[profile.dev.package.cranelift-codegen]
+opt-level = 2
+[profile.dev.package.regalloc2]
+opt-level = 2
+[profile.dev.package.wasmtime]
+opt-level = 2
+[profile.dev.package.wasmparser]
+opt-level = 2
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 2
+[profile.dev.package.cranelift-frontend]
+opt-level = 2
 
 [profile.release]
 lto = "fat"

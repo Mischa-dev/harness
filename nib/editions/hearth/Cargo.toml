@@ -1,0 +1,32 @@
+[package]
+name = "nib-hearth"
+description = "An opinionated assistant built from nib's public parts. Everything here can be removed."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "hearth"
+path = "src/main.rs"
+
+[dependencies]
+nib = { workspace = true, features = ["telegram"] }
+nib-mcp = { path = "../../crates/mcp" }
+nib-model.workspace = true
+nib-passages = { path = "../../examples/passages" }
+nib-turn.workspace = true
+nib-web = { path = "../../crates/web" }
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["process", "time", "io-util"] }
+tokio-util = { version = "0.7", default-features = false }
+toml.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

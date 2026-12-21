@@ -43,6 +43,10 @@ impl Recorder {
         Ok(Self { port, seen, serving })
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.seen.lock().expect("recorder lock").is_empty()
+    }
+
     pub fn take(&self) -> Vec<Value> {
         std::mem::take(&mut *self.seen.lock().expect("recorder lock"))
     }

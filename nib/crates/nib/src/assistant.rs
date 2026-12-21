@@ -200,6 +200,19 @@ impl Assistant {
         all
     }
 
+    /// Where something scheduled can go: the terminal, or a paired app that is
+    /// on. Returns the destination and its recipient.
+    pub fn place(&self, config: &Config, space: i64, name: &str) -> Result<(String, String), String> {
+        if name == "terminal" {
+            return Ok(("terminal".into(), "you".into()));
+        }
+        match self.store.linked_chat(name, space)? {
+            Some(chat) if config.feature(name) => Ok((name.into(), chat)),
+            Some(_) => Err(format!("{name} is off. `nib on {name}` first")),
+            None => Err(format!("{name} is not paired. Choose terminal, or pair it with `nib {name} pair`")),
+        }
+    }
+
     /// Every tool the switched-on parts offer in a private chat here.
     pub fn tool_list(self: &Arc<Self>, config: &Config, space: i64) -> Result<Vec<(String, ToolSpec, Effect)>> {
         let desk = Arc::new(Desk {
@@ -452,10 +465,11 @@ impl Run {
         }
     }
 
-    fn permit(&self, via: Via, name: &str, effect: Effect) -> Permit {
+    fn permit(&self, via: Via, name: &str, tool: &dyn nib_turn::Tool) -> Permit {
+        let effect = tool.effect();
         let mut access = self.desk.config.access(name, effect);
-        // A program cannot start another program, whatever the settings say.
-        access.script &= name != crate::parts::RUN_CODE;
+        // A script cannot start another one, whatever the settings say.
+        access.script &= !tool.starts_calls();
         // For a script, keeping records counts as acting.
         let acts = if via == Via::Script { effect > Effect::Read } else { effect == Effect::Act };
         nib_gate::may_call(access, via, acts, self.desk.stop.is_cancelled())
@@ -464,7 +478,7 @@ impl Run {
     pub(crate) fn script_tools(&self) -> Vec<(ToolSpec, Option<String>)> {
         let mut out = vec![];
         for (name, tool) in self.tools.iter() {
-            if self.permit(Via::Script, name, tool.effect()) == Permit::On {
+            if self.permit(Via::Script, name, tool.as_ref()) == Permit::On {
                 out.push((tool.spec(), tool.returns()));
             }
         }
@@ -526,7 +540,7 @@ impl Run {
         }
         let tool = self.tools.get(name).ok_or_else(|| ToolError::Unknown(name.into()))?;
         tool::check(&tool.spec().parameters, &arguments).map_err(ToolError::Arguments)?;
-        match self.permit(via, name, tool.effect()) {
+        match self.permit(via, name, tool.as_ref()) {
             Permit::On => {}
             Permit::Off if self.desk.stop.is_cancelled() => return Err(ToolError::Stopped),
             Permit::Off if via == Via::Script => {
@@ -568,7 +582,7 @@ impl Run {
     }
 
     /// Send one request. Both the loop and the strategy end up here.
-    async fn ask(&self, mut request: Request, purpose: &str) -> Result<Response, Halt> {
+    pub(crate) async fn ask(&self, mut request: Request, purpose: &str) -> Result<Response, Halt> {
         if self.desk.stop.is_cancelled() {
             return Err(Halt::Stopped);
         }

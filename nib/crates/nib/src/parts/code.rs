@@ -22,8 +22,6 @@ use crate::part::{Desk, Part};
 /// files, network or credentials. Every call it makes comes back here.
 pub struct Code;
 
-pub const RUN_CODE: &str = "run_code";
-
 /// Where the helper is, if it is installed.
 fn helper(home: &Path) -> Option<PathBuf> {
     let name = if cfg!(windows) { "nib-code.exe" } else { "nib-code" };
@@ -39,6 +37,8 @@ fn code_cache(home: &Path) -> PathBuf {
     let _ = crate::store::private_dir(&home.join("cache")).and_then(|()| crate::store::private_dir(&dir));
     dir
 }
+
+const START_SECONDS: u64 = 60;
 
 /// Limits on one program, all enforced outside the program.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -139,8 +139,9 @@ where
 
     let mut out = CodeResult::default();
     let mut pending: JoinSet<(u64, ToolResult)> = JoinSet::new();
-    // The helper enforces the same limit. This one does not depend on it.
-    let deadline = tokio::time::sleep(Duration::from_millis(limits.wall_ms + 3_000));
+    // The helper enforces the same limit. This one does not depend on it. It
+    // starts when the program does, because a first start compiles the engine.
+    let deadline = tokio::time::sleep(Duration::from_secs(START_SECONDS));
     tokio::pin!(deadline);
     let (mut made, mut line) = (0u64, Vec::new());
     let ended = loop {
@@ -178,6 +179,8 @@ where
                 line.clear();
                 if message.get("ready").is_some() {
                     out.start_ms = began.elapsed().as_millis() as u64;
+                    let limit = Duration::from_millis(limits.wall_ms + 3_000);
+                    deadline.as_mut().reset(tokio::time::Instant::now() + limit);
                 } else if let Some(c) = message.get("call") {
                     made += 1;
                     let (Some(id), Some(tool)) = (c["id"].as_u64(), c["tool"].as_str()) else {
@@ -313,10 +316,13 @@ impl Part for Code {
                      There is no network, file, module or timer access. Available functions:\n{}",
                     if signatures.is_empty() { "(none)".into() } else { signatures.join("\n") }
                 );
-                spec(RUN_CODE, &description, &[("code", json!({ "type": "string" }))])
+                spec("run_code", &description, &[("code", json!({ "type": "string" }))])
             }
             fn effect(&self) -> Effect {
                 Effect::Read
+            }
+            fn starts_calls(&self) -> bool {
+                true
             }
             async fn call(&self, arguments: Value) -> ToolResult {
                 execute(&self.0, text(&arguments, "code")).await
