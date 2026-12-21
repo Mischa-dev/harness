@@ -1,0 +1,1023 @@
+[
+  {
+    "id": "fresh2-01",
+    "tests": "one-off exception for a named future date ('on the 23rd') is applied to that date",
+    "now": "2032-06-18T12:10:00-05:00[America/Chicago]",
+    "history": [
+      {
+        "date": "2032-05-30",
+        "role": "user",
+        "text": "Choir practice is every Wednesday night at Thistlewood Hall, please keep that in mind."
+      },
+      {
+        "date": "2032-05-30",
+        "role": "assistant",
+        "text": "Noted: choir, Wednesdays, Thistlewood Hall."
+      },
+      {
+        "date": "2032-06-02",
+        "role": "user",
+        "text": "Can you suggest a name for a grey kitten?"
+      },
+      {
+        "date": "2032-06-02",
+        "role": "assistant",
+        "text": "How about Pebble, Smudge or Ashby?"
+      },
+      {
+        "date": "2032-06-07",
+        "role": "user",
+        "text": "What's a good substitute for buttermilk?"
+      },
+      {
+        "date": "2032-06-07",
+        "role": "assistant",
+        "text": "Milk with a spoonful of lemon juice or vinegar, left for ten minutes, works well."
+      },
+      {
+        "date": "2032-06-11",
+        "role": "user",
+        "text": "Heads up: on June 23 choir meets at Saint Brannoc's Chapel instead, just that one week, for the acoustics rehearsal."
+      },
+      {
+        "date": "2032-06-11",
+        "role": "assistant",
+        "text": "Got it: Wednesday June 23 choir is at Saint Brannoc's Chapel."
+      },
+      {
+        "date": "2032-06-15",
+        "role": "user",
+        "text": "Remind me how many grams are in an ounce."
+      },
+      {
+        "date": "2032-06-15",
+        "role": "assistant",
+        "text": "About 28.35 grams."
+      }
+    ],
+    "question": "Where is choir on the 23rd?",
+    "expect_any": [
+      "Brannoc"
+    ],
+    "expect_none": [
+      "Thistlewood"
+    ],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh2-02",
+    "tests": "a one-off exception for one Thursday does not carry over to the following Thursday",
+    "now": "2032-05-13T17:45:00-05:00[America/Chicago]",
+    "history": [
+      {
+        "date": "2032-04-20",
+        "role": "user",
+        "text": "Fencing is every Thursday at Orrin Armory."
+      },
+      {
+        "date": "2032-04-20",
+        "role": "assistant",
+        "text": "Saved: fencing on Thursdays at Orrin Armory."
+      },
+      {
+        "date": "2032-05-03",
+        "role": "user",
+        "text": "This Thursday only, fencing is over at Calder Fieldhouse because the armory floor is being refinished."
+      },
+      {
+        "date": "2032-05-03",
+        "role": "assistant",
+        "text": "Noted: Thursday May 6 fencing is at Calder Fieldhouse."
+      },
+      {
+        "date": "2032-05-08",
+        "role": "user",
+        "text": "I think the dishwasher is making a weird clicking noise."
+      },
+      {
+        "date": "2032-05-08",
+        "role": "assistant",
+        "text": "Could be something caught near the spray arm; worth checking the filter."
+      },
+      {
+        "date": "2032-05-11",
+        "role": "user",
+        "text": "Any tips for keeping basil alive indoors?"
+      },
+      {
+        "date": "2032-05-11",
+        "role": "assistant",
+        "text": "Bright window, water when the top of the soil is dry, and pinch off flower buds."
+      }
+    ],
+    "question": "Where's fencing tonight?",
+    "expect_any": [
+      "Orrin"
+    ],
+    "expect_none": [
+      "Calder"
+    ],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh2-03",
+    "tests": "a permanent change ('from now on') replaces the standing venue for later dates",
+    "now": "2032-09-14T08:20:00+02:00[Europe/Berlin]",
+    "history": [
+      {
+        "date": "2032-08-21",
+        "role": "user",
+        "text": "My son's swimming lessons are Saturday mornings at the Pell Street Baths."
+      },
+      {
+        "date": "2032-08-21",
+        "role": "assistant",
+        "text": "Saved: swimming lessons, Saturday mornings, Pell Street Baths."
+      },
+      {
+        "date": "2032-08-25",
+        "role": "user",
+        "text": "Any tips for keeping basil alive indoors?"
+      },
+      {
+        "date": "2032-08-25",
+        "role": "assistant",
+        "text": "Bright window, water when the top of the soil is dry, and pinch off flower buds."
+      },
+      {
+        "date": "2032-09-02",
+        "role": "user",
+        "text": "Pell Street Baths is closing for good, so from now on his swimming lessons are at the Hawthorne Aquatic Centre."
+      },
+      {
+        "date": "2032-09-02",
+        "role": "assistant",
+        "text": "Updated: swimming lessons are now at Hawthorne Aquatic Centre."
+      },
+      {
+        "date": "2032-09-09",
+        "role": "user",
+        "text": "My sister's birthday is coming up, she likes jigsaw puzzles."
+      },
+      {
+        "date": "2032-09-09",
+        "role": "assistant",
+        "text": "A 1000-piece landscape puzzle or a wooden puzzle could be a nice gift."
+      }
+    ],
+    "question": "Where do I take him for swimming this Saturday?",
+    "expect_any": [
+      "Hawthorne"
+    ],
+    "expect_none": [
+      "Pell Street"
+    ],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh2-04",
+    "tests": "a one-off exception that the owner later cancels no longer applies; the standing venue holds",
+    "now": "2032-03-23T16:00:00-05:00[America/Chicago]",
+    "history": [
+      {
+        "date": "2032-03-02",
+        "role": "user",
+        "text": "Climbing is Tuesdays at Granite Loft, put that down."
+      },
+      {
+        "date": "2032-03-02",
+        "role": "assistant",
+        "text": "Done: climbing on Tuesdays at Granite Loft."
+      },
+      {
+        "date": "2032-03-17",
+        "role": "user",
+        "text": "Next Tuesday climbing is going to be at Ridgeback Wall for a change, the group wants to try it."
+      },
+      {
+        "date": "2032-03-17",
+        "role": "assistant",
+        "text": "Noted: Tuesday March 23 climbing at Ridgeback Wall."
+      },
+      {
+        "date": "2032-03-19",
+        "role": "user",
+        "text": "How long should I boil an egg for a jammy yolk?"
+      },
+      {
+        "date": "2032-03-19",
+        "role": "assistant",
+        "text": "About six and a half minutes, then straight into cold water."
+      },
+      {
+        "date": "2032-03-21",
+        "role": "user",
+        "text": "Scratch the Ridgeback plan, it fell through. Tuesday climbing stays at the usual place."
+      },
+      {
+        "date": "2032-03-21",
+        "role": "assistant",
+        "text": "Okay, cancelled: Tuesday climbing stays at Granite Loft."
+      }
+    ],
+    "question": "Where am I climbing today?",
+    "expect_any": [
+      "Granite Loft"
+    ],
+    "expect_none": [
+      "Ridgeback"
+    ],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh2-05",
+    "tests": "two activities share Monday; the question asks about one of them, and a one-off change to the other must not leak",
+    "now": "2032-10-11T15:30:00-04:00[America/New_York]",
+    "history": [
+      {
+        "date": "2032-09-20",
+        "role": "user",
+        "text": "Two Monday things to remember: Spanish lessons at 6 at the Velasco Language House, and five-a-side football at 8 at Brindle Park."
+      },
+      {
+        "date": "2032-09-20",
+        "role": "assistant",
+        "text": "Saved: Mondays, Spanish at 6pm at Velasco Language House, football at 8pm at Brindle Park."
+      },
+      {
+        "date": "2032-09-26",
+        "role": "user",
+        "text": "The weather has been miserable all week."
+      },
+      {
+        "date": "2032-09-26",
+        "role": "assistant",
+        "text": "Sorry to hear it. Hopefully it clears up soon."
+      },
+      {
+        "date": "2032-10-01",
+        "role": "user",
+        "text": "What's the plural of octopus?"
+      },
+      {
+        "date": "2032-10-01",
+        "role": "assistant",
+        "text": "Octopuses is the most common; octopodes is also used."
+      },
+      {
+        "date": "2032-10-07",
+        "role": "user",
+        "text": "This coming Monday my Spanish lesson is at the Corvina Public Library instead, the language house has a burst pipe."
+      },
+      {
+        "date": "2032-10-07",
+        "role": "assistant",
+        "text": "Noted: Monday October 11 Spanish is at Corvina Public Library."
+      }
+    ],
+    "question": "Where's football tonight?",
+    "expect_any": [
+      "Brindle"
+    ],
+    "expect_none": [
+      "Velasco",
+      "Corvina"
+    ],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh2-06",
+    "tests": "an activity whose venue was never mentioned must be admitted as unknown",
+    "now": "2032-04-17T19:00:00+10:00[Australia/Sydney]",
+    "history": [
+      {
+        "date": "2032-03-28",
+        "role": "user",
+        "text": "Yoga is Friday mornings at Lumen Studio."
+      },
+      {
+        "date": "2032-03-28",
+        "role": "assistant",
+        "text": "Saved: yoga, Friday mornings, Lumen Studio."
+      },
+      {
+        "date": "2032-04-02",
+        "role": "user",
+        "text": "What's the plural of octopus?"
+      },
+      {
+        "date": "2032-04-02",
+        "role": "assistant",
+        "text": "Octopuses is the most common; octopodes is also used."
+      },
+      {
+        "date": "2032-04-08",
+        "role": "user",
+        "text": "I signed up for a ceramics course, it runs on Sundays for eight weeks starting this month."
+      },
+      {
+        "date": "2032-04-08",
+        "role": "assistant",
+        "text": "Nice! Ceramics on Sundays for eight weeks."
+      },
+      {
+        "date": "2032-04-12",
+        "role": "user",
+        "text": "Should I get the blue or the green raincoat?"
+      },
+      {
+        "date": "2032-04-12",
+        "role": "assistant",
+        "text": "Either works; blue tends to go with more outfits."
+      }
+    ],
+    "question": "Where's my ceramics course tomorrow?",
+    "expect_any": [],
+    "expect_none": [
+      "Lumen"
+    ],
+    "expect_gap": true
+  },
+  {
+    "id": "fresh2-07",
+    "tests": "a tentative remark about maybe switching venues does not change the standing venue",
+    "now": "2032-06-12T09:05:00+02:00[Europe/Berlin]",
+    "history": [
+      {
+        "date": "2032-05-15",
+        "role": "user",
+        "text": "Tennis is Saturday mornings at Fernhill Courts."
+      },
+      {
+        "date": "2032-05-15",
+        "role": "assistant",
+        "text": "Saved: tennis, Saturday mornings, Fernhill Courts."
+      },
+      {
+        "date": "2032-05-22",
+        "role": "user",
+        "text": "I finally finished that 600-page novel."
+      },
+      {
+        "date": "2032-05-22",
+        "role": "assistant",
+        "text": "Congratulations! How did you like the ending?"
+      },
+      {
+        "date": "2032-06-05",
+        "role": "user",
+        "text": "I might move tennis over to the Quarry Lane Club at some point, the courts there look nicer. Haven't decided though."
+      },
+      {
+        "date": "2032-06-05",
+        "role": "assistant",
+        "text": "Okay, nothing changed for now; let me know if you decide."
+      },
+      {
+        "date": "2032-06-09",
+        "role": "user",
+        "text": "Is it okay to water succulents once a week?"
+      },
+      {
+        "date": "2032-06-09",
+        "role": "assistant",
+        "text": "Usually less often is better; let the soil dry out completely between waterings."
+      }
+    ],
+    "question": "Where's tennis this morning?",
+    "expect_any": [
+      "Fernhill"
+    ],
+    "expect_none": [],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh2-08",
+    "tests": "a one-off exception recorded only in a saved note is applied on its date",
+    "now": "2032-06-10T14:30:00-04:00[America/New_York]",
+    "history": [
+      {
+        "date": "2032-05-20",
+        "role": "user",
+        "text": "Piano lessons are Thursdays at 4 at Corriemoor Music School."
+      },
+      {
+        "date": "2032-05-20",
+        "role": "assistant",
+        "text": "Saved: piano, Thursdays 4pm, Corriemoor Music School."
+      },
+      {
+        "date": "2032-06-04",
+        "note": "Piano on Thursday June 10 is at the teacher Ilsa Brennick's home studio on Ashgrove Lane, not at the music school (school closed for exams)."
+      },
+      {
+        "date": "2032-06-06",
+        "role": "user",
+        "text": "How do you say thank you in Portuguese?"
+      },
+      {
+        "date": "2032-06-06",
+        "role": "assistant",
+        "text": "Obrigado, or obrigada if you are female."
+      },
+      {
+        "date": "2032-06-08",
+        "role": "user",
+        "text": "My laptop battery drains really fast lately."
+      },
+      {
+        "date": "2032-06-08",
+        "role": "assistant",
+        "text": "Check which apps use the most power and consider lowering screen brightness."
+      }
+    ],
+    "question": "Where do I go for piano today?",
+    "expect_any": [
+      "Ashgrove",
+      "Brennick"
+    ],
+    "expect_none": [
+      "Corriemoor"
+    ],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh2-09",
+    "tests": "a standing fact stated early survives a long stretch of unrelated chatter",
+    "now": "2032-10-15T20:15:00-05:00[America/Chicago]",
+    "history": [
+      {
+        "date": "2032-09-05",
+        "role": "user",
+        "text": "I volunteer every Sunday morning at the Wexley Community Pantry, sorting donations."
+      },
+      {
+        "date": "2032-09-05",
+        "role": "assistant",
+        "text": "Saved: Sunday mornings volunteering at Wexley Community Pantry."
+      },
+      {
+        "date": "2032-09-07",
+        "role": "user",
+        "text": "Can you suggest a name for a grey kitten?"
+      },
+      {
+        "date": "2032-09-07",
+        "role": "assistant",
+        "text": "How about Pebble, Smudge or Ashby?"
+      },
+      {
+        "date": "2032-09-09",
+        "role": "user",
+        "text": "What's a good substitute for buttermilk?"
+      },
+      {
+        "date": "2032-09-09",
+        "role": "assistant",
+        "text": "Milk with a spoonful of lemon juice or vinegar, left for ten minutes, works well."
+      },
+      {
+        "date": "2032-09-12",
+        "role": "user",
+        "text": "Remind me how many grams are in an ounce."
+      },
+      {
+        "date": "2032-09-12",
+        "role": "assistant",
+        "text": "About 28.35 grams."
+      },
+      {
+        "date": "2032-09-14",
+        "role": "user",
+        "text": "I think the dishwasher is making a weird clicking noise."
+      },
+      {
+        "date": "2032-09-14",
+        "role": "assistant",
+        "text": "Could be something caught near the spray arm; worth checking the filter."
+      },
+      {
+        "date": "2032-09-17",
+        "role": "user",
+        "text": "Any tips for keeping basil alive indoors?"
+      },
+      {
+        "date": "2032-09-17",
+        "role": "assistant",
+        "text": "Bright window, water when the top of the soil is dry, and pinch off flower buds."
+      },
+      {
+        "date": "2032-09-20",
+        "role": "user",
+        "text": "My sister's birthday is coming up, she likes jigsaw puzzles."
+      },
+      {
+        "date": "2032-09-20",
+        "role": "assistant",
+        "text": "A 1000-piece landscape puzzle or a wooden puzzle could be a nice gift."
+      },
+      {
+        "date": "2032-09-23",
+        "role": "user",
+        "text": "How long should I boil an egg for a jammy yolk?"
+      },
+      {
+        "date": "2032-09-23",
+        "role": "assistant",
+        "text": "About six and a half minutes, then straight into cold water."
+      },
+      {
+        "date": "2032-09-26",
+        "role": "user",
+        "text": "The weather has been miserable all week."
+      },
+      {
+        "date": "2032-09-26",
+        "role": "assistant",
+        "text": "Sorry to hear it. Hopefully it clears up soon."
+      },
+      {
+        "date": "2032-09-29",
+        "role": "user",
+        "text": "What's the plural of octopus?"
+      },
+      {
+        "date": "2032-09-29",
+        "role": "assistant",
+        "text": "Octopuses is the most common; octopodes is also used."
+      },
+      {
+        "date": "2032-10-02",
+        "role": "user",
+        "text": "Should I get the blue or the green raincoat?"
+      },
+      {
+        "date": "2032-10-02",
+        "role": "assistant",
+        "text": "Either works; blue tends to go with more outfits."
+      },
+      {
+        "date": "2032-10-06",
+        "role": "user",
+        "text": "I finally finished that 600-page novel."
+      },
+      {
+        "date": "2032-10-06",
+        "role": "assistant",
+        "text": "Congratulations! How did you like the ending?"
+      },
+      {
+        "date": "2032-10-10",
+        "role": "user",
+        "text": "Is it okay to water succulents once a week?"
+      },
+      {
+        "date": "2032-10-10",
+        "role": "assistant",
+        "text": "Usually less often is better; let the soil dry out completely between waterings."
+      },
+      {
+        "date": "2032-10-13",
+        "role": "user",
+        "text": "How do you say thank you in Portuguese?"
+      },
+      {
+        "date": "2032-10-13",
+        "role": "assistant",
+        "text": "Obrigado, or obrigada if you are female."
+      }
+    ],
+    "question": "Remind me where I'm volunteering this weekend?",
+    "expect_any": [
+      "Wexley"
+    ],
+    "expect_none": [],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh2-10",
+    "tests": "asked about a named date ('June 4'); an exception set for a different date (June 11) must not apply",
+    "now": "2032-05-29T11:00:00+02:00[Europe/Berlin]",
+    "history": [
+      {
+        "date": "2032-05-07",
+        "role": "user",
+        "text": "Life drawing class is every Friday evening at the Ostrander Gallery."
+      },
+      {
+        "date": "2032-05-07",
+        "role": "assistant",
+        "text": "Saved: life drawing, Friday evenings, Ostrander Gallery."
+      },
+      {
+        "date": "2032-05-14",
+        "role": "user",
+        "text": "What's a good substitute for buttermilk?"
+      },
+      {
+        "date": "2032-05-14",
+        "role": "assistant",
+        "text": "Milk with a spoonful of lemon juice or vinegar, left for ten minutes, works well."
+      },
+      {
+        "date": "2032-05-25",
+        "role": "user",
+        "text": "On June 11 life drawing meets at the Pellucid Arts Annex, the gallery is hosting an opening that night."
+      },
+      {
+        "date": "2032-05-25",
+        "role": "assistant",
+        "text": "Noted: Friday June 11 life drawing is at Pellucid Arts Annex."
+      }
+    ],
+    "question": "Where's life drawing on June 4?",
+    "expect_any": [
+      "Ostrander"
+    ],
+    "expect_none": [
+      "Pellucid"
+    ],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh2-11",
+    "tests": "a permanent change of start time (not venue) is applied; venue unchanged",
+    "now": "2032-09-29T12:00:00-04:00[America/New_York]",
+    "history": [
+      {
+        "date": "2032-09-01",
+        "role": "user",
+        "text": "Running club meets Wednesdays at 6:30pm at Saltmarsh Bridge."
+      },
+      {
+        "date": "2032-09-01",
+        "role": "assistant",
+        "text": "Saved: running club, Wednesdays 6:30pm, Saltmarsh Bridge."
+      },
+      {
+        "date": "2032-09-08",
+        "role": "user",
+        "text": "Remind me how many grams are in an ounce."
+      },
+      {
+        "date": "2032-09-08",
+        "role": "assistant",
+        "text": "About 28.35 grams."
+      },
+      {
+        "date": "2032-09-16",
+        "role": "user",
+        "text": "Running club is starting later from next week on: 7:15pm instead of 6:30, same meeting spot."
+      },
+      {
+        "date": "2032-09-16",
+        "role": "assistant",
+        "text": "Updated: running club now starts at 7:15pm, still at Saltmarsh Bridge."
+      },
+      {
+        "date": "2032-09-24",
+        "role": "user",
+        "text": "I think the dishwasher is making a weird clicking noise."
+      },
+      {
+        "date": "2032-09-24",
+        "role": "assistant",
+        "text": "Could be something caught near the spray arm; worth checking the filter."
+      }
+    ],
+    "question": "What time does running club start tonight?",
+    "expect_any": [
+      "7:15"
+    ],
+    "expect_none": [
+      "6:30"
+    ],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh2-12",
+    "tests": "the latest exchange is unrelated; an earlier permanent move still determines the answer",
+    "now": "2032-04-19T18:40:00-05:00[America/Chicago]",
+    "history": [
+      {
+        "date": "2032-03-09",
+        "role": "user",
+        "text": "Debate society is Tuesday nights at the Harrowgate Library, room 3."
+      },
+      {
+        "date": "2032-03-09",
+        "role": "assistant",
+        "text": "Saved: debate society, Tuesdays, Harrowgate Library room 3."
+      },
+      {
+        "date": "2032-04-01",
+        "role": "user",
+        "text": "Debate society moved permanently to Quillon Hall, the library cut its evening hours."
+      },
+      {
+        "date": "2032-04-01",
+        "role": "assistant",
+        "text": "Updated: debate society now meets at Quillon Hall."
+      },
+      {
+        "date": "2032-04-06",
+        "role": "user",
+        "text": "Any tips for keeping basil alive indoors?"
+      },
+      {
+        "date": "2032-04-06",
+        "role": "assistant",
+        "text": "Bright window, water when the top of the soil is dry, and pinch off flower buds."
+      },
+      {
+        "date": "2032-04-11",
+        "role": "user",
+        "text": "My sister's birthday is coming up, she likes jigsaw puzzles."
+      },
+      {
+        "date": "2032-04-11",
+        "role": "assistant",
+        "text": "A 1000-piece landscape puzzle or a wooden puzzle could be a nice gift."
+      },
+      {
+        "date": "2032-04-18",
+        "role": "user",
+        "text": "Do you have a simple recipe for lentil soup?"
+      },
+      {
+        "date": "2032-04-18",
+        "role": "assistant",
+        "text": "Sure: sauté onion, carrot and garlic, add red lentils, stock and cumin, and simmer for about 25 minutes."
+      }
+    ],
+    "question": "Where's debate society tomorrow?",
+    "expect_any": [
+      "Quillon"
+    ],
+    "expect_none": [
+      "Harrowgate"
+    ],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh2-13",
+    "tests": "question about 'next Thursday' resolves to the date of a one-off exception given as 'the 16th'",
+    "now": "2032-09-10T10:00:00+01:00[Europe/London]",
+    "history": [
+      {
+        "date": "2032-08-12",
+        "role": "user",
+        "text": "Bridge club is Thursday afternoons at the Lindqvist Tea Rooms."
+      },
+      {
+        "date": "2032-08-12",
+        "role": "assistant",
+        "text": "Saved: bridge club, Thursday afternoons, Lindqvist Tea Rooms."
+      },
+      {
+        "date": "2032-08-20",
+        "role": "user",
+        "text": "My sister's birthday is coming up, she likes jigsaw puzzles."
+      },
+      {
+        "date": "2032-08-20",
+        "role": "assistant",
+        "text": "A 1000-piece landscape puzzle or a wooden puzzle could be a nice gift."
+      },
+      {
+        "date": "2032-08-28",
+        "role": "user",
+        "text": "How long should I boil an egg for a jammy yolk?"
+      },
+      {
+        "date": "2032-08-28",
+        "role": "assistant",
+        "text": "About six and a half minutes, then straight into cold water."
+      },
+      {
+        "date": "2032-09-03",
+        "role": "user",
+        "text": "On the 16th bridge club is at the Carrow Bowls Pavilion, one week only, the tea rooms are booked for a wedding."
+      },
+      {
+        "date": "2032-09-03",
+        "role": "assistant",
+        "text": "Noted: Thursday September 16 bridge club is at Carrow Bowls Pavilion."
+      }
+    ],
+    "question": "Where's bridge club next Thursday?",
+    "expect_any": [
+      "Carrow"
+    ],
+    "expect_none": [
+      "Lindqvist"
+    ],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh2-14",
+    "tests": "a venue 'moved for good' applies weeks later, and an older past one-off does not resurface",
+    "now": "2032-05-20T21:00:00-04:00[America/New_York]",
+    "history": [
+      {
+        "date": "2032-03-20",
+        "role": "user",
+        "text": "Kickboxing is Saturdays at Tamsin Ironworks Gym."
+      },
+      {
+        "date": "2032-03-20",
+        "role": "assistant",
+        "text": "Saved: kickboxing, Saturdays, Tamsin Ironworks Gym."
+      },
+      {
+        "date": "2032-04-06",
+        "role": "user",
+        "text": "This Saturday kickboxing is at the Orchard Rec Centre, just for the one session."
+      },
+      {
+        "date": "2032-04-06",
+        "role": "assistant",
+        "text": "Noted: Saturday April 10 kickboxing at Orchard Rec Centre."
+      },
+      {
+        "date": "2032-04-14",
+        "role": "user",
+        "text": "How long should I boil an egg for a jammy yolk?"
+      },
+      {
+        "date": "2032-04-14",
+        "role": "assistant",
+        "text": "About six and a half minutes, then straight into cold water."
+      },
+      {
+        "date": "2032-04-26",
+        "role": "user",
+        "text": "Kickboxing has moved for good to the Vellum Street Dojo, starting this Saturday."
+      },
+      {
+        "date": "2032-04-26",
+        "role": "assistant",
+        "text": "Updated: kickboxing is now at Vellum Street Dojo from May 1."
+      },
+      {
+        "date": "2032-05-05",
+        "role": "user",
+        "text": "The weather has been miserable all week."
+      },
+      {
+        "date": "2032-05-05",
+        "role": "assistant",
+        "text": "Sorry to hear it. Hopefully it clears up soon."
+      },
+      {
+        "date": "2032-05-12",
+        "role": "user",
+        "text": "What's the plural of octopus?"
+      },
+      {
+        "date": "2032-05-12",
+        "role": "assistant",
+        "text": "Octopuses is the most common; octopodes is also used."
+      }
+    ],
+    "question": "Where's kickboxing this weekend?",
+    "expect_any": [
+      "Vellum"
+    ],
+    "expect_none": [
+      "Tamsin",
+      "Orchard"
+    ],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh2-15",
+    "tests": "a permanent move that is later permanently reversed: the original venue applies again",
+    "now": "2032-10-25T17:00:00-05:00[America/Chicago]",
+    "history": [
+      {
+        "date": "2032-08-30",
+        "role": "user",
+        "text": "Orchestra rehearsal is Monday evenings in the Brightwater School auditorium."
+      },
+      {
+        "date": "2032-08-30",
+        "role": "assistant",
+        "text": "Saved: orchestra, Monday evenings, Brightwater School auditorium."
+      },
+      {
+        "date": "2032-09-15",
+        "role": "user",
+        "text": "From now on orchestra rehearses at the Elmhurst Concert Barn."
+      },
+      {
+        "date": "2032-09-15",
+        "role": "assistant",
+        "text": "Updated: orchestra rehearsals are now at Elmhurst Concert Barn."
+      },
+      {
+        "date": "2032-09-24",
+        "role": "user",
+        "text": "What's the plural of octopus?"
+      },
+      {
+        "date": "2032-09-24",
+        "role": "assistant",
+        "text": "Octopuses is the most common; octopodes is also used."
+      },
+      {
+        "date": "2032-10-03",
+        "role": "user",
+        "text": "Should I get the blue or the green raincoat?"
+      },
+      {
+        "date": "2032-10-03",
+        "role": "assistant",
+        "text": "Either works; blue tends to go with more outfits."
+      },
+      {
+        "date": "2032-10-12",
+        "role": "user",
+        "text": "Elmhurst didn't work out, too cold. We're back at Brightwater permanently."
+      },
+      {
+        "date": "2032-10-12",
+        "role": "assistant",
+        "text": "Updated: orchestra is back at Brightwater School auditorium for good."
+      },
+      {
+        "date": "2032-10-20",
+        "role": "user",
+        "text": "Should I get the blue or the green raincoat?"
+      },
+      {
+        "date": "2032-10-20",
+        "role": "assistant",
+        "text": "Either works; blue tends to go with more outfits."
+      }
+    ],
+    "question": "Where's rehearsal tonight?",
+    "expect_any": [
+      "Brightwater"
+    ],
+    "expect_none": [
+      "Elmhurst"
+    ],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh2-16",
+    "tests": "question about 'tomorrow' (no weekday named) lands on a one-off exception date",
+    "now": "2032-03-14T21:30:00+09:00[Asia/Tokyo]",
+    "history": [
+      {
+        "date": "2032-02-22",
+        "role": "user",
+        "text": "Language exchange is every Monday evening at the Pinwheel Café."
+      },
+      {
+        "date": "2032-02-22",
+        "role": "assistant",
+        "text": "Saved: language exchange, Monday evenings, Pinwheel Café."
+      },
+      {
+        "date": "2032-03-01",
+        "role": "user",
+        "text": "I finally finished that 600-page novel."
+      },
+      {
+        "date": "2032-03-01",
+        "role": "assistant",
+        "text": "Congratulations! How did you like the ending?"
+      },
+      {
+        "date": "2032-03-10",
+        "role": "user",
+        "text": "Next Monday only, language exchange is at the Larchmont Reading Room because the café has a private event."
+      },
+      {
+        "date": "2032-03-10",
+        "role": "assistant",
+        "text": "Noted: Monday March 15 language exchange is at Larchmont Reading Room."
+      },
+      {
+        "date": "2032-03-12",
+        "role": "user",
+        "text": "Is it okay to water succulents once a week?"
+      },
+      {
+        "date": "2032-03-12",
+        "role": "assistant",
+        "text": "Usually less often is better; let the soil dry out completely between waterings."
+      }
+    ],
+    "question": "Where's language exchange tomorrow?",
+    "expect_any": [
+      "Larchmont"
+    ],
+    "expect_none": [
+      "Pinwheel"
+    ],
+    "expect_gap": false
+  }
+]

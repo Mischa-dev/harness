@@ -64,13 +64,20 @@ async fn run(customize: fn(Builder) -> Builder) -> i32 {
     if cmd == "setup" {
         return tern::setup::run(&home, &rest).await;
     }
-    let a = match Builder::new(&home).and_then(|b| customize(b).build()) {
+    #[allow(unused_mut)]
+    let mut a = match Builder::new(&home).and_then(|b| customize(b).build()) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("tern: {e}");
             return 1;
         }
     };
+    #[cfg(feature = "mcp")]
+    if !a.cfg.mcp.is_empty() && ["chat", "ask", "rpc", "serve", "status"].contains(&cmd) {
+        for line in a.connect_mcp().await {
+            eprintln!("mcp {line}");
+        }
+    }
     let r = match cmd {
         "chat" => chat(a, &rest).await,
         "ask" => ask(a, &rest).await,

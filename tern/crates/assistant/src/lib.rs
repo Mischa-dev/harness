@@ -265,6 +265,17 @@ impl Assistant {
         self.tools = tb;
     }
 
+    /// Start trusted MCP servers and add the owner's selected tools.
+    #[cfg(feature = "mcp")]
+    pub async fn connect_mcp(&mut self) -> Vec<String> {
+        let (tools, report) = mcp::connect(&self.cfg.mcp).await;
+        for t in tools {
+            self.extra_tools.add_arc(t);
+        }
+        self.rebuild_tools();
+        report
+    }
+
     pub fn session(&self, identity: &str, temporary: bool) -> Result<Session, String> {
         let conversation = if temporary {
             None
