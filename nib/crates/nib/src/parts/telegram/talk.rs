@@ -266,8 +266,7 @@ impl Talk {
         let mut seconds = self.hub.assistant.config()?.local.limits.approval_seconds.max(1) as u64;
         if let Some(shown) = action {
             links::keep_buttons(hub.store(), &nonce, &Buttons { chat: chat.0, message: message.0, shown })?;
-            // A tool call is cut off after two minutes. The buttons outlive
-            // the turn, so end the wait before that and leave them there.
+            // The buttons outlive the turn, so let it end and leave them there.
             seconds = seconds.min(100);
         }
         let (answer, mut told) = oneshot::channel();

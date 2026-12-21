@@ -286,3 +286,27 @@ async fn an_older_copy_put_back_is_noticed() {
     assert_eq!(mailbox.count(), 1);
     assert_eq!(after.reminders(1, false).unwrap()[0].state, "paused");
 }
+
+/// Someone who thinks for ten minutes has not made the tool slow.
+#[tokio::test(start_paused = true)]
+async fn thinking_it_over_is_not_a_timeout() {
+    struct Slow;
+    #[async_trait::async_trait]
+    impl nib::Client for Slow {
+        fn show(&self, _: nib::Show<'_>) {}
+        async fn decide(&self, _: &nib::Question) -> Answer {
+            tokio::time::sleep(std::time::Duration::from_secs(500)).await;
+            Answer::Yes
+        }
+    }
+    let world = World::at("2031-04-01T18:00");
+    world.configure(|c| {
+        c.local.features.insert("messages".into(), true);
+        c.local.contacts.insert("ana".into(), Contact { via: "mail".into(), address: "ana@example.com".into() });
+    });
+    let nib = world.offline();
+    let mailbox = Mailbox::new("mail");
+    let outcome =
+        nib.turn(&chat(&nib), "Tell Ana I am late", Arc::new(Slow), CancellationToken::new(), to(&mailbox)).await.unwrap();
+    assert_eq!((mailbox.count(), outcome.report.ended.as_str()), (1, "done"));
+}

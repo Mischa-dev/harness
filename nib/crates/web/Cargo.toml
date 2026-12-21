@@ -1,0 +1,29 @@
+[package]
+name = "nib-web"
+description = "An optional page on this computer for nib: talking, notes, reminders and approvals."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nib.workspace = true
+nib-model.workspace = true
+async-trait.workspace = true
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+futures.workspace = true
+# Both are already in the tree through nib's TLS and Telegram support.
+getrandom = "0.4"
+subtle = "2.6"
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
+tokio-util = { version = "0.7", default-features = false }
+
+[dev-dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+tempfile = "3"
+tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
+
+[lints]
+workspace = true

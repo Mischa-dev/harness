@@ -65,11 +65,7 @@ impl Part for Messages {
                 detail: body.into(),
                 action: Some(id),
             };
-            let answer = tokio::select! {
-                answer = desk.client.decide(&question) => answer,
-                () = desk.stop.cancelled() => Answer::No,
-            };
-            match answer {
+            match desk.decide(&question).await.unwrap_or(Answer::No) {
                 Answer::Later => {
                     let view = format!("Not sent. It waits for the person's approval as action {id}.");
                     Ok(Output::data(json!({ "action": id, "state": "waiting" })).view(view))

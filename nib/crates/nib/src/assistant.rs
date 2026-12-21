@@ -215,6 +215,7 @@ impl Assistant {
             client: Arc::new(crate::part::Quiet),
             destinations: Destinations::default(),
             run: OnceLock::new(),
+            asking: AtomicUsize::new(0),
         });
         let mut all = vec![];
         for part in self.edition.parts.iter().filter(|p| config.feature(p.name())) {
@@ -273,6 +274,7 @@ impl Assistant {
             client: client.clone(),
             destinations,
             run: OnceLock::new(),
+            asking: AtomicUsize::new(0),
         });
 
         let (mut tools, mut offers) = (Tools::default(), vec![]);
@@ -391,6 +393,9 @@ fn explain(failure: &nib_model::Failure, to: Destination) -> String {
     }
 }
 
+/// How long one tool may work.
+const TOOL_SECONDS: u64 = 120;
+
 /// The managed side of one turn. Implements what a strategy and a loop see.
 pub struct Run {
     question: String,
@@ -418,18 +423,18 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl Run {
     async fn drive(self: Arc<Self>, driver: Arc<dyn Driver>, out: &mut Vec<Message>) -> Result<Stop, Halt> {
-        let limit = Duration::from_secs(self.desk.config.local.limits.seconds_per_turn);
+        let limit = self.desk.config.local.limits.seconds_per_turn;
         let running = driver.run(self.as_ref(), out);
         tokio::pin!(running);
         tokio::select! {
             ended = &mut running => return ended,
             () = self.desk.stop.cancelled() => {}
-            () = tokio::time::sleep(limit) => {
+            () = self.desk.seconds_of_work(limit) => {
                 self.record_stop();
                 self.desk.stop.cancel();
                 // Give accepted work a moment to report what happened.
                 let _ = tokio::time::timeout(Duration::from_secs(2), &mut running).await;
-                return Err(Halt::Limit(format!("it ran for {} seconds", limit.as_secs())));
+                return Err(Halt::Limit(format!("it ran for {} seconds", limit)));
             }
         }
         // From here on this turn can authorize nothing new.
@@ -523,11 +528,7 @@ impl Run {
             Permit::Off => return Err(ToolError::Denied(format!("{name} is switched off"))),
             Permit::Ask => {
                 let question = Question { title: format!("Allow {name}?"), detail: pretty(&arguments), action: None };
-                let answer = tokio::select! {
-                    answer = self.desk.client.decide(&question) => answer,
-                    () = self.desk.stop.cancelled() => return Err(ToolError::Stopped),
-                };
-                match answer {
+                match self.desk.decide(&question).await.ok_or(ToolError::Stopped)? {
                     Answer::Yes => {}
                     Answer::No => return Err(ToolError::Denied("the owner said no".into())),
                     Answer::Later => {
@@ -543,18 +544,18 @@ impl Run {
             self.current.store(record, Ordering::Relaxed);
         }
         let call = tool.call(arguments);
-        let limit = tokio::time::sleep(Duration::from_secs(120));
+        let limit = self.desk.seconds_of_work(TOOL_SECONDS);
         if tool.effect() <= Effect::Read {
             // A read can simply be abandoned.
             tokio::select! {
                 result = call => result,
                 () = self.desk.stop.cancelled() => Err(ToolError::Stopped),
-                () = limit => Err(ToolError::Failed("it took longer than 120 seconds".into())),
+                () = limit => Err(ToolError::Failed(format!("it took longer than {TOOL_SECONDS} seconds"))),
             }
         } else {
             tokio::select! {
                 result = call => result,
-                () = limit => Err(ToolError::Uncertain("it took longer than 120 seconds".into())),
+                () = limit => Err(ToolError::Uncertain(format!("it took longer than {TOOL_SECONDS} seconds"))),
             }
         }
     }

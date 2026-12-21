@@ -70,9 +70,39 @@ pub struct Desk {
     pub client: Arc<dyn Client>,
     pub destinations: crate::outbox::Destinations,
     pub(crate) run: std::sync::OnceLock<Weak<Run>>,
+    /// Questions the person is looking at.
+    pub(crate) asking: std::sync::atomic::AtomicUsize,
 }
 
 impl Desk {
+    /// Put a decision to the person. Time they take does not count against the
+    /// limits on tools and turns. `None` means the turn was stopped first.
+    pub async fn decide(&self, question: &Question) -> Option<Answer> {
+        struct Asking<'a>(&'a std::sync::atomic::AtomicUsize);
+        impl Drop for Asking<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        self.asking.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let _asking = Asking(&self.asking);
+        tokio::select! {
+            biased;
+            () = self.stop.cancelled() => None,
+            answer = self.client.decide(question) => Some(answer),
+        }
+    }
+    /// Ends after this many seconds of work, not counting time spent waiting
+    /// for the person.
+    pub(crate) async fn seconds_of_work(&self, limit: u64) {
+        let mut left = limit;
+        while left > 0 {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            if self.asking.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+                left -= 1;
+            }
+        }
+    }
     /// Call another tool on behalf of a script. The same checks apply, under
     /// the separate grant for scripts.
     pub async fn call_from_script(&self, parent: i64, tool: &str, arguments: Value) -> nib_turn::ToolResult {
