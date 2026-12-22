@@ -459,3 +459,22 @@ async fn an_exception_cannot_replace_the_usual_fact() {
     let kept: Vec<String> = nib.store.notes(1, false).unwrap().into_iter().map(|n| n.text).collect();
     assert_eq!(kept, ["Choir is at North Hall", "Choir is at the Library"]);
 }
+
+/// The recommendation of the experiments, one setting away.
+#[tokio::test]
+async fn more_room_for_notes_is_a_choice() {
+    let world = World::at("2031-04-03T17:05");
+    let script = Arc::new(Script::new([Script::text("Home?"), Script::text("The Library.")]));
+    let nib = world.scripted(&script);
+    let day = Some(("2031-04-03", "2031-04-03"));
+    nib.store.add_note(1, "Rehearsal is at the Library", day, None, None).unwrap();
+    for i in 0..90 {
+        nib.store
+            .add_note(1, &format!("Something about the garden, the shed and shelf {i}"), None, None, None)
+            .unwrap();
+    }
+    let tonight = "Where am I going tonight?";
+    assert!(say(&nib, &chat(&nib), tonight).await.report.omitted.contains(&"n1".to_string()));
+    world.configure(|c| c.local.context = Some("roomy".into()));
+    assert!(say(&nib, &chat(&nib), tonight).await.report.used.contains(&"n1".to_string()));
+}

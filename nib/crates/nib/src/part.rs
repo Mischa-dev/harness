@@ -223,6 +223,9 @@ impl Edition {
             provider: None,
         };
         edition.contexts.insert("standard".into(), Arc::new(nib_turn::Standard::default()));
+        // Four times the room for notes. See `experiments/exceptions`.
+        let roomy = nib_turn::Standard { notes_bytes: 16_000, ..Default::default() };
+        edition.contexts.insert("roomy".into(), Arc::new(roomy));
         edition.drivers.insert("standard".into(), Arc::new(nib_turn::Loop::default()));
         edition
     }

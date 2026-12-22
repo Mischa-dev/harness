@@ -19,6 +19,7 @@ The first run asks which model to use. You can choose "offline" to look around: 
 | Keep nothing | `nib temp` |
 | See what it remembers | `nib notes`. Edit with `nib notes edit n3 ...`, erase with `nib forget n3`. |
 | Know why it said that | `nib trace` shows what was sent and what it cost. `nib explain choir` says why something was used or left out. |
+| Let it use more notes at once | `nib set context roomy`. Worth it with more than about 40 notes. `nib set context standard` goes back. |
 | Be reminded | "Remind me tomorrow at 9 to call the dentist", then leave `nib up` running. |
 | Use it from Telegram | `nib on telegram`, then `nib telegram pair` |
 | Switch things off | `nib features`, `nib off NAME`. Something that is off adds nothing to a request and does no work. |
