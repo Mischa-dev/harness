@@ -1,8 +1,0 @@
-/// The teammate runtime, ported to Blood one crate at a time. See README.md.
-Package {
-    name: "harness"
-    version: "0.1.0"
-    entry: "harness.judge.main"
-    caps: [.Clock, .Env, .Fs, .Stdio]
-    test_caps: [.Clock, .Env, .Fs, .Process, .Stdio]
-}

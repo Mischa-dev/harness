@@ -1,0 +1,3 @@
+/// Every part of the runtime is a package, and `caps` says what it may touch. The compiler checks
+/// that, so a part with no caps can't reach the disk, the network or the clock.
+Workspace { members: ["log", "walls", "walls/judge"] }

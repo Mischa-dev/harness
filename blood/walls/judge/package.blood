@@ -1,0 +1,8 @@
+/// The program `compare.py` runs beside the Rust walls.
+Package {
+    name: "judge"
+    version: "0.1.0"
+    entry: "harness.judge.main"
+    deps: [Dep { name: "walls", caps: [.Clock, .Fs] }]
+    caps: [.Clock, .Env, .Fs, .Stdio]
+}
