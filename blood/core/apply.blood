@@ -104,6 +104,9 @@ pub fn State.apply(mut s: State, entry: Entry) {
                 let text = if c.phase is .Waiting { "Not run: the owner stopped this turn." } else { UNKNOWN }
                 if !(c.phase is .Done { .. }) { c.phase = .Done { text, failed: true } }
             }
+            for c in mut s.aside {
+                if c.phase is .Started { c.phase = .Done { text: UNKNOWN, failed: true } }
+            }
             s.collect()
             s.turn = .None
         }

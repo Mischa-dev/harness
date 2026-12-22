@@ -14,6 +14,8 @@ MUTANTS = [
      "for c in s.aside { if c.phase is .Started { out", "for c in s.aside { if c.phase is .Done { .. } { out"),
     ("a held call is lost", "apply.blood", "            s.aside.push(held)\n", ""),
     ("stopping doesn't stop", "apply.blood", "            s.collect()\n            s.turn = .None\n", ""),
+    ("stopping loses track of an approved call", "apply.blood",
+     "if c.phase is .Started { c.phase = .Done { text: UNKNOWN, failed: true } }", "let _ = c"),
     ("a no counts as a yes", "apply.blood", "c.phase = if yes {", "c.phase = if yes || true {"),
     ("a yes never lapses", "next.blood",
      "                if now >= until { return .Record(lapsed(c.n)) }\n                return", "                return"),
@@ -62,6 +64,9 @@ def run(mutant):
         return what, "caught: " + (why[0].split("custom:")[1][:150] if why else "by another test")
 
 
+clean = run(("nothing", "next.blood", "pub fn next(", "pub fn next("))
+if clean[1] != "NOT CAUGHT":
+    sys.exit(f"The tests must pass before anything is broken. {clean[1]}")
 with concurrent.futures.ThreadPoolExecutor(2) as pool:
     results = list(pool.map(run, MUTANTS))
 for what, verdict in results:
