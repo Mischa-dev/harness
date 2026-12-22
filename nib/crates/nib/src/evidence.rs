@@ -57,7 +57,7 @@ pub fn describe(assistant: &Arc<Assistant>, config: &Config) -> String {
     }
     out += "\nTested, not proved: that the database applies those decisions one at a time, that a crash leaves an \
             uncertain message uncertain and does not send it twice, and that a stop reaches a running tool.\n\
-            Assumed: SQLite, the operating system, the disk, and the services messages are sent to.\n\
+            Assumed: SQLite, the operating system, the clock, the disk, and the services messages are sent to.\n\
             Not established: that the model tells the truth, or that it understood you.\n";
 
     let mut gaps = vec![];
