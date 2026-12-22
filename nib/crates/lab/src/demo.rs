@@ -189,7 +189,7 @@ fn beside(name: &str) -> Result<PathBuf> {
 
 /// Kill the real program at the two moments it cannot tell apart.
 pub fn delivery(checks: &mut Checks) -> Result<()> {
-    title("Losing power in the middle of sending");
+    title("Being killed in the middle of sending");
     let program = beside("nib")?;
     for at in ["before-accept", "after-accept", "after-delivery"] {
         let home = tempfile::tempdir().map_err(|e| e.to_string())?;

@@ -328,7 +328,13 @@ fn clock(text: &str) -> (Option<jiff::Zoned>, &str) {
     let read = || {
         let (line, rest) = text.strip_prefix('[')?.split_once("]\n")?;
         let parts: Vec<&str> = line.split([' ', ',']).filter(|p| !p.is_empty()).collect();
-        let [_, day, time, zone] = parts[..] else { return None };
+        // A computer without a named zone says "local time". Only the reading
+        // on the clock matters here, so any zone will do for that.
+        let (day, time, zone) = match parts[..] {
+            [_, day, time, "local", "time"] => (day, time, "UTC"),
+            [_, day, time, zone] => (day, time, zone),
+            _ => return None,
+        };
         Some((format!("{day}T{time}[{zone}]").parse().ok(), rest.trim()))
     };
     read().unwrap_or((None, text.trim()))

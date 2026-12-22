@@ -77,6 +77,15 @@ fn clock(home: &Path) -> Done<Arc<dyn Clock>> {
 
 /// The whole program, for any edition.
 pub fn main(edition: Edition) -> ExitCode {
+    // `nib notes | head` closes its end early. That is not a crash.
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        let said = panic.payload_as_str().unwrap_or("");
+        if said.starts_with("failed printing to stdout") && said.contains("Broken pipe") {
+            std::process::exit(0);
+        }
+        report(panic);
+    }));
     let args: Vec<String> = std::env::args().skip(1).collect();
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build();
     let done = match runtime {

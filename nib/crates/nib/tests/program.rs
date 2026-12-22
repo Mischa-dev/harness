@@ -217,3 +217,24 @@ fn other_accounts_cannot_read_the_data() {
     assert_eq!(mode(&home), 0o700);
     assert_eq!(mode(&home.join("nib.db")), 0o600);
 }
+
+/// A bare computer may have no named time zone, and `head` may stop listening.
+#[test]
+fn a_bare_computer_and_a_short_pipe() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    run(home, &["setup", "offline"]);
+    let bare = |args: &[&str]| {
+        let out = nib(home).env("TZ", ":/nowhere").args(args).output().unwrap();
+        assert!(out.status.success());
+        text(&out)
+    };
+    assert!(bare(&["ask", "Remember that choir is on Thursdays"]).contains("Saved as n1"));
+    assert!(bare(&["ask", "Remind me tomorrow at 9 to stretch"]).contains("stretch"));
+    assert!(bare(&["reminders"]).contains("09:00"));
+
+    let mut shown = nib(home).arg("help").stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    drop(shown.stdout.take());
+    let out = shown.wait_with_output().unwrap();
+    assert!(out.stderr.is_empty(), "{}", text(&out));
+}
