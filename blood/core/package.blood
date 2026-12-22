@@ -1,0 +1,8 @@
+/// Events, state and the function that decides what an agent does next. It has no caps: it can't
+/// read the clock, open a file or reach the network, so the same events always give the same answer.
+Package {
+    name: "core"
+    version: "0.1.0"
+    caps: []
+    test_caps: [.Clock, .Env, .Fs, .Stdio]
+}

@@ -1,0 +1,66 @@
+/// Messages, in the runtime's own form. Provider formats stay in the `wire` package.
+namespace harness.core
+
+@derive(Eq, Hash, bind.Pack)
+pub enum Part {
+    Text(str)
+    /// A tool call the model asked for. `arguments` is the JSON text it wrote.
+    Call { id: str, name: str, arguments: str }
+    Result { id: str, text: str, failed: bool }
+    /// A provider's own block, such as signed thinking, kept as JSON and sent back unchanged.
+    Opaque(str)
+}
+
+@derive(Eq, Hash, Copy, bind.Pack)
+pub enum Role { User, Agent }
+
+@derive(Eq, Hash, bind.Pack)
+pub struct Message {
+    pub role: Role
+    pub parts: Vec<Part>
+}
+
+pub struct ToolSpec {
+    pub name: str
+    pub description: str
+    /// A flat JSON schema, as text.
+    pub parameters: str
+}
+
+/// Everything one model call needs.
+pub struct Request {
+    pub system: str
+    pub tools: Vec<ToolSpec>
+    pub messages: Vec<Message>
+    /// How many messages from the start stay the same for the next call, so a provider that caches
+    /// by explicit mark knows where to put it.
+    pub stable: u64
+    pub max_output: u64
+}
+
+/// Tokens one call used. `input` leaves out the cached ones.
+@derive(Eq, Hash, Copy, bind.Pack)
+pub struct Usage {
+    pub input: u64 = 0
+    pub output: u64 = 0
+    pub cache_read: u64 = 0
+    pub cache_write: u64 = 0
+}
+
+@derive(Eq, Hash, Copy, bind.Pack)
+pub enum Stop {
+    /// The model finished what it was saying.
+    Done
+    /// It wants the results of its calls.
+    Calls
+    /// It ran out of output tokens. Calls in such a reply may be cut short, so there are none.
+    Length
+    Refused
+}
+
+@derive(Eq, Hash, bind.Pack)
+pub struct Reply {
+    pub parts: Vec<Part>
+    pub usage: Usage
+    pub stop: Stop
+}
