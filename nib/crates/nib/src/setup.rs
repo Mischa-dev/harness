@@ -101,11 +101,20 @@ pub async fn choose_model(config: &mut Config) -> Result<bool, String> {
     }
     let picked = loop {
         let Some(answer) = ask("Number [1]: ") else { return Ok(false) };
-        let n = if answer.is_empty() { Ok(1) } else { answer.parse::<usize>() };
-        match n {
-            Ok(n) if (1..=choices.len()).contains(&n) => break choices.swap_remove(n - 1),
-            _ => println!("Type a number from 1 to {}.", choices.len()),
+        // A number, or a name that fits only one of them, such as "offline".
+        let word = answer.to_lowercase();
+        let named: Vec<usize> =
+            (1..=choices.len()).filter(|i| choices[i - 1].label.to_lowercase().contains(&word)).collect();
+        let n = match (answer.parse::<usize>(), &named[..]) {
+            (Ok(n), _) => n,
+            _ if answer.is_empty() => 1,
+            (_, [only]) => *only,
+            _ => 0,
+        };
+        if (1..=choices.len()).contains(&n) {
+            break choices.swap_remove(n - 1);
         }
+        println!("Type a number from 1 to {}.", choices.len());
     };
     let mut model = picked.model;
     if model.protocol != "offline" && model.endpoint.is_empty() {

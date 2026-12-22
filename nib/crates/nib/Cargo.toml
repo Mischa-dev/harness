@@ -19,7 +19,7 @@ nib-gate.workspace = true
 async-trait.workspace = true
 jiff.workspace = true
 rusqlite.workspace = true
-rustyline = { version = "17", default-features = false }
+rustyline = { version = "19", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = { version = "0.10", default-features = false }
@@ -38,3 +38,6 @@ tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+nix = { version = "0.32", default-features = false, features = ["term"] }
