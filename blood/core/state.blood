@@ -1,7 +1,7 @@
 /// An agent's state: what its events add up to.
 namespace harness.core
 
-@derive(Eq, Hash, bind.Pack)
+@derive(Eq, Hash, Default, bind.Pack)
 pub struct State {
     /// The time of the newest event.
     pub at: i64 = 0
@@ -30,8 +30,12 @@ pub struct State {
     /// How many calls there have been. Each call's number is its name in the log.
     pub numbered: u64 = 0
     /// Keys heard lately, newest last.
-    pub heard: Vec<str> = []
+    pub heard: Vec<Key> = []
 }
+
+/// Something heard before. The hash only makes looking quicker: the text decides.
+@derive(Eq, Hash, bind.Pack)
+pub struct Key { pub hash: u64, pub text: str }
 
 /// Words waiting for the model.
 @derive(Eq, Hash, bind.Pack)

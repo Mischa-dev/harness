@@ -25,7 +25,7 @@ MUTANTS = [
     ("outside words skip the reader", "apply.blood", "read: trust != .Outside", "read: true"),
     ("unread outside words are shown", "apply.blood",
      "if !a.read { s.inbox.push(a.clone()); continue }", ""),
-    ("a repeated message counts twice", "apply.blood", "if s.heard.contains(key) { return }", ""),
+    ("a repeated message counts twice", "apply.blood", "if s.heard.any({ k => k.hash == hash && k.text == key }) { return }", ""),
     ("a pause is ignored", "next.blood", "if s.paused is .Some(_) || s.asking", "if s.asking"),
     ("a second answer is asked for during a call", "next.blood",
      "if s.calls.len() > 0 { return .Rest { until: .None } }", ""),

@@ -1,0 +1,13 @@
+/// Measures the runtime without a model or a network.
+Package {
+    name: "bench"
+    version: "0.1.0"
+    entry: "harness.bench.main"
+    deps: [
+        Dep { name: "core" },
+        Dep { name: "log", caps: [.Fs] },
+        Dep { name: "walls", caps: [.Fs] },
+        Dep { name: "agent", caps: [.Clock, .Fs] },
+    ]
+    caps: [.Clock, .Env, .Fs, .Stdio]
+}

@@ -90,7 +90,8 @@ priv fn Agent.ask(mut a: Agent, setup: Setup)
     needs { Mind, Door, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     a.note(.Asked { reserve: setup.rules.reserve, offset: setup.rules.offset })
     a.save()?
-    let messages = a.state.messages.clone()
+    // Lent to the request and taken back after, since a long conversation is slow to copy.
+    let messages = std.mem.take(mut a.state.messages)
     let request = harness.core.Request {
         system: setup.system.clone(),
         tools: setup.gate.specs().to_vec(),
@@ -105,6 +106,7 @@ priv fn Agent.ask(mut a: Agent, setup: Setup)
     } catch {
         NoAnswer { why, retry_after_ms } => .Failed { why, retry_after_ms }
     }
+    a.state.messages = std.mem.take(mut request.messages)
     a.note(event)
 }
 
@@ -149,19 +151,18 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
                 a.save()?
             }
             Door.show(.Calling { name: call.name.clone(), arguments: call.arguments.clone() })
-            let me = harness.policy.Caller { home: a.home.clone(), state: a.state.clone(), now: now(), rules: setup.rules }
-            let failed = try {
+            let me = harness.policy.Caller { home: a.home.clone(), state: std.mem.take(mut a.state), now: now(), rules: setup.rules }
+            let events: Vec<harness.core.Event> = try {
                 let out = harness.policy.Toolbox.run(cleared, me)?
-                for e in out.events { a.note(e.clone()) }
-                a.note(if out.outside { .Fetched { call: n, text: out.text.clone() } } else { .Finished { call: n, text: out.text.clone(), failed: false } })
-                false
+                let events = out.events.clone()
+                events.push(if out.outside { .Fetched { call: n, text: out.text.clone() } } else { .Finished { call: n, text: out.text.clone(), failed: false } })
+                events
             } catch {
-                harness.policy.ToolFailed { why } => {
-                    a.note(.Finished { call: n, text: why.clone(), failed: true })
-                    true
-                }
+                harness.policy.ToolFailed { why } => [.Finished { call: n, text: why.clone(), failed: true }]
             }
-            Door.show(.Called { name: call.name.clone(), failed })
+            a.state = std.mem.take(mut me.state)
+            Door.show(.Called { name: call.name.clone(), failed: events.any { e => e is .Finished { failed: true, .. } } })
+            for e in events { a.note(e.clone()) }
         }
     }
 }

@@ -6,9 +6,10 @@ pub fn State.apply(mut s: State, entry: Entry) {
     if entry.at > s.at { s.at = entry.at }
     match entry.event {
         .Heard { key, from, text, trust, urgent, reply_to } => {
-            if s.heard.contains(key) { return }
+            let hash = std.hash.xxh64(key, 0)
+            if s.heard.any({ k => k.hash == hash && k.text == key }) { return }
             if s.heard.len() >= REMEMBERED_KEYS { let _ = s.heard.try_remove(0) }
-            s.heard.push(key.clone())
+            s.heard.push(.{ hash, text: key.clone() })
             s.inbox.push(Arrival {
                 key: key.clone(), from: from.clone(), text: text.clone(), at: s.at,
                 trust, read: trust != .Outside, urgent, reply_to: reply_to.clone(),

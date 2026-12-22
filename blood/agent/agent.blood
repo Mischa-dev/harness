@@ -12,9 +12,9 @@ priv enum Record {
 
 /// Change this whenever `State` or anything in it changes. Older snapshots are then ignored, and
 /// the state is rebuilt from every log.
-const SHAPE: u32 = 1
+const SHAPE: u32 = 2
 /// A log that has grown by this much is followed by a new one when the agent next rests.
-const LONG: u64 = 1_048_576
+const LONG: u64 = 262_144
 
 /// A log has something in it that this program doesn't know. A newer version may have written it.
 @derive(Eq, Show, Copy)
