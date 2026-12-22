@@ -1,0 +1,68 @@
+/// Why there is no reply.
+namespace harness.wire
+
+/// None of these carries text a server wrote. A `code` is a short name such as `overloaded_error`,
+/// or empty when the server gave none that is safe to repeat.
+@derive(Eq, Show)
+pub enum Failure {
+    RateLimited { retry_after_s: Option<u64> }
+    /// Worth trying again: the server failed, or the connection did.
+    Unavailable { code: str }
+    /// Trying the same thing again won't help.
+    Rejected { status: u64, code: str }
+    /// The answer isn't in the format it should be.
+    Garbled
+    /// The answer is longer than any real one.
+    TooLarge
+}
+
+/// The failure an answer with this HTTP status stands for.
+pub fn Failure.of(status: u64, retry_after_s: Option<u64>, body: [u8]) -> Failure {
+    let code = try { code_in(std.json.Cursor.new(body).field("error")?)? } catch { std.json.Bad { .. } => "" }
+    by_status(status, retry_after_s, move code)
+}
+
+priv fn by_status(status: u64, retry_after_s: Option<u64>, move code: str) -> Failure {
+    match status {
+        429 => .RateLimited(retry_after_s)
+        s if s == 408 || s >= 500 => .Unavailable(code)
+        _ => .Rejected { status, code }
+    }
+}
+
+/// The failure an `error` inside an answer that began well stands for.
+priv fn failure_in(error: std.json.Cursor) -> Failure {
+    try {
+        let code = code_in(error)?
+        let status: u64 = match code {
+            "rate_limit_error" | "rate_limit_exceeded" => 429
+            "invalid_request_error" | "context_length_exceeded" | "request_too_large" => 400
+            "authentication_error" | "permission_error" | "not_found_error" | "billing_error" => 400
+            _ => 503
+        }
+        // Some gateways put the HTTP status of the provider behind them in `code`.
+        if error.opt_field("code")? is .Some(c) && (try c.as_u64()) is .Ok(n) && n >= 400 && n < 600 { status = n }
+        by_status(status, .None, move code)
+    } catch { std.json.Bad { .. } => .Unavailable("") }
+}
+
+priv fn code_in(error: std.json.Cursor) -> str fails { std.json.Bad } {
+    // Anthropic has no code for this, and the runtime has to know it to shorten the conversation.
+    if text_in(error, "message")?.starts_with("prompt is too long") { return "context_length_exceeded" }
+    let code = text_in(error, "code")?
+    if is_plain(code) { return code }
+    let kind = text_in(error, "type")?
+    if is_plain(kind) { kind } else { "" }
+}
+
+/// The text at `key`, or nothing when there is something else there.
+priv fn text_in(object: std.json.Cursor, key: str) -> str fails { std.json.Bad } {
+    if object.opt_field(key)? is .Some(v) && v.kind()? is .Str { v.as_str()? } else { "" }
+}
+
+/// Letters and underscores only, so neither a sentence nor a key can pass for a code.
+priv fn is_plain(code: str) -> bool {
+    let bytes: [u8] = code
+    for b in bytes { if !(b >= 'a' && b <= 'z' || b == '_') { return false } }
+    !bytes.is_empty() && bytes.len() <= 40
+}

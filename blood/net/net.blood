@@ -1,0 +1,213 @@
+/// The client side of one model call. It only reaches this machine: keys and TLS belong to the
+/// broker at the other end.
+namespace harness.net
+
+const READ_SIZE: u64 = 16_384
+/// An error answer is only read for its code.
+const MAX_ERROR: u64 = 65_536
+const SOCKET: std.sys.Token = std.sys.Token { raw: 1 }
+const WAKE: std.sys.Token = std.sys.Token { raw: 2 }
+
+/// Everything a call needs from the machine.
+pub bundle Host = { std.sys.Clock.Live, std.sys.Net.Live, std.sys.Poll.Live }
+
+pub enum Address {
+    /// The path of a Unix socket.
+    Unix(str)
+    /// A port on 127.0.0.1.
+    Loopback(u16)
+}
+
+/// Where the broker is and how long to wait for it.
+pub struct Broker {
+    pub address: Address
+    /// Sent with every call, such as a token the broker asks for.
+    pub headers: Vec<(str, str)> = []
+    pub connect: std.time.Duration = std.time.seconds(5)
+    /// The longest silence. A model can think for minutes before its first word.
+    pub idle: std.time.Duration = std.time.seconds(300)
+    /// The longest whole call.
+    pub total: std.time.Duration = std.time.seconds(1_800)
+}
+
+/// The call was stopped through [[Client.waker]].
+@derive(Copy, Eq, Show)
+pub struct Cancelled {}
+
+/// A client that makes one call at a time and keeps its connection for the next.
+pub linear struct Client {
+    priv broker: Broker
+    priv poller: std.sys.Poller
+    priv stop: std.sys.Waker
+    priv events: Vec<std.sys.PollEvent>
+    priv fd: Option<std.os.Fd>
+    priv buffer: std.bytes.Bytes
+}
+
+pub fn Client.new(move broker: Broker) -> Client needs { std.sys.Poll } fails { std.sys.IoError } {
+    let poller = std.sys.Poll.open()?
+    let stop = poller.waker(WAKE)?
+    Client { broker, poller, stop, events: [], fd: .None, buffer: std.bytes.Bytes.new() }
+}
+
+pub fn Client.close(move c: Client) needs { std.sys.Net, std.sys.Poll } {
+    let Client { fd, poller, stop, .. } = move c
+    std.sys.Waker.release(move stop)
+    if move fd is .Some(open) { std.sys.Net.close_quiet(move open) }
+    let _ = try std.sys.Poll.close(mut poller)
+}
+
+/// Its `wake` stops the call from any thread. Between calls it stops the next one, so that a stop
+/// is never lost.
+pub fn Client.waker(c: Client) -> std.sys.Waker { c.stop.share() }
+
+/// Makes one model call and gives each new bit of text to `say`, which can fail to stop the call.
+pub fn Client.ask(mut c: Client, p: harness.wire.Profile, r: harness.core.Request, say: str -> () fails E) -> harness.core.Reply
+    needs { Host } fails { harness.wire.Failure, Cancelled, E } {
+    let body = harness.wire.body(p, r)
+    let head = harness.wire.head(p, c.broker.headers, body.len())?
+    let answer = harness.wire.Answer.new(p.format)
+    let refusal = std.bytes.Bytes.new()
+    let response = c.exchange(head, body) { response, bytes =>
+        if response.status == 200 {
+            answer.feed(bytes, say)?
+        } else if refusal.len() + bytes.len() <= MAX_ERROR {
+            refusal.push_bytes(bytes)
+        }
+    }?
+    if response.status != 200 { fail harness.wire.Failure.of(response.status, response.retry_after_s, refusal) }
+    answer.finish(say)?
+}
+
+/// Sends one request and gives the body of the response to `each` as it arrives. After any failure
+/// the connection is closed, which is also how the other side learns of it.
+pub fn Client.exchange(mut c: Client, head: [u8], body: [u8], each: (harness.wire.Response, [u8]) -> () fails E) -> harness.wire.Response
+    needs { Host } fails { harness.wire.Failure, Cancelled, E } {
+    let deadline = std.sys.Clock.now() + length(c.broker.total)
+    let fd = c.connection()?
+    errdefer std.sys.Net.close_quiet(move fd)
+    c.send(fd, head, body, deadline)?
+    let (response, keep) = c.receive(fd, deadline, each)?
+    let spent: Option<std.os.Fd> = if keep { std.mem.replace(mut c.fd, .Some(fd)) } else { .Some(fd) }
+    if move spent is .Some(old) { std.sys.Net.close_quiet(move old) }
+    response
+}
+
+/// The open connection if it still is one, or a new one.
+priv fn Client.connection(mut c: Client) -> std.os.Fd needs { Host } fails { harness.wire.Failure, Cancelled } {
+    // Takes a stop that came between calls. Otherwise an idle connection only has something to say
+    // when the server has closed it.
+    let stale = c.poll(0)? is .Some(_)
+    if std.mem.take(mut c.fd) is .Some(fd) {
+        if !stale { return fd }
+        std.sys.Net.close_quiet(move fd)
+    }
+    try {
+        let interest = std.sys.Interest.of(.Readable)
+        let started: std.os.TcpConnectStart = match c.broker.address {
+            // Wired here because a service for Unix sockets can't be handed to another thread.
+            .Unix(path) => .Connected { fd: provide { std.sys.Unix.Live } { std.sys.Unix.connect(path)? } }
+            .Loopback(port) => std.sys.Net.connect_start(std.sys.SocketAddr.localhost(port))?
+        }
+        match move started {
+            .Connected { fd } => {
+                errdefer std.sys.Net.close_quiet(move fd)
+                std.sys.Net.set_nonblocking(fd, true)?
+                std.sys.Poll.register_fd(mut c.poller, fd.borrow(), SOCKET, interest)?
+                fd
+            }
+            .InProgress { fd } => {
+                errdefer std.sys.Net.close_quiet(move fd)
+                std.sys.Poll.register_fd(mut c.poller, fd.borrow(), SOCKET, std.sys.Interest.of(.Writable))?
+                let _ = c.wait(std.sys.Clock.now() + length(c.broker.connect))?
+                std.sys.Net.connect_finish(fd)?
+                c.watch(fd, interest)?
+                fd
+            }
+        }
+    } catch {
+        std.sys.IoError { .. } => fail .Unavailable("unreachable")
+        _ => ?
+    }
+}
+
+/// Sends all of the head and body, or stops early when the server answers or hangs up before that.
+priv fn Client.send(mut c: Client, fd: std.os.Fd, head: [u8], body: [u8], deadline: u64)
+    needs { Host } fails { harness.wire.Failure, Cancelled } {
+    let sent: u64 = 0
+    while sent < head.len() + body.len() {
+        let from = std.num.min(sent, head.len())
+        try { sent += std.sys.Net.send_vectored2(fd, head[from..], body[sent - from..])? } catch {
+            std.sys.IoError { kind: .WouldBlock, .. } => {
+                c.watch(fd, std.sys.Interest.of(.Readable).with(.Writable))?
+                let answered = c.wait(c.idle_until(deadline))?
+                c.watch(fd, std.sys.Interest.of(.Readable))?
+                if answered { return }
+            }
+            // Reading tells us why.
+            std.sys.IoError { .. } => return
+        }
+    }
+}
+
+/// Reads the response. Also says whether the connection can be used again.
+priv fn Client.receive(mut c: Client, fd: std.os.Fd, deadline: u64, each: (harness.wire.Response, [u8]) -> () fails E)
+    -> (harness.wire.Response, bool) needs { Host } fails { harness.wire.Failure, Cancelled, E } {
+    c.buffer.clear()
+    let head: Option<harness.wire.Response> = .None
+    let body = harness.wire.Body.new(.Close)
+    loop {
+        let _ = c.wait(c.idle_until(deadline))?
+        let read = try { std.sys.Net.recv_upto(fd, mut c.buffer, READ_SIZE)? } catch {
+            std.sys.IoError { kind: .WouldBlock, .. } => continue
+            std.sys.IoError { .. } => 0
+        }
+        let at: u64 = 0
+        if head is .None && harness.wire.Response.read(c.buffer)? is .Some(response) {
+            head = .Some(response)
+            body = harness.wire.Body.new(response.framing)
+            at = response.size
+        }
+        if head is .Some(response) {
+            while body.next(c.buffer, mut at)? is .Some(piece) { each(response, piece)? }
+            if body.is_done() || read == 0 && body.may_close() {
+                return (response, response.keep && at == c.buffer.len())
+            }
+            c.buffer.clear()
+        }
+        if read == 0 { fail .Unavailable("cut_off") }
+    }
+}
+
+priv fn Client.idle_until(c: Client, deadline: u64) -> u64 needs { std.sys.Clock } {
+    std.num.min(std.sys.Clock.now() + length(c.broker.idle), deadline)
+}
+
+/// Waits until the socket is ready, and says whether there is something to read.
+priv fn Client.wait(mut c: Client, until: u64) -> bool needs { std.sys.Clock, std.sys.Poll } fails { harness.wire.Failure, Cancelled } {
+    loop {
+        let now = std.sys.Clock.now()
+        if now >= until { fail .Unavailable("timeout") }
+        if c.poll(until - now)? is .Some(readable) { return readable }
+    }
+}
+
+priv fn Client.poll(mut c: Client, timeout_ns: u64) -> Option<bool> needs { std.sys.Poll } fails { harness.wire.Failure, Cancelled } {
+    try { let _ = std.sys.Poll.wait(mut c.poller, mut c.events, .Some(timeout_ns))? } catch {
+        std.sys.IoError { .. } => fail .Unavailable("unreachable")
+    }
+    let ready: Option<bool> = .None
+    for e in c.events {
+        if e.token == WAKE { fail Cancelled {} }
+        ready = .Some(e.readable || e.hangup || e.error)
+    }
+    ready
+}
+
+priv fn Client.watch(mut c: Client, fd: std.os.Fd, interest: std.sys.Interest) needs { std.sys.Poll } fails { harness.wire.Failure } {
+    try { std.sys.Poll.modify_fd(mut c.poller, fd.borrow(), SOCKET, interest)? } catch {
+        std.sys.IoError { .. } => fail .Unavailable("unreachable")
+    }
+}
+
+priv fn length(d: std.time.Duration) -> u64 { if d.ns < 0 { 0 } else { d.ns.to_u64() } }

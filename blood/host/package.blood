@@ -1,0 +1,13 @@
+/// Many agents in one process, and the socket people and channels reach them through.
+Package {
+    name: "host"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "core" },
+        Dep { name: "log", caps: [.Fs] },
+        Dep { name: "walls", caps: [.Fs] },
+        Dep { name: "agent", caps: [.Clock, .Fs] },
+    ]
+    caps: [.Clock, .Fs, .Net, .Scheduler]
+    test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Scheduler, .Stdio]
+}

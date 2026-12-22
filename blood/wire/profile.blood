@@ -1,0 +1,41 @@
+/// Which model to call, where and at what price. All of it comes from settings.
+namespace harness.wire
+
+@derive(Eq, Copy)
+pub enum Format {
+    /// Anthropic Messages.
+    Anthropic
+    /// Chat Completions, which most other providers and local servers speak.
+    OpenAi
+}
+
+/// Micro-dollars per million tokens, so $3.00 is `3_000_000`.
+@derive(Eq, Copy)
+pub struct Price {
+    pub input: u64 = 0
+    pub output: u64 = 0
+    pub cache_read: u64 = 0
+    pub cache_write: u64 = 0
+}
+
+@derive(Eq)
+pub struct Profile {
+    pub format: Format
+    /// Where to post on the broker, such as `/anthropic/v1/messages`.
+    pub path: str
+    pub model: str
+    pub max_output: u64
+    pub price: Price = Price {}
+    /// How long marked text stays cached: `5m` or `1h`. Only Anthropic reads it. Without one the
+    /// provider decides, and `price.cache_write` has to match the choice.
+    pub cache_ttl: Option<str> = .None
+}
+
+/// What `u` cost in micro-dollars, rounded up so that a budget is never underspent on paper.
+pub fn Profile.cost(p: Profile, u: harness.core.Usage) -> u64 {
+    let total = u.input.saturating_mul(p.price.input)
+        .saturating_add(u.output.saturating_mul(p.price.output))
+        .saturating_add(u.cache_read.saturating_mul(p.price.cache_read))
+        .saturating_add(u.cache_write.saturating_mul(p.price.cache_write))
+    total / 1_000_000 + if total % 1_000_000 == 0 { 0 } else { 1 }
+}

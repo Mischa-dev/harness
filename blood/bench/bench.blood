@@ -33,16 +33,6 @@ layer harness.own.Outlet.None: harness.own.Outlet {
     fn deliver(_to: str, _text: str) fails { harness.policy.ToolFailed } {}
 }
 
-layer harness.policy.Toolbox.Own: harness.policy.Toolbox needs { harness.own.Outlet, std.sys.Fs } {
-    fn specs() -> Vec<harness.core.ToolSpec> { harness.own.specs() }
-    fn effects(name: str, arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
-        harness.own.effects(name, arguments) ?? []
-    }
-    fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
-        harness.own.run(call, me)? ?? .{ text: "" }
-    }
-}
-
 fn report(name: str, mut took: Vec<u64>) needs { std.sys.Stdio } fails { std.sys.IoError } {
     took.sort()
     std.sys.Stdio.write_out("{\"what\":${std.json.encode(name)},\"n\":${took.len()},\"p50_us\":${percentile(took, 50)},\"p95_us\":${percentile(took, 95)},\"p99_us\":${percentile(took, 99)}}\n")?

@@ -1,0 +1,244 @@
+namespace harness.wire
+
+const SHARED: str = "../crates/providers/fixtures"
+
+/// Everything the parser gave for an answer: the reply or why there is none, and the text on the way.
+@derive(Eq)
+struct Outcome { reply: Result<harness.core.Reply, Failure>, said: str }
+
+/// Feeds `bytes` in pieces that end at `cuts` and at the end.
+fn answer(format: Format, bytes: [u8], cuts: Vec<u64>) -> Outcome {
+    let said = ""
+    let reply = try {
+        let a = Answer.new(format)
+        let at: u64 = 0
+        for cut in cuts {
+            a.feed(bytes[at..cut]) { text => said.push(text) }?
+            at = cut
+        }
+        a.feed(bytes[at..]) { text => said.push(text) }?
+        a.finish() { text => said.push(text) }?
+    }
+    Outcome { reply, said }
+}
+
+fn failure(format: Format, text: str) -> Failure {
+    match answer(format, text, []).reply { .Err(e) => e.clone(), .Ok(_) => .Rejected { status: 200, code: "ok" } }
+}
+
+fn reply(format: Format, text: str) -> harness.core.Reply fails { Failure } {
+    match answer(format, text, []).reply { .Ok(r) => r.clone(), .Err(e) => fail e.clone() }
+}
+
+fn sse(events: Vec<str>) -> str {
+    let out = ""
+    for e in events { out.push("data: $e\n\n") }
+    out
+}
+
+fn openai_chunk(choice: str) -> str { "{\"choices\":[{\"index\":0,$choice}]}" }
+
+/// The Rust adapters' own fixtures and the same answers streamed.
+fn fixtures() -> Vec<(Format, str)> {
+    [
+        (Format.Anthropic, "$SHARED/anthropic/tool_use_with_thinking.json"),
+        (Format.Anthropic, "$SHARED/anthropic/end_turn.json"),
+        (Format.Anthropic, "$SHARED/anthropic/refusal.json"),
+        (Format.Anthropic, "$SHARED/anthropic/error_overloaded.json"),
+        (Format.OpenAi, "$SHARED/openai_compat/tool_calls.json"),
+        (Format.OpenAi, "$SHARED/openai_compat/stop.json"),
+        (Format.OpenAi, "$SHARED/openai_compat/error_rate_limited.json"),
+        (Format.Anthropic, "wire/fixtures/anthropic_tool_use_with_thinking.sse"),
+        (Format.Anthropic, "wire/fixtures/anthropic_end_turn_crlf.sse"),
+        (Format.OpenAi, "wire/fixtures/openai_tool_calls.sse"),
+    ]
+}
+
+test "an Anthropic answer has its text, call, thinking and cache usage" {
+    provide { std.sys.SystemFs } {
+        let raw = std.sys.Fs.read_text("$SHARED/anthropic/tool_use_with_thinking.json")?
+        let r = reply(.Anthropic, raw)?
+        assert r.stop == .Calls
+        assert r.usage == harness.core.Usage { input: 312, output: 87, cache_read: 14200, cache_write: 1024 }
+        assert r.parts.len() == 3
+        assert r.parts[0] is .Opaque(json) && raw.contains(json) && json.contains("c2lnbmF0dXJlLWZpeHR1cmU=")
+        assert r.parts[1] == .Text("Nothing urgent. I'll look again this afternoon.")
+        assert r.parts[2] == .Call {
+            id: "toolu_fixture_01", name: "sleep",
+            arguments: "{\"minutes\": 240, \"watching_for\": \"Mischa's review of #42\"}",
+        }
+    }
+}
+
+test "a streamed Anthropic answer is the same as a whole one, with its thinking put back together" {
+    provide { std.sys.SystemFs } {
+        let whole = reply(.Anthropic, std.sys.Fs.read_text("$SHARED/anthropic/tool_use_with_thinking.json")?)?
+        let streamed = answer(.Anthropic, std.sys.Fs.read("wire/fixtures/anthropic_tool_use_with_thinking.sse")?, [])
+        assert streamed.said == "Nothing urgent. I'll look again this afternoon."
+        let r = streamed.reply?
+        assert r.usage == whole.usage && r.stop == whole.stop
+        assert r.parts[1] == whole.parts[1] && r.parts[2] == whole.parts[2]
+        assert r.parts[0] == .Opaque(
+            r#"{"type":"thinking","thinking":"The PR is \"quiet\"\ncaf\u00e9 – ok","signature":"c2lnbmF0dXJlLWZpeHR1cmU="}"#)
+    }
+}
+
+test "an OpenAI answer keeps bad arguments and leaves cached tokens out of the input" {
+    provide { std.sys.SystemFs } {
+        let r = reply(.OpenAi, std.sys.Fs.read_text("$SHARED/openai_compat/tool_calls.json")?)?
+        assert r.stop == .Calls
+        assert r.parts == [
+            .Text("Replying, then sleeping."),
+            .Call { id: "call_fixture_01", name: "message_send", arguments: r#"{"to":"dm","text":"On it."}"# },
+            .Call { id: "call_fixture_02", name: "sleep", arguments: r#"{"minutes": 60"# },
+        ]
+        assert r.usage == harness.core.Usage { input: 920, output: 64, cache_read: 14080 }
+        assert reply(.OpenAi, std.sys.Fs.read_text("wire/fixtures/openai_tool_calls.sse")?)? == r
+    }
+}
+
+test "plain answers end with Done, and a refusal has nothing in it" {
+    provide { std.sys.SystemFs } {
+        let done = reply(.Anthropic, std.sys.Fs.read_text("$SHARED/anthropic/end_turn.json")?)?
+        assert done.stop == .Done && done.parts == [.Text("Done.")]
+        let refused = reply(.Anthropic, std.sys.Fs.read_text("$SHARED/anthropic/refusal.json")?)?
+        assert refused.stop == .Refused && refused.parts.is_empty()
+        let plain = reply(.OpenAi, std.sys.Fs.read_text("$SHARED/openai_compat/stop.json")?)?
+        assert plain.stop == .Done && plain.usage == harness.core.Usage { input: 20, output: 2 }
+    }
+}
+
+test "where the bytes are cut never matters" {
+    provide { std.sys.SystemFs } {
+        for (format, path) in fixtures() {
+            let bytes = std.sys.Fs.read(path)?
+            let whole = answer(format, bytes, [])
+            for cut in 0..=bytes.len() { assert answer(format, bytes, [cut]) == whole }
+            assert answer(format, bytes, [i for i in 0..bytes.len()]) == whole
+        }
+    }
+}
+
+test "an answer that stops early is a failure, wherever it stops" {
+    provide { std.sys.SystemFs } {
+        for (format, path) in fixtures() {
+            let bytes = std.sys.Fs.read(path)?
+            let whole = answer(format, bytes, []).reply
+            if whole is .Err(_) { continue }
+            let short: u64 = 0
+            for end in 0..bytes.len() {
+                match answer(format, bytes[..end], []).reply {
+                    .Ok(early) => { assert whole == .Ok(early) }
+                    .Err(e) => { short += 1; assert e is .Garbled || e == .Unavailable("cut_off") }
+                }
+            }
+            // Only what follows the last thing we need may be missing.
+            assert short + 40 >= bytes.len()
+        }
+    }
+}
+
+test "a reply that ran out of tokens or was refused has no calls" {
+    let call = r#"{"type":"tool_use","id":"1","name":"x","input":{"a":1}}"#
+    for (reason, stop) in [("max_tokens", harness.core.Stop.Length), ("model_context_window_exceeded", .Length), ("refusal", .Refused)] {
+        let r = reply(.Anthropic, "{\"type\":\"message\",\"content\":[$call],\"stop_reason\":\"$reason\"}")?
+        assert r.stop == stop && r.parts.is_empty()
+    }
+    let r = reply(.OpenAi, sse([
+        openai_chunk(r#""delta":{"content":"a","tool_calls":[{"index":0,"id":"1","function":{"name":"x","arguments":"{\"a"}}]}"#),
+        openai_chunk(r#""delta":{},"finish_reason":"length""#), "[DONE]"]))?
+    assert r.stop == .Length && r.parts == [.Text("a")]
+}
+
+test "malformed answers are garbled" {
+    for body in [
+        "not json{", "{", "{}", "{}{}",
+        r#"{"type":"message","content":{},"stop_reason":"end_turn"}"#,
+        r#"{"type":"message","content":[{"type":"tool_use","name":"x"}],"stop_reason":"tool_use"}"#,
+        r#"{"type":"message","content":[{"type":"tool_use","id":"1","name":"x"}],"stop_reason":"tool_use"}"#,
+        r#"{"type":"message","content":[{"type":"tool_use","id":"1","name":"x","input":null}],"stop_reason":"tool_use"}"#,
+        r#"{"type":"message","content":[{"type":"tool_use","id":"1","name":"x","input":[]}],"stop_reason":"tool_use"}"#,
+        r#"{"type":"message","content":[{"type":"tool_use","id":"","name":"x","input":{}}],"stop_reason":"tool_use"}"#,
+        r#"{"type":"message","content":[{"type":"text"}],"stop_reason":"end_turn"}"#,
+        r#"{"type":"message","content":[],"stop_reason":"end_turn"} trailing"#,
+    ] {
+        let f = failure(.Anthropic, body)
+        assert f == .Garbled || f == .Unavailable("cut_off") && body == "not json{"
+    }
+    for body in [
+        r#"{"choices":[{"message":{"content":42}}]}"#,
+        r#"{"choices":[{"message":{"tool_calls":{}}}]}"#,
+        r#"{"choices":[{"message":{"tool_calls":[{"id":"","function":{"name":"sleep","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"#,
+        r#"{"choices":[{"message":{"tool_calls":[{"id":"call_1","function":{"name":"sleep"}}]},"finish_reason":"tool_calls"}]}"#,
+        r#"{"object":"chat.completion"}"#,
+    ] { assert failure(.OpenAi, body) == .Garbled }
+}
+
+test "a call without arguments gets an empty object" {
+    let r = reply(.OpenAi, r#"{"choices":[{"message":{"tool_calls":[{"id":"1","function":{"name":"x","arguments":" "}}]},"finish_reason":"tool_calls"}]}"#)?
+    assert r.parts == [.Call { id: "1", name: "x", arguments: "{}" }]
+    let s = reply(.Anthropic, sse([
+        r#"{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"1","name":"x","input":{}}}"#,
+        r#"{"type":"message_delta","delta":{"stop_reason":"tool_use"}}"#, r#"{"type":"message_stop"}"#]))?
+    assert s.parts == [.Call { id: "1", name: "x", arguments: "{}" }]
+}
+
+test "servers that number calls differently are understood" {
+    let first = r#""delta":{"tool_calls":[{"id":"a","function":{"name":"x","arguments":"{"}}]}"#
+    let more = r#""delta":{"tool_calls":[{"function":{"arguments":"}"}}]}"#
+    let again = r#""delta":{"tool_calls":[{"id":"a","function":{"name":"x","arguments":" "}}]}"#
+    let second = r#""delta":{"tool_calls":[{"id":"b","function":{"name":"y","arguments":"{}"}}]}"#
+    // This one also ends a reply with calls as if there were none.
+    let r = reply(.OpenAi, sse([openai_chunk(first), openai_chunk(more), openai_chunk(again), openai_chunk(second),
+        openai_chunk(r#""delta":{},"finish_reason":"stop""#), "[DONE]"]))?
+    assert r.stop == .Calls
+    assert r.parts == [.Call { id: "a", name: "x", arguments: "{} " }, .Call { id: "b", name: "y", arguments: "{}" }]
+}
+
+test "an error inside a stream says what kind it is and nothing the server wrote" {
+    let overloaded = r#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded sk-ant-123"}}"#
+    assert failure(.Anthropic, sse([overloaded])) == .Unavailable("overloaded_error")
+    assert failure(.OpenAi, r#"{"error":{"message":"slow down","code":429}}"#) == .RateLimited(.None)
+    assert failure(.OpenAi, r#"{"error":{"message":"no","code":402,"type":"billing_error"}}"#) == .Rejected { status: 402, code: "billing_error" }
+    assert failure(.OpenAi, r#"{"error":{"type":"invalid_request_error","code":"context_length_exceeded"}}"#) == .Rejected { status: 400, code: "context_length_exceeded" }
+    assert failure(.OpenAi, r#"{"error":"it broke: sk-123"}"#) == .Unavailable("")
+}
+
+test "an HTTP status becomes the failure the runtime acts on" {
+    provide { std.sys.SystemFs } {
+        let overloaded = std.sys.Fs.read("$SHARED/anthropic/error_overloaded.json")?
+        assert Failure.of(529, .None, overloaded) == .Unavailable("overloaded_error")
+        assert Failure.of(429, .Some(7), overloaded) == .RateLimited(.Some(7))
+        assert Failure.of(400, .None, std.sys.Fs.read("$SHARED/anthropic/error_invalid_request.json")?)
+            == .Rejected { status: 400, code: "invalid_request_error" }
+    }
+    assert Failure.of(502, .None, b"<html>bad gateway</html>") == .Unavailable("")
+    assert Failure.of(408, .None, b"") == .Unavailable("")
+    assert Failure.of(307, .None, b"") == .Rejected { status: 307, code: "" }
+    let long = r#"{"error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}"#
+    assert Failure.of(400, .None, long) == .Rejected { status: 400, code: "context_length_exceeded" }
+}
+
+test "an error's code can't smuggle a sentence or a key" {
+    for code in ["sk-ant-api03-abc", "Invalid key", "a\\nb", "abcdefghijabcdefghijabcdefghijabcdefghijk", ""] {
+        assert Failure.of(401, .None, "{\"error\":{\"code\":\"$code\"}}") == .Rejected { status: 401, code: "" }
+    }
+}
+
+test "usage that makes no sense can't overflow later sums" {
+    let r = reply(.OpenAi, r#"{"choices":[{"message":{"content":"a"},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":18446744073709551615,"prompt_tokens_details":{"cached_tokens":9}}}"#)?
+    assert r.usage == harness.core.Usage { input: 0, output: MAX_TOKENS, cache_read: 5 }
+}
+
+test "an answer larger than any real one is stopped" {
+    let a = Answer.new(.OpenAi)
+    let filler: Vec<u8> = std.Vec.zeroed_u8(1_048_576)
+    let fed: u64 = 0
+    while (try a.feed(filler) { _ => () }) is .Ok(_) { fed += 1 }
+    assert fed == 8
+    let _ = try a.finish() { _ => () }
+    let many = Answer.new(.Anthropic)
+    for i in 0..MAX_BLOCKS { many.feed("data: {\"type\":\"content_block_delta\",\"index\":$i,\"delta\":{\"type\":\"text_delta\",\"text\":\"a\"}}\n\n") { _ => () }? }
+    assert (try many.feed("data: {\"type\":\"content_block_delta\",\"index\":99999,\"delta\":{\"type\":\"text_delta\",\"text\":\"a\"}}\n\n") { _ => () }) is .Err(.TooLarge)
+    let _ = try many.finish() { _ => () }
+}

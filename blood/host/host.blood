@@ -1,0 +1,145 @@
+/// The host. One thread watches the sockets and the clock. An agent gets a thread of its own only
+/// while it is awake, and a resting one is a file and a line on the board.
+namespace harness.host
+
+/// What a program gives the host: how one of its agents lives until it rests. This is where its
+/// model, tools and ways to speak come from. It is asked each time the agent wakes, so a change to
+/// the agent's folder counts from the next time on.
+pub service Staff {
+    fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { Unfit, std.sys.IoError }
+}
+
+/// An agent can't be woken as it is. The owner sees why.
+pub struct Unfit { pub why: str }
+
+/// What the poller says woke it. Higher numbers are clients.
+const LISTENER: u64 = 0
+const BELL: u64 = 1
+
+pub fn agents_in(root: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = [e.name.clone() for e in std.sys.Fs.list("$root/agents")? if e.kind is .Dir]
+    out.sort()
+    out
+}
+
+/// Lives one agent until it rests, then lets go of all of it.
+fn wake(root: str, desk: u64)
+    needs { Office, Staff, std.sys.Clock, std.sys.Fs } {
+    let name = Office.name(desk)
+    let trouble = try {
+        let a = harness.agent.Agent.open("$root/agents/$name")?
+        defer harness.agent.Agent.close(move a)
+        loop {
+            let until = Staff.live(name, mut a)?
+            a.tidy()?
+            if Office.rest(name, until ?? 0) { break }
+        }
+        ""
+    } catch {
+        Unfit { why } => why.clone()
+        std.sys.IoError { path, .. } => "the disk failed at $path"
+        harness.agent.Unreadable {} => "its log is from a newer version of this program"
+        harness.log.Corrupt { at } => "its log is damaged at byte $at, so it won't start. Restore it from a backup"
+        harness.log.Busy {} => "another program has it open"
+    }
+    if trouble != "" {
+        Office.tell(name, "{\"trouble\":${std.json.encode(trouble)}}")
+        // Nothing is lost: what it hadn't saved is still wherever it came from.
+        let _ = Office.take(name)
+        let _ = Office.rest(name, 0)
+    }
+}
+
+/// The host's own things, made before the services that need them.
+pub linear struct House {
+    pub board: Shared<Mutex<Board>>
+    pub bell: std.sys.Waker
+    priv poller: std.sys.Poller
+    priv listener: std.os.Fd
+    priv socket: str
+}
+
+pub fn House.open(socket: str) -> House
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { std.sys.IoError } {
+    let poller = std.sys.Poll.open()?
+    errdefer { let _ = try std.sys.Poll.close(mut poller) }
+    let listener = std.sys.Unix.listen(socket, 128)?
+    errdefer std.sys.Fs.close_quiet(move listener)
+    std.sys.Net.set_nonblocking(listener, true)?
+    std.sys.Poll.register_fd(mut poller, listener.borrow(), .{ raw: LISTENER }, std.sys.Interest.of(.Readable))?
+    let bell = poller.waker(.{ raw: BELL })?
+    House { board: Shared.new_mutex<Board>(Board.new()), bell, poller, listener, socket: socket.clone() }
+}
+
+pub fn House.close(move h: House) needs { std.sys.Fs, std.sys.Net, std.sys.Poll } {
+    let House { board, bell, poller, listener, socket } = move h
+    board.release_mutex()
+    bell.release()
+    std.sys.Fs.close_quiet(move listener)
+    let _ = try std.sys.Poll.close(mut poller)
+    let _ = try std.sys.Fs.remove(socket)
+}
+
+/// Runs every agent in `root` until a client says to quit. At most `at_once` are awake together and
+/// the rest wait their turn, so a busy moment costs time and not memory.
+pub fn House.serve(mut h: House, root: str, at_once: u64)
+    needs { Office, Staff, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix }
+    fails { std.sys.IoError } {
+    for name in agents_in(root)? { Office.add(name, 1) }
+    attend(root, at_once, mut h.poller, h.listener)?
+}
+
+/// A thread living an agent.
+linear struct Life {
+    desk: u64
+    task: std.tasks.Task<(), std.tasks.NoError>
+}
+
+/// The watching thread's loop.
+fn attend(root: str, at_once: u64, mut poller: std.sys.Poller, listener: std.os.Fd)
+    needs { Office, Staff, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix }
+    fails { std.sys.IoError } {
+    let clients: Vec<Client> = Vec.new_linear<Client>()
+    defer clients.drain_with { move c => c.close() }
+    let events: Vec<std.sys.PollEvent> = []
+    let piece = std.bytes.Bytes.new()
+    let named: u64 = BELL
+    scope {
+        let lives: Vec<Life> = Vec.new_linear<Life>()
+        defer lives.drain_with { move l => let Life { task, .. } = move l; task.join_ok() }
+        loop {
+            let now = std.sys.Clock.wall().ns / 1_000_000
+            let work = Office.work(now, at_once - lives.len())
+            for desk in work.ended {
+                let .Some(i) = lives.find_index { l => l.desk == desk } else { continue }
+                let .Some(l) = lives.try_remove(i) else { continue }
+                let Life { task, .. } = move l
+                task.join_ok()
+                Office.asleep(desk)
+            }
+            for desk in work.wake { lives.push_linear(Life { desk, task: fork { wake(root, desk) } }) }
+            for line in work.lines {
+                for i in 0..clients.len() { if clients[i].watching == line.0 { clients[i].say(line.0, line.1) } }
+            }
+            // Someone who has just fallen asleep may already have mail.
+            let patience: Option<u64> = if !work.ended.is_empty() { .Some(0) } else if work.next == 0 { .None } else { .Some((work.next - now).to_u64() * 1_000_000) }
+            for i in 0..clients.len() { clients[i].flush(mut poller) }
+            let _ = std.sys.Poll.wait(mut poller, mut events, patience)?
+            for e in events {
+                if e.token.raw == LISTENER {
+                    named = let_in(listener, named, mut poller, mut clients)
+                    continue
+                }
+                let .Some(i) = clients.find_index { c => c.token == e.token.raw } else { continue }
+                if e.readable || e.hangup || e.error { if !clients[i].hear(mut piece) { return } }
+            }
+            loop (i: u64 = 0) {
+                if i >= clients.len() { break }
+                if !clients[i].gone { continue(i + 1) }
+                let .Some(c) = clients.try_remove(i) else { break }
+                c.close()
+                continue(i)
+            }
+        }
+    }
+}

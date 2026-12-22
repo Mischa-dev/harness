@@ -9,6 +9,17 @@ pub service Outlet {
     fn deliver(to: str, text: str) fails { harness.policy.ToolFailed }
 }
 
+/// A toolbox with only these.
+pub layer harness.policy.Toolbox.Own: harness.policy.Toolbox needs { Outlet, std.sys.Fs } {
+    fn specs() -> Vec<harness.core.ToolSpec> { harness.own.specs() }
+    fn effects(name: str, arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
+        harness.own.effects(name, arguments) ?? []
+    }
+    fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+        harness.own.run(call, me)? ?? .{ text: "" }
+    }
+}
+
 pub fn specs() -> Vec<harness.core.ToolSpec> {
     [
         spec("say", "Send a message. Your reply to whoever wrote to you goes out by itself, so use this for everyone else, or to say something before you are done.",

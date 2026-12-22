@@ -1,0 +1,36 @@
+/// One agent's way to the rest of the host: its mail, its voice, and whoever is watching.
+namespace harness.host
+
+pub layer harness.agent.Door.Desk(move name: str): harness.agent.Door needs { Office } {
+    fn take() -> Vec<harness.core.Event> { Office.take(name) }
+    fn urgent() -> bool { Office.waiting(name) }
+    fn stopped() -> bool { Office.stopped(name) }
+    fn show(what: harness.agent.Shown) {
+        Office.tell(name, match what {
+            .Kept { key } => "{\"kept\":${std.json.encode(key)}}"
+            .Words(text) => "{\"words\":${std.json.encode(text)}}"
+            .Calling { name: tool, arguments } => "{\"calling\":${std.json.encode(tool)},\"with\":${std.json.encode(arguments)}}"
+            .Called { name: tool, failed } => "{\"called\":${std.json.encode(tool)},\"failed\":$failed}"
+            .NeedsYes { call, name: tool, arguments, why } =>
+                "{\"needs_yes\":$call,\"tool\":${std.json.encode(tool)},\"with\":${std.json.encode(arguments)},\"why\":${std.json.encode(why)}}"
+            .Paused { why } => "{\"paused\":${std.json.encode(why)}}"
+        })
+    }
+}
+
+/// `owner` is whoever watches this agent. `agent:NAME` is another agent here. Anything else is for a
+/// channel, which the program adds.
+pub layer harness.own.Outlet.Desk(move name: str): harness.own.Outlet needs { Office, std.sys.Clock } {
+    fn deliver(to: str, text: str) fails { harness.policy.ToolFailed } {
+        if to == "owner" {
+            Office.tell(name, "{\"said\":${std.json.encode(text)}}")
+            return
+        }
+        if !to.starts_with("agent:") { fail harness.policy.ToolFailed { why: "there is no way to reach `$to` from here" } }
+        let sent = Office.leave(to[6..to.len()].clone(), .Heard {
+            key: "$name:${std.sys.Clock.wall().ns}", from: "agent:$name", text: text.clone(),
+            trust: .Team, urgent: false, reply_to: "",
+        })
+        if !sent { fail harness.policy.ToolFailed { why: "there is no agent called `${to[6..to.len()]}`" } }
+    }
+}

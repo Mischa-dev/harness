@@ -1,0 +1,49 @@
+/// `trial FOLDER SOCKET` runs the agents in FOLDER with a model that repeats what it hears.
+/// "slow ..." takes 2 seconds, or until something urgent arrives.
+namespace harness.trial
+
+layer harness.agent.Mind.Echo: harness.agent.Mind needs { harness.agent.Door, std.tasks.Tasks, std.sys.Clock } {
+    fn ask(request: harness.core.Request, _helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
+        let heard = ""
+        for p in request.messages[request.messages.len() - 1].parts { if p is .Text(t) { heard = t.clone() } }
+        if heard.contains("slow") {
+            for _ in 0..200u64 {
+                if harness.agent.Door.urgent() { fail harness.agent.NoAnswer { why: .Interrupted } }
+                std.sys.Clock.sleep(std.time.millis(10))
+            }
+        }
+        let text = "You said: $heard"
+        harness.agent.Door.show(.Words(text.clone()))
+        .{ reply: .{ parts: [.Text(text)], usage: .{ input: 10, output: 5 }, stop: .Done }, cost: 1 }
+    }
+}
+
+layer harness.host.Staff.Echo: harness.host.Staff needs { harness.host.Office, std.tasks.Tasks, std.sys.Clock, std.sys.Fs } {
+    fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { harness.host.Unfit, std.sys.IoError } {
+        provide {
+            harness.agent.Door.Desk(name.clone()), harness.own.Outlet.Desk(name.clone()),
+            harness.agent.Mind.Echo, harness.policy.Toolbox.Own,
+        } {
+            a.live(.{
+                system: "You are $name.", gate: harness.policy.Gate.new(harness.policy.Policy.conservative("/work")),
+                rules: .{ turns_per_hour: 1_000_000, messages_per_hour: 1_000_000 },
+            })?
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Host } {
+    let args = std.os.args()
+    if args.len() != 2 { std.sys.Stdio.eprintln("usage: trial FOLDER SOCKET"); return 2 }
+    try {
+        let house = harness.host.House.open(args[1])?
+        defer house.close()
+        let board = house.board.share()
+        provide { std.tasks.PoolTasks, harness.host.Office.Open(move board, house.bell), harness.host.Staff.Echo } {
+            house.serve(args[0], 16)?
+        }
+        0
+    } catch {
+        std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("trial: the disk or socket failed: $path"); 1 }
+    }
+}

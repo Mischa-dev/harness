@@ -1,0 +1,141 @@
+/// What the threads of a host share: each agent's mail, and lines for whoever is watching.
+namespace harness.host
+
+/// An agent the host knows. While it rests, this is all of it that is in memory. A desk keeps its
+/// number for as long as the host runs.
+pub struct Desk {
+    name: str
+    mail: Vec<harness.core.Event>
+    /// A thread is living this agent right now.
+    awake: bool
+    /// The owner said stop, and the thread hasn't noticed yet.
+    stop: bool
+    /// When to wake it. 0 is only when something arrives.
+    due: i64
+}
+
+pub struct Board {
+    desks: Vec<Desk>
+    /// Where each agent's desk is.
+    places: Map<str, u64>
+    /// Lines for clients: who they are about, and the JSON.
+    lines: Vec<(str, str)>
+    /// Desks whose agent is letting go of its files, and may not be woken until that is done.
+    ended: Vec<u64>
+}
+
+priv fn Board.place(b: Board, name: str) -> Option<u64> {
+    b.places.lookup(name)
+}
+
+pub fn Board.new() -> Board { Board { desks: [], places: Map.new<str, u64>(), lines: [], ended: [] } }
+
+/// The board, and a way to wake the thread that watches the sockets.
+pub service Office {
+    /// Leaves something for an agent. Answers false if there is no such agent.
+    fn leave(name: str, event: harness.core.Event) -> bool
+    fn tell(name: str, line: str)
+    fn take(name: str) -> Vec<harness.core.Event> from {}
+    fn waiting(name: str) -> bool
+    fn stopped(name: str) -> bool
+    /// The agent rests until `due`. Answers false if something arrived in the meantime, and then it
+    /// has to go on.
+    fn rest(name: str, due: i64) -> bool
+    /// The agent's thread is over and its files are closed. Only now can it be woken again.
+    fn asleep(desk: u64)
+    fn name(desk: u64) -> str
+    /// Everything for the watching thread to do, waking at most `room` agents.
+    fn work(now: i64, room: u64) -> Work
+    fn add(name: str, due: i64)
+    fn known() -> Vec<str>
+}
+
+pub struct Work {
+    pub lines: Vec<(str, str)>
+    pub ended: Vec<u64>
+    /// Desks of the agents to wake now. They count as awake from here on.
+    pub wake: Vec<u64>
+    /// When the next one is due. 0 is never.
+    pub next: i64
+}
+
+pub layer Office.Open(move board: Shared<Mutex<Board>>, bell: std.sys.Waker): Office {
+    fn leave(name: str, event: harness.core.Event) -> bool {
+        let found = board.with_mutex { mut b =>
+            let place = b.place(name)
+            if place is .Some(i) {
+                if event is .Halted { b.desks[i].stop = true }
+                b.desks[i].mail.push(event.clone())
+            }
+            place is .Some(_)
+        }
+        if found { bell.wake() }
+        found
+    }
+    fn tell(name: str, line: str) {
+        board.with_mutex { mut b => b.lines.push((name.clone(), line.clone())) }
+        bell.wake()
+    }
+    fn take(name: str) -> Vec<harness.core.Event> {
+        board.with_mutex { mut b =>
+            let .Some(i) = b.place(name) else { return [] }
+            b.desks[i].stop = false
+            std.mem.take(mut b.desks[i].mail)
+        }
+    }
+    fn waiting(name: str) -> bool {
+        board.with_mutex { mut b =>
+            let .Some(i) = b.place(name) else { return false }
+            b.desks[i].mail.any { e => is_urgent(e) }
+        }
+    }
+    fn stopped(name: str) -> bool {
+        board.with_mutex { mut b =>
+            let .Some(i) = b.place(name) else { return false }
+            b.desks[i].stop
+        }
+    }
+    fn rest(name: str, due: i64) -> bool {
+        let resting = board.with_mutex { mut b =>
+            let .Some(i) = b.place(name) else { return true }
+            if !b.desks[i].mail.is_empty() { return false }
+            b.desks[i].due = due
+            b.ended.push(i)
+            true
+        }
+        if resting { bell.wake() }
+        resting
+    }
+    fn asleep(desk: u64) { board.with_mutex { mut b => b.desks[desk].awake = false } }
+    fn name(desk: u64) -> str { board.with_mutex { mut b => b.desks[desk].name.clone() } }
+    fn work(now: i64, room: u64) -> Work {
+        board.with_mutex { mut b =>
+            let wake: Vec<u64> = []
+            let next: i64 = 0
+            for i in 0..b.desks.len() {
+                if b.desks[i].awake { continue }
+                let due = b.desks[i].due
+                if !b.desks[i].mail.is_empty() || due != 0 && due <= now {
+                    // Someone ending makes room, and that calls this again.
+                    if wake.len() == room { continue }
+                    b.desks[i].awake = true
+                    wake.push(i)
+                } else if due != 0 && (next == 0 || due < next) { next = due }
+            }
+            Work { lines: std.mem.take(mut b.lines), ended: std.mem.take(mut b.ended), wake, next }
+        }
+    }
+    fn add(name: str, due: i64) {
+        board.with_mutex { mut b =>
+            if b.place(name) is .Some(_) { return }
+            b.places.insert(name.clone(), b.desks.len())
+            b.desks.push(Desk { name: name.clone(), mail: [], awake: false, stop: false, due })
+        }
+    }
+    fn known() -> Vec<str> { board.with_mutex { mut b => [d.name.clone() for d in b.desks] } }
+}
+
+/// Whether this should cut a model call short. The rest waits for the call to end.
+priv fn is_urgent(e: harness.core.Event) -> bool {
+    e is .Halted | .Resumed | .Answered { .. } | .Heard { urgent: true, .. }
+}

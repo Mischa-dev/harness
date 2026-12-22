@@ -1,0 +1,46 @@
+namespace harness.fake
+
+const USAGE: str = "Usage: fake PORT|PATH [--script FILE] [--latency MS] [--log FILE]
+Answers POST …/messages and …/chat/completions on 127.0.0.1:PORT or the Unix socket PATH. Without a
+script it repeats the last thing it was told. fake/turn.blood says what a line of a script can hold.
+"
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let settings = Settings {}
+        let at: Option<Address> = .None
+        let i: u64 = 0
+        while i < args.len() {
+            let value = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
+            let known = match args[i] {
+                "--script" => {
+                    let text = std.sys.Fs.read_text(value) catch { _ => return complain("can't read $value\n") }
+                    settings.turns = script(text) catch { BadLine { line } => return complain("$value: line $line isn't a turn\n") }
+                    true
+                }
+                "--latency" => { settings.latency_ms = value.parse_u64() catch { _ => return complain(USAGE) }; true }
+                "--log" => { settings.log = .Some(value); true }
+                word => {
+                    if at is .Some(_) || word.starts_with("-") { return complain(USAGE) }
+                    let port = word.parse_u64() ?? 65_536
+                    at = .Some(if port < 65_536 { .Loopback(port.to_u16()) } else { .Unix(word.clone()) })
+                    false
+                }
+            }
+            i += if known { 2 } else { 1 }
+        }
+        let .Some(address) = at else { return complain(USAGE) }
+        try {
+            let server = Server.open(address, move settings)?
+            std.sys.Stdio.write_out(if server.port == 0 { "ready\n" } else { "ready on 127.0.0.1:${server.port}\n" }) ?? ()
+            let _ = Server.run(move server)?
+            0
+        } catch { _ => complain("fake: can't listen there\n") }
+    }
+}
+
+priv fn complain(text: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.write_err_bytes(std.bytes.of_str(text)) ?? ()
+    2
+}

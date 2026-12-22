@@ -1,0 +1,214 @@
+/// Writes the body of a model call, front to back into one buffer.
+namespace harness.wire
+
+pub fn body(p: Profile, r: harness.core.Request) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(4_096)
+    out.push_str(r#"{"model":"#)
+    quoted(mut out, p.model)
+    out.push_str(r#","stream":true,"max_tokens":"#)
+    out.push_u64(std.num.min(p.max_output, r.max_output))
+    match p.format {
+        .Anthropic => anthropic_body(mut out, p, r)
+        .OpenAi => openai_body(mut out, r)
+    }
+    out.push_byte('}')
+    out
+}
+
+priv fn anthropic_body(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Request) {
+    let mark = r#","cache_control":{"type":"ephemeral"}"#
+    if p.cache_ttl is .Some(ttl) { mark = ",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":${std.json.encode(ttl)}}" }
+    // Tools come before the system prompt in what the model reads, so this mark covers both.
+    if !r.system.is_empty() {
+        out.push_str(r#","system":[{"type":"text","text":"#)
+        quoted(mut out, r.system)
+        out.push_str(mark)
+        out.push_str("}]")
+    }
+    tools(mut out, r.tools, "{", r#","input_schema":"#, "}")
+    out.push_str(r#","messages":["#)
+    for i in 0..r.messages.len() {
+        let m = r.messages[i]
+        // A message can't end in a provider's own block, and a mark can't go on one.
+        let .Some(last) = last_own(m.parts) else { continue }
+        separate(mut out)
+        out.push_str(if m.role is .User { r#"{"role":"user","content":["# } else { r#"{"role":"assistant","content":["# })
+        let marked = i + 1 == r.stable || i + 1 == r.messages.len()
+        for j in 0..=last { anthropic_part(mut out, m.parts[j], if marked && j == last { mark } else { "" }) }
+        out.push_str("]}")
+    }
+    out.push_byte(']')
+}
+
+/// The last part that isn't a provider's own block or empty.
+priv fn last_own(parts: Vec<harness.core.Part>) -> Option<u64> {
+    let i = parts.len()
+    while i > 0 {
+        i -= 1
+        match parts[i] {
+            .Text(text) if text.is_empty() => {}
+            .Opaque(_) => {}
+            _ => return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn anthropic_part(mut out: std.bytes.Bytes, part: harness.core.Part, mark: str) {
+    if part is .Text(text) && text.is_empty() { return }
+    separate(mut out)
+    match part {
+        .Opaque(json) => { out.push_str(json); return }
+        .Text(text) => {
+            out.push_str(r#"{"type":"text","text":"#)
+            quoted(mut out, text)
+        }
+        .Call { id, name, arguments } => {
+            out.push_str(r#"{"type":"tool_use","id":"#)
+            quoted(mut out, id)
+            out.push_str(r#","name":"#)
+            quoted(mut out, name)
+            out.push_str(r#","input":"#)
+            // The provider only takes an object. This is the shape its docs give for one that isn't.
+            if is_object(arguments) { out.push_str(arguments) } else {
+                out.push_str(r#"{"INVALID_JSON":"#)
+                quoted(mut out, arguments)
+                out.push_byte('}')
+            }
+        }
+        .Result { id, text, failed } => {
+            out.push_str(r#"{"type":"tool_result","tool_use_id":"#)
+            quoted(mut out, id)
+            if failed { out.push_str(r#","is_error":true"#) }
+            out.push_str(r#","content":"#)
+            quoted(mut out, text)
+        }
+    }
+    out.push_str(mark)
+    out.push_byte('}')
+}
+
+priv fn is_object(json: str) -> bool {
+    try {
+        let c = std.json.Cursor.new(json)
+        let object = c.kind()? is .Object
+        c.skip_value()?
+        object && c.at_end()
+    } catch { std.json.Bad { .. } => false }
+}
+
+priv fn openai_body(mut out: std.bytes.Bytes, r: harness.core.Request) {
+    out.push_str(r#","stream_options":{"include_usage":true}"#)
+    tools(mut out, r.tools, r#"{"type":"function","function":{"#, r#","parameters":"#, "}}")
+    out.push_str(r#","messages":["#)
+    if !r.system.is_empty() {
+        out.push_str(r#"{"role":"system","content":"#)
+        quoted(mut out, r.system)
+        out.push_byte('}')
+    }
+    for m in r.messages {
+        if m.role is .User { openai_user(mut out, m.parts) } else { openai_agent(mut out, m.parts) }
+    }
+    out.push_byte(']')
+}
+
+/// Every result is a message of its own, and they come before anything else that was said.
+priv fn openai_user(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>) {
+    for part in parts {
+        if part is .Result { id, text, failed } {
+            separate(mut out)
+            out.push_str(r#"{"role":"tool","tool_call_id":"#)
+            quoted(mut out, id)
+            out.push_str(if failed { r#","content":"error: "# } else { r#","content":""# })
+            escaped(mut out, text)
+            out.push_str("\"}")
+        }
+    }
+    if has_text(parts) {
+        separate(mut out)
+        out.push_str(r#"{"role":"user","content":"#)
+        joined(mut out, parts)
+        out.push_byte('}')
+    }
+}
+
+priv fn openai_agent(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>) {
+    let calls = parts.any({ part => part is .Call { .. } })
+    if !calls && !has_text(parts) { return }
+    separate(mut out)
+    out.push_str(r#"{"role":"assistant","content":"#)
+    if has_text(parts) { joined(mut out, parts) } else { out.push_str("null") }
+    if calls {
+        out.push_str(r#","tool_calls":["#)
+        for part in parts {
+            if part is .Call { id, name, arguments } {
+                separate(mut out)
+                out.push_str(r#"{"type":"function","id":"#)
+                quoted(mut out, id)
+                out.push_str(r#","function":{"name":"#)
+                quoted(mut out, name)
+                out.push_str(r#","arguments":"#)
+                quoted(mut out, arguments)
+                out.push_str("}}")
+            }
+        }
+        out.push_byte(']')
+    }
+    out.push_byte('}')
+}
+
+priv fn has_text(parts: Vec<harness.core.Part>) -> bool {
+    parts.any({ part => part is .Text(text) && !text.is_empty() })
+}
+
+/// All the text of a message as one string, with an empty line between parts.
+priv fn joined(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>) {
+    let gap = "\""
+    for part in parts {
+        if part is .Text(text) && !text.is_empty() {
+            out.push_str(gap)
+            escaped(mut out, text)
+            gap = r"\n\n"
+        }
+    }
+    out.push_byte('"')
+}
+
+priv fn tools(mut out: std.bytes.Bytes, specs: Vec<harness.core.ToolSpec>, open: str, schema: str, close: str) {
+    if specs.is_empty() { return }
+    out.push_str(r#","tools":["#)
+    for t in specs {
+        separate(mut out)
+        out.push_str(open)
+        out.push_str(r#""name":"#)
+        quoted(mut out, t.name)
+        out.push_str(r#","description":"#)
+        quoted(mut out, t.description)
+        out.push_str(schema)
+        out.push_str(t.parameters)
+        out.push_str(close)
+    }
+    out.push_byte(']')
+}
+
+/// A comma, unless this is the first thing in its list.
+priv fn separate(mut out: std.bytes.Bytes) {
+    if out.byte(out.len() - 1) != '[' { out.push_byte(',') }
+}
+
+priv fn quoted(mut out: std.bytes.Bytes, text: str) {
+    out.push_byte('"')
+    escaped(mut out, text)
+    out.push_byte('"')
+}
+
+priv fn escaped(mut out: std.bytes.Bytes, text: str) {
+    let bytes: [u8] = text
+    let at: u64 = 0
+    while at < bytes.len() {
+        let stop = std.json.find_escape(bytes, at)
+        out.push_bytes(bytes[at..stop])
+        if stop < bytes.len() { std.json.push_escape_byte(mut out, bytes[stop]) }
+        at = stop + 1
+    }
+}

@@ -1,0 +1,233 @@
+/// What the server says in answer to one request.
+namespace harness.fake
+
+/// One line of a script. Everything is optional, so `{}` is an empty answer.
+@derive(std.Json) @std.Json(deny_unknown_fields: true)
+pub struct Turn {
+    /// Thinking comes first, then the text, then the calls.
+    pub thinking: str = ""
+    pub text: str = ""
+    pub calls: Vec<Call> = []
+    /// Left out, the input is a quarter of the request's bytes and the output a quarter of the answer's.
+    pub usage: Option<Usage> = .None
+    /// Why the answer ends, in the format's own word. Left out, it follows from the calls.
+    pub stop: str = ""
+    /// Wait this long before saying anything, and this long between pieces.
+    pub delay_ms: u64 = 0
+    pub gap_ms: u64 = 0
+    /// The most bytes of text in one piece. 0 sends each text whole.
+    pub piece: u64 = 0
+    /// Hang up before the end, after everything else.
+    pub cut: bool = false
+    /// Answer with one JSON body, as servers that can't stream do.
+    pub whole: bool = false
+    /// Anything but 200 is an error answer, with `text` as its code.
+    pub status: u64 = 200
+    pub retry_after: Option<u64> = .None
+}
+
+@derive(std.Json) @std.Json(deny_unknown_fields: true)
+pub struct Call {
+    pub name: str
+    /// An object, or a string that is sent as it is, valid or not.
+    @std.Json(raw: true)
+    pub arguments: str
+}
+
+@derive(std.Json, Copy) @std.Json(deny_unknown_fields: true)
+pub struct Usage {
+    pub input: u64 = 0
+    pub output: u64 = 0
+    pub cache_read: u64 = 0
+    pub cache_write: u64 = 0
+}
+
+/// A line that isn't a turn, counted from 1.
+@derive(Eq, Show)
+pub struct BadLine { pub line: u64 }
+
+/// Reads a script: one turn per line. Empty lines and lines that start with `#` are skipped.
+pub fn script(text: str) -> Vec<Turn> fails { BadLine } {
+    let turns: Vec<Turn> = []
+    let line: u64 = 0
+    for words in text.lines() {
+        line += 1
+        if words.trim().is_empty() || words.starts_with("#") { continue }
+        turns.push(std.json.decode<Turn>(words) catch { _ => fail BadLine { line } })
+    }
+    turns
+}
+
+/// An answer ready to send. Each piece ends at one of `ends`.
+pub struct Answer {
+    pub bytes: std.bytes.Bytes
+    pub ends: Vec<u64>
+    /// The connection stays open afterwards.
+    pub keep: bool
+}
+
+/// What an answer depends on besides the turn.
+@derive(Copy)
+pub struct Asked {
+    pub format: harness.wire.Format
+    pub stream: bool
+    pub keep: bool
+    /// The size of the request's body.
+    pub size: u64
+    /// Tells call ids apart.
+    pub number: u64
+}
+
+pub fn Turn.answer(t: Turn, asked: Asked) -> Answer {
+    let w = Writer { out: std.bytes.Bytes.with_capacity(1024), piece: std.bytes.Bytes.new(), ends: [] }
+    let stop = if !t.stop.is_empty() { t.stop.clone() } else { match (asked.format, t.calls.is_empty()) {
+        (.Anthropic, true) => "end_turn"
+        (.Anthropic, false) => "tool_use"
+        (.OpenAi, true) => "stop"
+        (.OpenAi, false) => "tool_calls"
+    } }
+    let said = t.thinking.len() + t.text.len()
+    for c in t.calls { said += c.arguments.len() }
+    let usage = t.usage ?? Usage { input: asked.size / 4, output: said / 4 + 1 }
+    if t.status != 200 {
+        w.piece.push_str("{\"type\":\"error\",\"error\":{\"type\":${std.json.encode(t.text)},\"code\":${std.json.encode(t.text)},\"message\":\"The script says so.\"}}")
+        w.finish(t.status, t.retry_after, asked.keep)
+    } else if t.whole || !asked.stream {
+        match asked.format { .Anthropic => w.anthropic_whole(t, asked, usage, stop), .OpenAi => w.openai_whole(t, asked, usage, stop) }
+        w.finish(200, .None, asked.keep)
+    } else {
+        w.out.push_str("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n")
+        if !asked.keep { w.out.push_str("connection: close\r\n") }
+        w.out.push_str("\r\n")
+        match asked.format { .Anthropic => w.anthropic(t, asked, usage, stop), .OpenAi => w.openai(t, asked, usage, stop) }
+        if !t.cut { w.out.push_str("0\r\n\r\n") }
+        if w.ends.is_empty() { w.ends.push(0) }
+        w.ends[w.ends.len() - 1] = w.out.len()
+    }
+    Answer { bytes: w.out, ends: w.ends, keep: asked.keep && !t.cut }
+}
+
+priv struct Writer {
+    out: std.bytes.Bytes
+    /// The piece being written. In a stream it becomes one chunk.
+    piece: std.bytes.Bytes
+    ends: Vec<u64>
+}
+
+priv fn Writer.anthropic(mut w: Writer, t: Turn, asked: Asked, usage: Usage, stop: str) {
+    w.piece.push_str("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_${asked.number}\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":${usage.input},\"cache_creation_input_tokens\":${usage.cache_write},\"cache_read_input_tokens\":${usage.cache_read},\"output_tokens\":1}}}\n\n")
+    let index: u64 = 0
+    if !t.thinking.is_empty() {
+        w.start(index, "{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}")
+        for part in cut(t.thinking, t.piece) { w.delta(index, "\"thinking_delta\",\"thinking\"", part) }
+        w.delta(index, "\"signature_delta\",\"signature\"", "c2lnbmVk")
+        w.stop(mut index)
+    }
+    if !t.text.is_empty() {
+        w.start(index, "{\"type\":\"text\",\"text\":\"\"}")
+        for part in cut(t.text, t.piece) { w.delta(index, "\"text_delta\",\"text\"", part) }
+        w.stop(mut index)
+    }
+    for i in 0..t.calls.len() {
+        let c = t.calls[i]
+        w.start(index, "{\"type\":\"tool_use\",\"id\":\"toolu_${asked.number}_$i\",\"name\":${std.json.encode(c.name)},\"input\":{}}")
+        for part in cut(c.spoken(), t.piece) { w.delta(index, "\"input_json_delta\",\"partial_json\"", part) }
+        w.stop(mut index)
+    }
+    if t.cut { return }
+    w.piece.push_str("event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":${std.json.encode(stop)},\"stop_sequence\":null},\"usage\":{\"output_tokens\":${usage.output}}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+    w.end_piece()
+}
+
+priv fn Writer.start(mut w: Writer, index: u64, block: str) {
+    w.piece.push_str("event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":$index,\"content_block\":$block}\n\n")
+}
+
+priv fn Writer.delta(mut w: Writer, index: u64, kind: str, text: str) {
+    w.piece.push_str("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":$index,\"delta\":{\"type\":$kind:${std.json.encode(text)}}}\n\n")
+    w.end_piece()
+}
+
+priv fn Writer.stop(mut w: Writer, mut index: u64) {
+    w.piece.push_str("event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":$index}\n\n")
+    index += 1
+}
+
+priv fn Writer.openai(mut w: Writer, t: Turn, asked: Asked, usage: Usage, stop: str) {
+    w.choice(asked, "{\"role\":\"assistant\",\"content\":\"\"}", "null")
+    for part in cut(t.thinking, t.piece) { w.choice(asked, "{\"reasoning_content\":${std.json.encode(part)}}", "null"); w.end_piece() }
+    for part in cut(t.text, t.piece) { w.choice(asked, "{\"content\":${std.json.encode(part)}}", "null"); w.end_piece() }
+    for i in 0..t.calls.len() {
+        let c = t.calls[i]
+        w.choice(asked, "{\"tool_calls\":[{\"index\":$i,\"id\":\"call_${asked.number}_$i\",\"type\":\"function\",\"function\":{\"name\":${std.json.encode(c.name)},\"arguments\":\"\"}}]}", "null")
+        for part in cut(c.spoken(), t.piece) {
+            w.choice(asked, "{\"tool_calls\":[{\"index\":$i,\"function\":{\"arguments\":${std.json.encode(part)}}}]}", "null")
+            w.end_piece()
+        }
+    }
+    if t.cut { return }
+    w.choice(asked, "{}", std.json.encode(stop))
+    w.piece.push_str("data: {\"id\":\"chatcmpl-${asked.number}\",\"object\":\"chat.completion.chunk\",\"choices\":[],\"usage\":${openai_usage(usage)}}\n\ndata: [DONE]\n\n")
+    w.end_piece()
+}
+
+priv fn Writer.choice(mut w: Writer, asked: Asked, delta: str, finish: str) {
+    w.piece.push_str("data: {\"id\":\"chatcmpl-${asked.number}\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":$delta,\"finish_reason\":$finish}]}\n\n")
+}
+
+priv fn Writer.anthropic_whole(mut w: Writer, t: Turn, asked: Asked, usage: Usage, stop: str) {
+    let blocks: Vec<str> = []
+    if !t.thinking.is_empty() { blocks.push("{\"type\":\"thinking\",\"thinking\":${std.json.encode(t.thinking)},\"signature\":\"c2lnbmVk\"}") }
+    if !t.text.is_empty() { blocks.push("{\"type\":\"text\",\"text\":${std.json.encode(t.text)}}") }
+    for i in 0..t.calls.len() { let c = t.calls[i]; blocks.push("{\"type\":\"tool_use\",\"id\":\"toolu_${asked.number}_$i\",\"name\":${std.json.encode(c.name)},\"input\":${c.arguments}}") }
+    w.piece.push_str("{\"id\":\"msg_${asked.number}\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[${std.text.join(blocks, ",")}],\"stop_reason\":${std.json.encode(stop)},\"usage\":{\"input_tokens\":${usage.input},\"cache_creation_input_tokens\":${usage.cache_write},\"cache_read_input_tokens\":${usage.cache_read},\"output_tokens\":${usage.output}}}")
+}
+
+priv fn Writer.openai_whole(mut w: Writer, t: Turn, asked: Asked, usage: Usage, stop: str) {
+    let calls: Vec<str> = []
+    for i in 0..t.calls.len() { let c = t.calls[i]; calls.push("{\"id\":\"call_${asked.number}_$i\",\"type\":\"function\",\"function\":{\"name\":${std.json.encode(c.name)},\"arguments\":${std.json.encode(c.spoken())}}}") }
+    let list = if calls.is_empty() { "" } else { ",\"tool_calls\":[${std.text.join(calls, ",")}]" }
+    w.piece.push_str("{\"id\":\"chatcmpl-${asked.number}\",\"object\":\"chat.completion\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":${std.json.encode(t.text)}$list},\"finish_reason\":${std.json.encode(stop)}}],\"usage\":${openai_usage(usage)}}")
+}
+
+/// OpenAI counts cached tokens as part of the prompt.
+priv fn openai_usage(u: Usage) -> str {
+    "{\"prompt_tokens\":${u.input + u.cache_read},\"completion_tokens\":${u.output},\"prompt_tokens_details\":{\"cached_tokens\":${u.cache_read}}}"
+}
+
+/// Ends a piece of a stream and frames it as one chunk.
+priv fn Writer.end_piece(mut w: Writer) {
+    w.out.push_str("${std.text.fmt_hex_u64(w.piece.len(), 1)}\r\n")
+    w.out.push_bytes(w.piece)
+    w.out.push_str("\r\n")
+    w.piece.clear()
+    w.ends.push(w.out.len())
+}
+
+/// Sends the piece as a whole body.
+priv fn Writer.finish(mut w: Writer, status: u64, retry_after: Option<u64>, keep: bool) {
+    w.out.push_str("HTTP/1.1 $status Scripted\r\ncontent-type: application/json\r\ncontent-length: ${w.piece.len()}\r\n")
+    if retry_after is .Some(s) { w.out.push_str("retry-after: $s\r\n") }
+    if !keep { w.out.push_str("connection: close\r\n") }
+    w.out.push_str("\r\n")
+    w.out.push_bytes(w.piece)
+    w.ends.push(w.out.len())
+}
+
+/// The arguments as the model writes them.
+priv fn Call.spoken(c: Call) -> str { std.json.decode<str>(c.arguments) ?? c.arguments.clone() }
+
+/// Cuts `text` into pieces of at most `size` bytes, but never through a character.
+priv fn cut(text: str, size: u64) -> Vec<str> {
+    if size == 0 { return if text.is_empty() { [] } else { [text.clone()] } }
+    let out: Vec<str> = []
+    let at: u64 = 0
+    while at < text.len() {
+        let end = text.floor_char_boundary(std.num.min(at + size, text.len()))
+        // A character can be longer than a whole piece.
+        while end <= at || !text.is_char_boundary(end) { end += 1 }
+        out.push(text[at..end].clone())
+        at = end
+    }
+    out
+}
