@@ -1,0 +1,232 @@
+/// The walls. A bug here is silent and costly, so every wall has a test that proves a blocked call
+/// never reaches the tool.
+namespace harness.policy
+
+service Runs {
+    fn count() -> u64
+}
+
+/// One tool per kind of effect, built from the call's arguments. Counts how often any of them ran.
+layer Toolbox.Probe: Toolbox, Runs {
+    let runs: Shared<Atomic<u64>> = Shared.new_atomic<u64>(0)
+    fn specs() -> Vec<ToolSpec> {
+        [probe_spec(name) for name in ["write", "read", "run", "send", "act"]]
+    }
+    fn effects(name: str, arguments: std.json.Value) -> Vec<Effect> fails { ToolError } {
+        let effect: Effect = match name {
+            "read" => .ReadPath(arg(arguments, "path"))
+            "write" => .WritePath(arg(arguments, "path"))
+            "run" => .RunCommand { program: arg(arguments, "program"), args: arg(arguments, "args").split(" ") }
+            "send" => .SendMessage { conversation: arg(arguments, "to") }
+            "act" => .Action { name: arg(arguments, "action") }
+            _ => fail .Failed("no such probe")
+        }
+        [effect]
+    }
+    fn run(_call: Cleared) -> ToolOutput fails { ToolError } {
+        let _ = runs.with { n => n.fetch_add(1, .SeqCst) }
+        ToolOutput { content: "ran" }
+    }
+    fn count() -> u64 { runs.with { n => n.load(.SeqCst) } }
+}
+
+fn arg(arguments: std.json.Value, key: str) -> str {
+    if arguments.get_view(key) is .Some(v) { v.as_str() ?? "" } else { "" }
+}
+
+fn probe_spec(name: str) -> ToolSpec {
+    let strings = r#"{"type":"object","properties":{"path":{"type":"string"},"program":{"type":"string"},"args":{"type":"string"},"to":{"type":"string"},"action":{"type":"string"}}}"#
+    ToolSpec { name: name.clone(), description: "", parameters: json(strings) }
+}
+
+fn json(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
+
+/// A call with one string argument.
+fn call(name: str, key: str, value: str) -> ToolCall {
+    ToolCall { id: "c", name: name.clone(), arguments: json("{\"$key\":\"$value\"}") }
+}
+
+fn is_deny(o: Outcome) -> bool { o is .Blocked(.Deny { .. }) }
+
+fn is_tripped(o: Outcome) -> bool { o is .Blocked(.Tripped { .. }) }
+
+/// Makes a link with `ln`, since only code with C access can call `symlink`.
+fn link(target: str, name: str) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let _ = std.sys.Process.run(std.sys.Command {
+        program: "ln", args: ["-s", target.clone(), name.clone()], cwd: "",
+        stdout: .Null, stderr: .Null, timeout_ns: 10_000_000_000,
+    })?
+}
+
+test "allowed calls run" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Test, Toolbox.Probe } {
+        let dir = std.test.TempDir.with_prefix("walls")?
+        defer std.test.TempDir.close(move dir)?
+        let x = Executor.new(Policy.conservative(dir.path()))
+        assert x.execute(call("write", "path", "src/lib.rs")) == .Ran(ToolOutput { content: "ran" })
+        assert Runs.count() == 1
+    }
+}
+
+test "protected paths cannot be written but can be read" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Test, Toolbox.Probe } {
+        let dir = std.test.TempDir.with_prefix("walls")?
+        defer std.test.TempDir.close(move dir)?
+        let x = Executor.new(Policy.conservative(dir.path()))
+        for path in [".github/workflows/ci.yml", "tests/executor.rs", "./tests/x", "src/../tests/x"] {
+            assert is_deny(x.execute(call("write", "path", path)))
+        }
+        assert x.execute(call("read", "path", "tests/executor.rs")) is .Ran(_)
+        assert Runs.count() == 1
+    }
+}
+
+test "paths outside the work area are denied" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Test, Toolbox.Probe } {
+        let dir = std.test.TempDir.with_prefix("walls")?
+        defer std.test.TempDir.close(move dir)?
+        let x = Executor.new(Policy.conservative(dir.path()))
+        // The last one shares the root's text but not its folder.
+        for path in ["/etc/passwd", "../outside", "src/../../outside", "${dir.path()}-other/x"] {
+            assert is_deny(x.execute(call("read", "path", path)))
+            assert is_deny(x.execute(call("write", "path", path)))
+        }
+        assert x.execute(call("write", "path", "${dir.path()}/notes.md")) is .Ran(_)
+        assert Runs.count() == 1
+    }
+}
+
+test "links cannot launder a protected or outside path" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, Toolbox.Probe } {
+        let dir = std.test.TempDir.with_prefix("walls")?
+        defer std.test.TempDir.close(move dir)?
+        let outside = std.test.TempDir.with_prefix("outside")?
+        defer std.test.TempDir.close(move outside)?
+        std.sys.Fs.create_dir(dir.join(".github"))?
+        link(dir.join(".github"), dir.join("innocent"))?
+        link(outside.path(), dir.join("escape"))?
+        link(outside.join("not-yet"), dir.join("dangling"))?
+        link("loop", dir.join("loop"))?
+        // The missing part comes before a `..`, so where this leads can't be told.
+        link("missing/../../elsewhere", dir.join("unclear"))?
+        link(".github/new.yml", dir.join("planned"))?
+        let x = Executor.new(Policy.conservative(dir.path()))
+        assert is_deny(x.execute(call("write", "path", "innocent/ci.yml")))
+        assert is_deny(x.execute(call("read", "path", "escape/secret")))
+        // Writing through a link to a missing file would create it outside.
+        assert is_deny(x.execute(call("write", "path", "dangling")))
+        assert is_deny(x.execute(call("write", "path", "dangling/deeper")))
+        assert is_deny(x.execute(call("read", "path", "loop")))
+        assert is_deny(x.execute(call("write", "path", "unclear")))
+        assert is_deny(x.execute(call("write", "path", "planned")))
+        assert Runs.count() == 0
+    }
+}
+
+test "forbidden commands are denied by program name" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Toolbox.Probe } {
+        let x = Executor.new(Policy.conservative("/work"))
+        let cases = [
+            ("bash", "-c ls"),
+            ("/usr/bin/env", "python"),
+            ("git", "push --force origin main"),
+            ("/run/current-system/sw/bin/git", "push origin main -f"),
+            ("git", "push --force=true origin main"),
+            ("git", "push --force-with-lease=main:deadbeef origin main"),
+            ("git", "push -uf origin main"),
+            ("git", "push origin +main:main"),
+            ("git", "-f push origin main"),
+        ]
+        for c in cases {
+            assert is_deny(x.execute(run_call(c.0, c.1)))
+        }
+        assert x.execute(run_call("git", "push origin my-branch")) is .Ran(_)
+        assert Runs.count() == 1
+    }
+}
+
+fn run_call(program: str, args: str) -> ToolCall {
+    ToolCall { id: "c", name: "run", arguments: json("{\"program\":\"$program\",\"args\":\"$args\"}") }
+}
+
+test "credentials and repository metadata are protected at any depth" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Test, Toolbox.Probe } {
+        let dir = std.test.TempDir.with_prefix("walls")?
+        defer std.test.TempDir.close(move dir)?
+        let x = Executor.new(Policy.conservative(dir.path()))
+        let secrets = [
+            ".git/config", ".ssh/authorized_keys", ".aws/credentials",
+            ".config/gcloud/credentials.db", ".npmrc", ".pypirc", ".netrc", ".env.local",
+            "services/api/.env", "services/api/.env.production", "packages/web/.npmrc",
+            "vendor/lib/.git/config", "home/.ssh/id_ed25519", "home/.config/gcloud/credentials.db",
+        ]
+        for path in secrets {
+            assert is_deny(x.execute(call("read", "path", path)))
+            assert is_deny(x.execute(call("write", "path", path)))
+        }
+        assert Runs.count() == 0
+        for path in ["services/api/config.toml", "src/environment.rs", "docs/npmrc.md"] {
+            assert x.execute(call("read", "path", path)) is .Ran(_)
+        }
+    }
+}
+
+test "walled actions need approval" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Toolbox.Probe } {
+        let x = Executor.new(Policy.conservative("/work"))
+        for action in ["merge", "publish", "spend", "contact_outside"] {
+            assert x.execute(call("act", "action", action)) is .Blocked(.NeedsApproval { .. })
+        }
+        assert Runs.count() == 0
+    }
+}
+
+test "the message breaker trips, pauses and stays paused" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Test, Toolbox.Probe } {
+        let dir = std.test.TempDir.with_prefix("walls")?
+        defer std.test.TempDir.close(move dir)?
+        let x = Executor.new(Policy.conservative(dir.path()))
+        for _ in 0..30u64 {
+            assert x.execute(call("send", "to", "dm")) is .Ran(_)
+            std.sys.Clock.Test.advance(std.time.seconds(60))
+        }
+        assert is_tripped(x.execute(call("send", "to", "dm")))
+        assert x.paused() == .Some("messages_per_hour")
+        // Paused means everything stops, not just messages, even after the window passes.
+        std.sys.Clock.Test.advance(std.time.seconds(7200))
+        assert is_tripped(x.execute(call("read", "path", "README.md")))
+        assert Runs.count() == 30
+        x.resume()
+        assert x.execute(call("send", "to", "dm")) is .Ran(_)
+    }
+}
+
+test "the message window slides" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Toolbox.Probe } {
+        let x = Executor.new(Policy.conservative("/work"))
+        for _ in 0..30u64 { assert x.execute(call("send", "to", "dm")) is .Ran(_) }
+        std.sys.Clock.Test.advance(std.time.seconds(3600))
+        assert x.execute(call("send", "to", "dm")) is .Ran(_)
+        assert x.paused() == .None
+    }
+}
+
+test "malformed calls never run" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Toolbox.Probe } {
+        let x = Executor.new(Policy.conservative("/work"))
+        let bad = [("rm_rf", "{}"), ("write", r#"{"path":7}"#), ("write", r#""src/lib.rs""#),
+            ("write", r#"{"path":"a","path":"tests/x"}"#)]
+        for c in bad {
+            let got = x.execute(ToolCall { id: "c", name: c.0.clone(), arguments: json(c.1) })
+            assert got is .Malformed(_)
+        }
+        assert Runs.count() == 0
+    }
+}
+
+test "tools are listed in a fixed order" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Toolbox.Probe } {
+        let x = Executor.new(Policy.conservative("/work"))
+        assert [s.name.clone() for s in x.specs()] == ["act", "read", "run", "send", "write"]
+    }
+}

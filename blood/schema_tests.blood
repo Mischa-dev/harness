@@ -1,0 +1,33 @@
+namespace harness.policy
+
+fn problem(schema: str, arguments: str) -> str {
+    try {
+        validate(std.json.Value.parse(schema)?, std.json.Value.parse(arguments)?)?
+        "fits"
+    } catch {
+        Misfit { problem } => problem
+        std.json.Bad { .. } => "not JSON"
+    }
+}
+
+const SLEEP: str = r#"{"type":"object","properties":{"minutes":{"type":"integer"},"reason":{"type":"string"}},"required":["minutes"]}"#
+
+test "accepts a well formed call" {
+    assert problem(SLEEP, r#"{"minutes":30,"reason":"later"}"#) == "fits"
+}
+
+test "rejects missing, unknown and mistyped arguments" {
+    assert problem(SLEEP, "{}") == "missing required argument `minutes`"
+    assert problem(SLEEP, r#"{"minutes":1,"extra":true}"#) == "unknown argument `extra`"
+    assert problem(SLEEP, r#"{"minutes":"soon"}"#) == "argument `minutes` must be a integer"
+    assert problem(SLEEP, r#"{"minutes":1.5}"#) == "argument `minutes` must be a integer"
+    assert problem(SLEEP, r#""minutes""#) == "arguments must be a JSON object"
+}
+
+test "lists must hold only strings" {
+    let s = r#"{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"}}}}"#
+    assert problem(s, r#"{"args":["-l","src"]}"#) == "fits"
+    assert problem(s, r#"{"args":[]}"#) == "fits"
+    assert problem(s, r#"{"args":["-l",3]}"#) == "argument `args` must be a list of strings"
+    assert problem(s, r#"{"args":"-l"}"#) == "argument `args` must be a list of strings"
+}

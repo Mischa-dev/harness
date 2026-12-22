@@ -1,0 +1,76 @@
+/// Validation for the simple, flat tool schemas the runtime uses: one object whose properties are
+/// strings, integers, numbers, booleans or lists of strings.
+namespace harness.policy
+
+/// The arguments don't fit the schema. The text is shown to the model.
+@derive(Eq)
+pub struct Misfit {
+    pub problem: str
+}
+
+/// Checks strictly, so a malformed call never reaches a tool.
+pub fn validate(schema: std.json.Value, arguments: std.json.Value) fails { Misfit } {
+    let .Object { keys, values } = arguments else {
+        fail Misfit { problem: "arguments must be a JSON object" }
+    }
+    if schema.get_view("required") is .Some(required) {
+        for i in 0..required.len() {
+            if required.at_view(i) is .Some(entry) && entry.as_str_view() is .Some(name) {
+                if arguments.get_view(name) is .None {
+                    fail Misfit { problem: "missing required argument `$name`" }
+                }
+            }
+        }
+    }
+    for i in 0..keys.len() {
+        let name: view str = keys.get(i)
+        // One reader could take the first of two values and another the last.
+        for j in 0..i {
+            if keys.get(j) == name { fail Misfit { problem: "argument `$name` is given twice" } }
+        }
+        let prop = property(schema, name)
+        let .Some(spec) = prop else { fail Misfit { problem: "unknown argument `$name`" } }
+        check_type(name, spec, values.get(i))?
+    }
+}
+
+priv fn property(schema: std.json.Value, name: str) -> Option<view std.json.Value> from { schema } {
+    let .Some(properties) = schema.get_view("properties") else { return .None }
+    properties.get_view(name)
+}
+
+priv fn check_type(name: str, spec: std.json.Value, value: std.json.Value) fails { Misfit } {
+    let expected = text_field(spec, "type") ?? "string"
+    let fits = match expected {
+        "string" => value.is_str()
+        "integer" => value.as_i64().is_some() || value.as_u64().is_some()
+        "number" => value.is_number()
+        "boolean" => value.is_bool()
+        "array" => {
+            // Only lists of strings, such as a command's arguments.
+            let strings = if spec.get_view("items") is .Some(items) {
+                (text_field(items, "type") ?? "") == "string"
+            } else { false }
+            if !strings { fail Misfit { problem: "schema for `$name` must list strings" } }
+            if !is_string_list(value) {
+                fail Misfit { problem: "argument `$name` must be a list of strings" }
+            }
+            true
+        }
+        _ => fail Misfit { problem: "schema for `$name` uses unsupported type $expected" }
+    }
+    if !fits { fail Misfit { problem: "argument `$name` must be a $expected" } }
+}
+
+priv fn text_field(v: std.json.Value, key: str) -> Option<str> {
+    if v.get_view(key) is .Some(field) { field.as_str() } else { .None }
+}
+
+priv fn is_string_list(v: std.json.Value) -> bool {
+    if !v.is_array() { return false }
+    for i in 0..v.len() {
+        let text = if v.at_view(i) is .Some(item) { item.is_str() } else { false }
+        if !text { return false }
+    }
+    true
+}
