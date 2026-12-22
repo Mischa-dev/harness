@@ -21,7 +21,8 @@ Working name: `nib`. Its own Cargo workspace inside `nib/`. Nothing outside this
 - No licence file. `Cargo.toml` says MIT.
 
 ## Open defects and limits
-- Small local models do badly when tools are in the request. See `MORNING.md`.
+- A small local model (Qwen3 4B) ignored the calendar and guessed with ordinary calls and with Code Mode. See `MORNING.md`.
+- The work nib does in a small turn is at the edge of the 2 ms goal when the disk is included.
 - MCP: approval of a server started through `node` or `npx` covers the command and not the script it runs. `pattern` and `oneOf` in schemas are refused.
 - Code Mode: the memory limit covers the program's heap and not the whole helper. The helper has no kernel sandbox of its own.
 - Confined experiments need Linux. They can limit the network to one port number and not to one host.

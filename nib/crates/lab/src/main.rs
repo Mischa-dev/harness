@@ -10,7 +10,8 @@ use nib_model::Provider;
 const HELP: &str = "\
 nib-lab demo                     the short tour, offline (or: demo context | calendar | delivery)
 nib-lab calendar [--live URL MODEL]
-                                 ordinary calls, a program and a dedicated tool on one question
+                                 ordinary calls, a program and a dedicated tool on one question.
+                                 A key, if the server needs one, comes from NIB_MODEL_KEY
 nib-lab experiment FOLDER [--cases seen,fresh] [--live URL MODEL] [--repeats N] [--programs FOLDER]
                                  compare versions of the assistant, each confined to a copy
 nib-lab bench                    start-up, per-turn work, streaming and stop times here";
@@ -100,8 +101,8 @@ async fn calendar(live: Option<(String, String)>) -> Result<(), String> {
         }
         Some((endpoint, model)) => {
             println!("Answers from {model} at {endpoint}.");
-            let route =
-                nib_provider::Route { protocol: nib_provider::Protocol::OpenaiChat, endpoint, model, key: None };
+            let key = std::env::var("NIB_MODEL_KEY").ok().filter(|key| !key.is_empty());
+            let route = nib_provider::Route { protocol: nib_provider::Protocol::OpenaiChat, endpoint, model, key };
             Arc::new(nib_provider::Remote::new(route)?)
         }
     };
@@ -126,13 +127,16 @@ async fn calendar(live: Option<(String, String)>) -> Result<(), String> {
                 println!(
                     "{}  {}",
                     row.line(),
-                    row.outcome.text.replace('\n', " ").chars().take(90).collect::<String>()
+                    row.outcome.text.replace('\n', " ").chars().take(if real { 300 } else { 90 }).collect::<String>()
                 );
+                if real {
+                    row.steps.iter().for_each(|step| println!("              {step}"));
+                }
             }
         }
     }
     println!(
-        "\nprivate = private event titles that were sent to the model. Tokens without a real model are estimates (bytes / 4)."
+        "\nguess = the right words, without having read what they depend on.\nprivate = private event titles that were sent to the model. Tokens without a real model are estimates (bytes / 4)."
     );
     Ok(())
 }

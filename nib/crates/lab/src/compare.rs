@@ -28,6 +28,11 @@ pub struct Row {
     pub way: Way,
     pub outcome: Outcome,
     pub correct: bool,
+    /// Whether every page the answer depends on was read in this turn. A right
+    /// answer without that is a guess.
+    pub grounded: bool,
+    /// Each call the model made and the start of what it got back.
+    pub steps: Vec<String>,
     /// How many private phrases were in what the model was sent.
     pub private_sent: usize,
     pub wall_ms: f64,
@@ -119,13 +124,30 @@ pub fn grade(answer: &str, week: &Week) -> bool {
     };
     let none = {
         let text = answer.to_lowercase();
-        ["no conflict", "zero conflict", "0 conflict", "neither", "no commitments that conflict"]
-            .iter()
-            .any(|w| text.contains(w))
+        [
+            "no conflict",
+            "zero conflict",
+            "0 conflict",
+            "neither",
+            "no commitments that conflict",
+            "none of your rehearsal",
+        ]
+        .iter()
+        .any(|w| text.contains(w))
     };
-    truth.iter().all(|(night, ids)| match given.get(&night.to_lowercase()) {
-        Some(n) => *n == ids.len(),
-        None => ids.is_empty() && none,
+    // "Tuesday and Thursday. Each has 1 conflict."
+    let each = answer.to_lowercase().split_once("each ").and_then(|(before, after)| {
+        nights.iter().find(|night| before.contains(*night))?;
+        let n = counts(&format!("{} {after}", nights[0]), &nights).remove(&nights[0])?;
+        Some((before.to_string(), n))
+    });
+    truth.iter().all(|(night, ids)| {
+        let night = night.to_lowercase();
+        let said = match &each {
+            Some((before, n)) => before.contains(&night).then_some(*n),
+            None => given.get(&night).copied().or(none.then_some(0)),
+        };
+        said == Some(ids.len())
     })
 }
 
@@ -248,7 +270,9 @@ impl Bench {
             .turn(&chat, question, Arc::new(Quiet), CancellationToken::new(), Destinations::default())
             .await?;
         let wall_ms = began.elapsed().as_secs_f64() * 1000.0;
-        let sent = format!("{:?}", self.record.take());
+        let requests = self.record.take();
+        let steps = requests.last().map(|r| steps(&r.messages)).unwrap_or_default();
+        let sent = format!("{requests:?}");
         let week = self.week.lock().expect("calendar lock").clone();
         let private_sent = week.private().iter().filter(|p| sent.contains(p.as_str())).count();
         let correct = if question == EASY {
@@ -258,8 +282,28 @@ impl Bench {
             grade(&outcome.text, &week)
         };
         let correct = correct && outcome.report.ended == "done";
-        Ok(Row { way: self.way, outcome, correct, private_sent, wall_ms })
+        let read = |tool: &str| outcome.report.calls.iter().filter(|c| c.tool == tool && c.state == "ok").count();
+        let grounded = question == EASY
+            || week.conflicts().is_err()
+            || read("rehearsal_conflicts") > 0
+            || (read("rehearsals") > 0 && read("calendar_page") >= week.pages.len());
+        Ok(Row { way: self.way, outcome, correct, grounded, steps, private_sent, wall_ms })
     }
+}
+
+fn steps(messages: &[Message]) -> Vec<String> {
+    let start = |text: &str| text.replace('\n', " ").chars().take(300).collect::<String>();
+    let mut out = vec![];
+    for message in messages {
+        match message {
+            Message::Assistant { calls, .. } => {
+                out.extend(calls.iter().map(|c| format!("{} {}", c.name, start(&c.arguments.to_string()))));
+            }
+            Message::Tool { content, .. } => out.push(format!("  gave {}", start(content))),
+            Message::User { .. } => {}
+        }
+    }
+    out
 }
 
 pub fn header() -> String {
@@ -277,7 +321,11 @@ impl Row {
         format!(
             "{:<11}{:<9}{:>9}{:>10}{:>8}{:>8}{:>11}{:>9}{:>10.1}",
             format!("{:?}", self.way).to_lowercase(),
-            if self.correct { "yes" } else { "NO" },
+            match (self.correct, self.grounded) {
+                (true, true) => "yes",
+                (true, false) => "guess",
+                (false, _) => "NO",
+            },
             self.private_sent,
             r.requests.len(),
             r.calls.len() - nested,
@@ -315,11 +363,18 @@ mod tests {
             "One on Tuesday and none on Thursday.",
             "Tuesday: 1",
         ];
+        assert!(grade("There are 2 rehearsal nights: Tuesday and Thursday. Each has 1 conflict.", &week));
+        assert!(grade("The nights that clash are Tuesday and Thursday, each with 1 conflict.", &week));
+        assert!(grade("2 nights clash: Tuesday and Thursday. Each of these nights has one conflict.", &week));
+        assert!(!grade("There are 2 rehearsal nights: Tuesday and Thursday. Each has 2 conflicts.", &week));
+        assert!(!grade("Only Tuesday clashes. Each has 1 conflict.", &week));
         right.iter().for_each(|a| assert!(grade(a, &week), "{a}"));
         wrong.iter().for_each(|a| assert!(!grade(a, &week), "{a}"));
         let empty = Week::empty();
         assert!(grade("There are no conflicts on either night.", &empty));
         assert!(grade("Tuesday: 0, Thursday: 0", &empty));
+        assert!(grade("None of your rehearsal nights clash with another commitment this week.", &empty));
+        assert!(!grade("None of your rehearsal nights clash with another commitment this week.", &week));
         assert!(!grade("", &empty) && !grade("I could not read the calendar", &empty));
         assert!(!grade("Tuesday: 0, Thursday: 1", &empty));
         let broken = Week::broken_page(2);

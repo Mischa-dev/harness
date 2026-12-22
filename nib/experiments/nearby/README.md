@@ -33,6 +33,7 @@ notes, some 150 of them, the same failure returns. There `nearby-and-room` may
 earn its place, and no case here is that large. One or two cases decide each
 comparison, which is weak evidence.
 
-**Recommendation.** The same as before: 16 KB for notes. The rule I proposed is
+**Recommendation.** The same as in `../exceptions`: 16 KB delivers the right notes most
+reliably, and that is not yet a reason to change the default. The rule I proposed is
 worth nothing on top of it here. It is worth having only for someone who must
 keep requests small.

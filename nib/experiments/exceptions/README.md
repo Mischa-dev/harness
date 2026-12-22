@@ -29,12 +29,31 @@ Two were in Spanish and French, where its idea of a shared word fails.
 `today-first` was built for the incident and fixed only the incident. More room
 costs about 500 more tokens for each question.
 
-**What remains unknown.** These numbers say whether the right notes reached the
-model. They do not say whether it then answered well. Notes were short and in
-one style, and nobody's real notes were used.
+**With a real model, it did not clearly help** (`results-fresh-live.md`). A small
+local model, Qwen3 4B, answered the same 24 fresh cases once for each of three
+versions:
 
-**Recommendation.** Give notes 16 KB. Two of the three cleverer ideas were worse
-than that or no better, and the third won one case where more room won three.
+| Version | Needed notes reached it | Right answers |
+|---|---|---|
+| current | 20 of 23 | 17 of 24 |
+| more-room | 23 of 23 | 18 of 24, 3 won and 2 lost |
+| passages | 16 of 23 | 15 of 24, 2 won and 4 lost |
+
+In the three cases where more room delivered a missing note, the model still
+answered wrongly. The cases it won were ones where the note was already there or
+none was needed. In both cases it lost, it used an exception for another day.
+One of those losses is softer than it looks: the current version's answer
+said 10:00 and was marked right because it also mentioned the correct 8:25. A
+difference of one answer in 24, from one run, is no evidence either way.
+
+**What remains unknown.** Whether a more capable model turns the extra notes into
+better answers. Notes were short and in one style, and nobody's real notes were
+used.
+
+**Recommendation.** If the right note must be able to reach the model, 16 KB is
+the best of the five. That alone does not justify changing the default: repeat
+the live comparison with the model you use first. A next idea to test, on new
+cases, is marking plainly which dated notes are over and which apply today.
 
 A correction: the first version of the runner also counted cases that need no
 note as successes. The tables here were made again with the fixed runner.
