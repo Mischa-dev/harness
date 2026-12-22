@@ -1,0 +1,72 @@
+namespace harness.agent
+
+fn heard(n: u64) -> harness.core.Event {
+    .Heard { key: "k$n", from: "Owner", text: "message $n", trust: .Owner, urgent: false, reply_to: "" }
+}
+
+fn add(home: str, from: u64, to: u64) -> harness.core.State
+    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, Unreadable, harness.log.Corrupt, harness.log.Busy } {
+    live(home, [heard(n) for n in from..to])?
+}
+
+/// Opens, adds, saves and closes, like one short run of the runtime.
+fn live(home: str, events: Vec<harness.core.Event>) -> harness.core.State
+    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, Unreadable, harness.log.Corrupt, harness.log.Busy } {
+    let a = Agent.open(home)?
+    defer Agent.close(move a)
+    for e in events { a.note(e.clone()) }
+    a.save()?
+    a.tidy()?
+    a.state().to_owned()
+}
+
+test "an agent comes back exactly as it was" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let before = add("/a", 0, 20)?
+        assert before.inbox.len() == 20
+        assert add("/a", 0, 0)? == before
+    }
+}
+
+test "what was noted but not saved is gone after a crash, and the rest is there" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let _ = add("/a", 0, 3)?
+        let a = Agent.open("/a")?
+        a.note(heard(9))
+        a.close()
+        assert add("/a", 0, 0)?.inbox.len() == 3
+    }
+}
+
+test "a long life moves to a new log, and both ways of reading it agree" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let _ = live("/a", [.Noted { key: "n", text: "x".repeat(LONG) }, heard(1)])?
+        let state = add("/a", 2, 3)?
+        assert logs_in("/a")? == [1, 2]
+        assert add("/a", 0, 0)? == state
+        assert whole_life("/a", [1, 2])? == state
+        // A crash can leave the new log empty. Then the older ones tell the whole story.
+        std.sys.Fs.write("/a/3.log", [])?
+        assert add("/a", 0, 0)? == state
+    }
+}
+
+test "the bytes of every kind of event never change" {
+    // If this fails, old logs can no longer be read. Add a new kind of event instead.
+    let entries: Vec<harness.core.Event> = [
+        .Heard { key: "k", from: "f", text: "t", trust: .Outside, urgent: true, reply_to: "r" },
+        .Digested { key: "k", account: "a" }, .Asked { reserve: 5, offset: -60 },
+        .Replied { reply: .{ parts: [.Text("hi"), .Call { id: "i", name: "n", arguments: "{}" }, .Result { id: "i", text: "t", failed: true }, .Opaque("{}")],
+            usage: .{ input: 1, output: 2, cache_read: 3, cache_write: 4 }, stop: .Calls }, cost: 7 },
+        .Failed { why: .Busy, retry_after_ms: 9 }, .Started { call: 1, messages: 2 }, .Fetched { call: 1, text: "t" },
+        .Finished { call: 1, text: "t", failed: false }, .Held { call: 1, why: "w", until: 3 }, .Answered { call: 1, yes: true },
+        .Planned { due: .{ key: "k", text: "t", at: 4, repeat: .Every { ms: 5 }, tell: "o" } }, .Fired { key: "k", next: .Some(6) },
+        .Unplanned { key: "k" }, .Noted { key: "k", text: "t" }, .Forgot { key: "k" }, .Slept { until: 8 },
+        .Closing, .Halted, .Paused { why: "w" }, .Resumed, .Spent { cost: -3, offset: 60 },
+    ]
+    let out = std.buf.new<u8>()
+    for e in entries { bind.Pack.pack(Record.Entry(.{ at: 1, event: e.clone() }), mut out) }
+    assert std.enc.hex_str(out.view_of()) == GOLDEN
+}
+
+const GOLDEN: str = "000200016b0166017402010172000201016b016100020205770002030400026869010169016e027b7d02016901740103027b7d010203040107000204000900020501020002060101740002070101740000020801017706000209010100020a016b0174080405016f00020b016b010c00020c016b00020d016b017400020e016b00020f1000021000021100021201770002130002140578"

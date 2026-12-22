@@ -29,7 +29,6 @@ fn describe(d: harness.policy.Decision) -> str {
         .Allow => "allow"
         .Deny(reason) => "deny: $reason"
         .NeedsApproval(reason) => "approval: $reason"
-        .Tripped(breaker) => "tripped: $breaker"
     }
 }
 

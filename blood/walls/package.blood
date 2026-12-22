@@ -2,6 +2,7 @@
 Package {
     name: "walls"
     version: "0.1.0"
-    caps: [.Clock, .Fs]
+    deps: [Dep { name: "core" }]
+    caps: [.Fs]
     test_caps: [.Clock, .Env, .Fs, .Process, .Stdio]
 }

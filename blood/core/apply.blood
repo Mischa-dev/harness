@@ -120,6 +120,11 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.budget.turns.clear()
             s.budget.messages.clear()
         }
+        .Spent { cost, offset } => {
+            s.budget.turn_to(s.at + offset.to_i64() * 60_000)
+            s.budget.spent = changed(s.budget.spent, cost)
+            s.budget.total = changed(s.budget.total, cost)
+        }
     }
 }
 
@@ -127,11 +132,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
 priv fn State.ask(mut s: State, reserve: u64, offset: i32) {
     if s.asking || s.calls.len() > 0 { return }
     let local = s.at + offset.to_i64() * 60_000
-    let day = local / DAY
-    if day != s.budget.day {
-        s.budget.day = day
-        s.budget.spent = 0
-    }
+    s.budget.turn_to(local)
     s.asking = true
     s.budget.reserved = reserve
     if s.turn is .None {
@@ -266,6 +267,17 @@ priv fn State.show(mut s: State, text: str) {
     } else {
         s.messages.push(Message { role: .User, parts: [.Text(text.clone())] })
     }
+}
+
+/// Starts a new day's allowance when the owner's day has changed.
+priv fn Budget.turn_to(mut b: Budget, local: i64) {
+    if local / DAY == b.day { return }
+    b.day = local / DAY
+    b.spent = 0
+}
+
+priv fn changed(total: u64, by: i64) -> u64 {
+    if by >= 0 { total.saturating_add(by.to_u64()) } else { total - std.num.min<u64>(total, (0 - std.num.max<i64>(by, 0 - std.i64.MAX)).to_u64()) }
 }
 
 priv fn Budget.spend(mut b: Budget, cost: u64) {

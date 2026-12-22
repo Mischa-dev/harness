@@ -82,6 +82,9 @@ pub enum Event {
     /// Nothing more runs until the owner resumes.
     Paused { why: str }
     Resumed
+    /// A model was used outside the conversation, such as a reader. Recorded at its most before the
+    /// call, and corrected after it with what is left over, as a negative cost.
+    Spent { cost: i64, offset: i32 }
 }
 
 @derive(Eq, Hash, bind.Pack)

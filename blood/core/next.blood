@@ -39,10 +39,11 @@ pub const UNKNOWN: str = "The runtime stopped while this was running. It may or 
 pub fn next(s: State, rules: Rules, now: i64) -> Step {
     if s.paused is .Some(_) || s.asking { return .Rest { until: .None } }
 
-    // Something the owner should hear has to come before any new work.
-    for c in s.calls { if c.phase is .Unread(text) { return .ReadResult { call: c.n, text: text.clone() } } }
-    for c in s.aside { if c.phase is .Unread(text) { return .ReadResult { call: c.n, text: text.clone() } } }
-    for a in s.inbox { if !a.read { return .Read { key: a.key.clone(), from: a.from.clone(), text: a.text.clone() } } }
+    let unread = unread_words(s)
+    if unread is .Some(step) {
+        if broke(s, rules, now) { return .Record(.Paused { why: NO_MONEY }) }
+        return step
+    }
 
     for c in s.aside {
         match c.phase {
@@ -96,18 +97,33 @@ pub fn State.recover(s: State) -> Vec<Event> {
     out
 }
 
+/// Outside words that a reader has to go through before anything else happens.
+priv fn unread_words(s: State) -> Option<Step> {
+    for c in s.calls { if c.phase is .Unread(text) { return .Some(.ReadResult { call: c.n, text: text.clone() }) } }
+    for c in s.aside { if c.phase is .Unread(text) { return .Some(.ReadResult { call: c.n, text: text.clone() }) } }
+    for a in s.inbox { if !a.read { return .Some(.Read { key: a.key.clone(), from: a.from.clone(), text: a.text.clone() }) } }
+    .None
+}
+
+const NO_MONEY: str = "today's budget is used up"
+
+priv fn broke(s: State, rules: Rules, now: i64) -> bool {
+    let today = (now + rules.offset.to_i64() * 60_000) / DAY
+    let spent = if s.budget.day == today { s.budget.spent } else { 0 }
+    spent.saturating_add(rules.reserve) > rules.daily_limit
+}
+
+/// How many more messages may go out this hour.
+pub fn State.room(s: State, rules: Rules, now: i64) -> u64 {
+    let sent = s.budget.messages.count { t => t > now - HOUR }
+    rules.messages_per_hour - std.num.min<u64>(sent, rules.messages_per_hour)
+}
+
 /// Why nothing more may run, if a limit is reached.
 priv fn limit_hit(s: State, rules: Rules, now: i64) -> Option<str> {
-    let b = s.budget
-    let today = (now + rules.offset.to_i64() * 60_000) / DAY
-    let spent = if b.day == today { b.spent } else { 0 }
-    if spent.saturating_add(rules.reserve) > rules.daily_limit { return .Some("today's budget is used up") }
-    let hour_ago = now - HOUR
-    if s.turn is .None && b.turns.count({ t => t > hour_ago }) >= rules.turns_per_hour {
+    if broke(s, rules, now) { return .Some(NO_MONEY) }
+    if s.turn is .None && s.budget.turns.count({ t => t > now - HOUR }) >= rules.turns_per_hour {
         return .Some("it woke too often in the last hour")
-    }
-    if b.messages.count({ t => t > hour_ago }) >= rules.messages_per_hour {
-        return .Some("it sent too many messages in the last hour")
     }
     .None
 }

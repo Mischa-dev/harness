@@ -2,8 +2,8 @@
 namespace harness.policy
 
 /// What a tool call would do to the world. Every tool declares the effects of a call before it
-/// runs, and the executor judges those effects. A tool that does something it didn't declare is
-/// a bug in that tool.
+/// runs, and the gate judges those effects. A tool that does something it didn't declare is a bug
+/// in that tool.
 @derive(Eq)
 pub enum Effect {
     ReadPath(str)
@@ -16,59 +16,44 @@ pub enum Effect {
     Action { name: str }
 }
 
-/// A tool as the model sees it.
-pub struct ToolSpec {
-    pub name: str
-    pub description: str
-    /// A flat JSON schema. [[validate]] says which ones are supported.
-    pub parameters: std.json.Value
+pub struct Output {
+    pub text: str
+    /// What the call changed about the agent itself, such as a new reminder. Recorded together with
+    /// its result, so a crash keeps both or neither.
+    pub events: Vec<harness.core.Event> = []
+    /// `text` has words from outside the team, so a reader must see it first.
+    pub outside: bool = false
 }
 
-/// A call the model asked for. Nothing about it has been checked.
-pub struct ToolCall {
-    pub id: str
-    pub name: str
-    pub arguments: std.json.Value
-}
-
-/// What the loop needs to know after a tool runs, beyond its text output.
-@derive(Copy, Eq)
-pub enum Control {
-    /// The agent ended its wake and wants to look again at `until`.
-    Sleep { until: std.time.Timestamp }
-}
-
+/// The call didn't work. The model sees why.
 @derive(Eq)
-pub struct ToolOutput {
-    pub content: str
-    pub control: Option<Control> = .None
-}
+pub struct ToolFailed { pub why: str }
 
-/// Both are shown to the model.
-@derive(Eq)
-pub enum ToolError {
-    /// The arguments don't make sense for this tool.
-    InvalidArguments(str)
-    /// The tool ran and failed.
-    Failed(str)
-}
-
-/// A call that passed every wall. Its field is private and only [[Executor.execute]] makes one,
-/// so code outside this namespace that tries to run a tool directly doesn't compile.
+/// A call that passed every wall. Its fields are private and only [[Gate.clear]] makes one, so code
+/// outside this namespace that tries to run a tool directly doesn't compile.
 pub struct Cleared {
-    priv call: ToolCall
+    priv name: str
+    priv arguments: std.json.Value
+    priv messages: u64
+    priv repeatable: bool
 }
 
-pub fn Cleared.name(c: Cleared) -> view str { c.call.name }
+pub fn Cleared.name(c: Cleared) -> view str { c.name }
 
-pub fn Cleared.arguments(c: Cleared) -> view std.json.Value { c.call.arguments }
+pub fn Cleared.arguments(c: Cleared) -> view std.json.Value { c.arguments }
+
+/// How many messages it sends.
+pub fn Cleared.messages(c: Cleared) -> u64 { c.messages }
+
+/// It only reads, or only changes the agent itself, so running it again after a crash is harmless.
+pub fn Cleared.repeatable(c: Cleared) -> bool { c.repeatable }
 
 /// The tools an agent has.
 pub service Toolbox {
-    /// Describes every tool to the model. Read once, when the executor is made.
-    fn specs() -> Vec<ToolSpec>
+    /// Describes every tool to the model. Read once, when the gate is made.
+    fn specs() -> Vec<harness.core.ToolSpec>
     /// The effects this call would have. It must not touch the world.
-    fn effects(name: str, arguments: std.json.Value) -> Vec<Effect> fails { ToolError }
-    /// Performs a validated and authorized call.
-    fn run(call: Cleared) -> ToolOutput fails { ToolError }
+    fn effects(name: str, arguments: std.json.Value) -> Vec<Effect> fails { ToolFailed }
+    /// Performs a call that was cleared.
+    fn run(call: Cleared) -> Output fails { ToolFailed }
 }

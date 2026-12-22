@@ -20,8 +20,6 @@ pub struct Policy {
     pub forbidden_commands: Vec<CommandRule>
     /// Actions that need the owner's yes before they run.
     pub approval_required: Vec<str>
-    /// High on purpose: reaching it means something is broken.
-    pub messages_per_hour: u64 = 30
 }
 
 @derive(Eq)
@@ -29,8 +27,6 @@ pub enum Decision {
     Allow
     Deny { reason: str }
     NeedsApproval { reason: str }
-    /// A circuit breaker tripped. The agent is paused until the owner resumes it.
-    Tripped { breaker: str }
 }
 
 /// A starting policy: CI and tests are protected, shells and other ways of hiding a command are

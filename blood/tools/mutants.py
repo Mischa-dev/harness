@@ -31,6 +31,8 @@ MUTANTS = [
      "if s.calls.len() > 0 { return .Rest { until: .None } }", ""),
     ("the model can be asked in the middle of its calls", "apply.blood", "if s.asking || s.calls.len() > 0 { return }", "if s.asking { return }"),
     ("spending is not counted", "apply.blood", "b.spent = b.spent.saturating_add(cost)", ""),
+    ("readers aren't counted", "apply.blood", "s.budget.spent = changed(s.budget.spent, cost)", ""),
+    ("readers run without money", "next.blood", "if broke(s, rules, now) { return .Record(.Paused { why: NO_MONEY }) }", ""),
     ("a crash hides what a call cost", "apply.blood",
      "s.budget.spend(if why is .Busy | .Rejected { 0 } else { s.budget.reserved })", "s.budget.spend(0)"),
     ("the budget is checked too late", "next.blood", "spent.saturating_add(rules.reserve) >", "spent >"),

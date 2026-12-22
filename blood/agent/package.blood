@@ -1,0 +1,12 @@
+/// An agent on disk, and the loop that lives it.
+Package {
+    name: "agent"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "core" },
+        Dep { name: "log", caps: [.Fs] },
+        Dep { name: "walls", caps: [.Fs] },
+    ]
+    caps: [.Clock, .Fs]
+    test_caps: [.Clock, .Env, .Fs, .Stdio]
+}

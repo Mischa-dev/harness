@@ -86,8 +86,8 @@ fn World.go(mut w: World) -> bool {
     match harness.core.next(w.s, RULES, w.now) {
         .Rest { .. } => { return false }
         .Record(event) => w.note(event)
-        .Read { key, .. } => w.note(.Digested { key, account: "they say hi" })
-        .ReadResult { call, .. } => w.note(.Finished { call, text: "it says hi", failed: false })
+        .Read { key, .. } => { w.read(); w.note(.Digested { key, account: "they say hi" }) }
+        .ReadResult { call, .. } => { w.read(); w.note(.Finished { call, text: "it says hi", failed: false }) }
         .Ask => {
             w.note(.Asked { reserve: RULES.reserve, offset: 0 })
             let n = w.s.messages.len()
@@ -106,6 +106,13 @@ fn World.go(mut w: World) -> bool {
         }
     }
     true
+}
+
+/// A reader that costs less than it might have.
+fn World.read(mut w: World) {
+    w.note(.Spent { cost: 10, offset: 0 })
+    w.cost += 4
+    w.note(.Spent { cost: -6, offset: 0 })
 }
 
 /// What was started has its effect. Whether the runtime hears of it is up to the caller.
