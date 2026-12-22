@@ -1,0 +1,136 @@
+/// Dates. A script has no clock and no time zone: every date comes from its arguments, and is UTC.
+namespace harness.script
+
+priv const DAY: f64 = 86_400_000.0
+/// The last moment JavaScript has, either side of 1970.
+priv const LAST_MOMENT: f64 = 8.64e15
+
+/// Milliseconds since 1970 for a year, month from 0, day, hour, minute, second and millisecond. Any
+/// of them may run over into the next, as when a month is 12.
+priv fn moment(parts: [f64]) -> f64 {
+    for part in parts { if !part.is_finite() || part.abs() > LAST_MOMENT { return std.f64.NAN } }
+    let months = std.f64.trunc(parts[0]) * 12.0 + std.f64.trunc(parts[1])
+    let year = std.f64.floor(months / 12.0)
+    if year.abs() > 300_000.0 { return std.f64.NAN }
+    let month = std.time.Month.check((months - year * 12.0).to_u8() + 1) ?? std.time.Month(1)
+    let first = std.time.date(year.to_i32(), month, std.time.Day(1)) catch { std.Malformed { .. } => return std.f64.NAN }
+    let days = std.time.days_from_civil(first).to_f64() + std.f64.trunc(parts[2]) - 1.0
+    let at = days * DAY + std.f64.trunc(parts[3]) * 3_600_000.0 + std.f64.trunc(parts[4]) * 60_000.0
+        + std.f64.trunc(parts[5]) * 1000.0 + std.f64.trunc(parts[6])
+    if at.abs() > LAST_MOMENT { std.f64.NAN } else { at + 0.0 }
+}
+
+/// The parts of a moment in the order `moment` takes them, then the day of the week from Sunday, and
+/// the offset from UTC, which is always 0.
+priv fn parts_of(at: f64) -> [f64; 9] {
+    let day = std.f64.floor(at / DAY)
+    let ms = at - day * DAY
+    let date = std.time.civil_from_days(std.num.clamp(day.to_i64(), -200_000_000, 200_000_000))
+    let second = std.f64.floor(ms / 1000.0)
+    let minute = std.f64.floor(second / 60.0)
+    let hour = std.f64.floor(minute / 60.0)
+    let week = day + 4.0
+    [
+        date.year.to_f64(), date.month.to_f64() - 1.0, date.day.to_f64(), hour, minute - hour * 60.0,
+        second - minute * 60.0, ms - second * 1000.0, week - std.f64.floor(week / 7.0) * 7.0, 0.0,
+    ]
+}
+
+/// `2026-01-05T10:00:00.000Z`.
+pub fn date_text(at: f64) -> str {
+    if !at.is_finite() { return "Invalid Date" }
+    let p = parts_of(at)
+    let year = p[0].to_i64()
+    let out: str = ""
+    if year < 0 || year > 9999 {
+        out.push(if year < 0 { "-" } else { "+" })
+        out.push_u64_pad_start(year.abs().to_u64(), 6, std.text.Char('0'))
+    } else { out.push_u64_pad_start(year.to_u64(), 4, std.text.Char('0')) }
+    let rest: [(str, f64, u64); 6] = [("-", p[1] + 1.0, 2), ("-", p[2], 2), ("T", p[3], 2), (":", p[4], 2), (":", p[5], 2), (".", p[6], 3)]
+    for part in rest {
+        out.push(part.0)
+        out.push_u64_pad_start(part.1.to_u64(), part.2, std.text.Char('0'))
+    }
+    out.push("Z")
+    out
+}
+
+/// Reads `2026`, `2026-01`, `2026-01-05` and `2026-01-05T10:00[:00[.000]][Z|+01:00]`. NaN for
+/// anything else.
+priv fn parse_moment(text: str) -> f64 {
+    let p: [f64; 7] = [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+    let at: u64 = 0
+    // What comes before each part, how many digits it has, and its largest value.
+    let shape: [(str, u64, f64); 7] = [("", 4, 9999.0), ("-", 2, 12.0), ("-", 2, 31.0), ("T", 2, 24.0), (":", 2, 59.0), (":", 2, 59.0), (".", 0, 999.0)]
+    let seen: u64 = 0
+    for part in shape {
+        let mark = if seen == 3 && text.matches_at(at, " ") { " " } else { part.0 }
+        if !text.matches_at(at, mark) || at >= text.len() { if seen == 6 || seen == 5 || seen < 4 { break } else { return std.f64.NAN } }
+        let from = at + mark.len()
+        let end = text.skip_bytes(from) { c => is_digit(c) }
+        if end == from || (part.1 > 0 && end - from != part.1) { return std.f64.NAN }
+        let digits = text[from..std.num.min(end, from + (if part.1 == 0 { 3 } else { part.1 }))]
+        let n = text_to_number(if part.1 == 0 { "0.$digits" } else { digits })
+        if part.1 == 0 { n = std.f64.round(n * 1000.0) }
+        if n > part.2 || (n == 0.0 && (seen == 1 || seen == 2)) { return std.f64.NAN }
+        p[seen] = if seen == 1 { n - 1.0 } else { n }
+        seen += 1
+        at = end
+    }
+    if seen == 0 { return std.f64.NAN }
+    let offset: f64 = 0.0
+    let rest = text[at..]
+    if seen > 3 && rest.len() == 6 && rest.byte(3) == ':' && (rest.byte(0) == '+' || rest.byte(0) == '-') {
+        offset = text_to_number(rest[1..3]) * 60.0 + text_to_number(rest[4..6])
+        if rest.byte(0) == '-' { offset = -offset }
+    } else if !(rest.is_empty() || (seen > 3 && rest == "Z")) { return std.f64.NAN }
+    moment(p) - offset * 60_000.0
+}
+
+/// `new Date(text)`, `new Date(milliseconds)` or `new Date(year, month, ..)`.
+pub fn Machine.new_date(mut m: Machine) -> Val fails { Fault } {
+    if m.argument_count == 0 { fail type_error("a script has no clock: pass the time in, or ask a tool for it") }
+    let first = m.argument(0)
+    let at = if m.argument_count > 1 { m.moment_argument()? }
+        else if first is .Text(s) { parse_moment(m.heap.text(s)) }
+        else { m.number_argument(0)? }
+    let id = m.heap.new_object(.Date)?
+    let whole = std.f64.trunc(at)
+    m.heap.push(id, .Num(if whole.abs() <= LAST_MOMENT { whole } else { std.f64.NAN }))?
+    .Object(id)
+}
+
+/// The arguments as the parts of a moment.
+priv fn Machine.moment_argument(mut m: Machine) -> f64 fails { Fault } {
+    let p: [f64; 7] = [1970.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+    for i in 0..std.num.min(m.argument_count, 7) { p[i] = m.number_argument(i)? }
+    if p[0] >= 0.0 && p[0] < 100.0 { p[0] = p[0] + 1900.0 }
+    moment(p)
+}
+
+pub fn Machine.date_method(mut m: Machine, method: DateMethod, this: Val) -> Val fails { Fault } {
+    match method {
+        .Utc => return .Num(m.moment_argument()?)
+        .Parse => return .Num(parse_moment(m.text_argument(0)?))
+        _ => {}
+    }
+    let .Object(id) = this else { fail type_error("this method needs a Date") }
+    let at = m.heap.to_number(this)?
+    match method {
+        .Iso => {
+            if at.is_nan() { fail range_error("Invalid time value") }
+            m.heap.store(date_text(at))?
+        }
+        .Get(part) => .Num(if at.is_nan() { at } else { let p = parts_of(at); p[part.to_u64()] })
+        .Set(part) => {
+            let all = parts_of(if at.is_nan() { 0.0 } else { at })
+            let p: [f64; 7] = [all[0], all[1], all[2], all[3], all[4], all[5], all[6]]
+            // `setHours(9, 30)` sets the minutes too.
+            for i in 0..m.argument_count { if part.to_u64() + i < 7 { p[part.to_u64() + i] = m.number_argument(i)? } }
+            let changed = Val.Num(moment(p))
+            m.heap.objects[id.to_u64()].items[0] = changed
+            changed
+        }
+        _ => .Num(at)
+    }
+}

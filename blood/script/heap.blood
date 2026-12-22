@@ -1,0 +1,292 @@
+/// The values a script works with, and where they live. Text and objects are rows in two lists, named
+/// by index, and nothing is freed until the script ends. Every row is charged to the byte limit, so a
+/// script can't outgrow it.
+namespace harness.script
+
+/// The first `len` bytes of one row of `Heap.texts`. Rows only grow at the end, so appending to a
+/// text can reuse its row and leave everyone else's view of it unchanged. That makes `s += x` cheap.
+@derive(Copy, Eq, Hash)
+pub struct Str {
+    pub id: u32
+    pub len: u32
+}
+
+@derive(Copy, Eq, Hash)
+pub enum Val {
+    Undefined
+    Null
+    Bool(bool)
+    Num(f64)
+    Text(Str)
+    /// A row of `Heap.objects`.
+    Object(u32)
+    Native(Native)
+    /// A tool, by its place in the list the host gave.
+    Tool(u32)
+    /// A variable that a closure shares: a row of `Heap.cells`. Only stack slots hold one.
+    Cell(u32)
+    /// A `let` or `const` whose line hasn't run yet.
+    Unset
+}
+
+/// Why a script stopped, or would without a `catch`.
+pub enum Fault {
+    /// The source can't be compiled.
+    Mistake { message: str, line: u32 }
+    Throw(Val)
+    /// An error the interpreter raises. It becomes an object when a script catches it.
+    Error { name: str, message: str }
+    /// A limit. No `catch` can hold it.
+    Stop(str)
+}
+
+pub fn type_error(message: str) -> Fault { .Error { name: "TypeError", message: message.clone() } }
+pub fn range_error(message: str) -> Fault { .Error { name: "RangeError", message: message.clone() } }
+
+@derive(Copy, Eq)
+pub enum Kind { Plain, List, Map, Set, Function, Error, Pattern, Date }
+
+/// Every object has this shape. A list keeps its values in `items` and leaves `keys` empty. A plain
+/// object, `Map` or `Set` pairs each key with an item. A function keeps the variables it shares.
+pub struct Object {
+    pub kind: Kind
+    pub items: Vec<Val> = []
+    pub keys: Vec<Val> = []
+    /// A function's code, a pattern's program, a list's object of named extras, or one more than the
+    /// row in `Heap.indexes` that finds this object's keys. 0 when there is none.
+    pub link: u32 = 0
+}
+
+priv struct TextRow {
+    text: str
+    ascii: bool
+    /// Whether this row is the one property names with this text use. It never grows after that, so
+    /// two names are equal exactly when their `Str`s are.
+    named: bool = false
+}
+
+pub struct Heap {
+    pub texts: Vec<TextRow> = []
+    pub names: Map<str, u32> = Map.new()
+    pub objects: Vec<Object> = []
+    pub indexes: Vec<Map<Val, u32>> = []
+    pub cells: Vec<Val> = []
+    /// Bytes and steps still allowed.
+    pub bytes: u64
+    pub steps: u64
+}
+
+/// An object this small is searched key by key.
+priv const SMALL: u64 = 8
+/// What a row costs besides what it holds.
+pub const ROW: u64 = 64
+
+pub fn Heap.charge(mut h: Heap, bytes: u64) fails { Fault } {
+    if bytes > h.bytes { h.bytes = 0; fail .Stop("the script used more memory than it may") }
+    h.bytes -= bytes
+}
+
+/// Pays for work inside one operation that grows with its input.
+pub fn Heap.spend(mut h: Heap, steps: u64) fails { Fault } {
+    if steps > h.steps { h.steps = 0; fail .Stop("the script ran for more steps than it may") }
+    h.steps -= steps
+}
+
+// Text
+
+/// Stores text whose bytes are already paid for.
+pub fn Heap.adopt(mut h: Heap, move text: str) -> Str fails { Fault } {
+    h.charge(ROW)?
+    let s = Str { id: h.texts.len().to_u32(), len: text.len().to_u32() }
+    let ascii = text.is_ascii()
+    h.texts.push(TextRow { text: move text, ascii })
+    s
+}
+
+pub fn Heap.store(mut h: Heap, move text: str) -> Val fails { Fault } {
+    h.charge(text.len())?
+    .Text(h.adopt(move text)?)
+}
+
+pub fn Heap.text(h: Heap, s: Str) -> view str { h.texts[s.id.to_u64()].text[0..s.len.to_u64()] }
+
+pub fn Heap.concat(mut h: Heap, left: Str, right: Str) -> Str fails { Fault } {
+    if right.len == 0 { return left }
+    if left.len == 0 { return right }
+    let more = h.text(right).to_owned()
+    h.charge(more.len() * 2)?
+    let at = left.id.to_u64()
+    if !h.texts[at].named && h.texts[at].text.len() == left.len {
+        h.texts[at].ascii = h.texts[at].ascii && h.texts[right.id.to_u64()].ascii
+        h.texts[at].text.push(more)
+        return Str { id: left.id, len: h.texts[at].text.len().to_u32() }
+    }
+    h.charge(left.len.to_u64())?
+    let joined = std.text.with_capacity(left.len.to_u64() + more.len())
+    joined.push(h.text(left))
+    joined.push(more)
+    h.adopt(move joined)?
+}
+
+/// The one `Str` that stands for a property name.
+pub fn Heap.name(mut h: Heap, text: str) -> Str fails { Fault } {
+    if h.names.lookup_str(text) is .Some(id) { return Str { id, len: text.len().to_u32() } }
+    let owned = text.clone()
+    h.charge(owned.len() * 2 + ROW)?
+    let s = h.adopt(owned.clone())?
+    h.texts[s.id.to_u64()].named = true
+    h.names.insert(move owned, s.id)
+    s
+}
+
+pub fn Heap.name_of(mut h: Heap, s: Str) -> Str fails { Fault } {
+    if h.texts[s.id.to_u64()].named && h.texts[s.id.to_u64()].text.len() == s.len { return s }
+    h.spend(s.len.to_u64() / 16)?
+    let text = h.text(s).to_owned()
+    h.name(text)?
+}
+
+/// JavaScript counts text in UTF-16 units: one for most characters, two for the ones above U+FFFF.
+pub fn Heap.units(h: Heap, s: Str) -> u64 { h.unit_at(s, s.len.to_u64()) }
+
+/// How many units come before `byte`.
+pub fn Heap.unit_at(h: Heap, s: Str, byte: u64) -> u64 {
+    if h.texts[s.id.to_u64()].ascii { return byte }
+    let units: u64 = 0
+    let text = h.text(s)
+    for i in 0..byte {
+        let c = text.byte(i)
+        if c & 0xC0 != 0x80 { units += if c >= 0xF0 { 2 } else { 1 } }
+    }
+    units
+}
+
+/// The byte where `unit` starts, or the end. A unit inside a pair counts as the pair's start.
+pub fn Heap.byte_at(h: Heap, s: Str, unit: u64) -> u64 {
+    let len = s.len.to_u64()
+    if h.texts[s.id.to_u64()].ascii { return std.num.min(unit, len) }
+    let text = h.text(s)
+    let at: u64 = 0
+    let left = unit
+    while at < len && left > 0 {
+        let size = std.text.scalar_len(text.byte(at))
+        let width: u64 = if size == 4 { 2 } else { 1 }
+        if left < width { break }
+        left -= width
+        at += size
+    }
+    at
+}
+
+// Objects
+
+pub fn Heap.new_object(mut h: Heap, kind: Kind) -> u32 fails { Fault } {
+    // Room for the first few fields is made with the first.
+    h.charge(ROW * 2)?
+    h.objects.push(Object { kind })
+    (h.objects.len() - 1).to_u32()
+}
+
+pub fn Heap.new_list(mut h: Heap, move items: Vec<Val>) -> Val fails { Fault } {
+    h.charge(ROW + items.len() * 16)?
+    h.objects.push(Object { kind: .List, items: move items })
+    .Object((h.objects.len() - 1).to_u32())
+}
+
+pub fn Heap.kind(h: Heap, v: Val) -> Option<Kind> {
+    if v is .Object(id) { .Some(h.objects[id.to_u64()].kind) } else { .None }
+}
+
+pub fn Heap.push(mut h: Heap, list: u32, v: Val) fails { Fault } {
+    h.charge(16)?
+    h.objects[list.to_u64()].items.push(v)
+}
+
+/// Where `key` is in an object's rows.
+pub fn Heap.find(h: Heap, object: u32, key: Val) -> Option<u64> {
+    let o = h.objects[object.to_u64()]
+    if o.keys.len() > SMALL && o.link > 0 {
+        let at = h.indexes[(o.link - 1).to_u64()].lookup(key)?
+        return .Some(at.to_u64())
+    }
+    for i in 0..o.keys.len() { if o.keys[i] == key { return .Some(i) } }
+    .None
+}
+
+pub fn Heap.get(h: Heap, object: u32, key: Val) -> Option<Val> {
+    .Some(h.objects[object.to_u64()].items[h.find(object, key)?])
+}
+
+pub fn Heap.put(mut h: Heap, object: u32, key: Val, value: Val) fails { Fault } {
+    let id = object.to_u64()
+    if h.find(object, key) is .Some(at) { h.objects[id].items[at] = value; return }
+    h.charge(48)?
+    let count = h.objects[id].keys.len()
+    h.objects[id].keys.push(key)
+    h.objects[id].items.push(value)
+    if count == SMALL { return h.reindex(object) }
+    if count > SMALL { h.indexes[(h.objects[id].link - 1).to_u64()].insert(key, count.to_u32()) }
+}
+
+/// Builds the map that finds a large object's keys.
+priv fn Heap.reindex(mut h: Heap, object: u32) {
+    let id = object.to_u64()
+    let rows: Map<Val, u32> = Map.new()
+    for i in 0..h.objects[id].keys.len() { rows.insert(h.objects[id].keys[i], i.to_u32()) }
+    if h.objects[id].link == 0 {
+        h.indexes.push(move rows)
+        h.objects[id].link = h.indexes.len().to_u32()
+    } else {
+        h.indexes[(h.objects[id].link - 1).to_u64()] = move rows
+    }
+}
+
+pub fn Heap.remove(mut h: Heap, object: u32, key: Val) -> bool fails { Fault } {
+    let .Some(at) = h.find(object, key) else { return false }
+    let id = object.to_u64()
+    let count = h.objects[id].keys.len()
+    h.spend(if h.objects[id].link > 0 { count } else { 1 })?
+    let _ = h.objects[id].keys.try_remove(at)
+    let _ = h.objects[id].items.try_remove(at)
+    if count > SMALL + 1 { h.reindex(object) }
+    true
+}
+
+/// Puts keys in the order JavaScript lists them: whole numbers by value, then the rest as added.
+pub fn Heap.arrange(mut h: Heap, object: u32) {
+    let id = object.to_u64()
+    if h.objects[id].kind != .Plain { return }
+    let numbered: Vec<(u64, u64)> = []
+    let ordered = true
+    let last: u64 = 0
+    for i in 0..h.objects[id].keys.len() {
+        if h.whole_number(h.objects[id].keys[i]) is .Some(n) {
+            ordered = ordered && numbered.len() == i && n >= last
+            last = n
+            numbered.push((n, i))
+        }
+    }
+    if ordered { return }
+    numbered.sort()
+    let keys = [h.objects[id].keys[p.1] for p in numbered]
+    let items = [h.objects[id].items[p.1] for p in numbered]
+    for i in 0..h.objects[id].keys.len() {
+        if h.whole_number(h.objects[id].keys[i]) is .None {
+            keys.push(h.objects[id].keys[i])
+            items.push(h.objects[id].items[i])
+        }
+    }
+    h.objects[id].keys = move keys
+    h.objects[id].items = move items
+    if h.objects[id].keys.len() > SMALL { h.reindex(object) }
+}
+
+/// The number a name such as `12` stands for, when that is exactly how it would be written.
+pub fn Heap.whole_number(h: Heap, key: Val) -> Option<u64> {
+    let .Text(s) = key else { return .None }
+    let text = h.text(s)
+    if s.len == 0 || s.len > 10 || (s.len > 1 && text.byte(0) == '0') { return .None }
+    let n: u64 = 0
+    for i in 0..s.len.to_u64() { n = n * 10 + digit_value(text.byte(i), 10)? }
+    .Some(n)
+}

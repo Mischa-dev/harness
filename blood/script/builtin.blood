@@ -1,0 +1,228 @@
+/// What is built in, by the name scripts use. Functions that call back into the script are written in
+/// JavaScript, in `library.blood`, so that native code never has to run a script itself.
+namespace harness.script
+
+@derive(Copy, Eq, Hash)
+pub enum Native {
+    Math(MathFunction)
+    Text(TextMethod)
+    List(ListMethod)
+    /// For `Map` and `Set`.
+    Table(TableMethod)
+    Date(DateMethod)
+    Global(GlobalFunction)
+    /// A row of `LIBRARY`.
+    Library(u16)
+    /// The type each error constructor makes, as a row of `ERRORS`.
+    Error(u8)
+}
+
+@derive(Copy, Eq, Hash)
+pub enum MathFunction {
+    Abs, Atan, Atan2, Cbrt, Ceil, Cos, Exp, Floor, Hypot, Log, Log10, Log2, Max, Min, Pow, Round, Sign, Sin, Sqrt, Tan, Trunc
+}
+
+@derive(Copy, Eq, Hash)
+pub enum TextMethod {
+    CharAt, CharCodeAt, CodePointAt, EndsWith, Find, Includes, IndexOf, LastIndexOf, LocaleCompare, Lower
+    Repeat, Slice, Split, StartsWith, Substring, Trim, TrimEnd, TrimStart, Upper
+}
+
+@derive(Copy, Eq, Hash)
+pub enum ListMethod {
+    Includes, IndexOf, Join, Pop, Push, Reverse, Shift, Slice, Splice
+}
+
+@derive(Copy, Eq, Hash)
+pub enum TableMethod { Add, Clear, Delete, Get, Has, Set }
+
+@derive(Copy, Eq, Hash)
+pub enum DateMethod { Get(u8), Set(u8), Iso, Time, Utc, Parse }
+
+@derive(Copy, Eq, Hash)
+pub enum GlobalFunction {
+    Array, ArrayOf, Boolean, Date, FromCharCode, HasOwn, IsArray, IsFinite, IsInteger, IsNaN, IsSafeInteger, Itself, JsonParse
+    JsonStringify, Keys, Log, Map, Number, NumberIsFinite, NumberIsNaN, Object, ParseFloat, ParseInt, PromiseAll, RegExp
+    Set, String, ToFixed, ToPrecision, ToText, Value
+}
+
+pub const ERRORS: [str; 5] = ["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError"]
+
+/// Methods are under the kind of value they belong to, in lower case.
+priv const NATIVES: [(str, Native); 141] = [
+    ("Math.abs", .Math(.Abs)), ("Math.atan", .Math(.Atan)), ("Math.atan2", .Math(.Atan2)), ("Math.cbrt", .Math(.Cbrt)),
+    ("Math.ceil", .Math(.Ceil)), ("Math.cos", .Math(.Cos)), ("Math.exp", .Math(.Exp)), ("Math.floor", .Math(.Floor)),
+    ("Math.hypot", .Math(.Hypot)), ("Math.log", .Math(.Log)), ("Math.log10", .Math(.Log10)), ("Math.log2", .Math(.Log2)),
+    ("Math.max", .Math(.Max)), ("Math.min", .Math(.Min)), ("Math.pow", .Math(.Pow)), ("Math.round", .Math(.Round)),
+    ("Math.sign", .Math(.Sign)), ("Math.sin", .Math(.Sin)), ("Math.sqrt", .Math(.Sqrt)), ("Math.tan", .Math(.Tan)),
+    ("Math.trunc", .Math(.Trunc)),
+
+    ("text.charAt", .Text(.CharAt)), ("text.charCodeAt", .Text(.CharCodeAt)),
+    ("text.codePointAt", .Text(.CodePointAt)), ("text.endsWith", .Text(.EndsWith)), ("text.includes", .Text(.Includes)),
+    ("text.indexOf", .Text(.IndexOf)), ("text.lastIndexOf", .Text(.LastIndexOf)),
+    ("text.localeCompare", .Text(.LocaleCompare)), ("text.toLowerCase", .Text(.Lower)), 
+    ("text.repeat", .Text(.Repeat)), ("text.slice", .Text(.Slice)),
+    ("text.startsWith", .Text(.StartsWith)), ("text.substring", .Text(.Substring)), ("text.trim", .Text(.Trim)),
+    ("text.trimEnd", .Text(.TrimEnd)), ("text.trimStart", .Text(.TrimStart)), ("text.toUpperCase", .Text(.Upper)),
+    // For the library: these take plain text where the full methods also take patterns.
+    ("text._split", .Text(.Split)), ("pattern._find", .Text(.Find)),
+
+    ("list.includes", .List(.Includes)), ("list.indexOf", .List(.IndexOf)), ("list.join", .List(.Join)),
+    ("list.pop", .List(.Pop)), ("list.push", .List(.Push)), ("list.reverse", .List(.Reverse)),
+    ("list.shift", .List(.Shift)), ("list.slice", .List(.Slice)), ("list.splice", .List(.Splice)),
+
+    ("map.clear", .Table(.Clear)), ("map.delete", .Table(.Delete)), ("map.get", .Table(.Get)),
+    ("map.has", .Table(.Has)), ("map.set", .Table(.Set)), ("set.add", .Table(.Add)), ("set.clear", .Table(.Clear)),
+    ("set.delete", .Table(.Delete)), ("set.has", .Table(.Has)),
+
+    ("Object.freeze", .Global(.Itself)), ("Object.hasOwn", .Global(.HasOwn)), ("Object.keys", .Global(.Keys)),
+    ("Promise.resolve", .Global(.Itself)),
+
+    ("date.getFullYear", .Date(.Get(0))), ("date.getMonth", .Date(.Get(1))), ("date.getDate", .Date(.Get(2))),
+    ("date.getHours", .Date(.Get(3))), ("date.getMinutes", .Date(.Get(4))), ("date.getSeconds", .Date(.Get(5))),
+    ("date.getMilliseconds", .Date(.Get(6))), ("date.getDay", .Date(.Get(7))),
+    ("date.getUTCFullYear", .Date(.Get(0))), ("date.getUTCMonth", .Date(.Get(1))), ("date.getUTCDate", .Date(.Get(2))),
+    ("date.getUTCHours", .Date(.Get(3))), ("date.getUTCMinutes", .Date(.Get(4))), ("date.getUTCSeconds", .Date(.Get(5))),
+    ("date.getUTCMilliseconds", .Date(.Get(6))), ("date.getUTCDay", .Date(.Get(7))),
+    ("date.setFullYear", .Date(.Set(0))), ("date.setMonth", .Date(.Set(1))), ("date.setDate", .Date(.Set(2))),
+    ("date.setHours", .Date(.Set(3))), ("date.setMinutes", .Date(.Set(4))), ("date.setSeconds", .Date(.Set(5))),
+    ("date.setMilliseconds", .Date(.Set(6))),
+    ("date.setUTCFullYear", .Date(.Set(0))), ("date.setUTCMonth", .Date(.Set(1))), ("date.setUTCDate", .Date(.Set(2))),
+    ("date.setUTCHours", .Date(.Set(3))), ("date.setUTCMinutes", .Date(.Set(4))), ("date.setUTCSeconds", .Date(.Set(5))),
+    ("date.setUTCMilliseconds", .Date(.Set(6))),
+    ("date.toISOString", .Date(.Iso)), ("date.toJSON", .Date(.Iso)), ("date.toString", .Date(.Iso)),
+    ("date.getTime", .Date(.Time)), ("date.valueOf", .Date(.Time)), ("date.getTimezoneOffset", .Date(.Get(8))),
+    ("Date.UTC", .Date(.Utc)), ("Date.parse", .Date(.Parse)), ("Date", .Global(.Date)),
+
+    ("Array", .Global(.Array)), ("Array.isArray", .Global(.IsArray)), ("Array.of", .Global(.ArrayOf)),
+    ("Boolean", .Global(.Boolean)), ("isFinite", .Global(.IsFinite)), ("isNaN", .Global(.IsNaN)),
+    ("JSON.parse", .Global(.JsonParse)), ("JSON.stringify", .Global(.JsonStringify)), ("Map", .Global(.Map)),
+    ("Number", .Global(.Number)), ("Number.isFinite", .Global(.NumberIsFinite)), ("Number.isInteger", .Global(.IsInteger)),
+    ("Number.isNaN", .Global(.NumberIsNaN)), ("Number.isSafeInteger", .Global(.IsSafeInteger)),
+    ("Number.parseFloat", .Global(.ParseFloat)), ("Number.parseInt", .Global(.ParseInt)), ("Object", .Global(.Object)),
+    ("parseFloat", .Global(.ParseFloat)), ("parseInt", .Global(.ParseInt)), ("Promise.all", .Global(.PromiseAll)),
+    ("RegExp", .Global(.RegExp)), ("Set", .Global(.Set)), ("String", .Global(.String)),
+    ("String.fromCharCode", .Global(.FromCharCode)), ("String.fromCodePoint", .Global(.FromCharCode)),
+    ("console.debug", .Global(.Log)), ("console.error", .Global(.Log)), ("console.info", .Global(.Log)),
+    ("console.log", .Global(.Log)), ("console.warn", .Global(.Log)),
+    ("number.toFixed", .Global(.ToFixed)), ("number.toPrecision", .Global(.ToPrecision)),
+    ("any.hasOwnProperty", .Global(.HasOwn)), ("any.toString", .Global(.ToText)), ("any.valueOf", .Global(.Value)),
+
+    ("Error", .Error(0)), ("TypeError", .Error(1)), ("RangeError", .Error(2)), ("SyntaxError", .Error(3)),
+    ("ReferenceError", .Error(4)),
+]
+
+pub const NUMBERS: [(str, f64); 14] = [
+    ("Math.PI", 3.141592653589793), ("Math.E", 2.718281828459045), ("Math.LN2", 0.6931471805599453),
+    ("Math.LN10", 2.302585092994046), ("Math.LOG2E", 1.4426950408889634), ("Math.LOG10E", 0.4342944819032518),
+    ("Math.SQRT2", 1.4142135623730951), ("Math.SQRT1_2", 0.7071067811865476),
+    ("Number.MAX_SAFE_INTEGER", 9007199254740991.0), ("Number.MIN_SAFE_INTEGER", -9007199254740991.0),
+    ("Number.EPSILON", 2.220446049250313e-16), ("Number.MAX_VALUE", 1.7976931348623157e308),
+    ("Number.POSITIVE_INFINITY", std.f64.INFINITY), ("Number.NEGATIVE_INFINITY", std.f64.NEG_INFINITY),
+]
+
+pub fn native_named(path: str) -> Option<Native> {
+    for row in NATIVES { if row.0 == path { return .Some(row.1) } }
+    for i in 0..LIBRARY.len() { if LIBRARY[i].0 == path { return .Some(.Library(i.to_u16())) } }
+    .None
+}
+
+/// Whether `name` is only a place for other names, as `Math` is.
+pub fn native_owner(name: str) -> bool {
+    let prefix = "$name."
+    for row in NATIVES { if row.0.starts_with(prefix) { return true } }
+    false
+}
+
+/// What a method name means for a value, remembered after the first time.
+pub fn Machine.method(mut m: Machine, v: Val, name: u32) -> Option<Native> {
+    let kind = m.heap.kind(v)
+    let (number, owner): (u64, str) = match v {
+        .Text(_) => (1, "text")
+        .Num(_) => (2, "number")
+        .Undefined | .Null => return .None
+        _ => match kind {
+            .Some(.List) => (3, "list")
+            .Some(.Map) => (4, "map")
+            .Some(.Set) => (5, "set")
+            .Some(.Date) => (6, "date")
+            .Some(.Pattern) => (7, "pattern")
+            _ => (8, "any")
+        }
+    }
+    let key = (number << 32) | name.to_u64()
+    if m.methods.lookup(key) is .Some(known) { return .Some(known) }
+    let text = m.heap.name_text(name)
+    let found = native_named("$owner.$text")
+    if found is .None { found = native_named("any.$text") }
+    if found is .Some(native) { m.methods.insert(key, native) }
+    found
+}
+
+/// Whether `instanceof` holds.
+pub fn Heap.made_by(h: Heap, v: Val, maker: Native) -> bool {
+    let .Some(kind) = h.kind(v) else { return false }
+    match maker {
+        .Global(.Array) => kind == .List
+        .Global(.Map) => kind == .Map
+        .Global(.Set) => kind == .Set
+        .Global(.Date) => kind == .Date
+        .Global(.RegExp) => kind == .Pattern
+        .Global(.Object) => true
+        .Error(row) => kind == .Error && (row == 0 || h.is_error_named(v, ERRORS[row.to_u64()]))
+        _ => false
+    }
+}
+
+priv fn Heap.is_error_named(h: Heap, v: Val, name: str) -> bool {
+    let .Object(id) = v else { return false }
+    for i in 0..h.objects[id.to_u64()].keys.len() {
+        if h.objects[id.to_u64()].keys[i] is .Text(key) && h.text(key) == "name" {
+            return h.objects[id.to_u64()].items[i] is .Text(s) && h.text(s) == name
+        }
+    }
+    false
+}
+
+/// Runs a native function on `this` and the machine's arguments.
+pub fn Machine.native(mut m: Machine, native: Native, this: Val) -> Val fails { Fault } {
+    match native {
+        .Math(f) => m.math(f)?
+        .Text(method) => m.text_method(method, this)?
+        .List(method) => {
+            let .Object(list) = this else { fail type_error("this array method needs an array") }
+            m.list_method(method, list)?
+        }
+        .Table(method) => {
+            let .Object(table) = this else { fail type_error("this method needs a Map or a Set") }
+            m.table_method(method, table)?
+        }
+        .Date(method) => m.date_method(method, this)?
+        .Global(f) => m.global_function(f, this)?
+        .Error(row) => {
+            let message: str = if m.argument(0) is .Undefined { "" } else { m.text_argument(0)? }
+            .Object(m.heap.new_error(ERRORS[row.to_u64()], message)?)
+        }
+        .Library(_) => .Undefined
+    }
+}
+
+// Arguments
+
+pub fn Machine.number_argument(mut m: Machine, i: u64) -> f64 fails { Fault } { m.heap.to_number(m.argument(i))? }
+
+pub fn Machine.str_argument(mut m: Machine, i: u64) -> Str fails { Fault } { m.heap.to_text(m.argument(i))? }
+
+pub fn Machine.text_argument(mut m: Machine, i: u64) -> str fails { Fault } {
+    let s = m.str_argument(i)?
+    m.heap.text(s).to_owned()
+}
+
+/// Argument `i` as a place in something `len` long. Negative counts from the end, and `missing` is
+/// what leaving it out means.
+pub fn Machine.place_argument(mut m: Machine, i: u64, len: u64, missing: u64) -> u64 fails { Fault } {
+    if m.argument(i) is .Undefined { return missing }
+    let n = m.number_argument(i)?
+    let from_start = if n < 0.0 { n + len.to_f64() } else { n }
+    std.num.min(from_start.to_u64(), len)
+}

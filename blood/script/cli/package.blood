@@ -1,0 +1,8 @@
+/// Runs scripts from standard input, so tests can compare them with Node and measure them.
+Package {
+    name: "script-cli"
+    version: "0.1.0"
+    entry: "harness.script_cli.main"
+    deps: [Dep { name: "script", caps: [] }]
+    caps: [.Stdio]
+}

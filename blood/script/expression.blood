@@ -1,0 +1,532 @@
+/// Compiles expressions. What may be assigned to is held back as a `Reference` until the next token
+/// shows whether it is read, called or written.
+namespace harness.script
+
+@derive(Copy)
+pub enum Reference {
+    /// Not a place: the value is on the stack already.
+    Value
+    Slot { slot: u32, constant: bool }
+    Outer { index: u32, constant: bool }
+    /// A field of the object on the stack.
+    Field(u32)
+    /// `[object, key]` is on the stack.
+    Index
+}
+
+/// Operators by how tightly they bind.
+priv const BINARY: [(str, u8, Operator); 24] = [
+    ("|", 4, .Or), ("^", 5, .Xor), ("&", 6, .And),
+    ("==", 7, .Equal), ("!=", 7, .NotEqual), ("===", 7, .Same), ("!==", 7, .NotSame),
+    ("<", 8, .Less), ("<=", 8, .LessEqual), (">", 8, .Greater), (">=", 8, .GreaterEqual),
+    ("in", 8, .In), ("instanceof", 8, .InstanceOf),
+    ("<<", 9, .ShiftLeft), (">>", 9, .ShiftRight), (">>>", 9, .ShiftRightZero),
+    ("+", 10, .Add), ("-", 10, .Subtract), ("*", 11, .Multiply), ("/", 11, .Divide), ("%", 11, .Remainder),
+    ("**", 12, .Power), ("&&", 3, .And), ("||", 2, .Or),
+]
+
+priv const PREFIXES: [(str, Prefix); 6] = [
+    ("!", .Not), ("-", .Negate), ("+", .Plus), ("~", .Invert), ("typeof", .TypeOf), ("void", .Void),
+]
+
+/// Things models reach for that aren't here, and what to do instead.
+priv const MISSING: [(str, str); 16] = [
+    ("Math.random", "a script has to give the same answer every time"),
+    ("Date.now", "a script has no clock. Pass the time in, or ask a tool for it"),
+    ("performance", "a script has no clock"),
+    ("setTimeout", "a script can't wait"),
+    ("setInterval", "a script can't wait"),
+    ("fetch", "a script reaches the world only through tools"),
+    ("require", "there are no modules here"),
+    ("process", "there is no process here"),
+    ("globalThis", "there is no global object here"),
+    ("window", "there is no global object here"),
+    ("arguments", "use a rest parameter such as `...args`"),
+    ("Intl", "format numbers and dates yourself"),
+    ("Symbol", "symbols aren't supported"),
+    ("Promise", "calls return their results directly. Only `Promise.all` and `Promise.resolve` are here"),
+    ("eval", "a script can't run text as code"),
+    ("super", "classes aren't supported"),
+]
+
+/// `a, b`.
+pub fn Compiler.expression(mut c: Compiler) fails { Fault } {
+    c.assignment()?
+    while c.eat(",") {
+        c.emit(.Pop)
+        c.assignment()?
+    }
+}
+
+/// One expression without commas: an arrow function, an assignment, or a value.
+pub fn Compiler.assignment(mut c: Compiler) fails { Fault } {
+    c.enter()?
+    let start = if c.sees("async") && !c.is_at(c.at + 1, ".") { c.at + 1 } else { c.at }
+    let bracket = c.is_at(c.at, "{") || c.is_at(c.at, "[")
+    if c.is_at(start, "(") && c.is_at(c.tokens[start].partner + 1, "=>")
+        || c.tokens[start].kind is .Word && c.is_at(start + 1, "=>") {
+        c.at = start
+        c.function(true)?
+    } else if bracket && c.is_at(c.token().partner + 1, "=") {
+        let pattern = c.at
+        c.at = c.token().partner + 2
+        c.assignment()?
+        c.emit(.Dup)
+        c.bind_at(pattern, false)?
+    } else {
+        let target = c.unary()?
+        if c.assignment_operator() is .Some(sign) { c.assign(target, sign)? } else {
+            c.load(target)
+            c.binary_rest(0)?
+            c.conditional()?
+        }
+    }
+    c.nesting -= 1
+}
+
+/// The operator of `=`, `+=` and so on: the text before the `=`.
+priv fn Compiler.assignment_operator(c: Compiler) -> Option<str> {
+    let text: view str = c.token().text
+    let assigns = c.token().kind is .Mark && text.ends_with("=")
+        && !(text == "==" || text == "===" || text == "!=" || text == "!==" || text == "<=" || text == ">=")
+    if assigns { .Some(text[0..text.len() - 1].clone()) } else { .None }
+}
+
+/// Compiles the rest of `target = value`, `target += value` or `target ??= value`.
+priv fn Compiler.assign(mut c: Compiler, target: Reference, sign: str) fails { Fault } {
+    c.at += 1
+    if sign.is_empty() {
+        c.assignment()?
+        return c.assign_to(target)?
+    }
+    // The old value is needed too, so its object and key are kept.
+    match target { .Field(_) => c.emit(.Dup), .Index => c.emit(.DupPair), _ => {} }
+    c.load(target)
+    let skip: Option<u64> = match sign {
+        "&&" => .Some(c.jump(.JumpIfFalsy(0)))
+        "||" => .Some(c.jump(.JumpIfTruthy(0)))
+        "??" => .Some(c.jump(.JumpIfPresent(0)))
+        _ => .None
+    }
+    c.assignment()?
+    if skip is .None {
+        for row in BINARY { if row.0 == sign { c.emit(.Binary(row.2)) } }
+    }
+    c.assign_to(target)?
+    let .Some(jump) = skip else { return }
+    let kept: u32 = match target { .Field(_) => 1, .Index => 2, _ => 0 }
+    if kept == 0 { return c.land(jump) }
+    let done = c.jump(.Jump(0))
+    c.land(jump)
+    c.emit(.DropUnder { count: kept })
+    c.land(done)
+}
+
+/// Writes the value on the stack to `target` and leaves it there.
+pub fn Compiler.assign_to(mut c: Compiler, target: Reference) fails { Fault } {
+    match target {
+        .Slot { constant: true, .. } | .Outer { constant: true, .. } => fail c.problem("a `const` can't be assigned to again")
+        .Slot { slot, .. } => c.emit(.Assign(slot))
+        .Outer { index, .. } => c.emit(.AssignOuter(index))
+        .Field(name) => c.emit(.AssignField(name))
+        .Index => c.emit(.AssignIndex)
+        .Value => fail c.problem("this can't be assigned to")
+    }
+}
+
+pub fn Compiler.load(mut c: Compiler, place: Reference) {
+    match place {
+        .Value => {}
+        .Slot { slot, .. } => c.emit(.Load(slot))
+        .Outer { index, .. } => c.emit(.LoadOuter(index))
+        .Field(name) => c.emit(.Field(name))
+        .Index => c.emit(.Index)
+    }
+}
+
+/// Continues a value with every binary operator that binds tighter than `floor`.
+priv fn Compiler.binary_rest(mut c: Compiler, floor: u8) fails { Fault } {
+    loop {
+        if !(c.token().kind is .Word | .Mark) { return }
+        if c.sees("??") && floor < 2 {
+            c.at += 1
+            c.logical(.JumpIfPresent(0), 2)?
+            continue
+        }
+        let found: Option<(str, u8, Operator)> = .None
+        for row in BINARY { if c.token().text == row.0 && row.1 > floor { found = .Some(row.clone()) } }
+        let .Some((sign, binds, operator)) = found else { return }
+        c.at += 1
+        match sign {
+            "&&" => c.logical(.JumpIfFalsy(0), binds)?
+            "||" => c.logical(.JumpIfTruthy(0), binds)?
+            _ => {
+                c.operand()?
+                // `**` groups to the right.
+                c.enter()?
+                c.binary_rest(if operator == .Power { binds - 1 } else { binds })?
+                c.nesting -= 1
+                c.emit(.Binary(operator))
+            }
+        }
+    }
+}
+
+priv fn Compiler.logical(mut c: Compiler, jump: Op, binds: u8) fails { Fault } {
+    let skip = c.jump(jump)
+    c.operand()?
+    c.binary_rest(binds)?
+    c.land(skip)
+}
+
+priv fn Compiler.operand(mut c: Compiler) fails { Fault } {
+    let place = c.unary()?
+    c.load(place)
+}
+
+priv fn Compiler.conditional(mut c: Compiler) fails { Fault } {
+    if !c.eat("?") { return }
+    let otherwise = c.jump(.JumpFalse(0))
+    c.assignment()?
+    c.expect(":")?
+    let done = c.jump(.Jump(0))
+    c.land(otherwise)
+    c.assignment()?
+    c.land(done)
+}
+
+/// A value with its prefix operators.
+pub fn Compiler.unary(mut c: Compiler) -> Reference fails { Fault } {
+    c.enter()?
+    let place = c.prefixed()?
+    c.nesting -= 1
+    place
+}
+
+priv fn Compiler.prefixed(mut c: Compiler) -> Reference fails { Fault } {
+    if !(c.token().kind is .Word | .Mark) { return c.chain()? }
+    if c.sees("++") || c.sees("--") {
+        // Subtracting makes text a number first. Adding would join.
+        let by = if c.sees("++") { -1.0 } else { 1.0 }
+        c.at += 1
+        let target = c.unary()?
+        match target { .Field(_) => c.emit(.Dup), .Index => c.emit(.DupPair), _ => {} }
+        c.load(target)
+        c.constant(.Num(by))
+        c.emit(.Binary(.Subtract))
+        c.assign_to(target)?
+        return .Value
+    }
+    if c.sees("await") {
+        c.at += 1
+        c.operand()?
+        return .Value
+    }
+    if c.sees("delete") {
+        c.at += 1
+        match c.unary()? {
+            .Field(name) => c.constant(.Text(Str { id: name, len: c.heap.texts[name.to_u64()].text.len().to_u32() }))
+            .Index => {}
+            _ => fail c.problem("only a field can be deleted")
+        }
+        c.emit(.Delete)
+        return .Value
+    }
+    for row in PREFIXES {
+        if c.token().text == row.0 {
+            c.at += 1
+            if row.1 == .TypeOf && c.is_unknown_name() { c.at += 1; c.text_constant("undefined")?; return .Value }
+            c.operand()?
+            c.emit(.Prefix(row.1))
+            return .Value
+        }
+    }
+    c.chain()?
+}
+
+/// `typeof` may ask about a name that doesn't exist.
+priv fn Compiler.is_unknown_name(mut c: Compiler) -> bool {
+    let name = c.token().text.clone()
+    c.token().kind is .Word && !c.is_at(c.at + 1, ".") && !is_one_of(RESERVED, name) && !is_one_of(["NaN", "Infinity", "async", "await"], name)
+        && c.resolve(name) is .None && c.global(name) is .None && !native_owner(name)
+}
+
+/// A value followed by fields, indexes and calls.
+priv fn Compiler.chain(mut c: Compiler) -> Reference fails { Fault } {
+    let start = c.at
+    let place = c.primary()?
+    let missing: Vec<u64> = []
+    loop {
+        if !(c.token().kind is .Mark) { break }
+        let optional = c.eat("?.")
+        if optional {
+            c.load(place)
+            place = .Value
+            missing.push(c.jump(.JumpIfMissing(0)))
+        }
+        if c.sees("(") {
+            place = c.call(place, start)?
+        } else if c.eat("[") {
+            c.load(place)
+            c.expression()?
+            c.expect("]")?
+            place = .Index
+        } else if optional || c.eat(".") {
+            c.load(place)
+            place = .Field(c.heap.name(c.word()?)?.id)
+        } else if (c.sees("++") || c.sees("--")) && !c.on_new_line(c.at) {
+            place = c.step(place)?
+        } else {
+            break
+        }
+    }
+    if missing.is_empty() { return place }
+    c.load(place)
+    for jump in missing { c.land(jump) }
+    .Value
+}
+
+/// `target++` and `target--`, which give the value from before.
+priv fn Compiler.step(mut c: Compiler, target: Reference) -> Reference fails { Fault } {
+    let by: i32 = if c.sees("++") { 1 } else { -1 }
+    match target {
+        .Slot { slot, constant: false } => c.emit(.Step { slot, by })
+        .Field(name) => c.emit(.StepField { name, by })
+        .Index => c.emit(.StepIndex(by))
+        .Outer { index, constant: false } => {
+            c.emit(.LoadOuter(index))
+            c.emit(.Prefix(.Plus))
+            c.emit(.Dup)
+            c.constant(.Num(by.to_f64()))
+            c.emit(.Binary(.Add))
+            c.emit(.AssignOuter(index))
+            c.emit(.Pop)
+        }
+        _ => fail c.problem("this can't be assigned to")
+    }
+    c.at += 1
+    .Value
+}
+
+/// The arguments of a call, and the call.
+priv fn Compiler.call(mut c: Compiler, callee: Reference, start: u64) -> Reference fails { Fault } {
+    let method: Option<u32> = if callee is .Field(name) { .Some(name) } else { c.load(callee); .None }
+    let end = c.token().partner
+    let spread = false
+    let at = c.at + 1
+    while at < end { spread = spread || c.is_at(at, "..."); at = c.past(at) }
+    // The name an error gives the function: the source of what is called.
+    let shown: str = ""
+    for i in start..c.at { shown.push(c.tokens[i].text) }
+    let name = method ?? c.heap.name(if shown.len() > 60 { "this expression" } else { shown })?.id
+    let count: u32 = 0
+    if spread {
+        c.list_items(end)?
+        c.emit(.Expand)
+        count = SPREAD
+    } else {
+        c.at += 1
+        while c.at < end {
+            c.assignment()?
+            count += 1
+            if c.at < end { c.expect(",")? }
+        }
+        c.at = end + 1
+    }
+    c.emit(if method is .Some(_) { .Invoke { count, name } } else { .Call { count, name } })
+    .Value
+}
+
+/// Builds a list from what is between the bracket here and its partner.
+priv fn Compiler.list_items(mut c: Compiler, end: u64) fails { Fault } {
+    c.at += 1
+    c.emit(.NewList)
+    while c.at < end {
+        if c.sees(",") {
+            c.constant(.Undefined)
+            c.emit(.Append)
+        } else {
+            let spread = c.eat("...")
+            c.assignment()?
+            c.emit(if spread { .AppendAll } else { .Append })
+        }
+        if c.at < end { c.expect(",")? }
+    }
+    c.at = end + 1
+}
+
+priv fn Compiler.primary(mut c: Compiler) -> Reference fails { Fault } {
+    match c.token().kind {
+        .Number(n) => { c.at += 1; c.constant(.Num(n)) }
+        .Text => { c.text_constant(c.token().text.clone())?; c.at += 1 }
+        .Chunk => c.template()?
+        .Pattern(flags) => {
+            let flags = flags.clone()
+            c.constant(.Native(.Global(.RegExp)))
+            c.text_constant(c.token().text.clone())?
+            c.text_constant(flags)?
+            c.at += 1
+            c.emit(.Call { count: 2, name: 0 })
+        }
+        .Mark => {
+            if c.sees("(") {
+                c.at += 1
+                c.expression()?
+                c.expect(")")?
+            } else if c.sees("[") {
+                c.list_items(c.token().partner)?
+            } else if c.sees("{") {
+                c.object()?
+            } else {
+                fail c.problem("expected a value, but found ${c.found()}")
+            }
+        }
+        .Word => return c.named()?
+        .End => fail c.problem("expected a value, but found ${c.found()}")
+    }
+    .Value
+}
+
+priv fn Compiler.text_constant(mut c: Compiler, text: str) fails { Fault } {
+    let s = c.heap.name(text)?
+    c.constant(.Text(s))
+}
+
+priv fn Compiler.template(mut c: Compiler) fails { Fault } {
+    c.text_constant(c.token().text.clone())?
+    while c.token().kind is .Chunk {
+        let next = c.token().partner
+        c.at += 1
+        c.expression()?
+        if c.at != next { fail c.problem("expected `}`, but found ${c.found()}") }
+        c.emit(.Join)
+        if c.token().text.is_empty() { continue }
+        c.text_constant(c.token().text.clone())?
+        c.emit(.Join)
+    }
+    c.at += 1
+}
+
+/// A value that starts with a word: a keyword, a variable, a tool, or something built in.
+priv fn Compiler.named(mut c: Compiler) -> Reference fails { Fault } {
+    let name = c.word()?
+    let fixed: Option<Val> = match name {
+        "true" => .Some(.Bool(true))
+        "false" => .Some(.Bool(false))
+        "null" => .Some(.Null)
+        "undefined" => .Some(.Undefined)
+        "NaN" => .Some(.Num(std.f64.NAN))
+        "Infinity" => .Some(.Num(std.f64.INFINITY))
+        _ => .None
+    }
+    if fixed is .Some(v) { c.constant(v); return .Value }
+    if name == "async" && c.sees("function") { c.at += 1 }
+    if c.is_at(c.at - 1, "function") {
+        if c.sees("*") { fail c.problem("generators aren't supported") }
+        if c.token().kind is .Word { c.at += 1 }
+        c.function(false)?
+        return .Value
+    }
+    if name == "new" { return c.construct()? }
+    if c.resolve(name) is .Some(place) { return place }
+    c.at -= 1
+    // A longer name wins, so a tool may be called `calendar.list`.
+    let path = name.clone()
+    let end = c.at + 1
+    let best: Option<(Val, u64)> = if c.global(path) is .Some(v) { .Some((v, end)) } else { .None }
+    while c.is_at(end, ".") && c.tokens[end + 1].kind is .Word {
+        path.push(".")
+        path.push(c.tokens[end + 1].text)
+        end += 2
+        if c.global(path) is .Some(v) { best = .Some((v, end)) }
+        for row in MISSING { if row.0 == path { fail c.problem("`$path` isn't available: ${row.1}") } }
+    }
+    if best is .Some(b) {
+        c.at = b.1
+        c.constant(b.0)
+        return .Value
+    }
+    for row in MISSING { if row.0 == name { fail c.problem("`$name` isn't available: ${row.1}") } }
+    if is_one_of(RESERVED, name) { fail c.problem("expected a value, but found `$name`") }
+    fail c.unknown(name, path)
+}
+
+/// Tools, built-in functions and constants by name.
+priv fn Compiler.global(c: Compiler, path: str) -> Option<Val> {
+    for i in 0..c.tools.len() { if c.tools[i] == path { return .Some(.Tool(i.to_u32())) } }
+    if native_named(path) is .Some(native) { return .Some(.Native(native)) }
+    for row in NUMBERS { if row.0 == path { return .Some(.Num(row.1)) } }
+    .None
+}
+
+priv fn Compiler.unknown(c: Compiler, name: str, path: str) -> Fault {
+    // `Math.foo` is about `foo`. A plain name may be a misremembered tool.
+    if native_owner(name) { return c.problem("`$path` isn't supported here") }
+    if !c.is_at(c.at + 1, "(") || c.tools.is_empty() { return c.problem("`$name` isn't defined") }
+    let shown = std.text.join(c.tools.slice(0, std.num.min(c.tools.len(), 20)), ", ")
+    c.problem("`$name` isn't defined. The tools here are: $shown")
+}
+
+/// `new Map(..)`. Only built-in things can be made this way.
+priv fn Compiler.construct(mut c: Compiler) -> Reference fails { Fault } {
+    let name = c.word()?
+    if name == "Promise" { fail c.problem("`new Promise` isn't available: calls return their results directly") }
+    let found = native_named(name)
+    let .Some(native) = found else { fail c.problem("`new $name` isn't supported: only built-in objects have constructors here") }
+    if native == Native.Global(.Date) && !(c.sees("(") && c.token().partner > c.at + 1) {
+        fail c.problem("`new Date()` needs a date: a script has no clock")
+    }
+    c.constant(.Native(native))
+    if c.sees("(") { return c.call(.Value, c.at - 1)? }
+    c.emit(.Call { count: 0, name: 0 })
+    .Value
+}
+
+priv fn Compiler.object(mut c: Compiler) fails { Fault } {
+    let end = c.token().partner
+    c.at += 1
+    c.emit(.NewObject)
+    while c.at < end {
+        if c.eat("...") {
+            c.assignment()?
+            c.emit(.Merge)
+        } else {
+            c.member()?
+        }
+        if c.at < end { c.expect(",")? }
+    }
+    c.at = end + 1
+}
+
+/// `key: value`, `key`, `[key]: value` or `key() { .. }`.
+priv fn Compiler.member(mut c: Compiler) fails { Fault } {
+    let start = c.at
+    if c.sees("async") && !(c.is_at(c.at + 1, ":") || c.is_at(c.at + 1, ",") || c.is_at(c.at + 1, "}")) { c.at += 1 }
+    if c.sees("*") { fail c.problem("generators aren't supported") }
+    if (c.sees("get") || c.sees("set")) && c.tokens[c.at + 1].kind is .Word {
+        fail c.problem("getters and setters aren't supported")
+    }
+    let key: Option<u32> = .None
+    if c.eat("[") {
+        c.expression()?
+        c.expect("]")?
+    } else {
+        key = match c.token().kind {
+            .Word | .Text => .Some(c.heap.name(c.token().text.clone())?.id)
+            .Number(n) => .Some(c.heap.name(number_to_text(n))?.id)
+            _ => fail c.problem("expected a field name, but found ${c.found()}")
+        }
+        c.at += 1
+    }
+    if c.sees("(") {
+        c.function(false)?
+    } else if c.eat(":") {
+        c.assignment()?
+    } else {
+        if !(c.tokens[start].kind is .Word) { fail c.problem("expected `:`, but found ${c.found()}") }
+        c.at = start
+        let place = c.named()?
+        c.load(place)
+    }
+    c.emit(if key is .Some(name) { .Define(name) } else { .DefineIndex })
+}

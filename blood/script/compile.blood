@@ -1,0 +1,861 @@
+/// Compiles statements in one pass, straight from tokens to instructions. Brackets are paired
+/// already, so the compiler can look ahead for the names a block declares.
+namespace harness.script
+
+/// Deepest nesting of expressions and statements, so that a script can't exhaust the native stack.
+pub const MAX_NESTING: u64 = 100
+priv const MAX_CODE: u64 = 500_000
+
+priv struct Local {
+    name: str
+    slot: u32
+    constant: bool
+}
+
+/// A function being compiled.
+priv struct Unit {
+    first_local: u64
+    /// Every variable has a slot of its own.
+    slots: u32
+    shares: Vec<Shared> = []
+    /// Slots that some closure shares.
+    shared: Vec<u32> = []
+    first_loop: u64
+    first_guard: u64
+}
+
+/// A loop or `switch` that `break` can leave.
+priv struct Loop {
+    label: str
+    breaks: Vec<u64> = []
+    continues: Vec<u64> = []
+    is_switch: bool = false
+    guards: u64
+}
+
+pub struct Compiler {
+    pub heap: Heap
+    pub program: Program
+    pub tools: Vec<str>
+    pub tokens: Vec<Token>
+    pub library: bool = false
+    pub at: u64 = 0
+    pub locals: Vec<Local> = []
+    pub units: Vec<Unit> = []
+    loops: Vec<Loop> = []
+    /// The `try` blocks around this point, each with where its `finally` starts, or 0.
+    guards: Vec<u64> = []
+    label: str = ""
+    pub nesting: u64 = 0
+    /// Instructions before here may be jumped to, so they can't be merged with the ones after.
+    barrier: u64 = 0
+}
+
+/// Compiles a whole script as a function with no parameters and returns its index.
+pub fn Compiler.script(mut c: Compiler) -> u32 fails { Fault } {
+    c.open_unit(1)
+    let entry = c.here()
+    c.body(c.tokens.len() - 1)?
+    c.finish_unit(entry, 0, false)?
+}
+
+// Tokens
+
+@inline
+pub fn Compiler.token(c: Compiler) -> view Token { c.tokens[c.at] }
+
+/// Whether the next token is this word or mark.
+pub fn Compiler.sees(c: Compiler, text: str) -> bool { c.is_at(c.at, text) }
+
+pub fn Compiler.is_at(c: Compiler, at: u64, text: str) -> bool {
+    at < c.tokens.len() && c.tokens[at].text == text && c.tokens[at].kind is .Word | .Mark
+}
+
+pub fn Compiler.eat(mut c: Compiler, text: str) -> bool {
+    if !c.sees(text) { return false }
+    c.at += 1
+    true
+}
+
+pub fn Compiler.expect(mut c: Compiler, text: str) fails { Fault } {
+    if !c.eat(text) { fail c.problem("expected `$text`, but found ${c.found()}") }
+}
+
+pub fn Compiler.found(c: Compiler) -> str {
+    match c.token().kind {
+        .End => "the end of the script"
+        .Text | .Chunk => "a string"
+        .Word | .Mark | .Number(_) | .Pattern(_) => "`${c.token().text}`"
+    }
+}
+
+pub fn Compiler.problem(c: Compiler, message: str) -> Fault {
+    .Mistake { message: message.clone(), line: c.token().line }
+}
+
+pub fn Compiler.word(mut c: Compiler) -> str fails { Fault } {
+    if !(c.token().kind is .Word) { fail c.problem("expected a name, but found ${c.found()}") }
+    c.at += 1
+    c.tokens[c.at - 1].text.clone()
+}
+
+/// The token after this one, or after what it encloses.
+pub fn Compiler.past(c: Compiler, at: u64) -> u64 {
+    let next = at
+    while c.tokens[next].kind is .Chunk { next = c.tokens[next].partner }
+    if c.tokens[next].partner > 0 { c.tokens[next].partner + 1 } else { next + 1 }
+}
+
+pub fn Compiler.on_new_line(c: Compiler, at: u64) -> bool {
+    at == 0 || c.tokens[at].line > c.tokens[at - 1].line
+}
+
+/// Whether a statement can start here, going by the token before.
+priv fn Compiler.starts_statement(c: Compiler, at: u64) -> bool {
+    if at == 0 { return true }
+    if c.tokens[at].kind is .Mark && !is_one_of(["{", "[", "(", "+", "-", "!", "~", "++", "--"], c.tokens[at].text) { return false }
+    let before = c.tokens[at - 1]
+    if !(before.kind is .Mark) { return c.on_new_line(at) && before.text != "return" }
+    match before.text { ";" | "{" | "}" | ":" => true, ")" | "]" => c.on_new_line(at), _ => false }
+}
+
+priv fn Compiler.end_statement(mut c: Compiler) fails { Fault } {
+    if c.eat(";") || c.sees("}") || c.token().kind is .End || c.on_new_line(c.at) { return }
+    fail c.problem("expected `;` or a new line, but found ${c.found()}")
+}
+
+pub fn Compiler.enter(mut c: Compiler) fails { Fault } {
+    c.nesting += 1
+    if c.nesting > MAX_NESTING { fail c.problem("this is nested too deeply") }
+    // `finally` blocks are copied, so nested ones multiply.
+    if c.program.ops.len() > MAX_CODE { fail c.problem("the script is too large") }
+}
+
+// Instructions
+
+@inline
+pub fn Compiler.here(c: Compiler) -> u32 { c.program.ops.len().to_u32() }
+
+pub fn Compiler.emit(mut c: Compiler, op: Op) {
+    let count = c.program.ops.len()
+    if count > c.barrier && c.merged(c.program.ops[count - 1], op) is .Some(better) {
+        c.program.ops[count - 1] = better
+        return
+    }
+    c.program.ops.push(op)
+    c.program.lines.push(if c.library { 0 } else { c.token().line })
+}
+
+/// One instruction that does the work of two: a value nobody wants needn't be pushed, and a number
+/// can be part of the operator that uses it.
+priv fn Compiler.merged(c: Compiler, last: Op, op: Op) -> Option<Op> {
+    match op {
+        .Pop => match last {
+            .Assign(slot) => .Some(.Store(slot))
+            .Step { slot, by } => .Some(.Bump { slot, by })
+            _ => .None
+        }
+        .Binary(operator) if last is .Const(i) && c.program.constants[i.to_u64()] is .Num(_) => {
+            if last is .Const(constant) { .Some(.BinaryConst { operator, constant }) } else { .None }
+        }
+        _ => .None
+    }
+}
+
+pub fn Compiler.constant(mut c: Compiler, v: Val) {
+    c.program.constants.push(v)
+    c.emit(.Const((c.program.constants.len() - 1).to_u32()))
+}
+
+/// Emits a jump whose target `land` fills in.
+pub fn Compiler.jump(mut c: Compiler, op: Op) -> u64 {
+    c.emit(op)
+    c.program.ops.len() - 1
+}
+
+/// Makes a jump come here.
+pub fn Compiler.land(mut c: Compiler, jump: u64) {
+    let to = c.here()
+    c.barrier = to.to_u64()
+    c.program.ops[jump] = match c.program.ops[jump] {
+        .Jump(_) => .Jump(to)
+        .JumpFalse(_) => .JumpFalse(to)
+        .JumpIfFalsy(_) => .JumpIfFalsy(to)
+        .JumpIfTruthy(_) => .JumpIfTruthy(to)
+        .JumpIfPresent(_) => .JumpIfPresent(to)
+        .JumpIfGiven(_) => .JumpIfGiven(to)
+        .JumpIfMissing(_) => .JumpIfMissing(to)
+        .Try(_) => .Try(to)
+        .Next { slot, .. } => .Next { slot, done: to }
+        other => other
+    }
+}
+
+/// Marks a place that code further on jumps back to.
+priv fn Compiler.mark(mut c: Compiler) -> u32 {
+    c.barrier = c.program.ops.len()
+    c.here()
+}
+
+// Names
+
+pub fn Compiler.open_unit(mut c: Compiler, slots: u32) {
+    c.units.push(Unit { first_local: c.locals.len(), slots, first_loop: c.loops.len(), first_guard: c.guards.len() })
+    c.barrier = c.program.ops.len()
+}
+
+/// Ends the function being compiled. Falling off its end gives `undefined`.
+priv fn Compiler.finish_unit(mut c: Compiler, entry: u32, params: u32, rest: bool) -> u32 fails { Fault } {
+    c.constant(.Undefined)
+    c.emit(.Return)
+    let unit = c.units.pop() catch { NotFound {} => fail c.problem("nothing to end") }
+    c.locals.truncate(unit.first_local)
+    c.barrier = c.program.ops.len()
+    c.program.functions.push(Function { entry, params, slots: unit.slots, rest, shares: move unit.shares })
+    (c.program.functions.len() - 1).to_u32()
+}
+
+pub fn Compiler.new_slot(mut c: Compiler) -> u32 {
+    let top = c.units.len() - 1
+    c.units[top].slots += 1
+    c.units[top].slots - 1
+}
+
+priv fn Compiler.declare(mut c: Compiler, name: str, constant: bool, from: u64) fails { Fault } {
+    for i in from..c.locals.len() {
+        if c.locals[i].name == name { fail c.problem("`$name` is declared twice") }
+    }
+    if is_one_of(RESERVED, name) { fail c.problem("`$name` can't be used as a name") }
+    let slot = c.new_slot()
+    c.locals.push(Local { name: name.clone(), slot, constant })
+}
+
+pub const RESERVED: [str; 32] = [
+    "break", "case", "catch", "class", "const", "continue", "default", "delete", "do", "else", "export", "extends",
+    "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null", "return", "super",
+    "switch", "this", "throw", "true", "try", "typeof", "var", "while",
+]
+
+/// How to reach a variable from the function being compiled.
+pub fn Compiler.resolve(mut c: Compiler, name: str) -> Option<Reference> {
+    let i = c.locals.len()
+    while i > 0 {
+        i -= 1
+        if c.locals[i].name != name { continue }
+        let local_slot = c.locals[i].slot
+        let constant = c.locals[i].constant
+        let unit = c.units.len() - 1
+        while c.units[unit].first_local > i { unit -= 1 }
+        if unit + 1 == c.units.len() { return .Some(.Slot { slot: local_slot, constant }) }
+        // Each function in between passes the variable on.
+        c.units[unit].shared.push(local_slot)
+        let from = Shared.Slot(local_slot)
+        for inner in unit + 1..c.units.len() {
+            let known = c.units[inner].shares.index_of(from) ?? c.units[inner].shares.len()
+            if known == c.units[inner].shares.len() { c.units[inner].shares.push(from) }
+            from = .Outer(known.to_u32())
+        }
+        let .Outer(index) = from else { return .None }
+        return .Some(.Outer { index, constant })
+    }
+    .None
+}
+
+/// Finds what a block declares before compiling it, so functions can use what comes later. Returns
+/// where its function declarations are.
+priv fn Compiler.declare_block(mut c: Compiler, end: u64) -> Vec<u64> fails { Fault } {
+    let first = c.locals.len()
+    let functions: Vec<u64> = []
+    let start = c.at
+    let at = c.at
+    while at < end {
+        let known = match c.tokens[at].text { "let" | "const" | "var" | "function" => c.tokens[at].kind is .Word, _ => false }
+        if !known || !(at == start || c.starts_statement(at) || c.is_at(at - 1, "async")) { at = c.past(at); continue }
+        c.at = at
+        if c.is_at(at, "function") {
+            functions.push(at)
+            c.at += 1
+            if c.sees("*") { fail c.problem("generators aren't supported") }
+            c.declare(c.word()?, false, first)?
+            at += 2
+            continue
+        }
+        let is_const = c.is_at(at, "const")
+        let from = if c.is_at(at, "var") { c.locals.len() } else { first }
+        at += 1
+        loop {
+            c.at = at
+            c.declare_pattern(is_const, from)?
+            at = c.at
+            while at < end && !(c.is_at(at, ",") || c.is_at(at, ";") || c.starts_statement(at)) { at = c.past(at) }
+            if at >= end || !c.is_at(at, ",") { break }
+            at += 1
+        }
+    }
+    c.at = start
+    functions
+}
+
+/// Declares the names in a pattern and moves past it, without compiling any of it.
+priv fn Compiler.declare_pattern(mut c: Compiler, constant: bool, from: u64) fails { Fault } {
+    if !c.sees("{") && !c.sees("[") { return c.declare(c.word()?, constant, from)? }
+    let end = c.token().partner
+    let in_object = c.sees("{")
+    c.at += 1
+    while c.at < end {
+        if c.eat(",") || c.eat("...") { continue }
+        if in_object && (c.sees("[") || c.is_at(c.at + 1, ":")) {
+            c.at = c.past(c.at)
+            c.expect(":")?
+        }
+        c.declare_pattern(constant, from)?
+        while c.at < end && !c.sees(",") { c.at = c.past(c.at) }
+    }
+    c.at = end + 1
+}
+
+// Statements
+
+/// Compiles statements up to the token `end`, in a scope of their own.
+priv fn Compiler.body(mut c: Compiler, end: u64) fails { Fault } {
+    let first = c.locals.len()
+    let functions = c.declare_block(end)?
+    let start = c.at
+    for at in functions {
+        c.at = at + 1
+        let name = c.word()?
+        c.function(false)?
+        c.assign_new(name)?
+    }
+    c.at = start
+    while c.at < end { c.statement()? }
+    c.locals.truncate(first)
+}
+
+priv fn Compiler.block(mut c: Compiler) fails { Fault } {
+    let end = c.token().partner
+    c.expect("{")?
+    c.body(end)?
+    c.at = end + 1
+}
+
+priv fn Compiler.statement(mut c: Compiler) fails { Fault } {
+    c.enter()?
+    if !(c.token().kind is .Word) {
+        if c.sees("{") { c.block()? } else if !c.eat(";") { c.expression_statement()? }
+    } else {
+        match c.token().text {
+            "let" | "const" | "var" => { c.at += 1; c.declarations()?; c.end_statement()? }
+            "function" => { c.at = c.past(c.past(c.at + 2)) }
+            "if" => c.if_statement()?
+            "for" => c.for_statement()?
+            "while" => c.while_statement()?
+            "do" => c.do_statement()?
+            "switch" => c.switch_statement()?
+            "try" => c.try_statement()?
+            "return" => {
+                c.at += 1
+                if c.sees(";") || c.sees("}") || c.token().kind is .End || c.on_new_line(c.at) {
+                    c.constant(.Undefined)
+                } else { c.expression()? }
+                c.leave_guards(c.units[c.units.len() - 1].first_guard)?
+                c.emit(.Return)
+                c.end_statement()?
+            }
+            "throw" => { c.at += 1; c.expression()?; c.emit(.Throw); c.end_statement()? }
+            "break" | "continue" => c.jump_statement()?
+            "async" if c.is_at(c.at + 1, "function") => { c.at += 1; c.statement()? }
+            "class" | "import" | "export" | "with" | "yield" | "debugger" => {
+                fail c.problem("`${c.token().text}` isn't supported here")
+            }
+            _ if c.is_at(c.at + 1, ":") => {
+                c.label = c.word()?
+                c.at += 1
+                c.statement()?
+            }
+            _ => c.expression_statement()?
+        }
+    }
+    c.nesting -= 1
+}
+
+/// The value of a script that ends without `return` is that of its last expression.
+priv fn Compiler.expression_statement(mut c: Compiler) fails { Fault } {
+    c.expression()?
+    c.end_statement()?
+    c.emit(if c.token().kind is .End && c.nesting == 1 && !c.library { .Return } else { .Pop })
+}
+
+/// `a = 1, {b} = c` after `let`, `const` or `var`.
+priv fn Compiler.declarations(mut c: Compiler) fails { Fault } {
+    loop {
+        let pattern = c.at
+        let simple = !c.sees("{") && !c.sees("[")
+        c.at = c.past(c.at)
+        if c.eat("=") {
+            c.assignment()?
+        } else if simple && !c.is_at(pattern - 1, "const") {
+            c.constant(.Undefined)
+        } else {
+            fail c.problem("expected `=` and a value, but found ${c.found()}")
+        }
+        c.bind_at(pattern, true)?
+        if !c.eat(",") { return }
+    }
+}
+
+/// Gives the value on the stack to the pattern at another place, and comes back.
+pub fn Compiler.bind_at(mut c: Compiler, pattern: u64, declares: bool) fails { Fault } {
+    let after = c.at
+    c.at = pattern
+    c.bind(declares)?
+    c.at = after
+}
+
+/// Gives a variable its first value.
+priv fn Compiler.assign_new(mut c: Compiler, name: str) fails { Fault } {
+    let .Some(.Slot { slot, .. }) = c.resolve(name) else { fail c.problem("`$name` isn't declared") }
+    c.emit(.Store(slot))
+}
+
+/// Takes the value on the stack apart into the pattern here. A pattern either declares variables or
+/// assigns to things that exist.
+pub fn Compiler.bind(mut c: Compiler, declares: bool) fails { Fault } {
+    c.enter()?
+    if c.sees("{") {
+        c.bind_object(declares)?
+    } else if c.sees("[") {
+        c.bind_list(declares)?
+    } else if declares {
+        c.assign_new(c.word()?)?
+    } else {
+        let value = c.new_slot()
+        c.emit(.Store(value))
+        let target = c.unary()?
+        c.emit(.Load(value))
+        c.assign_to(target)?
+        c.emit(.Pop)
+    }
+    c.nesting -= 1
+}
+
+priv fn Compiler.bind_object(mut c: Compiler, declares: bool) fails { Fault } {
+    let end = c.token().partner
+    c.at += 1
+    let keys: Vec<Str> = []
+    while c.at < end {
+        c.emit(.Dup)
+        if c.eat("...") {
+            for key in keys { c.constant(.Text(key)) }
+            c.emit(.Omit { count: keys.len().to_u32() })
+            c.bind(declares)?
+        } else {
+            let start = c.at
+            if c.eat("[") {
+                c.expression()?
+                c.expect("]")?
+                c.emit(.Index)
+            } else {
+                let key = c.heap.name(c.token().text.clone())?
+                keys.push(key)
+                c.at += 1
+                c.emit(.Field(key.id))
+            }
+            if !c.eat(":") { c.at = start }
+            c.bind_with_default(declares)?
+        }
+        if c.at < end { c.expect(",")? }
+    }
+    c.at = end + 1
+    c.emit(.Pop)
+}
+
+priv fn Compiler.bind_list(mut c: Compiler, declares: bool) fails { Fault } {
+    let end = c.token().partner
+    c.at += 1
+    c.emit(.ToList)
+    let i: u32 = 0
+    while c.at < end {
+        if c.eat(",") { i += 1; continue }
+        c.emit(.Dup)
+        if c.eat("...") {
+            c.emit(.Rest(i))
+            c.bind(declares)?
+        } else {
+            c.constant(.Num(i.to_f64()))
+            c.emit(.Index)
+            c.bind_with_default(declares)?
+        }
+        if c.at < end && !c.sees(",") { fail c.problem("expected `,` or `]`, but found ${c.found()}") }
+    }
+    c.at = end + 1
+    c.emit(.Pop)
+}
+
+/// A pattern that may have ` = default` after it.
+priv fn Compiler.bind_with_default(mut c: Compiler, declares: bool) fails { Fault } {
+    let pattern = c.at
+    c.at = c.past(c.at)
+    // An assignment's target may be longer than one token, such as `a[i]`.
+    while !declares && !(c.sees("=") || c.sees(",") || c.sees("}") || c.sees("]")) { c.at = c.past(c.at) }
+    if c.eat("=") {
+        let given = c.jump(.JumpIfGiven(0))
+        c.assignment()?
+        c.land(given)
+    }
+    c.bind_at(pattern, declares)?
+}
+
+priv fn Compiler.condition(mut c: Compiler) fails { Fault } {
+    c.expect("(")?
+    c.expression()?
+    c.expect(")")?
+}
+
+priv fn Compiler.if_statement(mut c: Compiler) fails { Fault } {
+    let ends: Vec<u64> = []
+    // `else if` is a loop here, so a long chain isn't deep.
+    loop {
+        c.expect("if")?
+        c.condition()?
+        let skip = c.jump(.JumpFalse(0))
+        c.statement()?
+        if !c.eat("else") { c.land(skip); break }
+        ends.push(c.jump(.Jump(0)))
+        c.land(skip)
+        if !c.sees("if") { c.statement()?; break }
+    }
+    for end in ends { c.land(end) }
+}
+
+priv fn Compiler.open_loop(mut c: Compiler, is_switch: bool) {
+    c.loops.push(Loop { label: std.mem.take(mut c.label), is_switch, guards: c.guards.len() })
+}
+
+/// Compiles a loop's body, and what makes its next turn start afresh.
+priv fn Compiler.loop_body(mut c: Compiler, first_slot: u32) fails { Fault } {
+    c.statement()?
+    let top = c.loops.len() - 1
+    for jump in std.mem.take(mut c.loops[top].continues) { c.land(jump) }
+    let unit = c.units.len() - 1
+    if c.units[unit].shared.any({ slot => slot >= first_slot }) {
+        c.emit(.Clear { slot: first_slot, count: c.units[unit].slots - first_slot })
+    }
+}
+
+priv fn Compiler.close_loop(mut c: Compiler) {
+    if c.loops.try_pop() is .Some(done) { for jump in done.breaks { c.land(jump) } }
+}
+
+priv fn Compiler.next_slot(c: Compiler) -> u32 { c.units[c.units.len() - 1].slots }
+
+priv fn Compiler.while_statement(mut c: Compiler) fails { Fault } {
+    c.at += 1
+    c.open_loop(false)
+    let top = c.mark()
+    c.condition()?
+    let done = c.jump(.JumpFalse(0))
+    c.loop_body(c.next_slot())?
+    c.emit(.Jump(top))
+    c.land(done)
+    c.close_loop()
+}
+
+priv fn Compiler.do_statement(mut c: Compiler) fails { Fault } {
+    c.at += 1
+    c.open_loop(false)
+    let top = c.mark()
+    c.loop_body(c.next_slot())?
+    c.expect("while")?
+    c.condition()?
+    let done = c.jump(.JumpFalse(0))
+    c.emit(.Jump(top))
+    c.land(done)
+    c.close_loop()
+    let _ = c.eat(";")
+}
+
+priv fn Compiler.for_statement(mut c: Compiler) fails { Fault } {
+    c.at += 1
+    let _ = c.eat("await")
+    let end = c.token().partner
+    c.expect("(")?
+    let first = c.locals.len()
+    let declares = match c.token().text { "let" | "const" | "var" => c.token().kind is .Word, _ => false }
+    let pattern = if declares { c.at + 1 } else { c.at }
+    let after = c.past(pattern)
+    if c.is_at(after, "of") || c.is_at(after, "in") {
+        c.for_each(pattern, after, declares, end)?
+    } else {
+        c.for_counter(declares, end)?
+    }
+    c.locals.truncate(first)
+}
+
+/// `for (const x of list)` and `for (const key in object)`.
+priv fn Compiler.for_each(mut c: Compiler, pattern: u64, after: u64, declares: bool, end: u64) fails { Fault } {
+    c.at = after + 1
+    c.expression()?
+    if c.at != end { fail c.problem("expected `)`, but found ${c.found()}") }
+    c.emit(if c.is_at(after, "of") { .ToList } else { .ToKeys })
+    let list = c.new_slot()
+    c.emit(.Store(list))
+    c.constant(.Num(0.0))
+    c.emit(.Store(c.new_slot()))
+    let first_slot = c.next_slot()
+    if declares {
+        c.at = pattern
+        c.declare_pattern(c.is_at(pattern - 1, "const"), c.locals.len())?
+    }
+    c.at = end + 1
+    c.open_loop(false)
+    let top = c.mark()
+    let done = c.jump(.Next { slot: list, done: 0 })
+    c.bind_at(pattern, declares)?
+    c.loop_body(first_slot)?
+    c.emit(.Jump(top))
+    c.land(done)
+    c.close_loop()
+}
+
+/// `for (let i = 0; i < n; i++)`.
+priv fn Compiler.for_counter(mut c: Compiler, declares: bool, end: u64) fails { Fault } {
+    let first_slot = c.next_slot()
+    if declares {
+        let _ = c.declare_block(end)?
+        c.at += 1
+        c.declarations()?
+    } else if !c.sees(";") {
+        c.expression()?
+        c.emit(.Pop)
+    }
+    c.expect(";")?
+    let body_slot = c.next_slot()
+    c.open_loop(false)
+    let top = c.mark()
+    let done: Option<u64> = .None
+    if !c.sees(";") {
+        c.expression()?
+        done = .Some(c.jump(.JumpFalse(0)))
+    }
+    c.expect(";")?
+    let update = c.at
+    c.at = end + 1
+    c.loop_body(body_slot)?
+    let after = c.at
+    let shared = c.units[c.units.len() - 1].shared.clone()
+    for slot in first_slot..body_slot { if shared.contains(slot) { c.emit(.Renew(slot)) } }
+    c.at = update
+    if c.at != end {
+        c.expression()?
+        c.emit(.Pop)
+    }
+    if c.at != end { fail c.problem("expected `)`, but found ${c.found()}") }
+    c.emit(.Jump(top))
+    c.at = after
+    if done is .Some(jump) { c.land(jump) }
+    c.close_loop()
+}
+
+/// Tests every case in turn, then runs the bodies from the one that matched.
+priv fn Compiler.switch_statement(mut c: Compiler) fails { Fault } {
+    c.at += 1
+    c.condition()?
+    let value = c.new_slot()
+    c.emit(.Store(value))
+    let end = c.token().partner
+    c.expect("{")?
+    c.open_loop(true)
+    let first = c.locals.len()
+    let functions = c.declare_block(end)?
+    if functions.len() > 0 { fail c.problem("declare functions outside `switch`") }
+    let start = c.at
+    let bodies: Vec<u64> = []
+    let otherwise: Option<u64> = .None
+    while c.at < end {
+        if c.sees("case") && !c.is_at(c.at - 1, ".") {
+            c.at += 1
+            c.emit(.Load(value))
+            c.expression()?
+            c.expect(":")?
+            c.emit(.Binary(.NotSame))
+            bodies.push(c.jump(.JumpFalse(0)))
+        } else {
+            if c.sees("default") && c.is_at(c.at + 1, ":") { otherwise = .Some(bodies.len()) ; bodies.push(0) }
+            c.at = c.past(c.at)
+        }
+    }
+    let miss = c.jump(.Jump(0))
+    c.at = start
+    let i: u64 = 0
+    while c.at < end {
+        if c.sees("case") || (c.sees("default") && c.is_at(c.at + 1, ":")) {
+            if otherwise is .Some(d) && d == i { c.land(miss) } else { c.land(bodies[i]) }
+            i += 1
+            while !c.sees(":") { c.at = c.past(c.at) }
+            c.at += 1
+        } else { c.statement()? }
+    }
+    if otherwise is .None { c.land(miss) }
+    c.at = end + 1
+    c.locals.truncate(first)
+    c.close_loop()
+}
+
+priv fn Compiler.jump_statement(mut c: Compiler) fails { Fault } {
+    let word = c.word()?
+    let label = if c.token().kind is .Word && !c.on_new_line(c.at) { c.word()? } else { "" }
+    let i = c.loops.len()
+    let floor = c.units[c.units.len() - 1].first_loop
+    loop {
+        if i == floor { fail c.problem("there is nothing here to `$word`") }
+        i -= 1
+        let fits = if label.is_empty() { word == "break" || !c.loops[i].is_switch } else { c.loops[i].label == label }
+        if fits { break }
+    }
+    c.leave_guards(c.loops[i].guards)?
+    let jump = c.jump(.Jump(0))
+    if word == "break" { c.loops[i].breaks.push(jump) } else { c.loops[i].continues.push(jump) }
+    c.end_statement()?
+}
+
+/// Runs the `finally` blocks on the way out of every `try` inside the first `keep`.
+priv fn Compiler.leave_guards(mut c: Compiler, keep: u64) fails { Fault } {
+    let all = c.guards.clone()
+    while c.guards.len() > keep {
+        let finally = c.guards.pop() ?? 0
+        c.emit(.EndTry)
+        c.finally_block(finally)?
+    }
+    c.guards = move all
+}
+
+/// Compiles a `finally` block in place. Every way out of a `try` has its own copy.
+priv fn Compiler.finally_block(mut c: Compiler, at: u64) fails { Fault } {
+    if at == 0 { return }
+    let after = c.at
+    c.at = at
+    c.enter()?
+    c.block()?
+    c.nesting -= 1
+    c.at = after
+}
+
+priv fn Compiler.try_statement(mut c: Compiler) fails { Fault } {
+    c.at += 1
+    let after_body = c.past(c.at)
+    let has_catch = c.is_at(after_body, "catch")
+    let at = after_body
+    if has_catch {
+        at += 1
+        if c.is_at(at, "(") { at = c.past(at) }
+        at = c.past(at)
+    }
+    let finally: u64 = if c.is_at(at, "finally") { at + 1 } else { 0 }
+    if !has_catch && finally == 0 { fail c.problem("`try` needs a `catch`") }
+
+    let caught = c.jump(.Try(0))
+    c.guards.push(finally)
+    c.block()?
+    let _ = c.guards.pop() ?? 0
+    c.emit(.EndTry)
+    let fine = c.jump(.Jump(0))
+    c.land(caught)
+    if has_catch {
+        let failed: Option<u64> = .None
+        if finally > 0 { failed = .Some(c.jump(.Try(0))); c.guards.push(finally) }
+        c.catch_block()?
+        if failed is .Some(jump) {
+            let _ = c.guards.pop() ?? 0
+            c.emit(.EndTry)
+            let caught_fine = c.jump(.Jump(0))
+            c.land(jump)
+            c.finally_block(finally)?
+            c.emit(.Throw)
+            c.land(caught_fine)
+        }
+    } else {
+        c.finally_block(finally)?
+        c.emit(.Throw)
+    }
+    c.land(fine)
+    c.finally_block(finally)?
+    if finally > 0 { c.at = c.past(finally) }
+}
+
+/// `catch (e) { .. }`, with what was thrown on the stack.
+priv fn Compiler.catch_block(mut c: Compiler) fails { Fault } {
+    c.expect("catch")?
+    let first = c.locals.len()
+    if c.eat("(") {
+        let pattern = c.at
+        c.declare_pattern(false, first)?
+        c.expect(")")?
+        c.bind_at(pattern, true)?
+    } else { c.emit(.Pop) }
+    c.block()?
+    c.locals.truncate(first)
+}
+
+// Functions
+
+/// Compiles a function from its parameters on, and makes a closure of it.
+pub fn Compiler.function(mut c: Compiler, arrow: bool) fails { Fault } {
+    let over = c.jump(.Jump(0))
+    let entry = c.here()
+    let bare = c.token().kind is .Word
+    let end = if bare { c.at + 1 } else { c.token().partner }
+    let count = if bare { 1u32 } else { c.count_params(end) }
+    c.open_unit(1 + count)
+    if !arrow { c.locals.push(Local { name: "this", slot: 0, constant: true }) }
+    if !bare { c.expect("(")? }
+    let rest = c.parameters(end, count)?
+    c.at = if bare { end } else { end + 1 }
+    if arrow { c.expect("=>")? }
+    if !arrow || c.sees("{") {
+        c.block()?
+    } else {
+        c.assignment()?
+        c.emit(.Return)
+    }
+    let function = c.finish_unit(entry, count, rest)?
+    c.land(over)
+    c.emit(.Closure(function))
+}
+
+priv fn Compiler.count_params(c: Compiler, end: u64) -> u32 {
+    let at = c.at + 1
+    let count: u32 = 0
+    while at < end {
+        if count == 0 || (c.is_at(at, ",") && at + 1 < end) { count += 1 }
+        at = c.past(at)
+    }
+    count
+}
+
+/// Names the parameters, which are in the first slots. Returns whether the last one takes the rest.
+priv fn Compiler.parameters(mut c: Compiler, end: u64, count: u32) -> bool fails { Fault } {
+    let first = c.locals.len()
+    let rest = false
+    for slot in 1..=count {
+        rest = c.eat("...")
+        let pattern = c.at
+        let simple = c.token().kind is .Word
+        if simple {
+            c.locals.push(Local { name: c.word()?, slot, constant: false })
+        } else {
+            c.declare_pattern(false, first)?
+        }
+        let given = c.sees("=")
+        if given || !simple { c.emit(.Load(slot)) }
+        if given {
+            c.at += 1
+            let jump = c.jump(.JumpIfGiven(0))
+            c.assignment()?
+            c.land(jump)
+        }
+        if !simple { c.bind_at(pattern, true)? } else if given { c.emit(.Store(slot)) }
+        if c.at < end { c.expect(",")? }
+    }
+    rest
+}

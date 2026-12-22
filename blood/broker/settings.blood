@@ -1,0 +1,310 @@
+/// The settings file: one setting a line, as a name, a space and a value. Lines from `route` on
+/// belong to that route. Problems name the line and never quote it, because a key pasted in the
+/// wrong place would end up in a log.
+///
+///     socket /run/harness/broker.sock
+///     tcp 127.0.0.1:8787                  also listens here; needs a token_file
+///     token_file /etc/harness/token
+///     allow_uid 1001                      another user who may call; may be repeated
+///     ca_file /etc/harness/ca.pem         trusted instead of the system's certificates
+///     timeout 600                         seconds a call may go without a byte moving
+///
+///     route anthropic                     serves /anthropic/...
+///     upstream https://api.anthropic.com
+///     key_header x-api-key                or `Authorization: Bearer`, to put a word before the key
+///     key_file /etc/harness/anthropic.key
+///     header x-team: blue                 added to every request; may be repeated
+///
+/// Notes like these can't be on a setting's own line: only a line that starts with `#` is one.
+namespace harness.broker
+
+const DEFAULT_TIMEOUT_S: u64 = 600
+const MIN_TOKEN: u64 = 32
+
+@derive(Eq, Show)
+pub struct Problem {
+    pub line: u64
+    pub what: str
+}
+
+/// Where a route's requests go.
+@derive(Eq, Show)
+pub struct Upstream {
+    /// TLS. Only a provider on this machine may go without.
+    pub secure: bool
+    /// A name, or an address without brackets.
+    pub host: str
+    pub port: u16
+    /// What the `Host` header says.
+    pub authority: str
+    /// Goes before the caller's path. Empty, or starts with `/` and doesn't end with one.
+    pub path: str
+}
+
+pub linear struct Route {
+    pub name: str
+    pub upstream: Upstream
+    pub key_header: str
+    /// The whole header line that carries the key.
+    pub credential: Secret
+    /// Header lines added to every request, and their names.
+    pub extra: str
+    pub extra_names: Vec<str>
+}
+
+pub linear struct Settings {
+    pub socket: Option<str>
+    pub tcp: Option<std.sys.SocketAddr>
+    /// What callers over TCP must send.
+    pub token: Option<Secret>
+    pub allowed_uids: Vec<u32>
+    /// Trusted instead of the system's certificates.
+    pub ca_file: Option<str>
+    /// How long a call may go without a byte moving.
+    pub timeout_s: u64
+    pub routes: Vec<Route>
+}
+
+struct Setting {
+    line: u64
+    name: str
+    value: str
+}
+
+/// Reads the settings and every key they name. Each thing wrong is added to `problems`, and the
+/// answer may be used only if there were none.
+pub fn Settings.read(text: str, mut problems: Vec<Problem>) -> Settings needs { std.os.Libc } {
+    let settings = Settings {
+        socket: .None, tcp: .None, token: .None, ca_file: .None,
+        // Our own user may always call.
+        allowed_uids: if std.os.current_euid() is .Some(us) { [us] } else { [] },
+        timeout_s: DEFAULT_TIMEOUT_S, routes: Vec.new_linear<Route>(),
+    }
+    let lines = setting_lines(text)
+    let at = next_route(lines, 0)
+    if (try settings.read_general(lines[..at])) is .Err(problem) { problems.push(problem) }
+    if at == lines.len() { problems.push(Problem { line: 0, what: "there is no route" }) }
+    while at < lines.len() {
+        let end = next_route(lines, at + 1)
+        match move (try read_route(lines[at..end])) {
+            .Ok(route) => {
+                if settings.route_named(route.name).is_some() {
+                    problems.push(Problem { line: lines[at].line, what: "another route has this name" })
+                }
+                settings.routes.push_linear(move route)
+            }
+            .Err(problem) => problems.push(problem)
+        }
+        at = end
+    }
+    settings
+}
+
+priv fn setting_lines(text: str) -> Vec<Setting> {
+    let lines: Vec<Setting> = []
+    let line: u64 = 0
+    for raw in text.lines() {
+        line += 1
+        let written = raw.trim()
+        if written.is_empty() || written.starts_with("#") { continue }
+        let gap = written.find(" ") ?? written.len()
+        lines.push(Setting { line, name: written[..gap].clone(), value: written[gap..].trim() })
+    }
+    lines
+}
+
+priv fn next_route(lines: [Setting], from: u64) -> u64 {
+    for i in from..lines.len() {
+        if lines[i].name == "route" { return i }
+    }
+    lines.len()
+}
+
+priv fn Settings.read_general(mut s: Settings, lines: [Setting]) needs { std.os.Libc } fails { Problem } {
+    check_names(lines, ["socket", "tcp", "token_file", "allow_uid", "ca_file", "timeout"], "allow_uid")?
+    for setting in lines {
+        let value = setting.value
+        match setting.name {
+            "socket" => {
+                if !value.starts_with("/") || value.len() > std.os.UNIX_PATH_MAX { fail setting.wrong("the socket needs a full path of at most 107 letters") }
+                s.socket = .Some(value.clone())
+            }
+            "tcp" => {
+                let address = std.sys.SocketAddr.parse(value) catch { _ => fail setting.wrong("this isn't an address and port, such as 127.0.0.1:8787") }
+                if !is_loopback(address.ip()) { fail setting.wrong("this must be an address of this machine alone, such as 127.0.0.1:8787") }
+                s.tcp = .Some(address)
+            }
+            "token_file" => {
+                let token = Secret.load(value) catch { Unusable { why } => fail setting.wrong("token_file: $why") }
+                let long_enough = token.len() >= MIN_TOKEN
+                if std.mem.replace(mut s.token, .Some(move token)) is .Some(old) { old.wipe() }
+                if !long_enough { fail setting.wrong("the token must be at least 32 characters") }
+            }
+            "allow_uid" => {
+                let uid = number(value) ?? std.u64.MAX
+                if uid >= std.u32.MAX { fail setting.wrong("this isn't a user's number") }
+                if !s.allowed_uids.contains(uid.to_u32()) { s.allowed_uids.push(uid.to_u32()) }
+            }
+            "ca_file" => {
+                let _ = read_trusted(value) catch { Unusable { why } => fail setting.wrong("ca_file: $why") }
+                s.ca_file = .Some(value.clone())
+            }
+            _ => {
+                let seconds = number(value) ?? 0
+                if seconds == 0 || seconds > 86_400 { fail setting.wrong("the timeout must be between 1 and 86400 seconds") }
+                s.timeout_s = seconds
+            }
+        }
+    }
+    let last = if lines.is_empty() { 0 } else { lines[lines.len() - 1].line }
+    if s.socket.is_none() && s.tcp.is_none() { fail Problem { line: last, what: "there is nothing to listen on: add a socket or tcp line" } }
+    if s.tcp.is_some() && s.token.is_none() { fail Problem { line: last, what: "tcp needs a token_file, because any program on this machine can connect to it" } }
+}
+
+priv fn Setting.wrong(s: Setting, what: str) -> Problem { Problem { line: s.line, what: what.clone() } }
+
+/// Refuses a name that isn't in `known`, one with no value, and one given twice. Only `repeats` may
+/// be given twice.
+priv fn check_names(lines: [Setting], known: Vec<str>, repeats: str) fails { Problem } {
+    for i in 0..lines.len() {
+        if !known.contains(lines[i].name) { fail lines[i].wrong("this isn't a setting that belongs here") }
+        if lines[i].value.is_empty() { fail lines[i].wrong("this setting needs a value") }
+        for earlier in lines[..i] {
+            if earlier.name == lines[i].name && earlier.name != repeats { fail lines[i].wrong("this is already set above") }
+        }
+    }
+}
+
+/// Reads one route. The first line is its `route` line.
+priv fn read_route(lines: [Setting]) -> Route needs { std.os.Libc } fails { Problem } {
+    check_names(lines, ["route", "upstream", "key_header", "key_file", "header"], "header")?
+    let name = lines[0]
+    if !is_plain_name(name.value) { fail name.wrong("a route's name may use only letters, digits, - and _") }
+
+    let base = find_setting(lines, "upstream")?
+    let .Some(upstream) = Upstream.parse(base.value) else {
+        fail base.wrong("the upstream must be https://host/path, or http:// for this machine only, with no login, query or fragment")
+    }
+
+    // `key_header Authorization: Bearer` sends `Authorization: Bearer KEY`.
+    let header = find_setting(lines, "key_header")?
+    let (key_header, scheme) = split_header(header.value)
+    if !may_set(key_header) { fail header.wrong("this isn't a header that can carry a key") }
+
+    let extra = ""
+    let extra_names: Vec<str> = []
+    for setting in lines {
+        if setting.name != "header" { continue }
+        let (field, value) = split_header(setting.value)
+        if !may_set(field) || same_word(field, key_header) { fail setting.wrong("this header can't be set here") }
+        extra.push("$field: $value\r\n")
+        extra_names.push(field)
+    }
+
+    let file = find_setting(lines, "key_file")?
+    let key = Secret.load(file.value) catch { Unusable { why } => fail file.wrong("key_file: $why") }
+    let prefix = if scheme.is_empty() { "$key_header: " } else { "$key_header: $scheme " }
+    let credential = Secret.new(prefix, key.bytes, "\r\n")
+    key.wipe()
+    Route { name: name.value.clone(), upstream, key_header, credential, extra, extra_names }
+}
+
+priv fn find_setting(lines: [Setting], name: str) -> view Setting fails { Problem } {
+    for i in 0..lines.len() {
+        if lines[i].name == name { return lines[i] }
+    }
+    fail lines[0].wrong("this route needs a line for $name")
+}
+
+/// Splits `Name: value`. The value may be left out.
+priv fn split_header(text: str) -> (str, str) {
+    let colon = text.find(":") ?? text.len()
+    let value = if colon == text.len() { "" } else { text[colon + 1..].trim() }
+    (text[..colon].trim(), value)
+}
+
+priv fn may_set(name: str) -> bool {
+    if name.is_empty() || same_word(name, "host") || is_one_of(name, HOP_BY_HOP) { return false }
+    for c in std.bytes.of_str(name) {
+        if !is_token(c) { return false }
+    }
+    true
+}
+
+priv fn is_plain_name(name: str) -> bool {
+    for c in std.bytes.of_str(name) {
+        if !is_alphanumeric(c) && c != '-' && c != '_' { return false }
+    }
+    true
+}
+
+pub fn Settings.route_named(s: Settings, name: [u8]) -> Option<u64> {
+    for i in 0..s.routes.len() {
+        if std.bytes.eq(s.routes[i].name, name) { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Settings.wipe(move s: Settings) {
+    let Settings { token, routes, .. } = move s
+    if move token is .Some(secret) { secret.wipe() }
+    Vec.drain_with(move routes) { move route =>
+        let Route { credential, .. } = move route
+        credential.wipe()
+    }
+}
+
+/// Reads a base URL, or answers `.None` if a key can't safely be sent there.
+pub fn Upstream.parse(url: str) -> Option<Upstream> {
+    let secure = url.starts_with("https://")
+    if !secure && !url.starts_with("http://") { return .None }
+    let scheme: u64 = if secure { 8 } else { 7 }
+    let rest: view str = url[scheme..]
+    let slash = rest.find("/") ?? rest.len()
+    let authority = std.text.ascii_lower_str(rest[..slash].clone())
+    let end = rest.len()
+    while end > slash && rest.byte(end - 1) == '/' { end -= 1 }
+    let path = rest[slash..end].clone()
+    if !is_safe_path(path) { return .None }
+
+    let (host, port) = split_port(authority)?
+    let port = if port == 0 { if secure { 443 } else { 80 } } else { port }
+    if !secure && !names_this_machine(authority) { return .None }
+    .Some(Upstream { secure, host: std.bytes.to_str(host) ?? "", port, authority, path })
+}
+
+/// Splits `host`, `host:port` or `[address]:port`. The host comes without brackets, and the port is
+/// 0 when there is none.
+pub fn split_port(authority: [u8]) -> Option<([u8], u16)> from { authority } {
+    let end = authority.len()
+    let bracketed = end > 0 && authority[0] == '['
+    let close = if bracketed { authority.find_byte(0, end, ']') } else { authority.find_byte(0, end, ':') }
+    if bracketed && close == end { return .None }
+    let host = authority[if bracketed { 1 } else { 0 }..close]
+    let after = if bracketed { close + 1 } else { close }
+    if host.is_empty() || host.len() > 253 { return .None }
+    for c in host {
+        if !is_alphanumeric(c) && c != '.' && c != '-' && !(bracketed && c == ':') { return .None }
+    }
+    if bracketed && host.find_byte(0, host.len(), ':') == host.len() { return .None }
+    if after == end { return .Some((host, 0)) }
+    if authority[after] != ':' { return .None }
+    let port = number(authority[after + 1..])?
+    if port == 0 || port > 65_535 { return .None }
+    .Some((host, port.to_u16()))
+}
+
+/// Whether `authority` is `localhost`, 127.0.0.0/8, `::1`, or a 127.x address inside IPv6.
+pub fn names_this_machine(authority: [u8]) -> bool {
+    let .Some((host, _)) = split_port(authority) else { return false }
+    if same_word(host, "localhost") || same_word(host, "localhost.") { return true }
+    let address = std.sys.IpAddr.parse_bytes(host) catch { _ => return false }
+    is_loopback(address)
+}
+
+pub fn is_loopback(address: std.sys.IpAddr) -> bool {
+    match address {
+        .V4(v4) => (v4.addr >> 24) == 127
+        .V6(v6) => v6 == std.sys.Ipv6Addr.LOCALHOST || (v6.hi == 0 && (v6.lo >> 24) == 0xffff7f)
+    }
+}

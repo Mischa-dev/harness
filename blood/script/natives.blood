@@ -1,0 +1,398 @@
+/// The built-in functions that never call back into the script.
+namespace harness.script
+
+pub fn Machine.math(mut m: Machine, f: MathFunction) -> Val fails { Fault } {
+    let x = m.number_argument(0)?
+    .Num(match f {
+        .Abs => x.abs()
+        .Atan => std.f64.atan(x)
+        .Atan2 => std.f64.atan2(x, m.number_argument(1)?)
+        .Cbrt => std.f64.cbrt(x)
+        .Ceil => std.f64.ceil(x)
+        .Cos => std.f64.cos(x)
+        .Exp => std.f64.exp(x)
+        .Floor => std.f64.floor(x)
+        .Log => std.f64.ln(x)
+        .Log10 => std.f64.log10(x)
+        .Log2 => std.f64.log2(x)
+        .Pow => return arithmetic(.Power, x, m.number_argument(1)?)
+        .Round => { let whole = std.f64.floor(x); if x - whole >= 0.5 { whole + 1.0 } else { whole } }
+        .Sign => if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { x }
+        .Sin => std.f64.sin(x)
+        .Sqrt => std.f64.sqrt(x)
+        .Tan => std.f64.tan(x)
+        .Trunc => std.f64.trunc(x)
+        .Hypot | .Max | .Min => {
+            let total: f64 = match f { .Max => std.f64.NEG_INFINITY, .Min => std.f64.INFINITY, _ => 0.0 }
+            for i in 0..m.argument_count {
+                let n = m.number_argument(i)?
+                if n.is_nan() { return .Num(n) }
+                total = match f {
+                    .Max => if n > total { n } else { total }
+                    .Min => if n < total { n } else { total }
+                    _ => total + n * n
+                }
+            }
+            if f == .Hypot { std.f64.sqrt(total) } else { total }
+        }
+    })
+}
+
+// Text
+
+/// Part of a text, by bytes.
+pub fn Heap.part(mut h: Heap, s: Str, from: u64, to: u64) -> Val fails { Fault } {
+    if from == 0 { return .Text(Str { id: s.id, len: to.to_u32() }) }
+    let piece: str = h.text(s)[from..to].clone()
+    h.store(move piece)?
+}
+
+pub fn Machine.text_method(mut m: Machine, method: TextMethod, this: Val) -> Val fails { Fault } {
+    let given = if method == .Find { m.argument(0) } else { this }
+    let s = m.heap.to_text(given)?
+    let bytes = s.len.to_u64()
+    m.heap.spend(bytes / 32)?
+    match method {
+        .CharAt | .CharCodeAt | .CodePointAt => m.character_method(method, s)?
+        .Includes | .StartsWith | .EndsWith | .IndexOf | .LastIndexOf => m.search_method(method, s)?
+        .Lower => m.heap.store(m.heap.text(s).lower())?
+        .Upper => m.heap.store(m.heap.text(s).upper())?
+        .Trim | .TrimStart | .TrimEnd => {
+            let text = m.heap.text(s)
+            let from = if method == .TrimEnd { 0 } else { bytes - text.trim_start_view().len() }
+            let to = if method == .TrimStart { bytes } else { std.num.max(from, text.trim_end_view().len()) }
+            m.heap.part(s, from, to)?
+        }
+        .Slice | .Substring => {
+            let units = m.heap.units(s)
+            let a = m.place_argument(0, units, 0)?
+            let b = m.place_argument(1, units, units)?
+            if method == .Substring {
+                // This one swaps its ends, and takes negatives as 0.
+                if m.number_argument(0)? < 0.0 { a = 0 }
+                if m.number_argument(1)? < 0.0 { b = 0 }
+                if a > b { let low = b; b = a; a = low }
+            }
+            if a >= b { return m.heap.part(s, 0, 0)? }
+            m.heap.part(s, m.heap.byte_at(s, a), m.heap.byte_at(s, b))?
+        }
+        .Repeat => {
+            let n = m.number_argument(0)?
+            if n < 0.0 || n.is_infinite() { fail range_error("Invalid count value") }
+            if bytes == 0 || n < 1.0 { return m.heap.part(s, 0, 0)? }
+            let total = bytes.saturating_mul(n.to_u64())
+            // Pays before building, so a small script can't ask for a huge text.
+            if total > m.heap.bytes { fail range_error("Invalid string length") }
+            m.heap.charge(total)?
+            m.heap.spend(total / 64)?
+            let repeated = m.heap.text(s).to_owned().repeat(n.to_u64())
+            .Text(m.heap.adopt(move repeated)?)
+        }
+        .LocaleCompare => {
+            let other = m.str_argument(0)?
+            .Num(compare_alphabetically(m.heap.text(s), m.heap.text(other)))
+        }
+        .Split => {
+            let separator = m.text_argument(0)?
+            if m.argument(0) is .Undefined { return m.heap.new_list([this])? }
+            if separator.is_empty() { let characters = m.heap.items_of(this)?; return m.heap.new_list(move characters)? }
+            let out: Vec<Val> = []
+            let from: u64 = 0
+            loop {
+                let found = m.heap.text(s).find_sub_in(from, bytes, separator)
+                let end = if found is .Some(at) { at } else { bytes }
+                out.push(m.heap.part(s, from, end)?)
+                if found is .None { break }
+                from = end + separator.len()
+            }
+            m.heap.new_list(move out)?
+        }
+        .Find => m.find_pattern(this, s)?
+    }
+}
+
+priv fn Machine.character_method(mut m: Machine, method: TextMethod, s: Str) -> Val fails { Fault } {
+    let n = m.number_argument(0)?
+    let unit = n.to_u64()
+    let found: Option<Val> = if n > -1.0 || n.is_nan() { m.heap.character(s, unit)? } else { .None }
+    match method {
+        .CharAt => found ?? .Text(Str { id: s.id, len: 0 })
+        _ => {
+            if found is .None { return if method == .CodePointAt { .Undefined } else { .Num(std.f64.NAN) } }
+            let text = m.heap.text(s)
+            let code = text.decode_char(m.heap.byte_at(s, unit)).c
+            if code < 0x10000 { return .Num(code.to_f64()) }
+            // A pair's halves are read one at a time.
+            let second = m.heap.unit_at(s, m.heap.byte_at(s, unit)) != unit
+            let half: u32 = if second { 0xDC00 + ((code - 0x10000) & 0x3FF) }
+                else if method == .CodePointAt { code }
+                else { 0xD800 + ((code - 0x10000) >> 10) }
+            .Num(half.to_f64())
+        }
+    }
+}
+
+priv fn Machine.search_method(mut m: Machine, method: TextMethod, s: Str) -> Val fails { Fault } {
+    let needle = m.text_argument(0)?
+    if m.heap.kind(m.argument(0)) is .Some(.Pattern) { fail type_error("use `test` or `match` with a regular expression") }
+    let units = m.heap.units(s)
+    let bytes = s.len.to_u64()
+    let start = m.heap.byte_at(s, m.place_argument(1, units, 0)?)
+    let text = m.heap.text(s)
+    match method {
+        .Includes => .Bool(text.find_sub_in(start, bytes, needle) is .Some(_))
+        .StartsWith => .Bool(text.matches_at(start, needle))
+        .EndsWith => {
+            let end = m.heap.byte_at(s, m.place_argument(1, units, units)?)
+            .Bool(m.heap.text(s)[0..end].ends_with(needle))
+        }
+        _ => {
+            let at = if method == .IndexOf { text.find_sub_in(start, bytes, needle) } else { (try text.rfind(needle)).ok() }
+            .Num(if at is .Some(byte) { m.heap.unit_at(s, byte).to_f64() } else { -1.0 })
+        }
+    }
+}
+
+/// Close to how English is sorted: letters by themselves first, and lower case before upper when
+/// nothing else differs.
+priv fn compare_alphabetically(a: str, b: str) -> f64 {
+    let rank: f64 = match a.lower().cmp(b.lower()) { .Less => -1.0, .Greater => 1.0, .Equal => 0.0 }
+    if rank != 0.0 { return rank }
+    match a.cmp(b) { .Less => 1.0, .Greater => -1.0, .Equal => 0.0 }
+}
+
+// Lists
+
+pub fn Machine.list_method(mut m: Machine, method: ListMethod, list: u32) -> Val fails { Fault } {
+    let id = list.to_u64()
+    if m.heap.objects[id].kind != .List { fail type_error("this array method needs an array") }
+    let len = m.heap.objects[id].items.len()
+    match method {
+        .Push => {
+            for i in 0..m.argument_count { m.heap.push(list, m.argument(i))? }
+            .Num(m.heap.objects[id].items.len().to_f64())
+        }
+        .Pop => m.heap.objects[id].items.pop() ?? .Undefined
+        .Shift => {
+            m.heap.spend(len / 8)?
+            if m.heap.objects[id].items.try_remove(0) is .Some(v) { v } else { .Undefined }
+        }
+        .Slice => {
+            let from = m.place_argument(0, len, 0)?
+            let to = m.place_argument(1, len, len)?
+            m.heap.spend(len / 16)?
+            m.heap.new_list(if from < to { m.heap.objects[id].items.slice(from, to) } else { [] })?
+        }
+        .Splice => {
+            let from = m.place_argument(0, len, 0)?
+            let count = match m.argument_count { 0 => 0, 1 => len, _ => m.number_argument(1)?.to_u64() }
+            let removed = m.splice(list, from, std.num.min(count, len - from), 2)?
+            m.heap.new_list(move removed)?
+        }
+        .Join => {
+            let separator: str = if m.argument(0) is .Undefined { "," } else { m.text_argument(0)? }
+            let out: str = ""
+            m.heap.write_list(mut out, list, separator, 0)?
+            .Text(m.heap.adopt(move out)?)
+        }
+        .Reverse => { m.heap.spend(len / 16)?; m.heap.objects[id].items.reverse(); .Object(list) }
+        .Includes | .IndexOf => {
+            m.heap.spend(len / 4)?
+            let wanted = m.argument(0)
+            let nan = if wanted is .Num(n) { n.is_nan() && method == .Includes } else { false }
+            let found: Option<u64> = .None
+            for i in m.place_argument(1, len, 0)?..len {
+                let v = m.heap.objects[id].items[i]
+                if m.heap.strictly_equal(v, wanted)? || (nan && v is .Num(n) && n.is_nan()) {
+                    found = .Some(i)
+                    break
+                }
+            }
+            if method == .Includes { .Bool(found is .Some(_)) } else { .Num(if found is .Some(i) { i.to_f64() } else { -1.0 }) }
+        }
+    }
+}
+
+/// Puts the arguments from `first` on in place of `count` items, and gives what was there.
+priv fn Machine.splice(mut m: Machine, list: u32, from: u64, count: u64, first: u64) -> Vec<Val> fails { Fault } {
+    let id = list.to_u64()
+    let items = std.mem.take(mut m.heap.objects[id].items)
+    let removed = items.slice(from, from + count)
+    let after = items.slice(from + count, items.len())
+    items.truncate(from)
+    for i in first..m.argument_count { items.push(m.argument(i)) }
+    items.append_copy(after)
+    m.heap.objects[id].items = move items
+    m.heap.charge((m.argument_count + count) * 16)?
+    m.heap.spend(after.len() / 16)?
+    removed
+}
+
+// Map and Set
+
+pub fn Machine.table_method(mut m: Machine, method: TableMethod, table: u32) -> Val fails { Fault } {
+    let id = table.to_u64()
+    let key = m.heap.map_key(m.argument(0))?
+    match method {
+        .Get => m.heap.get(table, key) ?? .Undefined
+        .Has => .Bool(m.heap.find(table, key) is .Some(_))
+        .Set => { m.heap.put(table, key, m.argument(1))?; .Object(table) }
+        .Add => { if m.heap.find(table, key) is .None { m.heap.put(table, key, m.argument(0))? }; .Object(table) }
+        .Delete => .Bool(m.heap.remove(table, key)?)
+        .Clear => {
+            m.heap.objects[id].keys.clear()
+            m.heap.objects[id].items.clear()
+            .Undefined
+        }
+    }
+}
+
+// The rest
+
+pub fn Machine.global_function(mut m: Machine, f: GlobalFunction, this: Val) -> Val fails { Fault } {
+    let v = m.argument(0)
+    match f {
+        .Array if m.argument_count == 1 && v is .Num(_) => {
+            let list = m.heap.new_object(.List)?
+            m.heap.resize(list, m.number_argument(0)?)?
+            .Object(list)
+        }
+        .Array | .ArrayOf => m.heap.new_list([m.argument(i) for i in 0..m.argument_count])?
+        .IsArray => .Bool(m.heap.kind(v) is .Some(.List))
+        .Object => if v is .Undefined | .Null { .Object(m.heap.new_object(.Plain)?) } else { v }
+        .Boolean => .Bool(m.heap.truthy(v))
+        .Number => .Num(if m.argument_count == 0 { 0.0 } else { m.number_argument(0)? })
+        .String => if m.argument_count == 0 { m.heap.store("")? } else { .Text(m.str_argument(0)?) }
+        .Map | .Set => m.new_table(f, v)?
+        .Date => m.new_date()?
+        .RegExp => m.new_pattern()?
+        .PromiseAll => { let items = m.heap.items_of(v)?; m.heap.new_list(move items)? }
+        .IsNaN => .Bool(m.number_argument(0)?.is_nan())
+        .IsFinite => .Bool(m.number_argument(0)?.is_finite())
+        .NumberIsNaN => .Bool(if v is .Num(n) { n.is_nan() } else { false })
+        .NumberIsFinite => .Bool(if v is .Num(n) { n.is_finite() } else { false })
+        .IsInteger | .IsSafeInteger => {
+            let .Num(n) = v else { return .Bool(false) }
+            .Bool(n.is_finite() && std.f64.trunc(n) == n && (f == .IsInteger || n.abs() < 9_007_199_254_740_992.0))
+        }
+        .ParseFloat => {
+            let text = m.text_argument(0)?
+            let digits = text.trim_view()
+            let end = decimal_end(digits)
+            .Num(if end == 0 { std.f64.NAN } else { parse_decimal(digits[0..end]) })
+        }
+        .ParseInt => .Num(m.parse_int()?)
+        .JsonParse => { let s = m.str_argument(0)?; m.heap.parse_json(s)? }
+        .JsonStringify => m.stringify(v)?
+        .Itself => v
+        .Keys => { let keys = m.heap.list_keys(v)?; m.heap.new_list(move keys)? }
+        .HasOwn => {
+            // `Object.hasOwn(object, key)` or `object.hasOwnProperty(key)`.
+            let (object, key) = if this is .Undefined { (v, m.argument(1)) } else { (this, v) }
+            m.heap.operate(.In, key, object)?
+        }
+        .Log => { m.log()?; .Undefined }
+        .Value => this
+        .FromCharCode => {
+            let out: str = ""
+            for i in 0..m.argument_count { out.push_scalar(std.num.min(m.number_argument(i)?.to_u32(), 0x10FFFF)) }
+            m.heap.store(move out)?
+        }
+        .ToText | .ToFixed | .ToPrecision => m.format(f, this)?
+    }
+}
+
+priv fn Machine.new_table(mut m: Machine, f: GlobalFunction, from: Val) -> Val fails { Fault } {
+    let id = m.heap.new_object(if f == .Map { .Map } else { .Set })?
+    if from is .Undefined | .Null { return .Object(id) }
+    for item in m.heap.items_of(from)? {
+        let key = if f == .Map { m.heap.index(item, .Num(0.0))? } else { item }
+        let value = if f == .Map { m.heap.index(item, .Num(1.0))? } else { item }
+        let name = m.heap.map_key(key)?
+        m.heap.put(id, name, value)?
+    }
+    .Object(id)
+}
+
+priv fn Machine.parse_int(mut m: Machine) -> f64 fails { Fault } {
+    let text = m.text_argument(0)?
+    let digits = text.trim_view()
+    let at: u64 = if digits.starts_with("-") || digits.starts_with("+") { 1 } else { 0 }
+    let sign = if digits.starts_with("-") { -1.0 } else { 1.0 }
+    let radix = m.number_argument(1)?.to_u64()
+    if (radix == 0 || radix == 16) && (digits.matches_at(at, "0x") || digits.matches_at(at, "0X")) { at += 2; radix = 16 }
+    if radix == 0 { radix = 10 }
+    if radix < 2 || radix > 36 { return std.f64.NAN }
+    let from = at
+    let n = whole_prefix(digits, mut at, radix)
+    // Long decimals are read whole, because adding digit by digit rounds each time.
+    if radix == 10 && at - from > 15 { return parse_decimal(digits[from..at]) * sign }
+    n * sign
+}
+
+priv fn Machine.stringify(mut m: Machine, v: Val) -> Val fails { Fault } {
+    if !(m.argument(1) is .Undefined | .Null) { fail type_error("JSON.stringify's second argument isn't supported: pick the fields first") }
+    let indent: str = match m.argument(2) {
+        .Num(n) => " ".repeat(std.num.min(n.to_u64(), 10))
+        .Text(s) => m.heap.text(s)[0..m.heap.byte_at(s, 10)].clone()
+        _ => ""
+    }
+    let out: str = ""
+    if !m.heap.write_json(mut out, v, indent, 0)? { return .Undefined }
+    .Text(m.heap.adopt(move out)?)
+}
+
+/// `console.log`: text as it is, and everything else as JSON.
+priv fn Machine.log(mut m: Machine) fails { Fault } {
+    let line: str = ""
+    for i in 0..m.argument_count {
+        if i > 0 { line.push(" ") }
+        let v = m.argument(i)
+        let plain = v is .Text(_) || m.heap.kind(v) is .Some(.Error | .Pattern)
+        if plain || !m.heap.write_json(mut line, v, "", 0)? { m.heap.write_text(mut line, v, 0)? }
+    }
+    m.heap.charge(ROW)?
+    m.logs.push(move line)
+}
+
+/// `toString`, `toFixed` and `toPrecision`.
+priv fn Machine.format(mut m: Machine, f: GlobalFunction, this: Val) -> Val fails { Fault } {
+    let given = m.argument(0)
+    let .Num(n) = this else { return .Text(m.heap.to_text(this)?) }
+    let digits = m.number_argument(0)?.to_u64()
+    if (given is .Undefined && f != .ToFixed) || !n.is_finite() || (f == .ToText && digits == 10) || (f == .ToFixed && n.abs() >= 1e21) {
+        return .Text(m.heap.to_text(this)?)
+    }
+    let out: str = match f {
+        .ToFixed => {
+            if digits > 18 { fail range_error("toFixed() digits argument must be between 0 and 18") }
+            std.text.fmt_f64_fixed(n + 0.0, digits)
+        }
+        .ToPrecision => {
+            if digits < 1 || digits > 18 { fail range_error("toPrecision() argument must be between 1 and 18") }
+            let short = std.text.fmt_f64_sci(n + 0.0, digits - 1)
+            let e = short.find_sub_in(0, short.len(), "e") ?? 0
+            let exponent = std.num.parse_i64(short[e + 1..]) ?? 0
+            if exponent >= digits.to_i64() { "${short[0..e]}e+$exponent" }
+                else if exponent < -6 { short }
+                else { std.text.fmt_f64_fixed(n + 0.0, (digits.to_i64() - 1 - exponent).to_u64()) }
+        }
+        _ => in_radix(n, digits)?
+    }
+    m.heap.store(move out)?
+}
+
+priv fn in_radix(n: f64, radix: u64) -> str fails { Fault } {
+    if radix < 2 || radix > 36 { fail range_error("toString() radix must be between 2 and 36") }
+    let left = n.abs()
+    if std.f64.trunc(n) != n || left >= 9_007_199_254_740_992.0 { fail range_error("toString() in another radix needs a whole number") }
+    let reversed: Vec<u8> = []
+    let whole = left.to_u64()
+    while whole > 0 || reversed.is_empty() {
+        reversed.push("0123456789abcdefghijklmnopqrstuvwxyz".byte(whole % radix))
+        whole = whole / radix
+    }
+    if n < 0.0 { reversed.push('-') }
+    reversed.reverse()
+    std.text.from_utf8_lossy(reversed)
+}

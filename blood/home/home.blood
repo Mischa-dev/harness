@@ -1,0 +1,209 @@
+/// Reads the folder a host runs from.
+///
+/// ```text
+/// settings              where the broker is, and the models
+/// agents/ada/agent.md   who Ada is and what she looks after, in plain words
+/// agents/ada/settings   what differs from the defaults
+/// agents/ada/skills/    how to do particular things: NAME/SKILL.md
+/// agents/ada/files/     where her tools may read and write
+/// agents/ada/1.log      everything that ever happened to her
+/// ```
+namespace harness.home
+
+/// What every agent here shares.
+pub struct Home {
+    pub root: str
+    /// The path of its socket, or its port on this machine.
+    pub broker: str
+    pub models: Vec<Model>
+    /// How many agents may be awake at once.
+    pub at_once: u64
+}
+
+pub struct Model {
+    /// What the settings call it.
+    pub name: str
+    pub profile: harness.wire.Profile
+    /// Tokens after which a conversation ends with a handoff.
+    pub context: u64
+}
+
+/// One agent, as its folder describes it.
+pub struct Agent {
+    pub name: str
+    pub system: str
+    /// The model it thinks with, then the ones to try when that one is down.
+    pub models: Vec<str>
+    /// Reads outside words and sorts what can wait.
+    pub helper: str
+    pub policy: harness.policy.Policy
+    pub rules: harness.core.Rules
+    /// Programs it may start.
+    pub programs: Vec<str>
+    pub skills: Vec<Skill>
+}
+
+pub struct Skill {
+    pub name: str
+    pub description: str
+}
+
+pub fn Home.read(root: str) -> Home needs { std.sys.Fs } fails { harness.settings.Problem } {
+    let file = "$root/settings"
+    let all = harness.settings.read(file, text_of(file)?)
+    let home = Home { root: root.clone(), broker: "$root/broker.sock", models: [], at_once: 16 }
+    let at = harness.settings.next_block(all, "model", 0)
+    for s in all[..at] {
+        match s.name {
+            "broker" => {
+                if !s.value.starts_with("/") { let _ = s.number(65_535)? }
+                home.broker = s.value.clone()
+            }
+            "at_once" => { home.at_once = std.num.max<u64>(s.number(1_000)?, 1) }
+            _ => fail unknown(s)
+        }
+    }
+    while at < all.len() {
+        let end = harness.settings.next_block(all, "model", at + 1)
+        home.models.push(read_model(all[at..end])?)
+        at = end
+    }
+    if home.models.is_empty() { fail harness.settings.Problem { file, line: 0, what: "there is no `model`" } }
+    home
+}
+
+priv fn read_model(lines: [harness.settings.Setting]) -> Model fails { harness.settings.Problem } {
+    let start = lines[0]
+    if start.value == "" { fail start.wrong("a model needs a name of your own, such as `model main`") }
+    let m = Model {
+        name: start.value.clone(), context: 80_000,
+        profile: .{ format: .Anthropic, path: "", model: "", max_output: 8_192 },
+    }
+    for s in lines[1..] {
+        match s.name {
+            "format" => {
+                m.profile.format = match s.value {
+                    "anthropic" => .Anthropic
+                    "openai" => .OpenAi
+                    _ => fail s.wrong("`format` is anthropic or openai")
+                }
+            }
+            "path" => { m.profile.path = s.value.clone() }
+            "id" => { m.profile.model = s.value.clone() }
+            "max_output" => { m.profile.max_output = s.number(1_000_000)? }
+            "context" => { m.context = s.number(10_000_000)? }
+            // In dollars per million tokens.
+            "input" => { m.profile.price.input = s.dollars()? }
+            "output" => { m.profile.price.output = s.dollars()? }
+            "cache_read" => { m.profile.price.cache_read = s.dollars()? }
+            "cache_write" => { m.profile.price.cache_write = s.dollars()? }
+            "cache" => { m.profile.cache_ttl = .Some(s.value.clone()) }
+            _ => fail unknown(s)
+        }
+    }
+    if m.profile.path == "" || m.profile.model == "" { fail start.wrong("this model needs `path` and `id`") }
+    m
+}
+
+pub fn Home.model(h: Home, name: str) -> Option<Model> {
+    if h.models.find_index({ m => m.name == name }) is .Some(i) { .Some(h.models[i].clone()) } else { .None }
+}
+
+/// Reads one agent. `now` is in Unix milliseconds, for its time zone.
+pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fails { harness.settings.Problem } {
+    let folder = "${h.root}/agents/$name"
+    let a = Agent {
+        name: name.clone(), system: "", models: [], helper: "", programs: [], skills: skills_in(folder),
+        policy: harness.policy.Policy.conservative("$folder/files"), rules: harness.core.Rules {},
+    }
+    let owner = "your owner"
+    let file = "$folder/settings"
+    let settings = harness.settings.read(file, text_or_none(file)?)
+    for s in settings {
+        match s.name {
+            "owner" => { owner = s.value.clone() }
+            "model" => {
+                for m in s.value.split(" ") { if m != "" { h.known(s, m)?; a.models.push(m.clone()) } }
+            }
+            "helper" => { h.known(s, s.value)?; a.helper = s.value.clone() }
+            "files" => {
+                if !s.value.starts_with("/") { fail s.wrong("`files` needs a full path") }
+                a.policy.root = s.value.clone()
+            }
+            "protect" => a.policy.protected_paths.push(s.value.clone())
+            "unprotect" => a.policy.protected_paths.retain { p => p != s.value }
+            "secret" => a.policy.secret_paths.push(s.value.clone())
+            "run" => a.programs.push(s.value.clone())
+            "forbid" => {
+                let words = [w.clone() for w in s.value.split(" ") if w != ""]
+                if words.is_empty() { fail s.wrong("`forbid` needs a program") }
+                a.policy.forbidden_commands.push(.{ program: words[0].clone(), args: [w.clone() for w in words[1..]] })
+            }
+            "ask" => a.policy.approval_required.push(s.value.clone())
+            "zone" => { a.rules.offset = offset(s, now)? }
+            "daily_limit" => { a.rules.daily_limit = s.dollars()? }
+            "turns_per_hour" => { a.rules.turns_per_hour = s.number(100_000)? }
+            "messages_per_hour" => { a.rules.messages_per_hour = s.number(100_000)? }
+            "steps" => { a.rules.steps = s.number(1_000)? }
+            "look_every" => { a.rules.look_every = s.number(525_600)?.to_i64() * 60_000 }
+            _ => fail unknown(s)
+        }
+    }
+    if a.models.is_empty() { a.models.push(h.models[0].name.clone()) }
+    if a.helper == "" { a.helper = a.models[0].clone() }
+    for m in a.models {
+        let .Some(model) = h.model(m) else { continue }
+        // The dearest of them sets what one call may cost, and the smallest how long a conversation gets.
+        let p = model.profile
+        let dearest = std.num.max<u64>(p.price.input, p.price.cache_write)
+        let most = ((model.context + p.max_output) * dearest + p.max_output * p.price.output) / 1_000_000
+        a.rules.reserve = std.num.max<u64>(a.rules.reserve, most)
+        a.rules.context = std.num.min<u64>(a.rules.context, model.context)
+    }
+    a.system = system(name, owner, text_or_none("$folder/agent.md")?, a.skills)
+    a
+}
+
+priv fn Home.known(h: Home, s: harness.settings.Setting, name: str) fails { harness.settings.Problem } {
+    if h.model(name) is .None { fail s.wrong("the main settings have no model with that name") }
+}
+
+priv fn unknown(s: harness.settings.Setting) -> harness.settings.Problem { s.wrong("there is no setting called `${s.name}`") }
+
+priv fn text_of(file: str) -> str needs { std.sys.Fs } fails { harness.settings.Problem } {
+    let bytes = std.sys.Fs.read(file) catch { _ => fail unreadable(file) }
+    std.text.from_utf8_lossy(bytes)
+}
+
+/// The same for a file that may be missing. One that is there and can't be read is still a problem.
+priv fn text_or_none(file: str) -> str needs { std.sys.Fs } fails { harness.settings.Problem } {
+    let bytes = std.sys.Fs.read(file) catch { std.sys.IoError { kind, .. } => {
+        if kind is .NotFound { return "" }
+        fail unreadable(file)
+    } }
+    std.text.from_utf8_lossy(bytes)
+}
+
+priv fn unreadable(file: str) -> harness.settings.Problem { .{ file: file.clone(), line: 0, what: "it can't be read" } }
+
+/// Minutes east of UTC right now, so summer time is right from the next time the agent wakes.
+priv fn offset(s: harness.settings.Setting, now: i64) -> i32 needs { std.sys.Fs } fails { harness.settings.Problem } {
+    let zone = time.load_system(s.value) catch { _ => fail s.wrong("this computer doesn't know that time zone. They look like Europe/Paris") }
+    zone.offset_at(now / 1_000).offset_secs / 60
+}
+
+/// The skills of an agent. One without a description is named only.
+priv fn skills_in(folder: str) -> Vec<Skill> needs { std.sys.Fs } {
+    let out: Vec<Skill> = []
+    let entries = std.sys.Fs.list("$folder/skills") catch { _ => return out }
+    for e in entries {
+        let bytes = std.sys.Fs.read("$folder/skills/${e.name}/SKILL.md") catch { _ => continue }
+        let description = ""
+        for line in std.text.from_utf8_lossy(bytes).lines() {
+            if line.starts_with("description:") { description = line["description:".len()..].trim(); break }
+        }
+        out.push(Skill { name: e.name.clone(), description })
+    }
+    out.sort_by { a, b => a.name.cmp(b.name) }
+    out
+}

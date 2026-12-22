@@ -1,0 +1,49 @@
+/// The model behind an agent, reached through the broker.
+namespace harness.mind
+
+/// Lets another thread cut a model call short.
+pub service Interrupt {
+    /// `bell` is rung as soon as something urgent arrives, or right now if it already has.
+    fn ring(bell: std.sys.Waker)
+    /// The bell is gone, so nobody may ring it any more.
+    fn hush()
+}
+
+/// The models to use, best first. The next one is tried only when one is down or too busy.
+pub layer harness.agent.Mind.Http(broker: harness.net.Address, models: Vec<harness.wire.Profile>, helper: harness.wire.Profile):
+    harness.agent.Mind needs { harness.agent.Door, Interrupt, harness.net.Host } {
+    fn ask(request: harness.core.Request, for_helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
+        if for_helper { return ask_one(broker, helper, request, false)? }
+        for i in 0..models.len() {
+            let last = i + 1 == models.len()
+            try { return ask_one(broker, models[i], request, true)? } catch {
+                harness.agent.NoAnswer { why: .Busy, .. } if !last => {}
+                _ => ?
+            }
+        }
+        fail harness.agent.NoAnswer { why: .Rejected }
+    }
+}
+
+/// A connection for each call costs some 10 microseconds more than keeping one, and an agent that
+/// waits holds nothing open.
+fn ask_one(broker: harness.net.Address, p: harness.wire.Profile, r: harness.core.Request, aloud: bool) -> harness.agent.Thought
+    needs { harness.agent.Door, Interrupt, harness.net.Host } fails { harness.agent.NoAnswer } {
+    try {
+        let c = harness.net.Client.new(.{ address: broker.clone() })?
+        defer harness.net.Client.close(move c)
+        let bell = c.waker()
+        defer bell.release()
+        Interrupt.ring(bell)
+        defer Interrupt.hush()
+        let reply = c.ask(p, r) { words => if aloud { harness.agent.Door.show(.Words(words.clone())) } }?
+        .{ cost: p.cost(reply.usage), reply }
+    } catch {
+        harness.net.Cancelled {} => fail harness.agent.NoAnswer { why: .Interrupted }
+        std.sys.IoError { .. } => fail harness.agent.NoAnswer { why: .Busy }
+        harness.wire.Failure.RateLimited { retry_after_s } =>
+            fail harness.agent.NoAnswer { why: .Busy, retry_after_ms: (retry_after_s ?? 0) * 1_000 }
+        harness.wire.Failure.Unavailable { .. } | harness.wire.Failure.Garbled => fail harness.agent.NoAnswer { why: .Busy }
+        harness.wire.Failure.Rejected { .. } | harness.wire.Failure.TooLarge => fail harness.agent.NoAnswer { why: .Rejected }
+    }
+}

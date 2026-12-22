@@ -1,0 +1,493 @@
+/// Runs a compiled script. Calls push a frame here and never make the interpreter call itself, so a
+/// script's recursion can't reach the native stack.
+namespace harness.script
+
+/// The call that made the current one, to go back to.
+@derive(Copy)
+priv struct Frame {
+    function: u32
+    base: u64
+    next: u64
+}
+
+/// Where a `try` goes when something is thrown.
+@derive(Copy)
+priv struct Handler {
+    frames: u64
+    height: u64
+    target: u32
+}
+
+pub struct Machine {
+    pub heap: Heap
+    pub program: Program
+    pub tools: Vec<str>
+    pub limits: Limits
+    pub logs: Vec<str> = []
+    pub calls: u64 = 0
+    pub failures: Vec<str> = []
+    stack: Vec<Val> = []
+    frames: Vec<Frame> = []
+    handlers: Vec<Handler> = []
+    /// The function that is running, where its slots start, and its next instruction.
+    function: u32 = 0
+    base: u64 = 0
+    next: u64 = 0
+    /// How many arguments the last `Expand` gave.
+    expanded: u64 = 0
+    /// The arguments of the native function that is running.
+    arguments: u64 = 0
+    argument_count: u64 = 0
+    /// What a method name means for each kind of value, once looked up.
+    methods: Map<u64, Native> = Map.new()
+    /// The function object of each library row that has been used.
+    library: Map<u32, u32> = Map.new()
+    pub patterns: Vec<Pattern> = []
+    pub pattern_rows: Map<u32, u32> = Map.new()
+}
+
+/// Slots the stack may have in all.
+priv const MAX_STACK: u64 = 1_000_000
+
+pub fn Machine.run(mut m: Machine, script: u32) -> Val needs { Door } fails { Fault } {
+    let main = m.heap.new_object(.Function)?
+    m.heap.objects[main.to_u64()].link = script
+    m.stack.push(.Undefined)
+    m.enter(main, 0, 0)?
+    loop {
+        let ended = try m.execute()
+        match move ended {
+            .Ok(v) => return v,
+            .Err(fault) => m.recover(move fault)?
+        }
+    }
+}
+
+/// Hands what was thrown to the innermost `try`, or fails if there is none.
+priv fn Machine.recover(mut m: Machine, move fault: Fault) fails { Fault } {
+    if fault is .Stop(_) | .Mistake { .. } || m.handlers.is_empty() { fail move fault }
+    let v = m.thrown(fault)?
+    let handler = m.handlers.pop() catch { NotFound {} => return }
+    while m.frames.len() > handler.frames { let _ = m.leave() }
+    m.stack.truncate(handler.height)
+    m.stack.push(v)
+    m.next = handler.target.to_u64()
+}
+
+/// The value a `catch` receives.
+priv fn Machine.thrown(mut m: Machine, fault: Fault) -> Val fails { Fault } {
+    match fault {
+        .Throw(v) => v
+        .Error { name, message } => .Object(m.heap.new_error(name, message)?)
+        .Mistake { .. } | .Stop(_) => .Undefined
+    }
+}
+
+pub fn Heap.new_error(mut h: Heap, name: str, message: str) -> u32 fails { Fault } {
+    let id = h.new_object(.Error)?
+    for row in [("name", name.clone()), ("message", message.clone())] {
+        let key = h.name(row.0)?
+        let v = h.store(row.1.clone())?
+        h.put(id, .Text(key), v)?
+    }
+    id
+}
+
+/// The source line being run. Inside the library, that is the line that called it.
+pub fn Machine.line(m: Machine) -> u32 {
+    let next = m.next
+    let i = m.frames.len()
+    loop {
+        let line = if next > 0 && next <= m.program.lines.len() { m.program.lines[next - 1] } else { 0 }
+        if line > 0 || i == 0 { return line }
+        i -= 1
+        next = m.frames[i].next
+    }
+}
+
+// The stack
+
+@inline
+priv fn Machine.pop(mut m: Machine) -> Val { m.stack.pop() ?? .Undefined }
+
+@inline
+priv fn Machine.push(mut m: Machine, v: Val) { m.stack.push(v) }
+
+/// The value `depth` places below the top.
+@inline
+priv fn Machine.peek(m: Machine, depth: u64) -> Val {
+    let len = m.stack.len()
+    if depth < len { m.stack[len - 1 - depth] } else { .Undefined }
+}
+
+/// The value of a slot that isn't plain: one a closure shares, or one that isn't set yet.
+priv fn Machine.load_slow(m: Machine, v: Val) -> Val fails { Fault } {
+    let found = if v is .Cell(id) { m.heap.cells[id.to_u64()] } else { v }
+    if found is .Unset {
+        fail .Error { name: "ReferenceError", message: "a variable was used before its `let`, `const` or `var` line ran" }
+    }
+    found
+}
+
+@inline
+priv fn Machine.store(mut m: Machine, slot: u32, v: Val) {
+    let at = m.base + slot.to_u64()
+    if m.stack[at] is .Cell(id) { m.heap.cells[id.to_u64()] = v } else { m.stack[at] = v }
+}
+
+/// The cell of an outer variable.
+priv fn Machine.outer(m: Machine, index: u32) -> u64 {
+    if m.heap.objects[m.function.to_u64()].items[index.to_u64()] is .Cell(id) { id.to_u64() } else { 0 }
+}
+
+// Instructions
+
+/// Runs until the script returns.
+priv fn Machine.execute(mut m: Machine) -> Val needs { Door } fails { Fault } {
+    loop {
+        if m.heap.steps == 0 { m.heap.spend(1)? }
+        m.heap.steps -= 1
+        let op = m.program.ops[m.next]
+        m.next += 1
+        match op {
+            .Const(i) => m.push(m.program.constants[i.to_u64()])
+            .Pop => { let _ = m.pop() }
+            .Load(slot) => {
+                let v = m.stack[m.base + slot.to_u64()]
+                m.push(if v is .Cell(_) | .Unset { m.load_slow(v)? } else { v })
+            }
+            .Store(slot) => m.store(slot, m.pop())
+            .Assign(slot) => m.store(slot, m.peek(0))
+            .Step { slot, by } => { let old = m.step(slot, by)?; m.push(old) }
+            .Bump { slot, by } => { let _ = m.step(slot, by)? }
+            .Field(name) => { let v = m.pop(); let found = m.field(v, name)?; m.push(found) }
+            .Binary(operator) => {
+                let b = m.pop()
+                let a = m.pop()
+                let v = if a is .Num(x) && b is .Num(y) { arithmetic(operator, x, y) } else { m.heap.operate(operator, a, b)? }
+                m.push(v)
+            }
+            .BinaryConst { operator, constant } => {
+                let b = m.program.constants[constant.to_u64()]
+                let a = m.pop()
+                let v = if a is .Num(x) && b is .Num(y) { arithmetic(operator, x, y) } else { m.heap.operate(operator, a, b)? }
+                m.push(v)
+            }
+            .Jump(to) => m.next = to.to_u64()
+            .JumpFalse(to) => { let v = m.pop(); if !m.heap.truthy(v) { m.next = to.to_u64() } }
+            .Next { slot, done } => m.next_item(slot, done)
+            .Call { count, name } => m.call(count, name)?
+            .Invoke { count, name } => m.invoke(count, name)?
+            .Return => {
+                let v = m.pop()
+                if m.leave() { return v }
+                m.push(v)
+            }
+            .Throw => fail .Throw(m.pop())
+            .Dup | .DupPair | .DropUnder { .. } | .JumpIfFalsy(_) | .JumpIfTruthy(_) | .JumpIfPresent(_)
+            | .JumpIfGiven(_) | .JumpIfMissing(_) | .Try(_) | .EndTry | .Expand => m.arrange(op)?
+            .LoadOuter(_) | .AssignOuter(_) | .Clear { .. } | .Renew(_) | .Closure(_) => m.share(op)?
+            _ => m.build(op)?
+        }
+    }
+}
+
+/// Adds to a variable and gives what it was.
+@inline
+priv fn Machine.step(mut m: Machine, slot: u32, by: i32) -> Val fails { Fault } {
+    let v = m.stack[m.base + slot.to_u64()]
+    let old = if v is .Num(n) { n } else { let found = m.load_slow(v)?; m.heap.to_number(found)? }
+    m.store(slot, .Num(old + by.to_f64()))
+    .Num(old)
+}
+
+/// The next turn of a `for .. of`, or the way out.
+@inline
+priv fn Machine.next_item(mut m: Machine, slot: u32, done: u32) {
+    let at = m.base + slot.to_u64()
+    if m.stack[at] is .Object(list) && m.stack[at + 1] is .Num(n) {
+        let items = m.heap.objects[list.to_u64()].items
+        let i = n.to_u64()
+        if i < items.len() {
+            m.stack[at + 1] = .Num(n + 1.0)
+            m.stack.push(items[i])
+            return
+        }
+    }
+    m.next = done.to_u64()
+}
+
+/// Moves things on the stack, and jumps that depend on it.
+priv fn Machine.arrange(mut m: Machine, op: Op) fails { Fault } {
+    let top = m.peek(0)
+    let target: Option<u32> = match op {
+        .JumpIfFalsy(to) => if m.heap.truthy(top) { .None } else { .Some(to) }
+        .JumpIfTruthy(to) => if m.heap.truthy(top) { .Some(to) } else { .None }
+        .JumpIfPresent(to) => if top is .Undefined | .Null { .None } else { .Some(to) }
+        .JumpIfGiven(to) => if top is .Undefined { .None } else { .Some(to) }
+        .JumpIfMissing(to) => {
+            if top is .Undefined | .Null { let _ = m.pop(); m.push(.Undefined); m.next = to.to_u64() }
+            return
+        }
+        .Dup => return m.push(top)
+        .DupPair => { let under = m.peek(1); m.push(under); return m.push(top) }
+        .DropUnder { count } => {
+            for _ in 0..=count { let _ = m.pop() }
+            return m.push(top)
+        }
+        .Try(to) => {
+            m.handlers.push(Handler { frames: m.frames.len(), height: m.stack.len(), target: to })
+            return
+        }
+        .EndTry => { let _ = m.handlers.try_pop(); return }
+        _ => {
+            let _ = m.pop()
+            let items = m.heap.items_of(top)?
+            m.expanded = items.len()
+            if m.stack.len() + items.len() > MAX_STACK { fail range_error("too many arguments") }
+            for v in items { m.push(v) }
+            return
+        }
+    }
+    if target is .Some(to) { m.next = to.to_u64() } else { let _ = m.pop() }
+}
+
+/// Variables that closures share. A slot turns into a cell when the first closure takes it.
+priv fn Machine.share(mut m: Machine, op: Op) fails { Fault } {
+    match op {
+        .LoadOuter(index) => { let v = m.load_slow(m.heap.cells[m.outer(index)])?; m.push(v) }
+        .AssignOuter(index) => { let at = m.outer(index); m.heap.cells[at] = m.peek(0) }
+        .Clear { slot, count } => {
+            for i in 0..count.to_u64() { m.stack[m.base + slot.to_u64() + i] = .Unset }
+        }
+        .Renew(slot) => {
+            let at = m.base + slot.to_u64()
+            if m.stack[at] is .Cell(id) { m.stack[at] = m.heap.cells[id.to_u64()] }
+        }
+        .Closure(function) => {
+            let id = m.heap.new_object(.Function)?
+            m.heap.objects[id.to_u64()].link = function
+            for i in 0..m.program.functions[function.to_u64()].shares.len() {
+                let cell = match m.program.functions[function.to_u64()].shares[i] {
+                    .Outer(index) => m.heap.objects[m.function.to_u64()].items[index.to_u64()]
+                    .Slot(slot) => m.cell_of(slot)?
+                }
+                m.heap.push(id, cell)?
+            }
+            m.push(.Object(id))
+        }
+        _ => {}
+    }
+}
+
+priv fn Machine.cell_of(mut m: Machine, slot: u32) -> Val fails { Fault } {
+    let at = m.base + slot.to_u64()
+    if !(m.stack[at] is .Cell(_)) {
+        m.heap.charge(16)?
+        m.heap.cells.push(m.stack[at])
+        m.stack[at] = .Cell((m.heap.cells.len() - 1).to_u32())
+    }
+    m.stack[at]
+}
+
+/// Lists, objects and what is in them.
+priv fn Machine.build(mut m: Machine, op: Op) fails { Fault } {
+    let v = m.pop()
+    let result: Val = match op {
+        .NewList => { m.push(v); m.heap.new_list([])? }
+        .NewObject => { m.push(v); .Object(m.heap.new_object(.Plain)?) }
+        .Append => { if m.peek(0) is .Object(list) { m.heap.push(list, v)? }; return }
+        .AppendAll => {
+            let items = m.heap.items_of(v)?
+            if m.peek(0) is .Object(list) { for item in items { m.heap.push(list, item)? } }
+            return
+        }
+        .Define(name) => { if m.peek(0) is .Object(id) { m.heap.put(id, m.heap.key(name), v)? }; return }
+        .DefineIndex => {
+            let key = m.pop()
+            if m.peek(0) is .Object(id) { let name = m.heap.field_key(key)?; m.heap.put(id, name, v)? }
+            return
+        }
+        .Merge => { if m.peek(0) is .Object(id) { m.heap.merge(id, v)? }; return }
+        .Omit { count } => return m.omit(v, count)?
+        .Rest(from) => { let items = m.heap.items_of(v)?; m.heap.new_list(items.slice(std.num.min(from.to_u64(), items.len()), items.len()))? }
+        .ToList => if m.heap.kind(v) is .Some(.List) { v } else { let items = m.heap.items_of(v)?; m.heap.new_list(move items)? }
+        .ToKeys => { let keys = m.heap.list_keys(v)?; m.heap.new_list(move keys)? }
+        .AssignField(name) => { let target = m.pop(); m.heap.assign(target, m.heap.key(name), v)?; v }
+        .AssignIndex => { let key = m.pop(); let target = m.pop(); m.heap.assign(target, key, v)?; v }
+        .StepField { name, by } => {
+            let old = m.field(v, name)?
+            let n = m.heap.to_number(old)?
+            m.heap.assign(v, m.heap.key(name), .Num(n + by.to_f64()))?
+            .Num(n)
+        }
+        .StepIndex(by) => {
+            let target = m.pop()
+            let old = m.heap.index(target, v)?
+            let n = m.heap.to_number(old)?
+            m.heap.assign(target, v, .Num(n + by.to_f64()))?
+            .Num(n)
+        }
+        .Index => { let target = m.pop(); m.heap.index(target, v)? }
+        .Delete => { let target = m.pop(); .Bool(m.heap.delete(target, v)?) }
+        .Join => {
+            let left = m.pop()
+            let a = m.heap.to_text(left)?
+            let b = m.heap.to_text(v)?
+            .Text(m.heap.concat(a, b)?)
+        }
+        .Prefix(prefix) => m.heap.apply(prefix, v)?
+        _ => v
+    }
+    m.push(result)
+}
+
+/// `{a, ...rest}`: copies an object without the keys on the stack.
+priv fn Machine.omit(mut m: Machine, last: Val, count: u32) fails { Fault } {
+    let keys: Vec<Val> = []
+    let v = last
+    for _ in 0..count { keys.push(v); v = m.pop() }
+    let copy = m.heap.new_object(.Plain)?
+    m.heap.merge(copy, v)?
+    for key in keys { let _ = m.heap.remove(copy, key)? }
+    m.push(.Object(copy))
+}
+
+priv fn Machine.field(mut m: Machine, v: Val, name: u32) -> Val fails { Fault } {
+    let key = m.heap.key(name)
+    if v is .Object(id) && m.heap.get(id, key) is .Some(found) { return found }
+    if m.heap.special_field(v, key)? is .Some(found) { return found }
+    if m.method(v, name) is .Some(_) {
+        fail type_error("`${m.heap.name_text(name)}` is a method: call it where you read it")
+    }
+    .Undefined
+}
+
+// Calls
+
+/// `[function, arguments..]` to the result.
+priv fn Machine.call(mut m: Machine, count: u32, name: u32) needs { Door } fails { Fault } {
+    let given = if count == SPREAD { m.expanded } else { count.to_u64() }
+    let at = m.stack.len() - given - 1
+    let callee = m.stack[at]
+    m.stack[at] = .Undefined
+    m.apply(callee, at, given, name)?
+}
+
+/// `[object, arguments..]` to the result of the object's method.
+priv fn Machine.invoke(mut m: Machine, count: u32, name: u32) needs { Door } fails { Fault } {
+    let given = if count == SPREAD { m.expanded } else { count.to_u64() }
+    let at = m.stack.len() - given - 1
+    let object = m.stack[at]
+    if object is .Object(id) && m.heap.get(id, m.heap.key(name)) is .Some(own) { return m.apply(own, at, given, name)? }
+    if m.method(object, name) is .Some(native) { return m.apply(.Native(native), at, given, name)? }
+    let text = m.heap.name_text(name)
+    if object is .Undefined | .Null { fail missing_field(object, text) }
+    let hint = match text {
+        "then" | "catch" | "finally" => ": calls return their results directly, so use `try` and `catch`"
+        _ => " on this ${m.heap.describe(object)}"
+    }
+    fail type_error("`$text` is not a function$hint")
+}
+
+/// Calls `callee` with the arguments above `at`, which holds `this`.
+priv fn Machine.apply(mut m: Machine, callee: Val, at: u64, count: u64, name: u32) needs { Door } fails { Fault } {
+    let result: Val = match callee {
+        .Object(id) if m.heap.objects[id.to_u64()].kind == .Function => return m.enter(id, at, count)?
+        .Native(.Library(row)) => { let id = m.library_function(row)?; return m.enter(id, at, count)? }
+        .Native(native) => {
+            m.arguments = at + 1
+            m.argument_count = count
+            m.native(native, m.stack[at])?
+        }
+        .Tool(tool) => m.call_tool(tool, at, count)?
+        _ => fail type_error("`${m.heap.name_text(name)}` is not a function")
+    }
+    m.stack.truncate(at)
+    m.push(result)
+}
+
+/// Starts a function. Its slots are `this`, its parameters and then its variables.
+priv fn Machine.enter(mut m: Machine, id: u32, at: u64, count: u64) fails { Fault } {
+    let code = m.program.functions[m.heap.objects[id.to_u64()].link.to_u64()]
+    let params = code.params.to_u64()
+    let entry = code.entry.to_u64()
+    let slots = code.slots.to_u64()
+    if m.frames.len() >= m.limits.depth || at + slots > MAX_STACK { fail range_error("Maximum call stack size exceeded") }
+    if code.rest {
+        let extra: Vec<Val> = []
+        while m.stack.len() > at + params { extra.push(m.pop()) }
+        extra.reverse()
+        while m.stack.len() < at + params { m.push(.Undefined) }
+        let list = m.heap.new_list(move extra)?
+        m.push(list)
+    }
+    m.stack.truncate(at + 1 + params)
+    while m.stack.len() < at + 1 + params { m.push(.Undefined) }
+    while m.stack.len() < at + slots { m.push(.Unset) }
+    m.frames.push(Frame { function: m.function, base: m.base, next: m.next })
+    m.function = id
+    m.base = at
+    m.next = entry
+}
+
+/// Goes back to the caller, and says whether that was the end of the script.
+priv fn Machine.leave(mut m: Machine) -> bool {
+    let frame = m.frames.pop() catch { NotFound {} => return true }
+    m.stack.truncate(m.base)
+    m.function = frame.function
+    m.base = frame.base
+    m.next = frame.next
+    m.frames.is_empty()
+}
+
+/// Argument `i` of the native function that is running.
+@inline
+pub fn Machine.argument(m: Machine, i: u64) -> Val {
+    if i < m.argument_count { m.stack[m.arguments + i] } else { .Undefined }
+}
+
+/// The function a library row defines, compiled the first time it is used.
+priv fn Machine.library_function(mut m: Machine, row: u16) -> u32 fails { Fault } {
+    if m.library.lookup(row.to_u32()) is .Some(id) { return id }
+    let id = m.heap.new_object(.Function)?
+    let function = m.compile(LIBRARY[row.to_u64()].1, true)?
+    m.heap.objects[id.to_u64()].link = function
+    m.library.insert(row.to_u32(), id)
+    id
+}
+
+/// Compiles source into this machine's program.
+pub fn Machine.compile(mut m: Machine, source: str, library: bool) -> u32 fails { Fault } {
+    let c = Compiler {
+        tokens: tokenize(source)?, tools: m.tools.clone(), library
+        heap: std.mem.replace(mut m.heap, Heap { bytes: 0, steps: 0 }), program: std.mem.replace(mut m.program, Program {})
+    }
+    let result = try { if library { c.library_function()? } else { c.script()? } }
+    m.heap = move c.heap
+    m.program = move c.program
+    match move result { .Ok(function) => function, .Err(e) => fail move e }
+}
+
+/// Asks the host to run a tool. Its answer, or its problem, comes back as a value of this script.
+priv fn Machine.call_tool(mut m: Machine, tool: u32, at: u64, count: u64) -> Val needs { Door } fails { Fault } {
+    let name = m.tools[tool.to_u64()].clone()
+    let given = if count == 0 { m.heap.new_object(.Plain)? } else {
+        let first = m.stack[at + 1]
+        let fits = first is .Object(id) && m.heap.objects[id.to_u64()].kind == .Plain
+        if count > 1 || !fits { fail type_error("`$name` takes one object of named arguments, such as $name({key: value})") }
+        if first is .Object(id) { id } else { 0 }
+    }
+    if m.calls >= m.limits.calls { fail .Stop("the script made more than ${m.limits.calls} tool calls") }
+    m.calls += 1
+    let text: str = ""
+    let _ = m.heap.write_json(mut text, .Object(given), "", 0)?
+    let arguments = std.json.Value.parse(text) catch { std.json.Bad { .. } => fail type_error("the arguments of `$name` aren't JSON") }
+    let answer = Door.call(name, arguments) catch {
+        ToolProblem { message } => {
+            m.failures.push("$name: $message")
+            fail .Error { name: "ToolError", message }
+        }
+    }
+    m.heap.from_json(answer, 0)?
+}

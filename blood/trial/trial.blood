@@ -38,8 +38,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Host } {
     try {
         let house = harness.host.House.open(args[1])?
         defer house.close()
-        let board = house.board.share()
-        provide { std.tasks.PoolTasks, harness.host.Office.Open(move board, house.bell), harness.host.Staff.Echo } {
+        provide { std.tasks.PoolTasks, harness.host.Office.Open(house.board, house.bell), harness.host.Staff.Echo } {
             house.serve(args[0], 16)?
         }
         0

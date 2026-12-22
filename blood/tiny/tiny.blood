@@ -1,0 +1,127 @@
+/// `tiny FOLDER NAME` lives one agent in the terminal. `echo hello | tiny FOLDER NAME` asks once.
+///
+/// It has the log, the walls, the budget and the notes that every agent has, and only its own
+/// tools. Adding a kit is a line in `effects`, `run` and `specs`.
+namespace harness.tiny
+
+struct Screen {
+    /// What was typed and not yet taken.
+    typed: Vec<harness.core.Event>
+    /// The words of the reply so far, which don't need saying again once it is done.
+    shown: str
+}
+
+layer harness.agent.Door.Terminal(screen: Shared<Mutex<Screen>>): harness.agent.Door needs { std.sys.Stdio } {
+    fn take() -> Vec<harness.core.Event> { screen.with_mutex { mut s => std.mem.take(mut s.typed) } }
+    fn urgent() -> bool { false }
+    fn stopped() -> bool { false }
+    fn show(what: harness.agent.Shown) {
+        match what {
+            .Words(text) => { screen.with_mutex { mut s => s.shown.push(text) }; put(text) }
+            .Calling { name, .. } => if name != harness.core.SAY {
+                screen.with_mutex { mut s => s.shown = "" }
+                put("\n[$name]\n")
+            }
+            .NeedsYes { call, name, arguments, why } => put("\n$name $arguments\n$why. Answer with /yes $call or /no $call.\n")
+            .Paused { why } => put("\nPaused: $why. Go on with /resume.\n")
+            .Kept { .. } | .Called { .. } => {}
+        }
+    }
+}
+
+layer harness.own.Outlet.Terminal(screen: Shared<Mutex<Screen>>): harness.own.Outlet needs { std.sys.Stdio } {
+    fn deliver(to: str, text: str) fails { harness.policy.ToolFailed } {
+        if to != "owner" { fail harness.policy.ToolFailed { why: "only `owner` can be reached from here" } }
+        let shown = screen.with_mutex { mut s => std.mem.replace(mut s.shown, "") }
+        put(if shown.trim() == text.trim() { "\n" } else { "\n$text\n" })
+    }
+}
+
+/// Nothing else runs here, so nothing can interrupt.
+layer harness.mind.Interrupt.Never: harness.mind.Interrupt {
+    fn ring(_bell: std.sys.Waker) {}
+    fn hush() {}
+}
+
+/// All of the machine it uses.
+bundle Machine = { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live, std.sys.SystemStdio }
+
+pub fn main() -> u8 {
+    provide { Machine } {
+        let args = std.os.args()
+        if args.len() != 2 { std.sys.Stdio.eprintln("usage: tiny FOLDER NAME"); return 2 }
+        try { live(args[0], args[1])?; 0 } catch {
+            harness.settings.Problem { file, line, what } => { std.sys.Stdio.eprintln("$file:$line: $what"); 1 }
+            harness.log.Busy {} => { std.sys.Stdio.eprintln("${args[1]} is already running."); 1 }
+            harness.log.Corrupt { at } => { std.sys.Stdio.eprintln("The log is damaged at byte $at."); 1 }
+            harness.agent.Unreadable {} => { std.sys.Stdio.eprintln("The log is from a newer version."); 1 }
+            std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("This failed: $path"); 1 }
+        }
+    }
+}
+
+fn live(root: str, name: str) needs { Machine }
+    fails { harness.settings.Problem, harness.log.Busy, harness.log.Corrupt, harness.agent.Unreadable, std.sys.IoError } {
+    let home = harness.home.Home.read(root)?
+    let me = home.agent(name, now())?
+    let a = harness.agent.Agent.open("$root/agents/$name")?
+    defer harness.agent.Agent.close(move a)
+    let screen = Shared.new_mutex<Screen>(Screen { typed: [], shown: "" })
+    defer screen.release_mutex()
+    let port: Option<u64> = try home.broker.parse_u64()
+    let broker: harness.net.Address = if port is .Some(p) { .Loopback(p.to_u16()) } else { .Unix(home.broker.clone()) }
+    let models = [m.profile.clone() for m in home.models if me.models.contains(m.name)]
+    let input = std.bytes.Bytes.new()
+    provide {
+        harness.agent.Door.Terminal(screen), harness.own.Outlet.Terminal(screen), harness.mind.Interrupt.Never,
+        harness.agent.Mind.Http(broker, models, models[0]), harness.policy.Toolbox.Own,
+    } {
+        let setup = harness.agent.Setup { system: me.system.clone(), gate: harness.policy.Gate.new(me.policy), rules: me.rules }
+        loop {
+            let until = a.live(setup)?
+            a.tidy()?
+            if !typed_before(until)? { continue }
+            let got = std.sys.Stdio.read_in(mut input)?
+            for line in lines(mut input, got == 0) { screen.with_mutex { mut s => s.typed.push(event_of(line)) } }
+            if got == 0 && screen.with_mutex({ mut s => s.typed.is_empty() }) { return }
+        }
+    }
+}
+
+fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
+
+/// Waits for someone to type, or answers false once it is `until`.
+fn typed_before(until: Option<i64>) -> bool needs { std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let poller = std.sys.Poll.open()?
+    defer { let _ = try std.sys.Poll.close(mut poller) }
+    // A file can't be waited for, and never needs to be.
+    try { std.sys.Poll.register(mut poller, 0, .{ raw: 0 }, std.sys.Interest.of(.Readable))? } catch { _ => return true }
+    let patience: Option<u64> = if until is .Some(at) { .Some(std.num.max<i64>(at - now(), 0).to_u64() * 1_000_000) } else { .None }
+    let events: Vec<std.sys.PollEvent> = []
+    std.sys.Poll.wait(mut poller, mut events, patience)? > 0
+}
+
+/// Takes the whole lines out of `input`, and at the end of input whatever is left.
+fn lines(mut input: std.bytes.Bytes, ended: bool) -> Vec<str> {
+    let end = if ended { input.len() } else { (std.bytes.rfind_byte(input, 10) ?? return []) + 1 }
+    let text = std.text.from_utf8_lossy(input.view_range(0, end))
+    input.consume(end)
+    [l.trim() for l in text.lines() if l.trim() != ""]
+}
+
+/// `/yes 7`, `/no 7`, `/stop` and `/resume` are for the runtime. Everything else is for the agent.
+fn event_of(line: str) -> harness.core.Event needs { std.sys.Clock } {
+    let gap = line.find(" ") ?? line.len()
+    let call: Option<u64> = try line[gap..].trim().parse_u64()
+    if call is .Some(n) && (line[..gap] == "/yes" || line[..gap] == "/no") {
+        return .Answered { call: n, yes: line[..gap] == "/yes" }
+    }
+    match line {
+        "/stop" => .Halted
+        "/resume" => .Resumed
+        _ => .Heard { key: "${std.sys.Clock.wall().ns}", from: "Your owner", text: line.clone(), trust: .Owner, urgent: true, reply_to: "owner" }
+    }
+}
+
+/// Someone who closed the terminal misses the words, and nothing else depends on them.
+fn put(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }

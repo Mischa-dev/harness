@@ -1,0 +1,316 @@
+/// Splits JavaScript source into tokens, and pairs up its brackets so the compiler can look past
+/// one without parsing what is inside.
+namespace harness.script
+
+pub enum Token.Kind {
+    /// A name or a keyword. Which one depends on where it stands.
+    Word
+    /// Punctuation.
+    Mark
+    Number(f64)
+    /// A string, with its escapes already resolved.
+    Text
+    /// Template text that an expression follows. The template ends with a `Text`.
+    Chunk
+    /// A regular expression, with its flags.
+    Pattern(str)
+    End
+}
+
+pub struct Token {
+    pub kind: Token.Kind
+    pub text: str
+    pub line: u32
+    /// For an opening bracket, where its closing one is.
+    pub partner: u64 = 0
+}
+
+/// Longest first, so `===` isn't read as `==` and `=`.
+priv const MARKS: [str; 57] = [
+    ">>>=", "...", "===", "!==", "**=", "<<=", ">>=", ">>>", "&&=", "||=", "??=", "=>", "==", "!=", "<=", ">=",
+    "&&", "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<", ">>", "**", "{", "}",
+    "(", ")", "[", "]", ";", ",", "<", ">", "+", "-", "*", "/", "%", "&", "|", "^", "!", "~", "?", ":", "=", ".",
+]
+
+/// Words after which a `/` starts a pattern, not a division.
+priv const BEFORE_VALUE: [str; 12] = [
+    "return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "else", "do", "await",
+]
+
+priv struct Lexer {
+    source: str
+    at: u64 = 0
+    line: u32 = 1
+    tokens: Vec<Token> = []
+    /// Brackets still open, innermost last. A template's `${` is kept as its `Chunk`.
+    open: Vec<u64> = []
+}
+
+pub fn tokenize(source: str) -> Vec<Token> fails { Fault } {
+    let lexer = Lexer { source: source.clone() }
+    lexer.run()?
+    lexer.tokens
+}
+
+priv fn Lexer.run(mut l: Lexer) fails { Fault } {
+    loop {
+        l.skip_space()?
+        if l.at >= l.source.len() { break }
+        let c = l.peek(0)
+        if is_word(c) && !is_digit(c) {
+            let from = l.at
+            while is_word(l.peek(0)) { l.at += 1 }
+            let word: str = l.source[from..l.at].clone()
+            l.push(.Word, word)
+        } else if is_digit(c) || (c == '.' && is_digit(l.peek(1))) {
+            l.number()?
+        } else if c == '"' || c == '\'' {
+            l.at += 1
+            let text = l.text_until(c)?
+            l.push(.Text, text)
+        } else if c == '`' {
+            l.template()?
+        } else if c == '/' && l.value_expected() {
+            l.pattern()?
+        } else {
+            l.mark()?
+        }
+    }
+    if l.open.len() > 0 {
+        let start = l.tokens[l.open[l.open.len() - 1]]
+        let shown: str = if start.kind is .Chunk { "$${" } else { start.text.clone() }
+        fail .Mistake { message: "`$shown` is never closed", line: start.line }
+    }
+    l.push(.End, "the end of the script")
+}
+
+priv fn Lexer.push(mut l: Lexer, move kind: Token.Kind, text: str) {
+    l.tokens.push(Token { kind: move kind, text: text.clone(), line: l.line })
+}
+
+priv fn Lexer.peek(l: Lexer, ahead: u64) -> u8 {
+    if l.at + ahead < l.source.len() { l.source.byte(l.at + ahead) } else { 0 }
+}
+
+priv fn Lexer.problem(l: Lexer, message: str) -> Fault { .Mistake { message: message.clone(), line: l.line } }
+
+/// Letters, digits, `_`, `$`, and everything outside ASCII.
+priv fn is_word(c: u8) -> bool { (is_digit(c) || is_letter(c)) || c == '_' || c == '$' || c >= 128 }
+
+priv fn Lexer.skip_space(mut l: Lexer) fails { Fault } {
+    loop {
+        let c = l.peek(0)
+        if c == '\n' { l.line += 1 }
+        if c == ' ' || (c >= '\t' && c <= '\r') {
+            l.at += 1
+        } else if c == 0xC2 && l.peek(1) == 0xA0 {
+            l.at += 2
+        } else if c == 0xEF && l.peek(1) == 0xBB {
+            l.at += 3
+        } else if c == '/' && l.peek(1) == '/' {
+            l.at = l.source.find_byte_in(l.at, l.source.len(), '\n')
+        } else if c == '/' && l.peek(1) == '*' {
+            let .Some(end) = l.source.find_sub_in(l.at + 2, l.source.len(), "*/") else {
+                fail l.problem("this comment is never closed")
+            }
+            while l.at < end + 2 {
+                if l.peek(0) == '\n' { l.line += 1 }
+                l.at += 1
+            }
+        } else {
+            return
+        }
+    }
+}
+
+/// Whether the last token leaves the parser wanting a value, so that `/` can't be a division.
+priv fn Lexer.value_expected(l: Lexer) -> bool {
+    if l.tokens.is_empty() { return true }
+    let last = l.tokens[l.tokens.len() - 1]
+    match last.kind {
+        .Word => is_one_of(BEFORE_VALUE, last.text)
+        .Mark => last.text != ")" && last.text != "]" && last.text != "}"
+        .Number(_) | .Text | .Pattern(_) => false
+        .Chunk | .End => true
+    }
+}
+
+priv fn Lexer.mark(mut l: Lexer) fails { Fault } {
+    for text in MARKS {
+        if !l.source.matches_at(l.at, text) { continue }
+        // `a?.5:b` is a condition, not a chain.
+        if text == "?." && is_digit(l.peek(2)) { continue }
+        if "([{".contains(text) { l.open.push(l.tokens.len()) }
+        if ")]}".contains(text) { return l.close(text)? }
+        l.at += text.len()
+        l.push(.Mark, text)
+        return
+    }
+    let bad = l.source.decode_char_bounded(l.at, l.source.len())
+    let shown: view str = l.source[l.at..l.at + bad.len]
+    fail l.problem("`$shown` isn't valid here")
+}
+
+/// Closes the innermost bracket. A `}` may end a template's expression, and its text goes on.
+priv fn Lexer.close(mut l: Lexer, text: str) fails { Fault } {
+    let start = l.open.pop() catch { NotFound {} => fail l.problem("`$text` has nothing to close") }
+    let here = l.tokens.len()
+    l.at += 1
+    if l.tokens[start].kind is .Chunk {
+        if text != "}" { fail l.problem("expected `}` before `$text`") }
+        l.tokens[start].partner = here
+        return l.template_text()?
+    }
+    let wanted = match l.tokens[start].text { "(" => ")", "[" => "]", _ => "}" }
+    if text != wanted {
+        fail l.problem("expected `$wanted` to close line ${l.tokens[start].line}, but found `$text`")
+    }
+    l.tokens[start].partner = here
+    l.push(.Mark, text)
+}
+
+priv fn Lexer.template(mut l: Lexer) fails { Fault } {
+    l.at += 1
+    l.template_text()?
+}
+
+/// Reads template text to the closing backtick or the next `${`.
+priv fn Lexer.template_text(mut l: Lexer) fails { Fault } {
+    let line = l.line
+    let text = l.text_until('`')?
+    let ended = l.source.byte(l.at - 1) == '`'
+    if !ended { l.open.push(l.tokens.len()) }
+    l.tokens.push(Token { kind: if ended { .Text } else { .Chunk }, text: move text, line })
+}
+
+/// The text up to `quote`, or in a template up to `${`, and moves past it.
+priv fn Lexer.text_until(mut l: Lexer, quote: u8) -> str fails { Fault } {
+    let out = std.bytes.Bytes.new()
+    let start = l.line
+    loop {
+        let c = l.peek(0)
+        if l.at >= l.source.len() || (c == '\n' && quote != '`') {
+            fail .Mistake { message: "this string is never closed", line: start }
+        }
+        l.at += 1
+        if c == quote { break }
+        if quote == '`' && c == '$' && l.peek(0) == '{' { l.at += 1; break }
+        if c == '\n' { l.line += 1 }
+        if c == '\\' { l.escape(mut out)? } else { out.push_byte(c) }
+    }
+    out.to_str() catch { std.Malformed { .. } => fail l.problem("this string has a bad escape") }
+}
+
+priv fn Lexer.escape(mut l: Lexer, mut out: std.bytes.Bytes) fails { Fault } {
+    let c = l.peek(0)
+    l.at += 1
+    match c {
+        'n' => out.push_byte('\n')
+        't' => out.push_byte('\t')
+        'r' => out.push_byte('\r')
+        'b' => out.push_byte(8)
+        'f' => out.push_byte(12)
+        'v' => out.push_byte(11)
+        '0' => out.push_byte(0)
+        '\n' => { l.line += 1 }
+        'x' | 'u' => {
+            l.at -= 1
+            let found = code_escape(l.source, mut l.at)
+            let .Some(code) = found else { fail l.problem("this `\\` escape is not complete") }
+            let text: str = ""
+            text.push_scalar(code)
+            out.push_str(text)
+        }
+        _ => out.push_byte(c)
+    }
+}
+
+/// Reads `xHH`, `uHHHH`, `u{H}` or a surrogate pair of `uHHHH\uHHHH` at `at` and moves past it.
+/// Half a pair becomes U+FFFD, because text here is always valid.
+pub fn code_escape(source: str, mut at: u64) -> Option<u32> {
+    if source.matches_at(at, "u{") {
+        let end = source.find_byte_in(at, source.len(), '}')
+        let code = hex(source, at + 2, end)?
+        at = end + 1
+        return .Some(scalar(code))
+    }
+    let digits: u64 = if source.matches_at(at, "x") { 2 } else { 4 }
+    let code = hex(source, at + 1, at + 1 + digits)?
+    at += 1 + digits
+    if code >= 0xD800 && code < 0xDC00 && source.matches_at(at, "\\u") {
+        if hex(source, at + 2, at + 6) is .Some(low) && low >= 0xDC00 && low < 0xE000 {
+            at += 6
+            return .Some(0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00))
+        }
+    }
+    .Some(scalar(code))
+}
+
+priv fn scalar(code: u32) -> u32 {
+    if code > 0x10FFFF || (code >= 0xD800 && code < 0xE000) { 0xFFFD } else { code }
+}
+
+priv fn hex(source: str, from: u64, to: u64) -> Option<u32> {
+    if from >= to || to > source.len() || to - from > 6 { return .None }
+    let code: u32 = 0
+    for i in from..to { code = code * 16 + digit_value(source.byte(i), 16)?.to_u32() }
+    .Some(code)
+}
+
+pub fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+pub fn is_letter(c: u8) -> bool { (c | 32) >= 'a' && (c | 32) <= 'z' }
+
+pub fn is_one_of(words: [str], word: str) -> bool {
+    for known in words { if known == word { return true } }
+    false
+}
+
+/// What a digit is worth in `radix`.
+pub fn digit_value(c: u8, radix: u64) -> Option<u64> {
+    let value: u64 = if is_digit(c) { (c - '0').to_u64() }
+        else if is_letter(c) { (std.text.ascii_lower(c) - 'a').to_u64() + 10 }
+        else { 99 }
+    if value < radix { .Some(value) } else { .None }
+}
+
+priv fn Lexer.number(mut l: Lexer) fails { Fault } {
+    let from = l.at
+    let radix: u64 = match l.peek(1) { 'x' | 'X' => 16, 'b' | 'B' => 2, 'o' | 'O' => 8, _ => 10 }
+    let exponent = false
+    let dotted = false
+    while is_word(l.peek(0)) || (l.peek(0) == '.' && !dotted) || (exponent && (l.peek(0) == '-' || l.peek(0) == '+')) {
+        dotted = dotted || l.peek(0) == '.'
+        exponent = radix == 10 && (l.peek(0) == 'e' || l.peek(0) == 'E')
+        l.at += 1
+    }
+    let written: str = l.source[from..l.at].clone()
+    let digits = written.replace("_", "")
+    let value = if l.peek(0) >= 128 { std.f64.NAN } else { text_to_number(digits) }
+    if value.is_nan() {
+        let why = if digits.ends_with("n") { ": BigInt isn't supported" } else { "" }
+        fail l.problem("`$written` isn't a number$why")
+    }
+    l.push(.Number(value), written)
+}
+
+/// A regular expression literal. Only its end is found here.
+priv fn Lexer.pattern(mut l: Lexer) fails { Fault } {
+    let from = l.at + 1
+    let in_set = false
+    loop {
+        l.at += 1
+        let c = l.peek(0)
+        if c == '/' && !in_set { break }
+        if c == '\n' || l.at >= l.source.len() { fail l.problem("this regular expression is never closed") }
+        if c == '\\' { l.at += 1 }
+        if c == '[' { in_set = true }
+        if c == ']' { in_set = false }
+    }
+    let end = l.at
+    l.at += 1
+    while is_word(l.peek(0)) { l.at += 1 }
+    let flags: str = l.source[end + 1..l.at].clone()
+    let source: str = l.source[from..end].clone()
+    l.push(.Pattern(flags), source)
+}

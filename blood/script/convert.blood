@@ -1,0 +1,308 @@
+/// How JavaScript turns one kind of value into another, and compares them.
+namespace harness.script
+
+pub fn Heap.truthy(h: Heap, v: Val) -> bool {
+    match v {
+        .Undefined | .Null | .Unset => false
+        .Bool(b) => b
+        .Num(n) => n != 0.0 && !n.is_nan()
+        .Text(s) => s.len > 0
+        .Object(_) | .Native(_) | .Tool(_) | .Cell(_) => true
+    }
+}
+
+pub fn Heap.type_of(h: Heap, v: Val) -> str {
+    match v {
+        .Undefined | .Unset | .Cell(_) => "undefined"
+        .Null => "object"
+        .Bool(_) => "boolean"
+        .Num(_) => "number"
+        .Text(_) => "string"
+        .Native(_) | .Tool(_) => "function"
+        .Object(id) => if h.objects[id.to_u64()].kind == .Function { "function" } else { "object" }
+    }
+}
+
+pub fn Heap.to_number(mut h: Heap, v: Val) -> f64 fails { Fault } {
+    match v {
+        .Num(n) => n
+        .Null => 0.0
+        .Bool(b) => if b { 1.0 } else { 0.0 }
+        .Text(s) => { h.spend(s.len.to_u64() / 16)?; text_to_number(h.text(s)) }
+        .Object(id) => {
+            if h.objects[id.to_u64()].kind == .Date && h.objects[id.to_u64()].items[0] is .Num(at) { return at }
+            h.to_number(.Text(h.to_text(v)?))?
+        }
+        .Undefined | .Native(_) | .Tool(_) | .Cell(_) | .Unset => std.f64.NAN
+    }
+}
+
+/// `Number(text)`: blank is 0, and anything that isn't wholly a number is NaN.
+pub fn text_to_number(text: str) -> f64 {
+    let digits = text.trim_view()
+    if digits.is_empty() { return 0.0 }
+    if digits.len() > 2 && digits.byte(0) == '0' {
+        let radix: u64 = match digits.byte(1) { 'x' | 'X' => 16, 'o' | 'O' => 8, 'b' | 'B' => 2, _ => 10 }
+        if radix != 10 {
+            let end: u64 = 2
+            let n = whole_prefix(digits, mut end, radix)
+            return if end == digits.len() { n } else { std.f64.NAN }
+        }
+    }
+    let end = decimal_end(digits)
+    if end != digits.len() { return std.f64.NAN }
+    parse_decimal(digits)
+}
+
+pub fn parse_decimal(text: str) -> f64 {
+    match text {
+        "Infinity" | "+Infinity" => std.f64.INFINITY
+        "-Infinity" => std.f64.NEG_INFINITY
+        _ => std.num.parse_f64(text) ?? std.f64.NAN
+    }
+}
+
+/// Where the number that `text` starts with ends, or 0 when it doesn't start with one.
+pub fn decimal_end(text: str) -> u64 {
+    let len = text.len()
+    let at: u64 = if text.starts_with("-") || text.starts_with("+") { 1 } else { 0 }
+    if text.matches_at(at, "Infinity") { return at + 8 }
+    let whole = text.skip_bytes(at) { c => is_digit(c) }
+    let digits = whole - at
+    let end = whole
+    if end < len && text.byte(end) == '.' {
+        end = text.skip_bytes(whole + 1) { c => is_digit(c) }
+        digits += end - whole - 1
+    }
+    if digits == 0 { return 0 }
+    if end < len && (text.byte(end) == 'e' || text.byte(end) == 'E') {
+        let from = end + 1
+        if from < len && (text.byte(from) == '-' || text.byte(from) == '+') { from += 1 }
+        let last = text.skip_bytes(from) { c => is_digit(c) }
+        if last > from { end = last }
+    }
+    end
+}
+
+/// Reads digits of `radix` from `at` and moves past them. NaN when there are none.
+pub fn whole_prefix(text: str, mut at: u64, radix: u64) -> f64 {
+    let from = at
+    let n: f64 = 0.0
+    while at < text.len() {
+        let .Some(digit) = digit_value(text.byte(at), radix) else { break }
+        n = n * radix.to_f64() + digit.to_f64()
+        at += 1
+    }
+    if at == from { std.f64.NAN } else { n }
+}
+
+pub fn number_to_text(n: f64) -> str {
+    let out: str = ""
+    if n.is_nan() { return "NaN" }
+    if n.is_infinite() { return if n > 0.0 { "Infinity" } else { "-Infinity" } }
+    if n.abs() < 9_007_199_254_740_992.0 && n.to_i64().to_f64() == n {
+        out.push_i64(n.to_i64())
+        return out
+    }
+    out.push_f64_shortest_compact(n)
+    // Blood writes 1e16 and 1.5e-6 where JavaScript writes the digits out, up to 21 of them.
+    let .Some(e) = out.find_sub_in(0, out.len(), "e") else { return out }
+    let exponent = std.num.parse_i64(out[e + 1..]) ?? 0
+    if exponent >= 21 { return "${out[0..e]}e+$exponent" }
+    if exponent < -6 { return out }
+    let digits = out[0..e].clone().replace(".", "")
+    digits = digits.replace("-", "")
+    let sign = if n < 0.0 { "-" } else { "" }
+    if exponent < 0 { return "${sign}0.${"0".repeat((-1 - exponent).to_u64())}$digits" }
+    "$sign$digits${"0".repeat(exponent.to_u64() + 1 - digits.len())}"
+}
+
+pub fn Heap.to_text(mut h: Heap, v: Val) -> Str fails { Fault } {
+    if v is .Text(s) { return s }
+    let out: str = ""
+    h.write_text(mut out, v, 0)?
+    h.adopt(move out)?
+}
+
+/// Appends what `String(v)` gives. Lists inside lists make this call itself, up to `MAX_DEPTH`.
+pub fn Heap.write_text(mut h: Heap, mut out: str, v: Val, depth: u64) fails { Fault } {
+    let shown: str = match v {
+        .Undefined | .Unset | .Cell(_) => "undefined"
+        .Null => "null"
+        .Bool(b) => if b { "true" } else { "false" }
+        .Num(n) => number_to_text(n)
+        .Text(s) => h.text(s).to_owned()
+        .Native(_) | .Tool(_) => "[function]"
+        .Object(id) => match h.objects[id.to_u64()].kind {
+            .List => return h.write_list(mut out, id, ",", depth)?
+            .Error => {
+                let name = h.field(id, "name")?
+                let message = h.field(id, "message")?
+                if message.is_empty() { move name } else { "$name: $message" }
+            }
+            .Map => "[object Map]"
+            .Set => "[object Set]"
+            .Function => "[function]"
+            .Pattern => "/${h.field(id, "source")?}/${h.field(id, "flags")?}"
+            .Date => if h.objects[id.to_u64()].items[0] is .Num(at) { date_text(at) } else { "Invalid Date" }
+            .Plain => "[object Object]"
+        }
+    }
+    h.charge(shown.len())?
+    out.push(shown)
+}
+
+/// `join`: missing values are blank.
+pub fn Heap.write_list(mut h: Heap, mut out: str, list: u32, separator: str, depth: u64) fails { Fault } {
+    if depth >= MAX_DEPTH { fail range_error("this list contains itself, or is nested too deeply") }
+    let count = h.objects[list.to_u64()].items.len()
+    h.spend(count)?
+    for i in 0..count {
+        if i > 0 { h.charge(separator.len())?; out.push(separator) }
+        let v = h.objects[list.to_u64()].items[i]
+        if !(v is .Undefined | .Null) { h.write_text(mut out, v, depth + 1)? }
+    }
+}
+
+/// A field as text, for the interpreter's own objects.
+pub fn Heap.field(mut h: Heap, object: u32, name: str) -> str fails { Fault } {
+    let key = h.name(name)?
+    if h.get(object, .Text(key)) is .Some(v) {
+        let s = if v is .Text(s) { s } else { Str { id: key.id, len: 0 } }
+        h.text(s).to_owned()
+    } else { "" }
+}
+
+pub fn Heap.strictly_equal(mut h: Heap, a: Val, b: Val) -> bool fails { Fault } {
+    let .Text(x) = a else { return a == b }
+    let .Text(y) = b else { return false }
+    if x == y || x.len != y.len { return x == y }
+    h.spend(x.len.to_u64() / 64)?
+    h.text(x) == h.text(y)
+}
+
+/// `==`: null matches undefined, and different kinds are compared as numbers.
+pub fn Heap.loosely_equal(mut h: Heap, a: Val, b: Val) -> bool fails { Fault } {
+    let a_empty = a is .Undefined | .Null
+    let b_empty = b is .Undefined | .Null
+    if a_empty || b_empty { return a_empty && b_empty }
+    if h.type_of(a) == h.type_of(b) { return h.strictly_equal(a, b)? }
+    // An object is compared as its text.
+    if a is .Object(_) { let s = h.to_text(a)?; return h.loosely_equal(.Text(s), b)? }
+    if b is .Object(_) { let s = h.to_text(b)?; return h.loosely_equal(a, .Text(s))? }
+    h.to_number(a)? == h.to_number(b)?
+}
+
+/// The key a `Map` or `Set` files `v` under: equal text shares one name, and -0 is 0.
+pub fn Heap.map_key(mut h: Heap, v: Val) -> Val fails { Fault } {
+    match v {
+        .Text(s) => .Text(h.name_of(s)?)
+        .Num(n) => if n.is_nan() { .Unset } else { .Num(n + 0.0) }
+        _ => v
+    }
+}
+
+/// Operators on two numbers.
+@inline
+pub fn arithmetic(operator: Operator, x: f64, y: f64) -> Val {
+    match operator {
+        .Add => .Num(x + y)
+        .Subtract => .Num(x - y)
+        .Multiply => .Num(x * y)
+        .Less => .Bool(x < y)
+        .LessEqual => .Bool(x <= y)
+        .Greater => .Bool(x > y)
+        .GreaterEqual => .Bool(x >= y)
+        .Equal | .Same => .Bool(x == y)
+        .NotEqual | .NotSame => .Bool(x != y)
+        .Divide => .Num(x / y)
+        .Remainder => .Num(x % y)
+        .Power => .Num(power(x, y))
+        .And => .Num((to_i32(x) & to_i32(y)).to_f64())
+        .Or => .Num((to_i32(x) | to_i32(y)).to_f64())
+        .Xor => .Num((to_i32(x) ^ to_i32(y)).to_f64())
+        .ShiftLeft => .Num((to_i32(x).to_u32() << (to_i32(y).to_u32() & 31)).to_i32().to_f64())
+        .ShiftRight => .Num((to_i32(x) >> (to_i32(y) & 31)).to_f64())
+        .ShiftRightZero => .Num((to_i32(x).to_u32() >> (to_i32(y).to_u32() & 31)).to_f64())
+        .In | .InstanceOf => .Bool(false)
+    }
+}
+
+priv fn power(x: f64, y: f64) -> f64 {
+    if y.is_nan() || (x.abs() == 1.0 && y.is_infinite()) { return std.f64.NAN }
+    std.f64.pow(x, y)
+}
+
+/// The low 32 bits, as the bitwise operators use them.
+pub fn to_i32(n: f64) -> i32 {
+    if n.abs() < 2_147_483_648.0 { return n.to_i32() }
+    if n.is_nan() || n.is_infinite() { return 0 }
+    let low = std.f64.trunc(n) % 4_294_967_296.0
+    low.to_i64().to_i32()
+}
+
+/// Operators when at least one side isn't a number.
+pub fn Heap.operate(mut h: Heap, operator: Operator, a: Val, b: Val) -> Val fails { Fault } {
+    match operator {
+        .Same => .Bool(h.strictly_equal(a, b)?)
+        .NotSame => .Bool(!h.strictly_equal(a, b)?)
+        .Equal => .Bool(h.loosely_equal(a, b)?)
+        .NotEqual => .Bool(!h.loosely_equal(a, b)?)
+        .Add => {
+            let left = if a is .Object(_) { Val.Text(h.to_text(a)?) } else { a }
+            let right = if b is .Object(_) { Val.Text(h.to_text(b)?) } else { b }
+            if left is .Text(_) || right is .Text(_) {
+                let x = h.to_text(left)?
+                let y = h.to_text(right)?
+                return .Text(h.concat(x, y)?)
+            }
+            .Num(h.to_number(left)? + h.to_number(right)?)
+        }
+        .Less | .LessEqual | .Greater | .GreaterEqual => {
+            let left = h.primitive(a)?
+            let right = h.primitive(b)?
+            if left is .Text(x) && right is .Text(y) {
+                h.spend(std.num.min(x.len, y.len).to_u64() / 64)?
+                let order: f64 = match h.text(x).cmp(h.text(y)) { .Less => -1.0, .Equal => 0.0, .Greater => 1.0 }
+                return arithmetic(operator, order, 0.0)
+            }
+            let x = h.to_number(left)?
+            arithmetic(operator, x, h.to_number(right)?)
+        }
+        .In => {
+            if !(b is .Object(_)) { fail type_error("the right side of `in` must be an object") }
+            let name = h.field_key(a)?
+            let .Object(id) = b else { return .Bool(false) }
+            if h.objects[id.to_u64()].kind == .List && h.whole_number(name) is .Some(i) {
+                return .Bool(i < h.objects[id.to_u64()].items.len())
+            }
+            .Bool(h.find(id, name) is .Some(_))
+        }
+        .InstanceOf => {
+            let .Native(maker) = b else { fail type_error("the right side of `instanceof` must be a built-in type") }
+            .Bool(h.made_by(a, maker))
+        }
+        _ => {
+            let x = h.to_number(a)?
+            arithmetic(operator, x, h.to_number(b)?)
+        }
+    }
+}
+
+/// An object as the text or number that `<` compares.
+priv fn Heap.primitive(mut h: Heap, v: Val) -> Val fails { Fault } {
+    let .Object(id) = v else { return v }
+    if h.objects[id.to_u64()].kind == .Date { return h.objects[id.to_u64()].items[0] }
+    .Text(h.to_text(v)?)
+}
+
+pub fn Heap.apply(mut h: Heap, prefix: Prefix, v: Val) -> Val fails { Fault } {
+    match prefix {
+        .Not => .Bool(!h.truthy(v))
+        .Negate => .Num(-(h.to_number(v)?))
+        .Plus => .Num(h.to_number(v)?)
+        .Invert => .Num((~to_i32(h.to_number(v)?)).to_f64())
+        .TypeOf => .Text(h.name(h.type_of(v))?)
+        .Void => .Undefined
+    }
+}

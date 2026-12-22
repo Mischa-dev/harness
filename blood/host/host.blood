@@ -73,7 +73,7 @@ pub fn House.open(socket: str) -> House
 
 pub fn House.close(move h: House) needs { std.sys.Fs, std.sys.Net, std.sys.Poll } {
     let House { board, bell, poller, listener, socket } = move h
-    board.release_mutex()
+    board.release_with { move m => m.into_inner().close() }
     bell.release()
     std.sys.Fs.close_quiet(move listener)
     let _ = try std.sys.Poll.close(mut poller)

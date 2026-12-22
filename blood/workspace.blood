@@ -1,3 +1,3 @@
 /// Every part of the runtime is a package, and `caps` says what it may touch. The compiler checks
 /// that, so a part with no caps can't reach the disk, the network or the clock.
-Workspace { members: ["agent", "bench", "core", "fake", "host", "log", "net", "net/call", "trial", "walls", "walls/judge", "wire"] }
+Workspace { members: ["agent", "bench", "broker", "core", "fake", "home", "host", "log", "mind", "net", "net/call", "script", "script/cli", "settings", "tiny", "trial", "walls", "walls/judge", "wire"] }

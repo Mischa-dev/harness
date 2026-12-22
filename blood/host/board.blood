@@ -3,7 +3,7 @@ namespace harness.host
 
 /// An agent the host knows. While it rests, this is all of it that is in memory. A desk keeps its
 /// number for as long as the host runs.
-pub struct Desk {
+pub linear struct Desk {
     name: str
     mail: Vec<harness.core.Event>
     /// A thread is living this agent right now.
@@ -12,9 +12,11 @@ pub struct Desk {
     stop: bool
     /// When to wake it. 0 is only when something arrives.
     due: i64
+    /// Ends the model call it is waiting for.
+    bell: Option<std.sys.Waker>
 }
 
-pub struct Board {
+pub linear struct Board {
     desks: Vec<Desk>
     /// Where each agent's desk is.
     places: Map<str, u64>
@@ -28,7 +30,15 @@ priv fn Board.place(b: Board, name: str) -> Option<u64> {
     b.places.lookup(name)
 }
 
-pub fn Board.new() -> Board { Board { desks: [], places: Map.new<str, u64>(), lines: [], ended: [] } }
+pub fn Board.new() -> Board { Board { desks: Vec.new_linear<Desk>(), places: Map.new<str, u64>(), lines: [], ended: [] } }
+
+fn Board.close(move b: Board) {
+    let Board { desks, .. } = move b
+    desks.drain_with { move d =>
+        let Desk { bell, .. } = move d
+        if move bell is .Some(w) { w.release() }
+    }
+}
 
 /// The board, and a way to wake the thread that watches the sockets.
 pub service Office {
@@ -48,6 +58,8 @@ pub service Office {
     fn work(now: i64, room: u64) -> Work
     fn add(name: str, due: i64)
     fn known() -> Vec<str>
+    /// Rings `bell` when something urgent arrives for the agent, or at once if it has.
+    fn hang(name: str, move bell: Option<std.sys.Waker>)
 }
 
 pub struct Work {
@@ -59,13 +71,14 @@ pub struct Work {
     pub next: i64
 }
 
-pub layer Office.Open(move board: Shared<Mutex<Board>>, bell: std.sys.Waker): Office {
+pub layer Office.Open(board: Shared<Mutex<Board>>, bell: std.sys.Waker): Office {
     fn leave(name: str, event: harness.core.Event) -> bool {
         let found = board.with_mutex { mut b =>
             let place = b.place(name)
             if place is .Some(i) {
                 if event is .Halted { b.desks[i].stop = true }
                 b.desks[i].mail.push(event.clone())
+                if is_urgent(event) && b.desks[i].bell is .Some(bell) { bell.wake() }
             }
             place is .Some(_)
         }
@@ -129,10 +142,25 @@ pub layer Office.Open(move board: Shared<Mutex<Board>>, bell: std.sys.Waker): Of
         board.with_mutex { mut b =>
             if b.place(name) is .Some(_) { return }
             b.places.insert(name.clone(), b.desks.len())
-            b.desks.push(Desk { name: name.clone(), mail: [], awake: false, stop: false, due })
+            b.desks.push_linear(Desk { name: name.clone(), mail: [], awake: false, stop: false, due, bell: .None })
         }
     }
-    fn known() -> Vec<str> { board.with_mutex { mut b => [d.name.clone() for d in b.desks] } }
+    fn known() -> Vec<str> {
+        board.with_mutex { mut b =>
+            let names: Vec<str> = []
+            for i in 0..b.desks.len() { names.push(b.desks[i].name.clone()) }
+            names
+        }
+    }
+    fn hang(name: str, move bell: Option<std.sys.Waker>) {
+
+        let old = board.with_mutex { mut b =>
+            let .Some(i) = b.place(name) else { return move bell }
+            if bell is .Some(w) && b.desks[i].mail.any({ e => is_urgent(e) }) { w.wake() }
+            std.mem.replace(mut b.desks[i].bell, move bell)
+        }
+        if move old is .Some(w) { w.release() }
+    }
 }
 
 /// Whether this should cut a model call short. The rest waits for the call to end.

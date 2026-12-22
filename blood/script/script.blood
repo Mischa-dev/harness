@@ -1,0 +1,87 @@
+/// Code Mode: a model writes a small JavaScript program that calls tools and combines what they
+/// return, so only its answer goes into the model's context.
+///
+/// A program is compiled in one pass to instructions for a stack machine. This package has no caps,
+/// so tools are the only things a program can reach, and they come through `Door`.
+namespace harness.script
+
+/// Runs a tool for a script.
+pub service Door {
+    fn call(name: str, arguments: std.json.Value) -> std.json.Value fails { ToolProblem };
+}
+
+/// A tool call that didn't work. The script can catch it, and the host still counts it.
+pub struct ToolProblem {
+    pub message: str
+}
+
+/// What one script may use. A script that needs more stops with an error.
+@derive(Copy)
+pub struct Limits {
+    pub steps: u64 = 50_000_000
+    /// Everything allocated counts, because nothing is freed until the script ends.
+    pub bytes: u64 = 67_108_864
+    pub depth: u64 = 1_000
+    pub calls: u64 = 100
+    pub source: u64 = 65_536
+    pub result: u64 = 262_144
+}
+
+pub struct Outcome {
+    /// What the script returned, as JSON text. `null` when it returned nothing or failed.
+    pub value: str
+    pub logs: Vec<str>
+    pub calls: u64
+    /// Every call that failed, even if the script hid it.
+    pub failures: Vec<str>
+    pub error: Option<Problem>
+    pub steps: u64
+    pub bytes: u64
+}
+
+@derive(Eq)
+pub struct Problem {
+    pub message: str
+    /// The source line, from 1.
+    pub line: u32
+}
+
+/// Runs a script. Each name in `tools` is a function that takes one object of arguments.
+pub fn run(source: str, tools: Vec<str>, limits: Limits) -> Outcome needs { Door } {
+    let m = Machine { heap: Heap { bytes: limits.bytes, steps: limits.steps }, program: Program {}, tools: tools.clone(), limits }
+    let value = "null"
+    let error: Option<Problem> = try {
+        value = m.answer(source)?
+        .None
+    } catch {
+        Fault.Mistake { message, line } => .Some(Problem { message, line })
+        Fault.Stop(message) => .Some(Problem { message, line: m.line() })
+        Fault.Error { name, message } => .Some(Problem { message: "$name: $message", line: m.line() })
+        Fault.Throw(v) => .Some(Problem { message: m.shown(v), line: m.line() })
+    }
+    Outcome {
+        value: move value, logs: std.mem.take(mut m.logs), calls: m.calls, failures: std.mem.take(mut m.failures), error: move error
+        steps: limits.steps - m.heap.steps, bytes: limits.bytes - m.heap.bytes
+    }
+}
+
+priv fn Machine.answer(mut m: Machine, source: str) -> str needs { Door } fails { Fault } {
+    if source.len() > m.limits.source { fail .Mistake { message: "the script is longer than ${m.limits.source} bytes", line: 1 } }
+    let _ = m.heap.name("this")?
+    let v = m.run(m.compile(source, false)?)?
+    let out: str = ""
+    if !m.heap.write_json(mut out, v, "", 0)? { return "null" }
+    if out.len() > m.limits.result {
+        fail .Stop("the result is ${out.len()} bytes, and may be at most ${m.limits.result}: return less")
+    }
+    out
+}
+
+/// What was thrown, as text.
+priv fn Machine.shown(mut m: Machine, v: Val) -> str {
+    let out: str = ""
+    let written = try {
+        if m.heap.kind(v) is .Some(.Plain) { let _ = m.heap.write_json(mut out, v, "", 0)? } else { m.heap.write_text(mut out, v, 0)? }
+    }
+    if written is .Err(_) { "the script threw something too large to show" } else { out }
+}

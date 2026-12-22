@@ -34,3 +34,8 @@ pub layer harness.own.Outlet.Desk(move name: str): harness.own.Outlet needs { Of
         if !sent { fail harness.policy.ToolFailed { why: "there is no agent called `${to[6..to.len()]}`" } }
     }
 }
+
+pub layer harness.mind.Interrupt.Desk(move name: str): harness.mind.Interrupt needs { Office } {
+    fn ring(bell: std.sys.Waker) { Office.hang(name, .Some(bell.share())) }
+    fn hush() { Office.hang(name, .None) }
+}
