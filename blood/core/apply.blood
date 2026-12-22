@@ -158,12 +158,9 @@ priv fn State.ask(mut s: State, reserve: u64, offset: i32) {
 priv fn State.take_reply(mut s: State, reply: Reply) {
     s.context = reply.usage.input + reply.usage.cache_read + reply.usage.cache_write + reply.usage.output
     let turn = s.turn ?? Turn {}
-    let words: Vec<str> = []
-    for p in reply.parts {
-        if p is .Text(t) { words.push(t.clone()) }
-    }
+    let words = reply.words()
     if turn.closing && reply.stop != .Calls {
-        s.handoff = std.text.join(words, "\n")
+        s.handoff = words
         s.messages.clear()
         s.context = 0
         s.turn = .None
@@ -186,9 +183,7 @@ priv fn State.take_reply(mut s: State, reply: Reply) {
         s.show("Your last reply was too long and was cut off. Carry on in smaller pieces.")
         return
     }
-    if turn.reply_to != "" && words.len() > 0 {
-        s.send(turn.reply_to, std.text.join(words, "\n"))
-    }
+    if turn.reply_to != "" && words != "" { s.send(turn.reply_to, words) }
     s.turn = .None
 }
 

@@ -48,6 +48,14 @@ pub fn Cleared.messages(c: Cleared) -> u64 { c.messages }
 /// It only reads, or only changes the agent itself, so running it again after a crash is harmless.
 pub fn Cleared.repeatable(c: Cleared) -> bool { c.repeatable }
 
+/// The agent a call is for, as its tools see it.
+pub struct Caller {
+    pub home: str
+    pub state: harness.core.State
+    pub now: i64
+    pub rules: harness.core.Rules
+}
+
 /// The tools an agent has.
 pub service Toolbox {
     /// Describes every tool to the model. Read once, when the gate is made.
@@ -55,5 +63,5 @@ pub service Toolbox {
     /// The effects this call would have. It must not touch the world.
     fn effects(name: str, arguments: std.json.Value) -> Vec<Effect> fails { ToolFailed }
     /// Performs a call that was cleared.
-    fn run(call: Cleared) -> Output fails { ToolFailed }
+    fn run(call: Cleared, me: Caller) -> Output fails { ToolFailed }
 }

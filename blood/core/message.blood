@@ -64,3 +64,15 @@ pub struct Reply {
     pub usage: Usage
     pub stop: Stop
 }
+
+/// What a reply says, without its calls.
+pub fn Reply.words(r: Reply) -> str {
+    let out = ""
+    for p in r.parts {
+        if p is .Text(text) {
+            if out != "" { out.push("\n") }
+            out.push(text)
+        }
+    }
+    out
+}

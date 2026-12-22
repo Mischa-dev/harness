@@ -1,0 +1,192 @@
+/// The tools every agent has: speaking, coming back to things, and remembering.
+///
+/// Except for `say`, they change nothing but the agent itself, so what they do is recorded with
+/// their result and a crash can't leave one without the other.
+namespace harness.own
+
+/// Carries the agent's words out. It fails only when they certainly didn't arrive.
+pub service Outlet {
+    fn deliver(to: str, text: str) fails { harness.policy.ToolFailed }
+}
+
+pub fn specs() -> Vec<harness.core.ToolSpec> {
+    [
+        spec("say", "Send a message. Your reply to whoever wrote to you goes out by itself, so use this for everyone else, or to say something before you are done.",
+            r#"{"to":{"type":"string"},"text":{"type":"string"}}"#, r#""to","text""#),
+        spec("remind", "Come back to something later. You wake at that time with `text`. A reminder with the same key is replaced. Give `at` in your owner's time as YYYY-MM-DD HH:MM, or `in_minutes`. With `tell`, the text goes straight there and you don't wake.",
+            r#"{"key":{"type":"string"},"text":{"type":"string"},"at":{"type":"string"},"in_minutes":{"type":"integer"},"repeat":{"type":"string","description":"once, daily, weekdays, weekly or a number of minutes"},"tell":{"type":"string"}}"#, r#""key","text""#),
+        spec("cancel", "Drop a reminder.", r#"{"key":{"type":"string"}}"#, r#""key""#),
+        spec("remember", "Keep a fact for later conversations. A note with the same key is replaced.",
+            r#"{"key":{"type":"string"},"text":{"type":"string"}}"#, r#""key","text""#),
+        spec("forget", "Drop a note.", r#"{"key":{"type":"string"}}"#, r#""key""#),
+        spec("recall", "Search everything you have heard, said, noted and found, back to the beginning.",
+            r#"{"words":{"type":"string"}}"#, r#""words""#),
+        spec("more", "Read on in a result that was cut short.", r#"{"call":{"type":"integer"},"from":{"type":"integer"}}"#, r#""call","from""#),
+        spec("rest", "Choose when you look around next, if nothing happens before.", r#"{"minutes":{"type":"integer"}}"#, r#""minutes""#),
+    ]
+}
+
+/// What a call would do, or `.None` if it isn't one of these tools.
+pub fn effects(name: str, arguments: std.json.Value) -> Option<Vec<harness.policy.Effect>> {
+    match name {
+        "say" => .Some([.SendMessage { conversation: text(arguments, "to") }])
+        "remind" => {
+            let to = text(arguments, "tell")
+            .Some(if to == "" { [] } else { [.SendMessage { conversation: to }] })
+        }
+        "cancel" | "remember" | "forget" | "recall" | "more" | "rest" => .Some([])
+        _ => .None
+    }
+}
+
+pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<harness.policy.Output>
+    needs { Outlet, std.sys.Fs } fails { harness.policy.ToolFailed } {
+    let args = call.arguments()
+    let key = text(args, "key")
+    .Some(match call.name() {
+        "say" => {
+            Outlet.deliver(text(args, "to"), text(args, "text"))?
+            did("Sent.", [])
+        }
+        "remind" => remind(args, me)?
+        "cancel" => {
+            if !me.state.due.any({ d => d.key == key }) { fail problem("there is no reminder with that key") }
+            did("Cancelled.", [.Unplanned { key }])
+        }
+        "remember" => did("Noted.", [.Noted { key, text: text(args, "text") }])
+        "forget" => {
+            if !me.state.notes.any({ n => n.key == key }) { fail problem("there is no note with that key") }
+            did("Forgotten.", [.Forgot { key }])
+        }
+        "recall" => did(recall(text(args, "words"), me)?, [])
+        "more" => did(more(number(args, "call") ?? 0, number(args, "from") ?? 0, me)?, [])
+        "rest" => {
+            let minutes = std.num.clamp<i64>(number(args, "minutes") ?? 60, 5, 1_440)
+            did("You will look around in $minutes minutes.", [.Slept { until: me.now + minutes * 60_000 }])
+        }
+        _ => { return .None }
+    })
+}
+
+priv fn remind(args: std.json.Value, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+    let at = if number(args, "in_minutes") is .Some(m) {
+        me.now + std.num.clamp<i64>(m, 1, 5_256_000) * 60_000
+    } else {
+        let written = text(args, "at")
+        let parsed: Option<std.time.Timestamp> = try std.time.parse_rfc3339("${written.replace(" ", "T")}:00Z")
+        let .Some(t) = parsed else { fail problem("give `at` as YYYY-MM-DD HH:MM, or `in_minutes`") }
+        t.ns / 1_000_000 - me.rules.offset.to_i64() * 60_000
+    }
+    if at <= me.now { fail problem("that time has passed") }
+    let repeat: harness.core.Repeat = match text(args, "repeat") {
+        "" | "once" => .Once
+        "daily" => .Daily
+        "weekdays" => .Weekdays
+        "weekly" => .Weekly
+        other => {
+            let minutes: Option<u64> = try other.parse_u64()
+            let .Some(m) = minutes else { fail problem("`repeat` is once, daily, weekdays, weekly or a number of minutes") }
+            .Every { ms: std.num.clamp<u64>(m, 5, 525_600) * 60_000 }
+        }
+    }
+    if me.state.due.len() >= 50 { fail problem("you already have 50 reminders. Cancel some first") }
+    let due = harness.core.Due { key: text(args, "key"), text: text(args, "text"), at, repeat, tell: text(args, "tell") }
+    did("Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}.", [.Planned { due }])
+}
+
+/// The rest of a long result, from its place in the log.
+priv fn more(call: i64, from: i64, me: harness.policy.Caller) -> str needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
+    let whole = ""
+    each_past(me.home) { entry =>
+        if entry.event is .Finished { call: n, text, .. } { if n.to_i64() == call { whole = text.clone() } }
+    }?
+    let start = whole.floor_char_boundary(std.num.min<u64>(std.num.max<i64>(from, 0).to_u64(), whole.len()))
+    if start >= whole.len() { fail problem("there is nothing more") }
+    let end = whole.floor_char_boundary(std.num.min<u64>(start + harness.core.VIEW - 200, whole.len()))
+    if end == whole.len() { return whole[start..end].clone() }
+    "${whole[start..end]}\n[${whole.len() - end} bytes left. Go on with from: $end.]"
+}
+
+struct Found { at: i64, who: str, text: str, score: f64 }
+
+/// The passages that have the most, and the rarest, of these words. Newer ones win a tie.
+///
+/// It reads every log from the start. That is a few milliseconds for a year of messages, and there
+/// is no index to keep right.
+priv fn recall(query: str, me: harness.policy.Caller) -> str needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
+    let words: Vec<str> = []
+    for w in query.lower().split(" ") {
+        if w.len() > 1 && !words.contains(w) && words.len() < 16 { words.push(w.clone()) }
+    }
+    if words.is_empty() { fail problem("give a few words to look for") }
+    // Two passes would need every passage twice, so rarity is worked out at the end, from who has what.
+    let having: Vec<u64> = [0 for _ in words]
+    let found: Vec<(i64, str, str, u64)> = []
+    each_past(me.home) { entry =>
+        let said: Option<(str, str)> = match entry.event {
+            .Heard { from, text, trust, .. } => if trust == .Outside { .None } else { .Some((from.clone(), text.clone())) }
+            .Digested { account, .. } => .Some(("a reader, about outside words", account.clone()))
+            .Replied { reply, .. } => .Some(("you", reply.words()))
+            .Noted { key, text } => .Some(("your note $key", text.clone()))
+            .Finished { text, failed: false, .. } => .Some(("a result", text.clone()))
+            _ => .None
+        }
+        if said is .Some(s) {
+            let lower = s.1.lower()
+            let has: u64 = 0
+            for i in 0..words.len() {
+                if lower.contains(words[i]) { has = has | (1u64 << i); having[i] += 1 }
+            }
+            if has != 0 { found.push((entry.at, s.0.clone(), around(s.1, lower, words), has)) }
+        }
+    }?
+    let ranked: Vec<Found> = []
+    for f in found {
+        let score: f64 = 0.0
+        for i in 0..words.len() {
+            if f.3 & (1u64 << i) != 0 { score += 1.0 / having[i].to_f64() + 1.0 }
+        }
+        ranked.push(.{ at: f.0, who: f.1.clone(), text: f.2.clone(), score })
+    }
+    ranked.sort_by { a, b => if a.score == b.score { b.at.cmp(a.at) } else { b.score.cmp(a.score) } }
+    if ranked.is_empty() { return "Nothing found." }
+    let out = ""
+    for f in ranked.slice(0, std.num.min<u64>(ranked.len(), 8)) {
+        out.push("[${harness.core.day_text(f.at)}] ${f.who}: ${f.text}\n")
+    }
+    out
+}
+
+/// Up to 600 bytes of `text` around the first word that was looked for, on one line.
+priv fn around(text: str, lower: str, words: Vec<str>) -> str {
+    let first = text.len()
+    for w in words { first = std.num.min<u64>(first, lower.find(w) ?? first) }
+    let start = text.floor_char_boundary(if first > 100 { first - 100 } else { 0 })
+    let end = text.floor_char_boundary(std.num.min<u64>(start + 600, text.len()))
+    let line = text[start..end].clone().replace("\n", " ")
+    let before = if start > 0 { "..." } else { "" }
+    let after = if end < text.len() { "..." } else { "" }
+    "$before$line$after"
+}
+
+priv fn each_past(home: str, each: harness.core.Entry -> ()) needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
+    try { harness.agent.each_entry(home, harness.agent.logs_in(home)?, each)? } catch {
+        _ => fail problem("the log can't be read right now")
+    }
+}
+
+priv fn did(text: str, move events: Vec<harness.core.Event>) -> harness.policy.Output { .{ text: text.clone(), events } }
+
+priv fn problem(why: str) -> harness.policy.ToolFailed { .{ why: why.clone() } }
+
+priv fn spec(name: str, description: str, properties: str, required: str) -> harness.core.ToolSpec {
+    .{ name: name.clone(), description: description.clone(), parameters: "{\"type\":\"object\",\"properties\":$properties,\"required\":[$required]}" }
+}
+
+pub fn text(args: std.json.Value, key: str) -> str {
+    if args.get_view(key) is .Some(v) { v.as_str() ?? "" } else { "" }
+}
+
+pub fn number(args: std.json.Value, key: str) -> Option<i64> {
+    if args.get_view(key) is .Some(v) { v.as_i64() } else { .None }
+}

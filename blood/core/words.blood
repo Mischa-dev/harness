@@ -35,7 +35,7 @@ priv fn situation(s: State, local: i64) -> str {
 /// One arrival. Every line of someone else's words starts with "> ", so they can't pass for the
 /// runtime's own.
 priv fn shown(a: Arrival) -> str {
-    let who = if a.trust == .Outside { "A reader's account of words from ${brief(a.from)}" } else { brief(a.from) }
+    let who = if a.trust == .Outside { "A reader's account of words from outside" } else { brief(a.from) }
     let where = if a.reply_to == "" { "" } else { " (your reply goes to ${brief(a.reply_to)})" }
     "$who$where:\n> ${a.text.replace("\r", "").replace("\n", "\n> ")}"
 }
@@ -55,9 +55,9 @@ priv fn brief(text: str) -> str {
     "${line[0..line.floor_char_boundary(157)]}..."
 }
 
-priv fn day_text(at: i64) -> str { std.time.format_date(date_of(at)) }
+pub fn day_text(at: i64) -> str { std.time.format_date(date_of(at)) }
 
-priv fn clock_text(at: i64) -> str {
+pub fn clock_text(at: i64) -> str {
     let date = date_of(at)
     let minutes = at % DAY / 60_000
     "${std.time.weekday_short(std.time.weekday(date))} ${std.time.format_date(date)} ${two(minutes / 60)}:${two(minutes % 60)}"

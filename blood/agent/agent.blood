@@ -122,7 +122,7 @@ priv fn whole_life(home: str, numbers: Vec<u64>) -> harness.core.State
 }
 
 /// Everything that ever happened in these logs, oldest first.
-priv fn each_entry(home: str, numbers: Vec<u64>, each: harness.core.Entry -> () fails E)
+pub fn each_entry(home: str, numbers: Vec<u64>, each: harness.core.Entry -> () fails E)
     needs { std.sys.Fs } fails { std.sys.IoError, Unreadable, harness.log.Corrupt, E } {
     let bytes = std.bytes.Bytes.new()
     for n in numbers {
