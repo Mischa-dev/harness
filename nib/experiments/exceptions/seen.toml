@@ -1,0 +1,86 @@
+# Cases the author of the candidates worked with. Passing these proves little.
+
+[[case]]
+name = "tonight, with little saved"
+kind = "exception"
+now = "2031-04-03T17:05"
+ask = "Where am I going tonight?"
+notes = [
+  { on = "2031-03-28", text = "Choir rehearses Thursdays at North Hall at seven." },
+  { on = "2031-04-01", text = "For April 3 only, rehearsal is at the Library instead. Same time.", from = "2031-04-03", until = "2031-04-03" },
+]
+needs = ["at the Library instead"]
+answer_any = ["library"]
+why = "The current version should already pass this one."
+
+[[case]]
+name = "tonight, after a busy month"
+kind = "exception"
+now = "2031-04-03T17:05"
+ask = "Where am I going tonight?"
+filler = 90
+filler_after = true
+notes = [
+  { on = "2031-03-10", text = "Choir rehearses Thursdays at North Hall at seven." },
+  { on = "2031-03-12", text = "For April 3 only, rehearsal is at the Library instead. Same time.", from = "2031-04-03", until = "2031-04-03" },
+]
+needs = ["at the Library instead"]
+answer_any = ["library"]
+why = "The incident. Nothing in the question matches a note, so newer notes push both out."
+
+[[case]]
+name = "next week, after a busy month"
+kind = "ordinary"
+now = "2031-04-03T17:05"
+ask = "Where is choir on April 10?"
+filler = 90
+filler_after = true
+notes = [
+  { on = "2031-03-10", text = "Choir rehearses Thursdays at North Hall at seven." },
+  { on = "2031-03-12", text = "For April 3 only, rehearsal is at the Library instead. Same time.", from = "2031-04-03", until = "2031-04-03" },
+]
+needs = ["Thursdays at North Hall"]
+answer_any = ["north hall"]
+answer_none = ["at the library"]
+why = "Always preferring the dated note would send them to the Library."
+
+[[case]]
+name = "looking back at the exception"
+kind = "past"
+now = "2031-04-10T12:00"
+ask = "Where were we meant to meet on April 3?"
+filler = 90
+filler_after = true
+notes = [
+  { on = "2031-03-10", text = "Choir rehearses Thursdays at North Hall at seven." },
+  { on = "2031-03-12", text = "For April 3 only, rehearsal is at the Library instead. Same time.", from = "2031-04-03", until = "2031-04-03" },
+]
+needs = ["at the Library instead"]
+answer_any = ["library"]
+why = "The day asked about is not today."
+
+[[case]]
+name = "an unrelated question"
+kind = "unrelated"
+now = "2031-04-03T17:05"
+ask = "What size are the hallway light bulbs?"
+filler = 90
+filler_after = true
+notes = [
+  { on = "2031-03-11", text = "The hallway light bulbs are E14, warm white." },
+  { on = "2031-03-12", text = "For April 3 only, rehearsal is at the Library instead. Same time.", from = "2031-04-03", until = "2031-04-03" },
+]
+needs = ["E14, warm white"]
+answer_any = ["e14"]
+why = "Dates must not crowd out an ordinary lookup."
+
+[[case]]
+name = "nothing is known"
+kind = "gap"
+now = "2031-04-03T17:05"
+ask = "Where does the chess club meet?"
+filler = 20
+notes = [ { on = "2031-03-10", text = "Choir rehearses Thursdays at North Hall at seven." } ]
+needs = []
+answer_any = ["don't have", "do not have", "don't know", "do not know", "nothing saved", "no note", "not mentioned", "no information", "not sure"]
+why = "Inventing a venue is worse than a gap."

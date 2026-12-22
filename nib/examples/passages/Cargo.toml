@@ -1,0 +1,17 @@
+[package]
+name = "nib-passages"
+description = "An edition whose assistant never summarizes and works from a few original passages."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nib.workspace = true
+nib-turn.workspace = true
+nib-model.workspace = true
+async-trait.workspace = true
+jiff.workspace = true
+
+[lints]
+workspace = true
