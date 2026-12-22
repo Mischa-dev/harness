@@ -1,0 +1,150 @@
+/// What an agent does next. This is the whole loop: the runtime does the step, adds an event saying
+/// how it went, and asks again.
+namespace harness.core
+
+pub enum Step {
+    /// Nothing to do before this time, unless something arrives. `.None` means only then.
+    Rest { until: Option<i64> }
+    /// Ask the model.
+    Ask
+    /// Have a reader with no tools turn outside words into an account of them.
+    Read { key: str, from: str, text: str }
+    ReadResult { call: u64, text: str }
+    /// Run a call. `allowed` means the owner said yes to exactly this one.
+    Run { call: Call, allowed: bool }
+    /// Record this event. Nothing outside the agent has to happen.
+    Record(Event)
+}
+
+/// The owner's limits. The agent can't change them.
+pub struct Rules {
+    /// Millionths of a dollar a day.
+    pub daily_limit: u64 = 15_000_000
+    /// The most one model call can cost.
+    pub reserve: u64 = 0
+    pub turns_per_hour: u64 = 30
+    pub messages_per_hour: u64 = 30
+    /// Model calls in one turn.
+    pub steps: u64 = 25
+    /// Tokens after which a conversation ends with a handoff.
+    pub context: u64 = 80_000
+    /// Look around this long after the last turn began when the agent didn't choose. 0 is never.
+    pub look_every: i64 = 0
+    /// The owner's minutes east of UTC.
+    pub offset: i32 = 0
+}
+
+pub const UNKNOWN: str = "The runtime stopped while this was running. It may or may not have happened. Check before trying again."
+
+pub fn next(s: State, rules: Rules, now: i64) -> Step {
+    if s.paused is .Some(_) || s.asking { return .Rest { until: .None } }
+
+    // Something the owner should hear has to come before any new work.
+    for c in s.calls { if c.phase is .Unread(text) { return .ReadResult { call: c.n, text: text.clone() } } }
+    for c in s.aside { if c.phase is .Unread(text) { return .ReadResult { call: c.n, text: text.clone() } } }
+    for a in s.inbox { if !a.read { return .Read { key: a.key.clone(), from: a.from.clone(), text: a.text.clone() } } }
+
+    for c in s.aside {
+        match c.phase {
+            .Waiting => { return .Run { call: c.clone(), allowed: false } }
+            .Allowed { until } => {
+                if now >= until { return .Record(lapsed(c.n)) }
+                return .Run { call: c.clone(), allowed: true }
+            }
+            .Held { until } => if now >= until { return .Record(lapsed(c.n)) }
+            _ => {}
+        }
+    }
+
+    let urgent = s.inbox.any { a => a.urgent }
+    for c in s.calls {
+        if !(c.phase is .Waiting) { continue }
+        if urgent {
+            return .Record(.Finished { call: c.n, text: "Not run: something urgent arrived first.", failed: true })
+        }
+        return .Run { call: c.clone(), allowed: false }
+    }
+    // Anything left is still running.
+    if s.calls.len() > 0 { return .Rest { until: .None } }
+
+    for d in s.due {
+        if now >= d.at { return .Record(.Fired { key: d.key.clone(), next: d.after(now, rules.offset) }) }
+    }
+
+    let turn_open = s.turn is .Some(_)
+    let look = look_at(s, rules)
+    let wanted = turn_open || urgent || s.inbox.len() > 0 || look != 0 && now >= look
+    if !wanted { return .Rest { until: soonest(s, look, now) } }
+    if now < s.retry_at { return .Rest { until: .Some(s.retry_at) } }
+
+    if limit_hit(s, rules, now) is .Some(why) { return .Record(.Paused { why }) }
+    if s.turn is .Some(turn) {
+        if turn.steps >= rules.steps + 1 || turn.stuck >= 3 { return .Record(.Halted) }
+        if s.context >= rules.context && !turn.closing { return .Record(.Closing) }
+    } else if s.context >= rules.context {
+        return .Record(.Closing)
+    }
+    .Ask
+}
+
+/// What to record when the runtime starts: whatever was running when it stopped has no known end.
+pub fn State.recover(s: State) -> Vec<Event> {
+    let out: Vec<Event> = []
+    if s.asking { out.push(.Failed { why: .Lost, retry_after_ms: 0 }) }
+    for c in s.calls { if c.phase is .Started { out.push(.Finished { call: c.n, text: UNKNOWN, failed: true }) } }
+    for c in s.aside { if c.phase is .Started { out.push(.Finished { call: c.n, text: UNKNOWN, failed: true }) } }
+    out
+}
+
+/// Why nothing more may run, if a limit is reached.
+priv fn limit_hit(s: State, rules: Rules, now: i64) -> Option<str> {
+    let b = s.budget
+    let today = (now + rules.offset.to_i64() * 60_000) / DAY
+    let spent = if b.day == today { b.spent } else { 0 }
+    if spent.saturating_add(rules.reserve) > rules.daily_limit { return .Some("today's budget is used up") }
+    let hour_ago = now - HOUR
+    if s.turn is .None && b.turns.count({ t => t > hour_ago }) >= rules.turns_per_hour {
+        return .Some("it woke too often in the last hour")
+    }
+    if b.messages.count({ t => t > hour_ago }) >= rules.messages_per_hour {
+        return .Some("it sent too many messages in the last hour")
+    }
+    .None
+}
+
+priv fn look_at(s: State, rules: Rules) -> i64 {
+    if s.look != 0 { return s.look }
+    if rules.look_every == 0 { return 0 }
+    let n = s.budget.turns.len()
+    if n == 0 { 0 } else { s.budget.turns[n - 1] + rules.look_every }
+}
+
+priv fn soonest(s: State, look: i64, now: i64) -> Option<i64> {
+    let best: Option<i64> = if look != 0 { .Some(look) } else { .None }
+    for d in s.due { best = .Some(std.num.min<i64>(best ?? d.at, d.at)) }
+    for c in s.aside { if c.phase is .Held { until } { best = .Some(std.num.min<i64>(best ?? until, until)) } }
+    best
+}
+
+priv fn lapsed(call: u64) -> Event {
+    .Finished { call, text: "The owner didn't answer in time, so it wasn't run.", failed: true }
+}
+
+/// When this comes again after `now`. Times missed while the runtime was off come once, not once each.
+pub fn Due.after(d: Due, now: i64, offset: i32) -> Option<i64> {
+    let step = match d.repeat {
+        .Once => { return .None }
+        .Daily | .Weekdays => DAY
+        .Weekly => 7 * DAY
+        // Never more often than every 5 minutes.
+        .Every { ms } => std.num.max<i64>(std.num.min<u64>(ms, 365 * 86_400_000).to_i64(), 300_000)
+    }
+    let missed = if now > d.at { (now - d.at) / step } else { 0 }
+    let at = d.at + (missed + 1) * step
+    if d.repeat == .Weekdays {
+        // 1 January 1970 was a Thursday, so day 2 was a Saturday.
+        let weekday = ((at + offset.to_i64() * 60_000) / DAY + 5) % 7
+        if weekday == 0 { at += 2 * DAY } else if weekday == 1 { at += DAY }
+    }
+    .Some(at)
+}

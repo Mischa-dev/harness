@@ -1,0 +1,113 @@
+/// An agent's state: what its events add up to.
+namespace harness.core
+
+@derive(Eq, Hash, bind.Pack)
+pub struct State {
+    /// The time of the newest event.
+    pub at: i64 = 0
+    /// The conversation so far, exactly as the model has seen it.
+    pub messages: Vec<Message> = []
+    /// What the last conversation handed to this one.
+    pub handoff: str = ""
+    /// Tokens the last model call read.
+    pub context: u64 = 0
+    pub inbox: Vec<Arrival> = []
+    /// Calls from the last reply. The model gets all their results at once.
+    pub calls: Vec<Call> = []
+    /// Calls the conversation isn't waiting for: held ones, and messages on their way out.
+    pub aside: Vec<Call> = []
+    pub turn: Option<Turn> = .None
+    pub asking: bool = false
+    pub due: Vec<Due> = []
+    pub notes: Vec<Note> = []
+    /// When to look around with nothing new. 0 is never.
+    pub look: i64 = 0
+    pub paused: Option<str> = .None
+    pub budget: Budget = Budget {}
+    /// Model calls that failed in a row, and when to try again.
+    pub failures: u64 = 0
+    pub retry_at: i64 = 0
+    /// How many calls there have been. Each call's number is its name in the log.
+    pub numbered: u64 = 0
+    /// Keys heard lately, newest last.
+    pub heard: Vec<str> = []
+}
+
+/// Words waiting for the model.
+@derive(Eq, Hash, bind.Pack)
+pub struct Arrival {
+    pub key: str
+    pub from: str
+    pub text: str
+    pub at: i64
+    /// Outside words come with `read` false, and stay here until a reader has replaced them.
+    pub trust: Trust
+    pub read: bool
+    pub urgent: bool
+    pub reply_to: str
+}
+
+@derive(Eq, Hash, bind.Pack)
+pub struct Call {
+    pub n: u64
+    /// The provider's name for it. Empty for a message the runtime sends.
+    pub id: str
+    pub name: str
+    pub arguments: str
+    pub phase: Phase
+}
+
+@derive(Eq, Hash, bind.Pack)
+pub enum Phase {
+    Waiting
+    /// It may have happened. Only the call's own result says so.
+    Started
+    /// Back with outside words nobody has read yet.
+    Unread(str)
+    Held { until: i64 }
+    /// The owner said yes to this call, and it lapses at `until`.
+    Allowed { until: i64 }
+    Done { text: str, failed: bool }
+}
+
+/// One run of work, from waking to resting.
+@derive(Eq, Hash, bind.Pack)
+pub struct Turn {
+    /// Model calls so far.
+    pub steps: u64 = 0
+    pub reply_to: str = ""
+    /// Outside words are part of this turn, even if only a reader saw them.
+    pub outside: bool = false
+    /// Steps in a row where every call failed.
+    pub stuck: u64 = 0
+    /// This turn's last words become the handoff.
+    pub closing: bool = false
+}
+
+@derive(Eq, Hash, bind.Pack)
+pub struct Note {
+    pub key: str
+    pub text: str
+    pub at: i64
+}
+
+/// What has been used. Money is in millionths of a dollar.
+@derive(Eq, Hash, bind.Pack)
+pub struct Budget {
+    /// The owner's day that `spent` is for, in days since 1970.
+    pub day: i64 = 0
+    pub spent: u64 = 0
+    pub total: u64 = 0
+    /// Held back for the model call that is running.
+    pub reserved: u64 = 0
+    pub turns: Vec<i64> = []
+    pub messages: Vec<i64> = []
+}
+
+pub const HOUR: i64 = 3_600_000
+pub const DAY: i64 = 86_400_000
+/// The tool that carries the agent's words to somewhere else.
+pub const SAY: str = "say"
+/// The most of one result the model sees. The rest stays in the log.
+pub const VIEW: u64 = 16_384
+const REMEMBERED_KEYS: u64 = 1_024

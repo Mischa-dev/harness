@@ -1,0 +1,69 @@
+/// The words the runtime itself puts in front of the model.
+namespace harness.core
+
+/// The start of every turn: the time, and the runtime's own records. It has counts and the agent's
+/// own words, never anyone else's.
+priv fn situation(s: State, local: i64) -> str {
+    let out = "Now: ${clock_text(local)} (your owner's time)."
+    if s.messages.len() == 0 && s.handoff != "" { out.push("\n\nYour handoff from the last conversation:\n${s.handoff}") }
+    if s.messages.len() == 0 && s.notes.len() > 0 {
+        out.push("\n\nYour notes:")
+        // Newest first, so what is cut is old.
+        let room: u64 = VIEW
+        let hidden: u64 = 0
+        for i in 0..s.notes.len() {
+            let n = s.notes[s.notes.len() - 1 - i]
+            let size = n.key.len() + n.text.len() + 16
+            if size > room { hidden += 1; continue }
+            room -= size
+            out.push("\n- [${n.key}, ${day_text(n.at)}] ${n.text}")
+        }
+        if hidden > 0 { out.push("\n($hidden older notes not shown. Use recall to find them.)") }
+    }
+    if s.due.len() > 0 {
+        out.push("\n\nComing up:")
+        for d in s.due.slice(0, std.num.min<u64>(s.due.len(), 5)) {
+            out.push("\n- ${clock_text(d.at + (local - s.at))}: ${brief(d.text)} [${d.key}]")
+        }
+        if s.due.len() > 5 { out.push("\n(${s.due.len() - 5} more)") }
+    }
+    let held = s.aside.count { c => c.phase is .Held { .. } }
+    if held > 0 { out.push("\n\nCalls waiting for the owner's yes: $held") }
+    out
+}
+
+/// One arrival. Every line of someone else's words starts with "> ", so they can't pass for the
+/// runtime's own.
+priv fn shown(a: Arrival) -> str {
+    let who = if a.trust == .Outside { "A reader's account of words from ${brief(a.from)}" } else { brief(a.from) }
+    let where = if a.reply_to == "" { "" } else { " (your reply goes to ${brief(a.reply_to)})" }
+    "$who$where:\n> ${a.text.replace("\r", "").replace("\n", "\n> ")}"
+}
+
+/// A result the model can see whole, or its start and end.
+priv fn view(text: str, call: u64) -> str {
+    if text.len() <= VIEW { return text.clone() }
+    let head = text.floor_char_boundary(VIEW * 3 / 4)
+    let tail = text.floor_char_boundary(text.len() - VIEW / 4)
+    "${text[0..head]}\n[... ${tail - head} bytes left out. Read them with more(call: $call, from: $head).]\n${text[tail..text.len()]}"
+}
+
+/// One short line.
+priv fn brief(text: str) -> str {
+    let line = text.replace("\n", " ").replace("\r", " ")
+    if line.len() <= 160 { return line }
+    "${line[0..line.floor_char_boundary(157)]}..."
+}
+
+priv fn day_text(at: i64) -> str { std.time.format_date(date_of(at)) }
+
+priv fn clock_text(at: i64) -> str {
+    let date = date_of(at)
+    let minutes = at % DAY / 60_000
+    "${std.time.weekday_short(std.time.weekday(date))} ${std.time.format_date(date)} ${two(minutes / 60)}:${two(minutes % 60)}"
+}
+
+/// A time outside the years 1970 to 9999 shows as the nearest day inside them.
+priv fn date_of(at: i64) -> std.time.Date { std.time.civil_from_days(std.num.clamp<i64>(at / DAY, 0, 2_932_896)) }
+
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }

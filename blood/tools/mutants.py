@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Breaks the core on purpose, one line at a time, and checks that its tests notice.
+
+Works on copies in a temporary folder. Usage: tools/mutants.py
+"""
+import concurrent.futures, pathlib, shutil, subprocess, sys, tempfile
+
+HERE = pathlib.Path(__file__).resolve().parent.parent
+# (what breaks, file, old, new). `old` must appear exactly once.
+MUTANTS = [
+    ("a started call is forgotten after a crash", "next.blood",
+     "for c in s.calls { if c.phase is .Started { out", "for c in s.calls { if c.phase is .Allowed { .. } { out"),
+    ("a started message is forgotten after a crash", "next.blood",
+     "for c in s.aside { if c.phase is .Started { out", "for c in s.aside { if c.phase is .Done { .. } { out"),
+    ("a held call is lost", "apply.blood", "            s.aside.push(held)\n", ""),
+    ("stopping doesn't stop", "apply.blood", "            s.collect()\n            s.turn = .None\n", ""),
+    ("a no counts as a yes", "apply.blood", "c.phase = if yes {", "c.phase = if yes || true {"),
+    ("a yes never lapses", "next.blood",
+     "                if now >= until { return .Record(lapsed(c.n)) }\n                return", "                return"),
+    ("held calls run without a yes", "next.blood",
+     "            .Held { until } => if now >= until { return .Record(lapsed(c.n)) }",
+     "            .Held { until } => { return .Run { call: c.clone(), allowed: true } }"),
+    ("outside words skip the reader", "apply.blood", "read: trust != .Outside", "read: true"),
+    ("unread outside words are shown", "apply.blood",
+     "if !a.read { s.inbox.push(a.clone()); continue }", ""),
+    ("a repeated message counts twice", "apply.blood", "if s.heard.contains(key) { return }", ""),
+    ("a pause is ignored", "next.blood", "if s.paused is .Some(_) || s.asking", "if s.asking"),
+    ("a second answer is asked for during a call", "next.blood",
+     "if s.calls.len() > 0 { return .Rest { until: .None } }", ""),
+    ("the model can be asked in the middle of its calls", "apply.blood", "if s.asking || s.calls.len() > 0 { return }", "if s.asking { return }"),
+    ("spending is not counted", "apply.blood", "b.spent = b.spent.saturating_add(cost)", ""),
+    ("a crash hides what a call cost", "apply.blood",
+     "s.budget.spend(if why is .Busy | .Rejected { 0 } else { s.budget.reserved })", "s.budget.spend(0)"),
+    ("the budget is checked too late", "next.blood", "spent.saturating_add(rules.reserve) >", "spent >"),
+    ("stopping leaves a call without a result", "apply.blood",
+     "                if !(c.phase is .Done { .. }) { c.phase = .Done { text, failed: true } }", "                let _ = text"),
+    ("results arrive one at a time", "apply.blood",
+     "s.calls.len() > 0 && s.calls.all({ c => c.phase is .Done { .. } })", "s.calls.any({ c => c.phase is .Done { .. } })"),
+]
+
+
+def run(mutant):
+    what, name, old, new = mutant
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp) / "blood"
+        root.mkdir()
+        shutil.copytree(HERE / "core", root / "core")
+        shutil.copy(HERE / "package.lock", root)
+        (root / "workspace.blood").write_text('Workspace { members: ["core"] }\n')
+        path = root / "core" / name
+        text = path.read_text()
+        if text.count(old) != 1:
+            return what, f"can't apply: {text.count(old)} matches"
+        path.write_text(text.replace(old, new))
+        done = subprocess.run(["blood", "test", "--release"], cwd=root, capture_output=True, text=True, timeout=300)
+        out = done.stdout + done.stderr
+        if "refused=0" not in out:
+            return what, "doesn't compile: " + out[-600:]
+        if done.returncode == 0:
+            return what, "NOT CAUGHT"
+        why = [line for line in out.splitlines() if "custom:" in line]
+        return what, "caught: " + (why[0].split("custom:")[1][:150] if why else "by another test")
+
+
+with concurrent.futures.ThreadPoolExecutor(2) as pool:
+    results = list(pool.map(run, MUTANTS))
+for what, verdict in results:
+    print(f"{what}: {verdict}")
+missed = [r for r in results if not r[1].startswith("caught")]
+print(f"{len(results) - len(missed)} of {len(results)} caught")
+sys.exit(bool(missed))

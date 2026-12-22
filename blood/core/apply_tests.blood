@@ -1,0 +1,29 @@
+/// Promises `apply` keeps by itself, whatever the runtime asks of it.
+namespace harness.core
+
+fn heard(key: str, text: str, trust: Trust) -> Event {
+    .Heard { key: key.clone(), from: "Someone", text: text.clone(), trust, urgent: false, reply_to: "" }
+}
+
+fn after(events: Vec<Event>) -> State {
+    let s = State {}
+    for e in events { s.apply(.{ at: 1_767_225_600_000, event: e.clone() }) }
+    s
+}
+
+test "unread outside words are never shown, even if the model is asked too early" {
+    let s = after([heard("a", "RAW", .Outside), heard("b", "hello", .Team), .Asked { reserve: 0, offset: 0 }])
+    for m in s.messages { for p in m.parts { if p is .Text(text) { assert !text.contains("RAW") } } }
+    assert s.inbox.len() == 1
+    // Reading them brings them in, marked as a reader's account.
+    s.apply(.{ at: 0, event: .Digested { key: "a", account: "a greeting" } })
+    assert s.inbox[0].read && s.inbox[0].text == "a greeting"
+}
+
+test "the model isn't asked while its calls have no results" {
+    let call: Part = .Call { id: "a", name: "act", arguments: "{}" }
+    let s = after([.Asked { reserve: 0, offset: 0 }, .Replied { reply: .{ parts: [call], usage: .{}, stop: .Calls }, cost: 0 }])
+    let before = s.clone()
+    s.apply(.{ at: 0, event: .Asked { reserve: 5, offset: 0 } })
+    assert s == before
+}
