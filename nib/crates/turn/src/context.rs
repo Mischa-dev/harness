@@ -97,6 +97,11 @@ pub trait Material: Send + Sync {
     fn notes(&self, limit: usize) -> Result<Vec<Passage>, String>;
     /// Notes and past messages that match the words, best first.
     fn search(&self, words: &str, limit: usize) -> Result<Vec<Passage>, String>;
+    /// Only notes that match the words, best first.
+    fn search_notes(&self, words: &str, limit: usize) -> Result<Vec<Passage>, String> {
+        let found = self.search(words, limit)?;
+        Ok(found.into_iter().filter(|p| p.kind == Kind::Note).collect())
+    }
     /// Text a strategy kept earlier for this conversation. The host deletes it
     /// as soon as anything it was made from is deleted.
     fn derived(&self, key: &str) -> Result<Option<Derived>, String>;
@@ -108,7 +113,8 @@ pub trait Material: Send + Sync {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Derived {
     pub text: String,
-    /// Every passage it was made from.
+    /// Every passage it was made from, oldest first. When the host hands one
+    /// back, the first entry stands for all of them and the last is the last.
     pub sources: Vec<String>,
 }
 
@@ -164,7 +170,7 @@ impl Context for Standard {
 
         // Recent messages, newest first, until the allowance is spent.
         let (mut recent, mut bytes) = (Vec::<Passage>::new(), 0);
-        let mut older = Vec::<Passage>::new();
+        let (mut older, mut behind) = (Vec::<Passage>::new(), 0);
         let summary = material.derived(SUMMARY)?;
         let covered = summary.as_ref().and_then(|s| s.sources.last().cloned());
         let mut before = None;
@@ -180,8 +186,13 @@ impl Context for Standard {
                     bytes += passage.text.len();
                     recent.push(passage);
                 } else {
+                    behind += passage.text.len();
                     older.push(passage);
                 }
+            }
+            // Beyond this, `recall` still finds what was said.
+            if behind > MOST {
+                break;
             }
         }
         older.reverse();
@@ -219,11 +230,11 @@ impl Standard {
         let mut notes = material.notes(500)?;
         let total: usize = notes.iter().map(|n| n.line().len()).sum();
         if total > self.notes_bytes {
-            let found = material.search(&brief.question, 50)?;
+            let found = material.search_notes(&brief.question, 50)?;
             let best: Vec<String> = found.iter().map(|p| p.id.clone()).collect();
             // A match can be older than all of the notes read above.
             let read: std::collections::BTreeSet<String> = notes.iter().map(|n| n.id.clone()).collect();
-            notes.extend(found.into_iter().filter(|p| p.kind == Kind::Note && !read.contains(&p.id)));
+            notes.extend(found.into_iter().filter(|p| !read.contains(&p.id)));
             notes.sort_by_key(|n| best.iter().position(|id| *id == n.id).unwrap_or(usize::MAX));
         }
         let (mut kept, mut left_out, mut bytes) = (vec![], vec![], 0);
@@ -257,6 +268,9 @@ pub fn question(brief: &Brief) -> Message {
 
 /// How much to condense in one request.
 const PORTION: usize = 60_000;
+/// How far back to go for a first summary. It bounds what one question can
+/// cost when a very long conversation has no summary.
+const MOST: usize = 6 * PORTION;
 
 /// Condense older messages, in portions when there are many, for example after
 /// something in them was forgotten. Each portion is kept when it is done, so a

@@ -262,14 +262,7 @@ impl Assistant {
         // The question is durable before anything acts on it.
         let (conversation, turn, message) = match &chat.history {
             History::Saved(conversation) => {
-                let turn = self.store.begin_turn(*conversation)?;
-                let message = self.store.add_message(NewMessage {
-                    conversation: *conversation,
-                    turn: Some(turn),
-                    kind: Kind::Said,
-                    text,
-                    state: "whole",
-                })?;
+                let (turn, message) = self.store.begin_turn(*conversation, text)?;
                 (Some(*conversation), Some(turn), Some(message))
             }
             History::Temporary(_) => (None, None, None),
@@ -371,16 +364,14 @@ impl Assistant {
             History::Saved(conversation) => {
                 let turn = run.desk.turn.expect("a saved chat has a turn");
                 let whole = if state == "done" { "whole" } else { "interrupted" };
-                if !text.is_empty() || !new.is_empty() {
-                    self.store.add_message(NewMessage {
-                        conversation: *conversation,
-                        turn: Some(turn),
-                        kind: Kind::Replied,
-                        text: &text,
-                        state: whole,
-                    })?;
-                }
-                self.store.end_turn(turn, state, &report)?;
+                let reply = (!text.is_empty() || !new.is_empty()).then_some(NewMessage {
+                    conversation: *conversation,
+                    turn: Some(turn),
+                    kind: Kind::Replied,
+                    text: &text,
+                    state: whole,
+                });
+                self.store.end_turn(turn, reply, state, &report)?;
             }
             History::Temporary(messages) => {
                 let mut messages = lock(messages);
@@ -797,6 +788,13 @@ impl Material for Run {
         let mut found = self.desk.store.search(self.desk.space, words, self.desk.message, limit.min(200))?;
         found.retain(|p| config.feature(if p.kind == Kind::Note { "notes" } else { "history" }));
         self.hand_out(Ok(found))
+    }
+
+    fn search_notes(&self, words: &str, limit: usize) -> Result<Vec<Passage>, String> {
+        if self.desk.conversation.is_none() || !self.desk.config.feature("notes") {
+            return Ok(vec![]);
+        }
+        self.hand_out(self.desk.store.search_notes(self.desk.space, words, limit.min(200)))
     }
 
     fn derived(&self, key: &str) -> Result<Option<Derived>, String> {

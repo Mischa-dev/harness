@@ -418,6 +418,29 @@ async fn a_long_conversation_survives_forgetting_its_beginning() {
     assert_eq!((outcome.report.ended.as_str(), outcome.report.why), ("done", None));
     let sizes: Vec<usize> = outcome.report.requests.iter().map(|r| r.bytes).collect();
     assert!(sizes.len() > 2 && sizes.iter().all(|s| *s < 80_000), "{sizes:?}");
+    // Later turns carry the summary along and not a list of all it covers.
+    let later = say(&nib, &chat, "and again").await.report;
+    assert!(later.used.len() < 40 && later.used[0].starts_with('d'), "{:?}", later.used);
+    assert!(nib.store.describe(1, &later.used[0]).starts_with("(a summary of"));
+    assert!(nib.store.is_behind(&later.used[0], "m20").unwrap());
+}
+
+/// However much was said about something, a note about it is still found.
+#[tokio::test]
+async fn talk_does_not_hide_a_note() {
+    let world = World::at("2031-04-01T18:00");
+    let script = Arc::new(Script::new([Script::text("At seven.")]));
+    let nib = world.scripted(&script);
+    nib.store.add_note(1, "Choir starts at seven", None, None, None).unwrap();
+    for i in 0..200 {
+        nib.store.add_note(1, &format!("Something else to remember, number {i}"), None, None, None).unwrap();
+    }
+    let old = nib.store.new_conversation(1).unwrap();
+    for _ in 0..300 {
+        nib.store.begin_turn(old, "choir choir choir").unwrap();
+    }
+    let outcome = say(&nib, &chat(&nib), "When is choir?").await;
+    assert!(outcome.report.used.contains(&"n1".to_string()));
 }
 
 /// Seen with a real small model: it saved the exception and dropped the rule.

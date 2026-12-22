@@ -9,7 +9,7 @@ use std::{
 use nib::{
     Assistant, Chat, History, Outcome, Report,
     outbox::{Action, Attempt},
-    store::{Result, say, split_ref, unique},
+    store::{Result, say, unique},
 };
 use serde_json::{Value, json};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
@@ -165,12 +165,7 @@ impl Hub {
     pub fn trace(&self, r: &Report) -> Value {
         let store = &self.assistant.store;
         let texts = |refs: &[String]| -> Vec<Value> {
-            let text = |reference: &str| match split_ref(reference) {
-                Some(('n', id)) => store.note(self.space, id).map(|n| n.text),
-                Some((_, id)) => store.message_text(self.space, id),
-                None => Ok(String::new()),
-            };
-            refs.iter().take(40).map(|r| json!({ "id": r, "text": text(r).unwrap_or_default() })).collect()
+            refs.iter().take(40).map(|r| json!({ "id": r, "text": store.describe(self.space, r) })).collect()
         };
         let (input, output, estimated) = r.tokens();
         let model = self.assistant.config().ok().and_then(|c| c.local.model);

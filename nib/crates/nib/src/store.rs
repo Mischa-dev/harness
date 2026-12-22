@@ -5,6 +5,7 @@
 //! on the token path.
 
 use std::{
+    collections::BTreeSet,
     fs::File,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
@@ -75,16 +76,20 @@ CREATE TABLE notes (
   from_day TEXT, to_day TEXT, source INTEGER, state TEXT NOT NULL DEFAULT 'current', replaced_by INTEGER,
   at INTEGER NOT NULL, day TEXT NOT NULL);
 CREATE INDEX notes_by_space ON notes (space, state, id);
-CREATE VIRTUAL TABLE words USING fts5(text, ref UNINDEXED, space UNINDEXED, tokenize = 'porter unicode61');
+CREATE VIRTUAL TABLE words USING fts5(text, space UNINDEXED, tokenize = 'porter unicode61');
+CREATE VIRTUAL TABLE note_words USING fts5(text, space UNINDEXED, tokenize = 'porter unicode61');
 CREATE TABLE derived (
-  conversation INTEGER NOT NULL, key TEXT NOT NULL, text TEXT NOT NULL, sources TEXT NOT NULL,
-  PRIMARY KEY (conversation, key)) WITHOUT ROWID;
+  id INTEGER PRIMARY KEY AUTOINCREMENT, conversation INTEGER NOT NULL, key TEXT NOT NULL, text TEXT NOT NULL,
+  last TEXT NOT NULL, UNIQUE (conversation, key));
+CREATE TABLE derived_from (ref TEXT NOT NULL, derived INTEGER NOT NULL, PRIMARY KEY (ref, derived)) WITHOUT ROWID;
+CREATE INDEX derived_from_by_derived ON derived_from (derived);
 CREATE TABLE turns (
   id INTEGER PRIMARY KEY AUTOINCREMENT, conversation INTEGER NOT NULL, state TEXT NOT NULL,
   stopped INTEGER NOT NULL DEFAULT 0, process TEXT NOT NULL, started INTEGER NOT NULL, ended INTEGER, report TEXT);
 CREATE TABLE calls (
   id INTEGER PRIMARY KEY AUTOINCREMENT, turn INTEGER, parent INTEGER, via TEXT NOT NULL, tool TEXT NOT NULL,
   arguments TEXT NOT NULL, state TEXT NOT NULL, bytes INTEGER, note TEXT, ms INTEGER, at INTEGER NOT NULL);
+CREATE INDEX calls_by_turn ON calls (turn);
 CREATE TABLE actions (
   id INTEGER PRIMARY KEY AUTOINCREMENT, space INTEGER NOT NULL, turn INTEGER, reminder INTEGER, retry_of INTEGER,
   via TEXT NOT NULL, account TEXT NOT NULL, recipient TEXT NOT NULL, kind TEXT NOT NULL, content TEXT NOT NULL,
@@ -111,6 +116,8 @@ CREATE INDEX spending_by_day ON spending (day);
 
 pub struct Store {
     db: Mutex<Connection>,
+    /// A connection that does not wait for the disk. Only for token counts.
+    counts: Mutex<Option<Connection>>,
     pub clock: Arc<dyn Clock>,
     pub zone: TimeZone,
     pub home: PathBuf,
@@ -177,6 +184,7 @@ impl Store {
 
         let path = home.join("nib.db");
         let mut db = Connection::open(&path)?;
+        db.set_prepared_statement_cache_capacity(64);
         db.busy_timeout(std::time::Duration::from_secs(10))?;
         // FULL makes a commit wait for the disk, so "saved" means saved.
         db.execute_batch(
@@ -196,13 +204,24 @@ impl Store {
             // Another process may have created it while this one waited.
             if tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? == 0 {
                 tx.execute_batch(SCHEMA)?;
-                tx.execute_batch("INSERT INTO words(words, rank) VALUES ('secure-delete', 1)")?;
+                tx.execute_batch(
+                    "INSERT INTO words(words, rank) VALUES ('secure-delete', 1);
+                     INSERT INTO note_words(note_words, rank) VALUES ('secure-delete', 1);",
+                )?;
                 tx.execute("INSERT INTO spaces (name, shared) VALUES ('me', 0)", [])?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
             tx.commit()?;
         }
-        let store = Self { db: Mutex::new(db), clock, zone, home: home.to_path_buf(), process, _alive: alive };
+        let store = Self {
+            db: Mutex::new(db),
+            counts: Mutex::default(),
+            clock,
+            zone,
+            home: home.to_path_buf(),
+            process,
+            _alive: alive,
+        };
         store.recover()?;
         Ok(store)
     }
@@ -225,6 +244,25 @@ impl Store {
     /// deciding and writing cannot interleave with another writer.
     pub(crate) fn write<T>(&self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
         let mut db = self.db();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let out = f(&tx)?;
+        tx.commit()?;
+        Ok(out)
+    }
+
+    /// The same, without waiting for the disk. It survives a crash of nib, and
+    /// losing power can undo it. Only for counts, where that is harmless.
+    fn count<T>(&self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+        let mut held = self.counts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let db = match &mut *held {
+            Some(db) => db,
+            none => {
+                let db = Connection::open(self.home.join("nib.db"))?;
+                db.busy_timeout(std::time::Duration::from_secs(10))?;
+                db.execute_batch("PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON;")?;
+                none.insert(db)
+            }
+        };
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let out = f(&tx)?;
         tx.commit()?;
@@ -417,7 +455,11 @@ impl Store {
                 return say("another conversation branches from this one, delete that first");
             }
             tx.execute(
-                "DELETE FROM words WHERE ref IN (SELECT 'm' || id FROM messages WHERE conversation = ?1)",
+                "DELETE FROM words WHERE rowid IN (SELECT id FROM messages WHERE conversation = ?1)",
+                [conversation],
+            )?;
+            tx.execute(
+                "DELETE FROM derived_from WHERE derived IN (SELECT id FROM derived WHERE conversation = ?1)",
                 [conversation],
             )?;
             tx.execute(
@@ -438,32 +480,30 @@ impl Store {
     // Messages
 
     pub fn add_message(&self, m: NewMessage<'_>) -> Result<i64> {
-        self.write(|tx| {
-            let (now, day) = (self.now(), self.day());
-            let space: i64 =
-                tx.query_row("SELECT space FROM conversations WHERE id = ?1", [m.conversation], |r| r.get(0))?;
-            let kind = if m.kind == Kind::Replied { "replied" } else { "said" };
-            tx.execute(
-                "INSERT INTO messages (conversation, turn, kind, text, state, at, day)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![m.conversation, m.turn, kind, m.text, m.state, now, day],
-            )?;
-            let id = tx.last_insert_rowid();
-            if !m.text.is_empty() {
-                tx.execute(
-                    "INSERT INTO words (text, ref, space) VALUES (?1, ?2, ?3)",
-                    params![m.text, format!("m{id}"), space],
-                )?;
-            }
-            if m.kind == Kind::Said {
-                let title: String = m.text.lines().next().unwrap_or("").chars().take(60).collect();
-                tx.execute(
-                    "UPDATE conversations SET title = ?2 WHERE id = ?1 AND title = ''",
-                    params![m.conversation, title],
-                )?;
-            }
-            Ok(id)
-        })
+        self.write(|tx| self.insert_message(tx, &m))
+    }
+
+    fn insert_message(&self, tx: &Transaction<'_>, m: &NewMessage<'_>) -> Result<i64> {
+        let (now, day) = (self.now(), self.day());
+        let space: i64 =
+            tx.query_row("SELECT space FROM conversations WHERE id = ?1", [m.conversation], |r| r.get(0))?;
+        let kind = if m.kind == Kind::Replied { "replied" } else { "said" };
+        tx.prepare_cached(
+            "INSERT INTO messages (conversation, turn, kind, text, state, at, day)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        )?
+        .execute(params![m.conversation, m.turn, kind, m.text, m.state, now, day])?;
+        let id = tx.last_insert_rowid();
+        if !m.text.is_empty() {
+            tx.prepare_cached("INSERT INTO words (rowid, text, space) VALUES (?1, ?2, ?3)")?
+                .execute(params![id, m.text, space])?;
+        }
+        if m.kind == Kind::Said {
+            let title: String = m.text.lines().next().unwrap_or("").chars().take(60).collect();
+            tx.prepare_cached("UPDATE conversations SET title = ?2 WHERE id = ?1 AND title = ''")?
+                .execute(params![m.conversation, title])?;
+        }
+        Ok(id)
     }
 
     /// Messages for a model, newest first, following branches back.
@@ -549,9 +589,9 @@ impl Store {
                 if changed == 0 {
                     return say(format!("there is no current note n{old} to replace"));
                 }
-                tx.execute("DELETE FROM words WHERE ref = ?1", [format!("n{old}")])?;
+                tx.execute("DELETE FROM note_words WHERE rowid = ?1", [old])?;
             }
-            tx.execute("INSERT INTO words (text, ref, space) VALUES (?1, ?2, ?3)", params![text, format!("n{id}"), space])?;
+            tx.execute("INSERT INTO note_words (rowid, text, space) VALUES (?1, ?2, ?3)", params![id, text, space])?;
             Ok(id)
         })
     }
@@ -579,63 +619,70 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// Best matches for some words among current notes and past messages.
+    /// Best matches for some words, notes and past messages by turns, so that a
+    /// long history cannot hide a note.
     pub fn search(&self, space: i64, text: &str, before: Option<i64>, limit: usize) -> Result<Vec<Passage>> {
-        let terms: Vec<String> = text
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| w.chars().count() > 1 && !COMMON.contains(&w.to_lowercase().as_str()))
-            .take(24)
-            .map(|w| format!("\"{w}\""))
-            .collect();
-        if terms.is_empty() {
-            return Ok(vec![]);
-        }
-        let db = self.db();
-        let mut q =
-            db.prepare_cached("SELECT ref FROM words WHERE words MATCH ?1 AND space = ?2 ORDER BY rank LIMIT ?3")?;
-        let refs = q
-            .query_map(params![terms.join(" OR "), space, (limit * 2) as i64], |r| r.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut notes = self.search_notes(space, text, limit)?.into_iter();
+        let mut messages = self.search_messages(space, text, before, limit)?.into_iter();
         let mut out = vec![];
-        for reference in refs {
-            let Some((kind, id)) = split_ref(&reference) else { continue };
-            let found = if kind == 'n' {
-                db.prepare_cached(
-                    "SELECT id, at, day, text, from_day, to_day FROM notes WHERE id = ?1 AND state = 'current'",
-                )?
-                .query_row([id], note_passage)
-                .optional()?
-            } else if id < before.unwrap_or(i64::MAX) {
-                db.prepare_cached("SELECT id, kind, at, day, text, state FROM messages WHERE id = ?1 AND recall = 1")?
-                    .query_row([id], message_passage)
-                    .optional()?
-            } else {
-                None
-            };
-            out.extend(found);
-            if out.len() == limit {
+        while out.len() < limit {
+            let (note, message) = (notes.next(), messages.next());
+            if note.is_none() && message.is_none() {
                 break;
             }
+            out.extend(note.into_iter().chain(message));
         }
+        out.truncate(limit);
         Ok(out)
+    }
+
+    pub fn search_notes(&self, space: i64, text: &str, limit: usize) -> Result<Vec<Passage>> {
+        let Some(terms) = terms(text) else { return Ok(vec![]) };
+        let db = self.db();
+        let mut q = db.prepare_cached(
+            "SELECT n.id, n.at, n.day, n.text, n.from_day, n.to_day FROM note_words w JOIN notes n ON n.id = w.rowid
+             WHERE note_words MATCH ?1 AND n.space = ?2 AND n.state = 'current' ORDER BY w.rank LIMIT ?3",
+        )?;
+        let rows = q.query_map(params![terms, space, limit as i64], note_passage)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn search_messages(&self, space: i64, text: &str, before: Option<i64>, limit: usize) -> Result<Vec<Passage>> {
+        let Some(terms) = terms(text) else { return Ok(vec![]) };
+        let db = self.db();
+        // Ranking comes first, so only the few that are wanted are read.
+        let mut q = db.prepare_cached(
+            "SELECT m.id, m.kind, m.at, m.day, m.text, m.state
+             FROM (SELECT rowid AS id, rank FROM words WHERE words MATCH ?1 AND space = ?2 AND rowid < ?3
+                   ORDER BY rank LIMIT ?4) w
+             JOIN messages m ON m.id = w.id WHERE m.recall = 1 ORDER BY w.rank",
+        )?;
+        let rows = q.query_map(params![terms, space, before.unwrap_or(i64::MAX), limit as i64], message_passage)?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// Whether every passage may still be sent. Checked right before sending.
     pub fn all_allowed(&self, space: i64, refs: &[String]) -> Result<bool> {
-        let db = self.db();
-        for reference in refs {
-            let Some((kind, id)) = split_ref(reference) else { return Ok(false) };
-            let sql = if kind == 'n' {
-                "SELECT 1 FROM notes WHERE id = ?1 AND space = ?2 AND state = 'current'"
-            } else {
-                "SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation
-                 WHERE m.id = ?1 AND c.space = ?2 AND m.recall = 1"
-            };
-            if db.prepare_cached(sql)?.query_row([id, space], |_| Ok(())).optional()?.is_none() {
-                return Ok(false);
-            }
+        let of =
+            |kind: char| -> BTreeSet<i64> { refs.iter().filter_map(|r| r.strip_prefix(kind)?.parse().ok()).collect() };
+        let (notes, messages, derived) = (of('n'), of('m'), of('d'));
+        if refs.iter().collect::<BTreeSet<_>>().len() != notes.len() + messages.len() + derived.len() {
+            return Ok(false);
         }
-        Ok(true)
+        let list = |ids: &BTreeSet<i64>| serde_json::to_string(ids).unwrap_or_default();
+        // One statement, so all of them are checked at one moment.
+        let found: i64 = self
+            .db()
+            .prepare_cached(
+                "SELECT (SELECT COUNT(*) FROM json_each(?2) j CROSS JOIN notes n ON n.id = j.value
+                         WHERE n.space = ?1 AND n.state = 'current')
+                      + (SELECT COUNT(*) FROM json_each(?3) j CROSS JOIN messages m ON m.id = j.value
+                         JOIN conversations c ON c.id = m.conversation WHERE c.space = ?1 AND m.recall = 1)
+                      + (SELECT COUNT(*) FROM json_each(?4) j CROSS JOIN derived d ON d.id = j.value
+                         JOIN conversations c ON c.id = d.conversation WHERE c.space = ?1)",
+            )?
+            .query_row(params![space, list(&notes), list(&messages), list(&derived)], |r| r.get(0))?;
+        Ok(found as usize == notes.len() + messages.len() + derived.len())
     }
 
     /// Forget a note or a message. The text is erased, anything summarized from
@@ -722,47 +769,111 @@ impl Store {
                 out.what = text;
             }
             for reference in &gone {
-                tx.execute("DELETE FROM words WHERE ref = ?1", [reference])?;
                 if let Some(id) = reference.strip_prefix('m') {
+                    tx.execute("DELETE FROM words WHERE rowid = ?1", [id])?;
                     tx.execute("UPDATE messages SET recall = 0 WHERE id = ?1", [id])?;
+                } else {
+                    tx.execute("DELETE FROM note_words WHERE rowid = ?1", [&reference[1..]])?;
                 }
-                out.summaries_dropped += tx.execute(
-                    "DELETE FROM derived WHERE EXISTS (SELECT 1 FROM json_each(sources) WHERE value = ?1)",
-                    [reference],
-                )?;
+                let made: Vec<i64> = {
+                    let mut q = tx.prepare_cached("SELECT derived FROM derived_from WHERE ref = ?1")?;
+                    q.query_map([reference], |r| r.get(0))?.collect::<Result<_, _>>()?
+                };
+                for id in made {
+                    tx.execute("DELETE FROM derived_from WHERE derived = ?1", [id])?;
+                    out.summaries_dropped += tx.execute("DELETE FROM derived WHERE id = ?1", [id])?;
+                }
             }
             out.gone = gone;
             Ok(out)
         })
     }
 
+    /// Kept text. Its sources are itself, which stands for everything it was
+    /// made from, and the last thing it was made from. So a long history costs
+    /// nothing to carry along.
     pub fn derived(&self, conversation: i64, key: &str) -> Result<Option<Derived>> {
         let found = self.db().query_row(
-            "SELECT text, sources FROM derived WHERE conversation = ?1 AND key = ?2",
+            "SELECT id, text, last FROM derived WHERE conversation = ?1 AND key = ?2",
             params![conversation, key],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            |r| Ok(Derived { sources: vec![format!("d{}", r.get::<_, i64>(0)?), r.get(2)?], text: r.get(1)? }),
         );
-        Ok(found
-            .optional()?
-            .map(|(text, sources)| Derived { text, sources: serde_json::from_str(&sources).unwrap_or_default() }))
+        Ok(found.optional()?)
     }
+
     pub fn keep_derived(&self, conversation: i64, key: &str, derived: &Derived) -> Result<()> {
-        self.db().execute(
-            "INSERT OR REPLACE INTO derived VALUES (?1, ?2, ?3, ?4)",
-            params![conversation, key, derived.text, serde_json::to_string(&derived.sources).unwrap_or_default()],
-        )?;
-        Ok(())
+        self.write(|tx| {
+            let old: Option<i64> = tx
+                .query_row(
+                    "SELECT id FROM derived WHERE conversation = ?1 AND key = ?2",
+                    params![conversation, key],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let itself = old.map(|id| format!("d{id}"));
+            let extends = itself.is_some() && derived.sources.iter().any(|s| Some(s) == itself.as_ref());
+            if derived.sources.iter().any(|s| s.starts_with('d') && Some(s) != itself.as_ref()) {
+                return say("something this was made from was forgotten meanwhile");
+            }
+            if let (Some(old), false) = (old, extends) {
+                tx.execute("DELETE FROM derived_from WHERE derived = ?1", [old])?;
+                tx.execute("DELETE FROM derived WHERE id = ?1", [old])?;
+            }
+            let last = derived.sources.last().map_or("", String::as_str);
+            let id: i64 = tx.query_row(
+                "INSERT INTO derived (conversation, key, text, last) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (conversation, key) DO UPDATE SET text = excluded.text, last = excluded.last RETURNING id",
+                params![conversation, key, derived.text, last],
+                |r| r.get(0),
+            )?;
+            let mut add = tx.prepare_cached("INSERT OR IGNORE INTO derived_from VALUES (?1, ?2)")?;
+            for source in derived.sources.iter().filter(|s| !s.starts_with('d')) {
+                add.execute(params![source, id])?;
+            }
+            Ok(())
+        })
+    }
+
+    /// What a reference in a trace stands for.
+    pub fn describe(&self, space: i64, reference: &str) -> String {
+        let text = match split_ref(reference) {
+            Some(('n', id)) => {
+                self.note(space, id).map(|n| if n.state == "forgotten" { "(forgotten)".into() } else { n.text })
+            }
+            Some((_, id)) => self.message_text(space, id),
+            None => self
+                .db()
+                .query_row(
+                    "SELECT '(a summary of ' || COUNT(*) || ' earlier messages) ' || d.text
+                     FROM derived d JOIN derived_from f ON f.derived = d.id JOIN conversations c ON c.id = d.conversation
+                     WHERE 'd' || d.id = ?1 AND c.space = ?2 GROUP BY d.id",
+                    params![reference, space],
+                    |r| r.get(0),
+                )
+                .map_err(Into::into),
+        };
+        text.unwrap_or_else(|_| "(gone)".into())
+    }
+
+    /// Whether a summary was made from this message.
+    pub fn is_behind(&self, summary: &str, reference: &str) -> Result<bool> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM derived_from WHERE ref = ?1 AND 'd' || derived = ?2)";
+        Ok(self.db().query_row(sql, [reference, summary], |r| r.get(0))?)
     }
 
     // Turns and calls
 
-    pub fn begin_turn(&self, conversation: i64) -> Result<i64> {
-        let db = self.db();
-        db.execute(
-            "INSERT INTO turns (conversation, state, process, started) VALUES (?1, 'running', ?2, ?3)",
-            params![conversation, self.process, self.now()],
-        )?;
-        Ok(db.last_insert_rowid())
+    /// Begin a turn with what the person said. Returns the turn and message.
+    pub fn begin_turn(&self, conversation: i64, text: &str) -> Result<(i64, i64)> {
+        self.write(|tx| {
+            tx.prepare_cached(
+                "INSERT INTO turns (conversation, state, process, started) VALUES (?1, 'running', ?2, ?3)",
+            )?
+            .execute(params![conversation, self.process, self.now()])?;
+            let turn = tx.last_insert_rowid();
+            let said = NewMessage { conversation, turn: Some(turn), kind: Kind::Said, text, state: "whole" };
+            Ok((turn, self.insert_message(tx, &said)?))
+        })
     }
     /// Record a stop. From this commit on, the turn can authorize nothing new.
     pub fn stop_turn(&self, turn: i64) -> Result<()> {
@@ -771,14 +882,25 @@ impl Store {
             Ok(())
         })
     }
-    pub fn end_turn(&self, turn: i64, state: &str, report: &impl Serialize) -> Result<()> {
-        self.db().execute(
-            "UPDATE turns SET state = ?2, ended = ?3, report = ?4 WHERE id = ?1",
-            params![turn, state, self.now(), serde_json::to_string(report).unwrap_or_default()],
-        )?;
-        // Calls nobody waited for, such as a stopped program's.
-        self.db().execute("UPDATE calls SET state = 'abandoned' WHERE turn = ?1 AND state = 'running'", [turn])?;
-        Ok(())
+    /// Keep the reply, if there is one, and the account of the turn together.
+    pub fn end_turn(
+        &self,
+        turn: i64,
+        reply: Option<NewMessage<'_>>,
+        state: &str,
+        report: &impl Serialize,
+    ) -> Result<()> {
+        self.write(|tx| {
+            if let Some(reply) = reply {
+                self.insert_message(tx, &reply)?;
+            }
+            tx.prepare_cached("UPDATE turns SET state = ?2, ended = ?3, report = ?4 WHERE id = ?1")?
+                .execute(params![turn, state, self.now(), serde_json::to_string(report).unwrap_or_default()])?;
+            // Calls nobody waited for, such as a stopped program's.
+            tx.prepare_cached("UPDATE calls SET state = 'abandoned' WHERE turn = ?1 AND state = 'running'")?
+                .execute([turn])?;
+            Ok(())
+        })
     }
     /// `(tool, via, state)` for each call a turn made, in order. This is kept
     /// as it happens, so it is there after a crash when the report is not.
@@ -836,7 +958,7 @@ impl Store {
     /// Set aside tokens before a request. Several processes share the limit.
     pub fn reserve(&self, limit: Option<u64>, tokens: u64) -> Result<i64> {
         let day = self.day();
-        self.write(|tx| {
+        self.count(|tx| {
             if let Some(limit) = limit {
                 let (spent, held): (i64, i64) = tx.query_row(
                     "SELECT COALESCE(SUM(tokens * settled), 0), COALESCE(SUM(tokens * (1 - settled)), 0) FROM spending WHERE day = ?1",
@@ -849,19 +971,16 @@ impl Store {
                     ));
                 }
             }
-            tx.execute(
-                "INSERT INTO spending (day, tokens, settled, process) VALUES (?1, ?2, 0, ?3)",
-                params![day, tokens as i64, self.process],
-            )?;
+            tx.prepare_cached("INSERT INTO spending (day, tokens, settled, process) VALUES (?1, ?2, 0, ?3)")?.execute(params![day, tokens as i64, self.process])?;
             Ok(tx.last_insert_rowid())
         })
     }
     pub fn settle(&self, reservation: i64, tokens: u64) -> Result<()> {
-        self.db().execute(
-            "UPDATE spending SET tokens = ?2, settled = 1 WHERE id = ?1",
-            params![reservation, tokens as i64],
-        )?;
-        Ok(())
+        self.count(|tx| {
+            tx.prepare_cached("UPDATE spending SET tokens = ?2, settled = 1 WHERE id = ?1")?
+                .execute(params![reservation, tokens as i64])?;
+            Ok(())
+        })
     }
     pub fn spent_today(&self) -> Result<u64> {
         let day = self.day();
@@ -994,6 +1113,17 @@ fn forget_calls(tx: &Transaction<'_>, message: Option<i64>) -> Result<()> {
 }
 
 /// `n3` is note 3 and `m12` is message 12.
+/// The words worth searching for, as a query that matches any of them.
+fn terms(text: &str) -> Option<String> {
+    let terms: Vec<String> = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() > 1 && !COMMON.contains(&w.to_lowercase().as_str()))
+        .take(24)
+        .map(|w| format!("\"{w}\""))
+        .collect();
+    (!terms.is_empty()).then(|| terms.join(" OR "))
+}
+
 pub fn split_ref(reference: &str) -> Option<(char, i64)> {
     let kind = reference.chars().next().filter(|c| matches!(c, 'n' | 'm'))?;
     Some((kind, reference[1..].parse().ok()?))

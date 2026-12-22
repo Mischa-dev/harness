@@ -1169,14 +1169,7 @@ pub fn describe_report(assistant: &Assistant, space: i64, r: &Report) -> Done<St
     let show = |refs: &[String]| -> Done<String> {
         let mut out = String::new();
         for reference in refs.iter().take(40) {
-            let text = match crate::store::split_ref(reference) {
-                Some(('n', id)) => {
-                    store.note(space, id).map(|n| if n.state == "forgotten" { "(forgotten)".into() } else { n.text })
-                }
-                Some(('m', id)) => store.message_text(space, id),
-                _ => Ok("?".into()),
-            };
-            out += &format!("  {reference}: {}\n", short(&text.unwrap_or_else(|_| "(gone)".into()), 90));
+            out += &format!("  {reference}: {}\n", short(&store.describe(space, reference), 90));
         }
         if refs.len() > 40 {
             out += &format!("  and {} more\n", refs.len() - 40);
@@ -1254,6 +1247,9 @@ fn explain(assistant: &Assistant, space: i64, words: &str) -> Done {
         let fate = if report.used.contains(&p.id) {
             reached = true;
             "was sent to the model"
+        } else if report.used.iter().any(|u| u.starts_with('d') && store.is_behind(u, &p.id).unwrap_or(false)) {
+            reached = true;
+            "was sent to the model as part of a summary"
         } else if report.omitted.contains(&p.id) {
             "was considered and left out by the context strategy"
         } else {

@@ -79,7 +79,7 @@ fn a_stop_and_an_acceptance_have_one_order() {
     let conversation = a.new_conversation(1).unwrap();
     let mut seen = [0, 0];
     for i in 0..200 {
-        let turn = a.begin_turn(conversation).unwrap();
+        let turn = a.begin_turn(conversation, "go").unwrap().0;
         let id = approved(&a, Some(turn));
         let accepted = std::thread::scope(|s| {
             let (a, b) = (&a, &b);

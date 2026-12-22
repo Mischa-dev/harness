@@ -80,6 +80,9 @@ impl Provider for Prompt {
             if hang {
                 std::future::pending::<()>().await;
             }
+            if pieces == 0 {
+                let _ = send.send(Event::Text("Shelf 3, I think.".into()));
+            }
             let _ = send.send(Event::End(End::new(Stop::Finished)));
         });
         Box::pin(tokio_stream::wrappers::UnboundedReceiverStream::new(receive))
@@ -124,14 +127,19 @@ impl Part for Unused {
 
 fn filled(home: &Home, messages: usize, notes: usize) -> Result<i64> {
     let nib = home.open(Edition::standard())?;
+    let conversation = talked(&nib, messages)?;
+    for i in 0..notes {
+        nib.store.add_note(1, &format!("Shelf {i} in the cellar holds jars from {i} years ago."), None, None, None)?;
+    }
+    Ok(conversation)
+}
+
+fn talked(nib: &Assistant, messages: usize) -> Result<i64> {
     let conversation = nib.store.new_conversation(1)?;
     for i in 0..messages {
         let kind = if i % 2 == 0 { Kind::Said } else { Kind::Replied };
         let text = format!("Message {i} about the garden, the shed, a train to Lisbon and the {i}th thing to buy.");
         nib.store.add_message(NewMessage { conversation, turn: None, kind, text: &text, state: "whole" })?;
-    }
-    for i in 0..notes {
-        nib.store.add_note(1, &format!("Shelf {i} in the cellar holds jars from {i} years ago."), None, None, None)?;
     }
     Ok(conversation)
 }
@@ -144,6 +152,9 @@ async fn turns(nib: &Assistant, chat: &Chat, count: usize) -> Result<(Vec<f64>, 
         let o = nib
             .turn(chat, "Which shelf holds the jars?", quiet, CancellationToken::new(), Destinations::default())
             .await?;
+        if o.report.ended != "done" {
+            return Err(format!("a measured turn did not finish: {:?}", o.report.why));
+        }
         if i >= 5 {
             all.push(ms(began.elapsed()));
         }
@@ -211,8 +222,16 @@ pub async fn run() -> Result<()> {
     Row::new("Start the program until its first request arrives at a server", Some(50.0), starts).print();
 
     let chat = Chat::private(1, talk);
-    let (warm, plain) = turns(&nib, &chat, 300).await?;
-    Row::new("Everything nib does in a turn, 40 messages and 30 notes", Some(2.0), warm).print();
+    let (mut simple, mut plain) = (vec![], 0);
+    for _ in 0..10 {
+        let conversation = talked(&nib, 40)?;
+        let (some, bytes) = turns(&nib, &Chat::private(1, conversation), 30).await?;
+        simple.extend(some);
+        plain = bytes;
+    }
+    Row::new("Everything nib does in a turn, 40 to 110 messages and 30 notes", Some(2.0), simple).print();
+    let (long, _) = turns(&nib, &chat, 300).await?;
+    Row::new("The same as that conversation grows to 650 messages", None, long).print();
 
     let large = Home::at("2031-04-03T17:05")?;
     let long = filled(&large, 100_000, 2_000)?;
@@ -228,7 +247,11 @@ pub async fn run() -> Result<()> {
         let b = Chat::private(1, nib.store.new_conversation(1)?);
         (turns(&nib, &a, 1).await?.1, turns(&crowded, &b, 1).await?.1)
     };
-    let (hundred, _) = turns(&crowded, &chat, 300).await?;
+    let mut hundred = vec![];
+    for _ in 0..10 {
+        let conversation = talked(&crowded, 40)?;
+        hundred.extend(turns(&crowded, &Chat::private(1, conversation), 30).await?.0);
+    }
     Row::new("The small turn with 100 more parts installed and off", Some(2.0), hundred).print();
 
     let watch = Arc::new(Watch::default());
