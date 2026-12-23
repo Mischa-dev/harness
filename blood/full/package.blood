@@ -6,6 +6,7 @@ Package {
     entry: "harness.full.main"
     deps: [
         Dep { name: "core" },
+        Dep { name: "small" },
         Dep { name: "wire" },
         Dep { name: "script" },
         Dep { name: "settings" },

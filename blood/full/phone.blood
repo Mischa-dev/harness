@@ -290,7 +290,7 @@ priv fn Phone.empty(p: Phone, mut c: harness.net.Client, wait: u64) -> u64 needs
         let parsed: Option<std.json.Value> = try std.json.Value.parse_bytes(bytes.view_of())
         if parsed is .Some(v) && v.get_view("line") is .Some(line) { waiting.push((harness.own.number(v, "at") ?? 0, path, line.to_owned())) }
     }
-    waiting.sort_by { a, b => a.0.cmp(b.0) }
+    harness.small.sort(mut waiting) { a, b => a.0 < b.0 || a.0 == b.0 && a.1 < b.1 }
     for w in waiting {
         for body in p.messages(w.2) {
             let _: Option<()> = try Broker.up()

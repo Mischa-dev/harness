@@ -150,7 +150,7 @@ priv fn find_tools(query: str, servers: Vec<Server>) -> str {
             if score > 0 { found.push((score, "$name: ${t.description}\nParameters: ${t.parameters}\n\n")) }
         }
     }
-    found.sort_by { a, b => b.0.cmp(a.0) }
+    harness.small.sort(mut found) { a, b => a.0 > b.0 || a.0 == b.0 && a.1 < b.1 }
     if found.is_empty() { return "Nothing fits these words. Try others." }
     let out = ""
     for i in 0..found.len() {

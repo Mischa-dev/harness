@@ -266,7 +266,7 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
     }
     fn known() -> Vec<str> {
         let out = [n.clone() for n in harness.store.Shelf.names(NAMES) catch { _ => [] } if !n.contains("/")]
-        out.sort()
+        harness.small.sort(mut out) { a, b => a < b }
         out
     }
     fn hang(name: str, move ring: Option<std.sys.Waker>) {

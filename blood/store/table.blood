@@ -74,7 +74,7 @@ fn shape_bytes(s: Shape, live: Vec<Live>) -> std.bytes.Bytes {
     let from = live.len() - std.num.min<u64>(live.len(), FILES)
     for l in live.view_of()[from..] { b.push_u32_le(l.file); b.push_u64_le(l.bytes) }
     b.resize(SHAPE_LEN - 4, 0)
-    let sum = std.hash.crc32c(b)
+    let sum = harness.small.crc32c(0, b)
     b.push_u32_le(sum)
     b
 }
@@ -85,7 +85,7 @@ fn shape_at(turn: u64) -> u64 { turn % 2 * 2_048 }
 
 fn read_shape(b: [u8], at: u64) -> Option<(Shape, Vec<Live>)> {
     if b.len() < at + SHAPE_LEN || std.bytes.load_u32_le(b, at) != MAGIC { return .None }
-    if std.hash.crc32c(b[at..at + SHAPE_LEN - 4]) != std.bytes.load_u32_le(b, at + SHAPE_LEN - 4) { return .None }
+    if harness.small.crc32c(0, b[at..at + SHAPE_LEN - 4]) != std.bytes.load_u32_le(b, at + SHAPE_LEN - 4) { return .None }
     let n = [std.bytes.load_u64_le(b, at + 8 + i * 8) for i in 0..6u64]
     let live: Vec<Live> = []
     for i in 0..FILES {
