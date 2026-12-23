@@ -27,7 +27,7 @@ $(OUT)/shop: FORCE
 	@mkdir -p $(OUT) && cd examples/shop && blood build harness.shop.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 
 $(OUT)/iq-ask: FORCE
-	@mkdir -p $(OUT) && cd iq/ask && blood build harness.iq_ask.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+	@mkdir -p $(OUT) && cd iq/ask && blood build harness.iq.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 
 $(OUT)/store-bench: FORCE
 	@mkdir -p $(OUT) && cd store/bench && blood build harness.store_bench.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@

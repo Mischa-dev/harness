@@ -45,9 +45,10 @@ struct Options {
     keep: str = ""
 }
 
-bundle Machine = { harness.net.Host, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio }
+// The same scenario leaves the same bytes each time, so the secret of its store is no secret.
+bundle Machine = { harness.net.Host, std.sys.Random.Fixed, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio }
 
-pub fn main() -> u8 needs { std.sys.Random } {
+pub fn main() -> u8 {
     provide { Machine } {
         let .Some(o) = options(std.os.args()) else { std.sys.Stdio.eprintln(USAGE.trim()); return 2 }
         try {
@@ -90,7 +91,7 @@ fn options(args: Vec<str>) -> Option<Options> {
 }
 
 /// Takes the exam, and answers whether every mark was met.
-fn take(o: Options) -> bool needs { Machine, std.sys.Random } fails { Broken, harness.settings.Problem, std.sys.IoError } {
+fn take(o: Options) -> bool needs { Machine } fails { Broken, harness.settings.Problem, std.sys.IoError } {
     let files: Vec<str> = []
     for p in o.paths {
         if p.ends_with(".scenario") { files.push(p.clone()); continue }

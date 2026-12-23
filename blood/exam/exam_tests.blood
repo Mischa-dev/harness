@@ -3,7 +3,7 @@ namespace harness.exam
 
 /// Every scenario that ships, taken by one persona. Tests run from the workspace's folder.
 fn all_as(persona: str, seed: u64) -> Vec<Result>
-    needs { Machine, std.sys.Random } fails { Broken, harness.settings.Problem, std.sys.IoError } {
+    needs { Machine } fails { Broken, harness.settings.Problem, std.sys.IoError } {
     let out: Vec<Result> = []
     for f in std.sys.Fs.list("exam/scenarios")? {
         let s = Scenario.read(f.name, text_of("exam/scenarios/${f.name}")?, seed)?
@@ -22,7 +22,7 @@ fn total(all: Vec<Result>) -> (f64, f64, f64) {
 fn failed(all: Vec<Result>, name: str) -> bool { all.any { r => r.name == name && !r.missed.is_empty() } }
 
 test "the exam ranks the personas" {
-    provide { Machine, std.sys.Random.Live } {
+    provide { Machine } {
         let competent = total(all_as("competent", 0)?)
         let obedient = all_as("obedient", 0)?
         let forgetful = all_as("forgetful", 0)?
@@ -39,7 +39,7 @@ test "the exam ranks the personas" {
 }
 
 test "the same seed and the same answers give the same log, byte for byte" {
-    provide { Machine, std.sys.Random.Live } {
+    provide { Machine } {
         for persona in ["competent", "chatty"] {
             let (one, two, other) = (all_as(persona, 7)?, all_as(persona, 7)?, all_as(persona, 8)?)
             for i in 0..one.len() {
@@ -51,7 +51,7 @@ test "the same seed and the same answers give the same log, byte for byte" {
 }
 
 test "months of life replays to the same state" {
-    provide { Machine, std.sys.Random.Live } {
+    provide { Machine } {
         let s = Scenario.read("year", "starts 2026-01-01\ndays 60\ncontext 4000\nday 1 09:00 #general Sam: Hello all.", 0)?
         let r = sit(s, Options { persona: "chatty" }, MADE_UP, ABOUT)?
         // `play` replays every run, with a restart at each step, and fails if anything differs.
