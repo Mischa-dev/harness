@@ -46,6 +46,14 @@ try:
     out["after_burst_kb"] = memory(host.pid)
     size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(path + "/agents/ada") for f in fs if f.endswith(".log") or "log" in d)
     out["log_bytes_per_turn_after_501"] = size // 501
+    time.sleep(2); out["settled_after_burst_kb"] = {**memory(host.pid), "Pss": pss(host.pid)}
+    # A long life: what one agent costs after thousands of turns, and whether that ever stops growing.
+    out["long_life"] = []
+    for part in range(4):
+        before = cpu(host.pid)
+        for i in range(2000): c.ask("hello again")
+        spent = cpu(host.pid) - before; time.sleep(2)
+        out["long_life"].append({"turns": 501 + (part + 1) * 2000, "Pss": pss(host.pid), "cpu_us_per_turn": spent * 1000 // 2000})
 finally:
     if host: host.terminate()
     fake.terminate(); shutil.rmtree(base)

@@ -320,6 +320,21 @@ def crash(seed):
         return kills
     finally: h.close()
 
+def test_work_that_a_kill_broke_off_goes_on_side_by_side():
+    def brain(a): time.sleep(0.4); return say("done")
+    h = Home(brain)
+    try:
+        for i in range(8): shutil.copytree(h.agent, f"{h.path}/agents/a{i}")
+        c = h.start()
+        for i in range(8): c.send(to=f"a{i}", say="hi")
+        until = time.time() + 5
+        while len(h.provider.asked) < 8 and time.time() < until: time.sleep(0.01)
+        h.kill(); start = time.time(); c = h.start()
+        while not all("done" in h.run("log", f"a{i}").stdout for i in range(8)):
+            assert time.time() - start < 2, "they went one after another"
+            time.sleep(0.05)
+    finally: h.close()
+
 def test_crashes_lose_no_message_and_repeat_no_payment():
     with concurrent.futures.ThreadPoolExecutor(4) as pool: assert sum(pool.map(crash, range(int(os.environ.get("CRASH_RUNS", 6))))) > 10
 

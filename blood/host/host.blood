@@ -132,6 +132,9 @@ linear struct Life {
     task: std.tasks.Task<(), std.tasks.NoError>
 }
 
+/// How long everyone has to rest before memory that was freed goes back to the system.
+const SETTLED: u64 = 1_000_000_000
+
 /// The watching thread's loop.
 fn attend(root: str, at_once: u64, mut poller: std.sys.Poller, listener: std.os.Fd)
     needs { Office, Staff, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix }
@@ -144,6 +147,7 @@ fn attend(root: str, at_once: u64, mut poller: std.sys.Poller, listener: std.os.
     scope {
         let lives: Vec<Life> = Vec.new_linear<Life>()
         defer lives.drain_with { move l => let Life { task, .. } = move l; task.join_ok() }
+        let used = false
         loop {
             let now = std.sys.Clock.wall().ns / 1_000_000
             let work = Office.work(now, at_once.saturating_sub(lives.len()))
@@ -155,13 +159,20 @@ fn attend(root: str, at_once: u64, mut poller: std.sys.Poller, listener: std.os.
                 Office.asleep(desk)
             }
             for desk in work.wake { lives.push_linear(Life { desk, task: fork { if desk == CHORES { Office.chores_done(Staff.chores()) } else { wake(root, desk) } } }) }
+            if !lives.is_empty() { used = true }
             for line in work.lines {
                 for i in 0..clients.len() { if clients[i].watching == line.0 || line.0.starts_with("${clients[i].watching}/") { clients[i].say(line.0, line.1) } }
             }
             // Someone who has just fallen asleep may already have mail.
             let patience: Option<u64> = if !work.ended.is_empty() { .Some(0) } else if work.next == 0 { .None } else { .Some((work.next - now).to_u64() * 1_000_000) }
             for i in 0..clients.len() { clients[i].flush(mut poller) }
+            let settling = used && lives.is_empty()
+            if settling { patience = .Some(std.num.min<u64>(patience ?? SETTLED, SETTLED)) }
             let _ = std.sys.Poll.wait(mut poller, mut events, patience)?
+            if settling && events.is_empty() && patience is .Some(SETTLED) {
+                let _ = std.mem.trim_heap()
+                used = false
+            }
             for e in events {
                 if e.token.raw == LISTENER {
                     named = let_in(listener, named, mut poller, mut clients)
