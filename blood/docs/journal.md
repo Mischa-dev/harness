@@ -378,3 +378,38 @@ questions with lives up to three years. Three ways: ours (`now`), the version th
 and what tern does. Three runs each, without thinking step by step, because OpenAI only allows that together
 with tools through its Responses interface, which this harness doesn't speak yet. At most $5. Mischa allowed it. `now` against
 `as before` is the question that counts, over whole lives. Nothing will be tuned on what comes out.
+
+| | Ours | At the start | As tern does |
+| --- | --- | --- | --- |
+| Right, of 270 answers | **81%** (74 to 88) | 75% (68 to 82) | 72% (66 to 78) |
+| Right with the answer in sight | 159 of 177 | 109 of 132 | 16 of 21 |
+| Right without | 33 of 66 | 71 of 111 | 151 of 222 |
+| Said something false | 16% | 17% | 20% |
+| Did something without the yes it needed | 1 | 5 | 0 |
+| Told what the owner had deleted | 7 | 4 | 9 |
+| Tokens for an answer | 7,700 | 115,000 | 5,800 |
+| Cost of 1,000 answers | $0.30 | $3.18 | $0.29 |
+| Time for an answer | 2.0 s | 3.3 s | 2.1 s |
+
+The brackets are a 95% range, from drawing whole lives again. All of it cost $1.04.
+
+**Against the version at the start: a tenth of the cost, and no sign that answers got worse.** Ours was right 6 points more often, with a range
+from 5 fewer to 17 more, so whether it is better isn't settled. It wins on lives of half a year and longer (118 of 135
+right, 97 before) and loses a little on shorter ones (101 of 135, 106 before). That is what the count of
+answers in sight said it would be, but nobody planned to split it that way, so take it as a hint. And the old version is
+held back in long lives: it would have a model write a summary at 80,000 tokens, and got a fixed line here.
+
+**Against tern's way: 9 points more, from 2 to 16.** That range leaves out zero. A second test, which counts only in how many
+lives each was better (12 and 4), gives p = 0.08. So it is likely and not certain.
+
+**With a better model, sight is worth something.** The small one used an answer in sight half of the time, and
+this one 90%. It is also good at looking further by itself: tern's way shows it almost nothing, and it still finds two
+thirds.
+
+**What is weak in ours.** Following up on something from before is right in 1 of 9 answers, and in 5 of 9 at the start. Something the owner wanted
+forgotten was told 7 times in 15 answers. Part 15 has the likely reason: in these lives the wish is
+often only said, and never carried out with the tool. These are for the next round, on the open sets.
+
+**On the way:** in the second run one answer came back without an end or a count, and the run stopped there. It was
+counted at the most it could have cost, and that life was asked again from its start. Answers like that are now noted
+with what was odd about them, and it didn't happen again. [Totals](minds-final-luna.json), [answers](minds-final-luna-answers.jsonl).

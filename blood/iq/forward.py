@@ -4,7 +4,7 @@
 `bench.py minds --web MODEL` starts it. It listens on this machine only. A key comes from $OPENAI_API_KEY,
 or from a proxy that adds it. What was spent is kept in a file, so a run that goes on counts what
 the ones before it cost."""
-import http.client, http.server, json, os, threading, time, urllib.error, urllib.request
+import http.client, http.server, json, os, sys, threading, time, urllib.error, urllib.request
 
 WAITS = (1, 3, 8, 20, 45)
 AGAIN = (408, 409, 429, 500, 502, 503, 504)
@@ -49,6 +49,19 @@ def usage_of(answer):
     return usage, model
 
 
+def odd(answer):
+    """What is unusual about an answer that came, without its words. Most have nothing."""
+    ends, others = [], []
+    for l in answer.decode("utf-8", "replace").splitlines():
+        if not l.startswith("data:") or l[5:].strip() == "[DONE]": continue
+        try: e = json.loads(l[5:])
+        except ValueError: others.append("not JSON"); continue
+        if "error" in e: others.append("error: " + str(e["error"])[:200])
+        ends += [c["finish_reason"] for c in e.get("choices", []) if c.get("finish_reason")]
+        others += [k for c in e.get("choices", []) for k, v in (c.get("delta") or {}).items() if v and k not in ("role", "content", "tool_calls")]
+    return None if len(ends) == 1 and ends[0] in ("stop", "tool_calls") and not others else {"ends": ends, "others": sorted(set(others)), "last": answer[-20:].decode("utf-8", "replace")}
+
+
 class Forward:
     """`with Forward(address, purse) as port:`"""
     def __init__(self, address, purse, waits=WAITS):
@@ -71,6 +84,7 @@ class Forward:
             if key := os.environ.get("OPENAI_API_KEY"): headers["Authorization"] = "Bearer " + key
             try:
                 with urllib.request.urlopen(urllib.request.Request(self.address, body, headers), timeout=300) as r: status, kind, answer = r.status, r.headers.get("Content-Type", ""), r.read()
+                if o := odd(answer): print(f"an unusual answer: {json.dumps(o)}", file=sys.stderr, flush=True)
                 usage, model = usage_of(answer); self.purse.pay(held, usage, model, sure=False); return status, kind, answer
             except urllib.error.HTTPError as e:
                 # The provider said no, so it costs nothing.

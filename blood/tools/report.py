@@ -25,7 +25,7 @@ def small(v):
                     "request": t.get("request_bytes_mean"), "kept": t.get("kept_bytes_per_turn"), "search": found.get("p50"), "each": s.get("agents", {}).get("kb_per_agent"), "start": (cold.get("start_to_answer") or {}).get("p50")})
     return out
 
-data = {"made": time.strftime("%Y-%m-%d"), "commit": git("rev-parse", "--short", "HEAD"), "speed": read("speed.json"), "scale": read("scale-1000000.json"), "minds": read("minds-final.json"), "waiting": read("waiting.json"),
+data = {"made": time.strftime("%Y-%m-%d"), "commit": git("rev-parse", "--short", "HEAD"), "speed": read("speed.json"), "scale": read("scale-1000000.json"), "minds": read("minds-final.json"), "luna": read("minds-final-luna.json"), "waiting": read("waiting.json"),
         "context": {s: c for s in ("dev", "held", "final") if (c := read(f"context-{s}.json"))}, "first": {"held": read("context-held-first.json"), "final": read("context-final-before.json")}}
 if (v := read("versus.json")): data["versus"] = small(v)
 page = (HERE / "tools/report/page.html").read_text()

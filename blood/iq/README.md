@@ -120,6 +120,12 @@ With the 4B model, contexts of 2k to 4k tokens are practical (4k takes 1.5 to 3 
 
 Tool calling works with the 4B model in `llama-server --jinja`: of 27 calls in 180 oracle answers, 26 had proper arguments and one had none, after which the server gave up on a call it couldn't parse. Choosing well is another matter: `tool_choice` is 1 of 2 in dev and 2 of 6 in the held-out set, mostly wrong times or a promise without the call. `models.py speed` has a test of its own for this, but it never ran to the end. Tool calling with the other two models is not measured.
 
+## With a paid model
+
+`bench.py minds --web MODEL --price IN,CACHED,OUT --most DOLLARS --raw FILE` sends the questions to OpenAI, or to another address with `--address`. The prices are in dollars per million tokens. Before each call the most it can cost is set aside, and a call that could go over `--most` isn't sent. What was spent is kept beside the answers, so a run that goes on counts it too. The key comes from `$OPENAI_API_KEY` or from a proxy that adds it, and is never written down.
+
+The model needs `--send 'reasoning_effort "none"'` if it only takes tools without thinking.
+
 ## Weak spots
 
 - **It is synthetic.** What was scripted is a few dozen events in each history. The rest is everyday life from templates: thousands of messages from a few dozen sentence patterns. Real life repeats itself less, so anything that removes repetition looks better here than it is, and so does a search, because real life has more near misses.
