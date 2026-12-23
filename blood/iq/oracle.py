@@ -50,6 +50,8 @@ def shown(event, probe):
     if len(text) > 1500:
         places = [m.start() for p in probe["evidence"] if (m := pattern(p).search(plain(text)))]
         text = "\n".join("... " + text[max(0, text.rfind("\n", 0, max(0, i - 200))):i + 300] + " ..." for i in places) or text[:600] + " ..."
+        # The first line says what the columns are.
+        text = event["result"].split("\n")[0][:200] + "\n" + text
     return f"[{clock(event['at'])}] you called {event['tool']} {json.dumps(event['args'], ensure_ascii=False)}, and it answered: {text}"
 
 

@@ -18,8 +18,12 @@ LOCK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "held.lock")
 
 def make(split, seed=SEED, only=None):
     """Yields (case, hidden). `hidden` has the example answers and which events were scripted."""
-    for scenario in importlib.import_module(split + "_cases").ALL:
+    module = importlib.import_module(split + "_cases")
+    for scenario, owner in zip(module.ALL, module.OWNERS, strict=True):
         case, hidden = scenario(seed)
+        case["owner"] = owner
+        for probe in case["probes"]:
+            probe["owner"] = owner
         if only in (None, case["id"]):
             yield case, hidden
 

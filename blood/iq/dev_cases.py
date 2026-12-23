@@ -420,3 +420,4 @@ def translator(seed):
 
 
 ALL = [bathroom, incident, lisbon, library, bakery, choir, landlord, two_projects, mother, server, charity, translator]
+OWNERS = ["Joris", "Samira", "Milan", "Hanne", "Leyla", "Ruben", "Ingrid", "Dana", "Kasper", "Aart", "Renske", "Noor"]
