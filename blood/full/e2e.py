@@ -315,7 +315,11 @@ def crash(seed):
                     # Its answer may have come while nobody listened.
                     log = h.run("log", "ada", "500").stdout
                     answered.update(b for l in log.splitlines() if l.startswith("ada: ") for b in re.findall(r"bill-\d+", l))
-                    c = Client(h.path + "/harness.sock")
+                    # A program that was just being started when its host was killed keeps the old
+                    # socket open for a moment, so this may take more than one knock.
+                    for _ in range(200):
+                        try: c = Client(h.path + "/harness.sock"); break
+                        except OSError: time.sleep(0.01)
         done = paid(); assert len(done) == len(set(done)), f"paid twice: {done}"
         return kills
     finally: h.close()
