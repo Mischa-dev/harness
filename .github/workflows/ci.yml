@@ -61,6 +61,7 @@ jobs:
           sudo sed -i "1i 127.0.0.1 $(hostname)" /etc/hosts
           sudo python3 broker/e2e.py bin/broker
       - run: bin/exam exam/scenarios
+      - run: make bin/iq-ask && python3 iq/test_iq.py
       - run: python3 demo/demo.py --fast
       # Its Node is the one the runner brings.
       - run: node --version && make bin/script && python3 script/cli/compare.py bin/script --random 5000

@@ -74,8 +74,31 @@ MODEL ?= qwen3-4b
 intelligence-bench: $(OUT)/iq-ask
 	@python3 iq/bench.py minds --serve $(MODEL) --split $(SPLIT) $(ARGS)
 
+# The harness and the version it started from, timed in turns. The machine should do nothing else.
+benchmark: small-now
+	@test -x bin/baseline/blood/bin/small/harness || tools/baseline.sh
+	@python3 tools/speed.py --rounds $(or $(ROUNDS),5)
+small-now:
+	@$(MAKE) -B all OUT=bin/small FLAGS="--release --opt z --lto full"
+
+# The same measurements for this harness, the earlier ones and nib, as far as each can be built here.
+compare: small-now
+	@python3 tools/versus.py $(ARGS)
+
+# Kills at random moments, a crowd with floods, bursts, clock changes and full tables, and the store,
+# walls and lookup against random input. Longer with RUNS=100.
+RUNS ?= 24
+stress: all
+	@blood test --release
+	@CRASH_RUNS=$(RUNS) python3 full/e2e.py
+	@TRIAL=$(abspath $(OUT)/trial) python3 tools/scale.py 20000 --out bin/stress.json
+
+# One page with every result, from the files in docs/. It measures nothing.
+report:
+	@python3 tools/report.py
+
 # The system as it was before the scaling work, to compare with. It is built from its own commit.
 baseline:
 	@tools/baseline.sh
 
-.PHONY: all small arm64 test demo evaluate scale baseline FORCE
+.PHONY: all small arm64 test demo evaluate scale baseline benchmark small-now compare stress report context-bench intelligence-bench FORCE

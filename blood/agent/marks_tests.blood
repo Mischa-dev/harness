@@ -115,40 +115,48 @@ test "marks find what reading everything finds" {
     }
 }
 
-test "damaged, missing and foreign marks cost time and nothing else, sorted or not" {
-    for sorted in [false, true] {
-        provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
-            let store = harness.store.take_out("/s")?
-            defer harness.store.put_away(move store)
-            provide { harness.store.Shelf.Open(store) } {
-                let x: u64 = 99
-                go_on("a", mut x, 700)?
-                go_on("b", mut x, 500)?
-                if sorted {
-                    for name in ["a", "b"] { if last_of(name)? is .Some(last) { sort_now(last)? } }
-                    go_on("a", mut x, 200)?
-                }
-                let whole = std.bytes.Bytes.new()
-                let (.Some(a), .Some(b)) = (last_of("a")?, last_of("b")?) else { assert false; return }
-                let size = harness.store.Shelf.end_of_marks(a, 1_000_000, mut whole)?
-                assert size > 5_000 && whole.len() == size
-                for i in 0..LIVES * 8 {
-                    let bad = whole.clone()
-                    match if sorted && i % 5 == 4 { 9 } else { i % 4 } {
-                        // Two blocks of the sorted piece have changed places.
-                        9 => for j in 0..BLOCK { let (x, y) = (HEAD + j, HEAD + BLOCK * (1 + i % 3) + j); let was = bad.byte(x); bad.set(x, bad.byte(y)); bad.set(y, was) }
-                        0 => bad.truncate(next(mut x) % size)
-                        1 => { let at = next(mut x) % size; bad.set(at, bad.byte(at) ^ 16) }
-                        2 => { let at = next(mut x) % (size - 600); for j in 0..600u64 { bad.set(at + j, 0) } }
-                        _ => { bad = std.bytes.Bytes.new(); let _ = harness.store.Shelf.end_of_marks(b, 1_000_000, mut bad)? }
-                    }
-                    harness.store.Shelf.add_marks(a, 0, bad)?
-                    assert differs("a", mut x, [])? == ""
-                    // And the next ones put it right again, or go on where it was still good.
-                    if i % 8 >= 4 { go_on("a", mut x, 130)?; assert differs("a", mut x, [])? == "" }
-                }
-            }
+test "damaged, missing and foreign marks cost time and nothing else" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } { damage(false)? }
+    }
+}
+
+test "the same when they are sorted" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } { damage(true)? }
+    }
+}
+
+fn damage(sorted: bool) needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let x: u64 = 99
+    go_on("a", mut x, 700)?
+    go_on("b", mut x, 500)?
+    if sorted {
+        for name in ["a", "b"] { if last_of(name)? is .Some(last) { sort_now(last)? } }
+        go_on("a", mut x, 200)?
+    }
+    let whole = std.bytes.Bytes.new()
+    let (.Some(a), .Some(b)) = (last_of("a")?, last_of("b")?) else { assert false; return }
+    let size = harness.store.Shelf.end_of_marks(a, 1_000_000, mut whole)?
+    assert size > 5_000 && whole.len() == size
+    for i in 0..LIVES * 8 {
+        let bad = whole.clone()
+        match if sorted && i % 5 == 4 { 9 } else { i % 4 } {
+            // Two blocks of the sorted piece have changed places.
+            9 => for j in 0..BLOCK { let (x, y) = (HEAD + j, HEAD + BLOCK * (1 + i % 3) + j); let was = bad.byte(x); bad.set(x, bad.byte(y)); bad.set(y, was) }
+            0 => bad.truncate(next(mut x) % size)
+            1 => { let at = next(mut x) % size; bad.set(at, bad.byte(at) ^ 16) }
+            2 => { let at = next(mut x) % (size - 600); for j in 0..600u64 { bad.set(at + j, 0) } }
+            _ => { bad = std.bytes.Bytes.new(); let _ = harness.store.Shelf.end_of_marks(b, 1_000_000, mut bad)? }
         }
+        harness.store.Shelf.add_marks(a, 0, bad)?
+        assert differs("a", mut x, [])? == ""
+        // And the next ones put it right again, or go on where it was still good.
+        if i % 8 >= 4 { go_on("a", mut x, 130)?; assert differs("a", mut x, [])? == "" }
     }
 }
 

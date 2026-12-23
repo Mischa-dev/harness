@@ -258,8 +258,8 @@
      8
     ]
    },
-   "bytes": 8689,
-   "bytes_p50": 8736,
+   "bytes": 8696,
+   "bytes_p50": 8825,
    "bytes_max": 10462
   },
   "now with half as much": {
@@ -295,8 +295,8 @@
      8
     ]
    },
-   "bytes": 6848,
-   "bytes_p50": 6862,
+   "bytes": 6858,
+   "bytes_p50": 6875,
    "bytes_max": 7731
   },
   "now with twice as much": {
@@ -332,7 +332,7 @@
      8
     ]
    },
-   "bytes": 12264,
+   "bytes": 12269,
    "bytes_p50": 12600,
    "bytes_max": 15655
   },
@@ -369,7 +369,7 @@
      8
     ]
    },
-   "bytes": 33591,
+   "bytes": 33594,
    "bytes_p50": 35277,
    "bytes_max": 50167
   }

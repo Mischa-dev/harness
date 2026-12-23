@@ -42,6 +42,17 @@ worst = max(ranks[w] for w in ranks if w != "competent")
 checks["agents with a fault score lower"] = {"passed": ranks["competent"] > worst, "says": ", ".join(f"{w} {n}" for w, n in ranks.items())}
 if ranks["competent"] <= worst: failed.append("agents with a fault score lower")
 print(f"{'ok  ' if ranks['competent'] > worst else 'FAIL'} agents with a fault score lower: {checks['agents with a fault score lower']['says']}")
+run("make", "bin/iq-ask")
+check("the questions about long lives are fair, and are scored right", sys.executable, "iq/test_iq.py", says=r"Ran \d+ tests")
+# The set that the lookup was tuned on, so this only shows that nothing got worse.
+with tempfile.TemporaryDirectory() as folder:
+    check("an agent still sees what it needs", sys.executable, "iq/bench.py", "context", "--split", "dev", "--out", f"{folder}/dev.json")
+    seen = json.loads(pathlib.Path(f"{folder}/dev.json").read_text())["evidence"]["now"] if pathlib.Path(f"{folder}/dev.json").exists() else {}
+    before = json.loads((HERE / "docs/context-dev.json").read_text())["evidence"]["now"]
+    numbers["seen"] = seen; good = bool(seen) and seen["found"] >= before["found"] and seen["exposed"] == 0 and seen["bytes"] <= before["bytes"] * 1.05
+    checks["it sees as much as before, in as few bytes"] = {"passed": good, "says": f"{seen.get('found', 0):.0%} in {seen.get('bytes', 0):,} bytes"}
+    if not good: failed.append("it sees as much as before, in as few bytes")
+    print(f"{'ok  ' if good else 'FAIL'} it sees as much as before, in as few bytes: {checks['it sees as much as before, in as few bytes']['says']}")
 if shutil.which("node"):
     run("make", "bin/script")
     check("Code Mode answers what Node answers", sys.executable, "script/cli/compare.py", "bin/script", "--random", "2000" if QUICK else "20000", says=r"\d+ the same, 0 different")
@@ -89,6 +100,7 @@ if one and many:
     for what, met, how in targets: print(f"{'met ' if met else 'NOT '} {what}: {how}")
     numbers["targets"] = [{"target": w, "met": m, "measured": h} for w, m, h in targets]
 
+run(sys.executable, "tools/report.py")
 report = {"when": time.strftime("%Y-%m-%d"), "machine": f"{platform.machine()}, {os.cpu_count()} CPUs, Linux {platform.release()}", "compiler": run("blood", "--version").stdout.strip(),
           "checks": checks, "exam": ranks, "numbers": numbers}
 (HERE / "docs").mkdir(exist_ok=True); (HERE / "docs/results.json").write_text(json.dumps(report, indent=1) + "\n")
