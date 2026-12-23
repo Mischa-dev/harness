@@ -143,6 +143,7 @@ MUTANTS = [
     ("urgent words are left out of the next request", "agent/live.blood", "if pressing { a.note(.Failed { why: .Interrupted, retry_after_ms: 0 }) } else { a.send(setup)? }", "a.send(setup)?"),
     ("whoever can't ask is woken again and again", "host/board.blood", "let _ = b.unreached(name); b.ended.push(desk)", "b.ended.push(desk)"),
     ("someone goes round and round when no model is there", "host/board.blood", "            let _ = b.away.remove(name)\n            a.model + 1", "            a.model + 1"),
+    ("a start leaves out everyone who is new", "host/board.blood", "{ fresh.push(name.clone()); return \"\" }", "{ return \"\" }"),
     ("a stop to many stops nobody", "host/board.blood", "    if stop { b.desks[i].stop = true }\n", ""),
     ("workers stay when whoever hired them is gone", "host/board.blood", "                all.push(worker)\n", "                if n > 0 { break }\n"),
 ]

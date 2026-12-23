@@ -129,7 +129,7 @@ pub fn House.close(move h: House) needs { std.sys.Fs, std.sys.Net, std.sys.Poll 
 pub fn House.serve(mut h: House, root: str, at_once: u64)
     needs { Office, Staff, harness.store.Shelf, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix }
     fails { std.sys.IoError } {
-    for name in agents_in(root)? { Office.add(name) }
+    let _ = Office.add_all(agents_in(root)?)
     attend(at_once, mut h.poller, h.listener, h.socket)?
 }
 

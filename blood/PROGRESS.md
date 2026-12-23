@@ -15,7 +15,7 @@ Rules for this work: no releases, deploys, real accounts, paid models or merges 
 
 ## Next
 
-1. Try it with a real model, in the Lab. `iq/bench.py minds` and the exam can do that, and `python3 iq/bench.py estimate` says what it costs. It needs a budget from Mischa.
+1. Try it with a large model, in the Lab. So far only a small one on this machine has answered. `iq/bench.py minds` and the exam can do that, and `python3 iq/bench.py estimate` says what it costs. It needs a budget from Mischa.
 2. The first month of a life: sending everything shows more than looking it up. Learn from the open sets, and write a new sealed one.
 3. Try Agent Workspace and Telegram for real, with test accounts.
 4. What is missed most: the list at the end of [docs/capabilities.md](docs/capabilities.md).

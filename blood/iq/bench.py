@@ -121,6 +121,16 @@ def minds(o):
         for c in only: os.link(f"{folder}/{c}.json", f"{kept}/{c}.json")
         subprocess.run([sys.executable, HERE / "score.py", raw, kept, "--reference", o.systems.split(",")[0]], check=True)
         out = json.loads(subprocess.run([sys.executable, HERE / "score.py", raw, kept, "--reference", o.systems.split(",")[0], "--json"], capture_output=True, text=True, check=True).stdout)
+        # Is a wrong answer the lookup's fault or the model's? `context` has said for each question whether the answer is in the first request.
+        seen, rows = HERE.parent / f"docs/context-{split}.json", score.judged([json.loads(l) for l in raw.open()], only)
+        for n, s in out["systems"].items():
+            hidden = json.loads(seen.read_text())["evidence"].get(n, {}).get("not_found") if seen.exists() else None
+            if hidden is None: continue
+            of = {True: [], False: []}
+            for (_, probe), runs in rows[n].items():
+                if runs[0]["with_evidence"]: of[probe not in hidden] += [r["right"] for r in runs]
+            s["right_when"] = {"in_sight": [sum(of[True]), len(of[True])], "not_in_sight": [sum(of[False]), len(of[False])]}
+            print(f"{n}: right {sum(of[True])} of {len(of[True])} times with the answer in sight, and {sum(of[False])} of {len(of[False])} without")
     save(o, f"minds-{split}", {"split": split, "model": o.model, "histories": sorted(only), "scores": out})
 
 

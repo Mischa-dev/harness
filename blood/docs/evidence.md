@@ -49,4 +49,4 @@ This is a bound and not a proof. Something that needs nine steps would be missed
 - A provider that got the same request twice may bill twice. The money is counted, but can't be got back.
 - An MCP tool marked `read` by the owner really only reads.
 - Agent Workspace and Telegram answer as their documentation says. Both were tested against stand-ins and never for real.
-- **No real model has been used.** All of this shows that the harness does its part. It doesn't show how good an agent is with a real model in it.
+- **No large model has been used.** A small one (Qwen3 4B) answered 45 questions about made-up lives: 40% right with this harness's way of choosing what it sees, 31% with tern's. That is too few to tell them apart ([journal](journal.md#16-a-real-model-at-last-a-small-one)). The rest shows that the harness does its part, and not how good an agent is in it.

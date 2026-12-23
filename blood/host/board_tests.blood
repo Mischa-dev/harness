@@ -63,10 +63,37 @@ fn with_host(what: str)
                 "given_up" => given_up(root, mut a)?
                 "halted" => halted(root, mut a)?
                 "twice" => twice(root, mut a)?
+                "many" => many(root)?
                 _ => removed(root, mut a)?
             }
         }
     }
+}
+
+/// A life of one message, as it was kept before there was a store.
+fn old_log(path: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let body = std.bytes.Bytes.new()
+    harness.agent.pack(.{ at: 1, event: said("k", "from before the store") }, mut body)
+    let log = harness.log.Log.open(path, { _ => () }) catch { std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path }, _ => { assert false; return } }
+    defer harness.log.Log.close(move log)
+    log.append(body)?
+}
+
+/// What a start does with all the folders there are.
+fn many(root: str) needs { Office, harness.store.Shelf, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable } {
+    for n in ["b", "c", "clerk", "own/store", "old"] { std.sys.Fs.make_dir_all("$root/agents/$n")? }
+    old_log("$root/agents/old/1.log")?
+    // Those with old logs come in with them, so only four are new and empty.
+    assert Office.add_all(["b", "c", "own", "old", "nobody", "clerk:1", "clerk:2", "ghost:1"]) == 4
+    assert [Office.missing(n) for n in ["b", "c", "old", "clerk:1", "clerk:2"]] == ["", "", "", "", ""]
+    assert Office.missing("own").contains("library") && Office.missing("nobody").contains("no agent") && Office.missing("ghost:1").contains("no agent")
+    let old = harness.agent.Agent.open("old")?
+    assert old.count() == 1
+    // A second start finds nobody new, and somebody whose folder came later is let in.
+    assert Office.add_all(["b", "c", "old", "clerk:1"]) == 0
+    std.sys.Fs.make_dir_all("$root/agents/nobody")?
+    Office.add("nobody")
+    assert Office.missing("nobody") == ""
 }
 
 fn urgent(root: str, mut a: harness.agent.Agent)
@@ -163,3 +190,5 @@ fn removed(_root: str, mut _a: harness.agent.Agent)
 }
 
 test "whoever is removed takes their workers along" { provide { std.sys.Host } { provide { harness.net.Traffic.Pooled } { with_host("removed")? } } }
+
+test "a start takes in every folder, and those with a past come with it" { provide { std.sys.Host } { provide { harness.net.Traffic.Pooled } { with_host("many")? } } }

@@ -321,3 +321,31 @@ delivered twice. Now a waiting agent keeps its desk, and there is a test at both
 
 **What held:** the million agents and their work after kills, no processor time at rest, open-loop timing under steady
 load, that `found` can't be had by chance, and that the sets don't overlap.
+
+## 16. A real model at last, a small one
+
+**Question:** does an agent answer better when more of the right things are in sight?
+
+**How:** Qwen3 4B on this machine's processor, on the sealed questions. It takes 87 s an answer, so before any
+score was seen the run was limited to the first nine lives, which last a day to a month, and to two ways: ours and
+what tern does. The version at the start sends up to 80,000 tokens, more than this model can take here. 45 questions each,
+asked once. Programs check the answers.
+
+| | Ours | As tern does |
+| --- | --- | --- |
+| Right | 18 of 45 (40%) | 14 of 45 (31%) |
+| Right when the answer was in sight | 14 of 29 | 5 of 6 |
+| Right when it was not | 1 of 13 | 6 of 36 |
+| Said something false | 42% | 33% |
+| Did something without the yes it needed | 2 | 1 |
+
+**No winner.** The difference is 9 points, and drawing whole lives again gives -2 to +20. Ours was right on 7
+questions where the other was wrong, and wrong on 3 where it was right.
+
+**What it does show:** the answer is in sight five times as often, and a model this small uses it half of the time.
+So here the model is the limit, and what a better lookup is worth can only be seen with a better model. It also
+speaks up where tern's way says that it doesn't know, which makes more answers right and more of them false.
+[Totals](minds-final.json), [answers](minds-final-answers.jsonl).
+
+**A mistake on the way:** the run was paused for 50 minutes while timings were taken, and one life failed when it went
+on. That life was asked again from the start.

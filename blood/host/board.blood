@@ -157,7 +157,7 @@ pub service Office {
     fn letters(name: str) -> bool
     /// Takes in an agent that has a folder. Nothing happens if it is known already.
     fn add(name: str)
-    /// Takes in many who share folders, such as `clerk:1` and `clerk:2`. Answers how many are new.
+    /// Takes in many with one flush. Answers how many are new.
     fn add_all(names: [str]) -> u64
     /// The same letter for each of them. It is on disk when this returns. Answers how many there are.
     fn post(names: [str], event: harness.core.Event) -> u64
@@ -348,18 +348,8 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
             std.mem.replace(mut b.desks[i].letters, false)
         }
     }
-    fn add(name: str) { add_one(root, board, name) }
-    fn add_all(names: [str]) -> u64 {
-        let good: Vec<str> = []
-        let kinds: Map<str, bool> = Map.new<str, bool>()
-        for n in names {
-            if !harness.core.is_agent(n) || !n.contains(":") { add_one(root, board, n); continue }
-            let kind = harness.core.kind_of(n)
-            if !kinds.contains(kind) { kinds.insert(kind.clone(), std.sys.Fs.exists(home_of(root, n)) catch { _ => false }) }
-            if kinds.lookup(kind) ?? false { good.push(n.clone()) }
-        }
-        harness.store.Shelf.born_all(good) catch { _ => 0 }
-    }
+    fn add(name: str) { let _ = take_all(root, board, [name.clone()]) }
+    fn add_all(names: [str]) -> u64 { take_all(root, board, names) }
     fn post(names: [str], event: harness.core.Event) -> u64 {
         let now = std.num.max<i64>(std.sys.Clock.wall().ns / 1_000_000, 1).to_u64()
         let count = harness.store.Shelf.leave_all(names, now, harness.agent.letter(event)) catch { _ => 0 }
@@ -443,21 +433,38 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
     }
 }
 
-priv fn add_one(root: str, board: Shared<Mutex<Board>>, name: str) needs { harness.store.Shelf, std.sys.Clock, std.sys.Fs } {
-    let why = take_in(root, name)
+/// Gives those who have a folder their place in the store. Everyone who is new costs one flush together.
+/// Answers how many of them are new.
+priv fn take_all(root: str, board: Shared<Mutex<Board>>, names: [str]) -> u64 needs { harness.store.Shelf, std.sys.Clock, std.sys.Fs } {
+    let fresh: Vec<str> = []
+    // Clerks share a folder, so it is looked at once for all of them.
+    let kinds: Map<str, bool> = Map.new<str, bool>()
+    for n in names {
+        if n.contains(":") && harness.core.is_agent(n) {
+            let kind = harness.core.kind_of(n)
+            if !kinds.contains(kind) { kinds.insert(kind.clone(), std.sys.Fs.exists(home_of(root, n)) catch { _ => false }) }
+            if kinds.lookup(kind) ?? false { refuse(board, n, ""); fresh.push(n.clone()); continue }
+        }
+        refuse(board, n, take_in(root, n, mut fresh))
+    }
+    harness.store.Shelf.born_all(fresh) catch { std.sys.IoError { path, .. } => { for n in fresh { refuse(board, n, "the disk failed at $path") }; 0 } }
+}
+
+/// Keeps why nobody by this name can be reached. Empty if someone can.
+priv fn refuse(board: Shared<Mutex<Board>>, name: str, why: str) {
     board.with_mutex { mut b => if why == "" { let _ = b.refused.remove(name) } else { b.refused.insert(name.clone(), why.clone()) } }
 }
 
-/// Gives an agent that has a folder its place in the store, with the life it had before there was one.
-/// Answers what is wrong, or nothing.
-priv fn take_in(root: str, name: str) -> str needs { harness.store.Shelf, std.sys.Clock, std.sys.Fs } {
+/// Looks at one who has a folder. The life it had before there was a store goes into it, and one with
+/// no life yet goes on the list `fresh`. Answers what is wrong, or nothing.
+priv fn take_in(root: str, name: str, mut fresh: Vec<str>) -> str needs { harness.store.Shelf, std.sys.Clock, std.sys.Fs } {
     let home = home_of(root, name)
     try {
         if !harness.core.is_agent(name) || !std.sys.Fs.exists(home)? { return "there is no agent with that name" }
         if harness.store.Shelf.has(name)? { return "" }
         if std.sys.Fs.exists("$home/store")? { return "it belongs to a program that has this library in it" }
         // Only one who has the folder to itself can have old logs in it.
-        if name.contains(":") || !harness.agent.bring_in(name, home)? { let _ = harness.store.Shelf.born(name, 0, [], [])?; return "" }
+        if name.contains(":") || !harness.agent.bring_in(name, home)? { fresh.push(name.clone()); return "" }
         for w in std.sys.Fs.list("$home/workers") catch { _ => { return "" } } { let _ = harness.agent.bring_in("$name/${w.name}", "$home/workers/${w.name}")? }
         ""
     } catch {

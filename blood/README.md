@@ -2,7 +2,7 @@
 
 A small runtime for agents that live for years: they remember, wake when something happens, use tools, hire helpers, ask before they do something risky, and survive being killed at any moment. It is written in [Blood](https://blood-lang.org).
 
-**Status:** complete enough to use, and never yet used with a real model. The Rust runtime in this repository is still the one that is deployed.
+**Status:** complete enough to use, tried with a small model on one machine, and never yet with a large one. The Rust runtime in this repository is still the one that is deployed.
 
 ## Try it
 
