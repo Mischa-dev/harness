@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Passes calls from `iq-ask` on to a provider on the web, and stops before they cost more than allowed.
+
+`bench.py minds --web MODEL` starts it. It listens on this machine only. A key comes from $OPENAI_API_KEY,
+or from a proxy that adds it. What was spent is kept in a file, so a run that goes on counts what
+the ones before it cost."""
+import http.client, http.server, json, os, threading, time, urllib.error, urllib.request
+
+WAITS = (1, 3, 8, 20, 45)
+AGAIN = (408, 409, 429, 500, 502, 503, 504)
+
+
+class Purse:
+    """What was spent, in dollars, and what the calls on their way may still cost."""
+    def __init__(self, most, price, path):
+        self.most, self.price, self.path, self.held, self.lock = most, price, path, 0.0, threading.Lock()
+        self.spent = json.loads(path.read_text()) if path.exists() else {"dollars": 0.0, "calls": 0, "input": 0, "cached": 0, "output": 0, "models": [], "unknown": 0}
+
+    def hold(self, body):
+        """Sets aside the most this call can cost, or answers None. A token has at least one byte, but on average four, so two is on the safe side."""
+        asked = json.loads(body); most = asked.get("max_completion_tokens") or asked.get("max_tokens") or 0
+        if not most: raise ValueError("a call without a limit on its output")
+        cost = (len(body) / 2 * self.price[0] + most * self.price[2]) / 1e6
+        with self.lock:
+            if self.spent["dollars"] + self.held + cost > self.most: return None
+            self.held += cost; return cost
+
+    def pay(self, held, usage=None, model=None, sure=True):
+        """`sure` is False if nobody knows whether the provider counted it. Then all that was set aside counts as spent."""
+        with self.lock:
+            self.held -= held; s = self.spent
+            if usage:
+                cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0; new, out = usage["prompt_tokens"] - cached, usage["completion_tokens"]
+                s["dollars"] += (new * self.price[0] + cached * self.price[1] + out * self.price[2]) / 1e6
+                s["calls"] += 1; s["input"] += new; s["cached"] += cached; s["output"] += out
+                if model and model not in s["models"]: s["models"].append(model)
+            elif not sure: s["dollars"] += held; s["unknown"] += 1
+            new = self.path.with_suffix(".new"); new.write_text(json.dumps(s, indent=1) + "\n"); os.replace(new, self.path)
+
+
+def usage_of(answer):
+    """The usage and the model's full name, from a stream of events or from one object."""
+    usage = model = None
+    lines = [l[5:].strip() for l in answer.decode("utf-8", "replace").splitlines() if l.startswith("data:")] or [answer.decode("utf-8", "replace")]
+    for l in lines:
+        try: e = json.loads(l)
+        except ValueError: continue
+        if isinstance(e, dict): usage, model = e.get("usage") or usage, e.get("model") or model
+    return usage, model
+
+
+class Forward:
+    """`with Forward(address, purse) as port:`"""
+    def __init__(self, address, purse, waits=WAITS):
+        outer = self; self.address, self.purse, self.waits, self.trouble = address, purse, waits, None
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+            def log_message(self, *_): pass
+            def do_POST(self):
+                status, kind, answer = outer.pass_on(self.rfile.read(int(self.headers["Content-Length"])))
+                self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(answer))); self.end_headers(); self.wfile.write(answer)
+        class Server(http.server.ThreadingHTTPServer): request_queue_size = 256
+        self.server = Server(("127.0.0.1", 0), Handler)
+
+    def pass_on(self, body):
+        for wait in (*self.waits, None):
+            held = self.purse.hold(body)
+            if held is None:
+                self.trouble = f"the limit of ${self.purse.most:g} is reached"; return 402, "application/json", b'{"error":{"message":"the limit is reached"}}'
+            headers = {"Content-Type": "application/json", "User-Agent": "iq-bench"}
+            if key := os.environ.get("OPENAI_API_KEY"): headers["Authorization"] = "Bearer " + key
+            try:
+                with urllib.request.urlopen(urllib.request.Request(self.address, body, headers), timeout=300) as r: status, kind, answer = r.status, r.headers.get("Content-Type", ""), r.read()
+                usage, model = usage_of(answer); self.purse.pay(held, usage, model, sure=False); return status, kind, answer
+            except urllib.error.HTTPError as e:
+                # The provider said no, so it costs nothing.
+                self.purse.pay(held); status, kind, answer = e.code, "application/json", e.read()
+                if status not in AGAIN or wait is None: self.trouble = f"HTTP {status}: {answer[:300].decode('utf-8', 'replace')}"; return status, kind, answer
+            except (OSError, http.client.HTTPException) as e:
+                self.purse.pay(held, sure=isinstance(e, urllib.error.URLError)); status, kind, answer = 502, "application/json", b'{"error":{"message":"no connection"}}'
+                if wait is None: self.trouble = f"no connection: {e}"; return status, kind, answer
+            time.sleep(wait)
+
+    def __enter__(self): threading.Thread(target=self.server.serve_forever, daemon=True).start(); return self.server.server_address[1]
+    def __exit__(self, *_): self.server.shutdown(); self.server.server_close()

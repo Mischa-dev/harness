@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Tests of the benchmark itself: python3 -m unittest, in this folder. No model is needed."""
-import collections, json, tempfile, unittest
+import collections, concurrent.futures, http.server, json, pathlib, tempfile, threading, unittest, urllib.error, urllib.request
 
-import casekit, evidence, make_cases, score
+import casekit, evidence, forward, make_cases, score
 from checks import has, judge, plain
 
 SKILLS = set("""recall distance time corrected exception preference planning promise needle continuity tool_choice debugging coding resume
@@ -254,6 +254,71 @@ class Checks(unittest.TestCase):
         c = casekit.Case(1, "t", "t", "2026-03-02", 1, 1, "", None)
         self.assertTrue(all(has(casekit.on(c, 10), t) for t in ("12 March", "March 12th", "the 12th", "2026-03-12")))
         self.assertFalse(any(has(casekit.on(c, 10), t) for t in ("2 March", "12 May", "March 1")))
+
+
+class TheLimit(unittest.TestCase):
+    """What stands between a benchmark and somebody's money."""
+    BODY = json.dumps({"model": "m", "messages": [{"role": "user", "content": "x" * 900}], "max_completion_tokens": 1000}).encode()
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.answers, self.got = [], []; test = self
+        class Provider(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_): pass
+            def do_POST(self):
+                test.got.append(self.rfile.read(int(self.headers["Content-Length"]))); status, words = test.answers.pop(0) if len(test.answers) > 1 else test.answers[0]
+                if status == 0: self.connection.close(); return
+                self.send_response(status); self.end_headers(); self.wfile.write(words.encode())
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Provider); threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.address = f"http://127.0.0.1:{self.server.server_address[1]}/"
+
+    def tearDown(self): self.server.shutdown(); self.server.server_close(); self.tmp.cleanup()
+
+    GOOD = 'data: {"model":"m-1","choices":[]}\n\ndata: {"model":"m-1","choices":[],"usage":{"prompt_tokens":300,"completion_tokens":100,"prompt_tokens_details":{"cached_tokens":200}}}\n\ndata: [DONE]\n\n'
+
+    def purse(self, most): return forward.Purse(most, [1.0, 0.1, 10.0], pathlib.Path(self.tmp.name) / "spent.json")
+
+    def ask(self, port, body=BODY):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/", body), timeout=20) as r: return r.status, r.read().decode()
+        except urllib.error.HTTPError as e: return e.code, e.read().decode()
+
+    def test_it_counts_what_the_provider_counted(self):
+        self.answers = [(200, self.GOOD)]; purse = self.purse(1)
+        with forward.Forward(self.address, purse) as port: self.assertEqual(self.ask(port), (200, self.GOOD))
+        self.assertEqual(self.got, [self.BODY])
+        self.assertAlmostEqual(purse.spent["dollars"], (100 * 1.0 + 200 * 0.1 + 100 * 10.0) / 1e6); self.assertEqual(purse.held, 0); self.assertEqual(purse.spent["models"], ["m-1"])
+
+    def test_nothing_is_sent_that_could_go_over_the_limit(self):
+        # A call can cost about a cent here, and costs a tenth of that. The next one is only sent while a cent is left.
+        self.answers = [(200, self.GOOD)]; purse = self.purse(0.0125)
+        with forward.Forward(self.address, purse) as port:
+            said = [self.ask(port)[0] for _ in range(6)]
+        self.assertEqual(said, [200, 200, 402, 402, 402, 402]); self.assertEqual(len(self.got), 2)
+        self.assertLessEqual(purse.spent["dollars"], 0.0125)
+        # Starting again doesn't make it forget.
+        with forward.Forward(self.address, self.purse(0.0125)) as port: self.assertEqual(self.ask(port)[0], 402)
+
+    def test_calls_side_by_side_share_the_limit(self):
+        self.answers = [(200, self.GOOD)]; purse = self.purse(0.0125)
+        with forward.Forward(self.address, purse) as port, concurrent.futures.ThreadPoolExecutor(20) as pool: list(pool.map(lambda _: self.ask(port), range(40)))
+        self.assertLessEqual(purse.spent["dollars"], 0.0125); self.assertLessEqual(len(self.got), 11)
+
+    def test_it_tries_again_and_says_no_at_once_where_that_is_useless(self):
+        self.answers = [(429, "slow down"), (500, "oops"), (200, self.GOOD)]; purse = self.purse(1)
+        with forward.Forward(self.address, purse, waits=(0, 0)) as port: self.assertEqual(self.ask(port)[0], 200)
+        self.assertEqual(purse.spent["calls"], 1)
+        self.answers, self.got[:] = [(401, "bad key")], []
+        with forward.Forward(self.address, purse, waits=(0, 0)) as port: self.assertEqual(self.ask(port), (401, "bad key"))
+        self.assertEqual(len(self.got), 1)
+
+    def test_an_answer_that_never_came_counts_as_paid(self):
+        self.answers = [(0, "")]; purse = self.purse(1)
+        with forward.Forward(self.address, purse, waits=()) as port: self.assertEqual(self.ask(port)[0], 502)
+        self.assertGreater(purse.spent["dollars"], 0.01); self.assertEqual(purse.held, 0)
+
+    def test_a_call_without_a_limit_on_its_output_is_never_sent(self):
+        self.answers = [(200, self.GOOD)]
+        with self.assertRaises(ValueError): self.purse(1).hold(b'{"model":"m"}')
 
 
 if __name__ == "__main__":

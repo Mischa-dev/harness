@@ -370,3 +370,11 @@ from noon. An answer (2.8 ms, 2.1 at noon), 500 at once (297, 255) and the searc
 So the version from noon, the one before the last fixes and the current one were timed in turns, six rounds
 each: 302, 286 and 292 ms for 500 at once, and 2.29, 2.22 and 2.26 ms for an answer. The fixes cost nothing that can be seen.
 Programs that take turns can be compared, and numbers from different hours can't.
+
+## 18. A model people would use
+
+**The plan, written before any answer was seen.** GPT-6 Luna, the cheapest one OpenAI offers now, on all 90 sealed
+questions with lives up to three years. Three ways: ours (`now`), the version this work began with (`as before`),
+and what tern does. Three runs each, without thinking step by step, because OpenAI only allows that together
+with tools through its Responses interface, which this harness doesn't speak yet. At most $5. Mischa allowed it. `now` against
+`as before` is the question that counts, over whole lives. Nothing will be tuned on what comes out.
