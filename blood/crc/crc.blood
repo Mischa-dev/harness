@@ -1,6 +1,6 @@
 /// CRC-32C with 4 KB of tables. The standard library's takes 0.8 ms less for each megabyte, but its
 /// tables and code are 27 KB.
-namespace harness.log
+namespace harness.crc
 
 /// `TABLES[n][b]` is what byte `b` does to the sum when `n` more bytes follow it.
 const TABLES: [[u32; 256]; 4] = tables()
@@ -22,7 +22,7 @@ priv fn byte(c: u32, n: u32) -> u64 { ((c >> (n * 8)) & 255).to_u64() }
 
 /// The sum of what `crc` is the sum of, 0 for nothing, followed by `d`.
 @overflow(wrap)
-fn crc32c(crc: u32, d: [u8]) -> u32 {
+pub fn crc32c(crc: u32, d: [u8]) -> u32 {
     let c = crc ^ 0xffff_ffff
     let i: u64 = 0
     while d.len() - i >= 4 {

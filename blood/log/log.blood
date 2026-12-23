@@ -78,7 +78,7 @@ priv fn batch_end(bytes: [u8], at: u64) -> Option<u64> {
 
 /// Covers the length too, so a damaged length can't pass.
 priv fn checksum(len: [u8], batch: [u8]) -> u32 {
-    crc32c(crc32c(0, len), batch)
+    harness.crc.crc32c(harness.crc.crc32c(0, len), batch)
 }
 
 /// Adds one batch and waits until it is on disk. If this fails, the log is as it was.

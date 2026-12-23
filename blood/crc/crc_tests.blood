@@ -1,0 +1,10 @@
+namespace harness.crc
+
+test "the checksum is the standard one, however the bytes are split" {
+    let bytes = std.bytes.of_str("The quick brown fox jumps over the lazy dog, twice: \u{e9}\u{1f98a}.")
+    for end in 0..bytes.len() + 1 {
+        let part: [u8] = bytes[..end]
+        assert crc32c(0, part) == std.hash.crc32c(part)
+        for cut in 0..end { assert crc32c(crc32c(0, part[..cut]), part[cut..]) == std.hash.crc32c(part) }
+    }
+}

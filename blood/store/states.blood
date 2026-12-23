@@ -32,7 +32,7 @@ pub fn Store.keep_state(mut s: Store, key: u64, covers: u64, body: [u8]) needs {
     b.push_u32_le(0)
     for x in [key, covers, p.state] { b.push_u64_le(x) }
     b.push_bytes(body)
-    let sum = std.hash.crc32c(b.view_range(8, b.len()))
+    let sum = harness.crc.crc32c(0, b.view_range(8, b.len()))
     b.put_u32_le(4, sum)
     if p.state != 0 { s.no_longer(p.state)? }
     p.state = s.add_state(b)?
@@ -71,7 +71,7 @@ pub fn Store.state_at(s: Store, key: u64, place: u64) -> Option<(u64, std.bytes.
     if b.len() < STATE_HEAD { return .None }
     let all = STATE_HEAD + std.bytes.load_u32_le(b, 0).to_u64()
     if all > b.len() && all <= MAX_FRAME { let have = b.len(); let _ = std.sys.Fs.read_at(s.states[i].fd, at_of(place) + have, all - have, mut b)? }
-    if b.len() < all || std.bytes.load_u64_le(b, 8) != key || std.hash.crc32c(b.view_range(8, all)) != std.bytes.load_u32_le(b, 4) { return .None }
+    if b.len() < all || std.bytes.load_u64_le(b, 8) != key || harness.crc.crc32c(0, b.view_range(8, all)) != std.bytes.load_u32_le(b, 4) { return .None }
     let covers = std.bytes.load_u64_le(b, 16)
     b.truncate(all)
     b.consume(STATE_HEAD)
