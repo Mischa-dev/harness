@@ -43,6 +43,11 @@ struct Hit {
     /// Where its record is, or 0 if the search has the text. Then `own` says which one that is.
     place: u64
     own: u32 = 0
+    /// How many passages were looked through before it. Between two that are as good, the later one wins.
+    seq: u32 = 0
+    /// Which of the sorted pieces it is in, from 1 on, and its row there, until that has been read.
+    piece: u32 = 0
+    row: u32 = 0
     /// How many words it has, and which part of `Search.shared` tells the ones it shares.
     words: u32
     from: u32
@@ -89,6 +94,9 @@ fn alike(a: Print, b: Print) -> bool {
 @derive(Copy)
 struct Shared { word: u32, times: u32 }
 
+/// More often doesn't count.
+const MOST_TIMES: u32 = 15
+
 pub fn Question.is_empty(q: Question) -> bool { q.words.is_empty() }
 
 /// Words to look for. Those that are there already keep their weight.
@@ -118,6 +126,27 @@ struct Search {
     having: Vec<u64> = []
     all: u64 = 0
     words: u64 = 0
+    seq: u32 = 0
+    /// Where the bodies of the sorted pieces begin.
+    pieces: Vec<u64> = []
+}
+
+/// What a search looks through, and what it leaves out.
+struct Where {
+    /// What was wiped, by number.
+    hidden: Vec<u32>
+    /// Messages that wait for their turn, by their keys, or all from some time on.
+    waiting: Vec<str> = []
+    before: i64 = std.i64.MAX
+    /// Whether the agent's notes and all it did count, or only what was said.
+    notes: bool = false
+    /// Only what came after this may be found, if it isn't 0, and only what shares so many words.
+    after: u32 = 0
+    fewest: u64 = 0
+    /// More to look through: when it was, whose it is, and the text.
+    beside: Vec<(i64, str, str)> = []
+    /// Whether to use marks. What is found is the same without.
+    marks: bool = true
 }
 
 /// As if nothing had been looked through yet.
@@ -129,17 +158,26 @@ fn Search.forget(mut s: Search) {
     s.having = [0 for _ in s.q.words]
     s.all = 0
     s.words = 0
+    s.seq = 0
+    s.pieces = []
 }
 
 /// Counts word `k` for the passage that began at `from` in what is shared.
 @inline
 fn Search.share(mut s: Search, from: u64, k: u64) {
-    for i in from..s.shared.len() { if s.shared[i].word.to_u64() == k { s.shared[i].times += 1; return } }
+    for i in from..s.shared.len() {
+        if s.shared[i].word.to_u64() == k { s.shared[i].times = std.num.min<u32>(s.shared[i].times + 1, MOST_TIMES); return }
+    }
     s.shared.push(.{ word: k.to_u32(), times: 1 })
+    // In the order of the question, so the same passage always gets the same sum.
+    let at = s.shared.len() - 1
+    while at > from && s.shared[at - 1].word > s.shared[at].word { s.shared.swap(at, at - 1); at -= 1 }
 }
 
 /// A passage was looked through, and `from` is where what it shares begins.
 fn Search.passed(mut s: Search, move h: Hit, from: u64, kind: u32) {
+    h.seq = s.seq
+    s.seq += 1
     s.all += 1
     s.words += h.words.to_u64()
     h.from = from.to_u32()
@@ -190,7 +228,7 @@ fn boost_of(kind: u32) -> f64 { if kind & RULE != 0 { 1.625 } else if kind & ODD
 
 /// Whether `a` comes before `b`, of two that have a score. No two are equal, so there is one order.
 priv fn better(a: Hit, b: Hit) -> bool {
-    if a.score != b.score { a.score > b.score } else if a.n != b.n { a.n > b.n } else if a.part != b.part { a.part < b.part } else { a.own < b.own }
+    if a.score != b.score { a.score > b.score } else { a.seq > b.seq }
 }
 
 /// Gives everything its score, and keeps the best. What has less than `least` of the best is left out.
@@ -321,15 +359,26 @@ priv fn rules_in(p: Passage) -> Vec<Passage> {
 pub fn gather(last: harness.store.Last, state: harness.core.State, rules: harness.core.Rules, fresh: bool, now: i64) -> str
     needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } { gather_from(last, state, rules, fresh, now, true)? }
 
-/// Everything but what is `hidden` or `waiting` for its turn, and the agent's notes.
-fn Search.look_through(mut s: Search, last: harness.store.Last, hidden: Vec<u32>, waiting: Vec<str>, marks: bool)
+/// Goes through a life, and keeps the best of it in `hits` and `rules`. What has less than `least` of the
+/// best is left out.
+fn Search.find(mut s: Search, last: harness.store.Last, w: Where, least: f64)
     needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
-    let from: u32 = if marks { s.scan(last, hidden, false)? } else { 0 }
-    harness.agent.each_since(last, from) { n, e =>
-        if hidden.contains(n) { return }
-        if tells_of(e.event, waiting) { return }
-        if said(e.event) is .Some((who, text)) { s.look(n, e.at, who, text) }
-    }?
+    let marks = w.marks
+    loop {
+        s.forget()
+        let from: u32 = if marks { s.scan(last, w)? } else { 0 }
+        harness.agent.each_since(last, from) { n, e =>
+            if w.hidden.contains(n) || tells_of(e.event, w.waiting) || e.event is .Heard { .. } && e.at >= w.before { return }
+            if (if w.notes { words_in(e.event) } else { said(e.event) }) is .Some((who, text)) { s.look(n, e.at, who, text) }
+        }?
+        for b in w.beside { s.look(0, b.0, b.1, b.2) }
+        if w.after > 0 || w.fewest > 0 { s.hits.retain { h => (h.piece > 0 || h.n > w.after) && (h.to - h.from).to_u64() >= w.fewest } }
+        s.weigh(least)
+        if s.read_rows(last)? { return }
+        // They are damaged, so they have to be made again.
+        harness.store.Shelf.add_marks(last, 0, []) catch { _ => {} }
+        marks = false
+    }
 }
 
 /// What some of these hold until, with the number of where that was said.
@@ -371,8 +420,6 @@ fn gather_from(last: harness.store.Last, state: harness.core.State, rules: harne
         let weight = 0.3
         for m in lately(state) { s.q.add(m, weight); weight = weight / 2.0 }
     }
-    let q = s.q.clone()
-    s.having = [0 for _ in q.words]
 
     // What the turn will show anyway doesn't have to be found.
     let next = state.clone()
@@ -381,19 +428,20 @@ fn gather_from(last: harness.store.Last, state: harness.core.State, rules: harne
     for m in next.messages { for p in m.parts { match p { .Text(t) | .Result { text: t, .. } => { seen.push(t); seen.push("\n") }, _ => {} } } }
     for a in state.inbox { seen.push(a.text); seen.push("\n") }
     let shown = if fresh { state.notes_shown(rules.notes) } else { [] }
+    let beside: Vec<(i64, str, str)> = []
     for i in 0..state.notes.len() {
         let n = state.notes[i]
         if shown.contains(i) { continue }
-        s.look(0, n.at, "your note ${n.key}", n.text)
+        beside.push((n.at, "your note ${n.key}", n.text.clone()))
     }
     let hidden = state.struck.clone()
     hidden.append_cloned(state.faded)
-    s.look_through(last, hidden, waiting, marks)?
-    s.weigh(0.15)
-    let standing = s.chosen(s.rules, rules.found / 5, seen, .{ last: .Some(last.clone()), rules: true, waiting: waiting.clone() })?
+    let w = Where { hidden, waiting, beside, marks }
+    s.find(last, w, 0.15)?
+    let standing = s.chosen(s.rules, rules.found / 5, seen, .{ last: .Some(last.clone()), rules: true, waiting: w.waiting.clone() })?
     let quoted = seen.clone()
     for p in standing { quoted.push(p.text); quoted.push("\n") }
-    let best = s.chosen(s.hits, rules.found - rules.found / 5, quoted, .{ last: .Some(last.clone()), waiting: waiting.clone() })?
+    let best = s.chosen(s.hits, rules.found - rules.found / 5, quoted, .{ last: .Some(last.clone()), waiting: w.waiting.clone() })?
     // "Only by hand until the big machine is back" is about the question, and "it's back" isn't.
     let ends = ends_of(standing)
     for p in ends_of(best) { ends.push(p.clone()) }
@@ -401,13 +449,10 @@ fn gather_from(last: harness.store.Last, state: harness.core.State, rules: harne
         let t = Search { q: .{} }
         t.q.add(e.1, 1.0)
         if t.q.words.len() < 2 { continue }
-        t.having = [0 for _ in t.q.words]
-        t.look_through(last, hidden, waiting, marks)?
         // Only what came later and has at least two of its words, or most of them.
-        t.hits.retain { h => h.n > e.0 && (h.to - h.from).to_u64() >= std.num.max<u64>(2, t.q.words.len() / 2) }
-        t.weigh(0.3)
+        t.find(last, .{ hidden: w.hidden.clone(), waiting: w.waiting.clone(), after: e.0, fewest: std.num.max<u64>(2, t.q.words.len() / 2), marks }, 0.3)?
         for p in best { quoted.push(p.text); quoted.push("\n") }
-        for p in t.chosen(t.hits, PASSAGE, quoted, .{ last: .Some(last.clone()), waiting: waiting.clone() })? { best.push(p.clone()) }
+        for p in t.chosen(t.hits, PASSAGE, quoted, .{ last: .Some(last.clone()), waiting: w.waiting.clone() })? { best.push(p.clone()) }
     }
     harness.small.sort(mut best) { a, b => if a.n == b.n { a.part < b.part } else { a.n < b.n } }
     if standing.is_empty() && best.is_empty() { return "" }
@@ -427,14 +472,8 @@ fn recall_from(name: str, struck: Vec<u32>, words: str, before: i64, most: u64, 
     needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
     let s = Search { q: .{} }
     s.q.add(words, 1.0)
-    s.having = [0 for _ in s.q.words]
     let .Some(last) = last_of(name)? else { return [] }
-    let from: u32 = if marks { s.scan(last, struck, true)? } else { 0 }
-    harness.agent.each_since(last, from) { n, e =>
-        if struck.contains(n) || e.event is .Heard { .. } && e.at >= before { return }
-        if words_in(e.event) is .Some((who, text)) { s.look(n, e.at, who, text) }
-    }?
-    s.weigh(0.1)
+    s.find(last, .{ hidden: struck.clone(), before, notes: true, marks }, 0.1)?
     [line(p, offset) for p in s.chosen(s.hits, most, "", .{ last: .Some(last.clone()) })?]
 }
 

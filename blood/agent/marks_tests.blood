@@ -100,8 +100,10 @@ test "marks find what reading everything finds" {
             defer harness.store.put_away(move store)
             provide { harness.store.Shelf.Open(store) } {
                 let x = seed * 7_919
-                for more in [100u64, 150, 40, 500, 63] {
+                for more in [100u64, 150, 40, 500, 63, 300] {
                     go_on("a", mut x, more)?
+                    // Sorted and unsorted pieces, in every mix.
+                    if next(mut x) % 2 == 0 { if last_of("a")? is .Some(last) { sort_now(last)? } }
                     let count = harness.agent.count_of("a")?
                     assert (marked("a")? > 0) == (count >= LONG)
                     assert differs("a", mut x, []) ? == ""
@@ -113,30 +115,38 @@ test "marks find what reading everything finds" {
     }
 }
 
-test "damaged, missing and foreign marks cost time and nothing else" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
-        let store = harness.store.take_out("/s")?
-        defer harness.store.put_away(move store)
-        provide { harness.store.Shelf.Open(store) } {
-            let x: u64 = 99
-            go_on("a", mut x, 700)?
-            go_on("b", mut x, 500)?
-            let whole = std.bytes.Bytes.new()
-            let (.Some(a), .Some(b)) = (last_of("a")?, last_of("b")?) else { assert false; return }
-            let size = harness.store.Shelf.end_of_marks(a, 1_000_000, mut whole)?
-            assert size > 5_000 && whole.len() == size
-            for i in 0..LIVES * 8 {
-                let bad = whole.clone()
-                match i % 4 {
-                    0 => bad.truncate(next(mut x) % size)
-                    1 => { let at = next(mut x) % size; bad.set(at, bad.byte(at) ^ 16) }
-                    2 => { let at = next(mut x) % (size - 600); for j in 0..600u64 { bad.set(at + j, 0) } }
-                    _ => { bad = std.bytes.Bytes.new(); let _ = harness.store.Shelf.end_of_marks(b, 1_000_000, mut bad)? }
+test "damaged, missing and foreign marks cost time and nothing else, sorted or not" {
+    for sorted in [false, true] {
+        provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+            let store = harness.store.take_out("/s")?
+            defer harness.store.put_away(move store)
+            provide { harness.store.Shelf.Open(store) } {
+                let x: u64 = 99
+                go_on("a", mut x, 700)?
+                go_on("b", mut x, 500)?
+                if sorted {
+                    for name in ["a", "b"] { if last_of(name)? is .Some(last) { sort_now(last)? } }
+                    go_on("a", mut x, 200)?
                 }
-                harness.store.Shelf.add_marks(a, 0, bad)?
-                assert differs("a", mut x, [])? == ""
-                // And the next ones put it right again, or go on where it was still good.
-                if i % 8 >= 4 { go_on("a", mut x, 130)?; assert differs("a", mut x, [])? == "" }
+                let whole = std.bytes.Bytes.new()
+                let (.Some(a), .Some(b)) = (last_of("a")?, last_of("b")?) else { assert false; return }
+                let size = harness.store.Shelf.end_of_marks(a, 1_000_000, mut whole)?
+                assert size > 5_000 && whole.len() == size
+                for i in 0..LIVES * 8 {
+                    let bad = whole.clone()
+                    match if sorted && i % 5 == 4 { 9 } else { i % 4 } {
+                        // Two blocks of the sorted piece have changed places.
+                        9 => for j in 0..BLOCK { let (x, y) = (HEAD + j, HEAD + BLOCK * (1 + i % 3) + j); let was = bad.byte(x); bad.set(x, bad.byte(y)); bad.set(y, was) }
+                        0 => bad.truncate(next(mut x) % size)
+                        1 => { let at = next(mut x) % size; bad.set(at, bad.byte(at) ^ 16) }
+                        2 => { let at = next(mut x) % (size - 600); for j in 0..600u64 { bad.set(at + j, 0) } }
+                        _ => { bad = std.bytes.Bytes.new(); let _ = harness.store.Shelf.end_of_marks(b, 1_000_000, mut bad)? }
+                    }
+                    harness.store.Shelf.add_marks(a, 0, bad)?
+                    assert differs("a", mut x, [])? == ""
+                    // And the next ones put it right again, or go on where it was still good.
+                    if i % 8 >= 4 { go_on("a", mut x, 130)?; assert differs("a", mut x, [])? == "" }
+                }
             }
         }
     }
@@ -276,6 +286,66 @@ test "a rule comes with what ended it, in other words, and the odd line of a lon
             // What was said before the rule can't have ended it.
             assert !lathe.contains("in its box")
             assert gathered("a", "How did the shipping copy go?")?.contains("${harness.core.ODD}\n> shipping_41 copied 1204 dropped 1500")
+        }
+    }
+}
+
+test "two words with one number are one word, sorted or not" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let x: u64 = 3
+            go_on("a", mut x, 300)?
+            let .Some(last) = last_of("a")? else { assert false; return }
+            let found: Vec<(u64, u64, Vec<u64>)> = []
+            let words = sentence(mut x, 9)
+            for turn in 0..2u64 {
+                let s = Search { q: .{} }
+                s.q.add(words, 1.0)
+                s.q.marks[1] = s.q.marks[0]
+                s.forget()
+                assert s.scan(last, .{ hidden: [] })? > 0
+                assert (s.pieces.len() == 1) == (turn == 1)
+                found.push((s.hits.len(), s.shared.len(), s.having.clone()))
+                sort_now(last)?
+            }
+            assert found[0].0 > 0
+            assert found[0] == found[1]
+        }
+    }
+}
+
+test "a word whose list isn't where it should be is looked for everywhere" {
+    let index = std.bytes.Bytes.new()
+    for i in 0..5u32 { index.push_u32_le(i * 10); index.push_u32_le(i) }
+    // This part begins with word 4 of 20, and ends with the one after its last.
+    assert list_in(index, 20, 4, 20) == (.Some((2, 3)), false)
+    assert list_in(index, 15, 4, 20) == (.None, false)
+    assert list_in(index, 0, 4, 20) == (.Some((0, 1)), false)
+    let after = std.bytes.Bytes.new()
+    for i in 1..5u32 { after.push_u32_le(i * 10); after.push_u32_le(i) }
+    assert list_in(after, 5, 4, 20) == (.None, true)
+    assert list_in(after, 5, 0, 20) == (.None, false)
+    assert list_in(after, 90, 4, 20) == (.None, true)
+    assert list_in(after, 90, 17, 20) == (.None, false)
+}
+
+test "of two that say the same, the later one is found" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let a = harness.agent.Agent.open("a")?
+            for i in 0..80u64 {
+                let text = if i == 10 { "The marmalade is upstairs" } else if i == 60 { "The marmalade is downstairs" } else { "Nothing new, number $i" }
+                a.note(.Heard { key: "k$i", from: "Owner", text, trust: .Owner, urgent: false, reply_to: "" })
+            }
+            a.save()?
+            for marks in [true, false] {
+                let found = recall_from("a", [], "marmalade", std.i64.MAX, 90, 0, marks)?
+                assert found.len() == 1 && found[0].contains("downstairs")
+            }
         }
     }
 }

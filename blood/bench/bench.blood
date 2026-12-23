@@ -92,14 +92,21 @@ fn long_life(n: u64) needs { harness.store.Shelf, std.sys.Clock, std.sys.Stdio }
     let start = std.sys.Clock.now()
     a.rest(0)?
     std.sys.Stdio.eprintln("marks made in ${(std.sys.Clock.now() - start) / 1_000_000} ms")
+    search("search $n messages", { i => "When was the ${TOPICS[i % TOPICS.len]} moved?" })?
+    // "Noted" is in every second message and "day" in all of them.
+    search("search $n messages for what is everywhere", { i => "What was noted for day ${i * 37 % (n / 2)}?" })?
+}
+
+fn search(what: str, question: u64 -> str) needs { harness.store.Shelf, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, harness.agent.Unreadable } {
     let took: Vec<u64> = []
     for i in 0..100u64 {
+        let words = question(i)
         let start = std.sys.Clock.now()
-        let found = harness.past.recall("long", [], "When was the ${TOPICS[i % TOPICS.len]} moved?", std.i64.MAX, 2_000, 0)?
+        let found = harness.past.recall("long", [], words, std.i64.MAX, 2_000, 0)?
         took.push(std.sys.Clock.now() - start)
         if found.is_empty() { std.sys.Stdio.eprintln("nothing was found") }
     }
-    report("search $n messages", mut took)?
+    report(what, mut took)?
 }
 
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Random } {

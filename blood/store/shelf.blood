@@ -53,8 +53,9 @@ pub service Shelf {
     fn read(places: [u64]) -> Vec<Past> fails { std.sys.IoError }
     /// The one record there, if it is this agent's.
     fn read_own(last: Last, place: u64) -> Option<Past> fails { std.sys.IoError }
-    /// What makes this life quick to search: see `marks.blood`. Up to `room` bytes from `at` on.
-    fn marks(last: Last, at: u64, room: u64, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError }
+    /// What makes this life quick to search: see `marks.blood`. For each spot from where, and how many
+    /// bytes at most, one after the other.
+    fn marks(last: Last, spots: Vec<(u64, u64)>, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError }
     /// How many bytes of that there are, with the last `room` of them in `into`.
     fn end_of_marks(last: Last, room: u64, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError }
     /// Writes them at `at`, and whatever came after that is gone.
@@ -125,9 +126,9 @@ pub layer Shelf.Open(store: Shared<Mutex<Store>>): Shelf needs { std.sys.Fs } {
     fn places(last: Last, from: u32) -> Vec<u64> fails { std.sys.IoError } { store.with_mutex({ mut s => s.places(last.at, from)? }) }
     fn read(places: [u64]) -> Vec<Past> fails { std.sys.IoError } { store.with_mutex({ mut s => s.read(places)? }) }
     fn read_own(last: Last, place: u64) -> Option<Past> fails { std.sys.IoError } { store.with_mutex({ mut s => s.read_own(last.head.key, place)? }) }
-    fn marks(last: Last, at: u64, room: u64, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } {
+    fn marks(last: Last, spots: Vec<(u64, u64)>, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } {
         let folder = store.with_mutex { mut s => s.folder.clone() }
-        read_marks(folder, last.head.key, at, room, mut into)?
+        read_marks(folder, last.head.key, spots, mut into)?
     }
     fn end_of_marks(last: Last, room: u64, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } {
         let folder = store.with_mutex { mut s => s.folder.clone() }

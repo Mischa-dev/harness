@@ -37,8 +37,8 @@ pub layer Shelf.Alone(store: Shared<Mutex<Store>>): Shelf needs { std.sys.Fs } {
     fn places(last: Last, from: u32) -> Vec<u64> fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.places(last.at, from)? }))? }
     fn read(places: [u64]) -> Vec<Past> fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.read(places)? }))? }
     fn read_own(last: Last, place: u64) -> Option<Past> fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.read_own(last.head.key, place)? }))? }
-    fn marks(last: Last, at: u64, room: u64, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } {
-        read_marks(mine(store.try_with_mutex({ mut s => s.folder.clone() }))?, last.head.key, at, room, mut into)?
+    fn marks(last: Last, spots: Vec<(u64, u64)>, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } {
+        read_marks(mine(store.try_with_mutex({ mut s => s.folder.clone() }))?, last.head.key, spots, mut into)?
     }
     fn end_of_marks(last: Last, room: u64, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } {
         end_of_marks(mine(store.try_with_mutex({ mut s => s.folder.clone() }))?, last.head.key, room, mut into)?
