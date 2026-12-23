@@ -58,9 +58,8 @@ pub fn effects(name: str, arguments: std.json.Value) -> Option<Vec<harness.polic
         "edit" => .Some([.ReadPath(path_in(arguments, "path")), .WritePath(path_in(arguments, "path"))])
         "run" => .Some([
             .RunCommand { program: harness.own.text(arguments, "program"), args: texts(arguments, "args") },
+            // What it may change is up to the sandbox, which is made from the same walls.
             .ReadPath(path_in(arguments, "dir")),
-            // It may change anything the sandbox leaves writable.
-            .WritePath("."),
         ])
         _ => .None
     }

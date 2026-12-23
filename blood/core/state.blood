@@ -29,6 +29,9 @@ pub struct State {
     pub retry_at: i64 = 0
     /// How many calls there have been. Each call's number is its name in the log.
     pub numbered: u64 = 0
+    pub workers: Vec<Worker> = []
+    /// How many workers there have been.
+    pub hired: u64 = 0
     /// Keys heard lately, newest last.
     pub heard: Vec<Key> = []
 }

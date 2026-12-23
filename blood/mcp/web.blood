@@ -1,0 +1,132 @@
+/// A server at an address, over the protocol's streamable HTTP: each message is a POST, and the
+/// answer is JSON or a stream of events.
+namespace harness.mcp
+
+pub struct Post {
+    pub url: str
+    pub headers: Vec<(str, str)>
+    pub body: str
+    /// On `Clock.now`. After this, the post fails.
+    pub until: u64
+}
+
+pub struct Head {
+    pub status: u64
+    /// Names in small letters.
+    pub headers: Vec<(str, str)>
+}
+
+@derive(Copy)
+pub struct NoAnswer {
+    /// The server may have got the request.
+    pub sent: bool
+}
+
+/// What this package needs of the network. TLS, keys and following no redirects are up to whoever
+/// provides it.
+pub shareable service Http {
+    /// Posts, and gives `hear` the head with each piece of the body as it arrives, at least once.
+    /// When `hear` answers false it has enough, and the rest is dropped.
+    fn post(p: Post, hear: |Head, [u8]| -> bool) fails { NoAnswer }
+}
+
+/// For a runtime whose servers are all programs.
+pub layer Http.Off: Http {
+    fn post(p: Post, hear: |Head, [u8]| -> bool) fails { NoAnswer } { fail NoAnswer { sent: false } }
+}
+
+pub fn Head.get(h: Head, name: str) -> str {
+    for pair in h.headers { if pair.0 == name { return pair.1.clone() } }
+    ""
+}
+
+/// Posts a message and waits for the answer to `id`, if it has one.
+fn Open.post(mut o: Open, server: str, url: str, message: str, id: Option<u64>, until: u64) -> Word
+    needs { Http } fails { Trouble } {
+    o.input.clear()
+    o.event.clear()
+    let status: u64 = 0
+    let kind = ""
+    let wait = ""
+    let word: Word = .Nothing
+    let sent: Result<(), NoAnswer> = try Http.post(o.letter(url, message, until)) { head, piece =>
+        if status == 0 {
+            status = head.status
+            kind = head.get("content-type").lower()
+            wait = head.get("retry-after")
+            let session = head.get("mcp-session-id")
+            if status / 100 == 2 && session != "" && is_visible(session) { o.session = session }
+        }
+        o.heard += piece.len
+        if status / 100 != 2 || id is .None || o.heard > MOST { false } else {
+            o.input.push_bytes(piece)
+            if kind.starts_with("text/event-stream") { word = o.hear_events(url, id ?? 0, until) }
+            word is .Nothing
+        }
+    }
+    if word is .Nothing && status / 100 == 2 && id is .Some(n) { word = read_word(o.input.view_of(), n) }
+    if word is .Answer(_) | .Refused { .. } { return word }
+    if status == 0 {
+        let reached = if sent is .Err(e) { e.sent } else { true }
+        fail Trouble { why: "the server `$server` couldn't be reached", kind: if reached { .Unsure } else { .No } }
+    }
+    if status / 100 == 2 {
+        if id is .None { return .Nothing }
+        let what = if o.heard > MOST { "said far too much" } else { "gave no answer" }
+        fail Trouble { why: "the server `$server` $what", kind: .Unsure }
+    }
+    let given: Option<u64> = try wait.trim().parse_u64()
+    match status {
+        404 => fail Trouble { why: "the server `$server` isn't at its address", kind: if o.session == "" { .No } else { .Gone } }
+        429 => {
+            let wait = std.num.clamp<u64>(given ?? 60, 1, 3_600)
+            fail Trouble { why: "the server `$server` is busy. Try again in $wait seconds", kind: .No, wait }
+        }
+        401 | 403 => fail Trouble { why: "the server `$server` doesn't let us in", kind: .No }
+        _ => fail Trouble { why: "the server `$server` answered with status $status", kind: if status < 500 { .No } else { .Unsure } }
+    }
+}
+
+fn Open.letter(o: Open, url: str, message: str, until: u64) -> Post {
+    let headers: Vec<(str, str)> = [("content-type", "application/json"), ("accept", "application/json, text/event-stream")]
+    if o.session != "" { headers.push(("mcp-session-id", o.session.clone())) }
+    if o.version != "" { headers.push(("mcp-protocol-version", o.version.clone())) }
+    Post { url: url.clone(), headers, body: message.clone(), until }
+}
+
+/// Goes through the events that arrived whole, up to the answer.
+fn Open.hear_events(mut o: Open, url: str, id: u64, until: u64) -> Word needs { Http } {
+    let at: u64 = 0
+    let word: Word = .Nothing
+    while word is .Nothing && std.bytes.find_byte_opt(o.input.view_of()[at..o.input.len()], '\n') is .Some(n) {
+        let end = at + n
+        let line = o.input.view_of()[at..end]
+        at = end + 1
+        if line.len > 0 && line[line.len - 1] == '\r' { line = line[0..line.len - 1] }
+        if line.starts_with(b"data:") {
+            let data = line[5..line.len]
+            if data.starts_with(b" ") { data = data[1..data.len] }
+            if o.event.len() > 0 { o.event.push_byte('\n') }
+            o.event.push_bytes(data)
+        }
+        if line.len > 0 { continue }
+        let heard = read_word(o.event.view_of(), id)
+        o.event.clear()
+        match heard {
+            // It has the rest of the stream to go on, so whether this arrives is its own affair.
+            .Question(answer) => if o.may_ask() {
+                let _: Result<(), NoAnswer> = try Http.post(o.letter(url, answer, until)) { _, _ => false }
+            }
+            .Changed => o.seals = .None
+            _ => word = heard
+        }
+    }
+    o.input.consume(at)
+    word
+}
+
+/// It goes back in a header, so it must not end one.
+priv fn is_visible(session: str) -> bool {
+    for c in session.chars() { if c <= ' ' || c > '~' { return false } }
+    session.len() <= 1_024
+}

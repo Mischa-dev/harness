@@ -63,9 +63,14 @@ pub fn Request.read(bytes: [u8]) -> Option<Request> fails { Failure } {
 }
 
 /// The value of the first header with this name.
-pub fn Request.header(r: Request, name: str) -> Option<[u8]> from { r } {
+pub fn Request.header(r: Request, name: str) -> Option<[u8]> from { r } { header_in(r.fields, name) }
+
+/// The same for a whole head, of a response or a request, that was read before.
+pub fn header(head: [u8], name: str) -> Option<[u8]> from { head } { header_in(head[first_line(head).len() + 2..], name) }
+
+priv fn header_in(fields: [u8], name: str) -> Option<[u8]> from { fields } {
     let at: u64 = 0
-    while (next_field(r.fields, mut at) ?? .None) is .Some(field) {
+    while (next_field(fields, mut at) ?? .None) is .Some(field) {
         if same(field.name, name) { return .Some(field.value) }
     }
     .None

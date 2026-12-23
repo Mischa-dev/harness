@@ -126,6 +126,24 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.budget.spent = changed(s.budget.spent, cost)
             s.budget.total = changed(s.budget.total, cost)
         }
+        .Hired { worker } => {
+            s.hired = std.num.max<u64>(s.hired, worker.n)
+            s.workers.push(Worker { day: s.budget.day, ..worker.clone() })
+            s.budget.spent = s.budget.spent.saturating_add(worker.limit)
+            s.budget.total = s.budget.total.saturating_add(worker.limit)
+        }
+        .Returned { worker, text, cost } => {
+            let .Some(w) = s.let_go(worker) else { return }
+            let left = 0 - (w.limit - std.num.min<u64>(cost, w.limit)).to_i64()
+            if w.day == s.budget.day { s.budget.spent = changed(s.budget.spent, left) }
+            s.budget.total = changed(s.budget.total, left)
+            s.inbox.push(Arrival {
+                key: "", from: "worker:$worker", text: text.clone(), at: s.at,
+                trust: .Team, read: true, urgent: false, reply_to: "",
+            })
+        }
+        // What it had left stays spent, because nobody knows how much that was.
+        .Dismissed { worker } => { let _ = s.let_go(worker) }
         .Spoke => s.budget.unasked = s.budget.unasked.saturating_add(1)
     }
 }
@@ -264,6 +282,11 @@ priv fn State.show(mut s: State, text: str) {
     } else {
         s.messages.push(Message { role: .User, parts: [.Text(text.clone())] })
     }
+}
+
+priv fn State.let_go(mut s: State, worker: u64) -> Option<Worker> {
+    let i = s.workers.find_index({ w => w.n == worker })?
+    s.workers.try_remove(i)
 }
 
 /// Starts a new day's allowance when the owner's day has changed.

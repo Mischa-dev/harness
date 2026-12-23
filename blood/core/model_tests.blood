@@ -53,6 +53,10 @@ enum Act {
     TimePasses
     Stop
     Resume
+    /// The agent hires a worker for up to 20, and the worker says it is done, having used 15. It may
+    /// say so again, because it can't know whether it was heard.
+    Hire
+    WorkerReports
 }
 
 @derive(Eq, Hash, Copy, Show)
@@ -189,6 +193,7 @@ impl verify.Model<World, Act> for Agent {
         if w.now < LAPSE { out.push(.TimePasses) }
         out.push(.Stop)
         out.push(.Resume)
+        if w.s.hired == 0 { out.push(.Hire) } else { out.push(.WorkerReports) }
     }
 
     fn step(_m: Self, before: World, a: Act) -> Option<World> {
@@ -233,6 +238,19 @@ impl verify.Model<World, Act> for Agent {
                 w.stopped = w.s.numbered
                 w.note(.Halted)
                 w.s != before.s
+            }
+            .Hire => {
+                if w.s.turn is .None || w.s.money(RULES, w.now) < 20 { return .None }
+                w.note(.Hired { worker: .{ n: 1, task: "dig", changes: [], limit: 20 } })
+                w.s.workers.len() == 1
+            }
+            .WorkerReports => {
+                let first = w.s.workers.len() == 1
+                if first { w.cost += 15 }
+                w.note(.Returned { worker: 1, text: "dug", cost: 15 })
+                if first && w.s.inbox.len() == before.s.inbox.len() { w.wrong = "a worker's result was lost" }
+                if !first && (w.s.inbox != before.s.inbox || w.s.budget != before.s.budget) { w.wrong = "a worker's result counted twice" }
+                first
             }
             .Resume => { if w.s.paused is .None { false } else { w.note(.Resumed); w.cost = 0; true } }
         }

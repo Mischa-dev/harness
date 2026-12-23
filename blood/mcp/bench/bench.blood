@@ -1,0 +1,85 @@
+/// `mcp-bench time SERVER` prints what calls to a program cost, and `mcp-bench idle N` how much
+/// memory N servers take that nobody uses, with ten tools each.
+namespace harness.mcp.bench
+
+bundle Machine = { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio, harness.mcp.Http.Off }
+
+fn server(name: str, path: str, tools: Vec<harness.mcp.Tool>) -> harness.mcp.Server {
+    .{ name: name.clone(), tools: tools.clone(), reach: .Program { path: path.clone(), args: [], env: [], folder: "" } }
+}
+
+fn report(what: str, mut took: Vec<u64>) needs { std.sys.Stdio } {
+    took.sort()
+    let _ = try std.sys.Stdio.write_out("$what: p50 ${took[took.len() / 2] / 1_000} us, p95 ${took[took.len() * 95 / 100] / 1_000} us, of ${took.len()}\n")
+}
+
+fn call(seal: str) needs { harness.mcp.Servers } {
+    let ok: Option<std.json.Value> = try harness.mcp.Servers.call("s", "echo", std.json.Value.parse("{}") ?? .Null, seal)
+    assert ok is .Some(_)
+}
+
+fn time(path: str) needs { Machine } {
+    let schema = std.json.Value.parse("{\"type\":\"object\",\"properties\":{}}") ?? .Null
+    let seal = harness.mcp.seal("Echo.", schema)
+    let took: Vec<u64> = []
+    for _ in 0..200u64 {
+        let start = std.sys.Clock.now()
+        provide { harness.mcp.Servers.Live([server("s", path, [])], []) } { call(seal) }
+        took.push(std.sys.Clock.now() - start)
+    }
+    report("start, greet, check the tool, call it, and end the program", mut took)
+    took.clear()
+    provide { harness.mcp.Servers.Live([server("s", path, [])], []) } {
+        for _ in 0..20_000u64 {
+            let start = std.sys.Clock.now()
+            call(seal)
+            took.push(std.sys.Clock.now() - start)
+        }
+    }
+    report("one more call", mut took)
+    took.clear()
+    // The same bytes with nothing around them.
+    let made: Option<std.sys.IoChild> = try std.sys.spawn_io(std.sys.command(path), std.sys.SpawnOptions.piped())
+    let .Some(child) = move made else { return }
+    defer std.sys.IoChild.abort(move child)
+    let input = std.bytes.Bytes.new()
+    for i in 0..20_000u64 {
+        let start = std.sys.Clock.now()
+        let _ = try child.write_all("{\"jsonrpc\":\"2.0\",\"id\":$i,\"method\":\"tools/call\",\"params\":{\"name\":\"echo\",\"arguments\":{}}}\n")
+        input.clear()
+        let _ = try child.read_stdout_within(mut input, 1_000_000_000)
+        took.push(std.sys.Clock.now() - start)
+    }
+    report("the same bytes through bare pipes", mut took)
+}
+
+/// Resident memory in KB.
+fn memory() -> u64 needs { std.sys.Fs } {
+    let status: Option<Vec<u8>> = try std.sys.Fs.read("/proc/self/status")
+    for line in std.text.from_utf8_lossy(status ?? []).lines() {
+        if line.starts_with("VmRSS:") {
+            let number = line.replace("VmRSS:", "").replace("kB", "")
+            return number.trim().parse_u64() ?? 0
+        }
+    }
+    0
+}
+
+fn idle(n: u64) needs { Machine } {
+    let schema = "{\"type\":\"object\",\"properties\":{${"\"a\":{\"type\":\"string\",\"description\":\"${"x".repeat(200)}\"},".repeat(3)}\"b\":{\"type\":\"string\"}}}"
+    let tools = [harness.mcp.Tool { name: "tool-$i", may: .Ask, seal: "s".repeat(64), description: "d".repeat(200), parameters: schema.clone() } for i in 0..10u64]
+    let before = memory()
+    let servers = [server("s$i", "/bin/true", tools) for i in 0..n]
+    provide { harness.mcp.Servers.Live(servers, []) } {
+        let _ = try std.sys.Stdio.write_out("$n servers that nobody uses: ${memory() - before} KB more than ${before} KB\n")
+    }
+}
+
+pub fn main() -> u8 {
+    provide { Machine } {
+        let args = std.os.args()
+        if args.len() != 2 { std.sys.Stdio.eprintln("usage: mcp-bench time SERVER | idle N"); return 2 }
+        if args[0] == "time" { time(args[1]) } else { idle(args[1].parse_u64() ?? 0) }
+        0
+    }
+}

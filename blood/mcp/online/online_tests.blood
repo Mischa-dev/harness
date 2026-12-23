@@ -1,0 +1,42 @@
+/// Over a real socket, with a server in another program and language.
+namespace harness.mcp.online
+
+bundle Machine = { std.sys.Host }
+
+fn told(tool: str) -> str needs { harness.mcp.Servers } {
+    try {
+        let result = harness.mcp.Servers.call("t", tool, std.json.Value.parse("{}") ?? .Null, "")?
+        result.encode()
+    } catch { harness.mcp.Trouble { why, kind, .. } => match kind { .No => "no: $why", .Gone => "gone: $why", .Unsure => "unsure: $why" } }
+}
+
+test "calls go over a real socket, as JSON and as events" {
+    provide { Machine } {
+        let command = std.sys.command("/usr/bin/python3")
+        for a in ["-I", "mcp/online/server.py"] { std.sys.arg(mut command, a) }
+        let server = std.sys.spawn_io(command, std.sys.SpawnOptions.piped())?
+        defer std.sys.IoChild.abort(move server)
+        let line = std.bytes.Bytes.new()
+        while std.bytes.find_byte_opt(line.view_of(), '\n') is .None { if server.read_stdout_some(mut line)? == 0 { break } }
+        let port: u16 = std.text.from_utf8_lossy(line.view_of()).trim().parse_u64()?.to_u16()
+        let t: harness.mcp.Server = .{ name: "t", seconds: 2, reach: .Web { url: "/tools/mcp" } }
+        provide { harness.mcp.Http.Broker(.Loopback(port), [("x-broker", "yes")]) } { provide { harness.mcp.Servers.Live([t.clone()], []) } {
+            let start = std.sys.Clock.now()
+            assert told("json").contains("json 1 é")
+            assert told("events").contains("events 2 é")
+            assert std.sys.Clock.now() - start < 1_000_000_000
+            // The session ends on the server's side, and is opened again without a word.
+            assert told("forget").contains("forget 3 é") && told("json").contains("json 4 é")
+            assert told("busy") == "no: the server `t` is busy. Try again in 7 seconds"
+            assert told("cut") == "unsure: the server `t` gave no answer"
+            assert told("hang") == "unsure: the server `t` couldn't be reached"
+            assert told("json").contains("é")
+        } }
+        provide { harness.mcp.Http.Broker(.Loopback(port), []) } { provide { harness.mcp.Servers.Live([t.clone()], []) } {
+            assert told("json") == "no: the server `t` doesn't let us in"
+        } }
+        provide { harness.mcp.Http.Broker(.Loopback(1), []) } { provide { harness.mcp.Servers.Live([t.clone()], []) } {
+            assert told("json").contains("couldn't be reached")
+        } }
+    }
+}

@@ -236,3 +236,41 @@ test "forbidden commands don't start" {
         assert run(t.path(), "/bin/bash -c ls").starts_with("NO: ")
     }
 }
+
+fn worker_shell(h: harness.hands.Hands, gate: harness.policy.Gate, script: str) -> str
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door, harness.policy.Toolbox } {
+    match gate.clear("run", "{\"program\":\"sh\",\"args\":[\"-c\",${quoted(script)}]}", false, 0) {
+        .Go(cleared) => try { (h.run(cleared)? ?? .{ text: "" }).text } catch { harness.policy.ToolFailed { why } => "FAILED: $why" }
+        _ => "NO"
+    }
+}
+
+test "a worker can change only what it was given" {
+    provide { Live } {
+        needs_sandbox()?
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.join("work")?
+        for f in ["src/a/one", "src/a/tests/t", "src/a/.env", "src/b/two", "tests/t", "free/x"] { put(root, f, "old")? }
+        put(t.path(), "outside/f", "old")?
+        std.sys.Fs.symlink("${t.path()}/outside", "$root/link")?
+        let p = harness.policy.Policy { only_change: ["src/a", "link", "new", "src/b/two"], ..walls(root) }
+        p.protected_paths.push("src/a/tests")
+        let h = harness.hands.Hands.new(p, BWRAP)?
+        let gate = harness.policy.Gate.new(p.clone())
+        assert worker_shell(h, gate, "echo new > src/a/one; echo new > src/a/more; echo new > src/b/two") == "[exit 0]\n"
+        for script in ["echo new > src/b/other", "echo new > src/a/tests/t", "echo new > tests/t", "echo new > free/x", "echo new > link/f",
+                       "echo new > new", "mv src source", "rm src/b/two", "cat src/a/.env | grep old", "mv src/a src/c"] {
+            assert !worker_shell(h, gate, script).starts_with("[exit 0]")
+        }
+        for (path, now) in [("src/a/one", "new\n"), ("src/b/two", "new\n"), ("src/a/tests/t", "old"), ("free/x", "old"), ("src/a/.env", "old")] {
+            assert std.sys.Fs.read_text("$root/$path")? == now
+        }
+        assert std.sys.Fs.read_text("${t.path()}/outside/f")? == "old"
+        // The other tools ask the walls.
+        for (path, fine) in [("src/a/deep/new.txt", true), ("new", true), ("src/b/other", false), ("free/x", false), ("link/f", false)] {
+            let answer = gate.clear("write", "{\"path\":${quoted(path)},\"text\":\"x\"}", false, 0)
+            assert (answer is .Go(_)) == fine
+        }
+    }
+}

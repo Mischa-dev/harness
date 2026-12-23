@@ -43,6 +43,19 @@ pub struct Due {
 @derive(Eq, Hash, Copy, Show, bind.Pack)
 pub enum Repeat { Once, Daily, Weekdays, Weekly, Every { ms: u64 } }
 
+/// A piece of work given to someone else, who sees only this and answers only once.
+@derive(Eq, Hash, bind.Pack)
+pub struct Worker {
+    pub n: u64
+    pub task: str
+    /// What it may change. Nobody else is hired to change the same until it is done.
+    pub changes: Vec<str>
+    /// The most it may cost, in millionths of a dollar.
+    pub limit: u64
+    /// The owner's day it was hired on, in days since 1970.
+    pub day: i64 = 0
+}
+
 @derive(Eq, Hash, bind.Pack)
 pub enum Event {
     /// Words reached the agent. A `key` that was heard before is ignored, so a sender can retry.
@@ -87,6 +100,12 @@ pub enum Event {
     Spent { cost: i64, offset: i32 }
     /// The agent wrote to its owner without being asked.
     Spoke
+
+    /// Someone starts on a piece of work. What it may cost is set aside.
+    Hired { worker: Worker }
+    /// It is done, or stopped. Only the first of these counts.
+    Returned { worker: u64, text: str, cost: u64 }
+    Dismissed { worker: u64 }
 }
 
 @derive(Eq, Hash, bind.Pack)

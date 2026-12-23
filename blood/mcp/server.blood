@@ -1,0 +1,204 @@
+/// The servers the owner set up, what each of their tools may do, and the file that says so.
+///
+/// ```json
+/// {"servers":[{"name":"files","program":"/usr/bin/files","args":["--here"],"env":["FILES_KEY"],
+///   "folder":"/srv","trusted":true,"seconds":60,
+///   "tools":[{"name":"read","may":"read","seal":"...","description":"...","parameters":{}}]},
+///  {"name":"shop","url":"/shop/mcp"}]}
+/// ```
+///
+/// `Servers.review` asks a server for its tools and fills in all but `may`, which starts as `ask`.
+namespace harness.mcp
+
+@derive(Eq)
+pub enum Reach {
+    /// A program on this machine, given by its full path and started with exactly these arguments.
+    /// Its environment has the variables named in `env` and nothing else. What it says on its error
+    /// stream is dropped, so to see it, start it through a script that keeps it.
+    Program { path: str, args: Vec<str>, env: Vec<str>, folder: str }
+    /// A path at the broker, which adds the host, TLS and keys.
+    Web { url: str }
+}
+
+/// What a tool may do. Only the owner decides. What a server says about its own tools isn't used.
+@derive(Copy, Eq)
+pub enum May {
+    /// Every call needs a yes.
+    Ask
+    /// It changes something, and the owner allowed that once and for all.
+    Act
+    /// It only looks, so a call is allowed and may run again after a crash.
+    Read
+}
+
+/// A tool as the owner saw it when they allowed it.
+@derive(Eq)
+pub struct Tool {
+    pub name: str
+    pub may: May
+    /// Stands for the description and parameters the server gave. If they change, the tool is off.
+    pub seal: str
+    pub description: str
+    pub parameters: str
+    /// Why it can't be used. Empty if it can.
+    pub problem: str = ""
+}
+
+@derive(Eq)
+pub struct Server {
+    pub name: str
+    pub reach: Reach
+    /// What it says is as good as the team's own words. If not, a reader sees it first.
+    pub trusted: bool = false
+    /// The longest a call may take, start included.
+    pub seconds: u64 = 60
+    pub tools: Vec<Tool> = []
+}
+
+const LONGEST_NAME: u64 = 64
+
+/// Two servers can't get in each other's way, because a server's name has no `_`.
+pub fn shown_name(server: str, tool: str) -> str {
+    let out = "${server}__"
+    for c in tool.chars() { out.push(if is_plain(c, true) { std.text.from_scalar(c) } else { "_" }) }
+    out
+}
+
+priv fn is_plain(c: u32, line: bool) -> bool {
+    c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || line && (c >= 'A' && c <= 'Z' || c == '_')
+}
+
+/// Reads the owner's file. A server or tool that can't be used is left out, and `problems` says why,
+/// so one mistake doesn't cost the others.
+pub fn read_servers(text: str, mut problems: Vec<str>) -> Vec<Server> {
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(text)
+    let .Some(file) = parsed else { problems.push("the servers file isn't valid JSON"); return [] }
+    let out: Vec<Server> = []
+    for v in items(file, "servers") {
+        let name = harness.own.text(v, "name")
+        let url = harness.own.text(v, "url")
+        let path = harness.own.text(v, "program")
+        let problem =
+            if name == "" || name.len() > 24 || !all_plain(name) { "its name must be 1 to 24 small letters, digits and dashes" }
+            else if out.any({ s => s.name == name }) { "another server has this name" }
+            else if (url == "") == (path == "") { "it needs either `program` or `url`" }
+            else if url == "" && !path.starts_with("/") { "`program` must be a full path" }
+            else { "" }
+        if problem != "" { problems.push("server `$name`: $problem"); continue }
+        let reach: Reach = if url != "" { .Web { url } } else {
+            .Program { path, args: texts(v, "args"), env: texts(v, "env"), folder: harness.own.text(v, "folder") }
+        }
+        let seconds = std.num.clamp<i64>(harness.own.number(v, "seconds") ?? 60, 1, 600).to_u64()
+        let tools = [read_tool(t) for t in items(v, "tools")]
+        name_problems(name, mut tools)
+        for t in tools { if t.problem != "" { problems.push("tool `${t.name}` of `$name`: ${t.problem}") } }
+        tools.retain { t => t.problem == "" }
+        out.push(.{ name, reach, trusted: is_true(v, "trusted"), seconds, tools })
+    }
+    out
+}
+
+priv fn read_tool(v: std.json.Value) -> Tool {
+    let parameters: std.json.Value = if v.get_view("parameters") is .Some(p) { p.to_owned() } else { .Null }
+    .{
+        name: harness.own.text(v, "name"), seal: harness.own.text(v, "seal"),
+        may: match harness.own.text(v, "may") { "read" => .Read, "act" => .Act, _ => .Ask },
+        description: harness.own.text(v, "description"), parameters: parameters.encode(),
+        problem: unsupported(parameters) ?? "",
+    }
+}
+
+/// The file with these servers, for the owner to change.
+pub fn write_servers(servers: Vec<Server>) -> str {
+    let out = "{\"servers\":["
+    for i in 0..servers.len() {
+        let s = servers[i]
+        if i > 0 { out.push(",") }
+        out.push("\n{\"name\":${std.json.encode(s.name)},")
+        match s.reach {
+            .Web { url } => out.push("\"url\":${std.json.encode(url)}")
+            .Program { path, args, env, folder } => out.push(
+                "\"program\":${std.json.encode(path)},\"args\":${std.json.encode(args)},\"env\":${std.json.encode(env)},\"folder\":${std.json.encode(folder)}")
+        }
+        out.push(",\"trusted\":${s.trusted},\"seconds\":${s.seconds},\"tools\":[")
+        for j in 0..s.tools.len() {
+            let t = s.tools[j]
+            let may = match t.may { .Ask => "ask", .Act => "act", .Read => "read" }
+            if j > 0 { out.push(",") }
+            out.push("\n {\"name\":${std.json.encode(t.name)},\"may\":\"$may\",\"seal\":${std.json.encode(t.seal)},")
+            out.push("\"description\":${std.json.encode(t.description)},\"parameters\":${t.parameters}")
+            if t.problem != "" { out.push(",\"problem\":${std.json.encode(t.problem)}") }
+            out.push("}")
+        }
+        out.push("]}")
+    }
+    out.push("]}\n")
+    out
+}
+
+/// Marks tools whose names can't be told apart, or don't fit.
+fn name_problems(server: str, mut tools: Vec<Tool>) {
+    let names = [shown_name(server, t.name) for t in tools]
+    for i in 0..tools.len() {
+        if tools[i].name == "" || names[i].len() > LONGEST_NAME { tools[i].problem = "its name is empty or too long" }
+        if names.count({ n => n == names[i] }) > 1 { tools[i].problem = "another tool of this server has the same name" }
+    }
+}
+
+/// Stands for a description and schema. The order of an object's members doesn't matter.
+pub fn seal(description: str, schema: std.json.Value) -> str {
+    let out = "${std.json.encode(description)} "
+    write_sorted(schema, mut out)
+    std.enc.hex_str(std.crypto.sha256(out))
+}
+
+priv fn write_sorted(v: std.json.Value, mut out: str) {
+    match v {
+        .List { items } => {
+            out.push("[")
+            for i in 0..items.len() { write_sorted(items.get(i), mut out); out.push(",") }
+            out.push("]")
+        }
+        .Object { keys, values } => {
+            let order = [i for i in 0..keys.len()]
+            order.sort_by { a, b => keys.get(a).cmp(keys.get(b)) }
+            out.push("{")
+            for i in order { out.push("${std.json.encode(keys.get(i))}:"); write_sorted(values.get(i), mut out); out.push(",") }
+            out.push("}")
+        }
+        _ => out.push(v.encode())
+    }
+}
+
+/// Words from outside without what a person wouldn't see: control characters, and the invisible
+/// ones that hide text or turn it around. At most `most` bytes.
+fn clean(text: str, most: u64) -> str {
+    let out = ""
+    for c in text.chars() {
+        if out.len() >= most { out.push("..."); break }
+        let hidden = c < ' ' && c != '\n' && c != '\t' || c >= 0x7F && c < 0xA0 || c == 0xAD || c == 0x61C || c == 0x180E
+            || c >= 0x200B && c <= 0x200F || c >= 0x2028 && c <= 0x202E || c >= 0x2060 && c <= 0x206F
+            || c == 0xFEFF || c >= 0xE0000 && c <= 0xE0FFF
+        if !hidden { out.push(std.text.from_scalar(c)) }
+    }
+    out
+}
+
+priv fn all_plain(text: str) -> bool {
+    for c in text.chars() { if !is_plain(c, false) { return false } }
+    true
+}
+
+/// The things in a list, or nothing if it isn't there.
+fn items(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let .Some(list) = v.get_view(key) else { return [] }
+    let out: Vec<std.json.Value> = []
+    for i in 0..list.len() { if list.at_view(i) is .Some(item) { out.push(item.to_owned()) } }
+    out
+}
+
+priv fn texts(v: std.json.Value, key: str) -> Vec<str> { [t.as_str() ?? "" for t in items(v, key)] }
+
+fn is_true(v: std.json.Value, key: str) -> bool {
+    if v.get_view(key) is .Some(b) { b.as_bool() ?? false } else { false }
+}

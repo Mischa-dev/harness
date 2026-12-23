@@ -31,6 +31,10 @@ pub struct Rules {
     pub context: u64 = 80_000
     /// Look around this long after the last turn began when the agent didn't choose. 0 is never.
     pub look_every: i64 = 0
+    /// The most to spend ever.
+    pub total_limit: u64 = std.u64.MAX
+    /// News that isn't urgent may wait this many milliseconds for more to come with it.
+    pub gather: i64 = 0
     /// The owner's minutes east of UTC.
     pub offset: i32 = 0
     /// Between these times of the owner's day, in minutes, nothing goes to them that they didn't
@@ -54,7 +58,7 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
 
     let unread = unread_words(s)
     if unread is .Some(step) {
-        if broke(s, rules, now) { return .Record(.Paused { why: NO_MONEY }) }
+        if broke(s, rules, now) is .Some(why) { return .Record(.Paused { why }) }
         return step
     }
 
@@ -87,8 +91,8 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
 
     let turn_open = s.turn is .Some(_)
     let look = look_at(s, rules)
-    let wanted = turn_open || urgent || s.inbox.len() > 0 || look != 0 && now >= look
-    if !wanted { return .Rest { until: soonest(s, look, now) } }
+    let wanted = turn_open || urgent || s.inbox.any({ a => now >= a.at + rules.gather }) || look != 0 && now >= look
+    if !wanted { return .Rest { until: soonest(s, rules, look) } }
     if now < s.retry_at { return .Rest { until: .Some(s.retry_at) } }
 
     if limit_hit(s, rules, now) is .Some(why) { return .Record(.Paused { why }) }
@@ -120,9 +124,11 @@ priv fn unread_words(s: State) -> Option<Step> {
 
 const NO_MONEY: str = "today's budget is used up"
 
-priv fn broke(s: State, rules: Rules, now: i64) -> bool {
+/// Why the next model call can't be paid for.
+priv fn broke(s: State, rules: Rules, now: i64) -> Option<str> {
     let spent = if s.budget.day == day_of(now, rules) { s.budget.spent } else { 0 }
-    spent.saturating_add(rules.reserve) > rules.daily_limit
+    if s.budget.total.saturating_add(rules.reserve) > rules.total_limit { return .Some("its whole budget is used up") }
+    if spent.saturating_add(rules.reserve) > rules.daily_limit { .Some(NO_MONEY) } else { .None }
 }
 
 priv fn day_of(now: i64, rules: Rules) -> i64 { (now + rules.offset.to_i64() * 60_000) / DAY }
@@ -146,6 +152,12 @@ pub fn State.owner_free_at(s: State, rules: Rules, now: i64, urgent: bool) -> Op
     .Some(if start > now && !too_many { start } else { start + DAY })
 }
 
+/// What is left of today's money, without what a running model call may take.
+pub fn State.money(s: State, rules: Rules, now: i64) -> u64 {
+    let spent = if s.budget.day == day_of(now, rules) { s.budget.spent } else { 0 }
+    rules.daily_limit - std.num.min<u64>(spent.saturating_add(s.budget.reserved), rules.daily_limit)
+}
+
 /// How many more messages may go out this hour.
 pub fn State.room(s: State, rules: Rules, now: i64) -> u64 {
     let sent = s.budget.messages.count { t => t > now - HOUR }
@@ -154,7 +166,7 @@ pub fn State.room(s: State, rules: Rules, now: i64) -> u64 {
 
 /// Why nothing more may run, if a limit is reached.
 priv fn limit_hit(s: State, rules: Rules, now: i64) -> Option<str> {
-    if broke(s, rules, now) { return .Some(NO_MONEY) }
+    if broke(s, rules, now) is .Some(why) { return .Some(why) }
     if s.turn is .None && s.budget.turns.count({ t => t > now - HOUR }) >= rules.turns_per_hour {
         return .Some("it woke too often in the last hour")
     }
@@ -168,8 +180,9 @@ priv fn look_at(s: State, rules: Rules) -> i64 {
     if n == 0 { 0 } else { s.budget.turns[n - 1] + rules.look_every }
 }
 
-priv fn soonest(s: State, look: i64, now: i64) -> Option<i64> {
+priv fn soonest(s: State, rules: Rules, look: i64) -> Option<i64> {
     let best: Option<i64> = if look != 0 { .Some(look) } else { .None }
+    for a in s.inbox { best = .Some(std.num.min<i64>(best ?? std.i64.MAX, a.at + rules.gather)) }
     for d in s.due { best = .Some(std.num.min<i64>(best ?? d.at, d.at)) }
     for c in s.aside { if c.phase is .Held { until } { best = .Some(std.num.min<i64>(best ?? until, until)) } }
     best

@@ -1,0 +1,225 @@
+/// One open way to a server, and JSON-RPC 2.0 as far as a client of tools needs it.
+///
+/// A server can do anything: hang, flood, die, or send bytes that mean nothing. Each ends in
+/// [[Trouble]] for the one call that was waiting, within its time and [[MOST]] bytes.
+namespace harness.mcp
+
+/// A server gave no result.
+@derive(Eq)
+pub struct Trouble {
+    /// In our words, never the server's.
+    pub why: str
+    pub kind: Kind
+    /// Seconds the server wants us to stay away.
+    pub wait: u64 = 0
+}
+
+@derive(Copy, Eq)
+pub enum Kind {
+    /// Nothing happened.
+    No
+    /// Nothing happened, because the server is gone or forgot us. A new start may help.
+    Gone
+    /// It may have happened.
+    Unsure
+}
+
+/// The most a server may send before it has answered one request.
+const MOST: u64 = 2_097_152
+const MOST_TOOLS: u64 = 200
+const MOST_PAGES: u64 = 20
+/// Questions a server may ask while we wait for its answer.
+const MOST_QUESTIONS: u64 = 20
+
+const NEWEST: str = "2025-06-18"
+const HELLO: str = "{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"harness\",\"version\":\"1\"}}"
+
+linear struct Open {
+    /// The server has said hello.
+    up: bool
+    /// The program, if it is one and it runs.
+    child: Vec<std.sys.IoChild>
+    /// What arrived. Everything before `read` has been dealt with.
+    input: std.bytes.Bytes
+    read: u64
+    /// The data of an event that isn't complete yet.
+    event: std.bytes.Bytes
+    /// Bytes and questions since the last request.
+    heard: u64
+    questions: u64
+    session: str
+    version: str
+    next: u64
+    /// Each tool's name and seal, once the server has listed them.
+    seals: Option<Vec<(str, str)>>
+    used: u64
+}
+
+fn Open.new() -> Open {
+    Open {
+        up: false, child: Vec.new_linear<std.sys.IoChild>(), input: std.bytes.Bytes.new(), read: 0,
+        event: std.bytes.Bytes.new(), heard: 0, questions: 0, session: "", version: "", next: 1, seals: .None, used: 0,
+    }
+}
+
+/// Ends the program, with everything it started, and forgets the session.
+fn Open.close(mut o: Open) needs { std.sys.Process } {
+    let ended = std.mem.replace(mut o.child, Vec.new_linear<std.sys.IoChild>())
+    ended.drain_with { move c => std.sys.IoChild.abort(move c) }
+    o.up = false
+    o.session = ""
+    o.version = ""
+    o.seals = .None
+    o.input = std.bytes.Bytes.new()
+    o.event = std.bytes.Bytes.new()
+    o.read = 0
+}
+
+fn Open.drop(move o: Open) needs { std.sys.Process } {
+    let Open { child, .. } = move o
+    child.drain_with { move c => std.sys.IoChild.abort(move c) }
+}
+
+/// Calls a tool. With a `seal`, only if the server still describes it the way the owner saw it.
+fn Open.call(mut o: Open, s: Server, values: Vec<str>, tool: str, arguments: std.json.Value, seal: str, until: u64) -> std.json.Value
+    needs { Http, std.sys.Clock, std.sys.Process } fails { Trouble } {
+    try {
+        o.start(s, values, until)?
+        if seal != "" { o.check(s, tool, seal, until)? }
+    } catch { Trouble { why, kind, wait } => fail Trouble { why, wait, kind: if kind == .Gone { .Gone } else { .No } } }
+    let params = "{\"name\":${std.json.encode(tool)},\"arguments\":${arguments.encode()}}"
+    match o.ask(s, "tools/call", params, until)? {
+        .Answer(v) => v
+        // The same as a tool that says it failed.
+        .Refused { code, text } => std.json.Value.parse(
+            "{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":${std.json.encode("$text (error $code)")}}]}") ?? .Null
+        _ => .Null
+    }
+}
+
+fn Open.start(mut o: Open, s: Server, values: Vec<str>, until: u64)
+    needs { Http, std.sys.Clock, std.sys.Process } fails { Trouble } {
+    if o.up { return }
+    o.close()
+    if s.reach is .Program { path, args, folder, .. } { o.child.push_linear(launch(s.name, path, args, values, folder)?) }
+    let .Answer(hello) = o.ask(s, "initialize", HELLO, until)? else {
+        fail Trouble { why: "the server `${s.name}` refused to start", kind: .No }
+    }
+    let version = harness.own.text(hello, "protocolVersion")
+    let known = version == NEWEST || version == "2025-03-26" || version == "2024-11-05" && !(s.reach is .Web { .. })
+    if !known { fail Trouble { why: "the server `${s.name}` speaks another version of the protocol", kind: .No } }
+    o.version = version
+    o.tell(s, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", until)?
+    o.up = true
+}
+
+fn Open.check(mut o: Open, s: Server, tool: str, seal: str, until: u64)
+    needs { Http, std.sys.Clock, std.sys.Process } fails { Trouble } {
+    if o.seals is .None {
+        let seen = [(t.name.clone(), t.seal.clone()) for t in o.list(s, until)?]
+        o.seals = .Some(seen)
+    }
+    let now = [t.1.clone() for t in o.seals ?? [] if t.0 == tool]
+    if now.len() == 1 && now[0] == seal { return }
+    let what = if now.is_empty() { "no longer has `$tool`" } else { "changed `$tool` since the owner allowed it, so it is off until they look at it again" }
+    fail Trouble { why: "the server `${s.name}` $what", kind: .No }
+}
+
+/// Every tool the server offers, as the owner should see it.
+fn Open.list(mut o: Open, s: Server, until: u64) -> Vec<Tool>
+    needs { Http, std.sys.Clock, std.sys.Process } fails { Trouble } {
+    let out: Vec<Tool> = []
+    let params = "{}"
+    for _ in 0..MOST_PAGES {
+        let .Answer(page) = o.ask(s, "tools/list", params, until)? else {
+            fail Trouble { why: "the server `${s.name}` won't list its tools", kind: .No }
+        }
+        for t in items(page, "tools") {
+            let schema: std.json.Value = if t.get_view("inputSchema") is .Some(p) { p.to_owned() } else { .Null }
+            let description = harness.own.text(t, "description")
+            out.push(.{
+                name: harness.own.text(t, "name"), may: .Ask, seal: harness.mcp.seal(description, schema),
+                description: clean(description, 2_000), parameters: clean(schema.encode(), MOST), problem: unsupported(schema) ?? "",
+            })
+        }
+        if out.len() > MOST_TOOLS { fail Trouble { why: "the server `${s.name}` has more than $MOST_TOOLS tools", kind: .No } }
+        let next = harness.own.text(page, "nextCursor")
+        if next == "" { return out }
+        params = "{\"cursor\":${std.json.encode(next)}}"
+    }
+    fail Trouble { why: "the server `${s.name}` never finishes its list of tools", kind: .No }
+}
+
+/// What one message from a server means to whoever waits for an answer.
+@derive(Eq)
+enum Word {
+    Answer(std.json.Value)
+    Refused { code: i64, text: str }
+    /// It wants something from us. This is our answer.
+    Question(str)
+    /// It has other tools now.
+    Changed
+    Nothing
+}
+
+/// Reads one message. Anything that isn't one counts as nothing, since servers print stray lines.
+fn read_word(message: [u8], id: u64) -> Word {
+    let parsed: Option<std.json.Value> = try std.json.Value.parse_bytes(message)
+    let .Some(v) = parsed else { return .Nothing }
+    let theirs = v.get_view("id")
+    if v.get_view("method") is .Some(method) {
+        let method = method.as_str() ?? ""
+        let .Some(theirs) = theirs else { return if method == "notifications/tools/list_changed" { .Changed } else { .Nothing } }
+        let name = theirs.encode()
+        if !(theirs.is_str() || theirs.is_number()) || name.len() > 200 { return .Nothing }
+        // We offer nothing, so there is nothing to ask for but a sign of life.
+        return .Question(if method == "ping" { "{\"jsonrpc\":\"2.0\",\"id\":$name,\"result\":{}}" } else {
+            "{\"jsonrpc\":\"2.0\",\"id\":$name,\"error\":{\"code\":-32601,\"message\":\"Not supported\"}}"
+        })
+    }
+    let ours = if theirs is .Some(n) { n.as_u64() == .Some(id) } else { false }
+    if !ours { return .Nothing }
+    if v.get_view("result") is .Some(result) { return .Answer(result.to_owned()) }
+    let .Some(error) = v.get_view("error") else { return .Nothing }
+    .Refused { code: harness.own.number(error, "code") ?? 0, text: harness.own.text(error, "message") }
+}
+
+/// Asks for something and waits for the answer.
+fn Open.ask(mut o: Open, s: Server, method: str, params: str, until: u64) -> Word
+    needs { Http, std.sys.Clock, std.sys.Process } fails { Trouble } {
+    let id = o.next
+    o.next += 1
+    o.heard = 0
+    o.questions = 0
+    let message = "{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"$method\",\"params\":$params}"
+    match s.reach {
+        .Web { url } => o.post(s.name, url, message, .Some(id), until)?
+        .Program { .. } => {
+            o.write(s.name, message, until)?
+            loop {
+                let line = o.next_line(s.name, until)?
+                let word = read_word(o.input.view_range(line.0, line.1), id)
+                match word {
+                    .Question(answer) => if o.may_ask() { o.write(s.name, answer, until)? }
+                    .Changed => o.seals = .None
+                    .Nothing => {}
+                    _ => break word
+                }
+            }
+        }
+    }
+}
+
+fn Open.may_ask(mut o: Open) -> bool {
+    o.questions += 1
+    o.questions <= MOST_QUESTIONS
+}
+
+/// Says something that needs no answer.
+fn Open.tell(mut o: Open, s: Server, message: str, until: u64)
+    needs { Http, std.sys.Clock, std.sys.Process } fails { Trouble } {
+    match s.reach {
+        .Web { url } => { let _ = o.post(s.name, url, message, .None, until)? }
+        .Program { .. } => o.write(s.name, message, until)?
+    }
+}

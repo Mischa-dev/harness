@@ -27,6 +27,10 @@ priv fn situation(s: State, local: i64) -> str {
         }
         if s.due.len() > 5 { out.push("\n(${s.due.len() - 5} more)") }
     }
+    if s.workers.len() > 0 {
+        out.push("\n\nYour workers:")
+        for w in s.workers { out.push("\n- worker:${w.n}: ${brief(w.task)}") }
+    }
     let held = s.aside.count { c => c.phase is .Held { .. } }
     if held > 0 { out.push("\n\nCalls waiting for the owner's yes: $held") }
     out

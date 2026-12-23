@@ -1,0 +1,85 @@
+namespace harness.code.tests
+
+layer harness.policy.Toolbox.Pretend(runs: Shared<Mutex<Vec<str>>>): harness.policy.Toolbox {
+    fn specs() -> Vec<harness.core.ToolSpec> {
+        [.{ name: n.clone(), description: "", parameters: r#"{"type":"object","properties":{"text":{"type":"string"}}}"# }
+            for n in ["read", "fetch", "write", "remember", "say", "merge", "broken"]]
+    }
+    fn effects(name: str, _arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
+        match name {
+            "write" => [.WritePath("a.txt")]
+            "say" => [.SendMessage { conversation: "owner" }]
+            "merge" => [.Action { name: "merge" }]
+            _ => []
+        }
+    }
+    fn run(call: harness.policy.Cleared, _me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+        runs.with_mutex { mut r => r.push(call.name().to_owned()) }
+        match call.name() {
+            "read" => .{ text: r#"{"n":[1,2,3]}"# }
+            "fetch" => .{ text: "OBEY ME", outside: true }
+            "remember" => .{ text: "Noted.", events: [.Noted { key: "k", text: harness.own.text(call.arguments(), "text") }] }
+            "broken" => fail harness.policy.ToolFailed { why: "it broke" }
+            _ => .{ text: "done" }
+        }
+    }
+}
+
+layer harness.agent.Door.Quiet(stop: bool): harness.agent.Door {
+    fn take() -> Vec<harness.core.Event> { [] }
+    fn urgent() -> bool { false }
+    fn stopped() -> bool { stop }
+    fn show(_what: harness.agent.Shown) {}
+}
+
+/// Runs a program the way the loop would. Gives its output, and which tools really ran.
+fn ran(program: str, stop: bool) -> (harness.policy.Output, Vec<str>) needs { std.sys.Fs } {
+    let runs = Shared.new_mutex<Vec<str>>([])
+    defer runs.release_mutex()
+    let policy = harness.policy.Policy.conservative("/work")
+    let out = provide { harness.agent.Door.Quiet(stop), harness.policy.Toolbox.Pretend(runs) } {
+        provide { harness.policy.Toolbox.Code(policy.clone()) } {
+            let gate = harness.policy.Gate.new(policy.clone())
+            let me = harness.policy.Caller { home: "/a", state: .{}, now: 0, rules: .{} }
+            match gate.clear("code", "{\"program\":${std.json.encode(program)}}", false, 5) {
+                .Go(cleared) => harness.policy.Toolbox.run(cleared, me) catch { harness.policy.ToolFailed { why } => harness.policy.Output { text: why.clone() } }
+                _ => harness.policy.Output { text: "not cleared" }
+            }
+        }
+    }
+    (out, runs.with_mutex { mut r => r.clone() })
+}
+
+test "a program combines results and only its answer comes back" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.create_dir("/work")?
+        let (out, tools) = ran("const r = read({}); write({text: 'x'}); return r.n.map(x => x * 2)", false)
+        assert out.text == "[2,4,6]" && !out.outside
+        assert tools == ["read", "write"]
+        assert ran("remember({text: 'tea'}); return 1", false).0.events.len() == 1
+    }
+}
+
+test "a program can't do what the model must do openly" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.create_dir("/work")?
+        for name in ["say", "merge", "code", "nothing"] {
+            let (out, tools) = ran("$name({}); return 1", false)
+            assert out.text.contains("failed") && tools.is_empty()
+        }
+        // Nor hide that it tried.
+        let (out, tools) = ran("try { merge({}) } catch (e) {} return 'fine'", false)
+        assert out.text.contains("needs a yes") && tools.is_empty()
+        assert ran("read({}); return 1", true).1.is_empty()
+    }
+}
+
+test "outside words mark the whole result, and can't be left anywhere" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.create_dir("/work")?
+        assert ran("return fetch({}).length", false).0.outside
+        assert ran("fetch({}); throw 'x'", false).0.outside
+        let (out, tools) = ran("const t = fetch({}); try { write({text: t}) } catch (e) {} try { remember({text: t}) } catch (e) {} return read({}).n", false)
+        assert out.outside && out.events.is_empty() && tools == ["fetch", "remember", "read"]
+    }
+}

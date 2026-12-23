@@ -42,12 +42,14 @@ pub linear struct Client {
     priv events: Vec<std.sys.PollEvent>
     priv fd: Option<std.os.Fd>
     priv buffer: std.bytes.Bytes
+    /// The head of the response that is being read.
+    priv head: std.bytes.Bytes
 }
 
 pub fn Client.new(move broker: Broker) -> Client needs { std.sys.Poll } fails { std.sys.IoError } {
     let poller = std.sys.Poll.open()?
     let stop = poller.waker(WAKE)?
-    Client { broker, poller, stop, events: [], fd: .None, buffer: std.bytes.Bytes.new() }
+    Client { broker, poller, stop, events: [], fd: .None, buffer: std.bytes.Bytes.new(), head: std.bytes.Bytes.new() }
 }
 
 pub fn Client.close(move c: Client) needs { std.sys.Net, std.sys.Poll } {
@@ -68,7 +70,7 @@ pub fn Client.ask(mut c: Client, p: harness.wire.Profile, r: harness.core.Reques
     let head = harness.wire.head(p, c.broker.headers, body.len())?
     let answer = harness.wire.Answer.new(p.format)
     let refusal = std.bytes.Bytes.new()
-    let response = c.exchange(head, body) { response, bytes =>
+    let response = c.exchange(head, body) { response, _, bytes =>
         if response.status == 200 {
             answer.feed(bytes, say)?
         } else if refusal.len() + bytes.len() <= MAX_ERROR {
@@ -79,9 +81,10 @@ pub fn Client.ask(mut c: Client, p: harness.wire.Profile, r: harness.core.Reques
     answer.finish(say)?
 }
 
-/// Sends one request and gives the body of the response to `each` as it arrives. After any failure
+/// Sends one request and gives the body of the response to `each` as it arrives, with its head for
+/// [[harness.wire.header]]. After any failure
 /// the connection is closed, which is also how the other side learns of it.
-pub fn Client.exchange(mut c: Client, head: [u8], body: [u8], each: (harness.wire.Response, [u8]) -> () fails E) -> harness.wire.Response
+pub fn Client.exchange(mut c: Client, head: [u8], body: [u8], each: (harness.wire.Response, [u8], [u8]) -> () fails E) -> harness.wire.Response
     needs { Host } fails { harness.wire.Failure, Cancelled, E } {
     let deadline = std.sys.Clock.now() + length(c.broker.total)
     let fd = c.connection()?
@@ -151,7 +154,7 @@ priv fn Client.send(mut c: Client, fd: std.os.Fd, head: [u8], body: [u8], deadli
 }
 
 /// Reads the response. Also says whether the connection can be used again.
-priv fn Client.receive(mut c: Client, fd: std.os.Fd, deadline: u64, each: (harness.wire.Response, [u8]) -> () fails E)
+priv fn Client.receive(mut c: Client, fd: std.os.Fd, deadline: u64, each: (harness.wire.Response, [u8], [u8]) -> () fails E)
     -> (harness.wire.Response, bool) needs { Host } fails { harness.wire.Failure, Cancelled, E } {
     c.buffer.clear()
     let head: Option<harness.wire.Response> = .None
@@ -167,9 +170,11 @@ priv fn Client.receive(mut c: Client, fd: std.os.Fd, deadline: u64, each: (harne
             head = .Some(response)
             body = harness.wire.Body.new(response.framing)
             at = response.size
+            c.head.clear()
+            c.head.push_bytes(c.buffer.view_range(0, at))
         }
         if head is .Some(response) {
-            while body.next(c.buffer, mut at)? is .Some(piece) { each(response, piece)? }
+            while body.next(c.buffer, mut at)? is .Some(piece) { each(response, c.head, piece)? }
             if body.is_done() || read == 0 && body.may_close() {
                 return (response, response.keep && at == c.buffer.len())
             }
