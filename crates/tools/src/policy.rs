@@ -1,6 +1,7 @@
 //! The walls. [`Policy::check`] is a pure function of the policy and one
 //! effect; the executor adds the stateful parts (breakers and pause).
 
+use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
 use crate::tool::Effect;
@@ -192,8 +193,8 @@ impl Policy {
 
         // A symlink inside the root can point outside it, or into a protected
         // path under another name. Resolve what exists and check again.
-        if let (Ok(real_root), Some(real)) = (root.canonicalize(), canonicalize_existing(&lexical))
-        {
+        if let Ok(real_root) = root.canonicalize() {
+            let real = real_path(&lexical)?;
             let real_rel = real.strip_prefix(&real_root).ok()?.to_path_buf();
             if real_rel != rel {
                 return Some(real_rel);
@@ -287,21 +288,64 @@ fn normalize(path: &Path) -> Option<PathBuf> {
     Some(out)
 }
 
-/// Canonicalizes the deepest existing ancestor of `path` and re-appends the rest.
-fn canonicalize_existing(path: &Path) -> Option<PathBuf> {
-    let mut existing = path.to_path_buf();
-    let mut rest = Vec::new();
-    loop {
-        if let Ok(real) = existing.canonicalize() {
-            let mut out = real;
-            for part in rest.iter().rev() {
-                out.push(part);
+/// How many links are followed before giving up, as on Linux.
+const MAX_LINKS: usize = 40;
+
+/// Where `path` leads, as far as it exists, with the rest of it appended. A
+/// link counts even if there's nothing behind it yet: a write through it would
+/// make the file it names. `None` if that can't be told.
+fn real_path(path: &Path) -> Option<PathBuf> {
+    let mut path = path.to_path_buf();
+    for _ in 0..MAX_LINKS {
+        let (mut real, rest) = deepest_existing(&path)?;
+        let mut rest = rest.into_iter();
+        let Some(first) = rest.next() else {
+            return Some(real);
+        };
+        let next = real.join(&first);
+        match std::fs::symlink_metadata(&next) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                // A relative target starts at the folder the link is in.
+                path = real.join(std::fs::read_link(&next).ok()?);
+                path.extend(rest);
             }
-            return Some(out);
-        }
-        rest.push(existing.file_name()?.to_os_string());
-        if !existing.pop() {
-            return None;
+            // It's there, and still couldn't be followed.
+            Ok(_) => return None,
+            Err(e) if missing(&e) => {
+                real = next;
+                real.extend(rest);
+                return Some(real);
+            }
+            Err(_) => return None,
         }
     }
+    None
+}
+
+/// The real path of the deepest part of `path` that exists, and the names
+/// after it. `None` if a `..` is among those: where it leads depends on
+/// something that isn't there.
+fn deepest_existing(path: &Path) -> Option<(PathBuf, Vec<OsString>)> {
+    let mut rest = Vec::new();
+    for part in path.ancestors() {
+        match part.canonicalize() {
+            Ok(real) => {
+                rest.reverse();
+                return Some((real, rest));
+            }
+            Err(e) if missing(&e) => rest.push(match part.components().next_back()? {
+                Component::Normal(name) => name.to_os_string(),
+                _ => return None,
+            }),
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+fn missing(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+    )
 }
