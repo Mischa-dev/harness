@@ -452,13 +452,75 @@ pub fn Store.body_of(s: Store, place: u64) -> Option<(Head, std.bytes.Bytes)> ne
 /// The places of the records of one life that came after `known`, oldest first. 0 is all of them.
 pub fn Store.since(s: Store, newest: u64, known: u64) -> Vec<u64> needs { std.sys.Fs } fails { std.sys.IoError } {
     let out: Vec<u64> = []
-    let at = newest
+    let near = Near.new()
+    let (at, after) = (newest, 0u64)
     while at != 0 && at != known {
         out.push(at)
-        at = s.head_of(at)?.prev
+        let .Some(i) = s.bring(at, after, mut near)? else { break }
+        after = at
+        at = (head_at(near.bytes, i) ?? lost_head()).prev
     }
     out.reverse()
     out
+}
+
+/// A piece of the history that was read at once. Someone who was just busy has their records close
+/// together, and then one read brings many of them.
+struct Near {
+    file: u32
+    from: u64
+    bytes: std.bytes.Bytes
+}
+
+fn Near.new() -> Near { Near { file: 0, from: 0, bytes: std.bytes.Bytes.new() } }
+
+const NEAR_LEN: u64 = 32_768
+
+/// Has `near` hold the record at `place`. `after` is where the walk comes from, so whatever is between
+/// that and `place` is worth having if it isn't much. Answers where in `near` it is.
+fn Store.bring(s: Store, place: u64, after: u64, mut near: Near) -> Option<u64> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at = at_of(place)
+    if near.file == file_of(place) && at >= near.from {
+        let i = at - near.from
+        if head_at(near.bytes, i) is .Some(h) && i + HEAD + h.len.to_u64() <= near.bytes.len() { return .Some(i) }
+    }
+    near.file = file_of(place)
+    near.bytes.clear()
+    if s.waits(place) {
+        near.from = s.end
+        near.bytes.push_bytes(s.frame.view_of())
+        return .Some(at - s.end)
+    }
+    let .Some(i) = s.log_file(place) else { return .None }
+    // Most records are small, so one read is usually all.
+    let end = at + 1_024
+    near.from = at
+    if file_of(after) == near.file && at_of(after) > at && at_of(after) - at <= NEAR_LEN {
+        end = std.num.max<u64>(at_of(after), end)
+        near.from = end.saturating_sub(NEAR_LEN)
+    }
+    let _ = std.sys.Fs.read_at(s.logs[i].fd, near.from, end - near.from, mut near.bytes)?
+    let start = at - near.from
+    let .Some(h) = head_at(near.bytes, start) else { return .None }
+    let all = start + HEAD + h.len.to_u64()
+    if all > near.bytes.len() && all - start <= MAX_FRAME {
+        let have = near.bytes.len()
+        let _ = std.sys.Fs.read_at(s.logs[i].fd, near.from + have, all - have, mut near.bytes)?
+    }
+    .Some(start)
+}
+
+/// The records of one life after `known` that still have their body, newest first. 0 is all of them.
+fn Store.back(s: Store, newest: u64, known: u64, each: (u64, Head, [u8]) -> ()) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let near = Near.new()
+    let (at, after) = (newest, 0u64)
+    while at != 0 && at != known {
+        let .Some(i) = s.bring(at, after, mut near)? else { return }
+        let .Some(h) = head_at(near.bytes, i) else { return }
+        if !h.erased && body_is_whole(near.bytes, i, h) { each(at, h, near.bytes.view_range(i + HEAD, i + HEAD + h.len.to_u64())) }
+        after = at
+        at = h.prev
+    }
 }
 
 /// The record in which the thing number `n` of this life happened.
