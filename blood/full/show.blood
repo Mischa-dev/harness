@@ -39,7 +39,12 @@ fn told(name: str, e: harness.core.Event, color: bool) -> str {
             for p in reply.parts { if p is .Call { name: tool, arguments, .. } { out.push(dim("$tool ${brief(arguments)}", color)) } }
             std.text.join(out, "\n")
         }
-        .Failed { why, .. } => dim("no answer from the model: $why", color)
+        .Failed { why, .. } => dim(match why {
+            .Busy => "the model is busy. It is asked again later"
+            .Rejected => "the model's provider refuses this request"
+            .Interrupted => "it stopped thinking, because something urgent came"
+            .Lost => "it was thinking when the harness stopped"
+        }, color)
         .Finished { text, failed: true, .. } => dim("failed: ${brief(text)}", color)
         .Held { call, why, .. } => "needs your yes: $why. /yes $call or /no $call"
         .Answered { call, yes } => dim(if yes { "you said yes to $call" } else { "you said no to $call" }, color)

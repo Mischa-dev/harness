@@ -2,7 +2,7 @@
 """Gives the Rust policy and the Blood port the same random effects and compares every verdict.
 
     cargo build -p harness-tools --example policy_judge
-    (cd blood && blood build -o ./judge)
+    make -C blood bin/judge
     python3 blood/compare.py
 
 One difference is allowed: when a link on the way has no target or the path goes through a file,
@@ -13,7 +13,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 RUST = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target")) / "debug/examples/policy_judge"
-BLOOD = REPO / "blood/judge"
+BLOOD = REPO / "blood/bin/judge"
 PARTS = ["..", ".", "", "tests", ".github", "src", "a", "tests2", ".git", ".env", ".env.local", ".envrc",
          "x.env", ".ssh", ".config", "gcloud", ".npmrc", "é", "with space", "$HOME", "file.txt", "new",
          "to-tests", "to-outside", "to-src", "to-env", "chain", "dangling", "loop", "unclear", "up"]

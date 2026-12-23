@@ -22,7 +22,7 @@ pub struct Limits {
     /// Everything allocated counts, because nothing is freed until the script ends.
     pub bytes: u64 = 67_108_864
     pub depth: u64 = 1_000
-    pub calls: u64 = 100
+    pub calls: u64 = 1_000
     pub source: u64 = 65_536
     pub result: u64 = 262_144
 }

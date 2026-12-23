@@ -22,4 +22,19 @@ $(OUT)/harness: FORCE
 test:
 	blood test
 
-.PHONY: all small arm64 test FORCE
+# Only for comparing: the walls with the Rust ones, and Code Mode's language with Node's.
+bin/judge: FORCE
+	@cd walls/judge && blood build harness.judge.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+bin/script: FORCE
+	@cd script/cli && blood build harness.script_cli.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+
+# A tour with a pretend model: no key, no cost, nothing leaves this machine.
+demo: all
+	@python3 demo/demo.py
+
+# Everything there is to check, with a report at the end. `make evaluate QUICK=1` leaves out what is
+# slow: breaking the core on purpose, and the comparison with the earlier systems.
+evaluate:
+	@python3 tools/evaluate.py $(if $(QUICK),--quick)
+
+.PHONY: all small arm64 test demo evaluate FORCE
