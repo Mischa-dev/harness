@@ -13,35 +13,35 @@
    },
    "title": "Blood",
    "note": "`harness` and `broker`, two processes. The broker holds the keys and does TLS.",
-   "commit": "5ede3ad",
+   "commit": "f7ea467",
    "size": {
     "programs": {
      "harness": {
-      "raw": 2039192,
-      "stripped": 2039184,
-      "xz": 843724
+      "raw": 2040408,
+      "stripped": 2040400,
+      "xz": 844440
      },
      "broker": {
       "raw": 204952,
       "stripped": 204944,
-      "xz": 94572
+      "xz": 94556
      }
     },
-    "installed": 2244144,
-    "installed_xz": 902368,
+    "installed": 2245360,
+    "installed_xz": 902992,
     "total": {
-     "raw": 2244144,
-     "stripped": 2244128,
-     "xz": 938296
+     "raw": 2245360,
+     "stripped": 2245344,
+     "xz": 938996
     },
     "runs": 1,
     "load_before": [
      null
     ],
-    "at": "2026-12-23 06:00 UTC"
+    "at": "2026-12-23 06:14 UTC"
    },
    "code": {
-    "code": 13296,
+    "code": 13309,
     "tests": 4186,
     "folders": [
      "blood/agent",
@@ -65,7 +65,7 @@
     "load_before": [
      null
     ],
-    "at": "2026-12-23 06:00 UTC"
+    "at": "2026-12-23 06:14 UTC"
    },
    "deps": {
     "none": "The standard library comes with the compiler. The broker loads the system's OpenSSL while running.",
@@ -73,7 +73,7 @@
     "load_before": [
      null
     ],
-    "at": "2026-12-23 06:00 UTC"
+    "at": "2026-12-23 06:14 UTC"
    },
    "prompt": {
     "bytes": 6250,
@@ -101,49 +101,49 @@
     "load_before": [
      null
     ],
-    "at": "2026-12-23 06:00 UTC"
+    "at": "2026-12-23 06:14 UTC"
    },
    "cold": {
     "empty_program": {
-     "p50": 1.49,
-     "p95": 1.93,
-     "p99": 2.24,
+     "p50": 1.62,
+     "p95": 2.0,
+     "p99": 2.02,
      "n": 30,
      "command": "true"
     },
     "version": {
-     "p50": 1.32,
-     "p95": 1.65,
-     "p99": 1.71,
+     "p50": 1.43,
+     "p95": 1.69,
+     "p99": 1.78,
      "n": 30,
      "command": "harness help"
     },
     "status": {
-     "p50": 1.4,
-     "p95": 1.87,
-     "p99": 2.12,
+     "p50": 1.5,
+     "p95": 1.83,
+     "p99": 2.11,
      "n": 30,
      "command": "harness"
     },
     "start_to_answer": {
-     "p50": 7.58,
-     "p95": 8.9,
-     "p99": 8.9,
+     "p50": 7.8,
+     "p95": 10.35,
+     "p99": 10.35,
      "n": 20
     },
     "runs": 3,
     "load_before": [
-     0.56,
-     0.59,
-     0.59
+     0.75,
+     0.75,
+     0.77
     ],
-    "at": "2026-12-23 06:00 UTC"
+    "at": "2026-12-23 06:15 UTC"
    },
    "turns": {
     "turns": 1000,
     "memory_first": {
-     "Pss": 3191,
-     "RssAnon": 912,
+     "Pss": 3308,
+     "RssAnon": 884,
      "threads": 5,
      "processes": 2
     },
@@ -152,71 +152,71 @@
      "wakeups_per_s": 0.0
     },
     "memory_100": {
-     "Pss": 3720,
-     "RssAnon": 1420,
+     "Pss": 3816,
+     "RssAnon": 1384,
      "threads": 5,
      "processes": 2
     },
-    "cpu_ms_per_turn": 1.07,
+    "cpu_ms_per_turn": 0.94,
     "memory_all": {
-     "Pss": 5743,
-     "RssAnon": 3464,
+     "Pss": 5994,
+     "RssAnon": 3568,
      "threads": 5,
      "processes": 2
     },
     "answer": {
-     "p50": 1.48,
-     "p95": 2.33,
-     "p99": 3.93,
+     "p50": 1.25,
+     "p95": 1.96,
+     "p99": 2.48,
      "n": 1000
     },
     "answer_first_100": {
-     "p50": 1.21,
-     "p95": 2.1,
-     "p99": 4.07,
+     "p50": 1.02,
+     "p95": 1.75,
+     "p99": 2.52,
      "n": 100
     },
     "answer_last_100": {
-     "p50": 1.22,
-     "p95": 2.33,
-     "p99": 3.54,
+     "p50": 1.11,
+     "p95": 1.71,
+     "p99": 2.13,
      "n": 100
     },
-    "turns_per_s": 337.3,
-    "turns_per_s_without_model": 629.9,
+    "turns_per_s": 401.5,
+    "turns_per_s_without_model": 761.9,
     "requests_per_turn": 1.0,
     "request_bytes_mean": 142870,
     "request_bytes_last": 51536,
-    "disk_bytes_per_turn": 17039,
+    "disk_bytes_per_turn": 17043,
     "kept_bytes_per_turn": 595,
     "tool": {
      "name": "remember",
-     "p50": 0.81,
-     "p95": 1.18,
-     "p99": 1.3,
+     "p50": 0.6,
+     "p95": 0.99,
+     "p99": 1.27,
      "n": 50
     },
     "restart_to_answer": {
-     "p50": 10.19,
-     "p95": 11.0,
-     "p99": 11.0,
+     "p50": 8.55,
+     "p95": 9.74,
+     "p99": 9.74,
      "n": 5
     },
     "runs": 3,
     "load_before": [
-     0.62,
-     0.49,
-     0.46
+     0.77,
+     0.51,
+     0.36
     ],
-    "at": "2026-12-23 06:01 UTC"
+    "at": "2026-12-23 06:16 UTC"
    },
    "agents": {
     "how": "in one process",
     "1": {
      "start_to_answer_ms": 8.0,
      "memory": {
-      "Pss": 3226,
-      "RssAnon": 916,
+      "Pss": 3342,
+      "RssAnon": 912,
       "threads": 5,
       "processes": 2
      },
@@ -225,17 +225,17 @@
       "wakeups_per_s": 0.0
      },
      "memory_after_all_answered": {
-      "Pss": 3226,
-      "RssAnon": 916,
+      "Pss": 3342,
+      "RssAnon": 912,
       "threads": 5,
       "processes": 2
      }
     },
     "100": {
-     "start_to_answer_ms": 8.3,
+     "start_to_answer_ms": 7.5,
      "memory": {
-      "Pss": 3582,
-      "RssAnon": 1288,
+      "Pss": 3673,
+      "RssAnon": 1284,
       "threads": 6,
       "processes": 2
      },
@@ -244,17 +244,17 @@
       "wakeups_per_s": 0.0
      },
      "memory_after_all_answered": {
-      "Pss": 3847,
-      "RssAnon": 1544,
+      "Pss": 3954,
+      "RssAnon": 1560,
       "threads": 6,
       "processes": 2
      }
     },
     "1000": {
-     "start_to_answer_ms": 14.0,
+     "start_to_answer_ms": 9.1,
      "memory": {
-      "Pss": 3933,
-      "RssAnon": 1636,
+      "Pss": 4013,
+      "RssAnon": 1572,
       "threads": 6,
       "processes": 2
      },
@@ -263,8 +263,8 @@
       "wakeups_per_s": 0.0
      },
      "memory_after_all_answered": {
-      "Pss": 4475,
-      "RssAnon": 2164,
+      "Pss": 4635,
+      "RssAnon": 2212,
       "threads": 6,
       "processes": 2
      }
@@ -272,37 +272,37 @@
     "kb_per_agent": 0.7,
     "runs": 3,
     "load_before": [
-     0.62,
-     0.23,
-     0.23
+     0.24,
+     0.25,
+     0.26
     ],
-    "at": "2026-12-23 06:04 UTC"
+    "at": "2026-12-23 06:19 UTC"
    },
    "search": {
     "name": "recall",
-    "p50": 13.73,
-    "p95": 18.97,
-    "p99": 18.97,
+    "p50": 10.03,
+    "p95": 17.19,
+    "p99": 17.19,
     "n": 20,
     "memory": {
-     "Pss": 8408,
-     "RssAnon": 6072,
+     "Pss": 8293,
+     "RssAnon": 5864,
      "threads": 5,
      "processes": 2
     },
-    "stored_bytes": 2934546,
-    "result_bytes": 5108,
+    "stored_bytes": 2870794,
+    "result_bytes": 1044,
     "restart_to_answer": {
-     "p50": 12.23,
-     "p95": 12.25,
-     "p99": 12.25,
+     "p50": 10.88,
+     "p95": 12.6,
+     "p99": 12.6,
      "n": 3
     },
     "runs": 1,
     "load_before": [
-     0.08
+     0.09
     ],
-    "at": "2026-12-23 04:31 UTC"
+    "at": "2026-12-23 06:19 UTC"
    }
   },
   "blood-tiny": {
@@ -318,48 +318,48 @@
    },
    "title": "Blood tiny",
    "note": "`tiny`: the smallest whole agent, with notes, recall and reminders but no files, commands, MCP, workers or Code Mode. It does no TLS.",
-   "commit": "2a81335",
+   "commit": "f7ea467-dirty",
    "size": {
     "programs": {
      "tiny": {
-      "raw": 896600,
-      "stripped": 896592,
-      "xz": 383680
+      "raw": 901208,
+      "stripped": 901200,
+      "xz": 385520
      }
     },
-    "installed": 896600,
-    "installed_xz": 383680,
+    "installed": 901208,
+    "installed_xz": 385520,
     "total": {
-     "raw": 896600,
-     "stripped": 896592,
-     "xz": 383680
+     "raw": 901208,
+     "stripped": 901200,
+     "xz": 385520
     },
     "runs": 1,
     "load_before": [
      null
     ],
-    "at": "2026-12-23 04:31 UTC"
+    "at": "2026-12-23 06:19 UTC"
    },
    "code": {
-    "code": 3277,
-    "tests": 1888,
+    "code": 3284,
+    "tests": 1893,
     "folders": [
-     "ROOT/src/blood/blood/agent",
-     "ROOT/src/blood/blood/core",
-     "ROOT/src/blood/blood/home",
-     "ROOT/src/blood/blood/log",
-     "ROOT/src/blood/blood/mind",
-     "ROOT/src/blood/blood/net",
-     "ROOT/src/blood/blood/settings",
-     "ROOT/src/blood/blood/tiny",
-     "ROOT/src/blood/blood/walls",
-     "ROOT/src/blood/blood/wire"
+     "blood/agent",
+     "blood/core",
+     "blood/home",
+     "blood/log",
+     "blood/mind",
+     "blood/net",
+     "blood/settings",
+     "blood/tiny",
+     "blood/walls",
+     "blood/wire"
     ],
     "runs": 1,
     "load_before": [
      null
     ],
-    "at": "2026-12-23 04:31 UTC"
+    "at": "2026-12-23 06:19 UTC"
    },
    "deps": {
     "none": "The standard library comes with the compiler. The broker loads the system's OpenSSL while running.",
@@ -367,7 +367,7 @@
     "load_before": [
      null
     ],
-    "at": "2026-12-23 04:31 UTC"
+    "at": "2026-12-23 06:19 UTC"
    },
    "prompt": {
     "bytes": 3902,
@@ -388,35 +388,35 @@
     "load_before": [
      null
     ],
-    "at": "2026-12-23 04:31 UTC"
+    "at": "2026-12-23 06:19 UTC"
    },
    "cold": {
     "empty_program": {
-     "p50": 1.75,
-     "p95": 2.1,
-     "p99": 2.35,
+     "p50": 1.55,
+     "p95": 1.8,
+     "p99": 1.83,
      "n": 30,
      "command": "true"
     },
     "start_to_answer": {
-     "p50": 4.03,
-     "p95": 5.21,
-     "p99": 5.21,
+     "p50": 3.61,
+     "p95": 5.27,
+     "p99": 5.27,
      "n": 20
     },
     "runs": 3,
     "load_before": [
-     0.57,
-     0.57,
-     0.61
+     0.36,
+     0.41,
+     0.41
     ],
-    "at": "2026-12-23 04:31 UTC"
+    "at": "2026-12-23 06:19 UTC"
    },
    "turns": {
     "turns": 1000,
     "memory_first": {
-     "Pss": 1190,
-     "RssAnon": 232,
+     "Pss": 1230,
+     "RssAnon": 240,
      "threads": 1,
      "processes": 1
     },
@@ -425,69 +425,69 @@
      "wakeups_per_s": 0.0
     },
     "memory_100": {
-     "Pss": 1342,
-     "RssAnon": 380,
+     "Pss": 1380,
+     "RssAnon": 384,
      "threads": 1,
      "processes": 1
     },
-    "cpu_ms_per_turn": 0.57,
+    "cpu_ms_per_turn": 0.5,
     "memory_all": {
-     "Pss": 2854,
-     "RssAnon": 1876,
+     "Pss": 2876,
+     "RssAnon": 1880,
      "threads": 1,
      "processes": 1
     },
     "answer": {
-     "p50": 1.37,
-     "p95": 2.14,
-     "p99": 3.64,
+     "p50": 1.24,
+     "p95": 1.79,
+     "p99": 2.26,
      "n": 1000
     },
     "answer_first_100": {
-     "p50": 1.09,
-     "p95": 1.63,
-     "p99": 3.4,
+     "p50": 1.02,
+     "p95": 1.71,
+     "p99": 2.24,
      "n": 100
     },
     "answer_last_100": {
-     "p50": 1.2,
-     "p95": 2.09,
-     "p99": 3.97,
+     "p50": 1.12,
+     "p95": 1.63,
+     "p99": 2.07,
      "n": 100
     },
-    "turns_per_s": 308.3,
-    "turns_per_s_without_model": 682.8,
+    "turns_per_s": 376.2,
+    "turns_per_s_without_model": 782.3,
     "requests_per_turn": 1.0,
     "request_bytes_mean": 142367,
     "request_bytes_last": 46717,
-    "disk_bytes_per_turn": 17052,
+    "disk_bytes_per_turn": 17039,
     "kept_bytes_per_turn": 589,
     "tool": {
      "name": "remember",
-     "p50": 0.84,
-     "p95": 1.08,
-     "p99": 1.26,
+     "p50": 0.86,
+     "p95": 1.22,
+     "p99": 1.42,
      "n": 50
     },
     "restart_to_answer": {
-     "p50": 6.56,
-     "p95": 6.65,
-     "p99": 6.65,
+     "p50": 6.1,
+     "p95": 6.43,
+     "p99": 6.43,
      "n": 5
     },
     "runs": 3,
     "load_before": [
-     0.61,
-     0.48,
-     0.29
+     0.41,
+     0.25,
+     0.16
     ],
-    "at": "2026-12-23 04:32 UTC"
+    "at": "2026-12-23 06:20 UTC"
    },
    "agents": {
     "how": "a process each",
     "1": {
      "memory": {
-      "Pss": 1186,
+      "Pss": 1202,
       "RssAnon": 232,
       "threads": 1,
       "processes": 1
@@ -499,7 +499,7 @@
     },
     "10": {
      "memory": {
-      "Pss": 3640,
+      "Pss": 3679,
       "RssAnon": 2328,
       "threads": 10,
       "processes": 10
@@ -509,44 +509,44 @@
       "wakeups_per_s": 0.0
      }
     },
-    "kb_per_agent": 272.7,
+    "kb_per_agent": 274.3,
     "guessed_kb": {
-     "100": 28180,
-     "1000": 273580
+     "100": 28361,
+     "1000": 275261
     },
     "runs": 3,
     "load_before": [
-     0.35,
-     0.19,
-     0.12
+     0.11,
+     0.06,
+     0.03
     ],
-    "at": "2026-12-23 04:34 UTC"
+    "at": "2026-12-23 06:22 UTC"
    },
    "search": {
     "name": "recall",
-    "p50": 13.11,
-    "p95": 15.59,
-    "p99": 15.59,
+    "p50": 11.31,
+    "p95": 15.87,
+    "p99": 15.87,
     "n": 20,
     "memory": {
-     "Pss": 4182,
-     "RssAnon": 3236,
+     "Pss": 4064,
+     "RssAnon": 3080,
      "threads": 1,
      "processes": 1
     },
-    "stored_bytes": 2922630,
-    "result_bytes": 5108,
+    "stored_bytes": 2859756,
+    "result_bytes": 1044,
     "restart_to_answer": {
-     "p50": 6.7,
-     "p95": 7.7,
-     "p99": 7.7,
+     "p50": 6.49,
+     "p95": 6.52,
+     "p99": 6.52,
      "n": 3
     },
     "runs": 1,
     "load_before": [
-     0.13
+     0.08
     ],
-    "at": "2026-12-23 04:34 UTC"
+    "at": "2026-12-23 06:22 UTC"
    }
   },
   "rust": {

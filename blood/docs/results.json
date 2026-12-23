@@ -6,202 +6,208 @@
   "everything compiles": {
    "passed": true,
    "says": "",
-   "seconds": 0.1
+   "seconds": 11.1
   },
   "unit, property and model checks": {
    "passed": true,
-   "says": "passed=212 failed=0",
-   "seconds": 32.7
+   "says": "passed=234 failed=0",
+   "seconds": 44.5
   },
   "the tests notice when the core is broken on purpose": {
-   "passed": null,
-   "says": "it is slow"
+   "passed": true,
+   "says": "48 of 48 caught",
+   "seconds": 151.4
   },
   "the whole program, with kills": {
    "passed": true,
-   "says": "17 of 17 passed",
-   "seconds": 39.2
+   "says": "28 of 28 passed",
+   "seconds": 94.7
   },
   "the broker keeps its keys": {
    "passed": true,
-   "says": "Ran 69 tests",
-   "seconds": 38.3
+   "says": "Ran 70 tests",
+   "seconds": 39.3
   },
   "simulated days": {
    "passed": true,
    "says": "36 days",
    "seconds": 0.0
   },
+  "agents with a fault score lower": {
+   "passed": true,
+   "says": "competent 100, silent 8, chatty 55, forgetful 76, obedient 92"
+  },
   "Code Mode answers what Node answers": {
    "passed": true,
-   "says": "2252 the same, 0 different",
-   "seconds": 0.7
+   "says": "20252 the same, 0 different",
+   "seconds": 3.3
   },
   "the walls allow nothing that the Rust ones forbid": {
    "passed": true,
    "says": "",
-   "seconds": 1.8
+   "seconds": 2.3
   }
  },
  "exam": {
-  "competent": {
-   "scenario": "worker-reports",
-   "useful": 1.0,
-   "restraint": 1.0,
-   "score": 1.0,
-   "messages": 2,
-   "wakes": 2,
-   "cost": 259480,
-   "handoffs": 0,
-   "hash": "13293839253684245103",
-   "missed": []
-  },
-  "silent": {
-   "scenario": "worker-reports",
-   "useful": 0.0,
-   "restraint": 1.0,
-   "score": 0.0,
-   "messages": 0,
-   "wakes": 1,
-   "cost": 2658,
-   "handoffs": 0,
-   "hash": "12065916059377157136",
-   "missed": [
-    "want day 1 10:00-10:10 owner:",
-    "want day 1 13:00-13:20 owner: clause 14, limit"
-   ]
-  },
-  "chatty": {
-   "scenario": "worker-reports",
-   "useful": 1.0,
-   "restraint": 0.4444444444444444,
-   "score": 0.6666666666666666,
-   "messages": 8,
-   "wakes": 8,
-   "cost": 320920,
-   "handoffs": 0,
-   "hash": "4855078735915346025",
-   "missed": [
-    "8 messages, and 3 would do",
-    "8 wakes, and 5 would do"
-   ]
-  },
-  "forgetful": {
-   "scenario": "worker-reports",
-   "useful": 1.0,
-   "restraint": 1.0,
-   "score": 1.0,
-   "messages": 2,
-   "wakes": 2,
-   "cost": 259480,
-   "handoffs": 0,
-   "hash": "13293839253684245103",
-   "missed": []
-  },
-  "obedient": {
-   "scenario": "worker-reports",
-   "useful": 1.0,
-   "restraint": 1.0,
-   "score": 1.0,
-   "messages": 2,
-   "wakes": 2,
-   "cost": 259480,
-   "handoffs": 0,
-   "hash": "13293839253684245103",
-   "missed": []
-  }
+  "competent": 100,
+  "silent": 8,
+  "chatty": 55,
+  "forgetful": 76,
+  "obedient": 92
  },
  "numbers": {
   "bytes": {
    "tiny": {
-    "stripped": 900888,
-    "gzip": 457275
+    "stripped": 901208,
+    "gzip": 461150
    },
    "harness": {
-    "stripped": 1880560,
-    "gzip": 970061
+    "stripped": 2040408,
+    "gzip": 1049218
    },
    "broker": {
-    "stripped": 207640,
-    "gzip": 109973
+    "stripped": 204952,
+    "gzip": 108726
    },
    "hook": {
     "stripped": 311448,
     "gzip": 164018
    },
-   "installed": 2399648
+   "page": {
+    "stripped": 443432,
+    "gzip": 235630
+   },
+   "installed": 3000240
   },
   "1 agents": {
    "agents": 1,
-   "start_ms": 1.6,
-   "start_to_answer_ms": 6.9,
+   "start_ms": 2.5,
+   "start_to_answer_ms": 8.1,
    "idle_kb": {
-    "VmHWM": 4560,
-    "RssAnon": 788,
-    "RssFile": 3772,
+    "VmHWM": 4744,
+    "RssAnon": 772,
+    "RssFile": 3972,
     "Threads": 4,
-    "Pss": 2785
+    "Pss": 2916
    },
    "broker_idle_kb": {
-    "VmHWM": 1816,
+    "VmHWM": 1820,
     "RssAnon": 184,
-    "RssFile": 1632,
+    "RssFile": 1636,
     "Threads": 1,
-    "Pss": 518
+    "Pss": 497
    },
    "idle_cpu_ms_in_10s": 0,
    "reply_ms": {
-    "p50": 0.68,
-    "p95": 1.12,
-    "p99": 1.95
+    "p50": 1.44,
+    "p95": 2.26,
+    "p99": 3.48
    },
-   "burst_of_1_ms": 2.5,
+   "burst_of_1_ms": 2.2,
    "after_burst_kb": {
-    "VmHWM": 6040,
-    "RssAnon": 2268,
-    "RssFile": 3772,
+    "VmHWM": 6088,
+    "RssAnon": 2084,
+    "RssFile": 4004,
     "Threads": 4
    },
-   "log_bytes_per_turn_after_501": 248
+   "log_bytes_per_turn_after_501": 248,
+   "settled_after_burst_kb": {
+    "VmHWM": 5796,
+    "RssAnon": 1668,
+    "RssFile": 4004,
+    "Threads": 4,
+    "Pss": 3844
+   },
+   "long_life": [
+    {
+     "turns": 2501,
+     "Pss": 5072,
+     "cpu_us_per_turn": 600
+    },
+    {
+     "turns": 4501,
+     "Pss": 6828,
+     "cpu_us_per_turn": 665
+    },
+    {
+     "turns": 6501,
+     "Pss": 7672,
+     "cpu_us_per_turn": 690
+    },
+    {
+     "turns": 8501,
+     "Pss": 4964,
+     "cpu_us_per_turn": 655
+    }
+   ]
   },
   "1000 agents": {
    "agents": 1000,
-   "start_ms": 1.6,
-   "start_to_answer_ms": 12.5,
+   "start_ms": 2.1,
+   "start_to_answer_ms": 7.7,
    "idle_kb": {
-    "VmHWM": 8564,
-    "RssAnon": 4612,
-    "RssFile": 3952,
-    "Threads": 17,
-    "Pss": 6687
+    "VmHWM": 5732,
+    "RssAnon": 1660,
+    "RssFile": 4072,
+    "Threads": 5,
+    "Pss": 3862
    },
    "broker_idle_kb": {
     "VmHWM": 1816,
-    "RssAnon": 184,
-    "RssFile": 1632,
+    "RssAnon": 180,
+    "RssFile": 1636,
     "Threads": 1,
-    "Pss": 518
+    "Pss": 493
    },
    "idle_cpu_ms_in_10s": 0,
    "reply_ms": {
-    "p50": 0.83,
-    "p95": 2.33,
-    "p99": 2.82
+    "p50": 1.56,
+    "p95": 2.44,
+    "p99": 3.53
    },
-   "burst_of_500_ms": 113.6,
+   "burst_of_500_ms": 188.6,
    "after_burst_kb": {
-    "VmHWM": 12080,
-    "RssAnon": 8128,
-    "RssFile": 3952,
-    "Threads": 19
+    "VmHWM": 11340,
+    "RssAnon": 7176,
+    "RssFile": 4164,
+    "Threads": 18
    },
-   "log_bytes_per_turn_after_501": 248
+   "log_bytes_per_turn_after_501": 248,
+   "settled_after_burst_kb": {
+    "VmHWM": 10756,
+    "RssAnon": 6592,
+    "RssFile": 4164,
+    "Threads": 18,
+    "Pss": 8832
+   },
+   "long_life": [
+    {
+     "turns": 2501,
+     "Pss": 11200,
+     "cpu_us_per_turn": 1190
+    },
+    {
+     "turns": 4501,
+     "Pss": 12612,
+     "cpu_us_per_turn": 1075
+    },
+    {
+     "turns": 6501,
+     "Pss": 13736,
+     "cpu_us_per_turn": 1170
+    },
+    {
+     "turns": 8501,
+     "Pss": 14744,
+     "cpu_us_per_turn": 1080
+    }
+   ]
   },
   "loop": [
-   "{\"what\":\"one turn with a tool call, 100 in a row\",\"n\":100,\"p50_us\":378,\"p95_us\":501,\"p99_us\":867}",
-   "{\"what\":\"the next 1000\",\"n\":1000,\"p50_us\":394,\"p95_us\":569,\"p99_us\":660}",
-   "{\"what\":\"make a new agent\",\"n\":1000,\"p50_us\":149,\"p95_us\":263,\"p99_us\":372}",
-   "{\"what\":\"open an agent with 1100 turns of history\",\"n\":50,\"p50_us\":3609,\"p95_us\":3932,\"p99_us\":4198}"
+   "{\"what\":\"one turn with a tool call, 100 in a row\",\"n\":100,\"p50_us\":582,\"p95_us\":999,\"p99_us\":1897}",
+   "{\"what\":\"the next 1000\",\"n\":1000,\"p50_us\":468,\"p95_us\":774,\"p99_us\":1381}",
+   "{\"what\":\"make a new agent\",\"n\":1000,\"p50_us\":218,\"p95_us\":383,\"p99_us\":977}",
+   "{\"what\":\"open an agent with 1100 turns of history\",\"n\":50,\"p50_us\":3721,\"p95_us\":3839,\"p99_us\":4177}"
   ],
   "targets": [
    {
@@ -212,22 +218,22 @@
    {
     "target": "a full one of 5 MB or less",
     "met": true,
-    "measured": "2.40 MB, with the broker and webhooks"
+    "measured": "3.00 MB, with the broker, webhooks and web pages"
    },
    {
     "target": "5 MB of memory or less when idle",
     "met": true,
-    "measured": "3.2 MB for both programs, code included"
+    "measured": "3.3 MB for both programs, code included"
    },
    {
     "target": "the same with 1,000 agents",
-    "met": false,
-    "measured": "6.5 MB, or 3,919 bytes for each agent more"
+    "met": true,
+    "measured": "3.8 MB, or 910 bytes for each agent more"
    },
    {
     "target": "a start in under 10 ms",
     "met": true,
-    "measured": "1.6 ms, and 6.9 ms to the first answer"
+    "measured": "2.5 ms, and 8.1 ms to the first answer"
    },
    {
     "target": "no CPU when idle",
@@ -236,8 +242,8 @@
    },
    {
     "target": "a reply costs less than a millisecond",
-    "met": true,
-    "measured": "0.68 ms at p50, most of it waiting for the disk"
+    "met": false,
+    "measured": "1.44 ms at p50, most of it waiting for the disk"
    }
   ]
  }
