@@ -46,9 +46,9 @@ priv fn start_broker(settings: str, socket: str, mut all: Vec<std.sys.IoChild>) 
     let command = std.sys.command(beside("broker")?)
     for a in ["child", settings.clone()] { std.sys.arg(mut command, a) }
     all.push_linear(std.sys.spawn_io(command, std.sys.SpawnOptions { stdout: .Null, stderr: .Inherit, ..std.sys.SpawnOptions.piped() })?)
-    for _ in 0..500u64 {
+    for _ in 0..5_000u64 {
         if answers(socket) || all[0].try_wait()? is .Some(_) { return }
-        std.sys.Clock.sleep(std.time.millis(2))
+        std.sys.Clock.sleep(std.time.nanos(200_000))
     }
 }
 
@@ -107,11 +107,11 @@ fn ensure_running(root: str) needs { Machine } fails { std.sys.IoError, Oops } {
     let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .File { path: said.clone() }, detached: true, ..std.sys.SpawnOptions.piped() }
     let child = std.sys.spawn_io(command, options)?
     let up = false
-    for _ in 0..1_000u64 {
+    for _ in 0..10_000u64 {
         up = answers(socket_of(root))
         let gone: Option<Option<std.sys.Exit>> = try child.try_wait()
         if up || gone is .Some(.Some(_)) { break }
-        std.sys.Clock.sleep(std.time.millis(2))
+        std.sys.Clock.sleep(std.time.nanos(200_000))
     }
     if up {
         // Only Windows can say no, and then there is still the child to put away.
