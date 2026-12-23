@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Puts the results in docs/ into one page that needs nothing else: report.py [--out FILE].
 
-It measures nothing. Every number in the page comes from a result file, and the page says which. A file that isn't
+It measures nothing. Numbers come from the result files, and a few from the journal, which are marked as such. A file that isn't
 there leaves its part out."""
 import argparse, json, pathlib, subprocess, time
 
@@ -25,7 +25,7 @@ def small(v):
                     "request": t.get("request_bytes_mean"), "kept": t.get("kept_bytes_per_turn"), "search": found.get("p50"), "each": s.get("agents", {}).get("kb_per_agent"), "start": (cold.get("start_to_answer") or {}).get("p50")})
     return out
 
-data = {"made": time.strftime("%Y-%m-%d"), "commit": git("rev-parse", "--short", "HEAD"), "speed": read("speed.json"), "scale": read("scale-1000000.json"), "minds": read("minds.json"),
+data = {"made": time.strftime("%Y-%m-%d"), "commit": git("rev-parse", "--short", "HEAD"), "speed": read("speed.json"), "scale": read("scale-1000000.json"), "minds": read("minds-final.json"), "waiting": read("waiting.json"),
         "context": {s: c for s in ("dev", "held", "final") if (c := read(f"context-{s}.json"))}, "first": {"held": read("context-held-first.json"), "final": read("context-final-before.json")}}
 if (v := read("versus.json")): data["versus"] = small(v)
 page = (HERE / "tools/report/page.html").read_text()

@@ -27,33 +27,49 @@ harness talk                            # or: harness web, for your browser. har
 
 ```sh
 make evaluate                           # every check and measurement, with a report. QUICK=1 is shorter
+make report                             # docs/report.html: all results on one page, with what was missed
 ```
 
-The last run, on a virtual machine with 4 cores at 2.1 GHz and with a pretend model that answers at once:
+One part at a time:
+
+| | |
+| --- | --- |
+| `make benchmark` | This version and the one the work began with, timed in turns |
+| `make scale AGENTS=1000000` | A real population of that size: made, woken, flooded, killed, cleaned up |
+| `make context-bench SPLIT=held` | What an agent gets to see after days or years, and what it costs. No model |
+| `make intelligence-bench` | The same questions answered by a small model on this machine. Slow, and free |
+| `make compare` | Beside the earlier systems |
+| `make stress` | Kills, floods and random input |
+
+The last run, on a virtual machine with 4 cores at 2.1 GHz and a pretend model that answers at once:
 
 | | Aim | Measured |
 | --- | --- | --- |
-| Smallest agent, `tiny` | 1 MB | 0.90 MB |
-| Everything installed | 5 MB | 3.0 MB: `harness` 2.0, `page` 0.4, `hook` 0.3, `broker` 0.2 |
-| Memory at rest, both programs with their code | 5 MB | 3.3 MB. With 1,000 agents 3.8 |
-| Start | under 10 ms | 2.5 ms, and 8.1 to the first answer |
-| Processor at rest | none | none, and it never wakes up |
-| The harness's part of an answer | under 1 ms | **missed:** 1.4 ms at p50, 2.3 at p95, 3.5 at p99 |
+| A million agents at rest | possible | @MILLION@ |
+| Each more agent, with 1,000 | 128 bytes | @EACH@ |
+| Memory of one agent, both programs | 2 MB | @ONE@ of their own. **Missed** if shared pages count: @SHARED@ |
+| Opening an agent with 1,100 turns | 250 µs | @OPEN@ |
+| Searching 10,000 and 1,000,000 messages | 1 and 10 ms | @SEARCH@ |
+| Processor at rest | none | none |
+| Average request in a long life | 5 KB | **missed:** 10.3 KB. It was 171 |
+| Smallest agent, and everything installed | 250 KB, 1.5 MB | **missed:** @SIZE@ |
+| Start | 1 ms | **missed:** @START@ |
+| The harness's part of a turn | 250 µs | **missed:** @TURN@ |
 
-All of it is in [docs/results.json](docs/results.json).
+[The journal](docs/journal.md) says why each was missed, and what else went wrong.
 
 How it compares with the earlier versions: [size and speed](docs/versus.md), and [what each can do](docs/capabilities.md).
 
 ## What it does
 
-- **Remembers.** Everything goes into a log, notes stay across conversations, and `recall` searches all of it.
+- **Remembers.** Everything is kept word for word. Before each turn it looks up what matters now, and `recall` searches all of it.
 - **Has a sense of time.** Reminders, routines, quiet hours, and a number of unasked messages for each day.
 - **Works.** Files, web pages, programs in a sandbox, MCP servers, small scripts over many files or results, and workers that go on side by side.
 - **Is where you are.** In the terminal, in the browser, on your phone through Telegram, and inside your own programs as a C library.
 - **Asks first.** What each tool may do is your choice. A yes is for one exact call, and it happens once.
 - **Keeps strangers at a distance.** Mail and web pages go through a reader that can't do anything.
 - **Watches the money.** Limits for a day, for good, and for each piece of work it gives away.
-- **Costs nothing at rest.** An agent is a folder. A thousand of them fit in one small process.
+- **Costs nothing at rest.** A resting agent is a row of 32 bytes in a file. A million of them were tried in one process.
 
 ## Where things are
 
@@ -68,10 +84,10 @@ agents/ada/agent.md      who Ada is, in plain words
 agents/ada/settings      what differs from the defaults
 agents/ada/skills/       how to do particular things
 agents/ada/files/        her work area
-agents/ada/1.log         everything that ever happened to her
+store/                   everything that ever happened to anyone
 ```
 
-`harness` alone lists the commands. `harness check` finds mistakes in the settings.
+`harness remove ada` erases her life for good. `harness` alone lists the commands. `harness check` finds mistakes in the settings.
 
 ## Read on
 
@@ -79,6 +95,6 @@ agents/ada/1.log         everything that ever happened to her
 - [docs/building.md](docs/building.md): make an assistant of your own
 - [docs/evidence.md](docs/evidence.md): what is established, tested and only assumed
 - [docs/limits.md](docs/limits.md): what isn't Blood, what is missing, weak spots
-- [docs/experiments.md](docs/experiments.md): what was tried, also without success
+- [docs/journal.md](docs/journal.md): how it got small and fast, with the mistakes. [docs/experiments.md](docs/experiments.md) has what was tried before that
 - [docs/moving.md](docs/moving.md): coming from an earlier version
 - [PROGRESS.md](PROGRESS.md): where the work stands

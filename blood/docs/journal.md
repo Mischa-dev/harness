@@ -34,7 +34,8 @@ to 200 µs.
 **Before:** an agent waiting for its model held a thread, about 115 KB. 255 could wait at once.
 
 **Now:** its request is a socket in one poller, and it leaves memory. 15,000 waiting take 1 KB each on 20
-threads, no CPU, and the owner can call all of them off in under a second.
+threads, no CPU, and the owner can call all of them off in under a second. That was the host alone, without
+the broker, which then took only 400 calls. [Part 15](#15-what-a-reviewer-found) has the real program.
 
 **What is left:** the calls to a cheaper model that reads outside words still hold a thread.
 
@@ -70,7 +71,7 @@ the heating and the boiler, flowers and lilies. Words are all it knows, so the a
 itself. The list of phrases that sound like a rule is English.
 
 **A smaller request can cost more** if it breaks the provider's cache. `iq/cost.py` prices every request
-of ten lives under five kinds of cache. The new way costs 6.7 to 8.0% of the old one in all of them. The
+of ten lives under five kinds of cache. The new way costs 6.0 to 7.3% of the old one in all of them, on average. The
 exception is a life of one day under a cache that lasts an hour: there it costs half again as much,
 because the whole conversation was small and cached.
 
@@ -80,6 +81,7 @@ sight with time, and the lookup put it right back in front of the model. Now wha
 note is no longer brought up unasked. `recall` still finds it, since most dropped notes are only out of
 date, and the tool tells the agent how to wipe the words as well. Exposed went from 2 of 2 to 0 of 2,
 and the evidence in sight stayed at 92%. This is in the development set, so it was seen before it was fixed.
+On the other two sets it is worse than at the start: [part 15](#15-what-a-reviewer-found).
 
 **The earlier systems**, by their own rules and numbers on the same questions (`iq/rivals.py`): tern has
 the evidence in sight for 23% at about 300 tokens, and nib for 46% at 5,200 tokens, not counting the
@@ -245,3 +247,61 @@ The changes for speed touched which passages count as alike, so the finished pro
 talk instead of 1,200 gives 26 of 27, and 83% over all, at 35 KB a request instead of 9. On the open sets
 the same was worth 2 to 3 points. The default stays, because choosing it by the sealed set would spoil that set, and
 owners now have a setting for it, `keep`.
+
+## 14. The marks sorted by word
+
+**Idea** from part 12: a search needs the marks of its own words and reads those of every word. So once 256 KB
+of marks have come together, they are written again in the order of the words, with a table to find each.
+
+| | Before | After |
+| --- | --- | --- |
+| A million messages, words that some have | 39.1 ms | 5.9 ms |
+| The same, a word that all of them have | 92.5 ms | 85 ms |
+| 100,000 messages | 3.72 ms | 0.85 ms |
+| 10,000 messages | 0.56 ms | 0.32 ms |
+| `tiny` | 723,432 bytes | 742,744 bytes |
+
+**It finds the same.** The random lives compare it with a full read, with sorted and unsorted pieces in every mix.
+Two things had to be made exact for that: the order in which parts of a score are added, and which of two
+equal passages wins. The context benchmark gave the same answers on all 270 questions, and requests that differ
+by a few bytes. Every block of 1 KB has its own checksum, so a search checks what it reads and no more.
+
+**Tests that weren't there:** of 17 new ways to break it, four weren't noticed at first. Blocks could change
+places, a word outside its usual place was given up, two words with one number counted twice, and of two equal
+passages the older could win. Each has a test now.
+
+**Dropped:** sorting sooner. With pieces of 64 KB a turn in a life of 1,100 turns took 460 µs instead of 350,
+because sorting happened during turns and there were more pieces to look into.
+
+## 15. What a reviewer found
+
+An independent reviewer read the methods, the code and the raw results, and tried to break the conclusions.
+Fifteen findings, and nearly all were right. What changed:
+
+- **Is more in sight than before, on questions nobody had seen? That isn't certain.** 73% against 54% are 18.5
+  points. Five questions about one life aren't independent, and drawing whole lives again gives **-8 to +44**. What
+  is certain is the size, a twentieth. The gain is all in long lives: 30 of 39 against 6 of 39 from six months
+  on. In the first month it is a loss, 29 of 42 against 38 of 42. Before, this journal and the page named only the
+  loss of the first week.
+- **Deleted things.** On the 10 questions about them in the two other sets, 6 have the deleted thing in sight,
+  and at the start it was 3. The development set had said 0. In none of the six had the agent of the story used
+  `forget`: it had only said that the thing was gone. Where it was used, nothing came back. So the tool works, and
+  a model that claims to have deleted something without using it leaves it to be found. In five of the six the wish
+  is in sight too.
+- **The program at the start is a lower limit here.** It has a model write a summary at 80,000 tokens. Without a
+  model it got a fixed line.
+- **"15,000 waiting agents" was true for the test host only.** The broker took 400 calls. It takes 20,000 now, and
+  both programs ask for as many open files as the system allows. In the real program 9,000 agents wait at once at
+  2.2 KB each for both programs, started with the usual limit of 1,024 files. **With TLS it is 46 KB each**, nearly all
+  of it OpenSSL's, so 5,000 take 230 MB. [Results](waiting.json).
+- **The disk is mounted with `nobarrier`,** so a flush doesn't empty the disk's own cache. The rule that nothing is
+  confirmed before it is flushed holds, but its price is higher on a usual system. Kills were of the program. A
+  power cut was only tried on the simulated disk of the store's tests.
+- **Each more agent is 139 bytes with 1,000 agents** (90 to 160), and 38 only with a million empty ones.
+- **Bursts and short conversations are slower too,** not only long ones: 255 ms for 500 agents instead of 184.
+- **With five rounds there is no 95% range.** Tables now give the lowest and the highest, and a goal within that
+  range is called neither reached nor missed.
+- The comparison with the earlier systems showed the first Blood version as if it were this one.
+
+**What held:** the million agents and their work after kills, no processor time at rest, open-loop timing under steady
+load, that `found` can't be had by chance, and that the sets don't overlap.

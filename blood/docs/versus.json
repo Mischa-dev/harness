@@ -1,6 +1,6 @@
 {
  "systems": {
-  "blood": {
+  "blood-first": {
    "build": {
     "steps": {
      "programs": {
@@ -11,7 +11,7 @@
     },
     "total_s": 60.4
    },
-   "title": "Blood",
+   "title": "Blood, first version",
    "note": "`harness` and `broker`, two processes. The broker holds the keys and does TLS.",
    "commit": "2f6461d",
    "size": {
@@ -305,7 +305,7 @@
     "at": "2026-12-23 06:32 UTC"
    }
   },
-  "blood-tiny": {
+  "blood-first-tiny": {
    "build": {
     "steps": {
      "programs": {
@@ -316,7 +316,7 @@
     },
     "total_s": 26.4
    },
-   "title": "Blood tiny",
+   "title": "Blood tiny, first version",
    "note": "`tiny`: the smallest whole agent, with notes, recall and reminders but no files, commands, MCP, workers or Code Mode. It does no TLS.",
    "commit": "2f6461d-dirty",
    "size": {

@@ -342,6 +342,8 @@ class AssistantWorkspace(Assistant):
 
 SYSTEMS = {"blood": Blood, "blood-tiny": BloodTiny, "rust": Rust, "rust-memory": RustMemory, "tern": Tern, "nib": Nib, "hearth": Hearth,
            "personal-agent": PersonalAgent, "codex": Codex, "assistant-host": Assistant, "assistant-ws": AssistantWorkspace}
+# The Blood version of commit 2f6461d, before there was one store for all agents. Its results are kept as they were.
+ORDER = ["blood", "blood-tiny", "blood-first", "blood-first-tiny", *list(SYSTEMS)[2:]]
 
 # ------------------------------------------------------------------------------ building, size, code, packages
 def build(kind):
@@ -570,7 +572,7 @@ def table(data):
     out = []
     for title, columns in TABLES:
         out += [f"### {title}", "", "| | " + " | ".join(c[0] for c in columns) + " |", "|---" * (len(columns) + 1) + "|"]
-        out += [f"| {r['title']} | " + " | ".join(cell(r, path, how) for _, path, how in columns) + " |" for r in (data["systems"].get(n) for n in SYSTEMS) if r and len(r) > 3] + [""]
+        out += [f"| {r['title']} | " + " | ".join(cell(r, path, how) for _, path, how in columns) + " |" for r in (data["systems"].get(n) for n in ORDER) if r and len(r) > 3] + [""]
     return "\n".join(out)
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

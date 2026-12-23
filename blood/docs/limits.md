@@ -32,14 +32,15 @@ A running harness also uses these:
 - **Every program of the same user can read the keys.** They are in files only that user can open. Agents can't, because of the walls and the sandbox.
 - **Whoever can open the socket speaks as the owner.** The same goes for whoever holds the phone that `harness phone` is paired with. With `approve no` they can talk and can't allow anything.
 - **Telegram can read what goes through it.** Messages to bots aren't encrypted end to end.
+- **A crash right after an answer can show it twice** to whoever is watching. The agent tells it again if it couldn't note that it had. It was 1 of 5,000 in the last run. The files that `harness phone` sends from have a key, so there it comes once.
 - **A crash of `harness phone` right after it sent something can send it again.**
 - **An address can carry a message.** An agent that may read any page can put what it knows into the address, and the site sees it. Set the tool to `ask` for an agent that knows secrets.
 - **Code Mode has limits on steps and memory, and none on time.** Tools it calls have their own.
 - **A model call that an urgent message interrupts is paid for** and its words are dropped.
 - **Webhooks in GitHub's style carry no time.** An old one that is sent again is only recognized by its id.
 - **A trap in the broker ends every call in progress.** It is started again, and the calls are made again.
-- **Each agent that waits for its model has an open socket.** Most systems allow 1,024 open files, so more than about 1,000 at once need a higher limit (`ulimit -n`). Those above it wait their turn.
-- **An answer that arrives in the same millisecond as an urgent message** may still be used. It isn't lost or used twice.
+- **Each agent that waits for its model holds an open socket, and the broker holds two.** Both programs ask for as many open files as the system allows. With TLS each also takes some 50 KB in the broker. The broker takes 20,000 calls at once, and more wait at its door.
+- **A deletion is only as good as the agent.** If it says that something is gone and hasn't used `forget`, the words can come up again.
 - **`forget` takes words out of an agent's sight and not off the disk.** Only `harness remove` does that, for the whole agent.
 
 ## Measured, and not as good as hoped
@@ -48,6 +49,6 @@ A running harness also uses these:
 - A search for a word that is in every message still goes through all of them: about 70 ms and 100 MB for a million messages, and under 1 ms for 10,000.
 - The lookup before a turn gets slower as a life gets longer: @LATE@
 - It goes by words. On questions that nobody had seen, the answer was in sight for about three in four. [The journal](journal.md) has the details.
-- For lives up to a week, sending the whole conversation shows a little more than looking things up. The setting `keep` gives that back, for about four times the bytes.
+- In the first month of a life, sending the whole conversation shows more than looking things up: 38 of 42 answers were in sight, and 29 with the lookup. The setting `keep` gives that back, for about four times the bytes.
 - After thousands of turns one agent's process holds up to about 8 MB, from 2.7 at the start. It stops growing there. Most of it is memory that was freed and that the allocator keeps.
 - After a burst of 500 agents at once the process holds about 10 MB.

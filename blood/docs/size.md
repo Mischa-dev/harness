@@ -4,16 +4,16 @@ How small the programs are, what was tried to get there, and what is in the way 
 
 ## Where it stands
 
-| Bytes | At first | With the new store | The same, made small | With search in the past | Goal |
-| --- | --- | --- | --- | --- | --- |
-| `tiny` | 900,088 | 1,015,008 | 617,280 | **656,992** | 250,000 |
-| `harness` | 2,039,080 | 2,167,216 | 1,786,096 | **1,856,928** | |
-| `hook` | 311,448 | 311,448 | in `harness` | in `harness` | |
-| `page` | 443,432 | 443,432 | in `harness` | in `harness` | |
-| `broker` | 205,080 | 204,968 | 171,464 | **171,464** | |
-| Everything installed | 2,999,040 | 3,127,064 | 1,957,560 | **2,028,392** | 1,500,000 |
+| Bytes | At first | With the new store | The same, made small | With search in the past | Now | Goal |
+| --- | --- | --- | --- | --- | --- | --- |
+| `tiny` | 900,088 | 1,015,008 | 617,280 | 656,992 | **@TINY@** | 250,000 |
+| `harness` | 2,039,080 | 2,167,216 | 1,786,096 | 1,856,928 | **@HARNESS@** | |
+| `hook` | 311,448 | 311,448 | in `harness` | in `harness` | in `harness` | |
+| `page` | 443,432 | 443,432 | in `harness` | in `harness` | in `harness` | |
+| `broker` | 205,080 | 204,968 | 171,464 | 171,464 | **@BROKER@** | |
+| Everything installed | 2,999,040 | 3,127,064 | 1,957,560 | 2,028,392 | **@ALL@** | 1,500,000 |
 
-The first two columns are commits 3e3c400 and 7f0242b. The third also has some later parts, such as waking many agents at once. The last is the program as it is now, after commit fca9e09 gave each turn what it needs from before. That added 40 KB to `tiny` and 71 KB to `harness`, and it is all new code. The rest of this page, and all times, are about the third column.
+The first two columns are commits 3e3c400 and 7f0242b. The third also has some later parts, such as waking many agents at once. In the fourth, commit fca9e09 gave each turn what it needs from before. That added 40 KB to `tiny` and 71 KB to `harness`, and it is all new code. The last is the program as it is now: agents that wait without a thread, a better lookup, and marks sorted by word. The rest of this page, and all times, are about the third column.
 
 For ARM, before the last two changes to the flags, `tiny` was 566,336 bytes and `harness` with `broker` 1,769,440. Those were built and never run, because there is no such machine here.
 
@@ -138,7 +138,7 @@ There is no single large waste left. The largest function is 3% of the program, 
 
 **`tiny` can't get to 250 KB with what it does.** An empty Blood program is 31 KB, and one that prints a line is 50. Of the code in `tiny`, 248 KB are its own, 176 come from the standard library and 63 from the runtime, and there are 80 KB of texts and tables. So its own code alone is as large as the goal. It would need a compiler that makes half the code from the same source, or an agent without half of its parts.
 
-**Everything in 1.5 MB needs 458 KB less,** and 528 with the newest parts. These are the largest pieces that the compiler could leave out. Those that could be counted are some 110 KB, so that isn't enough either. The rest would have to come from features.
+**Everything in 1.5 MB needs 458 KB less,** and @OVER@ with the newest parts. These are the largest pieces that the compiler could leave out. Those that could be counted are some 110 KB, so that isn't enough either. The rest would have to come from features.
 
 ## What Blood could do
 
