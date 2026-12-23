@@ -289,6 +289,6 @@ priv fn skills_in(folder: str) -> Vec<Skill> needs { std.sys.Fs } {
         }
         out.push(Skill { name: e.name.clone(), description })
     }
-    out.sort_by { a, b => a.name.cmp(b.name) }
+    harness.small.sort(mut out) { a, b => a.name < b.name }
     out
 }

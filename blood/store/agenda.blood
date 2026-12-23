@@ -32,7 +32,7 @@ fn Agenda.wish(mut a: Agenda, key: u64, due: u64) {
 /// Forgets the later half. They are still in the table.
 priv fn Agenda.trim(mut a: Agenda) {
     let all: Vec<Wish> = [w.value for w in std.mem.replace(mut a.soon, std.BinaryHeap.new<std.Reverse<Wish>>()).into_vec()]
-    all.sort()
+    harness.small.sort(mut all) { a, b => a < b }
     all.dedup()
     if all.len() > a.most { a.horizon = all[a.most]; all.truncate(a.most) }
     a.soon = std.BinaryHeap.from_vec([std.Reverse.new(w) for w in all])

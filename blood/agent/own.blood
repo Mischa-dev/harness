@@ -204,7 +204,7 @@ priv fn recall(query: str, me: harness.policy.Caller) -> str needs { harness.sto
         }
         ranked.push(.{ at: f.0, who: f.1.clone(), text: f.2.clone(), score })
     }
-    ranked.sort_by { a, b => if a.score == b.score { b.at.cmp(a.at) } else { b.score.cmp(a.score) } }
+    harness.small.sort(mut ranked) { a, b => if a.score == b.score { a.at > b.at } else { a.score > b.score } }
     if ranked.is_empty() { return "Nothing found." }
     let out = FOUND.clone()
     for f in ranked.slice(0, std.num.min<u64>(ranked.len(), 8)) {

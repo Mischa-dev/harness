@@ -1,5 +1,0 @@
-/// The checksum of everything that is on disk.
-Package {
-    name: "crc"
-    version: "0.1.0"
-}

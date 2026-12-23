@@ -3,7 +3,7 @@
 Package {
     name: "store"
     version: "0.1.0"
-    deps: [Dep { name: "crc" }]
+    deps: [Dep { name: "small" }]
     caps: [.Fs]
     test_caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio]
 }

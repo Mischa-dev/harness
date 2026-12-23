@@ -1,6 +1,6 @@
 /// CRC-32C with 4 KB of tables. The standard library's takes 0.8 ms less for each megabyte, but its
 /// tables and code are 27 KB.
-namespace harness.crc
+namespace harness.small
 
 /// `TABLES[n][b]` is what byte `b` does to the sum when `n` more bytes follow it.
 const TABLES: [[u32; 256]; 4] = tables()
