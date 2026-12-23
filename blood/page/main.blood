@@ -1,0 +1,158 @@
+/// `page [HOST ...]` is a server for the Model Context Protocol on standard input and output, with one
+/// tool. It opens public addresses only, and those of the hosts it is given.
+///
+/// `curl` does the connection and its encryption, because it has been looked at by many more people
+/// than anything here. It is told exactly where to connect, follows no redirect by itself, and reads
+/// none of its owner's settings.
+namespace harness.page
+
+bundle Machine = { std.sys.Clock, std.sys.Dns, std.sys.Process, std.sys.Stdio }
+
+/// The most to read of one page, and to give away at a time. The harness keeps 16 KB of a result.
+const LARGEST: u64 = 5_000_000
+const PIECE: u64 = 12_000
+const PATIENCE: u64 = 30_000_000_000
+const REDIRECTS: u64 = 5
+
+const TOOL: str = r##"{"name":"read","description":"Read a page of the web as text. Say in `looking_for` what you want to know. A long page comes in pieces: give `from` for the next one.","inputSchema":{"type":"object","properties":{"address":{"type":"string"},"looking_for":{"type":"string"},"from":{"type":"integer"}},"required":["address"]},"annotations":{"readOnlyHint":true,"openWorldHint":true}}"##
+
+struct Setup { allowed: Vec<str>, proxy: str }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let proxy = ""
+        for name in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY"] { if proxy == "" { proxy = std.sys.Env.var(name) ?? "" } }
+        let setup = Setup { allowed: [a.clone() for a in std.os.args()], proxy }
+        let input = std.bytes.Bytes.new()
+        loop {
+            while std.bytes.find_byte_opt(input.view_of(), '\n') is .Some(end) {
+                let parsed: Option<std.json.Value> = try std.json.Value.parse_bytes(input.view_range(0, end))
+                input.consume(end + 1)
+                if parsed is .Some(ask) { if answer(ask, setup) is .Some(line) { std.sys.Stdio.write_out("$line\n") catch { _ => return 0 } } }
+            }
+            let more = std.sys.Stdio.read_in(mut input) catch { _ => 0 }
+            if more == 0 || input.len() > 1_048_576 { return 0 }
+        }
+    }
+}
+
+/// The answer to one message, if it wants one.
+priv fn answer(ask: std.json.Value, setup: Setup) -> Option<str> needs { Machine } {
+    let .Some(id) = ask.get_view("id") else { return .None }
+    let result = match text(ask, "method") {
+        "initialize" => "\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"page\",\"version\":\"1\"}}"
+        "ping" => "\"result\":{}"
+        "tools/list" => "\"result\":{\"tools\":[$TOOL]}"
+        "tools/call" => {
+            let (words, failed) = try { (read(ask, setup)?, false) } catch { NotThere { why } => (why, true) }
+            "\"result\":{\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(words)}}],\"isError\":$failed}"
+        }
+        _ => "\"error\":{\"code\":-32601,\"message\":\"unknown method\"}"
+    }
+    .Some("{\"jsonrpc\":\"2.0\",\"id\":${id.encode()},$result}")
+}
+
+priv fn text(v: std.json.Value, name: str) -> str {
+    if v.get_view(name) is .Some(inner) { if inner is .Str(s) { return s.clone() } }
+    ""
+}
+
+priv fn read(ask: std.json.Value, setup: Setup) -> str needs { Machine } fails { NotThere } {
+    let .Some(params) = ask.get_view("params") else { fail NotThere { why: "There is no such tool." } }
+    if text(params, "name") != "read" { fail NotThere { why: "There is no such tool." } }
+    let .Some(arguments) = params.get_view("arguments") else { fail NotThere { why: "It needs an address." } }
+    let from: u64 = 0
+    if arguments.get_view("from") is .Some(f) { from = f.encode().parse_u64() catch { _ => 0 } }
+    let u = plain_address(text(arguments, "address"))?
+    for _ in 0..REDIRECTS + 1 {
+        let got = get(u, setup)?
+        if got.status >= 300 && got.status < 400 && got.location != "" {
+            let next = u.resolve(got.location) catch { _ => fail NotThere { why: "${u.text} leads to an address that makes no sense." } }
+            u = plain_address(next.text)?
+            continue
+        }
+        let page = got.page(u)?
+        let all = page.text
+        let start = all.floor_char_boundary(std.num.min<u64>(from, all.len()))
+        let end = all.floor_char_boundary(std.num.min<u64>(start + PIECE, all.len()))
+        let out = "${u.text}\n${page.title}\n"
+        if got.status >= 400 { out.push("The server says that this went wrong (${got.status}).\n") }
+        out.push("\n${if all == "" { "There is no text on this page. It may be one that only works in a browser." } else { all[start..end].clone() }}")
+        if end < all.len() { out.push("\n\n[This was up to $end of ${all.len()}. Read on with `from`: $end]") }
+        return out
+    }
+    fail NotThere { why: "This address leads from one place to another without end." }
+}
+
+struct Got { status: u64, location: str, kind: str, body: std.bytes.Bytes }
+
+priv fn Got.page(g: Got, u: std.url.Url) -> Page fails { NotThere } {
+    let body = std.text.from_utf8_lossy(g.body.view_of())
+    if g.kind.contains("html") { return read_html(body, u) }
+    let readable = g.kind.starts_with("text/") || g.kind.contains("json") || g.kind.contains("xml") || g.kind == ""
+    if !readable || body.contains("\0") { fail NotThere { why: "This isn't text but ${if g.kind == "" { "something else" } else { g.kind }}, which can't be read here." } }
+    .{ title: "", text: body }
+}
+
+/// Asks for one address and doesn't follow where it leads.
+priv fn get(u: std.url.Url, setup: Setup) -> Got needs { Machine } fails { NotThere } {
+    let command = std.sys.command("curl")
+    // `-q` comes first, or curl reads the owner's settings.
+    for a in ["-q", "--silent", "--include", "--http1.1", "--compressed", "--globoff", "--proto", "=http,https", "--max-time", "30", "--user-agent", "harness-page"] { std.sys.arg(mut command, a) }
+    if setup.proxy != "" {
+        // Behind a proxy, it is the proxy that finds the server and says which may be reached.
+        if (try std.sys.IpAddr.parse(u.host)) is .Ok(ip) { if !is_public(ip) && !setup.allowed.contains(u.host) { fail NotThere { why: "${u.host} is inside a private network, so it can't be opened." } } }
+        for a in ["--proxy", setup.proxy.clone(), "--proxytunnel", "--suppress-connect-headers"] { std.sys.arg(mut command, a) }
+    } else {
+        let to = destination(u, setup.allowed)?
+        let address = if to.contains(":") { "[$to]" } else { to }
+        for a in ["--noproxy", "*", "--connect-to", "::$address:${port_of(u)}"] { std.sys.arg(mut command, a) }
+    }
+    std.sys.arg(mut command, "--url"); std.sys.arg(mut command, u.text)
+    command.cwd = "/"
+    let raw = std.bytes.Bytes.new()
+    let pipes = std.sys.SpawnOptions.piped()
+    pipes.stderr = .Null
+    let child = std.sys.spawn_io(command, pipes) catch { _ => fail NotThere { why: "curl isn't installed, and pages can't be read without it." } }
+    let until = std.sys.Clock.now() + PATIENCE
+    while raw.len() <= LARGEST {
+        let left = until.saturating_sub(std.sys.Clock.now())
+        if (child.read_stdout_within(mut raw, left) catch { _ => 0 }) == 0 { break }
+    }
+    std.sys.IoChild.abort(move child)
+    read_answer(mut raw, u.host)?
+}
+
+/// Splits what curl gave into the head and the page.
+fn read_answer(mut raw: std.bytes.Bytes, host: str) -> Got fails { NotThere } {
+    loop {
+        let end = find_end(raw.view_of())
+        let lines = std.text.from_utf8_lossy(raw.view_range(0, end)).split("\r\n")
+        let first = lines[0].split(" ")
+        let status = if first.len() > 1 && first[0].starts_with("HTTP/") { first[1].parse_u64() catch { _ => 0 } } else { 0 }
+        if status < 100 || end == raw.len() { fail NotThere { why: "$host doesn't answer." } }
+        let got = Got { status, location: "", kind: "", body: std.bytes.Bytes.new() }
+        for l in lines {
+            let .Some(colon) = std.bytes.find_byte_opt(l, ':') else { continue }
+            let value = l[colon + 1..].trim()
+            match l[..colon].lower() { "location" => { got.location = value }, "content-type" => { got.kind = value.lower() }, _ => {} }
+        }
+        raw.consume(end + 4)
+        // An answer in between, such as 103, comes before the real one.
+        if status < 200 { continue }
+        got.body.push_bytes(raw.view_of())
+        return got
+    }
+}
+
+/// Where the head ends, or the whole length if it doesn't.
+priv fn find_end(b: [u8]) -> u64 {
+    let i: u64 = 0
+    while i + 4 <= b.len() {
+        let .Some(n) = std.bytes.find_byte_opt(b[i..], '\r') else { return b.len() }
+        i += n
+        if i + 4 <= b.len() && b[i + 1] == '\n' && b[i + 2] == '\r' && b[i + 3] == '\n' { return i }
+        i += 1
+    }
+    b.len()
+}

@@ -1,0 +1,50 @@
+/// Which addresses may be opened. What asks may have been talked into it, and this program runs inside
+/// its owner's network, so it only goes where anyone on the internet could.
+namespace harness.page
+
+/// The address isn't one that may be opened.
+struct NotThere { why: str }
+
+fn is_public(ip: std.sys.IpAddr) -> bool {
+    match ip {
+        .V4(v) => {
+            let o = v.octets()
+            let (a, b) = (o[0], o[1])
+            !(a == 0 || a == 10 || a == 127 || a >= 224 || (a == 100 && b >= 64 && b < 128) || (a == 169 && b == 254)
+                || (a == 172 && b >= 16 && b < 32) || (a == 192 && (b == 168 || (b == 0 && o[2] == 0))) || (a == 198 && (b == 18 || b == 19)))
+        }
+        .V6(v) => {
+            // Only 2000::/3 is handed out. Two parts of it lead to an IPv4 address, which could be any.
+            let o = v.octets()
+            o[0] >= 0x20 && o[0] < 0x40 && !(o[0] == 0x20 && (o[1] == 0x02 || (o[1] == 0x01 && o[2] == 0 && o[3] == 0)))
+        }
+    }
+}
+
+/// An address with nothing left to argue about: http or https, a plain host, and no password.
+fn plain_address(text: str) -> std.url.Url fails { NotThere } {
+    let parsed: Option<std.url.Url> = try std.url.parse(text)
+    let .Some(u) = parsed else { fail NotThere { why: "This isn't an address. It looks like https://example.com/page." } }
+    if u.scheme != "http" && u.scheme != "https" { fail NotThere { why: "Only http and https can be opened." } }
+    if u.host == "" { fail NotThere { why: "This address has no host." } }
+    if u.userinfo != "" { fail NotThere { why: "An address with a name or password in it can't be opened." } }
+    if u.fragment is .Some(f) { u = std.url.parse(u.text[..u.text.len() - f.len() - 1]) catch { _ => fail NotThere { why: "This isn't an address." } } }
+    u
+}
+
+fn port_of(u: std.url.Url) -> u64 { if u.port is .Some(p) { p.to_u64() } else if u.scheme == "https" { 443 } else { 80 } }
+
+/// Where to connect for this address: the first that the name leads to, if all of them are public. The
+/// connection then goes there and nowhere else, so the name can't change its mind in between.
+fn destination(u: std.url.Url, allowed: Vec<str>) -> str needs { std.sys.Dns } fails { NotThere } {
+    let host = if u.host.starts_with("[") { u.host[1..u.host.len() - 1].clone() } else { u.host.clone() }
+    let found = std.sys.Dns.resolve(host) catch { _ => fail NotThere { why: "There is no server called ${u.host}." } }
+    if found.is_empty() { fail NotThere { why: "There is no server called ${u.host}." } }
+    if !allowed.contains(u.host) {
+        for a in found {
+            let ip = std.sys.IpAddr.parse(a) catch { _ => fail NotThere { why: "There is no server called ${u.host}." } }
+            if !is_public(ip) { fail NotThere { why: "${u.host} is inside a private network, so it can't be opened." } }
+        }
+    }
+    found[0].clone()
+}

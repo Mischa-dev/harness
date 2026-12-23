@@ -94,11 +94,11 @@ pub fn Agent.live(mut a: Agent, setup: Setup) -> Option<i64>
             }
             .Ask => a.ask(setup)?
             .Read { key, from, text } => {
-                if a.read_for(setup, "From $from:\n$text")? is .Some(account) { a.note(.Digested { key: key.clone(), account }) }
+                if a.read_for(setup, "From $from:\n$text", "")? is .Some(account) { a.note(.Digested { key: key.clone(), account }) }
             }
             .Sift { news } => if a.sift(setup, news)? is .Some(worth) { a.note(.Sifted { worth }) }
             .ReadResult { call, text } => {
-                if a.read_for(setup, text)? is .Some(account) { a.note(.Finished { call, text: account, failed: false }) }
+                if a.read_for(setup, text, a.wish(call))? is .Some(account) { a.note(.Finished { call, text: account, failed: false }) }
             }
             .Run { call, allowed } => {
                 let before = [w.n for w in a.state.workers]
@@ -140,10 +140,20 @@ priv fn Agent.ask(mut a: Agent, setup: Setup)
 
 const UNREAD: str = "The reader couldn't read this, so nobody has seen it yet."
 
+/// What the agent wanted when it made this call, so the reader knows what matters. These are its own
+/// words and not the outside's.
+priv fn Agent.wish(a: Agent, n: u64) -> str {
+    for c in a.state.calls { if c.n == n { return wanted(c) } }
+    for c in a.state.aside { if c.n == n { return wanted(c) } }
+    ""
+}
+
+priv fn wanted(c: harness.core.Call) -> str { "\n\nIt is what `${c.name}` gave them for ${cut(c.arguments)}. Start with what answers that." }
+
 /// Has a model with no tools say what outside words come down to. `.None` is to try again.
-priv fn Agent.read_for(mut a: Agent, setup: Setup, text: str) -> Option<str>
+priv fn Agent.read_for(mut a: Agent, setup: Setup, text: str, wish: str) -> Option<str>
     needs { Mind, Door, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
-    match a.ask_helper(setup, READER.clone(), text)? {
+    match a.ask_helper(setup, "$READER$wish", text)? {
         .Said("") => .Some("The reader had nothing to say about it.")
         .Said(words) => .Some(words)
         .NoIdea => .Some(UNREAD)

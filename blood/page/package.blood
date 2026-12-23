@@ -1,0 +1,8 @@
+/// Reads one page of the web for an agent. A server for the Model Context Protocol, so any other
+/// assistant can use it as well.
+Package {
+    name: "page"
+    version: "0.1.0"
+    entry: "harness.page.main"
+    caps: [.Clock, .Env, .Net, .Process, .Stdio]
+}
