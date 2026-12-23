@@ -66,7 +66,7 @@ fn State.put_away(mut s: State, keep: u64) {
             match p {
                 .Text(text) => if m.role == .Agent { turns[n].answer = short(text) } else if !results && !text.starts_with(FROM_BEFORE) {
                     // Of what a turn started with, only its time still matters.
-                    let whole = if text.starts_with("Now: ") { text[..text.find("\n") ?? text.len()].clone() } else { short(text) }
+                    let whole = if text.starts_with("Now: ") { text[5..text.find(" (your owner's time)") ?? text.find("\n") ?? text.len()].clone() } else { short(text) }
                     turns[n].said.push(.Text(whole))
                 }
                 _ => {}
@@ -76,7 +76,7 @@ fn State.put_away(mut s: State, keep: u64) {
         if m.role == .Agent {
             answered = !m.parts.any { p => p is .Call { .. } }
             if !answered { turns[n].answer = "" }
-            for p in m.parts { if p is .Call { name, arguments, .. } { turns[n].did.push("$name ${brief(arguments)}") } }
+            for p in m.parts { if p is .Call { name, arguments, .. } { turns[n].did.push(if name == "remember" { "" } else { "$name ${brief(arguments)}" }) } }
         }
     }
     if s.tainted { turns.clear() }
@@ -96,9 +96,11 @@ fn State.put_away(mut s: State, keep: u64) {
         let last = s.messages.len() - 1
         for p in t.said { s.messages[last].parts.push(p.clone()) }
         if t.did.len() > 0 {
-            let did = [if i < t.numbers.len() { "call ${t.numbers[i]}: ${t.did[i]}" } else { t.did[i].clone() } for i in 0..std.num.min<u64>(t.did.len(), 6)]
-            if t.did.len() > 6 { did.push("and ${t.did.len() - 6} more") }
-            s.messages[last].parts.push(.Text("(What you did then: ${std.text.join(did, "; ")}. Read a result again with more.)"))
+            // The notes are shown again anyway.
+            let did = [if i < t.numbers.len() { "call ${t.numbers[i]}: ${t.did[i]}" } else { t.did[i].clone() } for i in 0..t.did.len() if t.did[i] != ""]
+            let more = did.len() - std.num.min<u64>(did.len(), 6)
+            if more > 0 { did = [d.clone() for d in did.slice(0, 6)]; did.push("and $more more") }
+            if did.len() > 0 { s.messages[last].parts.push(.Text("(You did: ${std.text.join(did, "; ")})")) }
         }
         if t.answer != "" { s.messages.push(.{ role: .Agent, parts: [.Text(t.answer.clone())], at: t.at }) }
     }

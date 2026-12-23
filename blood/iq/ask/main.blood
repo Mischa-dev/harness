@@ -3,14 +3,16 @@
 namespace harness.iq
 
 const USAGE: str = """
-usage: iq-ask CASE.json... [--system NAME] [--rules found=4400,keep=2400,notes=4096,fold=12000,context=80000]
-              [--port N --model SETTINGS] [--probe ID] [--text]
+usage: iq-ask CASE.json... [--system NAME] [--rules found=2500,keep=2400,notes=1500,fold=12000,context=80000]
+              [--port N --model SETTINGS] [--probe ID] [--text] [--life]
 
   --system   what to call this way of working in the output
   --rules    how the context is put together. found=0 keeps the whole conversation in sight
   --port     a model server on this machine. Without one nothing is asked, and only the request counts
   --model    the settings of a home, for the format and the name of that model
   --text     also writes the text of the requests
+  --life     asks nothing, and writes for every request of the whole history when it went, how many
+             bytes it had, and how many of those from the start were the same as the time before
 
 """
 
@@ -22,11 +24,12 @@ const NO_MODEL: str = "\nmodel none\nformat openai\npath /v1/chat/completions\ni
 struct Options {
     cases: Vec<str> = []
     system: str = "runtime"
-    rules: harness.core.Rules = .{ found: 4_400 }
+    rules: harness.core.Rules = .{ found: 2_500 }
     port: u16 = 0
     model: str = ""
     probe: str = ""
     text: bool = false
+    life: bool = false
 }
 
 @derive(Show)
@@ -61,6 +64,7 @@ fn options(args: Vec<str>) -> Option<Options> {
             "--model" => { o.model = value }
             "--probe" => { o.probe = value }
             "--text" => { o.text = true; i -= 1 }
+            "--life" => { o.life = true; i -= 1 }
             "--rules" => for part in value.split(",") {
                 let .Some(at) = find('=', part) else { return .None }
                 let n: Option<u64> = try part[at + 1..].parse_u64()
@@ -153,7 +157,12 @@ fn ask_all(case: std.json.Value, o: Options, settings: str, profile: harness.wir
         rules.unasked_per_day = 1_000
         rules.steps = 8
         rules.daily_limit = std.u64.MAX / 4
-        live_through(list(case, "events"), world, rules)?
+        let life = Life { system: me.system.clone(), profile: profile.clone(), watched: o.life }
+        live_through(list(case, "events"), world, rules, mut life)?
+        if o.life {
+            std.sys.Stdio.write_out("{\"case\":${quoted(text(case, "id"))},\"system\":${quoted(o.system)},\"requests\":[${std.text.join(life.requests, ",")}]}\n") ?? ()
+            return
+        }
         let files = [(f.name.clone(), std.sys.Fs.read("$STORE/${f.name}")?) for f in std.sys.Fs.list(STORE)? if f.name != "lock"]
         for p in list(case, "probes") {
             if o.probe != "" && text(p, "id") != o.probe { continue }
@@ -192,11 +201,11 @@ fn asked(p: std.json.Value) -> harness.core.Event {
 
 /// The history happens to the agent as it would have: turns, tool results, notes, and conversations that
 /// are put away. Only what the model said is given.
-fn live_through(events: Vec<std.json.Value>, world: Shared<Mutex<World>>, rules: harness.core.Rules)
-    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
+fn live_through(events: Vec<std.json.Value>, world: Shared<Mutex<World>>, rules: harness.core.Rules, mut life: Life)
+    needs { std.sys.Fs, std.sys.Clock, harness.own.Outlet } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
     let store = harness.store.take_out(STORE)?
     defer harness.store.put_away(move store)
-    provide { harness.store.Shelf.Open(store) } {
+    provide { harness.store.Shelf.Open(store) } { provide { harness.policy.Toolbox.Bench(world) } {
         let a = harness.agent.Agent.open(NAME)?
         for i in 0..events.len() {
             let e = events[i]
@@ -208,10 +217,10 @@ fn live_through(events: Vec<std.json.Value>, world: Shared<Mutex<World>>, rules:
                 a.note(heard("h$i", text(e, "who"), text(e, "text"), answered))
                 // Nobody expected an answer, and there was none.
                 let quiet = next is .Some(n) && !next_acts && time(n) - time(e) >= 60_000
-                if quiet || next is .None { begin(mut a, rules); say(mut a, []) }
+                if quiet || next is .None { begin(mut a, rules, mut life)?; say(mut a, []) }
                 continue
             }
-            begin(mut a, rules)
+            begin(mut a, rules, mut life)?
             if text(e, "tool") == "" { say(mut a, [.Text(text(e, "text"))]); continue }
             let args = (e.get_view("args") ?? std.json.Value.Null).clone()
             say(mut a, [.Call { id: "c$i", name: text(e, "tool"), arguments: args.encode() }])
@@ -222,24 +231,49 @@ fn live_through(events: Vec<std.json.Value>, world: Shared<Mutex<World>>, rules:
                 _ => {}
             }
             a.note(.Finished { call, text: text(e, "result"), failed: false })
-            if !next_acts { begin(mut a, rules); say(mut a, []) }
+            if !next_acts { begin(mut a, rules, mut life)?; say(mut a, []) }
         }
         a.rest(0)?
         a.keep()?
-    }
+    } }
+}
+
+/// Every request of a history, for working out what it would have cost.
+struct Life {
+    system: str
+    profile: harness.wire.Profile
+    watched: bool
+    before: std.bytes.Bytes = std.bytes.Bytes.new()
+    requests: Vec<str> = []
+}
+
+fn Life.saw(mut l: Life, s: harness.core.State) needs { harness.policy.Toolbox } {
+    let body = harness.wire.body(l.profile, .{ system: l.system.clone(), tools: harness.policy.Toolbox.specs(), messages: s.messages.clone(), stable: 0, max_output: 1_024 })
+    let same: u64 = 0
+    let most = std.num.min<u64>(body.len(), l.before.len())
+    while same < most && body.byte(same) == l.before.byte(same) { same += 1 }
+    l.requests.push("[${s.at},${body.len()},$same]")
+    l.before = body
 }
 
 /// Asks the model, after what the loop would do first.
-fn begin(mut a: harness.agent.Agent, rules: harness.core.Rules) needs { std.sys.Clock } {
+fn begin(mut a: harness.agent.Agent, rules: harness.core.Rules, mut life: Life)
+    needs { std.sys.Clock, harness.store.Shelf, harness.policy.Toolbox } fails { std.sys.IoError, harness.agent.Unreadable } {
     let now = std.sys.Clock.wall().ns / 1_000_000
     match harness.core.next(a.state(), rules, now) {
-        .Gather { fresh } => a.note(.Gathered { fresh, keep: rules.keep, notes: rules.notes, text: "" })
+        // What was looked up for an old turn is gone by the time of the question, so it only matters for the cost.
+        .Gather { fresh } => {
+            if life.watched { a.save()? }
+            let text = if life.watched { harness.past.gather(NAME, a.state(), rules, fresh, now)? } else { "" }
+            a.note(.Gathered { fresh, keep: rules.keep, notes: rules.notes, text })
+        }
         .Record(.Trimmed) => a.note(.Trimmed)
         // Nobody writes a handoff here, so all that is left is the notes.
         .Record(.Closing) => { a.note(.Closing); a.note(.Asked { reserve: 0, offset: 0 }); say(mut a, [.Text("See your notes.")]) }
         _ => {}
     }
     a.note(.Asked { reserve: 0, offset: 0 })
+    if life.watched { life.saw(a.state()) }
 }
 
 fn say(mut a: harness.agent.Agent, move parts: Vec<harness.core.Part>) needs { std.sys.Clock } {

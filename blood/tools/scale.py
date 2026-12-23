@@ -19,7 +19,7 @@ STAGES = [n for n in (1, 10, 100, 1_000, 10_000, 100_000, 250_000, 500_000, 1_00
 rng = random.Random(7)
 name = "clerk:{}".format
 out = {"machine": {"cpu": next((l.split(":")[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), platform.machine()), "cores": os.cpu_count(),
-       "kernel": platform.release(), "memory_mb": os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") >> 20}, "agents": MOST, "growth": [], "layers": [], "work": {}, "awake": []}
+       "kernel": platform.release(), "memory_mb": os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") >> 20}, "agents": MOST, "growth": [], "layers": [], "work": {}, "thinking": [], "waiting": []}
 
 def say(text): print(text, flush=True)
 def pct(xs):
@@ -35,10 +35,10 @@ def pct(xs):
 
 class Host:
     """The program under test, and one connection that hears about every agent."""
-    def __init__(self, root, at_once=16):
+    def __init__(self, root, at_once=16, on=None, model=None):
         self.root, self.path = root, root + "/s"
         start = time.perf_counter()
-        self.p = subprocess.Popen([TRIAL, root, self.path, str(at_once)])
+        self.p = subprocess.Popen([TRIAL, root, self.path, str(at_once), *([model] if model else [])])
         self.s = socket.socket(socket.AF_UNIX); end = time.time() + 120
         while True:
             try: self.s.connect(self.path); break
@@ -46,7 +46,7 @@ class Host:
                 if self.p.poll() is not None or time.time() > end: raise RuntimeError("the host didn't start")
                 time.sleep(0.0002)
         self.ready_ms = (time.perf_counter() - start) * 1000
-        self.on = lambda who, what, line, at: None
+        self.on = on or (lambda who, what, line, at: None)
         self.answers = collections.deque(); self.more = threading.Condition(); self.lines = 0; self.cut = False
         self.t = threading.Thread(target=self.listen, daemon=True); self.t.start()
         self.do(watch="clerk:")
@@ -112,6 +112,11 @@ class Host:
         if kill: self.p.kill()
         else: self.send(quit=True)
         code = self.p.wait(120); self.s.close(); return code
+
+def answered_in_log(root, who, words):
+    """How often its log says that it answered these words."""
+    told = subprocess.run([HERE + "/bin/exam", "replay", root + "/store", who], capture_output=True, text=True, timeout=120).stdout
+    return len(re.findall(r"agent \(\d+\): [^\n]*" + re.escape(words), told))
 
 def disk(root):
     n = apparent = blocks = 0
@@ -262,30 +267,77 @@ try:
         h.on = count
         for i in range(0, k, 1000): h.do(to=who[i:i + 1000], say="survive this")
         while len(said) < k // 3: time.sleep(0.0005)
-        before = len(said); h.end(kill=True); h.t.join(5); before = len(said); start = time.perf_counter(); h = Host(root); h.on = count; end = time.time() + 60
-        while len(said) < k and time.time() < end: time.sleep(0.002)
-        h.quiet(); W["killed_in_a_burst"] = {"agents": k, "answered_before": before, "answered": len(said), "answered_twice": sum(v > 1 for v in said.values()), "recovered_ms": round((time.perf_counter() - start) * 1000)}
-        assert len(said) == k, len(said); say(f"  killed in the middle of {k:,} answers: {W['killed_in_a_burst']}")
+        before = len(said); h.end(kill=True); h.t.join(5); before = len(said); start = time.perf_counter(); h = Host(root, on=count); end = time.time() + 60
+        seen, moved = -1, time.time()
+        while len(said) < k and time.time() < end and time.time() - moved < 5:
+            if len(said) != seen: seen, moved = len(said), time.time()
+            time.sleep(0.002)
+        # What it said before anyone listened is in its log all the same, and only there.
+        unheard = [w for w in who if w not in said and w.encode() not in said]; h.quiet()
+        for w in unheard: said[w] += answered_in_log(root, w, "survive this")
+        W["killed_in_a_burst"] = {"agents": k, "answered_before": before, "answered": len(said), "unheard_but_in_the_log": len(unheard), "answered_twice": sum(v > 1 for v in said.values()), "recovered_ms": round((time.perf_counter() - start) * 1000)}
+        assert sum(v > 0 for v in said.values()) == k, len(said); say(f"  killed in the middle of {k:,} answers: {W['killed_in_a_burst']}")
+        # Work for very many, and the host dies as soon as it has said that it has it.
+        k = min(2_000 if QUICK else 100_000, N); who = [name(i) for i in rng.sample(range(N), k)]; said = collections.Counter()
+        count = lambda w, what, line, at: said.update([w]) if what == b"said" and b"left over" in line else None
+        h.on = count; start = time.perf_counter()
+        for i in range(0, k, 10_000): h.do(to=who[i:i + 10_000], say="left over")
+        handed = time.perf_counter() - start; h.end(kill=True); h.t.join(30); before = len(said); start = time.perf_counter(); h = Host(root, on=count); m = h.memory(); seen, moved = -1, time.time()
+        while len(said) < k and time.time() - moved < 5:
+            if len(said) != seen: seen, moved = len(said), time.time()
+            time.sleep(0.002)
+        took = time.perf_counter() - start; unheard = [w for w in who if w not in said and w.encode() not in said]; h.quiet()
+        for w in unheard: said[w] += answered_in_log(root, w, "left over")
+        W["outstanding"] = {"agents": k, "ms_to_hand_over": round(handed * 1000), "answered_before": before, "ready_ms": round(h.ready_ms, 2), "anon_kb_when_ready": m["anon_kb"], "all_answered_ms": round(took * 1000),
+                            "answered": sum(v > 0 for v in said.values()), "unheard_but_in_the_log": len(unheard), "answered_twice": sum(v > 1 for v in said.values())}
+        say(f"  {k:,} with work left when it was killed: {W['outstanding']}"); assert W["outstanding"]["answered"] == k
     h.quiet(); W["after_everything"] = {**h.memory(), "disk": disk(root)}
     h.end(); h = None
 
-    say("Many awake at the same time, each waiting for a model")
-    for k in [k for k in ((16, 256) if QUICK else (16, 256, 1_024, 4_096)) if k <= N]:
+    say("Thinking at the same time, each with a thread of its own")
+    for k in [k for k in (16, 250) if 2 * k <= N]:
         h = Host(root, at_once=k); before = h.memory(); moved, lock = set(), threading.Condition()
         start = time.perf_counter(); h.do(to=[name(i) for i in range(k)], say="!think 600000"); last = (0, start)
-        # They are all waiting once no more threads or memory come.
+        # They are all at it once no more threads come.
         while time.perf_counter() - last[1] < 1:
             m = h.memory(); time.sleep(0.02)
             if m["threads"] > last[0]: last = (m["threads"], time.perf_counter())
         c = h.cpu(); time.sleep(2); m = h.memory()
-        r = {"asked": k, "ms_to_wake_all": round((last[1] - start) * 1000), **m, "cpu_ms_in_2s": h.cpu() - c, "kb_each": round((m["anon_kb"] - before["anon_kb"]) / k, 1), "rss_kb_each": round((m["rss_kb"] - before["rss_kb"]) / k, 1)}
+        r = {"agents": k, "ms_to_wake_all": round((last[1] - start) * 1000), **m, "cpu_ms_in_2s": h.cpu() - c, "kb_each": round((m["anon_kb"] - before["anon_kb"]) / k, 1)}
+        # They have every thread there is, so nobody else gets an answer until they are stopped.
         def on(w, what, line, at):
-            with lock: moved.add(w); lock.notify_all()
-        h.on = on; start = time.perf_counter()
+            if what == b"said":
+                with lock: moved.add(w); lock.notify_all()
+        h.on = on; h.do(to=[name(k + i) for i in range(k)], say="hello")
+        with lock: assert not lock.wait_for(lambda: moved, 0.5), "there was a thread to spare"
+        start = time.perf_counter()
         for i in range(k): h.send(to=name(i), stop=True)
-        with lock: r["heard_from_all"] = lock.wait_for(lambda: len(moved) >= k, 60)
+        with lock: assert lock.wait_for(lambda: len(moved) >= k, 60), f"only {len(moved)} got a thread"
         r["ms_to_stop_all"] = round((time.perf_counter() - start) * 1000)
-        out["awake"].append(r); say(f"  {k:>5}: {r['kb_each']} KB each, {r['threads']} threads, {r['cpu_ms_in_2s']} ms of CPU in 2 s, all awake in {r['ms_to_wake_all']} ms, {len(moved)} stopped in {r['ms_to_stop_all']} ms"); h.end(kill=True); h = None
+        out["thinking"].append(r); say(f"  {k:>6,}: {r['kb_each']} KB each, {r['threads']} threads, stopped and {k:,} others answered with their threads in {r['ms_to_stop_all']} ms"); h.end(kill=True); h = None
+
+    say("Waiting for the answer of a model, each with a connection of its own")
+    for k in [k for k in ((100, 1_000) if QUICK else (100, 1_000, 5_000, 15_000)) if k <= N]:
+        pipe = root + "/model"; model = subprocess.Popen([sys.executable, HERE + "/tools/slowmodel.py", pipe, "600000"], stdout=subprocess.PIPE); model.stdout.readline()
+        waiting = lambda: int((open(pipe + ".n").read() or "0 0").split()[0]) if os.path.exists(pipe + ".n") else 0
+        try:
+            h = Host(root, model=pipe); before = h.memory(); start = time.perf_counter()
+            who = [name(i) for i in range(k)]; moved, lock = set(), threading.Condition()
+            for i in range(0, k, 1000): h.do(to=who[i:i + 1000], say="hello")
+            end = time.time() + 120
+            while waiting() < k and time.time() < end: time.sleep(0.05)
+            took = time.perf_counter() - start; h.quiet(); c = h.cpu(); time.sleep(2); m = h.memory(); fds = len(os.listdir(f"/proc/{h.p.pid}/fd"))
+            r = {"agents": k, "waiting": waiting(), "ms_until_all_wait": round(took * 1000), **m, "fds": fds, "cpu_ms_in_2s": h.cpu() - c, "kb_each": round((m["anon_kb"] - before["anon_kb"]) / k, 2)}
+            # The owner calls all of it off.
+            start = time.perf_counter()
+            for w in who: h.send(to=w, stop=True)
+            end = time.time() + 60
+            while waiting() > 0 and time.time() < end: time.sleep(0.02)
+            r["ms_to_call_all_off"] = round((time.perf_counter() - start) * 1000); r["still_waiting"] = waiting()
+            assert r["waiting"] == k and r["still_waiting"] == 0, r
+            out["waiting"].append(r); say(f"  {k:>6,}: {r['kb_each']} KB each, {r['threads']} threads, {fds} open files, {r['cpu_ms_in_2s']} ms of CPU in 2 s, all called off within {r['ms_to_call_all_off']} ms")
+            h.end(kill=True); h = None
+        finally: model.kill(); model.wait()
 finally:
     if h and h.p.poll() is None: h.p.kill(); h.p.wait()
     shutil.rmtree(root)

@@ -72,7 +72,11 @@ enum Act {
 @derive(Eq, Hash, Copy, Show)
 enum Says { Nothing, Words, OneCall, TwoCalls, RiskyCall, Error }
 
-struct Agent { folds: bool = false }
+struct Agent {
+    folds: bool = false
+    /// Which of the starts this search takes: every second one from here. Each half has a time limit of its own.
+    half: u64 = 0
+}
 
 fn World.rules(w: World) -> harness.core.Rules {
     if w.folds { harness.core.Rules { reserve: 10, daily_limit: 60, steps: 4, sift: true, found: 100, keep: 10, fold: 0 } } else { RULES }
@@ -180,28 +184,35 @@ fn Agent.after(m: Agent, w: World, acts: Vec<Act>) -> World {
     at
 }
 
+/// A new agent, and agents already in the middle of something, so the search spends its depth
+/// where things can go wrong.
+fn Agent.starts(m: Agent) -> Vec<World> {
+    let out: Vec<World> = []
+    let new = World { s: .{}, folds: m.folds }
+    out.push(new.clone())
+    let two = m.after(new, [.OwnerWrites, .Go, .End(.TwoCalls)])
+    out.push(m.after(two, [.Go, .End(.Nothing), .Go]))
+    out.push(two.clone())
+    let held = m.after(new, [.OwnerWrites, .Go, .End(.RiskyCall), .Go])
+    out.push(m.after(held, [.Go, .End(.Words), .Go, .End(.Nothing), .Go]))
+    out.push(held)
+    out.push(m.after(new, [.OwnerWrites, .Go, .End(.Error), .TimePasses]))
+    // Conversations that have to end: between turns, and in the middle of one.
+    let long = new.clone()
+    long.s.context = RULES.context
+    out.push(long)
+    let middle = m.after(two, [.Go, .End(.Nothing), .Go, .Go, .End(.Nothing), .Go])
+    middle.s.context = RULES.context
+    out.push(middle)
+    let poor = World { s: .{ budget: .{ day: T0 / harness.core.DAY, spent: 40 } }, cost: 40, folds: m.folds }
+    out.push(poor)
+    out
+}
+
 impl verify.Model<World, Act> for Agent {
-    /// A new agent, and agents already in the middle of something, so the search spends its depth
-    /// where things can go wrong.
     fn init(m: Self, mut out: Vec<World>) {
-        let new = World { s: .{}, folds: m.folds }
-        out.push(new.clone())
-        let two = m.after(new, [.OwnerWrites, .Go, .End(.TwoCalls)])
-        out.push(m.after(two, [.Go, .End(.Nothing), .Go]))
-        out.push(two.clone())
-        let held = m.after(new, [.OwnerWrites, .Go, .End(.RiskyCall), .Go])
-        out.push(m.after(held, [.Go, .End(.Words), .Go, .End(.Nothing), .Go]))
-        out.push(held)
-        out.push(m.after(new, [.OwnerWrites, .Go, .End(.Error), .TimePasses]))
-        // Conversations that have to end: between turns, and in the middle of one.
-        let long = new.clone()
-        long.s.context = RULES.context
-        out.push(long)
-        let middle = m.after(two, [.Go, .End(.Nothing), .Go, .Go, .End(.Nothing), .Go])
-        middle.s.context = RULES.context
-        out.push(middle)
-        let poor = World { s: .{ budget: .{ day: T0 / harness.core.DAY, spent: 40 } }, cost: 40, folds: m.folds }
-        out.push(poor)
+        let all = m.starts()
+        for i in 0..all.len() { if i % 2 == m.half { out.push(all[i].clone()) } }
     }
 
     fn actions(_m: Self, w: World, mut out: Vec<Act>) {
@@ -360,8 +371,10 @@ impl verify.Named<Act> for Agent {
 fn bad(move what: str) -> verify.FailureId { verify.FailureId.invariant("agent", .Custom(what)) }
 
 test "every order of events within reach keeps every promise" { assert broken_by(Agent {}, DEPTH) == "" }
+test "every order of events within reach keeps every promise, from the other starts" { assert broken_by(Agent { half: 1 }, DEPTH) == "" }
 
 test "it keeps every promise when each conversation is put away" { assert broken_by(Agent { folds: true }, DEPTH - 1) == "" }
+test "it keeps every promise when each conversation is put away, from the other starts" { assert broken_by(Agent { folds: true, half: 1 }, DEPTH - 1) == "" }
 
 fn broken_by(move agent: Agent, depth: u64) -> str {
     let r = verify.spec<Agent, World, Act>(move agent).try_explore(.{ name: "agent", max_depth: .Some(depth), max_states: .Some(3_000_000) })

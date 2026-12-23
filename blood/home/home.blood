@@ -156,7 +156,7 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
     let a = Agent {
         name: name.clone(), system: "", models: [], helper: "", programs: [], skills: skills_in(folder),
         servers: [], workspace: "", workspace_owner: "", worker_limit: 1_000_000,
-        policy: harness.policy.Policy.conservative(files), rules: harness.core.Rules { gather: 60_000, sift: true, found: 4_400 },
+        policy: harness.policy.Policy.conservative(files), rules: harness.core.Rules { gather: 60_000, sift: true, found: 2_500 },
     }
     let owner = "your owner"
     let file = "$folder/settings"
@@ -231,6 +231,8 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
         let most = ((model.context + p.max_output) * dearest + p.max_output * p.price.output) / 1_000_000
         a.rules.reserve = std.num.max<u64>(a.rules.reserve, most)
         a.rules.context = std.num.min<u64>(a.rules.context, model.context)
+        // Its provider keeps a conversation ready for an hour, so it pays to stay with it that long.
+        if p.cache_ttl == .Some("1h") { a.rules.cold_after = 3_600_000 }
     }
     a.system = system(own_name, owner, text_or_none("$folder/agent.md")?, a.skills)
     a

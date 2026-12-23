@@ -52,7 +52,7 @@ pub fn specs() -> Vec<harness.core.ToolSpec> {
             r#"{"key":{"type":"string"},"words":{"type":"string"}}"#, ""),
         spec("recall", "Search everything you have heard, said, noted and found, back to the beginning. Only a part of that is in sight, so look before you say that you don't know. It finds words and not meanings: give several words that may have been used, in one search.",
             r#"{"words":{"type":"string"}}"#, r#""words""#),
-        spec("more", "Read on in a result that was cut short.", r#"{"call":{"type":"integer"},"from":{"type":"integer"}}"#, r#""call","from""#),
+        spec("more", "Read a result again, or on where it was cut.", r#"{"call":{"type":"integer"},"from":{"type":"integer"}}"#, r#""call","from""#),
         spec("rest", "Choose when you look around next, if nothing happens before.", r#"{"minutes":{"type":"integer"}}"#, r#""minutes""#),
     ]
 }

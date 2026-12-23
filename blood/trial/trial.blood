@@ -72,7 +72,7 @@ layer harness.host.Staff.Echo(move root: str, move model: str): harness.host.Sta
         } {
             let setup = harness.agent.Setup {
                 system: "You are $name.", gate: harness.policy.Gate.new(harness.policy.Policy.conservative("/work")),
-                rules: .{ turns_per_hour: 1_000_000, messages_per_hour: 1_000_000 }, stays_due: name.contains("/"),
+                rules: .{ turns_per_hour: 1_000_000, messages_per_hour: 1_000_000, found: 2_500 }, stays_due: name.contains("/"),
             }
             if model == "" { a.live(setup)? } else {
                 let one = harness.wire.Profile { format: .Anthropic, path: "/v1/messages", model: "pretend", max_output: 1_000 }
