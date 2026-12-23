@@ -45,7 +45,7 @@ struct Talk {
 pub fn harness_live(folder: [u8], name: [u8], line: [u8], tools: [u8], function: u64, context: u64, mut out: [u8]) -> i64 {
     let talk = Shared.new_mutex<Talk>(Talk { given: [], done: "" })
     defer talk.release_mutex()
-    let good = provide { harness.net.Host, std.sys.SystemEnv, std.sys.SystemFs } {
+    let good = provide { harness.net.Host, std.sys.Random.Live, std.sys.SystemEnv, std.sys.SystemFs } {
         // The address of the program's function is only as good as the program that gave it.
         provide { std.Unsafe } { provide { Program } {
             try {
@@ -82,7 +82,7 @@ priv fn trouble(talk: Shared<Mutex<Talk>>, why: str) -> bool {
 bundle Machine = { harness.net.Host, std.sys.Env, std.sys.Fs }
 
 priv fn live(folder: str, name: str, line: str, talk: Shared<Mutex<Talk>>) -> Option<i64>
-    needs { Machine, harness.policy.Toolbox }
+    needs { Machine, harness.policy.Toolbox, std.sys.Random }
     fails { harness.settings.Problem, harness.log.Busy, harness.log.Corrupt, harness.store.Busy, harness.store.Corrupt, harness.agent.Unreadable, std.sys.IoError } {
     let home = harness.home.Home.read(folder)?
     let now = std.sys.Clock.wall().ns

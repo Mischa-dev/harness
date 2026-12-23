@@ -39,6 +39,6 @@ layer harness.policy.Toolbox.Shop: harness.policy.Toolbox needs { std.sys.Fs } {
     }
 }
 
-pub fn main() -> u8 {
+pub fn main() -> u8 needs { std.sys.Random } {
     provide { harness.tiny.Machine } { provide { harness.policy.Toolbox.Shop } { harness.tiny.start() } }
 }

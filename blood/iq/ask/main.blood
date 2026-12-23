@@ -38,7 +38,7 @@ struct Options {
 @derive(Show)
 struct Broken { why: str }
 
-bundle Machine = { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live, std.sys.SystemStdio }
+bundle Machine = { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.SystemStdio }
 
 pub fn main() -> u8 {
     provide { Machine } {
@@ -123,7 +123,7 @@ fn list(v: std.json.Value, key: str) -> Vec<std.json.Value> {
 }
 
 /// One history and its questions.
-fn take(path: str, o: Options) needs { Machine } fails { Broken, harness.settings.Problem, std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
+fn take(path: str, o: Options) needs { Machine, std.sys.Random } fails { Broken, harness.settings.Problem, std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
     let bytes = std.sys.Fs.read(path)?
     let case = std.json.Value.parse_bytes(bytes.view_of()) catch { _ => fail Broken { why: "$path isn't JSON" } }
     let settings = if o.model == "" { NO_MODEL.clone() } else { std.text.from_utf8_lossy(std.sys.Fs.read(o.model)?) }
@@ -154,7 +154,7 @@ fn first_model(settings: str) -> harness.wire.Profile fails { harness.settings.P
 }
 
 fn ask_all(case: std.json.Value, o: Options, settings: str, profile: harness.wire.Profile, world: Shared<Mutex<World>>, pasts: Vec<(str, str)>)
-    needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Fs, std.sys.Stdio }
+    needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Fs, std.sys.Stdio, std.sys.Random }
     fails { Broken, harness.settings.Problem, std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
     provide { std.sys.MemFs, std.sys.Clock.Bench(world) } {
         std.sys.Fs.make_dir_all(HOME)?
@@ -217,7 +217,7 @@ fn asked(p: std.json.Value) -> harness.core.Event {
 /// The history happens to the agent as it would have: turns, tool results, notes, and conversations that
 /// are put away. Only what the model said is given.
 fn live_through(events: Vec<std.json.Value>, world: Shared<Mutex<World>>, rules: harness.core.Rules, mut life: Life)
-    needs { std.sys.Fs, std.sys.Clock, harness.own.Outlet } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
+    needs { std.sys.Fs, std.sys.Clock, harness.own.Outlet, std.sys.Random } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
     let store = harness.store.take_out(STORE)?
     defer harness.store.put_away(move store)
     provide { harness.store.Shelf.Open(store) } { provide { harness.policy.Toolbox.Bench(world) } {
@@ -306,7 +306,7 @@ fn say(mut a: harness.agent.Agent, move parts: Vec<harness.core.Part>) needs { s
 }
 
 fn answer(world: Shared<Mutex<World>>, system: str, rules: harness.core.Rules, profile: harness.wire.Profile, past: Option<str>)
-    needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
+    needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
     let store = harness.store.take_out(STORE)?
     defer harness.store.put_away(move store)
     provide { harness.store.Shelf.Open(store) } { provide { harness.policy.Toolbox.Bench(world), harness.agent.Mind.Watched(world, profile) } {

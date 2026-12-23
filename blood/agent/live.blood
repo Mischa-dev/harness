@@ -93,7 +93,7 @@ pub fn Agent.live(mut a: Agent, setup: Setup) -> Option<i64>
                 if Mind.unreached() { a.send(setup)?; continue }
                 // The answer comes with the mail. Should this program die before, what is on disk still
                 // says that there is something to do.
-                harness.store.Shelf.expect(a.name, a.took, 0)?
+                harness.store.Shelf.park(a.name, a.took)?
                 return .None
             }
             .Rest { until } => {

@@ -4,7 +4,7 @@ const F: str = "/s"
 
 /// Someone's life as the store has it, oldest first.
 fn life(s: Store, name: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
-    let .Some(p) = s.find(key_of(name))? else { return ["nobody"] }
+    let .Some(p) = s.find(s.key_of(name))? else { return ["nobody"] }
     let out: Vec<str> = []
     for at in s.since(p.head, 0)? {
         out.push(if s.body_of(at)? is .Some(b) { std.text.from_utf8_lossy(b.1) } else { "?" })
@@ -14,20 +14,20 @@ fn life(s: Store, name: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.Io
 
 /// Adds words to a life, as someone who has just opened it would.
 fn add(mut s: Store, name: str, words: str, due: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let p = s.find(key_of(name))? ?? Place {}
+    let p = s.find(s.key_of(name))? ?? Place {}
     let last = Last { at: p.head, head: s.head_of(p.head)? }
     let _ = s.note(last, last.head.nth, due, 0, words)?
 }
 
 /// Opens the store, does something with it, and closes it.
-fn using(folder: str, what: (mut Store) -> () fails E) needs { std.sys.Fs } fails { std.sys.IoError, Corrupt, Busy, E } {
+fn using(folder: str, what: (mut Store) -> () fails E) needs { std.sys.Fs, std.sys.Random } fails { std.sys.IoError, Corrupt, Busy, E } {
     let s = Store.open(folder)?
     defer Store.close(move s)
     what(mut s)?
 }
 
 test "everyone's life comes back after reopening, with and without the table" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
         for tidied in 0..3u64 {
             let folder = "$F$tidied"
             using(folder) { mut s =>
@@ -54,7 +54,7 @@ test "everyone's life comes back after reopening, with and without the table" {
 }
 
 test "any moment of a life is found in few steps" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
         let s = Store.open(F)?
         defer Store.close(move s)
         let last = s.born("a", 0)? ?? Last { at: 0, head: lost_head() }
@@ -69,7 +69,7 @@ test "any moment of a life is found in few steps" {
 }
 
 test "a crash at any byte of a write loses that write and nothing else" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
         let kept: u64 = 0
         let whole: u64 = 0
         using(F) { mut s =>
@@ -102,12 +102,12 @@ test "a crash at any byte of a write loses that write and nothing else" {
     }
 }
 
-fn refuses(folder: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, Busy } {
+fn refuses(folder: str) -> bool needs { std.sys.Fs, std.sys.Random } fails { std.sys.IoError, Busy } {
     try { Store.open(folder)?.close(); false } catch { Corrupt { .. } => true, _ => ? }
 }
 
 test "damage before the end is refused, never skipped" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
         let first: u64 = 0
         using(F) { mut s =>
             let _ = s.born("a", 0)?
@@ -120,7 +120,7 @@ test "damage before the end is refused, never skipped" {
             let bad: Vec<u8> = all.view_of().to_vec()
             bad[at] = bad[at] ^ 0x10
             // The mark that a body was erased isn't covered, and only hides that body.
-            if at == FRAME + HEAD - 1 { continue }
+            if at == FRAME + HEAD - 1 || at == FRAME + HEAD * 2 + 16 - 1 { continue }
             std.sys.Fs.write("$F/1.log", bad)?
             assert refuses(F)?
         }
@@ -128,19 +128,19 @@ test "damage before the end is refused, never skipped" {
 }
 
 test "letters wait outside a life, and wake whoever they are for" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
         using(F) { mut s =>
             for n in ["a", "b"] { let _ = s.born(n, 0)? }
-            assert s.leave(key_of("a"), 1, b"first")?
-            assert s.leave(key_of("a"), 1, b"second")?
-            assert !s.leave(key_of("nobody"), 1, b"third")?
+            assert s.leave(s.key_of("a"), 1, b"first")?
+            assert s.leave(s.key_of("a"), 1, b"second")?
+            assert !s.leave(s.key_of("nobody"), 1, b"third")?
             s.save()?
             s.tidy()?
         }?
         using(F) { mut s =>
             assert life(s, "a")? == ["a"]
-            assert s.due(5, 9)? == [key_of("a")]
-            let .Some(p) = s.find(key_of("a"))? else { assert false; return }
+            assert s.due(5, 9)? == [s.key_of("a")]
+            let .Some(p) = s.find(s.key_of("a"))? else { assert false; return }
             let words: Vec<str> = []
             for at in s.since(p.mail, 0)? { if s.body_of(at)? is .Some(b) { words.push(std.text.from_utf8_lossy(b.1)) } }
             assert words == ["first", "second"]
@@ -149,7 +149,7 @@ test "letters wait outside a life, and wake whoever they are for" {
 }
 
 test "everyone is woken once, in the order of their times, however many there are" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
         let n: u64 = 3_000
         using(F) { mut s =>
             s.agenda.most = 100
@@ -181,18 +181,18 @@ test "everyone is woken once, in the order of their times, however many there ar
 }
 
 test "someone who is removed leaves nothing behind, even after a crash halfway" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
         using(F) { mut s =>
             for n in ["a", "b"] { let _ = s.born(n, 0)?; add(mut s, n, "the secret of $n", 0)? }
-            let _ = s.leave(key_of("a"), 1, "secret mail")?
-            let .Some(p) = s.find(key_of("a"))? else { return }
+            let _ = s.leave(s.key_of("a"), 1, "secret mail")?
+            let .Some(p) = s.find(s.key_of("a"))? else { return }
             s.save()?
-            s.keep_state(key_of("a"), p.head, "secret state one")?
-            s.keep_state(key_of("a"), p.head, "secret state two")?
+            s.keep_state(s.key_of("a"), p.head, "secret state one")?
+            s.keep_state(s.key_of("a"), p.head, "secret state two")?
             s.tidy()?
             // As if it stopped right after saying so.
-            let .Some(p) = s.find(key_of("a"))? else { return }
-            let _ = s.add(Head { kind: .Gone, key: key_of("a"), prev: p.head, jump: p.mail, due: 0, took: p.state, first: 0, nth: 0 }, b"")?
+            let .Some(p) = s.find(s.key_of("a"))? else { return }
+            let _ = s.add(Head { kind: .Gone, key: s.key_of("a"), prev: p.head, jump: p.mail, due: 0, took: p.state, first: 0, nth: 0 }, b"")?
             s.save()?
         }?
         using(F) { mut s =>
@@ -213,7 +213,7 @@ test "someone who is removed leaves nothing behind, even after a crash halfway" 
 }
 
 test "nothing is erased before it is on disk that they are gone" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
         let s = Store.open(F)?
         defer s.close()
         for n in ["a", "b"] { let _ = s.born(n, 0)? }
@@ -222,7 +222,7 @@ test "nothing is erased before it is on disk that they are gone" {
         // Somebody else is writing, so nothing else can get to the disk now.
         add(mut s, "b", "on its way", 0)?
         let f = s.depart()
-        let went: Result<(), std.sys.IoError> = try s.remove(key_of("a"))
+        let went: Result<(), std.sys.IoError> = try s.remove(s.key_of("a"))
         let bytes: Option<Vec<u8>> = try std.sys.Fs.read("$F/1.log")
         match move f {
             .Some(f) => { let done: Result<(), std.sys.IoError> = try f.land(); s.landed(move f, done is .Ok(_)) }
@@ -233,14 +233,14 @@ test "nothing is erased before it is on disk that they are gone" {
 }
 
 test "the table waits until those who are gone are erased" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
         using(F) { mut s =>
             for n in ["a", "b"] { let _ = s.born(n, 0)? }
             add(mut s, "a", "the secret", 0)?
             for i in 0..2_000u64 { let _ = s.born("x$i", 0)? }
             assert s.is_untidy()
             // As another thread would find it, while the one who removes "a" waits for the disk.
-            let gone = s.say_gone(key_of("a"))?
+            let gone = s.say_gone(s.key_of("a"))?
             s.save()?
             assert gone is .Some(_) && !s.is_untidy()
         }?
@@ -251,12 +251,12 @@ test "the table waits until those who are gone are erased" {
 }
 
 test "states move out of files that are mostly old ones" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
         let big = std.bytes.Bytes.zeroed(1_000_000)
         using(F) { mut s =>
             for i in 0..4u64 { let _ = s.born("a$i", 0)? }
             for round in 0..300u64 {
-                let key = key_of("a${if round < 4 { round } else { round % 3 }}")
+                let key = s.key_of("a${if round < 4 { round } else { round % 3 }}")
                 let .Some(p) = s.find(key)? else { continue }
                 big.put_u64_le(0, round)
                 s.keep_state(key, p.head, big)?
@@ -269,8 +269,8 @@ test "states move out of files that are mostly old ones" {
         }?
         using(F) { mut s =>
             for i in 0..4u64 {
-                let .Some(p) = s.find(key_of("a$i"))? else { assert false; return }
-                let .Some(kept) = s.state_at(key_of("a$i"), p.state)? else { assert false; return }
+                let .Some(p) = s.find(s.key_of("a$i"))? else { assert false; return }
+                let .Some(kept) = s.state_at(s.key_of("a$i"), p.state)? else { assert false; return }
                 assert std.bytes.load_u64_le(kept.1, 0) == if i == 3 { 3 } else { 297 + i }
             }
         }?
@@ -300,7 +300,7 @@ fn some_of_it(mut t: Tidying, at: u64) needs { std.sys.Fs } fails { std.sys.IoEr
 }
 
 test "a table that was half written does no harm" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
         for stop in 0..12u64 {
             let folder = "$F$stop"
             using(folder) { mut s =>
@@ -308,7 +308,7 @@ test "a table that was half written does no harm" {
                 s.save()?
                 s.tidy()?
                 for i in 10..32u64 { if i >= 20 { let _ = s.born("a$i", 0)? }; add(mut s, "a$i", "more", 0)? }
-                s.remove(key_of("a3"))?
+                s.remove(s.key_of("a3"))?
                 s.save()?
                 tidying_that_stops(mut s, stop * 2)?
             }?
@@ -330,20 +330,20 @@ test "a larger table is made in one pass, with little in memory" {
         let new = std.sys.Fs.open("$F/new", .ReadWriteCreateNoFollow)?
         defer std.sys.Fs.close_quiet(move new)
         let part = Part.new(2_048)
-        for i in 0..80_000u64 { let key = key_of("a$i"); let (at, _) = part.find(old, 100_000, key)?; part.set(at, key, Place { head: i + 1 }) }
+        for i in 0..80_000u64 { let key = std.hash.xxh64("a$i", 0); let (at, _) = part.find(old, 100_000, key)?; part.set(at, key, Place { head: i + 1 }) }
         part.write(old)?
         let (moved, late) = move_all(old, 100_000, new, 180_000)?
         assert moved == 80_000 && late < 100
-        for i in 0..80_000u64 { assert find_slot(new, 180_000, key_of("a$i"))?.1 == .Some(Place { head: i + 1 }) }
+        for i in 0..80_000u64 { assert find_slot(new, 180_000, std.hash.xxh64("a$i", 0))?.1 == .Some(Place { head: i + 1 }) }
     }
 }
 
 test "what is on its way to the disk can be read like everything else" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
         let s = Store.open(F)?
         defer s.close()
         let _ = s.born("a", 0)?
-        let key = key_of("a")
+        let key = s.key_of("a")
         assert s.leave(key, 1, b"first")?
         let f = s.depart()
         // The second came while the first was still being written. Skipping the first now would be for good.
@@ -361,12 +361,12 @@ test "what is on its way to the disk can be read like everything else" {
 }
 
 test "a new history file doesn't begin while the last frame of the old one is on its way" {
-    provide { std.sys.MemFs } {
-        let key = key_of("a")
+    provide { std.sys.MemFs, std.sys.Random.Live } {
         let wanted = ["letter $i" for i in 0..12u64]
         {
             let s = Store.open(F)?
             defer s.close()
+        let key = s.key_of("a")
             s.long = 150
             let _ = s.born("a", 0)?
             for i in 0..12u64 {
@@ -386,6 +386,6 @@ test "a new history file doesn't begin while the last frame of the old one is on
         }
         let s = Store.open(F)?
         defer s.close()
-        assert [std.text.from_utf8_lossy(l.1.view_of()) for l in s.letters(key, 0)?] == wanted
+        assert [std.text.from_utf8_lossy(l.1.view_of()) for l in s.letters(s.key_of("a"), 0)?] == wanted
     }
 }

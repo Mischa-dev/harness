@@ -10,12 +10,15 @@ const STATE_HEAD: u64 = 32
 
 fn Store.open_states(mut s: Store) needs { std.sys.Fs } fails { std.sys.IoError } {
     let numbers = numbered(s.folder, ".state")?
-    if numbers.is_empty() && !s.broken { numbers.push(s.shape.state_file) }
-    for n in numbers { s.open_state_file(n)? }
+    if numbers.is_empty() && !s.looks { numbers.push(s.shape.state_file) }
+    for n in numbers {
+        // Whoever only looks may come just when a file goes that nobody needs any more.
+        s.open_state_file(n) catch { std.sys.IoError { kind: .NotFound, .. } if s.looks => {}, _ => ? }
+    }
 }
 
 priv fn Store.open_state_file(mut s: Store, n: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fd = std.sys.Fs.open("${s.folder}/$n.state", if s.broken { .Read } else { .ReadWriteCreateNoFollow })?
+    let fd = std.sys.Fs.open("${s.folder}/$n.state", if s.looks { .Read } else { .ReadWriteCreateNoFollow })?
     errdefer std.sys.Fs.close_quiet(move fd)
     s.state_end = std.sys.Fs.size(fd)?
     // A place of 0 stands for none.
@@ -327,7 +330,7 @@ priv fn Store.soonest(mut s: Store) -> Option<Wish> needs { std.sys.Fs } fails {
     loop {
         while s.agenda.soon.peek_cloned() is .Some(r) {
             // A time that was changed since is passed over.
-            if s.find(r.value.key)? is .Some(p) { if p.due == r.value.due { return .Some(r.value) } }
+            if !s.parked.contains(r.value.key) { if s.find(r.value.key)? is .Some(p) { if p.due == r.value.due { return .Some(r.value) } } }
             let _ = s.agenda.soon.pop()
         }
         if s.agenda.horizon == NEVER { return .None }
@@ -339,11 +342,11 @@ priv fn Store.soonest(mut s: Store) -> Option<Wish> needs { std.sys.Fs } fails {
 priv fn Store.look_through(mut s: Store) needs { std.sys.Fs } fails { std.sys.IoError } {
     let agenda = std.mem.replace(mut s.agenda, Agenda.new(0))
     agenda.restart()
-    s.fresh.for_each { key, p => if p.place() is .Some(p) { agenda.wish(key, p.due) } }
-    for (key, p) in s.older.with({ m => m.entries() }) { if p.place() is .Some(p) && !s.fresh.contains(key) { agenda.wish(key, p.due) } }
+    s.fresh.for_each { key, p => if p.place() is .Some(p) && !s.parked.contains(key) { agenda.wish(key, p.due) } }
+    for (key, p) in s.older.with({ m => m.entries() }) { if p.place() is .Some(p) && !s.fresh.contains(key) && !s.parked.contains(key) { agenda.wish(key, p.due) } }
     let failed: Result<(), std.sys.IoError> = if s.shape.used == 0 { .Ok(()) } else {
         try each_slot(s.table, s.shape.slots) { key, p =>
-            if p.due != 0 && !s.fresh.contains(key) && !s.older.with({ m => m.contains(key) }) { agenda.wish(key, p.due) }
+            if p.due != 0 && !s.fresh.contains(key) && !s.parked.contains(key) && !s.older.with({ m => m.contains(key) }) { agenda.wish(key, p.due) }
         }
     }
     s.agenda = move agenda

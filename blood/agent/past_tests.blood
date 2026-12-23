@@ -12,7 +12,7 @@ fn found(texts: Vec<(str, str)>, words: str, room: u64) -> Vec<str> needs { harn
 }
 
 test "a rare word counts for more than a common one, and endings don't matter" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
         let store = harness.store.take_out("/s")?
         defer harness.store.put_away(move store)
         provide { harness.store.Shelf.Open(store) } {
@@ -25,7 +25,7 @@ test "a rare word counts for more than a common one, and endings don't matter" {
 }
 
 test "many reports of one kind leave room for the rest" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
         let store = harness.store.take_out("/s")?
         defer harness.store.put_away(move store)
         provide { harness.store.Shelf.Open(store) } {
@@ -38,7 +38,7 @@ test "many reports of one kind leave room for the rest" {
 }
 
 test "what is found keeps the order in which it was said, so a correction comes last" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
         let store = harness.store.take_out("/s")?
         defer harness.store.put_away(move store)
         provide { harness.store.Shelf.Open(store) } {

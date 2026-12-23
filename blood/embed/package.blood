@@ -9,11 +9,11 @@ Package {
         Dep { name: "log", caps: [.Fs] },
         Dep { name: "home", caps: [.Fs] },
         Dep { name: "walls", caps: [.Fs] },
-        Dep { name: "store", caps: [.Fs] },
-        Dep { name: "agent", caps: [.Clock, .Fs] },
+        Dep { name: "store", caps: [.Fs, .Random] },
+        Dep { name: "agent", caps: [.Clock, .Fs, .Random] },
         Dep { name: "net", caps: [.Clock, .Net] },
-        Dep { name: "mind", caps: [.Clock, .Fs, .Net] },
+        Dep { name: "mind", caps: [.Clock, .Fs, .Net, .Random] },
     ]
-    caps: [.Clock, .Env, .Fs, .Net]
+    caps: [.Clock, .Env, .Fs, .Net, .Random]
     ffi: Ffi { symbols: ["@indirect", "harness_live"] }
 }

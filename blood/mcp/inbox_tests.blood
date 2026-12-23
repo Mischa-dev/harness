@@ -290,7 +290,7 @@ layer harness.own.Outlet.Channel: harness.own.Outlet needs { Workspace } {
 }
 
 /// One life of the runtime, until the agent rests.
-fn live() needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Clock, std.sys.Fs }
+fn live() needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Clock, std.sys.Fs, std.sys.Random }
     fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
     let store = harness.store.take_out("/s")?
     defer harness.store.put_away(move store)
@@ -308,7 +308,7 @@ fn once() needs { harness.agent.Mind, harness.agent.Door, harness.policy.Toolbox
 
 test "a crash before or after any call answers each request once, and never twice" {
     let moments: Vec<(Vec<u8>, Room)> = []
-    provide { Quiet } { provide { Fake.Memory(room([.{ id: "r-1" }, .{ id: "r-0" }])) } { provide { Workspace.Live } {
+    provide { Quiet, std.sys.Random.Live } { provide { Fake.Memory(room([.{ id: "r-1" }, .{ id: "r-0" }])) } { provide { Workspace.Live } {
         provide { harness.agent.Mind.Hi, harness.agent.Door.Channel, harness.own.Outlet.Channel } {
             live()?
             let more = Fake.room()
@@ -321,7 +321,7 @@ test "a crash before or after any call answers each request once, and never twic
     } } }
     assert moments.len() > 12
     for (log, then) in moments {
-        provide { Quiet } { provide { Fake.Memory(then.clone()) } {
+        provide { Quiet, std.sys.Random.Live } { provide { Fake.Memory(then.clone()) } {
             std.sys.Fs.make_dir_all("/s")?
             // Without the table, which is only there to be quick.
             std.sys.Fs.write("/s/1.log", log)?

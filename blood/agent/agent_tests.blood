@@ -5,13 +5,13 @@ fn heard(n: u64) -> harness.core.Event {
 }
 
 fn add(name: str, from: u64, to: u64) -> harness.core.State
-    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, Unreadable, harness.store.Corrupt, harness.store.Busy } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.sys.IoError, Unreadable, harness.store.Corrupt, harness.store.Busy } {
     live(name, [heard(n) for n in from..to])?
 }
 
 /// Opens, adds, saves and closes, like one short run of the runtime.
 fn live(name: str, events: Vec<harness.core.Event>) -> harness.core.State
-    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, Unreadable, harness.store.Corrupt, harness.store.Busy } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.sys.IoError, Unreadable, harness.store.Corrupt, harness.store.Busy } {
     let store = harness.store.take_out("/s")?
     defer harness.store.put_away(move store)
     provide { harness.store.Shelf.Open(store) } {
@@ -26,14 +26,14 @@ fn live(name: str, events: Vec<harness.core.Event>) -> harness.core.State
 
 /// Something happens, and the program ends before that is saved.
 fn note_only(name: str, event: harness.core.Event)
-    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, Unreadable, harness.store.Corrupt, harness.store.Busy } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.sys.IoError, Unreadable, harness.store.Corrupt, harness.store.Busy } {
     let store = harness.store.take_out("/s")?
     defer harness.store.put_away(move store)
     provide { harness.store.Shelf.Open(store) } { let a = Agent.open(name)?; a.note(event.clone()) }
 }
 
 test "an agent comes back exactly as it was" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
         let before = add("a", 0, 20)?
         assert before.inbox.len() == 20
         let _ = add("b", 3, 4)?
@@ -42,7 +42,7 @@ test "an agent comes back exactly as it was" {
 }
 
 test "what was noted but not saved is gone after a crash, and the rest is there" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
         let _ = add("a", 0, 3)?
         note_only("a", heard(9))?
         assert add("a", 0, 0)?.inbox.len() == 3
@@ -50,7 +50,7 @@ test "what was noted but not saved is gone after a crash, and the rest is there"
 }
 
 test "however its life is read, it is the same life" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
         // Some of these are long enough to have the state kept, and then there is more after it.
         for n in 0..12u64 {
             let _ = live("a", [.Noted { key: "n$n", text: "x".repeat(if n % 3 == 0 { SHORT * 2 } else { 10 }) }, heard(n)])?
@@ -69,7 +69,7 @@ test "however its life is read, it is the same life" {
 }
 
 test "a letter is taken once, whenever the crash comes" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
         let store = harness.store.take_out("/s")?
         defer harness.store.put_away(move store)
         provide { harness.store.Shelf.Open(store) } {
@@ -91,7 +91,7 @@ test "a letter is taken once, whenever the crash comes" {
 }
 
 test "an agent from before there was a store moves in with all of its life" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
         std.sys.Fs.make_dir_all("/old/mail")?
         let state = harness.core.State {}
         for n in 1..4u64 {

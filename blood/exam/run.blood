@@ -26,7 +26,7 @@ const STORE: str = "/home/store"
 /// The agent gets a clock and a disk of its own, never the real ones. `Fs` is only here because the
 /// compiler wants it before it lets the tools have the one in memory.
 fn play(s: Scenario, world: Shared<Mutex<World>>, settings: str, about: str) -> Result
-    needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Fs } fails { Broken } {
+    needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Fs, std.sys.Random } fails { Broken } {
     provide { std.sys.MemFs, std.sys.Clock.Exam(world), harness.agent.Mind.Exam(world) } {
         try {
             std.sys.Fs.make_dir_all(HOME)?
@@ -54,7 +54,7 @@ fn play(s: Scenario, world: Shared<Mutex<World>>, settings: str, about: str) -> 
 
 /// The agent is opened for every wake and closed after it, so each one is a restart too.
 priv fn live_until_end(s: Scenario, world: Shared<Mutex<World>>, me: harness.home.Agent)
-    needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Clock, std.sys.Fs }
+    needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Clock, std.sys.Fs, std.sys.Random }
     fails { Broken, std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
     // More rounds than this without time passing would never end.
     let stuck: u64 = 0
@@ -75,7 +75,7 @@ priv fn live_until_end(s: Scenario, world: Shared<Mutex<World>>, me: harness.hom
 }
 
 priv fn one_wake(world: Shared<Mutex<World>>, me: harness.home.Agent) -> Option<i64>
-    needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Clock, std.sys.Fs }
+    needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Clock, std.sys.Fs, std.sys.Random }
     fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
     let store = harness.store.take_out(STORE)?
     defer harness.store.put_away(move store)

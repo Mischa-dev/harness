@@ -31,7 +31,7 @@ const LOCK_TRIES: u64 = 100
 
 /// Opens the store of a host. `Busy` if another one is running.
 pub fn open_store(root: str) -> Shared<Mutex<harness.store.Store>>
-    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, harness.store.Corrupt, harness.store.Busy } {
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Random } fails { std.sys.IoError, harness.store.Corrupt, harness.store.Busy } {
     loop (tries: u64 = 1) {
         return harness.store.take_out(store_of(root)) catch {
             harness.store.Busy {} if tries < LOCK_TRIES => { std.sys.Clock.sleep(std.time.millis(10)); continue(tries + 1) }

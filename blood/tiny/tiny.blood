@@ -46,7 +46,7 @@ pub bundle Machine = {
     std.os.Libc, harness.net.Traffic.Alone,
 }
 
-pub fn main() -> u8 {
+pub fn main() -> u8 needs { std.sys.Random } {
     provide { Machine } { provide { harness.policy.Toolbox.None } { harness.tiny.start() } }
 }
 
@@ -59,7 +59,7 @@ layer harness.policy.Toolbox.None: harness.policy.Toolbox {
 
 /// Lives the agent that the command line names, with the tools of the toolbox around it as well as
 /// its own. A program for another kind of agent is a toolbox and a `main` that calls this.
-pub fn start() -> u8 needs { Machine, harness.policy.Toolbox } {
+pub fn start() -> u8 needs { Machine, harness.policy.Toolbox, std.sys.Random } {
     let args = std.os.args()
     if args.len() != 2 { std.sys.Stdio.eprintln("usage: PROGRAM FOLDER NAME"); return 2 }
     try { live(args[0], args[1])?; 0 } catch {
@@ -73,7 +73,7 @@ pub fn start() -> u8 needs { Machine, harness.policy.Toolbox } {
     }
 }
 
-fn live(root: str, name: str) needs { Machine, harness.policy.Toolbox }
+fn live(root: str, name: str) needs { Machine, harness.policy.Toolbox, std.sys.Random }
     fails { harness.settings.Problem, harness.log.Busy, harness.log.Corrupt, harness.store.Busy, harness.store.Corrupt, harness.agent.Unreadable, std.sys.IoError } {
     let home = harness.home.Home.read(root)?
     let me = home.agent(name, now())?

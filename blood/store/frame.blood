@@ -12,7 +12,7 @@ namespace harness.store
 pub const FRAME: u64 = 12
 pub const HEAD: u64 = 50
 /// Larger than anything the runtime writes. A length above it is damage.
-pub const MAX_FRAME: u64 = 134_217_728
+pub const MAX_FRAME: u64 = 1_073_741_824
 
 /// Damage that a crash can't cause. Opening refuses, because going on would drop what comes after.
 @derive(Eq, Show, Copy)
@@ -28,6 +28,8 @@ pub enum Kind {
     Mail
     /// The agent is no more. Everything it had is erased after this is written.
     Gone
+    /// The first record of a store: the secret with which it makes keys out of names.
+    Seed
 }
 
 /// What a record says about itself. `prev` and the rest are places in the history: 0 is none.
@@ -64,7 +66,7 @@ fn put_record(mut out: std.bytes.Bytes, h: Head, body: [u8]) -> u64 {
     push_u48(mut out, h.took)
     out.push_u32_le(h.first)
     out.push_u32_le(h.nth)
-    out.push_byte(match h.kind { .Born => 1, .Own => 2, .Mail => 3, .Gone => 4 })
+    out.push_byte(match h.kind { .Born => 1, .Own => 2, .Mail => 3, .Gone => 4, .Seed => 5 })
     out.push_byte(0)
     out.push_bytes(body)
     at
@@ -73,7 +75,7 @@ fn put_record(mut out: std.bytes.Bytes, h: Head, body: [u8]) -> u64 {
 /// The header at `at`, or `.None` if that isn't one.
 fn head_at(bytes: [u8], at: u64) -> Option<Head> {
     if at > bytes.len() || bytes.len() - at < HEAD { return .None }
-    let kind: Kind = match bytes[at + 48] { 1 => .Born, 2 => .Own, 3 => .Mail, 4 => .Gone, _ => { return .None } }
+    let kind: Kind = match bytes[at + 48] { 1 => .Born, 2 => .Own, 3 => .Mail, 4 => .Gone, 5 => .Seed, _ => { return .None } }
     .Some(Head {
         kind, len: std.bytes.load_u32_le(bytes, at), key: std.bytes.load_u64_le(bytes, at + 8),
         prev: u48(bytes, at + 16), jump: u48(bytes, at + 22), due: u48(bytes, at + 28), took: u48(bytes, at + 34),

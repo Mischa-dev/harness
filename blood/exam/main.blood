@@ -47,7 +47,7 @@ struct Options {
 
 bundle Machine = { harness.net.Host, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio }
 
-pub fn main() -> u8 {
+pub fn main() -> u8 needs { std.sys.Random } {
     provide { Machine } {
         let .Some(o) = options(std.os.args()) else { std.sys.Stdio.eprintln(USAGE.trim()); return 2 }
         try {
@@ -90,7 +90,7 @@ fn options(args: Vec<str>) -> Option<Options> {
 }
 
 /// Takes the exam, and answers whether every mark was met.
-fn take(o: Options) -> bool needs { Machine } fails { Broken, harness.settings.Problem, std.sys.IoError } {
+fn take(o: Options) -> bool needs { Machine, std.sys.Random } fails { Broken, harness.settings.Problem, std.sys.IoError } {
     let files: Vec<str> = []
     for p in o.paths {
         if p.ends_with(".scenario") { files.push(p.clone()); continue }
@@ -117,7 +117,7 @@ fn take(o: Options) -> bool needs { Machine } fails { Broken, harness.settings.P
 
 /// One scenario, with a persona or with a real model behind the broker.
 fn sit(s: Scenario, o: Options, settings: str, about: str) -> Result
-    needs { harness.net.Host, std.sys.Fs } fails { Broken, harness.settings.Problem, std.sys.IoError } {
+    needs { harness.net.Host, std.sys.Fs, std.sys.Random } fails { Broken, harness.settings.Problem, std.sys.IoError } {
     let model = first_model(settings)?
     let world = Shared.new_mutex<World>(World.of(s))
     defer world.release_mutex()

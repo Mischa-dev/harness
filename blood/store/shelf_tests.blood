@@ -17,7 +17,7 @@ fn live_a_while(store: Shared<Mutex<Store>>, name: str, rounds: u64) -> u64 need
 }
 
 test "many threads share one store, and every life stays whole" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, std.sys.Random.Live } {
         let dir = std.test.TempDir.with_prefix("shelf")?
         defer std.test.TempDir.close(move dir)?
         let folder = dir.join("s")?
@@ -61,7 +61,7 @@ priv fn write_six() -> u64 needs { Shelf } {
 test "after a write that failed nothing counts as kept, with one thread or many" {
     for alone in [false, true] {
         for n in 1..60u64 {
-            provide { std.sim.SimDisk } { provide { std.sys.SimFs } {
+            provide { std.sim.SimDisk, std.sys.Random.Live } { provide { std.sys.SimFs } {
                 let store = take_out("/s")?
                 std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: n, space: 0 })
                 let sure = if alone { provide { Shelf.Alone(store) } { write_six() } } else { provide { Shelf.Open(store) } { write_six() } }

@@ -6,9 +6,9 @@ Package {
         Dep { name: "core" },
         Dep { name: "log", caps: [.Fs] },
         Dep { name: "small" },
-        Dep { name: "store", caps: [.Fs] },
+        Dep { name: "store", caps: [.Fs, .Random] },
         Dep { name: "walls", caps: [.Fs] },
     ]
-    caps: [.Clock, .Fs]
-    test_caps: [.Clock, .Env, .Fs, .Stdio]
+    caps: [.Clock, .Fs, .Random]
+    test_caps: [.Clock, .Env, .Fs, .Random, .Stdio]
 }

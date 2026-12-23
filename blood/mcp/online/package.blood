@@ -2,7 +2,7 @@
 Package {
     name: "online"
     version: "0.1.0"
-    deps: [Dep { name: "mcp", caps: [.Clock, .Env, .Fs, .Process] }, Dep { name: "wire" }, Dep { name: "net", caps: [.Clock, .Net] }]
-    caps: [.Clock, .Env, .Fs, .Net, .Process]
-    test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Stdio, .Scheduler]
+    deps: [Dep { name: "mcp", caps: [.Clock, .Env, .Fs, .Process, .Random] }, Dep { name: "wire" }, Dep { name: "net", caps: [.Clock, .Net] }]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random]
+    test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
 }

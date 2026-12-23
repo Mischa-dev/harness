@@ -77,7 +77,7 @@ fn differs(name: str, mut x: u64, struck: Vec<u32>) -> str needs { harness.store
 
 test "marks find what reading everything finds" {
     for seed in 1..1 + LIVES {
-        provide { std.sys.MemFs, std.sys.Clock.Test } {
+        provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
             let store = harness.store.take_out("/s")?
             defer harness.store.put_away(move store)
             provide { harness.store.Shelf.Open(store) } {
@@ -96,7 +96,7 @@ test "marks find what reading everything finds" {
 }
 
 test "damaged, missing and foreign marks cost time and nothing else" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
         let store = harness.store.take_out("/s")?
         defer harness.store.put_away(move store)
         provide { harness.store.Shelf.Open(store) } {
@@ -125,7 +125,7 @@ test "damaged, missing and foreign marks cost time and nothing else" {
 }
 
 test "whoever is gone leaves no marks, and the next one of that name finds nothing of theirs" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
         let store = harness.store.take_out("/s")?
         defer harness.store.put_away(move store)
         provide { harness.store.Shelf.Open(store) } {

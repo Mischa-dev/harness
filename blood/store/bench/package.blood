@@ -3,6 +3,6 @@ Package {
     name: "store_bench"
     version: "0.1.0"
     entry: "harness.store_bench.main"
-    deps: [Dep { name: "store", caps: [.Fs] }]
-    caps: [.Clock, .Env, .Fs, .Stdio]
+    deps: [Dep { name: "store", caps: [.Fs, .Random] }]
+    caps: [.Clock, .Env, .Fs, .Random, .Stdio]
 }

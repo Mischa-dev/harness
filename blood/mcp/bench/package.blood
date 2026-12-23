@@ -3,6 +3,6 @@ Package {
     name: "mcp-bench"
     version: "0.1.0"
     entry: "harness.mcp.bench.main"
-    deps: [Dep { name: "core" }, Dep { name: "mcp", caps: [.Clock, .Env, .Fs, .Process] }]
-    caps: [.Clock, .Env, .Fs, .Process, .Stdio]
+    deps: [Dep { name: "core" }, Dep { name: "mcp", caps: [.Clock, .Env, .Fs, .Process, .Random] }]
+    caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio]
 }
