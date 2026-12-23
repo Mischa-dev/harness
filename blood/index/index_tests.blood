@@ -33,7 +33,8 @@ fn changed(a: str, b: str) -> bool {
 fn plain_has(words: Vec<str>, asked: str, how: How, part: u64) -> bool {
     match how {
         .Word => words.contains(asked)
-        .Start => (words.any { w => w.starts_with(asked) }) || (asked.len() > 2 && (shorter_forms(asked).any { f => words.contains(f) }))
+        .Start => words.any { w => w.starts_with(asked) }
+        .Form => asked.len() > 2 && (shorter_forms(asked).any { f => words.contains(f) })
         .Inside => asked.len() > 2 && (words.any { w => w.contains(asked) })
         .Near => asked.len() >= 4 && !has_digit(asked) && (words.any { w => changed(w, asked) })
         .Part => part >= 4 && part * 2 >= asked.len() && words.contains(asked[..part])
@@ -51,7 +52,7 @@ fn plain_search(docs: Vec<Doc>, query: str, want: Want) -> Plain {
     let out = Plain { ids: [], scores: [], has: [], how: [], docs: [] }
     for i in 0..asked.len() {
         let w = asked[i]
-        let ways: Vec<(How, u64)> = [(.Start, 0), (.Inside, 0), (.Near, 0)]
+        let ways: Vec<(How, u64)> = [(.Start, 0), (.Form, 0), (.Inside, 0), (.Near, 0)]
         if w.len() <= 2 { ways = [(.Word, 0), (.Start, 0)] }
         let part = w.len() - 1
         while part > 0 { ways.push((.Part, part)); part -= 1 }
@@ -194,10 +195,28 @@ test "skipping what can't be among the best changes nothing" (seed: u64) {
 
 test "two common words together can still beat a rarer one that's in all newer messages" {
     let docs: Vec<Doc> = []
-    for n in 0..5_000u64 { docs.push(.{ id: n, time: 0, text: if n < 3_500 { "one two" } else { "three" } }) }
+    // With these numbers the two are worth 0.011 more, so a bar that is a little too high shows.
+    for n in 0..5_000u64 { docs.push(.{ id: n, time: 0, text: if n < 3_830 { "one two" } else { "three" } }) }
     let bytes = build(docs)?
     let s = Segment.open(bytes)?
-    assert [h.id for h in search([s], [], "one two three", .{ limit: 2 })?.hits] == [3_499, 3_498]
+    assert [h.id for h in search([s], [], "one two three", .{ limit: 2 })?.hits] == [3_829, 3_828]
+}
+
+test "merging refuses messages that are out of order by damage" {
+    let (older, newer): (Vec<Doc>, Vec<Doc>) = ([], [])
+    for n in 0..100u64 {
+        older.push(.{ id: n, time: 0, text: if n == 5 || n == 20 { "zz" } else { "" } })
+        newer.push(.{ id: 100 + n, time: 0, text: if n < 6 { "zz" } else { "" } })
+    }
+    let bytes = build(older)?
+    let after = build(newer)?
+    // Two messages in three bytes, first the five low bits of each: 5 and 20. This makes it 20 and 5.
+    let at = std.bytes.find(bytes, 0, bytes.len(), [4, 3, 0x85, 0x02])
+    assert at < bytes.len()
+    bytes[at + 2] = 0xB4
+    bytes[at + 3] = 0
+    let (a, b) = (Segment.open(bytes)?, Segment.open(after)?)
+    assert (try merge([a, b])) is .Err(.Damaged)
 }
 
 test "merging gives the same bytes as building at once" (seed: u64) {
@@ -371,7 +390,8 @@ test "a word that isn't there is looked for in other ways, and the answer says h
     assert ids(["москва", "nothing"], "масква")? == [1]
 }
 
-test "shorter forms of a word are found with it" {
+test "shorter forms of a word are found when the word itself isn't there" {
+    assert ids(["a booking", "the book", "all bookings"], "bookings")? == [3]
     assert ids(["a booking", "the book", "other"], "bookings")? == [2, 1]
     assert ids(["we run", "we stop", "one city", "one box", "to use"], "running stopped cities boxes using")? == [5, 4, 3, 2, 1]
     assert ids(["something new", "the news"], "news")? == [2]

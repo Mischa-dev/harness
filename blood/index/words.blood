@@ -167,8 +167,8 @@ priv fn words_of(query: str) -> Vec<str> {
     out
 }
 
-/// Shorter forms of an English word that may stand in a text for it: "bookings" is also asked for
-/// with "booking" and "book". They're looked up as they are, so a form that doesn't exist does no harm.
+/// Shorter forms of an English word that may stand in a text for it: "bookings" can also be
+/// asked for with "booking" and "book". They're looked up as they are, so a form that doesn't exist does no harm.
 priv fn shorter_forms(word: str) -> Vec<str> {
     let out: Vec<str> = []
     let w: [u8] = word

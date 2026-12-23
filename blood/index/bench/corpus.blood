@@ -2,10 +2,10 @@
 ///
 /// Words are as common as in real talk: up to rank 6,000 they follow Zipf's law, and after that they
 /// get rare twice as fast, without an end. So the most common word is in nearly every message, and
-/// there are always new ones, as many as the square root of all that was said. Messages have 5 to 60 words. One in 200 is a long result of a tool, with 500
-/// to 4,000 words and more numbers and ids. Every 50 messages are about something, which makes words
-/// come in clusters as they do in talk. The words are made of syllables, with endings, so many
-/// share a start.
+/// there are always new ones, as many as the square root of all that was said. Messages have 5 to 60
+/// words. One in 200 is a long result of a tool, with 500 to 4,000 words and more numbers and ids.
+/// Every 50 messages are about something, which makes words come in clusters as they do in talk. The
+/// words are made of syllables, with endings, so many share a start.
 namespace harness.index_bench
 
 const EVERYDAY: f64 = 6_000.0

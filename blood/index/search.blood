@@ -124,15 +124,22 @@ priv fn Past.look_for(mut p: Past, word: str, limits: Vec<u64>, mut bits: [u64])
         p.set_whole(word, mut bits)
         let n = count_within(mut bits, limits)
         if n > 0 { return .{ text: word.clone(), how: .Word, docs: n, taken: [] } }
-    } else {
-        for form in shorter_forms(word) { p.set_whole(form, mut bits) }
     }
     p.set_starting(word, mut bits)
     let n = count_within(mut bits, limits)
     if n > 0 { return .{ text: word.clone(), how: .Start, docs: n, taken: [] } }
     if short { return .{ text: word.clone(), how: .Nowhere, docs: 0, taken: [] } }
 
+    // Only now, because next to the word itself they make it say less: more messages have it, and
+    // the one that was meant is further down.
     let taken: Vec<str> = []
+    for form in shorter_forms(word) {
+        p.set_whole(form, mut bits)
+        taken.push(form.clone())
+    }
+    n = count_within(mut bits, limits)
+    if n > 0 { return .{ text: word.clone(), how: .Form, docs: n, taken } }
+    taken.clear()
     p.set_holding(word, [], mut taken, mut bits)
     n = count_within(mut bits, limits)
     if n > 0 { return .{ text: word.clone(), how: .Inside, docs: n, taken: [] } }
@@ -189,7 +196,7 @@ priv fn set(s: Segment, start: u64, at: u64, mut bits: [u64], mut damaged: bool)
     places.next_word()
 }
 
-/// What `step` would do for a dense word, but with loops that the compiler can make four times as fast.
+/// What `step` would do for a dense word, but with loops that the compiler can make about three times as fast.
 @overflow(wrap)
 priv fn or_bytes(mut to: [u64], from: [u8]) {
     for i in 0..to.len { to[i] = to[i] | std.bytes.load_u64_le(from, i * 8) }

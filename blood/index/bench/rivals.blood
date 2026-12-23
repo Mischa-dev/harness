@@ -334,7 +334,8 @@ fn rivals(docs: u64) needs { std.sys.Clock, std.sys.Stdio } fails { std.sys.IoEr
 }
 
 /// How well each search finds a message again. Each query has two words of one message that aren't
-/// among the most common, and three that are everywhere, as in a question. It says how often that
+/// among the most common, and none, one or three that are everywhere. The last is more like a
+/// question, and the first like what a model asks for when it picks its words. It says how often that
 /// message comes first, how often it's among eight, and the mean of one over its place.
 fn finds(docs: u64) needs { std.sys.Stdio } fails { std.sys.IoError, harness.index.Problem } {
     let texts: Vec<str> = []
@@ -344,28 +345,31 @@ fn finds(docs: u64) needs { std.sys.Stdio } fails { std.sys.IoError, harness.ind
     let segment = harness.index.Segment.open(bytes)?
     let common: Set<str> = Set.new()
     for rank in 1..200u64 { let _ = common.insert(word(rank)) }
-    let r = std.rand.seeded(5)
-    let score: Vec<(str, u64, u64, f64)> = [("today", 0, 0, 0.0), ("index, most", 0, 0, 0.0), ("index, rare", 0, 0, 0.0)]
-    let count: u64 = 500
-    for _ in 0..count {
-        let n = r.below(docs)
-        let own = [w.clone() for w in plain_words(texts[n].lower()) if w.len() > 2 && !common.contains(w)]
-        while own.len() < 2 || own.len() > 60 {
-            n = r.below(docs)
-            own = [w.clone() for w in plain_words(texts[n].lower()) if w.len() > 2 && !common.contains(w)]
-        }
-        let q = "${word(1 + r.below(30))} ${own[r.below(own.len())]} ${word(1 + r.below(30))} ${own[r.below(own.len())]} ${word(1 + r.below(30))}"
-        for i in 0..3u64 {
-            let ids = if i == 0 { today(texts, q, 8) } else {
-                [h.id for h in harness.index.search([segment], [], q, .{ rank: if i == 1 { .Most } else { .Rare } })?.hits]
+    for fill in [0u64, 1, 3] {
+        let r = std.rand.seeded(5)
+        let score: Vec<(str, u64, u64, f64)> = [("today", 0, 0, 0.0), ("index, most", 0, 0, 0.0), ("index, rare", 0, 0, 0.0)]
+        let count: u64 = 500
+        for _ in 0..count {
+            let n: u64 = 0
+            let own: Vec<str> = []
+            while own.len() < 2 || own.len() > 60 {
+                n = r.below(docs)
+                own = [w.clone() for w in plain_words(texts[n].lower()) if w.len() > 2 && !common.contains(w)]
             }
-            for place in 0..ids.len() {
-                if ids[place] != n { continue }
-                if place == 0 { score[i].1 += 1 }
-                score[i].2 += 1
-                score[i].3 += 1.0 / (place + 1).to_f64()
+            let q = "${own[r.below(own.len())]} ${own[r.below(own.len())]}"
+            for _ in 0..fill { q.push(" ${word(1 + r.below(30))}") }
+            for i in 0..3u64 {
+                let ids = if i == 0 { today(texts, q, 8) } else {
+                    [h.id for h in harness.index.search([segment], [], q, .{ rank: if i == 1 { .Most } else { .Rare } })?.hits]
+                }
+                for place in 0..ids.len() {
+                    if ids[place] != n { continue }
+                    if place == 0 { score[i].1 += 1 }
+                    score[i].2 += 1
+                    score[i].3 += 1.0 / (place + 1).to_f64()
+                }
             }
         }
+        for s in score { say("{\"docs\":$docs,\"what\":\"finds\",\"common_words\":$fill,\"how\":\"${s.0}\",\"queries\":$count,\"first\":${s.1},\"among_eight\":${s.2},\"mean_reciprocal_rank\":${s.3 / count.to_f64()}}")? }
     }
-    for s in score { say("{\"docs\":$docs,\"what\":\"finds\",\"how\":\"${s.0}\",\"queries\":$count,\"first\":${s.1},\"among_eight\":${s.2},\"mean_reciprocal_rank\":${s.3 / count.to_f64()}}")? }
 }
