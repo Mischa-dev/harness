@@ -54,6 +54,8 @@ pub struct Caller {
     pub state: harness.core.State
     pub now: i64
     pub rules: harness.core.Rules
+    /// The runtime makes this call itself, to send a reply or a reminder.
+    pub by_runtime: bool = false
 }
 
 /// The tools an agent has.

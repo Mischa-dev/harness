@@ -1,0 +1,109 @@
+/// The tools that touch files and programs: look, find, write, edit and run.
+///
+/// The gate clears a call before it gets here. Everything is judged a second time, by the same
+/// walls, at the moment it is opened, because a link can change in between.
+namespace harness.hands
+
+/// What the program decides about an agent's hands.
+pub struct Hands {
+    /// Its root is where the work area really is, after links.
+    priv walls: harness.policy.Policy
+    /// The bubblewrap program. Without it nothing is run.
+    pub bwrap: str
+    /// Folders `find` passes over, unless it starts there.
+    pub skip: Vec<str> = [".git", "target", "node_modules"]
+    /// What programs see of the machine, read-only. Nothing secret may be in here.
+    pub system: Vec<str> = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc", "/nix/store", "/run/current-system"]
+    pub path: str = "/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin"
+}
+
+/// `walls` are the gate's, or stricter. What is protected only here is for other tools to change,
+/// such as the agent's memory. The work area is found once, so a link on the way to it that is
+/// changed later doesn't move it.
+pub fn Hands.new(walls: harness.policy.Policy, bwrap: str) -> Hands needs { std.sys.Fs } fails { std.sys.IoError } {
+    let root = std.sys.Fs.resolve(walls.root)?
+    Hands { walls: harness.policy.Policy { root, ..walls.clone() }, bwrap: bwrap.clone() }
+}
+
+/// Whether programs in the sandbox can read `path`. Whatever the runtime keeps from its agent must
+/// be somewhere else.
+pub fn Hands.shows(h: Hands, path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let real = std.sys.Fs.resolve(path)?
+    for s in h.system {
+        if within(real, std.sys.Fs.resolve(s)?) { return true }
+    }
+    within(real, h.walls.root)
+}
+
+pub fn specs() -> Vec<harness.core.ToolSpec> {
+    [
+        spec("look", "Read a file, with line numbers, or list a folder.",
+            r#"{"path":{"type":"string"},"from":{"type":"integer","description":"first line"},"lines":{"type":"integer"}}"#, r#""path""#),
+        spec("find", "Find text in files and in their names. Ignores case unless the text has capitals.",
+            r#"{"text":{"type":"string"},"path":{"type":"string","description":"where, if not everywhere"}}"#, r#""text""#),
+        spec("write", "Make a file, or replace all of it.",
+            r#"{"path":{"type":"string"},"text":{"type":"string"}}"#, r#""path","text""#),
+        spec("edit", "Replace one piece of a file. `old` is its exact text, without line numbers, and enough of it to occur only once.",
+            r#"{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"}}"#, r#""path","old","new""#),
+        spec("run", "Run a program in your work area. There is no shell, so pipes, globs and variables don't work, and no network.",
+            r#"{"program":{"type":"string"},"args":{"type":"array","items":{"type":"string"}},"dir":{"type":"string"},"seconds":{"type":"integer","description":"limit, 120 unless given, at most 600"}}"#, r#""program""#),
+    ]
+}
+
+/// What a call would do, or `.None` if it isn't one of these tools.
+pub fn effects(name: str, arguments: std.json.Value) -> Option<Vec<harness.policy.Effect>> {
+    match name {
+        "look" | "find" => .Some([.ReadPath(path_in(arguments, "path"))])
+        "write" => .Some([.WritePath(path_in(arguments, "path"))])
+        "edit" => .Some([.ReadPath(path_in(arguments, "path")), .WritePath(path_in(arguments, "path"))])
+        "run" => .Some([
+            .RunCommand { program: harness.own.text(arguments, "program"), args: texts(arguments, "args") },
+            .ReadPath(path_in(arguments, "dir")),
+            // It may change anything the sandbox leaves writable.
+            .WritePath("."),
+        ])
+        _ => .None
+    }
+}
+
+pub fn Hands.run(h: Hands, call: harness.policy.Cleared) -> Option<harness.policy.Output>
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } fails { harness.policy.ToolFailed } {
+    let args = call.arguments()
+    let path = path_in(args, if call.name() == "run" { "dir" } else { "path" })
+    let text = try {
+        match call.name() {
+            "look" => h.look(path, harness.own.number(args, "from"), harness.own.number(args, "lines"))?
+            "find" => h.find(path, harness.own.text(args, "text"))?
+            "write" => h.write(path, harness.own.text(args, "text"))?
+            "edit" => h.edit(path, harness.own.text(args, "old"), harness.own.text(args, "new"))?
+            "run" => h.command(harness.own.text(args, "program"), texts(args, "args"), path, harness.own.number(args, "seconds"))?
+            _ => { return .None }
+        }
+    } catch {
+        std.os.Errno { code } => fail problem("$path: ${std.os.Errno { code }.message()}")
+        _ => ?
+    }
+    .Some(.{ text })
+}
+
+/// Nothing means the whole work area.
+priv fn path_in(args: std.json.Value, key: str) -> str {
+    let path = harness.own.text(args, key)
+    if path == "" { "." } else { path }
+}
+
+priv fn texts(args: std.json.Value, key: str) -> Vec<str> {
+    let .Some(list) = args.get_view(key) else { return [] }
+    [if list.at_view(i) is .Some(v) { v.as_str() ?? "" } else { "" } for i in 0..list.len()]
+}
+
+/// A number the model gave, kept between 1 and `most`.
+priv fn within_reach(given: Option<i64>, usual: i64, most: i64) -> u64 {
+    std.num.clamp<i64>(given ?? usual, 1, most).to_u64()
+}
+
+priv fn problem(why: str) -> harness.policy.ToolFailed { .{ why: why.clone() } }
+
+priv fn spec(name: str, description: str, properties: str, required: str) -> harness.core.ToolSpec {
+    .{ name: name.clone(), description: description.clone(), parameters: "{\"type\":\"object\",\"properties\":$properties,\"required\":[$required]}" }
+}

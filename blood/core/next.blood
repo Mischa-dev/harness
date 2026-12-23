@@ -33,12 +33,24 @@ pub struct Rules {
     pub look_every: i64 = 0
     /// The owner's minutes east of UTC.
     pub offset: i32 = 0
+    /// Between these times of the owner's day, in minutes, nothing goes to them that they didn't
+    /// ask for. The same time twice is never.
+    pub quiet_from: i64 = 0
+    pub quiet_to: i64 = 0
+    /// Messages a day to the owner that they didn't ask for.
+    pub unasked_per_day: u64 = 5
 }
 
 pub const UNKNOWN: str = "The runtime stopped while this was running. It may or may not have happened. Check before trying again."
 
 pub fn next(s: State, rules: Rules, now: i64) -> Step {
-    if s.paused is .Some(_) || s.asking { return .Rest { until: .None } }
+    if s.asking { return .Rest { until: .None } }
+    if s.paused is .Some(why) {
+        // A new day brings a new budget. Every other pause needs the owner.
+        if why != NO_MONEY { return .Rest { until: .None } }
+        if day_of(now, rules) != s.budget.day { return .Record(.Resumed) }
+        return .Rest { until: .Some((s.budget.day + 1) * DAY - rules.offset.to_i64() * 60_000) }
+    }
 
     let unread = unread_words(s)
     if unread is .Some(step) {
@@ -109,9 +121,29 @@ priv fn unread_words(s: State) -> Option<Step> {
 const NO_MONEY: str = "today's budget is used up"
 
 priv fn broke(s: State, rules: Rules, now: i64) -> bool {
-    let today = (now + rules.offset.to_i64() * 60_000) / DAY
-    let spent = if s.budget.day == today { s.budget.spent } else { 0 }
+    let spent = if s.budget.day == day_of(now, rules) { s.budget.spent } else { 0 }
     spent.saturating_add(rules.reserve) > rules.daily_limit
+}
+
+priv fn day_of(now: i64, rules: Rules) -> i64 { (now + rules.offset.to_i64() * 60_000) / DAY }
+
+/// More messages a day than `unasked_per_day` when they are urgent.
+const URGENT_EXTRA: u64 = 3
+
+/// When words for the owner may go out: `.None` is now. What they asked for always may. Anything
+/// else waits for the end of quiet hours, and past the day's allowance for the next morning.
+pub fn State.owner_free_at(s: State, rules: Rules, now: i64, urgent: bool) -> Option<i64> {
+    if s.turn is .Some(t) && t.reply_to == OWNER { return .None }
+    let day = day_of(now, rules)
+    let minute = (now + rules.offset.to_i64() * 60_000) % DAY / 60_000
+    let (from, to) = (rules.quiet_from, rules.quiet_to)
+    let quiet = if from <= to { minute >= from && minute < to } else { minute >= from || minute < to }
+    let used = if s.budget.day == day { s.budget.unasked } else { 0 }
+    let too_many = used >= rules.unasked_per_day + if urgent { URGENT_EXTRA } else { 0 }
+    if !too_many && (urgent || !quiet) { return .None }
+    let morning = if from == to { 8 * 60 } else { to }
+    let start = day * DAY + morning * 60_000 - rules.offset.to_i64() * 60_000
+    .Some(if start > now && !too_many { start } else { start + DAY })
 }
 
 /// How many more messages may go out this hour.

@@ -106,8 +106,12 @@ pub struct Budget {
     pub reserved: u64 = 0
     pub turns: Vec<i64> = []
     pub messages: Vec<i64> = []
+    /// Messages to the owner today that nobody asked for.
+    pub unasked: u64 = 0
 }
 
+/// Where the owner is, for `say` and `tell`.
+pub const OWNER: str = "owner"
 pub const HOUR: i64 = 3_600_000
 pub const DAY: i64 = 86_400_000
 /// The tool that carries the agent's words to somewhere else.

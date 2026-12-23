@@ -1,0 +1,79 @@
+namespace harness.hands.tests
+
+test "find groups lines by file and takes capitals as they are" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        put(root, "b.txt", "one\nTwo words\ntwo\r\n")?
+        put(root, "a/two.txt", "nothing\n")?
+        put(root, "a/x.txt", "here two")?
+        put(root, "target/two.txt", "two")?
+        put(root, ".git/two", "two")?
+        assert find(root, "two") == "b.txt\n2\tTwo words\n3\ttwo\na/two.txt\na/x.txt\n1\there two\n"
+        assert find(root, "Two") == "b.txt\n2\tTwo words\n"
+        assert find(root, "none of it") == "[nothing found]\n"
+        // A folder that is passed over can still be named.
+        assert ask(root, "find", r#"{"text":"two","path":"target"}"#) == "target/two.txt\n1\ttwo\n"
+        assert ask(root, "find", r#"{"text":"two","path":"a/x.txt"}"#) == "a/x.txt\n1\there two\n"
+        assert refused(find(root, "")) && refused(find(root, "a\nb"))
+    }
+}
+
+test "find passes over what isn't text, is too big or is behind a link" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        put(root, "blob", "needle\0needle")?
+        put(root, "big", std.text.repeat("needle\n", 200_000))?
+        std.sys.Fs.write("$root/mixed", [255, 'n', 'e', 'e', 'd', 'l', 'e', 254, '\n'])?
+        host("ln", ["-s", ".", "$root/loop"])?
+        host("ln", ["-s", "mixed", "$root/again"])?
+        assert find(root, "needle") == "mixed\n1\t\u{fffd}needle\u{fffd}\n[not searched: 1 over 1 MB]\n"
+    }
+}
+
+test "find shows a small part of a long line" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        put(root, "long", "${std.text.repeat("é", 50_000)}needle${std.text.repeat("🦀", 50_000)}\nneedle")?
+        let seen = find(root, "needle")
+        assert seen.starts_with("long\n1\t...") && seen.ends_with("...\n2\tneedle\n")
+        assert seen.contains("éneedle🦀") && seen.len() < 400
+        // Longer than the part that is shown.
+        let long = std.text.repeat("é", 5_000)
+        assert find(root, long).len() < 400
+    }
+}
+
+test "find stops when it has enough, and says so" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        for i in 0..5u64 { put(root, "f$i", std.text.repeat("needle\n", 30))? }
+        let seen = find(root, "needle")
+        assert seen.count("\tneedle\n") == 100
+        assert seen.contains("[stopped here, ")
+        for i in 0..5u64 { put(root, "g$i", std.text.repeat("${std.text.repeat("w", 280)}\n", 30))? }
+        let wide = find(root, "www")
+        assert wide.len() < harness.core.VIEW && wide.contains("[stopped here, ")
+        // More than is read in one search.
+        for i in 0..70u64 { put(root, "h/$i", std.text.repeat("0123456789abcdef", 65_536))? }
+        assert find(root, "zzz") == "[nothing found]\n[stopped here, there may be more: look in a smaller folder or for longer text]\n"
+    }
+}
+
+test "very deep folders are counted, not entered" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        put(root, "${std.text.repeat("d/", 150)}f", "needle")?
+        assert find(root, "needle") == "[nothing found]\n[not searched: 1 that can't be read]\n"
+        assert run(root, "true").starts_with("FAILED: nothing was run: the work area has too much in it")
+    }
+}

@@ -68,9 +68,13 @@ fn owner(key: str, text: str) -> harness.core.Event {
 /// One run of the runtime over the agent in `/a`: start, live until it rests, and shut down.
 fn live() -> (Option<i64>, harness.core.State)
     needs { Lab, harness.agent.Mind, harness.agent.Door, harness.policy.Toolbox, std.sys.Clock, std.sys.Fs }
+    fails { std.sys.IoError, harness.agent.Unreadable, harness.log.Corrupt, harness.log.Busy } { live_with(.{ reserve: 1_000 })? }
+
+fn live_with(rules: harness.core.Rules) -> (Option<i64>, harness.core.State)
+    needs { Lab, harness.agent.Mind, harness.agent.Door, harness.policy.Toolbox, std.sys.Clock, std.sys.Fs }
     fails { std.sys.IoError, harness.agent.Unreadable, harness.log.Corrupt, harness.log.Busy } {
     let setup = harness.agent.Setup {
-        system: "You are a test.", rules: .{ reserve: 1_000 },
+        system: "You are a test.", rules,
         gate: harness.policy.Gate.new(harness.policy.Policy.conservative("/work")),
     }
     let a = harness.agent.Agent.open("/a")?
@@ -170,5 +174,20 @@ test "the agent can find what was said long ago, and read a cut result to its en
         let s = live()?.1
         let found = text_of(s.messages[s.messages.len() - 2])
         assert found.contains("Owner: The boiler code is 4471.")
+    }
+}
+
+test "words nobody asked for are kept for the morning, as one message" {
+    provide { std.sys.Clock.Test, std.sys.MemFs, Lab.Memory, harness.policy.Toolbox.Lab } {
+        std.sys.Fs.create_dir("/a")?
+        for (n, words) in [("1", "The tests fail."), ("2", "Fixed now.")] {
+            Lab.script(calls("say", "{\"to\":\"owner\",\"text\":\"$words\"}"))
+            Lab.arrive(.Heard { key: n.clone(), from: "ci", text: "news", trust: .Team, urgent: false, reply_to: "" })
+            let _ = live_with(.{ reserve: 1_000, unasked_per_day: 0 })?
+        }
+        assert Lab.sent().is_empty()
+        std.sys.Clock.Test.advance(std.time.seconds(172_800))
+        let _ = live_with(.{ reserve: 1_000, unasked_per_day: 0 })?
+        assert Lab.sent() == ["owner: The tests fail.\n\nFixed now."]
     }
 }

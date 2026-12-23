@@ -82,7 +82,8 @@ class Provider:
             self.context.sni_callback = lambda s, name, c: self.names.append(name)
             if versions:
                 self.context.minimum_version = self.context.maximum_version = versions
-        threading.Thread(target=self.run, daemon=True).start()
+        self.accepting = threading.Thread(target=self.run, daemon=True)
+        self.accepting.start()
 
     def run(self):
         while True:
@@ -112,6 +113,11 @@ class Provider:
         return f"{'https' if self.context else 'http'}://{host}:{self.port}{rest}"
 
     def close(self):
+        # The thread has to be gone before the socket's number is free, or it takes a connection meant
+        # for the next provider that gets the number.
+        with contextlib.suppress(OSError):
+            self.listener.shutdown(socket.SHUT_RDWR)
+        self.accepting.join()
         self.listener.close()
 
 

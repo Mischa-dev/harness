@@ -85,6 +85,8 @@ pub enum Event {
     /// A model was used outside the conversation, such as a reader. Recorded at its most before the
     /// call, and corrected after it with what is left over, as a negative cost.
     Spent { cost: i64, offset: i32 }
+    /// The agent wrote to its owner without being asked.
+    Spoke
 }
 
 @derive(Eq, Hash, bind.Pack)

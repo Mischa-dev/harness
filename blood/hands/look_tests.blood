@@ -1,0 +1,90 @@
+namespace harness.hands.tests
+
+test "look shows a file in parts with line numbers" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        put(root, "notes.txt", "one\ntwo\r\nthree\n\nfive")?
+        assert look(root, "notes.txt") == "1\tone\n2\ttwo\n3\tthree\n4\t\n5\tfive\n"
+        assert look(root, "$root/notes.txt") == look(root, "./x/../notes.txt")
+        assert ask(root, "look", r#"{"path":"notes.txt","from":2,"lines":2}"#) == "2\ttwo\n3\tthree\n[more, from: 4]"
+        assert ask(root, "look", r#"{"path":"notes.txt","from":4,"lines":2}"#) == "4\t\n5\tfive\n"
+        assert ask(root, "look", r#"{"path":"notes.txt","from":9}"#) == "[it has 5 lines]"
+        put(root, "empty.txt", "")?
+        assert look(root, "empty.txt") == "[empty]"
+        put(root, "break.txt", "\n")?
+        assert look(root, "break.txt") == "1\t\n"
+    }
+}
+
+test "any number the model gives is safe" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        put(root, "a", "one\ntwo\n")?
+        for n in ["0", "-1", "-9223372036854775808", "9223372036854775807", "18446744073709551615", "1"] {
+            let seen = ask(root, "look", "{\"path\":\"a\",\"from\":$n,\"lines\":$n}")
+            assert seen.starts_with("1\tone\n") || seen == "[it has 2 lines]"
+            assert ask(root, "run", "{\"program\":\"echo\",\"args\":[\"hi\"],\"seconds\":$n}") == "[exit 0]\nhi\n"
+        }
+        for n in ["1.5", "1e400", "\"1\"", "null", "[]", "99999999999999999999999"] {
+            assert ask(root, "look", "{\"path\":\"a\",\"from\":$n}").starts_with("NO: ")
+        }
+    }
+}
+
+test "long lines, long files and files that aren't text stay small" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        put(root, "long.txt", "${std.text.repeat("🦀", 60_000)}\nnext\n")?
+        let long = look(root, "long.txt")
+        assert long == "1\t${std.text.repeat("🦀", 500)} [cut]\n2\tnext\n"
+        // The cut falls inside a character.
+        put(root, "odd.txt", "x${std.text.repeat("🦀", 60_000)}")?
+        assert look(root, "odd.txt") == "1\tx${std.text.repeat("🦀", 499)} [cut]\n"
+        put(root, "blob", "\x7fELF\0\0")?
+        assert look(root, "blob") == "[not text, 6 bytes]"
+        std.sys.Fs.write("$root/latin", [99, 97, 102, 233, 10, 255, 254])?
+        assert look(root, "latin") == "1\tcaf\u{fffd}\n2\t\u{fffd}\u{fffd}\n"
+        put(root, "big.txt", std.text.repeat("a line of some length\n", 10_000))?
+        let big = ask(root, "look", r#"{"path":"big.txt","lines":2000}"#)
+        assert big.len() <= harness.core.VIEW && big.contains("[more, from: ")
+    }
+}
+
+test "every line of a file can be reached by following from" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        let text = ""
+        for i in 0..3_000u64 { text.push("${std.text.repeat("y", i % 97)}$i\n") }
+        put(root, "f", text)?
+        let got = ""
+        let from: u64 = 1
+        loop {
+            let part = ask(root, "look", "{\"path\":\"f\",\"from\":$from}")
+            for l in part.lines() { if (try l.find("\t")) is .Ok(at) { got.push("${l[at + 1..]}\n") } }
+            if !part.ends_with("]") { break }
+            let n = part[part.rfind("from: ")? + 6..part.len() - 1].parse_u64()?
+            assert n > from
+            from = n
+        }
+        assert got == text
+    }
+}
+
+test "look goes only so far into a file" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        put(root, "one-line", std.text.repeat("x", 70_000_000))?
+        assert look(root, "one-line") == "1\t${std.text.repeat("x", 2_000)} [cut]\n[the rest is too far into the file to read]"
+        assert ask(root, "look", r#"{"path":"one-line","from":2}"#) == "[the rest is too far into the file to read]"
+    }
+}

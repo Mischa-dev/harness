@@ -158,7 +158,7 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
                 a.save()?
             }
             Door.show(.Calling { name: call.name.clone(), arguments: call.arguments.clone() })
-            let me = harness.policy.Caller { home: a.home.clone(), state: std.mem.take(mut a.state), now: now(), rules: setup.rules }
+            let me = harness.policy.Caller { home: a.home.clone(), state: std.mem.take(mut a.state), now: now(), rules: setup.rules, by_runtime: call.id == "" }
             let events: Vec<harness.core.Event> = try {
                 let out = harness.policy.Toolbox.run(cleared, me)?
                 let events = out.events.clone()

@@ -23,7 +23,7 @@ pub layer harness.policy.Toolbox.Own: harness.policy.Toolbox needs { Outlet, std
 pub fn specs() -> Vec<harness.core.ToolSpec> {
     [
         spec("say", "Send a message. Your reply to whoever wrote to you goes out by itself, so use this for everyone else, or to say something before you are done.",
-            r#"{"to":{"type":"string"},"text":{"type":"string"}}"#, r#""to","text""#),
+            r#"{"to":{"type":"string","description":"owner, or an address you were given"},"text":{"type":"string"},"urgent":{"type":"boolean","description":"It can't wait until morning."}}"#, r#""to","text""#),
         spec("remind", "Come back to something later. You wake at that time with `text`. A reminder with the same key is replaced. Give `at` in your owner's time as YYYY-MM-DD HH:MM, or `in_minutes`. With `tell`, the text goes straight there and you don't wake.",
             r#"{"key":{"type":"string"},"text":{"type":"string"},"at":{"type":"string"},"in_minutes":{"type":"integer"},"repeat":{"type":"string","description":"once, daily, weekdays, weekly or a number of minutes"},"tell":{"type":"string"}}"#, r#""key","text""#),
         spec("cancel", "Drop a reminder.", r#"{"key":{"type":"string"}}"#, r#""key""#),
@@ -56,8 +56,13 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
     let key = text(args, "key")
     .Some(match call.name() {
         "say" => {
-            Outlet.deliver(text(args, "to"), text(args, "text"))?
-            did("Sent.", [])
+            let (to, words) = (text(args, "to"), text(args, "text"))
+            if to != harness.core.OWNER { Outlet.deliver(to, words)?; return .Some(did("Sent.", [])) }
+            let asked = me.by_runtime || me.state.turn is .Some(t) && t.reply_to == to
+            let urgent = if args.get_view("urgent") is .Some(v) { v.as_bool() ?? false } else { false }
+            if !asked && me.state.owner_free_at(me.rules, me.now, urgent) is .Some(at) { return .Some(keep(words, at, me)) }
+            Outlet.deliver(to, words)?
+            did("Sent.", if asked { [] } else { [.Spoke] })
         }
         "remind" => remind(args, me)?
         "cancel" => {
@@ -77,6 +82,18 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
         }
         _ => { return .None }
     })
+}
+
+/// The reminder that holds words for the owner until they may go out. There is one, so what was kept
+/// arrives as a single message.
+const KEPT: str = "kept for the owner"
+
+priv fn keep(words: str, at: i64, me: harness.policy.Caller) -> harness.policy.Output {
+    let all = words.clone()
+    for d in me.state.due { if d.key == KEPT { all = "${d.text}\n\n$words" } }
+    let when = harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)
+    did("Kept. Your owner gets it at $when, together with anything else you send before then.",
+        [.Planned { due: harness.core.Due { key: KEPT, text: all, at, tell: harness.core.OWNER } }])
 }
 
 priv fn remind(args: std.json.Value, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {

@@ -27,3 +27,48 @@ test "the model isn't asked while its calls have no results" {
     s.apply(.{ at: 0, event: .Asked { reserve: 5, offset: 0 } })
     assert s == before
 }
+
+/// Monday 5 January 2026, 00:00 UTC.
+const MONDAY: i64 = 1_767_571_200_000
+
+fn at(hours: i64) -> i64 { MONDAY + hours * HOUR }
+
+test "what nobody asked for waits out the night, and past the allowance until morning" {
+    let rules = Rules { quiet_from: 22 * 60, quiet_to: 8 * 60, unasked_per_day: 2 }
+    let s = State {}
+    assert s.owner_free_at(rules, at(12), false) is .None
+    assert s.owner_free_at(rules, at(23), false) == .Some(at(32))
+    assert s.owner_free_at(rules, at(3), false) == .Some(at(8))
+    assert s.owner_free_at(rules, at(3), true) is .None
+    // Two hours east the day starts sooner.
+    let east = Rules { offset: 120, ..rules }
+    assert s.owner_free_at(east, at(5), false) == .Some(at(6)) && s.owner_free_at(east, at(6), false) is .None
+
+    for e in [Event.Spent { cost: 0, offset: 0 }, .Spoke, .Spoke] { s.apply(.{ at: at(12), event: e.clone() }) }
+    assert s.owner_free_at(rules, at(13), false) == .Some(at(32)) && s.owner_free_at(rules, at(3), false) == .Some(at(32))
+    assert s.owner_free_at(rules, at(13), true) is .None
+    for _ in 0..3 { s.apply(.{ at: at(13), event: .Spoke }) }
+    assert s.owner_free_at(rules, at(13), true) == .Some(at(32))
+    // Tomorrow is a new day, and an answer is always welcome.
+    assert s.owner_free_at(rules, at(36), false) is .None
+    s.apply(.{ at: at(36), event: .Asked { reserve: 0, offset: 0 } })
+    assert s.owner_free_at(rules, at(36), false) is .None
+    s.turn = .Some(Turn { reply_to: OWNER })
+    assert s.owner_free_at(rules, at(3), false) is .None
+}
+
+test "a spent budget comes back the next day, and other pauses don't end by themselves" {
+    let rules = Rules { daily_limit: 100, offset: 60 }
+    let s = State {}
+    for e in [heard("a", "hi", .Owner), .Spent { cost: 101, offset: 60 }] { s.apply(.{ at: at(12), event: e.clone() }) }
+    let .Record(pause) = next(s, rules, at(12)) else { assert false; return }
+    assert pause is .Paused { .. }
+    s.apply(.{ at: at(12), event: pause })
+    assert next(s, rules, at(13)) is .Rest { until: .Some(t) } && t == at(23)
+    assert next(s, rules, at(23)) is .Record(.Resumed)
+    s.apply(.{ at: at(23), event: .Resumed })
+    assert next(s, rules, at(23)) is .Ask
+
+    s.apply(.{ at: at(23), event: .Paused { why: "it woke too often in the last hour" } })
+    assert next(s, rules, at(999)) is .Rest { until: .None }
+}

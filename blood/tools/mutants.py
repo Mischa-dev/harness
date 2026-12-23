@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Breaks the core on purpose, one line at a time, and checks that its tests notice.
 
-Works on copies in a temporary folder. Usage: tools/mutants.py
+Works on copies in a temporary folder. Usage: tools/mutants.py [WORDS]
+With WORDS, only the breakages whose description has them.
 """
 import concurrent.futures, pathlib, shutil, subprocess, sys, tempfile
 
@@ -26,7 +27,12 @@ MUTANTS = [
     ("unread outside words are shown", "apply.blood",
      "if !a.read { s.inbox.push(a.clone()); continue }", ""),
     ("a repeated message counts twice", "apply.blood", "if s.heard.any({ k => k.hash == hash && k.text == key }) { return }", ""),
-    ("a pause is ignored", "next.blood", "if s.paused is .Some(_) || s.asking", "if s.asking"),
+    ("a pause is ignored", "next.blood", "if s.paused is .Some(why) {", "if s.paused is .Some(why) && false {"),
+    ("any pause ends by itself", "next.blood", "if why != NO_MONEY { return .Rest { until: .None } }", ""),
+    ("a spent budget never comes back", "next.blood", "if day_of(now, rules) != s.budget.day { return .Record(.Resumed) }", ""),
+    ("the night isn't quiet", "next.blood", "if !too_many && (urgent || !quiet)", "if !too_many"),
+    ("unasked messages have no limit", "next.blood", "let too_many = used >=", "let too_many = false && used >="),
+    ("yesterday's messages count today", "apply.blood", "    b.unasked = 0\n", ""),
     ("a second answer is asked for during a call", "next.blood",
      "if s.calls.len() > 0 { return .Rest { until: .None } }", ""),
     ("the model can be asked in the middle of its calls", "apply.blood", "if s.asking || s.calls.len() > 0 { return }", "if s.asking { return }"),
@@ -47,16 +53,14 @@ def run(mutant):
     what, name, old, new = mutant
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp) / "blood"
-        root.mkdir()
-        shutil.copytree(HERE / "core", root / "core")
-        shutil.copy(HERE / "package.lock", root)
-        (root / "workspace.blood").write_text('Workspace { members: ["core"] }\n')
+        # Everything, because the lock file has to match the packages.
+        shutil.copytree(HERE, root, ignore=shutil.ignore_patterns(".blood", "bin"))
         path = root / "core" / name
         text = path.read_text()
         if text.count(old) != 1:
             return what, f"can't apply: {text.count(old)} matches"
         path.write_text(text.replace(old, new))
-        done = subprocess.run(["blood", "test", "--release"], cwd=root, capture_output=True, text=True, timeout=300)
+        done = subprocess.run(["blood", "test", "core", "--release"], cwd=root, capture_output=True, text=True, timeout=300)
         out = done.stdout + done.stderr
         if "refused=0" not in out:
             return what, "doesn't compile: " + out[-600:]
@@ -70,7 +74,7 @@ clean = run(("nothing", "next.blood", "pub fn next(", "pub fn next("))
 if clean[1] != "NOT CAUGHT":
     sys.exit(f"The tests must pass before anything is broken. {clean[1]}")
 with concurrent.futures.ThreadPoolExecutor(2) as pool:
-    results = list(pool.map(run, MUTANTS))
+    results = list(pool.map(run, [m for m in MUTANTS if " ".join(sys.argv[1:]) in m[0]]))
 for what, verdict in results:
     print(f"{what}: {verdict}")
 missed = [r for r in results if not r[1].startswith("caught")]

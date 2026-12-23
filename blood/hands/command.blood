@@ -1,0 +1,198 @@
+/// Running a program. The sandbox is the wall that holds while it runs, whatever it turns out to do:
+///
+/// - It can write in the work area and in a `/tmp` of its own, and nowhere else.
+/// - Protected paths can't be changed, and paths with credentials are covered up, at any depth.
+/// - It sees the machine's own programs, read-only, and no homes, processes or network.
+/// - It has no privileges, no environment but `PATH`, `HOME` and `LANG`, and no terminal.
+/// - When it ends, or its time does, or the owner says stop, everything it started ends with it.
+///
+/// Nothing limits its memory or how many processes it starts.
+namespace harness.hands
+
+/// What is kept of the output: its start and its end.
+const HEAD: u64 = 24_000
+const TAIL: u64 = 8_000
+/// How often to see whether the owner said stop.
+const TICK: u64 = 50_000_000
+const SECOND: u64 = 1_000_000_000
+/// More files and folders than this can't be checked for credentials.
+const MOST_CHECKED: u64 = 200_000
+/// Bubblewrap takes no more than 9,000 arguments, with the program's own.
+const MOST_ARGUMENTS: u64 = 9_000
+
+fn Hands.command(h: Hands, program: str, args: Vec<str>, dir: str, seconds: Option<i64>) -> str
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door }
+    fails { std.os.Errno, harness.policy.ToolFailed } {
+    if program == "" { fail problem("`program` is empty") }
+    if program.contains("\0") || args.any({ a => a.contains("\0") }) { fail problem("a program and its arguments can't have NUL in them") }
+    if !(std.sys.Fs.exists(h.bwrap) ?? false) {
+        fail problem("nothing was run: programs only run in a sandbox, and bubblewrap isn't installed at `${h.bwrap}`")
+    }
+    let start = h.place(dir, false)?
+    let box = h.sandbox()?
+    defer h.tidy(box.made)
+    let line = std.mem.take(mut box.args)
+    line.append_move(["--remount-ro", "/", "--chdir", inside(h.walls.root, start.path), "--", program.clone()])
+    line.append_cloned(args)
+    if line.len() > MOST_ARGUMENTS { fail problem("nothing was run: too many arguments, or too many files with credentials to cover up") }
+    let limit = within_reach(seconds, 120, 600)
+    watch(std.sys.Command { args: line, env: .Some([]), ..std.sys.command(h.bwrap) }, limit)?
+}
+
+/// Runs a program to its end, or kills it, and gives how it ended and what it said.
+priv fn watch(cmd: std.sys.Command, limit: u64) -> str
+    needs { std.sys.Process, std.sys.Clock, harness.agent.Door } fails { harness.policy.ToolFailed } {
+    let options = std.sys.SpawnOptions { stdin: .Null, stderr: .MergeStdout, ..std.sys.SpawnOptions.piped() }
+    let child = try { std.sys.spawn_io(cmd, options)? } catch {
+        std.sys.IoError { kind, .. } => fail problem("nothing was run: the sandbox can't start: ${kind.message()}")
+    }
+    let out = std.bytes.Bytes.new()
+    let dropped: u64 = 0
+    let late = std.sys.Clock.now() + limit * SECOND
+    let reading = true
+    let ending = loop {
+        if harness.agent.Door.stopped() { break "stopped: the owner said stop" }
+        if std.sys.Clock.now() >= late { break "stopped after $limit seconds, still running" }
+        try {
+            if reading {
+                reading = child.read_stdout_within(mut out, TICK)? > 0
+                if out.len() > HEAD + 8 * TAIL { dropped += squeeze(mut out) }
+            } else if child.wait_within(TICK)? is .Some(exit) {
+                break match exit { .Code(code) => "exit $code", .Signal(n) => "killed by signal $n", .Unknown => "ended" }
+            }
+        } catch {
+            std.sys.IoError { kind: .TimedOut, .. } => {}
+            std.sys.IoError { kind, .. } => { break "stopped: its output can't be read: ${kind.message()}" }
+        }
+    }
+    // Bubblewrap is all there is outside the sandbox, and the kernel ends what is inside with it.
+    std.sys.IoChild.abort(move child)
+    if out.len() > HEAD + TAIL { dropped += squeeze(mut out) }
+    if dropped == 0 { return "[$ending]\n${std.text.from_utf8_lossy(out)}" }
+    "[$ending]\n${std.text.from_utf8_lossy(out.view_range(0, HEAD))}\n[$dropped bytes left out]\n${std.text.from_utf8_lossy(out.view_range(HEAD, out.len()))}"
+}
+
+/// Drops the middle, and answers how much that was.
+priv fn squeeze(mut out: std.bytes.Bytes) -> u64 {
+    let extra = out.len() - HEAD - TAIL
+    out.copy_within(HEAD, HEAD + extra, TAIL)
+    out.truncate(HEAD + TAIL)
+    extra
+}
+
+struct Sandbox {
+    args: Vec<str>
+    /// Protected paths that weren't there. They are made to be protected, so they are removed afterwards.
+    made: Vec<str>
+}
+
+/// The arguments that make the sandbox. Later ones go on top of earlier ones, so the order matters.
+priv fn Hands.sandbox(h: Hands) -> Sandbox needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
+    let root = h.walls.root
+    if root == "/" || h.system.any({ s => within(s, root) }) { fail problem("nothing was run: the work area can't have the machine's own folders in it") }
+    let args: Vec<str> = [
+        "--die-with-parent", "--new-session", "--unshare-all", "--cap-drop", "ALL",
+        "--clearenv", "--setenv", "PATH", h.path.clone(), "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8",
+    ]
+    for s in h.system { args.append_move(["--ro-bind-try", s.clone(), s.clone()]) }
+    // The work area has the same path inside, so a path in an error message works in every tool.
+    args.append_move(["--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--bind", root.clone(), root.clone()])
+    // For root, `/proc/sys` has switches of the whole machine, and bubblewrap leaves them open.
+    args.append_move(["--remount-ro", "/proc"])
+
+    let secrets: Vec<Secret> = []
+    let seen: u64 = 0
+    {
+        let top = h.folder([], false)?
+        defer std.os.DirFd.close_quiet(move top)
+        h.find_secrets(top, "", true, 0, mut seen, mut secrets)?
+    }
+    // A folder can be renamed even when something in it is covered up, and `.config/gcloud` would be
+    // no secret as `other/gcloud`. Nothing can rename a folder that is mounted, so those are.
+    let pinned: Vec<str> = []
+    let made: Vec<str> = []
+    errdefer h.tidy(made)
+    for wall in h.walls.protected_paths { h.pin(parts(wall), mut pinned, mut made)? }
+    for s in secrets { for secret in h.walls.secret_paths {
+        let names = parts(secret)
+        let all = parts(s.path)
+        if names.len() > 1 && (s.path == secret || s.path.ends_with("/$secret")) {
+            for n in (all.len() - names.len() + 1)..all.len() { keep(mut pinned, std.text.join(all.slice(0, n), "/")) }
+        }
+    } }
+    // These come before the covers: mounted later, they would uncover what is in them.
+    for p in pinned { args.append_move(["--bind", "$root/$p", "$root/$p"]) }
+    for wall in h.walls.protected_paths {
+        let path = std.text.join(parts(wall), "/")
+        if h.walls.protected_paths.any({ w => w != wall && within(path, std.text.join(parts(w), "/")) }) { continue }
+        args.append_move(if made.contains(path) { nothing_at("$root/$path") } else { ["--ro-bind", "$root/$path", "$root/$path"] })
+    }
+    for s in secrets {
+        args.append_move(if s.folder { nothing_at("$root/${s.path}") } else { ["--ro-bind", "/dev/null", "$root/${s.path}"] })
+    }
+    Sandbox { args, made }
+}
+
+/// An empty folder that nothing can be put in.
+priv fn nothing_at(path: str) -> Vec<str> { ["--tmpfs", path.clone(), "--remount-ro", path.clone()] }
+
+priv fn keep(mut all: Vec<str>, path: str) { if !all.contains(path) { all.push(path.clone()) } }
+
+/// Notes the folders above a protected path, and what of it doesn't exist yet.
+priv fn Hands.pin(h: Hands, names: Vec<str>, mut pinned: Vec<str>, mut made: Vec<str>)
+    needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
+    if names.is_empty() { fail problem("nothing was run: all of the work area is protected") }
+    for n in 1..=names.len() {
+        let path = std.text.join(names.slice(0, n), "/")
+        if n < names.len() { keep(mut pinned, path) }
+        try {
+            if std.sys.Fs.stat("${h.walls.root}/$path")?.kind is .Symlink { fail problem("nothing was run: $path is a link, so it can't be protected") }
+        } catch {
+            std.sys.IoError { kind: .NotFound, .. } => keep(mut made, path)
+            std.sys.IoError { kind, .. } => fail problem("nothing was run: $path can't be protected: ${kind.message()}")
+            _ => ?
+        }
+    }
+    // Only a folder that exists can be mounted. The last one is covered up instead.
+    std.os.DirFd.close_quiet(h.folder(names.slice(0, names.len() - 1), true)?)
+}
+
+struct Secret { path: str, folder: bool }
+
+/// Everything below a folder that the walls call a secret. When anything can't be checked, nothing
+/// runs. Links are left alone, since inside the sandbox they lead only to what is there.
+priv fn Hands.find_secrets(h: Hands, at: std.os.DirFd, path: str, exact: bool, depth: u64, mut seen: u64, mut out: Vec<Secret>)
+    needs { std.sys.Fs, std.os.Libc } fails { harness.policy.ToolFailed } {
+    let (all, more) = try { h.entries(at, path, MOST_CHECKED - seen)? } catch {
+        std.os.Errno { code } => fail problem("nothing was run: `$path` can't be checked for credentials: ${std.os.Errno { code }.message()}")
+    }
+    seen += all.len()
+    if more || depth > DEPTH { fail problem("nothing was run: the work area has too much in it to check for credentials, at `$path`") }
+    for e in all {
+        if e.kind is .Symlink { continue }
+        let exact = exact && std.bytes.eq(clean(e.raw), e.raw)
+        if e.hidden {
+            if !exact { fail problem("nothing was run: `${e.path}` has credentials and a name that can't be covered up") }
+            out.push(.{ path: e.path.clone(), folder: e.kind is .Dir })
+        } else if e.kind is .Dir {
+            let within = try { at.open_dir_at_nofollow_bytes(e.raw)? } catch {
+                std.os.Errno { code } => fail problem("nothing was run: `${e.path}` can't be checked for credentials: ${std.os.Errno { code }.message()}")
+            }
+            defer std.os.DirFd.close_quiet(move within)
+            h.find_secrets(within, e.path, exact, depth + 1, mut seen, mut out)?
+        }
+    }
+}
+
+/// Removes the stand-ins for protected paths that don't exist, deepest first, if they are empty.
+priv fn Hands.tidy(h: Hands, made: Vec<str>) needs { std.os.Libc } {
+    for i in 0..made.len() {
+        let names = parts(made[made.len() - 1 - i])
+        let name = names.pop() ?? ""
+        let _ = try {
+            let above = h.folder(names, false)?
+            defer std.os.DirFd.close_quiet(move above)
+            above.unlink_at(name, std.os.AT_REMOVEDIR)?
+        }
+    }
+}

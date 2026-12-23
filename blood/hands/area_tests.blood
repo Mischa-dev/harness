@@ -1,0 +1,164 @@
+/// What must never happen: reading, listing or changing anything the walls keep the agent from.
+namespace harness.hands.tests
+
+fn refused(answer: str) -> bool { answer.starts_with("NO: ") || answer.starts_with("FAILED: ") }
+
+test "every tool stops at the walls" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.join("work")?
+        put(root, ".env", "TOKEN")?
+        put(root, "services/api/.env", "TOKEN")?
+        put(root, ".config/gcloud/key", "TOKEN")?
+        put(root, "tests/check", "keep")?
+        put(t.path(), "outside/secret.txt", "TOKEN")?
+        for l in [("outside/secret.txt", "out.txt"), ("work/.env", "env.txt"), ("outside", "elsewhere"), ("work/.env", "tests.txt")] {
+            host("ln", ["-s", "${t.path()}/${l.0}", "$root/${l.1}"])?
+        }
+        for path in [".env", "services/api/.env", "x/../.env", "../outside/secret.txt", "/etc/passwd", "/", "..", "out.txt", "env.txt",
+                     "elsewhere", "elsewhere/secret.txt", ".config/gcloud", ".config/gcloud/key", "elsewhere/../../work/.env"] {
+            assert refused(look(root, path))
+            assert refused(ask(root, "find", "{\"text\":\"TOKEN\",\"path\":${quoted(path)}}"))
+            assert refused(edit(root, path, "TOKEN", "x"))
+            assert refused(write(root, path, "x"))
+            assert refused(ask(root, "run", "{\"program\":\"ls\",\"dir\":${quoted(path)}}"))
+        }
+        for path in ["tests/check", "tests/new", ".github/x", "ci/all/rules/x", ".git/hooks/pre-commit", "elsewhere/new"] {
+            assert refused(write(root, path, "x"))
+            assert refused(edit(root, path, "keep", "x"))
+        }
+        assert std.sys.Fs.read_text("$root/.env")? == "TOKEN"
+        assert std.sys.Fs.read_text("$root/tests/check")? == "keep"
+        assert !std.sys.Fs.exists("${t.path()}/outside/new")?
+        assert !find(root, "token").contains("TOKEN")
+    }
+}
+
+test "a listing says how much it doesn't show" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        put(root, "src/main.rs", "")?
+        put(root, "README.md", "")?
+        put(root, ".env", "")?
+        put(root, ".config/gcloud/key", "")?
+        host("ln", ["-s", "src", "$root/link"])?
+        assert look(root, ".") == ".config/\nREADME.md\nlink@\nsrc/\n[1 you may not see]\n"
+        // Judged by its whole path, not only its name.
+        assert look(root, ".config") == "[1 you may not see]\n"
+        assert look(root, "link") == "main.rs\n"
+        std.sys.Fs.make_dir_all("$root/none")?
+        assert look(root, "none") == "[empty]"
+        for i in 0..400u64 { put(root, "many/$i${std.text.repeat("n", 200)}", "")? }
+        let many = look(root, "many")
+        assert many.len() < harness.core.VIEW
+        assert many.ends_with("[${400 - (many.count("\n") - 1)} more]\n")
+    }
+}
+
+test "pipes, devices and files with a second name aren't opened" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        put(root, ".env", "TOKEN")?
+        host("ln", ["$root/.env", "$root/notes.txt"])?
+        host("mkfifo", ["$root/pipe"])?
+        for name in ["notes.txt", "pipe"] {
+            assert refused(look(root, name))
+            assert refused(edit(root, name, "TOKEN", "x"))
+            assert refused(ask(root, "find", "{\"text\":\"token\",\"path\":\"$name\"}"))
+        }
+        assert refused(write(root, "pipe", "x"))
+        assert find(root, "token") == "[nothing found]\n[not searched: 1 that can't be read]\n"
+        // Replacing a second name leaves the first as it was.
+        assert write(root, "notes.txt", "mine") == "Replaced notes.txt."
+        assert std.sys.Fs.read_text("$root/.env")? == "TOKEN"
+    }
+}
+
+test "strange names can't escape, break a line or stop anything" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        for name in ["a\nb", "--help", "$$(id)", "'; id", "💥", "sp ace", "tab\there", std.text.repeat("n", 255)] {
+            assert write(root, name, "word").starts_with("Made ")
+            assert look(root, name) == "1\tword\n"
+            assert edit(root, name, "word", "other").starts_with("Changed ")
+        }
+        assert look(root, ".").contains("a?b\n")
+        assert !look(root, ".").contains("a\nb")
+        for path in ["a\0b", "\0", std.text.repeat("n", 256), std.text.repeat("d/", 3_000), "sp ace/../../../etc/passwd"] {
+            assert refused(look(root, path))
+            assert refused(ask(root, "find", "{\"text\":\"x\",\"path\":${quoted(path)}}"))
+            assert refused(ask(root, "run", "{\"program\":\"ls\",\"dir\":${quoted(path)}}"))
+            assert refused(write(root, path, "x"))
+        }
+        // Names that aren't text can be searched and seen, but not named.
+        let dir = std.os.DirFd.open_dir(root)?
+        defer std.os.DirFd.close_quiet(move dir)
+        let bad: Vec<u8> = [255, 254]
+        dir.mkdir_at_bytes(bad, 0o755)?
+        let within = dir.open_dir_at_nofollow_bytes(bad)?
+        defer std.os.DirFd.close_quiet(move within)
+        std.os.close_quiet(within.open_at_bytes(bad, std.os.O_CREAT | std.os.O_WRONLY, 0o644)?)
+        assert look(root, ".").contains("\u{fffd}\u{fffd}/\n")
+        assert !find(root, "zzz").contains("not searched")
+    }
+}
+
+/// Between the judging and the opening, a folder on the way becomes a link. The path that was judged
+/// is opened here after the swap, which is the moment that matters.
+test "a link put on the way after judging isn't followed" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.join("work")?
+        put(root, "src/key", "fine")?
+        put(root, "lib/x", "")?
+        put(t.path(), "outside/key", "TOKEN")?
+        let h = harness.hands.Hands.new(walls(root), BWRAP)?
+        assert harness.hands.opens(h, "src/key")
+        std.sys.Fs.rename("$root/src", "$root/old")?
+        host("ln", ["-s", "${t.path()}/outside", "$root/src"])?
+        assert !harness.hands.opens(h, "src/key")
+        // The gate says yes to a path that then turns into another one.
+        put(root, "docs/key", "fine")?
+        put(root, ".config/gcloud/key", "TOKEN")?
+        let .Go(cleared) = harness.policy.Gate.new(walls(root)).clear("look", r#"{"path":"docs/key"}"#, false, 5) else { assert false; return }
+        std.sys.Fs.rename("$root/docs", "$root/docs2")?
+        host("ln", ["-s", ".config/gcloud", "$root/docs"])?
+        let said = try { h.run(cleared)?; "read" } catch { harness.policy.ToolFailed { why } => why }
+        assert said.contains("contains credentials")
+        // The last name, too.
+        host("ln", ["-s", "${t.path()}/outside/key", "$root/lib/key"])?
+        assert !harness.hands.opens(h, "lib/key")
+        // And the work area itself.
+        assert harness.hands.opens(h, "old/key")
+        std.sys.Fs.rename(root, "${t.path()}/moved")?
+        host("ln", ["-s", "${t.path()}/moved", root])?
+        assert !harness.hands.opens(h, "old/key")
+    }
+}
+
+test "the work area stays where it was first found" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        put(t.path(), "first/notes.txt", "mine")?
+        put(t.path(), "second/notes.txt", "not mine")?
+        host("ln", ["-s", "${t.path()}/first", t.join("work")?])?
+        let root = t.join("work")?
+        assert look(root, "notes.txt") == "1\tmine\n"
+        let h = harness.hands.Hands.new(walls(root), BWRAP)?
+        std.sys.Fs.rename(root, t.join("old-link")?)?
+        host("ln", ["-s", "${t.path()}/second", root])?
+        assert harness.hands.opens(h, "notes.txt")
+        assert h.shows("${t.path()}/first/notes.txt")? && !h.shows("${t.path()}/second/notes.txt")?
+        assert h.shows("/etc/harness/token")? && h.shows("/usr/share/x")?
+        assert !h.shows("/var/lib/harness")? && !h.shows("/etcetera/token")?
+    }
+}

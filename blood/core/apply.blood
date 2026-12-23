@@ -126,6 +126,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.budget.spent = changed(s.budget.spent, cost)
             s.budget.total = changed(s.budget.total, cost)
         }
+        .Spoke => s.budget.unasked = s.budget.unasked.saturating_add(1)
     }
 }
 
@@ -270,6 +271,7 @@ priv fn Budget.turn_to(mut b: Budget, local: i64) {
     if local / DAY == b.day { return }
     b.day = local / DAY
     b.spent = 0
+    b.unasked = 0
 }
 
 priv fn changed(total: u64, by: i64) -> u64 {

@@ -1,0 +1,75 @@
+namespace harness.hands.tests
+
+test "write makes and replaces files" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        assert write(root, "a/b/c.txt", "one\n") == "Made a/b/c.txt."
+        assert std.sys.Fs.read_text("$root/a/b/c.txt")? == "one\n"
+        host("chmod", ["751", "$root/a/b/c.txt"])?
+        assert write(root, "$root/a/./b/c.txt", "") == "Replaced a/b/c.txt."
+        assert std.sys.Fs.read_text("$root/a/b/c.txt")? == ""
+        assert std.sys.Fs.stat("$root/a/b/c.txt")?.mode & 0o777 == 0o751
+        assert refused(write(root, "a", "x")) && refused(write(root, ".", "x")) && refused(write(root, "a/b/c.txt/d", "x"))
+        // No draft is left, whether it worked or not.
+        assert look(root, "a/b") == "c.txt\n"
+        assert look(root, ".") == "a/\n"
+    }
+}
+
+test "edit replaces the one place" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        put(root, "f", "one\ntwo\nthree\n")?
+        assert edit(root, "f", "two\nthree", "2\n\n3") == "Changed f at line 2."
+        assert edit(root, "f", "\n", "x").contains("more than once, at lines 1, 2, 3, 4.")
+        assert edit(root, "f", "one\n", "") == "Changed f at line 1."
+        assert std.sys.Fs.read_text("$root/f")? == "2\n\n3\n"
+        assert refused(edit(root, "f", "", "x")) && refused(edit(root, "f", "2", "2")) && refused(edit(root, "none", "a", "b"))
+        put(root, "aaa", "aaa")?
+        assert edit(root, "aaa", "aa", "b").contains("more than once, at lines 1, 1.")
+        put(root, "many", std.text.repeat("x\n", 5_000))?
+        assert edit(root, "many", "x", "y").contains("8, 9, 10 and maybe more.")
+        assert look(root, ".") == "aaa\nf\nmany\n"
+    }
+}
+
+test "edit shows what is nearest" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        put(root, "f", "fn a() {\n    let count = 1;\n    go(count);\n}\n")?
+        assert edit(root, "f", "  let count = 1;\n  go(count);", "x")
+            == "FAILED: `old` isn't in the file. Only spaces are different. It has:\n2\t    let count = 1;\n3\t    go(count);"
+        assert edit(root, "f", "let count = 2;", "x") == "FAILED: `old` isn't in the file. The nearest is:\n2\t    let count = 1;"
+        assert edit(root, "f", "something else entirely", "x") == "FAILED: `old` isn't in the file."
+        put(root, "empty", "")?
+        assert edit(root, "empty", "a", "b") == "FAILED: `old` isn't in the file."
+        assert refused(edit(root, "f", "\n\n\n\n\n\n\n\n", "x"))
+        put(root, "wide", std.text.repeat("🦀", 100_000))?
+        assert edit(root, "wide", "${std.text.repeat("🦀", 99_999)}x", "x").len() < 500
+    }
+}
+
+test "edit keeps bytes that aren't text, and Windows line ends" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        std.sys.Fs.write("$root/f", [255, 'a', 0, 'b', 254])?
+        assert edit(root, "f", "a", "xyz") == "Changed f at line 1."
+        assert std.sys.Fs.read("$root/f")? == [255, 'x', 'y', 'z', 0, 'b', 254]
+        put(root, "w", "one\r\ntwo\r\nthree\r\n")?
+        assert edit(root, "w", "one\ntwo", "1\n2\n") == "Changed w at line 1."
+        assert std.sys.Fs.read_text("$root/w")? == "1\r\n2\r\n\r\nthree\r\n"
+        put(root, "huge", "")?
+        host("truncate", ["-s", "3G", "$root/huge"])?
+        assert edit(root, "huge", "a", "b") == "FAILED: that file is too big to edit"
+        assert look(root, "huge") == "[not text, 3221225472 bytes]"
+        assert find(root, "zzz") == "[nothing found]\n[not searched: 1 over 1 MB]\n"
+    }
+}
