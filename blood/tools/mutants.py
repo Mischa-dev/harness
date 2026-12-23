@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Breaks the core on purpose, one line at a time, and checks that its tests notice.
+"""Breaks the core, the store and the lookup on purpose, one line at a time, and checks that tests notice.
 
 Works on copies in a temporary folder. Usage: tools/mutants.py [WORDS]
 With WORDS, only the breakages whose description has them.
@@ -7,7 +7,7 @@ With WORDS, only the breakages whose description has them.
 import concurrent.futures, pathlib, shutil, subprocess, sys, tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
-# (what breaks, file, old, new). `old` must appear exactly once.
+# (what breaks, file, old, new). `old` must appear exactly once. A file without a folder is in core.
 MUTANTS = [
     ("a started call is forgotten after a crash", "next.blood",
      "for c in s.calls { if c.phase is .Started { out", "for c in s.calls { if c.phase is .Allowed { .. } { out"),
@@ -69,6 +69,37 @@ MUTANTS = [
     ("talk not worth waking for wakes the agent", "next.blood", "let news = s.inbox.any({ a => a.worth != .No && now", "let news = s.inbox.any({ a => now"),
     ("a late result forgets who asked for it", "apply.blood", "phase: .Held { until }, reply_to: s.answers_to(), ..", "phase: .Held { until }, .."),
     ("a worker's report forgets who asked for it", "apply.blood", "day: s.budget.day, reply_to: s.answers_to(), ..", "day: s.budget.day, .."),
+
+    # Putting a conversation away.
+    ("what outside words led to comes back raw", "agent/past.blood", ".Heard { trust: .Outside, .. } => .None", ".Heard { trust: .Outside, key: \"?\", .. } => .None"),
+    ("wiped words stay in the conversation", "core/fold.blood", "    if s.tainted { turns.clear() }\n", ""),
+    ("a new conversation starts with nothing of the last", "core/fold.blood", "if size > room && first < turns.len() { break }", "break"),
+    ("what was looked up is taken for something that was said", "core/fold.blood", "!results && !text.starts_with(FROM_BEFORE)", "!results"),
+    ("results that were put away can't be read again", "core/fold.blood", "more(call: $n, from: $at)", "more(call: 0, from: $at)"),
+
+    # Looking things up.
+    ("wiped words are looked up again", "agent/past.blood", "let hidden = state.struck.clone()", "let hidden: Vec<u32> = []"),
+    ("recall finds wiped words", "agent/past.blood", "if struck.contains(n) || e.event is .Heard", "if e.event is .Heard"),
+    ("recall finds wiped words by their marks", "agent/past.blood", "if marks { s.scan(last, struck, true)? }", "if marks { s.scan(last, [], true)? }"),
+    ("what led to a dropped note is brought up again", "agent/past.blood", "    hidden.append_cloned(state.faded)\n", ""),
+    ("marks of someone else are believed", "agent/marks.blood", "if from == 0 && !is_own(last, b)? { return 0 }", ""),
+    ("damaged marks are believed", "agent/marks.blood", "if std.bytes.load_u32_le(b, at) != sum_of(b.view_range(at + 4, end)) { return .None }", ""),
+    ("a hole in the marks is passed over", "agent/marks.blood", "if first != known || next <= first { return known }", "if next <= first { return known }"),
+
+    # The store.
+    ("someone is erased before it is known that they are gone", "store/store.blood", "        fail std.sys.IoError { kind: .WouldBlock, path: s.folder.clone() }\n    }\n    let done", "        return\n    }\n    let done"),
+    ("the table moves on before the erasing", "store/states.blood", "|| s.broken || s.leaving > 0 { return false }", "|| s.broken { return false }"),
+    ("erasing isn't finished after a crash", "store/store.blood", "if !s.broken { for g in gone { s.erase(g)? } }", ""),
+    ("states of someone who is gone stay", "store/states.blood", "    s.erase_states(gone.key, gone.took)?\n", ""),
+    ("the marks of someone who is gone stay", "store/states.blood", "    drop_marks(s.folder, gone.key)?\n", ""),
+    ("a failed write counts", "store/store.blood", "    if !well { s.broken = true }\n", ""),
+    ("nobody hears that the disk failed", "store/shelf.blood", "if s.broken { return .Broken { folder: s.folder.clone() } }", "if s.broken { return .Done }"),
+    ("half a frame is taken for part of the next one", "store/store.blood", "if end < size && !s.broken { std.sys.Fs.truncate(fd, end)?; std.sys.Fs.sync(fd, .Stable)? }", ""),
+    ("damage in the middle is skipped", "store/store.blood", "if !all_zero(b) && any_after(b, 0, number) { fail Corrupt { at } }", ""),
+    ("a new file begins while the last frame is on its way", "store/store.blood", "s.end >= s.long && s.pen is .Some(_)", "s.end >= s.long"),
+    ("a letter that came meanwhile wakes nobody", "store/store.blood", "place.due = if place.mail > h.took { sooner(h.due, place.due) } else { h.due }", "place.due = h.due"),
+    ("letters on their way to the disk are missed", "store/store.blood", "if s.waits(place) || s.flies(place) {\n        let h", "if s.waits(place) {\n        let h"),
+    ("the state of someone else is believed", "store/states.blood", "std.bytes.load_u64_le(b, 8) != key || harness", "harness"),
 ]
 
 
@@ -77,13 +108,13 @@ def run(mutant):
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp) / "blood"
         # Everything, because the lock file has to match the packages.
-        shutil.copytree(HERE, root, ignore=shutil.ignore_patterns(".blood", "bin"))
-        path = root / "core" / name
+        shutil.copytree(HERE, root, ignore=shutil.ignore_patterns(".blood", "bin", "target"))
+        path = root / (name if "/" in name else "core/" + name)
         text = path.read_text()
         if text.count(old) != 1:
             return what, f"can't apply: {text.count(old)} matches"
         path.write_text(text.replace(old, new))
-        done = subprocess.run(["blood", "test", "core", "--release"], cwd=root, capture_output=True, text=True, timeout=300)
+        done = subprocess.run(["blood", "test", path.parent.name, "--release"], cwd=root, capture_output=True, text=True, timeout=300)
         out = done.stdout + done.stderr
         if "refused=0" not in out:
             return what, "doesn't compile: " + out[-600:]
@@ -93,11 +124,13 @@ def run(mutant):
         return what, "caught: " + (why[0].split("custom:")[1][:150] if why else "by another test")
 
 
-clean = run(("nothing", "next.blood", "pub fn next(", "pub fn next("))
-if clean[1] != "NOT CAUGHT":
-    sys.exit(f"The tests must pass before anything is broken. {clean[1]}")
+chosen = [m for m in MUTANTS if " ".join(sys.argv[1:]) in m[0]]
+for name, line in (("next.blood", "pub fn next("), ("agent/past.blood", "namespace harness.past"), ("store/states.blood", "namespace harness.store")):
+    clean = run(("nothing", name, line, line))
+    if clean[1] != "NOT CAUGHT":
+        sys.exit(f"The tests must pass before anything is broken. {clean[1]}")
 with concurrent.futures.ThreadPoolExecutor(2) as pool:
-    results = list(pool.map(run, [m for m in MUTANTS if " ".join(sys.argv[1:]) in m[0]]))
+    results = list(pool.map(run, chosen))
 for what, verdict in results:
     print(f"{what}: {verdict}")
 missed = [r for r in results if not r[1].startswith("caught")]

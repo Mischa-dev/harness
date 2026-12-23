@@ -60,6 +60,8 @@ pub linear struct Store {
     state_end: u64
     /// How far [[Store.squeeze]] has come, and in which file.
     squeezed: (u32, u64)
+    /// How many are gone and not erased yet.
+    leaving: u64
     agenda: Agenda
     /// How long a history file gets before the next one begins.
     long: u64
@@ -108,7 +110,7 @@ priv fn with_table(folder: str, move lock: std.os.Fd) -> Store needs { std.sys.F
     Store {
         folder: folder.clone(), lock, logs: Vec.new_linear<File>(), states: Vec.new_linear<File>(), pen: .None, table, shape, counted: shape.agents, live,
         fresh: Map.new<u64, Small>(), older: Shared.new<Map<u64, Small>>(Map.new<u64, Small>()), frame: std.bytes.Bytes.new(),
-        end: 0, room: 0, number: shape.number, aloft: Shared.new<std.bytes.Bytes>(std.bytes.Bytes.new()), aloft_at: 0, safe: Shared.new_atomic<u64>(0), round: Shared.new<std.sync.WaitFlag>(std.sync.WaitFlag.new()), state_end: 0, squeezed: (0, 0), agenda: Agenda.new(8_192), long: LONG_FILE, broken: false,
+        end: 0, room: 0, number: shape.number, aloft: Shared.new<std.bytes.Bytes>(std.bytes.Bytes.new()), aloft_at: 0, safe: Shared.new_atomic<u64>(0), round: Shared.new<std.sync.WaitFlag>(std.sync.WaitFlag.new()), state_end: 0, squeezed: (0, 0), leaving: 0, agenda: Agenda.new(8_192), long: LONG_FILE, broken: false,
     }
 }
 
@@ -212,7 +214,8 @@ priv fn Store.catch_up(mut s: Store) needs { std.sys.Fs } fails { std.sys.IoErro
             }
             s.number += 1
             // After a table was lost there may be a million of these, and they needn't all be in memory.
-            if s.fresh.len() >= MANY * 4 && !s.broken { s.tidy_until(place_in(n, at + frame.len()))? }
+            // Whoever is gone has to be erased first, and that comes after everything was read.
+            if s.fresh.len() >= MANY * 4 && !s.broken && gone.is_empty() { s.tidy_until(place_in(n, at + frame.len()))? }
         }?
         if newest {
             // What is left of a write that a crash cut short must not be taken for part of the next one.
@@ -442,7 +445,11 @@ priv fn Store.mark_safe(s: Store, place: u64) { s.safe.with { a => a.store(place
 /// Writes everything that is waiting, and comes back when it is on disk.
 pub fn Store.save(mut s: Store) needs { std.sys.Fs } fails { std.sys.IoError } {
     let f = s.depart()
-    let .Some(f) = move f else { return }
+    let .Some(f) = move f else {
+        if s.frame.len() == FRAME { return }
+        // Someone else is writing. Whoever shares the store has to wait for them, with `settle`.
+        fail std.sys.IoError { kind: .WouldBlock, path: s.folder.clone() }
+    }
     let done: Result<(), std.sys.IoError> = try f.land()
     s.landed(move f, done is .Ok(_))
     done?

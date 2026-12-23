@@ -23,17 +23,17 @@ So these are not separate systems. Each is a few kinds of event and a rule in `n
 | Steering, interrupting, stopping | An event that `next` sees at the next step |
 | Workers | An agent with a smaller log, a budget taken from its boss, and one report |
 | Replay and simulation | The same function with a scripted model and a clock of its own |
-| Idle agents | A file, and one line in memory with the time it is due |
+| Idle agents | 32 bytes in a table on disk, with the time it is due |
 
-There is no database, no queue, no scheduler process and no plugin loader.
+There is no database engine, no queue, no scheduler process and no plugin loader.
 
 ## What happens to a message
 
 1. A line of JSON arrives at the harness's socket, from the terminal, a webhook, a script or Agent Workspace. The line goes to that agent's desk.
-2. The agent wakes on a thread of its own: its log is read and becomes its state.
-3. The message is written to the log. Only then does the sender hear that it was kept.
+2. The message is written to the store. Only then does the sender hear that it was kept.
+3. The agent wakes on a thread of its own: its newest state is read, and what happened since is applied to it.
 4. Words from outside go to a reader first, a model call with no tools. The agent sees the reader's account and never the words.
-5. `next` says to ask the model. The request goes through the broker, which adds the key and TLS.
+5. `next` says to ask the model. If the conversation was put away before, what the message is about is looked up first. The request goes through the broker, which adds the key and TLS. While the model thinks, the agent has no thread and isn't in memory: its call is one socket among those the host watches.
 6. The model's calls are judged by the walls. Each is run, refused, or held for a yes. What it will do is in the log before it is done.
 7. The reply goes out. With nothing left to do, the agent rests. Its thread is gone at once, and its state and buffers a second after everyone has come to rest. Until then the next message finds it as it was.
 
@@ -46,7 +46,8 @@ Each part is a Blood package. Its `caps` say what it may touch, and the compiler
 | `core` | Events, state and `next` | nothing |
 | `script` | Runs the small programs a model writes (Code Mode) | nothing |
 | `wire` | Provider formats, streaming, HTTP | nothing |
-| `log` | An append-only file of batches that count whole or not at all | files |
+| `store` | The lives of all agents: one history, a table to find them, and their newest states | files |
+| `small` | Sorting and a checksum, made for small programs | nothing |
 | `settings`, `home` | The folder an agent lives in | files |
 | `walls` | Judges every call before it runs | files, to follow links |
 | `agent` | The loop, and the agent's own tools: say, remind, remember, recall | clock, files |
@@ -58,6 +59,7 @@ Each part is a Blood package. Its `caps` say what it may touch, and the compiler
 | `broker` | Holds the keys and does TLS, in a process of its own | files, network, OpenSSL |
 | `hook` | Signed webhooks, in a process of its own: `harness hook` | files, network |
 | `page` | Reads public web pages, as an MCP server of its own: `harness page` | network, `curl` |
+| `index` | Finds words in a million messages in 7 ms. No program uses it yet. [The journal](docs/journal.md) says why | files |
 | `tiny`, `full`, `exam` | Programs put together from these | |
 | `embed` | The small agent as a C library, with the tools of the program that loads it | Clock, files, network, calling the address it was given |
 
@@ -75,25 +77,45 @@ These are services in Blood: an interface that a program provides once, where it
 | `Outlet` | how messages go out | channels |
 | `Clock`, `Fs`, `Net` | the machine | simulated days |
 
-The loop is `next`, a plain function on plain data. A different loop is a different function on the same state, and the log, tools, walls and host stay. The context is what `apply` puts in `messages`, plus the notes and reminders shown at the start of each conversation.
+The loop is `next`, a plain function on plain data. A different loop is a different function on the same state, and the log, tools, walls and host stay. The context is what `apply` puts in `messages`, plus what `harness.past` looks up. Everything is in the log as it was said, so another way to choose can be tried on the same lives.
+
+## Where it is kept
+
+Everyone shares one folder, `store/`:
+
+| File | What | If it is lost |
+| --- | --- | --- |
+| `1.log`, `2.log`, ... | The history: every record of every agent, in the order it happened. Each points to the one before it in the same life | That is the data |
+| `1.state`, ... | The newest state of each agent, so it doesn't have to be made from its whole life | Made again from the history |
+| `table` | 32 bytes for each agent: its newest record, state and letter, and when it is due | Made again from the history |
+| `marks/` | For lives with more than 256 things in them: numbers for the words of each passage, to look things up quickly | Made again from the history |
+
+- **One flush for everyone who waits.** Whoever finds nobody writing takes everything along that is waiting. Nothing is confirmed, sent or run before it is on disk. That holds with one agent and with ten thousand.
+- **A crash** can only cut off the end of the history, and nothing in it was confirmed. Damage anywhere else is refused, and never skipped. At the start, only what the table doesn't know yet is read, at most 32 MB.
+- **Removing an agent** is first written down and then overwrites its records with zeros. A crash in between is finished at the next start. The disk may keep old copies of what was overwritten, as with any file.
+- **Names are found by a 64-bit number** made from them. With a million agents, the chance that any two get the same one is 1 in 37 million. The second would then not be created, because its name counts as taken.
+- Every record names its agent by that number, and nobody reads a record that isn't theirs.
 
 ## What the model sees
 
 - The same instructions and tools at the start of every request, so the provider keeps them cached. The first request with 17 tools is about 1,500 tokens.
 - Each turn adds only what is new: the time, who wrote, and the words.
+- **Old conversations leave its sight and not the log.** After five minutes without a word, or an hour if the provider keeps its cache that long, or at 12,000 tokens, the conversation is put away. The next turn starts with the last few exchanges in short, the notes, and up to 2,500 bytes that are looked up for it.
+- **What is looked up** are the owner's own words and the agent's, exactly as they were said, with their dates. Rare words count more, and so does what the owner said and what sounds like a rule: "never", "always ask", "don't". It works by words and not by meaning, so the agent is told to search on with `recall` when something is missing.
+- **What must not come up doesn't.** Words from outside are only found as the reader told them. What the owner wants wiped is never found again. What led to a note that was dropped isn't brought up unasked.
 - A long result is cut in the middle, and `more` reads on. All of it stays in the log.
-- When a conversation gets long, the agent writes itself a handoff and starts a new one with it, its notes and its reminders. Nothing is summarized behind its back.
+- In a long turn, old results are cut to their first words, with the number under which `more` reads them again. Nothing is summarized behind its back.
 - `recall` searches everything it ever heard, said and found.
 - News that nobody asked about waits a minute for more, and a cheaper model decides if it is worth waking for.
 - Nothing is asked of a model when a rule can decide: due times, quiet hours, budgets, retries.
 
 ## Decisions and why
 
-- **No database.** Linking Blood's SQLite engine makes a 5 MB program, for something the log already does.
+- **No database engine.** Linking Blood's SQLite makes a 5 MB program, for something the log already does. The store is about 1,300 lines, and does only what agents need.
+- **One history for everyone.** With a folder for each agent, a million of them are millions of files, and each flush is for one agent alone.
 - **Keys and TLS stay outside the agent's process.** This is the boundary the Rust runtime has. TLS is OpenSSL, because Blood's own isn't audited.
 - **Code Mode has no sandbox process.** Tern and Nib run QuickJS on Wasmtime, a helper of 19 MB that takes about a second to start. An interpreter with no caps can't reach anything but the tools it is given.
-- **A thread only for who is awake.** Everything waits in one `epoll` call. An idle agent has no thread, timer or open file.
-- **At the start they look around one at a time**, except those with mail. With a thread for each, 1,000 agents took 6.5 MB and now take 3.4.
+- **A thread only for who is doing something.** Everything else waits in one `epoll` call. An agent that rests has no thread, timer, open file or memory. One that waits for its model has a socket and about 1 KB.
 - **A trusted terminal is whoever can open the socket.** The folder is closed to other users.
 - **The page in the browser is a client like the terminal,** in a process of its own that runs only while you want it. Its address holds a random word, and every request needs it. Requests for another host name are refused, so a page from elsewhere can't use it. What an agent wrote is shown as text and never as HTML.
 

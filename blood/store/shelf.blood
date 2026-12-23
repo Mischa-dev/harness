@@ -124,7 +124,11 @@ pub layer Shelf.Open(store: Shared<Mutex<Store>>): Shelf needs { std.sys.Fs } {
         let folder = store.with_mutex { mut s => s.folder.clone() }
         write_marks(folder, last.head.key, at, bytes)?
     }
-    fn remove(name: str) fails { std.sys.IoError } { store.with_mutex({ mut s => s.remove(key_of(name))? }) }
+    fn remove(name: str) fails { std.sys.IoError } {
+        let .Some(gone) = store.with_mutex({ mut s => s.say_gone(key_of(name))? }) else { return }
+        settle(store, gone.at)?
+        store.with_mutex({ mut s => s.erase_gone(gone, true)? })
+    }
     fn tidy() fails { std.sys.IoError } {
         let work: Option<Tidying> = store.with_mutex({ mut s => s.start_if_untidy()? })
         if move work is .Some(t) {

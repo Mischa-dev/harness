@@ -28,7 +28,8 @@ This is a bound and not a proof. Something that needs nine steps would be missed
 ## Tested
 
 - **The tests notice.** The core is broken on purpose in 48 ways, and the tests catch all 48. The first version of the model passed while an approved call could never run. Only these breakages showed it.
-- **The log.** Cut at every byte, it loses only the batch being written. With any bit flipped before the last batch, it refuses to open instead of skipping.
+- **The store.** Cut at every byte of a write, it loses only that write. With any bit flipped before the last write, it refuses to open instead of skipping. A disk that fails is noticed at once, and nothing after that counts as kept. Eight threads write into one store with a new history file every few frames, and every life comes back whole.
+- **Looking things up.** The quick way finds exactly what reading everything finds: compared over random lives at every stage, with things wiped, and with marks that are damaged, missing, cut short, or left by someone who had the name before.
 - **Kills.** A host is killed at random moments while bills are paid through an MCP server, 144 rounds in the last long run. No bill was paid twice and no message was lost.
 - **Walls.** 250,000 random effects gave the same verdict as the Rust walls, apart from the places where Blood is stricter on purpose.
 - **Code Mode.** 252 chosen and 60,000 random scripts gave the same results as Node.

@@ -212,6 +212,44 @@ test "someone who is removed leaves nothing behind, even after a crash halfway" 
     }
 }
 
+test "nothing is erased before it is on disk that they are gone" {
+    provide { std.sys.MemFs } {
+        let s = Store.open(F)?
+        defer s.close()
+        for n in ["a", "b"] { let _ = s.born(n, 0)? }
+        add(mut s, "a", "still here", 0)?
+        s.save()?
+        // Somebody else is writing, so nothing else can get to the disk now.
+        add(mut s, "b", "on its way", 0)?
+        let f = s.depart()
+        let went: Result<(), std.sys.IoError> = try s.remove(key_of("a"))
+        let bytes: Option<Vec<u8>> = try std.sys.Fs.read("$F/1.log")
+        match move f {
+            .Some(f) => { let done: Result<(), std.sys.IoError> = try f.land(); s.landed(move f, done is .Ok(_)) }
+            .None => {}
+        }
+        assert went is .Err(_) && std.text.from_utf8_lossy(bytes ?? []).contains("still here")
+    }
+}
+
+test "the table waits until those who are gone are erased" {
+    provide { std.sys.MemFs } {
+        using(F) { mut s =>
+            for n in ["a", "b"] { let _ = s.born(n, 0)? }
+            add(mut s, "a", "the secret", 0)?
+            for i in 0..2_000u64 { let _ = s.born("x$i", 0)? }
+            assert s.is_untidy()
+            // As another thread would find it, while the one who removes "a" waits for the disk.
+            let gone = s.say_gone(key_of("a"))?
+            s.save()?
+            assert gone is .Some(_) && !s.is_untidy()
+        }?
+        using(F) { mut s => assert life(s, "a")? == ["nobody"] }?
+        let bytes: Vec<u8> = std.sys.Fs.read("$F/1.log")?
+        assert !std.text.from_utf8_lossy(bytes).contains("the secret")
+    }
+}
+
 test "states move out of files that are mostly old ones" {
     provide { std.sys.MemFs } {
         let big = std.bytes.Bytes.zeroed(1_000_000)
