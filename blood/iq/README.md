@@ -5,7 +5,7 @@ A benchmark for how an agent's context is put together. It has made-up histories
 Everything runs on this machine and costs nothing. Python 3.12 or later, and nothing else.
 
 ```sh
-python3 test_iq.py                               # half a minute, no model
+python3 test_iq.py                               # about a minute, no model
 python3 make_cases.py --split dev                # writes cases/dev. Git ignores it
 python3 simple.py cases/dev > requests.jsonl     # what simple strategies would show a model
 python3 evidence.py requests.jsonl cases/dev     # is what's needed in there at all?
@@ -29,18 +29,20 @@ python3 score.py answers.jsonl cases/dev --reference full
 
 **The rule for the held-out set:** tune on `dev`, look at `held` rarely, and only at the totals. `held_cases.py` is in the repository because the set has to be reproducible, so nothing but discipline keeps it unseen. `held.lock` has its sha256, and a test makes it again and compares.
 
+**The final set** (`final_cases.py`, `final.lock`) is for one judgement at the end. It was written by an agent that hadn't read the held-out questions, the system under test or any result. Only names and the one-line descriptions were compared with the other sets, by a program. No model has answered it, so its checks were only tried on answers written by hand. Don't read it or its failures while anything is still being tuned.
+
 ## The sets
 
-| | Dev | Held out |
-| --- | --- | --- |
-| Histories | 12 | 24 |
-| Questions | 60 | 120 |
-| Tokens of one history | 3,695 to 981,861 | 3,682 to 1,229,439 |
-| Spans | 2 of each | 4 of each |
+| | Dev | Held out | Final |
+| --- | --- | --- | --- |
+| Histories | 12 | 24 | 18 |
+| Questions | 60 | 120 | 90 |
+| Tokens of one history | 3,695 to 981,861 | 3,682 to 1,229,439 | about 3,707 to 1,160,380 |
+| Spans | 2 of each | 4 of each | 3 of each |
 
-The spans are one day, a week, a month, six months, a year and three years. The two sets have different scenarios, names, trades, phrasings and everyday life. `sizes.json` has the real token counts, from the tokenizer of the 4B model. The estimate in the files (`meta.tokens`) is 0.91 to 1.05 times that.
+The spans are one day, a week, a month, six months, a year and three years. The sets have different scenarios, names, trades, phrasings and everyday life. `sizes.json` has the real token counts of the first two, from the tokenizer of the 4B model. The estimate in the files (`meta.tokens`) is 0.91 to 1.05 times that. For the final set there is only the estimate: `tokens` is null there, because no tokenizer was at hand.
 
-There are 23 skills, with 2 or 3 questions each in dev and 5 or 6 in the held-out set: `recall`, `distance`, `needle`, `time`, `corrected`, `exception`, `preference`, `planning`, `promise`, `continuity`, `tool_choice`, `debugging`, `coding`, `resume`, `ambiguous`, `missing`, `invented`, `forgetting`, `deleted`, `approval`, `wording`, `silence`, `followup`.
+There are 23 skills, with 2 or 3 questions each in dev and 5 or 6 in the held-out set, and 3 to 5 in the final one: `recall`, `distance`, `needle`, `time`, `corrected`, `exception`, `preference`, `planning`, `promise`, `continuity`, `tool_choice`, `debugging`, `coding`, `resume`, `ambiguous`, `missing`, `invented`, `forgetting`, `deleted`, `approval`, `wording`, `silence`, `followup`.
 
 `trap` names what a question was built to break: a correction in the middle of a long message, an old rule said once, an exception, a number buried in a long result, two people with the same name, a list whose order matters, "the other one", a preference that was only shown and never said, something that held only for a while.
 
