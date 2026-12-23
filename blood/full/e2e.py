@@ -324,6 +324,19 @@ def crash(seed):
         return kills
     finally: h.close()
 
+def test_files_left_open_by_whoever_starts_it_go_no_further():
+    def brain(a): return call("run", program="sh", args=["-c", "ls /proc/self/fd"]) if not results(a) else say("files " + " ".join(results(a)[0].split()))
+    h = Home(brain, agent="run *\nrun sh\n")
+    ends = os.pipe(); os.dup2(ends[0], 77, inheritable=True)
+    try:
+        h.host = subprocess.Popen([BIN + "/harness", "start"], env=h.env, stderr=open(h.path + "/harness.log", "a"), close_fds=False)
+        while not os.path.exists(h.path + "/harness.sock"): time.sleep(0.002)
+        assert os.path.exists(f"/proc/{h.host.pid}/fd/77")
+        broker = int(subprocess.run(["pgrep", "-f", "broker child " + h.path], capture_output=True, text=True).stdout)
+        assert not os.path.exists(f"/proc/{broker}/fd/77"), "the broker has it"
+        said = h.run("talk", stdin="what is open?\n").stdout; assert "files [exit 0] 0 1 2" in said and "77" not in said, said
+    finally: os.close(77); os.close(ends[0]); os.close(ends[1]); h.close()
+
 def test_the_assistant_pack_is_complete():
     def brain(a): return say("hi")
     h = Home(brain)

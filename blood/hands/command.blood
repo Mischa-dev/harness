@@ -20,6 +20,17 @@ const MOST_CHECKED: u64 = 200_000
 /// Bubblewrap takes no more than 9,000 arguments, with the program's own.
 const MOST_ARGUMENTS: u64 = 9_000
 
+/// Whoever started this program may have left files open in it, and every program it starts would get
+/// them too, past any sandbox. From here on they end here.
+pub fn keep_files_here() needs { std.sys.Fs, std.os.Libc } {
+    let open = std.sys.Fs.list("/proc/self/fd") catch { _ => return }
+    for f in open {
+        let number: Option<i64> = try f.name.parse_i64()
+        // The first three are given to each program on purpose. One that is gone again is no loss.
+        if number is .Some(n) && n > 2 { let _ = try std.os.Libc.fcntl(n.to_i32(), std.os.F_SETFD, std.os.FD_CLOEXEC) }
+    }
+}
+
 fn Hands.command(h: Hands, program: str, args: Vec<str>, dir: str, seconds: Option<i64>) -> str
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door }
     fails { std.os.Errno, harness.policy.ToolFailed } {
@@ -28,6 +39,7 @@ fn Hands.command(h: Hands, program: str, args: Vec<str>, dir: str, seconds: Opti
     if !(std.sys.Fs.exists(h.bwrap) ?? false) {
         fail problem("nothing was run: programs only run in a sandbox, and bubblewrap isn't installed at `${h.bwrap}`")
     }
+    keep_files_here()
     let start = h.place(dir, false)?
     let box = h.sandbox()?
     defer h.tidy(box.made)
