@@ -27,7 +27,7 @@ This is a bound and not a proof. Something that needs nine steps would be missed
 
 ## Tested
 
-- **The tests notice.** The core, the store, the lookup and the host are broken on purpose in @MUT@ ways, and the tests catch all of them. The first version of the model passed while an approved call could never run. Only these breakages showed it.
+- **The tests notice.** The core, the store, the lookup and the host are broken on purpose in 115 ways, and the tests catch all of them. The first version of the model passed while an approved call could never run. Only these breakages showed it.
 - **The store.** Cut at every byte of a write, it loses only that write. With any bit flipped before the last write, it refuses to open instead of skipping. A disk that fails is noticed at once, and nothing after that counts as kept. Eight threads write into one store with a new history file every few frames, and every life comes back whole.
 - **Looking things up.** The quick way finds exactly what reading everything finds: compared over random lives at every stage, sorted and not, with things wiped, and with marks that are damaged, missing, cut short, or left by someone who had the name before.
 - **A million agents.** They were really made, on one disk and in one host, and then woken, flooded, killed and cleaned up. After a kill, 200 picked at random still knew what only they had been told. The host was a test host with a pretend model inside it and no broker. Kills were of the program, not the machine. [All results](scale-1000000.json).
@@ -36,7 +36,7 @@ This is a bound and not a proof. Something that needs nine steps would be missed
 - **Walls.** 250,000 random effects gave the same verdict as the Rust walls, apart from the places where Blood is stricter on purpose.
 - **Code Mode.** 252 chosen and 60,000 random scripts gave the same results as Node.
 - **Sandbox.** Tests check for credentials, network, other processes, open files, links that move between check and use, and renamed folders. For git, they try to read credentials from diffs, old commits and by the hash of a file, to commit protected files, and to change git's settings and hooks from inside.
-- **Broker.** 70 tests: keys that leak into errors, logs or redirects, bad certificates, slow and broken providers, smuggled headers.
+- **Broker.** 71 tests: keys that leak into errors, logs or redirects, bad certificates, slow and broken providers, smuggled headers.
 - **Phone.** Against a stand-in for Telegram: strangers, groups, buttons for another call, forwarded messages, long texts, and either side being away. Everything arrived once.
 - **Web pages.** Private addresses are refused, whether they are written in odd ways, hide behind a name or come from a redirect. The agent never sees a page itself.
 - **Parsers.** Random and damaged bytes for HTTP, streams, provider replies, MCP messages, settings and scripts.

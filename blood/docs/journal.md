@@ -349,3 +349,24 @@ speaks up where tern's way says that it doesn't know, which makes more answers r
 
 **A mistake on the way:** the run was paused for 50 minutes while timings were taken, and one life failed when it went
 on. That life was asked again from the start.
+
+## 17. The last look
+
+**Two numbers nobody had read.** The comparison with the earlier systems has a column for a start with 1,000 agents
+that are all new. It said 127 ms, and 9 in the first version. Each of them was put into the store by itself, with a flush
+each. The start now does it with one flush for all: 47 ms, and 222 before on the same slow afternoon. A later start with
+the same 1,000 agents takes 13. The first version was quicker because it only noted the names and did the rest later.
+
+**A machine that changes under the measurements.** This is a virtual machine on a shared host. In the afternoon
+everything became 30 to 90% slower for hours, the old program too, with nothing of ours running. An old
+binary of the turn benchmark on a RAM disk served as a yardstick: 330 µs when it is calm, and 380 to 610 then.
+Timings now also record how much of the processor other machines took, which was only 0 to 3%, so that alone doesn't show
+it.
+
+The published run was made when most of that had passed. Turns, starts and memory are within a tenth of the calm run
+from noon. An answer (2.8 ms, 2.1 at noon), 500 at once (297, 255) and the search over 10,000 messages (0.5, 0.3) are not.
+
+**Was that the machine, or the fixes since noon?** The old program was slower for an answer as well, and not for 500 at once.
+So the version from noon, the one before the last fixes and the current one were timed in turns, six rounds
+each: 302, 286 and 292 ms for 500 at once, and 2.29, 2.22 and 2.26 ms for an answer. The fixes cost nothing that can be seen.
+Programs that take turns can be compared, and numbers from different hours can't.

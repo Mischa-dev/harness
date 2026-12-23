@@ -7,7 +7,7 @@ Rules for this work: no releases, deploys, real accounts, paid models or merges 
 ## Done
 
 - The runtime: log, core, walls, tools, sandbox, Code Mode, MCP, Agent Workspace, workers, host, broker, webhooks, command line, a page for the browser, Telegram, reading web pages.
-- Programs: `tiny`, `harness`, `broker`, `hook`, `page`, `exam`, and `examples/shop`. A C library, `libharness.so`.
+- Programs: `tiny`, `harness` (with `harness hook` and `harness page` in it), `broker`, `exam`, and `examples/shop`. A C library, `libharness.so`.
 - `make demo`, `make evaluate`, a Nix flake, a pinned install, CI on x86-64 and ARM64.
 - One store for all agents, tried with a million. Agents that wait for a model without a thread.
 - A new way to choose what an agent sees, and a benchmark of made-up lives for it, `iq/`. `docs/journal.md` has the numbers.

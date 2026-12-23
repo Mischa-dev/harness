@@ -2,7 +2,7 @@
 
 ## What isn't Blood
 
-All of the runtime's own code is Blood: about @LINES@ lines without blanks, comments and tests. Python is used for tests, measuring and the demo, and nothing that is installed needs it.
+All of the runtime's own code is Blood: about 17,200 lines without blanks, comments and tests. Python is used for tests, measuring and the demo, and nothing that is installed needs it.
 
 A running harness also uses these:
 
@@ -46,9 +46,9 @@ A running harness also uses these:
 
 ## Measured, and not as good as hoped
 
-- An answer takes about 1.5 ms and not less than one, mostly waiting for the disk.
-- A search for a word that is in every message still goes through all of them: about 70 ms and 100 MB for a million messages, and under 1 ms for 10,000.
-- The lookup before a turn gets slower as a life gets longer: @LATE@
+- An answer takes 2 to 3 ms and not less than one. It waits for the disk, looks through the past, and wakes the agent twice.
+- A search for a word that is in every message still goes through all of them: about 94 ms and 100 MB for a million messages, and under 1 ms for 10,000.
+- The lookup before a turn gets slower as a life gets longer: 3.1 ms after 9,900 turns and 5.9 after 29,700, without a disk. At the start of a life it is 0.03.
 - It goes by words. On questions that nobody had seen, the answer was in sight for about three in four. [The journal](journal.md) has the details.
 - In the first month of a life, sending the whole conversation shows more than looking things up: 38 of 42 answers were in sight, and 29 with the lookup. The setting `keep` gives that back, for about four times the bytes.
 - After thousands of turns one agent's process holds up to about 8 MB, from 2.7 at the start. It stops growing there. Most of it is memory that was freed and that the allocator keeps.

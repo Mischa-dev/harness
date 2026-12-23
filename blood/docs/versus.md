@@ -6,17 +6,17 @@ No real model was used. A small local program answers every request at once with
 
 ## The short version
 
-- **Where Blood is better:** size, memory, starting, many agents at once, and searching. A thousand idle agents take 3.5 MB together. In the other compiled systems one more agent is one more process of 1 to 2 MB, in the Personal Agents 0.2 MB, and in the assistants about 110 MB. A search over 10,000 messages takes 2.2 ms, and 7 to 41 in the others.
-- **Where Blood is worse:** An answer in a long conversation takes 2.3 ms like in tern, and took 1.6 in the first Blood version. It keeps 4.6 KB on disk for each message, eight times as much as that version. The first request is about 1,650 tokens, and 418 in tern. A conversation that goes on without a pause is sent as it is until it is 12,000 tokens long, so these requests are 29 KB on average. tern's are 3 and the Personal Agent's 7. How much of what matters is in them is measured in the [report](report.html).
-- **What this can't show:** Blood has never been used with a real model. The assistants do far more than any other system here, and most of their weight comes from that.
+- **Where Blood is better:** size, memory, starting, many agents at once, and searching. A thousand idle agents take 3.6 MB together. In the other compiled systems one more agent is one more process of 1 to 2 MB, in the Personal Agents 0.2 MB, and in the assistants about 110 MB. A search over 10,000 messages takes 2.9 ms, and 7 to 41 in the others.
+- **Where Blood is worse:** An answer in a long conversation takes 3.0 ms. It is 2.3 in tern, and was 1.6 in the first Blood version. Those were measured when this shared machine was faster. Then this one took 2.3 as well. It keeps 4.6 KB on disk for each message, eight times as much as that version. The first request is about 1,650 tokens, and 418 in tern. A conversation that goes on without a pause is sent as it is until it is 12,000 tokens long, so these requests are 29 KB on average. tern's are 3 and the Personal Agent's 7. How much of what matters is in them is measured in the [report](report.html).
+- **What this can't show:** What a real model makes of it. A small one has answered 45 questions, and the [journal](journal.md#16-a-real-model-at-last-a-small-one) has the result. The assistants do far more than any other system here, and most of their weight comes from that.
 
 ## What was compared
 
 | System | Commit | What ran |
 |---|---|---|
-| Blood | @COMMIT@ | `harness` and `broker`, built for size |
+| Blood | 6e4e106 | `harness` and `broker`, built for size |
 | Blood, first version | f7ea467 | The same, before there was one store for all agents. Measured then and not again |
-| Blood tiny | @COMMIT@ | `tiny`, the smallest whole agent. It has notes, recall and reminders, and no files, commands, MCP, workers or Code Mode |
+| Blood tiny | 6e4e106 | `tiny`, the smallest whole agent. It has notes, recall and reminders, and no files, commands, MCP, workers or Code Mode |
 | Rust runtime | 85509b6 | `harness-daemon run` and `harness-daemon proxy` |
 | Rust runtime + memory | 6060bf3 | The same, with the memory system of pull request 34 |
 | tern | 462dec4 | `tern rpc` |
@@ -40,7 +40,7 @@ The machine is a virtual one with 4 cores at 2.1 GHz, 16 GB of memory, Linux 6.1
 
 | | Programs | Stripped | As .xz | Helper for Code Mode | Installed | Installed, .xz | Lines of code | Of tests | Packages, direct / all | Clean build, s |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Blood | 2.1 MB | 2.1 MB | 965.0 KB | - | 2.1 MB | 934.3 KB | 17,210 | 5,980 | 0 | - |
+| Blood | 2.1 MB | 2.1 MB | 964.7 KB | - | 2.1 MB | 933.9 KB | 17,212 | 6,002 | 0 | - |
 | Blood tiny | 742.8 KB | 742.8 KB | 337.2 KB | - | 742.8 KB | 337.2 KB | 6,310 | 3,498 | 0 | - |
 | Blood, first version | 2.2 MB | 2.2 MB | 939.0 KB | - | 2.2 MB | 903.0 KB | 13,309 | 4,186 | 0 | 60.4 |
 | Blood tiny, first version | 901.2 KB | 901.2 KB | 385.5 KB | - | 901.2 KB | 385.5 KB | 3,284 | 1,893 | 0 | 26.4 |
@@ -58,8 +58,8 @@ The machine is a virtual one with 4 cores at 2.1 GHz, 16 GB of memory, Linux 6.1
 
 | | Version or help | Status | New home to first answer | After kill -9, with a history |
 |---|---|---|---|---|
-| Blood | 1.59 / 1.89 / 2.07 | 1.73 / 2.15 / 2.29 | 8.44 / 10.2 / 10.2 | 12.51 / 12.83 / 12.83 |
-| Blood tiny | - | - | 5.15 / 7.09 / 7.09 | 20.17 / 23.28 / 23.28 |
+| Blood | 1.68 / 1.87 / 2.05 | 1.85 / 2.06 / 2.21 | 8.48 / 9.86 / 9.86 | 12.51 / 14.06 / 14.06 |
+| Blood tiny | - | - | 4.64 / 5.31 / 5.31 | 20.57 / 24.68 / 24.68 |
 | Blood, first version | 1.43 / 1.69 / 1.78 | 1.5 / 1.83 / 2.11 | 7.8 / 10.35 / 10.35 | 10.41 / 12.2 / 12.2 |
 | Blood tiny, first version | - | - | 3.61 / 5.27 / 5.27 | 5.73 / 5.91 / 5.91 |
 | Rust runtime | - | 3.03 / 3.68 / 9.67 | 24.51 / 31.16 / 31.16 | 20.72 / 22.72 / 22.72 |
@@ -76,8 +76,8 @@ The machine is a virtual one with 4 cores at 2.1 GHz, 16 GB of memory, Linux 6.1
 
 | | Answer | First 100 | Last 100 | A tool call | Turns a second | The same, with the model server | Processor time |
 |---|---|---|---|---|---|---|---|
-| Blood | 2.83 / 4.14 / 5.52 | 1.74 | 3.15 | 1.08 / 1.48 / 2.23 | 349.4 | 299.8 | 2.62 |
-| Blood tiny | 2.18 / 3.08 / 4.09 | 1.04 | 2.56 | 0.94 / 1.36 / 1.62 | 459.8 | 382.3 | 1.3 |
+| Blood | 3.04 / 4.4 / 5.12 | 1.72 | 3.45 | 1.11 / 1.85 / 2.68 | 331.8 | 283 | 2.76 |
+| Blood tiny | 2.32 / 3.38 / 4.81 | 1.21 | 2.58 | 0.95 / 1.36 / 1.98 | 428 | 358.4 | 1.4 |
 | Blood, first version | 1.56 / 2.39 / 3.23 | 1.27 | 1.4 | 0.77 / 1.07 / 1.55 | 611.2 | 304.4 | 1.15 |
 | Blood tiny, first version | 1.36 / 1.99 / 3.1 | 1.16 | 0.96 | 0.83 / 1.16 / 1.49 | 704.7 | 315.3 | 0.56 |
 | Rust runtime | 7.73 / 12.71 / 14.65 | 4.81 | 10.45 | 8.64 / 10.18 / 12.35 | 126 | 98.1 | 6.35 |
@@ -94,7 +94,7 @@ The machine is a virtual one with 4 cores at 2.1 GHz, 16 GB of memory, Linux 6.1
 
 | | Written a turn | Kept a turn | First request | About tokens | Tools | Mean request in the long run | Requests a turn |
 |---|---|---|---|---|---|---|---|
-| Blood | 218.9 KB | 4.6 KB | 6.6 KB | 1,653 | 15 | 29.0 KB | 1 |
+| Blood | 219.0 KB | 4.6 KB | 6.6 KB | 1,653 | 15 | 29.0 KB | 1 |
 | Blood tiny | 253.2 KB | 4.5 KB | 4.3 KB | 1,066 | 8 | 27.8 KB | 1 |
 | Blood, first version | 17.1 KB | 0.6 KB | 6.2 KB | 1,562 | 15 | 142.9 KB | 1 |
 | Blood tiny, first version | 17.0 KB | 0.6 KB | 3.9 KB | 975 | 8 | 142.4 KB | 1 |
@@ -112,8 +112,8 @@ The machine is a virtual one with 4 cores at 2.1 GHz, 16 GB of memory, Linux 6.1
 
 | | Processes | After the first answer | After 100 turns | After all turns | What stays up, if it is another program |
 |---|---|---|---|---|---|
-| Blood | 2 | 3.4 MB (1.0 MB) | 4.1 MB (1.8 MB) | 5.7 MB (3.3 MB) | - |
-| Blood tiny | 1 | 1.2 MB (282.6 KB) | 1.3 MB (442.4 KB) | 2.3 MB (1.4 MB) | - |
+| Blood | 2 | 3.5 MB (1.0 MB) | 4.3 MB (1.8 MB) | 5.9 MB (3.4 MB) | - |
+| Blood tiny | 1 | 1.2 MB (282.6 KB) | 1.4 MB (438.3 KB) | 2.3 MB (1.4 MB) | - |
 | Blood, first version | 2 | 3.5 MB (933.9 KB) | 4.1 MB (1.5 MB) | 6.2 MB (3.6 MB) | - |
 | Blood tiny, first version | 1 | 1.3 MB (237.6 KB) | 1.5 MB (389.1 KB) | 3.0 MB (1.9 MB) | - |
 | Rust runtime | 2 | 9.3 MB (1.7 MB) | 11.6 MB (3.9 MB) | 17.4 MB (9.8 MB) | - |
@@ -148,8 +148,8 @@ The machine is a virtual one with 4 cores at 2.1 GHz, 16 GB of memory, Linux 6.1
 
 | | Agents run | 1 | 10 | 100 | 1,000 | One more, KB | 1,000 that have all answered | 1,000: start to first answer, ms |
 |---|---|---|---|---|---|---|---|---|
-| Blood | in one process | 3.4 MB | - | 3.4 MB | 3.5 MB | 0.1 | 3.9 MB | 126.6 |
-| Blood tiny | a process each | 1.2 MB | 4.1 MB | about 33.6 MB | about 328.2 MB | 319.7 | - | - |
+| Blood | in one process | 3.5 MB | - | 3.5 MB | 3.6 MB | 0.1 | 4.0 MB | 47.1 |
+| Blood tiny | a process each | 1.2 MB | 4.2 MB | about 33.7 MB | about 328.8 MB | 320.2 | - | - |
 | Blood, first version | in one process | 3.4 MB | - | 3.8 MB | 4.1 MB | 0.7 | 4.7 MB | 9.1 |
 | Blood tiny, first version | a process each | 1.2 MB | 3.8 MB | about 29.0 MB | about 281.9 MB | 274.3 | - | - |
 | Rust runtime | a process each | 6.0 MB | 16.0 MB | about 115.3 MB | about 1,108.2 MB | 1,077 | - | - |
@@ -166,8 +166,8 @@ The machine is a virtual one with 4 cores at 2.1 GHz, 16 GB of memory, Linux 6.1
 
 | | Search (p50 / p95 / p99) | Memory | On disk | Restart to first answer |
 |---|---|---|---|---|
-| Blood | 2.95 / 3.7 / 3.7 | 6.7 MB | 23.6 MB | 110.54 |
-| Blood tiny | 2.35 / 3.06 / 3.06 | 5.6 MB | 23.3 MB | 87.83 |
+| Blood | 2.9 / 3.75 / 3.75 | 7.0 MB | 23.6 MB | 111.48 |
+| Blood tiny | 2.62 / 5.96 / 5.96 | 5.7 MB | 23.3 MB | 93.23 |
 | Blood, first version | 15.78 / 17.69 / 17.69 | 8.9 MB | 2.9 MB | 12.96 |
 | Blood tiny, first version | 13.8 / 15.95 / 15.95 | 4.2 MB | 2.9 MB | 6.56 |
 | Rust runtime | it has no tool for it | - | - | - |
