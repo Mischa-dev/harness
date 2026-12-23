@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests of the benchmark itself: python3 -m unittest, in this folder. No model is needed."""
-import json, tempfile, unittest
+import collections, json, tempfile, unittest
 
 import casekit, evidence, make_cases, score
 from checks import has, judge, plain
@@ -21,7 +21,7 @@ def words(event):
 
 
 class Cases:
-    """Runs for both sets."""
+    """Runs for every set."""
     def each(self):
         for case, hidden in made(self.split):
             for probe in case["probes"]:
@@ -118,6 +118,36 @@ class Held(Cases, unittest.TestCase):
         # Whoever is in both sets is there by mistake.
         who = lambda s: {e["who"] for c, _ in made(s) for e in c["events"]} - {"owner", "agent", "your schedule", "monitor"}
         self.assertFalse(who("dev") & who("held"))
+
+
+class Final(Cases, unittest.TestCase):
+    """What fails here says no more than it must: whoever tunes on dev shouldn't learn the questions from a test."""
+    split = "final"
+
+    def test_enough_of_each(self):
+        probes = [p for _, p, _ in self.each()]
+        self.assertEqual((len(made("final")), len(probes)), (18, 90))
+        spans, skills = collections.Counter(c["kind"] for c, _ in made("final")), collections.Counter(p["skill"] for p in probes)
+        self.assertEqual(set(spans.values()), {3})
+        self.assertEqual(set(skills), SKILLS)
+        self.assertTrue(all(3 <= n <= 5 for n in skills.values()), skills)
+        self.assertGreaterEqual(skills["deleted"] + skills["forgetting"], 6)
+
+    def test_it_is_still_the_frozen_set(self):
+        with open(make_cases.LOCKS["final"]) as f:
+            lock = json.load(f)
+        with tempfile.TemporaryDirectory() as folder:
+            sums = make_cases.write("final", folder, lock["seed"])
+        self.assertEqual(sums, lock["files"])
+        self.assertEqual(make_cases.together(sums), lock["sha256"])
+
+    def test_nothing_is_shared_with_the_other_sets(self):
+        asks = lambda s: {" ".join(w for w in p["ask"].split() if len(w) > 3) for c, _ in made(s) for p in c["probes"]}
+        who = lambda s: {e["who"] for c, _ in made(s) for e in c["events"]} - {"owner", "agent", "your schedule", "monitor"}
+        for other in ("dev", "held"):
+            self.assertFalse(bool(asks("final") & asks(other)), f"a question is also in {other}")
+            self.assertFalse(bool(who("final") & who(other)), f"somebody is also in {other}")
+            self.assertFalse(bool({c["owner"] for c, _ in made("final")} & {c["owner"] for c, _ in made(other)}), f"an owner is also in {other}")
 
 
 class Scoring(unittest.TestCase):
