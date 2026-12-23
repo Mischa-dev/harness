@@ -167,11 +167,11 @@ test "whatever a provider sends, the caller gets one sound answer or none" (seed
         let head = spoiled(text, mut dice)
         let end = head_end(head, 0) ?? 0
         let out = std.bytes.Bytes.new()
-        let reply = Reply.pass(head.view_range(0, end), mut out) catch { BadHttp {} => { assert out.is_empty(); continue } }
+        let reply = Reply.pass(head.view_range(0, end), false, mut out) catch { BadHttp {} => { assert out.is_empty(); continue } }
         if reply.status < 200 { assert out.is_empty(); continue }
         assert head_end(out, 0) == .Some(out.len())
         let again = std.bytes.Bytes.new()
-        assert Reply.pass(out, mut again)?.status == reply.status
+        assert Reply.pass(out, false, mut again)?.status == reply.status
         let at: u64 = 0
         let _ = take_line(out, mut at)?
         while take_field(out, mut at)? is .Some(field) { assert !same_word(field.name, "set-cookie") }

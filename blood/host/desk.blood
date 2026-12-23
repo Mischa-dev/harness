@@ -1,7 +1,7 @@
 /// One agent's way to the rest of the host: its mail, its voice, and whoever is watching.
 namespace harness.host
 
-pub layer harness.agent.Door.Desk(move root: str, move name: str): harness.agent.Door needs { Office, std.sys.Fs } {
+pub layer harness.agent.Door.Desk(move root: str, move name: str): harness.agent.Door needs { Office, std.sys.Clock, std.sys.Fs } {
     fn take() -> Vec<harness.core.Event> {
         let all = Office.take(name)
         if Office.has_post(name) { for e in post_for(root, name) { all.push(e.clone()) } }
@@ -15,6 +15,8 @@ pub layer harness.agent.Door.Desk(move root: str, move name: str): harness.agent
             .Hired(w) => { Office.hire("$name/${w.n}", w); return }
             .Dismissed(n) => { let _ = Office.leave("$name/$n", .Halted); return }
             .Settled(n) => { done_with(root, name, result_of("$name/$n")); Office.forget("$name/$n"); return }
+            .NeedsYes { call, .. } => { let _ = try leave_out(root, name, "asks $call", what.line()) }
+            .Paused { .. } => { let _ = try leave_out(root, name, "paused", what.line()) }
             _ => {}
         }
         Office.tell(name, what.line())
@@ -25,10 +27,12 @@ pub layer harness.agent.Door.Desk(move root: str, move name: str): harness.agent
 /// here. Words for an agent say where the answer goes in the end, after a `#`: with `agent:ada#owner`,
 /// ada hears it and its own reply goes to the owner. An answer to an answer goes nowhere, or two
 /// agents could thank each other for ever. Anything else is for a channel, which the program adds.
-pub layer harness.own.Outlet.Desk(move root: str, move name: str): harness.own.Outlet needs { Office, std.sys.Fs } {
+pub layer harness.own.Outlet.Desk(move root: str, move name: str): harness.own.Outlet needs { Office, std.sys.Clock, std.sys.Fs } {
     fn deliver(key: str, to: str, text: str, back: str) fails { harness.policy.ToolFailed } {
         if to == "owner" {
-            Office.tell(name, "{\"said\":${std.json.encode(text)}}")
+            let line = "{\"said\":${std.json.encode(text)}}"
+            leave_out(root, name, key, line) catch { std.sys.IoError { .. } => fail harness.policy.ToolFailed { why: "the disk failed, so it wasn't sent" } }
+            Office.tell(name, line)
             return
         }
         let who = if to.starts_with("worker:") { "$name/${to[7..to.len()]}" } else if to.starts_with("agent:") { to[6..to.find("#") ?? to.len()].clone() } else { "" }

@@ -12,6 +12,7 @@
 ///     route anthropic                     serves /anthropic/...
 ///     upstream https://api.anthropic.com
 ///     key_header x-api-key                or `Authorization: Bearer`, to put a word before the key
+///                                         or `key_path /bot`, for a key that belongs in the path
 ///     key_file /etc/harness/anthropic.key
 ///     header x-team: blue                 added to every request; may be repeated
 ///
@@ -45,7 +46,9 @@ pub linear struct Route {
     pub name: str
     pub upstream: Upstream
     pub key_header: str
-    /// The whole header line that carries the key.
+    /// The key goes between the upstream's path and the caller's, and not into a header.
+    pub in_path: bool = false
+    /// The whole header line that carries the key, or the piece of the path.
     pub credential: Secret
     /// Header lines added to every request, and their names.
     pub extra: str
@@ -177,7 +180,7 @@ priv fn check_names(lines: [Setting], known: Vec<str>, repeats: str) fails { Pro
 
 /// Reads one route. The first line is its `route` line.
 priv fn read_route(lines: [Setting]) -> Route needs { std.os.Libc } fails { Problem } {
-    check_names(lines, ["route", "upstream", "key_header", "key_file", "header"], "header")?
+    check_names(lines, ["route", "upstream", "key_header", "key_path", "key_file", "header"], "header")?
     let name = lines[0]
     if !is_plain_name(name.value) { fail name.wrong("a route's name may use only letters, digits, - and _") }
 
@@ -186,10 +189,13 @@ priv fn read_route(lines: [Setting]) -> Route needs { std.os.Libc } fails { Prob
         fail base.wrong("the upstream must be https://host/path, or http:// for this machine only, with no login, query or fragment")
     }
 
+    let in_path = lines.any({ s => s.name == "key_path" })
+    if in_path && lines.any({ s => s.name == "key_header" }) { fail name.wrong("the key goes into a header or into the path, and not both") }
     // `key_header Authorization: Bearer` sends `Authorization: Bearer KEY`.
-    let header = find_setting(lines, "key_header")?
-    let (key_header, scheme) = split_header(header.value)
-    if !may_set(key_header) { fail header.wrong("this isn't a header that can carry a key") }
+    let place = find_setting(lines, if in_path { "key_path" } else { "key_header" })?
+    let (key_header, scheme) = if in_path { ("", "") } else { split_header(place.value) }
+    if in_path && (!place.value.starts_with("/") || !is_safe_path(place.value)) { fail place.wrong("this isn't the start of a path, such as /bot") }
+    if !in_path && !may_set(key_header) { fail place.wrong("this isn't a header that can carry a key") }
 
     let extra = ""
     let extra_names: Vec<str> = []
@@ -203,10 +209,12 @@ priv fn read_route(lines: [Setting]) -> Route needs { std.os.Libc } fails { Prob
 
     let file = find_setting(lines, "key_file")?
     let key = Secret.load(file.value) catch { Unusable { why } => fail file.wrong("key_file: $why") }
-    let prefix = if scheme.is_empty() { "$key_header: " } else { "$key_header: $scheme " }
-    let credential = Secret.new(prefix, key.bytes, "\r\n")
+    let prefix = if in_path { place.value.clone() } else if scheme.is_empty() { "$key_header: " } else { "$key_header: $scheme " }
+    let fits = !in_path || is_safe_path(key.bytes) && std.bytes.find_byte_opt(key.bytes.view_of(), '/') is .None
+    let credential = Secret.new(prefix, key.bytes, if in_path { "" } else { "\r\n" })
     key.wipe()
-    Route { name: name.value.clone(), upstream, key_header, credential, extra, extra_names }
+    if !fits { credential.wipe(); fail file.wrong("key_file: this key can't be part of a path") }
+    Route { name: name.value.clone(), upstream, key_header, in_path, credential, extra, extra_names }
 }
 
 priv fn find_setting(lines: [Setting], name: str) -> view Setting fails { Problem } {

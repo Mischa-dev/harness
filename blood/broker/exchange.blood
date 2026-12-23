@@ -331,7 +331,7 @@ priv fn Exchange.relay(mut x: Exchange, mut hub: Hub) -> bool needs { Machine } 
         match x.provider.read(mut hub.piece) {
             .Some(_) => {
                 moved = true
-                if (try x.take_answer(hub.piece)) is .Err(_) {
+                if (try x.take_answer(hub.piece, hub.settings.routes[x.route].in_path)) is .Err(_) {
                     x.refuse(502, "the provider's answer is malformed", hub.now)
                     return true
                 }
@@ -351,7 +351,7 @@ priv fn Exchange.relay(mut x: Exchange, mut hub: Hub) -> bool needs { Machine } 
 }
 
 /// Takes in what the provider sent: its head, then its body.
-priv fn Exchange.take_answer(mut x: Exchange, piece: [u8]) fails { BadHttp } {
+priv fn Exchange.take_answer(mut x: Exchange, piece: [u8], quiet: bool) fails { BadHttp } {
     if x.stage == .Answering {
         let taken = x.response.pass(piece, mut x.caller.out)?
         // Anything past the end belongs to no call.
@@ -360,7 +360,7 @@ priv fn Exchange.take_answer(mut x: Exchange, piece: [u8]) fails { BadHttp } {
     }
     x.head.push_bytes(piece)
     while head_end(x.head, 0) is .Some(end) {
-        let reply = Reply.pass(x.head.view_range(0, end), mut x.caller.out)?
+        let reply = Reply.pass(x.head.view_range(0, end), quiet, mut x.caller.out)?
         if reply.status == 101 { fail BadHttp {} }
         if reply.status >= 200 {
             x.stage = .Answering

@@ -129,7 +129,7 @@ pub fn Request.push_to(r: Request, head: [u8], route: Route, mut out: std.bytes.
     out.push_str(if r.get { "GET " } else { "POST " })
     let target = head[r.target_at..r.target_end]
     out.push_str(route.upstream.path)
-    if route.upstream.path.is_empty() && target.is_empty() { out.push_str("/") }
+    if route.in_path { route.credential.push_to(mut out) } else if route.upstream.path.is_empty() && target.is_empty() { out.push_str("/") }
     out.push_bytes(target)
     out.push_str(" HTTP/1.1\r\nhost: ")
     out.push_str(route.upstream.authority)
@@ -143,7 +143,7 @@ pub fn Request.push_to(r: Request, head: [u8], route: Route, mut out: std.bytes.
     }
     out.push_str(route.extra)
     r.body.push_header(mut out)
-    route.credential.push_to(mut out)
+    if !route.in_path { route.credential.push_to(mut out) }
     out.push_str("\r\n")
 }
 

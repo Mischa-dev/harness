@@ -950,6 +950,19 @@ class Settings(Case):
         r = p.requests[0]
         self.assertEqual((r.get("anthropic-version"), r.get("x-api-key"), r.get("authorization")), (["2023-06-01"], [KEY], []))
 
+    def test_a_key_in_the_path(self):
+        p = self.provider(lambda c: (c.read(), c.answer(b"", "301 Moved", [f"location: /bot{KEY}/there"])), "good")
+        conf = write("path.conf", settings(socket=path("y.sock"), upstream=p.base(), key_header=None, key_path="/bot"))
+        b = Broker.__new__(Broker)
+        b.settings, b.socket, b.env, b.said = conf, path("y.sock"), {}, ""
+        b.start()
+        self.addCleanup(b.stop)
+        a = b.call("/p/getMe?x=1", headers=["authorization: mine"])
+        self.assertEqual((a.status, a.headers.get("location")), (301, None))
+        self.assertEqual(p.requests[0].line, f"POST /bot{KEY}/getMe?x=1 HTTP/1.1")
+        self.assertNotIn(KEY.encode(), p.requests[0].raw.split(b"\r\n", 1)[1])
+        self.assertEqual(p.requests[0].get("authorization"), [])
+
     def test_key_files(self):
         self.wrong("doesn't exist", settings(key_file=path("missing")))
         self.wrong("other users", settings(key_file=write("open", KEY, 0o644)))
@@ -982,6 +995,9 @@ class Settings(Case):
             ("between 1 and", "timeout 0\n" + settings()),
             ("user's number", "allow_uid root\n" + settings()),
             ("ca_file", settings(ca_file=path("missing"))), ("can't be read", settings(ca_file=write("junk", "x"))),
+            ("not both", settings(key_path="/bot")), ("start of a path", settings(key_header=None, key_path="bot")),
+            ("start of a path", settings(key_header=None, key_path="/../x")),
+            ("part of a path", settings(key_header=None, key_path="/bot", key_file=write("slash", f"{KEY}/../x"))),
             ("another route", settings() + settings(socket=None, ca_file=None)),
         ]:
             self.wrong(words, text)

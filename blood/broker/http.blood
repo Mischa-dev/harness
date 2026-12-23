@@ -297,8 +297,9 @@ pub struct Reply {
 }
 
 /// Reads a provider's response head and writes the caller's version of it to `out`. An interim
-/// response (1xx) writes nothing.
-pub fn Reply.pass(head: [u8], mut out: std.bytes.Bytes) -> Reply fails { BadHttp } {
+/// response (1xx) writes nothing. With `quiet` it leaves out where a redirect leads, which has the key
+/// in it if the path had.
+pub fn Reply.pass(head: [u8], quiet: bool, mut out: std.bytes.Bytes) -> Reply fails { BadHttp } {
     let at: u64 = 0
     let line = take_line(head, mut at)?
     // HTTP/1.1 200 OK
@@ -322,6 +323,7 @@ pub fn Reply.pass(head: [u8], mut out: std.bytes.Bytes) -> Reply fails { BadHttp
     while take_field(head, mut at)? is .Some(field) {
         if same_word(field.name, "connection") && lists(field.value, b"close") { reusable = false }
         // A cookie would be a credential in the agent's hands.
+        if quiet && (same_word(field.name, "location") || same_word(field.name, "content-location")) { continue }
         if same_word(field.name, "set-cookie") || is_hop_by_hop(head, fields_at, field.name)? { continue }
         push_field(mut out, field.name, field.value)
     }
