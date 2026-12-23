@@ -24,7 +24,7 @@ struct Phone {
 }
 
 /// What the thread that listens may use. Services that are only for one thread aren't in it.
-bundle Air = { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio }
+bundle Air = { harness.net.Host, std.sys.Fs, std.sys.Stdio }
 
 /// Telegram didn't do it. `status` is 0 if it wasn't reached.
 struct Declined { status: u64, why: str, wait_ms: u64 }
