@@ -286,6 +286,7 @@ priv fn take_in(root: str, name: str) -> str needs { harness.store.Shelf, std.sy
     try {
         if !harness.core.is_agent(name) || !std.sys.Fs.exists(home)? { return "there is no agent with that name" }
         if harness.store.Shelf.has(name)? { return "" }
+        if std.sys.Fs.exists("$home/store")? { return "it belongs to a program that has this library in it" }
         if !harness.agent.bring_in(name, home)? { let _ = harness.store.Shelf.born(name, 0, [], [])?; return "" }
         for w in std.sys.Fs.list("$home/workers") catch { _ => { return "" } } { let _ = harness.agent.bring_in("$name/${w.name}", "$home/workers/${w.name}")? }
         ""

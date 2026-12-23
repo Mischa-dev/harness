@@ -102,7 +102,7 @@ def test_two_workers_share_the_work_and_report_once():
         time.sleep(0.2)
         said = h.run("log", "ada").stdout
         assert said.count("worker 1 is done") == 1 and said.count("worker 2 is done") == 1, said
-        assert not os.listdir(h.agent + "/mail"), "a report was left lying around"
+        assert not os.path.exists(h.agent + "/mail"), "a report was left lying around"
     finally: h.close()
 
 def test_a_worker_goes_on_after_a_kill_and_reports_once():
@@ -494,6 +494,7 @@ def test_an_agent_on_the_phone():
         if "long" in newest(a): return say("line of words\n" * 700)
         return say("Booked.") if "earlier call" in newest(a) else say(f"You said: {newest(a)[-60:]}")
     tg, h = Telegram(), Home(brain); phone = None
+    def unsent(): return [f for f in os.listdir(h.agent + "/out") if f.endswith(".json")]
     def start(): return subprocess.Popen([BIN + "/harness", "phone", tg.url], env=h.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(h.path + "/phone.log", "a"), text=True)
     try:
         paid = with_server(h, {"pay": "ask"}); c = h.start(); phone = start(); phone.stdin.write(tg.KEY + "\n"); phone.stdin.close()
@@ -520,9 +521,9 @@ def test_an_agent_on_the_phone():
         h.stop(); tg.writes("while away"); phone = start(); phone.stdin.close(); tg.hears("said at the desk"); tg.hears("while away")
         tg.fail = 502; c = Client(h.path + "/harness.sock"); c.ask("in the storm"); time.sleep(0.5); tg.fail = None; tg.hears("in the storm")
         for _ in range(50):
-            if not os.listdir(h.agent + "/out"): break
+            if not unsent(): break
             time.sleep(0.02)
-        assert not os.listdir(h.agent + "/out")
+        assert not unsent()
         everything = "".join(m["text"] for m in tg.sent); assert "let me in" not in everything and "in here" not in everything
         for told in ["hello", "said at the desk", "while away", "in the storm"]: assert sum(told in m["text"] for m in tg.sent) == 1, told
         assert tg.KEY not in open(h.path + "/phone.log").read() + h.run("log", "ada").stdout

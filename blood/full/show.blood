@@ -92,8 +92,9 @@ priv fn Said.line(s: Said, color: bool) -> str {
 fn lately(root: str, name: str, lines: u64) -> Vec<harness.core.Entry>
     needs { std.sys.Fs } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt } {
     let out: Vec<harness.core.Entry> = []
-    if !std.sys.Fs.exists("${harness.host.store_of(root)}/table")? { return out }
-    let store = harness.store.look_at(harness.host.store_of(root))?
+    let folder = harness.host.store_with(root, name)?
+    if !std.sys.Fs.exists("$folder/table")? { return out }
+    let store = harness.store.look_at(folder)?
     defer harness.store.put_away(move store)
     provide { harness.store.Shelf.Open(store) } {
         let count = harness.agent.count_of(name)?
@@ -164,8 +165,19 @@ fn standings(root: str) -> Vec<Standing>
 /// How these are right now. Someone who was only just made has nothing to tell yet.
 fn states_of(root: str, names: Vec<str>) -> Vec<(str, harness.core.State)>
     needs { std.sys.Fs } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt } {
-    if !std.sys.Fs.exists("${harness.host.store_of(root)}/table")? { return [(n.clone(), harness.core.State {}) for n in names] }
-    let store = harness.store.look_at(harness.host.store_of(root))?
+    let shared = harness.host.store_of(root)
+    let own: Vec<str> = []
+    for n in names { if harness.host.store_with(root, n)? != shared { own.push(n.clone()) } }
+    let out = states_in(shared, [n.clone() for n in names if !own.contains(n)])?
+    for n in own { for one in states_in(harness.host.store_with(root, n)?, [n.clone()])? { out.push((one.0.clone(), one.1.clone())) } }
+    out.sort_by { a, b => a.0.cmp(b.0) }
+    out
+}
+
+priv fn states_in(folder: str, names: Vec<str>) -> Vec<(str, harness.core.State)>
+    needs { std.sys.Fs } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt } {
+    if !std.sys.Fs.exists("$folder/table")? { return [(n.clone(), harness.core.State {}) for n in names] }
+    let store = harness.store.look_at(folder)?
     defer harness.store.put_away(move store)
     let out: Vec<(str, harness.core.State)> = []
     provide { harness.store.Shelf.Open(store) } {
