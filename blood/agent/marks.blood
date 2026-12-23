@@ -1,0 +1,194 @@
+/// Marks that make a long life quick to search.
+///
+/// Every passage of a life leaves a number for each of its words, and where its text is. A search goes
+/// through those numbers, and reads only the texts of the best. It finds exactly what reading
+/// everything would find. An agent whose life is short has none, and what came after its newest marks
+/// is read as it is.
+///
+/// The file has one piece after the other. Each says from which thing in the life it goes to which, and
+/// has a checksum, and pieces that are damaged or don't follow on count as not there.
+namespace harness.past
+
+/// Change this whenever words, passages or rules are cut or told apart in another way. Marks made
+/// before are then made again.
+const MARKS: u32 = 1
+/// A life with fewer things in it is read as it is.
+const LONG: u32 = 256
+/// After how many more things there are new marks.
+const STEP: u32 = 64
+/// A piece is closed when it has this many bytes.
+const PIECE: u64 = 65_536
+/// How much of the file is read at once.
+const WINDOW: u64 = 262_144
+/// Checksum, length of what follows the head, and from which thing to which it goes. The length comes
+/// once more at the end, so the last piece can be found from there.
+const HEAD: u64 = 16
+const END: u64 = 4
+
+/// In a piece, before the passages of one record. Then come its place, and how many things came before.
+const RECORD: u32 = 0xffff_ffff
+
+const OWNER: u32 = 1
+const RULE: u32 = 2
+const NOTE: u32 = 4
+
+/// The number of a word. Two words may have the same: then a passage may count that has neither.
+fn mark_of(word: str) -> u32 { (std.hash.wyhash(word, 0) & 0xffff_ffff).to_u32() }
+
+/// The numbers of one text, passage after passage: the number of the thing it is in, how many words the
+/// passage has, how many of those have a mark and what kind it is, and then the marks.
+fn mark(mut out: std.bytes.Bytes, n: u32, who: str, text: str, note: bool) {
+    let owner = who == harness.core.OWNER
+    for part in passages(text) {
+        let low = text[part.0..part.1].lower()
+        let bytes: [u8] = low
+        let marks: Vec<u32> = []
+        let (count, i): (u32, u64) = (0, 0)
+        while next_word(bytes, mut i) is .Some((a, b)) {
+            count += 1
+            if !COMMON.contains(" ${low[a..b]} ") { marks.push(mark_of(low[a..a + stem(bytes[a..b]).len()])) }
+        }
+        let kind = (if owner { OWNER } else { 0 }) | (if owner && is_rule(low) { RULE } else { 0 }) | (if note { NOTE } else { 0 })
+        out.push_u32_le(n)
+        // No passage has more than half as many words as bytes, so 12 bits are enough for each.
+        out.push_u32_le(count << 16 | marks.len().to_u32() << 4 | kind)
+        for m in marks { out.push_u32_le(m) }
+    }
+}
+
+priv fn sum_of(b: [u8]) -> u32 { (std.hash.wyhash(b, MARKS.to_u64()) & 0xffff_ffff).to_u32() }
+
+/// One piece that is whole: how long it is, and from which thing to which it goes.
+priv fn piece_at(b: std.bytes.Bytes, at: u64) -> Option<(u64, u32, u32)> {
+    if b.len() < at + HEAD + END { return .None }
+    let long = std.bytes.load_u32_le(b, at + 4).to_u64()
+    let end = at + HEAD + long
+    if b.len() < end + END || long % 4 != 0 || std.bytes.load_u32_le(b, end).to_u64() != long { return .None }
+    if std.bytes.load_u32_le(b, at) != sum_of(b.view_range(at + 4, end)) { return .None }
+    .Some((HEAD + long + END, std.bytes.load_u32_le(b, at + 8), std.bytes.load_u32_le(b, at + 12)))
+}
+
+/// Whether marks are about this life. The first record they tell of has to be there and be its own.
+/// What is left from someone who had the name before leads nowhere, because their records were erased.
+priv fn is_own(last: harness.store.Last, b: std.bytes.Bytes) -> bool needs { harness.store.Shelf } fails { std.sys.IoError } {
+    b.len() >= HEAD + 12 && std.bytes.load_u32_le(b, HEAD) == RECORD
+        && harness.store.Shelf.read_own(last, std.bytes.load_u64_le(b, HEAD + 4))? is .Some(_)
+}
+
+/// Looks through the marks, and answers up to which thing there are any. `struck` is what must not be
+/// found.
+fn Search.scan(mut s: Search, last: harness.store.Last, struck: Vec<u32>, notes: bool) -> u32
+    needs { harness.store.Shelf } fails { std.sys.IoError } {
+    let known: u32 = 0
+    // Most marks aren't of the question, and one look here says so.
+    let maybe: [u64; 64] = [0; 64]
+    for m in s.q.marks { let i = (m >> 6 & 63).to_u64(); maybe[i] = maybe[i] | (1u64 << (m & 63).to_u64()) }
+    let (from, room) = (0u64, WINDOW)
+    loop {
+        let b = std.bytes.Bytes.with_capacity(room)
+        let got = harness.store.Shelf.marks(last, from, room, mut b)?
+        if from == 0 && !is_own(last, b)? { return 0 }
+        let at: u64 = 0
+        while piece_at(b, at) is .Some((long, first, next)) {
+            if first != known || next <= first { return known }
+            s.scan_piece(b.view_range(at + HEAD, at + long - END), maybe, struck, notes)
+            known = next
+            at += long
+        }
+        if got < room { return known }
+        // The next piece may be longer than what was read.
+        if at == 0 {
+            let long = std.bytes.load_u32_le(b, 4).to_u64()
+            if long + HEAD + END <= room { return known }
+            room = long + HEAD + END
+        } else { room = WINDOW }
+        from += at
+    }
+}
+
+priv fn Search.scan_piece(mut s: Search, b: [u8], maybe: [u64; 64], struck: Vec<u32>, notes: bool) {
+    let (i, place, before, part): (u64, u64, u32, u64) = (0, 0, RECORD, 0)
+    let deleted = false
+    while i + 8 <= b.len {
+        let n = std.bytes.load_u32_le(b, i)
+        if n == RECORD {
+            if i + 12 > b.len { return }
+            place = std.bytes.load_u64_le(b, i + 4)
+            i += 12
+            continue
+        }
+        let what = std.bytes.load_u32_le(b, i + 4)
+        let end = i + 8 + (what >> 4 & 0xfff).to_u64() * 4
+        if end > b.len { return }
+        if n != before { before = n; part = 0; deleted = struck.contains(n) }
+        part += 1
+        let kind = what & 15
+        if deleted || kind & NOTE != 0 && !notes { i = end; continue }
+        let first = s.shared.len()
+        i += 8
+        while i < end {
+            let m = std.bytes.load_u32_le(b, i)
+            i += 4
+            if maybe[(m >> 6 & 63).to_u64()] >> (m & 63).to_u64() & 1 == 0 { continue }
+            for k in 0..s.q.marks.len() { if s.q.marks[k] == m { s.share(first, k); break } }
+        }
+        s.passed(.{ n, part: part.to_u32(), place, words: what >> 16, from: 0, to: 0, boost: 1.0 }, first, kind & OWNER != 0, kind & RULE != 0)
+    }
+}
+
+/// Makes the marks for what has none yet, if that is worth it. `was` is how many things had happened
+/// when somebody last looked.
+pub fn keep_up(last: harness.store.Last, was: u32, count: u32) needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
+    if count < LONG || was / STEP == count / STEP && was >= LONG { return }
+    let end = std.bytes.Bytes.new()
+    // The last piece is seldom long, and when it is, its head is looked for by itself.
+    let size = harness.store.Shelf.end_of_marks(last, PIECE * 2, mut end)?
+    let known: u32 = 0
+    if end.len() >= HEAD + END {
+        let long = std.bytes.load_u32_le(end, end.len() - END).to_u64() + HEAD + END
+        if long > end.len() && long <= size {
+            end = std.bytes.Bytes.new()
+            let _ = harness.store.Shelf.marks(last, size - long, long, mut end)?
+        }
+        if long <= end.len() { if piece_at(end, end.len() - long) is .Some((_, _, next)) { known = next } }
+    }
+    let start = std.bytes.Bytes.new()
+    let _ = harness.store.Shelf.marks(last, 0, HEAD + 12, mut start)?
+    // Something is wrong with it, or it is about a life that isn't this one. So begin again.
+    if known == 0 || known > count || !is_own(last, start)? { known = 0; size = 0 }
+    let places = harness.store.Shelf.places(last, known)?
+    let first = known
+    let body = std.bytes.Bytes.new()
+    for at in places {
+        let .Some(record) = harness.store.Shelf.read_own(last, at)? else { continue }
+        let n = record.before
+        let start = body.len()
+        body.push_u32_le(RECORD)
+        body.push_u64_le(at)
+        harness.agent.each_entry(record.body.view_of()) { e =>
+            if n >= known { if words_in(e.event) is .Some((who, text)) { mark(mut body, n, who, text, e.event is .Noted { .. }) } }
+            n += 1
+        }?
+        // The very first one stays, to say whose marks these are.
+        if body.len() == start + 12 && size + start > 0 { body.truncate(start) }
+        if n > first && body.len() >= PIECE { size = add_piece(last, size, first, n, body)?; first = n; body.clear() }
+        known = std.num.max<u32>(known, n)
+    }
+    if known > first { let _ = add_piece(last, size, first, known, body)? }
+}
+
+/// Adds a piece, and answers where the next one goes.
+priv fn add_piece(last: harness.store.Last, at: u64, first: u32, next: u32, body: std.bytes.Bytes) -> u64
+    needs { harness.store.Shelf } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.with_capacity(HEAD + body.len() + END)
+    b.push_u32_le(0)
+    b.push_u32_le(body.len().to_u32())
+    b.push_u32_le(first)
+    b.push_u32_le(next)
+    b.push_bytes(body)
+    let sum = sum_of(b.view_range(4, b.len()))
+    b.put_u32_le(0, sum)
+    b.push_u32_le(body.len().to_u32())
+    harness.store.Shelf.add_marks(last, at, b)?
+    at + b.len()
+}

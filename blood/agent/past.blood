@@ -17,21 +17,41 @@ const LABEL: u64 = 40
 pub struct Question {
     words: Vec<str> = []
     weights: Vec<f64> = []
+    /// What each word is in the marks of a long life.
+    marks: Vec<u32> = []
     /// Whether some word starts with this byte. Most words in a text are passed over by that alone.
     starts: [bool; 256] = [false; 256]
 }
 
-pub struct Passage {
-    /// The number of what happened in the agent's life.
-    pub n: u32
-    pub at: i64
-    pub who: str
-    pub text: str
-    priv has: Vec<(u64, u64)>
-    priv words: u64
-    priv boost: f64
-    pub score: f64 = 0.0
+struct Passage {
+    /// The number of what happened in the agent's life, and which passage of that it is.
+    n: u32
+    part: u64
+    at: i64
+    who: str
+    text: str
 }
+
+/// A passage that shares a word with the question, before anyone has decided to read it. There can be
+/// very many of these.
+@derive(Copy)
+struct Hit {
+    n: u32
+    part: u32
+    /// Where its record is, or 0 if the search has the text. Then `own` says which one that is.
+    place: u64
+    own: u32 = 0
+    /// How many words it has, and which part of `Search.shared` tells the ones it shares.
+    words: u32
+    from: u32
+    to: u32
+    boost: f64
+    score: f64 = 0.0
+}
+
+/// A word of the question, by its number, and how often it is there.
+@derive(Copy)
+struct Shared { word: u32, times: u32 }
 
 pub fn Question.is_empty(q: Question) -> bool { q.words.is_empty() }
 
@@ -45,7 +65,7 @@ pub fn Question.add(mut q: Question, text: str, weight: f64) {
         if q.words.len() < MOST_WORDS && !COMMON.contains(" $w ") {
             let s = stem(bytes[from..to])
             let word = low[from..from + s.len()].clone()
-            if !q.words.contains(word) { q.starts[bytes[from].to_u64()] = true; q.words.push(word); q.weights.push(weight) }
+            if !q.words.contains(word) { q.starts[bytes[from].to_u64()] = true; q.marks.push(mark_of(word)); q.words.push(word); q.weights.push(weight) }
         }
     }
 }
@@ -53,100 +73,201 @@ pub fn Question.add(mut q: Question, text: str, weight: f64) {
 /// Everything from the past that shares a word with a question, and what the numbers need.
 struct Search {
     q: Question
-    found: Vec<Passage> = []
+    hits: Vec<Hit> = []
+    /// Passages in which the owner said something like a rule, whatever they share.
+    rules: Vec<Hit> = []
+    shared: Vec<Shared> = []
+    texts: Vec<Passage> = []
     /// How many passages have each word, how many there are, and how many words those have.
     having: Vec<u64> = []
     all: u64 = 0
     words: u64 = 0
-    rules: Vec<Passage> = []
+}
+
+/// Counts word `k` for the passage that began at `from` in what is shared.
+@inline
+fn Search.share(mut s: Search, from: u64, k: u64) {
+    for i in from..s.shared.len() { if s.shared[i].word.to_u64() == k { s.shared[i].times += 1; return } }
+    s.shared.push(.{ word: k.to_u32(), times: 1 })
+}
+
+/// A passage was looked through, and `from` is where what it shares begins.
+fn Search.passed(mut s: Search, move h: Hit, from: u64, owner: bool, rule: bool) {
+    s.all += 1
+    s.words += h.words.to_u64()
+    h.from = from.to_u32()
+    h.to = s.shared.len().to_u32()
+    h.boost = boost_of(owner, rule)
+    for i in from..s.shared.len() { s.having[s.shared[i].word.to_u64()] += 1 }
+    if h.to > h.from { s.hits.push(h) }
+    if rule { s.rules.push(h) }
 }
 
 fn Search.look(mut s: Search, n: u32, at: i64, who: str, text: str) {
     let owner = who == harness.core.OWNER
+    let nth: u32 = 0
     for part in passages(text) {
+        nth += 1
         let piece = text[part.0..part.1]
         let low = piece.lower()
-        let has: Vec<(u64, u64)> = []
-        let count: u64 = 0
+        let from = s.shared.len()
+        let count: u32 = 0
         let bytes: [u8] = low
         let i: u64 = 0
         while next_word(bytes, mut i) is .Some((a, b)) {
             count += 1
             if s.q.starts[bytes[a].to_u64()] {
                 let word = low[a..a + stem(bytes[a..b]).len()]
-                if s.q.words.find_index({ w => w == word }) is .Some(k) {
-                    if has.find_index({ h => h.0 == k }) is .Some(j) { has[j] = (k, has[j].1 + 1) } else { has.push((k, 1)) }
-                }
+                if s.q.words.find_index({ w => w == word }) is .Some(k) { s.share(from, k) }
             }
         }
-        s.all += 1
-        s.words += count
-        for h in has { s.having[h.0] += 1 }
         let rule = owner && is_rule(low)
-        if has.len() > 0 {
-            let boost = if rule { 1.625 } else if owner { 1.3 } else { 1.0 }
-            s.found.push(.{ n, at, who: who.clone(), text: piece.clone(), has: has.clone(), words: count, boost })
-        }
-        if rule {
-            for part in sentences(piece) {
-                let sentence = piece[part.0..part.1]
-                if is_rule(sentence.lower()) { s.rules.push(.{ n, at, who: who.clone(), text: sentence.trim().clone(), has: has.clone(), words: 1, boost: 1.0 }) }
-            }
-        }
+        if rule || s.shared.len() > from { s.texts.push(.{ n, part: nth.to_u64(), at, who: who.clone(), text: piece.clone() }) }
+        s.passed(.{ n, part: nth, place: 0, own: s.texts.len().to_u32(), words: count, from: 0, to: 0, boost: 1.0 }, from, owner, rule)
     }
 }
 
-/// Gives everything its score.
-fn Search.weigh(mut s: Search) {
+fn boost_of(owner: bool, rule: bool) -> f64 { if rule { 1.625 } else if owner { 1.3 } else { 1.0 } }
+
+/// Whether `a` comes before `b`, of two that have a score. No two are equal, so there is one order.
+priv fn better(a: Hit, b: Hit) -> bool {
+    if a.score != b.score { a.score > b.score } else if a.n != b.n { a.n > b.n } else if a.part != b.part { a.part < b.part } else { a.own < b.own }
+}
+
+/// Gives everything its score, and keeps the best. What has less than `least` of the best is left out.
+fn Search.weigh(mut s: Search, least: f64) {
     let all = s.all.to_f64()
     let usual = s.words.to_f64() / std.num.max<f64>(all, 1.0)
     let rare = [std.f64.ln(1.0 + (all - n.to_f64() + 0.5) / (n.to_f64() + 0.5)) for n in s.having]
-    for p in mut s.found {
+    let best: f64 = 0.0
+    for h in mut s.hits {
         let sum: f64 = 0.0
-        for h in p.has {
-            let times = h.1.to_f64()
-            sum += s.q.weights[h.0] * rare[h.0] * times * 2.2 / (times + 1.2 * (0.6 + 0.4 * p.words.to_f64() / usual))
+        for i in h.from.to_u64()..h.to.to_u64() {
+            let (k, times) = (s.shared[i].word.to_u64(), s.shared[i].times.to_f64())
+            sum += s.q.weights[k] * rare[k] * times * 2.2 / (times + 1.2 * (0.6 + 0.4 * h.words.to_f64() / usual))
         }
-        p.score = sum * p.boost
+        h.score = sum * h.boost
+        best = std.num.max<f64>(best, h.score)
     }
-    for p in mut s.rules {
+    for h in mut s.rules {
         let sum: f64 = 0.0
-        for h in p.has { sum += 1.0 / (1.0 + s.having[h.0].to_f64()) }
-        p.score = sum
+        for i in h.from.to_u64()..h.to.to_u64() { sum += 1.0 / (1.0 + s.having[s.shared[i].word.to_u64()].to_f64()) }
+        h.score = sum
     }
-    harness.small.sort(mut s.found) { a, b => if a.score == b.score { a.n > b.n } else { a.score > b.score } }
-    harness.small.sort(mut s.rules) { a, b => if a.score == b.score { a.n > b.n } else { a.score > b.score } }
+    // Far less than the best isn't about the question, and only distracts.
+    s.hits = first_of(s.hits, best * least)
+    s.rules = first_of(s.rules, 0.0)
 }
 
-/// The best of `from` that fit in `room` bytes and aren't in sight, oldest first.
-priv fn chosen(from: Vec<Passage>, room: u64, seen: str, least: f64) -> Vec<Passage> {
-    let out: Vec<Passage> = []
-    let kinds: Vec<Vec<str>> = []
-    let left = room
-    for p in from {
-        // Far less than the best isn't about the question, and only distracts.
-        if left < LABEL || p.score < from[0].score * least { break }
-        if p.text.len() + LABEL > left || seen.contains(p.text) { continue }
-        let words = p.text.lower().split(" ")
-        if kinds.count({ k => alike(k, words) }) >= 2 { continue }
-        left -= p.text.len() + LABEL
-        kinds.push(words)
-        out.push(p.clone())
+/// Those that anyone will look at, best first.
+priv fn first_of(hits: Vec<Hit>, least: f64) -> Vec<Hit> {
+    let out: Vec<Hit> = []
+    let full = false
+    // From the newest back, as newer ones win between equals and the rest is then passed over.
+    for i in 0..hits.len() {
+        let h = hits[hits.len() - 1 - i]
+        if h.score < least || full && !better(h, out[MOST_LOOKED_AT - 1]) { continue }
+        out.push(h)
+        if out.len() == MOST_LOOKED_AT * 4 {
+            harness.small.sort(mut out) { a, b => better(a, b) }
+            out.truncate(MOST_LOOKED_AT)
+            full = true
+        }
     }
-    harness.small.sort(mut out) { a, b => a.n < b.n }
+    harness.small.sort(mut out) { a, b => better(a, b) }
+    out.truncate(MOST_LOOKED_AT)
+    out
+}
+
+/// After this many that didn't fit or are in sight, nobody looks further. With 64, one development
+/// question in 60 lost what it needed.
+const MOST_LOOKED_AT: u64 = 128
+
+/// The best of `from` that fit in `room` bytes and aren't in sight, oldest first.
+fn Search.chosen(s: Search, from: Vec<Hit>, room: u64, seen: str, src: Source) -> Vec<Passage> needs { harness.store.Shelf } fails { std.sys.IoError } {
+    let out: Vec<Passage> = []
+    let kinds: Vec<Vec<u32>> = []
+    let left = room
+    for h in from {
+        if left < LABEL { break }
+        for p in src.read(s, h)? {
+            if p.text.len() + LABEL > left { continue }
+            let words = [mark_of(w) for w in p.text.lower().split(" ")]
+            if kinds.count({ k => alike(k, words) }) >= 2 || seen.contains(p.text) { continue }
+            left -= p.text.len() + LABEL
+            kinds.push(words)
+            out.push(p.clone())
+        }
+    }
+    harness.small.sort(mut out) { a, b => if a.n == b.n { a.part < b.part } else { a.n < b.n } }
+    out
+}
+
+/// Where the text of a passage comes from.
+struct Source {
+    last: Option<harness.store.Last> = .None
+    /// Only the sentences that sound like a rule.
+    rules: bool = false
+    /// Messages that the turn shows anyway, by their keys.
+    waiting: Vec<str> = []
+}
+
+/// The passage with its text, or its sentences. Nothing if it isn't there any more.
+priv fn Source.read(s: Source, all: Search, h: Hit) -> Vec<Passage> needs { harness.store.Shelf } fails { std.sys.IoError } {
+    let p = if h.place == 0 { all.texts[h.own.to_u64() - 1].clone() } else { Passage { n: h.n, part: h.part.to_u64(), at: 0, who: "", text: "" } }
+    if h.place != 0 {
+        let .Some(last) = s.last else { return [] }
+        let .Some(record) = harness.store.Shelf.read_own(last, h.place)? else { return [] }
+        let n = record.before
+        let found = false
+        harness.agent.each_entry(record.body.view_of()) { e =>
+            if n == p.n && !(e.event is .Heard { key, .. } && s.waiting.contains(key)) {
+                if words_in(e.event) is .Some((who, text)) {
+                    let all = passages(text)
+                    if p.part <= all.len() {
+                        let at = all[p.part - 1]
+                        p.text = text[at.0..at.1].clone()
+                        p.at = e.at
+                        p.who = who
+                        found = true
+                    }
+                }
+            }
+            n += 1
+        } catch { _ => return [] }
+        if !found { return [] }
+    }
+    if !s.rules { return [p] }
+    let out: Vec<Passage> = []
+    let whole = p.text.clone()
+    for at in sentences(whole) {
+        let sentence = whole[at.0..at.1]
+        if !is_rule(sentence.lower()) { continue }
+        let one = p.clone()
+        // Several from one passage stay in their order.
+        one.part = p.part * 1_000 + out.len()
+        one.text = sentence.trim().clone()
+        out.push(one)
+    }
     out
 }
 
 /// Whether two passages say the same but for a few words, like two reports of one machine. The best
 /// two of a kind are enough, or they would leave no room for anything else.
-priv fn alike(a: Vec<str>, b: Vec<str>) -> bool {
+priv fn alike(a: Vec<u32>, b: Vec<u32>) -> bool {
+    let most = std.num.max<u64>(a.len(), b.len())
+    if std.num.min<u64>(a.len(), b.len()) * 10 < most * 7 { return false }
     let same: u64 = 0
     for w in a { if b.contains(w) { same += 1 } }
-    same * 10 >= std.num.max<u64>(a.len(), b.len()) * 7
+    same * 10 >= most * 7
 }
 
 /// What a turn that is about to start needs from before. Empty when there is nothing.
-pub fn gather(name: str, state: harness.core.State, rules: harness.core.Rules, fresh: bool, now: i64) -> str
+pub fn gather(last: harness.store.Last, state: harness.core.State, rules: harness.core.Rules, fresh: bool, now: i64) -> str
+    needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } { gather_from(last, state, rules, fresh, now, true)? }
+
+/// The same, and without `marks` everything is read. That says what the marks have to find.
+fn gather_from(last: harness.store.Last, state: harness.core.State, rules: harness.core.Rules, fresh: bool, now: i64, marks: bool) -> str
     needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
     let s = Search { q: .{} }
     let waiting: Vec<str> = []
@@ -177,16 +298,17 @@ pub fn gather(name: str, state: harness.core.State, rules: harness.core.Rules, f
         if shown.contains(i) { continue }
         s.look(0, n.at, "your note ${n.key}", n.text)
     }
-    harness.agent.each_of(name, 0) { n, e =>
+    let from: u32 = if marks { s.scan(last, state.struck, false)? } else { 0 }
+    harness.agent.each_since(last, from) { n, e =>
         if state.struck.contains(n) { return }
         if e.event is .Heard { key, .. } { if waiting.contains(key) { return } }
         if said(e.event) is .Some((who, text)) { s.look(n, e.at, who, text) }
     }?
-    s.weigh()
-    let standing = chosen(s.rules, rules.found / 5, seen, 0.0)
+    s.weigh(0.25)
+    let standing = s.chosen(s.rules, rules.found / 5, seen, .{ last: .Some(last.clone()), rules: true, waiting: waiting.clone() })?
     let quoted = seen.clone()
     for p in standing { quoted.push(p.text); quoted.push("\n") }
-    let best = chosen(s.found, rules.found - rules.found / 5, quoted, 0.25)
+    let best = s.chosen(s.hits, rules.found - rules.found / 5, quoted, .{ last: .Some(last.clone()), waiting })?
     if standing.is_empty() && best.is_empty() { return "" }
     let out = "${harness.core.FROM_BEFORE} Later words count over earlier ones. If you need more, use recall."
     if !standing.is_empty() { out.push("\nWhat your owner asked for at some time:") }
@@ -198,17 +320,21 @@ pub fn gather(name: str, state: harness.core.State, rules: harness.core.Rules, f
 
 /// The passages that say most about these words, oldest first.
 pub fn recall(name: str, struck: Vec<u32>, words: str, before: i64, most: u64, offset: i32) -> Vec<str>
+    needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } { recall_from(name, struck, words, before, most, offset, true)? }
+
+fn recall_from(name: str, struck: Vec<u32>, words: str, before: i64, most: u64, offset: i32, marks: bool) -> Vec<str>
     needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
     let s = Search { q: .{} }
     s.q.add(words, 1.0)
     s.having = [0 for _ in s.q.words]
-    harness.agent.each_of(name, 0) { n, e =>
+    let .Some(last) = last_of(name)? else { return [] }
+    let from: u32 = if marks { s.scan(last, struck, true)? } else { 0 }
+    harness.agent.each_since(last, from) { n, e =>
         if struck.contains(n) || e.event is .Heard { .. } && e.at >= before { return }
-        if said(e.event) is .Some((who, text)) { s.look(n, e.at, who, text) }
-        if e.event is .Noted { key, text } { s.look(n, e.at, "your note $key", text) }
+        if words_in(e.event) is .Some((who, text)) { s.look(n, e.at, who, text) }
     }?
-    s.weigh()
-    [line(p, offset) for p in chosen(s.found, most, "", 0.1)]
+    s.weigh(0.1)
+    [line(p, offset) for p in s.chosen(s.hits, most, "", .{ last: .Some(last.clone()) })?]
 }
 
 /// The numbers of everything that has these words in it, with the runtime's own records of it.
@@ -265,6 +391,16 @@ pub fn said(e: harness.core.Event) -> Option<(str, str)> {
         .Finished { call, text, failed: false } => if text.len() < 24 || text.starts_with(FOUND) || text.starts_with(FOUND_ONCE) { .None } else { .Some(("a result (call $call)", text.clone())) }
         _ => .None
     }
+}
+
+/// The same with what the agent noted, also when the note has changed since.
+fn words_in(e: harness.core.Event) -> Option<(str, str)> {
+    if e is .Noted { key, text } { .Some(("your note $key", text.clone())) } else { said(e) }
+}
+
+/// The newest record of `name`.
+priv fn last_of(name: str) -> Option<harness.store.Last> needs { harness.store.Shelf } fails { std.sys.IoError } {
+    if harness.store.Shelf.find(name, false)? is .Some(k) { .Some(k.last) } else { .None }
 }
 
 /// How what `recall` found starts. A later search passes over it, or it would find itself.

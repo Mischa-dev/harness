@@ -90,6 +90,7 @@ pub fn Store.remove(mut s: Store, key: u64) needs { std.sys.Fs } fails { std.sys
 
 /// Overwrites everything that belonged to someone who is gone.
 fn Store.erase(mut s: Store, gone: Head) needs { std.sys.Fs } fails { std.sys.IoError } {
+    drop_marks(s.folder, gone.key)?
     for newest in [gone.prev, gone.jump] {
         let at = newest
         while at != 0 {

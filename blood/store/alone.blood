@@ -27,6 +27,16 @@ pub layer Shelf.Alone(store: Shared<Mutex<Store>>): Shelf needs { std.sys.Fs } {
     fn wish_again(name: str) fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.wish_again(key_of(name))? }))? }
     fn places(last: Last, from: u32) -> Vec<u64> fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.places(last.at, from)? }))? }
     fn read(places: [u64]) -> Vec<Past> fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.read(places)? }))? }
+    fn read_own(last: Last, place: u64) -> Option<Past> fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.read_own(last.head.key, place)? }))? }
+    fn marks(last: Last, at: u64, room: u64, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } {
+        read_marks(mine(store.try_with_mutex({ mut s => s.folder.clone() }))?, last.head.key, at, room, mut into)?
+    }
+    fn end_of_marks(last: Last, room: u64, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } {
+        end_of_marks(mine(store.try_with_mutex({ mut s => s.folder.clone() }))?, last.head.key, room, mut into)?
+    }
+    fn add_marks(last: Last, at: u64, bytes: [u8]) fails { std.sys.IoError } {
+        write_marks(mine(store.try_with_mutex({ mut s => s.folder.clone() }))?, last.head.key, at, bytes)?
+    }
     fn remove(name: str) fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.remove(key_of(name))? }))? }
     fn tidy() fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => if s.is_untidy() { s.save()?; s.tidy()? }; while s.squeeze(64)? {} }))? }
     fn due(now: u64, room: u64) -> (Vec<str>, u64) fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.due_names(now, room)? }))? }

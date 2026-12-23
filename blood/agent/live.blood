@@ -109,7 +109,7 @@ pub fn Agent.live(mut a: Agent, setup: Setup) -> Option<i64>
             .Ask => a.ask(setup, mut heard)?
             .Gather { fresh } => {
                 // A life that can't be read costs the agent what it knew, but not the turn.
-                let text = try { harness.past.gather(a.name, a.state, setup.rules, fresh, now())? } catch { _ => "" }
+                let text = try { harness.past.gather(a.last, a.state, setup.rules, fresh, now())? } catch { _ => "" }
                 a.note(.Gathered { fresh, keep: setup.rules.keep, notes: setup.rules.notes, text })
             }
             .Read { key, from, text } => {

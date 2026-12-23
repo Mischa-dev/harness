@@ -1,0 +1,44 @@
+/// A file of its own for someone with a long life, with whatever makes that life quick to search.
+///
+/// It lies beside the store and isn't part of it. All of it can be made again from the life, so nobody
+/// waits until it is on disk, and whoever reads it has to check what it says.
+namespace harness.store
+
+fn marks_file(folder: str, key: u64) -> (str, str) {
+    let b: Vec<u8> = []
+    b.push_hex(key, 16, .Lower)
+    let name = std.text.from_utf8_lossy(b)
+    // Not too many in one folder.
+    let part = "$folder/marks/${name[name.len() - 2..]}"
+    (part.clone(), "$part/$name")
+}
+
+/// Adds up to `room` bytes from `at` on to `into`, and answers how many.
+fn read_marks(folder: str, key: u64, at: u64, room: u64, mut into: std.bytes.Bytes) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(marks_file(folder, key).1, .Read) catch { std.sys.IoError { kind: .NotFound, .. } => return 0, _ => ? }
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.read_at(fd, at, room, mut into)?
+}
+
+/// How long the file is, with its last `room` bytes in `into`.
+fn end_of_marks(folder: str, key: u64, room: u64, mut into: std.bytes.Bytes) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(marks_file(folder, key).1, .Read) catch { std.sys.IoError { kind: .NotFound, .. } => return 0, _ => ? }
+    defer std.sys.Fs.close_quiet(move fd)
+    let size = std.sys.Fs.size(fd)?
+    let _ = std.sys.Fs.read_at(fd, size - std.num.min<u64>(size, room), room, mut into)?
+    size
+}
+
+/// Writes at `at`, and whatever came after that is gone.
+fn write_marks(folder: str, key: u64, at: u64, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (part, file) = marks_file(folder, key)
+    if at == 0 { std.sys.Fs.make_dir_all(part)? }
+    let fd = std.sys.Fs.open(file, .ReadWriteCreateNoFollow)?
+    defer std.sys.Fs.close_quiet(move fd)
+    if std.sys.Fs.size(fd)? != at { std.sys.Fs.truncate(fd, at)? }
+    let _ = std.sys.Fs.write_at(fd, at, bytes)?
+}
+
+fn drop_marks(folder: str, key: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.remove(marks_file(folder, key).1) catch { std.sys.IoError { kind: .NotFound, .. } => {}, _ => ? }
+}

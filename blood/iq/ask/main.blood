@@ -163,7 +163,7 @@ fn ask_all(case: std.json.Value, o: Options, settings: str, profile: harness.wir
             std.sys.Stdio.write_out("{\"case\":${quoted(text(case, "id"))},\"system\":${quoted(o.system)},\"requests\":[${std.text.join(life.requests, ",")}]}\n") ?? ()
             return
         }
-        let files = [(f.name.clone(), std.sys.Fs.read("$STORE/${f.name}")?) for f in std.sys.Fs.list(STORE)? if f.name != "lock"]
+        let files = [(f.name.clone(), std.sys.Fs.read("$STORE/${f.name}")?) for f in std.sys.Fs.list(STORE)? if f.name != "lock" && f.name != "marks"]
         for p in list(case, "probes") {
             if o.probe != "" && text(p, "id") != o.probe { continue }
             for f in files { std.sys.Fs.write("$STORE/${f.0}", f.1)? }
@@ -264,7 +264,7 @@ fn begin(mut a: harness.agent.Agent, rules: harness.core.Rules, mut life: Life)
         // What was looked up for an old turn is gone by the time of the question, so it only matters for the cost.
         .Gather { fresh } => {
             if life.watched { a.save()? }
-            let text = if life.watched { harness.past.gather(NAME, a.state(), rules, fresh, now)? } else { "" }
+            let text = if life.watched { harness.past.gather(a.last(), a.state(), rules, fresh, now)? } else { "" }
             a.note(.Gathered { fresh, keep: rules.keep, notes: rules.notes, text })
         }
         .Record(.Trimmed) => a.note(.Trimmed)

@@ -130,7 +130,7 @@ pub fn House.serve(mut h: House, root: str, at_once: u64)
     needs { Office, Staff, harness.store.Shelf, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix }
     fails { std.sys.IoError } {
     for name in agents_in(root)? { Office.add(name) }
-    attend(at_once, mut h.poller, h.listener)?
+    attend(at_once, mut h.poller, h.listener, h.socket)?
 }
 
 /// A thread living an agent.
@@ -143,13 +143,18 @@ linear struct Life {
 const SETTLED: u64 = 1_000_000_000
 
 /// The watching thread's loop.
-fn attend(at_once: u64, mut poller: std.sys.Poller, listener: std.os.Fd)
+fn attend(at_once: u64, mut poller: std.sys.Poller, listener: std.os.Fd, socket: str)
     needs { Office, Staff, harness.store.Shelf, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix }
     fails { std.sys.IoError } {
     let calls = Calls.new()
     defer calls.close()
     let guests = Guests { clients: Vec.new_linear<Client>(), named: BELL, piece: std.bytes.Bytes.new(), events: [] }
-    defer { let Guests { clients, .. } = move guests; clients.drain_with { move c => c.close() } }
+    defer {
+        // Whoever is told that this one stopped may look at once, and then nobody should answer.
+        let _ = try std.sys.Fs.remove(socket)
+        let Guests { clients, .. } = move guests
+        clients.drain_with { move c => c.close() }
+    }
     let used = false
     loop {
         // A wait inside a scope wakes once a second to see if it was cancelled, so there is only a

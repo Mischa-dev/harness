@@ -58,7 +58,7 @@ def test_the_first_conversation_starts_everything_and_the_next_finds_it():
         h.run("talk", stdin="again\n")
         assert h.run("log", "ada").stdout.count("ada: Good morning.") == 2
         assert h.run("stop").stdout == "Stopped.\n"
-        assert "Not running" in h.run().stdout
+        after = h.run(); assert "Not running" in after.stdout, (after.stdout, after.stderr)
         assert h.provider.asked[0].authorization == "Bearer " + KEY
         assert not any(KEY in a.all for a in h.provider.asked)
     finally: h.run("stop"); h.close()
