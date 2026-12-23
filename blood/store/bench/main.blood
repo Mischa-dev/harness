@@ -1,0 +1,82 @@
+/// `store-bench FOLDER AGENTS` makes that many agents in a store and prints what each step cost, as
+/// one JSON line per step.
+namespace harness.store_bench
+
+fn mark(what: str, start: u64, n: u64) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let ns = std.sys.Clock.now() - start
+    let _ = std.mem.trim_heap()
+    let status = std.bytes.Bytes.new()
+    let _ = try std.sys.Fs.read_into("/proc/self/status", mut status)
+    let text = std.text.from_utf8_lossy(status)
+    std.sys.Stdio.write_out("{\"step\":\"$what\",\"n\":$n,\"ms\":${ns / 1_000_000},\"ns_each\":${ns / n},\"anon_kb\":${number_after(text, "RssAnon:")},\"file_kb\":${number_after(text, "RssFile:")},\"peak_kb\":${number_after(text, "VmHWM:")}}\n")?
+}
+
+fn number_after(text: str, word: str) -> u64 {
+    let at = text.find(word) ?? return 0
+    for w in text[at + word.len()..].clone().replace("\t", " ").split(" ") {
+        let n: Option<u64> = try w.trim().parse_u64()
+        if n is .Some(n) { return n }
+    }
+    0
+}
+
+fn go(folder: str, n: u64) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, harness.store.Corrupt, harness.store.Busy } {
+    first_life(folder, n)?
+    let t = std.sys.Clock.now()
+    let agents = reopen(folder)?
+    mark("open again, $agents agents", t, 1)?
+    std.sys.Fs.remove("$folder/table")?
+    t = std.sys.Clock.now()
+    agents = reopen(folder)?
+    mark("open without the table, $agents agents", t, 1)?
+}
+
+fn reopen(folder: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, harness.store.Corrupt, harness.store.Busy } {
+    let s = harness.store.Store.open(folder)?
+    defer harness.store.Store.close(move s)
+    s.agents()
+}
+
+fn first_life(folder: str, n: u64) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, harness.store.Corrupt, harness.store.Busy } {
+    let t = std.sys.Clock.now()
+    let s = harness.store.Store.open(folder)?
+    defer harness.store.Store.close(move s)
+    mark("open an empty store", t, 1)?
+    t = std.sys.Clock.now()
+    for i in 0..n {
+        let _ = s.born("agent-$i", 1_000_000 + (i * 2_654_435_761) % 86_400_000)?
+        if i % 1_000 == 999 { s.save()?; if s.is_untidy() { s.tidy()? } }
+    }
+    s.save()?
+    mark("born, a thousand to a flush", t, n)?
+    let some = std.num.min<u64>(n, 100_000)
+    t = std.sys.Clock.now()
+    let found: u64 = 0
+    for i in 0..some { if s.find(harness.store.key_of("agent-${i * 7_919 % n}"))? is .Some(_) { found += 1 } }
+    mark("find $found", t, some)?
+    t = std.sys.Clock.now()
+    let _ = s.next_due()?
+    mark("who is first", t, 1)?
+    t = std.sys.Clock.now()
+    let woken: u64 = 0
+    while woken < some {
+        let next = s.next_due()?
+        if next == 0 { break }
+        for k in s.due(next, 1_000)? {
+            woken += 1
+            let .Some(p) = s.find(k)? else { continue }
+            let last = harness.store.Last { at: p.head, head: s.head_of(p.head)? }
+            let _ = s.note(last, 1, next + 86_400_000, 0, b"woke, looked around, and went back to sleep")?
+        }
+        if woken % 1_000 == 0 { s.save()?; if s.is_untidy() { s.tidy()? } }
+    }
+    s.save()?
+    mark("woken in order, noted and asleep again", t, some)?
+}
+
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    let n: Option<u64> = if args.len() == 2 { try args[1].parse_u64() } else { .None }
+    let .Some(n) = n else { std.sys.Stdio.eprintln("usage: store-bench FOLDER AGENTS"); return 2 }
+    try { go(args[0], n)?; 0 } catch { _ => { std.sys.Stdio.eprintln("store-bench: the disk failed"); 1 } }
+}

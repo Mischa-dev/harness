@@ -18,8 +18,8 @@ struct Talk {
 }
 
 fn talk(root: str, name: str)
-    needs { Machine } fails { std.sys.IoError, harness.agent.Unreadable, harness.log.Corrupt, harness.settings.Problem, Oops } {
-    if !harness.host.agents_in(root)?.contains(name) { fail oops("There is no agent called $name. Make one with: harness new $name") }
+    needs { Machine } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.settings.Problem, Oops } {
+    if !harness.core.is_agent(name) || !std.sys.Fs.exists(harness.host.home_of(root, name))? { fail oops("There is no agent called $name. Make one with: harness new $name") }
     ensure_running(root)?
     let line = Line.open(socket_of(root))?
     defer line.close()

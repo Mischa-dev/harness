@@ -1,9 +1,25 @@
 namespace harness.core
 
-/// Whether an agent can have this name: one that is a folder's name and nothing else.
+/// Whether this can be the name of a folder and nothing else.
 pub fn is_name(name: str) -> bool {
     for c in name.chars() {
         if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') { return false }
     }
     name != "" && name.len() <= 64
 }
+
+/// Whether an agent can be called this. `ada` has a folder of her own. `clerk:bo` is one of many who
+/// share the folder `clerk`, and each has a life of its own.
+pub fn is_agent(name: str) -> bool {
+    let at = name.find(":") ?? return is_name(name)
+    is_name(name[..at].clone()) && is_name(name[at + 1..].clone())
+}
+
+/// The folder that says who `name` is. A worker is made in the image of whoever hired it.
+pub fn kind_of(name: str) -> str { name[..name.find(":") ?? name.find("/") ?? name.len()].clone() }
+
+/// Where the part of a name starts that no other of its kind has.
+pub fn own_part(name: str) -> u64 { let at = name.find(":") ?? return 0; at + 1 }
+
+/// The agent behind a worker, or itself.
+pub fn boss_of(name: str) -> str { name[..name.find("/") ?? name.len()].clone() }

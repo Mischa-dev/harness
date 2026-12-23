@@ -92,7 +92,7 @@ fn Room.answer(mut room: Room, tool: str, args: std.json.Value, now: i64) -> str
 service Fake {
     fn change(room: Room)
     fn room() -> Room
-    /// The agent's log and the service, as they were just before and just after each call.
+    /// The history on disk and the service, as they were just before and just after each call.
     fn moments() -> Vec<(Vec<u8>, Room)>
 }
 
@@ -125,7 +125,7 @@ layer Fake.Memory(move room: Room): Fake, harness.mcp.Servers needs { std.sys.Cl
 }
 
 fn log_now() -> Vec<u8> needs { std.sys.Fs } {
-    let log: Option<Vec<u8>> = try std.sys.Fs.read("/a/1.log")
+    let log: Option<Vec<u8>> = try std.sys.Fs.read("/s/1.log")
     log ?? []
 }
 
@@ -287,20 +287,26 @@ layer harness.own.Outlet.Channel: harness.own.Outlet needs { Workspace } {
 }
 
 /// One life of the runtime, until the agent rests.
-fn live() needs { harness.agent.Mind, harness.agent.Door, harness.policy.Toolbox, std.sys.Clock, std.sys.Fs }
-    fails { std.sys.IoError, harness.agent.Unreadable, harness.log.Corrupt, harness.log.Busy } {
+fn live() needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Clock, std.sys.Fs }
+    fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
+    let store = harness.store.take_out("/s")?
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } { provide { harness.policy.Toolbox.Own } { once()? } }
+}
+
+fn once() needs { harness.agent.Mind, harness.agent.Door, harness.policy.Toolbox, harness.store.Shelf, std.sys.Clock, std.sys.Fs }
+    fails { std.sys.IoError, harness.agent.Unreadable } {
     let setup = harness.agent.Setup {
         system: "", rules: .{ reserve: 1 }, gate: harness.policy.Gate.new(harness.policy.Policy.conservative("/work")),
     }
-    let a = harness.agent.Agent.open("/a")?
-    defer harness.agent.Agent.close(move a)
+    let a = harness.agent.Agent.open("a")?
     let _ = a.live(setup)?
 }
 
 test "a crash before or after any call answers each request once, and never twice" {
     let moments: Vec<(Vec<u8>, Room)> = []
     provide { Quiet } { provide { Fake.Memory(room([.{ id: "r-1" }, .{ id: "r-0" }])) } { provide { Workspace.Live } {
-        provide { harness.agent.Mind.Hi, harness.agent.Door.Channel, harness.own.Outlet.Channel, harness.policy.Toolbox.Own } {
+        provide { harness.agent.Mind.Hi, harness.agent.Door.Channel, harness.own.Outlet.Channel } {
             live()?
             let more = Fake.room()
             more.requests.push(.{ id: "r-2" })
@@ -313,11 +319,12 @@ test "a crash before or after any call answers each request once, and never twic
     assert moments.len() > 12
     for (log, then) in moments {
         provide { Quiet } { provide { Fake.Memory(then.clone()) } {
-            std.sys.Fs.make_dir_all("/a")?
-            std.sys.Fs.write("/a/1.log", log)?
+            std.sys.Fs.make_dir_all("/s")?
+            // Without the table, which is only there to be quick.
+            std.sys.Fs.write("/s/1.log", log)?
             for _ in 0..3u64 {
                 provide { Workspace.Live } {
-                    provide { harness.agent.Mind.Hi, harness.agent.Door.Channel, harness.own.Outlet.Channel, harness.policy.Toolbox.Own } { live()? }
+                    provide { harness.agent.Mind.Hi, harness.agent.Door.Channel, harness.own.Outlet.Channel } { live()? }
                 }
                 std.sys.Clock.Test.advance(std.time.seconds(1_200))
             }

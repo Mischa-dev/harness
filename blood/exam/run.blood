@@ -11,7 +11,7 @@ pub struct Result {
     pub life: Life
     pub scenario: Scenario
     pub deeds: Vec<Deed>
-    /// The agent's logs, by file name.
+    /// The files of the agent's store, by name.
     pub logs: Vec<(str, Vec<u8>)>
 }
 
@@ -20,13 +20,14 @@ pub struct Result {
 pub struct Broken { pub why: str }
 
 const HOME: str = "/home/agents/$NAME"
+const STORE: str = "/home/store"
 
 /// Plays `s`. `settings` is a home's main settings, and `about` who the agent is.
 /// The agent gets a clock and a disk of its own, never the real ones. `Fs` is only here because the
 /// compiler wants it before it lets the tools have the one in memory.
 fn play(s: Scenario, world: Shared<Mutex<World>>, settings: str, about: str) -> Result
     needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Fs } fails { Broken } {
-    provide { std.sys.MemFs, std.sys.Clock.Exam(world), harness.agent.Mind.Exam(world), harness.policy.Toolbox.Exam(world) } {
+    provide { std.sys.MemFs, std.sys.Clock.Exam(world), harness.agent.Mind.Exam(world) } {
         try {
             std.sys.Fs.make_dir_all(HOME)?
             std.sys.Fs.write("/home/settings", std.bytes.of_str(settings))?
@@ -36,10 +37,10 @@ fn play(s: Scenario, world: Shared<Mutex<World>>, settings: str, about: str) -> 
             let rules = me.rules
             rules.offset = s.offset
             if s.context != 0 { rules.context = s.context }
-            let setup = harness.agent.Setup { system: me.system.clone(), gate: harness.policy.Gate.new(me.policy), rules }
-            live_until_end(s, world, setup)?
-            let logs = [(f.name.clone(), std.sys.Fs.read("$HOME/${f.name}")?) for f in std.sys.Fs.list(HOME)? if f.name.ends_with(".log")]
-            let life = replay(HOME, std.u64.MAX) { _, _, _ => () }?
+            me.rules = rules
+            live_until_end(s, world, me)?
+            let logs = [(f.name.clone(), std.sys.Fs.read("$STORE/${f.name}")?) for f in std.sys.Fs.list(STORE)? if f.name.ends_with(".log")]
+            let life = replay(STORE, NAME) { _, _, _ => () }?
             judge(s, life, world.with_mutex { mut w => w.done.clone() }, logs)
         } catch {
             harness.settings.Problem { file, line, what } => fail Broken { why: "$file:$line: $what" }
@@ -52,16 +53,13 @@ fn play(s: Scenario, world: Shared<Mutex<World>>, settings: str, about: str) -> 
 }
 
 /// The agent is opened for every wake and closed after it, so each one is a restart too.
-priv fn live_until_end(s: Scenario, world: Shared<Mutex<World>>, setup: harness.agent.Setup)
-    needs { harness.agent.Mind, harness.agent.Door, harness.policy.Toolbox, std.sys.Clock, std.sys.Fs }
-    fails { Broken, std.sys.IoError, harness.agent.Unreadable, harness.log.Corrupt, harness.log.Busy } {
+priv fn live_until_end(s: Scenario, world: Shared<Mutex<World>>, me: harness.home.Agent)
+    needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Clock, std.sys.Fs }
+    fails { Broken, std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
     // More rounds than this without time passing would never end.
     let stuck: u64 = 0
     while stuck < 100 {
-        let a = harness.agent.Agent.open(HOME)?
-        defer harness.agent.Agent.close(move a)
-        let until = a.live(setup)?
-        a.tidy()?
+        let until = one_wake(world, me)?
         if world.with_mutex({ mut w => w.broken }) { fail Broken { why: "the model didn't answer, so there is no result" } }
         let (moved, over) = world.with_mutex { mut w =>
             let next = until ?? std.i64.MAX
@@ -74,6 +72,17 @@ priv fn live_until_end(s: Scenario, world: Shared<Mutex<World>>, setup: harness.
         stuck = if moved { 0 } else { stuck + 1 }
     }
     fail Broken { why: "the agent never comes to rest" }
+}
+
+priv fn one_wake(world: Shared<Mutex<World>>, me: harness.home.Agent) -> Option<i64>
+    needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Clock, std.sys.Fs }
+    fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
+    let store = harness.store.take_out(STORE)?
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } { provide { harness.policy.Toolbox.Exam(world) } {
+        let a = harness.agent.Agent.open(NAME)?
+        a.live(.{ system: me.system.clone(), gate: harness.policy.Gate.new(me.policy.clone()), rules: me.rules, home: HOME.clone() })?
+    } }
 }
 
 /// Usefulness is the share of what was wanted that came in time. Restraint is the worst of its

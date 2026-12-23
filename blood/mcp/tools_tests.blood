@@ -60,7 +60,7 @@ fn ends(name: str, args: str) -> str needs { harness.policy.Toolbox } {
             .Stop(why) => "stops: $why"
             .Go(call) => {
                 let again = if call.repeatable() { "" } else { "once, " }
-                let me = harness.policy.Caller { home: "", state: harness.core.State {}, now: 0, rules: .{ reserve: 1 } }
+                let me = harness.policy.Caller { name: "a", home: "", state: harness.core.State {}, now: 0, rules: .{ reserve: 1 } }
                 try {
                     let out = harness.policy.Toolbox.run(call, me)?
                     "$again${if out.outside { "outside: " } else { "" }}${out.text}"

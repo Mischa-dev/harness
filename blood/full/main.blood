@@ -51,8 +51,8 @@ pub fn main() -> u8 {
             Oops { what } => { std.sys.Stdio.eprintln(what); 1 }
             harness.settings.Problem { file, line, what } => { std.sys.Stdio.eprintln("$file:$line: $what"); 1 }
             std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1 }
-            harness.agent.Unreadable {} => { std.sys.Stdio.eprintln("A log here is from a newer version of this program."); 1 }
-            harness.log.Corrupt { at } => { std.sys.Stdio.eprintln("A log here is damaged at byte $at. Restore it from a backup."); 1 }
+            harness.agent.Unreadable {} => { std.sys.Stdio.eprintln("Something here is from a newer version of this program."); 1 }
+            harness.store.Corrupt { at } => { std.sys.Stdio.eprintln("The store is damaged at $at. Restore $root/store from a backup."); 1 }
         }
     }
 }

@@ -40,6 +40,6 @@ pub fn Shown.line(s: Shown) -> str {
         .NeedsYes { call, name, arguments, why } =>
             "{\"needs_yes\":$call,\"tool\":${std.json.encode(name)},\"with\":${std.json.encode(arguments)},\"why\":${std.json.encode(why)}}"
         .Paused { why } => "{\"paused\":${std.json.encode(why)}}"
-        .Hired(_) | .Dismissed(_) | .Settled(_) => "{}"
+        .Hired(_) | .Dismissed(_) => "{}"
     }
 }

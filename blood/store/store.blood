@@ -1,0 +1,473 @@
+/// The store of one home. One thread at a time uses it: [[Shelf]] shares it between many.
+///
+/// - `N.log` is the history: everything that ever happened to anyone, in the order it was written.
+///   Only this is flushed before anyone counts on it, and everything else can be made from it.
+/// - `N.state` has the newest state of each agent, so nobody has to read a whole life to wake.
+/// - `table` says where to look, and `lock` is held by whoever has the store open.
+///
+/// A place is a file's number times 2^32, plus where in it.
+namespace harness.store
+
+/// Another program has it open.
+@derive(Eq, Show, Copy)
+pub struct Busy {}
+
+/// A history file is followed by a new one when it is this large.
+const LONG_FILE: u64 = 268_435_456
+const LONG_STATES: u64 = 67_108_864
+
+linear struct File {
+    number: u32
+    fd: std.os.Fd
+}
+
+fn File.close(move f: File) needs { std.sys.Fs } {
+    let File { fd, .. } = move f
+    std.sys.Fs.close_quiet(move fd)
+}
+
+pub linear struct Store {
+    pub folder: str
+    lock: std.os.Fd
+    logs: Vec<File>
+    states: Vec<File>
+    /// The newest history file once more, for writing. A frame on its way to the disk has it.
+    pen: Option<std.os.Fd>
+    table: std.os.Fd
+    shape: Shape
+    /// How many agents there were at `shape.from`, which is what the table's header has to say.
+    counted: u64
+    live: Vec<Live>
+    /// What the table doesn't say yet.
+    fresh: Map<u64, Small>
+    /// The same, while it is being written to the table.
+    older: Shared<Map<u64, Small>>
+    /// Records waiting to be written, as a frame with room for its header.
+    frame: std.bytes.Bytes
+    /// Where that frame will go, in the newest history file.
+    end: u64
+    /// Up to here that file is filled with zeros, so writing doesn't change its size. A flush then has
+    /// one thing to do and not two, and takes half as long.
+    room: u64
+    number: u32
+    /// Everything before this place is on disk.
+    safe: u64
+    /// Says when the frame that is on its way has landed, to those who wait for the next.
+    round: Shared<std.sync.WaitFlag>
+    state_end: u64
+    /// How far [[Store.squeeze]] has come, and in which file.
+    squeezed: (u32, u64)
+    agenda: Agenda
+    /// A write failed. What is on disk is good, but what is in memory may be ahead of it.
+    pub broken: bool
+}
+
+/// Where the next thing in a file goes, as a place.
+fn place_in(file: u32, at: u64) -> u64 { (file.to_u64() << 32) | at }
+fn file_of(place: u64) -> u32 { (place >> 32).to_u32() }
+fn at_of(place: u64) -> u64 { place & 0xffff_ffff }
+
+/// Who a name belongs to. It is never 0, and never [[LEFT]].
+pub fn key_of(name: str) -> u64 { std.num.clamp<u64>(std.hash.xxh64(name, 0), 1, LEFT - 1) }
+
+pub fn Store.open(folder: str) -> Store needs { std.sys.Fs } fails { std.sys.IoError, Corrupt, Busy } {
+    std.sys.Fs.make_dir_all(folder)?
+    let s = with_table(folder, take_lock("$folder/lock")?)?
+    errdefer Store.close(move s)
+    begin(mut s.frame)
+    s.open_states()?
+    let numbers = numbered(folder, ".log")?
+    if numbers.is_empty() { s.add_log(1)?; return s }
+    for n in numbers { s.logs.push_linear(File { number: n, fd: std.sys.Fs.open("$folder/$n.log", .ReadWriteCreateNoFollow)? }) }
+    s.take_pen(numbers[numbers.len() - 1])?
+    s.catch_up()?
+    s
+}
+
+/// Opens a store only to look at it, even while another program is using it. What is still on its way
+/// there isn't seen, and nothing can be written.
+pub fn Store.look(folder: str) -> Store needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let lock = std.sys.Fs.open("$folder/table", .Read)?
+    let s = with_table(folder, move lock)?
+    errdefer Store.close(move s)
+    s.broken = true
+    s.open_states()?
+    for n in numbered(folder, ".log")? { s.logs.push_linear(File { number: n, fd: std.sys.Fs.open("$folder/$n.log", .Read)? }) }
+    s.catch_up()?
+    s
+}
+
+priv fn with_table(folder: str, move lock: std.os.Fd) -> Store needs { std.sys.Fs } fails { std.sys.IoError } {
+    errdefer std.sys.Fs.close_quiet(move lock)
+    let (table, shape, live) = open_table(folder)?
+    Store {
+        folder: folder.clone(), lock, logs: Vec.new_linear<File>(), states: Vec.new_linear<File>(), pen: .None, table, shape, counted: shape.agents, live,
+        fresh: Map.new<u64, Small>(), older: Shared.new<Map<u64, Small>>(Map.new<u64, Small>()), frame: std.bytes.Bytes.new(),
+        end: 0, room: 0, number: shape.number, safe: 0, round: Shared.new<std.sync.WaitFlag>(std.sync.WaitFlag.new()), state_end: 0, squeezed: (0, 0), agenda: Agenda.new(8_192), broken: false,
+    }
+}
+
+priv fn take_lock(path: str) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoError, Busy } {
+    let lock = std.sys.Fs.open(path, .ReadWriteCreateNoFollow)?
+    errdefer std.sys.Fs.close_quiet(move lock)
+    try { std.sys.Fs.lock(lock, .ExclusiveNonBlocking)? } catch {
+        std.sys.IoError { kind, path } => { if kind is .WouldBlock { fail Busy {} }; fail std.sys.IoError { kind, path } }
+    }
+    lock
+}
+
+/// The zeros at the end of the history are of no use to anyone else.
+priv fn Store.give_back_room(s: Store) needs { std.sys.Fs } {
+    if s.broken || s.logs.is_empty() { return }
+    let (i, end) = (s.logs.len() - 1, s.end)
+    let _ = try std.sys.Fs.truncate(s.logs[i].fd, end)
+}
+
+pub fn Store.close(move s: Store) needs { std.sys.Fs } {
+    s.give_back_room()
+    let Store { lock, logs, states, table, pen, round, older, .. } = move s
+    round.release()
+    older.release()
+    match move pen { .Some(fd) => std.sys.Fs.close_quiet(move fd), .None => {} }
+    logs.drain_with { move f => f.close() }
+    states.drain_with { move f => f.close() }
+    std.sys.Fs.close_quiet(move table)
+    std.sys.Fs.close_quiet(move lock)
+}
+
+/// The numbers of the files that end like this, in order.
+fn numbered(folder: str, end: str) -> Vec<u32> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<u32> = []
+    for e in std.sys.Fs.list(folder)? {
+        if !e.name.ends_with(end) { continue }
+        let n: Option<u32> = try std.num.parse_u32(e.name[0..e.name.len() - end.len()])
+        if n is .Some(n) && n > 0 && n < 65_536 { out.push(n) }
+    }
+    out.sort()
+    out
+}
+
+/// The table, or an empty one if it is missing or damaged. Then all of the history is read again.
+priv fn open_table(folder: str) -> (std.os.Fd, Shape, Vec<Live>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open("$folder/table", .ReadWriteCreateNoFollow)?
+    errdefer std.sys.Fs.close_quiet(move fd)
+    let b = std.bytes.Bytes.new()
+    std.sys.Fs.read_at(fd, 0, SLOTS_AT, mut b)?
+    let (one, two) = (read_shape(b, shape_at(0)), read_shape(b, shape_at(1)))
+    let (shape, live): (Shape, Vec<Live>) = match (one, two) {
+        (.Some(a), .Some(b)) => if a.0.turn > b.0.turn { a } else { b }
+        (.Some(a), .None) => a
+        (.None, .Some(b)) => b
+        (.None, .None) => {
+            std.sys.Fs.truncate(fd, 0)?
+            std.sys.Fs.truncate(fd, SLOTS_AT + FEWEST * SLOT)?
+            (Shape { from: place_in(1, 0) }, [])
+        }
+    }
+    (move fd, shape, live)
+}
+
+priv fn Store.add_log(mut s: Store, number: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open("${s.folder}/$number.log", .ReadWriteCreateNoFollow)?
+    s.logs.push_linear(File { number, fd })
+    // A new file's name has to reach the disk too.
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(s.folder))?
+    s.take_pen(number)?
+    s.end = 0
+    s.room = 0
+}
+
+priv fn Store.take_pen(mut s: Store, number: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let pen = std.sys.Fs.open("${s.folder}/$number.log", .ReadWriteCreateNoFollow)?
+    let old = std.mem.replace(mut s.pen, .Some(move pen))
+    if move old is .Some(old) { std.sys.Fs.close_quiet(move old) }
+}
+
+/// Reads what the table doesn't know about yet, and finds the end of the history.
+priv fn Store.catch_up(mut s: Store) needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let first = file_of(s.shape.from)
+    let gone: Vec<Head> = []
+    for i in 0..s.logs.len() {
+        let n = s.logs[i].number
+        if n < first { continue }
+        let newest = i + 1 == s.logs.len()
+        let from = if n == first { at_of(s.shape.from) } else { 0 }
+        let fd = std.sys.Fs.open("${s.folder}/$n.log", if s.broken { .Read } else { .ReadWriteCreateNoFollow })?
+        defer std.sys.Fs.close_quiet(move fd)
+        let size = std.sys.Fs.size(fd)?
+        let expected = s.number
+        let (end, number) = scan(fd, from, size, expected) { at, frame =>
+            let r = FRAME
+            while head_at(frame, r) is .Some(h) {
+                if h.kind is .Gone { gone.push(h) }
+                s.happened(place_in(n, at + r), h)?
+                r += HEAD + h.len.to_u64()
+            }
+            s.number += 1
+            // After a table was lost there may be a million of these, and they needn't all be in memory.
+            if s.fresh.len() >= MANY * 4 && !s.broken { s.tidy_until(place_in(n, at + frame.len()))? }
+        }?
+        if newest {
+            // What is left of a write that a crash cut short must not be taken for part of the next one.
+            if end < size && !s.broken { std.sys.Fs.truncate(fd, end)?; std.sys.Fs.sync(fd, .Stable)? }
+            s.end = end
+            s.room = end
+            s.safe = place_in(n, end)
+        } else if end < size { fail Corrupt { at: place_in(n, end) } }
+    }
+    // A crash may have come between saying that someone is gone and erasing them.
+    if !s.broken { for g in gone { s.erase(g)? } }
+}
+
+/// How much of a file is read at once.
+const WINDOW: u64 = 4_194_304
+
+/// Gives the frames of a history file from `at` on to `each`, with where each one is, and answers
+/// where the last good one ends and which number comes next.
+fn scan(fd: std.os.Fd, at: u64, size: u64, number: u32, each: (u64, [u8]) -> () fails E) -> (u64, u32)
+    needs { std.sys.Fs } fails { std.sys.IoError, Corrupt, E } {
+    let b = std.bytes.Bytes.new()
+    let base = at
+    let at = at
+    let number = number
+    loop {
+        match frame_at(b, at - base, number) {
+            .Frame { end } => {
+                each(at, b.view_range(at - base, end))?
+                at = base + end
+                number += 1
+            }
+            .Longer { end } if base + end <= size => {
+                b.clear()
+                base = at
+                let _ = std.sys.Fs.read_at(fd, at, std.num.max<u64>(end + base - at, std.num.min<u64>(WINDOW, size - at)), mut b)?
+            }
+            _ => break
+        }
+    }
+    if at == size { return (at, number) }
+    // A crash leaves nothing whole after the last good frame. If there is, this isn't the end.
+    b.clear()
+    let _ = std.sys.Fs.read_at(fd, at, size - at, mut b)?
+    if !all_zero(b) && any_after(b, 0, number) { fail Corrupt { at } }
+    (at, number)
+}
+
+priv fn all_zero(b: [u8]) -> bool {
+    let i: u64 = 0
+    while i + 8 <= b.len() { if std.bytes.load_u64_le(b, i) != 0 { return false }; i += 8 }
+    while i < b.len() { if b[i] != 0 { return false }; i += 1 }
+    true
+}
+
+/// What a record in the history means for the table.
+priv fn Store.happened(mut s: Store, at: u64, h: Head) needs { std.sys.Fs } fails { std.sys.IoError } {
+    // Whoever is born or gone has no past that matters, and that saves looking.
+    let place = if h.kind is .Born || h.kind is .Gone { Place {} } else { s.find(h.key)? ?? Place {} }
+    match h.kind {
+        .Born => { s.shape.agents += 1; place = Place { head: at, due: h.due } }
+        // A letter that came meanwhile, and that it doesn't know of yet, still has to wake it.
+        .Own => { place.head = at; place.due = if place.mail > h.took { sooner(h.due, place.due) } else { h.due } }
+        .Mail => { place.mail = at; place.due = sooner(h.due, place.due) }
+        // The table's header counts who there was at `from`, so everyone after that counts, whatever
+        // the table itself says by now.
+        .Gone => { s.shape.agents = s.shape.agents.saturating_sub(1); s.fresh.insert(h.key, Small {}); return }
+    }
+    s.fresh.insert(h.key, place.small())
+    s.agenda.wish(h.key, place.due)
+}
+
+/// The first of two times, where 0 is never.
+priv fn sooner(a: u64, b: u64) -> u64 { if a == 0 || b != 0 && b < a { b } else { a } }
+
+/// Sets when to wake someone, without a record of it: a crash may bring the old time back, which can
+/// only wake them for nothing. A letter after `took` keeps them due.
+pub fn Store.expect(mut s: Store, key: u64, took: u64, due: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(p) = s.find(key)? else { return }
+    let due = if p.mail > took { sooner(due, p.due) } else { due }
+    if p.due != due { p.due = due; s.fresh.insert(key, p.small()) }
+    s.agenda.wish(key, due)
+}
+
+/// What someone is called.
+pub fn Store.name_of(s: Store, key: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(p) = s.find(key)? else { return "" }
+    let at = p.head
+    loop {
+        let h = s.head_of(at)?
+        if h.nth == 0 { break }
+        at = h.jump
+    }
+    if s.body_of(at)? is .Some(b) { std.text.from_utf8_lossy(b.1) } else { "" }
+}
+
+pub fn Store.agents(s: Store) -> u64 { s.shape.agents }
+
+/// Where an agent is, or `.None` if there is nobody with this key.
+pub fn Store.find(s: Store, key: u64) -> Option<Place> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if s.fresh.lookup(key) is .Some(p) { return p.place() }
+    if s.older.with({ m => m.lookup(key) }) is .Some(p) { return p.place() }
+    if s.shape.used == 0 { return .None }
+    find_slot(s.table, s.shape.slots, key)?.1
+}
+
+/// The newest record of an agent, which the next one is added after.
+@derive(Copy)
+pub struct Last { pub at: u64, pub head: Head }
+
+/// Adds a record to the next frame. It counts at once, and is on disk after [[Store.save]].
+fn Store.add(mut s: Store, h: Head, body: [u8]) -> Last needs { std.sys.Fs } fails { std.sys.IoError } {
+    // A place is given out with every record, so a new file can only begin with a new frame.
+    if s.frame.len() == FRAME && s.end >= LONG_FILE { s.add_log(s.logs[s.logs.len() - 1].number + 1)? }
+    let at = place_in(s.logs[s.logs.len() - 1].number, s.end + put_record(mut s.frame, h, body))
+    s.happened(at, h)?
+    Last { at, head: Head { len: body.len().to_u32(), ..h } }
+}
+
+/// Someone new. Answers `.None` if there is somebody with this name already.
+pub fn Store.born(mut s: Store, name: str, due: u64) -> Option<Last> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let key = key_of(name)
+    if s.find(key)? is .Some(_) { return .None }
+    .Some(s.add(Head { kind: .Born, key, prev: 0, jump: 0, due, took: 0, first: 0, nth: 0 }, name)?)
+}
+
+/// Adds `body` to a life, as the next `count` things that happened in it.
+pub fn Store.note(mut s: Store, last: Last, before: u32, due: u64, took: u64, body: [u8]) -> Last needs { std.sys.Fs } fails { std.sys.IoError } {
+    let nth = last.head.nth + 1
+    // Record 12 points back to 8, and 8 to 0: the number without its lowest bit.
+    let wanted = nth & (nth - 1)
+    let (at, h) = (last.at, last.head)
+    while h.nth > wanted {
+        at = h.jump
+        if at == 0 { break }
+        h = s.head_of(at)?
+    }
+    s.add(Head { kind: .Own, key: last.head.key, prev: last.at, jump: at, due, took, first: before, nth }, body)?
+}
+
+/// Leaves a letter at the time `now` for someone who may be asleep, and has them woken. Those who got
+/// one first are woken first. False if there is nobody.
+pub fn Store.leave(mut s: Store, key: u64, now: u64, body: [u8]) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(p) = s.find(key)? else { return false }
+    let _ = s.add(Head { kind: .Mail, key, prev: p.mail, jump: 0, due: now, took: 0, first: 0, nth: 0 }, body)?
+    true
+}
+
+/// A frame on its way to the disk.
+pub linear struct Flight {
+    pen: std.os.Fd
+    file: u32
+    at: u64
+    bytes: std.bytes.Bytes
+    len: u64
+    /// Zeros to write after it.
+    more: u64
+}
+
+/// Takes what is waiting, to be written. Nobody may count on it before [[Store.landed]]. `.None` if
+/// there is nothing, or if the last one is still on its way.
+pub fn Store.depart(mut s: Store) -> Option<Flight> {
+    if s.frame.len() == FRAME { return .None }
+    let pen = std.mem.replace(mut s.pen, .None)
+    let .Some(pen) = move pen else { return .None }
+    let bytes = std.mem.replace(mut s.frame, std.bytes.Bytes.new())
+    begin(mut s.frame)
+    seal(mut bytes, s.number)
+    s.number += 1
+    let (file, at) = (s.logs[s.logs.len() - 1].number, s.end)
+    s.end += bytes.len()
+    let more: u64 = 0
+    if s.end > s.room {
+        more = std.num.clamp<u64>(s.end / 4, 65_536, 4_194_304)
+        s.room = s.end + more
+    }
+    .Some(Flight { pen, file, at, bytes, len: bytes.len(), more })
+}
+
+/// Writes it, and comes back when it is on disk. This needs nothing from the store, so others can
+/// go on adding to the next one meanwhile.
+pub fn Flight.land(mut f: Flight) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if f.more > 0 { f.bytes.resize(f.bytes.len() + f.more, 0) }
+    let _ = std.sys.Fs.write_at(f.pen, f.at, f.bytes)?
+    std.sys.Fs.sync(f.pen, .Ordered)?
+}
+
+/// The frame is on disk, or it isn't and never will be. After that the store refuses everything
+/// until it is opened again, because nobody knows what a failed flush has kept.
+pub fn Store.landed(mut s: Store, move f: Flight, well: bool) needs { std.sys.Fs } {
+    let Flight { pen, file, at, len, .. } = move f
+    if well { s.safe = place_in(file, at + len) }
+    let none = std.mem.replace(mut s.pen, .Some(move pen))
+    match move none { .Some(fd) => std.sys.Fs.close_quiet(move fd), .None => {} }
+    if !well { s.broken = true }
+    let waiting = std.mem.replace(mut s.round, Shared.new<std.sync.WaitFlag>(std.sync.WaitFlag.new()))
+    waiting.with { f => f.notify_all() }
+    waiting.release()
+}
+
+/// Writes everything that is waiting, and comes back when it is on disk.
+pub fn Store.save(mut s: Store) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let f = s.depart()
+    let .Some(f) = move f else { return }
+    let done: Result<(), std.sys.IoError> = try f.land()
+    s.landed(move f, done is .Ok(_))
+    done?
+}
+
+/// The header of the record at `place`.
+pub fn Store.head_of(s: Store, place: u64) -> Head needs { std.sys.Fs } fails { std.sys.IoError } {
+    if s.waits(place) { return head_at(s.frame, at_of(place) - s.end) ?? lost_head() }
+    let b = std.bytes.Bytes.with_capacity(HEAD)
+    let .Some(i) = s.log_file(place) else { return lost_head() }
+    let _ = std.sys.Fs.read_at(s.logs[i].fd, at_of(place), HEAD, mut b)?
+    head_at(b, 0) ?? lost_head()
+}
+
+fn Store.log_file(s: Store, place: u64) -> Option<u64> { s.logs.find_index { f => f.number == file_of(place) } }
+
+/// Whether this record isn't written yet.
+priv fn Store.waits(s: Store, place: u64) -> bool { at_of(place) >= s.end && file_of(place) == s.logs[s.logs.len() - 1].number }
+
+/// Stands for a record that can't be read. It has nothing before it, so whoever follows the history ends here.
+priv fn lost_head() -> Head { Head { kind: .Gone, key: 0, prev: 0, jump: 0, due: 0, took: 0, first: 0, nth: 0 } }
+
+/// The body of the record at `place`, or `.None` if it was erased or is damaged.
+pub fn Store.body_of(s: Store, place: u64) -> Option<(Head, std.bytes.Bytes)> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    if s.waits(place) { b.push_bytes(s.frame.view_range(at_of(place) - s.end, s.frame.len())) } else {
+        let .Some(i) = s.log_file(place) else { return .None }
+        // Most records are small, so one read is usually all.
+        let _ = std.sys.Fs.read_at(s.logs[i].fd, at_of(place), 1_024, mut b)?
+        let .Some(h) = head_at(b, 0) else { return .None }
+        let all = HEAD + h.len.to_u64()
+        if all > b.len() && all <= MAX_FRAME { let have = b.len(); let _ = std.sys.Fs.read_at(s.logs[i].fd, at_of(place) + have, all - have, mut b)? }
+    }
+    let .Some(h) = head_at(b, 0) else { return .None }
+    if h.erased || !body_is_whole(b, 0, h) { return .None }
+    b.consume(HEAD)
+    b.truncate(h.len.to_u64())
+    .Some((h, b))
+}
+
+/// The places of the records of one life that came after `known`, oldest first. 0 is all of them.
+pub fn Store.since(s: Store, newest: u64, known: u64) -> Vec<u64> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<u64> = []
+    let at = newest
+    while at != 0 && at != known {
+        out.push(at)
+        at = s.head_of(at)?.prev
+    }
+    out.reverse()
+    out
+}
+
+/// The record in which the thing number `n` of this life happened.
+pub fn Store.when(s: Store, newest: u64, n: u32) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at = newest
+    while at != 0 {
+        let h = s.head_of(at)?
+        if h.first <= n { return at }
+        at = if h.jump != 0 && s.head_of(h.jump)?.first > n { h.jump } else { h.prev }
+    }
+    0
+}

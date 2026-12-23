@@ -50,6 +50,8 @@ pub fn Cleared.repeatable(c: Cleared) -> bool { c.repeatable }
 
 /// The agent a call is for, as its tools see it.
 pub struct Caller {
+    /// What it is called, and where its own files are.
+    pub name: str
     pub home: str
     pub state: harness.core.State
     pub now: i64

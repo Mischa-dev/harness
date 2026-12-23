@@ -166,7 +166,7 @@ priv fn Tab.answer(t: Tab, status: u64, kind: str, body: str) needs { std.sys.Ne
 }
 
 priv fn agents_json(root: str) -> str
-    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable, harness.log.Corrupt, harness.settings.Problem } {
+    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.settings.Problem } {
     let out = [
         "{\"name\":${std.json.encode(a.name)},\"questions\":[${std.text.join(["{\"call\":${q.call},\"tool\":${std.json.encode(q.tool)},\"with\":${std.json.encode(q.with)}}" for q in a.questions], ",")}],\"what\":${std.json.encode(a.what)},\"today\":${std.json.encode(dollars(a.today))},\"limit\":${std.json.encode(dollars(a.limit))},\"total\":${std.json.encode(dollars(a.total))},${knows(a)}}"
         for a in standings(root)?
@@ -181,15 +181,13 @@ priv fn knows(a: Standing) -> str {
     "\"notes\":[$notes],\"due\":[$due]"
 }
 
-/// The newest part of an agent's life. A long one is in several logs, and the last two are enough.
-priv fn log_json(root: str, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, harness.agent.Unreadable, harness.log.Corrupt } {
-    let home = harness.host.home_of(root, name)
-    let all = harness.agent.logs_in(home)?
+/// The newest part of an agent's life.
+priv fn log_json(root: str, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt } {
     let out: Vec<str> = []
-    harness.agent.each_entry(home, [n for n in all[all.len().saturating_sub(2)..]]) { entry =>
+    for entry in lately(root, name, SHOWN)? {
         for s in told(name, entry.event) {
             out.push("{\"at\":${entry.at},\"who\":${std.json.encode(s.who)},\"text\":${std.json.encode(s.text)}}")
         }
-    }?
+    }
     "[${std.text.join([o.clone() for o in out[out.len().saturating_sub(SHOWN)..]], ",")}]"
 }

@@ -88,15 +88,29 @@ priv fn Said.line(s: Said, color: bool) -> str {
     if s.who == "" { dim(s.text, color) } else { "${bold(s.who, color)}: ${s.text}" }
 }
 
+/// The last things that happened to an agent, oldest first, and enough of them for `lines` lines.
+fn lately(root: str, name: str, lines: u64) -> Vec<harness.core.Entry>
+    needs { std.sys.Fs } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt } {
+    let out: Vec<harness.core.Entry> = []
+    if !std.sys.Fs.exists("${harness.host.store_of(root)}/table")? { return out }
+    let store = harness.store.look_at(harness.host.store_of(root))?
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } {
+        let count = harness.agent.count_of(name)?
+        // Much of what happens is only of use to the runtime, and isn't shown.
+        harness.agent.each_of(name, count - std.num.min<u32>(count, (std.num.min<u64>(lines, 100_000) * 8).to_u32())) { _, e => out.push(e.clone()) }?
+    }
+    out
+}
+
 /// The newest lines of an agent's life.
 fn log(root: str, name: str, lines: u64)
-    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, harness.agent.Unreadable, harness.log.Corrupt, Oops, harness.settings.Problem } {
-    let home = harness.host.home_of(root, name)
-    if !std.sys.Fs.exists(home)? { fail oops("There is no agent called $name.") }
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, Oops, harness.settings.Problem } {
+    if !std.sys.Fs.exists(harness.host.home_of(root, name))? { fail oops("There is no agent called $name.") }
     let color = std.sys.Stdio.is_tty(1)
     let kept: Vec<str> = []
     let day = ""
-    harness.agent.each_entry(home, harness.agent.logs_in(home)?) { entry =>
+    for entry in lately(root, name, lines)? {
         for said in told(name, entry.event) {
             let today = harness.core.day_text(entry.at)
             if today != day { kept.push(dim("-- $today", color)); day = today }
@@ -104,7 +118,7 @@ fn log(root: str, name: str, lines: u64)
             // Dropped in batches, because dropping one means moving all.
             if kept.len() > lines + 1_000 { kept = [k.clone() for k in kept.slice(kept.len() - lines, kept.len())] }
         }
-    }?
+    }
     for i in kept.len() - std.num.min<u64>(lines, kept.len())..kept.len() { say("${kept[i]}\n") }
 }
 
@@ -126,11 +140,11 @@ struct Standing {
 }
 
 fn standings(root: str) -> Vec<Standing>
-    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable, harness.log.Corrupt, harness.settings.Problem } {
+    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.settings.Problem } {
     let home = harness.home.Home.read(root)?
     let out: Vec<Standing> = []
-    for name in harness.host.agents_in(root)? {
-        let s = harness.agent.peek(harness.host.home_of(root, name))?
+    let names = harness.host.agents_in(root)?
+    for (name, s) in states_of(root, names)? {
         let me = home.agent(name, now())?
         let what: Vec<str> = []
         let questions = [Question { call: c.n, tool: c.name.clone(), with: plain(c.arguments) } for c in s.aside if c.phase is .Held { .. }]
@@ -147,9 +161,22 @@ fn standings(root: str) -> Vec<Standing>
     out
 }
 
+/// How these are right now. Someone who was only just made has nothing to tell yet.
+fn states_of(root: str, names: Vec<str>) -> Vec<(str, harness.core.State)>
+    needs { std.sys.Fs } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt } {
+    if !std.sys.Fs.exists("${harness.host.store_of(root)}/table")? { return [(n.clone(), harness.core.State {}) for n in names] }
+    let store = harness.store.look_at(harness.host.store_of(root))?
+    defer harness.store.put_away(move store)
+    let out: Vec<(str, harness.core.State)> = []
+    provide { harness.store.Shelf.Open(store) } {
+        for name in names { out.push((name.clone(), harness.agent.peek(name)? ?? harness.core.State {})) }
+    }
+    out
+}
+
 /// A line for each agent.
 fn status(root: str)
-    needs { Machine } fails { std.sys.IoError, harness.agent.Unreadable, harness.log.Corrupt, harness.settings.Problem, Oops } {
+    needs { Machine } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.settings.Problem, Oops } {
     let color = std.sys.Stdio.is_tty(1)
     let all = standings(root)?
     say(if answers(socket_of(root)) { "Running.\n" } else { dim("Not running. Start it with: harness talk\n", color) })

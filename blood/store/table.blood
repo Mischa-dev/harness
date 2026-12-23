@@ -1,0 +1,250 @@
+/// Where each agent's newest record is: a file of 32 bytes an agent, found by its key.
+///
+/// It says nothing the history doesn't, so it can be behind, and it can be lost. Its header tells
+/// from which place in the history on it may be behind. What came after is read again when the store
+/// opens, so writing it needs no care about order inside the file: whatever a crash leaves half done
+/// is written again.
+namespace harness.store
+
+/// All there is to know about a resting agent without opening it.
+@derive(Eq, Show, Copy)
+pub struct Place {
+    /// Its newest record.
+    pub head: u64 = 0
+    /// The newest letter anyone left for it.
+    pub mail: u64 = 0
+    /// Its newest state, in the state files.
+    pub state: u64 = 0
+    /// When to wake it. 0 is never, and 1 is now.
+    pub due: u64 = 0
+}
+
+/// The same in 24 bytes, for the many that are in memory between two writes of the table. Someone
+/// who is gone is all zeros, since everyone else has a record.
+@derive(Eq, Show, Copy)
+struct Small { a: u64 = 0, b: u64 = 0, c: u64 = 0 }
+
+fn Place.small(p: Place) -> Small {
+    Small { a: p.head | (p.due << 48), b: p.mail | ((p.due >> 16) << 48), c: p.state | ((p.due >> 32) << 48) }
+}
+
+fn Small.place(s: Small) -> Option<Place> {
+    if s.a == 0 && s.b == 0 && s.c == 0 { return .None }
+    let low: u64 = 0xffff_ffff_ffff
+    .Some(Place { head: s.a & low, mail: s.b & low, state: s.c & low, due: (s.a >> 48) | ((s.b >> 48) << 16) | ((s.c >> 48) << 32) })
+}
+
+const SLOT: u64 = 32
+/// The slots begin after the headers.
+const SLOTS_AT: u64 = 4_096
+/// A key nobody has: the slot was in use once, so whoever looks has to look further.
+const LEFT: u64 = 0xffff_ffff_ffff_ffff
+const MAGIC: u32 = 0x3142_5448
+const FEWEST: u64 = 96
+
+/// The part of the table that is always in memory.
+@derive(Eq, Show, Copy)
+struct Shape {
+    slots: u64 = FEWEST
+    /// Slots that are in use or were.
+    used: u64 = 0
+    agents: u64 = 0
+    /// The history from here on may say more than the table.
+    from: u64 = 0
+    /// The number of the frame at `from`.
+    number: u32 = 1
+    /// The newest state file.
+    state_file: u32 = 1
+    /// Goes up with every header, and says which of the two is newer.
+    turn: u64 = 0
+}
+
+/// How much of each state file is still someone's newest state. It is kept in the header as well.
+@derive(Eq, Show, Copy)
+struct Live { file: u32, bytes: u64 }
+
+/// How many files there is room for in a header. The rest count as full, and stay as they are.
+const FILES: u64 = 160
+
+fn shape_bytes(s: Shape, live: Vec<Live>) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le(MAGIC)
+    b.push_u32_le(s.number)
+    for x in [s.slots, s.used, s.agents, s.from, s.state_file.to_u64(), s.turn] { b.push_u64_le(x) }
+    let from = live.len() - std.num.min<u64>(live.len(), FILES)
+    for l in live.view_of()[from..] { b.push_u32_le(l.file); b.push_u64_le(l.bytes) }
+    b.resize(SHAPE_LEN - 4, 0)
+    let sum = std.hash.crc32c(b)
+    b.push_u32_le(sum)
+    b
+}
+
+const SHAPE_LEN: u64 = 2_048
+/// The headers take turns, so a crash in the middle of one leaves the other.
+fn shape_at(turn: u64) -> u64 { turn % 2 * 2_048 }
+
+fn read_shape(b: [u8], at: u64) -> Option<(Shape, Vec<Live>)> {
+    if b.len() < at + SHAPE_LEN || std.bytes.load_u32_le(b, at) != MAGIC { return .None }
+    if std.hash.crc32c(b[at..at + SHAPE_LEN - 4]) != std.bytes.load_u32_le(b, at + SHAPE_LEN - 4) { return .None }
+    let n = [std.bytes.load_u64_le(b, at + 8 + i * 8) for i in 0..6u64]
+    let live: Vec<Live> = []
+    for i in 0..FILES {
+        let file = std.bytes.load_u32_le(b, at + 56 + i * 12)
+        if file != 0 { live.push(.{ file, bytes: std.bytes.load_u64_le(b, at + 60 + i * 12) }) }
+    }
+    .Some((Shape { number: std.bytes.load_u32_le(b, at + 4), slots: n[0], used: n[1], agents: n[2], from: n[3], state_file: n[4].to_u32(), turn: n[5] }, live))
+}
+
+/// The slot a key would like to have. Keys keep their order, so a larger table is made by reading
+/// the old one from start to end.
+fn slot_of(key: u64, slots: u64) -> u64 { (key >> 32) * slots >> 32 }
+
+/// Fills in the 32 bytes at `at`.
+fn put_slot(mut out: std.bytes.Bytes, at: u64, key: u64, p: Place) {
+    let low: u64 = 0xffff_ffff
+    out.put_u32_le(at, (key & low).to_u32())
+    out.put_u32_le(at + 4, (key >> 32).to_u32())
+    let i = at + 8
+    for x in [p.head, p.mail, p.state, p.due] {
+        out.put_u32_le(i, (x & low).to_u32())
+        out.put_u16_le(i + 4, (x >> 32).to_u16())
+        i += 6
+    }
+}
+
+fn slot_at(b: [u8], at: u64) -> (u64, Place) {
+    (std.bytes.load_u64_le(b, at), Place { head: u48(b, at + 8), mail: u48(b, at + 14), state: u48(b, at + 20), due: u48(b, at + 26) })
+}
+
+/// How many slots are read at once when looking for one key.
+const NEAR: u64 = 8
+
+/// The slot that has `key`, or the first one where it could go.
+fn find_slot(fd: std.os.Fd, slots: u64, key: u64) -> (u64, Option<Place>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.with_capacity(NEAR * SLOT)
+    let at = slot_of(key, slots)
+    let free: Option<u64> = .None
+    let seen: u64 = 0
+    while seen < slots {
+        b.clear()
+        let many = std.num.min<u64>(NEAR, slots - at)
+        std.sys.Fs.read_at(fd, SLOTS_AT + at * SLOT, many * SLOT, mut b)?
+        for i in 0..many {
+            if (i + 1) * SLOT > b.len() { return (free ?? at + i, .None) }
+            let (k, place) = slot_at(b, i * SLOT)
+            if k == key { return (at + i, .Some(place)) }
+            if k == LEFT && free is .None { free = .Some(at + i) }
+            if k == 0 { return (free ?? at + i, .None) }
+        }
+        seen += many
+        at = (at + many) % slots
+    }
+    (free ?? 0, .None)
+}
+
+/// Gives every agent in the table to `each`.
+fn each_slot(fd: std.os.Fd, slots: u64, each: (u64, Place) -> () fails E) needs { std.sys.Fs } fails { std.sys.IoError, E } {
+    let b = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < slots {
+        b.clear()
+        let many = std.num.min<u64>(8_192, slots - at)
+        std.sys.Fs.read_at(fd, SLOTS_AT + at * SLOT, many * SLOT, mut b)?
+        for i in 0..b.len() / SLOT {
+            let (key, place) = slot_at(b, i * SLOT)
+            if key != 0 && key != LEFT { each(key, place)? }
+        }
+        at += many
+    }
+}
+
+fn set_slot(fd: std.os.Fd, at: u64, key: u64, p: Place) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.zeroed(SLOT)
+    put_slot(mut b, 0, key, p)
+    let _ = std.sys.Fs.write_at(fd, SLOTS_AT + at * SLOT, b)?
+}
+
+/// A piece of the table in memory, for changing many slots that are near each other with one read and
+/// one write.
+struct Part { most: u64, from: u64, slots: std.bytes.Bytes, changed: bool }
+
+fn Part.new(most: u64) -> Part { Part { most, from: 0, slots: std.bytes.Bytes.new(), changed: false } }
+
+/// Where `key` is or could go, and whether it is there. The slot is in this part then.
+fn Part.find(mut p: Part, fd: std.os.Fd, slots: u64, key: u64) -> (u64, bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at = slot_of(key, slots)
+    let free: Option<u64> = .None
+    for _ in 0..slots {
+        p.move_to(fd, slots, at)?
+        let k = std.bytes.load_u64_le(p.slots, (at - p.from) * SLOT)
+        if k == key { return (at, true) }
+        if k == 0 || k == LEFT { if free is .None { free = .Some(at) } }
+        if k == 0 { break }
+        at = (at + 1) % slots
+    }
+    let at = free ?? 0
+    p.move_to(fd, slots, at)?
+    (at, false)
+}
+
+priv fn Part.move_to(mut p: Part, fd: std.os.Fd, slots: u64, at: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if at >= p.from && at - p.from < p.slots.len() / SLOT { return }
+    p.write(fd)?
+    p.from = at / p.most * p.most
+    p.slots.clear()
+    let many = std.num.min<u64>(p.most, slots - p.from)
+    let _ = std.sys.Fs.read_at(fd, SLOTS_AT + p.from * SLOT, many * SLOT, mut p.slots)?
+    p.slots.resize(many * SLOT, 0)
+}
+
+fn Part.set(mut p: Part, at: u64, key: u64, place: Place) {
+    put_slot(mut p.slots, (at - p.from) * SLOT, key, place)
+    p.changed = true
+}
+
+fn Part.write(mut p: Part, fd: std.os.Fd) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !p.changed { return }
+    let _ = std.sys.Fs.write_at(fd, SLOTS_AT + p.from * SLOT, p.slots)?
+    p.changed = false
+}
+
+/// How many slots of the new table are put together in memory at once.
+const PART: u64 = 32_768
+/// How far from its own slot an agent may be and still be moved in passing.
+const NEARBY: u64 = 2_048
+
+/// Moves everyone from `old` to the empty table `new`, which has more slots. Keys keep their order,
+/// so the new one is written from start to end. The few who are far from their slot go in last, and
+/// the second answer is how many those were.
+fn move_all(old: std.os.Fd, old_slots: u64, new: std.os.Fd, slots: u64) -> (u64, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let part = std.bytes.Bytes.zeroed((PART + NEARBY) * SLOT)
+    let from: u64 = 0
+    let moved: u64 = 0
+    let late: Vec<(u64, Place)> = []
+    each_slot(old, old_slots) { key, place =>
+        moved += 1
+        let at = slot_of(key, slots)
+        // The first slots may hold some whose own slot is one of the last. They mustn't pull us there.
+        if at >= from + PART + slots / 2 { late.push((key, place)); return }
+        while at >= from + PART {
+            let _ = std.sys.Fs.write_at(new, SLOTS_AT + from * SLOT, part.view_range(0, PART * SLOT))?
+            let rest = std.bytes.Bytes.with_capacity(NEARBY * SLOT)
+            rest.push_bytes(part.view_range(PART * SLOT, (PART + NEARBY) * SLOT))
+            part.clear()
+            part.push_bytes(rest)
+            part.resize((PART + NEARBY) * SLOT, 0)
+            from += PART
+        }
+        if at < from { late.push((key, place)); return }
+        while at < from + PART + NEARBY && std.bytes.load_u64_le(part, (at - from) * SLOT) != 0 { at += 1 }
+        if at >= std.num.min<u64>(from + PART + NEARBY, slots) { late.push((key, place)); return }
+        put_slot(mut part, (at - from) * SLOT, key, place)
+    }?
+    let left = std.num.min<u64>(PART + NEARBY, slots - from) * SLOT
+    let _ = std.sys.Fs.write_at(new, SLOTS_AT + from * SLOT, part.view_range(0, left))?
+    for l in late {
+        let (at, _) = find_slot(new, slots, l.0)?
+        set_slot(new, at, l.0, l.1)?
+    }
+    (moved, late.len())
+}
