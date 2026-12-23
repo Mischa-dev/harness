@@ -1,0 +1,764 @@
+{
+ "machine": {
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "cores": 4,
+  "kernel": "6.18.44-fc-v5705",
+  "memory_mb": 16087
+ },
+ "agents": 1000000,
+ "growth": [
+  {
+   "agents": 1,
+   "added": 1,
+   "register_us_each": 1489.31,
+   "rss_kb": 3740,
+   "pss_kb": 2238,
+   "anon_kb": 492,
+   "peak_kb": 3740,
+   "threads": 3,
+   "fds": 13,
+   "idle_cpu_ms": 0,
+   "idle_s": 5,
+   "disk": {
+    "files": 6,
+    "bytes": 72837,
+    "allocated": 69632
+   },
+   "wake_ms": {
+    "n": 300,
+    "p50": 0.32,
+    "p95": 0.588,
+    "p99": 0.905,
+    "max": 2.179
+   },
+   "start_ms": 1.16,
+   "first_reply_ms": 1.68,
+   "start_after_kill_ms": 1.22,
+   "restarted": {
+    "rss_kb": 4068,
+    "pss_kb": 2566,
+    "anon_kb": 836,
+    "peak_kb": 4196,
+    "threads": 3,
+    "fds": 13
+   },
+   "bytes_each": {
+    "anon": 0.0,
+    "restarted_anon": 352256.0,
+    "disk": 0.0
+   }
+  },
+  {
+   "agents": 10,
+   "added": 9,
+   "register_us_each": 131.08,
+   "rss_kb": 4068,
+   "pss_kb": 2566,
+   "anon_kb": 836,
+   "peak_kb": 4196,
+   "threads": 3,
+   "fds": 13,
+   "idle_cpu_ms": 0,
+   "idle_s": 5,
+   "disk": {
+    "files": 7,
+    "bytes": 317011,
+    "allocated": 315392
+   },
+   "wake_ms": {
+    "n": 300,
+    "p50": 0.256,
+    "p95": 0.492,
+    "p99": 0.706,
+    "max": 0.84
+   },
+   "start_ms": 1.25,
+   "first_reply_ms": 0.89,
+   "start_after_kill_ms": 1.23,
+   "restarted": {
+    "rss_kb": 3928,
+    "pss_kb": 2429,
+    "anon_kb": 688,
+    "peak_kb": 3928,
+    "threads": 3,
+    "fds": 13
+   },
+   "bytes_each": {
+    "anon": 35225.6,
+    "restarted_anon": 20070.4,
+    "disk": 24417.4
+   }
+  },
+  {
+   "agents": 100,
+   "added": 90,
+   "register_us_each": 18.5,
+   "rss_kb": 3940,
+   "pss_kb": 2441,
+   "anon_kb": 700,
+   "peak_kb": 3940,
+   "threads": 3,
+   "fds": 13,
+   "idle_cpu_ms": 0,
+   "idle_s": 5,
+   "disk": {
+    "files": 7,
+    "bytes": 499615,
+    "allocated": 499712
+   },
+   "wake_ms": {
+    "n": 300,
+    "p50": 0.222,
+    "p95": 0.449,
+    "p99": 0.607,
+    "max": 0.758
+   },
+   "start_ms": 1.3,
+   "first_reply_ms": 1.01,
+   "start_after_kill_ms": 1.28,
+   "restarted": {
+    "rss_kb": 3912,
+    "pss_kb": 2410,
+    "anon_kb": 696,
+    "peak_kb": 3948,
+    "threads": 3,
+    "fds": 13
+   },
+   "bytes_each": {
+    "anon": 2129.9,
+    "restarted_anon": 2089.0,
+    "disk": 4267.8
+   }
+  },
+  {
+   "agents": 1000,
+   "added": 900,
+   "register_us_each": 1.87,
+   "rss_kb": 4096,
+   "pss_kb": 2594,
+   "anon_kb": 880,
+   "peak_kb": 4096,
+   "threads": 3,
+   "fds": 13,
+   "idle_cpu_ms": 0,
+   "idle_s": 5,
+   "disk": {
+    "files": 7,
+    "bytes": 757635,
+    "allocated": 757760
+   },
+   "wake_ms": {
+    "n": 300,
+    "p50": 0.214,
+    "p95": 0.357,
+    "p99": 0.58,
+    "max": 0.642
+   },
+   "start_ms": 1.21,
+   "first_reply_ms": 0.9,
+   "start_after_kill_ms": 1.25,
+   "restarted": {
+    "rss_kb": 3996,
+    "pss_kb": 2494,
+    "anon_kb": 772,
+    "peak_kb": 4208,
+    "threads": 3,
+    "fds": 13
+   },
+   "bytes_each": {
+    "anon": 397.3,
+    "restarted_anon": 286.7,
+    "disk": 684.8
+   }
+  },
+  {
+   "agents": 10000,
+   "added": 9000,
+   "register_us_each": 1.46,
+   "rss_kb": 4992,
+   "pss_kb": 3490,
+   "anon_kb": 1768,
+   "peak_kb": 4992,
+   "threads": 3,
+   "fds": 13,
+   "idle_cpu_ms": 0,
+   "idle_s": 5,
+   "disk": {
+    "files": 7,
+    "bytes": 1449021,
+    "allocated": 1445888
+   },
+   "wake_ms": {
+    "n": 300,
+    "p50": 0.264,
+    "p95": 0.567,
+    "p99": 0.975,
+    "max": 1.338
+   },
+   "start_ms": 1.22,
+   "first_reply_ms": 1.76,
+   "start_after_kill_ms": 1.17,
+   "restarted": {
+    "rss_kb": 3952,
+    "pss_kb": 2450,
+    "anon_kb": 736,
+    "peak_kb": 3952,
+    "threads": 3,
+    "fds": 13
+   },
+   "bytes_each": {
+    "anon": 130.7,
+    "restarted_anon": 25.0,
+    "disk": 137.6
+   }
+  },
+  {
+   "agents": 100000,
+   "added": 90000,
+   "register_us_each": 1.99,
+   "rss_kb": 9872,
+   "pss_kb": 8370,
+   "anon_kb": 6656,
+   "peak_kb": 9872,
+   "threads": 3,
+   "fds": 13,
+   "idle_cpu_ms": 0,
+   "idle_s": 5,
+   "disk": {
+    "files": 7,
+    "bytes": 8813584,
+    "allocated": 8822784
+   },
+   "wake_ms": {
+    "n": 300,
+    "p50": 0.443,
+    "p95": 2.104,
+    "p99": 3.088,
+    "max": 7.556
+   },
+   "start_ms": 1.61,
+   "first_reply_ms": 5.01,
+   "start_after_kill_ms": 1.56,
+   "restarted": {
+    "rss_kb": 3984,
+    "pss_kb": 2482,
+    "anon_kb": 748,
+    "peak_kb": 5344,
+    "threads": 3,
+    "fds": 13
+   },
+   "bytes_each": {
+    "anon": 63.1,
+    "restarted_anon": 2.6,
+    "disk": 87.4
+   }
+  },
+  {
+   "agents": 250000,
+   "added": 150000,
+   "register_us_each": 2.11,
+   "rss_kb": 14356,
+   "pss_kb": 12854,
+   "anon_kb": 11120,
+   "peak_kb": 14356,
+   "threads": 3,
+   "fds": 13,
+   "idle_cpu_ms": 0,
+   "idle_s": 5,
+   "disk": {
+    "files": 7,
+    "bytes": 29209135,
+    "allocated": 29216768
+   },
+   "wake_ms": {
+    "n": 300,
+    "p50": 0.493,
+    "p95": 1.359,
+    "p99": 1.661,
+    "max": 1.922
+   },
+   "start_ms": 1.95,
+   "first_reply_ms": 9.93,
+   "start_after_kill_ms": 1.37,
+   "restarted": {
+    "rss_kb": 3940,
+    "pss_kb": 2438,
+    "anon_kb": 732,
+    "peak_kb": 7572,
+    "threads": 3,
+    "fds": 13
+   },
+   "bytes_each": {
+    "anon": 43.5,
+    "restarted_anon": 1.0,
+    "disk": 116.5
+   }
+  },
+  {
+   "agents": 500000,
+   "added": 250000,
+   "register_us_each": 2.87,
+   "rss_kb": 26696,
+   "pss_kb": 25194,
+   "anon_kb": 23488,
+   "peak_kb": 26696,
+   "threads": 3,
+   "fds": 13,
+   "idle_cpu_ms": 0,
+   "idle_s": 5,
+   "disk": {
+    "files": 7,
+    "bytes": 45438136,
+    "allocated": 45445120
+   },
+   "wake_ms": {
+    "n": 300,
+    "p50": 0.599,
+    "p95": 1.607,
+    "p99": 2.191,
+    "max": 3.141
+   },
+   "start_ms": 1.61,
+   "first_reply_ms": 9.74,
+   "start_after_kill_ms": 1.82,
+   "restarted": {
+    "rss_kb": 3956,
+    "pss_kb": 2454,
+    "anon_kb": 740,
+    "peak_kb": 7584,
+    "threads": 3,
+    "fds": 13
+   },
+   "bytes_each": {
+    "anon": 47.1,
+    "restarted_anon": 0.5,
+    "disk": 90.7
+   }
+  },
+  {
+   "agents": 1000000,
+   "added": 500000,
+   "register_us_each": 3.12,
+   "rss_kb": 40752,
+   "pss_kb": 39250,
+   "anon_kb": 37536,
+   "peak_kb": 40752,
+   "threads": 3,
+   "fds": 13,
+   "idle_cpu_ms": 0,
+   "idle_s": 5,
+   "disk": {
+    "files": 7,
+    "bytes": 113881206,
+    "allocated": 113893376
+   },
+   "wake_ms": {
+    "n": 300,
+    "p50": 0.546,
+    "p95": 1.43,
+    "p99": 1.913,
+    "max": 2.18
+   },
+   "start_ms": 2.35,
+   "first_reply_ms": 12.33,
+   "start_after_kill_ms": 2.76,
+   "restarted": {
+    "rss_kb": 3956,
+    "pss_kb": 2454,
+    "anon_kb": 732,
+    "peak_kb": 7404,
+    "threads": 3,
+    "fds": 13
+   },
+   "bytes_each": {
+    "anon": 37.9,
+    "restarted_anon": 0.2,
+    "disk": 113.8
+   }
+  }
+ ],
+ "layers": [
+  {
+   "layer": "one turn done",
+   "agents": 1000000,
+   "turns": 1000000,
+   "turns_per_s": 6466,
+   "cpu_us_per_turn": 296.5,
+   "answered": 1000000,
+   "rss_kb": 81828,
+   "pss_kb": 80194,
+   "anon_kb": 78424,
+   "peak_kb": 90600,
+   "threads": 19,
+   "fds": 14,
+   "idle_cpu_ms": 0,
+   "idle_s": 5,
+   "disk": {
+    "files": 8,
+    "bytes": 538694670,
+    "allocated": 538714112
+   },
+   "wake_ms": {
+    "n": 300,
+    "p50": 0.314,
+    "p95": 0.648,
+    "p99": 0.967,
+    "max": 6.055
+   },
+   "start_after_kill_ms": 1.79,
+   "restarted": {
+    "rss_kb": 7852,
+    "pss_kb": 6350,
+    "anon_kb": 4664,
+    "peak_kb": 12680,
+    "threads": 3,
+    "fds": 14
+   },
+   "bytes_each": {
+    "anon": 79.8,
+    "restarted_anon": 4.3,
+    "disk": 538.7
+   }
+  },
+  {
+   "layer": "state: a note about each",
+   "agents": 1000000,
+   "turns": 1000000,
+   "turns_per_s": 5035,
+   "cpu_us_per_turn": 372.3,
+   "answered": 1000000,
+   "rss_kb": 79524,
+   "pss_kb": 77890,
+   "anon_kb": 76132,
+   "peak_kb": 90268,
+   "threads": 18,
+   "fds": 17,
+   "idle_cpu_ms": 0,
+   "idle_s": 5,
+   "disk": {
+    "files": 12,
+    "bytes": 1139133202,
+    "allocated": 1139163136
+   },
+   "wake_ms": {
+    "n": 300,
+    "p50": 0.361,
+    "p95": 0.715,
+    "p99": 1.658,
+    "max": 2.5
+   },
+   "start_after_kill_ms": 1.46,
+   "restarted": {
+    "rss_kb": 7816,
+    "pss_kb": 6314,
+    "anon_kb": 4656,
+    "peak_kb": 12664,
+    "threads": 3,
+    "fds": 17
+   },
+   "bytes_each": {
+    "anon": 77.5,
+    "restarted_anon": 4.3,
+    "disk": 1139.1
+   }
+  },
+  {
+   "layer": "history: preferences, a schedule and talk",
+   "agents": 1000000,
+   "turns": 3000000,
+   "turns_per_s": 3970,
+   "cpu_us_per_turn": 459.2,
+   "answered": 1000000,
+   "rss_kb": 92076,
+   "pss_kb": 90442,
+   "anon_kb": 88704,
+   "peak_kb": 103272,
+   "threads": 19,
+   "fds": 24,
+   "idle_cpu_ms": 0,
+   "idle_s": 5,
+   "disk": {
+    "files": 19,
+    "bytes": 3075653979,
+    "allocated": 3075731456
+   },
+   "wake_ms": {
+    "n": 300,
+    "p50": 0.606,
+    "p95": 1.132,
+    "p99": 1.461,
+    "max": 2.629
+   },
+   "start_after_kill_ms": 1.84,
+   "restarted": {
+    "rss_kb": 8100,
+    "pss_kb": 6598,
+    "anon_kb": 4936,
+    "peak_kb": 12660,
+    "threads": 3,
+    "fds": 24
+   },
+   "bytes_each": {
+    "anon": 90.3,
+    "restarted_anon": 4.6,
+    "disk": 3075.7
+   }
+  }
+ ],
+ "work": {
+  "found_their_own_past_after_a_kill": 200,
+  "reply_same_agent_ms": {
+   "n": 1000,
+   "p50": 1.604,
+   "p95": 2.791,
+   "p99": 3.461,
+   "p999": 4.768,
+   "max": 4.768
+  },
+  "reply_random_agent_ms": {
+   "n": 1000,
+   "p50": 0.464,
+   "p95": 0.996,
+   "p99": 1.444,
+   "p999": 5.21,
+   "max": 5.21
+  },
+  "wake_long_history_ms": {
+   "turns": 300,
+   "n": 8,
+   "p50": 2.538,
+   "max": 13.85
+  },
+  "burst": [
+   {
+    "agents": 100,
+    "ms": 32.7,
+    "per_s": 3059
+   },
+   {
+    "agents": 1000,
+    "ms": 208.0,
+    "per_s": 4808
+   },
+   {
+    "agents": 10000,
+    "ms": 2361.2,
+    "per_s": 4235
+   },
+   {
+    "agents": 50000,
+    "ms": 11307.1,
+    "per_s": 4422
+   }
+  ],
+  "sustained": [
+   {
+    "per_s": 500,
+    "seconds": 10,
+    "sent": 4956,
+    "unanswered": 0,
+    "ms": {
+     "n": 4956,
+     "p50": 1.13,
+     "p95": 2.113,
+     "p99": 14.665,
+     "p999": 31.161,
+     "max": 33.554
+    }
+   },
+   {
+    "per_s": 2000,
+    "seconds": 10,
+    "sent": 19871,
+    "unanswered": 0,
+    "ms": {
+     "n": 19871,
+     "p50": 1.312,
+     "p95": 2.712,
+     "p99": 4.282,
+     "p999": 7.579,
+     "max": 13.029
+    }
+   },
+   {
+    "per_s": 4000,
+    "seconds": 10,
+    "sent": 39114,
+    "unanswered": 0,
+    "ms": {
+     "n": 39114,
+     "p50": 2.862,
+     "p95": 24.28,
+     "p99": 42.538,
+     "p999": 53.686,
+     "max": 55.361
+    }
+   }
+  ],
+  "beside_a_flood_ms": {
+   "n": 300,
+   "p50": 0.753,
+   "p95": 1.479,
+   "p99": 2.423,
+   "max": 2.779,
+   "flood": 442
+  },
+  "letters": {
+   "pairs": 5000,
+   "ms": 4029.9
+  },
+  "churn": {
+   "agents": 2000,
+   "make_us_each": 2.5,
+   "erase_us_each": 220.6
+  },
+  "reminders": {
+   "agents": 10000,
+   "late_ms": {
+    "n": 10000,
+    "p50": 1.509,
+    "p95": 4.363,
+    "p99": 22.831,
+    "p999": 58.997,
+    "max": 61.214
+   }
+  },
+  "killed_in_a_burst": {
+   "agents": 5000,
+   "answered_before": 1666,
+   "answered": 5000,
+   "unheard_but_in_the_log": 0,
+   "answered_twice": 0,
+   "recovered_ms": 2080
+  },
+  "outstanding": {
+   "agents": 100000,
+   "ms_to_hand_over": 317,
+   "answered_before": 114,
+   "ready_ms": 1.24,
+   "anon_kb_when_ready": 8756,
+   "all_answered_ms": 27475,
+   "answered": 100000,
+   "unheard_but_in_the_log": 1,
+   "answered_twice": 0
+  },
+  "after_everything": {
+   "rss_kb": 31168,
+   "pss_kb": 29534,
+   "anon_kb": 27740,
+   "peak_kb": 38524,
+   "threads": 18,
+   "fds": 24,
+   "disk": {
+    "files": 28,
+    "bytes": 3196433121,
+    "allocated": 3196526592
+   }
+  }
+ },
+ "thinking": [
+  {
+   "agents": 16,
+   "ms_to_wake_all": 49,
+   "rss_kb": 12184,
+   "pss_kb": 10630,
+   "anon_kb": 8884,
+   "peak_kb": 12184,
+   "threads": 18,
+   "fds": 24,
+   "cpu_ms_in_2s": 70,
+   "kb_each": 457.5,
+   "ms_to_stop_all": 11
+  },
+  {
+   "agents": 250,
+   "ms_to_wake_all": 53,
+   "rss_kb": 50392,
+   "pss_kb": 48838,
+   "anon_kb": 47096,
+   "peak_kb": 50392,
+   "threads": 252,
+   "fds": 24,
+   "cpu_ms_in_2s": 590,
+   "kb_each": 169.9,
+   "ms_to_stop_all": 98
+  }
+ ],
+ "waiting": [
+  {
+   "agents": 100,
+   "waiting": 100,
+   "ms_until_all_wait": 110,
+   "rss_kb": 9692,
+   "pss_kb": 8112,
+   "anon_kb": 6404,
+   "peak_kb": 16044,
+   "threads": 18,
+   "fds": 124,
+   "cpu_ms_in_2s": 0,
+   "kb_each": 17.68,
+   "ms_to_call_all_off": 41,
+   "still_waiting": 0
+  },
+  {
+   "agents": 1000,
+   "waiting": 1000,
+   "ms_until_all_wait": 310,
+   "rss_kb": 10916,
+   "pss_kb": 9332,
+   "anon_kb": 7620,
+   "peak_kb": 16996,
+   "threads": 19,
+   "fds": 1024,
+   "cpu_ms_in_2s": 0,
+   "kb_each": 3.0,
+   "ms_to_call_all_off": 56,
+   "still_waiting": 0
+  },
+  {
+   "agents": 5000,
+   "waiting": 5000,
+   "ms_until_all_wait": 1032,
+   "rss_kb": 15072,
+   "pss_kb": 13489,
+   "anon_kb": 11824,
+   "peak_kb": 17624,
+   "threads": 19,
+   "fds": 5024,
+   "cpu_ms_in_2s": 0,
+   "kb_each": 0.96,
+   "ms_to_call_all_off": 230,
+   "still_waiting": 0
+  },
+  {
+   "agents": 15000,
+   "waiting": 15000,
+   "ms_until_all_wait": 3055,
+   "rss_kb": 22044,
+   "pss_kb": 20460,
+   "anon_kb": 18748,
+   "peak_kb": 26012,
+   "threads": 19,
+   "fds": 15024,
+   "cpu_ms_in_2s": 0,
+   "kb_each": 0.89,
+   "ms_to_call_all_off": 633,
+   "still_waiting": 0
+  }
+ ],
+ "empty_host": {
+  "rss_kb": 3740,
+  "pss_kb": 2238,
+  "anon_kb": 492,
+  "peak_kb": 3740,
+  "threads": 3,
+  "fds": 13,
+  "idle_cpu_ms": 0,
+  "idle_s": 5,
+  "disk": {
+   "files": 6,
+   "bytes": 72837,
+   "allocated": 69632
+  }
+ }
+}
