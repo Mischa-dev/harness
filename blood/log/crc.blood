@@ -1,0 +1,35 @@
+/// CRC-32C with 4 KB of tables. The standard library's takes 0.8 ms less for each megabyte, but its
+/// tables and code are 27 KB.
+namespace harness.log
+
+/// `TABLES[n][b]` is what byte `b` does to the sum when `n` more bytes follow it.
+const TABLES: [[u32; 256]; 4] = tables()
+
+@overflow(wrap)
+priv fn tables() -> [[u32; 256]; 4] {
+    let t: [[u32; 256]; 4] = [[0; 256]; 4]
+    for i in 0..256u64 {
+        let c = i.to_u32()
+        for _ in 0..8u64 { c = if (c & 1) != 0 { (c >> 1) ^ 0x82f6_3b78 } else { c >> 1 } }
+        t[0][i] = c
+    }
+    for i in 0..256u64 { for n in 1..4u64 { t[n][i] = (t[n - 1][i] >> 8) ^ t[0][byte(t[n - 1][i], 0)] } }
+    t
+}
+
+@overflow(wrap)
+priv fn byte(c: u32, n: u32) -> u64 { ((c >> (n * 8)) & 255).to_u64() }
+
+/// The sum of what `crc` is the sum of, 0 for nothing, followed by `d`.
+@overflow(wrap)
+fn crc32c(crc: u32, d: [u8]) -> u32 {
+    let c = crc ^ 0xffff_ffff
+    let i: u64 = 0
+    while d.len() - i >= 4 {
+        c = c ^ std.bytes.load_u32_le(d, i)
+        c = TABLES[3][byte(c, 0)] ^ TABLES[2][byte(c, 1)] ^ TABLES[1][byte(c, 2)] ^ TABLES[0][byte(c, 3)]
+        i += 4
+    }
+    while i < d.len() { c = (c >> 8) ^ TABLES[0][byte(c ^ d[i].to_u32(), 0)]; i += 1 }
+    c ^ 0xffff_ffff
+}
