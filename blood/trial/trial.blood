@@ -93,7 +93,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Host } {
         defer harness.store.put_away(move store)
         provide { std.tasks.PoolTasks, harness.store.Shelf.Open(store) } {
             provide { harness.host.Office.Open(args[0].clone(), house.board, house.bell) } {
-                provide { harness.host.Staff.Echo(args[0].clone(), if args.len() == 4 { args[3].clone() } else { "" }) } { house.serve(args[0], at_once)? }
+                provide { harness.net.Traffic.Pooled, harness.host.Staff.Echo(args[0].clone(), if args.len() == 4 { args[3].clone() } else { "" }) } { house.serve(args[0], at_once)? }
             }
         }
         0

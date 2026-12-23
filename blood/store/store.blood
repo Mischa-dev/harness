@@ -150,7 +150,7 @@ fn numbered(folder: str, end: str) -> Vec<u32> needs { std.sys.Fs } fails { std.
         let n: Option<u32> = try std.num.parse_u32(e.name[0..e.name.len() - end.len()])
         if n is .Some(n) && n > 0 && n < 65_536 { out.push(n) }
     }
-    out.sort()
+    harness.small.sort(mut out) { a, b => a < b }
     out
 }
 

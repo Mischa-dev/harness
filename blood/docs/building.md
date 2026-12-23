@@ -66,13 +66,13 @@ Put MCP servers in `servers`. A program is given by its full path, and `env` nam
 
 ### Web pages
 
-`page` lets her read public pages. It needs curl. Add it to `servers`, with its full path:
+`harness page` lets her read public pages. It needs curl. Add it to `servers`, with its full path:
 
 ```json
-{"name": "web", "program": "/home/sam/harness/bin/page", "args": [], "env": []}
+{"name": "web", "program": "/home/sam/harness/bin/harness", "args": ["page"], "env": []}
 ```
 
-Then `harness servers web`, set its tool to `"may": "read"`, and add `server web` to her settings. A reader sees each page first and tells her what she was looking for. Pages inside your own network stay closed, except those of the hosts you name in `args`.
+Then `harness servers web`, set its tool to `"may": "read"`, and add `server web` to her settings. A reader sees each page first and tells her what she was looking for. Pages inside your own network stay closed, except those of the hosts you name after `page` in `args`.
 
 ### Your phone
 
@@ -87,7 +87,7 @@ What you forward to her was written by someone else, so a reader looks at it fir
 Other things reach her in two ways:
 
 - `harness tell bea backup < report.txt` tells her something from a script.
-- `hook` takes signed webhooks. Its settings are described in `hook/hook.blood`.
+- `harness hook SETTINGS` takes signed webhooks. Its settings are described in `hook/hook.blood`.
 
 Both count as outside words, so the reader goes first.
 

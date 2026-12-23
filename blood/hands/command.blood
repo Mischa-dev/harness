@@ -154,7 +154,7 @@ priv fn Hands.sandbox(h: Hands) -> Sandbox needs { std.sys.Fs, std.os.Libc } fai
         if (std.sys.Fs.exists("$root/$c") ?? false) && (std.sys.Fs.resolve("$root/$c") ?? "") == "$root/$c" { keep(mut pinned, c) }
     }
     // A folder goes before what is in it: mounted later, it would uncover that. So do the covers.
-    pinned.sort_by { a, b => a.len().cmp(b.len()) }
+    harness.small.sort(mut pinned) { a, b => a.len() < b.len() }
     for p in pinned {
         let open = free || changes.any({ c => within(p, c) })
         args.append_move([if open { "--bind" } else { "--ro-bind" }, "$root/$p", "$root/$p"])

@@ -9,4 +9,6 @@ Package {
         Dep { name: "tiny", caps: [.Clock, .Env, .Fs, .Net, .Stdio] },
     ]
     caps: [.Clock, .Env, .Fs, .Net, .Stdio]
+    // As in `tiny`, for `poll`.
+    ffi: Ffi {}
 }

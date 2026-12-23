@@ -20,7 +20,7 @@ pub struct Gate {
 
 pub fn Gate.new(move policy: Policy) -> Gate needs { Toolbox } {
     let specs = Toolbox.specs()
-    specs.sort_by { a, b => a.name.cmp(b.name) }
+    harness.small.sort(mut specs) { a, b => a.name < b.name }
     Gate { policy, specs }
 }
 

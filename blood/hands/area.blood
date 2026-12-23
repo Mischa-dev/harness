@@ -124,7 +124,7 @@ fn Hands.entries(h: Hands, folder: std.os.DirFd, path: str, most: u64) -> (Vec<E
         let hidden = h.refusal(.ReadPath(path.clone())) is .Some(_)
         out.push(.{ raw: raw.to_vec(), path, kind, hidden })
     }
-    out.sort_by { a, b => std.bytes.cmp(a.raw, b.raw) }
+    harness.small.sort(mut out) { a, b => std.bytes.cmp(a.raw, b.raw) == .Less }
     (out, more)
 }
 

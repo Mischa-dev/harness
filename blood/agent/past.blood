@@ -114,8 +114,8 @@ fn Search.weigh(mut s: Search) {
         for h in p.has { sum += 1.0 / (1.0 + s.having[h.0].to_f64()) }
         p.score = sum
     }
-    s.found.sort_by { a, b => if a.score == b.score { b.n.cmp(a.n) } else { b.score.cmp(a.score) } }
-    s.rules.sort_by { a, b => if a.score == b.score { b.n.cmp(a.n) } else { b.score.cmp(a.score) } }
+    harness.small.sort(mut s.found) { a, b => if a.score == b.score { a.n > b.n } else { a.score > b.score } }
+    harness.small.sort(mut s.rules) { a, b => if a.score == b.score { a.n > b.n } else { a.score > b.score } }
 }
 
 /// The best of `from` that fit in `room` bytes and aren't in sight, oldest first.
@@ -133,7 +133,7 @@ priv fn chosen(from: Vec<Passage>, room: u64, seen: str, least: f64) -> Vec<Pass
         kinds.push(words)
         out.push(p.clone())
     }
-    out.sort_by { a, b => a.n.cmp(b.n) }
+    harness.small.sort(mut out) { a, b => a.n < b.n }
     out
 }
 

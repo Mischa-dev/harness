@@ -216,7 +216,7 @@ pub fn arithmetic(operator: Operator, x: f64, y: f64) -> Val {
         .Equal | .Same => .Bool(x == y)
         .NotEqual | .NotSame => .Bool(x != y)
         .Divide => .Num(x / y)
-        .Remainder => .Num(x % y)
+        .Remainder => .Num(remainder(x, y))
         .Power => .Num(power(x, y))
         .And => .Num((to_i32(x) & to_i32(y)).to_f64())
         .Or => .Num((to_i32(x) | to_i32(y)).to_f64())
@@ -233,11 +233,38 @@ priv fn power(x: f64, y: f64) -> f64 {
     std.f64.pow(x, y)
 }
 
+/// What is left of `x` after taking away `y` as often as it fits, exactly. Blood's `%` calls `fmod`,
+/// which was the only thing that made every start load the C library's mathematics.
+fn remainder(x: f64, y: f64) -> f64 {
+    if x.is_nan() || x.is_infinite() || y.is_nan() || y == 0.0 { return std.f64.NAN }
+    if x.abs() < y.abs() { return x }
+    let (left, high) = parts(x.abs())
+    let (by, low) = parts(y.abs())
+    left = left % by
+    // Both are whole numbers of 53 bits times a power of two, so 11 bits fit in at a time.
+    while high > low && left != 0 {
+        let step = std.num.min<u64>(high - low, 11)
+        left = (left << step) % by
+        high -= step
+    }
+    let size = left.to_f64() * power_of_two(low)
+    if x.to_bits() >> 63 != 0 { -size } else { size }
+}
+
+/// `x` as a whole number times [[power_of_two]].
+priv fn parts(x: f64) -> (u64, u64) {
+    let (exponent, rest) = (x.to_bits() >> 52, x.to_bits() & 0xf_ffff_ffff_ffff)
+    if exponent == 0 { (rest, 1) } else { (rest | (1 << 52), exponent) }
+}
+
+/// 2 to the power of `n - 1075`. The smallest ones have no exponent of their own.
+priv fn power_of_two(n: u64) -> f64 { if n > 52 { std.f64.from_bits((n - 52) << 52) } else { std.f64.from_bits(1 << (n - 1)) } }
+
 /// The low 32 bits, as the bitwise operators use them.
 pub fn to_i32(n: f64) -> i32 {
     if n.abs() < 2_147_483_648.0 { return n.to_i32() }
     if n.is_nan() || n.is_infinite() { return 0 }
-    let low = std.f64.trunc(n) % 4_294_967_296.0
+    let low = remainder(std.f64.trunc(n), 4_294_967_296.0)
     low.to_i64().to_i32()
 }
 

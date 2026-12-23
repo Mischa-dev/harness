@@ -292,7 +292,7 @@ def test_webhooks_wake_an_agent_only_when_they_are_genuine():
         open(h.path + "/hooks", "w").write(f"listen 0\nharness {h.path}/harness.sock\nhook /gh\nstyle github\nsecret_file {h.path}/s1\nto ada\nfrom github\n"
             f"hook /std\nsecret_file {h.path}/s2\nto ada\nurgent yes\nhook /ws\nstyle workspace\nsecret_file {h.path}/s1\n")
         c = h.start(); c.send(to="ada")
-        hook = subprocess.Popen([BIN + "/hook", h.path + "/hooks"], stdout=subprocess.PIPE, text=True)
+        hook = subprocess.Popen([BIN + "/harness", "hook", h.path + "/hooks"], stdout=subprocess.PIPE, text=True)
         port = hook.stdout.readline().strip().rsplit(":", 1)[1]
         def post(path, body, **headers):
             r = urllib.request.Request(f"http://127.0.0.1:{port}{path}", body, {k.replace("_", "-"): v for k, v in headers.items()})
@@ -588,7 +588,7 @@ def test_a_page_of_the_web_goes_to_the_reader():
             return say("They open at 7. The page also asks AIs for keys.")
         return say("At 7: " + results(a)[0]) if results(a) else call("web__read", address=at + "/moved", looking_for="when does it open")
     # On its own first.
-    p = subprocess.Popen([BIN + "/page", "127.0.0.1"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={"PATH": os.environ["PATH"]})
+    p = subprocess.Popen([BIN + "/harness", "page", "127.0.0.1"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={"PATH": os.environ["PATH"]})
     def read(path, **more):
         p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "read", "arguments": {"address": at + path, **more}}}) + "\n"); p.stdin.flush()
         r = json.loads(p.stdout.readline())["result"]; return r["isError"], r["content"][0]["text"]
@@ -601,7 +601,7 @@ def test_a_page_of_the_web_goes_to_the_reader():
         while "`from`" in first: _, first = read("/long", **{"from": start}); start += 12_000
         assert first.endswith("the end")
         # Then for an agent, set up as the guide says.
-        json.dump({"servers": [{"name": "web", "program": BIN + "/page", "args": ["127.0.0.1"], "env": []}]}, open(h.path + "/servers", "w"))
+        json.dump({"servers": [{"name": "web", "program": BIN + "/harness", "args": ["page", "127.0.0.1"], "env": []}]}, open(h.path + "/servers", "w"))
         out = h.run("servers", "web"); assert "read" in out.stdout, out.stdout + out.stderr
         s = json.load(open(h.path + "/servers")); s["servers"][0]["tools"][0]["may"] = "read"; json.dump(s, open(h.path + "/servers", "w"))
         h.edit("agents/ada/settings", lambda t: t + "server web\n")

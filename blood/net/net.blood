@@ -9,7 +9,7 @@ const SOCKET: std.sys.Token = std.sys.Token { raw: 1 }
 const WAKE: std.sys.Token = std.sys.Token { raw: 2 }
 
 /// Everything a call needs from the machine.
-pub bundle Host = { std.sys.Clock.Live, std.sys.Net.Live, std.sys.Poll.Live }
+pub bundle Host = { std.sys.Clock.Live, std.sys.Net.Live, std.sys.Poll.Live, Traffic.Pooled }
 
 pub enum Address {
     /// The path of a Unix socket.
@@ -100,7 +100,7 @@ pub fn Client.exchange(mut c: Client, head: [u8], body: [u8], each: (harness.wir
 fn Client.connection(mut c: Client) -> std.os.Fd needs { Host } fails { harness.wire.Failure, Cancelled } {
     // Takes a stop that came between calls. Otherwise an idle connection only has something to say
     // when the server has closed it.
-    let stale = c.poll(0)? is .Some(_)
+    let stale = c.poll(if c.fd is .Some(fd) { fd.borrow().raw_fd() } else { -1 }, false, 0)? is .Some(_)
     if std.mem.take(mut c.fd) is .Some(fd) {
         if !stale { return fd }
         std.sys.Net.close_quiet(move fd)
@@ -122,7 +122,7 @@ fn Client.connection(mut c: Client) -> std.os.Fd needs { Host } fails { harness.
             .InProgress { fd } => {
                 errdefer std.sys.Net.close_quiet(move fd)
                 std.sys.Poll.register_fd(mut c.poller, fd.borrow(), SOCKET, std.sys.Interest.of(.Writable))?
-                let _ = c.wait(std.sys.Clock.now() + length(c.broker.connect))?
+                let _ = c.wait(fd, true, std.sys.Clock.now() + length(c.broker.connect))?
                 std.sys.Net.connect_finish(fd)?
                 c.watch(fd, interest)?
                 fd
@@ -140,10 +140,10 @@ fn Client.send(mut c: Client, fd: std.os.Fd, head: [u8], body: [u8], deadline: u
     let sent: u64 = 0
     while sent < head.len() + body.len() {
         let from = std.num.min(sent, head.len())
-        try { sent += std.sys.Net.send_vectored2(fd, head[from..], body[sent - from..])? } catch {
+        try { sent += Traffic.write(fd, head[from..], body[sent - from..])? } catch {
             std.sys.IoError { kind: .WouldBlock, .. } => {
                 c.watch(fd, std.sys.Interest.of(.Readable).with(.Writable))?
-                let answered = c.wait(c.idle_until(deadline))?
+                let answered = c.wait(fd, true, c.idle_until(deadline))?
                 c.watch(fd, std.sys.Interest.of(.Readable))?
                 if answered { return }
             }
@@ -160,8 +160,8 @@ priv fn Client.receive(mut c: Client, fd: std.os.Fd, deadline: u64, each: (harne
     let head: Option<harness.wire.Response> = .None
     let body = harness.wire.Body.new(.Close)
     loop {
-        let _ = c.wait(c.idle_until(deadline))?
-        let read = try { std.sys.Net.recv_upto(fd, mut c.buffer, READ_SIZE)? } catch {
+        let _ = c.wait(fd, false, c.idle_until(deadline))?
+        let read = try { Traffic.read(fd, mut c.buffer, READ_SIZE)? } catch {
             std.sys.IoError { kind: .WouldBlock, .. } => continue
             std.sys.IoError { .. } => 0
         }
@@ -189,16 +189,16 @@ priv fn Client.idle_until(c: Client, deadline: u64) -> u64 needs { std.sys.Clock
 }
 
 /// Waits until the socket is ready, and says whether there is something to read.
-priv fn Client.wait(mut c: Client, until: u64) -> bool needs { std.sys.Clock, std.sys.Poll } fails { harness.wire.Failure, Cancelled } {
+priv fn Client.wait(mut c: Client, fd: std.os.Fd, writing: bool, until: u64) -> bool needs { std.sys.Clock, Traffic } fails { harness.wire.Failure, Cancelled } {
     loop {
         let now = std.sys.Clock.now()
         if now >= until { fail .Unavailable("timeout") }
-        if c.poll(until - now)? is .Some(readable) { return readable }
+        if c.poll(fd.borrow().raw_fd(), writing, until - now)? is .Some(readable) { return readable }
     }
 }
 
-priv fn Client.poll(mut c: Client, timeout_ns: u64) -> Option<bool> needs { std.sys.Poll } fails { harness.wire.Failure, Cancelled } {
-    try { let _ = std.sys.Poll.wait(mut c.poller, mut c.events, .Some(timeout_ns))? } catch {
+priv fn Client.poll(mut c: Client, fd: i32, writing: bool, timeout_ns: u64) -> Option<bool> needs { Traffic } fails { harness.wire.Failure, Cancelled } {
+    try { Traffic.wait(mut c.poller, fd, writing, mut c.events, timeout_ns)? } catch {
         std.sys.IoError { .. } => fail .Unavailable("unreachable")
     }
     let ready: Option<bool> = .None

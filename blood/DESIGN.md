@@ -56,8 +56,8 @@ Each part is a Blood package. Its `caps` say what it may touch, and the compiler
 | `hands` | Look, find, write and edit, and run programs and git in a sandbox | clock, files, programs |
 | `host` | Many agents in one process | clock, files, sockets, threads |
 | `broker` | Holds the keys and does TLS, in a process of its own | files, network, OpenSSL |
-| `hook` | Signed webhooks, in a process of its own | files, network |
-| `page` | Reads public web pages, as an MCP server of its own | network, `curl` |
+| `hook` | Signed webhooks, in a process of its own: `harness hook` | files, network |
+| `page` | Reads public web pages, as an MCP server of its own: `harness page` | network, `curl` |
 | `tiny`, `full`, `exam` | Programs put together from these | |
 | `embed` | The small agent as a C library, with the tools of the program that loads it | Clock, files, network, calling the address it was given |
 

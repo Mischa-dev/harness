@@ -218,3 +218,21 @@ test "working scripts with pieces changed never crash" {
 test "any text at all is an error or a script" {
     verify.property(seed: 3, trials: 10_000) { mut t => is_within(outcome(t.draw<str>(), BRIEF)) }
 }
+
+test "what is left after dividing is the same as the C library says, to the last bit" {
+    let odd: Vec<f64> = [
+        0.0, -0.0, 1.0, -1.0, 0.1, 0.3, 3.0, 5.5, -7.25, 1e-3, 1e21, -1e21, 4_294_967_296.0, 9_007_199_254_740_991.0, 1e308,
+        5e-324, 1.5e-320, 2.225_073_858_507_201_4e-308, 4.4e-308, 1.797_693_134_862_315_7e308, std.f64.INFINITY, std.f64.NEG_INFINITY, std.f64.NAN,
+    ]
+    let n: u64 = 88_172_645_463_325_252
+    for _ in 0..400u64 {
+        n = n ^ (n << 13); n = n ^ (n >> 7); n = n ^ (n << 17)
+        odd.push(std.f64.from_bits(n))
+        // Close together, as in most programs.
+        odd.push((n % 100_000).to_f64() / 64.0)
+    }
+    for x in odd { for y in odd {
+        let (mine, theirs) = (remainder(x, y), x % y)
+        assert mine.to_bits() == theirs.to_bits() || mine.is_nan() && theirs.is_nan()
+    } }
+}

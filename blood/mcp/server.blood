@@ -161,7 +161,7 @@ priv fn write_sorted(v: std.json.Value, mut out: str) {
         }
         .Object { keys, values } => {
             let order = [i for i in 0..keys.len()]
-            order.sort_by { a, b => keys.get(a).cmp(keys.get(b)) }
+            harness.small.sort(mut order) { a, b => keys.get(a) < keys.get(b) }
             out.push("{")
             for i in order { out.push("${std.json.encode(keys.get(i))}:"); write_sorted(values.get(i), mut out); out.push(",") }
             out.push("}")

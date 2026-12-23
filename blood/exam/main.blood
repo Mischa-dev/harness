@@ -45,7 +45,7 @@ struct Options {
     keep: str = ""
 }
 
-bundle Machine = { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live, std.sys.SystemStdio }
+bundle Machine = { harness.net.Host, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio }
 
 pub fn main() -> u8 {
     provide { Machine } {

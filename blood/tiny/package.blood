@@ -15,5 +15,9 @@ Package {
         Dep { name: "net", caps: [.Clock, .Net] },
         Dep { name: "mind", caps: [.Clock, .Fs, .Net] },
     ]
+    test_deps: [Dep { name: "fake", caps: [.Clock, .Env, .Fs, .Net, .Stdio] }]
     caps: [.Clock, .Env, .Fs, .Net, .Stdio]
+    // For `poll`, which std only offers together with its thread pool.
+    ffi: Ffi {}
+    test_caps: [.Clock, .Env, .Fs, .Net, .Scheduler, .Stdio]
 }

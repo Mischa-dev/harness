@@ -153,7 +153,7 @@ fn standings(root: str) -> Vec<Standing>
         if s.paused is .Some(why) { what.push("paused, because $why") } else if s.turn is .Some(_) { what.push("at work") }
         if !s.workers.is_empty() { what.push("${s.workers.len()} workers") }
         let due = [d.clone() for d in s.due]
-        due.sort_by { a, b => a.at.cmp(b.at) }
+        harness.small.sort(mut due) { a, b => a.at < b.at || a.at == b.at && a.key < b.key }
         if !due.is_empty() { what.push("next reminder ${harness.core.clock_text(due[0].at + me.rules.offset.to_i64() * 60_000)}") }
         if what.is_empty() { what.push("resting") }
         let today = if s.budget.day == (now() + me.rules.offset.to_i64() * 60_000) / harness.core.DAY { s.budget.spent } else { 0 }
@@ -170,7 +170,7 @@ fn states_of(root: str, names: Vec<str>) -> Vec<(str, harness.core.State)>
     for n in names { if harness.host.store_with(root, n)? != shared { own.push(n.clone()) } }
     let out = states_in(shared, [n.clone() for n in names if !own.contains(n)])?
     for n in own { for one in states_in(harness.host.store_with(root, n)?, [n.clone()])? { out.push((one.0.clone(), one.1.clone())) } }
-    out.sort_by { a, b => a.0.cmp(b.0) }
+    harness.small.sort(mut out) { a, b => a.0 < b.0 }
     out
 }
 

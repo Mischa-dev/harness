@@ -4,6 +4,8 @@
 /// tools. `examples/shop` shows how to give it more.
 namespace harness.tiny
 
+/// There is one thread, so nobody else ever has it, and it is only tried: to wait for it would need
+/// std's thread pool.
 struct Screen {
     /// What was typed and not yet taken.
     typed: Vec<harness.core.Event>
@@ -12,15 +14,15 @@ struct Screen {
 }
 
 layer harness.agent.Door.Terminal(screen: Shared<Mutex<Screen>>): harness.agent.Door needs { std.sys.Stdio } {
-    fn take() -> Vec<harness.core.Event> { screen.with_mutex { mut s => std.mem.take(mut s.typed) } }
+    fn take() -> Vec<harness.core.Event> { screen.try_with_mutex { mut s => std.mem.take(mut s.typed) } ?? [] }
     fn letters() -> bool { true }
     fn urgent() -> bool { false }
     fn stopped() -> bool { false }
     fn show(what: harness.agent.Shown) {
         match what {
-            .Words(text) => { screen.with_mutex { mut s => s.shown.push(text) }; put(text) }
+            .Words(text) => { let _ = screen.try_with_mutex { mut s => s.shown.push(text) }; put(text) }
             .Calling { name, .. } => if name != harness.core.SAY {
-                screen.with_mutex { mut s => s.shown = "" }
+                let _ = screen.try_with_mutex { mut s => s.shown = "" }
                 put("\n[$name]\n")
             }
             .NeedsYes { call, name, arguments, why } => put("\n$name $arguments\n$why. Answer with /yes $call or /no $call.\n")
@@ -33,13 +35,16 @@ layer harness.agent.Door.Terminal(screen: Shared<Mutex<Screen>>): harness.agent.
 layer harness.own.Outlet.Terminal(screen: Shared<Mutex<Screen>>): harness.own.Outlet needs { std.sys.Stdio } {
     fn deliver(_key: str, to: str, text: str, _back: str) fails { harness.policy.ToolFailed } {
         if to != "owner" { fail harness.policy.ToolFailed { why: "only `owner` can be reached from here" } }
-        let shown = screen.with_mutex { mut s => std.mem.replace(mut s.shown, "") }
+        let shown = screen.try_with_mutex { mut s => std.mem.replace(mut s.shown, "") } ?? ""
         put(if shown.trim() == text.trim() { "\n" } else { "\n$text\n" })
     }
 }
 
 /// All of the machine it uses.
-pub bundle Machine = { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live, std.sys.SystemStdio }
+pub bundle Machine = {
+    std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live, std.sys.SystemStdio,
+    std.os.Libc, harness.net.Traffic.Alone,
+}
 
 pub fn main() -> u8 {
     provide { Machine } { provide { harness.policy.Toolbox.None } { harness.tiny.start() } }
@@ -82,7 +87,7 @@ fn live(root: str, name: str) needs { Machine, harness.policy.Toolbox }
     let input = std.bytes.Bytes.new()
     provide {
         harness.agent.Door.Terminal(screen), harness.own.Outlet.Terminal(screen), harness.mind.Interrupt.Never,
-        harness.agent.Mind.Http(broker, models, models[0]), harness.store.Shelf.Open(store),
+        harness.agent.Mind.Http(broker, models, models[0]), harness.store.Shelf.Alone(store),
     } { provide { harness.policy.Toolbox.OwnAnd } {
         let _ = harness.agent.bring_in(name, "$root/agents/$name")?
         let a = harness.agent.Agent.open(name)?
@@ -91,8 +96,8 @@ fn live(root: str, name: str) needs { Machine, harness.policy.Toolbox }
             let until = a.live(setup)?
             if !typed_before(until)? { continue }
             let got = std.sys.Stdio.read_in(mut input)?
-            for line in lines(mut input, got == 0) { screen.with_mutex { mut s => s.typed.push(event_of(line)) } }
-            if got == 0 && screen.with_mutex({ mut s => s.typed.is_empty() }) { return }
+            for line in lines(mut input, got == 0) { let _ = screen.try_with_mutex { mut s => s.typed.push(event_of(line)) } }
+            if got == 0 && (screen.try_with_mutex({ mut s => s.typed.is_empty() }) ?? true) { return }
         }
     } }
 }
@@ -100,14 +105,9 @@ fn live(root: str, name: str) needs { Machine, harness.policy.Toolbox }
 fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
 
 /// Waits for someone to type, or answers false once it is `until`.
-fn typed_before(until: Option<i64>) -> bool needs { std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
-    let poller = std.sys.Poll.open()?
-    defer { let _ = try std.sys.Poll.close(mut poller) }
-    // A file can't be waited for, and never needs to be.
-    try { std.sys.Poll.register(mut poller, 0, .{ raw: 0 }, std.sys.Interest.of(.Readable))? } catch { _ => return true }
+fn typed_before(until: Option<i64>) -> bool needs { std.os.Libc, std.sys.Clock } fails { std.sys.IoError } {
     let patience: Option<u64> = if until is .Some(at) { .Some(std.num.max<i64>(at - now(), 0).to_u64() * 1_000_000) } else { .None }
-    let events: Vec<std.sys.PollEvent> = []
-    std.sys.Poll.wait(mut poller, mut events, patience)? > 0
+    harness.net.poll_one(0, std.os.POLLIN, patience)? != 0
 }
 
 /// Takes the whole lines out of `input`, and at the end of input whatever is left.

@@ -267,7 +267,7 @@ pub fn Heap.arrange(mut h: Heap, object: u32) {
         }
     }
     if ordered { return }
-    numbered.sort()
+    harness.small.sort(mut numbered) { a, b => a.0 < b.0 }
     let keys = [h.objects[id].keys[p.1] for p in numbered]
     let items = [h.objects[id].items[p.1] for p in numbered]
     for i in 0..h.objects[id].keys.len() {

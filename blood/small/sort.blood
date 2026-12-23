@@ -1,0 +1,27 @@
+namespace harness.small
+
+/// Puts `list` in order, where it stands. `before` says that the first one comes earlier. Those of
+/// which neither comes earlier end up in any order.
+///
+/// It is a heap sort, so a bad order to begin with costs no more. The standard library's is faster
+/// for thousands of items, but has a way for each kind of list, which made `tiny` 32 KB larger.
+pub fn sort<T>(mut list: Vec<T>, before: (T, T) -> bool) {
+    let n = list.len()
+    for i in 0..n / 2 { sink(mut list, n / 2 - 1 - i, n, before) }
+    for i in 1..n {
+        list.swap(0, n - i)
+        sink(mut list, 0, n - i, before)
+    }
+}
+
+/// Moves one down a heap of the first `end`, which has the last at its top.
+priv fn sink<T>(mut list: Vec<T>, from: u64, end: u64, before: (T, T) -> bool) {
+    let at = from
+    while at * 2 + 1 < end {
+        let next = at * 2 + 1
+        if next + 1 < end && before(list[next], list[next + 1]) { next += 1 }
+        if !before(list[at], list[next]) { return }
+        list.swap(at, next)
+        at = next
+    }
+}

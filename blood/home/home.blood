@@ -92,35 +92,37 @@ priv fn read_model(lines: [harness.settings.Setting]) -> Model fails { harness.s
         name: start.value.clone(), context: 80_000,
         profile: .{ format: .Anthropic, path: "", model: "", max_output: 8_192 },
     }
-    for s in lines[1..] {
-        match s.name {
-            "format" => {
-                m.profile.format = match s.value {
-                    "anthropic" => .Anthropic
-                    "openai" => .OpenAi
-                    _ => fail s.wrong("`format` is anthropic or openai")
-                }
-            }
-            "path" => { m.profile.path = s.value.clone() }
-            "id" => { m.profile.model = s.value.clone() }
-            "max_output" => { m.profile.max_output = s.number(1_000_000)? }
-            "limit_as" => {
-                if s.value != "max_tokens" && s.value != "max_completion_tokens" { fail s.wrong("`limit_as` is max_tokens or max_completion_tokens") }
-                m.profile.limit_as = s.value.clone()
-            }
-            "send" => { m.profile.extra.push(field_in(s)?) }
-            "context" => { m.context = s.number(10_000_000)? }
-            // In dollars per million tokens.
-            "input" => { m.profile.price.input = s.dollars()? }
-            "output" => { m.profile.price.output = s.dollars()? }
-            "cache_read" => { m.profile.price.cache_read = s.dollars()? }
-            "cache_write" => { m.profile.price.cache_write = s.dollars()? }
-            "cache" => { m.profile.cache_ttl = .Some(s.value.clone()) }
-            _ => fail unknown(s)
-        }
-    }
+    for s in lines[1..] { m.set(s)? }
     if m.profile.path == "" || m.profile.model == "" { fail start.wrong("this model needs `path` and `id`") }
     m
+}
+
+priv fn Model.set(mut m: Model, s: harness.settings.Setting) fails { harness.settings.Problem } {
+    match s.name {
+        "format" => {
+            m.profile.format = match s.value {
+                "anthropic" => .Anthropic
+                "openai" => .OpenAi
+                _ => fail s.wrong("`format` is anthropic or openai")
+            }
+        }
+        "path" => { m.profile.path = s.value.clone() }
+        "id" => { m.profile.model = s.value.clone() }
+        "max_output" => { m.profile.max_output = s.number(1_000_000)? }
+        "limit_as" => {
+            if s.value != "max_tokens" && s.value != "max_completion_tokens" { fail s.wrong("`limit_as` is max_tokens or max_completion_tokens") }
+            m.profile.limit_as = s.value.clone()
+        }
+        "send" => { m.profile.extra.push(field_in(s)?) }
+        "context" => { m.context = s.number(10_000_000)? }
+        // In dollars per million tokens.
+        "input" => { m.profile.price.input = s.dollars()? }
+        "output" => { m.profile.price.output = s.dollars()? }
+        "cache_read" => { m.profile.price.cache_read = s.dollars()? }
+        "cache_write" => { m.profile.price.cache_write = s.dollars()? }
+        "cache" => { m.profile.cache_ttl = .Some(s.value.clone()) }
+        _ => fail unknown(s)
+    }
 }
 
 /// What the harness writes into a request itself. A second one could undo what the walls count on.
@@ -160,67 +162,7 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
     }
     let owner = "your owner"
     let file = "$folder/settings"
-    let settings = harness.settings.read(file, text_or_none(file)?)
-    for s in settings {
-        match s.name {
-            "owner" => { owner = s.value.clone() }
-            "model" => {
-                for m in s.value.split(" ") { if m != "" { h.known(s, m)?; a.models.push(m.clone()) } }
-            }
-            "helper" => { h.known(s, s.value)?; a.helper = s.value.clone() }
-            "files" => {
-                if !s.value.starts_with("/") { fail s.wrong("`files` needs a full path") }
-                a.policy.root = s.value.clone()
-            }
-            "git" => {
-                if s.value != "yes" && s.value != "no" { fail s.wrong("`git` is yes or no") }
-                a.git = s.value == "yes"
-            }
-            "protect" => a.policy.protected_paths.push(s.value.clone())
-            "unprotect" => a.policy.protected_paths.retain { p => p != s.value }
-            "secret" => a.policy.secret_paths.push(s.value.clone())
-            "run" => {
-                a.programs.push(s.value.clone())
-                // `run *` leaves out what the walls forbid, such as shells. Naming one allows it.
-                a.policy.forbidden_commands.retain { r => r.program != s.value || !r.args.is_empty() }
-            }
-            "forbid" => {
-                let words = [w.clone() for w in s.value.split(" ") if w != ""]
-                if words.is_empty() { fail s.wrong("`forbid` needs a program") }
-                a.policy.forbidden_commands.push(.{ program: words[0].clone(), args: [w.clone() for w in words[1..]] })
-            }
-            "ask" => a.policy.approval_required.push(s.value.clone())
-            "zone" => { a.rules.offset = offset(s, now)? }
-            "server" => a.servers.push(s.value.clone())
-            "workspace" => {
-                let words = [w.clone() for w in s.value.split(" ") if w != ""]
-                if words.len() != 2 { fail s.wrong("`workspace` needs a server and your account id there") }
-                a.workspace = words[0].clone()
-                a.workspace_owner = words[1].clone()
-            }
-            "quiet" => {
-                let ends = s.value.split("-")
-                if ends.len() != 2 { fail s.wrong("`quiet` looks like 22:00-08:00") }
-                a.rules.quiet_from = minute(s, ends[0])?
-                a.rules.quiet_to = minute(s, ends[1])?
-            }
-            "unasked_per_day" => { a.rules.unasked_per_day = s.number(1_000)? }
-            "wake_for" => {
-                if s.value != "all" && s.value != "worth" { fail s.wrong("`wake_for` is `worth`, or `all` to look at everything") }
-                a.rules.sift = s.value == "worth"
-            }
-            "bring" => { a.rules.found = s.number(65_536)? }
-            "gather" => { a.rules.gather = s.number(1_440)?.to_i64() * 60_000 }
-            "worker_limit" => { a.worker_limit = s.dollars()? }
-            "total_limit" => { a.rules.total_limit = s.dollars()? }
-            "daily_limit" => { a.rules.daily_limit = s.dollars()? }
-            "turns_per_hour" => { a.rules.turns_per_hour = s.number(100_000)? }
-            "messages_per_hour" => { a.rules.messages_per_hour = s.number(100_000)? }
-            "steps" => { a.rules.steps = s.number(1_000)? }
-            "look_every" => { a.rules.look_every = s.number(525_600)?.to_i64() * 60_000 }
-            _ => fail unknown(s)
-        }
-    }
+    for s in harness.settings.read(file, text_or_none(file)?) { a.set(s, h, now, mut owner)? }
     if a.models.is_empty() { a.models.push(h.models[0].name.clone()) }
     if a.helper == "" { a.helper = a.models[0].clone() }
     for m in a.models {
@@ -236,6 +178,69 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
     }
     a.system = system(own_name, owner, text_or_none("$folder/agent.md")?, a.skills)
     a
+}
+
+/// Takes in one setting. It is apart from [[Home.agent]] because whoever owns an agent cleans it up at
+/// each place that can fail, and there are many here.
+priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, mut owner: str) needs { std.sys.Fs } fails { harness.settings.Problem } {
+    match s.name {
+        "owner" => { owner = s.value.clone() }
+        "model" => {
+            for m in s.value.split(" ") { if m != "" { h.known(s, m)?; a.models.push(m.clone()) } }
+        }
+        "helper" => { h.known(s, s.value)?; a.helper = s.value.clone() }
+        "files" => {
+            if !s.value.starts_with("/") { fail s.wrong("`files` needs a full path") }
+            a.policy.root = s.value.clone()
+        }
+        "git" => {
+            if s.value != "yes" && s.value != "no" { fail s.wrong("`git` is yes or no") }
+            a.git = s.value == "yes"
+        }
+        "protect" => a.policy.protected_paths.push(s.value.clone())
+        "unprotect" => a.policy.protected_paths.retain { p => p != s.value }
+        "secret" => a.policy.secret_paths.push(s.value.clone())
+        "run" => {
+            a.programs.push(s.value.clone())
+            // `run *` leaves out what the walls forbid, such as shells. Naming one allows it.
+            a.policy.forbidden_commands.retain { r => r.program != s.value || !r.args.is_empty() }
+        }
+        "forbid" => {
+            let words = [w.clone() for w in s.value.split(" ") if w != ""]
+            if words.is_empty() { fail s.wrong("`forbid` needs a program") }
+            a.policy.forbidden_commands.push(.{ program: words[0].clone(), args: [w.clone() for w in words[1..]] })
+        }
+        "ask" => a.policy.approval_required.push(s.value.clone())
+        "zone" => { a.rules.offset = offset(s, now)? }
+        "server" => a.servers.push(s.value.clone())
+        "workspace" => {
+            let words = [w.clone() for w in s.value.split(" ") if w != ""]
+            if words.len() != 2 { fail s.wrong("`workspace` needs a server and your account id there") }
+            a.workspace = words[0].clone()
+            a.workspace_owner = words[1].clone()
+        }
+        "quiet" => {
+            let ends = s.value.split("-")
+            if ends.len() != 2 { fail s.wrong("`quiet` looks like 22:00-08:00") }
+            a.rules.quiet_from = minute(s, ends[0])?
+            a.rules.quiet_to = minute(s, ends[1])?
+        }
+        "unasked_per_day" => { a.rules.unasked_per_day = s.number(1_000)? }
+        "wake_for" => {
+            if s.value != "all" && s.value != "worth" { fail s.wrong("`wake_for` is `worth`, or `all` to look at everything") }
+            a.rules.sift = s.value == "worth"
+        }
+        "bring" => { a.rules.found = s.number(65_536)? }
+        "gather" => { a.rules.gather = s.number(1_440)?.to_i64() * 60_000 }
+        "worker_limit" => { a.worker_limit = s.dollars()? }
+        "total_limit" => { a.rules.total_limit = s.dollars()? }
+        "daily_limit" => { a.rules.daily_limit = s.dollars()? }
+        "turns_per_hour" => { a.rules.turns_per_hour = s.number(100_000)? }
+        "messages_per_hour" => { a.rules.messages_per_hour = s.number(100_000)? }
+        "steps" => { a.rules.steps = s.number(1_000)? }
+        "look_every" => { a.rules.look_every = s.number(525_600)?.to_i64() * 60_000 }
+        _ => fail unknown(s)
+    }
 }
 
 priv fn Home.known(h: Home, s: harness.settings.Setting, name: str) fails { harness.settings.Problem } {
@@ -287,6 +292,6 @@ priv fn skills_in(folder: str) -> Vec<Skill> needs { std.sys.Fs } {
         }
         out.push(Skill { name: e.name.clone(), description })
     }
-    out.sort_by { a, b => a.name.cmp(b.name) }
+    harness.small.sort(mut out) { a, b => a.name < b.name }
     out
 }

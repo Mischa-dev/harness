@@ -56,10 +56,10 @@ small = HERE / "bin/small"
 done = run("make", "-B", "all", f"OUT={small.relative_to(HERE)}", "FLAGS=--release --opt z --lto full")
 if done.returncode: failed.append("the small build"); print(done.stdout[-800:] + done.stderr[-800:])
 numbers["bytes"] = {}
-for name, what in (("tiny", "the smallest agent"), ("harness", "everything"), ("broker", "keys and TLS"), ("hook", "webhooks"), ("page", "web pages")):
+for name, what in (("tiny", "the smallest agent"), ("harness", "everything else"), ("broker", "keys and TLS")):
     raw = (small / name).read_bytes(); numbers["bytes"][name] = {"stripped": len(raw), "gzip": len(gzip.compress(raw, 9))}
     print(f"     {name:8} {len(raw):>9,} bytes, {numbers['bytes'][name]['gzip']:>9,} with gzip   {what}")
-installed = sum(numbers["bytes"][n]["stripped"] for n in ("harness", "broker", "hook", "page")); numbers["bytes"]["installed"] = installed
+installed = sum(numbers["bytes"][n]["stripped"] for n in ("harness", "broker")); numbers["bytes"]["installed"] = installed
 
 print("\nIn use, with a pretend model. The times are the harness's own")
 env = {**os.environ, "HARNESS_BIN": str(small)}

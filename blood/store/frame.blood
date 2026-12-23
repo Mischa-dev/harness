@@ -56,7 +56,7 @@ pub struct Head {
 fn put_record(mut out: std.bytes.Bytes, h: Head, body: [u8]) -> u64 {
     let at = out.len()
     out.push_u32_le(body.len().to_u32())
-    out.push_u32_le(std.hash.crc32c(body))
+    out.push_u32_le(harness.small.crc32c(0, body))
     out.push_u64_le(h.key)
     push_u48(mut out, h.prev)
     push_u48(mut out, h.jump)
@@ -84,7 +84,7 @@ fn head_at(bytes: [u8], at: u64) -> Option<Head> {
 /// Whether the body after the header at `at` is what was written.
 fn body_is_whole(bytes: [u8], at: u64, h: Head) -> bool {
     let end = at + HEAD + h.len.to_u64()
-    end <= bytes.len() && (h.erased || std.hash.crc32c(bytes[at + HEAD..end]) == std.bytes.load_u32_le(bytes, at + 4))
+    end <= bytes.len() && (h.erased || harness.small.crc32c(0, bytes[at + HEAD..end]) == std.bytes.load_u32_le(bytes, at + 4))
 }
 
 fn u48(bytes: [u8], at: u64) -> u64 { std.bytes.load_u32_le(bytes, at).to_u64() | (std.bytes.load_u16_le(bytes, at + 4).to_u64() << 32) }
@@ -108,11 +108,11 @@ fn seal(mut out: std.bytes.Bytes, number: u32) {
 /// The sum over a frame's length and number and all its headers, without the byte that says a body
 /// was erased.
 priv fn sum_of(bytes: [u8], at: u64, end: u64) -> Option<u32> {
-    let sum = std.hash.crc32c_from(std.hash.crc32c(bytes[at..at + 4]), bytes[at + 8..at + FRAME])
+    let sum = harness.small.crc32c(harness.small.crc32c(0, bytes[at..at + 4]), bytes[at + 8..at + FRAME])
     let r = at + FRAME
     while r < end {
         if end - r < HEAD { return .None }
-        sum = std.hash.crc32c_from(sum, bytes[r..r + HEAD - 1])
+        sum = harness.small.crc32c(sum, bytes[r..r + HEAD - 1])
         r += HEAD + std.bytes.load_u32_le(bytes, r).to_u64()
     }
     if r == end { .Some(sum) } else { .None }
