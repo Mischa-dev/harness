@@ -21,8 +21,9 @@ harness stop                  stop it. Nothing is lost: everyone goes on from wh
 """
 
 pub fn main() -> u8 {
-    provide { Machine } {
+    provide { Machine, harness.hands.Files } {
         harness.hands.keep_files_here()
+        harness.hands.open_as_many_as_possible()
         let args = std.os.args()
         // These two are programs of their own that share this file, and nothing else. They run in
         // their own process, and never look at the home.

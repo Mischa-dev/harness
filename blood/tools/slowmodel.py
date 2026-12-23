@@ -1,7 +1,7 @@
-"""A pretend model behind a socket: slowmodel.py SOCKET MS. It answers each call MS after it came, however
+"""A pretend model behind a socket: slowmodel.py SOCKET MS [tcp [CERTIFICATE KEY]]. It answers each call MS after it came, however
 many there are, and writes how many are waiting to SOCKET.n fifty times a second."""
-import asyncio, json, sys, os, resource
-path, ms = sys.argv[1], float(sys.argv[2])
+import asyncio, json, sys, os, resource, ssl
+path, ms, more = sys.argv[1], float(sys.argv[2]), sys.argv[3:]
 resource.setrlimit(resource.RLIMIT_NOFILE, (resource.getrlimit(resource.RLIMIT_NOFILE)[1],) * 2)
 A = b"".join(b"event: %s\ndata: %s\n\n" % (t.encode(), json.dumps({"type": t, **d}).encode()) for t, d in [
  ("message_start", {"message": {"usage": {"input_tokens": 5, "output_tokens": 1}}}),
@@ -21,8 +21,14 @@ async def one(r, w):
     finally:
         open_ -= 1; w.close()
 async def main():
-    s = await asyncio.start_unix_server(one, path, backlog=4096)
-    print("ready", flush=True)
+    if more:
+        tls = None
+        if more[1:]: tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); tls.load_cert_chain(*more[1:])
+        s = await asyncio.start_server(one, "127.0.0.1", 0, backlog=4096, ssl=tls, ssl_handshake_timeout=120 if tls else None)
+        print("ready", s.sockets[0].getsockname()[1], flush=True)
+    else:
+        s = await asyncio.start_unix_server(one, path, backlog=4096)
+        print("ready", flush=True)
     async def tell():
         while True:
             await asyncio.sleep(0.02)

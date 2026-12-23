@@ -2,7 +2,7 @@
 
 ## What isn't Blood
 
-All of the runtime's own code is Blood: about 13,800 lines without blanks, comments and tests. Python is used for tests, measuring and the demo, and nothing that is installed needs it.
+All of the runtime's own code is Blood: about @LINES@ lines without blanks, comments and tests. Python is used for tests, measuring and the demo, and nothing that is installed needs it.
 
 A running harness also uses these:
 
@@ -38,11 +38,16 @@ A running harness also uses these:
 - **A model call that an urgent message interrupts is paid for** and its words are dropped.
 - **Webhooks in GitHub's style carry no time.** An old one that is sent again is only recognized by its id.
 - **A trap in the broker ends every call in progress.** It is started again, and the calls are made again.
+- **Each agent that waits for its model has an open socket.** Most systems allow 1,024 open files, so more than about 1,000 at once need a higher limit (`ulimit -n`). Those above it wait their turn.
+- **An answer that arrives in the same millisecond as an urgent message** may still be used. It isn't lost or used twice.
+- **`forget` takes words out of an agent's sight and not off the disk.** Only `harness remove` does that, for the whole agent.
 
 ## Measured, and not as good as hoped
 
 - An answer takes about 1.5 ms and not less than one, mostly waiting for the disk.
-- An agent that has rested is read from its log when it wakes. That takes about 1 ms after 500 turns and 4 ms after 1,100.
-- Searching has no index. It takes 16 ms for 10,000 messages and grows with the log.
+- A search for a word that is in every message still goes through all of them: about 70 ms and 100 MB for a million messages, and under 1 ms for 10,000.
+- The lookup before a turn gets slower as a life gets longer: @LATE@
+- It goes by words. On questions that nobody had seen, the answer was in sight for about three in four. [The journal](journal.md) has the details.
+- For lives up to a week, sending the whole conversation shows a little more than looking things up. The setting `keep` gives that back, for about four times the bytes.
 - After thousands of turns one agent's process holds up to about 8 MB, from 2.7 at the start. It stops growing there. Most of it is memory that was freed and that the allocator keeps.
 - After a burst of 500 agents at once the process holds about 10 MB.

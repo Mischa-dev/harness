@@ -2,7 +2,9 @@
 /// about it changes, so each is registered once and an idle broker never wakes.
 namespace harness.broker
 
-const MAX_EXCHANGES: u64 = 400
+/// How many calls there can be at once. Each takes two of the files this program may have open, and under
+/// 1 KB while it waits, besides what TLS needs. More than that wait at the door.
+const MAX_EXCHANGES: u64 = 20_000
 /// How many steps one call may take before the others get a turn.
 const TURN: u64 = 16
 /// How often calls are checked for taking too long, and kept connections for being too old.
@@ -21,6 +23,8 @@ linear struct Door {
 pub linear struct Broker {
     priv hub: Hub
     priv exchanges: Vec<Exchange>
+    /// No place before this one is free.
+    priv low: u64
     priv doors: Vec<Door>
     /// Calls that used up their turn.
     priv unfinished: Vec<u64>
@@ -32,7 +36,7 @@ pub fn Broker.new(move settings: Settings, move watch: Watch) -> Broker {
     for i in 0..settings.routes.len() { paths.push_linear(Path.new(settings.routes[i].upstream)) }
     Broker {
         hub: Hub { settings, paths, watch, tls: .None, piece: std.bytes.Bytes.with_capacity(PIECE), now: 0 },
-        exchanges: Vec.new_linear<Exchange>(), doors: Vec.new_linear<Door>(), unfinished: [], next_tick: std.u64.MAX,
+        exchanges: Vec.new_linear<Exchange>(), low: 0, doors: Vec.new_linear<Door>(), unfinished: [], next_tick: std.u64.MAX,
     }
 }
 
@@ -43,7 +47,7 @@ pub fn Broker.serves_others(b: Broker) -> bool { b.hub.settings.allowed_uids.len
 
 /// Starts listening where the settings say.
 pub fn Broker.listen(mut b: Broker) needs { std.os.Libc, std.os.EpollSys } fails { std.os.Errno } {
-    if b.hub.settings.socket is .Some(path) { b.open_door(std.os.unix_listen(path, 128)?, false) }
+    if b.hub.settings.socket is .Some(path) { b.open_door(std.os.unix_listen(path, 4_096)?, false) }
     if b.hub.settings.tcp is .Some(address) {
         b.open_door(std.os.tcp_listen_with(address, std.sys.ListenOptions {})?, true)
     }
@@ -95,7 +99,7 @@ priv fn Broker.advance(mut b: Broker, place: u64) needs { Machine } {
         going = b.exchanges[place].step(mut b.hub)
         if !going { break }
     }
-    if b.exchanges[place].is_over() { b.exchanges[place].close() }
+    if b.exchanges[place].is_over() { b.exchanges[place].close(); b.low = std.num.min<u64>(b.low, place) }
     else if going && !b.unfinished.contains(place) { b.unfinished.push(place) }
 }
 
@@ -157,8 +161,9 @@ priv fn Door.accept(d: Door, allowed: Vec<u32>) -> std.os.Fd needs { std.os.Libc
 }
 
 priv fn Broker.free_place(mut b: Broker) -> Option<u64> {
-    for place in 0..b.exchanges.len() {
-        if b.exchanges[place].is_over() { return .Some(place) }
+    while b.low < b.exchanges.len() {
+        if b.exchanges[b.low].is_over() { return .Some(b.low) }
+        b.low += 1
     }
     let place = b.exchanges.len()
     if place == MAX_EXCHANGES { return .None }

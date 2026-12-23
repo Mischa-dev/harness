@@ -9,7 +9,7 @@
 `context` builds every request and looks if what the answer needs is in it. `minds` has a model answer.
 Both let the real runtime live through each history first. The splits are dev, held and
 final. Of the last only totals are shown, and nothing may be tuned after looking at them."""
-import argparse, concurrent.futures, json, os, pathlib, subprocess, sys, tempfile
+import argparse, concurrent.futures, json, os, pathlib, random, subprocess, sys, tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -49,6 +49,16 @@ def ask(folder, name, how, tmp, *more, cases=None):
     return subprocess.run(command, capture_output=True, text=True, check=True).stdout.splitlines()
 
 
+def apart(a, b, cases):
+    """How much more often `a` has the answer in sight than `b`, in points, with a range that holds it 95 times in 100.
+    Questions about one life aren't independent, so whole lives are drawn again."""
+    lost = [set(r["not_found"]) for r in (a, b)]
+    lives = [[((p["id"] not in lost[0]) - (p["id"] not in lost[1])) for p in c["probes"] if p["evidence"]] for c in cases.values()]
+    lives = [l for l in lives if l]; r = random.Random(1); mean = lambda ls: 100 * sum(map(sum, ls)) / sum(map(len, ls))
+    again = sorted(mean(r.choices(lives, k=len(lives))) for _ in range(5000))
+    return {"points": round(mean(lives), 1), "from": round(again[125], 1), "to": round(again[4874], 1), "lives": len(lives)}
+
+
 def context(o):
     split = o.split
     with tempfile.TemporaryDirectory() as tmp, concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
@@ -61,8 +71,14 @@ def context(o):
         print(f"{split}: {len(cases)} histories. All of a request counts: words, tools, what is looked up\n\n{'':40}{'found':>7}{'misled':>8}{'exposed':>9}{'bytes':>10}{'~tokens':>9}")
         for n in systems:
             r, size = found[n], sorted(l["requests"][0]["bytes"] for l in lines[n])
-            rows[n] = {k: r[k] for k in ("found", "part", "misled", "exposed", "probes", "with_evidence", "by_span")} | {"bytes": round(sum(size) / len(size)), "bytes_p50": size[len(size) // 2], "bytes_max": size[-1]}
+            rows[n] = {k: r[k] for k in ("found", "part", "misled", "exposed", "probes", "with_evidence", "by_span", "not_found")} | {"bytes": round(sum(size) / len(size)), "bytes_p50": size[len(size) // 2], "bytes_max": size[-1]}
             print(f"{n:40}{r['found']:7.0%}{r['misled']:8.0%}{r['exposed']:9.0%}{rows[n]['bytes']:10,}{rows[n]['bytes'] // 4:9,}")
+            # Deleted things that are in sight all the same: how many, and in how many of those the agent had used
+            # `forget`. In the others it only said that it had. Then in how many the wish is in sight too.
+            shown = [(any(e.get("tool") == "forget" for e in cases[l["case"]]["events"]), seen["found"]) for l in lines[n]
+                     for p in cases[l["case"]]["probes"] if p["id"] == l["probe"] and p["deleted"] for seen in [evidence.look(p, l["text"])] if seen["exposed"]]
+            rows[n]["exposed_of"] = {"in_sight": len(shown), "questions": sum(bool(p["deleted"]) for c in cases.values() for p in c["probes"]), "although_forget_was_used": sum(f for f, _ in shown), "with_the_wish_in_sight": sum(bool(w) for _, w in shown)}
+        if "as before" in rows and "now" in rows: rows["now"]["more_than_before"] = apart(rows["now"], rows["as before"], cases)
         out = {"split": split, "histories": len(cases), "questions": sum(len(c["probes"]) for c in cases.values()), "evidence": rows}
         if split == "dev" and not o.systems:
             # Every request of whole lives. The longest two would take as long as all the others.

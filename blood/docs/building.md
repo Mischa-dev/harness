@@ -113,7 +113,7 @@ Write a scenario and play it: who says what and when, and what she should have d
 ```sh
 bin/exam exam/scenarios/night.scenario --show                                       # with a scripted agent
 bin/exam my-scenarios --about agents/bea/agent.md --broker SOCKET --model SETTINGS   # with a real model, which costs money
-bin/exam replay ~/.harness/agents/bea                                       # what happened, from her log
+bin/exam replay ~/.harness/store bea                                         # what happened, from her log
 ```
 
 ## 6. Give her tools in Blood

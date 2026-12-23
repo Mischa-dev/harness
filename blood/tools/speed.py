@@ -3,12 +3,12 @@
 
 Both are built for size, use the same pretend model that answers at once, the same disk and the same measuring
 program, `full/measure.py`. They take turns, so a slow minute of the machine hits both. Every round's numbers are
-kept. The middle of the rounds is given with a range that holds it 95 times in 100, from drawing rounds again.
+kept. The middle of the rounds is given with the lowest and the highest of them.
 
 Memory is given for the harness alone and with its broker, because both have to run. Run it on a quiet machine:
 the load before each round is written down as well. The turns are timed on the disk and once more in memory, where
 only the harness's own work is left."""
-import argparse, json, os, pathlib, platform, random, statistics, subprocess, sys, tempfile, time
+import argparse, json, os, pathlib, platform, statistics, subprocess, sys, tempfile, time
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -49,15 +49,14 @@ def numbers(p):
     return out
 
 def middle(xs):
-    r = random.Random(1); again = sorted(statistics.median(r.choices(xs, k=len(xs))) for _ in range(2000))
-    return {"median": statistics.median(xs), "from": again[50], "to": again[1949], "rounds": xs}
+    return {"median": statistics.median(xs), "from": min(xs), "to": max(xs), "rounds": xs}
 
 rounds, load = {n: [] for n in PROGRAMS}, []
 for i in range(o.rounds):
     for n in list(PROGRAMS)[:: 1 if i % 2 == 0 else -1]:
         load.append(os.getloadavg()[0]); t = time.time(); rounds[n].append(numbers(PROGRAMS[n])); print(f"  round {i + 1}, {n}: {time.time() - t:.0f} s", file=sys.stderr, flush=True)
 out = {"when": time.strftime("%Y-%m-%d"), "machine": {"cores": os.cpu_count(), "kernel": platform.release(), "cpu": next((l.split(":")[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), "")},
-       "compiler": run(pathlib.Path.home() / ".blood/bin/blood", "--version").strip(), "commit": run("git", "rev-parse", "--short", "HEAD", cwd=HERE).strip(), "at_the_start": "3e3c400",
+       "compiler": run(pathlib.Path.home() / ".blood/bin/blood", "--version").strip(), "commit": run("git", "rev-parse", "--short", "HEAD", cwd=HERE).strip(), "at_the_start": "3e3c400", "disk": run("findmnt", "-no", "FSTYPE,OPTIONS", "-T", tempfile.gettempdir()).strip(),
        "load_before_each": [round(x, 2) for x in load], "bytes": {n: {f: (p / f).stat().st_size for f in ("tiny", "harness", "broker", "hook", "page") if (p / f).exists() and (n != "now" or f not in ("hook", "page"))} for n, p in PROGRAMS.items()},
        "numbers": {n: {k: middle([r[k] for r in rs]) for k in rs[0]} for n, rs in rounds.items()}}
 pathlib.Path(o.out).write_text(json.dumps(out, indent=1) + "\n")

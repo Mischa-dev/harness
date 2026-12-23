@@ -106,7 +106,7 @@ pub fn House.open(socket: str) -> House
     let _ = try std.sys.Fs.remove(socket)
     let poller = std.sys.Poll.open()?
     errdefer { let _ = try std.sys.Poll.close(mut poller) }
-    let listener = std.sys.Unix.listen(socket, 128)?
+    let listener = std.sys.Unix.listen(socket, 4_096)?
     errdefer std.sys.Fs.close_quiet(move listener)
     std.sys.Net.set_nonblocking(listener, true)?
     std.sys.Poll.register_fd(mut poller, listener.borrow(), .{ raw: LISTENER }, std.sys.Interest.of(.Readable))?

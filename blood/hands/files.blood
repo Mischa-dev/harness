@@ -1,0 +1,19 @@
+/// How many files this program may have open.
+namespace harness.hands
+
+pub extern service Files {
+    priv fn getrlimit(what: i32, mut now: Room) -> i32 = "getrlimit";
+    priv fn setrlimit(what: i32, to: Room) -> i32 = "setrlimit";
+}
+
+/// How many files may be open: as things are, and the most this program may ask for.
+@repr(C)
+struct Room { now: u64 = 0, most: u64 = 0 }
+
+/// Each call that waits for a provider has a socket or two, and most systems give a program 1,024 unless it
+/// asks for more.
+pub fn open_as_many_as_possible() needs { Files } {
+    let room = Room {}
+    if Files.getrlimit(7, mut room) == 0 && room.now < room.most { room.now = room.most; let _ = Files.setrlimit(7, room) }
+}
+

@@ -12,11 +12,12 @@ const SET_DUMPABLE: i32 = 4
 const USAGE: str = "Usage: broker SETTINGS        serve\n       broker check SETTINGS  look for mistakes and stop\n       broker child SETTINGS  serve until standard input closes\n"
 
 pub fn main() -> u8 {
-    provide { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.os.Libc, std.os.EpollSys, std.Unsafe } { provide { Ssl, Resolver, Process, Sigmask } {
+    provide { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.os.Libc, std.os.EpollSys, std.Unsafe } { provide { Ssl, Resolver, Process, Sigmask, Files } {
         // No core dumps, and no debugger of the same user can read the keys.
         let _ = Process.prctl(SET_DUMPABLE, 0, 0, 0, 0)
         // OpenSSL writes to sockets in a way that would end us when a provider hangs up.
         std.sys.Process.ignore_sigpipe()
+        open_as_many_as_possible()
         let args = std.os.args()
         let checks = args.len() == 2 && args[0] == "check"
         let child = args.len() == 2 && args[0] == "child"

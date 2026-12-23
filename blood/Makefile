@@ -59,8 +59,8 @@ evaluate:
 
 # A real host with this many agents, all of them on disk and each woken by itself: `make scale AGENTS=1000000`.
 AGENTS ?= 10000
-scale: $(OUT)/trial
-	@TRIAL=$(abspath $(OUT)/trial) python3 tools/scale.py $(AGENTS) --out docs/scale-$(AGENTS).json $(if $(QUICK),--quick)
+scale: small-now
+	@TRIAL=$(abspath bin/small/trial) python3 tools/scale.py $(AGENTS) --out docs/scale-$(AGENTS).json $(if $(QUICK),--quick)
 
 # What a model is shown under each way of putting a request together, and what that costs. No model, and
 # no key. SPLIT=held has more questions, and SPLIT=final those that nothing was tuned on: only totals are shown.

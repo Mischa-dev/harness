@@ -57,9 +57,9 @@ Each part is a Blood package. Its `caps` say what it may touch, and the compiler
 | `hands` | Look, find, write and edit, and run programs and git in a sandbox | clock, files, programs |
 | `host` | Many agents in one process | clock, files, sockets, threads |
 | `broker` | Holds the keys and does TLS, in a process of its own | files, network, OpenSSL |
-| `hook` | Signed webhooks, in a process of its own: `harness hook` | files, network |
-| `page` | Reads public web pages, as an MCP server of its own: `harness page` | network, `curl` |
-| `index` | Finds words in a million messages in 7 ms. No program uses it yet. [The journal](docs/journal.md) says why | files |
+| `hook` | Signed webhooks, in a process of its own but the same file: `harness hook` | files, network |
+| `page` | Reads public web pages, as an MCP server of its own in the same file: `harness page` | network, `curl` |
+| `index` | An earlier way to search a million messages. It ranks whole messages, no program uses it, and it stays to compare with. [The journal](docs/journal.md) says why | files |
 | `tiny`, `full`, `exam` | Programs put together from these | |
 | `embed` | The small agent as a C library, with the tools of the program that loads it | Clock, files, network, calling the address it was given |
 
@@ -88,7 +88,7 @@ Everyone shares one folder, `store/`:
 | `1.log`, `2.log`, ... | The history: every record of every agent, in the order it happened. Each points to the one before it in the same life | That is the data |
 | `1.state`, ... | The newest state of each agent, so it doesn't have to be made from its whole life | Made again from the history |
 | `table` | 32 bytes for each agent: its newest record, state and letter, and when it is due | Made again from the history |
-| `marks/` | For lives with more than 256 things in them: numbers for the words of each passage, to look things up quickly | Made again from the history |
+| `marks/` | For lives with 64 or more things in them: numbers for the words of each passage, to look things up quickly. See [Looking things up](#looking-things-up) | Made again from the history |
 
 - **One flush for everyone who waits.** Whoever finds nobody writing takes everything along that is waiting. Nothing is confirmed, sent or run before it is on disk. That holds with one agent and with ten thousand.
 - **A crash** can only cut off the end of the history, and nothing in it was confirmed. Damage anywhere else is refused, and never skipped. At the start, only what the table doesn't know yet is read, at most 32 MB.
@@ -103,14 +103,21 @@ Everyone shares one folder, `store/`:
 
 - The same instructions and tools at the start of every request, so the provider keeps them cached. The first request with 17 tools is about 1,500 tokens.
 - Each turn adds only what is new: the time, who wrote, and the words.
-- **Old conversations leave its sight and not the log.** After five minutes without a word, or an hour if the provider keeps its cache that long, or at 12,000 tokens, the conversation is put away. The next turn starts with the last few exchanges in short, the notes, and up to 2,500 bytes that are looked up for it.
-- **What is looked up** are the owner's own words and the agent's, exactly as they were said, with their dates. Rare words count more, and so does what the owner said and what sounds like a rule: "never", "always ask", "don't". It works by words and not by meaning, so the agent is told to search on with `recall` when something is missing.
+- **Old conversations leave its sight and not the log.** After five minutes without a word, or an hour if the provider keeps its cache that long, or at 12,000 tokens, the conversation is put away. The next turn starts with the last few exchanges in short (`keep`, 1,200 bytes), the notes, and up to 2,500 bytes that are looked up for it (`bring`).
+- **What is looked up** are the owner's own words and the agent's, exactly as they were said, with their dates. Rare words count more, and so does what the owner said and what sounds like a rule: "never", "always ask", "don't". If a rule holds "until the big machine is back", what was said about that later is looked up too. In a long result, the line that is unlike the others is found. It works by words and not by meaning, so the agent is told to search on with `recall` when something is missing.
 - **What must not come up doesn't.** Words from outside are only found as the reader told them. Whoever isn't the owner and calls themselves that is shown as "someone called 'owner'". What the owner wants wiped is never found again, and it is taken out of notes, reminders, workers' tasks and waiting messages as well. The history keeps it, so it is out of the agent's sight and not off the disk. Only removing the agent does that. What led to a note that was dropped isn't brought up unasked.
 - A long result is cut in the middle, and `more` reads on. All of it stays in the log.
 - In a long turn, old results are cut to their first words, with the number under which `more` reads them again. Nothing is summarized behind its back.
 - `recall` searches everything it ever heard, said and found.
 - News that nobody asked about waits a minute for more, and a cheaper model decides if it is worth waking for.
 - Nothing is asked of a model when a rule can decide: due times, quiet hours, budgets, retries.
+
+## Looking things up
+
+- **A passage** is at most 420 bytes of what somebody said or a tool answered. Its mark holds the numbers of its words, its length, where its record is, and 128 bits that tell if two passages say nearly the same.
+- **A search** reads marks, scores each passage by how rare the words are that it shares with the question (BM25), and reads only the texts it will show.
+- **In long lives the marks are sorted by word,** in pieces made from 256 KB of them. A search then reads the lists of its own words. A million messages take about 5 ms, or some 70 if a word of the question is in every one of them.
+- **It is exact.** Marks, sorted marks and a full read give the same answer, character for character. A test compares them over random lives with things wiped, and with marks that are damaged, missing or somebody else's. Every block has a checksum. Whatever is wrong is made again from the history.
 
 ## Decisions and why
 

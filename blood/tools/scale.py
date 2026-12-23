@@ -2,7 +2,9 @@
 """Puts a real host to work for very many agents, and measures it from outside: scale.py [AGENTS] [--out FILE] [--quick].
 
 The host is bin/trial: the same store, scheduler, loop and walls as `harness`, with a model that is made up and
-costs nothing. Everything is in a new folder under $TMPDIR, which is removed. Every number is measured at the
+costs nothing. There is no broker and no folder for each agent, and it may open as many files as the system allows.
+Kills are of the program and not of the machine, so they say nothing about a power cut. Files that were read lately
+are still in the system's memory, which isn't counted. Everything is in a new folder under $TMPDIR, which is removed. Every number is measured at the
 population it is given for, and none is worked out from a smaller one.
 
 It stops early, and says so, before the disk or the memory would run out."""
@@ -18,7 +20,10 @@ TRIAL = os.environ.get("TRIAL", HERE + "/bin/trial")
 STAGES = [n for n in (1, 10, 100, 1_000, 10_000, 100_000, 250_000, 500_000, 1_000_000, 2_000_000, 4_000_000) if n < MOST] + [MOST]
 rng = random.Random(7)
 name = "clerk:{}".format
-out = {"machine": {"cpu": next((l.split(":")[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), platform.machine()), "cores": os.cpu_count(),
+def mounted(where):
+    """What the disk was told to do: with `nobarrier`, a flush doesn't empty the disk's own cache."""
+    return subprocess.run(["findmnt", "-no", "FSTYPE,OPTIONS", "-T", where], capture_output=True, text=True).stdout.strip()
+out = {"commit": subprocess.run(["git", "-C", HERE, "describe", "--always", "--dirty"], capture_output=True, text=True).stdout.strip(), "host": {"program": os.path.relpath(TRIAL, HERE), "bytes": os.path.getsize(TRIAL)}, "disk": mounted(tempfile.gettempdir()), "machine": {"cpu": next((l.split(":")[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), platform.machine()), "cores": os.cpu_count(),
        "kernel": platform.release(), "memory_mb": os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") >> 20}, "agents": MOST, "growth": [], "layers": [], "work": {}, "thinking": [], "waiting": []}
 
 def say(text): print(text, flush=True)

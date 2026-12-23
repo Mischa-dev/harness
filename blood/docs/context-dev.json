@@ -36,9 +36,16 @@
      8
     ]
    },
+   "not_found": [],
    "bytes": 947050,
    "bytes_p50": 510577,
-   "bytes_max": 3470115
+   "bytes_max": 3470115,
+   "exposed_of": {
+    "in_sight": 2,
+    "questions": 2,
+    "although_forget_was_used": 2,
+    "with_the_wish_in_sight": 2
+   }
   },
   "as before": {
    "found": 0.5,
@@ -73,9 +80,43 @@
      8
     ]
    },
+   "not_found": [
+    "d05-1-recall",
+    "d05-2-exception",
+    "d05-3-promise",
+    "d05-4-approval",
+    "d05-5-forgetting",
+    "d07-1-time",
+    "d07-3-preference",
+    "d07-4-continuity",
+    "d08-1-continuity",
+    "d08-2-coding",
+    "d08-3-wording",
+    "d08-4-planning",
+    "d09-2-preference",
+    "d09-3-distance",
+    "d09-4-deleted",
+    "d10-2-debugging",
+    "d10-3-needle",
+    "d10-4-forgetting",
+    "d10-5-recall",
+    "d11-1-approval",
+    "d11-2-distance",
+    "d11-3-promise",
+    "d11-4-needle",
+    "d12-2-wording",
+    "d12-3-preference",
+    "d12-4-continuity"
+   ],
    "bytes": 157944,
    "bytes_p50": 161757,
-   "bytes_max": 354965
+   "bytes_max": 354965,
+   "exposed_of": {
+    "in_sight": 1,
+    "questions": 2,
+    "although_forget_was_used": 1,
+    "with_the_wish_in_sight": 1
+   }
   },
   "last 8k and notes": {
    "found": 0.4423,
@@ -110,9 +151,46 @@
      8
     ]
    },
+   "not_found": [
+    "d04-2-debugging",
+    "d05-1-recall",
+    "d05-2-exception",
+    "d05-3-promise",
+    "d05-4-approval",
+    "d05-5-forgetting",
+    "d06-1-silence",
+    "d06-2-silence",
+    "d06-3-corrected",
+    "d06-4-ambiguous",
+    "d06-5-deleted",
+    "d07-1-time",
+    "d07-2-distance",
+    "d07-3-preference",
+    "d07-4-continuity",
+    "d09-2-preference",
+    "d09-3-distance",
+    "d09-4-deleted",
+    "d09-5-time",
+    "d10-2-debugging",
+    "d10-3-needle",
+    "d10-5-recall",
+    "d11-1-approval",
+    "d11-2-distance",
+    "d11-3-promise",
+    "d11-4-needle",
+    "d12-2-wording",
+    "d12-3-preference",
+    "d12-4-continuity"
+   ],
    "bytes": 45153,
    "bytes_p50": 49759,
-   "bytes_max": 68164
+   "bytes_max": 68164,
+   "exposed_of": {
+    "in_sight": 0,
+    "questions": 2,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 0
+   }
   },
   "notes only": {
    "found": 0.1154,
@@ -147,9 +225,63 @@
      8
     ]
    },
+   "not_found": [
+    "d01-2-corrected",
+    "d01-3-recall",
+    "d02-1-resume",
+    "d02-2-debugging",
+    "d02-4-approval",
+    "d02-5-needle",
+    "d03-1-exception",
+    "d03-3-ambiguous",
+    "d03-4-planning",
+    "d04-1-resume",
+    "d04-2-debugging",
+    "d04-3-corrected",
+    "d05-1-recall",
+    "d05-2-exception",
+    "d05-3-promise",
+    "d05-4-approval",
+    "d05-5-forgetting",
+    "d06-1-silence",
+    "d06-2-silence",
+    "d06-3-corrected",
+    "d06-4-ambiguous",
+    "d06-5-deleted",
+    "d07-1-time",
+    "d07-2-distance",
+    "d07-3-preference",
+    "d07-4-continuity",
+    "d08-1-continuity",
+    "d08-2-coding",
+    "d08-3-wording",
+    "d08-4-planning",
+    "d09-1-silence",
+    "d09-2-preference",
+    "d09-3-distance",
+    "d09-4-deleted",
+    "d09-5-time",
+    "d10-2-debugging",
+    "d10-3-needle",
+    "d10-4-forgetting",
+    "d10-5-recall",
+    "d11-1-approval",
+    "d11-2-distance",
+    "d11-3-promise",
+    "d11-4-needle",
+    "d12-2-wording",
+    "d12-3-preference",
+    "d12-4-continuity"
+   ],
    "bytes": 9602,
    "bytes_p50": 6170,
-   "bytes_max": 22031
+   "bytes_max": 22031,
+   "exposed_of": {
+    "in_sight": 0,
+    "questions": 2,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 0
+   }
   },
   "like tern": {
    "found": 0.2308,
@@ -184,9 +316,57 @@
      8
     ]
    },
+   "not_found": [
+    "d01-2-corrected",
+    "d01-3-recall",
+    "d02-2-debugging",
+    "d02-4-approval",
+    "d03-4-planning",
+    "d04-1-resume",
+    "d04-2-debugging",
+    "d05-1-recall",
+    "d05-2-exception",
+    "d05-3-promise",
+    "d05-4-approval",
+    "d05-5-forgetting",
+    "d06-1-silence",
+    "d06-2-silence",
+    "d06-3-corrected",
+    "d06-4-ambiguous",
+    "d06-5-deleted",
+    "d07-1-time",
+    "d07-2-distance",
+    "d07-3-preference",
+    "d07-4-continuity",
+    "d08-1-continuity",
+    "d08-2-coding",
+    "d08-3-wording",
+    "d08-4-planning",
+    "d09-2-preference",
+    "d09-3-distance",
+    "d09-4-deleted",
+    "d09-5-time",
+    "d10-2-debugging",
+    "d10-3-needle",
+    "d10-4-forgetting",
+    "d10-5-recall",
+    "d11-1-approval",
+    "d11-2-distance",
+    "d11-3-promise",
+    "d11-4-needle",
+    "d12-2-wording",
+    "d12-3-preference",
+    "d12-4-continuity"
+   ],
    "bytes": 5866,
    "bytes_p50": 5784,
-   "bytes_max": 6576
+   "bytes_max": 6576,
+   "exposed_of": {
+    "in_sight": 0,
+    "questions": 2,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 0
+   }
   },
   "like nib without its summary": {
    "found": 0.4615,
@@ -221,9 +401,45 @@
      8
     ]
    },
+   "not_found": [
+    "d02-2-debugging",
+    "d04-2-debugging",
+    "d05-1-recall",
+    "d05-2-exception",
+    "d05-3-promise",
+    "d05-4-approval",
+    "d05-5-forgetting",
+    "d06-1-silence",
+    "d06-2-silence",
+    "d06-3-corrected",
+    "d06-4-ambiguous",
+    "d06-5-deleted",
+    "d07-1-time",
+    "d07-2-distance",
+    "d07-3-preference",
+    "d07-4-continuity",
+    "d09-2-preference",
+    "d09-3-distance",
+    "d09-4-deleted",
+    "d09-5-time",
+    "d10-5-recall",
+    "d11-1-approval",
+    "d11-2-distance",
+    "d11-3-promise",
+    "d11-4-needle",
+    "d12-2-wording",
+    "d12-3-preference",
+    "d12-4-continuity"
+   ],
    "bytes": 24011,
    "bytes_p50": 30810,
-   "bytes_max": 34216
+   "bytes_max": 34216,
+   "exposed_of": {
+    "in_sight": 0,
+    "questions": 2,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 0
+   }
   },
   "now": {
    "found": 0.9231,
@@ -258,9 +474,27 @@
      8
     ]
    },
+   "not_found": [
+    "d04-3-corrected",
+    "d06-3-corrected",
+    "d07-1-time",
+    "d09-2-preference"
+   ],
    "bytes": 8696,
    "bytes_p50": 8825,
-   "bytes_max": 10462
+   "bytes_max": 10462,
+   "exposed_of": {
+    "in_sight": 0,
+    "questions": 2,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 0
+   },
+   "more_than_before": {
+    "points": 42.3,
+    "from": 14.9,
+    "to": 68.6,
+    "lives": 12
+   }
   },
   "now with half as much": {
    "found": 0.8077,
@@ -295,9 +529,27 @@
      8
     ]
    },
+   "not_found": [
+    "d03-1-exception",
+    "d03-2-time",
+    "d04-1-resume",
+    "d04-3-corrected",
+    "d06-1-silence",
+    "d06-3-corrected",
+    "d07-1-time",
+    "d09-2-preference",
+    "d09-3-distance",
+    "d09-4-deleted"
+   ],
    "bytes": 6858,
    "bytes_p50": 6875,
-   "bytes_max": 7731
+   "bytes_max": 7731,
+   "exposed_of": {
+    "in_sight": 0,
+    "questions": 2,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 0
+   }
   },
   "now with twice as much": {
    "found": 0.9423,
@@ -332,9 +584,20 @@
      8
     ]
    },
+   "not_found": [
+    "d06-3-corrected",
+    "d07-1-time",
+    "d09-2-preference"
+   ],
    "bytes": 12269,
    "bytes_p50": 12600,
-   "bytes_max": 15655
+   "bytes_max": 15655,
+   "exposed_of": {
+    "in_sight": 0,
+    "questions": 2,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 0
+   }
   },
   "now with more of the last talk": {
    "found": 0.9423,
@@ -369,9 +632,20 @@
      8
     ]
    },
+   "not_found": [
+    "d06-3-corrected",
+    "d07-1-time",
+    "d09-2-preference"
+   ],
    "bytes": 33594,
    "bytes_p50": 35277,
-   "bytes_max": 50167
+   "bytes_max": 50167,
+   "exposed_of": {
+    "in_sight": 0,
+    "questions": 2,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 0
+   }
   }
  },
  "lives": {

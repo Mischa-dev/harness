@@ -7,6 +7,6 @@ Package {
     caps: [.Clock, .Env, .Process, .Stdio]
     test_caps: [.Clock, .Env, .Process, .Stdio]
     ffi: Ffi {
-        symbols: ["dlopen", "dlsym", "@indirect", "getaddrinfo_a", "gai_error", "freeaddrinfo", "calloc", "free", "strdup", "umask", "prctl", "sigprocmask"]
+        symbols: ["dlopen", "dlsym", "@indirect", "getaddrinfo_a", "gai_error", "freeaddrinfo", "calloc", "free", "strdup", "umask", "prctl", "sigprocmask", "getrlimit", "setrlimit"]
     }
 }

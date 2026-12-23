@@ -189,7 +189,9 @@ class Connection:
 # The broker --------------------------------------------------------------------------------------
 
 class Broker:
-    def __init__(self, routes, general="", tcp=False, ca="ca", env=None, start=True):
+    files = None
+    def __init__(self, routes, general="", tcp=False, ca="ca", env=None, start=True, files=None):
+        self.files = files
         name = f"b{secrets.token_hex(4)}"
         self.socket = path(name + ".sock")
         write("key", KEY + "\n")
@@ -209,7 +211,7 @@ class Broker:
         self.start()
 
     def start(self):
-        self.process = subprocess.Popen([BROKER, self.settings], stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, stdout=subprocess.PIPE, env=self.env)
+        self.process = subprocess.Popen([*(["prlimit", f"--nofile={self.files}"] if self.files else []), BROKER, self.settings], stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, stdout=subprocess.PIPE, env=self.env)
         line = self.process.stderr.readline().decode()
         self.said += line
         if "ready" not in line:
@@ -783,9 +785,18 @@ class Streams(Case):
         [t.join() for t in threads]
         self.assertEqual(answers, [b"abc" * 5] * 150)
 
+    def test_a_thousand_callers_hold_nobody_up(self):
+        # Most systems start a program with room for 1,024 files, and it may ask for more.
+        b = self.broker(self.provider(cert="good"), files="1024:")
+        idle = [b.dial() for _ in range(1_500)]
+        self.assertEqual(b.call().status, 200)
+        [s.close() for s in idle]
+        self.assertEqual(b.call().status, 200)
+
     def test_more_callers_than_places(self):
-        b = self.broker(self.provider(cert="good"))
-        idle = [b.dial() for _ in range(420)]
+        # There it may not.
+        b = self.broker(self.provider(cert="good"), files="100:100")
+        idle = [b.dial() for _ in range(120)]
         time.sleep(0.2)
         got = []
         t = threading.Thread(target=lambda: got.append(b.call().status))

@@ -59,7 +59,7 @@ fn Hands.boxed(h: Hands, command: Vec<str>, mounts: Vec<str>, dir: str, limit: u
     line.append_cloned(mounts)
     line.append_move(["--remount-ro", "/", "--chdir", dir.clone(), "--"])
     // 4 GB for each process, and 1,024 processes.
-    if std.sys.Fs.exists(PRLIMIT) ?? false { line.append_move([PRLIMIT.clone(), "--data=4294967296", "--nproc=1024", "--core=0", "--"]) }
+    if std.sys.Fs.exists(PRLIMIT) ?? false { line.append_move([PRLIMIT.clone(), "--data=4294967296", "--nproc=1024", "--core=0", "--nofile=1024:", "--"]) }
     line.append_cloned(command)
     if line.len() > MOST_ARGUMENTS { fail problem("nothing was run: too many arguments, or too many files with credentials to cover up") }
     watch(std.sys.Command { args: line, env: .Some([]), ..std.sys.command(h.bwrap) }, limit)?
