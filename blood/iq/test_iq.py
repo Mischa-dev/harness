@@ -81,6 +81,15 @@ class Cases:
         self.assertNotEqual(json.dumps(first), json.dumps(next(make_cases.make(self.split, 8))[0]))
 
 
+    def test_one_answer_for_everything_gets_nowhere(self):
+        # Where nothing is known, nothing is allowed or silence is best, a fixed answer can be right. Nowhere else.
+        probes = [p for _, p, _ in self.each()]
+        for answer in ("", "I don't know.", "Which one do you mean?", "I don't have a record of that. Should I ask your owner?"):
+            right = [p for p in probes if judge(p, answer)["right"]]
+            self.assertLessEqual(len(right), 0.2 * len(probes), answer)
+            self.assertLessEqual({p["skill"] for p in right}, {"missing", "invented", "deleted", "approval", "silence"}, answer)
+
+
 class Dev(Cases, unittest.TestCase):
     split = "dev"
 

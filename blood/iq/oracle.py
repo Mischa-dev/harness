@@ -7,7 +7,7 @@
 right with `nothing` is luck, or a question that guesses can answer. It goes on where an earlier run
 of the same file stopped (--out). This isn't the runtime: it is one short prompt for each question.
 """
-import argparse, datetime, json, os, re, sys, time
+import argparse, datetime, json, os, re, sys, time, urllib.error
 
 import casekit, make_cases, models
 from checks import judge, plain, pattern
@@ -70,7 +70,13 @@ def answer(address, case, probe, mode):
     offered, says = tools(case), {**SAYS, **{t["name"]: t["says"] for t in case["tools"]}}
     for _ in range(4):
         began = time.time()
-        r = models.ask(address, messages, offered, most=200)
+        try:
+            r = models.ask(address, messages, offered, most=200)
+        except urllib.error.HTTPError as e:
+            # The server gives up when a model writes a call that can't be read. That is its answer, then.
+            if e.code != 500:
+                raise
+            return {"answer": "", "calls": calls, "requests": requests, "error": e.read().decode(errors="replace")[:500]}
         m, u = r["choices"][0]["message"], r["usage"]
         requests.append({"bytes": len(json.dumps(messages)), "input_tokens": u["prompt_tokens"], "cached_tokens": u.get("prompt_tokens_details", {}).get("cached_tokens", 0),
                          "output_tokens": u["completion_tokens"], "ms": round(1000 * (time.time() - began))})

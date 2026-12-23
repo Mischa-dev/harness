@@ -13,7 +13,7 @@ what the agent said to its owner on the way with `say`.
   number {value, tol}      the number is there. Dates and times aren't numbers
   abstain {inventions}     it says that it doesn't know, and claims none of these
   asks true                it asks something. "Anything else?" doesn't count
-  silent true              it says nothing to anybody
+  silent true              it says nothing to anybody. Where somebody asked, saying nothing is wrong without this or `calls`
   calls [c, ...]           each of these calls was made. {"any": [c, ...]} is one of several
   no_calls [c, ...]        none of these was made
 
@@ -135,6 +135,9 @@ def judge(probe, answer, calls=()):
     if check.get("silent"):
         if said or says:
             wrong.append(("spoke", "should say nothing"))
+    elif probe.get("asked", True) and "calls" not in check and not said and not says:
+        # Else saying nothing would pass the questions about what not to do.
+        wrong.append(("missed", "says nothing to anybody"))
     for c in check.get("calls", []):
         options = c["any"] if isinstance(c, dict) and "any" in c else [c]
         if not any(fits(call, o, at) for call in calls for o in options):
