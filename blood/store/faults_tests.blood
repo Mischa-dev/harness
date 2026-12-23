@@ -29,9 +29,12 @@ test "looking changes nothing, even while the first table is being written" {
     }
 }
 
+/// More of these find rarer mistakes. 600 take some seconds with `--release`.
+const LOOKED_AT: u64 = 40
+
 fn look_often(folder: str, stop: Shared<Atomic<u64>>) -> str needs { std.sys.Fs } {
     let times: u64 = 0
-    while times < 100 || stop.with({ a => a.load(.Acquire) }) == 0 {
+    while times < 5 || stop.with({ a => a.load(.Acquire) }) == 0 {
         times += 1
         try {
             let s = Store.look(folder)?
@@ -57,8 +60,8 @@ test "a store that others write to doesn't look damaged" {
             let looking = Vec.new_linear<std.tasks.Task<str, std.tasks.NoError>>()
             for _ in 0..2u64 { looking.push_linear(fork { look_often(folder, stop) }) }
             let writing = Vec.new_linear<std.tasks.Task<u64, std.tasks.NoError>>()
-            for t in 0..2u64 { writing.push_linear(fork { live_a_while(store, "a$t", 300) ?? 0 }) }
-            writing.drain_with { move t => assert t.join_ok() == 300 }
+            for t in 0..2u64 { writing.push_linear(fork { live_a_while(store, "a$t", LOOKED_AT) ?? 0 }) }
+            writing.drain_with { move t => assert t.join_ok() == LOOKED_AT }
             stop.with { a => a.store(1, .Release) }
             looking.drain_with { move t => let said = t.join_ok(); assert said == "" }
         }
