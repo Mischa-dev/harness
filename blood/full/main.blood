@@ -16,6 +16,7 @@ harness check                 look for mistakes in the settings
 harness start                 run in this terminal
 harness hook SETTINGS         let other systems wake an agent, with signed webhooks
 harness page [HOST ...]       an MCP server that reads web pages, for the settings in `servers`
+harness remove NAME           erase its life for good: all it ever heard, said and noted
 harness stop                  stop it. Nothing is lost: everyone goes on from where they were
 """
 
@@ -48,6 +49,7 @@ pub fn main() -> u8 {
                 "servers" if given == 2 => review(root, args[1])?
                 "check" if given == 1 => { if !check(root)? { return 1 } }
                 "start" if given == 1 => provide { std.tasks.PoolTasks } { start(root)? }
+                "remove" if given == 2 => remove(root, args[1])?
                 "stop" if given == 1 => stop(root)?
                 "help" | "--help" | "-h" => say(USAGE)
                 _ => { std.sys.Stdio.eprintln(USAGE.trim_end()); return 2 }

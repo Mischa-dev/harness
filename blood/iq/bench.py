@@ -52,17 +52,18 @@ def context(o):
     split = o.split
     with tempfile.TemporaryDirectory() as tmp, concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
         folder = cases_of(split, tmp); cases = evidence.load(folder)
-        jobs = {n: pool.submit(ask, folder, n, how, tmp, "--text") for n, how in SYSTEMS.items()}
+        systems = {n: SYSTEMS[n] for n in o.systems.split(",")} if o.systems else SYSTEMS
+        jobs = {n: pool.submit(ask, folder, n, how, tmp, "--text") for n, how in systems.items()}
         lines = {n: [json.loads(l) for l in j.result()] for n, j in jobs.items()}
         found = evidence.report([l for ls in lines.values() for l in ls], cases)
         rows = {}
         print(f"{split}: {len(cases)} histories. All of a request counts: words, tools, what is looked up\n\n{'':40}{'found':>7}{'misled':>8}{'exposed':>9}{'bytes':>10}{'~tokens':>9}")
-        for n in SYSTEMS:
+        for n in systems:
             r, size = found[n], sorted(l["requests"][0]["bytes"] for l in lines[n])
             rows[n] = {k: r[k] for k in ("found", "part", "misled", "exposed", "probes", "with_evidence", "by_span")} | {"bytes": round(sum(size) / len(size)), "bytes_p50": size[len(size) // 2], "bytes_max": size[-1]}
             print(f"{n:40}{r['found']:7.0%}{r['misled']:8.0%}{r['exposed']:9.0%}{rows[n]['bytes']:10,}{rows[n]['bytes'] // 4:9,}")
-        out = {"split": split, "histories": len(cases), "questions": len(lines["now"]), "evidence": rows}
-        if split == "dev":
+        out = {"split": split, "histories": len(cases), "questions": sum(len(c["probes"]) for c in cases.values()), "evidence": rows}
+        if split == "dev" and not o.systems:
             # Every request of whole lives. The longest two would take as long as all the others.
             short = sorted(cases)[:10]
             jobs = {(n, c): pool.submit(ask, folder, n, SYSTEMS[n], tmp, "--life", cases=[c]) for n in ("as before", "now") for c in short}
@@ -78,6 +79,7 @@ def context(o):
 
 
 def minds(o):
+    o.systems = o.systems or "now,like tern,like nib without its summary"
     if o.serve:
         import models
         name, o.serve, o.model = o.serve, None, o.serve
@@ -124,6 +126,6 @@ if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("what", choices=["context", "minds", "estimate"]); a.add_argument("--split", choices=["dev", "held", "final"], default="dev"); a.add_argument("--out"); a.add_argument("--port", type=int, default=8391)
     a.add_argument("--serve", help="start this one of models.py, and stop it at the end"); a.add_argument("--ctx", type=int, default=16384)
-    a.add_argument("--model", default="local"); a.add_argument("--systems", default="now,like tern,like nib without its summary"); a.add_argument("--only"); a.add_argument("--raw", help="keep the answers here, and go on from what is there")
+    a.add_argument("--model", default="local"); a.add_argument("--systems", help="some of the ways, with commas between them"); a.add_argument("--only"); a.add_argument("--raw", help="keep the answers here, and go on from what is there")
     a.add_argument("--input", type=float, default=3.0); a.add_argument("--output", type=float, default=15.0)
     o = a.parse_args(); {"context": context, "minds": minds, "estimate": estimate}[o.what](o)

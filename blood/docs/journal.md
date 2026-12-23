@@ -165,3 +165,45 @@ same. Putting back a backup would have done it too.
 Each piece of marks now names the last record it covers, with a checksum. If that isn't there, the marks
 count as missing. The crash was fixed from its backtrace. Nobody looked at the questions or the histories,
 and no result had been shown.
+
+## 9. The first look at questions nobody had seen
+
+The lookup had the evidence in sight for 92% of the 60 questions it was tuned on. On 120 others, looked at
+once: 77%. The difference is what was learned about those 60 questions and about nothing else.
+
+## 10. A second round, and what it was worth
+
+After that look the 120 questions were opened to learn from. Someone who knew neither the lookup nor any
+result wrote 90 new ones, which were frozen before the first change was committed.
+
+**What the misses showed, and what was done.** The line that matters hides in a long result: lines unlike
+the others are now found and shown. A rule ends in other words, "only by hand until the big machine is
+back" and later "the big machine is back": what a rule holds until is looked up as well. Remarks on how the
+agent answers weren't taken for rules, and "it's always the same tune" was. Names were not cut at `_`.
+
+| Evidence in sight, and bytes of a request | Before | After |
+| --- | --- | --- |
+| The 60 it was tuned on first | 92%, 10,547 | 92%, 8,688 |
+| The 120 whose misses were read | 77%, 10,430 | 92%, 8,619 |
+| **The 90 nobody had seen** | **73%, 10,631** | **74%, 9,223** |
+
+**So the second round was worth almost nothing for new questions**, apart from a request that is an eighth
+shorter. The gain of 15 points on the questions that were read is a warning about every number that is
+measured on what one has tuned on. Without the third set it would have been reported as progress.
+
+About three quarters is what a search by words gets in one step, when questions are asked in other words
+than the answers were given. The agent can search on with `recall` in words of its own. Whether it does can
+only be seen with a real model.
+
+**Dropped: word vectors.** Twenty pairs of words would have had to meet, such as `ship` and `berth` or
+`heating` and `boiler`. In the vectors of spaCy's `en_core_web_md`, over 35,000 English words, only
+`flowers` and `lilies` were among the 50 nearest. At a megabyte or more in the program, for one language, that
+isn't worth it.
+
+**Dropped: results that count for less than talk.** No difference on 180 questions.
+
+## 11. A test that compared less than it said
+
+The random test that compares the quick lookup with a full read never ended a turn, because the answers in
+it were never delivered. So the whole life counted as in sight, and most comparisons were of nothing with
+nothing. It now fails if nothing is brought up at all. Thirty random lives agree.

@@ -52,7 +52,8 @@ def plain(text):
 @functools.lru_cache(maxsize=20000)
 def pattern(p):
     if p.startswith("re:"):
-        return re.compile(p[3:], FLAGS)
+        # The same, and hundreds of times as fast where a request is megabytes.
+        return re.compile(p[3:].replace(r"(.|\n)", r"[\s\S]"), FLAGS)
     words = r"\s+".join(re.escape(w) for w in plain(p).split())
     # "250" is also in "250ms", but not in "2500".
     return re.compile(r"(?<![A-Za-z0-9])" + words + (r"(?!\d)" if p[-1].isdigit() else r"(?![A-Za-z0-9])"), FLAGS)

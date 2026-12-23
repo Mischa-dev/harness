@@ -18,7 +18,7 @@ Questions about things that never happened have nothing to find, and don't count
 summary in other words can hold a fact that the patterns don't recognize, so for strategies that
 rewrite, `found` is a lower limit.
 """
-import argparse, collections, json, os, sys
+import argparse, collections, concurrent.futures, json, os, sys
 
 from casekit import tokens
 from checks import has, plain
@@ -45,12 +45,17 @@ def load(folder):
     return cases
 
 
+def judge(probe, text): return look(probe, text), tokens(text)
+
+
 def report(lines, cases):
     probes = {(c["id"], p["id"]): (c, p) for c in cases.values() for p in c["probes"]}
     systems = collections.defaultdict(list)
-    for line in lines:
-        case, probe = probes[line["case"], line["probe"]]
-        systems[line["system"]].append((case, probe, look(probe, line["text"]), tokens(line["text"])))
+    # A life of years in one request is megabytes, and that takes a while.
+    lines = list(lines)
+    with concurrent.futures.ProcessPoolExecutor() as pool:
+        for line, (seen, size) in zip(lines, pool.map(judge, [probes[l["case"], l["probe"]][1] for l in lines], [l["text"] for l in lines])):
+            systems[line["system"]].append((*probes[line["case"], line["probe"]], seen, size))
     mean = lambda xs: round(sum(xs) / len(xs), 4) if xs else None
     out = {}
     for name, rows in systems.items():

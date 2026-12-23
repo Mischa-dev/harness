@@ -36,8 +36,8 @@
      8
     ]
    },
-   "bytes": 947007,
-   "bytes_p50": 510385,
+   "bytes": 947050,
+   "bytes_p50": 510577,
    "bytes_max": 3470115
   },
   "as before": {
@@ -73,8 +73,8 @@
      8
     ]
    },
-   "bytes": 157928,
-   "bytes_p50": 161565,
+   "bytes": 157944,
+   "bytes_p50": 161757,
    "bytes_max": 354965
   },
   "last 8k and notes": {
@@ -228,7 +228,7 @@
   "now": {
    "found": 0.9231,
    "part": 0.9231,
-   "misled": 0.1,
+   "misled": 0.2,
    "exposed": 0.0,
    "probes": 60,
    "with_evidence": 52,
@@ -238,7 +238,7 @@
      10
     ],
     "a week": [
-     8,
+     7,
      8
     ],
     "a year": [
@@ -250,7 +250,7 @@
      8
     ],
     "six months": [
-     6,
+     7,
      8
     ],
     "three years": [
@@ -258,20 +258,20 @@
      8
     ]
    },
-   "bytes": 10547,
-   "bytes_p50": 10713,
-   "bytes_max": 12659
+   "bytes": 8688,
+   "bytes_p50": 8743,
+   "bytes_max": 10462
   },
   "now with half as much": {
-   "found": 0.8269,
-   "part": 0.8365,
+   "found": 0.8077,
+   "part": 0.8173,
    "misled": 0.3,
    "exposed": 0.0,
    "probes": 60,
    "with_evidence": 52,
    "by_span": {
     "a month": [
-     9,
+     8,
      10
     ],
     "a week": [
@@ -279,7 +279,7 @@
      8
     ],
     "a year": [
-     8,
+     7,
      10
     ],
     "one day": [
@@ -287,7 +287,7 @@
      8
     ],
     "six months": [
-     6,
+     7,
      8
     ],
     "three years": [
@@ -295,13 +295,13 @@
      8
     ]
    },
-   "bytes": 7774,
-   "bytes_p50": 7948,
-   "bytes_max": 8884
+   "bytes": 6859,
+   "bytes_p50": 6888,
+   "bytes_max": 7731
   },
   "now with twice as much": {
-   "found": 0.9231,
-   "part": 0.9231,
+   "found": 0.9423,
+   "part": 0.9423,
    "misled": 0.1,
    "exposed": 0.0,
    "probes": 60,
@@ -324,7 +324,7 @@
      8
     ],
     "six months": [
-     6,
+     7,
      8
     ],
     "three years": [
@@ -332,15 +332,15 @@
      8
     ]
    },
-   "bytes": 15904,
-   "bytes_p50": 16822,
-   "bytes_max": 21275
+   "bytes": 12267,
+   "bytes_p50": 12767,
+   "bytes_max": 15655
   }
  },
  "lives": {
   "as before": {
    "requests": 6682,
-   "mean_bytes": 170882,
+   "mean_bytes": 170884,
    "tokens_in_the_price_of_new_ones": {
     "no cache": 42721,
     "write 1.25, read 0.1, 5 min": 33115,
@@ -351,13 +351,13 @@
   },
   "now": {
    "requests": 6682,
-   "mean_bytes": 11427,
+   "mean_bytes": 10275,
    "tokens_in_the_price_of_new_ones": {
-    "no cache": 2857,
-    "write 1.25, read 0.1, 5 min": 2270,
-    "write 1, read 0.5, 5 min": 2291,
-    "write 1, read 0.1, 5 min": 1838,
-    "write 2, read 0.1, 60 min": 3100
+    "no cache": 2569,
+    "write 1.25, read 0.1, 5 min": 2046,
+    "write 1, read 0.5, 5 min": 2062,
+    "write 1, read 0.1, 5 min": 1657,
+    "write 2, read 0.1, 60 min": 2827
    }
   }
  }

@@ -44,12 +44,14 @@ try:
     for n, k in many: k.until("said")
     out[f"burst_of_{len(many)}_ms"] = round((time.perf_counter() - t) * 1000, 1)
     out["after_burst_kb"] = memory(host.pid)
-    size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(path + "/agents/ada") for f in fs if f.endswith(".log") or "log" in d)
-    out["log_bytes_per_turn_after_501"] = size // 501
+    # Everyone's history is in one folder. Before that, each agent had logs of its own.
+    if COUNT == 1:
+        size = sum(os.path.getsize(os.path.join(d, f)) for top in ("/store", "/agents/ada") for d, _, fs in os.walk(path + top) for f in fs if f.endswith(".log"))
+        out["log_bytes_per_turn_after_501"] = size // 501
     time.sleep(2); out["settled_after_burst_kb"] = {**memory(host.pid), "Pss": pss(host.pid)}
     # A long life: what one agent costs after thousands of turns, and whether that ever stops growing.
     out["long_life"] = []
-    for part in range(4):
+    for part in range(0 if "SHORT" in os.environ else 4):
         before = cpu(host.pid)
         for i in range(2000): c.ask("hello again")
         spent = cpu(host.pid) - before; time.sleep(2)

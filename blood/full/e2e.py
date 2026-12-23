@@ -63,6 +63,26 @@ def test_the_first_conversation_starts_everything_and_the_next_finds_it():
         assert not any(KEY in a.all for a in h.provider.asked)
     finally: h.run("stop"); h.close()
 
+def test_a_life_is_erased_only_when_its_name_is_typed_again():
+    h = Home(lambda a: say("Noted." if "zebra" not in a.all or "zebra" in newest(a) else "zebra"))
+    try:
+        h.run("talk", stdin="the word is zebra\n")
+        no = h.run("remove", "ada", stdin="yes\n"); assert no.returncode == 1 and "Nothing was erased." in no.stderr, no
+        assert "zebra" in h.run("log", "ada").stdout
+        assert h.run("remove", "bob", stdin="bob\n").returncode == 1
+        # It may still be on its way to rest, and whoever is awake isn't erased.
+        for _ in range(20):
+            yes = h.run("remove", "ada", stdin="ada\n")
+            if yes.returncode == 0: break
+            assert "awake" in yes.stderr, yes; time.sleep(0.2)
+        assert yes.returncode == 0 and "remembers nothing" in yes.stdout, yes
+        assert "zebra" not in h.run("log", "ada").stdout
+        out = h.run("talk", stdin="what was the word?\n"); assert "Noted." in out.stdout, out
+        h.run("stop")
+        for folder, _, files in os.walk(h.path + "/store"):
+            for f in files: assert b"zebra" not in open(f"{folder}/{f}", "rb").read(), f
+    finally: h.run("stop"); h.close()
+
 def test_a_note_outlives_a_kill():
     def brain(a):
         if "blue" in a.last: return call("remember", key="color", text="likes blue")

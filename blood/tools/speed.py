@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Measures the harness and the one it started from in the same way, taking turns: speed.py [--rounds N] [--out FILE].
+
+Both are built for size, use the same pretend model that answers at once, the same disk and the same measuring
+program, `full/measure.py`. They take turns, so a slow minute of the machine hits both. Every round's numbers are
+kept. The middle of the rounds is given with a range that holds it 95 times in 100, from drawing rounds again.
+
+Memory is given for the harness alone and with its broker, because both have to run. Run it on a quiet machine:
+the load before each round is written down as well."""
+import argparse, json, os, pathlib, platform, random, statistics, subprocess, sys, tempfile, time
+
+HERE = pathlib.Path(__file__).resolve().parent.parent
+a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+a.add_argument("--rounds", type=int, default=5); a.add_argument("--out", default=str(HERE / "docs/speed.json"))
+o = a.parse_args()
+PROGRAMS = {"at the start": HERE / "bin/baseline/blood/bin/small", "now": HERE / "bin/small"}
+for name, p in PROGRAMS.items():
+    if not (p / "harness").exists(): sys.exit(f"{p} isn't built. `make baseline` and `make evaluate` do that.")
+
+def run(*command, **more): return subprocess.run([str(c) for c in command], capture_output=True, text=True, check=True, **more).stdout
+
+def loop(p):
+    with tempfile.TemporaryDirectory() as folder: return {(l := json.loads(x))["what"]: l for x in run(p / "bench", folder).splitlines() if x.strip()}
+
+def use(p, count): return json.loads(run(sys.executable, HERE / "full/measure.py", count, env={**os.environ, "HARNESS_BIN": str(p), "SHORT": "1"}))
+
+def numbers(p):
+    out, l = {}, loop(p)
+    for what, key in (("one turn with a tool call, 100 in a row", "loop_turn"), ("the next 1000", "loop_turn_later"), ("make a new agent", "new_agent"), ("open an agent with 1100 turns of history", "open_1100_turns"),
+                      ("the first turn after a pause, with 1100 turns behind it", "first_turn_after_pause")):
+        if what in l: out |= {f"{key}_{q}_us": l[what][f"{q}_us"] for q in ("p50", "p95", "p99")}
+    one, many = use(p, 1), use(p, 1000)
+    out |= {"start_ms": one["start_ms"], "start_to_answer_ms": one["start_to_answer_ms"], "burst_of_500_ms": many["burst_of_500_ms"], "idle_cpu_ms_in_10s": many["idle_cpu_ms_in_10s"]}
+    out |= {f"answer_{q}_ms": one["reply_ms"][q] for q in ("p50", "p95", "p99")}
+    for name, m in (("one agent", one), ("1000 agents", many)):
+        h, b = m["idle_kb"], m["broker_idle_kb"]
+        out |= {f"idle_kb, {name}, own, harness": h["RssAnon"], f"idle_kb, {name}, own, with broker": h["RssAnon"] + b["RssAnon"],
+                f"idle_kb, {name}, with shared code, harness": h["Pss"], f"idle_kb, {name}, with shared code, with broker": h["Pss"] + b["Pss"], f"idle_kb, {name}, own, after a burst": m["settled_after_burst_kb"]["RssAnon"]}
+    out["bytes_for_each_more_agent"] = round((many["idle_kb"]["RssAnon"] - one["idle_kb"]["RssAnon"]) * 1024 / 999)
+    return out
+
+def middle(xs):
+    r = random.Random(1); again = sorted(statistics.median(r.choices(xs, k=len(xs))) for _ in range(2000))
+    return {"median": statistics.median(xs), "from": again[50], "to": again[1949], "rounds": xs}
+
+rounds, load = {n: [] for n in PROGRAMS}, []
+for i in range(o.rounds):
+    for n in list(PROGRAMS)[:: 1 if i % 2 == 0 else -1]:
+        load.append(os.getloadavg()[0]); t = time.time(); rounds[n].append(numbers(PROGRAMS[n])); print(f"  round {i + 1}, {n}: {time.time() - t:.0f} s", file=sys.stderr, flush=True)
+out = {"when": time.strftime("%Y-%m-%d"), "machine": {"cores": os.cpu_count(), "kernel": platform.release(), "cpu": next((l.split(":")[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), "")},
+       "compiler": run(pathlib.Path.home() / ".blood/bin/blood", "--version").strip(), "commit": run("git", "rev-parse", "--short", "HEAD", cwd=HERE).strip(), "at_the_start": "3e3c400",
+       "load_before_each": [round(x, 2) for x in load], "bytes": {n: {f: (p / f).stat().st_size for f in ("tiny", "harness", "broker", "hook", "page") if (p / f).exists() and (n != "now" or f not in ("hook", "page"))} for n, p in PROGRAMS.items()},
+       "numbers": {n: {k: middle([r[k] for r in rs]) for k in rs[0]} for n, rs in rounds.items()}}
+pathlib.Path(o.out).write_text(json.dumps(out, indent=1) + "\n")
+print(f"{'':52}{'at the start':>24}{'now':>24}")
+for k in out["numbers"]["now"]:
+    f = lambda n: (lambda m: f"{m['median']:g} ({m['from']:g}-{m['to']:g})" if m else "-")(out["numbers"][n].get(k))
+    print(f"{k:52}{f('at the start'):>24}{f('now'):>24}")

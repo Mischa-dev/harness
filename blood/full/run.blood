@@ -143,6 +143,25 @@ fn tell(root: str, name: str, from: str) needs { Machine } fails { std.sys.IoErr
     }
 }
 
+/// Erases a life. Whoever asks for it types the name again, because nothing brings it back.
+fn remove(root: str, name: str) needs { Machine } fails { std.sys.IoError, Oops } {
+    if !harness.host.agents_in(root)?.contains(name) { fail oops("There is no agent called $name.") }
+    say("This erases everything $name ever heard, said and noted, and its workers. It can't be undone.\nType $name to go on: ")
+    let typed = std.bytes.Bytes.new()
+    while !typed.view_of().any({ b => b == '\n' }) && std.sys.Stdio.read_in(mut typed)? > 0 {}
+    if std.text.from_utf8_lossy(typed.view_of()).trim() != name { fail oops("Nothing was erased.") }
+    ensure_running(root)?
+    let line = Line.open(socket_of(root))?
+    defer line.close()
+    line.send("{\"remove\":${std.json.encode(name)}}")?
+    loop {
+        let .Some(.Told(v)) = line.next(.None)? else { fail oops("The harness stopped before it was done. Try again.") }
+        if harness.own.text(v, "trouble") != "" { fail oops("Nothing was erased: ${harness.own.text(v, "trouble")}.") }
+        if v.get_view("removed") is .Some(_) { break }
+    }
+    say("$name remembers nothing any more. Its words and files are still in $root/agents/$name, and it starts anew if you talk to it. Remove that folder too if you don't want it back.\n")
+}
+
 fn stop(root: str) needs { Machine } fails { std.sys.IoError, Oops } {
     let line = Line.open(socket_of(root)) catch { std.sys.IoError { .. } => fail oops("It isn't running.") }
     defer line.close()
