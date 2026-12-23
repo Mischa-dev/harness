@@ -217,6 +217,49 @@ async fn symlinks_cannot_launder_a_protected_or_outside_path() {
     assert_eq!(h.runs.load(Ordering::SeqCst), 0);
 }
 
+/// A write through a link makes the file it names, so where a link leads
+/// counts even while there's nothing there yet.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_link_to_something_that_isnt_there_yet_is_judged_by_where_it_leads() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir(root.join(".github")).unwrap();
+    std::fs::create_dir(root.join("notes")).unwrap();
+    symlink(outside.path().join("not-yet"), root.join("dangling")).unwrap();
+    symlink("dangling", root.join("twice")).unwrap();
+    symlink("../../not-yet", root.join("notes/up")).unwrap();
+    symlink("loop", root.join("loop")).unwrap();
+    // What's missing comes before the `..`, so where this leads can't be told.
+    symlink("missing/../../elsewhere", root.join("unclear")).unwrap();
+    symlink(".github/new.yml", root.join("planned")).unwrap();
+    symlink(".env", root.join("settings")).unwrap();
+    symlink("notes/today.md", root.join("today")).unwrap();
+    let mut h = harness(root);
+
+    for path in [
+        "dangling",
+        "dangling/deeper",
+        "twice",
+        "notes/up",
+        "loop",
+        "unclear",
+        "planned",
+        "settings",
+    ] {
+        let out = h.exec.execute(&call("write", json!({"path": path}))).await;
+        assert!(is_deny(&out), "{path}: got {out:?}");
+    }
+    assert_eq!(h.runs.load(Ordering::SeqCst), 0);
+    // One that stays in the work area is fine, and so is a new file.
+    for path in ["today", "notes/new/plan.md"] {
+        let out = h.exec.execute(&call("write", json!({"path": path}))).await;
+        assert!(matches!(out, ExecOutcome::Ran(_)), "{path}: got {out:?}");
+    }
+}
+
 #[tokio::test]
 async fn forbidden_commands_are_denied_by_program_name() {
     let dir = tempfile::tempdir().unwrap();
