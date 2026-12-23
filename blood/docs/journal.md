@@ -1,0 +1,120 @@
+# Research journal
+
+How the runtime went from one folder per agent to a million agents in one store, and from sending the
+whole conversation to sending what a turn needs. In the order it happened, with what went wrong. The
+starting point is commit `3e3c400`, and `bin/baseline` can be built from it with `make baseline`.
+
+Machine for everything here: a virtual machine with 4 cores of a Xeon at 2.1 GHz, 16 GB, ext4, Linux
+6.18. Other work was running during most of it. Where that matters it says so, and final numbers come
+from [results.json](results.json) and `scale-*.json`, not from here.
+
+## 1. One store for everyone
+
+**Before:** a folder with log files for each agent, mail as files, 4 to 5 flushes a turn.
+
+**Idea:** what costs is not the agent but its files. One history for all, one small table to find anyone,
+and one flush for everybody who waits at that moment.
+
+**Result:** an identity costs 114 bytes on disk and 43 bytes of the host's own memory at a million, and
+2.8 µs to add. Making an agent went from about 260 to 40 µs, and a turn with a tool call from about 450
+to 200 µs.
+
+**What went wrong**
+
+- *Lost records at a change of files.* When a new history file began while the old one was still being
+  written, the last frame could go into the wrong file. Found by a test that makes files tiny. Now
+  whoever writes has the pen, and two tests cover it.
+- *A record on its way to the disk couldn't be read.* Its place was known and its bytes weren't there
+  yet. Reads now look at what is under way first.
+- *The first plan had a timing wheel in memory.* It wasn't needed: due times are in the same table, and
+  resting agents use no CPU either way.
+
+## 2. Agents that wait without a thread
+
+**Before:** an agent waiting for its model held a thread, about 115 KB. 255 could wait at once.
+
+**Now:** its request is a socket in one poller, and it leaves memory. 15,000 waiting take 1 KB each on 20
+threads, no CPU, and the owner can call all of them off in under a second.
+
+**What is left:** the calls to a cheaper model that reads outside words still hold a thread.
+
+## 3. What a request holds
+
+**Before:** the whole conversation up to 80,000 tokens, then a handoff. On the 6,682 turns of ten made-up
+lives that is 170.9 KB a request on average.
+
+**First look, without a model:** is what a question needs in the request at all? With the whole life it
+always is, at 294,633 tokens. With the last 8,000 tokens, for 23% of the questions. With only the
+agent's notes, 4%.
+
+**Idea:** keep what was said as it was said, put it out of sight, and look up for each turn what it is
+about. Nothing is summarized, so nothing is lost that `recall` can't find again.
+
+**Steps, on the 60 development questions**
+
+| | Evidence in sight | Tokens |
+| --- | --- | --- |
+| Whole life | 100% | 330,691 |
+| As before: 80,000 tokens, then notes | 50% | 58,575 |
+| Last 8,000 tokens and notes | 44% | 11,913 |
+| Notes alone | 12% | 2,403 |
+| Looking up, first version, 4,400 bytes | 88% | |
+| Fewer near-copies, owner's rules apart, follow-ups only within an hour | 92% | 2,698 |
+| 2,500 bytes looked up and 1,500 of notes | 92% | 2,176 |
+
+These questions were used to tune it, so 92% says how well it can fit them and not how well it does.
+The held-out questions say that.
+
+**What it can't do.** The four development questions still missed ask in other words than were used:
+the heating and the boiler, flowers and lilies. Words are all it knows, so the agent has to search again
+itself. The list of phrases that sound like a rule is English.
+
+**A smaller request can cost more** if it breaks the provider's cache. `iq/cost.py` prices every request
+of ten lives under five kinds of cache. The new way costs 6.7 to 8.0% of the old one in all of them. The
+exception is a life of one day under a cache that lasts an hour: there it costs half again as much,
+because the whole conversation was small and cached.
+
+## 4. The lookup that got slower with age
+
+**The mistake.** The new requests were committed with a bench that still looked good: 200 µs a turn. It
+measured the wrong thing twice. Its settings left the lookup out, and its pretend model always said that
+it had read 1,000 tokens, so no conversation was ever put away. With both put right, a turn took 9 ms
+with 1,100 turns behind it, 45 ms with 3,300, and about 135 with 9,900. Every turn read the whole life.
+
+**The planned answer didn't fit.** The search index in `index` answers in under 10 ms for a million
+messages. But it ranks messages by which words they have, and the lookup ranks passages by how often and
+how long. Using it would have changed what the agent sees.
+
+**What was built.** A number for each word of each passage, in a file beside the store. It is still a
+scan, over about a thirtieth of the work, and finds exactly what reading everything finds.
+
+| With 9,900 turns behind it | One turn |
+| --- | --- |
+| Reading the life | about 135 ms |
+| Marks | 11.3 ms |
+| No objects for each hit, a list of the best 128, words compared as numbers | 3.2 ms |
+
+**What went wrong on the way**
+
+- Marks left by someone who had the name before would have looked valid. The first of them now has to
+  lead to a record that is still the agent's own. The test for it was written before the check was.
+- Looking at 64 texts at most instead of 128 was faster and lost one development question in 60.
+- The small sort, which had come in to save bytes, doesn't keep the order of equals. Passages of one
+  text could change places. Every comparison is now total.
+
+The index stays in the repository, with its measurements, and is not part of any program.
+
+## 5. Programs a third smaller
+
+See [size.md](size.md). Installed went from 3.00 to 2.03 MB. The goals of 250 KB and 1.5 MB weren't
+reached, and why is written there.
+
+## 6. Checks that were wrong
+
+- The scale test lost answers given before it had connected again after a kill, and counted them as
+  forgotten. It now reads the agent's log before it says so.
+- It waited for a word from agents that were stopped. They say nothing, so it reported that none had
+  stopped. It now gives all threads to agents who think, and proves that others get an answer only
+  after those are stopped.
+- "Stopped." was printed a moment before the socket was gone, so a command right after it could say
+  "Running." It took one failure in some hundred runs to see.
