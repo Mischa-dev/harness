@@ -2,6 +2,7 @@
 ///
 /// ```text
 /// settings              where the broker is, and the models
+/// servers               MCP servers, and what the owner allows of each
 /// agents/ada/agent.md   who Ada is and what she looks after, in plain words
 /// agents/ada/settings   what differs from the defaults
 /// agents/ada/skills/    how to do particular things: NAME/SKILL.md
@@ -18,6 +19,8 @@ pub struct Home {
     pub models: Vec<Model>
     /// How many agents may be awake at once.
     pub at_once: u64
+    /// Runs programs in a sandbox. Without it nothing is run.
+    pub bwrap: str
 }
 
 pub struct Model {
@@ -41,6 +44,13 @@ pub struct Agent {
     /// Programs it may start.
     pub programs: Vec<str>
     pub skills: Vec<Skill>
+    /// MCP servers whose tools it gets.
+    pub servers: Vec<str>
+    /// The server that is its own account in Agent Workspace, and its owner's account id there.
+    pub workspace: str
+    pub workspace_owner: str
+    /// The most one piece of work it gives away may cost.
+    pub worker_limit: u64
 }
 
 pub struct Skill {
@@ -51,7 +61,7 @@ pub struct Skill {
 pub fn Home.read(root: str) -> Home needs { std.sys.Fs } fails { harness.settings.Problem } {
     let file = "$root/settings"
     let all = harness.settings.read(file, text_of(file)?)
-    let home = Home { root: root.clone(), broker: "$root/broker.sock", models: [], at_once: 16 }
+    let home = Home { root: root.clone(), broker: "$root/broker.sock", models: [], at_once: 16, bwrap: "/usr/bin/bwrap" }
     let at = harness.settings.next_block(all, "model", 0)
     for s in all[..at] {
         match s.name {
@@ -59,6 +69,7 @@ pub fn Home.read(root: str) -> Home needs { std.sys.Fs } fails { harness.setting
                 if !s.value.starts_with("/") { let _ = s.number(65_535)? }
                 home.broker = s.value.clone()
             }
+            "bwrap" => { home.bwrap = s.value.clone() }
             "at_once" => { home.at_once = std.num.max<u64>(s.number(1_000)?, 1) }
             _ => fail unknown(s)
         }
@@ -114,7 +125,8 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
     let folder = "${h.root}/agents/$name"
     let a = Agent {
         name: name.clone(), system: "", models: [], helper: "", programs: [], skills: skills_in(folder),
-        policy: harness.policy.Policy.conservative("$folder/files"), rules: harness.core.Rules {},
+        servers: [], workspace: "", workspace_owner: "", worker_limit: 1_000_000,
+        policy: harness.policy.Policy.conservative("$folder/files"), rules: harness.core.Rules { gather: 60_000 },
     }
     let owner = "your owner"
     let file = "$folder/settings"
@@ -133,7 +145,11 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
             "protect" => a.policy.protected_paths.push(s.value.clone())
             "unprotect" => a.policy.protected_paths.retain { p => p != s.value }
             "secret" => a.policy.secret_paths.push(s.value.clone())
-            "run" => a.programs.push(s.value.clone())
+            "run" => {
+                a.programs.push(s.value.clone())
+                // `run *` leaves out what the walls forbid, such as shells. Naming one allows it.
+                a.policy.forbidden_commands.retain { r => r.program != s.value || !r.args.is_empty() }
+            }
             "forbid" => {
                 let words = [w.clone() for w in s.value.split(" ") if w != ""]
                 if words.is_empty() { fail s.wrong("`forbid` needs a program") }
@@ -141,6 +157,23 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
             }
             "ask" => a.policy.approval_required.push(s.value.clone())
             "zone" => { a.rules.offset = offset(s, now)? }
+            "server" => a.servers.push(s.value.clone())
+            "workspace" => {
+                let words = [w.clone() for w in s.value.split(" ") if w != ""]
+                if words.len() != 2 { fail s.wrong("`workspace` needs a server and your account id there") }
+                a.workspace = words[0].clone()
+                a.workspace_owner = words[1].clone()
+            }
+            "quiet" => {
+                let ends = s.value.split("-")
+                if ends.len() != 2 { fail s.wrong("`quiet` looks like 22:00-08:00") }
+                a.rules.quiet_from = minute(s, ends[0])?
+                a.rules.quiet_to = minute(s, ends[1])?
+            }
+            "unasked_per_day" => { a.rules.unasked_per_day = s.number(1_000)? }
+            "gather" => { a.rules.gather = s.number(1_440)?.to_i64() * 60_000 }
+            "worker_limit" => { a.worker_limit = s.dollars()? }
+            "total_limit" => { a.rules.total_limit = s.dollars()? }
             "daily_limit" => { a.rules.daily_limit = s.dollars()? }
             "turns_per_hour" => { a.rules.turns_per_hour = s.number(100_000)? }
             "messages_per_hour" => { a.rules.messages_per_hour = s.number(100_000)? }
@@ -185,6 +218,15 @@ priv fn text_or_none(file: str) -> str needs { std.sys.Fs } fails { harness.sett
 }
 
 priv fn unreadable(file: str) -> harness.settings.Problem { .{ file: file.clone(), line: 0, what: "it can't be read" } }
+
+/// `HH:MM` as minutes of the day.
+priv fn minute(s: harness.settings.Setting, text: str) -> i64 fails { harness.settings.Problem } {
+    let parts = text.trim().split(":")
+    let hour: Option<u64> = try parts[0].parse_u64()
+    let minutes: Option<u64> = if parts.len() == 2 { try parts[1].parse_u64() } else { .None }
+    if hour is .Some(h) && minutes is .Some(m) && h < 24 && m < 60 { return (h * 60 + m).to_i64() }
+    fail s.wrong("a time looks like 08:30")
+}
 
 /// Minutes east of UTC right now, so summer time is right from the next time the agent wakes.
 priv fn offset(s: harness.settings.Setting, now: i64) -> i32 needs { std.sys.Fs } fails { harness.settings.Problem } {

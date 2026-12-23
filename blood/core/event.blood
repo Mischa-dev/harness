@@ -54,6 +54,8 @@ pub struct Worker {
     pub limit: u64
     /// The owner's day it was hired on, in days since 1970.
     pub day: i64 = 0
+    /// Who its report is for in the end: whoever the turn that hired it was answering.
+    pub reply_to: str = ""
 }
 
 @derive(Eq, Hash, bind.Pack)

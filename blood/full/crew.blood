@@ -1,0 +1,86 @@
+/// Tools for more hands and more knowledge: give work away, take it back, and read a skill.
+namespace harness.crew
+
+/// More at once is more than anyone can keep in mind.
+const MOST: u64 = 8
+
+pub fn specs(skills: bool) -> Vec<harness.core.ToolSpec> {
+    let all = [
+        .{
+            name: "delegate",
+            description: "Give a piece of work to a worker, who starts with nothing but `task`. Say all it needs to know, and what you want back. It works while you go on or rest, and its report comes to you. Good for big or separate pieces, not for small ones.",
+            parameters: r#"{"type":"object","properties":{"task":{"type":"string"},"changes":{"type":"array","items":{"type":"string"},"description":"files and folders it may change. Without any, it only reads."}},"required":["task"]}"#,
+        },
+        harness.core.ToolSpec {
+            name: "dismiss", description: "Stop a worker whose work you no longer need.",
+            parameters: r#"{"type":"object","properties":{"worker":{"type":"integer"}},"required":["worker"]}"#,
+        },
+    ]
+    if skills {
+        all.push(.{ name: "skill", description: "Read one of your skills.", parameters: r#"{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}"# })
+    }
+    all
+}
+
+/// They change nothing but the agent itself. The runtime starts a worker once it is in the log.
+pub fn effects(name: str) -> Option<Vec<harness.policy.Effect>> {
+    match name { "delegate" | "dismiss" | "skill" => .Some([]), _ => .None }
+}
+
+/// `limit` is the most one worker may cost.
+pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller, walls: harness.policy.Policy, limit: u64) -> Option<harness.policy.Output>
+    needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
+    let args = call.arguments()
+    .Some(match call.name() {
+        "delegate" => delegate(args, me, walls, limit)?
+        "dismiss" => {
+            let n = harness.own.number(args, "worker") ?? 0
+            if !me.state.workers.any({ w => w.n.to_i64() == n }) { fail problem("you have no worker $n") }
+            .{ text: "Dismissed.", events: [.Dismissed { worker: n.to_u64() }] }
+        }
+        "skill" => .{ text: skill(me.home, harness.own.text(args, "name"))? }
+        _ => { return .None }
+    })
+}
+
+priv fn delegate(args: std.json.Value, me: harness.policy.Caller, walls: harness.policy.Policy, limit: u64) -> harness.policy.Output
+    needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
+    let task = harness.own.text(args, "task")
+    if task.trim() == "" { fail problem("say what the work is") }
+    if me.state.workers.len() >= MOST { fail problem("you already have $MOST workers. Wait for one, or dismiss one") }
+    // It has to leave enough to hear the report.
+    if me.state.money(me.rules, me.now) < limit + me.rules.reserve { fail problem("what is left of today's budget isn't enough for a worker") }
+    let changes: Vec<str> = []
+    if args.get_view("changes") is .Some(list) {
+        for i in 0..list.len() {
+            let path = tidy(if list.at_view(i) is .Some(v) { v.as_str() ?? "" } else { "" }, walls.root)
+            // A worker can't be given more than the agent has.
+            if walls.check(.WritePath(path.clone())) is .Deny { reason } { fail problem(reason) }
+            for w in me.state.workers { for taken in w.changes {
+                if overlap(path, taken) { fail problem("worker:${w.n} is changing `$taken` right now, so nobody else can change `$path`") }
+            } }
+            changes.push(path)
+        }
+    }
+    let n = me.state.hired + 1
+    .{ text: "worker:$n has started.", events: [.Hired { worker: harness.core.Worker { n, task, changes, limit } }] }
+}
+
+/// The same path is always written the same way: from the work area, with no `.` or empty parts.
+priv fn tidy(path: str, root: str) -> str {
+    let below = if path == root { "" } else if path.starts_with("$root/") { path[root.len() + 1..].clone() } else { path.clone() }
+    let parts = [p.clone() for p in below.split("/") if p != "" && p != "."]
+    if parts.is_empty() { return "." }
+    let whole = std.text.join(parts, "/")
+    if path.starts_with("/") && below == path { "/$whole" } else { whole }
+}
+
+priv fn overlap(a: str, b: str) -> bool { a == b || a == "." || b == "." || a.starts_with("$b/") || b.starts_with("$a/") }
+
+priv fn skill(home: str, name: str) -> str needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
+    if name == "" || name.starts_with(".") || name.contains("/") || name.contains("\0") { fail problem("that isn't a skill's name") }
+    let bytes = std.sys.Fs.read("$home/skills/$name/SKILL.md") catch { _ => fail problem("you have no skill called `$name`") }
+    std.text.from_utf8_lossy(bytes)
+}
+
+priv fn problem(why: str) -> harness.policy.ToolFailed { .{ why: why.clone() } }

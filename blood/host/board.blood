@@ -28,6 +28,8 @@ pub linear struct Board {
     lines: Vec<(str, str)>
     /// Desks whose agent is letting go of its files, and may not be woken until that is done.
     ended: Vec<u64>
+    /// When the program's own chores are due. 0 while they are being done, or if there are none.
+    chores: i64
     /// Desks nobody has.
     free: Vec<u64>
 }
@@ -36,7 +38,7 @@ priv fn Board.place(b: Board, name: str) -> Option<u64> {
     b.places.lookup(name)
 }
 
-pub fn Board.new() -> Board { Board { desks: Vec.new_linear<Desk>(), places: Map.new<str, u64>(), lines: [], ended: [], free: [] } }
+pub fn Board.new() -> Board { Board { desks: Vec.new_linear<Desk>(), places: Map.new<str, u64>(), lines: [], ended: [], chores: 1, free: [] } }
 
 priv fn Board.add(mut b: Board, name: str, due: i64, move job: Option<harness.core.Worker>) {
     if b.place(name) is .Some(_) { return }
@@ -63,6 +65,9 @@ fn Board.close(move b: Board) {
     }
 }
 
+/// Stands for the program's chores where a desk's number would be.
+const CHORES: u64 = 9_999_999_999
+
 /// The board, and a way to wake the thread that watches the sockets.
 pub service Office {
     /// Leaves something for an agent. What would be a loss if this program died now goes through
@@ -78,6 +83,8 @@ pub service Office {
     /// The agent's thread is over and its files are closed. Only now can it be woken again.
     fn asleep(desk: u64)
     fn name(desk: u64) -> str
+    /// The program's chores are done until `due`.
+    fn chores_done(due: i64)
     /// Everything for the watching thread to do, waking at most `room` agents.
     fn work(now: i64, room: u64) -> Work
     /// Says that there is something in the agent's mail folder.
@@ -161,7 +168,12 @@ pub layer Office.Open(board: Shared<Mutex<Board>>, bell: std.sys.Waker): Office 
             if !b.desks[i].awake { b.free.push(i) }
         }
     }
+    fn chores_done(due: i64) {
+        board.with_mutex { mut b => b.chores = due; b.ended.push(CHORES) }
+        bell.wake()
+    }
     fn asleep(desk: u64) {
+        if desk == CHORES { return }
         board.with_mutex { mut b =>
             b.desks[desk].awake = false
             if b.desks[desk].name == "" { b.free.push(desk) }
@@ -171,13 +183,19 @@ pub layer Office.Open(board: Shared<Mutex<Board>>, bell: std.sys.Waker): Office 
     fn work(now: i64, room: u64) -> Work {
         board.with_mutex { mut b =>
             let wake: Vec<u64> = []
-            let next: i64 = 0
+            let next = b.chores
+            if next != 0 && next <= now {
+                b.chores = 0
+                next = 0
+                wake.push(CHORES)
+            }
+            let most = room + wake.len()
             for i in 0..b.desks.len() {
                 if b.desks[i].awake || b.desks[i].name == "" { continue }
                 let due = b.desks[i].due
                 if !b.desks[i].mail.is_empty() || b.desks[i].post || due != 0 && due <= now {
                     // Someone ending makes room, and that calls this again.
-                    if wake.len() == room { continue }
+                    if wake.len() >= most { continue }
                     b.desks[i].awake = true
                     wake.push(i)
                 } else if due != 0 && (next == 0 || due < next) { next = due }

@@ -12,7 +12,7 @@ priv enum Record {
 
 /// Change this whenever `State` or anything in it changes. Older snapshots are then ignored, and
 /// the state is rebuilt from every log.
-const SHAPE: u32 = 5
+const SHAPE: u32 = 6
 /// A log that has grown by this much is followed by a new one when the agent next rests.
 const LONG: u64 = 262_144
 
@@ -52,6 +52,18 @@ pub fn Agent.open(home: str) -> Agent
     let a = Agent { home: home.clone(), state, log, number, base, unsaved: std.buf.new<u8>() }
     for e in recovered { a.note(e.clone()) }
     a
+}
+
+/// An agent's state as its log has it, for someone who only wants to look. It may be running.
+pub fn peek(home: str) -> harness.core.State needs { std.sys.Fs } fails { std.sys.IoError, Unreadable, harness.log.Corrupt } {
+    let numbers = logs_in(home)?
+    let state = harness.core.State {}
+    if numbers.is_empty() { return state }
+    let bytes = std.bytes.Bytes.new()
+    std.sys.Fs.read_into(path_of(home, numbers[numbers.len() - 1]), mut bytes)?
+    let whole = numbers.len() == 1
+    let _ = harness.log.replay(bytes) { batch => if read_batch(batch, mut state)? { whole = true } }?
+    if whole { state } else { whole_life(home, numbers)? }
 }
 
 pub fn Agent.close(move a: Agent) needs { std.sys.Fs } {

@@ -7,6 +7,9 @@ namespace harness.host
 /// the agent's folder counts from the next time on.
 pub service Staff {
     fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { Unfit, std.sys.IoError }
+    /// What has to be done now and then for all of them, such as looking for news. Answers when it is
+    /// due again, or 0 for never. It runs on a thread of its own, one at a time.
+    fn chores() -> i64
 }
 
 /// An agent can't be woken as it is. The owner sees why.
@@ -50,7 +53,8 @@ fn wake(root: str, desk: u64)
         // Nothing is lost: what it hadn't saved is still wherever it came from.
         let _ = Office.take(name)
         let _ = Office.has_post(name)
-        let _ = Office.rest(desk, 0)
+        // The next try is a while away, unless something happens before.
+        let _ = Office.rest(desk, std.sys.Clock.wall().ns / 1_000_000 + 300_000)
     }
 }
 
@@ -61,10 +65,18 @@ pub linear struct House {
     priv poller: std.sys.Poller
     priv listener: std.os.Fd
     priv socket: str
+    /// Held for as long as this lives, so there is never a second one.
+    priv lock: std.os.Fd
 }
 
+/// Fails with `WouldBlock` if another one is running.
 pub fn House.open(socket: str) -> House
     needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { std.sys.IoError } {
+    let lock = std.sys.Fs.open("$socket.lock", .ReadWriteCreate)?
+    errdefer std.sys.Fs.close_quiet(move lock)
+    std.sys.Fs.lock(lock, .ExclusiveNonBlocking)?
+    // One that was killed leaves its socket behind.
+    let _ = try std.sys.Fs.remove(socket)
     let poller = std.sys.Poll.open()?
     errdefer { let _ = try std.sys.Poll.close(mut poller) }
     let listener = std.sys.Unix.listen(socket, 128)?
@@ -72,16 +84,17 @@ pub fn House.open(socket: str) -> House
     std.sys.Net.set_nonblocking(listener, true)?
     std.sys.Poll.register_fd(mut poller, listener.borrow(), .{ raw: LISTENER }, std.sys.Interest.of(.Readable))?
     let bell = poller.waker(.{ raw: BELL })?
-    House { board: Shared.new_mutex<Board>(Board.new()), bell, poller, listener, socket: socket.clone() }
+    House { board: Shared.new_mutex<Board>(Board.new()), bell, poller, listener, socket: socket.clone(), lock }
 }
 
 pub fn House.close(move h: House) needs { std.sys.Fs, std.sys.Net, std.sys.Poll } {
-    let House { board, bell, poller, listener, socket } = move h
+    let House { board, bell, poller, listener, socket, lock } = move h
     board.release_with { move m => m.into_inner().close() }
     bell.release()
     std.sys.Fs.close_quiet(move listener)
     let _ = try std.sys.Poll.close(mut poller)
     let _ = try std.sys.Fs.remove(socket)
+    std.sys.Fs.close_quiet(move lock)
 }
 
 /// Runs every agent in `root` until a client says to quit. At most `at_once` are awake together and
@@ -113,7 +126,7 @@ fn attend(root: str, at_once: u64, mut poller: std.sys.Poller, listener: std.os.
         defer lives.drain_with { move l => let Life { task, .. } = move l; task.join_ok() }
         loop {
             let now = std.sys.Clock.wall().ns / 1_000_000
-            let work = Office.work(now, at_once - lives.len())
+            let work = Office.work(now, at_once.saturating_sub(lives.len()))
             for desk in work.ended {
                 let .Some(i) = lives.find_index { l => l.desk == desk } else { continue }
                 let .Some(l) = lives.try_remove(i) else { continue }
@@ -121,9 +134,9 @@ fn attend(root: str, at_once: u64, mut poller: std.sys.Poller, listener: std.os.
                 task.join_ok()
                 Office.asleep(desk)
             }
-            for desk in work.wake { lives.push_linear(Life { desk, task: fork { wake(root, desk) } }) }
+            for desk in work.wake { lives.push_linear(Life { desk, task: fork { if desk == CHORES { Office.chores_done(Staff.chores()) } else { wake(root, desk) } } }) }
             for line in work.lines {
-                for i in 0..clients.len() { if clients[i].watching == line.0 { clients[i].say(line.0, line.1) } }
+                for i in 0..clients.len() { if clients[i].watching == line.0 || line.0.starts_with("${clients[i].watching}/") { clients[i].say(line.0, line.1) } }
             }
             // Someone who has just fallen asleep may already have mail.
             let patience: Option<u64> = if !work.ended.is_empty() { .Some(0) } else if work.next == 0 { .None } else { .Some((work.next - now).to_u64() * 1_000_000) }

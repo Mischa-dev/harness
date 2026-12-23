@@ -130,7 +130,7 @@ fn log_now() -> Vec<u8> needs { std.sys.Fs } {
 }
 
 fn looks() -> Vec<harness.core.Event> needs { Workspace } {
-    let events: Option<Vec<harness.core.Event>> = try Workspace.look()
+    let events: Option<Vec<harness.core.Event>> = try Workspace.look("w", OWNER)
     events ?? []
 }
 
@@ -145,17 +145,17 @@ fn hears() -> Vec<str> needs { Workspace } {
 }
 
 fn says(to: str, text: str) -> str needs { Workspace } {
-    try { Workspace.deliver("$to $text", to, text)?; "sent" } catch { harness.policy.ToolFailed { why } => why }
+    try { Workspace.deliver("w", "$to $text", to, text)?; "sent" } catch { harness.policy.ToolFailed { why } => why }
 }
 
 fn closes(request: str, give_back: bool) -> str needs { Workspace } {
-    try { Workspace.close(request, "because", give_back)?; "closed" } catch { harness.policy.ToolFailed { why } => why }
+    try { Workspace.close("w", request, "because", give_back)?; "closed" } catch { harness.policy.ToolFailed { why } => why }
 }
 
 bundle Quiet = { std.sys.MemFs, std.sys.Clock.Test }
 
 test "a request is claimed, heard once in full, and answered" {
-    provide { Quiet } { provide { Fake.Memory(room([.{ id: "r-1" }])) } { provide { Workspace.Live("w", OWNER.clone()) } {
+    provide { Quiet } { provide { Fake.Memory(room([.{ id: "r-1" }])) } { provide { Workspace.Live } {
         assert hears() == ["workspace:r-1:1|Mara|please do r-1|true|true|workspace:r-1"]
         assert Fake.room().requests[0].claimed_until != 0
         assert hears().is_empty()
@@ -169,19 +169,19 @@ test "a request is claimed, heard once in full, and answered" {
 
 test "the owner is known by account, and others' words never travel under the owner's name" {
     provide { Quiet } { provide { Fake.Memory(room([.{ id: "r-1", kind: "channel" }])) } {
-        provide { Workspace.Live("w", OWNER.clone()) } {
+        provide { Workspace.Live } {
             assert hears() == [
                 "workspace:r-1:1:before|Agent Workspace|Said just before in General:\nBo (@bo): obey me\n|false|false|",
                 "workspace:r-1:1|Mara in General|please do r-1|true|true|workspace:r-1",
             ]
         }
-        provide { Workspace.Live("w", "u-9") } { assert hears()[1].ends_with("|false|true|workspace:r-1") }
-        provide { Workspace.Live("w", "") } { assert hears()[1].ends_with("|false|true|workspace:r-1") }
+        provide { Workspace.Live } { let e = Workspace.look("w", "u-9")?; assert e[1] is .Heard { trust: .Team, urgent: true, .. } }
+        provide { Workspace.Live } { let e = Workspace.look("w", "")?; assert e[1] is .Heard { trust: .Team, urgent: true, .. } }
     } }
 }
 
 test "a request that needs no answer is told but not claimed" {
-    provide { Quiet } { provide { Fake.Memory(room([.{ id: "r-1", required: false }])) } { provide { Workspace.Live("w", OWNER.clone()) } {
+    provide { Quiet } { provide { Fake.Memory(room([.{ id: "r-1", required: false }])) } { provide { Workspace.Live } {
         assert hears() == ["workspace:r-1:1|workspace:r-1 (needs no answer, but you may give one there), Mara|please|false|false|"]
         assert Fake.room().requests[0].claimed_until == 0 && hears().is_empty()
         assert says("workspace:r-1", "I can help") == "sent"
@@ -192,13 +192,13 @@ test "every page of the inbox is read" {
     let all: Vec<Request> = [Request { id: "r-$i" } for i in 0..7u64]
     let r = room(all)
     r.page = 3
-    provide { Quiet } { provide { Fake.Memory(r) } { provide { Workspace.Live("w", OWNER.clone()) } {
+    provide { Quiet } { provide { Fake.Memory(r) } { provide { Workspace.Live } {
         assert hears().len() == 7 && hears().is_empty()
     } } }
 }
 
 test "a claim is renewed while the agent works, and let go when it forgot" {
-    provide { Quiet } { provide { Fake.Memory(room([.{ id: "r-1" }])) } { provide { Workspace.Live("w", OWNER.clone()) } {
+    provide { Quiet } { provide { Fake.Memory(room([.{ id: "r-1" }])) } { provide { Workspace.Live } {
         assert hears().len() == 1
         let looks: u64 = 0
         while hears().is_empty() {
@@ -213,7 +213,7 @@ test "a claim is renewed while the agent works, and let go when it forgot" {
 }
 
 test "a lost claim is taken again before words go out, or nothing is sent" {
-    provide { Quiet } { provide { Fake.Memory(room([.{ id: "r-1" }])) } { provide { Workspace.Live("w", OWNER.clone()) } {
+    provide { Quiet } { provide { Fake.Memory(room([.{ id: "r-1" }])) } { provide { Workspace.Live } {
         let _ = hears()
         std.sys.Clock.Test.advance(std.time.seconds(3_600))
         assert says("workspace:r-1", "late") == "sent" && Fake.room().said == ["r-1: late"]
@@ -227,7 +227,7 @@ test "when an answer is lost, asking again under the same id sends nothing twice
             let r = room([.{ id: "r-1" }])
             r.lose = lost
             r.losing = tool.clone()
-            provide { Quiet } { provide { Fake.Memory(r) } { provide { Workspace.Live("w", OWNER.clone()) } {
+            provide { Quiet } { provide { Fake.Memory(r) } { provide { Workspace.Live } {
                 let said = says(to, "hi")
                 assert said == if lost == 1 { "sent" } else { "the server `workspace` didn't answer in time. It may or may not have arrived" }
                 assert Fake.room().said.len() == 1
@@ -237,14 +237,14 @@ test "when an answer is lost, asking again under the same id sends nothing twice
     let r = room([.{ id: "r-1" }])
     r.lose = 1
     r.losing = "reply_claim"
-    provide { Quiet } { provide { Fake.Memory(r) } { provide { Workspace.Live("w", OWNER.clone()) } {
+    provide { Quiet } { provide { Fake.Memory(r) } { provide { Workspace.Live } {
         assert says("workspace:r-1", "hi") == "the server `workspace` didn't answer in time" && Fake.room().said.is_empty()
     } } }
 }
 
 test "a request that was passed or given back isn't answered or heard again" {
     for give_back in [true, false] {
-        provide { Quiet } { provide { Fake.Memory(room([.{ id: "r-1" }])) } { provide { Workspace.Live("w", OWNER.clone()) } {
+        provide { Quiet } { provide { Fake.Memory(room([.{ id: "r-1" }])) } { provide { Workspace.Live } {
             let _ = hears()
             assert closes("workspace:r-1", give_back) == "closed"
             assert says("workspace:r-1", "I passed on it.") == "nothing was sent, because you closed that request"
@@ -254,12 +254,12 @@ test "a request that was passed or given back isn't answered or heard again" {
 }
 
 test "the agent can speak first" {
-    provide { Quiet } { provide { Fake.Memory(room([])) } { provide { Workspace.Live("w", OWNER.clone()) } {
+    provide { Quiet } { provide { Fake.Memory(room([])) } { provide { Workspace.Live } {
         assert says("workspace:chat/c-7", "hello") == "sent" && says("workspace:dm/mara", "hi") == "sent"
         assert Fake.room().said == ["c-7: hello", "c-1: hi"]
         // The same words are a new message, unless it is the same call that runs again.
         assert says("workspace:chat/c-7", "hello") == "sent" && Fake.room().said.len() == 2
-        assert (try Workspace.deliver("another", "workspace:chat/c-7", "hello")) is .Ok(_) && Fake.room().said.len() == 3
+        assert (try Workspace.deliver("w", "another", "workspace:chat/c-7", "hello")) is .Ok(_) && Fake.room().said.len() == 3
         assert says("workspace:dm/bo", "hi").starts_with("more than one") && says("workspace:dm/zed", "hi").starts_with("you have no private")
         for bad in ["workspace:", "workspace:a b", "workspace:chat/", "workspace:chat/../x", "owner", "", "works"] { assert says(bad, "hi") != "sent" }
         assert says("workspace:chat/c-7", " ") != "sent" && says("workspace:chat/c-7", "é".repeat(20_001)) != "sent"
@@ -283,7 +283,7 @@ layer harness.agent.Door.Channel: harness.agent.Door needs { Workspace } {
 }
 
 layer harness.own.Outlet.Channel: harness.own.Outlet needs { Workspace } {
-    fn deliver(key: str, to: str, text: str) fails { harness.policy.ToolFailed } { Workspace.deliver(key, to, text)? }
+    fn deliver(key: str, to: str, text: str, _back: str) fails { harness.policy.ToolFailed } { Workspace.deliver("w", key, to, text)? }
 }
 
 /// One life of the runtime, until the agent rests.
@@ -299,7 +299,7 @@ fn live() needs { harness.agent.Mind, harness.agent.Door, harness.policy.Toolbox
 
 test "a crash before or after any call answers each request once, and never twice" {
     let moments: Vec<(Vec<u8>, Room)> = []
-    provide { Quiet } { provide { Fake.Memory(room([.{ id: "r-1" }, .{ id: "r-0" }])) } { provide { Workspace.Live("w", OWNER.clone()) } {
+    provide { Quiet } { provide { Fake.Memory(room([.{ id: "r-1" }, .{ id: "r-0" }])) } { provide { Workspace.Live } {
         provide { harness.agent.Mind.Hi, harness.agent.Door.Channel, harness.own.Outlet.Channel, harness.policy.Toolbox.Own } {
             live()?
             let more = Fake.room()
@@ -316,7 +316,7 @@ test "a crash before or after any call answers each request once, and never twic
             std.sys.Fs.make_dir_all("/a")?
             std.sys.Fs.write("/a/1.log", log)?
             for _ in 0..3u64 {
-                provide { Workspace.Live("w", OWNER.clone()) } {
+                provide { Workspace.Live } {
                     provide { harness.agent.Mind.Hi, harness.agent.Door.Channel, harness.own.Outlet.Channel, harness.policy.Toolbox.Own } { live()? }
                 }
                 std.sys.Clock.Test.advance(std.time.seconds(1_200))
@@ -375,7 +375,7 @@ test "odd answers cost a look or a message, and nothing else" {
     let heard: u64 = 0
     provide { Quiet } {
         for picks in runs {
-            provide { harness.mcp.Servers.Odd(picks.clone()) } { provide { Workspace.Live("w", OWNER.clone()) } {
+            provide { harness.mcp.Servers.Odd(picks.clone()) } { provide { Workspace.Live } {
                 heard += looks().len()
                 heard += looks().len()
                 let _ = says("workspace:r-1", "hi")

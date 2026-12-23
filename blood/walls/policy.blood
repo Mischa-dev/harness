@@ -15,8 +15,8 @@ pub struct Policy {
     pub root: str
     /// Paths under `root` that can be read but never written.
     pub protected_paths: Vec<str>
-    /// The only paths that can be written, or empty for everything that isn't protected.
-    pub only_change: Vec<str> = []
+    /// The only paths that can be written. Without it, everything that isn't protected.
+    pub only_change: Option<Vec<str>> = .None
     /// Paths that hold credentials. The agent can neither read nor write them, at any depth.
     pub secret_paths: Vec<str>
     pub forbidden_commands: Vec<CommandRule>
@@ -73,7 +73,7 @@ pub fn Policy.check(p: Policy, effect: Effect) -> Decision needs { std.sys.Fs } 
                 if starts_with(rel, parts_of(wall)) { return .Deny("$wall is protected") }
             }
             if secret_in(p, rel) is .Some(secret) { return .Deny("$secret is protected") }
-            if !p.only_change.is_empty() && !p.only_change.any({ c => starts_with(rel, parts_of(c)) }) {
+            if p.only_change is .Some(all) && !all.any({ c => starts_with(rel, parts_of(c)) }) {
                 return .Deny("$path isn't among what you may change")
             }
             .Allow

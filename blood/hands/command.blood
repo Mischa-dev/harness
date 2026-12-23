@@ -96,7 +96,7 @@ priv fn Hands.sandbox(h: Hands) -> Sandbox needs { std.sys.Fs, std.os.Libc } fai
     ]
     for s in h.system { args.append_move(["--ro-bind-try", s.clone(), s.clone()]) }
     // The work area has the same path inside, so a path in an error message works in every tool.
-    args.append_move(["--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", if h.walls.only_change.is_empty() { "--bind" } else { "--ro-bind" }, root.clone(), root.clone()])
+    args.append_move(["--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", if h.walls.only_change is .None { "--bind" } else { "--ro-bind" }, root.clone(), root.clone()])
     // For root, `/proc/sys` has switches of the whole machine, and bubblewrap leaves them open.
     args.append_move(["--remount-ro", "/proc"])
 
@@ -120,7 +120,8 @@ priv fn Hands.sandbox(h: Hands) -> Sandbox needs { std.sys.Fs, std.os.Libc } fai
             for n in (all.len() - names.len() + 1)..all.len() { keep(mut pinned, std.text.join(all.slice(0, n), "/")) }
         }
     } }
-    let changes = [std.text.join(parts(c), "/") for c in h.walls.only_change]
+    let free = h.walls.only_change is .None
+    let changes = [std.text.join(parts(c), "/") for c in h.walls.only_change ?? []]
     for c in changes {
         // What doesn't exist yet can't be mounted, so only `write` can make it. A link would mount
         // whatever it leads to.
@@ -129,14 +130,14 @@ priv fn Hands.sandbox(h: Hands) -> Sandbox needs { std.sys.Fs, std.os.Libc } fai
     // A folder goes before what is in it: mounted later, it would uncover that. So do the covers.
     pinned.sort_by { a, b => a.len().cmp(b.len()) }
     for p in pinned {
-        let open = changes.is_empty() || changes.any({ c => within(p, c) })
+        let open = free || changes.any({ c => within(p, c) })
         args.append_move([if open { "--bind" } else { "--ro-bind" }, "$root/$p", "$root/$p"])
     }
     for wall in h.walls.protected_paths {
         let path = std.text.join(parts(wall), "/")
         if h.walls.protected_paths.any({ w => w != wall && within(path, std.text.join(parts(w), "/")) }) { continue }
         // Where nothing can be made, a missing path needs no stand-in.
-        if made.contains(path) && !changes.is_empty() && !changes.any({ c => within(path, c) }) { continue }
+        if made.contains(path) && !free && !changes.any({ c => within(path, c) }) { continue }
         args.append_move(if made.contains(path) { nothing_at("$root/$path") } else { ["--ro-bind", "$root/$path", "$root/$path"] })
     }
     for s in secrets {

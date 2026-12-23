@@ -1,5 +1,6 @@
 /// `broker SETTINGS` serves until it is told to stop. `broker check SETTINGS` only says what is
-/// wrong with the settings.
+/// wrong with the settings. `broker child SETTINGS` also stops when its standard input closes, so it
+/// never outlives whoever started it, even if that one is killed.
 namespace harness.broker
 
 extern service Process {
@@ -8,7 +9,7 @@ extern service Process {
 }
 
 const SET_DUMPABLE: i32 = 4
-const USAGE: str = "Usage: broker SETTINGS        serve\n       broker check SETTINGS  look for mistakes and stop\n"
+const USAGE: str = "Usage: broker SETTINGS        serve\n       broker check SETTINGS  look for mistakes and stop\n       broker child SETTINGS  serve until standard input closes\n"
 
 pub fn main() -> u8 {
     provide { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.os.Libc, std.os.EpollSys, std.Unsafe } { provide { Ssl, Resolver, Process, Sigmask } {
@@ -18,18 +19,19 @@ pub fn main() -> u8 {
         std.sys.Process.ignore_sigpipe()
         let args = std.os.args()
         let checks = args.len() == 2 && args[0] == "check"
-        if !checks && (args.len() != 1 || args[0] == "check" || args[0].starts_with("-")) {
+        let child = args.len() == 2 && args[0] == "child"
+        if !checks && !child && (args.len() != 1 || args[0] == "check" || args[0] == "child" || args[0].starts_with("-")) {
             say(USAGE)
             return 2
         }
-        run(args[args.len() - 1], checks)
+        run(args[args.len() - 1], checks, child)
     } }
 }
 
 bundle Computer = { Machine, Process, Sigmask, std.sys.Clock, std.sys.Stdio }
 
 /// Answers the exit code: 0 when all went well, 1 when it didn't.
-priv fn run(path: str, checks: bool) -> u8 needs { Computer } {
+priv fn run(path: str, checks: bool, child: bool) -> u8 needs { Computer } {
     let problems: Vec<Problem> = []
     let text = read_trusted(path) catch { Unusable { why } => { say("settings: $why\n"); return 1 } }
     let settings = Settings.read(text, mut problems)
@@ -43,13 +45,14 @@ priv fn run(path: str, checks: bool) -> u8 needs { Computer } {
         settings.wipe()
         return if problems.is_empty() { 0 } else { 1 }
     }
-    if (try serve(move settings)) is .Ok(_) { return 0 }
+    if (try serve(move settings, child)) is .Ok(_) { return 0 }
     say("broker: it can't listen there: another broker is running, or the folder or port can't be used\n")
     1
 }
 
-priv fn serve(move settings: Settings) needs { Computer } fails { std.os.Errno } {
+priv fn serve(move settings: Settings, child: bool) needs { Computer } fails { std.os.Errno } {
     let watch = Watch.open() catch { e => { settings.wipe(); fail e } }
+    if child { watch.add_parent() }
     let socket = settings.socket.clone()
     let broker = Broker.new(move settings, move watch)
     let listening = try broker.start()

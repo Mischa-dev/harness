@@ -19,6 +19,7 @@ layer harness.agent.Mind.Echo: harness.agent.Mind needs { harness.agent.Door, st
 }
 
 layer harness.host.Staff.Echo(move root: str): harness.host.Staff needs { harness.host.Office, std.tasks.Tasks, std.sys.Clock, std.sys.Fs } {
+    fn chores() -> i64 { 0 }
     fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { harness.host.Unfit, std.sys.IoError } {
         provide {
             harness.agent.Door.Desk(root.clone(), name.clone()), harness.own.Outlet.Desk(root.clone(), name.clone()),

@@ -56,7 +56,7 @@ pub struct Setup {
     pub gate: harness.policy.Gate
     pub rules: harness.core.Rules
     pub max_output: u64 = 8_192
-    /// How long the owner has to answer when a call needs a yes.
+    /// How long the owner has to answer when a call needs a yes. 0 if there is nobody to ask.
     pub yes_within: i64 = 86_400_000
 }
 
@@ -166,6 +166,9 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
             Door.show(.Paused { why: why.clone() })
             a.note(.Paused { why: why.clone() })
         }
+        .Ask(_) if setup.yes_within == 0 => a.note(.Finished {
+            call: n, text: "Not run: it needs the owner's yes, and you can't ask for that. Say in your report that it is needed.", failed: true,
+        })
         .Ask(why) => {
             a.note(.Held { call: n, why: why.clone(), until: now() + setup.yes_within })
             a.save()?

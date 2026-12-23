@@ -59,7 +59,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
         .Held { call, why, until } => {
             let .Some(i) = s.calls.find_index { c => c.n == call } else { return }
             if s.calls[i].phase is .Done { .. } { return }
-            let held = Call { phase: .Held { until }, ..s.calls[i].clone() }
+            let held = Call { phase: .Held { until }, reply_to: s.answers_to(), ..s.calls[i].clone() }
             s.set_phase(call, .Done {
                 text: "This needs the owner's yes ($why), so it hasn't run. They have been asked. You'll hear what happens.",
                 failed: false,
@@ -129,7 +129,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
         }
         .Hired { worker } => {
             s.hired = std.num.max<u64>(s.hired, worker.n)
-            s.workers.push(Worker { day: s.budget.day, ..worker.clone() })
+            s.workers.push(Worker { day: s.budget.day, reply_to: s.answers_to(), ..worker.clone() })
             s.budget.spent = s.budget.spent.saturating_add(worker.limit)
             s.budget.total = s.budget.total.saturating_add(worker.limit)
         }
@@ -140,7 +140,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.budget.total = changed(s.budget.total, left)
             s.inbox.push(Arrival {
                 key: "", from: "worker:$worker", text: text.clone(), at: s.at,
-                trust: .Team, read: true, urgent: false, reply_to: "",
+                trust: .Team, read: true, urgent: w.reply_to != "", reply_to: w.reply_to.clone(),
             })
         }
         // What it had left stays spent, because nobody knows how much that was.
@@ -148,6 +148,9 @@ pub fn State.apply(mut s: State, entry: Entry) {
         .Spoke => s.budget.unasked = s.budget.unasked.saturating_add(1)
     }
 }
+
+/// The address the open turn answers, or none.
+pub fn State.answers_to(s: State) -> str { if s.turn is .Some(t) { t.reply_to.clone() } else { "" } }
 
 const WAITING: str = " (still waiting for your answer)"
 
@@ -278,7 +281,7 @@ priv fn State.collect(mut s: State) {
             let what = if c.id == "" { "A message you sent" } else { "Your earlier call to ${c.name}" }
             news.push(Arrival {
                 key: "", from: "the runtime", text: "$what (${brief(c.arguments)}): $text",
-                at: s.at, trust: .Team, read: true, urgent: c.id != "", reply_to: "",
+                at: s.at, trust: .Team, read: true, urgent: c.id != "", reply_to: c.reply_to.clone(),
             })
         }
     }
@@ -327,8 +330,8 @@ priv fn State.edit_turn(mut s: State, edit: (mut Turn) -> ()) {
     }
 }
 
-/// 5 seconds, doubling to 10 minutes, or longer if the provider says so.
+/// 2 seconds, doubling to 10 minutes, or longer if the provider says so.
 priv fn backoff(failures: u64, asked: u64) -> i64 {
-    let ms = 5_000u64 << std.num.min<u64>(failures, 7)
+    let ms = 1_000u64 << std.num.min<u64>(failures, 10)
     std.num.max<u64>(std.num.min<u64>(ms, 600_000), std.num.min<u64>(asked, 3_600_000)).to_i64()
 }

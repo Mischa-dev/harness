@@ -7,9 +7,10 @@ namespace harness.own
 /// Carries the agent's words out. It fails only when they certainly didn't arrive.
 ///
 /// The same `key` is the same message. After a crash it may come again, and then it must not go out
-/// twice.
+/// twice. `back` is the address the turn answers. It's where an answer to these words is wanted, if
+/// there is one.
 pub service Outlet {
-    fn deliver(key: str, to: str, text: str) fails { harness.policy.ToolFailed }
+    fn deliver(key: str, to: str, text: str, back: str) fails { harness.policy.ToolFailed }
 }
 
 /// A toolbox with only these.
@@ -60,11 +61,11 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
     .Some(match call.name() {
         "say" => {
             let (to, words) = (text(args, "to"), text(args, "text"))
-            if to != harness.core.OWNER { Outlet.deliver(me.key, to, words)?; return .Some(did("Sent.", [])) }
+            if to != harness.core.OWNER { Outlet.deliver(me.key, to, words, me.state.answers_to())?; return .Some(did("Sent.", [])) }
             let asked = me.by_runtime || me.state.turn is .Some(t) && t.reply_to == to
             let urgent = if args.get_view("urgent") is .Some(v) { v.as_bool() ?? false } else { false }
             if !asked && me.state.owner_free_at(me.rules, me.now, urgent) is .Some(at) { return .Some(keep(words, at, me)) }
-            Outlet.deliver(me.key, to, words)?
+            Outlet.deliver(me.key, to, words, "")?
             did("Sent.", if asked { [] } else { [.Spoke] })
         }
         "remind" => remind(args, me)?

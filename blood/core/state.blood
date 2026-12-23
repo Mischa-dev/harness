@@ -62,6 +62,8 @@ pub struct Call {
     pub name: str
     pub arguments: str
     pub phase: Phase
+    /// Who is told about a result that comes after its turn is over: whoever that turn answered.
+    pub reply_to: str = ""
 }
 
 @derive(Eq, Hash, bind.Pack)

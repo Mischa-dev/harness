@@ -46,6 +46,13 @@ pub fn Watch.add(w: Watch, fd: std.os.Fd, kind: Kind, place: u64) -> bool needs 
     w.set(std.os.EPOLL_CTL_ADD, fd, kind, place)
 }
 
+/// Takes the end of standard input for a request to stop.
+fn Watch.add_parent(w: Watch) needs { std.os.EpollSys } {
+    let input = std.os.from_raw(0)
+    let _ = w.add(input, .Signal, 0)
+    let _ = std.os.into_raw(move input)
+}
+
 /// Gives a watched `fd` another name.
 pub fn Watch.rename(w: Watch, fd: std.os.Fd, kind: Kind, place: u64) -> bool needs { std.os.EpollSys } {
     w.set(std.os.EPOLL_CTL_MOD, fd, kind, place)

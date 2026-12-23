@@ -9,14 +9,16 @@
 /// words can be sent again when nobody knows whether they arrived.
 namespace harness.workspace
 
+/// `server` is the name of the agent's own connection in the owner's file, and stands for its account.
 pub shareable service Workspace {
     /// What is new since the last look. Call it every [[LOOK_EVERY]] milliseconds, or whenever
-    /// something says there is news. It fails if the inbox can't be read, and that costs nothing.
-    fn look() -> Vec<harness.core.Event> fails { harness.mcp.Trouble }
+    /// something says there is news. `owner` is
+    /// the owner's account id there. It fails if the inbox can't be read, and that costs nothing.
+    fn look(server: str, owner: str) -> Vec<harness.core.Event> fails { harness.mcp.Trouble }
     /// Says something. Part of an `Outlet`, for every address that starts with `workspace:`.
-    fn deliver(key: str, to: str, text: str) fails { harness.policy.ToolFailed }
+    fn deliver(server: str, key: str, to: str, text: str) fails { harness.policy.ToolFailed }
     /// Ends a request without an answer: passes on one that is optional, or gives one back.
-    fn close(request: str, reason: str, give_back: bool) fails { harness.policy.ToolFailed }
+    fn close(server: str, request: str, reason: str, give_back: bool) fails { harness.policy.ToolFailed }
 }
 
 /// For the agent's prompt.
@@ -46,46 +48,56 @@ struct Told {
 }
 
 struct Desk {
+    server: str = ""
     told: Vec<Told> = []
     /// Requests the agent passed or gave back. It isn't told again while they are in the inbox, and
     /// its last words of that turn must not claim them again.
     closed: Vec<str> = []
 }
 
-/// `server` is Agent Workspace's name in the owner's file, and `owner` the owner's account there.
-pub layer Workspace.Live(move server: str, move owner: str): Workspace needs { harness.mcp.Servers, std.sys.Clock } {
-    let service: Shared<str> = share(move server)
-    let boss: Shared<str> = share(move owner)
-    let desk: Shared<Mutex<Desk>> = Shared.new_mutex<Desk>(Desk {})
+/// Takes an account's desk off the list, or a new one. Only one look at a time is made for an account.
+priv fn take_desk(mut all: Vec<Desk>, server: str) -> Desk {
+    let i = all.find_index({ d => d.server == server }) ?? all.len()
+    let desk: Option<Desk> = all.try_remove(i)
+    desk ?? Desk { server: server.clone() }
+}
 
-    fn look() -> Vec<harness.core.Event> fails { harness.mcp.Trouble } {
-        let d = desk.with_mutex { mut d => std.mem.replace(mut d, Desk {}) }
-        let found = try d.look(read(service), read(boss))
-        // The agent may have closed one meanwhile.
-        desk.with_mutex { mut kept => d.closed.append_move(move kept.closed); kept = move d }
+pub layer Workspace.Live: Workspace needs { harness.mcp.Servers, std.sys.Clock } {
+    let desks: Shared<Mutex<Vec<Desk>>> = Shared.new_mutex<Vec<Desk>>([])
+
+    fn look(server: str, owner: str) -> Vec<harness.core.Event> fails { harness.mcp.Trouble } {
+        let d = desks.with_mutex { mut all => take_desk(mut all, server) }
+        let found = try d.look(server, owner)
+        desks.with_mutex { mut all =>
+            // The agent may have closed one meanwhile.
+            let meanwhile = take_desk(mut all, server)
+            d.closed.append_cloned(meanwhile.closed)
+            all.push(move d)
+        }
         match move found { .Ok(events) => events, .Err(t) => fail t }
     }
-    fn deliver(key: str, to: str, text: str) fails { harness.policy.ToolFailed } {
-        let server = read(service)
+    fn deliver(server: str, key: str, to: str, text: str) fails { harness.policy.ToolFailed } {
         let place = to[std.num.min<u64>(PREFIX.len(), to.len())..to.len()]
         if !to.starts_with(PREFIX) { fail problem("`$to` isn't in Agent Workspace") }
         if text.trim() == "" { fail problem("there is nothing to send") }
         if text.char_count() > LONGEST { fail problem("it is longer than $LONGEST characters. Send less, or in parts") }
         if place.starts_with("chat/") { post(server, key, place[5..place.len()], text)?; return }
         if place.starts_with("dm/") { post(server, key, conversation_with(server, place[3..place.len()])?, text)?; return }
-        if desk.with_mutex({ mut d => d.closed.contains(place) }) { fail problem("nothing was sent, because you closed that request") }
+        let closed = desks.with_mutex { mut all => all.any { d => d.server == server && d.closed.contains(place) } }
+        if closed { fail problem("nothing was sent, because you closed that request") }
         answer(server, place, text)?
     }
-    fn close(request: str, reason: str, give_back: bool) fails { harness.policy.ToolFailed } {
+    fn close(server: str, request: str, reason: str, give_back: bool) fails { harness.policy.ToolFailed } {
         let id = request.replace(PREFIX, "")
         let given = id_and(id, "reason", harness.mcp.clean(reason, 1_990))?
-        let _ = done(read(service), if give_back { "reply_release" } else { "reply_pass" }, given)?
-        desk.with_mutex { mut d => d.closed.push(id.clone()) }
+        let _ = done(server, if give_back { "reply_release" } else { "reply_pass" }, given)?
+        desks.with_mutex { mut all =>
+            let d = take_desk(mut all, server)
+            d.closed.push(id.clone())
+            all.push(move d)
+        }
     }
 }
-
-priv fn share(move text: str) -> Shared<str> { Shared.new<str>(move text) }
-priv fn read(text: Shared<str>) -> str { text.with { t => t.clone() } }
 
 // Hearing.
 
@@ -334,10 +346,10 @@ pub fn effects(name: str, _arguments: std.json.Value) -> Option<Vec<harness.poli
     }
 }
 
-pub fn run(call: harness.policy.Cleared, _me: harness.policy.Caller) -> Option<harness.policy.Output>
+pub fn run(server: str, call: harness.policy.Cleared) -> Option<harness.policy.Output>
     needs { Workspace } fails { harness.policy.ToolFailed } {
     let args = call.arguments()
     let give_back = match call.name() { "workspace_pass" => false, "workspace_release" => true, _ => { return .None } }
-    Workspace.close(harness.own.text(args, "request"), harness.own.text(args, "reason"), give_back)?
+    Workspace.close(server, harness.own.text(args, "request"), harness.own.text(args, "reason"), give_back)?
     .Some(.{ text: "Done. End your turn without words, unless they are for someone else." })
 }

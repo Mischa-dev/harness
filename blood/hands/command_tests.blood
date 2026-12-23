@@ -254,7 +254,7 @@ test "a worker can change only what it was given" {
         for f in ["src/a/one", "src/a/tests/t", "src/a/.env", "src/b/two", "tests/t", "free/x"] { put(root, f, "old")? }
         put(t.path(), "outside/f", "old")?
         std.sys.Fs.symlink("${t.path()}/outside", "$root/link")?
-        let p = harness.policy.Policy { only_change: ["src/a", "link", "new", "src/b/two"], ..walls(root) }
+        let p = harness.policy.Policy { only_change: .Some(["src/a", "link", "new", "src/b/two"]), ..walls(root) }
         p.protected_paths.push("src/a/tests")
         let h = harness.hands.Hands.new(p, BWRAP)?
         let gate = harness.policy.Gate.new(p.clone())
@@ -267,6 +267,8 @@ test "a worker can change only what it was given" {
             assert std.sys.Fs.read_text("$root/$path")? == now
         }
         assert std.sys.Fs.read_text("${t.path()}/outside/f")? == "old"
+        let reader = harness.hands.Hands.new(harness.policy.Policy { only_change: .Some([]), ..p }, BWRAP)?
+        assert !worker_shell(reader, gate, "echo new > src/a/one").starts_with("[exit 0]") && worker_shell(reader, gate, "cat src/a/one; echo x > /tmp/x") == "[exit 0]\nnew\n"
         // The other tools ask the walls.
         for (path, fine) in [("src/a/deep/new.txt", true), ("new", true), ("src/b/other", false), ("free/x", false), ("link/f", false)] {
             let answer = gate.clear("write", "{\"path\":${quoted(path)},\"text\":\"x\"}", false, 0)

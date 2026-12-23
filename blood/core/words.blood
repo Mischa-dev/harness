@@ -40,7 +40,9 @@ priv fn situation(s: State, local: i64) -> str {
 /// runtime's own.
 priv fn shown(a: Arrival) -> str {
     let who = if a.trust == .Outside { "A reader's account of words from outside" } else { brief(a.from) }
-    let where = if a.reply_to == "" { "" } else { " (your reply goes to ${brief(a.reply_to)})" }
+    // What comes after a `#` is only for the runtime.
+    let to = a.reply_to[..a.reply_to.find("#") ?? a.reply_to.len()].clone()
+    let where = if to == "" { "" } else { " (your reply goes to ${brief(to)})" }
     "$who$where:\n> ${a.text.replace("\r", "").replace("\n", "\n> ")}"
 }
 
