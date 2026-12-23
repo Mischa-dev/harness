@@ -8,8 +8,12 @@ cc=${SMALL_CC:-$(command -v clang-18 || command -v clang)}
 if [ "$1" = -c ]; then
     # Blood starts every function with a loop on a 64-byte line, and copies what drops a value to
     # every place that may drop it. The linker still copies where that makes the program smaller.
+    # Without `optsize`, `minsize` leaves room before every function so that it starts at 16 bytes.
     for last; do :; done
-    case $last in *.ll) sed -i '/^define /{s/ align 64 / /;s/ alwaysinline / /;}' "$last" ;; esac
+    case $last in *.ll)
+        sed -i -e '/^define /{s/ align 64 / /;s/ alwaysinline / /;}' \
+            -e '/^attributes /s/ minsize / minsize optsize /' "$last" ;;
+    esac
     exec "$cc" "$@"
 fi
 
