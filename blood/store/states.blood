@@ -156,14 +156,16 @@ pub linear struct Tidying {
 
 /// How far the history may get ahead of the table. It is what has to be read when the store opens.
 const BEHIND: u64 = 33_554_432
+/// The same once everyone rests, when it disturbs nobody.
+const BEHIND_AT_REST: u64 = 1_048_576
 /// The same in agents. Each takes some 50 bytes of memory until the table has it.
 const MANY: u64 = 32_768
 
 /// Whether it is time to bring the table up to date.
-pub fn Store.is_untidy(s: Store) -> bool {
+pub fn Store.is_untidy(s: Store, resting: bool) -> bool {
     if s.older.with({ m => m.len() }) > 0 || s.logs.is_empty() || s.broken || s.leaving > 0 { return false }
     let now = place_in(s.logs[s.logs.len() - 1].number, s.end)
-    s.fresh.len() >= std.num.clamp<u64>(s.shape.agents / 4, 1_024, MANY) || now > s.shape.from && now - s.shape.from >= BEHIND
+    s.fresh.len() >= std.num.clamp<u64>(s.shape.agents / 4, 1_024, MANY) || now > s.shape.from && now - s.shape.from >= (if resting { BEHIND_AT_REST } else { BEHIND })
 }
 
 /// Starts to bring the table up to date with everything written so far. Everything that was added

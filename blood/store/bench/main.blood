@@ -45,7 +45,7 @@ fn first_life(folder: str, n: u64) needs { std.sys.Clock, std.sys.Fs, std.sys.St
     t = std.sys.Clock.now()
     for i in 0..n {
         let _ = s.born("agent-$i", 1_000_000 + (i * 2_654_435_761) % 86_400_000)?
-        if i % 1_000 == 999 { s.save()?; if s.is_untidy() { s.tidy()? } }
+        if i % 1_000 == 999 { s.save()?; if s.is_untidy(false) { s.tidy()? } }
     }
     s.save()?
     mark("born, a thousand to a flush", t, n)?
@@ -68,7 +68,7 @@ fn first_life(folder: str, n: u64) needs { std.sys.Clock, std.sys.Fs, std.sys.St
             let last = harness.store.Last { at: p.head, head: s.head_of(p.head)? }
             let _ = s.note(last, 1, next + 86_400_000, 0, b"woke, looked around, and went back to sleep")?
         }
-        if woken % 1_000 == 0 { s.save()?; if s.is_untidy() { s.tidy()? } }
+        if woken % 1_000 == 0 { s.save()?; if s.is_untidy(false) { s.tidy()? } }
     }
     s.save()?
     mark("woken in order, noted and asleep again", t, some)?

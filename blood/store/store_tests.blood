@@ -232,17 +232,34 @@ test "nothing is erased before it is on disk that they are gone" {
     }
 }
 
+test "the table is brought up to date sooner when everyone rests" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        using(F) { mut s =>
+            let _ = s.born("a", 0)?
+            add(mut s, "a", "one".repeat(300_000), 0)?
+            s.save()?
+            assert !s.is_untidy(true)
+            add(mut s, "a", "two".repeat(100_000), 0)?
+            s.save()?
+            assert s.is_untidy(true) && !s.is_untidy(false)
+            s.tidy()?
+            assert !s.is_untidy(true)
+        }?
+        using(F) { mut s => assert !s.is_untidy(true) && life(s, "a")?.len() == 3 }?
+    }
+}
+
 test "the table waits until those who are gone are erased" {
     provide { std.sys.MemFs, std.sys.Random.Live } {
         using(F) { mut s =>
             for n in ["a", "b"] { let _ = s.born(n, 0)? }
             add(mut s, "a", "the secret", 0)?
             for i in 0..2_000u64 { let _ = s.born("x$i", 0)? }
-            assert s.is_untidy()
+            assert s.is_untidy(false)
             // As another thread would find it, while the one who removes "a" waits for the disk.
             let gone = s.say_gone(s.key_of("a"))?
             s.save()?
-            assert gone is .Some(_) && !s.is_untidy()
+            assert gone is .Some(_) && !s.is_untidy(false)
         }?
         using(F) { mut s => assert life(s, "a")? == ["nobody"] }?
         let bytes: Vec<u8> = std.sys.Fs.read("$F/1.log")?

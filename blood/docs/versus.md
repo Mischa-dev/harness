@@ -39,8 +39,10 @@ The machine is a virtual one with 4 cores at 2.1 GHz, 16 GB of memory, Linux 6.1
 
 | | Programs | Stripped | As .xz | Helper for Code Mode | Installed | Installed, .xz | Lines of code | Of tests | Packages, direct / all | Clean build, s |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Blood | 2.2 MB | 2.2 MB | 939.0 KB | - | 2.2 MB | 903.0 KB | 13,309 | 4,186 | 0 | 60.4 |
-| Blood tiny | 901.2 KB | 901.2 KB | 385.5 KB | - | 901.2 KB | 385.5 KB | 3,284 | 1,893 | 0 | 26.4 |
+| Blood | 2.1 MB | 2.1 MB | 964.7 KB | - | 2.1 MB | 933.9 KB | 17,206 | 5,945 | 0 | - |
+| Blood tiny | 742.7 KB | 742.7 KB | 337.2 KB | - | 742.7 KB | 337.2 KB | 6,309 | 3,482 | 0 | - |
+| Blood, first version | 2.2 MB | 2.2 MB | 939.0 KB | - | 2.2 MB | 903.0 KB | 13,309 | 4,186 | 0 | 60.4 |
+| Blood tiny, first version | 901.2 KB | 901.2 KB | 385.5 KB | - | 901.2 KB | 385.5 KB | 3,284 | 1,893 | 0 | 26.4 |
 | Rust runtime | 12.2 MB | 9.4 MB | 3.4 MB | - | 12.2 MB | 3.4 MB | 10,613 | 9,065 | 14 / 137 crates | 123.3 |
 | Rust runtime + memory | 12.5 MB | 9.6 MB | 3.4 MB | - | 12.5 MB | 3.4 MB | 11,720 | 9,611 | 14 / 137 crates | 105.3 |
 | tern | 15.4 MB | 15.4 MB | 4.6 MB | 19.3 MB | 15.4 MB | 4.6 MB | 6,679 | 1,508 | 9 / 197 crates | 170.9 |
@@ -55,8 +57,10 @@ The machine is a virtual one with 4 cores at 2.1 GHz, 16 GB of memory, Linux 6.1
 
 | | Version or help | Status | New home to first answer | After kill -9, with a history |
 |---|---|---|---|---|
-| Blood | 1.43 / 1.69 / 1.78 | 1.5 / 1.83 / 2.11 | 7.8 / 10.35 / 10.35 | 10.41 / 12.2 / 12.2 |
-| Blood tiny | - | - | 3.61 / 5.27 / 5.27 | 5.73 / 5.91 / 5.91 |
+| Blood | 1.35 / 1.7 / 1.84 | 1.38 / 1.68 / 1.88 | 7.44 / 9.18 / 9.18 | 22.61 / 23.67 / 23.67 |
+| Blood tiny | - | - | 3.72 / 5.39 / 5.39 | 16.67 / 17.57 / 17.57 |
+| Blood, first version | 1.43 / 1.69 / 1.78 | 1.5 / 1.83 / 2.11 | 7.8 / 10.35 / 10.35 | 10.41 / 12.2 / 12.2 |
+| Blood tiny, first version | - | - | 3.61 / 5.27 / 5.27 | 5.73 / 5.91 / 5.91 |
 | Rust runtime | - | 3.03 / 3.68 / 9.67 | 24.51 / 31.16 / 31.16 | 20.72 / 22.72 / 22.72 |
 | Rust runtime + memory | - | 3.71 / 4.3 / 14.07 | 31.89 / 36.85 / 36.85 | 24.47 / 25.65 / 25.65 |
 | tern | 2.62 / 3.1 / 3.51 | 7.44 / 8.65 / 12.89 | 16.06 / 19.36 / 19.36 | 11.53 / 12.6 / 12.6 |
@@ -71,8 +75,10 @@ The machine is a virtual one with 4 cores at 2.1 GHz, 16 GB of memory, Linux 6.1
 
 | | Answer | First 100 | Last 100 | A tool call | Turns a second | The same, with the model server | Processor time |
 |---|---|---|---|---|---|---|---|
-| Blood | 1.56 / 2.39 / 3.23 | 1.27 | 1.4 | 0.77 / 1.07 / 1.55 | 611.2 | 304.4 | 1.15 |
-| Blood tiny | 1.36 / 1.99 / 3.1 | 1.16 | 0.96 | 0.83 / 1.16 / 1.49 | 704.7 | 315.3 | 0.56 |
+| Blood | 2.25 / 3.1 / 3.67 | 1.11 | 2.47 | 0.89 / 1.24 / 2.02 | 447.8 | 386 | 2.1 |
+| Blood tiny | 1.65 / 2.3 / 3.33 | 0.85 | 1.88 | 0.71 / 0.98 / 1.29 | 606.4 | 509.2 | 1.02 |
+| Blood, first version | 1.56 / 2.39 / 3.23 | 1.27 | 1.4 | 0.77 / 1.07 / 1.55 | 611.2 | 304.4 | 1.15 |
+| Blood tiny, first version | 1.36 / 1.99 / 3.1 | 1.16 | 0.96 | 0.83 / 1.16 / 1.49 | 704.7 | 315.3 | 0.56 |
 | Rust runtime | 7.73 / 12.71 / 14.65 | 4.81 | 10.45 | 8.64 / 10.18 / 12.35 | 126 | 98.1 | 6.35 |
 | Rust runtime + memory | 9.36 / 14.94 / 18.7 | 6.04 | 12.41 | 10.92 / 13.05 / 17.17 | 103.2 | 82.3 | 7.7 |
 | tern | 2.3 / 3.12 / 4.31 | 2.42 | 2.3 | 0.84 / 1.23 / 1.54 | 426.2 | 395.6 | 1.61 |
@@ -87,8 +93,10 @@ The machine is a virtual one with 4 cores at 2.1 GHz, 16 GB of memory, Linux 6.1
 
 | | Written a turn | Kept a turn | First request | About tokens | Tools | Mean request in the long run | Requests a turn |
 |---|---|---|---|---|---|---|---|
-| Blood | 17.1 KB | 0.6 KB | 6.2 KB | 1,562 | 15 | 142.9 KB | 1 |
-| Blood tiny | 17.0 KB | 0.6 KB | 3.9 KB | 975 | 8 | 142.4 KB | 1 |
+| Blood | 218.9 KB | 4.6 KB | 6.6 KB | 1,653 | 15 | 29.0 KB | 1 |
+| Blood tiny | 253.2 KB | 4.5 KB | 4.3 KB | 1,066 | 8 | 27.8 KB | 1 |
+| Blood, first version | 17.1 KB | 0.6 KB | 6.2 KB | 1,562 | 15 | 142.9 KB | 1 |
+| Blood tiny, first version | 17.0 KB | 0.6 KB | 3.9 KB | 975 | 8 | 142.4 KB | 1 |
 | Rust runtime | 101.9 KB | 5.0 KB | 9.8 KB | 2,445 | 8 | 153.9 KB | 1 |
 | Rust runtime + memory | 209.3 KB | 5.9 KB | 13.9 KB | 3,486 | 12 | 154.6 KB | 1 |
 | tern | 49.2 KB | 9.3 KB | 1.7 KB | 418 | 5 | 2.8 KB | 1 |
@@ -103,8 +111,10 @@ The machine is a virtual one with 4 cores at 2.1 GHz, 16 GB of memory, Linux 6.1
 
 | | Processes | After the first answer | After 100 turns | After all turns | What stays up, if it is another program |
 |---|---|---|---|---|---|
-| Blood | 2 | 3.5 MB (933.9 KB) | 4.1 MB (1.5 MB) | 6.2 MB (3.6 MB) | - |
-| Blood tiny | 1 | 1.3 MB (237.6 KB) | 1.5 MB (389.1 KB) | 3.0 MB (1.9 MB) | - |
+| Blood | 2 | 3.4 MB (1.0 MB) | 4.2 MB (1.7 MB) | 5.9 MB (3.5 MB) | - |
+| Blood tiny | 1 | 1.2 MB (278.5 KB) | 1.3 MB (438.3 KB) | 2.3 MB (1.4 MB) | - |
+| Blood, first version | 2 | 3.5 MB (933.9 KB) | 4.1 MB (1.5 MB) | 6.2 MB (3.6 MB) | - |
+| Blood tiny, first version | 1 | 1.3 MB (237.6 KB) | 1.5 MB (389.1 KB) | 3.0 MB (1.9 MB) | - |
 | Rust runtime | 2 | 9.3 MB (1.7 MB) | 11.6 MB (3.9 MB) | 17.4 MB (9.8 MB) | - |
 | Rust runtime + memory | 2 | 10.1 MB (2.2 MB) | 12.6 MB (4.7 MB) | 20.1 MB (12.2 MB) | - |
 | tern | 1 | 10.0 MB (1.2 MB) | 11.0 MB (2.1 MB) | 12.6 MB (3.7 MB) | 8.6 MB (1.2 MB) |
@@ -121,6 +131,8 @@ The machine is a virtual one with 4 cores at 2.1 GHz, 16 GB of memory, Linux 6.1
 |---|---|---|
 | Blood | 0 ms, 0 | - |
 | Blood tiny | 0 ms, 0 | - |
+| Blood, first version | 0 ms, 0 | - |
+| Blood tiny, first version | 0 ms, 0 | - |
 | Rust runtime | 0 ms, 0 | - |
 | Rust runtime + memory | 0 ms, 0 | - |
 | tern | 0 ms, 0 | 43.75 ms, 8.13 |
@@ -135,8 +147,10 @@ The machine is a virtual one with 4 cores at 2.1 GHz, 16 GB of memory, Linux 6.1
 
 | | Agents run | 1 | 10 | 100 | 1,000 | One more, KB | 1,000 that have all answered | 1,000: start to first answer, ms |
 |---|---|---|---|---|---|---|---|---|
-| Blood | in one process | 3.4 MB | - | 3.8 MB | 4.1 MB | 0.7 | 4.7 MB | 9.1 |
-| Blood tiny | a process each | 1.2 MB | 3.8 MB | about 29.0 MB | about 281.9 MB | 274.3 | - | - |
+| Blood | in one process | 3.5 MB | - | 3.5 MB | 3.6 MB | 0.1 | 3.9 MB | 115.8 |
+| Blood tiny | a process each | 1.2 MB | 4.1 MB | about 33.8 MB | about 329.9 MB | 321.3 | - | - |
+| Blood, first version | in one process | 3.4 MB | - | 3.8 MB | 4.1 MB | 0.7 | 4.7 MB | 9.1 |
+| Blood tiny, first version | a process each | 1.2 MB | 3.8 MB | about 29.0 MB | about 281.9 MB | 274.3 | - | - |
 | Rust runtime | a process each | 6.0 MB | 16.0 MB | about 115.3 MB | about 1,108.2 MB | 1,077 | - | - |
 | Rust runtime + memory | a process each | 6.9 MB | 21.3 MB | about 166.2 MB | about 1,614.2 MB | 1,571 | - | - |
 | tern | a process each | 11.1 MB | 24.2 MB | about 155.6 MB | about 1,469.6 MB | 1,426 | - | - |
@@ -151,8 +165,10 @@ The machine is a virtual one with 4 cores at 2.1 GHz, 16 GB of memory, Linux 6.1
 
 | | Search (p50 / p95 / p99) | Memory | On disk | Restart to first answer |
 |---|---|---|---|---|
-| Blood | 15.78 / 17.69 / 17.69 | 8.9 MB | 2.9 MB | 12.96 |
-| Blood tiny | 13.8 / 15.95 / 15.95 | 4.2 MB | 2.9 MB | 6.56 |
+| Blood | 2.22 / 3.37 / 3.37 | 12.7 MB | 23.6 MB | 106.54 |
+| Blood tiny | 2.07 / 3.86 / 3.86 | 5.6 MB | 23.3 MB | 84.31 |
+| Blood, first version | 15.78 / 17.69 / 17.69 | 8.9 MB | 2.9 MB | 12.96 |
+| Blood tiny, first version | 13.8 / 15.95 / 15.95 | 4.2 MB | 2.9 MB | 6.56 |
 | Rust runtime | it has no tool for it | - | - | - |
 | Rust runtime + memory | 6.87 / 9.07 / 9.07 | 21.7 MB | 14.0 MB | 42.08 |
 | tern | it has no tool for it | - | - | - |

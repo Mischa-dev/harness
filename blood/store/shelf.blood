@@ -62,7 +62,7 @@ pub service Shelf {
     fn add_marks(last: Last, at: u64, bytes: [u8]) fails { std.sys.IoError }
     fn remove(name: str) fails { std.sys.IoError }
     /// Brings everything in order if it is time to. It may take a moment, and nobody waits for it.
-    fn tidy() fails { std.sys.IoError }
+    fn tidy(resting: bool) fails { std.sys.IoError }
     /// The names of up to `room` of those whose time has come, and when to ask again. 0 is never.
     fn due(now: u64, room: u64) -> (Vec<str>, u64) fails { std.sys.IoError }
     fn agents() -> u64
@@ -143,8 +143,8 @@ pub layer Shelf.Open(store: Shared<Mutex<Store>>): Shelf needs { std.sys.Fs } {
         settle(store, gone.at)?
         store.with_mutex({ mut s => s.erase_gone(gone, true)? })
     }
-    fn tidy() fails { std.sys.IoError } {
-        let work: Option<Tidying> = store.with_mutex({ mut s => s.start_if_untidy()? })
+    fn tidy(resting: bool) fails { std.sys.IoError } {
+        let work: Option<Tidying> = store.with_mutex({ mut s => s.start_if_untidy(resting)? })
         if move work is .Some(t) {
             let done: Result<(), std.sys.IoError> = try t.write()
             store.with_mutex({ mut s => s.end_tidying(move t, done is .Ok(_))? })
@@ -259,8 +259,8 @@ fn Store.head_place(s: Store, key: u64) -> u64 needs { std.sys.Fs } fails { std.
 fn Store.newest(s: Store) -> u64 { place_in(s.logs[s.logs.len() - 1].number, s.end + s.frame.len() - 1) }
 
 /// The table is only told about what is on disk, so everything goes there first.
-fn Store.start_if_untidy(mut s: Store) -> Option<Tidying> needs { std.sys.Fs } fails { std.sys.IoError } {
-    if !s.is_untidy() || s.pen is .None { return .None }
+fn Store.start_if_untidy(mut s: Store, resting: bool) -> Option<Tidying> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !s.is_untidy(resting) || s.pen is .None { return .None }
     s.save()?
     .Some(s.begin_tidying())
 }

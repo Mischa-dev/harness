@@ -10,7 +10,7 @@ fn live_a_while(store: Shared<Mutex<Store>>, name: str, rounds: u64) -> u64 need
             last = Shelf.note(last, last.head.nth, 0, 0, "$name $i.b")?
             if i % 5 == 0 { Shelf.keep_state(last, "$name after $i")? }
             if i % 7 == 0 { let _ = Shelf.leave(name, i + 1, "letter $i")? }
-            Shelf.tidy()?
+            Shelf.tidy(false)?
         }
         rounds
     }
@@ -54,7 +54,7 @@ priv fn write_six() -> u64 needs { Shelf } {
         if went is .Ok(_) { assert !failed; sure = i } else { failed = true }
         if last is .Some(l) { let _: Option<()> = try Shelf.keep_state(l, "state $i") }
     }
-    let _: Option<()> = try Shelf.tidy()
+    let _: Option<()> = try Shelf.tidy(false)
     sure
 }
 

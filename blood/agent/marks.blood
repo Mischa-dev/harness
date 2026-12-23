@@ -99,7 +99,8 @@ fn Search.scan(mut s: Search, last: harness.store.Last, w: Where) -> u32
         words[i] = (k + 1).to_u8()
     }
     let end: Option<Piece> = .None
-    let (from, room, known): (u64, u64, u32) = (0, HEAD, 0)
+    // Most lives fit into the first look. After a sorted piece, only the head of the next one is read.
+    let (from, room, known): (u64, u64, u32) = (0, WINDOW, 0)
     loop {
         let b = std.bytes.Bytes.with_capacity(room)
         let got = harness.store.Shelf.marks(last, [(from, room)], mut b)?
@@ -125,7 +126,7 @@ fn Search.scan(mut s: Search, last: harness.store.Last, w: Where) -> u32
             let long = std.bytes.load_u32_le(b, 4).to_u64() / 4 * 4 + HEAD + END
             if long <= room { break }
             room = std.num.max<u64>(long, WINDOW)
-        }
+        } else if end is .Some(p) { if p.sorted { room = HEAD } }
         from += at
     }
     let .Some(end) = end else { return 0 }

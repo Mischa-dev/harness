@@ -270,6 +270,11 @@ by a few bytes. Every block of 1 KB has its own checksum, so a search checks wha
 places, a word outside its usual place was given up, two words with one number counted twice, and of two equal
 passages the older could win. Each has a test now.
 
+**A look too many:** the search read the head of the first piece by itself, to see whether it is sorted. Most
+lives have one short piece, so it now reads that whole. A turn's own work fell from 340 to 295 µs, and the
+slowest hundredth from 1.0 to 0.65 ms. It was nearly dropped: the first comparison timed the same program twice,
+because `make small` writes to another folder than the one that was measured.
+
 **Dropped:** sorting sooner. With pieces of 64 KB a turn in a life of 1,100 turns took 460 µs instead of 350,
 because sorting happened during turns and there were more pieces to look into.
 
@@ -302,6 +307,11 @@ Fifteen findings, and nearly all were right. What changed:
 - **With five rounds there is no 95% range.** Tables now give the lowest and the highest, and a goal within that
   range is called neither reached nor missed.
 - The comparison with the earlier systems showed the first Blood version as if it were this one.
+
+**Found on the way:** the comparison with the earlier systems showed a start after a kill at 23 ms, and 10 in the
+first version. The table is only written once the history is 32 MB ahead of it, and the next start has to read all
+of that. Now it is also written once everyone has rested for a second and it is 1 MB behind. With 1,050 turns
+that makes 11 ms of 28. A kill in the middle of work still costs the whole.
 
 **What held:** the million agents and their work after kills, no processor time at rest, open-loop timing under steady
 load, that `found` can't be had by chance, and that the sets don't overlap.

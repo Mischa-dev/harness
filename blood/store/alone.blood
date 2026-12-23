@@ -47,7 +47,7 @@ pub layer Shelf.Alone(store: Shared<Mutex<Store>>): Shelf needs { std.sys.Fs } {
         write_marks(mine(store.try_with_mutex({ mut s => s.folder.clone() }))?, last.head.key, at, bytes)?
     }
     fn remove(name: str) fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.remove(s.key_of(name))? }))? }
-    fn tidy() fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => if s.is_untidy() { s.save()?; s.tidy()? }; while s.squeeze(64)? {} }))? }
+    fn tidy(resting: bool) fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => if s.is_untidy(resting) { s.save()?; s.tidy()? }; while s.squeeze(64)? {} }))? }
     fn due(now: u64, room: u64) -> (Vec<str>, u64) fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.mended()?; s.due_names(now, room)? }))? }
     fn agents() -> u64 { store.try_with_mutex({ mut s => s.agents() }) ?? 0 }
     fn names(most: u64) -> Vec<str> fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.names(most)? }))? }

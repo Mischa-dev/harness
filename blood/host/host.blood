@@ -62,7 +62,7 @@ fn wake(desk: u64) needs { Office, Staff, harness.store.Shelf, std.sys.Clock } {
         if !wanted { harness.store.Shelf.expect(name, std.u64.MAX, 0)?; Office.give_up(desk) }
         if !worker { Office.keep_warm(a) }
         // If that fails, so does whatever is written next, and then somebody hears of it.
-        let _ = try harness.store.Shelf.tidy()
+        let _ = try harness.store.Shelf.tidy(false)
         ""
     } catch {
         Unfit { why } => why.clone()
@@ -188,6 +188,8 @@ fn attend(at_once: u64, mut poller: std.sys.Poller, listener: std.os.Fd, socket:
         if !guests.attend(mut poller, listener, wait, mut calls)? { return }
         if settling && guests.events.is_empty() && wait == .Some(SETTLED) {
             Office.cool_down()
+            // Or the next start would have all of that to read.
+            let _ = try harness.store.Shelf.tidy(true)
             let _ = std.mem.trim_heap()
             used = false
         }
