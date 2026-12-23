@@ -30,7 +30,7 @@ MUTANTS = [
     ("outside words skip the reader", "apply.blood", "read: trust != .Outside", "read: true"),
     ("unread outside words are shown", "apply.blood",
      "if !a.read || a.reply_to", "if a.reply_to"),
-    ("a repeated message counts twice", "apply.blood", "if s.heard.any({ k => k.hash == hash && k.text == key }) { return }", ""),
+    ("a repeated message counts twice", "apply.blood", "if s.has_heard(key) { return }", ""),
     ("a pause is ignored", "next.blood", "if s.paused is .Some(why) {", "if s.paused is .Some(why) && false {"),
     ("any pause ends by itself", "next.blood", "if why != TOO_MANY_MESSAGES { return .Rest { until: .None } }", ""),
     ("a spent budget never comes back", "next.blood", "if day_of(now, rules) != s.budget.day { return .Record(.Resumed) }", ""),

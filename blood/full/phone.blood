@@ -181,9 +181,19 @@ priv fn Phone.hear(p: Phone, mut c: harness.net.Client, u: std.json.Value, key: 
         let good = from == p.chat && p.approve && words.len() == 3 && words[2] == p.mark()
         let call: Option<u64> = if good { try words[1].parse_u64() } else { .None }
         let yes = good && words[0] == "yes"
-        if call is .Some(n) { p.hand_over("{\"to\":\"${p.to}\",\"answer\":$n,\"yes\":$yes}", "") }
-        let _ = try ask(mut c, "answerCallbackQuery", "{\"callback_query_id\":${std.json.encode(harness.own.text(q, "id"))},\"text\":\"${if call is .None { "This isn't open any more." } else if yes { "Yes" } else { "No" }}\"}")
-        if from == p.chat && q.get_view("message") is .Some(m) {
+        // Nothing says that an answer arrived, so this looks at what is on disk.
+        let open = if call is .Some(n) { p.waits_for(n) } else { false }
+        if call is .Some(n) {
+            // It only has to be sent again if the harness died with it. A busy agent takes a moment.
+            loop (tries: u64 = 0) {
+                if !p.waits_for(n) { break }
+                if tries % 100 == 0 { p.hand_over("{\"to\":\"${p.to}\",\"answer\":$n,\"yes\":$yes}", "") }
+                std.sys.Clock.sleep(std.time.millis(100))
+                continue(tries + 1)
+            }
+        }
+        let _ = try ask(mut c, "answerCallbackQuery", "{\"callback_query_id\":${std.json.encode(harness.own.text(q, "id"))},\"text\":\"${if !open { "This isn't open any more." } else if yes { "Yes" } else { "No" }}\"}")
+        if open && q.get_view("message") is .Some(m) {
             let shown = harness.own.text(m, "text")
             let _ = try ask(mut c, "editMessageText", "{\"chat_id\":${p.chat},\"message_id\":${harness.own.number(m, "message_id") ?? 0},\"text\":${std.json.encode("$shown\n\nYour answer: ${if yes { "yes" } else { "no" }}")}}")
         }
@@ -207,6 +217,12 @@ priv fn Phone.hear(p: Phone, mut c: harness.net.Client, u: std.json.Value, key: 
     p.hand_over(if passed_on { "{$to,\"news\":$what,\"from\":\"a message your owner passed on\",\"urgent\":true,\"reply\":true}" } else { "{$to,\"say\":$what}" }, key)
 }
 
+/// Whether the agent still waits for an answer about this call.
+priv fn Phone.waits_for(p: Phone, call: u64) -> bool needs { std.sys.Fs } {
+    let s = harness.agent.peek(harness.host.home_of(p.root, p.to)) catch { _ => return false }
+    s.aside.any { c => c.n == call && c.phase is .Held { .. } }
+}
+
 /// Ties a button to the agent it was made for. Another agent has calls with the same numbers.
 priv fn Phone.mark(p: Phone) -> str { "${std.hash.xxh64(p.to, 7)}" }
 
@@ -227,7 +243,8 @@ priv fn Phone.hand_over(p: Phone, text: str, key: str) needs { Air } {
                 match line.next(.Some(30_000))? {
                     .Some(.Told(v)) => {
                         if harness.own.text(v, "kept") == key { break true }
-                        if harness.own.text(v, "trouble") != "" { break false }
+                        let trouble = harness.own.text(v, "trouble")
+                        if trouble != "" { std.sys.Stdio.eprintln("phone: the harness doesn't take a message: ${plain(trouble)}"); break false }
                     }
                     _ => break false
                 }
