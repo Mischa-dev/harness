@@ -2,15 +2,18 @@
 """Writes the made-up histories and their questions.
 
     make_cases.py --split dev|held [--seed N] [--out FOLDER] [--only ID]
+    make_cases.py --lock          freeze the held-out set as it is made now. Changing it later makes
+                                  every score from before worthless
 
 The same seed gives the same bytes. One file for each case, and `examples.json` with answers written
 by hand that the checks are tested with. That file is not for whoever answers the questions.
 """
-import argparse, hashlib, importlib, json, os
+import argparse, hashlib, importlib, json, os, tempfile
 
 import casekit
 
 SEED = 1
+LOCK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "held.lock")
 
 
 def make(split, seed=SEED, only=None):
@@ -36,13 +39,33 @@ def write(split, folder, seed=SEED, only=None):
     return sums
 
 
+def together(sums):
+    """One sha256 for the whole set."""
+    return hashlib.sha256("".join(f"{s}  {n}\n" for n, s in sorted(sums.items())).encode()).hexdigest()
+
+
+def lock():
+    with tempfile.TemporaryDirectory() as folder:
+        sums = write("held", folder)
+    cases = [c for c, _ in make("held")]
+    with open(LOCK, "w", encoding="utf-8") as f:
+        json.dump({"split": "held", "seed": SEED, "cases": len(cases), "questions": sum(len(c["probes"]) for c in cases), "sha256": together(sums), "files": sums}, f, indent=1)
+        f.write("\n")
+    return together(sums)
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("--split", choices=["dev", "held"], required=True)
+    a.add_argument("--split", choices=["dev", "held"])
+    a.add_argument("--lock", action="store_true")
     a.add_argument("--seed", type=int, default=SEED)
     a.add_argument("--out", help="default: cases/SPLIT beside this program, which git ignores")
     a.add_argument("--only", metavar="ID")
     o = a.parse_args()
+    if o.lock:
+        return print(lock())
+    if not o.split:
+        a.error("--split is needed")
     out = o.out or os.path.join(os.path.dirname(os.path.abspath(__file__)), "cases", o.split)
     for name, sum in write(o.split, out, o.seed, o.only).items():
         print(sum, os.path.join(out, name))

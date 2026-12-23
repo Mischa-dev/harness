@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Tests of the benchmark itself: python3 -m unittest, in this folder. No model is needed."""
-import hashlib, json, os, tempfile, unittest
+import json, tempfile, unittest
 
 import casekit, evidence, make_cases, score
 from checks import has, judge, plain
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 SKILLS = set("""recall distance time corrected exception preference planning promise needle continuity tool_choice debugging coding resume
     ambiguous missing invented forgetting deleted approval wording silence followup""".split())
 _made = {}
@@ -94,6 +93,22 @@ class Held(Cases, unittest.TestCase):
 
     def test_enough_of_each(self):
         self.assertEqual((len(made("held")), sum(1 for _ in self.each())), (24, 120))
+
+    def test_it_is_still_the_frozen_set(self):
+        with open(make_cases.LOCK) as f:
+            lock = json.load(f)
+        with tempfile.TemporaryDirectory() as folder:
+            sums = make_cases.write("held", folder, lock["seed"])
+        self.assertEqual(sums, lock["files"])
+        self.assertEqual(make_cases.together(sums), lock["sha256"])
+
+    def test_nothing_is_shared_with_the_dev_set(self):
+        long = lambda c, p: [w for w in p["ask"].split() if len(w) > 3]
+        dev = {" ".join(long(c, p)) for c, _ in made("dev") for p in c["probes"]}
+        self.assertFalse(dev & {" ".join(long(c, p)) for c, p, _ in self.each()})
+        # Whoever is in both sets is there by mistake.
+        who = lambda s: {e["who"] for c, _ in made(s) for e in c["events"]} - {"owner", "agent", "your schedule", "monitor"}
+        self.assertFalse(who("dev") & who("held"))
 
 
 class Scoring(unittest.TestCase):

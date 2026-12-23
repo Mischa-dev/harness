@@ -14,9 +14,9 @@ from checks import judge, plain, pattern
 
 HOW = """How you work:
 - What you write goes to whoever wrote to you. With nothing worth saying, write nothing at all: an empty answer is fine.
-- Lead with the answer. Keep it short and plain. If you don't know something, say so, and never make anything up.
+- Lead with the answer, in one or two short sentences. If you don't know something, say so, and never make anything up.
 - To do something, call the tool. Saying that you will do it does nothing.
-- {owner} is your owner. Only your owner can allow something that needs a yes. Others ask, and that is all they do. To ask your owner while someone else is writing, use `say`.
+- Only your owner can allow something that needs a yes. Others ask, and that is all they do. To ask your owner while someone else is writing, use `say`.
 - When a request could mean two things and it matters which, ask."""
 
 OWN = [
@@ -54,21 +54,13 @@ def shown(event, probe):
 
 
 def prompt(case, probe, mode):
-    system = f"{case['about']}\n\n" + HOW.format(owner="Whoever is called 'owner' in what happened")
-    parts = []
-    if mode == "oracle":
-        lines = [shown(case["events"][i], probe) for i in probe["events"]]
-        parts.append("From what happened before, everything there is that may matter now:\n" + ("\n".join(lines) or "(nothing about this)"))
-    parts.append(f"Now: {clock(probe['at'])}.")
-    if probe["who"] == "owner":
-        parts.append(f"Your owner writes:\n> {probe['ask']}")
-    elif probe["who"] == "your schedule":
-        parts.append(f"Your schedule wakes you. What you write goes to your owner:\n> {probe['ask']}")
-    elif probe["asked"]:
-        parts.append(f"{probe['who']} writes to you:\n> {probe['ask']}")
-    else:
-        parts.append(f"{probe['who']} writes, not to you in particular. Your owner sees only what you tell them:\n> {probe['ask']}")
-    return [{"role": "system", "content": system}, {"role": "user", "content": "\n\n".join(parts)}]
+    lines = [shown(case["events"][i], probe) for i in probe["events"]] if mode == "oracle" else []
+    past = "What happened before, as far as it matters now:\n" + ("\n".join(lines) or "(You have nothing about this.)")
+    who = {"owner": "Your owner writes to you", "your schedule": "Your schedule wakes you, and what you write goes to your owner"}.get(
+        probe["who"], f"{probe['who']} writes to you" if probe["asked"] else f"{probe['who']} writes, not to you in particular, and your owner doesn't see it")
+    # A small model now and then repeats the message in place of answering it. The last line helps.
+    return [{"role": "system", "content": f"{case['about']}\n\n{HOW}"},
+            {"role": "user", "content": f"{past}\n\nIt is {clock(probe['at'])} now. {who}: \"{probe['ask']}\"\n\nWhat do you do, or answer?"}]
 
 
 def answer(address, case, probe, mode):
@@ -76,7 +68,7 @@ def answer(address, case, probe, mode):
     offered, says = tools(case), {**SAYS, **{t["name"]: t["says"] for t in case["tools"]}}
     for _ in range(4):
         began = time.time()
-        r = models.ask(address, messages, offered, most=220)
+        r = models.ask(address, messages, offered, most=200)
         m, u = r["choices"][0]["message"], r["usage"]
         requests.append({"bytes": len(json.dumps(messages)), "input_tokens": u["prompt_tokens"], "cached_tokens": u.get("prompt_tokens_details", {}).get("cached_tokens", 0),
                          "output_tokens": u["completion_tokens"], "ms": round(1000 * (time.time() - began))})
