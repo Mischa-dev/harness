@@ -9,14 +9,6 @@ pub fn home_of(root: str, name: str) -> str {
     "$root/agents/${name[..at]}/workers/${name[at + 1..]}"
 }
 
-/// A name that is a folder's name and nothing else.
-pub fn is_name(name: str) -> bool {
-    for c in name.chars() {
-        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') { return false }
-    }
-    name != "" && name.len() <= 64
-}
-
 priv fn letter(root: str, name: str, key: str) -> str {
     "${home_of(root, name)}/mail/${std.hash.xxh64(key, 0)}-${std.hash.xxh64(key, 1)}.mail"
 }

@@ -37,12 +37,6 @@ layer harness.own.Outlet.Terminal(screen: Shared<Mutex<Screen>>): harness.own.Ou
     }
 }
 
-/// Nothing else runs here, so nothing can interrupt.
-layer harness.mind.Interrupt.Never: harness.mind.Interrupt {
-    fn ring(_bell: std.sys.Waker) {}
-    fn hush() {}
-}
-
 /// All of the machine it uses.
 pub bundle Machine = { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live, std.sys.SystemStdio }
 

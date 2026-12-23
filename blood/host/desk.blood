@@ -17,16 +17,7 @@ pub layer harness.agent.Door.Desk(move root: str, move name: str): harness.agent
             .Settled(n) => { done_with(root, name, result_of("$name/$n")); Office.forget("$name/$n"); return }
             _ => {}
         }
-        Office.tell(name, match what {
-            .Kept { key } => "{\"kept\":${std.json.encode(key)}}"
-            .Words(text) => "{\"words\":${std.json.encode(text)}}"
-            .Calling { name: tool, arguments } => "{\"calling\":${std.json.encode(tool)},\"with\":${std.json.encode(arguments)}}"
-            .Called { name: tool, failed } => "{\"called\":${std.json.encode(tool)},\"failed\":$failed}"
-            .NeedsYes { call, name: tool, arguments, why } =>
-                "{\"needs_yes\":$call,\"tool\":${std.json.encode(tool)},\"with\":${std.json.encode(arguments)},\"why\":${std.json.encode(why)}}"
-            .Paused { why } => "{\"paused\":${std.json.encode(why)}}"
-            .Hired(_) | .Dismissed(_) | .Settled(_) => "{}"
-        })
+        Office.tell(name, what.line())
     }
 }
 

@@ -39,6 +39,15 @@ test "an empty folder is an agent with the defaults" {
     }
 }
 
+test "a name can't lead to another folder" {
+    provide { std.sys.MemFs } {
+        for name in ["../ada", "ada/../ada", "/h/agents/ada", "", ".", "ada/1", "a b"] {
+            let a: Option<Agent> = try with_home([], name)
+            assert a is .None
+        }
+    }
+}
+
 test "settings, character and skills change what they say" {
     provide { std.sys.MemFs } {
         let a = with_home([

@@ -85,7 +85,7 @@ const AGENT_SETTINGS: str = """
 /// A pack is a folder with the same files: `agent.md`, `settings`, `skills`. It can ask for things in
 /// its settings, and the owner sees them all before they count.
 fn new_agent(root: str, name: str, pack: str) needs { Machine } fails { std.sys.IoError, Oops } {
-    if !harness.host.is_name(name) { fail oops("A name has letters, digits, - and _.") }
+    if !harness.core.is_name(name) { fail oops("A name has letters, digits, - and _.") }
     let home = "$root/agents/$name"
     if std.sys.Fs.exists(home)? { fail oops("There is already an agent called $name.") }
     if pack == "" {

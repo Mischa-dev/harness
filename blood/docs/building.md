@@ -103,3 +103,27 @@ bin/exam replay ~/.harness/agents/bea                                       # wh
 - `run`: do it. `me.key` is the same if the call is ever made again, so pass it on to whoever does the work
 
 `main` puts your toolbox around the smallest agent. For the full one, add it in `full/staff.blood`, where the others are.
+
+## 7. Put her inside a program in another language
+
+`make` also builds `bin/libharness.so` and its header, `bin/harness.h`. There is one function, `harness_live`. It gives the agent one line, lets it work until it rests, and answers with what it did, one JSON object per line. Your tools are one C function that gets a name and its arguments. The walls, the budget and the log are the same as everywhere else.
+
+[examples/embedded.py](../examples/embedded.py) does it in Python, where a tool is a function:
+
+```python
+agent = Agent("/home/me/harness", "ada")
+
+@agent.tool("ask", item={"type": "string"}, count={"type": "integer"})
+def order(item, count):
+    "Order something from the supplier."
+    return supplier.order(item, count)
+
+for did in agent(say="Is anything running out?"): print(did)
+```
+
+`may` is `read`, `act` or `ask`. With `ask` the answer holds `{"needs_yes": 7, ...}`, and `agent(answer=7, yes=True)` does it. The last line, `{"wake_at": 0}`, says when to call again for a reminder, in Unix milliseconds, or 0 for never.
+
+- A broker has to run: `bin/broker FOLDER/broker.settings`. So the keys are never in your program.
+- Calls for different agents can run at the same time. A second call for an agent that is awake fails and says so.
+- A message can't interrupt a call that is under way. For that, use the socket of `harness start`.
+- An agent in the library has your tools, its notes, reminders and history. Programs, MCP and workers are only in `harness`.

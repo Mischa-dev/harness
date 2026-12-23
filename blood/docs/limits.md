@@ -16,11 +16,10 @@ A running harness also uses these:
 
 - **Linux only.** macOS and Windows would need other sandboxes and other ways to wait.
 - **The page is plain.** `harness web` shows conversations and open questions, for this machine only. Settings, skills and notes are files. The page has no Markdown and no pictures.
-- **Embedding means another process**, or a Blood program that uses the packages. There is no C library and no WASM build.
+- **The C library is the small agent.** It has your tools, notes, reminders and history, but no programs, MCP or workers, and a message can't interrupt a call that is under way. It still needs the broker beside it. There is no WASM build.
 - **No pictures, sound or files in messages.** Text only.
 - **Channels:** the terminal, webhooks, scripts and Agent Workspace. Anything else, such as Telegram, needs an MCP server or a small program that talks to the socket.
 - **Workers share the work area** and can't change what another worker has. There are no separate git worktrees. The agent can commit and change branches with `git yes`. It can't push, merge, rebase or throw changes away, and workers have no git.
-- **`max_tokens` is always called that.** Some newer models of OpenAI want another name.
 - **No signing in with an account.** Providers need an API key.
 
 ## Weak spots

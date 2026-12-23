@@ -291,6 +291,22 @@ def web(h):
     p = subprocess.Popen([BIN + "/harness", "web", "0"], env={**os.environ, "HARNESS_HOME": h.path}, stdout=subprocess.PIPE, text=True)
     return p, *re.search(r"http://127.0.0.1:(\d+)/#(\w{32})", p.stdout.readline()).groups()
 
+def test_an_idle_harness_never_wakes():
+    h = Home(lambda a: say("hi"))
+    def wakes():
+        """How often each thread of the harness and its broker has gone to sleep so far."""
+        out = {}
+        for p in filter(str.isdigit, os.listdir("/proc")):
+            try:
+                if int(open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[1]) != h.host.pid and int(p) != h.host.pid: continue
+                for t in os.listdir(f"/proc/{p}/task"): out[t] = int(re.search(r"\nvoluntary_ctxt_switches:\s+(\d+)", open(f"/proc/{p}/task/{t}/status").read()).group(1))
+            except FileNotFoundError: pass
+        return out
+    try:
+        c = h.start(); c.ask("hello"); time.sleep(4)
+        before = wakes(); assert len(before) >= 2; time.sleep(5); assert wakes() == before, (before, wakes())
+    finally: h.close()
+
 def test_the_page_opens_only_for_the_owner():
     h = Home(lambda a: say("Good morning."))
     c = h.start(); p, port, word = web(h)
@@ -432,6 +448,42 @@ def test_an_agent_with_tools_of_its_own():
         assert "yeast    0 packs" in h.provider.asked[1].all and not os.path.exists(h.agent + "/orders")
         assert "on its way" in shop(f"/yes {number}"); shop(f"/yes {number}")
         assert open(h.agent + "/orders").read().count("yeast") == 1
+    finally: broker.terminate(); broker.wait(); h.close()
+
+def test_an_agent_inside_another_program():
+    def brain(a):
+        assert {"stock", "order", "remember", "say"} <= set(a.tools), a.tools
+        r = results(a)
+        if "earlier call" in newest(a): return say("It is on its way.")
+        if r: return say(r[-1]) if "yeast" not in r[-1] else call("order", item="yeast", count=2)
+        return call("fail") if "fail" in newest(a) else call("stock")
+    h = Home(brain); sys.path.insert(0, "examples"); import embedded
+    broker = subprocess.Popen([BIN + "/broker", h.path + "/broker.settings"], stderr=subprocess.DEVNULL)
+    a, ordered = embedded.Agent(h.path, "ada", BIN + "/libharness.so"), []
+    @a.tool("read")
+    def stock(): "Look."; return "flour, no yeast \u00e9"
+    @a.tool("ask", item={"type": "string"}, count={"type": "integer"})
+    def order(item, count): "Order."; ordered.append((item, count)); return "ordered"
+    @a.tool("act")
+    def fail(): "Fails."; raise ValueError("no supplier")
+    try:
+        while not os.path.exists(h.path + "/broker.sock"): time.sleep(0.01)
+        did = a(say="anything running out?", key="1"); need = [d for d in did if "needs_yes" in d][0]
+        assert json.loads(need["with"]) == {"item": "yeast", "count": 2} and not ordered and did[-1] == {"wake_at": did[-1]["wake_at"]}
+        assert not [d for d in a(say="anything running out?", key="1") if "said" in d], "it answered twice"
+        did = a(answer=need["needs_yes"], yes=True); assert ordered == [("yeast", 2)] and {"said": "It is on its way."} in did, did
+        a(answer=need["needs_yes"], yes=True); assert ordered == [("yeast", 2)]
+        assert "ValueError: no supplier" in str(a(say="fail")), "a tool's trouble was lost"
+        for bad in [lambda: embedded.Agent(h.path, "ada/../x", BIN + "/libharness.so")(say="x"), lambda: embedded.Agent("/nowhere", "ada", BIN + "/libharness.so")(say="x")]:
+            try: bad(); assert False, "it should have failed"
+            except RuntimeError: pass
+        assert "you: fail" in h.run("log", "ada").stdout
+        # From many threads: the same agent is only awake once, and others don't mind.
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            def one(i):
+                try: return any("said" in d for d in a(say="fail", key=f"t{i}"))
+                except RuntimeError as e: assert "already awake" in str(e), e; return None
+            assert True in list(pool.map(one, range(40)))
     finally: broker.terminate(); broker.wait(); h.close()
 
 def test_work_that_a_kill_broke_off_goes_on_side_by_side():

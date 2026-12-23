@@ -148,6 +148,7 @@ pub fn Home.model(h: Home, name: str) -> Option<Model> {
 
 /// Reads one agent. `now` is in Unix milliseconds, for its time zone.
 pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fails { harness.settings.Problem } {
+    if !harness.core.is_name(name) { fail harness.settings.Problem { file: "${h.root}/agents", line: 1, what: "a name has letters, digits, - and _" } }
     let folder = "${h.root}/agents/$name"
     let a = Agent {
         name: name.clone(), system: "", models: [], helper: "", programs: [], skills: skills_in(folder),

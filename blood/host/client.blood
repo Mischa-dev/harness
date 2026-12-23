@@ -105,34 +105,16 @@ fn Client.hear(mut c: Client, mut piece: std.bytes.Bytes) -> bool needs { Office
 fn Client.obey(mut c: Client, line: str) -> bool needs { Office, std.sys.Clock } {
     let parsed: Option<std.json.Value> = try std.json.Value.parse(line)
     let .Some(ask) = parsed else { c.say("", "{\"trouble\":\"that isn't JSON\"}"); return true }
-    if is_true(ask, "quit") { return false }
-    if is_true(ask, "agents") { c.say("", "{\"agents\":${std.json.encode(Office.known())}}"); return true }
-    if is_true(ask, "look") { Office.chores_now(); c.say("", "{\"kept\":\"look\"}"); return true }
+    if harness.agent.is_true(ask, "quit") { return false }
+    if harness.agent.is_true(ask, "agents") { c.say("", "{\"agents\":${std.json.encode(Office.known())}}"); return true }
+    if harness.agent.is_true(ask, "look") { Office.chores_now(); c.say("", "{\"kept\":\"look\"}"); return true }
     let new = harness.own.text(ask, "new")
-    if new != "" && is_name(new) { Office.add(new, 0) }
+    if new != "" && harness.core.is_name(new) { Office.add(new, 0) }
     let name = if new != "" { new } else { harness.own.text(ask, "to") }
     if !Office.known().contains(name) { c.say(name, "{\"trouble\":\"there is no agent with that name\"}"); return true }
     c.watching = name.clone()
-    let events: Vec<harness.core.Event> = []
-    let said = harness.own.text(ask, "say")
-    if said != "" {
-        c.sent += 1
-        let given = harness.own.text(ask, "key")
-        let key = if given != "" { given } else { "${std.sys.Clock.wall().ns}-${c.token}-${c.sent}" }
-        events.push(.Heard { key, from: "Your owner", text: said, trust: .Owner, urgent: true, reply_to: "owner" })
-    }
-    let news = harness.own.text(ask, "news")
-    if news != "" {
-        let from = harness.own.text(ask, "from")
-        let key = harness.own.text(ask, "key")
-        if key == "" { key = "$from ${std.hash.xxh64(news, 0)}" }
-        events.push(.Heard { key, from: if from == "" { "outside" } else { from }, text: news, trust: .Outside, urgent: is_true(ask, "urgent"), reply_to: "" })
-    }
-    if harness.own.number(ask, "answer") is .Some(call) {
-        if call >= 0 { events.push(.Answered { call: call.to_u64(), yes: is_true(ask, "yes") }) }
-    }
-    if is_true(ask, "stop") { events.push(.Halted) }
-    if is_true(ask, "resume") { events.push(.Resumed) }
+    c.sent += 1
+    let events = harness.agent.events_in(ask, "${std.sys.Clock.wall().ns}-${c.token}-${c.sent}")
     for e in events { let _ = Office.leave(name, e) }
     true
 }
@@ -140,8 +122,4 @@ fn Client.obey(mut c: Client, line: str) -> bool needs { Office, std.sys.Clock }
 fn Client.close(move c: Client) needs { std.sys.Net } {
     let Client { fd, .. } = move c
     let _ = try std.sys.Net.close(move fd)
-}
-
-fn is_true(v: std.json.Value, key: str) -> bool {
-    if v.get_view(key) is .Some(x) { x.as_bool() ?? false } else { false }
 }

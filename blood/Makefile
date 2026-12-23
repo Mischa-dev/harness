@@ -4,7 +4,7 @@ PROGRAMS := tiny broker fake trial bench exam hook harness
 FLAGS ?= --release
 OUT ?= bin
 
-all: $(PROGRAMS:%=$(OUT)/%) $(OUT)/shop
+all: $(PROGRAMS:%=$(OUT)/%) $(OUT)/shop $(OUT)/libharness.so
 small:
 	$(MAKE) FLAGS="--release --opt z --lto full" -B all
 # For ARM64 machines. Linking needs an ARM64 C library, such as Debian's gcc-aarch64-linux-gnu.
@@ -21,6 +21,10 @@ $(OUT)/harness: FORCE
 
 $(OUT)/shop: FORCE
 	@mkdir -p $(OUT) && cd examples/shop && blood build harness.shop.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+
+# For programs in other languages, with its C header beside it.
+$(OUT)/libharness.so: FORCE
+	@mkdir -p $(OUT) && cd embed && blood build embed $(FLAGS) --emit cdylib --emit-header ../$(OUT)/harness.h -o ../$@ | grep -v '^ok'; test -e ../$@
 
 test:
 	blood test

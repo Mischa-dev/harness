@@ -53,11 +53,12 @@ Each part is a Blood package. Its `caps` say what it may touch, and the compiler
 | `code` | Code Mode as a tool: each call a program makes goes through the walls | clock, files |
 | `mind`, `net` | Asks a model, with others to fall back on | clock, network |
 | `mcp`, `mcp/online` | MCP servers as programs or over HTTP, and Agent Workspace | clock, files, network, programs |
-| `hands` | Look, find, write, edit, and run programs in a sandbox | clock, files, programs |
+| `hands` | Look, find, write and edit, and run programs and git in a sandbox | clock, files, programs |
 | `host` | Many agents in one process | clock, files, sockets, threads |
 | `broker` | Holds the keys and does TLS, in a process of its own | files, network, OpenSSL |
 | `hook` | Signed webhooks, in a process of its own | files, network |
 | `tiny`, `full`, `exam` | Programs put together from these | |
+| `embed` | The small agent as a C library, with the tools of the program that loads it | Clock, files, network, calling the address it was given |
 
 `tiny` and `full` are the same system with different parts. What a program leaves out isn't in it: `tiny` has no MCP, no sandbox, no interpreter and no threads.
 

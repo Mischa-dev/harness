@@ -1,0 +1,44 @@
+/// The lines of JSON that a program and an agent say to each other, over a socket or through `embed`.
+namespace harness.agent
+
+/// What someone sent: `"say":"hello"`, `"answer":7,"yes":true`, `"stop":true` or `"resume":true`,
+/// and `"news":"text","from":"github"` for words from outside, which a reader sees first. `key` is
+/// for a message that has none of its own.
+pub fn events_in(ask: std.json.Value, key: str) -> Vec<harness.core.Event> {
+    let events: Vec<harness.core.Event> = []
+    let own = harness.own.text(ask, "key")
+    let said = harness.own.text(ask, "say")
+    if said != "" {
+        events.push(.Heard { key: if own != "" { own.clone() } else { key.clone() }, from: "Your owner", text: said, trust: .Owner, urgent: true, reply_to: "owner" })
+    }
+    let news = harness.own.text(ask, "news")
+    if news != "" {
+        let from = harness.own.text(ask, "from")
+        let name = if own != "" { own.clone() } else { "$from ${std.hash.xxh64(news, 0)}" }
+        events.push(.Heard { key: name, from: if from == "" { "outside" } else { from }, text: news, trust: .Outside, urgent: is_true(ask, "urgent"), reply_to: "" })
+    }
+    if harness.own.number(ask, "answer") is .Some(call) {
+        if call >= 0 { events.push(.Answered { call: call.to_u64(), yes: is_true(ask, "yes") }) }
+    }
+    if is_true(ask, "stop") { events.push(.Halted) }
+    if is_true(ask, "resume") { events.push(.Resumed) }
+    events
+}
+
+pub fn is_true(v: std.json.Value, key: str) -> bool {
+    if v.get_view(key) is .Some(x) { x.as_bool() ?? false } else { false }
+}
+
+/// What the agent does, as a line. Its words to its owner are `{"said":"..."}`.
+pub fn Shown.line(s: Shown) -> str {
+    match s {
+        .Kept { key } => "{\"kept\":${std.json.encode(key)}}"
+        .Words(text) => "{\"words\":${std.json.encode(text)}}"
+        .Calling { name, arguments } => "{\"calling\":${std.json.encode(name)},\"with\":${std.json.encode(arguments)}}"
+        .Called { name, failed } => "{\"called\":${std.json.encode(name)},\"failed\":$failed}"
+        .NeedsYes { call, name, arguments, why } =>
+            "{\"needs_yes\":$call,\"tool\":${std.json.encode(name)},\"with\":${std.json.encode(arguments)},\"why\":${std.json.encode(why)}}"
+        .Paused { why } => "{\"paused\":${std.json.encode(why)}}"
+        .Hired(_) | .Dismissed(_) | .Settled(_) => "{}"
+    }
+}

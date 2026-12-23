@@ -9,6 +9,12 @@ pub service Interrupt {
     fn hush()
 }
 
+/// For a program where nothing else runs, so nothing can interrupt.
+pub layer Interrupt.Never: Interrupt {
+    fn ring(_bell: std.sys.Waker) {}
+    fn hush() {}
+}
+
 /// The models to use, best first. The next one is tried only when one is down or too busy.
 pub layer harness.agent.Mind.Http(broker: harness.net.Address, models: Vec<harness.wire.Profile>, helper: harness.wire.Profile):
     harness.agent.Mind needs { harness.agent.Door, Interrupt, harness.net.Host } {

@@ -117,11 +117,11 @@ priv fn Tab.hear(mut t: Tab, root: str, me: str, word: str, mut poller: std.sys.
         t.answer(200, "application/json", agents_json(root) catch { _ => { t.answer(500, "text/plain", "")?; return true } })?
         return true
     }
-    if method == "GET" && path == "/log/$name" && harness.host.is_name(name) {
+    if method == "GET" && path == "/log/$name" && harness.core.is_name(name) {
         t.answer(200, "application/json", log_json(root, name) catch { _ => { t.answer(404, "text/plain", "")?; return true } })?
         return true
     }
-    if method == "GET" && path == "/watch/$name" && harness.host.is_name(name) {
+    if method == "GET" && path == "/watch/$name" && harness.core.is_name(name) {
         let line = std.sys.Unix.connect(socket_of(root))?
         errdefer std.sys.Net.close_quiet(move line)
         std.sys.Net.send(line, std.bytes.of_str("{\"to\":\"$name\"}\n"))?
@@ -134,7 +134,7 @@ priv fn Tab.hear(mut t: Tab, root: str, me: str, word: str, mut poller: std.sys.
     if method == "POST" && path == "/line" {
         let parsed: Option<std.json.Value> = try std.json.Value.parse(body)
         // Only what is for an agent. The page has no way to end the harness.
-        let good = parsed is .Some(v) && harness.host.is_name(harness.own.text(v, "to"))
+        let good = parsed is .Some(v) && harness.core.is_name(harness.own.text(v, "to"))
         if !good { t.answer(400, "text/plain", "")?; return true }
         let line = std.sys.Unix.connect(socket_of(root))?
         defer std.sys.Net.close_quiet(move line)
