@@ -11,6 +11,7 @@ layer harness.agent.Door.WithOwner: harness.agent.Door, Owner {
     fn stop_after(times: u64) { left.with { n => n.store(times, .SeqCst) } }
     fn stopped() -> bool { left.with { n => if n.load(.SeqCst) == 0 { true } else { let _ = n.fetch_sub(1, .SeqCst); false } } }
     fn take() -> Vec<harness.core.Event> { [] }
+    fn letters() -> bool { true }
     fn urgent() -> bool { false }
     fn show(_what: harness.agent.Shown) {}
 }

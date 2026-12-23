@@ -6,7 +6,10 @@
 /// `"news":"text","from":"github"` is something from outside, which a reader sees first. With
 /// `"urgent":true` it doesn't wait for more to come with it. `{"look":true}` looks for news in the
 /// channels now. `{"agents":true}` lists the agents, `{"new":"ada"}` tells the host about a new
-/// folder, and `{"quit":true}` ends the host.
+/// folder, `{"remove":"ada"}` erases a life, and `{"quit":true}` ends the host.
+///
+/// `new` and `to` may be lists of names, and then the answer is only a count. `{"watch":"clerk:"}`
+/// gets the lines of everyone whose name begins like that.
 namespace harness.host
 
 /// A client that is this far behind is cut off, so a stuck one can't fill the memory.
@@ -21,6 +24,8 @@ linear struct Client {
     token: u64
     /// The agent whose lines it gets.
     watching: str
+    /// And of all whose names begin with this, unless it is empty.
+    kin: str
     /// The start of a line whose end hasn't come yet.
     input: std.bytes.Bytes
     output: std.bytes.Bytes
@@ -44,7 +49,7 @@ fn let_in(listener: std.os.Fd, before: u64, mut poller: std.sys.Poller, mut clie
             std.sys.Net.set_nonblocking(fd, true)?
             std.sys.Poll.register_fd(mut poller, fd.borrow(), .{ raw: count }, std.sys.Interest.of(.Readable))?
             clients.push_linear(Client {
-                fd, token: count, watching: "", input: std.bytes.Bytes.new(), output: std.bytes.Bytes.new(),
+                fd, token: count, watching: "", kin: "", input: std.bytes.Bytes.new(), output: std.bytes.Bytes.new(),
                 waiting: false, gone: false, sent: 0,
             })
         }
@@ -59,6 +64,11 @@ fn Client.say(mut c: Client, name: str, line: str) {
     c.output.push_str(line[1..line.len()])
     c.output.push_str("\n")
     if c.output.len() > BEHIND { c.gone = true }
+}
+
+/// Whether lines about `name` are for it. Those of a worker go to whoever watches its boss.
+fn Client.hears(c: Client, name: str) -> bool {
+    c.watching == name || c.kin != "" && name.starts_with(c.kin) || c.watching != "" && name.starts_with("${c.watching}/")
 }
 
 /// Sends what it can without waiting for the client.
@@ -108,16 +118,40 @@ fn Client.obey(mut c: Client, line: str) -> bool needs { Office, std.sys.Clock }
     if harness.agent.is_true(ask, "quit") { return false }
     if harness.agent.is_true(ask, "agents") { c.say("", "{\"agents\":${std.json.encode(Office.known())}}"); return true }
     if harness.agent.is_true(ask, "look") { Office.chores_now(); c.say("", "{\"kept\":\"look\"}"); return true }
+    let kin = harness.own.text(ask, "watch")
+    if kin != "" { c.kin = kin; c.say("", "{\"kept\":\"watch\"}"); return true }
+    if names_in(ask, "new") is .Some(names) { c.say("", "{\"new\":${Office.add_all(names)}}"); return true }
+    c.sent += 1
+    let key = "${std.sys.Clock.wall().ns}-${c.token}-${c.sent}"
+    if names_in(ask, "to") is .Some(names) {
+        let count: u64 = 0
+        for e in harness.agent.events_in(ask, key) { count = Office.post(names, e) }
+        c.say("", "{\"sent\":$count}")
+        return true
+    }
+    let gone = harness.own.text(ask, "remove")
+    if gone != "" {
+        let why = Office.remove(gone)
+        c.say(gone, if why == "" { "{\"removed\":true}" } else { "{\"trouble\":${std.json.encode(why)}}" })
+        return true
+    }
     let new = harness.own.text(ask, "new")
     if new != "" { Office.add(new) }
     let name = if new != "" { new } else { harness.own.text(ask, "to") }
     let missing = Office.missing(name)
     if missing != "" { c.say(name, "{\"trouble\":${std.json.encode(missing)}}"); return true }
     c.watching = name.clone()
-    c.sent += 1
-    let events = harness.agent.events_in(ask, "${std.sys.Clock.wall().ns}-${c.token}-${c.sent}")
+    let events = harness.agent.events_in(ask, key)
     for e in events { let _ = Office.leave(name, e) }
     true
+}
+
+priv fn names_in(ask: std.json.Value, what: str) -> Option<Vec<str>> {
+    let .Some(list) = ask.get_view(what) else { return .None }
+    if !list.is_array() { return .None }
+    let out: Vec<str> = []
+    for i in 0..list.len() { if list.at_view(i) is .Some(n) { if n.as_str() is .Some(name) { out.push(name.clone()) } } }
+    .Some(out)
 }
 
 fn Client.close(move c: Client) needs { std.sys.Net } {

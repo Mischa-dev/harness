@@ -277,6 +277,7 @@ layer harness.agent.Mind.Hi: harness.agent.Mind {
 
 layer harness.agent.Door.Channel: harness.agent.Door needs { Workspace } {
     fn take() -> Vec<harness.core.Event> { looks() }
+    fn letters() -> bool { true }
     fn urgent() -> bool { false }
     fn stopped() -> bool { false }
     fn show(_what: harness.agent.Shown) {}

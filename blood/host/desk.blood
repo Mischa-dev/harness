@@ -3,12 +3,13 @@ namespace harness.host
 
 pub layer harness.agent.Door.Desk(move root: str, move name: str): harness.agent.Door needs { Office, harness.store.Shelf, std.sys.Clock, std.sys.Fs } {
     fn take() -> Vec<harness.core.Event> { Office.take(name) }
+    fn letters() -> bool { Office.letters(name) }
     fn urgent() -> bool { Office.waiting(name) }
     fn stopped() -> bool { Office.stopped(name) }
     fn show(what: harness.agent.Shown) {
         match what {
             // If the disk fails now, it is done once the agent wakes again.
-            .Hired(w) => { let _ = try hire(name, w); Office.ring(); return }
+            .Hired(w) => { let _ = try hire(name, w); Office.ring("$name/${w.n}", false); return }
             .Dismissed(n) => { let _ = Office.leave("$name/$n", .Halted); return }
             .NeedsYes { call, .. } => { let _ = try leave_out(root, name, "asks $call", what.line()) }
             .Paused { .. } => { let _ = try leave_out(root, name, "paused", what.line()) }
@@ -36,11 +37,12 @@ pub layer harness.own.Outlet.Desk(move root: str, move name: str): harness.own.O
         if !known { fail nowhere(to) }
         let answer: Option<u64> = try to.find("#")
         let next = if answer is .Some(at) { to[at + 1..].clone() } else if to.starts_with("agent:") { "agent:$name#$back" } else { "" }
+        let urgent = to.starts_with("worker:") || next != ""
         let arrived = harness.agent.send(who, .Heard {
-            key: "$name:$key", from: "agent:$name", text: text.clone(), trust: .Team, urgent: to.starts_with("worker:") || next != "", reply_to: next,
+            key: "$name:$key", from: "agent:$name", text: text.clone(), trust: .Team, urgent, reply_to: next,
         }) catch { std.sys.IoError { .. } => fail harness.policy.ToolFailed { why: "the disk failed, so it wasn't sent" } }
         if !arrived { fail nowhere(to) }
-        Office.ring()
+        Office.ring(who, urgent)
     }
 }
 

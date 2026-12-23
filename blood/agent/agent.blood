@@ -113,9 +113,8 @@ pub fn Agent.save_until(mut a: Agent, due: u64) needs { harness.store.Shelf } fa
 /// Saves, and lets it be until `due` or until someone writes. Its state is kept once there is more to
 /// read again than the state is long, so opening an agent never takes much longer than its state does.
 pub fn Agent.rest(mut a: Agent, due: u64) needs { harness.store.Shelf } fails { std.sys.IoError } {
-    a.save_until(due)?
     // What it was woken for may have changed nothing, and it still mustn't be woken for it again.
-    harness.store.Shelf.expect(a.name, a.took, due)?
+    if a.waiting == 0 && a.took == a.last.head.took { harness.store.Shelf.expect(a.name, a.took, due)? } else { a.save_until(due)? }
     if a.tail >= std.num.max<u64>(a.kept, SHORT) { a.keep()? }
 }
 

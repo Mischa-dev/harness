@@ -160,6 +160,7 @@ layer harness.policy.Toolbox.Theirs(tools: Vec<Tool>, function: u64, context: u6
 
 layer harness.agent.Door.Lines(talk: Shared<Mutex<Talk>>): harness.agent.Door {
     fn take() -> Vec<harness.core.Event> { talk.with_mutex { mut t => std.mem.take(mut t.given) } }
+    fn letters() -> bool { true }
     fn urgent() -> bool { false }
     fn stopped() -> bool { false }
     // The words come again, all at once, when they are said.

@@ -49,6 +49,7 @@ layer harness.agent.Door.Exam(world: Shared<Mutex<World>>): harness.agent.Door {
             out
         }
     }
+    fn letters() -> bool { true }
     fn urgent() -> bool { world.with_mutex { mut w => w.coming.any { e => e.at <= w.now && e.event is .Heard { urgent: true, .. } } } }
     fn stopped() -> bool { false }
     fn show(what: harness.agent.Shown) {

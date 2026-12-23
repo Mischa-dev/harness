@@ -27,6 +27,7 @@ layer harness.policy.Toolbox.Pretend(runs: Shared<Mutex<Vec<str>>>): harness.pol
 
 layer harness.agent.Door.Quiet(stop: bool): harness.agent.Door {
     fn take() -> Vec<harness.core.Event> { [] }
+    fn letters() -> bool { true }
     fn urgent() -> bool { false }
     fn stopped() -> bool { stop }
     fn show(_what: harness.agent.Shown) {}

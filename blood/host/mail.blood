@@ -59,5 +59,5 @@ fn report(name: str, s: harness.core.State) needs { Office, harness.store.Shelf,
     for m in s.messages { if m.role == .Agent { words = ""; for p in m.parts { if p is .Text(t) { words.push(t) } } } }
     let text = if s.paused is .Some(why) { "It stopped before it was done, because $why. Its last words: $words" } else if words == "" { "It ended without a word." } else { words }
     let _ = harness.agent.send(name[..at].clone(), .Returned { worker, text, cost: s.budget.total + s.budget.reserved })?
-    Office.ring()
+    Office.ring(name[..at].clone(), false)
 }

@@ -18,6 +18,7 @@ layer harness.agent.Door.Once: harness.agent.Door {
     let mail: Shared<Mutex<Vec<harness.core.Event>>> = Shared.new_mutex<Vec<harness.core.Event>>([])
     let count: Shared<Atomic<u64>> = Shared.new_atomic<u64>(0)
     fn take() -> Vec<harness.core.Event> { mail.with_mutex { mut m => std.mem.replace(mut m, []) } }
+    fn letters() -> bool { true }
     fn urgent() -> bool { mail.with_mutex { mut m => m.len() > 0 } }
     fn stopped() -> bool { false }
     fn show(what: harness.agent.Shown) {

@@ -196,7 +196,7 @@ linear struct Guests {
 /// Passes on what agents did to those who watch them.
 fn Guests.tell(mut g: Guests, lines: Vec<(str, str)>) {
     for line in lines {
-        for i in 0..g.clients.len() { if g.clients[i].watching == line.0 || line.0.starts_with("${g.clients[i].watching}/") { g.clients[i].say(line.0, line.1) } }
+        for i in 0..g.clients.len() { if g.clients[i].hears(line.0) { g.clients[i].say(line.0, line.1) } }
     }
 }
 

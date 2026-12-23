@@ -13,6 +13,7 @@ struct Screen {
 
 layer harness.agent.Door.Terminal(screen: Shared<Mutex<Screen>>): harness.agent.Door needs { std.sys.Stdio } {
     fn take() -> Vec<harness.core.Event> { screen.with_mutex { mut s => std.mem.take(mut s.typed) } }
+    fn letters() -> bool { true }
     fn urgent() -> bool { false }
     fn stopped() -> bool { false }
     fn show(what: harness.agent.Shown) {

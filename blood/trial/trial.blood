@@ -1,21 +1,62 @@
-/// `trial FOLDER SOCKET` runs the agents in FOLDER with a model that repeats what it hears.
+/// `trial FOLDER SOCKET [AT_ONCE]` runs the agents in FOLDER with a model that repeats what it hears.
 /// "slow ..." takes 2 seconds, or until something urgent arrives.
+///
+/// Whoever measures can have it do more. These end at `;` and there can be several:
+/// `!note KEY TEXT`, `!remind MINUTES TEXT`, `!tell NAME TEXT` and `!think MILLISECONDS`. `!what KEY`
+/// has it look the note up in what it was shown, as a real model would.
 namespace harness.trial
 
 layer harness.agent.Mind.Echo: harness.agent.Mind needs { harness.agent.Door, std.tasks.Tasks, std.sys.Clock } {
     fn ask(request: harness.core.Request, _helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
         let heard = ""
-        for p in request.messages[request.messages.len() - 1].parts { if p is .Text(t) { heard = t.clone() } }
-        if heard.contains("slow") {
-            for _ in 0..200u64 {
-                if harness.agent.Door.urgent() { fail harness.agent.NoAnswer { why: .Interrupted } }
-                std.sys.Clock.sleep(std.time.millis(10))
+        let last = request.messages[request.messages.len() - 1]
+        for p in last.parts { if p is .Text(t) { heard = t.clone() } }
+        let parts: Vec<harness.core.Part> = []
+        let think = if heard.contains("slow") { 2_000u64 } else { 0 }
+        for order in orders(heard) {
+            let word = order.split(" ")
+            let rest = std.json.encode(std.text.join([w.clone() for w in word[std.num.min<u64>(2, word.len())..]], " "))
+            let (key, id) = (if word.len() > 1 { word[1].clone() } else { "" }, "c${parts.len()}")
+            match word[0] {
+                "note" => parts.push(.Call { id, name: "remember", arguments: "{\"key\":${std.json.encode(key)},\"text\":$rest}" })
+                "remind" => parts.push(.Call { id, name: "remind", arguments: "{\"key\":\"r\",\"in_minutes\":$key,\"text\":$rest}" })
+                "tell" => parts.push(.Call { id, name: "say", arguments: "{\"to\":\"agent:$key\",\"text\":$rest}" })
+                "think" => { think += key.parse_u64() ?? 0 }
+                _ => { heard = "$key is ${noted(request.messages, key)}" }
             }
         }
+        for _ in 0..(think + 9) / 10 {
+            if harness.agent.Door.urgent() { fail harness.agent.NoAnswer { why: .Interrupted } }
+            std.sys.Clock.sleep(std.time.millis(10))
+        }
+        if !parts.is_empty() { return .{ reply: .{ parts, usage: .{ input: 10, output: 5 }, stop: .Calls }, cost: 1 } }
         let text = "You said: $heard"
         harness.agent.Door.show(.Words(text.clone()))
         .{ reply: .{ parts: [.Text(text)], usage: .{ input: 10, output: 5 }, stop: .Done }, cost: 1 }
     }
+}
+
+priv fn orders(heard: str) -> Vec<str> {
+    let at = heard.find("!") ?? return []
+    let part = heard[at..].clone()
+    [o.trim()[1..].clone() for o in part.split(";") if o.trim().starts_with("!")]
+}
+
+priv fn noted(messages: Vec<harness.core.Message>, key: str) -> str {
+    let found = ""
+    for m in messages {
+        for p in m.parts {
+            match p {
+                .Text(t) => { for line in t.lines() { if line.starts_with("- [$key, ") { found = line[(line.find("] ") ?? 0) + 2..].clone() } } }
+                .Call { name: "remember", arguments, .. } => {
+                    let args = std.json.Value.parse(arguments) ?? .Null
+                    if harness.own.text(args, "key") == key { found = harness.own.text(args, "text") }
+                }
+                _ => {}
+            }
+        }
+    }
+    found
 }
 
 layer harness.host.Staff.Echo(move root: str): harness.host.Staff needs { harness.host.Office, harness.store.Shelf, std.tasks.Tasks, std.sys.Clock, std.sys.Fs } {
@@ -35,7 +76,8 @@ layer harness.host.Staff.Echo(move root: str): harness.host.Staff needs { harnes
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Host } {
     let args = std.os.args()
-    if args.len() != 2 { std.sys.Stdio.eprintln("usage: trial FOLDER SOCKET"); return 2 }
+    if args.len() < 2 || args.len() > 3 { std.sys.Stdio.eprintln("usage: trial FOLDER SOCKET [AT_ONCE]"); return 2 }
+    let at_once = if args.len() == 3 { args[2].parse_u64() ?? 16 } else { 16 }
     try {
         let house = harness.host.House.open(args[1])?
         defer house.close()
@@ -43,7 +85,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Host } {
         defer harness.store.put_away(move store)
         provide { std.tasks.PoolTasks, harness.store.Shelf.Open(store) } {
             provide { harness.host.Office.Open(args[0].clone(), house.board, house.bell) } {
-                provide { harness.host.Staff.Echo(args[0].clone()) } { house.serve(args[0], 16)? }
+                provide { harness.host.Staff.Echo(args[0].clone()) } { house.serve(args[0], at_once)? }
             }
         }
         0
