@@ -92,6 +92,7 @@ pub fn told(entry: harness.core.Entry, hash: u64, offset: i32) -> str {
         .GaveUp => "gave up"
         .Gathered { fresh, text, .. } => "${if fresh { "a new conversation starts. " } else { "" }}${text.len()} bytes from before"
         .Trimmed => "older results are put away"
+        .Faded { entries } => "${entries.len()} things won't come up unasked"
         .Struck { entries } => "${entries.len()} things must not come up again"
         .Paused { why } => "paused: $why"
         .Resumed => "goes on"

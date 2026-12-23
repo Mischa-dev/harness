@@ -74,6 +74,17 @@ of ten lives under five kinds of cache. The new way costs 6.7 to 8.0% of the old
 exception is a life of one day under a cache that lasts an hour: there it costs half again as much,
 because the whole conversation was small and cached.
 
+**It brought deleted things back.** In two development questions the owner had asked to forget something,
+and the agent had only dropped its note. The message stayed in the log. The old way let it go out of
+sight with time, and the lookup put it right back in front of the model. Now whatever led to a dropped
+note is no longer brought up unasked. `recall` still finds it, since most dropped notes are only out of
+date, and the tool tells the agent how to wipe the words as well. Exposed went from 2 of 2 to 0 of 2,
+and the evidence in sight stayed at 92%. This is in the development set, so it was seen before it was fixed.
+
+**The earlier systems**, by their own rules and numbers on the same questions (`iq/rivals.py`): tern has
+the evidence in sight for 23% at about 300 tokens, and nib for 46% at 5,200 tokens, not counting the
+summary that a model writes for it. This counts what comes from the history, without instructions and tools.
+
 ## 4. The lookup that got slower with age
 
 **The mistake.** The new requests were committed with a bench that still looked good: 200 µs a turn. It

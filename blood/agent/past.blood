@@ -298,9 +298,11 @@ fn gather_from(last: harness.store.Last, state: harness.core.State, rules: harne
         if shown.contains(i) { continue }
         s.look(0, n.at, "your note ${n.key}", n.text)
     }
-    let from: u32 = if marks { s.scan(last, state.struck, false)? } else { 0 }
+    let hidden = state.struck.clone()
+    hidden.append_cloned(state.faded)
+    let from: u32 = if marks { s.scan(last, hidden, false)? } else { 0 }
     harness.agent.each_since(last, from) { n, e =>
-        if state.struck.contains(n) { return }
+        if hidden.contains(n) { return }
         if e.event is .Heard { key, .. } { if waiting.contains(key) { return } }
         if said(e.event) is .Some((who, text)) { s.look(n, e.at, who, text) }
     }?
@@ -345,6 +347,48 @@ pub fn with_words(name: str, words: str) -> Vec<u32> needs { harness.store.Shelf
         if has_words(e.event, low) { out.push(n) }
     }?
     out
+}
+
+/// What was said in the turns that made the note `key`, by number, as far as it is about the same: it
+/// shares two words with it, or its only one. A note that was dropped before under that key is another.
+pub fn behind(name: str, key: str) -> Vec<u32> needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let made = Making { key: key.clone() }
+    harness.agent.each_of(name, 0) { n, e => made.pass(n, e.event) }?
+    made.settle()
+    made.out
+}
+
+struct Making {
+    key: str
+    /// What was said in this turn, the notes it made, and whether it is over.
+    near: Vec<(u32, str)> = []
+    notes: Vec<Question> = []
+    over: bool = false
+    out: Vec<u32> = []
+}
+
+fn Making.pass(mut m: Making, n: u32, e: harness.core.Event) {
+    if m.over && e is .Heard { .. } { m.settle() }
+    if e is .Noted { key, text } && key == m.key { let q = Question {}; q.add(text, 1.0); m.notes.push(q) }
+    if e is .Forgot { key } && key == m.key { m.notes.clear(); m.out.clear() }
+    if e is .Replied { reply, .. } { m.over = !reply.parts.any({ p => p is .Call { .. } }) }
+    if said(e) is .Some((_, text)) { m.near.push((n, text)) }
+}
+
+fn Making.settle(mut m: Making) {
+    for n in m.near { if m.notes.any({ q => q.shares(n.1) }) { m.out.push(n.0) } }
+    m.near.clear()
+    m.notes.clear()
+    m.over = false
+}
+
+/// Whether a text has two of the words, or the only one.
+priv fn Question.shares(q: Question, text: str) -> bool {
+    let its = Question {}
+    its.add(text, 1.0)
+    let n: u64 = 0
+    for w in q.words { if its.words.contains(w) { n += 1 } }
+    n >= std.num.clamp<u64>(q.words.len(), 1, 2)
 }
 
 priv fn has_words(e: harness.core.Event, low: str) -> bool {

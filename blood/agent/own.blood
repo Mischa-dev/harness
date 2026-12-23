@@ -102,7 +102,8 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
         }
         "forget" => {
             if !me.state.notes.any({ n => n.key == key }) { fail problem("there is no note with that key") }
-            did("Forgotten.", [.Forgot { key }])
+            let entries = try { harness.past.behind(me.name, key)? } catch { _ => fail problem("the log can't be read right now") }
+            did("The note is gone. What was said is still in your memory. If your owner wants it wiped, call this again with `words`.", if entries.is_empty() { [.Forgot { key }] } else { [.Forgot { key }, .Faded { entries }] })
         }
         "recall" => did(recall(text(args, "words"), me)?, [])
         "more" => did(more(number(args, "call") ?? 0, number(args, "from") ?? 0, me)?, [])

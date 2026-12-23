@@ -59,4 +59,8 @@ AGENTS ?= 10000
 scale: $(OUT)/trial
 	@TRIAL=$(abspath $(OUT)/trial) python3 tools/scale.py $(AGENTS) --out docs/scale-$(AGENTS).json $(if $(QUICK),--quick)
 
-.PHONY: all small arm64 test demo evaluate scale FORCE
+# The system as it was before the scaling work, to compare with. It is built from its own commit.
+baseline:
+	@tools/baseline.sh
+
+.PHONY: all small arm64 test demo evaluate scale baseline FORCE

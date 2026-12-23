@@ -12,7 +12,7 @@ priv enum Record {
 
 /// Change this whenever `State` or anything in it changes. States that were kept before are then
 /// ignored, and rebuilt from everything that happened.
-const SHAPE: u32 = 11
+const SHAPE: u32 = 12
 /// Less than this isn't worth keeping a state for, because it is read again as quickly.
 const SHORT: u64 = 2_048
 

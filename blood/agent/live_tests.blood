@@ -215,6 +215,37 @@ test "what the owner wants wiped never comes up again, and a note about it goes 
     }
 }
 
+test "what led to a dropped note isn't brought up again, and recall still finds it" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory } {
+        let rules = harness.core.Rules { reserve: 1_000, found: 2_500, keep: 0 }
+        Lab.arrive(owner("1", "The bank card has pin 7391."))
+        Lab.script(calls("remember", r#"{"key":"card","text":"pin 7391"}"#))
+        let _ = live_with(rules)?
+        Lab.arrive(owner("2", "The bank opens at nine."))
+        let _ = live_with(rules)?
+        // Another day, so the conversation was put away. The card comes up as long as nobody minds.
+        std.sys.Clock.Test.advance(std.time.seconds(90_000))
+        Lab.arrive(owner("3", "What about the bank card?"))
+        let _ = live_with(rules)?
+        let with_it = Lab.asked()
+        assert with_it[with_it.len() - 1].messages.any({ m => text_of(m).contains("> The bank card has pin 7391.") })
+        Lab.arrive(owner("4", "Forget what I told you about it."))
+        Lab.script(calls("forget", r#"{"key":"card"}"#))
+        let s = live_with(rules)?.1
+        assert s.notes.is_empty() && s.struck.is_empty() && !s.faded.is_empty()
+
+        std.sys.Clock.Test.advance(std.time.seconds(90_000))
+        Lab.arrive(owner("5", "What about the bank card, and when does the bank open?"))
+        Lab.script(calls("recall", r#"{"words":"bank card pin"}"#))
+        let _ = live_with(rules)?
+        let all = Lab.asked()
+        let (first, after) = (all[all.len() - 2].clone(), all[all.len() - 1].clone())
+        assert first.messages.any({ m => text_of(m).contains("> The bank opens at nine.") })
+        for m in first.messages { assert !text_of(m).contains("7391") }
+        assert text_of(after.messages[after.messages.len() - 1]).contains("7391")
+    }
+}
+
 test "words nobody asked for are kept for the morning, as one message" {
     provide { std.sys.Clock.Test, std.sys.MemFs, Lab.Memory } {
         for (n, words) in [("1", "The tests fail."), ("2", "Fixed now.")] {

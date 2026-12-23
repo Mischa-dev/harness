@@ -115,6 +115,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             for n in entries { if !s.struck.contains(n) { s.struck.push(n) } }
             s.tainted = true
         }
+        .Faded { entries } => for n in entries { if !s.faded.contains(n) { s.faded.push(n) } }
         .Closing => {
             if s.asking { return }
             if s.turn is .None { s.turn = .Some(Turn { closing: true }) } else { s.edit_turn { mut t => t.closing = true; t.unfinished = true } }

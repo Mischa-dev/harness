@@ -227,7 +227,13 @@ fn live_through(events: Vec<std.json.Value>, world: Shared<Mutex<World>>, rules:
             let call = a.state().numbered
             match text(e, "tool") {
                 "remember" => a.note(.Noted { key: text(args, "key"), text: text(args, "text") })
-                "forget" => a.note(.Forgot { key: text(args, "key") })
+                "forget" => {
+                    // As the agent's own tool does it, which looks at what is on disk.
+                    a.save()?
+                    let entries = harness.past.behind(a.name, text(args, "key"))?
+                    a.note(.Forgot { key: text(args, "key") })
+                    if !entries.is_empty() { a.note(.Faded { entries }) }
+                }
                 _ => {}
             }
             a.note(.Finished { call, text: text(e, "result"), failed: false })

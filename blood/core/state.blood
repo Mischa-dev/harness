@@ -43,6 +43,8 @@ pub struct State {
     pub gathered: Option<str> = .None
     /// What must never come up again, by its number in the log.
     pub struck: Vec<u32> = []
+    /// What nobody brings up unasked, as the note that was made of it was dropped.
+    pub faded: Vec<u32> = []
     /// Some of that may still be in the conversation, so none of it goes into the next turn.
     pub tainted: bool = false
     /// When the last reply came. Providers keep a conversation ready for a few minutes after that.
