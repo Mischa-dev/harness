@@ -51,13 +51,16 @@ def numbers(p):
 def middle(xs):
     return {"median": statistics.median(xs), "from": min(xs), "to": max(xs), "rounds": xs}
 
-rounds, load = {n: [] for n in PROGRAMS}, []
+def stolen():
+    """Time that this machine wanted and others on the same host got, and all the time it used or wanted. In hundredths of a second."""
+    v = list(map(int, open("/proc/stat").readline().split()[1:9])); return v[7], sum(v) - v[3] - v[4]
+rounds, load, taken = {n: [] for n in PROGRAMS}, [], []
 for i in range(o.rounds):
     for n in list(PROGRAMS)[:: 1 if i % 2 == 0 else -1]:
-        load.append(os.getloadavg()[0]); t = time.time(); rounds[n].append(numbers(PROGRAMS[n])); print(f"  round {i + 1}, {n}: {time.time() - t:.0f} s", file=sys.stderr, flush=True)
+        load.append(os.getloadavg()[0]); t = time.time(); a = stolen(); rounds[n].append(numbers(PROGRAMS[n])); b = stolen(); taken.append(round(100 * (b[0] - a[0]) / max(1, b[1] - a[1]), 1)); print(f"  round {i + 1}, {n}: {time.time() - t:.0f} s", file=sys.stderr, flush=True)
 out = {"when": time.strftime("%Y-%m-%d"), "machine": {"cores": os.cpu_count(), "kernel": platform.release(), "cpu": next((l.split(":")[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), "")},
        "compiler": run(pathlib.Path.home() / ".blood/bin/blood", "--version").strip(), "commit": run("git", "rev-parse", "--short", "HEAD", cwd=HERE).strip(), "at_the_start": "3e3c400", "disk": run("findmnt", "-no", "FSTYPE,OPTIONS", "-T", tempfile.gettempdir()).strip(),
-       "load_before_each": [round(x, 2) for x in load], "bytes": {n: {f: (p / f).stat().st_size for f in ("tiny", "harness", "broker", "hook", "page") if (p / f).exists() and (n != "now" or f not in ("hook", "page"))} for n, p in PROGRAMS.items()},
+       "load_before_each": [round(x, 2) for x in load], "percent_taken_by_other_machines": taken, "bytes": {n: {f: (p / f).stat().st_size for f in ("tiny", "harness", "broker", "hook", "page") if (p / f).exists() and (n != "now" or f not in ("hook", "page"))} for n, p in PROGRAMS.items()},
        "numbers": {n: {k: middle([r[k] for r in rs]) for k in rs[0]} for n, rs in rounds.items()}}
 pathlib.Path(o.out).write_text(json.dumps(out, indent=1) + "\n")
 print(f"{'':52}{'at the start':>24}{'now':>24}")
