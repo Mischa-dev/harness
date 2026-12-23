@@ -13,11 +13,11 @@ namespace harness.past
 
 /// Change this whenever words, passages or rules are cut or told apart in another way. Marks made
 /// before are then made again.
-const MARKS: u32 = 3
+const MARKS: u32 = 4
 /// A life with fewer things in it is read as it is.
-const LONG: u32 = 256
+const LONG: u32 = 64
 /// After how many more things there are new marks.
-const STEP: u32 = 64
+const STEP: u32 = 32
 /// A piece is closed when it has this many bytes.
 const PIECE: u64 = 65_536
 /// How much of the file is read at once.
@@ -35,7 +35,8 @@ const RECORD: u32 = 0xffff_ffff
 fn mark_of(word: str) -> u32 { (std.hash.wyhash(word, 0) & 0xffff_ffff).to_u32() }
 
 /// The numbers of one text, passage after passage: the number of the thing it is in, how many words the
-/// passage has, how many of those have a mark and what kind it is, and then the marks.
+/// passage has, how many of those have a mark, how many bytes it has and what kind it is, its print,
+/// and then the marks.
 fn mark(mut out: std.bytes.Bytes, n: u32, who: str, text: str, note: bool) {
     for part in passages(text) {
         let low = text[part.0..part.1].lower()
@@ -48,8 +49,11 @@ fn mark(mut out: std.bytes.Bytes, n: u32, who: str, text: str, note: bool) {
         }
         let kind = kind_of(who, text[part.0..part.1], low) | (if note { NOTE } else { 0 })
         out.push_u32_le(n)
-        // No passage has more than half as many words as bytes, so 12 bits are enough for each.
-        out.push_u32_le(count << 16 | marks.len().to_u32() << 4 | kind)
+        // A passage has up to PASSAGE bytes, and at most half as many words.
+        out.push_u32_le(count << 24 | marks.len().to_u32() << 16 | (part.1 - part.0).to_u32() << 4 | kind)
+        let print = Print.of(low)
+        out.push_u64_le(print.a)
+        out.push_u64_le(print.b)
         for m in marks { out.push_u32_le(m) }
     }
 }
@@ -132,21 +136,22 @@ priv fn Search.scan_piece(mut s: Search, b: [u8], maybe: [u64; 64], struck: Vec<
             continue
         }
         let what = std.bytes.load_u32_le(b, i + 4)
-        let end = i + 8 + (what >> 4 & 0xfff).to_u64() * 4
+        let end = i + 24 + (what >> 16 & 0xff).to_u64() * 4
         if end > b.len { return }
         if n != before { before = n; part = 0; deleted = struck.contains(n) }
         part += 1
         let kind = what & 15
         if deleted || kind & NOTE != 0 && !notes { i = end; continue }
         let first = s.shared.len()
-        i += 8
+        let print = Print { a: std.bytes.load_u64_le(b, i + 8), b: std.bytes.load_u64_le(b, i + 16) }
+        i += 24
         while i < end {
             let m = std.bytes.load_u32_le(b, i)
             i += 4
             if maybe[(m >> 6 & 63).to_u64()] >> (m & 63).to_u64() & 1 == 0 { continue }
             for k in 0..s.q.marks.len() { if s.q.marks[k] == m { s.share(first, k); break } }
         }
-        s.passed(.{ n, part: part.to_u32(), place, words: what >> 16, from: 0, to: 0, boost: 1.0 }, first, kind)
+        s.passed(.{ n, part: part.to_u32(), place, words: what >> 24, from: 0, to: 0, long: what >> 4 & 0xfff, print, boost: 1.0 }, first, kind)
     }
 }
 

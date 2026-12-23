@@ -47,8 +47,42 @@ struct Hit {
     words: u32
     from: u32
     to: u32
+    /// How many bytes it has. What can't fit is never read.
+    long: u32
+    print: Print
     boost: f64
     score: f64 = 0.0
+}
+
+/// The words of a passage in 128 bits, so two can be compared without reading either.
+@derive(Copy)
+struct Print { a: u64 = 0, b: u64 = 0 }
+
+@inline
+fn Print.add(mut p: Print, mark: u32) {
+    let bit = 1u64 << (mark >> 13 & 63).to_u64()
+    if mark >> 19 & 1 == 0 { p.a = p.a | bit } else { p.b = p.b | bit }
+}
+
+/// `low` is in small letters.
+fn Print.of(low: str) -> Print {
+    let out = Print {}
+    for w in low.split(" ") { out.add(mark_of(w)) }
+    out
+}
+
+fn ones(x: u64) -> u64 {
+    let x = x - (x >> 1 & 0x5555_5555_5555_5555)
+    let x = (x & 0x3333_3333_3333_3333) + (x >> 2 & 0x3333_3333_3333_3333)
+    let x = (x + (x >> 4)) & 0x0f0f_0f0f_0f0f_0f0f
+    std.u64.wrapping_mul(x, 0x0101_0101_0101_0101) >> 56
+}
+
+/// Whether two passages say the same but for a few words, like two reports of one machine. The best
+/// two of a kind are enough, or they would leave no room for anything else.
+fn alike(a: Print, b: Print) -> bool {
+    let most = std.num.max<u64>(ones(a.a) + ones(a.b), ones(b.a) + ones(b.b))
+    most > 0 && (ones(a.a & b.a) + ones(a.b & b.b)) * 10 >= most * 7
 }
 
 /// A word of the question, by its number, and how often it is there.
@@ -135,7 +169,8 @@ fn Search.look(mut s: Search, n: u32, at: i64, who: str, text: str) {
         }
         let kind = kind_of(who, piece, low)
         if kind & RULE != 0 || s.shared.len() > from { s.texts.push(.{ n, part: nth.to_u64(), at, who: who.clone(), text: piece.clone() }) }
-        s.passed(.{ n, part: nth, place: 0, own: s.texts.len().to_u32(), words: count, from: 0, to: 0, boost: 1.0 }, from, kind)
+        let print = if s.shared.len() > from { Print.of(low) } else { Print {} }
+        s.passed(.{ n, part: nth, place: 0, own: s.texts.len().to_u32(), words: count, from: 0, to: 0, long: piece.len().to_u32(), print, boost: 1.0 }, from, kind)
     }
 }
 
@@ -185,22 +220,17 @@ fn Search.weigh(mut s: Search, least: f64) {
 
 /// Those that anyone will look at, best first.
 priv fn first_of(hits: Vec<Hit>, least: f64) -> Vec<Hit> {
-    let out: Vec<Hit> = []
-    let full = false
+    // Their scores and where they are, as moving whole hits around takes longer.
+    let out: Vec<(f64, u64)> = []
     // From the newest back, as newer ones win between equals and the rest is then passed over.
     for i in 0..hits.len() {
-        let h = hits[hits.len() - 1 - i]
-        if h.score < least || full && !better(h, out[MOST_LOOKED_AT - 1]) { continue }
-        out.push(h)
-        if out.len() == MOST_LOOKED_AT * 4 {
-            harness.small.sort(mut out) { a, b => better(a, b) }
-            out.truncate(MOST_LOOKED_AT)
-            full = true
-        }
+        let at = hits.len() - 1 - i
+        let score = hits[at].score
+        if score < least || out.len() == MOST_LOOKED_AT && score < out[0].0 { continue }
+        harness.small.keep_best(mut out, MOST_LOOKED_AT, (score, at)) { a, b => if a.0 != b.0 { a.0 > b.0 } else { better(hits[a.1], hits[b.1]) } }
     }
-    harness.small.sort(mut out) { a, b => better(a, b) }
-    out.truncate(MOST_LOOKED_AT)
-    out
+    harness.small.sort(mut out) { a, b => if a.0 != b.0 { a.0 > b.0 } else { better(hits[a.1], hits[b.1]) } }
+    [hits[o.1] for o in out]
 }
 
 /// After this many that didn't fit or are in sight, nobody looks further. With 64, one development
@@ -210,16 +240,17 @@ const MOST_LOOKED_AT: u64 = 128
 /// The best of `from` that fit in `room` bytes and aren't in sight, oldest first.
 fn Search.chosen(s: Search, from: Vec<Hit>, room: u64, seen: str, src: Source) -> Vec<Passage> needs { harness.store.Shelf } fails { std.sys.IoError } {
     let out: Vec<Passage> = []
-    let kinds: Vec<Vec<u32>> = []
+    let kinds: Vec<Print> = []
     let left = room
     for h in from {
         if left < LABEL { break }
+        if !src.rules && (h.long.to_u64() + LABEL > left || kinds.count({ k => alike(k, h.print) }) >= 2) { continue }
         for p in src.read(s, h)? {
             if p.text.len() + LABEL > left { continue }
-            let words = [mark_of(w) for w in p.text.lower().split(" ")]
-            if kinds.count({ k => alike(k, words) }) >= 2 || seen.contains(p.text) { continue }
+            let print = if src.rules { Print.of(p.text.lower()) } else { h.print }
+            if src.rules && kinds.count({ k => alike(k, print) }) >= 2 || seen.contains(p.text) { continue }
             left -= p.text.len() + LABEL
-            kinds.push(words)
+            kinds.push(print)
             out.push(p.clone())
         }
     }
@@ -284,16 +315,6 @@ priv fn rules_in(p: Passage) -> Vec<Passage> {
         out.push(one)
     }
     out
-}
-
-/// Whether two passages say the same but for a few words, like two reports of one machine. The best
-/// two of a kind are enough, or they would leave no room for anything else.
-priv fn alike(a: Vec<u32>, b: Vec<u32>) -> bool {
-    let most = std.num.max<u64>(a.len(), b.len())
-    if std.num.min<u64>(a.len(), b.len()) * 10 < most * 7 { return false }
-    let same: u64 = 0
-    for w in a { if b.contains(w) { same += 1 } }
-    same * 10 >= most * 7
 }
 
 /// What a turn that is about to start needs from before. Empty when there is nothing.
@@ -655,13 +676,16 @@ priv fn is_rule(text: str) -> bool {
 
 /// Whether one of these is there as whole words.
 priv fn has_one(text: str, of: [str]) -> bool {
-    for r in of {
-        let found: Option<u64> = try text.find(r)
-        let .Some(at) = found else { continue }
-        let b: [u8] = text
-        if at > 0 && is_letter(b[at - 1]) || at + r.len() < b.len && is_letter(b[at + r.len()]) { continue }
-        if (r == "always" || r == "never") && OTHERS.any({ o => text[..at].ends_with(o) }) { continue }
-        return true
+    let b: [u8] = text
+    for at in 0..b.len {
+        if at > 0 && is_letter(b[at - 1]) { continue }
+        // Few begin with the same letter, so looking at that is nearly all there is to do.
+        for r in of {
+            let end = at + r.len()
+            if r.byte(0) != b[at] || end > b.len || !ends(b[..end], r) || end < b.len && is_letter(b[end]) { continue }
+            if (r == "always" || r == "never") && OTHERS.any({ o => text[..at].ends_with(o) }) { continue }
+            return true
+        }
     }
     false
 }

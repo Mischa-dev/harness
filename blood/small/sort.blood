@@ -25,3 +25,16 @@ priv fn sink<T>(mut list: Vec<T>, from: u64, end: u64, before: (T, T) -> bool) {
         at = next
     }
 }
+
+/// Adds one to a list of up to `most`, and then the last of them has to go. Start with none and sort
+/// when all are there: until then the last is at the front, and the rest in no order.
+pub fn keep_best<T>(mut list: Vec<T>, most: u64, move item: T, before: (T, T) -> bool) {
+    if list.len() < most {
+        list.push(move item)
+        let at = list.len() - 1
+        while at > 0 && before(list[(at - 1) / 2], list[at]) { list.swap(at, (at - 1) / 2); at = (at - 1) / 2 }
+    } else if most > 0 && before(item, list[0]) {
+        list[0] = move item
+        sink(mut list, 0, most, before)
+    }
+}

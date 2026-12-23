@@ -26,3 +26,18 @@ test "a list of any length and order is sorted" {
         assert list == right
     }
 }
+
+test "the best of many are kept, whatever the order they come in" {
+    let x: u64 = 7
+    for most in [0u64, 1, 2, 5, 40] {
+        let (all, best): (Vec<u64>, Vec<u64>) = ([], [])
+        for _ in 0..200 {
+            x = (x * 1_103_515_245 + 12_345) % 2_147_483_648
+            all.push(x % 500)
+            keep_best(mut best, most, x % 500) { a, b => a > b }
+        }
+        sort(mut all) { a, b => a > b }
+        sort(mut best) { a, b => a > b }
+        assert best == all.slice(0, most)
+    }
+}

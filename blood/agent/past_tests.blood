@@ -67,7 +67,9 @@ test "an owner's rule is one, and a part of a word isn't" {
 
 test "how an owner wants to be answered is a rule, and somebody's habit isn't" {
     assert is_rule("340 grams. that would've been enough.") && is_rule("nice. you did it again.") && is_rule("stay quiet in there.")
-    assert is_rule("she's always late. always ask twice.")
+    assert is_rule("she's always late. always ask twice.") && is_rule("it's never late, so never wait")
+    // The end of a sentence may be the beginning of a rule, and no more than that.
+    assert !is_rule("that was with") && !is_rule("i pre") && is_rule("say it without me")
     assert !is_rule("she hums, and it's always the same tune.") && !is_rule("we were never there") && !is_rule("the stop is closed")
 }
 
