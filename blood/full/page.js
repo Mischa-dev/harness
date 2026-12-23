@@ -27,6 +27,12 @@ const assert = require("assert");
     assert.equal(await life.locator("img").count(), 0, "what an agent wrote became HTML");
     assert.equal(await life.getByText("hello", { exact: true }).count(), 1, "a message is there twice");
 
+    await page.locator("#knows summary").click();
+    await page.locator("#knows").getByText("rent: due on the 1st").waitFor();
+    await page.locator("#knows").getByText("water the plants").waitFor();
+    await picture(page, "knows");
+    await page.locator("#knows summary").click();
+
     await page.reload();
     await life.getByText("Rent is paid.").waitFor();
     await picture(page, "after");

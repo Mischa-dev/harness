@@ -116,6 +116,9 @@ struct Standing {
     name: str
     what: str
     questions: Vec<Question>
+    notes: Vec<harness.core.Note>
+    /// What is still to come, soonest first.
+    due: Vec<harness.core.Due>
     /// Spent today, in millionths of a dollar, what it may spend, and in all.
     today: u64
     limit: u64
@@ -134,12 +137,12 @@ fn standings(root: str) -> Vec<Standing>
         for q in questions { what.push("needs your yes for ${q.tool} (${q.call})") }
         if s.paused is .Some(why) { what.push("paused, because $why") } else if s.turn is .Some(_) { what.push("at work") }
         if !s.workers.is_empty() { what.push("${s.workers.len()} workers") }
-        let next: i64 = 0
-        for d in s.due { if next == 0 || d.at < next { next = d.at } }
-        if next != 0 { what.push("next reminder ${harness.core.clock_text(next + me.rules.offset.to_i64() * 60_000)}") }
+        let due = [d.clone() for d in s.due]
+        due.sort_by { a, b => a.at.cmp(b.at) }
+        if !due.is_empty() { what.push("next reminder ${harness.core.clock_text(due[0].at + me.rules.offset.to_i64() * 60_000)}") }
         if what.is_empty() { what.push("resting") }
         let today = if s.budget.day == (now() + me.rules.offset.to_i64() * 60_000) / harness.core.DAY { s.budget.spent } else { 0 }
-        out.push(.{ name: name.clone(), what: std.text.join(what, ", "), questions, today, limit: me.rules.daily_limit, total: s.budget.total })
+        out.push(.{ name: name.clone(), what: std.text.join(what, ", "), questions, notes: [n.clone() for n in s.notes], due, today, limit: me.rules.daily_limit, total: s.budget.total })
     }
     out
 }

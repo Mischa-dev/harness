@@ -20,7 +20,12 @@ nav button { display: block; width: 100%; text-align: left; padding: .5rem .65re
 nav button:hover { background: var(--mine); }
 nav button[aria-current=true] { background: var(--mine); font-weight: 600; }
 nav small { display: block; font-weight: 400; font-size: .8rem; line-height: 1.35; color: var(--quiet); }
-main { display: grid; grid-template-rows: 1fr auto; min-width: 0; min-height: 0; }
+main { display: grid; grid-template-rows: auto 1fr auto; min-width: 0; min-height: 0; }
+#knows { border-bottom: 1px solid var(--line); padding: .5rem 1.25rem; font-size: .9rem; max-height: 50vh; overflow: auto; }
+#knows > * { max-width: 44rem; margin: 0 auto; overflow-wrap: anywhere; }
+#knows summary { color: var(--quiet); cursor: pointer; }
+#knows h2 { font-size: .8rem; color: var(--quiet); margin-top: .6rem; }
+#knows p { white-space: pre-wrap; margin-top: .25rem; }
 #life { overflow: auto; padding: 1.5rem 1.25rem; }
 #life > * { max-width: 44rem; margin: 0 auto 1rem; overflow-wrap: anywhere; }
 .said { white-space: pre-wrap; }
@@ -48,6 +53,7 @@ button.do:hover { border-color: var(--quiet); }
 </style>
 <nav aria-label="Agents"></nav>
 <main>
+  <details id="knows"><summary>Notes and reminders</summary><div></div></details>
   <div id="life" role="log" aria-label="Conversation"></div>
   <form>
     <p id="trouble" role="status"></p>
@@ -87,7 +93,18 @@ function showAgents() {
     b.onclick = () => choose(a.name);
     return b;
   }));
+  showKnown(agents.find(a => a.name === now));
   $("#stop").hidden = !agents.some(a => a.name === now && a.what.includes("at work"));
+}
+
+function showKnown(a) {
+  const part = (title, lines, none) => [make("h2", "", title), ...(lines.length ? lines : [none]).map(t => make("p", "", t))];
+  const when = d => new Date(d.at).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  $("#knows").hidden = !a;
+  if (a) $("#knows div").replaceChildren(
+    ...part("Notes", a.notes.map(n => n.key + ": " + n.text), "None yet."),
+    ...part("Reminders", a.due.map(d => when(d) + (d.again ? ", and again: " : ": ") + d.text), "None."),
+    ...part("Spent in all", [a.total]));
 }
 
 function showLife() {

@@ -342,8 +342,9 @@ def test_the_page_in_a_browser():
     def brain(a):
         if not a.tools: return say("It was paid.")
         if "earlier call" in newest(a): return say("Rent is paid. <img src=x onerror=document.title='broken'>")
-        if results(a): return say("I need your yes for the rent.")
-        return call("bank__pay", bill="rent") if "rent" in newest(a) else say("Hello, Sam.")
+        if "rent please" in newest(a): return say("I need your yes for the rent.") if results(a) else call("bank__pay", bill="rent")
+        if results(a): return say("Hello, Sam.")
+        return {"calls": [("remember", {"key": "rent", "text": "due on the 1st"}), ("remind", {"key": "plants", "text": "water the plants", "in_minutes": 4_320})]}
     h = Home(brain); paid = with_server(h, {"pay": "ask"}); h.start(); p, port, word = web(h)
     try:
         out = subprocess.run(["node", "full/page.js", f"http://127.0.0.1:{port}/#{word}", os.environ.get("PICTURES", "")], capture_output=True, text=True, timeout=60)

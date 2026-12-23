@@ -168,10 +168,17 @@ priv fn Tab.answer(t: Tab, status: u64, kind: str, body: str) needs { std.sys.Ne
 priv fn agents_json(root: str) -> str
     needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable, harness.log.Corrupt, harness.settings.Problem } {
     let out = [
-        "{\"name\":${std.json.encode(a.name)},\"questions\":[${std.text.join(["{\"call\":${q.call},\"tool\":${std.json.encode(q.tool)},\"with\":${std.json.encode(q.with)}}" for q in a.questions], ",")}],\"what\":${std.json.encode(a.what)},\"today\":${std.json.encode(dollars(a.today))},\"limit\":${std.json.encode(dollars(a.limit))}}"
+        "{\"name\":${std.json.encode(a.name)},\"questions\":[${std.text.join(["{\"call\":${q.call},\"tool\":${std.json.encode(q.tool)},\"with\":${std.json.encode(q.with)}}" for q in a.questions], ",")}],\"what\":${std.json.encode(a.what)},\"today\":${std.json.encode(dollars(a.today))},\"limit\":${std.json.encode(dollars(a.limit))},\"total\":${std.json.encode(dollars(a.total))},${knows(a)}}"
         for a in standings(root)?
     ]
     "[${std.text.join(out, ",")}]"
+}
+
+/// What an agent carries with it: its notes and its reminders.
+priv fn knows(a: Standing) -> str {
+    let notes = std.text.join(["{\"key\":${std.json.encode(n.key)},\"text\":${std.json.encode(n.text)}}" for n in a.notes], ",")
+    let due = std.text.join(["{\"at\":${d.at},\"again\":${d.repeat != .Once},\"text\":${std.json.encode(d.text)}}" for d in a.due], ",")
+    "\"notes\":[$notes],\"due\":[$due]"
 }
 
 /// The newest part of an agent's life. A long one is in several logs, and the last two are enough.
