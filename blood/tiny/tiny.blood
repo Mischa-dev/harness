@@ -1,7 +1,7 @@
 /// `tiny FOLDER NAME` lives one agent in the terminal. `echo hello | tiny FOLDER NAME` asks once.
 ///
 /// It has the log, the walls, the budget and the notes that every agent has, and only its own
-/// tools. Adding a kit is a line in `effects`, `run` and `specs`.
+/// tools. `examples/shop` shows how to give it more.
 namespace harness.tiny
 
 struct Screen {
@@ -44,23 +44,34 @@ layer harness.mind.Interrupt.Never: harness.mind.Interrupt {
 }
 
 /// All of the machine it uses.
-bundle Machine = { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live, std.sys.SystemStdio }
+pub bundle Machine = { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live, std.sys.SystemStdio }
 
 pub fn main() -> u8 {
-    provide { Machine } {
-        let args = std.os.args()
-        if args.len() != 2 { std.sys.Stdio.eprintln("usage: tiny FOLDER NAME"); return 2 }
-        try { live(args[0], args[1])?; 0 } catch {
-            harness.settings.Problem { file, line, what } => { std.sys.Stdio.eprintln("$file:$line: $what"); 1 }
-            harness.log.Busy {} => { std.sys.Stdio.eprintln("${args[1]} is already running."); 1 }
-            harness.log.Corrupt { at } => { std.sys.Stdio.eprintln("The log is damaged at byte $at."); 1 }
-            harness.agent.Unreadable {} => { std.sys.Stdio.eprintln("The log is from a newer version."); 1 }
-            std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("This failed: $path"); 1 }
-        }
+    provide { Machine } { provide { harness.policy.Toolbox.None } { harness.tiny.start() } }
+}
+
+/// No other tools than the agent's own.
+layer harness.policy.Toolbox.None: harness.policy.Toolbox {
+    fn specs() -> Vec<harness.core.ToolSpec> { [] }
+    fn effects(_name: str, _arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } { [] }
+    fn run(_call: harness.policy.Cleared, _me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } { .{ text: "" } }
+}
+
+/// Lives the agent that the command line names, with the tools of the toolbox around it as well as
+/// its own. A program for another kind of agent is a toolbox and a `main` that calls this.
+pub fn start() -> u8 needs { Machine, harness.policy.Toolbox } {
+    let args = std.os.args()
+    if args.len() != 2 { std.sys.Stdio.eprintln("usage: PROGRAM FOLDER NAME"); return 2 }
+    try { live(args[0], args[1])?; 0 } catch {
+        harness.settings.Problem { file, line, what } => { std.sys.Stdio.eprintln("$file:$line: $what"); 1 }
+        harness.log.Busy {} => { std.sys.Stdio.eprintln("${args[1]} is already running."); 1 }
+        harness.log.Corrupt { at } => { std.sys.Stdio.eprintln("The log is damaged at byte $at."); 1 }
+        harness.agent.Unreadable {} => { std.sys.Stdio.eprintln("The log is from a newer version."); 1 }
+        std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("This failed: $path"); 1 }
     }
 }
 
-fn live(root: str, name: str) needs { Machine }
+fn live(root: str, name: str) needs { Machine, harness.policy.Toolbox }
     fails { harness.settings.Problem, harness.log.Busy, harness.log.Corrupt, harness.agent.Unreadable, std.sys.IoError } {
     let home = harness.home.Home.read(root)?
     let me = home.agent(name, now())?
@@ -74,7 +85,7 @@ fn live(root: str, name: str) needs { Machine }
     let input = std.bytes.Bytes.new()
     provide {
         harness.agent.Door.Terminal(screen), harness.own.Outlet.Terminal(screen), harness.mind.Interrupt.Never,
-        harness.agent.Mind.Http(broker, models, models[0]), harness.policy.Toolbox.Own,
+        harness.agent.Mind.Http(broker, models, models[0]), harness.policy.Toolbox.OwnAnd,
     } {
         let setup = harness.agent.Setup { system: me.system.clone(), gate: harness.policy.Gate.new(me.policy), rules: me.rules }
         loop {

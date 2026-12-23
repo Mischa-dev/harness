@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A tour of the harness, for `make demo`: demo.py [--fast]. Everything runs for real except the model,
 which is a few rules in `brain` below. So nothing here costs money, needs a key or leaves this machine."""
-import json, os, re, subprocess, sys, tempfile, time
+import json, os, re, shutil, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "full"))
 from pretend import *
 import e2e
@@ -65,7 +65,9 @@ def main():
         tell("\nThose were two processes. What the first one learned was in the folder.")
 
         title("2. The same agent in the full harness")
-        tell(f"{full / 1e6:.2f} MB, with workers, a sandbox, Code Mode, MCP, channels and as many agents as you like. It takes over the same folder.")
+        tell(f"{full / 1e6:.2f} MB, with workers, a sandbox, Code Mode, MCP, channels and as many agents as you like. It takes over the same folder, and gets the character and the skills of packs/assistant.")
+        pack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "packs", "assistant")
+        shutil.copy(pack + "/agent.md", h.agent); shutil.copytree(pack + "/skills", h.agent + "/skills")
         h.host = subprocess.Popen([BIN + "/harness", "start"], env=h.env, stderr=open(h.path + "/harness.log", "a")); time.sleep(.2)
         talk("How do I take my coffee?")
         tell(f"\nIt holds {memory():.1f} MB of memory, and nothing runs until something happens.")

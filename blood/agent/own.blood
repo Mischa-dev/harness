@@ -24,6 +24,21 @@ pub layer harness.policy.Toolbox.Own: harness.policy.Toolbox needs { Outlet, std
     }
 }
 
+/// The agent's own tools, and those of the toolbox around it.
+pub layer harness.policy.Toolbox.OwnAnd: harness.policy.Toolbox needs { harness.policy.Toolbox, Outlet, std.sys.Fs } {
+    fn specs() -> Vec<harness.core.ToolSpec> {
+        let all = harness.own.specs()
+        all.append_cloned(harness.policy.Toolbox.specs())
+        all
+    }
+    fn effects(name: str, arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
+        harness.own.effects(name, arguments) ?? harness.policy.Toolbox.effects(name, arguments)?
+    }
+    fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+        harness.own.run(call, me)? ?? harness.policy.Toolbox.run(call, me)?
+    }
+}
+
 pub fn specs() -> Vec<harness.core.ToolSpec> {
     [
         spec("say", "Send a message. Your reply to whoever wrote to you goes out by itself, so use this for everyone else, or to say something before you are done.",

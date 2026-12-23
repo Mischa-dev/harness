@@ -170,3 +170,29 @@ test "outside words wait for the reader, and the owner doesn't wait for either" 
     s.apply(.{ at: s.at, event: asks("owner", .Owner, OWNER) })
     assert next(s, .{}, s.retry_at) is .Ask
 }
+
+test "a chat with the owner doesn't slow down what comes after it" {
+    let s = State {}
+    for i in 0..100 { for e in [asks("$i", .Owner, OWNER), ask(), replies("")] { s.apply(.{ at: at(12), event: e.clone() }) } }
+    s.apply(.{ at: at(12), event: asks("bo", .Team, "chat/1") })
+    assert next(s, .{}, at(12)) is .Ask
+}
+
+test "words to the agent are never judged as talk" {
+    let rules = Rules { sift: true }
+    let s = after([heard("a", "nice weather", .Team)])
+    assert next(s, rules, s.at) is .Sift { .. }
+    s = after([.Heard { key: "a", from: "Bo", text: "can you look?", trust: .Team, urgent: false, reply_to: "chat/1" }])
+    assert next(s, rules, s.at) is .Ask
+}
+
+test "what comes back late goes to whoever asked for it" {
+    // A yes that came after its turn was over, and a worker's report.
+    let s = after([
+        asks("bo", .Team, "chat/1"), ask(), acts(), .Hired { worker: .{ n: 7, task: "", changes: [], limit: 0 } },
+        .Held { call: 1, why: "", until: std.i64.MAX }, ask(), replies("asked"), .Finished { call: 2, text: "Sent.", failed: false },
+        .Answered { call: 1, yes: true }, .Started { call: 1, messages: 0 }, .Finished { call: 1, text: "paid", failed: false },
+        .Returned { worker: 7, text: "read", cost: 0 },
+    ])
+    assert [a.reply_to.clone() for a in s.inbox] == ["chat/1", "chat/1"]
+}

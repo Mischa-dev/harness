@@ -1,0 +1,44 @@
+/// `shop FOLDER NAME` is an agent that looks after the stock of a small shop.
+///
+/// It has two tools of its own. `stock` only reads, so it runs whenever the agent likes, and again
+/// after a crash. `order` spends money, so the owner has to say yes to each one, and it is never
+/// done twice. Nothing below does any of that: the tools say what they would do, and the walls and
+/// the log see to the rest.
+namespace harness.shop
+
+const STOCK: str = """
+flour    3 bags   enough for 2 days
+sugar   11 bags   enough for 3 weeks
+yeast    0 packs  used up
+"""
+
+layer harness.policy.Toolbox.Shop: harness.policy.Toolbox needs { std.sys.Fs } {
+    fn specs() -> Vec<harness.core.ToolSpec> {
+        [
+            .{ name: "stock", description: "What is in the store room.", parameters: r#"{"type":"object","properties":{}}"# },
+            .{
+                name: "order", description: "Order something from the supplier.",
+                parameters: r#"{"type":"object","properties":{"item":{"type":"string"},"count":{"type":"integer"}},"required":["item","count"]}"#,
+            },
+        ]
+    }
+    fn effects(name: str, _arguments: std.json.Value) -> Vec<harness.policy.Effect> {
+        if name == "order" { [.Action { name: "spend" }] } else { [] }
+    }
+    fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+        if call.name() == "stock" { return .{ text: STOCK } }
+        // A real one would call the supplier here, with `me.key` as the order's own number. It is
+        // the same if this call is ever made again, so the supplier can tell.
+        let line = "${std.json.encode(call.arguments())} ${me.key}\n"
+        try {
+            let book = std.sys.Fs.open("${me.home}/orders", .Append)?
+            defer std.sys.Fs.close_quiet(move book)
+            std.sys.Fs.write_all(book, std.bytes.of_str(line))?
+        } catch { _ => fail harness.policy.ToolFailed { why: "the order book can't be written" } }
+        .{ text: "Ordered." }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { harness.tiny.Machine } { provide { harness.policy.Toolbox.Shop } { harness.tiny.start() } }
+}

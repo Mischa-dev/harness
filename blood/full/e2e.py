@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests bin/harness from the outside, with a pretend model: e2e.py [WORDS]. Each test has a home of its
 own, and they run side by side. WORDS picks the tests with these words in their names."""
-import concurrent.futures, json, os, random, re, sys, threading, time, traceback
+import concurrent.futures, json, os, random, re, subprocess, sys, threading, time, traceback
 from pretend import *
 
 TOOL_SERVER = '''
@@ -323,6 +323,37 @@ def crash(seed):
         done = paid(); assert len(done) == len(set(done)), f"paid twice: {done}"
         return kills
     finally: h.close()
+
+def test_the_assistant_pack_is_complete():
+    def brain(a): return say("hi")
+    h = Home(brain)
+    try:
+        pack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../packs/assistant")
+        assert h.run("new", "bea", pack).returncode == 0
+        # The owner agrees to everything it asks for, and it has to make sense.
+        h.edit("agents/bea/settings", lambda t: re.sub("(?m)^# (quiet|unasked_per_day|look_every)", r"\1", t))
+        out = h.run("check"); assert out.returncode == 0, out.stdout + out.stderr
+        assert h.run("talk", "bea", stdin="hello\n").returncode == 0
+        for skill in os.listdir(pack + "/skills"): assert f"- {skill}: how to " in h.provider.asked[0].system
+        h.run("stop")
+    finally: h.close()
+
+def test_an_agent_with_tools_of_its_own():
+    def brain(a):
+        done, said = results(a), newest(a)
+        if "Your earlier call to order" in said: return say("Yeast is on its way.")
+        if not done: return call("stock")
+        return call("order", item="yeast", count=20) if len(done) == 1 else say("I'd like to order yeast.")
+    h = Home(brain)
+    broker = subprocess.Popen([BIN + "/broker", h.path + "/broker.settings"], stderr=subprocess.DEVNULL)
+    def shop(line): return subprocess.run([BIN + "/shop", h.path, "ada"], input=line + "\n", capture_output=True, text=True, timeout=20).stdout
+    try:
+        while not os.path.exists(h.path + "/broker.sock"): time.sleep(0.002)
+        out = shop("Is anything running out?"); number = re.search(r"/yes (\d+)", out).group(1)
+        assert "yeast    0 packs" in h.provider.asked[1].all and not os.path.exists(h.agent + "/orders")
+        assert "on its way" in shop(f"/yes {number}"); shop(f"/yes {number}")
+        assert open(h.agent + "/orders").read().count("yeast") == 1
+    finally: broker.terminate(); broker.wait(); h.close()
 
 def test_work_that_a_kill_broke_off_goes_on_side_by_side():
     def brain(a): time.sleep(0.4); return say("done")
