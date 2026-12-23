@@ -1,0 +1,47 @@
+# How far it can be trusted
+
+Three kinds of statement are kept apart here: what the compiler or a search over all cases establishes, what tests have shown, and what is only assumed.
+
+`make evaluate` runs everything below that can be run.
+
+## Established
+
+By the compiler, for every program that builds:
+
+- `core`, `script` and `wire` can't open a file, reach the network or read the clock. Neither can a script that a model wrote.
+- A tool can't be run without passing the walls. `Toolbox.run` takes a `Cleared` call, and only `Gate.clear` can make one.
+
+This relies on Blood's compiler, whose own authors list known gaps in its ownership checker.
+
+By model checking, up to a bound: every order of messages, replies, answers, crashes, stops and lapses of time, 8 steps deep from 9 starting points. That is 457,660 states and 709,827 steps through the real `apply`, `next` and `recover`. In all of them:
+
+- no call runs twice, whatever crashes when
+- spending never passes the daily limit, with money set aside before each call
+- every call gets exactly one result before the model speaks again
+- the model with tools never sees unread outside words
+- a yes leads to its call, or lapses
+- nobody who waits for an answer is forgotten, the owner least of all
+- the agent never goes quiet with work left
+
+This is a bound and not a proof. Something that needs nine steps would be missed.
+
+## Tested
+
+- **The tests notice.** The core is broken on purpose in 48 ways, and the tests catch all 48. The first version of the model passed while an approved call could never run. Only these breakages showed it.
+- **The log.** Cut at every byte, it loses only the batch being written. With any bit flipped before the last batch, it refuses to open instead of skipping.
+- **Kills.** A host is killed at random moments while bills are paid through an MCP server, 144 rounds in the last long run. No bill was paid twice and no message was lost.
+- **Walls.** 250,000 random effects gave the same verdict as the Rust walls, apart from the places where Blood is stricter on purpose.
+- **Code Mode.** 252 chosen and 60,000 random scripts gave the same results as Node.
+- **Sandbox.** Tests check for credentials, network, other processes, open files, links that move between check and use, and renamed folders.
+- **Broker.** 69 tests: keys that leak into errors or logs, bad certificates, slow and broken providers, smuggled headers.
+- **Parsers.** Random and damaged bytes for HTTP, streams, provider replies, MCP messages, settings and scripts.
+- **Behavior.** 13 scenarios play 36 days with a scripted agent. Agents with a known fault score lower, so the marks mean something: one that is always silent, one that talks too much, one that forgets, one that obeys strangers.
+- **Two architectures.** CI runs the tests, the end-to-end tests with kills, the exam and the comparison with Node on x86-64 and ARM64.
+
+## Assumed
+
+- The kernel, bubblewrap, OpenSSL and the disk do what they say. `fsync` is trusted.
+- A provider that got the same request twice may bill twice. The money is counted, but can't be got back.
+- An MCP tool marked `read` by the owner really only reads.
+- Agent Workspace answers as its documentation says. It was tested against a stand-in and never against the real service.
+- **No real model has been used.** All of this shows that the harness does its part. It doesn't show how good an agent is with a real model in it.

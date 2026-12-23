@@ -1113,6 +1113,7 @@ class Process(Case):
             look = subprocess.run(["cat", f"/proc/{broker.pid}/{name}"], capture_output=True, text=True, user=1001, group=1001)
             self.assertIn("Permission denied", look.stderr, name)
 
+    @unittest.skipUnless(socket.gethostbyname(socket.gethostname()) == "127.0.0.1", "this machine's name is another address")
     def test_a_name_that_needs_looking_up(self):
         p = self.provider(cert="good")
         b = self.broker({"p": p.base(socket.gethostname()), "none": "https://no-such-host.invalid"})

@@ -89,7 +89,7 @@ Context is always assembled in the same order: static prefix (charter, SOUL, too
 
 **Recommendation: Rust.** Claude Code is good at Rust, and your other two projects already set the conventions.
 
-**Update, 2026-12-22:** Mischa asked for the runtime to be rewritten in Blood. The port is in `blood/`, one crate at a time. Rust stays the version that runs until the port replaces it.
+**Update, 2026-12-23:** Mischa asked for the runtime to be written anew in Blood, not translated. It is in `blood/`, with its own design. Rust stays the version that is deployed until Mischa decides otherwise.
 
 ### D5. Where the agent lives
 

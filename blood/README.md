@@ -1,49 +1,72 @@
-# The runtime in Blood
+# The harness in Blood
 
-A port of the teammate runtime from Rust to [Blood](https://blood-lang.org), one crate at a time. The Rust version is still the one that runs. Nothing here is wired into the daemon.
+A small runtime for agents that live for years: they remember, wake when something happens, use tools, hire helpers, ask before they do something risky, and survive being killed at any moment. It is written in [Blood](https://blood-lang.org).
 
-## What's here
+**Status:** complete enough to use, and never yet used with a real model. The Rust runtime in this repository is still the one that is deployed.
 
-| Part | Status |
-| --- | --- |
-| Safety walls, tool executor, schema checks (from `crates/tools`) | Ported |
-| Model message formats (`crates/providers`) | Next |
-| `store`, then the loop and simulator, then workers and the daemon | Later |
-
-A tool can only be run by the executor. `Toolbox.run` takes a `Cleared` call, and only `Executor.execute` can make one, so other code that tries to run a tool directly doesn't compile.
-
-## Commands
-
-Install Blood 0.0.19, then from this folder:
+## Try it
 
 ```sh
-blood check
-blood test
-blood lint
+tools/get-blood.sh                      # the pinned compiler, in ~/.blood
+export PATH="$HOME/.blood/bin:$PATH"
+blood pkg fetch
+make demo                               # a tour with a pretend model. No key, no cost
 ```
 
-`blood lint` warns that the executor isn't used yet. That stays true until the loop is ported.
+With Nix, `nix develop` in this folder gives you the compiler and everything else, and `nix build` makes the programs.
 
-To compare the Blood walls with the Rust ones on 50,000 random effects, from the repository root:
+With a model:
 
 ```sh
-cargo build -p harness-tools --example policy_judge
-(cd blood && blood build -o ./judge)
-python3 blood/compare.py
+make small && export PATH="$PWD/bin:$PATH"
+harness init anthropic MODEL            # or openai, or the address of a server of your own
+harness talk
 ```
 
-CI doesn't run any of this yet.
+## Check it
 
-## Where it differs from Rust
+```sh
+make evaluate                           # every check and measurement, with a report. QUICK=1 is shorter
+```
 
-- **Links to nowhere.** The Rust walls allow writing to a link inside the work area whose target doesn't exist yet, even when that target is outside. Blood follows the link and judges where it leads.
-- **Paths that can't be followed**, such as a link loop or a path through a file, are refused.
-- **Repeated arguments.** A call that gives the same argument twice is refused.
+The measurements are in [docs/results.json](docs/results.json).
 
-As in Rust, the walls judge a path before the tool opens it, so a tool must not follow links when it opens files.
+How it compares with the earlier versions is in [docs/versus.md](docs/versus.md).
 
-## What we know about the rest
+## What it does
 
-- **SQLite:** Blood's own engine (`bsqlite`) can't open the runtime's databases. It lacks the expression index in migration 1 and the update in migration 7. Calling the real SQLite library from Blood ran all seven migrations and gave the same schema as real SQLite.
-- **HTTPS:** Blood's TLS isn't audited. The key-holding proxy and the Agent Workspace client should stay in Rust until it is.
-- **Blood itself** is an early pre-alpha and makes no compatibility promise before 1.0, so pin the version.
+- **Remembers.** Everything goes into a log, notes stay across conversations, and `recall` searches all of it.
+- **Has a sense of time.** Reminders, routines, quiet hours, and a number of unasked messages for each day.
+- **Works.** Files, programs in a sandbox, MCP servers, small scripts over many files or results, and workers that go on side by side.
+- **Asks first.** What each tool may do is your choice. A yes is for one exact call, and it happens once.
+- **Keeps strangers at a distance.** Mail and web pages go through a reader that can't do anything.
+- **Watches the money.** Limits for a day, for good, and for each piece of work it gives away.
+- **Costs nothing at rest.** An agent is a folder. A thousand of them fit in one small process.
+
+## Where things are
+
+`harness init` makes a folder, `~/.harness` unless `HARNESS_HOME` says otherwise:
+
+```text
+settings                 the models, and what they cost
+broker.settings          providers. The only place that knows where the keys are
+keys/                    the keys
+servers                  MCP servers, and what each tool may do
+agents/ada/agent.md      who Ada is, in plain words
+agents/ada/settings      what differs from the defaults
+agents/ada/skills/       how to do particular things
+agents/ada/files/        her work area
+agents/ada/1.log         everything that ever happened to her
+```
+
+`harness` alone lists the commands. `harness check` finds mistakes in the settings.
+
+## Read on
+
+- [DESIGN.md](DESIGN.md): how it works and why
+- [docs/building.md](docs/building.md): make an assistant of your own
+- [docs/evidence.md](docs/evidence.md): what is established, tested and only assumed
+- [docs/limits.md](docs/limits.md): what isn't Blood, what is missing, weak spots
+- [docs/experiments.md](docs/experiments.md): what was tried, also without success
+- [docs/moving.md](docs/moving.md): coming from an earlier version
+- [PROGRESS.md](PROGRESS.md): where the work stands

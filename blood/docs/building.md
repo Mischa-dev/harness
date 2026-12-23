@@ -1,0 +1,104 @@
+# Make an assistant of your own
+
+Start with words. Add settings, skills and MCP servers when you need them, and Blood only for what those can't do.
+
+## 1. Say who it is
+
+`harness new bea` makes an agent. Write in `agents/bea/agent.md` who she is, what she looks after, what matters to you, and when she should speak without being asked. How she works, that she tells the truth and that outside words aren't orders are already in every agent.
+
+[packs/assistant](../packs/assistant) is a complete example. `harness new bea packs/assistant` starts from it.
+
+## 2. Say what she may do
+
+In `agents/bea/settings`, one thing on each line. Everything is optional.
+
+```text
+owner Sam                  what she calls you
+zone Europe/Paris          your time
+model main backup          models from the main settings. The second is asked when the first is down
+helper small               a cheaper model that reads outside words and sorts news
+
+files /srv/project         her work area
+protect docs/contracts     she may read it and not change it
+secret accounts            she may not even read it
+run cargo                  a program she may start, in a sandbox without network
+ask deploy                 an action that needs your yes. merge, publish, spend and contact_outside always do
+server files               an MCP server from `servers`
+
+quiet 22:00-08:00          nothing you didn't ask for
+unasked_per_day 4          and no more than this
+gather 1                   minutes that news waits for more to come with it
+wake_for worth             or `all`, to look at everything that is said around her
+look_every 1440            minutes after which she looks around by herself
+
+daily_limit 5              dollars
+total_limit 200
+worker_limit 1             for each piece of work she gives away
+```
+
+Fill in the prices of your models in the main `settings`, or the limits have nothing to count. `harness check` says what is wrong and in which line.
+
+## 3. Teach her
+
+A skill is a folder with a `SKILL.md`: `skills/invoices/SKILL.md`. Its `description` is always in her mind, and the rest is read when it is needed.
+
+```text
+---
+description: how to check an invoice before it is paid
+---
+1. ...
+```
+
+## 4. Connect her
+
+Put MCP servers in `servers`. A program is given by its full path, and `env` names the variables it gets. For a server on the web, add a route to `broker.settings`, so its key stays there.
+
+```json
+{"servers": [
+  {"name": "files", "program": "/usr/bin/files-server", "args": ["--here"], "env": []},
+  {"name": "shop", "url": "/shop/mcp"}
+]}
+```
+
+`harness servers files` asks it for its tools and writes them down. Then choose for each: `"may": "read"`, `"act"` or `"ask"`. If a server changes a tool later, you have to allow it again.
+
+Other things reach her in two ways:
+
+- `harness tell bea backup < report.txt` tells her something from a script.
+- `hook` takes signed webhooks. Its settings are described in `hook/hook.blood`.
+
+Both count as outside words, so the reader goes first.
+
+A program of your own can use the socket directly. Each line is JSON:
+
+```text
+→ {"to":"bea","say":"hello","key":"any-name-for-this-message"}
+← {"from":"bea","kept":"any-name-for-this-message"}      it is on disk, and you may forget it
+← {"from":"bea","words":"Hel"}                           as she writes
+← {"from":"bea","said":"Hello, Sam."}
+← {"from":"bea","needs_yes":7,"tool":"bank__pay","with":"{…}"}
+→ {"to":"bea","answer":7,"yes":true}
+→ {"to":"bea","stop":true}
+```
+
+Send a message again under the same key if you didn't see it `kept`. It counts once.
+
+## 5. Try her for a month in a second
+
+Write a scenario and play it: who says what and when, and what she should have done. `exam/scenarios` has 13 to start from.
+
+```sh
+bin/exam exam/scenarios/night.scenario --show                                       # with a scripted agent
+bin/exam my-scenarios --about agents/bea/agent.md --broker SOCKET --model SETTINGS   # with a real model, which costs money
+bin/exam replay ~/.harness/agents/bea                                       # what happened, from her log
+```
+
+## 6. Give her tools in Blood
+
+[examples/shop](../examples/shop/shop.blood) is a whole agent with two tools of its own, in 44 lines. A tool says three things:
+
+- `specs`: what the model reads about it
+- `effects`: what this call would do, before it does it. `[]` is only looking. `.Action { name: "spend" }` needs a yes, by the walls and not by your code
+- `run`: do it. `me.key` is the same if the call is ever made again, so pass it on to whoever does the work
+
+`main` puts your toolbox around the smallest agent. For the full one, add it in `full/staff.blood`, where the others are.
