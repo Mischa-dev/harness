@@ -92,8 +92,11 @@ Everyone shares one folder, `store/`:
 
 - **One flush for everyone who waits.** Whoever finds nobody writing takes everything along that is waiting. Nothing is confirmed, sent or run before it is on disk. That holds with one agent and with ten thousand.
 - **A crash** can only cut off the end of the history, and nothing in it was confirmed. Damage anywhere else is refused, and never skipped. At the start, only what the table doesn't know yet is read, at most 32 MB.
-- **Removing an agent** is first written down and then overwrites its records with zeros. A crash in between is finished at the next start. The disk may keep old copies of what was overwritten, as with any file.
-- **Names are found by a 64-bit number** made from them. With a million agents, the chance that any two get the same one is 1 in 37 million. The second would then not be created, because its name counts as taken.
+- **A write that fails** stops all writing. What was in it doesn't count, whoever waited for it hears so, and nothing can be added until the history has been cut back to what is on disk and read again. The host tries that every ten seconds.
+- **Someone who waits for a model** is due only in memory. If the program dies, the table still has them as due, so they wake and ask again.
+- **Looking changes nothing.** `harness list` and the other commands that only read can do so while a host writes.
+- **Removing an agent** also removes its workers. It is first written down and then overwrites its records with zeros. A crash in between is finished at the next start. The disk may keep old copies of what was overwritten, as with any file.
+- **Names are found by a 64-bit number** made from them and from a secret that each store keeps in its first record. Without the secret, someone who picks names could make two that share a number, and with it a life. With a million agents, the chance that any two get the same one is 1 in 37 million. The second would then not be created, because its name counts as taken.
 - Every record names its agent by that number, and nobody reads a record that isn't theirs.
 
 ## What the model sees
@@ -102,7 +105,7 @@ Everyone shares one folder, `store/`:
 - Each turn adds only what is new: the time, who wrote, and the words.
 - **Old conversations leave its sight and not the log.** After five minutes without a word, or an hour if the provider keeps its cache that long, or at 12,000 tokens, the conversation is put away. The next turn starts with the last few exchanges in short, the notes, and up to 2,500 bytes that are looked up for it.
 - **What is looked up** are the owner's own words and the agent's, exactly as they were said, with their dates. Rare words count more, and so does what the owner said and what sounds like a rule: "never", "always ask", "don't". It works by words and not by meaning, so the agent is told to search on with `recall` when something is missing.
-- **What must not come up doesn't.** Words from outside are only found as the reader told them. What the owner wants wiped is never found again. What led to a note that was dropped isn't brought up unasked.
+- **What must not come up doesn't.** Words from outside are only found as the reader told them. Whoever isn't the owner and calls themselves that is shown as "someone called 'owner'". What the owner wants wiped is never found again, and it is taken out of notes, reminders, workers' tasks and waiting messages as well. The history keeps it, so it is out of the agent's sight and not off the disk. Only removing the agent does that. What led to a note that was dropped isn't brought up unasked.
 - A long result is cut in the middle, and `more` reads on. All of it stays in the log.
 - In a long turn, old results are cut to their first words, with the number under which `more` reads them again. Nothing is summarized behind its back.
 - `recall` searches everything it ever heard, said and found.

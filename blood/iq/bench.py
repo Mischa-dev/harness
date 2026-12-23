@@ -2,7 +2,7 @@
 """Which way of putting a request together shows a model what it needs, and what does it cost?
 
     bench.py context [--held] [--out FILE]              no model: minutes, and free
-    bench.py minds --port N [--systems a,b] [--held] [--only d01,d02] [--out FILE]
+    bench.py minds --serve qwen3-4b | --port N  [--systems a,b] [--held] [--only d01,d02] [--out FILE]
                                                         with a model that speaks like OpenAI on this machine
     bench.py estimate                                   what `minds` would cost with a paid model. Asks nothing
 
@@ -78,6 +78,11 @@ def context(o):
 
 
 def minds(o):
+    if o.serve:
+        import models
+        name, o.serve, o.model = o.serve, None, o.serve
+        models.fetch_engine(); models.fetch(name)
+        with models.Server(name, o.port, o.ctx, os.cpu_count()): return minds(o)
     split = "held" if o.held else "dev"
     with tempfile.TemporaryDirectory() as tmp:
         folder = cases_of(split, tmp); cases = evidence.load(folder)
@@ -118,6 +123,7 @@ def estimate(o):
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("what", choices=["context", "minds", "estimate"]); a.add_argument("--held", action="store_true"); a.add_argument("--out"); a.add_argument("--port", type=int, default=8391)
+    a.add_argument("--serve", help="start this one of models.py, and stop it at the end"); a.add_argument("--ctx", type=int, default=16384)
     a.add_argument("--model", default="local"); a.add_argument("--systems", default="now,like tern,like nib without its summary"); a.add_argument("--only"); a.add_argument("--raw", help="keep the answers here, and go on from what is there")
     a.add_argument("--input", type=float, default=3.0); a.add_argument("--output", type=float, default=15.0)
     o = a.parse_args(); {"context": context, "minds": minds, "estimate": estimate}[o.what](o)

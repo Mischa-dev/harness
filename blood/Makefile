@@ -26,6 +26,9 @@ $(OUT)/harness: FORCE
 $(OUT)/shop: FORCE
 	@mkdir -p $(OUT) && cd examples/shop && blood build harness.shop.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 
+$(OUT)/iq-ask: FORCE
+	@mkdir -p $(OUT) && cd iq/ask && blood build harness.iq_ask.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+
 $(OUT)/store-bench: FORCE
 	@mkdir -p $(OUT) && cd store/bench && blood build harness.store_bench.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 
@@ -58,6 +61,17 @@ evaluate:
 AGENTS ?= 10000
 scale: $(OUT)/trial
 	@TRIAL=$(abspath $(OUT)/trial) python3 tools/scale.py $(AGENTS) --out docs/scale-$(AGENTS).json $(if $(QUICK),--quick)
+
+# What a model is shown under each way of putting a request together, and what that costs. No model, and
+# no key. HELD=1 is for the questions nobody has seen, and shows only totals.
+context-bench: $(OUT)/iq-ask
+	@python3 iq/bench.py context $(if $(HELD),--held)
+
+# The same with a small model on this machine, which is slow: over a minute for a question. IQ_MODELS is
+# a folder outside the repository. `python3 iq/bench.py estimate` says what a paid model would cost.
+MODEL ?= qwen3-4b
+intelligence-bench: $(OUT)/iq-ask
+	@python3 iq/bench.py minds --serve $(MODEL) $(if $(HELD),--held) $(ARGS)
 
 # The system as it was before the scaling work, to compare with. It is built from its own commit.
 baseline:

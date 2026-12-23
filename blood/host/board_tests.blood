@@ -94,6 +94,8 @@ fn broken(root: str, mut a: harness.agent.Agent)
     while turns < 20 && !Office.rest(desk) { once(root, mut a)?; turns += 1 }
     assert turns < 5
     assert a.state().failures > 0
+    // The next time it begins with the first model again.
+    assert Office.next_model("a") == 0
 }
 
 test "nobody goes round and round when no model can be asked" { provide { std.sys.Host } { provide { harness.net.Traffic.Pooled } { with_host("broken")? } } }

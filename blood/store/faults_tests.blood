@@ -241,3 +241,58 @@ test "two names that would share a key without the secret don't" {
         assert keys[0] != keys[1]
     }
 }
+
+/// Whether whoever waits for `place` is told that it isn't on disk.
+fn is_told(mut s: Store, place: u64) -> bool needs { std.sys.Fs } {
+    match s.turn(place) {
+        .Broken { .. } => true
+        .Done => false
+        .Write(f) => { s.landed(move f, false); false }
+        .Wait(flag, safe) => { flag.release(); safe.release(); false }
+    }
+}
+
+test "whoever waits for a write that fails is told so, also after it was put right" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        using(F) { mut s =>
+            let _ = s.born("a", 0)?
+            s.save()?
+            add(mut s, "a", "in the air", 0)?
+            let first = s.newest()
+            let f = s.depart()
+            let .Some(f) = move f else { assert false; return }
+            // Someone else comes while it is being written, and waits for the next one.
+            let added: Option<()> = try add(mut s, "a", "not written yet", 0)
+            let second = s.newest()
+            s.landed(move f, false)
+            assert added is .Some(_)
+            assert is_told(mut s, first) && is_told(mut s, second)
+            s.mend()?
+            assert is_told(mut s, first) && is_told(mut s, second)
+            add(mut s, "a", "later", 0)?
+            s.save()?
+            assert is_told(mut s, first) && !is_told(mut s, s.newest()) && life(s, "a")? == ["a", "later"]
+        }?
+    }
+}
+
+test "a host goes on by itself after a write that failed" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        let store = take_out(F)?
+        defer put_away(move store)
+        store.with_mutex({ mut s =>
+            let _ = s.born("a", 0)?
+            s.save()?
+            add(mut s, "a", "lost", 0)?
+            let f = s.depart()
+            if move f is .Some(f) { s.landed(move f, false) }
+        })
+        provide { Shelf.Open(store) } {
+            let early: Option<bool> = try Shelf.born("b", 0, [], [])
+            assert early is .None
+            let _ = Shelf.due(1, 9)?
+            assert Shelf.born("b", 0, [], [])?
+        }
+        store.with_mutex({ mut s => assert life(s, "a")? == ["a"] && life(s, "b")? == ["b"] })
+    }
+}

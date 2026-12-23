@@ -129,3 +129,39 @@ reached, and why is written there.
   after those are stopped.
 - "Stopped." was printed a moment before the socket was gone, so a command right after it could say
   "Running." It took one failure in some hundred runs to see.
+
+## 7. What an independent reviewer found
+
+A reviewer who hadn't written the code got the store, the lookup and the host, and was asked to break
+them. All tests were green at the time. It found 15 mistakes, each with a program that showed it. The
+worst ones:
+
+- **Data loss.** `harness list` could cut off a table that a running host was making. After one failed
+  write, nothing could be saved until a restart. A letter for very many agents at once made a frame of
+  more than 128 MB, which was confirmed and couldn't be read again. An agent that was waiting for its
+  model when the program was killed could be forgotten if the table had been written meanwhile.
+- **Two names, one life.** Names are found by a number, and anyone who may choose names could compute two
+  with the same one. The number now needs a secret that each store makes for itself.
+- **Wiped words came back**, in four ways: with what the agent said while it wiped them, in its reminders,
+  in messages that were still waiting, and in what a helper was shown of the conversation.
+- **A teammate named "owner"** counted as the owner when the past was looked up.
+- **An agent went round without rest** when no model could be reached.
+
+- **Silence about damage.** A damaged record in an old part of a life was left out without a word.
+
+Every one of them now has a test that fails without its fix. What it tried and couldn't break: some 2,400
+random crashes with one thread, many threads at once, approvals, spending and the walls.
+
+**What this says about the tests before.** They checked what I had thought of. Seven of 73 breakages
+also went unnoticed at that point. Both lists were closed before anything was measured again.
+
+## 8. Marks from another life
+
+The first run on the held-out questions ended with a crash in two of its 24 histories. The benchmark puts
+an earlier copy of a store back for each question, and the marks beside it were from a later point of the
+same life. They passed the check, because it looked at the first record they tell of, and that was the
+same. Putting back a backup would have done it too.
+
+Each piece of marks now names the last record it covers, with a checksum. If that isn't there, the marks
+count as missing. The crash was fixed from its backtrace. Nobody looked at the questions or the histories,
+and no result had been shown.

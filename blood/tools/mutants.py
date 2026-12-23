@@ -82,29 +82,50 @@ MUTANTS = [
     ("recall finds wiped words", "agent/past.blood", "if struck.contains(n) || e.event is .Heard", "if e.event is .Heard"),
     ("recall finds wiped words by their marks", "agent/past.blood", "if marks { s.scan(last, struck, true)? }", "if marks { s.scan(last, [], true)? }"),
     ("what led to a dropped note is brought up again", "agent/past.blood", "    hidden.append_cloned(state.faded)\n", ""),
-    ("marks of someone else are believed", "agent/marks.blood", "if from == 0 && !is_own(last, b)? { return 0 }", ""),
+    ("marks of someone else are believed", "agent/marks.blood", "if end.is_own(last)? { return end.next }", "if true { return end.next }"),
     ("damaged marks are believed", "agent/marks.blood", "if std.bytes.load_u32_le(b, at) != sum_of(b.view_range(at + 4, end)) { return .None }", ""),
-    ("a hole in the marks is passed over", "agent/marks.blood", "if first != known || next <= first { return known }", "if next <= first { return known }"),
+    ("a hole in the marks is passed over", "agent/marks.blood", "if p.first != known || p.next <= p.first { return end }", "if p.next <= p.first { return end }"),
 
     # The store.
     ("someone is erased before it is known that they are gone", "store/store.blood", "        fail std.sys.IoError { kind: .WouldBlock, path: s.folder.clone() }\n    }\n    let done", "        return\n    }\n    let done"),
     ("the table moves on before the erasing", "store/states.blood", "|| s.broken || s.leaving > 0 { return false }", "|| s.broken { return false }"),
-    ("erasing isn't finished after a crash", "store/store.blood", "if !s.broken { for g in gone { s.erase(g)? } }", ""),
+    ("erasing isn't finished after a crash", "store/store.blood", "if !s.looks { for g in gone { s.erase(g)? } }", ""),
     ("states of someone who is gone stay", "store/states.blood", "    s.erase_states(gone.key, gone.took)?\n", ""),
     ("the marks of someone who is gone stay", "store/states.blood", "    drop_marks(s.folder, gone.key)?\n", ""),
     ("a failed write counts", "store/store.blood", "    if !well { s.broken = true }\n", ""),
     ("nobody hears that the disk failed", "store/shelf.blood", "if s.broken { return .Broken { folder: s.folder.clone() } }", "if s.broken { return .Done }"),
-    ("half a frame is taken for part of the next one", "store/store.blood", "if end < size && !s.broken { std.sys.Fs.truncate(fd, end)?; std.sys.Fs.sync(fd, .Stable)? }", ""),
-    ("damage in the middle is skipped", "store/store.blood", "if !all_zero(b) && any_after(b, 0, number) { fail Corrupt { at } }", ""),
+    ("half a frame is taken for part of the next one", "store/store.blood", "if end < size && !s.looks { std.sys.Fs.truncate(fd, end)? }", ""),
+    ("damage in the middle is skipped", "store/store.blood", "if all_zero(b) || !any_after(b, 0, number) { return (at, number) }", "return (at, number)"),
     ("a new file begins while the last frame is on its way", "store/store.blood", "s.end >= s.long && s.pen is .Some(_)", "s.end >= s.long"),
     ("a letter that came meanwhile wakes nobody", "store/store.blood", "place.due = if place.mail > h.took { sooner(h.due, place.due) } else { h.due }", "place.due = h.due"),
     ("letters on their way to the disk are missed", "store/store.blood", "if s.waits(place) || s.flies(place) {\n        let h", "if s.waits(place) {\n        let h"),
     ("the state of someone else is believed", "store/states.blood", "std.bytes.load_u64_le(b, 8) != key || harness", "harness"),
+    ("nobody hears that what they wait for is lost", "store/shelf.blood", "for l in s.lost {", "for l in s.lost.slice(0, 0) {"),
+    ("a failed write is never put right", "store/shelf.blood", "    if s.broken { s.mend() catch { Corrupt { at } => fail s.damage(at), _ => ? } }\n", ""),
+    ("whoever waits is due again only if the program says so", "store/store.blood", "else { s.parked.insert(key, true) }", ""),
+    ("names lead to the same key in every store", "store/store.blood", "s.seed.hash13(name)", "std.hash.xxh64(name, 0)"),
+    ("damage in a life leaves a hole", "store/store.blood", "if !body_is_whole(near.bytes, i, h) { fail s.damage(at) }", ""),
+    ("a history that is too short is taken for whole", "store/store.blood", "if at > size { fail Corrupt { at } }", "if at > size { return (at, number) }"),
+
+    # Wiping.
+    ("wiped words stay in what an agent carries", "core/apply.blood", ".Wiped { words } => s.wipe(words)", ".Wiped { words } => { let _ = words }"),
+    ("anyone can be called the owner", "core/words.blood", "if trust == .Owner || !ours {", "if true || !ours {"),
+    ("what was said about wiped words comes back", "agent/live.blood", "if !entries.is_empty() { a.note(.Struck { entries }) }", "let _ = entries"),
+    ("a helper sees what was wiped", "agent/live.blood", "if a.state.tainted { \"\" } else { lately(a.state.messages) }", "lately(a.state.messages)"),
+    ("a turn finds its own question", "agent/marks.blood", "if n >= known && tells_of(e.event, waiting) { stop = true }", ""),
+
+    # The host.
+    ("urgent words are left out of the next request", "agent/live.blood", "if pressing { a.note(.Failed { why: .Interrupted, retry_after_ms: 0 }) } else { a.send(setup)? }", "a.send(setup)?"),
+    ("whoever can't ask is woken again and again", "host/board.blood", "let _ = b.unreached(name); b.ended.push(desk)", "b.ended.push(desk)"),
+    ("someone goes round and round when no model is there", "host/board.blood", "            let _ = b.away.remove(name)\n            a.model + 1", "            a.model + 1"),
+    ("a stop to many stops nobody", "host/board.blood", "    if stop { b.desks[i].stop = true }\n", ""),
+    ("workers stay when whoever hired them is gone", "host/board.blood", "                all.push(worker)\n", "                if n > 0 { break }\n"),
 ]
 
 
 def run(mutant):
     what, name, old, new = mutant
+    tests = "host" if what == "urgent words are left out of the next request" else pathlib.Path(name).parent.name or "core"
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp) / "blood"
         # Everything, because the lock file has to match the packages.
@@ -114,7 +135,7 @@ def run(mutant):
         if text.count(old) != 1:
             return what, f"can't apply: {text.count(old)} matches"
         path.write_text(text.replace(old, new))
-        done = subprocess.run(["blood", "test", path.parent.name, "--release"], cwd=root, capture_output=True, text=True, timeout=300)
+        done = subprocess.run(["blood", "test", tests, "--release"], cwd=root, capture_output=True, text=True, timeout=300)
         out = done.stdout + done.stderr
         if "refused=0" not in out:
             return what, "doesn't compile: " + out[-600:]
@@ -124,15 +145,25 @@ def run(mutant):
         return what, "caught: " + (why[0].split("custom:")[1][:150] if why else "by another test")
 
 
-chosen = [m for m in MUTANTS if " ".join(sys.argv[1:]) in m[0]]
-for name, line in (("next.blood", "pub fn next("), ("agent/past.blood", "namespace harness.past"), ("store/states.blood", "namespace harness.store")):
-    clean = run(("nothing", name, line, line))
-    if clean[1] != "NOT CAUGHT":
-        sys.exit(f"The tests must pass before anything is broken. {clean[1]}")
-with concurrent.futures.ThreadPoolExecutor(2) as pool:
-    results = list(pool.map(run, chosen))
-for what, verdict in results:
-    print(f"{what}: {verdict}")
-missed = [r for r in results if not r[1].startswith("caught")]
-print(f"{len(results) - len(missed)} of {len(results)} caught")
-sys.exit(bool(missed))
+def main():
+    # A breakage that no longer fits the code tests nothing, so that is said before anything runs.
+    for what, name, old, _ in MUTANTS:
+        n = (HERE / (name if "/" in name else "core/" + name)).read_text().count(old)
+        if n != 1:
+            sys.exit(f"{what}: {n} places in {name} have {old!r}")
+    chosen = [m for m in MUTANTS if " ".join(sys.argv[1:]) in m[0]]
+    for name, line in (("next.blood", "pub fn next("), ("agent/past.blood", "namespace harness.past"), ("store/states.blood", "namespace harness.store")):
+        clean = run(("nothing", name, line, line))
+        if clean[1] != "NOT CAUGHT":
+            sys.exit(f"The tests must pass before anything is broken. {clean[1]}")
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(run, chosen))
+    for what, verdict in results:
+        print(f"{what}: {verdict}")
+    missed = [r for r in results if not r[1].startswith("caught")]
+    print(f"{len(results) - len(missed)} of {len(results)} caught")
+    sys.exit(bool(missed))
+
+
+if __name__ == "__main__":
+    main()

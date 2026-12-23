@@ -207,3 +207,25 @@ test "marks of a life that went on differently count as not there" {
         }
     }
 }
+
+test "marks with a piece missing in the middle are used up to there" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let x: u64 = 12
+            go_on("a", mut x, 700)?
+            let whole = std.bytes.Bytes.new()
+            let .Some(a) = last_of("a")? else { assert false; return }
+            let _ = harness.store.Shelf.end_of_marks(a, 1_000_000, mut whole)?
+            let (.Some(first), true) = (piece_at(whole, 0), true) else { assert false; return }
+            let .Some(second) = piece_at(whole, first.long) else { assert false; return }
+            assert first.long + second.long < whole.len()
+            let holed = std.bytes.Bytes.new()
+            holed.push_bytes(whole.view_range(0, first.long))
+            holed.push_bytes(whole.view_range(first.long + second.long, whole.len()))
+            harness.store.Shelf.add_marks(a, 0, holed)?
+            for _ in 0..4u64 { assert differs("a", mut x, [])? == "" }
+        }
+    }
+}

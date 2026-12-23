@@ -300,7 +300,7 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
             if !cleared.repeatable() {
                 a.note(.Started { call: n, messages: if reply { 0 } else { cleared.messages() } })
                 a.save()?
-            } else if call.name == "forget" { a.save()? } // It looks through what is on disk.
+            }
             Door.show(.Calling { name: call.name.clone(), arguments: call.arguments.clone() })
             let me = harness.policy.Caller { name: a.name.clone(), home: setup.home.clone(), state: std.mem.take(mut a.state), now: now(), rules: setup.rules, by_runtime: call.id == "", key: "$n-${std.hash.xxh64(call.arguments, 0)}" }
             let events: Vec<harness.core.Event> = try {

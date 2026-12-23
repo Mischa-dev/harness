@@ -529,7 +529,7 @@ pub fn Flight.land(mut f: Flight) needs { std.sys.Fs } fails { std.sys.IoError }
 }
 
 /// The frame is on disk, or it isn't and never will be. After that the store refuses everything
-/// until it is opened again, because nobody knows what a failed flush has kept.
+/// until [[Store.mend]] has worked, because nobody knows what a failed flush has kept.
 pub fn Store.landed(mut s: Store, move f: Flight, well: bool) needs { std.sys.Fs } {
     let Flight { pen, file, at, len, bytes, .. } = move f
     bytes.release()

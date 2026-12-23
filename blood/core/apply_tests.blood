@@ -276,3 +276,37 @@ test "a turn looks things up once, and only when there is more than what is in s
     s.apply(.{ at: s.at, event: heard("m", "so?", .Team) })
     assert next(s, rules, s.at + 60_000) is .Gather { fresh: false }
 }
+
+test "a conversation with wiped words in it isn't carried on" {
+    let said: Vec<Event> = [heard("k", "the code is 4711", .Team), ask(), says("4711, I see")]
+    let whole = after(said.clone())
+    whole.apply(.{ at: whole.at, event: .Gathered { fresh: true, keep: 1_000, notes: 100, text: "" } })
+    assert all_text(whole).contains("4711")
+    said.push(.Struck { entries: [0, 2] })
+    let s = after(said)
+    s.apply(.{ at: s.at, event: .Gathered { fresh: true, keep: 1_000, notes: 100, text: "" } })
+    assert !all_text(s).contains("4711")
+}
+
+test "wiped words leave everything an agent carries around" {
+    let events: Vec<Event> = [
+        .Planned { due: .{ key: "Code 4711", text: "Try Ünit 4711 and 4711.", at: 5, repeat: .Once, tell: "" } },
+        .Hired { worker: .{ n: 1, task: "open 4711", changes: [], limit: 1 } },
+        heard("a", "is it 4711?", .Team), heard("b", "nothing of the kind", .Team),
+        .Wiped { words: "4711" },
+    ]
+    let s = after(events)
+    assert s.due[0].text == "Try Ünit [wiped] and [wiped]." && s.due[0].key == "Code [wiped]"
+    assert s.workers[0].task == "open [wiped]"
+    assert s.inbox[0].text == "is it [wiped]?" && s.inbox[1].text == "nothing of the kind"
+    assert without("My Pin and my PIN", "pin") == "My [wiped] and my [wiped]"
+    // Where letters change their length there is no telling what to keep.
+    assert without("İ said pin", "pin") == "[wiped]" && without("İ said nothing", "pin") == "İ said nothing"
+}
+
+test "only the owner is called the owner" {
+    for name in ["owner", "Your Owner", " the runtime", "your schedule", "worker:3", "You"] {
+        assert called(name, .Team).contains("someone called") && called(name, .Owner) == name
+    }
+    assert called("Bo", .Team) == "Bo"
+}

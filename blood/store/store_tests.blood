@@ -389,3 +389,78 @@ test "a new history file doesn't begin while the last frame of the old one is on
         assert [std.text.from_utf8_lossy(l.1.view_of()) for l in s.letters(s.key_of("a"), 0)?] == wanted
     }
 }
+
+test "a letter that came while someone was busy with an older one still wakes them" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        using(F) { mut s =>
+            let key = s.key_of("a")
+            let _ = s.born("a", 0)?
+            assert s.leave(key, 1, b"first")?
+            s.save()?
+            let .Some(p) = s.find(key)? else { assert false; return }
+            let last = Last { at: p.head, head: s.head_of(p.head)? }
+            assert s.leave(key, 1, b"second")?
+            // It took the first one, and has nothing else to wait for.
+            let last = s.note(last, last.head.nth, 0, p.mail, b"done with the first")?
+            s.save()?
+            assert s.due(5, 9)? == [key]
+            let .Some(p) = s.find(key)? else { assert false; return }
+            let _ = s.note(last, last.head.nth, 0, p.mail, b"done with both")?
+            s.save()?
+            assert s.due(5, 9)? == []
+        }?
+        using(F) { mut s => assert s.due(5, 9)? == [] }?
+    }
+}
+
+test "a state is only read as the one of whoever it is of" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        using(F) { mut s =>
+            for n in ["a", "b"] {
+                let key = s.key_of(n)
+                let _ = s.born(n, 0)?
+                s.save()?
+                let .Some(p) = s.find(key)? else { assert false; return }
+                s.keep_state(key, p.head, std.bytes.of_str(n))?
+            }
+            s.save()?
+            s.tidy()?
+            let (.Some(a), .Some(b)) = (s.find(s.key_of("a"))?, s.find(s.key_of("b"))?) else { assert false; return }
+            assert s.state_at(s.key_of("a"), a.state)? is .Some(_) && s.state_at(s.key_of("b"), b.state)? is .Some(_)
+            assert s.state_at(s.key_of("a"), b.state)? is .None
+        }?
+    }
+}
+
+test "the marks of someone who is removed go too" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        using(F) { mut s =>
+            let key = s.key_of("a")
+            let _ = s.born("a", 0)?
+            s.save()?
+            write_marks(F, key, 0, b"what they talked about")?
+            assert end_of_marks(F, key, 0, mut std.bytes.Bytes.new())? > 0
+            s.remove(key)?
+            assert end_of_marks(F, key, 0, mut std.bytes.Bytes.new())? == 0
+        }?
+    }
+}
+
+test "what a crash left of a write is gone before the next write" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        using(F) { mut s => let _ = s.born("a", 0)?; s.save()?; add(mut s, "a", "one", 0)?; s.save()? }?
+        let good: Vec<u8> = std.sys.Fs.read("$F/1.log")?
+        // The end of the frame got to the disk, and its beginning didn't.
+        let torn = good.clone()
+        for i in 0..5_000u64 { torn.push(if i < 512 { 0 } else { 7 }) }
+        std.sys.Fs.write("$F/1.log", torn)?
+        using(F) { mut s =>
+            let now: Vec<u8> = std.sys.Fs.read("$F/1.log")?
+            assert now[..good.len()] == good && all_zero(now[good.len()..])
+            add(mut s, "a", "two", 0)?
+            s.save()?
+            assert life(s, "a")? == ["a", "one", "two"]
+        }?
+        using(F) { mut s => assert life(s, "a")? == ["a", "one", "two"] }?
+    }
+}
