@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""What tern and nib would show a model: rivals.py CASES_DIR | evidence.py /dev/stdin CASES_DIR
+"""What tern and nib would show a model: rivals.py CASES_DIR [NAME]
+
+One line of JSON for each question, for evidence.py, and for `iq-ask --past` to put before a model.
 
 Written from their sources, with their own numbers and lists of words, so that they answer the same
 questions. Only what comes from the history is here. Their instructions and tools aren't.
@@ -70,8 +72,10 @@ def nib(events, question):
 def main():
     for case in load(sys.argv[1]).values():
         for p in case["probes"]:
-            for name, make in (("tern", tern), ("nib, without its summary", nib)):
-                print(json.dumps({"case": case["id"], "probe": p["id"], "system": name, "text": make(case["events"], p["ask"]) + "\n" + p["ask"]}, ensure_ascii=False))
+            for name, make in (("tern", tern), ("nib", nib)):
+                if len(sys.argv) < 3 or sys.argv[2] == name:
+                    past = make(case["events"], p["ask"])
+                    print(json.dumps({"case": case["id"], "probe": p["id"], "system": name, "past": past, "text": past + "\n" + p["ask"]}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

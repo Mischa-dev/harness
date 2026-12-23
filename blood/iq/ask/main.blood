@@ -4,13 +4,15 @@ namespace harness.iq
 
 const USAGE: str = """
 usage: iq-ask CASE.json... [--system NAME] [--rules found=2500,keep=2400,notes=1500,fold=12000,context=80000]
-              [--port N --model SETTINGS] [--probe ID] [--text] [--life]
+              [--port N --model SETTINGS] [--probe ID] [--text] [--life] [--past FILE]
 
   --system   what to call this way of working in the output
   --rules    how the context is put together. found=0 keeps the whole conversation in sight
   --port     a model server on this machine. Without one nothing is asked, and only the request counts
   --model    the settings of a home, for the format and the name of that model
   --text     also writes the text of the requests
+  --past     what another way of working would show of the past, from rivals.py. It takes the place of the
+             last conversation, the notes and what is looked up. The rest stays: words, tools and loop
   --life     asks nothing, and writes for every request of the whole history when it went, how many
              bytes it had, and how many of those from the start were the same as the time before
 
@@ -30,6 +32,7 @@ struct Options {
     probe: str = ""
     text: bool = false
     life: bool = false
+    past: str = ""
 }
 
 @derive(Show)
@@ -63,6 +66,7 @@ fn options(args: Vec<str>) -> Option<Options> {
             "--port" => { let n: Option<u64> = try value.parse_u64(); o.port = n?.to_u16() }
             "--model" => { o.model = value }
             "--probe" => { o.probe = value }
+            "--past" => { o.past = value }
             "--text" => { o.text = true; i -= 1 }
             "--life" => { o.life = true; i -= 1 }
             "--rules" => for part in value.split(",") {
@@ -128,9 +132,16 @@ fn take(path: str, o: Options) needs { Machine } fails { Broken, harness.setting
     ] })
     defer world.release_mutex()
     let profile = first_model(settings)?
+    let pasts: Vec<(str, str)> = []
+    if o.past != "" {
+        for line in std.text.from_utf8_lossy(std.sys.Fs.read(o.past)?).lines() {
+            let v = std.json.Value.parse_bytes(std.bytes.of_str(line)) catch { _ => fail Broken { why: "${o.past} isn't lines of JSON" } }
+            if text(v, "case") == text(case, "id") { pasts.push((text(v, "probe"), text(v, "past"))) }
+        }
+    }
     provide { harness.agent.Door.Bench(world), harness.own.Outlet.Bench(world), harness.mind.Interrupt.Never } {
-        if o.port == 0 { provide { harness.agent.Mind.Silent } { ask_all(case, o, settings, profile, world)? } } else {
-            provide { harness.net.Traffic.Pooled, harness.agent.Mind.Http(.Loopback(o.port), [profile.clone()], profile), harness.agent.Mind.Timed(world) } { ask_all(case, o, settings, profile, world)? }
+        if o.port == 0 { provide { harness.agent.Mind.Silent } { ask_all(case, o, settings, profile, world, pasts)? } } else {
+            provide { harness.net.Traffic.Pooled, harness.agent.Mind.Http(.Loopback(o.port), [profile.clone()], profile), harness.agent.Mind.Timed(world) } { ask_all(case, o, settings, profile, world, pasts)? }
         }
     }
 }
@@ -142,7 +153,7 @@ fn first_model(settings: str) -> harness.wire.Profile fails { harness.settings.P
     }
 }
 
-fn ask_all(case: std.json.Value, o: Options, settings: str, profile: harness.wire.Profile, world: Shared<Mutex<World>>)
+fn ask_all(case: std.json.Value, o: Options, settings: str, profile: harness.wire.Profile, world: Shared<Mutex<World>>, pasts: Vec<(str, str)>)
     needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Fs, std.sys.Stdio }
     fails { Broken, harness.settings.Problem, std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
     provide { std.sys.MemFs, std.sys.Clock.Bench(world) } {
@@ -166,9 +177,13 @@ fn ask_all(case: std.json.Value, o: Options, settings: str, profile: harness.wir
         let files = [(f.name.clone(), std.sys.Fs.read("$STORE/${f.name}")?) for f in std.sys.Fs.list(STORE)? if f.name != "lock" && f.name != "marks"]
         for p in list(case, "probes") {
             if o.probe != "" && text(p, "id") != o.probe { continue }
+            let past = if o.past == "" { Option<str>.None } else {
+                let .Some(at) = pasts.find_index({ x => x.0 == text(p, "id") }) else { fail Broken { why: "${o.past} has nothing for ${text(p, "id")}" } }
+                Option.Some(pasts[at].1.clone())
+            }
             for f in files { std.sys.Fs.write("$STORE/${f.0}", f.1)? }
             world.with_mutex { mut w => w.answer = ""; w.calls = []; w.requests = []; w.text = ""; w.now = time(p); w.coming = [asked(p)] }
-            answer(world, me.system, rules, profile)?
+            answer(world, me.system, rules, profile, past)?
             let line = world.with_mutex { mut w =>
                 let out = "{\"case\":${quoted(text(case, "id"))},\"probe\":${quoted(text(p, "id"))},\"run\":1,\"system\":${quoted(o.system)},\"model\":${quoted(profile.model)},\"answer\":${quoted(w.answer.trim())},\"calls\":[${std.text.join(w.calls, ",")}],\"requests\":[${std.text.join(w.requests, ",")}]"
                 if o.text { out.push(",\"text\":${quoted(w.text)}") }
@@ -290,12 +305,13 @@ fn say(mut a: harness.agent.Agent, move parts: Vec<harness.core.Part>) needs { s
     for n in [c.n for c in a.state().aside] { a.note(.Finished { call: n, text: "Sent.", failed: false }) }
 }
 
-fn answer(world: Shared<Mutex<World>>, system: str, rules: harness.core.Rules, profile: harness.wire.Profile)
+fn answer(world: Shared<Mutex<World>>, system: str, rules: harness.core.Rules, profile: harness.wire.Profile, past: Option<str>)
     needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
     let store = harness.store.take_out(STORE)?
     defer harness.store.put_away(move store)
     provide { harness.store.Shelf.Open(store) } { provide { harness.policy.Toolbox.Bench(world), harness.agent.Mind.Watched(world, profile) } {
         let a = harness.agent.Agent.open(NAME)?
+        if past is .Some(t) { a.note(.Gathered { fresh: true, keep: 0, notes: 0, text: "${harness.core.FROM_BEFORE} If you need more, use recall.\n$t" }) }
         let _ = a.live(.{ system: system.clone(), gate: harness.policy.Gate.new(harness.policy.Policy.conservative(HOME)), rules, home: HOME.clone(), max_output: 1_024 })?
     } }
 }
