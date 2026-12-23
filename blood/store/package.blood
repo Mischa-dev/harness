@@ -1,0 +1,8 @@
+/// Where every agent of a home lives: one shared history, the newest state of each, and a small
+/// table that says where to look. A resting agent takes no memory and no file of its own.
+Package {
+    name: "store"
+    version: "0.1.0"
+    caps: [.Fs]
+    test_caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio]
+}

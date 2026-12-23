@@ -1,0 +1,154 @@
+/// One store for many threads.
+///
+/// While one thread's write is on its way to the disk, everyone else's gather, and then go together
+/// with a single flush. So a busy store takes hardly more flushes than a quiet one.
+namespace harness.store
+
+/// An agent as it is taken off the shelf.
+pub struct Kept {
+    pub last: Last
+    /// Its newest state, and `.None` if there is none that can be read.
+    pub state: Option<std.bytes.Bytes>
+    /// What it noted since then, oldest first.
+    pub notes: Vec<std.bytes.Bytes>
+    /// The newest letter anyone left for it.
+    pub mail: u64
+}
+
+pub service Shelf {
+    /// Whether there is someone called this.
+    fn has(name: str) -> bool fails { std.sys.IoError }
+    /// Everything it takes to go on with a life. With `whole`, all that ever happened comes back.
+    fn find(name: str, whole: bool) -> Option<Kept> fails { std.sys.IoError }
+    /// Someone new. False if the name is taken.
+    fn born(name: str, due: u64) -> bool fails { std.sys.IoError }
+    /// Adds to a life, and comes back when it is on disk.
+    fn note(last: Last, before: u32, due: u64, took: u64, body: [u8]) -> Last fails { std.sys.IoError }
+    fn keep_state(last: Last, body: [u8]) fails { std.sys.IoError }
+    /// Leaves a letter, and comes back when it is on disk. False if there is nobody to get it.
+    fn leave(name: str, body: [u8]) -> bool fails { std.sys.IoError }
+    /// The letters for someone after `took`, oldest first.
+    fn letters(key: u64, took: u64) -> Vec<(u64, std.bytes.Bytes)> fails { std.sys.IoError }
+    /// The records of a life from the one in which thing number `from` happened, oldest first, and at
+    /// most `most` of them.
+    fn past(last: Last, from: u32, most: u64) -> Vec<(Head, std.bytes.Bytes)> fails { std.sys.IoError }
+    fn remove(name: str) fails { std.sys.IoError }
+    /// Brings everything in order if it is time to. It may take a moment, and nobody waits for it.
+    fn tidy() fails { std.sys.IoError }
+    /// Up to `room` of those whose time has come, and when to ask again. 0 is never.
+    fn due(now: u64, room: u64) -> (Vec<u64>, u64) fails { std.sys.IoError }
+    fn agents() -> u64
+}
+
+pub layer Shelf.Open(store: Shared<Mutex<Store>>): Shelf needs { std.sys.Fs } {
+    fn has(name: str) -> bool fails { std.sys.IoError } { store.with_mutex({ mut s => s.head_place(key_of(name))? }) != 0 }
+    fn find(name: str, whole: bool) -> Option<Kept> fails { std.sys.IoError } { store.with_mutex({ mut s => s.found(key_of(name), whole)? }) }
+    fn born(name: str, due: u64) -> bool fails { std.sys.IoError } {
+        let new = store.with_mutex({ mut s => s.born(name, due)? })
+        if new is .Some(last) { settle(store, last.at)?; true } else { false }
+    }
+    fn note(last: Last, before: u32, due: u64, took: u64, body: [u8]) -> Last fails { std.sys.IoError } {
+        let new = store.with_mutex({ mut s => s.note(last, before, due, took, body)? })
+        settle(store, new.at)?
+        new
+    }
+    fn keep_state(last: Last, body: [u8]) fails { std.sys.IoError } { store.with_mutex({ mut s => s.keep_state(last.head.key, last.at, body)? }) }
+    fn leave(name: str, body: [u8]) -> bool fails { std.sys.IoError } {
+        let at = store.with_mutex({ mut s => if s.leave(key_of(name), body)? { s.newest() } else { 0 } })
+        if at == 0 { return false }
+        settle(store, at)?
+        true
+    }
+    fn letters(key: u64, took: u64) -> Vec<(u64, std.bytes.Bytes)> fails { std.sys.IoError } {
+        store.with_mutex({ mut s =>
+            let out: Vec<(u64, std.bytes.Bytes)> = []
+            if s.find(key)? is .Some(p) { for at in s.since(p.mail, took)? { if s.body_of(at)? is .Some(b) { out.push((at, b.1)) } } }
+            out
+        })
+    }
+    fn past(last: Last, from: u32, most: u64) -> Vec<(Head, std.bytes.Bytes)> fails { std.sys.IoError } { store.with_mutex({ mut s => s.past(last.at, from, most)? }) }
+    fn remove(name: str) fails { std.sys.IoError } { store.with_mutex({ mut s => s.remove(key_of(name))? }) }
+    fn tidy() fails { std.sys.IoError } {
+        let work: Option<Tidying> = store.with_mutex({ mut s => s.start_if_untidy()? })
+        if move work is .Some(t) {
+            let done: Result<(), std.sys.IoError> = try t.write()
+            store.with_mutex({ mut s => s.end_tidying(move t, done is .Ok(_))? })
+            done?
+        }
+        while store.with_mutex({ mut s => s.squeeze(64)? }) {}
+    }
+    fn due(now: u64, room: u64) -> (Vec<u64>, u64) fails { std.sys.IoError } { store.with_mutex({ mut s => let some = s.due(now, room)?; (some, s.next_due()?) }) }
+    fn agents() -> u64 { store.with_mutex { mut s => s.agents() } }
+}
+
+fn Store.head_place(s: Store, key: u64) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } { if s.find(key)? is .Some(p) { p.head } else { 0 } }
+
+/// The place after everything that was added.
+fn Store.newest(s: Store) -> u64 { place_in(s.logs[s.logs.len() - 1].number, s.end + s.frame.len() - 1) }
+
+/// The table is only told about what is on disk, so everything goes there first.
+fn Store.start_if_untidy(mut s: Store) -> Option<Tidying> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !s.is_untidy() || s.pen is .None { return .None }
+    s.save()?
+    .Some(s.begin_tidying())
+}
+
+/// What it takes to wake someone.
+fn Store.found(s: Store, key: u64, whole: bool) -> Option<Kept> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(p) = s.find(key)? else { return .None }
+    let state: Option<(u64, std.bytes.Bytes)> = if whole || p.state == 0 { .None } else { s.state_at(key, p.state)? }
+    let known: u64 = 0
+    let kept: Option<std.bytes.Bytes> = .None
+    if state is .Some(k) { known = k.0; kept = .Some(k.1.clone()) }
+    let notes: Vec<std.bytes.Bytes> = []
+    for at in s.since(p.head, known)? {
+        // One that was erased was somebody's wish. The rest of the life goes on without it.
+        if s.body_of(at)? is .Some(b) { if b.0.kind is .Own { notes.push(b.1) } }
+    }
+    .Some(Kept { last: Last { at: p.head, head: s.head_of(p.head)? }, state: kept, notes, mail: p.mail })
+}
+
+fn Store.past(s: Store, newest: u64, from: u32, most: u64) -> Vec<(Head, std.bytes.Bytes)> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let first = s.when(newest, from)?
+    let out: Vec<(Head, std.bytes.Bytes)> = []
+    if first == 0 { return out }
+    let places: Vec<u64> = [first]
+    places.append_cloned(s.since(newest, first)?)
+    for at in places {
+        if out.len() >= most { break }
+        if s.body_of(at)? is .Some(b) { if b.0.kind is .Own { out.push(b) } }
+    }
+    out
+}
+
+/// What to do about something that isn't on disk yet.
+linear enum Turn {
+    Done
+    /// Nobody is writing, so this one takes everyone's along.
+    Write(Flight)
+    Wait(Shared<std.sync.WaitFlag>)
+    Broken { folder: str }
+}
+
+/// Comes back when everything up to `place` is on disk.
+fn settle(store: Shared<Mutex<Store>>, place: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    loop {
+        let turn: Turn = store.with_mutex { mut s =>
+            if s.safe > place { return .Done }
+            if s.broken { return .Broken { folder: s.folder.clone() } }
+            let f = s.depart()
+            match move f { .Some(f) => .Write(move f), .None => .Wait(s.round.share()) }
+        }
+        match move turn {
+            .Done => return
+            .Broken { folder } => fail std.sys.IoError { kind: .Other { code: 5 }, path: folder }
+            .Write(f) => {
+                let done: Result<(), std.sys.IoError> = try f.land()
+                store.with_mutex { mut s => s.landed(move f, done is .Ok(_)) }
+                done?
+            }
+            // The flag is this round's own, so it can't be missed. The time is only in case.
+            .Wait(flag) => { flag.with { f => let _ = f.wait_timeout(1_000_000_000) }; flag.release() }
+        }
+    }
+}

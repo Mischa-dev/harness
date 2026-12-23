@@ -22,6 +22,9 @@ $(OUT)/harness: FORCE
 $(OUT)/shop: FORCE
 	@mkdir -p $(OUT) && cd examples/shop && blood build harness.shop.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 
+$(OUT)/store-bench: FORCE
+	@mkdir -p $(OUT) && cd store/bench && blood build harness.store_bench.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+
 # For programs in other languages, with its C header beside it.
 $(OUT)/libharness.so: FORCE
 	@mkdir -p $(OUT) && cd embed && blood build embed $(FLAGS) --emit cdylib --emit-header ../$(OUT)/harness.h -o ../$@ | grep -v '^ok'; test -e ../$@

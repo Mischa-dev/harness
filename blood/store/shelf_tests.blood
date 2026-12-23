@@ -1,0 +1,39 @@
+namespace harness.store
+
+/// Lives one agent for a while, the way a thread of the host does.
+fn live_a_while(store: Shared<Mutex<Store>>, name: str, rounds: u64) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    provide { Shelf.Open(store) } {
+        let _ = Shelf.born(name, 1)?
+        for i in 0..rounds {
+            let .Some(k) = Shelf.find(name, false)? else { return 0 }
+            let last = Shelf.note(k.last, k.last.head.nth, 1, 0, "$name $i.a")?
+            last = Shelf.note(last, last.head.nth, 0, 0, "$name $i.b")?
+            if i % 5 == 0 { Shelf.keep_state(last, "$name after $i")? }
+            if i % 7 == 0 { let _ = Shelf.leave(name, "letter $i")? }
+            Shelf.tidy()?
+        }
+        rounds
+    }
+}
+
+test "many threads share one store, and every life stays whole" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks } {
+        let dir = std.test.TempDir.with_prefix("shelf")?
+        defer std.test.TempDir.close(move dir)?
+        let folder = dir.join("s")?
+        let store = Shared.new_mutex<Store>(Store.open(folder)?)
+        scope {
+            let tasks = Vec.new_linear<std.tasks.Task<u64, std.tasks.NoError>>()
+            for t in 0..8u64 { tasks.push_linear(fork { live_a_while(store, "a$t", 60) ?? 0 }) }
+            tasks.drain_with { move t => assert t.join_ok() == 60 }
+        }
+        store.release_with { move m => m.into_inner().close() }
+        let s = Store.open(folder)?
+        defer Store.close(move s)
+        for t in 0..8u64 {
+            let all = life(s, "a$t")?
+            assert all.len() == 121 && all[120] == "a$t 59.b"
+            for i in 0..60u64 { assert all[1 + i * 2] == "a$t $i.a" }
+        }
+    }
+}

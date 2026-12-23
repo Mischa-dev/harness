@@ -1,0 +1,336 @@
+/// The newest state of each agent, and keeping all the files in order.
+///
+/// States are written without waiting for the disk, because the history has it all. The table is
+/// only told about one once it is flushed.
+namespace harness.store
+
+/// Before a state: `length u32, sum u32, key u64, covers u64, before u64`. `covers` is the last
+/// record it includes, and `before` the agent's state before it.
+const STATE_HEAD: u64 = 32
+
+fn Store.open_states(mut s: Store) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let numbers = numbered(s.folder, ".state")?
+    if numbers.is_empty() { numbers.push(s.shape.state_file) }
+    for n in numbers { s.open_state_file(n)? }
+}
+
+priv fn Store.open_state_file(mut s: Store, n: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open("${s.folder}/$n.state", .ReadWriteCreateNoFollow)?
+    errdefer std.sys.Fs.close_quiet(move fd)
+    s.state_end = std.sys.Fs.size(fd)?
+    // A place of 0 stands for none.
+    if s.state_end < STATE_HEAD { s.state_end = STATE_HEAD }
+    s.states.push_linear(File { number: n, fd })
+}
+
+/// Keeps the state of an agent as it is after its record at `covers`.
+pub fn Store.keep_state(mut s: Store, key: u64, covers: u64, body: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(p) = s.find(key)? else { return }
+    if s.state_end >= LONG_STATES { s.open_state_file(s.states[s.states.len() - 1].number + 1)? }
+    let b = std.bytes.Bytes.with_capacity(STATE_HEAD + body.len())
+    b.push_u32_le(body.len().to_u32())
+    b.push_u32_le(0)
+    for x in [key, covers, p.state] { b.push_u64_le(x) }
+    b.push_bytes(body)
+    let sum = std.hash.crc32c(b.view_range(8, b.len()))
+    b.put_u32_le(4, sum)
+    if p.state != 0 { s.no_longer(p.state)? }
+    p.state = s.add_state(b)?
+    s.fresh.insert(key, p.small())
+}
+
+priv fn Store.add_state(mut s: Store, bytes: [u8]) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (i, at) = (s.states.len() - 1, s.state_end)
+    let _ = std.sys.Fs.write_at(s.states[i].fd, at, bytes)?
+    let place = place_in(s.states[i].number, at)
+    s.state_end += bytes.len()
+    s.count_live(file_of(place), bytes.len(), 0)
+    place
+}
+
+/// This state isn't anyone's newest any more.
+priv fn Store.no_longer(mut s: Store, place: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let i = s.states.find_index({ f => f.number == file_of(place) }) ?? return
+    let b = std.bytes.Bytes.with_capacity(4)
+    std.sys.Fs.read_at(s.states[i].fd, at_of(place), 4, mut b)?
+    if b.len() == 4 { s.count_live(file_of(place), 0, STATE_HEAD + std.bytes.load_u32_le(b, 0).to_u64()) }
+}
+
+priv fn Store.count_live(mut s: Store, file: u32, more: u64, less: u64) {
+    if s.live.find_index({ l => l.file == file }) is .Some(i) {
+        s.live[i].bytes = (s.live[i].bytes + more).saturating_sub(less)
+    } else if more > 0 { s.live.push(.{ file, bytes: more }) }
+}
+
+/// The state at `place`, and the last record it includes. `.None` if it is damaged: the history
+/// still has everything.
+pub fn Store.state_at(s: Store, key: u64, place: u64) -> Option<(u64, std.bytes.Bytes)> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(i) = s.states.find_index({ f => f.number == file_of(place) }) else { return .None }
+    let b = std.bytes.Bytes.new()
+    let _ = std.sys.Fs.read_at(s.states[i].fd, at_of(place), 4_096, mut b)?
+    if b.len() < STATE_HEAD { return .None }
+    let all = STATE_HEAD + std.bytes.load_u32_le(b, 0).to_u64()
+    if all > b.len() && all <= MAX_FRAME { let have = b.len(); let _ = std.sys.Fs.read_at(s.states[i].fd, at_of(place) + have, all - have, mut b)? }
+    if b.len() < all || std.bytes.load_u64_le(b, 8) != key || std.hash.crc32c(b.view_range(8, all)) != std.bytes.load_u32_le(b, 4) { return .None }
+    let covers = std.bytes.load_u64_le(b, 16)
+    b.truncate(all)
+    b.consume(STATE_HEAD)
+    .Some((covers, b))
+}
+
+/// Ends an agent. Nobody can find it afterwards, and everything it had is overwritten.
+pub fn Store.remove(mut s: Store, key: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(p) = s.find(key)? else { return }
+    let last = Head { kind: .Gone, key, prev: p.head, jump: p.mail, due: 0, took: p.state, first: 0, nth: 0 }
+    let _ = s.add(last, b"")?
+    // It has to be known to be gone before anything of it is.
+    s.save()?
+    s.erase(last)?
+}
+
+/// Overwrites everything that belonged to someone who is gone.
+fn Store.erase(mut s: Store, gone: Head) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for newest in [gone.prev, gone.jump] {
+        let at = newest
+        while at != 0 {
+            let h = s.head_of(at)?
+            if h.key != gone.key { break }
+            s.blank(at, h)?
+            at = h.prev
+        }
+    }
+    s.erase_states(gone.key, gone.took)?
+}
+
+/// Overwrites every state from `newest` back.
+pub fn Store.erase_states(mut s: Store, key: u64, newest: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at = newest
+    while at != 0 {
+        let i = s.states.find_index({ f => f.number == file_of(at) }) ?? return
+        let b = std.bytes.Bytes.new()
+        std.sys.Fs.read_at(s.states[i].fd, at_of(at), STATE_HEAD, mut b)?
+        if b.len() < STATE_HEAD || std.bytes.load_u64_le(b, 8) != key { return }
+        let zeros = std.bytes.Bytes.zeroed(std.num.min<u64>(std.bytes.load_u32_le(b, 0).to_u64(), MAX_FRAME))
+        let _ = std.sys.Fs.write_at(s.states[i].fd, at_of(at) + STATE_HEAD, zeros)?
+        at = std.bytes.load_u64_le(b, 24)
+    }
+}
+
+/// Overwrites the body of one record. Its header stays, so the rest of the history still reads.
+pub fn Store.blank(mut s: Store, place: u64, h: Head) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(i) = s.log_file(place) else { return }
+    // First the mark, or a crash in between would look like damage.
+    let _ = std.sys.Fs.write_at(s.logs[i].fd, at_of(place) + HEAD - 1, b"\x01")?
+    std.sys.Fs.sync(s.logs[i].fd, .Ordered)?
+    let _ = std.sys.Fs.write_at(s.logs[i].fd, at_of(place) + HEAD, std.bytes.Bytes.zeroed(h.len.to_u64()))?
+}
+
+/// What has to be written to the table, apart from the store so that others can go on using it.
+pub linear struct Tidying {
+    states: Vec<u32>
+    changes: Shared<Map<u64, Small>>
+    shape: Shape
+    /// What the header says so far.
+    was: Shape
+    live: Vec<Live>
+    folder: str
+}
+
+/// How far the history may get ahead of the table. It is what has to be read when the store opens.
+const BEHIND: u64 = 33_554_432
+/// The same in agents. Each takes some 50 bytes of memory until the table has it.
+const MANY: u64 = 32_768
+
+/// Whether it is time to bring the table up to date.
+pub fn Store.is_untidy(s: Store) -> bool {
+    if s.older.with({ m => m.len() }) > 0 || s.logs.is_empty() || s.broken { return false }
+    let now = place_in(s.logs[s.logs.len() - 1].number, s.end)
+    s.fresh.len() >= std.num.clamp<u64>(s.shape.agents / 4, 1_024, MANY) || now > s.shape.from && now - s.shape.from >= BEHIND
+}
+
+/// Starts to bring the table up to date with everything written so far. Everything that was added
+/// has to be on disk already.
+pub fn Store.begin_tidying(mut s: Store) -> Tidying { s.tidying(place_in(s.logs[s.logs.len() - 1].number, s.end)) }
+
+/// All of it at once, for when nobody else is waiting for the store.
+pub fn Store.tidy(mut s: Store) needs { std.sys.Fs } fails { std.sys.IoError } { s.tidy_until(place_in(s.logs[s.logs.len() - 1].number, s.end))? }
+
+/// Writes the table while the history is still being read.
+fn Store.tidy_until(mut s: Store, from: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let t = s.tidying(from)
+    let done: Result<(), std.sys.IoError> = try t.write()
+    s.end_tidying(move t, done is .Ok(_))?
+    done?
+}
+
+priv fn Store.tidying(mut s: Store, from: u64) -> Tidying {
+    let none = std.mem.replace(mut s.older, Shared.new<Map<u64, Small>>(std.mem.replace(mut s.fresh, Map.new<u64, Small>())))
+    none.release()
+    let states: Vec<u32> = []
+    for i in 0..s.states.len() { if s.states[i].number >= s.shape.state_file { states.push(s.states[i].number) } }
+    let shape = Shape {
+        from, number: s.number,
+        state_file: s.states[s.states.len() - 1].number, turn: s.shape.turn + 1, ..s.shape
+    }
+
+    Tidying { states, changes: s.older.share(), shape, was: Shape { agents: s.counted, ..s.shape }, live: s.live.clone(), folder: s.folder.clone() }
+}
+
+/// Writes the table. This is the slow part, and needs nothing from the store.
+pub fn Tidying.write(mut t: Tidying) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for n in t.states {
+        let fd = std.sys.Fs.open("${t.folder}/$n.state", .ReadWriteCreateNoFollow)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.sync(fd, .Ordered)?
+    }
+    // It is slow to look for a slot when most of them are taken.
+    if (t.shape.used + t.changes.with({ m => m.len() })) * 5 > t.shape.slots * 4 { t.grow()? }
+    let fd = std.sys.Fs.open("${t.folder}/table", .ReadWriteCreateNoFollow)?
+    defer std.sys.Fs.close_quiet(move fd)
+    // In the order of the slots, so neighbours go to the disk together.
+    let all = t.changes.with { m => m.entries() }
+    all.sort_unstable_by { a, b => a.0.cmp(b.0) }
+    let part = Part.new(if all.len() * 128 > t.shape.slots { 2_048 } else { 128 })
+    for (key, p) in all {
+        let (at, there) = part.find(fd, t.shape.slots, key)?
+        if p.place() is .Some(p) {
+            part.set(at, key, p)
+            if !there { t.shape.used += 1 }
+        } else if there { part.set(at, LEFT, Place {}) }
+    }
+    part.write(fd)?
+    // What the header says must be true of the slots before it says it.
+    std.sys.Fs.sync(fd, .Ordered)?
+    let _ = std.sys.Fs.write_at(fd, shape_at(t.shape.turn), shape_bytes(t.shape, t.live))?
+    std.sys.Fs.sync(fd, .Ordered)?
+}
+
+/// Moves to a table with twice the room that is needed.
+fn Tidying.grow(mut t: Tidying) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let slots = std.num.max<u64>((t.shape.agents + t.changes.with({ m => m.len() })) * 2, FEWEST)
+    let path = "${t.folder}/table.new"
+    let _ = try std.sys.Fs.remove(path)
+    let new = std.sys.Fs.open(path, .ReadWriteCreateNoFollow)?
+    defer std.sys.Fs.close_quiet(move new)
+    let old = std.sys.Fs.open("${t.folder}/table", .ReadWriteCreateNoFollow)?
+    defer std.sys.Fs.close_quiet(move old)
+    std.sys.Fs.truncate(new, SLOTS_AT + slots * SLOT)?
+    let (moved, _) = move_all(old, t.shape.slots, new, slots)?
+    // Its header is that of the old one, but for the size: what is behind there is behind here.
+    let _ = std.sys.Fs.write_at(new, shape_at(t.was.turn), shape_bytes(Shape { slots, used: moved, ..t.was }, t.live))?
+    std.sys.Fs.sync(new, .Stable)?
+    std.sys.Fs.rename(path, "${t.folder}/table")?
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(t.folder))?
+    t.shape.slots = slots
+    t.shape.used = moved
+}
+
+/// The table is written, or it failed and `t.done` is false. Then all of it is tried again later.
+pub fn Store.end_tidying(mut s: Store, move t: Tidying, done: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let Tidying { shape, changes, .. } = move t
+    changes.release()
+    // It may have moved to a larger table.
+    let table = std.sys.Fs.open("${s.folder}/table", .ReadWriteCreateNoFollow)?
+    let old = std.mem.replace(mut s.table, move table)
+    std.sys.Fs.close_quiet(move old)
+    s.shape.slots = shape.slots
+    s.shape.used = shape.used
+    let older = std.mem.replace(mut s.older, Shared.new<Map<u64, Small>>(Map.new<u64, Small>()))
+    defer older.release()
+    if !done {
+        for (key, p) in older.with({ m => m.entries() }) { if !s.fresh.contains(key) { s.fresh.insert(key, p) } }
+        return
+    }
+    s.counted = shape.agents
+    s.shape.from = shape.from
+    s.shape.number = shape.number
+    s.shape.state_file = shape.state_file
+    s.shape.turn = shape.turn
+    // Files that nobody's newest state is in any more. Until now the table on disk might have needed them.
+    while s.empty_file() is .Some(i) {
+        let .Some(f) = s.states.try_remove(i) else { break }
+        let n = f.number
+        f.close()
+        s.live.retain { l => l.file != n }
+        std.sys.Fs.remove("${s.folder}/$n.state")?
+    }
+}
+
+priv fn Store.empty_file(s: Store) -> Option<u64> {
+    s.states.find_index { f => f.number != s.states[s.states.len() - 1].number && f.number < s.shape.state_file && s.live.any({ l => l.file == f.number && l.bytes == 0 }) }
+}
+
+/// Moves up to `most` states out of a file that is mostly states nobody needs. The file goes once
+/// the table no longer points to it. Answers whether there is more to do.
+pub fn Store.squeeze(mut s: Store, most: u64) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let newest = s.states[s.states.len() - 1].number
+    let .Some(l) = s.live.find_index({ l => l.file != newest && l.bytes > 0 && l.bytes < LONG_STATES / 2 }) else { return false }
+    let file = s.live[l].file
+    let i = s.states.find_index({ f => f.number == file }) ?? return false
+    let at = if s.squeezed.0 == file { s.squeezed.1 } else { STATE_HEAD }
+    let size = std.sys.Fs.size(s.states[i].fd)?
+    for _ in 0..most {
+        if at + STATE_HEAD > size {
+            // Whatever is still counted here was damaged, and is nobody's.
+            s.live[l].bytes = 0
+            break
+        }
+        let b = std.bytes.Bytes.with_capacity(STATE_HEAD)
+        // Files only leave when the table has been written, so `i` stays right.
+        let _ = std.sys.Fs.read_at(s.states[i].fd, at, STATE_HEAD, mut b)?
+        let (key, place) = (std.bytes.load_u64_le(b, 8), place_in(file, at))
+        if s.find(key)? is .Some(p) {
+            if p.state == place {
+                let whole = s.state_at(key, place)?
+                if whole is .Some(w) { s.keep_state(key, w.0, w.1)? } else { p.state = 0; s.fresh.insert(key, p.small()) }
+            }
+        }
+        // The way from newer states to older ones ends with this file, so those have to go now.
+        s.erase_states(key, std.bytes.load_u64_le(b, 24))?
+        at += STATE_HEAD + std.bytes.load_u32_le(b, 0).to_u64()
+    }
+    s.squeezed = (file, at)
+    s.live[l].bytes > 0
+}
+
+/// Up to `room` agents whose time has come, soonest first.
+pub fn Store.due(mut s: Store, now: u64, room: u64) -> Vec<u64> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<u64> = []
+    while out.len() < room {
+        let .Some(w) = s.soonest()? else { break }
+        if w.due > now { break }
+        let _ = s.agenda.soon.pop()
+        if !out.contains(w.key) { out.push(w.key) }
+    }
+    out
+}
+
+/// When [[Store.due]] will have someone, or 0 if nobody is waiting for a time.
+pub fn Store.next_due(mut s: Store) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } { if s.soonest()? is .Some(w) { w.due } else { 0 } }
+
+priv fn Store.soonest(mut s: Store) -> Option<Wish> needs { std.sys.Fs } fails { std.sys.IoError } {
+    loop {
+        while s.agenda.soon.peek_cloned() is .Some(r) {
+            // A time that was changed since is passed over.
+            if s.find(r.value.key)? is .Some(p) { if p.due == r.value.due { return .Some(r.value) } }
+            let _ = s.agenda.soon.pop()
+        }
+        if s.agenda.horizon == NEVER { return .None }
+        s.look_through()?
+    }
+}
+
+/// Goes through everyone for the next few thousand times.
+priv fn Store.look_through(mut s: Store) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let agenda = std.mem.replace(mut s.agenda, Agenda.new(0))
+    agenda.restart()
+    s.fresh.for_each { key, p => if p.place() is .Some(p) { agenda.wish(key, p.due) } }
+    for (key, p) in s.older.with({ m => m.entries() }) { if p.place() is .Some(p) && !s.fresh.contains(key) { agenda.wish(key, p.due) } }
+    let failed: Result<(), std.sys.IoError> = if s.shape.used == 0 { .Ok(()) } else {
+        try each_slot(s.table, s.shape.slots) { key, p =>
+            if p.due != 0 && !s.fresh.contains(key) && !s.older.with({ m => m.contains(key) }) { agenda.wish(key, p.due) }
+        }
+    }
+    s.agenda = move agenda
+    failed?
+}
