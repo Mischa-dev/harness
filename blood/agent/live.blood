@@ -159,7 +159,8 @@ priv fn Agent.read_for(mut a: Agent, setup: Setup, text: str) -> str
 priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: bool)
     needs { Door, harness.policy.Toolbox, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     let n = call.n
-    let room = a.state.room(setup.rules, now())
+    let reply = call.is_reply_to_owner()
+    let room = if reply { 1 } else { a.state.room(setup.rules, now()) }
     match setup.gate.clear(call.name, call.arguments, allowed, room) {
         .No(why) => a.note(.Finished { call: n, text: "Not run: $why", failed: true })
         .Stop(why) => {
@@ -176,7 +177,7 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
         }
         .Go(cleared) => {
             if !cleared.repeatable() {
-                a.note(.Started { call: n, messages: cleared.messages() })
+                a.note(.Started { call: n, messages: if reply { 0 } else { cleared.messages() } })
                 a.save()?
             }
             Door.show(.Calling { name: call.name.clone(), arguments: call.arguments.clone() })

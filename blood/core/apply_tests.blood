@@ -92,3 +92,24 @@ test "a turn answers one address, and only the owner breaks in" {
     assert s.turn is .Some(t) && t.reply_to == OWNER
     assert s.inbox.len() == 2 && s.inbox.any({ a => a.from == "bo (still waiting for your answer)" })
 }
+
+/// Whether the agent still answers after so many messages in one hour.
+fn answers_after(count: u64, trust: Trust) -> bool {
+    let s = State {}
+    let rules = Rules {}
+    for i in 0..count {
+        s.apply(.{ at: at(12) + i.to_i64(), event: .Heard { key: "$i", from: "x", text: "hi", trust, urgent: true, reply_to: "owner" } })
+        if !(next(s, rules, at(12) + i.to_i64()) is .Ask) { return false }
+        s.apply(.{ at: at(12), event: .Asked { reserve: 0, offset: 0 } })
+        s.apply(.{ at: at(12), event: .Replied { reply: .{ parts: [.Text("yes")], usage: .{}, stop: .Done }, cost: 0 } })
+        let .Run { call, .. } = next(s, rules, at(12)) else { return false }
+        assert call.is_reply_to_owner()
+        s.apply(.{ at: at(12), event: .Finished { call: call.n, text: "Sent.", failed: false } })
+    }
+    true
+}
+
+test "an owner who types a lot is no loop, and anything else that wakes it too often is" {
+    assert answers_after(200, .Owner)
+    assert answers_after(30, .Team) && !answers_after(31, .Team)
+}

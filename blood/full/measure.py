@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Measures bin/harness with many agents and bin/fake as the model: measure.py [AGENTS]. Prints one
+JSON object. Memory is for the harness alone; the broker's is given apart."""
+import json, os, shutil, statistics, subprocess, sys, tempfile, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pretend import BIN, Client, KEY
+
+COUNT = int(sys.argv[1]) if len(sys.argv) > 1 else 1000
+base = tempfile.mkdtemp(prefix="measure-"); path = base + "/home"
+env = {**os.environ, "HARNESS_HOME": path}
+
+def memory(pid):
+    keep = ("RssAnon", "RssFile", "VmHWM", "Threads")
+    return {k: int(v.split()[0]) for k, _, v in (l.partition(":") for l in open(f"/proc/{pid}/status")) if k in keep}
+def pss(pid): return next(int(l.split()[1]) for l in open(f"/proc/{pid}/smaps_rollup") if l.startswith("Pss:"))
+def cpu(pid):
+    f = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split(); return (int(f[11]) + int(f[12])) * 1000 // os.sysconf("SC_CLK_TCK")
+def pct(xs): xs = sorted(xs); return {p: round(xs[min(len(xs) - 1, int(len(xs) * q))] * 1000, 2) for p, q in (("p50", .5), ("p95", .95), ("p99", .99))}
+
+fake = subprocess.Popen([BIN + "/fake", "0"], stdout=subprocess.PIPE, text=True)
+port = fake.stdout.readline().strip().rsplit(":", 1)[1]
+subprocess.run([BIN + "/harness", "init", f"http://127.0.0.1:{port}", "pretend"], env=env, input=KEY, text=True, stdout=subprocess.DEVNULL, check=True)
+for i in range(1, COUNT): shutil.copytree(path + "/agents/ada", f"{path}/agents/a{i}")
+names = ["ada"] + [f"a{i}" for i in range(1, COUNT)]
+out, host = {"agents": COUNT}, None
+try:
+    # From nothing to an answer, with both programs starting.
+    t = time.perf_counter(); host = subprocess.Popen([BIN + "/harness", "start"], env=env)
+    while True:
+        try: c = Client(path + "/harness.sock"); break
+        except OSError: time.sleep(0.0002)
+    out["start_ms"] = round((time.perf_counter() - t) * 1000, 1)
+    c.ask("hello"); out["start_to_answer_ms"] = round((time.perf_counter() - t) * 1000, 1)
+    time.sleep(8); out["idle_kb"] = {**memory(host.pid), "Pss": pss(host.pid)}
+    broker = int(subprocess.run(["pgrep", "-f", "broker child " + path], capture_output=True, text=True).stdout)
+    out["broker_idle_kb"] = {**memory(broker), "Pss": pss(broker)}
+    before = cpu(host.pid) + cpu(broker); time.sleep(10); out["idle_cpu_ms_in_10s"] = cpu(host.pid) + cpu(broker) - before
+    took = []
+    for i in range(500): t = time.perf_counter(); c.ask(f"hello {i}"); took.append(time.perf_counter() - t)
+    out["reply_ms"] = pct(took)
+    many = [(n, Client(path + "/harness.sock")) for n in names[:500]]
+    t = time.perf_counter()
+    for n, k in many: k.send(to=n, say="hello")
+    for n, k in many: k.until("said")
+    out[f"burst_of_{len(many)}_ms"] = round((time.perf_counter() - t) * 1000, 1)
+    out["after_burst_kb"] = memory(host.pid)
+    size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(path + "/agents/ada") for f in fs if f.endswith(".log") or "log" in d)
+    out["log_bytes_per_turn_after_501"] = size // 501
+finally:
+    if host: host.terminate()
+    fake.terminate(); shutil.rmtree(base)
+print(json.dumps(out, indent=1))

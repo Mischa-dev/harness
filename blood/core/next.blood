@@ -174,10 +174,16 @@ pub fn State.room(s: State, rules: Rules, now: i64) -> u64 {
     rules.messages_per_hour - std.num.min<u64>(sent, rules.messages_per_hour)
 }
 
+/// The owner has written something that no turn has picked up yet.
+pub fn State.owner_waits(s: State) -> bool { s.inbox.any { a => a.read && a.trust == .Owner } }
+
+/// The runtime's own message that carries a reply to the owner. There is one for each of their turns.
+pub fn Call.is_reply_to_owner(c: Call) -> bool { c.id == "" && c.reply_to == OWNER }
+
 /// Why nothing more may run, if a limit is reached.
 priv fn limit_hit(s: State, rules: Rules, now: i64) -> Option<str> {
     if broke(s, rules, now) is .Some(why) { return .Some(why) }
-    if s.turn is .None && s.budget.turns.count({ t => t > now - HOUR }) >= rules.turns_per_hour {
+    if s.turn is .None && !s.owner_waits() && s.budget.turns.count({ t => t > now - HOUR }) >= rules.turns_per_hour {
         return .Some("it woke too often in the last hour")
     }
     .None
@@ -186,8 +192,7 @@ priv fn limit_hit(s: State, rules: Rules, now: i64) -> Option<str> {
 priv fn look_at(s: State, rules: Rules) -> i64 {
     if s.look != 0 { return s.look }
     if rules.look_every == 0 { return 0 }
-    let n = s.budget.turns.len()
-    if n == 0 { 0 } else { s.budget.turns[n - 1] + rules.look_every }
+    if s.budget.last == 0 { 0 } else { s.budget.last + rules.look_every }
 }
 
 priv fn soonest(s: State, rules: Rules, look: i64) -> Option<i64> {

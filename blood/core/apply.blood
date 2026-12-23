@@ -164,7 +164,8 @@ priv fn State.ask(mut s: State, reserve: u64, offset: i32) {
     if s.turn is .None {
         s.turn = .Some(Turn {})
         s.budget.turns.retain { t => t > s.at - HOUR }
-        s.budget.turns.push(s.at)
+        if !s.owner_waits() { s.budget.turns.push(s.at) }
+        s.budget.last = s.at
         s.look = 0
         let now = situation(s, local)
         s.show(now)
@@ -218,15 +219,15 @@ priv fn State.take_reply(mut s: State, reply: Reply) {
         s.show("Your last reply was too long and was cut off. Carry on in smaller pieces.")
         return
     }
-    if turn.reply_to != "" && words != "" { s.send(turn.reply_to, words) }
+    if turn.reply_to != "" && words != "" { s.send(turn.reply_to, words, turn.reply_to) }
     s.turn = .None
 }
 
 /// Queues words for somewhere else. They go out like any other call: through the walls, once.
-priv fn State.send(mut s: State, to: str, text: str) {
+priv fn State.send(mut s: State, to: str, text: str, reply_to: str) {
     s.numbered += 1
     s.aside.push(Call {
-        n: s.numbered, id: "", name: SAY, phase: .Waiting,
+        n: s.numbered, id: "", name: SAY, phase: .Waiting, reply_to: reply_to.clone(),
         arguments: "{\"to\":${std.json.encode(to)},\"text\":${std.json.encode(text)}}",
     })
 }
@@ -235,7 +236,7 @@ priv fn State.fire(mut s: State, key: str, next: Option<i64>) {
     let .Some(i) = s.due.find_index { d => d.key == key } else { return }
     let due = s.due[i].clone()
     if due.tell != "" {
-        s.send(due.tell, due.text)
+        s.send(due.tell, due.text, "")
     } else {
         s.inbox.push(Arrival {
             key: key.clone(), from: "your schedule", text: due.text.clone(), at: s.at,
@@ -281,7 +282,7 @@ priv fn State.collect(mut s: State) {
             let what = if c.id == "" { "A message you sent" } else { "Your earlier call to ${c.name}" }
             news.push(Arrival {
                 key: "", from: "the runtime", text: "$what (${brief(c.arguments)}): $text",
-                at: s.at, trust: .Team, read: true, urgent: c.id != "", reply_to: c.reply_to.clone(),
+                at: s.at, trust: .Team, read: true, urgent: c.id != "", reply_to: if c.id == "" { "" } else { c.reply_to.clone() },
             })
         }
     }

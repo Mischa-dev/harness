@@ -62,7 +62,7 @@ pub struct Call {
     pub name: str
     pub arguments: str
     pub phase: Phase
-    /// Who is told about a result that comes after its turn is over: whoever that turn answered.
+    /// Whoever its turn answered, who is also told about a result that comes later.
     pub reply_to: str = ""
 }
 
@@ -111,6 +111,10 @@ pub struct Budget {
     pub total: u64 = 0
     /// Held back for the model call that is running.
     pub reserved: u64 = 0
+    /// When the last turn began.
+    pub last: i64 = 0
+    /// The last hour's turns that the owner didn't start, and messages that weren't a reply to them.
+    /// These two stop an agent that has got into a loop, which someone who types a lot isn't.
     pub turns: Vec<i64> = []
     pub messages: Vec<i64> = []
     /// Messages to the owner today that nobody asked for.
