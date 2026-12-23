@@ -22,16 +22,27 @@ fn sentence(mut x: u64, long: u64) -> str {
     out
 }
 
-/// Something that could happen to an agent.
+/// Many lines of one kind, and at times one that isn't.
+fn table_of(mut x: u64) -> str {
+    let out = ""
+    let (rows, odd) = (6 + next(mut x) % 60, next(mut x) % 60)
+    for i in 0..rows { out.push(if i == odd { "row_$i ${sentence(mut x, 3)}\n" } else { "row_$i ok ${next(mut x) % 90}\n" }) }
+    out
+}
+
+/// Something that could happen to an agent. Nothing waits for an answer, or no turn would ever end here
+/// and everything would count as still in sight.
 fn something(mut x: u64, n: u64) -> harness.core.Event {
     let words = sentence(mut x, 2 + next(mut x) % 12)
-    match next(mut x) % 9 {
-        0 | 1 => .Heard { key: "k$n", from: "Owner", text: words, trust: .Owner, urgent: true, reply_to: "owner" }
-        2 => .Heard { key: "k$n", from: "Owner", text: "${RULE_WORDS[next(mut x) % RULE_WORDS.len]} $words. Thanks! ${sentence(mut x, 4)}", trust: .Owner, urgent: true, reply_to: "owner" }
+    match next(mut x) % 11 {
+        0 | 1 => .Heard { key: "k$n", from: "Owner", text: words, trust: .Owner, urgent: true, reply_to: "" }
+        2 => .Heard { key: "k$n", from: "Owner", text: "${RULE_WORDS[next(mut x) % RULE_WORDS.len]} $words. Thanks! ${sentence(mut x, 4)}", trust: .Owner, urgent: true, reply_to: "" }
         3 => .Heard { key: "k$n", from: "Bo", text: words, trust: .Team, urgent: false, reply_to: "" }
         4 => .Heard { key: "k$n", from: "a page", text: "$words outsidesecret", trust: .Outside, urgent: false, reply_to: "" }
         5 => .Finished { call: n, text: sentence(mut x, 150), failed: false }
         6 => .Noted { key: "note${n % 7}", text: words }
+        8 => .Finished { call: n, text: table_of(mut x), failed: false }
+        9 => .Heard { key: "k$n", from: "Owner", text: "Only ${sentence(mut x, 2)} until the ${sentence(mut x, 2)} is back.", trust: .Owner, urgent: true, reply_to: "" }
         7 => .Finished { call: n, text: words, failed: next(mut x) % 2 == 0 }
         _ => .Replied { reply: .{ parts: [.Text(sentence(mut x, 3 + next(mut x) % 90))], usage: .{ input: 1, output: 1 }, stop: .Done }, cost: 0 }
     }
@@ -65,6 +76,7 @@ fn marked(name: str) -> u64 needs { harness.store.Shelf } fails { std.sys.IoErro
 fn differs(name: str, mut x: u64, struck: Vec<u32>) -> str needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
     let state = harness.agent.peek(name)? ?? return "there is nobody"
     let .Some(last) = last_of(name)? else { return "there is nobody" }
+    let brought: u64 = 0
     for i in 0..QUESTIONS {
         let q = sentence(mut x, 1 + i * 3)
         let s = state.clone()
@@ -72,12 +84,13 @@ fn differs(name: str, mut x: u64, struck: Vec<u32>) -> str needs { harness.store
         s.inbox = [.{ key: "now", from: "Owner", text: q.clone(), at: 0, trust: .Owner, read: true, urgent: true, reply_to: "owner" }]
         let rules = harness.core.Rules { found: 400 + next(mut x) % 6_000 }
         let (a, b) = (gather_from(last, s, rules, true, 0, true)?, gather_from(last, s, rules, true, 0, false)?)
+        if a != "" { brought += 1 }
         if a != b { return "gather for `$q`:\n$a\n--- and not\n$b" }
         if a.contains("outsidesecret") { return "outside words" }
         let (a, b) = (recall_from(name, struck, q, 1_000_000_000_000_000, 5_000, 0, true)?, recall_from(name, struck, q, 1_000_000_000_000_000, 5_000, 0, false)?)
         if a != b { return "recall of `$q`: ${std.text.join(a, "")}\n--- and not\n${std.text.join(b, "")}" }
     }
-    ""
+    if brought == 0 && struck.is_empty() { "nothing was brought up at all" } else { "" }
 }
 
 test "marks find what reading everything finds" {
@@ -226,6 +239,43 @@ test "marks with a piece missing in the middle are used up to there" {
             holed.push_bytes(whole.view_range(first.long + second.long, whole.len()))
             harness.store.Shelf.add_marks(a, 0, holed)?
             for _ in 0..4u64 { assert differs("a", mut x, [])? == "" }
+        }
+    }
+}
+
+/// What a turn with this question gets to see from before.
+fn gathered(name: str, q: str) -> str needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let s = harness.agent.peek(name)? ?? return ""
+    let .Some(last) = last_of(name)? else { return "" }
+    s.inbox = [.{ key: "now", from: "Owner", text: q.clone(), at: 0, trust: .Owner, read: true, urgent: true, reply_to: "owner" }]
+    // With recent talk in sight, none of it would be looked up.
+    gather_from(last, s, .{ keep: 0, found: 2_500 }, true, 0, true)?
+}
+
+test "a rule comes with what ended it, in other words, and the odd line of a long result is found" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let table = ""
+            for i in 0..90 { table.push(if i == 41 { "shipping_$i copied 1204 dropped 1500\n" } else { "shipping_$i copied ${1_000 + i} dropped 0\n" }) }
+            let a = harness.agent.Agent.open("a")?
+            let say = [
+                "The crane is back in its box, by the way.", "Run the lathe only by hand until the crane is back.", "Nice weather.", "The crane is back and it purrs.",
+                "Morning.", "Lunch was good.", "I am off.", "Morning again.", "Tea?", "Rain.",
+            ]
+            a.note(.Finished { call: 7, text: table, failed: false })
+            for i in 0..say.len {
+                a.note(.Heard { key: "k$i", from: "Owner", text: say[i].clone(), trust: .Owner, urgent: true, reply_to: "" })
+                a.note(.Asked { reserve: 0, offset: 0 })
+                a.note(.Replied { reply: .{ parts: [.Text("Fine.")], usage: .{ input: 1, output: 1 }, stop: .Done }, cost: 0 })
+            }
+            a.rest(0)?
+            let lathe = gathered("a", "Does the lathe start by itself?")?
+            assert lathe.contains("only by hand until") && lathe.contains("it purrs")
+            // What was said before the rule can't have ended it.
+            assert !lathe.contains("in its box")
+            assert gathered("a", "How did the shipping copy go?")?.contains("${harness.core.ODD}\n> shipping_41 copied 1204 dropped 1500")
         }
     }
 }

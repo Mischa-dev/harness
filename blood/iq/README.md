@@ -27,7 +27,7 @@ python3 score.py answers.jsonl cases/dev --reference full
 
 `iq-ask` stops when the model doesn't answer, and what is missing then counts as wrong. Add `--partial` to look at a run that isn't finished, and don't report that number. With `--text`, the same lines go into `evidence.py`, and then no model is needed.
 
-**The rule for the held-out set:** tune on `dev`, look at `held` rarely, and only at the totals. `held_cases.py` is in the repository because the set has to be reproducible, so nothing but discipline keeps it unseen. `held.lock` has its sha256, and a test makes it again and compares.
+**What each set is for:** tune on `dev` and `held`. `held` was the unseen one until the lookup was first judged on it (77% found, `docs/context-held-first.json`). Then its misses were read to learn from them, so what it says since is no longer about unseen questions. `held.lock` has its sha256, and a test makes it again and compares. `final` is the unseen one now: run it once for a version that is committed, and look only at the totals. Nothing but discipline keeps it unseen.
 
 **The final set** (`final_cases.py`, `final.lock`) is for one judgement at the end. It was written by an agent that hadn't read the held-out questions, the system under test or any result. Only names and the one-line descriptions were compared with the other sets, by a program. No model has answered it, so its checks were only tried on answers written by hand. Don't read it or its failures while anything is still being tuned.
 

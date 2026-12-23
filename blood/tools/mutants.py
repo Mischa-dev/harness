@@ -78,6 +78,15 @@ MUTANTS = [
     ("results that were put away can't be read again", "core/fold.blood", "more(call: $n, from: $at)", "more(call: 0, from: $at)"),
 
     # Looking things up.
+    ("what ended a rule isn't looked for", "agent/past.blood", "for e in ends.slice(0, std.num.min<u64>(ends.len(), 2)) {", "for e in ends.slice(0, 0) {"),
+    ("what came before a rule is taken for its end", "agent/past.blood", "h.n > e.0 && ", ""),
+    ("somebody else's rule counts as the owner's", "agent/past.blood", "        if p.who != harness.core.OWNER { continue }\n        let low", "        let low"),
+    ("somebody's habit counts as a rule", "agent/past.blood", "if (r == \"always\" || r == \"never\") && OTHERS.any({ o => text[..at].ends_with(o) }) { continue }", ""),
+    ("the odd line of a result isn't found", "agent/past.blood", "if odd == \"\" { text.clone() } else {", "if odd != \"?\" { text.clone() } else {"),
+    ("the odd line of a cut result isn't shown", "core/words.blood", "let odd = odd_lines(text[head..tail], SHORT)", "let odd = \"\""),
+    ("a title counts as an odd line", "core/odd.blood", "    odd[0] = false\n", ""),
+    ("a number far from the others isn't odd", "core/odd.blood", "std.f64.abs(n - middle) > far { odd[l] = true }", "std.f64.abs(n - middle) > far { odd[l] = false }"),
+    ("odd lines take more than their room", "core/odd.blood", "if out.len() + line.len() + 1 > most { continue }", ""),
     ("wiped words are looked up again", "agent/past.blood", "let hidden = state.struck.clone()", "let hidden: Vec<u32> = []"),
     ("recall finds wiped words", "agent/past.blood", "if struck.contains(n) || e.event is .Heard", "if e.event is .Heard"),
     ("recall finds wiped words by their marks", "agent/past.blood", "if marks { s.scan(last, struck, true)? }", "if marks { s.scan(last, [], true)? }"),

@@ -13,7 +13,7 @@ namespace harness.past
 
 /// Change this whenever words, passages or rules are cut or told apart in another way. Marks made
 /// before are then made again.
-const MARKS: u32 = 2
+const MARKS: u32 = 3
 /// A life with fewer things in it is read as it is.
 const LONG: u32 = 256
 /// After how many more things there are new marks.
@@ -31,17 +31,12 @@ const END: u64 = 4
 /// In a piece, before the passages of one record. Then come its place, and how many things came before.
 const RECORD: u32 = 0xffff_ffff
 
-const OWNER: u32 = 1
-const RULE: u32 = 2
-const NOTE: u32 = 4
-
 /// The number of a word. Two words may have the same: then a passage may count that has neither.
 fn mark_of(word: str) -> u32 { (std.hash.wyhash(word, 0) & 0xffff_ffff).to_u32() }
 
 /// The numbers of one text, passage after passage: the number of the thing it is in, how many words the
 /// passage has, how many of those have a mark and what kind it is, and then the marks.
 fn mark(mut out: std.bytes.Bytes, n: u32, who: str, text: str, note: bool) {
-    let owner = who == harness.core.OWNER
     for part in passages(text) {
         let low = text[part.0..part.1].lower()
         let bytes: [u8] = low
@@ -51,7 +46,7 @@ fn mark(mut out: std.bytes.Bytes, n: u32, who: str, text: str, note: bool) {
             count += 1
             if !COMMON.contains(" ${low[a..b]} ") { marks.push(mark_of(low[a..a + stem(bytes[a..b]).len()])) }
         }
-        let kind = (if owner { OWNER } else { 0 }) | (if owner && is_rule(low) { RULE } else { 0 }) | (if note { NOTE } else { 0 })
+        let kind = kind_of(who, text[part.0..part.1], low) | (if note { NOTE } else { 0 })
         out.push_u32_le(n)
         // No passage has more than half as many words as bytes, so 12 bits are enough for each.
         out.push_u32_le(count << 16 | marks.len().to_u32() << 4 | kind)
@@ -151,7 +146,7 @@ priv fn Search.scan_piece(mut s: Search, b: [u8], maybe: [u64; 64], struck: Vec<
             if maybe[(m >> 6 & 63).to_u64()] >> (m & 63).to_u64() & 1 == 0 { continue }
             for k in 0..s.q.marks.len() { if s.q.marks[k] == m { s.share(first, k); break } }
         }
-        s.passed(.{ n, part: part.to_u32(), place, words: what >> 16, from: 0, to: 0, boost: 1.0 }, first, kind & OWNER != 0, kind & RULE != 0)
+        s.passed(.{ n, part: part.to_u32(), place, words: what >> 16, from: 0, to: 0, boost: 1.0 }, first, kind)
     }
 }
 

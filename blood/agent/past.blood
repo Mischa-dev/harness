@@ -11,6 +11,8 @@ const PASSAGE: u64 = 420
 const MOST_WORDS: u64 = 48
 /// After this long, what was said last is no longer what "that one" is about.
 const JUST_NOW: i64 = 3_600_000
+/// A rule is shown with the sentences around it, if together they aren't longer than this.
+const FEW: u64 = 160
 /// What the words of a passage cost besides its text: the day and who said it.
 const LABEL: u64 = 40
 
@@ -103,19 +105,18 @@ fn Search.share(mut s: Search, from: u64, k: u64) {
 }
 
 /// A passage was looked through, and `from` is where what it shares begins.
-fn Search.passed(mut s: Search, move h: Hit, from: u64, owner: bool, rule: bool) {
+fn Search.passed(mut s: Search, move h: Hit, from: u64, kind: u32) {
     s.all += 1
     s.words += h.words.to_u64()
     h.from = from.to_u32()
     h.to = s.shared.len().to_u32()
-    h.boost = boost_of(owner, rule)
+    h.boost = boost_of(kind)
     for i in from..s.shared.len() { s.having[s.shared[i].word.to_u64()] += 1 }
     if h.to > h.from { s.hits.push(h) }
-    if rule { s.rules.push(h) }
+    if kind & RULE != 0 { s.rules.push(h) }
 }
 
 fn Search.look(mut s: Search, n: u32, at: i64, who: str, text: str) {
-    let owner = who == harness.core.OWNER
     let nth: u32 = 0
     for part in passages(text) {
         nth += 1
@@ -132,13 +133,25 @@ fn Search.look(mut s: Search, n: u32, at: i64, who: str, text: str) {
                 if s.q.words.find_index({ w => w == word }) is .Some(k) { s.share(from, k) }
             }
         }
-        let rule = owner && is_rule(low)
-        if rule || s.shared.len() > from { s.texts.push(.{ n, part: nth.to_u64(), at, who: who.clone(), text: piece.clone() }) }
-        s.passed(.{ n, part: nth, place: 0, own: s.texts.len().to_u32(), words: count, from: 0, to: 0, boost: 1.0 }, from, owner, rule)
+        let kind = kind_of(who, piece, low)
+        if kind & RULE != 0 || s.shared.len() > from { s.texts.push(.{ n, part: nth.to_u64(), at, who: who.clone(), text: piece.clone() }) }
+        s.passed(.{ n, part: nth, place: 0, own: s.texts.len().to_u32(), words: count, from: 0, to: 0, boost: 1.0 }, from, kind)
     }
 }
 
-fn boost_of(owner: bool, rule: bool) -> f64 { if rule { 1.625 } else if owner { 1.3 } else { 1.0 } }
+/// What a passage is, in its mark.
+const OWNER: u32 = 1
+const RULE: u32 = 2
+const NOTE: u32 = 4
+const ODD: u32 = 8
+
+/// `low` is in small letters.
+fn kind_of(who: str, text: str, low: str) -> u32 {
+    if who == harness.core.OWNER { return if is_rule(low) { OWNER | RULE } else { OWNER } }
+    if text.starts_with(harness.core.ODD) { ODD } else { 0 }
+}
+
+fn boost_of(kind: u32) -> f64 { if kind & RULE != 0 { 1.625 } else if kind & ODD != 0 { 1.5 } else if kind & OWNER != 0 { 1.3 } else { 1.0 } }
 
 /// Whether `a` comes before `b`, of two that have a score. No two are equal, so there is one order.
 priv fn better(a: Hit, b: Hit) -> bool {
@@ -248,16 +261,26 @@ priv fn Source.read(s: Source, all: Search, h: Hit) -> Vec<Passage> needs { harn
         } catch { _ => return [] }
         if !found { return [] }
     }
-    if !s.rules { return [p] }
+    if s.rules { rules_in(p) } else { [p] }
+}
+
+/// The rules in a passage, each with what is close around it.
+priv fn rules_in(p: Passage) -> Vec<Passage> {
     let out: Vec<Passage> = []
     let whole = p.text.clone()
-    for at in sentences(whole) {
-        let sentence = whole[at.0..at.1]
-        if !is_rule(sentence.lower()) { continue }
+    let all = sentences(whole)
+    let done: u64 = 0
+    for i in 0..all.len() {
+        if i < done || !is_rule(whole[all[i].0..all[i].1].lower()) { continue }
+        let (from, to) = (all[i].0, all[i].1)
+        // "Except for the kid." says little without what is around it.
+        done = i + 1
+        if i > 0 && to - all[i - 1].0 <= FEW { from = all[i - 1].0 }
+        while done < all.len() && all[done].1 - from <= FEW { to = all[done].1; done += 1 }
         let one = p.clone()
         // Several from one passage stay in their order.
         one.part = p.part * 1_000 + out.len()
-        one.text = sentence.trim().clone()
+        one.text = whole[from..to].trim().clone()
         out.push(one)
     }
     out
@@ -276,6 +299,39 @@ priv fn alike(a: Vec<u32>, b: Vec<u32>) -> bool {
 /// What a turn that is about to start needs from before. Empty when there is nothing.
 pub fn gather(last: harness.store.Last, state: harness.core.State, rules: harness.core.Rules, fresh: bool, now: i64) -> str
     needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } { gather_from(last, state, rules, fresh, now, true)? }
+
+/// Everything but what is `hidden` or `waiting` for its turn, and the agent's notes.
+fn Search.look_through(mut s: Search, last: harness.store.Last, hidden: Vec<u32>, waiting: Vec<str>, marks: bool)
+    needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let from: u32 = if marks { s.scan(last, hidden, false)? } else { 0 }
+    harness.agent.each_since(last, from) { n, e =>
+        if hidden.contains(n) { return }
+        if tells_of(e.event, waiting) { return }
+        if said(e.event) is .Some((who, text)) { s.look(n, e.at, who, text) }
+    }?
+}
+
+/// What some of these hold until, with the number of where that was said.
+priv fn ends_of(from: Vec<Passage>) -> Vec<(u32, str)> {
+    let out: Vec<(u32, str)> = []
+    for p in from {
+        if p.who != harness.core.OWNER { continue }
+        let low = p.text.lower()
+        for s in sentences(low) {
+            let one = low[s.0..s.1].clone()
+            for w in ["until ", "while ", "as long as ", "till "] {
+                let found: Option<u64> = try one.find(w)
+                let .Some(at) = found else { continue }
+                if at > 0 && one.byte(at - 1) != ' ' { continue }
+                let rest = one[at + w.len()..one.len()].clone()
+                let end: Option<u64> = try rest.find(",")
+                out.push((p.n, rest[..end ?? rest.len()].clone()))
+                break
+            }
+        }
+    }
+    out
+}
 
 /// The same, and without `marks` everything is read. That says what the marks have to find.
 fn gather_from(last: harness.store.Last, state: harness.core.State, rules: harness.core.Rules, fresh: bool, now: i64, marks: bool) -> str
@@ -311,17 +367,28 @@ fn gather_from(last: harness.store.Last, state: harness.core.State, rules: harne
     }
     let hidden = state.struck.clone()
     hidden.append_cloned(state.faded)
-    let from: u32 = if marks { s.scan(last, hidden, false)? } else { 0 }
-    harness.agent.each_since(last, from) { n, e =>
-        if hidden.contains(n) { return }
-        if tells_of(e.event, waiting) { return }
-        if said(e.event) is .Some((who, text)) { s.look(n, e.at, who, text) }
-    }?
-    s.weigh(0.25)
+    s.look_through(last, hidden, waiting, marks)?
+    s.weigh(0.15)
     let standing = s.chosen(s.rules, rules.found / 5, seen, .{ last: .Some(last.clone()), rules: true, waiting: waiting.clone() })?
     let quoted = seen.clone()
     for p in standing { quoted.push(p.text); quoted.push("\n") }
-    let best = s.chosen(s.hits, rules.found - rules.found / 5, quoted, .{ last: .Some(last.clone()), waiting })?
+    let best = s.chosen(s.hits, rules.found - rules.found / 5, quoted, .{ last: .Some(last.clone()), waiting: waiting.clone() })?
+    // "Only by hand until the big machine is back" is about the question, and "it's back" isn't.
+    let ends = ends_of(standing)
+    for p in ends_of(best) { ends.push(p.clone()) }
+    for e in ends.slice(0, std.num.min<u64>(ends.len(), 2)) {
+        let t = Search { q: .{} }
+        t.q.add(e.1, 1.0)
+        if t.q.words.len() < 2 { continue }
+        t.having = [0 for _ in t.q.words]
+        t.look_through(last, hidden, waiting, marks)?
+        // Only what came later and has at least two of its words, or most of them.
+        t.hits.retain { h => h.n > e.0 && (h.to - h.from).to_u64() >= std.num.max<u64>(2, t.q.words.len() / 2) }
+        t.weigh(0.3)
+        for p in best { quoted.push(p.text); quoted.push("\n") }
+        for p in t.chosen(t.hits, PASSAGE, quoted, .{ last: .Some(last.clone()), waiting: waiting.clone() })? { best.push(p.clone()) }
+    }
+    harness.small.sort(mut best) { a, b => if a.n == b.n { a.part < b.part } else { a.n < b.n } }
     if standing.is_empty() && best.is_empty() { return "" }
     let out = "${harness.core.FROM_BEFORE} Later words count over earlier ones. If you need more, use recall."
     if !standing.is_empty() { out.push("\nWhat your owner asked for at some time:") }
@@ -457,6 +524,13 @@ priv fn lately(s: harness.core.State) -> Vec<str> {
     out
 }
 
+/// A result with its odd lines once more at the end, where they are a passage of their own.
+priv fn with_odd(text: str) -> str {
+    if text.len() <= PASSAGE { return text.clone() }
+    let odd = harness.core.odd_lines(text, PASSAGE - harness.core.ODD.len() - 1)
+    if odd == "" { text.clone() } else { "$text\n${harness.core.ODD}\n$odd" }
+}
+
 /// Words that can be found again: who said them, and what. Outside words only as the reader told them.
 pub fn said(e: harness.core.Event) -> Option<(str, str)> {
     match e {
@@ -464,7 +538,7 @@ pub fn said(e: harness.core.Event) -> Option<(str, str)> {
         .Heard { from, text, trust, .. } => .Some((if trust == .Owner { harness.core.OWNER.clone() } else { harness.core.called(from, trust) }, text.clone()))
         .Digested { account, .. } => .Some(("a reader, about outside words", account.clone()))
         .Replied { reply, .. } => .Some(("you", reply.words()))
-        .Finished { call, text, failed: false } => if text.len() < 24 || text.starts_with(FOUND) || text.starts_with(FOUND_ONCE) { .None } else { .Some(("a result (call $call)", text.clone())) }
+        .Finished { call, text, failed: false } => if text.len() < 24 || text.starts_with(FOUND) || text.starts_with(FOUND_ONCE) { .None } else { .Some(("a result (call $call)", with_odd(text))) }
         _ => .None
     }
 }
@@ -498,7 +572,7 @@ priv fn next_word(text: [u8], mut at: u64) -> Option<(u64, u64)> {
 priv fn is_letter(c: u8) -> bool { c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c >= 128u8 }
 
 @inline
-priv fn joins(c: u8) -> bool { c == '.' || c == ':' || c == '\'' || c == '-' || c == '_' }
+priv fn joins(c: u8) -> bool { c == '.' || c == ':' || c == '\'' }
 
 const ENDINGS: [str; 10] = ["'s", "ings", "ing", "ies", "ied", "edly", "ed", "es", "ly", "er"]
 
@@ -537,7 +611,7 @@ priv fn passages(text: str) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
     let (from, end): (u64, u64) = (0, 0)
     for s in sentences(text) {
-        if s.1 - from > PASSAGE && end > from { out.push((from, end)); from = s.0 }
+        if (s.1 - from > PASSAGE || text[s.0..s.1] == harness.core.ODD) && end > from { out.push((from, end)); from = s.0 }
         while s.1 - from > PASSAGE {
             let at = text.floor_char_boundary(from + PASSAGE)
             out.push((from, at))
@@ -551,23 +625,43 @@ priv fn passages(text: str) -> Vec<(u64, u64)> {
 
 /// Words of an owner that are likely to hold for longer than the moment. This only knows English. In
 /// another language such words are still found by what they are about, and can be noted.
-const RULES: [str; 54] = [
+const RULES: [str; 62] = [
     "never", "always", "from now on", "don't ever", "don't send", "don't tell", "don't use", "don't do", "don't buy", "don't order",
     "don't pay", "don't call", "don't write", "don't book", "don't put", "don't let", "don't make", "don't give", "do not", "only speak",
     "only when", "only if", "unless", "except", "ask me", "without me", "without my", "without asking", "my yes", "no new",
     "no more", "no lists", "any more", "anymore", "instead of", "rather not", "i prefer", "i hate", "i want you to", "i don't want",
     "i don't like", "remember that", "remember this", "make sure", "must", "mustn't", "has to be", "whenever", "every time", "until",
-    "leave it", "delete", "wipe", "forget",
+    "leave it", "delete", "wipe", "forget", "but me", "only me", "next time", "in future", "in the future", "as of now", "as long as", "out of your head",
 ]
+/// What an owner says about how the agent did, which is mostly about how to do it from now on.
+const REMARKS: [str; 21] = [
+    "you wrote", "you did it again", "you said", "you gave me", "you sent me", "you keep", "when you answer", "when you write", "your answers", "could you not",
+    "can you not", "i just want", "just answer", "just say", "just tell", "just give", "would've been enough", "would have been enough", "you answer when", "you speak when", "i asked for",
+]
+/// A sentence that begins like this tells someone what to do.
+const ORDERS: [str; 11] = ["don't ", "please don't ", "stay ", "keep ", "stop ", "only ", "no ", "nobody ", "leave ", "again", "rule"]
+/// Before "always" and "never" these make it about somebody else.
+const OTHERS: [str; 12] = ["it's ", "is ", "was ", "are ", "were ", "he ", "she ", "they ", "it ", "that's ", "nearly ", "almost "]
 
 /// `text` is in small letters.
 priv fn is_rule(text: str) -> bool {
-    for r in RULES {
+    for s in sentences(text) {
+        let one = text[s.0..s.1].trim()
+        for o in ORDERS { if one.starts_with(o) { return true } }
+        if has_one(one, RULES) || has_one(one, REMARKS) { return true }
+    }
+    false
+}
+
+/// Whether one of these is there as whole words.
+priv fn has_one(text: str, of: [str]) -> bool {
+    for r in of {
         let found: Option<u64> = try text.find(r)
-        if found is .Some(at) {
-            let b: [u8] = text
-            if (at == 0 || !is_letter(b[at - 1])) && (at + r.len() == b.len || !is_letter(b[at + r.len()])) { return true }
-        }
+        let .Some(at) = found else { continue }
+        let b: [u8] = text
+        if at > 0 && is_letter(b[at - 1]) || at + r.len() < b.len && is_letter(b[at + r.len()]) { continue }
+        if (r == "always" || r == "never") && OTHERS.any({ o => text[..at].ends_with(o) }) { continue }
+        return true
     }
     false
 }

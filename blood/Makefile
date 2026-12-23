@@ -63,15 +63,16 @@ scale: $(OUT)/trial
 	@TRIAL=$(abspath $(OUT)/trial) python3 tools/scale.py $(AGENTS) --out docs/scale-$(AGENTS).json $(if $(QUICK),--quick)
 
 # What a model is shown under each way of putting a request together, and what that costs. No model, and
-# no key. HELD=1 is for the questions nobody has seen, and shows only totals.
+# no key. SPLIT=held has more questions, and SPLIT=final those that nothing was tuned on: only totals are shown.
+SPLIT ?= dev
 context-bench: $(OUT)/iq-ask
-	@python3 iq/bench.py context $(if $(HELD),--held)
+	@python3 iq/bench.py context --split $(SPLIT)
 
 # The same with a small model on this machine, which is slow: over a minute for a question. IQ_MODELS is
 # a folder outside the repository. `python3 iq/bench.py estimate` says what a paid model would cost.
 MODEL ?= qwen3-4b
 intelligence-bench: $(OUT)/iq-ask
-	@python3 iq/bench.py minds --serve $(MODEL) $(if $(HELD),--held) $(ARGS)
+	@python3 iq/bench.py minds --serve $(MODEL) --split $(SPLIT) $(ARGS)
 
 # The system as it was before the scaling work, to compare with. It is built from its own commit.
 baseline:

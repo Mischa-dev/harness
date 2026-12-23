@@ -59,7 +59,10 @@ priv fn view(text: str, call: u64) -> str {
     if text.len() <= VIEW { return text.clone() }
     let head = text.floor_char_boundary(VIEW * 3 / 4)
     let tail = text.floor_char_boundary(text.len() - VIEW / 4)
-    "${text[0..head]}\n[... ${tail - head} bytes left out. Read them with more(call: $call, from: $head).]\n${text[tail..text.len()]}"
+    // The one line that says what went wrong is seldom at an end.
+    let odd = odd_lines(text[head..tail], SHORT)
+    let odd = if odd == "" { odd } else { "\n$ODD\n$odd" }
+    "${text[0..head]}\n[... ${tail - head} bytes left out. Read them with more(call: $call, from: $head).$odd]\n${text[tail..text.len()]}"
 }
 
 /// One short line.

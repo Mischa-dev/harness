@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Which way of putting a request together shows a model what it needs, and what does it cost?
 
-    bench.py context [--held] [--out FILE]              no model: minutes, and free
-    bench.py minds --serve qwen3-4b | --port N  [--systems a,b] [--held] [--only d01,d02] [--out FILE]
+    bench.py context [--split S] [--out FILE]              no model: minutes, and free
+    bench.py minds --serve qwen3-4b | --port N  [--systems a,b] [--split S] [--only d01,d02] [--out FILE]
                                                         with a model that speaks like OpenAI on this machine
     bench.py estimate                                   what `minds` would cost with a paid model. Asks nothing
 
 `context` builds every request and looks if what the answer needs is in it. `minds` has a model answer.
-Both let the real runtime live through each history first. With --held it is the held-out set, and only
-totals are shown. Nothing may be tuned after looking at them."""
+Both let the real runtime live through each history first. The splits are dev, held and
+final. Of the last only totals are shown, and nothing may be tuned after looking at them."""
 import argparse, concurrent.futures, json, os, pathlib, subprocess, sys, tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -24,8 +24,8 @@ SYSTEMS = {
     "like tern": {"past": "tern"},
     "like nib without its summary": {"past": "nib"},
     "now": {"rules": "found=2500"},
-    "now with half as much": {"rules": "found=1250,keep=1200,notes=750"},
-    "now with twice as much": {"rules": "found=5000,keep=4800,notes=3000"},
+    "now with half as much": {"rules": "found=1250,keep=600,notes=750"},
+    "now with twice as much": {"rules": "found=5000,keep=2400,notes=3000"},
 }
 ASK = os.environ.get("IQ_ASK", str(HERE.parent / "bin/iq-ask"))
 
@@ -49,7 +49,7 @@ def ask(folder, name, how, tmp, *more, cases=None):
 
 
 def context(o):
-    split = "held" if o.held else "dev"
+    split = o.split
     with tempfile.TemporaryDirectory() as tmp, concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
         folder = cases_of(split, tmp); cases = evidence.load(folder)
         jobs = {n: pool.submit(ask, folder, n, how, tmp, "--text") for n, how in SYSTEMS.items()}
@@ -62,7 +62,7 @@ def context(o):
             rows[n] = {k: r[k] for k in ("found", "part", "misled", "exposed", "probes", "with_evidence", "by_span")} | {"bytes": round(sum(size) / len(size)), "bytes_p50": size[len(size) // 2], "bytes_max": size[-1]}
             print(f"{n:40}{r['found']:7.0%}{r['misled']:8.0%}{r['exposed']:9.0%}{rows[n]['bytes']:10,}{rows[n]['bytes'] // 4:9,}")
         out = {"split": split, "histories": len(cases), "questions": len(lines["now"]), "evidence": rows}
-        if not o.held:
+        if split == "dev":
             # Every request of whole lives. The longest two would take as long as all the others.
             short = sorted(cases)[:10]
             jobs = {(n, c): pool.submit(ask, folder, n, SYSTEMS[n], tmp, "--life", cases=[c]) for n in ("as before", "now") for c in short}
@@ -83,7 +83,7 @@ def minds(o):
         name, o.serve, o.model = o.serve, None, o.serve
         models.fetch_engine(); models.fetch(name)
         with models.Server(name, o.port, o.ctx, os.cpu_count()): return minds(o)
-    split = "held" if o.held else "dev"
+    split = o.split
     with tempfile.TemporaryDirectory() as tmp:
         folder = cases_of(split, tmp); cases = evidence.load(folder)
         settings = f"{tmp}/model.settings"
@@ -112,9 +112,9 @@ def save(o, name, what):
 
 def estimate(o):
     """From the requests that `context` built. A question takes about 1.6 calls, as the agent sometimes looks further."""
-    for split, questions in (("dev", 60), ("held", 120)):
+    for split, questions in (("dev", 60), ("held", 120), ("final", 90)):
         d = json.loads((HERE.parent / f"docs/context-{split}.json").read_text())["evidence"] if (HERE.parent / f"docs/context-{split}.json").exists() else None
-        if not d: print(f"{split}: run `bench.py context{' --held' if split == 'held' else ''}` first"); continue
+        if not d: print(f"{split}: run `bench.py context --split {split}` first"); continue
         print(f"\n{split}: {questions} questions, 3 times each. Price: ${o.input} and ${o.output} for a million tokens in and out, nothing cached")
         for n, r in d.items():
             tokens = r["bytes"] / 4 * questions * 3 * 1.6; print(f"  {n:40}{tokens / 1e6:9.1f} million in   ${tokens / 1e6 * o.input + questions * 3 * 1.6 * 150 / 1e6 * o.output:9.2f}")
@@ -122,7 +122,7 @@ def estimate(o):
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("what", choices=["context", "minds", "estimate"]); a.add_argument("--held", action="store_true"); a.add_argument("--out"); a.add_argument("--port", type=int, default=8391)
+    a.add_argument("what", choices=["context", "minds", "estimate"]); a.add_argument("--split", choices=["dev", "held", "final"], default="dev"); a.add_argument("--out"); a.add_argument("--port", type=int, default=8391)
     a.add_argument("--serve", help="start this one of models.py, and stop it at the end"); a.add_argument("--ctx", type=int, default=16384)
     a.add_argument("--model", default="local"); a.add_argument("--systems", default="now,like tern,like nib without its summary"); a.add_argument("--only"); a.add_argument("--raw", help="keep the answers here, and go on from what is there")
     a.add_argument("--input", type=float, default=3.0); a.add_argument("--output", type=float, default=15.0)
