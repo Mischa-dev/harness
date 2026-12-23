@@ -39,13 +39,14 @@ fn open_agent(home: str) -> harness.agent.Agent
     }
 }
 
-/// Lives one agent until it rests, then lets go of all of it.
+/// Lives one agent until it rests.
 fn wake(root: str, desk: u64)
     needs { Office, Staff, std.sys.Clock, std.sys.Fs } {
     let name = Office.name(desk)
     let trouble = try {
-        let a = open_agent(home_of(root, name))?
-        defer harness.agent.Agent.close(move a)
+        let warm = Office.still_warm(desk)
+        let a = if move warm is .Some(a) { move a } else { open_agent(home_of(root, name))? }
+        errdefer harness.agent.Agent.close(move a)
         // Work that was going on when this program last stopped goes on.
         for w in a.state().workers { Office.hire("$name/${w.n}", w) }
         loop {
@@ -54,6 +55,8 @@ fn wake(root: str, desk: u64)
             if name.contains("/") { report(root, name, a.state())? }
             if Office.rest(desk, until ?? 0) { break }
         }
+        // A worker is done once it rests.
+        if name.contains("/") { a.close() } else { Office.keep_warm(desk, move a) }
         ""
     } catch {
         Unfit { why } => why.clone()
@@ -132,7 +135,7 @@ linear struct Life {
     task: std.tasks.Task<(), std.tasks.NoError>
 }
 
-/// How long everyone has to rest before memory that was freed goes back to the system.
+/// How long everyone has to rest before agents are let go of, and memory goes back to the system.
 const SETTLED: u64 = 1_000_000_000
 
 /// The watching thread's loop.
@@ -171,6 +174,7 @@ fn attend(root: str, at_once: u64, mut poller: std.sys.Poller, listener: std.os.
         let wait: Option<u64> = if settling { .Some(std.num.min<u64>(patience ?? SETTLED, SETTLED)) } else { patience }
         if !guests.attend(mut poller, listener, wait)? { return }
         if settling && guests.events.is_empty() && wait == .Some(SETTLED) {
+            Office.cool_down()
             let _ = std.mem.trim_heap()
             used = false
         }

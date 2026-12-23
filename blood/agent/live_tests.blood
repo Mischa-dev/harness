@@ -177,6 +177,12 @@ test "the agent can find what was said long ago, and read a cut result to its en
         let s = live()?.1
         let found = text_of(s.messages[s.messages.len() - 2])
         assert found.contains("Owner: The boiler code is 4471.") && !found.contains("What was the code")
+        // A second search doesn't find what the first one found.
+        std.sys.Clock.Test.advance(std.time.seconds(60))
+        Lab.arrive(owner("3", "And once more, please."))
+        Lab.script(calls("recall", r#"{"words":"4471"}"#))
+        let again = live()?.1
+        assert text_of(again.messages[again.messages.len() - 2]).lines().count({ l => l.contains("4471") }) == 1
     }
 }
 

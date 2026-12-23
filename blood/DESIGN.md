@@ -35,7 +35,7 @@ There is no database, no queue, no scheduler process and no plugin loader.
 4. Words from outside go to a reader first, a model call with no tools. The agent sees the reader's account and never the words.
 5. `next` says to ask the model. The request goes through the broker, which adds the key and TLS.
 6. The model's calls are judged by the walls. Each is run, refused, or held for a yes. What it will do is in the log before it is done.
-7. The reply goes out. With nothing left to do, the agent rests: its thread, state and buffers are gone.
+7. The reply goes out. With nothing left to do, the agent rests. Its thread is gone at once, and its state and buffers a second after everyone has come to rest. Until then the next message finds it as it was.
 
 ## Parts
 

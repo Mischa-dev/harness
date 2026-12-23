@@ -41,6 +41,7 @@ What was tried, what it gave, and what was kept. Times are from a virtual machin
 | 8 agents awake at once instead of 16 | 2.5 MB less after a burst, but half as many can wait for a slow model |
 | Turning off the runtime's own memory cache | 1.5 MB less with 1,000 agents. Unnecessary once they look around one at a time |
 | `malloc_trim` against the memory at the start | Nothing came back. The memory was in use by 16 threads' caches |
+| Closing an agent the moment it rests | In a lively conversation its log was read again for every message: 2.3 ms of processor time a turn after 500 turns. Now up to 8 agents stay as they are until everyone has rested for a second, and it is 0.8 ms |
 | Waiting for events inside a task scope | Blood looks once a second whether the scope was cancelled, so an idle harness woke 60 times a minute. Now there is a scope only while an agent is awake, and an idle harness doesn't wake at all |
 
 ## What surprised

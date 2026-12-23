@@ -40,13 +40,24 @@ pub linear struct Board {
     again: bool = false
     /// Desks nobody has.
     free: Vec<u64>
+    /// Agents that have just come to rest, oldest first. In a lively conversation the next message
+    /// finds them as they were, and nobody has to read their log again.
+    warm: Vec<Warm>
 }
+
+linear struct Warm {
+    desk: u64
+    agent: harness.agent.Agent
+}
+
+/// How many agents may stay warm. Each is as large as its conversation.
+const WARM: u64 = 8
 
 priv fn Board.place(b: Board, name: str) -> Option<u64> {
     b.places.lookup(name)
 }
 
-pub fn Board.new() -> Board { Board { desks: Vec.new_linear<Desk>(), places: Map.new<str, u64>(), lines: [], ended: [], chores: 1, free: [] } }
+pub fn Board.new() -> Board { Board { desks: Vec.new_linear<Desk>(), places: Map.new<str, u64>(), lines: [], ended: [], chores: 1, free: [], warm: Vec.new_linear<Warm>() } }
 
 priv fn Board.add(mut b: Board, name: str, due: i64, move job: Option<harness.core.Worker>, looking: bool) {
     if b.place(name) is .Some(_) { return }
@@ -66,12 +77,18 @@ priv fn Board.add(mut b: Board, name: str, due: i64, move job: Option<harness.co
     b.desks.push_linear(Desk { name: name.clone(), mail: [], awake: false, stop: false, due, bell: .None, post: true, job, looking, urgent_key: "" })
 }
 
-fn Board.close(move b: Board) {
-    let Board { desks, .. } = move b
+fn Board.close(move b: Board) needs { std.sys.Fs } {
+    let Board { desks, warm, .. } = move b
+    warm.drain_with { move w => w.close() }
     desks.drain_with { move d =>
         let Desk { bell, .. } = move d
         if move bell is .Some(w) { w.release() }
     }
+}
+
+priv fn Warm.close(move w: Warm) needs { std.sys.Fs } {
+    let Warm { agent, .. } = move w
+    agent.close()
 }
 
 /// Stands for the program's chores where a desk's number would be.
@@ -89,6 +106,10 @@ pub service Office {
     /// The agent rests until `due`. Answers false if something arrived in the meantime, and then it
     /// has to go on.
     fn rest(desk: u64, due: i64) -> bool
+    /// Lets a resting agent stay as it is for a moment, in case there is more.
+    fn keep_warm(desk: u64, move agent: harness.agent.Agent)
+    fn still_warm(desk: u64) -> Option<harness.agent.Agent>
+    fn cool_down()
     /// The agent's thread is over and its files are closed. Only now can it be woken again.
     fn asleep(desk: u64)
     fn name(desk: u64) -> str
@@ -122,7 +143,28 @@ pub struct Work {
     pub next: i64
 }
 
-pub layer Office.Open(board: Shared<Mutex<Board>>, bell: std.sys.Waker): Office {
+pub layer Office.Open(board: Shared<Mutex<Board>>, bell: std.sys.Waker): Office needs { std.sys.Fs } {
+    fn keep_warm(desk: u64, move agent: harness.agent.Agent) {
+        let old: Option<Warm> = board.with_mutex { mut b =>
+            b.warm.push_linear(Warm { desk, agent })
+            if b.warm.len() > WARM { b.warm.try_remove(0) } else { .None }
+        }
+        if move old is .Some(w) { w.close() }
+    }
+    fn still_warm(desk: u64) -> Option<harness.agent.Agent> {
+        let mine: Option<Warm> = board.with_mutex { mut b =>
+            if b.warm.find_index({ w => w.desk == desk }) is .Some(i) { b.warm.try_remove(i) } else { .None }
+        }
+        if move mine is .Some(w) {
+            let Warm { agent, .. } = move w
+            return .Some(move agent)
+        }
+        .None
+    }
+    fn cool_down() {
+        let all: Vec<Warm> = board.with_mutex { mut b => std.mem.replace(mut b.warm, Vec.new_linear<Warm>()) }
+        all.drain_with { move w => w.close() }
+    }
     fn leave(name: str, event: harness.core.Event) -> bool {
         let found = board.with_mutex { mut b =>
             let place = b.place(name)

@@ -1,0 +1,216 @@
+# Compared with the earlier versions
+
+This compares the harness in Blood with the nine systems and editions that came before it, on one machine, with the same measures. `tools/versus.py` takes every number. The raw results are in [versus.json](versus.json).
+
+No real model was used. A small local program answers every request at once with a short scripted reply, so these numbers say nothing about how good an agent is.
+
+## The short version
+
+- **Where Blood is better:** size, memory, starting, what it writes to disk, and many agents at once. A thousand idle agents take 4 MB together. In the other compiled systems one more agent is one more process of 1 to 2 MB, in the Personal Agents 0.2 MB, and in the assistants about 110 MB.
+- **Where Blood is worse:** tern answers in 2.0 ms and Blood in 3.6. Search over 10,000 messages takes 14 ms, and 7 to 9 ms in nib, the Personal Agent and the Rust runtime with memory, which keep an index. The first request is about 1,560 tokens, and 418 in tern. A long conversation is sent whole, so it costs more tokens than in tern, nib or the Personal Agent.
+- **What this can't show:** Blood has never been used with a real model. The assistants do far more than any other system here, and most of their weight comes from that.
+
+## What was compared
+
+| System | Commit | What ran |
+|---|---|---|
+| Blood | 2a81335 | `harness` and `broker`, built for size |
+| Blood tiny | 2a81335 | `tiny`, the smallest whole agent. It has notes, recall and reminders, and no files, commands, MCP, workers or Code Mode |
+| Rust runtime | 85509b6 | `harness-daemon run` and `harness-daemon proxy` |
+| Rust runtime + memory | 6060bf3 | The same, with the memory system of pull request 34 |
+| tern | 462dec4 | `tern rpc` |
+| nib | 693c37b | `nib pipe` |
+| nib Hearth | 693c37b | `hearth pipe`, with its own pack on |
+| Personal Agent | 85509b6 | Node 24, and `personal-policy` in Rust |
+| Personal Agent on a coding CLI | 0cafd22 | The same host, with a coding agent's command line as its loop |
+| Assistant (host) | 13e4732 | Node 22 on the TypeScript as it is |
+| Assistant (Workspace) | 5660434 | The same, with a channel to Agent Workspace. The channel was not set up |
+
+All programs are release builds with the settings of their own project. Only Blood asks its compiler for small programs rather than fast ones. tern and nib link as one unit and drop symbols, and the Rust runtime does neither, so part of the difference in size is a choice of settings. The parts that are on are those that are on after setup. Limits that would have stopped a run were raised: the hourly breakers of the Rust runtime, the daily calls of both Personal Agents, and the daily turns of the assistants. Nothing else was changed.
+
+The machine is a virtual one with 4 cores at 2.1 GHz, 16 GB of memory, Linux 6.18 and an ext4 disk. Versions of the compilers are in the JSON.
+
+## Results
+
+`-` means that it does not exist there or was not measured. The text below the tables says which.
+
+<!-- tables -->
+### What it is made of
+
+| | Programs | Stripped | As .xz | Helper for Code Mode | Installed | Installed, .xz | Lines of code | Of tests | Packages, direct / all | Clean build, s |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Blood | 2.2 MB | 2.2 MB | 909.9 KB | - | 2.2 MB | 874.5 KB | 12,946 | 4,181 | 0 | 60.4 |
+| Blood tiny | 896.6 KB | 896.6 KB | 383.7 KB | - | 896.6 KB | 383.7 KB | 3,277 | 1,888 | 0 | 26.4 |
+| Rust runtime | 12.2 MB | 9.4 MB | 3.4 MB | - | 12.2 MB | 3.4 MB | 10,613 | 9,065 | 14 / 137 crates | 123.3 |
+| Rust runtime + memory | 12.5 MB | 9.6 MB | 3.4 MB | - | 12.5 MB | 3.4 MB | 11,720 | 9,611 | 14 / 137 crates | 105.3 |
+| tern | 15.4 MB | 15.4 MB | 4.6 MB | 19.3 MB | 15.4 MB | 4.6 MB | 6,679 | 1,508 | 9 / 197 crates | 170.9 |
+| nib | 14.8 MB | 14.8 MB | 4.8 MB | 17.6 MB | 14.8 MB | 4.8 MB | 9,462 | 3,008 | 16 / 210 crates | 254.3 |
+| nib Hearth | 18.7 MB | 18.7 MB | 5.9 MB | - | 18.7 MB | 5.9 MB | 14,343 | 4,354 | 20 / 224 crates | 381.6 |
+| Personal Agent | 1.2 MB | 834.7 KB | 376.4 KB | - | 314.1 MB | 57.6 MB | 8,238 | 3,974 | 8 / 185 npm and 10 / 122 crates | 118.1 |
+| Personal Agent on a coding CLI | 1.2 MB | 834.7 KB | 376.3 KB | - | 655.3 MB | 164.9 MB | 8,795 | 4,370 | 7 / 103 npm and 10 / 122 crates | 105.6 |
+| Assistant (host) | - | - | - | - | 264.0 MB | 46.5 MB | 49,435 | 24,197 | 3 / 123 npm | 5.8 |
+| Assistant (Workspace) | - | - | - | - | 264.0 MB | 46.5 MB | 49,414 | 24,304 | 3 / 123 npm | 4.9 |
+
+### Starting, in ms (p50 / p95 / p99)
+
+| | Version or help | Status | New home to first answer | After kill -9, with a history |
+|---|---|---|---|---|
+| Blood | 1.57 / 1.79 / 2.59 | 1.82 / 2.14 / 2.51 | 8.19 / 8.92 / 8.92 | 10.98 / 11.37 / 11.37 |
+| Blood tiny | - | - | 4.03 / 5.21 / 5.21 | 6.56 / 6.65 / 6.65 |
+| Rust runtime | - | 3.03 / 3.68 / 9.67 | 24.51 / 31.16 / 31.16 | 20.72 / 22.72 / 22.72 |
+| Rust runtime + memory | - | 3.71 / 4.3 / 14.07 | 31.89 / 36.85 / 36.85 | 24.47 / 25.65 / 25.65 |
+| tern | 2.62 / 3.1 / 3.51 | 7.44 / 8.65 / 12.89 | 16.06 / 19.36 / 19.36 | 11.68 / 12.88 / 12.88 |
+| nib | 2.3 / 3.19 / 4.21 | 5.81 / 8.53 / 11.02 | 17.71 / 20.03 / 20.03 | 18.05 / 21.33 / 21.33 |
+| nib Hearth | 2.4 / 2.72 / 2.8 | 5.98 / 6.56 / 6.58 | 14.1 / 17.34 / 17.34 | 18.48 / 20.74 / 20.74 |
+| Personal Agent | - | - | 781.16 / 835.5 / 835.5 | 668.71 / 737.89 / 737.89 |
+| Personal Agent on a coding CLI | - | - | 643.24 / 678.68 / 678.68 | 683.78 / 696.74 / 696.74 |
+| Assistant (host) | 717.36 / 887.78 / 887.78 | 740.8 / 874.33 / 874.33 | 1608.31 / 1817.65 / 1817.65 | 1564 / 1630.94 / 1630.94 |
+| Assistant (Workspace) | 740.81 / 850.27 / 850.27 | 776.35 / 861.72 / 861.72 | 1564.27 / 1784.1 / 1784.1 | 1526.22 / 1704.88 / 1704.88 |
+
+### One message and its answer, in ms, without the model (p50 / p95 / p99)
+
+| | Answer | First 100 | Last 100 | A tool call | Turns a second | The same, with the model server | Processor time |
+|---|---|---|---|---|---|---|---|
+| Blood | 3.64 / 6.21 / 7.46 | 1.9 | 3.62 | 0.88 / 1.14 / 1.33 | 262.1 | 174.3 | 3.29 |
+| Blood tiny | 1.37 / 2.14 / 3.64 | 1.09 | 1.2 | 0.84 / 1.08 / 1.26 | 682.8 | 308.3 | 0.57 |
+| Rust runtime | 7.73 / 12.71 / 14.65 | 4.81 | 10.45 | 8.64 / 10.18 / 12.35 | 126 | 98.1 | 6.35 |
+| Rust runtime + memory | 9.36 / 14.94 / 18.7 | 6.04 | 12.41 | 10.92 / 13.05 / 17.17 | 103.2 | 82.3 | 7.7 |
+| tern | 1.96 / 2.83 / 4.42 | 2.2 | 2.41 | 0.94 / 1.31 / 1.67 | 485.5 | 449 | 1.44 |
+| nib | 3.51 / 4.56 / 5.51 | 3.05 | 3.49 | 2.21 / 2.7 / 3.11 | 281.1 | 244.6 | 2.7 |
+| nib Hearth | 3.83 / 5.06 / 5.82 | 3.4 | 3.92 | 2.37 / 3.15 / 4.95 | 254.8 | 222.2 | 3.04 |
+| Personal Agent | 6.49 / 10.53 / 16.23 | 7.65 | 6.59 | 4.89 / 6.27 / 26.67 | 142.3 | 135.8 | 6.66 |
+| Personal Agent on a coding CLI | 281.46 / 302.62 / 332.77 | 281.46 | 281.46 | 25.58 / 34.43 / 34.43 | 3.6 | 3.6 | 289.9 |
+| Assistant (host) | 33.17 / 54.81 / 60.96 | 27.2 | 44.88 | 25.18 / 34.74 / 39.25 | 28 | 24.2 | 42.99 |
+| Assistant (Workspace) | 31.99 / 52.56 / 58.8 | 26.15 | 48.96 | 26.83 / 31.94 / 39.72 | 29.5 | 25.4 | 42.09 |
+
+### Disk and prompt
+
+| | Written a turn | Kept a turn | First request | About tokens | Tools | Mean request in the long run | Requests a turn |
+|---|---|---|---|---|---|---|---|
+| Blood | 17.1 KB | 0.6 KB | 6.2 KB | 1,562 | 15 | 142.9 KB | 1 |
+| Blood tiny | 17.1 KB | 0.6 KB | 3.9 KB | 975 | 8 | 142.4 KB | 1 |
+| Rust runtime | 101.9 KB | 5.0 KB | 9.8 KB | 2,445 | 8 | 153.9 KB | 1 |
+| Rust runtime + memory | 209.3 KB | 5.9 KB | 13.9 KB | 3,486 | 12 | 154.6 KB | 1 |
+| tern | 49.2 KB | 9.3 KB | 1.7 KB | 418 | 5 | 2.8 KB | 1 |
+| nib | 129.5 KB | 7.8 KB | 2.6 KB | 647 | 5 | 27.7 KB | 1.02 |
+| nib Hearth | 130.2 KB | 8.1 KB | 4.3 KB | 1,085 | 8 | 29.5 KB | 1.02 |
+| Personal Agent | 97.0 KB | 4.5 KB | 5.6 KB | 1,407 | 13 | 7.1 KB | 1 |
+| Personal Agent on a coding CLI | 1.7 MB | 40.7 KB | 5.9 KB | 1,466 | 13 | 7.3 KB | 1 |
+| Assistant (host) | 185.2 KB | 6.0 KB | 68.7 KB | 17,162 | 50 | 253.9 KB | 1 |
+| Assistant (Workspace) | 185.0 KB | 6.0 KB | 59.4 KB | 14,857 | 44 | 244.7 KB | 1 |
+
+### Memory, Pss (RssAnon)
+
+| | Processes | After the first answer | After 100 turns | After all turns | What stays up, if it is another program |
+|---|---|---|---|---|---|
+| Blood | 2 | 3.3 MB (913.4 KB) | 4.0 MB (1.7 MB) | 6.8 MB (4.5 MB) | - |
+| Blood tiny | 1 | 1.2 MB (237.6 KB) | 1.4 MB (389.1 KB) | 2.9 MB (1.9 MB) | - |
+| Rust runtime | 2 | 9.3 MB (1.7 MB) | 11.6 MB (3.9 MB) | 17.4 MB (9.8 MB) | - |
+| Rust runtime + memory | 2 | 10.1 MB (2.2 MB) | 12.6 MB (4.7 MB) | 20.1 MB (12.2 MB) | - |
+| tern | 1 | 11.0 MB (1.2 MB) | 12.2 MB (2.1 MB) | 13.8 MB (3.7 MB) | 9.6 MB (1.2 MB) |
+| nib | 1 | 11.2 MB (1.5 MB) | 12.6 MB (2.8 MB) | 12.8 MB (3.0 MB) | 8.2 MB (1.0 MB) |
+| nib Hearth | 1 | 12.5 MB (1.6 MB) | 13.9 MB (3.0 MB) | 14.1 MB (3.1 MB) | 9.8 MB (974.8 KB) |
+| Personal Agent | 1 | 138.1 MB (77.3 MB) | 132.9 MB (72.2 MB) | 285.1 MB (224.3 MB) | - |
+| Personal Agent on a coding CLI | 1 | 120.7 MB (59.5 MB) | 126.5 MB (65.3 MB) | 126.5 MB (65.3 MB) | - |
+| Assistant (host) | 1 | 206.2 MB (146.1 MB) | 267.2 MB (206.7 MB) | 513.8 MB (453.2 MB) | - |
+| Assistant (Workspace) | 1 | 206.7 MB (146.6 MB) | 241.5 MB (181.0 MB) | 550.1 MB (489.4 MB) | - |
+
+### Idle: processor time a minute, wake-ups a second
+
+| | After the first answer | What stays up, if it is another program |
+|---|---|---|
+| Blood | 0 ms, 0 | - |
+| Blood tiny | 0 ms, 0 | - |
+| Rust runtime | 0 ms, 0 | - |
+| Rust runtime + memory | 0 ms, 0 | - |
+| tern | 0 ms, 0 | 42.56 ms, 8.13 |
+| nib | 0 ms, 0 | 33.16 ms, 2.6 |
+| nib Hearth | 0 ms, 0 | 54.96 ms, 4.47 |
+| Personal Agent | 571.3 ms, 6.87 | - |
+| Personal Agent on a coding CLI | 439.6 ms, 5.47 | - |
+| Assistant (host) | 1009.84 ms, 9.13 | - |
+| Assistant (Workspace) | 1018.23 ms, 8.87 | - |
+
+### Many agents, idle, Pss
+
+| | Agents run | 1 | 10 | 100 | 1,000 | One more, KB | 1,000 that have all answered | 1,000: start to first answer, ms |
+|---|---|---|---|---|---|---|---|---|
+| Blood | in one process | 3.3 MB | - | 3.7 MB | 4.0 MB | 0.7 | 4.5 MB | 10.5 |
+| Blood tiny | a process each | 1.2 MB | 3.7 MB | about 28.9 MB | about 280.1 MB | 272.7 | - | - |
+| Rust runtime | a process each | 6.0 MB | 16.0 MB | about 115.3 MB | about 1,108.2 MB | 1,077 | - | - |
+| Rust runtime + memory | a process each | 6.9 MB | 21.3 MB | about 166.2 MB | about 1,614.2 MB | 1,571 | - | - |
+| tern | a process each | 11.1 MB | 24.2 MB | about 155.6 MB | about 1,469.6 MB | 1,426 | - | - |
+| nib | a process each | 11.6 MB | 27.5 MB | about 189.1 MB | about 1,802.5 MB | 1,751 | - | - |
+| nib Hearth | a process each | 12.5 MB | 28.7 MB | about 190.4 MB | about 1,808.0 MB | 1,755 | - | - |
+| Personal Agent | in one process | 138.1 MB | - | 161.1 MB | 356.6 MB | 213.5 | 552.2 MB | 6,692 |
+| Personal Agent on a coding CLI | in one process | 120.7 MB | - | 144.7 MB | 353.0 MB | 227.2 | - | 6,065 |
+| Assistant (host) | a process each | 206.1 MB | 1,222.5 MB | about 11,422.9 MB | about 113,426.8 MB | 110,681 | - | - |
+| Assistant (Workspace) | a process each | 206.0 MB | 1,203.8 MB | about 11,182.5 MB | about 110,969.2 MB | 108,275 | - | - |
+
+### Search over 10,000 messages, in ms
+
+| | Search (p50 / p95 / p99) | Memory | On disk | Restart to first answer |
+|---|---|---|---|---|
+| Blood | 13.73 / 18.97 / 18.97 | 8.6 MB | 2.9 MB | 12.23 |
+| Blood tiny | 13.11 / 15.59 / 15.59 | 4.3 MB | 2.9 MB | 6.7 |
+| Rust runtime | it has no tool for it | - | - | - |
+| Rust runtime + memory | 6.87 / 9.07 / 9.07 | 21.7 MB | 14.0 MB | 42.08 |
+| tern | it has no tool for it | - | - | - |
+| nib | 8.75 / 11.04 / 11.04 | 13.2 MB | 25.7 MB | 24.65 |
+| nib Hearth | 8.65 / 9.48 / 9.48 | 14.4 MB | 26.8 MB | 27.84 |
+| Personal Agent | 8.27 / 28.84 / 28.84 | 420.8 MB | 6.5 MB | 602.74 |
+| Personal Agent on a coding CLI | not run: it is the search of the Personal Agent | - | - | - |
+| Assistant (host) | 41.2 / 57.59 / 57.59 | 554.0 MB | 18.2 MB | 1695.56 |
+| Assistant (Workspace) | 36.58 / 59.04 / 59.04 | 515.4 MB | 18.2 MB | 1501.19 |
+<!-- end -->
+
+## What the numbers include
+
+**Time.** The model is a process of its own. It writes down when a request has arrived and when its answer has left. That time is taken off, and the rest counts as the harness. The rest includes the way to the program and back, because a user waits for that too. Each table value is the middle one of three runs. Every run began with a load below 1.
+
+**Programs and what is installed.** "Programs" is what was compiled. "Installed" is everything that has to be there to run, with Node, `node_modules` and the prompt files. For the two JavaScript families Node is about 125 MB of that. Blood's broker also loads OpenSSL from the system when it first needs TLS, and that is not counted. Code Mode is inside Blood's program. tern and nib have a helper program for it, which has its own column. The checkouts of the JavaScript systems are counted as they are, with their tests and docs, which are a few MB. Blood's `hook`, for webhooks, is a third program of 0.3 MB and is not counted.
+
+**Lines of code.** Lines that are not blank and not only a comment, in the packages that end up in the program. Tests are counted apart. A Personal Agent is counted with the Rust crates that its policy program needs. tern is about half the size of Blood, and does less. The assistants are about four times as large, and do much more.
+
+**Packages.** Packages by other people, asked for by name and in all. Blood has none, which is only possible because its standard library is large and comes with the compiler. That library and the compiler are young, and are the largest risk in this comparison.
+
+**Clean build.** From an empty target folder with everything downloaded, with three jobs. tern and nib do not include their Code Mode helper, which takes another 4 to 8 minutes. The assistants are not compiled, so theirs is only the installation of packages. The load was between 1 and 3 during some of the Rust builds, so take these as rough.
+
+**Starting.** "New home to first answer" is from starting the program to having the first answer, in a home that was just set up. The Rust runtime has no version command. The Personal Agents have no commands like that at all. An empty program takes 1.9 ms here, so Blood's `help` is as fast as this can measure.
+
+**After kill -9.** The programs are killed after about 1,050 turns, with everything they started, and started again. Blood reads its state from the log. That takes 3 ms more than a new home. The Personal Agent on a coding CLI has 120 turns of history here.
+
+**One answer.** 1,000 messages one after the other in one conversation. The coding CLI got 100, because each takes 0.3 seconds. In the Rust runtime a message is a signed webhook, and a turn ends when the model calls `sleep`. It sends no answer, so its turn does less than the others.
+
+tern is faster than Blood here. It picks a few old messages for each request, 2.8 KB on average. Blood sends the whole conversation, 143 KB on average, until it is long enough for a handoff. In the first 100 turns, when conversations are short, both take about 2 ms. Blood also passes each request through the broker, a second process that holds the keys. `tiny` does without it and takes 1.4 ms, with the same long requests. Sending it all costs more tokens, but the start of each request stays the same, so a provider's cache can hold it.
+
+**A tool call.** From the end of the answer that asks for a tool to the next request. The tool keeps a short note: `remember` in Blood, nib and the Personal Agents, `note_save` in tern, `memory_write` in the Rust runtime, and `write` with a file in the assistants. The Rust runtime commits each change of a memory file to git, which is most of its time.
+
+**Disk.** "Written" is what the kernel sent to the disk for the program and its children, for each message. "Kept" is how much its folder grew. Blood writes one log and keeps 0.6 KB for each message. The others use SQLite, which writes whole pages and an index.
+
+**The first request.** The whole request for "hello", with the tools that are on after setup. Tokens are bytes divided by 4, which is only a guess. tern is the smallest with 5 tools. The assistants send 44 and 50 tools and about 15,000 to 17,000 tokens before anything has happened.
+
+**Memory.** Pss shares out pages that processes have in common. RssAnon is what the program allocated itself. Helpers that run only during a turn are not in it, such as the coding CLI. Blood grows from 3.3 to 6.8 MB over 1,000 messages. Most of that is memory that was freed and that the allocator keeps.
+
+**Idle.** 15 seconds without messages. tern and nib have another program that stays up for reminders, `tern serve` and `nib up`, and that is the one to compare with Blood and the Rust runtime. An earlier run of this comparison, at commit 3d41792, found Blood waking up once a second for nothing. That was a fault. It used 3 ms of processor time a minute. It is fixed in 2a81335, and there is a test for it. Now it does not wake up at all, like the Rust runtime.
+
+**Many agents.** Blood and the Personal Agents hold many agents in one process, so 1,000 were measured. For the others 1 and 10 processes were measured. **Their numbers for 100 and 1,000 are guesses**: the first process, plus the mean of the next nine for each one more. The proxy of the Rust runtime can be shared, so it is left out there.
+
+**Search.** 5,000 messages and their answers, and then 20 searches for two words that are both common. Blood reads its whole log each time, 2.9 MB, and has no index. That is why it is slower than the systems with an index, and why it needs the least disk. The time should grow with the log, so 100,000 messages would take something like 140 ms. That was not measured. Blood also finds the results of its own earlier searches, which takes room from real messages. The Rust runtime with memory was searched too, but its messages are webhooks without words, so its index is smaller than the others. tern looks up old messages by itself for each request, and has no tool for it. The coding CLI was not run, because it has the search of the Personal Agent.
+
+## What was not measured
+
+- Quality, cost and behaviour with a real model.
+- Time with TLS. All requests went over plain local connections.
+- Memory during a turn.
+- Browsers, voice, mail and other parts that are off after setup.
+- The assistants with 100 or 1,000 agents. They would need about 11 and 110 GB.
+
+## Doing it again
+
+```sh
+tools/versus.py --build            # everything, from clean. It takes some hours
+tools/versus.py --only blood       # only what you changed
+```
+
+The script builds each earlier version from its commit in this repository, so those commits have to be fetched. It needs Rust, Node 22 and, for the Personal Agents, Node 24. A system that is not built is skipped, with the reason, and keeps its old results.

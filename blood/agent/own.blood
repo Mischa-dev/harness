@@ -156,6 +156,9 @@ priv fn more(call: i64, from: i64, me: harness.policy.Caller) -> str needs { std
     "${whole[start..end]}\n[${whole.len() - end} bytes left. Go on with from: $end.]"
 }
 
+/// How what `recall` found starts. A later search passes over it, or it would find itself.
+const FOUND: str = "From the past:\n"
+
 struct Found { at: i64, who: str, text: str, score: f64 }
 
 /// The passages that have the most, and the rarest, of these words. Newer ones win a tie.
@@ -181,7 +184,7 @@ priv fn recall(query: str, me: harness.policy.Caller) -> str needs { std.sys.Fs 
             .Digested { account, .. } => .Some(("a reader, about outside words", account.clone()))
             .Replied { reply, .. } => .Some(("you", reply.words()))
             .Noted { key, text } => .Some(("your note $key", text.clone()))
-            .Finished { text, failed: false, .. } => .Some(("a result", text.clone()))
+            .Finished { text, failed: false, .. } => if text.starts_with(FOUND) { .None } else { .Some(("a result", text.clone())) }
             _ => .None
         }
         if said is .Some(s) {
@@ -203,7 +206,7 @@ priv fn recall(query: str, me: harness.policy.Caller) -> str needs { std.sys.Fs 
     }
     ranked.sort_by { a, b => if a.score == b.score { b.at.cmp(a.at) } else { b.score.cmp(a.score) } }
     if ranked.is_empty() { return "Nothing found." }
-    let out = ""
+    let out = FOUND.clone()
     for f in ranked.slice(0, std.num.min<u64>(ranked.len(), 8)) {
         out.push("[${harness.core.day_text(f.at)}] ${f.who}: ${f.text}\n")
     }

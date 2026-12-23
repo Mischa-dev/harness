@@ -1,0 +1,2991 @@
+{
+ "systems": {
+  "blood": {
+   "build": {
+    "steps": {
+     "programs": {
+      "s": 60.4,
+      "command": "make OUT=bin/small FLAGS=--release --opt z --lto full -B bin/small/harness bin/small/broker",
+      "load_after": 1.2
+     }
+    },
+    "total_s": 60.4
+   },
+   "title": "Blood",
+   "note": "`harness` and `broker`, two processes. The broker holds the keys and does TLS.",
+   "commit": "2a81335",
+   "size": {
+    "programs": {
+     "harness": {
+      "raw": 1957512,
+      "stripped": 1957504,
+      "xz": 814412
+     },
+     "broker": {
+      "raw": 207784,
+      "stripped": 207776,
+      "xz": 95440
+     }
+    },
+    "installed": 2165296,
+    "installed_xz": 874528,
+    "total": {
+     "raw": 2165296,
+     "stripped": 2165280,
+     "xz": 909852
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23 04:25 UTC"
+   },
+   "code": {
+    "code": 12946,
+    "tests": 4181,
+    "folders": [
+     "ROOT/src/blood/blood/agent",
+     "ROOT/src/blood/blood/broker",
+     "ROOT/src/blood/blood/code",
+     "ROOT/src/blood/blood/core",
+     "ROOT/src/blood/blood/full",
+     "ROOT/src/blood/blood/hands",
+     "ROOT/src/blood/blood/home",
+     "ROOT/src/blood/blood/host",
+     "ROOT/src/blood/blood/log",
+     "ROOT/src/blood/blood/mcp",
+     "ROOT/src/blood/blood/mind",
+     "ROOT/src/blood/blood/net",
+     "ROOT/src/blood/blood/script",
+     "ROOT/src/blood/blood/settings",
+     "ROOT/src/blood/blood/walls",
+     "ROOT/src/blood/blood/wire"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23 04:25 UTC"
+   },
+   "deps": {
+    "none": "The standard library comes with the compiler. The broker loads the system's OpenSSL while running.",
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23 04:25 UTC"
+   },
+   "prompt": {
+    "bytes": 6250,
+    "about_tokens": 1562,
+    "tools": 15,
+    "tools_bytes": 4998,
+    "tool_names": [
+     "cancel",
+     "code",
+     "delegate",
+     "dismiss",
+     "edit",
+     "find",
+     "forget",
+     "look",
+     "more",
+     "recall",
+     "remember",
+     "remind",
+     "rest",
+     "say",
+     "write"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23 04:25 UTC"
+   },
+   "cold": {
+    "empty_program": {
+     "p50": 1.9,
+     "p95": 2.42,
+     "p99": 2.94,
+     "n": 30,
+     "command": "true"
+    },
+    "version": {
+     "p50": 1.57,
+     "p95": 1.79,
+     "p99": 2.59,
+     "n": 30,
+     "command": "harness help"
+    },
+    "status": {
+     "p50": 1.82,
+     "p95": 2.14,
+     "p99": 2.51,
+     "n": 30,
+     "command": "harness"
+    },
+    "start_to_answer": {
+     "p50": 8.19,
+     "p95": 8.92,
+     "p99": 8.92,
+     "n": 20
+    },
+    "runs": 3,
+    "load_before": [
+     0.94,
+     0.94,
+     0.95
+    ],
+    "at": "2026-12-23 04:26 UTC"
+   },
+   "turns": {
+    "turns": 1000,
+    "memory_first": {
+     "Pss": 3192,
+     "RssAnon": 892,
+     "threads": 5,
+     "processes": 2
+    },
+    "idle": {
+     "cpu_ms_per_minute": 0.0,
+     "wakeups_per_s": 0.0
+    },
+    "memory_100": {
+     "Pss": 3892,
+     "RssAnon": 1612,
+     "threads": 5,
+     "processes": 2
+    },
+    "cpu_ms_per_turn": 3.29,
+    "memory_all": {
+     "Pss": 6687,
+     "RssAnon": 4392,
+     "threads": 5,
+     "processes": 2
+    },
+    "answer": {
+     "p50": 3.64,
+     "p95": 6.21,
+     "p99": 7.46,
+     "n": 1000
+    },
+    "answer_first_100": {
+     "p50": 1.9,
+     "p95": 3.05,
+     "p99": 5.23,
+     "n": 100
+    },
+    "answer_last_100": {
+     "p50": 3.62,
+     "p95": 4.7,
+     "p99": 6.76,
+     "n": 100
+    },
+    "turns_per_s": 174.3,
+    "turns_per_s_without_model": 262.1,
+    "requests_per_turn": 1.0,
+    "request_bytes_mean": 142870,
+    "request_bytes_last": 51536,
+    "disk_bytes_per_turn": 17064,
+    "kept_bytes_per_turn": 595,
+    "tool": {
+     "name": "remember",
+     "p50": 0.88,
+     "p95": 1.14,
+     "p99": 1.33,
+     "n": 50
+    },
+    "restart_to_answer": {
+     "p50": 10.98,
+     "p95": 11.37,
+     "p99": 11.37,
+     "n": 5
+    },
+    "runs": 3,
+    "load_before": [
+     0.95,
+     0.57,
+     0.57
+    ],
+    "at": "2026-12-23 04:27 UTC"
+   },
+   "agents": {
+    "how": "in one process",
+    "1": {
+     "start_to_answer_ms": 8.6,
+     "memory": {
+      "Pss": 3213,
+      "RssAnon": 916,
+      "threads": 5,
+      "processes": 2
+     },
+     "idle": {
+      "cpu_ms_per_minute": 0.0,
+      "wakeups_per_s": 0.0
+     },
+     "memory_after_all_answered": {
+      "Pss": 3213,
+      "RssAnon": 916,
+      "threads": 5,
+      "processes": 2
+     }
+    },
+    "100": {
+     "start_to_answer_ms": 9.0,
+     "memory": {
+      "Pss": 3592,
+      "RssAnon": 1280,
+      "threads": 6,
+      "processes": 2
+     },
+     "idle": {
+      "cpu_ms_per_minute": 0.0,
+      "wakeups_per_s": 0.0
+     },
+     "memory_after_all_answered": {
+      "Pss": 3809,
+      "RssAnon": 1504,
+      "threads": 6,
+      "processes": 2
+     }
+    },
+    "1000": {
+     "start_to_answer_ms": 10.5,
+     "memory": {
+      "Pss": 3877,
+      "RssAnon": 1576,
+      "threads": 6,
+      "processes": 2
+     },
+     "idle": {
+      "cpu_ms_per_minute": 0.0,
+      "wakeups_per_s": 0.0
+     },
+     "memory_after_all_answered": {
+      "Pss": 4390,
+      "RssAnon": 2088,
+      "threads": 6,
+      "processes": 2
+     }
+    },
+    "kb_per_agent": 0.7,
+    "runs": 3,
+    "load_before": [
+     0.42,
+     0.25,
+     0.22
+    ],
+    "at": "2026-12-23 04:30 UTC"
+   },
+   "search": {
+    "name": "recall",
+    "p50": 13.73,
+    "p95": 18.97,
+    "p99": 18.97,
+    "n": 20,
+    "memory": {
+     "Pss": 8408,
+     "RssAnon": 6072,
+     "threads": 5,
+     "processes": 2
+    },
+    "stored_bytes": 2934546,
+    "result_bytes": 5108,
+    "restart_to_answer": {
+     "p50": 12.23,
+     "p95": 12.25,
+     "p99": 12.25,
+     "n": 3
+    },
+    "runs": 1,
+    "load_before": [
+     0.08
+    ],
+    "at": "2026-12-23 04:31 UTC"
+   }
+  },
+  "blood-tiny": {
+   "build": {
+    "steps": {
+     "programs": {
+      "s": 26.4,
+      "command": "make OUT=bin/small FLAGS=--release --opt z --lto full -B bin/small/tiny",
+      "load_after": 1.2
+     }
+    },
+    "total_s": 26.4
+   },
+   "title": "Blood tiny",
+   "note": "`tiny`: the smallest whole agent, with notes, recall and reminders but no files, commands, MCP, workers or Code Mode. It does no TLS.",
+   "commit": "2a81335",
+   "size": {
+    "programs": {
+     "tiny": {
+      "raw": 896600,
+      "stripped": 896592,
+      "xz": 383680
+     }
+    },
+    "installed": 896600,
+    "installed_xz": 383680,
+    "total": {
+     "raw": 896600,
+     "stripped": 896592,
+     "xz": 383680
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23 04:31 UTC"
+   },
+   "code": {
+    "code": 3277,
+    "tests": 1888,
+    "folders": [
+     "ROOT/src/blood/blood/agent",
+     "ROOT/src/blood/blood/core",
+     "ROOT/src/blood/blood/home",
+     "ROOT/src/blood/blood/log",
+     "ROOT/src/blood/blood/mind",
+     "ROOT/src/blood/blood/net",
+     "ROOT/src/blood/blood/settings",
+     "ROOT/src/blood/blood/tiny",
+     "ROOT/src/blood/blood/walls",
+     "ROOT/src/blood/blood/wire"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23 04:31 UTC"
+   },
+   "deps": {
+    "none": "The standard library comes with the compiler. The broker loads the system's OpenSSL while running.",
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23 04:31 UTC"
+   },
+   "prompt": {
+    "bytes": 3902,
+    "about_tokens": 975,
+    "tools": 8,
+    "tools_bytes": 2503,
+    "tool_names": [
+     "cancel",
+     "forget",
+     "more",
+     "recall",
+     "remember",
+     "remind",
+     "rest",
+     "say"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23 04:31 UTC"
+   },
+   "cold": {
+    "empty_program": {
+     "p50": 1.75,
+     "p95": 2.1,
+     "p99": 2.35,
+     "n": 30,
+     "command": "true"
+    },
+    "start_to_answer": {
+     "p50": 4.03,
+     "p95": 5.21,
+     "p99": 5.21,
+     "n": 20
+    },
+    "runs": 3,
+    "load_before": [
+     0.57,
+     0.57,
+     0.61
+    ],
+    "at": "2026-12-23 04:31 UTC"
+   },
+   "turns": {
+    "turns": 1000,
+    "memory_first": {
+     "Pss": 1190,
+     "RssAnon": 232,
+     "threads": 1,
+     "processes": 1
+    },
+    "idle": {
+     "cpu_ms_per_minute": 0.0,
+     "wakeups_per_s": 0.0
+    },
+    "memory_100": {
+     "Pss": 1342,
+     "RssAnon": 380,
+     "threads": 1,
+     "processes": 1
+    },
+    "cpu_ms_per_turn": 0.57,
+    "memory_all": {
+     "Pss": 2854,
+     "RssAnon": 1876,
+     "threads": 1,
+     "processes": 1
+    },
+    "answer": {
+     "p50": 1.37,
+     "p95": 2.14,
+     "p99": 3.64,
+     "n": 1000
+    },
+    "answer_first_100": {
+     "p50": 1.09,
+     "p95": 1.63,
+     "p99": 3.4,
+     "n": 100
+    },
+    "answer_last_100": {
+     "p50": 1.2,
+     "p95": 2.09,
+     "p99": 3.97,
+     "n": 100
+    },
+    "turns_per_s": 308.3,
+    "turns_per_s_without_model": 682.8,
+    "requests_per_turn": 1.0,
+    "request_bytes_mean": 142367,
+    "request_bytes_last": 46717,
+    "disk_bytes_per_turn": 17052,
+    "kept_bytes_per_turn": 589,
+    "tool": {
+     "name": "remember",
+     "p50": 0.84,
+     "p95": 1.08,
+     "p99": 1.26,
+     "n": 50
+    },
+    "restart_to_answer": {
+     "p50": 6.56,
+     "p95": 6.65,
+     "p99": 6.65,
+     "n": 5
+    },
+    "runs": 3,
+    "load_before": [
+     0.61,
+     0.48,
+     0.29
+    ],
+    "at": "2026-12-23 04:32 UTC"
+   },
+   "agents": {
+    "how": "a process each",
+    "1": {
+     "memory": {
+      "Pss": 1186,
+      "RssAnon": 232,
+      "threads": 1,
+      "processes": 1
+     },
+     "idle": {
+      "cpu_ms_per_minute": 0.0,
+      "wakeups_per_s": 0.0
+     }
+    },
+    "10": {
+     "memory": {
+      "Pss": 3640,
+      "RssAnon": 2328,
+      "threads": 10,
+      "processes": 10
+     },
+     "idle": {
+      "cpu_ms_per_minute": 0.0,
+      "wakeups_per_s": 0.0
+     }
+    },
+    "kb_per_agent": 272.7,
+    "guessed_kb": {
+     "100": 28180,
+     "1000": 273580
+    },
+    "runs": 3,
+    "load_before": [
+     0.35,
+     0.19,
+     0.12
+    ],
+    "at": "2026-12-23 04:34 UTC"
+   },
+   "search": {
+    "name": "recall",
+    "p50": 13.11,
+    "p95": 15.59,
+    "p99": 15.59,
+    "n": 20,
+    "memory": {
+     "Pss": 4182,
+     "RssAnon": 3236,
+     "threads": 1,
+     "processes": 1
+    },
+    "stored_bytes": 2922630,
+    "result_bytes": 5108,
+    "restart_to_answer": {
+     "p50": 6.7,
+     "p95": 7.7,
+     "p99": 7.7,
+     "n": 3
+    },
+    "runs": 1,
+    "load_before": [
+     0.13
+    ],
+    "at": "2026-12-23 04:34 UTC"
+   }
+  },
+  "rust": {
+   "build": {
+    "steps": {
+     "programs": {
+      "s": 123.3,
+      "command": "cargo build --release --locked -j3 -p harness-daemon --bin harness-daemon",
+      "load_after": 3.1
+     }
+    },
+    "total_s": 123.3
+   },
+   "title": "Rust runtime",
+   "note": "`harness-daemon run` and `proxy`, two processes. It has no chat of its own: a message is a signed webhook saying that something waits, and a turn ends when the model calls `sleep`.",
+   "commit": "85509b60015181a6b06cd20733328c29ef275b63",
+   "size": {
+    "programs": {
+     "harness-daemon": {
+      "raw": 12214000,
+      "stripped": 9414496,
+      "xz": 3357176
+     }
+    },
+    "installed": 12224602,
+    "installed_xz": 3361684,
+    "total": {
+     "raw": 12214000,
+     "stripped": 9414496,
+     "xz": 3357176
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "code": {
+    "code": 10613,
+    "tests": 9065,
+    "folders": [
+     "ROOT/src/rust/crates/core",
+     "ROOT/src/rust/crates/daemon",
+     "ROOT/src/rust/crates/loop",
+     "ROOT/src/rust/crates/providers",
+     "ROOT/src/rust/crates/store",
+     "ROOT/src/rust/crates/tools",
+     "ROOT/src/rust/crates/workers",
+     "ROOT/src/rust/crates/workspace"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "deps": {
+    "crates": {
+     "direct": 14,
+     "total": 137
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "prompt": {
+    "bytes": 9783,
+    "about_tokens": 2445,
+    "tools": 8,
+    "tools_bytes": 4036,
+    "tool_names": [
+     "journal_write",
+     "memory_read",
+     "memory_write",
+     "read_file",
+     "schedule",
+     "search_files",
+     "sleep",
+     "unschedule"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "cold": {
+    "empty_program": {
+     "p50": 1.75,
+     "p95": 1.96,
+     "p99": 2.0,
+     "n": 30,
+     "command": "true"
+    },
+    "status": {
+     "p50": 3.03,
+     "p95": 3.68,
+     "p99": 9.67,
+     "n": 30,
+     "command": "harness-daemon spend --config"
+    },
+    "start_to_answer": {
+     "p50": 24.51,
+     "p95": 31.16,
+     "p99": 31.16,
+     "n": 20
+    },
+    "runs": 3,
+    "load_before": [
+     0.91,
+     0.99,
+     0.99
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "turns": {
+    "turns": 1000,
+    "memory_first": {
+     "Pss": 9072,
+     "RssAnon": 1636,
+     "threads": 10,
+     "processes": 2
+    },
+    "idle": {
+     "cpu_ms_per_minute": 0.0,
+     "wakeups_per_s": 0.0
+    },
+    "memory_100": {
+     "Pss": 11356,
+     "RssAnon": 3856,
+     "threads": 10,
+     "processes": 2
+    },
+    "cpu_ms_per_turn": 6.35,
+    "memory_all": {
+     "Pss": 17016,
+     "RssAnon": 9556,
+     "threads": 10,
+     "processes": 2
+    },
+    "answer": {
+     "p50": 7.73,
+     "p95": 12.71,
+     "p99": 14.65,
+     "n": 1000
+    },
+    "answer_first_100": {
+     "p50": 4.81,
+     "p95": 6.55,
+     "p99": 11.58,
+     "n": 100
+    },
+    "answer_last_100": {
+     "p50": 10.45,
+     "p95": 14.69,
+     "p99": 16.81,
+     "n": 100
+    },
+    "turns_per_s": 98.1,
+    "turns_per_s_without_model": 126.0,
+    "requests_per_turn": 1.0,
+    "request_bytes_mean": 153895,
+    "request_bytes_last": 32750,
+    "disk_bytes_per_turn": 101937,
+    "kept_bytes_per_turn": 5037,
+    "tool": {
+     "name": "memory_write",
+     "p50": 8.64,
+     "p95": 10.18,
+     "p99": 12.35,
+     "n": 50
+    },
+    "restart_to_answer": {
+     "p50": 20.72,
+     "p95": 22.72,
+     "p99": 22.72,
+     "n": 5
+    },
+    "runs": 3,
+    "load_before": [
+     0.99,
+     0.75,
+     0.57
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "agents": {
+    "how": "a process each",
+    "1": {
+     "memory": {
+      "Pss": 5895,
+      "RssAnon": 992,
+      "threads": 5,
+      "processes": 1
+     },
+     "idle": {
+      "cpu_ms_per_minute": 0.0,
+      "wakeups_per_s": 0.0
+     }
+    },
+    "10": {
+     "memory": {
+      "Pss": 15645,
+      "RssAnon": 9896,
+      "threads": 50,
+      "processes": 10
+     },
+     "idle": {
+      "cpu_ms_per_minute": 0.0,
+      "wakeups_per_s": 0.0
+     }
+    },
+    "kb_per_agent": 1077.4,
+    "guessed_kb": {
+     "100": 112562,
+     "1000": 1082262
+    },
+    "runs": 3,
+    "load_before": [
+     0.68,
+     0.44,
+     0.26
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "search": {
+    "none": "it has no tool for it",
+    "runs": 1,
+    "load_before": [
+     0.15
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   }
+  },
+  "rust-memory": {
+   "build": {
+    "steps": {
+     "programs": {
+      "s": 105.3,
+      "command": "cargo build --release --locked -j3 -p harness-daemon --bin harness-daemon",
+      "load_after": 3.1
+     }
+    },
+    "total_s": 105.3
+   },
+   "title": "Rust runtime + memory",
+   "note": "The Rust runtime with the memory system of pull request 34: search over past days, a record of the owner's answers, an evening turn.",
+   "commit": "6060bf36d44f525536c153214aa2edea1be6af3a",
+   "size": {
+    "programs": {
+     "harness-daemon": {
+      "raw": 12474592,
+      "stripped": 9626048,
+      "xz": 3402348
+     }
+    },
+    "installed": 12488139,
+    "installed_xz": 3407892,
+    "total": {
+     "raw": 12474592,
+     "stripped": 9626048,
+     "xz": 3402348
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "code": {
+    "code": 11720,
+    "tests": 9611,
+    "folders": [
+     "ROOT/src/memory/crates/core",
+     "ROOT/src/memory/crates/daemon",
+     "ROOT/src/memory/crates/loop",
+     "ROOT/src/memory/crates/providers",
+     "ROOT/src/memory/crates/store",
+     "ROOT/src/memory/crates/tools",
+     "ROOT/src/memory/crates/workers",
+     "ROOT/src/memory/crates/workspace"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "deps": {
+    "crates": {
+     "direct": 14,
+     "total": 137
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "prompt": {
+    "bytes": 13945,
+    "about_tokens": 3486,
+    "tools": 12,
+    "tools_bytes": 7333,
+    "tool_names": [
+     "journal_write",
+     "memory_read",
+     "memory_write",
+     "pitch_record",
+     "pitch_verdict",
+     "read_file",
+     "schedule",
+     "search_files",
+     "search_sessions",
+     "sleep",
+     "taste_recall",
+     "unschedule"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "cold": {
+    "empty_program": {
+     "p50": 1.97,
+     "p95": 2.2,
+     "p99": 2.29,
+     "n": 30,
+     "command": "true"
+    },
+    "status": {
+     "p50": 3.71,
+     "p95": 4.3,
+     "p99": 14.07,
+     "n": 30,
+     "command": "harness-daemon spend --config"
+    },
+    "start_to_answer": {
+     "p50": 31.89,
+     "p95": 36.85,
+     "p99": 36.85,
+     "n": 20
+    },
+    "runs": 3,
+    "load_before": [
+     0.34,
+     0.39,
+     0.39
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "turns": {
+    "turns": 1000,
+    "memory_first": {
+     "Pss": 9885,
+     "RssAnon": 2116,
+     "threads": 10,
+     "processes": 2
+    },
+    "idle": {
+     "cpu_ms_per_minute": 0.0,
+     "wakeups_per_s": 0.0
+    },
+    "memory_100": {
+     "Pss": 12322,
+     "RssAnon": 4556,
+     "threads": 10,
+     "processes": 2
+    },
+    "cpu_ms_per_turn": 7.7,
+    "memory_all": {
+     "Pss": 19675,
+     "RssAnon": 11876,
+     "threads": 10,
+     "processes": 2
+    },
+    "answer": {
+     "p50": 9.36,
+     "p95": 14.94,
+     "p99": 18.7,
+     "n": 1000
+    },
+    "answer_first_100": {
+     "p50": 6.04,
+     "p95": 8.19,
+     "p99": 9.23,
+     "n": 100
+    },
+    "answer_last_100": {
+     "p50": 12.41,
+     "p95": 17.82,
+     "p99": 22.32,
+     "n": 100
+    },
+    "turns_per_s": 82.3,
+    "turns_per_s_without_model": 103.2,
+    "requests_per_turn": 1.0,
+    "request_bytes_mean": 154558,
+    "request_bytes_last": 44992,
+    "disk_bytes_per_turn": 209302,
+    "kept_bytes_per_turn": 5909,
+    "tool": {
+     "name": "memory_write",
+     "p50": 10.92,
+     "p95": 13.05,
+     "p99": 17.17,
+     "n": 50
+    },
+    "restart_to_answer": {
+     "p50": 24.47,
+     "p95": 25.65,
+     "p99": 25.65,
+     "n": 5
+    },
+    "runs": 3,
+    "load_before": [
+     0.44,
+     0.47,
+     0.54
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "agents": {
+    "how": "a process each",
+    "1": {
+     "memory": {
+      "Pss": 6717,
+      "RssAnon": 1484,
+      "threads": 5,
+      "processes": 1
+     },
+     "idle": {
+      "cpu_ms_per_minute": 0.0,
+      "wakeups_per_s": 0.0
+     }
+    },
+    "10": {
+     "memory": {
+      "Pss": 20839,
+      "RssAnon": 14852,
+      "threads": 50,
+      "processes": 10
+     },
+     "idle": {
+      "cpu_ms_per_minute": 0.0,
+      "wakeups_per_s": 0.0
+     }
+    },
+    "kb_per_agent": 1571.2,
+    "guessed_kb": {
+     "100": 162306,
+     "1000": 1576406
+    },
+    "runs": 3,
+    "load_before": [
+     0.58,
+     0.32,
+     0.19
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "search": {
+    "name": "search_sessions",
+    "p50": 6.87,
+    "p95": 9.07,
+    "p99": 9.07,
+    "n": 20,
+    "memory": {
+     "Pss": 21161,
+     "RssAnon": 13232,
+     "threads": 10,
+     "processes": 2
+    },
+    "stored_bytes": 13958519,
+    "result_bytes": 780,
+    "restart_to_answer": {
+     "p50": 42.08,
+     "p95": 44.02,
+     "p99": 44.02,
+     "n": 3
+    },
+    "runs": 1,
+    "load_before": [
+     0.17
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   }
+  },
+  "tern": {
+   "build": {
+    "steps": {
+     "programs": {
+      "s": 170.9,
+      "command": "cargo build --release --locked -j3 -p tern --bin tern",
+      "load_after": 3.8
+     },
+     "optional": {
+      "s": 238.9,
+      "command": "cargo build --release --locked -j3 -p tern-codemode",
+      "load_after": 3.4
+     }
+    },
+    "total_s": 170.9
+   },
+   "title": "tern",
+   "note": "`tern rpc`, one process. As it comes: notes and reminders on, Code Mode off, Telegram built in and not used.",
+   "commit": "462dec4f31e64e2187bbf002035c5d3be4887a12",
+   "size": {
+    "programs": {
+     "tern": {
+      "raw": 15356888,
+      "stripped": 15356880,
+      "xz": 4641828
+     }
+    },
+    "installed": 15356888,
+    "installed_xz": 4641828,
+    "total": {
+     "raw": 15356888,
+     "stripped": 15356880,
+     "xz": 4641828
+    },
+    "for_code_mode": {
+     "tern-codemode": {
+      "raw": 19302072,
+      "stripped": 19302064,
+      "xz": 4675928
+     }
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "code": {
+    "code": 6679,
+    "tests": 1508,
+    "folders": [
+     "ROOT/src/tern/tern/crates/approval",
+     "ROOT/src/tern/tern/crates/assistant",
+     "ROOT/src/tern/tern/crates/genai",
+     "ROOT/src/tern/tern/crates/model",
+     "ROOT/src/tern/tern/crates/turn"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "deps": {
+    "crates": {
+     "direct": 9,
+     "total": 197
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "prompt": {
+    "bytes": 1674,
+    "about_tokens": 418,
+    "tools": 5,
+    "tools_bytes": 1407,
+    "tool_names": [
+     "note_save",
+     "note_search",
+     "reminder_cancel",
+     "reminder_create",
+     "reminder_list"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "cold": {
+    "empty_program": {
+     "p50": 1.74,
+     "p95": 1.94,
+     "p99": 2.09,
+     "n": 30,
+     "command": "true"
+    },
+    "version": {
+     "p50": 2.62,
+     "p95": 3.1,
+     "p99": 3.51,
+     "n": 30,
+     "command": "tern --version"
+    },
+    "status": {
+     "p50": 7.44,
+     "p95": 8.65,
+     "p99": 12.89,
+     "n": 30,
+     "command": "tern status"
+    },
+    "start_to_answer": {
+     "p50": 16.06,
+     "p95": 19.36,
+     "p99": 19.36,
+     "n": 20
+    },
+    "runs": 3,
+    "load_before": [
+     0.84,
+     0.86,
+     0.86
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "turns": {
+    "turns": 1000,
+    "always_on": {
+     "command": "serve",
+     "memory": {
+      "Pss": 9375,
+      "RssAnon": 1128,
+      "threads": 5,
+      "processes": 1
+     },
+     "idle": {
+      "cpu_ms_per_minute": 42.56,
+      "wakeups_per_s": 8.13
+     }
+    },
+    "memory_first": {
+     "Pss": 10719,
+     "RssAnon": 1188,
+     "threads": 6,
+     "processes": 1
+    },
+    "idle": {
+     "cpu_ms_per_minute": 0.0,
+     "wakeups_per_s": 0.0
+    },
+    "memory_100": {
+     "Pss": 11899,
+     "RssAnon": 2064,
+     "threads": 6,
+     "processes": 1
+    },
+    "cpu_ms_per_turn": 1.44,
+    "memory_all": {
+     "Pss": 13455,
+     "RssAnon": 3576,
+     "threads": 6,
+     "processes": 1
+    },
+    "answer": {
+     "p50": 1.96,
+     "p95": 2.83,
+     "p99": 4.42,
+     "n": 1000
+    },
+    "answer_first_100": {
+     "p50": 2.2,
+     "p95": 3.32,
+     "p99": 4.66,
+     "n": 100
+    },
+    "answer_last_100": {
+     "p50": 2.41,
+     "p95": 3.65,
+     "p99": 4.76,
+     "n": 100
+    },
+    "turns_per_s": 449.0,
+    "turns_per_s_without_model": 485.5,
+    "requests_per_turn": 1.0,
+    "request_bytes_mean": 2808,
+    "request_bytes_last": 2798,
+    "disk_bytes_per_turn": 49226,
+    "kept_bytes_per_turn": 9264,
+    "tool": {
+     "name": "note_save",
+     "p50": 0.94,
+     "p95": 1.31,
+     "p99": 1.67,
+     "n": 50
+    },
+    "restart_to_answer": {
+     "p50": 11.68,
+     "p95": 12.88,
+     "p99": 12.88,
+     "n": 5
+    },
+    "runs": 3,
+    "load_before": [
+     0.87,
+     0.49,
+     0.31
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "agents": {
+    "how": "a process each",
+    "1": {
+     "memory": {
+      "Pss": 10797,
+      "RssAnon": 1256,
+      "threads": 6,
+      "processes": 1
+     },
+     "idle": {
+      "cpu_ms_per_minute": 0.0,
+      "wakeups_per_s": 0.0
+     }
+    },
+    "10": {
+     "memory": {
+      "Pss": 23666,
+      "RssAnon": 12572,
+      "threads": 60,
+      "processes": 10
+     },
+     "idle": {
+      "cpu_ms_per_minute": 0.0,
+      "wakeups_per_s": 0.0
+     }
+    },
+    "kb_per_agent": 1425.8,
+    "guessed_kb": {
+     "100": 151986,
+     "1000": 1435186
+    },
+    "runs": 3,
+    "load_before": [
+     0.39,
+     0.21,
+     0.13
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "search": {
+    "none": "it has no tool for it",
+    "runs": 1,
+    "load_before": [
+     0.07
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   }
+  },
+  "nib": {
+   "build": {
+    "steps": {
+     "programs": {
+      "s": 254.3,
+      "command": "cargo build --release --locked -j3 -p nib --bin nib",
+      "load_after": 1.3
+     },
+     "optional": {
+      "s": 344.8,
+      "command": "cargo build --release --locked -j3 -p nib-code",
+      "load_after": 4.6
+     }
+    },
+    "total_s": 254.3
+   },
+   "title": "nib",
+   "note": "`nib pipe`, one process. As it comes: notes, history and reminders on, Code Mode, Telegram and MCP off.",
+   "commit": "693c37b7617239e4efb92d5d33ede6fd291cab3c",
+   "size": {
+    "programs": {
+     "nib": {
+      "raw": 14831864,
+      "stripped": 14831864,
+      "xz": 4778612
+     }
+    },
+    "installed": 14831864,
+    "installed_xz": 4778612,
+    "total": {
+     "raw": 14831864,
+     "stripped": 14831864,
+     "xz": 4778612
+    },
+    "for_code_mode": {
+     "nib-code": {
+      "raw": 17583336,
+      "stripped": 17583328,
+      "xz": 4468120
+     }
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "code": {
+    "code": 9462,
+    "tests": 3008,
+    "folders": [
+     "ROOT/src/nib/nib/crates/gate",
+     "ROOT/src/nib/nib/crates/model",
+     "ROOT/src/nib/nib/crates/nib",
+     "ROOT/src/nib/nib/crates/provider",
+     "ROOT/src/nib/nib/crates/turn"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "deps": {
+    "crates": {
+     "direct": 16,
+     "total": 210
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "prompt": {
+    "bytes": 2589,
+    "about_tokens": 647,
+    "tools": 5,
+    "tools_bytes": 2223,
+    "tool_names": [
+     "forget",
+     "recall",
+     "remember",
+     "remind",
+     "reminders"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "cold": {
+    "empty_program": {
+     "p50": 1.81,
+     "p95": 2.06,
+     "p99": 2.11,
+     "n": 30,
+     "command": "true"
+    },
+    "version": {
+     "p50": 2.3,
+     "p95": 3.19,
+     "p99": 4.21,
+     "n": 30,
+     "command": "nib --version"
+    },
+    "status": {
+     "p50": 5.81,
+     "p95": 8.53,
+     "p99": 11.02,
+     "n": 30,
+     "command": "nib features"
+    },
+    "start_to_answer": {
+     "p50": 17.71,
+     "p95": 20.03,
+     "p99": 20.03,
+     "n": 20
+    },
+    "runs": 3,
+    "load_before": [
+     0.39,
+     0.36,
+     0.41
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "turns": {
+    "turns": 1000,
+    "always_on": {
+     "command": "up",
+     "memory": {
+      "Pss": 7979,
+      "RssAnon": 1024,
+      "threads": 3,
+      "processes": 1
+     },
+     "idle": {
+      "cpu_ms_per_minute": 33.16,
+      "wakeups_per_s": 2.6
+     }
+    },
+    "memory_first": {
+     "Pss": 10942,
+     "RssAnon": 1452,
+     "threads": 4,
+     "processes": 1
+    },
+    "idle": {
+     "cpu_ms_per_minute": 0.0,
+     "wakeups_per_s": 0.0
+    },
+    "memory_100": {
+     "Pss": 12262,
+     "RssAnon": 2772,
+     "threads": 4,
+     "processes": 1
+    },
+    "cpu_ms_per_turn": 2.7,
+    "memory_all": {
+     "Pss": 12466,
+     "RssAnon": 2944,
+     "threads": 4,
+     "processes": 1
+    },
+    "answer": {
+     "p50": 3.51,
+     "p95": 4.56,
+     "p99": 5.51,
+     "n": 1000
+    },
+    "answer_first_100": {
+     "p50": 3.05,
+     "p95": 4.03,
+     "p99": 4.45,
+     "n": 100
+    },
+    "answer_last_100": {
+     "p50": 3.49,
+     "p95": 4.62,
+     "p99": 6.91,
+     "n": 100
+    },
+    "turns_per_s": 244.6,
+    "turns_per_s_without_model": 281.1,
+    "requests_per_turn": 1.02,
+    "request_bytes_mean": 27735,
+    "request_bytes_last": 28342,
+    "disk_bytes_per_turn": 129475,
+    "kept_bytes_per_turn": 7809,
+    "tool": {
+     "name": "remember",
+     "p50": 2.21,
+     "p95": 2.7,
+     "p99": 3.11,
+     "n": 50
+    },
+    "restart_to_answer": {
+     "p50": 18.05,
+     "p95": 21.33,
+     "p99": 21.33,
+     "n": 5
+    },
+    "runs": 3,
+    "load_before": [
+     0.17,
+     0.15,
+     0.15
+    ],
+    "at": "2026-12-23 04:36 UTC"
+   },
+   "agents": {
+    "how": "a process each",
+    "1": {
+     "memory": {
+      "Pss": 11283,
+      "RssAnon": 1576,
+      "threads": 4,
+      "processes": 1
+     },
+     "idle": {
+      "cpu_ms_per_minute": 0.0,
+      "wakeups_per_s": 0.0
+     }
+    },
+    "10": {
+     "memory": {
+      "Pss": 26861,
+      "RssAnon": 15748,
+      "threads": 40,
+      "processes": 10
+     },
+     "idle": {
+      "cpu_ms_per_minute": 0.0,
+      "wakeups_per_s": 0.0
+     }
+    },
+    "kb_per_agent": 1750.7,
+    "guessed_kb": {
+     "100": 184627,
+     "1000": 1760227
+    },
+    "runs": 3,
+    "load_before": [
+     0.25,
+     0.15,
+     0.08
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "search": {
+    "name": "recall",
+    "p50": 8.75,
+    "p95": 11.04,
+    "p99": 11.04,
+    "n": 20,
+    "memory": {
+     "Pss": 12918,
+     "RssAnon": 3264,
+     "threads": 4,
+     "processes": 1
+    },
+    "stored_bytes": 25718947,
+    "result_bytes": 1046,
+    "restart_to_answer": {
+     "p50": 24.65,
+     "p95": 26.25,
+     "p99": 26.25,
+     "n": 3
+    },
+    "runs": 1,
+    "load_before": [
+     0.04
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   }
+  },
+  "hearth": {
+   "build": {
+    "steps": {
+     "programs": {
+      "s": 381.6,
+      "command": "cargo build --release --locked -j3 -p nib-hearth --bin hearth",
+      "load_after": 1.3
+     },
+     "optional": {
+      "s": 467.0,
+      "command": "cargo build --release --locked -j3 -p nib-code",
+      "load_after": 1.7
+     }
+    },
+    "total_s": 381.6
+   },
+   "title": "nib Hearth",
+   "note": "`hearth pipe`, the richer edition of nib with its own pack on: board, briefs, research helper, skills and a web page. Its helper for Code Mode is the one of nib.",
+   "commit": "693c37b7617239e4efb92d5d33ede6fd291cab3c",
+   "size": {
+    "programs": {
+     "hearth": {
+      "raw": 18666232,
+      "stripped": 18666232,
+      "xz": 5892720
+     }
+    },
+    "installed": 18668618,
+    "installed_xz": 5894200,
+    "total": {
+     "raw": 18666232,
+     "stripped": 18666232,
+     "xz": 5892720
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "code": {
+    "code": 14343,
+    "tests": 4354,
+    "folders": [
+     "ROOT/src/nib/nib/crates/gate",
+     "ROOT/src/nib/nib/crates/mcp",
+     "ROOT/src/nib/nib/crates/model",
+     "ROOT/src/nib/nib/crates/nib",
+     "ROOT/src/nib/nib/crates/provider",
+     "ROOT/src/nib/nib/crates/turn",
+     "ROOT/src/nib/nib/crates/web",
+     "ROOT/src/nib/nib/editions/hearth",
+     "ROOT/src/nib/nib/examples/passages"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "deps": {
+    "crates": {
+     "direct": 20,
+     "total": 224
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "prompt": {
+    "bytes": 4343,
+    "about_tokens": 1085,
+    "tools": 8,
+    "tools_bytes": 3280,
+    "tool_names": [
+     "board",
+     "forget",
+     "investigate",
+     "recall",
+     "remember",
+     "remind",
+     "reminders",
+     "use_skill"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "cold": {
+    "empty_program": {
+     "p50": 1.85,
+     "p95": 2.06,
+     "p99": 2.17,
+     "n": 30,
+     "command": "true"
+    },
+    "version": {
+     "p50": 2.4,
+     "p95": 2.72,
+     "p99": 2.8,
+     "n": 30,
+     "command": "hearth --version"
+    },
+    "status": {
+     "p50": 5.98,
+     "p95": 6.56,
+     "p99": 6.58,
+     "n": 30,
+     "command": "hearth features"
+    },
+    "start_to_answer": {
+     "p50": 14.1,
+     "p95": 17.34,
+     "p99": 17.34,
+     "n": 20
+    },
+    "runs": 3,
+    "load_before": [
+     0.56,
+     0.59,
+     0.59
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "turns": {
+    "turns": 1000,
+    "always_on": {
+     "command": "up",
+     "memory": {
+      "Pss": 9611,
+      "RssAnon": 952,
+      "threads": 3,
+      "processes": 1
+     },
+     "idle": {
+      "cpu_ms_per_minute": 54.96,
+      "wakeups_per_s": 4.47
+     }
+    },
+    "memory_first": {
+     "Pss": 12192,
+     "RssAnon": 1564,
+     "threads": 4,
+     "processes": 1
+    },
+    "idle": {
+     "cpu_ms_per_minute": 0.0,
+     "wakeups_per_s": 0.0
+    },
+    "memory_100": {
+     "Pss": 13528,
+     "RssAnon": 2900,
+     "threads": 4,
+     "processes": 1
+    },
+    "cpu_ms_per_turn": 3.04,
+    "memory_all": {
+     "Pss": 13744,
+     "RssAnon": 3048,
+     "threads": 5,
+     "processes": 1
+    },
+    "answer": {
+     "p50": 3.83,
+     "p95": 5.06,
+     "p99": 5.82,
+     "n": 1000
+    },
+    "answer_first_100": {
+     "p50": 3.4,
+     "p95": 4.32,
+     "p99": 6.41,
+     "n": 100
+    },
+    "answer_last_100": {
+     "p50": 3.92,
+     "p95": 5.13,
+     "p99": 5.97,
+     "n": 100
+    },
+    "turns_per_s": 222.2,
+    "turns_per_s_without_model": 254.8,
+    "requests_per_turn": 1.02,
+    "request_bytes_mean": 29489,
+    "request_bytes_last": 30096,
+    "disk_bytes_per_turn": 130208,
+    "kept_bytes_per_turn": 8118,
+    "tool": {
+     "name": "remember",
+     "p50": 2.37,
+     "p95": 3.15,
+     "p99": 4.95,
+     "n": 50
+    },
+    "restart_to_answer": {
+     "p50": 18.48,
+     "p95": 20.74,
+     "p99": 20.74,
+     "n": 5
+    },
+    "runs": 3,
+    "load_before": [
+     0.22,
+     0.26,
+     0.19
+    ],
+    "at": "2026-12-23 04:39 UTC"
+   },
+   "agents": {
+    "how": "a process each",
+    "1": {
+     "memory": {
+      "Pss": 12175,
+      "RssAnon": 1560,
+      "threads": 4,
+      "processes": 1
+     },
+     "idle": {
+      "cpu_ms_per_minute": 0.0,
+      "wakeups_per_s": 0.0
+     }
+    },
+    "10": {
+     "memory": {
+      "Pss": 27988,
+      "RssAnon": 15580,
+      "threads": 40,
+      "processes": 10
+     },
+     "idle": {
+      "cpu_ms_per_minute": 0.0,
+      "wakeups_per_s": 0.0
+     }
+    },
+    "kb_per_agent": 1755.2,
+    "guessed_kb": {
+     "100": 185958,
+     "1000": 1765658
+    },
+    "runs": 3,
+    "load_before": [
+     0.27,
+     0.16,
+     0.15
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "search": {
+    "name": "recall",
+    "p50": 8.65,
+    "p95": 9.48,
+    "p99": 9.48,
+    "n": 20,
+    "memory": {
+     "Pss": 14065,
+     "RssAnon": 3348,
+     "threads": 4,
+     "processes": 1
+    },
+    "stored_bytes": 26780609,
+    "result_bytes": 1046,
+    "restart_to_answer": {
+     "p50": 27.84,
+     "p95": 29.31,
+     "p99": 29.31,
+     "n": 3
+    },
+    "runs": 1,
+    "load_before": [
+     0.08
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   }
+  },
+  "personal-agent": {
+   "build": {
+    "steps": {
+     "programs": {
+      "s": 112.5,
+      "command": "cargo build --release --locked -j3 -p harness-tools --bin personal-policy",
+      "load_after": 2.3
+     },
+     "packages": {
+      "s": 5.6,
+      "command": "ROOT/node/node-v24.24.0-linux-x64/bin/npm ci --omit=dev --ignore-scripts --no-audit --no-fund",
+      "load_after": 2.3
+     }
+    },
+    "total_s": 118.1
+   },
+   "title": "Personal Agent",
+   "note": "Node, with `personal-policy` in Rust for each profile that has used a tool.",
+   "commit": "85509b60015181a6b06cd20733328c29ef275b63",
+   "size": {
+    "programs": {
+     "personal-policy": {
+      "raw": 1216416,
+      "stripped": 834664,
+      "xz": 376416
+     }
+    },
+    "installed": 314098093,
+    "installed_xz": 57584292,
+    "total": {
+     "raw": 1216416,
+     "stripped": 834664,
+     "xz": 376416
+    },
+    "of_which": {
+     "node": 126954960,
+     "node_modules": 185658705
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "code": {
+    "code": 8238,
+    "tests": 3974,
+    "folders": [
+     "ROOT/src/rust/crates/core",
+     "ROOT/src/rust/crates/providers",
+     "ROOT/src/rust/crates/store",
+     "ROOT/src/rust/crates/tools",
+     "ROOT/src/rust/experiments/personal-agent"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "deps": {
+    "crates": {
+     "direct": 10,
+     "total": 122
+    },
+    "npm": {
+     "direct": 8,
+     "total": 185
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "prompt": {
+    "bytes": 5628,
+    "about_tokens": 1407,
+    "tools": 13,
+    "tools_bytes": 4423,
+    "tool_names": [
+     "responsibilities",
+     "job_result",
+     "find_tools",
+     "use_tool",
+     "history",
+     "recall",
+     "remember",
+     "delegate",
+     "schedule",
+     "propose_skill",
+     "files",
+     "read_file",
+     "write_file"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "cold": {
+    "empty_program": {
+     "p50": 2.19,
+     "p95": 3.67,
+     "p99": 3.67,
+     "n": 10,
+     "command": "true"
+    },
+    "start_to_answer": {
+     "p50": 781.16,
+     "p95": 835.5,
+     "p99": 835.5,
+     "n": 5
+    },
+    "runs": 3,
+    "load_before": [
+     0.95,
+     0.95,
+     0.96
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "turns": {
+    "turns": 1000,
+    "memory_first": {
+     "Pss": 134884,
+     "RssAnon": 75480,
+     "threads": 7,
+     "processes": 1
+    },
+    "idle": {
+     "cpu_ms_per_minute": 571.3,
+     "wakeups_per_s": 6.87
+    },
+    "memory_100": {
+     "Pss": 129832,
+     "RssAnon": 70464,
+     "threads": 7,
+     "processes": 1
+    },
+    "cpu_ms_per_turn": 6.66,
+    "memory_all": {
+     "Pss": 278404,
+     "RssAnon": 219000,
+     "threads": 7,
+     "processes": 1
+    },
+    "answer": {
+     "p50": 6.49,
+     "p95": 10.53,
+     "p99": 16.23,
+     "n": 1000
+    },
+    "answer_first_100": {
+     "p50": 7.65,
+     "p95": 12.51,
+     "p99": 18.12,
+     "n": 100
+    },
+    "answer_last_100": {
+     "p50": 6.59,
+     "p95": 9.84,
+     "p99": 33.61,
+     "n": 100
+    },
+    "turns_per_s": 135.8,
+    "turns_per_s_without_model": 142.3,
+    "requests_per_turn": 1.0,
+    "request_bytes_mean": 7070,
+    "request_bytes_last": 7070,
+    "disk_bytes_per_turn": 97042,
+    "kept_bytes_per_turn": 4541,
+    "tool": {
+     "name": "remember",
+     "p50": 4.89,
+     "p95": 6.27,
+     "p99": 26.67,
+     "n": 50
+    },
+    "restart_to_answer": {
+     "p50": 668.71,
+     "p95": 737.89,
+     "p99": 737.89,
+     "n": 5
+    },
+    "runs": 3,
+    "load_before": [
+     0.96,
+     0.91,
+     0.73
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "agents": {
+    "how": "in one process",
+    "1": {
+     "start_to_answer_ms": 701.1,
+     "memory": {
+      "Pss": 134909,
+      "RssAnon": 75528,
+      "threads": 7,
+      "processes": 1
+     },
+     "idle": {
+      "cpu_ms_per_minute": 18.37,
+      "wakeups_per_s": 1.0
+     },
+     "memory_after_all_answered": {
+      "Pss": 111985,
+      "RssAnon": 52584,
+      "threads": 7,
+      "processes": 1
+     }
+    },
+    "100": {
+     "start_to_answer_ms": 1224.4,
+     "memory": {
+      "Pss": 157339,
+      "RssAnon": 94768,
+      "threads": 7,
+      "processes": 1
+     },
+     "idle": {
+      "cpu_ms_per_minute": 511.21,
+      "wakeups_per_s": 7.5
+     },
+     "memory_after_all_answered": {
+      "Pss": 156635,
+      "RssAnon": 94064,
+      "threads": 7,
+      "processes": 1
+     }
+    },
+    "1000": {
+     "start_to_answer_ms": 6692.1,
+     "memory": {
+      "Pss": 348197,
+      "RssAnon": 256852,
+      "threads": 7,
+      "processes": 1
+     },
+     "idle": {
+      "cpu_ms_per_minute": 1989.85,
+      "wakeups_per_s": 13.9
+     },
+     "memory_after_all_answered": {
+      "Pss": 539277,
+      "RssAnon": 447932,
+      "threads": 7,
+      "processes": 1
+     }
+    },
+    "kb_per_agent": 213.5,
+    "runs": 3,
+    "load_before": [
+     0.71,
+     0.52,
+     0.38
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "search": {
+    "name": "history",
+    "p50": 8.27,
+    "p95": 28.84,
+    "p99": 28.84,
+    "n": 20,
+    "memory": {
+     "Pss": 410974,
+     "RssAnon": 350688,
+     "threads": 8,
+     "processes": 2
+    },
+    "stored_bytes": 6533190,
+    "result_bytes": 961,
+    "restart_to_answer": {
+     "p50": 602.74,
+     "p95": 606.14,
+     "p99": 606.14,
+     "n": 3
+    },
+    "runs": 1,
+    "load_before": [
+     0.59
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   }
+  },
+  "codex": {
+   "build": {
+    "steps": {
+     "programs": {
+      "s": 99.2,
+      "command": "cargo build --release --locked -j3 -p harness-tools --bin personal-policy",
+      "load_after": 2.2
+     },
+     "packages": {
+      "s": 6.4,
+      "command": "ROOT/node/node-v24.24.0-linux-x64/bin/npm ci --omit=dev --ignore-scripts --no-audit --no-fund",
+      "load_after": 2.4
+     },
+     "copy": {
+      "s": 0.0,
+      "command": "ROOT/node/node-v24.24.0-linux-x64/bin/node build.mjs",
+      "load_after": 2.4
+     }
+    },
+    "total_s": 105.6
+   },
+   "title": "Personal Agent on a coding CLI",
+   "note": "The same host with a coding agent's command line as its loop. It starts a new process of that for every turn, so its runs are 100 turns.",
+   "commit": "0cafd221d0d26c1c17cf9c6b0063a092b596dafb",
+   "size": {
+    "programs": {
+     "personal-policy": {
+      "raw": 1216416,
+      "stripped": 834664,
+      "xz": 376260
+     }
+    },
+    "installed": 655341281,
+    "installed_xz": 164861552,
+    "total": {
+     "raw": 1216416,
+     "stripped": 834664,
+     "xz": 376260
+    },
+    "of_which": {
+     "node": 126954960,
+     "node_modules": 526663275
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "code": {
+    "code": 8795,
+    "tests": 4370,
+    "folders": [
+     "ROOT/src/codex/crates/core",
+     "ROOT/src/codex/crates/providers",
+     "ROOT/src/codex/crates/store",
+     "ROOT/src/codex/crates/tools",
+     "ROOT/src/codex/experiments/personal-agent",
+     "ROOT/src/codex/experiments/personal-agent-codex"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "deps": {
+    "crates": {
+     "direct": 10,
+     "total": 122
+    },
+    "npm": {
+     "direct": 7,
+     "total": 103
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "prompt": {
+    "bytes": 5864,
+    "about_tokens": 1466,
+    "tools": 13,
+    "tools_bytes": 4566,
+    "tool_names": [
+     "harness_responsibilities",
+     "harness_job_result",
+     "harness_find_tools",
+     "harness_use_tool",
+     "harness_history",
+     "harness_recall",
+     "harness_remember",
+     "harness_delegate",
+     "harness_schedule",
+     "harness_propose_skill",
+     "harness_files",
+     "harness_read_file",
+     "harness_write_file"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "cold": {
+    "empty_program": {
+     "p50": 1.8,
+     "p95": 2.24,
+     "p99": 2.24,
+     "n": 10,
+     "command": "true"
+    },
+    "start_to_answer": {
+     "p50": 643.24,
+     "p95": 678.68,
+     "p99": 678.68,
+     "n": 5
+    },
+    "runs": 3,
+    "load_before": [
+     1.0,
+     0.99,
+     0.99
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "turns": {
+    "turns": 100,
+    "memory_first": {
+     "Pss": 117830,
+     "RssAnon": 58144,
+     "threads": 7,
+     "processes": 1
+    },
+    "idle": {
+     "cpu_ms_per_minute": 439.6,
+     "wakeups_per_s": 5.47
+    },
+    "memory_100": {
+     "Pss": 123513,
+     "RssAnon": 63812,
+     "threads": 7,
+     "processes": 1
+    },
+    "cpu_ms_per_turn": 289.9,
+    "memory_all": {
+     "Pss": 123513,
+     "RssAnon": 63812,
+     "threads": 7,
+     "processes": 1
+    },
+    "answer": {
+     "p50": 281.46,
+     "p95": 302.62,
+     "p99": 332.77,
+     "n": 100
+    },
+    "answer_first_100": {
+     "p50": 281.46,
+     "p95": 302.62,
+     "p99": 332.77,
+     "n": 100
+    },
+    "answer_last_100": {
+     "p50": 281.46,
+     "p95": 302.62,
+     "p99": 332.77,
+     "n": 100
+    },
+    "turns_per_s": 3.6,
+    "turns_per_s_without_model": 3.6,
+    "requests_per_turn": 1.0,
+    "request_bytes_mean": 7274,
+    "request_bytes_last": 7312,
+    "disk_bytes_per_turn": 1683169,
+    "kept_bytes_per_turn": 40699,
+    "tool": {
+     "name": "harness_remember",
+     "p50": 25.58,
+     "p95": 34.43,
+     "p99": 34.43,
+     "n": 20
+    },
+    "restart_to_answer": {
+     "p50": 683.78,
+     "p95": 696.74,
+     "p99": 696.74,
+     "n": 5
+    },
+    "runs": 3,
+    "load_before": [
+     0.99,
+     0.93,
+     0.94
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "agents": {
+    "how": "in one process",
+    "1": {
+     "start_to_answer_ms": 624.1,
+     "memory": {
+      "Pss": 117830,
+      "RssAnon": 58144,
+      "threads": 7,
+      "processes": 1
+     },
+     "idle": {
+      "cpu_ms_per_minute": 628.33,
+      "wakeups_per_s": 8.5
+     }
+    },
+    "100": {
+     "start_to_answer_ms": 1133.5,
+     "memory": {
+      "Pss": 141275,
+      "RssAnon": 78456,
+      "threads": 7,
+      "processes": 1
+     },
+     "idle": {
+      "cpu_ms_per_minute": 815.06,
+      "wakeups_per_s": 11.4
+     }
+    },
+    "1000": {
+     "start_to_answer_ms": 6064.9,
+     "memory": {
+      "Pss": 344772,
+      "RssAnon": 253164,
+      "threads": 7,
+      "processes": 1
+     },
+     "idle": {
+      "cpu_ms_per_minute": 2061.44,
+      "wakeups_per_s": 15.6
+     }
+    },
+    "kb_per_agent": 227.2,
+    "runs": 3,
+    "load_before": [
+     0.98,
+     0.57,
+     0.33
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "search": {
+    "none": "not run: it is the search of the Personal Agent",
+    "runs": 1,
+    "load_before": [
+     0.3
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   }
+  },
+  "assistant-host": {
+   "build": {
+    "steps": {
+     "packages": {
+      "s": 5.8,
+      "command": "/opt/node22/bin/npm ci --omit=dev --ignore-scripts --no-audit --no-fund",
+      "load_after": 1.2
+     }
+    },
+    "total_s": 5.8
+   },
+   "title": "Assistant (host)",
+   "note": "Node on the TypeScript as it is: chat, dashboard, routines, memory, and tools for the machine it is on.",
+   "commit": "13e47328330fe79942eb333792bb714a19c37d49",
+   "size": {
+    "programs": {},
+    "installed": 263969396,
+    "installed_xz": 46523264,
+    "of_which": {
+     "node": 123569320,
+     "node_modules": 133966352
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "code": {
+    "code": 49435,
+    "tests": 24197,
+    "folders": [
+     "ROOT/src/assistant-host/experiments/assistant"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "deps": {
+    "npm": {
+     "direct": 3,
+     "total": 123
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "prompt": {
+    "bytes": 68651,
+    "about_tokens": 17162,
+    "tools": 50,
+    "tools_bytes": 51080,
+    "tool_names": [
+     "read",
+     "bash",
+     "edit",
+     "write",
+     "notify",
+     "schedule",
+     "unschedule",
+     "loop_open",
+     "loop_close",
+     "pitch",
+     "ask_owner",
+     "search_history",
+     "delegate",
+     "tasks",
+     "progress",
+     "browser_open",
+     "browser_read",
+     "browser_click",
+     "browser_type",
+     "browser_fill",
+     "browser_wait",
+     "browser_screenshot",
+     "browser_close",
+     "plan_today",
+     "plan_done",
+     "crew_run",
+     "process",
+     "repo",
+     "service",
+     "deploy",
+     "expose",
+     "host",
+     "life_note",
+     "life_forget",
+     "life_find",
+     "recall",
+     "mission_start",
+     "mission_plan",
+     "mission_step",
+     "mission_wait",
+     "mission_done",
+     "mission_drop",
+     "missions",
+     "prepare",
+     "prepared_withdraw",
+     "prepared_list",
+     "self_edit",
+     "self_change",
+     "propose_change",
+     "web_fetch"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "cold": {
+    "empty_program": {
+     "p50": 1.74,
+     "p95": 2.45,
+     "p99": 2.45,
+     "n": 10,
+     "command": "true"
+    },
+    "version": {
+     "p50": 717.36,
+     "p95": 887.78,
+     "p99": 887.78,
+     "n": 10,
+     "command": "node main.ts version"
+    },
+    "status": {
+     "p50": 740.8,
+     "p95": 874.33,
+     "p99": 874.33,
+     "n": 10,
+     "command": "node main.ts routine"
+    },
+    "start_to_answer": {
+     "p50": 1608.31,
+     "p95": 1817.65,
+     "p99": 1817.65,
+     "n": 5
+    },
+    "runs": 3,
+    "load_before": [
+     0.94,
+     0.98,
+     0.98
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "turns": {
+    "turns": 1000,
+    "memory_first": {
+     "Pss": 201414,
+     "RssAnon": 142676,
+     "threads": 11,
+     "processes": 1
+    },
+    "idle": {
+     "cpu_ms_per_minute": 1009.84,
+     "wakeups_per_s": 9.13
+    },
+    "memory_100": {
+     "Pss": 260958,
+     "RssAnon": 201868,
+     "threads": 11,
+     "processes": 1
+    },
+    "cpu_ms_per_turn": 42.99,
+    "memory_all": {
+     "Pss": 501778,
+     "RssAnon": 442560,
+     "threads": 11,
+     "processes": 1
+    },
+    "answer": {
+     "p50": 33.17,
+     "p95": 54.81,
+     "p99": 60.96,
+     "n": 1000
+    },
+    "answer_first_100": {
+     "p50": 27.2,
+     "p95": 40.32,
+     "p99": 59.65,
+     "n": 100
+    },
+    "answer_last_100": {
+     "p50": 44.88,
+     "p95": 60.81,
+     "p99": 74.53,
+     "n": 100
+    },
+    "turns_per_s": 24.2,
+    "turns_per_s_without_model": 28.0,
+    "requests_per_turn": 1.0,
+    "request_bytes_mean": 253932,
+    "request_bytes_last": 438693,
+    "disk_bytes_per_turn": 185197,
+    "kept_bytes_per_turn": 5971,
+    "tool": {
+     "name": "write",
+     "p50": 25.18,
+     "p95": 34.74,
+     "p99": 39.25,
+     "n": 50
+    },
+    "restart_to_answer": {
+     "p50": 1564.0,
+     "p95": 1630.94,
+     "p99": 1630.94,
+     "n": 5
+    },
+    "runs": 3,
+    "load_before": [
+     0.95,
+     0.94,
+     0.96
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "agents": {
+    "how": "a process each",
+    "1": {
+     "memory": {
+      "Pss": 201248,
+      "RssAnon": 142504,
+      "threads": 11,
+      "processes": 1
+     },
+     "idle": {
+      "cpu_ms_per_minute": 1629.48,
+      "wakeups_per_s": 12.4
+     }
+    },
+    "10": {
+     "memory": {
+      "Pss": 1193856,
+      "RssAnon": 1133456,
+      "threads": 110,
+      "processes": 10
+     },
+     "idle": {
+      "cpu_ms_per_minute": 3569.83,
+      "wakeups_per_s": 33.9
+     }
+    },
+    "kb_per_agent": 110681.3,
+    "guessed_kb": {
+     "100": 11155176,
+     "1000": 110768376
+    },
+    "runs": 3,
+    "load_before": [
+     0.98,
+     0.76,
+     0.59
+    ],
+    "at": "2026-12-23, between 03:20 and 04:11 UTC"
+   },
+   "search": {
+    "name": "recall",
+    "p50": 41.2,
+    "p95": 57.59,
+    "p99": 57.59,
+    "n": 20,
+    "memory": {
+     "Pss": 541041,
+     "RssAnon": 481308,
+     "threads": 11,
+     "processes": 1
+    },
+    "stored_bytes": 18176221,
+    "result_bytes": 970,
+    "restart_to_answer": {
+     "p50": 1695.56,
+     "p95": 1728.39,
+     "p99": 1728.39,
+     "n": 3
+    },
+    "runs": 1,
+    "load_before": [
+     0.09
+    ],
+    "at": "2026-12-23 04:46 UTC"
+   }
+  },
+  "assistant-ws": {
+   "build": {
+    "steps": {
+     "packages": {
+      "s": 4.9,
+      "command": "/opt/node22/bin/npm ci --omit=dev --ignore-scripts --no-audit --no-fund",
+      "load_after": 1.1
+     }
+    },
+    "total_s": 4.9
+   },
+   "title": "Assistant (Workspace)",
+   "note": "The same assistant with a channel to Agent Workspace in place of the tools for its machine. The channel is not set up here.",
+   "commit": "5660434dc011dc0361627fe4ca2077a483318072",
+   "size": {
+    "programs": {},
+    "installed": 263964853,
+    "installed_xz": 46511348,
+    "of_which": {
+     "node": 123569320,
+     "node_modules": 133966352
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23 04:46 UTC"
+   },
+   "code": {
+    "code": 49414,
+    "tests": 24304,
+    "folders": [
+     "ROOT/src/assistant-ws/experiments/assistant"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23 04:46 UTC"
+   },
+   "deps": {
+    "npm": {
+     "direct": 3,
+     "total": 123
+    },
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23 04:46 UTC"
+   },
+   "prompt": {
+    "bytes": 59431,
+    "about_tokens": 14857,
+    "tools": 44,
+    "tools_bytes": 41345,
+    "tool_names": [
+     "read",
+     "bash",
+     "edit",
+     "write",
+     "notify",
+     "schedule",
+     "unschedule",
+     "loop_open",
+     "loop_close",
+     "pitch",
+     "ask_owner",
+     "search_history",
+     "delegate",
+     "tasks",
+     "progress",
+     "browser_open",
+     "browser_read",
+     "browser_click",
+     "browser_type",
+     "browser_fill",
+     "browser_wait",
+     "browser_screenshot",
+     "browser_close",
+     "plan_today",
+     "plan_done",
+     "crew_run",
+     "life_note",
+     "life_forget",
+     "life_find",
+     "recall",
+     "mission_start",
+     "mission_plan",
+     "mission_step",
+     "mission_wait",
+     "mission_done",
+     "mission_drop",
+     "missions",
+     "prepare",
+     "prepared_withdraw",
+     "prepared_list",
+     "self_edit",
+     "self_change",
+     "propose_change",
+     "web_fetch"
+    ],
+    "runs": 1,
+    "load_before": [
+     null
+    ],
+    "at": "2026-12-23 04:46 UTC"
+   },
+   "cold": {
+    "empty_program": {
+     "p50": 1.88,
+     "p95": 2.22,
+     "p99": 2.22,
+     "n": 10,
+     "command": "true"
+    },
+    "version": {
+     "p50": 740.81,
+     "p95": 850.27,
+     "p99": 850.27,
+     "n": 10,
+     "command": "node main.ts version"
+    },
+    "status": {
+     "p50": 776.35,
+     "p95": 861.72,
+     "p99": 861.72,
+     "n": 10,
+     "command": "node main.ts routine"
+    },
+    "start_to_answer": {
+     "p50": 1564.27,
+     "p95": 1784.1,
+     "p99": 1784.1,
+     "n": 5
+    },
+    "runs": 3,
+    "load_before": [
+     0.95,
+     0.94,
+     0.92
+    ],
+    "at": "2026-12-23 04:50 UTC"
+   },
+   "turns": {
+    "turns": 1000,
+    "memory_first": {
+     "Pss": 201853,
+     "RssAnon": 143128,
+     "threads": 11,
+     "processes": 1
+    },
+    "idle": {
+     "cpu_ms_per_minute": 1018.23,
+     "wakeups_per_s": 8.87
+    },
+    "memory_100": {
+     "Pss": 235849,
+     "RssAnon": 176772,
+     "threads": 11,
+     "processes": 1
+    },
+    "cpu_ms_per_turn": 42.09,
+    "memory_all": {
+     "Pss": 537163,
+     "RssAnon": 477956,
+     "threads": 11,
+     "processes": 1
+    },
+    "answer": {
+     "p50": 31.99,
+     "p95": 52.56,
+     "p99": 58.8,
+     "n": 1000
+    },
+    "answer_first_100": {
+     "p50": 26.15,
+     "p95": 43.42,
+     "p99": 60.21,
+     "n": 100
+    },
+    "answer_last_100": {
+     "p50": 48.96,
+     "p95": 57.98,
+     "p99": 81.48,
+     "n": 100
+    },
+    "turns_per_s": 25.4,
+    "turns_per_s_without_model": 29.5,
+    "requests_per_turn": 1.0,
+    "request_bytes_mean": 244712,
+    "request_bytes_last": 429473,
+    "disk_bytes_per_turn": 184975,
+    "kept_bytes_per_turn": 5971,
+    "tool": {
+     "name": "write",
+     "p50": 26.83,
+     "p95": 31.94,
+     "p99": 39.72,
+     "n": 50
+    },
+    "restart_to_answer": {
+     "p50": 1526.22,
+     "p95": 1704.88,
+     "p99": 1704.88,
+     "n": 5
+    },
+    "runs": 3,
+    "load_before": [
+     0.99,
+     0.99,
+     0.98
+    ],
+    "at": "2026-12-23 04:54 UTC"
+   },
+   "agents": {
+    "how": "a process each",
+    "1": {
+     "memory": {
+      "Pss": 201150,
+      "RssAnon": 142412,
+      "threads": 11,
+      "processes": 1
+     },
+     "idle": {
+      "cpu_ms_per_minute": 1524.01,
+      "wakeups_per_s": 12.2
+     }
+    },
+    "10": {
+     "memory": {
+      "Pss": 1175629,
+      "RssAnon": 1115220,
+      "threads": 110,
+      "processes": 10
+     },
+     "idle": {
+      "cpu_ms_per_minute": 3321.96,
+      "wakeups_per_s": 29.2
+     }
+    },
+    "kb_per_agent": 108275.4,
+    "guessed_kb": {
+     "100": 10920419,
+     "1000": 108368319
+    },
+    "runs": 3,
+    "load_before": [
+     0.99,
+     0.96,
+     0.83
+    ],
+    "at": "2026-12-23 04:58 UTC"
+   },
+   "search": {
+    "name": "recall",
+    "p50": 36.58,
+    "p95": 59.04,
+    "p99": 59.04,
+    "n": 20,
+    "memory": {
+     "Pss": 503362,
+     "RssAnon": 443672,
+     "threads": 11,
+     "processes": 1
+    },
+    "stored_bytes": 18177564,
+    "result_bytes": 970,
+    "restart_to_answer": {
+     "p50": 1501.19,
+     "p95": 1510.03,
+     "p99": 1510.03,
+     "n": 3
+    },
+    "runs": 1,
+    "load_before": [
+     0.63
+    ],
+    "at": "2026-12-23 05:04 UTC"
+   }
+  }
+ },
+ "machine": {
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "cores": 4,
+  "memory_gb": 16.5,
+  "kernel": "6.18.44-fc-v5705",
+  "libc": "glibc 2.39",
+  "disk": "ext2/ext3",
+  "rust": "rustc 1.97.0 (2d8144b78 2026-07-07)",
+  "blood": "blood 0.0.19 (#5e13f0cd, store vintage #c0ae8ad1)",
+  "node24": "v24.24.0",
+  "node22": "v22.24.0",
+  "python": "3.13.18"
+ },
+ "notes": [
+  "Blood at commit 3d41792 woke up once a second when idle and used 3.1 ms of processor time a minute. That was a fault, fixed in 2a81335, which is what is shown here."
+ ]
+}
