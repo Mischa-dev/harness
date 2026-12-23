@@ -27,8 +27,9 @@ struct World {
     /// What went wrong, seen at the moment it happened.
     wrong: str = ""
     arrived: u64 = 0
-    /// A colleague waits for an answer.
+    /// A colleague waits for an answer, and the owner does.
     waiting: bool = false
+    owner_waits: bool = false
     crashes: u64 = 0
     asked_owner: bool = false
     /// The newest call there was when the owner last said stop.
@@ -180,11 +181,18 @@ impl verify.Model<World, Act> for Agent {
         out.push(new.clone())
         let two = m.after(new, [.OwnerWrites, .Go, .End(.TwoCalls)])
         out.push(m.after(two, [.Go, .End(.Nothing), .Go]))
-        out.push(two)
+        out.push(two.clone())
         let held = m.after(new, [.OwnerWrites, .Go, .End(.RiskyCall), .Go])
         out.push(m.after(held, [.Go, .End(.Words), .Go, .End(.Nothing), .Go]))
         out.push(held)
         out.push(m.after(new, [.OwnerWrites, .Go, .End(.Error), .TimePasses]))
+        // Conversations that have to end: between turns, and in the middle of one.
+        let long = new.clone()
+        long.s.context = RULES.context
+        out.push(long)
+        let middle = m.after(two, [.Go, .End(.Nothing), .Go, .Go, .End(.Nothing), .Go])
+        middle.s.context = RULES.context
+        out.push(middle)
         let poor = World { s: .{ budget: .{ day: T0 / harness.core.DAY, spent: 40 } }, cost: 40 }
         out.push(poor)
     }
@@ -211,6 +219,7 @@ impl verify.Model<World, Act> for Agent {
         let did = match a {
             .OwnerWrites => {
                 w.arrived += 1
+                w.owner_waits = true
                 w.note(.Heard { key: "k${w.arrived}", from: "Owner", text: "hi", trust: .Owner, urgent: true, reply_to: "owner" })
                 true
             }
@@ -283,8 +292,12 @@ impl verify.Model<World, Act> for Agent {
             }
             .Resume => { if w.s.paused is .None { false } else { w.note(.Resumed); w.cost = 0; true } }
         }
-        // The colleague's turn is over: with an answer, in silence, or because the owner stopped it.
-        if before.s.turn is .Some(t) && t.reply_to == "bo" && w.s.turn is .None { w.waiting = false }
+        // A turn is over: with an answer, in silence, or because the owner stopped it. A handoff is
+        // none of these.
+        if before.s.turn is .Some(t) && w.s.turn is .None && (!t.closing || a == .Stop) {
+            if t.reply_to == "bo" { w.waiting = false }
+            if t.reply_to == "owner" { w.owner_waits = false }
+        }
         if did || w.wrong != "" { .Some(w) } else { .None }
     }
 
@@ -317,6 +330,8 @@ impl verify.Model<World, Act> for Agent {
         }
         let known = w.s.inbox.any({ a => a.reply_to == "bo" }) || w.s.turn is .Some(t) && t.reply_to == "bo"
         if w.waiting && !known { broken.push(bad("someone who waits for an answer was forgotten")) }
+        let owner_known = w.s.owner_waits() || w.s.turn is .Some(t) && t.reply_to == "owner"
+        if w.owner_waits && !owner_known { broken.push(bad("the owner's message was forgotten")) }
         let running = w.s.calls.any({ c => c.phase is .Started }) || w.s.aside.any({ c => c.phase is .Started })
         if running && w.doing is .Nothing { broken.push(bad("nobody will say how a call ended")) }
         if w.doing is .Running { call } && w.s.calls.any({ c => c.n == call.n }) && harness.core.next(w.s, RULES, w.now) is .Ask {

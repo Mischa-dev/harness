@@ -53,6 +53,7 @@ pub struct Arrival {
     pub urgent: bool
     pub reply_to: str
     pub worth: Worth = .Unknown
+    pub asked: bool = false
 }
 
 /// Whether news is a reason to wake by itself.
@@ -97,12 +98,14 @@ pub struct Turn {
     pub reply_to: str = ""
     /// What the reply is for. If the owner breaks in, it goes back to the inbox to be answered next.
     pub owed: Option<Arrival> = .None
-    /// Outside words are part of this turn, even if only a reader saw them.
-    pub outside: bool = false
     /// Steps in a row where every call failed.
     pub stuck: u64 = 0
     /// This turn's last words become the handoff.
     pub closing: bool = false
+    /// The conversation got too long in the middle of this turn, so its work goes on in the next one.
+    pub unfinished: bool = false
+    /// It began with something the owner asked for.
+    pub asked: bool = false
 }
 
 @derive(Eq, Hash, bind.Pack)

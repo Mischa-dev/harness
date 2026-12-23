@@ -56,6 +56,6 @@ pub fn Gate.clear(g: Gate, name: str, arguments: str, allowed: bool, room: u64) 
         if effect is .SendMessage { .. } { messages += 1 }
         if !(effect is .ReadPath(_)) { repeatable = false }
     }
-    if messages > room { return .Stop("it sent too many messages in the last hour") }
+    if messages > room { return .Stop(harness.core.TOO_MANY_MESSAGES) }
     .Go(Cleared { name: name.clone(), arguments, messages, repeatable })
 }

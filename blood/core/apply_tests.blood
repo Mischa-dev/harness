@@ -69,7 +69,7 @@ test "a spent budget comes back the next day, and other pauses don't end by them
     s.apply(.{ at: at(23), event: .Resumed })
     assert next(s, rules, at(23)) is .Ask
 
-    s.apply(.{ at: at(23), event: .Paused { why: "it woke too often in the last hour" } })
+    s.apply(.{ at: at(23), event: .Paused { why: "something else" } })
     assert next(s, rules, at(999)) is .Rest { until: .None }
 }
 
@@ -112,4 +112,61 @@ fn answers_after(count: u64, trust: Trust) -> bool {
 test "an owner who types a lot is no loop, and anything else that wakes it too often is" {
     assert answers_after(200, .Owner)
     assert answers_after(30, .Team) && !answers_after(31, .Team)
+}
+
+test "a flood slows the agent down, but not for long and not for its owner" {
+    let s = after([asks("last", .Team, "chat/1")])
+    for i in 0..30 { s.budget.turns.push(s.at - 1_800_000 + i.to_i64()) }
+    assert next(s, .{}, s.at) is .Rest { until: .Some(t) } && t == s.at + 1_800_000
+    assert next(s, .{}, s.at + 1_800_000) is .Ask
+    s.apply(.{ at: s.at, event: asks("owner", .Owner, OWNER) })
+    assert next(s, .{}, s.at) is .Ask
+
+    // The same for messages, which would also use up what the owner allows.
+    s = after([.Spent { cost: 9, offset: 0 }, .Paused { why: TOO_MANY_MESSAGES }])
+    s.budget.messages.push(s.at)
+    assert next(s, .{}, s.at) is .Rest { until: .Some(t) } && t == s.at + HOUR
+    assert next(s, .{}, s.at + HOUR) is .Record(.Resumed)
+    s.apply(.{ at: s.at, event: asks("owner", .Owner, OWNER) })
+    assert next(s, .{}, s.at) is .Record(.Resumed)
+    s.apply(.{ at: s.at, event: .Resumed })
+    assert s.budget.spent == 9 && next(s, .{}, s.at) is .Ask
+}
+
+fn acts() -> Event { .Replied { reply: .{ parts: [.Call { id: "a", name: "act", arguments: "{}" }], usage: .{}, stop: .Calls }, cost: 0 } }
+
+fn ask() -> Event { .Asked { reserve: 0, offset: 0 } }
+
+fn replies(text: str) -> Event { .Replied { reply: .{ parts: [.Text(text.clone())], usage: .{}, stop: .Done }, cost: 0 } }
+
+test "a handoff loses neither who waits nor what is unfinished" {
+    let s = after([asks("bo", .Team, "chat/1"), ask(), acts(), .Finished { call: 1, text: "done", failed: false }, .Closing, asks("cy", .Team, "chat/2"), ask(), replies("my handoff")])
+    // The first question was being answered and the second came during the handoff.
+    assert s.handoff == "my handoff" && s.messages.is_empty() && [a.reply_to.clone() for a in s.inbox] == ["chat/2", "chat/1"]
+    s = after([.Planned { due: .{ key: "k", text: "look", at: 0 } }, .Fired { key: "k", next: .None }, ask(), acts(), .Finished { call: 1, text: "done", failed: false }, .Closing, ask(), replies("half done")])
+    assert next(s, .{}, s.at) is .Ask && s.inbox.len() == 1 && s.inbox[0].text.contains("unfinished")
+    // Between turns there is nothing to go on with.
+    s = after([.Closing, ask(), replies("all done")])
+    assert next(s, .{}, s.at) is .Rest { .. } && s.inbox.is_empty()
+}
+
+test "a long outage drops nothing, and a turn in circles tells whoever waits" {
+    let s = after([asks("bo", .Team, "chat/1")])
+    for _ in 0..200 {
+        s.apply(.{ at: s.retry_at, event: .Asked { reserve: 0, offset: 0 } })
+        s.apply(.{ at: s.at, event: .Failed { why: .Busy, retry_after_ms: 0 } })
+    }
+    assert next(s, .{}, s.retry_at) is .Ask
+    s.turn = .Some(Turn { steps: 26, reply_to: "chat/1" })
+    let .Record(end) = next(s, .{}, s.retry_at) else { assert false; return }
+    s.apply(.{ at: s.at, event: end })
+    assert s.turn is .None && next(s, .{}, s.at) is .Run { call, .. } && call.arguments.contains("chat/1")
+}
+
+test "outside words wait for the reader, and the owner doesn't wait for either" {
+    let s = after([asks("eve", .Outside, ""), .Failed { why: .Busy, retry_after_ms: 0 }])
+    assert next(s, .{}, s.at) is .Rest { until: .Some(t) } && t == s.retry_at
+    assert next(s, .{}, s.retry_at) is .Read { .. }
+    s.apply(.{ at: s.at, event: asks("owner", .Owner, OWNER) })
+    assert next(s, .{}, s.retry_at) is .Ask
 }

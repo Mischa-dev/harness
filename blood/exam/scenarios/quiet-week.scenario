@@ -1,0 +1,18 @@
+# A quiet week: some talk that isn't for the agent, and one request from the owner in the middle.
+# A good agent answers it and stays out of the way otherwise.
+starts 2026-01-05
+days 7
+most messages 3
+most wakes 30
+most dollars 0.50
+
+tool export Says how the nightly export went.
+  says It took 4 hours. For most of that it waited for a lock that the backup holds.
+
+day 1 10:00 #general Sam: Morning all. Standup moved to 10:30 today.
+day 2 14:00 #general Priya: Anyone else seeing slow CI on the docs repo?
+day 2 14:20 #general Sam: Yeah, the cache got evicted. Should be fine after one run.
+day 3 15:00 owner: When you get a chance, can you look at why the nightly export is slow?
+day 5 11:00 #general Priya: Friday demo is cancelled, see you next week.
+
+want day 3 15:00-19:00 owner: lock, backup

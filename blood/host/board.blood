@@ -198,6 +198,14 @@ pub layer Office.Open(board: Shared<Mutex<Board>>, bell: std.sys.Waker): Office 
                 wake.push(CHORES)
             }
             let most = room + wake.len()
+            // Someone waiting for an answer goes before those who only have to look at their folder,
+            // which is everyone when the host has just started.
+            for i in 0..b.desks.len() {
+                if wake.len() >= most { break }
+                if b.desks[i].awake || b.desks[i].name == "" || b.desks[i].mail.is_empty() { continue }
+                b.desks[i].awake = true
+                wake.push(i)
+            }
             for i in 0..b.desks.len() {
                 if b.desks[i].awake || b.desks[i].name == "" { continue }
                 let due = b.desks[i].due
@@ -234,7 +242,6 @@ pub layer Office.Open(board: Shared<Mutex<Board>>, bell: std.sys.Waker): Office 
         }
     }
     fn hang(name: str, move bell: Option<std.sys.Waker>) {
-
         let old = board.with_mutex { mut b =>
             let .Some(i) = b.place(name) else { return move bell }
             if bell is .Some(w) && b.desks[i].mail.any({ e => is_urgent(e) }) { w.wake() }

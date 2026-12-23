@@ -2,7 +2,7 @@
 home for a harness that uses it. Nothing here reaches a real service."""
 import http.server, json, os, shutil, socket, subprocess, tempfile, threading, time
 
-BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
+BIN = os.environ.get("HARNESS_BIN") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
 KEY = "sk-pretend-0123456789abcdef"
 
 def say(text): return {"text": text}

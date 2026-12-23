@@ -49,6 +49,7 @@ fn told(name: str, e: harness.core.Event, color: bool) -> str {
         .Hired { worker } => dim("worker ${worker.n} started: ${brief(worker.task)}", color)
         .Returned { worker, text, cost } => dim("worker $worker is done (${dollars(cost)}): ${brief(text)}", color)
         .Halted => dim("you stopped it", color)
+        .GaveUp => dim("it gave up: too many steps", color)
         .Paused { why } => "paused, because $why. /resume to go on"
         .Resumed => dim("goes on", color)
         .Closing => dim("a new conversation starts, with a handoff", color)

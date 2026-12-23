@@ -12,7 +12,7 @@ priv enum Record {
 
 /// Change this whenever `State` or anything in it changes. Older snapshots are then ignored, and
 /// the state is rebuilt from every log.
-const SHAPE: u32 = 8
+const SHAPE: u32 = 9
 /// A log that has grown by this much is followed by a new one when the agent next rests.
 const LONG: u64 = 262_144
 

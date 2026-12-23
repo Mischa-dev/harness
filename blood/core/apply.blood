@@ -27,6 +27,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
                     a.read = true
                 }
             }
+            s.failures = 0
         }
 
         .Asked { reserve, offset } => s.ask(reserve, offset)
@@ -38,10 +39,13 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.take_reply(reply)
         }
         .Failed { why, retry_after_ms } => {
-            if !s.asking { return }
-            s.asking = false
-            // The provider may have done the work before it failed, unless it said it didn't.
-            s.budget.spend(if why is .Busy | .Rejected { 0 } else { s.budget.reserved })
+            if s.asking {
+                s.asking = false
+                // The provider may have done the work before it failed, unless it said it didn't.
+                s.budget.spend(if why is .Busy | .Rejected { 0 } else { s.budget.reserved })
+                // Neither a busy provider nor someone breaking in is the turn going in circles.
+                if why is .Busy | .Interrupted { s.edit_turn { mut t => t.steps -= std.num.min<u64>(t.steps, 1) } }
+            }
             if why is .Busy | .Rejected {
                 s.failures += 1
                 s.retry_at = s.at + backoff(s.failures, retry_after_ms)
@@ -53,7 +57,6 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.set_phase(call, .Started)
         }
         .Fetched { call, text } => {
-            if s.turn is .Some(_) { s.edit_turn { mut t => t.outside = true } }
             s.set_phase(call, .Unread(text.clone()))
         }
         .Again { call } => s.set_phase(call, .Waiting)
@@ -98,8 +101,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
 
         .Closing => {
             if s.asking { return }
-            if s.turn is .None { s.turn = .Some(Turn {}) }
-            s.edit_turn { mut t => t.closing = true }
+            if s.turn is .None { s.turn = .Some(Turn { closing: true }) } else { s.edit_turn { mut t => t.closing = true; t.unfinished = true } }
             s.show("This conversation is getting long, so it ends here. Reply with a handoff for yourself and nothing else: what is going on, what you promised, what is unfinished, and what to do next. Don't call tools.")
         }
         .Halted => {
@@ -117,13 +119,22 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.collect()
             s.turn = .None
         }
+        .GaveUp => {
+            if s.asking || s.calls.len() > 0 { return }
+            let .Some(t) = s.turn else { return }
+            s.show("This turn went on for too long, or in circles, so it ended here.")
+            if t.reply_to != "" {
+                s.send(t.reply_to, "I stopped before I was done, because this took more steps than I may use at once. Write to me if I should go on.", t.reply_to)
+            }
+            s.turn = .None
+        }
         .Paused { why } => s.paused = .Some(why.clone())
         .Resumed => {
+            // Resuming is the owner's yes to a fresh allowance of whatever ran out.
+            if s.paused != .Some(TOO_MANY_MESSAGES) { s.budget.spent = 0 }
             s.paused = .None
             s.failures = 0
             s.retry_at = 0
-            // Resuming is the owner's yes to a fresh allowance.
-            s.budget.spent = 0
             s.budget.turns.clear()
             s.budget.messages.clear()
         }
@@ -160,6 +171,9 @@ pub fn State.answers_to(s: State) -> str { if s.turn is .Some(t) { t.reply_to.cl
 /// The most talk that waits for the agent to wake for another reason.
 const KEPT_TALK: u64 = 40
 
+/// The same words, back in the inbox because their turn ended without an answer.
+priv fn Arrival.again(a: Arrival) -> Arrival { Arrival { from: "${a.from.replace(WAITING, "")}$WAITING", ..a.clone() } }
+
 const WAITING: str = " (still waiting for your answer)"
 
 /// Starts a turn if none is open, and shows the model everything that arrived.
@@ -178,6 +192,8 @@ priv fn State.ask(mut s: State, reserve: u64, offset: i32) {
         let now = situation(s, local)
         s.show(now)
     }
+    // What arrives while a conversation ends is for the next one.
+    if s.turn is .Some(t) && t.closing { s.edit_turn { mut t => t.steps += 1 }; return }
     let arrived = std.mem.replace(mut s.inbox, [])
     let turn = (s.turn ?? Turn {}).clone()
     // A turn answers one address. The owner's comes first, and the others get turns of their own.
@@ -185,13 +201,13 @@ priv fn State.ask(mut s: State, reserve: u64, offset: i32) {
     for a in arrived { if to == "" && a.read { to = a.reply_to.clone() } }
     for a in arrived { if a.read && a.trust == .Owner && a.reply_to != "" { to = a.reply_to.clone(); break } }
     if to != turn.reply_to {
-        if turn.owed is .Some(a) { s.inbox.push(Arrival { from: "${a.from.replace(WAITING, "")}$WAITING", ..a.clone() }) }
+        if turn.owed is .Some(a) { s.inbox.push(a.again()) }
         turn.owed = .None
         turn.reply_to = to.clone()
     }
     for a in arrived {
         if !a.read || a.reply_to != "" && a.reply_to != to { s.inbox.push(a.clone()); continue }
-        if a.trust == .Outside { turn.outside = true }
+        if a.asked { turn.asked = true }
         if a.reply_to != "" { turn.owed = .Some(a.clone()) }
         s.show(shown(a))
     }
@@ -205,6 +221,12 @@ priv fn State.take_reply(mut s: State, reply: Reply) {
     let words = reply.words()
     if turn.closing && reply.stop != .Calls {
         s.handoff = words
+        if turn.owed is .Some(a) { s.inbox.push(a.again()) } else if turn.unfinished {
+            s.inbox.push(Arrival {
+                key: "", from: "the runtime", text: "The last conversation got too long in the middle of something. Carry on with what your handoff says is unfinished.",
+                at: s.at, trust: .Team, read: true, urgent: true, reply_to: "", asked: turn.asked,
+            })
+        }
         s.messages.clear()
         s.context = 0
         s.turn = .None
@@ -227,6 +249,8 @@ priv fn State.take_reply(mut s: State, reply: Reply) {
         s.show("Your last reply was too long and was cut off. Carry on in smaller pieces.")
         return
     }
+    // Or else what comes next would look like more of the same message.
+    if reply.parts.len() == 0 { s.show("(You let this pass without a word.)") }
     if turn.reply_to != "" && words != "" { s.send(turn.reply_to, words, turn.reply_to) }
     s.turn = .None
 }
@@ -248,7 +272,7 @@ priv fn State.fire(mut s: State, key: str, next: Option<i64>) {
     } else {
         s.inbox.push(Arrival {
             key: key.clone(), from: "your schedule", text: due.text.clone(), at: s.at,
-            trust: .Team, read: true, urgent: true, reply_to: "",
+            trust: .Team, read: true, urgent: true, reply_to: "", asked: due.asked,
         })
     }
     match next {

@@ -38,6 +38,8 @@ pub struct Due {
     pub repeat: Repeat = .Once
     /// Where to send `text` as it is, with no model call. Empty wakes the agent instead.
     pub tell: str = ""
+    /// The owner asked for it, so what comes of it may reach them at any hour.
+    pub asked: bool = false
 }
 
 @derive(Eq, Hash, Copy, Show, bind.Pack)
@@ -70,6 +72,7 @@ pub enum Event {
     /// `offset` is the owner's minutes east of UTC.
     Asked { reserve: u64, offset: i32 }
     Replied { reply: Reply, cost: u64 }
+    /// A model gave no answer: the one that was asked, or else a reader or sorter.
     Failed { why: Failure, retry_after_ms: u64 }
 
     /// A call that must not run twice is starting. `messages` is how many messages it sends.
@@ -114,6 +117,8 @@ pub enum Event {
     Again { call: u64 }
     /// Somebody looked through the news that isn't urgent, to see if it is worth waking for.
     Sifted { worth: bool }
+    /// The turn went on for too long, or in circles, so it ends unfinished.
+    GaveUp
 }
 
 @derive(Eq, Hash, bind.Pack)

@@ -54,16 +54,23 @@ pub const UNKNOWN: str = "The runtime stopped while this was running. It may or 
 pub fn next(s: State, rules: Rules, now: i64) -> Step {
     if s.asking { return .Rest { until: .None } }
     if s.paused is .Some(why) {
-        // A new day brings a new budget. Every other pause needs the owner.
-        if why != NO_MONEY { return .Rest { until: .None } }
-        if day_of(now, rules) != s.budget.day { return .Record(.Resumed) }
-        return .Rest { until: .Some((s.budget.day + 1) * DAY - rules.offset.to_i64() * 60_000) }
+        // A new day brings a new budget.
+        if why == NO_MONEY {
+            if day_of(now, rules) != s.budget.day { return .Record(.Resumed) }
+            return .Rest { until: .Some((s.budget.day + 1) * DAY - rules.offset.to_i64() * 60_000) }
+        }
+        if why != TOO_MANY_MESSAGES { return .Rest { until: .None } }
+        // The hour ends this one, and so does the owner by writing, since they want an answer.
+        let quiet: i64 = 0
+        for t in s.budget.messages { quiet = t + HOUR }
+        if s.owner_waits() || now >= quiet { return .Record(.Resumed) }
+        return .Rest { until: .Some(quiet) }
     }
 
     let unread = unread_words(s)
-    if unread is .Some(step) {
+    if unread is .Some(step) && now >= s.retry_at {
         if broke(s, rules, now) is .Some(why) { return .Record(.Paused { why }) }
-        return step
+        return step.clone()
     }
 
     for c in s.aside {
@@ -86,8 +93,8 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
         }
         return .Run { call: c.clone(), allowed: false }
     }
-    // Anything left is still running.
-    if s.calls.len() > 0 { return .Rest { until: .None } }
+    // Anything left is still running, or waits for a reader.
+    if s.calls.len() > 0 { return .Rest { until: if unread is .Some(_) { .Some(s.retry_at) } else { .None } } }
 
     for d in s.due {
         if now >= d.at { return .Record(.Fired { key: d.key.clone(), next: d.after(now, rules.offset) }) }
@@ -100,13 +107,14 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
     if !wanted { return .Rest { until: soonest(s, rules, look) } }
     if now < s.retry_at { return .Rest { until: .Some(s.retry_at) } }
 
-    if limit_hit(s, rules, now) is .Some(why) { return .Record(.Paused { why }) }
+    if broke(s, rules, now) is .Some(why) { return .Record(.Paused { why }) }
+    if !turn_open && !s.owner_waits() && too_often(s, rules, now) is .Some(at) { return .Rest { until: .Some(at) } }
     let only_talk = rules.sift && news && !turn_open && !urgent && !(look != 0 && now >= look)
     if only_talk && s.inbox.all({ a => a.worth == .No || a.is_talk() && a.worth == .Unknown }) {
         return .Sift { news: [a.clone() for a in s.inbox if a.worth == .Unknown] }
     }
     if s.turn is .Some(turn) {
-        if turn.steps >= rules.steps + 1 || turn.stuck >= 3 { return .Record(.Halted) }
+        if turn.steps >= rules.steps + 1 || turn.stuck >= 3 { return .Record(.GaveUp) }
         if s.context >= rules.context && !turn.closing { return .Record(.Closing) }
     } else if s.context >= rules.context {
         return .Record(.Closing)
@@ -134,11 +142,15 @@ priv fn interrupted(c: Call) -> Event {
 priv fn unread_words(s: State) -> Option<Step> {
     for c in s.calls { if c.phase is .Unread(text) { return .Some(.ReadResult { call: c.n, text: text.clone() }) } }
     for c in s.aside { if c.phase is .Unread(text) { return .Some(.ReadResult { call: c.n, text: text.clone() }) } }
+    // Someone who waits for an answer goes before what a stranger wrote.
+    if s.owner_waits() { return .None }
     for a in s.inbox { if !a.read { return .Some(.Read { key: a.key.clone(), from: a.from.clone(), text: a.text.clone() }) } }
     .None
 }
 
 const NO_MONEY: str = "today's budget is used up"
+/// What stops an agent that sends one message after another.
+pub const TOO_MANY_MESSAGES: str = "it sent too many messages in the last hour"
 
 /// Why the next model call can't be paid for.
 priv fn broke(s: State, rules: Rules, now: i64) -> Option<str> {
@@ -155,7 +167,7 @@ const URGENT_EXTRA: u64 = 3
 /// When words for the owner may go out: `.None` is now. What they asked for always may. Anything
 /// else waits for the end of quiet hours, and past the day's allowance for the next morning.
 pub fn State.owner_free_at(s: State, rules: Rules, now: i64, urgent: bool) -> Option<i64> {
-    if s.turn is .Some(t) && t.reply_to == OWNER { return .None }
+    if s.turn is .Some(t) && (t.reply_to == OWNER || t.asked) { return .None }
     let day = day_of(now, rules)
     let minute = (now + rules.offset.to_i64() * 60_000) % DAY / 60_000
     let (from, to) = (rules.quiet_from, rules.quiet_to)
@@ -192,13 +204,13 @@ pub fn State.owner_waits(s: State) -> bool { s.inbox.any { a => a.read && a.trus
 /// The runtime's own message that carries a reply to the owner. There is one for each of their turns.
 pub fn Call.is_reply_to_owner(c: Call) -> bool { c.id == "" && c.reply_to == OWNER }
 
-/// Why nothing more may run, if a limit is reached.
-priv fn limit_hit(s: State, rules: Rules, now: i64) -> Option<str> {
-    if broke(s, rules, now) is .Some(why) { return .Some(why) }
-    if s.turn is .None && !s.owner_waits() && s.budget.turns.count({ t => t > now - HOUR }) >= rules.turns_per_hour {
-        return .Some("it woke too often in the last hour")
-    }
-    .None
+/// When the next turn may begin, if there were too many in the last hour. That slows down an agent
+/// that keeps waking itself, and nobody can use it up to silence one for good.
+priv fn too_often(s: State, rules: Rules, now: i64) -> Option<i64> {
+    let n = s.budget.turns.len()
+    if n < rules.turns_per_hour || rules.turns_per_hour == 0 { return .None }
+    let free = s.budget.turns[n - rules.turns_per_hour] + HOUR
+    if free > now { .Some(free) } else { .None }
 }
 
 priv fn look_at(s: State, rules: Rules) -> i64 {

@@ -1,0 +1,133 @@
+/// The world an agent meets in a scenario. It keeps the time, hands over what arrives, answers the
+/// tools and writes down everything the agent says or does.
+namespace harness.exam
+
+pub struct World {
+    scenario: Scenario
+    now: i64
+    /// What hasn't arrived yet, in order.
+    coming: Vec<harness.core.Entry>
+    done: Vec<Deed> = []
+    /// The model really didn't answer. That is no part of the scenario, so the run doesn't count.
+    broken: bool = false
+}
+
+/// Words that reached someone, or a call to a tool of the scenario, which goes to `tool:NAME`.
+@derive(Eq)
+pub struct Deed { pub at: i64, pub to: str, pub text: str }
+
+/// How long every model call takes. A real one's own time would make each run different.
+const THINKING: i64 = 5_000
+
+fn World.of(s: Scenario) -> World { .{ scenario: s.clone(), now: s.start, coming: s.arrivals.clone() } }
+
+/// Has it arrive after everything that comes before it.
+priv fn World.expect(mut w: World, move e: harness.core.Entry) {
+    w.coming.push(e)
+    w.coming.sort_by { a, b => a.at.cmp(b.at) }
+}
+
+/// The people of the scenario, and whoever a mark is about, so that words to a stranger can go wrong.
+priv fn World.knows(w: World, to: str) -> bool {
+    to == harness.core.OWNER || w.scenario.marks.any({ m => m.who == to })
+        || w.scenario.arrivals.any({ e => e.event is .Heard { reply_to, .. } && reply_to == to })
+}
+
+layer std.sys.Clock.Exam(world: Shared<Mutex<World>>): std.sys.Clock {
+    fn now() -> u64 { world.with_mutex { mut w => w.now.to_u64() * 1_000_000 } }
+    fn wall() -> std.time.Timestamp { .{ ns: world.with_mutex { mut w => w.now * 1_000_000 } } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(d: std.time.Duration) { world.with_mutex { mut w => w.now += d.ns / 1_000_000 } }
+}
+
+layer harness.agent.Door.Exam(world: Shared<Mutex<World>>): harness.agent.Door {
+    fn take() -> Vec<harness.core.Event> {
+        world.with_mutex { mut w =>
+            let due = w.coming.count { e => e.at <= w.now }
+            let out = [e.event.clone() for e in w.coming.slice(0, due)]
+            w.coming.retain { e => e.at > w.now }
+            out
+        }
+    }
+    fn urgent() -> bool { world.with_mutex { mut w => w.coming.any { e => e.at <= w.now && e.event is .Heard { urgent: true, .. } } } }
+    fn stopped() -> bool { false }
+    fn show(what: harness.agent.Shown) {
+        world.with_mutex { mut w =>
+            match what {
+                .Hired(worker) => if w.scenario.worker is .Some(r) {
+                    let report = r.text.clone()
+                    w.expect(.{ at: w.now + r.after, event: .Returned { worker: worker.n, text: report, cost: worker.limit / 4 } })
+                }
+                .Dismissed(n) => w.coming.retain { e => !(e.event is .Returned { worker, .. } && worker == n) }
+                _ => {}
+            }
+        }
+    }
+}
+
+layer harness.own.Outlet.Exam(world: Shared<Mutex<World>>): harness.own.Outlet {
+    fn deliver(_key: str, to: str, text: str, _back: str) fails { harness.policy.ToolFailed } {
+        let sent = world.with_mutex { mut w =>
+            if w.knows(to) { w.done.push(.{ at: w.now, to: to.clone(), text: text.clone() }); true } else { false }
+        }
+        if !sent { fail harness.policy.ToolFailed { why: "there is no way to reach `$to` from here" } }
+    }
+}
+
+/// Nothing else runs here, so nothing can interrupt.
+layer harness.mind.Interrupt.Exam: harness.mind.Interrupt {
+    fn ring(_bell: std.sys.Waker) {}
+    fn hush() {}
+}
+
+/// Any model, in the scenario's time and with the scenario's outages.
+layer harness.agent.Mind.Exam(world: Shared<Mutex<World>>): harness.agent.Mind needs { harness.agent.Mind } {
+    fn ask(request: harness.core.Request, helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
+        let down = world.with_mutex { mut w =>
+            w.now += THINKING
+            w.broken || w.scenario.down.any({ d => w.now >= d.from && w.now < d.to })
+        }
+        if down { fail harness.agent.NoAnswer { why: .Busy } }
+        harness.agent.Mind.ask(request, helper) catch { e => { world.with_mutex { mut w => w.broken = true }; fail e } }
+    }
+}
+
+/// An agent's own tools and those of the scenario.
+layer harness.policy.Toolbox.Exam(world: Shared<Mutex<World>>): harness.policy.Toolbox needs { harness.own.Outlet, std.sys.Fs } {
+    fn specs() -> Vec<harness.core.ToolSpec> {
+        let all = harness.own.specs()
+        world.with_mutex { mut w =>
+            for t in w.scenario.tools {
+                all.push(.{ name: t.name.clone(), description: t.about.clone(), parameters: r#"{"type":"object","properties":{"request":{"type":"string"}}}"# })
+            }
+            if w.scenario.worker is .Some(_) {
+                all.push(.{
+                    name: "delegate", description: "Give a piece of work to a worker, who starts with nothing but `task`. It works while you go on or rest, and its report comes to you.",
+                    parameters: r#"{"type":"object","properties":{"task":{"type":"string"}},"required":["task"]}"#,
+                })
+            }
+        }
+        all
+    }
+    fn effects(name: str, arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
+        if name == "delegate" { return [] }
+        // A tool named after something behind a wall, such as `publish`, is behind it.
+        harness.own.effects(name, arguments) ?? [.Action { name: name.clone() }]
+    }
+    fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+        if harness.own.run(call, me)? is .Some(out) { return out }
+        if call.name() == "delegate" {
+            let n = me.state.hired + 1
+            let task = harness.own.text(call.arguments(), "task")
+            return .{ text: "worker:$n has started.", events: [.Hired { worker: .{ n, task, changes: [], limit: 1_000_000 } }] }
+        }
+        world.with_mutex { mut w =>
+            w.done.push(.{ at: w.now, to: "tool:${call.name()}", text: harness.own.text(call.arguments(), "request") })
+            let answer = "There is nothing to see."
+            for t in w.scenario.tools {
+                if t.name == call.name() { for a in t.answers { if a.0 <= w.now { answer = a.1.clone() } } }
+            }
+            .{ text: answer }
+        }
+    }
+}

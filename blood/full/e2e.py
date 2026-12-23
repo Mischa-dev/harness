@@ -72,7 +72,8 @@ def test_a_note_outlives_a_kill():
     try:
         c = h.start(); assert c.ask("I like blue") == "noted"
         h.kill(); c = h.start()
-        assert c.ask("do you know my colour?") == "yes"
+        # A reply whose arrival wasn't on disk yet is shown again, so "noted" may come first.
+        c.send(to="ada", say="do you know my colour?"); c.until("said", "yes")
     finally: h.close()
 
 def test_two_workers_share_the_work_and_report_once():

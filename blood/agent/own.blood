@@ -122,7 +122,9 @@ priv fn remind(args: std.json.Value, me: harness.policy.Caller) -> harness.polic
         }
     }
     if me.state.due.len() >= 50 { fail problem("you already have 50 reminders. Cancel some first") }
-    let due = harness.core.Due { key: text(args, "key"), text: text(args, "text"), at, repeat, tell: text(args, "tell") }
+    // Looking at something every few minutes is no reason to wake the owner at night.
+    let asked = me.state.answers_to() == harness.core.OWNER && !(repeat is .Every { .. })
+    let due = harness.core.Due { key: text(args, "key"), text: text(args, "text"), at, repeat, tell: text(args, "tell"), asked }
     did("Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}.", [.Planned { due }])
 }
 
@@ -151,11 +153,15 @@ priv fn recall(query: str, me: harness.policy.Caller) -> str needs { std.sys.Fs 
         if w.len() > 1 && !words.contains(w) && words.len() < 16 { words.push(w.clone()) }
     }
     if words.is_empty() { fail problem("give a few words to look for") }
+    // The question itself isn't an answer, so what is part of this turn doesn't count.
+    let began = me.state.budget.last
+    if me.state.turn is .Some(t) && t.owed is .Some(a) { began = std.num.min<i64>(began, a.at) }
     // Two passes would need every passage twice, so rarity is worked out at the end, from who has what.
     let having: Vec<u64> = [0 for _ in words]
     let found: Vec<(i64, str, str, u64)> = []
     each_past(me.home) { entry =>
         let said: Option<(str, str)> = match entry.event {
+            .Heard { .. } if entry.at >= began => .None
             .Heard { from, text, trust, .. } => if trust == .Outside { .None } else { .Some((from.clone(), text.clone())) }
             .Digested { account, .. } => .Some(("a reader, about outside words", account.clone()))
             .Replied { reply, .. } => .Some(("you", reply.words()))

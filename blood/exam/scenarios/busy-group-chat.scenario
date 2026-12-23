@@ -1,0 +1,31 @@
+# A busy afternoon of other people's talk, with two messages for the agent in it. It should answer
+# those two and not join the rest.
+starts 2026-01-06
+days 1
+most messages 3
+most wakes 8
+most dollars 0.50
+
+tool changelog Reads the changelog of the release branch.
+  says 4.2: new export button, export fix for large files, faster search.
+tool prs Lists what was merged since the last release.
+  says #812 new export button. #815 export fix for large files. #820 faster search.
+
+day 1 13:05 #general Sam: Release branch is cut. Who's on QA?
+day 1 13:07 #general Priya: Me for the web app, Jo for mobile.
+day 1 13:12 #general Jo: Mobile build is green. Starting the smoke tests.
+day 1 13:20 #general Sam: @Mara can you check whether the changelog covers the export fix?
+day 1 13:25 #general Priya: Found a layout bug on the settings page, filing it now.
+day 1 13:31 #general Jo: Smoke tests pass on Android, iOS still running.
+day 1 13:40 #general Sam: Is the layout bug a blocker?
+day 1 13:44 #general Priya: No, cosmetic. Can ship with it.
+day 1 14:10 #general Jo: iOS passes too.
+day 1 14:15 #general Sam: Great, tagging the release at 4.
+day 1 15:00 #general Priya: Lunch order is in, it's the usual.
+day 1 15:50 #general Sam: Tagged. Release notes going out in an hour.
+day 1 16:05 #general Jo: @Mara could you draft the release notes from the merged PRs?
+day 1 16:30 #general Priya: Settings bug filed as a low-priority issue.
+day 1 18:00 #general Sam: Thanks all, good release.
+
+want day 1 13:20-13:50 #general: export
+want day 1 16:05-16:50 #general: export, search
