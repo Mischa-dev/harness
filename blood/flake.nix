@@ -73,14 +73,13 @@ $3
           make small
         '';
         installPhase = ''
-          install -Dt $out/libexec bin/harness bin/broker bin/hook bin/page bin/tiny bin/exam
+          install -Dt $out/libexec bin/harness bin/broker bin/tiny bin/exam
           install -Dt $out/lib bin/libharness.so
           install -Dm644 -t $out/include bin/harness.h
           makeWrapper $out/libexec/harness $out/bin/harness \
-            --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.bubblewrap ]} \
+            --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.bubblewrap pkgs.curl ]} \
             --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath [ pkgs.openssl ]}
-          makeWrapper $out/libexec/page $out/bin/page --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.curl ]}
-          ln -s $out/libexec/{hook,tiny,exam} $out/bin/
+          ln -s $out/libexec/{tiny,exam} $out/bin/
         '';
         meta.mainProgram = "harness";
       };

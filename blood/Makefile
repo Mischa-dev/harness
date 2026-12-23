@@ -1,11 +1,14 @@
 # Builds every program into bin/. `make small` builds them for size, which is how they are shipped.
 export PATH := $(HOME)/.blood/bin:$(PATH)
-PROGRAMS := tiny broker fake trial bench exam hook page harness
+PROGRAMS := tiny broker fake trial bench exam harness
 FLAGS ?= --release
 OUT ?= bin
+# What is built for size goes through a compiler that takes it further. docs/size.md says how.
+ifneq ($(findstring --opt z,$(FLAGS)),)
+export BLOOD_CC := $(CURDIR)/tools/small-clang
+endif
 
 all: $(PROGRAMS:%=$(OUT)/%) $(OUT)/shop $(OUT)/libharness.so
-small arm64: export BLOOD_CC := $(CURDIR)/tools/small-clang
 small:
 	$(MAKE) FLAGS="--release --opt z --lto full" -B all
 # For ARM64 machines. Linking needs an ARM64 C library, such as Debian's gcc-aarch64-linux-gnu.
@@ -25,6 +28,9 @@ $(OUT)/shop: FORCE
 
 $(OUT)/store-bench: FORCE
 	@mkdir -p $(OUT) && cd store/bench && blood build harness.store_bench.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+
+# `harness hook` and `harness page` are the same as these. `page` by itself is for other assistants.
+# make bin/hook bin/page
 
 # For programs in other languages, with its C header beside it.
 $(OUT)/libharness.so: FORCE

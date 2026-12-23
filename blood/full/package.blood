@@ -20,6 +20,8 @@ Package {
         Dep { name: "hands", caps: [.Clock, .Fs, .Process], allow_ffi: true },
         Dep { name: "host", caps: [.Clock, .Fs, .Net, .Scheduler] },
         Dep { name: "mcp", caps: [.Clock, .Env, .Fs, .Process] },
+        Dep { name: "hook", caps: [.Clock, .Env, .Fs, .Net, .Stdio] },
+        Dep { name: "page", caps: [.Clock, .Env, .Net, .Process, .Stdio] },
         Dep { name: "online", caps: [.Clock, .Env, .Fs, .Net, .Process] },
     ]
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
