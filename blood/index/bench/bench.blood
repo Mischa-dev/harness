@@ -1,0 +1,184 @@
+/// `index-bench MESSAGES` measures the index on a made-up past of that many messages, and prints one
+/// JSON line per measurement. `index-bench MESSAGES rivals` measures the designs that lost,
+/// `index-bench MESSAGES finds` how well messages are found again, and
+/// `index-bench MESSAGES KIND TIMES` only one kind of query, to look at with a profiler.
+namespace harness.index_bench
+
+fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out("$line\n")? }
+
+/// In microseconds with two decimals, from times that are sorted.
+fn percentile(took: Vec<u64>, p: u64) -> str {
+    let ns = took[std.num.min<u64>(took.len() * p / 100, took.len() - 1)]
+    let rest = ns % 1_000 / 10
+    "${ns / 1_000}.${if rest < 10 { "0" } else { "" }}$rest"
+}
+
+fn times(mut took: Vec<u64>) -> str {
+    took.sort()
+    "\"n\":${took.len()},\"p50_us\":${percentile(took, 50)},\"p95_us\":${percentile(took, 95)},\"p99_us\":${percentile(took, 99)},\"max_us\":${percentile(took, 100)}"
+}
+
+/// How much memory this process has in use (`VmRSS:`), or the most it ever had (`VmHWM:`), in KB.
+fn memory(what: str) -> u64 needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("/proc/self/status") ?? ""
+    for line in text.lines() {
+        if line.starts_with(what) {
+            let rest = line[what.len()..].clone()
+            for part in rest.split(" ") {
+                let n = std.num.parse_u64(part.trim()) ?? 0
+                if n > 0 { return n }
+            }
+        }
+    }
+    0
+}
+
+/// What people and agents ask for:
+/// - rare: three words that are each in a few messages
+/// - common: two to four words that are each in 10 to 50% of all messages
+/// - mixed: one of each, and one in between
+/// - sixteen: as many words as a query can have, of every kind
+/// - start: the first three letters of two words
+/// - absent: a word with a letter wrong, one that's in the past nowhere, and a common one
+/// - month: like mixed, in one month
+const KINDS: [str; 7] = ["rare", "common", "mixed", "sixteen", "start", "absent", "month"]
+
+fn query(kind: str, i: u64) -> str {
+    let r = std.rand.seeded(std.rand.splitmix_mix(i * 7 + kind.len()))
+    if kind == "rare" { return "${rare(mut r)} ${rare(mut r)} ${rare(mut r)}" }
+    if kind == "common" {
+        let out = common(mut r)
+        for _ in 0..1 + r.below(3) { out.push(" ${common(mut r)}") }
+        return out
+    }
+    if kind == "sixteen" {
+        let out = ""
+        for _ in 0..8u64 { out.push("${common(mut r)} ${middling(mut r)} ") }
+        return out
+    }
+    if kind == "start" { return "${start(middling(mut r))} ${start(rare(mut r))}" }
+    if kind == "absent" {
+        let w = rare(mut r)
+        while w.len() < 6 { w = rare(mut r) }
+        return "${w[..2]}y${w[3..]} yywyvkuxy ${common(mut r)}"
+    }
+    "${common(mut r)} ${middling(mut r)} ${rare(mut r)}"
+}
+
+fn common(mut r: std.rand.Rng) -> str { word(4 + r.below(24)) }
+fn middling(mut r: std.rand.Rng) -> str { word(100 + r.below(1_900)) }
+fn rare(mut r: std.rand.Rng) -> str { word(5_000 + r.below(25_000)) }
+fn start(w: str) -> str { w[..w.floor_char_boundary(3)].clone() }
+
+fn searches(docs: u64, shape: str, segments: Vec<harness.index.Segment>, tail: [harness.index.Doc], kinds: [str], times_each: u64)
+    needs { std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, harness.index.Problem } {
+    for kind in kinds {
+        let want = harness.index.Want {}
+        if kind == "month" {
+            let end = message(docs * 3 / 4).time
+            want = .{ until: end, from: end - 30 * 86_400_000 }
+        }
+        let took: Vec<u64> = []
+        let (hits, share, words): (u64, u64, u64) = (0, 0, 0)
+        let (allocations, bytes) = (std.perf.heap_allocs(), std.perf.heap_bytes())
+        for i in 0..times_each {
+            let q = query(kind, i)
+            let began = std.sys.Clock.now()
+            let a = harness.index.search(segments, tail, q, want)?
+            took.push(std.sys.Clock.now() - began)
+            hits += a.hits.len()
+            for w in a.words { share += w.docs; words += 1 }
+        }
+        // With those of making the query, which are a few small ones.
+        let own = "\"allocations\":${(std.perf.heap_allocs() - allocations) / times_each},\"kb\":${(std.perf.heap_bytes() - bytes) / times_each / 1_000}"
+        say("{\"docs\":$docs,\"what\":\"search\",\"shape\":\"$shape\",\"segments\":${segments.len()},\"tail\":${tail.len},\"kind\":\"$kind\",${times(mut took)},$own,\"hits\":${hits / times_each},\"messages_per_word\":${share / words}}")?
+    }
+}
+
+/// How many messages a segment gets before it is sealed.
+const SEAL: u64 = 1_000
+
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    let docs: u64 = if args.is_empty() { 0 } else { std.num.parse_u64(args[0]) ?? 0 }
+    if docs < SEAL { std.sys.Stdio.eprintln("usage: index-bench MESSAGES [rivals | finds | KIND TIMES]"); return 2 }
+    let what = if args.len() > 1 { args[1].clone() } else { "" }
+    try {
+        if what == "" { measure(docs)? }
+        else if what == "rivals" { rivals(docs)? }
+        else if what == "finds" { finds(docs)? }
+        else { only(docs, what, if args.len() > 2 { std.num.parse_u64(args[2]) ?? 1_000 } else { 1_000 })? }
+    } catch { _ => { std.sys.Stdio.eprintln("the bench failed"); return 1 } }
+    0
+}
+
+fn only(docs: u64, kind: str, count: u64) needs { std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, harness.index.Problem } {
+    let b = harness.index.Builder.new()
+    for n in 0..docs { let m = message(n); b.add(m.id, m.time, m.text)? }
+    let bytes = b.seal()?
+    searches(docs, "one", [harness.index.Segment.open(bytes)?], [], [kind.clone()], count)?
+}
+
+fn measure(docs: u64) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, harness.index.Problem } {
+    // All at once.
+    let text: u64 = 0
+    let took: u64 = 0
+    let b = harness.index.Builder.new()
+    for n in 0..docs {
+        let m = message(n)
+        text += m.text.len()
+        let began = std.sys.Clock.now()
+        b.add(m.id, m.time, m.text)?
+        took += std.sys.Clock.now() - began
+    }
+    let before = memory("VmRSS:")
+    let began = std.sys.Clock.now()
+    let whole = b.seal()?
+    let sealed = std.sys.Clock.now() - began
+    say("{\"docs\":$docs,\"what\":\"build\",\"shape\":\"one\",\"text_bytes\":$text,\"index_bytes\":${whole.len()},\"percent\":${whole.len() * 100 / text},\"add_ms\":${took / 1_000_000},\"seal_ms\":${sealed / 1_000_000},\"mb_per_s\":${text * 1_000 / (took + sealed)},\"builder_kb\":$before,\"peak_kb\":${memory("VmHWM:")}}")?
+    let segment = harness.index.Segment.open(whole)?
+    let shares = segment.shares()
+    say("{\"docs\":$docs,\"what\":\"size\",\"different_words\":${segment.words()},\"messages\":${shares[0]},\"words\":${shares[1]},\"table\":${shares[2]},\"places\":${shares[3]}}")?
+    began = std.sys.Clock.now()
+    let fine = segment.intact()
+    say("{\"docs\":$docs,\"what\":\"intact\",\"right\":$fine,\"ms\":${(std.sys.Clock.now() - began) / 1_000_000}}")?
+    searches(docs, "one", [segment], [], KINDS, 1_000)?
+
+    // A little at a time, as an agent would.
+    let parts: Vec<Vec<u8>> = []
+    let sizes: Vec<u64> = []
+    let (build, merging, merged): (u64, u64, u64) = (0, 0, 0)
+    let longest: u64 = 0
+    for n in 0..docs {
+        let m = message(n)
+        let began = std.sys.Clock.now()
+        b.add(m.id, m.time, m.text)?
+        if b.len() == SEAL { parts.push(b.seal()?); sizes.push(SEAL) }
+        build += std.sys.Clock.now() - began
+        if b.len() > 0 { continue }
+        let take = harness.index.due(sizes)
+        if take == 0 { continue }
+        began = std.sys.Clock.now()
+        let from = parts.len() - take
+        let segments: Vec<harness.index.Segment> = []
+        for p in parts.view_of()[from..] { segments.push(harness.index.Segment.open(p)?) }
+        let one = harness.index.merge(segments)?
+        let took = std.sys.Clock.now() - began
+        merging += took
+        merged += one.len()
+        longest = std.num.max<u64>(longest, took)
+        let count: u64 = 0
+        for s in sizes.view_of()[from..] { count += s }
+        parts.truncate(from)
+        sizes.truncate(from)
+        parts.push(move one)
+        sizes.push(count)
+    }
+    let size = parts.fold(0u64) { sum, p => sum + p.len() }
+    say("{\"docs\":$docs,\"what\":\"build\",\"shape\":\"grown\",\"segments\":${parts.len()},\"index_bytes\":$size,\"build_ms\":${build / 1_000_000},\"merge_ms\":${merging / 1_000_000},\"merged_bytes\":$merged,\"longest_merge_ms\":${longest / 1_000_000},\"mb_per_s\":${text * 1_000 / (build + merging)}}")?
+    let late = [message(docs + n) for n in 0..100u64]
+    let segments: Vec<harness.index.Segment> = []
+    for p in parts { segments.push(harness.index.Segment.open(p)?) }
+    searches(docs, "grown", segments, late, KINDS, 1_000)?
+    say("{\"docs\":$docs,\"what\":\"memory\",\"now_kb\":${memory("VmRSS:")},\"peak_kb\":${memory("VmHWM:")}}")?
+}
