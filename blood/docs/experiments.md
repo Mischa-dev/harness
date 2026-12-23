@@ -1,6 +1,6 @@
 # Experiments
 
-What was tried, what it gave, and what was kept. Times are from a virtual machine with 4 CPUs.
+What was tried, what it gave, and what was kept. Times are from a virtual machine with 4 CPUs. What was tried for the size of the programs and their start is in [size.md](size.md).
 
 ## Kept
 

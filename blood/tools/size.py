@@ -6,8 +6,9 @@ size.py OLD NEW [DEPTH]          the same for both, with what changed, largest c
 
 Sizes are what ends up in the file once it is stripped, so the symbols themselves and the line tables
 don't count. `--symbols` adds unwind tables that a shipped program doesn't have: they are left out too."""
-import collections, re, subprocess, sys
+import collections, re, signal, subprocess, sys
 
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # `| head` is fine
 UNSHIPPED = (".symtab", ".strtab", ".eh_frame", ".eh_frame_hdr", ".debug", ".comment", ".note.gnu.build-id")
 
 def run(*command): return subprocess.run(command, capture_output=True, text=True, check=True).stdout
