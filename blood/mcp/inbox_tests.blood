@@ -270,6 +270,8 @@ test "the agent can speak first" {
 // A whole agent, stopped at every point where it matters.
 
 layer harness.agent.Mind.Hi: harness.agent.Mind {
+    fn begin(_request: harness.core.Request) -> bool { false }
+    fn unreached() -> bool { false }
     fn ask(_r: harness.core.Request, _helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
         .{ reply: .{ parts: [.Text("hi")], usage: .{ input: 1, output: 1 }, stop: .Done }, cost: 1 }
     }

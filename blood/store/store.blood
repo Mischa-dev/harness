@@ -61,6 +61,8 @@ pub linear struct Store {
     /// How far [[Store.squeeze]] has come, and in which file.
     squeezed: (u32, u64)
     agenda: Agenda
+    /// How long a history file gets before the next one begins.
+    long: u64
     /// A write failed. What is on disk is good, but what is in memory may be ahead of it.
     pub broken: bool
 }
@@ -106,7 +108,7 @@ priv fn with_table(folder: str, move lock: std.os.Fd) -> Store needs { std.sys.F
     Store {
         folder: folder.clone(), lock, logs: Vec.new_linear<File>(), states: Vec.new_linear<File>(), pen: .None, table, shape, counted: shape.agents, live,
         fresh: Map.new<u64, Small>(), older: Shared.new<Map<u64, Small>>(Map.new<u64, Small>()), frame: std.bytes.Bytes.new(),
-        end: 0, room: 0, number: shape.number, aloft: Shared.new<std.bytes.Bytes>(std.bytes.Bytes.new()), aloft_at: 0, safe: Shared.new_atomic<u64>(0), round: Shared.new<std.sync.WaitFlag>(std.sync.WaitFlag.new()), state_end: 0, squeezed: (0, 0), agenda: Agenda.new(8_192), broken: false,
+        end: 0, room: 0, number: shape.number, aloft: Shared.new<std.bytes.Bytes>(std.bytes.Bytes.new()), aloft_at: 0, safe: Shared.new_atomic<u64>(0), round: Shared.new<std.sync.WaitFlag>(std.sync.WaitFlag.new()), state_end: 0, squeezed: (0, 0), agenda: Agenda.new(8_192), long: LONG_FILE, broken: false,
     }
 }
 
@@ -218,7 +220,12 @@ priv fn Store.catch_up(mut s: Store) needs { std.sys.Fs } fails { std.sys.IoErro
             s.end = end
             s.room = end
             s.mark_safe(place_in(n, end))
-        } else if end < size { fail Corrupt { at: place_in(n, end) } }
+        } else if end < size {
+            // Room that a crash kept from being given back is all right. Anything else is damage.
+            let b = std.bytes.Bytes.new()
+            let _ = std.sys.Fs.read_at(fd, end, size - end, mut b)?
+            if !all_zero(b) { fail Corrupt { at: place_in(n, end) } }
+        }
     }
     // A crash may have come between saying that someone is gone and erasing them.
     if !s.broken { for g in gone { s.erase(g)? } }
@@ -322,8 +329,12 @@ pub struct Last { pub at: u64, pub head: Head }
 
 /// Adds a record to the next frame. It counts at once, and is on disk after [[Store.save]].
 fn Store.add(mut s: Store, h: Head, body: [u8]) -> Last needs { std.sys.Fs } fails { std.sys.IoError } {
-    // A place is given out with every record, so a new file can only begin with a new frame.
-    if s.frame.len() == FRAME && s.end >= LONG_FILE { s.add_log(s.logs[s.logs.len() - 1].number + 1)? }
+    // A place is given out with every record, so a new file can only begin with a new frame. While the
+    // last frame of the old file is on its way, whoever writes it has the pen.
+    if s.frame.len() == FRAME && s.end >= s.long && s.pen is .Some(_) {
+        s.give_back_room()
+        s.add_log(s.logs[s.logs.len() - 1].number + 1)?
+    }
     let at = place_in(s.logs[s.logs.len() - 1].number, s.end + put_record(mut s.frame, h, body))
     s.happened(at, h)?
     Last { at, head: Head { len: body.len().to_u32(), ..h } }

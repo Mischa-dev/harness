@@ -83,6 +83,8 @@ layer harness.mind.Interrupt.Exam: harness.mind.Interrupt {
 
 /// Any model, in the scenario's time and with the scenario's outages.
 layer harness.agent.Mind.Exam(world: Shared<Mutex<World>>): harness.agent.Mind needs { harness.agent.Mind } {
+    fn begin(_request: harness.core.Request) -> bool { false }
+    fn unreached() -> bool { false }
     fn ask(request: harness.core.Request, helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
         let down = world.with_mutex { mut w =>
             w.now += THINKING

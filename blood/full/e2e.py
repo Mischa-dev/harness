@@ -219,6 +219,38 @@ def test_stop_ends_it_in_the_middle():
         c.send(to="ada", stop=True); assert c.ask("short") == "ok" and time.time() - t < 1
     finally: h.close()
 
+def test_an_urgent_message_ends_the_wait_for_the_model():
+    h = Home(lambda a: (time.sleep(3), say("too late"))[1] if "urgent" not in newest(a) else say("on it"))
+    try:
+        c = h.start(); c.send(to="ada", say="take your time"); time.sleep(0.2); t = time.time()
+        c.send(to="ada", say="this is urgent", urgent=True); assert "on it" in c.until("said")["said"] and time.time() - t < 1.5
+        # The old answer still comes to nothing, however late it is.
+        c.s.settimeout(3.5)
+        try: assert "too late" not in c.until("said", "too late")["said"]
+        except TimeoutError: pass
+    finally: h.close()
+
+def test_many_can_wait_for_the_model_while_few_may_work():
+    h = Home(lambda a: (time.sleep(0.6), say("done"))[1])
+    try:
+        h.edit("settings", lambda t: "at_once 2\n" + t)
+        for i in range(12): shutil.copytree(h.agent, f"{h.path}/agents/a{i}")
+        h.start(); all = [Client(h.path + "/harness.sock") for _ in range(12)]; t = time.time()
+        for i, c in enumerate(all): c.send(to=f"a{i}", say="hi")
+        for c in all: c.until("said", "done")
+        assert time.time() - t < 2.5, time.time() - t; assert len(h.provider.asked) == 12
+    finally: h.close()
+
+def test_the_second_model_answers_when_the_first_is_down():
+    h = Home(lambda a: 503 if a.body["model"] == "pretend" else say("the spare one here"))
+    try:
+        main = open(h.path + "/settings").read(); block = main[main.index("model "):]; name = block.split()[1]
+        h.edit("settings", lambda t: t.rstrip("\n") + "\n" + block.replace("model " + name, "model spare", 1).replace("id pretend", "id spare", 1))
+        h.edit("agents/ada/settings", lambda t: re.sub("(?m)^model .*\n", "", t) + f"model {name} spare\n")
+        c = h.start(); t = time.time(); assert c.ask("hello") == "the spare one here" and time.time() - t < 1
+        assert [a.body["model"] for a in h.provider.asked] == ["pretend", "spare"], [a.body["model"] for a in h.provider.asked]
+    finally: h.close()
+
 def test_the_daily_limit_holds():
     h = Home(lambda a: call("look", path=".") , "daily_limit 0.05\n")
     try:
@@ -415,7 +447,9 @@ def test_files_left_open_by_whoever_starts_it_go_no_further():
         h.host = subprocess.Popen([BIN + "/harness", "start"], env=h.env, stderr=open(h.path + "/harness.log", "a"), close_fds=False)
         while not os.path.exists(h.path + "/harness.sock"): time.sleep(0.002)
         assert os.path.exists(f"/proc/{h.host.pid}/fd/77")
-        broker = int(subprocess.run(["pgrep", "-f", "broker child " + h.path], capture_output=True, text=True).stdout)
+        # The broker is another program, and it takes a moment to become it.
+        while not (found := subprocess.run(["pgrep", "-f", "broker child " + h.path], capture_output=True, text=True).stdout): time.sleep(0.005)
+        broker = int(found)
         assert not os.path.exists(f"/proc/{broker}/fd/77"), "the broker has it"
         said = h.run("talk", stdin="what is open?\n").stdout; assert "files [exit 0] 0 1 2" in said and "77" not in said, said
     finally: os.close(77); os.close(ends[0]); os.close(ends[1]); h.close()

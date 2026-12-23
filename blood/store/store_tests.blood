@@ -321,3 +321,33 @@ test "what is on its way to the disk can be read like everything else" {
         assert s.letters(key, 0)?.len() == 2
     }
 }
+
+test "a new history file doesn't begin while the last frame of the old one is on its way" {
+    provide { std.sys.MemFs } {
+        let key = key_of("a")
+        let wanted = ["letter $i" for i in 0..12u64]
+        {
+            let s = Store.open(F)?
+            defer s.close()
+            s.long = 150
+            let _ = s.born("a", 0)?
+            for i in 0..12u64 {
+                // Every second frame is still in the air when the next letter comes.
+                let f = s.depart()
+                let left: Option<bool> = try s.leave(key, i + 1, std.bytes.of_str(wanted[i]))
+                match move f {
+                    .Some(f) => { let done: Result<(), std.sys.IoError> = try f.land(); s.landed(move f, done is .Ok(_)) }
+                    .None => {}
+                }
+                assert left == .Some(true)
+                if i % 3 == 2 { s.save()? }
+            }
+            s.save()?
+            assert s.logs.len() > 2
+            assert [std.text.from_utf8_lossy(l.1.view_of()) for l in s.letters(key, 0)?] == wanted
+        }
+        let s = Store.open(F)?
+        defer s.close()
+        assert [std.text.from_utf8_lossy(l.1.view_of()) for l in s.letters(key, 0)?] == wanted
+    }
+}

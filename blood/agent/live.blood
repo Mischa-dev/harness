@@ -6,6 +6,11 @@ pub service Mind {
     /// Asks and waits for the whole reply. `helper` is a cheaper model for reading and sorting.
     /// It gives up with `.Interrupted` once [[Door.urgent]] is true.
     fn ask(request: harness.core.Request, helper: bool) -> Thought fails { NoAnswer }
+    /// Sends it off and doesn't wait. The answer comes with the mail, as `.Replied` or `.Failed`, and the
+    /// agent rests until then. False where nobody could bring it, and then it is asked with `ask`.
+    fn begin(request: harness.core.Request) -> bool fails { NoAnswer }
+    /// The model that was asked can't be had and there is another, so the same has to be sent again.
+    fn unreached() -> bool
 }
 
 pub struct Thought {
@@ -83,6 +88,14 @@ pub fn Agent.live(mut a: Agent, setup: Setup) -> Option<i64>
         // What the agent does with them mostly has to be saved too, and then one flush does for both.
         if !heard.is_empty() && !(harness.core.next(a.state, setup.rules, now()) is .Ask) { a.confirm(mut heard)? }
         match harness.core.next(a.state, setup.rules, now()) {
+            .Rest { .. } if a.state.asking => {
+                a.save()?
+                if Mind.unreached() { a.send(setup)?; continue }
+                // The answer comes with the mail. Should this program die before, what is on disk still
+                // says that there is something to do.
+                harness.store.Shelf.expect(a.name, a.took, 0)?
+                return .None
+            }
             .Rest { until } => {
                 let due = if until is .Some(at) { std.num.max<i64>(at, 1).to_u64() } else { 0 }
                 a.rest(if setup.stays_due { std.num.max<i64>(now(), 1).to_u64() } else { due })?
@@ -125,6 +138,11 @@ priv fn Agent.ask(mut a: Agent, setup: Setup, mut heard: Vec<str>)
     needs { Mind, Door, harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
     a.note(.Asked { reserve: setup.rules.reserve, offset: setup.rules.offset })
     a.confirm(mut heard)?
+    a.send(setup)?
+}
+
+/// Has the model asked what is in its conversation now.
+priv fn Agent.send(mut a: Agent, setup: Setup) needs { Mind, Door, harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
     // Lent to the request and taken back after, since a long conversation is slow to copy.
     let messages = std.mem.take(mut a.state.messages)
     let request = harness.core.Request {
@@ -135,14 +153,16 @@ priv fn Agent.ask(mut a: Agent, setup: Setup, mut heard: Vec<str>)
         messages,
         max_output: setup.max_output,
     }
-    let event: harness.core.Event = try {
-        let t = Mind.ask(request, false)?
-        .Replied { reply: t.reply.clone(), cost: t.cost }
+    let event: Option<harness.core.Event> = try {
+        if Mind.begin(request)? { .None } else {
+            let t = Mind.ask(request, false)?
+            .Some(.Replied { reply: t.reply.clone(), cost: t.cost })
+        }
     } catch {
-        NoAnswer { why, retry_after_ms } => .Failed { why, retry_after_ms }
+        NoAnswer { why, retry_after_ms } => .Some(.Failed { why, retry_after_ms })
     }
     a.state.messages = std.mem.take(mut request.messages)
-    a.note(event)
+    if event is .Some(e) { a.note(e.clone()) }
 }
 
 const UNREAD: str = "The reader couldn't read this, so nobody has seen it yet."

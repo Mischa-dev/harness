@@ -173,9 +173,16 @@ fn Store.read(s: Store, places: [u64]) -> Vec<Past> needs { std.sys.Fs } fails {
     out
 }
 
+/// How long until someone who couldn't be read is tried again, in milliseconds.
+const UNREADABLE: u64 = 3_600_000
+
 fn Store.due_names(mut s: Store, now: u64, room: u64) -> (Vec<str>, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
     let names: Vec<str> = []
-    for key in s.due(now, room)? { let name = s.name_of(key)?; if name != "" { names.push(name) } }
+    for key in s.due(now, room)? {
+        let name = s.name_of(key)?
+        // Nobody can wake someone whose beginning can't be read, and those after it mustn't wait for that.
+        if name != "" { names.push(name) } else { s.expect(key, std.u64.MAX, now + UNREADABLE)? }
+    }
     (names, s.next_due()?)
 }
 

@@ -56,6 +56,12 @@ pub fn Agent.open(name: str) -> Agent needs { harness.store.Shelf, std.sys.Clock
     a
 }
 
+/// The same for one that rests while its model thinks. The answer is on its way or in the mail.
+pub fn Agent.open_waiting(name: str) -> Agent needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, Unreadable } {
+    if read(name, false)? is .Some(a) { if a.state.asking { return a } }
+    Agent.open(name)?
+}
+
 /// An agent's state, for someone who only wants to look. It may be running.
 pub fn peek(name: str) -> Option<harness.core.State> needs { harness.store.Shelf } fails { std.sys.IoError, Unreadable } {
     if read(name, false)? is .Some(a) { .Some(a.state) } else { .None }
