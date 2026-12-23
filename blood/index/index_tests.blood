@@ -166,6 +166,40 @@ test "a search finds what a plain one finds, in the same order, however the past
     }
 }
 
+/// A long past, where words come and go, so that better messages than the newest are far back. What a
+/// search passes over must not have been among the best.
+test "skipping what can't be among the best changes nothing" (seed: u64) {
+    let r = std.rand.seeded(seed + 50)
+    for _ in 0..2u64 {
+        let docs: Vec<Doc> = []
+        for n in 0..5_000u64 {
+            let text = ""
+            for w in 0..12u64 {
+                // Each word has times when it's in most messages and times when it's in hardly any.
+                let often = std.rand.splitmix_mix(seed * 1_000 + n / 400 * 12 + w) % 100
+                if r.below(100) < often * often / 100 { text.push("word$w ") }
+            }
+            docs.push(.{ id: n, time: n.to_i64(), text })
+        }
+        let bytes = build(docs)?
+        let s = Segment.open(bytes)?
+        for _ in 0..25u64 {
+            let query = ""
+            for _ in 0..2 + r.below(8) { query.push("word${r.below(12)} ") }
+            let want = Want { limit: 1 + r.below(20), rank: if r.below(2) == 0 { .Most } else { .Rare } }
+            assert same(search([s], [], query, want)?, plain_search(docs, query, want))
+        }
+    }
+}
+
+test "two common words together can still beat a rarer one that's in all newer messages" {
+    let docs: Vec<Doc> = []
+    for n in 0..5_000u64 { docs.push(.{ id: n, time: 0, text: if n < 3_500 { "one two" } else { "three" } }) }
+    let bytes = build(docs)?
+    let s = Segment.open(bytes)?
+    assert [h.id for h in search([s], [], "one two three", .{ limit: 2 })?.hits] == [3_499, 3_498]
+}
+
 test "merging gives the same bytes as building at once" (seed: u64) {
     let r = std.rand.seeded(seed + 100)
     for round in 0..25u64 {
@@ -271,16 +305,14 @@ test "nothing in, nothing out" {
     assert (try Segment.open([])) is .Err(_)
 }
 
-test "the most words come first, then the rarest, then the newest" {
+test "the rarest words come first, or the most words when asked, and then the newest" {
     let texts = ["boiler code", "the code", "the boiler", "the code", "the shed"]
     assert ids(texts, "boiler code")? == [1, 3, 4, 2]
     assert ids(texts, "the")? == [5, 4, 3, 2]
-    // One rare word is worth less than two common ones, unless that is asked for.
-    let more = ["the of", "the of", "the of", "the of", "zebra"]
-    let bytes = build(docs_of(more))?
+    let bytes = build(docs_of(["the of", "the of", "the of", "the of", "zebra"]))?
     let s = Segment.open(bytes)?
-    assert [h.id for h in search([s], [], "the of zebra", .{ limit: 2 })?.hits] == [4, 3]
-    assert [h.id for h in search([s], [], "the of zebra", .{ limit: 2, rank: .Rare })?.hits] == [5, 4]
+    assert [h.id for h in search([s], [], "the of zebra", .{ limit: 2 })?.hits] == [5, 4]
+    assert [h.id for h in search([s], [], "the of zebra", .{ limit: 2, rank: .Most })?.hits] == [4, 3]
     assert search([s], [], "the of zebra", .{ limit: 0 })?.hits.is_empty()
 }
 
@@ -330,6 +362,10 @@ test "a word that isn't there is looked for in other ways, and the answer says h
     assert [w.how for w in a.words] == [.Inside, .Part, .Near, .Near, .Nowhere, .Nowhere]
     assert [h.id for h in a.hits] == [4, 3, 2, 1]
     assert a.words[2].taken == ["boiler"] && a.words[3].taken == ["receive"] && a.words[1].taken == ["reimburse"]
+    // Every place in the word can be the wrong one, also the middle, where two are swapped.
+    for wrong in ["oiler", "voiler", "obiler", "bolier", "boilre", "boilers", "boile", "boiller", "bo1ler".replace("1", "y")] {
+        assert ids(["the boiler", "nothing"], wrong)? == [1]
+    }
     // One changed letter counts as one, however many bytes it has.
     assert ids(["het café is dicht", "nothing"], "cafe")? == [1]
     assert ids(["москва", "nothing"], "масква")? == [1]
@@ -340,6 +376,23 @@ test "shorter forms of a word are found with it" {
     assert ids(["we run", "we stop", "one city", "one box", "to use"], "running stopped cities boxes using")? == [5, 4, 3, 2, 1]
     assert ids(["something new", "the news"], "news")? == [2]
     assert shorter_forms("string").is_empty() && shorter_forms("this").is_empty() && shorter_forms("bus").is_empty()
+}
+
+test "looking at 64 bytes at once cuts the same words as looking at one" (seed: u64) {
+    let r = std.rand.seeded(seed + 400)
+    for _ in 0..500u64 {
+        let text = ""
+        for _ in 0..r.below(40) {
+            for _ in 0..r.below(if r.below(10) == 0 { 90 } else { 9 }) { text.push(["a", "z", "0", "9", "é", "本", "ж"][if r.below(4) == 0 { r.below(7) } else { r.below(4) }]) }
+            text.push([" ", "@", "[", "`", "{", "/", ":", "。", "🎉", "\u{301}", "\n"][r.below(11)])
+        }
+        let (fast, slow) = (Words {}, Words {})
+        for _ in 0..=text.len() {
+            let word = fast.step(text)
+            assert word == slow.step_slowly(text, slow.at)
+            if word is .None { break }
+        }
+    }
 }
 
 test "long words are kept by their start" {

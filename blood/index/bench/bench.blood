@@ -1,6 +1,7 @@
 /// `index-bench MESSAGES` measures the index on a made-up past of that many messages, and prints one
-/// JSON line per measurement. `index-bench MESSAGES rivals` measures the designs that lost, and
-/// `index-bench MESSAGES KIND` only one kind of query, many times, to look at with a profiler.
+/// JSON line per measurement. `index-bench MESSAGES rivals` measures the designs that lost,
+/// `index-bench MESSAGES finds` how well messages are found again, and
+/// `index-bench MESSAGES KIND TIMES` only one kind of query, to look at with a profiler.
 namespace harness.index_bench
 
 fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out("$line\n")? }
@@ -79,6 +80,7 @@ fn searches(docs: u64, shape: str, segments: Vec<harness.index.Segment>, tail: [
         }
         let took: Vec<u64> = []
         let (hits, share, words): (u64, u64, u64) = (0, 0, 0)
+        let (allocations, bytes) = (std.perf.heap_allocs(), std.perf.heap_bytes())
         for i in 0..times_each {
             let q = query(kind, i)
             let began = std.sys.Clock.now()
@@ -87,7 +89,9 @@ fn searches(docs: u64, shape: str, segments: Vec<harness.index.Segment>, tail: [
             hits += a.hits.len()
             for w in a.words { share += w.docs; words += 1 }
         }
-        say("{\"docs\":$docs,\"what\":\"search\",\"shape\":\"$shape\",\"segments\":${segments.len()},\"tail\":${tail.len},\"kind\":\"$kind\",${times(mut took)},\"hits\":${hits / times_each},\"messages_per_word\":${share / words}}")?
+        // With those of making the query, which are a few small ones.
+        let own = "\"allocations\":${(std.perf.heap_allocs() - allocations) / times_each},\"kb\":${(std.perf.heap_bytes() - bytes) / times_each / 1_000}"
+        say("{\"docs\":$docs,\"what\":\"search\",\"shape\":\"$shape\",\"segments\":${segments.len()},\"tail\":${tail.len},\"kind\":\"$kind\",${times(mut took)},$own,\"hits\":${hits / times_each},\"messages_per_word\":${share / words}}")?
     }
 }
 
@@ -97,16 +101,22 @@ const SEAL: u64 = 1_000
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let args = std.os.args()
     let docs: u64 = if args.is_empty() { 0 } else { std.num.parse_u64(args[0]) ?? 0 }
-    if docs < SEAL { std.sys.Stdio.eprintln("usage: index-bench MESSAGES [rivals]"); return 2 }
-    try { if args.len() > 1 { only(docs, args[1])? } else { measure(docs)? } } catch { _ => { std.sys.Stdio.eprintln("the bench failed"); return 1 } }
+    if docs < SEAL { std.sys.Stdio.eprintln("usage: index-bench MESSAGES [rivals | finds | KIND TIMES]"); return 2 }
+    let what = if args.len() > 1 { args[1].clone() } else { "" }
+    try {
+        if what == "" { measure(docs)? }
+        else if what == "rivals" { rivals(docs)? }
+        else if what == "finds" { finds(docs)? }
+        else { only(docs, what, if args.len() > 2 { std.num.parse_u64(args[2]) ?? 1_000 } else { 1_000 })? }
+    } catch { _ => { std.sys.Stdio.eprintln("the bench failed"); return 1 } }
     0
 }
 
-fn only(docs: u64, kind: str) needs { std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, harness.index.Problem } {
+fn only(docs: u64, kind: str, count: u64) needs { std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, harness.index.Problem } {
     let b = harness.index.Builder.new()
     for n in 0..docs { let m = message(n); b.add(m.id, m.time, m.text)? }
     let bytes = b.seal()?
-    searches(docs, "one", [harness.index.Segment.open(bytes)?], [], [kind.clone()], 20_000)?
+    searches(docs, "one", [harness.index.Segment.open(bytes)?], [], [kind.clone()], count)?
 }
 
 fn measure(docs: u64) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, harness.index.Problem } {

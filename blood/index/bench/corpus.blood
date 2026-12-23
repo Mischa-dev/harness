@@ -58,6 +58,8 @@ fn push_word(mut out: std.bytes.Bytes, rank: u64, capital: bool) {
         if left == 0 { break }
         left -= 1
     }
+    // Half of the most common words have three letters, as in English.
+    if stem < 100 && stem % 2 == 1 { out.push_byte('n') }
     if stem % 60 == 59 { out.push_str(ACCENTED[stem / 60 % 4]) }
     if rank >= 400 { out.push_str(ENDINGS[rank % 4]) }
     if capital { let first = out.slice_mut(start, start + 1); first[0] = first[0] - 32 }

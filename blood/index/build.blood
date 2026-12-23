@@ -8,12 +8,9 @@ priv const MOST_BYTES: u64 = 0xffff_ffff
 pub struct Builder {
     priv ids: Vec<u64>,
     priv times: Vec<i64>,
-    /// Every different word once, one after the other, and where each starts.
+    /// Every different word, and their letters one after the other.
+    priv terms: Vec<Term>,
     priv letters: Vec<u8>,
-    priv starts: Vec<u32>,
-    /// In how many messages each word is, and the last of them plus one.
-    priv counts: Vec<u32>,
-    priv last: Vec<u32>,
     /// A hash table of words: the high half of the hash and the number of the word plus one.
     priv slots: Vec<u64>,
     /// The words of all messages in the order they came, once per message, and where each message ends.
@@ -21,8 +18,23 @@ pub struct Builder {
     priv ends: Vec<u64>,
 }
 
+/// A word. What is needed for each word of a text is kept together.
+@derive(Copy)
+priv struct Term {
+    /// Its first eight letters as a number, so that most words can be told apart and put in order
+    /// without looking at their letters.
+    first: u64,
+    start: u32,
+    len: u32,
+    /// In how many messages it is, and the last of them plus one.
+    count: u32,
+    last: u32,
+}
+
+priv fn Builder.word(b: Builder, t: Term) -> [u8] { b.letters[t.start.to_u64()..(t.start + t.len).to_u64()] }
+
 pub fn Builder.new() -> Builder {
-    .{ ids: [], times: [], letters: [], starts: [0], counts: [], last: [], slots: Vec.filled(1_024, 0), said: [], ends: [] }
+    .{ ids: [], times: [], terms: [], letters: [], slots: Vec.filled(1_024, 0), said: [], ends: [] }
 }
 
 /// How many messages it holds.
@@ -41,20 +53,23 @@ pub fn Builder.add(mut b: Builder, id: u64, time: i64, text: str) fails { Proble
     let words = Words {}
     let mark = (n + 1).to_u32()
     while words.step(bytes) is .Some((from, to)) {
-        let t = b.number(bytes[from..to])
-        if b.last[t] != mark {
-            b.last[t] = mark
-            b.counts[t] += 1
-            b.said.push(t.to_u32())
+        let i = b.number(bytes, from, to)
+        if b.terms[i].last != mark {
+            b.terms[i].last = mark
+            b.terms[i].count += 1
+            b.said.push(i.to_u32())
         }
     }
     b.ends.push(b.said.len())
 }
 
-/// The number of a word, which is new when it wasn't there yet.
-@inline
-priv fn Builder.number(mut b: Builder, word: [u8]) -> u64 {
-    let hash = std.hash.wyhash(word, 0)
+/// The number of the word at `text[from..to]`, which is new when it wasn't there yet.
+@inline(always)
+@overflow(wrap)
+priv fn Builder.number(mut b: Builder, text: [u8], from: u64, to: u64) -> u64 {
+    let len = to - from
+    let first = first_eight(text, from, to)
+    let hash = hash_of(first, text[from..to])
     let tag = hash >> 32
     let mask = b.slots.len() - 1
     let at = hash & mask
@@ -62,41 +77,61 @@ priv fn Builder.number(mut b: Builder, word: [u8]) -> u64 {
         let slot = b.slots[at]
         if slot == 0 { break }
         if slot >> 32 == tag {
-            let t = (slot & 0xffff_ffff) - 1
-            if b.letters[b.starts[t].to_u64()..b.starts[t + 1].to_u64()] == word { return t }
+            let i = (slot & 0xffff_ffff) - 1
+            let t = b.terms[i]
+            if t.first == first && t.len.to_u64() == len && (len <= 8 || b.word(t) == text[from..to]) { return i }
         }
         at = (at + 1) & mask
     }
-    let t = b.counts.len()
-    b.slots[at] = (tag << 32) | (t + 1)
-    b.letters.push_bytes(word)
-    b.starts.push(b.letters.len().to_u32())
-    b.counts.push(0)
-    b.last.push(0)
-    if (t + 1) * 2 > b.slots.len() { b.grow() }
-    t
+    let i = b.terms.len()
+    b.slots[at] = (tag << 32) | (i + 1)
+    b.terms.push(.{ first, start: b.letters.len().to_u32(), len: len.to_u32(), count: 0, last: 0 })
+    b.letters.push_bytes(text[from..to])
+    if (i + 1) * 2 > b.slots.len() { b.grow() }
+    i
+}
+
+/// The first eight bytes as a number, with zeros after a shorter word. Words are in the order of
+/// these numbers, unless they're the same.
+@inline
+@overflow(wrap)
+priv fn first_eight(text: [u8], from: u64, to: u64) -> u64 {
+    if from + 8 <= text.len {
+        let x = std.bytes.load_u64_be(text, from)
+        let more = 8 - std.num.min<u64>(to - from, 8)
+        return x >> (more * 8) << (more * 8)
+    }
+    let x: u64 = 0
+    for i in 0..8u64 { x = (x << 8) | (if from + i < to { text[from + i].to_u64() } else { 0 }) }
+    x
+}
+
+@inline
+@overflow(wrap)
+priv fn hash_of(first: u64, word: [u8]) -> u64 {
+    if word.len > 8 { return std.hash.wyhash(word, 0) }
+    std.hash.wymix(first ^ 0xa076_1d64_78bd_642f, word.len ^ 0xe703_7ed1_a0b4_28db)
 }
 
 @inline(never)
 priv fn Builder.grow(mut b: Builder) {
     let mask = b.slots.len() * 4 - 1
     b.slots = Vec.filled(mask + 1, 0)
-    for t in 0..b.counts.len() {
-        let hash = std.hash.wyhash(b.letters[b.starts[t].to_u64()..b.starts[t + 1].to_u64()], 0)
+    for i in 0..b.terms.len() {
+        let hash = hash_of(b.terms[i].first, b.word(b.terms[i]))
         let at = hash & mask
         while b.slots[at] != 0 { at = (at + 1) & mask }
-        b.slots[at] = (hash >> 32 << 32) | (t + 1)
+        b.slots[at] = (hash >> 32 << 32) | (i + 1)
     }
 }
 
 /// The segment. The builder is empty afterwards and can be used again.
 pub fn Builder.seal(mut b: Builder) -> Vec<u8> fails { Problem } {
     let done = std.mem.replace(mut b, Builder.new())
-    let terms = done.counts.len()
     // Where the messages of each word start, once they're put together by word.
-    let at: Vec<u32> = Vec.with_capacity(terms + 1)
+    let at: Vec<u32> = Vec.with_capacity(done.terms.len())
     let sum: u32 = 0
-    for c in done.counts { at.push(sum); sum += c }
+    for t in done.terms { at.push(sum); sum += t.count }
     let places: Vec<u32> = Vec.filled(done.said.len(), 0)
     let i: u64 = 0
     for n in 0..done.ends.len() {
@@ -107,36 +142,23 @@ pub fn Builder.seal(mut b: Builder) -> Vec<u8> fails { Problem } {
             i += 1
         }
     }
-    let out = Writer.new(done.ids, done.times, done.letters.len(), terms)
-    for t in in_order(done) {
-        let end = at[t].to_u64()
-        let word = done.letters[done.starts[t].to_u64()..done.starts[t + 1].to_u64()]
-        out.add(word, places[end - done.counts[t].to_u64()..end])
+    let out = Writer.new(done.ids, done.times, done.letters.len(), done.terms.len())
+    for i in in_order(done) {
+        let t = done.terms[i]
+        let end = at[i].to_u64()
+        out.add(done.word(t), places[end - t.count.to_u64()..end])
     }
     out.finish()?
 }
 
 /// The numbers of the words in the order of their bytes.
 priv fn in_order(b: Builder) -> Vec<u64> {
-    let keyed: Vec<(u64, u32)> = Vec.with_capacity(b.counts.len())
-    for t in 0..b.counts.len() {
-        keyed.push((first_eight(b.letters[b.starts[t].to_u64()..b.starts[t + 1].to_u64()]), t.to_u32()))
-    }
+    let keyed: Vec<(u64, u64)> = Vec.with_capacity(b.terms.len())
+    for i in 0..b.terms.len() { keyed.push((b.terms[i].first, i)) }
     keyed.sort_unstable_by { x, y =>
-        if x.0 != y.0 { x.0.cmp(y.0) } else {
-            let (i, j) = (x.1.to_u64(), y.1.to_u64())
-            std.bytes.cmp(b.letters[b.starts[i].to_u64()..b.starts[i + 1].to_u64()], b.letters[b.starts[j].to_u64()..b.starts[j + 1].to_u64()])
-        }
+        if x.0 != y.0 { x.0.cmp(y.0) } else { std.bytes.cmp(b.word(b.terms[x.1]), b.word(b.terms[y.1])) }
     }
-    [k.1.to_u64() for k in keyed]
-}
-
-/// Two words are in the order of these numbers, unless they're the same.
-priv fn first_eight(word: [u8]) -> u64 {
-    if word.len() >= 8 { return std.bytes.load_u64_be(word, 0) }
-    let x: u64 = 0
-    for i in 0..8u64 { x = (x << 8) | (if i < word.len() { word[i].to_u64() } else { 0 }) }
-    x
+    [k.1 for k in keyed]
 }
 
 /// Writes a segment, word by word in order.
@@ -210,21 +232,18 @@ fn Writer.add(mut w: Writer, word: [u8], docs: [u32]) {
         }
         return
     }
-    // The size comes first. It's known without writing: the high parts, and the rest of each gap.
-    let k = low_bits(n, w.docs)
-    let size: u64 = n * (k + 1)
-    let next: u64 = 0
-    for d in docs { size += (d.to_u64() - next) >> k; next = d.to_u64() + 1 }
-    push_varint(mut w.places, groups_of(size, 8))
+    let low = low_bits(n, w.docs)
+    let last = docs[n - 1].to_u64()
+    push_varint(mut w.places, groups_of(n * low, 8) + groups_of((last >> low) + n, 8))
     let bits = Bits {}
-    next = 0
+    for d in docs { bits.put(mut w.places, d.to_u64() & ((1u64 << low) - 1), low) }
+    bits.flush(mut w.places)
+    let high: u64 = 0
     for d in docs {
-        let gap = d.to_u64() - next
-        let high = gap >> k
-        while high >= 32 { bits.put(mut w.places, 0xffff_ffff, 32); high -= 32 }
-        bits.put(mut w.places, (1u64 << high) - 1, high + 1)
-        bits.put(mut w.places, gap & ((1u64 << k) - 1), k)
-        next = d.to_u64() + 1
+        let zeros = (d.to_u64() >> low) - high
+        high += zeros
+        while zeros >= 32 { bits.put(mut w.places, 0, 32); zeros -= 32 }
+        bits.put(mut w.places, 1u64 << zeros, zeros + 1)
     }
     bits.flush(mut w.places)
 }

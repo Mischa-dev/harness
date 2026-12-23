@@ -9,9 +9,11 @@
 /// places    for each word, the messages that have it
 /// ```
 ///
-/// Places are numbers from 0, by age. A word in one message has that number. A word in an eighth of
-/// all messages or more has a bit for each message. Any other has the gaps between its messages in a
-/// Rice code: the high part as that many ones, a zero, and `k` low bits.
+/// Places are numbers from 0, by age. A word in one message has that number. A word in a sixteenth of
+/// all messages or more has a bit for each message. Any other has its numbers in two parts (this is
+/// the Elias-Fano code): first the low bits of each, and then the high bits as a row of zeros and
+/// ones, where message `i` with high part `h` is the one at `h + i`. That takes about two bits more
+/// per message than the logarithm of the average gap.
 ///
 /// Nothing in here trusts the bytes. Every offset is checked before it's used, and every loop is
 /// bounded by the number of bytes.
@@ -206,84 +208,91 @@ priv fn dense(count: u64, docs: u64) -> bool { docs >= 1_024 && count >= docs / 
 @inline
 priv fn groups_of(n: u64, size: u64) -> u64 { (n + size - 1) / size }
 
-/// How many low bits a gap has, when `count` of `docs` messages have the word.
+/// How many low bits a place has on its own, when `count` of `docs` messages have the word.
 @inline
-priv fn low_bits(count: u64, docs: u64) -> u64 {
-    let gap = docs * 11 / (count * 16)
-    if gap == 0 { 0 } else { 63 - gap.leading_zeros() }
-}
+priv fn low_bits(count: u64, docs: u64) -> u64 { 63 - (docs / count).leading_zeros() }
 
 /// The messages of a word, oldest first. It gives bits for 64 messages at a time: which 64 these
 /// are, and the bits to set. The same 64 may come more than once.
 @derive(Copy)
 struct Places {
-    /// The next bit to read, and the end of what is this word's.
-    bit: u64,
-    end: u64,
-    /// How many messages are left. When they're dense, how many numbers of 64 bits.
-    left: u64,
     dense: bool,
-    /// How many low bits a gap has.
+    /// How many are left: messages, or when they're dense numbers of 64 bits.
+    left: u64,
+    /// The next bit of the low parts, and how many each has.
+    lows: u64,
     low: u64,
-    /// The first message that can come next. When they're dense, the first 64.
-    place: u64,
+    /// The next byte of the high parts, or of the bits per message.
+    highs: u64,
+    /// The end of what is this word's.
+    end: u64,
+    /// The high parts that were read but not used yet, and what to add to the place of a bit in them.
+    ones: u64,
+    base: u64,
     docs: u64,
     damaged: bool,
 }
 
 /// Where the messages of the next word are. It's known before they are read.
 @inline
-fn Places.next_word(p: Places) -> u64 { p.end / 8 }
+fn Places.next_word(p: Places) -> u64 { p.end }
 
 @inline
+@overflow(wrap)
 fn Segment.places(s: Segment, start: u64) -> Places {
     let b = s.bytes
     let last = b.len() - SPARE
-    let nothing = Places { bit: 0, end: last * 8, left: 0, dense: false, low: 0, place: 0, docs: s.docs, damaged: true }
+    let nothing = Places { dense: false, left: 0, lows: 0, low: 0, highs: 0, end: last, ones: 0, base: 0, docs: s.docs, damaged: true }
     let at = start
     let head = varint(b, mut at)
     let count = head >> 1
-    if head & 1 == 1 {
-        if count >= s.docs || at > last { return nothing }
-        // A gap of its own, with no bits to read: `step` finds the end of it in the spare zeros.
-        return .{ bit: last * 8, end: at * 8, left: 1, dense: false, low: 0, place: count, docs: s.docs, damaged: false }
-    }
-    if count == 0 || count > s.docs { return nothing }
+    if at > last || count > s.docs { return nothing }
+    // One message is a high part of its own, that was read already.
+    if head & 1 == 1 { return if count < s.docs { .{ left: 1, end: at, ones: 1, base: count, damaged: false, ..nothing } } else { nothing } }
+    if count == 0 { return nothing }
     if dense(count, s.docs) {
         let size = groups_of(s.docs, 64) * 8
-        if at > last || size > last - at { return nothing }
-        return .{ bit: at * 8, end: (at + size) * 8, left: size / 8, dense: true, low: 0, place: 0, docs: s.docs, damaged: false }
+        return if size <= last - at { .{ dense: true, left: size / 8, highs: at, end: at + size, damaged: false, ..nothing } } else { nothing }
     }
     let size = varint(b, mut at)
-    if at > last || size > last - at { return nothing }
-    .{ bit: at * 8, end: (at + size) * 8, left: count, dense: false, low: low_bits(count, s.docs), place: 0, docs: s.docs, damaged: false }
+    let low = low_bits(count, s.docs)
+    let low_size = groups_of(count * low, 8)
+    if at > last || size > last - at || low_size > size { return nothing }
+    .{ left: count, lows: at * 8, low, highs: at + low_size, end: at + size, base: 0u64 - 64, damaged: false, ..nothing }
 }
 
-@inline
+@inline(always)
 @overflow(wrap)
 fn Places.step(mut p: Places, b: [u8]) -> Option<(u64, u64)> {
     if p.left == 0 { return .None }
     p.left -= 1
-    // At least 57 bits of what follows. The zeros at the end make this safe.
-    if (p.bit >> 3) + 8 > b.len() { p.damaged = true; p.left = 0; return .None }
-    let ahead = std.bytes.load_u64_le(b, p.bit >> 3)
     if p.dense {
-        p.bit += 64
-        p.place += 1
+        let bits = u64_at(b, p.highs)
+        p.highs += 8
+        p.base += 1
         // Bits past the last message can only be damage.
-        if p.left == 0 && p.docs & 63 != 0 { ahead = ahead & ((1u64 << (p.docs & 63)) - 1) }
-        return .Some((p.place - 1, ahead))
+        if p.left == 0 && p.docs & 63 != 0 { bits = bits & ((1u64 << (p.docs & 63)) - 1) }
+        return .Some((p.base - 1, bits))
     }
-    ahead = ahead >> (p.bit & 7)
-    let high = (~ahead).trailing_zeros()
-    let low = (ahead >> ((high + 1) & 63)) & ((1u64 << p.low) - 1)
-    if high + p.low >= 57 {
-        while p.bit + high < p.end && bits_at(b, p.bit + high, 1) == 1 { high += 1 }
-        low = bits_at(b, p.bit + high + 1, p.low)
+    while p.ones == 0 {
+        if p.highs >= p.end { return p.stop() }
+        p.ones = u64_at(b, p.highs)
+        p.highs += 8
+        p.base += 64
     }
-    p.bit += high + 1 + p.low
-    let place = p.place + (high << p.low) + low
-    p.place = place + 1
-    if place >= p.docs { p.damaged = true; p.left = 0; return .None }
+    let high = p.base + p.ones.trailing_zeros()
+    p.ones = p.ones & (p.ones - 1)
+    // The next one is one further along for the same high part.
+    p.base -= 1
+    let place = (high << p.low) | ((u64_at(b, p.lows >> 3) >> (p.lows & 7)) & ((1u64 << p.low) - 1))
+    p.lows += p.low
+    if place >= p.docs { return p.stop() }
     .Some((place >> 6, 1u64 << (place & 63)))
+}
+
+@cold
+fn Places.stop(mut p: Places) -> Option<(u64, u64)> {
+    p.damaged = true
+    p.left = 0
+    .None
 }

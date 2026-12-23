@@ -90,12 +90,17 @@ priv fn Past.within(p: Past, want: Want) -> Vec<u64> {
         for group in 0..groups_of(s.docs, GROUP) {
             let g = s.group(group)
             if g.id >= want.below || g.time >= want.until || g.last_time < want.from { continue }
-            let all = g.last_id < want.below && g.time >= want.from && g.last_time < want.until
-            for place in group * GROUP..std.num.min<u64>((group + 1) * GROUP, s.docs) {
-                if !all {
-                    let (id, time) = s.doc(place)
-                    if id >= want.below || time < want.from || time >= want.until { continue }
+            let end = std.num.min<u64>((group + 1) * GROUP, s.docs)
+            if g.last_id < want.below && g.time >= want.from && g.last_time < want.until {
+                for i in group * GROUP / 64..groups_of(end, 64) {
+                    let left = end - i * 64
+                    out[p.starts[n] + i] = if left < 64 { (1u64 << left) - 1 } else { std.u64.MAX }
                 }
+                continue
+            }
+            for place in group * GROUP..end {
+                let (id, time) = s.doc(place)
+                if id >= want.below || time < want.from || time >= want.until { continue }
                 let i = p.starts[n] + place / 64
                 out[i] = out[i] | (1u64 << (place % 64))
             }
@@ -174,7 +179,7 @@ priv fn mark_steps(bits: [u64], mut steps: [u64]) {
 priv fn set(s: Segment, start: u64, at: u64, mut bits: [u64], mut damaged: bool) -> u64 {
     let places = s.places(at)
     if places.dense {
-        or_bytes(mut bits[start..start + places.left], s.bytes[places.bit / 8..places.end / 8])
+        or_bytes(mut bits[start..start + places.left], s.bytes[places.highs..places.end])
         // Bits past the last message can only be damage.
         if s.docs % 64 != 0 { let last = start + places.left - 1; bits[last] = bits[last] & ((1u64 << (s.docs % 64)) - 1) }
         return places.next_word()

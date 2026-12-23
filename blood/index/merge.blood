@@ -40,7 +40,10 @@ pub fn merge(segments: [Segment]) -> Vec<u8> fails { Problem } {
                 while places.step(s.bytes) is .Some((group, bits)) {
                     let more = bits
                     while more != 0 {
-                        docs.push((start + group * 64 + more.trailing_zeros()).to_u32())
+                        let place = (start + group * 64 + more.trailing_zeros()).to_u32()
+                        // Damaged places can be out of order.
+                        if docs.len() > 0 && place <= docs[docs.len() - 1] { fail .Damaged }
+                        docs.push(place)
                         more = more & (more - 1)
                     }
                 }

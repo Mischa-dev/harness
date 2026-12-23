@@ -11,6 +11,7 @@ namespace harness.index
 /// A query has at most this many words. More are left out.
 pub const MOST_WORDS: u64 = 16
 
+@derive(Copy)
 pub enum Problem {
     /// Messages, or segments, that aren't in ascending order of their ids.
     Order,
@@ -23,13 +24,16 @@ pub enum Problem {
 /// A message that isn't in a segment yet.
 pub struct Doc { pub id: u64, pub time: i64, pub text: str }
 
-/// What comes first.
+/// What comes first. With both, a message that has all the words of another and more comes before it,
+/// and of two that have the same words the newer one does.
 @derive(Copy, Eq)
 pub enum Rank {
-    /// The most words of the query, then the rarest.
-    Most,
-    /// The rarest words, so that one rare word outweighs a few common ones.
+    /// Each word counts by how rare it is, so one rare word outweighs a few common ones. For a
+    /// question, with its "what" and "the", this finds a message again far more often.
     Rare,
+    /// The number of words decides, and how rare they are only between equals. This is what `recall`
+    /// did before.
+    Most,
 }
 
 /// Which messages count. The rarity of a word is taken over these alone, so the answer is what it
@@ -37,7 +41,7 @@ pub enum Rank {
 @derive(Copy)
 pub struct Want {
     pub limit: u64 = 8,
-    pub rank: Rank = .Most,
+    pub rank: Rank = .Rare,
     /// Only messages from this time on, in milliseconds.
     pub from: i64 = std.i64.MIN,
     /// Only messages before this time.
