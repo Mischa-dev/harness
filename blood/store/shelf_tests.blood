@@ -37,3 +37,43 @@ test "many threads share one store, and every life stays whole" {
         }
     }
 }
+
+/// Writes down 6 things, and answers how many of them the shelf says are on disk.
+priv fn write_six() -> u64 needs { Shelf } {
+    let sure: u64 = 0
+    let last: Option<Last> = .None
+    let failed = false
+    for i in 0..7u64 {
+        let went: Result<(), std.sys.IoError> = try {
+            if i == 0 { let _ = Shelf.born("a", 1, [], [])? }
+            else if Shelf.find("a", false)? is .Some(k) { last = .Some(Shelf.note(last ?? k.last, i.to_u32(), 0, 0, "a $i")?) }
+        }
+        if went is .Ok(_) { assert !failed; sure = i } else { failed = true }
+        if last is .Some(l) { let _: Option<()> = try Shelf.keep_state(l, "state $i") }
+    }
+    let _: Option<()> = try Shelf.tidy()
+    sure
+}
+
+test "after a write that failed nothing counts as kept, with one thread or many" {
+    for alone in [false, true] {
+        for n in 1..60u64 {
+            provide { std.sim.SimDisk } { provide { std.sys.SimFs } {
+                let store = take_out("/s")?
+                std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: n, space: 0 })
+                let sure = if alone { provide { Shelf.Alone(store) } { write_six() } } else { provide { Shelf.Open(store) } { write_six() } }
+                std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: 0 })
+                if n == 59 { assert sure == 6 }
+                store.release_with { move m => m.into_inner().close() }
+                std.sim.Disk.crash(n)
+                let s = Store.open("/s")?
+                defer Store.close(move s)
+                if sure > 0 {
+                    let all = life(s, "a")?
+                    assert all.len() > sure
+                    for i in 1..sure + 1 { assert all[i] == "a $i" }
+                }
+            } }
+        }
+    }
+}

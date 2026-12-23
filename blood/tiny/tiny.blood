@@ -86,7 +86,7 @@ fn live(root: str, name: str) needs { Machine, harness.policy.Toolbox }
     let input = std.bytes.Bytes.new()
     provide {
         harness.agent.Door.Terminal(screen), harness.own.Outlet.Terminal(screen), harness.mind.Interrupt.Never,
-        harness.agent.Mind.Http(broker, models, models[0]), harness.store.Shelf.Open(store),
+        harness.agent.Mind.Http(broker, models, models[0]), harness.store.Shelf.Alone(store),
     } { provide { harness.policy.Toolbox.OwnAnd } {
         let _ = harness.agent.bring_in(name, "$root/agents/$name")?
         let a = harness.agent.Agent.open(name)?
