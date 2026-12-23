@@ -51,7 +51,7 @@ fn call(name: str, key: str, value: str) -> Try {
 /// Clears a call and runs it if it may, as the runtime does.
 fn Gate.execute(g: Gate, t: Try) -> Answer needs { Toolbox, std.sys.Fs } fails { ToolFailed } {
     let answer = g.clear(t.name, t.arguments, false, 30)
-    if answer is .Go(cleared) { let _ = Toolbox.run(cleared, .{ home: "", state: .{}, now: 0, rules: .{} })? }
+    if answer is .Go(cleared) { let _ = Toolbox.run(cleared, .{ name: "a", home: "", state: .{}, now: 0, rules: .{} })? }
     answer
 }
 

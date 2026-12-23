@@ -57,8 +57,10 @@ pub fn harness_live(folder: [u8], name: [u8], line: [u8], tools: [u8], function:
                 true
             } catch {
                 harness.settings.Problem { file, line, what } => trouble(talk, "$file:$line: $what")
-                harness.log.Busy {} => trouble(talk, "this agent is already awake somewhere else")
-                harness.log.Corrupt { at } => trouble(talk, "the log is damaged at byte $at")
+                harness.store.Busy {} => trouble(talk, "this agent is already awake somewhere else")
+                harness.store.Corrupt { at } => trouble(talk, "the store is damaged at $at")
+                harness.log.Busy {} => trouble(talk, "an older version of this library is still running it")
+                harness.log.Corrupt { at } => trouble(talk, "its old log is damaged at byte $at")
                 harness.agent.Unreadable {} => trouble(talk, "the log is from a newer version")
                 std.sys.IoError { path, kind } => trouble(talk, "$path: ${kind.message()}")
             }
@@ -81,7 +83,7 @@ bundle Machine = { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.
 
 priv fn live(folder: str, name: str, line: str, talk: Shared<Mutex<Talk>>) -> Option<i64>
     needs { Machine, harness.policy.Toolbox }
-    fails { harness.settings.Problem, harness.log.Busy, harness.log.Corrupt, harness.agent.Unreadable, std.sys.IoError } {
+    fails { harness.settings.Problem, harness.log.Busy, harness.log.Corrupt, harness.store.Busy, harness.store.Corrupt, harness.agent.Unreadable, std.sys.IoError } {
     let home = harness.home.Home.read(folder)?
     let now = std.sys.Clock.wall().ns
     let me = home.agent(name, now / 1_000_000)?
@@ -90,19 +92,20 @@ priv fn live(folder: str, name: str, line: str, talk: Shared<Mutex<Talk>>) -> Op
         let .Some(ask) = ask else { fail harness.settings.Problem { file: "line", line: 1, what: "it isn't JSON" } }
         talk.with_mutex { mut t => t.given = harness.agent.events_in(ask, "$now") }
     }
-    let a = harness.agent.Agent.open("$folder/agents/$name")?
-    defer harness.agent.Agent.close(move a)
+    // Each agent has a store of its own here, so a program can live several of them at once.
+    let store = harness.store.take_out("$folder/agents/$name/store")?
+    defer harness.store.put_away(move store)
     let port: Option<u64> = try home.broker.parse_u64()
     let broker: harness.net.Address = if port is .Some(p) { .Loopback(p.to_u16()) } else { .Unix(home.broker.clone()) }
     let models = [m.profile.clone() for m in home.models if me.models.contains(m.name)]
     provide {
         harness.agent.Door.Lines(talk), harness.own.Outlet.Lines(talk), harness.mind.Interrupt.Never,
-        harness.agent.Mind.Http(broker, models, models[0]), harness.policy.Toolbox.OwnAnd,
-    } {
-        let until = a.live(.{ system: me.system.clone(), gate: harness.policy.Gate.new(me.policy), rules: me.rules })?
-        a.tidy()?
-        until
-    }
+        harness.agent.Mind.Http(broker, models, models[0]), harness.store.Shelf.Open(store),
+    } { provide { harness.policy.Toolbox.OwnAnd } {
+        let _ = harness.agent.bring_in(name, "$folder/agents/$name")?
+        let a = harness.agent.Agent.open(name)?
+        a.live(.{ system: me.system.clone(), gate: harness.policy.Gate.new(me.policy), rules: me.rules, home: "$folder/agents/$name" })?
+    } }
 }
 
 priv fn tools_in(text: str) -> Vec<Tool> fails { harness.settings.Problem } {

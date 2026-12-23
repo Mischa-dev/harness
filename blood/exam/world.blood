@@ -93,7 +93,7 @@ layer harness.agent.Mind.Exam(world: Shared<Mutex<World>>): harness.agent.Mind n
 }
 
 /// An agent's own tools and those of the scenario.
-layer harness.policy.Toolbox.Exam(world: Shared<Mutex<World>>): harness.policy.Toolbox needs { harness.own.Outlet, std.sys.Fs } {
+layer harness.policy.Toolbox.Exam(world: Shared<Mutex<World>>): harness.policy.Toolbox needs { harness.own.Outlet, harness.store.Shelf } {
     fn specs() -> Vec<harness.core.ToolSpec> {
         let all = harness.own.specs()
         world.with_mutex { mut w =>

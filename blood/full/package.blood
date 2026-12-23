@@ -12,6 +12,7 @@ Package {
         Dep { name: "log", caps: [.Fs] },
         Dep { name: "home", caps: [.Fs] },
         Dep { name: "walls", caps: [.Fs] },
+        Dep { name: "store", caps: [.Fs] },
         Dep { name: "agent", caps: [.Clock, .Fs] },
         Dep { name: "code", caps: [.Clock, .Fs] },
         Dep { name: "net", caps: [.Clock, .Net] },

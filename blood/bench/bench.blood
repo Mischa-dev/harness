@@ -41,11 +41,10 @@ fn report(name: str, mut took: Vec<u64>) needs { std.sys.Stdio } fails { std.sys
 /// In microseconds, from times that are sorted.
 fn percentile(took: Vec<u64>, p: u64) -> u64 { took[std.num.min<u64>(took.len() * p / 100, took.len() - 1)] / 1_000 }
 
-fn turns(what: str, home: str, setup: harness.agent.Setup, n: u64)
-    needs { harness.agent.Mind, harness.agent.Door, harness.policy.Toolbox, std.sys.Clock, std.sys.Fs, std.sys.Stdio }
-    fails { std.sys.IoError, harness.agent.Unreadable, harness.log.Corrupt, harness.log.Busy } {
-    let a = harness.agent.Agent.open(home)?
-    defer harness.agent.Agent.close(move a)
+fn turns(what: str, setup: harness.agent.Setup, n: u64)
+    needs { harness.agent.Mind, harness.agent.Door, harness.policy.Toolbox, harness.store.Shelf, std.sys.Clock, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, harness.agent.Unreadable } {
+    let a = harness.agent.Agent.open("a")?
     let took: Vec<u64> = []
     for _ in 0..n {
         let start = std.sys.Clock.now()
@@ -60,30 +59,32 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdi
     let args = std.os.args()
     if args.len() != 1 { std.sys.Stdio.eprintln("usage: bench FOLDER"); return 2 }
     let root = args[0]
-    provide { harness.agent.Mind.Instant, harness.agent.Door.Once, harness.own.Outlet.None, harness.policy.Toolbox.Own } {
+    let store = harness.store.take_out("$root/store") catch { _ => { std.sys.Stdio.eprintln("bench: the store can't be opened"); return 1 } }
+    defer harness.store.put_away(move store)
+    provide { harness.agent.Mind.Instant, harness.agent.Door.Once, harness.own.Outlet.None, harness.store.Shelf.Open(store) } { provide { harness.policy.Toolbox.Own } {
         let setup = harness.agent.Setup {
             system: "You are a test.",
             gate: harness.policy.Gate.new(harness.policy.Policy.conservative(root)),
             rules: .{ turns_per_hour: 1_000_000, messages_per_hour: 1_000_000, daily_limit: 1_000_000_000, context: 1_000_000_000 },
         }
         try {
-            turns("one turn with a tool call, 100 in a row", "$root/a", setup, 100)?
-            turns("the next 1000", "$root/a", setup, 1_000)?
+            turns("one turn with a tool call, 100 in a row", setup, 100)?
+            turns("the next 1000", setup, 1_000)?
             let took: Vec<u64> = []
             for i in 0..1_000u64 {
                 let start = std.sys.Clock.now()
-                harness.agent.Agent.open("$root/many/$i")?.close()
+                let _ = harness.agent.Agent.open("many-$i")?
                 took.push(std.sys.Clock.now() - start)
             }
             report("make a new agent", mut took)?
             took.clear()
-            for _ in 0..50u64 {
+            for _ in 0..200u64 {
                 let start = std.sys.Clock.now()
-                harness.agent.Agent.open("$root/a")?.close()
+                let _ = harness.agent.Agent.open("a")?
                 took.push(std.sys.Clock.now() - start)
             }
             report("open an agent with 1100 turns of history", mut took)?
             0
         } catch { _ => { std.sys.Stdio.eprintln("bench: the disk failed"); 1 } }
-    }
+    } }
 }

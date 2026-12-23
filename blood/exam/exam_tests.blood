@@ -50,12 +50,12 @@ test "the same seed and the same answers give the same log, byte for byte" {
     }
 }
 
-test "months of life over many logs replays to the same state" {
+test "months of life replays to the same state" {
     provide { Machine } {
         let s = Scenario.read("year", "starts 2026-01-01\ndays 60\ncontext 4000\nday 1 09:00 #general Sam: Hello all.", 0)?
         let r = sit(s, Options { persona: "chatty" }, MADE_UP, ABOUT)?
         // `play` replays every run, with a restart at each step, and fails if anything differs.
-        assert r.logs.len() > 2 && r.life.handoffs > 0 && r.life.wakes.len() > 600
+        assert !r.logs.is_empty() && r.life.handoffs > 0 && r.life.wakes.len() > 600
     }
 }
 

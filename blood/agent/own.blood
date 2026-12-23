@@ -14,7 +14,7 @@ pub service Outlet {
 }
 
 /// A toolbox with only these.
-pub layer harness.policy.Toolbox.Own: harness.policy.Toolbox needs { Outlet, std.sys.Fs } {
+pub layer harness.policy.Toolbox.Own: harness.policy.Toolbox needs { Outlet, harness.store.Shelf } {
     fn specs() -> Vec<harness.core.ToolSpec> { harness.own.specs() }
     fn effects(name: str, arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
         harness.own.effects(name, arguments) ?? []
@@ -25,7 +25,7 @@ pub layer harness.policy.Toolbox.Own: harness.policy.Toolbox needs { Outlet, std
 }
 
 /// The agent's own tools, and those of the toolbox around it.
-pub layer harness.policy.Toolbox.OwnAnd: harness.policy.Toolbox needs { harness.policy.Toolbox, Outlet, std.sys.Fs } {
+pub layer harness.policy.Toolbox.OwnAnd: harness.policy.Toolbox needs { harness.policy.Toolbox, Outlet, harness.store.Shelf } {
     fn specs() -> Vec<harness.core.ToolSpec> {
         let all = harness.own.specs()
         all.append_cloned(harness.policy.Toolbox.specs())
@@ -70,7 +70,7 @@ pub fn effects(name: str, arguments: std.json.Value) -> Option<Vec<harness.polic
 }
 
 pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<harness.policy.Output>
-    needs { Outlet, std.sys.Fs } fails { harness.policy.ToolFailed } {
+    needs { Outlet, harness.store.Shelf } fails { harness.policy.ToolFailed } {
     let args = call.arguments()
     let key = text(args, "key")
     .Some(match call.name() {
@@ -144,9 +144,9 @@ priv fn remind(args: std.json.Value, me: harness.policy.Caller) -> harness.polic
 }
 
 /// The rest of a long result, from its place in the log.
-priv fn more(call: i64, from: i64, me: harness.policy.Caller) -> str needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
+priv fn more(call: i64, from: i64, me: harness.policy.Caller) -> str needs { harness.store.Shelf } fails { harness.policy.ToolFailed } {
     let whole = ""
-    each_past(me.home) { entry =>
+    each_past(me.name) { entry =>
         if entry.event is .Finished { call: n, text, .. } { if n.to_i64() == call { whole = text.clone() } }
     }?
     let start = whole.floor_char_boundary(std.num.min<u64>(std.num.max<i64>(from, 0).to_u64(), whole.len()))
@@ -165,7 +165,7 @@ struct Found { at: i64, who: str, text: str, score: f64 }
 ///
 /// It reads every log from the start. That is a few milliseconds for a year of messages, and there
 /// is no index to keep right.
-priv fn recall(query: str, me: harness.policy.Caller) -> str needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
+priv fn recall(query: str, me: harness.policy.Caller) -> str needs { harness.store.Shelf } fails { harness.policy.ToolFailed } {
     let words: Vec<str> = []
     for w in query.lower().split(" ") {
         if w.len() > 1 && !words.contains(w) && words.len() < 16 { words.push(w.clone()) }
@@ -177,7 +177,7 @@ priv fn recall(query: str, me: harness.policy.Caller) -> str needs { std.sys.Fs 
     // Two passes would need every passage twice, so rarity is worked out at the end, from who has what.
     let having: Vec<u64> = [0 for _ in words]
     let found: Vec<(i64, str, str, u64)> = []
-    each_past(me.home) { entry =>
+    each_past(me.name) { entry =>
         let said: Option<(str, str)> = match entry.event {
             .Heard { .. } if entry.at >= began => .None
             .Heard { from, text, trust, .. } => if trust == .Outside { .None } else { .Some((from.clone(), text.clone())) }
@@ -225,8 +225,8 @@ priv fn around(text: str, lower: str, words: Vec<str>) -> str {
     "$before$line$after"
 }
 
-priv fn each_past(home: str, each: harness.core.Entry -> ()) needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
-    try { harness.agent.each_entry(home, harness.agent.logs_in(home)?, each)? } catch {
+priv fn each_past(name: str, each: harness.core.Entry -> ()) needs { harness.store.Shelf } fails { harness.policy.ToolFailed } {
+    try { harness.agent.each_of(name, 0) { _, e => each(e) }? } catch {
         _ => fail problem("the log can't be read right now")
     }
 }

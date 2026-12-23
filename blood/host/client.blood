@@ -109,9 +109,10 @@ fn Client.obey(mut c: Client, line: str) -> bool needs { Office, std.sys.Clock }
     if harness.agent.is_true(ask, "agents") { c.say("", "{\"agents\":${std.json.encode(Office.known())}}"); return true }
     if harness.agent.is_true(ask, "look") { Office.chores_now(); c.say("", "{\"kept\":\"look\"}"); return true }
     let new = harness.own.text(ask, "new")
-    if new != "" && harness.core.is_name(new) { Office.add(new, 0) }
+    if new != "" { Office.add(new) }
     let name = if new != "" { new } else { harness.own.text(ask, "to") }
-    if !Office.known().contains(name) { c.say(name, "{\"trouble\":\"there is no agent with that name\"}"); return true }
+    let missing = Office.missing(name)
+    if missing != "" { c.say(name, "{\"trouble\":${std.json.encode(missing)}}"); return true }
     c.watching = name.clone()
     c.sent += 1
     let events = harness.agent.events_in(ask, "${std.sys.Clock.wall().ns}-${c.token}-${c.sent}")

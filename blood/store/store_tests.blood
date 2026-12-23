@@ -131,9 +131,9 @@ test "letters wait outside a life, and wake whoever they are for" {
     provide { std.sys.MemFs } {
         using(F) { mut s =>
             for n in ["a", "b"] { let _ = s.born(n, 0)? }
-            assert s.leave(key_of("a"), b"first")?
-            assert s.leave(key_of("a"), b"second")?
-            assert !s.leave(key_of("nobody"), b"third")?
+            assert s.leave(key_of("a"), 1, b"first")?
+            assert s.leave(key_of("a"), 1, b"second")?
+            assert !s.leave(key_of("nobody"), 1, b"third")?
             s.save()?
             s.tidy()?
         }?
@@ -184,7 +184,7 @@ test "someone who is removed leaves nothing behind, even after a crash halfway" 
     provide { std.sys.MemFs } {
         using(F) { mut s =>
             for n in ["a", "b"] { let _ = s.born(n, 0)?; add(mut s, n, "the secret of $n", 0)? }
-            let _ = s.leave(key_of("a"), "secret mail")?
+            let _ = s.leave(key_of("a"), 1, "secret mail")?
             let .Some(p) = s.find(key_of("a"))? else { return }
             s.save()?
             s.keep_state(key_of("a"), p.head, "secret state one")?

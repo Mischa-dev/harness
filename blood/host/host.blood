@@ -1,5 +1,5 @@
 /// The host. One thread watches the sockets and the clock. An agent gets a thread of its own only
-/// while it is awake, and a resting one is a file and a line on the board.
+/// while it is awake, and a resting one is only in the store.
 namespace harness.host
 
 /// What a program gives the host: how one of its agents lives until it rests. This is where its
@@ -29,49 +29,52 @@ pub fn agents_in(root: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoE
 /// becomes the program it is meant to be. So a lock that is taken may be free right after.
 const LOCK_TRIES: u64 = 100
 
-fn open_agent(home: str) -> harness.agent.Agent
-    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, harness.agent.Unreadable, harness.log.Corrupt, harness.log.Busy } {
+/// Opens the store of a host. `Busy` if another one is running.
+pub fn open_store(root: str) -> Shared<Mutex<harness.store.Store>>
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, harness.store.Corrupt, harness.store.Busy } {
     loop (tries: u64 = 1) {
-        return harness.agent.Agent.open(home) catch {
-            harness.log.Busy {} if tries < LOCK_TRIES => { std.sys.Clock.sleep(std.time.millis(10)); continue(tries + 1) }
+        return harness.store.take_out(store_of(root)) catch {
+            harness.store.Busy {} if tries < LOCK_TRIES => { std.sys.Clock.sleep(std.time.millis(10)); continue(tries + 1) }
             _ => ?
         }
     }
 }
 
 /// Lives one agent until it rests.
-fn wake(root: str, desk: u64)
-    needs { Office, Staff, std.sys.Clock, std.sys.Fs } {
+fn wake(desk: u64) needs { Office, Staff, harness.store.Shelf, std.sys.Clock } {
     let name = Office.name(desk)
     let trouble = try {
-        let warm = Office.still_warm(desk)
-        let a = if move warm is .Some(a) { move a } else { open_agent(home_of(root, name))? }
-        errdefer harness.agent.Agent.close(move a)
+        let a = Office.still_warm(name) ?? harness.agent.Agent.open(name)?
         // Work that was going on when this program last stopped goes on.
-        for w in a.state().workers { Office.hire("$name/${w.n}", w) }
-        loop {
+        for w in a.state().workers { hire(name, w)? }
+        let worker = name.contains("/")
+        // Whoever hired it may have died before they could stop it.
+        let wanted = !worker || job_of(name)? is .Some(_)
+        while wanted {
             let until = Staff.live(name, mut a)?
-            a.tidy()?
-            if name.contains("/") { report(root, name, a.state())? }
-            if Office.rest(desk, until ?? 0) { break }
+            if worker {
+                report(name, a.state())?
+                a.rest(std.num.max<i64>(until ?? 0, 0).to_u64())?
+            }
+            if Office.rest(desk) { break }
         }
-        // A worker is done once it rests.
-        if name.contains("/") { a.close() } else { Office.keep_warm(desk, move a) }
+        if !wanted { harness.store.Shelf.expect(name, std.u64.MAX, 0)?; Office.give_up(desk) }
+        if !worker { Office.keep_warm(a) }
+        // If that fails, so does whatever is written next, and then somebody hears of it.
+        let _ = try harness.store.Shelf.tidy()
         ""
     } catch {
         Unfit { why } => why.clone()
         std.sys.IoError { path, .. } => "the disk failed at $path"
-        harness.agent.Unreadable {} => "its log is from a newer version of this program"
-        harness.log.Corrupt { at } => "its log is damaged at byte $at, so it won't start. Restore it from a backup"
-        harness.log.Busy {} => "another program has it open"
+        harness.agent.Unreadable {} => "its life is from a newer version of this program"
     }
     if trouble != "" {
         Office.tell(name, "{\"trouble\":${std.json.encode(trouble)}}")
         // Nothing is lost: what it hadn't saved is still wherever it came from.
         let _ = Office.take(name)
-        let _ = Office.has_post(name)
         // The next try is a while away, unless something happens before.
-        let _ = Office.rest(desk, std.sys.Clock.wall().ns / 1_000_000 + 300_000)
+        let _ = try harness.store.Shelf.expect(name, std.u64.MAX, (std.sys.Clock.wall().ns / 1_000_000 + 300_000).to_u64())
+        Office.give_up(desk)
     }
 }
 
@@ -123,10 +126,10 @@ pub fn House.close(move h: House) needs { std.sys.Fs, std.sys.Net, std.sys.Poll 
 /// Runs every agent in `root` until a client says to quit. At most `at_once` are awake together and
 /// the rest wait their turn, so a busy moment costs time and not memory.
 pub fn House.serve(mut h: House, root: str, at_once: u64)
-    needs { Office, Staff, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix }
+    needs { Office, Staff, harness.store.Shelf, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix }
     fails { std.sys.IoError } {
-    for name in agents_in(root)? { if harness.core.is_name(name) { Office.add(name, 1) } }
-    attend(root, at_once, mut h.poller, h.listener)?
+    for name in agents_in(root)? { Office.add(name) }
+    attend(at_once, mut h.poller, h.listener)?
 }
 
 /// A thread living an agent.
@@ -139,8 +142,8 @@ linear struct Life {
 const SETTLED: u64 = 1_000_000_000
 
 /// The watching thread's loop.
-fn attend(root: str, at_once: u64, mut poller: std.sys.Poller, listener: std.os.Fd)
-    needs { Office, Staff, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix }
+fn attend(at_once: u64, mut poller: std.sys.Poller, listener: std.os.Fd)
+    needs { Office, Staff, harness.store.Shelf, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix }
     fails { std.sys.IoError } {
     let guests = Guests { clients: Vec.new_linear<Client>(), named: BELL, piece: std.bytes.Bytes.new(), events: [] }
     defer { let Guests { clients, .. } = move guests; clients.drain_with { move c => c.close() } }
@@ -161,7 +164,7 @@ fn attend(root: str, at_once: u64, mut poller: std.sys.Poller, listener: std.os.
                     task.join_ok()
                     Office.asleep(desk)
                 }
-                for desk in work.wake { lives.push_linear(Life { desk, task: fork { if desk == CHORES { Office.chores_done(Staff.chores()) } else { wake(root, desk) } } }) }
+                for desk in work.wake { lives.push_linear(Life { desk, task: fork { if desk == CHORES { Office.chores_done(Staff.chores()) } else { wake(desk) } } }) }
                 guests.tell(work.lines)
                 // Someone who has just fallen asleep may already have mail.
                 let patience: Option<u64> = if !work.ended.is_empty() { .Some(0) } else if work.next == 0 { .None } else { .Some((work.next - now).to_u64() * 1_000_000) }

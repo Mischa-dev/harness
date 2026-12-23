@@ -1,4 +1,4 @@
-/// What an agent's log says about its life, and whether the log can be trusted to say it again.
+/// What the store says about an agent's life, and whether it can be trusted to say it again.
 namespace harness.exam
 
 pub struct Life {
@@ -17,19 +17,25 @@ pub struct Life {
 @derive(Eq, Show, Copy)
 pub struct Differs { pub event: u64 }
 
-/// Goes through the logs of the agent in `home` up to number `last`, and never writes. `each` gets
+/// Goes through the life of `name` in the store in `folder`, and never writes. `each` gets
 /// every event with the state's hash after it, and the owner's minutes east of UTC.
 ///
 /// Every step is done twice: on the state as it grew, and on one that was packed and read back just
 /// before, as a restart does. In the end it also has to be the state a restart would find.
-pub fn replay(home: str, last: u64, each: (harness.core.Entry, u64, i32) -> ()) -> Life
-    needs { std.sys.Fs } fails { std.sys.IoError, harness.agent.Unreadable, harness.log.Corrupt, Differs } {
-    let numbers = [n for n in harness.agent.logs_in(home)? if n <= last]
+pub fn replay(folder: str, name: str, each: (harness.core.Entry, u64, i32) -> ()) -> Life
+    needs { std.sys.Fs } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, Differs } {
+    let store = harness.store.look_at(folder)?
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } { relive(name, each)? }
+}
+
+priv fn relive(name: str, each: (harness.core.Entry, u64, i32) -> ()) -> Life
+    needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable, Differs } {
     let life = Life {}
     let state = harness.core.State {}
     let packed = std.buf.new<u8>()
     bind.Pack.pack(state, mut packed)
-    harness.agent.each_entry(home, numbers) { entry =>
+    harness.agent.each_of(name, 0) { _, entry =>
         life.events += 1
         if entry.event is .Asked { offset, .. } {
             life.offset = offset
@@ -45,8 +51,9 @@ pub fn replay(home: str, last: u64, each: (harness.core.Entry, u64, i32) -> ()) 
         life.hash = std.hash.xxh64(packed.view_of(), 0)
         each(entry, life.hash, life.offset)
     }?
-    if last == std.u64.MAX && harness.agent.peek(home)? != state { fail Differs { event: life.events } }
+    let kept = harness.agent.peek(name)?
     life.cost = state.budget.total
+    if kept != .Some(state) { fail Differs { event: life.events } }
     life
 }
 

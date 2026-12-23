@@ -18,7 +18,7 @@ layer harness.agent.Mind.Echo: harness.agent.Mind needs { harness.agent.Door, st
     }
 }
 
-layer harness.host.Staff.Echo(move root: str): harness.host.Staff needs { harness.host.Office, std.tasks.Tasks, std.sys.Clock, std.sys.Fs } {
+layer harness.host.Staff.Echo(move root: str): harness.host.Staff needs { harness.host.Office, harness.store.Shelf, std.tasks.Tasks, std.sys.Clock, std.sys.Fs } {
     fn chores() -> i64 { 0 }
     fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { harness.host.Unfit, std.sys.IoError } {
         provide {
@@ -27,7 +27,7 @@ layer harness.host.Staff.Echo(move root: str): harness.host.Staff needs { harnes
         } {
             a.live(.{
                 system: "You are $name.", gate: harness.policy.Gate.new(harness.policy.Policy.conservative("/work")),
-                rules: .{ turns_per_hour: 1_000_000, messages_per_hour: 1_000_000 },
+                rules: .{ turns_per_hour: 1_000_000, messages_per_hour: 1_000_000 }, stays_due: name.contains("/"),
             })?
         }
     }
@@ -39,11 +39,16 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Host } {
     try {
         let house = harness.host.House.open(args[1])?
         defer house.close()
-        provide { std.tasks.PoolTasks, harness.host.Office.Open(house.board, house.bell), harness.host.Staff.Echo(args[0].clone()) } {
-            house.serve(args[0], 16)?
+        let store = harness.host.open_store(args[0])?
+        defer harness.store.put_away(move store)
+        provide { std.tasks.PoolTasks, harness.store.Shelf.Open(store) } {
+            provide { harness.host.Office.Open(args[0].clone(), house.board, house.bell) } {
+                provide { harness.host.Staff.Echo(args[0].clone()) } { house.serve(args[0], 16)? }
+            }
         }
         0
     } catch {
         std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("trial: the disk or socket failed: $path"); 1 }
+        _ => { std.sys.Stdio.eprintln("trial: the store is damaged, or in use"); 1 }
     }
 }

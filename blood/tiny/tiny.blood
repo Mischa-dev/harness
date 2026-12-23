@@ -24,7 +24,7 @@ layer harness.agent.Door.Terminal(screen: Shared<Mutex<Screen>>): harness.agent.
             }
             .NeedsYes { call, name, arguments, why } => put("\n$name $arguments\n$why. Answer with /yes $call or /no $call.\n")
             .Paused { why } => put("\nPaused: $why. Go on with /resume.\n")
-            .Kept { .. } | .Called { .. } | .Hired(_) | .Dismissed(_) | .Settled(_) => {}
+            .Kept { .. } | .Called { .. } | .Hired(_) | .Dismissed(_) => {}
         }
     }
 }
@@ -58,19 +58,21 @@ pub fn start() -> u8 needs { Machine, harness.policy.Toolbox } {
     if args.len() != 2 { std.sys.Stdio.eprintln("usage: PROGRAM FOLDER NAME"); return 2 }
     try { live(args[0], args[1])?; 0 } catch {
         harness.settings.Problem { file, line, what } => { std.sys.Stdio.eprintln("$file:$line: $what"); 1 }
-        harness.log.Busy {} => { std.sys.Stdio.eprintln("${args[1]} is already running."); 1 }
-        harness.log.Corrupt { at } => { std.sys.Stdio.eprintln("The log is damaged at byte $at."); 1 }
-        harness.agent.Unreadable {} => { std.sys.Stdio.eprintln("The log is from a newer version."); 1 }
+        harness.store.Busy {} => { std.sys.Stdio.eprintln("Something is already running in ${args[0]}."); 1 }
+        harness.store.Corrupt { at } => { std.sys.Stdio.eprintln("The store is damaged at $at."); 1 }
+        harness.log.Busy {} => { std.sys.Stdio.eprintln("An older version is still running ${args[1]}."); 1 }
+        harness.log.Corrupt { at } => { std.sys.Stdio.eprintln("Its old log is damaged at byte $at."); 1 }
+        harness.agent.Unreadable {} => { std.sys.Stdio.eprintln("${args[1]}'s life is from a newer version."); 1 }
         std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("This failed: $path"); 1 }
     }
 }
 
 fn live(root: str, name: str) needs { Machine, harness.policy.Toolbox }
-    fails { harness.settings.Problem, harness.log.Busy, harness.log.Corrupt, harness.agent.Unreadable, std.sys.IoError } {
+    fails { harness.settings.Problem, harness.log.Busy, harness.log.Corrupt, harness.store.Busy, harness.store.Corrupt, harness.agent.Unreadable, std.sys.IoError } {
     let home = harness.home.Home.read(root)?
     let me = home.agent(name, now())?
-    let a = harness.agent.Agent.open("$root/agents/$name")?
-    defer harness.agent.Agent.close(move a)
+    let store = harness.store.take_out("$root/store")?
+    defer harness.store.put_away(move store)
     let screen = Shared.new_mutex<Screen>(Screen { typed: [], shown: "" })
     defer screen.release_mutex()
     let port: Option<u64> = try home.broker.parse_u64()
@@ -79,18 +81,19 @@ fn live(root: str, name: str) needs { Machine, harness.policy.Toolbox }
     let input = std.bytes.Bytes.new()
     provide {
         harness.agent.Door.Terminal(screen), harness.own.Outlet.Terminal(screen), harness.mind.Interrupt.Never,
-        harness.agent.Mind.Http(broker, models, models[0]), harness.policy.Toolbox.OwnAnd,
-    } {
-        let setup = harness.agent.Setup { system: me.system.clone(), gate: harness.policy.Gate.new(me.policy), rules: me.rules }
+        harness.agent.Mind.Http(broker, models, models[0]), harness.store.Shelf.Open(store),
+    } { provide { harness.policy.Toolbox.OwnAnd } {
+        let _ = harness.agent.bring_in(name, "$root/agents/$name")?
+        let a = harness.agent.Agent.open(name)?
+        let setup = harness.agent.Setup { system: me.system.clone(), gate: harness.policy.Gate.new(me.policy), rules: me.rules, home: "$root/agents/$name" }
         loop {
             let until = a.live(setup)?
-            a.tidy()?
             if !typed_before(until)? { continue }
             let got = std.sys.Stdio.read_in(mut input)?
             for line in lines(mut input, got == 0) { screen.with_mutex { mut s => s.typed.push(event_of(line)) } }
             if got == 0 && screen.with_mutex({ mut s => s.typed.is_empty() }) { return }
         }
-    }
+    } }
 }
 
 fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }

@@ -20,7 +20,7 @@ pub struct Kit {
 /// Every kit, one after the other. The names in `specs` decide what the model can call at all, so a
 /// tool that isn't listed for a worker doesn't exist for it.
 layer harness.policy.Toolbox.All(kit: Kit): harness.policy.Toolbox
-    needs { harness.own.Outlet, harness.mcp.Servers, harness.workspace.Workspace, harness.agent.Door, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock } {
+    needs { harness.own.Outlet, harness.mcp.Servers, harness.workspace.Workspace, harness.agent.Door, harness.store.Shelf, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock } {
     fn specs() -> Vec<harness.core.ToolSpec> {
         let all = [s.clone() for s in harness.own.specs() if !kit.worker || s.name == "more"]
         for s in harness.hands.specs() { if s.name != "run" || !kit.programs.is_empty() { all.push(s.clone()) } }
@@ -84,7 +84,7 @@ pub fn address_of(home: harness.home.Home) -> harness.net.Address {
 }
 
 layer harness.host.Staff.Everyone(root: str): harness.host.Staff
-    needs { Broker, harness.host.Office, harness.mcp.Servers, harness.workspace.Workspace, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock } {
+    needs { Broker, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.workspace.Workspace, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock } {
     fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { harness.host.Unfit, std.sys.IoError } {
         try { live(root, name, mut a)? } catch {
             harness.settings.Problem { file, line, what } => fail harness.host.Unfit { why: "$file:$line: $what" }
@@ -92,18 +92,21 @@ layer harness.host.Staff.Everyone(root: str): harness.host.Staff
             _ => ?
         }
     }
-    fn chores() -> i64 { chores(root) }
+    fn chores() -> i64 { chores(root) catch { std.sys.IoError { .. } => now() + 60_000 } }
 }
 
 fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
 
 priv fn live(root: str, name: str, mut a: harness.agent.Agent) -> Option<i64>
-    needs { Broker, harness.host.Office, harness.mcp.Servers, harness.workspace.Workspace, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock }
+    needs { Broker, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.workspace.Workspace, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock }
     fails { harness.host.Unfit, harness.settings.Problem, std.sys.IoError, Oops } {
     Broker.up()?
     let home = harness.home.Home.read(root)?
-    let job = harness.host.Office.job(name)
-    let me = home.agent(name[..name.find("/") ?? name.len()].clone(), now())?
+    let job = harness.host.job_of(name) catch {
+        harness.agent.Unreadable {} => .None
+        e => fail e
+    }
+    let me = home.agent(harness.core.boss_of(name), now())?
     std.sys.Fs.make_dir_all(me.policy.root)?
     let system = me.system.clone()
     let rules = me.rules
@@ -136,7 +139,10 @@ priv fn live(root: str, name: str, mut a: harness.agent.Agent) -> Option<i64>
                 provide { harness.policy.Toolbox.Code(walls) } {
                     let gate = harness.policy.Gate.new(walls.clone())
                     // Nobody is there to say yes to a worker.
-                    a.live(.{ system, gate, rules, yes_within: if job is .Some(_) { 0 } else { harness.core.DAY } })?
+                    a.live(.{
+                        system, gate, rules, yes_within: if job is .Some(_) { 0 } else { harness.core.DAY },
+                        home: harness.host.home_of(root, name), stays_due: job is .Some(_),
+                    })?
                 }
             }
         }
@@ -146,11 +152,10 @@ priv fn live(root: str, name: str, mut a: harness.agent.Agent) -> Option<i64>
 /// Looks for news in Agent Workspace for everyone who has an account there, and ends servers nobody
 /// uses. Without either there is nothing to do, and it isn't called again.
 priv fn chores(root: str) -> i64
-    needs { harness.host.Office, harness.mcp.Servers, harness.workspace.Workspace, std.sys.Fs, std.sys.Clock } {
+    needs { harness.host.Office, harness.mcp.Servers, harness.workspace.Workspace, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
     let next: i64 = 0
     let home = try { harness.home.Home.read(root)? } catch { harness.settings.Problem { .. } => { return now() + 60_000 } }
-    for name in harness.host.Office.known() {
-        if name.contains("/") { continue }
+    for name in harness.host.agents_in(root)? {
         let me = try { home.agent(name, now())? } catch { harness.settings.Problem { .. } => { continue } }
         if me.workspace == "" { continue }
         next = now() + harness.workspace.LOOK_EVERY

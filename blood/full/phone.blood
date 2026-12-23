@@ -52,7 +52,7 @@ priv fn read_phone(root: str) -> Phone needs { std.sys.Fs } fails { std.sys.IoEr
     for s in harness.settings.read(file, std.text.from_utf8_lossy(std.sys.Fs.read(file)?)) {
         match s.name {
             "chat" => { p.chat = s.value.parse_i64() catch { _ => fail s.wrong("`chat` is a number") } }
-            "to" => { if !harness.core.is_name(s.value) { fail s.wrong("`to` is the name of an agent") }; p.to = s.value.clone() }
+            "to" => { if !harness.core.is_agent(s.value) { fail s.wrong("`to` is the name of an agent") }; p.to = s.value.clone() }
             "approve" => { if s.value != "yes" && s.value != "no" { fail s.wrong("`approve` is yes or no") }; p.approve = s.value == "yes" }
             _ => fail s.wrong("there is no setting called `${s.name}` here")
         }
@@ -219,7 +219,9 @@ priv fn Phone.hear(p: Phone, mut c: harness.net.Client, u: std.json.Value, key: 
 
 /// Whether the agent still waits for an answer about this call.
 priv fn Phone.waits_for(p: Phone, call: u64) -> bool needs { std.sys.Fs } {
-    let s = harness.agent.peek(harness.host.home_of(p.root, p.to)) catch { _ => return false }
+    let all = states_of(p.root, [p.to.clone()]) catch { _ => return false }
+    if all.is_empty() { return false }
+    let s = all[0].1
     s.aside.any { c => c.n == call && c.phase is .Held { .. } }
 }
 

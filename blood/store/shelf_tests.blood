@@ -3,13 +3,13 @@ namespace harness.store
 /// Lives one agent for a while, the way a thread of the host does.
 fn live_a_while(store: Shared<Mutex<Store>>, name: str, rounds: u64) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
     provide { Shelf.Open(store) } {
-        let _ = Shelf.born(name, 1)?
+        let _ = Shelf.born(name, 1, [], [])?
         for i in 0..rounds {
             let .Some(k) = Shelf.find(name, false)? else { return 0 }
             let last = Shelf.note(k.last, k.last.head.nth, 1, 0, "$name $i.a")?
             last = Shelf.note(last, last.head.nth, 0, 0, "$name $i.b")?
             if i % 5 == 0 { Shelf.keep_state(last, "$name after $i")? }
-            if i % 7 == 0 { let _ = Shelf.leave(name, "letter $i")? }
+            if i % 7 == 0 { let _ = Shelf.leave(name, i + 1, "letter $i")? }
             Shelf.tidy()?
         }
         rounds

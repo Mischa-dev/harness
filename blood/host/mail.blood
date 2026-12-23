@@ -1,65 +1,45 @@
-/// Mail between agents. A message is a file in the other agent's folder before the sender counts it
-/// as sent, and it stays there until the other has it in its own log. So a crash loses nothing, and
-/// what arrives twice is known by its key.
+/// Where agents keep their files, and what they send each other. A letter is in the store before its
+/// sender counts it as sent, and it becomes part of the other's life in one step. So a crash loses
+/// nothing, and nothing arrives twice.
 namespace harness.host
 
-/// Where an agent lives. `ada/3` is the third worker of `ada`.
-pub fn home_of(root: str, name: str) -> str {
-    let at = name.find("/") ?? return "$root/agents/$name"
-    "$root/agents/${name[..at]}/workers/${name[at + 1..]}"
-}
+/// The folder that says who an agent is. `ada/3` is the third worker of `ada`, and `clerk:bo` one of
+/// many clerks.
+pub fn home_of(root: str, name: str) -> str { "$root/agents/${harness.core.kind_of(name)}" }
 
-priv fn letter(root: str, name: str, key: str) -> str {
-    "${home_of(root, name)}/mail/${std.hash.xxh64(key, 0)}-${std.hash.xxh64(key, 1)}.mail"
-}
-
-/// Sends something to another agent. Once this returns, it will arrive.
-pub fn send(root: str, to: str, key: str, event: harness.core.Event) needs { Office, std.sys.Fs } fails { std.sys.IoError } {
-    let packed = std.buf.new<u8>()
-    bind.Pack.pack(event, mut packed)
-    std.sys.Fs.make_dir_all("${home_of(root, to)}/mail")?
-    std.sys.Fs.write_atomic(letter(root, to, key), packed.view_of())?
-    Office.posted(to)
-}
+/// Where a host in `root` keeps the lives of its agents.
+pub fn store_of(root: str) -> str { "$root/store" }
 
 /// Leaves a line for the owner in the agent's `out` folder, if it has one. Whoever carries words to the
 /// owner elsewhere, such as to a phone, makes that folder, and takes each file away once it is sent.
 fn leave_out(root: str, name: str, key: str, line: str) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    if name.contains("/") { return }
     let folder = "${home_of(root, name)}/out"
     if !std.sys.Fs.exists(folder)? { return }
     let text = "{\"at\":${std.sys.Clock.wall().ns / 1_000_000},\"line\":$line}\n"
-    std.sys.Fs.write_atomic("$folder/${std.hash.xxh64(key, 0)}.json", std.bytes.of_str(text))?
+    std.sys.Fs.write_atomic("$folder/${std.hash.xxh64("$name $key", 0)}.json", std.bytes.of_str(text))?
 }
 
-/// Everything that is waiting for an agent.
-fn post_for(root: str, name: str) -> Vec<harness.core.Event> needs { Office, std.sys.Fs } {
-    let out: Vec<harness.core.Event> = []
-    if Office.job(name) is .Some(job) {
-        let boss = name[..name.find("/") ?? 0]
-        out.push(.Heard { key: "task", from: "agent:$boss", text: job.task.clone(), trust: .Team, urgent: true, reply_to: "" })
-    }
-    let folder = "${home_of(root, name)}/mail"
-    let entries = std.sys.Fs.list(folder) catch { _ => return out }
-    for e in entries {
-        // A file that is still being written has another name.
-        if !e.name.ends_with(".mail") { continue }
-        let bytes = std.sys.Fs.read("$folder/${e.name}") catch { _ => continue }
-        let reader: Option<bind.Reader> = try bind.reader_with_limit(bytes, bytes.len())
-        let .Some(r) = reader else { continue }
-        let event: Option<harness.core.Event> = try bind.Pack.unpack(bytes.view_of(), mut r)
-        if event is .Some(event) { out.push(event) }
-    }
-    out
+/// What this worker was hired for, as its boss has it. `.None` once nobody waits for it any more.
+pub fn job_of(name: str) -> Option<harness.core.Worker> needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let at = name.find("/") ?? return .None
+    let n: Option<u64> = try name[at + 1..].parse_u64()
+    let boss = harness.agent.peek(name[..at].clone())?
+    let .Some(n) = n else { return .None }
+    if boss is .Some(s) { for w in s.workers { if w.n == n { return .Some(w.clone()) } } }
+    .None
 }
 
-/// The agent has it in its log now.
-fn done_with(root: str, name: str, key: str) needs { std.sys.Fs } { let _ = try std.sys.Fs.remove(letter(root, name, key)) }
-
-fn result_of(worker: str) -> str { "$worker done" }
+/// Makes a worker, with its task waiting for it. Doing it again changes nothing.
+fn hire(boss: str, w: harness.core.Worker) needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
+    let now = std.num.max<i64>(std.sys.Clock.wall().ns / 1_000_000, 1).to_u64()
+    let task = harness.core.Event.Heard { key: "task", from: "agent:$boss", text: w.task.clone(), trust: .Team, urgent: true, reply_to: "" }
+    let _ = harness.store.Shelf.born("$boss/${w.n}", now, [], [harness.agent.letter(task)])?
+}
 
 /// Tells whoever hired a worker how it went, once there is nothing left for it to do. It may say so
 /// again after a crash, and only the first time counts.
-priv fn report(root: str, name: str, s: harness.core.State) needs { Office, std.sys.Fs } fails { std.sys.IoError } {
+fn report(name: str, s: harness.core.State) needs { Office, harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
     let at = name.find("/") ?? return
     let worker: Option<u64> = try name[at + 1..].parse_u64()
     let .Some(worker) = worker else { return }
@@ -68,5 +48,6 @@ priv fn report(root: str, name: str, s: harness.core.State) needs { Office, std.
     let words = ""
     for m in s.messages { if m.role == .Agent { words = ""; for p in m.parts { if p is .Text(t) { words.push(t) } } } }
     let text = if s.paused is .Some(why) { "It stopped before it was done, because $why. Its last words: $words" } else if words == "" { "It ended without a word." } else { words }
-    send(root, name[..at].clone(), result_of(name), .Returned { worker, text, cost: s.budget.total + s.budget.reserved })?
+    let _ = harness.agent.send(name[..at].clone(), .Returned { worker, text, cost: s.budget.total + s.budget.reserved })?
+    Office.ring()
 }

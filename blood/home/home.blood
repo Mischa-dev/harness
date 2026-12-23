@@ -7,7 +7,7 @@
 /// agents/ada/settings   what differs from the defaults
 /// agents/ada/skills/    how to do particular things: NAME/SKILL.md
 /// agents/ada/files/     where her tools may read and write
-/// agents/ada/1.log      everything that ever happened to her
+/// store/                everything that ever happened to anyone
 /// ```
 namespace harness.home
 
@@ -148,12 +148,15 @@ pub fn Home.model(h: Home, name: str) -> Option<Model> {
 
 /// Reads one agent. `now` is in Unix milliseconds, for its time zone.
 pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fails { harness.settings.Problem } {
-    if !harness.core.is_name(name) { fail harness.settings.Problem { file: "${h.root}/agents", line: 1, what: "a name has letters, digits, - and _" } }
-    let folder = "${h.root}/agents/$name"
+    if !harness.core.is_agent(name) { fail harness.settings.Problem { file: "${h.root}/agents", line: 1, what: "a name has letters, digits, - and _" } }
+    let folder = "${h.root}/agents/${harness.core.kind_of(name)}"
+    let own_name = name[harness.core.own_part(name)..].clone()
+    // Those who share a folder still don't see each other's files.
+    let files = if own_name == name { "$folder/files" } else { "$folder/files/$own_name" }
     let a = Agent {
         name: name.clone(), system: "", models: [], helper: "", programs: [], skills: skills_in(folder),
         servers: [], workspace: "", workspace_owner: "", worker_limit: 1_000_000,
-        policy: harness.policy.Policy.conservative("$folder/files"), rules: harness.core.Rules { gather: 60_000, sift: true },
+        policy: harness.policy.Policy.conservative(files), rules: harness.core.Rules { gather: 60_000, sift: true },
     }
     let owner = "your owner"
     let file = "$folder/settings"
@@ -228,7 +231,7 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
         a.rules.reserve = std.num.max<u64>(a.rules.reserve, most)
         a.rules.context = std.num.min<u64>(a.rules.context, model.context)
     }
-    a.system = system(name, owner, text_or_none("$folder/agent.md")?, a.skills)
+    a.system = system(own_name, owner, text_or_none("$folder/agent.md")?, a.skills)
     a
 }
 

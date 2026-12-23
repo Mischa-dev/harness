@@ -40,7 +40,7 @@ fn ran(program: str, stop: bool) -> (harness.policy.Output, Vec<str>) needs { st
     let out = provide { harness.agent.Door.Quiet(stop), harness.policy.Toolbox.Pretend(runs) } {
         provide { harness.policy.Toolbox.Code(policy.clone()) } {
             let gate = harness.policy.Gate.new(policy.clone())
-            let me = harness.policy.Caller { home: "/a", state: .{}, now: 0, rules: .{} }
+            let me = harness.policy.Caller { name: "a", home: "/a", state: .{}, now: 0, rules: .{} }
             match gate.clear("code", "{\"program\":${std.json.encode(program)}}", false, 5) {
                 .Go(cleared) => harness.policy.Toolbox.run(cleared, me) catch { harness.policy.ToolFailed { why } => harness.policy.Output { text: why.clone() } }
                 _ => harness.policy.Output { text: "not cleared" }

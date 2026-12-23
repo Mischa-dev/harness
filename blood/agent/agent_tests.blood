@@ -4,50 +4,116 @@ fn heard(n: u64) -> harness.core.Event {
     .Heard { key: "k$n", from: "Owner", text: "message $n", trust: .Owner, urgent: false, reply_to: "" }
 }
 
-fn add(home: str, from: u64, to: u64) -> harness.core.State
-    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, Unreadable, harness.log.Corrupt, harness.log.Busy } {
-    live(home, [heard(n) for n in from..to])?
+fn add(name: str, from: u64, to: u64) -> harness.core.State
+    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, Unreadable, harness.store.Corrupt, harness.store.Busy } {
+    live(name, [heard(n) for n in from..to])?
 }
 
 /// Opens, adds, saves and closes, like one short run of the runtime.
-fn live(home: str, events: Vec<harness.core.Event>) -> harness.core.State
-    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, Unreadable, harness.log.Corrupt, harness.log.Busy } {
-    let a = Agent.open(home)?
-    defer Agent.close(move a)
-    for e in events { a.note(e.clone()) }
-    a.save()?
-    a.tidy()?
-    a.state().to_owned()
+fn live(name: str, events: Vec<harness.core.Event>) -> harness.core.State
+    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, Unreadable, harness.store.Corrupt, harness.store.Busy } {
+    let store = harness.store.take_out("/s")?
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } {
+        let a = Agent.open(name)?
+        for e in events { a.note(e.clone()) }
+        a.rest(0)?
+        let again = relive(name)?
+        if again != .Some(a.state().to_owned()) { fail Unreadable {} }
+        a.state().to_owned()
+    }
+}
+
+/// Something happens, and the program ends before that is saved.
+fn note_only(name: str, event: harness.core.Event)
+    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, Unreadable, harness.store.Corrupt, harness.store.Busy } {
+    let store = harness.store.take_out("/s")?
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } { let a = Agent.open(name)?; a.note(event.clone()) }
 }
 
 test "an agent comes back exactly as it was" {
     provide { std.sys.MemFs, std.sys.Clock.Test } {
-        let before = add("/a", 0, 20)?
+        let before = add("a", 0, 20)?
         assert before.inbox.len() == 20
-        assert add("/a", 0, 0)? == before
+        let _ = add("b", 3, 4)?
+        assert add("a", 0, 0)? == before
     }
 }
 
 test "what was noted but not saved is gone after a crash, and the rest is there" {
     provide { std.sys.MemFs, std.sys.Clock.Test } {
-        let _ = add("/a", 0, 3)?
-        let a = Agent.open("/a")?
-        a.note(heard(9))
-        a.close()
-        assert add("/a", 0, 0)?.inbox.len() == 3
+        let _ = add("a", 0, 3)?
+        note_only("a", heard(9))?
+        assert add("a", 0, 0)?.inbox.len() == 3
     }
 }
 
-test "a long life moves to a new log, and both ways of reading it agree" {
+test "however its life is read, it is the same life" {
     provide { std.sys.MemFs, std.sys.Clock.Test } {
-        let _ = live("/a", [.Noted { key: "n", text: "x".repeat(LONG) }, heard(1)])?
-        let state = add("/a", 2, 3)?
-        assert logs_in("/a")? == [1, 2]
-        assert add("/a", 0, 0)? == state
-        assert whole_life("/a", [1, 2])? == state
-        // A crash can leave the new log empty. Then the older ones tell the whole story.
-        std.sys.Fs.write("/a/3.log", [])?
-        assert add("/a", 0, 0)? == state
+        // Some of these are long enough to have the state kept, and then there is more after it.
+        for n in 0..12u64 {
+            let _ = live("a", [.Noted { key: "n$n", text: "x".repeat(if n % 3 == 0 { SHORT * 2 } else { 10 }) }, heard(n)])?
+        }
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            assert Agent.open("a")?.count() == 24
+            for from in 0..25u32 {
+                let next = from
+                each_of("a", from) { n, e => assert n == next; assert (e.event is .Heard { .. }) == (n % 2 == 1); next += 1 }?
+                assert next == 24 || from == 24
+            }
+        }
+    }
+}
+
+test "a letter is taken once, whenever the crash comes" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let _ = Agent.open("a")?
+            assert send("a", heard(1))? && !send("nobody", heard(1))?
+            // Taken, but not saved.
+            let first = Agent.open("a")?
+            assert first.letters()?.len() == 1 && first.letters()?.is_empty()
+            let a = Agent.open("a")?
+            for e in a.letters()? { a.note(e.clone()) }
+            assert send("a", heard(2))?
+            // It rests without knowing of the second letter, and that still wakes it.
+            a.rest(0)?
+            assert harness.store.Shelf.due(std.u64.MAX / 65_536, 5)?.0 == ["a"]
+            let again = Agent.open("a")?
+            assert again.letters()? == [heard(2)]
+        }
+    }
+}
+
+test "an agent from before there was a store moves in with all of its life" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        std.sys.Fs.make_dir_all("/old/mail")?
+        let state = harness.core.State {}
+        for n in 1..4u64 {
+            let log = harness.log.Log.open("/old/$n.log", { _ => () })?
+            defer harness.log.Log.close(move log)
+            for i in 0..3u64 {
+                let b = std.bytes.Bytes.new()
+                let e = harness.core.Entry { at: 1, event: heard(n * 10 + i) }
+                state.apply(e)
+                pack(e, mut b)
+                log.append(b)?
+            }
+        }
+        std.sys.Fs.write("/old/mail/1-2.mail", letter(heard(99)).view_of().to_vec())?
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            assert bring_in("a", "/old")? && !bring_in("a", "/old")? && !bring_in("b", "/none")?
+            assert peek("a")? == .Some(state)
+            let a = Agent.open("a")?
+            assert a.count() == 9 && a.letters()? == [heard(99)]
+        }
     }
 }
 
