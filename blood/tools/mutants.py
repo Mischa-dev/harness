@@ -108,6 +108,7 @@ MUTANTS = [
     ("what led to a dropped note is brought up again", "agent/past.blood", "    hidden.append_cloned(state.faded)\n", ""),
     ("marks of someone else are believed", "agent/marks.blood", "if end.is_own(last)? { return end.next }", "if true { return end.next }"),
     ("damaged marks are believed", "agent/marks.blood", "if std.bytes.load_u32_le(b, at) != sum_of(b.view_range(at + 4, end)) { return .None }", ""),
+    ("a message that comes twice cuts the call it is about", "host/board.blood", "if !b.away.contains(name) {\n                    let _ = b.places", "if true {\n                    let _ = b.places"),
     ("a hole in the marks is passed over", "agent/marks.blood", "if p.first != known || p.next <= p.first { room = 0; break }", "if p.next <= p.first { room = 0; break }"),
 
     # The store.

@@ -62,6 +62,7 @@ fn with_host(what: str)
                 "broken" => broken(root, mut a)?
                 "given_up" => given_up(root, mut a)?
                 "halted" => halted(root, mut a)?
+                "twice" => twice(root, mut a)?
                 _ => removed(root, mut a)?
             }
         }
@@ -111,6 +112,26 @@ fn given_up(root: str, mut a: harness.agent.Agent)
 }
 
 test "whoever can't be woken isn't woken again at once" { provide { std.sys.Host } { provide { harness.net.Traffic.Pooled } { with_host("given_up")? } } }
+
+fn twice(root: str, mut a: harness.agent.Agent)
+    needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let _ = Office.leave("a", said("1", "first question"))
+    let w = Office.work(1, 4)
+    let desk = w.wake[w.wake.len() - 1]
+    once(root, mut a)?
+    assert Office.rest(desk)
+    Office.asleep(desk)
+    let s = Office.outgoing()
+    let .Some(s) = move s else { assert false; return }
+    let n = s.n
+    s.close()
+    let _ = Office.leave("a", said("1", "first question"))
+    assert Office.cuts().is_empty()
+    let _ = Office.leave("a", said("2", "another question"))
+    assert Office.cuts() == [n]
+}
+
+test "a message that comes again while its answer is on the way cuts nothing" { provide { std.sys.Host } { provide { harness.net.Traffic.Pooled } { with_host("twice")? } } }
 
 fn halted(_root: str, mut _a: harness.agent.Agent)
     needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, harness.agent.Unreadable } {

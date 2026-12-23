@@ -359,6 +359,19 @@ def test_an_idle_harness_never_wakes():
         before = wakes(); assert len(before) >= 2; time.sleep(5); assert wakes() == before, (before, wakes())
     finally: h.close()
 
+def test_a_message_that_comes_twice_is_asked_once():
+    def brain(a): time.sleep(1); return say("Done.")
+    h = Home(brain)
+    try:
+        c = h.start(); c.send(to="ada", say="hello", key="k1")
+        # The agent has long been waiting for its model when the same message comes again.
+        time.sleep(0.4); c.send(to="ada", say="hello", key="k1"); c.until("said", "Done."); time.sleep(0.3)
+        assert len(h.provider.asked) == 1, len(h.provider.asked)
+        # Another one does break in.
+        c.send(to="ada", say="more", key="k2"); time.sleep(0.4); c.send(to="ada", say="stop that, do this", key="k3"); c.until("said", "Done."); time.sleep(0.3)
+        assert len(h.provider.asked) == 3, len(h.provider.asked)
+    finally: h.close()
+
 def test_the_page_opens_only_for_the_owner():
     h = Home(lambda a: say("Good morning."))
     c = h.start(); p, port, word = web(h)
@@ -380,7 +393,7 @@ def test_the_page_opens_only_for_the_owner():
         c.send(to="ada"); assert ask("/line", hello)[0] == 202; assert ask("/line", hello)[0] == 202
         c.until("said", "Good morning."); time.sleep(0.2)
         life = json.loads(ask("/log/ada")[1]); assert [s["who"] for s in life if s["who"]] == ["you", "ada"], life
-        assert json.loads(ask("/agents")[1])[0]["name"] == "ada" and len(h.provider.asked) == 1
+        agents = json.loads(ask("/agents")[1]); assert agents[0]["name"] == "ada" and len(h.provider.asked) == 1, (agents, len(h.provider.asked))
         # Half a request and silence keep nobody else waiting.
         slow = [socket.create_connection(("127.0.0.1", int(port))) for _ in range(20)]
         for s in slow: s.send(b"POST /line HTTP/1.1\r\nhost: x")

@@ -313,5 +313,11 @@ first version. The table is only written once the history is 32 MB ahead of it, 
 of that. Now it is also written once everyone has rested for a second and it is 1 MB behind. With 1,050 turns
 that makes 11 ms of 28. A kill in the middle of work still costs the whole.
 
+**A test that failed one time in thirty** turned out to be right. When the same message came twice while its agent
+waited for the model, the host had forgotten the first, took the second for something new and urgent, cut the call
+and made it again. The log was right, and the model was paid for twice. It came with part 2, when waiting agents
+began to leave memory. With a real model, which takes seconds, it would have happened to every message that is
+delivered twice. Now a waiting agent keeps its desk, and there is a test at both levels.
+
 **What held:** the million agents and their work after kills, no processor time at rest, open-loop timing under steady
 load, that `found` can't be had by chance, and that the sets don't overlap.

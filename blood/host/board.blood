@@ -280,10 +280,14 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
             let again = std.mem.replace(mut b.desks[desk].again, false)
             let name = b.desks[desk].name.clone()
             if !b.has_work(desk) {
-                let _ = b.places.remove(name)
                 b.desks[desk].stop = false
-                b.desks[desk].urgent_key = ""
-                b.free.push(desk)
+                // One that waits for its model keeps its desk. Or the message it is about, should it come
+                // again, would be taken for a new one and cut the call.
+                if !b.away.contains(name) {
+                    let _ = b.places.remove(name)
+                    b.desks[desk].urgent_key = ""
+                    b.free.push(desk)
+                }
             } else { b.line_up(desk) }
             if again { name } else { "" }
         }

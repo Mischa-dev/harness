@@ -33,6 +33,7 @@ A running harness also uses these:
 - **Whoever can open the socket speaks as the owner.** The same goes for whoever holds the phone that `harness phone` is paired with. With `approve no` they can talk and can't allow anything.
 - **Telegram can read what goes through it.** Messages to bots aren't encrypted end to end.
 - **A crash right after an answer can show it twice** to whoever is watching. The agent tells it again if it couldn't note that it had. It was 1 of 5,000 in the last run. The files that `harness phone` sends from have a key, so there it comes once.
+- **A letter to many at once that is sent twice** with the same key makes those who are waiting for a model ask again. It is still answered once.
 - **A crash of `harness phone` right after it sent something can send it again.**
 - **An address can carry a message.** An agent that may read any page can put what it knows into the address, and the site sees it. Set the tool to `ask` for an agent that knows secrets.
 - **Code Mode has limits on steps and memory, and none on time.** Tools it calls have their own.
