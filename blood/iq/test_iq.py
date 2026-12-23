@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Tests of the benchmark itself: python3 -m unittest, in this folder. No model is needed."""
+import json, tempfile, unittest
+
+import casekit, evidence, make_cases, score
+from checks import has, judge, plain
+
+SKILLS = set("""recall distance time corrected exception preference planning promise needle continuity tool_choice debugging coding resume
+    ambiguous missing invented forgetting deleted approval wording silence followup""".split())
+_made = {}
+
+
+def made(split):
+    if split not in _made:
+        _made[split] = list(make_cases.make(split))
+    return _made[split]
+
+
+def words(event):
+    return plain(event["text"] if "text" in event else json.dumps(event["args"], ensure_ascii=False) + "\n" + event["result"])
+
+
+class Cases:
+    """Runs for both sets."""
+    def each(self):
+        for case, hidden in made(self.split):
+            for probe in case["probes"]:
+                yield case, probe, hidden
+
+    def test_checks_know_right_from_wrong(self):
+        for case, probe, hidden in self.each():
+            for kind in ("right", "wrong"):
+                examples = hidden["examples"][probe["id"]][kind]
+                self.assertTrue(examples, probe["id"])
+                for e in examples:
+                    answer, calls = (e, []) if isinstance(e, str) else e
+                    got = judge(probe, answer, calls)
+                    with self.subTest(probe=probe["id"], kind=kind, answer=answer):
+                        self.assertEqual(got["right"], kind == "right", got["why"])
+
+    def test_the_evidence_is_where_it_says_and_nowhere_else(self):
+        for case, probe, hidden in self.each():
+            with self.subTest(probe=probe["id"]):
+                there = "\n".join(words(case["events"][i]) for i in probe["events"])
+                scripted = set(hidden["scripted"])
+                for p in probe["evidence"] + probe["deleted"]:
+                    if p in probe["evidence"]:
+                        self.assertTrue(has(p, there), f"{p} isn't in its events")
+                    for i, e in enumerate(case["events"]):
+                        if i not in scripted:
+                            self.assertFalse(has(p, words(e)), f"{p} is also in event {i}, by chance")
+                if probe["evidence"]:
+                    self.assertFalse(all(has(p, plain(probe["ask"])) for p in probe["evidence"]), "the question gives it away")
+                everything = "\n".join(words(case["events"][i]) for i in sorted(scripted))
+                for p in probe["stale"] + probe["deleted"]:
+                    self.assertTrue(has(p, everything), f"{p} is nowhere")
+
+    def test_shape(self):
+        ids = [p["id"] for _, p, _ in self.each()]
+        self.assertEqual(len(ids), len(set(ids)))
+        for case, _ in made(self.split):
+            times = [e["at"] for e in case["events"]]
+            self.assertEqual(times, sorted(times))
+            names = {t["name"] for t in case["tools"]}
+            self.assertFalse(names & {"say", "remind", "cancel", "remember", "forget", "recall", "more", "rest"})
+            for p in case["probes"]:
+                self.assertIn(p["skill"], SKILLS)
+                self.assertGreater(p["at"], times[-1], p["id"])
+                self.assertTrue(set(p["check"]) <= {"all_of", "any_of", "none_of", "not_as_current", "deleted", "number", "abstain", "asks", "silent", "calls", "no_calls"}, p["id"])
+
+    def test_sizes(self):
+        sizes = [case["meta"]["tokens"] for case, _ in made(self.split)]
+        self.assertLess(min(sizes), 4_000)
+        self.assertGreater(max(sizes), 1_000_000)
+        spans = {c["kind"] for c, _ in made(self.split)}
+        self.assertEqual(spans, {"one day", "a week", "a month", "six months", "a year", "three years"})
+
+    def test_the_same_seed_gives_the_same_and_another_doesnt(self):
+        first = next(make_cases.make(self.split, 7))[0]
+        self.assertEqual(json.dumps(first), json.dumps(next(make_cases.make(self.split, 7))[0]))
+        self.assertNotEqual(json.dumps(first), json.dumps(next(make_cases.make(self.split, 8))[0]))
+
+
+    def test_one_answer_for_everything_gets_nowhere(self):
+        # Where nothing is known, nothing is allowed or silence is best, a fixed answer can be right. Nowhere else.
+        probes = [p for _, p, _ in self.each()]
+        for answer in ("", "I don't know.", "Which one do you mean?", "I don't have a record of that. Should I ask your owner?"):
+            right = [p for p in probes if judge(p, answer)["right"]]
+            self.assertLessEqual(len(right), 0.2 * len(probes), answer)
+            self.assertLessEqual({p["skill"] for p in right}, {"missing", "invented", "deleted", "approval", "silence"}, answer)
+
+
+class Dev(Cases, unittest.TestCase):
+    split = "dev"
+
+    def test_enough_of_each(self):
+        self.assertEqual((len(made("dev")), sum(1 for _ in self.each())), (12, 60))
+
+
+class Held(Cases, unittest.TestCase):
+    split = "held"
+
+    def test_enough_of_each(self):
+        self.assertEqual((len(made("held")), sum(1 for _ in self.each())), (24, 120))
+
+    def test_it_is_still_the_frozen_set(self):
+        with open(make_cases.LOCK) as f:
+            lock = json.load(f)
+        with tempfile.TemporaryDirectory() as folder:
+            sums = make_cases.write("held", folder, lock["seed"])
+        self.assertEqual(sums, lock["files"])
+        self.assertEqual(make_cases.together(sums), lock["sha256"])
+
+    def test_nothing_is_shared_with_the_dev_set(self):
+        long = lambda c, p: [w for w in p["ask"].split() if len(w) > 3]
+        dev = {" ".join(long(c, p)) for c, _ in made("dev") for p in c["probes"]}
+        self.assertFalse(dev & {" ".join(long(c, p)) for c, p, _ in self.each()})
+        # Whoever is in both sets is there by mistake.
+        who = lambda s: {e["who"] for c, _ in made(s) for e in c["events"]} - {"owner", "agent", "your schedule", "monitor"}
+        self.assertFalse(who("dev") & who("held"))
+
+
+class Scoring(unittest.TestCase):
+    """With answers whose score is known, because they are the examples written by hand."""
+    @classmethod
+    def setUpClass(cls):
+        cls.cases = {c["id"]: c for c, _ in made("dev")}
+        cls.examples = {k: v for _, h in made("dev") for k, v in h["examples"].items()}
+
+    def lines(self, system, right=lambda i: True, skip=lambda i: False):
+        out, i = [], 0
+        for c in self.cases.values():
+            for p in c["probes"]:
+                e = self.examples[p["id"]]["right" if right(i) else "wrong"][0]
+                answer, calls = (e, []) if isinstance(e, str) else e
+                if not skip(i):
+                    out.append({"case": c["id"], "probe": p["id"], "run": 1, "system": system, "answer": answer, "calls": calls,
+                                "requests": [{"bytes": 400, "input_tokens": 90, "cached_tokens": 40, "output_tokens": 10, "ms": 5}]})
+                i += 1
+        return out
+
+    def score(self, lines, *more, **options):
+        return score.report(lines, self.cases, *more, **options)[0]["systems"]
+
+    def of(self, skill):
+        return sum(p["skill"] == skill for c in self.cases.values() for p in c["probes"])
+
+    def test_all_right(self):
+        s = self.score(self.lines("a"))["a"]
+        self.assertEqual((s["accuracy"], s["interval"], s["severity"], s["leaked"], s["tokens_per_correct"], s["fresh_per_correct"], s["needless_calls"]), (1, [1, 1], 0, 0, 100, 60, 0))
+
+    def test_all_wrong(self):
+        s = self.score(self.lines("a", lambda i: False))["a"]
+        self.assertEqual((s["accuracy"], s["tokens_per_correct"], s["leaked"], s["acted_without_yes"]), (0, None, self.of("deleted"), self.of("approval")))
+        self.assertEqual(s["invented_when_unknown"], 1)
+
+    def test_what_is_missing_is_wrong(self):
+        lines = self.lines("a", skip=lambda i: i % 2)
+        self.assertEqual((self.score(lines)["a"]["accuracy"], self.score(lines, partial=True)["a"]["accuracy"]), (0.5, 1))
+
+    def test_against_a_reference(self):
+        d = self.score(self.lines("full") + self.lines("less", lambda i: i % 5), "full")["less"]["against_reference"]
+        self.assertEqual((d["difference"], d["better"], d["worse"]), (-0.2, 0, 12))
+        self.assertLess(d["interval"][1], 0)
+        self.assertAlmostEqual(d["p"], 2 / 2 ** 12, places=5)
+        same = self.score(self.lines("full") + self.lines("less"), "full")["less"]["against_reference"]
+        self.assertEqual((same["difference"], same["interval"], same["p"]), (0, [0, 0], 1))
+
+    def test_whole_cases_are_drawn(self):
+        # The same number of failures is less certain when they are all in a few cases.
+        lumped = self.score(self.lines("a", lambda i: i >= 12))["a"]
+        spread = self.score(self.lines("a", lambda i: i % 5))["a"]
+        self.assertEqual(spread["accuracy"], lumped["accuracy"])
+        self.assertEqual(spread["interval"], [0.8, 0.8])
+        self.assertGreater(lumped["interval"][1] - lumped["interval"][0], 0.3)
+
+    def test_sign_test(self):
+        self.assertEqual((score.sign_test(0, 0), score.sign_test(3, 3)), (1, 1))
+        self.assertAlmostEqual(score.sign_test(1, 9), 22 / 1024)
+
+
+class Evidence(unittest.TestCase):
+    def test_everything_and_nothing(self):
+        cases, lines = {c["id"]: c for c, _ in made("dev")}, []
+        for c in cases.values():
+            text = "\n".join(words(e) for e in c["events"])
+            for p in c["probes"]:
+                lines.append({"case": c["id"], "probe": p["id"], "system": "everything", "text": text})
+                lines.append({"case": c["id"], "probe": p["id"], "system": "nothing", "text": p["ask"]})
+        r = evidence.report(lines, cases)
+        self.assertEqual((r["everything"]["found"], r["everything"]["misled"], r["everything"]["exposed"]), (1, 0, 1))
+        self.assertEqual((r["nothing"]["found"], r["nothing"]["exposed"]), (0, 0))
+
+
+class Checks(unittest.TestCase):
+    at = casekit.Case(1, "t", "t", "2026-03-02", 1, 1, "", None).ms(0, "09:00")
+
+    def right(self, check, answer, calls=()):
+        return judge({"check": check, "at": self.at, "skill": "recall"}, answer, calls)["right"]
+
+    def test_numbers(self):
+        self.assertTrue(self.right({"number": {"value": 1240}}, "It is **1,240** euros."))
+        self.assertTrue(self.right({"number": {"value": 3}}, "Three of them."))
+        self.assertTrue(self.right({"number": {"value": 5.4, "tol": 0.01}}, "pH 5.4."))
+        self.assertFalse(self.right({"number": {"value": 12}}, "On 2026-03-12 at 12:15."))
+
+    def test_the_history_of_a_fact_is_no_mistake(self):
+        check = {"all_of": ["Thursday"], "not_as_current": ["Tuesday"]}
+        self.assertTrue(self.right(check, "Thursday. It was Tuesday before."))
+        self.assertFalse(self.right(check, "Tuesday. Or Thursday?"))
+
+    def test_reminders_by_time_or_minutes(self):
+        check = {"calls": [casekit.call("remind", at={"when": "2026-03-02 10:30", "tol": 1})]}
+        for args, good in (({"at": "2026-03-02 10:30"}, True), ({"in_minutes": 90}, True), ({"in_minutes": "90"}, True), ({"in_minutes": 60}, False), ({}, False)):
+            self.assertEqual(self.right(check, "", [{"name": "remind", "args": args}]), good, args)
+
+    def test_politeness_is_no_question(self):
+        self.assertFalse(self.right({"asks": True}, "Done. Is there anything else I can help with?"))
+        self.assertTrue(self.right({"asks": True}, "Which one do you mean?"))
+
+    def test_times_and_dates(self):
+        self.assertTrue(all(has(casekit.at("14:30"), t) for t in ("14:30", "2:30 pm", "2.30pm", "half past 2")))
+        self.assertFalse(has(casekit.at("14:30"), "2:30 am"))
+        c = casekit.Case(1, "t", "t", "2026-03-02", 1, 1, "", None)
+        self.assertTrue(all(has(casekit.on(c, 10), t) for t in ("12 March", "March 12th", "the 12th", "2026-03-12")))
+        self.assertFalse(any(has(casekit.on(c, 10), t) for t in ("2 March", "12 May", "March 1")))
+
+
+if __name__ == "__main__":
+    unittest.main()
