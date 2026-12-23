@@ -21,6 +21,9 @@ pub linear struct Desk {
     /// It only looks whether there is anything to do, as everyone does when the host starts. One does
     /// that at a time: with a thread for each, a thousand resting agents take 5 MB and not 2.
     looking: bool
+    /// The key of the last message that couldn't wait. A sender who isn't sure sends it again, and
+    /// that is no reason to cut the answer to it short.
+    urgent_key: str
 }
 
 pub linear struct Board {
@@ -60,7 +63,7 @@ priv fn Board.add(mut b: Board, name: str, due: i64, move job: Option<harness.co
         return
     }
     b.places.insert(name.clone(), b.desks.len())
-    b.desks.push_linear(Desk { name: name.clone(), mail: [], awake: false, stop: false, due, bell: .None, post: true, job, looking })
+    b.desks.push_linear(Desk { name: name.clone(), mail: [], awake: false, stop: false, due, bell: .None, post: true, job, looking, urgent_key: "" })
 }
 
 fn Board.close(move b: Board) {
@@ -125,6 +128,11 @@ pub layer Office.Open(board: Shared<Mutex<Board>>, bell: std.sys.Waker): Office 
             let place = b.place(name)
             if place is .Some(i) {
                 if event is .Halted { b.desks[i].stop = true }
+                let event = if event is .Heard { key, from, text, trust, urgent: true, reply_to } {
+                    let again = b.desks[i].urgent_key == key
+                    if !again { b.desks[i].urgent_key = key.clone() }
+                    harness.core.Event.Heard { key: key.clone(), from: from.clone(), text: text.clone(), trust, urgent: !again, reply_to: reply_to.clone() }
+                } else { event.clone() }
                 b.desks[i].mail.push(event.clone())
                 if is_urgent(event) && b.desks[i].bell is .Some(bell) { bell.wake() }
             }

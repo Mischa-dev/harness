@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests bin/harness from the outside, with a pretend model: e2e.py [WORDS]. Each test has a home of its
 own, and they run side by side. WORDS picks the tests with these words in their names."""
-import concurrent.futures, json, os, random, re, subprocess, sys, threading, time, traceback
+import concurrent.futures, http.client, json, os, random, re, shutil, socket, subprocess, sys, threading, time, traceback
 from pretend import *
 
 TOOL_SERVER = '''
@@ -285,6 +285,55 @@ def test_webhooks_wake_an_agent_only_when_they_are_genuine():
     finally:
         if hook: hook.terminate()
         h.close()
+
+def web(h):
+    """Starts `harness web`. Gives its process, its port and the word that opens it."""
+    p = subprocess.Popen([BIN + "/harness", "web", "0"], env={**os.environ, "HARNESS_HOME": h.path}, stdout=subprocess.PIPE, text=True)
+    return p, *re.search(r"http://127.0.0.1:(\d+)/#(\w{32})", p.stdout.readline()).groups()
+
+def test_the_page_opens_only_for_the_owner():
+    h = Home(lambda a: say("Good morning."))
+    c = h.start(); p, port, word = web(h)
+    try:
+        def ask(path, body=None, word=word, host=f"127.0.0.1:{port}"):
+            w = http.client.HTTPConnection("127.0.0.1", int(port), timeout=10)
+            w.request("POST" if body is not None else "GET", path, body, {"Host": host, "Authorization": "Bearer " + word})
+            r = w.getresponse(); return r.status, r.read().decode()
+        status, page = ask("/", word=""); assert status == 200 and word not in page
+        hello = json.dumps({"to": "ada", "say": "hello", "key": "k1"})
+        for path, body in [("/agents", None), ("/log/ada", None), ("/watch/ada", None), ("/line", hello)]:
+            for wrong in ["", "x", word[:-1], word + "0", "0" * 32]: assert ask(path, body, word=wrong)[0] == 401, path
+            # A page elsewhere that points its own name at this machine.
+            assert ask(path, body, host="evil.example")[0] == 403, path
+        assert ask("/log/..%2fada")[0] == 404 and ask("/log/../ada")[0] == 404 and ask("/log/nobody")[0] == 404 and ask("/harness.sock")[0] == 404
+        assert not h.provider.asked, "a stranger got through"
+        for bad in ["", "[]", "{}", '{"quit":true}', '{"to":"ada/../b"}', '{"to":"ada","quit":true,"news":"x"}']: ask("/line", bad)
+        assert "Running." in h.run().stdout, "the page could end the harness"
+        c.send(to="ada"); assert ask("/line", hello)[0] == 202; assert ask("/line", hello)[0] == 202
+        c.until("said", "Good morning."); time.sleep(0.2)
+        life = json.loads(ask("/log/ada")[1]); assert [s["who"] for s in life if s["who"]] == ["you", "ada"], life
+        assert json.loads(ask("/agents")[1])[0]["name"] == "ada" and len(h.provider.asked) == 1
+        # Half a request and silence keep nobody else waiting.
+        slow = [socket.create_connection(("127.0.0.1", int(port))) for _ in range(20)]
+        for s in slow: s.send(b"POST /line HTTP/1.1\r\nhost: x")
+        began = time.time(); assert ask("/agents")[0] == 200 and time.time() - began < 1
+        for s in slow: s.close()
+        assert p.poll() is None
+    finally: p.terminate(); p.wait(); h.close()
+
+def test_the_page_in_a_browser():
+    if not shutil.which("node") or subprocess.run(["node", "-e", "require('playwright')"], capture_output=True).returncode: return "skipped: no Playwright here"
+    def brain(a):
+        if not a.tools: return say("It was paid.")
+        if "earlier call" in newest(a): return say("Rent is paid. <img src=x onerror=document.title='broken'>")
+        if results(a): return say("I need your yes for the rent.")
+        return call("bank__pay", bill="rent") if "rent" in newest(a) else say("Hello, Sam.")
+    h = Home(brain); paid = with_server(h, {"pay": "ask"}); h.start(); p, port, word = web(h)
+    try:
+        out = subprocess.run(["node", "full/page.js", f"http://127.0.0.1:{port}/#{word}", os.environ.get("PICTURES", "")], capture_output=True, text=True, timeout=60)
+        assert out.returncode == 0, out.stdout + out.stderr
+        assert paid() == ["rent"], paid()
+    finally: p.terminate(); p.wait(); h.close()
 
 def crash(seed):
     """Kills the harness at random moments while messages come in and payments go out. Every message

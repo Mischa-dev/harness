@@ -15,7 +15,7 @@ A running harness also uses these:
 ## What it can't do yet
 
 - **Linux only.** macOS and Windows would need other sandboxes and other ways to wait.
-- **No graphical interface.** There is the command line, a chat in the terminal, and a socket that speaks lines of JSON.
+- **The page is plain.** `harness web` shows conversations and open questions, for this machine only. Settings, skills and notes are files. The page has no Markdown and no pictures.
 - **Embedding means another process**, or a Blood program that uses the packages. There is no C library and no WASM build.
 - **No pictures, sound or files in messages.** Text only.
 - **Channels:** the terminal, webhooks, scripts and Agent Workspace. Anything else, such as Telegram, needs an MCP server or a small program that talks to the socket.

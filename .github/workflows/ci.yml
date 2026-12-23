@@ -62,5 +62,6 @@ jobs:
           sudo python3 broker/e2e.py bin/broker
       - run: bin/exam exam/scenarios
       - run: python3 demo/demo.py --fast
-      - run: make bin/script && python3 script/cli/compare.py bin/script --random 5000
+      # Its Node is the one the runner brings.
+      - run: node --version && make bin/script && python3 script/cli/compare.py bin/script --random 5000
       - run: make small OUT=bin/small && ls -l bin/small

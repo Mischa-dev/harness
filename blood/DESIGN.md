@@ -93,6 +93,7 @@ The loop is `next`, a plain function on plain data. A different loop is a differ
 - **A thread only for who is awake.** Everything waits in one `epoll` call. An idle agent has no thread, timer or open file.
 - **At the start they look around one at a time**, except those with mail. With a thread for each, 1,000 agents took 6.5 MB and now take 3.4.
 - **A trusted terminal is whoever can open the socket.** The folder is closed to other users.
+- **The page in the browser is a client like the terminal,** in a process of its own that runs only while you want it. Its address holds a random word, and every request needs it. Requests for another host name are refused, so a page from elsewhere can't use it. What an agent wrote is shown as text and never as HTML.
 
 ## Carried over from the earlier versions
 

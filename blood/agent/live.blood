@@ -68,7 +68,10 @@ pub fn Agent.live(mut a: Agent, setup: Setup) -> Option<i64>
     fails { std.sys.IoError } {
     loop {
         let mail = Door.take()
-        for e in mail { a.note(e.clone()) }
+        for e in mail {
+            if e is .Heard { key, .. } && a.state.has_heard(key) { continue }
+            a.note(e.clone())
+        }
         if !mail.is_empty() {
             a.save()?
             for e in mail {

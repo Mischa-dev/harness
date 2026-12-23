@@ -1,0 +1,188 @@
+/// `harness web`: a page to talk to your agents, for this machine's own browser.
+///
+/// The page and the terminal say and see the same: both send lines to the harness's socket, and read
+/// what happened from the logs. This only carries them. It is one thread, runs only while you want
+/// it, and the harness doesn't know it is there.
+///
+/// Whoever can use it speaks as the owner. So every request needs the word from the address it
+/// printed, which never leaves the browser's side of the `#`, and has to be for this machine by name.
+namespace harness.full
+
+/// One browser connection. It asks once. A request to watch stays open and is fed by `line`.
+linear struct Tab {
+    id: u64
+    fd: std.os.Fd
+    input: std.bytes.Bytes
+    line: Option<std.os.Fd>
+    gone: bool
+}
+
+const LARGEST_ASK: u64 = 1_048_576
+/// Entries of a log that the page shows.
+const SHOWN: u64 = 300
+/// More browser connections than this are turned away.
+const TABS: u64 = 200
+
+/// What the poller calls a tab's browser and its line to the harness. 0 is the listener.
+priv fn browser_of(id: u64) -> u64 { id * 2 }
+
+priv fn line_of(id: u64) -> u64 { id * 2 + 1 }
+
+fn web(root: str, port: u16) needs { Machine } fails { std.sys.IoError, Oops } {
+    if !answers(socket_of(root)) { fail oops("The harness isn't running. Start it with: harness start") }
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(port), .{})?
+    defer std.sys.Net.close_quiet(move listener)
+    let me = "127.0.0.1:${std.sys.Net.local_port(listener)?}"
+    let word = secret_word()?
+    say("Open http://$me/#$word\n\nWhoever has this address can speak as you. Ctrl-C ends it.\n")
+    let poller = std.sys.Poll.open()?
+    defer { let _ = try std.sys.Poll.close(mut poller) }
+    std.sys.Poll.register_fd(mut poller, listener.borrow(), .{ raw: 0 }, std.sys.Interest.of(.Readable))?
+    let tabs: Vec<Tab> = Vec.new_linear<Tab>()
+    defer tabs.drain_with { move t => t.close() }
+    let events: Vec<std.sys.PollEvent> = []
+    let count: u64 = 0
+    while true {
+        let _ = std.sys.Poll.wait(mut poller, mut events, .None)?
+        for e in events {
+            if e.token.raw == 0 {
+                count += 1
+                let _ = try let_tab_in(listener, count, mut poller, mut tabs)
+                continue
+            }
+            let .Some(i) = tabs.find_index { t => browser_of(t.id) == e.token.raw || line_of(t.id) == e.token.raw } else { continue }
+            let done: Option<bool> = try { if e.token.raw == line_of(tabs[i].id) { tabs[i].pass_on()? } else { tabs[i].hear(root, me, word, mut poller)? } }
+            if done ?? true { tabs[i].gone = true }
+        }
+        while tabs.find_index({ t => t.gone }) is .Some(i) {
+            let .Some(t) = tabs.try_remove(i) else { break }
+            t.close()
+        }
+    }
+}
+
+/// 32 random hexadecimal digits.
+priv fn secret_word() -> str needs { std.sys.Random } fails { Oops } {
+    let bytes = std.sys.Random.bytes(16) catch { _ => fail oops("This machine has no random numbers to give.") }
+    let out = std.bytes.Bytes.new()
+    for b in bytes { out.push_hex(b.to_u64(), 2, .Lower) }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn let_tab_in(listener: std.os.Fd, id: u64, mut poller: std.sys.Poller, mut tabs: Vec<Tab>)
+    needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+    let fd = std.sys.Net.accept(listener)?
+    if tabs.len() >= TABS { std.sys.Net.close_quiet(move fd); return }
+    errdefer std.sys.Net.close_quiet(move fd)
+    std.sys.Poll.register_fd(mut poller, fd.borrow(), .{ raw: browser_of(id) }, std.sys.Interest.of(.Readable))?
+    tabs.push_linear(Tab { id, fd, input: std.bytes.Bytes.new(), line: .None, gone: false })
+}
+
+priv fn Tab.close(move t: Tab) needs { std.sys.Net } {
+    let Tab { fd, line, .. } = move t
+    std.sys.Net.close_quiet(move fd)
+    if move line is .Some(l) { std.sys.Net.close_quiet(move l) }
+}
+
+/// Sends the browser what the harness said. A browser that is asleep and lets it pile up is cut
+/// off. It comes back when it wakes, and reads the log.
+priv fn Tab.pass_on(mut t: Tab) -> bool needs { std.sys.Net } fails { std.sys.IoError } {
+    let .Some(line) = t.line else { return true }
+    let words = std.bytes.Bytes.new()
+    if std.sys.Net.recv_upto(line, mut words, 65_536)? == 0 { return true }
+    std.sys.Net.send_from(t.fd, words, 0)? < words.len()
+}
+
+/// Reads the request, and answers it once it is all there. True when nothing is left to do.
+priv fn Tab.hear(mut t: Tab, root: str, me: str, word: str, mut poller: std.sys.Poller) -> bool needs { Machine } fails { std.sys.IoError } {
+    if std.sys.Net.recv_upto(t.fd, mut t.input, 65_536)? == 0 || t.line is .Some(_) || t.input.len() > LARGEST_ASK { return true }
+    let read = harness.wire.Request.read(t.input.view_of()) catch { _ => { t.answer(400, "text/plain", "")?; return true } }
+    let .Some(r) = read else { return false }
+    let size: u64 = match r.framing { .Length(n) => n, _ => 0 }
+    if size > LARGEST_ASK { t.answer(413, "text/plain", "")?; return true }
+    if t.input.len() < r.size + size { return false }
+
+    let method = std.text.from_utf8_lossy(r.method)
+    let path = std.text.from_utf8_lossy(r.path)
+    let host = header_text(r, "host")
+    // A page from elsewhere can point a name of its own at this machine, but not change what it is called.
+    if host != me && host != me.replace("127.0.0.1", "localhost") { t.answer(403, "text/plain", "")?; return true }
+    if method == "GET" && path == "/" { t.answer(200, "text/html; charset=utf-8", PAGE)?; return true }
+    if method == "GET" && path == "/page.js" { t.answer(200, "text/javascript; charset=utf-8", SCRIPT)?; return true }
+    if !std.crypto.ct_eq(std.bytes.of_str(header_text(r, "authorization")), std.bytes.of_str("Bearer $word")) { t.answer(401, "text/plain", "")?; return true }
+
+    let body = std.text.from_utf8_lossy(t.input.view_range(r.size, r.size + size))
+    let name = path[path.rfind("/") ?? 0..].clone().replace("/", "")
+    if method == "GET" && path == "/agents" {
+        t.answer(200, "application/json", agents_json(root) catch { _ => { t.answer(500, "text/plain", "")?; return true } })?
+        return true
+    }
+    if method == "GET" && path == "/log/$name" && harness.host.is_name(name) {
+        t.answer(200, "application/json", log_json(root, name) catch { _ => { t.answer(404, "text/plain", "")?; return true } })?
+        return true
+    }
+    if method == "GET" && path == "/watch/$name" && harness.host.is_name(name) {
+        let line = std.sys.Unix.connect(socket_of(root))?
+        errdefer std.sys.Net.close_quiet(move line)
+        std.sys.Net.send(line, std.bytes.of_str("{\"to\":\"$name\"}\n"))?
+        std.sys.Net.send(t.fd, std.bytes.of_str("HTTP/1.1 200 OK\r\ncontent-type: application/x-ndjson\r\ncache-control: no-store\r\nconnection: close\r\n\r\n"))?
+        std.sys.Net.set_nonblocking(t.fd, true)?
+        std.sys.Poll.register_fd(mut poller, line.borrow(), .{ raw: line_of(t.id) }, std.sys.Interest.of(.Readable))?
+        if std.mem.replace(mut t.line, .Some(line)) is .Some(old) { std.sys.Net.close_quiet(move old) }
+        return false
+    }
+    if method == "POST" && path == "/line" {
+        let parsed: Option<std.json.Value> = try std.json.Value.parse(body)
+        // Only what is for an agent. The page has no way to end the harness.
+        let good = parsed is .Some(v) && harness.host.is_name(harness.own.text(v, "to"))
+        if !good { t.answer(400, "text/plain", "")?; return true }
+        let line = std.sys.Unix.connect(socket_of(root))?
+        defer std.sys.Net.close_quiet(move line)
+        if parsed is .Some(v) { std.sys.Net.send(line, std.bytes.of_str("${only_mine(v)}\n"))? }
+        t.answer(202, "text/plain", "")?
+        return true
+    }
+    t.answer(404, "text/plain", "")?
+    true
+}
+
+/// The fields that the page sends, and no others.
+priv fn only_mine(v: std.json.Value) -> str {
+    let out: Vec<str> = []
+    for key in ["to", "say", "key", "answer", "yes", "stop", "resume"] {
+        if v.get_view(key) is .Some(x) { out.push("\"$key\":${std.json.encode(x)}") }
+    }
+    "{${std.text.join(out, ",")}}"
+}
+
+priv fn header_text(r: harness.wire.Request, name: str) -> str {
+    if r.header(name) is .Some(v) { std.text.from_utf8_lossy(v) } else { "" }
+}
+
+priv fn Tab.answer(t: Tab, status: u64, kind: str, body: str) needs { std.sys.Net } fails { std.sys.IoError } {
+    // The page can load nothing but its own script and talk to nobody else, whatever ends up in it.
+    let safe = "content-security-policy: default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\nx-content-type-options: nosniff\r\nreferrer-policy: no-referrer\r\ncache-control: no-store\r\n"
+    std.sys.Net.send(t.fd, std.bytes.of_str("HTTP/1.1 $status \r\ncontent-type: $kind\r\ncontent-length: ${body.len()}\r\n${safe}connection: close\r\n\r\n$body"))?
+}
+
+priv fn agents_json(root: str) -> str
+    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable, harness.log.Corrupt, harness.settings.Problem } {
+    let out = [
+        "{\"name\":${std.json.encode(a.name)},\"questions\":[${std.text.join(["{\"call\":${q.call},\"tool\":${std.json.encode(q.tool)},\"with\":${std.json.encode(q.with)}}" for q in a.questions], ",")}],\"what\":${std.json.encode(a.what)},\"today\":${std.json.encode(dollars(a.today))},\"limit\":${std.json.encode(dollars(a.limit))}}"
+        for a in standings(root)?
+    ]
+    "[${std.text.join(out, ",")}]"
+}
+
+/// The newest part of an agent's life. A long one is in several logs, and the last two are enough.
+priv fn log_json(root: str, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, harness.agent.Unreadable, harness.log.Corrupt } {
+    let home = harness.host.home_of(root, name)
+    let all = harness.agent.logs_in(home)?
+    let out: Vec<str> = []
+    harness.agent.each_entry(home, [n for n in all[all.len().saturating_sub(2)..]]) { entry =>
+        for s in told(name, entry.event) {
+            out.push("{\"at\":${entry.at},\"who\":${std.json.encode(s.who)},\"text\":${std.json.encode(s.text)}}")
+        }
+    }?
+    "[${std.text.join([o.clone() for o in out[out.len().saturating_sub(SHOWN)..]], ",")}]"
+}

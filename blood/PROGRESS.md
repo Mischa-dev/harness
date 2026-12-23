@@ -6,7 +6,7 @@ Rules for this work: no releases, deploys, real accounts, paid models or merges 
 
 ## Done
 
-- The runtime: log, core, walls, tools, sandbox, Code Mode, MCP, Agent Workspace, workers, host, broker, webhooks, command line.
+- The runtime: log, core, walls, tools, sandbox, Code Mode, MCP, Agent Workspace, workers, host, broker, webhooks, command line, a page for the browser.
 - Programs: `tiny`, `harness`, `broker`, `hook`, `exam`, and `examples/shop`.
 - `make demo`, `make evaluate`, a Nix flake, a pinned install, CI on x86-64 and ARM64.
 - Docs. `docs/evidence.md` says what is established and what isn't.
@@ -17,7 +17,6 @@ Rules for this work: no releases, deploys, real accounts, paid models or merges 
 2. Try Agent Workspace against the real service, with a test account.
 3. Limits on memory and processes in the sandbox.
 4. Git worktrees for workers, so work on code can move here from the Rust runtime.
-5. A graphical interface, if anyone misses one. The socket has everything it needs.
 
 ## Good to know
 

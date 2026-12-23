@@ -20,7 +20,7 @@ With a model:
 ```sh
 make small && export PATH="$PWD/bin:$PATH"
 harness init anthropic MODEL            # or openai, or the address of a server of your own
-harness talk
+harness talk                            # or: harness web, for a page in your browser
 ```
 
 ## Check it

@@ -11,6 +11,7 @@ import argparse
 import json
 import pathlib
 import random
+import shutil
 import subprocess
 import sys
 
@@ -122,7 +123,7 @@ class Writer:
 def main():
     args = argparse.ArgumentParser()
     args.add_argument("cli")
-    args.add_argument("--node", default="/opt/node22/bin/node")
+    args.add_argument("--node", default=shutil.which("node") or "node")
     args.add_argument("--random", type=int, default=0)
     args.add_argument("--seed", type=int, default=1)
     args = args.parse_args()

@@ -1,0 +1,195 @@
+/// The page of `harness web`. Everything an agent wrote is put in as text and never as HTML.
+namespace harness.full
+
+const PAGE: str = r##"<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harness</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --back: light-dark(#fbfaf8, #171614); --side: light-dark(#f3f1ed, #1e1d1a); --line: light-dark(#e2dfd8, #33312c);
+  --text: light-dark(#24221f, #e9e6df); --quiet: light-dark(#6f6a61, #9b958a); --mine: light-dark(#ece8e0, #2b2925);
+  --mark: light-dark(#8a4b14, #e0a469); --bad: light-dark(#a3281d, #f08a7e);
+}
+* { box-sizing: border-box; margin: 0; }
+body { font: 16px/1.55 system-ui, sans-serif; color: var(--text); background: var(--back); height: 100dvh; display: grid; grid-template: 1fr / 15rem 1fr; }
+nav { background: var(--side); border-right: 1px solid var(--line); padding: .75rem; overflow: auto; }
+nav button { display: block; width: 100%; text-align: left; padding: .5rem .65rem; border: 0; border-radius: .5rem; background: none; color: inherit; font: inherit; cursor: pointer; }
+nav button:hover { background: var(--mine); }
+nav button[aria-current=true] { background: var(--mine); font-weight: 600; }
+nav small { display: block; font-weight: 400; font-size: .8rem; line-height: 1.35; color: var(--quiet); }
+main { display: grid; grid-template-rows: 1fr auto; min-width: 0; min-height: 0; }
+#life { overflow: auto; padding: 1.5rem 1.25rem; }
+#life > * { max-width: 44rem; margin: 0 auto 1rem; overflow-wrap: anywhere; }
+.said { white-space: pre-wrap; }
+.said b { display: block; font-size: .8rem; color: var(--quiet); font-weight: 600; }
+.you { background: var(--mine); border-radius: .75rem; padding: .6rem .9rem; }
+.note { color: var(--quiet); font-size: .85rem; margin-bottom: .35rem !important; }
+.day { color: var(--quiet); font-size: .8rem; text-align: center; }
+.ask { border: 1px solid var(--mark); border-radius: .75rem; padding: .75rem .9rem; }
+.ask p { margin-bottom: .6rem; }
+.with { white-space: pre-wrap; padding-left: .75rem; border-left: 2px solid var(--line); }
+form { border-top: 1px solid var(--line); padding: .75rem 1.25rem; }
+form > div { max-width: 44rem; margin: auto; display: flex; gap: .5rem; align-items: end; }
+textarea { flex: 1; resize: none; max-height: 40vh; field-sizing: content; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--back); color: inherit; font: inherit; }
+button.do { padding: .6rem 1rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--side); color: inherit; font: inherit; cursor: pointer; }
+button.do:hover { border-color: var(--quiet); }
+:focus-visible { outline: 2px solid var(--mark); outline-offset: 1px; }
+#trouble { color: var(--bad); font-size: .85rem; max-width: 44rem; margin: 0 auto; }
+#trouble:not(:empty) { padding-bottom: .5rem; }
+@media (max-width: 40rem) {
+  body { grid-template: auto 1fr / 1fr; }
+  nav { display: flex; gap: .25rem; border-right: 0; border-bottom: 1px solid var(--line); padding: .4rem; }
+  nav button { width: auto; flex: none; max-width: 14rem; }
+  nav small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+</style>
+<nav aria-label="Agents"></nav>
+<main>
+  <div id="life" role="log" aria-label="Conversation"></div>
+  <form>
+    <p id="trouble" role="status"></p>
+    <div>
+      <textarea rows="1" aria-label="Message" placeholder="Write a message" autofocus></textarea>
+      <button class="do" id="stop" type="button" hidden>Stop</button>
+      <button class="do">Send</button>
+    </div>
+  </form>
+</main>
+<script src="/page.js"></script>
+</html>
+"##
+
+const SCRIPT: str = r##""use strict";
+const $ = q => document.querySelector(q);
+const word = location.hash.slice(1) || sessionStorage.word || "";
+sessionStorage.word = word;
+history.replaceState(null, "", "/");
+
+let agents = [], now = sessionStorage.agent || "", life = [], words = "", watching = null, unsent = new Map();
+
+const call = (path, more = {}) => fetch(path, { ...more, headers: { authorization: "Bearer " + word } }).then(r => {
+  if (r.status === 401) throw Error("Open the address that `harness web` printed.");
+  if (!r.ok) throw Error("The harness didn't take that.");
+  return r;
+});
+const trouble = e => { $("#trouble").textContent = e ? (e instanceof TypeError ? "The harness isn't there. Trying again." : e.message) : ""; };
+const send = line => call("/line", { method: "POST", body: JSON.stringify({ to: now, ...line }) });
+const make = (tag, kind, text) => { const e = document.createElement(tag); e.className = kind; e.textContent = text; return e; };
+
+function showAgents() {
+  $("nav").replaceChildren(...agents.map(a => {
+    const b = make("button", "", a.name);
+    b.append(make("small", "", a.what), make("small", "", a.today + " of " + a.limit + " today"));
+    b.setAttribute("aria-current", a.name === now);
+    b.onclick = () => choose(a.name);
+    return b;
+  }));
+  $("#stop").hidden = !agents.some(a => a.name === now && a.what.includes("at work"));
+}
+
+function showLife() {
+  const box = $("#life"), low = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  let day = "";
+  const out = [];
+  for (const s of life) {
+    const today = new Date(s.at).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+    if (today !== day) out.push(make("p", "day", day = today));
+    out.push(s.who ? said(s.who, s.text) : make("p", "note", s.text));
+  }
+  for (const text of unsent.values()) out.push(said("you", text));
+  if (words.trim()) out.push(said(now, words));
+  for (const q of agents.find(a => a.name === now)?.questions ?? []) out.push(question(q));
+  box.replaceChildren(...out);
+  if (low) box.scrollTop = box.scrollHeight;
+}
+
+function said(who, text) {
+  const e = make("div", who === "you" ? "said you" : "said", text);
+  if (who !== "you") e.prepend(make("b", "", who));
+  return e;
+}
+
+// A yes is for this exact call, so all of it is shown.
+function question(q) {
+  const e = make("div", "ask", ""), yes = make("button", "do", "Yes"), no = make("button", "do", "No");
+  let given = q.with;
+  try { given = Object.entries(JSON.parse(q.with)).map(([k, v]) => k + ": " + (typeof v === "string" ? v : JSON.stringify(v, null, 2))).join("\n"); } catch {}
+  yes.onclick = () => send({ answer: q.call, yes: true }).catch(trouble);
+  no.onclick = () => send({ answer: q.call, yes: false }).catch(trouble);
+  e.append(make("p", "", now + " asks to use " + q.tool + ":"), make("p", "with", given), yes, " ", no);
+  return e;
+}
+
+// The log is the truth. This reads it again when something happened, at most once at a time.
+let reading = false, again = false;
+async function read() {
+  if (reading) { again = true; return; }
+  reading = true;
+  try {
+    do {
+      again = false;
+      const name = now;
+      const [all, log] = await Promise.all([call("/agents").then(r => r.json()), name ? call("/log/" + name).then(r => r.json()) : []]);
+      agents = all;
+      if (name === now) life = log;
+      showAgents(); showLife();
+    } while (again);
+    trouble();
+  } catch (e) { trouble(e); }
+  reading = false;
+}
+
+async function watch() {
+  watching?.abort();
+  const mine = watching = new AbortController(), name = now;
+  while (!mine.signal.aborted) {
+    try {
+      const r = (await call("/watch/" + name, { signal: mine.signal })).body.pipeThrough(new TextDecoderStream()).getReader();
+      let rest = "";
+      read();
+      for (;;) {
+        const { value, done } = await r.read();
+        if (done) break;
+        const lines = (rest + value).split("\n");
+        rest = lines.pop();
+        for (const l of lines) hear(name, JSON.parse(l));
+      }
+    } catch (e) { if (mine.signal.aborted) return; trouble(e); }
+    await new Promise(r => setTimeout(r, 1000));
+  }
+}
+
+function hear(name, line) {
+  if (line.from !== name) { read(); return; }
+  if (line.words) { words += line.words; showLife(); return; }
+  if (line.kept) unsent.delete(line.kept);
+  if (line.said || line.calling) words = "";
+  read();
+}
+
+function choose(name) {
+  now = sessionStorage.agent = name;
+  life = []; words = ""; unsent.clear();
+  showAgents(); showLife(); watch();
+  $("textarea").focus();
+}
+
+$("form").onsubmit = e => {
+  e.preventDefault();
+  const box = $("textarea"), text = box.value.trim();
+  if (!text || !now) return;
+  const key = crypto.randomUUID();
+  unsent.set(key, text);
+  box.value = "";
+  showLife();
+  $("#life").scrollTop = $("#life").scrollHeight;
+  send({ say: text, key }).catch(e => { unsent.delete(key); box.value = text; showLife(); trouble(e); });
+};
+$("textarea").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } };
+$("#stop").onclick = () => send({ stop: true }).catch(trouble);
+
+read().then(() => { if (agents.length) choose(agents.some(a => a.name === now) ? now : agents[0].name); });
+"##

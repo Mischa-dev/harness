@@ -2,12 +2,18 @@
 /// changes nothing, so no log can stop an agent from starting.
 namespace harness.core
 
+/// Whether a message with this key came before.
+pub fn State.has_heard(s: State, key: str) -> bool {
+    let hash = std.hash.xxh64(key, 0)
+    s.heard.any { k => k.hash == hash && k.text == key }
+}
+
 pub fn State.apply(mut s: State, entry: Entry) {
     if entry.at > s.at { s.at = entry.at }
     match entry.event {
         .Heard { key, from, text, trust, urgent, reply_to } => {
+            if s.has_heard(key) { return }
             let hash = std.hash.xxh64(key, 0)
-            if s.heard.any({ k => k.hash == hash && k.text == key }) { return }
             if s.heard.len() >= REMEMBERED_KEYS { let _ = s.heard.try_remove(0) }
             s.heard.push(.{ hash, text: key.clone() })
             // What isn't worth waking for can't pile up for ever. The log keeps it all.
