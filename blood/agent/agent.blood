@@ -129,8 +129,15 @@ pub fn Agent.rest(mut a: Agent, due: u64) needs { harness.store.Shelf } fails { 
     if a.waiting == 0 && a.took == a.last.head.took { harness.store.Shelf.expect(a.name, a.took, due)? } else { a.save_until(due)? }
     if a.tail >= std.num.max<u64>(a.kept, SHORT) { a.keep()? }
     // Without its marks a search takes longer and finds the same, so a disk that fails here is no matter.
-    harness.past.keep_up(a.last, a.marked, a.count) catch { _ => {} }
+    harness.past.keep_up(a.last, a.marked, a.count, a.waits()) catch { _ => {} }
     a.marked = a.count
+}
+
+/// The keys of messages that no turn has answered. Outside words count once a reader has told of them.
+priv fn Agent.waits(a: Agent) -> Vec<str> {
+    let out = [m.key.clone() for m in a.state.inbox if m.key != "" && m.read]
+    if a.state.turn is .Some(t) { if t.owed is .Some(m) { out.push(m.key.clone()) } }
+    out
 }
 
 /// Keeps the state as it is now. The history has it all, so nothing waits for this.

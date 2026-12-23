@@ -131,6 +131,8 @@ pub enum Event {
     /// These things led to a note that was dropped. Nobody brings them up unasked, and `recall` still
     /// finds them.
     Faded { entries: Vec<u32> }
+    /// The owner wants these words gone from everything the agent still carries around.
+    Wiped { words: str }
 }
 
 @derive(Eq, Hash, bind.Pack)

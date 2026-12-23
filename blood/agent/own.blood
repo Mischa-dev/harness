@@ -57,6 +57,9 @@ pub fn specs() -> Vec<harness.core.ToolSpec> {
     ]
 }
 
+/// The fewest bytes that can be wiped.
+const FEWEST: u64 = 4
+
 /// What a call would do, or `.None` if it isn't one of these tools.
 pub fn effects(name: str, arguments: std.json.Value) -> Option<Vec<harness.policy.Effect>> {
     match name {
@@ -92,13 +95,14 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
         "remember" => did("Noted.", [.Noted { key, text: text(args, "text") }])
         "forget" if text(args, "words").trim() != "" => {
             let words = text(args, "words").trim().clone()
-            if words.len() < 4 { fail problem("give more of the words, or it would wipe too much") }
+            if words.len() < FEWEST { fail problem("give more of the words, or it would wipe too much") }
             let entries = try { harness.past.with_words(me.name, words)? } catch { _ => fail problem("the log can't be read right now") }
-            let events: Vec<harness.core.Event> = [.Forgot { key: n.key.clone() } for n in me.state.notes if n.text.lower().contains(words.lower())]
+            let events: Vec<harness.core.Event> = [.Forgot { key: n.key.clone() } for n in me.state.notes if n.text.lower().contains(words.lower()) || n.key.lower().contains(words.lower())]
             if entries.is_empty() { fail problem("nothing has these words. Give them exactly as they were said") }
             let n = entries.len()
+            events.push(.Wiped { words })
             events.push(.Struck { entries })
-            did("Done. $n things that have these words won't come up again.", events)
+            did("Done. $n things that have these words won't come up again. Don't repeat them in your answer.", events)
         }
         "forget" => {
             if !me.state.notes.any({ n => n.key == key }) { fail problem("there is no note with that key") }

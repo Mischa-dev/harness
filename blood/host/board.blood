@@ -77,9 +77,11 @@ priv fn Board.desk(mut b: Board, name: str) -> u64 {
 }
 
 /// Only someone who is awake has to be told. Everyone else is woken by the store.
-priv fn Board.letter_for(mut b: Board, name: str, urgent: bool) {
+priv fn Board.letter_for(mut b: Board, name: str, urgent: bool, stop: bool) {
     if urgent { b.cut(name) }
+    if stop { let _ = b.away.remove(name) }
     let .Some(i) = b.places.lookup(name) else { return }
+    if stop { b.desks[i].stop = true }
     b.desks[i].letters = true
     if !urgent { return }
     b.desks[i].pressing = true
@@ -98,9 +100,16 @@ priv fn Board.line_up(mut b: Board, i: u64) {
     b.queue.push_back(i)
 }
 
-priv fn Board.has_work(b: Board, i: u64) -> bool { !b.desks[i].mail.is_empty() || b.is_unreached(b.desks[i].name) }
+priv fn Board.has_work(b: Board, i: u64) -> bool {
+    !b.desks[i].mail.is_empty() || if b.away.lookup(b.desks[i].name) is .Some(a) { a.stage == .Unreached } else { false }
+}
 
-priv fn Board.is_unreached(b: Board, name: str) -> bool { if b.away.lookup(name) is .Some(a) { a.stage == .Unreached } else { false } }
+/// Whether the next model has to be asked. Whoever has been told doesn't have to be woken for it again.
+priv fn Board.unreached(mut b: Board, name: str) -> bool {
+    let .Some(a) = b.away.lookup(name) else { return false }
+    if a.stage == .Unreached { b.away.insert(name.clone(), Away { stage: .Known, ..a }) }
+    a.stage is .Unreached | .Known
+}
 
 fn Board.close(move b: Board) needs { std.sys.Net } {
     let Board { desks, outgoing, .. } = move b
@@ -167,6 +176,7 @@ pub service Office {
     fn answered(name: str, n: u64, event: harness.core.Event)
     fn is_away(name: str) -> bool
     fn unreached(name: str) -> bool
+    /// Which model to ask, and whoever asks has to say how that went with [[Office.sent]].
     fn next_model(name: str) -> u64
     fn known() -> Vec<str>
     /// Rings `ring` when something urgent arrives for the agent, or at once if it has.
@@ -251,7 +261,8 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
         resting
     }
     fn give_up(desk: u64) {
-        board.with_mutex { mut b => b.ended.push(desk) }
+        // Whatever is in the way now would be in the way again.
+        board.with_mutex { mut b => let name = b.desks[desk].name.clone(); let _ = b.unreached(name); b.ended.push(desk) }
         bell.wake()
     }
     fn chores_now() {
@@ -323,7 +334,7 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
         work
     }
     fn ring(name: str, urgent: bool) {
-        board.with_mutex { mut b => b.letter_for(name, urgent) }
+        board.with_mutex { mut b => b.letter_for(name, urgent, false) }
         bell.wake()
     }
     fn letters(name: str) -> bool {
@@ -348,17 +359,30 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
     fn post(names: [str], event: harness.core.Event) -> u64 {
         let now = std.num.max<i64>(std.sys.Clock.wall().ns / 1_000_000, 1).to_u64()
         let count = harness.store.Shelf.leave_all(names, now, harness.agent.letter(event)) catch { _ => 0 }
-        board.with_mutex { mut b => if !b.places.is_empty() { for n in names { b.letter_for(n, is_urgent(event)) } } }
+        board.with_mutex { mut b => if !b.places.is_empty() { for n in names { b.letter_for(n, is_urgent(event), event is .Halted) } } }
         bell.wake()
         count
     }
     fn remove(name: str) -> str {
+        // Its workers go with it, or the next one of this name would get them.
+        let all: Vec<str> = [name.clone()]
+        let i: u64 = 0
+        while i < all.len() {
+            loop (n: u64 = 1) {
+                let worker = "${all[i]}/$n"
+                if !(harness.store.Shelf.has(worker) catch { _ => return "the disk failed" }) { break }
+                all.push(worker)
+                continue(n + 1)
+            }
+            i += 1
+        }
         let busy = board.with_mutex { mut b =>
-            if b.warm.find_index({ a => a.name == name }) is .Some(i) { let _ = b.warm.try_remove(i) }
-            b.places.contains(name) || b.away.contains(name)
+            b.warm.retain { a => a.name != name }
+            all.any { n => b.places.contains(n) || b.away.contains(n) }
         }
         if busy { return "it is awake. Stop it first" }
-        harness.store.Shelf.remove(name) catch { _ => return "the disk failed" }
+        // The first goes last, so if this ends halfway it can be done again.
+        for n in 0..all.len() { harness.store.Shelf.remove(all[all.len() - 1 - n]) catch { _ => return "the disk failed" } }
         ""
     }
     fn missing(name: str) -> str {
@@ -395,8 +419,16 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
         bell.wake()
     }
     fn is_away(name: str) -> bool { board.with_mutex { mut b => b.away.contains(name) } }
-    fn unreached(name: str) -> bool { board.with_mutex { mut b => b.is_unreached(name) } }
-    fn next_model(name: str) -> u64 { board.with_mutex { mut b => if b.away.lookup(name) is .Some(a) { if a.stage == .Unreached { return a.model + 1 } }; 0 } }
+    fn unreached(name: str) -> bool { board.with_mutex { mut b => b.unreached(name) } }
+    fn next_model(name: str) -> u64 {
+        board.with_mutex { mut b =>
+            let .Some(a) = b.away.lookup(name) else { return 0 }
+            if !(a.stage is .Unreached | .Known) { return 0 }
+            // If none of the others can be had either, this is over.
+            let _ = b.away.remove(name)
+            a.model + 1
+        }
+    }
     fn hang(name: str, move ring: Option<std.sys.Waker>) {
         let old = board.with_mutex { mut b =>
             let .Some(i) = b.places.lookup(name) else { return move ring }

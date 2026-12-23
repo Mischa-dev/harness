@@ -13,6 +13,8 @@ enum Stage {
     Back
     /// This model can't be had, and the next one hasn't been asked yet.
     Unreached
+    /// The same, and its agent knows.
+    Known
 }
 
 @derive(Copy)

@@ -21,7 +21,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
                 if s.inbox.find_index({ a => a.worth == .No }) is .Some(i) { let _ = s.inbox.try_remove(i) }
             }
             s.inbox.push(Arrival {
-                key: key.clone(), from: from.clone(), text: text.clone(), at: s.at,
+                key: key.clone(), from: called(from, trust), text: text.clone(), at: s.at,
                 trust, read: trust != .Outside, urgent, reply_to: reply_to.clone(),
             })
         }
@@ -115,6 +115,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             for n in entries { if !s.struck.contains(n) { s.struck.push(n) } }
             s.tainted = true
         }
+        .Wiped { words } => s.wipe(words)
         .Faded { entries } => for n in entries { if !s.faded.contains(n) { s.faded.push(n) } }
         .Closing => {
             if s.asking { return }
@@ -376,7 +377,7 @@ priv fn Budget.spend(mut b: Budget, cost: u64) {
     b.reserved = 0
 }
 
-priv fn State.edit_turn(mut s: State, edit: (mut Turn) -> ()) {
+fn State.edit_turn(mut s: State, edit: (mut Turn) -> ()) {
     if s.turn is .Some(old) {
         let turn = old.clone()
         edit(mut turn)

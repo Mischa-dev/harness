@@ -81,3 +81,43 @@ pub fn clock_text(at: i64) -> str {
 priv fn date_of(at: i64) -> std.time.Date { std.time.civil_from_days(std.num.clamp<i64>(at / DAY, 0, 2_932_896)) }
 
 priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// Who someone is, for the agent. Anyone may call themselves anything, and only the owner is the owner.
+pub fn called(from: str, trust: Trust) -> str {
+    let low = from.trim().lower()
+    let ours = low.contains("owner") || low == "you" || low == "the runtime"
+        || low.starts_with("your ") || low.starts_with("worker:") || low.starts_with("a reader") || low.starts_with("a result")
+    if trust == .Owner || !ours { from.clone() } else { "someone called \"$from\"" }
+}
+
+/// What stands where wiped words were.
+const GONE: str = "[wiped]"
+
+/// The text without these words, in large letters or small.
+fn without(text: str, words: str) -> str {
+    let (low, what) = (text.lower(), words.lower())
+    if what == "" || !low.contains(what) { return text.clone() }
+    // Some letters are longer in small, and then there is no telling where the words are.
+    if low.len() != text.len() || what.len() != words.len() { return GONE.clone() }
+    let out = ""
+    let at: u64 = 0
+    loop {
+        let found: Option<u64> = try low[at..].find(what)
+        let .Some(i) = found else { break }
+        out.push(text[at..at + i])
+        out.push(GONE)
+        at += i + what.len()
+    }
+    out.push(text[at..])
+    out
+}
+
+/// Takes the words out of whatever comes up by itself. The conversation goes as a whole, before the
+/// next turn, and what is in the log is struck by its number.
+fn State.wipe(mut s: State, words: str) {
+    for a in mut s.inbox { a.text = without(a.text, words) }
+    for d in mut s.due { d.text = without(d.text, words); d.key = without(d.key, words) }
+    for w in mut s.workers { w.task = without(w.task, words) }
+    s.handoff = without(s.handoff, words)
+    s.edit_turn { mut t => if t.owed is .Some(a) { t.owed = .Some(Arrival { text: without(a.text, words), ..a.clone() }) } }
+}

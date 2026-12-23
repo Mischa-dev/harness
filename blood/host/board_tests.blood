@@ -1,0 +1,142 @@
+/// The board with a real store and a socket that takes calls and never answers.
+namespace harness.host
+
+fn profile(name: str) -> harness.wire.Profile { harness.wire.Profile { format: .Anthropic, path: "/v1/messages", model: name.clone(), max_output: 1_000 } }
+
+fn said(key: str, text: str) -> harness.core.Event { .Heard { key: key.clone(), from: "Owner", text: text.clone(), trust: .Owner, urgent: true, reply_to: "owner" } }
+
+fn setup() -> harness.agent.Setup needs { harness.policy.Toolbox } {
+    .{ system: "s", rules: .{}, gate: harness.policy.Gate.new(harness.policy.Policy.conservative("/work")) }
+}
+
+fn address(root: str) -> harness.net.Address { .Unix("$root/broker.sock") }
+
+/// Lives `a` once as `full` does, with two models behind the socket.
+fn once(root: str, mut a: harness.agent.Agent) needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let models: Vec<harness.wire.Profile> = [profile("one"), profile("two")]
+    let away = models.clone()
+    let (helper, me) = (profile("h"), "a".clone())
+    provide { harness.agent.Door.Desk(root.clone(), me.clone()), harness.own.Outlet.Desk(root.clone(), me.clone()), harness.mind.Interrupt.Desk(me.clone()), harness.agent.Mind.Http(address(root), models, helper) } {
+        provide { harness.agent.Mind.Away(me.clone(), address(root), away) } {
+            provide { harness.policy.Toolbox.Own } { let _ = a.live(setup())? }
+        }
+    }
+}
+
+/// Someone who asked a model that turned out to be down.
+fn down(root: str, mut a: harness.agent.Agent) -> u64
+    needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net } fails { std.sys.IoError } {
+    let _ = Office.leave("a", said("1", "first question"))
+    let w = Office.work(1, 4)
+    let desk = w.wake[w.wake.len() - 1]
+    once(root, mut a)?
+    assert a.state().asking && Office.rest(desk)
+    Office.asleep(desk)
+    let s = Office.outgoing()
+    let .Some(s) = move s else { assert false; return desk }
+    let n = s.n
+    s.close()
+    Office.answered("a", n, .Failed { why: .Busy, retry_after_ms: 0 })
+    desk
+}
+
+/// Does one of the things below with an open host, someone called `a` in it, and a broker that listens.
+fn with_host(what: str)
+    needs { harness.net.Traffic, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix, std.sys.Random, harness.net.Host } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Busy, harness.store.Corrupt } {
+    let dir = std.test.TempDir.with_prefix("host")?
+    defer std.test.TempDir.close(move dir)?
+    let root = dir.join("h")?
+    std.sys.Fs.make_dir_all(root)?
+    let store = open_store(root)?
+    defer harness.store.put_away(move store)
+    let house = House.open("$root/s.sock")?
+    defer house.close()
+    provide { harness.store.Shelf.Open(store) } {
+        provide { Office.Open(root.clone(), house.board, house.bell) } {
+            let broker = std.sys.Unix.listen("$root/broker.sock", 16)?
+            defer std.sys.Fs.close_quiet(move broker)
+            let _ = harness.store.Shelf.born("a", 0, [], [])?
+            let a = harness.agent.Agent.open("a")?
+            match what {
+                "urgent" => urgent(root, mut a)?
+                "broken" => broken(root, mut a)?
+                "given_up" => given_up(root, mut a)?
+                "halted" => halted(root, mut a)?
+                _ => removed(root, mut a)?
+            }
+        }
+    }
+}
+
+fn urgent(root: str, mut a: harness.agent.Agent)
+    needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let _ = down(root, mut a)?
+    let _ = Office.leave("a", said("2", "URGENT second question"))
+    let w = Office.work(2, 4)
+    let desk = w.wake[w.wake.len() - 1]
+    for _ in 0..3u64 { if Office.rest(desk) { break }; once(root, mut a)? }
+    let s = Office.outgoing()
+    let .Some(s) = move s else { assert false; return }
+    s.close()
+    assert a.state().asking
+    assert a.state().messages.any { m => m.parts.any { p => p is .Text(t) && t.contains("URGENT") } }
+}
+
+test "something urgent isn't left out when the next model is asked" { provide { std.sys.Host } { provide { harness.net.Traffic.Pooled } { with_host("urgent")? } } }
+
+fn broken(root: str, mut a: harness.agent.Agent)
+    needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let _ = down(root, mut a)?
+    std.sys.Fs.remove("$root/broker.sock")?
+    let w = Office.work(2, 4)
+    let desk = w.wake[w.wake.len() - 1]
+    let turns: u64 = 0
+    while turns < 20 && !Office.rest(desk) { once(root, mut a)?; turns += 1 }
+    assert turns < 5
+    assert a.state().failures > 0
+}
+
+test "nobody goes round and round when no model can be asked" { provide { std.sys.Host } { provide { harness.net.Traffic.Pooled } { with_host("broken")? } } }
+
+fn given_up(root: str, mut a: harness.agent.Agent)
+    needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let _ = down(root, mut a)?
+    let w = Office.work(2, 4)
+    let desk = w.wake[w.wake.len() - 1]
+    Office.give_up(desk)
+    Office.asleep(desk)
+    assert !Office.work(2, 4).wake.contains(desk)
+}
+
+test "whoever can't be woken isn't woken again at once" { provide { std.sys.Host } { provide { harness.net.Traffic.Pooled } { with_host("given_up")? } } }
+
+fn halted(_root: str, mut _a: harness.agent.Agent)
+    needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let _ = Office.leave("a", said("1", "first question"))
+    let w = Office.work(1, 4)
+    assert w.wake.any { i => i != CHORES }
+    assert !Office.stopped("a")
+    let _ = Office.post(["a"], .Halted)
+    assert Office.stopped("a")
+}
+
+test "a stop to many stops whoever is awake" { provide { std.sys.Host } { provide { harness.net.Traffic.Pooled } { with_host("halted")? } } }
+
+fn removed(_root: str, mut _a: harness.agent.Agent)
+    needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, harness.agent.Unreadable } {
+    hire("a", .{ n: 1, task: "old task with a secret", changes: [], limit: 5 })?
+    hire("a/1", .{ n: 1, task: "a part of it", changes: [], limit: 5 })?
+    hire("a", .{ n: 2, task: "another", changes: [], limit: 5 })?
+    let _ = harness.store.Shelf.born("a2", 0, [], [])?
+    assert Office.remove("a") == ""
+    assert harness.store.Shelf.names(9)? == ["a2"]
+    // The next one of this name hires their first worker, and it knows nothing of the old one.
+    let _ = harness.store.Shelf.born("a", 0, [], [])?
+    hire("a", .{ n: 1, task: "NEW task", changes: [], limit: 5 })?
+    let .Some(k) = harness.store.Shelf.find("a/1", true)? else { assert false; return }
+    let text = ""
+    for l in harness.store.Shelf.letters(k.last.head.key, 0)? { text.push(std.text.from_utf8_lossy(l.1.view_of())) }
+    assert text.contains("NEW task") && !text.contains("old task")
+}
+
+test "whoever is removed takes their workers along" { provide { std.sys.Host } { provide { harness.net.Traffic.Pooled } { with_host("removed")? } } }

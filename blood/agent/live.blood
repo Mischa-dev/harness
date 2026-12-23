@@ -79,24 +79,39 @@ pub fn Agent.live(mut a: Agent, setup: Setup) -> Option<i64>
     // Keys to confirm once they are on disk.
     let heard: Vec<str> = []
     loop {
+        let pressing = false
         let mail = Door.take()
         for e in mail {
             if e is .Heard { key, .. } { heard.push(key.clone()); if a.state.has_heard(key) { continue } }
+            if e is .Heard { urgent: true, .. } { pressing = true }
             a.note(e.clone())
         }
-        if Door.letters() { for e in a.letters()? { if !(e is .Heard { key, .. } && a.state.has_heard(key)) { a.note(e.clone()) } } }
+        if Door.letters() { for e in a.letters()? {
+            if e is .Heard { key, .. } && a.state.has_heard(key) { continue }
+            if e is .Heard { urgent: true, .. } { pressing = true }
+            a.note(e.clone())
+        } }
         // What the agent does with them mostly has to be saved too, and then one flush does for both.
         if !heard.is_empty() && !(harness.core.next(a.state, setup.rules, now()) is .Ask | .Gather { .. }) { a.confirm(mut heard)? }
         match harness.core.next(a.state, setup.rules, now()) {
             .Rest { .. } if a.state.asking => {
                 a.save()?
-                if Mind.unreached() { a.send(setup)?; continue }
+                if Mind.unreached() {
+                    // The next model hears at once of what can't wait.
+                    if pressing { a.note(.Failed { why: .Interrupted, retry_after_ms: 0 }) } else { a.send(setup)? }
+                    continue
+                }
                 // The answer comes with the mail. Should this program die before, what is on disk still
                 // says that there is something to do.
                 harness.store.Shelf.park(a.name, a.took)?
                 return .None
             }
             .Rest { until } => {
+                if a.state.tainted && a.state.turn is .None {
+                    a.save()?
+                    let entries = harness.past.said_again(a.name, a.state) catch { harness.agent.Unreadable {} => [], _ => ? }
+                    if !entries.is_empty() { a.note(.Struck { entries }) }
+                }
                 let due = if until is .Some(at) { std.num.max<i64>(at, 1).to_u64() } else { 0 }
                 a.rest(if setup.stays_due { std.num.max<i64>(now(), 1).to_u64() } else { due })?
                 // Something may have arrived just now.
@@ -204,7 +219,8 @@ priv fn Agent.sift(mut a: Agent, setup: Setup, news: Vec<harness.core.Arrival>) 
     if a.state.handoff != "" { about.push("\n\nWhat they are in the middle of:\n${a.state.handoff}") }
     if a.state.due.len() > 0 { about.push("\n\nWhat they mean to come back to:") }
     for d in a.state.due { about.push("\n- ${cut(d.text)}") }
-    let lately = lately(a.state.messages)
+    // A conversation with words in it that were wiped is nobody's business any more.
+    let lately = if a.state.tainted { "" } else { lately(a.state.messages) }
     if lately != "" { about.push("\n\nThe end of their last conversation:$lately") }
     about.push("\n\nWhat was said around them:")
     for n in news { about.push("\n${n.from}:\n> ${n.text.replace("\n", "\n> ")}") }
@@ -284,7 +300,7 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
             if !cleared.repeatable() {
                 a.note(.Started { call: n, messages: if reply { 0 } else { cleared.messages() } })
                 a.save()?
-            }
+            } else if call.name == "forget" { a.save()? } // It looks through what is on disk.
             Door.show(.Calling { name: call.name.clone(), arguments: call.arguments.clone() })
             let me = harness.policy.Caller { name: a.name.clone(), home: setup.home.clone(), state: std.mem.take(mut a.state), now: now(), rules: setup.rules, by_runtime: call.id == "", key: "$n-${std.hash.xxh64(call.arguments, 0)}" }
             let events: Vec<harness.core.Event> = try {

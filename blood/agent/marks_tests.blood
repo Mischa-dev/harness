@@ -45,6 +45,11 @@ fn go_on(name: str, mut x: u64, more: u64) needs { harness.store.Shelf, std.sys.
         for _ in 0..1 + next(mut x) % 9 { a.note(something(mut x, a.count().to_u64())); done += 1 }
         a.save()?
         for _ in 0..1 + next(mut x) % 5 { a.note(something(mut x, a.count().to_u64())); done += 1 }
+        // A turn takes what came, or it would wait for one, and what waits has no marks.
+        for _ in 0..3u64 {
+            a.note(.Asked { reserve: 0, offset: 0 })
+            a.note(.Replied { reply: .{ parts: [.Text("Fine.")], usage: .{ input: 1, output: 1 }, stop: .Done }, cost: 0 })
+        }
         a.rest(0)?
     }
 }
@@ -143,6 +148,62 @@ test "whoever is gone leaves no marks, and the next one of that name finds nothi
             assert differs("a", mut x, [])? == ""
             go_on("a", mut x, 300)?
             assert differs("a", mut x, [])? == ""
+        }
+    }
+}
+
+test "a message that waits for its turn isn't found by that turn, with marks or without" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let x: u64 = 31
+            go_on("a", mut x, 300)?
+            let a = harness.agent.Agent.open("a")?
+            let news = "boiler pump valve radiator thermostat leak"
+            a.note(.Heard { key: "w", from: "Eva", text: news.clone(), trust: .Team, urgent: false, reply_to: "" })
+            for _ in 0..70u64 { a.note(.Noted { key: "n", text: "The boiler man is Van Dijk." }) }
+            a.rest(0)?
+            assert harness.store.Shelf.end_of_marks(a.last(), 0, mut std.bytes.Bytes.new())? > 0
+            let rules = harness.core.Rules { found: 4_000 }
+            assert gather_from(a.last(), a.state(), rules, true, 0, true)? == gather_from(a.last(), a.state(), rules, true, 0, false)?
+            for marks in [true, false] {
+                let found = recall_from("a", [], "radiator thermostat", 0, 4_000, 0, marks)?
+                assert !std.text.join(found, "").contains("thermostat")
+            }
+            // Once it had its turn, it is a part of the past like all the rest.
+            a.note(.Asked { reserve: 0, offset: 0 })
+            a.note(.Replied { reply: .{ parts: [.Text("Fine.")], usage: .{ input: 1, output: 1 }, stop: .Done }, cost: 0 })
+            for _ in 0..70u64 { a.note(.Noted { key: "n", text: "The boiler man is Van Dijk." }) }
+            a.rest(0)?
+            assert std.text.join(recall_from("a", [], "radiator thermostat", 1_000_000_000_000_000, 4_000, 0, true)?, "").contains(news)
+        }
+    }
+}
+
+test "marks of a life that went on differently count as not there" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let old: Vec<(str, Vec<u8>)> = []
+        for turn in 0..2u64 {
+            // A backup of the store is put back, and the marks lie beside it.
+            for f in old { std.sys.Fs.write("/s/${f.0}", f.1)? }
+            let store = harness.store.take_out("/s")?
+            defer harness.store.put_away(move store)
+            provide { harness.store.Shelf.Open(store) } {
+                let x: u64 = 77
+                if turn == 0 {
+                    go_on("a", mut x, 400)?
+                    old = [(f.name.clone(), std.sys.Fs.read("/s/${f.name}")?) for f in std.sys.Fs.list("/s")? if f.kind is .File && f.name != "lock"]
+                    go_on("a", mut x, 900)?
+                    continue
+                }
+                assert differs("a", mut x, [])? == ""
+                x = 78
+                go_on("a", mut x, 40)?
+                assert differs("a", mut x, [])? == ""
+                go_on("a", mut x, 2_000)?
+                assert differs("a", mut x, [])? == ""
+            }
         }
     }
 }

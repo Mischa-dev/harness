@@ -84,6 +84,17 @@ struct Search {
     words: u64 = 0
 }
 
+/// As if nothing had been looked through yet.
+fn Search.forget(mut s: Search) {
+    s.hits = []
+    s.rules = []
+    s.shared = []
+    s.texts = []
+    s.having = [0 for _ in s.q.words]
+    s.all = 0
+    s.words = 0
+}
+
 /// Counts word `k` for the passage that began at `from` in what is shared.
 @inline
 fn Search.share(mut s: Search, from: u64, k: u64) {
@@ -303,7 +314,7 @@ fn gather_from(last: harness.store.Last, state: harness.core.State, rules: harne
     let from: u32 = if marks { s.scan(last, hidden, false)? } else { 0 }
     harness.agent.each_since(last, from) { n, e =>
         if hidden.contains(n) { return }
-        if e.event is .Heard { key, .. } { if waiting.contains(key) { return } }
+        if tells_of(e.event, waiting) { return }
         if said(e.event) is .Some((who, text)) { s.look(n, e.at, who, text) }
     }?
     s.weigh(0.25)
@@ -346,6 +357,26 @@ pub fn with_words(name: str, words: str) -> Vec<u32> needs { harness.store.Shelf
     harness.agent.each_of(name, 0) { n, e =>
         if has_words(e.event, low) { out.push(n) }
     }?
+    out
+}
+
+/// Whether this is one of these messages, or what a reader made of it.
+fn tells_of(e: harness.core.Event, keys: Vec<str>) -> bool {
+    match e { .Heard { key, .. } | .Digested { key, .. } => keys.contains(key), _ => false }
+}
+
+/// What has words that were wiped in this conversation and isn't struck yet: whatever the agent said
+/// while it did so, and after.
+pub fn said_again(name: str, state: harness.core.State) -> Vec<u32> needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let out: Vec<u32> = []
+    for m in state.messages { for p in m.parts {
+        if !(p is .Call { name: "forget", .. }) { continue }
+        let .Call { arguments, .. } = p.clone() else { continue }
+        let args: Option<std.json.Value> = try std.json.Value.parse(arguments)
+        let words = if args is .Some(a) { harness.own.text(a, "words").trim().clone() } else { "" }
+        if words.len() < harness.own.FEWEST { continue }
+        for n in with_words(name, words)? { if !state.struck.contains(n) && !out.contains(n) { out.push(n) } }
+    } }
     out
 }
 
@@ -397,7 +428,8 @@ priv fn has_words(e: harness.core.Event, low: str) -> bool {
         .Replied { reply, .. } => {
             for p in reply.parts {
                 if p is .Text(t) && t.lower().contains(low) { return true }
-                if p is .Call { arguments, .. } && arguments.lower().contains(low) { return true }
+                // Wiping isn't about the words any more, and nobody sees again what it was called with.
+                if p is .Call { name, arguments, .. } && name != "forget" && arguments.lower().contains(low) { return true }
             }
             false
         }
@@ -429,7 +461,7 @@ priv fn lately(s: harness.core.State) -> Vec<str> {
 pub fn said(e: harness.core.Event) -> Option<(str, str)> {
     match e {
         .Heard { trust: .Outside, .. } => .None
-        .Heard { from, text, trust, .. } => .Some((if trust == .Owner { harness.core.OWNER.clone() } else { from.clone() }, text.clone()))
+        .Heard { from, text, trust, .. } => .Some((if trust == .Owner { harness.core.OWNER.clone() } else { harness.core.called(from, trust) }, text.clone()))
         .Digested { account, .. } => .Some(("a reader, about outside words", account.clone()))
         .Replied { reply, .. } => .Some(("you", reply.words()))
         .Finished { call, text, failed: false } => if text.len() < 24 || text.starts_with(FOUND) || text.starts_with(FOUND_ONCE) { .None } else { .Some(("a result (call $call)", text.clone())) }
