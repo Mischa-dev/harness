@@ -58,7 +58,7 @@ This comes from reading their code and documents, not from trying every feature.
 | Terminal | commands and chat, line by line | commands | chat, line by line | chat, line by line | no | chat, line by line |
 | Browser | chat, questions, notes, reminders, cost | no | no | yes, in Hearth | a dashboard | a large dashboard |
 | Webhooks | yes | yes | no | no | partly, it looks at feeds | yes |
-| Many agents in one process | yes, thousands | no | no | no | yes | no |
+| Many agents in one process | yes, a million at rest | no | no | no | yes | no |
 | Inside other programs | a C library, the small agent | no | a Rust library | a Rust library | no | no |
 
 ## Knowing that it works

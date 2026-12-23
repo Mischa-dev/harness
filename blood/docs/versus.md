@@ -6,16 +6,17 @@ No real model was used. A small local program answers every request at once with
 
 ## The short version
 
-- **Where Blood is better:** size, memory, starting, answering, what it writes to disk, and many agents at once. An answer takes 1.6 ms, in tern 2.3 and in nib 3.5. A thousand idle agents take 4 MB together. In the other compiled systems one more agent is one more process of 1 to 2 MB, in the Personal Agents 0.2 MB, and in the assistants about 110 MB.
-- **Where Blood is worse:** Search over 10,000 messages takes 16 ms, and 7 to 9 ms in nib, the Personal Agent and the Rust runtime with memory, which keep an index. The first request is about 1,560 tokens, and 418 in tern. A long conversation is sent whole, so it costs more tokens than in tern, nib or the Personal Agent.
+- **Where Blood is better:** size, memory, starting, many agents at once, and searching. A thousand idle agents take 3.5 MB together. In the other compiled systems one more agent is one more process of 1 to 2 MB, in the Personal Agents 0.2 MB, and in the assistants about 110 MB. A search over 10,000 messages takes 2.2 ms, and 7 to 41 in the others.
+- **Where Blood is worse:** An answer in a long conversation takes 2.3 ms like in tern, and took 1.6 in the first Blood version. It keeps 4.6 KB on disk for each message, eight times as much as that version. The first request is about 1,650 tokens, and 418 in tern. A conversation that goes on without a pause is sent as it is until it is 12,000 tokens long, so these requests are 29 KB on average. tern's are 3 and the Personal Agent's 7. How much of what matters is in them is measured in the [report](report.html).
 - **What this can't show:** Blood has never been used with a real model. The assistants do far more than any other system here, and most of their weight comes from that.
 
 ## What was compared
 
 | System | Commit | What ran |
 |---|---|---|
-| Blood | f7ea467 | `harness` and `broker`, built for size |
-| Blood tiny | f7ea467 | `tiny`, the smallest whole agent. It has notes, recall and reminders, and no files, commands, MCP, workers or Code Mode |
+| Blood | @COMMIT@ | `harness` and `broker`, built for size |
+| Blood, first version | f7ea467 | The same, before there was one store for all agents. Measured then and not again |
+| Blood tiny | @COMMIT@ | `tiny`, the smallest whole agent. It has notes, recall and reminders, and no files, commands, MCP, workers or Code Mode |
 | Rust runtime | 85509b6 | `harness-daemon run` and `harness-daemon proxy` |
 | Rust runtime + memory | 6060bf3 | The same, with the memory system of pull request 34 |
 | tern | 462dec4 | `tern rpc` |
@@ -184,9 +185,9 @@ The machine is a virtual one with 4 cores at 2.1 GHz, 16 GB of memory, Linux 6.1
 
 **Time.** The model is a process of its own. It writes down when a request has arrived and when its answer has left. That time is taken off, and the rest counts as the harness. The rest includes the way to the program and back, because a user waits for that too. Each table value is the middle one of three runs. Every run began with a load below 1.
 
-**Programs and what is installed.** "Programs" is what was compiled. "Installed" is everything that has to be there to run, with Node, `node_modules` and the prompt files. For the two JavaScript families Node is about 125 MB of that. Blood's broker also loads OpenSSL from the system when it first needs TLS, and that is not counted. Code Mode is inside Blood's program. tern and nib have a helper program for it, which has its own column. The checkouts of the JavaScript systems are counted as they are, with their tests and docs, which are a few MB. Blood's `hook`, for webhooks, and `page`, for web pages, are 0.3 and 0.4 MB and are not counted.
+**Programs and what is installed.** "Programs" is what was compiled. "Installed" is everything that has to be there to run, with Node, `node_modules` and the prompt files. For the two JavaScript families Node is about 125 MB of that. Blood's broker also loads OpenSSL from the system when it first needs TLS, and that is not counted. Code Mode is inside Blood's program. tern and nib have a helper program for it, which has its own column. The checkouts of the JavaScript systems are counted as they are, with their tests and docs, which are a few MB. In Blood webhooks and web pages are inside `harness`. In its first version they were two more programs of 0.3 and 0.4 MB, which are not counted.
 
-**Lines of code.** Lines that are not blank and not only a comment, in the packages that end up in the program. Tests are counted apart. A Personal Agent is counted with the Rust crates that its policy program needs. tern is about half the size of Blood, and does less. The assistants are about four times as large, and do much more.
+**Lines of code.** Lines that are not blank and not only a comment, in the packages that end up in the program. Tests are counted apart. A Personal Agent is counted with the Rust crates that its policy program needs. tern is about two fifths of Blood, and does less. The assistants are about three times as large, and do much more.
 
 **Packages.** Packages by other people, asked for by name and in all. Blood has none, which is only possible because its standard library is large and comes with the compiler. That library and the compiler are young, and are the largest risk in this comparison.
 
@@ -194,29 +195,29 @@ The machine is a virtual one with 4 cores at 2.1 GHz, 16 GB of memory, Linux 6.1
 
 **Starting.** "New home to first answer" is from starting the program to having the first answer, in a home that was just set up. The Rust runtime has no version command. The Personal Agents have no commands like that at all. An empty program takes 1.9 ms here, so Blood's `help` is as fast as this can measure.
 
-**After kill -9.** The programs are killed after about 1,050 turns, with everything they started, and started again. Blood reads its state from the log. That takes 3 ms more than a new home. The Personal Agent on a coding CLI has 120 turns of history here.
+**After kill -9.** The programs are killed after about 1,050 turns, with everything they started, and started again. Blood has to read what was written since its table was last brought up to date, here everything. After a second of rest it is up to date, and then this takes 11 ms. The Personal Agent on a coding CLI has 120 turns of history here.
 
 **One answer.** 1,000 messages one after the other in one conversation. The coding CLI got 100, because each takes 0.3 seconds. In the Rust runtime a message is a signed webhook, and a turn ends when the model calls `sleep`. It sends no answer, so its turn does less than the others.
 
-Blood, tern and nib were measured again together, one after the other, because the machine is not equally fast every day. Three runs of Blood on that day gave 1.25, 1.56 and 1.60 ms. The table has the one that was taken with the others.
+The first Blood version, tern and nib were measured together, one after the other, because the machine is not equally fast every day. Three runs of Blood on that day gave 1.25, 1.56 and 1.60 ms. The newest version was measured by itself, later.
 
-The first version of this page had Blood at 3.6 ms, behind tern. An agent was read from disk again for every message. Now it stays open until everyone has rested for a second, and that helps here, where one message follows the other. After a longer pause it has to be read again, which takes about 1 ms after 500 turns and 4 ms after 1,100.
+Blood is slower than in its first version for two reasons. Before each turn it looks through the whole life for what matters now, and while the model thinks the agent goes to rest and is woken for the answer. The first makes requests smaller, and the second lets thousands wait.
 
-tern picks a few old messages for each request, 2.8 KB on average. Blood sends the whole conversation, 143 KB on average, until it is long enough for a handoff. It also passes each request through the broker, a second process that holds the keys. `tiny` does without it. Sending it all costs more tokens, but the start of each request stays the same, so a provider's cache can hold it.
+tern picks a few old messages for each request, 2.8 KB on average. Blood sends the conversation of the last minutes with what it looked up, 29 KB on average here, where nobody ever pauses. With a pause of five minutes most of it is put away. The first version sent everything, 143 KB on average. Blood also passes each request through the broker, a second process that holds the keys. `tiny` does without it.
 
 **A tool call.** From the end of the answer that asks for a tool to the next request. The tool keeps a short note: `remember` in Blood, nib and the Personal Agents, `note_save` in tern, `memory_write` in the Rust runtime, and `write` with a file in the assistants. The Rust runtime commits each change of a memory file to git, which is most of its time.
 
-**Disk.** "Written" is what the kernel sent to the disk for the program and its children, for each message. "Kept" is how much its folder grew. Blood writes one log and keeps 0.6 KB for each message. The others use SQLite, which writes whole pages and an index.
+**Disk.** "Written" is what the kernel sent to the disk for the program and its children, for each message. "Kept" is how much its folder grew. Blood writes one log, the newest state after each turn, and the numbers for its search, and keeps 4.6 KB for each message. Old states go once their file is full. The first version kept 0.6 KB. The others use SQLite, which writes whole pages and an index.
 
 **The first request.** The whole request for "hello", with the tools that are on after setup. Tokens are bytes divided by 4, which is only a guess. tern is the smallest with 5 tools. The assistants send 44 and 50 tools and about 15,000 to 17,000 tokens before anything has happened.
 
-**Memory.** Pss shares out pages that processes have in common. RssAnon is what the program allocated itself. Helpers that run only during a turn are not in it, such as the coding CLI. Blood grows from 3.5 to 6.2 MB over 1,000 messages. Most of that is memory that was freed and that the allocator keeps.
+**Memory.** Pss shares out pages that processes have in common. RssAnon is what the program allocated itself. Helpers that run only during a turn are not in it, such as the coding CLI. Blood grows from 3.4 to 5.8 MB over 1,000 messages. Most of that is memory that was freed and that the allocator keeps.
 
 **Idle.** 15 seconds without messages. tern and nib have another program that stays up for reminders, `tern serve` and `nib up`, and that is the one to compare with Blood and the Rust runtime. An earlier run of this comparison, at commit 3d41792, found Blood waking up once a second for nothing. That was a fault. It used 3 ms of processor time a minute. It is fixed in 2a81335, and there is a test for it. Now it does not wake up at all, like the Rust runtime.
 
 **Many agents.** Blood and the Personal Agents hold many agents in one process, so 1,000 were measured. For the others 1 and 10 processes were measured. **Their numbers for 100 and 1,000 are guesses**: the first process, plus the mean of the next nine for each one more. The proxy of the Rust runtime can be shared, so it is left out there.
 
-**Search.** 5,000 messages and their answers, and then 20 searches for two words that are both common. Blood reads its whole log each time, 2.9 MB, and has no index. That is why it is slower than the systems with an index, and why it needs the least disk. The time should grow with the log, so 100,000 messages would take something like 150 ms. That was not measured. The Rust runtime with memory was searched too, but its messages are webhooks without words, so its index is smaller than the others. tern looks up old messages by itself for each request, and has no tool for it. The coding CLI was not run, because it has the search of the Personal Agent.
+**Search.** 5,000 messages and their answers, and then 20 searches for two words that are both common. The time is from the call to the next request, so it includes a turn's work. Blood keeps a number for every word of every passage and goes through those of the words it looks for. Its first version read the whole log each time. The Rust runtime with memory was searched too, but its messages are webhooks without words, so its index is smaller than the others. tern looks up old messages by itself for each request, and has no tool for it. The coding CLI was not run, because it has the search of the Personal Agent.
 
 ## What was not measured
 

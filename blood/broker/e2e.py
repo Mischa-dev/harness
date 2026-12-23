@@ -6,7 +6,7 @@ Usage: e2e.py BROKER_BINARY [unittest arguments]
 Nothing leaves this machine and no real key is used. Every byte the broker sends to a caller or
 prints is kept, and the last check looks for the keys in all of it.
 """
-import contextlib, http.client, os, random, re, secrets, shutil, signal, socket, ssl, stat, subprocess, sys
+import contextlib, http.client, os, random, re, resource, secrets, shutil, signal, socket, ssl, stat, subprocess, sys
 import tempfile, threading, time, unittest
 
 BROKER = None
@@ -787,6 +787,8 @@ class Streams(Case):
 
     def test_a_thousand_callers_hold_nobody_up(self):
         # Most systems start a program with room for 1,024 files, and it may ask for more.
+        hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+        resource.setrlimit(resource.RLIMIT_NOFILE, (hard, hard))
         b = self.broker(self.provider(cert="good"), files="1024:")
         idle = [b.dial() for _ in range(1_500)]
         self.assertEqual(b.call().status, 200)
