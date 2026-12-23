@@ -13,6 +13,7 @@ if [ "$1" = -c ]; then
     exec "$cc" "$@"
 fi
 
-# Turns code that occurs more than once into functions. LLVM only does so by itself on ARM.
-case " $* " in *" -Wl,"*) exec "$cc" "$@" -Wl,-mllvm,-enable-machine-outliner=always ;; esac
+# Turns code that occurs more than once into functions, and looks for more once that is done. LLVM
+# only does so by itself on ARM.
+case " $* " in *" -Wl,"*) exec "$cc" "$@" -Wl,-mllvm,-enable-machine-outliner=always,-mllvm,-machine-outliner-reruns=1 ;; esac
 exec "$cc" "$@"
