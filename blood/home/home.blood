@@ -126,7 +126,7 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
     let a = Agent {
         name: name.clone(), system: "", models: [], helper: "", programs: [], skills: skills_in(folder),
         servers: [], workspace: "", workspace_owner: "", worker_limit: 1_000_000,
-        policy: harness.policy.Policy.conservative("$folder/files"), rules: harness.core.Rules { gather: 60_000 },
+        policy: harness.policy.Policy.conservative("$folder/files"), rules: harness.core.Rules { gather: 60_000, sift: true },
     }
     let owner = "your owner"
     let file = "$folder/settings"
@@ -171,6 +171,10 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
                 a.rules.quiet_to = minute(s, ends[1])?
             }
             "unasked_per_day" => { a.rules.unasked_per_day = s.number(1_000)? }
+            "wake_for" => {
+                if s.value != "all" && s.value != "worth" { fail s.wrong("`wake_for` is `worth`, or `all` to look at everything") }
+                a.rules.sift = s.value == "worth"
+            }
             "gather" => { a.rules.gather = s.number(1_440)?.to_i64() * 60_000 }
             "worker_limit" => { a.worker_limit = s.dollars()? }
             "total_limit" => { a.rules.total_limit = s.dollars()? }

@@ -5,7 +5,8 @@ namespace harness.full
 const PRIVATE: u32 = 448
 
 priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
+    // A last line without an end would swallow what someone adds to it.
+    std.sys.Fs.write_atomic(path, std.bytes.of_str("${text.trim_end()}\n"))?
 }
 
 /// For a key. Nobody else can read the file, not even for a moment.

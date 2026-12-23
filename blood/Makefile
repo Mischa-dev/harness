@@ -1,6 +1,6 @@
 # Builds every program into bin/. `make small` builds them for size, which is how they are shipped.
 export PATH := $(HOME)/.blood/bin:$(PATH)
-PROGRAMS := tiny broker fake trial bench harness
+PROGRAMS := tiny broker fake trial bench hook harness
 FLAGS ?= --release
 
 all: $(PROGRAMS:%=bin/%)

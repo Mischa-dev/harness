@@ -112,6 +112,8 @@ pub enum Event {
     /// A message may or may not have gone out before a crash. It goes out again under the same key,
     /// and whoever gets it knows it by that.
     Again { call: u64 }
+    /// Somebody looked through the news that isn't urgent, to see if it is worth waking for.
+    Sifted { worth: bool }
 }
 
 @derive(Eq, Hash, bind.Pack)

@@ -25,12 +25,26 @@ pub fn agents_in(root: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoE
     out
 }
 
+/// A program that is just being started shares every lock of its parent for a moment, until it
+/// becomes the program it is meant to be. So a lock that is taken may be free right after.
+const LOCK_TRIES: u64 = 100
+
+fn open_agent(home: str) -> harness.agent.Agent
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, harness.agent.Unreadable, harness.log.Corrupt, harness.log.Busy } {
+    loop (tries: u64 = 1) {
+        return harness.agent.Agent.open(home) catch {
+            harness.log.Busy {} if tries < LOCK_TRIES => { std.sys.Clock.sleep(std.time.millis(10)); continue(tries + 1) }
+            _ => ?
+        }
+    }
+}
+
 /// Lives one agent until it rests, then lets go of all of it.
 fn wake(root: str, desk: u64)
     needs { Office, Staff, std.sys.Clock, std.sys.Fs } {
     let name = Office.name(desk)
     let trouble = try {
-        let a = harness.agent.Agent.open(home_of(root, name))?
+        let a = open_agent(home_of(root, name))?
         defer harness.agent.Agent.close(move a)
         // Work that was going on when this program last stopped goes on.
         for w in a.state().workers { Office.hire("$name/${w.n}", w) }
@@ -71,10 +85,16 @@ pub linear struct House {
 
 /// Fails with `WouldBlock` if another one is running.
 pub fn House.open(socket: str) -> House
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { std.sys.IoError } {
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { std.sys.IoError } {
     let lock = std.sys.Fs.open("$socket.lock", .ReadWriteCreate)?
     errdefer std.sys.Fs.close_quiet(move lock)
-    std.sys.Fs.lock(lock, .ExclusiveNonBlocking)?
+    loop (tries: u64 = 1) {
+        try { std.sys.Fs.lock(lock, .ExclusiveNonBlocking)? } catch {
+            std.sys.IoError { kind: .WouldBlock, .. } if tries < LOCK_TRIES => { std.sys.Clock.sleep(std.time.millis(10)); continue(tries + 1) }
+            _ => ?
+        }
+        break
+    }
     // One that was killed leaves its socket behind.
     let _ = try std.sys.Fs.remove(socket)
     let poller = std.sys.Poll.open()?

@@ -1,0 +1,8 @@
+/// Lets other systems wake an agent: takes signed webhooks and hands them to the running harness.
+Package {
+    name: "hook"
+    version: "0.1.0"
+    entry: "harness.hook.main"
+    deps: [Dep { name: "core" }, Dep { name: "wire" }, Dep { name: "settings" }]
+    caps: [.Clock, .Env, .Fs, .Net, .Stdio]
+}

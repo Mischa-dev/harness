@@ -118,6 +118,23 @@ fn ensure_running(root: str) needs { Machine } fails { std.sys.IoError, Oops } {
     fail oops("It didn't start.\n${std.text.from_utf8_lossy(why ?? []).trim()}")
 }
 
+/// Hands over words from outside, such as the output of a script. They count as sent once they are on
+/// disk.
+fn tell(root: str, name: str, from: str) needs { Machine } fails { std.sys.IoError, Oops } {
+    let input = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut input)? > 0 {}
+    ensure_running(root)?
+    let line = Line.open(socket_of(root))?
+    defer line.close()
+    let key = "tell ${std.sys.Clock.wall().ns}"
+    line.send("{\"to\":${std.json.encode(name)},\"news\":${std.json.encode(std.text.from_utf8_lossy(input.view_of()))},\"from\":${std.json.encode(from)},\"key\":${std.json.encode(key)}}")?
+    loop {
+        let .Some(.Told(v)) = line.next(.None)? else { fail oops("The harness stopped before it had this.") }
+        if harness.own.text(v, "trouble") != "" { fail oops(harness.own.text(v, "trouble")) }
+        if harness.own.text(v, "kept") == key { return }
+    }
+}
+
 fn stop(root: str) needs { Machine } fails { std.sys.IoError, Oops } {
     let line = Line.open(socket_of(root)) catch { std.sys.IoError { .. } => fail oops("It isn't running.") }
     defer line.close()

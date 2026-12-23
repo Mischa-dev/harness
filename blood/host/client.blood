@@ -2,8 +2,11 @@
 ///
 /// `{"to":"ada","say":"hello"}` talks to an agent, and from then on its lines come here.
 /// `{"to":"ada"}` only watches. `"answer":7,"yes":true` settles a call that needs a yes,
-/// `"stop":true` ends what it is doing, and `"resume":true` ends a pause. `{"agents":true}` lists
-/// the agents, `{"new":"ada"}` tells the host about a new folder, and `{"quit":true}` ends the host.
+/// `"stop":true` ends what it is doing, and `"resume":true` ends a pause.
+/// `"news":"text","from":"github"` is something from outside, which a reader sees first. With
+/// `"urgent":true` it doesn't wait for more to come with it. `{"look":true}` looks for news in the
+/// channels now. `{"agents":true}` lists the agents, `{"new":"ada"}` tells the host about a new
+/// folder, and `{"quit":true}` ends the host.
 namespace harness.host
 
 /// A client that is this far behind is cut off, so a stuck one can't fill the memory.
@@ -104,6 +107,7 @@ fn Client.obey(mut c: Client, line: str) -> bool needs { Office, std.sys.Clock }
     let .Some(ask) = parsed else { c.say("", "{\"trouble\":\"that isn't JSON\"}"); return true }
     if is_true(ask, "quit") { return false }
     if is_true(ask, "agents") { c.say("", "{\"agents\":${std.json.encode(Office.known())}}"); return true }
+    if is_true(ask, "look") { Office.chores_now(); c.say("", "{\"kept\":\"look\"}"); return true }
     let new = harness.own.text(ask, "new")
     if new != "" && is_name(new) { Office.add(new, 0) }
     let name = if new != "" { new } else { harness.own.text(ask, "to") }
@@ -116,6 +120,13 @@ fn Client.obey(mut c: Client, line: str) -> bool needs { Office, std.sys.Clock }
         let given = harness.own.text(ask, "key")
         let key = if given != "" { given } else { "${std.sys.Clock.wall().ns}-${c.token}-${c.sent}" }
         events.push(.Heard { key, from: "Your owner", text: said, trust: .Owner, urgent: true, reply_to: "owner" })
+    }
+    let news = harness.own.text(ask, "news")
+    if news != "" {
+        let from = harness.own.text(ask, "from")
+        let key = harness.own.text(ask, "key")
+        if key == "" { key = "$from ${std.hash.xxh64(news, 0)}" }
+        events.push(.Heard { key, from: if from == "" { "outside" } else { from }, text: news, trust: .Outside, urgent: is_true(ask, "urgent"), reply_to: "" })
     }
     if harness.own.number(ask, "answer") is .Some(call) {
         if call >= 0 { events.push(.Answered { call: call.to_u64(), yes: is_true(ask, "yes") }) }

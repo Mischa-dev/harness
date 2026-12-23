@@ -1,0 +1,124 @@
+/// What makes a delivery genuine, and what the agent hears of it.
+namespace harness.hook
+
+/// How the sender proves who it is.
+@derive(Eq, Copy, Show)
+pub enum Style {
+    /// `x-hub-signature-256: sha256=HEX` over the body, and `x-github-delivery`. It carries no time,
+    /// so an old delivery can be sent again, and only its name gives it away.
+    Github
+    /// `webhook-signature: v1,BASE64` over the id, the time and the body, as standardwebhooks.com
+    /// says.
+    Standard
+    /// `x-workspace-signature: sha256=HEX` over the time and the body, from Agent Workspace. It only
+    /// says that there is something to look at.
+    Workspace
+}
+
+pub struct Hook {
+    pub path: str
+    pub to: str
+    pub from: str
+    pub style: Style
+    pub secret: Vec<u8>
+    pub urgent: bool = false
+}
+
+/// How far a sender's clock may be off, in seconds.
+const SKEW: i64 = 300
+/// The most of a body that anyone reads.
+const SHOWN: u64 = 32_768
+
+/// The line for the harness, or nothing if the delivery isn't genuine.
+pub fn Hook.accept(h: Hook, r: harness.wire.Request, body: [u8], now_s: i64) -> Option<str> {
+    let id = field(r, match h.style { .Github => "x-github-delivery", .Standard => "webhook-id", .Workspace => "x-workspace-timestamp" })
+    let time = field(r, match h.style { .Github => "", .Standard => "webhook-timestamp", .Workspace => "x-workspace-timestamp" })
+    let sent = field(r, match h.style { .Github => "x-hub-signature-256", .Standard => "webhook-signature", .Workspace => "x-workspace-signature" })
+    let signed = std.bytes.Bytes.new()
+    match h.style {
+        .Github => {}
+        .Standard => signed.push_str("$id.$time.")
+        .Workspace => signed.push_str("$time.")
+    }
+    signed.push_bytes(body)
+    let mac = std.crypto.HmacSha256.new(h.secret)
+    mac.update(signed.view_of())
+    let right = mac.finish()
+    let genuine = if h.style == .Standard {
+        // There can be several while a sender changes its secret.
+        sent.split(" ").any({ s => s.starts_with("v1,") && same(s[3..].clone(), std.enc.base64_str(right, .Standard)) })
+    } else { same(sent, "sha256=${std.enc.hex_str(right)}") }
+    if !genuine || id == "" { return .None }
+    if h.style != .Github {
+        let then: Option<i64> = try time.parse_i64()
+        let .Some(then) = then else { return .None }
+        if then > now_s + SKEW || then < now_s - SKEW { return .None }
+    }
+    if h.style == .Workspace { return .Some("{\"look\":true}") }
+    let text = std.text.from_utf8_lossy(body[..std.num.min<u64>(body.len(), SHOWN)])
+    if body.len() > SHOWN { text.push("\n[cut here]") }
+    let key = "hook ${h.path} $id"
+    .Some("{\"to\":${std.json.encode(h.to)},\"news\":${std.json.encode(text)},\"from\":${std.json.encode(h.from)},\"key\":${std.json.encode(key)},\"urgent\":${h.urgent}}")
+}
+
+priv fn field(r: harness.wire.Request, name: str) -> str {
+    if name == "" { return "" }
+    if r.header(name) is .Some(v) { std.text.from_utf8_lossy(v) } else { "" }
+}
+
+/// Takes the same time wherever they differ, so nobody can guess a signature piece by piece.
+priv fn same(a: str, b: str) -> bool { std.crypto.ct_eq(std.bytes.of_str(a), std.bytes.of_str(b)) }
+
+/// ```
+/// listen 8790                  on 127.0.0.1. Something in front of it does TLS
+/// harness /home/sam/.harness/harness.sock
+/// hook /github                 what follows belongs to this path
+///   style github               or standard, or workspace
+///   secret_file /home/sam/.harness/keys/github-hook
+///   to ada
+///   from github
+///   urgent yes                 it doesn't wait for more to come with it
+/// ```
+pub fn read_settings(file: str, text: str) -> (u16, str, Vec<Hook>) needs { std.sys.Fs } fails { harness.settings.Problem } {
+    let (port, socket) = (8790u64, "")
+    let hooks: Vec<Hook> = []
+    for s in harness.settings.read(file, text) {
+        if s.name == "hook" {
+            if !s.value.starts_with("/") { fail s.wrong("a hook's path starts with /") }
+            hooks.push(Hook { path: s.value.clone(), to: "", from: s.value[1..].clone(), style: .Standard, secret: [] })
+            continue
+        }
+        if hooks.is_empty() {
+            match s.name {
+                "listen" => { port = s.number(65_535)? }
+                "harness" => { socket = s.value.clone() }
+                _ => fail s.wrong("there is no setting called `${s.name}` here")
+            }
+            continue
+        }
+        let h = hooks[hooks.len() - 1].clone()
+        match s.name {
+            "style" => { h.style = match s.value { "github" => .Github, "standard" => .Standard, "workspace" => .Workspace, _ => fail s.wrong("`style` is github, standard or workspace") } }
+            "secret_file" => {
+                let raw = std.sys.Fs.read(s.value) catch { _ => fail s.wrong("the secret can't be read") }
+                let secret = std.text.from_utf8_lossy(raw).trim()
+                if secret.len() < 16 { fail s.wrong("the secret is too short to be one") }
+                h.secret = std.bytes.of_str(secret)
+                // Senders of this style show their secret with a name in front, and it is base64.
+                if secret.starts_with("whsec_") {
+                    h.secret = std.enc.base64_decode_vec(std.bytes.of_str(secret[6..]), .Standard) catch { _ => fail s.wrong("the secret isn't base64") }
+                }
+            }
+            "to" => { h.to = s.value.clone() }
+            "from" => { h.from = s.value.clone() }
+            "urgent" => { h.urgent = s.value == "yes" }
+            _ => fail s.wrong("a hook has no setting called `${s.name}`")
+        }
+        hooks[hooks.len() - 1] = h
+    }
+    for h in hooks {
+        if h.secret.is_empty() { fail harness.settings.Problem { file: file.clone(), line: 0, what: "hook ${h.path} needs a secret_file" } }
+        if h.to == "" && h.style != .Workspace { fail harness.settings.Problem { file: file.clone(), line: 0, what: "hook ${h.path} needs to say who it is for, with `to`" } }
+    }
+    (port.to_u16(), socket, hooks)
+}

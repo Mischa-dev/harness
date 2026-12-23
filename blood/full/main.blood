@@ -7,6 +7,7 @@ harness                       how everyone is doing
 harness init PROVIDER MODEL   make a home, with one agent. PROVIDER is anthropic, openai or an address
 harness new NAME [PACK]       another agent, from the folder PACK if you give one
 harness talk [NAME]           talk. Starts the harness if it isn't running
+harness tell NAME FROM        tell it something from outside, given as standard input
 harness log NAME [LINES]      what happened, newest last
 harness servers NAME          ask an MCP server for its tools, so you can allow them
 harness check                 look for mistakes in the settings
@@ -31,6 +32,7 @@ pub fn main() -> u8 {
                 "init" if given == 3 => init(root, args[1], args[2])?
                 "new" if given == 2 || given == 3 => new_agent(root, args[1], if given == 3 { args[2] } else { "" })?
                 "talk" if given <= 2 => talk(root, if given == 2 { args[1].clone() } else { first_agent(root)? })?
+                "tell" if given == 3 => tell(root, args[1], args[2])?
                 "log" if given == 2 || given == 3 => log(root, args[1], if given == 3 { args[2].parse_u64() ?? 40 } else { 40 })?
                 "servers" if given == 2 => review(root, args[1])?
                 "check" if given == 1 => { if !check(root)? { return 1 } }

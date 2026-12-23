@@ -10,11 +10,16 @@ pub fn State.apply(mut s: State, entry: Entry) {
             if s.heard.any({ k => k.hash == hash && k.text == key }) { return }
             if s.heard.len() >= REMEMBERED_KEYS { let _ = s.heard.try_remove(0) }
             s.heard.push(.{ hash, text: key.clone() })
+            // What isn't worth waking for can't pile up for ever. The log keeps it all.
+            if s.inbox.count({ a => a.worth == .No }) >= KEPT_TALK {
+                if s.inbox.find_index({ a => a.worth == .No }) is .Some(i) { let _ = s.inbox.try_remove(i) }
+            }
             s.inbox.push(Arrival {
                 key: key.clone(), from: from.clone(), text: text.clone(), at: s.at,
                 trust, read: trust != .Outside, urgent, reply_to: reply_to.clone(),
             })
         }
+        .Sifted { worth } => for a in mut s.inbox { if a.is_talk() { a.worth = if worth { .Yes } else { .No } } }
         .Digested { key, account } => {
             for a in mut s.inbox {
                 if a.key == key && !a.read {
@@ -151,6 +156,9 @@ pub fn State.apply(mut s: State, entry: Entry) {
 
 /// The address the open turn answers, or none.
 pub fn State.answers_to(s: State) -> str { if s.turn is .Some(t) { t.reply_to.clone() } else { "" } }
+
+/// The most talk that waits for the agent to wake for another reason.
+const KEPT_TALK: u64 = 40
 
 const WAITING: str = " (still waiting for your answer)"
 

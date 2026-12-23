@@ -7,7 +7,7 @@ const T0: i64 = 1_767_225_600_000
 const LAPSE: i64 = T0 + 60_000
 /// Steps from each start. More takes about 3 times as long for each one.
 const DEPTH: u64 = 8
-const RULES: harness.core.Rules = harness.core.Rules { reserve: 10, daily_limit: 60, steps: 4 }
+const RULES: harness.core.Rules = harness.core.Rules { reserve: 10, daily_limit: 60, steps: 4, sift: true }
 /// Words that only a reader may see.
 const RAW: str = "RAW"
 
@@ -55,6 +55,9 @@ enum Act {
     DieBefore
     Answer { yes: bool }
     TimePasses
+    /// Somebody chats nearby, and the cheaper model says if that is worth waking for.
+    Chatter
+    Sifts { worth: bool }
     Stop
     Resume
     /// The agent hires a worker for up to 20, and the worker says it is done, having used 15. It may
@@ -92,7 +95,7 @@ fn World.may_run(mut w: World, call: harness.core.Call) {
 
 fn World.go(mut w: World) -> bool {
     match harness.core.next(w.s, RULES, w.now) {
-        .Rest { .. } => { return false }
+        .Rest { .. } | .Sift { .. } => { return false }
         .Record(event) => w.note(event)
         .Read { key, .. } => { w.read(); w.note(.Digested { key, account: "they say hi" }) }
         .ReadResult { call, .. } => { w.read(); w.note(.Finished { call, text: "it says hi", failed: false }) }
@@ -191,6 +194,8 @@ impl verify.Model<World, Act> for Agent {
             for says in [Says.Nothing, .Words, .OneCall, .TwoCalls, .RiskyCall, .Error] { out.push(.End(says)) }
         }
         if w.arrived < 2 { out.push(.OwnerWrites); out.push(.StrangerWrites); out.push(.ColleagueAsks) }
+        if w.arrived < 2 && w.s.hired == 0 { out.push(.Chatter) }
+        if harness.core.next(w.s, RULES, w.now) is .Sift { .. } { out.push(.Sifts { worth: true }); out.push(.Sifts { worth: false }) }
         if w.arrived > 0 { out.push(.TheSameAgain) }
         if w.crashes < 2 { out.push(.DieAfter); out.push(.DieBefore) }
         out.push(.Answer { yes: true })
@@ -219,6 +224,18 @@ impl verify.Model<World, Act> for Agent {
                 w.arrived += 1
                 w.waiting = true
                 w.note(.Heard { key: "k${w.arrived}", from: "Bo", text: "hi", trust: .Team, urgent: true, reply_to: "bo" })
+                true
+            }
+            .Chatter => {
+                w.arrived += 1
+                w.note(.Heard { key: "k${w.arrived}", from: "Bo", text: "nice weather", trust: .Team, urgent: false, reply_to: "" })
+                true
+            }
+            .Sifts { worth } => {
+                if !(harness.core.next(w.s, RULES, w.now) is .Sift { .. }) || !(w.doing is .Nothing) { return .None }
+                w.read()
+                w.note(.Sifted { worth })
+                if !worth && !(harness.core.next(w.s, RULES, w.now) is .Rest { .. } | .Record(.Paused { .. })) { w.wrong = "it woke for nothing" }
                 true
             }
             .TheSameAgain => {
@@ -305,9 +322,10 @@ impl verify.Model<World, Act> for Agent {
         if w.doing is .Running { call } && w.s.calls.any({ c => c.n == call.n }) && harness.core.next(w.s, RULES, w.now) is .Ask {
             broken.push(bad("the model would be asked during its own call"))
         }
+        if w.s.inbox.any({ a => a.worth == .No && (a.urgent || a.reply_to != "" || a.trust == .Owner) }) { broken.push(bad("someone who spoke to the agent was held back")) }
         // It never goes quiet with work left, unless the owner has to do something.
         if harness.core.next(w.s, RULES, w.now) is .Rest { until } {
-            let waiting = w.s.inbox.len() > 0 || w.s.turn is .Some(_) || w.s.calls.len() > 0
+            let waiting = w.s.inbox.any({ a => a.worth != .No }) || w.s.turn is .Some(_) || w.s.calls.len() > 0
             if waiting && w.doing is .Nothing && w.s.paused is .None && until is .None { broken.push(bad("it stopped with work left")) }
         }
     }

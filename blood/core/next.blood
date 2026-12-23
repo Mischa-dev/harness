@@ -10,6 +10,8 @@ pub enum Step {
     /// Have a reader with no tools turn outside words into an account of them.
     Read { key: str, from: str, text: str }
     ReadResult { call: u64, text: str }
+    /// Have a cheaper model say whether this news is worth waking for.
+    Sift { news: Vec<Arrival> }
     /// Run a call. `allowed` means the owner said yes to exactly this one.
     Run { call: Call, allowed: bool }
     /// Record this event. Nothing outside the agent has to happen.
@@ -35,6 +37,8 @@ pub struct Rules {
     pub total_limit: u64 = std.u64.MAX
     /// News that isn't urgent may wait this many milliseconds for more to come with it.
     pub gather: i64 = 0
+    /// Whether talk that nobody asked the agent about has to be worth waking for.
+    pub sift: bool = false
     /// The owner's minutes east of UTC.
     pub offset: i32 = 0
     /// Between these times of the owner's day, in minutes, nothing goes to them that they didn't
@@ -91,11 +95,16 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
 
     let turn_open = s.turn is .Some(_)
     let look = look_at(s, rules)
-    let wanted = turn_open || urgent || s.inbox.any({ a => now >= a.at + rules.gather }) || look != 0 && now >= look
+    let news = s.inbox.any({ a => a.worth != .No && now >= a.at + rules.gather })
+    let wanted = turn_open || urgent || news || look != 0 && now >= look
     if !wanted { return .Rest { until: soonest(s, rules, look) } }
     if now < s.retry_at { return .Rest { until: .Some(s.retry_at) } }
 
     if limit_hit(s, rules, now) is .Some(why) { return .Record(.Paused { why }) }
+    let only_talk = rules.sift && news && !turn_open && !urgent && !(look != 0 && now >= look)
+    if only_talk && s.inbox.all({ a => a.worth == .No || a.is_talk() && a.worth == .Unknown }) {
+        return .Sift { news: [a.clone() for a in s.inbox if a.worth == .Unknown] }
+    }
     if s.turn is .Some(turn) {
         if turn.steps >= rules.steps + 1 || turn.stuck >= 3 { return .Record(.Halted) }
         if s.context >= rules.context && !turn.closing { return .Record(.Closing) }
@@ -104,6 +113,9 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
     }
     .Ask
 }
+
+/// Something said around the agent, and not to it. The runtime's own news has no key.
+pub fn Arrival.is_talk(a: Arrival) -> bool { a.key != "" && a.read && !a.urgent && a.reply_to == "" && a.trust != .Owner }
 
 /// What to record when the runtime starts: whatever was running when it stopped has no known end.
 pub fn State.recover(s: State) -> Vec<Event> {
@@ -197,7 +209,7 @@ priv fn look_at(s: State, rules: Rules) -> i64 {
 
 priv fn soonest(s: State, rules: Rules, look: i64) -> Option<i64> {
     let best: Option<i64> = if look != 0 { .Some(look) } else { .None }
-    for a in s.inbox { best = .Some(std.num.min<i64>(best ?? std.i64.MAX, a.at + rules.gather)) }
+    for a in s.inbox { if a.worth != .No { best = .Some(std.num.min<i64>(best ?? std.i64.MAX, a.at + rules.gather)) } }
     for d in s.due { best = .Some(std.num.min<i64>(best ?? d.at, d.at)) }
     for c in s.aside { if c.phase is .Held { until } { best = .Some(std.num.min<i64>(best ?? until, until)) } }
     best

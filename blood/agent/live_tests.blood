@@ -191,3 +191,30 @@ test "words nobody asked for are kept for the morning, as one message" {
         assert Lab.sent() == ["owner: The tests fail.\n\nFixed now."]
     }
 }
+
+fn talk(key: str, text: str) -> harness.core.Event {
+    .Heard { key: key.clone(), from: "Bo", text: text.clone(), trust: .Team, urgent: false, reply_to: "" }
+}
+
+test "talk wakes the agent only if a cheaper model finds it worth that, and is seen later either way" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.policy.Toolbox.Lab } {
+        let rules = harness.core.Rules { sift: true }
+        Lab.arrive(talk("1", "nice weather"))
+        Lab.script(says("WAIT"))
+        let (_, s) = live_with(rules)?
+        assert Lab.asked().len() == 1 && Lab.asked()[0].tools.is_empty() && s.turn is .None && s.inbox.len() == 1
+        // What was looked at once isn't looked at again.
+        let _ = live_with(rules)?
+        assert Lab.asked().len() == 1
+        Lab.arrive(talk("2", "the server is on fire"))
+        Lab.script(says("WAKE"))
+        let (_, s) = live_with(rules)?
+        let last = Lab.asked()[2]
+        assert Lab.asked().len() == 3 && s.inbox.is_empty() && !last.tools.is_empty()
+        assert text_of(last.messages[0]).contains("nice weather") && text_of(last.messages[0]).contains("on fire")
+        // Nobody asks the cheaper model about words meant for the agent.
+        Lab.arrive(owner("3", "hello"))
+        let _ = live_with(rules)?
+        assert Lab.asked().len() == 4 && !Lab.asked()[3].tools.is_empty()
+    }
+}

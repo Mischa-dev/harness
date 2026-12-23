@@ -30,6 +30,8 @@ pub linear struct Board {
     ended: Vec<u64>
     /// When the program's own chores are due. 0 while they are being done, or if there are none.
     chores: i64
+    /// They are wanted once more as soon as they are done.
+    again: bool = false
     /// Desks nobody has.
     free: Vec<u64>
 }
@@ -83,6 +85,8 @@ pub service Office {
     /// The agent's thread is over and its files are closed. Only now can it be woken again.
     fn asleep(desk: u64)
     fn name(desk: u64) -> str
+    /// Something says there is news, so the program's chores are due now.
+    fn chores_now()
     /// The program's chores are done until `due`.
     fn chores_done(due: i64)
     /// Everything for the watching thread to do, waking at most `room` agents.
@@ -168,8 +172,12 @@ pub layer Office.Open(board: Shared<Mutex<Board>>, bell: std.sys.Waker): Office 
             if !b.desks[i].awake { b.free.push(i) }
         }
     }
+    fn chores_now() {
+        board.with_mutex { mut b => if b.chores != 0 { b.chores = 1 } else { b.again = true } }
+        bell.wake()
+    }
     fn chores_done(due: i64) {
-        board.with_mutex { mut b => b.chores = due; b.ended.push(CHORES) }
+        board.with_mutex { mut b => b.chores = if b.again { 1 } else { due }; b.again = false; b.ended.push(CHORES) }
         bell.wake()
     }
     fn asleep(desk: u64) {

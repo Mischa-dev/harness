@@ -237,6 +237,54 @@ def test_a_pack_brings_words_and_skills_but_no_rights():
         a = h.provider.asked[0]; assert "You bake." in a.system and "run" not in a.tools
     finally: h.close()
 
+def test_a_script_can_tell_an_agent_something():
+    def brain(a):
+        if not a.tools: return say("the backup of last night failed") if "BACKUP" in a.all else say("WAKE")
+        return say("I heard: backup failed") if "failed" in newest(a) else say("?")
+    h = Home(brain)
+    try:
+        c = h.start(); c.send(to="ada")
+        out = h.run("tell", "ada", "cron", stdin="BACKUP EXIT 1"); assert out.returncode == 0, out.stderr
+        c.until("words", "I heard"); assert not any(a.tools and "BACKUP" in a.all for a in h.provider.asked)
+        out = h.run("tell", "nobody", "cron", stdin="x"); assert out.returncode == 1 and "no agent" in out.stderr
+    finally: h.close()
+
+def test_webhooks_wake_an_agent_only_when_they_are_genuine():
+    import base64, hashlib, hmac, urllib.request, urllib.error
+    def brain(a): return say("ok") if a.tools else say("WAKE") if "ALERT" not in a.all else say("the site is down")
+    h, hook = Home(brain), None
+    secret = "0123456789abcdef0123"; key = b"standard-secret-bytes-\xff\x00"
+    try:
+        open(h.path + "/s1", "w").write(secret); open(h.path + "/s2", "w").write("whsec_" + base64.b64encode(key).decode())
+        open(h.path + "/hooks", "w").write(f"listen 0\nharness {h.path}/harness.sock\nhook /gh\nstyle github\nsecret_file {h.path}/s1\nto ada\nfrom github\n"
+            f"hook /std\nsecret_file {h.path}/s2\nto ada\nurgent yes\nhook /ws\nstyle workspace\nsecret_file {h.path}/s1\n")
+        c = h.start(); c.send(to="ada")
+        hook = subprocess.Popen([BIN + "/hook", h.path + "/hooks"], stdout=subprocess.PIPE, text=True)
+        port = hook.stdout.readline().strip().rsplit(":", 1)[1]
+        def post(path, body, **headers):
+            r = urllib.request.Request(f"http://127.0.0.1:{port}{path}", body, {k.replace("_", "-"): v for k, v in headers.items()})
+            try: return urllib.request.urlopen(r, timeout=5).status
+            except urllib.error.HTTPError as e: return e.code
+        sign = lambda k, m: hmac.new(k, m, hashlib.sha256)
+        body = b'{"text":"ALERT"}'; good = "sha256=" + sign(secret.encode(), body).hexdigest()
+        assert post("/gh", body, x_hub_signature_256="sha256=" + "0" * 64, x_github_delivery="1") == 401
+        assert post("/gh", body + b" ", x_hub_signature_256=good, x_github_delivery="1") == 401
+        assert post("/gh", body, x_hub_signature_256=good) == 401 and post("/nothing", body) == 404
+        assert h.provider.asked == []
+        assert post("/gh", body, x_hub_signature_256=good, x_github_delivery="1") == 202
+        c.until("words", "ok"); n = len(h.provider.asked)
+        assert post("/gh", body, x_hub_signature_256=good, x_github_delivery="1") == 202
+        time.sleep(0.3); assert len(h.provider.asked) == n, "the same delivery counted twice"
+        def standard(at, id="m1"):
+            t = str(int(time.time()) + at); s = base64.b64encode(sign(key, f"{id}.{t}.".encode() + body).digest()).decode()
+            return post("/std", body, webhook_id=id, webhook_timestamp=t, webhook_signature="v1,AAAA v1," + s)
+        assert standard(-400) == 401 and standard(400) == 401 and standard(0) == 202
+        t = str(int(time.time())); assert post("/ws", body, x_workspace_timestamp=t, x_workspace_signature="sha256=" + sign(secret.encode(), t.encode() + b"." + body).hexdigest()) == 202
+        h.kill(); assert standard(0, "m2") == 503, "it said yes with nobody there"
+    finally:
+        if hook: hook.terminate()
+        h.close()
+
 def crash(seed):
     """Kills the harness at random moments while messages come in and payments go out. Every message
     must be answered, and no payment may be made twice."""

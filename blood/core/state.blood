@@ -52,6 +52,16 @@ pub struct Arrival {
     pub read: bool
     pub urgent: bool
     pub reply_to: str
+    pub worth: Worth = .Unknown
+}
+
+/// Whether news is a reason to wake by itself.
+@derive(Eq, Hash, Copy, bind.Pack)
+pub enum Worth {
+    Unknown
+    Yes
+    /// It waits, and is shown when something else wakes the agent.
+    No
 }
 
 @derive(Eq, Hash, bind.Pack)
