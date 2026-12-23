@@ -1,4 +1,4 @@
-/// `bench FOLDER` prints how long the runtime's own work takes, as one JSON line per measurement.
+/// `bench FOLDER [TURNS]` prints how long the runtime's own work takes, as one JSON line per measurement.
 /// The model answers at once, so nothing here is model time.
 namespace harness.bench
 
@@ -8,11 +8,14 @@ layer harness.agent.Mind.Instant: harness.agent.Mind {
     /// First a call, then words, so a turn has one tool step.
     fn ask(request: harness.core.Request, _helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
         let last = request.messages[request.messages.len() - 1]
+        // What it says it read is what it was sent, or no conversation would ever get long.
+        let read: u64 = 0
+        for m in request.messages { for p in m.parts { match p { .Text(t) | .Result { text: t, .. } => { read += t.len() / 4 }, _ => {} } } }
         let answered = last.parts.any { p => p is .Result { .. } }
         let part: harness.core.Part = if answered { .Text("Done, I noted it.") } else {
             .Call { id: "c1", name: "remember", arguments: r#"{"key":"k","text":"a small fact"}"# }
         }
-        .{ reply: .{ parts: [part], usage: .{ input: 1_000, output: 20 }, stop: if answered { .Done } else { .Calls } }, cost: 10 }
+        .{ reply: .{ parts: [part], usage: .{ input: read, output: 20 }, stop: if answered { .Done } else { .Calls } }, cost: 10 }
     }
 }
 
@@ -41,26 +44,35 @@ fn report(name: str, mut took: Vec<u64>) needs { std.sys.Stdio } fails { std.sys
     std.sys.Stdio.write_out("{\"what\":${std.json.encode(name)},\"n\":${took.len()},\"p50_us\":${percentile(took, 50)},\"p95_us\":${percentile(took, 95)},\"p99_us\":${percentile(took, 99)}}\n")?
 }
 
+const TOPICS: [str; 16] = [
+    "dentist", "meeting with the bank", "painter", "school play", "car inspection", "dinner with Noor", "boiler service", "tax letter",
+    "train to Lyon", "book club", "garden fence", "phone contract", "birthday of Sam", "library card", "piano lesson", "water meter",
+]
+
 /// In microseconds, from times that are sorted.
 fn percentile(took: Vec<u64>, p: u64) -> u64 { took[std.num.min<u64>(took.len() * p / 100, took.len() - 1)] / 1_000 }
 
-fn turns(what: str, setup: harness.agent.Setup, n: u64)
+/// Only the last `n` turns count, after `before` others.
+fn turns(what: str, setup: harness.agent.Setup, before: u64, n: u64)
     needs { harness.agent.Mind, harness.agent.Door, harness.policy.Toolbox, harness.store.Shelf, std.sys.Clock, std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, harness.agent.Unreadable } {
     let a = harness.agent.Agent.open("a")?
     let took: Vec<u64> = []
-    for _ in 0..n {
+    for i in 0..before + n {
+        // Different words each time, as in a life.
+        let topic = TOPICS[(i * 7 + i / 11) % TOPICS.len]
         let start = std.sys.Clock.now()
-        harness.agent.Door.show(.Words("Please note that the meeting moved to Tuesday."))
+        harness.agent.Door.show(.Words("Please note that the $topic moved to day $i. Who else knows about the ${TOPICS[(i * 5 + 3) % TOPICS.len]}?"))
         let _ = a.live(setup)?
-        took.push(std.sys.Clock.now() - start)
+        if i >= before { took.push(std.sys.Clock.now() - start) }
     }
     report(what, mut took)?
 }
 
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let args = std.os.args()
-    if args.len() != 1 { std.sys.Stdio.eprintln("usage: bench FOLDER"); return 2 }
+    if args.len() < 1 || args.len() > 2 { std.sys.Stdio.eprintln("usage: bench FOLDER [TURNS]"); return 2 }
+    let most = if args.len() == 2 { args[1].parse_u64() ?? 1_100 } else { 1_100 }
     let root = args[0]
     let store = harness.store.take_out("$root/store") catch { _ => { std.sys.Stdio.eprintln("bench: the store can't be opened"); return 1 } }
     defer harness.store.put_away(move store)
@@ -68,11 +80,19 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdi
         let setup = harness.agent.Setup {
             system: "You are a test.",
             gate: harness.policy.Gate.new(harness.policy.Policy.conservative(root)),
-            rules: .{ turns_per_hour: 1_000_000, messages_per_hour: 1_000_000, daily_limit: 1_000_000_000, context: 1_000_000_000 },
+            rules: .{ turns_per_hour: 1_000_000, messages_per_hour: 1_000_000, daily_limit: 1_000_000_000, context: 1_000_000_000, found: 2_500 },
         }
         try {
-            turns("one turn with a tool call, 100 in a row", setup, 100)?
-            turns("the next 1000", setup, 1_000)?
+            turns("one turn with a tool call, 100 in a row", setup, 0, 100)?
+            turns("the next 1000", setup, 0, 1_000)?
+            let at: u64 = 1_100
+            while at < most {
+                at *= 3
+                turns("up to $at turns, the last 100", setup, at - at / 3 - 100, 100)?
+            }
+            let rested = setup.clone()
+            rested.rules.cold_after = 0
+            turns("the first turn after a pause, with $at turns behind it", rested, 0, 100)?
             let took: Vec<u64> = []
             for i in 0..1_000u64 {
                 let start = std.sys.Clock.now()
@@ -86,7 +106,7 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdi
                 let _ = harness.agent.Agent.open("a")?
                 took.push(std.sys.Clock.now() - start)
             }
-            report("open an agent with 1100 turns of history", mut took)?
+            report("open an agent with $at turns of history", mut took)?
             0
         } catch { _ => { std.sys.Stdio.eprintln("bench: the disk failed"); 1 } }
     } }
