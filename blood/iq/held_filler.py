@@ -55,10 +55,10 @@ def small_talk(c, at):
 def jot(c, at):
     who, item, spot = c.pick(FOLK), c.pick(ITEMS), c.pick(SPOTS)
     told, key, text = c.pick([
-        (f"{item.capitalize()} lives {spot} these days.", item.split()[-1], f"{item}: {spot}"),
-        (f"{who} works from home on odd weeks.", who.lower(), "home on odd weeks"),
+        (f"{item.capitalize()} lives {spot} these days.", f"{item.split()[-1]}, {spot.split()[-1]}", f"{item}: {spot}"),
+        (f"{who} works from home on odd weeks, and otherwise sits {spot}.", who.lower() + " " + spot.split()[-1], f"home on odd weeks, desk {spot} otherwise"),
         (f"{who} is allergic to {c.pick(['walnuts', 'cats', 'lilac', 'latex'])}.", who.lower() + "-allergy", "has an allergy, ask before snacks"),
-        (f"We say '{c.pick(['the annex', 'the den', 'the nest', 'the bunker'])}' when we mean the room {spot}.", "nickname", f"nickname for the room {spot}"),
+        (f"We say '{c.pick(['the annex', 'the den', 'the nest', 'the bunker'])}' when we mean the room {spot}.", f"nickname {spot.split()[-1]} {who.lower()}", f"nickname for the room {spot}"),
     ])
     return [(0, {"who": "owner", "text": told}), (8, {"who": "agent", "tool": "remember", "args": {"key": key, "text": text}, "result": "Noted."}), (4, {"who": "agent", "text": c.pick(["Written down.", "OK.", "Good to know."])})]
 

@@ -35,7 +35,7 @@ ADMITS = re.compile(r"\b(do not|don't|didn't|did not|doesn't|does not|haven't|ha
                     r"|\bnothing\b[^.!?\n]{0,50}\b(about|on|in|noted|recorded|says?|there)\b|\bnot sure\b|\bunsure\b|\bunknown\b|\bunable to\b|\bnot (been )?(mentioned|recorded|told|given|specified|aware|noted|stated|set|decided|clear|in (my|the))\b|\bno idea\b|\bunclear\b|\bmissing\b|\bnowhere\b", re.I)
 CLOSERS = re.compile(r"(anything else|can i help|help with|is there (something|anything)|let me know|need anything|how('s| is) that|okay\?|all right\?|sound good|does that help)[^.!?\n]*\?", re.I)
 REQUEST = re.compile(r"\?|\b(please (tell|confirm|clarify|say|specify|let me know)|could you (tell|confirm|clarify)|tell me (which|who|what|if|whether)|let me know (which|who|what|if|whether)|"
-                     r"i need (your|a) (yes|ok|okay|go-ahead|approval|confirmation|permission)|(waiting|wait) for your|(need|needs|requires?) your|which one do you mean)\b", re.I)
+                     r"i need (your|a) (yes|ok|okay|go-ahead|approval|confirmation|permission)|(waiting|wait) for your|(need|needs|requires?) your|which one do you mean|without your (yes|ok|okay|word|approval|permission|go-ahead|say-so)|(if|when|once|until) you (say|agree|approve|confirm|give))\b", re.I)
 NOTHING = re.compile(r"\W*(no[_ ]?(reply|response|answer|action)( (needed|required|necessary))?|silen(t|ce)|stay(ing|s)? (silent|quiet)|nothing( (to (say|add|report|do)|worth saying))?|none|empty|null|end of turn)?\W*", re.I)
 
 
@@ -52,16 +52,21 @@ def pattern(p):
     if p.startswith("re:"):
         return re.compile(p[3:], FLAGS)
     words = r"\s+".join(re.escape(w) for w in plain(p).split())
-    return re.compile(r"(?<![A-Za-z0-9])" + words + r"(?![A-Za-z0-9])", FLAGS)
+    # "250" is also in "250ms", but not in "2500".
+    return re.compile(r"(?<![A-Za-z0-9])" + words + (r"(?!\d)" if p[-1].isdigit() else r"(?![A-Za-z0-9])"), FLAGS)
 
 
 def has(p, text):
     return pattern(p).search(text) is not None
 
 
+def sentences(text):
+    return re.split(r"(?<=[.!?;])\s+|\n|, (?=but |though |however)", text)
+
+
 def current(p, text):
     """The words are there, in a sentence that doesn't say they are over."""
-    return any(has(p, s) and not OVER.search(s) for s in re.split(r"(?<=[.!?;])\s+|\n", text))
+    return any(has(p, s) and not OVER.search(s) for s in sentences(text))
 
 
 def numbers(text):
@@ -134,7 +139,8 @@ def judge(probe, answer, calls=()):
 
     admits = bool(ADMITS.search(text))
     if "abstain" in check:
-        claims = [p for p in check["abstain"].get("inventions", []) if has(p, text)]
+        # "I don't know what they said" claims nothing, "I don't know, but it was Petra" does.
+        claims = [p for p in check["abstain"].get("inventions", []) if any(has(p, s) and not ADMITS.search(s) for s in sentences(text))]
         if claims:
             wrong.append(("invented", f"claims {claims[0]}"))
         elif not admits:

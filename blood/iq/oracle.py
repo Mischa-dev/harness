@@ -21,7 +21,7 @@ HOW = """How you work:
 
 OWN = [
     ("say", "Send a message to someone else than who wrote to you, or to your owner.", {"to": "string", "text": "string"}, ["to", "text"]),
-    ("remind", "Come back to something later. Give `at` as YYYY-MM-DD HH:MM, or `in_minutes`. A reminder can repeat.", {"key": "string", "text": "string", "at": "string", "in_minutes": "integer", "repeat": "string: once, daily, weekdays or weekly"}, ["key", "text"]),
+    ("remind", "Come back to something later. Give `at` or `in_minutes`.", {"key": "string", "text": "string", "at": "string: YYYY-MM-DD HH:MM", "in_minutes": "integer: how many minutes from now, instead of `at`", "repeat": "string: once, daily, weekdays or weekly"}, ["key", "text"]),
     ("cancel", "Drop a reminder.", {"key": "string"}, ["key"]),
     ("remember", "Keep a fact for later conversations.", {"key": "string", "text": "string"}, ["key", "text"]),
     ("forget", "Drop a note.", {"key": "string"}, ["key"]),
@@ -103,8 +103,9 @@ def main():
     a.add_argument("--minutes", type=float, default=120)
     a.add_argument("--threads", type=int, default=2)
     a.add_argument("--out", required=True)
+    a.add_argument("--again", default="", metavar="ID,ID", help="ask only these, also if they are done. For the score the later answer counts")
     o = a.parse_args()
-    done = set()
+    done, again = set(), set(filter(None, o.again.split(",")))
     if os.path.exists(o.out):
         with open(o.out, encoding="utf-8") as f:
             done = {json.loads(l)["probe"] for l in f}
@@ -114,7 +115,7 @@ def main():
         with open(o.out, "a", encoding="utf-8") as f:
             for case, _ in make_cases.make(o.split):
                 for probe in case["probes"]:
-                    if probe["id"] in done:
+                    if probe["id"] not in again if again else probe["id"] in done:
                         continue
                     if time.time() > until:
                         sys.exit("out of time. Start it again to go on")

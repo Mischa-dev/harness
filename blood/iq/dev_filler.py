@@ -62,9 +62,9 @@ def chat(c, at):
 def small_note(c, at):
     p, thing, place, topic = c.pick(PEOPLE), c.pick(THINGS), c.pick(PLACES), c.pick(TOPICS)
     said, key, text = c.pick([
-        (f"{thing.capitalize()} is in {place} now.", "where-" + thing.split()[-1], f"{thing} is in {place}"),
-        (f"{p} is interested in {topic}, in case it comes up.", f"{p.lower()}-interest", f"{p} is interested in {topic}"),
-        (f"I ordered {c.n(2, 30)} new labels for {place}.", "labels", f"ordered labels for {place}"),
+        (f"{thing.capitalize()} is in {place} now.", f"where-{thing.split()[-1]}-{place.split()[-1]}", f"{thing} is in {place}"),
+        (f"{p} is interested in {topic}, in case it comes up.", f"{p.lower()}-{topic.split()[-1]}", f"{p} is interested in {topic}"),
+        (f"I ordered {c.n(2, 30)} new labels for {place}.", f"labels-{place.split()[-1]}-{p.lower()}", f"ordered labels for {place}"),
         (f"{p} moved to {c.pick(CITIES)} last week.", f"{p.lower()}-city", f"{p} moved recently"),
     ])
     return [(0, {"who": "owner", "text": said}), (7, {"who": "agent", "tool": "remember", "args": {"key": key, "text": text}, "result": "Noted."}), (5, {"who": "agent", "text": c.pick(["Noted.", "Got it.", "OK, I'll keep that in mind."])})]
