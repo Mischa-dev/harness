@@ -284,6 +284,7 @@ priv fn Phone.empty(p: Phone, mut c: harness.net.Client, wait: u64) -> u64 needs
     let folder = "${harness.host.home_of(p.root, p.to)}/out"
     let waiting: Vec<(i64, str, std.json.Value)> = []
     for e in std.sys.Fs.list(folder) catch { _ => return longer(wait, 0) } {
+        if e.name.ends_with(".sent") { old_mark("$folder/${e.name}") }
         if !e.name.ends_with(".json") { continue }
         let path = "$folder/${e.name}"
         let bytes = std.sys.Fs.read(path) catch { _ => continue }
@@ -302,9 +303,16 @@ priv fn Phone.empty(p: Phone, mut c: harness.net.Client, wait: u64) -> u64 needs
                 return next
             } }
         }
-        let _ = try std.sys.Fs.remove(w.1)
+        let _ = try std.sys.Fs.rename(w.1, "${w.1[..w.1.len() - 5]}.sent")
     }
     0
+}
+
+/// A mark that something was sent is of no use once the agent has noted that it said it, which is right
+/// after. A day is long enough for whatever kept it from that.
+priv fn old_mark(path: str) needs { std.sys.Clock, std.sys.Fs } {
+    let s = std.sys.Fs.stat(path) catch { _ => return }
+    if std.sys.Clock.wall().ns - s.modified.ns > 86_400_000_000_000 { let _ = try std.sys.Fs.remove(path) }
 }
 
 /// What the owner sees for one line, in as many messages as it takes.

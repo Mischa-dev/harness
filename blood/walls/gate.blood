@@ -16,14 +16,12 @@ pub struct Gate {
     priv policy: Policy
     /// Sorted by name, so the prompt that lists them stays the same and stays cached.
     priv specs: Vec<harness.core.ToolSpec>
-    priv schemas: Vec<std.json.Value>
 }
 
 pub fn Gate.new(move policy: Policy) -> Gate needs { Toolbox } {
     let specs = Toolbox.specs()
     harness.small.sort(mut specs) { a, b => a.name < b.name }
-    let schemas = [std.json.Value.parse(s.parameters) ?? .Null for s in specs]
-    Gate { policy, specs, schemas }
+    Gate { policy, specs }
 }
 
 pub fn Gate.specs(g: Gate) -> [harness.core.ToolSpec] { g.specs.view_of() }
@@ -39,7 +37,8 @@ pub fn Gate.clear(g: Gate, name: str, arguments: str, allowed: bool, room: u64) 
     let parsed: Option<std.json.Value> = try std.json.Value.parse(if arguments == "" { "{}" } else { arguments })
     let .Some(arguments) = parsed else { return .No("the arguments aren't valid JSON") }
     let effects = try {
-        validate(g.schemas[at], arguments)?
+        // Most turns use one tool or none, so a schema is only read when its tool is called.
+        validate(std.json.Value.parse(g.specs[at].parameters) ?? .Null, arguments)?
         Toolbox.effects(name, arguments)?
     } catch {
         Misfit { problem } => { return .No(problem) }

@@ -24,6 +24,9 @@ pub struct NoAnswer {
 pub service Door {
     /// What arrived since the last time: words, answers, or the owner's stop.
     fn take() -> Vec<harness.core.Event> from {}
+    /// Whether a letter may have come since this was last asked. One that is missed isn't lost, since
+    /// the store wakes the agent again for it.
+    fn letters() -> bool
     /// Something arrived that shouldn't wait for a model call to end.
     fn urgent() -> bool
     /// The owner said stop, so even a running tool should end.
@@ -76,7 +79,7 @@ pub fn Agent.live(mut a: Agent, setup: Setup) -> Option<i64>
             if e is .Heard { key, .. } { heard.push(key.clone()); if a.state.has_heard(key) { continue } }
             a.note(e.clone())
         }
-        for e in a.letters()? { if !(e is .Heard { key, .. } && a.state.has_heard(key)) { a.note(e.clone()) } }
+        if Door.letters() { for e in a.letters()? { if !(e is .Heard { key, .. } && a.state.has_heard(key)) { a.note(e.clone()) } } }
         // What the agent does with them mostly has to be saved too, and then one flush does for both.
         if !heard.is_empty() && !(harness.core.next(a.state, setup.rules, now()) is .Ask) { a.confirm(mut heard)? }
         match harness.core.next(a.state, setup.rules, now()) {

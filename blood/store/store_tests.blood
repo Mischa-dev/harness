@@ -299,3 +299,25 @@ test "a larger table is made in one pass, with little in memory" {
         for i in 0..80_000u64 { assert find_slot(new, 180_000, key_of("a$i"))?.1 == .Some(Place { head: i + 1 }) }
     }
 }
+
+test "what is on its way to the disk can be read like everything else" {
+    provide { std.sys.MemFs } {
+        let s = Store.open(F)?
+        defer s.close()
+        let _ = s.born("a", 0)?
+        let key = key_of("a")
+        assert s.leave(key, 1, b"first")?
+        let f = s.depart()
+        // The second came while the first was still being written. Skipping the first now would be for good.
+        let more: Option<bool> = try s.leave(key, 1, b"second")
+        let letters: Option<Vec<(u64, std.bytes.Bytes)>> = try s.letters(key, 0)
+        let name: Option<str> = try s.name_of(key)
+        match move f {
+            .Some(f) => { let done: Result<(), std.sys.IoError> = try f.land(); s.landed(move f, done is .Ok(_)) }
+            .None => {}
+        }
+        assert more == .Some(true) && name == .Some("a")
+        assert [std.text.from_utf8_lossy(l.1.view_of()) for l in letters ?? []] == ["first", "second"]
+        assert s.letters(key, 0)?.len() == 2
+    }
+}

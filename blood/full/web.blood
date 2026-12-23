@@ -117,7 +117,7 @@ priv fn Tab.hear(mut t: Tab, root: str, me: str, word: str, mut poller: std.sys.
         t.answer(200, "application/json", agents_json(root) catch { _ => { t.answer(500, "text/plain", "")?; return true } })?
         return true
     }
-    if method == "GET" && path == "/log/$name" && harness.core.is_name(name) {
+    if method == "GET" && path == "/log/$name" && harness.core.is_agent(name) && (std.sys.Fs.exists(harness.host.home_of(root, name)) catch { _ => false }) {
         t.answer(200, "application/json", log_json(root, name) catch { _ => { t.answer(404, "text/plain", "")?; return true } })?
         return true
     }

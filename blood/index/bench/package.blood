@@ -1,0 +1,8 @@
+/// Measures the index on a made-up past, beside the search it replaces and designs that lost.
+Package {
+    name: "index-bench"
+    version: "0.1.0"
+    entry: "harness.index_bench.main"
+    deps: [Dep { name: "index" }]
+    caps: [.Clock, .Env, .Fs, .Stdio]
+}

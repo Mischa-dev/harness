@@ -54,4 +54,9 @@ demo: all
 evaluate:
 	@python3 tools/evaluate.py $(if $(QUICK),--quick)
 
-.PHONY: all small arm64 test demo evaluate FORCE
+# A real host with this many agents, all of them on disk and each woken by itself: `make scale AGENTS=1000000`.
+AGENTS ?= 10000
+scale: $(OUT)/trial
+	@TRIAL=$(abspath $(OUT)/trial) python3 tools/scale.py $(AGENTS) --out docs/scale-$(AGENTS).json $(if $(QUICK),--quick)
+
+.PHONY: all small arm64 test demo evaluate scale FORCE

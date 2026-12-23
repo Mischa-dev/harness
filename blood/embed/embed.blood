@@ -93,6 +93,9 @@ priv fn live(folder: str, name: str, line: str, talk: Shared<Mutex<Talk>>) -> Op
         talk.with_mutex { mut t => t.given = harness.agent.events_in(ask, "$now") }
     }
     // Each agent has a store of its own here, so a program can live several of them at once.
+    if !std.sys.Fs.exists("$folder/agents/$name/store")? && known_to_the_harness(folder, name)? {
+        fail harness.settings.Problem { file: "$folder/agents/$name", line: 1, what: "this agent lives in the harness already, and a program can't have it too" }
+    }
     let store = harness.store.take_out("$folder/agents/$name/store")?
     defer harness.store.put_away(move store)
     let port: Option<u64> = try home.broker.parse_u64()
@@ -106,6 +109,13 @@ priv fn live(folder: str, name: str, line: str, talk: Shared<Mutex<Talk>>) -> Op
         let a = harness.agent.Agent.open(name)?
         a.live(.{ system: me.system.clone(), gate: harness.policy.Gate.new(me.policy), rules: me.rules, home: "$folder/agents/$name" })?
     } }
+}
+
+priv fn known_to_the_harness(folder: str, name: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, harness.store.Corrupt } {
+    if !std.sys.Fs.exists("$folder/store/table")? { return false }
+    let store = harness.store.look_at("$folder/store")?
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } { harness.store.Shelf.has(name)? }
 }
 
 priv fn tools_in(text: str) -> Vec<Tool> fails { harness.settings.Problem } {
@@ -150,6 +160,7 @@ layer harness.policy.Toolbox.Theirs(tools: Vec<Tool>, function: u64, context: u6
 
 layer harness.agent.Door.Lines(talk: Shared<Mutex<Talk>>): harness.agent.Door {
     fn take() -> Vec<harness.core.Event> { talk.with_mutex { mut t => std.mem.take(mut t.given) } }
+    fn letters() -> bool { true }
     fn urgent() -> bool { false }
     fn stopped() -> bool { false }
     // The words come again, all at once, when they are said.

@@ -9,6 +9,12 @@ pub layer Shelf.Alone(store: Shared<Mutex<Store>>): Shelf needs { std.sys.Fs } {
     fn born(name: str, due: u64, life: Vec<Past>, letters: Vec<std.bytes.Bytes>) -> bool fails { std.sys.IoError } {
         mine(store.try_with_mutex({ mut s => let at = s.born_with(name, due, life, letters)?; s.written()?; at != 0 }))?
     }
+    fn born_all(names: [str]) -> u64 fails { std.sys.IoError } {
+        mine(store.try_with_mutex({ mut s => let (count, _) = s.all_born(names)?; s.written()?; count }))?
+    }
+    fn leave_all(names: [str], now: u64, body: [u8]) -> u64 fails { std.sys.IoError } {
+        mine(store.try_with_mutex({ mut s => let (count, _) = s.left_with_all(names, now, body)?; s.written()?; count }))?
+    }
     fn note(last: Last, before: u32, due: u64, took: u64, body: [u8]) -> Last fails { std.sys.IoError } {
         mine(store.try_with_mutex({ mut s => let new = s.note(last, before, due, took, body)?; s.written()?; new }))?
     }

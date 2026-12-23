@@ -13,6 +13,9 @@ pub linear struct Desk {
     stop: bool
     /// Its time came while it was awake already, so it has to be looked at again once it rests.
     again: bool
+    /// A letter may have come that it hasn't looked for, and one of them can't wait.
+    letters: bool
+    pressing: bool
     /// Ends the model call it is waiting for.
     bell: Option<std.sys.Waker>
     /// The key of the last message that couldn't wait. A sender who isn't sure sends it again, and
@@ -59,10 +62,19 @@ priv fn Board.desk(mut b: Board, name: str) -> u64 {
     let free: Option<u64> = try b.free.pop()
     let i = free ?? b.desks.len()
     b.places.insert(name.clone(), i)
-    if i < b.desks.len() { b.desks[i].name = name.clone() } else {
-        b.desks.push_linear(Desk { name: name.clone(), mail: [], awake: false, stop: false, again: false, bell: .None, urgent_key: "" })
+    if i < b.desks.len() { b.desks[i].name = name.clone(); b.desks[i].letters = true; b.desks[i].pressing = false } else {
+        b.desks.push_linear(Desk { name: name.clone(), mail: [], awake: false, stop: false, again: false, letters: true, pressing: false, bell: .None, urgent_key: "" })
     }
     i
+}
+
+/// Only someone who is awake has to be told. Everyone else is woken by the store.
+priv fn Board.letter_for(mut b: Board, name: str, urgent: bool) {
+    let .Some(i) = b.places.lookup(name) else { return }
+    b.desks[i].letters = true
+    if !urgent { return }
+    b.desks[i].pressing = true
+    if b.desks[i].bell is .Some(bell) { bell.wake() }
 }
 
 fn Board.close(move b: Board) {
@@ -104,10 +116,19 @@ pub service Office {
     fn chores_done(due: i64)
     /// Everything for the watching thread to do, waking at most `room` agents.
     fn work(now: i64, room: u64) -> Work
-    /// Has the watching thread look who is due. Whoever leaves a letter does this after it.
-    fn ring()
+    /// There is a letter for `name`. Whoever leaves one says so here after it.
+    fn ring(name: str, urgent: bool)
+    /// Whether there may be one, since the last time this was asked.
+    fn letters(name: str) -> bool
     /// Takes in an agent that has a folder. Nothing happens if it is known already.
     fn add(name: str)
+    /// Takes in many who share folders, such as `clerk:1` and `clerk:2`. Answers how many are new.
+    fn add_all(names: [str]) -> u64
+    /// The same letter for each of them. It is on disk when this returns. Answers how many there are.
+    fn post(names: [str], event: harness.core.Event) -> u64
+    /// Ends the life of someone who rests, and overwrites all of it on disk. Its folder stays. Answers
+    /// what is in the way, or nothing.
+    fn remove(name: str) -> str
     /// Why nobody by this name can be reached. Empty if someone can.
     fn missing(name: str) -> str
     fn known() -> Vec<str>
@@ -168,7 +189,7 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
     fn waiting(name: str) -> bool {
         board.with_mutex { mut b =>
             let .Some(i) = b.places.lookup(name) else { return false }
-            b.desks[i].mail.any { e => is_urgent(e) }
+            b.desks[i].pressing || b.desks[i].mail.any({ e => is_urgent(e) })
         }
     }
     fn stopped(name: str) -> bool {
@@ -225,6 +246,7 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
             while w.wake.len() < most {
                 let .Some(i) = b.queue.pop_front() else { break }
                 b.desks[i].awake = true
+                b.desks[i].letters = true
                 w.wake.push(i)
             }
             w
@@ -240,6 +262,7 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
                     // One with mail is in the queue, and goes at its turn.
                     if !b.desks[i].mail.is_empty() { continue }
                     b.desks[i].awake = true
+                    b.desks[i].letters = true
                     work.wake.push(i)
                     left -= 1
                 }
@@ -255,10 +278,44 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
         }
         work
     }
-    fn ring() { bell.wake() }
-    fn add(name: str) {
-        let why = take_in(root, name)
-        board.with_mutex { mut b => if why == "" { let _ = b.refused.remove(name) } else { b.refused.insert(name.clone(), why.clone()) } }
+    fn ring(name: str, urgent: bool) {
+        board.with_mutex { mut b => b.letter_for(name, urgent) }
+        bell.wake()
+    }
+    fn letters(name: str) -> bool {
+        board.with_mutex { mut b =>
+            let .Some(i) = b.places.lookup(name) else { return true }
+            b.desks[i].pressing = false
+            std.mem.replace(mut b.desks[i].letters, false)
+        }
+    }
+    fn add(name: str) { add_one(root, board, name) }
+    fn add_all(names: [str]) -> u64 {
+        let good: Vec<str> = []
+        let kinds: Map<str, bool> = Map.new<str, bool>()
+        for n in names {
+            if !harness.core.is_agent(n) || !n.contains(":") { add_one(root, board, n); continue }
+            let kind = harness.core.kind_of(n)
+            if !kinds.contains(kind) { kinds.insert(kind.clone(), std.sys.Fs.exists(home_of(root, n)) catch { _ => false }) }
+            if kinds.lookup(kind) ?? false { good.push(n.clone()) }
+        }
+        harness.store.Shelf.born_all(good) catch { _ => 0 }
+    }
+    fn post(names: [str], event: harness.core.Event) -> u64 {
+        let now = std.num.max<i64>(std.sys.Clock.wall().ns / 1_000_000, 1).to_u64()
+        let count = harness.store.Shelf.leave_all(names, now, harness.agent.letter(event)) catch { _ => 0 }
+        board.with_mutex { mut b => if !b.places.is_empty() { for n in names { b.letter_for(n, is_urgent(event)) } } }
+        bell.wake()
+        count
+    }
+    fn remove(name: str) -> str {
+        let busy = board.with_mutex { mut b =>
+            if b.warm.find_index({ a => a.name == name }) is .Some(i) { let _ = b.warm.try_remove(i) }
+            b.places.contains(name)
+        }
+        if busy { return "it is awake. Stop it first" }
+        harness.store.Shelf.remove(name) catch { _ => return "the disk failed" }
+        ""
     }
     fn missing(name: str) -> str {
         if harness.store.Shelf.has(name) catch { _ => false } { return "" }
@@ -272,11 +329,16 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
     fn hang(name: str, move ring: Option<std.sys.Waker>) {
         let old = board.with_mutex { mut b =>
             let .Some(i) = b.places.lookup(name) else { return move ring }
-            if ring is .Some(w) && b.desks[i].mail.any({ e => is_urgent(e) }) { w.wake() }
+            if ring is .Some(w) && (b.desks[i].pressing || b.desks[i].mail.any({ e => is_urgent(e) })) { w.wake() }
             std.mem.replace(mut b.desks[i].bell, move ring)
         }
         if move old is .Some(w) { w.release() }
     }
+}
+
+priv fn add_one(root: str, board: Shared<Mutex<Board>>, name: str) needs { harness.store.Shelf, std.sys.Clock, std.sys.Fs } {
+    let why = take_in(root, name)
+    board.with_mutex { mut b => if why == "" { let _ = b.refused.remove(name) } else { b.refused.insert(name.clone(), why.clone()) } }
 }
 
 /// Gives an agent that has a folder its place in the store, with the life it had before there was one.
@@ -286,7 +348,9 @@ priv fn take_in(root: str, name: str) -> str needs { harness.store.Shelf, std.sy
     try {
         if !harness.core.is_agent(name) || !std.sys.Fs.exists(home)? { return "there is no agent with that name" }
         if harness.store.Shelf.has(name)? { return "" }
-        if !harness.agent.bring_in(name, home)? { let _ = harness.store.Shelf.born(name, 0, [], [])?; return "" }
+        if std.sys.Fs.exists("$home/store")? { return "it belongs to a program that has this library in it" }
+        // Only one who has the folder to itself can have old logs in it.
+        if name.contains(":") || !harness.agent.bring_in(name, home)? { let _ = harness.store.Shelf.born(name, 0, [], [])?; return "" }
         for w in std.sys.Fs.list("$home/workers") catch { _ => { return "" } } { let _ = harness.agent.bring_in("$name/${w.name}", "$home/workers/${w.name}")? }
         ""
     } catch {

@@ -28,6 +28,7 @@ layer Lab.Memory: Lab, harness.agent.Mind, harness.agent.Door, harness.own.Outle
     }
 
     fn take() -> Vec<harness.core.Event> { mail.with_mutex { mut m => std.mem.replace(mut m, []) } }
+    fn letters() -> bool { true }
     fn urgent() -> bool { mail.with_mutex { mut m => m.len() > 0 } }
     fn stopped() -> bool { false }
     fn show(_what: harness.agent.Shown) {}
