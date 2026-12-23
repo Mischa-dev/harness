@@ -105,6 +105,16 @@ pub fn State.apply(mut s: State, entry: Entry) {
         .Forgot { key } => s.notes.retain { n => n.key != key }
         .Slept { until } => s.look = until
 
+        .Gathered { fresh, keep, notes, text } => {
+            if s.turn is .Some(_) || s.asking || s.calls.len() > 0 { return }
+            if fresh { s.put_away(if s.tainted { 0 } else { keep }); s.notes_room = notes }
+            s.gathered = .Some(text.clone())
+        }
+        .Trimmed => s.trim()
+        .Struck { entries } => {
+            for n in entries { if !s.struck.contains(n) { s.struck.push(n) } }
+            s.tainted = true
+        }
         .Closing => {
             if s.asking { return }
             if s.turn is .None { s.turn = .Some(Turn { closing: true }) } else { s.edit_turn { mut t => t.closing = true; t.unfinished = true } }
@@ -197,6 +207,9 @@ priv fn State.ask(mut s: State, reserve: u64, offset: i32) {
         s.look = 0
         let now = situation(s, local)
         s.show(now)
+        if s.gathered is .Some(text) && text != "" { s.show(text.clone()) }
+        s.gathered = .None
+        s.fresh = false
     }
     // What arrives while a conversation ends is for the next one.
     if s.turn is .Some(t) && t.closing { s.edit_turn { mut t => t.steps += 1 }; return }
@@ -223,6 +236,7 @@ priv fn State.ask(mut s: State, reserve: u64, offset: i32) {
 
 priv fn State.take_reply(mut s: State, reply: Reply) {
     s.context = reply.usage.input + reply.usage.cache_read + reply.usage.cache_write + reply.usage.output
+    s.replied = s.at
     let turn = s.turn ?? Turn {}
     let words = reply.words()
     if turn.closing && reply.stop != .Calls {
@@ -240,7 +254,7 @@ priv fn State.take_reply(mut s: State, reply: Reply) {
     }
     // Providers refuse an empty message.
     if reply.parts.len() > 0 {
-        s.messages.push(Message { role: .Agent, parts: reply.parts.clone() })
+        s.messages.push(Message { role: .Agent, parts: reply.parts.clone(), at: s.at })
     }
     for p in reply.parts {
         if p is .Call { id, name, arguments } {
@@ -308,7 +322,7 @@ priv fn State.collect(mut s: State) {
                 if !failed { worked = true }
             }
         }
-        s.messages.push(Message { role: .User, parts })
+        s.messages.push(Message { role: .User, parts, at: s.at, calls: [c.n for c in s.calls if c.phase is .Done { .. }] })
         s.calls.clear()
         s.edit_turn { mut t => t.stuck = if worked { 0 } else { t.stuck + 1 } }
     }
@@ -334,7 +348,7 @@ priv fn State.show(mut s: State, text: str) {
     if n > 0 && s.messages[n - 1].role == .User {
         s.messages[n - 1].parts.push(.Text(text.clone()))
     } else {
-        s.messages.push(Message { role: .User, parts: [.Text(text.clone())] })
+        s.messages.push(Message { role: .User, parts: [.Text(text.clone())], at: s.at })
     }
 }
 

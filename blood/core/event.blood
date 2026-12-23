@@ -119,6 +119,15 @@ pub enum Event {
     Sifted { worth: bool }
     /// The turn went on for too long, or in circles, so it ends unfinished.
     GaveUp
+
+    /// The next turn starts, and this is what was looked up for it in all that went before. With `fresh`,
+    /// the conversation is put away first: `keep` bytes of its end stay, in short, and `notes` bytes
+    /// of the agent's notes are shown again.
+    Gathered { fresh: bool, keep: u64, notes: u64, text: str }
+    /// The older results in this turn are put away. The agent can still read them by their number.
+    Trimmed
+    /// These things in its life, by number, must never come up again. The log keeps them, for the owner.
+    Struck { entries: Vec<u32> }
 }
 
 @derive(Eq, Hash, bind.Pack)

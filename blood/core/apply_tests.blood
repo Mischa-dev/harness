@@ -196,3 +196,83 @@ test "what comes back late goes to whoever asked for it" {
     ])
     assert [a.reply_to.clone() for a in s.inbox] == ["chat/1", "chat/1"]
 }
+
+fn says(text: str) -> Event { .Replied { reply: .{ parts: [.Text(text.clone())], usage: .{ input: 9_000 }, stop: .Done }, cost: 1 } }
+
+fn all_text(s: State) -> str {
+    let out = ""
+    for m in s.messages { for p in m.parts { if p is .Text(t) { out.push(t); out.push("\n") } } }
+    out
+}
+
+test "a conversation is put away in whole turns, and the new one starts with the notes" {
+    let call: Part = .Call { id: "a", name: "look", arguments: "{\"path\":\"x\"}" }
+    let events: Vec<Event> = [.Noted { key: "tea", text: "likes it green" }]
+    for i in 0..5 {
+        events.push(heard("k$i", "question $i", .Team))
+        events.push(ask())
+        if i == 3 { events.push(.Replied { reply: .{ parts: [call.clone()], usage: .{}, stop: .Calls }, cost: 0 }); events.push(.Finished { call: 1, text: "found".repeat(900), failed: false }); events.push(ask()) }
+        events.push(says("answer $i"))
+    }
+    let s = after(events)
+    assert s.replied == s.at && !s.gone
+    // Looking nothing up leaves everything as it was, but for the turn that comes.
+    let before = s.messages.clone()
+    s.apply(.{ at: s.at, event: .Gathered { fresh: false, keep: 100, notes: 0, text: "" } })
+    assert s.messages == before && s.gathered == .Some("")
+    s.apply(.{ at: s.at, event: .Gathered { fresh: true, keep: 200, notes: 100, text: "$FROM_BEFORE hello" } })
+    let left = all_text(s)
+    assert left.contains("answer 4") && left.contains("question 3") && left.contains("call 1: look") && !left.contains("question 0") && !left.contains("foundfound")
+    assert s.size() < 600 && s.gone && s.context == 0
+    assert s.messages[0].role == .User
+    for i in 1..s.messages.len() { assert s.messages[i].role != s.messages[i - 1].role }
+    s.apply(.{ at: s.at, event: heard("new", "question 5", .Team) })
+    s.apply(.{ at: s.at, event: ask() })
+    let shown = all_text(s)
+    assert shown.contains("likes it green") && shown.contains("hello") && shown.contains("question 5") && s.gathered is .None && !s.fresh
+    // In the middle of a turn nothing is put away.
+    let open = s.clone()
+    s.apply(.{ at: s.at, event: .Gathered { fresh: true, keep: 0, notes: 0, text: "x" } })
+    assert s == open
+    // What was looked up for one turn isn't carried into the next.
+    s.apply(.{ at: s.at, event: says("ok") })
+    s.apply(.{ at: s.at, event: .Gathered { fresh: true, keep: 200, notes: 100, text: "" } })
+    assert !all_text(s).contains("hello") && !all_text(s).contains("likes it green")
+}
+
+test "older results in a long turn are put away, and the newest stay whole" {
+    let s = after([heard("k", "go", .Team), ask()])
+    for i in 1..6u64 {
+        s.apply(.{ at: s.at, event: .Replied { reply: .{ parts: [.Call { id: "c$i", name: "look", arguments: "{}" }], usage: .{ input: i * 1_000 }, stop: .Calls }, cost: 0 } })
+        s.apply(.{ at: s.at, event: .Finished { call: i, text: "é".repeat(2_000), failed: false } })
+        s.apply(.{ at: s.at, event: ask() })
+    }
+    let rules = Rules { found: 100, trim: 3_000 }
+    s.asking = false
+    assert next(s, rules, s.at) is .Record(.Trimmed)
+    s.apply(.{ at: s.at, event: .Trimmed })
+    let sizes: Vec<u64> = []
+    for m in s.messages { for p in m.parts { if p is .Result { text, .. } { sizes.push(text.len()); if text.len() < 4_000 { assert text.contains("more(call: ${sizes.len()}, from: 200)") } } } }
+    assert sizes.len() == 5 && sizes[0] < 400 && sizes[2] < 400 && sizes[3] == 4_000 && sizes[4] == 4_000
+    assert next(s, rules, s.at) is .Ask
+}
+
+test "a turn looks things up once, and only when there is more than what is in sight" {
+    let rules = Rules { found: 1_000 }
+    let s = after([heard("k", "hi", .Team)])
+    assert next(s, rules, s.at) is .Ask
+    s = after([heard("k", "hi".repeat(4_000), .Team), ask(), says("hello"), heard("l", "and?", .Team)])
+    // The provider still has the conversation ready, so it goes on.
+    assert next(s, rules, s.at + 60_000) is .Ask
+    assert next(s, rules, s.at + 300_000) is .Gather { fresh: true }
+    assert next(s, Rules {}, s.at + 300_000) is .Ask
+    s.context = 12_000
+    assert next(s, rules, s.at + 60_000) is .Gather { fresh: true }
+    s.apply(.{ at: s.at, event: .Gathered { fresh: true, keep: 100, notes: 0, text: "" } })
+    assert next(s, rules, s.at + 60_000) is .Ask
+    s.apply(.{ at: s.at, event: ask() })
+    s.apply(.{ at: s.at, event: says("fine") })
+    s.context = 10
+    s.apply(.{ at: s.at, event: heard("m", "so?", .Team) })
+    assert next(s, rules, s.at + 60_000) is .Gather { fresh: false }
+}

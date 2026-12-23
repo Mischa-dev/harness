@@ -5,19 +5,13 @@ namespace harness.core
 /// own words, never anyone else's.
 priv fn situation(s: State, local: i64) -> str {
     let out = "Now: ${clock_text(local)} (your owner's time)."
-    if s.messages.len() == 0 && s.handoff != "" { out.push("\n\nYour handoff from the last conversation:\n${s.handoff}") }
-    if s.messages.len() == 0 && s.notes.len() > 0 {
+    let opens = s.messages.len() == 0 || s.fresh
+    if opens && s.handoff != "" { out.push("\n\nYour handoff from the last conversation:\n${s.handoff}") }
+    if opens && s.notes.len() > 0 {
         out.push("\n\nYour notes:")
-        // Newest first, so what is cut is old.
-        let room: u64 = VIEW
-        let hidden: u64 = 0
-        for i in 0..s.notes.len() {
-            let n = s.notes[s.notes.len() - 1 - i]
-            let size = n.key.len() + n.text.len() + 16
-            if size > room { hidden += 1; continue }
-            room -= size
-            out.push("\n- [${n.key}, ${day_text(n.at)}] ${n.text}")
-        }
+        let shown = s.notes_shown(s.notes_room)
+        for i in shown { out.push("\n- [${s.notes[i].key}, ${day_text(s.notes[i].at)}] ${s.notes[i].text}") }
+        let hidden = s.notes.len() - shown.len()
         if hidden > 0 { out.push("\n($hidden older notes not shown. Use recall to find them.)") }
     }
     if s.due.len() > 0 {
@@ -33,6 +27,20 @@ priv fn situation(s: State, local: i64) -> str {
     }
     let held = s.aside.count { c => c.phase is .Held { .. } }
     if held > 0 { out.push("\n\nCalls waiting for the owner's yes: $held") }
+    out
+}
+
+/// Which notes fit in `room` bytes. Newest first, so what is left out is old.
+pub fn State.notes_shown(s: State, room: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let left = room
+    for i in 0..s.notes.len() {
+        let n = s.notes.len() - 1 - i
+        let size = s.notes[n].key.len() + s.notes[n].text.len() + 16
+        if size > left { continue }
+        left -= size
+        out.push(n)
+    }
     out
 }
 

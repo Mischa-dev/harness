@@ -15,6 +15,8 @@ const RAW: str = "RAW"
 struct World {
     s: harness.core.State
     now: i64 = T0
+    /// Whether every conversation is put away before the next turn.
+    folds: bool = false
     /// What the runtime is in the middle of.
     doing: Doing = .Nothing
     /// How often each call's effect happened, by call number.
@@ -70,7 +72,11 @@ enum Act {
 @derive(Eq, Hash, Copy, Show)
 enum Says { Nothing, Words, OneCall, TwoCalls, RiskyCall, Error }
 
-struct Agent {}
+struct Agent { folds: bool = false }
+
+fn World.rules(w: World) -> harness.core.Rules {
+    if w.folds { harness.core.Rules { reserve: 10, daily_limit: 60, steps: 4, sift: true, found: 100, keep: 10, fold: 0 } } else { RULES }
+}
 
 fn World.note(mut w: World, move event: harness.core.Event) { w.s.apply(.{ at: w.now, event }) }
 
@@ -95,11 +101,12 @@ fn World.may_run(mut w: World, call: harness.core.Call) {
 }
 
 fn World.go(mut w: World) -> bool {
-    match harness.core.next(w.s, RULES, w.now) {
+    match harness.core.next(w.s, w.rules(), w.now) {
         .Rest { .. } | .Sift { .. } => { return false }
         .Record(event) => w.note(event)
         .Read { key, .. } => { w.read(); w.note(.Digested { key, account: "they say hi" }) }
         .ReadResult { call, .. } => { w.read(); w.note(.Finished { call, text: "it says hi", failed: false }) }
+        .Gather { fresh } => w.note(.Gathered { fresh, keep: 10, notes: 100, text: "${harness.core.FROM_BEFORE} hi" })
         .Ask => {
             w.note(.Asked { reserve: RULES.reserve, offset: 0 })
             let n = w.s.messages.len()
@@ -177,7 +184,7 @@ impl verify.Model<World, Act> for Agent {
     /// A new agent, and agents already in the middle of something, so the search spends its depth
     /// where things can go wrong.
     fn init(m: Self, mut out: Vec<World>) {
-        let new = World { s: .{} }
+        let new = World { s: .{}, folds: m.folds }
         out.push(new.clone())
         let two = m.after(new, [.OwnerWrites, .Go, .End(.TwoCalls)])
         out.push(m.after(two, [.Go, .End(.Nothing), .Go]))
@@ -193,7 +200,7 @@ impl verify.Model<World, Act> for Agent {
         let middle = m.after(two, [.Go, .End(.Nothing), .Go, .Go, .End(.Nothing), .Go])
         middle.s.context = RULES.context
         out.push(middle)
-        let poor = World { s: .{ budget: .{ day: T0 / harness.core.DAY, spent: 40 } }, cost: 40 }
+        let poor = World { s: .{ budget: .{ day: T0 / harness.core.DAY, spent: 40 } }, cost: 40, folds: m.folds }
         out.push(poor)
     }
 
@@ -203,7 +210,7 @@ impl verify.Model<World, Act> for Agent {
         }
         if w.arrived < 2 { out.push(.OwnerWrites); out.push(.StrangerWrites); out.push(.ColleagueAsks) }
         if w.arrived < 2 && w.s.hired == 0 { out.push(.Chatter) }
-        if harness.core.next(w.s, RULES, w.now) is .Sift { .. } { out.push(.Sifts { worth: true }); out.push(.Sifts { worth: false }) }
+        if harness.core.next(w.s, w.rules(), w.now) is .Sift { .. } { out.push(.Sifts { worth: true }); out.push(.Sifts { worth: false }) }
         if w.arrived > 0 { out.push(.TheSameAgain) }
         if w.crashes < 2 { out.push(.DieAfter); out.push(.DieBefore) }
         out.push(.Answer { yes: true })
@@ -241,10 +248,10 @@ impl verify.Model<World, Act> for Agent {
                 true
             }
             .Sifts { worth } => {
-                if !(harness.core.next(w.s, RULES, w.now) is .Sift { .. }) || !(w.doing is .Nothing) { return .None }
+                if !(harness.core.next(w.s, w.rules(), w.now) is .Sift { .. }) || !(w.doing is .Nothing) { return .None }
                 w.read()
                 w.note(.Sifted { worth })
-                if !worth && !(harness.core.next(w.s, RULES, w.now) is .Rest { .. } | .Record(.Paused { .. })) { w.wrong = "it woke for nothing" }
+                if !worth && !(harness.core.next(w.s, w.rules(), w.now) is .Rest { .. } | .Record(.Paused { .. })) { w.wrong = "it woke for nothing" }
                 true
             }
             .TheSameAgain => {
@@ -278,7 +285,7 @@ impl verify.Model<World, Act> for Agent {
                 w.s != before.s
             }
             .Hire => {
-                if w.s.turn is .None || w.s.money(RULES, w.now) < 20 { return .None }
+                if w.s.turn is .None || w.s.money(w.rules(), w.now) < 20 { return .None }
                 w.note(.Hired { worker: .{ n: 1, task: "dig", changes: [], limit: 20 } })
                 w.s.workers.len() == 1
             }
@@ -334,12 +341,12 @@ impl verify.Model<World, Act> for Agent {
         if w.owner_waits && !owner_known { broken.push(bad("the owner's message was forgotten")) }
         let running = w.s.calls.any({ c => c.phase is .Started }) || w.s.aside.any({ c => c.phase is .Started })
         if running && w.doing is .Nothing { broken.push(bad("nobody will say how a call ended")) }
-        if w.doing is .Running { call } && w.s.calls.any({ c => c.n == call.n }) && harness.core.next(w.s, RULES, w.now) is .Ask {
+        if w.doing is .Running { call } && w.s.calls.any({ c => c.n == call.n }) && harness.core.next(w.s, w.rules(), w.now) is .Ask {
             broken.push(bad("the model would be asked during its own call"))
         }
         if w.s.inbox.any({ a => a.worth == .No && (a.urgent || a.reply_to != "" || a.trust == .Owner) }) { broken.push(bad("someone who spoke to the agent was held back")) }
         // It never goes quiet with work left, unless the owner has to do something.
-        if harness.core.next(w.s, RULES, w.now) is .Rest { until } {
+        if harness.core.next(w.s, w.rules(), w.now) is .Rest { until } {
             let waiting = w.s.inbox.any({ a => a.worth != .No }) || w.s.turn is .Some(_) || w.s.calls.len() > 0
             if waiting && w.doing is .Nothing && w.s.paused is .None && until is .None { broken.push(bad("it stopped with work left")) }
         }
@@ -352,10 +359,14 @@ impl verify.Named<Act> for Agent {
 
 fn bad(move what: str) -> verify.FailureId { verify.FailureId.invariant("agent", .Custom(what)) }
 
-test "every order of events within reach keeps every promise" {
-    let r = verify.spec<Agent, World, Act>(Agent {}).try_explore(.{ name: "agent", max_depth: .Some(DEPTH), max_states: .Some(3_000_000) })
+test "every order of events within reach keeps every promise" { assert broken_by(Agent {}, DEPTH) == "" }
+
+test "it keeps every promise when each conversation is put away" { assert broken_by(Agent { folds: true }, DEPTH - 1) == "" }
+
+fn broken_by(move agent: Agent, depth: u64) -> str {
+    let r = verify.spec<Agent, World, Act>(move agent).try_explore(.{ name: "agent", max_depth: .Some(depth), max_states: .Some(3_000_000) })
     // Not every order there is, so the answer is a bound and not a proof.
-    let broken = match r.verdict {
+    match r.verdict {
         .Bounded { .. } | .Proved { .. } => ""
         .Violated { id, witness, .. } => {
             let out = "${id.text()} after"
@@ -364,5 +375,4 @@ test "every order of events within reach keeps every promise" {
         }
         _ => "no answer"
     }
-    assert broken == ""
 }
