@@ -133,6 +133,8 @@ fn sit(s: Scenario, o: Options, settings: str, about: str) -> Result
 
 /// Tries a busy provider again in real time, since the scenario's own time doesn't wait for it.
 layer harness.agent.Mind.Patient: harness.agent.Mind needs { harness.agent.Mind, std.sys.Clock } {
+    fn begin(_request: harness.core.Request) -> bool { false }
+    fn unreached() -> bool { false }
     fn ask(request: harness.core.Request, helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
         for wait in [2i64, 10, 30] {
             try { return harness.agent.Mind.ask(request, helper)? } catch {

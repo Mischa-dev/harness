@@ -1,0 +1,126 @@
+/// Putting away what a conversation no longer needs in sight. The log keeps all of it, and the agent
+/// can look it up there.
+namespace harness.core
+
+/// The most of one message that stays when a conversation is put away.
+const SHORT: u64 = 1_200
+/// Older results longer than this are put away in a long turn. Their first part stays.
+const LONG_RESULT: u64 = 600
+const RESULT_START: u64 = 200
+/// How many of the newest messages keep their results whole.
+const NEWEST: u64 = 4
+
+/// How many bytes the conversation has.
+pub fn State.size(s: State) -> u64 {
+    let n: u64 = 0
+    for m in s.messages { for p in m.parts { n += p.size() } }
+    n
+}
+
+pub fn Part.size(p: Part) -> u64 {
+    match p { .Text(t) | .Opaque(t) => t.len(), .Call { name, arguments, .. } => name.len() + arguments.len(), .Result { text, .. } => text.len() }
+}
+
+/// How many bytes [[State.trim]] would take out.
+fn State.spare(s: State) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.messages.len() - std.num.min<u64>(s.messages.len(), NEWEST) {
+        for p in s.messages[i].parts { if p is .Result { text, .. } && text.len() > LONG_RESULT { n += text.len() - RESULT_START } }
+    }
+    n
+}
+
+fn State.trim(mut s: State) {
+    s.context -= std.num.min<u64>(s.context, s.spare() / 4)
+    s.gone = true
+    let old = s.messages.len() - std.num.min<u64>(s.messages.len(), NEWEST)
+    let i: u64 = 0
+    for m in mut s.messages {
+        i += 1
+        if i > old { break }
+        let k: u64 = 0
+        for p in mut m.parts {
+            let n = if k < m.calls.len() { m.calls[k] } else { 0 }
+            if p is .Result { .. } { k += 1 }
+            if p is .Result { id, text, failed } && text.len() > LONG_RESULT {
+                let at = text.floor_char_boundary(RESULT_START)
+                p = .Result { id: id.clone(), failed, text: "${text[..at]}\n[... ${text.len() - at} bytes put away. Read them with more(call: $n, from: $at).]" }
+            }
+        }
+    }
+}
+
+/// One turn, in short: what was said to the agent, what it did, and its last words.
+struct Past { at: i64, said: Vec<Part>, did: Vec<str>, numbers: Vec<u64>, answer: str }
+
+/// Leaves the last turns, in short, up to `keep` bytes and at least one.
+fn State.put_away(mut s: State, keep: u64) {
+    let turns: Vec<Past> = []
+    let answered = true
+    for m in s.messages {
+        let results = m.parts.any { p => p is .Result { .. } }
+        if m.role == .User && answered && !results { turns.push(.{ at: m.at, said: [], did: [], numbers: [], answer: "" }) }
+        if turns.is_empty() { continue }
+        let n = turns.len() - 1
+        for p in m.parts {
+            match p {
+                .Text(text) => if m.role == .Agent { turns[n].answer = short(text) } else if !results && !text.starts_with(FROM_BEFORE) {
+                    // Of what a turn started with, only its time still matters.
+                    let whole = if text.starts_with("Now: ") { text[..text.find("\n") ?? text.len()].clone() } else { short(text) }
+                    turns[n].said.push(.Text(whole))
+                }
+                _ => {}
+            }
+        }
+        turns[n].numbers.append_cloned(m.calls)
+        if m.role == .Agent {
+            answered = !m.parts.any { p => p is .Call { .. } }
+            if !answered { turns[n].answer = "" }
+            for p in m.parts { if p is .Call { name, arguments, .. } { turns[n].did.push("$name ${brief(arguments)}") } }
+        }
+    }
+    if s.tainted { turns.clear() }
+    s.tainted = false
+    let first = turns.len()
+    let room = keep
+    while first > 0 {
+        let size = turns[first - 1].size()
+        if size > room && first < turns.len() { break }
+        room -= std.num.min<u64>(size, room)
+        first -= 1
+    }
+    s.messages.clear()
+    for t in turns.slice(first, turns.len()) {
+        // Providers want the two sides to take turns, and the agent didn't always answer.
+        if !(s.messages.len() > 0 && s.messages[s.messages.len() - 1].role == .User) { s.messages.push(.{ role: .User, parts: [], at: t.at }) }
+        let last = s.messages.len() - 1
+        for p in t.said { s.messages[last].parts.push(p.clone()) }
+        if t.did.len() > 0 {
+            let did = [if i < t.numbers.len() { "call ${t.numbers[i]}: ${t.did[i]}" } else { t.did[i].clone() } for i in 0..std.num.min<u64>(t.did.len(), 6)]
+            if t.did.len() > 6 { did.push("and ${t.did.len() - 6} more") }
+            s.messages[last].parts.push(.Text("(What you did then: ${std.text.join(did, "; ")}. Read a result again with more.)"))
+        }
+        if t.answer != "" { s.messages.push(.{ role: .Agent, parts: [.Text(t.answer.clone())], at: t.at }) }
+    }
+    // The next turn starts with a message of its own.
+    s.context = 0
+    s.handoff = ""
+    s.gone = true
+    s.fresh = true
+}
+
+priv fn Past.size(t: Past) -> u64 {
+    let n = t.answer.len()
+    for p in t.said { n += p.size() }
+    for d in t.did { n += d.len() }
+    n
+}
+
+priv fn short(text: str) -> str {
+    if text.len() <= SHORT { return text.clone() }
+    let at = text.floor_char_boundary(SHORT)
+    "${text[..at]}\n[... ${text.len() - at} bytes more. recall finds them.]"
+}
+
+/// How what was looked up for a turn starts.
+pub const FROM_BEFORE: str = "From before, looked up for this turn, oldest first."

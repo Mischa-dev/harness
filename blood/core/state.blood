@@ -34,6 +34,19 @@ pub struct State {
     pub hired: u64 = 0
     /// Keys heard lately, newest last.
     pub heard: Vec<Key> = []
+    /// Something was put away, so there is more to know than what the conversation shows.
+    pub gone: bool = false
+    /// The conversation was put away just now, so the next turn shows the notes again.
+    pub fresh: bool = false
+    pub notes_room: u64 = VIEW
+    /// What was looked up for the turn that is about to start. `.None` if nobody looked.
+    pub gathered: Option<str> = .None
+    /// What must never come up again, by its number in the log.
+    pub struck: Vec<u32> = []
+    /// Some of that may still be in the conversation, so none of it goes into the next turn.
+    pub tainted: bool = false
+    /// When the last reply came. Providers keep a conversation ready for a few minutes after that.
+    pub replied: i64 = 0
 }
 
 /// Something heard before. The hash only makes looking quicker: the text decides.

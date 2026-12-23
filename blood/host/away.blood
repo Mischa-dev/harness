@@ -1,0 +1,133 @@
+/// Agents that wait for a model. They rest while they do: no thread lives them and nothing of theirs is
+/// in memory but the call itself, which the watching thread looks after. The answer wakes them.
+///
+/// Only the call would be lost if this program died now. That it was made is on disk, so its agent is
+/// due then, and finds that it never got an answer.
+namespace harness.host
+
+/// Where an agent's call has got to.
+@derive(Copy, Eq)
+enum Stage {
+    Out
+    /// The answer is in the mail.
+    Back
+    /// This model can't be had, and the next one hasn't been asked yet.
+    Unreached
+}
+
+@derive(Copy)
+struct Away {
+    /// Tells this call from any other, so a late answer is never taken for that to another question.
+    n: u64
+    /// Which of its models was asked.
+    model: u64
+    /// There is another after it.
+    more: bool
+    stage: Stage
+}
+
+/// One that was just sent, for the watching thread.
+pub linear struct Sent { n: u64, name: str, call: harness.net.Pending }
+
+fn Sent.close(move s: Sent) needs { std.sys.Net } { let Sent { call, .. } = move s; call.close() }
+
+/// The same models as `Mind.Http`, but nobody waits for them. A helper's answer is short, and what it is
+/// for can't be put off, so for that the agent stays.
+pub layer harness.agent.Mind.Away(move name: str, broker: harness.net.Address, models: Vec<harness.wire.Profile>): harness.agent.Mind
+    needs { harness.agent.Mind, Office, harness.net.Host } {
+    fn ask(request: harness.core.Request, helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } { harness.agent.Mind.ask(request, helper)? }
+    fn begin(request: harness.core.Request) -> bool fails { harness.agent.NoAnswer } {
+        loop (i: u64 = Office.next_model(name)) {
+            if i >= models.len() { fail harness.agent.NoAnswer { why: .Busy } }
+            try { Office.sent(name, i, send_to(broker, models[i], request)?, i + 1 < models.len()); return true } catch {
+                harness.agent.NoAnswer { why: .Busy, .. } => {}
+                _ => ?
+            }
+            continue(i + 1)
+        }
+    }
+    fn unreached() -> bool { Office.unreached(name) }
+}
+
+priv fn send_to(broker: harness.net.Address, p: harness.wire.Profile, r: harness.core.Request) -> harness.net.Pending
+    needs { harness.net.Host } fails { harness.agent.NoAnswer } {
+    harness.net.send_off(.{ address: broker.clone() }, p, r) catch {
+        harness.net.Cancelled {} => fail harness.agent.NoAnswer { why: .Interrupted }
+        std.sys.IoError { .. } => fail harness.agent.NoAnswer { why: .Busy }
+        f => fail harness.mind.no_answer(f)
+    }
+}
+
+/// The calls that are out.
+linear struct Calls {
+    all: Vec<Sent>
+    /// Where each is in `all`.
+    places: Map<u64, u64>
+    /// When to look at which, the earliest first. A call that has been heard of since is put at the end
+    /// again when its turn comes, so keeping this costs nothing for each piece of an answer.
+    watch: std.VecDeque<(u64, u64)>
+    piece: std.bytes.Bytes
+}
+
+/// Tokens of calls are above this, and those of everyone else below.
+const CALLS: u64 = 1 << 40
+
+fn Calls.new() -> Calls { Calls { all: Vec.new_linear<Sent>(), places: Map.new<u64, u64>(), watch: std.VecDeque.new<(u64, u64)>(), piece: std.bytes.Bytes.new() } }
+
+fn Calls.close(move c: Calls) needs { std.sys.Net } { let Calls { all, .. } = move c; all.drain_with { move s => s.close() } }
+
+/// Looks after what was sent since the last time, and hangs up where nobody wants the answer any more.
+fn Calls.catch_up(mut c: Calls, mut poller: std.sys.Poller) needs { Office, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    loop {
+        let new = Office.outgoing()
+        let .Some(s) = move new else { break }
+        let n = s.n
+        let watched: Option<()> = try std.sys.Poll.register_fd(mut poller, s.call.socket(), .{ raw: CALLS + n }, std.sys.Interest.of(.Readable))
+        c.watch.push_back((s.call.until(), n))
+        c.places.insert(n, c.all.len())
+        c.all.push_linear(move s)
+        if watched is .None { c.over(n, .Err(.{ why: .Busy })) }
+    }
+    for n in Office.cuts() { c.over(n, .Err(.{ why: .Interrupted })) }
+}
+
+/// Something came for one of them.
+fn Calls.hear(mut c: Calls, token: u64) needs { Office, std.sys.Clock, std.sys.Net } {
+    let n = token - CALLS
+    let .Some(i) = c.places.lookup(n) else { return }
+    let name = c.all[i].name.clone()
+    let end: Option<Result<harness.core.Reply, harness.agent.NoAnswer>> = try {
+        let reply = c.all[i].call.hear(mut c.piece) { words => Office.tell(name, harness.agent.Shown.Words(words.clone()).line()) }?
+        if reply is .Some(r) { .Some(.Ok(r.clone())) } else { .None }
+    } catch { f => .Some(.Err(harness.mind.no_answer(f))) }
+    if move end is .Some(e) { c.over(n, move e) }
+}
+
+/// Gives up on those that have been silent for too long. Answers when to look again.
+fn Calls.give_up(mut c: Calls) -> Option<u64> needs { Office, std.sys.Clock, std.sys.Net } {
+    let now = std.sys.Clock.now()
+    loop {
+        let .Some(first) = c.watch.pop_front() else { return .None }
+        let (at, n) = first
+        let .Some(i) = c.places.lookup(n) else { continue }
+        if at > now { c.watch.push_front(first); return .Some(at - now) }
+        let until = c.all[i].call.until()
+        if until > now { c.watch.push_back((until, n)); continue }
+        c.over(n, .Err(.{ why: .Busy }))
+    }
+}
+
+priv fn Calls.over(mut c: Calls, n: u64, move end: Result<harness.core.Reply, harness.agent.NoAnswer>) needs { Office, std.sys.Net } {
+    let .Some(i) = c.places.remove(n) else { return }
+    // The last one takes its place.
+    let s: Option<Sent> = try c.all.swap_remove(i)
+    let .Some(s) = move s else { return }
+    if i < c.all.len() { c.places.insert(c.all[i].n, i) }
+    let event: harness.core.Event = match move end {
+        .Ok(reply) => .Replied { cost: s.call.profile.cost(reply.usage), reply }
+        .Err(e) => .Failed { why: e.why, retry_after_ms: e.retry_after_ms }
+    }
+    let name = s.name.clone()
+    s.close()
+    Office.answered(name, n, event)
+}

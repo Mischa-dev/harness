@@ -129,12 +129,13 @@ priv fn live(root: str, name: str, mut a: harness.agent.Agent) -> Option<i64>
     for m in me.models { if home.model(m) is .Some(found) { models.push(found.profile.clone()) } }
     let helper = models[0].clone()
     if home.model(me.helper) is .Some(found) { helper = found.profile.clone() }
+    let away = models.clone()
     provide {
         harness.agent.Door.Desk(root.clone(), name.clone()), harness.own.Outlet.Desk(root.clone(), name.clone()),
         harness.mind.Interrupt.Desk(name.clone()), harness.mcp.Servers.Only(me.servers.clone()),
         harness.agent.Mind.Http(address_of(home), models, helper),
     } {
-        provide { harness.own.Outlet.WithWorkspace(me.workspace.clone()) } {
+        provide { harness.own.Outlet.WithWorkspace(me.workspace.clone()), harness.agent.Mind.Away(name.clone(), address_of(home), away) } {
             provide { harness.policy.Toolbox.All(kit) } {
                 provide { harness.policy.Toolbox.Code(walls) } {
                     let gate = harness.policy.Gate.new(walls.clone())

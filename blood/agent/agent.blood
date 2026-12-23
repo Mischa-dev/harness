@@ -12,7 +12,7 @@ priv enum Record {
 
 /// Change this whenever `State` or anything in it changes. States that were kept before are then
 /// ignored, and rebuilt from everything that happened.
-const SHAPE: u32 = 10
+const SHAPE: u32 = 11
 /// Less than this isn't worth keeping a state for, because it is read again as quickly.
 const SHORT: u64 = 2_048
 
@@ -54,6 +54,12 @@ pub fn Agent.open(name: str) -> Agent needs { harness.store.Shelf, std.sys.Clock
     }
     for e in a.state.recover() { a.note(e.clone()) }
     a
+}
+
+/// The same for one that rests while its model thinks. The answer is on its way or in the mail.
+pub fn Agent.open_waiting(name: str) -> Agent needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, Unreadable } {
+    if read(name, false)? is .Some(a) { if a.state.asking { return a } }
+    Agent.open(name)?
 }
 
 /// An agent's state, for someone who only wants to look. It may be running.

@@ -48,8 +48,9 @@ pub fn specs() -> Vec<harness.core.ToolSpec> {
         spec("cancel", "Drop a reminder.", r#"{"key":{"type":"string"}}"#, r#""key""#),
         spec("remember", "Keep a fact for later conversations. A note with the same key is replaced.",
             r#"{"key":{"type":"string"},"text":{"type":"string"}}"#, r#""key","text""#),
-        spec("forget", "Drop a note.", r#"{"key":{"type":"string"}}"#, r#""key""#),
-        spec("recall", "Search everything you have heard, said, noted and found, back to the beginning.",
+        spec("forget", "Drop a note, by its key. Or, when your owner wants something wiped: give a few of the exact words, such as a number or a name, and everything that has them will never come up again.",
+            r#"{"key":{"type":"string"},"words":{"type":"string"}}"#, ""),
+        spec("recall", "Search everything you have heard, said, noted and found, back to the beginning. Only a part of that is in sight, so look before you say that you don't know. It finds words and not meanings: give several words that may have been used, in one search.",
             r#"{"words":{"type":"string"}}"#, r#""words""#),
         spec("more", "Read on in a result that was cut short.", r#"{"call":{"type":"integer"},"from":{"type":"integer"}}"#, r#""call","from""#),
         spec("rest", "Choose when you look around next, if nothing happens before.", r#"{"minutes":{"type":"integer"}}"#, r#""minutes""#),
@@ -89,6 +90,16 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
             did("Cancelled.", [.Unplanned { key }])
         }
         "remember" => did("Noted.", [.Noted { key, text: text(args, "text") }])
+        "forget" if text(args, "words").trim() != "" => {
+            let words = text(args, "words").trim().clone()
+            if words.len() < 4 { fail problem("give more of the words, or it would wipe too much") }
+            let entries = try { harness.past.with_words(me.name, words)? } catch { _ => fail problem("the log can't be read right now") }
+            let events: Vec<harness.core.Event> = [.Forgot { key: n.key.clone() } for n in me.state.notes if n.text.lower().contains(words.lower())]
+            if entries.is_empty() { fail problem("nothing has these words. Give them exactly as they were said") }
+            let n = entries.len()
+            events.push(.Struck { entries })
+            did("Done. $n things that have these words won't come up again.", events)
+        }
         "forget" => {
             if !me.state.notes.any({ n => n.key == key }) { fail problem("there is no note with that key") }
             did("Forgotten.", [.Forgot { key }])
@@ -146,8 +157,8 @@ priv fn remind(args: std.json.Value, me: harness.policy.Caller) -> harness.polic
 /// The rest of a long result, from its place in the log.
 priv fn more(call: i64, from: i64, me: harness.policy.Caller) -> str needs { harness.store.Shelf } fails { harness.policy.ToolFailed } {
     let whole = ""
-    each_past(me.name) { entry =>
-        if entry.event is .Finished { call: n, text, .. } { if n.to_i64() == call { whole = text.clone() } }
+    each_past(me.name) { at, entry =>
+        if entry.event is .Finished { call: n, text, .. } { if n.to_i64() == call && !me.state.struck.contains(at) { whole = text.clone() } }
     }?
     let start = whole.floor_char_boundary(std.num.min<u64>(std.num.max<i64>(from, 0).to_u64(), whole.len()))
     if start >= whole.len() { fail problem("there is nothing more") }
@@ -156,77 +167,20 @@ priv fn more(call: i64, from: i64, me: harness.policy.Caller) -> str needs { har
     "${whole[start..end]}\n[${whole.len() - end} bytes left. Go on with from: $end.]"
 }
 
-/// How what `recall` found starts. A later search passes over it, or it would find itself.
-const FOUND: str = "From the past:\n"
+/// How much `recall` brings back.
+const RECALLED: u64 = 6_000
 
-struct Found { at: i64, who: str, text: str, score: f64 }
-
-/// The passages that have the most, and the rarest, of these words. Newer ones win a tie.
-///
-/// It reads every log from the start. That is a few milliseconds for a year of messages, and there
-/// is no index to keep right.
-priv fn recall(query: str, me: harness.policy.Caller) -> str needs { harness.store.Shelf } fails { harness.policy.ToolFailed } {
-    let words: Vec<str> = []
-    for w in query.lower().split(" ") {
-        if w.len() > 1 && !words.contains(w) && words.len() < 16 { words.push(w.clone()) }
-    }
-    if words.is_empty() { fail problem("give a few words to look for") }
+priv fn recall(words: str, me: harness.policy.Caller) -> str needs { harness.store.Shelf } fails { harness.policy.ToolFailed } {
+    if words.trim() == "" { fail problem("give a few words to look for") }
     // The question itself isn't an answer, so what is part of this turn doesn't count.
     let began = me.state.budget.last
     if me.state.turn is .Some(t) && t.owed is .Some(a) { began = std.num.min<i64>(began, a.at) }
-    // Two passes would need every passage twice, so rarity is worked out at the end, from who has what.
-    let having: Vec<u64> = [0 for _ in words]
-    let found: Vec<(i64, str, str, u64)> = []
-    each_past(me.name) { entry =>
-        let said: Option<(str, str)> = match entry.event {
-            .Heard { .. } if entry.at >= began => .None
-            .Heard { from, text, trust, .. } => if trust == .Outside { .None } else { .Some((from.clone(), text.clone())) }
-            .Digested { account, .. } => .Some(("a reader, about outside words", account.clone()))
-            .Replied { reply, .. } => .Some(("you", reply.words()))
-            .Noted { key, text } => .Some(("your note $key", text.clone()))
-            .Finished { text, failed: false, .. } => if text.starts_with(FOUND) { .None } else { .Some(("a result", text.clone())) }
-            _ => .None
-        }
-        if said is .Some(s) {
-            let lower = s.1.lower()
-            let has: u64 = 0
-            for i in 0..words.len() {
-                if lower.contains(words[i]) { has = has | (1u64 << i); having[i] += 1 }
-            }
-            if has != 0 { found.push((entry.at, s.0.clone(), around(s.1, lower, words), has)) }
-        }
-    }?
-    let ranked: Vec<Found> = []
-    for f in found {
-        let score: f64 = 0.0
-        for i in 0..words.len() {
-            if f.3 & (1u64 << i) != 0 { score += 1.0 / having[i].to_f64() + 1.0 }
-        }
-        ranked.push(.{ at: f.0, who: f.1.clone(), text: f.2.clone(), score })
-    }
-    harness.small.sort(mut ranked) { a, b => if a.score == b.score { a.at > b.at } else { a.score > b.score } }
-    if ranked.is_empty() { return "Nothing found." }
-    let out = FOUND.clone()
-    for f in ranked.slice(0, std.num.min<u64>(ranked.len(), 8)) {
-        out.push("[${harness.core.day_text(f.at)}] ${f.who}: ${f.text}\n")
-    }
-    out
+    let found = try { harness.past.recall(me.name, me.state.struck, words, began, RECALLED, me.rules.offset)? } catch { _ => fail problem("the log can't be read right now") }
+    if found.is_empty() { "Nothing found. Other words for the same thing may find it." } else { "${harness.past.FOUND}${std.text.join(found, "")}" }
 }
 
-/// Up to 600 bytes of `text` around the first word that was looked for, on one line.
-priv fn around(text: str, lower: str, words: Vec<str>) -> str {
-    let first = text.len()
-    for w in words { first = std.num.min<u64>(first, lower.find(w) ?? first) }
-    let start = text.floor_char_boundary(if first > 100 { first - 100 } else { 0 })
-    let end = text.floor_char_boundary(std.num.min<u64>(start + 600, text.len()))
-    let line = text[start..end].clone().replace("\n", " ")
-    let before = if start > 0 { "..." } else { "" }
-    let after = if end < text.len() { "..." } else { "" }
-    "$before$line$after"
-}
-
-priv fn each_past(name: str, each: harness.core.Entry -> ()) needs { harness.store.Shelf } fails { harness.policy.ToolFailed } {
-    try { harness.agent.each_of(name, 0) { _, e => each(e) }? } catch {
+priv fn each_past(name: str, each: (u32, harness.core.Entry) -> ()) needs { harness.store.Shelf } fails { harness.policy.ToolFailed } {
+    try { harness.agent.each_of(name, 0) { n, e => each(n, e) }? } catch {
         _ => fail problem("the log can't be read right now")
     }
 }

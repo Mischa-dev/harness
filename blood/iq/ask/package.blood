@@ -1,0 +1,19 @@
+/// Asks the real runtime the questions of the benchmark in `iq`. The agent's loop, its search, its
+/// walls and its prompts are the shipped ones. The clock, the disk and the people are played.
+Package {
+    name: "iq-ask"
+    version: "0.1.0"
+    entry: "harness.iq.main"
+    deps: [
+        Dep { name: "core" },
+        Dep { name: "wire" },
+        Dep { name: "settings" },
+        Dep { name: "home", caps: [.Fs] },
+        Dep { name: "walls", caps: [.Fs] },
+        Dep { name: "store", caps: [.Fs] },
+        Dep { name: "agent", caps: [.Clock, .Fs] },
+        Dep { name: "net", caps: [.Clock, .Net] },
+        Dep { name: "mind", caps: [.Clock, .Fs, .Net] },
+    ]
+    caps: [.Clock, .Env, .Fs, .Net, .Stdio]
+}

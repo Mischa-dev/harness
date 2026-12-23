@@ -14,6 +14,8 @@ pub enum Step {
     Sift { news: Vec<Arrival> }
     /// Run a call. `allowed` means the owner said yes to exactly this one.
     Run { call: Call, allowed: bool }
+    /// A turn is about to start. Look up what it needs from before, and record it as [[Event.Gathered]].
+    Gather { fresh: bool }
     /// Record this event. Nothing outside the agent has to happen.
     Record(Event)
 }
@@ -47,6 +49,19 @@ pub struct Rules {
     pub quiet_to: i64 = 0
     /// Messages a day to the owner that they didn't ask for.
     pub unasked_per_day: u64 = 5
+    /// How many bytes of what was said before to look up for a turn. 0 looks nothing up, and keeps the
+    /// whole conversation in sight until it has `context` tokens.
+    pub found: u64 = 0
+    /// How many bytes of the last conversation, and of the notes, a new one starts with.
+    pub keep: u64 = 2_400
+    pub notes: u64 = 4_096
+    /// Providers read a conversation again at a tenth of the price for this long after a reply. After
+    /// that it costs less to put it away and start with what matters.
+    pub cold_after: i64 = 300_000
+    /// Tokens after which it is put away even so.
+    pub fold: u64 = 12_000
+    /// Tokens after which the older results in a turn are put away.
+    pub trim: u64 = 24_000
 }
 
 pub const UNKNOWN: str = "The runtime stopped while this was running. It may or may not have happened. Check before trying again."
@@ -113,7 +128,13 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
     if only_talk && s.inbox.all({ a => a.worth == .No || a.is_talk() && a.worth == .Unknown }) {
         return .Sift { news: [a.clone() for a in s.inbox if a.worth == .Unknown] }
     }
+    if s.tainted && !turn_open { return .Gather { fresh: true } }
+    if rules.found > 0 && !turn_open && s.gathered is .None {
+        let small = s.messages.len() == 0 || s.context < rules.fold && (now < s.replied + rules.cold_after || s.size() <= rules.keep * 2)
+        if !small || s.gone { return .Gather { fresh: !small } }
+    }
     if s.turn is .Some(turn) {
+        if rules.found > 0 && s.context >= rules.trim && !turn.closing && s.spare() >= std.num.max<u64>(rules.trim, 1) { return .Record(.Trimmed) }
         if turn.steps >= rules.steps + 1 || turn.stuck >= 3 { return .Record(.GaveUp) }
         if s.context >= rules.context && !turn.closing { return .Record(.Closing) }
     } else if s.context >= rules.context {

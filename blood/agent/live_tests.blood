@@ -11,6 +11,8 @@ service Lab {
 }
 
 layer Lab.Memory: Lab, harness.agent.Mind, harness.agent.Door, harness.own.Outlet {
+    fn begin(_request: harness.core.Request) -> bool { false }
+    fn unreached() -> bool { false }
     let replies: Shared<Mutex<Vec<harness.core.Reply>>> = Shared.new_mutex<Vec<harness.core.Reply>>([])
     let mail: Shared<Mutex<Vec<harness.core.Event>>> = Shared.new_mutex<Vec<harness.core.Event>>([])
     let requests: Shared<Mutex<Vec<harness.core.Request>>> = Shared.new_mutex<Vec<harness.core.Request>>([])
@@ -182,13 +184,34 @@ test "the agent can find what was said long ago, and read a cut result to its en
         Lab.script(calls("recall", r#"{"words":"boiler code"}"#))
         let s = live()?.1
         let found = text_of(s.messages[s.messages.len() - 2])
-        assert found.contains("Owner: The boiler code is 4471.") && !found.contains("What was the code")
+        assert found.contains("owner:\n> The boiler code is 4471.") && !found.contains("What was the code")
         // A second search doesn't find what the first one found.
         std.sys.Clock.Test.advance(std.time.seconds(60))
         Lab.arrive(owner("3", "And once more, please."))
         Lab.script(calls("recall", r#"{"words":"4471"}"#))
         let again = live()?.1
         assert text_of(again.messages[again.messages.len() - 2]).lines().count({ l => l.contains("4471") }) == 1
+    }
+}
+
+test "what the owner wants wiped never comes up again, and a note about it goes too" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory } {
+        Lab.arrive(owner("1", "My pin is 7391, note it."))
+        Lab.script(calls("remember", r#"{"key":"pin","text":"it is 7391"}"#))
+        let _ = live()?
+        Lab.arrive(owner("2", "Wipe that pin."))
+        Lab.script(calls("forget", r#"{"words":"7391"}"#))
+        let s = live()?.1
+        assert s.notes.is_empty() && s.struck.len() >= 2
+        Lab.arrive(owner("3", "What was my pin?"))
+        Lab.script(calls("recall", r#"{"words":"pin 7391"}"#))
+        let _ = live()?
+        let all = Lab.asked()
+        for r in all.slice(all.len() - 2, all.len()) { for m in r.messages { assert !text_of(m).contains("7391") } }
+        // A call with nothing to wipe says so.
+        Lab.arrive(owner("4", "And the other one."))
+        Lab.script(calls("forget", r#"{"words":"0000"}"#))
+        assert live()?.1.struck.len() == s.struck.len()
     }
 }
 

@@ -97,7 +97,7 @@ pub fn Client.exchange(mut c: Client, head: [u8], body: [u8], each: (harness.wir
 }
 
 /// The open connection if it still is one, or a new one.
-priv fn Client.connection(mut c: Client) -> std.os.Fd needs { Host } fails { harness.wire.Failure, Cancelled } {
+fn Client.connection(mut c: Client) -> std.os.Fd needs { Host } fails { harness.wire.Failure, Cancelled } {
     // Takes a stop that came between calls. Otherwise an idle connection only has something to say
     // when the server has closed it.
     let stale = c.poll(if c.fd is .Some(fd) { fd.borrow().raw_fd() } else { -1 }, false, 0)? is .Some(_)
@@ -135,7 +135,7 @@ priv fn Client.connection(mut c: Client) -> std.os.Fd needs { Host } fails { har
 }
 
 /// Sends all of the head and body, or stops early when the server answers or hangs up before that.
-priv fn Client.send(mut c: Client, fd: std.os.Fd, head: [u8], body: [u8], deadline: u64)
+fn Client.send(mut c: Client, fd: std.os.Fd, head: [u8], body: [u8], deadline: u64)
     needs { Host } fails { harness.wire.Failure, Cancelled } {
     let sent: u64 = 0
     while sent < head.len() + body.len() {
@@ -215,4 +215,4 @@ priv fn Client.watch(mut c: Client, fd: std.os.Fd, interest: std.sys.Interest) n
     }
 }
 
-priv fn length(d: std.time.Duration) -> u64 { if d.ns < 0 { 0 } else { d.ns.to_u64() } }
+fn length(d: std.time.Duration) -> u64 { if d.ns < 0 { 0 } else { d.ns.to_u64() } }

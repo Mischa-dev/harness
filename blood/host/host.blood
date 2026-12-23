@@ -44,7 +44,8 @@ pub fn open_store(root: str) -> Shared<Mutex<harness.store.Store>>
 fn wake(desk: u64) needs { Office, Staff, harness.store.Shelf, std.sys.Clock } {
     let name = Office.name(desk)
     let trouble = try {
-        let a = Office.still_warm(name) ?? harness.agent.Agent.open(name)?
+        let waiting = Office.is_away(name)
+        let a = Office.still_warm(name) ?? { if waiting { harness.agent.Agent.open_waiting(name)? } else { harness.agent.Agent.open(name)? } }
         // Work that was going on when this program last stopped goes on.
         for w in a.state().workers { hire(name, w)? }
         let worker = name.contains("/")
@@ -52,7 +53,7 @@ fn wake(desk: u64) needs { Office, Staff, harness.store.Shelf, std.sys.Clock } {
         let wanted = !worker || job_of(name)? is .Some(_)
         while wanted {
             let until = Staff.live(name, mut a)?
-            if worker {
+            if worker && !a.state().asking {
                 report(name, a.state())?
                 a.rest(std.num.max<i64>(until ?? 0, 0).to_u64())?
             }
@@ -145,6 +146,8 @@ const SETTLED: u64 = 1_000_000_000
 fn attend(at_once: u64, mut poller: std.sys.Poller, listener: std.os.Fd)
     needs { Office, Staff, harness.store.Shelf, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix }
     fails { std.sys.IoError } {
+    let calls = Calls.new()
+    defer calls.close()
     let guests = Guests { clients: Vec.new_linear<Client>(), named: BELL, piece: std.bytes.Bytes.new(), events: [] }
     defer { let Guests { clients, .. } = move guests; clients.drain_with { move c => c.close() } }
     let used = false
@@ -165,17 +168,19 @@ fn attend(at_once: u64, mut poller: std.sys.Poller, listener: std.os.Fd)
                     Office.asleep(desk)
                 }
                 for desk in work.wake { lives.push_linear(Life { desk, task: fork { if desk == CHORES { Office.chores_done(Staff.chores()) } else { wake(desk) } } }) }
+                calls.catch_up(mut poller)
                 guests.tell(work.lines)
                 // Someone who has just fallen asleep may already have mail.
                 let patience: Option<u64> = if !work.ended.is_empty() { .Some(0) } else if work.next == 0 { .None } else { .Some((work.next - now).to_u64() * 1_000_000) }
                 if lives.is_empty() { break patience }
                 used = true
-                if !guests.attend(mut poller, listener, patience)? { return }
+                if !guests.attend(mut poller, listener, sooner(patience, calls.give_up()), mut calls)? { return }
             }
         }
         let settling = used && patience != .Some(0)
-        let wait: Option<u64> = if settling { .Some(std.num.min<u64>(patience ?? SETTLED, SETTLED)) } else { patience }
-        if !guests.attend(mut poller, listener, wait)? { return }
+        let wait = sooner(patience, calls.give_up())
+        if settling { wait = sooner(wait, .Some(SETTLED)) }
+        if !guests.attend(mut poller, listener, wait, mut calls)? { return }
         if settling && guests.events.is_empty() && wait == .Some(SETTLED) {
             Office.cool_down()
             let _ = std.mem.trim_heap()
@@ -183,6 +188,8 @@ fn attend(at_once: u64, mut poller: std.sys.Poller, listener: std.os.Fd)
         }
     }
 }
+
+priv fn sooner(a: Option<u64>, b: Option<u64>) -> Option<u64> { if a is .Some(x) { .Some(std.num.min<u64>(x, b ?? x)) } else { b } }
 
 /// Everyone who is connected.
 linear struct Guests {
@@ -202,7 +209,7 @@ fn Guests.tell(mut g: Guests, lines: Vec<(str, str)>) {
 
 /// Waits until something happens, or for `patience`, and hears everyone out. False when one says to
 /// quit.
-fn Guests.attend(mut g: Guests, mut poller: std.sys.Poller, listener: std.os.Fd, patience: Option<u64>) -> bool
+fn Guests.attend(mut g: Guests, mut poller: std.sys.Poller, listener: std.os.Fd, patience: Option<u64>, mut calls: Calls) -> bool
     needs { Office, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { std.sys.IoError } {
     for i in 0..g.clients.len() { g.clients[i].flush(mut poller) }
     let _ = std.sys.Poll.wait(mut poller, mut g.events, patience)?
@@ -211,6 +218,7 @@ fn Guests.attend(mut g: Guests, mut poller: std.sys.Poller, listener: std.os.Fd,
             g.named = let_in(listener, g.named, mut poller, mut g.clients)
             continue
         }
+        if e.token.raw > CALLS { calls.hear(e.token.raw); continue }
         let .Some(i) = g.clients.find_index { c => c.token == e.token.raw } else { continue }
         if e.readable || e.hangup || e.error { if !g.clients[i].hear(mut g.piece) { return false } }
     }

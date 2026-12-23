@@ -3,6 +3,8 @@
 namespace harness.bench
 
 layer harness.agent.Mind.Instant: harness.agent.Mind {
+    fn begin(_request: harness.core.Request) -> bool { false }
+    fn unreached() -> bool { false }
     /// First a call, then words, so a turn has one tool step.
     fn ask(request: harness.core.Request, _helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
         let last = request.messages[request.messages.len() - 1]

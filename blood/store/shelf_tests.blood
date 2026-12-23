@@ -21,7 +21,10 @@ test "many threads share one store, and every life stays whole" {
         let dir = std.test.TempDir.with_prefix("shelf")?
         defer std.test.TempDir.close(move dir)?
         let folder = dir.join("s")?
-        let store = Shared.new_mutex<Store>(Store.open(folder)?)
+        let new = Store.open(folder)?
+        // A new history file every few frames, so that someone is always writing when one begins.
+        new.long = 2_000
+        let store = Shared.new_mutex<Store>(move new)
         scope {
             let tasks = Vec.new_linear<std.tasks.Task<u64, std.tasks.NoError>>()
             for t in 0..8u64 { tasks.push_linear(fork { live_a_while(store, "a$t", 60) ?? 0 }) }

@@ -29,6 +29,8 @@ pub layer harness.agent.Mind.Http(broker: harness.net.Address, models: Vec<harne
         }
         fail harness.agent.NoAnswer { why: .Rejected }
     }
+    fn begin(_request: harness.core.Request) -> bool { false }
+    fn unreached() -> bool { false }
 }
 
 /// A connection for each call costs some 10 microseconds more than keeping one, and an agent that
@@ -47,9 +49,15 @@ fn ask_one(broker: harness.net.Address, p: harness.wire.Profile, r: harness.core
     } catch {
         harness.net.Cancelled {} => fail harness.agent.NoAnswer { why: .Interrupted }
         std.sys.IoError { .. } => fail harness.agent.NoAnswer { why: .Busy }
-        harness.wire.Failure.RateLimited { retry_after_s } =>
-            fail harness.agent.NoAnswer { why: .Busy, retry_after_ms: (retry_after_s ?? 0) * 1_000 }
-        harness.wire.Failure.Unavailable { .. } | harness.wire.Failure.Garbled => fail harness.agent.NoAnswer { why: .Busy }
-        harness.wire.Failure.Rejected { .. } | harness.wire.Failure.TooLarge => fail harness.agent.NoAnswer { why: .Rejected }
+        f => fail no_answer(f)
+    }
+}
+
+/// What a failed call means for whoever made it.
+pub fn no_answer(f: harness.wire.Failure) -> harness.agent.NoAnswer {
+    match f {
+        .RateLimited { retry_after_s } => .{ why: .Busy, retry_after_ms: (retry_after_s ?? 0) * 1_000 }
+        .Unavailable { .. } | .Garbled => .{ why: .Busy }
+        .Rejected { .. } | .TooLarge => .{ why: .Rejected }
     }
 }

@@ -9,6 +9,8 @@ pub linear struct Desk {
     mail: Vec<harness.core.Event>
     /// A thread is living this agent right now.
     awake: bool
+    /// It waits for one.
+    queued: bool
     /// The owner said stop, and the thread hasn't noticed yet.
     stop: bool
     /// Its time came while it was awake already, so it has to be looked at again once it rests.
@@ -42,6 +44,12 @@ pub linear struct Board {
     /// Agents that have just come to rest, oldest first. In a lively conversation the next message
     /// finds them as they were, and nobody has to read their life again.
     warm: Vec<harness.agent.Agent>
+    /// Those who wait for a model, calls the watching thread hasn't seen yet, and those it should end.
+    away: Map<str, Away>
+    outgoing: Vec<Sent>
+    cuts: Vec<u64>
+    /// How many calls there have been.
+    called: u64
     /// Those who couldn't be taken in, and why.
     refused: Map<str, str>
 }
@@ -52,7 +60,7 @@ const WARM: u64 = 8
 pub fn Board.new() -> Board {
     Board {
         desks: Vec.new_linear<Desk>(), places: Map.new<str, u64>(), free: [], queue: std.VecDeque.new<u64>(), lines: [], ended: [],
-        chores: 1, warm: [], refused: Map.new<str, str>(),
+        chores: 1, warm: [], away: Map.new<str, Away>(), outgoing: Vec.new_linear<Sent>(), cuts: [], called: 0, refused: Map.new<str, str>(),
     }
 }
 
@@ -63,13 +71,14 @@ priv fn Board.desk(mut b: Board, name: str) -> u64 {
     let i = free ?? b.desks.len()
     b.places.insert(name.clone(), i)
     if i < b.desks.len() { b.desks[i].name = name.clone(); b.desks[i].letters = true; b.desks[i].pressing = false } else {
-        b.desks.push_linear(Desk { name: name.clone(), mail: [], awake: false, stop: false, again: false, letters: true, pressing: false, bell: .None, urgent_key: "" })
+        b.desks.push_linear(Desk { name: name.clone(), mail: [], awake: false, queued: false, stop: false, again: false, letters: true, pressing: false, bell: .None, urgent_key: "" })
     }
     i
 }
 
 /// Only someone who is awake has to be told. Everyone else is woken by the store.
 priv fn Board.letter_for(mut b: Board, name: str, urgent: bool) {
+    if urgent { b.cut(name) }
     let .Some(i) = b.places.lookup(name) else { return }
     b.desks[i].letters = true
     if !urgent { return }
@@ -77,8 +86,25 @@ priv fn Board.letter_for(mut b: Board, name: str, urgent: bool) {
     if b.desks[i].bell is .Some(bell) { bell.wake() }
 }
 
-fn Board.close(move b: Board) {
-    let Board { desks, .. } = move b
+/// Something came that can't wait, so whatever model it waits for is cut short.
+priv fn Board.cut(mut b: Board, name: str) {
+    if b.away.lookup(name) is .Some(a) { if a.stage == .Out { b.cuts.push(a.n) } }
+}
+
+/// Gives a desk its turn to be woken, if nobody lives it already.
+priv fn Board.line_up(mut b: Board, i: u64) {
+    if b.desks[i].awake || b.desks[i].queued { return }
+    b.desks[i].queued = true
+    b.queue.push_back(i)
+}
+
+priv fn Board.has_work(b: Board, i: u64) -> bool { !b.desks[i].mail.is_empty() || b.is_unreached(b.desks[i].name) }
+
+priv fn Board.is_unreached(b: Board, name: str) -> bool { if b.away.lookup(name) is .Some(a) { a.stage == .Unreached } else { false } }
+
+fn Board.close(move b: Board) needs { std.sys.Net } {
+    let Board { desks, outgoing, .. } = move b
+    outgoing.drain_with { move s => s.close() }
     desks.drain_with { move d =>
         let Desk { bell, .. } = move d
         if move bell is .Some(w) { w.release() }
@@ -131,6 +157,17 @@ pub service Office {
     fn remove(name: str) -> str
     /// Why nobody by this name can be reached. Empty if someone can.
     fn missing(name: str) -> str
+    /// `name` has asked its model number `model`, and rests until the answer is there. `more` is whether
+    /// there is another to ask.
+    fn sent(name: str, model: u64, move call: harness.net.Pending, more: bool)
+    /// The next call the watching thread doesn't know yet, and the numbers of those it should end.
+    fn outgoing() -> Option<Sent>
+    fn cuts() -> Vec<u64>
+    /// How call `n` of `name` ended. It wakes the agent, unless nobody waits for this call any more.
+    fn answered(name: str, n: u64, event: harness.core.Event)
+    fn is_away(name: str) -> bool
+    fn unreached(name: str) -> bool
+    fn next_model(name: str) -> u64
     fn known() -> Vec<str>
     /// Rings `ring` when something urgent arrives for the agent, or at once if it has.
     fn hang(name: str, move ring: Option<std.sys.Waker>)
@@ -162,15 +199,20 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
         if !there { return false }
         board.with_mutex { mut b =>
             let i = b.desk(name)
-            if event is .Halted { b.desks[i].stop = true }
+            if event is .Halted {
+                b.desks[i].stop = true
+                // Whatever it would have said doesn't count any more.
+                b.cut(name)
+                let _ = b.away.remove(name)
+            }
             let event = if event is .Heard { key, from, text, trust, urgent: true, reply_to } {
                 let again = b.desks[i].urgent_key == key
                 if !again { b.desks[i].urgent_key = key.clone() }
                 harness.core.Event.Heard { key: key.clone(), from: from.clone(), text: text.clone(), trust, urgent: !again, reply_to: reply_to.clone() }
             } else { event.clone() }
-            if !b.desks[i].awake && b.desks[i].mail.is_empty() { b.queue.push_back(i) }
             b.desks[i].mail.push(event.clone())
-            if is_urgent(event) && b.desks[i].bell is .Some(bell) { bell.wake() }
+            b.line_up(i)
+            if is_urgent(event) { b.cut(name); if b.desks[i].bell is .Some(bell) { bell.wake() } }
         }
         bell.wake()
         true
@@ -183,6 +225,7 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
         board.with_mutex { mut b =>
             let .Some(i) = b.places.lookup(name) else { return [] }
             b.desks[i].stop = false
+            if b.away.lookup(name) is .Some(a) { if a.stage == .Back { let _ = b.away.remove(name) } }
             std.mem.take(mut b.desks[i].mail)
         }
     }
@@ -200,7 +243,7 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
     }
     fn rest(desk: u64) -> bool {
         let resting = board.with_mutex { mut b =>
-            if !b.desks[desk].mail.is_empty() { return false }
+            if b.has_work(desk) { return false }
             b.ended.push(desk)
             true
         }
@@ -225,12 +268,12 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
             b.desks[desk].awake = false
             let again = std.mem.replace(mut b.desks[desk].again, false)
             let name = b.desks[desk].name.clone()
-            if b.desks[desk].mail.is_empty() {
+            if !b.has_work(desk) {
                 let _ = b.places.remove(name)
                 b.desks[desk].stop = false
                 b.desks[desk].urgent_key = ""
                 b.free.push(desk)
-            } else { b.queue.push_back(desk) }
+            } else { b.line_up(desk) }
             if again { name } else { "" }
         }
         // Its time is as it left it when it came to rest, or that of a letter that came after.
@@ -245,6 +288,7 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
             let most = room + w.wake.len()
             while w.wake.len() < most {
                 let .Some(i) = b.queue.pop_front() else { break }
+                b.desks[i].queued = false
                 b.desks[i].awake = true
                 b.desks[i].letters = true
                 w.wake.push(i)
@@ -260,7 +304,7 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
                     let i = b.desk(name)
                     if b.desks[i].awake { b.desks[i].again = true; continue }
                     // One with mail is in the queue, and goes at its turn.
-                    if !b.desks[i].mail.is_empty() { continue }
+                    if b.desks[i].queued { continue }
                     b.desks[i].awake = true
                     b.desks[i].letters = true
                     work.wake.push(i)
@@ -311,7 +355,7 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
     fn remove(name: str) -> str {
         let busy = board.with_mutex { mut b =>
             if b.warm.find_index({ a => a.name == name }) is .Some(i) { let _ = b.warm.try_remove(i) }
-            b.places.contains(name)
+            b.places.contains(name) || b.away.contains(name)
         }
         if busy { return "it is awake. Stop it first" }
         harness.store.Shelf.remove(name) catch { _ => return "the disk failed" }
@@ -326,6 +370,33 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
         harness.small.sort(mut out) { a, b => a < b }
         out
     }
+    fn sent(name: str, model: u64, move call: harness.net.Pending, more: bool) {
+        board.with_mutex { mut b =>
+            b.called += 1
+            b.away.insert(name.clone(), Away { n: b.called, model, more, stage: .Out })
+            b.outgoing.push_linear(Sent { n: b.called, name: name.clone(), call })
+            // It may have come while this was being sent.
+            if b.places.lookup(name) is .Some(i) { if b.desks[i].stop || b.desks[i].pressing || b.desks[i].mail.any({ e => is_urgent(e) }) { b.cut(name) } }
+        }
+        bell.wake()
+    }
+    fn outgoing() -> Option<Sent> { board.with_mutex { mut b => try b.outgoing.pop_linear() } }
+    fn cuts() -> Vec<u64> { board.with_mutex { mut b => std.mem.take(mut b.cuts) } }
+    fn answered(name: str, n: u64, event: harness.core.Event) {
+        board.with_mutex { mut b =>
+            let .Some(a) = b.away.lookup(name) else { return }
+            if a.n != n { return }
+            let again = event is .Failed { why: .Busy, .. } && a.more
+            b.away.insert(name.clone(), Away { stage: if again { .Unreached } else { .Back }, ..a })
+            let i = b.desk(name)
+            if !again { b.desks[i].mail.push(event.clone()) }
+            b.line_up(i)
+        }
+        bell.wake()
+    }
+    fn is_away(name: str) -> bool { board.with_mutex { mut b => b.away.contains(name) } }
+    fn unreached(name: str) -> bool { board.with_mutex { mut b => b.is_unreached(name) } }
+    fn next_model(name: str) -> u64 { board.with_mutex { mut b => if b.away.lookup(name) is .Some(a) { if a.stage == .Unreached { return a.model + 1 } }; 0 } }
     fn hang(name: str, move ring: Option<std.sys.Waker>) {
         let old = board.with_mutex { mut b =>
             let .Some(i) = b.places.lookup(name) else { return move ring }
