@@ -1,0 +1,18 @@
+#!/bin/sh
+# The C compiler that `make small` gives to Blood. Blood hands it LLVM code to compile, and objects to
+# link. Even with `--opt z` it asks for speed in places, and here that can be changed from outside.
+# docs/size.md has the measurements. Blood only uses LLVM's own linker if the compiler has `clang` in
+# its name.
+cc=${SMALL_CC:-$(command -v clang-18 || command -v clang)}
+
+if [ "$1" = -c ]; then
+    # Blood starts every function with a loop on a 64-byte line, and copies what drops a value to
+    # every place that may drop it. The linker still copies where that makes the program smaller.
+    for last; do :; done
+    case $last in *.ll) sed -i '/^define /{s/ align 64 / /;s/ alwaysinline / /;}' "$last" ;; esac
+    exec "$cc" "$@"
+fi
+
+# Turns code that occurs more than once into functions. LLVM only does so by itself on ARM.
+case " $* " in *" -Wl,"*) exec "$cc" "$@" -Wl,-mllvm,-enable-machine-outliner=always ;; esac
+exec "$cc" "$@"

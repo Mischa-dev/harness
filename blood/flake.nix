@@ -51,6 +51,7 @@
         version = "0.1.0";
         src = self;
         nativeBuildInputs = [ (compiler pkgs host) pkgs.makeWrapper ];
+        SMALL_CC = (native pkgs).BLOOD_CC;
         dontStrip = true;
         buildPhase = ''
           export HOME=$(mktemp -d)
@@ -87,7 +88,7 @@ $3
       packages = each (pkgs: host: { blood = compiler pkgs host; default = harness pkgs host; });
       # `nix develop ./blood`: all it takes to build, test and measure.
       devShells = each (pkgs: host: {
-        default = pkgs.mkShell { packages = [ (compiler pkgs host) pkgs.bubblewrap pkgs.openssl pkgs.curl pkgs.python3 pkgs.gnumake pkgs.nodejs ]; };
+        default = pkgs.mkShell { SMALL_CC = (native pkgs).BLOOD_CC; packages = [ (compiler pkgs host) pkgs.bubblewrap pkgs.openssl pkgs.curl pkgs.python3 pkgs.gnumake pkgs.nodejs ]; };
       });
     };
 }

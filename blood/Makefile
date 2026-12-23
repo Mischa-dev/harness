@@ -5,6 +5,7 @@ FLAGS ?= --release
 OUT ?= bin
 
 all: $(PROGRAMS:%=$(OUT)/%) $(OUT)/shop $(OUT)/libharness.so
+small arm64: export BLOOD_CC := $(CURDIR)/tools/small-clang
 small:
 	$(MAKE) FLAGS="--release --opt z --lto full" -B all
 # For ARM64 machines. Linking needs an ARM64 C library, such as Debian's gcc-aarch64-linux-gnu.
