@@ -106,6 +106,10 @@ pub enum Event {
     /// It is done, or stopped. Only the first of these counts.
     Returned { worker: u64, text: str, cost: u64 }
     Dismissed { worker: u64 }
+
+    /// A message may or may not have gone out before a crash. It goes out again under the same key,
+    /// and whoever gets it knows it by that.
+    Again { call: u64 }
 }
 
 @derive(Eq, Hash, bind.Pack)

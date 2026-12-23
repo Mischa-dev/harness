@@ -72,3 +72,23 @@ test "a spent budget comes back the next day, and other pauses don't end by them
     s.apply(.{ at: at(23), event: .Paused { why: "it woke too often in the last hour" } })
     assert next(s, rules, at(999)) is .Rest { until: .None }
 }
+
+fn asks(key: str, trust: Trust, to: str) -> Event {
+    .Heard { key: key.clone(), from: key.clone(), text: "hi", trust, urgent: true, reply_to: to.clone() }
+}
+
+test "a turn answers one address, and only the owner breaks in" {
+    let s = after([asks("bo", .Team, "chat/1"), asks("cy", .Team, "chat/2"), .Asked { reserve: 0, offset: 0 }])
+    assert s.turn is .Some(t) && t.reply_to == "chat/1"
+    assert s.inbox.len() == 1 && s.inbox[0].from == "cy"
+    let call: Part = .Call { id: "a", name: "act", arguments: "{}" }
+    s.apply(.{ at: s.at, event: .Replied { reply: .{ parts: [call], usage: .{}, stop: .Calls }, cost: 0 } })
+    // The one who waits is urgent too, and doesn't stop this answer.
+    assert next(s, .{}, s.at) is .Run { .. }
+    s.apply(.{ at: s.at, event: asks("owner", .Owner, OWNER) })
+    assert next(s, .{}, s.at) is .Record(.Finished { failed: true, .. })
+    s.apply(.{ at: s.at, event: .Finished { call: 1, text: "", failed: true } })
+    s.apply(.{ at: s.at, event: .Asked { reserve: 0, offset: 0 } })
+    assert s.turn is .Some(t) && t.reply_to == OWNER
+    assert s.inbox.len() == 2 && s.inbox.any({ a => a.from == "bo (still waiting for your answer)" })
+}

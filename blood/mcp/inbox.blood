@@ -5,8 +5,8 @@
 /// someone is on it, and the claim is renewed until it is answered. One the agent may skip is only
 /// told, and claimed when it does answer.
 ///
-/// Words go out at most once. The runtime never repeats a message it started to send, and every
-/// message carries an id, under which the service does it once however often it is asked.
+/// Every message carries an id, under which the service does it once however often it is asked. So
+/// words can be sent again when nobody knows whether they arrived.
 namespace harness.workspace
 
 pub shareable service Workspace {
@@ -14,7 +14,7 @@ pub shareable service Workspace {
     /// something says there is news. It fails if the inbox can't be read, and that costs nothing.
     fn look() -> Vec<harness.core.Event> fails { harness.mcp.Trouble }
     /// Says something. Part of an `Outlet`, for every address that starts with `workspace:`.
-    fn deliver(to: str, text: str) fails { harness.policy.ToolFailed }
+    fn deliver(key: str, to: str, text: str) fails { harness.policy.ToolFailed }
     /// Ends a request without an answer: passes on one that is optional, or gives one back.
     fn close(request: str, reason: str, give_back: bool) fails { harness.policy.ToolFailed }
 }
@@ -65,14 +65,14 @@ pub layer Workspace.Live(move server: str, move owner: str): Workspace needs { h
         desk.with_mutex { mut kept => d.closed.append_move(move kept.closed); kept = move d }
         match move found { .Ok(events) => events, .Err(t) => fail t }
     }
-    fn deliver(to: str, text: str) fails { harness.policy.ToolFailed } {
+    fn deliver(key: str, to: str, text: str) fails { harness.policy.ToolFailed } {
         let server = read(service)
         let place = to[std.num.min<u64>(PREFIX.len(), to.len())..to.len()]
         if !to.starts_with(PREFIX) { fail problem("`$to` isn't in Agent Workspace") }
         if text.trim() == "" { fail problem("there is nothing to send") }
         if text.char_count() > LONGEST { fail problem("it is longer than $LONGEST characters. Send less, or in parts") }
-        if place.starts_with("chat/") { post(server, place[5..place.len()], text)?; return }
-        if place.starts_with("dm/") { post(server, conversation_with(server, place[3..place.len()])?, text)?; return }
+        if place.starts_with("chat/") { post(server, key, place[5..place.len()], text)?; return }
+        if place.starts_with("dm/") { post(server, key, conversation_with(server, place[3..place.len()])?, text)?; return }
         if desk.with_mutex({ mut d => d.closed.contains(place) }) { fail problem("nothing was sent, because you closed that request") }
         answer(server, place, text)?
     }
@@ -221,10 +221,9 @@ priv fn answer(server: str, id: str, text: str) needs { harness.mcp.Servers } fa
 }
 
 /// Says something in a conversation, unasked.
-priv fn post(server: str, conversation: str, text: str) needs { harness.mcp.Servers, std.sys.Clock } fails { harness.policy.ToolFailed } {
+priv fn post(server: str, key: str, conversation: str, text: str) needs { harness.mcp.Servers } fails { harness.policy.ToolFailed } {
     if !is_id(conversation) { fail problem("`${line(conversation)}` isn't the id of a conversation") }
-    // The same words may be meant twice, a day apart.
-    let once = "chat-${std.sys.Clock.wall().ns}-${std.hash.xxh64(text, 0)}"
+    let once = "chat-$key"
     send(server, "message_send", "{\"conversationId\":${std.json.encode(conversation)},\"text\":${std.json.encode(text)},\"clientRequestId\":\"$once\"}")?
 }
 

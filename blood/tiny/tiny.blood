@@ -24,13 +24,13 @@ layer harness.agent.Door.Terminal(screen: Shared<Mutex<Screen>>): harness.agent.
             }
             .NeedsYes { call, name, arguments, why } => put("\n$name $arguments\n$why. Answer with /yes $call or /no $call.\n")
             .Paused { why } => put("\nPaused: $why. Go on with /resume.\n")
-            .Kept { .. } | .Called { .. } => {}
+            .Kept { .. } | .Called { .. } | .Hired(_) | .Dismissed(_) | .Settled(_) => {}
         }
     }
 }
 
 layer harness.own.Outlet.Terminal(screen: Shared<Mutex<Screen>>): harness.own.Outlet needs { std.sys.Stdio } {
-    fn deliver(to: str, text: str) fails { harness.policy.ToolFailed } {
+    fn deliver(_key: str, to: str, text: str) fails { harness.policy.ToolFailed } {
         if to != "owner" { fail harness.policy.ToolFailed { why: "only `owner` can be reached from here" } }
         let shown = screen.with_mutex { mut s => std.mem.replace(mut s.shown, "") }
         put(if shown.trim() == text.trim() { "\n" } else { "\n$text\n" })

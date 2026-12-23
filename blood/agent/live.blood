@@ -41,6 +41,12 @@ pub enum Shown {
     Called { name: str, failed: bool }
     NeedsYes { call: u64, name: str, arguments: str, why: str }
     Paused { why: str }
+    /// It is on disk, so the work can begin.
+    Hired(harness.core.Worker)
+    /// Nobody waits for this worker any more, so it can stop.
+    Dismissed(u64)
+    /// This worker's result is on disk.
+    Settled(u64)
 }
 
 /// Everything about an agent that its log doesn't hold.
@@ -65,7 +71,13 @@ pub fn Agent.live(mut a: Agent, setup: Setup) -> Option<i64>
         for e in mail { a.note(e.clone()) }
         if !mail.is_empty() {
             a.save()?
-            for e in mail { if e is .Heard { key, .. } { Door.show(.Kept { key: key.clone() }) } }
+            for e in mail {
+                match e {
+                    .Heard { key, .. } => Door.show(.Kept { key: key.clone() })
+                    .Returned { worker, .. } => Door.show(.Settled(worker))
+                    _ => {}
+                }
+            }
         }
         match harness.core.next(a.state, setup.rules, now()) {
             .Rest { until } => {
@@ -86,7 +98,14 @@ pub fn Agent.live(mut a: Agent, setup: Setup) -> Option<i64>
                 let account = a.read_for(setup, text)?
                 a.note(.Finished { call, text: account, failed: false })
             }
-            .Run { call, allowed } => a.run(setup, call, allowed)?
+            .Run { call, allowed } => {
+                let before = [w.n for w in a.state.workers]
+                a.run(setup, call, allowed)?
+                if before.is_empty() && a.state.workers.is_empty() { continue }
+                a.save()?
+                for w in a.state.workers { if !before.contains(w.n) { Door.show(.Hired(w.clone())) } }
+                for n in before { if !a.state.workers.any({ w => w.n == n }) { Door.show(.Dismissed(n)) } }
+            }
         }
     }
 }
@@ -158,7 +177,7 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
                 a.save()?
             }
             Door.show(.Calling { name: call.name.clone(), arguments: call.arguments.clone() })
-            let me = harness.policy.Caller { home: a.home.clone(), state: std.mem.take(mut a.state), now: now(), rules: setup.rules, by_runtime: call.id == "" }
+            let me = harness.policy.Caller { home: a.home.clone(), state: std.mem.take(mut a.state), now: now(), rules: setup.rules, by_runtime: call.id == "", key: "$n-${std.hash.xxh64(call.arguments, 0)}" }
             let events: Vec<harness.core.Event> = try {
                 let out = harness.policy.Toolbox.run(cleared, me)?
                 let events = out.events.clone()

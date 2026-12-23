@@ -30,7 +30,7 @@ layer harness.agent.Door.Once: harness.agent.Door {
 }
 
 layer harness.own.Outlet.None: harness.own.Outlet {
-    fn deliver(_to: str, _text: str) fails { harness.policy.ToolFailed } {}
+    fn deliver(_key: str, _to: str, _text: str) fails { harness.policy.ToolFailed } {}
 }
 
 fn report(name: str, mut took: Vec<u64>) needs { std.sys.Stdio } fails { std.sys.IoError } {

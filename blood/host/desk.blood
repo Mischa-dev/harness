@@ -1,11 +1,22 @@
 /// One agent's way to the rest of the host: its mail, its voice, and whoever is watching.
 namespace harness.host
 
-pub layer harness.agent.Door.Desk(move name: str): harness.agent.Door needs { Office } {
-    fn take() -> Vec<harness.core.Event> { Office.take(name) }
+pub layer harness.agent.Door.Desk(move root: str, move name: str): harness.agent.Door needs { Office, std.sys.Fs } {
+    fn take() -> Vec<harness.core.Event> {
+        let all = Office.take(name)
+        if Office.has_post(name) { for e in post_for(root, name) { all.push(e.clone()) } }
+        all
+    }
     fn urgent() -> bool { Office.waiting(name) }
     fn stopped() -> bool { Office.stopped(name) }
     fn show(what: harness.agent.Shown) {
+        match what {
+            .Kept { key } => done_with(root, name, key)
+            .Hired(w) => { Office.hire("$name/${w.n}", w); return }
+            .Dismissed(n) => { let _ = Office.leave("$name/$n", .Halted); return }
+            .Settled(n) => { done_with(root, name, result_of("$name/$n")); Office.forget("$name/$n"); return }
+            _ => {}
+        }
         Office.tell(name, match what {
             .Kept { key } => "{\"kept\":${std.json.encode(key)}}"
             .Words(text) => "{\"words\":${std.json.encode(text)}}"
@@ -14,24 +25,26 @@ pub layer harness.agent.Door.Desk(move name: str): harness.agent.Door needs { Of
             .NeedsYes { call, name: tool, arguments, why } =>
                 "{\"needs_yes\":$call,\"tool\":${std.json.encode(tool)},\"with\":${std.json.encode(arguments)},\"why\":${std.json.encode(why)}}"
             .Paused { why } => "{\"paused\":${std.json.encode(why)}}"
+            .Hired(_) | .Dismissed(_) | .Settled(_) => "{}"
         })
     }
 }
 
-/// `owner` is whoever watches this agent. `agent:NAME` is another agent here. Anything else is for a
-/// channel, which the program adds.
-pub layer harness.own.Outlet.Desk(move name: str): harness.own.Outlet needs { Office, std.sys.Clock } {
-    fn deliver(to: str, text: str) fails { harness.policy.ToolFailed } {
+/// `owner` is whoever watches this agent, `worker:N` someone it hired, and `agent:NAME` another agent
+/// here. Anything else is for a channel, which the program adds.
+pub layer harness.own.Outlet.Desk(move root: str, move name: str): harness.own.Outlet needs { Office, std.sys.Fs } {
+    fn deliver(key: str, to: str, text: str) fails { harness.policy.ToolFailed } {
         if to == "owner" {
             Office.tell(name, "{\"said\":${std.json.encode(text)}}")
             return
         }
-        if !to.starts_with("agent:") { fail harness.policy.ToolFailed { why: "there is no way to reach `$to` from here" } }
-        let sent = Office.leave(to[6..to.len()].clone(), .Heard {
-            key: "$name:${std.sys.Clock.wall().ns}", from: "agent:$name", text: text.clone(),
-            trust: .Team, urgent: false, reply_to: "",
-        })
-        if !sent { fail harness.policy.ToolFailed { why: "there is no agent called `${to[6..to.len()]}`" } }
+        let who = if to.starts_with("worker:") { "$name/${to[7..to.len()]}" } else if to.starts_with("agent:") { to[6..to.len()].clone() } else { "" }
+        // A worker belongs to whoever hired it.
+        let known = Office.known().contains(who) && !(to.starts_with("agent:") && who.contains("/"))
+        if !known { fail harness.policy.ToolFailed { why: "there is no way to reach `$to` from here" } }
+        send(root, who, "$name:$key", .Heard {
+            key: "$name:$key", from: "agent:$name", text: text.clone(), trust: .Team, urgent: to.starts_with("worker:"), reply_to: "",
+        }) catch { std.sys.IoError { .. } => fail harness.policy.ToolFailed { why: "the disk failed, so it wasn't sent" } }
     }
 }
 

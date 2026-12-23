@@ -51,6 +51,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             if s.turn is .Some(_) { s.edit_turn { mut t => t.outside = true } }
             s.set_phase(call, .Unread(text.clone()))
         }
+        .Again { call } => s.set_phase(call, .Waiting)
         .Finished { call, text, failed } => {
             s.set_phase(call, .Done { text: view(text, call), failed })
             s.collect()
@@ -148,6 +149,8 @@ pub fn State.apply(mut s: State, entry: Entry) {
     }
 }
 
+const WAITING: str = " (still waiting for your answer)"
+
 /// Starts a turn if none is open, and shows the model everything that arrived.
 priv fn State.ask(mut s: State, reserve: u64, offset: i32) {
     if s.asking || s.calls.len() > 0 { return }
@@ -164,14 +167,23 @@ priv fn State.ask(mut s: State, reserve: u64, offset: i32) {
         s.show(now)
     }
     let arrived = std.mem.replace(mut s.inbox, [])
+    let turn = (s.turn ?? Turn {}).clone()
+    // A turn answers one address. The owner's comes first, and the others get turns of their own.
+    let to = turn.reply_to.clone()
+    for a in arrived { if to == "" && a.read { to = a.reply_to.clone() } }
+    for a in arrived { if a.read && a.trust == .Owner && a.reply_to != "" { to = a.reply_to.clone(); break } }
+    if to != turn.reply_to {
+        if turn.owed is .Some(a) { s.inbox.push(Arrival { from: "${a.from.replace(WAITING, "")}$WAITING", ..a.clone() }) }
+        turn.owed = .None
+        turn.reply_to = to.clone()
+    }
     for a in arrived {
-        if !a.read { s.inbox.push(a.clone()); continue }
-        if a.trust == .Outside { s.edit_turn { mut t => t.outside = true } }
-        if a.reply_to != "" || a.trust == .Owner {
-            s.edit_turn { mut t => t.reply_to = a.reply_to.clone() }
-        }
+        if !a.read || a.reply_to != "" && a.reply_to != to { s.inbox.push(a.clone()); continue }
+        if a.trust == .Outside { turn.outside = true }
+        if a.reply_to != "" { turn.owed = .Some(a.clone()) }
         s.show(shown(a))
     }
+    s.turn = .Some(turn)
     s.edit_turn { mut t => t.steps += 1 }
 }
 

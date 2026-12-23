@@ -83,6 +83,8 @@ pub struct Turn {
     /// Model calls so far.
     pub steps: u64 = 0
     pub reply_to: str = ""
+    /// What the reply is for. If the owner breaks in, it goes back to the inbox to be answered next.
+    pub owed: Option<Arrival> = .None
     /// Outside words are part of this turn, even if only a reader saw them.
     pub outside: bool = false
     /// Steps in a row where every call failed.

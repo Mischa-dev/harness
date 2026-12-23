@@ -27,12 +27,15 @@ fn wake(root: str, desk: u64)
     needs { Office, Staff, std.sys.Clock, std.sys.Fs } {
     let name = Office.name(desk)
     let trouble = try {
-        let a = harness.agent.Agent.open("$root/agents/$name")?
+        let a = harness.agent.Agent.open(home_of(root, name))?
         defer harness.agent.Agent.close(move a)
+        // Work that was going on when this program last stopped goes on.
+        for w in a.state().workers { Office.hire("$name/${w.n}", w) }
         loop {
             let until = Staff.live(name, mut a)?
             a.tidy()?
-            if Office.rest(name, until ?? 0) { break }
+            if name.contains("/") { report(root, name, a.state())? }
+            if Office.rest(desk, until ?? 0) { break }
         }
         ""
     } catch {
@@ -46,7 +49,8 @@ fn wake(root: str, desk: u64)
         Office.tell(name, "{\"trouble\":${std.json.encode(trouble)}}")
         // Nothing is lost: what it hadn't saved is still wherever it came from.
         let _ = Office.take(name)
-        let _ = Office.rest(name, 0)
+        let _ = Office.has_post(name)
+        let _ = Office.rest(desk, 0)
     }
 }
 
@@ -85,7 +89,7 @@ pub fn House.close(move h: House) needs { std.sys.Fs, std.sys.Net, std.sys.Poll 
 pub fn House.serve(mut h: House, root: str, at_once: u64)
     needs { Office, Staff, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix }
     fails { std.sys.IoError } {
-    for name in agents_in(root)? { Office.add(name, 1) }
+    for name in agents_in(root)? { if is_name(name) { Office.add(name, 1) } }
     attend(root, at_once, mut h.poller, h.listener)?
 }
 

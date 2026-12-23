@@ -145,7 +145,7 @@ fn hears() -> Vec<str> needs { Workspace } {
 }
 
 fn says(to: str, text: str) -> str needs { Workspace } {
-    try { Workspace.deliver(to, text)?; "sent" } catch { harness.policy.ToolFailed { why } => why }
+    try { Workspace.deliver("$to $text", to, text)?; "sent" } catch { harness.policy.ToolFailed { why } => why }
 }
 
 fn closes(request: str, give_back: bool) -> str needs { Workspace } {
@@ -257,9 +257,9 @@ test "the agent can speak first" {
     provide { Quiet } { provide { Fake.Memory(room([])) } { provide { Workspace.Live("w", OWNER.clone()) } {
         assert says("workspace:chat/c-7", "hello") == "sent" && says("workspace:dm/mara", "hi") == "sent"
         assert Fake.room().said == ["c-7: hello", "c-1: hi"]
-        // The same words twice are two messages.
-        std.sys.Clock.Test.advance(std.time.seconds(1))
-        assert says("workspace:chat/c-7", "hello") == "sent" && Fake.room().said.len() == 3
+        // The same words are a new message, unless it is the same call that runs again.
+        assert says("workspace:chat/c-7", "hello") == "sent" && Fake.room().said.len() == 2
+        assert (try Workspace.deliver("another", "workspace:chat/c-7", "hello")) is .Ok(_) && Fake.room().said.len() == 3
         assert says("workspace:dm/bo", "hi").starts_with("more than one") && says("workspace:dm/zed", "hi").starts_with("you have no private")
         for bad in ["workspace:", "workspace:a b", "workspace:chat/", "workspace:chat/../x", "owner", "", "works"] { assert says(bad, "hi") != "sent" }
         assert says("workspace:chat/c-7", " ") != "sent" && says("workspace:chat/c-7", "é".repeat(20_001)) != "sent"
@@ -283,7 +283,7 @@ layer harness.agent.Door.Channel: harness.agent.Door needs { Workspace } {
 }
 
 layer harness.own.Outlet.Channel: harness.own.Outlet needs { Workspace } {
-    fn deliver(to: str, text: str) fails { harness.policy.ToolFailed } { Workspace.deliver(to, text)? }
+    fn deliver(key: str, to: str, text: str) fails { harness.policy.ToolFailed } { Workspace.deliver(key, to, text)? }
 }
 
 /// One life of the runtime, until the agent rests.
@@ -299,7 +299,7 @@ fn live() needs { harness.agent.Mind, harness.agent.Door, harness.policy.Toolbox
 
 test "a crash before or after any call answers each request once, and never twice" {
     let moments: Vec<(Vec<u8>, Room)> = []
-    provide { Quiet } { provide { Fake.Memory(room([.{ id: "r-1" }])) } { provide { Workspace.Live("w", OWNER.clone()) } {
+    provide { Quiet } { provide { Fake.Memory(room([.{ id: "r-1" }, .{ id: "r-0" }])) } { provide { Workspace.Live("w", OWNER.clone()) } {
         provide { harness.agent.Mind.Hi, harness.agent.Door.Channel, harness.own.Outlet.Channel, harness.policy.Toolbox.Own } {
             live()?
             let more = Fake.room()
@@ -307,7 +307,7 @@ test "a crash before or after any call answers each request once, and never twic
             Fake.change(more)
             live()?
         }
-        assert Fake.room().said == ["r-1: hi", "r-2: hi"]
+        assert Fake.room().said == ["r-1: hi", "r-0: hi", "r-2: hi"]
         moments = Fake.moments()
     } } }
     assert moments.len() > 12

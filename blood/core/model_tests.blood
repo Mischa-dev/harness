@@ -6,7 +6,7 @@ const T0: i64 = 1_767_225_600_000
 /// Held calls lapse then.
 const LAPSE: i64 = T0 + 60_000
 /// Steps from each start. More takes about 3 times as long for each one.
-const DEPTH: u64 = 10
+const DEPTH: u64 = 8
 const RULES: harness.core.Rules = harness.core.Rules { reserve: 10, daily_limit: 60, steps: 4 }
 /// Words that only a reader may see.
 const RAW: str = "RAW"
@@ -27,6 +27,8 @@ struct World {
     /// What went wrong, seen at the moment it happened.
     wrong: str = ""
     arrived: u64 = 0
+    /// A colleague waits for an answer.
+    waiting: bool = false
     crashes: u64 = 0
     asked_owner: bool = false
     /// The newest call there was when the owner last said stop.
@@ -40,6 +42,8 @@ enum Doing { Nothing, Asking, Running { call: harness.core.Call } }
 enum Act {
     OwnerWrites
     StrangerWrites
+    /// Someone else asks, and waits for the answer at an address of their own.
+    ColleagueAsks
     TheSameAgain
     /// Start what `next` says, or finish it at once if it can't take long.
     Go
@@ -124,7 +128,8 @@ fn World.effect(mut w: World) {
     match w.doing {
         .Nothing => {}
         .Asking => { w.cost += 10 }
-        .Running { call } => { w.ran[call.n] += 1 }
+        // Whoever gets a message knows it by its key when it comes again.
+        .Running { call } => { w.ran[call.n] = if call.name == "say" { 1 } else { w.ran[call.n] + 1 } }
     }
 }
 
@@ -185,7 +190,7 @@ impl verify.Model<World, Act> for Agent {
         if w.doing is .Nothing { out.push(.Go) } else {
             for says in [Says.Nothing, .Words, .OneCall, .TwoCalls, .RiskyCall, .Error] { out.push(.End(says)) }
         }
-        if w.arrived < 2 { out.push(.OwnerWrites); out.push(.StrangerWrites) }
+        if w.arrived < 2 { out.push(.OwnerWrites); out.push(.StrangerWrites); out.push(.ColleagueAsks) }
         if w.arrived > 0 { out.push(.TheSameAgain) }
         if w.crashes < 2 { out.push(.DieAfter); out.push(.DieBefore) }
         out.push(.Answer { yes: true })
@@ -207,6 +212,13 @@ impl verify.Model<World, Act> for Agent {
             .StrangerWrites => {
                 w.arrived += 1
                 w.note(.Heard { key: "k${w.arrived}", from: "Someone", text: RAW, trust: .Outside, urgent: false, reply_to: "" })
+                true
+            }
+            .ColleagueAsks => {
+                if w.waiting { return .None }
+                w.arrived += 1
+                w.waiting = true
+                w.note(.Heard { key: "k${w.arrived}", from: "Bo", text: "hi", trust: .Team, urgent: true, reply_to: "bo" })
                 true
             }
             .TheSameAgain => {
@@ -254,6 +266,8 @@ impl verify.Model<World, Act> for Agent {
             }
             .Resume => { if w.s.paused is .None { false } else { w.note(.Resumed); w.cost = 0; true } }
         }
+        // The colleague's turn is over: with an answer, in silence, or because the owner stopped it.
+        if before.s.turn is .Some(t) && t.reply_to == "bo" && w.s.turn is .None { w.waiting = false }
         if did || w.wrong != "" { .Some(w) } else { .None }
     }
 
@@ -284,6 +298,8 @@ impl verify.Model<World, Act> for Agent {
             let kept = w.ran[n] > 0 || w.crashes > 0 || w.now >= LAPSE || w.s.aside.any({ c => c.n == n })
             if !kept { broken.push(bad("the owner said yes and nothing came of it")) }
         }
+        let known = w.s.inbox.any({ a => a.reply_to == "bo" }) || w.s.turn is .Some(t) && t.reply_to == "bo"
+        if w.waiting && !known { broken.push(bad("someone who waits for an answer was forgotten")) }
         let running = w.s.calls.any({ c => c.phase is .Started }) || w.s.aside.any({ c => c.phase is .Started })
         if running && w.doing is .Nothing { broken.push(bad("nobody will say how a call ended")) }
         if w.doing is .Running { call } && w.s.calls.any({ c => c.n == call.n }) && harness.core.next(w.s, RULES, w.now) is .Ask {

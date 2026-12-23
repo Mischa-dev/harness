@@ -14,6 +14,10 @@ pub linear struct Desk {
     due: i64
     /// Ends the model call it is waiting for.
     bell: Option<std.sys.Waker>
+    /// Something may be waiting in its mail folder.
+    post: bool
+    /// What it was hired for, if it is a worker.
+    job: Option<harness.core.Worker>
 }
 
 pub linear struct Board {
@@ -24,13 +28,32 @@ pub linear struct Board {
     lines: Vec<(str, str)>
     /// Desks whose agent is letting go of its files, and may not be woken until that is done.
     ended: Vec<u64>
+    /// Desks nobody has.
+    free: Vec<u64>
 }
 
 priv fn Board.place(b: Board, name: str) -> Option<u64> {
     b.places.lookup(name)
 }
 
-pub fn Board.new() -> Board { Board { desks: Vec.new_linear<Desk>(), places: Map.new<str, u64>(), lines: [], ended: [] } }
+pub fn Board.new() -> Board { Board { desks: Vec.new_linear<Desk>(), places: Map.new<str, u64>(), lines: [], ended: [], free: [] } }
+
+priv fn Board.add(mut b: Board, name: str, due: i64, move job: Option<harness.core.Worker>) {
+    if b.place(name) is .Some(_) { return }
+    let free: Option<u64> = try b.free.pop()
+    if free is .Some(i) {
+        b.places.insert(name.clone(), i)
+        b.desks[i].name = name.clone()
+        b.desks[i].mail.clear()
+        b.desks[i].stop = false
+        b.desks[i].due = due
+        b.desks[i].post = true
+        b.desks[i].job = job
+        return
+    }
+    b.places.insert(name.clone(), b.desks.len())
+    b.desks.push_linear(Desk { name: name.clone(), mail: [], awake: false, stop: false, due, bell: .None, post: true, job })
+}
 
 fn Board.close(move b: Board) {
     let Board { desks, .. } = move b
@@ -42,7 +65,8 @@ fn Board.close(move b: Board) {
 
 /// The board, and a way to wake the thread that watches the sockets.
 pub service Office {
-    /// Leaves something for an agent. Answers false if there is no such agent.
+    /// Leaves something for an agent. What would be a loss if this program died now goes through
+    /// [[send]] instead. Answers false if there is no such agent.
     fn leave(name: str, event: harness.core.Event) -> bool
     fn tell(name: str, line: str)
     fn take(name: str) -> Vec<harness.core.Event> from {}
@@ -50,13 +74,22 @@ pub service Office {
     fn stopped(name: str) -> bool
     /// The agent rests until `due`. Answers false if something arrived in the meantime, and then it
     /// has to go on.
-    fn rest(name: str, due: i64) -> bool
+    fn rest(desk: u64, due: i64) -> bool
     /// The agent's thread is over and its files are closed. Only now can it be woken again.
     fn asleep(desk: u64)
     fn name(desk: u64) -> str
     /// Everything for the watching thread to do, waking at most `room` agents.
     fn work(now: i64, room: u64) -> Work
+    /// Says that there is something in the agent's mail folder.
+    fn posted(name: str)
+    /// Whether to look in the mail folder, once.
+    fn has_post(name: str) -> bool
     fn add(name: str, due: i64)
+    /// Gives a worker a desk, and wakes it.
+    fn hire(name: str, job: harness.core.Worker)
+    fn job(name: str) -> Option<harness.core.Worker> from {}
+    /// This worker is done. Its desk is free once it rests.
+    fn forget(name: str)
     fn known() -> Vec<str>
     /// Rings `bell` when something urgent arrives for the agent, or at once if it has.
     fn hang(name: str, move bell: Option<std.sys.Waker>)
@@ -108,10 +141,11 @@ pub layer Office.Open(board: Shared<Mutex<Board>>, bell: std.sys.Waker): Office 
             b.desks[i].stop
         }
     }
-    fn rest(name: str, due: i64) -> bool {
+    fn rest(i: u64, due: i64) -> bool {
         let resting = board.with_mutex { mut b =>
-            let .Some(i) = b.place(name) else { return true }
-            if !b.desks[i].mail.is_empty() { return false }
+            let wanted = !b.desks[i].mail.is_empty() || b.desks[i].post
+            // A worker that nobody waits for has nothing to go on for.
+            if wanted && b.desks[i].name != "" { return false }
             b.desks[i].due = due
             b.ended.push(i)
             true
@@ -119,16 +153,29 @@ pub layer Office.Open(board: Shared<Mutex<Board>>, bell: std.sys.Waker): Office 
         if resting { bell.wake() }
         resting
     }
-    fn asleep(desk: u64) { board.with_mutex { mut b => b.desks[desk].awake = false } }
+    fn forget(name: str) {
+        board.with_mutex { mut b =>
+            let .Some(i) = b.place(name) else { return }
+            let _ = b.places.remove(name)
+            b.desks[i].name = ""
+            if !b.desks[i].awake { b.free.push(i) }
+        }
+    }
+    fn asleep(desk: u64) {
+        board.with_mutex { mut b =>
+            b.desks[desk].awake = false
+            if b.desks[desk].name == "" { b.free.push(desk) }
+        }
+    }
     fn name(desk: u64) -> str { board.with_mutex { mut b => b.desks[desk].name.clone() } }
     fn work(now: i64, room: u64) -> Work {
         board.with_mutex { mut b =>
             let wake: Vec<u64> = []
             let next: i64 = 0
             for i in 0..b.desks.len() {
-                if b.desks[i].awake { continue }
+                if b.desks[i].awake || b.desks[i].name == "" { continue }
                 let due = b.desks[i].due
-                if !b.desks[i].mail.is_empty() || due != 0 && due <= now {
+                if !b.desks[i].mail.is_empty() || b.desks[i].post || due != 0 && due <= now {
                     // Someone ending makes room, and that calls this again.
                     if wake.len() == room { continue }
                     b.desks[i].awake = true
@@ -138,17 +185,25 @@ pub layer Office.Open(board: Shared<Mutex<Board>>, bell: std.sys.Waker): Office 
             Work { lines: std.mem.take(mut b.lines), ended: std.mem.take(mut b.ended), wake, next }
         }
     }
-    fn add(name: str, due: i64) {
-        board.with_mutex { mut b =>
-            if b.place(name) is .Some(_) { return }
-            b.places.insert(name.clone(), b.desks.len())
-            b.desks.push_linear(Desk { name: name.clone(), mail: [], awake: false, stop: false, due, bell: .None })
-        }
+    fn posted(name: str) {
+        board.with_mutex { mut b => if b.place(name) is .Some(i) { b.desks[i].post = true } }
+        bell.wake()
+    }
+    fn has_post(name: str) -> bool {
+        board.with_mutex { mut b => if b.place(name) is .Some(i) { std.mem.replace(mut b.desks[i].post, false) } else { false } }
+    }
+    fn add(name: str, due: i64) { board.with_mutex { mut b => b.add(name, due, .None) } }
+    fn hire(name: str, job: harness.core.Worker) {
+        board.with_mutex { mut b => b.add(name, 1, .Some(job.clone())) }
+        bell.wake()
+    }
+    fn job(name: str) -> Option<harness.core.Worker> {
+        board.with_mutex { mut b => if b.place(name) is .Some(i) { b.desks[i].job.clone() } else { .None } }
     }
     fn known() -> Vec<str> {
         board.with_mutex { mut b =>
             let names: Vec<str> = []
-            for i in 0..b.desks.len() { names.push(b.desks[i].name.clone()) }
+            for i in 0..b.desks.len() { if b.desks[i].name != "" { names.push(b.desks[i].name.clone()) } }
             names
         }
     }

@@ -74,7 +74,7 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
         }
     }
 
-    let urgent = s.inbox.any { a => a.urgent }
+    let urgent = s.inbox.any { a => a.urgent && s.joins(a) }
     for c in s.calls {
         if !(c.phase is .Waiting) { continue }
         if urgent {
@@ -109,9 +109,13 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
 pub fn State.recover(s: State) -> Vec<Event> {
     let out: Vec<Event> = []
     if s.asking { out.push(.Failed { why: .Lost, retry_after_ms: 0 }) }
-    for c in s.calls { if c.phase is .Started { out.push(.Finished { call: c.n, text: UNKNOWN, failed: true }) } }
-    for c in s.aside { if c.phase is .Started { out.push(.Finished { call: c.n, text: UNKNOWN, failed: true }) } }
+    for c in s.calls { if c.phase is .Started { out.push(interrupted(c)) } }
+    for c in s.aside { if c.phase is .Started { out.push(interrupted(c)) } }
     out
+}
+
+priv fn interrupted(c: Call) -> Event {
+    if c.name == SAY { .Again { call: c.n } } else { .Finished { call: c.n, text: UNKNOWN, failed: true } }
 }
 
 /// Outside words that a reader has to go through before anything else happens.
@@ -156,6 +160,12 @@ pub fn State.owner_free_at(s: State, rules: Rules, now: i64, urgent: bool) -> Op
 pub fn State.money(s: State, rules: Rules, now: i64) -> u64 {
     let spent = if s.budget.day == day_of(now, rules) { s.budget.spent } else { 0 }
     rules.daily_limit - std.num.min<u64>(spent.saturating_add(s.budget.reserved), rules.daily_limit)
+}
+
+/// Whether this belongs in the turn that is open, or waits for one of its own.
+priv fn State.joins(s: State, a: Arrival) -> bool {
+    let .Some(t) = s.turn else { return true }
+    t.reply_to == "" || a.reply_to == "" || a.reply_to == t.reply_to || a.trust == .Owner
 }
 
 /// How many more messages may go out this hour.
