@@ -72,10 +72,13 @@ $3
           make small
         '';
         installPhase = ''
-          install -Dt $out/libexec bin/harness bin/broker bin/hook bin/tiny bin/exam
+          install -Dt $out/libexec bin/harness bin/broker bin/hook bin/page bin/tiny bin/exam
+          install -Dt $out/lib bin/libharness.so
+          install -Dm644 -t $out/include bin/harness.h
           makeWrapper $out/libexec/harness $out/bin/harness \
             --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.bubblewrap ]} \
             --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath [ pkgs.openssl ]}
+          makeWrapper $out/libexec/page $out/bin/page --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.curl ]}
           ln -s $out/libexec/{hook,tiny,exam} $out/bin/
         '';
         meta.mainProgram = "harness";
@@ -84,7 +87,7 @@ $3
       packages = each (pkgs: host: { blood = compiler pkgs host; default = harness pkgs host; });
       # `nix develop ./blood`: all it takes to build, test and measure.
       devShells = each (pkgs: host: {
-        default = pkgs.mkShell { packages = [ (compiler pkgs host) pkgs.bubblewrap pkgs.openssl pkgs.python3 pkgs.gnumake pkgs.nodejs ]; };
+        default = pkgs.mkShell { packages = [ (compiler pkgs host) pkgs.bubblewrap pkgs.openssl pkgs.curl pkgs.python3 pkgs.gnumake pkgs.nodejs ]; };
       });
     };
 }

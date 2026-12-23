@@ -6,16 +6,16 @@ Rules for this work: no releases, deploys, real accounts, paid models or merges 
 
 ## Done
 
-- The runtime: log, core, walls, tools, sandbox, Code Mode, MCP, Agent Workspace, workers, host, broker, webhooks, command line, a page for the browser.
-- Programs: `tiny`, `harness`, `broker`, `hook`, `exam`, and `examples/shop`.
+- The runtime: log, core, walls, tools, sandbox, Code Mode, MCP, Agent Workspace, workers, host, broker, webhooks, command line, a page for the browser, Telegram, reading web pages.
+- Programs: `tiny`, `harness`, `broker`, `hook`, `page`, `exam`, and `examples/shop`. A C library, `libharness.so`.
 - `make demo`, `make evaluate`, a Nix flake, a pinned install, CI on x86-64 and ARM64.
 - Docs. `docs/evidence.md` says what is established and what isn't.
 
 ## Next
 
 1. Try it with a real model, in the Lab. The exam can do that with `--broker` and `--model`, and it needs a budget from Mischa.
-2. Try Agent Workspace against the real service, with a test account.
-3. Pull requests, through an MCP server. Agents can commit, and that is where it ends now.
+2. Try Agent Workspace and Telegram for real, with test accounts.
+3. What is missed most: the list at the end of [docs/capabilities.md](docs/capabilities.md).
 
 ## Good to know
 

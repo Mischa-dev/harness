@@ -56,10 +56,10 @@ small = HERE / "bin/small"
 done = run("make", "-B", "all", f"OUT={small.relative_to(HERE)}", "FLAGS=--release --opt z --lto full")
 if done.returncode: failed.append("the small build"); print(done.stdout[-800:] + done.stderr[-800:])
 numbers["bytes"] = {}
-for name, what in (("tiny", "the smallest agent"), ("harness", "everything"), ("broker", "keys and TLS"), ("hook", "webhooks")):
+for name, what in (("tiny", "the smallest agent"), ("harness", "everything"), ("broker", "keys and TLS"), ("hook", "webhooks"), ("page", "web pages")):
     raw = (small / name).read_bytes(); numbers["bytes"][name] = {"stripped": len(raw), "gzip": len(gzip.compress(raw, 9))}
     print(f"     {name:8} {len(raw):>9,} bytes, {numbers['bytes'][name]['gzip']:>9,} with gzip   {what}")
-installed = sum(numbers["bytes"][n]["stripped"] for n in ("harness", "broker", "hook")); numbers["bytes"]["installed"] = installed
+installed = sum(numbers["bytes"][n]["stripped"] for n in ("harness", "broker", "hook", "page")); numbers["bytes"]["installed"] = installed
 
 print("\nIn use, with a pretend model. The times are the harness's own")
 env = {**os.environ, "HARNESS_BIN": str(small)}
@@ -79,7 +79,7 @@ if one and many:
     print("\nWhat was aimed for")
     targets = [
         ("a core program of 1 MB or less", numbers["bytes"]["tiny"]["stripped"] <= 1_000_000, f"{numbers['bytes']['tiny']['stripped'] / 1e6:.2f} MB"),
-        ("a full one of 5 MB or less", installed <= 5_000_000, f"{installed / 1e6:.2f} MB, with the broker and webhooks"),
+        ("a full one of 5 MB or less", installed <= 5_000_000, f"{installed / 1e6:.2f} MB, with the broker, webhooks and web pages"),
         ("5 MB of memory or less when idle", one["idle_kb"]["Pss"] + one["broker_idle_kb"]["Pss"] <= 5120, f"{(one['idle_kb']['Pss'] + one['broker_idle_kb']['Pss']) / 1024:.1f} MB for both programs, code included"),
         ("the same with 1,000 agents", many["idle_kb"]["Pss"] <= 5120, f"{many['idle_kb']['Pss'] / 1024:.1f} MB, or {(many['idle_kb']['RssAnon'] - one['idle_kb']['RssAnon']) * 1024 // 999:,} bytes for each agent more"),
         ("a start in under 10 ms", one["start_ms"] < 10, f"{one['start_ms']} ms, and {one['start_to_answer_ms']} ms to the first answer"),

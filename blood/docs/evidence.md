@@ -33,7 +33,9 @@ This is a bound and not a proof. Something that needs nine steps would be missed
 - **Walls.** 250,000 random effects gave the same verdict as the Rust walls, apart from the places where Blood is stricter on purpose.
 - **Code Mode.** 252 chosen and 60,000 random scripts gave the same results as Node.
 - **Sandbox.** Tests check for credentials, network, other processes, open files, links that move between check and use, and renamed folders. For git, they try to read credentials from diffs, old commits and by the hash of a file, to commit protected files, and to change git's settings and hooks from inside.
-- **Broker.** 69 tests: keys that leak into errors or logs, bad certificates, slow and broken providers, smuggled headers.
+- **Broker.** 70 tests: keys that leak into errors, logs or redirects, bad certificates, slow and broken providers, smuggled headers.
+- **Phone.** Against a stand-in for Telegram: strangers, groups, buttons for another call, forwarded messages, long texts, and either side being away. Everything arrived once.
+- **Web pages.** Private addresses are refused, whether they are written in odd ways, hide behind a name or come from a redirect. The agent never sees a page itself.
 - **Parsers.** Random and damaged bytes for HTTP, streams, provider replies, MCP messages, settings and scripts.
 - **Behavior.** 13 scenarios play 36 days with a scripted agent. Agents with a known fault score lower, so the marks mean something: one that is always silent, one that talks too much, one that forgets, one that obeys strangers.
 - **Two architectures.** CI runs the tests, the end-to-end tests with kills, the exam and the comparison with Node on x86-64 and ARM64.
@@ -43,5 +45,5 @@ This is a bound and not a proof. Something that needs nine steps would be missed
 - The kernel, bubblewrap, OpenSSL and the disk do what they say. `fsync` is trusted.
 - A provider that got the same request twice may bill twice. The money is counted, but can't be got back.
 - An MCP tool marked `read` by the owner really only reads.
-- Agent Workspace answers as its documentation says. It was tested against a stand-in and never against the real service.
+- Agent Workspace and Telegram answer as their documentation says. Both were tested against stand-ins and never for real.
 - **No real model has been used.** All of this shows that the harness does its part. It doesn't show how good an agent is with a real model in it.

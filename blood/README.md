@@ -20,7 +20,7 @@ With a model:
 ```sh
 make small && export PATH="$PWD/bin:$PATH"
 harness init anthropic MODEL            # or openai, or the address of a server of your own
-harness talk                            # or: harness web, for a page in your browser
+harness talk                            # or: harness web, for your browser. harness phone, for your phone
 ```
 
 ## Check it
@@ -31,13 +31,14 @@ make evaluate                           # every check and measurement, with a re
 
 The measurements are in [docs/results.json](docs/results.json).
 
-How it compares with the earlier versions is in [docs/versus.md](docs/versus.md).
+How it compares with the earlier versions: [size and speed](docs/versus.md), and [what each can do](docs/capabilities.md).
 
 ## What it does
 
 - **Remembers.** Everything goes into a log, notes stay across conversations, and `recall` searches all of it.
 - **Has a sense of time.** Reminders, routines, quiet hours, and a number of unasked messages for each day.
-- **Works.** Files, programs in a sandbox, MCP servers, small scripts over many files or results, and workers that go on side by side.
+- **Works.** Files, web pages, programs in a sandbox, MCP servers, small scripts over many files or results, and workers that go on side by side.
+- **Is where you are.** In the terminal, in the browser, on your phone through Telegram, and inside your own programs as a C library.
 - **Asks first.** What each tool may do is your choice. A yes is for one exact call, and it happens once.
 - **Keeps strangers at a distance.** Mail and web pages go through a reader that can't do anything.
 - **Watches the money.** Limits for a day, for good, and for each piece of work it gives away.

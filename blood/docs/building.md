@@ -63,6 +63,26 @@ Put MCP servers in `servers`. A program is given by its full path, and `env` nam
 
 `harness servers files` asks it for its tools and writes them down. Then choose for each: `"may": "read"`, `"act"` or `"ask"`. If a server changes a tool later, you have to allow it again.
 
+### Web pages
+
+`page` lets her read public pages. It needs curl. Add it to `servers`, with its full path:
+
+```json
+{"name": "web", "program": "/home/sam/harness/bin/page", "args": [], "env": []}
+```
+
+Then `harness servers web`, set its tool to `"may": "read"`, and add `server web` to her settings. A reader sees each page first and tells her what she was looking for. Pages inside your own network stay closed, except those of the hosts you name in `args`.
+
+### Your phone
+
+`harness phone` connects her to a Telegram bot. The first time, it asks for the bot's key, which @BotFather gives you, and shows a number to send to the bot. The chat that sends it is yours, and she hears no other. When something needs your yes, it comes with two buttons.
+
+It runs until you stop it. What she says meanwhile waits for it. Its settings are in `~/.harness/phone/settings`: which agent it is for, and whether you can allow things from there.
+
+What you forward to her was written by someone else, so a reader looks at it first.
+
+### Scripts and webhooks
+
 Other things reach her in two ways:
 
 - `harness tell bea backup < report.txt` tells her something from a script.
