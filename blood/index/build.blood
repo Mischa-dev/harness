@@ -1,0 +1,277 @@
+/// Making a segment out of messages.
+namespace harness.index
+
+/// Bytes a segment may have, as its offsets are 32 bits.
+priv const MOST_BYTES: u64 = 0xffff_ffff
+
+/// Collects messages for one segment.
+pub struct Builder {
+    priv ids: Vec<u64>,
+    priv times: Vec<i64>,
+    /// Every different word once, one after the other, and where each starts.
+    priv letters: Vec<u8>,
+    priv starts: Vec<u32>,
+    /// In how many messages each word is, and the last of them plus one.
+    priv counts: Vec<u32>,
+    priv last: Vec<u32>,
+    /// A hash table of words: the high half of the hash and the number of the word plus one.
+    priv slots: Vec<u64>,
+    /// The words of all messages in the order they came, once per message, and where each message ends.
+    priv said: Vec<u32>,
+    priv ends: Vec<u64>,
+}
+
+pub fn Builder.new() -> Builder {
+    .{ ids: [], times: [], letters: [], starts: [0], counts: [], last: [], slots: Vec.filled(1_024, 0), said: [], ends: [] }
+}
+
+/// How many messages it holds.
+pub fn Builder.len(b: Builder) -> u64 { b.ids.len() }
+
+/// Adds a message. Ids go up.
+pub fn Builder.add(mut b: Builder, id: u64, time: i64, text: str) fails { Problem } {
+    let n = b.ids.len()
+    if n > 0 && id <= b.ids[n - 1] { fail .Order }
+    // The worst that the new words could take: 5 bytes for a place, and a letter each.
+    if b.letters.len() + b.said.len() * 5 + text.len() * 4 + n * 24 > MOST_BYTES { fail .Full }
+    b.ids.push(id)
+    b.times.push(time)
+    let low = std.text.lower(text)
+    let bytes: [u8] = low
+    let words = Words {}
+    let mark = (n + 1).to_u32()
+    while words.step(bytes) is .Some((from, to)) {
+        let t = b.number(bytes[from..to])
+        if b.last[t] != mark {
+            b.last[t] = mark
+            b.counts[t] += 1
+            b.said.push(t.to_u32())
+        }
+    }
+    b.ends.push(b.said.len())
+}
+
+/// The number of a word, which is new when it wasn't there yet.
+@inline
+priv fn Builder.number(mut b: Builder, word: [u8]) -> u64 {
+    let hash = std.hash.wyhash(word, 0)
+    let tag = hash >> 32
+    let mask = b.slots.len() - 1
+    let at = hash & mask
+    loop {
+        let slot = b.slots[at]
+        if slot == 0 { break }
+        if slot >> 32 == tag {
+            let t = (slot & 0xffff_ffff) - 1
+            if b.letters[b.starts[t].to_u64()..b.starts[t + 1].to_u64()] == word { return t }
+        }
+        at = (at + 1) & mask
+    }
+    let t = b.counts.len()
+    b.slots[at] = (tag << 32) | (t + 1)
+    b.letters.push_bytes(word)
+    b.starts.push(b.letters.len().to_u32())
+    b.counts.push(0)
+    b.last.push(0)
+    if (t + 1) * 2 > b.slots.len() { b.grow() }
+    t
+}
+
+@inline(never)
+priv fn Builder.grow(mut b: Builder) {
+    let mask = b.slots.len() * 4 - 1
+    b.slots = Vec.filled(mask + 1, 0)
+    for t in 0..b.counts.len() {
+        let hash = std.hash.wyhash(b.letters[b.starts[t].to_u64()..b.starts[t + 1].to_u64()], 0)
+        let at = hash & mask
+        while b.slots[at] != 0 { at = (at + 1) & mask }
+        b.slots[at] = (hash >> 32 << 32) | (t + 1)
+    }
+}
+
+/// The segment. The builder is empty afterwards and can be used again.
+pub fn Builder.seal(mut b: Builder) -> Vec<u8> fails { Problem } {
+    let done = std.mem.replace(mut b, Builder.new())
+    let terms = done.counts.len()
+    // Where the messages of each word start, once they're put together by word.
+    let at: Vec<u32> = Vec.with_capacity(terms + 1)
+    let sum: u32 = 0
+    for c in done.counts { at.push(sum); sum += c }
+    let places: Vec<u32> = Vec.filled(done.said.len(), 0)
+    let i: u64 = 0
+    for n in 0..done.ends.len() {
+        while i < done.ends[n] {
+            let t = done.said[i].to_u64()
+            places[at[t].to_u64()] = n.to_u32()
+            at[t] += 1
+            i += 1
+        }
+    }
+    let out = Writer.new(done.ids, done.times, done.letters.len(), terms)
+    for t in in_order(done) {
+        let end = at[t].to_u64()
+        let word = done.letters[done.starts[t].to_u64()..done.starts[t + 1].to_u64()]
+        out.add(word, places[end - done.counts[t].to_u64()..end])
+    }
+    out.finish()?
+}
+
+/// The numbers of the words in the order of their bytes.
+priv fn in_order(b: Builder) -> Vec<u64> {
+    let keyed: Vec<(u64, u32)> = Vec.with_capacity(b.counts.len())
+    for t in 0..b.counts.len() {
+        keyed.push((first_eight(b.letters[b.starts[t].to_u64()..b.starts[t + 1].to_u64()]), t.to_u32()))
+    }
+    keyed.sort_unstable_by { x, y =>
+        if x.0 != y.0 { x.0.cmp(y.0) } else {
+            let (i, j) = (x.1.to_u64(), y.1.to_u64())
+            std.bytes.cmp(b.letters[b.starts[i].to_u64()..b.starts[i + 1].to_u64()], b.letters[b.starts[j].to_u64()..b.starts[j + 1].to_u64()])
+        }
+    }
+    [k.1.to_u64() for k in keyed]
+}
+
+/// Two words are in the order of these numbers, unless they're the same.
+priv fn first_eight(word: [u8]) -> u64 {
+    if word.len() >= 8 { return std.bytes.load_u64_be(word, 0) }
+    let x: u64 = 0
+    for i in 0..8u64 { x = (x << 8) | (if i < word.len() { word[i].to_u64() } else { 0 }) }
+    x
+}
+
+/// Writes a segment, word by word in order.
+struct Writer {
+    docs: u64,
+    terms: u64,
+    head: Vec<u8>,
+    words: Vec<u8>,
+    table: Vec<u8>,
+    places: Vec<u8>,
+}
+
+fn Writer.new(ids: Vec<u64>, times: Vec<i64>, letters: u64, terms: u64) -> Writer {
+    let words: Vec<u8> = Vec.with_capacity(letters + terms + 1)
+    words.push(0)
+    .{ docs: ids.len(), terms: 0, head: message_table(ids, times), words, table: Vec.with_capacity(terms / 2 + 8), places: [] }
+}
+
+priv fn message_table(ids: Vec<u64>, times: Vec<i64>) -> Vec<u8> {
+    let groups = groups_of(ids.len(), GROUP)
+    let out: Vec<u8> = Vec.zeroed_u8(HEAD + groups * GROUP_HEAD)
+    let bits = Bits {}
+    for g in 0..groups {
+        let first = g * GROUP
+        let end = std.num.min<u64>(first + GROUP, ids.len())
+        let start = times[first]
+        for i in first..end { start = std.num.min<i64>(start, times[i]) }
+        let (most_id, most_time): (u64, u64) = (0, 0)
+        for i in first..end {
+            most_id = most_id | (ids[i] - ids[first] - (i - first))
+            most_time = most_time | since(times[i], start)
+        }
+        let (id_bits, time_bits) = (64 - most_id.leading_zeros(), 64 - most_time.leading_zeros())
+        let head = HEAD + g * GROUP_HEAD
+        bits.flush(mut out)
+        let packed = out.len()
+        out.put_u64_le(head, ids[first])
+        out.put_u64_le(head + 8, start.to_u64())
+        out.put_u32_le(head + 16, packed.to_u32())
+        out.put_u32_le(head + 20, (id_bits | (time_bits << 8)).to_u32())
+        for i in first..end {
+            bits.put(mut out, ids[i] - ids[first] - (i - first), id_bits)
+            bits.put(mut out, since(times[i], start), time_bits)
+        }
+    }
+    bits.flush(mut out)
+    out
+}
+
+/// How long after `start` it is. That fits, whatever the two are.
+priv fn since(time: i64, start: i64) -> u64 { time.to_u64().wrapping_sub(start.to_u64()) }
+
+/// Adds the next word and its messages, oldest first.
+fn Writer.add(mut w: Writer, word: [u8], docs: [u32]) {
+    if w.terms % BLOCK == 0 {
+        w.table.push_u32_le(w.words.len().to_u32())
+        w.table.push_u32_le(w.places.len().to_u32())
+    }
+    w.terms += 1
+    w.words.push_bytes(word)
+    w.words.push(0)
+    let n = docs.len()
+    if n == 1 { push_varint(mut w.places, docs[0].to_u64() * 2 + 1); return }
+    push_varint(mut w.places, n * 2)
+    if dense(n, w.docs) {
+        let at = w.places.len()
+        w.places.resize_u8(at + groups_of(w.docs, 64) * 8, 0)
+        for d in docs {
+            let i = at + (d >> 3).to_u64()
+            w.places[i] = w.places[i] | (1u8 << (d & 7).to_u8())
+        }
+        return
+    }
+    // The size comes first. It's known without writing: the high parts, and the rest of each gap.
+    let k = low_bits(n, w.docs)
+    let size: u64 = n * (k + 1)
+    let next: u64 = 0
+    for d in docs { size += (d.to_u64() - next) >> k; next = d.to_u64() + 1 }
+    push_varint(mut w.places, groups_of(size, 8))
+    let bits = Bits {}
+    next = 0
+    for d in docs {
+        let gap = d.to_u64() - next
+        let high = gap >> k
+        while high >= 32 { bits.put(mut w.places, 0xffff_ffff, 32); high -= 32 }
+        bits.put(mut w.places, (1u64 << high) - 1, high + 1)
+        bits.put(mut w.places, gap & ((1u64 << k) - 1), k)
+        next = d.to_u64() + 1
+    }
+    bits.flush(mut w.places)
+}
+
+fn Writer.finish(move w: Writer) -> Vec<u8> fails { Problem } {
+    let words_at = w.head.len()
+    let table_at = words_at + w.words.len()
+    let places_at = table_at + w.table.len()
+    let size = places_at + w.places.len() + SPARE
+    if size > MOST_BYTES { fail .Full }
+    let out = move w.head
+    out.reserve(size - words_at)
+    out.append_copy(w.words)
+    out.append_copy(w.table)
+    out.append_copy(w.places)
+    for _ in 0..SPARE { out.push(0) }
+    let i: u64 = 0
+    for x in [MAGIC, w.docs, w.terms, size, words_at, table_at, places_at, 0] { out.put_u32_le(i * 4, x.to_u32()); i += 1 }
+    out.put_u64_le(32, checksum(out))
+    out
+}
+
+priv fn push_varint(mut out: Vec<u8>, n: u64) {
+    let x = n
+    while x >= 128 { out.push(((x & 127) | 128).to_u8()); x = x >> 7 }
+    out.push(x.to_u8())
+}
+
+/// Bits on their way to a list of bytes, lowest first.
+priv struct Bits { held: u64 = 0, count: u64 = 0 }
+
+/// Writes the low `count` bits of `x`, which has no others set.
+@inline
+priv fn Bits.put(mut b: Bits, mut out: Vec<u8>, x: u64, count: u64) {
+    if count == 0 { return }
+    b.held = b.held | (x << b.count)
+    if b.count + count < 64 { b.count += count; return }
+    out.push_u64_le(b.held)
+    let left = 64 - b.count
+    b.held = if left == 64 { 0 } else { x >> left }
+    b.count = count - left
+}
+
+priv fn Bits.flush(mut b: Bits, mut out: Vec<u8>) {
+    while b.count > 0 {
+        out.push((b.held & 255).to_u8())
+        b.held = b.held >> 8
+        b.count = b.count.saturating_sub(8)
+    }
+}

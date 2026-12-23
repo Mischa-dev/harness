@@ -1,0 +1,289 @@
+/// How a segment lies in memory, and reading it.
+///
+/// ```text
+/// head      40 bytes: magic, messages, words, length, where each part starts, checksum
+/// messages  24 bytes for every 128: first id, first time, where their bits are, bits per id and time
+/// bits      what each message's id and time add to those
+/// words     each word once, in order, between zero bytes
+/// table     8 bytes for every 16 words: where the first one is, and where its messages are
+/// places    for each word, the messages that have it
+/// ```
+///
+/// Places are numbers from 0, by age. A word in one message has that number. A word in an eighth of
+/// all messages or more has a bit for each message. Any other has the gaps between its messages in a
+/// Rice code: the high part as that many ones, a zero, and `k` low bits.
+///
+/// Nothing in here trusts the bytes. Every offset is checked before it's used, and every loop is
+/// bounded by the number of bytes.
+namespace harness.index
+
+priv const MAGIC: u64 = 0x3158_4948
+priv const HEAD: u64 = 40
+priv const GROUP: u64 = 128
+priv const GROUP_HEAD: u64 = 24
+priv const BLOCK: u64 = 16
+/// Zeros at the end, so that eight bytes can be read at once from any place.
+priv const SPARE: u64 = 8
+
+/// A segment that is ready to be searched. It borrows its bytes.
+@derive(Copy)
+pub struct Segment {
+    priv bytes: [u8],
+    priv docs: u64,
+    priv terms: u64,
+    priv words_at: u64,
+    priv table_at: u64,
+    priv places_at: u64,
+}
+
+@inline
+priv fn u32_at(b: [u8], at: u64) -> u64 {
+    if b.len() < 4 || at > b.len() - 4 { 0 } else { std.bytes.load_u32_le(b, at).to_u64() }
+}
+
+@inline
+priv fn u64_at(b: [u8], at: u64) -> u64 {
+    if b.len() < 8 || at > b.len() - 8 { 0 } else { std.bytes.load_u64_le(b, at) }
+}
+
+/// Looks at the first bytes only. `intact` reads all of them.
+pub fn Segment.open(bytes: [u8]) -> Segment fails { Problem } {
+    if bytes.len() < HEAD + SPARE || u32_at(bytes, 0) != MAGIC || u32_at(bytes, 12) != bytes.len() { fail .Damaged }
+    let s = Segment {
+        bytes, docs: u32_at(bytes, 4), terms: u32_at(bytes, 8),
+        words_at: u32_at(bytes, 16), table_at: u32_at(bytes, 20), places_at: u32_at(bytes, 24),
+    }
+    let heads = HEAD + groups_of(s.docs, GROUP) * GROUP_HEAD
+    let table = groups_of(s.terms, BLOCK) * 8
+    let ordered = heads <= s.words_at && s.words_at < s.table_at && s.table_at + table == s.places_at && s.places_at + SPARE <= bytes.len()
+    if !ordered || bytes[s.words_at] != 0 || bytes[s.table_at - 1] != 0 { fail .Damaged }
+    s
+}
+
+/// Whether every byte is as it was written.
+pub fn Segment.intact(s: Segment) -> bool { u64_at(s.bytes, 32) == checksum(s.bytes) }
+
+priv fn checksum(bytes: [u8]) -> u64 { std.hash.wyhash(bytes[HEAD..], std.hash.wyhash(bytes[..32], 0)) }
+
+/// How many messages are in it.
+pub fn Segment.len(s: Segment) -> u64 { s.docs }
+
+/// How many different words are in it.
+pub fn Segment.words(s: Segment) -> u64 { s.terms }
+
+/// How its bytes are divided: messages, words, table and places.
+pub fn Segment.shares(s: Segment) -> [u64; 4] {
+    [s.words_at, s.table_at - s.words_at, s.places_at - s.table_at, s.bytes.len() - s.places_at]
+}
+
+/// The id and time of a message. The place is below `docs`.
+fn Segment.doc(s: Segment, place: u64) -> (u64, i64) {
+    let head = HEAD + place / GROUP * GROUP_HEAD
+    let i = place % GROUP
+    let packed = u32_at(s.bytes, head + 16)
+    let sizes = u32_at(s.bytes, head + 20)
+    let (id_bits, time_bits) = (sizes & 0xff, (sizes >> 8) & 0xff)
+    let from = packed * 8 + i * (id_bits + time_bits)
+    let id = u64_at(s.bytes, head).wrapping_add(i).wrapping_add(bits_at(s.bytes, from, id_bits))
+    let time = u64_at(s.bytes, head + 8).wrapping_add(bits_at(s.bytes, from + id_bits, time_bits))
+    (id, time.to_i64())
+}
+
+/// The lowest id and time in a group of messages, and numbers that its last id and time aren't above.
+@derive(Copy)
+struct Group { id: u64, last_id: u64, time: i64, last_time: i64 }
+
+fn Segment.group(s: Segment, group: u64) -> Group {
+    let head = HEAD + group * GROUP_HEAD
+    let (id, time) = (u64_at(s.bytes, head), u64_at(s.bytes, head + 8).to_i64())
+    let sizes = u32_at(s.bytes, head + 20)
+    let most_time = (1u64 << std.num.min<u64>((sizes >> 8) & 0xff, 62)) - 1
+    .{
+        id, last_id: id.saturating_add(GROUP + (1u64 << std.num.min<u64>(sizes & 0xff, 62))),
+        time, last_time: if (sizes >> 8) & 0xff > 62 { std.i64.MAX } else { time.saturating_add(most_time.to_i64()) },
+    }
+}
+
+/// `count` bits from bit `at` on, for a count of at most 64.
+priv fn bits_at(b: [u8], at: u64, count: u64) -> u64 {
+    if count == 0 || count > 64 { return 0 }
+    let shift = at & 7
+    let x = u64_at(b, at >> 3) >> shift
+    if shift + count > 64 { x = x | (u64_at(b, (at >> 3) + 8) << (64 - shift)) }
+    if count == 64 { x } else { x & ((1u64 << count) - 1) }
+}
+
+/// A place in the words of a segment. It goes forward only.
+@derive(Copy)
+struct Cursor {
+    /// Where the word starts, and where it ends.
+    from: u64,
+    to: u64,
+    /// Where its messages are.
+    places: u64,
+}
+
+fn Segment.word(s: Segment, c: Cursor) -> [u8] { s.bytes[c.from..c.to] }
+
+/// The start of the word that has byte `at`.
+fn Segment.word_start(s: Segment, at: u64) -> u64 {
+    let from = at
+    while from > s.words_at && s.bytes[from - 1] != 0 { from -= 1 }
+    from
+}
+
+/// The end of the word that starts at `from`.
+@inline
+fn Segment.word_end(s: Segment, from: u64) -> u64 { std.bytes.find_byte(s.bytes, from, s.table_at, 0) }
+
+fn Segment.block(s: Segment, i: u64) -> Option<Cursor> {
+    let entry = s.table_at + i * 8
+    let from = s.words_at + u32_at(s.bytes, entry)
+    let places = s.places_at + u32_at(s.bytes, entry + 4)
+    if from <= s.words_at || from >= s.table_at || places > s.bytes.len() - SPARE { return .None }
+    .Some(.{ from, to: s.word_end(from), places })
+}
+
+fn Segment.first(s: Segment) -> Option<Cursor> { if s.terms == 0 { .None } else { s.block(0) } }
+
+/// The word after this one, or none at the end. `places` must be past those of this word.
+@inline
+fn Segment.after(s: Segment, c: Cursor, places: u64) -> Option<Cursor> {
+    let from = c.to + 1
+    if from >= s.table_at || places >= s.bytes.len() - SPARE { return .None }
+    .Some(.{ from, to: s.word_end(from), places })
+}
+
+/// The first word that isn't before `word`.
+fn Segment.seek(s: Segment, word: [u8], mut damaged: bool) -> Option<Cursor> {
+    let low: u64 = 0
+    let high = groups_of(s.terms, BLOCK)
+    // The last block that starts before the word, or the first.
+    while low + 1 < high {
+        let mid = (low + high) / 2
+        let .Some(c) = s.block(mid) else { damaged = true; return .None }
+        if std.bytes.cmp(s.word(c), word) is .Greater { high = mid } else { low = mid }
+    }
+    if s.terms == 0 { return .None }
+    let .Some(c) = s.block(low) else { damaged = true; return .None }
+    while std.bytes.cmp(s.word(c), word) is .Less {
+        let .Some(next) = s.after(c, s.skip(c.places)) else { return .None }
+        c = next
+    }
+    .Some(c)
+}
+
+@inline
+priv fn varint(b: [u8], mut at: u64) -> u64 {
+    let x: u64 = 0
+    let shift: u64 = 0
+    while at < b.len() && shift < 35 {
+        let c = b[at].to_u64()
+        at += 1
+        x = x | ((c & 127) << shift)
+        if c < 128 { break }
+        shift += 7
+    }
+    x
+}
+
+/// Where the messages of the next word start.
+@inline
+fn Segment.skip(s: Segment, places: u64) -> u64 {
+    let at = places
+    let head = varint(s.bytes, mut at)
+    if head & 1 == 1 { return at }
+    if dense(head >> 1, s.docs) { return at + groups_of(s.docs, 64) * 8 }
+    let size = varint(s.bytes, mut at)
+    at + size
+}
+
+/// Whether a word that is in `count` of `docs` messages has a bit for each.
+@inline
+priv fn dense(count: u64, docs: u64) -> bool { docs >= 1_024 && count >= docs / 16 }
+
+/// How many groups of `size` it takes to hold `n`.
+@inline
+priv fn groups_of(n: u64, size: u64) -> u64 { (n + size - 1) / size }
+
+/// How many low bits a gap has, when `count` of `docs` messages have the word.
+@inline
+priv fn low_bits(count: u64, docs: u64) -> u64 {
+    let gap = docs * 11 / (count * 16)
+    if gap == 0 { 0 } else { 63 - gap.leading_zeros() }
+}
+
+/// The messages of a word, oldest first. It gives bits for 64 messages at a time: which 64 these
+/// are, and the bits to set. The same 64 may come more than once.
+@derive(Copy)
+struct Places {
+    /// The next bit to read, and the end of what is this word's.
+    bit: u64,
+    end: u64,
+    /// How many messages are left. When they're dense, how many numbers of 64 bits.
+    left: u64,
+    dense: bool,
+    /// How many low bits a gap has.
+    low: u64,
+    /// The first message that can come next. When they're dense, the first 64.
+    place: u64,
+    docs: u64,
+    damaged: bool,
+}
+
+/// Where the messages of the next word are. It's known before they are read.
+@inline
+fn Places.next_word(p: Places) -> u64 { p.end / 8 }
+
+@inline
+fn Segment.places(s: Segment, start: u64) -> Places {
+    let b = s.bytes
+    let last = b.len() - SPARE
+    let nothing = Places { bit: 0, end: last * 8, left: 0, dense: false, low: 0, place: 0, docs: s.docs, damaged: true }
+    let at = start
+    let head = varint(b, mut at)
+    let count = head >> 1
+    if head & 1 == 1 {
+        if count >= s.docs || at > last { return nothing }
+        // A gap of its own, with no bits to read: `step` finds the end of it in the spare zeros.
+        return .{ bit: last * 8, end: at * 8, left: 1, dense: false, low: 0, place: count, docs: s.docs, damaged: false }
+    }
+    if count == 0 || count > s.docs { return nothing }
+    if dense(count, s.docs) {
+        let size = groups_of(s.docs, 64) * 8
+        if at > last || size > last - at { return nothing }
+        return .{ bit: at * 8, end: (at + size) * 8, left: size / 8, dense: true, low: 0, place: 0, docs: s.docs, damaged: false }
+    }
+    let size = varint(b, mut at)
+    if at > last || size > last - at { return nothing }
+    .{ bit: at * 8, end: (at + size) * 8, left: count, dense: false, low: low_bits(count, s.docs), place: 0, docs: s.docs, damaged: false }
+}
+
+@inline
+@overflow(wrap)
+fn Places.step(mut p: Places, b: [u8]) -> Option<(u64, u64)> {
+    if p.left == 0 { return .None }
+    p.left -= 1
+    // At least 57 bits of what follows. The zeros at the end make this safe.
+    if (p.bit >> 3) + 8 > b.len() { p.damaged = true; p.left = 0; return .None }
+    let ahead = std.bytes.load_u64_le(b, p.bit >> 3)
+    if p.dense {
+        p.bit += 64
+        p.place += 1
+        // Bits past the last message can only be damage.
+        if p.left == 0 && p.docs & 63 != 0 { ahead = ahead & ((1u64 << (p.docs & 63)) - 1) }
+        return .Some((p.place - 1, ahead))
+    }
+    ahead = ahead >> (p.bit & 7)
+    let high = (~ahead).trailing_zeros()
+    let low = (ahead >> ((high + 1) & 63)) & ((1u64 << p.low) - 1)
+    if high + p.low >= 57 {
+        while p.bit + high < p.end && bits_at(b, p.bit + high, 1) == 1 { high += 1 }
+        low = bits_at(b, p.bit + high + 1, p.low)
+    }
+    p.bit += high + 1 + p.low
+    let place = p.place + (high << p.low) + low
+    p.place = place + 1
+    if place >= p.docs { p.damaged = true; p.left = 0; return .None }
+    .Some((place >> 6, 1u64 << (place & 63)))
+}

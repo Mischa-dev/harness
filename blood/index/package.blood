@@ -1,0 +1,9 @@
+/// Finds messages by their words, in a past of any length. It has no caps: segments are bytes that
+/// go in and come out, so whoever calls it decides where they are kept.
+Package {
+    name: "index"
+    version: "0.1.0"
+    caps: []
+    test_deps: [Dep { name: "verify", source: .Blood }]
+    test_caps: [.Clock, .Env, .Fs, .Stdio]
+}
