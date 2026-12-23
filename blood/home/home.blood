@@ -231,6 +231,7 @@ priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, 
             a.rules.sift = s.value == "worth"
         }
         "bring" => { a.rules.found = s.number(65_536)? }
+        "keep" => { a.rules.keep = s.number(1_000_000)? }
         "gather" => { a.rules.gather = s.number(1_440)?.to_i64() * 60_000 }
         "worker_limit" => { a.worker_limit = s.dollars()? }
         "total_limit" => { a.rules.total_limit = s.dollars()? }

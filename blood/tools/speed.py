@@ -6,7 +6,8 @@ program, `full/measure.py`. They take turns, so a slow minute of the machine hit
 kept. The middle of the rounds is given with a range that holds it 95 times in 100, from drawing rounds again.
 
 Memory is given for the harness alone and with its broker, because both have to run. Run it on a quiet machine:
-the load before each round is written down as well."""
+the load before each round is written down as well. The turns are timed on the disk and once more in memory, where
+only the harness's own work is left."""
 import argparse, json, os, pathlib, platform, random, statistics, subprocess, sys, tempfile, time
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
@@ -19,16 +20,23 @@ for name, p in PROGRAMS.items():
 
 def run(*command, **more): return subprocess.run([str(c) for c in command], capture_output=True, text=True, check=True, **more).stdout
 
-def loop(p):
-    with tempfile.TemporaryDirectory() as folder: return {(l := json.loads(x))["what"]: l for x in run(p / "bench", folder).splitlines() if x.strip()}
+def loop(p, where=None):
+    with tempfile.TemporaryDirectory(dir=where) as folder: return {(l := json.loads(x))["what"]: l for x in run(p / "bench", folder).splitlines() if x.strip()}
+
+def look_up(p, messages):
+    with tempfile.TemporaryDirectory() as folder: return json.loads(run(p / "bench", folder, "find", messages))
 
 def use(p, count): return json.loads(run(sys.executable, HERE / "full/measure.py", count, env={**os.environ, "HARNESS_BIN": str(p), "SHORT": "1"}))
 
 def numbers(p):
-    out, l = {}, loop(p)
+    out, l, m = {}, loop(p), loop(p, "/dev/shm")
+    if p == PROGRAMS["now"]:
+        for n in (10_000, 100_000, 1_000_000):
+            found = look_up(p, n); out |= {f"search_{n}_messages_{q}_us": found[f"{q}_us"] for q in ("p50", "p99")}
     for what, key in (("one turn with a tool call, 100 in a row", "loop_turn"), ("the next 1000", "loop_turn_later"), ("make a new agent", "new_agent"), ("open an agent with 1100 turns of history", "open_1100_turns"),
                       ("the first turn after a pause, with 1100 turns behind it", "first_turn_after_pause")):
         if what in l: out |= {f"{key}_{q}_us": l[what][f"{q}_us"] for q in ("p50", "p95", "p99")}
+        if what in m: out |= {f"{key}_without_a_disk_{q}_us": m[what][f"{q}_us"] for q in ("p50", "p99")}
     one, many = use(p, 1), use(p, 1000)
     out |= {"start_ms": one["start_ms"], "start_to_answer_ms": one["start_to_answer_ms"], "burst_of_500_ms": many["burst_of_500_ms"], "idle_cpu_ms_in_10s": many["idle_cpu_ms_in_10s"]}
     out |= {f"answer_{q}_ms": one["reply_ms"][q] for q in ("p50", "p95", "p99")}

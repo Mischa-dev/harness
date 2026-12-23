@@ -207,3 +207,41 @@ isn't worth it.
 The random test that compares the quick lookup with a full read never ended a turn, because the answers in
 it were never delivered. So the whole life counted as in sight, and most comparisons were of nothing with
 nothing. It now fails if nothing is brought up at all. Thirty random lives agree.
+
+## 12. The turn that got slower again
+
+**Found by** timing the program at the start and the one now in turns. Late turns had gone from 0.55 to
+1.18 ms. The lookup had learned to look at more, and nobody had timed it since.
+
+**What it did.** After 1,100 turns it read 136 texts to choose about 30. Most were thrown out because they no
+longer fitted, or said the same as two others.
+
+| Without a disk, after 1,100 turns | One turn |
+| --- | --- |
+| Before | 724 µs |
+| The marks hold how long a passage is and 128 bits of its words, so most are never read | 342 µs |
+| The best 128 kept in a heap instead of sorting again and again | 300 µs |
+| Rules looked for at the beginning of words instead of 62 searches through the text | 292 µs |
+| A mark's word found in one step instead of up to 48 | no difference here, less in long questions |
+
+At first the fingerprint left out common words, which tells passages apart better than the old comparison.
+That lost two of 161 open questions. It now has all words, as the old comparison had, and loses one.
+
+Marks are now made from 64 events on instead of 256. Until then every turn read the whole life.
+
+**Also:** searching 10,000 messages went from 16 ms to 0.56, and a million takes 39 ms with a peak of 14 MB.
+It goes through 58 MB of marks. Sorting them by word would read far less.
+
+**What is left** of a late turn is about 320 µs of lookup and 400 of disk: four writes that have to be there
+before the turn goes on. So the goal of 250 µs isn't reachable on this disk without giving up that promise.
+
+## 13. A second look at the sealed questions
+
+The changes for speed touched which passages count as alike, so the finished program was scored once more:
+73%, one question fewer than before. Nothing was tuned in between or after.
+
+**Found:** for lives up to a week the program at the start has every answer in sight, 27 of 27, and this one
+22. It sends the whole conversation until that is about 80,000 tokens long. Keeping 16,000 bytes of the last
+talk instead of 1,200 gives 26 of 27, and 83% over all, at 35 KB a request instead of 9. On the open sets
+the same was worth 2 to 3 points. The default stays, because choosing it by the sealed set would spoil that set, and
+owners now have a setting for it, `keep`.

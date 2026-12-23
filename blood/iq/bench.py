@@ -26,6 +26,7 @@ SYSTEMS = {
     "now": {"rules": "found=2500"},
     "now with half as much": {"rules": "found=1250,keep=600,notes=750"},
     "now with twice as much": {"rules": "found=5000,keep=2400,notes=3000"},
+    "now with more of the last talk": {"rules": "found=2500,keep=16000"},
 }
 ASK = os.environ.get("IQ_ASK", str(HERE.parent / "bin/iq-ask"))
 

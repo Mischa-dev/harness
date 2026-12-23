@@ -226,15 +226,15 @@
    "bytes_max": 35020
   },
   "now": {
-   "found": 0.9174,
-   "part": 0.922,
+   "found": 0.9083,
+   "part": 0.9128,
    "misled": 0.1176,
    "exposed": 0.6,
    "probes": 120,
    "with_evidence": 109,
    "by_span": {
     "a month": [
-     18,
+     17,
      19
     ],
     "a week": [
@@ -258,9 +258,9 @@
      17
     ]
    },
-   "bytes": 8619,
-   "bytes_p50": 8774,
-   "bytes_max": 10302
+   "bytes": 8628,
+   "bytes_p50": 8798,
+   "bytes_max": 10363
   },
   "now with half as much": {
    "found": 0.7982,
@@ -295,7 +295,7 @@
      17
     ]
    },
-   "bytes": 6839,
+   "bytes": 6840,
    "bytes_p50": 6899,
    "bytes_max": 7773
   },
@@ -332,9 +332,46 @@
      17
     ]
    },
-   "bytes": 12027,
+   "bytes": 12047,
    "bytes_p50": 12165,
-   "bytes_max": 15728
+   "bytes_max": 15812
+  },
+  "now with more of the last talk": {
+   "found": 0.9358,
+   "part": 0.9358,
+   "misled": 0.1176,
+   "exposed": 0.8,
+   "probes": 120,
+   "with_evidence": 109,
+   "by_span": {
+    "a month": [
+     17,
+     19
+    ],
+    "a week": [
+     18,
+     18
+    ],
+    "a year": [
+     17,
+     18
+    ],
+    "one day": [
+     19,
+     19
+    ],
+    "six months": [
+     16,
+     18
+    ],
+    "three years": [
+     15,
+     17
+    ]
+   },
+   "bytes": 35026,
+   "bytes_p50": 32202,
+   "bytes_max": 47843
   }
  }
 }

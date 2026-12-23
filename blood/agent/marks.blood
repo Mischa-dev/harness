@@ -98,9 +98,14 @@ priv fn Search.scan_all(mut s: Search, last: harness.store.Last, struck: Vec<u32
     needs { harness.store.Shelf } fails { std.sys.IoError } {
     let end: Option<Piece> = .None
     let known: u32 = 0
+    // Which word of the question a mark is of, plus one, or somewhere after that if two want one place.
     // Most marks aren't of the question, and one look here says so.
-    let maybe: [u64; 64] = [0; 64]
-    for m in s.q.marks { let i = (m >> 6 & 63).to_u64(); maybe[i] = maybe[i] | (1u64 << (m & 63).to_u64()) }
+    let words: [u8; 512] = [0u8; 512]
+    for k in 0..s.q.marks.len() {
+        let i = (s.q.marks[k] & 511).to_u64()
+        while words[i] != 0u8 { i = (i + 1) % 512 }
+        words[i] = (k + 1).to_u8()
+    }
     let (from, room) = (0u64, WINDOW)
     loop {
         let b = std.bytes.Bytes.with_capacity(room)
@@ -108,7 +113,7 @@ priv fn Search.scan_all(mut s: Search, last: harness.store.Last, struck: Vec<u32
         let at: u64 = 0
         while piece_at(b, at) is .Some(p) {
             if p.first != known || p.next <= p.first { return end }
-            s.scan_piece(b.view_range(at + HEAD, at + p.long - END), maybe, struck, notes)
+            s.scan_piece(b.view_range(at + HEAD, at + p.long - END), words, struck, notes)
             known = p.next
             at += p.long
             end = .Some(p)
@@ -124,7 +129,7 @@ priv fn Search.scan_all(mut s: Search, last: harness.store.Last, struck: Vec<u32
     }
 }
 
-priv fn Search.scan_piece(mut s: Search, b: [u8], maybe: [u64; 64], struck: Vec<u32>, notes: bool) {
+priv fn Search.scan_piece(mut s: Search, b: [u8], words: [u8; 512], struck: Vec<u32>, notes: bool) {
     let (i, place, before, part): (u64, u64, u32, u64) = (0, 0, RECORD, 0)
     let deleted = false
     while i + 8 <= b.len {
@@ -148,8 +153,12 @@ priv fn Search.scan_piece(mut s: Search, b: [u8], maybe: [u64; 64], struck: Vec<
         while i < end {
             let m = std.bytes.load_u32_le(b, i)
             i += 4
-            if maybe[(m >> 6 & 63).to_u64()] >> (m & 63).to_u64() & 1 == 0 { continue }
-            for k in 0..s.q.marks.len() { if s.q.marks[k] == m { s.share(first, k); break } }
+            let at = (m & 511).to_u64()
+            while words[at] != 0u8 {
+                let k = words[at].to_u64() - 1
+                if s.q.marks[k] == m { s.share(first, k); break }
+                at = (at + 1) % 512
+            }
         }
         s.passed(.{ n, part: part.to_u32(), place, words: what >> 24, from: 0, to: 0, long: what >> 4 & 0xfff, print, boost: 1.0 }, first, kind)
     }
