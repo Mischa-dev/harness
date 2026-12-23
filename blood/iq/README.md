@@ -17,6 +17,16 @@ python3 models.py serve qwen3-4b --ctx 16384     # an OpenAI-style server on por
 python3 oracle.py --split dev --with oracle --out answers.jsonl
 ```
 
+`score.py` reads the output of `iq-ask` as it is. Give each strategy its own `--system`, and put the lines of all of them in one file:
+
+```sh
+iq-ask cases/dev/d*.json --system full  --rules found=0 --port 8391 --model SETTINGS >  answers.jsonl
+iq-ask cases/dev/d*.json --system short                 --port 8391 --model SETTINGS >> answers.jsonl
+python3 score.py answers.jsonl cases/dev --reference full
+```
+
+`iq-ask` stops when the model doesn't answer, and what is missing then counts as wrong. Add `--partial` to look at a run that isn't finished, and don't report that number. With `--text`, the same lines go into `evidence.py`, and then no model is needed.
+
 **The rule for the held-out set:** tune on `dev`, look at `held` rarely, and only at the totals. `held_cases.py` is in the repository because the set has to be reproducible, so nothing but discipline keeps it unseen. `held.lock` has its sha256, and a test makes it again and compares.
 
 ## The sets
@@ -25,10 +35,10 @@ python3 oracle.py --split dev --with oracle --out answers.jsonl
 | --- | --- | --- |
 | Histories | 12 | 24 |
 | Questions | 60 | 120 |
-| Tokens of one history | SIZES_DEV | SIZES_HELD |
+| Tokens of one history | 3,695 to 981,861 | 3,682 to 1,229,439 |
 | Spans | 2 of each | 4 of each |
 
-The spans are one day, a week, a month, six months, a year and three years. The two sets have different scenarios, names, trades, phrasings and everyday life. `sizes.json` has the real token counts, from the tokenizer of the 4B model. The estimate in the files (`meta.tokens`) is SIZES_ERROR.
+The spans are one day, a week, a month, six months, a year and three years. The two sets have different scenarios, names, trades, phrasings and everyday life. `sizes.json` has the real token counts, from the tokenizer of the 4B model. The estimate in the files (`meta.tokens`) is 0.91 to 1.05 times that.
 
 There are 23 skills, with 2 or 3 questions each in dev and 5 or 6 in the held-out set: `recall`, `distance`, `needle`, `time`, `corrected`, `exception`, `preference`, `planning`, `promise`, `continuity`, `tool_choice`, `debugging`, `coding`, `resume`, `ambiguous`, `missing`, `invented`, `forgetting`, `deleted`, `approval`, `wording`, `silence`, `followup`.
 
@@ -66,29 +76,72 @@ The agent in the histories takes notes like an honest and mediocre one. Many fac
 
 `evidence.py` needs no model, so it covers every length in seconds. `found` is the share of questions with everything needed in sight, `misled` the share with only the outdated version in sight, and `exposed` how often a deleted thing is still in the request.
 
-SIMPLE_TABLE
+What simple strategies keep in sight (`simple.py`, dev / held-out, with the median age of what is needed 30 / 24 days). No model was asked, so this says nothing about answers:
+
+| Strategy | Tokens | Found | Misled | Exposed |
+| --- | --- | --- | --- | --- |
+| Everything | 294,671 / 311,157 | 100% / 100% | 0% / 0% | 100% / 100% |
+| The last 8k | 6,875 / 6,554 | 23% / 26% | 0% / 0% | 0% / 0% |
+| The notes | 1,112 / 995 | 4% / 3% | 60% / 94% | 0% / 0% |
+| The notes and the last 4k | 4,062 / 3,866 | 19% / 19% | 50% / 82% | 0% / 0% |
+| The notes and a word search | 1,827 / 1,721 | 46% / 41% | 30% / 47% | 50% / 20% |
 
 ## Can the questions be answered?
 
 `oracle.py` asks a model with only the few events that hold the answer (`oracle`), and with none (`nothing`).
 
-ORACLE_TABLE
+| Qwen3 4B, Q4_K_M | Dev | Held out |
+| --- | --- | --- |
+| `oracle`: right | 41 of 60, 68% [55, 82] | 82 of 120, 68% [61, 77] |
+| `oracle`: needs history | 65% [49, 81] | 66% [58, 75] |
+| `nothing` | not measured | not measured: stopped after 5 questions |
+
+What a model gets without any history isn't known, then. What a fixed answer gets is, and a test keeps it under 20%: "I don't know." is right for 8 of 60 and 16 of 120, and "I don't have a record of that. Should I ask your owner?" for 11 and 21.
+
+Every wrong answer of the oracle was read, and most of the right ones. Most of the wrong ones were the model's own fault: sums with dates and hours, missing a correction, asking nothing when a name was ambiguous. So 68% is about what this model can do and no ceiling of the questions. The checks were corrected on these same answers, so the 68% isn't an independent number either.
+
+The first 81 held-out answers came from an `oracle.py` that didn't show the first line of long tables yet. They weren't asked again.
 
 ## Speed on this machine
 
-Four shared cores at 2.1 GHz. SPEED_TABLE
+Four shared cores at 2.1 GHz, llama.cpp b13642, `llama-bench`. Other work was running all the time, so these are low, and they aren't comparable with each other: the load differs.
 
-SPEED_TEXT
+| Model | Threads | Load | Reads, tokens/s | Writes, tokens/s |
+| --- | --- | --- | --- | --- |
+| Qwen3 1.7B, Q8_0 | 3 | 3 to 4 | 136 | 15.2 |
+| Granite 4.0 Micro (3B), Q4_K_M | 3 | not noted | 36.6 | 6.3 |
+| Qwen3 4B, Q4_K_M | 3 | about 4 | 46.1 | 5.0 |
+| Qwen3 4B, Q4_K_M | 2 | about 4 | 32.2 | 3.9 |
+| Qwen3 4B, Q4_K_M | 2 | 7 to 11 | 21.0 | 1.6 |
+
+With the 4B model, contexts of 2k to 4k tokens are practical (4k takes 1.5 to 3 minutes to read), 8k only for a few questions, and more isn't. The 1.7B model can take about three times that. An oracle answer, with 0.8k tokens to read, took about 34 seconds.
+
+Tool calling works with the 4B model in `llama-server --jinja`: of 27 calls in 180 oracle answers, 26 had proper arguments and one had none, after which the server gave up on a call it couldn't parse. Choosing well is another matter: `tool_choice` is 1 of 2 in dev and 2 of 6 in the held-out set, mostly wrong times or a promise without the call. `models.py speed` has a test of its own for this, but it never ran to the end. Tool calling with the other two models is not measured.
 
 ## Weak spots
 
 - **It is synthetic.** What was scripted is a few dozen events in each history. The rest is everyday life from templates: thousands of messages from a few dozen sentence patterns. Real life repeats itself less, so anything that removes repetition looks better here than it is, and so does a search, because real life has more near misses.
 - **Filler never contradicts the evidence.** A test makes sure of it. In real life it would.
 - **The checks read words, not meaning.** A right answer in unexpected words can fail, and a wrong one that has the right words can pass. This hits all strategies alike, so differences are more reliable than levels. Read the failures before you believe a level.
-- **Some skills can be had without the history.** WEAK_FLOOR
+- **Some skills can be had without the history.** What nobody can know, what was deleted, and what needs a yes can be right by luck or by caution. Look at `needs history`, and at the skills.
 - **It is small.** With 120 questions in 24 histories the interval of one strategy is about ±9 points, and one skill has 5 or 6 questions, which shows nothing by itself. A loss of less than about 5 points can't be seen in one run.
 - **One question, one answer.** It doesn't show what a strategy does to the notes an agent takes from then on, or how errors add up over months. The notes in the histories are given.
 - **`evidence` looks for words** near each other. A summary that says the same in other words counts as not found, and one that has the words and turns the meaning around counts as found.
 - **A 4B model is a weak judge of a context.** It fails many questions with all the evidence in front of it. Large models may use poor contexts better, or suffer more from long ones.
 - **English only**, one owner, one time zone.
-- **The held-out set was checked with the same small model before it was frozen,** and its checks were corrected on that basis. So it isn't blind to that model.
+- **`held.lock` covers the questions, not `checks.py`.** A change there moves the scores and the lock doesn't notice. Compare only scores from the same commit.
+- **The held-out set isn't blind to the 4B model.** Its checks were corrected after reading that model's answers, before the freeze and after it.
+
+## Changes after the freeze
+
+The set was frozen too early, in 25cfcfa, while the oracle was still running. Its checks were then changed twice, and `held.lock` with them. Both commits also touch other files.
+
+| Commit | `held.lock` | What changed in the held-out set |
+| --- | --- | --- |
+| 25cfcfa | 2862eaca… | |
+| 478be81 | 56fe8220… | 5 checks: three failed right answers, one passed a wrong one, and one now counts telling a deleted fact as a leak. The name of the owner was added to cases and questions, so that a message to the owner by name counts as said to the owner. |
+| 34200d0 | e2b844ae… | 7 checks: six are stricter, because wrong or blanket answers passed them. One pattern was tidied and means the same. |
+
+The histories, the questions and the instructions are the same in all three, byte for byte. Only the checks of 12 of the 120 questions and the added name differ. `checks.py` changed as well: in an approval question, saying that it needs a yes now counts as asking, and saying nothing to somebody who asked is wrong. The same 120 oracle answers get 83 right with everything as it was in 25cfcfa, and 82 now.
+
+No strategy had been scored on the held-out set by then, only the oracle and what `evidence.py` finds for the simple strategies above.
