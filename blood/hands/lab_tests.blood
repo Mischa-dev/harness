@@ -18,12 +18,13 @@ layer harness.agent.Door.WithOwner: harness.agent.Door, Owner {
 /// The agent's home is its work area here, so one layer does for every test.
 layer harness.policy.Toolbox.WithHands: harness.policy.Toolbox
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } {
-    fn specs() -> Vec<harness.core.ToolSpec> { harness.hands.specs() }
+    fn specs() -> Vec<harness.core.ToolSpec> { let all = harness.hands.specs(); all.push(harness.hands.git_spec()); all }
     fn effects(name: str, arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
         harness.hands.effects(name, arguments) ?? []
     }
     fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
         let h = try { harness.hands.Hands.new(walls(me.home), BWRAP)? } catch { _ => fail harness.policy.ToolFailed { why: "no work area" } }
+        h.git_as = "ada"
         h.run(call)? ?? .{ text: "not one of these" }
     }
 }

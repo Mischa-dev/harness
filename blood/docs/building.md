@@ -22,6 +22,7 @@ files /srv/project         her work area
 protect docs/contracts     she may read it and not change it
 secret accounts            she may not even read it
 run cargo                  a program she may start, in a sandbox without network
+git yes                    she may commit and change branches in `files`. Pushing stays with you
 ask deploy                 an action that needs your yes. merge, publish, spend and contact_outside always do
 server files               an MCP server from `servers`
 
@@ -36,7 +37,7 @@ total_limit 200
 worker_limit 1             for each piece of work she gives away
 ```
 
-Fill in the prices of your models in the main `settings`, or the limits have nothing to count. `harness check` says what is wrong and in which line.
+Fill in the prices of your models in the main `settings`, or the limits have nothing to count. A model there can also have fields of its provider's own, such as `send reasoning_effort "low"` or `send thinking {"type": "adaptive"}`, and `limit_as max_completion_tokens` for providers that refuse `max_tokens`. `harness init openai` sets that one for you. `harness check` says what is wrong and in which line.
 
 ## 3. Teach her
 

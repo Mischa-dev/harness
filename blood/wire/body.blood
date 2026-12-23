@@ -5,8 +5,11 @@ pub fn body(p: Profile, r: harness.core.Request) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.with_capacity(4_096)
     out.push_str(r#"{"model":"#)
     quoted(mut out, p.model)
-    out.push_str(r#","stream":true,"max_tokens":"#)
+    out.push_str(r#","stream":true,"#)
+    quoted(mut out, p.limit_as)
+    out.push_byte(':')
     out.push_u64(std.num.min(p.max_output, r.max_output))
+    out.push_str(p.extra)
     match p.format {
         .Anthropic => anthropic_body(mut out, p, r)
         .OpenAi => openai_body(mut out, r)

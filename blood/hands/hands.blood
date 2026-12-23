@@ -1,4 +1,4 @@
-/// The tools that touch files and programs: look, find, write, edit and run.
+/// The tools that touch files and programs: look, find, write, edit, run and git.
 ///
 /// The gate clears a call before it gets here. Everything is judged a second time, by the same
 /// walls, at the moment it is opened, because a link can change in between.
@@ -10,6 +10,8 @@ pub struct Hands {
     priv walls: harness.policy.Policy
     /// The bubblewrap program. Without it nothing is run.
     pub bwrap: str
+    /// The name on its commits. Without one it has no git.
+    pub git_as: str = ""
     /// Folders `find` passes over, unless it starts there.
     pub skip: Vec<str> = [".git", "target", "node_modules"]
     /// What programs see of the machine, read-only. Nothing secret may be in here.
@@ -61,6 +63,7 @@ pub fn effects(name: str, arguments: std.json.Value) -> Option<Vec<harness.polic
             // What it may change is up to the sandbox, which is made from the same walls.
             .ReadPath(path_in(arguments, "dir")),
         ])
+        "git" => .Some(git_effects(arguments))
         _ => .None
     }
 }
@@ -76,6 +79,7 @@ pub fn Hands.run(h: Hands, call: harness.policy.Cleared) -> Option<harness.polic
             "write" => h.write(path, harness.own.text(args, "text"))?
             "edit" => h.edit(path, harness.own.text(args, "old"), harness.own.text(args, "new"))?
             "run" => h.command(harness.own.text(args, "program"), texts(args, "args"), path, harness.own.number(args, "seconds"))?
+            "git" if h.git_as != "" => h.git(args)?
             _ => { return .None }
         }
     } catch {

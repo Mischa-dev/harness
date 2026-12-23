@@ -34,6 +34,7 @@ What was tried, what it gave, and what was kept. Times are from a virtual machin
 | Compiling scripts to register bytecode | More code and no faster for scripts of this size |
 | `openat2` | Not on every kernel that is in use. Opening folder by folder works everywhere |
 | Watching the broker by asking it now and then | Costs CPU when idle. It is restarted when a call finds it gone |
+| A message sent twice | Counted once, but it still cut the model call short and was in the log twice. A test of the web page found it |
 | Searching 10 steps deep in the model check | Each step more takes 3 times as long. 8 is what fits in a test that runs all the time |
 | Pausing an agent that wakes too often | It fell silent for its owner too. Now it only slows down |
 | Counting a busy provider as a step of the turn | A long outage used up the turn, and the message was dropped |

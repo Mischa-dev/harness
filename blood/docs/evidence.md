@@ -32,7 +32,7 @@ This is a bound and not a proof. Something that needs nine steps would be missed
 - **Kills.** A host is killed at random moments while bills are paid through an MCP server, 144 rounds in the last long run. No bill was paid twice and no message was lost.
 - **Walls.** 250,000 random effects gave the same verdict as the Rust walls, apart from the places where Blood is stricter on purpose.
 - **Code Mode.** 252 chosen and 60,000 random scripts gave the same results as Node.
-- **Sandbox.** Tests check for credentials, network, other processes, open files, links that move between check and use, and renamed folders.
+- **Sandbox.** Tests check for credentials, network, other processes, open files, links that move between check and use, and renamed folders. For git, they try to read credentials from diffs, old commits and by the hash of a file, to commit protected files, and to change git's settings and hooks from inside.
 - **Broker.** 69 tests: keys that leak into errors or logs, bad certificates, slow and broken providers, smuggled headers.
 - **Parsers.** Random and damaged bytes for HTTP, streams, provider replies, MCP messages, settings and scripts.
 - **Behavior.** 13 scenarios play 36 days with a scripted agent. Agents with a known fault score lower, so the marks mean something: one that is always silent, one that talks too much, one that forgets, one that obeys strangers.

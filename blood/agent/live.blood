@@ -201,13 +201,15 @@ priv fn Agent.ask_helper(mut a: Agent, setup: Setup, system: str, text: str) -> 
     a.note(.Spent { cost: most, offset: setup.rules.offset })
     a.save()?
     let request = harness.core.Request {
-        system: system.clone(), tools: [], stable: 0, max_output: 1_024,
+        system: system.clone(), tools: [], stable: 0, max_output: 4_096,
         messages: [.{ role: .User, parts: [.Text(text.clone())] }],
     }
     try {
         let t = Mind.ask(request, true)?
         a.note(.Spent { cost: t.cost.to_i64() - most, offset: setup.rules.offset })
-        .Said(t.reply.words())
+        // One that thought until its limit has said nothing.
+        let words = t.reply.words()
+        if words.trim() == "" { .NoIdea } else { .Said(words) }
     } catch {
         NoAnswer { why, retry_after_ms } => {
             if why is .Busy | .Rejected { a.note(.Spent { cost: 0 - most, offset: setup.rules.offset }) }

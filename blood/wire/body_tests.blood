@@ -73,6 +73,12 @@ test "empty text and messages that would be empty are left out" {
     assert written(.OpenAi, bare) == r#"{"model":"fixture-model","stream":true,"max_tokens":8000,"stream_options":{"include_usage":true},"messages":[]}"#
 }
 
+test "a model's settings can name the output limit and add fields" {
+    let p = Profile { limit_as: "max_completion_tokens", extra: r#","reasoning_effort":"low""#, ..profile(.OpenAi) }
+    let bare = harness.core.Request { system: "", tools: [], messages: [], stable: 0, max_output: 9_000 }
+    assert (body(p, bare).to_str() ?? "") == (r#"{"model":"fixture-model","stream":true,"max_completion_tokens":8000,"reasoning_effort":"low","stream_options":{"include_usage":true},"messages":[]}"#)
+}
+
 test "an OpenAI round trip puts results before text and sends a malformed call back as it was" {
     let text = written(.OpenAi, request(round_trip(), 1))
     assert text.contains(r#""stream":true,"max_tokens":4096,"stream_options":{"include_usage":true},"tools":[{"type":"function","function":{"name":"sleep","description":"End the wake.","parameters":{"type":"object"}}}]"#)

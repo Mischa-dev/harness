@@ -15,8 +15,7 @@ Rules for this work: no releases, deploys, real accounts, paid models or merges 
 
 1. Try it with a real model, in the Lab. The exam can do that with `--broker` and `--model`, and it needs a budget from Mischa.
 2. Try Agent Workspace against the real service, with a test account.
-3. Limits on memory and processes in the sandbox.
-4. Git worktrees for workers, so work on code can move here from the Rust runtime.
+3. Pull requests, through an MCP server. Agents can commit, and that is where it ends now.
 
 ## Good to know
 

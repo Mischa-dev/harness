@@ -71,3 +71,22 @@ test "a mistake in the settings names its line and stops the agent" {
         provide { std.sys.MemFs } { assert problem_line(text)? == line }
     }
 }
+
+fn model_with(line: str) -> Model needs { std.sys.Fs } fails { harness.settings.Problem, std.sys.IoError } {
+    std.sys.Fs.create_dir("/h")?
+    std.sys.Fs.write("/h/settings", std.bytes.of_str("model main\n  path /a\n  id b\n  $line\n"))?
+    Home.read("/h")?.models[0].clone()
+}
+
+test "a model can get fields of its own, but none that the harness writes" {
+    provide { std.sys.MemFs } {
+        assert model_with("send reasoning_effort \"low\"\n  send thinking {\"type\": \"adaptive\"}")?.profile.extra == r#","reasoning_effort":"low","thinking":{"type": "adaptive"}"#
+    }
+    provide { std.sys.MemFs } { assert model_with("limit_as max_completion_tokens")?.profile.limit_as == "max_completion_tokens" }
+    for bad in ["send reasoning_effort", "send reasoning_effort low", "send a {\"b\":1", "send a 1,\"tools\":[]", "send messages []", "send tools []", "send system \"x\"", "send max_tokens 9", "send a\"b 1", "limit_as tools", "limit_as x\"y"] {
+        let line = provide { std.sys.MemFs } {
+            try { let _ = model_with(bad)?; 0 } catch { harness.settings.Problem { line, .. } => line, _ => 99 }
+        }
+        assert (bad.clone(), line) == (bad.clone(), 4u64)
+    }
+}

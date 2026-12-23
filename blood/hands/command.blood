@@ -6,7 +6,8 @@
 /// - It has no privileges, no environment but `PATH`, `HOME` and `LANG`, and no terminal.
 /// - When it ends, or its time does, or the owner says stop, everything it started ends with it.
 ///
-/// Nothing limits its memory or how many processes it starts.
+/// A program that runs away with the machine's memory fails before the machine does. That is for
+/// accidents: many processes together can still take a lot, and root's may be any number.
 namespace harness.hands
 
 /// What is kept of the output: its start and its end.
@@ -19,6 +20,8 @@ const SECOND: u64 = 1_000_000_000
 const MOST_CHECKED: u64 = 200_000
 /// Bubblewrap takes no more than 9,000 arguments, with the program's own.
 const MOST_ARGUMENTS: u64 = 9_000
+/// Sets limits for what it starts. It comes with util-linux, which nearly every Linux has.
+const PRLIMIT: str = "/usr/bin/prlimit"
 
 /// Whoever started this program may have left files open in it, and every program it starts would get
 /// them too, past any sandbox. From here on they end here.
@@ -35,19 +38,30 @@ fn Hands.command(h: Hands, program: str, args: Vec<str>, dir: str, seconds: Opti
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door }
     fails { std.os.Errno, harness.policy.ToolFailed } {
     if program == "" { fail problem("`program` is empty") }
-    if program.contains("\0") || args.any({ a => a.contains("\0") }) { fail problem("a program and its arguments can't have NUL in them") }
+    let start = h.place(dir, false)?
+    let line: Vec<str> = [program.clone()]
+    line.append_cloned(args)
+    h.boxed(line, [], inside(h.walls.root, start.path), within_reach(seconds, 120, 600))?
+}
+
+/// Runs `command` in the sandbox, with `mounts` on top of the usual ones.
+fn Hands.boxed(h: Hands, command: Vec<str>, mounts: Vec<str>, dir: str, limit: u64) -> str
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door }
+    fails { std.os.Errno, harness.policy.ToolFailed } {
+    if command.any({ a => a.contains("\0") }) { fail problem("a program and its arguments can't have NUL in them") }
     if !(std.sys.Fs.exists(h.bwrap) ?? false) {
         fail problem("nothing was run: programs only run in a sandbox, and bubblewrap isn't installed at `${h.bwrap}`")
     }
     keep_files_here()
-    let start = h.place(dir, false)?
     let box = h.sandbox()?
     defer h.tidy(box.made)
     let line = std.mem.take(mut box.args)
-    line.append_move(["--remount-ro", "/", "--chdir", inside(h.walls.root, start.path), "--", program.clone()])
-    line.append_cloned(args)
+    line.append_cloned(mounts)
+    line.append_move(["--remount-ro", "/", "--chdir", dir.clone(), "--"])
+    // 4 GB for each process, and 1,024 processes.
+    if std.sys.Fs.exists(PRLIMIT) ?? false { line.append_move([PRLIMIT.clone(), "--data=4294967296", "--nproc=1024", "--core=0", "--"]) }
+    line.append_cloned(command)
     if line.len() > MOST_ARGUMENTS { fail problem("nothing was run: too many arguments, or too many files with credentials to cover up") }
-    let limit = within_reach(seconds, 120, 600)
     watch(std.sys.Command { args: line, env: .Some([]), ..std.sys.command(h.bwrap) }, limit)?
 }
 
@@ -108,7 +122,7 @@ priv fn Hands.sandbox(h: Hands) -> Sandbox needs { std.sys.Fs, std.os.Libc } fai
     ]
     for s in h.system { args.append_move(["--ro-bind-try", s.clone(), s.clone()]) }
     // The work area has the same path inside, so a path in an error message works in every tool.
-    args.append_move(["--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", if h.walls.only_change is .None { "--bind" } else { "--ro-bind" }, root.clone(), root.clone()])
+    args.append_move(["--dev", "/dev", "--proc", "/proc", "--size", "1073741824", "--tmpfs", "/tmp", if h.walls.only_change is .None { "--bind" } else { "--ro-bind" }, root.clone(), root.clone()])
     // For root, `/proc/sys` has switches of the whole machine, and bubblewrap leaves them open.
     args.append_move(["--remount-ro", "/proc"])
 

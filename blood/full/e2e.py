@@ -335,6 +335,23 @@ def test_the_page_in_a_browser():
         assert paid() == ["rent"], paid()
     finally: p.terminate(); p.wait(); h.close()
 
+def test_workers_change_code_and_the_agent_commits_it():
+    def brain(a):
+        if "You are a worker" in a.system:
+            assert "git" not in a.tools, "a worker has git"
+            return say("done") if results(a) else call("write", path="src/new.py", text="print(1)\n")
+        if "worker:" in newest(a) and not results(a): return call("git", do="commit", paths=["src"], message="Add new.py")
+        r = results(a)
+        return say(r[-1]) if r else call("delegate", task="write it", changes=["src"])
+    h = Home(brain, "git yes\n"); files = h.agent + "/files"; os.makedirs(files + "/src")
+    def git(*args): return subprocess.run(["git", "-C", files, "-c", "user.name=Sam", "-c", "user.email=s@localhost", *args], capture_output=True, text=True, check=True).stdout
+    git("init", "-q"); open(files + "/src/old.py", "w").close(); git("add", "-A"); git("commit", "-qm", "start")
+    try:
+        c = h.start(); c.ask("write it"); said = ""
+        while "file changed" not in said: said = c.until("said")["said"]
+        assert git("log", "-1", "--format=%an: %s") == "ada: Add new.py\n" and git("status", "--short") == ""
+    finally: h.close()
+
 def crash(seed):
     """Kills the harness at random moments while messages come in and payments go out. Every message
     must be answered, and no payment may be made twice."""

@@ -20,8 +20,8 @@ test "a program runs and its result is told" {
         assert run(root, "true") == "[exit 0]\n"
         // Nothing is read as anything but an argument.
         assert ask(root, "run", r#"{"program":"printf","args":["%s|","--bind","$HOME","; id","a\nb",""]}"#) == "[exit 0]\n--bind|$$HOME|; id|a\nb||"
-        assert run(root, "no-such-program").starts_with("[exit 1]\n")
-        assert run(root, "--version").starts_with("[exit 1]\n")
+        assert run(root, "no-such-program").starts_with("[exit 127]\n")
+        assert run(root, "--version").starts_with("[exit 127]\n")
         assert shell(root, "printf '\\377\\n'") == "[exit 0]\n\u{fffd}\n"
         for bad in [r#"{"program":""}"#, r#"{"program":"a\u0000b"}"#, r#"{"program":"echo","args":["a\u0000b"]}"#, r#"{"program":"ls","args":"-l"}"#, r#"{"program":"ls","dir":"sub/f"}"#, r#"{"program":"ls","dir":"none"}"#] {
             assert !ask(root, "run", bad).contains("[exit 0]")
@@ -274,5 +274,18 @@ test "a worker can change only what it was given" {
             let answer = gate.clear("write", "{\"path\":${quoted(path)},\"text\":\"x\"}", false, 0)
             assert (answer is .Go(_)) == fine
         }
+    }
+}
+
+test "a program that runs away with the memory ends before the machine does" {
+    provide { Live } {
+        needs_sandbox()?
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        assert shell(root, "grep -E 'data size|processes|core file' /proc/self/limits | tr -s ' '") == "[exit 0]\nMax data size 4294967296 4294967296 bytes \nMax core file size 0 0 bytes \nMax processes 1024 1024 processes \n"
+        assert shell(root, "df -B1 --output=size /tmp | tail -1") == "[exit 0]\n1073741824\n"
+        // It asks for 5 GB and touches none, so this costs the machine nothing.
+        assert !shell(root, "head -c1 /dev/zero | dd bs=5G count=1 of=/dev/null 2>&1").starts_with("[exit 0]")
     }
 }

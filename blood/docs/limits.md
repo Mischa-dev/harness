@@ -19,14 +19,14 @@ A running harness also uses these:
 - **Embedding means another process**, or a Blood program that uses the packages. There is no C library and no WASM build.
 - **No pictures, sound or files in messages.** Text only.
 - **Channels:** the terminal, webhooks, scripts and Agent Workspace. Anything else, such as Telegram, needs an MCP server or a small program that talks to the socket.
-- **Workers share the work area** and can't change what another worker has. There are no separate git worktrees, and git can't be used from the sandbox, because `.git` is off limits.
+- **Workers share the work area** and can't change what another worker has. There are no separate git worktrees. The agent can commit and change branches with `git yes`. It can't push, merge, rebase or throw changes away, and workers have no git.
 - **`max_tokens` is always called that.** Some newer models of OpenAI want another name.
 - **No signing in with an account.** Providers need an API key.
 
 ## Weak spots
 
 - **Blood is a pre-alpha** and promises no compatibility before 1.0. The compiler is pinned for that reason. Its HMAC is used for webhooks, and it isn't audited either.
-- **A sandboxed program has no limits on memory or processes,** only on time. It can see `/etc`.
+- **The limits on a sandboxed program are for accidents:** 4 GB for each process, 1,024 processes, 1 GB in `/tmp`, and 10 minutes. Many processes together can still fill the memory, and root may start any number. The limits need `prlimit` from util-linux. A program can see `/etc`.
 - **Every program of the same user can read the keys.** They are in files only that user can open. Agents can't, because of the walls and the sandbox.
 - **Whoever can open the socket speaks as the owner.**
 - **Code Mode has limits on steps and memory, and none on time.** Tools it calls have their own.

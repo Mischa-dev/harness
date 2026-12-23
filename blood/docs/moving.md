@@ -21,4 +21,4 @@ Nothing is taken over by itself. The earlier versions stay as they are, and both
 - One provider error doesn't end the day. It asks again after 2 seconds, then waits longer each time, up to 10 minutes.
 - Limits and breakers come from the log, so a restart doesn't reset them.
 - An agent can start a conversation, within its quiet hours and daily number.
-- Workers share the work area. They don't get a git worktree of their own, so work that needs git still belongs to the Rust runtime.
+- Workers share the work area, each with the paths it may change, and the agent commits what they did (`git yes`). They don't get a git worktree of their own, and nothing pushes or opens pull requests except an MCP server you add.

@@ -25,6 +25,10 @@ pub struct Profile {
     pub path: str
     pub model: str
     pub max_output: u64
+    /// What the provider calls the limit on the output.
+    pub limit_as: str = "max_tokens"
+    /// More fields for the body, each as `,"name":value`.
+    pub extra: str = ""
     pub price: Price = Price {}
     /// How long marked text stays cached: `5m` or `1h`. Only Anthropic reads it. Without one the
     /// provider decides, and `price.cache_write` has to match the choice.

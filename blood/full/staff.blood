@@ -24,6 +24,7 @@ layer harness.policy.Toolbox.All(kit: Kit): harness.policy.Toolbox
     fn specs() -> Vec<harness.core.ToolSpec> {
         let all = [s.clone() for s in harness.own.specs() if !kit.worker || s.name == "more"]
         for s in harness.hands.specs() { if s.name != "run" || !kit.programs.is_empty() { all.push(s.clone()) } }
+        if kit.hands.git_as != "" { all.push(harness.hands.git_spec()) }
         if kit.worker { return all }
         all.append_move(harness.crew.specs(kit.skills))
         all.append_move(harness.mcp.specs())
@@ -113,8 +114,11 @@ priv fn live(root: str, name: str, mut a: harness.agent.Agent) -> Option<i64>
         rules.total_limit = w.limit
         walls.only_change = .Some(w.changes.clone())
     } else if me.workspace != "" { system.push("\n\n${harness.workspace.GUIDE}") }
+    let hands = harness.hands.Hands.new(walls, home.bwrap)?
+    // Workers share the work area, so one agent decides what goes into its history.
+    if me.git && job is .None { hands.git_as = me.name.clone() }
     let kit = Kit {
-        walls: walls.clone(), hands: harness.hands.Hands.new(walls, home.bwrap)?, programs: me.programs.clone(),
+        walls: walls.clone(), hands, programs: me.programs.clone(),
         servers: me.servers.clone(), workspace: me.workspace.clone(), skills: !me.skills.is_empty(),
         worker_limit: me.worker_limit, worker: job is .Some(_),
     }

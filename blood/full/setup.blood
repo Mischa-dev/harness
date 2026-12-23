@@ -52,6 +52,7 @@ upstream $upstream
 $header
 key_file $root/keys/main
 """)?
+    let limit = if provider == "openai" { "  limit_as max_completion_tokens\n" } else { "" }
     put("$root/settings", """
 # The models your agents can use. Prices are in dollars per million tokens. Without them nothing
 # counts towards the limits.
@@ -59,7 +60,7 @@ model main
   format $format
   path $path
   id $model
-  input 0
+$limit  input 0
   output 0
 """)?
     new_agent(root, "ada", "")?

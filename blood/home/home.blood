@@ -50,6 +50,8 @@ pub struct Agent {
     pub workspace: str
     pub workspace_owner: str
     /// The most one piece of work it gives away may cost.
+    /// Whether it can look at the history of its work area, and add to it.
+    pub git: bool = false
     pub worker_limit: u64
 }
 
@@ -102,6 +104,11 @@ priv fn read_model(lines: [harness.settings.Setting]) -> Model fails { harness.s
             "path" => { m.profile.path = s.value.clone() }
             "id" => { m.profile.model = s.value.clone() }
             "max_output" => { m.profile.max_output = s.number(1_000_000)? }
+            "limit_as" => {
+                if s.value != "max_tokens" && s.value != "max_completion_tokens" { fail s.wrong("`limit_as` is max_tokens or max_completion_tokens") }
+                m.profile.limit_as = s.value.clone()
+            }
+            "send" => { m.profile.extra.push(field_in(s)?) }
             "context" => { m.context = s.number(10_000_000)? }
             // In dollars per million tokens.
             "input" => { m.profile.price.input = s.dollars()? }
@@ -114,6 +121,25 @@ priv fn read_model(lines: [harness.settings.Setting]) -> Model fails { harness.s
     }
     if m.profile.path == "" || m.profile.model == "" { fail start.wrong("this model needs `path` and `id`") }
     m
+}
+
+/// What the harness writes into a request itself. A second one could undo what the walls count on.
+priv fn is_ours(name: str) -> bool {
+    let all: Vec<str> = ["model", "messages", "tools", "tool_choice", "system", "stream", "stream_options", "max_tokens", "max_completion_tokens", "n"]
+    all.contains(name)
+}
+
+/// A line such as `send reasoning_effort "low"` as a field of the request.
+priv fn field_in(s: harness.settings.Setting) -> str fails { harness.settings.Problem } {
+    let space = s.value.find(" ") ?? s.value.len()
+    let name = s.value[..space]
+    let value = s.value[space..].trim()
+    let plain = name != ""
+    for c in name.chars() { if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_') { plain = false } }
+    if !plain || is_ours(name) { fail s.wrong("`send` can't set `$name`") }
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(value)
+    if parsed is .None { fail s.wrong("`send $name` needs a JSON value, such as `send $name \"low\"`") }
+    ",\"$name\":$value"
 }
 
 pub fn Home.model(h: Home, name: str) -> Option<Model> {
@@ -141,6 +167,10 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
             "files" => {
                 if !s.value.starts_with("/") { fail s.wrong("`files` needs a full path") }
                 a.policy.root = s.value.clone()
+            }
+            "git" => {
+                if s.value != "yes" && s.value != "no" { fail s.wrong("`git` is yes or no") }
+                a.git = s.value == "yes"
             }
             "protect" => a.policy.protected_paths.push(s.value.clone())
             "unprotect" => a.policy.protected_paths.retain { p => p != s.value }
