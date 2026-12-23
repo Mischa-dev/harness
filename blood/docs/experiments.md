@@ -17,6 +17,9 @@ What was tried, what it gave, and what was kept. Times are from a virtual machin
 | Waiting a minute before news wakes an agent | One turn for a lively chat instead of one for each message |
 | A cheaper model that decides if news is worth waking for | In the exam, 15 messages in a busy chat lead to two turns, for the two that are meant for the agent |
 
+| Telegram as a program of its own that knows only its own key | 64 KB more in `harness`, and nothing at rest for those who don't use it. What the agent says waits in a folder, so any other channel can be written the same way |
+| Reading web pages with curl, told exactly where to connect | 0.4 MB for `page`. A name can't lead to a private address between the check and the connection |
+
 ## Dropped
 
 | Tried | Why not |
@@ -46,6 +49,9 @@ What was tried, what it gave, and what was kept. Times are from a virtual machin
 
 ## What surprised
 
+- **A check can go blunt without a sound.** One of the 48 deliberate faults no longer matched the code after a cleanup. It was noticed only because a fault that can't be put in counts as missed.
+- **The machine changes more than the code.** Three runs of the same program gave 1.25, 1.56 and 1.60 ms for an answer. So systems are only ranked when they were measured one after the other.
+- **The reader didn't know the question.** It summed up a page without knowing what the agent had looked for. Now it is told, and starts with that.
 - **A green model check proved little** until the core was broken on purpose to see if it noticed.
 - **The exam found ten faults** that 200 tests hadn't, all in how days unfold: a handoff that forgot who was waiting, an outage that dropped a message, a flood that silenced the agent for its owner.
 - **Starting a program shares every open file with it for a moment.** So a lock can seem taken, or a dead socket alive, for a few milliseconds after a kill.

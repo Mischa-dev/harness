@@ -29,7 +29,18 @@ harness talk                            # or: harness web, for your browser. har
 make evaluate                           # every check and measurement, with a report. QUICK=1 is shorter
 ```
 
-The measurements are in [docs/results.json](docs/results.json).
+The last run, on a virtual machine with 4 cores at 2.1 GHz and with a pretend model that answers at once:
+
+| | Aim | Measured |
+| --- | --- | --- |
+| Smallest agent, `tiny` | 1 MB | 0.90 MB |
+| Everything installed | 5 MB | 3.0 MB: `harness` 2.0, `page` 0.4, `hook` 0.3, `broker` 0.2 |
+| Memory at rest, both programs with their code | 5 MB | 3.3 MB. With 1,000 agents 3.8 |
+| Start | under 10 ms | 2.5 ms, and 8.1 to the first answer |
+| Processor at rest | none | none, and it never wakes up |
+| The harness's part of an answer | under 1 ms | **missed:** 1.4 ms at p50, 2.3 at p95, 3.5 at p99 |
+
+All of it is in [docs/results.json](docs/results.json).
 
 How it compares with the earlier versions: [size and speed](docs/versus.md), and [what each can do](docs/capabilities.md).
 

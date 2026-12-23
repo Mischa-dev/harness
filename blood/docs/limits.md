@@ -2,7 +2,7 @@
 
 ## What isn't Blood
 
-All of the runtime's own code is Blood: about 12,500 lines without blanks, comments and tests. Python is used for tests, measuring and the demo, and nothing that is installed needs it.
+All of the runtime's own code is Blood: about 13,800 lines without blanks, comments and tests. Python is used for tests, measuring and the demo, and nothing that is installed needs it.
 
 A running harness also uses these:
 
@@ -41,6 +41,8 @@ A running harness also uses these:
 
 ## Measured, and not as good as hoped
 
-- A turn costs more as the conversation grows, about 0.3 ms at the start and 1.2 ms at 250 KB, because an agent is read from disk each time it wakes and the whole conversation is sent to the model.
+- An answer takes about 1.5 ms and not less than one, mostly waiting for the disk.
+- An agent that has rested is read from its log when it wakes. That takes about 1 ms after 500 turns and 4 ms after 1,100.
+- Searching has no index. It takes 16 ms for 10,000 messages and grows with the log.
 - After thousands of turns one agent's process holds up to about 8 MB, from 2.7 at the start. It stops growing there. Most of it is memory that was freed and that the allocator keeps.
 - After a burst of 500 agents at once the process holds about 10 MB.
