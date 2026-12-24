@@ -32,6 +32,9 @@ $(OUT)/iq-ask: FORCE
 $(OUT)/store-bench: FORCE
 	@mkdir -p $(OUT) && cd store/bench && blood build harness.store_bench.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 
+$(OUT)/yard: FORCE
+	@mkdir -p $(OUT) && cd tools/gate/yard && blood build harness.yard.main $(FLAGS) -o ../../../$@ | grep -v '^ok'; test -x ../../../$@
+
 # `harness hook` and `harness page` are the same as these. `page` by itself is for other assistants.
 # make bin/hook bin/page
 
@@ -79,7 +82,12 @@ benchmark: small-now
 	@test -x bin/baseline/blood/bin/small/harness || tools/baseline.sh
 	@python3 tools/speed.py --rounds $(or $(ROUNDS),5)
 small-now:
-	@$(MAKE) -B all OUT=bin/small FLAGS="--release --opt z --lto full"
+	@$(MAKE) -B all bin/small/yard OUT=bin/small FLAGS="--release --opt z --lto full"
+
+# Fails when anything costs more than its budget allows, against the fixed baseline and the last accepted
+# numbers. `ARGS=--exact` counts instructions, bytes and calls only, so it can run on a busy machine.
+gate: small-now
+	@python3 tools/gate.py $(ARGS)
 
 # The same measurements for this harness, the earlier ones and nib, as far as each can be built here.
 compare: small-now
@@ -101,4 +109,4 @@ report:
 baseline:
 	@tools/baseline.sh
 
-.PHONY: all small arm64 test demo evaluate scale baseline benchmark small-now compare stress report context-bench intelligence-bench FORCE
+.PHONY: all small arm64 test demo evaluate scale baseline benchmark gate small-now compare stress report context-bench intelligence-bench FORCE

@@ -1,0 +1,110 @@
+/// `yard FOLDER WHAT N` does one kind of work N times and prints what the kernel saw of it. The gate
+/// runs it with a small and a large N and takes the difference, so starting up isn't counted.
+///
+/// - `turns` one agent hears something, calls a tool and answers, each time about something else
+/// - `new` makes N agents, and `open` opens the agent of `turns` N times
+/// - `life` a life of N messages, and `find` looks things up in it N times
+namespace harness.yard
+
+layer harness.agent.Mind.Yard: harness.agent.Mind {
+    fn begin(_request: harness.core.Request) -> bool { false }
+    fn unreached() -> bool { false }
+    fn ask(request: harness.core.Request, _helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
+        let last = request.messages[request.messages.len() - 1]
+        let answered = last.parts.any { p => p is .Result { .. } }
+        let part: harness.core.Part = if answered { .Text("Done, I noted it.") } else {
+            .Call { id: "c1", name: "remember", arguments: r#"{"key":"k","text":"a small fact"}"# }
+        }
+        .{ reply: .{ parts: [part], usage: .{ input: 2_000, output: 20 }, stop: if answered { .Done } else { .Calls } }, cost: 10 }
+    }
+}
+
+layer harness.agent.Door.Yard: harness.agent.Door needs { std.sys.Clock } {
+    let mail: Shared<Mutex<Vec<harness.core.Event>>> = Shared.new_mutex<Vec<harness.core.Event>>([])
+    fn take() -> Vec<harness.core.Event> { mail.with_mutex { mut m => std.mem.replace(mut m, []) } }
+    fn letters() -> bool { true }
+    fn urgent() -> bool { mail.with_mutex { mut m => m.len() > 0 } }
+    fn stopped() -> bool { false }
+    fn show(what: harness.agent.Shown) {
+        if what is .Words(text) {
+            // An agent skips a message whose key it has seen, and another run may have used the small numbers.
+            let n = std.sys.Clock.wall().ns
+            mail.with_mutex { mut m => m.push(.Heard { key: "b$n", from: "Owner", text: text.clone(), trust: .Owner, urgent: true, reply_to: "owner" }) }
+        }
+    }
+}
+
+layer harness.own.Outlet.Yard: harness.own.Outlet {
+    fn deliver(_key: str, _to: str, _text: str, _back: str) fails { harness.policy.ToolFailed } {}
+}
+
+const TOPICS: [str; 16] = [
+    "dentist", "meeting with the bank", "painter", "school play", "car inspection", "dinner with Noor", "boiler service", "tax letter",
+    "train to Lyon", "book club", "garden fence", "phone contract", "birthday of Sam", "library card", "piano lesson", "water meter",
+]
+
+fn turns(setup: harness.agent.Setup, n: u64)
+    needs { harness.agent.Mind, harness.agent.Door, harness.policy.Toolbox, harness.store.Shelf, std.sys.Clock, std.sys.Fs }
+    fails { std.sys.IoError, harness.agent.Unreadable } {
+    let a = harness.agent.Agent.open("a")?
+    for i in 0..n {
+        let topic = TOPICS[(i * 7 + i / 11) % TOPICS.len]
+        harness.agent.Door.show(.Words("Please note that the $topic moved to day $i. Who else knows about the ${TOPICS[(i * 5 + 3) % TOPICS.len]}?"))
+        let _ = a.live(setup)?
+    }
+}
+
+/// Few words are common and most are rare, as in any language.
+fn life(n: u64) needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let a = harness.agent.Agent.open("long")?
+    let x: u64 = 1
+    for i in 0..n / 2 {
+        let text = "On day $i"
+        for _ in 0..12u64 {
+            x = (x * 1_103_515_245 + 12_345) % 2_147_483_648
+            let r = x / 1_024 % 4_096
+            text.push(" w${r * r / 1_024 % 16_384}")
+        }
+        if i % 97 == 5 { text.push(". The ${TOPICS[i / 97 % TOPICS.len]} was moved to day $i") }
+        a.note(.Heard { key: "l$i", from: "Owner", text, trust: .Owner, urgent: false, reply_to: "" })
+        a.note(.Gathered { fresh: true, keep: 0, notes: 0, text: "" })
+        a.note(.Asked { reserve: 0, offset: 0 })
+        a.note(.Replied { reply: .{ parts: [.Text("Noted for day $i.")], usage: .{ input: 1, output: 1 }, stop: .Done }, cost: 0 })
+        if i % 16 == 15 { a.save()? }
+    }
+    a.rest(0)?
+}
+
+/// What this process asked of the disk, as the kernel counts it.
+fn report() needs { std.sys.Fs, std.sys.Stdio } {
+    let text = std.sys.Fs.read_text("/proc/self/io") ?? ""
+    std.sys.Stdio.write_out(text) ?? ()
+}
+
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Random } {
+    let args = std.os.args()
+    if args.len() != 3 { std.sys.Stdio.eprintln("usage: yard FOLDER turns|new|open|life|find N"); return 2 }
+    let root = args[0]
+    let n = args[2].parse_u64() ?? 0
+    let store = harness.store.take_out("$root/store") catch { _ => { std.sys.Stdio.eprintln("yard: the store can't be opened"); return 1 } }
+    defer harness.store.put_away(move store)
+    provide { harness.agent.Mind.Yard, harness.agent.Door.Yard, harness.own.Outlet.Yard, harness.store.Shelf.Open(store) } { provide { harness.policy.Toolbox.Own } {
+        let setup = harness.agent.Setup {
+            system: "You are a test.",
+            gate: harness.policy.Gate.new(harness.policy.Policy.conservative(root)),
+            rules: .{ turns_per_hour: 1_000_000, messages_per_hour: 1_000_000, daily_limit: 1_000_000_000, context: 1_000_000_000, found: 2_500 },
+        }
+        try {
+            match args[1] {
+                "turns" => turns(setup, n)?
+                "new" => for i in 0..n { let _ = harness.agent.Agent.open("many-$i")? }
+                "open" => for _ in 0..n { let _ = harness.agent.Agent.open("a")? }
+                "life" => life(n)?
+                "find" => for i in 0..n { let _ = harness.past.recall("long", [], "When was the ${TOPICS[i % TOPICS.len]} moved?", std.i64.MAX, 2_000, 0)? }
+                _ => { std.sys.Stdio.eprintln("yard: no such work"); return 2 }
+            }
+            report()
+            0
+        } catch { _ => { std.sys.Stdio.eprintln("yard: the disk failed"); 1 } }
+    } }
+}

@@ -1,0 +1,14 @@
+/// The measuring program of the regression gate. It is built against the fixed baseline and against
+/// this tree from the same source, so a change here can't make the runtime look better.
+Package {
+    name: "yard"
+    version: "0.1.0"
+    entry: "harness.yard.main"
+    deps: [
+        Dep { name: "core" },
+        Dep { name: "walls", caps: [.Fs] },
+        Dep { name: "store", caps: [.Fs, .Random] },
+        Dep { name: "agent", caps: [.Clock, .Fs, .Random] },
+    ]
+    caps: [.Clock, .Env, .Fs, .Random, .Stdio]
+}

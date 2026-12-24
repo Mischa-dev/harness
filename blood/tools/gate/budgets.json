@@ -1,0 +1,41 @@
+{
+ "fixed": "fbd3f19",
+ "step": 1.01,
+ "exact": {
+  "tiny_bytes": {"ratio": 1.02, "why": "The smallest agent has no parts, so it should hardly notice them."},
+  "library_bytes": {"ratio": 1.02, "why": "The same for the embeddable library."},
+  "broker_bytes": {"ratio": 1.02, "why": "Keys and TLS. New features don't belong here."},
+  "harness_bytes": {"ratio": 1.05, "why": "The standard program gains the machinery for parts. What parts do lives in the parts."},
+  "tiny_start_instructions": {"ratio": 1.01, "why": "Start of the smallest agent."},
+  "harness_start_instructions": {"ratio": 1.03, "why": "Start and stop of the standard program with no parts, broker included."},
+  "harness_turn_instructions": {"ratio": 1.03, "why": "A whole turn, over the socket, the disk and the broker. Threads make it vary by half a percent."},
+  "turn_instructions": {"ratio": 1.02, "why": "The agent loop alone, 100 to 300 turns in."},
+  "turn_written_bytes": {"ratio": 1.01, "why": "What a turn writes."},
+  "turn_calls": {"ratio": 1.01, "why": "System calls of a turn.", "plus": 0.05},
+  "turn_kept_bytes": {"ratio": 1.01, "why": "What a turn leaves on disk."},
+  "late_turn_instructions": {"ratio": 1.02, "why": "The loop after 1,000 turns."},
+  "late_turn_written_bytes": {"ratio": 1.01, "why": "See turn_written_bytes."},
+  "late_turn_calls": {"ratio": 1.01, "why": "See turn_calls.", "plus": 0.05},
+  "late_turn_kept_bytes": {"ratio": 1.01, "why": "See turn_kept_bytes."},
+  "new_agent_instructions": {"ratio": 1.02, "why": "One of a million."},
+  "new_agent_written_bytes": {"ratio": 1.0, "why": "One of a million.", "plus": 1},
+  "new_agent_calls": {"ratio": 1.0, "why": "One of a million.", "plus": 0.05},
+  "new_agent_kept_bytes": {"ratio": 1.0, "why": "One of a million.", "plus": 1},
+  "open_agent_instructions": {"ratio": 1.02, "why": "Waking an agent with 1,000 turns behind it."},
+  "find_instructions": {"ratio": 1.02, "why": "Looking something up among 10,000 messages."},
+  "first_request_bytes": {"ratio": 1.02, "why": "What every request carries is paid for every time."},
+  "request_40_bytes": {"ratio": 1.02, "why": "See first_request_bytes."},
+  "rest_own_kb": {"ratio": 1.03, "why": "Memory of every program at rest.", "plus": 48},
+  "rest_pss_kb": {"ratio": 1.03, "why": "With its share of code.", "plus": 96},
+  "programs": {"ratio": 1.0, "why": "A second or third program is never free."},
+  "rest_wakeups_in_5s": {"ratio": 1.0, "why": "Nothing happens at rest."},
+  "rest_cpu_ticks_in_5s": {"ratio": 1.0, "why": "Nothing happens at rest."}
+ },
+ "timed": {
+  "turn_seconds": {"ratio": 1.03, "why": "Wall time of the loop in memory."},
+  "start_seconds": {"ratio": 1.05, "why": "From nothing to a socket."},
+  "first_answer_seconds": {"ratio": 1.05, "why": "From nothing to an answer."},
+  "reply_p50_seconds": {"ratio": 1.05, "why": "A turn as a client sees it."},
+  "reply_p95_seconds": {"ratio": 1.1, "why": "The slow ones. Noisier, so wider."}
+ }
+}

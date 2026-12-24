@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""The regression gate: gate.py [--exact | --timed] [--accept WHY] [--json FILE].
+
+It measures this tree and the fixed baseline (commit in tools/gate/budgets.json) in the same way, and fails when a
+number is worse than its budget allows. Every budget is one ratio to the fixed baseline, so losses can't add up from
+one commit to the next. The last accepted numbers (tools/gate/accepted.json) are compared as well, with a tighter step.
+
+exact   Bytes of the programs, instructions run (counted by valgrind, not timed), system calls, bytes asked of the disk,
+        disk growth, request bytes, wakeups at rest. They repeat to within 0.01%, so budgets can be tight, and a
+        busy machine doesn't matter.
+timed   Start, wall time of a turn and memory, taken in turns with the baseline. One fails only when the lower end of the
+        99% interval of the ratio, from resampling the pairs, is past the budget.
+
+Everything a configuration starts is counted: the broker, and any program that belongs to a part. Budgets are only ever
+changed in budgets.json, where each one says why. `--accept` takes today's exact numbers as the next step's start and
+is refused while anything is past its budget."""
+import argparse, concurrent.futures, json, os, pathlib, random, re, shutil, signal, socket, statistics, subprocess, sys, tempfile, time
+
+HERE = pathlib.Path(__file__).resolve().parent.parent
+GATE = HERE / "tools/gate"
+RULES = json.loads((GATE / "budgets.json").read_text())
+FIXED = HERE / "bin/fixed/blood/bin/small"
+NOW = HERE / "bin/small"
+KEY = "sk-pretend-0123456789abcdef"
+SHM = "/dev/shm" if os.path.isdir("/dev/shm") else None
+
+def run(*command, **more): return subprocess.run([str(c) for c in command], capture_output=True, text=True, **more)
+
+def make_fixed():
+    """Builds the baseline from its own commit, with the measuring program of this tree in it."""
+    top = HERE / "bin/fixed"
+    if not top.exists(): subprocess.run(["git", "-C", HERE, "worktree", "add", "-q", "--detach", top, RULES["fixed"]], check=True)
+    at = run("git", "-C", top, "rev-parse", "HEAD").stdout.strip()
+    assert at.startswith(RULES["fixed"]), f"bin/fixed is at {at} and should be at {RULES['fixed']}"
+    if (FIXED / "yard").exists() and (FIXED / "harness").exists(): return
+    shutil.copytree(GATE / "yard", top / "blood/tools/gate/yard", dirs_exist_ok=True)
+    space = top / "blood/workspace.blood"; text = space.read_text()
+    if '"yard"' not in text: space.write_text(text.replace('"wire"] }', '"tools/gate/yard", "wire"] }'))
+    if not (FIXED / "harness").exists(): subprocess.run(["make", "small", "OUT=bin/small"], cwd=top / "blood", check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["blood", "build", "harness.yard.main", "--release", "--opt", "z", "--lto", "full", "-o", FIXED / "yard"], cwd=top / "blood/tools/gate/yard", check=True, stdout=subprocess.DEVNULL, env={**os.environ, "BLOOD_CC": str(top / "blood/tools/small-clang")})
+
+# Exact
+
+def instructions(*command, cwd=None, env=None):
+    """How many instructions a program and everything it starts ran."""
+    with tempfile.TemporaryDirectory() as d:
+        done = run("valgrind", "--tool=callgrind", "--trace-children=yes", f"--callgrind-out-file={d}/%p", *command, cwd=cwd, env=env)
+        assert done.returncode == 0, done.stderr[-2000:]
+        return sum(int(re.search(r"^(?:summary|totals): (\d+)", p.read_text(), re.M)[1]) for p in pathlib.Path(d).iterdir())
+
+def yard(bin, what, few, many, before=()):
+    """What one more piece of work costs: instructions, system calls and bytes written."""
+    out = []
+    for n in (few, many):
+        costs = []
+        for count in (True, False):
+            with tempfile.TemporaryDirectory(dir=SHM) as d:
+                for w, k in before: run(bin / "yard", d, w, k, check=True)
+                old = sum(f.stat().st_size for f in pathlib.Path(d).rglob("*") if f.is_file())
+                if count: costs.append(instructions(bin / "yard", d, what, n))
+                else:
+                    io = dict(l.split(": ") for l in run(bin / "yard", d, what, n, check=True).stdout.split("\n") if ": " in l)
+                    costs += [int(io["wchar"]), int(io["syscr"]) + int(io["syscw"])]
+                    costs.append(sum(f.stat().st_size for f in pathlib.Path(d).rglob("*") if f.is_file()) - old)
+        out.append(costs)
+    return [(b - a) / (many - few) for a, b in zip(*out)]
+
+class Life:
+    """A whole installation in use, with a model that answers at once."""
+    def __init__(self, bin, wrap=(), flags=None):
+        self.top = tempfile.mkdtemp(prefix="gate-", dir=SHM); self.path = self.top + "/home"; self.bin = bin
+        self.env = {**os.environ, "HARNESS_HOME": self.path}; self.log = self.top + "/asked"
+        self.fake = subprocess.Popen([bin / "fake", "0", "--log", self.log], stdout=subprocess.PIPE, text=True)
+        port = self.fake.stdout.readline().strip().rsplit(":", 1)[1]
+        subprocess.run([bin / "harness", "init", f"http://127.0.0.1:{port}", "pretend"], env=self.env, input=KEY, text=True, stdout=subprocess.DEVNULL, check=True)
+        if flags: flags(self.path)
+        self.began = time.perf_counter()
+        self.host = subprocess.Popen([*wrap, bin / "harness", "start"], env=self.env, stderr=subprocess.DEVNULL)
+        end = time.time() + 60
+        while True:
+            self.s = socket.socket(socket.AF_UNIX)
+            try: self.s.connect(self.path + "/harness.sock"); break
+            except OSError:
+                self.s.close()
+                if time.time() > end or self.host.poll() is not None: raise RuntimeError("the harness doesn't start")
+                time.sleep(0.0001)
+        self.started = time.perf_counter() - self.began
+        self.s.settimeout(60); self.f = self.s.makefile("rb")
+    def ask(self, text):
+        self.s.sendall(json.dumps({"to": "ada", "say": text}).encode() + b"\n")
+        while "said" not in json.loads(self.f.readline()): pass
+    def pids(self):
+        """The host and everything below it."""
+        out, new = [], [self.host.pid]
+        while new:
+            p = new.pop(); out.append(p)
+            for t in os.listdir(f"/proc/{p}/task"): new += map(int, open(f"/proc/{p}/task/{t}/children").read().split())
+        return out
+    def end(self, counted=False):
+        self.s.close()
+        if counted:
+            # The host kills its children when it ends, and valgrind would lose their counts half written.
+            below = self.pids()[1:]; self.host.send_signal(signal.SIGSTOP)
+            for p in below: os.kill(p, signal.SIGTERM)
+            for p in below:
+                while open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[0] != "Z": time.sleep(0.01)
+            self.host.send_signal(signal.SIGCONT)
+        self.host.send_signal(signal.SIGTERM); self.host.wait(60); self.fake.terminate(); self.fake.wait()
+        asked = open(self.log).read() if os.path.exists(self.log) else ""
+        shutil.rmtree(self.top); return asked
+
+def whole(bin, few=20, many=120):
+    """The complete program: instructions to start and stop, and for each turn, over every process."""
+    def once(n):
+        d = tempfile.mkdtemp(); l = Life(bin, ("valgrind", "--tool=callgrind", "--trace-children=yes", f"--callgrind-out-file={d}/%p"))
+        for i in range(n): l.ask(f"Please note that the painter moved to day {i}.")
+        l.end(counted=True); t = sum(int(re.search(r"^(?:summary|totals): (\d+)", p.read_text(), re.M)[1]) for p in pathlib.Path(d).iterdir()); shutil.rmtree(d); return t
+    totals = [once(n) for n in (0, few, many)]
+    return {"harness_start_instructions": totals[0], "harness_turn_instructions": (totals[2] - totals[1]) / (many - few)}
+
+def at_rest(bin):
+    """Memory after some turns, and what happens in five seconds when nothing does."""
+    l = Life(bin)
+    for i in range(50): l.ask(f"hello {i}")
+    time.sleep(3)
+    read = lambda name, key: sum(int(re.search(rf"^{key}:\s+(\d+)", open(f"/proc/{p}/{name}").read(), re.M)[1]) for p in l.pids())
+    wakes = lambda: sum(int(re.search(r"^voluntary_ctxt_switches:\s+(\d+)", open(f"/proc/{p}/task/{t}/status").read(), re.M)[1]) for p in l.pids() for t in os.listdir(f"/proc/{p}/task"))
+    cpu = lambda: sum(sum(map(int, open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[11:13])) for p in l.pids())
+    out = {"rest_own_kb": read("smaps_rollup", "Anonymous"), "rest_pss_kb": read("smaps_rollup", "Pss"), "programs": len(l.pids())}
+    a, b = wakes(), cpu(); time.sleep(5); out |= {"rest_wakeups_in_5s": wakes() - a, "rest_cpu_ticks_in_5s": cpu() - b}
+    l.end(); return out
+
+def first_request(bin):
+    """Bytes of the first request of a new agent, and of the 40th."""
+    l = Life(bin)
+    for i in range(40): l.ask(f"hello {i}")
+    sizes = [int(x.split()[1]) for x in l.end().splitlines() if x.strip()]
+    return {"first_request_bytes": sizes[0], "request_40_bytes": sizes[-1]}
+
+def exact(bin):
+    jobs = {
+        "turn": lambda: dict(zip(("turn_instructions", "turn_written_bytes", "turn_calls", "turn_kept_bytes"), yard(bin, "turns", 100, 300))),
+        "late": lambda: dict(zip(("late_turn_instructions", "late_turn_written_bytes", "late_turn_calls", "late_turn_kept_bytes"), yard(bin, "turns", 20, 120, [("turns", 1000)]))),
+        "new": lambda: dict(zip(("new_agent_instructions", "new_agent_written_bytes", "new_agent_calls", "new_agent_kept_bytes"), yard(bin, "new", 500, 1500))),
+        "open": lambda: {"open_agent_instructions": yard(bin, "open", 20, 120, [("turns", 1000)])[0]},
+        "find": lambda: {"find_instructions": yard(bin, "find", 10, 60, [("life", 10000)])[0]},
+        "tiny": lambda: {"tiny_start_instructions": tiny(bin)},
+        "requests": lambda: first_request(bin),
+        "bytes": lambda: {f"{n}_bytes": (bin / f).stat().st_size for n, f in (("tiny", "tiny"), ("harness", "harness"), ("broker", "broker"), ("library", "libharness.so"))},
+    }
+    return jobs
+
+def tiny(bin):
+    with tempfile.TemporaryDirectory() as d:
+        subprocess.run(["valgrind", "--tool=callgrind", f"--callgrind-out-file={d}/o", bin / "tiny"], stdin=subprocess.DEVNULL, capture_output=True)
+        return int(re.search(r"^(?:summary|totals): (\d+)", open(f"{d}/o").read(), re.M)[1])
+
+# Timed
+
+def turn_time(bin):
+    with tempfile.TemporaryDirectory(dir=SHM) as d:
+        run(bin / "yard", d, "turns", 100, check=True); t = time.perf_counter(); run(bin / "yard", d, "turns", 400, check=True); return (time.perf_counter() - t) / 400
+
+def start_time(bin):
+    l = Life(bin); a = l.started; l.ask("hello"); b = time.perf_counter() - l.began; l.end(); return a, b
+
+def reply_time(bin):
+    l = Life(bin); took = []
+    for i in range(150): t = time.perf_counter(); l.ask(f"hello {i}"); took.append(time.perf_counter() - t)
+    l.end(); took.sort(); return took[len(took) // 2], took[int(len(took) * .95)]
+
+def pairs(rounds, one):
+    """Takes turns, and the order changes each round."""
+    a, b = [], []
+    for i in range(rounds):
+        for which in ((FIXED, a), (NOW, b))[:: 1 if i % 2 == 0 else -1]: which[1].append(one(which[0]))
+    return a, b
+
+def interval(a, b, rng, times=4000):
+    """The ratio of the medians, and its 99% interval from resampling whole rounds."""
+    n, out = len(a), []
+    for _ in range(times):
+        pick = [rng.randrange(n) for _ in range(n)]
+        out.append(statistics.median(b[i] for i in pick) / statistics.median(a[i] for i in pick))
+    out.sort(); return statistics.median(b) / statistics.median(a), out[int(times * .005)], out[int(times * .995)]
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--exact", action="store_true"); p.add_argument("--timed", action="store_true"); p.add_argument("--accept", metavar="WHY"); p.add_argument("--json")
+    o = p.parse_args(); both = not (o.exact or o.timed); make_fixed()
+    if not (NOW / "yard").exists(): sys.exit("bin/small isn't built. `make gate` does that.")
+    accepted = json.loads((GATE / "accepted.json").read_text())["numbers"] if (GATE / "accepted.json").exists() else {}
+    rows, bad, unknown = [], [], []
+    if o.exact or both:
+        found = {"fixed": {}, "now": {}}
+        # Counting isn't timing, so these may run side by side. The whole program and its
+        # rest are looked at alone: how often an agent rests between two messages depends on how busy the machine is.
+        with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+            jobs = [(who, pool.submit(job)) for who, bin in (("fixed", FIXED), ("now", NOW)) for job in exact(bin).values()]
+            for who, j in jobs: found[who] |= j.result()
+            for who, bin in (("fixed", FIXED), ("now", NOW)): found[who] |= whole(bin) | at_rest(bin)
+        for name, now in found["now"].items():
+            was, rule = found["fixed"].get(name), RULES["exact"].get(name)
+            if rule is None: unknown.append(name); continue
+            allowed = was * rule["ratio"] + rule.get("plus", 0); step = accepted.get(name)
+            verdict = "ok" if now <= allowed else "PAST ITS BUDGET"
+            if verdict == "ok" and step is not None and now > step * RULES["step"] + rule.get("plus", 0): verdict = "WORSE THAN LAST TIME"
+            if verdict != "ok": bad.append(name)
+            rows.append({"name": name, "fixed": was, "last": step, "now": now, "ratio": now / was if was else None, "allowed": allowed, "verdict": verdict})
+        print(f"{'exact':28}{'fixed':>14}{'accepted':>14}{'now':>14}{'ratio':>9}{'allowed':>14}")
+        for r in rows: print(f"{r['name']:28}{r['fixed']:>14,.0f}{(format(r['last'], ',.0f') if r['last'] is not None else '-'):>14}{r['now']:>14,.0f}{(format(r['ratio'], '.4f') if r['ratio'] else '-'):>9}{r['allowed']:>14,.0f}  {'' if r['verdict'] == 'ok' else r['verdict']}")
+    timed = []
+    if o.timed or both:
+        rng = random.Random(1); wide = {}
+        a, b = pairs(150, turn_time); wide["turn_seconds"] = (a, b)
+        a, b = pairs(60, start_time); wide["start_seconds"] = ([x[0] for x in a], [x[0] for x in b]); wide["first_answer_seconds"] = ([x[1] for x in a], [x[1] for x in b])
+        a, b = pairs(24, reply_time); wide["reply_p50_seconds"] = ([x[0] for x in a], [x[0] for x in b]); wide["reply_p95_seconds"] = ([x[1] for x in a], [x[1] for x in b])
+        print(f"\n{'timed':28}{'fixed ms':>14}{'now ms':>14}{'ratio':>9}  99% interval     allowed")
+        for name, (a, b) in wide.items():
+            mid, low, high = interval(a, b, rng); rule = RULES["timed"][name]; good = low <= rule["ratio"]
+            if not good: bad.append(name)
+            timed.append({"name": name, "fixed_ms": statistics.median(a) * 1e3, "now_ms": statistics.median(b) * 1e3, "ratio": mid, "low": low, "high": high, "allowed": rule["ratio"], "verdict": "ok" if good else "PAST ITS BUDGET"})
+            print(f"{name:28}{statistics.median(a) * 1e3:>14.3f}{statistics.median(b) * 1e3:>14.3f}{mid:>9.3f}  {low:.3f} to {high:.3f}  {rule['ratio']:.2f}  {'' if good else 'PAST ITS BUDGET'}")
+    if unknown: print("\nThese have no budget yet: " + ", ".join(unknown)); bad += unknown
+    if o.json: pathlib.Path(o.json).write_text(json.dumps({"fixed": RULES["fixed"], "commit": run("git", "-C", HERE, "rev-parse", "--short", "HEAD").stdout.strip(), "exact": rows, "timed": timed}, indent=1) + "\n")
+    if o.accept:
+        if bad: sys.exit("not accepted: " + ", ".join(bad))
+        (GATE / "accepted.json").write_text(json.dumps({"why": o.accept, "when": time.strftime("%Y-%m-%d"), "numbers": {r["name"]: r["now"] for r in rows}}, indent=1) + "\n"); print("\naccepted")
+    print("\n" + (f"{len(bad)} past the gate: {', '.join(bad)}" if bad else "everything is within its budget")); sys.exit(bool(bad))
+
+main()
