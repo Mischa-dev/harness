@@ -47,6 +47,9 @@ $(OUT)/shop: FORCE
 $(OUT)/iq-ask: FORCE
 	@mkdir -p $(OUT) && cd iq/ask && blood build harness.iq.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 
+$(OUT)/weeks: FORCE
+	@mkdir -p $(OUT) && cd weeks/live && blood build harness.weeks.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+
 $(OUT)/store-bench: FORCE
 	@mkdir -p $(OUT) && cd store/bench && blood build harness.store_bench.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 
