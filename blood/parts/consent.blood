@@ -1,0 +1,46 @@
+/// What a part would add and could do, in words for whoever decides about it. It is made from what the
+/// part gets, and never from what it says about itself, except for its own descriptions.
+namespace harness.parts
+
+/// Lines under headings. The caller takes out anything that could move the cursor.
+pub fn Part.consent(p: Part) -> Vec<(str, Vec<str>)> {
+    let s = p.shape
+    let adds: Vec<str> = []
+    for t in s.tools { adds.push("the tool `${t.spec.name}`${if t.replaces { ", in place of the one there is" } else { "" }}: ${t.spec.description}") }
+    for c in s.commands { adds.push("the command /${c.0}: ${c.1}") }
+    for r in s.routines {
+        let minutes: Option<u64> = try r.1.parse_u64()
+        adds.push("the routine `${r.0}`, ${if minutes is .Some(n) { "every $n minutes" } else { "at ${r.1}" }}")
+    }
+    for each in s.sections { adds.push("to what the agent always knows: $each") }
+    if s.recall { adds.push("its own way to look up what was before") }
+    if s.loop_ { adds.push("its own way to run a turn, in place of the agent's") }
+
+    let sees: Vec<str> = []
+    for m in s.at {
+        sees.push(match m {
+            "arrive" => "everything that arrives, and can change or drop it"
+            "turn" => "what a turn is about, and can add to it"
+            "ask" => "everything that goes to the model, and can change it"
+            "call" => "every use of a tool, and can refuse it or have you asked"
+            "result" => "what every tool answers, and can change it"
+            _ => "every answer before it counts, and can send the agent back to work"
+        })
+    }
+    if s.recall { sees.push("what you ask about") }
+    if s.loop_ { sees.push("every turn as a whole") }
+    if s.needs.look { sees.push("the conversation, notes, reminders and what is left to spend") }
+
+    let may: Vec<str> = []
+    let n = s.needs
+    if n.tools.contains("*") { may.push("use every tool the agent has. What needs your yes still does") } else if !n.tools.is_empty() { may.push("use these tools: ${std.text.join(n.tools, ", ")}") }
+    for h in n.read { if !n.write.contains(h) { may.push("read from ${place(h)}") } }
+    for h in n.write { may.push("read from ${place(h)} and change things there") }
+    for k in n.secrets { may.push("use your key `$k`, without seeing it") }
+    if n.model { may.push("ask a model, within the agent's limits") }
+    let warns: Vec<str> = []
+    if !n.read.is_empty() && (!sees.is_empty() || !s.tools.is_empty()) { warns.push("What it sees it could send to where it may reach.") }
+    [("It adds", adds), ("It sees", sees), ("It may", may), ("Mind", warns)]
+}
+
+priv fn place(host: str) -> str { if host == "*" { "any public address" } else { host.clone() } }

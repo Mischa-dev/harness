@@ -60,7 +60,7 @@ fn wake(desk: u64) needs { Office, Staff, harness.store.Shelf, std.sys.Clock } {
             if Office.rest(desk) { break }
         }
         if !wanted { harness.store.Shelf.expect(name, std.u64.MAX, 0)?; Office.give_up(desk) }
-        if !worker { Office.keep_warm(a) }
+        if !worker { Office.keep_warm(move a) }
         // If that fails, so does whatever is written next, and then somebody hears of it.
         let _ = try harness.store.Shelf.tidy(false)
         ""

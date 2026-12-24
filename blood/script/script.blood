@@ -1,13 +1,23 @@
 /// Code Mode: a model writes a small JavaScript program that calls tools and combines what they
 /// return, so only its answer goes into the model's context.
 ///
-/// A program is compiled in one pass to instructions for a stack machine. This package has no caps,
-/// so tools are the only things a program can reach, and they come through `Door`.
+/// A program is compiled in one pass to instructions for a stack machine. This package has no caps and
+/// calls nothing: a script stops at every tool it wants, and whoever runs it does that and goes on.
 namespace harness.script
 
-/// Runs a tool for a script.
-pub service Door {
-    fn call(name: str, arguments: std.json.Value) -> std.json.Value fails { ToolProblem };
+/// A tool that a script wants to have run.
+pub struct Asked { pub name: str, pub arguments: std.json.Value }
+
+/// A script that is under way:
+///
+///     let s = harness.script.start(source, ["look"], .{})
+///     while s.next() is .Some(asked) { s.give(try answer(asked)) }
+///     let outcome = s.end()
+pub struct Script {
+    priv m: Machine
+    priv value: str = "null"
+    priv error: Option<Problem> = .None
+    priv over: bool = false
 }
 
 /// A tool call that didn't work. The script can catch it, and the host still counts it.
@@ -53,29 +63,60 @@ pub struct Problem {
     pub line: u32
 }
 
-/// Runs a script. Each name in `tools` is a function that takes one object of arguments.
-pub fn run(source: str, tools: Vec<str>, limits: Limits) -> Outcome needs { Door } {
-    let m = Machine { heap: Heap { bytes: limits.bytes, steps: limits.steps }, program: Program {}, tools: tools.clone(), limits }
-    let value = "null"
-    let error: Option<Problem> = try {
-        value = m.answer(source)?
-        .None
-    } catch {
-        Fault.Mistake { message, line } => .Some(Problem { message, line: limits.own(line) })
-        Fault.Stop(message) => .Some(Problem { message, line: limits.own(m.line()) })
-        Fault.Error { name, message } => .Some(Problem { message: "$name: $message", line: limits.own(m.line()) })
-        Fault.Throw(v) => .Some(Problem { message: m.shown(v), line: limits.own(m.line()) })
+/// Makes a script ready to run. Each name in `tools` is a function that takes one object of arguments.
+pub fn start(source: str, tools: Vec<str>, limits: Limits) -> Script {
+    let s = Script { m: Machine { heap: Heap { bytes: limits.bytes, steps: limits.steps }, program: Program {}, tools: tools.clone(), limits } }
+    let ready = try { s.m.begin(source)? }
+    if ready is .Err(fault) { s.failed(fault) }
+    s
+}
+
+/// Runs until it wants a tool, or `.None` once it has ended. `give` has to come before the next `next`.
+pub fn Script.next(mut s: Script) -> Option<Asked> {
+    if s.over { return .None }
+    let ended = try { s.m.answer()? }
+    match move ended {
+        .Ok(value) => { s.value = value; s.over = true }
+        .Err(.Asks(asked)) => return .Some(asked.clone())
+        .Err(fault) => s.failed(fault)
     }
+    .None
+}
+
+/// What the tool came to. A problem is thrown where the script called it.
+pub fn Script.give(mut s: Script, answer: Result<std.json.Value, ToolProblem>) {
+    let given = try { s.m.receive(answer)? }
+    if given is .Err(fault) { s.failed(fault) }
+}
+
+priv fn Script.failed(mut s: Script, fault: Fault) {
+    let l = s.m.limits
+    s.over = true
+    s.error = .Some(match fault {
+        .Mistake { message, line } => Problem { message: message.clone(), line: l.own(line) }
+        .Stop(message) => Problem { message: message.clone(), line: l.own(s.m.line()) }
+        .Error { name, message } => Problem { message: "$name: $message", line: l.own(s.m.line()) }
+        .Throw(v) => Problem { message: s.m.shown(v), line: l.own(s.m.line()) }
+        .Asks(_) => Problem { message: "a tool was asked for out of turn", line: 0 }
+    })
+}
+
+pub fn Script.end(move s: Script) -> Outcome {
+    let limits = s.m.limits
     Outcome {
-        value: move value, logs: std.mem.take(mut m.logs), calls: m.calls, failures: std.mem.take(mut m.failures), error: move error
-        steps: limits.steps - m.heap.steps, bytes: limits.bytes - m.heap.bytes
+        value: s.value.clone(), logs: s.m.logs.clone(), calls: s.m.calls, failures: s.m.failures.clone(), error: s.error.clone()
+        steps: limits.steps - s.m.heap.steps, bytes: limits.bytes - s.m.heap.bytes
     }
 }
 
-priv fn Machine.answer(mut m: Machine, source: str) -> str needs { Door } fails { Fault } {
+priv fn Machine.begin(mut m: Machine, source: str) fails { Fault } {
     if source.len() > m.limits.source { fail .Mistake { message: "the script is longer than ${m.limits.source} bytes", line: 1 } }
     let _ = m.heap.name("this")?
-    let v = m.run(m.compile(source, false)?)?
+    m.open(m.compile(source, false)?)?
+}
+
+priv fn Machine.answer(mut m: Machine) -> str fails { Fault } {
+    let v = m.run()?
     let out: str = ""
     if !m.heap.write_json(mut out, v, "", 0)? { return "null" }
     if out.len() > m.limits.result {

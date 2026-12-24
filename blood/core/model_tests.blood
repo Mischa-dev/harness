@@ -90,8 +90,7 @@ fn World.rules(w: World) -> harness.core.Rules {
 
 /// The turn that answers them waits together with its job.
 fn World.set_aside(w: World, whom: str) -> bool {
-    let .Some(p) = w.s.parts else { return false }
-    for j in p.jobs { if j.turn is .Some(t) && t.reply_to == whom { return true } }
+    for j in w.s.parts.jobs { if j.turn is .Some(t) && t.reply_to == whom { return true } }
     false
 }
 
@@ -406,7 +405,7 @@ impl verify.Model<World, Act> for Agent {
         if w.s.inbox.any({ a => a.worth == .No && (a.urgent || a.reply_to != "" || a.trust == .Owner) }) { broken.push(bad("someone who spoke to the agent was held back")) }
         // It never goes quiet with work left, unless the owner has to do something.
         if harness.core.next(w.s, w.rules(), w.now) is .Rest { until } {
-            let waiting = w.s.inbox.any({ a => a.worth != .No }) || w.s.turn is .Some(_) || w.s.calls.len() > 0 || w.s.aside.any({ c => c.phase is .Unread(_) }) || w.s.parts is .Some(p) && p.jobs.len() > 0
+            let waiting = w.s.inbox.any({ a => a.worth != .No }) || w.s.turn is .Some(_) || w.s.calls.len() > 0 || w.s.aside.any({ c => c.phase is .Unread(_) }) || w.s.parts.jobs.len() > 0
             if waiting && w.doing is .Nothing && w.s.paused is .None && until is .None { broken.push(bad("it stopped with work left")) }
         }
     }

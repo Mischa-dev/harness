@@ -121,7 +121,7 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
         if now >= d.at { return .Record(.Fired { key: d.key.clone(), next: d.after(now, rules.offset) }) }
     }
 
-    if s.parts is .Some(_) && s.next_for_jobs(rules, now) is .Some(step) { return step.clone() }
+    if !s.parts.jobs.is_empty() && s.next_for_jobs(rules, now) is .Some(step) { return step.clone() }
 
     let turn_open = s.turn is .Some(_)
     let look = look_at(s, rules)
@@ -259,7 +259,7 @@ priv fn soonest(s: State, rules: Rules, look: i64) -> Option<i64> {
     for a in s.inbox { if a.worth != .No { best = .Some(std.num.min<i64>(best ?? std.i64.MAX, a.at + rules.gather)) } }
     for d in s.due { best = .Some(std.num.min<i64>(best ?? d.at, d.at)) }
     for c in s.aside { if c.phase is .Held { until } { best = .Some(std.num.min<i64>(best ?? until, until)) } }
-    if s.parts is .Some(p) { for j in p.jobs { if j.wait is .Time(at) { best = .Some(std.num.min<i64>(best ?? at, at)) } } }
+    for j in s.parts.jobs { if j.wait is .Time(at) { best = .Some(std.num.min<i64>(best ?? at, at)) } }
     best
 }
 

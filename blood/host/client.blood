@@ -6,7 +6,7 @@
 /// `"news":"text","from":"github"` is something from outside, which a reader sees first. With
 /// `"urgent":true` it doesn't wait for more to come with it. `{"look":true}` looks for news in the
 /// channels now. `{"agents":true}` lists the agents, `{"new":"ada"}` tells the host about a new
-/// folder, `{"remove":"ada"}` erases a life, and `{"quit":true}` ends the host.
+/// folder, `{"wake":"ada"}` has one look at what its settings say by now, `{"remove":"ada"}` erases a life, and `{"quit":true}` ends the host.
 ///
 /// `new` and `to` may be lists of names, and then the answer is only a count. `{"watch":"clerk:"}`
 /// gets the lines of everyone whose name begins like that.
@@ -135,6 +135,8 @@ fn Client.obey(mut c: Client, line: str) -> bool needs { Office, std.sys.Clock }
         c.say(gone, if why == "" { "{\"removed\":true}" } else { "{\"trouble\":${std.json.encode(why)}}" })
         return true
     }
+    let sleeper = harness.own.text(ask, "wake")
+    if sleeper != "" && Office.missing(sleeper) == "" { Office.ring(sleeper, false); return true }
     let new = harness.own.text(ask, "new")
     if new != "" { Office.add(new) }
     let name = if new != "" { new } else { harness.own.text(ask, "to") }

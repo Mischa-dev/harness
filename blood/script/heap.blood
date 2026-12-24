@@ -38,6 +38,8 @@ pub enum Fault {
     Error { name: str, message: str }
     /// A limit. No `catch` can hold it.
     Stop(str)
+    /// Nothing is wrong. It waits for a tool.
+    Asks(Asked)
 }
 
 pub fn type_error(message: str) -> Fault { .Error { name: "TypeError", message: message.clone() } }

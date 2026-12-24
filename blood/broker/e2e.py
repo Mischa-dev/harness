@@ -384,14 +384,32 @@ class Ported(Case):
                 s.sendall(("POST /p/x HTTP/1.1\r\nhost: localhost\r\n" + "\r\n".join(headers) + "\r\n\r\n").encode())
                 self.assertIn(f" {status} ".encode(), s.recv(4096))
 
-    def test_only_get_and_post(self):
+    def test_only_plain_methods(self):
         p = self.provider()
         b = self.broker(p)
-        for method in ["TRACE", "PUT", "DELETE", "OPTIONS", "HEAD", "CONNECT", "get", "PATCH"]:
+        for method in ["TRACE", "OPTIONS", "HEAD", "CONNECT", "get", "POSTS"]:
             self.assertEqual(int(b.call(method=method).raw.split()[1]), 405, method)
         self.assertEqual(p.connections, 0)
         self.assertEqual(b.call(method="GET", body=None).status, 200)
         self.assertEqual(p.requests[0].get("content-length"), [])
+
+        for i, method in enumerate(["PUT", "PATCH", "DELETE"]):
+            self.assertEqual(b.call(method=method).status, 200)
+            self.assertTrue(p.requests[i + 1].line.startswith(method + " /"), p.requests[i + 1].line)
+
+    def test_a_key_is_only_used_for_the_host_it_belongs_to(self):
+        p = self.provider()
+        b = self.broker({"p": p.base(rest="/api")})
+        right = f"x-harness-for: localhost:{p.port}"
+        self.assertEqual(b.call("/p/api/x?y=1", headers=[right]).status, 200)
+        self.assertEqual(p.requests[0].line, "POST /api/x?y=1 HTTP/1.1")
+        self.assertEqual(p.requests[0].get("x-harness-for"), [])
+        self.assertEqual(b.call("/p/api", headers=[right]).status, 200)
+        for target, header in [("/p/api/x", "x-harness-for: example.com"), ("/p/api/x", f"x-harness-for: localhost:{p.port + 1}"), ("/p/api/x", "x-harness-for: localhost"),
+                               ("/p/x", right), ("/p/apix", right), ("/p", right)]:
+            self.assertEqual(b.call(target, headers=[header]).status, 403, (target, header))
+        self.assertEqual(int(b.call("/p/api/x", headers=[right, right]).raw.split()[1]), 400)
+        self.assertEqual(len(p.requests), 2)
 
     def test_system_proxies_are_ignored(self):
         p = self.provider(cert="good")

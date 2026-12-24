@@ -16,15 +16,31 @@ const REDIRECTS: u64 = 5
 
 const TOOL: str = r##"{"name":"read","description":"Read a page of the web as text. Say in `looking_for` what you want to know. A long page comes in pieces: give `from` for the next one.","inputSchema":{"type":"object","properties":{"address":{"type":"string"},"looking_for":{"type":"string"},"from":{"type":"integer"}},"required":["address"]},"annotations":{"readOnlyHint":true,"openWorldHint":true}}"##
 
-struct Setup { allowed: Vec<str>, proxy: str }
+/// How to get out of here: the hosts that may be opened although they aren't public, and the proxy there is.
+pub struct Setup {
+    pub allowed: Vec<str>
+    pub proxy: str
+}
+
+pub fn Setup.of(allowed: Vec<str>) -> Setup needs { std.sys.Env } {
+    let proxy = ""
+    for name in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY"] { if proxy == "" { proxy = std.sys.Env.var(name) ?? "" } }
+    Setup { allowed: allowed.clone(), proxy }
+}
+
+/// What to ask for, if it is more than reading an address.
+pub struct Ask {
+    pub method: str = "GET"
+    /// `Name: value` each.
+    pub headers: Vec<str> = []
+    pub body: str = ""
+}
 
 pub fn main() -> u8 { provide { std.sys.Host } { run(std.os.args()) } }
 
 /// The whole program, for `harness page` too.
 pub fn run(hosts: Vec<str>) -> u8 needs { Machine, std.sys.Env } {
-    let proxy = ""
-    for name in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY"] { if proxy == "" { proxy = std.sys.Env.var(name) ?? "" } }
-    let setup = Setup { allowed: [a.clone() for a in hosts], proxy }
+    let setup = Setup.of(hosts)
     let input = std.bytes.Bytes.new()
     loop {
         while std.bytes.find_byte_opt(input.view_of(), '\n') is .Some(end) {
@@ -66,7 +82,7 @@ priv fn read(ask: std.json.Value, setup: Setup) -> str needs { Machine } fails {
     if arguments.get_view("from") is .Some(f) { from = f.encode().parse_u64() catch { _ => 0 } }
     let u = plain_address(text(arguments, "address"))?
     for _ in 0..REDIRECTS + 1 {
-        let got = get(u, setup)?
+        let got = get(u, .{}, setup)?
         if got.status >= 300 && got.status < 400 && got.location != "" {
             let next = u.resolve(got.location) catch { _ => fail NotThere { why: "${u.text} leads to an address that makes no sense." } }
             u = plain_address(next.text)?
@@ -85,7 +101,15 @@ priv fn read(ask: std.json.Value, setup: Setup) -> str needs { Machine } fails {
     fail NotThere { why: "This address leads from one place to another without end." }
 }
 
-struct Got { status: u64, location: str, kind: str, body: std.bytes.Bytes }
+pub struct Got {
+    pub status: u64
+    pub location: str
+    pub kind: str
+    pub body: std.bytes.Bytes
+}
+
+/// One request to an address, for whoever may go there. It doesn't follow where the answer leads.
+pub fn fetch(address: str, ask: Ask, setup: Setup) -> Got needs { std.sys.Clock, std.sys.Dns, std.sys.Process } fails { NotThere } { get(plain_address(address)?, ask, setup)? }
 
 priv fn Got.page(g: Got, u: std.url.Url) -> Page fails { NotThere } {
     let body = std.text.from_utf8_lossy(g.body.view_of())
@@ -96,7 +120,7 @@ priv fn Got.page(g: Got, u: std.url.Url) -> Page fails { NotThere } {
 }
 
 /// Asks for one address and doesn't follow where it leads.
-priv fn get(u: std.url.Url, setup: Setup) -> Got needs { Machine } fails { NotThere } {
+priv fn get(u: std.url.Url, ask: Ask, setup: Setup) -> Got needs { std.sys.Clock, std.sys.Dns, std.sys.Process } fails { NotThere } {
     let command = std.sys.command("curl")
     // `-q` comes first, or curl reads the owner's settings.
     for a in ["-q", "--silent", "--include", "--http1.1", "--compressed", "--globoff", "--proto", "=http,https", "--max-time", "30", "--user-agent", "harness-page"] { std.sys.arg(mut command, a) }
@@ -110,18 +134,36 @@ priv fn get(u: std.url.Url, setup: Setup) -> Got needs { Machine } fails { NotTh
         for a in ["--noproxy", "*", "--connect-to", "::$address:${port_of(u)}"] { std.sys.arg(mut command, a) }
     }
     std.sys.arg(mut command, "--url"); std.sys.arg(mut command, u.text)
+    let more = settings_of(ask)
+    if more != "" { for a in ["--config", "-"] { std.sys.arg(mut command, a) } }
     command.cwd = "/"
     let raw = std.bytes.Bytes.new()
     let pipes = std.sys.SpawnOptions.piped()
     pipes.stderr = .Null
     let child = std.sys.spawn_io(command, pipes) catch { _ => fail NotThere { why: "curl isn't installed, and pages can't be read without it." } }
     let until = std.sys.Clock.now() + PATIENCE
+    // It reads all of this before it does anything else.
+    let _: Result<(), std.sys.IoError> = try { child.write_all(std.bytes.of_str(more).view_of())?; child.close_stdin() }
     while raw.len() <= LARGEST {
         let left = until.saturating_sub(std.sys.Clock.now())
         if (child.read_stdout_within(mut raw, left) catch { _ => 0 }) == 0 { break }
     }
     std.sys.IoChild.abort(move child)
     read_answer(mut raw, u.host)?
+}
+
+/// The rest of what is asked for, as settings that `curl` reads. On its command line anyone on this
+/// machine could see them.
+fn settings_of(ask: Ask) -> str {
+    let out = ""
+    if ask.method != "GET" { out.push("request = ${quoted(ask.method)}\n") }
+    for h in ask.headers { out.push("header = ${quoted(h)}\n") }
+    if ask.body != "" { out.push("data-raw = ${quoted(ask.body)}\n") }
+    out
+}
+
+priv fn quoted(text: str) -> str {
+    "\"${text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")}\""
 }
 
 /// Splits what curl gave into the head and the page.

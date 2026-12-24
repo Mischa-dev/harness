@@ -139,7 +139,7 @@ pub service Office {
     /// The agent rests, whatever has arrived.
     fn give_up(desk: u64)
     /// Lets a resting agent stay as it is for a moment, in case there is more.
-    fn keep_warm(agent: harness.agent.Agent)
+    fn keep_warm(move agent: harness.agent.Agent)
     fn still_warm(name: str) -> Option<harness.agent.Agent>
     fn cool_down()
     /// The agent's thread is over. Only now can it be woken again.
@@ -194,9 +194,9 @@ pub struct Work {
 
 pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys.Waker): Office
     needs { harness.store.Shelf, std.sys.Clock, std.sys.Fs } {
-    fn keep_warm(agent: harness.agent.Agent) {
+    fn keep_warm(move agent: harness.agent.Agent) {
         board.with_mutex { mut b =>
-            b.warm.push(agent.clone())
+            b.warm.push(agent)
             if b.warm.len() > WARM { let _ = b.warm.try_remove(0) }
         }
     }

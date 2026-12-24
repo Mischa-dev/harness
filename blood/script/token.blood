@@ -39,6 +39,8 @@ priv const BEFORE_VALUE: [str; 12] = [
 
 priv struct Lexer {
     source: str
+    /// Lines at the start that aren't the author's.
+    before: u32
     at: u64 = 0
     line: u32 = 1
     tokens: Vec<Token> = []
@@ -46,8 +48,8 @@ priv struct Lexer {
     open: Vec<u64> = []
 }
 
-pub fn tokenize(source: str) -> Vec<Token> fails { Fault } {
-    let lexer = Lexer { source: source.clone() }
+pub fn tokenize(source: str, before: u32) -> Vec<Token> fails { Fault } {
+    let lexer = Lexer { source: source.clone(), before }
     lexer.run()?
     lexer.tokens
 }
@@ -163,7 +165,7 @@ priv fn Lexer.close(mut l: Lexer, text: str) fails { Fault } {
     }
     let wanted = match l.tokens[start].text { "(" => ")", "[" => "]", _ => "}" }
     if text != wanted {
-        fail l.problem("expected `$wanted` to close line ${l.tokens[start].line}, but found `$text`")
+        fail l.problem("expected `$wanted` to close line ${l.tokens[start].line.saturating_sub(l.before)}, but found `$text`")
     }
     l.tokens[start].partner = here
     l.push(.Mark, text)

@@ -6,7 +6,8 @@
 /// does everything: through the gate, with a yes where one is needed, with a reader for outside words.
 namespace harness.core
 
-/// How calls and reports that belong to a job are addressed: `job:` and its number.
+/// How calls and reports that belong to a job are addressed: `job:` and its number. A call has the number
+/// of the request behind it, and `model:` before that if a model is to see the result.
 pub const JOB: str = "job:"
 /// How a part is addressed by a reminder of its own.
 pub const PART: str = "part:"
@@ -23,54 +24,33 @@ pub fn Call.job(c: Call) -> u64 {
     rest[..rest.find(":") ?? rest.len()].parse_u64() ?? 0
 }
 
+/// Its code gets the result as it is.
+fn Call.for_code(c: Call) -> bool { c.job() != 0 && !c.id.contains(":model:") }
+
 /// What the job asked for with this call.
 priv fn Call.asked(c: Call) -> u64 { c.id[(c.id.rfind(":") ?? 0) + 1..].parse_u64() ?? 0 }
 
-pub fn State.job(s: State, n: u64) -> Option<Job> {
-    let .Some(p) = s.parts else { return .None }
-    for j in p.jobs { if j.n == n { return .Some(j.clone()) } }
-    .None
-}
+/// Where a job is in the list.
+priv fn State.place_of(s: State, n: u64) -> Option<u64> { s.parts.jobs.find_index { j => j.n == n } }
+
+pub fn State.job(s: State, n: u64) -> Option<Job> { if s.place_of(n) is .Some(i) { .Some(s.parts.jobs[i].clone()) } else { .None } }
 
 /// Everything a part keeps in this agent.
-pub fn State.kept_by(s: State, part: str) -> Vec<Thing> {
-    let .Some(p) = s.parts else { return [] }
-    [t.clone() for t in p.things if t.part == part]
-}
+pub fn State.kept_by(s: State, part: str) -> Vec<Thing> { [t.clone() for t in s.parts.things if t.part == part] }
 
-fn State.edit_parts(mut s: State, edit: (mut Parts) -> ()) {
-    let p = std.mem.take(mut s.parts) ?? Parts {}
-    edit(mut p)
-    s.put_back(move p)
-}
+/// The job that the model call which just ended was for, or 0.
+fn State.thinking(mut s: State) -> u64 { std.mem.replace(mut s.parts.thinks, 0) }
 
-priv fn State.put_back(mut s: State, move p: Parts) {
-    let empty = p == (Parts {})
-    s.parts = if empty { .None } else { .Some(move p) }
-}
-
-priv fn State.edit_job(mut s: State, n: u64, edit: (mut Job) -> ()) {
-    s.edit_parts { mut p => for j in mut p.jobs { if j.n == n { edit(mut j) } } }
-}
-
-/// The job that the model call which just ended was for.
-fn State.thinking(mut s: State) -> Option<u64> {
-    let .Some(p) = s.parts else { return .None }
-    if p.thinks == 0 { return .None }
-    let n = p.thinks
-    s.edit_parts { mut p => p.thinks = 0 }
-    .Some(n)
+/// Gives a job what it asked for.
+priv fn State.give(mut s: State, n: u64, asked: u64, move what: Came) {
+    if s.place_of(n) is .Some(i) { s.parts.jobs[i].did.push(Did { asked, what }) }
 }
 
 /// Gives a job what it asked for last.
-fn State.came(mut s: State, n: u64, move what: Came) {
-    s.edit_job(n) { mut j => j.did.push(.{ asked: j.asked, what: what.clone() }) }
-}
+fn State.came(mut s: State, n: u64, move what: Came) { if s.place_of(n) is .Some(i) { s.give(n, s.parts.jobs[i].asked, what) } }
 
 fn State.drop_job(mut s: State, n: u64) {
-    let p = std.mem.take(mut s.parts) ?? Parts {}
-    p.jobs.retain { j => j.n != n }
-    s.put_back(move p)
+    if s.place_of(n) is .Some(i) { let _ = s.parts.jobs.try_remove(i) }
     s.aside.retain { c => c.job() != n || !(c.phase is .Held { .. }) }
 }
 
@@ -84,13 +64,13 @@ fn State.hold_for_job(mut s: State, i: u64, until: i64) {
 /// Outside words that a job asked for. Its code may look at them raw, since it follows no orders. False if
 /// they are for the agent itself.
 fn State.hand_to_job(mut s: State, n: u64, text: str) -> bool {
-    for c in s.calls { if c.n == n && c.job() != 0 && !(c.phase is .Done { .. }) { s.give_raw(c.clone(), text); return true } }
-    for c in s.aside { if c.n == n && c.job() != 0 && !(c.phase is .Done { .. }) { s.give_raw(c.clone(), text); return true } }
+    for c in s.calls { if c.n == n && c.for_code() && !(c.phase is .Done { .. }) { s.give_raw(c.clone(), text); return true } }
+    for c in s.aside { if c.n == n && c.for_code() && !(c.phase is .Done { .. }) { s.give_raw(c.clone(), text); return true } }
     false
 }
 
 priv fn State.give_raw(mut s: State, call: Call, text: str) {
-    s.edit_job(call.job()) { mut j => j.did.push(.{ asked: call.asked(), what: .Text { text: text.clone(), failed: false, outside: true } }) }
+    s.give(call.job(), call.asked(), .Text { text: text.clone(), failed: false, outside: true })
     s.calls.retain { c => c.n != call.n }
     s.aside.retain { c => c.n != call.n }
     s.collect_for_jobs()
@@ -99,16 +79,14 @@ priv fn State.give_raw(mut s: State, call: Call, text: str) {
 /// Takes wiped words out of what parts keep. What a job was given can't be changed without its code
 /// losing its way, so a job that has them ends.
 fn State.wipe_parts(mut s: State, words: str) {
-    let p = std.mem.take(mut s.parts) ?? Parts {}
-    for t in mut p.things { t.text = without(t.text, words) }
-    p.added = without(p.added, words)
-    p.nudge = without(p.nudge, words)
+    for t in mut s.parts.things { t.text = without(t.text, words) }
+    s.parts.added = without(s.parts.added, words)
+    s.parts.nudge = without(s.parts.nudge, words)
     let over: Vec<u64> = []
-    for j in p.jobs {
+    for j in s.parts.jobs {
         let has = has(j.input, words) || j.did.any({ d => match d.what { .Text { text, .. } | .Report { text, .. } => has(text, words), .Reply(r) => has(r.words(), words) } })
         if has { over.push(j.n) }
     }
-    s.put_back(move p)
     for n in over {
         if s.turn is .Some(t) && t.job == n { s.edit_turn { mut t => t.job = 0 } }
         s.drop_job(n)
@@ -119,13 +97,13 @@ priv fn has(text: str, words: str) -> bool { without(text, words) != text }
 
 /// Hands results to the jobs that asked for them.
 fn State.collect_for_jobs(mut s: State) {
-    if s.parts is .None { return }
+    if s.parts.jobs.is_empty() { return }
     let all = s.aside.clone()
     all.append_cloned(s.calls)
     for c in all {
         let n = c.job()
         if n == 0 { continue }
-        if c.phase is .Done { text, failed } { s.edit_job(n) { mut j => j.did.push(.{ asked: c.asked(), what: .Text { text: text.clone(), failed, outside: false } }) } }
+        if c.phase is .Done { text, failed } { s.give(n, c.asked(), .Text { text: text.clone(), failed, outside: false }) }
     }
     s.calls.retain { c => c.job() == 0 || !(c.phase is .Done { .. }) }
     s.aside.retain { c => c.job() == 0 || !(c.phase is .Done { .. }) }
@@ -136,8 +114,7 @@ fn State.collect_for_jobs(mut s: State) {
 priv fn State.set_aside(mut s: State, n: u64) {
     let .Some(t) = s.turn else { return }
     if t.job != n { return }
-    let turn = t.clone()
-    s.edit_job(n) { mut j => j.turn = .Some(turn.clone()) }
+    if s.place_of(n) is .Some(i) { s.parts.jobs[i].turn = .Some(t.clone()) }
     s.turn = .None
 }
 
@@ -145,17 +122,14 @@ priv fn State.set_aside(mut s: State, n: u64) {
 fn State.report_to_job(mut s: State, w: Worker, text: str) -> bool {
     if !w.reply_to.starts_with(JOB) { return false }
     let n = w.reply_to[JOB.len()..].parse_u64() ?? 0
-    if s.job(n) is .None { return false }
-    s.edit_job(n) { mut j =>
-        j.did.push(.{ asked: 0, what: .Report { worker: w.n, text: text.clone() } })
-        if j.wait == .Worker(w.n) { j.wait = .Nothing }
-    }
+    let .Some(i) = s.place_of(n) else { return false }
+    s.give(n, 0, .Report { worker: w.n, text: text.clone() })
+    if s.parts.jobs[i].wait is .Worker(here) && here == w.n { s.parts.jobs[i].wait = .Nothing }
     true
 }
 
 /// What comes next for the jobs, if it is their turn.
 fn State.next_for_jobs(s: State, rules: Rules, now: i64) -> Option<Step> {
-    let .Some(p) = s.parts else { return .None }
     let ready: u64 = 0
     if s.turn is .Some(t) {
         if t.job == 0 { return .None }
@@ -163,7 +137,7 @@ fn State.next_for_jobs(s: State, rules: Rules, now: i64) -> Option<Step> {
     } else {
         // Someone who writes goes before work that can wait.
         if s.owner_waits() { return .None }
-        for j in p.jobs {
+        for j in s.parts.jobs {
             if s.aside.any({ c => c.job() == j.n }) { continue }
             let here = match j.wait { .Nothing => true, .Time(at) => now >= at, .Worker(_) => false }
             if !here { continue }
@@ -176,83 +150,75 @@ fn State.next_for_jobs(s: State, rules: Rules, now: i64) -> Option<Step> {
     if now < s.retry_at { return .Some(.Rest { until: .Some(s.retry_at) }) }
     if broke(s, rules, now) is .Some(why) { return .Some(.Record(.Paused { why })) }
     let given: u64 = 0
-    let .Some(job) = s.job(ready) else { return .None }
+    let .Some(i) = s.place_of(ready) else { return .None }
+    let job: view Job = s.parts.jobs[i]
     for d in job.did { given += match d.what { .Text { text, .. } | .Report { text, .. } => text.len(), .Reply(r) => r.words().len() } }
     if job.did.len() > rules.job_steps || given > MOST_GIVEN { return .Some(.Record(.Settled { job: ready, words: "it took more steps than it may", failed: true })) }
     .Some(.Drive { job: ready })
 }
 
 fn State.begin_job(mut s: State, part: str, entry: str, input: str, to: str) {
-    let p = std.mem.take(mut s.parts) ?? Parts {}
     // Whatever it is, it doesn't come faster than it can be done.
-    let twice = p.jobs.any({ j => j.part == part && j.entry == entry && j.input == input && j.to == to })
-    if p.jobs.len() < MOST_JOBS && !twice {
-        p.begun += 1
-        p.jobs.push(Job { n: p.begun, part: part.clone(), entry: entry.clone(), input: input.clone(), to: to.clone() })
+    if s.parts.jobs.any({ j => j.part == part && j.entry == entry && j.input == input && j.to == to }) || s.parts.jobs.len() >= MOST_JOBS { return }
+    s.parts.begun += 1
+    s.parts.jobs.push(Job { n: s.parts.begun, part: part.clone(), entry: entry.clone(), input: input.clone(), to: to.clone() })
+}
+
+/// The turn that just started belongs to a job, which gets what the agent would have been asked.
+fn State.drive_turn(mut s: State) {
+    s.asking = false
+    let input = ""
+    if s.messages.len() > 0 {
+        for part in s.messages[s.messages.len() - 1].parts { if part is .Text(text) { if input != "" { input.push("\n\n") }; input.push(text) } }
     }
-    s.put_back(move p)
+    s.parts.begun += 1
+    let n = s.parts.begun
+    s.parts.jobs.push(Job { n, input })
+    s.edit_turn { mut t => t.job = n; t.steps = 0 }
 }
 
 fn State.apply_part(mut s: State, event: Event) {
     match event {
         .Put { part, key, text, outside } => {
-            let p = std.mem.take(mut s.parts) ?? Parts {}
-            p.things.retain { t => t.part != part || t.key != key }
-            if text != "" { p.things.push(.{ part: part.clone(), key: key.clone(), text: text.clone(), outside }) }
-            s.put_back(move p)
+            s.parts.things.retain { t => t.part != part || t.key != key }
+            if text != "" { s.parts.things.push(.{ part: part.clone(), key: key.clone(), text: text.clone(), outside }) }
         }
-        .Added { text } => s.edit_parts { mut p => p.added = if p.added == "" { text.clone() } else { "${p.added}\n\n$text" } }
-        .Nudged { text } => s.edit_parts { mut p => p.nudge = text.clone() }
+        .Added { text } => s.parts.added = if s.parts.added == "" { text.clone() } else { "${s.parts.added}\n\n$text" }
+        .Nudged { text } => s.parts.nudge = text.clone()
         .Began { part, entry, input, to } => s.begin_job(part, entry, input, to)
-        .Drove { offset } => {
-            if s.asking || s.calls.len() > 0 || s.turn is .Some(_) { return }
-            s.ask(0, offset)
-            s.asking = false
-            let input = ""
-            if s.messages.len() > 0 {
-                for part in s.messages[s.messages.len() - 1].parts { if part is .Text(text) { if input != "" { input.push("\n\n") }; input.push(text) } }
-            }
-            let n: u64 = 0
-            s.edit_parts { mut p =>
-                p.begun += 1
-                n = p.begun
-                p.jobs.push(Job { n, input: input.clone() })
-            }
-            s.edit_turn { mut t => t.job = n; t.steps = 0 }
-        }
         .Thinks { job, asked, reserve, offset } => {
-            if s.asking || s.calls.len() > 0 || s.job(job) is .None { return }
+            if s.asking || s.calls.len() > 0 { return }
+            let .Some(i) = s.place_of(job) else { return }
             s.budget.turn_to(s.at + offset.to_i64() * 60_000)
             s.asking = true
             s.budget.reserved = reserve
-            s.edit_parts { mut p => p.thinks = job }
-            s.edit_job(job) { mut j => j.asked = asked }
+            s.parts.thinks = job
+            s.parts.jobs[i].asked = asked
             s.edit_turn { mut t => t.steps += 1 }
         }
         .Wished { job, calls } => {
-            if s.asking || s.calls.len() > 0 || s.job(job) is .None { return }
+            if s.asking || s.calls.len() > 0 || s.place_of(job) is .None { return }
             for c in calls {
                 s.numbered += 1
-                s.calls.push(Call { n: s.numbered, id: "$JOB$job:${c.asked}", name: c.name.clone(), arguments: c.arguments.clone(), phase: .Waiting })
+                s.calls.push(Call { n: s.numbered, id: "$JOB$job:${if c.model { "model:" } else { "" }}${c.asked}", name: c.name.clone(), arguments: c.arguments.clone(), phase: .Waiting })
             }
         }
-        .Learned { job, asked, text, outside } => s.edit_job(job) { mut j => j.did.push(.{ asked, what: .Text { text: text.clone(), failed: false, outside } }) }
+        .Learned { job, asked, text, outside } => s.give(job, asked, .Text { text: text.clone(), failed: false, outside })
         .Parked { job, asked, wait } => {
+            let .Some(i) = s.place_of(job) else { return }
             // The report may have come while it was running.
             let here = false
-            if wait is .Worker(w) && s.job(job) is .Some(j) { for d in j.did { if d.what is .Report { worker, .. } && worker == w { here = true } } }
-            s.edit_job(job) { mut j => j.asked = asked; j.wait = if here { .Nothing } else { wait.clone() } }
+            if wait is .Worker(w) { for d in s.parts.jobs[i].did { if d.what is .Report { worker, .. } && worker == w { here = true } } }
+            s.parts.jobs[i].asked = asked
+            s.parts.jobs[i].wait = if here { .Nothing } else { wait.clone() }
             s.set_aside(job)
         }
         .Woke { job } => {
-            let .Some(old) = s.job(job) else { return }
+            let .Some(i) = s.place_of(job) else { return }
             if s.turn is .Some(_) { return }
-            s.edit_job(job) { mut j =>
-                if j.wait is .Time(_) { j.did.push(.{ asked: j.asked, what: .Text { text: "", failed: false, outside: false } }) }
-                j.wait = .Nothing
-                j.turn = .None
-            }
-            s.turn = old.turn.clone()
+            if s.parts.jobs[i].wait is .Time(_) { s.came(job, .Text { text: "", failed: false, outside: false }) }
+            s.parts.jobs[i].wait = .Nothing
+            s.turn = std.mem.replace(mut s.parts.jobs[i].turn, .None)
         }
         .Settled { job, words, failed } => s.settle(job, words, failed)
         _ => {}

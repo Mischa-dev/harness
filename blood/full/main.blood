@@ -12,6 +12,7 @@ harness phone                 the same on your phone, through a Telegram bot of 
 harness tell NAME FROM        tell it something from outside, given as standard input
 harness log NAME [LINES]      what happened, newest last
 harness servers NAME          ask an MCP server for its tools, so you can allow them
+harness part                  parts: what others or you add to an agent
 harness check                 look for mistakes in the settings
 harness start                 run in this terminal
 harness hook SETTINGS         let other systems wake an agent, with signed webhooks
@@ -48,6 +49,7 @@ pub fn main() -> u8 {
                 "tell" if given == 3 => tell(root, args[1], args[2])?
                 "log" if given == 2 || given == 3 => log(root, args[1], if given == 3 { args[2].parse_u64() ?? 40 } else { 40 })?
                 "servers" if given == 2 => review(root, args[1])?
+                "part" => return part_command(root, args[1..].to_vec())?
                 "check" if given == 1 => { if !check(root)? { return 1 } }
                 "start" if given == 1 => provide { std.tasks.PoolTasks } { start(root)? }
                 "remove" if given == 2 => remove(root, args[1])?

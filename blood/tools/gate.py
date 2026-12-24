@@ -89,6 +89,12 @@ class Life:
     def ask(self, text):
         self.s.sendall(json.dumps({"to": "ada", "say": text}).encode() + b"\n")
         while "said" not in json.loads(self.f.readline()): pass
+    def settle(self):
+        """Waits until nothing runs any more."""
+        spent = lambda: [open(f"/proc/{p}/schedstat").read().split()[0] for p in self.pids()] + [open(f"/proc/{p}/task/{t}/schedstat").read().split()[0] for p in self.pids() for t in os.listdir(f"/proc/{p}/task")]
+        old, still = None, 0
+        while still < 3:
+            time.sleep(0.004); new = spent(); still = still + 1 if new == old else 0; old = new
     def pids(self):
         """The host and everything below it."""
         out, new = [], [self.host.pid]
@@ -113,7 +119,8 @@ def whole(bin, few=20, many=120):
     """The complete program: instructions to start and stop, and for each turn, over every process."""
     def once(n):
         d = tempfile.mkdtemp(); l = Life(bin, ("valgrind", "--tool=callgrind", "--trace-children=yes", f"--callgrind-out-file={d}/%p"))
-        for i in range(n): l.ask(f"Please note that the painter moved to day {i}.")
+        # The next message comes once the agent rests, as it does with people. Otherwise it is chance which of them share a wake.
+        for i in range(n): l.ask(f"Please note that the painter moved to day {i}."); l.settle()
         l.end(counted=True); t = sum(int(re.search(r"^(?:summary|totals): (\d+)", p.read_text(), re.M)[1]) for p in pathlib.Path(d).iterdir()); shutil.rmtree(d); return t
     totals = [once(n) for n in (0, few, many)]
     return {"harness_start_instructions": totals[0], "harness_turn_instructions": (totals[2] - totals[1]) / (many - few)}
@@ -189,7 +196,7 @@ def main():
     p.add_argument("--exact", action="store_true"); p.add_argument("--timed", action="store_true"); p.add_argument("--accept", metavar="WHY"); p.add_argument("--json")
     o = p.parse_args(); both = not (o.exact or o.timed); make_fixed()
     # Always built here: numbers of an older build look just as good.
-    subprocess.run(["make", "-j4", "small-now"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["make", "-j4", "small-now"], cwd=HERE, check=True, stdout=subprocess.DEVNULL)
     accepted = json.loads((GATE / "accepted.json").read_text())["numbers"] if (GATE / "accepted.json").exists() else {}
     rows, bad, unknown = [], [], []
     if o.exact or both:
@@ -229,4 +236,4 @@ def main():
         (GATE / "accepted.json").write_text(json.dumps({"why": o.accept, "when": time.strftime("%Y-%m-%d"), "numbers": {r["name"]: r["now"] for r in rows}}, indent=1) + "\n"); print("\naccepted")
     print("\n" + (f"{len(bad)} past the gate: {', '.join(bad)}" if bad else "everything is within its budget")); sys.exit(bool(bad))
 
-main()
+if __name__ == "__main__": main()

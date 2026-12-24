@@ -48,6 +48,8 @@ pub struct Needs {
     pub secrets: Vec<str> = []
     /// Asking a model, which costs money.
     pub model: bool = false
+    /// Seeing the conversation and what the agent keeps, with `host.look`.
+    pub look: bool = false
 }
 
 /// The part can't be used. The text is for whoever wrote it.
@@ -68,7 +70,10 @@ pub fn is_name(name: str) -> bool {
 pub fn Part.read(name: str, source: str) -> Part fails { Broken } {
     if !is_name(name) { fail Broken { why: "a part's name has small letters, digits, - and _" } }
     let p = Part { name: name.clone(), source: source.clone(), mark: mark_of(source), shape: Shape { needs: Needs {} } }
-    let told = provide { harness.script.Door.Shut } { p.play("describe", "", "null", LOOK)? }
+    let s = p.play("describe", "", "null", LOOK)
+    // Nothing may be asked for while it only says what it is.
+    while s.next() is .Some(_) { s.give(.Err(.{ message: "`host` works only inside the functions of a part, not while its file is read", stop: true })) }
+    let told = ended(s.end())?
     p.shape = shape_of(std.json.Value.parse(told) ?? .Null)?
     p
 }
@@ -80,21 +85,18 @@ priv const LOOK: harness.script.Limits = harness.script.Limits { steps: 2_000_00
 pub const RUN: harness.script.Limits = harness.script.Limits { source: MOST_SOURCE + 16_384 }
 pub const MOST_SOURCE: u64 = 262_144
 
-/// Nothing may be asked for while a part only says what it is.
-priv layer harness.script.Door.Shut: harness.script.Door {
-    fn call(_name: str, _arguments: std.json.Value) -> std.json.Value fails { harness.script.ToolProblem } {
-        fail harness.script.ToolProblem { message: "`host` works only inside the functions of a part, not while its file is read", stop: true }
-    }
-}
-
-/// Runs one of its functions, and answers with the JSON it returned.
-pub fn Part.play(p: Part, what: str, name: str, input: str, limits: harness.script.Limits) -> str needs { harness.script.Door } fails { Broken } {
+/// One of its functions, ready to run.
+fn Part.play(p: Part, what: str, name: str, input: str, limits: harness.script.Limits) -> harness.script.Script {
     let script = "$PRELUDE${p.source}\n})();\nreturn __go(${std.json.encode(what)}, ${std.json.encode(name)}, $input, ${p.config})"
     let own = limits
     own.before = lines_before()
-    let done = harness.script.run(script, ["__host"], own)
-    if done.error is .Some(e) { fail Broken { why: e.message, line: e.line } }
-    done.value
+    harness.script.start(script, ["__host"], own)
+}
+
+/// The JSON it returned.
+fn ended(done: harness.script.Outcome) -> str fails { Broken } {
+    if done.error is .Some(e) { fail Broken { why: e.message.clone(), line: e.line } }
+    done.value.clone()
 }
 
 priv fn shape_of(v: std.json.Value) -> Shape fails { Broken } {
@@ -126,14 +128,15 @@ priv fn shape_of(v: std.json.Value) -> Shape fails { Broken } {
 }
 
 priv fn needs_of(v: std.json.Value) -> Needs fails { Broken } {
-    let n = Needs { tools: strings(v, "tools"), secrets: strings(v, "secrets"), model: truth(v, "model") }
+    let n = Needs { tools: strings(v, "tools"), secrets: strings(v, "secrets"), model: truth(v, "model"), look: truth(v, "look") }
     if v is .Object { keys, .. } {
-        let known: Vec<str> = ["tools", "reach", "secrets", "model"]
-        for i in 0..keys.len() { if !known.contains(keys.get(i)) { fail Broken { why: "`needs` has tools, reach, secrets and model, and not `${keys.get(i)}`" } } }
+        let known: Vec<str> = ["tools", "reach", "secrets", "model", "look"]
+        for i in 0..keys.len() { if !known.contains(keys.get(i)) { fail Broken { why: "`needs` has tools, reach, secrets, model and look, and not `${keys.get(i)}`" } } }
     }
     for r in strings(v, "reach") {
         let (host, write) = if r.starts_with("write ") { (r[6..].trim(), true) } else { (r.trim(), false) }
-        if host == "" || host.contains("/") || host.contains(" ") { fail Broken { why: "`reach` takes names of hosts, such as \"api.example.com\", or \"write api.example.com\" to change things there" } }
+        let bare = if host.starts_with("http://") { host[7..].clone() } else { host.clone() }
+        if bare == "" || bare.contains("/") || bare.contains(" ") { fail Broken { why: "`reach` takes names of hosts, such as \"api.example.com\", or \"write api.example.com\" to change things there" } }
         n.read.push(host.clone())
         if write { n.write.push(host.clone()) }
     }

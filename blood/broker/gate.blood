@@ -4,11 +4,14 @@ namespace harness.broker
 
 const MAX_REQUEST: u64 = 33_554_432
 const TOKEN_HEADER: str = "x-harness-proxy-token"
+/// Names the host the caller means. Its path is then the whole path there, and a key that belongs to
+/// another host isn't used.
+const FOR_HEADER: str = "x-harness-for"
 
 /// Credentials a caller may not send on: the route's key is the only one that goes upstream.
-const CREDENTIALS: [str; 8] = [
+const CREDENTIALS: [str; 9] = [
     "authorization", "proxy-authorization", "cookie", "x-api-key", "api-key", "x-goog-api-key",
-    "x-harness-proxy-token", "host",
+    "x-harness-proxy-token", "x-harness-for", "host",
 ]
 
 /// The answer to a request that goes nowhere.
@@ -26,7 +29,8 @@ pub struct Request {
     /// Where the path below the route and the query are in the head.
     pub target_at: u64
     pub target_end: u64
-    pub get: bool
+    /// The method is the head up to here.
+    pub method_end: u64
     pub body: Body
     /// The caller is waiting to be told to send its body.
     pub waits: bool
@@ -48,6 +52,7 @@ pub fn admit(head: [u8], s: Settings, over_tcp: bool) -> Request fails { Refusal
     if !line[target_end..].eq(b" HTTP/1.1") { fail Refusal { status: 505, why: "only HTTP/1.1" } }
 
     let host: Option<[u8]> = .None
+    let meant: Option<[u8]> = .None
     let token_ok = !over_tcp
     let waits = false
     while take_field(head, mut at)? is .Some(field) {
@@ -56,6 +61,9 @@ pub fn admit(head: [u8], s: Settings, over_tcp: bool) -> Request fails { Refusal
         if same_word(field.name, "host") {
             if host.is_some() { fail BadHttp {} }
             host = .Some(field.value)
+        } else if same_word(field.name, FOR_HEADER) {
+            if meant.is_some() { fail BadHttp {} }
+            meant = .Some(field.value)
         } else if same_word(field.name, TOKEN_HEADER) {
             if s.token is .Some(token) { token_ok = token_ok || token.matches(field.value) }
         } else if same_word(field.name, "expect") {
@@ -76,15 +84,28 @@ pub fn admit(head: [u8], s: Settings, over_tcp: bool) -> Request fails { Refusal
     let .Some(route) = s.route_named(target[1..slash]) else { fail Refusal { status: 404, why: "no such route" } }
     // TRACE above all would send the request back, key included.
     let get = method.eq(b"GET")
-    if !get && !method.eq(b"POST") { fail Refusal { status: 405, why: "only GET and POST" } }
+    if !get && !(method.eq(b"POST") || method.eq(b"PUT") || method.eq(b"PATCH") || method.eq(b"DELETE")) {
+        fail Refusal { status: 405, why: "only GET, POST, PUT, PATCH and DELETE" }
+    }
     let query = target.find_byte(slash, target.len(), '?')
     if !is_safe_path(target[slash..query]) || !is_safe_query(target[query..]) {
         fail Refusal { status: 400, why: "that path leaves the route" }
     }
+    let below = slash
+    if meant is .Some(meant) {
+        let upstream = s.routes[route].upstream
+        if !same_word(meant, upstream.authority) { fail Refusal { status: 403, why: "that key is for another host" } }
+        let base = upstream.path
+        let after = slash + base.len()
+        if !target[slash..].starts_with(base) || (after < target.len() && target[after] != '/' && target[after] != '?') {
+            fail Refusal { status: 403, why: "that key is for another path" }
+        }
+        below = after
+    }
     if body.framing == .Length && body.left > MAX_REQUEST { fail Refusal { status: 413, why: "the request is too large" } }
     body.room = MAX_REQUEST
     if body.framing == .None && !get { body = Body { framing: .Length } }
-    Request { route, get, body, waits, fields_at, target_at: path_at + slash, target_end }
+    Request { route, method_end, body, waits, fields_at, target_at: path_at + below, target_end }
 }
 
 priv fn from_elsewhere() -> Refusal { Refusal { status: 403, why: "only local programs may call" } }
@@ -126,7 +147,8 @@ priv fn is_safe_query(query: [u8]) -> bool {
 /// Writes the request that goes to the provider: the caller's, without its credentials and
 /// anything about its connection, and with the route's own headers and key.
 pub fn Request.push_to(r: Request, head: [u8], route: Route, mut out: std.bytes.Bytes) fails { BadHttp } {
-    out.push_str(if r.get { "GET " } else { "POST " })
+    out.push_bytes(head[..r.method_end])
+    out.push_str(" ")
     let target = head[r.target_at..r.target_end]
     out.push_str(route.upstream.path)
     if route.in_path { route.credential.push_to(mut out) } else if route.upstream.path.is_empty() && target.is_empty() { out.push_str("/") }

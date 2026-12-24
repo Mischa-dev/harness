@@ -2,8 +2,8 @@
 /// its owner's network, so it only goes where anyone on the internet could.
 namespace harness.page
 
-/// The address isn't one that may be opened.
-struct NotThere { why: str }
+/// The address isn't one that may be opened, or nobody answers there.
+pub struct NotThere { pub why: str }
 
 fn is_public(ip: std.sys.IpAddr) -> bool {
     match ip {

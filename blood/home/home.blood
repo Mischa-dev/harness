@@ -7,6 +7,7 @@
 /// agents/ada/settings   what differs from the defaults
 /// agents/ada/skills/    how to do particular things: NAME/SKILL.md
 /// agents/ada/files/     where her tools may read and write
+/// parts/                what was added to this program: NAME.js
 /// store/                everything that ever happened to anyone
 /// ```
 namespace harness.home
@@ -44,6 +45,8 @@ pub struct Agent {
     /// Programs it may start.
     pub programs: Vec<str>
     pub skills: Vec<Skill>
+    /// Parts it has, in the order they are asked.
+    pub parts: Vec<PartLine>
     /// MCP servers whose tools it gets.
     pub servers: Vec<str>
     /// The server that is its own account in Agent Workspace, and its owner's account id there.
@@ -53,6 +56,16 @@ pub struct Agent {
     /// Whether it can look at the history of its work area, and add to it.
     pub git: bool = false
     pub worker_limit: u64
+}
+
+/// A part that the owner agreed to, as `part NAME MARK` and lines such as `set NAME city "Berlin"`.
+pub struct PartLine {
+    pub at: harness.settings.Setting
+    pub name: str
+    /// Tells the very file that the owner agreed to. `any` is whatever the file says by now.
+    pub mark: str
+    /// Fields of a JSON object.
+    pub config: str
 }
 
 pub struct Skill {
@@ -172,7 +185,7 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
     let files = if own_name == name { "$folder/files" } else { "$folder/files/$own_name" }
     let a = Agent {
         name: name.clone(), system: "", models: [], helper: "", programs: [], skills: skills_in(folder),
-        servers: [], workspace: "", workspace_owner: "", worker_limit: 1_000_000,
+        parts: [], servers: [], workspace: "", workspace_owner: "", worker_limit: 1_000_000,
         policy: harness.policy.Policy.conservative(files), rules: harness.core.Rules { gather: 60_000, sift: true, found: 2_500 },
     }
     let owner = "your owner"
@@ -228,6 +241,22 @@ priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, 
         "ask" => a.policy.approval_required.push(s.value.clone())
         "zone" => { a.rules.offset = offset(s, now)? }
         "server" => a.servers.push(s.value.clone())
+        "part" => {
+            let gap = s.value.find(" ") ?? s.value.len()
+            let name = s.value[..gap].clone()
+            if a.parts.any({ p => p.name == name }) { fail s.wrong("this part is here twice") }
+            a.parts.push(PartLine { at: s.clone(), name, mark: s.value[gap..].trim(), config: "" })
+        }
+        "set" => {
+            let words = s.value.split(" ")
+            let named: Option<u64> = a.parts.find_index({ p => p.name == words[0] })
+            let .Some(i) = named else { fail s.wrong("`set` needs the name of a part from a `part` line above it") }
+            if words.len() < 3 { fail s.wrong("it looks like `set PART NAME VALUE`") }
+            let value = s.value[words[0].len() + words[1].len() + 2..].trim()
+            let parsed: Option<std.json.Value> = try std.json.Value.parse(value)
+            if a.parts[i].config != "" { a.parts[i].config.push(",") }
+            a.parts[i].config.push("${std.json.encode(words[1])}:${if parsed is .Some(_) { value } else { std.json.encode(value) }}")
+        }
         "workspace" => {
             let words = [w.clone() for w in s.value.split(" ") if w != ""]
             if words.len() != 2 { fail s.wrong("`workspace` needs a server and your account id there") }

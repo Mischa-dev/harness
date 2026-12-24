@@ -234,9 +234,9 @@ priv fn Agent.drive(mut a: Agent, setup: Setup, n: u64) -> Driven needs { Moment
 
 /// Has the model asked what is in its conversation now, or what a job wants to know.
 priv fn Agent.send(mut a: Agent, setup: Setup) needs { Moments, Mind, Door, harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
-    if a.state.parts is .Some(p) && p.thinks != 0 {
+    if a.state.parts.thinks != 0 {
         // Its code asks for the same again, and nothing of that is new.
-        let n = p.thinks
+        let n = a.state.parts.thinks
         if a.drive(setup, n).ask is .Some(r) { if put(r) is .Some(e) { a.hear(setup, e.clone()) } } else { a.note(.Failed { why: .Interrupted, retry_after_ms: 0 }) }
         return
     }

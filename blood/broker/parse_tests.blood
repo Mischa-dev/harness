@@ -46,7 +46,8 @@ test "refusals come in a fixed order" {
     assert sent_for("PUT /q/%2e HTTP/1.1\r\n$LOCAL$page\r\n", true) == "403"
     assert sent_for("PUT /q/%2e HTTP/1.1\r\n$LOCAL\r\n", true) == "401"
     assert sent_for("PUT /q/%2e HTTP/1.1\r\n$LOCAL\r\n", false) == "404"
-    assert sent_for("PUT /p/%2e HTTP/1.1\r\n$LOCAL\r\n", false) == "405"
+    assert sent_for("TRACE /p/%2e HTTP/1.1\r\n$LOCAL\r\n", false) == "405"
+    assert sent_for("PUT /p/%2e HTTP/1.1\r\n$LOCAL\r\n", false) == "400"
     assert sent_for("GET /p/%2e HTTP/1.1\r\n$LOCAL\r\n", false) == "400"
     assert sent_for("POST /p/x HTTP/1.1\r\n${LOCAL}content-length: 33554433\r\n\r\n", false) == "413"
     assert sent_for("POST /p/x HTTP/1.1\r\n${LOCAL}x-harness-proxy-token: tok\r\n\r\n", true).starts_with("POST /api/x ")

@@ -1,0 +1,31 @@
+/// Running a piece of a part without an agent, for whoever writes it.
+namespace harness.parts
+
+layer harness.policy.Toolbox.Nothing: harness.policy.Toolbox {
+    fn specs() -> Vec<harness.core.ToolSpec> { [] }
+    fn effects(_name: str, _arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } { fail harness.policy.ToolFailed { why: "there is no agent here whose tools it could use" } }
+    fn run(_call: harness.policy.Cleared, _me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } { fail harness.policy.ToolFailed { why: "there is no agent here whose tools it could use" } }
+}
+
+layer harness.agent.Door.Nobody: harness.agent.Door {
+    fn take() -> Vec<harness.core.Event> { [] }
+    fn letters() -> bool { false }
+    fn urgent() -> bool { false }
+    fn stopped() -> bool { false }
+    fn show(_what: harness.agent.Shown) {}
+}
+
+/// What a tool, or a command that answers at once, gives for this input.
+pub fn try_out(p: Part, is_tool: bool, name: str, input: str, now: i64) -> Result<str, Broken> needs { Web, std.sys.Fs } {
+    try {
+        let v = std.json.Value.parse(input) catch { _ => fail Broken { why: "the input isn't JSON. It looks like '{\"who\":\"Bo\"}'" } }
+        for t in p.shape.tools { if is_tool && t.spec.name == name {
+            harness.policy.validate(json(t.spec.parameters), v) catch { harness.policy.Misfit { problem } => fail Broken { why: problem } }
+        } }
+        let me = harness.policy.Caller { name: "you", home: "/", state: .{}, now, rules: .{} }
+        let walls = harness.policy.Policy.conservative("/")
+        let done = provide { harness.policy.Toolbox.Nothing, harness.agent.Door.Nobody } { quick(p, walls, if is_tool { "tool" } else { "command" }, name, input, me)? }
+        let answer = json(done.value)
+        if answer is .Str { value } { value.clone() } else { done.value }
+    }
+}

@@ -164,8 +164,10 @@ pub enum Event {
 }
 
 /// A call that the code of a job asks for. `asked` tells whether it asks for the same when it runs again.
+/// With `model` the result is for a model, so it is made ready like those of the agent itself: a reader
+/// goes over outside words, and long ones are cut. Without it the code gets all of it as it is.
 @derive(Eq, Hash, bind.Pack)
-pub struct Wish { pub asked: u64, pub name: str, pub arguments: str }
+pub struct Wish { pub asked: u64, pub name: str, pub arguments: str, pub model: bool = false }
 
 /// What a job waits for.
 @derive(Eq, Hash, bind.Pack)

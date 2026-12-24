@@ -78,14 +78,14 @@ fn tools_of(v: std.json.Value, all: [harness.core.ToolSpec]) -> Vec<harness.core
 }
 
 /// What `host.ask` says as a request. Who the agent is comes first unless the part says otherwise.
-fn Run.request_of(r: Run, op: std.json.Value) -> harness.core.Request needs { harness.policy.Toolbox } fails { harness.script.ToolProblem } {
+fn Run.request_of(r: Run, op: std.json.Value, tools: Vec<harness.core.ToolSpec>) -> harness.core.Request fails { harness.script.ToolProblem } {
     let messages = messages_of(op)?
     if messages.is_empty() { fail wrong("`host.ask` needs `messages`, or just a text") }
     if messages[messages.len() - 1].role != .User { fail wrong("the last message to a model has to be from the user") }
     let most = harness.own.number(op, "max_output") ?? 8_192
     harness.core.Request {
         system: if op.get_view("system") is .Some(s) { s.as_str() ?? "" } else { r.me.system.clone() },
-        tools: tools_of(op, r.gate().specs())?,
+        tools: tools_of(op, tools)?,
         stable: messages.len() - 1, messages, max_output: std.num.clamp<i64>(most, 16, 65_536).to_u64(),
     }
 }

@@ -2,12 +2,10 @@
 /// line. A tool's result is fixed, and `{"fails": "why"}` makes a tool that fails.
 namespace harness.script_cli
 
-priv layer Fixed(tools: view std.json.Value): harness.script.Door {
-    fn call(name: str, arguments: std.json.Value) -> std.json.Value fails { harness.script.ToolProblem } {
-        let .Some(result) = tools.get_view(name) else { fail harness.script.ToolProblem { message: "there is no such tool" } }
-        if result.get_view("fails") is .Some(why) { fail harness.script.ToolProblem { message: why.as_str() ?? "" } }
-        if result.get_view("echo") is .Some(_) { arguments.clone() } else { result.to_owned() }
-    }
+priv fn answer(tools: std.json.Value, asked: harness.script.Asked) -> std.json.Value fails { harness.script.ToolProblem } {
+    let .Some(result) = tools.get_view(asked.name) else { fail harness.script.ToolProblem { message: "there is no such tool" } }
+    if result.get_view("fails") is .Some(why) { fail harness.script.ToolProblem { message: why.as_str() ?? "" } }
+    if result.get_view("echo") is .Some(_) { asked.arguments.clone() } else { result.to_owned() }
 }
 
 priv fn names(tools: std.json.Value) -> Vec<str> {
@@ -18,14 +16,14 @@ priv fn job(line: str) -> str fails { std.json.Bad } {
     let given = std.json.Value.parse(line)?
     let tools = if given.get_view("tools") is .Some(found) { found.to_owned() } else { std.json.Value.Null }
     let source = if given.get_view("source") is .Some(found) { found.as_str() ?? "" } else { "" }
-    provide { Fixed(tools) } {
-        let outcome = harness.script.run(source, names(tools), harness.script.Limits {})
-        let (error, at): (str, u32) = if outcome.error is .Some(problem) { (std.json.encode(problem.message), problem.line) } else { ("null", 0) }
-        let logs = std.json.encode(outcome.logs)
-        let failures = std.json.encode(outcome.failures)
-        let costs = "\"steps\":${outcome.steps},\"bytes\":${outcome.bytes}"
-        "{\"value\":${outcome.value},\"error\":$error,\"line\":$at,\"logs\":$logs,\"calls\":${outcome.calls},\"failures\":$failures,$costs}\n"
-    }
+    let s = harness.script.start(source, names(tools), .{})
+    while s.next() is .Some(asked) { s.give(try answer(tools, asked)) }
+    let outcome = s.end()
+    let (error, at): (str, u32) = if outcome.error is .Some(problem) { (std.json.encode(problem.message), problem.line) } else { ("null", 0) }
+    let logs = std.json.encode(outcome.logs)
+    let failures = std.json.encode(outcome.failures)
+    let costs = "\"steps\":${outcome.steps},\"bytes\":${outcome.bytes}"
+    "{\"value\":${outcome.value},\"error\":$error,\"line\":$at,\"logs\":$logs,\"calls\":${outcome.calls},\"failures\":$failures,$costs}\n"
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio } {

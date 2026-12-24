@@ -91,7 +91,7 @@ pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Po
 
     fn drive(job: harness.core.Job, me: harness.policy.Caller) -> harness.agent.Driven { drive(parts, walls, job, me) }
 
-    fn any() -> bool { true }
+    fn any() -> bool { !parts.is_empty() }
 }
 
 priv fn trust_name(t: harness.core.Trust) -> str { match t { .Owner => "owner", .Team => "team", .Outside => "outside" } }
@@ -148,10 +148,8 @@ priv fn drive(parts: Vec<Part>, walls: harness.policy.Policy, job: harness.core.
     let what = if job.part == "" { "loop" } else { job.entry[..colon].clone() }
     let name = if colon < job.entry.len() { job.entry[colon + 1..].clone() } else { "" }
     let input = if job.part == "" { "{\"text\":${std.json.encode(job.input)},\"to\":${std.json.encode(me.state.answers_to())}}" } else { job.input.clone() }
-    let trace = Shared.new_mutex<Trace>(Trace {})
-    defer trace.release_mutex()
-    let done: Result<str, Broken> = provide { harness.script.Door.Host(Run { part: p, me, walls, job: .Some(job), reads: false }, trace) } { try p.play(what, name, input, RUN) }
-    let t = trace.with_mutex { mut t => std.mem.replace(mut t, Trace {}) }
+    let t = Trace {}
+    let done: Result<str, Broken> = try Run { part: p, me, walls, job: .Some(job), reads: false }.play(what, name, input, mut t)
     let events = t.events.clone()
     if t.waits { return .{ events, ask: t.ask.clone() } }
     match done {

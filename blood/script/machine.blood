@@ -38,6 +38,9 @@ pub struct Machine {
     /// The arguments of the native function that is running.
     arguments: u64 = 0
     argument_count: u64 = 0
+    /// Where the result of the tool goes that it waits for.
+    waits_at: u64 = 0
+    waits_for: u32 = 0
     /// What a method name means for each kind of value, once looked up.
     methods: Map<u64, Native> = Map.new()
     /// The function object of each library row that has been used.
@@ -49,11 +52,15 @@ pub struct Machine {
 /// Slots the stack may have in all.
 priv const MAX_STACK: u64 = 1_000_000
 
-pub fn Machine.run(mut m: Machine, script: u32) -> Val needs { Door } fails { Fault } {
+/// Puts a compiled script where it can start.
+fn Machine.open(mut m: Machine, script: u32) fails { Fault } {
     let main = m.heap.new_object(.Function)?
     m.heap.objects[main.to_u64()].link = script
     m.stack.push(.Undefined)
     m.enter(main, 0, 0)?
+}
+
+fn Machine.run(mut m: Machine) -> Val fails { Fault } {
     loop {
         let ended = try m.execute()
         match move ended {
@@ -65,7 +72,7 @@ pub fn Machine.run(mut m: Machine, script: u32) -> Val needs { Door } fails { Fa
 
 /// Hands what was thrown to the innermost `try`, or fails if there is none.
 priv fn Machine.recover(mut m: Machine, move fault: Fault) fails { Fault } {
-    if fault is .Stop(_) | .Mistake { .. } || m.handlers.is_empty() { fail move fault }
+    if fault is .Stop(_) | .Mistake { .. } | .Asks(_) || m.handlers.is_empty() { fail move fault }
     let v = m.thrown(fault)?
     let handler = m.handlers.pop() catch { NotFound {} => return }
     while m.frames.len() > handler.frames { let _ = m.leave() }
@@ -79,7 +86,7 @@ priv fn Machine.thrown(mut m: Machine, fault: Fault) -> Val fails { Fault } {
     match fault {
         .Throw(v) => v
         .Error { name, message } => .Object(m.heap.new_error(name, message)?)
-        .Mistake { .. } | .Stop(_) => .Undefined
+        .Mistake { .. } | .Stop(_) | .Asks(_) => .Undefined
     }
 }
 
@@ -144,7 +151,7 @@ priv fn Machine.outer(m: Machine, index: u32) -> u64 {
 // Instructions
 
 /// Runs until the script returns.
-priv fn Machine.execute(mut m: Machine) -> Val needs { Door } fails { Fault } {
+priv fn Machine.execute(mut m: Machine) -> Val fails { Fault } {
     loop {
         if m.heap.steps == 0 { m.heap.spend(1)? }
         m.heap.steps -= 1
@@ -367,7 +374,7 @@ priv fn Machine.field(mut m: Machine, v: Val, name: u32) -> Val fails { Fault } 
 // Calls
 
 /// `[function, arguments..]` to the result.
-priv fn Machine.call(mut m: Machine, count: u32, name: u32) needs { Door } fails { Fault } {
+priv fn Machine.call(mut m: Machine, count: u32, name: u32) fails { Fault } {
     let given = if count == SPREAD { m.expanded } else { count.to_u64() }
     let at = m.stack.len() - given - 1
     let callee = m.stack[at]
@@ -376,7 +383,7 @@ priv fn Machine.call(mut m: Machine, count: u32, name: u32) needs { Door } fails
 }
 
 /// `[object, arguments..]` to the result of the object's method.
-priv fn Machine.invoke(mut m: Machine, count: u32, name: u32) needs { Door } fails { Fault } {
+priv fn Machine.invoke(mut m: Machine, count: u32, name: u32) fails { Fault } {
     let given = if count == SPREAD { m.expanded } else { count.to_u64() }
     let at = m.stack.len() - given - 1
     let object = m.stack[at]
@@ -392,7 +399,7 @@ priv fn Machine.invoke(mut m: Machine, count: u32, name: u32) needs { Door } fai
 }
 
 /// Calls `callee` with the arguments above `at`, which holds `this`.
-priv fn Machine.apply(mut m: Machine, callee: Val, at: u64, count: u64, name: u32) needs { Door } fails { Fault } {
+priv fn Machine.apply(mut m: Machine, callee: Val, at: u64, count: u64, name: u32) fails { Fault } {
     let result: Val = match callee {
         .Object(id) if m.heap.objects[id.to_u64()].kind == .Function => return m.enter(id, at, count)?
         .Native(.Library(row)) => { let id = m.library_function(row)?; return m.enter(id, at, count)? }
@@ -401,7 +408,7 @@ priv fn Machine.apply(mut m: Machine, callee: Val, at: u64, count: u64, name: u3
             m.argument_count = count
             m.native(native, m.stack[at])?
         }
-        .Tool(tool) => m.call_tool(tool, at, count)?
+        .Tool(tool) => { m.waits_at = at; fail .Asks(m.wanted(tool, at, count)?) }
         _ => fail type_error("`${m.heap.name_text(name)}` is not a function")
     }
     m.stack.truncate(at)
@@ -461,7 +468,7 @@ priv fn Machine.library_function(mut m: Machine, row: u16) -> u32 fails { Fault 
 /// Compiles source into this machine's program.
 pub fn Machine.compile(mut m: Machine, source: str, library: bool) -> u32 fails { Fault } {
     let c = Compiler {
-        tokens: tokenize(source)?, tools: m.tools.clone(), library
+        tokens: tokenize(source, if library { 0 } else { m.limits.before })?, tools: m.tools.clone(), library
         heap: std.mem.replace(mut m.heap, Heap { bytes: 0, steps: 0 }), program: std.mem.replace(mut m.program, Program {})
     }
     let result = try { if library { c.library_function()? } else { c.script()? } }
@@ -470,8 +477,7 @@ pub fn Machine.compile(mut m: Machine, source: str, library: bool) -> u32 fails 
     match move result { .Ok(function) => function, .Err(e) => fail move e }
 }
 
-/// Asks the host to run a tool. Its answer, or its problem, comes back as a value of this script.
-priv fn Machine.call_tool(mut m: Machine, tool: u32, at: u64, count: u64) -> Val needs { Door } fails { Fault } {
+priv fn Machine.wanted(mut m: Machine, tool: u32, at: u64, count: u64) -> Asked fails { Fault } {
     let name = m.tools[tool.to_u64()].clone()
     let given = if count == 0 { m.heap.new_object(.Plain)? } else {
         let first = m.stack[at + 1]
@@ -484,12 +490,22 @@ priv fn Machine.call_tool(mut m: Machine, tool: u32, at: u64, count: u64) -> Val
     let text: str = ""
     let _ = m.heap.write_json(mut text, .Object(given), "", 0)?
     let arguments = std.json.Value.parse(text) catch { std.json.Bad { .. } => fail type_error("the arguments of `$name` aren't JSON") }
-    let answer = Door.call(name, arguments) catch {
-        ToolProblem { message, stop } => {
-            if stop { fail .Stop(message) }
-            m.failures.push("$name: $message")
-            fail .Error { name: "ToolError", message }
+    m.waits_for = tool
+    Asked { name, arguments }
+}
+
+/// Goes on with what a tool gave, or throws its problem where it was called.
+fn Machine.receive(mut m: Machine, answer: Result<std.json.Value, ToolProblem>) fails { Fault } {
+    let v: Result<Val, Fault> = match answer {
+        .Ok(value) => try m.heap.from_json(value, 0)
+        .Err(ToolProblem { message, stop }) => {
+            if stop { fail .Stop(message.clone()) }
+            m.failures.push("${m.tools[m.waits_for.to_u64()]}: $message")
+            .Err(Fault.Error { name: "ToolError", message: message.clone() })
         }
     }
-    m.heap.from_json(answer, 0)?
+    match move v {
+        .Ok(found) => { m.stack.truncate(m.waits_at); m.push(found) }
+        .Err(fault) => m.recover(move fault)?
+    }
 }

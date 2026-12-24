@@ -3,15 +3,10 @@
 namespace harness.script
 
 /// Knows two tools: `echo` gives its arguments back and `broken` always fails.
-priv layer Door.Echo: Door {
-    fn call(name: str, arguments: std.json.Value) -> std.json.Value fails { ToolProblem } {
-        if name == "broken" { fail ToolProblem { message: "it is broken" } }
-        arguments.clone()
-    }
-}
-
 priv fn outcome(source: str, limits: Limits) -> Outcome {
-    provide { Door.Echo } { run(source, ["echo", "broken", "calendar.list"], limits) }
+    let s = start(source, ["echo", "broken", "calendar.list"], limits)
+    while s.next() is .Some(asked) { s.give(if asked.name == "broken" { .Err(ToolProblem { message: "it is broken" }) } else { .Ok(asked.arguments.clone()) }) }
+    s.end()
 }
 
 /// A script's result, or its error as `line N: message`.

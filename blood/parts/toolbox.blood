@@ -3,11 +3,12 @@ namespace harness.parts
 
 /// Adds the tools of these parts to the toolbox around it, and lets them stand at `call` and `result`.
 /// The gate asks for the effects of every call there is, also of those that a program or another part
-/// makes. So a part that refuses something can't be gone around.
-pub layer harness.policy.Toolbox.Parts(parts: Vec<Part>, walls: harness.policy.Policy): harness.policy.Toolbox
+/// makes. So a part that refuses something can't be gone around. With `only_guard` they add nothing.
+pub layer harness.policy.Toolbox.Parts(parts: Vec<Part>, walls: harness.policy.Policy, only_guard: bool): harness.policy.Toolbox
     needs { harness.policy.Toolbox, harness.agent.Door, Web, std.sys.Fs } {
     fn specs() -> Vec<harness.core.ToolSpec> {
         let all = harness.policy.Toolbox.specs()
+        if only_guard { return all }
         for p in parts {
             for t in p.shape.tools {
                 let taken = all.find_index({ s => s.name == t.spec.name })
@@ -21,14 +22,16 @@ pub layer harness.policy.Toolbox.Parts(parts: Vec<Part>, walls: harness.policy.P
     }
 
     fn effects(name: str, arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
-        let all = own_effects(parts, walls, name, arguments)? ?? harness.policy.Toolbox.effects(name, arguments)?
+        let own: Option<Vec<harness.policy.Effect>> = if only_guard { .None } else { own_effects(parts, walls, name, arguments)? }
+        let all = if own is .Some(o) { o.clone() } else { harness.policy.Toolbox.effects(name, arguments)? }
         guard(parts, walls, name, arguments, mut all)?
         all
     }
 
     fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
-        for p in parts { if call.name() == fetch_name(p.name) { return fetch_for(p, call.arguments(), me, walls)? } }
-        let out = if owner_of(parts, call.name()) is .Some((p, t)) { run_tool(parts, parts[p], parts[p].shape.tools[t], call, me, walls)? } else { harness.policy.Toolbox.run(call, me)? }
+        for p in parts { if !only_guard && call.name() == fetch_name(p.name) { return fetch_for(p, call.arguments(), me, walls)? } }
+        let own: Option<(u64, u64)> = if only_guard { .None } else { owner_of(parts, call.name()) }
+        let out = if own is .Some((p, t)) { run_tool(parts, parts[p], parts[p].shape.tools[t], call, me, walls)? } else { harness.policy.Toolbox.run(call, me)? }
         after(parts, walls, call, me, mut out)
         out
     }
@@ -37,7 +40,7 @@ pub layer harness.policy.Toolbox.Parts(parts: Vec<Part>, walls: harness.policy.P
 const FETCH_INPUTS: str = r#"{"type":"object","properties":{"op":{"type":"string"},"url":{"type":"string"},"method":{"type":"string"},"headers":{"type":"object"},"body":{},"secret":{"type":"string"}},"required":["url"]}"#
 
 /// What a call from inside a part sees: the other tools, and what every part has to say about them.
-layer harness.policy.Toolbox.Guarded(parts: Vec<Part>, walls: harness.policy.Policy): harness.policy.Toolbox needs { harness.policy.Toolbox, harness.agent.Door, Web, std.sys.Fs } {
+pub layer harness.policy.Toolbox.Guarded(parts: Vec<Part>, walls: harness.policy.Policy): harness.policy.Toolbox needs { harness.policy.Toolbox, harness.agent.Door, Web, std.sys.Fs } {
     fn specs() -> Vec<harness.core.ToolSpec> { harness.policy.Toolbox.specs() }
     fn effects(name: str, arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
         let all = harness.policy.Toolbox.effects(name, arguments)?
@@ -90,9 +93,8 @@ priv fn own_effects(parts: Vec<Part>, walls: harness.policy.Policy, name: str, a
 priv fn look(p: Part, walls: harness.policy.Policy, what: str, name: str, input: str) -> str
     needs { harness.policy.Toolbox, harness.agent.Door, Web, std.sys.Fs } fails { Broken } {
     let me = nobody()
-    let trace = Shared.new_mutex<Trace>(Trace {})
-    defer trace.release_mutex()
-    provide { harness.script.Door.Host(Run { part: p, me, walls, job: .None, reads: true }, trace) } { p.play(what, name, input, RUN)? }
+    let t = Trace {}
+    Run { part: p, me, walls, job: .None, reads: true }.play(what, name, input, mut t)?
 }
 
 /// What parts say about a call before it is judged. One that fails says no, since nobody can tell what it
@@ -136,11 +138,9 @@ struct Quick {
 
 /// Runs something of a part that has to answer at once.
 fn quick(p: Part, walls: harness.policy.Policy, what: str, name: str, input: str, me: harness.policy.Caller) -> Quick needs { harness.policy.Toolbox, harness.agent.Door, Web, std.sys.Fs } fails { Broken } {
-    let trace = Shared.new_mutex<Trace>(Trace {})
-    defer trace.release_mutex()
-    let value = provide { harness.script.Door.Host(Run { part: p, me, walls, job: .None, reads: false }, trace) } { p.play(what, name, input, RUN)? }
-    let t = trace.with_mutex { mut t => std.mem.replace(mut t, Trace {}) }
-    Quick { value, events: t.events.clone(), outside: t.outside }
+    let t = Trace {}
+    let value = Run { part: p, me, walls, job: .None, reads: false }.play(what, name, input, mut t)?
+    Quick { value, events: t.events, outside: t.outside }
 }
 
 priv fn nobody() -> harness.policy.Caller { .{ name: "", home: "", state: .{}, now: 0, rules: .{} } }
@@ -148,21 +148,17 @@ priv fn nobody() -> harness.policy.Caller { .{ name: "", home: "", state: .{}, n
 priv fn run_tool(parts: Vec<Part>, p: Part, tool: PartTool, call: harness.policy.Cleared, me: harness.policy.Caller, walls: harness.policy.Policy) -> harness.policy.Output
     needs { harness.policy.Toolbox, harness.agent.Door, Web, std.sys.Fs } fails { harness.policy.ToolFailed } {
     let arguments = std.json.encode(call.arguments())
-    let trace = Shared.new_mutex<Trace>(Trace {})
-    defer trace.release_mutex()
+    let t = Trace {}
     let value = provide { harness.policy.Toolbox.Guarded(parts, walls.clone()) } {
-        provide { harness.script.Door.Host(Run { part: p, me, walls, job: .None, reads: tool.reads }, trace) } {
-            p.play("tool", tool.spec.name, arguments, RUN) catch { b => fail failed(p, b) }
-        }
+        Run { part: p, me, walls, job: .None, reads: tool.reads }.play("tool", tool.spec.name, arguments, mut t) catch { b => fail failed(p, b) }
     }
-    let t = trace.with_mutex { mut t => std.mem.replace(mut t, Trace {}) }
     let v = json(value)
     .{ text: if v is .Str { value } { value.clone() } else { value }, events: t.events.clone(), outside: t.outside && !is_plain(v, p.source, arguments) }
 }
 
 /// Fetches for a job. Its code gets the words raw, and the agent never does.
 priv fn fetch_for(p: Part, arguments: std.json.Value, me: harness.policy.Caller, walls: harness.policy.Policy) -> harness.policy.Output
-    needs { harness.policy.Toolbox, Web } fails { harness.policy.ToolFailed } {
+    needs { Web } fails { harness.policy.ToolFailed } {
     let ask = Run { part: p, me, walls, job: .None, reads: false }.fetch_of(arguments) catch { harness.script.ToolProblem { message, .. } => fail harness.policy.ToolFailed { why: message } }
     let got = Web.fetch(ask)?
     .{ text: "{\"status\":${got.status},\"text\":${std.json.encode(got.text)}}", outside: true }
