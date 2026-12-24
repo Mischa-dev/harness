@@ -37,7 +37,7 @@ harness help TOPIC            more about chat, keys, models, memory, money, web,
 """
 
 /// What the program `chat` does. It is one of its own, so that a harness nobody sits at has none of it.
-const FACE: str = " chat ask log usage memory export model key doctor talk "
+const FACE: str = " chat ask log usage memory export model key new doctor talk "
 
 pub fn main() -> u8 {
     provide { Machine, harness.hands.Files } {
@@ -54,22 +54,24 @@ pub fn main() -> u8 {
         try {
             let made = std.sys.Fs.exists("$root/settings")?
             if command == "" { command = if std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) { "chat" } else { "status" } }
-            if command == "completion" || command == "init" || command == "help" && given == 2 { become("chat", args.clone(), root)? }
+            if command == "completion" || command == "init" || command == "help" && given == 2 { become("chat", args.clone())? }
             if !made && !command.ends_with("help") && command != "-h" {
-                if command == "chat" && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) { become("chat", ["welcome"], root)? }
+                if command == "chat" && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) { become("chat", ["welcome"])? }
                 say("There is no harness here yet. Make one with\n\n  harness init PROVIDER MODEL\n\nPROVIDER is anthropic, openai, or the address of something that speaks like OpenAI. The key is read from\nstandard input. Without MODEL it lists what the provider has. Or type `harness` in a terminal, and it asks.\n")
                 return if given == 0 { 0 } else { 1 }
             }
             if FACE.contains(" $command ") {
                 if command == "chat" || command == "ask" || command == "talk" { ensure_running(root)? }
-                become("chat", if given == 0 { ["chat"] } else { args.clone() }, root)?
+                become("chat", if given == 0 { ["chat"] } else { args.clone() })?
             }
             match command {
                 "status" if given <= 1 => status(root)?
                 "line" if given == 2 => return line(root, args[1])?
-                "new" if given == 2 || given == 3 => new_agent(root, args[1], if given == 3 { args[2] } else { "" })?
-                "web" => { ensure_running(root)?; become("web", args[1..].to_vec(), root)? }
-                "phone" if given <= 2 => provide { std.tasks.PoolTasks } { phone(root, if given == 2 { args[1].clone() } else { "" })? }
+                "web" => { ensure_running(root)?; become("web", args[1..].to_vec())? }
+                "phone" if given <= 2 => {
+                    if !std.sys.Fs.exists("$root/phone/settings")? { become("chat", args.clone())? }
+                    provide { std.tasks.PoolTasks } { phone(root)? }
+                }
                 "tell" if given == 3 => tell(root, args[1], args[2])?
                 "servers" if given == 2 => review(root, args[1])?
                 "part" => return part_command(root, args[1..].to_vec())?
@@ -108,12 +110,12 @@ fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () 
 priv fn usage_of(command: str) -> str { std.text.join([l.clone() for l in USAGE.lines() if l.starts_with("harness $command ")], "\n") }
 
 /// Goes on as another program of this harness, in this same process.
-priv fn become(name: str, args: Vec<str>, root: str) needs { Machine } fails { std.sys.IoError, Oops } {
+priv fn become(name: str, args: Vec<str>) needs { Machine } fails { std.sys.IoError, Oops } {
     let path = beside(name) catch { _ => fail oops("The program `$name` isn't next to `harness`, where it belongs. Copy it there, or install the harness again.") }
     let words: Vec<str> = [name.clone()]
     for a in args { words.push(a.clone()) }
-    let env = std.sys.EnvMap.set(std.sys.Env.snapshot(), "HARNESS_HOME", root) catch { _ => fail oops("$root can't be the name of a folder.") }
-    let _: Result<(), std.os.Errno> = provide { std.sys.ProcSys } { try std.sys.exec_replace(path, words, env) }
+    // It finds the home the same way as this one.
+    let _: Result<(), std.os.Errno> = provide { std.sys.ProcSys } { try std.sys.exec_replace(path, words, std.sys.Env.snapshot()) }
     fail oops("$path can't be started.")
 }
 

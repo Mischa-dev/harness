@@ -23,7 +23,7 @@ fn make_home(root: str, w: Way, key: str, model: str, cost: (str, str), name: st
 # counts towards the limits.
 ${model_block("main", w.format, w.path, model, cost)}
 """)?
-    if harness_does(root, ["new", name.clone()])? != 0 { fail oops("The first agent couldn't be made.") }
+    new_agent(root, name, "")?
 }
 
 /// Looks for mistakes, and then sees if what has to work does.

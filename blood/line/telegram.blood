@@ -1,0 +1,36 @@
+/// What `harness phone` and its setup need of Telegram.
+namespace harness.line
+
+/// The largest answer to read.
+const MOST: u64 = 4_194_304
+/// Telegram didn't do it. `status` is 0 if it wasn't reached.
+pub struct Declined { pub status: u64, pub why: str, pub wait_ms: u64 }
+
+/// The way there, by the phone's own broker.
+pub fn telegram_of(root: str) -> harness.net.Broker {
+    // Telegram answers within 50 seconds even when there is nothing.
+    .{ address: .Unix("$root/phone/broker.sock"), idle: std.time.seconds(90), total: std.time.seconds(120) }
+}
+
+/// The number of the private chat a message is from, or 0. In a group, anyone could speak.
+pub fn private_chat(m: std.json.Value) -> i64 {
+    let .Some(chat) = m.get_view("chat") else { return 0 }
+    if text(chat, "type") == "private" { number(chat, "id") ?? 0 } else { 0 }
+}
+
+/// Calls one of Telegram's methods and gives its result.
+pub fn telegram(mut c: harness.net.Client, method: str, body: str) -> std.json.Value needs { harness.net.Host } fails { Declined } {
+    let head = "POST /phone/$method HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\ncontent-length: ${std.bytes.of_str(body).len()}\r\n\r\n"
+    let said = std.bytes.Bytes.new()
+    let r = c.exchange(std.bytes.of_str(head), std.bytes.of_str(body)) { _, _, piece => if said.len() + piece.len() <= MOST { said.push_bytes(piece) } } catch {
+        _ => fail Declined { status: 0, why: "no connection", wait_ms: 0 }
+    }
+    let parsed: Option<std.json.Value> = try std.json.Value.parse_bytes(said.view_of())
+    let .Some(v) = parsed else { fail Declined { status: r.status, why: "it answered ${r.status}", wait_ms: 0 } }
+    if r.status == 200 && v.get_view("result") is .Some(result) { return result.to_owned() }
+    let wait = if v.get_view("parameters") is .Some(p) { number(p, "retry_after") ?? 0 } else { 0 }
+    fail Declined { status: r.status, why: plain(text(v, "description")), wait_ms: std.num.clamp<i64>(wait, 0, 3_600).to_u64() * 1_000 }
+}
+
+priv fn text(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+priv fn number(v: std.json.Value, key: str) -> Option<i64> { if v.get_view(key) is .Some(x) { x.as_i64() } else { .None } }

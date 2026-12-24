@@ -30,24 +30,45 @@ pub fn is_true(v: std.json.Value, key: str) -> bool {
     if v.get_view(key) is .Some(x) { x.as_bool() ?? false } else { false }
 }
 
+/// A line for clients, put together one field at a time. Written out at each place it was three times the code.
+pub struct Fields { out: str = "{" }
+
+pub fn Fields.json(mut f: Fields, name: str, value: str) {
+    if f.out.len() > 1 { f.out.push(",") }
+    f.out.push("\"")
+    f.out.push(name)
+    f.out.push("\":")
+    f.out.push(value)
+}
+
+pub fn Fields.text(mut f: Fields, name: str, value: str) { f.json(name, std.json.encode(value)) }
+pub fn Fields.number(mut f: Fields, name: str, value: i64) { f.json(name, "$value") }
+pub fn Fields.yes(mut f: Fields, name: str, value: bool) { f.json(name, if value { "true" } else { "false" }) }
+pub fn Fields.list(mut f: Fields, name: str, items: Vec<str>) { f.json(name, "[${std.text.join(items, ",")}]") }
+pub fn Fields.end(f: Fields) -> str { "${f.out}}" }
+
 /// What the agent does, as a line. Its words to its owner are `{"said":"..."}`.
 pub fn Shown.line(s: Shown) -> str {
+    let f = Fields {}
     match s {
-        .Kept { key } => "{\"kept\":${std.json.encode(key)}}"
-        .Heard { key, from, text, trust } =>
-            "{\"heard\":${std.json.encode(text)},\"by\":${std.json.encode(if trust == .Owner { "you" } else { from })},\"outside\":${trust == .Outside},\"key\":${std.json.encode(key)}}"
-        .Words(text) => "{\"words\":${std.json.encode(text)}}"
-        .Calling { call, name, arguments } => "{\"calling\":${std.json.encode(name)},\"call\":$call,\"with\":${std.json.encode(arguments)}}"
-        .Called { call, name, failed, gave, outside } =>
-            "{\"called\":${std.json.encode(name)},\"call\":$call,\"failed\":$failed,\"outside\":$outside,\"gave\":${std.json.encode(gave)}}"
-        .NeedsYes { call, name, arguments, why } =>
-            "{\"needs_yes\":$call,\"tool\":${std.json.encode(name)},\"with\":${std.json.encode(arguments)},\"why\":${std.json.encode(why)}}"
-        .Answered { call, yes } => "{\"answered\":$call,\"yes\":$yes}"
-        .Failed { why, again } => {
-            let what = match why { .Busy => "busy", .Rejected => "refused", .Interrupted => "interrupted", .Lost => "lost" }
-            "{\"no_answer\":\"$what\",\"again\":$again}"
+        .Kept { key } => f.text("kept", key)
+        .Heard { key, from, text, trust } => {
+            f.text("heard", text)
+            f.text("by", if trust == .Owner { "you" } else { from })
+            f.yes("outside", trust == .Outside)
+            f.text("key", key)
         }
-        .Paused { why } => "{\"paused\":${std.json.encode(why)}}"
-        .Hired(_) | .Dismissed(_) => "{}"
+        .Words(text) => f.text("words", text)
+        .Calling { call, name, arguments } => { f.text("calling", name); f.number("call", call.to_i64()); f.text("with", arguments) }
+        .Called { call, name, failed, gave, outside } => { f.text("called", name); f.number("call", call.to_i64()); f.yes("failed", failed); f.yes("outside", outside); f.text("gave", gave) }
+        .NeedsYes { call, name, arguments, why } => { f.number("needs_yes", call.to_i64()); f.text("tool", name); f.text("with", arguments); f.text("why", why) }
+        .Answered { call, yes } => { f.number("answered", call.to_i64()); f.yes("yes", yes) }
+        .Failed { why, again } => {
+            f.text("no_answer", match why { .Busy => "busy", .Rejected => "refused", .Interrupted => "interrupted", .Lost => "lost" })
+            f.number("again", again)
+        }
+        .Paused { why } => f.text("paused", why)
+        .Hired(_) | .Dismissed(_) => {}
     }
+    f.end()
 }

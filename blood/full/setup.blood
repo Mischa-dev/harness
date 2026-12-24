@@ -1,65 +1,7 @@
-/// Making a home and looking for mistakes in one.
+/// Looking for mistakes in a home, and what servers offer.
 namespace harness.full
 
-/// Only the owner can read what is in here.
-const PRIVATE: u32 = harness.line.PRIVATE
-
 fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { harness.line.put(path, text)? }
-
-fn put_secret(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { harness.line.put_secret(path, text)? }
-
-const AGENT: str = """
-You are a helpful assistant. Change this to say who you are, what you look after, and what your
-owner cares about.
-"""
-
-const AGENT_SETTINGS: str = """
-# Only what differs from the defaults has to be here.
-#   owner Sam              what the agent calls you
-#   zone Europe/Paris      your time zone
-#   quiet 22:00-08:00      nothing you didn't ask for arrives then
-#   daily_limit 5          dollars
-#   run git                a program it may start in its sandbox. `run *` is any
-#   files /path            its work area, instead of the folder next to this file
-"""
-
-/// A pack is a folder with the same files: `agent.md`, `settings`, `skills`. It can ask for things in
-/// its settings, and the owner sees them all before they count.
-fn new_agent(root: str, name: str, pack: str) needs { Machine } fails { std.sys.IoError, Oops } {
-    if !harness.core.is_name(name) { fail oops("A name has letters, digits, - and _.") }
-    let home = "$root/agents/$name"
-    if std.sys.Fs.exists(home)? { fail oops("There is already an agent called $name.") }
-    if pack == "" {
-        std.sys.Fs.make_dir_all("$home/files")?
-        put("$home/agent.md", AGENT)?
-        put("$home/settings", AGENT_SETTINGS)?
-    } else {
-        let about = std.sys.Fs.read("$pack/agent.md") catch { _ => fail oops("$pack has no agent.md, so it isn't a pack.") }
-        std.sys.Fs.make_dir_all("$home/files")?
-        std.sys.Fs.write("$home/agent.md", about)?
-        let skills = std.sys.Fs.list("$pack/skills") catch { _ => [] }
-        for s in skills {
-            let text = std.sys.Fs.read("$pack/skills/${s.name}/SKILL.md") catch { _ => continue }
-            std.sys.Fs.make_dir_all("$home/skills/${s.name}")?
-            std.sys.Fs.write("$home/skills/${s.name}/SKILL.md", text)?
-        }
-        // What it asks for is there to read, and grants nothing until the owner takes the `#` away.
-        let asks: Option<Vec<u8>> = try std.sys.Fs.read("$pack/settings")
-        let out = AGENT_SETTINGS.clone()
-        if asks is .Some(bytes) {
-            out.push("\n# This pack asks for these. Take away the # of the ones you agree to.\n")
-            for l in std.text.from_utf8_lossy(bytes).lines() { if l.trim() != "" { out.push(if l.trim().starts_with("#") { "$l\n" } else { "# $l\n" }) } }
-        }
-        put("$home/settings", out)?
-        if asks is .Some(_) { say("What this pack asks for is in $home/settings, switched off.\n") }
-    }
-    if answers(socket_of(root)) {
-        let line = harness.line.Line.open(socket_of(root))?
-        defer line.close()
-        line.send("{\"new\":${std.json.encode(name)}}")?
-    }
-    say("$name is ready.\n")
-}
 
 /// Says everything that is wrong, and answers whether nothing is.
 fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, harness.settings.Problem } {

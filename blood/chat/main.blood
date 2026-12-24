@@ -34,6 +34,12 @@ priv fn run(root: str, command: str, args: Vec<str>) -> u8
         }
         "init" if given == 2 || given == 4 => init(root, args[0], args[1], price(args, 2)?)?
         "model" => model_command(root, args)?
+        "new" if given == 1 || given == 2 => new_agent(root, args[0], if given == 2 { args[1] } else { "" })?
+        "phone" if given <= 1 => {
+            pair(root, if given == 1 { args[0] } else { TELEGRAM })?
+            let _: Result<(), std.os.Errno> = provide { std.sys.ProcSys } { try std.sys.exec_replace(harness.line.beside("harness")?, ["harness", "phone"], std.sys.Env.snapshot()) }
+            fail oops("`harness` isn't next to this program.")
+        }
         "key" if given == 0 => new_key(root)?
         "chat" | "talk" if given <= 1 => return chat(root, if given == 1 { args[0].clone() } else { first_agent(root)? })?
         "sit" if given == 2 => return sit(root, args[0], args[1].parse_u64() ?? 0)?

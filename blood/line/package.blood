@@ -2,6 +2,7 @@
 Package {
     name: "line"
     version: "0.1.0"
-    caps: [.Fs, .Net]
+    deps: [Dep { name: "net", caps: [.Clock, .Net] }]
+    caps: [.Clock, .Fs, .Net]
     ffi: Ffi {}
 }

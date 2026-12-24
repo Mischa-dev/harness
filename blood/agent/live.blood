@@ -402,7 +402,8 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
                 a.note(.Started { call: n, messages: if reply { 0 } else { cleared.messages() } })
                 a.save()?
             }
-            Door.show(.Calling { call: n, name: call.name.clone(), arguments: call.arguments.clone() })
+            // Whoever watches gets the words themselves.
+            if !reply { Door.show(.Calling { call: n, name: call.name.clone(), arguments: call.arguments.clone() }) }
             let me = harness.policy.Caller { name: a.name.clone(), home: setup.home.clone(), state: std.mem.take(mut a.state), now: now(), rules: setup.rules, by_runtime: call.id == "", key: "$n-${std.hash.xxh64(call.arguments, 0)}" }
             let events: Vec<harness.core.Event> = try {
                 let out = harness.policy.Toolbox.run(cleared, me)?
@@ -413,10 +414,10 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
                 harness.policy.ToolFailed { why } => [.Finished { call: n, text: why.clone(), failed: true }]
             }
             a.state = std.mem.take(mut me.state)
-            for e in events {
+            if !reply { for e in events {
                 if e is .Finished { text, failed, .. } { Door.show(.Called { call: n, name: call.name.clone(), failed, gave: cut(text), outside: false }) }
                 if e is .Fetched { text, .. } { Door.show(.Called { call: n, name: call.name.clone(), failed: false, gave: cut(text), outside: true }) }
-            }
+            } }
             for e in events { a.note(e.clone()) }
         }
     }

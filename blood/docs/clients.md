@@ -1,0 +1,155 @@
+# Writing a face
+
+`harness chat` and `harness web` are programs beside the harness. All they know and do goes through one socket, and there is no other way in. So anything else can do the same: an editor, a phone, a script, a lamp.
+
+## A whole client
+
+Python has everything it needs. This talks with the first agent, asks you before something risky, and ends with ctrl-d. A test takes it out of this file and runs it.
+
+```python
+import json, os, socket, sys
+
+home = os.environ.get("HARNESS_HOME") or os.path.expanduser("~/.harness")
+wire = socket.socket(socket.AF_UNIX)
+wire.connect(home + "/harness.sock")
+lines = wire.makefile("r", encoding="utf-8", newline="\n")
+
+def send(**what): wire.sendall(json.dumps(what).encode() + b"\n")
+
+def plain(text): return "".join(c for c in text if c.isprintable() or c == "\n")
+
+send(show="agents")
+name = json.loads(next(lines))["agents"][0]["name"]
+send(new=name)
+print(f"Talking with {name}.")
+for message in sys.stdin:
+    send(to=name, say=message)
+    heard = ""
+    for line in map(json.loads, lines):
+        if line.get("from") not in ("", name): continue  # a worker of this agent
+        if "words" in line: heard += line["words"]; print(plain(line["words"]), end="", flush=True)
+        elif "said" in line:
+            if line["said"].strip() != heard.strip(): print(plain(line["said"]), end="")
+            heard = ""; print()
+        elif "calling" in line: print(plain(f"- {line['calling']} {line['with']}"))
+        elif "needs_yes" in line:
+            print(plain(f"May it use {line['tool']} with {line['with']}? y or n"))
+            send(to=name, answer=line["needs_yes"], yes=sys.stdin.readline().strip() == "y")
+        elif "no_answer" in line: heard = ""
+        elif "trouble" in line or "paused" in line: print(plain(line.get("trouble") or line["paused"])); break
+        elif "resting" in line: break
+```
+
+## The socket
+
+`HARNESS_HOME/harness.sock`, or `~/.harness/harness.sock`. It is there while the harness runs; `harness up` starts one. Only its owner can open it. Whoever can may do all that the owner may, so don't put it on a network as it is. Look at `web/ask.blood` for what that takes.
+
+Both sides send JSON objects, one per line, in UTF-8. There is no greeting and no version. Fields and kinds of lines may be added, so **pass over what you don't know**.
+
+- A line of yours has at most 1 MiB. A longer one ends the connection.
+- If you are more than 4 MiB behind with reading, the harness hangs up. Connect again and ask for what you missed.
+- 1,024 clients at once. The next ones wait.
+- Nobody else notices a face that comes, goes or hangs. The agent works on without it.
+
+Times are milliseconds since 1970. Money is in millionths of a dollar. All text from agents, tools, notes and other people is **untrusted**: take out control characters before a terminal sees it, and never treat it as HTML.
+
+## Talking
+
+| You send | |
+| --- | --- |
+| `{"new":"ada"}` | Watch ada from now on. Do this first. It is also right for an agent that was made just now |
+| `{"to":"ada","say":"hello"}` | Say something as the owner. In the middle of her work she hears it at once, and an unfinished reply is dropped |
+| `{"to":"ada","say":"hello","key":"mine 17"}` | The same, with a name for the message. Sent twice with one key it counts once, so send it again if the connection ended before `kept` came |
+| `{"to":"ada","answer":7,"yes":true}` | Answer the question about call 7. The first answer counts |
+| `{"to":"ada","stop":true}` | End what she is doing |
+| `{"to":"ada","resume":true}` | Go on after a pause. It allows what ran out once more |
+| `{"to":"ada","news":"text","from":"github"}` | Something from outside. A reader without tools sees it, never ada herself. `"urgent":true` doesn't wait for more to come, `"reply":true` has the owner told about it |
+
+A client watches one agent, the last one in `new` or `to`, and her workers, whose names are `ada/1`, `ada/2`. `{"watch":"clerk:"}` adds everyone whose name begins like that. `new` and `to` also take lists of names. Those aren't watched, and the answer is only a count, `{"new":3}` or `{"sent":3}`.
+
+A command that a part adds is a message too: `{"to":"ada","say":"/greet Bo"}`. `show agent` lists them.
+
+What comes back always has `"from"`: the name of the agent or worker, or `""` if it is about nobody.
+
+| You get | |
+| --- | --- |
+| `{"kept":"mine 17"}` | Your message is on the disk. Without a key of yours it has one of the harness |
+| `{"heard":"hello","by":"you","outside":false,"key":"mine 17"}` | She takes this message in. It may be yours, or come from another client, a channel or another agent. For `outside` it is the text itself, which she never sees |
+| `{"thinking":"model-id"}` | This model is asked now |
+| `{"words":"Hel"}` | More of a reply, as it is written. Several in a row belong together |
+| `{"said":"Hello."}` | A whole reply. The `words` before it are the same text, so show only one of the two. Some come without `words` |
+| `{"calling":"look","call":7,"with":"{\"path\":\".\"}"}` | A tool is used. `with` is JSON as text, as the model wrote it |
+| `{"called":"look","call":7,"failed":false,"outside":false,"gave":"a.txt"}` | It is done. `gave` has the first 500 bytes. With `outside` it is what a stranger wrote |
+| `{"needs_yes":7,"tool":"bank__pay","with":"{…}","why":"…"}` | Call 7 waits for the owner. She can go on with other things meanwhile |
+| `{"answered":7,"yes":true}` | Someone answered it. Take the question away |
+| `{"no_answer":"busy","again":4000}` | The model didn't answer, and is asked again in so many milliseconds. `refused`: the provider won't take it, mostly for the key or the model. `lost`: the connection broke. `interrupted`: she was. Forget the `words` so far |
+| `{"paused":"…"}` | She stopped because a limit was reached, and waits for `resume` |
+| `{"resting":true,"today":12000,"total":90000,"context":2100,"workers":0}` | She is done for now. What today and everything cost, tokens in the last request, and workers that go on |
+| `{"trouble":"…"}` | Something you asked for didn't work, or something is wrong with an agent, such as her settings |
+
+A question shows all of `with` before anyone can say yes. In a terminal, don't let a `y` count that was typed before the question was on the screen.
+
+These lines are only made while someone watches. They aren't kept anywhere. What happened before, or while you were away, is in `show`.
+
+## Looking
+
+`{"show":WHAT,"of":"ada"}` gets one line, `{"shown":WHAT,"of":"ada",…}`. An `"id"` of yours, of any kind, comes back in it, also with `trouble`. Answers may be mixed with other lines, and a long search doesn't hold up the agents. At most 256 questions wait at once, from all clients together.
+
+**`agents`**, without `of`. `agents` is a list with `name`, `what` in words, `busy`, `paused` with the reason or `""`, `questions` (each with `call`, `tool`, `with`), `workers`, `today`, `limit`, `total`, `context`, `room` (the most tokens it may have), `model` and `models`. One with a mistake in her settings has only `name`, `what` and `"wrong":true`. `models` beside it lists what the settings have: `name`, `id`, `context`, and `priced`. Without a price, limits can't count anything.
+
+**`agent`**. `agent` is the same as above for one. Beside it are `notes` (`key`, `text`, `at`), `due` (reminders: `key`, `at`, `again`, `text`), `jobs` (workers: `n`, `task`), `commands` of parts (`name`, `about`, `part`), `skills`, `programs`, `servers`, `files` (her folder) and `offset`, the owner's minutes east of UTC.
+
+**`life`** has what happened, oldest first. Without more it is the newest 100. `"last":20` says how many, up to 1,000. `"before":N` goes back from entry N, and `"from":N` goes on from it. The answer has `things`, `first` and `next`, which are what to give to `before` and `from`, `count` and `offset`. It ends after 1 MiB, so go by `first` and `next`, and not by how many came.
+
+Each thing has `n`, `at`, `kind`, `who` and `text`, and one entry can be several things.
+
+| `kind` | |
+| --- | --- |
+| `said` | `who` is `you`, the agent, or whoever wrote |
+| `outside` | A stranger's words, which only a reader saw |
+| `reader` | What the reader made of them |
+| `call` | `tool`, `call`, and `text` is what `with` was |
+| `result` | `call`, `failed`, and maybe `outside` |
+| `asks`, `answer` | `call` and `until`, `call` and `yes` |
+| `note` | Anything else worth a line, such as "you stopped it" |
+
+A text over 4,000 bytes has `"cut":true`. **`entry`** with `"n":N` gives the `things` of one entry whole.
+
+**`found`** with `"words":"blue door"` has everything with all of these words in it, newest first, 50 unless `last` says more. `count` is how many there are.
+
+**`usage`**, with or without `of`. `rows` have `agent`, `day`, `model`, `calls`, `input`, `output`, `cache_read`, `cache_write` and `cost`. Workers count for whoever hired them. `helper` is the model that reads and sorts, of which only calls and cost are known.
+
+**`parts`**. `parts` have `name`, `on`, `about`, `commands` and `tools`. Those that are off are only names, because their file wasn't read.
+
+## Changing
+
+`{"change":WHAT,"of":"ada",…}` gets `{"changed":WHAT,"of":"ada"}` or `trouble`, with your `id`.
+
+| | |
+| --- | --- |
+| `"change":"model","to":"big"` | Think with this one of the models in the settings, from the next turn on. The others stay behind it for when it is down |
+| `"change":"note","key":"tea","text":"likes it green"` | Leave a note, in place of one with this key. Up to 4,000 bytes |
+| `"change":"forget","key":"tea"` | Take a note away. What was said stays in the log |
+| `"change":"forget","words":"…"` | Wipe everything with these words from what she can look up |
+
+What she may do, spend and reach can't be changed here. That is in her settings, which are files of yours.
+
+## For the machine's owner
+
+| | |
+| --- | --- |
+| `{"agents":true}` | `{"agents":["ada"]}`: the names of all that are awake or known. `show agents` says more |
+| `{"look":true}` | Look for news in the channels now |
+| `{"wake":"ada"}` | Have her look at what her settings say by now |
+| `{"remove":"ada"}` | **Erases her life.** The answer is `{"removed":true}` |
+| `{"quit":true}` | The harness ends. The connection closes, and that is the answer |
+
+## Trying it
+
+`harness line '{"show":"agents"}'` sends one line and prints what comes for it. To see everything while you talk in another window:
+
+```sh
+(echo '{"new":"ada"}'; cat) | nc -U ~/.harness/harness.sock
+```
+
+`make demo` and `full/pretend.py` have a pretend model, so that you can try without a key.

@@ -547,6 +547,63 @@ def test_the_page_in_a_browser():
         assert len(paid()) >= 1, paid()
     finally: w.close(); h.close()
 
+def test_the_client_in_the_docs_works():
+    docs = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "clients.md")
+    program = re.search(r"```python\n(.*?)```", open(docs).read(), re.S).group(1); assert program.count("\n") <= 32
+    def brain(a):
+        if not a.tools: return say("It was paid.")
+        if "earlier call" in newest(a): return say("Rent is paid.")
+        if results(a): return say("Wait for it.\x1b[2J")
+        return call("bank__pay", bill="rent") if "rent" in newest(a) else slowly("Hello, ", "Sam.")
+    h = Home(brain); paid = with_server(h, {"pay": "ask"}); c = h.start()
+    try:
+        assert oct(os.stat(h.path).st_mode & 0o77) == "0o0" or oct(os.stat(h.path + "/harness.sock").st_mode & 0o77) == "0o0", "others can open the socket"
+        out = subprocess.run([sys.executable, "-c", program], env=h.env, input="hello\nrent please\ny\nand?\n", capture_output=True, text=True, timeout=30)
+        assert out.returncode == 0 and "- say" not in out.stdout and "Hello, Sam.\n" in out.stdout and "\x1b" not in out.stdout, out
+        assert "May it use bank__pay with" in out.stdout and out.stdout.count("Hello, Sam.") == 2, out.stdout
+        end = time.time() + 5
+        while not paid() and time.time() < end: time.sleep(0.02)
+        assert paid() == ["rent"], paid()
+    finally: c.close(); h.close()
+
+def test_all_a_face_can_see_and_change():
+    long = "y" * 9_000 + "END"
+    def brain(a): return say("Noted.") if results(a) else call("remember", key="tea", text="likes it green") if "tea" in newest(a) else say(long if "long" in newest(a) else "Hello.")
+    h = Home(brain); c = h.start()
+    def show(what, **more): c.send(show=what, id=[what, 1], **more); got = c.until("id", trouble=True); assert got["id"] == [what, 1]; return got
+    def change(what, **more): c.send(change=what, of="ada", id=2, **more); return c.until("id", trouble=True)
+    try:
+        c.send(new="ada")
+        for words in ["tea", "long", "hello"]: c.ask(words); c.until("resting")
+        assert {"heard", "thinking", "words", "calling", "called", "said", "resting", "kept"} <= {k for l in c.seen for k in l}
+        everyone = show("agents"); ada = everyone["agents"][0]; assert ada["name"] == "ada" and not ada["busy"] and ada["today"] > 0 and ada["limit"] > 0 and ada["context"] > 0, ada
+        assert everyone["models"][0]["priced"] and ada["model"] == "pretend"
+        one = show("agent", of="ada"); assert one["notes"][0]["text"] == "likes it green" and one["agent"]["name"] == "ada" and one["due"] == [] and one["commands"] == []
+        life = show("life", of="ada"); kinds = [(t["kind"], t["who"]) for t in life["things"]]; assert kinds[0] == ("said", "you") and ("call", "") in kinds and life["things"][-1]["text"] == "Hello.", kinds
+        done = {t["kind"]: t for t in life["things"] if t.get("call")}; assert done["call"]["call"] == done["result"]["call"]
+        cut = next(t for t in life["things"] if t.get("cut")); assert len(cut["text"]) == 4_000 and show("entry", of="ada", n=cut["n"])["things"][0]["text"] == long
+        # Page by page there and back, it is the same.
+        there, at = [], 0
+        while at < life["count"]: page = show("life", of="ada", **{"from": at, "last": 1}); assert page["next"] > at; there += page["things"]; at = page["next"]
+        back, at = [], life["count"]
+        while at > 0: page = show("life", of="ada", before=at, last=2); assert page["first"] < at; back = page["things"] + back; at = page["first"]
+        bare = lambda all: [(t["n"], t["kind"], t["text"]) for t in all]; assert bare(there) == bare(back) == bare(life["things"]), (bare(there), bare(back))
+        found = show("found", of="ada", words="GREEN likes"); assert found["count"] >= 1 and all_in(found["things"], "green"), found
+        rows = show("usage")["rows"]; assert rows == show("usage", of="ada")["rows"] and rows[0]["calls"] == 4 and rows[0]["cost"] == ada["today"], rows
+        assert show("parts", of="ada")["parts"] == []
+        assert change("note", key="cup", text="the blue one")["changed"] == "note" and [n["key"] for n in show("agent", of="ada")["notes"]] == ["tea", "cup"]
+        assert change("forget", key="tea")["changed"] == "forget" and [n["key"] for n in show("agent", of="ada")["notes"]] == ["cup"]
+        before = open(h.agent + "/settings").read()
+        for what, more in [("model", {"to": "nothing"}), ("model", {}), ("note", {"key": "", "text": "x"}), ("note", {"key": "k", "text": "x" * 5_000}), ("forget", {"key": "none"}), ("limit", {"to": "100"})]: assert "trouble" in change(what, **more), what
+        assert open(h.agent + "/settings").read() == before
+        for what, more in [("life", {"of": "nobody"}), ("life", {"of": "../ada"}), ("found", {"of": "ada"}), ("secrets", {"of": "ada"}), ("agent", {})]: assert "trouble" in show(what, **more), what
+        assert change("model", to="pretend")["changed"] == "model"
+        # Someone who looks costs an agent that nobody talks with nothing.
+        assert len(h.provider.asked) == 4
+    finally: c.close(); h.close()
+
+def all_in(things, word): return things and all(word in t["text"].lower() for t in things)
+
 def sit(h, *args, **more): return Terminal([BIN + "/harness", *args], {**h.env, **more.pop("env", {})}, **more)
 
 def test_a_conversation_in_a_terminal():
