@@ -77,8 +77,8 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
     if s.paused is .Some(why) {
         // A new day brings a new budget.
         if why == NO_MONEY {
-            if day_of(now, rules) != s.budget.day { return .Record(.Resumed) }
-            return .Rest { until: .Some((s.budget.day + 1) * DAY - rules.offset.to_i64() * 60_000) }
+            if broke(s, rules, now) is .None { return .Record(.Resumed) }
+            return .Rest { until: .Some((day_of(now, rules) + 1) * DAY - rules.offset.to_i64() * 60_000) }
         }
         if why != TOO_MANY_MESSAGES { return .Rest { until: .None } }
         // The hour ends this one, and so does the owner by writing, since they want an answer.

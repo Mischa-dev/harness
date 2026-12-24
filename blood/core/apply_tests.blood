@@ -69,6 +69,12 @@ test "a spent budget comes back the next day, and other pauses don't end by them
     s.apply(.{ at: at(23), event: .Resumed })
     assert next(s, rules, at(23)) is .Ask
 
+    // If not even a new day is enough for one call, it waits for the next, instead of trying again at once.
+    s.apply(.{ at: at(23), event: .Paused { why: NO_MONEY } })
+    let dear = Rules { daily_limit: 100, reserve: 200, offset: 60 }
+    assert next(s, dear, at(24)) is .Rest { until: .Some(t) } && t == at(47)
+    assert next(s, dear, at(50)) is .Rest { until: .Some(t) } && t == at(71)
+
     s.apply(.{ at: at(23), event: .Paused { why: "something else" } })
     assert next(s, rules, at(999)) is .Rest { until: .None }
 }

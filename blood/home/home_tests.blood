@@ -52,7 +52,7 @@ test "settings, character and skills change what they say" {
     provide { std.sys.MemFs } {
         let a = with_home([
             ("agent.md", "You look after the garden.\n"),
-            ("settings", "owner Sam\nmodel main small\nhelper small\nfiles /work\nunprotect tests\nprotect docs\nforbid git rebase -i\nrun cargo\nask deploy\ndaily_limit 0.50\nlook_every 60\nbring 4000\nkeep 9000\n"),
+            ("settings", "owner Sam\nmodel main small\nhelper small\nfiles /work\nunprotect tests\nprotect docs\nforbid git rebase -i\nrun cargo\nask deploy\ndaily_limit 0.60\nlook_every 60\nbring 4000\nkeep 9000\n"),
             ("skills/tea/SKILL.md", "---\nname: tea\ndescription: How to make tea.\n---\nBoil water.\n"),
         ], "ada")?
         assert a.models == ["main", "small"] && a.helper == "small" && a.programs == ["cargo"]
@@ -60,7 +60,7 @@ test "settings, character and skills change what they say" {
         assert a.policy.approval_required.contains("deploy") && a.policy.approval_required.contains("spend")
         let last = a.policy.forbidden_commands[a.policy.forbidden_commands.len() - 1]
         assert last.program == "git" && last.args == ["rebase", "-i"]
-        assert a.rules.daily_limit == 500_000 && a.rules.look_every == 3_600_000 && a.rules.found == 4_000 && a.rules.keep == 9_000
+        assert a.rules.daily_limit == 600_000 && a.rules.look_every == 3_600_000 && a.rules.found == 4_000 && a.rules.keep == 9_000
         // A conversation has to fit the smallest model it may move to.
         assert a.rules.context == 40_000
         assert a.system.contains("\nYou look after the garden.\n") && a.system.contains("Only Sam can allow")
@@ -76,7 +76,7 @@ fn problem_line(settings: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoErr
 }
 
 test "a mistake in the settings names its line and stops the agent" {
-    for (text, line) in [("protct docs", 1u64), ("owner Sam\nmodel huge", 2), ("\nfiles here", 2), ("daily_limit lots", 1), ("zone Mars/Base", 1)] {
+    for (text, line) in [("protct docs", 1u64), ("owner Sam\nmodel huge", 2), ("\nfiles here", 2), ("daily_limit lots", 1), ("owner Sam\ndaily_limit 0.50", 2), ("zone Mars/Base", 1)] {
         provide { std.sys.MemFs } { assert problem_line(text)? == line }
     }
 }

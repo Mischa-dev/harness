@@ -692,13 +692,13 @@ def test_an_agent_inside_another_program():
         if "earlier call" in newest(a): return say("It is on its way.")
         if r: return say(r[-1]) if "yeast" not in r[-1] else call("order", item="yeast", count=2)
         return call("fail") if "fail" in newest(a) else call("stock")
-    h = Home(brain); sys.path.insert(0, "examples"); import embedded
+    h = Home(brain); sys.path.insert(0, "sdk/python"); import harness_agent as embedded
     broker = subprocess.Popen([BIN + "/broker", h.path + "/broker.settings"], stderr=subprocess.DEVNULL)
     a, ordered = embedded.Agent(h.path, "ada", BIN + "/libharness.so"), []
     @a.tool("read")
     def stock(): "Look."; return "flour, no yeast \u00e9"
     @a.tool("ask", item={"type": "string"}, count={"type": "integer"})
-    def order(item, count): "Order."; ordered.append((item, count)); return "ordered"
+    def order(item, count, key): "Order."; assert key; ordered.append((item, count)); return "ordered"
     @a.tool("act")
     def fail(): "Fails."; raise ValueError("no supplier")
     try:

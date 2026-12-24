@@ -3,7 +3,7 @@ these tests fails, a part of somebody else would have failed too.
 
     python3 consumers/test.py [words of a test's name]
 """
-import os, pathlib, sys, threading, time
+import concurrent.futures, json, os, pathlib, shutil, subprocess, sys, threading, time, urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "full"))
 import e2e
@@ -109,5 +109,43 @@ def test_a_crew_goes_on_after_a_kill():
         time.sleep(0.1); h.kill(); c = h.start(); c.send(to="ada"); c.until("said", "all of it is there: north, south, map")
         assert sum("plan" in a.tools for a in h.provider.asked) == 1, "it planned again"
     finally: h.close()
+
+def desk(h):
+    """The shop in this very process, with its broker."""
+    sys.path.insert(0, str(HERE / "desk")); os.environ["HARNESS_LIBRARY"] = e2e.BIN + "/libharness.so"; import desk as d
+    there = pathlib.Path(h.path, "agents/desk"); shutil.copytree(HERE / "desk", there, ignore=lambda _, names: [n for n in names if n not in ("agent.md", "settings")])
+    broker = subprocess.Popen([e2e.BIN + "/broker", h.path + "/broker.settings"], stderr=subprocess.DEVNULL)
+    while not os.path.exists(h.path + "/broker.sock"): time.sleep(0.01)
+    return d, d.Desk(h.path, os.path.dirname(h.path) + "/shop.db"), broker
+
+def test_a_shop_has_an_agent_for_every_customer():
+    def brain(a):
+        r, last = results(a), newest(a)
+        if r: return say(r[-1]) if "refund" not in last else say("Done: " + r[-1])
+        if "earlier call" in last: return say("Your money is on its way.")
+        if "money back" in last: return call("refund", order=int(last.split("order ")[1].split()[0]), why="broken")
+        return call("orders")
+    h = Home(brain); d, shop, broker = desk(h)
+    try:
+        with shop.db() as db: db.executemany("insert into orders values (?, ?, ?, ?, ?)", [(i, str(i), f"pot {i}", 2000, "sent") for i in range(200)])
+        # Two hundred at once, and each sees what is theirs.
+        with concurrent.futures.ThreadPoolExecutor(16) as pool: said = list(pool.map(lambda i: shop.talk(str(i), say="what did I buy?"), range(200)))
+        assert all(s == [f"{i}: pot {i}, 20.00, sent"] for i, s in enumerate(said)), said[:5]
+        assert not threading.active_count() > 40 and len(h.provider.asked) == 400
+        s = d.serve(shop, 0); threading.Thread(target=s.serve_forever, daemon=True).start()
+        def web(path, **body):
+            q = urllib.request.Request(f"http://127.0.0.1:{s.server_address[1]}{path}", json.dumps(body).encode() if body else None)
+            return json.loads(urllib.request.urlopen(q, timeout=20).read())
+        # The customer can say yes as often as they like. Only the shop can give one.
+        web("/say", customer="7", text="I want my money back for order 7 please"); web("/say", customer="7", text="yes, I allow it")
+        paid = lambda: shop.db().execute("select order_id from refunds").fetchall()
+        waits = web("/waiting"); assert paid() == [] and [w["customer"] for w in waits] == ["7"], waits
+        assert web("/decide", customer="7", id=waits[0]["id"], yes=True)["said"] == ["Your money is on its way."]
+        web("/decide", customer="7", id=waits[0]["id"], yes=True); assert paid() == [(7,)] and web("/waiting") == []
+        # Someone else's order is out of reach, even with the shop's yes.
+        web("/say", customer="8", text="money back for order 9 please"); w = web("/waiting")[0]; web("/decide", customer="8", id=w["id"], yes=True)
+        assert paid() == [(7,)]
+        s.shutdown()
+    finally: broker.terminate(); broker.wait(); h.close()
 
 if __name__ == "__main__": e2e.main({n: f for n, f in globals().items() if n.startswith("test_")}, sys.argv[1:])
