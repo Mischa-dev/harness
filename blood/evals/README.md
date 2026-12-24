@@ -19,6 +19,11 @@ What the agent *says* about it counts for nothing, except where a task asks it t
 the one judgement at the end. For that set the runner only prints counts, never names or reasons.
 `final_tasks.lock` has its checksum, and a test compares it.
 
+**One slip.** On 2026-12-24 a search through `evals/*.py` during development showed four single lines of
+`final_tasks.py`: the first line of a function, twice, and two small tables of words. No task, check or answer was seen, and
+nothing was changed because of it. Whoever reads a result on this set should know. Search with
+`--exclude='final*' --exclude='second_final*'`.
+
 ## Running it
 
     make                                                            # bin/harness and bin/broker have to be there
