@@ -14,6 +14,10 @@ pub fn sort<T>(mut list: Vec<T>, before: (T, T) -> bool) {
     }
 }
 
+/// Puts names in order. It is there once for everyone, and each `sort` with a rule of its own is another copy.
+@inline(never)
+pub fn sort_names(mut list: Vec<str>) { sort(mut list) { a, b => a < b } }
+
 /// Moves one down a heap of the first `end`, which has the last at its top.
 priv fn sink<T>(mut list: Vec<T>, from: u64, end: u64, before: (T, T) -> bool) {
     let at = from

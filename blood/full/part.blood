@@ -194,7 +194,7 @@ priv fn list_parts(root: str) needs { Machine, harness.parts.Programs } fails { 
         if f.name.starts_with(".") { continue }
         if f.name.ends_with(".js") { names.push(name_in(f.name)) } else if f.kind is .Dir { names.push(f.name.clone()) }
     }
-    harness.small.sort(mut names) { a, b => a < b }
+    harness.small.sort_names(mut names)
     if names.is_empty() { say("There are no parts yet. `harness part new NAME` writes a first one.\n\n$PART_USAGE"); return }
     let agents = harness.host.agents_in(root)?
     for name in names {

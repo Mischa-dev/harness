@@ -104,7 +104,7 @@ priv fn Part.said(p: Part) -> str {
     let all: Vec<str> = []
     for (heading, lines) in p.consent() { for l in lines { all.push("$heading $l") } }
     for t in p.shape.tools { all.push("${t.spec.name} ${t.reads} ${t.asks} ${t.replaces} ${t.spec.parameters}") }
-    harness.small.sort(mut all) { a, b => a < b }
+    harness.small.sort_names(mut all)
     mark_of(std.text.join(all, "\0"))[..12].clone()
 }
 

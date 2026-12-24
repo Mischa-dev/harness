@@ -301,6 +301,24 @@
    "dollars": 0.075791,
    "held": 0,
    "final": false
+  },
+  "raw/rivdev-pi": {
+   "model": "gpt-6-luna",
+   "dollars": 0.046584,
+   "held": 0,
+   "final": false
+  },
+  "raw/rivdev-opencode": {
+   "model": "gpt-6-luna",
+   "dollars": 0.119572,
+   "held": 0,
+   "final": false
+  },
+  "raw/rivdev-hermes": {
+   "model": "gpt-6-luna",
+   "dollars": 0.0,
+   "held": 0.35,
+   "final": false
   }
  }
 }

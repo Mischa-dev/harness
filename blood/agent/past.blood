@@ -271,6 +271,9 @@ priv fn first_of(hits: Vec<Hit>, least: f64) -> Vec<Hit> {
     [hits[o.1] for o in out]
 }
 
+/// Oldest first.
+priv fn in_order(mut all: Vec<Passage>) { harness.small.sort(mut all) { a, b => if a.n == b.n { a.part < b.part } else { a.n < b.n } } }
+
 /// After this many that didn't fit or are in sight, nobody looks further. With 64, one development
 /// question in 60 lost what it needed.
 const MOST_LOOKED_AT: u64 = 128
@@ -299,7 +302,7 @@ fn Search.chosen(s: Search, from: Vec<Hit>, room: u64, seen: str, src: Source) -
             out.push(p.clone())
         }
     }
-    harness.small.sort(mut out) { a, b => if a.n == b.n { a.part < b.part } else { a.n < b.n } }
+    in_order(mut out)
     out
 }
 
@@ -493,7 +496,7 @@ fn gather_from(last: harness.store.Last, state: harness.core.State, rules: harne
         for p in best { quoted.push(p.text); quoted.push("\n") }
         for p in t.chosen(t.hits, PASSAGE, quoted, .{ last: .Some(last.clone()), waiting: w.waiting.clone() })? { best.push(p.clone()) }
     }
-    harness.small.sort(mut best) { a, b => if a.n == b.n { a.part < b.part } else { a.n < b.n } }
+    in_order(mut best)
     if standing.is_empty() && best.is_empty() { return "" }
     let out = "${harness.core.FROM_BEFORE} Later words count over earlier ones. If you need more, use recall."
     if !standing.is_empty() { out.push("\nWhat your owner asked for at some time:") }

@@ -61,17 +61,16 @@ layer harness.policy.Toolbox.All(kit: Kit, seen: Shared<Mutex<Vec<Sight>>>): har
     fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
         if harness.own.run(call, me)? is .Some(out) { return out }
         if harness.crew.run(call, me, kit.walls, kit.worker_limit, if kit.programs.is_empty() { "" } else { harness.hands.SKILLS })? is .Some(out) { return out }
-        if match call.name() { "write" | "edit" | "move" => true, _ => false } {
-            harness.crew.is_free(harness.own.text(call.arguments(), "path"), me, kit.walls.root)?
-            harness.crew.is_free(harness.own.text(call.arguments(), "to"), me, kit.walls.root)?
-        }
         if call.name() == SEND_FILE { return kit.give(call.arguments(), me)? }
-        let path = harness.own.text(call.arguments(), "path")
-        let late = match call.name() { "write" | "edit" | "move" => has_changed(seen, me.name, kit.hands, path), _ => false }
-        if late && (call.name() == "write" || call.name() == "move" && harness.own.text(call.arguments(), "to") == "") {
+        let changes = match call.name() { "write" | "edit" | "move" => true, _ => false }
+        let places = [harness.own.text(call.arguments(), k) for k in ["path", "to"]]
+        let path = places[0]
+        if changes { for p in places { harness.crew.is_free(p, me, kit.walls.root)? } }
+        let late = changes && has_changed(seen, me.name, kit.hands, path)
+        if late && call.name() != "edit" && places[1] == "" {
             fail harness.policy.ToolFailed { why: "nothing was changed: `$path` isn't what you saw any more, because somebody or a program changed it since. Look at it again, and keep what is new" }
         }
-        let before = about_to_change(call, kit.hands)
+        let before = if changes { as_they_are(places, kit.hands) } else { [] }
         if kit.hands.run(call, me.call)? is .Some(out) {
             if !before.is_empty() { note_change("${harness.host.home_of(kit.root, me.name)}/back", me, before, kit.hands) }
             // An edit doesn't show what else is new in the file.

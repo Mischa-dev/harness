@@ -48,14 +48,11 @@ const WHOLE: u64 = 4_194_304
 priv fn as_it_is(file: std.os.Fd, from: Option<i64>, lines: Option<i64>) -> str needs { std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
     let .Some(bytes) = whole(file, WHOLE)? else { fail problem("the file is larger than $WHOLE bytes") }
     if is_binary(bytes) { fail problem("that isn't a text file") }
-    let text = std.text.from_utf8_lossy(bytes)
-    if from is .None && lines is .None { return text }
-    let all = text.lines_views()
-    let first = std.num.min<u64>(within_reach(from, 1, 1_000_000_000) - 1, all.len())
-    let last = std.num.min<u64>(first + within_reach(lines, 1_000_000_000, 1_000_000_000), all.len())
-    let out = ""
-    for l in all[first..last] { out.push("$l\n") }
-    out
+    if from is .None && lines is .None { return std.text.from_utf8_lossy(bytes) }
+    let page = Page { from: within_reach(from, 1, 1_000_000_000), most: within_reach(lines, 1_000_000_000, 1_000_000_000), room: WHOLE, line_room: WHOLE }
+    page.take(bytes)
+    if page.open { page.end_line() }
+    std.mem.take(mut page.out)
 }
 
 /// Lines `from` and on, as they are in the file. There are no numbers before them, as small models copy those into other files.
@@ -108,6 +105,8 @@ priv fn Page.done(mut page: Page, read: u64) -> str {
 struct Page {
     from: u64
     most: u64
+    room: u64 = ROOM
+    line_room: u64 = LINE
     out: str = ""
     number: u64 = 1
     line: std.bytes.Bytes = std.bytes.Bytes.new()
@@ -120,7 +119,7 @@ struct Page {
 priv fn Page.add(mut p: Page, piece: [u8]) {
     p.open = true
     if p.number < p.from { return }
-    let kept = std.num.min<u64>(piece.len(), LINE - p.line.len())
+    let kept = std.num.min<u64>(piece.len(), p.line_room - p.line.len())
     p.line.push_bytes(piece[0..kept])
     p.cut = p.cut || kept < piece.len()
 }
@@ -132,7 +131,7 @@ priv fn Page.end_line(mut p: Page) {
         let whole = if p.cut { bytes.utf8_rewind_incomplete(bytes.len()) } else { bytes.len() }
         if !p.cut && whole > 0 && bytes[whole - 1] == '\r' { whole -= 1 }
         let text = std.text.from_utf8_lossy(bytes[0..whole])
-        if p.number - p.from == p.most || (p.out != "" && p.out.len() + text.len() > ROOM) { p.full = true; return }
+        if p.number - p.from == p.most || (p.out != "" && p.out.len() + text.len() > p.room) { p.full = true; return }
         p.out.push("$text${if p.cut { " [cut]" } else { "" }}\n")
     }
     p.number += 1

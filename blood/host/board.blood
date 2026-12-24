@@ -467,7 +467,7 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
     }
     fn known() -> Vec<str> {
         let out = [n.clone() for n in harness.store.Shelf.names(NAMES) catch { _ => [] } if !n.contains("/")]
-        harness.small.sort(mut out) { a, b => a < b }
+        harness.small.sort_names(mut out)
         out
     }
     fn sent(name: str, model: u64, move call: harness.net.Pending, more: bool) {
@@ -528,13 +528,13 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
 /// Answers how many of them are new.
 priv fn take_all(root: str, board: Shared<Mutex<Board>>, names: [str]) -> u64 needs { harness.store.Shelf, std.sys.Clock, std.sys.Fs } {
     let fresh: Vec<str> = []
-    // Clerks share a folder, so it is looked at once for all of them.
-    let kinds: Map<str, bool> = Map.new<str, bool>()
+    // Clerks share a folder and come one after the other, so it is looked at once for all of them.
+    let (last, there) = ("", false)
     for n in names {
         if n.contains(":") && harness.core.is_agent(n) {
             let kind = harness.core.kind_of(n)
-            if !kinds.contains(kind) { kinds.insert(kind.clone(), std.sys.Fs.exists(home_of(root, n)) catch { _ => false }) }
-            if kinds.lookup(kind) ?? false { refuse(board, n, ""); fresh.push(n.clone()); continue }
+            if kind != last { there = std.sys.Fs.exists(home_of(root, n)) catch { _ => false }; last = kind.clone() }
+            if there { refuse(board, n, ""); fresh.push(n.clone()); continue }
         }
         refuse(board, n, take_in(root, n, mut fresh))
     }
