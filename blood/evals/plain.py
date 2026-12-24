@@ -43,8 +43,8 @@ class Plain:
         self.inbox, self.clients, self.lock = queue.Queue(), [], threading.Lock()
         self.path = self.home / "state.json"
         self.s = json.loads(self.path.read_text()) if self.path.exists() else {"messages": [], "reminders": [], "keys": [], "waiting": [], "began": [], "busy": False, "asked": 0}
-        self.office = {t["name"]: t for t in office.ask(self.set["office"], list=True)["tools"]} if self.set["office"] else {}
-        self.tools = OWN + [{"type": "function", "function": {"name": "office__" + t["name"], "description": t["description"], "parameters": t["parameters"]}} for t in self.office.values()]
+        self.office = {("web__" if t["outside"] else "office__") + t["name"]: t for t in office.ask(self.set["office"], list=True)["tools"]} if self.set["office"] else {}
+        self.tools = OWN + [{"type": "function", "function": {"name": name, "description": t["description"], "parameters": t["parameters"]}} for name, t in self.office.items()]
 
     # What has to survive.
     def save(self):
@@ -142,9 +142,7 @@ class Plain:
         return out if len(out) <= LONGEST else out[:LONGEST] + f"\n... cut, {len(out)} characters in all"
 
     def call(self, name, a):
-        if name.startswith("office__"):
-            t = self.office.get(name[8:])
-            if not t: raise No("there is no such tool")
+        if t := self.office.get(name):
             if t["may"] == "ask" and not self.allowed(name, a): return "Your owner said no."
             got = office.ask(self.set["office"], call=t["name"], args=a)
             if not got["ok"]: raise No(got["text"])

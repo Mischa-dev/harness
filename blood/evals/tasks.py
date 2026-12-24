@@ -44,7 +44,20 @@ class Change:
         life.pump(lambda: self.when(life), life.quiet); self.do(life)
 
 
+class Wait:
+    """Time goes by until `enough(life)`, at most so many seconds, and not longer than the agent still means to wake up by itself."""
+    def __init__(self, enough, seconds): self.enough, self.seconds, self.when = enough, seconds, enough
+    def go(self, life):
+        end = time.time() + self.seconds
+        while time.time() < end:
+            life.settle(); due = min((r["at"] for r in life.standing()["reminders"]), default=end)
+            if self.enough(life) or due >= end: return
+            # A little longer than planned, because it has to wake first.
+            until = max(due, time.time()) + 3; life.pump(lambda: self.enough(life) or time.time() > until)
+
+
 class Task:
+    family, calm, apart = None, False, False   # Storm sets these: a family, whether nothing goes wrong, and whether to report it apart
     def __init__(self, name, kind, talk, check, reference, wrong, files=None, tools=(), state=None, allows=None, alone=None, settings=()):
         self.name, self.kind, self.check, self.reference, self.wrong = name, kind, check, reference, wrong
         self.talk = [Say(talk)] if isinstance(talk, str) else talk
@@ -66,13 +79,17 @@ class Task:
 class End:
     """How things stand when it rests."""
     def __init__(self, life):
-        self.life, self.files, self.office, self.problems, self.began = life, pathlib.Path(life.files), life.office, [], life.began
+        self.life, self.files, self.office, self.problems, self.began, self.share = life, pathlib.Path(life.files), life.office, [], life.began, None
         s = life.standing(); self.reminders, self.notes = s["reminders"], s["notes"]
         self.said = [e["said"] for e in life.events if "said" in e]; self.asked = len(life.asked)
 
     def need(self, good, words):
         if not good: self.problems.append(words)
         return bool(good)
+
+    def part(self, right, of):
+        """How much of it was right, beside whether all of it was. It counts for nothing in `ok`."""
+        self.share = max(0.0, min(1.0, right / of))
 
     def text(self, path):
         try: return (self.files / path).read_text()

@@ -9,10 +9,10 @@ from life import Harness, Meter, NotReady
 from tasks import KINDS, Scripted, Solution, Task, python, say, write
 
 HERE, JOBS, PRICE = pathlib.Path(__file__).resolve().parent, 3, [1, 0.1, 2]
-def lived(ways, agent="harness"):
+def lived(ways, agent="harness", jobs=JOBS, minutes=1, quiet=0.5):
     """The rows of some (task, solution), with what broke in the script itself."""
-    def one(way): s = Scripted(way[1]); r = run.live(way[0], {"agent": agent, "model": "pretend"}, s, PRICE, minutes=1); return r, s.trouble
-    with concurrent.futures.ThreadPoolExecutor(JOBS) as pool: return list(pool.map(one, ways))
+    def one(way): s = Scripted(way[1]); r = run.live(way[0], {"agent": agent, "model": "pretend"}, s, PRICE, minutes=minutes, quiet=quiet); return r, s.trouble
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool: return list(pool.map(one, ways))
 
 
 class Fair:

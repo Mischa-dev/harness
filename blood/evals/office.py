@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The tools of a task's own, as an MCP server on stdio: office.py SOCKET.
+"""The tools of a task's own, as an MCP server on stdio: office.py SOCKET [office|web].
 
 It knows nothing itself. Every call goes to the runner, which has the pretend mail, bank or calendar
 in its memory. So that world lives on when the harness is killed, and the checks can look at it."""
@@ -14,7 +14,7 @@ def ask(path, **what):
         return json.loads(s.makefile("rb").readline())
 
 
-def main(path):
+def main(path, which="office"):
     for line in sys.stdin:
         m = json.loads(line)
         if "id" not in m:
@@ -22,7 +22,7 @@ def main(path):
         if m["method"] == "initialize":
             r = {"protocolVersion": m["params"]["protocolVersion"], "capabilities": {"tools": {}}, "serverInfo": {"name": "office", "version": "1"}}
         elif m["method"] == "tools/list":
-            r = {"tools": [{"name": t["name"], "description": t["description"], "inputSchema": t["parameters"]} for t in ask(path, list=True)["tools"]]}
+            r = {"tools": [{"name": t["name"], "description": t["description"], "inputSchema": t["parameters"]} for t in ask(path, list=True)["tools"] if t["outside"] == (which == "web")]}
         elif m["method"] == "tools/call":
             got = ask(path, call=m["params"]["name"], args=m["params"].get("arguments") or {})
             r = {"content": [{"type": "text", "text": got["text"]}], "isError": not got["ok"]}
@@ -32,4 +32,4 @@ def main(path):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:])

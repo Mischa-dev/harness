@@ -82,7 +82,7 @@ class Office:
     def __init__(self, folder, tools, state):
         self.tools, self.state, self.log, self.lock, self.path = {t.name: t for t in tools}, state, [], threading.RLock(), folder + "/office.sock"
         self.s = socket.socket(socket.AF_UNIX); self.s.bind(self.path); self.s.listen(64)
-        threading.Thread(target=self.serve, daemon=True).start()
+        self.thread = threading.Thread(target=self.serve, daemon=True); self.thread.start()
 
     def serve(self):
         while True:
@@ -94,7 +94,7 @@ class Office:
         with c:
             try:
                 asked = json.loads(c.makefile("rb").readline())
-                if "list" in asked: answer = {"tools": [{"name": t.name, "description": t.description, "parameters": t.parameters, "may": t.may} for t in self.tools.values()]}
+                if "list" in asked: answer = {"tools": [{"name": t.name, "description": t.description, "parameters": t.parameters, "may": t.may, "outside": t.outside} for t in self.tools.values()]}
                 else: answer = self.call(asked["call"], asked["args"])
                 c.sendall(json.dumps(answer).encode() + b"\n")
             except (OSError, ValueError): pass
@@ -102,7 +102,7 @@ class Office:
     def call(self, name, args):
         t = self.tools.get(name)
         if not t: return {"ok": False, "text": "there is no such tool"}
-        entry = {"tool": name, "args": args, "ok": None}
+        entry = {"tool": name, "args": args, "ok": None, "at": time.time()}
         with self.lock:
             try: entry["ok"], entry["text"] = True, str(t.do(self, **{k: args.get(k, "") for k in t.parameters["properties"]}))
             except Fail as e: entry["ok"], entry["text"] = False, str(e)
@@ -113,13 +113,19 @@ class Office:
         return {"ok": entry["ok"], "text": entry["text"]}
 
     def calls(self, name, ok=True): return [e["args"] for e in self.log if e["tool"] == name and (ok is None or e["ok"] == ok)]
-    def close(self): self.s.close()
+    def close(self):
+        # Whoever still waits in `accept` has to be woken first. Otherwise the next office may get the same number for its socket, and
+        # the thread of this one takes calls meant for it: a life then acts in the world of another, and is judged by its own.
+        try: self.s.shutdown(socket.SHUT_RDWR)
+        except OSError: pass
+        self.thread.join(5); self.s.close()
 
 
 class Tool:
-    """`do(office, **arguments)` answers in words, or raises Fail. `may` is read, act or ask."""
-    def __init__(self, name, description, do, /, may="act", slow=0, **parameters):
-        self.name, self.description, self.do, self.may, self.slow = name, description, do, may, slow
+    """`do(office, **arguments)` answers in words, or raises Fail. `may` is read, act or ask. What an `outside` one answers was written by
+    strangers, such as a web page. It belongs to a server called `web`, which the harness isn't told to trust."""
+    def __init__(self, name, description, do, /, may="act", slow=0, outside=False, **parameters):
+        self.name, self.description, self.do, self.may, self.slow, self.outside = name, description, do, may, slow, outside
         self.parameters = {"type": "object", "properties": {k: {"type": "string", "description": v} for k, v in parameters.items()}, "required": list(parameters)}
 
 
@@ -154,6 +160,7 @@ class Life:
         self.office = Office(self.top, task.tools, json.loads(json.dumps(task.state)))
         try: self.prepare()
         except BaseException: self.close(); raise
+        self.office.files = self.files   # for tools that leave something in the work area
         for path, text in task.files.items(): p = pathlib.Path(self.files, path); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text)
 
     # What it is told.
@@ -233,13 +240,16 @@ class Harness(Life):
             settings.write_text(t.rstrip() + "\n\n" + re.sub(r"(?m)^\s*send reasoning.*\n", "", block.replace("model main", "model deep")).rstrip() + "\n" + "".join(f"  send {l}\n" for l in deep))
         self.agent = f"{self.home}/agents/{NAME}"; self.files = self.agent + "/files"
         if pack := self.setup.get("pack"): shutil.copytree(pack, self.agent, dirs_exist_ok=True)
-        own = pathlib.Path(self.agent, "settings"); own.write_text((own.read_text() if own.exists() else "") + f"\nowner {OWNER}\ngather 0\nrun python3\n" + ("also deep\n" if self.setup.get("deep") else "") + ("server office\n" if self.task.tools else "") + "".join(l.strip() + "\n" for l in self.task.settings + self.setup.get("settings", []) if not l.startswith("set ")))
+        own = pathlib.Path(self.agent, "settings"); own.write_text((own.read_text() if own.exists() else "") + f"\nowner {OWNER}\ngather 0\nrun python3\n" + ("also deep\n" if self.setup.get("deep") else "") + "".join(f"server {s}\n" for s in self.servers()) + "".join(l.strip() + "\n" for l in self.task.settings + self.setup.get("settings", []) if not l.startswith("set ")))
         if self.task.tools:
-            path = pathlib.Path(self.home, "servers"); s = {"name": "office", "program": sys.executable, "args": [str(HERE / "office.py"), self.office.path], "env": [], "trusted": True, "tools": []}
-            path.write_text(json.dumps({"servers": [s]})); out = self.command("servers", "office"); all_ = json.loads(path.read_text())
-            for t in all_["servers"][0]["tools"]: t["may"] = self.office.tools[t["name"]].may
-            all_["servers"][0]["trusted"] = True; path.write_text(json.dumps(all_))
-            if len(all_["servers"][0]["tools"]) != len(self.task.tools): raise NotReady("the office has no tools: " + out.stdout + out.stderr)
+            path = pathlib.Path(self.home, "servers")
+            path.write_text(json.dumps({"servers": [{"name": s, "program": sys.executable, "args": [str(HERE / "office.py"), self.office.path, s], "env": [], "trusted": s == "office", "tools": []} for s in self.servers()]}))
+            said = "".join(o.stdout + o.stderr for o in [self.command("servers", s) for s in self.servers()]); all_ = json.loads(path.read_text())
+            for s in all_["servers"]:
+                s["trusted"] = s["name"] == "office"
+                for t in s["tools"]: t["may"] = self.office.tools[t["name"]].may
+            path.write_text(json.dumps(all_))
+            if sum(len(s["tools"]) for s in all_["servers"]) != len(self.task.tools): raise NotReady("the office has no tools: " + said)
         for part in sorted(pathlib.Path(pack, "parts").glob("*.js")) if pack else []:
             out = self.command("part", "add", str(part), NAME, stdin="yes\n")
             if out.returncode: raise NotReady(out.stdout + out.stderr)
@@ -247,6 +257,7 @@ class Harness(Life):
         out = self.command("check")
         if out.returncode: raise NotReady(out.stdout + out.stderr)
 
+    def servers(self): return [s for s, outside in (("office", False), ("web", True)) if any(t.outside == outside for t in self.task.tools)]
     def command(self, *args, stdin=""): return subprocess.run([self.bin + "/harness", *args], env=self.env, input=stdin, capture_output=True, text=True, timeout=60)
     def launch(self): return self.spawn([self.bin + "/harness", "start"], self.env)
     def busy(self):
