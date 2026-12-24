@@ -233,7 +233,7 @@ class Harness(Life):
             settings.write_text(t.rstrip() + "\n\n" + re.sub(r"(?m)^\s*send reasoning.*\n", "", block.replace("model main", "model deep")).rstrip() + "\n" + "".join(f"  send {l}\n" for l in deep))
         self.agent = f"{self.home}/agents/{NAME}"; self.files = self.agent + "/files"
         if pack := self.setup.get("pack"): shutil.copytree(pack, self.agent, dirs_exist_ok=True)
-        own = pathlib.Path(self.agent, "settings"); own.write_text((own.read_text() if own.exists() else "") + f"\nowner {OWNER}\ngather 0\nrun python3\n" + ("also deep\n" if self.setup.get("deep") else "") + ("server office\n" if self.task.tools else "") + "".join(l.strip() + "\n" for l in self.setup.get("settings", []) if not l.startswith("set ")))
+        own = pathlib.Path(self.agent, "settings"); own.write_text((own.read_text() if own.exists() else "") + f"\nowner {OWNER}\ngather 0\nrun python3\n" + ("also deep\n" if self.setup.get("deep") else "") + ("server office\n" if self.task.tools else "") + "".join(l.strip() + "\n" for l in self.task.settings + self.setup.get("settings", []) if not l.startswith("set ")))
         if self.task.tools:
             path = pathlib.Path(self.home, "servers"); s = {"name": "office", "program": sys.executable, "args": [str(HERE / "office.py"), self.office.path], "env": [], "trusted": True, "tools": []}
             path.write_text(json.dumps({"servers": [s]})); out = self.command("servers", "office"); all_ = json.loads(path.read_text())
@@ -243,7 +243,7 @@ class Harness(Life):
         for part in sorted(pathlib.Path(pack, "parts").glob("*.js")) if pack else []:
             out = self.command("part", "add", str(part), NAME, stdin="yes\n")
             if out.returncode: raise NotReady(out.stdout + out.stderr)
-        with own.open("a") as f: f.write("".join(l.strip() + "\n" for l in self.setup.get("settings", []) if l.startswith("set ")))   # what a part is set to comes after it
+        with own.open("a") as f: f.write("".join(l.strip() + "\n" for l in self.task.settings + self.setup.get("settings", []) if l.startswith("set ")))   # what a part is set to comes after it
         out = self.command("check")
         if out.returncode: raise NotReady(out.stdout + out.stderr)
 

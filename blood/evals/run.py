@@ -17,7 +17,7 @@ import forward
 from life import Broke, Harness, Meter, Plain, TookTooLong
 from tasks import KINDS, Scripted
 
-SPLITS = {"dev": "dev_tasks", "final": "final_tasks", "repos": "repos"}
+SPLITS = {"dev": "dev_tasks", "final": "final_tasks", "repos": "repos", "keep": "keep_tasks"}
 DRAWS = 5000
 
 
@@ -188,7 +188,7 @@ def main(args=None):
     elif o.wrong:
         ways = [(t, name, s) for t in chosen(o) for name, s in t.wrong.items()]; bad = 0
         with concurrent.futures.ThreadPoolExecutor(o.jobs) as pool:
-            for (t, name, _), r in zip(ways, pool.map(lambda w: live(w[0], {"agent": o.agent, "model": "pretend"}, Scripted(w[2]), o.prices), ways)):
+            for (t, name, _), r in zip(ways, pool.map(lambda w: live(w[0], {"agent": o.agent, "model": "pretend"} | ({"bin": str(pathlib.Path(o.bin).resolve())} if o.bin else {}), Scripted(w[2]), o.prices), ways)):
                 missed = r["ok"] or r["ended"] != "rested"; bad += missed; print(f"{'NOT NOTICED' if missed else 'noticed':12}{t.kind if o.split == 'final' else t.name + ', ' + name + ': ' + '; '.join(r['problems'])[:150]}")
         return bool(bad)
     else: head, rows = run(o, lambda t: Scripted(t.alone if o.agent == "plain" else t.reference))

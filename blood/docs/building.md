@@ -31,6 +31,8 @@ quiet 22:00-08:00          nothing you didn't ask for
 unasked_per_day 4          and no more than this
 bring 2500                 bytes of her past to look up for each turn. 0 sends the whole conversation every time
 keep 1200                  bytes of the talk just before that she sees word for word, once it was put away. More costs more
+notes 4000                 bytes of her notes that a new conversation starts with, the newest first. The others have to be looked up
+fold 12000                 tokens after which a conversation is put away, and the next turn starts with what matters
 gather 1                   minutes that news waits for more to come with it
 wake_for worth             or `all`, to look at everything that is said around her
 look_every 1440            minutes after which she looks around by herself

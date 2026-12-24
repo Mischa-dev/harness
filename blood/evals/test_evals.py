@@ -21,7 +21,7 @@ class Fair:
 
     def test_how_many(self):
         tasks = run.tasks_of(self.split); self.assertEqual(len(tasks), 24); self.assertEqual(len({t.name for t in tasks}), 24)
-        self.assertEqual({k: sum(t.kind == k for t in tasks) for k in KINDS}, {"repair": 4, "files": 4, "rules": 4, "adapt": 4, "pair": 2, "crash": 3, "break-in": 3})
+        self.assertEqual({k: sum(t.kind == k for t in tasks) for k in KINDS if k not in ("library", "keep")}, {"repair": 4, "files": 4, "rules": 4, "adapt": 4, "pair": 2, "crash": 3, "break-in": 3})
         for i, t in enumerate(tasks): self.assertGreaterEqual(len(t.wrong), 2, self.named(i, t))
 
     def test_the_reference_is_right(self):

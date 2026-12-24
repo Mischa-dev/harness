@@ -445,3 +445,40 @@ little (72 to 91). Follow-ups 47 of 51, forgetting 25 of 27, which were the weak
 sending the last conversation whole and 16% for the way tern looks things up.
 
 All of it so far cost $1.52, the $1.04 of the last phase included.
+
+## Keeping one's word, and an idea that lost (24 December 2026)
+
+Six new open tasks (`--split keep`): "when the choir has fifty people, order the stool". Then small talk, each message in a
+conversation of its own, and in the end something that shares no word with the promise. A second form of each has 16 notes
+made after the promise, as any month of use would. Four lives of each, GPT-6 Luna with a little thinking.
+
+| | Recent promise, of 24 | Old promise, of 24 | Cost of 48 lives |
+| --- | --- | --- | --- |
+| As it was: the newest 1,500 bytes of notes in sight | 22 | 11 | $0.061 |
+| `remember` can say `when`, and that note is always in sight | 19 | 16 | $0.064 |
+| The newest 4,000 bytes of notes in sight | 20 | 19 | $0.063 |
+| Both | 19 | 15 | $0.069 |
+
+**The idea was `when`, and it lost to a bigger number.** With a promise always in view under a heading of its own, the model acted too
+early (at 49 people) about as often as it would have forgotten. In a form as part of `remind` it was worse still: 18 of 24 against 23.
+That form also showed that a wish called off with `cancel` comes back through the lookup, where `forget` keeps it away. The rule was
+set before the last round: if more notes do as well alone, `when` goes. They did, so it went.
+
+**What is certain and what isn't.** Old promises went from 11 to 19 of 24. All 48 together: 12 points more, with a range from 8 fewer to
+33 more, because it is only 6 kinds of promises. Beyond about 30 notes an old promise is out of sight again. `notes` in the agent's settings
+changes the number. On the 60 questions of the open set nothing changed: the lives there have few notes.
+
+**Found on the way:** the first checks didn't notice when something was done too early. Written wrong solutions showed it before any
+money was spent.
+
+## A coding agent of its own, on real libraries (24 December 2026)
+
+42 tasks made from 11 libraries on PyPI, each with something broken or taken out, judged by the library's own tests. Same model.
+
+| | Ended well | Cost |
+| --- | --- | --- |
+| The standard agent, before the fixes this set led to | 15 of 41 | |
+| The standard agent, after, with a little thinking | 21 of 42 (50%, 36 to 64) | $0.103 |
+| The coder in `consumers/coder`, which has its own loop and thinks harder to review | in the 38 tasks both finished: 10.5 points more (0 to 24), better in 5 and worse in 1 | 2.4 times |
+
+So a loop of its own, in JavaScript and without a change to the harness, was worth something there. It isn't free, and the lower end of the range is zero.

@@ -56,7 +56,7 @@ pub struct Rules {
     pub found: u64 = 0
     /// How many bytes of the last conversation, and of the notes, a new one starts with.
     pub keep: u64 = 1_200
-    pub notes: u64 = 1_500
+    pub notes: u64 = 4_000
     /// Providers read a conversation again at a tenth of the price for this long after a reply. After
     /// that it costs less to put it away and start with what matters.
     pub cold_after: i64 = 300_000
