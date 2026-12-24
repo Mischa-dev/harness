@@ -1,0 +1,119 @@
+/// What a channel is made of. It brings words of people elsewhere to an agent, and what the agent says to
+/// them, and it is a client of the harness like any other. It decides nothing: it says which account
+/// wrote, and the harness looks up in the file `people` whose that is.
+///
+/// Words are only taken off the other side once the harness has them on disk, and an answer only leaves
+/// the agent's `out` folder once the other side has it. So a channel can be killed at any moment.
+///
+/// Its folder is `channels/NAME` in the home, and having one is what makes `NAME:` an address there.
+///
+/// ```text
+/// settings           what it is told, such as the agent that people reach
+/// broker.settings    its own broker, which alone knows the key
+/// pairing            a number that makes an account someone's, while there is one
+/// going              what was being sent, for when it is killed in the middle of that
+/// ```
+namespace harness.channel
+
+pub struct Place {
+    /// The home of the harness.
+    pub root: str
+    /// Such as `telegram`.
+    pub name: str
+}
+
+pub fn Place.folder(p: Place) -> str { "${p.root}/channels/${p.name}" }
+
+/// `address` is what the other side calls an account, such as a number.
+pub fn Place.account(p: Place, address: str) -> str { "${p.name}:$address" }
+
+/// The other side didn't do it. `status` is as in HTTP, and 0 if it wasn't reached.
+pub struct Declined {
+    pub status: u64
+    pub why: str
+    /// How long it asked to be left alone.
+    pub wait_ms: u64 = 0
+}
+
+/// What the person at the terminal can put right.
+pub struct Oops { pub what: str }
+
+pub fn oops(what: str) -> Oops { Oops { what: what.clone() } }
+
+/// The longest wait after something failed, in milliseconds.
+const PATIENCE_MS: u64 = 300_000
+
+/// The next wait after one that didn't help.
+pub fn longer(wait: u64, asked: u64) -> u64 { std.num.max<u64>(asked, std.num.min<u64>(std.num.max<u64>(wait * 2, 1_000), PATIENCE_MS)) }
+
+pub fn Place.warn(p: Place, what: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("${p.name}: ${plain(what)}") }
+
+pub fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }
+
+/// Without what could move a terminal's cursor or turn the text around.
+pub fn plain(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        let bad = c < ' ' && c != '\n' && c != '\t' || c >= 0x7F && c < 0xA0 || c >= 0x202A && c <= 0x202E || c >= 0x2066 && c <= 0x2069
+        if !bad { out.push(std.text.from_scalar(c)) }
+    }
+    out
+}
+
+/// Keeps a second one from sending everything twice. It holds for as long as this process lives.
+pub fn Place.only_one(p: Place) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoError, Oops } {
+    let fd = std.sys.Fs.open("${p.folder()}/lock", .ReadWriteCreate)?
+    errdefer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.lock(fd, .ExclusiveNonBlocking) catch { _ => fail oops("This channel is already running.") }
+    fd
+}
+
+/// Keeps the channel's broker running, for ever. It alone reads the key, and ends with this process
+/// however that ends.
+pub fn Place.keep_broker(p: Place) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let settings = "${p.folder()}/broker.settings"
+    let wait: u64 = 1_000
+    while true {
+        let from = std.sys.Clock.now()
+        try {
+            let command = std.sys.command(beside("broker")?)
+            for a in ["child", settings.clone()] { std.sys.arg(mut command, a) }
+            let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdout: .Null, stderr: .Inherit, ..std.sys.SpawnOptions.piped() })?
+            let _ = std.sys.IoChild.wait(move child)?
+        } catch { std.sys.IoError { path, kind } => p.warn("the broker: $path: ${kind.message()}") }
+        // One that worked for a while starts again at once.
+        wait = if std.sys.Clock.now() - from > 60_000_000_000 { 1_000 } else { longer(wait, 0) }
+        std.sys.Clock.sleep(std.time.millis(wait.to_i64()))
+    }
+}
+
+/// Another program of this harness, which is installed next to this one.
+pub fn beside(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let me = std.sys.Fs.resolve("/proc/self/exe")?
+    let path = "${me[..me.rfind("/") ?? 0]}/$name"
+    // Fails with its name if it isn't there.
+    let _ = std.sys.Fs.resolve(path)?
+    path
+}
+
+/// The home that commands are about.
+pub fn root_here() -> str needs { std.sys.Env } { std.sys.Env.var("HARNESS_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.harness" }
+
+/// Writes a file that only this user can read, not even for a moment otherwise.
+pub fn put_secret(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let draft = "$path.new"
+    let _ = try std.sys.Fs.remove(draft)
+    {
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(draft), .CreateNew, 0o600)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, std.bytes.of_str(text))?
+        std.sys.Fs.sync(fd, .Stable)?
+    }
+    std.sys.Fs.rename(draft, path)?
+}
+
+/// The channel's folder, made if it isn't there. Nobody else can look into it.
+pub fn Place.make(p: Place) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("${p.root}/channels")?
+    if !std.sys.Fs.exists(p.folder())? { std.sys.Fs.create_dir_mode(p.folder(), 0o700)? }
+}

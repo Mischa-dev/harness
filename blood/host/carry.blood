@@ -4,19 +4,22 @@
 ///
 /// `name` is what a stranger calls themselves, and `news` instead of `say` is what somebody passed on. The
 /// answer is one of `{"kept":"telegram:123 9"}` once it is on disk, `{"dropped":"telegram:123 9"}` if nobody
-/// reads it, and `{"trouble":"why"}`. With `answer`, it is `{"answered":7,"open":true}`, and open until the
+/// reads it, and `{"trouble":"why"}`, with `"later":true` if the same line may be fine later. With `answer`, it is `{"answered":7,"open":true}`, and open until the
 /// agent has it. So whoever wants to be sure asks until it isn't.
 namespace harness.host
 
 fn Client.carry(mut c: Client, ask: std.json.Value, name: str, by: str) needs { Office } {
-    let why = c.carried(ask, name, by)
+    let why = c.carried(ask, name, by) catch {
+        // The owner is going to put it right, and then the same words are fine.
+        harness.settings.Problem { file, line, what } => { c.say(name, "{\"trouble\":${std.json.encode("$file:$line: $what")},\"later\":true}"); return }
+    }
     if why != "" { c.say(name, "{\"trouble\":${std.json.encode(why)}}") }
 }
 
 /// Answers why not, if so.
-priv fn Client.carried(mut c: Client, ask: std.json.Value, name: str, by: str) -> str needs { Office } {
+priv fn Client.carried(mut c: Client, ask: std.json.Value, name: str, by: str) -> str needs { Office } fails { harness.settings.Problem } {
     if channel_of(by) == "" { return "`by` looks like telegram:123" }
-    let people = Office.people() catch { harness.settings.Problem { file, line, what } => return "$file:$line: $what" }
+    let people = Office.people()?
     let who = people.who(by)
     let mine = who is .Some(p) && p.name == ME
     let key = "$by ${harness.own.text(ask, "key")}"

@@ -1,0 +1,31 @@
+/// Reading what Telegram sends, as its documentation shows it.
+namespace harness.telegram
+
+fn json(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
+
+test "only a private chat is somebody" {
+    assert private_chat(json("{\"chat\":{\"id\":7,\"type\":\"private\"}}")) == 7
+    for other in ["{\"chat\":{\"id\":-7,\"type\":\"group\"}}", "{\"chat\":{\"id\":\"7\",\"type\":\"private\"}}", "{\"chat\":7}", "{}"] { assert private_chat(json(other)) == 0 }
+}
+
+test "a file has an id and a name" {
+    let photo = "{\"photo\":[{\"file_id\":\"small\",\"width\":90},{\"file_id\":\"large\",\"width\":1280}]}"
+    assert attached(json(photo)) == .Some(("large", "photo.jpg"))
+    assert attached(json("{\"document\":{\"file_id\":\"d\",\"file_name\":\"plan.pdf\"}}")) == .Some(("d", "plan.pdf"))
+    assert attached(json("{\"voice\":{\"file_id\":\"v\",\"duration\":3}}")) == .Some(("v", "voice.ogg"))
+    assert attached(json("{\"text\":\"hi\"}")) is .None && attached(json("{\"photo\":[]}")) is .None
+    assert said_otherwise(json("{\"location\":{\"latitude\":52.5,\"longitude\":-13.25}}")) == "[a place: 52.5, -13.25]"
+}
+
+test "a file's name stays inside its line" {
+    let (kind, body) = form("7", "photo", "a\"\r\nx: y/..\\b.png", "image/png\r\nx: y", std.bytes.of_str("\x00\r\n--"), "M")
+    assert kind == "multipart/form-data; boundary=M"
+    let text = std.text.from_utf8_lossy(body.view_of())
+    assert text.contains("name=\"photo\"; filename=\"a___x: y_.._b.png\"\r\ncontent-type: application/octet-stream\r\n\r\n\x00\r\n--\r\n--M--\r\n")
+    assert text.starts_with("--M\r\ncontent-disposition: form-data; name=\"chat_id\"\r\n\r\n7\r\n--M\r\n")
+}
+
+test "a button that Telegram wouldn't take isn't one" {
+    assert buttons_for("ada", 12).contains("\"callback_data\":\"yes 12 ada\"")
+    assert buttons_for("a".repeat(41), 12) == ""
+}

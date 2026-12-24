@@ -45,7 +45,7 @@ pub fn main() -> u8 {
                 "new" if given == 2 || given == 3 => new_agent(root, args[1], if given == 3 { args[2] } else { "" })?
                 "talk" if given <= 2 => talk(root, if given == 2 { args[1].clone() } else { first_agent(root)? })?
                 "web" if given <= 2 => web(root, if given == 2 { port(args[1])? } else { 8791 })?
-                "phone" if given <= 2 => provide { std.tasks.PoolTasks } { phone(root, if given == 2 { args[1].clone() } else { "" })? }
+                "phone" => { ensure_running(root)?; provide { std.sys.ProcSys } { become("telegram", root, args[1..].to_vec())? } }
                 "tell" if given == 3 => tell(root, args[1], args[2])?
                 "log" if given == 2 || given == 3 => log(root, args[1], if given == 3 { args[2].parse_u64() ?? 40 } else { 40 })?
                 "servers" if given == 2 => review(root, args[1])?

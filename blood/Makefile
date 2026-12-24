@@ -8,7 +8,7 @@ ifneq ($(findstring --opt z,$(FLAGS)),)
 export BLOOD_CC := $(CURDIR)/tools/small-clang
 endif
 
-all: $(PROGRAMS:%=$(OUT)/%) $(OUT)/shop $(OUT)/libharness.so
+all: $(PROGRAMS:%=$(OUT)/%) $(OUT)/shop $(OUT)/telegram $(OUT)/libharness.so
 small:
 	$(MAKE) FLAGS="--release --opt z --lto full" -B all
 # For ARM64 machines. Linking needs an ARM64 C library, such as Debian's gcc-aarch64-linux-gnu.
@@ -22,6 +22,10 @@ $(OUT)/%: FORCE
 # The program is called `harness`, and lives in `full`.
 $(OUT)/harness: FORCE
 	@mkdir -p $(OUT) && cd full && blood build harness.full.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
+
+# A channel is a program of its own, so nothing of it is in the harness.
+$(OUT)/telegram $(OUT)/webhook: FORCE
+	@mkdir -p $(OUT) && cd channel/$(@F) && blood build harness.$(@F).main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 
 $(OUT)/shop: FORCE
 	@mkdir -p $(OUT) && cd examples/shop && blood build harness.shop.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@

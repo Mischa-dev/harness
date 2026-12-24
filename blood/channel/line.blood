@@ -1,0 +1,144 @@
+/// A connection to the running harness: a line of JSON for each thing said.
+namespace harness.channel
+
+bundle Near = { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix }
+
+linear struct Line {
+    fd: std.os.Fd
+    poller: std.sys.Poller
+    input: std.bytes.Bytes
+}
+
+/// What came: a line, nothing for as long as asked, or the end.
+enum Came { Told(std.json.Value), Nothing, Gone }
+
+fn Line.open(root: str) -> Line needs { Near } fails { std.sys.IoError } {
+    let fd = std.sys.Unix.connect("$root/harness.sock")?
+    errdefer std.sys.Fs.close_quiet(move fd)
+    let poller = std.sys.Poll.open()?
+    errdefer { let _ = try std.sys.Poll.close(mut poller) }
+    std.sys.Poll.register_fd(mut poller, fd.borrow(), .{ raw: 1 }, std.sys.Interest.of(.Readable))?
+    Line { fd, poller, input: std.bytes.Bytes.new() }
+}
+
+fn Line.close(move l: Line) needs { Near } {
+    let Line { fd, poller, .. } = move l
+    std.sys.Fs.close_quiet(move fd)
+    let _ = try std.sys.Poll.close(mut poller)
+}
+
+fn Line.send(l: Line, text: str) needs { Near } fails { std.sys.IoError } {
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str("$text\n")
+    let sent: u64 = 0
+    while sent < bytes.len() { sent += std.sys.Net.send_from(l.fd, bytes, sent)? }
+}
+
+/// Waits until `until`, or for ever if that is 0.
+fn Line.next(mut l: Line, until: u64) -> Came needs { Near } fails { std.sys.IoError } {
+    loop {
+        if std.bytes.find_byte_opt(l.input.view_of(), 10) is .Some(end) {
+            let parsed: Option<std.json.Value> = try std.json.Value.parse_bytes(l.input.view_range(0, end))
+            l.input.consume(end + 1)
+            if parsed is .Some(v) { return .Told(v) }
+            continue
+        }
+        let events: Vec<std.sys.PollEvent> = []
+        let wait: Option<u64> = if until == 0 { .None } else { .Some(until.saturating_sub(std.sys.Clock.now())) }
+        if std.sys.Poll.wait(mut l.poller, mut events, wait)? == 0 { return .Nothing }
+        if std.sys.Net.recv_upto(l.fd, mut l.input, 65_536)? == 0 { return .Gone }
+    }
+}
+
+/// What became of a line.
+@derive(Eq)
+pub enum Brought {
+    /// The agent has it on disk.
+    Kept
+    /// Nobody reads it, because it is a stranger's and there were enough of those.
+    Dropped
+    /// Whether the agent still waited for the answer.
+    Answered { open: bool }
+    /// It can't be done, and trying again wouldn't help.
+    Refused(str)
+}
+
+/// How long the harness may take for one line.
+const PATIENCE: u64 = 30_000_000_000
+
+/// Gives the harness a line and tells what became of it. The harness may be away for a while, so this
+/// tries until it is there. A line may arrive twice that way, and its `key` is how the agent knows.
+pub fn Place.bring(p: Place, line: str) -> Brought needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio } {
+    provide { std.sys.Unix.Live } {
+        loop (wait: u64 = 0) {
+            if wait > 0 { std.sys.Clock.sleep(std.time.millis(std.num.min<u64>(wait, 30_000).to_i64())) }
+            let got: Option<Brought> = p.once(line) catch { std.sys.IoError { .. } => .None }
+            if got is .Some(b) { return b }
+            continue(longer(wait, 0))
+        }
+    }
+}
+
+/// `.None` is to try again.
+priv fn Place.once(p: Place, line: str) -> Option<Brought> needs { Near, std.sys.Stdio } fails { std.sys.IoError } {
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(line)
+    let .Some(ask) = parsed else { return .Some(.Refused("that isn't JSON")) }
+    let key = "${harness.own.text(ask, "by")} ${harness.own.text(ask, "key")}"
+    let l = Line.open(p.root)?
+    defer l.close()
+    l.send(line)?
+    let until = std.sys.Clock.now() + PATIENCE
+    loop {
+        let .Told(v) = l.next(until)? else { return .None }
+        if harness.own.text(v, "kept") == key || harness.own.text(v, "done") == key { return .Some(.Kept) }
+        if harness.own.text(v, "dropped") == key { return .Some(.Dropped) }
+        if v.get_view("open") is .Some(open) { return .Some(.Answered { open: open.as_bool() ?? false }) }
+        let trouble = harness.own.text(v, "trouble")
+        if trouble == "" { continue }
+        p.warn("the harness: $trouble")
+        // Such as a mistake in `people`, that the owner is going to put right.
+        return if harness.agent.is_true(v, "later") { .None } else { .Some(.Refused(trouble)) }
+    }
+}
+
+/// Hands over the owner's answer about call `call`, and comes back once the agent has it. Answers whether
+/// it was still open.
+pub fn Place.answer(p: Place, agent: str, by: str, call: i64, yes: bool) -> Brought needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio } {
+    let line = "{\"to\":${std.json.encode(agent)},\"by\":${std.json.encode(by)},\"key\":\"answer $call\",\"answer\":$call,\"yes\":$yes}"
+    let first = p.bring(line)
+    // Nothing says that it arrived, but it isn't open any more then.
+    let now = first.clone()
+    while now is .Answered { open: true } { std.sys.Clock.sleep(std.time.millis(100)); now = p.bring(line) }
+    if now is .Refused(_) { now } else { first }
+}
+
+/// Something that somebody wrote.
+pub struct Message {
+    /// Who, as in `people`.
+    pub by: str
+    /// The same when it is brought again.
+    pub key: str
+    /// What they call themselves.
+    pub name: str = ""
+    pub text: str
+    /// Someone else's words, that they only pass on.
+    pub passed_on: bool = false
+    pub files: Vec<Brings> = []
+}
+
+pub struct Brings {
+    pub name: str
+    /// A file the harness may copy, unless it was `lost`, which says why.
+    pub path: str = ""
+    pub lost: str = ""
+}
+
+pub fn Message.line(m: Message, to: str) -> str {
+    let out = "{\"to\":${std.json.encode(to)},\"by\":${std.json.encode(m.by)},\"key\":${std.json.encode(m.key)},\"name\":${std.json.encode(m.name)},\"${if m.passed_on { "news" } else { "say" }}\":${std.json.encode(m.text)}"
+    if !m.files.is_empty() {
+        let all = ["{\"name\":${std.json.encode(f.name)},${if f.lost == "" { "\"path\":${std.json.encode(f.path)}" } else { "\"lost\":${std.json.encode(f.lost)}" }}}" for f in m.files]
+        out.push(",\"files\":[${std.text.join(all, ",")}]")
+    }
+    out.push("}")
+    out
+}
