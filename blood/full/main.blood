@@ -9,6 +9,7 @@ harness new NAME [PACK]       another agent, from the folder PACK if you give on
 harness talk [NAME]           talk. Starts the harness if it isn't running
 harness web [PORT]            the same in a browser on this machine
 harness phone                 the same on your phone, through a Telegram bot of your own
+harness phone pair NAME       a number that lets someone else write to it from theirs
 harness tell NAME FROM        tell it something from outside, given as standard input
 harness log NAME [LINES]      what happened, newest last
 harness servers NAME          ask an MCP server for its tools, so you can allow them

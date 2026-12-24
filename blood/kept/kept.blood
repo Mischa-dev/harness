@@ -119,12 +119,13 @@ fn erase_at(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.remove(path)?
 }
 
-/// Overwrites and removes everything that `name` was ever given.
+/// Overwrites and removes everything that `name` was ever given, and what it said to somewhere else.
 pub fn clear(home: str, name: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     if name.contains("/") { return }
-    let folder = folder_of(home, name)
-    if !std.sys.Fs.exists(folder)? { return }
-    for f in std.sys.Fs.list(folder)? { erase_at("$folder/${f.name}")? }
+    for folder in [folder_of(home, name), "$home/out"] {
+        if !std.sys.Fs.exists(folder)? { continue }
+        for f in std.sys.Fs.list(folder)? { erase_at("$folder/${f.name}")? }
+    }
 }
 
 pub layer harness.agent.Album.Kept(folder: str): harness.agent.Album needs { std.sys.Fs, harness.store.Shelf } {

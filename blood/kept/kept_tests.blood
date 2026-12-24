@@ -103,8 +103,10 @@ test "wiping overwrites a file that has the words or came with them, and clearin
         assert left.len() == 18 && left.view_of().count_byte(0) == 18
         clear("/a", "ada/3")?
         assert all(F).len() == 2
+        std.sys.Fs.make_dir_all("/a/out")?
+        std.sys.Fs.write_atomic("/a/out/1.json", [1])?
         clear("/a", "ada")?
-        assert all(F).is_empty()
+        assert all(F).is_empty() && std.sys.Fs.list("/a/out")?.is_empty()
         clear("/a", "ada")?
     } }
 }

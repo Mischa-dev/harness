@@ -7,6 +7,9 @@
 /// agents/ada/settings   what differs from the defaults
 /// agents/ada/skills/    how to do particular things: NAME/SKILL.md
 /// agents/ada/files/     where her tools may read and write
+/// agents/ada/kept/      files she was given, named by what is in them
+/// people                whose accounts are whose, for those who write from elsewhere
+/// channels/             a folder for each way that they do, such as channels/telegram
 /// parts/                what was added to this program: NAME.js
 /// store/                everything that ever happened to anyone
 /// ```

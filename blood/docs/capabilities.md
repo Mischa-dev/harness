@@ -36,7 +36,7 @@ This comes from reading their code and documents, not from trying every feature.
 | Reading web pages | yes, public ones | no | no | no | search | yes |
 | Web search, a real browser | only through MCP | no | no | only through MCP | search | both |
 | Mail and calendar | only through MCP | no | no | no | Google | yes |
-| Pictures, files and voice in messages | no | no | no | no | files and pictures | all three |
+| Pictures, files and voice in messages | pictures and files, both ways | no | no | no | files and pictures | all three |
 
 ## Safety
 
@@ -52,8 +52,8 @@ This comes from reading their code and documents, not from trying every feature.
 
 | | Blood | Rust | tern | nib, Hearth | Personal Agent | Assistant |
 |---|---|---|---|---|---|---|
-| Phone | Telegram, with buttons | no | Telegram | Telegram | no | Telegram and an app |
-| Other channels | no | no | no | no | no | ntfy, Discord, Slack, web push |
+| Phone | Telegram, with buttons, pictures and files | no | Telegram | Telegram | no | Telegram and an app |
+| Other channels | any service, through signed webhooks | no | no | no | no | ntfy, Discord, Slack, web push |
 | Agent Workspace | yes, not yet tried for real | yes | no | no | yes | yes, in one version |
 | Terminal | commands and chat, line by line | commands | chat, line by line | chat, line by line | no | chat, line by line |
 | Browser | chat, questions, notes, reminders, cost | no | no | yes, in Hearth | a dashboard | a large dashboard |
@@ -73,7 +73,7 @@ This comes from reading their code and documents, not from trying every feature.
 
 1. Mail and calendar without setting up a server.
 2. Web search and a real browser.
-3. Pictures, files and voice.
+3. Voice.
 4. Learning from what you said yes and no to.
 5. Goals over days, with a plan and next steps.
 6. For coding: a worktree for each worker, coding CLIs, pushing and pull requests.

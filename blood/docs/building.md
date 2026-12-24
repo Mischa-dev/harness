@@ -22,6 +22,7 @@ files /srv/project         her work area
 protect docs/contracts     she may read it and not change it
 secret accounts            she may not even read it
 run cargo                  a program she may start, in a sandbox without network
+send_files yes             she may hand you files, with `send_file`
 git yes                    she may commit and change branches in `files`. Pushing stays with you
 ask deploy                 an action that needs your yes. merge, publish, spend and contact_outside always do
 server files               an MCP server from `servers`
@@ -40,6 +41,8 @@ worker_limit 1             for each piece of work she gives away
 ```
 
 Fill in the prices of your models in the main `settings`, or the limits have nothing to count. A model there can also have fields of its provider's own, such as `send reasoning_effort "low"` or `send thinking {"type": "adaptive"}`, and `limit_as max_completion_tokens` for providers that refuse `max_tokens`. `harness check` says what is wrong and in which line.
+
+If a model can see, say `pictures yes` in its block. Without it she is only told that there is a picture. A picture often costs a thousand tokens or more, in each request of the conversation, though mostly from the cache.
 
 ### Which format a model speaks
 
@@ -106,11 +109,13 @@ Then `harness servers web`, set its tool to `"may": "read"`, and add `server web
 
 ### Your phone
 
-`harness phone` connects her to a Telegram bot. The first time, it asks for the bot's key, which @BotFather gives you, and shows a number to send to the bot. The chat that sends it is yours, and she hears no other. When something needs your yes, it comes with two buttons.
+`harness phone` connects her to a Telegram bot. The first time, it asks for the bot's key, which @BotFather gives you, and shows a number to send to the bot. The chat that sends it is yours. When something needs your yes, it comes with two buttons. Pictures and files go both ways.
 
-It runs until you stop it. What she says meanwhile waits for it. Its settings are in `~/.harness/phone/settings`: which agent it is for, and whether you can allow things from there.
+It runs until you stop it. What she says meanwhile waits for it. `channels/telegram/settings` says which agent it is for, and the file `people` who else may write and whether you can allow things from there.
 
 What you forward to her was written by someone else, so a reader looks at it first.
+
+[Channels](channels.md) has the rest: letting others write to her, and connecting mail or a service of your own.
 
 ### Scripts and webhooks
 
@@ -131,7 +136,12 @@ A program of your own can use the socket directly. Each line is JSON:
 ← {"from":"bea","needs_yes":7,"tool":"bank__pay","with":"{…}"}
 → {"to":"bea","answer":7,"yes":true}
 → {"to":"bea","stop":true}
+→ {"to":"bea","say":"What is this?","key":"k2","files":[{"path":"/home/sam/cat.png"}]}
+→ {"to":"bea","say":"And this?","key":"k3","files":[{"name":"b.txt","data":"BASE64"}]}
+← {"from":"bea","said":"Here it is.","files":[{"path":"/…","name":"report.pdf","type":"application/pdf","size":48211}]}
 ```
+
+A line can be at most 1 MB, so larger files go by path. Only a program of the same user as the harness can give one. Copy a file that you get if you want to keep it: `forget` and `harness remove` take it away. If a file can't be had, the whole message is refused with a reason.
 
 Send a message again under the same key if you didn't see it `kept`. It counts once.
 
