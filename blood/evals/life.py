@@ -253,12 +253,8 @@ class Harness(Life):
         mine = next((l for l in self.command().stdout.splitlines() if l.startswith(NAME + " ")), ""); return "at work" in mine or bool(re.search(r"\d+ workers", mine))
 
     def standing(self):
-        """Its reminders and notes, from the page for the browser."""
-        p = subprocess.Popen([self.bin + "/harness", "web", "0"], env=self.env, stdout=subprocess.PIPE, text=True)
-        try:
-            port, word = re.search(r"http://127.0.0.1:(\d+)/#(\w{32})", p.stdout.readline()).groups()
-            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(urllib.request.Request(f"http://127.0.0.1:{port}/agents", headers={"Authorization": "Bearer " + word}), timeout=10) as r: me = next(a for a in json.loads(r.read()) if a["name"] == NAME)
-        finally: p.terminate(); p.wait(); p.stdout.close()
+        """Its reminders and notes."""
+        me = json.loads(self.command("line", json.dumps({"show": "agent", "of": NAME})).stdout)
         return {"reminders": [{"at": d["at"] / 1000, "text": d["text"], "again": bool(d["again"])} for d in me["due"]], "notes": me["notes"]}
 
 

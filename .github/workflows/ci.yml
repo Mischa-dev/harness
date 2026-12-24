@@ -56,6 +56,10 @@ jobs:
       - run: blood test
       - run: make
       - run: python3 full/e2e.py
+      # Agents of other kinds, built on what anyone can use, and the same part in three languages.
+      - run: python3 consumers/test.py
+      - run: python3 sdk/tests/sdks.py
+      - run: python3 evals/test_evals.py
       # As root, because the broker hides its memory from everyone else, and that is tested too.
       - run: |
           sudo sed -i "1i 127.0.0.1 $(hostname)" /etc/hosts
