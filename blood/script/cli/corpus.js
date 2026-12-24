@@ -528,3 +528,7 @@ const m = new Map([[NaN, 1], ["b", 2]]); const s = new Set([1, NaN]); return [[.
 const o = { a: undefined }; return [o.hasOwnProperty("a"), Object.hasOwn(o, "b"), "aXbX".replace("X", "$"), "abc".replace("c", ""), "abc".replaceAll("", "."), "a.b".replaceAll(".", "$&$&")]
 ---
 return [[1, 2, 3, 4].fill(0, 1, -1), [1, 2, 1].lastIndexOf(1), [1, 2].concat(3, [4, [5]]), "x".padStart(5, "abc"), "x".padEnd(4, ""), "x".padEnd(6, "ab"), "x".padStart(3, 0), "abc".at(-2), [1, 2, 3].at(-9)]
+---
+const t = "a b", gap = t.indexOf(" "), head = gap < 0 ? t : t.slice(0, gap), last = head.endsWith("b"), n = last ? { a: 1 } : [2], m = 3; return [gap, head, last, n, m]
+---
+let x = 1 ? (y => y ? 1 : 2)(0) : 3, z = x ? 0 ? 1 : 2 : 3, w = [x ? 1 : 2, 5]; { const q = x ? 7 : 8, r = 9; return [x, z, w, q, r] }

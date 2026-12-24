@@ -19,15 +19,21 @@ test "accepts a well formed call" {
 test "rejects missing, unknown and mistyped arguments" {
     assert problem(SLEEP, "{}") == "missing required argument `minutes`"
     assert problem(SLEEP, r#"{"minutes":1,"extra":true}"#) == "unknown argument `extra`"
-    assert problem(SLEEP, r#"{"minutes":"soon"}"#) == "argument `minutes` must be a integer"
-    assert problem(SLEEP, r#"{"minutes":1.5}"#) == "argument `minutes` must be a integer"
+    assert problem(SLEEP, r#"{"minutes":"soon"}"#) == "argument `minutes` must be an integer"
+    assert problem(SLEEP, r#"{"minutes":1.5}"#) == "argument `minutes` must be an integer"
     assert problem(SLEEP, r#""minutes""#) == "arguments must be a JSON object"
 }
 
-test "lists must hold only strings" {
+test "what is in lists and objects is checked too, and told by where it is" {
     let s = r#"{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"}}}}"#
-    assert problem(s, r#"{"args":["-l","src"]}"#) == "fits"
-    assert problem(s, r#"{"args":[]}"#) == "fits"
-    assert problem(s, r#"{"args":["-l",3]}"#) == "argument `args` must be a list of strings"
-    assert problem(s, r#"{"args":"-l"}"#) == "argument `args` must be a list of strings"
+    assert problem(s, r#"{"args":["-l","src"]}"#) == "fits" && problem(s, r#"{"args":[]}"#) == "fits"
+    assert problem(s, r#"{"args":["-l",3]}"#) == "argument `args[1]` must be a string"
+    assert problem(s, r#"{"args":"-l"}"#) == "argument `args` must be an array"
+    let s = r#"{"type":"object","properties":{"to":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"how":{"enum":["mail",2]}},"required":["name"]}},"any":{},"some":{"type":["string","null"]}}}"#
+    assert problem(s, r#"{"to":[{"name":"Bo","how":"mail"},{"name":"Al","how":2,"more":[]}],"any":[1],"some":null}"#) == "fits"
+    assert problem(s, r#"{"to":[{"name":"Bo"},{"how":"mail"}]}"#) == "missing required argument `to[1].name`"
+    assert problem(s, r#"{"to":[{"name":"Bo","how":"post"}]}"#) == "argument `to[0].how` must be one of [\"mail\",2]"
+    assert problem(s, r#"{"to":[{"name":"Bo","name":"Al"}]}"#) == "argument `to[0].name` is given twice"
+    let closed = r#"{"type":"object","properties":{"o":{"type":"object","additionalProperties":false}}}"#
+    assert problem(closed, r#"{"o":{"x":1}}"#) == "unknown argument `o.x`" && problem(closed, r#"{"o":3}"#) == "argument `o` must be an object"
 }

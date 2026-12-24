@@ -1,0 +1,199 @@
+/// One part, as its file describes it.
+namespace harness.parts
+
+pub struct Part {
+    pub name: str
+    pub source: str
+    /// Tells this very content from any other.
+    pub mark: str
+    /// JSON, from the owner's settings for it.
+    pub config: str = "{}"
+    pub shape: Shape
+}
+
+/// What a part adds and what it needs, as it says itself.
+pub struct Shape {
+    pub about: str = ""
+    pub needs: Needs
+    pub tools: Vec<PartTool> = []
+    pub commands: Vec<(str, str)> = []
+    /// A name, and when.
+    pub routines: Vec<(str, str)> = []
+    pub sections: Vec<str> = []
+    /// The moments it stands at.
+    pub at: Vec<str> = []
+    pub recall: bool = false
+    pub loop_: bool = false
+}
+
+pub struct PartTool {
+    pub spec: harness.core.ToolSpec
+    /// It changes nothing, so it can run again.
+    pub reads: bool
+    /// Its code decides, call by call, if the owner has to say yes.
+    pub asks: bool
+    /// It takes the place of a tool with the same name. Otherwise that one stays.
+    pub replaces: bool = false
+}
+
+/// What a part may reach for. It gets no more than this, and only once the owner has seen it.
+@derive(Eq)
+pub struct Needs {
+    /// Tools of the agent. `*` is any.
+    pub tools: Vec<str> = []
+    /// Hosts it may read from, and those where it may change things too.
+    pub read: Vec<str> = []
+    pub write: Vec<str> = []
+    /// Keys by name. The broker has them, and adds them on the way out.
+    pub secrets: Vec<str> = []
+    /// Asking a model, which costs money.
+    pub model: bool = false
+}
+
+/// The part can't be used. The text is for whoever wrote it.
+@derive(Eq, Show)
+pub struct Broken {
+    pub why: str
+    /// The line in its file, or 0.
+    pub line: u32 = 0
+}
+
+/// Its name decides what its tools are filed under, so it is as plain as an agent's.
+pub fn is_name(name: str) -> bool {
+    if name == "" || name.len() > 32 { return false }
+    for c in name.chars() { if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') { return false } }
+    true
+}
+
+pub fn Part.read(name: str, source: str) -> Part fails { Broken } {
+    if !is_name(name) { fail Broken { why: "a part's name has small letters, digits, - and _" } }
+    let p = Part { name: name.clone(), source: source.clone(), mark: mark_of(source), shape: Shape { needs: Needs {} } }
+    let told = provide { harness.script.Door.Shut } { p.play("describe", "", "null", LOOK)? }
+    p.shape = shape_of(std.json.Value.parse(told) ?? .Null)?
+    p
+}
+
+pub fn mark_of(source: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(source)))[..24].clone() }
+
+/// Plenty for looking at what a file has, and quickly over.
+priv const LOOK: harness.script.Limits = harness.script.Limits { steps: 2_000_000, bytes: 16_777_216, source: MOST_SOURCE + 16_384 }
+pub const RUN: harness.script.Limits = harness.script.Limits { source: MOST_SOURCE + 16_384 }
+pub const MOST_SOURCE: u64 = 262_144
+
+/// Nothing may be asked for while a part only says what it is.
+priv layer harness.script.Door.Shut: harness.script.Door {
+    fn call(_name: str, _arguments: std.json.Value) -> std.json.Value fails { harness.script.ToolProblem } {
+        fail harness.script.ToolProblem { message: "`host` works only inside the functions of a part, not while its file is read", stop: true }
+    }
+}
+
+/// Runs one of its functions, and answers with the JSON it returned.
+pub fn Part.play(p: Part, what: str, name: str, input: str, limits: harness.script.Limits) -> str needs { harness.script.Door } fails { Broken } {
+    let script = "$PRELUDE${p.source}\n})();\nreturn __go(${std.json.encode(what)}, ${std.json.encode(name)}, $input, ${p.config})"
+    let own = limits
+    own.before = lines_before()
+    let done = harness.script.run(script, ["__host"], own)
+    if done.error is .Some(e) { fail Broken { why: e.message, line: e.line } }
+    done.value
+}
+
+priv fn shape_of(v: std.json.Value) -> Shape fails { Broken } {
+    let s = Shape { needs: Needs {} }
+    if v.get_view("about") is .Some(about) {
+        s.about = harness.own.text(about, "about")
+        if harness.own.number(about, "api") is .Some(n) && n != API.to_i64() { fail Broken { why: "it is written for version $n of parts, and this program has $API" } }
+        if about.get_view("needs") is .Some(needs) { s.needs = needs_of(needs)? }
+    }
+    s.sections = strings(v, "sections")
+    s.at = strings(v, "on")
+    s.recall = truth(v, "recall")
+    s.loop_ = truth(v, "loop")
+    for each in items(v, "tools") {
+        let name = harness.own.text(each, "name")
+        if !is_name(name) { fail Broken { why: "a tool's name has small letters, digits, - and _, so not `$name`" } }
+        let parameters = if each.get_view("inputs") is .Some(i) { std.json.encode(i.to_owned()) } else { "{}" }
+        s.tools.push(.{
+            spec: .{ name, description: harness.own.text(each, "description"), parameters }, reads: truth(each, "reads"), asks: truth(each, "asks"), replaces: truth(each, "replaces"),
+        })
+    }
+    for each in items(v, "commands") { s.commands.push((harness.own.text(each, "name"), harness.own.text(each, "about"))) }
+    for each in items(v, "routines") {
+        let when = harness.own.text(each, "when")
+        if Clockwork.read(when) is .None { fail Broken { why: "`$when` isn't a time I know. Write \"08:00\", \"weekdays 08:00\", \"monday 08:00\" or a number of minutes" } }
+        s.routines.push((harness.own.text(each, "name"), when))
+    }
+    s
+}
+
+priv fn needs_of(v: std.json.Value) -> Needs fails { Broken } {
+    let n = Needs { tools: strings(v, "tools"), secrets: strings(v, "secrets"), model: truth(v, "model") }
+    if v is .Object { keys, .. } {
+        let known: Vec<str> = ["tools", "reach", "secrets", "model"]
+        for i in 0..keys.len() { if !known.contains(keys.get(i)) { fail Broken { why: "`needs` has tools, reach, secrets and model, and not `${keys.get(i)}`" } } }
+    }
+    for r in strings(v, "reach") {
+        let (host, write) = if r.starts_with("write ") { (r[6..].trim(), true) } else { (r.trim(), false) }
+        if host == "" || host.contains("/") || host.contains(" ") { fail Broken { why: "`reach` takes names of hosts, such as \"api.example.com\", or \"write api.example.com\" to change things there" } }
+        n.read.push(host.clone())
+        if write { n.write.push(host.clone()) }
+    }
+    n
+}
+
+/// When a routine runs.
+pub struct Clockwork { pub repeat: harness.core.Repeat, pub minute: i64, pub weekday: i64 = -1 }
+
+priv const DAYS: [str; 7] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+
+pub fn Clockwork.read(when: str) -> Option<Clockwork> {
+    let parsed: Option<u64> = try when.trim().parse_u64()
+    if parsed is .Some(m) { return if m < 5 { .None } else { .Some(.{ repeat: .Every { ms: m * 60_000 }, minute: 0 }) } }
+    let words = [w.clone() for w in when.trim().lower().split(" ") if w != ""]
+    if words.is_empty() || words.len() > 2 { return .None }
+    let time = words[words.len() - 1].split(":")
+    if time.len() != 2 { return .None }
+    let hour: Option<u64> = try time[0].parse_u64()
+    let minute: Option<u64> = try time[1].parse_u64()
+    let (h, m) = (hour?, minute?)
+    if h > 23 || m > 59 { return .None }
+    let c = Clockwork { repeat: .Daily, minute: (h * 60 + m).to_i64() }
+    if words.len() == 2 {
+        if words[0] == "weekdays" { c.repeat = .Weekdays } else {
+            c.repeat = .Weekly
+            c.weekday = day_of(words[0])?
+        }
+    }
+    .Some(c)
+}
+
+priv fn day_of(word: str) -> Option<i64> {
+    for i in 0..7u64 { if DAYS[i] == word { return .Some(i.to_i64()) } }
+    .None
+}
+
+/// The first time after `now`. `offset` is the owner's, in minutes.
+pub fn Clockwork.first(c: Clockwork, now: i64, offset: i32) -> i64 {
+    if c.repeat is .Every { ms } { return now + ms.to_i64() }
+    let local = now + offset.to_i64() * 60_000
+    let at = local / harness.core.DAY * harness.core.DAY + c.minute * 60_000
+    loop {
+        // 1 January 1970 was a Thursday.
+        let weekday = (at / harness.core.DAY + 4) % 7
+        let fits = match c.repeat { .Weekdays => weekday != 0 && weekday != 6, .Weekly => weekday == c.weekday, _ => true }
+        if at > local && fits { return at - offset.to_i64() * 60_000 }
+        at += harness.core.DAY
+    }
+}
+
+/// Whether it stands at this moment.
+pub fn Part.stands_at(p: Part, moment: str) -> bool { p.shape.at.contains(moment) }
+
+pub fn strings(v: std.json.Value, key: str) -> Vec<str> { [i.as_str() ?? "" for i in items(v, key)] }
+
+pub fn items(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v.get_view(key) is .Some(list) { for i in 0..list.len() { if list.at_view(i) is .Some(one) { out.push(one.to_owned()) } } }
+    out
+}
+
+pub fn truth(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(t) { t.as_bool() ?? false } else { false } }

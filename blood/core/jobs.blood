@@ -8,6 +8,8 @@ namespace harness.core
 
 /// How calls and reports that belong to a job are addressed: `job:` and its number.
 pub const JOB: str = "job:"
+/// How a part is addressed by a reminder of its own.
+pub const PART: str = "part:"
 /// The most jobs one agent can have, and the most one job may be given, in bytes.
 pub const MOST_JOBS: u64 = 32
 pub const MOST_GIVEN: u64 = 1_048_576
@@ -79,6 +81,42 @@ fn State.hold_for_job(mut s: State, i: u64, until: i64) {
     s.collect_for_jobs()
 }
 
+/// Outside words that a job asked for. Its code may look at them raw, since it follows no orders. False if
+/// they are for the agent itself.
+fn State.hand_to_job(mut s: State, n: u64, text: str) -> bool {
+    for c in s.calls { if c.n == n && c.job() != 0 && !(c.phase is .Done { .. }) { s.give_raw(c.clone(), text); return true } }
+    for c in s.aside { if c.n == n && c.job() != 0 && !(c.phase is .Done { .. }) { s.give_raw(c.clone(), text); return true } }
+    false
+}
+
+priv fn State.give_raw(mut s: State, call: Call, text: str) {
+    s.edit_job(call.job()) { mut j => j.did.push(.{ asked: call.asked(), what: .Text { text: text.clone(), failed: false, outside: true } }) }
+    s.calls.retain { c => c.n != call.n }
+    s.aside.retain { c => c.n != call.n }
+    s.collect_for_jobs()
+}
+
+/// Takes wiped words out of what parts keep. What a job was given can't be changed without its code
+/// losing its way, so a job that has them ends.
+fn State.wipe_parts(mut s: State, words: str) {
+    let p = std.mem.take(mut s.parts) ?? Parts {}
+    for t in mut p.things { t.text = without(t.text, words) }
+    p.added = without(p.added, words)
+    p.nudge = without(p.nudge, words)
+    let over: Vec<u64> = []
+    for j in p.jobs {
+        let has = has(j.input, words) || j.did.any({ d => match d.what { .Text { text, .. } | .Report { text, .. } => has(text, words), .Reply(r) => has(r.words(), words) } })
+        if has { over.push(j.n) }
+    }
+    s.put_back(move p)
+    for n in over {
+        if s.turn is .Some(t) && t.job == n { s.edit_turn { mut t => t.job = 0 } }
+        s.drop_job(n)
+    }
+}
+
+priv fn has(text: str, words: str) -> bool { without(text, words) != text }
+
 /// Hands results to the jobs that asked for them.
 fn State.collect_for_jobs(mut s: State) {
     if s.parts is .None { return }
@@ -87,7 +125,7 @@ fn State.collect_for_jobs(mut s: State) {
     for c in all {
         let n = c.job()
         if n == 0 { continue }
-        if c.phase is .Done { text, failed } { s.edit_job(n) { mut j => j.did.push(.{ asked: c.asked(), what: .Text { text: text.clone(), failed } }) } }
+        if c.phase is .Done { text, failed } { s.edit_job(n) { mut j => j.did.push(.{ asked: c.asked(), what: .Text { text: text.clone(), failed, outside: false } }) } }
     }
     s.calls.retain { c => c.job() == 0 || !(c.phase is .Done { .. }) }
     s.aside.retain { c => c.job() == 0 || !(c.phase is .Done { .. }) }
@@ -144,21 +182,28 @@ fn State.next_for_jobs(s: State, rules: Rules, now: i64) -> Option<Step> {
     .Some(.Drive { job: ready })
 }
 
+fn State.begin_job(mut s: State, part: str, entry: str, input: str, to: str) {
+    let p = std.mem.take(mut s.parts) ?? Parts {}
+    // Whatever it is, it doesn't come faster than it can be done.
+    let twice = p.jobs.any({ j => j.part == part && j.entry == entry && j.input == input && j.to == to })
+    if p.jobs.len() < MOST_JOBS && !twice {
+        p.begun += 1
+        p.jobs.push(Job { n: p.begun, part: part.clone(), entry: entry.clone(), input: input.clone(), to: to.clone() })
+    }
+    s.put_back(move p)
+}
+
 fn State.apply_part(mut s: State, event: Event) {
     match event {
-        .Put { part, key, text } => {
+        .Put { part, key, text, outside } => {
             let p = std.mem.take(mut s.parts) ?? Parts {}
             p.things.retain { t => t.part != part || t.key != key }
-            if text != "" { p.things.push(.{ part: part.clone(), key: key.clone(), text: text.clone() }) }
+            if text != "" { p.things.push(.{ part: part.clone(), key: key.clone(), text: text.clone(), outside }) }
             s.put_back(move p)
         }
         .Added { text } => s.edit_parts { mut p => p.added = if p.added == "" { text.clone() } else { "${p.added}\n\n$text" } }
         .Nudged { text } => s.edit_parts { mut p => p.nudge = text.clone() }
-        .Began { part, entry, input } => s.edit_parts { mut p =>
-            if p.jobs.len() >= MOST_JOBS { return }
-            p.begun += 1
-            p.jobs.push(Job { n: p.begun, part: part.clone(), entry: entry.clone(), input: input.clone() })
-        }
+        .Began { part, entry, input, to } => s.begin_job(part, entry, input, to)
         .Drove { offset } => {
             if s.asking || s.calls.len() > 0 || s.turn is .Some(_) { return }
             s.ask(0, offset)
@@ -191,7 +236,7 @@ fn State.apply_part(mut s: State, event: Event) {
                 s.calls.push(Call { n: s.numbered, id: "$JOB$job:${c.asked}", name: c.name.clone(), arguments: c.arguments.clone(), phase: .Waiting })
             }
         }
-        .Learned { job, asked, text } => s.edit_job(job) { mut j => j.did.push(.{ asked, what: .Text { text: text.clone(), failed: false } }) }
+        .Learned { job, asked, text, outside } => s.edit_job(job) { mut j => j.did.push(.{ asked, what: .Text { text: text.clone(), failed: false, outside } }) }
         .Parked { job, asked, wait } => {
             // The report may have come while it was running.
             let here = false
@@ -203,7 +248,7 @@ fn State.apply_part(mut s: State, event: Event) {
             let .Some(old) = s.job(job) else { return }
             if s.turn is .Some(_) { return }
             s.edit_job(job) { mut j =>
-                if j.wait is .Time(_) { j.did.push(.{ asked: j.asked, what: .Text { text: "", failed: false } }) }
+                if j.wait is .Time(_) { j.did.push(.{ asked: j.asked, what: .Text { text: "", failed: false, outside: false } }) }
                 j.wait = .Nothing
                 j.turn = .None
             }
@@ -228,9 +273,9 @@ priv fn State.settle(mut s: State, n: u64, words: str, failed: bool) {
     }
     let turn = s.turn ?? job.turn ?? Turn {}
     if turn.job != n {
-        // It was nobody's turn, so its words are news.
         if words == "" { return }
-        let about = if failed { "It stopped: $words" } else { words.clone() }
+        if !failed && job.to != "" { s.send(job.to, words, if job.to == OWNER { "" } else { job.to.clone() }); return }
+        let about = if failed { "`${job.entry}` stopped: $words" } else { words.clone() }
         s.inbox.push(Arrival { key: "", from: "your part ${job.part}", text: about, at: s.at, trust: .Team, read: true, urgent: true, reply_to: "" })
         return
     }

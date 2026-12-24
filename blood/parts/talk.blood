@@ -1,0 +1,89 @@
+/// Messages as parts see them, and back.
+///
+/// ```js
+/// { role: "user" | "agent", parts: [{ text } | { call: { id, name, args } } | { result: { id, text, failed } } | { raw }] }
+/// ```
+///
+/// A plain string is a message from the user, and `{ role, text }` is short for one part.
+namespace harness.parts
+
+pub fn message_json(m: harness.core.Message) -> str {
+    "{\"role\":\"${if m.role == .Agent { "agent" } else { "user" }}\",\"at\":${m.at},\"parts\":${parts_json(m.parts)}}"
+}
+
+priv fn parts_json(all: Vec<harness.core.Part>) -> str { "[${std.text.join([part_json(p) for p in all], ",")}]" }
+
+priv fn part_json(p: harness.core.Part) -> str {
+    match p {
+        .Text(text) => "{\"text\":${std.json.encode(text)}}"
+        .Call { id, name, arguments } => "{\"call\":${call_json(id, name, arguments)}}"
+        .Result { id, text, failed } => "{\"result\":{\"id\":${std.json.encode(id)},\"text\":${std.json.encode(text)},\"failed\":$failed}}"
+        // As text, so that it comes back to the last byte. Some of these are signed.
+        .Opaque(raw) => "{\"raw\":${std.json.encode(raw)}}"
+    }
+}
+
+priv fn call_json(id: str, name: str, arguments: str) -> str {
+    // A model may write something that isn't JSON. The gate will say so, and the script sees what it wrote.
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(if arguments.trim() == "" { "{}" } else { arguments })
+    let args = if parsed is .Some(v) { std.json.encode(v) } else { std.json.encode(arguments) }
+    "{\"id\":${std.json.encode(id)},\"name\":${std.json.encode(name)},\"args\":$args}"
+}
+
+/// What a model said, with its words and calls also by themselves.
+fn reply_json(r: harness.core.Reply) -> str {
+    let calls: Vec<str> = []
+    for p in r.parts { if p is .Call { id, name, arguments } { calls.push(call_json(id, name, arguments)) } }
+    let stop = match r.stop { .Done => "done", .Calls => "calls", .Length => "length", .Refused => "refused" }
+    "{\"role\":\"agent\",\"text\":${std.json.encode(r.words())},\"calls\":[${std.text.join(calls, ",")}],\"stop\":\"$stop\",\"tokens\":{\"input\":${r.usage.input},\"output\":${r.usage.output},\"cached\":${r.usage.cache_read}},\"parts\":${parts_json(r.parts)}}"
+}
+
+priv fn message_of(v: std.json.Value) -> harness.core.Message fails { harness.script.ToolProblem } {
+    if v is .Str { value } { return .{ role: .User, parts: [.Text(value.clone())] } }
+    let role: harness.core.Role = match harness.own.text(v, "role") {
+        "user" | "" => .User
+        "agent" | "assistant" => .Agent
+        other => fail wrong("a message is from \"user\" or \"agent\", and not \"$other\"")
+    }
+    let parts: Vec<harness.core.Part> = []
+    for p in items(v, "parts") {
+        if p.get_view("call") is .Some(c) {
+            parts.push(.Call { id: harness.own.text(c, "id"), name: harness.own.text(c, "name"), arguments: if c.get_view("args") is .Some(a) { if a is .Str { value } { value.clone() } else { std.json.encode(a.to_owned()) } } else { "{}" } })
+        } else if p.get_view("result") is .Some(c) {
+            parts.push(.Result { id: harness.own.text(c, "id"), text: harness.own.text(c, "text"), failed: truth(c, "failed") })
+        } else if p.get_view("raw") is .Some(raw) { parts.push(.Opaque(raw.as_str() ?? "{}")) } else { parts.push(.Text(harness.own.text(p, "text"))) }
+    }
+    if parts.is_empty() { parts.push(.Text(harness.own.text(v, "text"))) }
+    .{ role, parts, at: harness.own.number(v, "at") ?? 0 }
+}
+
+fn messages_of(v: std.json.Value) -> Vec<harness.core.Message> fails { harness.script.ToolProblem } {
+    let out: Vec<harness.core.Message> = []
+    for m in items(v, "messages") { out.push(message_of(m)?) }
+    out
+}
+
+/// The tools a request asks for: `true` is all the agent has, and a list is those by name.
+fn tools_of(v: std.json.Value, all: [harness.core.ToolSpec]) -> Vec<harness.core.ToolSpec> fails { harness.script.ToolProblem } {
+    let .Some(asked) = v.get_view("tools") else { return [] }
+    if asked is .Bool { value } { return if value { all.to_vec() } else { [] } }
+    let out: Vec<harness.core.ToolSpec> = []
+    for name in strings(v, "tools") {
+        let .Some(i) = all.find_index({ s => s.name == name }) else { fail wrong("there is no tool named `$name`") }
+        out.push(all[i].clone())
+    }
+    out
+}
+
+/// What `host.ask` says as a request. Who the agent is comes first unless the part says otherwise.
+fn Run.request_of(r: Run, op: std.json.Value) -> harness.core.Request needs { harness.policy.Toolbox } fails { harness.script.ToolProblem } {
+    let messages = messages_of(op)?
+    if messages.is_empty() { fail wrong("`host.ask` needs `messages`, or just a text") }
+    if messages[messages.len() - 1].role != .User { fail wrong("the last message to a model has to be from the user") }
+    let most = harness.own.number(op, "max_output") ?? 8_192
+    harness.core.Request {
+        system: if op.get_view("system") is .Some(s) { s.as_str() ?? "" } else { r.me.system.clone() },
+        tools: tools_of(op, r.gate().specs())?,
+        stable: messages.len() - 1, messages, max_output: std.num.clamp<i64>(most, 16, 65_536).to_u64(),
+    }
+}

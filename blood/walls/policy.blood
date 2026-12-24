@@ -80,6 +80,7 @@ pub fn Policy.check(p: Policy, effect: Effect) -> Decision needs { std.sys.Fs } 
         }
         .RunCommand { program, args } => check_command(p, program, args)
         .SendMessage { .. } => .Allow
+        .Ask(why) => .NeedsApproval(why.clone())
         .Action { name } => {
             if p.approval_required.contains(name) {
                 .NeedsApproval("$name needs the owner's yes")

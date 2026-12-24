@@ -119,6 +119,7 @@ fn without(text: str, words: str) -> str {
 /// next turn, and what is in the log is struck by its number.
 fn State.wipe(mut s: State, words: str) {
     for a in mut s.inbox { a.text = without(a.text, words) }
+    s.wipe_parts(words)
     for d in mut s.due { d.text = without(d.text, words); d.key = without(d.key, words) }
     for w in mut s.workers { w.task = without(w.task, words) }
     s.handoff = without(s.handoff, words)

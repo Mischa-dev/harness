@@ -82,11 +82,11 @@ benchmark: small-now
 	@test -x bin/baseline/blood/bin/small/harness || tools/baseline.sh
 	@python3 tools/speed.py --rounds $(or $(ROUNDS),5)
 small-now:
-	@$(MAKE) -B all bin/small/yard OUT=bin/small FLAGS="--release --opt z --lto full"
+	@+$(MAKE) -B all bin/small/yard OUT=bin/small FLAGS="--release --opt z --lto full"
 
 # Fails when anything costs more than its budget allows, against the fixed baseline and the last accepted
 # numbers. `ARGS=--exact` counts instructions, bytes and calls only, so it can run on a busy machine.
-gate: small-now
+gate:
 	@python3 tools/gate.py $(ARGS)
 
 # The same measurements for this harness, the earlier ones and nib, as far as each can be built here.

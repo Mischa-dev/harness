@@ -14,6 +14,8 @@ pub enum Effect {
     SendMessage { conversation: str }
     /// An action behind a wall, such as `merge`, `publish` or `spend`.
     Action { name: str }
+    /// Something that this very call needs a yes for, whatever the policy says. Why, for the owner.
+    Ask(str)
 }
 
 pub struct Output {
@@ -60,6 +62,8 @@ pub struct Caller {
     pub key: str = ""
     /// The runtime makes this call itself, to send a reply or a reminder.
     pub by_runtime: bool = false
+    /// Who it is and how it works, for a job that asks a model.
+    pub system: str = ""
 }
 
 /// The tools an agent has.

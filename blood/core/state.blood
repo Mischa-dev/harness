@@ -68,7 +68,7 @@ pub struct Parts {
 }
 
 @derive(Eq, Hash, bind.Pack)
-pub struct Thing { pub part: str, pub key: str, pub text: str }
+pub struct Thing { pub part: str, pub key: str, pub text: str, pub outside: bool = false }
 
 /// Work that the code of a part does step by step. The code itself is never kept: it runs from its
 /// start each time, and is given what it asked for before from `did`.
@@ -80,6 +80,8 @@ pub struct Job {
     pub entry: str = ""
     /// What it is about: the words that opened the turn, or JSON.
     pub input: str
+    /// Who gets what it says in the end, if it isn't a turn's.
+    pub to: str = ""
     pub did: Vec<Did> = []
     pub wait: Wait = .Nothing
     /// Its turn, while it waits. The agent may have others then.
@@ -99,7 +101,8 @@ pub struct Did {
 @derive(Eq, Hash, bind.Pack)
 pub enum Came {
     Reply(Reply)
-    Text { text: str, failed: bool }
+    /// `outside` words are for the code only. What comes of them has to go past a reader.
+    Text { text: str, failed: bool, outside: bool }
     /// What a worker brought back. It may come before the job asks for it.
     Report { worker: u64, text: str }
 }

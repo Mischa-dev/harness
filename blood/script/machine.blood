@@ -93,13 +93,14 @@ pub fn Heap.new_error(mut h: Heap, name: str, message: str) -> u32 fails { Fault
     id
 }
 
-/// The source line being run. Inside the library, that is the line that called it.
+/// The source line being run. Inside the library, or what comes before the author's own lines, that is
+/// the line that called it.
 pub fn Machine.line(m: Machine) -> u32 {
     let next = m.next
     let i = m.frames.len()
     loop {
         let line = if next > 0 && next <= m.program.lines.len() { m.program.lines[next - 1] } else { 0 }
-        if line > 0 || i == 0 { return line }
+        if line > m.limits.before || i == 0 { return line }
         i -= 1
         next = m.frames[i].next
     }
@@ -484,7 +485,8 @@ priv fn Machine.call_tool(mut m: Machine, tool: u32, at: u64, count: u64) -> Val
     let _ = m.heap.write_json(mut text, .Object(given), "", 0)?
     let arguments = std.json.Value.parse(text) catch { std.json.Bad { .. } => fail type_error("the arguments of `$name` aren't JSON") }
     let answer = Door.call(name, arguments) catch {
-        ToolProblem { message } => {
+        ToolProblem { message, stop } => {
+            if stop { fail .Stop(message) }
             m.failures.push("$name: $message")
             fail .Error { name: "ToolError", message }
         }

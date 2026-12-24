@@ -188,7 +188,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--exact", action="store_true"); p.add_argument("--timed", action="store_true"); p.add_argument("--accept", metavar="WHY"); p.add_argument("--json")
     o = p.parse_args(); both = not (o.exact or o.timed); make_fixed()
-    if not (NOW / "yard").exists(): sys.exit("bin/small isn't built. `make gate` does that.")
+    # Always built here: numbers of an older build look just as good.
+    subprocess.run(["make", "-j4", "small-now"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     accepted = json.loads((GATE / "accepted.json").read_text())["numbers"] if (GATE / "accepted.json").exists() else {}
     rows, bad, unknown = [], [], []
     if o.exact or both:

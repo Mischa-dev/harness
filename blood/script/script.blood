@@ -13,6 +13,8 @@ pub service Door {
 /// A tool call that didn't work. The script can catch it, and the host still counts it.
 pub struct ToolProblem {
     pub message: str
+    /// The script ends here and can't catch it.
+    pub stop: bool = false
 }
 
 /// What one script may use. A script that needs more stops with an error.
@@ -25,7 +27,12 @@ pub struct Limits {
     pub calls: u64 = 1_000
     pub source: u64 = 65_536
     pub result: u64 = 262_144
+    /// How many lines at the start aren't the author's own. Mistakes in what those lines define are told
+    /// at the line that used it, and the author's lines count from 1.
+    pub before: u32 = 0
 }
+
+priv fn Limits.own(l: Limits, line: u32) -> u32 { if line > l.before { line - l.before } else { 0 } }
 
 pub struct Outcome {
     /// What the script returned, as JSON text. `null` when it returned nothing or failed.
@@ -54,10 +61,10 @@ pub fn run(source: str, tools: Vec<str>, limits: Limits) -> Outcome needs { Door
         value = m.answer(source)?
         .None
     } catch {
-        Fault.Mistake { message, line } => .Some(Problem { message, line })
-        Fault.Stop(message) => .Some(Problem { message, line: m.line() })
-        Fault.Error { name, message } => .Some(Problem { message: "$name: $message", line: m.line() })
-        Fault.Throw(v) => .Some(Problem { message: m.shown(v), line: m.line() })
+        Fault.Mistake { message, line } => .Some(Problem { message, line: limits.own(line) })
+        Fault.Stop(message) => .Some(Problem { message, line: limits.own(m.line()) })
+        Fault.Error { name, message } => .Some(Problem { message: "$name: $message", line: limits.own(m.line()) })
+        Fault.Throw(v) => .Some(Problem { message: m.shown(v), line: limits.own(m.line()) })
     }
     Outcome {
         value: move value, logs: std.mem.take(mut m.logs), calls: m.calls, failures: std.mem.take(mut m.failures), error: move error

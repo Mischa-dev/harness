@@ -233,8 +233,8 @@ fn Agent.starts(m: Agent) -> Vec<World> {
         let thought = m.after(new, [.OwnerWrites, .Go, .Go, .End(.Words)])
         out.push(m.after(thought, [.Go, .Go]))
         // The yes is wanted, and the turn has been set aside for it.
-        out.push(m.after(thought, [.Go, .Go, .End(.Nothing), .Go, .Go]))
-        out.push(m.after(thought, [.Go, .Go, .End(.Nothing), .Go, .Go, .Answer { yes: true }]))
+        out.push(m.after(thought, [.Go, .Go, .End(.Nothing), .Go]))
+        out.push(m.after(thought, [.Go, .Go, .End(.Nothing), .Go, .Answer { yes: true }]))
         out.push(thought)
         return out
     }

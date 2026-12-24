@@ -16,15 +16,25 @@ pub struct Gate {
     priv policy: Policy
     /// Sorted by name, so the prompt that lists them stays the same and stays cached.
     priv specs: Vec<harness.core.ToolSpec>
+    /// How many of them models may know. They come first.
+    priv shown: u64
 }
 
 pub fn Gate.new(move policy: Policy) -> Gate needs { Toolbox } {
     let specs = Toolbox.specs()
-    harness.small.sort(mut specs) { a, b => a.name < b.name }
-    Gate { policy, specs }
+    harness.small.sort(mut specs) { a, b => if a.hidden == b.hidden { a.name < b.name } else { b.hidden } }
+    let shown = specs.count { s => !s.hidden }
+    Gate { policy, specs, shown }
 }
 
-pub fn Gate.specs(g: Gate) -> [harness.core.ToolSpec] { g.specs.view_of() }
+/// The tools a model is told of, and may call.
+pub fn Gate.specs(g: Gate) -> [harness.core.ToolSpec] { g.specs.view_of()[..g.shown] }
+
+/// Whether there is a tool of this name that no model should call.
+pub fn Gate.hides(g: Gate, name: str) -> bool {
+    for s in g.specs.view_of()[g.shown..] { if s.name == name { return true } }
+    false
+}
 
 /// Judges a call. `allowed` means the owner said yes to exactly this one, which opens approvals and
 /// nothing else. `room` is how many more messages may go out this hour.

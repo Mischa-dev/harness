@@ -29,6 +29,8 @@ pub struct ToolSpec {
     pub description: str
     /// A flat JSON schema, as text.
     pub parameters: str
+    /// For the code of parts. A model never hears of it.
+    pub hidden: bool = false
 }
 
 /// Everything one model call needs.
