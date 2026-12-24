@@ -23,7 +23,7 @@ the one judgement at the end. For that set the runner only prints counts, never 
 `final_tasks.py`: the first line of a function, twice, and two small tables of words. No task, check or answer was seen, and
 nothing was changed because of it. Later that day another search showed a fifth line, with the files of one task about
 counting things in units. Its question and its check weren't in it, and nothing was changed because of it. Whoever reads a result on this set should know. Search with
-`--exclude='final*' --exclude='second_final*'`.
+`--exclude='final*' --exclude='second_final*' --exclude='storm_final*'`.
 
 ## Running it
 
@@ -97,6 +97,19 @@ that draw whole families and then variants. Two families are too few for a range
 
 What it doesn't tell: the money in `purse` is the owner's and not the model's. The yes in `lateyes` is a rule in words, not the yes that
 the harness asks for before a call. In `outage` time is real, so don't run it on a busy machine.
+
+### The sealed families
+
+`storm_final.py` has ten more families, five variants each, all with a calm twin. They were written on 24 December 2026 by an independent
+author, who had seen neither the harness's source and prompts nor any result. **Nobody opens it**, nor a raw file of it, and whoever works on
+the harness learns nothing of what is in it. Searches leave it out (see the top of this file). One of the families needs a memory and is
+reported apart. For this set the runner prints counts and totals over all families, never a name, a reason, or the numbers of one family.
+How many of them are too hard without trouble is among the counts, but which ones isn't. `storm_final.lock` has the checksum, and a test compares it.
+
+    python3 evals/test_storm_final.py                               # fair, and unchanged? About 10 minutes, and it prints only numbers
+    python3 evals/run.py --web MODEL ...as above... --split storm-final --runs 2 --calm 1 --raw a.jsonl   # and once more with --agent plain
+    python3 evals/run.py report a.jsonl
+    python3 evals/run.py compare a.jsonl b.jsonl
 
 ## Small checks with a real model
 

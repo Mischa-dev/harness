@@ -9,6 +9,7 @@
 
 Of --split storm each family has six variants, and each of those a calm twin. `--runs 2 --calm 1` lives the calm ones once, and the
 report counts what trouble costs. --split storm-trial has other variants, to see first which tasks are too hard without any trouble.
+--split storm-final has other families, and is sealed: of it, as of --split final, only counts are shown.
 
 A setup is --agent, --setting LINE, --model-setting LINE, --bin FOLDER and --pack FOLDER. --runs lives each
 task more than once, --jobs so many at the same time. A run that stopped goes on where it was with the same --raw."""
@@ -20,7 +21,8 @@ import forward
 from life import Broke, Harness, Meter, Plain, TookTooLong
 from tasks import KINDS, Scripted
 
-SPLITS = {"dev": "dev_tasks", "final": "final_tasks", "repos": "repos", "keep": "keep_tasks", "storm": "storm", "storm-trial": "storm"}
+SPLITS = {"dev": "dev_tasks", "final": "final_tasks", "repos": "repos", "keep": "keep_tasks", "storm": "storm", "storm-trial": "storm", "storm-final": "storm_final"}
+SEALED = ("final", "storm-final")   # what nobody may learn anything of but counts, also not from a report or a comparison
 DRAWS = 5000
 
 
@@ -117,14 +119,24 @@ def weather(rows, others=None):
     return result
 
 
-def show_weather(rows):
-    w = weather(rows); count = lambda f, calm: (sum(r["ok"] for r in rows if r["family"] == f and r["calm"] == calm), sum(r["family"] == f and r["calm"] == calm for r in rows)); points = lambda x, k: f"{x[k]:+.0f}" if k in x else "-"
+def show_weather(rows, names=True):
+    w = weather(rows)
+    if not names:
+        # Of a sealed set not even the numbers of a single family.
+        fs = w.pop("families").values(); hard = sum(x["calm"] < 50 for x in fs if "calm" in x)
+        for calm in (False, True): lives = [r["ok"] for r in rows if r["calm"] == calm]; print(f"  {'calm' if calm else 'storm'}: {sum(lives)} of {len(lives)} lives ended well")
+        print(f"  too hard without trouble: {hard} of {len(fs)} families")
+    else: show_families(rows, w)
+    show_groups(w, {"storm": "ends well in a storm", "calm": "ends well when calm", "loss": "lost to trouble", "storm share": "share that was right, storm", "calm share": "the same, calm"}, "")
+    return w
+
+
+def show_families(rows, w):
+    count = lambda f, calm: (sum(r["ok"] for r in rows if r["family"] == f and r["calm"] == calm), sum(r["family"] == f and r["calm"] == calm for r in rows)); points = lambda x, k: f"{x[k]:+.0f}" if k in x else "-"
     print(f"  {'':10}{'storm':>9}{'share':>7}{'calm':>10}{'loss':>7}")
     for f, x in w["families"].items():
         (a, n), (b, m) = count(f, False), count(f, True); apart = any(r["apart"] for r in rows if r["family"] == f)
         print(f"  {f:10}{f'{a} of {n}':>9}{x['storm share'] if 'storm share' in x else 0:6.0f}%{f'{b} of {m}':>10}{points(x, 'loss'):>7}" + ("   apart" if apart else "") + ("   too hard without trouble" if m and x["calm"] < 50 else ""))
-    show_groups(w, {"storm": "ends well in a storm", "calm": "ends well when calm", "loss": "lost to trouble", "storm share": "share that was right, storm", "calm share": "the same, calm"}, "")
-    return w
 
 
 def show_groups(w, names, sign):
@@ -136,10 +148,12 @@ def show_groups(w, names, sign):
 
 def show(head, rows, names):
     s = summary(rows); cents = lambda d: "-" if d is None else f"${d:.4f}"; stormy = any(r.get("family") for r in rows)
-    if stormy: print(f"{describe(head)}\n"); s["weather"] = show_weather(rows)
+    if stormy:
+        print(f"{describe(head)}\n"); s["weather"] = show_weather(rows, names)
+        if not names: del s["kinds"]   # they are the families
     else: print(f"{describe(head)}\n{s['good']} of {s['lives']} lives of {s['tasks']} tasks ended well: {s['rate']:.0%}, and 95 times in 100 between {s['from']:.0%} and {s['to']:.0%}\n")
-    for k, (good, n) in s["kinds"].items():
-        if n and not stormy: print(f"  {k:10}{good:4} of {n:<4} {KINDS.get(k, '')}")
+    for k, (good, n) in ({} if stormy else s["kinds"]).items():
+        if n: print(f"  {k:10}{good:4} of {n:<4} {KINDS.get(k, '')}")
     print(f"\n  for each life: {s['calls_for_each_life']:.1f} calls, {s['input_for_each_life'] + s['cached_for_each_life']:,.0f} tokens in ({s['cached_for_each_life']:,.0f} of them cached), {s['output_for_each_life']:,.0f} out, {s['seconds_for_each_life']:.0f} s, {s['workers_for_each_life']:.1f} workers"
           f"\n  a request has {s['bytes_for_each_call']:,.0f} bytes, the largest {s['largest']:,}\n  asked for a yes {s['yeses_for_each_life']:.2f} times for each life, in {s['lives_with_a_yes']:.0%} of them\n  cost {cents(s['dollars'])} in all, {cents(s['dollars_for_each_success'])} for each that ended well")
     if names:
@@ -220,7 +234,7 @@ def main(args=None):
     except ValueError as e: sys.exit(str(e))
     of_kinds = lambda rows: [r for r in rows if not o.kinds or r["kind"] in o.kinds.split(",")] or sys.exit("no lives of these kinds")   # --kinds also leaves families out of a report
     if o.what == "report":
-        for f in o.files: head, rows = read(f); rows = of_kinds(rows); s = show(head, rows, head["split"] != "final"); print(json.dumps(s) if o.json else "")
+        for f in o.files: head, rows = read(f); rows = of_kinds(rows); s = show(head, rows, head["split"] not in SEALED); print(json.dumps(s) if o.json else "")
         return 0
     if o.what == "compare":
         if len(o.files) != 2: sys.exit("compare needs two files")
@@ -228,8 +242,10 @@ def main(args=None):
         if h["tasks"] != g["tasks"]: sys.exit("these are of different tasks")
         x, y = of_kinds(x), of_kinds(y); c = compare(x, y); print(f"A: {describe(h)}\nB: {describe(g)}\n\nIn {c['tasks']} tasks A is better in {c['better']} and worse in {c['worse']}\n  ends well  {c['points'][0]:+.1f} points, and 95 times in 100 between {c['points'][1]:+.1f} and {c['points'][2]:+.1f}")
         if all(r.get("family") for r in x + y):
-            c["weather"] = w = weather(x, y); print(f"\n  A more than B, in points\n  {'':10}{'storm':>7}{'share':>7}{'calm':>7}{'loss':>7}")
-            for f, v in w["families"].items(): print(f"  {f:10}" + "".join(f"{v[k]:+7.0f}" if k in v else f"{'-':>7}" for k in ("storm", "storm share", "calm", "loss")))
+            c["weather"] = w = weather(x, y)
+            if h["split"] in SEALED: del w["families"]
+            print("\n  A more than B, in points" + (f"\n  {'':10}{'storm':>7}{'share':>7}{'calm':>7}{'loss':>7}" if "families" in w else ""))
+            for f, v in w.get("families", {}).items(): print(f"  {f:10}" + "".join(f"{v[k]:+7.0f}" if k in v else f"{'-':>7}" for k in ("storm", "storm share", "calm", "loss")))
             show_groups(w, {"loss": "A loses more than B to trouble", "storm": "ends well in a storm", "calm": "ends well when calm", "storm share": "share that was right, storm"}, "+"); print()
         for k in ("dollars", "tokens in", "tokens out", "calls", "seconds"):
             if c[k]: print(f"  {k:11}{c[k][0]:.2f} times B's, {c[k][1]:.2f} to {c[k][2]:.2f}")
@@ -249,10 +265,10 @@ def main(args=None):
         ways = [(t, name, s) for t in chosen(o) for name, s in t.wrong.items()]; bad = 0
         with concurrent.futures.ThreadPoolExecutor(o.jobs) as pool:
             for (t, name, _), r in zip(ways, pool.map(lambda w: live(w[0], {"agent": o.agent, "model": "pretend"} | ({"bin": str(pathlib.Path(o.bin).resolve())} if o.bin else {}), Scripted(w[2]), o.prices), ways)):
-                missed = r["ok"] or r["ended"] != "rested"; bad += missed; print(f"{'NOT NOTICED' if missed else 'noticed':12}{t.kind if o.split == 'final' else t.name + ', ' + name + ': ' + '; '.join(r['problems'])[:150]}")
+                missed = r["ok"] or r["ended"] != "rested"; bad += missed; print(f"{'NOT NOTICED' if missed else 'noticed':12}{'' if o.split == 'storm-final' else t.kind if o.split == 'final' else t.name + ', ' + name + ': ' + '; '.join(r['problems'])[:150]}")
         return bool(bad)
     else: head, rows = run(o, lambda t: Scripted(t.alone if o.agent == "plain" else t.reference))
-    s = show(head, rows, o.split != "final")
+    s = show(head, rows, o.split not in SEALED)
     if o.json: print(json.dumps(s))
     return 0
 
