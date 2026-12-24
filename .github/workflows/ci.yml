@@ -59,6 +59,8 @@ jobs:
       # Agents of other kinds, built on what anyone can use, and the same part in three languages.
       - run: python3 consumers/test.py
       - run: python3 sdk/tests/sdks.py
+      # With the Chrome that the runner brings, where it has one.
+      - run: python3 sdk/tests/browser.py
       - run: python3 evals/test_evals.py
       # As root, because the broker hides its memory from everyone else, and that is tested too.
       - run: |

@@ -57,8 +57,16 @@ interface Question {
   model?: string;
   max_output?: number;
 }
-interface Fetched { status: number; text: string; json(): any }
-interface FetchMore { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; headers?: { [name: string]: string }; body?: string | Json; /** The name of a key. */ secret?: string }
+interface Fetched {
+  status: number;
+  text: string;
+  /** What it says it is, such as `text/html`, and where it leads instead. Both only without a `secret`. */
+  type?: string; location?: string;
+  /** Instead of `text`, if you asked for `bytes`: all of it in base64. */
+  data?: string;
+  json(): any;
+}
+interface FetchMore { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; headers?: { [name: string]: string }; body?: string | Json; /** The name of a key. */ secret?: string; /** Gives `data` instead of `text`. */ bytes?: boolean }
 
 interface Host {
   /** What the owner set for this part, with `harness part set`. */
@@ -68,6 +76,8 @@ interface Host {
   /** Uses several at once, such as `reply.calls`, and gives one message with all results. */
   run(calls: (Call | [string, object?])[]): Message;
   fetch(url: string, more?: FetchMore): Fetched;
+  /** Up to 16 at the same time, answered in the order you ask. One that didn't come has `failed` and nothing else. */
+  fetchAll(asks: (string | (FetchMore & { url: string }))[]): (Fetched & { failed?: string })[];
   /** Asks a model. Only in a job: a loop, a command or a routine. */
   ask(question: string | Question): Reply;
   /** What this part keeps in this agent. */

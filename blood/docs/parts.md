@@ -229,7 +229,8 @@ on("call", ({ name, args }) => {
 | `host.call(name, args)` | needs that tool | uses a tool of the agent, and gives what it says. `look({"path":"a.txt"})` reads a file or a folder. [All tools](#the-tools-of-an-agent) |
 | `host.run(calls)` | needs those tools | several at once, such as `reply.calls`. It gives one message with all results |
 | `host.recall(words)` | needs the tool `recall` | searches everything that was |
-| `host.fetch(url, more)` | needs that host | `more` is `method`, `headers`, `body`, `secret`. It gives `status`, `text` and `json()`. A `body` needs a `method` other than `GET`. Headers that say how a request travels or which part of an answer it wants are refused, such as `Host` and `Range` |
+| `host.fetch(url, more)` | needs that host | `more` is `method`, `headers`, `body`, `secret`, `bytes`. It gives `status`, `text` and `json()`, and without a `secret` also `type` and `location`, if there are any. It doesn't go where `location` leads. With `bytes: true` it gives `data` in base64 instead of `text`. A `body` needs a `method` other than `GET`. Headers that say how a request travels or which part of an answer it wants are refused, such as `Host` and `Range` |
+| `host.fetchAll(asks)` | needs those hosts | up to 16 at the same time, each an address or `{ url, … }` with the same as above. The answers come in the same order, and one that didn't come has only `failed`, which says why. In Python and Rust it is `fetch_all` |
 | `host.wake(text)` | everywhere | wakes the agent with these words |
 | `host.say(text, to)` | a job, needs the tool `say` | sends a message, to the owner unless you say to whom |
 | `host.ask(question)` | a job, needs `model` | asks a model |
@@ -388,7 +389,7 @@ When a command fails, the owner is told why, in place of an answer. When a loop 
 
 Each test needs one of the last three, and a word that isn't in this list is a mistake.
 
-Each answer in `host` names one thing: `call` with a tool, `fetch` with an address, `ask` with a piece of the last message to the model, or `start` with a piece of the task. `{ "news": [{ "from": "owner", "text": "…" }] }` stands where a loop asks for news and there is some. `gives` is the answer, or `fails` a reason. A `fetch` can have a `status`, and for a model `gives` can be `{ "calls": [{ "name": …, "args": … }] }`. `args` checks what a tool was given, and `outside: true` or `changes: true` says what kind of tool it is. The test fails if the part asks for anything else, or for less.
+Each answer in `host` names one thing: `call` with a tool, `fetch` with an address, `ask` with a piece of the last message to the model, or `start` with a piece of the task. `{ "news": [{ "from": "owner", "text": "…" }] }` stands where a loop asks for news and there is some. `gives` is the answer, or `fails` a reason. A `fetch` can have a `status`, a `type` and a `location`, and for a model `gives` can be `{ "calls": [{ "name": …, "args": … }] }`. `args` checks what a tool was given, and `outside: true` or `changes: true` says what kind of tool it is. The test fails if the part asks for anything else, or for less.
 
 This tests the loop from above. A job starts again after each answer here too, so a function that breaks the rule shows it:
 
@@ -426,6 +427,8 @@ This one is for the loop that listens:
 ]
 ```
 
+A larger one is the [browser](../sdk/examples/python/browser): a Chromium in the sandbox without a network, whose every request goes through `host.fetchAll` and so past the same walls. `harness part add sdk/examples/python/browser` adds it, beside the installed program.
+
 The [examples](../sdk/examples), which are ready to run in `sdk/examples` beside the installed program, have tests for all of this: a loop that checks itself, one that sends workers, a routine, a list, and a tool that reads the web.
 
 ## Limits
@@ -444,7 +447,7 @@ For both:
 - A part keeps 64 KB in each agent, with the keys. `harness part remove` erases it, and `off` doesn't.
 - A job takes at most 1,000 steps and is given 1 MB of answers. Start a new job or a worker for more.
 - An agent has at most 32 jobs at a time. The same command, with the same words, isn't started twice while it is waiting.
-- `host.fetch` brings at most 1 MB.
+- `host.fetch` brings at most 4 MB, and in a job no more than what is left of its 1 MB.
 - What `host.ask` and workers cost counts towards the agent's limits.
 
 ## The sandbox
@@ -601,7 +604,7 @@ What `op` can be, and what goes with it:
 | `look` | `what`, `most` |
 | `call` | `name`, `args` |
 | `run` | `calls`, a list of `{ id, name, args }` |
-| `fetch` | `url`, and maybe `method`, `headers`, `body`, `secret` |
+| `fetch` | `url`, and maybe `method`, `headers`, `body`, `secret`, `bytes`. Or `all`, a list of such objects |
 | `ask` | `messages`, and maybe `system`, `tools`, `max_output` |
 | `until` | `at`, in milliseconds |
 | `start` | `task`, `changes` |

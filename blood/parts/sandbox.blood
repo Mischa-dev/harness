@@ -160,7 +160,7 @@ priv fn start(mut t: harness.child.Talk, g: Program) -> str needs { std.sys.Fs, 
     if Found.in_folder(g.folder, true)?.seen != g.stamp { fail Broken { why: "its files were changed just now" } }
     let places = PLACES.clone()
     let seen = SYSTEM.split(":")
-    for s in g.fence.shows.split(":") { if s != "" { seen.push(s.clone()); places.push(":$s/bin") } }
+    for s in g.fence.shows.split(":") { if s != "" { seen.push(s.clone()); places.push(":$s/bin:$s") } }
     if !g.run[0].contains("/") { find_program(g.run[0], places, seen)? }
     let args = WALLS.split(" ")
     args.push(places)

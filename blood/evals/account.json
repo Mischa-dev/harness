@@ -316,8 +316,14 @@
   },
   "raw/rivdev-hermes": {
    "model": "gpt-6-luna",
-   "dollars": 0.0,
-   "held": 0.35,
+   "dollars": 0.23537,
+   "held": 0,
+   "final": false
+  },
+  "raw/rivdev-openclaw": {
+   "model": "gpt-6-luna",
+   "dollars": 0.190219,
+   "held": 0,
    "final": false
   }
  }

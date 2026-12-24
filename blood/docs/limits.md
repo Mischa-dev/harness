@@ -30,7 +30,7 @@ A running harness also uses these:
 - **Side by side:** what a model asks MCP servers to read in one step goes out at once, up to 16, and so do the readers of what strangers wrote. So do tools of parts that say they only read. What changes something goes one after the other.
 - **Channels:** the terminal, the browser, Telegram, webhooks both ways, scripts, Agent Workspace as an example in Python, and any other you write. Mail has a channel in `consumers/mail`, tried with a pretend server only. Files in Agent Workspace aren't carried.
 - **`harness phone` serves one agent**, and only in private chats. Albums come as a message each, and changes to a message are ignored. It was tested with a stand-in for Telegram and never with the real service.
-- **Web pages are read without a browser.** Pages that need JavaScript come out empty. The assistant pack has a part that searches with Brave, for which you need a key.
+- **Web pages are read without a browser,** unless you add [the part that has one](../sdk/examples/python/browser). It needs a Chromium on the machine and about 600 MB of memory while it reads a page. It sends nothing, so it can't sign in, and searches that a page does with `POST` stay empty. Some sites refuse it as a robot. The assistant pack has a part that searches with Brave, for which you need a key.
 - **Workers share the work area** and can't change what another worker has. Only the coder in `consumers/coder` gives each piece of work a git worktree. The agent can commit and change branches with `git yes`. It can't push, merge, rebase or throw changes away, and workers have no git.
 - **No signing in with an account.** Providers need an API key.
 

@@ -89,7 +89,7 @@ priv fn after_all(parts: Vec<Part>, walls: harness.policy.Policy, me: harness.po
     all
 }
 
-const FETCH_INPUTS: str = r#"{"type":"object","properties":{"op":{"type":"string"},"url":{"type":"string"},"method":{"type":"string"},"headers":{"type":"object"},"body":{},"secret":{"type":"string"}},"required":["url"]}"#
+const FETCH_INPUTS: str = r#"{"type":"object","properties":{"op":{"type":"string"},"url":{"type":"string"},"method":{"type":"string"},"headers":{"type":"object"},"body":{},"secret":{"type":"string"},"bytes":{"type":"boolean"}},"required":["url"]}"#
 
 /// What a call from inside a part sees: the other tools, and what every part has to say about them.
 pub layer harness.policy.Toolbox.Guarded(parts: Vec<Part>, walls: harness.policy.Policy): harness.policy.Toolbox needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } {
@@ -242,8 +242,11 @@ priv fn run_tool(parts: Vec<Part>, p: Part, tool: PartTool, s: Side, me: harness
 fn fetch_for(p: Part, arguments: std.json.Value, me: harness.policy.Caller, walls: harness.policy.Policy) -> harness.policy.Output
     needs { Web } fails { harness.policy.ToolFailed } {
     let ask = Run { part: p, me, key: me.key, walls, job: .None, reads: false }.fetch_of(arguments) catch { harness.script.ToolProblem { message, .. } => fail harness.policy.ToolFailed { why: message } }
-    let got = Web.fetch(ask)?
-    .{ text: page_text(got), outside: true }
+    let bytes = ask.bytes
+    match Web.fetch([ask])[0] {
+        .Ok(got) => .{ text: page_text(got, bytes), outside: true }
+        .Err(why) => fail harness.policy.ToolFailed { why: why.clone() }
+    }
 }
 
 /// Whether this has no words of anyone but the part and whoever called it: only numbers, times, and texts

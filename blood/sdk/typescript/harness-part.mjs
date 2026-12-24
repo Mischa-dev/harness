@@ -99,6 +99,7 @@ export const host = {
   call: (name, args) => ask("call", { name, args: args ?? {} }),
   run: calls => ask("run", { calls: calls.map(c => Array.isArray(c) ? { id: "", name: c[0], args: c[1] ?? {} } : { id: c.id ?? "", name: c.name, args: c.args ?? {} }) }),
   fetch: (url, more) => { const r = ask("fetch", { url, ...more }); return { ...r, json: () => JSON.parse(r.text) } },
+  fetchAll: asks => ask("fetch", { all: asks.map(a => typeof a === "string" ? { url: a } : a) }).map(r => ({ ...r, json: () => JSON.parse(r.text) })),
   ask: q => ask("ask", typeof q === "string" ? { messages: [q] } : Array.isArray(q.tools) ? { ...q, tools: q.tools.map(t => typeof t === "string" ? t
     : { name: t.name, description: t.description ?? "", parameters: t.parameters ?? schema(t.name, t.inputs ?? {}) }) } : q),
   get: key => ask("get", { key }), set: (key, value) => { ask("set", { key, value: value ?? null }) },

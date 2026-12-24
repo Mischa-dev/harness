@@ -15,7 +15,7 @@ class Program:
             raw = self.p.stdout.readline(); assert raw, self.p.stderr.read().decode()
             line = json.loads(raw); out.append(line)
             if "ask" not in line: return out
-            self.tell(answers.pop(0) if answers else {"given": 1000 if line["ask"]["op"] == "now" else None})
+            self.tell(answers.pop(0) if answers else {"given": 1000 if line["ask"]["op"] == "now" else [] if "all" in line["ask"] else None})
     def tell(self, line): self.p.stdin.write(json.dumps(line).encode() + b"\n"); self.p.stdin.flush()
     def close(self):
         self.p.stdin.close(); log = self.p.stderr.read().decode()

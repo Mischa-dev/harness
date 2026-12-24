@@ -1463,6 +1463,30 @@ tool("inside", "", {{}}, (_, host) => host.fetch("http://localhost:{h.provider.p
         assert not other.asked and not any("sesame" in a.all for a in h.provider.asked)
     finally: h.close(); site.close(); other.close()
 
+def test_a_part_fetches_several_at_once():
+    together, most, lock = 0, 0, threading.Lock()
+    def site_says(how, path, body):
+        nonlocal together, most
+        with lock: together += 1; most = max(most, together)
+        time.sleep(0.4)
+        with lock: together -= 1
+        return "\xff\x00" if path == "/raw" else path
+    site = Site(site_says)
+    def brain(a):
+        r = results(a)
+        return say(r[0]) if r else {"calls": [("all", {})]}
+    h = Home(brain)
+    try:
+        add_part(h, "many", f"""
+part({{ about: "Many", needs: {{ reach: ["{site.place}"] }} }})
+tool("all", "", {{}}, (_, host) => {{
+  const got = host.fetchAll([...Array(12).keys()].map(i => "{site.place}/" + i).concat([{{ url: "{site.place}/raw", bytes: true }}, "https://example.com/", "{site.place}/last"]))
+  return {{ right: got.filter((r, i) => r.text === "/" + i).length, raw: got[12].data.length, no: got[13].failed.includes("may not") ? 1 : 0, last: got[14].status, typed: got[0].type ? 1 : 0 }}
+}})
+""")
+        said = h.start().ask("go"); assert said.endswith('{"right":12,"raw":4,"no":1,"last":200,"typed":0}') and most > 6, (said, most)
+    finally: h.close(); site.close()
+
 def test_a_loop_of_someones_own_survives_a_kill_while_it_waits_for_a_yes():
     def brain(a):
         r = results(a)

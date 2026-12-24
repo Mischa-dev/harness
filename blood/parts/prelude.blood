@@ -42,6 +42,7 @@ const host = {
   call: (name, args) => __host({ op: "call", name, args: args || {} }),
   run: calls => __host({ op: "run", calls: calls.map(c => Array.isArray(c) ? { id: "", name: c[0], args: c[1] || {} } : { id: c.id || "", name: c.name, args: c.args || {} }) }),
   fetch: (url, more) => { const r = __host(Object.assign({ op: "fetch", url }, more || {})); r.json = () => JSON.parse(r.text); return r },
+  fetchAll: asks => __host({ op: "fetch", all: asks.map(a => typeof a === "string" ? { url: a } : a) }).map(r => Object.assign(r, { json: () => JSON.parse(r.text) })),
   ask: q => __host(Object.assign({ op: "ask" }, typeof q === "string" ? { messages: [q] } : q,
     q && Array.isArray(q.tools) ? { tools: q.tools.map(t => typeof t === "string" ? t : { name: t.name, description: t.description || "", parameters: t.parameters || __schema(t.name, t.inputs || {}) }) } : {})),
   get: key => __host({ op: "get", key }), set: (key, value) => { __host({ op: "set", key, value: value === undefined ? null : value }) },

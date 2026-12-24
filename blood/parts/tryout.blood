@@ -74,13 +74,16 @@ layer harness.policy.Toolbox.Told(told: Shared<Mutex<Told>>, tools: Vec<str>): h
 }
 
 layer Web.Told(told: Shared<Mutex<Told>>, live: bool): Web needs { Web } {
-    fn fetch(ask: Fetch) -> Fetched fails { harness.policy.ToolFailed } {
-        if live { return Web.fetch(ask)? }
-        let got: Result<std.json.Value, harness.policy.ToolFailed> = told.with_mutex { mut t => try t.take("fetch", ask.url, .Null) }
-        let a = (move got)?
-        .{ status: std.num.clamp<i64>(harness.own.number(a, "status") ?? 200, 100, 599).to_u64(), text: text_given(a) }
-    }
+    fn fetch(asks: Vec<Fetch>) -> Vec<Result<Fetched, str>> { if live { Web.fetch(asks) } else { [fetch_told(told, ask.url) for ask in asks] } }
     fn file(_home: str, _agent: str, id: str) -> Given fails { harness.policy.ToolFailed } { file_told(told, id)? }
+}
+
+priv fn fetch_told(told: Shared<Mutex<Told>>, url: str) -> Result<Fetched, str> {
+    let got: Result<std.json.Value, harness.policy.ToolFailed> = told.with_mutex { mut t => try t.take("fetch", url, .Null) }
+    match move got {
+        .Ok(a) => .Ok(Fetched { kind: harness.own.text(a, "type"), location: harness.own.text(a, "location"), ..Fetched.of(std.num.clamp<i64>(harness.own.number(a, "status") ?? 200, 100, 599).to_u64(), text_given(a)) })
+        .Err(e) => .Err(e.why)
+    }
 }
 
 /// `{ "file": "ab12", "type": "audio/ogg", "gives": "what is in it" }`

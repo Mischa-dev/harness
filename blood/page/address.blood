@@ -36,11 +36,11 @@ fn port_of(u: std.url.Url) -> u64 { if u.port is .Some(p) { p.to_u64() } else if
 
 /// Where to connect for this address: the first that the name leads to, if all of them are public. The
 /// connection then goes there and nowhere else, so the name can't change its mind in between.
-fn destination(u: std.url.Url, allowed: Vec<str>) -> str needs { std.sys.Dns } fails { NotThere } {
+fn destination(u: std.url.Url, known: bool) -> str needs { std.sys.Dns } fails { NotThere } {
     let host = if u.host.starts_with("[") { u.host[1..u.host.len() - 1].clone() } else { u.host.clone() }
     let found = std.sys.Dns.resolve(host) catch { _ => fail NotThere { why: "There is no server called ${u.host}." } }
     if found.is_empty() { fail NotThere { why: "There is no server called ${u.host}." } }
-    if !allowed.contains(u.host) {
+    if !known {
         for a in found {
             let ip = std.sys.IpAddr.parse(a) catch { _ => fail NotThere { why: "There is no server called ${u.host}." } }
             if !is_public(ip) { fail NotThere { why: "${u.host} is inside a private network, so it can't be opened." } }

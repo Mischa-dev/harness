@@ -1,7 +1,7 @@
 /// Parts in this program: which ones an agent has, how they reach other machines, and the owner's say.
 namespace harness.full
 
-const MOST_FETCHED: u64 = 1_048_576
+const MOST_FETCHED: u64 = 4_194_304
 
 /// Where a part is: a folder if there is one with this name, or else a script.
 fn place_of(root: str, part: str) -> str needs { std.sys.Fs } {
@@ -56,10 +56,19 @@ fn fence_of(home: harness.home.Home) -> harness.parts.Fence { .{ bwrap: home.bwr
 
 /// Through the broker with a key, or straight to a public address without one.
 layer harness.parts.Web.Live(address: harness.net.Address, proxy: str): harness.parts.Web needs { harness.net.Host, std.sys.Dns, std.sys.Process, std.sys.Fs } {
-    fn fetch(ask: harness.parts.Fetch) -> harness.parts.Fetched fails { harness.policy.ToolFailed } {
-        let got = if ask.secret == "" { without_key(ask, proxy)? } else { with_key(address, ask)? }
-        if got.text.len() > MOST_FETCHED { fail harness.policy.ToolFailed { why: "that is more than $MOST_FETCHED bytes" } }
-        got
+    fn fetch(asks: Vec<harness.parts.Fetch>) -> Vec<Result<harness.parts.Fetched, str>> {
+        // Those without a key all set out first. The broker is asked one after the other.
+        let going = Vec.new_linear<Result<harness.page.Going, harness.page.NotThere>>()
+        for ask in asks { if ask.secret == "" { going.push_linear(try begin(ask, proxy)) } }
+        let came: Vec<Result<harness.parts.Fetched, str>> = []
+        going.drain_with { move g => came.push(without_key(move g)) }
+        let out: Vec<Result<harness.parts.Fetched, str>> = []
+        for ask in asks {
+            let got = if ask.secret == "" { came.try_remove(0) ?? .Err("it never set out") } else { with_key(address, ask) }
+            if got is .Ok(g) && g.body.len() > MOST_FETCHED { got = .Err("that is more than $MOST_FETCHED bytes") }
+            out.push(got)
+        }
+        out
     }
     fn file(home: str, agent: str, id: str) -> harness.parts.Given fails { harness.policy.ToolFailed } { file_of(home, agent, id)? }
 }
@@ -70,17 +79,25 @@ priv fn file_of(home: str, agent: str, id: str) -> harness.parts.Given needs { s
     .{ outside: k.outside, media: harness.kept.media_of(bytes.view_of()), bytes }
 }
 
-priv fn without_key(ask: harness.parts.Fetch, proxy: str) -> harness.parts.Fetched needs { std.sys.Clock, std.sys.Dns, std.sys.Process } fails { harness.policy.ToolFailed } {
-    let named: Vec<str> = []
-    if ask.named { if (try std.url.parse(ask.url)) is .Ok(u) { named.push(u.host.clone()) } }
-    let got = harness.page.fetch(ask.url, .{ method: ask.method.clone(), headers: ask.headers.clone(), body: ask.body.clone() }, .{ allowed: named, proxy: proxy.clone() }) catch {
-        harness.page.NotThere { why } => fail harness.policy.ToolFailed { why }
+priv fn begin(ask: harness.parts.Fetch, proxy: str) -> harness.page.Going needs { std.sys.Clock, std.sys.Dns, std.sys.Process } fails { harness.page.NotThere } {
+    harness.page.begin(ask.url, .{ method: ask.method.clone(), headers: ask.headers.clone(), body: ask.body.clone(), named: ask.named }, .{ allowed: [], proxy: proxy.clone() })?
+}
+
+priv fn without_key(move going: Result<harness.page.Going, harness.page.NotThere>) -> Result<harness.parts.Fetched, str> needs { std.sys.Clock, std.sys.Process } {
+    let got: Result<harness.page.Got, harness.page.NotThere> = match move going { .Ok(g) => try g.finish(), .Err(e) => .Err(e) }
+    match move got {
+        .Ok(harness.page.Got { status, body, kind, location }) => .Ok(.{ status, body, kind, location })
+        .Err(e) => .Err(e.why)
     }
-    .{ status: got.status, text: std.text.from_utf8_lossy(got.body.view_of()) }
 }
 
 /// The broker looks if the key is for this very host. This side never learns what the key is.
-priv fn with_key(address: harness.net.Address, ask: harness.parts.Fetch) -> harness.parts.Fetched needs { harness.net.Host } fails { harness.policy.ToolFailed } {
+priv fn with_key(address: harness.net.Address, ask: harness.parts.Fetch) -> Result<harness.parts.Fetched, str> needs { harness.net.Host } {
+    let got: Result<harness.parts.Fetched, harness.policy.ToolFailed> = try from_broker(address, ask)
+    match move got { .Ok(g) => .Ok(g), .Err(e) => .Err(e.why) }
+}
+
+priv fn from_broker(address: harness.net.Address, ask: harness.parts.Fetch) -> harness.parts.Fetched needs { harness.net.Host } fails { harness.policy.ToolFailed } {
     let u = std.url.parse(ask.url) catch { _ => fail harness.policy.ToolFailed { why: "this isn't an address" } }
     let port = if u.port is .Some(p) { ":$p" } else { "" }
     let target = "/${ask.secret}${u.path}${if u.query is .Some(q) { "?$q" } else { "" }}"
@@ -99,9 +116,8 @@ priv fn with_key(address: harness.net.Address, ask: harness.parts.Fetch) -> harn
         if body.len() <= MOST_FETCHED { body.push_bytes(piece) }
     }
     let .Some(response) = end else { fail harness.policy.ToolFailed { why: "${u.host} doesn't answer" } }
-    let text = std.text.from_utf8_lossy(body.view_of())
-    if response.status == 404 && text.contains("no such route") { fail harness.policy.ToolFailed { why: "the broker has no key called `${ask.secret}`" } }
-    .{ status: response.status, text }
+    if response.status == 404 && std.text.from_utf8_lossy(body.view_of()).contains("no such route") { fail harness.policy.ToolFailed { why: "the broker has no key called `${ask.secret}`" } }
+    .{ status: response.status, body }
 }
 
 /// The tools an agent has without any part, but for those of servers.

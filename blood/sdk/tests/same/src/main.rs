@@ -27,6 +27,7 @@ fn main() {
         host.ask(object! { "messages": list!["a"], "tools": list!["look", object! { "name": "own", "description": "Mine", "inputs": object! { "x": "string" } }], "model": "deep" })?;
         host.wait_any(&[7, 8])?;
         host.news()?;
+        host.fetch_all(&["https://a.example.com/".into(), object! { "url": "https://b.example.com/", "headers": object! { "x-a": "1" } }])?;
         Ok(object! { "config": host.config.clone(), "who": input["who"].clone() })
     })
     .reads()

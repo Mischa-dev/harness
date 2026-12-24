@@ -269,6 +269,12 @@ impl Host {
         if let Value::Object(all) = more { for (k, v) in all { op.set(&k, v) } }
         self.op("fetch", op)
     }
+    /// Fetches up to 16 at the same time, each an address or an object with `url` and what `fetch` takes. One that
+    /// didn't come has `failed`.
+    pub fn fetch_all(&self, asks: &[Value]) -> Result {
+        let all: Vec<Value> = asks.iter().map(|a| if a.as_str().is_some() { object! { "url": a.clone() } } else { a.clone() }).collect();
+        self.op("fetch", object! { "all": all })
+    }
     /// Asks a model: a text, or an object with `messages`, `system`, `tools` and `max_output`.
     pub fn ask(&self, question: impl Into<Value>) -> Result {
         let mut q = question.into();

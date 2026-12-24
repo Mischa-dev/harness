@@ -12,6 +12,7 @@ tool("all", "Uses everything", { who: "string who it is", "loud?": "boolean", si
   host.ask("what?"); host.ask({ messages: ["a"], tools: true }); host.get("k"); host.set("k", { a: 1 }); host.remove("k"); host.keys();
   host.random(); host.say("hi"); host.wake("up"); host.recall("words"); host.look("due", 5); host.sleep(2); host.start("dig", { changes: ["a"] }); host.wait(7);
   host.ask({ messages: ["a"], tools: ["look", { name: "own", description: "Mine", inputs: { x: "string" } }], model: "deep" }); host.waitAny([7, 8]); host.news();
+  host.fetchAll(["https://a.example.com/", { url: "https://b.example.com/", headers: { "x-a": "1" } }]);
   return { config: host.config, who: input.who };
 }, { reads: true, ask: ({ who }) => who === "Bo" ? "sure?" : null });
 tool("catch", "", {}, (_, host) => { try { host.call("look") } catch (e) { if (e instanceof Failed) return `it said: ${e.message}`; throw e } });

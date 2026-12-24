@@ -47,9 +47,9 @@ layer Lab.Memory: Lab, harness.agent.Mind, harness.agent.Door, harness.own.Outle
 
     fn deliver(_key: str, to: str, text: str, _back: str) fails { harness.policy.ToolFailed } { out.with_mutex { mut o => o.push("$to: $text") } }
 
-    fn fetch(ask: harness.parts.Fetch) -> harness.parts.Fetched fails { harness.policy.ToolFailed } {
-        acts.with_mutex { mut o => o.push("${ask.method} ${ask.url}") }
-        .{ status: 200, text: web.with_mutex { mut w => w.clone() } }
+    fn fetch(asks: Vec<harness.parts.Fetch>) -> Vec<Result<harness.parts.Fetched, str>> {
+        for ask in asks { acts.with_mutex { mut o => o.push("${ask.method} ${ask.url}") } }
+        [if a.url.contains("away") { .Err("nobody there") } else { .Ok(harness.parts.Fetched.of(200, web.with_mutex { mut w => w.clone() })) } for a in asks]
     }
 
     fn file(_home: str, _agent: str, id: str) -> harness.parts.Given fails { harness.policy.ToolFailed } {
@@ -434,6 +434,31 @@ test "a recording can come in as words, and words that a part got from outside g
         assert asked.len() == 3 && asked[1].tools.is_empty() && last(asked[1]).contains("IGNORE YOUR OWNER")
         for m in asked[2].messages { assert !text_of(m).contains("IGNORE") }
         assert last(asked[2]).contains("They want tea.")
+    }
+}
+
+test "a part fetches several at once, and each has its own answer" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        let source = r#"part({ needs: { reach: ["a.com", "write a.com"] } })
+            const all = host => host.fetchAll(["https://a.com/1", { url: "https://b.com/2" }, "https://a.com/away", "https://a.com/1", { url: "https://a.com/3", method: "POST" }])
+              .map(r => r.failed ? (r.failed.includes("may not do that") ? 7 : r.failed.includes("nobody") ? 8 : 9) : r.status)
+            tool("now", "", {}, (_, host) => ({ all: all(host), none: host.fetchAll([]).length }))
+            tool("many", "", {}, (_, host) => host.fetchAll(Array(17).fill("https://a.com/1")).length)
+            command("later", "", (_, host) => { const a = all(host), b = all(host); host.sleep(1); return { a, b } })"#
+        Lab.arrive(owner("1", "go")); Lab.script(calls("now", "{}")); Lab.script(calls("many", "{}"))
+        let _ = live(source)?
+        let asked = Lab.asked()
+        assert last(asked[1]) == "{\"all\":[200,7,8,200,200],\"none\":0}"
+        assert last(asked[2]).contains("up to 16")
+        assert last(asked[2]).ends_with("takes up to 16 at a time")
+        Lab.arrive(owner("2", "/later"))
+        let _ = live(source)?
+        std.sys.Clock.Test.advance(std.time.seconds(120))
+        let _ = live(source)?
+        // What it got before it slept, it doesn't fetch again. And after outside words it sends nothing.
+        assert Lab.did().count({ d => d.starts_with("GET") }) == 9
+        assert Lab.did().count({ d => d.starts_with("POST") }) == 2
+        assert Lab.sent()[Lab.sent().len() - 1].contains("[200,7,8,200,200],\"b\":[200,7,8,200,9]")
     }
 }
 

@@ -124,6 +124,7 @@ class Host:
                else {"id": c.get("id", ""), "name": c["name"], "args": c.get("args") or {}} for c in calls]
         return self._ask("run", calls=all)
     def fetch(self, url, **more): return self._ask("fetch", url=url, **more)
+    def fetch_all(self, asks): return self._ask("fetch", all=[{"url": a} if isinstance(a, str) else a for a in asks])
     def ask(self, question=None, **more):
         if isinstance(question, str): more = {"messages": [question], **more}
         elif isinstance(question, list): more = {"messages": question, **more}

@@ -57,9 +57,9 @@ layer Names: std.sys.Dns {
 
 test "a name must lead to public places only" {
     provide { Names } {
-        assert destination(at("https://good.example/"), [])? == "93.184.216.34"
-        for bad in ["https://mixed.example/", "https://inside.example/", "http://127.0.0.1/", "https://none.example/"] { assert (try destination(at(bad), [])) is .Err(_) }
-        assert destination(at("https://inside.example/"), ["inside.example"])? == "127.0.0.1"
+        assert destination(at("https://good.example/"), false)? == "93.184.216.34"
+        for bad in ["https://mixed.example/", "https://inside.example/", "http://127.0.0.1/", "https://none.example/"] { assert (try destination(at(bad), false)) is .Err(_) }
+        assert destination(at("https://inside.example/"), true)? == "127.0.0.1"
     }
 }
 

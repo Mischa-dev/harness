@@ -7,7 +7,8 @@ namespace harness.parts
 
 /// The way to other machines. The broker has the keys, and adds them by name.
 pub shareable service Web {
-    fn fetch(ask: Fetch) -> Fetched fails { harness.policy.ToolFailed }
+    /// All at the same time. The answers are in the order of the questions.
+    fn fetch(asks: Vec<Fetch>) -> Vec<Result<Fetched, str>>
     /// A file that came with a message to `agent`, whose folder is `home`. `id` is what is after `attached:`.
     fn file(home: str, agent: str, id: str) -> Given fails { harness.policy.ToolFailed } { fail harness.policy.ToolFailed { why: "there are no files here" } }
 }
@@ -33,12 +34,21 @@ pub struct Fetch {
     pub secret: str
     /// The part named this very host, so it may be one inside the owner's own network.
     pub named: bool
+    /// It wants the bytes as they are, for a picture or a program.
+    pub bytes: bool
 }
 
-pub struct Fetched { pub status: u64, pub text: str }
+pub struct Fetched {
+    pub status: u64
+    pub body: std.bytes.Bytes
+    /// What it says it is, such as `text/html`. Empty when it went by the broker.
+    pub kind: str = ""
+    /// Where it leads instead. Nobody follows it by itself.
+    pub location: str = ""
+}
 
 pub layer Web.None: Web {
-    fn fetch(_ask: Fetch) -> Fetched fails { harness.policy.ToolFailed } { fail harness.policy.ToolFailed { why: "this program can't reach other machines" } }
+    fn fetch(asks: Vec<Fetch>) -> Vec<Result<Fetched, str>> { [.Err("this program can't reach other machines") for _ in asks] }
 }
 
 const AFTER_OUTSIDE: str = "this part has read words from outside, so it can't change anything any more"
@@ -118,7 +128,8 @@ priv fn Run.hear(r: Run, line: Option<str>, mut t: Trace, mut e: End) -> Next
 enum Wants {
     /// It is known already.
     Have(std.json.Value)
-    Page(Fetch)
+    /// These pages, or why it may not have one, and whether it wants a list of them.
+    Pages { asks: Vec<Result<Fetch, str>>, together: bool }
     File(str)
     /// These tools, and whether it wants a message with all their results.
     Tools { calls: Vec<Call>, together: bool }
@@ -132,10 +143,21 @@ priv fn Run.reach(r: Run, wants: Wants, op: std.json.Value, mut t: Trace) -> std
     needs { harness.policy.Toolbox, Web, std.sys.Fs } fails { harness.script.ToolProblem } {
     match wants {
         .Have(v) => v.clone()
-        .Page(ask) => {
-            let got = Web.fetch(ask) catch { harness.policy.ToolFailed { why } => fail wrong(why) }
+        .Pages { asks, together } => {
+            let going: Vec<Fetch> = []
+            for a in asks { if a is .Ok(ask) { going.push(ask.clone()) } }
+            let got = Web.fetch(going)
+            let next: u64 = 0
             t.outside = true
-            json(page_text(got))
+                        let out: Vec<str> = []
+            for a in asks {
+                match a {
+                    .Ok(ask) => { out.push(match got[next] { .Ok(g) => page_text(g, ask.bytes), .Err(why) => if together { not_there(why) } else { fail wrong(why) } }); next += 1 }
+                    .Err(why) => out.push(not_there(why))
+                }
+            }
+            if !together { return json(out[0]) }
+            json(list_of(out))
         }
         .File(id) => {
             let got = Web.file(r.me.home, r.me.name, id) catch { harness.policy.ToolFailed { why } => fail wrong(why) }
@@ -163,7 +185,32 @@ priv fn Run.reach(r: Run, wants: Wants, op: std.json.Value, mut t: Trace) -> std
     }
 }
 
-fn page_text(got: Fetched) -> str { "{\"status\":${got.status},\"text\":${std.json.encode(got.text)}}" }
+priv fn list_of(all: Vec<str>) -> str { "[${std.text.join(all, ",")}]" }
+priv fn not_there(why: str) -> str { "{\"failed\":${std.json.encode(why)}}" }
+
+/// The most that go at the same time.
+const AT_ONCE: u64 = 16
+
+/// What `fetch` is asked for: one, or a list in `all`.
+priv fn several(op: std.json.Value) -> (Vec<std.json.Value>, bool) fails { harness.script.ToolProblem } {
+    if op.get_view("all") is .None { return ([op.clone()], false) }
+    let all = items(op, "all")
+    if all.len() > AT_ONCE { fail wrong("`host.fetchAll` takes up to $AT_ONCE at a time") }
+    (all, true)
+}
+
+fn Fetched.of(status: u64, text: str) -> Fetched {
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(std.bytes.of_str(text).view_of())
+    .{ status, body }
+}
+
+fn page_text(got: Fetched, bytes: bool) -> str {
+    let more = if bytes { "\"data\":\"${std.enc.base64_str(got.body.view_of(), .Standard)}\"" } else { "\"text\":${std.json.encode(std.text.from_utf8_lossy(got.body.view_of()))}" }
+    if got.kind != "" { more.push(",\"type\":${std.json.encode(got.kind)}") }
+    if got.location != "" { more.push(",\"location\":${std.json.encode(got.location)}") }
+    "{\"status\":${got.status},$more}"
+}
 
 /// For something that has read outside words: whether each call it asks for only looks. Nobody else
 /// needs to know, so nobody else has it worked out.
@@ -219,9 +266,14 @@ priv fn Run.serve_quick(r: Run, what: str, op: std.json.Value, mut t: Trace) -> 
         "get" | "set" | "keys" | "look" | "wake" => .Have(r.keep(what, op, mut t)?)
         "now" => .Have(json("${r.me.now}"))
         "fetch" => {
-            let ask = r.fetch_of(op)?
-            if ask.method != "GET" { r.may_change(t)? }
-            .Page(ask)
+            let (all, together) = several(op)?
+            if !together { return .Pages { asks: [.Ok(r.may_fetch(op, t)?)], together } }
+            let asks: Vec<Result<Fetch, str>> = []
+            for one in all {
+                let ask: Result<Fetch, harness.script.ToolProblem> = try r.may_fetch(one, t)
+                asks.push(match move ask { .Ok(a) => .Ok(a), .Err(e) => .Err(e.message) })
+            }
+            .Pages { asks, together }
         }
         "call" => { r.may_use(harness.own.text(op, "name"))?; .Tools { calls: [Call { arguments: harness.own.for_program(harness.own.text(op, "name"), arguments_of(op)), ..call_of(op) }], together: false } }
         "run" => .Tools { calls: [call_of(c) for c in items(op, "calls")], together: true }
@@ -359,13 +411,19 @@ priv fn Run.look(r: Run, what: str, most: u64, tools: str) -> std.json.Value fai
     }
 }
 
+priv fn Run.may_fetch(r: Run, one: std.json.Value, t: Trace) -> Fetch fails { harness.script.ToolProblem } {
+    let ask = r.fetch_of(one)?
+    if ask.method != "GET" { r.may_change(t)? }
+    ask
+}
+
 /// What to fetch, if the part was granted that.
 fn Run.fetch_of(r: Run, op: std.json.Value) -> Fetch fails { harness.script.ToolProblem } {
     let url = harness.own.text(op, "url")
     let parsed: Option<std.url.Url> = try std.url.parse(url)
     let .Some(u) = parsed else { fail wrong("`$url` isn't an address") }
     if u.scheme != "https" && u.scheme != "http" || u.userinfo != "" { fail wrong("`host.fetch` takes an address that starts with https://") }
-    let ask = Fetch { method: harness.own.text(op, "method").upper(), url, headers: [], body: "", secret: harness.own.text(op, "secret"), named: false }
+    let ask = Fetch { method: harness.own.text(op, "method").upper(), url, headers: [], body: "", secret: harness.own.text(op, "secret"), named: false, bytes: op.get_view("bytes") is .Some(.Bool { value: true }) }
     if ask.method == "" { ask.method = "GET" }
     if !["GET", "POST", "PUT", "PATCH", "DELETE"].any({ m => m == ask.method }) { fail wrong("`host.fetch` can GET, POST, PUT, PATCH and DELETE") }
     let needs = r.part.shape.needs
@@ -476,10 +534,23 @@ priv fn Run.serve_job(r: Run, job: harness.core.Job, what: str, op: std.json.Val
             .Have(if first { json(r.me.state.news()) } else { json("[]") })
         }
         "fetch" => {
-            if given(job, asked, mut t) is .Some(came) { return .Have(json(text_or_fail(came)?)) }
-            let ask = r.fetch_of(op)?
-            if ask.method != "GET" { r.may_change(t)? }
-            fail wait(job, mut t, .Wished { job: job.n, calls: [.{ asked, name: fetch_name(r.part.name), arguments: whole }] })
+            let (all, together) = several(op)?
+            let (got, new): (Vec<str>, Vec<harness.core.Wish>) = ([], [])
+            for i in 0..all.len() {
+                let arguments = std.json.encode(all[i])
+                // One by itself is numbered as it always was, for jobs that wait since before there were several.
+                let n = if together { number_of(t, i + 1, arguments) } else { asked }
+                if given(job, n, mut t) is .Some(came) {
+                    if !together { return .Have(json(text_or_fail(came)?)) }
+                    if came is .Text { text, failed, .. } { got.push(if failed { not_there(text) } else { text.clone() }) }
+                    continue
+                }
+                let may: Result<Fetch, harness.script.ToolProblem> = try r.may_fetch(all[i], t)
+                if may is .Err(e) { if together { got.push(not_there(e.message)); continue }; fail wrong(e.message) }
+                new.push(.{ asked: n, name: fetch_name(r.part.name), arguments })
+            }
+            if new.is_empty() { return .Have(json(list_of(got))) }
+            fail wait(job, mut t, .Wished { job: job.n, calls: new })
         }
         "call" => {
             if given(job, asked, mut t) is .Some(came) { return .Have(value_of(harness.own.text(op, "name"), text_or_fail(came)?)) }

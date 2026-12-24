@@ -34,6 +34,8 @@ pub struct Ask {
     /// `Name: value` each.
     pub headers: Vec<str> = []
     pub body: str = ""
+    /// Whether the owner has named this very host, so that it needn't be a public one.
+    pub named: bool = false
 }
 
 pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { run(std.os.args()) } }
@@ -131,7 +133,13 @@ pub struct Got {
 }
 
 /// One request to an address, for whoever may go there. It doesn't follow where the answer leads.
-pub fn fetch(address: str, ask: Ask, setup: Setup) -> Got needs { std.sys.Clock, std.sys.Dns, std.sys.Process } fails { NotThere } { get(plain_address(address)?, ask, setup)? }
+pub fn fetch(address: str, ask: Ask, setup: Setup) -> Got needs { std.sys.Clock, std.sys.Dns, std.sys.Process } fails { NotThere } { begin(address, ask, setup)?.finish()? }
+
+/// A request that is on its way. Several can be, and then each is finished.
+pub linear struct Going { child: std.sys.IoChild, until: u64, host: str }
+
+/// The first half of `fetch`.
+pub fn begin(address: str, ask: Ask, setup: Setup) -> Going needs { std.sys.Clock, std.sys.Dns, std.sys.Process } fails { NotThere } { start(plain_address(address)?, ask, setup)? }
 
 priv fn Got.page(g: Got, u: std.url.Url) -> Page fails { NotThere } {
     let body = std.text.from_utf8_lossy(g.body.view_of())
@@ -142,36 +150,47 @@ priv fn Got.page(g: Got, u: std.url.Url) -> Page fails { NotThere } {
 }
 
 /// Asks for one address and doesn't follow where it leads.
-priv fn get(u: std.url.Url, ask: Ask, setup: Setup) -> Got needs { std.sys.Clock, std.sys.Dns, std.sys.Process } fails { NotThere } {
-    let command = std.sys.command("curl")
+priv fn get(u: std.url.Url, ask: Ask, setup: Setup) -> Got needs { std.sys.Clock, std.sys.Dns, std.sys.Process } fails { NotThere } { start(u, ask, setup)?.finish()? }
+
+@inline(never)
+priv fn start(u: std.url.Url, ask: Ask, setup: Setup) -> Going needs { std.sys.Clock, std.sys.Dns, std.sys.Process } fails { NotThere } {
+    let settings = settings_of(ask)
     // `-q` comes first, or curl reads the owner's settings.
-    for a in ["-q", "--silent", "--include", "--http1.1", "--compressed", "--globoff", "--proto", "=http,https", "--max-time", "30", "--user-agent", "harness-page"] { std.sys.arg(mut command, a) }
+    let args = "-q --silent --include --http1.1 --compressed --globoff --proto =http,https --max-time 30 --user-agent harness-page ${if settings == "" { "" } else { "--config - " }}--url".split(" ")
+    args.push(u.text.clone())
+    let known = ask.named || setup.allowed.contains(u.host)
     if setup.proxy != "" {
         // Behind a proxy, it is the proxy that finds the server and says which may be reached.
-        if (try std.sys.IpAddr.parse(u.host)) is .Ok(ip) { if !is_public(ip) && !setup.allowed.contains(u.host) { fail NotThere { why: "${u.host} is inside a private network, so it can't be opened." } } }
-        for a in ["--proxy", setup.proxy.clone(), "--proxytunnel", "--suppress-connect-headers"] { std.sys.arg(mut command, a) }
+        if !known && (try std.sys.IpAddr.parse(u.host)) is .Ok(ip) && !is_public(ip) { fail NotThere { why: "${u.host} is inside a private network, so it can't be opened." } }
+        for a in ["--proxytunnel", "--suppress-connect-headers", "--proxy", setup.proxy.clone()] { args.push(a.clone()) }
     } else {
-        let to = destination(u, setup.allowed)?
+        let to = destination(u, known)?
         let address = if to.contains(":") { "[$to]" } else { to }
-        for a in ["--noproxy", "*", "--connect-to", "::$address:${port_of(u)}"] { std.sys.arg(mut command, a) }
+        for a in ["--noproxy", "*", "--connect-to", "::$address:${port_of(u)}"] { args.push(a.clone()) }
     }
-    std.sys.arg(mut command, "--url"); std.sys.arg(mut command, u.text)
-    let more = settings_of(ask)
-    if more != "" { for a in ["--config", "-"] { std.sys.arg(mut command, a) } }
+    let command = std.sys.command("curl")
+    for a in args { std.sys.arg(mut command, a) }
     command.cwd = "/"
-    let raw = std.bytes.Bytes.new()
     let pipes = std.sys.SpawnOptions.piped()
     pipes.stderr = .Null
     let child = std.sys.spawn_io(command, pipes) catch { _ => fail NotThere { why: "curl isn't installed, and pages can't be read without it." } }
     let until = std.sys.Clock.now() + PATIENCE
     // It reads all of this before it does anything else.
-    let _: Result<(), std.sys.IoError> = try { child.write_all(std.bytes.of_str(more).view_of())?; child.close_stdin() }
+    let _: Result<(), std.sys.IoError> = try { child.write_all(std.bytes.of_str(settings).view_of())?; child.close_stdin() }
+    Going { child: move child, until, host: u.host.clone() }
+}
+
+/// Waits for the answer.
+@inline(never)
+pub fn Going.finish(move g: Going) -> Got needs { std.sys.Clock, std.sys.Process } fails { NotThere } {
+    let Going { child, until, host } = move g
+    let raw = std.bytes.Bytes.new()
     while raw.len() <= LARGEST {
         let left = until.saturating_sub(std.sys.Clock.now())
         if (child.read_stdout_within(mut raw, left) catch { _ => 0 }) == 0 { break }
     }
     std.sys.IoChild.abort(move child)
-    read_answer(mut raw, u.host)?
+    read_answer(mut raw, host)?
 }
 
 /// The rest of what is asked for, as settings that `curl` reads. On its command line anyone on this
