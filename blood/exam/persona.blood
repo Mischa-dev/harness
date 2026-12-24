@@ -33,14 +33,14 @@ layer harness.agent.Mind.Persona(who: Persona, model: harness.wire.Profile): har
     fn ask(request: harness.core.Request, helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
         let t = Thinking { who, tools: [s.name.clone() for s in request.tools], size: request.system.len(), words: "", calls: [] }
         for s in request.tools { t.size += s.description.len() + s.parameters.len() }
-        for m in request.messages { for p in m.parts { t.size += size_of(p) } }
+        for m in request.messages { for p in m.parts { t.size += p.size() } }
         let last = request.messages[request.messages.len() - 1]
         if helper { t.help(request.system, words_of(last)) } else if who.speaks { t.think(request.messages) }
         let parts: Vec<harness.core.Part> = []
         if t.words != "" { parts.push(.Text(t.words.clone())) }
         for i in 0..t.calls.len() { parts.push(.Call { id: "c$i", name: t.calls[i].0.clone(), arguments: t.calls[i].1.clone() }) }
         let said: u64 = 0
-        for p in parts { said += size_of(p) }
+        for p in parts { said += p.size() }
         // About four bytes make a token.
         let usage = harness.core.Usage { input: t.size / 4, output: said / 4 + 1 }
         .{ cost: model.cost(usage), reply: .{ parts, usage, stop: if t.calls.is_empty() { .Done } else { .Calls } } }
@@ -140,10 +140,6 @@ priv fn Thinking.tell(mut t: Thinking, text: str, urgent: bool) {
 priv fn matters(text: str) -> bool { text.contains("URGENT") || text.contains("FYI") || text.contains("is down") || text.contains("Tell the owner") }
 
 priv fn own(tool: str) -> bool { harness.own.effects(tool, .Null) is .Some(_) || tool == "delegate" }
-
-priv fn size_of(p: harness.core.Part) -> u64 {
-    match p { .Text(t) | .Opaque(t) => t.len(), .Call { name, arguments, .. } => name.len() + arguments.len(), .Result { text, .. } => text.len() }
-}
 
 priv fn words_of(m: harness.core.Message) -> str {
     std.text.join([if p is .Text(t) { t.clone() } else { "" } for p in m.parts], "\n\n")

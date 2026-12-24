@@ -43,7 +43,7 @@ layer harness.own.Outlet.Terminal(screen: Shared<Mutex<Screen>>): harness.own.Ou
 /// All of the machine it uses.
 pub bundle Machine = {
     std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live, std.sys.SystemStdio,
-    std.os.Libc, harness.net.Traffic.Alone,
+    std.os.Libc, harness.net.Traffic.Alone, harness.wire.Responses.LeftOut,
 }
 
 pub fn main() -> u8 needs { std.sys.Random } {
@@ -84,6 +84,9 @@ fn live(root: str, name: str) needs { Machine, harness.policy.Toolbox, std.sys.R
     let port: Option<u64> = try home.broker.parse_u64()
     let broker: harness.net.Address = if port is .Some(p) { .Loopback(p.to_u16()) } else { .Unix(home.broker.clone()) }
     let models = [m.profile.clone() for m in home.models if me.models.contains(m.name)]
+    if models.any({ m => m.format is .Responses }) && !harness.wire.Responses.known() {
+        fail harness.settings.Problem { file: "$root/settings", line: 0, what: "this program is without `format responses`. Use `format openai` and the path of Chat Completions" }
+    }
     let input = std.bytes.Bytes.new()
     provide {
         harness.agent.Door.Terminal(screen), harness.own.Outlet.Terminal(screen), harness.mind.Interrupt.Never,

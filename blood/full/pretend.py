@@ -18,13 +18,20 @@ class Provider:
             def log_message(self, *_): pass
             def do_POST(self):
                 body = self.rfile.read(int(self.headers["content-length"]))
+                responses = self.path.endswith("/responses")
                 asked = Asked(json.loads(body), len(body), self.headers.get("authorization", ""))
                 provider.asked.append(asked)
                 time.sleep(provider.delay)
                 try: answer = provider.brain(asked)
                 except Exception as e: provider.trouble = repr(e); answer = 400
                 status = answer if isinstance(answer, int) else 200
+                if responses and status == 200:
+                    wrong = refused_by_responses(asked.body)
+                    if wrong: provider.trouble = wrong; status = 400
                 if status != 200: out = {"error": {"message": "pretend trouble"}}
+                elif responses:
+                    self.send_response(200); self.send_header("content-type", "text/event-stream"); self.send_header("connection", "close"); self.end_headers()
+                    self.wfile.write(responses_events(answer, len(provider.asked), len(body)).encode()); self.close_connection = True; return
                 else:
                     calls = [{"id": f"c{len(provider.asked)}-{i}", "type": "function", "function": {"name": n, "arguments": json.dumps(a)}}
                              for i, (n, a) in enumerate(answer.get("calls", []))]
@@ -48,15 +55,55 @@ class Provider:
 class Asked:
     def __init__(self, body, size, authorization):
         self.body, self.size, self.authorization = body, size, authorization
-        self.messages = body["messages"]
+        self.messages = [{"role": "system", "content": body.get("instructions", "")}, *map(as_message, body["input"])] if "input" in body else body["messages"]
         self.system = "".join(text(m) for m in self.messages if m["role"] == "system")
-        self.tools = [t["function"]["name"] for t in body.get("tools", [])]
+        self.tools = [t.get("function", t)["name"] for t in body.get("tools", [])]
         self.last = text(self.messages[-1])
         self.all = json.dumps(body)
 
 def text(m):
     c = m.get("content") or ""
     return c if isinstance(c, str) else "".join(p.get("text", "") for p in c)
+
+def as_message(item):
+    """An item of Responses as the message it would be in Chat Completions."""
+    kind = item.get("type", "message")
+    return item if kind == "message" else {"role": "tool", "content": item["output"]} if kind == "function_call_output" else {"role": "assistant", "content": ""}
+
+def reasoning(n): return {"id": f"rs_{n}", "type": "reasoning", "summary": [], "encrypted_content": f"sealed-{n}=="}
+
+def refused_by_responses(body):
+    """What the real one refuses, or an empty string."""
+    if body.get("store") is not False or "reasoning.encrypted_content" not in body.get("include", []): return "it would keep this, or not send the reasoning"
+    items, calls, answered = body["input"], [], []
+    for i, item in enumerate(items):
+        kind = item.get("type", "message")
+        if kind == "reasoning":
+            if item != reasoning(item["id"][3:]): return f"changed reasoning: {item}"
+            if i + 1 == len(items) or items[i + 1].get("role") != "assistant" and items[i + 1].get("type") != "function_call": return "reasoning without what it led to"
+        elif kind == "function_call":
+            calls.append(item["call_id"])
+            if items[i - 1] != reasoning(item["call_id"][1:].replace("-", "_")): return f"a call without its reasoning: {item}"
+        elif kind == "function_call_output": answered.append(item["call_id"])
+        elif item["role"] == "assistant" and item.get("phase") not in ("commentary", "final_answer"): return f"no phase: {item}"
+    return "" if calls == answered else f"calls {calls} and results {answered}"
+
+def responses_events(answer, n, size):
+    """The stream of an answer in which the model reasons before each thing it does."""
+    calls, items = answer.get("calls", []), []
+    if answer.get("text"):
+        items += [reasoning(f"{n}_t"), {"id": f"msg_{n}", "type": "message", "status": "completed", "role": "assistant", "phase": "commentary" if calls else "final_answer",
+                                        "content": [{"type": "output_text", "text": answer["text"], "annotations": []}]}]
+    for i, (name, arguments) in enumerate(calls):
+        items += [reasoning(f"{n}_{i}"), {"id": f"fc_{n}_{i}", "type": "function_call", "status": "completed", "call_id": f"c{n}-{i}", "name": name, "arguments": json.dumps(arguments)}]
+    usage = {"input_tokens": size // 4, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 20, "output_tokens_details": {"reasoning_tokens": 10}}
+    events = []
+    for i, item in enumerate(items):
+        events.append({"type": "response.output_item.added", "output_index": i, "item": {**item, "content": [], "arguments": ""}})
+        if item["type"] == "message": events.append({"type": "response.output_text.delta", "output_index": i, "content_index": 0, "delta": answer["text"]})
+        events.append({"type": "response.output_item.done", "output_index": i, "item": item})
+    events.append({"type": "response.completed", "response": {"id": f"resp_{n}", "object": "response", "status": "completed", "error": None, "output": items, "usage": usage}})
+    return "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
 
 class Home:
     def __init__(self, brain, agent="", servers=None, root=""):

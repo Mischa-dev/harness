@@ -16,7 +16,7 @@ Rules for this work: no releases, deploys, real accounts, paid models or merges 
 ## Next
 
 1. What GPT-6 Luna showed to be weak: following up on something from before, and keeping quiet about what the owner wanted forgotten. Learn from the open sets.
-2. OpenAI's Responses interface. Its newer models only think and use tools together through that one.
+2. A few real calls through OpenAI's Responses interface. It is built, and was only tried with stand-ins.
 3. The exam with a real model, in the Lab. It needs a budget from Mischa. `iq/bench.py minds --web` stops at a limit, and all 810 answers of the last run cost $1.04.
 4. The first month of a life: sending everything shows more than looking it up. Learn from the open sets, and write a new sealed one.
 5. Try Agent Workspace and Telegram for real, with test accounts.

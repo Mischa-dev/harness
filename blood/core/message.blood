@@ -9,6 +9,8 @@ pub enum Part {
     Result { id: str, text: str, failed: bool }
     /// A provider's own block, such as signed thinking, kept as JSON and sent back unchanged.
     Opaque(str)
+    /// A picture someone sent, such as `image/png`, and the name of the file that has it.
+    Image { media: str, name: str }
 }
 
 @derive(Eq, Hash, Copy, bind.Pack)

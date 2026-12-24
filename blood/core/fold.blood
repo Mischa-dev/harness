@@ -18,7 +18,13 @@ pub fn State.size(s: State) -> u64 {
 }
 
 pub fn Part.size(p: Part) -> u64 {
-    match p { .Text(t) | .Opaque(t) => t.len(), .Call { name, arguments, .. } => name.len() + arguments.len(), .Result { text, .. } => text.len() }
+    match p {
+        .Text(t) | .Opaque(t) => t.len()
+        .Call { name, arguments, .. } => name.len() + arguments.len()
+        .Result { text, .. } => text.len()
+        // About what a large one costs, as if it were text.
+        .Image { .. } => 6_000
+    }
 }
 
 /// How many bytes [[State.trim]] would take out.

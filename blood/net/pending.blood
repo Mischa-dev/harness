@@ -48,7 +48,7 @@ pub fn Pending.until(p: Pending) -> u64 { std.num.min<u64>(p.silent_at, p.late_a
 /// Takes what has come, and gives each new bit of text to `say`. `.None` if there is more to wait for.
 /// `piece` is room to read into, which every call can share.
 pub fn Pending.hear(mut p: Pending, mut piece: std.bytes.Bytes, say: str -> () fails E) -> Option<harness.core.Reply>
-    needs { std.sys.Clock, std.sys.Net } fails { harness.wire.Failure, E } {
+    needs { std.sys.Clock, std.sys.Net, harness.wire.Responses } fails { harness.wire.Failure, E } {
     piece.clear()
     let read = try { std.sys.Net.recv_upto(p.fd, mut piece, READ_SIZE)? } catch {
         std.sys.IoError { kind: .WouldBlock, .. } => return .None

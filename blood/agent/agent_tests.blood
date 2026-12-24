@@ -137,6 +137,10 @@ test "the bytes of every kind of event never change" {
     let out = std.buf.new<u8>()
     for e in entries { bind.Pack.pack(Record.Entry(.{ at: 1, event: e.clone() }), mut out) }
     assert std.enc.hex_str(out.view_of()) == GOLDEN
+    // What came later has a number of its own, after all of these.
+    out.clear()
+    bind.Pack.pack(Record.Entry(.{ at: 1, event: .Replied { reply: .{ parts: [.Image { media: "m", name: "n" }], usage: .{}, stop: .Done }, cost: 0 } }), mut out)
+    assert std.enc.hex_str(out.view_of()) == "0002030104016d016e000000000000"
 }
 
 const GOLDEN: str = "000200016b0166017402010172000201016b016100020205770002030400026869010169016e027b7d02016901740103027b7d010203040107000204000900020501020002060101740002070101740000020801017706000209010100020a016b0174080405016f0000020b016b010c00020c016b00020d016b017400020e016b00020f100002100002110002120177000213000214057800021901000215000216010174010163090000000217010174020002180100021a0100021b00021c010102017400021d00021e010300021f01040002200177"

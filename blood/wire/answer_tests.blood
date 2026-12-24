@@ -9,7 +9,7 @@ struct Outcome { reply: Result<harness.core.Reply, Failure>, said: str }
 /// Feeds `bytes` in pieces that end at `cuts` and at the end.
 fn answer(format: Format, bytes: [u8], cuts: Vec<u64>) -> Outcome {
     let said = ""
-    let reply = try {
+    let reply = provide { Responses.Known } { try {
         let a = Answer.new(format)
         let at: u64 = 0
         for cut in cuts {
@@ -18,7 +18,7 @@ fn answer(format: Format, bytes: [u8], cuts: Vec<u64>) -> Outcome {
         }
         a.feed(bytes[at..]) { text => said.push(text) }?
         a.finish() { text => said.push(text) }?
-    }
+    } }
     Outcome { reply, said }
 }
 
@@ -51,6 +51,11 @@ fn fixtures() -> Vec<(Format, str)> {
         (Format.Anthropic, "wire/fixtures/anthropic_tool_use_with_thinking.sse"),
         (Format.Anthropic, "wire/fixtures/anthropic_end_turn_crlf.sse"),
         (Format.OpenAi, "wire/fixtures/openai_tool_calls.sse"),
+        (Format.Responses, "wire/fixtures/responses_tool_calls.json"),
+        (Format.Responses, "wire/fixtures/responses_tool_calls.sse"),
+        (Format.Responses, "wire/fixtures/responses_refusal.sse"),
+        (Format.Responses, "wire/fixtures/responses_incomplete.sse"),
+        (Format.Responses, "wire/fixtures/responses_failed.sse"),
     ]
 }
 
@@ -94,6 +99,80 @@ test "an OpenAI answer keeps bad arguments and leaves cached tokens out of the i
         ]
         assert r.usage == harness.core.Usage { input: 920, output: 64, cache_read: 14080 }
         assert reply(.OpenAi, std.sys.Fs.read_text("wire/fixtures/openai_tool_calls.sse")?)? == r
+    }
+}
+
+const REASONING: str = r#"{"id":"rs_fixture_01","type":"reasoning","summary":[],"encrypted_content":"gAAAAABfixture-café=="}"#
+
+test "a Responses answer has its items in order, with its reasoning as it was, streamed or whole" {
+    provide { std.sys.SystemFs } {
+        let r = reply(.Responses, std.sys.Fs.read_text("wire/fixtures/responses_tool_calls.json")?)?
+        assert r.stop == .Calls
+        assert r.parts == [
+            .Opaque(REASONING), .Opaque(r#"{"type":"message","phase":"commentary"}"#), .Text("Replying, then sleeping."),
+            .Call { id: "call_fixture_01", name: "message_send", arguments: r#"{"to":"dm","text":"On it."}"# },
+            .Opaque(r#"{"id":"rs_fixture_02","type":"reasoning","summary":[{"type":"summary_text","text":"Then \"sleep\"."}],"encrypted_content":"gAAAAACfixture=="}"#),
+            .Call { id: "call_fixture_02", name: "sleep", arguments: r#"{"minutes": 60"# },
+        ]
+        assert r.usage == harness.core.Usage { input: 408, output: 164, cache_read: 14080, cache_write: 512 }
+        let streamed = answer(.Responses, std.sys.Fs.read("wire/fixtures/responses_tool_calls.sse")?, [])
+        assert streamed.said == "Replying, then sleeping." && streamed.reply? == r
+    }
+}
+
+test "a Responses answer that refuses, runs out of tokens or fails says so" {
+    provide { std.sys.SystemFs } {
+        let refused = answer(.Responses, std.sys.Fs.read("wire/fixtures/responses_refusal.sse")?, [])
+        assert refused.said == "I can't help with that."
+        assert refused.reply? == harness.core.Reply { parts: [.Text("I can't help with that.")], usage: harness.core.Usage { input: 20, output: 8 }, stop: .Refused }
+        // Its reasoning led to a call that isn't there, and the provider refuses to get it back alone.
+        let short = reply(.Responses, std.sys.Fs.read_text("wire/fixtures/responses_incomplete.sse")?)?
+        assert short.stop == .Length && short.usage.output == 164
+        assert short.parts == [.Opaque(r#"{"type":"message","phase":"commentary"}"#), .Text("On it.")]
+        assert failure(.Responses, std.sys.Fs.read_text("wire/fixtures/responses_failed.sse")?) == .Unavailable("server_error")
+    }
+    for (reason, stop) in [("\"max_output_tokens\"", harness.core.Stop.Length), ("\"content_filter\"", .Refused), ("\"something_new\"", .Length), ("null", .Length)] {
+        let r = reply(.Responses, "{\"object\":\"response\",\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":$reason},\"output\":[$CALL]}")?
+        assert r.stop == stop && r.parts.is_empty()
+    }
+    assert reply(.Responses, r#"{"status":"incomplete","incomplete_details":null}"#)?.stop == .Length
+}
+
+const CALL: str = r#"{"type":"function_call","call_id":"1","name":"x","arguments":"{}"}"#
+const DONE: str = r#"{"type":"response.completed","response":{"status":"completed"}}"#
+
+fn failed(code: str) -> str { "{\"type\":\"response.failed\",\"response\":{\"status\":\"failed\",\"error\":{\"code\":\"$code\",\"message\":\"No: sk-123\"}}}" }
+
+fn item(event: str, index: u64, item: str) -> str { "{\"type\":\"response.output_item.$event\",\"output_index\":$index,\"item\":$item}" }
+
+test "servers that leave out parts of a Responses stream are understood" {
+    // All of it at the end, after its text was streamed.
+    let text = r#"{"type":"message","content":[{"type":"output_text","text":"hi"}]}"#
+    let whole = answer(.Responses, sse([
+        r#"{"type":"response.output_text.delta","output_index":0,"delta":"hi"}"#,
+        "{\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[$text,$CALL]}}", "[DONE]"]), [])
+    assert whole.said == "hi" && whole.reply?.parts == [.Text("hi"), .Call { id: "1", name: "x", arguments: "{}" }]
+    // An item that came by itself isn't taken a second time from the list, even under another number.
+    let twice = reply(.Responses, sse([item("done", 3, CALL), "{\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[$CALL]}}"]))?
+    assert twice.parts.len() == 1 && twice.stop == .Calls
+    // A message whose text wasn't streamed.
+    let late = answer(.Responses, sse([item("done", 0, text), DONE]), [])
+    assert late.said == "hi" && late.reply?.parts == [.Text("hi")]
+    // The order is the one in which items began.
+    let mixed = reply(.Responses, sse([item("added", 0, REASONING), item("added", 1, CALL), item("done", 1, CALL), item("done", 0, REASONING), DONE]))?
+    assert mixed.parts == [.Opaque(REASONING), .Call { id: "1", name: "x", arguments: "{}" }]
+}
+
+test "reasoning that a server wouldn't know again isn't kept, and one in plain words is" {
+    let plain = r#"{"type":"reasoning","summary":[],"content":[{"type":"reasoning_text","text":"hm"}]}"#
+    let r = reply(.Responses, sse([item("done", 0, r#"{"type":"reasoning","id":"rs_1","summary":[],"content":[]}"#), item("done", 1, plain), item("done", 2, CALL), DONE]))?
+    assert r.parts == [.Opaque(plain), .Call { id: "1", name: "x", arguments: "{}" }]
+}
+
+test "a phase that isn't a plain word is left out" {
+    for phase in ["null", "\"a\\\"b\"", "\"\"", "\"Some words\""] {
+        let text = "{\"type\":\"message\",\"phase\":$phase,\"content\":[{\"type\":\"output_text\",\"text\":\"hi\"}]}"
+        assert reply(.Responses, sse([item("done", 0, text), DONE]))?.parts == [.Text("hi")]
     }
 }
 
@@ -172,6 +251,17 @@ test "malformed answers are garbled" {
         r#"{"choices":[{"message":{"tool_calls":[{"id":"call_1","function":{"name":"sleep"}}]},"finish_reason":"tool_calls"}]}"#,
         r#"{"object":"chat.completion"}"#,
     ] { assert failure(.OpenAi, body) == .Garbled }
+    for body in [
+        "{}", r#"{"status":"completed","output":{}}"#, r#"{"status":7}"#,
+        r#"{"status":"completed","output":[{"type":"function_call","call_id":"","name":"x","arguments":"{}"}]}"#,
+        r#"{"status":"completed","output":[{"type":"function_call","call_id":"1","name":"x"}]}"#,
+        r#"{"status":"completed","output":[{"type":"function_call","name":"x","arguments":"{}"}]}"#,
+        r#"{"status":"completed","output":[{"type":"message"}]}"#,
+        r#"{"type":"response.output_text.delta","delta":"no number"}"#,
+        r#"{"type":"response.completed"}"#,
+        // A call that began and never came.
+        sse([item("added", 0, CALL), r#"{"type":"response.function_call_arguments.delta","output_index":0,"delta":"{}"}"#, DONE]),
+    ] { assert failure(.Responses, body) == .Garbled }
 }
 
 test "a call without arguments gets an empty object" {
@@ -202,6 +292,15 @@ test "an error inside a stream says what kind it is and nothing the server wrote
     assert failure(.OpenAi, r#"{"error":{"message":"no","code":402,"type":"billing_error"}}"#) == .Rejected { status: 402, code: "billing_error" }
     assert failure(.OpenAi, r#"{"error":{"type":"invalid_request_error","code":"context_length_exceeded"}}"#) == .Rejected { status: 400, code: "context_length_exceeded" }
     assert failure(.OpenAi, r#"{"error":"it broke: sk-123"}"#) == .Unavailable("")
+    assert failure(.Responses, sse([failed("rate_limit_exceeded")])) == .RateLimited(.None)
+    for code in ["invalid_prompt", "bio_policy", "cyber_policy", "image_too_large"] {
+        assert failure(.Responses, sse([failed(code)])) == .Rejected { status: 400, code: code.clone() }
+    }
+    // Its digits could be those of a key.
+    assert failure(.Responses, sse([failed("invalid_base64_image")])) == .Rejected { status: 400, code: "" }
+    assert failure(.Responses, sse([r#"{"type":"error","code":"server_error","message":"sk-123","param":null}"#])) == .Unavailable("server_error")
+    assert failure(.Responses, sse([r#"{"type":"error","error":{"type":"invalid_request_error","code":"context_length_exceeded"}}"#])) == .Rejected { status: 400, code: "context_length_exceeded" }
+    for status in ["cancelled", "in_progress", "failed"] { assert failure(.Responses, "{\"status\":\"$status\",\"error\":null}") == .Unavailable("") }
 }
 
 test "an HTTP status becomes the failure the runtime acts on" {
@@ -228,9 +327,11 @@ test "an error's code can't smuggle a sentence or a key" {
 test "usage that makes no sense can't overflow later sums" {
     let r = reply(.OpenAi, r#"{"choices":[{"message":{"content":"a"},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":18446744073709551615,"prompt_tokens_details":{"cached_tokens":9}}}"#)?
     assert r.usage == harness.core.Usage { input: 0, output: MAX_TOKENS, cache_read: 5 }
+    let n = reply(.Responses, r#"{"status":"completed","usage":{"input_tokens":5,"output_tokens":2,"input_tokens_details":{"cached_tokens":3,"cache_write_tokens":9}}}"#)?
+    assert n.usage == harness.core.Usage { input: 0, output: 2, cache_read: 3, cache_write: 2 }
 }
 
-test "an answer larger than any real one is stopped" {
+test "an answer larger than any real one is stopped" { provide { Responses.Known } {
     let a = Answer.new(.OpenAi)
     let filler: Vec<u8> = std.Vec.zeroed_u8(1_048_576)
     let fed: u64 = 0
@@ -241,4 +342,4 @@ test "an answer larger than any real one is stopped" {
     for i in 0..MAX_BLOCKS { many.feed("data: {\"type\":\"content_block_delta\",\"index\":$i,\"delta\":{\"type\":\"text_delta\",\"text\":\"a\"}}\n\n") { _ => () }? }
     assert (try many.feed("data: {\"type\":\"content_block_delta\",\"index\":99999,\"delta\":{\"type\":\"text_delta\",\"text\":\"a\"}}\n\n") { _ => () }) is .Err(.TooLarge)
     let _ = try many.finish() { _ => () }
-}
+} }

@@ -1,10 +1,10 @@
 /// The client's own parser must read back what the server writes. `net` tests the two over sockets.
 namespace harness.fake
 
-test "every piece size gives the same reply, streamed or whole, in both formats" {
+test "every piece size gives the same reply, streamed or whole, in every format" {
     let turns = script("# a comment\n\n{\"thinking\":\"hm\",\"text\":\"naïve 😀 \\\"text\\\"\",\"calls\":[{\"name\":\"a\",\"arguments\":{\"x\":[1, 2]}},{\"name\":\"b\",\"arguments\":\"{oops\"}],\"usage\":{\"input\":5,\"output\":6,\"cache_read\":7}}")?
     assert turns.len() == 1
-    for format in [harness.wire.Format.Anthropic, .OpenAi] {
+    for format in [harness.wire.Format.Anthropic, .OpenAi, .Responses] {
         for piece in 0..12u64 {
             let turn = turns[0].clone()
             turn.piece = piece
@@ -14,9 +14,11 @@ test "every piece size gives the same reply, streamed or whole, in both formats"
             let body = harness.wire.Body.new(head.framing)
             let said = ""
             let at = head.size
-            while body.next(answer.bytes, mut at)? is .Some(bytes) { reader.feed(bytes) { s => said.push(s) }? }
-            assert body.is_done() && at == answer.bytes.len() && answer.ends[answer.ends.len() - 1] == at
-            let reply = reader.finish() { s => said.push(s) }?
+            let reply = provide { harness.wire.Responses.Known } {
+                while body.next(answer.bytes, mut at)? is .Some(bytes) { reader.feed(bytes) { s => said.push(s) }? }
+                assert body.is_done() && at == answer.bytes.len() && answer.ends[answer.ends.len() - 1] == at
+                reader.finish() { s => said.push(s) }?
+            }
             assert said == "naïve 😀 \"text\"" && reply.stop == .Calls
             assert reply.usage == harness.core.Usage { input: 5, output: 6, cache_read: 7 }
             let calls: Vec<str> = []
@@ -32,8 +34,29 @@ test "a script says which line is wrong" {
     assert script("# nothing\n")?.is_empty()
 }
 
+test "a Responses answer can be incomplete, and brings its thinking back" {
+    let turn = script("{\"thinking\":\"hm\",\"text\":\"so\",\"stop\":\"max_output_tokens\",\"usage\":{\"input\":5,\"cache_write\":2}}\n{\"thinking\":\"hm\",\"text\":\"so\"}")?
+    for whole in [false, true] {
+        let replies: Vec<harness.core.Reply> = []
+        for t in turn {
+            let answer = t.answer(Asked { format: .Responses, stream: !whole, keep: true, size: 0, number: 3 })
+            let .Some(head) = harness.wire.Response.read(answer.bytes)? else { assert false; return }
+            let reader = harness.wire.Answer.new(.Responses)
+            let body = harness.wire.Body.new(head.framing)
+            let at = head.size
+            provide { harness.wire.Responses.Known } {
+                while body.next(answer.bytes, mut at)? is .Some(bytes) { reader.feed(bytes) { _ => () }? }
+                replies.push(reader.finish() { _ => () }?)
+            }
+        }
+        assert replies[0].stop == .Length && replies[0].usage == harness.core.Usage { input: 5, cache_write: 2 }
+        assert replies[1].stop == .Done && replies[1].parts[0] is .Opaque(json) && json.contains("\"encrypted_content\":\"686d\"")
+    }
+}
+
 test "an echo repeats the last text of the last message" {
     assert last_text(std.bytes.of_str("{\"messages\":[{\"role\":\"user\",\"content\":\"a\"},{\"role\":\"user\",\"content\":\"b\\n\"}]}")) == "b\n"
     assert last_text(std.bytes.of_str("{\"messages\":[{\"content\":[{\"type\":\"text\",\"text\":\"a\"},{\"type\":\"text\",\"text\":\"c\"},{\"type\":\"image\"}]}]}")) == "c"
+    assert last_text(std.bytes.of_str("{\"input\":[{\"role\":\"user\",\"content\":\"a\"}]}")) == "a"
     for odd in ["", "{", "{\"messages\":[]}", "{\"messages\":[{}]}", "[]"] { assert last_text(std.bytes.of_str(odd)) == "" }
 }

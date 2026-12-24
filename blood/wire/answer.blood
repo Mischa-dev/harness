@@ -25,6 +25,7 @@ priv struct Block {
     id: str = ""
     name: str = ""
     text: str = ""
+    /// Of a text, the phase that Responses gave it.
     signature: str = ""
 }
 
@@ -43,18 +44,20 @@ pub struct Answer {
     priv stop: Option<harness.core.Stop>
     /// The server said that this was all.
     priv ended: bool
+    /// Items came one by one, so the list of them at the end has nothing new.
+    priv itemized: bool
 }
 
 pub fn Answer.new(format: Format) -> Answer {
     Answer {
         format, line: std.bytes.Bytes.new(), event: std.bytes.Bytes.new(), streamed: true, size: 0,
-        blocks: [], usage: harness.core.Usage {}, stop: .None, ended: false,
+        blocks: [], usage: harness.core.Usage {}, stop: .None, ended: false, itemized: false,
     }
 }
 
 /// Takes the next bytes, wherever they were cut, and gives each new bit of text to `say`, which can
 /// fail to stop the call.
-pub fn Answer.feed(mut a: Answer, bytes: [u8], say: str -> () fails E) fails { Failure, E } {
+pub fn Answer.feed(mut a: Answer, bytes: [u8], say: str -> () fails E) needs { Responses } fails { Failure, E } {
     a.size = a.size.saturating_add(bytes.len())
     if a.size > MAX_ANSWER { fail .TooLarge }
     let at: u64 = 0
@@ -69,7 +72,7 @@ pub fn Answer.feed(mut a: Answer, bytes: [u8], say: str -> () fails E) fails { F
 
 /// The reply, once the connection has nothing more. An answer that was cut short is a failure, so
 /// a call is never seen unless the model finished it.
-pub fn Answer.finish(mut a: Answer, say: str -> () fails E) -> harness.core.Reply fails { Failure, E } {
+pub fn Answer.finish(mut a: Answer, say: str -> () fails E) -> harness.core.Reply needs { Responses } fails { Failure, E } {
     a.end_line(say)?
     // Only an event that an empty line ended counts, but some servers leave that out after the last.
     if !a.streamed || is_done(a.event) { a.end_event(say)? }
@@ -81,7 +84,11 @@ pub fn Answer.finish(mut a: Answer, say: str -> () fails E) -> harness.core.Repl
     for block in move blocks {
         let Block { kind, id, name, text, signature, .. } = move block
         match kind {
-            .Text => if !text.is_empty() { parts.push(.Text(text)) }
+            .Text => if !text.is_empty() {
+                // Responses wants to hear again which of its words were only on the way to an answer.
+                if !signature.is_empty() { parts.push(.Opaque("{\"type\":\"message\",\"phase\":\"$signature\"}")) }
+                parts.push(.Text(text))
+            }
             // Only a reply that ended by itself has calls. After any other the last could be cut short.
             .Call => if stop is .Done {
                 if id.is_empty() || name.is_empty() { fail .Garbled }
@@ -93,13 +100,14 @@ pub fn Answer.finish(mut a: Answer, say: str -> () fails E) -> harness.core.Repl
             .Thinking => if !signature.is_empty() {
                 parts.push(.Opaque("{\"type\":\"thinking\",\"thinking\":\"$text\",\"signature\":\"$signature\"}"))
             }
-            .Opaque => parts.push(.Opaque(text))
+            // Responses refuses reasoning without the call it led to, and those are gone from a reply cut short.
+            .Opaque => if !text.is_empty() && (stop is .Done || !(a.format is .Responses)) { parts.push(.Opaque(text)) }
         }
     }
     harness.core.Reply { parts, usage: a.usage, stop: if calls { .Calls } else { stop } }
 }
 
-priv fn Answer.end_line(mut a: Answer, say: str -> () fails E) fails { Failure, E } {
+priv fn Answer.end_line(mut a: Answer, say: str -> () fails E) needs { Responses } fails { Failure, E } {
     let line = std.mem.take(mut a.line)
     let text = line.view_of().trim_ascii_end()
     if !a.streamed || text.starts_with(b"{") {
@@ -116,7 +124,7 @@ priv fn Answer.end_line(mut a: Answer, say: str -> () fails E) fails { Failure, 
     a.line = line
 }
 
-priv fn Answer.end_event(mut a: Answer, say: str -> () fails E) fails { Failure, E } {
+priv fn Answer.end_event(mut a: Answer, say: str -> () fails E) needs { Responses } fails { Failure, E } {
     let event = std.mem.take(mut a.event)
     if is_done(event) { a.ended = true }
     if !event.is_empty() && !a.ended {
@@ -126,7 +134,14 @@ priv fn Answer.end_event(mut a: Answer, say: str -> () fails E) fails { Failure,
             rest.skip_value()?
             if !rest.at_end() { fail .Garbled }
             if maybe(json, "error")? is .Some(error) { fail failure_in(error) }
-            if a.format is .Anthropic { a.anthropic(json, say)? } else { a.openai(json, say)? }
+            match a.format {
+                .Anthropic => a.anthropic(json, say)?
+                .OpenAi => a.openai(json, say)?
+                .Responses => {
+                    let new = Responses.read(mut a, json)?
+                    if !new.is_empty() { say(new)? }
+                }
+            }
         } catch {
             std.json.Bad { .. } => fail .Garbled
             _ => ?
@@ -139,7 +154,7 @@ priv fn Answer.end_event(mut a: Answer, say: str -> () fails E) fails { Failure,
 priv fn is_done(event: [u8]) -> bool { event.trim_ascii().eq(b"[DONE]") }
 
 /// The last block of this kind with this number. There is a new one if there was none.
-priv fn Answer.block(mut a: Answer, kind: Kind, index: u64) -> u64 fails { Failure } {
+fn Answer.block(mut a: Answer, kind: Kind, index: u64) -> u64 fails { Failure } {
     let i = a.blocks.len()
     while i > 0 {
         i -= 1
@@ -250,7 +265,7 @@ priv fn Answer.anthropic_usage(mut a: Answer, holder: std.json.Cursor) fails { s
     }
 }
 
-priv fn tokens(usage: std.json.Cursor, key: str, before: u64) -> u64 fails { std.json.Bad } {
+fn tokens(usage: std.json.Cursor, key: str, before: u64) -> u64 fails { std.json.Bad } {
     std.num.min(usage.u64_or(key, before)?, MAX_TOKENS)
 }
 
@@ -303,15 +318,15 @@ priv fn Answer.implied_index(a: Answer, id: str) -> u64 {
 // The four ways this file looks into an object. Compiled in place, as they would be, they are most
 // of the program.
 @inline(never)
-priv fn word(c: std.json.Cursor, key: str) -> str fails { std.json.Bad } { c.field(key)?.as_str()? }
+fn word(c: std.json.Cursor, key: str) -> str fails { std.json.Bad } { c.field(key)?.as_str()? }
 @inline(never)
-priv fn word_or_none(c: std.json.Cursor, key: str) -> str fails { std.json.Bad } { c.str_or(key, "")? }
+fn word_or_none(c: std.json.Cursor, key: str) -> str fails { std.json.Bad } { c.str_or(key, "")? }
 @inline(never)
-priv fn part(c: std.json.Cursor, key: str) -> std.json.Cursor fails { std.json.Bad } { c.field(key)? }
+fn part(c: std.json.Cursor, key: str) -> std.json.Cursor fails { std.json.Bad } { c.field(key)? }
 @inline(never)
-priv fn maybe(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> fails { std.json.Bad } { c.opt_field(key)? }
+fn maybe(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> fails { std.json.Bad } { c.opt_field(key)? }
 
-priv fn raw_text(json: std.json.Cursor) -> str fails { std.json.Bad, Failure } { utf8(json.raw()?)? }
+fn raw_text(json: std.json.Cursor) -> str fails { std.json.Bad, Failure } { utf8(json.raw()?)? }
 
 /// A string as it was sent, without its quotes.
 priv fn escaped_text(json: std.json.Cursor) -> str fails { std.json.Bad, Failure } { utf8(json.as_str_raw()?)? }

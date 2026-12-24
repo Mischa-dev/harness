@@ -93,6 +93,14 @@ priv fn read_model(lines: [harness.settings.Setting]) -> Model fails { harness.s
         profile: .{ format: .Anthropic, path: "", model: "", max_output: 8_192 },
     }
     for s in lines[1..] { m.set(s)? }
+    if m.profile.format is .Responses {
+        for s in lines[1..] { if s.name == "send" && is_ours_in_responses(s.value[..s.value.find(" ") ?? s.value.len()]) { fail s.wrong("`send` can't set this with `format responses`") } }
+        // What it reads from its cache and writes there is counted apart. Without prices of their own,
+        // both cost what other input does, and not nothing.
+        let p = m.profile.price
+        if p.cache_read == 0 { m.profile.price.cache_read = p.input }
+        if p.cache_write == 0 { m.profile.price.cache_write = p.input }
+    }
     if m.profile.path == "" || m.profile.model == "" { fail start.wrong("this model needs `path` and `id`") }
     m
 }
@@ -103,7 +111,8 @@ priv fn Model.set(mut m: Model, s: harness.settings.Setting) fails { harness.set
             m.profile.format = match s.value {
                 "anthropic" => .Anthropic
                 "openai" => .OpenAi
-                _ => fail s.wrong("`format` is anthropic or openai")
+                "responses" => .Responses
+                _ => fail s.wrong("`format` is anthropic, openai or responses")
             }
         }
         "path" => { m.profile.path = s.value.clone() }
@@ -129,6 +138,12 @@ priv fn Model.set(mut m: Model, s: harness.settings.Setting) fails { harness.set
 priv fn is_ours(name: str) -> bool {
     let all: Vec<str> = ["model", "messages", "tools", "tool_choice", "system", "stream", "stream_options", "max_tokens", "max_completion_tokens", "n"]
     all.contains(name)
+}
+
+/// The same for what only Responses has. Elsewhere these names are free.
+priv fn is_ours_in_responses(name: str) -> bool {
+    name == "input" || name == "instructions" || name == "store" || name == "max_output_tokens" || name == "background"
+        || name == "conversation" || name == "previous_response_id"
 }
 
 /// A line such as `send reasoning_effort "low"` as a field of the request.

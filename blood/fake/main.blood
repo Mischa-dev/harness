@@ -1,8 +1,9 @@
 namespace harness.fake
 
 const USAGE: str = "Usage: fake PORT|PATH [--script FILE] [--latency MS] [--log FILE]
-Answers POST …/messages and …/chat/completions on 127.0.0.1:PORT or the Unix socket PATH. Without a
-script it repeats the last thing it was told. fake/turn.blood says what a line of a script can hold.
+Answers POST …/messages, …/chat/completions and …/responses on 127.0.0.1:PORT or the Unix socket PATH.
+Without a script it repeats the last thing it was told. fake/turn.blood says what a line of a script
+can hold.
 "
 
 pub fn main() -> u8 {

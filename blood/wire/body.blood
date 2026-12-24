@@ -1,24 +1,37 @@
 /// Writes the body of a model call, front to back into one buffer.
 namespace harness.wire
 
-pub fn body(p: Profile, r: harness.core.Request) -> std.bytes.Bytes {
+pub fn body(p: Profile, r: harness.core.Request) -> std.bytes.Bytes needs { Responses } { body_with(p, r) { _ => .None } }
+
+/// A picture as base64.
+pub struct Picture { name: str, data: str }
+
+/// The same for a conversation with pictures in it. `picture` finds the bytes of one by its name.
+pub fn body_with(p: Profile, r: harness.core.Request, picture: str -> Option<Vec<u8>>) -> std.bytes.Bytes needs { Responses } {
+    let pictures: Vec<Picture> = []
+    for m in r.messages { for part in m.parts {
+        if part is .Image { name, .. } && picture(name) is .Some(bytes) { pictures.push(Picture { name: name.clone(), data: std.enc.base64_str(bytes, .Standard) }) }
+    } }
     let out = std.bytes.Bytes.with_capacity(4_096)
     out.push_str(r#"{"model":"#)
     quoted(mut out, p.model)
     out.push_str(r#","stream":true,"#)
-    quoted(mut out, p.limit_as)
+    // What a model thinks before it answers counts here too, and only its settings know how much that is.
+    let (limit, most) = if p.format is .Responses { ("max_output_tokens", p.max_output) } else { (p.limit_as.clone(), std.num.min<u64>(p.max_output, r.max_output)) }
+    quoted(mut out, limit)
     out.push_byte(':')
-    out.push_u64(std.num.min(p.max_output, r.max_output))
+    out.push_u64(most)
     out.push_str(p.extra)
     match p.format {
-        .Anthropic => anthropic_body(mut out, p, r)
-        .OpenAi => openai_body(mut out, r)
+        .Anthropic => anthropic_body(mut out, p, r, pictures)
+        .OpenAi => openai_body(mut out, r, pictures)
+        .Responses => Responses.write(mut out, p, r, pictures)
     }
     out.push_byte('}')
     out
 }
 
-priv fn anthropic_body(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Request) {
+priv fn anthropic_body(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Request, pictures: Vec<Picture>) {
     let mark = r#","cache_control":{"type":"ephemeral"}"#
     if p.cache_ttl is .Some(ttl) { mark = ",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":${std.json.encode(ttl)}}" }
     // Tools come before the system prompt in what the model reads, so this mark covers both.
@@ -37,14 +50,14 @@ priv fn anthropic_body(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Req
         separate(mut out)
         out.push_str(if m.role is .User { r#"{"role":"user","content":["# } else { r#"{"role":"assistant","content":["# })
         let marked = i + 1 == r.stable || i + 1 == r.messages.len()
-        for j in 0..=last { anthropic_part(mut out, m.parts[j], if marked && j == last { mark } else { "" }) }
+        for j in 0..=last { anthropic_part(mut out, m.parts[j], pictures, if marked && j == last { mark } else { "" }) }
         out.push_str("]}")
     }
     out.push_byte(']')
 }
 
 /// The last part that isn't a provider's own block or empty.
-priv fn last_own(parts: Vec<harness.core.Part>) -> Option<u64> {
+fn last_own(parts: Vec<harness.core.Part>) -> Option<u64> {
     let i = parts.len()
     while i > 0 {
         i -= 1
@@ -57,8 +70,9 @@ priv fn last_own(parts: Vec<harness.core.Part>) -> Option<u64> {
     .None
 }
 
-priv fn anthropic_part(mut out: std.bytes.Bytes, part: harness.core.Part, mark: str) {
+priv fn anthropic_part(mut out: std.bytes.Bytes, part: harness.core.Part, pictures: Vec<Picture>, mark: str) {
     if part is .Text(text) && text.is_empty() { return }
+    if part is .Opaque(json) && type_of(json) is "reasoning" | "message" { return }
     separate(mut out)
     match part {
         .Opaque(json) => { out.push_str(json); return }
@@ -86,6 +100,16 @@ priv fn anthropic_part(mut out: std.bytes.Bytes, part: harness.core.Part, mark: 
             out.push_str(r#","content":"#)
             quoted(mut out, text)
         }
+        .Image { media, name } => if find_picture(pictures, name) is .Some(i) {
+            out.push_str(r#"{"type":"image","source":{"type":"base64","media_type":"#)
+            quoted(mut out, media)
+            out.push_str(r#","data":""#)
+            out.push_str(pictures[i].data)
+            out.push_str("\"}")
+        } else {
+            out.push_str(r#"{"type":"text","text":"#)
+            quoted(mut out, NO_PICTURE)
+        }
     }
     out.push_str(mark)
     out.push_byte('}')
@@ -100,7 +124,7 @@ priv fn is_object(json: str) -> bool {
     } catch { std.json.Bad { .. } => false }
 }
 
-priv fn openai_body(mut out: std.bytes.Bytes, r: harness.core.Request) {
+priv fn openai_body(mut out: std.bytes.Bytes, r: harness.core.Request, pictures: Vec<Picture>) {
     out.push_str(r#","stream_options":{"include_usage":true}"#)
     tools(mut out, r.tools, r#"{"type":"function","function":{"#, r#","parameters":"#, "}}")
     out.push_str(r#","messages":["#)
@@ -110,13 +134,13 @@ priv fn openai_body(mut out: std.bytes.Bytes, r: harness.core.Request) {
         out.push_byte('}')
     }
     for m in r.messages {
-        if m.role is .User { openai_user(mut out, m.parts) } else { openai_agent(mut out, m.parts) }
+        if m.role is .User { openai_user(mut out, m.parts, pictures) } else { openai_agent(mut out, m.parts) }
     }
     out.push_byte(']')
 }
 
 /// Every result is a message of its own, and they come before anything else that was said.
-priv fn openai_user(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>) {
+priv fn openai_user(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>, pictures: Vec<Picture>) {
     for part in parts {
         if part is .Result { id, text, failed } {
             separate(mut out)
@@ -127,13 +151,45 @@ priv fn openai_user(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>) {
             out.push_str("\"}")
         }
     }
-    if has_text(parts) {
+    said(mut out, parts, pictures, "text", r#"{"type":"image_url","image_url":{"url":"#, "}}")
+}
+
+/// What someone said, for both of OpenAI's formats. It is one text, or a list if there are pictures.
+fn said(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>, pictures: Vec<Picture>, text_type: str, open: str, close: str) {
+    let shows = parts.any({ part => part is .Image { .. } })
+    if !shows && !has_text(parts) { return }
+    separate(mut out)
+    out.push_str(r#"{"role":"user","content":"#)
+    if !shows { joined(mut out, parts); out.push_byte('}'); return }
+    out.push_byte('[')
+    for part in parts {
+        let text = if part is .Text(text) { text.clone() } else { "" }
+        if part is .Image { media, name } {
+            if find_picture(pictures, name) is .Some(i) {
+                separate(mut out)
+                out.push_str(open)
+                out.push_str("\"data:")
+                escaped(mut out, media)
+                out.push_str(";base64,")
+                out.push_str(pictures[i].data)
+                out.push_byte('"')
+                out.push_str(close)
+            } else { text = NO_PICTURE.clone() }
+        }
+        if text.is_empty() { continue }
         separate(mut out)
-        out.push_str(r#"{"role":"user","content":"#)
-        joined(mut out, parts)
+        out.push_str(r#"{"type":"#)
+        quoted(mut out, text_type)
+        out.push_str(r#","text":"#)
+        quoted(mut out, text)
         out.push_byte('}')
     }
+    out.push_str("]}")
 }
+
+const NO_PICTURE: str = "(There was a picture here, and it can't be read any more.)"
+
+fn find_picture(pictures: Vec<Picture>, name: str) -> Option<u64> { pictures.find_index { p => p.name == name } }
 
 priv fn openai_agent(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>) {
     let calls = parts.any({ part => part is .Call { .. } })
@@ -160,12 +216,15 @@ priv fn openai_agent(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>) {
     out.push_byte('}')
 }
 
-priv fn has_text(parts: Vec<harness.core.Part>) -> bool {
+/// What a provider's own block says it is.
+fn type_of(json: str) -> str { std.json.Cursor.new(json).str_or("type", "") ?? "" }
+
+fn has_text(parts: Vec<harness.core.Part>) -> bool {
     parts.any({ part => part is .Text(text) && !text.is_empty() })
 }
 
 /// All the text of a message as one string, with an empty line between parts.
-priv fn joined(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>) {
+fn joined(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>) {
     let gap = "\""
     for part in parts {
         if part is .Text(text) && !text.is_empty() {
@@ -177,7 +236,7 @@ priv fn joined(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>) {
     out.push_byte('"')
 }
 
-priv fn tools(mut out: std.bytes.Bytes, specs: Vec<harness.core.ToolSpec>, open: str, schema: str, close: str) {
+fn tools(mut out: std.bytes.Bytes, specs: Vec<harness.core.ToolSpec>, open: str, schema: str, close: str) {
     if specs.is_empty() { return }
     out.push_str(r#","tools":["#)
     for t in specs {
@@ -195,17 +254,17 @@ priv fn tools(mut out: std.bytes.Bytes, specs: Vec<harness.core.ToolSpec>, open:
 }
 
 /// A comma, unless this is the first thing in its list.
-priv fn separate(mut out: std.bytes.Bytes) {
+fn separate(mut out: std.bytes.Bytes) {
     if out.byte(out.len() - 1) != '[' { out.push_byte(',') }
 }
 
-priv fn quoted(mut out: std.bytes.Bytes, text: str) {
+fn quoted(mut out: std.bytes.Bytes, text: str) {
     out.push_byte('"')
     escaped(mut out, text)
     out.push_byte('"')
 }
 
-priv fn escaped(mut out: std.bytes.Bytes, text: str) {
+fn escaped(mut out: std.bytes.Bytes, text: str) {
     let bytes: [u8] = text
     let at: u64 = 0
     while at < bytes.len() {

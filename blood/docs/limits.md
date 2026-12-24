@@ -18,7 +18,8 @@ A running harness also uses these:
 - **Linux only.** macOS and Windows would need other sandboxes and other ways to wait.
 - **The page is plain.** `harness web` shows conversations and open questions, for this machine only. It shows notes and reminders, and can't change them. Settings and skills are files. The page has no Markdown and no pictures.
 - **The C library is the small agent.** It has your tools, notes, reminders and history, but no programs, MCP or workers, and a message can't interrupt a call that is under way. It still needs the broker beside it. There is no WASM build.
-- **No pictures, sound or files in messages.** Text only.
+- **No pictures, sound or files in messages.** Text only. A request can carry pictures in all three formats, but nothing takes them in yet.
+- **OpenAI's Responses was never tried for real.** It follows OpenAI's published types and was tested with stand-ins. What a model thought is sealed for the account it came from, so after a change of account or provider in the middle of a conversation, requests may be refused until that conversation is put away.
 - **Channels:** the terminal, the browser, Telegram, webhooks, scripts and Agent Workspace. Anything else needs an MCP server or a small program that talks to the socket.
 - **`harness phone` serves one agent**, and only in the private chat with its owner. It was tested with a stand-in for Telegram and never with the real service.
 - **Web pages are read without a browser.** Pages that need JavaScript come out empty. There is no search: connect a search service that speaks MCP.

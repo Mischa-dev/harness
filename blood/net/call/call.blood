@@ -3,7 +3,7 @@
 namespace harness.call
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, harness.net.Traffic.Pooled } {
+    provide { std.sys.Host, harness.net.Usual } {
         let args = std.os.args()
         if args.len() < 3 { print("call PORT|PATH MODEL TEXT [TIMES]\n"); return 2 }
         let port = args[0].parse_u64() ?? 65_536

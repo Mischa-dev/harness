@@ -271,6 +271,49 @@ def test_the_second_model_answers_when_the_first_is_down():
         assert [a.body["model"] for a in h.provider.asked] == ["pretend", "spare"], [a.body["model"] for a in h.provider.asked]
     finally: h.close()
 
+def test_a_model_that_reasons_gets_its_reasoning_back():
+    def brain(a):
+        n = len(results(a))
+        if n == 2: return call("look", path="two.txt")
+        if n == 1: return say("both were read")
+        return {"text": "Let me see.", "calls": [("look", {"path": "one.txt"}), ("look", {"path": "two.txt"})]}
+    h = Home(brain)
+    try:
+        for f in ("one", "two"): open(f"{h.agent}/files/{f}.txt", "w").write(f)
+        h.edit("settings", lambda s: s.replace("format openai", "format responses").replace("/main/chat/completions", "/main/responses") + '  send reasoning {"effort": "high"}\n')
+        c = h.start()
+        for _ in range(2): assert "both were read" in c.ask("read them")
+        assert not h.provider.trouble, h.provider.trouble
+        last = h.provider.asked[-1].body
+        assert len(h.provider.asked) == 6 and last["reasoning"] == {"effort": "high"} and sum(i.get("type") == "reasoning" for i in last["input"]) >= 8, last
+        assert len({a.body["prompt_cache_key"] for a in h.provider.asked}) == 1
+    finally: h.close()
+
+def test_a_small_program_says_which_format_it_is_without():
+    h = Home(lambda a: say("hi"))
+    try:
+        small = lambda: subprocess.run([BIN + "/tiny", h.path, "ada"], input="hello\n", capture_output=True, text=True, timeout=20)
+        h.edit("settings", lambda s: s.replace("format openai", "format responses"))
+        out = small(); assert out.returncode == 1 and "without `format responses`" in out.stderr and not h.provider.asked, out
+        h.edit("settings", lambda s: s.replace("format responses", "format openai"))
+        broker = subprocess.Popen([BIN + "/broker", h.path + "/broker.settings"], stderr=subprocess.DEVNULL)
+        try:
+            while not os.path.exists(h.path + "/broker.sock"): assert broker.poll() is None; time.sleep(0.01)
+            out = small(); assert out.returncode == 0 and "hi" in out.stdout, out
+        finally: broker.terminate(); broker.wait()
+    finally: h.close()
+
+def test_openai_itself_is_asked_in_its_newer_format():
+    for provider, path, format in [("openai", "/main/v1/responses", "responses"), ("https://api.openai.com/v1", "/main/responses", "responses"),
+                                   ("https://example.com/v1", "/main/chat/completions", "openai"), ("anthropic", "/main/v1/messages", "anthropic")]:
+        folder = tempfile.mkdtemp(prefix="harness-test-"); env = {**os.environ, "HARNESS_HOME": folder + "/home"}
+        try:
+            out = subprocess.run([BIN + "/harness", "init", provider, "some-model"], env=env, input=KEY, capture_output=True, text=True); assert out.returncode == 0, out.stderr
+            settings = open(folder + "/home/settings").read(); assert f"\n  format {format}\n  path {path}\n" in settings, settings
+            # All it says is that there are no prices yet.
+            out = subprocess.run([BIN + "/harness", "check"], env=env, capture_output=True, text=True); assert len(out.stdout.splitlines()) == 1 and "no prices" in out.stdout, out
+        finally: shutil.rmtree(folder)
+
 def test_the_daily_limit_holds():
     h = Home(lambda a: call("look", path=".") , "daily_limit 0.05\n")
     try:

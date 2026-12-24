@@ -31,15 +31,18 @@ priv fn by_status(status: u64, retry_after_s: Option<u64>, move code: str) -> Fa
 }
 
 /// The failure an `error` inside an answer that began well stands for.
-priv fn failure_in(error: std.json.Cursor) -> Failure {
+fn failure_in(error: std.json.Cursor) -> Failure {
     try {
         let code = code_in(error)?
         let status: u64 = match code {
             "rate_limit_error" | "rate_limit_exceeded" => 429
             "invalid_request_error" | "context_length_exceeded" | "request_too_large" => 400
             "authentication_error" | "permission_error" | "not_found_error" | "billing_error" => 400
+            "invalid_prompt" | "bio_policy" | "cyber_policy" | "misalignment_policy_violation" | "data_residency_mismatch" => 400
             _ => 503
         }
+        // These have digits in them, so they aren't repeated.
+        if text_in(error, "code")?.contains("image") { status = 400 }
         // Some gateways put the HTTP status of the provider behind them in `code`.
         if error.opt_field("code")? is .Some(c) && (try c.as_u64()) is .Ok(n) && n >= 400 && n < 600 { status = n }
         by_status(status, .None, move code)
@@ -61,7 +64,7 @@ priv fn text_in(object: std.json.Cursor, key: str) -> str fails { std.json.Bad }
 }
 
 /// Letters and underscores only, so neither a sentence nor a key can pass for a code.
-priv fn is_plain(code: str) -> bool {
+fn is_plain(code: str) -> bool {
     let bytes: [u8] = code
     for b in bytes { if !(b >= 'a' && b <= 'z' || b == '_') { return false } }
     !bytes.is_empty() && bytes.len() <= 40
