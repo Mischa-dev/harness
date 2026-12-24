@@ -42,14 +42,14 @@ pub enum DateMethod { Get(u8), Set(u8), Iso, Time, Utc, Parse }
 @derive(Copy, Eq, Hash)
 pub enum GlobalFunction {
     Array, ArrayOf, Boolean, Date, FromCharCode, HasOwn, IsArray, IsFinite, IsInteger, IsNaN, IsSafeInteger, Itself, JsonParse
-    JsonStringify, Keys, Log, Map, Number, NumberIsFinite, NumberIsNaN, Object, ParseFloat, ParseInt, PromiseAll, RegExp
+    JsonStringify, Keys, Log, Map, Number, NumberIsFinite, NumberIsNaN, Object, ParseFloat, ParseInt, PromiseAll, RegExp, UriDecode, UriEncode
     Set, String, ToFixed, ToPrecision, ToText, Value
 }
 
 pub const ERRORS: [str; 5] = ["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError"]
 
 /// Methods are under the kind of value they belong to, in lower case.
-priv const NATIVES: [(str, Native); 141] = [
+priv const NATIVES: [(str, Native); 143] = [
     ("Math.abs", .Math(.Abs)), ("Math.atan", .Math(.Atan)), ("Math.atan2", .Math(.Atan2)), ("Math.cbrt", .Math(.Cbrt)),
     ("Math.ceil", .Math(.Ceil)), ("Math.cos", .Math(.Cos)), ("Math.exp", .Math(.Exp)), ("Math.floor", .Math(.Floor)),
     ("Math.hypot", .Math(.Hypot)), ("Math.log", .Math(.Log)), ("Math.log10", .Math(.Log10)), ("Math.log2", .Math(.Log2)),
@@ -100,6 +100,7 @@ priv const NATIVES: [(str, Native); 141] = [
     ("Number", .Global(.Number)), ("Number.isFinite", .Global(.NumberIsFinite)), ("Number.isInteger", .Global(.IsInteger)),
     ("Number.isNaN", .Global(.NumberIsNaN)), ("Number.isSafeInteger", .Global(.IsSafeInteger)),
     ("Number.parseFloat", .Global(.ParseFloat)), ("Number.parseInt", .Global(.ParseInt)), ("Object", .Global(.Object)),
+    ("encodeURIComponent", .Global(.UriEncode)), ("decodeURIComponent", .Global(.UriDecode)),
     ("parseFloat", .Global(.ParseFloat)), ("parseInt", .Global(.ParseInt)), ("Promise.all", .Global(.PromiseAll)),
     ("RegExp", .Global(.RegExp)), ("Set", .Global(.Set)), ("String", .Global(.String)),
     ("String.fromCharCode", .Global(.FromCharCode)), ("String.fromCodePoint", .Global(.FromCharCode)),

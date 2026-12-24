@@ -1,0 +1,63 @@
+[
+ {
+  "name": "a week with everything in it",
+  "tool": "calendar",
+  "now": 1780272000000,
+  "input": {
+   "days": 3
+  },
+  "host": [
+   {
+    "fetch": "https://calendar.google.com/basic.ics",
+    "gives": "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART;TZID=Europe/Paris:20260601T100000\r\nDTEND;TZID=Europe/Paris:20260601T103000\r\nSUMMARY:Dentist\\, again with a very long name that is fol\r\n ded\r\nLOCATION:Main St 1\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:2\r\nDTSTART:20260504T070000Z\r\nDTEND:20260504T080000Z\r\nRRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE\r\nEXDATE:20260603T070000Z\r\nSUMMARY:Team\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:3\r\nDTSTART;VALUE=DATE:20200602\r\nRRULE:FREQ=YEARLY\r\nSUMMARY:Ada's birthday\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:4\r\nDTSTART:20260526T170000\r\nRRULE:FREQ=DAILY;COUNT=8\r\nSUMMARY:Pills\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:4\r\nRECURRENCE-ID:20260601T170000\r\nDTSTART:20260601T190000\r\nSUMMARY:Pills later\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:5\r\nDTSTART:20260106T120000\r\nRRULE:FREQ=MONTHLY;BYDAY=1TU\r\nSUMMARY:First Tuesday\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:6\r\nDTSTART:20260130T090000\r\nRRULE:FREQ=MONTHLY;BYDAY=-1FR;UNTIL=20260529T000000Z\r\nSUMMARY:Last Friday\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:7\r\nDTSTART:20260601T110000\r\nSTATUS:CANCELLED\r\nSUMMARY:Off\r\nEND:VEVENT\r\nEND:VCALENDAR"
+   }
+  ],
+  "gives": "MO 2026-06-01\n  07:00-08:00  Team\n  10:00-10:30  Dentist, again with a very long name that is folded, Main St 1\n  19:00  Pills later\nTU 2026-06-02\n  all day  Ada's birthday\n  12:00  First Tuesday\n  17:00  Pills"
+ },
+ {
+  "name": "another day",
+  "tool": "calendar",
+  "now": 0,
+  "input": {
+   "from": "2026-05-29"
+  },
+  "host": [
+   {
+    "fetch": "https://calendar.google.com/basic.ics",
+    "gives": "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART;TZID=Europe/Paris:20260601T100000\r\nDTEND;TZID=Europe/Paris:20260601T103000\r\nSUMMARY:Dentist\\, again with a very long name that is fol\r\n ded\r\nLOCATION:Main St 1\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:2\r\nDTSTART:20260504T070000Z\r\nDTEND:20260504T080000Z\r\nRRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE\r\nEXDATE:20260603T070000Z\r\nSUMMARY:Team\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:3\r\nDTSTART;VALUE=DATE:20200602\r\nRRULE:FREQ=YEARLY\r\nSUMMARY:Ada's birthday\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:4\r\nDTSTART:20260526T170000\r\nRRULE:FREQ=DAILY;COUNT=8\r\nSUMMARY:Pills\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:4\r\nRECURRENCE-ID:20260601T170000\r\nDTSTART:20260601T190000\r\nSUMMARY:Pills later\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:5\r\nDTSTART:20260106T120000\r\nRRULE:FREQ=MONTHLY;BYDAY=1TU\r\nSUMMARY:First Tuesday\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:6\r\nDTSTART:20260130T090000\r\nRRULE:FREQ=MONTHLY;BYDAY=-1FR;UNTIL=20260529T000000Z\r\nSUMMARY:Last Friday\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:7\r\nDTSTART:20260601T110000\r\nSTATUS:CANCELLED\r\nSUMMARY:Off\r\nEND:VEVENT\r\nEND:VCALENDAR"
+   }
+  ],
+  "gives": "FR 2026-05-29\n  09:00  Last Friday\n  17:00  Pills"
+ },
+ {
+  "name": "an empty one",
+  "tool": "calendar",
+  "input": {},
+  "now": 0,
+  "host": [
+   {
+    "fetch": "https://calendar.google.com/basic.ics",
+    "gives": "BEGIN:VCALENDAR\r\nEND:VCALENDAR"
+   }
+  ],
+  "gives": "Nothing is on."
+ },
+ {
+  "name": "another provider",
+  "tool": "calendar",
+  "input": {},
+  "config": {
+   "host": "outlook.office365.com",
+   "file": "calendar.ics"
+  },
+  "now": 0,
+  "host": [
+   {
+    "fetch": "https://outlook.office365.com/calendar.ics",
+    "status": 404,
+    "gives": ""
+   }
+  ],
+  "fails": "Its private address may be wrong"
+ }
+]

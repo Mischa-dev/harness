@@ -56,6 +56,8 @@ pub fn main() -> u8 {
             let made = std.sys.Fs.exists("$root/settings")?
             if command == "" { command = if std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) { "chat" } else { "status" } }
             if command == "completion" || command == "init" || command == "help" && given == 2 { become("chat", args.clone())? }
+            // Whoever writes a part needs no agent for it.
+            if command == "part" && given > 1 && (match args[1] { "new" | "check" | "test" | "try" => true, _ => false }) { return part(args)? }
             if !made && !command.ends_with("help") && command != "-h" {
                 if command == "chat" && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) { become("chat", ["welcome"])? }
                 say("There is no harness here yet. Make one with\n\n  harness init PROVIDER MODEL\n\nPROVIDER is anthropic, openai, or the address of something that speaks like OpenAI. The key is read from\nstandard input. Without MODEL it lists what the provider has. Or type `harness` in a terminal, and it asks.\n")

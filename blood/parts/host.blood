@@ -309,7 +309,7 @@ priv fn Run.look(r: Run, what: str, most: u64, tools: str) -> std.json.Value fai
     let s = r.me.state
     if !r.part.shape.needs.look && what != "me" && what != "tools" && what != "models" { fail wrong("this part may not look at that. Say part({ needs: { look: true } })") }
     match what {
-        "me" => json("{\"name\":${std.json.encode(r.me.name)},\"system\":${std.json.encode(if r.part.shape.needs.look { r.me.system } else { "" })}}")
+        "me" => json("{\"name\":${std.json.encode(r.me.name)},\"offset\":${r.me.rules.offset},\"system\":${std.json.encode(if r.part.shape.needs.look { r.me.system } else { "" })}}")
         "tools" => json(if tools == "" { "[]" } else { tools })
         "notes" => json("[${std.text.join([ "{\"key\":${std.json.encode(n.key)},\"text\":${std.json.encode(n.text)},\"at\":${n.at}}" for n in s.notes ], ",")}]")
         "due" => json("[${std.text.join([ "{\"key\":${std.json.encode(d.key)},\"text\":${std.json.encode(d.text)},\"at\":${d.at}}" for d in s.due ], ",")}]")

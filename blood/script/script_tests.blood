@@ -231,3 +231,9 @@ test "what is left after dividing is the same as the C library says, to the last
         assert mine.to_bits() == theirs.to_bits() || mine.is_nan() && theirs.is_nan()
     } }
 }
+
+test "text goes into an address and comes out again" {
+    let o = outcome("return [encodeURIComponent('Käse & Brot/50%'), decodeURIComponent('K%C3%A4se%20%26'), encodeURIComponent('a-b_c.!~*()')]", Limits {})
+    assert o.value == "[\"K%C3%A4se%20%26%20Brot%2F50%25\",\"Käse &\",\"a-b_c.!~*()\"]"
+    for bad in ["%", "a%2", "%zz", "%FF"] { assert outcome("return decodeURIComponent('$bad')", Limits {}).error is .Some(_) }
+}

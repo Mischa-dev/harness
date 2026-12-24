@@ -21,7 +21,7 @@ This comes from reading their code and documents, not from trying every feature.
 | Reminders | yes, also repeating | yes | once only | yes, also repeating | yes | yes |
 | Quiet hours and a daily number of messages | yes | partly | no | no | partly, one unasked alert a day | yes |
 | Skills | yes | no | yes | yes | partly | yes |
-| Goals over days with a plan | no, only notes and reminders | partly, Workspace tasks | no | partly, a board in Hearth | partly | yes |
+| Goals over days with a plan | yes, a part of the assistant | partly, Workspace tasks | no | partly, a board in Hearth | partly | yes |
 | Learns from your yes and no | no | only + memory | no | no | yes | yes |
 
 ## Working
@@ -34,8 +34,8 @@ This comes from reading their code and documents, not from trying every feature.
 | MCP | yes | only the Workspace | yes | yes, in Hearth | yes | yes |
 | Programs in a sandbox | yes | yes | only Code Mode | only Code Mode | no | off unless you turn it on |
 | Reading web pages | yes, public ones | no | no | no | search | yes |
-| Web search, a real browser | only through MCP | no | no | only through MCP | search | both |
-| Mail and calendar | only through MCP | no | no | no | Google | yes |
+| Web search, a real browser | search as a part, a browser through MCP | no | no | only through MCP | search | both |
+| Mail and calendar | a mailbox of its own, and it reads your calendar. Not yet tried for real | no | no | no | Google | yes |
 | Pictures, files and voice in messages | pictures and files, both ways | no | no | no | files and pictures | all three |
 
 ## Safety
@@ -71,12 +71,11 @@ This comes from reading their code and documents, not from trying every feature.
 
 ## What Blood lacks, what you would miss first
 
-1. Mail and calendar without setting up a server.
-2. Web search and a real browser.
+1. A real browser. Search and reading public pages are there.
+2. Reading your own mail, and writing into your calendar.
 3. Voice.
 4. Learning from what you said yes and no to.
-5. Goals over days, with a plan and next steps.
-6. For coding: a worktree for each worker, coding CLIs, pushing and pull requests.
-7. Tools side by side in one turn. Workers do run side by side.
-8. Changing settings in the browser.
-9. Undoing its own changes, and services that keep running.
+5. For coding: a worktree for each worker, coding CLIs, pushing and pull requests.
+6. Tools of parts side by side in one turn. Reads from servers and pages, and workers, do go side by side.
+7. Changing settings in the browser.
+8. Undoing its own changes, and services that keep running.

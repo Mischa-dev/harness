@@ -194,7 +194,8 @@ priv fn read_route(lines: [Setting]) -> Route needs { std.os.Libc } fails { Prob
     // `key_header Authorization: Bearer` sends `Authorization: Bearer KEY`.
     let place = find_setting(lines, if in_path { "key_path" } else { "key_header" })?
     let (key_header, scheme) = if in_path { ("", "") } else { split_header(place.value) }
-    if in_path && (!place.value.starts_with("/") || !is_safe_path(place.value)) { fail place.wrong("this isn't the start of a path, such as /bot") }
+    // The owner writes this one, and Google has `me%40example.com` in it. A caller's path has no escapes at all.
+    if in_path && (!place.value.starts_with("/") || !is_safe_path(place.value.replace("%40", "@"))) { fail place.wrong("this isn't the start of a path, such as /bot") }
     if !in_path && !may_set(key_header) { fail place.wrong("this isn't a header that can carry a key") }
 
     let extra = ""

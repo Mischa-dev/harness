@@ -293,6 +293,29 @@ pub fn Machine.global_function(mut m: Machine, f: GlobalFunction, this: Val) -> 
         }
         .Log => { m.log()?; .Undefined }
         .Value => this
+        .UriEncode => {
+            let out = std.bytes.Bytes.new()
+            for b in std.bytes.of_str(m.text_argument(0)?) {
+                let plain = b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || std.bytes.find_byte_opt(std.bytes.of_str("-_.!~*'()"), b) is .Some(_)
+                if plain { out.push_byte(b) } else { out.push_byte('%'); out.push_byte(hex_digit(b / 16)); out.push_byte(hex_digit(b % 16)) }
+            }
+            m.heap.store(std.text.from_utf8_lossy(out.view_of()))?
+        }
+        .UriDecode => {
+            let source = m.text_argument(0)?
+            let text = std.bytes.of_str(source)
+            let out = std.bytes.Bytes.new()
+            let i: u64 = 0
+            while i < text.len() {
+                if text[i] != '%' { out.push_byte(text[i]); i += 1; continue }
+                let .Some(b) = hex(source, i + 1, i + 3) else { fail type_error("a `%` in that text isn't followed by two hex digits") }
+                out.push_byte(b.to_u8())
+                i += 3
+            }
+            let decoded: Option<str> = try std.text.from_utf8_slice(out.view_of())
+            let .Some(all) = decoded else { fail type_error("that text isn't UTF-8 once it is decoded") }
+            m.heap.store(all.clone())?
+        }
         .FromCharCode => {
             let out: str = ""
             for i in 0..m.argument_count { out.push_scalar(std.num.min(m.number_argument(i)?.to_u32(), 0x10FFFF)) }
@@ -396,3 +419,5 @@ priv fn in_radix(n: f64, radix: u64) -> str fails { Fault } {
     reversed.reverse()
     std.text.from_utf8_lossy(reversed)
 }
+
+priv fn hex_digit(n: u8) -> u8 { if n < 10 { '0' + n } else { 'A' + (n - 10) } }

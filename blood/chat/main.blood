@@ -97,7 +97,10 @@ priv fn harness_command(root: str, args: Vec<str>) -> std.sys.Command needs { st
 
 /// Runs a command of `harness` in this terminal, and answers its exit code.
 fn harness_does(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.sys.IoError } {
-    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Inherit, stderr: .Inherit, ..std.sys.SpawnOptions.piped() }
+    // Only what asks something reads here, and for that it has to be in the terminal's own group. Something that
+    // stays, like `up`, would hold on to the terminal.
+    let asks = args[0] == "part"
+    let options = std.sys.SpawnOptions { stdin: if asks { .Inherit } else { .Null }, own_group: !asks, stdout: .Inherit, stderr: .Inherit, ..std.sys.SpawnOptions.piped() }
     let child = std.sys.spawn_io(harness_command(root, args)?, options)?
     if std.sys.IoChild.wait(move child)? is .Code(n) { n } else { 1 }
 }

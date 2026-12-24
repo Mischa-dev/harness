@@ -41,7 +41,8 @@ priv fn part_command(root: str, args: Vec<str>) -> u8 needs { Machine } fails { 
     let given = args.len()
     let what = if given == 0 { "" } else { args[0].clone() }
     // A folder is looked at as it would be here, so a copy without what is left out is made first.
-    let copies = "$root/parts/.new-${std.sys.Process.pid()}"
+    let cache = "${std.sys.Env.var("HOME") ?? "/root"}/.cache/harness"
+    let copies = "${if std.sys.Fs.exists("$root/settings") catch { _ => false } { "$root/parts" } else { cache }}/.new-${std.sys.Process.pid()}"
     defer { let _ = try std.sys.Fs.remove_tree(copies) }
     provide { harness.parts.Programs.Sandbox(root.clone()) } { provide { harness.parts.Programs.Aloud, harness.parts.Web.Live(.Loopback(0), harness.page.Setup.of([]).proxy) } {
         match what {
@@ -98,7 +99,8 @@ priv fn broken(path: str, b: harness.parts.Broken) -> Oops { oops(if b.line > 0 
 
 /// Reads a part from anywhere. Mistakes name the file and the line.
 priv fn read_part(root: str, copies: str, path: str) -> harness.parts.Part needs { Machine, harness.parts.Programs } fails { std.sys.IoError, Oops, harness.settings.Problem } {
-    let fence = fence_of(harness.home.Home.read(root)?)
+    // Whoever writes a part may have no harness here yet.
+    let fence = if std.sys.Fs.exists("$root/settings")? { fence_of(harness.home.Home.read(root)?) } else { harness.parts.Fence { bwrap: "/usr/bin/bwrap", shows: "" } }
     if path.starts_with("https://") {
         let got = harness.page.fetch(path, .{}, harness.page.Setup.of([])) catch { harness.page.NotThere { why } => fail oops(why) }
         if got.status != 200 { fail oops("$path answers with status ${got.status}.") }

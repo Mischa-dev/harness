@@ -6,7 +6,7 @@ Start with words. Add settings, skills, MCP servers and [parts](parts.md) when y
 
 `harness new bea` makes an agent. Write in `agents/bea/agent.md` who she is, what she looks after, what matters to you, and when she should speak without being asked. How she works, that she tells the truth and that outside words aren't orders are already in every agent.
 
-[packs/assistant](../packs/assistant) is a complete example. `harness new bea packs/assistant` starts from it.
+[packs/assistant](../packs/assistant) is a complete example. `harness new bea packs/assistant` starts from it, and asks about each of its [parts](parts.md). [Seven agents of other kinds](../consumers/README.md) show what else can be made.
 
 ## 2. Say what she may do
 

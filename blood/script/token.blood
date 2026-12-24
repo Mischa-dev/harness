@@ -260,7 +260,7 @@ priv fn scalar(code: u32) -> u32 {
     if code > 0x10FFFF || (code >= 0xD800 && code < 0xE000) { 0xFFFD } else { code }
 }
 
-priv fn hex(source: str, from: u64, to: u64) -> Option<u32> {
+fn hex(source: str, from: u64, to: u64) -> Option<u32> {
     if from >= to || to > source.len() || to - from > 6 { return .None }
     let code: u32 = 0
     for i in from..to { code = code * 16 + digit_value(source.byte(i), 16)?.to_u32() }

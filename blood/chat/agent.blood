@@ -16,8 +16,8 @@ const AGENT_SETTINGS: str = """
 #   files /path            its work area, instead of the folder next to this file
 """
 
-/// A pack is a folder with the same files: `agent.md`, `settings`, `skills`. It can ask for things in
-/// its settings, and the owner sees them all before they count.
+/// A pack is a folder with the same files: `agent.md`, `settings`, `skills`, and `parts` that go with it. It can ask
+/// for things in its settings, and the owner sees them all before they count. Each part is agreed to by itself.
 fn new_agent(root: str, name: str, pack: str) needs { Machine } fails { std.sys.IoError, Oops } {
     if !harness.core.is_name(name) { fail oops("A name has letters, digits, - and _.") }
     let home = "$root/agents/$name"
@@ -41,7 +41,7 @@ fn new_agent(root: str, name: str, pack: str) needs { Machine } fails { std.sys.
         let out = AGENT_SETTINGS.clone()
         if asks is .Some(bytes) {
             out.push("\n# This pack asks for these. Take away the # of the ones you agree to.\n")
-            for l in std.text.from_utf8_lossy(bytes).lines() { if l.trim() != "" { out.push(if l.trim().starts_with("#") { "$l\n" } else { "# $l\n" }) } }
+            for l in std.text.from_utf8_lossy(bytes).lines() { if l.trim() != "" && !l.trim().starts_with("part ") { out.push(if l.trim().starts_with("#") { "$l\n" } else { "# $l\n" }) } }
         }
         harness.line.put("$home/settings", out)?
         if asks is .Some(_) { say("What this pack asks for is in $home/settings, switched off.\n") }
@@ -52,5 +52,19 @@ fn new_agent(root: str, name: str, pack: str) needs { Machine } fails { std.sys.
         line.send("{\"new\":${std.json.encode(name)}}")?
     }
     say("$name is ready.\n")
+    if pack != "" { add_parts(root, name, pack)? }
+}
+
+/// Without a terminal nobody can agree to anything, so it only says what to type.
+priv fn add_parts(root: str, name: str, pack: str) needs { Machine } fails { std.sys.IoError } {
+    let found = std.sys.Fs.list("$pack/parts") catch { _ => [] }
+    let parts = [f.name.clone() for f in found if f.name.ends_with(".js") || std.sys.Fs.exists("$pack/parts/${f.name}/part.json")?]
+    if parts.is_empty() { return }
+    parts.sort()
+    let asks = std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1)
+    say(if asks { "\nThis pack has ${parts.len()} parts that $name can use. You are asked about each.\n" } else { "This pack has parts that $name can use. Look at each, and agree to those you want:\n" })
+    for p in parts {
+        if asks { say("\n"); let _ = harness_does(root, ["part", "add", "$pack/parts/$p", name.clone()])? } else { say("  harness part add $pack/parts/$p $name\n") }
+    }
 }
 

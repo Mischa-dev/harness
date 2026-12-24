@@ -1027,7 +1027,8 @@ class Settings(Case):
             ("user's number", "allow_uid root\n" + settings()),
             ("ca_file", settings(ca_file=path("missing"))), ("can't be read", settings(ca_file=write("junk", "x"))),
             ("not both", settings(key_path="/bot")), ("start of a path", settings(key_header=None, key_path="bot")),
-            ("start of a path", settings(key_header=None, key_path="/../x")),
+            ("start of a path", settings(key_header=None, key_path="/../x")), ("start of a path", settings(key_header=None, key_path="/%2e%2e/x")),
+            ("start of a path", settings(key_header=None, key_path="/%2F")), ("start of a path", settings(key_header=None, key_path="/a%4")),
             ("part of a path", settings(key_header=None, key_path="/bot", key_file=write("slash", f"{KEY}/../x"))),
             ("another route", settings() + settings(socket=None, ca_file=None)),
         ]:

@@ -1,12 +1,13 @@
 # Reaching an agent from elsewhere
 
-A channel is a program that carries messages between an agent and a place where people are. Anyone can write one: [in Python](#one-in-python) it is a dozen lines. Two are built in, and a third is an example to read:
+A channel is a program that carries messages between an agent and a place where people are. Anyone can write one: [in Python](#one-in-python) it is a dozen lines. Two are built in, and two are examples to read and use:
 
 | Program | What it is for | How it hears | How it speaks |
 | --- | --- | --- | --- |
 | `telegram`, or `harness phone` | A Telegram bot of your own | It asks Telegram for news | One request for each message, with buttons for a yes |
 | `webhook` | A service of yours: a mail gateway, a form, a chat on a page | The service calls it, with a signature | It calls the service, with a key |
 | [`consumers/teammate/workspace.py`](../consumers/teammate/workspace.py) | Agent Workspace, or a start for Slack, Discord and Matrix | It waits for events | It answers in the group or privately |
+| [`consumers/mail/mail.py`](../consumers/mail/mail.py) | A mailbox of its own, over IMAP and SMTP | It looks every half minute | It answers in the same thread |
 
 An installation without a channel has nothing of this in its requests, its state or its processes.
 

@@ -466,8 +466,10 @@ priv fn Compiler.global(c: Compiler, path: str) -> Option<Val> {
 priv fn Compiler.unknown(c: Compiler, name: str, path: str) -> Fault {
     // `Math.foo` is about `foo`. A plain name may be a misremembered tool.
     if native_owner(name) { return c.problem("`$path` isn't supported here") }
-    if !c.is_at(c.at + 1, "(") || c.tools.is_empty() { return c.problem("`$name` isn't defined") }
-    let shown = std.text.join(c.tools.slice(0, std.num.min(c.tools.len(), 20)), ", ")
+    // Names that begin like this aren't for whoever writes the script.
+    let tools = [t.clone() for t in c.tools if !t.starts_with("__")]
+    if !c.is_at(c.at + 1, "(") || tools.is_empty() { return c.problem("`$name` isn't defined") }
+    let shown = std.text.join(tools.slice(0, std.num.min(tools.len(), 20)), ", ")
     c.problem("`$name` isn't defined. The tools here are: $shown")
 }
 
