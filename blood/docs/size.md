@@ -4,12 +4,12 @@ The baseline is commit `fbd3f19`. `python3 tools/gate.py --exact` measures all o
 
 | File | Baseline | Now | First budget | Second | Budget now |
 | --- | --- | --- | --- | --- | --- |
-| `tiny`, the smallest agent | 741 KB | 829 KB | +2% | +9% | +13% |
-| `libharness.so` | 854 KB | 958 KB | +2% | +9% | +13% |
-| `harness`, the standard program | 1,951 KB | 2,330 KB | +5% | +15% | +20% |
-| `broker` | 172 KB | 174 KB | +2% | +2% | +2% |
+| `tiny`, the smallest agent | 741 KB | 835 KB | +2% | +9% | +13% |
+| `libharness.so` | 854 KB | 962 KB | +2% | +9% | +13% |
+| `harness`, the standard program | 1,951 KB | 2,376 KB | +5% | +15% | +22% |
+| `broker` | 172 KB | 181 KB | +2% | +2% | +6% |
 
-**The budgets for size weren't kept, twice.** They were raised by hand, and this is what for. All budgets for running, waiting, writing and requests are the ones from the beginning or tighter, except three: the first request may be 4% larger instead of 2, for the tool `move`, and memory at rest with its share of code, and the start of `harness`, follow its size.
+**The budgets for size weren't kept, three times.** They were raised by hand, and this is what for. All budgets for running, waiting, writing and requests are the ones from the beginning or tighter, except three: the first request may be 4% larger instead of 2, for the tool `move`, and memory at rest with its share of code, and the start of `harness`, follow its size.
 
 First raise, for parts:
 
@@ -25,18 +25,26 @@ Second raise:
 - **`encodeURIComponent` in scripts, 2 KB, only in `harness`.** Every part that searches or calls a service needs it.
 - **Programs as parts, 11 KB, only in `harness`.**
 
-What runs only while someone uses it is a program of its own: `chat` 826 KB, `web` 336, `harness-part` 1,350, `telegram` 490, `webhook` 488. Everything an installation can have is 6.0 MB, and has a budget too.
+Third raise, after the reviews. Only `harness`, `broker` and what runs while someone uses it:
+
+- **Copies of agents, a yes for good, what can be changed over the socket, and `/undo`, 47 KB, only in `harness`.** 23 KB were won back at the same time: commands that only a person types went to `harness-part`, and `std.text.replace`, 6 KB of program wherever it is called, is gone.
+- **A key that a server says back is hidden, about 1 KB of code, in the broker.** The file grew by 6 KB, because it grows in steps of a page.
+- **`harness-part` is 300 KB larger,** with the commands from `harness` and the reader of web pages.
+
+What runs only while someone uses it is a program of its own: `chat` 872 KB, `web` 345, `harness-part` 1,649, `telegram` 490, `webhook` 500. Everything an installation can have is 6.4 MB, and has a budget too.
 
 What the raises did not cost, from `tools/gate.py --exact`:
 
 | | Baseline | Now |
 | --- | --- | --- |
-| Instructions of a turn, the loop alone | 260,699 | 261,542 |
-| of a whole turn, with socket, disk and broker | 2,067,271 | 1,408,649 |
-| to open an agent with 1,000 turns behind it | 45,933,830 | 44,757,072 |
-| Memory at rest, their own | 1,332 KB | 1,068 KB |
-| with their share of code | 3,774 KB | 3,878 KB |
-| The flagship with goals, calendar and search, at rest | | 1,640 KB of its own, 4,438 with its share |
+| Instructions of a turn, the loop alone | 260,677 | 261,358 |
+| of a whole turn, with socket, disk and broker | 2,083,235 | 1,442,043 |
+| to open an agent with 1,000 turns behind it | 45,894,698 | 45,090,697 |
+| what a part adds to a turn when nobody calls it | | 323,267, and 595,407 before its program was copied less |
+| what the flagship's parts add | | 1,597,375, and 3,504,787 before |
+| Memory at rest, their own | 1,404 KB | 1,048 KB |
+| with their share of code | 3,568 KB | 3,639 KB |
+| The flagship with goals, calendar and search, at rest | | 1,668 KB of its own, 4,250 with its share |
 | Wakeups and processor at rest | 0 | 0 |
 
 What was tried to get it back: one path through the layers instead of three (−50 KB, kept), scripts that stop at a tool instead of a service that calls it (−9 KB, kept), one call of `State.ask` instead of two (no change), and moving parts into a file of their own (it would save `harness` 170 KB, and cost everyone with a part a second program and 1.4 MB of memory, so not done).

@@ -128,9 +128,10 @@ class Runner(unittest.TestCase):
         self.assertEqual(len(seen), 2)
 
     def test_a_program_that_never_starts_is_no_result(self):
-        t = Task("x", "files", "go", lambda e: None, Solution(say("ok")), {}); homes = set(pathlib.Path(tempfile.gettempdir()).glob("evals-*"))
+        # A place of its own, because other runs on this machine come and go.
+        t = Task("x", "files", "go", lambda e: None, Solution(say("ok")), {}); usual = tempfile.gettempdir(); tempfile.tempdir = str(self.tmp / "tmp"); os.mkdir(tempfile.tempdir); self.addCleanup(setattr, tempfile, "tempdir", usual)
         with self.assertRaises(NotReady): run.live(t, {"agent": "harness", "model": "m", "settings": ["nonsense 1"]}, Scripted(t.reference), PRICE)
-        self.assertEqual(set(pathlib.Path(tempfile.gettempdir()).glob("evals-*")) - homes, set())
+        self.assertEqual(list((self.tmp / "tmp").glob("evals-*")), [])
 
     def test_one_that_never_rests(self):
         t = Task("x", "files", "go", lambda e: None, Solution(*[python("print(1)")] * 500), {}); r = run.live(t, {"agent": "plain", "model": "m"}, Scripted(t.reference), PRICE, minutes=0.03); self.assertEqual((r["ok"], r["ended"]), (False, "too long"))
