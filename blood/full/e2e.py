@@ -1067,6 +1067,24 @@ def test_a_copy_knows_the_same_and_does_nothing_twice():
         assert "blue" not in h.run("remove", "bea", stdin="bea\n").stderr; assert "likes blue" in h.run("memory", "ada").stdout
     finally: h.close()
 
+def test_nobody_writes_over_what_somebody_else_changed_since():
+    def brain(a):
+        n = len(results(a)); steps = {"look": [("look", {"path": "a.txt"})], "write": [("write", {"path": "./a.txt", "text": "hers"})], "edit": [("edit", {"path": "a.txt", "old": "one", "new": "two"}), ("write", {"path": "a.txt", "text": "hers"})],
+            "delete": [("move", {"path": "a.txt"})], "twice": [("write", {"path": "a.txt", "text": "1"}), ("write", {"path": "a.txt", "text": "2"})], "new": [("write", {"path": "b.txt", "text": "b"}), ("move", {"path": "b.txt", "to": "c.txt"})]}; steps = next(v for k, v in steps.items() if k in newest(a))
+        return {"calls": [steps[n]]} if n < len(steps) else say(results(a)[-1])
+    h = Home(brain); f = h.agent + "/files/a.txt"; os.makedirs(os.path.dirname(f), exist_ok=True); put = lambda t: open(f, "w").write(t); now = lambda: open(f).read()
+    try:
+        put("one"); c = h.start(); late = "isn't what you saw any more"
+        c.ask("look"); put("one and more"); assert late in c.ask("write") and now() == "one and more"
+        # An edit goes through, and doesn't count as having seen the rest.
+        assert late in c.ask("edit") and now() == "two and more"
+        assert late in c.ask("delete") and os.path.exists(f)
+        c.ask("look"); assert "Replaced" in c.ask("write") and now() == "hers"
+        # What it wrote itself, it knows. A file it never saw can be replaced, and one that is gone made again.
+        c.ask("twice"); assert now() == "2"; os.remove(f); assert "Made" in c.ask("write"); assert "b.txt" in c.ask("new"); c.ask("look"); assert c.ask("delete") and not os.path.exists(f)
+        c.send(to="ada", say="write"); c.until("said"); c.send(change="undo", of="ada"); c.until("changed"); assert not os.path.exists(f)
+    finally: h.close()
+
 def test_the_owner_takes_back_what_was_changed_in_files():
     turns = {"one": [("write", {"path": "a.txt", "text": "new a"}), ("edit", {"path": "a.txt", "old": "new", "new": "newer"}), ("write", {"path": "sub/b.txt", "text": "b"})],
              "two": [("move", {"path": "run.sh", "to": "old/run.sh"}), ("move", {"path": "c.txt"})]}

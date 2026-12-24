@@ -1,0 +1,33 @@
+/// What agents have seen of files, so that nobody writes over what somebody else changed since.
+///
+/// A model that replaces a file writes what it remembers of it. If a colleague saved something in between, that would
+/// be lost, and nobody would be told. This is a note in memory for each file an agent looked at. After a restart
+/// there is none, and then a file is replaced as before.
+namespace harness.full
+
+/// Who saw which file, and what it was like then. Both are only marks.
+struct Sight { which: u64, stamp: u64 }
+
+/// All agents together. The oldest go first.
+const SIGHTS: u64 = 4_096
+
+fn nothing_seen() -> Shared<Mutex<Vec<Sight>>> { Shared.new_mutex<Vec<Sight>>([]) }
+
+priv fn which_of(who: str, path: str) -> u64 { std.hash.xxh64("$who $path", 0) }
+
+/// Whether the file is another than when the agent last saw it. `false` for one it never saw.
+fn has_changed(seen: Shared<Mutex<Vec<Sight>>>, who: str, hands: harness.hands.Hands, path: str) -> bool needs { std.sys.Fs } {
+    let .Some((path, stamp)) = hands.stamp(path) else { return false }
+    let which = which_of(who, path)
+    seen.with_mutex { mut all => if all.find_index({ s => s.which == which }) is .Some(i) { all[i].stamp != stamp } else { false } }
+}
+
+fn note_sight(seen: Shared<Mutex<Vec<Sight>>>, who: str, hands: harness.hands.Hands, path: str) needs { std.sys.Fs } {
+    let .Some((path, stamp)) = hands.stamp(path) else { return }
+    let which = which_of(who, path)
+    seen.with_mutex { mut all =>
+        all.retain { s => s.which != which }
+        if all.len() >= SIGHTS { let _ = all.try_remove(0) }
+        all.push(Sight { which, stamp })
+    }
+}

@@ -29,6 +29,14 @@ pub fn Hands.as_is(h: Hands, path: str) -> Option<AsIs> needs { std.sys.Fs, std.
     }
 }
 
+/// Where a file really is, and a mark that is another one after every change to it. It only looks from outside.
+pub fn Hands.stamp(h: Hands, path: str) -> Option<(str, u64)> needs { std.sys.Fs } {
+    let place: Option<Place> = try h.place(path, false)
+    let .Some(place) = place else { return .None }
+    let s: Option<std.sys.Stat> = try std.sys.Fs.stat("${h.walls.root}/${place.path}")
+    if s is .Some(s) && s.kind is .File { .Some((place.path.clone(), std.hash.xxh64("${s.len} ${s.inode} ${s.modified.ns}", 0))) } else { .None }
+}
+
 /// Makes the file what it was, in one step.
 pub fn Hands.make_it(h: Hands, was: AsIs) needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
     let place = h.place(was.path, true)?

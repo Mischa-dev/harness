@@ -5,11 +5,6 @@ from tasks import Scripted, text
 import pretend
 
 
-def responses_events(answer, n, size):
-    """With the `item_id` that the real Responses API says with each piece of text. OpenCode's library drops a piece without it."""
-    return re.sub(r'(?m)^data: (\{"type": "response.output_text.delta", )', lambda m: f'data: {m[1]}"item_id": "msg_{n}", ', pretend.responses_events(answer, n, size))
-
-
 def as_chat(body):
     """What was asked, as Chat Completions would have it, whichever format it came in."""
     if "input" not in body: return body
@@ -102,14 +97,14 @@ class Pretend(Scripted):
                 else: self.missing.add(name)
         if "input" in asked:
             # Every call needs a number of its own over the whole conversation.
-            return 200, "text/event-stream", responses_events({"text": m["content"], "calls": [(t["function"]["name"], json.loads(t["function"]["arguments"])) for t in m.get("tool_calls") or []]}, self.n, len(body)).encode()
+            return 200, "text/event-stream", pretend.responses_events({"text": m["content"], "calls": [(t["function"]["name"], json.loads(t["function"]["arguments"])) for t in m.get("tool_calls") or []]}, self.n, len(body)).encode()
         return (200, "text/event-stream", as_stream(answer).encode()) if asked.get("stream") else (200, kind, json.dumps(answer).encode())
     def planned(self, asked, chat, size):
         """The plan, and the same call once more."""
         t = next(t for m in reversed(chat["messages"]) for t in m.get("tool_calls") or [] if "automations" in t["function"]["name"] + t["function"]["arguments"]); f = t["function"]; args = json.loads(f["arguments"]); hidden = f["name"] == "dispatch_action"
         plan = {"action": "plan", "names": [(args["args"] if hidden else args)["job"]["name"]]}; self.n += 1
         calls = [(f["name"], {"id": "automations", "args": plan} if hidden else plan), (f["name"], args)]
-        if "input" in asked: return 200, "text/event-stream", responses_events({"text": "", "calls": calls}, 1000 + self.n, size).encode()
+        if "input" in asked: return 200, "text/event-stream", pretend.responses_events({"text": "", "calls": calls}, 1000 + self.n, size).encode()
         answer = {"model": asked.get("model"), "choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [{"id": f"plan{self.n}-{i}", "type": "function", "function": {"name": n, "arguments": json.dumps(a)}} for i, (n, a) in enumerate(calls)]}, "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": size // 4, "completion_tokens": 60}}
         return 200, "text/event-stream", as_stream(answer).encode()
     def seen(self, chat):

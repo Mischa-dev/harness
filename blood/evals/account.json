@@ -187,6 +187,66 @@
    "dollars": 0.45,
    "held": 0,
    "final": false
+  },
+  "raw/t1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.081999,
+   "held": 0,
+   "final": false
+  },
+  "raw/st-h": {
+   "model": "gpt-6-luna",
+   "dollars": 0.067671,
+   "held": 0,
+   "final": false
+  },
+  "raw/st-p": {
+   "model": "gpt-6-luna",
+   "dollars": 0.077287,
+   "held": 0,
+   "final": false
+  },
+  "raw/st-h2": {
+   "model": "gpt-6-luna",
+   "dollars": 0.061324,
+   "held": 0,
+   "final": false
+  },
+  "raw/t2": {
+   "model": "gpt-6-luna",
+   "dollars": 0.075871,
+   "held": 0,
+   "final": false
+  },
+  "raw/storm-h": {
+   "model": "gpt-6-luna",
+   "dollars": 0.0,
+   "held": 1.2,
+   "final": false
+  },
+  "raw/riv0-pi": {
+   "model": "gpt-6-luna",
+   "dollars": 0.000617,
+   "held": 0,
+   "final": false
+  },
+  "raw/riv0-hermes": {
+   "model": "gpt-6-luna",
+   "dollars": 0.002456,
+   "held": 0,
+   "final": false
+  },
+  "raw/riv0-openclaw": {
+   "model": "gpt-6-luna",
+   "dollars": 0.00262,
+   "held": 0,
+   "final": false
+  },
+  "raw/riv0-opencode": {
+   "model": "gpt-6-luna",
+   "dollars": 0.001445,
+   "held": 0,
+   "final": false
   }
  }
 }

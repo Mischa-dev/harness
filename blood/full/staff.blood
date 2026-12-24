@@ -22,7 +22,7 @@ pub struct Kit {
 
 /// Every kit, one after the other. The names in `specs` decide what the model can call at all, so a
 /// tool that isn't listed for a worker doesn't exist for it.
-layer harness.policy.Toolbox.All(kit: Kit): harness.policy.Toolbox
+layer harness.policy.Toolbox.All(kit: Kit, seen: Shared<Mutex<Vec<Sight>>>): harness.policy.Toolbox
     needs { harness.host.Office, harness.own.Outlet, harness.mcp.Servers, harness.agent.Door, harness.store.Shelf, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock } {
     fn specs() -> Vec<harness.core.ToolSpec> {
         let all = [s.clone() for s in harness.own.specs() if !kit.worker || s.name == "more"]
@@ -66,9 +66,16 @@ layer harness.policy.Toolbox.All(kit: Kit): harness.policy.Toolbox
             harness.crew.is_free(harness.own.text(call.arguments(), "to"), me, kit.walls.root)?
         }
         if call.name() == SEND_FILE { return kit.give(call.arguments(), me)? }
+        let path = harness.own.text(call.arguments(), "path")
+        let late = match call.name() { "write" | "edit" | "move" => has_changed(seen, me.name, kit.hands, path), _ => false }
+        if late && (call.name() == "write" || call.name() == "move" && harness.own.text(call.arguments(), "to") == "") {
+            fail harness.policy.ToolFailed { why: "nothing was changed: `$path` isn't what you saw any more, because somebody or a program changed it since. Look at it again, and keep what is new" }
+        }
         let before = about_to_change(call, kit.hands)
         if kit.hands.run(call, me.call)? is .Some(out) {
             if !before.is_empty() { note_change("${harness.host.home_of(kit.root, me.name)}/back", me, before, kit.hands) }
+            // An edit doesn't show what else is new in the file.
+            if match call.name() { "look" | "write" => true, "edit" => !late, _ => false } { note_sight(seen, me.name, kit.hands, path) }
             return out
         }
         if harness.mcp.run(call, me)? is .Some(out) { return out }
@@ -94,10 +101,10 @@ pub fn address_of(home: harness.home.Home) -> harness.net.Address {
     if port is .Some(p) { .Loopback(p.to_u16()) } else { .Unix(home.broker.clone()) }
 }
 
-layer harness.host.Staff.Everyone(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>): harness.host.Staff
+layer harness.host.Staff.Everyone(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Shared<Mutex<Vec<Sight>>>): harness.host.Staff
     needs { Broker, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.parts.Web, harness.parts.Programs, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
     fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { harness.host.Unfit, std.sys.IoError } {
-        try { live(root, known, name, mut a)? } catch {
+        try { live(root, known, seen, name, mut a)? } catch {
             harness.settings.Problem { file, line, what } => fail harness.host.Unfit { why: "$file:$line: $what" }
             Oops { what } => fail harness.host.Unfit { why: what }
             _ => ?
@@ -110,7 +117,7 @@ layer harness.host.Staff.Everyone(root: str, known: Shared<Mutex<Vec<harness.par
 
 fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
 
-priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, name: str, mut a: harness.agent.Agent) -> Option<i64>
+priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Shared<Mutex<Vec<Sight>>>, name: str, mut a: harness.agent.Agent) -> Option<i64>
     needs { Broker, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.parts.Web, harness.parts.Programs, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, std.tasks.Tasks }
     fails { harness.host.Unfit, harness.settings.Problem, std.sys.IoError, Oops } {
     Broker.up()?
@@ -165,7 +172,7 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, name: str
         harness.agent.Mind.Http(address_of(home), models, helper.clone()),
     } {
         provide { harness.agent.Mind.Away(name.clone(), address_of(home), away, helper) } {
-            provide { harness.policy.Toolbox.All(kit) } {
+            provide { harness.policy.Toolbox.All(kit, seen) } {
                 // A worker gets what parts forbid, and not what they add. One way through all of this is also one
                 // copy of the agent in the program, and both layers look at the same parts, because a copy of one costs a
                 // third of a turn.
