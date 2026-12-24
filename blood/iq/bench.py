@@ -9,13 +9,13 @@
     bench.py estimate                                   what `minds` would cost with a paid model. Asks nothing
 
 `context` builds every request and looks if what the answer needs is in it. `minds` has a model answer.
-Both let the real runtime live through each history first. The splits are dev, held and
-final. Of the last only totals are shown, and nothing may be tuned after looking at them."""
+Both let the real runtime live through each history first. The splits are dev, held, final, second_dev
+and second_final. Of `final` and `second_final` only totals are shown, and nothing may be tuned after looking at them."""
 import argparse, concurrent.futures, json, os, pathlib, random, subprocess, sys, tempfile, threading
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import cost, evidence, score
+import cost, evidence, make_cases, score
 
 # How each works. `past` comes from rivals.py and takes the place of what the runtime would look up.
 SYSTEMS = {
@@ -160,7 +160,7 @@ def save(o, name, what):
 
 def estimate(o):
     """From the requests that `context` built. A question takes about 1.6 calls, as the agent sometimes looks further."""
-    for split, questions in (("dev", 60), ("held", 120), ("final", 90)):
+    for split, questions in (("dev", 60), ("held", 120), ("final", 90), ("second_dev", 60), ("second_final", 90)):
         d = json.loads((HERE.parent / f"docs/context-{split}.json").read_text())["evidence"] if (HERE.parent / f"docs/context-{split}.json").exists() else None
         if not d: print(f"{split}: run `bench.py context --split {split}` first"); continue
         print(f"\n{split}: {questions} questions, 3 times each. Price: ${o.input} and ${o.output} for a million tokens in and out, nothing cached")
@@ -170,7 +170,7 @@ def estimate(o):
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("what", choices=["context", "minds", "estimate"]); a.add_argument("--split", choices=["dev", "held", "final"], default="dev"); a.add_argument("--out"); a.add_argument("--port", type=int, default=0)
+    a.add_argument("what", choices=["context", "minds", "estimate"]); a.add_argument("--split", choices=make_cases.SPLITS, default="dev"); a.add_argument("--out"); a.add_argument("--port", type=int, default=0)
     a.add_argument("--serve", help="start this one of models.py, and stop it at the end"); a.add_argument("--ctx", type=int, default=16384)
     a.add_argument("--model", default="local"); a.add_argument("--systems", help="some of the ways, with commas between them"); a.add_argument("--only"); a.add_argument("--raw", help="keep the answers here, and go on from what is there")
     a.add_argument("--web"); a.add_argument("--price"); a.add_argument("--most", type=float); a.add_argument("--send", action="append"); a.add_argument("--runs", type=int, default=1); a.add_argument("--jobs", type=int, default=0)
