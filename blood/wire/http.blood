@@ -78,7 +78,7 @@ priv fn header_in(fields: [u8], name: str) -> Option<[u8]> from { fields } {
 
 /// The head of a model call. The broker adds the key.
 pub fn head(p: Profile, extra: Vec<(str, str)>, length: u64) -> std.bytes.Bytes fails { Failure } {
-    let unsafe: Failure = .Rejected { status: 0, code: "unsafe_header" }
+    let unsafe: Failure = .Rejected { status: 0, code: "unsafe_header", said: "" }
     if !is_path(p.path) { fail unsafe }
     let out = std.bytes.Bytes.with_capacity(256)
     out.push_str("POST ${p.path} HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\n")

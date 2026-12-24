@@ -173,7 +173,7 @@ priv fn Calls.over(mut c: Calls, n: u64, move end: Result<harness.core.Reply, ha
     if i < c.all.len() { c.places.insert(c.all[i].n, i) }
     let event: harness.core.Event = match move end {
         .Ok(reply) => .Replied { cost: s.call.profile.cost(reply.usage), reply }
-        .Err(e) => .Failed { why: e.why, retry_after_ms: e.retry_after_ms }
+        .Err(e) => e.event()
     }
     let (name, model) = (s.name.clone(), s.call.profile.model.clone())
     s.close()

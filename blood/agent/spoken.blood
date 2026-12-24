@@ -66,9 +66,10 @@ pub fn Shown.line(s: Shown) -> str {
         .Called { call, name, failed, gave, outside } => { f.text("called", name); f.number("call", call.to_i64()); f.yes("failed", failed); f.yes("outside", outside); f.text("gave", gave) }
         .NeedsYes { call, name, arguments, why } => { f.number("needs_yes", call.to_i64()); f.text("tool", name); f.text("with", arguments); f.text("why", why) }
         .Answered { call, yes } => { f.number("answered", call.to_i64()); f.yes("yes", yes) }
-        .Failed { why, again } => {
+        .Failed { why, again, said } => {
             f.text("no_answer", match why { .Busy => "busy", .Rejected => "refused", .Interrupted => "interrupted", .Lost => "lost" })
             f.number("again", again)
+            f.text("because", said)
         }
         .Paused { why } => f.text("paused", why)
         .Hired(_) | .Dismissed(_) => {}

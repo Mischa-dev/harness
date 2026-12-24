@@ -89,9 +89,9 @@ priv fn cookie_in(header: str) -> str {
 ///
 /// `new` with a name begins to listen to an agent there is a folder for.
 priv const BEGIN: str = "new"
-priv const TALK: str = "to say key answer yes stop resume"
+priv const TALK: str = "to say key files answer yes stop resume"
 priv const LOOK: str = "show of id last before from n words"
-priv const CHANGE: str = "change of id key text to words"
+priv const CHANGE: str = "change of id key text to words call any"
 
 /// The line, written anew, or nothing if there is something else in it.
 fn allowed(body: str) -> str {
@@ -101,6 +101,15 @@ fn allowed(body: str) -> str {
     // What it is about comes first in each list, and has to be a word.
     let about = if v.get_view("show") is .Some(_) { LOOK } else if v.get_view("change") is .Some(_) { CHANGE } else if v.get_view("new") is .Some(_) { BEGIN } else { TALK }
     for i in 0..keys.len() { if !is_in(keys[i], about) { return "" } }
+    // The page brings its own files. A path would let it read anything that is the owner's.
+    if v.get_view("files") is .Some(files) {
+        if !files.is_array() { return "" }
+        for i in 0..files.len() {
+            let .Some(f) = files.at_view(i) else { return "" }
+            let .Object { keys: names, .. } = f else { return "" }
+            for j in 0..names.len() { let n = names[j]; if n != "name" && n != "data" { return "" } }
+        }
+    }
     let .Some(first) = v.get_view(about[..about.find(" ") ?? about.len()]) else { return "" }
     if first.as_str() is .Some(_) { std.json.encode(v) } else { "" }
 }

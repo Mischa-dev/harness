@@ -86,6 +86,28 @@ test "words are sent, commands are obeyed, and what looks like one but isn't is 
     assert presses(mut t, 5, [.Text("one"), .Text("\\"), .Enter]).is_empty() && t.editor.text == "one\n"
 }
 
+test "a yes can be for good" {
+    let t = new_talk()
+    assert presses(mut t, 5, [.Text("/always"), .Enter]).is_empty()
+    hears(mut t, 0, ["{\"from\":\"ada\",\"needs_yes\":7,\"tool\":\"bank__pay\",\"with\":\"{}\",\"why\":\"\"}"])
+    assert presses(mut t, 5_000, [.Paste("/always"), .Enter]) == ["{\"change\":\"allow\",\"of\":\"ada\",\"call\":7,\"any\":false}"]
+    assert presses(mut t, 5_000, [.Paste("/always any"), .Enter]) == ["{\"change\":\"allow\",\"of\":\"ada\",\"call\":7,\"any\":true}"]
+    assert presses(mut t, 5_000, [.Paste("/always bank"), .Enter]).is_empty()
+}
+
+test "a file goes along with what is written, however its path is written" {
+    let t = Talk { here: "/work", home: "/home/sam", ..new_talk() }
+    let first = presses(mut t, 5, [.Paste("/file shots/a.png what is this?"), .Enter])
+    assert first == ["{\"to\":\"ada\",\"say\":\"what is this?\",\"key\":\"chat 5 1\",\"files\":[{\"path\":\"/work/shots/a.png\"}]}"]
+    assert t.above[t.above.len() - 1].contains("with a.png")
+    assert presses(mut t, 5, [.Paste("/file ~/My\\ trip.jpg"), .Enter]).is_empty() && presses(mut t, 5, [.Paste("/file '/tmp/b c.txt'"), .Enter]).is_empty()
+    assert presses(mut t, 5, [.Text("look"), .Enter])[0].contains("\"files\":[{\"path\":\"/home/sam/My trip.jpg\"},{\"path\":\"/tmp/b c.txt\"}]")
+    assert !presses(mut t, 5, [.Text("again"), .Enter])[0].contains("files")
+    let _ = presses(mut t, 5, [.Paste("/file x"), .Enter])
+    let _ = presses(mut t, 5, [.Paste("/file"), .Enter])
+    assert t.files.is_empty()
+}
+
 test "ctrl-c clears, then stops, then leaves" {
     let t = new_talk()
     t.busy = true

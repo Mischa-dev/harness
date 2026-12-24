@@ -17,20 +17,20 @@ A running harness also uses these:
 
 - **Linux only.** macOS and Windows would need other sandboxes and other ways to wait.
 - **The page is for this machine only.** To see it from elsewhere, use `ssh -L`. Limits, permissions and skills are files, and no face changes them.
-- **Files can't be sent from the page or the terminal yet,** and neither shows pictures. Telegram and your own programs can.
+- **The page takes about 700 KB of files with a message.** It makes large pictures smaller to fit. `/file` in the terminal and `harness ask --file` take 20 MB. Neither the page nor the terminal shows pictures.
 - **A note you leave** is in sight when a conversation begins, and later only comes up when its words fit what you say.
 - **A stop within a moment of sending** can come before the agent has begun. Then it does nothing, and you have to stop it again.
 - **The C library is the small agent.** It has your tools, notes, reminders and history, but no programs, MCP or workers, and a message can't interrupt a call that is under way. It still needs the broker beside it. There is no WASM build.
 - **No sound.** A recording is kept, and nothing here listens to it. [Channels](channels.md#voice) says where that would go.
 - **PDFs are read as text,** by `pdftotext` if it is installed. Scans and drawings in them are lost. Office documents can't be read.
-- **Pictures were tried with stand-ins only,** in all three formats. Whether a real model finds what it should in them isn't known.
+- **Pictures were tried with one real model,** in both of OpenAI's formats, and with a stand-in for Anthropic's.
 - **The small programs and the C library take no files.**
-- **OpenAI's Responses was never tried for real.** It follows OpenAI's published types and was tested with stand-ins. What a model thought is sealed for the account it came from, so after a change of account or provider in the middle of a conversation, requests may be refused until that conversation is put away.
+- **OpenAI's Responses was tried with one model,** GPT-6 Luna, for tasks, tools, pictures and cached conversations. What a model thought is sealed for the account it came from, so after a change of account or provider in the middle of a conversation, requests may be refused until that conversation is put away.
 - **Side by side:** what a model asks MCP servers to read in one step goes out at once, up to 16, and so do the readers of what strangers wrote. What changes something, and the tools of parts, go one after the other.
-- **Channels:** the terminal, the browser, Telegram, webhooks both ways, scripts, Agent Workspace as an example in Python, and any other you write. Mail needs a gateway in front of `webhook`. Files in Agent Workspace aren't carried.
+- **Channels:** the terminal, the browser, Telegram, webhooks both ways, scripts, Agent Workspace as an example in Python, and any other you write. Mail has a channel in `consumers/mail`, tried with a pretend server only. Files in Agent Workspace aren't carried.
 - **`harness phone` serves one agent**, and only in private chats. Albums come as a message each, and changes to a message are ignored. It was tested with a stand-in for Telegram and never with the real service.
-- **Web pages are read without a browser.** Pages that need JavaScript come out empty. There is no search: connect a search service that speaks MCP.
-- **Workers share the work area** and can't change what another worker has. There are no separate git worktrees. The agent can commit and change branches with `git yes`. It can't push, merge, rebase or throw changes away, and workers have no git.
+- **Web pages are read without a browser.** Pages that need JavaScript come out empty. The assistant pack has a part that searches with Brave, for which you need a key.
+- **Workers share the work area** and can't change what another worker has. Only the coder in `consumers/coder` gives each piece of work a git worktree. The agent can commit and change branches with `git yes`. It can't push, merge, rebase or throw changes away, and workers have no git.
 - **No signing in with an account.** Providers need an API key.
 
 ## Weak spots
@@ -58,6 +58,7 @@ A running harness also uses these:
 
 ## Measured, and not as good as hoped
 
+- **The store takes about three times the size of the words.** 159 KB for 54 KB in [Infinity's benchmark](research/speed.md#its-benchmark-on-the-same-machine), where Infinity takes 104. The state repeats the conversation that the log has too.
 - An answer takes 2 to 3 ms and not less than one. It waits for the disk, looks through the past, and wakes the agent twice.
 - A search for a word that is in every message still goes through all of them: about 94 ms and 100 MB for a million messages, and under 1 ms for 10,000.
 - The lookup before a turn gets slower as a life gets longer: 3.1 ms after 9,900 turns and 5.9 after 29,700, without a disk. At the start of a life it is 0.03.

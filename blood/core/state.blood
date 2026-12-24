@@ -27,6 +27,10 @@ pub struct State {
     /// Model calls that failed in a row, and when to try again.
     pub failures: u64 = 0
     pub retry_at: i64 = 0
+    /// How many of them were refused, and why the last one was.
+    pub refused: u64 = 0
+    pub refusal: str = ""
+    pub refused_at: i64 = 0
     /// How many calls there have been. Each call's number is its name in the log.
     pub numbered: u64 = 0
     pub workers: Vec<Worker> = []
@@ -195,7 +199,7 @@ pub struct Turn {
     pub reply_to: str = ""
     /// What the reply is for. If the owner breaks in, it goes back to the inbox to be answered next.
     pub owed: Option<Arrival> = .None
-    /// Steps in a row where every call failed.
+    /// Steps in a row where every call failed or the answer was cut off.
     pub stuck: u64 = 0
     /// This turn's last words become the handoff.
     pub closing: bool = false

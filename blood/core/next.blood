@@ -75,9 +75,9 @@ pub const UNKNOWN: str = "The runtime stopped while this was running. It may or 
 pub fn next(s: State, rules: Rules, now: i64) -> Step {
     if s.asking { return .Rest { until: .None } }
     if s.paused is .Some(why) {
-        // A new day brings a new budget.
-        if why == NO_MONEY {
-            if broke(s, rules, now) is .None { return .Record(.Resumed) }
+        // A new day brings a new budget. A provider that refused may take it by then, and it costs nothing to ask.
+        if why == NO_MONEY || s.refused >= MOST_REFUSED {
+            if if s.refused >= MOST_REFUSED { day_of(now, rules) > day_of(s.refused_at, rules) } else { broke(s, rules, now) is .None } { return .Record(.Resumed) }
             return .Rest { until: .Some((day_of(now, rules) + 1) * DAY - rules.offset.to_i64() * 60_000) }
         }
         if why != TOO_MANY_MESSAGES { return .Rest { until: .None } }
@@ -193,6 +193,9 @@ priv fn unread_words(s: State) -> Option<Step> {
 
 const NO_MONEY: str = "today's budget is used up"
 /// What stops an agent that sends one message after another.
+/// Refusals in a row, some 15 seconds, after which the owner has to put something right.
+const MOST_REFUSED: u64 = 4
+
 pub const TOO_MANY_MESSAGES: str = "it sent too many messages in the last hour"
 
 /// Whether there is money for `n` calls at the same time.
@@ -200,6 +203,7 @@ pub fn State.can_pay(s: State, rules: Rules, now: i64, n: u64) -> bool { broke(s
 
 /// Why the next model call can't be paid for.
 priv fn broke(s: State, rules: Rules, now: i64) -> Option<str> {
+    if s.refused >= MOST_REFUSED { return .Some("the model's provider refuses its requests${if s.refusal == "" { "" } else { ": ${s.refusal.strip_suffix(".") ?? s.refusal}" }}") }
     let spent = if s.budget.day == day_of(now, rules) { s.budget.spent } else { 0 }
     if s.budget.total.saturating_add(rules.reserve) > rules.total_limit { return .Some("its whole budget is used up") }
     if spent.saturating_add(rules.reserve) > rules.daily_limit { .Some(NO_MONEY) } else { .None }

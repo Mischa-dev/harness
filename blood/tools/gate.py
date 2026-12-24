@@ -34,8 +34,11 @@ def make_fixed():
     assert at.startswith(RULES["fixed"]), f"bin/fixed is at {at} and should be at {RULES['fixed']}"
     if (FIXED / "yard").exists() and (FIXED / "harness").exists(): return
     shutil.copytree(GATE / "yard", top / "blood/tools/gate/yard", dirs_exist_ok=True)
+    # The model behind an agent couldn't be asked several things at once yet, so its stand-in can't say how.
+    program = top / "blood/tools/gate/yard/yard.blood"
+    program.write_text("".join(l for l in program.read_text().splitlines(True) if not l.lstrip().startswith("fn help(")))
     space = top / "blood/workspace.blood"; text = space.read_text()
-    if '"yard"' not in text: space.write_text(text.replace('"wire"] }', '"tools/gate/yard", "wire"] }'))
+    if "gate/yard" not in text: space.write_text(text.replace('"wire"] }', '"tools/gate/yard", "wire"] }'))
     if not (FIXED / "harness").exists(): subprocess.run(["make", "small", "OUT=bin/small"], cwd=top / "blood", check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["blood", "build", "harness.yard.main", "--release", "--opt", "z", "--lto", "full", "-o", FIXED / "yard"], cwd=top / "blood/tools/gate/yard", check=True, stdout=subprocess.DEVNULL, env={**os.environ, "BLOOD_CC": str(top / "blood/tools/small-clang")})
 

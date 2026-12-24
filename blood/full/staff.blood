@@ -123,6 +123,8 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, name: str
         rules.daily_limit = std.u64.MAX
         rules.total_limit = w.limit
         walls.only_change = .Some(w.changes.clone())
+        // What the owner allowed it for good, they allowed the agent they know.
+        walls.standing = []
     }
     let parts = parts_of(home, me, known)?
     for p in parts { for s in p.shape.sections { system.push("\n\n$s") } }

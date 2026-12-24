@@ -141,10 +141,17 @@ fn export(root: str, given: Vec<str>) needs { Machine } fails { std.sys.IoError,
 /// Code 0 says that there is an answer, 1 that something is wrong, and this that it needs a yes first.
 const NEEDS_YES: u8 = 3
 
-/// `harness ask [NAME] [WORDS] [--json]`, with standard input after the words if there is any.
+/// `harness ask [NAME] [WORDS] [--file PATH] [--json]`, with standard input after the words if there is any.
 fn ask_once(root: str, given: Vec<str>) -> u8 needs { Machine } fails { std.sys.IoError, Oops } {
     let args = given.clone()
     let json = flag(mut args, "--json")
+    let files: Vec<str> = []
+    let (here, home) = here_and_home()
+    while args.find_index({ a => a == "--file" }) is .Some(i) {
+        let _ = args.try_remove(i)
+        if i >= args.len() { fail Oops { what: "Say which file: harness ask [NAME] --file PATH WORDS", code: 2 } }
+        if args.try_remove(i) is .Some(path) { files.push(full_path(path, here, home)) }
+    }
     let name = agent_in(root, mut args)?
     let words = std.text.join(args, " ")
     if !std.sys.Stdio.is_tty(0) {
@@ -159,7 +166,7 @@ fn ask_once(root: str, given: Vec<str>) -> u8 needs { Machine } fails { std.sys.
     let key = "ask ${std.sys.Clock.wall().ns}"
     line.send("{\"new\":${std.json.encode(name)}}")?
     line.send("{\"show\":\"agents\",\"id\":\"before\"}")?
-    line.send("{\"to\":${std.json.encode(name)},\"say\":${std.json.encode(words)},\"key\":${std.json.encode(key)}}")?
+    line.send("{\"to\":${std.json.encode(name)},\"say\":${std.json.encode(words)},\"key\":${std.json.encode(key)}${with_files(files)}}")?
     let heard = false
     let answers: Vec<str> = []
     let used: Vec<str> = []

@@ -25,6 +25,8 @@ pub fn State.apply(mut s: State, entry: Entry) {
                 key: key.clone(), from: called(from, trust), text: text.clone(), at: s.at,
                 trust, read: trust != .Outside, urgent, reply_to: reply_to.clone(),
             })
+            // The owner may have put it right by now, so the provider is asked once more.
+            if trust == .Owner && s.refused >= MOST_REFUSED { s.refused = MOST_REFUSED - 1; s.retry_at = 0; s.paused = .None }
         }
         .Sifted { worth } => for a in mut s.inbox { if a.is_talk() { a.worth = if worth { .Yes } else { .No } } }
         .Digested { key, account } => {
@@ -47,30 +49,18 @@ pub fn State.apply(mut s: State, entry: Entry) {
             if !s.asking { return }
             s.asking = false
             s.failures = 0
+            s.refused = 0
             s.budget.spend(cost)
             let job = s.thinking()
             if job != 0 { s.came(job, .Reply(reply.clone())); return }
             s.take_reply(reply)
         }
-        .Failed { why, retry_after_ms } => {
-            if s.asking {
-                s.asking = false
-                // The provider may have done the work before it failed, unless it said it didn't.
-                s.budget.spend(if why is .Busy | .Rejected { 0 } else { s.budget.reserved })
-                // Neither a busy provider nor someone breaking in is the turn going in circles.
-                let job = s.thinking()
-                // Asking the same again would be refused again. The code of the job can do something else.
-                if job != 0 && why is .Rejected { s.came(job, .Text { text: "The model's provider refused this request.", failed: true, outside: false }); return }
-                // A loop that listens decides what the news means for what it was asking.
-                if job != 0 && why is .Interrupted && s.listens(job) { s.came(job, .Text { text: "", failed: false, outside: false }) }
-                if why is .Rejected { s.without_pictures() }
-                if why is .Busy | .Interrupted { s.edit_turn { mut t => t.steps -= std.num.min<u64>(t.steps, 1) } }
-            }
-            if why is .Busy | .Rejected {
-                s.failures += 1
-                s.retry_at = s.at + backoff(s.failures, retry_after_ms)
-            }
+        .Refused { said } => {
+            s.refusal = said.clone()
+            s.refused_at = s.at
+            s.failed(.Rejected, 0)
         }
+        .Failed { why, retry_after_ms } => s.failed(why, retry_after_ms)
 
         .Started { call, messages } => {
             for _ in 0..std.num.min<u64>(messages, 1_000) { s.budget.messages.push(s.at) }
@@ -163,8 +153,12 @@ pub fn State.apply(mut s: State, entry: Entry) {
         .GaveUp => {
             if s.asking || s.calls.len() > 0 { return }
             let .Some(t) = s.turn else { return }
+            let n = s.messages.len()
+            let cut = n > 0 && s.messages[n - 1].parts.any({ p => p is .Text(text) && text == CUT_OFF })
             s.show("This turn went on for too long, or in circles, so it ended here.")
-            let why = if t.stuck < STUCK { "because this took more steps than I may use at once" } else {
+            let why = if t.stuck < STUCK { "because this took more steps than I may use at once" } else if cut {
+                "because my answers reach the most the model may write at once before they are done. Give the model a higher `max_output` in the settings, or let it think less"
+            } else {
                 let last = s.last_failure()
                 if last == "" { "because I went in circles" } else { "because nothing I tried worked. The last thing I got was: $last" }
             }
@@ -176,7 +170,8 @@ pub fn State.apply(mut s: State, entry: Entry) {
         .Paused { why } => s.paused = .Some(why.clone())
         .Resumed => {
             // Resuming is the owner's yes to a fresh allowance of whatever ran out.
-            if s.paused != .Some(TOO_MANY_MESSAGES) { s.budget.spent = 0 }
+            if s.paused != .Some(TOO_MANY_MESSAGES) && s.refused < MOST_REFUSED { s.budget.spent = 0 }
+            s.refused = 0
             s.paused = .None
             s.failures = 0
             s.retry_at = 0
@@ -329,7 +324,9 @@ priv fn State.take_reply(mut s: State, reply: Reply) {
     }
     if s.calls.len() > 0 { return }
     if reply.stop == .Length {
-        s.show("Your last reply was too long and was cut off. Carry on in smaller pieces.")
+        // One that thought until its limit has said nothing, and will most likely do so again.
+        s.edit_turn { mut t => t.stuck += if words.trim() == "" { 2 } else { 1 } }
+        s.show(CUT_OFF.clone())
         return
     }
     // Or else what comes next would look like more of the same message.
@@ -366,6 +363,8 @@ priv fn State.fire(mut s: State, key: str, next: Option<i64>) {
         .None => s.due.retain { d => d.key != key }
     }
 }
+
+const CUT_OFF: str = "Your last reply was too long and was cut off. Carry on in smaller pieces."
 
 /// Rounds without progress, one after another, before a turn is ended.
 const STUCK: u64 = 6
@@ -480,6 +479,32 @@ fn State.edit_turn(mut s: State, edit: (mut Turn) -> ()) {
     let .Some(turn) = std.mem.replace(mut s.turn, .None) else { return }
     edit(mut turn)
     s.turn = .Some(turn)
+}
+
+/// A model gave no answer.
+priv fn State.failed(mut s: State, why: Failure, retry_after_ms: u64) {
+    if s.asking {
+        s.asking = false
+        // The provider may have done the work before it failed, unless it said it didn't.
+        s.budget.spend(if why is .Busy | .Rejected { 0 } else { s.budget.reserved })
+        // Neither a busy provider nor someone breaking in is the turn going in circles.
+        let job = s.thinking()
+        // Asking the same again would be refused again. The code of the job can do something else.
+        if job != 0 && why is .Rejected {
+            s.came(job, .Text { text: "The model's provider refused this request.", failed: true, outside: false })
+            return
+        }
+        // A loop that listens decides what the news means for what it was asking.
+        if job != 0 && why is .Interrupted && s.listens(job) { s.came(job, .Text { text: "", failed: false, outside: false }) }
+        // A picture may be what is wrong. If the provider names something else, it goes only when nothing else is left.
+        if why is .Rejected && (s.refusal == "" || s.refusal.lower().contains("image") || s.refused + 2 >= MOST_REFUSED) { s.without_pictures() }
+        if why is .Busy | .Interrupted { s.edit_turn { mut t => t.steps -= std.num.min<u64>(t.steps, 1) } }
+    }
+    s.refused = if why is .Rejected { s.refused + 1 } else { 0 }
+    if why is .Busy | .Rejected {
+        s.failures += 1
+        s.retry_at = s.at + backoff(s.failures, retry_after_ms)
+    }
 }
 
 /// 2 seconds, doubling to 10 minutes, or longer if the provider says so.

@@ -92,7 +92,7 @@ pub fn effects(name: str, arguments: std.json.Value) -> Option<Vec<harness.polic
     .Some(match w.found.tool.may {
         .Read => []
         .Act => [.Action { name: shown_name(w.found.server, w.found.tool.name) }]
-        .Ask => [.Action { name: "contact_outside" }]
+        .Ask => [.Ask("you set this tool to ask first")]
     })
 }
 

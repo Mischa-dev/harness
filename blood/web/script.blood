@@ -159,7 +159,7 @@ function hear(v) {
   else if ("answered" in v) { const a = asks.get(v.answered); if (a) note(`You said ${v.yes ? "yes" : "no"} to ${gist(a.tool, a.with)}.`); asks.delete(v.answered); questions(); fresh(); }
   else if ("no_answer" in v) {
     const again = v.again > Date.now() ? ` It is asked again in ${Math.ceil((v.again - Date.now()) / 1000)} s.` : "";
-    const why = {busy: "The model can't be reached, or is busy.", refused: "The model's provider refuses the request. `harness doctor` says why.", lost: "The answer got lost."}[v.no_answer];
+    const why = {busy: "The model can't be reached, or is busy.", refused: "The model's provider refuses the request" + (v.because ? ": " + clean(v.because) : ". `harness doctor` says why."), lost: "The answer got lost."}[v.no_answer];
     if (why) note(why + again, true);
   }
   else if ("paused" in v) { settle(); busy = false; note(`Paused, because ${clean(v.paused)}.`, true); fresh(); }
@@ -337,12 +337,17 @@ function questions() {
     if (args && typeof args === "object") for (const [k, v] of Object.entries(args)) list.append(make("dt", {textContent: spelled(k)}), make("dd", {textContent: (typeof v === "string" ? v : JSON.stringify(v)).split("\n").map(spelled).join("\n")}));
     else list.append(make("dd", {textContent: spelled(a.with)}));
     const yes = make("button", {className: "yes", textContent: "Allow", disabled: true}), no = make("button", {textContent: "Don't allow", disabled: true});
-    const e = make("div", {className: "question"}, make("h2", {textContent: `${me} wants to use ${spelled(a.tool)}`}), list, make("p", {className: "why", textContent: a.why ? "Why: " + clean(a.why) : ""}), make("div", {className: "row"}, yes, no));
+    const always = make("button", {textContent: "Don't ask again\u2026", disabled: true}), same = make("button", {textContent: "Always allow exactly this"}), any = make("button", {textContent: `Always allow all of ${spelled(a.tool)}`});
+    const sure = make("div", {className: "row", hidden: true}, same, any); always.setAttribute("aria-expanded", "false");
+    always.onclick = () => { sure.hidden = !sure.hidden; always.setAttribute("aria-expanded", String(!sure.hidden)); };
+    const forGood = async all => { same.disabled = any.disabled = true; if (await tell({change: "allow", of: me, call: a.call, any: all})) note(`${me} won't ask for that again. The line is in its settings.`); else same.disabled = any.disabled = false; };
+    same.onclick = () => forGood(false); any.onclick = () => forGood(true);
+    const e = make("div", {className: "question"}, make("h2", {textContent: `${me} wants to use ${spelled(a.tool)}`}), list, make("p", {className: "why", textContent: a.why ? "Why: " + clean(a.why) : ""}), make("div", {className: "row"}, yes, no, always), sure);
     e.dataset.call = a.call;
     const answer = async which => { yes.disabled = no.disabled = true; if (!await tell({to: me, answer: a.call, yes: which})) yes.disabled = no.disabled = false; };
     yes.onclick = () => answer(true); no.onclick = () => answer(false);
     // It may have come up under a finger that was on its way to something else.
-    setTimeout(() => { yes.disabled = no.disabled = false; }, 600);
+    setTimeout(() => { yes.disabled = no.disabled = always.disabled = false; }, 600);
     box.append(e);
   }
   if (document.hidden && asks.size > known.size) document.title = "(yes?) " + me;
@@ -356,16 +361,50 @@ $("hint").textContent = coarse ? "" : "Enter sends, shift-enter makes a new line
 $("hint").classList.add("keys");
 let written = [], back = 0, picked = 0;
 function grow() { say.style.height = "auto"; say.style.height = say.scrollHeight + "px"; }
+// Files go in the line itself, and the harness takes a megabyte in one. So large pictures are made smaller, to what a model looks at anyway.
+const ROOM = 700000; let files = [];
+async function smaller(f) {
+  const p = await createImageBitmap(f), by = Math.min(1, 1600 / Math.max(p.width, p.height)), c = new OffscreenCanvas(Math.max(1, Math.round(p.width * by)), Math.max(1, Math.round(p.height * by)));
+  c.getContext("2d").drawImage(p, 0, 0, c.width, c.height);
+  return c.convertToBlob({type: "image/jpeg", quality: .85});
+}
+async function bring(list) {
+  trouble("");
+  for (const f of list) {
+    let data = f, name = f.name || "picture.png";
+    if (f.size > ROOM / 2 && /^image\/(png|jpeg|webp)$/.test(f.type)) try { data = await smaller(f); name = name.replace(/\.\w+$/, "") + ".jpg"; } catch {}
+    if (files.length >= 10) { trouble("Ten files are the most for one message."); break; }
+    if (files.reduce((n, x) => n + x.data.size, data.size) > ROOM) { trouble(`${brief(name, 60)} is too large to send from here. In a terminal \`harness chat\` takes up to 20 MB, with /file.`); continue; }
+    files.push({name, data});
+  }
+  goes(); say.focus();
+}
+function goes() {
+  $("files").replaceChildren(...files.map(f => {
+    const off = make("button", {type: "button", textContent: "\u00d7"}); off.setAttribute("aria-label", "Leave out " + brief(f.name, 60));
+    off.onclick = () => { files = files.filter(x => x !== f); goes(); say.focus(); };
+    return make("li", {}, brief(f.name, 60), off);
+  }));
+  $("files").hidden = !files.length;
+}
+const packed = f => new Promise((good, bad) => { const r = new FileReader(); r.onload = () => good({name: f.name, data: r.result.slice(r.result.indexOf(",") + 1)}); r.onerror = bad; r.readAsDataURL(f.data); });
+$("attach").onclick = () => $("pick").click();
+$("pick").onchange = e => { bring([...e.target.files]); e.target.value = ""; };
+say.onpaste = e => { const all = [...e.clipboardData.files]; if (all.length) { e.preventDefault(); bring(all); } };
+$("talk").ondragover = e => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); $("talk").classList.add("over"); } };
+$("talk").ondragleave = e => { if (!$("talk").contains(e.relatedTarget)) $("talk").classList.remove("over"); };
+$("talk").ondrop = e => { e.preventDefault(); $("talk").classList.remove("over"); bring([...e.dataTransfer.files]); };
 async function send() {
-  const words = say.value.trim(); if (!words || lost) return;
+  const words = say.value.trim(); if (!words && !files.length || lost) return;
   if (words === "/stop") { say.value = ""; grow(); return halt(); }
   if (words === "/resume") { say.value = ""; grow(); return tell({to: me, resume: true}); }
   if (past) { past = false; await wants("life", {last: 60}, "newest"); }
   const key = `web ${Date.now()} ${++sent} ${Math.random().toString(36).slice(2, 8)}`;
-  written.push(words); back = written.length; say.value = ""; grow(); suggest();
+  const along = files; files = []; goes();
+  if (words) written.push(words); back = written.length; say.value = ""; grow(); suggest();
   settle(); steps = null; mine.set(key, {words}); trouble("");
-  add(said("you", words, Date.now())); bottom(); start();
-  if (!await tell({to: me, say: words, key})) { trouble("That didn't arrive. It is still here to send again."); say.value = words; grow(); $("log").lastChild?.remove(); busy = false; standing(); }
+  add(said("you", [words, along.length ? `(with ${along.map(f => brief(f.name, 60)).join(", ")})` : ""].filter(Boolean).join("\n\n"), Date.now())); bottom(); start();
+  if (!await tell({to: me, say: words, key, ...along.length ? {files: await Promise.all(along.map(packed))} : {}})) { files = along; goes(); trouble("That didn't arrive. It is still here to send again."); say.value = words; grow(); $("log").lastChild?.remove(); busy = false; standing(); }
 }
 function halt() { stopping = true; tell({to: me, stop: true}); }
 $("compose").onsubmit = e => { e.preventDefault(); send(); };

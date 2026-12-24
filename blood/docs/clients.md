@@ -134,8 +134,9 @@ A text over 4,000 bytes has `"cut":true`. **`entry`** with `"n":N` gives the `th
 | `"change":"note","key":"tea","text":"likes it green"` | Leave a note, in place of one with this key. Up to 4,000 bytes |
 | `"change":"forget","key":"tea"` | Take a note away. What was said stays in the log |
 | `"change":"forget","words":"…"` | Wipe everything with these words from what she can look up |
+| `"change":"allow","call":7` | Say yes to call 7, which waits for one, and never be asked for the same tool with the same arguments again. With `"any":true` for every call of this tool. It becomes an `allow` line in her settings |
 
-What she may do, spend and reach can't be changed here. That is in her settings, which are files of yours.
+Nothing else of what she may do, spend and reach can be changed here. That is in her settings, which are files of yours.
 
 ## For the machine's owner
 

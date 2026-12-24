@@ -156,6 +156,67 @@ test "a handoff loses neither who waits nor what is unfinished" {
     assert next(s, .{}, s.at) is .Rest { .. } && s.inbox.is_empty()
 }
 
+test "answers that never end don't go on for ever, and the owner hears what to change" {
+    for (text, most) in [("", 3u64), ("and so on", 6)] {
+        let s = after([asks("bo", .Team, "chat/1")])
+        let n: u64 = 0
+        loop {
+            match next(s, .{}, s.at) {
+                .Ask => {
+                    s.apply(.{ at: s.at, event: .Asked { reserve: 0, offset: 0 } })
+                    let parts: Vec<Part> = if text == "" { [] } else { [.Text(text.clone())] }
+                    s.apply(.{ at: s.at, event: .Replied { reply: .{ parts, usage: .{}, stop: .Length }, cost: 0 } })
+                    n += 1
+                }
+                .Record(e) => s.apply(.{ at: s.at, event: e.clone() })
+                .Run { call, .. } => { assert call.arguments.contains("max_output"); break }
+                _ => { assert false; break }
+            }
+            assert n < 20
+        }
+        assert n == most && s.turn is .None
+    }
+}
+
+/// The provider refuses `n` times in a row.
+fn refuse(mut s: State, n: u64) {
+    for _ in 0..n {
+        let at = std.num.max<i64>(s.retry_at, s.at)
+        s.apply(.{ at, event: .Asked { reserve: 5, offset: 0 } })
+        s.apply(.{ at, event: .Refused { said: "No such parameter." } })
+    }
+}
+
+test "a provider that goes on refusing is asked no more until the owner writes, resumes or a day has gone" {
+    let s = after([asks("owner", .Owner, ""), .Spent { cost: 9, offset: 0 }])
+    refuse(mut s, 3)
+    assert next(s, .{}, s.retry_at) is .Ask
+    refuse(mut s, 1)
+    let .Record(stop) = next(s, .{}, s.retry_at) else { assert false; return }
+    assert stop == .Paused { why: "the model's provider refuses its requests: No such parameter" }
+    s.apply(.{ at: s.at, event: stop })
+    assert next(s, .{}, s.at + HOUR) is .Rest { until: .Some(_) }
+    // Tomorrow it may take it.
+    assert next(s, .{}, s.at + DAY) is .Record(.Resumed)
+    // Someone else's words don't change that. The owner's do, for one more try.
+    let other = s.clone()
+    other.apply(.{ at: s.at, event: asks("bo", .Team, "chat/1") })
+    assert next(other, .{}, s.at) is .Rest { .. }
+    let again = s.clone()
+    again.apply(.{ at: s.at, event: asks("again", .Owner, "") })
+    assert next(again, .{}, s.at) is .Ask
+    refuse(mut again, 1)
+    assert next(again, .{}, again.retry_at) is .Record(.Paused { .. })
+    // To go on is no yes to more money.
+    s.apply(.{ at: s.at, event: .Resumed })
+    assert next(s, .{}, s.at) is .Ask && s.budget.spent == 9
+    // An answer makes it forget them all.
+    refuse(mut s, 3)
+    s.apply(.{ at: s.at, event: .Asked { reserve: 5, offset: 0 } })
+    s.apply(.{ at: s.at, event: replies("hello") })
+    assert s.refused == 0 && s.failures == 0
+}
+
 test "a long outage drops nothing, and a turn in circles tells whoever waits" {
     let s = after([asks("bo", .Team, "chat/1")])
     for _ in 0..200 {

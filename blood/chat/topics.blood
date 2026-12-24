@@ -90,6 +90,7 @@ Scripts and pipes
 
 harness ask "What is on today?"             one question, one answer
 git diff | harness ask "What does this do?" what comes through the pipe goes along
+harness ask --file shot.png "What is this?" a file goes along. More than one --file is fine
 harness ask --json WORDS                    {"agent", "answer", "tools", "cost"}
 harness tell ada mail < letter.txt          something from outside. It isn't an order
 

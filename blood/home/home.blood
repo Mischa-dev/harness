@@ -279,6 +279,7 @@ priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, 
             a.policy.forbidden_commands.push(.{ program: words[0].clone(), args: [w.clone() for w in words[1..]] })
         }
         "ask" => a.policy.approval_required.push(s.value.clone())
+        "allow" => a.policy.standing.push(standing(s.value) ?? fail s.wrong("`allow` looks like `allow TOOL`, or `allow TOOL {\"to\":\"lee\"}` for these arguments only, or `allow TOOL with {\"to\":\"lee\"}` whatever else is in it"))
         "zone" => { a.rules.offset = offset(s, now)? }
         "server" => a.servers.push(s.value.clone())
         "part" => {
@@ -325,6 +326,19 @@ priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, 
         "look_every" => { a.rules.look_every = s.number(525_600)?.to_i64() * 60_000 }
         _ => fail unknown(s)
     }
+}
+
+/// `TOOL`, `TOOL {...}` or `TOOL with {...}`.
+priv fn standing(value: str) -> Option<harness.policy.Standing> {
+    let gap = value.find(" ") ?? value.len()
+    let (tool, rest) = (value[..gap].clone(), value[gap..].trim())
+    if tool == "" { return .None }
+    if rest == "" { return .Some(.{ tool }) }
+    let open = rest.starts_with("with ")
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(if open { rest[5..].trim() } else { rest })
+    let .Some(same) = parsed else { return .None }
+    if !same.is_object() || open && same.len() == 0 { return .None }
+    .Some(.{ tool, same: .Some(same), rest: open })
 }
 
 priv fn Home.known(h: Home, s: harness.settings.Setting, name: str) fails { harness.settings.Problem } {

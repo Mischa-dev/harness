@@ -25,11 +25,14 @@ class Provider:
                 time.sleep(provider.delay)
                 try: answer = provider.brain(asked)
                 except Exception as e: provider.trouble = repr(e); answer = 400
+                # A number is a refusal, and a pair is one with the provider's own words.
+                why = "pretend trouble"
+                if isinstance(answer, tuple): answer, why = answer
                 status = answer if isinstance(answer, int) else 200
                 if responses and status == 200:
                     wrong = refused_by_responses(asked.body)
                     if wrong: provider.trouble = wrong; status = 400
-                if status != 200: out = {"error": {"message": "pretend trouble"}}
+                if status != 200: out = {"error": {"message": why}}
                 elif responses:
                     self.send_response(200); self.send_header("content-type", "text/event-stream"); self.send_header("connection", "close"); self.end_headers()
                     self.wfile.write(responses_events(answer, len(provider.asked), len(body)).encode()); self.close_connection = True; return

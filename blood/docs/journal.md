@@ -471,6 +471,23 @@ changes the number. On the 60 questions of the open set nothing changed: the liv
 **Found on the way:** the first checks didn't notice when something was done too early. Written wrong solutions showed it before any
 money was spent.
 
+## What a real provider showed that a pretend one didn't (24 December 2026)
+
+`evals/live.py` asks GPT-6 Luna for a few small things. The first run cost a cent and found four mistakes that 434 tests hadn't:
+
+- **A request that is refused for good was sent again for ever,** with nothing but "the provider refuses this request". Now the owner
+  reads the provider's own reason, without anything in it that may be a key. After four refusals it stops until the owner
+  writes, resumes it, or a day has gone. Refusals were free here, but other providers count them against you.
+- **A model that thinks until its limit was asked 101 times.** It says nothing, so it was told to go on in smaller pieces. With
+  `max_output 16` that cost 1 cent, and with an expensive model and a real limit it would be dollars. Now it ends after three, or six
+  if there were words, and says which setting to raise.
+- **A picture was taken for the reason whenever anything was refused.** It was dropped from the conversation because of an unknown
+  parameter. Now it goes only if the provider speaks of an image, says nothing, or refuses again and again.
+- **`harness init openai` left pictures off,** so the model was told that it can't see. It answered just that.
+
+A small model reads big blocky digits wrongly (4271 as 272) and small ones rightly, with and without the harness in between. So a
+check that fails is first tried without the harness.
+
 ## A coding agent of its own, on real libraries (24 December 2026)
 
 42 tasks made from 11 libraries on PyPI, each with something broken or taken out, judged by the library's own tests. Same model.

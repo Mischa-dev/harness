@@ -23,7 +23,7 @@ fn answer(format: Format, bytes: [u8], cuts: Vec<u64>) -> Outcome {
 }
 
 fn failure(format: Format, text: str) -> Failure {
-    match answer(format, text, []).reply { .Err(e) => e.clone(), .Ok(_) => .Rejected { status: 200, code: "ok" } }
+    match answer(format, text, []).reply { .Err(e) => e.clone(), .Ok(_) => .Rejected { status: 200, code: "ok", said: "" } }
 }
 
 fn reply(format: Format, text: str) -> harness.core.Reply fails { Failure } {
@@ -285,21 +285,21 @@ test "servers that number calls differently are understood" {
     assert r.parts == [.Call { id: "a", name: "x", arguments: "{} " }, .Call { id: "b", name: "y", arguments: "{}" }]
 }
 
-test "an error inside a stream says what kind it is and nothing the server wrote" {
+test "an error inside a stream says what kind it is" {
     let overloaded = r#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded sk-ant-123"}}"#
     assert failure(.Anthropic, sse([overloaded])) == .Unavailable("overloaded_error")
     assert failure(.OpenAi, r#"{"error":{"message":"slow down","code":429}}"#) == .RateLimited(.None)
-    assert failure(.OpenAi, r#"{"error":{"message":"no","code":402,"type":"billing_error"}}"#) == .Rejected { status: 402, code: "billing_error" }
-    assert failure(.OpenAi, r#"{"error":{"type":"invalid_request_error","code":"context_length_exceeded"}}"#) == .Rejected { status: 400, code: "context_length_exceeded" }
+    assert failure(.OpenAi, r#"{"error":{"message":"no","code":402,"type":"billing_error"}}"#) == .Rejected { status: 402, code: "billing_error", said: "no" }
+    assert failure(.OpenAi, r#"{"error":{"type":"invalid_request_error","code":"context_length_exceeded"}}"#) == .Rejected { status: 400, code: "context_length_exceeded", said: "" }
     assert failure(.OpenAi, r#"{"error":"it broke: sk-123"}"#) == .Unavailable("")
     assert failure(.Responses, sse([failed("rate_limit_exceeded")])) == .RateLimited(.None)
     for code in ["invalid_prompt", "bio_policy", "cyber_policy", "image_too_large"] {
-        assert failure(.Responses, sse([failed(code)])) == .Rejected { status: 400, code: code.clone() }
+        assert failure(.Responses, sse([failed(code)])) == .Rejected { status: 400, code: code.clone(), said: "No: …" }
     }
     // Its digits could be those of a key.
-    assert failure(.Responses, sse([failed("invalid_base64_image")])) == .Rejected { status: 400, code: "" }
+    assert failure(.Responses, sse([failed("invalid_base64_image")])) == .Rejected { status: 400, code: "", said: "No: …" }
     assert failure(.Responses, sse([r#"{"type":"error","code":"server_error","message":"sk-123","param":null}"#])) == .Unavailable("server_error")
-    assert failure(.Responses, sse([r#"{"type":"error","error":{"type":"invalid_request_error","code":"context_length_exceeded"}}"#])) == .Rejected { status: 400, code: "context_length_exceeded" }
+    assert failure(.Responses, sse([r#"{"type":"error","error":{"type":"invalid_request_error","code":"context_length_exceeded"}}"#])) == .Rejected { status: 400, code: "context_length_exceeded", said: "" }
     for status in ["cancelled", "in_progress", "failed"] { assert failure(.Responses, "{\"status\":\"$status\",\"error\":null}") == .Unavailable("") }
 }
 
@@ -309,19 +309,38 @@ test "an HTTP status becomes the failure the runtime acts on" {
         assert Failure.of(529, .None, overloaded) == .Unavailable("overloaded_error")
         assert Failure.of(429, .Some(7), overloaded) == .RateLimited(.Some(7))
         assert Failure.of(400, .None, std.sys.Fs.read("$SHARED/anthropic/error_invalid_request.json")?)
-            == .Rejected { status: 400, code: "invalid_request_error" }
+            == .Rejected { status: 400, code: "invalid_request_error", said: "messages: roles must alternate" }
     }
     assert Failure.of(502, .None, b"<html>bad gateway</html>") == .Unavailable("")
     assert Failure.of(408, .None, b"") == .Unavailable("")
-    assert Failure.of(307, .None, b"") == .Rejected { status: 307, code: "" }
+    assert Failure.of(307, .None, b"") == .Rejected { status: 307, code: "", said: "" }
     let long = r#"{"error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}"#
-    assert Failure.of(400, .None, long) == .Rejected { status: 400, code: "context_length_exceeded" }
+    assert Failure.of(400, .None, long) == .Rejected { status: 400, code: "context_length_exceeded", said: "prompt is too long: 210000 tokens > 200000 maximum" }
 }
 
 test "an error's code can't smuggle a sentence or a key" {
     for code in ["sk-ant-api03-abc", "Invalid key", "a\\nb", "abcdefghijabcdefghijabcdefghijabcdefghijk", ""] {
-        assert Failure.of(401, .None, "{\"error\":{\"code\":\"$code\"}}") == .Rejected { status: 401, code: "" }
+        assert Failure.of(401, .None, "{\"error\":{\"code\":\"$code\"}}") == .Rejected { status: 401, code: "", said: "" }
     }
+}
+
+/// What is kept of a provider's words.
+fn its_words(status: u64, message: str) -> str {
+    match Failure.of(status, .None, "{\"error\":{\"message\":${std.json.encode(message)}}}") { .Rejected { said, .. } => said, _ => "?" }
+}
+
+test "what a provider says about a refusal is repeated, but nothing that may be a key" {
+    let real = "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead."
+    assert its_words(400, real) == real
+    assert its_words(400, "one\n\n  two") == "one two"
+    assert its_words(400, " déjà — vu\u{1b}[2J 猫 ") == "déjà — vu [2J 猫"
+    assert its_words(400, "a** ask k- 1234567890123456 abcdefghijklmnopqrst") == "a** ask k- 1234567890123456 abcdefghijklmnopqrst"
+    assert its_words(400, "The key sk-abc isn't for (AbCd3fGh1jKlMnOpQr) or abcd********wxyz.") == "The key … isn't for … or …"
+    assert its_words(401, "Incorrect API key provided: Ab3") == ""
+    assert its_words(403, "Ab3 may not") == ""
+    let long = its_words(400, "word ".repeat(1_000))
+    assert long.len() < 330 && long.ends_with("…")
+    assert failure(.OpenAi, r#"{"error":{"message":"bad Ab3","code":"invalid_api_key","type":"authentication_error","code2":400}}"#) is .Unavailable(_) | .Rejected { said: "", .. }
 }
 
 test "usage that makes no sense can't overflow later sums" {

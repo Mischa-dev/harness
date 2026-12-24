@@ -33,6 +33,6 @@ test "everyone else gets nothing" {
 }
 
 test "the page can say only what it needs" {
-    for good in ["{\"to\":\"ada\",\"say\":\"hi\",\"key\":\"k\"}", "{\"to\":\"ada\",\"answer\":7,\"yes\":false}", "{\"new\":\"ada\"}", "{\"show\":\"life\",\"of\":\"ada\",\"last\":5}", "{\"change\":\"note\",\"of\":\"ada\",\"key\":\"k\",\"text\":\"t\"}"] { assert allowed(good) == good }
-    for bad in ["{\"quit\":true}", "{\"to\":\"ada\",\"remove\":\"ada\"}", "{\"new\":\"ada\",\"say\":\"x\"}", "{\"show\":\"life\",\"say\":\"x\"}", "{\"to\":[\"ada\"]}", "{\"look\":true}", "{\"wake\":\"ada\"}", "[1]", "", "{\"to\":\"ada\"}{\"quit\":true}"] { assert allowed(bad) == "" }
+    for good in ["{\"to\":\"ada\",\"say\":\"hi\",\"key\":\"k\"}", "{\"to\":\"ada\",\"say\":\"hi\",\"files\":[{\"name\":\"a\",\"data\":\"eA==\"}]}", "{\"to\":\"ada\",\"answer\":7,\"yes\":false}", "{\"new\":\"ada\"}", "{\"show\":\"life\",\"of\":\"ada\",\"last\":5}", "{\"change\":\"allow\",\"of\":\"ada\",\"call\":7,\"any\":true}", "{\"change\":\"note\",\"of\":\"ada\",\"key\":\"k\",\"text\":\"t\"}"] { assert allowed(good) == good }
+    for bad in ["{\"to\":\"ada\",\"say\":\"x\",\"files\":[{\"path\":\"/home/sam/.ssh/id\"}]}", "{\"to\":\"ada\",\"say\":\"x\",\"files\":\"/etc\"}", "{\"to\":\"ada\",\"say\":\"x\",\"files\":[\"/etc\"]}", "{\"quit\":true}", "{\"to\":\"ada\",\"remove\":\"ada\"}", "{\"new\":\"ada\",\"say\":\"x\"}", "{\"show\":\"life\",\"say\":\"x\"}", "{\"to\":[\"ada\"]}", "{\"look\":true}", "{\"wake\":\"ada\"}", "[1]", "", "{\"to\":\"ada\"}{\"quit\":true}"] { assert allowed(bad) == "" }
 }

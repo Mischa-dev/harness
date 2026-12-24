@@ -53,6 +53,29 @@ There is one benchmark, [agent_scale.rs](https://github.com/hydro-project/infini
 - **Speed is only in the first row:** 7,800 calls a second, 128 µs each, without a disk [guess, by division]. Later runs give no time.
 - **Not published, as far as I found:** latency, start, binary size, processor use at rest, anything with a disk or a real model.
 
+### Its benchmark on the same machine
+
+`tools/infinity.sh FOLDER` runs Infinity's own benchmark, at commit `f0667f3`, and the same work in Blood: the same words,
+10,000 agents with 20 turns each, 400,000 model calls, one thread. Three rounds in turns, on 4 cores of a shared machine.
+The range is over the rounds.
+
+| | Infinity, all in memory | Blood, store in memory | Blood, on disk with a flush for each step |
+| --- | --- | --- | --- |
+| Time | 37.8 to 40.3 s | 36.0 to 36.3 s | 82.1 to 85.9 s |
+| For each model call | 96 µs | 90 µs | 207 µs |
+| Memory of the process | 1,013 MB | **7 MB** | **7 MB** |
+| Stored for each agent | 104 KB, all of it in the process | 159 KB in `/dev/shm` | 159 KB on disk |
+| The program | 8.1 MB | 0.7 MB | 0.7 MB |
+
+- **Resting agents take no memory here, and that is the difference.** 10,000 or 1,000,000 of them, the process stays as large.
+- **Blood stores half as much again,** and that is worse. 61 KB is the log, 75 the states and 20 the marks for searching. The state has
+  the conversation in it once more, and older states stay until half of a file is out of date.
+- **As fast in memory, and twice the time with a disk.** Infinity's benchmark has no disk, so that column has no counterpart. In Blood each
+  agent is closed after each turn and opened again from the store for the next.
+- **Not the same in all things.** Blood checks each call against its rules, plans the budget, and could search all of it afterwards. Infinity
+  makes a task for each agent, streams the answer in 14 pieces through its real pipeline and draws random names. Blood gets its answer whole.
+- Blood is compiled for size here, as it ships, and Infinity for speed.
+
 ## 2. What can be compared fairly here
 
 A 4-core Linux container, a pretend model, numbers taken in turns on the same day. In order of worth:
@@ -60,7 +83,7 @@ A 4-core Linux container, a pretend model, numbers taken in turns on the same da
 1. **Infinity's own benchmark, in Blood.** Same 20 turns, same texts, 10,000 agents (their default, about 1 GB for them). Report memory **and disk** for each agent, processor time for each call, and time to wake one. Run theirs on the same machine too, not only their numbers from an EPYC.
    - **Two rows for Blood:** as it is, with a flush, and in memory only. Theirs has no flush, so one row alone would be unfair to someone.
    - **Say what is compared:** they hold 54 KB of text in memory by choice. Blood's 127 bytes don't include the history, which is on disk. "800 times smaller" would be misleading.
-   - I didn't build it. A Rust build runs the build scripts of its packages, and my task ruled out install scripts. Do it in a throwaway container.
+   - **Done** on 24 December 2026: see [below](#its-benchmark-on-the-same-machine).
 2. **Infinity with a disk.** Its daemon store against Blood: write a turn, kill, start, answer. Needs a small program around their crates.
 3. **NullClaw, ZeroClaw, PicoClaw.** Real programs for one person. Measure Pss and RssAnon of the running service, not `--help`. Also processor use at rest, start to first answer, a turn with one tool, bytes of the first request, and flushes.
 4. **LangGraph and Strands from PyPI.** One tool step with a pretend model, with their SQLite or file store. A paper gives 4.5 ms to beat (section 3).

@@ -64,6 +64,10 @@ struct Talk {
     /// The last reply, to know after a break if there is a new one.
     last_said: str = ""
     sent: u64 = 0
+    /// Files that go with the next message.
+    files: Vec<str> = []
+    here: str = ""
+    home: str = ""
 }
 
 /// How long after a question appears a key doesn't answer it yet. Someone may be in the middle of a word.
@@ -71,13 +75,13 @@ const GUARD: i64 = 600
 /// How long `y` or `n` waits for another letter.
 const PAUSE: i64 = 350
 
-const COMMANDS: [(str, str); 18] = [
+const COMMANDS: [(str, str); 20] = [
     ("/help", "keys and commands"), ("/stop", "end what it is doing. Esc does the same"), ("/resume", "go on after a pause"),
-    ("/yes", "allow what it asks for"), ("/no", "don't allow it"), ("/steps", "show each step it takes, or fold them"),
+    ("/yes", "allow what it asks for"), ("/no", "don't allow it"), ("/always", "allow exactly this from now on. /always any: all of this tool"), ("/steps", "show each step it takes, or fold them"),
     ("/model", "think with another model"), ("/to", "talk with another agent"), ("/agents", "how everyone is doing"),
     ("/memory", "what it noted. /memory forget NOTE"), ("/note", "tell it something for good: /note NAME TEXT"), ("/usage", "tokens and money"),
     ("/search", "find words in everything that was said"), ("/log", "the last things that happened"), ("/parts", "what was added to it"),
-    ("/new", "about starting again"), ("/clear", "clear the screen"), ("/quit", "leave. It goes on without you"),
+    ("/file", "send a file along: /file PATH WORDS"), ("/new", "about starting again"), ("/clear", "clear the screen"), ("/quit", "leave. It goes on without you"),
 ]
 
 fn Talk.new(name: str, color: bool) -> Talk { Talk { name: name.clone(), color, editor: Editor {} } }
@@ -214,7 +218,7 @@ fn Talk.hear(mut t: Talk, v: std.json.Value, now: i64) {
         t.note(text(v, "trouble"), BAD)
         if from == t.name { t.busy = false }
     } else if has(v, "changed") {
-        t.note(if text(v, "changed") == "model" { "From its next turn on, ${t.name} thinks with that one." } else { "Done." }, DIM)
+        t.note(match text(v, "changed") { "model" => "From its next turn on, ${t.name} thinks with that one.", "allow" => "${t.name} won't ask for that again. To take it back, delete its `allow` line in agents/${t.name}/settings.", _ => "Done." }, DIM)
     } else if has(v, "shown") { t.hear_shown(v, now) }
 }
 
@@ -405,6 +409,11 @@ priv fn Talk.obey(mut t: Talk, words: str, now: i64) -> Vec<Wish> {
             if call == 0 { t.note("It isn't waiting for an answer.", DIM); return [] }
             return [.Send("{${t.to()},\"answer\":$call,\"yes\":${command == "/yes"}}")]
         }
+        "/always" => {
+            if t.asks.is_empty() { t.note("It isn't waiting for an answer.", DIM); return [] }
+            if rest != "" && rest != "any" { t.note("/always allows exactly this from now on, and /always any all that ${harness.line.spelled(t.asks[0].tool)} may be used for.", DIM); return [] }
+            return [.Send("{\"change\":\"allow\",$of,\"call\":${t.asks[0].call},\"any\":${rest == "any"}}")]
+        }
         "/steps" => t.toggle()
         "/model" => return [.Send(if rest == "" { "{\"show\":\"agents\",\"id\":\"model\"}" } else { "{\"change\":\"model\",$of,\"to\":${std.json.encode(rest)}}" }), .Send("{\"show\":\"agent\",$of}")]
         "/to" => {
@@ -414,8 +423,8 @@ priv fn Talk.obey(mut t: Talk, words: str, now: i64) -> Vec<Wish> {
             // What it knows about how things are is about the other one.
             let (color, past, agents, models) = (t.color, t.editor.past.clone(), t.agents.clone(), t.models.clone())
             let above = std.mem.take(mut t.above)
-            let (cols, rows, open) = (t.cols, t.rows, t.open)
-            t = Talk { name: rest.clone(), color, editor: Editor { past }, above, cols, rows, agents, models, open }
+            let (cols, rows, open, here, home) = (t.cols, t.rows, t.open, t.here.clone(), t.home.clone())
+            t = Talk { name: rest.clone(), color, editor: Editor { past }, above, cols, rows, agents, models, open, here, home }
             t.gap()
             t.put(.{ spans: [span("Talking with $rest.", DIM)] })
             return t.begin("begin", 6)
@@ -430,6 +439,17 @@ priv fn Talk.obey(mut t: Talk, words: str, now: i64) -> Vec<Wish> {
             if at == 0 { t.note("It goes like this: /note NAME TEXT", DIM); return [] }
             return [.Send("{\"change\":\"note\",$of,\"key\":${std.json.encode(rest[..at])},\"text\":${std.json.encode(rest[at..].trim())}}")]
         }
+        "/file" => {
+            if rest == "" {
+                t.note(if t.files.is_empty() { "It goes like this: /file PATH WORDS" } else { "Nothing goes along now." }, DIM)
+                t.files = []
+                return []
+            }
+            let (path, more) = path_and_words(rest)
+            t.files.push(full_path(path, t.here, t.home))
+            if more == "" { t.note("${last_part(path)} goes along with what you write next. /file alone takes it back.", DIM); return [] }
+            return t.say(more, now)
+        }
         "/usage" => return [.Send("{\"show\":\"usage\",$of}")]
         "/search" => return if rest == "" { t.note("Say what for: /search WORDS", DIM); [] } else { [.Send("{\"show\":\"found\",$of,\"last\":20,\"words\":${std.json.encode(rest)}}")] }
         "/log" => return [.Send("{\"show\":\"life\",$of,\"id\":\"log\",\"last\":${rest.parse_u64() ?? 40}}")]
@@ -441,17 +461,23 @@ priv fn Talk.obey(mut t: Talk, words: str, now: i64) -> Vec<Wish> {
             // A path isn't a command, and what a part added is for the agent.
             let mine = command.starts_with("/") && !command[1..].contains("/") && command.len() > 1
             if mine && !t.commands.any({ c => c.0 == command }) { t.note("There is no $command. /help lists them.", BAD); return [] }
-            t.put_said("", words)
-            t.sent += 1
-            let key = "chat $now ${t.sent}"
-            t.mine.push(key.clone())
-            t.start(now)
-            let line = "{${t.to()},\"say\":${std.json.encode(words)},\"key\":${std.json.encode(key)}}"
-            t.unkept.push((key, line.clone()))
-            return [.Send(line)]
+            return t.say(words, now)
         }
     }
     []
+}
+
+priv fn Talk.say(mut t: Talk, words: str, now: i64) -> Vec<Wish> {
+    t.put_said("", words)
+    let files = std.mem.take(mut t.files)
+    for f in files { t.put(.{ first: [span("  ", NONE)], hang: "  ", spans: [span("with ${last_part(f)}", DIM)] }) }
+    t.sent += 1
+    let key = "chat $now ${t.sent}"
+    t.mine.push(key.clone())
+    t.start(now)
+    let line = "{${t.to()},\"say\":${std.json.encode(words)},\"key\":${std.json.encode(key)}${with_files(files)}}"
+    t.unkept.push((key, line.clone()))
+    [.Send(line)]
 }
 
 /// What to ask for when the conversation begins, or after a break.
@@ -567,7 +593,7 @@ priv fn Talk.question(t: Talk, width: u64) -> Vec<Vec<Span>> {
     let chosen = t.answer
     let yes = chosen is .Some(c) && c.0
     let no = chosen is .Some(c) && !c.0
-    out.push(fit([span("y", BOLD | GOOD), span(" is yes", if yes { BOLD } else { NONE }), span(",  ", NONE), span("n", BOLD | BAD), span(" is no", if no { BOLD } else { NONE }), span(",  or write what it should do instead", DIM)], width))
+    out.push(fit([span("y", BOLD | GOOD), span(" is yes", if yes { BOLD } else { NONE }), span(",  ", NONE), span("n", BOLD | BAD), span(" is no", if no { BOLD } else { NONE }), span(",  /always is yes from now on,  or write what it should do instead", DIM)], width))
     out.push([])
     out
 }
@@ -580,8 +606,10 @@ up, down            what you wrote before
 tab                 complete a command
 ctrl-o              show each step, or fold them
 y, n                answer when it needs your yes. v shows all of what it wants
+/always             yes, and never ask for exactly this again. /always any: for all of this tool
 ctrl-l              clear the screen
 /model, /to         another model, another agent
+/file PATH WORDS    send a file along
 /memory, /note      what it noted, and something you want it to know
 /search, /log       everything that was said
 /usage, /agents     tokens and money, how everyone is doing

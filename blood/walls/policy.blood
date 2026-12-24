@@ -22,7 +22,36 @@ pub struct Policy {
     pub forbidden_commands: Vec<CommandRule>
     /// Actions that need the owner's yes before they run.
     pub approval_required: Vec<str>
+    /// What the owner has said yes to once and for all.
+    pub standing: Vec<Standing> = []
 }
+
+/// A yes to every call of a tool, or to those with these arguments. It counts for tools that ask first, and
+/// opens nothing else: not an action such as `spend`, and no wall.
+pub struct Standing {
+    pub tool: str
+    pub same: Option<std.json.Value> = .None
+    /// Other arguments may be there too.
+    pub rest: bool = false
+}
+
+priv fn Standing.covers(s: Standing, tool: str, arguments: std.json.Value) -> bool {
+    if s.tool != tool { return false }
+    let .Some(same) = s.same else { return true }
+    if !same.is_object() || !arguments.is_object() || !s.rest && same.len() != arguments.len() { return false }
+    let .Object { keys, .. } = arguments else { return false }
+    // Of two equal names the tool may take the other one.
+    for i in 0..keys.len() { for j in 0..i { if keys[i] == keys[j] { return false } } }
+    let .Object { keys: wanted, .. } = same else { return false }
+    for i in 0..wanted.len() {
+        let (.Some(a), .Some(b)) = (same.get_view(wanted[i]), arguments.get_view(wanted[i])) else { return false }
+        if std.json.encode(a) != std.json.encode(b) { return false }
+    }
+    true
+}
+
+/// Whether the owner already said yes to this, for good.
+pub fn Policy.stands(p: Policy, tool: str, arguments: std.json.Value) -> bool { p.standing.any { s => s.covers(tool, arguments) } }
 
 @derive(Eq)
 pub enum Decision {

@@ -12,6 +12,11 @@ pub layer harness.agent.Door.Desk(move root: str, move name: str): harness.agent
             .Hired(w) => { let _ = try hire(name, w); Office.ring("$name/${w.n}", false); return }
             .Dismissed(n) => { let _ = Office.leave("$name/$n", .Halted); return }
             .NeedsYes { call, .. } => { let _ = try leave_out(root, name, "asks $call", ME, what.line()) }
+            // Whoever else is in the conversation reads it without how a model gets at the files.
+            .Heard { key, from, text, trust } => {
+                if Office.watched() { Office.tell(name, harness.agent.Shown.Heard { key: key.clone(), from: from.clone(), text: harness.kept.for_people(text), trust }.line()) }
+                return
+            }
             .Paused { .. } => { let _ = try leave_out(root, name, "paused", ME, what.line()) }
             _ => if !Office.watched() { return }
         }

@@ -392,7 +392,7 @@ This one is for the loop that listens:
 ]
 ```
 
-The [examples](../sdk/examples) have tests for all of this: a loop that checks itself, one that sends workers, a routine, a list, and a tool that reads the web.
+The [examples](../sdk/examples), which are ready to run in `sdk/examples` beside the installed program, have tests for all of this: a loop that checks itself, one that sends workers, a routine, a list, and a tool that reads the web.
 
 ## Limits
 

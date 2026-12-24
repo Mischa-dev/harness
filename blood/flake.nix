@@ -78,7 +78,7 @@ $3
           install -Dt $out/lib bin/libharness.so
           install -Dm644 -t $out/include bin/harness.h
           makeWrapper $out/libexec/harness $out/bin/harness \
-            --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.bubblewrap pkgs.curl ]} \
+            --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.bubblewrap pkgs.curl pkgs.poppler-utils ]} \
             --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath [ pkgs.openssl ]}
           ln -s $out/libexec/{tiny,exam} $out/bin/
         '';
@@ -88,7 +88,7 @@ $3
       packages = each (pkgs: host: { blood = compiler pkgs host; default = harness pkgs host; });
       # `nix develop ./blood`: all it takes to build, test and measure.
       devShells = each (pkgs: host: {
-        default = pkgs.mkShell { SMALL_CC = (native pkgs).BLOOD_CC; packages = [ (compiler pkgs host) pkgs.bubblewrap pkgs.openssl pkgs.curl pkgs.python3 pkgs.gnumake pkgs.nodejs ]; };
+        default = pkgs.mkShell { SMALL_CC = (native pkgs).BLOOD_CC; packages = [ (compiler pkgs host) pkgs.bubblewrap pkgs.poppler-utils pkgs.openssl pkgs.curl pkgs.python3 pkgs.gnumake pkgs.nodejs ]; };
       });
     };
 }

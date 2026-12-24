@@ -51,7 +51,10 @@ const PAGE: str = r##"<!doctype html>
       <section id="questions" aria-label="Waiting for your answer" aria-live="assertive"></section>
       <p id="trouble" role="alert" hidden></p>
       <ul id="commands" role="listbox" aria-label="Commands" hidden></ul>
+      <ul id="files" aria-label="Goes along" hidden></ul>
       <form id="compose">
+        <input type="file" id="pick" class="unseen" multiple tabindex="-1" aria-label="Files to send along">
+        <button type="button" id="attach" aria-label="Send files along" title="Send files along">+</button>
         <label class="unseen" for="say">Message</label>
         <textarea id="say" rows="1" autocomplete="off" aria-describedby="hint"></textarea>
         <button type="button" id="stop" hidden>Stop</button>

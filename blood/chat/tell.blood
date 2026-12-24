@@ -98,7 +98,10 @@ fn why_no_answer(v: std.json.Value, now: i64) -> str {
     let when = if again > now { " It is asked again in ${(again - now) / 1_000 + 1} s." } else { "" }
     match text(v, "no_answer") {
         "busy" => "The model can't be reached, or is busy.$when"
-        "refused" => "The model's provider refuses the request.$when `harness doctor` says why."
+        "refused" => {
+            let because = harness.line.plain(text(v, "because"))
+            "The model's provider refuses the request${if because == "" { ". `harness doctor` says why." } else { ": $because" }}$when"
+        }
         "interrupted" => ""
         _ => "The answer got lost.$when"
     }

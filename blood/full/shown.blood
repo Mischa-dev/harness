@@ -210,7 +210,7 @@ fn Thing.line(t: Thing, most: u64) -> str {
 fn things_in(name: str, n: u32, e: harness.core.Entry) -> Vec<Thing> {
     let at = e.at
     match e.event {
-        .Heard { from, text, trust, .. } => [.{ n, at, kind: if trust == .Outside { "outside" } else { "said" }, who: if trust == .Owner || from == "" { "you" } else { from.clone() }, text: text.clone() }]
+        .Heard { from, text, trust, .. } => [.{ n, at, kind: if trust == .Outside { "outside" } else { "said" }, who: if trust == .Owner || from == "" { "you" } else { from.clone() }, text: harness.kept.for_people(text) }]
         .Digested { account, .. } => [.{ n, at, kind: "reader", text: account.clone() }]
         .Replied { reply, .. } => {
             let out: Vec<Thing> = []

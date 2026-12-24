@@ -527,6 +527,28 @@ def test_the_page_can_be_neither_flooded_nor_stalled():
         assert w.p.poll() is None
     finally: w.close(); h.close()
 
+def test_a_yes_can_be_for_good():
+    def brain(a):
+        if not a.tools: return say("It was paid.")
+        if results(a): return say("Paid at once.")
+        if "earlier call" in newest(a): return say("Paid after a yes.")
+        return call("bank__pay", bill=newest(a).split("pay ")[1].split()[0].strip('".'))
+    h = Home(brain); paid = with_server(h, {"pay": "ask"}); c = h.start(); settings = lambda: open(h.agent + "/settings").read()
+    def question(): return c.until("needs_yes")["needs_yes"]
+    try:
+        c.send(new="ada"); before = settings()
+        # Nobody can allow what wasn't asked for.
+        c.send(change="allow", of="ada", call=1); c.until("trouble", trouble=True); assert settings() == before
+        c.send(to="ada", say="pay rent"); n = question(); c.send(change="allow", of="ada", call=n); c.until("said", "Paid after a yes."); assert paid() == ["rent"]
+        assert settings() == before.rstrip("\n") + '\nallow bank__pay {"bill":"rent"}\n', settings()
+        c.send(to="ada", say="pay rent"); c.until("said", "Paid at once."); assert paid() == ["rent", "rent"]
+        c.send(to="ada", say="pay villa"); n = question(); assert len(paid()) == 2
+        c.send(change="allow", of="ada", call=n, any=True); c.until("said", "Paid after a yes.")
+        c.send(to="ada", say="pay boat"); c.until("said", "Paid at once."); assert paid() == ["rent", "rent", "villa", "boat"]
+        # Taking the lines out takes the yes back.
+        open(h.agent + "/settings", "w").write(before); c.send(to="ada", say="pay rent"); question(); assert len(paid()) == 4
+    finally: h.close()
+
 def has_playwright(): return shutil.which("node") and subprocess.run(["node", "-e", "require('playwright')"], capture_output=True).returncode == 0
 
 EVIL = "<img src=x onerror=\"document.title='broken'\"><script>document.title='broken'</script> [click](javascript:document.title='broken') [a](https://bad.example/\"onmouseover=\"x) \u202egnp.exe\u202c **bold**"
@@ -534,10 +556,11 @@ EVIL = "<img src=x onerror=\"document.title='broken'\"><script>document.title='b
 def test_the_page_in_a_browser():
     if not has_playwright(): return "skipped: no Playwright here"
     def brain(a):
-        if not a.tools: return say("It was paid.")
+        if not a.tools: return say("A list: eggs." if "eggs" in newest(a) else "It was paid.")
         if "earlier call" in newest(a): return say("Rent is paid.")
         if "rent please" in newest(a): return say("I need your yes for the rent.") if results(a) else call("bank__pay", bill="rent \u202e<b>x</b>")
         if "attack" in newest(a): return say(EVIL)
+        if "what is on it" in newest(a): return say("It says eggs." if "eggs" in results(a)[-1] else "Nothing.") if results(a) else call("look", path=re.search(r"attached:\w+", newest(a)).group(0))
         if "write a lot" in newest(a): return slowly(*[f"word{i} " for i in range(2000)], pause=0.01)
         if results(a): return say("Hello, Sam.")
         return {"calls": [("remember", {"key": "rent", "text": "due on the 1st"}), ("remind", {"key": "plants", "text": "water the plants", "in_minutes": 4_320}), ("look", {"path": "nowhere"})]}
@@ -696,6 +719,12 @@ def test_plain_terminals_and_pipes_get_plain_lines():
         out = json.loads(h.run("ask", "--json", "six").stdout); assert out["agent"] == "ada" and out["answer"] == "Seen **six**" and out["cost"] > 0 and out["tools"] == [], out
         out = h.run("ask", "pay", "it"); assert out.returncode == 3 and "bank__pay rent" in out.stderr, out
         assert h.run("ask").returncode == 2 and h.run("chat", "nobody").returncode == 1
+        # Files go along, by any path this program can read.
+        with open(h.path + "/to do.txt", "w") as f: f.write("milk")
+        out = h.run("ask", "ada", "--file", h.path + "/to do.txt", "what", "now"); assert out.returncode == 0 and "[to do.txt, " in newest(h.provider.asked[-1]), out
+        out = h.run("ask", "--file", "nowhere.txt", "what"); assert out.returncode == 1 and "nowhere.txt" in out.stderr, out
+        assert h.run("ask", "what", "--file").returncode == 2
+        t = sit(h, "chat", env={"TERM": "dumb"}); t.until("/help"); t.type("/file '" + h.path + "/to do.txt' look\r"); t.until("ada: Seen"); assert "[to do.txt, " in newest(h.provider.asked[-1]); t.type("/quit\r"); t.wait(); t.close()
     finally: h.run("stop"); h.close()
 
 def test_the_commands_to_look_at_a_life():
@@ -969,6 +998,21 @@ def test_a_page_of_the_web_goes_to_the_reader():
         refuse.append(1); said = c.ask("the slow ones again"); assert said == "Page 0 Page 1 Page 2 Page 3 Page 4" and refused, said
         print("side by side:", round(took, 2), "s")
     finally: p.kill(); p.wait(); h.close(); site.shutdown()
+
+def test_a_provider_that_refuses_for_good_is_asked_no_more_and_the_owner_reads_why():
+    fixed = []
+    def brain(a): return say("I am back.") if fixed else (400, "Unsupported parameter: 'max_tokens'.  Use 'max_completion_tokens' (key sk-abc123).")
+    h = Home(brain)
+    try:
+        c = h.start(); c.s.settimeout(40); c.send(to="ada", say="hello")
+        first = c.until("no_answer"); assert first["because"] == "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' (key …", first
+        c.until("paused", "Unsupported parameter"); tries = len(h.provider.asked); assert tries == 4, tries
+        time.sleep(3); assert len(h.provider.asked) == tries
+        out = h.run("log", "ada"); assert "Unsupported parameter" in out.stdout and "sk-abc" not in out.stdout, out.stdout
+        out = h.run("model", "try"); assert out.returncode and "limit_as max_completion_tokens" in out.stdout + out.stderr, (out.stdout, out.stderr)
+        # Whoever writes again gets one more try, without a command to know.
+        fixed.append(1); said = c.ask("and now?"); assert said == "I am back.", said
+    finally: h.close()
 
 def test_an_agent_inside_another_program():
     def brain(a):

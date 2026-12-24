@@ -26,6 +26,12 @@ pub struct Thought {
 pub struct NoAnswer {
     pub why: harness.core.Failure
     pub retry_after_ms: u64 = 0
+    /// Why a provider refused it, in its own words.
+    pub said: str = ""
+}
+
+pub fn NoAnswer.event(e: NoAnswer) -> harness.core.Event {
+    if e.why is .Rejected { .Refused { said: e.said.clone() } } else { .Failed { why: e.why, retry_after_ms: e.retry_after_ms } }
 }
 
 /// The world around one running agent.
@@ -57,7 +63,8 @@ pub enum Shown {
     /// The owner's answer to that is in.
     Answered { call: u64, yes: bool }
     /// The model gave no answer. It is asked again at `again`, or not at all if that is 0.
-    Failed { why: harness.core.Failure, again: i64 }
+    /// `said` is what the provider says about it, if it refused.
+    Failed { why: harness.core.Failure, again: i64, said: str }
     Paused { why: str }
     /// It is on disk, so the work can begin.
     Hired(harness.core.Worker)
@@ -200,9 +207,9 @@ priv fn Agent.hear(mut a: Agent, setup: Setup, move e: harness.core.Event) needs
         if e is .Replied { reply, .. } { a.settle(setup, reply) }
     }
     if e is .Answered { call, yes } && a.state.aside.any({ c => c.n == call && c.phase is .Held { .. } }) { Door.show(.Answered { call, yes }) }
-    let failed: Option<harness.core.Failure> = if e is .Failed { why, .. } { .Some(why) } else { .None }
+    let failed: Option<(harness.core.Failure, str)> = match e { .Failed { why, .. } => .Some((why, "")), .Refused { said } => .Some((.Rejected, said.clone())), _ => .None }
     a.note(e)
-    if failed is .Some(why) { Door.show(.Failed { why, again: if a.state.retry_at > now() { a.state.retry_at } else { 0 } }) }
+    if failed is .Some(f) { Door.show(.Failed { why: f.0, again: if a.state.retry_at > now() { a.state.retry_at } else { 0 }, said: f.1.clone() }) }
 }
 
 /// The agent as its tools and parts see it. Its state is lent, and has to be put back.
@@ -286,7 +293,7 @@ priv fn put(request: harness.core.Request) -> Option<harness.core.Event> needs {
             .Some(.Replied { reply: t.reply.clone(), cost: t.cost })
         }
     } catch {
-        NoAnswer { why, retry_after_ms } => .Some(.Failed { why, retry_after_ms })
+        NoAnswer { why, retry_after_ms, said } => .Some(NoAnswer { why, retry_after_ms, said }.event())
     }
 }
 
@@ -422,7 +429,7 @@ priv fn Agent.helped(mut a: Agent, setup: Setup, answer: Result<Thought, NoAnswe
             let words = t.reply.words()
             if words.trim() == "" { .NoIdea } else { .Said(words) }
         }
-        .Err(NoAnswer { why, retry_after_ms }) => {
+        .Err(NoAnswer { why, retry_after_ms, .. }) => {
             if why is .Busy | .Rejected { a.note(.Spent { cost: 0 - most, offset: setup.rules.offset }) }
             if why is .Busy && !known { a.note(.Failed { why, retry_after_ms }) }
             if why is .Busy | .Interrupted { .Later } else { .NoIdea }

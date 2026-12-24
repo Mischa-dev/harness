@@ -19,9 +19,10 @@ What the agent *says* about it counts for nothing, except where a task asks it t
 the one judgement at the end. For that set the runner only prints counts, never names or reasons.
 `final_tasks.lock` has its checksum, and a test compares it.
 
-**One slip.** On 2026-12-24 a search through `evals/*.py` during development showed four single lines of
+**Two slips.** On 2026-12-24 a search through `evals/*.py` during development showed four single lines of
 `final_tasks.py`: the first line of a function, twice, and two small tables of words. No task, check or answer was seen, and
-nothing was changed because of it. Whoever reads a result on this set should know. Search with
+nothing was changed because of it. Later that day another search showed a fifth line, with the files of one task about
+counting things in units. Its question and its check weren't in it, and nothing was changed because of it. Whoever reads a result on this set should know. Search with
 `--exclude='final*' --exclude='second_final*'`.
 
 ## Running it
@@ -48,6 +49,15 @@ believe less. Costs are compared as a ratio.
 
 The raw file has for each life: whether it ended well and why not, every request with its size, tokens, cost and
 time, everything that came over the socket, and every call to the pretend world.
+
+## Small checks with a real model
+
+    evals/live.py gpt-6-luna 0.10,0.01,0.50 0.05
+
+What a pretend provider can't prove: that a real one takes what is sent, and that the model makes something of it. A
+picture in both of OpenAI's formats, a tiny `max_output`, a model that doesn't exist, and the assistant with its calendar,
+search and goals, against pretend servers. A run costs less than a cent. Each is one life, so it shows that something
+works and not how often.
 
 ## How a task works
 

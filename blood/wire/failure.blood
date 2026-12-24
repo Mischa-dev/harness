@@ -9,7 +9,8 @@ pub enum Failure {
     /// Worth trying again: the server failed, or the connection did.
     Unavailable { code: str }
     /// Trying the same thing again won't help.
-    Rejected { status: u64, code: str }
+    /// `said` is what the provider says about it, for the owner. Nothing in it looks like a key.
+    Rejected { status: u64, code: str, said: str }
     /// The answer isn't in the format it should be.
     Garbled
     /// The answer is longer than any real one.
@@ -18,15 +19,57 @@ pub enum Failure {
 
 /// The failure an answer with this HTTP status stands for.
 pub fn Failure.of(status: u64, retry_after_s: Option<u64>, body: [u8]) -> Failure {
-    let code = try { code_in(std.json.Cursor.new(body).field("error")?)? } catch { std.json.Bad { .. } => "" }
-    by_status(status, retry_after_s, move code)
+    let code = ""
+    let said = ""
+    let _: Result<(), std.json.Bad> = try {
+        let error = std.json.Cursor.new(body).field("error")?
+        code = code_in(error)?
+        said = text_in(error, "message")?
+    }
+    by_status(status, retry_after_s, move code, move said)
 }
 
-priv fn by_status(status: u64, retry_after_s: Option<u64>, move code: str) -> Failure {
+/// A provider's own words, on one line and not too long. Some repeat the key, or most of it, when they don't like it.
+fn readable(text: str) -> str {
+    let all: [u8] = text
+    let out = ""
+    let from: u64 = 0
+    while from < all.len() && out.len() <= 300 {
+        let to = from
+        while to < all.len() && all[to] > ' ' { to += 1 }
+        if to > from {
+            if out != "" { out.push(" ") }
+            out.push(if may_be_a_key(all[from..to]) { "…" } else { text[from..to] })
+        }
+        from = to + 1
+    }
+    if from < all.len() { out.push(" …") }
+    out
+}
+
+priv fn may_be_a_key(word: [u8]) -> bool {
+    // How many letters and digits there are without anything between them, and how many of those are digits.
+    let (run, digits, stars): (u64, u64, u64) = (0, 0, 0)
+    // How much of `sk-` was just there.
+    let sk: u64 = 0
+    for b in word {
+        let digit = b >= '0' && b <= '9'
+        let letter = b | 32 >= 'a' && b | 32 <= 'z'
+        sk = if b == 's' { 1 } else if b == 'k' && sk == 1 { 2 } else if b == '-' && sk == 2 { return true } else { 0 }
+        if letter || digit { run += 1 } else { run = 0; digits = 0 }
+        if digit { digits += 1 }
+        stars = if b == '*' { stars + 1 } else { 0 }
+        if stars == 3 || run >= 16 && digits > 0 && digits < run { return true }
+    }
+    word.len() > 120
+}
+
+priv fn by_status(status: u64, retry_after_s: Option<u64>, move code: str, move said: str) -> Failure {
     match status {
         429 => .RateLimited(retry_after_s)
         s if s == 408 || s >= 500 => .Unavailable(code)
-        _ => .Rejected { status, code }
+        // What is said about a key often has some of it.
+        _ => .Rejected { status, said: if status == 401 || status == 403 || code.starts_with("auth") || code.contains("key") { "" } else { readable(said) }, code }
     }
 }
 
@@ -45,7 +88,7 @@ fn failure_in(error: std.json.Cursor) -> Failure {
         if text_in(error, "code")?.contains("image") { status = 400 }
         // Some gateways put the HTTP status of the provider behind them in `code`.
         if error.opt_field("code")? is .Some(c) && (try c.as_u64()) is .Ok(n) && n >= 400 && n < 600 { status = n }
-        by_status(status, .None, move code)
+        by_status(status, .None, move code, text_in(error, "message")?)
     } catch { std.json.Bad { .. } => .Unavailable("") }
 }
 

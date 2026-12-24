@@ -26,11 +26,23 @@ const { chromium } = require("playwright"), assert = require("assert");
     await send("rent please"); const question = page.locator(".question"); await question.waitFor();
     assert.match(await question.innerText(), /bank__pay[^]*bill[^]*rent \\u\{202e\}<b>x<\/b>/); await said("I need your yes"); await picture("page-question");
     assert.match(await page.locator("nav .waits").innerText(), /needs your yes/);
+    await question.getByRole("button", { name: /ask again/ }).click(); await question.getByRole("button", { name: "Always allow all of bank__pay" }).waitFor(); await picture("page-always");
     await question.getByRole("button", { name: "Allow", exact: true }).click(); await said("Rent is paid."); assert.equal(await page.locator(".question").count(), 0);
     // It streams, and stops when told to.
     await send("write a lot"); await said("word20 "); assert(await page.locator("#stop").isVisible());
     assert.match(await page.locator("#state").innerText(), /Working/);
     await page.focus("#say"); await page.keyboard.press("Escape"); await page.locator(".note", { hasText: "Stopped." }).waitFor(); assert(!(await page.locator("#stop").isVisible()));
+    // Files go along: from the button, pasted, and never too large.
+    await page.locator("#pick").setInputFiles([{ name: "list.txt", mimeType: "text/plain", buffer: Buffer.from("eggs") }, { name: "wrong.txt", mimeType: "text/plain", buffer: Buffer.from("x") }]);
+    await page.getByRole("button", { name: "Leave out wrong.txt" }).click(); assert.equal(await page.locator("#files li").count(), 1); await picture("page-files");
+    await send("what is on it?"); await said("It says eggs."); assert(await page.locator("#files").isHidden());
+    await page.evaluate(async () => {
+      const c = new OffscreenCanvas(3000, 2000), g = c.getContext("2d"), d = g.createImageData(3000, 2000); for (let i = 0; i < d.data.length; i += 65536) crypto.getRandomValues(d.data.subarray(i, i + 65536)); g.putImageData(d, 0, 0);
+      const t = new DataTransfer(); t.items.add(new File([await c.convertToBlob()], "noise.png", { type: "image/png" })); document.getElementById("say").dispatchEvent(new ClipboardEvent("paste", { clipboardData: t, bubbles: true, cancelable: true }));
+    });
+    await page.locator("#files li, #trouble:not([hidden])").first().waitFor(); assert.match(await page.locator("#now").innerText(), /noise\.jpg/);
+    for (const b of await page.locator("#files button").all()) await b.click();
+    await page.locator("#pick").setInputFiles({ name: "big.bin", mimeType: "application/zip", buffer: Buffer.alloc(800000) }); await page.locator("#trouble", { hasText: "too large" }).waitFor();
     // The other views.
     await page.focus("#tab-talk"); await page.keyboard.press("ArrowRight"); await page.locator("#memory .entry", { hasText: "due on the 1st" }).waitFor();
     assert.match(await page.locator("#memory").innerText(), /water the plants/);

@@ -60,6 +60,7 @@ pub fn no_answer(f: harness.wire.Failure) -> harness.agent.NoAnswer {
     match f {
         .RateLimited { retry_after_s } => .{ why: .Busy, retry_after_ms: (retry_after_s ?? 0) * 1_000 }
         .Unavailable { .. } | .Garbled => .{ why: .Busy }
-        .Rejected { .. } | .TooLarge => .{ why: .Rejected }
+        .Rejected { said, code, .. } => .{ why: .Rejected, said: if said == "" { code.clone() } else { said.clone() } }
+        .TooLarge => .{ why: .Rejected, said: "its answer is too long" }
     }
 }

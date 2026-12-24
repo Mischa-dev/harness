@@ -132,7 +132,8 @@ fn sit(root: str, name: str, guardian: u64) -> u8 needs { Machine } fails { std.
     say(BEGIN)
     defer say(END)
     let screen = Screen.new()
-    let t = Talk.new(name, wants_color())
+    let (here, home) = here_and_home()
+    let t = Talk { here, home, ..Talk.new(name, wants_color()) }
     let keys = Keys.new()
     let typed_at: i64 = 0
     if ears.reach(root) { for w in t.begin("begin", 20) { if w is .Send(l) { let _ = ears.send(l) } } } else { t.lost = true }

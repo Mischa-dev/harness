@@ -170,6 +170,8 @@ pub enum Event {
     /// line about each. `about` has the same lines without the names, for whoever only gets to see what a
     /// reader made of it, and an `image/png ID` before that of each picture that a model can be shown.
     Attached { key: str, call: u64, trust: Trust, about: str }
+    /// The provider won't answer this request, and `said` why. Asked again, it would say the same.
+    Refused { said: str }
 }
 
 /// A call that the code of a job asks for. `asked` tells whether it asks for the same when it runs again.

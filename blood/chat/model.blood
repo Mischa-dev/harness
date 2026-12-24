@@ -94,7 +94,7 @@ priv fn listed_at(broker: harness.net.Address, w: Way) -> Vec<str> needs { Machi
         harness.net.Cancelled {} => fail oops("it was stopped")
         f => fail oops(why_not(f, "", "its key"))
     }
-    if r.status == 401 || r.status == 403 { fail oops(why_not(.Rejected { status: r.status, code: "" }, "", "its key")) }
+    if r.status == 401 || r.status == 403 { fail oops(why_not(.Rejected { status: r.status, code: "", said: "" }, "", "its key")) }
     let parsed: Option<std.json.Value> = if r.status == 200 { try std.json.Value.parse_bytes(body.view_of()) } else { .None }
     let .Some(v) = parsed else { fail oops("The provider doesn't say which models it has. Its documentation does.") }
     let .Some(data) = v.get_view("data") else { fail oops("The provider doesn't say which models it has. Its documentation does.") }
@@ -108,7 +108,8 @@ priv fn why_not(f: harness.wire.Failure, model: str, key: str) -> str {
     match f {
         .Rejected { status, .. } if status == 401 || status == 403 => "The provider doesn't accept the key ($status). Look at $key, or give another one with: harness key"
         .Rejected { status: 404, .. } => "The provider has no model called `$model`, or its address is wrong (404). `harness model offers` lists what it has."
-        .Rejected { status, code } => "The provider refuses the request ($status${if code == "" { "" } else { ", $code" }}). Look at the model's settings, or whether the account has money left."
+        .Rejected { said, .. } if said.contains("max_completion_tokens") => "The provider says: $said\nPut `limit_as max_completion_tokens` in this model's block in `settings`."
+        .Rejected { status, code, said } => "The provider refuses the request ($status${if code == "" { "" } else { ", $code" }}).${if said == "" { "" } else { " It says: ${harness.line.plain(said)}" }}\nLook at the model's settings, or whether the account has money left."
         .RateLimited { .. } => "The provider says there were too many requests, or that the account has no money left (429). Look at your account there, or try again in a minute."
         .Unavailable { code } => "The provider can't be reached${if code == "" { "" } else { " ($code)" }}. Look at the network and at the address in broker.settings, and try again."
         .Garbled => "What answers there doesn't speak the format in the settings. Look at `format` and `path`."
@@ -218,7 +219,9 @@ fn model_block(name: str, format: str, path: str, id: str, cost: (str, str)) -> 
     let more = if format == "responses" {
         "  # What it thinks counts towards this too.\n  max_output 25000\n  # send reasoning {\"effort\": \"high\"}\n"
     } else { "" }
-    "model $name\n  format $format\n  path $path\n  id $id\n$more  input ${cost.0}\n  output ${cost.1}\n"
+    // Every model these two have now can see. Others are asked about by a line that is easy to find.
+    let sees = if format == "openai" { "# pictures yes   (if it can see them)" } else { "pictures yes" }
+    "model $name\n  format $format\n  path $path\n  id $id\n$more  $sees\n  input ${cost.0}\n  output ${cost.1}\n"
 }
 
 /// The settings with other prices for one model. A price that isn't there goes right below its name.

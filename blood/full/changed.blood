@@ -22,7 +22,8 @@ fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, ha
                 let s = harness.agent.peek(of)? ?? harness.core.State {}
                 leave(of, harness.own.forget(of, s.notes, harness.own.text(ask, "key"), harness.own.text(ask, "words").trim().clone())?)
             }
-            _ => fail oops("`change` is model, note or forget")
+            "allow" => stand(root, of, harness.own.number(ask, "call") ?? 0, harness.agent.is_true(ask, "any"))?
+            _ => fail oops("`change` is model, note, forget or allow")
         }
         ""
     } catch {
@@ -44,6 +45,25 @@ priv fn leave(name: str, events: Vec<harness.core.Event>) needs { harness.host.O
         if (harness.agent.count_of(name) ?? 0) > before { return }
         std.sys.Clock.sleep(std.time.millis(2))
     }
+}
+
+/// Says yes to a call that waits for one, and writes that yes for good into the agent's settings. What it is for comes
+/// from the agent's log, and not from whoever asks: a client can only make a yes last that it could give.
+priv fn stand(root: str, name: str, call: i64, any: bool) needs { harness.host.Office, harness.store.Shelf, std.sys.Fs, std.sys.Clock } fails { Oops, std.sys.IoError, harness.agent.Unreadable } {
+    let s = harness.agent.peek(name)? ?? harness.core.State {}
+    let .Some(i) = s.aside.find_index({ c => c.n.to_i64() == call && c.phase is .Held { .. } }) else { fail oops("no call $call waits for a yes") }
+    let c = s.aside[i]
+    let same: Option<std.json.Value> = try std.json.Value.parse(if c.arguments == "" { "{}" } else { c.arguments })
+    let .Some(same) = same else { fail oops("this can't be allowed for good") }
+    let line = if any { "allow ${c.name}" } else { "allow ${c.name} ${std.json.encode(same)}" }
+    let file = "${harness.host.home_of(root, name)}/settings"
+    let bytes = std.sys.Fs.read(file) catch { std.sys.IoError { kind: .NotFound, .. } => [], e => fail e }
+    let text = std.text.from_utf8_lossy(bytes)
+    if !text.lines().any({ l => l.trim() == line }) {
+        let gap = if text == "" || text.ends_with("\n") { "" } else { "\n" }
+        put(file, "$text$gap$line\n")?
+    }
+    leave(name, [.Answered { call: c.n, yes: true }])
 }
 
 /// Puts this model first in the agent's settings. Those it had stay after it, for when that one is down.

@@ -22,9 +22,9 @@ make small && export PATH="$PWD/bin:$PATH"
 harness                                 # asks whose model and which, tries it, and then you talk
 ```
 
-The same without questions is `harness init anthropic MODEL < key`, then `harness chat`. `harness web` is for your browser, `harness phone` for your phone, and `echo "What changed?" | harness ask` for scripts. `eval "$(harness completion bash)"` completes commands, for zsh and fish too.
+The same without questions is `harness init anthropic MODEL < key`, then `harness chat`. `harness web` is for your browser, `harness phone` for your phone, and `echo "What changed?" | harness ask` for scripts. Files go along with `/file PATH` in the chat, `--file PATH` in a script, or dropped on the page. `eval "$(harness completion bash)"` completes commands, for zsh and fish too.
 
-In a conversation: enter sends, also in the middle of its work. Esc stops it. `y` or `n` answers what it asks. `/` shows the commands, and `/help` the keys. `ctrl-o` shows each step it takes.
+In a conversation: enter sends, also in the middle of its work. Esc stops it. `y` or `n` answers what it asks, and `/always` is a yes for good. `/` shows the commands, and `/help` the keys. `ctrl-o` shows each step it takes.
 
 ## Check it
 

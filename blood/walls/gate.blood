@@ -63,7 +63,7 @@ pub fn Gate.clear(g: Gate, name: str, arguments: str, allowed: bool, room: u64) 
         match g.policy.check(effect) {
             .Allow => {}
             .Deny { reason } => { return .No(reason) }
-            .NeedsApproval { reason } => if !allowed { return .Ask(reason) }
+            .NeedsApproval { reason } => if !allowed && !(asks_for(effect, name) && g.policy.stands(name, arguments)) { return .Ask(reason) }
         }
         if effect is .SendMessage { .. } { messages += 1 }
         if !(effect is .ReadPath(_)) { repeatable = false }
@@ -71,3 +71,7 @@ pub fn Gate.clear(g: Gate, name: str, arguments: str, allowed: bool, room: u64) 
     if messages > room { return .Stop(harness.core.TOO_MANY_MESSAGES) }
     .Go(Cleared { name: name.clone(), arguments, messages, repeatable })
 }
+
+/// Whether this asks because of the tool, and not because of what it does, such as spending. `ask TOOL` in the
+/// settings is about the tool too.
+priv fn asks_for(effect: Effect, tool: str) -> bool { effect is .Ask(_) || effect is .Action { name } && name == tool }

@@ -26,7 +26,7 @@ priv fn note(text: str) -> Vec<Said> { [.{ text: text.clone() }] }
 /// What an event was, or nothing if it only matters to the runtime.
 fn told(name: str, e: harness.core.Event) -> Vec<Said> {
     match e {
-        .Heard { from, text, trust, .. } => if trust == .Outside { note("$from wrote from outside. A reader looks at it first.") } else { [.{ who: if trust == .Owner { "you" } else { plain(from) }, text: plain(text) }] }
+        .Heard { from, text, trust, .. } => if trust == .Outside { note("$from wrote from outside. A reader looks at it first.") } else { [.{ who: if trust == .Owner { "you" } else { plain(from) }, text: plain(harness.kept.for_people(text)) }] }
         .Digested { account, .. } => note("the reader says: ${brief(account)}")
         .Attached { .. } => []
         .Replied { reply, .. } => {
@@ -46,6 +46,7 @@ fn told(name: str, e: harness.core.Event) -> Vec<Said> {
             .Interrupted => "it stopped thinking, because something urgent came"
             .Lost => "it was thinking when the harness stopped"
         })
+        .Refused { said } => note("the model's provider refuses this request${if said == "" { "" } else { ": $said" }}")
         .Finished { text, failed: true, .. } => note("failed: ${brief(text)}")
         .Held { call, why, .. } => [.{ text: "needs your yes: $why", needs_yes: call }]
         .Answered { call, yes } => note(if yes { "you said yes to $call" } else { "you said no to $call" })

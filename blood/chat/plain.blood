@@ -2,7 +2,7 @@
 /// What it says comes as it says it, what it does is one line, and what needs a yes stands out.
 namespace harness.chat
 
-const LINE_HELP: str = "/yes N and /no N answer, /stop ends what it is doing, /resume ends a pause, /to NAME talks to someone else, /quit leaves.\n"
+const LINE_HELP: str = "/yes N and /no N answer, /stop ends what it is doing, /resume ends a pause, /file PATH WORDS sends a file along, /to NAME talks to someone else, /quit leaves.\n"
 
 struct Lines {
     name: str
@@ -78,11 +78,24 @@ fn Lines.obey(mut t: Lines, line: harness.line.Line, text: str) needs { Machine 
             let .Some(n) = call else { say("Say which one, such as ${text[..gap]} 7\n"); return }
             line.send("{$to,\"answer\":$n,\"yes\":${text.starts_with("/yes")}}")?
         }
+        "/always" => {
+            let any = rest.ends_with(" any")
+            let call: Option<u64> = try rest[..if any { rest.len() - 4 } else { rest.len() }].parse_u64()
+            let .Some(n) = call else { say("Say which one, such as /always 7. /always 7 any allows all of this tool\n"); return }
+            line.send("{\"change\":\"allow\",\"of\":${std.json.encode(t.name)},\"call\":$n,\"any\":$any}")?
+        }
         "/to" => {
             t.name = rest.clone()
             line.send("{\"to\":${std.json.encode(rest)}}")?
         }
         "/new" | "/clear" | "/compact" => say(ONE_CONVERSATION)
+        "/file" => {
+            let (path, words) = path_and_words(rest)
+            if words == "" { say("It goes like this: /file PATH WORDS\n"); return }
+            let (here, home) = here_and_home()
+            t.waiting += 1
+            line.send("{$to,\"say\":${std.json.encode(words)}${with_files([full_path(path, here, home)])}}")?
+        }
         _ => {
             t.waiting += 1
             line.send("{$to,\"say\":${std.json.encode(text)}}")?

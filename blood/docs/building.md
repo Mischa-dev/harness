@@ -25,7 +25,9 @@ secret accounts            she may not even read it
 run cargo                  a program she may start, in a sandbox without network
 send_files yes             she may hand you files, with `send_file`
 git yes                    she may commit and change branches in `files`. Pushing stays with you
-ask deploy                 an action that needs your yes. merge, publish, spend and contact_outside always do
+allow mail__send           never ask again before she uses this tool. `allow mail__send {"to":"lee"}` is for exactly these
+                           arguments, and `allow mail__send with {"to":"lee"}` whatever else is in it
+ask deploy                 an action or a tool that needs your yes. merge, publish, spend and contact_outside always do, and no `allow` changes that
 server files               an MCP server from `servers`
 
 quiet 22:00-08:00          nothing you didn't ask for
@@ -45,7 +47,7 @@ worker_limit 1             for each piece of work she gives away
 
 Fill in the prices of your models in the main `settings`, or the limits have nothing to count. A model there can also have fields of its provider's own, such as `send reasoning_effort "low"` or `send thinking {"type": "adaptive"}`, and `limit_as max_completion_tokens` for providers that refuse `max_tokens`. `harness check` says what is wrong and in which line.
 
-If a model can see, say `pictures yes` in its block. Without it she is only told that there is a picture. A picture often costs a thousand tokens or more, in each request of the conversation, though mostly from the cache.
+If a model can see, say `pictures yes` in its block. `harness init anthropic` and `harness init openai` do that by themselves. Without it she is only told that there is a picture. A picture often costs a thousand tokens or more, in each request of the conversation, though mostly from the cache.
 
 ### Which format a model speaks
 

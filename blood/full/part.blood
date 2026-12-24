@@ -95,7 +95,14 @@ priv fn name_in(path: str) -> str {
     if last.ends_with(".js") { last[..last.len() - 3].clone() } else { last.clone() }
 }
 
-priv fn broken(path: str, b: harness.parts.Broken) -> Oops { oops(if b.line > 0 { "$path:${b.line}: ${plain(b.why)}" } else { "$path: ${plain(b.why)}" }) }
+priv fn broken(path: str, b: harness.parts.Broken) -> Oops needs { std.sys.Fs } {
+    let what = if b.line > 0 { "$path:${b.line}: ${plain(b.why)}" } else { "$path: ${plain(b.why)}" }
+    // An example straight from the repository, or a part whose author forgot it.
+    for (missing, file) in [("No module named 'harness_part'", "python/harness_part.py"), ("harness-part.mjs", "node/harness-part.mjs")] {
+        if b.why.contains(missing) && (try beside("sdk/$file")) is .Ok(from) { what.push("\nIts library has to be in its folder. Put it there: cp $from ${path}/") }
+    }
+    oops(what)
+}
 
 /// Reads a part from anywhere. Mistakes name the file and the line.
 priv fn read_part(root: str, copies: str, path: str) -> harness.parts.Part needs { Machine, harness.parts.Programs } fails { std.sys.IoError, Oops, harness.settings.Problem } {
