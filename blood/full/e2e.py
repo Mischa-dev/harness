@@ -957,7 +957,7 @@ def test_two_workers_change_the_same_file_each_in_a_copy():
         # It looks at each branch, and then merges it.
         if asked and asked[-1][0] == "diff": side[asked[-1][1]] = r[-1]; asked.append(("merge", asked[-1][1])); return call("git", do="merge", of=asked[-1][1])
         for n in ("one", "two"):
-            if f"{n} is done" in a.all and n not in side: asked.append(("diff", n)); return call("git", do="diff", of=f"main..{n}")
+            if f"{n} is done" in a.all and n not in side: asked.append(("diff", n)); return call("git", do="diff", of=f"main...{n}")
         if len(side) == 2: return say("merged both")
         return say("on it") if r else {"calls": [("delegate", {"task": "do one", "changes": ["@one"]}), ("delegate", {"task": "do two", "changes": ["@two"]}), ("git", {"do": "diff", "of": "main..one"})]}
     h = Home(brain, "git yes\n"); files = h.agent + "/files"

@@ -13,7 +13,7 @@ pub fn specs(skills: bool, learns: bool, git: bool) -> Vec<harness.core.ToolSpec
             parameters: r#"{"type":"object","properties":{"task":{"type":"string"},"changes":{"type":"array","items":{"type":"string"},"description":"files and folders it may change. Without any, it only reads.COPY"}},"required":["task"]}"#,
         },
     ]
-    let copy = if git { " `@topic` gives it a copy of the whole work area instead, as it was committed last, and what it does there becomes the branch `topic`. Look at that and merge it with `git`." } else { "" }
+    let copy = if git { " `@topic` gives it a copy of the whole work area instead, as it was committed last, and what it does there becomes the branch `topic`. Look at `main...topic` and merge it with `git`." } else { "" }
     all[0].parameters = harness.small.swap(all[0].parameters, "COPY", copy)
     if skills {
         all.push(.{ name: "skill", description: "Read one of your skills, or a file that belongs to it.", parameters: r#"{"type":"object","properties":{"name":{"type":"string"},"file":{"type":"string"}},"required":["name"]}"# })
