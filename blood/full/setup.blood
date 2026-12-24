@@ -40,7 +40,8 @@ fn init(root: str, provider: str, model: str) needs { Machine } fails { std.sys.
     put_secret("$root/keys/main", "${key.trim()}\n")?
     let (format, upstream, header, path) = match provider {
         "anthropic" => ("anthropic", "https://api.anthropic.com", "key_header x-api-key", "/main/v1/messages")
-        "openai" => ("openai", "https://api.openai.com", "key_header Authorization: Bearer", "/main/v1/chat/completions")
+        "openai" => ("responses", "https://api.openai.com", "key_header Authorization: Bearer", "/main/v1/responses")
+        there if there.starts_with("https://api.openai.com/") => ("responses", provider.clone(), "key_header Authorization: Bearer", "/main/responses")
         _ => ("openai", provider.clone(), "key_header Authorization: Bearer", "/main/chat/completions")
     }
     put("$root/broker.settings", """
@@ -52,7 +53,9 @@ upstream $upstream
 $header
 key_file $root/keys/main
 """)?
-    let limit = if provider == "openai" { "  limit_as max_completion_tokens\n" } else { "" }
+    let more = if format == "responses" {
+        "  # What it thinks counts towards this too.\n  max_output 25000\n  # send reasoning {\"effort\": \"high\"}\n"
+    } else { "" }
     put("$root/settings", """
 # The models your agents can use. Prices are in dollars per million tokens. Without them nothing
 # counts towards the limits.
@@ -60,7 +63,7 @@ model main
   format $format
   path $path
   id $model
-$limit  input 0
+$more  input 0
   output 0
 """)?
     new_agent(root, "ada", "")?
