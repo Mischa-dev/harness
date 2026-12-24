@@ -94,7 +94,7 @@ fn Calls.catch_up(mut c: Calls, mut poller: std.sys.Poller) needs { Office, std.
 }
 
 /// Something came for one of them.
-fn Calls.hear(mut c: Calls, token: u64) needs { Office, std.sys.Clock, std.sys.Net } {
+fn Calls.hear(mut c: Calls, token: u64) needs { Office, std.sys.Clock, std.sys.Net, harness.wire.Responses } {
     let n = token - CALLS
     let .Some(i) = c.places.lookup(n) else { return }
     let name = c.all[i].name.clone()

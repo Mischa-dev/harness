@@ -182,7 +182,8 @@ priv fn Peer.request(mut p: Peer) -> Option<Pending> fails { harness.wire.Failur
         let .Some(head) = harness.wire.Request.read(p.inbox)? else { return .None }
         let path = std.bytes.to_str(head.path) ?? ""
         let format: Option<harness.wire.Format> = if path.ends_with("/messages") { .Some(.Anthropic) }
-            else if path.ends_with("/chat/completions") { .Some(.OpenAi) } else { .None }
+            else if path.ends_with("/chat/completions") { .Some(.OpenAi) }
+            else if path.ends_with("/responses") { .Some(.Responses) } else { .None }
         p.asked = .Some(Pending { format, path, keep: head.keep, framing: harness.wire.Body.new(head.framing), body: std.bytes.Bytes.new() })
         p.inbox.consume(head.size)
     }
@@ -232,10 +233,11 @@ priv fn streams(body: [u8]) -> bool {
     std.json.Cursor.new(body).bool_or("stream", false) ?? false
 }
 
-/// The last text in the last message, in either format.
+/// The last text in the last message, in any format.
 priv fn last_text(body: [u8]) -> str {
     try {
-        let messages = std.json.Cursor.new(body).field("messages")?
+        let all = std.json.Cursor.new(body)
+        let messages = if all.opt_field("input")? is .Some(input) { input } else { all.field("messages")? }
         // Views of what a cursor has passed don't outlast its next step, so remember where they are.
         let ahead = messages
         let count: u64 = 0

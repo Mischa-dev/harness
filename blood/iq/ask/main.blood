@@ -141,7 +141,7 @@ fn take(path: str, o: Options) needs { Machine, std.sys.Random } fails { Broken,
     }
     provide { harness.agent.Door.Bench(world), harness.own.Outlet.Bench(world), harness.mind.Interrupt.Never } {
         if o.port == 0 { provide { harness.agent.Mind.Silent } { ask_all(case, o, settings, profile, world, pasts)? } } else {
-            provide { harness.net.Traffic.Pooled, harness.agent.Mind.Http(.Loopback(o.port), [profile.clone()], profile), harness.agent.Mind.Timed(world) } { ask_all(case, o, settings, profile, world, pasts)? }
+            provide { harness.net.Usual, harness.agent.Mind.Http(.Loopback(o.port), [profile.clone()], profile), harness.agent.Mind.Timed(world) } { ask_all(case, o, settings, profile, world, pasts)? }
         }
     }
 }
@@ -269,7 +269,8 @@ struct Life {
 }
 
 fn Life.saw(mut l: Life, s: harness.core.State) needs { harness.policy.Toolbox } {
-    let body = harness.wire.body(l.profile, .{ system: l.system.clone(), tools: harness.policy.Toolbox.specs(), messages: s.messages.clone(), stable: 0, max_output: 1_024 })
+    let request = harness.core.Request { system: l.system.clone(), tools: harness.policy.Toolbox.specs(), messages: s.messages.clone(), stable: 0, max_output: 1_024 }
+    let body = provide { harness.wire.Responses.Known } { harness.wire.body(l.profile, request) }
     let same: u64 = 0
     let most = std.num.min<u64>(body.len(), l.before.len())
     while same < most && body.byte(same) == l.before.byte(same) { same += 1 }
@@ -362,7 +363,7 @@ layer harness.agent.Mind.Watched(world: Shared<Mutex<World>>, profile: harness.w
     fn begin(_request: harness.core.Request) -> bool { false }
     fn unreached() -> bool { false }
     fn ask(request: harness.core.Request, helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
-        let bytes = harness.wire.body(profile, request).len()
+        let bytes = provide { harness.wire.Responses.Known } { harness.wire.body(profile, request).len() }
         let keep = world.with_mutex { mut w => w.keep_text }
         if keep {
             let all = request.system.clone()

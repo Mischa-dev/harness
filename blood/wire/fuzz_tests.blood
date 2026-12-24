@@ -2,9 +2,10 @@
 /// real answers at random. `blood test wire -k fuzz --seeds 5000` runs more of them.
 namespace harness.wire
 
-const PIECES: [str; 24] = [
+const PIECES: [str; 27] = [
     "\n", "\r\n", "\n\n", "data:", "data: ", "data: [DONE]\n\n", "{", "}", "[", "]", ",", ":", "\"", "\\", "\\ud83c", "null",
     "-1", "18446744073709551616", "1e999", "\"index\":7", "{\"type\":\"message_stop\"}", "\"text\"", "\"error\":{}", "\0",
+    "\"type\":\"response.completed\"", "\"status\":\"failed\"", "\"output_index\":0,",
 ]
 
 /// Makes up to six changes: other bytes, bytes gone, bytes twice, or a piece of syntax put in.
@@ -112,17 +113,18 @@ test "fuzz: every request becomes valid JSON that keeps its text" (seed: u64) {
                     0 => .Text(any_text(mut t))
                     1 => .Call { id: any_text(mut t), name: any_text(mut t), arguments: any_text(mut t) }
                     2 => .Result { id: any_text(mut t), text: any_text(mut t), failed: t.bool() }
-                    _ => .Opaque(THINKING)
+                    _ => .Opaque(if t.bool() { THINKING } else { REASONING })
                 })
             }
             list.push(message(if t.bool() { .User } else { .Agent }, parts))
         }
         let r = request(list, t.pick(6))
         let _ = written(.Anthropic, r)
-        let text = written(.OpenAi, r)
-        for m in r.messages {
-            if !(m.role is .User) { continue }
-            for part in m.parts { if part is .Result { text: said, .. } { assert text.contains(std.json.encode(said)[1..]) } }
+        for text in [written(.OpenAi, r), written(.Responses, r)] {
+            for m in r.messages {
+                if !(m.role is .User) { continue }
+                for part in m.parts { if part is .Result { text: said, .. } { assert text.contains(std.json.encode(said)[1..]) } }
+            }
         }
     }
 }

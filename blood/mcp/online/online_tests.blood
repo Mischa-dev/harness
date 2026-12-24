@@ -1,7 +1,7 @@
 /// Over a real socket, with a server in another program and language.
 namespace harness.mcp.online
 
-bundle Machine = { harness.net.Traffic.Pooled, std.sys.Host }
+bundle Machine = { harness.net.Usual, std.sys.Host }
 
 fn told(tool: str) -> str needs { harness.mcp.Servers } {
     try {

@@ -7,6 +7,8 @@ pub enum Format {
     Anthropic
     /// Chat Completions, which most other providers and local servers speak.
     OpenAi
+    /// OpenAI's Responses, where a model that reasons can use tools and gets its reasoning back.
+    Responses
 }
 
 /// Micro-dollars per million tokens, so $3.00 is `3_000_000`.
@@ -25,7 +27,7 @@ pub struct Profile {
     pub path: str
     pub model: str
     pub max_output: u64
-    /// What the provider calls the limit on the output.
+    /// What the provider calls the limit on the output. In Responses it has only one name.
     pub limit_as: str = "max_tokens"
     /// More fields for the body, each as `,"name":value`.
     pub extra: str = ""
@@ -34,6 +36,9 @@ pub struct Profile {
     /// provider decides, and `price.cache_write` has to match the choice.
     pub cache_ttl: Option<str> = .None
 }
+
+/// Whether the settings set this field of the body, which then isn't written a second time.
+fn Profile.sends(p: Profile, name: str) -> bool { p.extra.contains(",\"$name\":") }
 
 /// What `u` cost in micro-dollars, rounded up so that a budget is never underspent on paper.
 pub fn Profile.cost(p: Profile, u: harness.core.Usage) -> u64 {

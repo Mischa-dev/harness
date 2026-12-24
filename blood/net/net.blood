@@ -8,8 +8,11 @@ const MAX_ERROR: u64 = 65_536
 const SOCKET: std.sys.Token = std.sys.Token { raw: 1 }
 const WAKE: std.sys.Token = std.sys.Token { raw: 2 }
 
-/// Everything a call needs from the machine.
-pub bundle Host = { std.sys.Clock.Live, std.sys.Net.Live, std.sys.Poll.Live, Traffic.Pooled }
+/// What a small program may choose otherwise: how it waits, and which formats it knows.
+pub bundle Usual = { Traffic.Pooled, harness.wire.Responses.Known }
+
+/// Everything a call needs.
+pub bundle Host = { std.sys.Clock.Live, std.sys.Net.Live, std.sys.Poll.Live, Usual }
 
 pub enum Address {
     /// The path of a Unix socket.

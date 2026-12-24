@@ -13,9 +13,11 @@ fn message(role: harness.core.Role, move parts: Vec<harness.core.Part>) -> harne
 
 fn says(text: str) -> harness.core.Message { message(.User, [.Text(text.clone())]) }
 
+fn body_text(p: Profile, r: harness.core.Request) -> str { provide { Responses.Known } { body(p, r).to_str() ?? "" } }
+
 /// The body as text. Every body has to be valid JSON.
 fn written(format: Format, r: harness.core.Request) -> str needs { std.test.Asserts } {
-    let text = body(profile(format), r).to_str() ?? ""
+    let text = body_text(profile(format), r)
     assert is_object(text)
     text
 }
@@ -61,7 +63,7 @@ test "marks go on the system prompt, the stable message and the last one, never 
     assert text.count("cache_control") == 3
     assert text.contains("{\"type\":\"text\",\"text\":\"a\"$MARK}]") && text.contains("{\"type\":\"text\",\"text\":\"m5\"$MARK}]")
     let plain = Profile { cache_ttl: .None, ..profile(.Anthropic) }
-    assert (body(plain, request([says("hi")], 1)).to_str() ?? "").count(r#""cache_control":{"type":"ephemeral"}"#) == 2
+    assert body_text(plain, request([says("hi")], 1)).count(r#""cache_control":{"type":"ephemeral"}"#) == 2
 }
 
 test "empty text and messages that would be empty are left out" {
@@ -76,7 +78,7 @@ test "empty text and messages that would be empty are left out" {
 test "a model's settings can name the output limit and add fields" {
     let p = Profile { limit_as: "max_completion_tokens", extra: r#","reasoning_effort":"low""#, ..profile(.OpenAi) }
     let bare = harness.core.Request { system: "", tools: [], messages: [], stable: 0, max_output: 9_000 }
-    assert (body(p, bare).to_str() ?? "") == (r#"{"model":"fixture-model","stream":true,"max_completion_tokens":8000,"reasoning_effort":"low","stream_options":{"include_usage":true},"messages":[]}"#)
+    assert body_text(p, bare) == (r#"{"model":"fixture-model","stream":true,"max_completion_tokens":8000,"reasoning_effort":"low","stream_options":{"include_usage":true},"messages":[]}"#)
 }
 
 test "an OpenAI round trip puts results before text and sends a malformed call back as it was" {
@@ -86,11 +88,46 @@ test "an OpenAI round trip puts results before text and sends a malformed call b
     assert messages(.OpenAi, request(round_trip(), 1)) == r#"[{"role":"system","content":"You are Mara."},{"role":"user","content":"wake"},{"role":"assistant","content":"Replying,\n\nthen \"sleeping\".","tool_calls":[{"type":"function","id":"c1","function":{"name":"send","arguments":"{\"to\":\"dm\"}"}},{"type":"function","id":"c2","function":{"name":"sleep","arguments":"{\"minutes\": 60"}}]},{"role":"tool","tool_call_id":"c1","content":"sent"},{"role":"tool","tool_call_id":"c2","content":"error: malformed\ncall"},{"role":"user","content":"(runtime) note"}]"#
 }
 
+/// What comes after `"input":`.
+fn input(r: harness.core.Request) -> str needs { std.test.Asserts } {
+    let text = written(.Responses, r)
+    let start = r#""input":"#
+    text[(text.find(start) ?? 0) + start.len()..text.len() - 1].clone()
+}
+
+test "a Responses body keeps nothing at the provider and asks for the reasoning" {
+    let key = std.text.fmt_hex_u64(std.hash.xxh64("You are Mara.", 0), 16)
+    assert written(.Responses, request([says("hi")], 0)) == "{\"model\":\"fixture-model\",\"stream\":true,\"max_output_tokens\":8000,\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"prompt_cache_key\":\"$key\",\"instructions\":\"You are Mara.\",\"tools\":[{\"type\":\"function\",\"strict\":false,\"name\":\"sleep\",\"description\":\"End the wake.\",\"parameters\":{\"type\":\"object\"}}],\"input\":[{\"role\":\"user\",\"content\":\"hi\"}]}"
+    let bare = harness.core.Request { system: "", tools: [], messages: [], stable: 0, max_output: 9_000 }
+    assert written(.Responses, bare) == r#"{"model":"fixture-model","stream":true,"max_output_tokens":8000,"store":false,"include":["reasoning.encrypted_content"],"input":[]}"#
+    let p = Profile { limit_as: "max_completion_tokens", extra: r#","reasoning":{"effort":"high"},"include":[],"prompt_cache_key":"k""#, ..profile(.Responses) }
+    let text = body_text(p, request([], 0))
+    assert text.starts_with(r#"{"model":"fixture-model","stream":true,"max_output_tokens":8000,"reasoning":{"effort":"high"},"include":[],"prompt_cache_key":"k","store":false,"instructions":"#)
+    assert text.count("\"include\"") == 1 && text.count("prompt_cache_key") == 1
+}
+
+test "a Responses round trip sends reasoning back as it was, in front of what it led to" {
+    let list: Vec<harness.core.Message> = [says("wake"), message(.Agent, [
+        .Opaque(REASONING), .Opaque(r#"{"type":"message","phase":"commentary"}"#), .Text("On \"it\"."), .Text("Now."),
+        .Call { id: "c1", name: "send", arguments: r#"{"to":"dm"}"# }, .Opaque(REASONING), .Call { id: "c2", name: "sleep", arguments: r#"{"minutes": 60"# },
+        // Nothing followed this one.
+        .Opaque(REASONING),
+    ]), message(.User, [.Text("(runtime) note"), .Result { id: "c1", text: "sent", failed: false }, .Result { id: "c2", text: "malformed\ncall", failed: true }]),
+        message(.Agent, [.Opaque(REASONING), .Text("")]), message(.User, [])]
+    assert input(request(list, 1)) == "[{\"role\":\"user\",\"content\":\"wake\"},$REASONING,{\"role\":\"assistant\",\"phase\":\"commentary\",\"content\":\"On \\\"it\\\".\"},{\"role\":\"assistant\",\"content\":\"Now.\"},{\"type\":\"function_call\",\"call_id\":\"c1\",\"name\":\"send\",\"arguments\":\"{\\\"to\\\":\\\"dm\\\"}\"},$REASONING,{\"type\":\"function_call\",\"call_id\":\"c2\",\"name\":\"sleep\",\"arguments\":\"{\\\"minutes\\\": 60\"},{\"type\":\"function_call_output\",\"call_id\":\"c1\",\"output\":\"sent\"},{\"type\":\"function_call_output\",\"call_id\":\"c2\",\"output\":\"error: malformed\\ncall\"},{\"role\":\"user\",\"content\":\"(runtime) note\"}]"
+}
+
+test "what one provider keeps to itself never goes to another" {
+    let list: Vec<harness.core.Message> = [says("hi"), message(.Agent, [.Opaque(THINKING), .Opaque(REASONING), .Opaque(r#"{"type":"message","phase":"commentary"}"#), .Text("a")])]
+    assert messages(.Anthropic, request(list.clone(), 0)).contains("[$THINKING,{\"type\":\"text\",\"text\":\"a\"$MARK}]")
+    assert input(request(list, 0)) == "[{\"role\":\"user\",\"content\":\"hi\"},$REASONING,{\"role\":\"assistant\",\"phase\":\"commentary\",\"content\":\"a\"}]"
+}
+
 test "a reply can be sent back in the format it came in" {
     provide { std.sys.SystemFs } {
         for (format, path) in fixtures() {
             if answer(format, std.sys.Fs.read(path)?, []).reply is .Ok(r) {
-                let again = messages(format, request([message(.Agent, r.parts.clone())], 0))
+                let again = written(format, request([message(.Agent, r.parts.clone())], 0))
                 for part in r.parts { if part is .Text(text) { assert again.contains(std.json.encode(text)[1..5]) } }
             }
         }

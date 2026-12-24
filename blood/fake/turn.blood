@@ -10,7 +10,8 @@ pub struct Turn {
     pub calls: Vec<Call> = []
     /// Left out, the input is a quarter of the request's bytes and the output a quarter of the answer's.
     pub usage: Option<Usage> = .None
-    /// Why the answer ends, in the format's own word. Left out, it follows from the calls.
+    /// Why the answer ends, in the format's own word. Left out, it follows from the calls. In Responses
+    /// it is why the answer is incomplete, such as `max_output_tokens`.
     pub stop: str = ""
     /// Wait this long before saying anything, and this long between pieces.
     pub delay_ms: u64 = 0
@@ -85,6 +86,7 @@ pub fn Turn.answer(t: Turn, asked: Asked) -> Answer {
         (.Anthropic, false) => "tool_use"
         (.OpenAi, true) => "stop"
         (.OpenAi, false) => "tool_calls"
+        (.Responses, _) => "completed"
     } }
     let said = t.thinking.len() + t.text.len()
     for c in t.calls { said += c.arguments.len() }
@@ -93,13 +95,17 @@ pub fn Turn.answer(t: Turn, asked: Asked) -> Answer {
         w.piece.push_str("{\"type\":\"error\",\"error\":{\"type\":${std.json.encode(t.text)},\"code\":${std.json.encode(t.text)},\"message\":\"The script says so.\"}}")
         w.finish(t.status, t.retry_after, asked.keep)
     } else if t.whole || !asked.stream {
-        match asked.format { .Anthropic => w.anthropic_whole(t, asked, usage, stop), .OpenAi => w.openai_whole(t, asked, usage, stop) }
+        match asked.format {
+            .Anthropic => w.anthropic_whole(t, asked, usage, stop)
+            .OpenAi => w.openai_whole(t, asked, usage, stop)
+            .Responses => w.piece.push_str(responses_whole(asked, t.items(asked, "completed"), usage, stop))
+        }
         w.finish(200, .None, asked.keep)
     } else {
         w.out.push_str("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n")
         if !asked.keep { w.out.push_str("connection: close\r\n") }
         w.out.push_str("\r\n")
-        match asked.format { .Anthropic => w.anthropic(t, asked, usage, stop), .OpenAi => w.openai(t, asked, usage, stop) }
+        match asked.format { .Anthropic => w.anthropic(t, asked, usage, stop), .OpenAi => w.openai(t, asked, usage, stop), .Responses => w.responses(t, asked, usage, stop) }
         if !t.cut { w.out.push_str("0\r\n\r\n") }
         if w.ends.is_empty() { w.ends.push(0) }
         w.ends[w.ends.len() - 1] = w.out.len()
@@ -194,6 +200,50 @@ priv fn Writer.openai_whole(mut w: Writer, t: Turn, asked: Asked, usage: Usage, 
 priv fn openai_usage(u: Usage) -> str {
     "{\"prompt_tokens\":${u.input + u.cache_read},\"completion_tokens\":${u.output},\"prompt_tokens_details\":{\"cached_tokens\":${u.cache_read}}}"
 }
+
+/// The items of an answer in Responses: reasoning, then a message, then the calls. One that has only
+/// begun is empty.
+priv fn Turn.items(t: Turn, asked: Asked, status: str) -> Vec<str> {
+    let begun = status != "completed"
+    let out: Vec<str> = []
+    if !t.thinking.is_empty() {
+        out.push("{\"id\":\"rs_${asked.number}\",\"type\":\"reasoning\",\"summary\":[],\"encrypted_content\":\"${if begun { "" } else { std.enc.hex_str(std.bytes.of_str(t.thinking)) }}\"}")
+    }
+    if !t.text.is_empty() {
+        let content = if begun { "" } else { "{\"type\":\"output_text\",\"text\":${std.json.encode(t.text)},\"annotations\":[]}" }
+        out.push("{\"id\":\"msg_${asked.number}\",\"type\":\"message\",\"status\":\"$status\",\"role\":\"assistant\",\"phase\":\"${if t.calls.is_empty() { "final_answer" } else { "commentary" }}\",\"content\":[$content]}")
+    }
+    for i in 0..t.calls.len() {
+        let c = t.calls[i]
+        out.push("{\"id\":\"fc_${asked.number}_$i\",\"type\":\"function_call\",\"status\":\"$status\",\"call_id\":\"call_${asked.number}_$i\",\"name\":${std.json.encode(c.name)},\"arguments\":${if begun { "\"\"" } else { std.json.encode(c.spoken()) }}}")
+    }
+    out
+}
+
+priv fn responses_whole(asked: Asked, items: Vec<str>, u: Usage, stop: str) -> str {
+    // An answer that isn't complete gives its reason, so that is what a script says.
+    let (status, why) = if stop == "completed" { ("completed", "null") } else { ("incomplete", "{\"reason\":${std.json.encode(stop)}}") }
+    "{\"id\":\"resp_${asked.number}\",\"object\":\"response\",\"status\":\"$status\",\"error\":null,\"incomplete_details\":$why,\"output\":[${std.text.join(items, ",")}],\"usage\":{\"input_tokens\":${u.input + u.cache_read + u.cache_write},\"input_tokens_details\":{\"cached_tokens\":${u.cache_read},\"cache_write_tokens\":${u.cache_write}},\"output_tokens\":${u.output},\"output_tokens_details\":{\"reasoning_tokens\":0}}}"
+}
+
+priv fn Writer.responses(mut w: Writer, t: Turn, asked: Asked, usage: Usage, stop: str) {
+    let begun = t.items(asked, "in_progress")
+    let done = t.items(asked, "completed")
+    let first = done.len() - t.calls.len()
+    for i in 0..done.len() {
+        w.event("response.output_item.added", "\"output_index\":$i,\"item\":${begun[i]}")
+        if i >= first {
+            for part in cut(t.calls[i - first].spoken(), t.piece) { w.event("response.function_call_arguments.delta", "\"output_index\":$i,\"delta\":${std.json.encode(part)}"); w.end_piece() }
+        } else if i + 1 == first && !t.text.is_empty() {
+            for part in cut(t.text, t.piece) { w.event("response.output_text.delta", "\"output_index\":$i,\"content_index\":0,\"delta\":${std.json.encode(part)}"); w.end_piece() }
+        }
+        w.event("response.output_item.done", "\"output_index\":$i,\"item\":${done[i]}")
+    }
+    if !t.cut { w.event(if stop == "completed" { "response.completed" } else { "response.incomplete" }, "\"response\":${responses_whole(asked, done, usage, stop)}") }
+    w.end_piece()
+}
+
+priv fn Writer.event(mut w: Writer, kind: str, rest: str) { w.piece.push_str("event: $kind\ndata: {\"type\":\"$kind\",$rest}\n\n") }
 
 /// Ends a piece of a stream and frames it as one chunk.
 priv fn Writer.end_piece(mut w: Writer) {

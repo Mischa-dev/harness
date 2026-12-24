@@ -2,7 +2,8 @@
 namespace harness.net
 
 fn profile(format: harness.wire.Format) -> harness.wire.Profile {
-    harness.wire.Profile { format, path: if format is .Anthropic { "/v1/messages" } else { "/v1/chat/completions" }, model: "m", max_output: 1_000 }
+    let path = match format { .Anthropic => "/v1/messages", .OpenAi => "/v1/chat/completions", .Responses => "/v1/responses" }
+    harness.wire.Profile { format, path, model: "m", max_output: 1_000 }
 }
 
 fn request(text: str) -> harness.core.Request {
@@ -62,11 +63,11 @@ fn against(lines: str, broker: Broker, work: (mut Client) -> str) -> (str, u64) 
 const TCP: Broker = Broker { address: .Loopback(0) }
 const CALLING: str = "{\"text\":\"Hello there\",\"piece\":4,\"calls\":[{\"name\":\"run\",\"arguments\":{\"a\":1}}],\"usage\":{\"input\":9,\"output\":5,\"cache_read\":7}}"
 
-test "a streamed call gives its text in pieces and its reply at the end, in both formats" {
+test "a streamed call gives its text in pieces and its reply at the end, in every format" {
     provide { Host, std.sys.SystemFs, std.tasks.Tasks = std.tasks.PoolTasks } {
-        let (told, served) = against(CALLING, TCP) { c => "${call(mut c, .Anthropic, "hi")} / ${call(mut c, .OpenAi, "hi")}" }
-        assert told == "Hell|o th|ere|run {\"a\":1}|9+7 5 / Hell|o th|ere|run {\"a\":1}|9+7 5"
-        assert served == 2
+        let (told, served) = against(CALLING, TCP) { c => "${call(mut c, .Anthropic, "hi")} / ${call(mut c, .OpenAi, "hi")} / ${call(mut c, .Responses, "hi")}" }
+        assert told == "Hell|o th|ere|run {\"a\":1}|9+7 5 / Hell|o th|ere|run {\"a\":1}|9+7 5 / Hell|o th|ere|run {\"a\":1}|9+7 5"
+        assert served == 3
     }
 }
 
@@ -77,10 +78,10 @@ test "a big message goes out and comes back whole, over TCP and a Unix socket" {
         for broker in [Broker { address: .Loopback(0) }, Broker { address: .Unix(path.clone()) }] {
             let (told, served) = against("", broker) { c =>
                 let same: u64 = 0
-                for format in [harness.wire.Format.Anthropic, .OpenAi] { if call(mut c, format, text).starts_with(text) { same += 1 } }
+                for format in [harness.wire.Format.Anthropic, .OpenAi, .Responses] { if call(mut c, format, text).starts_with(text) { same += 1 } }
                 "$same"
             }
-            assert told == "2" && served == 2
+            assert told == "3" && served == 3
         }
         std.sys.Fs.remove(path)?
     }
@@ -101,7 +102,7 @@ test "the connection is kept, also after an error, but not after a cut-off" {
 test "what a server refuses is told as a failure, and the next call works" {
     provide { Host, std.sys.SystemFs, std.tasks.Tasks = std.tasks.PoolTasks } {
         let script = "{\"status\":429,\"text\":\"rate_limit_exceeded\",\"retry_after\":3}\n{\"status\":529,\"text\":\"overloaded_error\"}\n{\"status\":400,\"text\":\"Hi <b>raw</b>\"}\n{\"text\":\"ok\",\"usage\":{\"output\":1}}"
-        for format in [harness.wire.Format.Anthropic, .OpenAi] {
+        for format in [harness.wire.Format.Anthropic, .OpenAi, .Responses] {
             let (told, served) = against(script, TCP) { c =>
                 let all: Vec<str> = []
                 for _ in 0..4u64 { all.push(call(mut c, format, "hi")) }
@@ -115,7 +116,7 @@ test "what a server refuses is told as a failure, and the next call works" {
 
 test "an answer that is cut off is a failure after the text that came" {
     provide { Host, std.sys.SystemFs, std.tasks.Tasks = std.tasks.PoolTasks } {
-        for format in [harness.wire.Format.Anthropic, .OpenAi] {
+        for format in [harness.wire.Format.Anthropic, .OpenAi, .Responses] {
             let (told, _) = against("{\"text\":\"half\",\"calls\":[{\"name\":\"run\",\"arguments\":{}}],\"cut\":true}", TCP) { c => call(mut c, format, "hi") }
             assert told == "half|unavailable cut_off"
         }
@@ -124,10 +125,13 @@ test "an answer that is cut off is a failure after the text that came" {
 
 test "an answer that wasn't streamed still works" {
     provide { Host, std.sys.SystemFs, std.tasks.Tasks = std.tasks.PoolTasks } {
-        for format in [harness.wire.Format.Anthropic, .OpenAi] {
-            let (told, _) = against("{\"whole\":true,\"text\":\"hey\",\"calls\":[{\"name\":\"run\",\"arguments\":\"{oops\"}],\"usage\":{\"output\":2}}", TCP) { c => call(mut c, .OpenAi, "hi") }
+        for format in [harness.wire.Format.OpenAi, .Responses] {
+            let (told, _) = against("{\"whole\":true,\"text\":\"hey\",\"calls\":[{\"name\":\"run\",\"arguments\":\"{oops\"}],\"usage\":{\"output\":2}}", TCP) { c => call(mut c, format, "hi") }
             assert told == "hey|run {oops|0+0 2"
         }
+        // Anthropic's arguments are an object, and never a text that could be cut short.
+        let (told, _) = against("{\"whole\":true,\"text\":\"hey\",\"calls\":[{\"name\":\"run\",\"arguments\":{\"a\":1}}]}", TCP) { c => call(mut c, .Anthropic, "hi") }
+        assert told.starts_with("hey|run {\"a\":1}|")
     }
 }
 
