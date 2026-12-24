@@ -133,7 +133,7 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
     for name in harness.host.agents_in(root)? {
         try {
             let me = home.agent(name, now())?
-            let _ = parts_of(root, me)?
+            let _ = provide { Known.Nothing } { parts_of(root, me)? }
             std.sys.Fs.make_dir_all(me.policy.root)?
             let hands = harness.hands.Hands.new(me.policy, home.bwrap)?
             for secret in [root.clone(), "$root/keys"] {

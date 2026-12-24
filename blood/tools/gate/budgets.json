@@ -26,10 +26,17 @@
   "first_request_bytes": {"ratio": 1.02, "why": "What every request carries is paid for every time."},
   "request_40_bytes": {"ratio": 1.02, "why": "See first_request_bytes."},
   "rest_own_kb": {"ratio": 1.03, "why": "Memory of every program at rest.", "plus": 48},
-  "rest_pss_kb": {"ratio": 1.03, "why": "With its share of code.", "plus": 96},
+  "rest_pss_kb": {"ratio": 1.08, "why": "With its share of code. Was 1.03 until the program grew, see harness_bytes.", "plus": 96},
   "programs": {"ratio": 1.0, "why": "A second or third program is never free."},
   "rest_wakeups_in_5s": {"ratio": 1.0, "why": "Nothing happens at rest."},
-  "rest_cpu_ticks_in_5s": {"ratio": 1.0, "why": "Nothing happens at rest."}
+  "rest_cpu_ticks_in_5s": {"ratio": 1.0, "why": "Nothing happens at rest."},
+  "one_part_adds_instructions": {"most": 700000, "why": "A turn with one part whose tool nobody calls. It was 11 million before a file was read only once. A plain turn takes 1.3 million."},
+  "own_loop_adds_instructions": {"most": 1300000, "why": "A turn whose loop is a part."},
+  "five_parts_adds_instructions": {"most": 17000000, "why": "Five parts that all stand at every moment. It was 250 million."},
+  "five_parts_rest_own_kb": {"most": 4096, "why": "Memory with five parts loaded."},
+  "five_parts_rest_pss_kb": {"most": 7168, "why": "See five_parts_rest_own_kb."},
+  "five_parts_rest_wakeups_in_5s": {"most": 0, "why": "Nothing happens at rest."},
+  "five_parts_rest_cpu_ticks_in_5s": {"most": 0, "why": "Nothing happens at rest."}
  },
  "timed": {
   "turn_seconds": {"ratio": 1.03, "why": "Wall time of the loop in memory."},

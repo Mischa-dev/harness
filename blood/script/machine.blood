@@ -60,6 +60,13 @@ fn Machine.open(mut m: Machine, script: u32) fails { Fault } {
     m.enter(main, 0, 0)?
 }
 
+/// Puts one of its functions where it can start, with these arguments.
+fn Machine.call_with(mut m: Machine, function: u32, arguments: Vec<Val>) fails { Fault } {
+    m.stack = [.Undefined]
+    for a in arguments { m.stack.push(a) }
+    m.enter(function, 0, arguments.len())?
+}
+
 fn Machine.run(mut m: Machine) -> Val fails { Fault } {
     loop {
         let ended = try m.execute()

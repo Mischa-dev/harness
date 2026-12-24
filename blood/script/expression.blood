@@ -147,7 +147,11 @@ pub fn Compiler.load(mut c: Compiler, place: Reference) {
 /// Continues a value with every binary operator that binds tighter than `floor`.
 priv fn Compiler.binary_rest(mut c: Compiler, floor: u8) fails { Fault } {
     loop {
-        if !(c.token().kind is .Word | .Mark) { return }
+        match c.token().kind {
+            .Mark => match c.token().text { ")" | "," | ";" | "}" | "]" | ":" => return, _ => {} }
+            .Word => match c.token().text { "in" | "instanceof" => {}, _ => return }
+            _ => return
+        }
         if c.sees("??") && floor < 2 {
             c.at += 1
             c.logical(.JumpIfPresent(0), 2)?

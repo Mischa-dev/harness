@@ -25,11 +25,11 @@ pub struct Token {
     pub partner: u64 = 0
 }
 
-/// Longest first, so `===` isn't read as `==` and `=`.
-priv const MARKS: [str; 57] = [
+/// Those that can be mistaken for each other, longest first, so `===` isn't read as `==` and `=`.
+priv const MARKS: [str; 48] = [
     ">>>=", "...", "===", "!==", "**=", "<<=", ">>=", ">>>", "&&=", "||=", "??=", "=>", "==", "!=", "<=", ">=",
-    "&&", "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<", ">>", "**", "{", "}",
-    "(", ")", "[", "]", ";", ",", "<", ">", "+", "-", "*", "/", "%", "&", "|", "^", "!", "~", "?", ":", "=", ".",
+    "&&", "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<", ">>", "**",
+    "<", ">", "+", "-", "*", "/", "%", "&", "|", "^", "!", "~", "?", "=", ".",
 ]
 
 /// Words after which a `/` starts a pattern, not a division.
@@ -138,12 +138,20 @@ priv fn Lexer.value_expected(l: Lexer) -> bool {
 }
 
 priv fn Lexer.mark(mut l: Lexer) fails { Fault } {
+    let first = l.peek(0)
+    // Most marks are one of these, which begin no longer one.
+    if match first { '(' | ')' | '[' | ']' | '{' | '}' | ',' | ';' | ':' => true, _ => false } {
+        let text: str = l.source[l.at..l.at + 1].clone()
+        if first == '(' || first == '[' || first == '{' { l.open.push(l.tokens.len()) }
+        if first == ')' || first == ']' || first == '}' { return l.close(text)? }
+        l.at += 1
+        l.push(.Mark, text)
+        return
+    }
     for text in MARKS {
-        if !l.source.matches_at(l.at, text) { continue }
+        if text.byte(0) != first || !l.source.matches_at(l.at, text) { continue }
         // `a?.5:b` is a condition, not a chain.
         if text == "?." && is_digit(l.peek(2)) { continue }
-        if "([{".contains(text) { l.open.push(l.tokens.len()) }
-        if ")]}".contains(text) { return l.close(text)? }
         l.at += text.len()
         l.push(.Mark, text)
         return

@@ -5,20 +5,56 @@ const MOST_FETCHED: u64 = 1_048_576
 
 fn file_of(root: str, part: str) -> str { "$root/parts/$part.js" }
 
+/// Parts that were read before, for whichever agent. A file is still looked at each time, and one that
+/// differs by a byte is another part.
+service Known {
+    fn find(name: str, source: str) -> Option<harness.parts.Part>
+    fn keep(p: harness.parts.Part)
+}
+
+layer Known.Nothing: Known {
+    fn find(_name: str, _source: str) -> Option<harness.parts.Part> { .None }
+    fn keep(_p: harness.parts.Part) {}
+}
+
+priv const MOST_KNOWN: u64 = 64
+
+layer Known.Recent(kept: Shared<Mutex<Vec<harness.parts.Part>>>): Known {
+    fn find(name: str, source: str) -> Option<harness.parts.Part> {
+        kept.with_mutex { mut all =>
+            for p in all { if p.name == name && p.source == source { return .Some(p.clone()) } }
+            .None
+        }
+    }
+    fn keep(p: harness.parts.Part) {
+        kept.with_mutex { mut all =>
+            all.retain { old => old.name != p.name }
+            if all.len() >= MOST_KNOWN { let _ = try { all.remove(0)? } }
+            all.push(p.clone())
+        }
+    }
+}
+
 /// The parts of one agent. One that can't be used stops the agent, because nobody else knows what it was
 /// there to prevent.
-fn parts_of(root: str, me: harness.home.Agent) -> Vec<harness.parts.Part> needs { std.sys.Fs } fails { harness.settings.Problem } {
+fn parts_of(root: str, me: harness.home.Agent) -> Vec<harness.parts.Part> needs { Known, std.sys.Fs } fails { harness.settings.Problem } {
     let out: Vec<harness.parts.Part> = []
     for line in me.parts {
         if line.mark == "off" { continue }
         let file = file_of(root, line.name)
         let bytes = std.sys.Fs.read(file) catch { _ => fail line.at.wrong("there is no part `${line.name}`, or its file can't be read: $file") }
         let source = std.text.from_utf8_lossy(bytes)
-        if line.mark != "any" && line.mark != harness.parts.mark_of(source) {
+        let known = Known.find(line.name, source)
+        let mark = if known is .Some(p) { p.mark.clone() } else { harness.parts.mark_of(source) }
+        if line.mark != "any" && line.mark != mark {
             let what = if line.mark == "" { "you haven't agreed to what the part `${line.name}` may do" } else { "the part `${line.name}` isn't what you agreed to any more" }
             fail line.at.wrong("$what. Look at it and decide with `harness part add ${line.name} ${me.name}`")
         }
-        let p = harness.parts.Part.read(line.name, source) catch { harness.parts.Broken { why, line } => fail harness.settings.Problem { file, line: line.to_u64(), what: why } }
+        let p = if known is .Some(p) { p.clone() } else {
+            let read = harness.parts.Part.read(line.name, source) catch { harness.parts.Broken { why, line } => fail harness.settings.Problem { file, line: line.to_u64(), what: why } }
+            Known.keep(read)
+            read
+        }
         p.config = "{${line.config}}"
         out.push(p)
     }
@@ -208,7 +244,7 @@ priv fn add_part(root: str, from: str, agent: str) needs { Machine } fails { std
     let _ = change_settings(root, agent, p.name, "part ${p.name} ${p.mark}", false)?
     // Whatever is wrong with it in this agent shows now, and not when it wakes.
     let home = harness.home.Home.read(root)?
-    let _ = parts_of(root, home.agent(agent, now())?)?
+    let _ = provide { Known.Nothing } { parts_of(root, home.agent(agent, now())?)? }
     say("$agent has ${p.name} now.\n")
     ring(root, agent)
 }

@@ -78,7 +78,9 @@ fn start(root: str) needs { Machine, std.tasks.Tasks } fails { std.sys.IoError, 
     }
     defer harness.store.put_away(move store)
     let values = harness.mcp.values_for(servers)
-    provide { harness.mcp.Http.Broker(address_of(home), []), harness.parts.Web.Live(address_of(home), harness.page.Setup.of([]).proxy), Broker.Of(root.clone()) } {
+    let known: Shared<Mutex<Vec<harness.parts.Part>>> = Shared.new_mutex<Vec<harness.parts.Part>>([])
+    defer Shared.release_mutex(move known)
+    provide { harness.mcp.Http.Broker(address_of(home), []), harness.parts.Web.Live(address_of(home), harness.page.Setup.of([]).proxy), Broker.Of(root.clone()), Known.Recent(known) } {
         Broker.up()?
         provide { harness.mcp.Servers.Live(servers, values) } {
             provide { harness.workspace.Workspace.Live, harness.store.Shelf.Open(store) } {

@@ -84,7 +84,7 @@ pub fn address_of(home: harness.home.Home) -> harness.net.Address {
 }
 
 layer harness.host.Staff.Everyone(root: str): harness.host.Staff
-    needs { Broker, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.workspace.Workspace, harness.parts.Web, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock } {
+    needs { Broker, Known, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.workspace.Workspace, harness.parts.Web, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock } {
     fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { harness.host.Unfit, std.sys.IoError } {
         try { live(root, name, mut a)? } catch {
             harness.settings.Problem { file, line, what } => fail harness.host.Unfit { why: "$file:$line: $what" }
@@ -98,7 +98,7 @@ layer harness.host.Staff.Everyone(root: str): harness.host.Staff
 fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
 
 priv fn live(root: str, name: str, mut a: harness.agent.Agent) -> Option<i64>
-    needs { Broker, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.workspace.Workspace, harness.parts.Web, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock }
+    needs { Broker, Known, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.workspace.Workspace, harness.parts.Web, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock }
     fails { harness.host.Unfit, harness.settings.Problem, std.sys.IoError, Oops } {
     Broker.up()?
     let home = harness.home.Home.read(root)?

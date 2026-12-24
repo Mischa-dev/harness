@@ -86,6 +86,12 @@ class Life:
                 time.sleep(0.0001)
         self.started = time.perf_counter() - self.began
         self.s.settimeout(60); self.f = self.s.makefile("rb")
+    def add(self, parts):
+        """Gives the agent parts, by name and source. They are there at its next wake."""
+        if not parts: return
+        self.settle(); os.makedirs(self.path + "/parts", exist_ok=True)
+        for name, source in parts: pathlib.Path(f"{self.path}/parts/{name}.js").write_text(source)
+        with open(self.path + "/agents/ada/settings", "a") as f: f.write("".join(f"\npart {name} any" for name, _ in parts) + "\n")
     def ask(self, text):
         self.s.sendall(json.dumps({"to": "ada", "say": text}).encode() + b"\n")
         while "said" not in json.loads(self.f.readline()): pass
@@ -125,9 +131,22 @@ def whole(bin, few=20, many=120):
     totals = [once(n) for n in (0, few, many)]
     return {"harness_start_instructions": totals[0], "harness_turn_instructions": (totals[2] - totals[1]) / (many - few)}
 
-def at_rest(bin):
+def with_parts(bin, few=5, many=25):
+    """What parts of someone's own add to a turn of the whole program. The baseline has none, so these have a fixed limit."""
+    text = lambda name: (GATE / f"parts/{name}.js").read_text()
+    sets = {"plain": [], "one_part": [("a", text("tool"))], "own_loop": [("a", text("loop"))], "five_parts": [(f"p{i}", text("every").replace("@", str(i))) for i in range(5)]}
+    def once(parts, n):
+        d = tempfile.mkdtemp(); l = Life(bin, ("valgrind", "--tool=callgrind", "--trace-children=yes", f"--callgrind-out-file={d}/%p")); l.add(parts)
+        for i in range(n): l.ask(f"Please note that the painter moved to day {i}."); l.settle()
+        l.end(counted=True); t = sum(int(re.search(r"^(?:summary|totals): (\d+)", p.read_text(), re.M)[1]) for p in pathlib.Path(d).iterdir()); shutil.rmtree(d); return t
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        runs = {name: [pool.submit(once, parts, n) for n in (few, many)] for name, parts in sets.items()}
+        turn = {name: (b.result() - a.result()) / (many - few) for name, (a, b) in runs.items()}
+    return {f"{name}_adds_instructions": turn[name] - turn["plain"] for name in sets if name != "plain"} | {f"five_parts_{k}": v for k, v in at_rest(bin, sets["five_parts"]).items() if k.startswith("rest_")}
+
+def at_rest(bin, parts=()):
     """Memory after some turns, and what happens in five seconds when nothing does."""
-    l = Life(bin)
+    l = Life(bin); l.add(parts)
     for i in range(50): l.ask(f"hello {i}")
     time.sleep(3)
     read = lambda name, key: sum(int(re.search(rf"^{key}:\s+(\d+)", open(f"/proc/{p}/{name}").read(), re.M)[1]) for p in l.pids())
@@ -207,16 +226,17 @@ def main():
             jobs = [(who, pool.submit(job)) for who, bin in (("fixed", FIXED), ("now", NOW)) for job in exact(bin).values()]
             for who, j in jobs: found[who] |= j.result()
             for who, bin in (("fixed", FIXED), ("now", NOW)): found[who] |= whole(bin) | at_rest(bin)
+            found["now"] |= with_parts(NOW)
         for name, now in found["now"].items():
             was, rule = found["fixed"].get(name), RULES["exact"].get(name)
             if rule is None: unknown.append(name); continue
-            allowed = was * rule["ratio"] + rule.get("plus", 0); step = accepted.get(name)
+            allowed = rule["most"] if "most" in rule else was * rule["ratio"] + rule.get("plus", 0); step = accepted.get(name)
             verdict = "ok" if now <= allowed else "PAST ITS BUDGET"
             if verdict == "ok" and step is not None and now > step * RULES["step"] + rule.get("plus", 0): verdict = "WORSE THAN LAST TIME"
             if verdict != "ok": bad.append(name)
             rows.append({"name": name, "fixed": was, "last": step, "now": now, "ratio": now / was if was else None, "allowed": allowed, "verdict": verdict})
         print(f"{'exact':28}{'fixed':>14}{'accepted':>14}{'now':>14}{'ratio':>9}{'allowed':>14}")
-        for r in rows: print(f"{r['name']:28}{r['fixed']:>14,.0f}{(format(r['last'], ',.0f') if r['last'] is not None else '-'):>14}{r['now']:>14,.0f}{(format(r['ratio'], '.4f') if r['ratio'] else '-'):>9}{r['allowed']:>14,.0f}  {'' if r['verdict'] == 'ok' else r['verdict']}")
+        for r in rows: print(f"{r['name']:28}{(format(r['fixed'], ',.0f') if r['fixed'] is not None else '-'):>14}{(format(r['last'], ',.0f') if r['last'] is not None else '-'):>14}{r['now']:>14,.0f}{(format(r['ratio'], '.4f') if r['ratio'] else '-'):>9}{r['allowed']:>14,.0f}  {'' if r['verdict'] == 'ok' else r['verdict']}")
     timed = []
     if o.timed or both:
         rng = random.Random(1); wide = {}

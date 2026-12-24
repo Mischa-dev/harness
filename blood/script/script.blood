@@ -71,6 +71,42 @@ pub fn start(source: str, tools: Vec<str>, limits: Limits) -> Script {
     s
 }
 
+/// A script that ran once and gave back a function. Each `call` starts from there and leaves it as it was,
+/// so nothing one call does is seen by the next, and the source isn't read again.
+pub struct Loaded { priv m: Machine, priv does: u32 }
+
+/// `early` is what a script is told that asks for a tool already now.
+pub fn load(source: str, tools: Vec<str>, limits: Limits, early: str) -> Loaded fails { Problem } {
+    let s = start(source, tools, limits)
+    if !s.over {
+        let ran = try { s.m.run()? }
+        match move ran {
+            .Ok(v) => {
+                let id: u32 = if v is .Object(at) { at } else { 0 }
+                if v is .Object(_) && s.m.heap.kind(v) is .Some(.Function) {
+                    s.m.logs = []
+                    return Loaded { m: move s.m, does: id }
+                }
+                s.failed(.Stop("the script gave back no function"))
+            }
+            .Err(.Asks(_)) => s.failed(.Stop(early.clone()))
+            .Err(fault) => s.failed(fault)
+        }
+    }
+    fail s.error.clone() ?? Problem { message: "the script didn't run", line: 0 }
+}
+
+/// Runs its function. Each of the arguments is JSON.
+pub fn Loaded.call(l: Loaded, arguments: [str], limits: Limits) -> Script {
+    let s = Script { m: l.m.clone() }
+    s.m.limits = Limits { before: l.m.limits.before, ..limits }
+    s.m.heap.steps = limits.steps
+    s.m.heap.bytes = limits.bytes
+    let ready = try { s.m.begin_with(l.does, arguments)? }
+    if ready is .Err(fault) { s.failed(fault) }
+    s
+}
+
 /// Runs until it wants a tool, or `.None` once it has ended. `give` has to come before the next `next`.
 pub fn Script.next(mut s: Script) -> Option<Asked> {
     if s.over { return .None }
@@ -113,6 +149,15 @@ priv fn Machine.begin(mut m: Machine, source: str) fails { Fault } {
     if source.len() > m.limits.source { fail .Mistake { message: "the script is longer than ${m.limits.source} bytes", line: 1 } }
     let _ = m.heap.name("this")?
     m.open(m.compile(source, false)?)?
+}
+
+priv fn Machine.begin_with(mut m: Machine, does: u32, arguments: [str]) fails { Fault } {
+    let given: Vec<Val> = []
+    for a in arguments {
+        let v = std.json.Value.parse(a) catch { std.json.Bad { .. } => fail type_error("what the script was given isn't JSON") }
+        given.push(m.heap.from_json(v, 0)?)
+    }
+    m.call_with(does, given)?
 }
 
 priv fn Machine.answer(mut m: Machine) -> str fails { Fault } {
