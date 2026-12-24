@@ -5,7 +5,7 @@
 part({ about: "Keeps one plain list in sight, in place of all other memory", needs: { tools: ["remind", "cancel"] } });
 
 const all = host => host.get("list") || [];
-const GONE = ["remember", "forget", "recall", "more", "remind", "cancel", "rest"];
+const GONE = ["remember", "forget", "recall", "more", "remind", "wait_for", "cancel", "rest"];
 
 tool("write_down", "Put a line on your list. It is all that you know later on: what you promised, what has to happen, and facts somebody may ask for. The list is shown to you whole in every turn. A line with the same key is replaced. With `at` you also wake then.", {
   key: "string a few words that stay the same",

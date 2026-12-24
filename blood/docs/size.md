@@ -4,12 +4,12 @@ The baseline is commit `fbd3f19`. `python3 tools/gate.py --exact` measures all o
 
 | File | Baseline | Now | First budget | Second | Budget now |
 | --- | --- | --- | --- | --- | --- |
-| `tiny`, the smallest agent | 741 KB | 835 KB | +2% | +9% | +13% |
-| `libharness.so` | 854 KB | 962 KB | +2% | +9% | +13% |
-| `harness`, the standard program | 1,951 KB | 2,376 KB | +5% | +15% | +22% |
+| `tiny`, the smallest agent | 741 KB | 851 KB | +2% | +9% | +15% |
+| `libharness.so` | 854 KB | 979 KB | +2% | +9% | +15% |
+| `harness`, the standard program | 1,951 KB | 2,430 KB | +5% | +15% | +25% |
 | `broker` | 172 KB | 181 KB | +2% | +2% | +6% |
 
-**The budgets for size weren't kept, three times.** They were raised by hand, and this is what for. All budgets for running, waiting, writing and requests are the ones from the beginning or tighter, except three: the first request may be 4% larger instead of 2, for the tool `move`, and memory at rest with its share of code, and the start of `harness`, follow its size.
+**The budgets for size weren't kept, four times.** They were raised by hand, and this is what for. All budgets for running, waiting, writing and requests are the ones from the beginning or tighter, except these: the first request may be 14% larger instead of 2, for `move`, `wait_for` and a question asked of a file, and memory at rest with its share of code, and the start of `harness`, follow its size.
 
 First raise, for parts:
 
@@ -30,6 +30,11 @@ Third raise, after the reviews. Only `harness`, `broker` and what runs while som
 - **Copies of agents, a yes for good, what can be changed over the socket, and `/undo`, 47 KB, only in `harness`.** 23 KB were won back at the same time: commands that only a person types went to `harness-part`, and `std.text.replace`, 6 KB of program wherever it is called, is gone.
 - **A key that a server says back is hidden, about 1 KB of code, in the broker.** The file grew by 6 KB, because it grows in steps of a page.
 - **`harness-part` is 300 KB larger,** with the commands from `harness` and the reader of web pages.
+
+Fourth raise, after six simulated weeks and 36 letters with a real model ([journal](journal.md#six-simulated-weeks-and-what-they-showed-24-december-2026)):
+
+- **What was done outside is remembered, 11 KB in every program.** The core holds back a payment that was made in an earlier conversation, so it has to know of it.
+- **Waiting for news instead of looking for it, and a question asked of a file, 5 KB in every program and 666 bytes in every request.** The first saved about 100 model calls a day in a life that waits for something.
 
 What runs only while someone uses it is a program of its own: `chat` 872 KB, `web` 345, `harness-part` 1,649, `telegram` 490, `webhook` 500. Everything an installation can have is 6.4 MB, and has a budget too.
 

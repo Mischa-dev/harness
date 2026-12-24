@@ -59,6 +59,7 @@ pub fn Gate.clear(g: Gate, name: str, arguments: str, allowed: bool, room: u64) 
     }
     let messages: u64 = 0
     let repeatable = true
+    let acts = false
     for effect in effects {
         match g.policy.check(effect) {
             .Allow => {}
@@ -67,10 +68,11 @@ pub fn Gate.clear(g: Gate, name: str, arguments: str, allowed: bool, room: u64) 
         }
         if effect is .SendMessage { .. } { messages += 1 }
         if !(effect is .ReadPath(_)) { repeatable = false }
+        if asks_for(effect, name) || name == "tools_use" && effect is .Action { .. } { acts = true }
     }
     if !allowed && g.policy.approval_required.contains(name) && !g.policy.stands(name, arguments) { return .Ask("your owner wants to be asked before `$name`") }
     if messages > room { return .Stop(harness.core.TOO_MANY_MESSAGES) }
-    .Go(Cleared { name: name.clone(), arguments, messages, repeatable })
+    .Go(Cleared { name: name.clone(), arguments, messages, repeatable, acts })
 }
 
 /// Whether this asks because of the tool, and not because of what it does, such as spending. `ask TOOL` in the

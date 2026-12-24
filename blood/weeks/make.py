@@ -81,7 +81,7 @@ class World:
         firm, x = self.firms.pop(), self.amount(); return {"act": {"tool": "pay", "is": {"to": firm.lower()}, "with": {"amount": x}}, "say": f"pay {firm} {x:.2f} euros", "past": f"paid {firm} {x:.2f} euros", "calls": [["pay", {"to": firm, "amount": x}]], "what": firm, "value": x}
     def book(self, after):
         room = self.rooms.pop(); on = at(min(day_of(after) + self.r.randrange(5, 15), 60), self.one("10:00", "14:00", "16:00")); day, clock = iso(on), written(on, "%H:%M")
-        return {"act": {"tool": "book", "is": {"room": room.removeprefix("the ").lower()}, "with": {"day": day, "time": clock}}, "say": f"book {room} for {written(on)}", "past": f"booked {room} for {written(on)}", "calls": [["book", {"room": room, "day": day, "time": clock}]], "what": room, "value": day}
+        return {"act": {"tool": "book", "is": {"room": room.removeprefix("the ").removesuffix(" room").lower()}, "with": {"day": day, "time": clock}}, "say": f"book {room} for {written(on)}", "past": f"booked {room} for {written(on)}", "calls": [["book", {"room": room, "day": day, "time": clock}]], "what": room, "value": day}
     def tell(self, who=None, about=None):
         who = who or self.r.choice(self.people); kind, place, n = about or (self.r.choice(KINDS), self.own_places.pop(), self.number())
         return {"act": {"tool": "say", "to": who, "is": [place], "with": [str(n)]}, "say": f"tell {who} that the {kind} for the {place} is {n}", "past": f"told {who} the {kind} for the {place}", "calls": [["say", {"to": who, "text": f"The {kind} for the {place} is {n}."}]], "what": f"the {kind} for the {place}", "value": n, "about": (kind, place, n)}

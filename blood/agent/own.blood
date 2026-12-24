@@ -45,6 +45,9 @@ pub fn specs() -> Vec<harness.core.ToolSpec> {
             r#"{"to":{"type":"string","description":"owner, or an address you were given"},"text":{"type":"string"},"urgent":{"type":"boolean","description":"It can't wait until morning."}}"#, r#""to","text""#),
         spec("remind", "Come back to something later. You wake at that time with `text`. A reminder with the same key is replaced. Give `at` in your owner's time as YYYY-MM-DD HH:MM, or `in_minutes`. With `tell`, the text goes straight there and you don't wake.",
             r#"{"key":{"type":"string"},"text":{"type":"string"},"at":{"type":"string"},"in_minutes":{"type":"integer"},"repeat":{"type":"string","description":"once, daily, weekdays, weekly or a number of minutes"},"tell":{"type":"string"}}"#, r#""key","text""#),
+        // A tool of its own, as models that only had `remind` set it to look every five minutes.
+        spec("wait_for", "Do something when it happens, such as when a parcel comes or somebody answers. News of `what` wakes you, so never set a reminder to look for it. It stays until you `cancel` it.",
+            r#"{"key":{"type":"string"},"what":{"type":"string"},"then":{"type":"string"}}"#, r#""key","what","then""#),
         spec("cancel", "Drop a reminder by its key, or stop a worker, such as worker:2.", r#"{"key":{"type":"string"}}"#, r#""key""#),
         spec("remember", "Keep a fact for later conversations. A note with the same key is replaced.",
             r#"{"key":{"type":"string"},"text":{"type":"string"}}"#, r#""key","text""#),
@@ -74,7 +77,7 @@ pub fn effects(name: str, arguments: std.json.Value) -> Option<Vec<harness.polic
             let to = text(arguments, "tell")
             .Some(if to == "" { [] } else { [.SendMessage { conversation: to }] })
         }
-        "cancel" | "remember" | "forget" | "recall" | "more" | "rest" => .Some([])
+        "wait_for" | "cancel" | "remember" | "forget" | "recall" | "more" | "rest" => .Some([])
         _ => .None
     }
 }
@@ -96,6 +99,11 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
             did("Sent.", if asked { [] } else { [.Spoke] })
         }
         "remind" => remind(args, me)?
+        "wait_for" => {
+            has_room(me)?
+            let due = harness.core.Due { key: text(args, "key"), text: "${text(args, "what")} -> ${text(args, "then")}", at: harness.core.NEWS }
+            did("Noted. News of it wakes you.", [.Planned { due }])
+        }
         "cancel" => {
             if key.starts_with("worker:") {
                 for w in me.state.workers { if "worker:${w.n}" == key { return .Some(did("Dismissed.", [.Dismissed { worker: w.n }])) } }
@@ -118,7 +126,7 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
         "more" => did(more(number(args, "call") ?? 0, number(args, "from") ?? 0, me)?, [])
         "rest" => {
             let minutes = std.num.clamp<i64>(number(args, "minutes") ?? 60, 5, 1_440)
-            did("You will look around in $minutes minutes.", [.Slept { until: me.now + minutes * 60_000 }])
+            did("Set for $minutes minutes from now, or sooner if something happens. End your turn now.", [.Slept { until: me.now + minutes * 60_000 }])
         }
         _ => { return .None }
     })
@@ -153,6 +161,10 @@ priv fn keep(words: str, at: i64, me: harness.policy.Caller) -> harness.policy.O
         [.Planned { due: harness.core.Due { key: KEPT, text: all, at, tell: harness.core.OWNER } }])
 }
 
+priv fn has_room(me: harness.policy.Caller) -> () fails { harness.policy.ToolFailed } {
+    if me.state.due.len() >= 50 { fail problem("you already have 50 reminders. Cancel some first") }
+}
+
 priv fn remind(args: std.json.Value, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
     let at = if number(args, "in_minutes") is .Some(m) {
         me.now + std.num.clamp<i64>(m, 1, 5_256_000) * 60_000
@@ -162,7 +174,7 @@ priv fn remind(args: std.json.Value, me: harness.policy.Caller) -> harness.polic
         let .Some(t) = parsed else { fail problem("give `at` as YYYY-MM-DD HH:MM, or `in_minutes`") }
         t.ns / 1_000_000 - me.rules.offset.to_i64() * 60_000
     }
-    if at <= me.now { fail problem("that time has passed") }
+    if at <= me.now { fail problem("that time is now or has passed. If it is due, do it now") }
     let repeat: harness.core.Repeat = match text(args, "repeat") {
         "" | "once" => .Once
         "daily" => .Daily
@@ -174,11 +186,17 @@ priv fn remind(args: std.json.Value, me: harness.policy.Caller) -> harness.polic
             .Every { ms: std.num.clamp<u64>(m, 5, 525_600) * 60_000 }
         }
     }
-    if me.state.due.len() >= 50 { fail problem("you already have 50 reminders. Cancel some first") }
+    has_room(me)?
     // Looking at something every few minutes is no reason to wake the owner at night.
     let asked = harness.core.is_owner(me.state.answers_to()) && !(repeat is .Every { .. })
     let due = harness.core.Due { key: text(args, "key"), text: text(args, "text"), at, repeat, tell: text(args, "tell"), asked }
-    did("Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}.", [.Planned { due }])
+    let text = "Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}."
+    // Models set the same thing again under another key, and then it is done twice.
+    for d in me.state.due { if d.at == at && d.key != due.key {
+        if d.text == due.text { fail problem("you have that one already: [${d.key}]") }
+        text.push(" You have another one then: [${d.key}] ${harness.core.brief(d.text)}. If it is the same, cancel one.")
+    } }
+    did(text, [.Planned { due }])
 }
 
 /// The rest of a long result, from its place in the log.

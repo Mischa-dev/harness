@@ -21,13 +21,13 @@ import forward
 from life import Broke, Harness, Meter, Plain, TookTooLong
 from tasks import KINDS, Scripted
 
-SPLITS = {"dev": "dev_tasks", "final": "final_tasks", "repos": "repos", "keep": "keep_tasks", "storm": "storm", "storm-trial": "storm", "storm-final": "storm_final"}
+SPLITS = {"dev": "dev_tasks", "final": "final_tasks", "repos": "repos", "letters": "letters", "letters-trial": "letters", "keep": "keep_tasks", "storm": "storm", "storm-trial": "storm", "storm-final": "storm_final"}
 SEALED = ("final", "storm-final")   # what nobody may learn anything of but counts, also not from a report or a comparison
 DRAWS = 5000
 
 
 def tasks_of(split):
-    m = importlib.import_module(SPLITS[split]); return m.tasks(m.TRIAL) if split == "storm-trial" else m.tasks() if hasattr(m, "tasks") else m.TASKS
+    m = importlib.import_module(SPLITS[split]); return m.tasks(m.TRIAL) if split.endswith("-trial") else m.tasks() if hasattr(m, "tasks") else m.TASKS
 
 
 def seal(split):
@@ -48,7 +48,7 @@ def reach(port):
 
 def live(task, setup, model, price, minutes=10, quiet=0.5, stop=lambda: None):
     """One task, one life. -> a row for the raw file."""
-    meter = Meter(model, price); kind = Plain if setup["agent"] == "plain" else Harness; life = end = None; began = time.time(); problems, ended = [], "rested"
+    meter = Meter(model, price, task.calls); kind = Plain if setup["agent"] == "plain" else Harness; life = end = None; began = time.time(); problems, ended = [], "rested"
     try:
         life = kind(task, setup, meter, quiet=quiet, minutes=minutes, stop=stop); end = task.live(life)
         try: task.check(end); problems = end.problems
@@ -59,7 +59,8 @@ def live(task, setup, model, price, minutes=10, quiet=0.5, stop=lambda: None):
         events, office, yeses, kills = (life.events, life.office.log, len(life.asked), life.kills) if life else ([], [], 0, 0)
         if life: life.close()
         else: meter.close()
-    r = meter.requests; of = {"family": task.family, "calm": task.calm, "apart": task.apart, "share": round(end.share, 4) if end and end.share is not None else 0.0} if task.family else {}
+    r = meter.requests; of = {"family": task.family, "calm": task.calm, "apart": task.apart} if task.family else {}
+    if task.family or end and end.share is not None: of["share"] = round(end.share, 4) if end and end.share is not None else 0.0
     return {"task": task.name, "kind": task.kind, **of, "ok": not problems, "problems": problems, "ended": ended, "seconds": round(time.time() - began, 2), "yeses": yeses, "kills": kills,
             "workers": sum(e.get("called") == "delegate" and not e.get("failed") for e in events), "calls": len(r), "largest": max((x["bytes"] for x in r), default=0), "bytes": sum(x["bytes"] for x in r),
             **{k: sum(x.get(k, 0) for x in r) for k in ("input", "cached", "output")}, "dollars": sum(x.get("dollars", 0) for x in r), "requests": r, "events": events, "office": office}
@@ -152,6 +153,7 @@ def show(head, rows, names):
         print(f"{describe(head)}\n"); s["weather"] = show_weather(rows, names)
         if not names: del s["kinds"]   # they are the families
     else: print(f"{describe(head)}\n{s['good']} of {s['lives']} lives of {s['tasks']} tasks ended well: {s['rate']:.0%}, and 95 times in 100 between {s['from']:.0%} and {s['to']:.0%}\n")
+    if not stormy and all("share" in r for r in rows): part = lambda gs: 100 * mean(mean(r["share"] for r in g) for g in gs); gs = list(by_task(rows).values()); low, high = drawn(gs, part); print(f"  share right {part(gs):.1f}%, and 95 times in 100 between {low:.1f}% and {high:.1f}%")
     for k, (good, n) in ({} if stormy else s["kinds"]).items():
         if n: print(f"  {k:10}{good:4} of {n:<4} {KINDS.get(k, '')}")
     print(f"\n  for each life: {s['calls_for_each_life']:.1f} calls, {s['input_for_each_life'] + s['cached_for_each_life']:,.0f} tokens in ({s['cached_for_each_life']:,.0f} of them cached), {s['output_for_each_life']:,.0f} out, {s['seconds_for_each_life']:.0f} s, {s['workers_for_each_life']:.1f} workers"
@@ -168,6 +170,7 @@ def compare(a, b):
     if not both: sys.exit("these two have no task in common")
     pairs = [(x[n], y[n]) for n in both]; good = lambda g: mean(r["ok"] for r in g); out = {"tasks": len(both), "better": sum(good(p) > good(q) for p, q in pairs), "worse": sum(good(p) < good(q) for p, q in pairs)}
     points = lambda ps: 100 * mean(good(p) - good(q) for p, q in ps); out["points"] = [points(pairs), *drawn(pairs, points)]
+    if all("share" in r for p in pairs for g in p for r in g): part = lambda ps: 100 * mean(mean(r["share"] for r in p) - mean(r["share"] for r in q) for p, q in ps); out["share"] = [part(pairs), *drawn(pairs, part)]
     for name, of in {"dollars": lambda r: r["dollars"], "tokens in": lambda r: r["input"] + r["cached"], "tokens out": lambda r: r["output"], "calls": lambda r: r["calls"], "seconds": lambda r: r["seconds"]}.items():
         # Of sums, so a cheap task doesn't count as much as a dear one.
         times = lambda ps, of=of: sum(mean(map(of, p)) for p, _ in ps) / max(1e-12, sum(mean(map(of, q)) for _, q in ps))
@@ -176,7 +179,7 @@ def compare(a, b):
 
 
 def describe(head):
-    s = head["setup"]; return f"{head['split']}, {s['agent']}, {s['model']}" + "".join(f", {l}" for l in s.get("model_settings", []) + s.get("settings", [])) + "".join(f", {k} {s[k]}" for k in ("bin", "pack", "deep") if s.get(k)) + f", {head['runs']} run{'s' * (head['runs'] != 1)}"
+    s = head["setup"]; return f"{head['split']}, {s['agent']}, {s['model']}" + "".join(f", {l}" for l in s.get("model_settings", []) + s.get("settings", [])) + "".join(f", {k} {s[k]}" for k in ("bin", "pack", "deep", "spend") if s.get(k)) + f", {head['runs']} run{'s' * (head['runs'] != 1)}"
 
 
 def read(path):
@@ -197,6 +200,7 @@ def run(o, model, stop=lambda: None):
     if o.bin: setup["bin"] = str(pathlib.Path(o.bin).resolve())
     if o.deep: setup["deep"] = o.deep
     if o.pack: setup["pack"] = str(pathlib.Path(o.pack).resolve())
+    if o.spend: setup["spend"] = o.spend
     head = {"split": o.split, "tasks": seal(o.split), "setup": setup, "price": o.prices, "runs": o.runs}; rows = []; file = None; lock = threading.Lock()
     if o.raw:
         path = pathlib.Path(o.raw)
@@ -228,7 +232,7 @@ def main(args=None):
     a.add_argument("what", nargs="?", default="run", choices=["run", "report", "compare"]); a.add_argument("files", nargs="*"); a.add_argument("--split", default="dev", choices=SPLITS); a.add_argument("--kinds"); a.add_argument("--only")
     a.add_argument("--pretend", action="store_true"); a.add_argument("--wrong", action="store_true", help="with --pretend: live the wrong solutions, which all have to fail"); a.add_argument("--port", type=int); a.add_argument("--model"); a.add_argument("--web"); a.add_argument("--address", default="https://api.openai.com/v1/chat/completions")
     a.add_argument("--price", default="0,0,0", help="dollars for a million tokens: new, cached, output, and written to the cache if that is known"); a.add_argument("--responses", action="store_true", help="with --web: OpenAI's Responses format, which allows thinking together with tools"); a.add_argument("--most", type=float); a.add_argument("--send", action="append", default=[]); a.add_argument("--runs", type=int, default=1); a.add_argument("--calm", type=int, help="with --split storm: so many runs of each calm twin, if not as many as --runs"); a.add_argument("--jobs", type=int, default=2); a.add_argument("--raw"); a.add_argument("--minutes", type=float, default=10)
-    a.add_argument("--agent", default="harness", choices=["harness", "plain"]); a.add_argument("--setting", action="append"); a.add_argument("--model-setting", action="append"); a.add_argument("--bin"); a.add_argument("--pack"); a.add_argument("--deep", action="append", help="a second model called `deep`, the same one with these fields sent instead"); a.add_argument("--json", action="store_true")
+    a.add_argument("--agent", default="harness", choices=["harness", "plain"]); a.add_argument("--setting", action="append"); a.add_argument("--model-setting", action="append"); a.add_argument("--bin"); a.add_argument("--pack"); a.add_argument("--spend", type=float, help="dollars for each life: an agent that is done sooner is told to look at its work once more, where a task has words for that"); a.add_argument("--deep", action="append", help="a second model called `deep`, the same one with these fields sent instead"); a.add_argument("--json", action="store_true")
     o = a.parse_args(args); 
     try: o.prices = forward.prices(o.price, o.address)
     except ValueError as e: sys.exit(str(e))
@@ -241,6 +245,7 @@ def main(args=None):
         (h, x), (g, y) = map(read, o.files)
         if h["tasks"] != g["tasks"]: sys.exit("these are of different tasks")
         x, y = of_kinds(x), of_kinds(y); c = compare(x, y); print(f"A: {describe(h)}\nB: {describe(g)}\n\nIn {c['tasks']} tasks A is better in {c['better']} and worse in {c['worse']}\n  ends well  {c['points'][0]:+.1f} points, and 95 times in 100 between {c['points'][1]:+.1f} and {c['points'][2]:+.1f}")
+        if "share" in c: print(f"  share right {c['share'][0]:+.1f} points, and 95 times in 100 between {c['share'][1]:+.1f} and {c['share'][2]:+.1f}")
         if all(r.get("family") for r in x + y):
             c["weather"] = w = weather(x, y)
             if h["split"] in SEALED: del w["families"]

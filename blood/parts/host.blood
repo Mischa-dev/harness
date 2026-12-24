@@ -235,7 +235,7 @@ priv fn Run.looks(r: Run, op: std.json.Value, t: Trace) -> Vec<bool> needs { har
 priv fn calls_in(op: std.json.Value) -> Vec<Call> {
     let all = [call_of(c) for c in items(op, "calls")]
     if harness.own.text(op, "op") == "call" { all.push(call_of(op)) }
-    for i in 0..all.len() { if ["remind", "cancel", "remember", "forget", "rest", "delegate", "dismiss"].any({ n => n == all[i].name }) { all[i].name = "" } }
+    for i in 0..all.len() { if ["remind", "wait_for", "cancel", "remember", "forget", "rest", "delegate", "dismiss"].any({ n => n == all[i].name }) { all[i].name = "" } }
     all
 }
 
@@ -310,7 +310,8 @@ priv fn Run.may_change(r: Run, t: Trace) fails { harness.script.ToolProblem } {
 }
 
 /// The way out that a part has, with its keys, is nobody else's. `host.fetch` is its own door to it.
-priv fn Run.uses(r: Run, tool: str) -> bool { let all = r.part.shape.needs.tools; !tool.ends_with(".fetch") && (all.contains("*") || all.contains(tool)) }
+/// `rest` has to be named. It ends a turn of the agent and not one of a loop, where a model would only call it again and again.
+priv fn Run.uses(r: Run, tool: str) -> bool { let all = r.part.shape.needs.tools; !tool.ends_with(".fetch") && (all.contains("*") && tool != harness.core.REST || all.contains(tool)) }
 
 fn Run.may_use(r: Run, tool: str) fails { harness.script.ToolProblem } {
     if tool.ends_with(".fetch") { fail wrong("`$tool` is there for the part it belongs to alone. Use `host.fetch`") }
@@ -406,7 +407,7 @@ priv fn Run.look(r: Run, what: str, most: u64, tools: str) -> std.json.Value fai
         "me" => json("{\"name\":${std.json.encode(r.me.name)},\"offset\":${r.me.rules.offset},\"system\":${std.json.encode(if r.part.shape.needs.look { r.me.system } else { "" })}}")
         "tools" => json(if tools == "" { "[]" } else { tools })
         "notes" => json("[${std.text.join([ "{\"key\":${std.json.encode(n.key)},\"text\":${std.json.encode(n.text)},\"at\":${n.at}}" for n in s.notes ], ",")}]")
-        "due" => json("[${std.text.join([ "{\"key\":${std.json.encode(d.key)},\"text\":${std.json.encode(d.text)},\"at\":${d.at}}" for d in s.due ], ",")}]")
+        "due" => json("[${std.text.join([ "{\"key\":${std.json.encode(d.key)},\"text\":${std.json.encode(d.text)},\"at\":${d.time()}}" for d in s.due ], ",")}]")
         "workers" => json("[${std.text.join([ "{\"worker\":${w.n},\"task\":${std.json.encode(w.task)}}" for w in s.workers ], ",")}]")
         "models" => json("[${std.text.join([std.json.encode(m) for m in r.part.models], ",")}]")
         "money" => json("{\"spent_today\":${s.budget.spent},\"left\":${s.money(r.me.rules, r.me.now)}}")

@@ -24,7 +24,7 @@ something happens, 3 every time, 3 called off and 2 changed. At least half are m
     python3 weeks/test_weeks.py                                     # all of it without a model, about 90 seconds
     python3 weeks/run.py --pretend --seeds 1-3                      # the sensible one. --pretend twice is one with a fault
     python3 weeks/run.py --port 8391 --model NAME --raw a.jsonl     # a model server on this machine
-    python3 weeks/run.py --web MODEL --price 0.10,0.01,0.50 --most 3 --raw a.jsonl --seeds 1-8 --jobs 8 --responses --send 'reasoning_effort "low"'
+    python3 weeks/run.py --web MODEL --price 0.10,0.01,0.50 --most 3 --raw a.jsonl --seeds 1-8 --jobs 8 --responses --send 'reasoning {"effort": "low"}'
     python3 weeks/run.py report a.jsonl
 
 The same `--raw` goes on where it stopped, and only with the same worlds, checks, program and settings. `--most` holds as

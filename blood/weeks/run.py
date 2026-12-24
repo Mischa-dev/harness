@@ -7,7 +7,7 @@
     run.py report FILE [--json]
 
 Every world is lived once in each arm. A run that stopped goes on where it was with the same --raw."""
-import argparse, collections, concurrent.futures, hashlib, json, pathlib, random, sys, threading, urllib.error, urllib.request
+import argparse, atexit, collections, concurrent.futures, hashlib, json, os, pathlib, random, shutil, sys, tempfile, threading, urllib.error, urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "iq")]
 import forward, lives, make
@@ -173,6 +173,12 @@ def run(o, model_for, stop=lambda: None, left=lambda: None):
     return [r for r in rows if r["seed"] in o.seeds and r["arm"] in o.arms], failed
 
 
+def newer():
+    """A source file that changed after bin/weeks was made, if there is one."""
+    made = pathlib.Path(lives.BIN).stat().st_mtime; top = pathlib.Path(__file__).resolve().parent.parent
+    return next((str(f.relative_to(top)) for f in top.glob("*/*.blood") if not f.parts[-2].startswith((".", "bin")) and not f.name.endswith("tests.blood") and f.stat().st_mtime > made), None)
+
+
 def main(args=None):
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("what", nargs="?", default="run", choices=["run", "report"]); a.add_argument("files", nargs="*"); a.add_argument("--seeds", default="1-8", type=seeds_of); a.add_argument("--arms", default="harness,list", type=lambda t: t.split(","))
@@ -188,6 +194,9 @@ def main(args=None):
     # What a small model costs, so a pretend life shows what a real one would weigh.
     try: o.prices = forward.prices(o.price or ("0.1,0.01,0.5,0.125" if o.pretend else "0,0,0"), o.address)
     except ValueError as e: sys.exit(str(e))
+    # A life takes minutes and starts the program many times, so a new one could take its place halfway.
+    if o.web and "WEEKS_BIN" not in os.environ and (new := newer()): sys.exit(f"{new} is newer than bin/weeks. Run: make bin/weeks")
+    kept = tempfile.mkdtemp(prefix="weeks-bin-"); atexit.register(shutil.rmtree, kept, True); lives.BIN = shutil.copy2(lives.BIN, kept)
     if o.web:
         if not (o.most and any(o.prices) and o.raw): sys.exit("a paid model needs --price, --most and --raw")
         o.model_setting = [*(["format responses"] if o.responses else ["limit_as max_completion_tokens"]), *[f"send {s}" for s in o.send], *(o.model_setting or [])]

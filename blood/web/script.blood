@@ -271,7 +271,7 @@ function fill(g) {
   while (g.e.childNodes.length > 1) g.e.lastChild.remove();
   for (const s of g.all) {
     const one = make("div", {className: "one"}, make("h3", {textContent: (s.who ? `worker ${s.who}: ` : "") + brief(s.tool, 60)}), make("pre", {tabIndex: 0, textContent: pretty(s.args)}));
-    if (s.outside) one.append(make("p", {className: "note", textContent: "This came from outside. A reader looks at it first."}));
+    if (s.outside) one.append(make("p", {className: "note", textContent: "A reader goes through it first. This is what they read:"}));
     if (s.gave) one.append(make("pre", {tabIndex: 0, className: s.failed ? "failed" : "", textContent: clean(s.gave)}));
     g.e.append(one);
   }
@@ -519,7 +519,7 @@ function memory(v) {
     change.onclick = () => { const f = noteForm(n.key, n.text); e.replaceChildren(f); f.querySelector("textarea").focus(); };
     e.append(make("div", {className: "row"}, change, forget)); return e;
   });
-  const due = v.due.map(d => make("div", {className: "entry"}, make("p", {textContent: clean(d.text)}), make("small", {textContent: `${day(d.at)}, ${clock(d.at)}${d.again ? ", again and again" : ""}`}), make("div", {className: "row"}, forgets(d.key))));
+  const due = v.due.map(d => make("div", {className: "entry"}, make("p", {textContent: clean(d.text)}), make("small", {textContent: `${d.at ? `${day(d.at)}, ${clock(d.at)}` : "When it happens"}${d.again ? ", again and again" : ""}`}), make("div", {className: "row"}, forgets(d.key))));
   box.replaceChildren(
     make("section", {}, make("h2", {textContent: "Notes"}), ...(notes.length ? notes : [none("It has noted nothing yet. It does that by itself when something is worth it.")])),
     make("section", {}, make("h2", {textContent: "Something it should know"}), noteForm()),

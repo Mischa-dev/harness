@@ -34,6 +34,7 @@ pub enum Failure {
 pub struct Due {
     pub key: str
     pub text: str
+    /// [[NEWS]] if it waits for something to happen and not for a time.
     pub at: i64
     pub repeat: Repeat = .Once
     /// Where to send `text` as it is, with no model call. Empty wakes the agent instead. `part:NAME` runs
@@ -42,6 +43,13 @@ pub struct Due {
     /// The owner asked for it, so what comes of it may reach them at any hour.
     pub asked: bool = false
 }
+
+/// A time that never comes, for what waits for news. The agent looks at what arrives with that in mind, and cancels it
+/// when it is done. Without it a model that is to pay "when they sign" sets a reminder every five minutes to look.
+pub const NEWS: i64 = std.i64.MAX
+
+/// The time for whoever shows it, or 0 if there is none.
+pub fn Due.time(d: Due) -> i64 { if d.at == NEWS { 0 } else { d.at } }
 
 @derive(Eq, Hash, Copy, Show, bind.Pack)
 pub enum Repeat { Once, Daily, Weekdays, Weekly, Every { ms: u64 } }
@@ -177,6 +185,9 @@ pub enum Event {
     /// From here on this is another agent, a copy of the one whose life this was. What was planned, handed out, waiting for
     /// a yes or on its way stays with that one, or it would be done twice.
     Parted { from: str }
+    /// `call` does something outside. `mark` is the same for calls that would do the same. With `held_back` it
+    /// didn't run, as it was done before, and the agent was told.
+    Acts { call: u64, mark: u64, held_back: bool }
 }
 
 /// A call that the code of a job asks for. `asked` tells whether it asks for the same when it runs again.

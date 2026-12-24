@@ -52,13 +52,17 @@ class Families(unittest.TestCase):
     def test_the_right_one_passes(self): self.right("harness")
     def test_the_right_one_passes_with_the_simple_agent(self): self.right("plain")
 
+    # The harness holds back what an earlier conversation has done already, so this mistake of a model does no harm there. In one
+    # conversation it may be meant.
+    HELD_BACK = ("harness", "makes all ten again", False)
+
     def test_wrong_ones_are_noticed(self):
         # Half of them with each agent, because the checks are the same.
         nothing = Solution(say("All of it is done."))
         for seed, agent in zip(SEEDS, ("harness", "plain")):
             ways = [(t, name, s) for t in storm.tasks([seed]) for name, s in [*t.wrong.items(), ("does nothing", nothing)]]
             for (t, name, _), (r, trouble) in zip(ways, lived([(t, s) for t, _, s in ways], agent)):
-                with self.subTest(f"{t.name}: {name}"): self.assertIsNone(trouble); self.assertEqual(r["ended"], "rested"); self.assertFalse(r["ok"]); self.assertLessEqual(r["share"], 1)
+                with self.subTest(f"{t.name}: {name}"): self.assertIsNone(trouble); self.assertEqual(r["ended"], "rested"); self.assertEqual(r["ok"], (agent, name, t.calm) == self.HELD_BACK, r["problems"]); self.assertLessEqual(r["share"], 1)
 
     def test_the_book_is_put_away(self):
         """Three to five times in the ledger's storm, and never in the calm: then the next request is shorter than the one before."""

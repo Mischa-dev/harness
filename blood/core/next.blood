@@ -186,9 +186,14 @@ pub fn State.unread(s: State) -> Vec<(u64, str)> {
     out
 }
 
-/// Outside words that a reader has to go through before anything else happens.
+/// So many go to readers at the same time.
+pub const AT_ONCE: u64 = 16
+
+/// Words that a reader has to go through before anything else happens. The other calls of the same reply were decided on
+/// before, so they come first, and then what they bring back is read at the same time.
 priv fn unread_words(s: State) -> Option<Step> {
-    for c in s.calls { if c.phase is .Unread(text) { return .Some(.ReadResult { call: c.n, text: text.clone() }) } }
+    let more = s.calls.any({ c => c.phase is .Waiting }) && s.calls.count({ c => c.phase is .Unread(_) }) < AT_ONCE
+    if !more { for c in s.calls { if c.phase is .Unread(text) { return .Some(.ReadResult { call: c.n, text: text.clone() }) } } }
     for c in s.aside { if c.phase is .Unread(text) { return .Some(.ReadResult { call: c.n, text: text.clone() }) } }
     // Someone who waits for an answer goes before what a stranger wrote.
     if s.owner_waits() { return .None }
@@ -291,7 +296,7 @@ priv fn look_at(s: State, rules: Rules) -> i64 {
 priv fn soonest(s: State, rules: Rules, look: i64) -> Option<i64> {
     let best: Option<i64> = if look != 0 { .Some(look) } else { .None }
     for a in s.inbox { if a.worth != .No { best = .Some(std.num.min<i64>(best ?? std.i64.MAX, a.at + rules.gather)) } }
-    for d in s.due { best = .Some(std.num.min<i64>(best ?? d.at, d.at)) }
+    for d in s.due { if d.at != NEWS { best = .Some(std.num.min<i64>(best ?? d.at, d.at)) } }
     for c in s.aside { if c.phase is .Held { until } { best = .Some(std.num.min<i64>(best ?? until, until)) } }
     for j in s.parts.jobs { if j.wait is .Time(at) { best = .Some(std.num.min<i64>(best ?? at, at)) } }
     best

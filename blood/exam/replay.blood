@@ -81,7 +81,7 @@ pub fn told(entry: harness.core.Entry, hash: u64, offset: i32) -> str {
         .Finished { call, text, failed } => "call $call ${if failed { "failed" } else { "done" }}: $text"
         .Held { call, why, .. } => "call $call waits: $why"
         .Answered { call, yes } => "the owner says ${if yes { "yes" } else { "no" }} to $call"
-        .Planned { due } => "reminder ${due.key} for ${harness.core.clock_text(due.at + offset.to_i64() * 60_000)}: ${due.text}"
+        .Planned { due } => "reminder ${due.key} for ${if due.at == harness.core.NEWS { "when it happens" } else { harness.core.clock_text(due.at + offset.to_i64() * 60_000) }}: ${due.text}"
         .Fired { key, .. } => "it is time for $key"
         .Unplanned { key } => "reminder $key dropped"
         .Noted { key, text } => "note $key: $text"
@@ -126,6 +126,7 @@ pub fn told(entry: harness.core.Entry, hash: u64, offset: i32) -> str {
         .Refused { said } => said.clone()
         .Parted { from } => "from here on it is a copy of $from"
         .Cut { cost } => "that call was cut short, and cost ${dollars(cost)} at most"
+        .Acts { call, held_back, .. } => if held_back { "call $call would do again what was done before, so it is held back" } else { "call $call does something outside" }
     }
     let mark = std.buf.new<u8>()
     for i in 0..4u64 { mark.push((hash >> (i * 8) & 255).to_u8()) }

@@ -15,6 +15,22 @@ test "a short file is shown as it is" {
     }
 }
 
+test "somebody who is asked about a file gets more of it than fits in a conversation" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        put(root, "long.txt", "a line\n".repeat(20_000))?
+        assert ask(root, "look", r#"{"path":"long.txt","ask":"how long is it?"}"#).len() == 140_000
+        assert ask(root, "look", r#"{"path":"long.txt","ask":"how long is it?","from":19999}"#) == "a line\na line\n"
+        put(root, "longer.txt", "a line\n".repeat(40_000))?
+        assert ask(root, "look", r#"{"path":"longer.txt","ask":"how long is it?"}"#).ends_with("I read up to line 28571`.]")
+        assert ask(root, "look", r#"{"path":".","ask":"how long is it?"}"#).contains("Ask each file in it")
+        put(root, ".env", "KEY=1")?
+        assert !ask(root, "look", r#"{"path":".env","ask":"what is the key?"}"#).contains("KEY=1")
+    }
+}
+
 test "look shows a file in parts, as it is" {
     provide { Live } {
         let t = std.test.TempDir.with_prefix("hands")?

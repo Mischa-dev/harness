@@ -14,14 +14,20 @@ priv fn situation(s: State, local: i64) -> str {
         let hidden = s.notes.len() - shown.len()
         if hidden > 0 { out.push("\n($hidden older notes not shown. Use recall to find them.)") }
     }
-    if s.due.len() > 0 {
+    if opens {
+        out.push(done_before(s, local - s.at))
+        let waits = ""
+        for d in s.due { if d.at == NEWS { waits.push("\n- ${brief(d.text)} [${d.key}]") } }
+        if waits != "" { out.push("\n\nWaiting for news. When it comes, do it, and cancel it unless it is for every time:$waits") }
+    }
+    let due = [d.clone() for d in s.due if d.at != NEWS]
+    if due.len() > 0 {
         out.push("\n\nComing up:")
-        let due = [d.clone() for d in s.due]
         harness.small.sort(mut due) { a, b => a.at < b.at }
         for d in due.slice(0, std.num.min<u64>(due.len(), 5)) {
             out.push("\n- ${clock_text(d.at + (local - s.at))}: ${brief(d.text)} [${d.key}]")
         }
-        if s.due.len() > 5 { out.push("\n(${s.due.len() - 5} more)") }
+        if due.len() > 5 { out.push("\n(${due.len() - 5} more)") }
     }
     if s.workers.len() > 0 {
         out.push("\n\nYour workers:")
@@ -30,6 +36,13 @@ priv fn situation(s: State, local: i64) -> str {
     let held = s.aside.count { c => c.phase is .Held { .. } }
     if held > 0 { out.push("\n\nCalls waiting for the owner's yes: $held") }
     out
+}
+
+/// What it did outside in earlier conversations. A note may still ask for some of it.
+priv fn done_before(s: State, offset: i64) -> str {
+    let out = ""
+    for a in s.parts.acts { if a.past && a.worked { out.push("\n- ${clock_text(a.at + offset)}: ${a.what}") } }
+    if out == "" { "" } else { "\n\nDone lately, by you:$out" }
 }
 
 /// Which notes fit in `room` bytes. Newest first, so what is left out is old.
@@ -67,7 +80,7 @@ priv fn view(text: str, call: u64) -> str {
 }
 
 /// One short line.
-priv fn brief(text: str) -> str {
+pub fn brief(text: str) -> str {
     let line = harness.small.swap(harness.small.swap(text, "\n", " "), "\r", " ")
     if line.len() <= 160 { return line }
     "${line[0..line.floor_char_boundary(157)]}..."

@@ -48,8 +48,8 @@ pub fn Hands.shows(h: Hands, path: str) -> bool needs { std.sys.Fs } fails { std
 
 pub fn specs() -> Vec<harness.core.ToolSpec> {
     [
-        spec("look", "Read a file, or list a folder.",
-            r#"{"path":{"type":"string"},"from":{"type":"integer","description":"first line"},"lines":{"type":"integer"},"bare":{"type":"boolean","description":"uncut, for a program"}}"#, r#""path""#),
+        spec("look", "Read a file, or list a folder. When there is much to read, `ask` each file what you want to know, all of them at once.",
+            r#"{"path":{"type":"string"},"from":{"type":"integer","description":"first line"},"lines":{"type":"integer"},"ask":{"type":"string","description":"a question. A reader goes through the whole file, and you only get the answer"},"bare":{"type":"boolean","description":"uncut, for a program"}}"#, r#""path""#),
         spec("find", "Find text in files and in their names. Ignores case unless the text has capitals.",
             r#"{"text":{"type":"string"},"path":{"type":"string","description":"where, if not everywhere"}}"#, r#""text""#),
         spec("write", "Make a file, or replace all of it.",
@@ -95,6 +95,7 @@ pub fn Hands.run(h: Hands, call: harness.policy.Cleared, number: u64) -> Option<
             "look" => {
                 let (from, lines) = (harness.own.number(args, "from"), harness.own.number(args, "lines"))
                 if kept_id(path) is .Some(id) { h.look_at_kept(id, from, lines, number, mut out)?; return .Some(out) }
+                if harness.own.text(args, "ask") != "" { out.text = h.look_through(path, from, lines)?; out.asked = true; return .Some(out) }
                 let text = h.look(path, from, lines, args.get_view("bare") is .Some(v) && (v.as_bool() ?? false))?
                 if text.starts_with(NOT_TEXT) { h.look_closer(path, from, lines, number, mut out)? ?? text } else { text }
             }

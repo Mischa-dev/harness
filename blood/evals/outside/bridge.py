@@ -86,7 +86,7 @@ class WorldClock:
 
 class Raw:
     """A tool with the schema of its maker. `do(office, **arguments)` gets what the model wrote, and nothing that it left out."""
-    slow = 0
+    slow, outside = 0, False
     def __init__(self, name, description, parameters, do, may="act"): self.name, self.description, self.parameters, self.do, self.may = name, description, parameters, do, may
 
 

@@ -89,7 +89,9 @@ pub fn State.apply(mut s: State, entry: Entry) {
             if !s.hand_to_job(call, text) { s.set_phase(call, .Unread(text.clone())) }
         }
         .Again { call } => s.set_phase(call, .Waiting)
+        .Acts { call, mark, held_back } => if held_back { for a in mut s.parts.acts { if a.mark == mark { a.past = false } } } else { s.act(call, mark) }
         .Finished { call, text, failed } => {
+            s.acted(call, failed)
             let code = s.calls.any({ c => c.n == call && c.for_code() }) || s.aside.any({ c => c.n == call && c.for_code() })
             s.set_phase(call, .Done { text: if code { text.clone() } else { view(text, call) }, failed })
             s.collect()
@@ -144,6 +146,8 @@ pub fn State.apply(mut s: State, entry: Entry) {
         .Trimmed => s.trim()
         .Struck { entries } => {
             for n in entries { if !s.struck.contains(n) { s.struck.push(n) } }
+            // They say what was done without a number of the log, so there is no telling which of them has to go.
+            s.parts.acts.clear()
             s.tainted = true
         }
         .Wiped { words } => s.wipe(words)
@@ -445,8 +449,10 @@ priv fn State.collect(mut s: State) {
         if s.repeats_itself() { worked = false }
         s.messages.push(Message { role: .User, parts, at: s.at, calls: [c.n for c in s.calls if c.phase is .Done { .. }] })
         for i in 0..s.calls.len() { if s.calls[i].phase is .Done { .. } { s.take_files("", s.calls[i].n) } }
+        let waits = worked && s.calls.all({ c => c.name == REST && c.job() == 0 })
         s.calls.clear()
         s.edit_turn { mut t => t.stuck = if worked { 0 } else { t.stuck + 1 } }
+        if waits { s.end_to_wait() }
     }
     let news: Vec<Arrival> = []
     for c in s.aside {
@@ -464,6 +470,19 @@ priv fn State.collect(mut s: State) {
     }
     s.aside.retain { c => !(c.phase is .Done { .. }) }
     s.inbox.append_move(move news)
+}
+
+/// A model that only wants to wait has nothing more to do in this turn. Asked again, some want the same again, and never hear
+/// what they wait for. It goes on if somebody waits for an answer and nothing is on its way that would bring one.
+priv fn State.end_to_wait(mut s: State) {
+    let .Some(t) = s.turn else { return }
+    let to = t.reply_to.clone()
+    if t.closing || s.inbox.any({ a => a.fits(s.address()) }) { return }
+    if to != "" && !s.workers.any({ w => w.reply_to == to }) && !s.aside.any({ c => c.id != "" && c.reply_to == to }) { return }
+    let words = ""
+    if s.messages.len() > 1 { for p in s.messages[s.messages.len() - 2].parts { if p is .Text(w) { words.push(w) } } }
+    if to != "" && words != "" { s.send(to, words, to) }
+    s.turn = .None
 }
 
 /// Adds words to the newest message the model hasn't answered, or starts one.

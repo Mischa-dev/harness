@@ -25,6 +25,8 @@ pub struct Output {
     pub events: Vec<harness.core.Event> = []
     /// `text` has words from outside the team, so a reader must see it first.
     pub outside: bool = false
+    /// The agent wants a reader to go through `text` and only the answer to a question.
+    pub asked: bool = false
     /// What came of the calls in [[Caller.along]] that were done together with this one.
     pub along: Vec<Came> = []
 }
@@ -47,6 +49,7 @@ pub struct Cleared {
     priv arguments: std.json.Value
     priv messages: u64
     priv repeatable: bool
+    priv acts: bool
 }
 
 pub fn Cleared.name(c: Cleared) -> view str { c.name }
@@ -58,6 +61,20 @@ pub fn Cleared.messages(c: Cleared) -> u64 { c.messages }
 
 /// It only reads, or only changes the agent itself, so running it again after a crash is harmless.
 pub fn Cleared.repeatable(c: Cleared) -> bool { c.repeatable }
+
+/// It does something outside: orders, pays, posts or books. Those are the ones that nobody wants twice.
+pub fn Cleared.acts(c: Cleared) -> bool { c.acts }
+
+/// The same for calls that would do the same, in whichever order the model wrote the arguments.
+pub fn Cleared.mark(c: Cleared) -> u64 { std.hash.xxh64(c.name, mark_of(c.arguments)) }
+
+priv fn mark_of(v: std.json.Value) -> u64 {
+    match v {
+        .Object { keys, values } => { let sum = 0u64; for i in 0..keys.len() { sum = sum.wrapping_add(std.hash.xxh64(keys[i], mark_of(values[i]))) }; sum }
+        .Str { value } => std.hash.xxh64(value.trim().lower(), 0)
+        _ => std.hash.xxh64(std.json.encode(v), 0)
+    }
+}
 
 pub struct Along {
     pub call: u64

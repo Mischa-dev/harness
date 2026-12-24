@@ -650,7 +650,7 @@ def test_the_page_in_a_browser():
         if "what is on it" in newest(a): return say("It says eggs." if "eggs" in results(a)[-1] else "Nothing.") if results(a) else call("look", path=re.search(r"attached:\w+", newest(a)).group(0))
         if "write a lot" in newest(a): return slowly(*[f"word{i} " for i in range(2000)], pause=0.01)
         if results(a): return say("Hello, Sam.")
-        return {"calls": [("remember", {"key": "rent", "text": "due on the 1st"}), ("remind", {"key": "plants", "text": "water the plants", "in_minutes": 4_320}), ("look", {"path": "nowhere"})]}
+        return {"calls": [("remember", {"key": "rent", "text": "due on the 1st"}), ("remind", {"key": "plants", "text": "water the plants on the balcony, in the kitchen and on the stairs, but not the cactus", "in_minutes": 4_320}), ("look", {"path": "nowhere"})]}
     h = Home(brain); paid = with_server(h, {"pay": "ask"}); h.run("new", "bea"); h.start(); w = Web(h)
     try:
         out = subprocess.run(["node", "full/page.js", w.url, os.environ.get("PICTURES", "")], capture_output=True, text=True, timeout=90)

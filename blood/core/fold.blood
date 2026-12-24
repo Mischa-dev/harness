@@ -68,6 +68,7 @@ struct Past { at: i64, said: Vec<Part>, did: Vec<str>, numbers: Vec<u64>, answer
 
 /// Leaves the last turns, in short, up to `keep` bytes and at least one.
 fn State.put_away(mut s: State, keep: u64) {
+    for a in mut s.parts.acts { a.past = true }
     let turns: Vec<Past> = []
     let answered = true
     for m in s.messages {

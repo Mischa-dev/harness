@@ -91,8 +91,10 @@ class Mind:
     def do(self, name, args, times=1):
         """Wants this done. -> what came of it, or None as long as nothing did."""
         got = [r for c, r in self.did if c == (name, args)]
+        # It knows what it wants, so it answers a question whether that is to happen once more with yes.
+        if got and "you did exactly this" in got[-1]: self.want.append((name, args)); return None
         if got and "the connection broke" in got[-1]: got = []; self.want.append((name, args)); return None
-        good = [r for r in got if "503: " not in r]
+        good = [r for r in got if "503: " not in r and "you did exactly this" not in r]
         if got and not good: return got[-1]
         if len(good) < times: self.want.append((name, args)); return None
         return good[-1]

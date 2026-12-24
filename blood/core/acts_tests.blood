@@ -1,0 +1,28 @@
+namespace harness.core
+
+priv fn there_and_back(p: Parts) -> Option<Parts> {
+    let packed = std.buf.new<u8>()
+    bind.Pack.pack(p, mut packed)
+    let r: Option<bind.Reader> = try bind.reader_with_limit(packed.view_of(), packed.len())
+    let .Some(r) = r else { return .None }
+    try bind.Pack.unpack(packed.view_of(), mut r)
+}
+
+test "a state with and without acts comes back as it was" {
+    let act = Act { call: 7, at: 5, mark: 9, what: "order cups", worked: true, past: true }
+    for p in [Parts {}, .{ begun: 3, nudge: "go" }, .{ acts: [act.clone()] }, .{ begun: 3, thinks: 2, acts: [act.clone(), act.clone()] }] {
+        assert there_and_back(p) == .Some(p.clone())
+    }
+}
+
+test "no more acts are kept than are of use" {
+    let s = State {}
+    for i in 1u64..40u64 {
+        s.apply(.{ at: i.to_i64(), event: .Acts { call: i, mark: i, held_back: false } })
+        s.apply(.{ at: i.to_i64(), event: .Finished { call: i, text: "", failed: i % 2 == 0 } })
+    }
+    assert s.parts.acts.len() == 12 && s.parts.acts.count({ a => a.worked }) == 6
+    assert s.parts.acts[11].call == 39
+    s.apply(.{ at: 40 * DAY, event: .Acts { call: 41, mark: 41, held_back: false } })
+    assert s.parts.acts.len() == 1
+}

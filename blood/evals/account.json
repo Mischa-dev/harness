@@ -325,6 +325,120 @@
    "dollars": 0.190219,
    "held": 0,
    "final": false
+  },
+  "raw/try": {
+   "model": "gpt-6-luna",
+   "dollars": 0.180068,
+   "held": 0,
+   "final": false
+  },
+  "raw/tau2-try": {
+   "model": "gpt-6-luna",
+   "dollars": 0.07437,
+   "held": 0,
+   "final": false
+  },
+  "raw/tau2-try2": {
+   "model": "gpt-6-luna",
+   "dollars": 0.002664,
+   "held": 0,
+   "final": false
+  },
+  "raw/tau2": {
+   "model": "gpt-6-luna",
+   "dollars": 1.415877,
+   "held": 0,
+   "final": false
+  },
+  "raw/show1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.084143,
+   "held": 0,
+   "final": false
+  },
+  "raw/show2": {
+   "model": "gpt-6-luna",
+   "dollars": 0.124947,
+   "held": 0,
+   "final": false
+  },
+  "raw/show3": {
+   "model": "gpt-6-luna",
+   "dollars": 0.434972,
+   "held": 0,
+   "final": false
+  },
+  "raw/when-a": {
+   "model": "gpt-6-luna",
+   "dollars": 0.019769,
+   "held": 0,
+   "final": false
+  },
+  "raw/show4": {
+   "model": "gpt-6-luna",
+   "dollars": 0.3014,
+   "held": 0,
+   "final": false
+  },
+  "raw/show5": {
+   "model": "gpt-6-luna",
+   "dollars": 0.235149,
+   "held": 0,
+   "final": false
+  },
+  "raw/letters-trial-crew": {
+   "model": "gpt-6-luna",
+   "dollars": 0.301592,
+   "held": 0,
+   "final": false
+  },
+  "raw/letters-trial-one": {
+   "model": "gpt-6-luna",
+   "dollars": 0.035504,
+   "held": 0,
+   "final": false
+  },
+  "raw/letters-trial2-one": {
+   "model": "gpt-6-luna",
+   "dollars": 0.061644,
+   "held": 0,
+   "final": false
+  },
+  "raw/letters-trial2-crew": {
+   "model": "gpt-6-luna",
+   "dollars": 0.123385,
+   "held": 0,
+   "final": false
+  },
+  "raw/letters-trial3-crew": {
+   "model": "gpt-6-luna",
+   "dollars": 0.154805,
+   "held": 0,
+   "final": false
+  },
+  "raw/letters-trial3-one": {
+   "model": "gpt-6-luna",
+   "dollars": 0.10316,
+   "held": 0,
+   "final": false
+  },
+  "raw/letters-one": {
+   "model": "gpt-6-luna",
+   "dollars": 0.476452,
+   "held": 0,
+   "final": false
+  },
+  "raw/letters-crew": {
+   "model": "gpt-6-luna",
+   "dollars": 0.602579,
+   "held": 0,
+   "final": false
+  },
+  "raw/letters-same": {
+   "model": "gpt-6-luna",
+   "dollars": 0.856426,
+   "held": 0,
+   "final": false
   }
  }
 }

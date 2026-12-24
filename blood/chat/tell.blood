@@ -93,7 +93,7 @@ priv fn whose(s: Step) -> str { if s.who == "" { "" } else { "${s.who}: " } }
 fn opened(s: Step) -> Vec<Para> {
     let out: Vec<Para> = [.{ first: [span("- ", DIM)], hang: "  ", spans: [span("${whose(s)}${gist(s.tool, s.with)}", if s.failed { BAD } else { NONE })] }]
     let gave = harness.line.plain(s.gave).trim()
-    if s.outside { out.push(.{ first: [span("  ", NONE)], hang: "  ", spans: [span("from outside, so a reader looks at it first:", DIM)] }) }
+    if s.outside { out.push(.{ first: [span("  ", NONE)], hang: "  ", spans: [span("a reader goes through it first:", DIM)] }) }
     let lines = [l.clone() for l in gave.lines()]
     for l in lines.slice(0, std.num.min<u64>(lines.len(), 6)) { out.push(.{ first: [span("  ", NONE)], hang: "  ", spans: [span(l, DIM)], exact: true }) }
     if lines.len() > 6 { out.push(.{ first: [span("  ", NONE)], spans: [span("...", DIM)] }) }

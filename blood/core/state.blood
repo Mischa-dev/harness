@@ -71,27 +71,49 @@ pub struct Parts {
     pub begun: u64 = 0
     /// The job that the running model call is for, or 0.
     pub thinks: u64 = 0
+    /// What the agent did outside lately, oldest first.
+    pub acts: Vec<Act> = []
 }
+
+/// Something done outside, such as an order. A note may still ask for it when it is long done.
+@derive(Eq, Hash, bind.Pack)
+pub struct Act {
+    pub call: u64
+    pub at: i64
+    pub mark: u64
+    /// The call, in short.
+    pub what: str
+    /// Its result came, and it wasn't a failure.
+    pub worked: bool = false
+    /// The conversation it was done in is put away, so the agent doesn't see it any more.
+    pub past: bool = false
+}
+
+/// Acts came later, and states from before have no place for them. This bit of `begun` says that they follow.
+const HAS_ACTS: u64 = 1 << 63
 
 impl bind.Pack for Parts {
     fn pack(x: Self, mut out: buf<u8>) {
-        if x.things.is_empty() && x.jobs.is_empty() && x.begun == 0 && x.added == "" && x.nudge == "" { out.push(0); return }
+        if x.things.is_empty() && x.jobs.is_empty() && x.begun == 0 && x.added == "" && x.nudge == "" && x.acts.is_empty() { out.push(0); return }
         out.push(1)
         bind.Pack.pack(x.things, mut out)
         bind.Pack.pack(x.added, mut out)
         bind.Pack.pack(x.nudge, mut out)
         bind.Pack.pack(x.jobs, mut out)
-        bind.Pack.pack(x.begun, mut out)
+        bind.Pack.pack(if x.acts.is_empty() { x.begun } else { x.begun | HAS_ACTS }, mut out)
         bind.Pack.pack(x.thinks, mut out)
+        if !x.acts.is_empty() { bind.Pack.pack(x.acts, mut out) }
     }
     fn unpack(bytes: [u8], mut r: bind.Reader) -> Parts fails { std.Malformed } {
         let tag: u8 = bind.open_tagged(bytes, mut r)?
         defer bind.leave(mut r)
         if tag == 0 { return Parts {} }
-        Parts {
+        let p = Parts {
             things: bind.Pack.unpack(bytes, mut r)?, added: bind.Pack.unpack(bytes, mut r)?, nudge: bind.Pack.unpack(bytes, mut r)?,
             jobs: bind.Pack.unpack(bytes, mut r)?, begun: bind.Pack.unpack(bytes, mut r)?, thinks: bind.Pack.unpack(bytes, mut r)?,
         }
+        if p.begun & HAS_ACTS != 0 { p.begun = p.begun ^ HAS_ACTS; p.acts = bind.Pack.unpack(bytes, mut r)? }
+        p
     }
 }
 
@@ -252,4 +274,7 @@ pub const DAY: i64 = 86_400_000
 pub const SAY: str = "say"
 /// The most of one result the model sees. The rest stays in the log.
 pub const VIEW: u64 = 16_384
+
+/// The tool that says when the agent looks around next.
+pub const REST: str = "rest"
 const REMEMBERED_KEYS: u64 = 1_024

@@ -549,3 +549,73 @@ task. OpenCode and Pi are no further away than chance allows. The judgement is f
 What else isn't equal is in [the README there](../evals/rivals/README.md). Pi and OpenCode have no reminders and were lent ours. Pi has no
 workers, so where a task asks for two, it does the work alone, in 6 requests instead of 25, and just as well. A worker is worth its price when
 the work is long, not because there are two pieces of it.
+
+## Six simulated weeks, and what they showed (24 December 2026)
+
+`weeks/` lets an agent live 42 days in an office on a simulated clock. Code counts what became of its promises. The first life with a real
+model (world 1, GPT-6 Luna thinking a little) kept 12 of 20 promises, and a plain list kept 11. Two weaknesses stood out.
+
+**It did things twice.** "When they sign, pay them" went into a note, was paid, and the note stayed. Three days later the conversation was put
+away, the note read like something still open, and the agent paid again: eight orders and payments in one life. Now the state remembers the last
+12 things done outside. A new conversation starts with them, and exactly the same call from an earlier conversation is held back once, with
+the day it was done.
+
+**It looked every hour for what would have reached it anyway.** Models that are to do something "when it happens" and only have `remind` set it
+to look again and again. One life did that for two weeks, at 24 turns a day. We asked the recorded requests of four such promises again, 40
+times for each way of offering it:
+
+| | Kept as something to wait for | Only a note, or nothing | A reminder to look |
+| --- | --- | --- | --- |
+| `remind` alone, as it was | 0 | 37 | 3 |
+| `remind` with an argument `when` | 27 | 13 | 0 |
+| A tool of its own, `wait_for` | 37 | 2 | 1 |
+
+A sentence in the prompt had not helped. So there is a tool `wait_for`. What waits has no time, is in sight whenever a conversation starts, and is shown to whoever
+decides if news is worth waking for.
+
+**Since then,** in three other lives (worlds 1, 9 and 10): 50 of 60 promises kept, two things done twice, two done wrong, and 15 requests on the busiest day
+instead of 111. The harness was improved on these worlds, so this is no judgement. That comes from worlds 2 to 8.
+
+**The office was wrong once.** It counted a booking of "Glass" as missed, since it looked for "glass room". Lives from before that are not
+comparable with those after it.
+
+**A slip with the sealed sets.** On 24 December a search for `"remind"` over the whole tree printed about ten lines out of `iq/final_cases.py`,
+`iq/second_final_cases.py` and `evals/final_tasks.py`: questions and tasks about setting a reminder. `wait_for` was designed before that, and nothing was
+changed because of them. The final judgement is given with and without the kind `tool_choice`, and without the tasks `tell_tomorrow` and `every_day`.
+
+## 114 tickets of tau2's telecom office (24 December 2026)
+
+[tau2](https://github.com/sierra-research/tau2-bench) 1.0.1, the tasks without a made-up user, each done twice, with GPT-6 Luna that doesn't
+think. Their tools, their rules and their judge. `solo` and `solo-workflow` are their own agents.
+
+| | Solved | Requests | Cost of a ticket |
+| --- | --- | --- | --- |
+| This harness | 68.0% (59.6 to 75.9) | 17 | $0.0032 |
+| `solo-workflow` | 58.8% (50.4 to 66.7) | 13 | $0.0016 |
+| `solo` | 57.5% (49.1 to 65.8) | 10 | $0.0014 |
+
+In pairs that is +10.5 points against `solo` (+5.7 to +15.8) and +9.2 against `solo-workflow` (+3.1 to +15.8), at about twice the cost. Nobody here
+tuned anything on these tickets, but they are public, so the model may know them. Part of the cost is that 43 tools are too many to show at once,
+so the agent looks them up first.
+
+## 36 letters to read, alone or with a crew (24 December 2026)
+
+A pile of 36 letters, 104,000 tokens, more than fits into one conversation. Out of each come a price, a day and a name, and many letters change further down
+what they said above. GPT-6 Luna, thinking a little.
+
+**At first it gave up.** On three trial piles one agent got 14% of the table right, and the crew 43% for nine times the money. The model read all letters with one
+program, saw only the start of the result, tried patterns, and said that it couldn't. So `look` can now be asked something (`ask`): a model
+call of its own goes through the whole file, up to 16 at once, and only the answer comes back. After that one agent got 97% right on the
+same three piles. Models that had given work away also kept calling `rest` until their steps were used up, so a turn that only wants to wait is now over.
+
+**Then twelve new piles,** as [planned before](../evals/plan.md):
+
+| | Cells right | Cost of a pile | Time |
+| --- | --- | --- | --- |
+| One agent | 83.6% (70.8 to 94.5) | $0.040 | 55 s |
+| The crew of `consumers/crew` | 92.4% (87.7 to 95.7) | $0.050 | 76 s |
+| One agent that looks at its work again | 97.8% (96.6 to 98.7) | $0.071 | 103 s |
+
+**A crew isn't worth it for reading.** The plan asked for 15 points over one agent with the same money, and it is 5 points behind (1.5 to 10.4). The third side spent
+more than it should have, because a second look is only counted when it is over. A table without any mistake came out in 1 of 12 piles for one agent and
+never for the crew: who needs every cell right has to check.

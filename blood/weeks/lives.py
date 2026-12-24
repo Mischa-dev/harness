@@ -33,7 +33,12 @@ class Broke(Exception):
 class Notes(Meter):
     """The meter of `evals`, which also writes down what each request was for."""
     def __init__(self, model, price, what): super().__init__(model, price, MOST_CALLS); self.what, self.day = what, 0
-    def pass_on(self, body): out = super().pass_on(body); self.requests[-1].update(what=self.what, day=self.day); return out
+    def pass_on(self, body):
+        out = super().pass_on(body); self.requests[-1].update(what=self.what, day=self.day)
+        # To see what it had before it when it did something odd: WEEKS_SHOW names a file for each request of a life and its answer.
+        if os.environ.get("WEEKS_SHOW") and self.what == "life":
+            with open(os.environ["WEEKS_SHOW"], "a") as f: f.write(json.dumps({"day": self.day, "asked": json.loads(body), "gave": str(out[-1])[:200000]}) + "\n")
+        return out
 
 
 def home_of(folder, world, setup):

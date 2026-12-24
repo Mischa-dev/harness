@@ -60,9 +60,9 @@ const { chromium } = require("playwright"), assert = require("assert");
     await page.locator("nav button", { hasText: "ada" }).click(); await said("Rent is paid.");
     // On a phone nothing is wider than the screen, and in the dark everything can be read.
     await page.setViewportSize({ width: 360, height: 740 }); await page.emulateMedia({ colorScheme: "dark" }); await page.click("#tab-talk"); await picture("page-phone");
-    for (const view of ["talk", "memory", "parts", "usage", "search"]) {
-      await page.click("#tab-" + view); await page.waitForTimeout(100);
-      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), view + " is too wide for a phone");
+    for (const width of [360, 320]) for (const view of ["talk", "memory", "parts", "usage", "search"]) {
+      await page.setViewportSize({ width, height: 640 }); await page.click("#tab-" + view); await page.waitForTimeout(100); if (width === 320) await picture("page-320-" + view);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${view} is wider than ${width} px`);
     }
     // Every control has a name, and text stands out from what is behind it, in the light and in the dark.
     for (const colorScheme of ["light", "dark"]) {

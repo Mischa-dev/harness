@@ -55,6 +55,32 @@ priv fn as_it_is(file: std.os.Fd, from: Option<i64>, lines: Option<i64>) -> str 
     std.mem.take(mut page.out)
 }
 
+/// The most a reader goes through at once.
+const FOR_READER: u64 = 200_000
+
+/// For a reader, who sees much more than fits in the conversation.
+fn Hands.look_through(h: Hands, path: str, from: Option<i64>, lines: Option<i64>) -> str
+    needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
+    let place = h.place(path, false)?
+    let folder = h.folder(place.folders, false)?
+    defer std.os.DirFd.close_quiet(move folder)
+    if kind_of(folder.fstatat_bytes(place.name, std.os.AT_SYMLINK_NOFOLLOW)?) is .Dir { fail problem("that is a folder. Ask each file in it, with a call of its own, all at once") }
+    let file = open_file(folder, place.name)?
+    defer std.os.close_quiet(move file)
+    let page = Page { from: within_reach(from, 1, 1_000_000_000), most: within_reach(lines, 1_000_000_000, 1_000_000_000), room: FOR_READER, line_room: FOR_READER }
+    let chunk = std.bytes.Bytes.new()
+    let read: u64 = 0
+    while read < DEEP && !page.full && chunk.read_from_fd_upto(file, 65_536)? > 0 {
+        if read == 0 && is_binary(chunk) { fail problem("that isn't text. Look at it without `ask`") }
+        read += chunk.len()
+        page.take(chunk)
+        chunk.clear()
+    }
+    let whole = !page.full
+    let text = page.done(read)
+    if whole { text } else { "$text\n[This isn't all of the file. End your answer with: `I read up to line ${page.number - 1}`.]" }
+}
+
 /// Lines `from` and on, as they are in the file. There are no numbers before them, as small models copy those into other files.
 priv fn a_page(file: std.os.Fd, from: u64, most: u64) -> str needs { std.os.Libc } fails { std.os.Errno } {
     let page = Page { from, most }

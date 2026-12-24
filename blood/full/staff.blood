@@ -81,7 +81,7 @@ layer harness.policy.Toolbox.All(kit: Kit, seen: Shared<Mutex<Vec<Sight>>>): har
             // What is done in a copy can be left there. It isn't the owner's work area yet.
             if !before.is_empty() && !kit.apart { note_change("${harness.host.home_of(kit.root, me.name)}/back", me, before, kit.hands) }
             // An edit doesn't show what else is new in the file.
-            if match call.name() { "look" | "write" => true, "edit" => !late, _ => false } { note_sight(seen, me.name, kit.hands, path) }
+            if match call.name() { "look" => !out.asked, "write" => true, "edit" => !late, _ => false } { note_sight(seen, me.name, kit.hands, path) }
             return out
         }
         if harness.mcp.run(call, me)? is .Some(out) { return out }

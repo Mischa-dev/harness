@@ -159,6 +159,11 @@ def about(pid, what):
     except PermissionError: return subprocess.run(["sudo", "-n", "cat", path], capture_output=True, text=True, check=True).stdout
 
 def at_rest(bin, parts=()):
+    """The middle of three. By chance the same program keeps 1,040 or 1,290 KB."""
+    runs = [rest_once(bin, parts) for _ in range(3)]
+    return {k: sorted(r[k] for r in runs)[1] for k in runs[0]}
+
+def rest_once(bin, parts):
     """Memory after some turns, and what happens in five seconds when nothing does."""
     l = Life(bin); l.add(parts)
     for i in range(50): l.ask(f"hello {i}")

@@ -248,7 +248,7 @@ fn Agent.starts(m: Agent) -> Vec<World> {
     let long = new.clone()
     long.s.context = RULES.context
     out.push(long)
-    let middle = m.after(two, [.Go, .End(.Nothing), .Go, .Go, .End(.Nothing), .Go])
+    let middle = m.after(two, [.Go, .End(.Nothing), .Go, .End(.Nothing), .Go, .Go])
     middle.s.context = RULES.context
     out.push(middle)
     let poor = World { s: .{ budget: .{ day: T0 / harness.core.DAY, spent: 40 } }, cost: 40, folds: m.folds }

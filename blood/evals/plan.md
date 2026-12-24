@@ -19,6 +19,11 @@ stand dollars, tokens, seconds and dollars for each success. A run stops when it
 | **Four other harnesses** | Does Pi, Hermes, OpenClaw or OpenCode solve more of the 24 open tasks with the same model? ([rivals](rivals/README.md)) | 24 tasks, 3 times | share right without the kills, drawn by task, and dollars for each success | one of them is better by more than its range | $3 |
 | **A second model** | Do the signs hold with GPT-6.1 Terra? | only the six families of Storm that differ most, and what decided about the crew | the sign | a sign turns: then it is only said of small models | $5 |
 
+**Changed on 24 December, before the first paid call of it.** "Crew or one" is asked in two places: `letters`, 12 piles of 36 letters (104,000 tokens) with one
+table to fill, and the 42 tasks of `repos`. In each there are three sides: the crew of `consumers/crew`, one agent, and one agent that
+is told to look at its work again until it has spent what the crew spent (the mean of the crew's lives, `--spend`). What counts is the share of the table that is right, or the
+tasks solved, against the third side. Three trial piles come first, to see if the crew works at all and what it costs.
+
 **Known before it starts:** ours was tuned on those 24 tasks and theirs weren't, so a lead of ours there is worth little. A lead of theirs is worth a lot. Storm is the fairer place,
 and whoever of them comes closest lives a part of Storm too.
 

@@ -264,6 +264,8 @@ loop((turn, host) => {
 });
 ```
 
+`rest` isn't among `tools: true`, because it ends a turn of the agent and not one of your loop. A worker that a model sends with `delegate` reports in a turn of its own. If your loop should wait for it, use `host.start` and `host.wait`, and leave `delegate` out of `tools`, as [the crew](../consumers/crew/parts/crew.js) does.
+
 Settings come from the owner:
 
 ```console
@@ -279,7 +281,7 @@ These are there for `host.call`, if the part names them in `needs.tools` and the
 
 | Tool | Arguments | |
 | --- | --- | --- |
-| `look` | `path, from?, lines?` | reads a file, or lists a folder |
+| `look` | `path, from?, lines?, ask?` | reads a file, or lists a folder. With `ask`, a model call of its own reads up to 200,000 bytes and only its answer comes back. That works for the agent and for loops. Any other part gets the text itself, and can give it to `host.ask` |
 | `find` | `text, path?` | looks for text in files and their names |
 | `write` | `path, text` | makes or replaces a file |
 | `edit` | `path, old, new` | replaces one piece of a file |
@@ -289,6 +291,7 @@ These are there for `host.call`, if the part names them in `needs.tools` and the
 | `say` | `to, text, urgent?` | sends a message. `host.say` does the same |
 | `send_file` | `path, text, to` | hands over a file |
 | `remind` | `key, text, at?, in_minutes?, repeat?, tell?` | a reminder |
+| `wait_for` | `key, what, then` | something to do when it happens. News of it wakes the agent |
 | `cancel` | `key` | takes a reminder back, or stops a worker |
 | `remember`, `forget` | `key, text` and `key` | notes |
 | `recall` | `words` | searches all that was. `host.recall` does the same |

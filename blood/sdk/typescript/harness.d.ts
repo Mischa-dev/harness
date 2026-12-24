@@ -94,6 +94,7 @@ interface Host {
   recall(words: string): any;
   /** A file that came with a message, by what is after `attached:`. `data` is base64. Needs `files`, or `voice` for a recording. */
   file(id: string): { type: string; size: number; data: string };
+  /** What is due has `at` 0 if it waits for something to happen. */
   look(what: "me" | "tools" | "models" | "notes" | "due" | "workers" | "money" | "messages" | "earlier", most?: number): any;
   /** Only in a job. It may take days, and goes on after a restart. */
   sleep(minutes: number): void;

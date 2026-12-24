@@ -1,0 +1,32 @@
+/// What an agent did outside lately, so that it doesn't do it twice.
+///
+/// "When they sign, pay them" stays in a note after it was done, and days later it reads like something still to do.
+namespace harness.core
+
+/// How many are kept, and for how long.
+const ACTS: u64 = 12
+const ACTS_FOR: i64 = 30 * DAY
+
+/// A call that does something outside is starting.
+fn State.act(mut s: State, call: u64, mark: u64) {
+    let what = ""
+    for all in [s.calls.view_of(), s.aside.view_of()] { for c in all { if c.n == call { what = "${c.name} ${brief(c.arguments)}" } } }
+    let (since, oldest) = (s.at - ACTS_FOR, if s.parts.acts.len() >= ACTS { s.parts.acts[0].call } else { 0 })
+    s.parts.acts.retain { a => a.mark != mark && a.at > since && a.call != oldest }
+    s.parts.acts.push(.{ call, at: s.at, mark, what })
+}
+
+/// It is over. One that failed did nothing, and may be tried again.
+fn State.acted(mut s: State, call: u64, failed: bool) {
+    for a in mut s.parts.acts { if a.call == call { a.worked = !failed; if failed { a.mark = 0 } } }
+}
+
+/// What the agent hears instead of doing the same again, if it did that in a conversation it doesn't see any more.
+pub fn State.did_before(s: State, mark: u64, offset: i32) -> Option<str> {
+    for a in s.parts.acts {
+        if a.mark != mark || !a.past { continue }
+        let how = if a.worked { "" } else { ", and nobody knows if it worked" }
+        return .Some("Not run: you did exactly this on ${clock_text(a.at + offset.to_i64() * 60_000)} (call ${a.call})$how. If it is to happen once more, call it again. If a note told you to, drop the note, or write in it what is still open.")
+    }
+    .None
+}

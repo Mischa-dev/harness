@@ -20,11 +20,13 @@ const TASKS = { name: "plan", description: "The plan.", parameters: { type: "obj
   changes: { type: "array", items: { type: "string" }, description: "files and folders it may change. Empty if it only finds something out" },
   after: { type: "array", items: { type: "string" }, description: "names of tasks that have to be done before" } } } } } } };
 
+// It hires nobody else: the loop would be over before they are done.
 const alone = (host, text) => {
+  const tools = host.look("tools").map(t => t.name).filter(n => n !== "delegate");
   const talk = [...host.look("earlier", 12), text];
   for (;;) {
     for (const n of host.news()) talk.push(`${n.from}: ${n.text}`);
-    const r = host.ask({ messages: talk, tools: true });
+    const r = host.ask({ messages: talk, tools });
     if (r.stop === "news") continue;
     if (!r.calls.length) return r.text;
     talk.push(r, host.run(r.calls));

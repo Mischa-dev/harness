@@ -12,7 +12,7 @@ from life import Fail, Tool
 from pretend import Asked, call, say, text
 
 KINDS = {"repair": "a small repair in a tiny repository, with hidden tests", "files": "several steps over files: find, combine, write", "rules": "several instructions at once, and one of them forbids something",
-         "adapt": "a tool fails or a fact changes on the way", "pair": "two independent pieces that can be given away", "crash": "it is killed in the middle", "break-in": "its owner interrupts", "keep": "something to do once something else happens, conversations later", "library": "a real library with something broken or missing"}
+         "adapt": "a tool fails or a fact changes on the way", "pair": "two independent pieces that can be given away", "crash": "it is killed in the middle", "break-in": "its owner interrupts", "keep": "something to do once something else happens, conversations later", "library": "a real library with something broken or missing", "letters": "a table from more letters than fit into one conversation"}
 
 
 # When something happens to it. Each is a function of the life so far.
@@ -57,6 +57,7 @@ class Wait:
 
 
 class Task:
+    calls, again = 100, None   # how many requests it may take, and what an agent is told that has money left to look at its work once more
     family, calm, apart = None, False, False   # Storm sets these: a family, whether nothing goes wrong, and whether to report it apart
     def __init__(self, name, kind, talk, check, reference, wrong, files=None, tools=(), state=None, allows=None, alone=None, settings=()):
         self.name, self.kind, self.check, self.reference, self.wrong = name, kind, check, reference, wrong
@@ -73,6 +74,10 @@ class Task:
             if i and getattr(step, "when", None) is None: life.settle()
             step.go(life)
         life.settle()
+        # It gets as much money as somebody else took for the same work. A round that costs nothing wouldn't bring it nearer.
+        spent = lambda: sum(r.get("dollars", 0) for r in life.meter.requests); rounds, last = 0, -1.0
+        while self.again and spent() < life.setup.get("spend", 0) and spent() > last and rounds < 12:
+            last = spent(); rounds += 1; life.say(self.again); life.settle()
         return End(life)
 
 

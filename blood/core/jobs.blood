@@ -27,7 +27,7 @@ pub fn Call.job(c: Call) -> u64 {
 }
 
 /// Its code gets the result as it is.
-fn Call.for_code(c: Call) -> bool { c.job() != 0 && !c.id.contains(":model:") }
+pub fn Call.for_code(c: Call) -> bool { c.job() != 0 && !c.id.contains(":model:") }
 
 /// What the job asked for with this call.
 priv fn Call.asked(c: Call) -> u64 { c.id[(c.id.rfind(":") ?? 0) + 1..].parse_u64() ?? 0 }
@@ -82,6 +82,7 @@ priv fn State.give_raw(mut s: State, call: Call, text: str) {
 /// losing its way, so a job that has them ends.
 fn State.wipe_parts(mut s: State, words: str) {
     for t in mut s.parts.things { t.text = without(t.text, words) }
+    for a in mut s.parts.acts { a.what = without(a.what, words) }
     s.parts.added = without(s.parts.added, words)
     s.parts.nudge = without(s.parts.nudge, words)
     let over: Vec<u64> = []
