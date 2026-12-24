@@ -126,13 +126,19 @@ test "what one provider keeps to itself never goes to another" {
 test "a picture goes along in each format, and one that is gone leaves a word" {
     let r = request([message(.User, [.Text("Look:"), .Image { media: "image/png", name: "a.png" }, .Image { media: "image/png", name: "gone" }])], 0)
     let gone = "(There was a picture here, and it can't be read any more.)"
-    let shown = [provide { Responses.Known } { body_with(profile(f), r) { name => if name == "a.png" { .Some([1, 2, 3, 4]) } else { .None } }.to_str() ?? "" } for f in [Format.Anthropic, .OpenAi, .Responses]]
+    let shown = [provide { Responses.Known } { body_with(.{ sees: true, ..profile(f) }, r) { name => if name == "a.png" { .Some([1, 2, 3, 4]) } else { .None } }.to_str() ?? "" } for f in [Format.Anthropic, .OpenAi, .Responses]]
     for text in shown { assert is_object(text) }
     assert shown[0].ends_with("[{\"type\":\"text\",\"text\":\"Look:\"},{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"AQIDBA==\"}},{\"type\":\"text\",\"text\":\"$gone\"$MARK}]}]}")
     assert shown[1].ends_with("{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Look:\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,AQIDBA==\"}},{\"type\":\"text\",\"text\":\"$gone\"}]}]}")
     assert shown[2].ends_with("{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Look:\"},{\"type\":\"input_image\",\"detail\":\"auto\",\"image_url\":\"data:image/png;base64,AQIDBA==\"},{\"type\":\"input_text\",\"text\":\"$gone\"}]}]}")
-    // Without a way to find it, nothing breaks.
-    for f in [Format.Anthropic, .OpenAi, .Responses] { assert written(f, r).count(gone) == 2 }
+    // The same when the request has them with it. A model that can't see is told so.
+    r.pictures = [.{ name: "a.png", bytes: [1, 2, 3, 4] }]
+    for f in [Format.Anthropic, .OpenAi, .Responses] {
+        let text = body_text(.{ sees: true, ..profile(f) }, r)
+        assert text.count("AQIDBA==") == 1 && text.count(gone) == 1
+        let blind = written(f, r)
+        assert !blind.contains("AQIDBA") && blind.count("can't see pictures") == 2
+    }
 }
 
 test "a reply can be sent back in the format it came in" {

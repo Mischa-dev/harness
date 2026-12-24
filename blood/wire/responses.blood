@@ -5,25 +5,25 @@ namespace harness.wire
 pub shareable service Responses {
     /// Whether this program can use a model with this format.
     fn known() -> bool
-    fn write(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Request, pictures: Vec<Picture>)
+    fn write(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Request, pictures: Pictures)
     /// Takes in one event, or a whole answer, and gives back the text that is new in it.
     fn read(mut a: Answer, e: std.json.Cursor) -> str fails { std.json.Bad, Failure }
 }
 
 pub layer Responses.Known: Responses {
     fn known() -> bool { true }
-    fn write(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Request, pictures: Vec<Picture>) { responses_body(mut out, p, r, pictures) }
+    fn write(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Request, pictures: Pictures) { responses_body(mut out, p, r, pictures) }
     fn read(mut a: Answer, e: std.json.Cursor) -> str fails { std.json.Bad, Failure } { a.take(e)? }
 }
 
 /// For small programs.
 pub layer Responses.LeftOut: Responses {
     fn known() -> bool { false }
-    fn write(mut _out: std.bytes.Bytes, _p: Profile, _r: harness.core.Request, _pictures: Vec<Picture>) {}
+    fn write(mut _out: std.bytes.Bytes, _p: Profile, _r: harness.core.Request, _pictures: Pictures) {}
     fn read(mut _a: Answer, _e: std.json.Cursor) -> str fails { std.json.Bad, Failure } { fail .Garbled }
 }
 
-priv fn responses_body(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Request, pictures: Vec<Picture>) {
+priv fn responses_body(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Request, pictures: Pictures) {
     out.push_str(r#","store":false"#)
     // The provider keeps nothing, so what the model thought has to come along, in a form only it can read.
     if !p.sends("include") { out.push_str(r#","include":["reasoning.encrypted_content"]"#) }
@@ -43,7 +43,7 @@ priv fn responses_body(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Req
     out.push_byte(']')
 }
 
-priv fn write_user(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>, pictures: Vec<Picture>) {
+priv fn write_user(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>, pictures: Pictures) {
     for part in parts {
         if part is .Result { id, text, failed } {
             separate(mut out)

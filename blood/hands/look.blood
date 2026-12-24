@@ -5,6 +5,8 @@ namespace harness.hands
 const ROOM: u64 = harness.core.VIEW - 384
 /// A longer line is cut, so one minified file can't fill everything.
 const LINE: u64 = 2_000
+/// How the answer starts for a file that isn't text.
+const NOT_TEXT: str = "[not text, "
 /// How far into a file `look` goes.
 const DEEP: u64 = 67_108_864
 
@@ -44,24 +46,40 @@ priv fn numbered(file: std.os.Fd, from: u64, most: u64) -> str needs { std.os.Li
     let chunk = std.bytes.Bytes.new()
     let read: u64 = 0
     while read < DEEP && !page.full && chunk.read_from_fd_upto(file, 65_536)? > 0 {
-        if read == 0 && is_binary(chunk) { return "[not text, ${std.sys.stat_size(file.fstat()?)} bytes]" }
+        if read == 0 && is_binary(chunk) { return "$NOT_TEXT${std.sys.stat_size(file.fstat()?)} bytes]" }
         read += chunk.len()
-        let at: u64 = 0
-        while at < chunk.len() {
-            let end = chunk.view_of().find_byte(at, chunk.len(), '\n')
-            page.add(chunk.view_range(at, end))
-            if end < chunk.len() { page.end_line() }
-            at = end + 1
-        }
+        page.take(chunk)
         chunk.clear()
     }
+    page.done(read)
+}
+
+/// The same for text that is in memory already.
+priv fn numbered_text(text: [u8], from: Option<i64>, lines: Option<i64>) -> str {
+    let page = Page { from: within_reach(from, 1, 1_000_000_000), most: within_reach(lines, 400, 2_000) }
+    page.take(text)
+    page.done(text.len)
+}
+
+priv fn Page.take(mut page: Page, chunk: [u8]) {
+    let at: u64 = 0
+    while at < chunk.len && !page.full {
+        let end = chunk.find_byte(at, chunk.len, '\n')
+        page.add(chunk[at..end])
+        if end < chunk.len { page.end_line() }
+        at = end + 1
+    }
+}
+
+/// What there is to show, once `read` bytes went in.
+priv fn Page.done(mut page: Page, read: u64) -> str {
     // The last line needn't have a line break.
     if page.open { page.end_line() }
     if page.full { return "${page.out}[more, from: ${page.number}]" }
     if read >= DEEP { return "${page.out}[the rest is too far into the file to read]" }
     if read == 0 { return "[empty]" }
     if page.out == "" { return "[it has ${page.number - 1} lines]" }
-    page.out
+    std.mem.take(mut page.out)
 }
 
 /// The lines asked for, as they are found.

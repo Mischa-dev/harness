@@ -120,9 +120,11 @@ priv fn live(root: str, name: str, mut a: harness.agent.Agent) -> Option<i64>
     let parts = parts_of(root, me)?
     for p in parts { for s in p.shape.sections { system.push("\n\n$s") } }
     if job is .None { rules.driven = parts.any({ p => p.shape.loop_ }) }
+    let kept = harness.kept.folder_of(harness.host.home_of(root, name), name)
     let hands = harness.hands.Hands.new(walls, home.bwrap)?
     // Workers share the work area, so one agent decides what goes into its history.
     if me.git && job is .None { hands.git_as = me.name.clone() }
+    hands.kept = kept.clone()
     let kit = Kit {
         walls: walls.clone(), hands, programs: me.programs.clone(),
         servers: me.servers.clone(), workspace: me.workspace.clone(), skills: !me.skills.is_empty(),
@@ -144,7 +146,7 @@ priv fn live(root: str, name: str, mut a: harness.agent.Agent) -> Option<i64>
                 // copy of the agent in the program.
                 let standing = if job is .Some(_) { [] } else { parts.clone() }
                 provide { harness.policy.Toolbox.Parts(parts, walls, job is .Some(_)) } {
-                    provide { harness.policy.Toolbox.Code(walls), harness.agent.Moments.Parts(standing, walls) } {
+                    provide { harness.policy.Toolbox.Code(walls), harness.agent.Moments.Parts(standing, walls), harness.agent.Album.Kept(kept.clone()) } {
                         a.live_with_parts(.{
                             // Nobody is there to say yes to a worker.
                             system, gate: harness.policy.Gate.new(walls.clone()), rules, yes_within: if job is .Some(_) { 0 } else { harness.core.DAY },

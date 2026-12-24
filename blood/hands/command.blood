@@ -49,25 +49,35 @@ fn Hands.boxed(h: Hands, command: Vec<str>, mounts: Vec<str>, dir: str, limit: u
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door }
     fails { std.os.Errno, harness.policy.ToolFailed } {
     if command.any({ a => a.contains("\0") }) { fail problem("a program and its arguments can't have NUL in them") }
-    if !(std.sys.Fs.exists(h.bwrap) ?? false) {
-        fail problem("nothing was run: programs only run in a sandbox, and bubblewrap isn't installed at `${h.bwrap}`")
-    }
-    keep_files_here()
     let box = h.sandbox()?
     defer h.tidy(box.made)
     let line = std.mem.take(mut box.args)
     line.append_cloned(mounts)
     line.append_move(["--remount-ro", "/", "--chdir", dir.clone(), "--"])
-    // 4 GB for each process, and 1,024 processes.
-    if std.sys.Fs.exists(PRLIMIT) ?? false { line.append_move([PRLIMIT.clone(), "--data=4294967296", "--nproc=1024", "--core=0", "--nofile=1024:", "--"]) }
+    line.append_move(limits())
     line.append_cloned(command)
     if line.len() > MOST_ARGUMENTS { fail problem("nothing was run: too many arguments, or too many files with credentials to cover up") }
-    watch(std.sys.Command { args: line, env: .Some([]), ..std.sys.command(h.bwrap) }, limit)?
+    let run = h.start(line, limit, HEAD)?
+    if run.dropped == 0 { return "[${run.ending}]\n${std.text.from_utf8_lossy(run.out)}" }
+    "[${run.ending}]\n${std.text.from_utf8_lossy(run.out.view_range(0, HEAD))}\n[${run.dropped} bytes left out]\n${std.text.from_utf8_lossy(run.out.view_range(HEAD, run.out.len()))}"
 }
 
-/// Runs a program to its end, or kills it, and gives how it ended and what it said.
-priv fn watch(cmd: std.sys.Command, limit: u64) -> str
-    needs { std.sys.Process, std.sys.Clock, harness.agent.Door } fails { harness.policy.ToolFailed } {
+/// 4 GB for each process, and 1,024 processes.
+fn limits() -> Vec<str> needs { std.sys.Fs } {
+    if std.sys.Fs.exists(PRLIMIT) ?? false { [PRLIMIT.clone(), "--data=4294967296", "--nproc=1024", "--core=0", "--nofile=1024:", "--"] } else { [] }
+}
+
+/// A program that is over: how it ended, and the start and the end of what it said.
+struct Ran { ending: str, out: std.bytes.Bytes, dropped: u64 }
+
+/// Runs the sandbox with these arguments to its end, or kills it.
+fn Hands.start(h: Hands, line: Vec<str>, limit: u64, head: u64) -> Ran
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } fails { harness.policy.ToolFailed } {
+    if !(std.sys.Fs.exists(h.bwrap) ?? false) {
+        fail problem("nothing was run: programs only run in a sandbox, and bubblewrap isn't installed at `${h.bwrap}`")
+    }
+    keep_files_here()
+    let cmd = std.sys.Command { args: line.clone(), env: .Some([]), ..std.sys.command(h.bwrap) }
     let options = std.sys.SpawnOptions { stdin: .Null, stderr: .MergeStdout, ..std.sys.SpawnOptions.piped() }
     let child = try { std.sys.spawn_io(cmd, options)? } catch {
         std.sys.IoError { kind, .. } => fail problem("nothing was run: the sandbox can't start: ${kind.message()}")
@@ -82,7 +92,7 @@ priv fn watch(cmd: std.sys.Command, limit: u64) -> str
         try {
             if reading {
                 reading = child.read_stdout_within(mut out, TICK)? > 0
-                if out.len() > HEAD + 8 * TAIL { dropped += squeeze(mut out) }
+                if out.len() > head + 8 * TAIL { dropped += squeeze(mut out, head) }
             } else if child.wait_within(TICK)? is .Some(exit) {
                 break match exit { .Code(code) => "exit $code", .Signal(n) => "killed by signal $n", .Unknown => "ended" }
             }
@@ -93,16 +103,15 @@ priv fn watch(cmd: std.sys.Command, limit: u64) -> str
     }
     // Bubblewrap is all there is outside the sandbox, and the kernel ends what is inside with it.
     std.sys.IoChild.abort(move child)
-    if out.len() > HEAD + TAIL { dropped += squeeze(mut out) }
-    if dropped == 0 { return "[$ending]\n${std.text.from_utf8_lossy(out)}" }
-    "[$ending]\n${std.text.from_utf8_lossy(out.view_range(0, HEAD))}\n[$dropped bytes left out]\n${std.text.from_utf8_lossy(out.view_range(HEAD, out.len()))}"
+    if out.len() > head + TAIL { dropped += squeeze(mut out, head) }
+    Ran { ending, out, dropped }
 }
 
 /// Drops the middle, and answers how much that was.
-priv fn squeeze(mut out: std.bytes.Bytes) -> u64 {
-    let extra = out.len() - HEAD - TAIL
-    out.copy_within(HEAD, HEAD + extra, TAIL)
-    out.truncate(HEAD + TAIL)
+priv fn squeeze(mut out: std.bytes.Bytes, head: u64) -> u64 {
+    let extra = out.len() - head - TAIL
+    out.copy_within(head, head + extra, TAIL)
+    out.truncate(head + TAIL)
     extra
 }
 
@@ -116,15 +125,9 @@ struct Sandbox {
 priv fn Hands.sandbox(h: Hands) -> Sandbox needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
     let root = h.walls.root
     if root == "/" || h.system.any({ s => within(s, root) }) { fail problem("nothing was run: the work area can't have the machine's own folders in it") }
-    let args: Vec<str> = [
-        "--die-with-parent", "--new-session", "--unshare-all", "--cap-drop", "ALL",
-        "--clearenv", "--setenv", "PATH", h.path.clone(), "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8",
-    ]
-    for s in h.system { args.append_move(["--ro-bind-try", s.clone(), s.clone()]) }
+    let args = h.bare()
     // The work area has the same path inside, so a path in an error message works in every tool.
-    args.append_move(["--dev", "/dev", "--proc", "/proc", "--size", "1073741824", "--tmpfs", "/tmp", if h.walls.only_change is .None { "--bind" } else { "--ro-bind" }, root.clone(), root.clone()])
-    // For root, `/proc/sys` has switches of the whole machine, and bubblewrap leaves them open.
-    args.append_move(["--remount-ro", "/proc"])
+    args.append_move([if h.walls.only_change is .None { "--bind" } else { "--ro-bind" }, root.clone(), root.clone()])
 
     let secrets: Vec<Secret> = []
     let seen: u64 = 0
@@ -194,6 +197,19 @@ priv fn Hands.pin(h: Hands, names: Vec<str>, mut pinned: Vec<str>, mut made: Vec
     }
     // Only a folder that exists can be mounted. The last one is covered up instead.
     std.os.DirFd.close_quiet(h.folder(names.slice(0, names.len() - 1), true)?)
+}
+
+/// A sandbox with the machine's own programs in it and nothing else.
+fn Hands.bare(h: Hands) -> Vec<str> {
+    let args: Vec<str> = [
+        "--die-with-parent", "--new-session", "--unshare-all", "--cap-drop", "ALL",
+        "--clearenv", "--setenv", "PATH", h.path.clone(), "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8",
+    ]
+    for s in h.system { args.append_move(["--ro-bind-try", s.clone(), s.clone()]) }
+    args.append_move(["--dev", "/dev", "--proc", "/proc", "--size", "1073741824", "--tmpfs", "/tmp"])
+    // For root, `/proc/sys` has switches of the whole machine, and bubblewrap leaves them open.
+    args.append_move(["--remount-ro", "/proc"])
+    args
 }
 
 struct Secret { path: str, folder: bool }

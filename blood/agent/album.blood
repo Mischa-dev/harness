@@ -1,0 +1,13 @@
+/// Where the bytes of files are, for the loop that lives an agent. The log only has their names.
+namespace harness.agent
+
+pub service Album {
+    /// Puts the bytes of the pictures in these messages beside them. One that is gone is left out, and then
+    /// the model gets a word instead.
+    fn show(mut _request: harness.core.Request) {}
+    /// Overwrites these files, given by the start of their ids, and every other one that has `words` in it.
+    fn erase(_ids: Vec<str>, _words: str) {}
+}
+
+/// For an agent that never gets files.
+pub layer Album.None: Album {}

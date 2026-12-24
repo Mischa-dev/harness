@@ -142,6 +142,10 @@ priv fn Model.set(mut m: Model, s: harness.settings.Setting) fails { harness.set
         "output" => { m.profile.price.output = s.dollars()? }
         "cache_read" => { m.profile.price.cache_read = s.dollars()? }
         "cache_write" => { m.profile.price.cache_write = s.dollars()? }
+        "pictures" => {
+            if s.value != "yes" && s.value != "no" { fail s.wrong("`pictures` is yes if this model can see them, or no") }
+            m.profile.sees = s.value == "yes"
+        }
         "cache" => { m.profile.cache_ttl = .Some(s.value.clone()) }
         _ => fail unknown(s)
     }

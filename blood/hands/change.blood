@@ -6,11 +6,14 @@ namespace harness.hands
 const EDITABLE: u64 = 16_777_216
 
 fn Hands.write(h: Hands, path: str, text: str) -> str
+    needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } { h.put(path, text)? }
+
+fn Hands.put(h: Hands, path: str, bytes: [u8]) -> str
     needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
     let place = h.place(path, true)?
     let folder = h.folder(place.folders, true)?
     defer std.os.DirFd.close_quiet(move folder)
-    let new = replace(folder, place.name, text)?
+    let new = replace(folder, place.name, bytes)?
     "${if new { "Made" } else { "Replaced" }} ${place.path}."
 }
 

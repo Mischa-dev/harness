@@ -48,8 +48,8 @@ pub struct Request {
     pub pictures: Vec<Picture> = []
 }
 
-/// A picture as base64, and what it is called in the messages.
-pub struct Picture { pub name: str, pub data: str }
+/// The bytes of a picture, and what it is called in the messages.
+pub struct Picture { pub name: str, pub bytes: Vec<u8> }
 
 /// Tokens one call used. `input` leaves out the cached ones.
 @derive(Eq, Hash, Copy, bind.Pack)

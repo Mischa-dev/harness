@@ -25,6 +25,8 @@ pub struct Output {
     pub events: Vec<harness.core.Event> = []
     /// `text` has words from outside the team, so a reader must see it first.
     pub outside: bool = false
+    /// What it shows or hands over, kept already. With `outside`, only the reader sees it.
+    pub files: Vec<harness.core.Attachment> = []
 }
 
 /// The call didn't work. The model sees why.
