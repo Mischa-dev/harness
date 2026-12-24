@@ -2,7 +2,7 @@
 /// What it says comes as it says it, what it does is one line, and what needs a yes stands out.
 namespace harness.chat
 
-const LINE_HELP: str = "/yes N and /no N answer, /stop ends what it is doing, /resume ends a pause, /file PATH WORDS sends a file along, /to NAME talks to someone else, /quit leaves.\n"
+const LINE_HELP: str = "yes and no answer a question, or /yes N and /no N when there are several. /always N says yes from now on. /stop ends what it is doing, /resume ends a pause, /note TEXT tells it something for good, /file PATH WORDS sends a file along, /to NAME talks to someone else, /quit leaves.\n"
 
 struct Lines {
     name: str
@@ -16,13 +16,26 @@ struct Lines {
     /// Answers still to come, for someone who only asks once.
     waiting: u64
     failed: bool
+    /// The calls that wait for a yes.
+    asks: Vec<u64>
+    /// What its parts add, or nothing as long as that isn't known.
+    commands: Option<Vec<str>>
 }
 
 fn talk_in_lines(root: str, name: str, mut line: harness.line.Line, color: bool) -> u8 needs { Machine } fails { std.sys.IoError, Oops } {
     let person = std.sys.Stdio.is_tty(0)
-    let t = Lines { name: name.clone(), color, shown: "", open: false, unkept: 0, waiting: 0, failed: false }
+    let t = Lines { name: name.clone(), color, shown: "", open: false, unkept: 0, waiting: 0, failed: false, asks: [], commands: .None }
     if person { say(dim("-- talking with $name. /help\n", t.color)) }
     line.send("{\"new\":${std.json.encode(name)}}")?
+    line.send("{\"show\":\"agent\",\"of\":${std.json.encode(name)}}")?
+    // What is typed may be a command of a part, so they come first.
+    loop {
+        match line.next(.None)? {
+            .None => fail oops("The harness stopped.")
+            .Some(.Told(v)) => { t.show(v); if t.commands is .Some(_) || has(v, "trouble") { break } }
+            _ => {}
+        }
+    }
     let typed = std.bytes.Bytes.new()
     let listening = true
     // A file can't be waited for, and never needs to be: all of it is there.
@@ -69,13 +82,22 @@ fn Lines.obey(mut t: Lines, line: harness.line.Line, text: str) needs { Machine 
     let to = "\"to\":${std.json.encode(t.name)}"
     let gap = text.find(" ") ?? text.len()
     let rest = text[gap..].trim()
+    // A bare yes is for the question, if there is just one.
+    let only = if t.asks.len() == 1 { "${t.asks[0]}" } else { "" }
+    if only != "" {
+        match text.lower() {
+            "y" | "yes" => { t.obey(line, "/yes $only")?; return }
+            "n" | "no" => { t.obey(line, "/no $only")?; return }
+            _ => {}
+        }
+    }
     match text[..gap] {
         "/help" => say(LINE_HELP)
         "/stop" => line.send("{$to,\"stop\":true}")?
         "/resume" => line.send("{$to,\"resume\":true}")?
         "/yes" | "/no" => {
-            let call: Option<u64> = try rest.parse_u64()
-            let .Some(n) = call else { say("Say which one, such as ${text[..gap]} 7\n"); return }
+            let call: Option<u64> = try (if rest == "" { only } else { rest }).parse_u64()
+            let .Some(n) = call else { say(if t.asks.is_empty() { "Nothing waits for an answer.\n" } else { "Say which one, such as ${text[..gap]} ${t.asks[0]}\n" }); return }
             line.send("{$to,\"answer\":$n,\"yes\":${text.starts_with("/yes")}}")?
         }
         "/always" => {
@@ -86,7 +108,16 @@ fn Lines.obey(mut t: Lines, line: harness.line.Line, text: str) needs { Machine 
         }
         "/to" => {
             t.name = rest.clone()
+            t.asks = []
+            t.commands = .None
             line.send("{\"to\":${std.json.encode(rest)}}")?
+            line.send("{\"show\":\"agent\",\"of\":${std.json.encode(rest)}}")?
+        }
+        "/note" => {
+            if rest == "" { say("It goes like this: /note TEXT\n"); return }
+            let (key, words) = harness.line.name_and_text(rest)
+            line.send("{\"change\":\"note\",\"of\":${std.json.encode(t.name)},\"key\":${std.json.encode(key)},\"text\":${std.json.encode(words)}}")?
+            t.waiting += 1
         }
         "/new" | "/clear" | "/compact" => say(ONE_CONVERSATION)
         "/file" => {
@@ -96,7 +127,13 @@ fn Lines.obey(mut t: Lines, line: harness.line.Line, text: str) needs { Machine 
             t.waiting += 1
             line.send("{$to,\"say\":${std.json.encode(words)}${with_files([full_path(path, here, home)])}}")?
         }
-        _ => {
+        command => {
+            // A path starts with a slash too, and has more of them.
+            if t.commands is .Some(all) && command.starts_with("/") && !command[1..].contains("/") && !all.contains(command) {
+                t.failed = true
+                say("There is no command ${harness.line.plain(command)}. /help shows what there is.\n")
+                return
+            }
             t.waiting += 1
             line.send("{$to,\"say\":${std.json.encode(text)}}")?
         }
@@ -147,7 +184,18 @@ fn Lines.show(mut t: Lines, v: std.json.Value) needs { std.sys.Clock, std.sys.St
         let n = number(v, "needs_yes")
         t.shown = ""
         t.waiting = t.waiting.saturating_sub(1)
+        t.asks.push(n.to_u64())
         t.note("${strong(harness.line.plain(text(v, "tool")), t.color)}\n  ${std.text.join(all_of(text(v, "with")), "\n  ")}\n${harness.line.plain(text(v, "why"))}. /yes $n or /no $n")
+    } else if has(v, "answered") {
+        let n = number(v, "answered").to_u64()
+        t.asks = [a for a in t.asks if a != n]
+    } else if text(v, "changed") == "note" {
+        t.waiting = t.waiting.saturating_sub(1)
+        t.note("Noted.")
+    } else if text(v, "shown") == "agent" {
+        t.commands = .Some(["/${text(c, "name")}" for c in items(v, "commands")])
+    } else if has(v, "broke") {
+        t.note("$who${harness.line.plain("The part ${text(v, "part")} has a problem: ${text(v, "broke")}")}")
     } else if has(v, "paused") {
         t.waiting = 0
         t.note("${who}Paused, because ${harness.line.plain(text(v, "paused"))}. /resume to go on")

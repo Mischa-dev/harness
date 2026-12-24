@@ -49,12 +49,14 @@ linear struct Open {
     /// Each tool's name and seal, once the server has listed them.
     seals: Option<Vec<(str, str)>>
     used: u64
+    /// Minutes that its program may go without a call, or 0.
+    idle: u64
 }
 
 fn Open.new() -> Open {
     Open {
         up: false, talk: harness.child.Talk.none(),
-        event: std.bytes.Bytes.new(), questions: 0, session: "", version: "", next: 1, seals: .None, used: 0,
+        event: std.bytes.Bytes.new(), questions: 0, session: "", version: "", next: 1, seals: .None, used: 0, idle: 5,
     }
 }
 
@@ -104,6 +106,7 @@ fn Open.start(mut o: Open, s: Server, values: Vec<str>, until: u64)
     needs { Http, std.sys.Clock, std.sys.Process } fails { Trouble } {
     if o.up { return }
     o.close()
+    o.idle = s.idle
     if s.reach is .Program { path, args, folder, .. } {
         o.talk.start(path, args, values, folder, false) catch { _ => fail Trouble { why: "the server `${s.name}` couldn't be started", kind: .No } }
     }

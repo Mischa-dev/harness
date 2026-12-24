@@ -20,7 +20,7 @@ model small
 
 fn with_home(files: Vec<(str, str)>, name: str) -> Agent
     needs { std.sys.Fs } fails { harness.settings.Problem, std.sys.IoError } {
-    for f in ["/h", "/h/agents", "/h/agents/ada", "/h/agents/ada/skills", "/h/agents/ada/skills/tea"] { std.sys.Fs.create_dir(f)? }
+    for f in ["/h", "/h/agents", "/h/agents/ada"] { std.sys.Fs.create_dir(f)? }
     std.sys.Fs.write("/h/settings", std.bytes.of_str(SETTINGS))?
     for f in files { std.sys.Fs.write("/h/agents/ada/${f.0}", std.bytes.of_str(f.1))? }
     Home.read("/h")?.agent(name, 1_766_000_000_000)?
@@ -48,12 +48,11 @@ test "a name can't lead to another folder" {
     }
 }
 
-test "settings, character and skills change what they say" {
+test "settings and character change what they say" {
     provide { std.sys.MemFs } {
         let a = with_home([
             ("agent.md", "You look after the garden.\n"),
             ("settings", "owner Sam\nmodel main small\nhelper small\nfiles /work\nunprotect tests\nprotect docs\nforbid git rebase -i\nrun cargo\nask deploy\ndaily_limit 0.60\nlook_every 60\nbring 4000\nkeep 9000\n"),
-            ("skills/tea/SKILL.md", "---\nname: tea\ndescription: How to make tea.\n---\nBoil water.\n"),
         ], "ada")?
         assert a.models == ["main", "small"] && a.helper == "small" && a.programs == ["cargo"]
         assert a.policy.root == "/work" && a.policy.protected_paths == [".github", "docs"]
@@ -64,7 +63,6 @@ test "settings, character and skills change what they say" {
         // A conversation has to fit the smallest model it may move to.
         assert a.rules.context == 40_000
         assert a.system.contains("\nYou look after the garden.\n") && a.system.contains("Only Sam can allow")
-        assert a.system.ends_with("\n- tea: How to make tea.")
     }
 }
 

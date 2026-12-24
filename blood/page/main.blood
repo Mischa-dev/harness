@@ -178,7 +178,8 @@ priv fn get(u: std.url.Url, ask: Ask, setup: Setup) -> Got needs { std.sys.Clock
 /// machine could see them.
 fn settings_of(ask: Ask) -> str {
     let out = ""
-    if ask.method != "GET" { out.push("request = ${quoted(ask.method)}\n") }
+    // Always, since with a body it would otherwise make a POST of it.
+    if ask.method != "GET" || ask.body != "" { out.push("request = ${quoted(ask.method)}\n") }
     for h in ask.headers { out.push("header = ${quoted(h)}\n") }
     if ask.body != "" { out.push("data-raw = ${quoted(ask.body)}\n") }
     out

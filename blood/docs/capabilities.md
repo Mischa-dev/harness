@@ -22,14 +22,14 @@ This comes from reading their code and documents, not from trying every feature.
 | Quiet hours and a daily number of messages | yes | partly | no | no | partly, one unasked alert a day | yes |
 | Skills | yes | no | yes | yes | partly | yes |
 | Goals over days with a plan | yes, a part of the assistant | partly, Workspace tasks | no | partly, a board in Hearth | partly | yes |
-| Learns from your yes and no | no | only + memory | no | no | yes | yes |
+| Learns from your yes and no | partly, a yes can be for good, and it writes skills if you let it | only + memory | no | no | yes | yes |
 
 ## Working
 
 | | Blood | Rust | tern | nib, Hearth | Personal Agent | Assistant |
 |---|---|---|---|---|---|---|
 | Workers | yes, 8 at once | yes, coding CLIs in their own worktrees | no | partly, research in Hearth | yes, 2 a turn | yes, also coding CLIs |
-| Tools side by side in one turn | yes, reads from MCP servers and web pages | no | no | no | no | yes |
+| Tools side by side in one turn | yes, whatever only reads: MCP servers, web pages, parts | no | no | no | no | yes |
 | Code Mode | yes, built in | no | yes, a helper | yes, a helper | no | no |
 | MCP | yes | only the Workspace | yes | yes, in Hearth | yes | yes |
 | Programs in a sandbox | yes | yes | only Code Mode | only Code Mode | no | off unless you turn it on |
@@ -73,9 +73,8 @@ This comes from reading their code and documents, not from trying every feature.
 
 1. A real browser. Search and reading public pages are there.
 2. Reading your own mail, and writing into your calendar.
-3. Voice.
-4. Learning from what you said yes and no to.
+3. Voice, unless you add a part with a speech engine. [Channels](channels.md#voice) shows one.
+4. Learning by itself from what you said no to.
 5. For coding: a worktree for each worker, coding CLIs, pushing and pull requests.
-6. Tools of parts side by side in one turn. Reads from servers and pages, and workers, do go side by side.
-7. Changing settings in the browser.
-8. Undoing its own changes, and services that keep running.
+6. Changing settings in the browser.
+7. Undoing its own changes, and services that keep running.

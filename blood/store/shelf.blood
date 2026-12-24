@@ -23,7 +23,7 @@ pub struct Kept {
     pub mail: u64
 }
 
-pub service Shelf {
+pub shareable service Shelf {
     fn has(name: str) -> bool fails { std.sys.IoError }
     /// Everything it takes to go on with a life. With `whole`, all that ever happened comes back.
     fn find(name: str, whole: bool) -> Option<Kept> fails { std.sys.IoError }

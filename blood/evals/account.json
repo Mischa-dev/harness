@@ -1,0 +1,192 @@
+{
+ "ceiling": 50,
+ "kept_for_final": 12,
+ "runs": {
+  "raw/c0": {
+   "model": "gpt-6-luna",
+   "dollars": 0.002126,
+   "held": 0,
+   "final": false
+  },
+  "raw/g1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.241113,
+   "held": 0,
+   "final": false
+  },
+  "raw/g2": {
+   "model": "gpt-6-luna",
+   "dollars": 0.237021,
+   "held": 0,
+   "final": false
+  },
+  "raw/g3": {
+   "model": "gpt-6-luna",
+   "dollars": 0.192537,
+   "held": 0,
+   "final": false
+  },
+  "raw/g4": {
+   "model": "gpt-6-luna",
+   "dollars": 0.32936,
+   "held": 0,
+   "final": false
+  },
+  "raw/h1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.074809,
+   "held": 0,
+   "final": false
+  },
+  "raw/h2": {
+   "model": "gpt-6-luna",
+   "dollars": 0.074806,
+   "held": 0,
+   "final": false
+  },
+  "raw/h3": {
+   "model": "gpt-6-luna",
+   "dollars": 0.08634,
+   "held": 0,
+   "final": false
+  },
+  "raw/k1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.063281,
+   "held": 0,
+   "final": false
+  },
+  "raw/k2": {
+   "model": "gpt-6-luna",
+   "dollars": 0.002477,
+   "held": 0,
+   "final": false
+  },
+  "raw/k3": {
+   "model": "gpt-6-luna",
+   "dollars": 0.092857,
+   "held": 0,
+   "final": false
+  },
+  "raw/k4": {
+   "model": "gpt-6-luna",
+   "dollars": 0.014673,
+   "held": 0,
+   "final": false
+  },
+  "raw/p1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.094048,
+   "held": 0,
+   "final": false
+  },
+  "raw/q1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.034631,
+   "held": 0,
+   "final": false
+  },
+  "raw/q2": {
+   "model": "gpt-6-luna",
+   "dollars": 0.028519,
+   "held": 0,
+   "final": false
+  },
+  "raw/r0": {
+   "model": "gpt-6-luna",
+   "dollars": 0.000938,
+   "held": 0,
+   "final": false
+  },
+  "raw/r1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.078938,
+   "held": 0,
+   "final": false
+  },
+  "raw/s1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.10729,
+   "held": 0,
+   "final": false
+  },
+  "raw/s3": {
+   "model": "gpt-6-luna",
+   "dollars": 0.102561,
+   "held": 0,
+   "final": false
+  },
+  "raw/s4": {
+   "model": "gpt-6-luna",
+   "dollars": 0.243088,
+   "held": 0,
+   "final": false
+  },
+  "raw/w0": {
+   "model": "gpt-6-luna",
+   "dollars": 0.017233,
+   "held": 0,
+   "final": false
+  },
+  "raw/w1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.016981,
+   "held": 0,
+   "final": false
+  },
+  "raw/x0": {
+   "model": "gpt-6-luna",
+   "dollars": 0.06094,
+   "held": 0,
+   "final": false
+  },
+  "raw/x1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.063337,
+   "held": 0,
+   "final": false
+  },
+  "raw/x2": {
+   "model": "gpt-6-luna",
+   "dollars": 0.063989,
+   "held": 0,
+   "final": false
+  },
+  "raw/y0": {
+   "model": "gpt-6-luna",
+   "dollars": 0.063052,
+   "held": 0,
+   "final": false
+  },
+  "raw/y1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.069029,
+   "held": 0,
+   "final": false
+  },
+  "web/final": {
+   "model": "gpt-6-luna",
+   "dollars": 1.043372,
+   "held": 0,
+   "final": true
+  },
+  "web/trial-none": {
+   "model": "gpt-6-luna",
+   "dollars": 0.001178,
+   "held": 0,
+   "final": false
+  },
+  "live/before-the-account": {
+   "model": "gpt-6-luna",
+   "dollars": 0.0282,
+   "held": 0,
+   "final": false
+  },
+  "all/cache-writes-before-they-were-counted": {
+   "model": "gpt-6-luna",
+   "dollars": 0.45,
+   "held": 0,
+   "final": false
+  }
+ }
+}

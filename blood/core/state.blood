@@ -209,6 +209,8 @@ pub struct Turn {
     pub asked: bool = false
     /// The job that runs it, or 0.
     pub job: u64 = 0
+    /// How often a part sent it back to work.
+    pub nudged: u64 = 0
 }
 
 @derive(Eq, Hash, bind.Pack)
@@ -225,8 +227,9 @@ pub struct Budget {
     pub day: i64 = 0
     pub spent: u64 = 0
     pub total: u64 = 0
-    /// Held back for the model call that is running.
+    /// Held back for the model call that is running, and when that began.
     pub reserved: u64 = 0
+    pub asked_at: i64 = 0
     /// When the last turn began.
     pub last: i64 = 0
     /// The last hour's turns that the owner didn't start, and messages that weren't a reply to them.

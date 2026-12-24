@@ -83,10 +83,11 @@ What comes back always has `"from"`: the name of the agent or worker, or `""` if
 | `{"called":"look","call":7,"failed":false,"outside":false,"gave":"a.txt"}` | It is done. `gave` has the first 500 bytes. With `outside` it is what a stranger wrote |
 | `{"needs_yes":7,"tool":"bank__pay","with":"{…}","why":"…"}` | Call 7 waits for the owner. She can go on with other things meanwhile |
 | `{"answered":7,"yes":true}` | Someone answered it. Take the question away |
-| `{"no_answer":"busy","again":4000}` | The model didn't answer, and is asked again in so many milliseconds. `refused`: the provider won't take it, mostly for the key or the model. `lost`: the connection broke. `interrupted`: she was. Forget the `words` so far |
+| `{"no_answer":"busy","again":4000}` | The model didn't answer, and is asked again at this time, or not by itself if it is 0. `refused`: the provider won't take it, mostly for the key or the model. `lost`: the connection broke. `interrupted`: she was. Forget the `words` so far |
 | `{"paused":"…"}` | She stopped because a limit was reached, and waits for `resume` |
 | `{"resting":true,"today":12000,"total":90000,"context":2100,"workers":0}` | She is done for now. What today and everything cost, tokens in the last request, and workers that go on |
-| `{"trouble":"…"}` | Something you asked for didn't work, or something is wrong with an agent, such as her settings |
+| `{"part":"guard","broke":"…"}` | A part of hers failed, and why. If it watches over calls, none goes through until that is put right, so show this |
+| `{"trouble":"…"}` | Something you asked for didn't work, or something is wrong with an agent, such as her settings. With `"key"` it is about your message with that key, which she won't get |
 
 A question shows all of `with` before anyone can say yes. In a terminal, don't let a `y` count that was typed before the question was on the screen.
 
@@ -100,7 +101,7 @@ To bring in **other people**, from a chat or by mail, a line also says `"by"`, t
 
 **`agents`**, without `of`. `agents` is a list with `name`, `what` in words, `busy`, `paused` with the reason or `""`, `questions` (each with `call`, `tool`, `with`), `workers`, `today`, `limit`, `total`, `context`, `room` (the most tokens it may have), `model` and `models`. One with a mistake in her settings has only `name`, `what` and `"wrong":true`. `models` beside it lists what the settings have: `name`, `id`, `context`, and `priced`. Without a price, limits can't count anything.
 
-**`agent`**. `agent` is the same as above for one. Beside it are `notes` (`key`, `text`, `at`), `due` (reminders: `key`, `at`, `again`, `text`), `jobs` (workers: `n`, `task`), `commands` of parts (`name`, `about`, `part`), `skills`, `programs`, `servers`, `files` (her folder) and `offset`, the owner's minutes east of UTC.
+**`agent`**. `agent` is the same as above for one. Beside it are `notes` (`key`, `text`, `at`), `due` (reminders: `key`, `at`, `again`, `text`), `jobs` (workers: `n`, `task`), `commands` of parts (`name`, `about`, `part`), `waiting` (what parts have begun and not finished: `name`, `part`), `skills`, `programs`, `servers`, `files` (her folder) and `offset`, the owner's minutes east of UTC.
 
 **`life`** has what happened, oldest first. Without more it is the newest 100. `"last":20` says how many, up to 1,000. `"before":N` goes back from entry N, and `"from":N` goes on from it. The answer has `things`, `first` and `next`, which are what to give to `before` and `from`, `count` and `offset`. It ends after 1 MiB, so go by `first` and `next`, and not by how many came.
 
@@ -132,7 +133,7 @@ A text over 4,000 bytes has `"cut":true`. **`entry`** with `"n":N` gives the `th
 | --- | --- |
 | `"change":"model","to":"big"` | Think with this one of the models in the settings, from the next turn on. The others stay behind it for when it is down |
 | `"change":"note","key":"tea","text":"likes it green"` | Leave a note, in place of one with this key. Up to 4,000 bytes |
-| `"change":"forget","key":"tea"` | Take a note away. What was said stays in the log |
+| `"change":"forget","key":"tea"` | Take a note or a reminder away. What was said stays in the log |
 | `"change":"forget","words":"…"` | Wipe everything with these words from what she can look up |
 | `"change":"allow","call":7` | Say yes to call 7, which waits for one, and never be asked for the same tool with the same arguments again. With `"any":true` for every call of this tool. It becomes an `allow` line in her settings |
 

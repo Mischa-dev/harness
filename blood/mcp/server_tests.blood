@@ -9,6 +9,7 @@ test "the owner's file survives being written and read" {
     let servers: Vec<Server> = [
         .{ name: "files", trusted: true, seconds: 7, tools, reach: .Program { path: "/bin/x", args: ["-a", "b c"], env: ["K"], folder: "/srv" } },
         .{ name: "shop", reach: .Web { url: "http://127.0.0.1:8080/mcp" } },
+        .{ name: "browser", idle: 0, reach: .Program { path: "/bin/b", args: [], env: ["HOME", "MODE=quiet = yes"], folder: "" } },
     ]
     let problems: Vec<str> = []
     assert read_servers(write_servers(servers), mut problems) == servers && problems.is_empty()
@@ -28,6 +29,16 @@ test "a mistake in the owner's file costs only what it is in" {
     assert problems.len() == 11
     problems.clear()
     assert read_servers("nonsense", mut problems).is_empty() && problems == ["the servers file isn't valid JSON"]
+}
+
+test "variables can be written the way other programs want them" {
+    let problems: Vec<str> = []
+    let s = read_servers(r#"{"servers":[{"name":"a","program":"/x","env":{"KEY":"","MODE":"quiet"}},{"name":"b","program":"/x","env":{"MODE":"loud"}}]}"#, mut problems)
+    assert problems.is_empty() && s[0].reach == .Program { path: "/x", args: [], env: ["KEY", "MODE=quiet"], folder: "" }
+    let owner = Owner { servers: s.clone(), values: [("KEY", "0123456"), ("MODE", "elsewhere")] }
+    assert (owner.named("a") ?? (0, s[0].clone(), [])).2 == ["MODE=quiet", "KEY=0123456"] && (owner.named("b") ?? (0, s[0].clone(), [])).2 == ["MODE=loud"]
+    let hides = Owner { servers: [.{ name: "c", reach: .Program { path: "/x", args: [], env: ["T=0123456=7"], folder: "" } }], values: [] }
+    assert hides.hide("c", "it is 0123456=7.") == "it is [secret]."
 }
 
 test "names keep servers apart" {

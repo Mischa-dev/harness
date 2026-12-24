@@ -316,6 +316,13 @@ class TheLimit(unittest.TestCase):
 
     def tearDown(self): self.server.shutdown(); self.server.server_close(); self.tmp.cleanup()
 
+    def test_what_is_written_to_a_cache_is_never_counted_too_cheap(self):
+        web, here = "https://api.openai.com/v1", "http://127.0.0.1:1/v1"
+        self.assertEqual([forward.prices("1,0.1,2", web), forward.prices("1,0.1,2", here), forward.prices("1,0.1,2,3", web)], [[1, 0.1, 2, 1.25], [1, 0.1, 2], [1, 0.1, 2, 3]])
+        usage = {"prompt_tokens": 3_000_000, "completion_tokens": 100_000, "prompt_tokens_details": {"cached_tokens": 1_000_000}}
+        self.assertAlmostEqual(forward.cost(usage, [1, 0.1, 2, 1.25])[0], 2 * (2 * 1.25 + 0.1) + 1.5 * 0.2); self.assertEqual(forward.cost(usage, [1, 0.1, 2])[1:], (2_000_000, 1_000_000, 100_000))
+        self.assertAlmostEqual(forward.cost({"prompt_tokens": 1000, "completion_tokens": 0}, [1, 0.1, 2, 1.25])[0], 0.00125)
+
     GOOD = 'data: {"model":"m-1","choices":[]}\n\ndata: {"model":"m-1","choices":[],"usage":{"prompt_tokens":300,"completion_tokens":100,"prompt_tokens_details":{"cached_tokens":200}}}\n\ndata: [DONE]\n\n'
 
     def purse(self, most): return forward.Purse(most, [1.0, 0.1, 10.0], pathlib.Path(self.tmp.name) / "spent.json")
@@ -358,6 +365,33 @@ class TheLimit(unittest.TestCase):
         self.answers = [(0, "")]; purse = self.purse(1)
         with forward.Forward(self.address, purse, waits=()) as port: self.assertEqual(self.ask(port)[0], 502)
         self.assertGreater(purse.spent["dollars"], 0.01); self.assertEqual(purse.held, 0)
+
+    def test_all_paid_runs_share_one_account(self):
+        path = pathlib.Path(self.tmp.name) / "account.json"; path.write_text(json.dumps({"ceiling": 1.0, "kept_for_final": 0.4, "runs": {"old/a": {"model": "m", "dollars": 0.3, "held": 0, "final": False}}}))
+        account = forward.Account(path); runs = lambda: json.loads(path.read_text())["runs"]
+        def purse(name, most): return forward.Purse(most, [1.0, 0.1, 10.0], pathlib.Path(self.tmp.name) / f"{name}.spent.json")
+        self.answers = [(200, self.GOOD)]; name = pathlib.Path(self.tmp.name).resolve().name
+        with forward.Forward(self.address, purse("b", 0.2), model="m-1", account=account) as port:
+            self.assertEqual(self.ask(port)[0], 200); self.assertEqual(runs()[f"{name}/b"]["held"], 0.2)
+            # What a run may still spend is gone for the others, and what is kept for the end always is.
+            with self.assertRaises(SystemExit): forward.Forward(self.address, purse("c", 0.2), account=account)
+            forward.Forward(self.address, purse("d", 0.4), final=True, account=account).close()
+        self.assertAlmostEqual(runs()[f"{name}/b"]["dollars"], 0.00112); self.assertEqual(runs()[f"{name}/b"]["held"], 0)
+        # It goes on under its name. A new run can't take the place of one that has spent more.
+        way = forward.Forward(self.address, purse("b", 0.2), account=account); self.assertAlmostEqual(runs()[f"{name}/b"]["dollars"], 0.00112)
+        way.close(); (pathlib.Path(self.tmp.name) / "b.spent.json").unlink()
+        with self.assertRaises(SystemExit): forward.Forward(self.address, purse("b", 0.1), account=account)
+        with self.assertRaises(RuntimeError): way.pass_on(self.BODY)
+        # One that died has given nothing back.
+        forward.Forward(self.address, purse("e", 0.2), account=account)
+        with self.assertRaises(SystemExit): forward.Forward(self.address, purse("f", 0.2), account=account)
+
+    def test_a_provider_elsewhere_is_never_asked_without_the_account(self):
+        real, forward.ACCOUNT = forward.ACCOUNT, pathlib.Path(self.tmp.name) / "none.json"
+        try:
+            forward.Account.__init__.__defaults__ = (forward.ACCOUNT,)
+            with self.assertRaises(FileNotFoundError): forward.Forward("https://api.openai.com/v1/chat/completions", self.purse(1))
+        finally: forward.ACCOUNT = real; forward.Account.__init__.__defaults__ = (real,)
 
     def test_a_call_without_a_limit_on_its_output_is_never_sent(self):
         self.answers = [(200, self.GOOD)]

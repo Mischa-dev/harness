@@ -37,6 +37,8 @@ struct Settings { to: str, port: u16, hook: harness.hook.Hook }
 pub fn main() -> u8 {
     provide { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live, std.sys.SystemProcess, std.sys.Random.Live, std.sys.SystemStdio, std.sys.Unix.Live, harness.net.Usual, std.tasks.PoolTasks } {
         let args = std.os.args()
+        // `harness hook SETTINGS`, which only brings news and needs no home.
+        if args.len() > 0 && args[0] == "hook" { return harness.hook.run(args[1..].to_vec()) }
         let p = harness.channel.Place { root: harness.channel.root_here(), name: "webhook" }
         try {
             if !std.sys.Fs.exists("${p.root}/settings")? { fail harness.channel.oops("There is no harness here yet. Make one with `harness init`.") }

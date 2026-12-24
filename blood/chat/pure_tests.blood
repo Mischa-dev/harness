@@ -101,6 +101,15 @@ test "marks become looks, and what isn't a mark stays" {
     assert m.line("```").spans.is_empty() && m.fence == ""
 }
 
+test "a table has its columns under each other, or is a list where there is no room" {
+    let rows: Vec<str> = ["| What | Cost |", "|:--|--:|", "| **tea** | 3 |", "| a \\| b | 12 |"]
+    let shown = [text_of(wrap(p, 40)[0]) for p in table_of(rows, 40)]
+    assert shown == ["What   Cost", "tea       3", "a | b    12"]
+    assert [text_of(wrap(p, 9)[0]) for p in table_of(rows, 9)] == ["- tea", "  Cost: 3", "- a | b", "  Cost:"]
+    assert table_of(["| only", "| two"], 40).len() == 2
+    assert seen("see [the page](https://a.example/x) [https://b](https://b) [no] (x) a[1](two words)") == ["see the page (https://a.example/x) https://b [no] (x) a[1](two words)"]
+}
+
 test "looks are left out where they aren't wanted" {
     let row: Vec<Span> = [span("a", BOLD | WARN), span("b", GOOD)]
     assert render(row, true) == "\u{1b}[1;33ma\u{1b}[0m\u{1b}[32mb\u{1b}[0m"
@@ -162,4 +171,12 @@ test "only what changed is written, and what is finished stays" {
     p.show(s.paint([], plain_rows(["a"]), (0, 1), false))
     assert p.rows == ["done", "a", ""] || p.rows == ["done", "a"]
     assert p.at == 1 && p.column == 1
+}
+
+test "a slip of the finger is recognized, and another word isn't" {
+    let known: Vec<str> = ["status", "stop", "web", "model"]
+    assert harness.line.did_you_mean("statsu", known) == " Did you mean `status`?"
+    assert harness.line.did_you_mean("modle", known) == " Did you mean `model`?" && harness.line.did_you_mean("wbe", known) == " Did you mean `web`?"
+    assert harness.line.did_you_mean("frobnicate", known) == "" && harness.line.did_you_mean("", known) == "" && harness.line.did_you_mean("é".repeat(60), known) == ""
+    assert is_hours("22:00-08:00") && !is_hours("22-8") && !is_hours("24:00-08:00") && !is_hours("late") && !is_hours("22:00-")
 }

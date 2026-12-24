@@ -24,7 +24,7 @@ priv fn Told.take(mut t: Told, kind: str, what: str, args: std.json.Value) -> st
     if t.used < t.answers.len() {
         let a = t.answers[t.used].clone()
         let wanted = if a.get_view(kind) is .Some(w) { w.as_str() ?? "" } else { "\0" }
-        let fits = wanted == what || what.contains(wanted) && !(kind is "call" | "fetch")
+        let fits = wanted == what || what.contains(wanted) && !(kind is "call" | "fetch" | "file")
         let same = if a.get_view("args") is .Some(some) { has_all(args, some.to_owned()) } else { true }
         if fits && same {
             t.used += 1
@@ -61,7 +61,7 @@ fn same(a: std.json.Value, b: std.json.Value) -> bool {
 
 /// Tools that give what the test says, a web that does so too, and a door that nobody comes through.
 layer harness.policy.Toolbox.Told(told: Shared<Mutex<Told>>, tools: Vec<str>): harness.policy.Toolbox {
-    fn specs() -> Vec<harness.core.ToolSpec> { [harness.core.ToolSpec { name: t.clone(), description: "", parameters: "{}" } for t in tools] }
+    fn specs() -> Vec<harness.core.ToolSpec> { [harness.core.ToolSpec { name: t.clone(), description: "", parameters: r#"{"type":"object","additionalProperties":true}"# } for t in tools] }
     fn effects(name: str, _arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
         if name == harness.core.SAY { return [.SendMessage { conversation: harness.core.OWNER.clone() }] }
         told.with_mutex { mut t => if t.answers.any({ a => truth(a, "changes") && harness.own.text(a, "call") == name }) { [.Action { name: name.clone() }] } else { [] } }
@@ -80,6 +80,14 @@ layer Web.Told(told: Shared<Mutex<Told>>, live: bool): Web needs { Web } {
         let a = (move got)?
         .{ status: std.num.clamp<i64>(harness.own.number(a, "status") ?? 200, 100, 599).to_u64(), text: text_given(a) }
     }
+    fn file(_home: str, _agent: str, id: str) -> Given fails { harness.policy.ToolFailed } { file_told(told, id)? }
+}
+
+/// `{ "file": "ab12", "type": "audio/ogg", "gives": "what is in it" }`
+priv fn file_told(told: Shared<Mutex<Told>>, id: str) -> Given fails { harness.policy.ToolFailed } {
+    let got: Result<std.json.Value, harness.policy.ToolFailed> = told.with_mutex { mut t => try t.take("file", id, .Null) }
+    let a = (move got)?
+    .{ media: harness.own.text(a, "type"), bytes: std.bytes.of_str(text_given(a)), outside: truth(a, "outside") }
 }
 
 layer harness.agent.Door.Nobody: harness.agent.Door {
@@ -96,6 +104,9 @@ priv fn text_given(a: std.json.Value) -> str { if a.get_view("gives") is .Some(g
 pub fn Part.trial(part: Part, case: std.json.Value, now: i64) -> str needs { Web, Programs, std.sys.Fs } fails { Broken } {
     let p = part.clone()
     let (what, name) = piece_of(case)?
+    // A word that is spelled wrong would make a test that never fails.
+    only_knows(case, "a test", ["name", "tool", "command", "every", "on", "recall", "loop", "input", "config", "kept", "keeps", "messages", "models", "now", "gives", "fails", "host"])?
+    for a in items(case, "host") { only_knows(a, "an answer in `host`", ["call", "fetch", "file", "type", "ask", "start", "news", "args", "gives", "fails", "status", "outside", "changes"])? }
     let given: std.json.Value = if case.get_view(if what == "loop" { "loop" } else { "input" }) is .Some(i) { i.to_owned() } else { .Null }
     // A command gets text, and a tool an object.
     if given is .Null { given = if what == "command" { .Str("") } else { json("{}") } }
@@ -144,6 +155,11 @@ pub fn Part.trial(part: Part, case: std.json.Value, now: i64) -> str needs { Web
     value
 }
 
+priv fn only_knows(v: std.json.Value, what: str, known: Vec<str>) fails { Broken } {
+    let .Object { keys, .. } = v else { fail Broken { why: "$what is an object" } }
+    for i in 0..keys.len() { if !known.contains(keys.get(i)) { fail Broken { why: "$what has no `${keys.get(i)}`. It may have ${std.text.join(known, ", ")}" } } }
+}
+
 /// What arrives now, if the test says so at this place.
 priv fn Told.take_news(mut t: Told) -> Vec<harness.core.Arrival> {
     if t.used >= t.answers.len() || t.answers[t.used].get_view("news") is .None { return [] }
@@ -178,7 +194,7 @@ priv fn Part.at_once(p: Part, what: str, name: str, input: str, walls: harness.p
         harness.policy.validate(json(t.spec.parameters), json(input)) catch { harness.policy.Misfit { problem } => fail Broken { why: problem } }
     } }
     let t = Trace {}
-    let value = Run { part: p, me, walls, job: .None, reads }.play(what, name, input, mut t)?
+    let value = Run { part: p, me, key: me.key, walls, job: .None, reads }.play(what, name, input, mut t)?
     for e in t.events { me.state.apply(.{ at: me.now, event: e.clone() }) }
     words_of(json(value))
 }

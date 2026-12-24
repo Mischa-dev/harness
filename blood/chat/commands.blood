@@ -107,8 +107,8 @@ fn memory(root: str, given: Vec<str>) needs { Machine } fails { std.sys.IoError,
         say("Noted. $name finds it when it fits what you talk about.\n")
     } else if args[0] == "forget" && args.len() == 2 {
         let _ = ask(root, "{\"change\":\"forget\",${of(name)},\"key\":${std.json.encode(args[1])}}")?
-        say("The note is gone. What was said stays in the log.\n")
-    } else { fail Oops { what: "harness memory [NAME]                 what it noted, and what it wants to be reminded of\nharness memory [NAME] note KEY TEXT   something it should know. The same KEY replaces what was there\nharness memory [NAME] forget KEY      take a note away", code: 2 } }
+        say("Forgotten. What was said stays in the log.\n")
+    } else { fail Oops { what: "harness memory [NAME]                 what it noted, and what it wants to be reminded of\nharness memory [NAME] note KEY TEXT   something it should know. The same KEY replaces what was there\nharness memory [NAME] forget KEY      take a note or a reminder away", code: 2 } }
 }
 
 /// `harness export [NAME] [--json]`: all of a life, a piece at a time, so that a long one doesn't have to fit.
@@ -152,6 +152,8 @@ fn ask_once(root: str, given: Vec<str>) -> u8 needs { Machine } fails { std.sys.
         if i >= args.len() { fail Oops { what: "Say which file: harness ask [NAME] --file PATH WORDS", code: 2 } }
         if args.try_remove(i) is .Some(path) { files.push(full_path(path, here, home)) }
     }
+    // One word and then a text in quotes is somebody's name and a question.
+    if args.len() == 2 && harness.core.is_name(args[0]) && args[1].contains(" ") && !std.sys.Fs.exists("$root/agents/${args[0]}")? { fail Oops { what: "There is no agent called ${args[0]}. For ${first_agent(root)?} leave the name out: harness ask WORDS", code: 2 } }
     let name = agent_in(root, mut args)?
     let words = std.text.join(args, " ")
     if !std.sys.Stdio.is_tty(0) {
@@ -197,7 +199,7 @@ fn ask_once(root: str, given: Vec<str>) -> u8 needs { Machine } fails { std.sys.
                 return NEEDS_YES
             }
             fail Oops { what, code: NEEDS_YES }
-        } else if text(v, "no_answer") == "refused" { fail oops(why_no_answer(v, 0)) } else if has(v, "no_answer") {
+        } else if text(v, "no_answer") == "refused" { fail oops(why_no_answer(v, std.i64.MAX)) } else if has(v, "no_answer") {
             if text(v, "no_answer") != "interrupted" { std.sys.Stdio.eprintln(why_no_answer(v, now())) }
         } else if has(v, "resting") && number(v, "workers") == 0 && !answers.is_empty() {
             if json { say("$start${std.json.encode(std.text.join(answers, "\n\n"))},\"tools\":[${std.text.join(used, ",")}],\"cost\":${number(v, "total") - before}}\n") }

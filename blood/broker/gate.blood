@@ -36,6 +36,8 @@ pub struct Request {
     pub waits: bool
     /// Where the head's header lines start.
     pub fields_at: u64
+    /// The caller named the host, so it is one that may never see the key, not even in the answer.
+    pub hides: bool = false
 }
 
 /// Reads one request head. Callers over TCP must send the token.
@@ -105,7 +107,7 @@ pub fn admit(head: [u8], s: Settings, over_tcp: bool) -> Request fails { Refusal
     if body.framing == .Length && body.left > MAX_REQUEST { fail Refusal { status: 413, why: "the request is too large" } }
     body.room = MAX_REQUEST
     if body.framing == .None && !get { body = Body { framing: .Length } }
-    Request { route, method_end, body, waits, fields_at, target_at: path_at + below, target_end }
+    Request { route, method_end, body, waits, fields_at, target_at: path_at + below, target_end, hides: meant.is_some() }
 }
 
 priv fn from_elsewhere() -> Refusal { Refusal { status: 403, why: "only local programs may call" } }

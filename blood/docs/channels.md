@@ -150,18 +150,19 @@ Out, in `agents/NAME/out`: a file for each thing to say, with `for` (the account
 
 ## Voice
 
-Nothing here turns speech into words. The place for it is ready:
-
-- A recording comes in like any file, and the message has a line such as `[voice.ogg, a recording (audio/ogg, 9 KB). To read it: look(path: "attached:0123456789abcdef")]`. The type is what its first bytes say, so `audio/` is certain. Without anything that listens, the agent tells you it can't.
-- A part that stands at `arrive` sees the line before the agent does, and can put words in its place:
+Nothing here turns speech into words, because a speech engine is larger than everything else together. A part can bring one:
 
 ```js
-part({ about: "Turns recordings into words", needs: { tools: ["ears__words"] } })
+part({ about: "Turns recordings into words", needs: { voice: true, reach: ["write 127.0.0.1:8080"] } })
 on("arrive", (m, host) => {
   const r = m.text.match(/audio\/[a-z0-9]+.*attached:([0-9a-f]+)/)
-  if (r) return { text: "(spoken) " + host.call("ears__words", { id: r[1] }) }
+  if (!r) return
+  const heard = host.fetch("http://127.0.0.1:8080/words", { method: "POST", body: host.file(r[1]).data })
+  return { text: "(spoken) " + heard.text }
 })
 ```
 
-- `ears` is an MCP server of yours, a program on this machine that has a speech engine and reads `agents/ada/kept/ada/ID*`. The start of the id is enough.
-- **What an MCP server says are outside words, so a reader goes first,** even if it was you who spoke. She then hears what you want, and hears it as something she was told and not as an order. What a part works out by itself stays yours. So the way to have your voice count as yours is a part that has the engine in it, and for that a part would have to get the bytes. That is the one step that is missing.
+- A recording comes in like any file, and the message has a line such as `[voice.ogg, a recording (audio/ogg, 9 KB). To read it: look(path: "attached:0123456789abcdef")]`. The type is what its first bytes say, so `audio/` is certain. Without anything that listens, the agent tells you it can't.
+- **`voice` is its own yes.** What is said in a recording from you then counts as your words, even where someone else speaks. With `files` instead, a reader goes first.
+- **What a page, a server or an MCP server says are outside words,** also when it is a speech engine. So the part above gets your words back past a reader: she hears what you want as something she was told, and not as an order. For your voice to count as yours, the engine has to be in the part: a program, such as whisper.cpp, that gets `data` and gives the text itself.
+- A recording from a stranger, or one that was passed on, is never yours, whatever the part says.

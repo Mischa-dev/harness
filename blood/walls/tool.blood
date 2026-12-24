@@ -86,7 +86,7 @@ pub struct Caller {
 }
 
 /// The tools an agent has.
-pub service Toolbox {
+pub shareable service Toolbox {
     /// Describes every tool to the model. Read once, when the gate is made.
     fn specs() -> Vec<harness.core.ToolSpec>
     /// The effects this call would have. It must not touch the world.

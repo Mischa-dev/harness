@@ -6,9 +6,22 @@
 namespace harness.parts
 
 /// The way to other machines. The broker has the keys, and adds them by name.
-pub service Web {
+pub shareable service Web {
     fn fetch(ask: Fetch) -> Fetched fails { harness.policy.ToolFailed }
+    /// A file that came with a message to `agent`, whose folder is `home`. `id` is what is after `attached:`.
+    fn file(home: str, agent: str, id: str) -> Given fails { harness.policy.ToolFailed } { fail harness.policy.ToolFailed { why: "there are no files here" } }
 }
+
+pub struct Given {
+    /// What its first bytes say it is.
+    pub media: str
+    pub bytes: Vec<u8>
+    /// Whether it came from someone the owner doesn't know, or was passed on.
+    pub outside: bool
+}
+
+/// The largest file a part gets.
+pub const MOST_FILE: u64 = 8_000_000
 
 pub struct Fetch {
     pub method: str
@@ -29,6 +42,7 @@ pub layer Web.None: Web {
 }
 
 const AFTER_OUTSIDE: str = "this part has read words from outside, so it can't change anything any more"
+const ONLY_READS: str = "this says that it only reads, so it can't change anything"
 const WAITING: str = "waiting"
 const TOO_LATE: str = "it did something else this time than before, so it can't go on. Was it changed?"
 
@@ -52,6 +66,8 @@ struct Trace {
 struct Run {
     part: view Part
     me: view harness.policy.Caller
+    /// `me.key`, or that of a call that goes along with it.
+    key: view str
     walls: view harness.policy.Policy
     /// The job, unless it is a quick run.
     job: Option<view harness.core.Job>
@@ -103,6 +119,7 @@ enum Wants {
     /// It is known already.
     Have(std.json.Value)
     Page(Fetch)
+    File(str)
     /// These tools, and whether it wants a message with all their results.
     Tools { calls: Vec<Call>, together: bool }
     /// An answer from a model. The number tells this question from others.
@@ -119,6 +136,14 @@ priv fn Run.reach(r: Run, wants: Wants, op: std.json.Value, mut t: Trace) -> std
             let got = Web.fetch(ask) catch { harness.policy.ToolFailed { why } => fail wrong(why) }
             t.outside = true
             json(page_text(got))
+        }
+        .File(id) => {
+            let got = Web.file(r.me.home, r.me.name, id) catch { harness.policy.ToolFailed { why } => fail wrong(why) }
+            let spoken = r.part.shape.needs.voice && got.media.starts_with("audio/")
+            if !spoken && !r.part.shape.needs.files { fail wrong("this isn't a recording, and `voice` is only for those. For other files it takes `files`") }
+            // A file can hold anybody's words, so only what the owner agreed to take as spoken is the sender's own.
+            if got.outside || !spoken { t.outside = true }
+            json("{\"type\":${std.json.encode(got.media)},\"size\":${got.bytes.len()},\"data\":\"${std.enc.base64_str(got.bytes.view_of(), .Standard)}\"}")
         }
         .Tools { calls, together } => {
             let results: Vec<str> = []
@@ -176,8 +201,13 @@ fn Run.serve(r: Run, op: std.json.Value, looks: Vec<bool>, mut t: Trace) -> Want
     // The same everywhere: what a part keeps for itself, and what doesn't change while it runs.
     match what {
         "random" => {
-            let n = std.hash.xxh64("${r.part.name} ${r.me.name} ${r.me.key} ${t.asked}", 0) >> 11
+            let n = std.hash.xxh64("${r.part.name} ${r.me.name} ${r.key} ${t.asked}", 0) >> 11
             return .Have(json("${n.to_f64() / 9_007_199_254_740_992.0}"))
+        }
+        // It never changes, so a job that starts again finds the same.
+        "file" => {
+            if !r.part.shape.needs.files && !r.part.shape.needs.voice { fail wrong("this part may not read the files that come with messages. Say part({ needs: { files: true } })") }
+            return .File(harness.own.text(op, "id").replace("attached:", ""))
         }
         _ => {}
     }
@@ -215,13 +245,15 @@ priv fn result_of(id: str, done: Result<str, harness.script.ToolProblem>) -> str
 priv fn results_of(all: Vec<str>) -> str { "{\"role\":\"user\",\"parts\":[${std.text.join(all, ",")}]}" }
 
 priv fn Run.may_change(r: Run, t: Trace) fails { harness.script.ToolProblem } {
-    if r.reads { fail wrong("this says that it only reads, so it can't change anything") }
+    if r.reads { fail wrong(ONLY_READS) }
     if t.outside { fail wrong(AFTER_OUTSIDE) }
 }
 
-priv fn Run.uses(r: Run, tool: str) -> bool { let all = r.part.shape.needs.tools; all.contains("*") || all.contains(tool) }
+/// The way out that a part has, with its keys, is nobody else's. `host.fetch` is its own door to it.
+priv fn Run.uses(r: Run, tool: str) -> bool { let all = r.part.shape.needs.tools; !tool.ends_with(".fetch") && (all.contains("*") || all.contains(tool)) }
 
 fn Run.may_use(r: Run, tool: str) fails { harness.script.ToolProblem } {
+    if tool.ends_with(".fetch") { fail wrong("`$tool` is there for the part it belongs to alone. Use `host.fetch`") }
     if !r.uses(tool) { fail wrong("this part has no use of `$tool`. Name it in part({ needs: { tools: [\"$tool\"] } })") }
 }
 
@@ -261,15 +293,17 @@ priv fn Run.keep(r: Run, what: str, op: std.json.Value, mut t: Trace) -> std.jso
         }
         "keys" => {
             let all = [k.key.clone() for k in r.me.state.kept_by(r.part.name)]
+            // A name can be words from outside just as well as what it stands for.
+            for k in r.me.state.kept_by(r.part.name) { if k.outside && !is_known(k.key, r.part.source, "") { t.outside = true } }
             for e in t.events { if e is .Put { key: k, text, .. } { all.retain { a => a != k }; if text != "" { all.push(k.clone()) } } }
             json(std.json.encode(all))
         }
         "set" => {
             if r.reads { fail wrong("this says that it only reads, so it can't keep anything") }
             let text = if op.get_view("value") is .Some(v) { if v is .Null { "" } else { std.json.encode(v.to_owned()) } } else { "" }
-            let held = text.len()
+            let held = text.len() + key.len()
             for k in r.me.state.kept_by(r.part.name) { if k.key != key { held += k.text.len() + k.key.len() } }
-            for e in t.events { if e is .Put { text: other, .. } { held += other.len() } }
+            for e in t.events { if e is .Put { key: k, text: other, .. } { held += other.len() + k.len() } }
             if held > harness.core.MOST_KEPT { fail wrong("a part can keep ${harness.core.MOST_KEPT} bytes, and this would be more. Put large things in a file") }
             t.events.push(.Put { part: r.part.name.clone(), key, text, outside: t.outside })
             .Null
@@ -277,7 +311,7 @@ priv fn Run.keep(r: Run, what: str, op: std.json.Value, mut t: Trace) -> std.jso
         "wake" => {
             r.may_change(t)?
             t.events.push(.Heard {
-                key: "part:${r.part.name}:${r.me.key}:${t.asked}", from: "your part ${r.part.name}", text: harness.own.text(op, "text"),
+                key: "part:${r.part.name}:${r.key}:${t.asked}", from: "your part ${r.part.name}", text: harness.own.text(op, "text"),
                 trust: .Team, urgent: true, reply_to: "",
             })
             .Null
@@ -352,10 +386,13 @@ fn Run.fetch_of(r: Run, op: std.json.Value) -> Fetch fails { harness.script.Tool
             for c in name.chars() { if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') { plain = false } }
             for c in value.chars() { if c < ' ' && c != '\t' { plain = false } }
             if !plain { fail wrong("`$name` can't be a header with that value") }
+            // These say where a request goes, where it ends, or that it is another kind than it looks like.
+            if OUR_HEADERS.any({ h => h == name.lower() }) { fail wrong("a part can't set the header `$name`") }
             ask.headers.push("$name: $value")
         }
     }
-    if op.get_view("body") is .Some(b) {
+    if op.get_view("body") is .Some(b) && !(b is .Null) {
+        if ask.method == "GET" { fail wrong("a GET has no body. To send one, use POST, PUT, PATCH or DELETE") }
         ask.body = if b is .Str { value } { value.clone() } else {
             if !ask.headers.any({ h => h.lower().starts_with("content-type:") }) { ask.headers.push("content-type: application/json") }
             std.json.encode(b.to_owned())
@@ -363,6 +400,8 @@ fn Run.fetch_of(r: Run, op: std.json.Value) -> Fetch fails { harness.script.Tool
     }
     ask
 }
+
+const OUR_HEADERS: [str; 9] = ["host", "content-length", "transfer-encoding", "connection", "upgrade", "expect", "x-http-method-override", "x-http-method", "x-method-override"]
 
 /// A host as a part names it: with `http://` in front if it is without encryption, and its port if that
 /// isn't the usual one.

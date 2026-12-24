@@ -16,6 +16,9 @@
 ///     key_file /etc/harness/anthropic.key
 ///     header x-team: blue                 added to every request; may be repeated
 ///
+/// A path that doesn't start with / begins at the folder of this file. A change to the file counts from the next call that
+/// comes while no other is running, but for `socket`, `tcp` and `allow_uid`, which need a new start.
+///
 /// Notes like these can't be on a setting's own line: only a line that starts with `#` is one.
 namespace harness.broker
 
@@ -75,8 +78,8 @@ struct Setting {
 }
 
 /// Reads the settings and every key they name. Each thing wrong is added to `problems`, and the
-/// answer may be used only if there were none.
-pub fn Settings.read(text: str, mut problems: Vec<Problem>) -> Settings needs { std.os.Libc } {
+/// answer may be used only if there were none. Files without a full path are in `folder`, so all of it can be moved.
+pub fn Settings.read(text: str, folder: str, mut problems: Vec<Problem>) -> Settings needs { std.os.Libc } {
     let settings = Settings {
         socket: .None, tcp: .None, token: .None, ca_file: .None,
         // Our own user may always call.
@@ -85,11 +88,11 @@ pub fn Settings.read(text: str, mut problems: Vec<Problem>) -> Settings needs { 
     }
     let lines = setting_lines(text)
     let at = next_route(lines, 0)
-    if (try settings.read_general(lines[..at])) is .Err(problem) { problems.push(problem) }
+    if (try settings.read_general(lines[..at], folder)) is .Err(problem) { problems.push(problem) }
     if at == lines.len() { problems.push(Problem { line: 0, what: "there is no route" }) }
     while at < lines.len() {
         let end = next_route(lines, at + 1)
-        match move (try read_route(lines[at..end])) {
+        match move (try read_route(lines[at..end], folder)) {
             .Ok(route) => {
                 if settings.route_named(route.name).is_some() {
                     problems.push(Problem { line: lines[at].line, what: "another route has this name" })
@@ -123,14 +126,18 @@ priv fn next_route(lines: [Setting], from: u64) -> u64 {
     lines.len()
 }
 
-priv fn Settings.read_general(mut s: Settings, lines: [Setting]) needs { std.os.Libc } fails { Problem } {
+/// A path in the settings.
+priv fn within(folder: str, path: str) -> str { if path.starts_with("/") || folder == "" { path.clone() } else { "$folder/$path" } }
+
+priv fn Settings.read_general(mut s: Settings, lines: [Setting], folder: str) needs { std.os.Libc } fails { Problem } {
     check_names(lines, ["socket", "tcp", "token_file", "allow_uid", "ca_file", "timeout"], "allow_uid")?
     for setting in lines {
         let value = setting.value
         match setting.name {
             "socket" => {
-                if !value.starts_with("/") || value.len() > std.os.UNIX_PATH_MAX { fail setting.wrong("the socket needs a full path of at most 107 letters") }
-                s.socket = .Some(value.clone())
+                let path = within(folder, value)
+                if path.len() > std.os.UNIX_PATH_MAX { fail setting.wrong("the socket's path is too long: with its folder it may have at most 107 letters") }
+                s.socket = .Some(path)
             }
             "tcp" => {
                 let address = std.sys.SocketAddr.parse(value) catch { _ => fail setting.wrong("this isn't an address and port, such as 127.0.0.1:8787") }
@@ -138,7 +145,7 @@ priv fn Settings.read_general(mut s: Settings, lines: [Setting]) needs { std.os.
                 s.tcp = .Some(address)
             }
             "token_file" => {
-                let token = Secret.load(value) catch { Unusable { why } => fail setting.wrong("token_file: $why") }
+                let token = Secret.load(within(folder, value)) catch { Unusable { why } => fail setting.wrong("token_file: $why") }
                 let long_enough = token.len() >= MIN_TOKEN
                 if std.mem.replace(mut s.token, .Some(move token)) is .Some(old) { old.wipe() }
                 if !long_enough { fail setting.wrong("the token must be at least 32 characters") }
@@ -149,8 +156,8 @@ priv fn Settings.read_general(mut s: Settings, lines: [Setting]) needs { std.os.
                 if !s.allowed_uids.contains(uid.to_u32()) { s.allowed_uids.push(uid.to_u32()) }
             }
             "ca_file" => {
-                let _ = read_trusted(value) catch { Unusable { why } => fail setting.wrong("ca_file: $why") }
-                s.ca_file = .Some(value.clone())
+                let _ = read_trusted(within(folder, value)) catch { Unusable { why } => fail setting.wrong("ca_file: $why") }
+                s.ca_file = .Some(within(folder, value))
             }
             _ => {
                 let seconds = number(value) ?? 0
@@ -179,7 +186,7 @@ priv fn check_names(lines: [Setting], known: Vec<str>, repeats: str) fails { Pro
 }
 
 /// Reads one route. The first line is its `route` line.
-priv fn read_route(lines: [Setting]) -> Route needs { std.os.Libc } fails { Problem } {
+priv fn read_route(lines: [Setting], folder: str) -> Route needs { std.os.Libc } fails { Problem } {
     check_names(lines, ["route", "upstream", "key_header", "key_path", "key_file", "header"], "header")?
     let name = lines[0]
     if !is_plain_name(name.value) { fail name.wrong("a route's name may use only letters, digits, - and _") }
@@ -209,7 +216,7 @@ priv fn read_route(lines: [Setting]) -> Route needs { std.os.Libc } fails { Prob
     }
 
     let file = find_setting(lines, "key_file")?
-    let key = Secret.load(file.value) catch { Unusable { why } => fail file.wrong("key_file: $why") }
+    let key = Secret.load(within(folder, file.value)) catch { Unusable { why } => fail file.wrong("key_file: $why") }
     let prefix = if in_path { place.value.clone() } else if scheme.is_empty() { "$key_header: " } else { "$key_header: $scheme " }
     let fits = !in_path || is_safe_path(key.bytes) && std.bytes.find_byte_opt(key.bytes.view_of(), '/') is .None
     let credential = Secret.new(prefix, key.bytes, if in_path { "" } else { "\r\n" })

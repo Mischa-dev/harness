@@ -147,6 +147,9 @@ test "the bytes of every kind of event never change" {
     out.clear()
     bind.Pack.pack(Record.Entry(.{ at: 1, event: .Refused { said: "w" } }), mut out)
     assert std.enc.hex_str(out.view_of()) == "0002300177"
+    out.clear()
+    bind.Pack.pack(Record.Entry(.{ at: 1, event: .Cut { cost: 5 } }), mut out)
+    assert std.enc.hex_str(out.view_of()) == "00023105"
 }
 
 test "a state with files on their way comes back" {

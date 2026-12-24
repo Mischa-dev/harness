@@ -13,7 +13,7 @@ Rules for this work: no releases, deploys, real accounts, paid models or merges 
 - A new way to choose what an agent sees, and a benchmark of made-up lives for it, `iq/`. `docs/journal.md` has the numbers.
 - Parts: new tools, commands, routines and whole loops in JavaScript, Python, TypeScript or Rust, without a rebuild. `docs/parts.md`.
 - Seven agents and channels of other kinds on the same interfaces, in `consumers/` and `packs/`: a coder, one that sees one page at a time, a crew, a shop with an agent for every customer, a teammate in Agent Workspace, a mailbox, and the assistant.
-- `evals/`: whole tasks, tasks on real libraries, and tasks about keeping promises. $3.50 of the $10 for real models is spent.
+- `evals/`: whole tasks, tasks on real libraries, and tasks about keeping promises. `python3 iq/forward.py` shows what real models have cost, of the $50 they may.
 - Docs. `docs/evidence.md` says what is established and what isn't.
 
 ## Next

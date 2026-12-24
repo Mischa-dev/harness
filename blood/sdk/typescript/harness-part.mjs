@@ -33,9 +33,11 @@ class Stopped extends Error { name = "Stopped" }
 export const part = about => { need(about && typeof about === "object", "part() takes an object, such as part({ about: \"what it does\" })"); me.about = about };
 export const tool = (name, description, inputs, run, more) => {
   need(typeof run === "function", "tool() takes a name, a description, its inputs and a function: tool(\"greet\", \"Greets someone\", { who: \"string\" }, ({ who }) => ...)");
+  need(!me.tools[name], `there are two tools called \`${name}\``);
+  for (const key of Object.keys(more ?? {})) need(["reads", "replaces", "ask"].includes(key), `a tool may have reads, replaces and ask after its function, and not \`${key}\``);
   me.tools[name] = { description, inputs: schema(name, inputs ?? {}), run, more: more ?? {} };
 };
-export const command = (name, about, run) => { need(typeof run === "function", "command() takes a name, what it is for, and a function"); me.commands[name] = { about, run } };
+export const command = (name, about, run) => { need(typeof run === "function", "command() takes a name, what it is for, and a function"); need(!me.commands[name], `there are two commands called \`${name}\``); me.commands[name] = { about, run } };
 export const every = (when, name, run) => { need(typeof run === "function", "every() takes a time, a name and a function: every(\"08:00\", \"greeting\", host => ...)"); me.routines[name] = { when: String(when), run } };
 export const on = (moment, run) => {
   need(MOMENTS.includes(moment), `there is no moment called \`${moment}\`. There are arrive, turn, ask, call, result and settle`);
@@ -105,6 +107,7 @@ export const host = {
   say: (text, to) => host.call("say", { to: to ?? "owner", text: String(text) }),
   wake: text => { ask("wake", { text: String(text) }) },
   recall: words => host.call("recall", { words }),
+  file: id => ask("file", { id }),
   look: (what, most) => ask("look", { what, most: most ?? 20 }),
   sleep: minutes => { host.until(host.now() + minutes * 60_000) }, until: at => { ask("until", { at: Math.trunc(Number(at)) }) },
   start: (task, more) => ask("start", { task, changes: more?.changes ?? [] }), wait: worker => ask("wait", { worker }), waitAny: workers => ask("wait", { any: workers }),

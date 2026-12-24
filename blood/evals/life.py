@@ -66,8 +66,8 @@ class Meter:
             row["status"] = 429; return 400, "application/json", b'{"error":{"message":"too many calls for one task"}}'
         start = time.time(); status, kind, answer = self.model(body)
         words, calls, usage = message_of(answer) if status == 200 else ("", [], {})
-        cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0; new, out = (usage.get("prompt_tokens") or 0) - cached, usage.get("completion_tokens") or 0
-        row.update(status=status, ms=round(1000 * (time.time() - start)), input=new, cached=cached, output=out, thought=(usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0, dollars=(new * self.price[0] + cached * self.price[1] + out * self.price[2]) / 1e6, calls=[c["name"] for c in calls])
+        dollars, new, cached, out = forward.cost(usage, self.price)
+        row.update(status=status, ms=round(1000 * (time.time() - start)), input=new, cached=cached, output=out, thought=(usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0, dollars=dollars, calls=[c["name"] for c in calls])
         return status, kind, answer
 
     def close(self): self.server.shutdown(); self.server.server_close()

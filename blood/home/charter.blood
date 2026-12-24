@@ -29,17 +29,10 @@ You are a worker for $boss. You get one piece of work, do all of it, and answer 
 """
 }
 
-priv fn system(name: str, owner: str, about: str, skills: Vec<Skill>) -> str {
+priv fn system(name: str, owner: str, about: str) -> str {
     let out = "You are $name. You work for $owner.\n"
     if about.trim() != "" { out.push("\n${about.trim()}\n") }
     out.push("\n")
     out.push(CHARTER.trim_end().replace("OWNER", owner))
-    if !skills.is_empty() {
-        out.push("\n\nYour skills. Read one with `skill` before you do what it is about:")
-        for s in skills {
-            out.push("\n- ${s.name}")
-            if s.description != "" { out.push(": ${s.description}") }
-        }
-    }
     out
 }

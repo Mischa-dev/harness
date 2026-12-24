@@ -20,10 +20,14 @@ fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, ha
             }
             "forget" => {
                 let s = harness.agent.peek(of)? ?? harness.core.State {}
+                let key = harness.own.text(ask, "key")
+                // It says "what it noted, and what it wants to be reminded of", and both have a name.
+                if key != "" && !s.notes.any({ n => n.key == key }) && s.due.any({ d => d.key == key }) { leave(of, [.Unplanned { key }]); return "{\"changed\":\"forget\",\"of\":${quoted(of)}$id}" }
                 leave(of, harness.own.forget(of, s.notes, harness.own.text(ask, "key"), harness.own.text(ask, "words").trim().clone())?)
             }
             "allow" => stand(root, of, harness.own.number(ask, "call") ?? 0, harness.agent.is_true(ask, "any"))?
-            _ => fail oops("`change` is model, note, forget or allow")
+            "part_gone" => clear_after(root, of, harness.own.text(ask, "part"))?
+            _ => fail oops("`change` is model, note, forget, allow or part_gone")
         }
         ""
     } catch {
@@ -47,12 +51,21 @@ priv fn leave(name: str, events: Vec<harness.core.Event>) needs { harness.host.O
     }
 }
 
+/// Erases what a part kept that the agent hasn't got any more. The next part with this name may be somebody else's.
+priv fn clear_after(root: str, name: str, part: str) needs { harness.host.Office, harness.store.Shelf, std.sys.Fs, std.sys.Clock } fails { Oops, std.sys.IoError, harness.settings.Problem, harness.agent.Unreadable } {
+    if harness.home.Home.read(root)?.agent(name, now())?.parts.any({ p => p.name == part }) { fail oops("$name still has the part `$part`") }
+    let s = harness.agent.peek(name)? ?? harness.core.State {}
+    let events: Vec<harness.core.Event> = [.Put { part: part.clone(), key: t.key.clone(), text: "", outside: false } for t in s.kept_by(part)]
+    for j in s.parts.jobs { if j.part == part { events.push(.Settled { job: j.n, words: "", failed: false }) } }
+    if !events.is_empty() { leave(name, events) }
+}
+
 /// Says yes to a call that waits for one, and writes that yes for good into the agent's settings. What it is for comes
 /// from the agent's log, and not from whoever asks: a client can only make a yes last that it could give.
 priv fn stand(root: str, name: str, call: i64, any: bool) needs { harness.host.Office, harness.store.Shelf, std.sys.Fs, std.sys.Clock } fails { Oops, std.sys.IoError, harness.agent.Unreadable } {
     let s = harness.agent.peek(name)? ?? harness.core.State {}
     let .Some(i) = s.aside.find_index({ c => c.n.to_i64() == call && c.phase is .Held { .. } }) else { fail oops("no call $call waits for a yes") }
-    let c = s.aside[i]
+    let c = s.aside[i].clone()
     let same: Option<std.json.Value> = try std.json.Value.parse(if c.arguments == "" { "{}" } else { c.arguments })
     let .Some(same) = same else { fail oops("this can't be allowed for good") }
     let line = if any { "allow ${c.name}" } else { "allow ${c.name} ${std.json.encode(same)}" }
@@ -63,7 +76,11 @@ priv fn stand(root: str, name: str, call: i64, any: bool) needs { harness.host.O
         let gap = if text == "" || text.ends_with("\n") { "" } else { "\n" }
         put(file, "$text$gap$line\n")?
     }
-    leave(name, [.Answered { call: c.n, yes: true }])
+    // What waits and is covered by this yes too isn't asked for again.
+    let covered = [w.n for w in s.aside if w.n != c.n && w.phase is .Held { .. } && w.name == c.name && (any || w.arguments == c.arguments)]
+    let answers: Vec<harness.core.Event> = [.Answered { call: c.n, yes: true }]
+    for n in covered { answers.push(.Answered { call: n, yes: true }) }
+    leave(name, answers)
 }
 
 /// Puts this model first in the agent's settings. Those it had stay after it, for when that one is down.

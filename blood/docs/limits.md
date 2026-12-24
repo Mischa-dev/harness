@@ -17,16 +17,16 @@ A running harness also uses these:
 
 - **Linux only.** macOS and Windows would need other sandboxes and other ways to wait.
 - **The page is for this machine only.** To see it from elsewhere, use `ssh -L`. Limits, permissions and skills are files, and no face changes them.
-- **The page takes about 700 KB of files with a message.** It makes large pictures smaller to fit. `/file` in the terminal and `harness ask --file` take 20 MB. Neither the page nor the terminal shows pictures.
+- **The page takes 11 MB of files with a message.** It makes large pictures smaller. `/file` in the terminal and `harness ask --file` take 20 MB. Neither the page nor the terminal shows pictures.
 - **A note you leave** is in sight when a conversation begins, and later only comes up when its words fit what you say.
 - **A stop within a moment of sending** can come before the agent has begun. Then it does nothing, and you have to stop it again.
 - **The C library is the small agent.** It has your tools, notes, reminders and history, but no programs, MCP or workers, and a message can't interrupt a call that is under way. It still needs the broker beside it. There is no WASM build.
-- **No sound.** A recording is kept, and nothing here listens to it. [Channels](channels.md#voice) says where that would go.
+- **No sound.** A recording is kept, and nothing here listens to it. A part can, and [channels](channels.md#voice) shows how.
 - **PDFs are read as text,** by `pdftotext` if it is installed. Scans and drawings in them are lost. Office documents can't be read.
 - **Pictures were tried with one real model,** in both of OpenAI's formats, and with a stand-in for Anthropic's.
 - **The small programs and the C library take no files.**
 - **OpenAI's Responses was tried with one model,** GPT-6 Luna, for tasks, tools, pictures and cached conversations. What a model thought is sealed for the account it came from, so after a change of account or provider in the middle of a conversation, requests may be refused until that conversation is put away.
-- **Side by side:** what a model asks MCP servers to read in one step goes out at once, up to 16, and so do the readers of what strangers wrote. What changes something, and the tools of parts, go one after the other.
+- **Side by side:** what a model asks MCP servers to read in one step goes out at once, up to 16, and so do the readers of what strangers wrote. So do tools of parts that say they only read. What changes something goes one after the other.
 - **Channels:** the terminal, the browser, Telegram, webhooks both ways, scripts, Agent Workspace as an example in Python, and any other you write. Mail has a channel in `consumers/mail`, tried with a pretend server only. Files in Agent Workspace aren't carried.
 - **`harness phone` serves one agent**, and only in private chats. Albums come as a message each, and changes to a message are ignored. It was tested with a stand-in for Telegram and never with the real service.
 - **Web pages are read without a browser.** Pages that need JavaScript come out empty. The assistant pack has a part that searches with Brave, for which you need a key.

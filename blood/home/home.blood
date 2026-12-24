@@ -51,17 +51,18 @@ pub struct Agent {
     pub rules: harness.core.Rules
     /// Programs it may start.
     pub programs: Vec<str>
-    pub skills: Vec<Skill>
     /// Parts it has, in the order they are asked.
     pub parts: Vec<PartLine>
     /// MCP servers whose tools it gets.
     pub servers: Vec<str>
-    /// The most one piece of work it gives away may cost.
     /// Whether it can look at the history of its work area, and add to it.
     pub git: bool = false
+    /// The most one piece of work it gives away may cost.
     pub worker_limit: u64
     /// Whether it can hand over files.
     pub send_files: bool = false
+    /// It may write skills of its own, each with a yes.
+    pub learns: bool = false
 }
 
 /// A part that the owner agreed to, as `part NAME MARK` and lines such as `set NAME city "Berlin"`.
@@ -73,12 +74,6 @@ pub struct PartLine {
     /// Fields of a JSON object.
     pub config: str
 }
-
-pub struct Skill {
-    pub name: str
-    pub description: str
-}
-
 pub fn Home.read(root: str) -> Home needs { std.sys.Fs } fails { harness.settings.Problem } {
     let file = "$root/settings"
     let all = harness.settings.read(file, text_of(file)?)
@@ -209,7 +204,7 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
     // Those who share a folder still don't see each other's files.
     let files = if own_name == name { "$folder/files" } else { "$folder/files/$own_name" }
     let a = Agent {
-        name: name.clone(), system: "", models: [], helper: "", programs: [], skills: skills_in(folder),
+        name: name.clone(), system: "", models: [], helper: "", programs: [],
         parts: [], servers: [], worker_limit: 1_000_000,
         policy: harness.policy.Policy.conservative(files), rules: harness.core.Rules { gather: 60_000, sift: true, found: 2_500 },
     }
@@ -229,6 +224,8 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
         let dearest = std.num.max<u64>(p.price.input, p.price.cache_write)
         let most = ((model.context + p.max_output) * dearest + p.max_output * p.price.output) / 1_000_000
         a.rules.reserve = std.num.max<u64>(a.rules.reserve, most)
+        a.rules.price_in = std.num.max<u64>(a.rules.price_in, dearest)
+        a.rules.price_out = std.num.max<u64>(a.rules.price_out, p.price.output)
         if !a.models.contains(m) { continue }
         a.rules.context = std.num.min<u64>(a.rules.context, model.context)
         // Its provider keeps a conversation ready for an hour, so it pays to stay with it that long.
@@ -237,7 +234,7 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
     if limit is .Some(s) && a.rules.daily_limit > 0 && a.rules.daily_limit < a.rules.reserve {
         fail s.wrong("one call to a model can cost up to ${a.rules.reserve / 10_000 + 1} cents, so it could never make one. Allow more, or give the model less `context`")
     }
-    a.system = system(own_name, owner, text_or_none("$folder/agent.md")?, a.skills)
+    a.system = system(own_name, owner, text_or_none("$folder/agent.md")?)
     a
 }
 
@@ -260,6 +257,10 @@ priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, 
         "git" => {
             if s.value != "yes" && s.value != "no" { fail s.wrong("`git` is yes or no") }
             a.git = s.value == "yes"
+        }
+        "learns" => {
+            if s.value != "yes" && s.value != "no" { fail s.wrong("`learns` is yes or no") }
+            a.learns = s.value == "yes"
         }
         "send_files" => {
             if s.value != "yes" && s.value != "no" { fail s.wrong("`send_files` is yes or no") }
@@ -345,7 +346,7 @@ priv fn Home.known(h: Home, s: harness.settings.Setting, name: str) fails { harn
     if h.model(name) is .None { fail s.wrong("the main settings have no model with that name") }
 }
 
-priv fn unknown(s: harness.settings.Setting) -> harness.settings.Problem { s.wrong("there is no setting called `${s.name}`") }
+priv fn unknown(s: harness.settings.Setting) -> harness.settings.Problem { s.wrong("there is no setting called `${s.name}`. docs/settings.md has all of them") }
 
 priv fn text_of(file: str) -> str needs { std.sys.Fs } fails { harness.settings.Problem } {
     let bytes = std.sys.Fs.read(file) catch { _ => fail unreadable(file) }
@@ -376,20 +377,4 @@ priv fn minute(s: harness.settings.Setting, text: str) -> i64 fails { harness.se
 priv fn offset(s: harness.settings.Setting, now: i64) -> i32 needs { std.sys.Fs } fails { harness.settings.Problem } {
     let zone = time.load_system(s.value) catch { _ => fail s.wrong("this computer doesn't know that time zone. They look like Europe/Paris") }
     zone.offset_at(now / 1_000).offset_secs / 60
-}
-
-/// The skills of an agent. One without a description is named only.
-priv fn skills_in(folder: str) -> Vec<Skill> needs { std.sys.Fs } {
-    let out: Vec<Skill> = []
-    let entries = std.sys.Fs.list("$folder/skills") catch { _ => return out }
-    for e in entries {
-        let bytes = std.sys.Fs.read("$folder/skills/${e.name}/SKILL.md") catch { _ => continue }
-        let description = ""
-        for line in std.text.from_utf8_lossy(bytes).lines() {
-            if line.starts_with("description:") { description = line["description:".len()..].trim(); break }
-        }
-        out.push(Skill { name: e.name.clone(), description })
-    }
-    harness.small.sort(mut out) { a, b => a.name < b.name }
-    out
 }

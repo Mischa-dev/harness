@@ -24,12 +24,15 @@ pub fn Part.consent(p: Part) -> Vec<(str, Vec<str>)> {
             "ask" => "everything that goes to the model, and can change it"
             "call" => "every use of a tool, and can refuse it or have you asked"
             "result" => "what every tool answers, and can change it"
-            _ => "every answer before it counts, and can send the agent back to work"
+            _ => "every answer before it counts, and can send the agent back to work, up to ${harness.core.MOST_NUDGES} times a turn, which costs an answer each"
         })
     }
     if s.recall { sees.push("what you ask about") }
     if s.loop_ { sees.push("every turn as a whole") }
     if s.needs.look { sees.push("the conversation, notes, reminders and what is left to spend") }
+
+    if s.needs.files { sees.push("the files that come with messages") }
+    if s.needs.voice { sees.push("the recordings that come with messages, and what it says you said there counts as your words, even where someone else speaks") }
 
     let may: Vec<str> = []
     let n = s.needs
@@ -39,7 +42,7 @@ pub fn Part.consent(p: Part) -> Vec<(str, Vec<str>)> {
     for k in n.secrets { may.push("use your key `$k`, without seeing it") }
     if n.model { may.push("ask a model, within the agent's limits") }
     let warns: Vec<str> = []
-    if !n.read.is_empty() && (!sees.is_empty() || !s.tools.is_empty()) { warns.push("What it sees it could send to where it may reach.") }
+    if !n.read.is_empty() && (!sees.is_empty() || !s.tools.is_empty()) { warns.push("It could send what it sees to ${std.text.join([place(h) for h in n.read], " and ")}.") }
     [("It adds", adds), ("It sees", sees), ("It may", may), ("Mind", warns)]
 }
 

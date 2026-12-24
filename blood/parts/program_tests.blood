@@ -246,7 +246,7 @@ test "a loop that is a program waits a day for a yes, and goes on where it was a
             let p = program(dir.path(), SHELL_LOOP, "")?
             let changed = program(dir.path(), SHELL_LOOP.replace("what now?", "and now?"), "")?
             let p = program(dir.path(), SHELL_LOOP, "")?
-            provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+            provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live, std.tasks.PoolTasks } {
                 Lab.arrive(owner("1", "merge it"))
                 Lab.script(says("merge"))
                 let s = live_as(p)?.1
@@ -265,6 +265,25 @@ test "a loop that is a program waits a day for a yes, and goes on where it was a
                 let _ = live_as(changed)?
                 assert last(Lab.asked()[2]).contains("it did something else this time") || last(Lab.asked()[2]).contains("changed just now")
             }
+        }
+    }
+}
+
+test "what a program says about itself is part of what was agreed to, in any order" {
+    provide { std.sys.Host, harness.parts.Web.None } {
+        let dir = folder_for_test()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        provide { harness.parts.Programs.Sandbox(dir.path()) } {
+            let tools = r#"{"name":"b","inputs":{}},{"name":"a","inputs":{}}"#
+            let a = program(dir.path(), "read -r l; echo '{\"done\":{\"about\":{\"needs\":{}},\"tools\":[$tools]}}'", "")?
+            assert a.agreed.starts_with("${a.mark}-")
+            // The same files, and another answer: this is what a program can do that looks at the time.
+            std.sys.Fs.write("${dir.path()}/p/main.sh", std.bytes.of_str("read -r l; echo '{\"done\":{\"about\":{\"needs\":{}},\"tools\":[{\"name\":\"a\",\"inputs\":{}},{\"name\":\"b\",\"inputs\":{}}]}}'"))?
+            let b = read_program(dir.path())?
+            assert b.agreed[b.mark.len()..] == a.agreed[a.mark.len()..]
+            std.sys.Fs.write("${dir.path()}/p/main.sh", std.bytes.of_str("read -r l; echo '{\"done\":{\"about\":{\"needs\":{\"tools\":[\"*\"]}},\"tools\":[$tools]}}'"))?
+            let c = read_program(dir.path())?
+            assert c.agreed[c.mark.len()..] != a.agreed[a.mark.len()..]
         }
     }
 }

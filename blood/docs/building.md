@@ -45,6 +45,8 @@ total_limit 200
 worker_limit 1             for each piece of work she gives away
 ```
 
+[Every setting](settings.md), and what it is when it isn't there.
+
 Fill in the prices of your models in the main `settings`, or the limits have nothing to count. A model there can also have fields of its provider's own, such as `send reasoning_effort "low"` or `send thinking {"type": "adaptive"}`, and `limit_as max_completion_tokens` for providers that refuse `max_tokens`. `harness check` says what is wrong and in which line.
 
 If a model can see, say `pictures yes` in its block. `harness init anthropic` and `harness init openai` do that by themselves. Without it she is only told that there is a picture. A picture often costs a thousand tokens or more, in each request of the conversation, though mostly from the cache.
@@ -89,13 +91,17 @@ description: how to check an invoice before it is paid
 1. ...
 ```
 
+With `learns yes` in her settings she can write a skill herself, when you ask for one or when she found out how something is done. You see all of it first and say yes or no. `harness check` says which skills have no `description`.
+
+An `AGENTS.md` in the folder she works in is read before she changes anything there, as with other agents.
+
 ## 4. Connect her
 
-Put MCP servers in `servers`. A program is given by its full path, and `env` names the variables it gets. For a server on the web, add a route to `broker.settings`, so its key stays there.
+Put MCP servers in `servers`. A program is given by its full path, and `env` has the variables it gets. An empty one is taken from your own environment, and she never sees any of them. It is ended after 5 minutes without use, or after `idle` minutes, where 0 is never. For a server on the web, add a route to `broker.settings`, so its key stays there.
 
 ```json
 {"servers": [
-  {"name": "files", "program": "/usr/bin/files-server", "args": ["--here"], "env": []},
+  {"name": "files", "program": "/usr/bin/files-server", "args": ["--here"], "env": {"MODE": "quiet", "FILES_KEY": ""}},
   {"name": "shop", "url": "/shop/mcp"}
 ]}
 ```

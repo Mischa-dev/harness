@@ -20,7 +20,7 @@ pub struct Policy {
     /// Paths that hold credentials. The agent can neither read nor write them, at any depth.
     pub secret_paths: Vec<str>
     pub forbidden_commands: Vec<CommandRule>
-    /// Actions that need the owner's yes before they run.
+    /// Actions and tools that need the owner's yes before they run.
     pub approval_required: Vec<str>
     /// What the owner has said yes to once and for all.
     pub standing: Vec<Standing> = []

@@ -1,7 +1,7 @@
 /// `harness help TOPIC`, and what the shell completes.
 namespace harness.chat
 
-const TOPICS: str = "chat, keys, models, memory, money, web, scripts and files"
+const TOPICS: str = "chat, setup, agents, keys, models, memory, money, web, phone, scripts, files and parts"
 
 fn topic(name: str) -> str {
     match name {
@@ -13,9 +13,65 @@ fn topic(name: str) -> str {
         "web" => WEB
         "scripts" | "ask" => SCRIPTS
         "files" => FILES
+        "setup" | "init" => SETUP
+        "agents" | "new" | "import" | "remove" => AGENTS
+        "phone" => PHONE
+        "parts" | "part" => PARTS
         _ => ""
     }
 }
+
+const SETUP: str = """
+Setting it up
+
+harness                          asks a few questions, and then you talk
+harness init PROVIDER            what a provider has
+harness init PROVIDER MODEL [INPUT OUTPUT] < KEY
+                                 the same without questions, for a script
+
+PROVIDER is anthropic, openai, or the address of something that speaks like OpenAI, such as
+http://localhost:11434/v1. INPUT and OUTPUT are what a million tokens cost in dollars, so that the daily
+limit works.
+
+Everything is in one folder, ~/.harness or HARNESS_HOME. You can move it when nothing runs.
+"""
+
+const AGENTS: str = """
+More than one agent
+
+harness new NAME                 another one, with a life, a memory and files of its own
+harness new NAME PACK            from a folder with words, skills and parts, such as packs/assistant.
+                                 It asks before it takes a part, and a pack never brings a permission
+harness import FOLDER [NAME]     from Hermes or OpenClaw: who it is, what it noted, its skills and files
+harness remove NAME              erase one for good. It asks first
+
+What it is like is in ~/.harness/agents/NAME: `agent.md` says who it is, and `settings` what it may do.
+
+harness set [NAME]               its settings
+harness set [NAME] KEY VALUE     one of them, such as: quiet 22:00-08:00, daily_limit 5, run git, zone Europe/Paris
+harness set [NAME] KEY -         take it away
+"""
+
+const PHONE: str = """
+On your phone
+
+harness phone                    asks for the number of a Telegram bot of yours, and connects it
+harness phone pair NAME          a number for someone else, who sends it to the bot and is NAME from then on
+
+You get the bot from @BotFather in Telegram. It answers only accounts that are in ~/.harness/people. What
+you say there and what you say here is one conversation. Telegram can read what goes through a bot.
+"""
+
+const PARTS: str = """
+Parts: what you or others add
+
+harness part                     how to make, try, add, update and remove them
+harness part add FILE NAME       give one to the agent NAME. It shows what the part wants and asks
+harness part new NAME            a first one of your own, to change
+
+A part is a file in JavaScript, or a folder with a program in any language. It can bring tools, commands
+and context, watch what happens, or replace how the agent thinks. docs/parts.md says how.
+"""
 
 const KEYS: str = """
 The provider's key
@@ -37,6 +93,7 @@ harness model                              the models here
 harness model offers                       what the provider has
 harness model add NAME ID [INPUT OUTPUT]   another one from the same provider
 harness model use NAME [AGENT]             think with this one from the next turn on
+harness model remove NAME                  take one away
 harness model price NAME INPUT OUTPUT      dollars for a million tokens
 harness model try [NAME]                   see if it answers. It costs next to nothing
 
@@ -52,7 +109,7 @@ always have in mind it notes. You can see and change the notes:
 
 harness memory [NAME]                 what it noted, and what it wants to be reminded of
 harness memory [NAME] note KEY TEXT   something it should know. The same KEY replaces what was there
-harness memory [NAME] forget KEY      take a note away
+harness memory [NAME] forget KEY      take a note or a reminder away
 harness log [NAME] --search WORDS     find something in all that was said
 
 It reads its notes when a conversation begins, and later finds one when it fits what you talk about. If it
@@ -104,7 +161,7 @@ const FILES: str = """
 Where things are
 
 ~/.harness, or HARNESS_HOME
-  settings                  models, prices, limits for all
+  settings                  models and what they cost
   broker.settings, keys/    the provider and its key
   servers                   MCP servers, and which of their tools are allowed
   parts/                    what others or you added
@@ -116,8 +173,8 @@ Where things are
 Changes to these files count from the next turn on. `harness check` finds mistakes in them.
 """
 
-const NAMES: str = "chat status ask tell web phone log usage memory export model key part servers new remove check doctor up start stop init help completion"
-const WITH_AGENT: str = "chat ask tell log usage memory export servers remove"
+const NAMES: str = "chat status ask tell web phone log usage memory export model set key part servers new import remove check doctor up start stop restart init help completion"
+const WITH_AGENT: str = "chat ask tell log usage memory export servers remove set"
 
 fn completion(shell: str) -> str {
     let agents = "ls \"$${HARNESS_HOME:-$$HOME/.harness}/agents\" 2>/dev/null"
@@ -129,8 +186,8 @@ _harness() {
     if [ "$$COMP_CWORD" = 1 ]; then words="$NAMES"
     else case "$${COMP_WORDS[1]}" in
         ${WITH_AGENT.replace(" ", "|")}) [ "$$COMP_CWORD" = 2 ] && words=$$($agents) ;;
-        help) words="chat keys models memory money web scripts files" ;;
-        model) [ "$$COMP_CWORD" = 2 ] && words="offers add use price try" ;;
+        help) words="chat setup agents keys models memory money web phone scripts files parts" ;;
+        model) [ "$$COMP_CWORD" = 2 ] && words="offers add use remove price try" ;;
         completion) words="bash zsh fish" ;;
     esac; fi
     COMPREPLY=($$(compgen -W "$$words" -- "$$word"))
@@ -143,8 +200,8 @@ _harness() {
     if (( CURRENT == 2 )); then compadd $NAMES; return; fi
     case "$${words[2]}" in
         ${WITH_AGENT.replace(" ", "|")}) (( CURRENT == 3 )) && compadd $${(f)"$$($agents)"} ;;
-        help) compadd chat keys models memory money web scripts files ;;
-        model) (( CURRENT == 3 )) && compadd offers add use price try ;;
+        help) compadd chat setup agents keys models memory money web phone scripts files parts ;;
+        model) (( CURRENT == 3 )) && compadd offers add use remove price try ;;
         completion) compadd bash zsh fish ;;
     esac
 }
@@ -155,8 +212,8 @@ compdef _harness harness
 complete -c harness -f
 complete -c harness -n __fish_use_subcommand -a "$NAMES"
 complete -c harness -n "__fish_seen_subcommand_from $WITH_AGENT" -a '(ls (set -q HARNESS_HOME; and echo $$HARNESS_HOME; or echo ~/.harness)/agents 2>/dev/null)'
-complete -c harness -n "__fish_seen_subcommand_from help" -a "chat keys models memory money web scripts files"
-complete -c harness -n "__fish_seen_subcommand_from model" -a "offers add use price try"
+complete -c harness -n "__fish_seen_subcommand_from help" -a "chat setup agents keys models memory money web phone scripts files parts"
+complete -c harness -n "__fish_seen_subcommand_from model" -a "offers add use remove price try"
 complete -c harness -n "__fish_seen_subcommand_from completion" -a "bash zsh fish"
 """
         _ => ""

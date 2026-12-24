@@ -41,6 +41,12 @@ key from `$OPENAI_API_KEY` and sets aside the most a call can cost before it is 
 `--jobs` that is set aside many times, so a run can stop a little before the limit. What was spent stays in
 `a.spent.json`, and the same `--raw` goes on where it stopped. A life that ran into the limit isn't counted.
 
+Every paid run is in one account, `evals/account.json`, whichever of the scripts makes it. It has a ceiling for all of
+them together, and a part of it that only a sealed judgement can use. A run sets aside its `--most` before the first
+call and gives back what is left, and one that would go past the ceiling doesn't start. `python3 iq/forward.py` shows it.
+Providers take a quarter more for what they put into their cache and don't say how much that was, so all new tokens
+count at that price. What is counted is thus a little more than the bill.
+
 A setup is `--agent`, `--setting LINE` for the agent's settings, `--model-setting LINE`, `--bin FOLDER` for another build
 and `--pack FOLDER` for files that go into the agent's folder. `compare` puts two setups side by side, task by task. Its
 range holds the true difference 95 times in 100: it draws whole tasks again, because runs of one task aren't

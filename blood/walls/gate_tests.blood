@@ -189,6 +189,19 @@ test "walled actions need approval" {
     }
 }
 
+test "a tool that the owner wants to be asked about asks" {
+    provide { std.sys.MemFs, Toolbox.Probe } {
+        let policy = Policy.conservative("/work")
+        policy.approval_required.push("write")
+        policy.standing.push(.{ tool: "write", same: .Some(json("{\"path\":\"diary\"}")) })
+        let g = Gate.new(policy)
+        assert g.clear("write", "{\"path\":\"a\"}", false, 30) is .Ask(_)
+        assert g.clear("write", "{\"path\":\"a\"}", true, 30) is .Go(_) && g.clear("write", "{\"path\":\"diary\"}", false, 30) is .Go(_)
+        // What no yes opens isn't asked for.
+        assert is_deny(g.clear("write", "{\"path\":\"tests/a\"}", false, 30)) && g.clear("read", "{\"path\":\"a\"}", false, 30) is .Go(_)
+    }
+}
+
 test "a yes opens an approval and no other wall" {
     provide { std.sys.MemFs, Toolbox.Probe } {
         let g = Gate.new(Policy.conservative("/work"))

@@ -33,7 +33,7 @@ fn Marks.line(mut m: Marks, line: str) -> Para {
     if digits > 0 && digits < 5 && digits + 1 < t.len() && (t.byte(digits) == '.' || t.byte(digits) == ')') && t.byte(digits + 1) == ' ' {
         return .{ first: [span("$indent${t[..digits + 2]}", NONE)], hang: "$indent${spaces(digits + 2)}", spans: inline(t[digits + 2..].clone(), NONE) }
     }
-    // The columns of a table only line up if nothing in it moves.
+    // One row of a table. [[table_of]] is for all of them together.
     if t.starts_with("|") { return .{ spans: [span(line, NONE)], exact: true } }
     .{ first: if indent == "" { [] } else { [span(indent, NONE)] }, hang: indent, spans: inline(t, NONE) }
 }
@@ -51,6 +51,15 @@ fn inline(text: str, look: u32) -> Vec<Span> {
     let at: u64 = 0
     while at < text.len() {
         let c = text.byte(at)
+        if c == '[' && link(text, at) is .Some((words, to, end)) {
+            if at > from { out.push(.{ text: text[from..at].clone(), look }) }
+            out.append_move(inline(words, look))
+            // The address is what counts, whatever the words say.
+            if to != words { out.push(.{ text: " ($to)", look: look | DIM }) }
+            at = end
+            from = at
+            continue
+        }
         // The end of a mark, and how long the mark is.
         let (end, size, how): (Option<u64>, u64, u32) = match c {
             '`' => (closing(text, at + 1, "`"), 1, CODE)
@@ -75,6 +84,17 @@ fn inline(text: str, look: u32) -> Vec<Span> {
     }
     if from < text.len() { out.push(.{ text: text[from..text.len()].clone(), look }) }
     out
+}
+
+/// `[words](address)` from here: both, and where it ends.
+priv fn link(text: str, at: u64) -> Option<(str, str, u64)> {
+    let rest = text[at..]
+    let Some(middle): Option<u64> = try rest.find("](") else { return .None }
+    let after = rest[middle + 2..]
+    let Some(end): Option<u64> = try after.find(")") else { return .None }
+    let to = after[..end]
+    if middle < 2 || end == 0 || to.contains(" ") || rest[..middle].contains("\n") { return .None }
+    .Some((rest[1..middle].clone(), to.clone(), at + middle + 2 + end + 1))
 }
 
 /// Where the text up to `mark` ends, if it isn't empty and the mark is there as such.

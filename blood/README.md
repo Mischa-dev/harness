@@ -96,7 +96,7 @@ channels/                a folder for each way that they do
 store/                   everything that ever happened to anyone
 ```
 
-`harness remove ada` erases her life for good. `harness help` lists the commands. `harness check` finds mistakes in the settings, and `harness doctor` also tries everything out.
+`harness remove ada` erases her life for good. `harness help` lists the commands. [Every setting](docs/settings.md) is one line. `harness check` finds mistakes in them, and `harness doctor` also tries everything out.
 
 ## Read on
 

@@ -24,8 +24,6 @@ pub struct Found {
     pub tool: Tool
 }
 
-/// A program that isn't used this long is ended. The next call starts it again.
-const IDLE: u64 = 300_000_000_000
 const SECOND: u64 = 1_000_000_000
 
 /// One place per server. It is empty while a call has the server, so two agents never talk to the
@@ -100,22 +98,30 @@ fn Owner.find(o: Owner, shown: str) -> Option<Found> {
 fn Owner.named(o: Owner, name: str) -> Option<(u64, Server, Vec<str>)> {
     let .Some(i) = o.servers.find_index { s => s.name == name } else { return .None }
     let s = o.servers[i]
-    let bare = Server { name: s.name.clone(), reach: s.reach.clone(), trusted: s.trusted, seconds: s.seconds }
-    .Some((i, bare, ["${v.0}=${v.1}" for v in o.values if s.names(v.0)]))
+    let bare = Server { name: s.name.clone(), reach: s.reach.clone(), trusted: s.trusted, seconds: s.seconds, idle: s.idle }
+    let values = s.said_here()
+    for v in o.values { if s.names(v.0) { values.push("${v.0}=${v.1}") } }
+    .Some((i, bare, values))
 }
 
-priv fn Owner.hide(o: Owner, server: str, text: str) -> str {
+fn Owner.hide(o: Owner, server: str, text: str) -> str {
     let out = text.clone()
     for s in o.servers {
         if s.name != server { continue }
+        for v in s.said_here() { let at = v.find("=") ?? 0; if v.len() > at + 6 && is_secret(v[..at].clone()) { out = out.replace(v[at + 1..].clone(), "[secret]") } }
         for v in o.values {
             // Short values, and where things are, are no secrets, and hiding them would ruin the text.
-            let secret = v.1.len() >= 6 && match v.0 { "PATH" | "HOME" | "LANG" | "TMPDIR" => false, _ => true }
+            let secret = v.1.len() >= 6 && is_secret(v.0)
             if secret && s.names(v.0) { out = out.replace(v.1, "[secret]") }
         }
     }
     out
 }
+
+priv fn is_secret(name: str) -> bool { match name { "PATH" | "HOME" | "LANG" | "TMPDIR" => false, _ => true } }
+
+/// The variables whose value is in the owner's file, as `NAME=value`.
+priv fn Server.said_here(s: Server) -> Vec<str> { if s.reach is .Program { env, .. } { [e.clone() for e in env if e.contains("=")] } else { [] } }
 
 /// The owner gave it this variable.
 priv fn Server.names(s: Server, name: str) -> bool {
@@ -157,7 +163,7 @@ priv fn tidy_places(places: Shared<Mutex<Vec<Option<Open>>>>) needs { std.sys.Cl
             let place: Option<Open> = std.mem.replace(mut all[i], .None)
             match move place {
                 .Some(o) => {
-                    if o.talk.runs() && now > o.used + IDLE { o.close() }
+                    if o.talk.runs() && o.idle > 0 && now > o.used + o.idle * 60 * SECOND { o.close() }
                     put(mut all, i, move o)
                 }
                 .None => {}

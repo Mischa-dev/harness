@@ -163,7 +163,7 @@ mark { background: light-dark(#fff0c2, #5a4a1c); color: inherit; }
   header select { max-width: 10rem; }
   #pick-agent { flex: 1; }
   #pick-agent select { font-weight: 600; }
-  #views { gap: 1.125rem; }
+  #views { gap: .75rem; }
   #scroll, .sheet { padding: 1rem; }
   #now { padding-inline: .75rem; padding-bottom: max(.5rem, env(safe-area-inset-bottom)); }
   #hint.keys { display: none; }
@@ -172,6 +172,8 @@ mark { background: light-dark(#fff0c2, #5a4a1c); color: inherit; }
   .step summary { padding: .5rem 0; }
   input, textarea, select { font-size: 16px !important; }
   th, td { padding-right: .75rem; }
+  #views { overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+  #views button { flex: none; }
 }
 @media (prefers-reduced-motion: no-preference) { #scroll { scroll-behavior: auto; } }
 @media (forced-colors: active) { #views button[aria-selected=true], nav button[aria-current=true] { outline: 1px solid; } }

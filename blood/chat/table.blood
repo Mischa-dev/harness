@@ -1,0 +1,62 @@
+/// A Markdown table, with its columns under each other.
+namespace harness.chat
+
+/// Whether this line may belong to a table.
+fn is_row(line: str) -> bool { let t = line.trim(); t.starts_with("|") && t.len() > 1 }
+
+/// What stands between the bars of a row. `\|` is a bar of its own.
+priv fn cells_of(line: str) -> Vec<str> {
+    let t = line.trim()
+    if t.ends_with("|") && !t.ends_with("\\|") { t = t[..t.len() - 1].clone() }
+    let out: Vec<str> = []
+    let from: u64 = 1
+    for i in 1..t.len() + 1 {
+        if i == t.len() || t.byte(i) == '|' && t.byte(i - 1) != '\\' { out.push(t[from..i].trim().replace("\\|", "|")); from = i + 1 }
+    }
+    out
+}
+
+/// The line under the names of the columns.
+priv fn is_rule(cells: Vec<str>) -> bool {
+    !cells.is_empty() && cells.all({ c => c != "" && c.contains("-") && c.replace("-", "").replace(":", "") == "" })
+}
+
+/// These rows laid out. If they are too wide, each becomes a list of its cells. What isn't a table stays as it is.
+fn table_of(rows: Vec<str>, width: u64) -> Vec<Para> {
+    let all = [cells_of(r) for r in rows]
+    if all.len() < 2 || !is_rule(all[1]) { return [Para { spans: [span(r, NONE)], exact: true } for r in rows] }
+    let wide: Vec<u64> = []
+    for i in 0..all.len() {
+        if i == 1 { continue }
+        for c in 0..all[i].len() {
+            if c == wide.len() { wide.push(1) }
+            wide[c] = std.num.max<u64>(wide[c], width_of(inline(all[i][c], NONE)))
+        }
+    }
+    let total: u64 = 0
+    for w in wide { total += w + 2 }
+    let out: Vec<Para> = []
+    for i in 0..all.len() {
+        if i == 1 || i == 0 && total > width + 2 { continue }
+        if total <= width + 2 {
+            let spans: Vec<Span> = []
+            for c in 0..all[i].len() {
+                let cell = inline(all[i][c], if i == 0 { BOLD } else { NONE })
+                let left = wide[c] - width_of(cell)
+                let to_the_right = c < all[1].len() && all[1][c].ends_with(":")
+                if to_the_right { spans.push(span(spaces(left), NONE)) }
+                spans.append_move(cell)
+                if c + 1 < all[i].len() { spans.push(span(spaces(if to_the_right { 2 } else { left + 2 }), NONE)) }
+            }
+            out.push(.{ spans, exact: true })
+        } else {
+            for c in 0..all[i].len() {
+                let name = if c < all[0].len() && all[0][c] != "" { "${all[0][c]}: " } else { "" }
+                let spans: Vec<Span> = [span(if c == 0 { "" } else { name }, DIM)]
+                spans.append_move(inline(all[i][c], if c == 0 { BOLD } else { NONE }))
+                out.push(.{ first: [span(if c == 0 { "- " } else { "  " }, NONE)], hang: "  ", spans })
+            }
+        }
+    }
+    out
+}

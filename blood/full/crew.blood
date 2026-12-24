@@ -4,7 +4,8 @@ namespace harness.crew
 /// More at once is more than anyone can keep in mind.
 const MOST: u64 = 8
 
-pub fn specs(skills: bool) -> Vec<harness.core.ToolSpec> {
+/// `skills` has it some, and `learns` lets it write more.
+pub fn specs(skills: bool, learns: bool) -> Vec<harness.core.ToolSpec> {
     let all = [
         .{
             name: "delegate",
@@ -13,23 +14,35 @@ pub fn specs(skills: bool) -> Vec<harness.core.ToolSpec> {
         },
     ]
     if skills {
-        all.push(.{ name: "skill", description: "Read one of your skills.", parameters: r#"{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}"# })
+        all.push(.{ name: "skill", description: "Read one of your skills, or a file that belongs to it.", parameters: r#"{"type":"object","properties":{"name":{"type":"string"},"file":{"type":"string"}},"required":["name"]}"# })
+    }
+    if learns {
+        all.push(.{
+            name: "learn",
+            description: "Write down how to do something, as a skill you will have from then on. For work that will come up again and that took you some finding out: the steps that worked, and what to look out for. Your owner reads it and says yes. The same name replaces a skill that you wrote.",
+            parameters: r#"{"type":"object","properties":{"name":{"type":"string","description":"small letters, digits and -"},"about":{"type":"string","description":"when it is of use, in a sentence"},"text":{"type":"string"}},"required":["name","about","text"]}"#,
+        })
     }
     all
 }
 
-/// They change nothing but the agent itself. The runtime starts a worker once it is in the log.
+/// They change nothing but the agent itself. What it writes down for itself it will follow like an order, so its owner reads
+/// that first. The runtime starts a worker once it is in the log.
 pub fn effects(name: str) -> Option<Vec<harness.policy.Effect>> {
-    match name { "delegate" | "skill" => .Some([]), _ => .None }
+    match name { "delegate" | "skill" => .Some([]), "learn" => .Some([.Ask("it wants to do this in the way it wrote down here, from now on")]), _ => .None }
 }
 
 /// `limit` is the most one worker may cost.
-pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller, walls: harness.policy.Policy, limit: u64) -> Option<harness.policy.Output>
+pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller, walls: harness.policy.Policy, limit: u64, seen_at: str) -> Option<harness.policy.Output>
     needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
     let args = call.arguments()
     .Some(match call.name() {
         "delegate" => delegate(args, me, walls, limit)?
-        "skill" => .{ text: skill(me.home, harness.own.text(args, "name"))? }
+        "skill" => .{ text: or_problem(harness.skills.read("${me.home}/skills", harness.own.text(args, "name"), harness.own.text(args, "file"), seen_at))? }
+        "learn" => {
+            let done = harness.skills.learn("${me.home}/skills", harness.own.text(args, "name"), harness.own.text(args, "about"), harness.own.text(args, "text")) catch { std.sys.IoError { kind, .. } => fail problem(kind.message()) }
+            .{ text: or_problem(done)? }
+        }
         _ => { return .None }
     })
 }
@@ -78,10 +91,9 @@ priv fn tidy(path: str, root: str) -> str {
 
 priv fn overlap(a: str, b: str) -> bool { a == b || a == "." || b == "." || a.starts_with("$b/") || b.starts_with("$a/") }
 
-priv fn skill(home: str, name: str) -> str needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
-    if name == "" || name.starts_with(".") || name.contains("/") || name.contains("\0") { fail problem("that isn't a skill's name") }
-    let bytes = std.sys.Fs.read("$home/skills/$name/SKILL.md") catch { _ => fail problem("you have no skill called `$name`") }
-    std.text.from_utf8_lossy(bytes)
+/// What came of it, or why nothing did.
+priv fn or_problem(r: Result<str, str>) -> str fails { harness.policy.ToolFailed } {
+    match r { .Ok(text) => text.clone(), .Err(why) => fail problem(why) }
 }
 
 priv fn problem(why: str) -> harness.policy.ToolFailed { .{ why: why.clone() } }

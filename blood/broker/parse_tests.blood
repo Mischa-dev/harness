@@ -71,6 +71,32 @@ test "a secret matches only itself" {
     secret.wipe()
 }
 
+test "a key that a server says back is hidden, however the answer is cut" {
+    let s = Secret.new("x-key: ", "sesame-0123", "\r\n")
+    defer s.wipe()
+    let text = "a sesame-0123, sesame-012 sesesame-0123sesame-0123 ses"
+    for cut in 0..text.len() + 1 {
+        let out = ""
+        let seen: u64 = 0
+        for half in [text[..cut].clone(), text[cut..].clone()] {
+            let piece = std.bytes.Bytes.new()
+            piece.push_str(half)
+            s.hide(mut piece, mut seen)
+            out.push(std.text.from_utf8_lossy(piece.view_of()))
+        }
+        assert out.len() == text.len() && out.starts_with("a ") && out.ends_with(" ses")
+        // Less than half of it can be at the end of a piece, where nobody can tell yet what it is.
+        assert !out.contains("sesame-0123") && !out.contains("ame-0123")
+    }
+    let short = Secret.new("", "ab", "")
+    defer short.wipe()
+    let piece = std.bytes.Bytes.new()
+    piece.push_str("cabbage")
+    let seen: u64 = 0
+    short.hide(mut piece, mut seen)
+    assert std.text.from_utf8_lossy(piece.view_of()) == "cabbage"
+}
+
 test "numbers are digits and nothing else" {
     assert number(b"0") == .Some(0)
     assert number(b"999999999999999999") == .Some(999_999_999_999_999_999)
@@ -186,7 +212,7 @@ test "random settings are read or refused, and never trap" (seed: u64) {
         for _ in 0..100 {
             let raw = spoiled(text, mut dice)
             let problems: Vec<Problem> = []
-            Settings.read(std.bytes.to_str(raw) ?? "", mut problems).wipe()
+            Settings.read(std.bytes.to_str(raw) ?? "", "", mut problems).wipe()
             assert !problems.is_empty()
         }
     }

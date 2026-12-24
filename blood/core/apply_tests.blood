@@ -419,3 +419,21 @@ test "a note from the owner is looked for from then on" {
     s.apply(.{ at: s.at, event: .Noted { key: "color", text: "likes green" } })
     assert s.gone && s.notes.len() == 1
 }
+
+test "a call that is stopped costs what it can have cost by then, and not the most it could have" {
+    let rules = harness.core.Rules { reserve: 390_000, price_in: 1_000_000, price_out: 5_000_000 }
+    let s = after([asks("owner", .Owner, ""), .Asked { reserve: 390_000, offset: 0 }])
+    let ten = s.cost_so_far(rules, 9_000 + s.size(), s.budget.asked_at + 10_000)
+    assert ten > 15_000 && ten < 30_000
+    assert s.cost_so_far(rules, 9_000 + s.size(), s.budget.asked_at + DAY) == 390_000
+    let halted = s.clone()
+    s.apply(.{ at: s.at, event: .Cut { cost: ten } })
+    s.apply(.{ at: s.at, event: .Halted })
+    assert s.budget.spent == ten && s.budget.reserved == 0
+    // Without it the call may have done everything it was allowed to.
+    halted.apply(.{ at: halted.at, event: .Halted })
+    assert halted.budget.spent == 390_000
+    // It belongs to a running call and to nothing else.
+    s.apply(.{ at: s.at, event: .Cut { cost: 7 } })
+    assert s.budget.spent == ten
+}

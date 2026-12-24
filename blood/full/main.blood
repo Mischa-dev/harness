@@ -19,15 +19,18 @@ harness usage [NAME]          tokens and money, by day and model
 harness memory [NAME]         what it noted, to see, change or forget
 harness export [NAME]         a whole life as Markdown, or --json
 harness model                 the models: offers, add, use, price, try
+harness set [NAME] KEY VALUE  one of its settings: quiet 22:00-08:00, daily_limit 5, run git. Alone it shows them
 harness key                   give the provider another key
 harness part                  parts: what others or you add to an agent
 harness servers NAME          ask an MCP server for its tools, so you can allow them
 harness new NAME [PACK]       another agent, from the folder PACK if you give one
+harness import FOLDER [NAME]  make an agent from one of Hermes or OpenClaw: ~/.hermes or ~/.openclaw
 harness remove NAME           erase its life for good: all it ever heard, said and noted
 
 harness check                 look for mistakes in the settings
 harness doctor                the same, and see if everything works
 harness up                    run in the background. Talking does that by itself
+harness restart               stop it and run it again, for what it reads only at the start: `servers`, `people`, channels
 harness start                 run in this terminal
 harness stop                  stop it. Nothing is lost: everyone goes on from where they were
 harness line JSON             one line of the protocol, and its answer. docs/clients.md
@@ -37,6 +40,8 @@ harness completion SHELL      for bash, zsh or fish
 harness help TOPIC            more about chat, keys, models, memory, money, web, scripts, files
 """
 
+pub const VERSION: str = "0.1.0"
+
 /// What the program `chat` does. It is one of its own, so that a harness nobody sits at has none of it.
 const FACE: str = " chat ask log usage memory export model key new doctor talk "
 
@@ -45,14 +50,14 @@ pub fn main() -> u8 {
         harness.hands.keep_files_here()
         harness.hands.open_as_many_as_possible()
         let args = std.os.args()
-        // These two are programs of their own that share this file, and nothing else. They run in
-        // their own process, and never look at the home.
-        if args.len() > 0 && args[0] == "hook" { return harness.hook.run(args[1..].to_vec()) }
-        if args.len() > 0 && args[0] == "page" { return harness.page.run(args[1..].to_vec()) }
         let root = std.sys.Env.var("HARNESS_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.harness"
         let command = if args.is_empty() { "" } else { args[0].clone() }
         let given = args.len()
         try {
+            // These two run in a process of their own and never look at the home, so they are where the most of them is already.
+            if command == "hook" { become("webhook", args.clone())? }
+            if command == "--version" || command == "-V" || command == "version" { say("harness $VERSION\n"); return 0 }
+            if command == "page" { become("harness-part", args.clone())? }
             let made = std.sys.Fs.exists("$root/settings")?
             if command == "" { command = if std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) { "chat" } else { "status" } }
             if command == "completion" || command == "init" || command == "help" && given == 2 { become("chat", args.clone())? }
@@ -63,6 +68,7 @@ pub fn main() -> u8 {
                 say("There is no harness here yet. Make one with\n\n  harness init PROVIDER MODEL\n\nPROVIDER is anthropic, openai, or the address of something that speaks like OpenAI. The key is read from\nstandard input. Without MODEL it lists what the provider has. Or type `harness` in a terminal, and it asks.\n")
                 return if given == 0 { 0 } else { 1 }
             }
+            if command == "new" && given == 3 { become("harness-part", args.clone())? }
             if FACE.contains(" $command ") {
                 if command == "chat" || command == "ask" || command == "talk" { ensure_running(root)? }
                 become("chat", if given == 0 { ["chat"] } else { args.clone() })?
@@ -75,15 +81,18 @@ pub fn main() -> u8 {
                 "tell" if given == 3 => tell(root, args[1], args[2])?
                 "servers" if given == 2 => review(root, args[1])?
                 "part" => return part(args)?
+                "set" => become("harness-part", args.clone())?
+                "import" if given == 2 || given == 3 => become("harness-part", args.clone())?
                 "check" if given == 1 => { if !check(root)? { return 1 } }
                 "up" if given == 1 => ensure_running(root)?
                 "start" if given == 1 => start(root)?
                 "remove" if given == 2 => remove(root, args[1])?
                 "stop" if given == 1 => stop(root)?
+                "restart" if given == 1 => { if answers(socket_of(root)) { stop(root)? }; ensure_running(root)?; say("Running.\n") }
                 "help" | "--help" | "-h" => say(USAGE)
                 _ => {
                     let known = USAGE.contains("\nharness $command ") || command == "status"
-                    std.sys.Stdio.eprintln(if known { "`harness $command` doesn't go like that. This is how:\n${usage_of(command)}" } else { "There is no command `$command`. `harness help` lists them all." })
+                    std.sys.Stdio.eprintln(if known { "`harness $command` doesn't go like that. This is how:\n${usage_of(command)}" } else { "There is no command `${harness.line.plain(command)}`.${harness.line.did_you_mean(command, commands())} `harness help` lists them all." })
                     return 2
                 }
             }
@@ -116,6 +125,13 @@ fn oops(what: str) -> Oops { Oops { what: what.clone() } }
 fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }
 
 /// The lines of the help that are about one command.
+/// What `harness` can be told to do, from its own description.
+priv fn commands() -> Vec<str> {
+    let all: Vec<str> = []
+    for l in USAGE.lines() { if l.starts_with("harness ") { let w = l.split(" ")[1].clone(); if w != "" && !all.contains(w) { all.push(w) } } }
+    all
+}
+
 priv fn usage_of(command: str) -> str { std.text.join([l.clone() for l in USAGE.lines() if l.starts_with("harness $command ")], "\n") }
 
 /// Goes on as another program of this harness, in this same process.

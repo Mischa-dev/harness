@@ -110,6 +110,7 @@ priv fn one(home: harness.home.Home, name: str) -> str
     f.number("workers", s.workers.len().to_i64())
     f.number("today", a.today.to_i64())
     f.number("limit", a.limit.to_i64())
+    f.yes("priced", home.model(me.models[0]) is .Some(m) && m.profile.price.output != 0)
     f.number("total", a.total.to_i64())
     f.number("context", s.context.to_i64())
     f.number("room", me.rules.context.to_i64())
@@ -139,13 +140,16 @@ priv fn carries(home: harness.home.Home, me: harness.home.Agent, known: Shared<M
     for d in s.due { let g = harness.agent.Fields {}; g.text("key", d.key); g.number("at", d.at); g.yes("again", d.repeat != .Once); g.text("text", d.text); due.push(g.end()) }
     let jobs: Vec<str> = []
     for w in s.workers { let g = harness.agent.Fields {}; g.number("n", w.n.to_i64()); g.text("task", w.task); jobs.push(g.end()) }
+    let waiting: Vec<str> = []
+    for j in s.parts.jobs { if j.part != "" { waiting.push(named(j.entry, "", j.part)) } }
     let commands: Vec<str> = []
     for p in parts_of(home, me, known)? { for c in p.shape.commands { commands.push(named(c.0, c.1, p.name)) } }
     f.list("notes", notes)
     f.list("due", due)
     f.list("jobs", jobs)
     f.list("commands", commands)
-    f.list("skills", all_quoted(me.skills.map { k => k.name.clone() }))
+    f.list("waiting", waiting)
+    f.list("skills", all_quoted(harness.skills.all_in("${harness.host.home_of(home.root, me.name)}/skills").map { k => k.name.clone() }))
     f.list("programs", all_quoted(me.programs))
     f.list("servers", all_quoted(me.servers))
     f.text("files", me.policy.root)
@@ -345,6 +349,7 @@ priv fn used_by(root: str, name: str, mut all: Vec<Used>)
             match e.event {
                 .Model { id } => { model = id.clone() }
                 .Replied { reply, cost } => add_up(mut all, from, .{ name: name.clone(), day, model: model.clone(), calls: 1, use: reply.usage, cost: cost.to_i64() })
+                .Cut { cost } if cost > 0 => add_up(mut all, from, .{ name: name.clone(), day, model: model.clone(), calls: 1, use: .{}, cost: cost.to_i64() })
                 // Each is noted twice: at its most, and then with what is left over.
                 .Spent { cost, .. } => add_up(mut all, from, .{ name: name.clone(), day, model: "helper", calls: if cost > 0 { 1 } else { 0 }, use: .{}, cost })
                 _ => {}

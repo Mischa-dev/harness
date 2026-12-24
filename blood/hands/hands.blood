@@ -12,6 +12,8 @@ pub struct Hands {
     pub bwrap: str
     /// Where the files are that somebody sent. Without it nobody can.
     pub kept: str = ""
+    /// The folder with its skills, which its programs see as [[SKILLS]].
+    pub skills: str = ""
     /// The name on its commits. Without one it has no git.
     pub git_as: str = ""
     /// Folders `find` passes over, unless it starts there.
@@ -20,6 +22,9 @@ pub struct Hands {
     pub system: Vec<str> = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc", "/nix/store", "/run/current-system"]
     pub path: str = "/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin"
 }
+
+/// Where programs find the skills.
+pub const SKILLS: str = "/skills"
 
 /// `walls` are the gate's, or stricter. What is protected only here is for other tools to change,
 /// such as the agent's memory. The work area is found once, so a link on the way to it that is

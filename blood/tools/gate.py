@@ -149,13 +149,19 @@ def with_parts(bin, few=5, many=25):
         turn = {name: (b.result() - a.result()) / (many - few) for name, (a, b) in runs.items()}
     return {f"{name}_adds_instructions": turn[name] - turn["plain"] for name in sets if name != "plain"} | {f"{name}_{k}": v for name in ("five_parts", "assistant") for k, v in at_rest(bin, sets[name]).items() if k.startswith("rest_")}
 
+def about(pid, what):
+    """The broker hides its memory from everyone but root, because the keys are in it."""
+    path = f"/proc/{pid}/{what}"
+    try: return open(path).read()
+    except PermissionError: return subprocess.run(["sudo", "-n", "cat", path], capture_output=True, text=True, check=True).stdout
+
 def at_rest(bin, parts=()):
     """Memory after some turns, and what happens in five seconds when nothing does."""
     l = Life(bin); l.add(parts)
     for i in range(50): l.ask(f"hello {i}")
     time.sleep(3)
-    read = lambda name, key: sum(int(re.search(rf"^{key}:\s+(\d+)", open(f"/proc/{p}/{name}").read(), re.M)[1]) for p in l.pids())
-    wakes = lambda: sum(int(re.search(r"^voluntary_ctxt_switches:\s+(\d+)", open(f"/proc/{p}/task/{t}/status").read(), re.M)[1]) for p in l.pids() for t in os.listdir(f"/proc/{p}/task"))
+    read = lambda name, key: sum(int(re.search(rf"^{key}:\s+(\d+)", about(p, name), re.M)[1]) for p in l.pids())
+    wakes = lambda: sum(int(re.search(r"^voluntary_ctxt_switches:\s+(\d+)", about(p, f"task/{t}/status"), re.M)[1]) for p in l.pids() for t in os.listdir(f"/proc/{p}/task"))
     cpu = lambda: sum(sum(map(int, open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[11:13])) for p in l.pids())
     out = {"rest_own_kb": read("smaps_rollup", "Anonymous"), "rest_pss_kb": read("smaps_rollup", "Pss"), "peak_rss_kb": read("status", "VmHWM"), "programs": len(l.pids())}
     a, b = wakes(), cpu(); time.sleep(5); out |= {"rest_wakeups_in_5s": wakes() - a, "rest_cpu_ticks_in_5s": cpu() - b}

@@ -7,6 +7,9 @@ pub struct Part {
     pub source: str
     /// Tells this very content from any other.
     pub mark: str
+    /// The same, and what it says it adds and needs. A program can say something else each time it is asked, so what
+    /// the owner agrees to is both. It stands in the settings of whoever has this part.
+    pub agreed: str = ""
     /// JSON, from the owner's settings for it.
     pub config: str = "{}"
     /// The models it can ask for by name.
@@ -59,6 +62,10 @@ pub struct Needs {
     pub model: bool = false
     /// Seeing the conversation and what the agent keeps, with `host.look`.
     pub look: bool = false
+    /// Reading the files that come with messages, with `host.file`.
+    pub files: bool = false
+    /// Reading recordings among them, and what is said there counts as said by whoever sent it.
+    pub voice: bool = false
 }
 
 /// The part can't be used. The text is for whoever wrote it.
@@ -88,7 +95,17 @@ pub fn Part.of(name: str, f: Found, mark: str, fence: Fence, agent: str) -> Part
     let program = f.program(fence, mut source)?
     let p = Part { name: name.clone(), source, mark: mark.clone(), agent: agent.clone(), shape: Shape { needs: Needs {} }, program: .Some(program) }
     p.shape = shape_of(std.json.Value.parse(p.told()?) ?? .Null)?
+    p.agreed = "$mark-${p.said()}"
     p
+}
+
+/// Tells what it says about itself from anything else it could say, in whichever order it does.
+priv fn Part.said(p: Part) -> str {
+    let all: Vec<str> = []
+    for (heading, lines) in p.consent() { for l in lines { all.push("$heading $l") } }
+    for t in p.shape.tools { all.push("${t.spec.name} ${t.reads} ${t.asks} ${t.replaces} ${t.spec.parameters}") }
+    harness.small.sort(mut all) { a, b => a < b }
+    mark_of(std.text.join(all, "\0"))[..12].clone()
 }
 
 priv const BAD_NAME: str = "a part's name has small letters, digits, - and _"
@@ -98,7 +115,7 @@ pub fn Part.read(name: str, source: str) -> Part fails { Broken } {
     let ready = harness.script.load("$PRELUDE$source\n})();\nreturn __go", ["__host"], harness.script.Limits { before: lines_before(), ..LOOK }, EARLY) catch {
         harness.script.Problem { message, line } => fail Broken { why: message, line }
     }
-    let p = Part { name: name.clone(), source: source.clone(), mark: mark_of(source), shape: Shape { needs: Needs {} }, ready: .Some(move ready) }
+    let p = Part { name: name.clone(), source: source.clone(), mark: mark_of(source), agreed: mark_of(source), shape: Shape { needs: Needs {} }, ready: .Some(move ready) }
     let s = p.script("describe", "", "null", LOOK)
     let _ = s.next()
     let told = ended(s.end())?
@@ -143,13 +160,19 @@ priv fn shape_of(v: std.json.Value) -> Shape fails { Broken } {
     s.loop_ = truth(v, "loop")
     for each in items(v, "tools") {
         let name = harness.own.text(each, "name")
+        if s.tools.any({ t => t.spec.name == name }) { fail Broken { why: "it has two tools called `$name`" } }
         if !is_name(name) { fail Broken { why: "a tool's name has small letters, digits, - and _, so not `$name`" } }
         let parameters = if each.get_view("inputs") is .Some(i) { std.json.encode(i.to_owned()) } else { "{}" }
         s.tools.push(.{
-            spec: .{ name, description: harness.own.text(each, "description"), parameters }, reads: truth(each, "reads"), asks: truth(each, "asks"), replaces: truth(each, "replaces"),
+            spec: .{ name, description: harness.own.text(each, "description"), parameters, waits: truth(each, "reads") }, reads: truth(each, "reads"), asks: truth(each, "asks"), replaces: truth(each, "replaces"),
         })
     }
-    for each in items(v, "commands") { s.commands.push((harness.own.text(each, "name"), harness.own.text(each, "about"))) }
+    for each in items(v, "commands") {
+        let name = harness.own.text(each, "name")
+        if !is_name(name) { fail Broken { why: "a command's name has small letters, digits, - and _, so not `$name`" } }
+        if s.commands.any({ c => c.0 == name }) { fail Broken { why: "it has two commands called `$name`" } }
+        s.commands.push((name, harness.own.text(each, "about")))
+    }
     for each in items(v, "routines") {
         let when = harness.own.text(each, "when")
         if Clockwork.read(when) is .None { fail Broken { why: "`$when` isn't a time I know. Write \"08:00\", \"weekdays 08:00\", \"monday 08:00\" or a number of minutes" } }
@@ -159,10 +182,10 @@ priv fn shape_of(v: std.json.Value) -> Shape fails { Broken } {
 }
 
 priv fn needs_of(v: std.json.Value) -> Needs fails { Broken } {
-    let n = Needs { tools: strings(v, "tools"), secrets: strings(v, "secrets"), model: truth(v, "model"), look: truth(v, "look") }
+    let n = Needs { tools: strings(v, "tools"), secrets: strings(v, "secrets"), model: truth(v, "model"), look: truth(v, "look"), files: truth(v, "files"), voice: truth(v, "voice") }
     if v is .Object { keys, .. } {
-        let known: Vec<str> = ["tools", "reach", "secrets", "model", "look"]
-        for i in 0..keys.len() { if !known.contains(keys.get(i)) { fail Broken { why: "`needs` has tools, reach, secrets, model and look, and not `${keys.get(i)}`" } } }
+        let known: Vec<str> = ["tools", "reach", "secrets", "model", "look", "files", "voice"]
+        for i in 0..keys.len() { if !known.contains(keys.get(i)) { fail Broken { why: "`needs` has tools, reach, secrets, model, look, files and voice, and not `${keys.get(i)}`" } } }
     }
     for r in strings(v, "reach") {
         let (host, write) = if r.starts_with("write ") { (r[6..].trim(), true) } else { (r.trim(), false) }

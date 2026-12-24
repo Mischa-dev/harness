@@ -52,6 +52,9 @@ pub linear struct Exchange {
     priv cut: bool
     priv reusable: bool
     priv deadline: u64
+    /// The caller mustn't find the key in the answer, and how much of it the last piece ended with.
+    priv hides: bool
+    priv half: u64
 }
 
 /// A connection waiting for its next call.
@@ -84,7 +87,7 @@ pub fn Exchange.new(place: u64) -> Exchange {
     Exchange {
         caller: Link.new(), provider: Link.new(), stage: .Over, over_tcp: false, place, route: 0,
         head: std.bytes.Bytes.new(), request: Body {}, response: Body {}, attempt: 0, reused: false, cut: false,
-        reusable: false, deadline: 0,
+        reusable: false, deadline: 0, hides: false, half: 0,
     }
 }
 
@@ -177,6 +180,8 @@ priv fn Exchange.read_request(mut x: Exchange, mut hub: Hub) -> bool needs { Mac
         let request = admit(x.head.view_range(0, end), hub.settings, x.over_tcp)?
         x.route = request.route
         x.request = request.body
+        x.hides = request.hides
+        x.half = 0
         let route = hub.settings.routes[x.route]
         // Room for all of it, so the key is never left behind in a buffer that was outgrown. Framing
         // the smallest chunks afresh makes them a little over twice as long.
@@ -331,6 +336,7 @@ priv fn Exchange.relay(mut x: Exchange, mut hub: Hub) -> bool needs { Machine } 
         match x.provider.read(mut hub.piece) {
             .Some(_) => {
                 moved = true
+                if x.hides { hub.settings.routes[x.route].credential.hide(mut hub.piece, mut x.half) }
                 if (try x.take_answer(hub.piece, hub.settings.routes[x.route].in_path)) is .Err(_) {
                     x.refuse(502, "the provider's answer is malformed", hub.now)
                     return true

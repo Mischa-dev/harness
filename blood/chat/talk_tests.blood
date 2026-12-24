@@ -39,18 +39,17 @@ test "a yes is for the call on the screen, and never for one that just came up" 
     let t = new_talk()
     hears(mut t, 1_000, ["{\"from\":\"ada\",\"needs_yes\":7,\"tool\":\"bank__pay\",\"with\":\"{\\\"bill\\\":\\\"rent\\\\u001b[2J\\\"}\",\"why\":\"it pays\"}"])
     assert screen_of(t, 1_000).contains("bank__pay") && screen_of(t, 1_000).contains("bill: rent\\u{001b}[2J")
-    // Too early: it was how a word began.
-    assert presses(mut t, 1_100, [.Text("y")]).is_empty() && t.editor.text == "y" && t.answer is .None
-    let _ = t.press(.Back, 1_200)
-    // More letters follow, so it is a message.
-    let _ = t.press(.Text("n"), 2_000)
-    let _ = t.press(.Text("o"), 2_100)
-    assert t.editor.text == "no" && t.tick(9_000).is_empty()
-    let _ = t.press(.Ctrl("u"), 9_000)
-    let _ = t.press(.Text("y"), 9_000)
-    assert t.tick(9_100).is_empty()
-    let sent = [match w { .Send(l) => l.clone(), _ => "" } for w in t.tick(9_400)]
-    assert sent == ["{\"to\":\"ada\",\"answer\":7,\"yes\":true}"]
+    // Too early: it was an answer to something else.
+    let early = presses(mut t, 1_100, [.Text("yes"), .Enter])
+    assert early.len() == 1 && early[0].contains("\"say\":\"yes\"")
+    // More words are a message, and no letter counts before enter.
+    assert presses(mut t, 2_000, [.Text("y")]).is_empty()
+    let more = presses(mut t, 9_000, [.Text("ou should ask Bo"), .Enter])
+    assert more.len() == 1 && more[0].contains("\"say\":\"you should ask Bo\"")
+    assert presses(mut t, 9_400, [.Text("y"), .Enter]) == ["{\"to\":\"ada\",\"answer\":7,\"yes\":true}"]
+    assert presses(mut t, 9_400, [.Text("Yes"), .Enter]) == ["{\"to\":\"ada\",\"answer\":7,\"yes\":true}"]
+    assert presses(mut t, 9_400, [.Text("no"), .Enter]) == ["{\"to\":\"ada\",\"answer\":7,\"yes\":false}"]
+    assert presses(mut t, 9_400, [.Text("always any"), .Enter]) == ["{\"change\":\"allow\",\"of\":\"ada\",\"call\":7,\"any\":true}"]
     // It stays until the harness says that the answer arrived.
     assert screen_of(t, 9_400).contains("bank__pay")
     hears(mut t, 9_500, ["{\"from\":\"ada\",\"answered\":7,\"yes\":true}"])
@@ -61,8 +60,8 @@ test "a call that doesn't fit says so, and v shows all of it" {
     let t = new_talk()
     let long = std.text.repeat("x\\\\n", 40)
     hears(mut t, 0, ["{\"from\":\"ada\",\"needs_yes\":1,\"tool\":\"write\",\"with\":\"{\\\"text\\\":\\\"${long}THE END\\\"}\",\"why\":\"\"}"])
-    assert screen_of(t, 5_000).contains("more rows. v shows all of it") && !screen_of(t, 5_000).contains("THE END")
-    let _ = presses(mut t, 5_000, [.Text("v")])
+    assert screen_of(t, 5_000).contains("more rows. `v` and enter shows all of it") && !screen_of(t, 5_000).contains("THE END")
+    let _ = presses(mut t, 5_000, [.Text("v"), .Enter])
     assert std.text.join(t.above, "\n").contains("THE END")
 }
 
@@ -143,4 +142,11 @@ test "prices are written where they belong" {
 test "a life as Markdown can't leave its fences" {
     let v = std.json.Value.parse("{\"things\":[{\"n\":1,\"at\":0,\"kind\":\"result\",\"text\":\"```\\n# Not a title\\n```\"}]}")?
     assert markdown(items(v, "things"), "ada", 0, "1970-01-01") == ["", "It gave:", "", "````\n```\n# Not a title\n```\n````"]
+}
+
+test "a note has a name of its own, so the next one that begins alike doesn't take its place" {
+    assert harness.line.name_and_text("doctor: Dr. Lee, on Main St.") == ("doctor", "Dr. Lee, on Main St.")
+    assert harness.line.name_and_text("I hate mondays") == ("I hate mondays", "I hate mondays")
+    assert harness.line.name_and_text("I love cheese, and I mean all of the kinds that there are")  == ("I love cheese and I mean all of the kinds", "I love cheese, and I mean all of the kinds that there are")
+    assert harness.line.name_and_text("Remember this. The code: 4711").0 == "Remember this The code 4711"
 }

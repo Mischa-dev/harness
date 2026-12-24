@@ -6,65 +6,18 @@ You are a helpful assistant. Change this to say who you are, what you look after
 owner cares about.
 """
 
-const AGENT_SETTINGS: str = """
-# Only what differs from the defaults has to be here.
-#   owner Sam              what the agent calls you
-#   zone Europe/Paris      your time zone
-#   quiet 22:00-08:00      nothing you didn't ask for arrives then
-#   daily_limit 5          dollars
-#   run git                a program it may start in its sandbox. `run *` is any
-#   files /path            its work area, instead of the folder next to this file
-"""
-
-/// A pack is a folder with the same files: `agent.md`, `settings`, `skills`, and `parts` that go with it. It can ask
-/// for things in its settings, and the owner sees them all before they count. Each part is agreed to by itself.
-fn new_agent(root: str, name: str, pack: str) needs { Machine } fails { std.sys.IoError, Oops } {
+/// `about_owner` is lines for its settings. One that starts from a pack is made by `harness-part`, which asks about the parts in it.
+fn new_agent(root: str, name: str, about_owner: str) needs { Machine } fails { std.sys.IoError, Oops } {
     if !harness.core.is_name(name) { fail oops("A name has letters, digits, - and _.") }
     let home = "$root/agents/$name"
     if std.sys.Fs.exists(home)? { fail oops("There is already an agent called $name.") }
-    if pack == "" {
-        std.sys.Fs.make_dir_all("$home/files")?
-        harness.line.put("$home/agent.md", AGENT)?
-        harness.line.put("$home/settings", AGENT_SETTINGS)?
-    } else {
-        let about = std.sys.Fs.read("$pack/agent.md") catch { _ => fail oops("$pack has no agent.md, so it isn't a pack.") }
-        std.sys.Fs.make_dir_all("$home/files")?
-        std.sys.Fs.write("$home/agent.md", about)?
-        let skills = std.sys.Fs.list("$pack/skills") catch { _ => [] }
-        for s in skills {
-            let text = std.sys.Fs.read("$pack/skills/${s.name}/SKILL.md") catch { _ => continue }
-            std.sys.Fs.make_dir_all("$home/skills/${s.name}")?
-            std.sys.Fs.write("$home/skills/${s.name}/SKILL.md", text)?
-        }
-        // What it asks for is there to read, and grants nothing until the owner takes the `#` away.
-        let asks: Option<Vec<u8>> = try std.sys.Fs.read("$pack/settings")
-        let out = AGENT_SETTINGS.clone()
-        if asks is .Some(bytes) {
-            out.push("\n# This pack asks for these. Take away the # of the ones you agree to.\n")
-            for l in std.text.from_utf8_lossy(bytes).lines() { if l.trim() != "" && !l.trim().starts_with("part ") { out.push(if l.trim().starts_with("#") { "$l\n" } else { "# $l\n" }) } }
-        }
-        harness.line.put("$home/settings", out)?
-        if asks is .Some(_) { say("What this pack asks for is in $home/settings, switched off.\n") }
-    }
+    std.sys.Fs.make_dir_all("$home/files")?
+    harness.line.put("$home/agent.md", AGENT)?
+    harness.line.put("$home/settings", "${harness.line.AGENT_SETTINGS}$about_owner")?
     if harness.line.answers("$root/harness.sock") {
         let line = harness.line.Line.open("$root/harness.sock")?
         defer line.close()
         line.send("{\"new\":${std.json.encode(name)}}")?
     }
     say("$name is ready.\n")
-    if pack != "" { add_parts(root, name, pack)? }
 }
-
-/// Without a terminal nobody can agree to anything, so it only says what to type.
-priv fn add_parts(root: str, name: str, pack: str) needs { Machine } fails { std.sys.IoError } {
-    let found = std.sys.Fs.list("$pack/parts") catch { _ => [] }
-    let parts = [f.name.clone() for f in found if f.name.ends_with(".js") || std.sys.Fs.exists("$pack/parts/${f.name}/part.json")?]
-    if parts.is_empty() { return }
-    parts.sort()
-    let asks = std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1)
-    say(if asks { "\nThis pack has ${parts.len()} parts that $name can use. You are asked about each.\n" } else { "This pack has parts that $name can use. Look at each, and agree to those you want:\n" })
-    for p in parts {
-        if asks { say("\n"); let _ = harness_does(root, ["part", "add", "$pack/parts/$p", name.clone()])? } else { say("  harness part add $pack/parts/$p $name\n") }
-    }
-}
-

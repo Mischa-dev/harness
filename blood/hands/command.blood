@@ -129,6 +129,7 @@ priv fn Hands.sandbox(h: Hands) -> Sandbox needs { std.sys.Fs, std.os.Libc } fai
     // Python takes a compiled file for current if the source has the same size and second, and an agent
     // changes a `-` to a `+` and tries again within one.
     args.append_move(["--setenv", "PYTHONDONTWRITEBYTECODE", "1"])
+    if h.skills != "" { args.append_move(["--ro-bind-try", h.skills.clone(), SKILLS]) }
     // The work area has the same path inside, so a path in an error message works in every tool.
     args.append_move([if h.walls.only_change is .None { "--bind" } else { "--ro-bind" }, root.clone(), root.clone()])
 

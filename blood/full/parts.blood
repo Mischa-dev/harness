@@ -25,7 +25,9 @@ fn parts_of(home: harness.home.Home, me: harness.home.Agent, known: Shared<Mutex
         let found = harness.parts.Found.at(place, true) catch { harness.parts.Broken { why, .. } => fail line.at.wrong("the part `${line.name}` can't be read: $why") }
         let old: Option<harness.parts.Part> = known.with_mutex { mut all => if all.find_index({ p => p.name == line.name && p.is_still(found.seen) }) is .Some(i) { .Some(all[i].clone()) } else { .None } }
         let mark = if old is .Some(p) { p.mark.clone() } else { found.mark() catch { harness.parts.Broken { why, .. } => fail line.at.wrong(why) } }
-        if line.mark != "any" && line.mark != mark {
+        // A program's mark has a second half, about what it says of itself. It isn't asked for that before the first half fits.
+        let files = line.mark[..line.mark.find("-") ?? line.mark.len()].clone()
+        if line.mark != "any" && files != mark {
             let what = if line.mark == "" { "you haven't agreed to what the part `${line.name}` may do" } else { "the part `${line.name}` isn't what you agreed to any more" }
             fail line.at.wrong("$what. Look at it and decide with `harness part add ${line.name} ${me.name}`")
         }
@@ -38,6 +40,10 @@ fn parts_of(home: harness.home.Home, me: harness.home.Agent, known: Shared<Mutex
             }
             read
         }
+        if line.mark != "any" && line.mark != p.agreed {
+            let what = if files == line.mark { "programs are held to what they say about themselves now, and the part `${line.name}` was agreed to before that" } else { "the part `${line.name}` says now that it does something else than what you agreed to, with the same files" }
+            fail line.at.wrong("$what. Look at it and decide with `harness part add ${line.name} ${me.name}`")
+        }
         p.config = "{${line.config}}"
         p.models = me.all_models()
         p.agent = me.name.clone()
@@ -49,12 +55,19 @@ fn parts_of(home: harness.home.Home, me: harness.home.Agent, known: Shared<Mutex
 fn fence_of(home: harness.home.Home) -> harness.parts.Fence { .{ bwrap: home.bwrap.clone(), shows: home.programs.clone() } }
 
 /// Through the broker with a key, or straight to a public address without one.
-layer harness.parts.Web.Live(address: harness.net.Address, proxy: str): harness.parts.Web needs { harness.net.Host, std.sys.Dns, std.sys.Process } {
+layer harness.parts.Web.Live(address: harness.net.Address, proxy: str): harness.parts.Web needs { harness.net.Host, std.sys.Dns, std.sys.Process, std.sys.Fs } {
     fn fetch(ask: harness.parts.Fetch) -> harness.parts.Fetched fails { harness.policy.ToolFailed } {
         let got = if ask.secret == "" { without_key(ask, proxy)? } else { with_key(address, ask)? }
         if got.text.len() > MOST_FETCHED { fail harness.policy.ToolFailed { why: "that is more than $MOST_FETCHED bytes" } }
         got
     }
+    fn file(home: str, agent: str, id: str) -> harness.parts.Given fails { harness.policy.ToolFailed } { file_of(home, agent, id)? }
+}
+
+priv fn file_of(home: str, agent: str, id: str) -> harness.parts.Given needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
+    let .Some(k) = harness.kept.find(harness.kept.folder_of(home, agent), id) else { fail harness.policy.ToolFailed { why: "there is no file `attached:$id`" } }
+    let bytes = harness.kept.bytes_at(k.path, harness.parts.MOST_FILE) catch { harness.kept.Unread { why } => fail harness.policy.ToolFailed { why } }
+    .{ outside: k.outside, media: harness.kept.media_of(bytes.view_of()), bytes }
 }
 
 priv fn without_key(ask: harness.parts.Fetch, proxy: str) -> harness.parts.Fetched needs { std.sys.Clock, std.sys.Dns, std.sys.Process } fails { harness.policy.ToolFailed } {
@@ -89,4 +102,14 @@ priv fn with_key(address: harness.net.Address, ask: harness.parts.Fetch) -> harn
     let text = std.text.from_utf8_lossy(body.view_of())
     if response.status == 404 && text.contains("no such route") { fail harness.policy.ToolFailed { why: "the broker has no key called `${ask.secret}`" } }
     .{ status: response.status, text }
+}
+
+/// The tools an agent has without any part, but for those of servers.
+fn tool_names(me: harness.home.Agent) -> Vec<str> {
+    let all = [s.name.clone() for s in harness.own.specs()]
+    for s in harness.hands.specs() { if s.name != "run" || !me.programs.is_empty() { all.push(s.name.clone()) } }
+    for s in harness.crew.specs(true, me.learns) { all.push(s.name.clone()) }
+    if me.git { all.push(harness.hands.git_spec().name.clone()) }
+    if me.send_files { all.push(SEND_FILE.clone()) }
+    all
 }

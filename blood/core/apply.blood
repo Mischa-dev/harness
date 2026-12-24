@@ -55,6 +55,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             if job != 0 { s.came(job, .Reply(reply.clone())); return }
             s.take_reply(reply)
         }
+        .Cut { cost } => if s.asking { s.budget.reserved = std.num.min<u64>(cost, s.budget.reserved) }
         .Refused { said } => {
             s.refusal = said.clone()
             s.refused_at = s.at
@@ -235,6 +236,7 @@ fn State.ask(mut s: State, reserve: u64, offset: i32) {
     s.budget.turn_to(local)
     s.asking = true
     s.budget.reserved = reserve
+    s.budget.asked_at = s.at
     if s.turn is .None {
         s.turn = .Some(Turn {})
         s.budget.turns.retain { t => t > s.at - HOUR }

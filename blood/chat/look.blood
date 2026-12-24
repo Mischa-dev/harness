@@ -5,7 +5,7 @@ namespace harness.chat
 fn day_and_time(at: i64) -> str { harness.core.clock_text(at) }
 
 /// A piece of a life as text, and whether there is an empty row before it. Without `whole` only what was said.
-fn life_paras(things: Vec<std.json.Value>, name: str, whole: bool, offset: i64) -> Vec<(bool, Para)> {
+fn life_paras(things: Vec<std.json.Value>, name: str, whole: bool, offset: i64, width: u64) -> Vec<(bool, Para)> {
     let out: Vec<(bool, Para)> = []
     let day = ""
     for t in things {
@@ -18,7 +18,16 @@ fn life_paras(things: Vec<std.json.Value>, name: str, whole: bool, offset: i64) 
             let who = text(t, "who")
             let marks = Marks {}
             let lines = words.split("\n")
+            let table: Vec<str> = []
             for i in 0..lines.len() {
+                if who == name && marks.fence == "" && is_row(lines[i]) {
+                    table.push(lines[i].clone())
+                    if i + 1 < lines.len() && is_row(lines[i + 1]) { continue }
+                    let top = i + 1 == table.len()
+                    for p in table_of(table, width) { out.push((top, p.clone())); top = false }
+                    table.clear()
+                    continue
+                }
                 let p = if who == name { marks.line(lines[i]) } else { Para { first: [span(if i == 0 { "> " } else { "  " }, GOOD | BOLD), span(if i == 0 && who != "you" { "${harness.line.brief_in(who, 40)}: " } else { "" }, DIM)], hang: "  ", spans: [span(lines[i], BOLD)] } }
                 out.push((i == 0, p))
             }
@@ -41,10 +50,11 @@ fn life_paras(things: Vec<std.json.Value>, name: str, whole: bool, offset: i64) 
 
 fn memory_lines(v: std.json.Value) -> Vec<str> {
     let out: Vec<str> = []
-    for n in items(v, "notes") { out.push("${text(n, "key")}: ${text(n, "text")}") }
+    for n in items(v, "notes") { out.push(if text(n, "text").starts_with(text(n, "key")) { text(n, "text") } else { "${text(n, "key")}: ${text(n, "text")}" }) }
     if out.is_empty() { out.push("It has noted nothing yet.") }
     let offset = number(v, "offset") * 60_000
-    for d in items(v, "due") { out.push("${day_and_time(number(d, "at") + offset)}${if is_true(d, "again") { ", again and again" } else { "" }}: ${text(d, "text")}") }
+    if !items(v, "due").is_empty() { out.push("Reminders:") }
+    for d in items(v, "due") { out.push("${text(d, "key")}: ${day_and_time(number(d, "at") + offset)}${if is_true(d, "again") { ", again and again" } else { "" }}, ${text(d, "text")}") }
     [harness.line.plain(l) for l in out]
 }
 
@@ -64,7 +74,7 @@ fn sums(rows: Vec<std.json.Value>, key: std.json.Value -> str) -> Vec<Sum> {
     out
 }
 
-fn model_of(r: std.json.Value) -> str { match text(r, "model") { "" => "not noted", "helper" => "reading and sorting", m => harness.line.brief_in(m, 40) } }
+fn model_of(r: std.json.Value) -> str { match text(r, "model") { "" => "not noted", "helper" => "reads for it", m => harness.line.brief_in(m, 40) } }
 
 fn usage_lines(v: std.json.Value) -> Vec<str> {
     let rows = items(v, "rows")
@@ -74,22 +84,22 @@ fn usage_lines(v: std.json.Value) -> Vec<str> {
     let models = sums(rows, { r => model_of(r) })
     let agents = sums(rows, { r => text(r, "agent") })
     let table: Vec<Sum> = [d.clone() for d in days.slice(days.len().saturating_sub(14), days.len())]
-    let out = columns("day", table)
+    let first: u64 = 6
+    for r in [table.clone(), models.clone(), agents.clone()] { for s in r { first = std.num.max<u64>(first, std.text.str_width(s.key)) } }
+    let out = columns("day", first, table)
     out.push("")
-    out.append_move(columns("model", models))
-    if agents.len() > 1 { out.push(""); out.append_move(columns("agent", agents)) }
+    out.append_move(columns("model", first, models))
+    if agents.len() > 1 { out.push(""); out.append_move(columns("agent", first, agents)) }
     let all = sums(rows, { _ => "in all" })
     out.push("")
-    out.append_move(columns("", all))
+    out.append_move(columns("", first, all))
     out
 }
 
-fn columns(title: str, rows: Vec<Sum>) -> Vec<str> {
-    let first = std.text.str_width(title)
-    for r in rows { first = std.num.max<u64>(first, std.text.str_width(r.key)) }
+fn columns(title: str, first: u64, rows: Vec<Sum>) -> Vec<str> {
     let out: Vec<str> = []
-    if title != "" { out.push("${pad(title, first)}${right("calls", 8)}${right("input", 9)}${right("cached", 9)}${right("output", 9)}${right("cost", 11)}") }
-    for r in rows { out.push("${pad(r.key, first)}${right("${r.calls}", 8)}${right(tokens(r.input), 9)}${right(tokens(r.cached), 9)}${right(tokens(r.output), 9)}${right(harness.line.dollars(std.num.max<i64>(r.cost, 0).to_u64()), 11)}") }
+    if title != "" { out.push("${pad(title, first)}${right("calls", 7)}${right("input", 8)}${right("cached", 8)}${right("output", 8)}${right("cost", 9)}") }
+    for r in rows { out.push("${pad(r.key, first)}${right("${r.calls}", 7)}${right(tokens(r.input), 8)}${right(tokens(r.cached), 8)}${right(tokens(r.output), 8)}${right(harness.line.dollars(std.num.max<i64>(r.cost, 0).to_u64()), 9)}") }
     out
 }
 

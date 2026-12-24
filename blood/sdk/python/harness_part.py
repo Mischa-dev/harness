@@ -58,10 +58,13 @@ def _later(keep, run):
 
 def tool(name, description, inputs=None, run=None, *, reads=False, replaces=False, ask=None):
     shape = _schema(name, inputs or {})
+    _need(name not in _me["tools"], f"there are two tools called `{name}`")
     def keep(f): _me["tools"][name] = {"description": description, "inputs": shape, "run": f, "reads": reads, "replaces": replaces, "ask": ask}
     return _later(keep, run)
 
-def command(name, about, run=None): return _later(lambda f: _me["commands"].update({name: (about, f)}), run)
+def command(name, about, run=None):
+    _need(name not in _me["commands"], f"there are two commands called `{name}`")
+    return _later(lambda f: _me["commands"].update({name: (about, f)}), run)
 def every(when, name, run=None): return _later(lambda f: _me["routines"].update({name: (str(when), f)}), run)
 def section(text): _me["sections"].append(str(text))
 def recall(run): return _later(lambda f: _me.update(recall=f), run)
@@ -137,6 +140,7 @@ class Host:
     def say(self, text, to="owner"): return self.call("say", {"to": to, "text": str(text)})
     def wake(self, text): self._ask("wake", text=str(text))
     def recall(self, words): return self.call("recall", {"words": words})
+    def file(self, id): return self._ask("file", id=id)
     def look(self, what, most=20): return self._ask("look", what=what, most=most)
     def sleep(self, minutes): self.until(self.now() + minutes * 60_000)
     def until(self, at): self._ask("until", at=int(at))

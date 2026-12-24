@@ -20,7 +20,7 @@ Paths below start at each package or repository root.
 | --- | --- | --- | --- |
 | Pi | 125 MB in 123 npm packages, of which 25.7 MB its own | Node ≥ 22.19 | about 1,500 tokens (reported) |
 | OpenClaw | 694 MB in 486 npm packages, of which 365 MB its own | Node ≥ 24.16 <25, or ≥ 26.1. Docs: 1 GB RAM minimum, 2 GB recommended | not found |
-| Hermes | 401 MB repository, before Python packages | Python ≥ 3.11; the installer adds Node, npm, pnpm, ripgrep, FFmpeg | 10,000 to 20,000 tokens (reported) |
+| Hermes | 401 MB as a checkout, before Python packages | Python ≥ 3.11; the installer adds Node, npm, pnpm, ripgrep, FFmpeg | 10,000 to 20,000 tokens (reported for older versions) |
 | Claude Code | 326 MB, one binary | nothing | not found |
 | Codex | 436 MB; the main binary is 317 MB | nothing (Node for the npm wrapper) | not found |
 | OpenCode | 216 MB, one binary | nothing | about 5,100 tokens (reported) |

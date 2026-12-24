@@ -42,7 +42,7 @@ const { chromium } = require("playwright"), assert = require("assert");
     });
     await page.locator("#files li, #trouble:not([hidden])").first().waitFor(); assert.match(await page.locator("#now").innerText(), /noise\.jpg/);
     for (const b of await page.locator("#files button").all()) await b.click();
-    await page.locator("#pick").setInputFiles({ name: "big.bin", mimeType: "application/zip", buffer: Buffer.alloc(800000) }); await page.locator("#trouble", { hasText: "too large" }).waitFor();
+    await page.locator("#pick").setInputFiles({ name: "big.bin", mimeType: "application/zip", buffer: Buffer.alloc(12000000) }); await page.locator("#trouble", { hasText: "too large" }).waitFor();
     // The other views.
     await page.focus("#tab-talk"); await page.keyboard.press("ArrowRight"); await page.locator("#memory .entry", { hasText: "due on the 1st" }).waitFor();
     assert.match(await page.locator("#memory").innerText(), /water the plants/);

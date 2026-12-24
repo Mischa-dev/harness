@@ -13,7 +13,8 @@ namespace harness.mcp
 @derive(Eq)
 pub enum Reach {
     /// A program on this machine, given by its full path and started with exactly these arguments.
-    /// Its environment has the variables named in `env` and nothing else. What it says on its error
+    /// Its environment has the variables in `env` and nothing else: `NAME` is what the harness has there, and
+    /// `NAME=value` says it here. What it says on its error
     /// stream is dropped, so to see it, start it through a script that keeps it.
     Program { path: str, args: Vec<str>, env: Vec<str>, folder: str }
     /// A path at the broker, which adds the host, TLS and keys.
@@ -52,6 +53,9 @@ pub struct Server {
     pub trusted: bool = false
     /// The longest a call may take, start included.
     pub seconds: u64 = 60
+    /// After so many minutes without a call its program is ended, and the next call starts it again. 0 is never, for one that
+    /// would lose what it was doing, such as a browser.
+    pub idle: u64 = 5
     pub tools: Vec<Tool> = []
 }
 
@@ -86,14 +90,15 @@ pub fn read_servers(text: str, mut problems: Vec<str>) -> Vec<Server> {
             else { "" }
         if problem != "" { problems.push("server `$name`: $problem"); continue }
         let reach: Reach = if url != "" { .Web { url } } else {
-            .Program { path, args: texts(v, "args"), env: texts(v, "env"), folder: harness.own.text(v, "folder") }
+            .Program { path, args: texts(v, "args"), env: variables(v), folder: harness.own.text(v, "folder") }
         }
         let seconds = std.num.clamp<i64>(harness.own.number(v, "seconds") ?? 60, 1, 600).to_u64()
         let tools = [read_tool(t) for t in items(v, "tools")]
         name_problems(name, mut tools)
         for t in tools { if t.problem != "" { problems.push("tool `${t.name}` of `$name`: ${t.problem}") } }
         tools.retain { t => t.problem == "" }
-        out.push(.{ name, reach, trusted: is_true(v, "trusted"), seconds, tools })
+        let idle = std.num.clamp<i64>(harness.own.number(v, "idle") ?? 5, 0, 100_000).to_u64()
+        out.push(.{ name, reach, trusted: is_true(v, "trusted"), seconds, idle, tools })
     }
     out
 }
@@ -120,7 +125,7 @@ pub fn write_servers(servers: Vec<Server>) -> str {
             .Program { path, args, env, folder } => out.push(
                 "\"program\":${std.json.encode(path)},\"args\":${std.json.encode(args)},\"env\":${std.json.encode(env)},\"folder\":${std.json.encode(folder)}")
         }
-        out.push(",\"trusted\":${s.trusted},\"seconds\":${s.seconds},\"tools\":[")
+        out.push(",\"trusted\":${s.trusted},\"seconds\":${s.seconds},${if s.idle == 5 { "" } else { "\"idle\":${s.idle}," }}\"tools\":[")
         for j in 0..s.tools.len() {
             let t = s.tools[j]
             let may = match t.may { .Ask => "ask", .Act => "act", .Read => "read" }
@@ -195,6 +200,15 @@ fn items(v: std.json.Value, key: str) -> Vec<std.json.Value> {
     let out: Vec<std.json.Value> = []
     for i in 0..list.len() { if list.at_view(i) is .Some(item) { out.push(item.to_owned()) } }
     out
+}
+
+/// `["NAME"]` hands over what the harness has under this name. `{"NAME": "value"}`, as others write it, or
+/// `["NAME=value"]` says the value here, and `{"NAME": ""}` is the first again.
+priv fn variables(v: std.json.Value) -> Vec<str> {
+    if v.get_view("env") is .Some(.Object { keys, values }) {
+        return [if (values.get(i).as_str() ?? "") == "" { keys.get(i).clone() } else { "${keys.get(i)}=${values.get(i).as_str() ?? ""}" } for i in 0..keys.len()]
+    }
+    texts(v, "env")
 }
 
 priv fn texts(v: std.json.Value, key: str) -> Vec<str> { [t.as_str() ?? "" for t in items(v, key)] }

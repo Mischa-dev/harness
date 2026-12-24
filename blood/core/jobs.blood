@@ -14,6 +14,8 @@ pub const PART: str = "part:"
 /// The most jobs one agent can have, and the most one job may be given, in bytes.
 pub const MOST_JOBS: u64 = 32
 pub const MOST_GIVEN: u64 = 1_048_576
+/// How often parts may send an agent back to work in one turn.
+pub const MOST_NUDGES: u64 = 3
 /// The most one part may keep in an agent.
 pub const MOST_KEPT: u64 = 65_536
 
@@ -187,7 +189,7 @@ fn State.apply_part(mut s: State, event: Event) {
             if text != "" { s.parts.things.push(.{ part: part.clone(), key: key.clone(), text: text.clone(), outside }) }
         }
         .Added { text } => s.parts.added = if s.parts.added == "" { text.clone() } else { "${s.parts.added}\n\n$text" }
-        .Nudged { text } => s.parts.nudge = text.clone()
+        .Nudged { text } => { s.parts.nudge = text.clone(); s.edit_turn { mut t => t.nudged += 1 } }
         .Began { part, entry, input, to } => s.begin_job(part, entry, input, to)
         .Thinks { job, asked, reserve, offset } => {
             if s.asking || s.calls.len() > 0 { return }
@@ -195,6 +197,7 @@ fn State.apply_part(mut s: State, event: Event) {
             s.budget.turn_to(s.at + offset.to_i64() * 60_000)
             s.asking = true
             s.budget.reserved = reserve
+            s.budget.asked_at = s.at
             s.parts.thinks = job
             s.parts.jobs[i].asked = asked
             s.edit_turn { mut t => t.steps += 1 }

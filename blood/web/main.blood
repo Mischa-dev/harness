@@ -79,7 +79,7 @@ priv fn serve(socket: str, port: u16, any: bool) needs { Machine } fails { std.s
             if e.token.raw == line_of(tabs[i].id) { tabs[i].pass_on(); continue }
             if e.writable { tabs[i].flush() }
             if e.readable || e.hangup {
-                if tabs[i].hear() is .Some(ask) { serve_one(socket, mut house, i, ask, mut poller, mut tabs) }
+                if tabs[i].hear(house.cookie) is .Some(ask) { serve_one(socket, mut house, i, ask, mut poller, mut tabs) }
             }
         }
         let now = std.sys.Clock.now()

@@ -297,6 +297,8 @@ impl Host {
     pub fn recall(&self, words: &str) -> Result { self.call("recall", object! { "words": words }) }
     /// `me`, `tools`, `models`, `notes`, `due`, `workers`, `money`, `messages` or `earlier`.
     pub fn look(&self, what: &str, most: u32) -> Result { self.op("look", object! { "what": what, "most": most }) }
+    /// A file that came with a message: its `type`, `size`, and `data` in base64.
+    pub fn file(&self, id: &str) -> Result { self.op("file", object! { "id": id }) }
     pub fn sleep(&self, minutes: i64) -> Result<()> { let now = self.now()?; self.until(now + minutes * 60_000) }
     pub fn until(&self, at: i64) -> Result<()> { self.op("until", object! { "at": at }).map(|_| ()) }
     /// Sends a worker to do something. `changes` are the folders it may change.

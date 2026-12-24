@@ -110,7 +110,7 @@ def minds(o):
     if o.web and not o.port:
         import forward
         if not (o.most and o.price and o.raw): sys.exit("a paid model needs --price, --most and --raw")
-        purse = forward.Purse(o.most, [float(x) for x in o.price.split(",")], pathlib.Path(o.raw).with_suffix(".spent.json")); way = forward.Forward(o.address, purse); o.trouble = lambda: way.trouble
+        purse = forward.Purse(o.most, forward.prices(o.price, o.address), pathlib.Path(o.raw).with_suffix(".spent.json")); way = forward.Forward(o.address, purse, model=o.web, final=o.split.endswith("final")); o.trouble = lambda: way.trouble
         with way as o.port:
             try: return minds(o)
             finally: print(f"\nSpent so far: ${purse.spent['dollars']:.3f} for {purse.spent['calls']} calls", file=sys.stderr)

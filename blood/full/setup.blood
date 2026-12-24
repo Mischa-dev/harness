@@ -10,13 +10,30 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
     for m in home.models {
         if m.profile.price.output == 0 { say("$root/settings: model ${m.name} has no prices, so what it costs doesn't count towards any limit. Give them with: harness model price ${m.name} INPUT OUTPUT\n"); wrong += 1 }
     }
+    let servers_text: Option<Vec<u8>> = try std.sys.Fs.read("$root/servers")
+    let problems: Vec<str> = []
+    let servers = if servers_text is .Some(bytes) { harness.mcp.read_servers(std.text.from_utf8_lossy(bytes), mut problems) } else { [] }
+    for p in problems { say("$root/servers: $p\n") }
+    wrong += problems.len()
+    let routes = routes_of(root)
     let known = no_parts_yet()
     defer Shared.release_mutex(move known)
     for name in harness.host.agents_in(root)? {
         try {
             let me = home.agent(name, now())?
-            let _ = provide { harness.parts.Programs.Sandbox(root.clone()) } { parts_of(home, me, known)? }
-            std.sys.Fs.make_dir_all(me.policy.root)?
+            let parts = provide { harness.parts.Programs.Sandbox(root.clone()) } { parts_of(home, me, known)? }
+            for c in harness.parts.clashes(parts, tool_names(me)) { say("$name: $c.\n"); wrong += 1 }
+            for p in parts { for k in p.shape.needs.secrets {
+                if !routes.contains(k) { say("$name: ${p.name} needs a key called `$k`. It is a `route $k` in $root/broker.settings with a `key_file`, and docs/parts.md shows one.\n"); wrong += 1 }
+            } }
+            let own = "$root/agents/${harness.core.kind_of(name)}/files"
+            if me.policy.root == own { std.sys.Fs.make_dir_all(own)? } else if !std.sys.Fs.exists(me.policy.root)? { say("$name: there is no folder ${me.policy.root}, where its `files` should be.\n"); wrong += 1; continue }
+            for s in me.servers { if !servers.any({ x => x.name == s }) { say("$name: there is no server called `$s` in $root/servers.${harness.line.did_you_mean(s, [x.name.clone() for x in servers])}\n"); wrong += 1 } }
+            let asked: Vec<str> = ["merge", "publish", "spend", "contact_outside"]
+            let tools = tool_names(me)
+            for p in parts { for t in p.shape.tools { tools.push(t.spec.name.clone()) } }
+            for a in me.policy.approval_required { if !asked.contains(a) && !a.contains("__") && !tools.contains(a) { say("$name: `ask $a` does nothing, because there is no tool called that.${harness.line.did_you_mean(a, tools)}\n"); wrong += 1 } }
+            for s in harness.skills.all_in("$root/agents/${harness.core.kind_of(name)}/skills") { if s.about == "" { say("$name: the skill ${s.name} doesn't say what it is for, so it won't know when to read it. Begin its SKILL.md with `description:` between two lines of `---`.\n"); wrong += 1 } }
             let hands = harness.hands.Hands.new(me.policy, home.bwrap)?
             for secret in [root.clone(), "$root/keys"] {
                 if std.sys.Fs.exists(secret)? && hands.shows(secret)? { say("$name can read $secret, because its files are around it. Give it other files.\n"); wrong += 1 }
@@ -27,11 +44,6 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
             _ => ?
         }
     }
-    let problems: Vec<str> = []
-    let servers: Option<Vec<u8>> = try std.sys.Fs.read("$root/servers")
-    if servers is .Some(bytes) { let _ = harness.mcp.read_servers(std.text.from_utf8_lossy(bytes), mut problems) }
-    for p in problems { say("$root/servers: $p\n") }
-    wrong += problems.len()
     if std.sys.Fs.exists("$root/broker.settings")? {
         let command = std.sys.command(beside("broker")?)
         for a in ["check", "$root/broker.settings"] { std.sys.arg(mut command, a) }
@@ -41,6 +53,12 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
     }
     if wrong == 0 { say("Everything looks right.\n") }
     wrong == 0
+}
+
+/// The names of the broker's keys.
+priv fn routes_of(root: str) -> Vec<str> needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read("$root/broker.settings") catch { _ => return [] }
+    [l.trim()[6..].trim().clone() for l in std.text.from_utf8_lossy(bytes).lines() if l.trim().starts_with("route ")]
 }
 
 /// Asks a server what it offers and writes that down. What the owner allowed stays allowed as long as

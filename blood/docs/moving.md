@@ -1,4 +1,26 @@
-# Coming from an earlier version
+# Coming from somewhere else
+
+## From Hermes or OpenClaw
+
+`harness import ~/.hermes` or `harness import ~/.openclaw` looks at what is there and says what it would take. Nothing in that folder is changed, and nothing from it is run. It takes:
+
+- who the agent is, into `agent.md`
+- short notes, as notes. Longer ones go into its folder `before/`, where it looks when it needs them
+- skills, with all their files
+
+It shows the routines it finds, so that you can tell the agent which of them you still want. Keys, conversations, plugins, MCP servers and channels stay behind: a key goes in with `harness key`, and your phone is paired with `harness phone`.
+
+| There | Here |
+| --- | --- |
+| `/branch`, `/fork`, `/rewind` | There is one conversation, and it doesn't end. Another agent is `harness new NAME` |
+| `/compress`, `/new` | Not needed. What was said is put away and found again by itself |
+| Learning skills by itself | `learns yes`, each with your yes |
+| Plugins | [Parts](parts.md), each in a sandbox and with what it may do agreed to by you |
+| Plugins that are reloaded | A part that is a file counts from the next turn on, after your yes to the change |
+| `cron` | Say it: "every weekday at eight, …" |
+| A choice of many providers | Anthropic, OpenAI, and whatever speaks like either of them |
+
+## From an earlier version in this repository
 
 Nothing is taken over by itself. The earlier versions stay as they are, and both can run next to each other as long as they don't answer for the same account.
 

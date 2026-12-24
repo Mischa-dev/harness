@@ -172,6 +172,8 @@ pub enum Event {
     Attached { key: str, call: u64, trust: Trust, about: str }
     /// The provider won't answer this request, and `said` why. Asked again, it would say the same.
     Refused { said: str }
+    /// The model call that is running was cut short, and can't have cost more than this by then.
+    Cut { cost: u64 }
 }
 
 /// A call that the code of a job asks for. `asked` tells whether it asks for the same when it runs again.

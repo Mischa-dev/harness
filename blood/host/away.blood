@@ -49,8 +49,7 @@ pub layer harness.agent.Mind.Away(move name: str, broker: harness.net.Address, m
                 if Office.watched() { Office.tell(name, "{\"thinking\":${std.json.encode(model.model)}}") }
                 return true
             } catch {
-                harness.agent.NoAnswer { why: .Busy, .. } => {}
-                _ => ?
+                e => if !e.elsewhere() || e.theirs && i + 1 >= ways.len() { fail e }
             }
             continue(i + 1)
         }
@@ -171,11 +170,12 @@ priv fn Calls.over(mut c: Calls, n: u64, move end: Result<harness.core.Reply, ha
     let s: Option<Sent> = try c.all.swap_remove(i)
     let .Some(s) = move s else { return }
     if i < c.all.len() { c.places.insert(c.all[i].n, i) }
+    let elsewhere = if end is .Err(e) { e.elsewhere() } else { false }
     let event: harness.core.Event = match move end {
         .Ok(reply) => .Replied { cost: s.call.profile.cost(reply.usage), reply }
         .Err(e) => e.event()
     }
     let (name, model) = (s.name.clone(), s.call.profile.model.clone())
     s.close()
-    Office.answered(name, n, event, model)
+    Office.answered(name, n, event, model, elsewhere)
 }

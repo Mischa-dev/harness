@@ -24,8 +24,8 @@ namespace harness.host
 const BEHIND: u64 = 4_194_304
 /// More than this many wait outside.
 const CLIENTS: u64 = 1024
-/// The longest line a client may send.
-const LINE: u64 = 1_048_576
+/// The longest line a client may send. Files can go in it.
+const LINE: u64 = 16_777_216
 
 linear struct Client {
     fd: std.os.Fd
@@ -164,7 +164,7 @@ fn Client.obey(mut c: Client, line: str) -> bool needs { Office, std.sys.Clock }
     if ask.get_view("files") is .Some(list) {
         let (all, trouble) = Office.keep(name, list, c.same_user, tells)
         // Without its files the message may mean something else, so it doesn't go either.
-        if trouble != "" { c.say(name, "{\"trouble\":${std.json.encode(trouble)}}"); return true }
+        if trouble != "" { c.say(name, "{\"trouble\":${std.json.encode(trouble)},\"key\":${std.json.encode(harness.own.text(ask, "key"))}}"); return true }
         files = all
     }
     for e in harness.agent.events_in(ask, key, harness.kept.lines(files)) {

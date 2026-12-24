@@ -137,7 +137,7 @@ const CURIOUS: u64 = 256
 const NAMES: u64 = 1_000
 
 /// The board, and a way to wake the thread that watches the sockets.
-pub service Office {
+pub shareable service Office {
     /// Leaves something for an agent that is lost if this program dies now. What mustn't be goes
     /// through [[harness.agent.send]]. Answers false if there is no such agent.
     fn leave(name: str, event: harness.core.Event) -> bool
@@ -193,7 +193,8 @@ pub service Office {
     fn cuts() -> Vec<u64>
     /// How call `n` of `name` ended, and which model answered. It wakes the agent, unless nobody waits for
     /// this call any more.
-    fn answered(name: str, n: u64, event: harness.core.Event, model: str)
+    /// `elsewhere` means that the next of its models may do better.
+    fn answered(name: str, n: u64, event: harness.core.Event, model: str, elsewhere: bool)
     fn is_away(name: str) -> bool
     fn unreached(name: str) -> bool
     /// Which model to ask, and whoever asks has to say how that went with [[Office.sent]].
@@ -469,11 +470,11 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
     }
     fn outgoing() -> Option<Sent> { board.with_mutex { mut b => try b.outgoing.pop_linear() } }
     fn cuts() -> Vec<u64> { board.with_mutex { mut b => std.mem.take(mut b.cuts) } }
-    fn answered(name: str, n: u64, event: harness.core.Event, model: str) {
+    fn answered(name: str, n: u64, event: harness.core.Event, model: str, elsewhere: bool) {
         board.with_mutex { mut b =>
             let .Some(a) = b.away.lookup(name) else { return }
             if a.n != n { return }
-            let again = event is .Failed { why: .Busy, .. } && a.more
+            let again = elsewhere && a.more
             b.away.insert(name.clone(), Away { stage: if again { .Unreached } else { .Back }, ..a })
             let i = b.desk(name)
             if event is .Replied { .. } { b.desks[i].mail.push(.Model { id: model.clone() }) }

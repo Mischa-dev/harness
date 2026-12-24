@@ -1,0 +1,75 @@
+namespace harness.skills
+
+fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(path[..path.rfind("/") ?? 0].clone())?
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+test "what a skill says about itself is read in every way that people write it" {
+    for (written, meant) in [
+        ("How to make tea.", "How to make tea."),
+        ("\"Tea: the \\\"right\\\" way\"", "Tea: the \"right\" way"),
+        ("'It''s tea'", "It's tea"),
+        (">\n  How to make\n  tea.", "How to make tea."),
+        (">-\n  How to make\n\n  tea.", "How to make tea."),
+        ("|\n  How to make tea.", "How to make tea."),
+        ("How to\n  make tea.", "How to make tea."),
+        ("", ""),
+    ] {
+        assert about("---\nname: tea\ndescription: $written\nlicense: MIT\n---\ndescription: not this\n") == meant
+    }
+    assert about("description: no lines around it") == "" && about("") == ""
+    assert about("---\ndescription: ${"é".repeat(2_000)}\n---\n").len() <= LONGEST + 3
+}
+
+test "skills are found in folders that sort them, and the same name twice stays apart" {
+    provide { std.sys.MemFs } {
+        put("/s/tea/SKILL.md", "---\ndescription: a\n---\n")?
+        put("/s/kitchen/tea/SKILL.md", "---\ndescription: b\n---\n")?
+        put("/s/kitchen/bread/SKILL.md", "no head")?
+        put("/s/kitchen/DESCRIPTION.md", "x")?
+        put("/s/.hidden/x/SKILL.md", "x")?
+        put("/s/1/2/3/4/5/SKILL.md", "x")?
+        let all = all_in("/s")
+        assert [s.name.clone() for s in all] == ["bread", "kitchen/tea", "tea"]
+    }
+}
+
+test "only the files of a skill can be read with it" {
+    provide { std.sys.MemFs } {
+        put("/h/secret", "key")?
+        put("/h/s/office/tea/SKILL.md", "Boil water.\n")?
+        put("/h/s/office/tea/scripts/boil.py", "print(1)")?
+        put("/h/s/office/tea/kinds.md", "green")?
+        assert read("/h/s", "tea", "", "/skills") is .Ok(t) && t.starts_with("Boil water.\n\n[Its files") && t.contains("kinds.md, scripts/boil.py") && t.contains("/skills/office/tea,")
+        assert read("/h/s", "tea", "", "") is .Ok(t) && !t.contains("programs")
+        assert read("/h/s", "office/tea", "scripts/boil.py", "") == .Ok("print(1)")
+        for file in ["../../../secret", "/h/secret", "scripts/../kinds.md", "scripts", ".", "none"] { assert read("/h/s", "tea", file, "") is .Err(_) }
+        for name in ["../..", "", "office", "/h/s/office/tea"] { assert read("/h/s", name, "", "") is .Err(_) }
+    }
+}
+
+test "copying takes whole skills, and leaves those that are there" {
+    provide { std.sys.MemFs } {
+        put("/from/a/b/SKILL.md", "new")?
+        put("/from/a/b/x/y.txt", "y")?
+        put("/from/c/SKILL.md", "new")?
+        put("/to/c/SKILL.md", "mine")?
+        assert take("/from", "/to")? == 1
+        assert std.sys.Fs.read("/to/a/b/x/y.txt")? == std.bytes.of_str("y") && std.sys.Fs.read("/to/c/SKILL.md")? == std.bytes.of_str("mine")
+    }
+}
+
+test "an agent writes skills of its own, and none of anybody else's" {
+    provide { std.sys.MemFs } {
+        put("/s/tea/SKILL.md", "---\ndescription: mine\n---\nBoil.\n")?
+        assert learn("/s", "tea", "x", "y")? is .Err(_)
+        for name in ["", "../x", "A", "a/b", "-a", "a b", ".a"] { assert learn("/s", name, "x", "y")? is .Err(_) }
+        assert learn("/s", "bread", "  ", "y")? is .Err(_) && learn("/s", "bread", "x", "\n")? is .Err(_)
+        assert learn("/s", "bread", "When \"bread\"\nis wanted\n---\nname: evil", "Flour first.")? is .Ok(_)
+        let all = all_in("/s")
+        assert all.len() == 2 && all[0].name == "bread" && all[0].own && all[0].about == "When \"bread\" is wanted --- name: evil"
+        assert learn("/s", "bread", "again", "Water first.")? is .Ok(_)
+        assert read("/s", "bread", "", "") is .Ok(t) && t.contains("Water first.") && !t.contains("Flour")
+    }
+}

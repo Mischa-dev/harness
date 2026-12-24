@@ -146,49 +146,58 @@ priv fn change(mut request: harness.core.Request, v: std.json.Value, models: Vec
 fn drive(parts: Vec<Part>, walls: harness.policy.Policy, job: harness.core.Job, me: harness.policy.Caller) -> harness.agent.Driven
     needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } {
     let found = parts.find_index { p => if job.part == "" { p.shape.loop_ } else { p.name == job.part } }
-    let .Some(i) = found else { return .{ events: [.Settled { job: job.n, words: "the part it belongs to isn't on any more", failed: true }] } }
+    let .Some(i) = found else { return .{ events: [ended_with(job, "the part it belongs to isn't on any more", true)] } }
     let p = parts[i]
     let colon = job.entry.find(":") ?? job.entry.len()
     let what = if job.part == "" { "loop" } else { job.entry[..colon].clone() }
     let name = if colon < job.entry.len() { job.entry[colon + 1..].clone() } else { "" }
     let input = if job.part == "" { "{\"text\":${std.json.encode(job.input)},\"to\":${std.json.encode(me.state.answers_to())}}" } else { job.input.clone() }
     let t = Trace {}
-    let done: Result<str, Broken> = try Run { part: p, me, walls, job: .Some(job), reads: false }.play(what, name, input, mut t)
+    let done: Result<str, Broken> = try Run { part: p, me, key: me.key, walls, job: .Some(job), reads: false }.play(what, name, input, mut t)
     let events = t.events.clone()
     if t.waits { return .{ events, ask: t.ask.clone() } }
     match done {
-        .Err(b) => events.push(.Settled { job: job.n, words: failed_words(p, b), failed: true })
+        .Err(b) => {
+            if t.outside && !b.has_only_own_words(p, job.input) { return read_first(job, failed_words(p, b), true, events, me) }
+            events.push(ended_with(job, failed_words(p, b), true))
+        }
         .Ok(value) => {
             let v = json(value)
             let words = if value == "null" { "" } else { words_of(v) }
             // It ended before it asked for all that it had asked for the last time.
             let end = the_end(words)
             if t.given < job.did.count({ d => d.asked != end && !(d.what is .Report { .. }) }) {
-                events.push(.Settled { job: job.n, words: failed_words(p, Broken { why: TOO_LATE }), failed: true })
+                events.push(ended_with(job, failed_words(p, Broken { why: TOO_LATE }), true))
                 return .{ events }
             }
-            if t.outside && !is_plain(v, p.source, job.input) { return read_first(job, words, events, me) }
+            if t.outside && !is_plain(v, p.source, job.input) { return read_first(job, words, false, events, me) }
             events.push(.Settled { job: job.n, words, failed: false })
         }
     }
     .{ events }
 }
 
-priv fn failed_words(p: Part, b: Broken) -> str { if b.line > 0 { "`${p.name}` failed on line ${b.line}: ${b.why}" } else { "`${p.name}` failed: ${b.why}" } }
+fn failed_words(p: Part, b: Broken) -> str { if b.line > 0 { "`${p.name}` failed on line ${b.line}: ${b.why}" } else { "`${p.name}` failed: ${b.why}" } }
 
 priv fn the_end(words: str) -> u64 { std.hash.xxh64("the end: $words", 0) }
 
 /// The end of a job that has seen outside words. A model with no tools says what they come down to, and
 /// only that goes on.
-priv fn read_first(job: harness.core.Job, words: str, move events: Vec<harness.core.Event>, me: harness.policy.Caller) -> harness.agent.Driven {
+priv fn read_first(job: harness.core.Job, words: str, failed: bool, move events: Vec<harness.core.Event>, me: harness.policy.Caller) -> harness.agent.Driven {
     let asked = the_end(words)
     for d in job.did { if d.asked == asked {
         let said = if d.what is .Reply(r) { r.words() } else { "" }
-        events.push(.Settled { job: job.n, words: if said.trim() == "" { "The reader had nothing to say about it." } else { said }, failed: false })
+        events.push(ended_with(job, if said.trim() == "" { "The reader had nothing to say about it." } else { said }, failed))
         return .{ events }
     } }
     events.push(.Thinks { job: job.n, asked, reserve: me.rules.reserve, offset: me.rules.offset })
     .{ events, ask: .Some(harness.core.Request {
         system: harness.agent.READER.clone(), tools: [], stable: 0, max_output: 4_096, messages: [.{ role: .User, parts: [.Text(words.clone())] }],
     }) }
+}
+
+/// Whoever gave a command hears how it went, also if it went wrong. For anything else that is up to the agent.
+priv fn ended_with(job: harness.core.Job, words: str, failed: bool) -> harness.core.Event {
+    let theirs = job.part != "" && job.to != ""
+    .Settled { job: job.n, words: if failed && theirs { "/${job.entry[(job.entry.find(":") ?? 0) + 1..]} didn't work: $words" } else { words.clone() }, failed: failed && !theirs }
 }

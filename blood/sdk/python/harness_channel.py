@@ -72,7 +72,13 @@ class Channel:
         `name` is what they call themselves. Where many people talk, `at` is the place that an answer goes
         to, and `place` what it is called. `optional`: it needs no answer, and can
         wait unless it is `urgent`. `passed_on`: they didn't write it.
-        `files` have a `path`, or a `name` and `data` in base64."""
+        `files` have a `path`, or a `name` and `data` in base64.
+
+        `/stop` and `/resume` alone are for the harness, and only count from the owner."""
+        if text.strip() in ("/stop", "/resume") and not passed_on and not files:
+            try: (self.stop if text.strip() == "/stop" else self.resume)(account, to)
+            except Refused as e: self.warn(f"{account} can't do that: {e}")
+            return True
         line = {"by": self._address(account), "key": str(key), "news" if passed_on else "say": text, "name": name}
         if at: line["at"] = self._address(at)
         if place: line["in"] = place

@@ -30,7 +30,7 @@ priv fn check_object(inside: str, schema: std.json.Value, v: std.json.Value) fai
         for j in 0..i {
             if keys.get(j) == name { fail Misfit { problem: "argument `$inside$name` is given twice" } }
         }
-        if property(schema, name) is .Some(spec) { check("$inside$name", spec, values.get(i))? } else if inside == "" || is_closed(schema) {
+        if property(schema, name) is .Some(spec) { check("$inside$name", spec, values.get(i))? } else if is_closed(schema, inside == "") {
             fail Misfit { problem: "unknown argument `$inside$name`" }
         }
     }
@@ -45,9 +45,11 @@ priv fn text_field(v: std.json.Value, key: str) -> Option<str> {
     if v.get_view(key) is .Some(field) { field.as_str() } else { .None }
 }
 
-/// An object inside the arguments may have more than was said about it, unless its schema says no.
-priv fn is_closed(schema: std.json.Value) -> bool {
-    schema.get_view("additionalProperties") is .Some(more) && more is .Bool { value: false }
+/// Whether there may be nothing but what the schema names. If it doesn't say, that holds for the arguments themselves, and
+/// an object inside them may have more.
+priv fn is_closed(schema: std.json.Value, outermost: bool) -> bool {
+    if schema.get_view("additionalProperties") is .Some(more) { if more is .Bool { value } { return !value } }
+    outermost
 }
 
 priv fn check(name: str, spec: std.json.Value, v: std.json.Value) fails { Misfit } {

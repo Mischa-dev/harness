@@ -411,6 +411,14 @@ class Ported(Case):
         self.assertEqual(int(b.call("/p/api/x", headers=[right, right]).raw.split()[1]), 400)
         self.assertEqual(len(p.requests), 2)
 
+    def test_a_part_never_gets_a_key_back(self):
+        p = self.provider(lambda c: c.answer_all(b"you sent " + KEY.encode(), headers=["x-you-sent: Bearer " + KEY]))
+        b = self.broker({"p": p.base(rest="/api")})
+        a = b.call("/p/api/x", headers=[f"x-harness-for: localhost:{p.port}"])
+        self.assertEqual((a.status, a.body, a.headers["x-you-sent"]), (200, b"you sent " + b"*" * len(KEY), "Bearer " + "*" * len(KEY)))
+        self.assertIn(KEY.encode(), b.call("/p/api/x").body)
+        HEARD.pop()
+
     def test_system_proxies_are_ignored(self):
         p = self.provider(cert="good")
         env = {k: "http://127.0.0.1:1" for k in ["http_proxy", "https_proxy", "HTTPS_PROXY", "ALL_PROXY"]}
@@ -981,6 +989,24 @@ class Settings(Case):
         r = p.requests[0]
         self.assertEqual((r.get("anthropic-version"), r.get("x-api-key"), r.get("authorization")), (["2023-06-01"], [KEY], []))
 
+    def test_a_folder_that_moves_and_settings_that_change(self):
+        p = self.provider(); folder = path("moves"); os.mkdir(folder); key = "test-key-" + secrets.token_hex(24)
+        def put(name, text): write("moves/" + name, text)
+        text = f"socket s.sock\nroute p\nupstream {p.base('127.0.0.1')}\nkey_header x-api-key\nkey_file key\n"
+        put("key", KEY); put("conf", text)
+        os.rename(folder, folder + "2"); os.symlink(folder + "2", folder)
+        b = Broker.__new__(Broker); b.settings, b.socket, b.env, b.said = folder + "2/conf", folder + "2/s.sock", {"PATH": os.environ["PATH"]}, ""
+        b.start(); self.addCleanup(b.stop)
+        self.assertEqual(b.call().status, 200); self.assertIn(KEY, repr(vars(p.requests[-1])))
+        # A new route and another key. Who is in the middle of a call isn't disturbed.
+        slow = b.dial(); slow.sendall(b"POST /p/x HTTP/1.1\r\nhost: localhost\r\ncontent-length: 2\r\n\r\n{")
+        time.sleep(0.05); put("key", key); put("conf", text + text[text.index("route"):].replace("route p", "route q"))
+        self.assertEqual(b.call("/q/x").status, 404); slow.sendall(b"}"); self.assertIn(b" 200 ", read_all(slow)[:20]); self.assertIn(KEY, repr(vars(p.requests[-1])))
+        self.assertEqual(b.call("/q/x").status, 200); self.assertIn(key, repr(vars(p.requests[-1]))); self.assertNotIn(KEY, repr(vars(p.requests[-1])))
+        # With a mistake in them the old ones stay.
+        put("conf", text.replace("route p", "route p/p")); self.assertEqual(b.call("/q/x").status, 200)
+        b.stop(); self.assertIn("The old ones stay", b.said)
+
     def test_a_key_in_the_path(self):
         p = self.provider(lambda c: (c.read(), c.answer(b"", "301 Moved", [f"location: /bot{KEY}/there"])), "good")
         conf = write("path.conf", settings(socket=path("y.sock"), upstream=p.base(), key_header=None, key_path="/bot"))
@@ -1022,7 +1048,7 @@ class Settings(Case):
             ("there is no route", f"socket {path('s')}\n"), ("nothing to listen", settings(socket=None)),
             ("tcp needs a token_file", "tcp 127.0.0.1:1\n" + settings(socket=None)),
             ("at least 32", f"token_file {write('short', 'x' * 31)}\n" + settings()),
-            ("full path", settings(socket="s.sock")), ("full path", settings(socket="/" + "s" * 107)),
+            ("too long", settings(socket="/" + "s" * 107)),
             ("between 1 and", "timeout 0\n" + settings()),
             ("user's number", "allow_uid root\n" + settings()),
             ("ca_file", settings(ca_file=path("missing"))), ("can't be read", settings(ca_file=write("junk", "x"))),

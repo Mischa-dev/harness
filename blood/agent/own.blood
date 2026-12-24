@@ -9,7 +9,7 @@ namespace harness.own
 /// The same `key` is the same message. After a crash it may come again, and then it must not go out
 /// twice. `back` is the address the turn answers. It's where an answer to these words is wanted, if
 /// there is one.
-pub service Outlet {
+pub shareable service Outlet {
     fn deliver(key: str, to: str, text: str, back: str) fails { harness.policy.ToolFailed }
 }
 

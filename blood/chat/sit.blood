@@ -177,7 +177,6 @@ fn sit(root: str, name: str, guardian: u64) -> u8 needs { Machine } fails { std.
             if k == .Ctrl("z") && guardian != 0 { pause(keyboard, before, mut screen, guardian); continue }
             wishes.append_move(t.press(k, now()))
         }
-        wishes.append_move(t.tick(now()))
         if t.lost && wishes.is_empty() && ears.reach(root) { come_back(mut t, mut ears) }
         for w in wishes {
             match w {
@@ -215,7 +214,6 @@ const ALONE: i64 = 50
 /// Milliseconds until something changes by itself.
 priv fn patience(t: Talk, keys: bool, now: i64) -> Option<u64> {
     if keys { return .Some(ALONE.to_u64()) }
-    if t.answer is .Some(a) { return .Some(std.num.max<i64>(a.1 - now, 1).to_u64()) }
     if t.lost { return .Some(500) }
     if t.busy { return .Some((1_000 - std.num.max<i64>(now - t.since, 0) % 1_000).to_u64()) }
     .None

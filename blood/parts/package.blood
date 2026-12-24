@@ -13,6 +13,6 @@ Package {
         Dep { name: "store", caps: [.Fs, .Random] },
         Dep { name: "agent", caps: [.Clock, .Fs, .Random] },
     ]
-    caps: [.Clock, .Fs, .Process, .Random]
-    test_caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio]
+    caps: [.Clock, .Fs, .Process, .Random, .Scheduler]
+    test_caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler, .Stdio]
 }

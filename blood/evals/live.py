@@ -158,9 +158,9 @@ def check_a_crew_and_one_agent_do_the_same_work(lab): return f"crew: {made(lab, 
 
 def main():
     if len(sys.argv) < 4: sys.exit(__doc__)
-    model, price, most = sys.argv[1], [float(x) for x in sys.argv[2].split(",")], float(sys.argv[3]); words = " ".join(sys.argv[4:]); bad = 0
-    ledger = pathlib.Path(tempfile.mkdtemp()) / "spent.json"; purse = forward.Purse(most, price, ledger)
-    way = forward.Forward("https://api.openai.com/v1/chat/completions", purse, waits=())
+    model, price, most = sys.argv[1], forward.prices(sys.argv[2], "https://api.openai.com"), float(sys.argv[3]); words = " ".join(sys.argv[4:]); bad = 0
+    ledger = pathlib.Path(tempfile.mkdtemp(prefix="live-")) / "spent.json"; purse = forward.Purse(most, price, ledger)
+    way = forward.Forward("https://api.openai.com/v1/chat/completions", purse, waits=(), model=model)
     def lab(model=model, **more): return Lab(model, price, way.pass_on, **more)
     for name, check in list(globals().items()):
         if not name.startswith("check_") or words not in name.replace("_", " "): continue
@@ -168,7 +168,7 @@ def main():
         try: print("ok   ", name[6:].replace("_", " "), "\n     ", check(lab), end="")
         except Exception as e: bad += 1; print("FAIL ", name[6:].replace("_", " "), "\n     ", type(e).__name__, str(e)[:1500], end="")
         print(f"  (${purse.spent['dollars'] - before:.4f})", flush=True)
-    print(f"spent ${purse.spent['dollars']:.4f} of ${most}, {purse.spent['calls']} requests"); sys.exit(bool(bad))
+    way.close(); print(f"spent ${purse.spent['dollars']:.4f} of ${most}, {purse.spent['calls']} requests"); sys.exit(bool(bad))
 
 
 if __name__ == "__main__": main()

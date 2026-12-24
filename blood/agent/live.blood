@@ -28,14 +28,19 @@ pub struct NoAnswer {
     pub retry_after_ms: u64 = 0
     /// Why a provider refused it, in its own words.
     pub said: str = ""
+    /// Only this provider, or only this model of it, says no: to the key, or because there is no money left or no such model.
+    pub theirs: bool = false
 }
+
+/// Whether another model could give an answer.
+pub fn NoAnswer.elsewhere(e: NoAnswer) -> bool { e.why is .Busy || e.theirs }
 
 pub fn NoAnswer.event(e: NoAnswer) -> harness.core.Event {
     if e.why is .Rejected { .Refused { said: e.said.clone() } } else { .Failed { why: e.why, retry_after_ms: e.retry_after_ms } }
 }
 
 /// The world around one running agent.
-pub service Door {
+pub shareable service Door {
     /// What arrived since the last time: words, answers, or the owner's stop.
     fn take() -> Vec<harness.core.Event> from {}
     /// Whether a letter may have come since this was last asked. One that is missed isn't lost, since
@@ -66,6 +71,8 @@ pub enum Shown {
     /// `said` is what the provider says about it, if it refused.
     Failed { why: harness.core.Failure, again: i64, said: str }
     Paused { why: str }
+    /// A part failed where nobody asked it anything, so nobody would hear of that.
+    Broke { part: str, why: str }
     /// It is on disk, so the work can begin.
     Hired(harness.core.Worker)
     /// Nobody waits for this worker any more, so it can stop.
@@ -123,7 +130,7 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
                 a.save()?
                 if Mind.unreached() {
                     // The next model hears at once of what can't wait.
-                    if pressing { a.note(.Failed { why: .Interrupted, retry_after_ms: 0 }) } else { a.send(setup)? }
+                    if pressing { a.note(.Cut { cost: 0 }); a.note(.Failed { why: .Interrupted, retry_after_ms: 0 }) } else { a.send(setup)? }
                     continue
                 }
                 // The answer comes with the mail. Should this program die before, what is on disk still
@@ -201,15 +208,34 @@ priv fn Agent.hear(mut a: Agent, setup: Setup, move e: harness.core.Event) needs
             let me = a.as_caller(setup, "")
             let kept = Moments.arrive(move e, me)
             a.state = std.mem.take(mut me.state)
-            for k in kept { a.note(k.clone()) }
+            a.note_all(kept)
             return
         }
         if e is .Replied { reply, .. } { a.settle(setup, reply) }
     }
     if e is .Answered { call, yes } && a.state.aside.any({ c => c.n == call && c.phase is .Held { .. } }) { Door.show(.Answered { call, yes }) }
+    if a.state.asking && e is .Halted | .Failed { why: .Interrupted | .Lost, .. } { let sent = a.sent(setup); a.note(.Cut { cost: a.state.cost_so_far(setup.rules, sent, now()) }) }
     let failed: Option<(harness.core.Failure, str)> = match e { .Failed { why, .. } => .Some((why, "")), .Refused { said } => .Some((.Rejected, said.clone())), _ => .None }
     a.note(e)
     if failed is .Some(f) { Door.show(.Failed { why: f.0, again: if a.state.retry_at > now() { a.state.retry_at } else { 0 }, said: f.1.clone() }) }
+}
+
+/// How many bytes went out with the question that is open. The code of a job asks for the same again.
+priv fn Agent.sent(mut a: Agent, setup: Setup) -> u64 needs { Moments, std.sys.Clock } {
+    let job = a.state.parts.thinks
+    if job == 0 { return setup.system.len() + a.state.size() }
+    let .Some(r) = a.drive(setup, job).ask else { return 0 }
+    let n = r.system.len()
+    for m in r.messages { for p in m.parts { n += p.size() } }
+    n
+}
+
+/// What parts want to be written down. That one of them failed is for the owner's eyes too.
+priv fn Agent.note_all(mut a: Agent, events: Vec<harness.core.Event>) needs { Door, std.sys.Clock } {
+    for e in events {
+        if e is .Trouble { part, what } { Door.show(.Broke { part: part.clone(), why: what.clone() }) }
+        a.note(e.clone())
+    }
 }
 
 /// The agent as its tools and parts see it. Its state is lent, and has to be put back.
@@ -218,33 +244,34 @@ priv fn Agent.as_caller(mut a: Agent, setup: Setup, key: str) -> harness.policy.
 }
 
 /// What a turn gets to know, if a part looks that up.
-priv fn Agent.recall(mut a: Agent, setup: Setup) -> Option<str> needs { Moments, std.sys.Clock } {
+priv fn Agent.recall(mut a: Agent, setup: Setup) -> Option<str> needs { Moments, Door, std.sys.Clock } {
     if !Moments.any() { return .None }
     let me = a.as_caller(setup, "")
     let events: Vec<harness.core.Event> = []
     let text = Moments.recall(me, mut events)
     a.state = std.mem.take(mut me.state)
-    for e in events { a.note(e.clone()) }
+    a.note_all(events)
     text
 }
 
 /// If a turn is about to start, whatever parts want it to know.
-priv fn Agent.add(mut a: Agent, setup: Setup) needs { Moments, std.sys.Clock } {
+priv fn Agent.add(mut a: Agent, setup: Setup) needs { Moments, Door, std.sys.Clock } {
     if !Moments.any() || a.state.turn is .Some(_) { return }
     let me = a.as_caller(setup, "")
     let events = Moments.turn(me)
     a.state = std.mem.take(mut me.state)
-    for e in events { a.note(e.clone()) }
+    a.note_all(events)
 }
 
 /// If this reply ends the turn, a part may know of something that is missing.
-priv fn Agent.settle(mut a: Agent, setup: Setup, reply: harness.core.Reply) needs { Moments, std.sys.Clock } {
+priv fn Agent.settle(mut a: Agent, setup: Setup, reply: harness.core.Reply) needs { Moments, Door, std.sys.Clock } {
     let .Some(t) = a.state.turn else { return }
-    if t.job != 0 || t.closing || reply.stop != .Done || reply.parts.any({ p => p is .Call { .. } }) { return }
+    // Each time costs an answer more, so a part that is never content can't go on for ever.
+    if t.nudged >= harness.core.MOST_NUDGES || t.job != 0 || t.closing || reply.stop != .Done || reply.parts.any({ p => p is .Call { .. } }) { return }
     let me = a.as_caller(setup, "")
     let events = Moments.settle(reply.words(), me)
     a.state = std.mem.take(mut me.state)
-    for e in events { a.note(e.clone()) }
+    a.note_all(events)
 }
 
 priv fn Agent.drive(mut a: Agent, setup: Setup, n: u64) -> Driven needs { Moments, std.sys.Clock } {
@@ -277,7 +304,7 @@ priv fn Agent.send(mut a: Agent, setup: Setup) needs { Moments, Album, Mind, Doo
         let me = a.as_caller(setup, "")
         let events = Moments.ask(mut request, me)
         a.state = std.mem.take(mut me.state)
-        for e in events { a.note(e.clone()) }
+        a.note_all(events)
     }
     Album.show(mut request)
     let event = put(request)
@@ -480,7 +507,7 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
 priv fn Agent.came(mut a: Agent, n: u64, name: str, out: Result<harness.policy.Output, harness.policy.ToolFailed>) needs { Album, Door, std.sys.Clock } {
     let (text, failed, outside): (str, bool, bool) = match out {
         .Ok(o) => {
-            for e in o.events { a.note(e.clone()) }
+            a.note_all(o.events)
             for e in o.events { if e is .Wiped { words } { for w in Album.erase(a.name, words) { a.note(w.clone()) } } }
             (o.text.clone(), false, o.outside)
         }

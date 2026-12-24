@@ -81,7 +81,7 @@ fn Open.several(mut o: Open, s: Server, values: Vec<str>, asks: Vec<Ask>, until:
 /// One more call in a session that is open already, with room of its own for the answer.
 priv fn beside(ready: Option<Trouble>, session: str, version: str, id: u64, s: Server, a: Ask, until: u64) -> Result<std.json.Value, Trouble> needs { Http, std.sys.Clock, std.sys.Process } {
     if ready is .Some(t) { return .Err(t.clone()) }
-    let o = Open { up: true, talk: harness.child.Talk.none(), event: std.bytes.Bytes.new(), questions: 0, session: session.clone(), version: version.clone(), next: id, seals: .None, used: 0 }
+    let o = Open { up: true, talk: harness.child.Talk.none(), event: std.bytes.Bytes.new(), questions: 0, session: session.clone(), version: version.clone(), next: id, seals: .None, used: 0, idle: s.idle }
     let word: Result<Word, Trouble> = try o.ask(s, "tools/call", params_of(a), until)
     o.drop()
     match word { .Ok(w) => .Ok(result_in(w)), .Err(t) => .Err(t.clone()) }

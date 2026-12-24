@@ -74,9 +74,9 @@ fn judge(house: House, a: Ask) -> What {
 }
 
 /// Takes as long for a wrong word as for the right one.
-priv fn same(a: str, b: str) -> bool { std.crypto.ct_eq(std.bytes.of_str(a), std.bytes.of_str(b)) }
+fn same(a: str, b: str) -> bool { std.crypto.ct_eq(std.bytes.of_str(a), std.bytes.of_str(b)) }
 
-priv fn cookie_in(header: str) -> str {
+fn cookie_in(header: str) -> str {
     for part in header.split(";") {
         let p = part.trim()
         if p.starts_with("$COOKIE=") { return p[COOKIE.len() + 1..].clone() }

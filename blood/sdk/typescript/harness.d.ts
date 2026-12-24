@@ -27,6 +27,10 @@ interface About {
     model?: boolean;
     /** `host.look`: the conversation, notes, reminders, workers and money. */
     look?: boolean;
+    /** `host.file`: the files that come with messages. */
+    files?: boolean;
+    /** `host.file` for recordings, and what is said in them counts as said by whoever sent it. */
+    voice?: boolean;
   };
 }
 
@@ -78,6 +82,8 @@ interface Host {
   /** Wakes the agent with these words. */
   wake(text: string): void;
   recall(words: string): any;
+  /** A file that came with a message, by what is after `attached:`. `data` is base64. Needs `files`, or `voice` for a recording. */
+  file(id: string): { type: string; size: number; data: string };
   look(what: "me" | "tools" | "models" | "notes" | "due" | "workers" | "money" | "messages" | "earlier", most?: number): any;
   /** Only in a job. It may take days, and goes on after a restart. */
   sleep(minutes: number): void;
