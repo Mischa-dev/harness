@@ -1,75 +1,27 @@
 /// A server that is a program on this machine. Each message is one line on its input or output.
 namespace harness.mcp
 
-/// `env` has its whole environment, as `NAME=value`.
-///
-/// It starts in a process group of its own, so ending it ends everything it started.
-fn launch(server: str, path: str, args: Vec<str>, env: Vec<str>, folder: str) -> std.sys.IoChild
-    needs { std.sys.Process } fails { Trouble } {
-    let command = std.sys.command(path)
-    for a in args { std.sys.arg(mut command, a) }
-    command.cwd = if folder == "" { "/" } else { folder.clone() }
-    command.env = .Some(env.clone())
-    let pipes = std.sys.SpawnOptions.piped()
-    // Kept, it could fill the memory. Unread, it would stop the program.
-    pipes.stderr = .Null
-    try { std.sys.spawn_io(command, pipes)? } catch {
-        _ => fail Trouble { why: "the server `$server` couldn't be started", kind: .No }
-    }
-}
-
-/// Writes one message. While the program doesn't take it, what it says meanwhile is read, so the two
-/// can't wait for each other.
+/// Writes one message.
 fn Open.write(mut o: Open, server: str, message: str, until: u64) needs { std.sys.Clock, std.sys.Process } fails { Trouble } {
-    let bytes = std.bytes.Bytes.with_capacity(message.len() + 1)
-    bytes.push_str(message)
-    bytes.push_byte('\n')
-    while bytes.len() > 0 {
-        let step: Result<u64, std.sys.IoError> = try o.child[0].write_some(bytes.view_of())
-        match step {
-            .Ok(n) => bytes.consume(n)
-            .Err(e) => {
-                // It never got the whole line, so it can't have acted on it.
-                if !(e.kind is .WouldBlock) { fail o.lost(server, "is gone", .Gone) }
-                if std.sys.Clock.now() >= until { fail o.lost(server, "doesn't listen", .No) }
-                o.fill(server, 10_000_000)?
-            }
-        }
-    }
+    o.talk.write(message, until) catch { l => fail o.lost(server, l) }
 }
 
-/// Where the next line in `input` starts and ends. It stays there until the next read.
+/// Where the next message is in what arrived.
 fn Open.next_line(mut o: Open, server: str, until: u64) -> (u64, u64) needs { std.sys.Clock, std.sys.Process } fails { Trouble } {
-    o.input.consume(o.read)
-    o.read = 0
-    let looked: u64 = 0
-    loop {
-        if std.bytes.find_byte_opt(o.input.view_of()[looked..o.input.len()], '\n') is .Some(at) {
-            o.read = looked + at + 1
-            return (0, looked + at)
-        }
-        looked = o.input.len()
-        let now = std.sys.Clock.now()
-        if now >= until { fail o.lost(server, "took too long", .Unsure) }
-        o.fill(server, until - now)?
-    }
-}
-
-/// Reads what the program says, or nothing if it is quiet for `wait` nanoseconds.
-fn Open.fill(mut o: Open, server: str, wait: u64) needs { std.sys.Process } fails { Trouble } {
-    let got: Result<u64, std.sys.IoError> = try o.child[0].read_stdout_within(mut o.input, wait)
-    match got {
-        .Ok(0) => fail o.lost(server, "stopped before it answered", .Unsure)
-        .Ok(n) => {
-            o.heard += n
-            if o.heard > MOST { fail o.lost(server, "said far too much", .Unsure) }
-        }
-        .Err(e) => if !(e.kind is .TimedOut) { fail o.lost(server, "can't be heard", .Unsure) }
-    }
+    o.talk.next_line(until) catch { l => fail o.lost(server, l) }
 }
 
 /// Whatever went wrong, a program in an unknown state isn't used again.
-fn Open.lost(mut o: Open, server: str, what: str, kind: Kind) -> Trouble needs { std.sys.Process } {
+priv fn Open.lost(mut o: Open, server: str, how: harness.lines.Lost) -> Trouble needs { std.sys.Process } {
     o.close()
+    let (what, kind): (str, Kind) = match how {
+        // It never got the whole line, so it can't have acted on it.
+        .Gone => ("is gone", .Gone)
+        .Deaf => ("doesn't listen", .No)
+        .Late => ("took too long", .Unsure)
+        .Ended => ("stopped before it answered", .Unsure)
+        .TooMuch => ("said far too much", .Unsure)
+        .Unheard => ("can't be heard", .Unsure)
+    }
     Trouble { why: "the server `$server` $what", kind }
 }

@@ -25,7 +25,7 @@ pub enum Kind {
 }
 
 /// The most a server may send before it has answered one request.
-const MOST: u64 = 2_097_152
+const MOST: u64 = harness.lines.MOST
 const MOST_TOOLS: u64 = 200
 const MOST_PAGES: u64 = 20
 /// Questions a server may ask while we wait for its answer.
@@ -37,15 +37,11 @@ const HELLO: str = "{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"cl
 linear struct Open {
     /// The server has said hello.
     up: bool
-    /// The program, if it is one and it runs.
-    child: Vec<std.sys.IoChild>
-    /// What arrived. Everything before `read` has been dealt with.
-    input: std.bytes.Bytes
-    read: u64
+    /// The program, if it is one and it runs, and what arrived from whoever it is.
+    talk: harness.lines.Talk
     /// The data of an event that isn't complete yet.
     event: std.bytes.Bytes
-    /// Bytes and questions since the last request.
-    heard: u64
+    /// Questions since the last request.
     questions: u64
     session: str
     version: str
@@ -57,27 +53,24 @@ linear struct Open {
 
 fn Open.new() -> Open {
     Open {
-        up: false, child: Vec.new_linear<std.sys.IoChild>(), input: std.bytes.Bytes.new(), read: 0,
-        event: std.bytes.Bytes.new(), heard: 0, questions: 0, session: "", version: "", next: 1, seals: .None, used: 0,
+        up: false, talk: harness.lines.Talk.none(),
+        event: std.bytes.Bytes.new(), questions: 0, session: "", version: "", next: 1, seals: .None, used: 0,
     }
 }
 
 /// Ends the program, with everything it started, and forgets the session.
 fn Open.close(mut o: Open) needs { std.sys.Process } {
-    let ended = std.mem.replace(mut o.child, Vec.new_linear<std.sys.IoChild>())
-    ended.drain_with { move c => std.sys.IoChild.abort(move c) }
+    o.talk.end()
     o.up = false
     o.session = ""
     o.version = ""
     o.seals = .None
-    o.input = std.bytes.Bytes.new()
     o.event = std.bytes.Bytes.new()
-    o.read = 0
 }
 
 fn Open.drop(move o: Open) needs { std.sys.Process } {
-    let Open { child, .. } = move o
-    child.drain_with { move c => std.sys.IoChild.abort(move c) }
+    let Open { talk, .. } = move o
+    talk.drop()
 }
 
 /// Calls a tool. With a `seal`, only if the server still describes it the way the owner saw it.
@@ -101,7 +94,9 @@ fn Open.start(mut o: Open, s: Server, values: Vec<str>, until: u64)
     needs { Http, std.sys.Clock, std.sys.Process } fails { Trouble } {
     if o.up { return }
     o.close()
-    if s.reach is .Program { path, args, folder, .. } { o.child.push_linear(launch(s.name, path, args, values, folder)?) }
+    if s.reach is .Program { path, args, folder, .. } {
+        o.talk.start(path, args, values, folder, false) catch { _ => fail Trouble { why: "the server `${s.name}` couldn't be started", kind: .No } }
+    }
     let .Answer(hello) = o.ask(s, "initialize", HELLO, until)? else {
         fail Trouble { why: "the server `${s.name}` refused to start", kind: .No }
     }
@@ -189,7 +184,7 @@ fn Open.ask(mut o: Open, s: Server, method: str, params: str, until: u64) -> Wor
     needs { Http, std.sys.Clock, std.sys.Process } fails { Trouble } {
     let id = o.next
     o.next += 1
-    o.heard = 0
+    o.talk.heard = 0
     o.questions = 0
     let message = "{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"$method\",\"params\":$params}"
     match s.reach {
@@ -198,7 +193,7 @@ fn Open.ask(mut o: Open, s: Server, method: str, params: str, until: u64) -> Wor
             o.write(s.name, message, until)?
             loop {
                 let line = o.next_line(s.name, until)?
-                let word = read_word(o.input.view_range(line.0, line.1), id)
+                let word = read_word(o.talk.input.view_range(line.0, line.1), id)
                 match word {
                     .Question(answer) => if o.may_ask() { o.write(s.name, answer, until)? }
                     .Changed => o.seals = .None
