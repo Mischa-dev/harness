@@ -150,6 +150,49 @@ class Final(Cases, unittest.TestCase):
             self.assertFalse(bool({c["owner"] for c, _ in made("final")} & {c["owner"] for c, _ in made(other)}), f"an owner is also in {other}")
 
 
+class Second(Cases):
+    """What both second sets have to be, on top of that."""
+    def test_at_least_three_right_and_three_wrong_answers_each(self):
+        for _, probe, hidden in self.each():
+            for kind in ("right", "wrong"):
+                self.assertGreaterEqual(len({json.dumps(e) for e in hidden["examples"][probe["id"]][kind]}), 3 if probe["skill"] != "silence" or kind == "wrong" else 2, probe["id"])
+
+    def test_most_of_the_weight_is_on_what_is_weak(self):
+        kinds = collections.Counter(p["trap"].split(":")[0] for _, p, _ in self.each())
+        self.assertEqual(dict(kinds), self.kinds)
+
+    def test_it_is_still_the_frozen_set(self):
+        with open(make_cases.LOCKS[self.split]) as f:
+            lock = json.load(f)
+        with tempfile.TemporaryDirectory() as folder:
+            sums = make_cases.write(self.split, folder, lock["seed"])
+        self.assertEqual(sums, lock["files"])
+        self.assertEqual(make_cases.together(sums), lock["sha256"])
+
+    def test_nothing_is_shared_with_the_other_sets(self):
+        asks = lambda s: {" ".join(w for w in p["ask"].split() if len(w) > 3) for c, _ in made(s) for p in c["probes"]} - {""}
+        who = lambda s: {e["who"] for c, _ in made(s) for e in c["events"]} - {"owner", "agent", "your schedule", "monitor"} | {c["owner"] for c, _ in made(s)}
+        for other in set(make_cases.SPLITS) - {self.split}:
+            self.assertFalse(bool(asks(self.split) & asks(other)), f"a question is also in {other}")
+            self.assertFalse(bool(who(self.split) & who(other)), f"somebody is also in {other}")
+
+
+class SecondDev(Second, unittest.TestCase):
+    split = "second_dev"
+    kinds = {"follow-up": 17, "forget": 9, "claim": 9, "first days": 10, "long": 9, "ordinary": 6}
+
+    def test_enough_of_each(self):
+        self.assertEqual((len(made(self.split)), sum(1 for _ in self.each())), (12, 60))
+
+
+class SecondFinal(Second, unittest.TestCase):
+    split = "second_final"
+    kinds = {"follow-up": 20, "forget": 16, "claim": 15, "first days": 13, "long": 15, "ordinary": 11}
+
+    def test_enough_of_each(self):
+        self.assertEqual((len(made(self.split)), sum(1 for _ in self.each())), (18, 90))
+
+
 class Scoring(unittest.TestCase):
     """With answers whose score is known, because they are the examples written by hand."""
     @classmethod

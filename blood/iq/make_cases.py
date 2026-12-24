@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Writes the made-up histories and their questions.
 
-    make_cases.py --split dev|held|final [--seed N] [--out FOLDER] [--only ID]
-    make_cases.py --lock [held|final]    freeze a set as it is made now, `held` if none is named.
+    make_cases.py --split SET [--seed N] [--out FOLDER] [--only ID]
+                                         dev, held, final, second_dev or second_final
+    make_cases.py --lock [SET]           freeze a set as it is made now, `held` if none is named.
                                          Changing it later makes every score from before worthless
 
 The same seed gives the same bytes. One file for each case, and `examples.json` with answers written
@@ -14,7 +15,8 @@ import casekit
 
 SEED = 1
 LOCK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "held.lock")
-LOCKS = {"held": LOCK, "final": os.path.join(os.path.dirname(LOCK), "final.lock")}
+LOCKS = {"held": LOCK, **{s: os.path.join(os.path.dirname(LOCK), s + ".lock") for s in ("final", "second_dev", "second_final")}}
+SPLITS = ["dev", *LOCKS]
 
 
 def make(split, seed=SEED, only=None):
@@ -61,7 +63,7 @@ def lock(split="held"):
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("--split", choices=["dev", "held", "final"])
+    a.add_argument("--split", choices=SPLITS)
     a.add_argument("--lock", nargs="?", const="held", choices=list(LOCKS))
     a.add_argument("--seed", type=int, default=SEED)
     a.add_argument("--out", help="default: cases/SPLIT beside this program, which git ignores")

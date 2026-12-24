@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Can the questions be answered at all, and can they be answered without the history?
 
-    oracle.py --split dev|held --with oracle|nothing [--model qwen3-4b] [--address URL] [--minutes N] > answers.jsonl
+    oracle.py --split dev|held|second_dev --with oracle|nothing [--model qwen3-4b] [--address URL] [--minutes N] > answers.jsonl
 
 `oracle` shows a model only the events that hold the answer, `nothing` shows it none. What it gets
 right with `nothing` is luck, or a question that guesses can answer. It goes on where an earlier run
@@ -96,7 +96,7 @@ def answer(address, case, probe, mode):
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("--split", choices=["dev", "held"], required=True)
+    a.add_argument("--split", choices=["dev", "held", "second_dev"], required=True)
     a.add_argument("--with", dest="mode", choices=["oracle", "nothing"], required=True)
     a.add_argument("--model", default="qwen3-4b")
     a.add_argument("--address", help="a server that runs already. Otherwise one is started")

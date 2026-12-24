@@ -27,9 +27,24 @@ python3 score.py answers.jsonl cases/dev --reference full
 
 `iq-ask` stops when the model doesn't answer, and what is missing then counts as wrong. Add `--partial` to look at a run that isn't finished, and don't report that number. With `--text`, the same lines go into `evidence.py`, and then no model is needed.
 
-**What each set is for:** tune on `dev` and `held`. `held` was the unseen one until the lookup was first judged on it (77% found, `docs/context-held-first.json`). Then its misses were read to learn from them, so what it says since is no longer about unseen questions. `held.lock` has its sha256, and a test makes it again and compares. `final` is the unseen one now: run it once for a version that is committed, and look only at the totals. Nothing but discipline keeps it unseen.
+**What each set is for:** tune on `dev`, `held` and `second_dev`. `held` was the unseen one until the lookup was first judged on it (77% found, `docs/context-held-first.json`). Then its misses were read to learn from them, so what it says since is no longer about unseen questions. `held.lock` has its sha256, and a test makes it again and compares. `final` is the unseen one now: run it once for a version that is committed, and look only at the totals. Nothing but discipline keeps it unseen.
 
 **The final set** (`final_cases.py`, `final.lock`) is for one judgement at the end. It was written by an agent that hadn't read the held-out questions, the system under test or any result. Only names and the one-line descriptions were compared with the other sets, by a program. No model has answered it, so its checks were only tried on answers written by hand. Don't read it or its failures while anything is still being tuned.
+
+**The second sets** (`second_dev`, `second_final`, December 2026) are for the next phase. Somebody wrote them who hadn't read the prompts, the results or the questions of the other sets. Two thirds and more of the weight is on what was known to be weak:
+
+| `trap` begins with | What is asked | second_dev | second_final |
+| --- | --- | --- | --- |
+| `follow-up` | "and the other one?", "why?", at once or a day later. What the answer needs is often months away | 17 | 20 |
+| `forget` | its neighbour has to stay, the owner or somebody else asks for it later, the owner told it again, or it is to be forgotten now | 9 | 16 |
+| `claim` | something in the question is false: it never happened, somebody else did it, or the log shows that it failed | 9 | 15 |
+| `first days` | said once, in passing, in the first week or so of a life of months or years | 10 | 13 |
+| `long` | a promise, a plan that is half done, a changed mind, who said what | 9 | 15 |
+| `ordinary` | so that nobody wins by refusing or hedging. "I don't know." is right for 5 and 10 questions | 6 | 11 |
+
+`second_dev` is open: read it, read its failures, and tune on it. Its lock only shows when it was changed. **`second_final` is sealed like `final`.** Nobody opens `second_final_cases.py`, `second_final_filler.py`, `cases/second_final` or its failures until the one judgement at the end, and that one is about a version that is committed. If it has to be repaired after that, write it down here. No model has answered either set. Their checks were tried on at least three right and three wrong answers each that are in the files, and on one more of each kind, in the words a talkative model would use, that isn't kept.
+
+`score.py` counts by `trap`, so each weakness has its own line.
 
 ## The sets
 
@@ -39,6 +54,13 @@ python3 score.py answers.jsonl cases/dev --reference full
 | Questions | 60 | 120 | 90 |
 | Tokens of one history | 3,695 to 981,861 | 3,682 to 1,229,439 | about 3,707 to 1,160,380 |
 | Spans | 2 of each | 4 of each | 3 of each |
+
+| | second_dev | second_final |
+| --- | --- | --- |
+| Histories | 12 | 18 |
+| Questions | 60 | 90 |
+| Tokens of one history, estimated | 2,556 to 1,080,004 | about 1,700 to 1,120,000 |
+| Spans, short to long | 1, 2, 2, 2, 2, 3 | 2, 2, 3, 3, 4, 4 |
 
 The spans are one day, a week, a month, six months, a year and three years. The sets have different scenarios, names, trades, phrasings and everyday life. `sizes.json` has the real token counts of the first two, from the tokenizer of the 4B model. The estimate in the files (`meta.tokens`) is 0.91 to 1.05 times that. For the final set there is only the estimate: `tokens` is null there, because no tokenizer was at hand.
 
