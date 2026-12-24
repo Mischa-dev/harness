@@ -61,7 +61,7 @@ An empty file is fine.
 | --- | --- | --- |
 | `files /full/path` | `files` beside this file | the folder it works in |
 | `run git` | | a program it may start, in a sandbox without a network. `run *` is all but shells |
-| `git yes` | `no` | whether it can look at the history of its folder and add to it |
+| `git yes` | `no` | whether it can look at the history of its folder, commit, change branches and merge them, and give workers copies of their own |
 | `send_files yes` | `no` | whether it can hand over files. An agent that a channel reaches always can |
 | `learns yes` | `no` | whether it may write skills of its own, each with your yes |
 | `protect PATH` | `.github`, `tests` | what it can read and not change |

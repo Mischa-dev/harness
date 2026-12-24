@@ -3,13 +3,13 @@
 /// The walls keep `.git` from every other tool, since it can hold credentials and says what programs
 /// git starts. Here it is open, for a few fixed commands: git runs in the same sandbox as everything
 /// else, without network, its configuration and hooks can't be changed, and what the walls keep from
-/// the agent or protect is left out of every diff and every commit. There is no push, no merge and
-/// nothing that throws work away.
+/// the agent or protect is left out of every diff and every commit. There is no push, and nothing that throws
+/// work away.
 namespace harness.hands
 
 pub fn git_spec() -> harness.core.ToolSpec {
-    spec("git", "Look at the history of your work area, and keep your changes in it. status, log, diff (since `of`, or since the last commit), show (the commit `of`), branch (start one named `of`), switch (to the branch `of`), or commit (`paths` with a `message`). Pushing is up to your owner.",
-        r#"{"do":{"type":"string","enum":["status","log","diff","show","branch","switch","commit"]},"of":{"type":"string","description":"a commit, a branch, or two with .. between them"},"paths":{"type":"array","items":{"type":"string"}},"message":{"type":"string"}}"#, r#""do""#)
+    spec("git", "Look at the history of your work area, and keep your changes in it. status, log, diff (since `of`, or since the last commit), show (the commit `of`), branch (start one named `of`), switch (to the branch `of`), merge (the branch `of` into this one), or commit (`paths` with a `message`). Pushing is up to your owner.",
+        r#"{"do":{"type":"string","enum":["status","log","diff","show","branch","switch","merge","commit"]},"of":{"type":"string","description":"a commit, a branch, or two with .. between them"},"paths":{"type":"array","items":{"type":"string"}},"message":{"type":"string"}}"#, r#""do""#)
 }
 
 fn git_effects(args: std.json.Value) -> Vec<harness.policy.Effect> {
@@ -22,6 +22,8 @@ fn git_effects(args: std.json.Value) -> Vec<harness.policy.Effect> {
     }
     // Changing branches changes files anywhere.
     if what == "branch" || what == "switch" { return [.WritePath("."), .Action { name: what }] }
+    // The `merge` that needs a yes is one into what others share. This one stays in the work area.
+    if what == "merge" { return [.WritePath("."), .Action { name: "commit" }] }
     [.ReadPath(p.clone()) for p in paths]
 }
 
@@ -40,50 +42,78 @@ fn Hands.git(h: Hands, args: std.json.Value) -> str
         paths.push(if names.is_empty() { ":(top)" } else { ":(top,literal)${std.text.join(names, "/")}" })
     }
     if paths.is_empty() { paths.push(":(top)") }
-    match harness.own.text(args, "do") {
-        "status" => h.git_with(["status", "--short", "--branch", "--"], paths, h.unseen())?
+    // What a worker did in a copy of its own is a branch from here on.
+    for side in of.split("..") { h.bring(side)? }
+    // Everything that stays as it is stands in one text, since each word of a list costs room in the program.
+    let what = harness.own.text(args, "do")
+    match what {
+        "status" => h.git_words("status --short --branch --", h.but(paths, h.unseen()))?
         "log" => {
-            let line: Vec<str> = ["log", "-n", "30", "--date=short", "--format=%h %ad %an: %s"]
+            let line = "log -n 30 --date=short --format=%h%x20%ad%x20%an:%x20%s".split(" ")
             if of != "" { line.push(commit_named(of)?) }
             line.push("--")
-            h.git_with(line, paths, h.unseen())?
+            h.git_with(h.but(line, h.but(paths, h.unseen())), [])?
         }
-        "diff" => {
-            let line: Vec<str> = ["diff", "--no-ext-diff", "--no-textconv"]
-            if of == "" { line.push("HEAD") } else { for side in of.split("..") { line.push(commit_named(side)?) } }
+        "diff" | "show" => {
+            let line = "$what --no-ext-diff --no-textconv".split(" ")
+            if what == "show" { line.push("--stat"); line.push("--patch"); line.push(commit_named(of)?) }
+            else if of == "" { line.push("HEAD") }
+            else { for side in of.split("..") { line.push(commit_named(side)?) } }
             line.push("--")
-            h.git_with(line, paths, h.unseen())?
+            h.git_with(h.but(line, h.but(paths, h.unseen())), [])?
         }
-        "show" => h.git_with(["show", "--no-ext-diff", "--no-textconv", "--stat", "--patch", commit_named(of)?, "--"], paths, h.unseen())?
-        "branch" => { let _ = commit_named(of)?; h.git_with(["switch", "--create", of], [], [])? }
-        "switch" => {
-            let target = commit_named(of)?
-            let kept = h.untouched()
-            for u in h.unseen() { kept.push(harness.small.swap(u, "exclude,", "")) }
-            // Git would stop halfway at a file it can't change, so this is known before it starts.
-            let same = h.git_with(["diff", "--quiet", "HEAD", target, "--"], kept, [])?
-            if !same.starts_with("[exit 0]") {
-                fail problem(if same.starts_with("[exit 1]") { "`$of` changes files that you may not, so your owner has to switch" } else { same })
-            }
-            h.git_with(["switch", "--no-guess", of], [], [])?
+        "branch" => { let _ = commit_named(of)?; h.git_words("switch --create $of", [])? }
+        "switch" => { h.keeps("HEAD ${commit_named(of)?}", of)?; h.git_words("switch --no-guess $of", [])? }
+        "merge" => {
+            if of == "" { return h.git_words("merge --abort", [])? }
+            h.keeps("HEAD...${commit_named(of)?}", of)?
+            let done = h.git_words("merge --no-edit $of", [])?
+            if done.starts_with("[exit 0]") { h.let_go(of)? } else if h.merges() { done.push("Put right what is between the marks in these files, and commit them. To leave it, `merge` without `of`.") }
+            done
         }
         "commit" => {
             let message = harness.own.text(args, "message")
             if message.trim() == "" || given.is_empty() { fail problem("a commit needs `paths` and a `message`") }
-            let left_out = h.unseen()
-            for u in h.untouched() { left_out.push(harness.small.swap(u, ":(", ":(exclude,")) }
-            let added = h.git_with(["add", "--all", "--"], paths, left_out)?
-            if !added.starts_with("[exit 0]") { return added }
-            let done = h.git_with(["commit", "--quiet", "--message", message, "--only", "--"], paths, left_out)?
+            paths.append_move(h.unseen())
+            for u in h.untouched() { paths.push(harness.small.swap(u, ":(", ":(exclude,")) }
+            let done = h.git_words("add --all --", paths)?
             if !done.starts_with("[exit 0]") { return done }
-            h.git_with(["show", "--stat", "--format=%h %s", "HEAD", "--"], [], h.unseen())?
+            let line = "commit --quiet --message".split(" ")
+            line.push(message)
+            // A merge is one commit of everything.
+            if !h.merges() { line.push("--only"); line.push("--"); line.append_cloned(paths) }
+            done = h.git_with(line, [])?
+            if !done.starts_with("[exit 0]") { return done }
+            h.git_words("show --stat --oneline HEAD --", h.unseen())?
         }
-        _ => fail problem("`do` is status, log, diff, show, branch, switch or commit")
+        _ => fail problem("`do` is status, log, diff, show, branch, switch, merge or commit")
     }
 }
 
+/// Git with these words, which have no spaces in them, and more.
+fn Hands.git_words(h: Hands, words: str, more: Vec<str>) -> str
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door }
+    fails { std.os.Errno, harness.policy.ToolFailed } { h.git_with(h.but(words.split(" "), more), [])? }
+
+/// Whether a merge has begun and isn't done.
+priv fn Hands.merges(h: Hands) -> bool needs { std.sys.Fs } { std.sys.Fs.exists("${h.walls.root}/.git/MERGE_HEAD") ?? false }
+
+/// Git would stop halfway at a file it can't change, so this is known before it starts.
+priv fn Hands.keeps(h: Hands, sides: str, of: str)
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door }
+    fails { std.os.Errno, harness.policy.ToolFailed } {
+    let kept = h.untouched()
+    for u in h.unseen() { kept.push(harness.small.swap(u, "exclude,", "")) }
+    let same = h.git_words("diff --quiet $sides --", kept)?
+    if same.starts_with("[exit 0]") { return }
+    fail problem(if same.starts_with("[exit 1]") { "`$of` changes files that you may not, so your owner has to do that" } else { same })
+}
+
+/// `line` with more at its end.
+fn Hands.but(_h: Hands, line: Vec<str>, more: Vec<str>) -> Vec<str> { let out = line.clone(); out.append_cloned(more); out }
+
 /// `name` as a commit and nothing else, since the content of a file has a name in git too.
-priv fn commit_named(name: str) -> str fails { harness.policy.ToolFailed } {
+fn commit_named(name: str) -> str fails { harness.policy.ToolFailed } {
     let good = name != "" && !name.starts_with("-")
     for c in name.chars() {
         if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '/' || c == '-' || c == '~' || c == '^') { good = false }
@@ -93,7 +123,7 @@ priv fn commit_named(name: str) -> str fails { harness.policy.ToolFailed } {
 }
 
 /// Pathspecs that leave out everything with credentials, by the same rules as the walls.
-priv fn Hands.unseen(h: Hands) -> Vec<str> {
+fn Hands.unseen(h: Hands) -> Vec<str> {
     let out: Vec<str> = []
     for secret in h.walls.secret_paths {
         let path = harness.small.swap(harness.small.swap(harness.small.swap(harness.small.swap(std.text.join(parts(secret), "/"), "\\", "\\\\"), "*", "\\*"), "?", "\\?"), "[", "\\[")
@@ -106,7 +136,7 @@ priv fn Hands.unseen(h: Hands) -> Vec<str> {
 /// Pathspecs for what is protected.
 priv fn Hands.untouched(h: Hands) -> Vec<str> { [":(top,literal)${std.text.join(parts(p), "/")}" for p in h.walls.protected_paths] }
 
-priv fn Hands.git_with(h: Hands, command: Vec<str>, paths: Vec<str>, left_out: Vec<str>) -> str
+fn Hands.git_with(h: Hands, command: Vec<str>, more: Vec<str>) -> str
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door }
     fails { std.os.Errno, harness.policy.ToolFailed } {
     let line: Vec<str> = ["git", "--no-pager"]
@@ -115,12 +145,11 @@ priv fn Hands.git_with(h: Hands, command: Vec<str>, paths: Vec<str>, left_out: V
         "color.ui=false", "core.quotePath=false", "user.name=${h.git_as}", "user.email=${h.git_as}@localhost",
     ] { line.append_move(["-c", setting.clone()]) }
     line.append_cloned(command)
-    line.append_cloned(paths)
-    line.append_cloned(left_out)
     let git = "${h.walls.root}/.git"
     let mounts: Vec<str> = ["--bind", git.clone(), git.clone()]
     // What git would start is said here. A program that a filter in the configuration starts can't
     // leave more of them behind.
     for name in ["config", "config.worktree", "hooks", "modules", "info"] { mounts.append_move(["--ro-bind-try", "$git/$name", "$git/$name"]) }
+    mounts.append_cloned(more)
     h.boxed(line, mounts, h.walls.root, 120)?
 }

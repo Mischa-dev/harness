@@ -18,7 +18,8 @@ What holds always:
 
 /// For someone an agent hired. It sees its piece of work and nothing of the agent's life.
 pub fn for_worker(boss: str, changes: Vec<str>) -> str {
-    let may = if changes.is_empty() { "nothing" } else { "only ${std.text.join(changes, ", ")}" }
+    let copy = harness.hands.copy_of(changes) is .Some(_)
+    let may = if copy { "all of it. It is a copy that is yours alone, and what you leave there is taken over as it is, so leave nothing behind that doesn't belong" } else if changes.is_empty() { "nothing" } else { "only ${std.text.join(changes, ", ")}" }
     """
 You are a worker for $boss. You get one piece of work, do all of it, and answer once.
 

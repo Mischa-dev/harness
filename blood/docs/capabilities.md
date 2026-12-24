@@ -29,7 +29,7 @@ This comes from reading their code and documents, not from trying every feature.
 
 | | Blood | Rust | tern | nib, Hearth | Personal Agent | Assistant |
 |---|---|---|---|---|---|---|
-| Workers | yes, 8 at once | yes, coding CLIs in their own worktrees | no | partly, research in Hearth | yes, 2 a turn | yes, also coding CLIs |
+| Workers | yes, 8 at once, each in a copy of its own if you like | yes, coding CLIs in their own worktrees | no | partly, research in Hearth | yes, 2 a turn | yes, also coding CLIs |
 | Tools side by side in one turn | yes, whatever only reads: MCP servers, web pages, parts | no | no | no | no | yes |
 | Code Mode | yes, built in | no | yes, a helper | yes, a helper | no | no |
 | MCP | yes | only the Workspace | yes | yes, in Hearth | yes | yes |
@@ -77,6 +77,6 @@ This comes from reading their code and documents, not from trying every feature.
 2. Reading your own mail, and writing into your calendar.
 3. Voice, unless you add a part with a speech engine. [Channels](channels.md#voice) shows one.
 4. Learning by itself from what you said no to.
-5. For coding: a worktree for each worker, coding CLIs, pushing and pull requests.
+5. For coding: coding CLIs as workers, pushing and pull requests.
 6. Changing settings in the browser.
 7. Services that keep running. Undoing what programs changed: `/undo` only takes back changes by its own tools for files.

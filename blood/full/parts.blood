@@ -124,7 +124,7 @@ priv fn from_broker(address: harness.net.Address, ask: harness.parts.Fetch) -> h
 fn tool_names(me: harness.home.Agent) -> Vec<str> {
     let all = [s.name.clone() for s in harness.own.specs()]
     for s in harness.hands.specs() { if s.name != "run" || !me.programs.is_empty() { all.push(s.name.clone()) } }
-    for s in harness.crew.specs(true, me.learns) { all.push(s.name.clone()) }
+    for s in harness.crew.specs(true, me.learns, me.git) { all.push(s.name.clone()) }
     if me.git { all.push(harness.hands.git_spec().name.clone()) }
     if me.send_files { all.push(SEND_FILE.clone()) }
     all

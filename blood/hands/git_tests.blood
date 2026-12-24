@@ -84,7 +84,7 @@ test "what is protected isn't committed, and a branch that changes it isn't swit
         let _ = by_owner(root, "add --all")?
         let _ = by_owner(root, "commit --quiet -m loose")?
         let _ = by_owner(root, "switch --quiet main")?
-        assert git(root, r#"{"do":"switch","of":"loose"}"#).contains("your owner has to switch")
+        assert git(root, r#"{"do":"switch","of":"loose"}"#).contains("your owner has to do that")
         assert by_owner(root, "branch --show-current")? == "main\n" && !std.sys.Fs.exists("$root/src/b.txt")?
         put(root, "tests/t.txt", "changed\n")?
         put(root, "src/c.txt", "c\n")?
@@ -114,12 +114,72 @@ test "git starts nothing the agent wrote, and its settings stay as they are" {
         let _ = git(root, r#"{"do":"commit","paths":["src/a.txt"],"message":"Change a"}"#)
         assert std.sys.Fs.read_text("$root/.git/config")? == before && !std.sys.Fs.exists("$root/.git/hooks/post-commit")? && !std.sys.Fs.exists("$root/hooked")?
         for bad in ["--output=$root/x", "-O", "", "a b", "HEAD --", "HEAD\nx", "@{upstream}", "a;b", "HEAD^{tree}", "main..--output=x"] {
-            for what in ["show", "branch", "switch"] {
+            for what in ["show", "branch", "switch", "merge"] {
                 let said = git(root, "{\"do\":\"$what\",\"of\":${quoted(bad)}}")
                 assert said.contains("has to name a commit") || said.contains("[exit 128]")
             }
         }
-        for what in ["push", "merge", "reset", "config", "", "clean"] { assert git(root, "{\"do\":\"$what\",\"of\":\"main\"}").contains("NO: ") || git(root, "{\"do\":\"$what\",\"of\":\"main\"}").contains("`do` is") }
+        for what in ["push", "rebase", "reset", "config", "", "clean"] { assert git(root, "{\"do\":\"$what\",\"of\":\"main\"}").contains("NO: ") || git(root, "{\"do\":\"$what\",\"of\":\"main\"}").contains("`do` is") }
         assert !std.sys.Fs.exists("$root/x")?
+    }
+}
+
+test "what is done in a copy comes back as a branch, and is merged or left" {
+    provide { Live } {
+        needs_sandbox()?
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer { let _ = try std.sys.Fs.remove_tree("${t.path()}.copies"); let _ = try std.test.TempDir.close(move t) }
+        let root = t.path()
+        let copies = "$root.copies"
+        let copy = r#"{"do":"log","of":"NAME","message":"copy"}"#
+        assert git(root, harness.small.swap(copy, "NAME", "one")).contains("git repository")
+        repository(root)?
+        // Git can't merge around a covered file that it keeps track of. Then it says which, and the owner has to do it.
+        let _ = by_owner(root, "rm --quiet --cached api/.env")?
+        let _ = by_owner(root, "commit --quiet -m clean")?
+        put(root, "src/a.txt", "not committed\n")?
+        for name in ["one", "two"] { assert git(root, harness.small.swap(copy, "NAME", name)) == "copied" }
+        for bad in ["../x", "a/b", "", ".git", "-b"] { assert git(root, harness.small.swap(copy, "NAME", bad)).starts_with("FAILED") }
+        assert std.sys.Fs.read_text("$copies/one/src/a.txt")? == "one\n" && !std.sys.Fs.exists("$copies/one/.git/hooks")?
+        let _ = by_owner(root, "checkout --quiet -- src/a.txt")?
+        put(copies, "one/src/a.txt", "by one\n")?
+        put(copies, "one/new.txt", "new\n")?
+        put(copies, "one/api/.env", "KEY=other-secret\n")?
+        put(copies, "two/src/a.txt", "by two\n")?
+        // Nothing of it is here until it is merged.
+        assert std.sys.Fs.read_text("$root/src/a.txt")? == "one\n"
+        let seen = git(root, r#"{"do":"diff","of":"main..one"}"#)
+        assert seen.contains("+by one") && seen.contains("new.txt") && !seen.contains("secret")
+        // Whoever works there goes on, and that comes along too.
+        put(copies, "one/more.txt", "more\n")?
+        assert git(root, harness.small.swap(copy, "NAME", "one")) == "copied"
+        assert git(root, r#"{"do":"merge","of":"one"}"#).starts_with("[exit 0]")
+        assert std.sys.Fs.read_text("$root/src/a.txt")? == "by one\n" && std.sys.Fs.exists("$root/more.txt")? && !std.sys.Fs.exists("$copies/one")?
+        assert std.sys.Fs.read_text("$root/api/.env")? == "KEY=hunter2\n"
+        assert !by_owner(root, "branch")?.contains("one") && by_owner(root, "log -1 --format=%an:%s")? == "ada:Work on one\n"
+        // Two that changed the same line.
+        let torn = git(root, r#"{"do":"merge","of":"two"}"#)
+        assert torn.contains("CONFLICT") && torn.contains("Put right what is between the marks") && std.sys.Fs.exists("$copies/two")?
+        assert git(root, r#"{"do":"merge"}"#).starts_with("[exit 0]") && std.sys.Fs.read_text("$root/src/a.txt")? == "by one\n"
+        assert git(root, r#"{"do":"merge","of":"two"}"#).contains("CONFLICT")
+        put(root, "src/a.txt", "by both\n")?
+        assert git(root, r#"{"do":"commit","paths":["src/a.txt"],"message":"Both"}"#).starts_with("[exit 0]")
+        assert by_owner(root, "log -1 --format=%s:%P")?.split(" ").len() == 2 && by_owner(root, "status --short")? == "?? api/\n"
+    }
+}
+
+test "a branch that changes what is protected isn't merged" {
+    provide { Live } {
+        needs_sandbox()?
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        repository(root)?
+        let _ = by_owner(root, "switch --quiet --create loose")?
+        put(root, "tests/t.txt", "loose\n")?
+        let _ = by_owner(root, "commit --quiet -am loose")?
+        let _ = by_owner(root, "switch --quiet main")?
+        assert git(root, r#"{"do":"merge","of":"loose"}"#).contains("your owner has to do that")
+        assert std.sys.Fs.read_text("$root/tests/t.txt")? == "strict\n"
     }
 }

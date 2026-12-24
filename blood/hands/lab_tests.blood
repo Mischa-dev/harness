@@ -27,6 +27,8 @@ layer harness.policy.Toolbox.WithHands: harness.policy.Toolbox
         let h = try { harness.hands.Hands.new(walls(me.home), BWRAP)? } catch { _ => fail harness.policy.ToolFailed { why: "no work area" } }
         h.git_as = "ada"
         h.kept = "${me.home}.kept"
+        h.copies = "${me.home}.copies"
+        if call.name() == "git" && harness.own.text(call.arguments(), "message") == "copy" { h.copy_for(harness.own.text(call.arguments(), "of"))?; return .{ text: "copied" } }
         h.run(call, 1)? ?? .{ text: "not one of these" }
     }
 }

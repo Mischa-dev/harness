@@ -24,7 +24,7 @@ protect docs/contracts     she may read it and not change it
 secret accounts            she may not even read it
 run cargo                  a program she may start, in a sandbox without network
 send_files yes             she may hand you files, with `send_file`
-git yes                    she may commit and change branches in `files`. Pushing stays with you
+git yes                    she may commit, branch and merge in `files`. Pushing stays with you
 allow mail__send           never ask again before she uses this tool. `allow mail__send {"to":"lee"}` is for exactly these
                            arguments, and `allow mail__send with {"to":"lee"}` whatever else is in it
 ask deploy                 an action or a tool that needs your yes. merge, publish, spend and contact_outside always do, and no `allow` changes that

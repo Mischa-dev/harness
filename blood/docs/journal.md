@@ -528,3 +528,24 @@ These kinds were changed after looking at them, so the later figures can't be co
 **A wording that looked bad and wasn't.** One run of the memory questions fell by 7 points after two sentences had changed. With every
 combination of old and new, four runs each, it was 80.4, 80.8, 84.6 and 79.6%, and 81.7% with what is there now. One run of 60 questions can't
 show a difference of a few points, and neither can four.
+
+## The same 24 tasks, lived by four other harnesses (24 December 2026)
+
+`evals/rivals` lets others live the tasks of `evals/dev_tasks.py`: the same model (GPT-6 Luna, thinking a little), the same files and tools
+of the office, the same checks. They ran three times each, ours five times.
+
+| | Ended well | Cost of a life | Requests | How ours compares, in pairs |
+| --- | --- | --- | --- | --- |
+| This harness | 88% | $0.0006 | 8.0 | |
+| OpenCode 1.19.6 | 85% (74 to 94) | $0.0017 | 7.9 | +4 points (−5 to +12), 0.38 times the cost |
+| Pi 1.11.0 | 81% (68 to 92) | $0.0006 | 5.6 | +8 points (−2 to +18), the same cost |
+| Hermes Agent 1.0.6 | 79% (65 to 90) | $0.0032 | 10.2 | +9 points (0 to +20), 0.20 times the cost |
+| OpenClaw 2026.12.19 | 76% (61 to 90) | $0.0026 | 7.1 | +12 points (+2 to +23), 0.24 times the cost |
+
+**These tasks can't show that ours is better.** We wrote them, and ours was improved on them, so its 88% is too high for a comparison.
+What they show is that it isn't behind on short tasks, and what a life costs: that comes from how much each sends, which nobody tuned on a
+task. OpenCode and Pi are no further away than chance allows. The judgement is for the sealed set.
+
+What else isn't equal is in [the README there](../evals/rivals/README.md). Pi and OpenCode have no reminders and were lent ours. Pi has no
+workers, so where a task asks for two, it does the work alone, in 6 requests instead of 25, and just as well. A worker is worth its price when
+the work is long, not because there are two pieces of it.

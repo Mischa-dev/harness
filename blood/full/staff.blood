@@ -18,6 +18,8 @@ pub struct Kit {
     pub worker_limit: u64
     /// Workers can't speak, remember or hire.
     pub worker: bool
+    /// It has a copy of the work area.
+    pub apart: bool
 }
 
 /// Every kit, one after the other. The names in `specs` decide what the model can call at all, so a
@@ -35,7 +37,7 @@ layer harness.policy.Toolbox.All(kit: Kit, seen: Shared<Mutex<Vec<Sight>>>): har
         }
         if kit.hands.git_as != "" { all.push(harness.hands.git_spec()) }
         if kit.worker { return all }
-        all.append_move(harness.crew.specs(kit.skills, kit.learns))
+        all.append_move(harness.crew.specs(kit.skills, kit.learns, kit.hands.git_as != ""))
         if kit.gives { all.push(send_file_spec()) }
         all.append_move(harness.mcp.specs())
         all
@@ -60,7 +62,11 @@ layer harness.policy.Toolbox.All(kit: Kit, seen: Shared<Mutex<Vec<Sight>>>): har
     }
     fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
         if harness.own.run(call, me)? is .Some(out) { return out }
-        if harness.crew.run(call, me, kit.walls, kit.worker_limit, if kit.programs.is_empty() { "" } else { harness.hands.SKILLS })? is .Some(out) { return out }
+        if harness.crew.run(call, me, kit.walls, kit.worker_limit, if kit.programs.is_empty() { "" } else { harness.hands.SKILLS })? is .Some(out) {
+            for e in out.events { if e is .Hired { worker } && harness.hands.copy_of(worker.changes) is .Some(b) { kit.hands.copy_for(b)? } }
+            return out
+        }
+        if call.name() == "git" { harness.crew.is_done(harness.own.text(call.arguments(), "of"), me)? }
         if call.name() == SEND_FILE { return kit.give(call.arguments(), me)? }
         let changes = match call.name() { "write" | "edit" | "move" => true, _ => false }
         let places = [harness.own.text(call.arguments(), k) for k in ["path", "to"]]
@@ -72,7 +78,8 @@ layer harness.policy.Toolbox.All(kit: Kit, seen: Shared<Mutex<Vec<Sight>>>): har
         }
         let before = if changes { as_they_are(places, kit.hands) } else { [] }
         if kit.hands.run(call, me.call)? is .Some(out) {
-            if !before.is_empty() { note_change("${harness.host.home_of(kit.root, me.name)}/back", me, before, kit.hands) }
+            // What is done in a copy can be left there. It isn't the owner's work area yet.
+            if !before.is_empty() && !kit.apart { note_change("${harness.host.home_of(kit.root, me.name)}/back", me, before, kit.hands) }
             // An edit doesn't show what else is new in the file.
             if match call.name() { "look" | "write" => true, "edit" => !late, _ => false } { note_sight(seen, me.name, kit.hands, path) }
             return out
@@ -130,11 +137,12 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
     let system = me.system.clone()
     let rules = me.rules
     let walls = me.policy
+    let apart = false
     if job is .Some(w) {
         system = harness.home.for_worker(me.name, w.changes)
         rules.daily_limit = std.u64.MAX
         rules.total_limit = w.limit
-        walls.only_change = .Some(w.changes.clone())
+        if harness.hands.copy_of(w.changes) is .Some(b) { walls.root = "${harness.host.home_of(root, name)}/copies/$b"; apart = true } else { walls.only_change = .Some(w.changes.clone()) }
         // What the owner allowed it for good, they allowed the agent they know.
         walls.standing = []
     }
@@ -152,12 +160,12 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
         for s in skills { system.push(if s.about == "" { "\n- ${s.name}" } else { "\n- ${s.name}: ${s.about}" }) }
     }
     // Workers share the work area, so one agent decides what goes into its history.
-    if me.git && job is .None { hands.git_as = me.name.clone() }
+    if me.git && job is .None { hands.git_as = me.name.clone(); hands.copies = "${harness.host.home_of(root, name)}/copies" }
     hands.kept = kept.clone()
     let kit = Kit {
         root: root.clone(), gives: me.send_files || std.sys.Fs.exists("${harness.host.home_of(root, name)}/out")?, walls: walls.clone(), hands, programs: me.programs.clone(),
         servers: me.servers.clone(), skills: !skills.is_empty(), learns: me.learns,
-        worker_limit: me.worker_limit, worker: job is .Some(_),
+        worker_limit: me.worker_limit, worker: job is .Some(_), apart,
     }
     let models: Vec<harness.wire.Profile> = []
     for m in me.models { if home.model(m) is .Some(found) { models.push(found.profile.clone()) } }

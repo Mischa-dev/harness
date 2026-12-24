@@ -945,6 +945,32 @@ def test_from_nothing_to_a_conversation():
         if t: t.close()
         run("stop"); provider.close(); shutil.rmtree(folder)
 
+def test_two_workers_change_the_same_file_each_in_a_copy():
+    side, asked, both = {}, [], threading.Barrier(2, timeout=20)
+    def brain(a):
+        r = results(a)
+        if "delegate" not in a.tools:
+            assert "a copy that is yours alone" in a.system and "git" not in a.tools, a.system
+            n = "one" if "do one" in a.all else "two"
+            if not r: both.wait(); return call("edit", path="code.py", old=f"{n} = 0", new=f"{n} = 1")
+            return say(f"{n} is done")
+        # It looks at each branch, and then merges it.
+        if asked and asked[-1][0] == "diff": side[asked[-1][1]] = r[-1]; asked.append(("merge", asked[-1][1])); return call("git", do="merge", of=asked[-1][1])
+        for n in ("one", "two"):
+            if f"{n} is done" in a.all and n not in side: asked.append(("diff", n)); return call("git", do="diff", of=f"main..{n}")
+        if len(side) == 2: return say("merged both")
+        return say("on it") if r else {"calls": [("delegate", {"task": "do one", "changes": ["@one"]}), ("delegate", {"task": "do two", "changes": ["@two"]}), ("git", {"do": "diff", "of": "main..one"})]}
+    h = Home(brain, "git yes\n"); files = h.agent + "/files"
+    def git(*args): return subprocess.run(["git", "-C", files, "-c", "user.name=Sam", "-c", "user.email=s@localhost", *args], capture_output=True, text=True, check=True).stdout
+    git("init", "-q", "-b", "main"); open(files + "/code.py", "w").write("one = 0\n" + "\n" * 9 + "two = 0\n"); git("add", "-A"); git("commit", "-qm", "start")
+    try:
+        c = h.start(); c.send(to="ada", say="go"); c.until("said", "merged both")
+        assert open(files + "/code.py").read() == "one = 1\n" + "\n" * 9 + "two = 1\n", (side, h.run("log", "ada").stdout[-2000:])
+        assert "+one = 1" in side["one"] and "two = 1" not in side["one"] and "+two = 1" in side["two"], side
+        assert git("status", "--short") == "" and git("branch").split() == ["*", "main"] and os.listdir(h.agent + "/copies") == []
+        assert any("worker:1 is still at work on `one`" in x.all for x in h.provider.asked)
+    finally: h.close()
+
 def test_workers_change_code_and_the_agent_commits_it():
     def brain(a):
         assert "has an AGENTS.md" in a.system

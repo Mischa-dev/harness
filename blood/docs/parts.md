@@ -285,7 +285,7 @@ These are there for `host.call`, if the part names them in `needs.tools` and the
 | `edit` | `path, old, new` | replaces one piece of a file |
 | `move` | `path, to?` | renames a file, or deletes it if there is no `to` |
 | `run` | `program, args?, dir?, seconds?` | runs a program in the work area, if the agent has `run` |
-| `git` | `do, of?, paths?, message?` | history of the work area, if the agent has `git yes` |
+| `git` | `do, of?, paths?, message?` | history and branches of the work area, if the agent has `git yes` |
 | `say` | `to, text, urgent?` | sends a message. `host.say` does the same |
 | `send_file` | `path, text, to` | hands over a file |
 | `remind` | `key, text, at?, in_minutes?, repeat?, tell?` | a reminder |

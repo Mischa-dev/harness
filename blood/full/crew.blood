@@ -5,14 +5,16 @@ namespace harness.crew
 const MOST: u64 = 8
 
 /// `skills` has it some, and `learns` lets it write more.
-pub fn specs(skills: bool, learns: bool) -> Vec<harness.core.ToolSpec> {
-    let all = [
+pub fn specs(skills: bool, learns: bool, git: bool) -> Vec<harness.core.ToolSpec> {
+    let all: Vec<harness.core.ToolSpec> = [
         .{
             name: "delegate",
             description: "Give a piece of work to a worker, who starts with nothing but `task`. Say all it needs to know, and what you want back. It works while you do other things, and its report wakes you. Good for big or separate pieces, not for small ones.",
-            parameters: r#"{"type":"object","properties":{"task":{"type":"string"},"changes":{"type":"array","items":{"type":"string"},"description":"files and folders it may change. Without any, it only reads."}},"required":["task"]}"#,
+            parameters: r#"{"type":"object","properties":{"task":{"type":"string"},"changes":{"type":"array","items":{"type":"string"},"description":"files and folders it may change. Without any, it only reads.COPY"}},"required":["task"]}"#,
         },
     ]
+    let copy = if git { " `@topic` gives it a copy of the whole work area instead, as it was committed last, and what it does there becomes the branch `topic`. Look at that and merge it with `git`." } else { "" }
+    all[0].parameters = harness.small.swap(all[0].parameters, "COPY", copy)
     if skills {
         all.push(.{ name: "skill", description: "Read one of your skills, or a file that belongs to it.", parameters: r#"{"type":"object","properties":{"name":{"type":"string"},"file":{"type":"string"}},"required":["name"]}"# })
     }
@@ -80,6 +82,13 @@ pub fn is_free(path: str, me: harness.policy.Caller, root: str) fails { harness.
     } }
 }
 
+/// While a worker is at a copy, its branch isn't ready.
+pub fn is_done(of: str, me: harness.policy.Caller) fails { harness.policy.ToolFailed } {
+    for side in of.split("..") { for w in me.state.workers {
+        if w.changes.contains("@$side") { fail problem("worker:${w.n} is still at work on `$side`. Its report comes by itself") }
+    } }
+}
+
 /// The same path is always written the same way: from the work area, with no `.` or empty parts.
 priv fn tidy(path: str, root: str) -> str {
     let below = if path == root { "" } else if path.starts_with("$root/") { path[root.len() + 1..].clone() } else { path.clone() }
@@ -89,7 +98,7 @@ priv fn tidy(path: str, root: str) -> str {
     if path.starts_with("/") && below == path { "/$whole" } else { whole }
 }
 
-priv fn overlap(a: str, b: str) -> bool { a == b || a == "." || b == "." || a.starts_with("$b/") || b.starts_with("$a/") }
+priv fn overlap(a: str, b: str) -> bool { if a.starts_with("@") || b.starts_with("@") { return a == b }; a == b || a == "." || b == "." || a.starts_with("$b/") || b.starts_with("$a/") }
 
 /// What came of it, or why nothing did.
 priv fn or_problem(r: Result<str, str>) -> str fails { harness.policy.ToolFailed } {

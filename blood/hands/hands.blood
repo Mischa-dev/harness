@@ -16,6 +16,8 @@ pub struct Hands {
     pub skills: str = ""
     /// The name on its commits. Without one it has no git.
     pub git_as: str = ""
+    /// The folder with the copies its workers have, each on a branch of its own.
+    pub copies: str = ""
     /// Folders `find` passes over, unless it starts there.
     pub skip: Vec<str> = [".git", "target", "node_modules"]
     /// What programs see of the machine, read-only. Nothing secret may be in here.

@@ -135,7 +135,7 @@ They prove the seams, stay as tests, and use only what is public:
 | --- | --- |
 | Embedded | one agent inside a Python program, through the C library, with no host and no broker |
 | Assistant | the flagship: one long life, routines, memory, skills, web, delegation, goals and a calendar as parts |
-| Coder | works in a worktree, runs tests before it may stop, has its change reviewed by a second agent |
+| Coder | works on a repository, runs tests before it may stop, has its change reviewed by a second agent |
 | Teammate | lives in Agent Workspace, with its tasks, threads and permissions |
 | Reader | never sees its history: its loop writes programs that search and combine it, so its context stays the same size for ever |
 | Crew | a loop that splits work over several agents, compares what they found and settles it |

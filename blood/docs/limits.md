@@ -31,7 +31,7 @@ A running harness also uses these:
 - **Channels:** the terminal, the browser, Telegram, webhooks both ways, scripts, Agent Workspace as an example in Python, and any other you write. Mail has a channel in `consumers/mail`, tried with a pretend server only. Files in Agent Workspace aren't carried.
 - **`harness phone` serves one agent**, and only in private chats. Albums come as a message each, and changes to a message are ignored. It was tested with a stand-in for Telegram and never with the real service.
 - **Web pages are read without a browser,** unless you add [the part that has one](../sdk/examples/python/browser). It needs a Chromium on the machine and about 600 MB of memory while it reads a page. It sends nothing, so it can't sign in, and searches that a page does with `POST` stay empty. Some sites refuse it as a robot. The assistant pack has a part that searches with Brave, for which you need a key.
-- **Workers share the work area** and can't change what another worker has. Only the coder in `consumers/coder` gives each piece of work a git worktree. The agent can commit and change branches with `git yes`. It can't push, merge, rebase or throw changes away, and workers have no git.
+- **Workers share the work area** and can't change what another worker has, or each gets a copy of its own with `git yes`. A copy starts from the last commit, so it has none of what isn't committed. The agent brings what was done there back as a branch, and merges it. It can't push, rebase or throw changes away, and workers have no git. In a repository that keeps track of a file it may not see, such as `.env`, a merge that isn't a plain step forward stops, and you have to do it.
 - **No signing in with an account.** Providers need an API key.
 
 ## Weak spots
