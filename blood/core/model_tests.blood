@@ -336,7 +336,7 @@ impl verify.Model<World, Act> for Agent {
                         if text.contains(RAW) { broken.push(bad("the model saw outside words")) }
                     }
                     .Text(text) => if text.contains(RAW) { broken.push(bad("the model saw outside words")) }
-                    .Opaque(_) => {}
+                    .Opaque(_) | .Image { .. } => {}
                 }
             }
         }

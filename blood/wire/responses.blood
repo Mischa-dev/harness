@@ -5,25 +5,25 @@ namespace harness.wire
 pub shareable service Responses {
     /// Whether this program can use a model with this format.
     fn known() -> bool
-    fn write(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Request)
+    fn write(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Request, pictures: Vec<Picture>)
     /// Takes in one event, or a whole answer, and gives back the text that is new in it.
     fn read(mut a: Answer, e: std.json.Cursor) -> str fails { std.json.Bad, Failure }
 }
 
 pub layer Responses.Known: Responses {
     fn known() -> bool { true }
-    fn write(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Request) { responses_body(mut out, p, r) }
+    fn write(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Request, pictures: Vec<Picture>) { responses_body(mut out, p, r, pictures) }
     fn read(mut a: Answer, e: std.json.Cursor) -> str fails { std.json.Bad, Failure } { a.take(e)? }
 }
 
 /// For small programs.
 pub layer Responses.LeftOut: Responses {
     fn known() -> bool { false }
-    fn write(mut _out: std.bytes.Bytes, _p: Profile, _r: harness.core.Request) {}
+    fn write(mut _out: std.bytes.Bytes, _p: Profile, _r: harness.core.Request, _pictures: Vec<Picture>) {}
     fn read(mut _a: Answer, _e: std.json.Cursor) -> str fails { std.json.Bad, Failure } { fail .Garbled }
 }
 
-priv fn responses_body(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Request) {
+priv fn responses_body(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Request, pictures: Vec<Picture>) {
     out.push_str(r#","store":false"#)
     // The provider keeps nothing, so what the model thought has to come along, in a form only it can read.
     if !p.sends("include") { out.push_str(r#","include":["reasoning.encrypted_content"]"#) }
@@ -38,12 +38,12 @@ priv fn responses_body(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Req
     tools(mut out, r.tools, r#"{"type":"function","strict":false,"#, r#","parameters":"#, "}")
     out.push_str(r#","input":["#)
     for m in r.messages {
-        if m.role is .User { write_user(mut out, m.parts) } else { write_agent(mut out, m.parts) }
+        if m.role is .User { write_user(mut out, m.parts, pictures) } else { write_agent(mut out, m.parts) }
     }
     out.push_byte(']')
 }
 
-priv fn write_user(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>) {
+priv fn write_user(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>, pictures: Vec<Picture>) {
     for part in parts {
         if part is .Result { id, text, failed } {
             separate(mut out)
@@ -54,12 +54,7 @@ priv fn write_user(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>) {
             out.push_str("\"}")
         }
     }
-    if has_text(parts) {
-        separate(mut out)
-        out.push_str(r#"{"role":"user","content":"#)
-        joined(mut out, parts)
-        out.push_byte('}')
-    }
+    said(mut out, parts, pictures, "input_text", r#"{"type":"input_image","detail":"auto","image_url":"#, "}")
 }
 
 /// Each part is an item of its own. Reasoning has to stand in front of what it led to, so what
@@ -93,7 +88,8 @@ priv fn write_agent(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>) {
                 quoted(mut out, arguments)
                 out.push_byte('}')
             }
-            .Result { .. } => {}
+            // Nobody but the other side sends these.
+            .Result { .. } | .Image { .. } => {}
         }
     }
 }
