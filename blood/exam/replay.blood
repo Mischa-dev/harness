@@ -103,6 +103,22 @@ pub fn told(entry: harness.core.Entry, hash: u64, offset: i32) -> str {
         .Returned { worker, text, .. } => "worker $worker is done: $text"
         .Dismissed { worker } => "worker $worker dismissed"
         .Again { call } => "call $call goes out again"
+        .Put { part, key, text, .. } => if text == "" { "$part drops $key" } else { "$part keeps $key: $text" }
+        .Added { text } => "a part adds: $text"
+        .Nudged { text } => "a part says it isn't done: $text"
+        .Drove { .. } => "a part runs this turn"
+        .Began { part, entry, input, .. } => "$part begins $entry ${if input == "null" { "" } else { input }}"
+        .Thinks { job, .. } => "job $job asks the model"
+        .Wished { job, calls } => "job $job calls ${std.text.join(["${c.name} ${c.arguments}" for c in calls], ", ")}"
+        .Learned { job, text, .. } => "job $job got: $text"
+        .Parked { job, wait, .. } => match wait {
+            .Worker(n) => "job $job waits for worker $n"
+            .Time(at) => "job $job waits until ${harness.core.clock_text(at + offset.to_i64() * 60_000)}"
+            .Nothing => "job $job goes on later"
+        }
+        .Woke { job } => "job $job goes on"
+        .Settled { job, words, failed } => "job $job ${if failed { "failed" } else { "is done" }}: $words"
+        .Trouble { part, what } => "part $part: $what"
     }
     let mark = std.buf.new<u8>()
     for i in 0..4u64 { mark.push((hash >> (i * 8) & 255).to_u8()) }

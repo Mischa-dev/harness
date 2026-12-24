@@ -1,7 +1,7 @@
 /// Messages as parts see them, and back.
 ///
 /// ```js
-/// { role: "user" | "agent", parts: [{ text } | { call: { id, name, args } } | { result: { id, text, failed } } | { raw }] }
+/// { role: "user" | "agent", parts: [{ text } | { call: { id, name, args } } | { result: { id, text, failed } } | { image: { media, name } } | { raw }] }
 /// ```
 ///
 /// A plain string is a message from the user, and `{ role, text }` is short for one part.
@@ -18,6 +18,7 @@ priv fn part_json(p: harness.core.Part) -> str {
         .Text(text) => "{\"text\":${std.json.encode(text)}}"
         .Call { id, name, arguments } => "{\"call\":${call_json(id, name, arguments)}}"
         .Result { id, text, failed } => "{\"result\":{\"id\":${std.json.encode(id)},\"text\":${std.json.encode(text)},\"failed\":$failed}}"
+        .Image { media, name } => "{\"image\":{\"media\":${std.json.encode(media)},\"name\":${std.json.encode(name)}}}"
         // As text, so that it comes back to the last byte. Some of these are signed.
         .Opaque(raw) => "{\"raw\":${std.json.encode(raw)}}"
     }
@@ -51,6 +52,7 @@ priv fn message_of(v: std.json.Value) -> harness.core.Message fails { harness.sc
             parts.push(.Call { id: harness.own.text(c, "id"), name: harness.own.text(c, "name"), arguments: if c.get_view("args") is .Some(a) { if a is .Str { value } { value.clone() } else { std.json.encode(a.to_owned()) } } else { "{}" } })
         } else if p.get_view("result") is .Some(c) {
             parts.push(.Result { id: harness.own.text(c, "id"), text: harness.own.text(c, "text"), failed: truth(c, "failed") })
+        } else if p.get_view("image") is .Some(i) { parts.push(.Image { media: harness.own.text(i, "media"), name: harness.own.text(i, "name") })
         } else if p.get_view("raw") is .Some(raw) { parts.push(.Opaque(raw.as_str() ?? "{}")) } else { parts.push(.Text(harness.own.text(p, "text"))) }
     }
     if parts.is_empty() { parts.push(.Text(harness.own.text(v, "text"))) }
