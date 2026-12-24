@@ -35,7 +35,7 @@ priv fn take_file(folder: str, path: str, data: str, called: str, may_point: boo
     harness.kept.keep(folder, bytes, called, outside)?
 }
 
-priv fn brief(text: str) -> str {
+fn brief(text: str) -> str {
     let line = text.replace("\n", " ")
     line[..line.floor_char_boundary(std.num.min<u64>(line.len(), 200))].clone()
 }

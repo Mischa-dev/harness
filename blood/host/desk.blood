@@ -11,8 +11,8 @@ pub layer harness.agent.Door.Desk(move root: str, move name: str): harness.agent
             // If the disk fails now, it is done once the agent wakes again.
             .Hired(w) => { let _ = try hire(name, w); Office.ring("$name/${w.n}", false); return }
             .Dismissed(n) => { let _ = Office.leave("$name/$n", .Halted); return }
-            .NeedsYes { call, .. } => { let _ = try leave_out(root, name, "asks $call", what.line()) }
-            .Paused { .. } => { let _ = try leave_out(root, name, "paused", what.line()) }
+            .NeedsYes { call, .. } => { let _ = try leave_out(root, name, "asks $call", ME, what.line()) }
+            .Paused { .. } => { let _ = try leave_out(root, name, "paused", ME, what.line()) }
             _ => {}
         }
         Office.tell(name, what.line())
@@ -22,13 +22,14 @@ pub layer harness.agent.Door.Desk(move root: str, move name: str): harness.agent
 /// `owner` is whoever watches this agent, `worker:N` someone it hired, and `agent:NAME` another agent
 /// here. Words for an agent say where the answer goes in the end, after a `#`: with `agent:ada#owner`,
 /// ada hears it and its own reply goes to the owner. An answer to an answer goes nowhere, or two
-/// agents could thank each other for ever. Anything else is for a channel, which the program adds.
+/// agents could thank each other for ever. `telegram:123` is someone's account elsewhere, and `owner#telegram:123`
+/// one of the owner's. Anything else is for what the program adds.
 pub layer harness.own.Outlet.Desk(move root: str, move name: str): harness.own.Outlet needs { Office, harness.store.Shelf, std.sys.Clock, std.sys.Fs } {
     fn deliver(key: str, to: str, text: str, back: str) fails { harness.policy.ToolFailed } {
-        if to == "owner" {
-            let line = "{\"said\":${std.json.encode(text)}}"
-            leave_out(root, name, key, line) catch { std.sys.IoError { .. } => fail harness.policy.ToolFailed { why: "the disk failed, so it wasn't sent" } }
-            Office.tell(name, line)
+        let mine = harness.core.is_owner(to)
+        if mine || account_in(to) != "" {
+            let gone = speak(root, name, key, to, text, []) catch { std.sys.IoError { .. } => fail harness.policy.ToolFailed { why: "the disk failed, so it wasn't sent" } }
+            if !mine && !gone { fail nowhere(to) }
             return
         }
         let who = if to.starts_with("worker:") { "$name/${to[7..to.len()]}" } else if to.starts_with("agent:") { to[6..to.find("#") ?? to.len()].clone() } else { "" }
@@ -44,6 +45,25 @@ pub layer harness.own.Outlet.Desk(move root: str, move name: str): harness.own.O
         if !arrived { fail nowhere(to) }
         Office.ring(who, urgent)
     }
+}
+
+/// Words and files for the owner or for someone's account elsewhere. Whoever watches here hears what is for the
+/// owner, wherever that goes. Answers false if no channel takes it.
+///
+/// A client gets the path of a file, and copies it from there. It is gone once its words are wiped.
+pub fn speak(root: str, name: str, key: str, to: str, text: str, files: Vec<harness.kept.Attachment>) -> bool
+    needs { Office, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let line = "{\"said\":${std.json.encode(text)}"
+    if !files.is_empty() {
+        let folder = harness.kept.folder_of(home_of(root, name), name)
+        let all: Vec<str> = []
+        for f in files { if harness.kept.find(folder, f.id) is .Some(k) { all.push("{\"path\":${std.json.encode(k.path)},\"name\":${std.json.encode(f.name)},\"type\":${std.json.encode(f.media)},\"size\":${f.size}}") } }
+        line.push(",\"files\":[${std.text.join(all, ",")}]")
+    }
+    line.push("}")
+    let gone = leave_out(root, name, key, to, line)?
+    if harness.core.is_owner(to) { Office.tell(name, line) }
+    gone
 }
 
 priv fn nowhere(to: str) -> harness.policy.ToolFailed { .{ why: "there is no way to reach `$to` from here" } }

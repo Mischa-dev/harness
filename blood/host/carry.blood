@@ -1,0 +1,60 @@
+/// What a channel brings: `{"to":"ada","by":"telegram:123","key":"9","say":"hello"}`. A channel is a client
+/// like any other, and only says which account wrote. Who that is, and so what it may do and who sees it
+/// first, is in `people` and decided here.
+///
+/// `name` is what a stranger calls themselves, and `news` instead of `say` is what somebody passed on. The
+/// answer is one of `{"kept":"telegram:123 9"}` once it is on disk, `{"dropped":"telegram:123 9"}` if nobody
+/// reads it, and `{"trouble":"why"}`. With `answer`, it is `{"answered":7,"open":true}`, and open until the
+/// agent has it. So whoever wants to be sure asks until it isn't.
+namespace harness.host
+
+fn Client.carry(mut c: Client, ask: std.json.Value, name: str, by: str) needs { Office } {
+    let why = c.carried(ask, name, by)
+    if why != "" { c.say(name, "{\"trouble\":${std.json.encode(why)}}") }
+}
+
+/// Answers why not, if so.
+priv fn Client.carried(mut c: Client, ask: std.json.Value, name: str, by: str) -> str needs { Office } {
+    if channel_of(by) == "" { return "`by` looks like telegram:123" }
+    let people = Office.people() catch { harness.settings.Problem { file, line, what } => return "$file:$line: $what" }
+    let who = people.who(by)
+    let mine = who is .Some(p) && p.name == ME
+    let key = "$by ${harness.own.text(ask, "key")}"
+    if harness.own.number(ask, "answer") is .Some(n) {
+        if !people.may_approve(by) { return "nothing can be allowed from $by" }
+        let open = Office.waits_for(name, n)
+        if open { for e in harness.agent.events_in(ask, key) { if e is .Answered { .. } { let _ = Office.leave(name, e) } } }
+        c.say(name, "{\"answered\":$n,\"open\":$open}")
+        return ""
+    }
+    if harness.agent.is_true(ask, "stop") || harness.agent.is_true(ask, "resume") {
+        if !mine { return "only the owner can do that" }
+        let _ = Office.leave(name, if harness.agent.is_true(ask, "stop") { .Halted } else { .Resumed })
+        c.say(name, "{\"done\":${std.json.encode(key)}}")
+        return ""
+    }
+    if harness.own.text(ask, "key") == "" { return "it needs a `key`" }
+    if who is .None && !Office.has_room(people.strangers) { c.say(name, "{\"dropped\":${std.json.encode(key)}}"); return "" }
+    let news = harness.own.text(ask, "news")
+    let passed_on = ask.get_view("news") is .Some(_)
+    let outside = who is .None || passed_on
+    let files: Vec<harness.kept.Attachment> = []
+    if ask.get_view("files") is .Some(list) {
+        let (all, trouble) = Office.keep(name, list, c.same_user, outside)
+        if trouble != "" { return trouble }
+        files = all
+    }
+    let text = harness.agent.with(if passed_on { news } else { harness.own.text(ask, "say") }, harness.kept.lines(files))
+    if text == "" { return "there is nothing in it" }
+    // Whatever they call themselves is theirs to say, so it is in what the reader sees.
+    let from = by.clone()
+    if who is .Some(p) {
+        let called = if mine { "your owner" } else { "${p.name} ($by)" }
+        from = if passed_on { "a message $called passed on" } else if mine { "Your owner" } else { called }
+    } else { text = "They call themselves ${std.json.encode(brief(harness.own.text(ask, "name")))}.\n$text" }
+    let trust: harness.core.Trust = if outside { .Outside } else if mine { .Owner } else { .Team }
+    if mine { Office.reached(name) }
+    if !files.is_empty() { let _ = Office.leave(name, harness.kept.attached(key, 0, trust, files)) }
+    let _ = Office.leave(name, .Heard { key, from, text, trust, urgent: who is .Some(_), reply_to: if mine { "owner#$by" } else { by.clone() } })
+    ""
+}

@@ -4,6 +4,7 @@ own, and they run side by side. WORDS picks the tests with these words in their 
 import concurrent.futures, http.client, http.server, json, os, random, re, shutil, socket, subprocess, sys, threading, time, traceback
 from pretend import *
 from senses import *
+from channels import *
 
 TOOL_SERVER = '''
 import json, sys, os

@@ -1,0 +1,39 @@
+/// Handing someone a file. Only an agent whose settings say `send_files yes`, or that somebody reached from
+/// elsewhere, has the tool, so nobody else's requests get longer by it.
+///
+/// What goes out is kept first, like what came in. So it is the file as it was then, whatever happens to
+/// the one in the work area before a client or a channel gets to it.
+namespace harness.full
+
+const SEND_FILE: str = "send_file"
+
+fn send_file_spec() -> harness.core.ToolSpec {
+    .{ name: SEND_FILE, description: "Give someone a file, with a few words.", parameters: r#"{"type":"object","properties":{"path":{"type":"string","description":"In your work area, or attached:ID for one you were sent"},"text":{"type":"string"},"to":{"type":"string","description":"owner, or an address you were given"}},"required":["path","text","to"]}"# }
+}
+
+/// Every place that words go to is a wall of its own.
+fn Kit.with_reach(kit: Kit, effects: Vec<harness.policy.Effect>) -> Vec<harness.policy.Effect> needs { std.sys.Fs } {
+    let more: Vec<harness.policy.Effect> = []
+    for e in effects { if e is .SendMessage { conversation } { if harness.host.reach(kit.root, conversation) is .Some(wall) { more.push(wall) } } }
+    let all = effects.clone()
+    all.append_move(more)
+    all
+}
+
+fn Kit.give(kit: Kit, args: std.json.Value, me: harness.policy.Caller) -> harness.policy.Output
+    needs { harness.host.Office, std.sys.Fs, std.os.Libc, std.sys.Clock } fails { harness.policy.ToolFailed } {
+    let (to, back) = (harness.own.text(args, "to"), me.state.answers_to())
+    let mine = harness.core.is_owner(to)
+    if !mine && harness.host.account_in(to) == "" { fail harness.policy.ToolFailed { why: "a file can only go to your owner, or to someone's account elsewhere" } }
+    let asked = harness.core.is_owner(back)
+    if mine && !asked && me.state.owner_free_at(me.rules, me.now, false) is .Some(at) {
+        fail harness.policy.ToolFailed { why: "your owner gets nothing before ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}. Set a reminder and send it then" }
+    }
+    let f = kit.hands.hand_out(harness.own.text(args, "path"))?
+    let there = if to == harness.core.OWNER && asked { back } else { to }
+    let gone = harness.host.speak(kit.root, me.name, me.key, there, harness.own.text(args, "text"), [f]) catch {
+        std.sys.IoError { .. } => fail harness.policy.ToolFailed { why: "the disk failed, so it wasn't sent" }
+    }
+    if !gone && !mine { fail harness.policy.ToolFailed { why: "there is no way to reach `$to` from here" } }
+    .{ text: "Sent.", events: if mine && !asked { [.Spoke] } else { [] } }
+}

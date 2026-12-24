@@ -5,6 +5,7 @@ Package {
     deps: [
         Dep { name: "core" },
         Dep { name: "small" },
+        Dep { name: "settings" },
         Dep { name: "log", caps: [.Fs] },
         Dep { name: "store", caps: [.Fs, .Random] },
         Dep { name: "walls", caps: [.Fs] },

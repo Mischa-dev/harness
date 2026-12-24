@@ -127,6 +127,9 @@ fn Talk.show(mut t: Talk, v: std.json.Value) needs { std.sys.Stdio } {
         t.waiting = t.waiting.saturating_sub(1)
         let said = plain(harness.own.text(v, "said"))
         if t.shown.trim() != said.trim() { t.note("${bold(t.name, t.color)}: $said") } else { t.fresh_line() }
+        if v.get_view("files") is .Some(files) {
+            for i in 0..files.len() { if files.at_view(i) is .Some(f) { t.note("  ${plain(harness.own.text(f, "name"))}: ${plain(harness.own.text(f, "path"))}") } }
+        }
         t.shown = ""
     } else if has(v, "calling") {
         let tool = harness.own.text(v, "calling")

@@ -11,6 +11,8 @@
 /// `"files":[{"path":"/home/me/cat.jpg"},{"data":"BASE64","name":"a.png"}]` go along with `say` or `news`.
 /// Only a client of the same user may give paths, and bytes have to fit in a line.
 ///
+/// `"by":"telegram:123"` says that someone wrote from elsewhere, and `carry.blood` what that changes.
+///
 /// `new` and `to` may be lists of names, and then the answer is only a count. `{"watch":"clerk:"}`
 /// gets the lines of everyone whose name begins like that.
 namespace harness.host
@@ -150,6 +152,8 @@ fn Client.obey(mut c: Client, line: str) -> bool needs { Office, std.sys.Clock }
     let missing = Office.missing(name)
     if missing != "" { c.say(name, "{\"trouble\":${std.json.encode(missing)}}"); return true }
     c.watching = name.clone()
+    let by = harness.own.text(ask, "by")
+    if by != "" { c.carry(ask, name, by); return true }
     let (files, tells): (Vec<harness.kept.Attachment>, bool) = ([], ask.get_view("news") is .Some(_))
     if ask.get_view("files") is .Some(list) {
         let (all, trouble) = Office.keep(name, list, c.same_user, tells)

@@ -72,3 +72,11 @@ fn is_text(b: [u8]) -> bool {
     let first = b[..std.num.min<u64>(b.len, 8_192)]
     first.find_byte_opt(0) is .None && !std.text.from_utf8_lossy(first[..first.utf8_rewind_incomplete(first.len)]).contains("\u{fffd}")
 }
+
+/// How the name of such a file would end.
+pub fn ending_of(media: str) -> str {
+    match media {
+        "image/png" => ".png", "image/jpeg" => ".jpg", "image/gif" => ".gif", "image/webp" => ".webp", "application/pdf" => ".pdf",
+        "audio/ogg" => ".ogg", "audio/mpeg" => ".mp3", "audio/wav" => ".wav", "text/plain" => ".txt", _ => "",
+    }
+}

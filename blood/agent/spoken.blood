@@ -47,4 +47,5 @@ pub fn Shown.line(s: Shown) -> str {
     }
 }
 
-priv fn with(words: str, files: str) -> str { if words == "" || files == "" { "$words$files" } else { "$words\n$files" } }
+/// Words, and the lines about the files that come with them.
+pub fn with(words: str, files: str) -> str { if words == "" || files == "" { "$words$files" } else { "$words\n$files" } }

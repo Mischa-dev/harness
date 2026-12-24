@@ -4,6 +4,7 @@ namespace harness.full
 
 /// What one agent, or one worker, can do.
 pub struct Kit {
+    pub root: str
     pub walls: harness.policy.Policy
     pub hands: harness.hands.Hands
     /// Programs it may start. `*` is any.
@@ -12,6 +13,8 @@ pub struct Kit {
     /// Its own account in Agent Workspace. Empty if it has none.
     pub workspace: str
     pub skills: bool
+    /// It can hand over files.
+    pub gives: bool
     pub worker_limit: u64
     /// Workers can't speak, remember or hire.
     pub worker: bool
@@ -20,19 +23,25 @@ pub struct Kit {
 /// Every kit, one after the other. The names in `specs` decide what the model can call at all, so a
 /// tool that isn't listed for a worker doesn't exist for it.
 layer harness.policy.Toolbox.All(kit: Kit): harness.policy.Toolbox
-    needs { harness.own.Outlet, harness.mcp.Servers, harness.workspace.Workspace, harness.agent.Door, harness.store.Shelf, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock } {
+    needs { harness.host.Office, harness.own.Outlet, harness.mcp.Servers, harness.workspace.Workspace, harness.agent.Door, harness.store.Shelf, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock } {
     fn specs() -> Vec<harness.core.ToolSpec> {
         let all = [s.clone() for s in harness.own.specs() if !kit.worker || s.name == "more"]
         for s in harness.hands.specs() { if s.name != "run" || !kit.programs.is_empty() { all.push(s.clone()) } }
         if kit.hands.git_as != "" { all.push(harness.hands.git_spec()) }
         if kit.worker { return all }
         all.append_move(harness.crew.specs(kit.skills))
+        if kit.gives { all.push(send_file_spec()) }
         all.append_move(harness.mcp.specs())
         if kit.workspace != "" { all.append_move(harness.workspace.specs()) }
         all
     }
     fn effects(name: str, arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
-        if harness.own.effects(name, arguments) is .Some(e) { return e }
+        if harness.own.effects(name, arguments) is .Some(e) { return kit.with_reach(e) }
+        if name == SEND_FILE {
+            let all = harness.hands.hand_out_effects(harness.own.text(arguments, "path"))
+            all.push(.SendMessage { conversation: harness.own.text(arguments, "to") })
+            return kit.with_reach(all)
+        }
         if harness.crew.effects(name) is .Some(e) { return e }
         if name == "run" {
             let program = harness.own.text(arguments, "program")
@@ -48,6 +57,7 @@ layer harness.policy.Toolbox.All(kit: Kit): harness.policy.Toolbox
     fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
         if harness.own.run(call, me)? is .Some(out) { return out }
         if harness.crew.run(call, me, kit.walls, kit.worker_limit)? is .Some(out) { return out }
+        if call.name() == SEND_FILE { return kit.give(call.arguments(), me)? }
         if kit.hands.run(call, me.call)? is .Some(out) { return out }
         if harness.workspace.run(kit.workspace, call)? is .Some(out) { return out }
         if harness.mcp.run(call, me)? is .Some(out) { return out }
@@ -126,7 +136,7 @@ priv fn live(root: str, name: str, mut a: harness.agent.Agent) -> Option<i64>
     if me.git && job is .None { hands.git_as = me.name.clone() }
     hands.kept = kept.clone()
     let kit = Kit {
-        walls: walls.clone(), hands, programs: me.programs.clone(),
+        root: root.clone(), gives: me.send_files || std.sys.Fs.exists("${harness.host.home_of(root, name)}/out")?, walls: walls.clone(), hands, programs: me.programs.clone(),
         servers: me.servers.clone(), workspace: me.workspace.clone(), skills: !me.skills.is_empty(),
         worker_limit: me.worker_limit, worker: job is .Some(_),
     }

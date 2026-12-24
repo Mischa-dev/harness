@@ -85,7 +85,11 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.collect()
         }
         .Held { call, why, until } => {
-            let .Some(i) = s.calls.find_index { c => c.n == call } else { return }
+            let .Some(i) = s.calls.find_index { c => c.n == call } else {
+                // A reply isn't in the model's hands any more, so it waits where it is.
+                for c in mut s.aside { if c.n == call && c.phase is .Waiting { c.phase = .Held { until } } }
+                return
+            }
             if s.calls[i].phase is .Done { .. } { return }
             if s.calls[i].job() != 0 { s.hold_for_job(i, until); return }
             let held = Call { phase: .Held { until }, reply_to: s.answers_to(), ..s.calls[i].clone() }

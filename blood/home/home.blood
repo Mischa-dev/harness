@@ -56,6 +56,8 @@ pub struct Agent {
     /// Whether it can look at the history of its work area, and add to it.
     pub git: bool = false
     pub worker_limit: u64
+    /// Whether it can hand over files.
+    pub send_files: bool = false
 }
 
 /// A part that the owner agreed to, as `part NAME MARK` and lines such as `set NAME city "Berlin"`.
@@ -228,6 +230,10 @@ priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, 
         "git" => {
             if s.value != "yes" && s.value != "no" { fail s.wrong("`git` is yes or no") }
             a.git = s.value == "yes"
+        }
+        "send_files" => {
+            if s.value != "yes" && s.value != "no" { fail s.wrong("`send_files` is yes or no") }
+            a.send_files = s.value == "yes"
         }
         "protect" => a.policy.protected_paths.push(s.value.clone())
         "unprotect" => a.policy.protected_paths.retain { p => p != s.value }

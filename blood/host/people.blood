@@ -1,0 +1,104 @@
+/// Who may reach the agents from elsewhere: the file `people` of a home. A channel, such as the one for
+/// Telegram, says which account wrote, and here is whose that is. So a channel can't make anyone more than
+/// they are, and what a stranger writes only ever goes to a reader.
+///
+/// ```text
+/// strangers 20            how many messages of anyone else are read in an hour. Without it none is
+/// person owner            you
+/// account telegram:123    the first is where you hear what isn't an answer
+/// approve yes             whether you can allow things from your accounts
+/// person Bo               someone you know, whose words agents see as they are
+/// account telegram:456
+/// ```
+namespace harness.host
+
+pub struct People {
+    pub strangers: u64 = 0
+    pub all: Vec<Person> = []
+}
+
+pub struct Person {
+    pub name: str
+    pub accounts: Vec<str> = []
+    pub approve: bool = false
+}
+
+/// The name in `people` that is the owner's.
+pub const ME: str = "owner"
+
+pub fn people_in(root: str) -> People needs { std.sys.Fs } fails { harness.settings.Problem } {
+    let file = "$root/people"
+    let bytes = std.sys.Fs.read(file) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return People {}
+        std.sys.IoError { .. } => fail harness.settings.Problem { file, line: 0, what: "it can't be read" }
+    }
+    let out = People {}
+    let now: Option<u64> = .None
+    for s in harness.settings.read(file, std.text.from_utf8_lossy(bytes)) {
+        if s.name == "strangers" { out.strangers = s.number(100_000)?; continue }
+        if s.name == "person" {
+            if s.value == "" || s.value.len() > 60 { fail s.wrong("`person` needs a name") }
+            // Pairing adds at the end, so one person may be here more than once.
+            now = out.all.find_index { p => p.name == s.value }
+            if now is .None { now = .Some(out.all.len()); out.all.push(.{ name: s.value.clone() }) }
+            continue
+        }
+        let .Some(i) = now else { fail s.wrong("it belongs under a `person`") }
+        match s.name {
+            "account" => {
+                if channel_of(s.value) == "" { fail s.wrong("`account` looks like telegram:123") }
+                // The same account can't be two people. The first one has it.
+                if out.who(s.value) is .None { out.all[i].accounts.push(s.value.clone()) }
+            }
+            "approve" => {
+                if s.value != "yes" && s.value != "no" { fail s.wrong("`approve` is yes or no") }
+                if out.all[i].name != ME { fail s.wrong("only you can allow things") }
+                out.all[i].approve = s.value == "yes"
+            }
+            _ => fail s.wrong("there is no setting called `${s.name}` here")
+        }
+    }
+    out
+}
+
+pub fn People.who(p: People, account: str) -> Option<Person> {
+    for x in p.all { if x.accounts.contains(account) { return .Some(x.clone()) } }
+    .None
+}
+
+/// Where the owner hears what isn't an answer. Empty if they have no account.
+pub fn People.home_of_owner(p: People) -> str {
+    for x in p.all { if x.name == ME && !x.accounts.is_empty() { return x.accounts[0].clone() } }
+    ""
+}
+
+/// Whether a yes from there counts.
+pub fn People.may_approve(p: People, account: str) -> bool { p.who(account) is .Some(x) && x.name == ME && x.approve }
+
+/// The channel of an address such as `telegram:123`, or nothing if it isn't one. It goes into a path and in
+/// front of a model, so only plain letters are fine.
+pub fn channel_of(address: str) -> str {
+    let at = address.find(":") ?? return ""
+    let (channel, rest) = (address[..at].clone(), address[at + 1..].clone())
+    if !harness.core.is_name(channel) || channel == "agent" || channel == "worker" || channel == "workspace" { return "" }
+    if rest.len() == 0 || rest.len() > 100 { return "" }
+    for c in rest.chars() { if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '@' || c == '+' || c == '-') { return "" } }
+    channel
+}
+
+/// The account that words go to through a channel, or nothing if they stay here.
+pub fn account_in(to: str) -> str {
+    let account = if to.starts_with("owner#") { to[6..].clone() } else { to.clone() }
+    if channel_of(account) == "" { "" } else { account }
+}
+
+/// What sending words there would need. Nobody but those in `people` hears anything without the owner's
+/// yes, and only their own accounts hear what is for the owner.
+pub fn reach(root: str, to: str) -> Option<harness.policy.Effect> needs { std.sys.Fs } {
+    let account = account_in(to)
+    if account == "" || !(std.sys.Fs.exists("$root/channels/${channel_of(account)}") ?? true) { return .None }
+    // One that can't be read says nothing about anyone.
+    let who = (people_in(root) ?? People {}).who(account)
+    if who is .Some(p) && (p.name == ME || !harness.core.is_owner(to)) { return .None }
+    .Some(.Ask("it goes to $account, and that isn't among the people you know"))
+}

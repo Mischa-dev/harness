@@ -197,6 +197,18 @@ test "what comes back late goes to whoever asked for it" {
     assert [a.reply_to.clone() for a in s.inbox] == ["chat/1", "chat/1"]
 }
 
+test "an answer to someone the owner doesn't know waits for their yes" {
+    let events: Vec<Event> = [asks("a", .Team, "pigeon:3"), ask(), replies("hello"), .Held { call: 1, why: "", until: std.i64.MAX }]
+    let s = after(events.clone())
+    // It doesn't come up again by itself.
+    assert next(s, .{}, s.at) is .Rest { .. }
+    s.apply(.{ at: s.at, event: .Answered { call: 1, yes: true } })
+    assert next(s, .{}, s.at) is .Run { call, allowed: true } && call.n == 1
+    s = after(events)
+    s.apply(.{ at: s.at, event: .Answered { call: 1, yes: false } })
+    assert s.aside.is_empty() && s.inbox.any { a => a.text.contains("The owner said no.") }
+}
+
 fn says(text: str) -> Event { .Replied { reply: .{ parts: [.Text(text.clone())], usage: .{ input: 9_000 }, stop: .Done }, cost: 1 } }
 
 fn all_text(s: State) -> str {

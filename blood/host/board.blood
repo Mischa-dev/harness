@@ -52,6 +52,8 @@ pub linear struct Board {
     called: u64
     /// Those who couldn't be taken in, and why.
     refused: Map<str, str>
+    /// When strangers wrote in the last hour.
+    strangers: Vec<i64>
 }
 
 /// How many agents may stay warm. Each is as large as its conversation.
@@ -60,7 +62,7 @@ const WARM: u64 = 8
 pub fn Board.new() -> Board {
     Board {
         desks: Vec.new_linear<Desk>(), places: Map.new<str, u64>(), free: [], queue: std.VecDeque.new<u64>(), lines: [], ended: [],
-        chores: 1, warm: [], away: Map.new<str, Away>(), outgoing: Vec.new_linear<Sent>(), cuts: [], called: 0, refused: Map.new<str, str>(),
+        chores: 1, warm: [], away: Map.new<str, Away>(), outgoing: Vec.new_linear<Sent>(), cuts: [], called: 0, refused: Map.new<str, str>(), strangers: [],
     }
 }
 
@@ -162,6 +164,14 @@ pub service Office {
     /// The same letter for each of them. It is on disk when this returns. Answers how many there are.
     fn post(names: [str], event: harness.core.Event) -> u64
     /// Keeps what a client sends along. When something is wrong with it, the second is what.
+    /// Who may reach the agents from elsewhere.
+    fn people() -> People fails { harness.settings.Problem }
+    /// Whether one more message of a stranger may be read, of `most` in an hour.
+    fn has_room(most: u64) -> bool
+    /// Whether the agent still waits for the owner's answer about call `n`.
+    fn waits_for(name: str, n: i64) -> bool
+    /// The owner wrote to it from elsewhere, so what it says goes there too.
+    fn reached(name: str)
     fn keep(name: str, files: std.json.Value, may_point: bool, outside: bool) -> (Vec<harness.kept.Attachment>, str)
     /// Ends the life of someone who rests, and overwrites all of it on disk. Its folder stays. Answers
     /// what is in the way, or nothing.
@@ -359,6 +369,21 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
         bell.wake()
         count
     }
+    fn people() -> People fails { harness.settings.Problem } { people_in(root)? }
+    fn has_room(most: u64) -> bool {
+        let now = std.sys.Clock.wall().ns / 1_000_000
+        board.with_mutex { mut b =>
+            b.strangers.retain { at => at > now - harness.core.HOUR && at <= now }
+            let room = b.strangers.len() < most
+            if room { b.strangers.push(now) }
+            room
+        }
+    }
+    fn waits_for(name: str, n: i64) -> bool {
+        let s = harness.agent.peek(name) catch { _ => return false }
+        if s is .Some(s) { s.aside.any { c => c.n.to_i64() == n && c.phase is .Held { .. } } } else { false }
+    }
+    fn reached(name: str) { let _ = try std.sys.Fs.make_dir_all("${home_of(root, name)}/out") }
     fn keep(name: str, files: std.json.Value, may_point: bool, outside: bool) -> (Vec<harness.kept.Attachment>, str) { take_files(root, name, files, may_point, outside) }
     fn remove(name: str) -> str {
         // Its workers go with it, or the next one of this name would get them.

@@ -81,7 +81,7 @@ fn told(name: str, e: harness.core.Event) -> Vec<Said> {
 /// The words of a `say` call, if they are for the owner.
 priv fn owner_hears(arguments: str) -> str {
     let parsed: Option<std.json.Value> = try std.json.Value.parse(arguments)
-    if parsed is .Some(v) && harness.own.text(v, "to") == harness.core.OWNER { harness.own.text(v, "text") } else { "" }
+    if parsed is .Some(v) && harness.core.is_owner(harness.own.text(v, "to")) { harness.own.text(v, "text") } else { "" }
 }
 
 priv fn Said.line(s: Said, color: bool) -> str {

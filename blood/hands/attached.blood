@@ -50,20 +50,46 @@ fn Hands.look_at_kept(h: Hands, id: str, from: Option<i64>, lines: Option<i64>, 
 fn Hands.look_closer(h: Hands, path: str, from: Option<i64>, lines: Option<i64>, call: u64, mut out: harness.policy.Output) -> Option<str>
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } fails { std.os.Errno, harness.policy.ToolFailed } {
     if h.kept == "" { return .None }
+    let .Some(bytes) = h.whole_file(path)? else { return .None }
+    let media = harness.kept.media_of(bytes)
+    if !media.starts_with("image/") && media != "application/pdf" { return .None }
+    let a = harness.kept.keep(h.kept, bytes, path, false) catch { harness.kept.Unread { why } => fail problem(why) }
+    let k = h.sent(a.id)?
+    if a.shows() { out.events.push(harness.kept.attached("", call, .Team, [a.clone()])) }
+    .Some(h.shown(a, k.path, from, lines)?)
+}
+
+/// `.None` if it is too large.
+priv fn Hands.whole_file(h: Hands, path: str) -> Option<std.bytes.Bytes> needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
     let place = h.place(path, false)?
     let folder = h.folder(place.folders, false)?
     defer std.os.DirFd.close_quiet(move folder)
     let file = open_file(folder, place.name)?
     defer std.os.close_quiet(move file)
-    let read = whole(file, harness.kept.LARGEST)?
-    let .Some(bytes) = move read else { return .None }
-    let media = harness.kept.media_of(bytes)
-    if !media.starts_with("image/") && media != "application/pdf" { return .None }
-    let a = harness.kept.keep(h.kept, bytes, place.path, false) catch { harness.kept.Unread { why } => fail problem(why) }
-    let k = h.sent(a.id)?
-    if a.shows() { out.events.push(harness.kept.attached("", call, .Team, [a.clone()])) }
-    .Some(h.shown(a, k.path, from, lines)?)
+    whole(file, harness.kept.LARGEST)?
 }
+
+/// A file for someone else, kept as it is now.
+pub fn Hands.hand_out(h: Hands, path: str) -> harness.kept.Attachment needs { std.sys.Fs, std.os.Libc } fails { harness.policy.ToolFailed } {
+    try {
+        if kept_id(path) is .Some(id) {
+            let k = h.sent(id)?
+            let a = k.as_attachment()?
+            // What it was called is only in the words that came with it.
+            return .{ name: "${k.id[..8]}${harness.kept.ending_of(a.media)}", ..a }
+        }
+        let .Some(bytes) = h.whole_file(path)? else { fail problem(harness.kept.too_large(harness.kept.LARGEST)) }
+        if bytes.is_empty() { fail problem("$path is empty") }
+        harness.kept.keep(h.kept, bytes, path, false)?
+    } catch {
+        std.os.Errno { code } => fail problem("$path: ${std.os.Errno { code }.message()}")
+        harness.kept.Unread { why } => fail problem(why)
+        _ => ?
+    }
+}
+
+/// What going out needs. Which file of someone's it is was decided when it came.
+pub fn hand_out_effects(path: str) -> Vec<harness.policy.Effect> { if kept_id(path) is .Some(_) { [] } else { [.ReadPath(path.clone())] } }
 
 priv fn Hands.shown(h: Hands, a: harness.kept.Attachment, path: str, from: Option<i64>, lines: Option<i64>) -> str
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } fails { harness.policy.ToolFailed } {
