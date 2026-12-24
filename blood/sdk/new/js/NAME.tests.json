@@ -1,0 +1,5 @@
+[
+  { "name": "greets", "tool": "greet", "input": { "who": "Bo" }, "gives": "Hello Bo." },
+  { "name": "greets loudly", "tool": "greet", "input": { "who": "Bo", "loud": true }, "gives": "HELLO BO!" },
+  { "name": "answers a command", "command": "greet", "input": "", "gives": "Hello you." }
+]

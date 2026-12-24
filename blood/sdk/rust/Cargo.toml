@@ -1,0 +1,8 @@
+[package]
+name = "harness-part"
+version = "0.1.0"
+edition = "2021"
+description = "Write a part of the harness in Rust"
+
+# So that it builds the same wherever it is copied to.
+[workspace]
