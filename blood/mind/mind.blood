@@ -32,6 +32,7 @@ pub layer harness.agent.Mind.Http(broker: harness.net.Address, models: Vec<harne
     }
     fn begin(_request: harness.core.Request) -> bool { false }
     fn unreached() -> bool { false }
+    fn help(_requests: Vec<harness.core.Request>) -> Option<Vec<Result<harness.agent.Thought, harness.agent.NoAnswer>>> { .None }
 }
 
 /// A connection for each call costs some 10 microseconds more than keeping one, and an agent that

@@ -33,6 +33,8 @@ pub struct ToolSpec {
     pub parameters: str
     /// For the code of parts. A model never hears of it.
     pub hidden: bool = false
+    /// It mostly waits for somebody else. Several of these that only read may go at once.
+    pub waits: bool = false
 }
 
 /// Everything one model call needs.

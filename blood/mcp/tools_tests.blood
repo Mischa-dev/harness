@@ -18,10 +18,14 @@ layer Script.Memory(move servers: Vec<Server>): Script, Servers {
 
     fn all() -> Vec<Server> { list.with_mutex { mut l => l.clone() } }
     fn find(shown: str) -> Option<Found> { list.with_mutex { mut l => find_in(l, shown) } }
-    fn call(server: str, tool: str, arguments: std.json.Value, seal: str) -> std.json.Value fails { Trouble } {
-        calls.with_mutex { mut c => c.push("$server $tool ${arguments.encode()} $seal") }
-        let result: Option<Result<str, Trouble>> = next.with_mutex { mut n => n.try_remove(0) }
-        match result ?? .Ok("{\"content\":[{\"type\":\"text\",\"text\":\"done\"}]}") { .Ok(text) => json(text), .Err(t) => fail t.clone() }
+    fn call(asks: Vec<Ask>) -> Vec<Result<std.json.Value, Trouble>> {
+        let out: Vec<Result<std.json.Value, Trouble>> = []
+        for a in asks {
+            calls.with_mutex { mut c => c.push("${a.server} ${a.tool} ${a.arguments.encode()} ${a.seal}") }
+            let result: Option<Result<str, Trouble>> = next.with_mutex { mut n => n.try_remove(0) }
+            out.push(match result ?? .Ok("{\"content\":[{\"type\":\"text\",\"text\":\"done\"}]}") { .Ok(text) => .Ok(json(text)), .Err(t) => .Err(t.clone()) })
+        }
+        out
     }
     fn review(server: str) -> Vec<Tool> fails { Trouble } { [] }
     fn tidy() {}

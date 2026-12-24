@@ -1,11 +1,11 @@
 /// Over a real socket, with a server in another program and language.
 namespace harness.mcp.online
 
-bundle Machine = { harness.net.Usual, std.sys.Host }
+bundle Machine = { harness.net.Usual, std.sys.Host, std.tasks.PoolTasks }
 
 fn told(tool: str) -> str needs { harness.mcp.Servers } {
     try {
-        let result = harness.mcp.Servers.call("t", tool, std.json.Value.parse("{}") ?? .Null, "")?
+        let result = harness.mcp.call_one("t", tool, std.json.Value.parse("{}") ?? .Null, "")?
         result.encode()
     } catch { harness.mcp.Trouble { why, kind, .. } => match kind { .No => "no: $why", .Gone => "gone: $why", .Unsure => "unsure: $why" } }
 }

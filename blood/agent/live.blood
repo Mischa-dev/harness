@@ -9,6 +9,9 @@ pub service Mind {
     /// Sends it off and doesn't wait. The answer comes with the mail, as `.Replied` or `.Failed`, and the
     /// agent rests until then. False where nobody could bring it, and then it is asked with `ask`.
     fn begin(request: harness.core.Request) -> bool fails { NoAnswer }
+    /// Asks the cheaper model for all of these at the same time, and waits. `.None` where that isn't
+    /// possible, and then they are asked one after the other.
+    fn help(requests: Vec<harness.core.Request>) -> Option<Vec<Result<Thought, NoAnswer>>>
     /// The model that was asked can't be had and there is another, so the same has to be sent again.
     fn unreached() -> bool
 }
@@ -153,6 +156,7 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
             }
             .Sift { news } => if a.sift(setup, news)? is .Some(worth) { a.note(.Sifted { worth }) }
             .ReadResult { call, text } => {
+                if a.read_several(setup)? { continue }
                 if a.read_for(setup, text, a.wish(call), "", call)? is .Some(account) { a.note(.Finished { call, text: account, failed: false }) }
             }
             .Run { call, allowed } => {
@@ -302,9 +306,40 @@ priv fn wanted(c: harness.core.Call) -> str { "\n\nIt is what `${c.name}` gave t
 priv fn Agent.read_for(mut a: Agent, setup: Setup, text: str, wish: str, key: str, call: u64) -> Option<str>
     needs { Album, Mind, Door, harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
     let (told, pictures) = a.state.files_of(key, call)
-    let account = match a.ask_helper(setup, "$READER$wish", text, pictures)? {
+    account_of(a.ask_helper(setup, "$READER$wish", text, pictures)?, told)
+}
+
+/// Reads all the results that wait for it at the same time, each on its own, so that none can say
+/// anything about another. False if there aren't several, or if this can't be done.
+priv fn Agent.read_several(mut a: Agent, setup: Setup) -> bool
+    needs { Album, Mind, Door, harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
+    let texts = a.state.unread()
+    while texts.len() > MOST_ALONG || texts.len() > 1 && !a.state.can_pay(setup.rules, now(), texts.len()) { let _ = try texts.pop() }
+    if texts.len() < 2 { return false }
+    let requests: Vec<harness.core.Request> = []
+    for t in texts { requests.push(for_helper("$READER${a.wish(t.0)}", t.1, a.state.files_of("", t.0).1)) }
+    let most = setup.rules.reserve.to_i64()
+    a.note(.Spent { cost: most * texts.len().to_i64(), offset: setup.rules.offset })
+    a.save()?
+    let answers = Mind.help(requests)
+    let .Some(answers) = answers else {
+        a.note(.Spent { cost: 0 - most * texts.len().to_i64(), offset: setup.rules.offset })
+        return false
+    }
+    let busy = false
+    for i in 0..texts.len() {
+        let help = a.helped(setup, answers[i], busy)
+        busy = busy || help is .Later
+        if account_of(help, a.state.files_of("", texts[i].0).0) is .Some(account) { a.note(.Finished { call: texts[i].0, text: account, failed: false }) }
+    }
+    true
+}
+
+/// What the agent gets to see of what a reader said, and of the files that came with it.
+priv fn account_of(help: Help, told: str) -> Option<str> {
+    let account = match help {
         .Said("") => "The reader had nothing to say about it."
-        .Said(words) => words
+        .Said(words) => words.clone()
         .NoIdea => UNREAD.clone()
         .Later => { return .None }
     }
@@ -362,22 +397,34 @@ priv fn Agent.ask_helper(mut a: Agent, setup: Setup, system: str, text: str, pic
     let most = setup.rules.reserve.to_i64()
     a.note(.Spent { cost: most, offset: setup.rules.offset })
     a.save()?
+    let answer: Result<Thought, NoAnswer> = try Mind.ask(for_helper(system, text, pictures), true)
+    a.helped(setup, answer, false)
+}
+
+priv fn for_helper(system: str, text: str, pictures: Vec<harness.core.Part>) -> harness.core.Request needs { Album } {
     let request = harness.core.Request {
         system: system.clone(), tools: [], stable: 0, max_output: 4_096,
         messages: [.{ role: .User, parts: [.Text(text.clone())] }],
     }
     request.messages[0].parts.append_cloned(pictures)
     Album.show(mut request)
-    try {
-        let t = Mind.ask(request, true)?
-        a.note(.Spent { cost: t.cost.to_i64() - most, offset: setup.rules.offset })
-        // One that thought until its limit has said nothing.
-        let words = t.reply.words()
-        if words.trim() == "" { .NoIdea } else { .Said(words) }
-    } catch {
-        NoAnswer { why, retry_after_ms } => {
+    request
+}
+
+/// Pays for an answer, which had the most it could cost set aside. With `known` it has been noted already
+/// that the provider is busy.
+priv fn Agent.helped(mut a: Agent, setup: Setup, answer: Result<Thought, NoAnswer>, known: bool) -> Help needs { std.sys.Clock } {
+    let most = setup.rules.reserve.to_i64()
+    match answer {
+        .Ok(t) => {
+            a.note(.Spent { cost: t.cost.to_i64() - most, offset: setup.rules.offset })
+            // One that thought until its limit has said nothing.
+            let words = t.reply.words()
+            if words.trim() == "" { .NoIdea } else { .Said(words) }
+        }
+        .Err(NoAnswer { why, retry_after_ms }) => {
             if why is .Busy | .Rejected { a.note(.Spent { cost: 0 - most, offset: setup.rules.offset }) }
-            if why is .Busy { a.note(.Failed { why, retry_after_ms }) }
+            if why is .Busy && !known { a.note(.Failed { why, retry_after_ms }) }
             if why is .Busy | .Interrupted { .Later } else { .NoIdea }
         }
     }
@@ -411,22 +458,49 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
             // Whoever watches gets the words themselves.
             if !reply { Door.show(.Calling { call: n, name: call.name.clone(), arguments: call.arguments.clone() }) }
             let me = harness.policy.Caller { name: a.name.clone(), home: setup.home.clone(), state: std.mem.take(mut a.state), now: now(), rules: setup.rules, call: n, by_runtime: call.id == "", key: "$n-${std.hash.xxh64(call.arguments, 0)}" }
-            let events: Vec<harness.core.Event> = try {
-                let out = harness.policy.Toolbox.run(cleared, me)?
-                let events = out.events.clone()
-                for e in out.events { if e is .Wiped { words } { events.append_move(Album.erase(a.name, words)) } }
-                events.push(if out.outside { .Fetched { call: n, text: out.text.clone() } } else { .Finished { call: n, text: out.text.clone(), failed: false } })
-                events
-            } catch {
-                harness.policy.ToolFailed { why } => [.Finished { call: n, text: why.clone(), failed: true }]
-            }
+            if cleared.repeatable() && setup.gate.waits(call.name) { me.along = setup.along(me.state, call, room) }
+            for l in me.along { Door.show(.Calling { call: l.call, name: l.what.name().to_owned(), arguments: l.what.arguments().encode() }) }
+            let names = [(l.call, l.what.name().to_owned()) for l in me.along]
+            let out: Result<harness.policy.Output, harness.policy.ToolFailed> = try harness.policy.Toolbox.run(cleared, me)
             a.state = std.mem.take(mut me.state)
-            if !reply { for e in events {
-                if e is .Finished { text, failed, .. } { Door.show(.Called { call: n, name: call.name.clone(), failed, gave: cut(text), outside: false }) }
-                if e is .Fetched { text, .. } { Door.show(.Called { call: n, name: call.name.clone(), failed: false, gave: cut(text), outside: true }) }
-            } }
-            for e in events { a.note(e.clone()) }
+            a.came(n, if reply { "" } else { call.name.clone() }, out)
+            match out { .Ok(o) => a.also_came(o.along, names), .Err(f) => a.also_came(f.along, names) }
         }
     }
+}
+
+/// Writes down what came of a call. Whoever watches sees it, unless it has no `name` for them.
+priv fn Agent.came(mut a: Agent, n: u64, name: str, out: Result<harness.policy.Output, harness.policy.ToolFailed>) needs { Album, Door, std.sys.Clock } {
+    let (text, failed, outside): (str, bool, bool) = match out {
+        .Ok(o) => {
+            for e in o.events { a.note(e.clone()) }
+            for e in o.events { if e is .Wiped { words } { for w in Album.erase(a.name, words) { a.note(w.clone()) } } }
+            (o.text.clone(), false, o.outside)
+        }
+        .Err(f) => (f.why.clone(), true, false)
+    }
+    if name != "" { Door.show(.Called { call: n, name: name.clone(), failed, gave: cut(text), outside }) }
+    a.note(if outside { .Fetched { call: n, text } } else { .Finished { call: n, text, failed } })
+}
+
+priv fn Agent.also_came(mut a: Agent, along: Vec<harness.policy.Came>, names: Vec<(u64, str)>) needs { Album, Door, std.sys.Clock } {
+    for c in along { for l in names { if l.0 == c.call { a.came(c.call, l.1, c.out) } } }
+}
+
+/// How many go together with the first.
+const MOST_ALONG: u64 = 15
+
+/// The calls right after this one that may go together with it. The first that may not ends them, because
+/// what comes later may need what it does.
+priv fn Setup.along(setup: Setup, s: harness.core.State, call: harness.core.Call, room: u64) -> Vec<harness.policy.Along> needs { harness.policy.Toolbox, std.sys.Fs } {
+    let out: Vec<harness.policy.Along> = []
+    for c in if call.job() == 0 { s.calls.view_of() } else { s.aside.view_of() } {
+        if c.n <= call.n || c.job() != call.job() { continue }
+        if out.len() == MOST_ALONG || !(c.phase is .Waiting) || !setup.gate.waits(c.name) { break }
+        let .Go(what) = setup.gate.clear(c.name, c.arguments, false, room) else { break }
+        if !what.repeatable() { break }
+        out.push(.{ call: c.n, what })
+    }
+    out
 }
 

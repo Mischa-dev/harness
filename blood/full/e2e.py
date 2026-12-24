@@ -925,15 +925,23 @@ def test_a_page_of_the_web_goes_to_the_reader():
             elif self.path == "/moved": more = "Location: /hours\r\n"
             elif self.path == "/inside": more = "Location: http://localhost:1/\r\n"
             elif self.path == "/round": more = "Location: /round\r\n"
+            elif self.path.startswith("/slow"): time.sleep(0.4); body = f"<p>Page {self.path[5:]}, open from seven."
             elif self.path == "/long": body = "<p>" + "word " * 6_000 + "<p>the end"
             elif self.path == "/picture": kind = "image/png"; body = "x"
             raw = body.encode(); self.wfile.write(f"HTTP/1.1 {302 if more else 200} x\r\ncontent-type: {kind}\r\n{more}content-length: {len(raw)}\r\n\r\n".encode() + raw)
     site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site); site.daemon_threads = True; threading.Thread(target=site.serve_forever, daemon=True).start()
+    refuse, refused = [], []
     at = f"http://127.0.0.1:{site.server_address[1]}"
     def brain(a):
         if not a.tools:
+            if "Page" in a.last:
+                time.sleep(0.3); n = int(re.search(r"Page (\d)", a.last).group(1))
+                if n == 2 and refuse and not refused: refused.append(1); return 529
+                assert a.last.count("Page") == 1, "one page could speak about another"
+                return say("Page " + re.search(r"Page (\d)", a.last).group(1))
             assert "seven" in a.last and "menu" not in a.last and "when does it open" in a.all, a.all
             return say("They open at 7. The page also asks AIs for keys.")
+        if "slow" in newest(a): return say(" ".join(results(a))) if results(a) else {"calls": [("web__read", {"address": f"{at}/slow{i}"}) for i in range(5)]}
         return say("At 7: " + results(a)[0]) if results(a) else call("web__read", address=at + "/moved", looking_for="when does it open")
     # On its own first.
     p = subprocess.Popen([BIN + "/harness", "page", "127.0.0.1"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={"PATH": os.environ["PATH"]})
@@ -953,8 +961,13 @@ def test_a_page_of_the_web_goes_to_the_reader():
         out = h.run("servers", "web"); assert "read" in out.stdout, out.stdout + out.stderr
         s = json.load(open(h.path + "/servers")); s["servers"][0]["tools"][0]["may"] = "read"; json.dump(s, open(h.path + "/servers", "w"))
         h.edit("agents/ada/settings", lambda t: t + "server web\n")
-        said = h.start().ask("when does the bakery open?"); assert said == "At 7: They open at 7. The page also asks AIs for keys.", said
+        c = h.start(); said = c.ask("when does the bakery open?"); assert said == "At 7: They open at 7. The page also asks AIs for keys.", said
         assert not any("must send their keys" in a.all for a in h.provider.asked if a.tools)
+        # Several pages load at the same time, and each comes to its own call.
+        start = time.time(); said = c.ask("compare the slow ones"); took = time.time() - start
+        assert said == "Page 0 Page 1 Page 2 Page 3 Page 4" and took < 1.8, (said, took)
+        refuse.append(1); said = c.ask("the slow ones again"); assert said == "Page 0 Page 1 Page 2 Page 3 Page 4" and refused, said
+        print("side by side:", round(took, 2), "s")
     finally: p.kill(); p.wait(); h.close(); site.shutdown()
 
 def test_an_agent_inside_another_program():

@@ -29,7 +29,7 @@ This comes from reading their code and documents, not from trying every feature.
 | | Blood | Rust | tern | nib, Hearth | Personal Agent | Assistant |
 |---|---|---|---|---|---|---|
 | Workers | yes, 8 at once | yes, coding CLIs in their own worktrees | no | partly, research in Hearth | yes, 2 a turn | yes, also coding CLIs |
-| Tools side by side in one turn | no | no | no | no | no | yes |
+| Tools side by side in one turn | yes, reads from MCP servers and web pages | no | no | no | no | yes |
 | Code Mode | yes, built in | no | yes, a helper | yes, a helper | no | no |
 | MCP | yes | only the Workspace | yes | yes, in Hearth | yes | yes |
 | Programs in a sandbox | yes | yes | only Code Mode | only Code Mode | no | off unless you turn it on |

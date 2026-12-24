@@ -39,6 +39,7 @@ layer Web.Memory: Web, Http needs { std.sys.Clock } {
         bytes.push_str(body)
         let at: u64 = 0
         let listening = true
+        if p.body.contains("slow") { std.sys.Clock.sleep(std.time.millis(150)) }
         loop {
             let end = if said.piece == 0 { bytes.len() } else { std.num.min<u64>(at + said.piece, bytes.len()) }
             listening = hear(head, bytes.view_range(at, end))
@@ -86,7 +87,7 @@ fn asked() -> str needs { Web } {
     out
 }
 
-bundle Net = { std.sys.SystemProcess, std.sys.Clock.Live }
+bundle Net = { std.sys.SystemProcess, std.sys.Clock.Live, std.tasks.PoolTasks }
 
 test "a server at an address is greeted once, and gets its session and version back" {
     provide { Net } { provide { Web.Memory } { provide { Servers.Live(at_address(), []) } {
@@ -173,5 +174,20 @@ test "a session name that could break a header is not used" {
         assert told("echo", "{}", "") == "ok" && told("echo", "{}", "") == "fine"
         let last = Web.posts()[3]
         assert last.headers[2] == ("mcp-session-id", "s-1")
+    } } }
+}
+
+test "a server at an address is asked for several things at once, in one session" {
+    provide { Net } { provide { Web.Memory } { provide { Servers.Live(at_address(), []) } {
+        let start = std.sys.Clock.now()
+        let all = Servers.call([Ask { server: "t", tool: "echo", arguments: arguments("{\"slow\":$i}"), seal: "" } for i in 0..8u64])
+        assert std.sys.Clock.now() - start < 600_000_000
+        assert all.len() == 8 && all.all({ r => r is .Ok(_) })
+        let calls = [p.clone() for p in Web.posts() if p.body.contains("tools/call")]
+        assert calls.len() == 8 && calls.all({ p => p.headers.contains(("mcp-session-id", "s-1")) })
+        // It forgets the session, and then nobody loses anything.
+        for _ in 0..3u64 { Web.say(.{ status: 404, body: "" }) }
+        assert Servers.call([Ask { server: "t", tool: "echo", arguments: arguments("{\"n\":$i}"), seal: "" } for i in 0..3u64]).all({ r => r is .Ok(_) })
+        assert [p.clone() for p in Web.posts() if p.body.contains("\"initialize\"")].len() == 2
     } } }
 }

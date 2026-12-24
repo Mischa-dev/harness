@@ -26,7 +26,7 @@ pub fn specs() -> Vec<harness.core.ToolSpec> needs { Servers } {
         for t in s.tools {
             let name = shown_name(s.name, t.name)
             if fits && is_flat(std.json.Value.parse(t.parameters) ?? .Null) {
-                out.push(.{ name, description: t.description.clone(), parameters: t.parameters.clone() })
+                out.push(.{ name, description: t.description.clone(), parameters: t.parameters.clone(), waits: t.may == .Read })
             } else { hidden.push(name) }
         }
     }
@@ -45,7 +45,7 @@ pub fn specs() -> Vec<harness.core.ToolSpec> needs { Servers } {
     })
     out.push(.{
         name: "tools_use", description: "Call a tool that `tools_find` showed you. `arguments` is a JSON object written as text.",
-        parameters: r#"{"type":"object","properties":{"tool":{"type":"string"},"arguments":{"type":"string"}},"required":["tool","arguments"]}"#,
+        parameters: r#"{"type":"object","properties":{"tool":{"type":"string"},"arguments":{"type":"string"}},"required":["tool","arguments"]}"#, waits: true,
     })
     out
 }
@@ -100,19 +100,36 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
     needs { Servers, std.sys.Fs } fails { harness.policy.ToolFailed } {
     if call.name() == "tools_find" { return .Some(.{ text: find_tools(harness.own.text(call.arguments(), "words"), Servers.all()) }) }
     let .Some(w) = wanted(call.name(), call.arguments())? else { return .None }
-    let Found { server, trusted, tool } = w.found
-    let result = try { Servers.call(server, tool.name, w.arguments, tool.seal)? } catch {
-        Trouble { why, kind, .. } => {
-            let unsure = kind == .Unsure && tool.may != .Read
+    // Those the model wants to read next go along, so it waits once for all of them.
+    let all: Vec<Wanted> = [w]
+    let also: Vec<u64> = []
+    for a in me.along {
+        let more: Option<Option<Wanted>> = try wanted(a.what.name(), a.what.arguments())
+        if more is .Some(.Some(m)) { all.push(m); also.push(a.call) }
+    }
+    let results = Servers.call([Ask { server: x.found.server.clone(), tool: x.found.tool.name.clone(), arguments: x.arguments.clone(), seal: x.found.tool.seal.clone() } for x in all])
+    let along: Vec<harness.policy.Came> = []
+    for i in 0..also.len() { along.push(.{ call: also[i], out: try heard_from(all[i + 1].found, results[i + 1], me, also[i]) }) }
+    let out = heard_from(all[0].found, results[0], me, me.call) catch { harness.policy.ToolFailed { why } => fail harness.policy.ToolFailed { why, along } }
+    .Some(.{ along, ..out })
+}
+
+/// What the model hears of a result.
+priv fn heard_from(f: Found, result: Result<std.json.Value, Trouble>, me: harness.policy.Caller, call: u64) -> harness.policy.Output
+    needs { Servers, std.sys.Fs } fails { harness.policy.ToolFailed } {
+    let result = match result {
+        .Ok(v) => v.clone()
+        .Err(Trouble { why, kind, .. }) => {
+            let unsure = kind == .Unsure && f.tool.may != .Read
             fail problem(if unsure { "$why. It may or may not have happened. Check before trying again" } else { why })
         }
     }
     let failed = is_true(result, "isError")
-    let files = files_of(result, if me.home == "" { "" } else { harness.kept.folder_of(me.home, me.name) }, !trusted)
-    let text = clean(Servers.hide(server, words_of(result, files)), if trusted { RESULT } else { OUTSIDE_RESULT })
+    let files = files_of(result, if me.home == "" { "" } else { harness.kept.folder_of(me.home, me.name) }, !f.trusted)
+    let text = clean(Servers.hide(f.server, words_of(result, files)), if f.trusted { RESULT } else { OUTSIDE_RESULT })
     // Even a failure is in the server's words, so only a trusted one may reach the model unread.
-    if failed && trusted { fail problem("it failed: $text") }
-    .Some(.{ text: if failed { "The tool failed, and says: $text" } else { text }, outside: !trusted, events: if files.is_empty() { [] } else { [harness.kept.attached("", me.call, if trusted { .Team } else { .Outside }, files)] } })
+    if failed && f.trusted { fail problem("it failed: $text") }
+    .{ text: if failed { "The tool failed, and says: $text" } else { text }, outside: !f.trusted, events: if files.is_empty() { [] } else { [harness.kept.attached("", call, if f.trusted { .Team } else { .Outside }, files)] } }
 }
 
 /// The pictures and other files in a result, kept in `folder`, in their order. One that isn't has no id.

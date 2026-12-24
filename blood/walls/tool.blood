@@ -25,11 +25,20 @@ pub struct Output {
     pub events: Vec<harness.core.Event> = []
     /// `text` has words from outside the team, so a reader must see it first.
     pub outside: bool = false
+    /// What came of the calls in [[Caller.along]] that were done together with this one.
+    pub along: Vec<Came> = []
+}
+
+pub struct Came {
+    pub call: u64
+    pub out: Result<Output, ToolFailed>
 }
 
 /// The call didn't work. The model sees why.
-@derive(Eq)
-pub struct ToolFailed { pub why: str }
+pub struct ToolFailed {
+    pub why: str
+    pub along: Vec<Came> = []
+}
 
 /// A call that passed every wall. Its fields are private and only [[Gate.clear]] makes one, so code
 /// outside this namespace that tries to run a tool directly doesn't compile.
@@ -50,6 +59,11 @@ pub fn Cleared.messages(c: Cleared) -> u64 { c.messages }
 /// It only reads, or only changes the agent itself, so running it again after a crash is harmless.
 pub fn Cleared.repeatable(c: Cleared) -> bool { c.repeatable }
 
+pub struct Along {
+    pub call: u64
+    pub what: Cleared
+}
+
 /// The agent a call is for, as its tools see it.
 pub struct Caller {
     /// What it is called, and where its own files are.
@@ -64,6 +78,9 @@ pub struct Caller {
     pub call: u64 = 0
     /// The runtime makes this call itself, to send a reply or a reminder.
     pub by_runtime: bool = false
+    /// The calls that come right after this one, if they only read and wait as this one does. They have
+    /// passed the walls too. A tool may do them together with this one, or leave them.
+    pub along: Vec<Along> = []
     /// Who it is and how it works, for a job that asks a model.
     pub system: str = ""
 }

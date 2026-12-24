@@ -7,9 +7,9 @@ pub shareable service Servers {
     fn all() -> Vec<Server>
     /// The tool the model calls `shown`.
     fn find(shown: str) -> Option<Found>
-    /// Asks a server to run a tool. `seal` is what the owner allowed. The runtime's own calls have
-    /// none, and leave it empty.
-    fn call(server: str, tool: str, arguments: std.json.Value, seal: str) -> std.json.Value fails { Trouble }
+    /// Asks servers to run tools. Several only go together if they change nothing. The results are in the
+    /// same order.
+    fn call(asks: Vec<Ask>) -> Vec<Result<std.json.Value, Trouble>>
     /// What a server offers now, for the owner to choose from.
     fn review(server: str) -> Vec<Tool> fails { Trouble }
     /// Ends programs nobody has used for a while.
@@ -60,26 +60,16 @@ pub fn values_for(servers: Vec<Server>) -> Vec<(str, str)> needs { std.sys.Env }
     out
 }
 
-pub layer Servers.Live(move list: Vec<Server>, move values: Vec<(str, str)>): Servers needs { Http, std.sys.Clock, std.sys.Process } {
+pub layer Servers.Live(move list: Vec<Server>, move values: Vec<(str, str)>): Servers needs { Http, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
     let places: Shared<Mutex<Vec<Option<Open>>>> = new_places(list)
     let owner: Shared<Owner> = share(move list, move values)
     defer close_places(move places)
 
     fn all() -> Vec<Server> { owner.with { o => o.servers.clone() } }
     fn find(shown: str) -> Option<Found> { owner.with { o => o.find(shown) } }
-    fn call(server: str, tool: str, arguments: std.json.Value, seal: str) -> std.json.Value fails { Trouble } {
+    fn call(asks: Vec<Ask>) -> Vec<Result<std.json.Value, Trouble>> {
         tidy_places(places)
-        let .Some((i, s, env)) = owner.with { o => o.named(server) } else { fail unknown(server) }
-        let until = std.sys.Clock.now() + s.seconds * SECOND
-        let o = take(places, i, server, until)?
-        let result: Result<std.json.Value, Trouble> = try o.call(s, env, tool, arguments, seal, until)
-        // It ended while nobody was looking, or forgot our session. Once more from the start.
-        if result is .Err(Trouble { kind: .Gone, .. }) {
-            o.close()
-            result = try o.call(s, env, tool, arguments, seal, until)
-        }
-        give(places, i, move o)
-        match move result { .Ok(v) => v, .Err(t) => fail t }
+        all_at_once(owner, places, asks)
     }
     fn review(server: str) -> Vec<Tool> fails { Trouble } {
         let .Some((i, s, env)) = owner.with { o => o.named(server) } else { fail unknown(server) }
@@ -107,7 +97,7 @@ fn Owner.find(o: Owner, shown: str) -> Option<Found> {
 
 /// The server with this name, its place, and its environment. Its tools are left out, because they
 /// would be a lot to copy.
-priv fn Owner.named(o: Owner, name: str) -> Option<(u64, Server, Vec<str>)> {
+fn Owner.named(o: Owner, name: str) -> Option<(u64, Server, Vec<str>)> {
     let .Some(i) = o.servers.find_index { s => s.name == name } else { return .None }
     let s = o.servers[i]
     let bare = Server { name: s.name.clone(), reach: s.reach.clone(), trusted: s.trusted, seconds: s.seconds }

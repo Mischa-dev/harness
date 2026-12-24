@@ -362,6 +362,7 @@ layer harness.policy.Toolbox.Bench(world: Shared<Mutex<World>>): harness.policy.
 layer harness.agent.Mind.Watched(world: Shared<Mutex<World>>, profile: harness.wire.Profile): harness.agent.Mind needs { harness.agent.Mind } {
     fn begin(_request: harness.core.Request) -> bool { false }
     fn unreached() -> bool { false }
+    fn help(_requests: Vec<harness.core.Request>) -> Option<Vec<Result<harness.agent.Thought, harness.agent.NoAnswer>>> { .None }
     fn ask(request: harness.core.Request, helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
         let bytes = provide { harness.wire.Responses.Known } { harness.wire.body(profile, request).len() }
         let keep = world.with_mutex { mut w => w.keep_text }
@@ -381,6 +382,7 @@ layer harness.agent.Mind.Watched(world: Shared<Mutex<World>>, profile: harness.w
 layer harness.agent.Mind.Silent: harness.agent.Mind {
     fn begin(_request: harness.core.Request) -> bool { false }
     fn unreached() -> bool { false }
+    fn help(_requests: Vec<harness.core.Request>) -> Option<Vec<Result<harness.agent.Thought, harness.agent.NoAnswer>>> { .None }
     fn ask(_request: harness.core.Request, _helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
         .{ reply: .{ parts: [.Text("ok")], usage: .{}, stop: .Done }, cost: 0 }
     }
@@ -390,6 +392,7 @@ layer harness.agent.Mind.Silent: harness.agent.Mind {
 layer harness.agent.Mind.Timed(world: Shared<Mutex<World>>): harness.agent.Mind needs { harness.agent.Mind, std.sys.Clock } {
     fn begin(_request: harness.core.Request) -> bool { false }
     fn unreached() -> bool { false }
+    fn help(_requests: Vec<harness.core.Request>) -> Option<Vec<Result<harness.agent.Thought, harness.agent.NoAnswer>>> { .None }
     fn ask(request: harness.core.Request, helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
         let from = std.sys.Clock.now()
         let t = harness.agent.Mind.ask(request, helper)?

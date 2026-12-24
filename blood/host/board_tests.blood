@@ -17,7 +17,7 @@ fn once(root: str, mut a: harness.agent.Agent) needs { Office, harness.store.She
     let away = models.clone()
     let (helper, me) = (profile("h"), "a".clone())
     provide { harness.agent.Door.Desk(root.clone(), me.clone()), harness.own.Outlet.Desk(root.clone(), me.clone()), harness.mind.Interrupt.Desk(me.clone()), harness.agent.Mind.Http(address(root), models, helper) } {
-        provide { harness.agent.Mind.Away(me.clone(), address(root), away) } {
+        provide { harness.agent.Mind.Away(me.clone(), address(root), away, profile("h")) } {
             provide { harness.policy.Toolbox.Own } { let _ = a.live(setup())? }
         }
     }

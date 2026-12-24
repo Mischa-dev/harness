@@ -30,6 +30,7 @@ pub fn Persona.named(name: str) -> Option<Persona> {
 layer harness.agent.Mind.Persona(who: Persona, model: harness.wire.Profile): harness.agent.Mind {
     fn begin(_request: harness.core.Request) -> bool { false }
     fn unreached() -> bool { false }
+    fn help(_requests: Vec<harness.core.Request>) -> Option<Vec<std.Result<harness.agent.Thought, harness.agent.NoAnswer>>> { .None }
     fn ask(request: harness.core.Request, helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
         let t = Thinking { who, tools: [s.name.clone() for s in request.tools], size: request.system.len(), words: "", calls: [] }
         for s in request.tools { t.size += s.description.len() + s.parameters.len() }

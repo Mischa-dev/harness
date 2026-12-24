@@ -35,8 +35,9 @@ fn Sent.close(move s: Sent) needs { std.sys.Net } { let Sent { call, .. } = move
 
 /// The same models as `Mind.Http`, but nobody waits for them. A helper's answer is short, and what it is
 /// for can't be put off, so for that the agent stays.
-pub layer harness.agent.Mind.Away(move name: str, broker: harness.net.Address, models: Vec<harness.wire.Profile>): harness.agent.Mind
-    needs { harness.agent.Mind, Office, harness.net.Host } {
+pub layer harness.agent.Mind.Away(move name: str, broker: harness.net.Address, models: Vec<harness.wire.Profile>, helper: harness.wire.Profile): harness.agent.Mind
+    needs { harness.agent.Mind, harness.agent.Door, Office, harness.net.Host, std.sys.Poll } {
+    fn help(requests: Vec<harness.core.Request>) -> Option<Vec<Result<harness.agent.Thought, harness.agent.NoAnswer>>> { several(broker, helper, requests) }
     fn ask(request: harness.core.Request, helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } { harness.agent.Mind.ask(request, helper)? }
     fn begin(request: harness.core.Request) -> bool fails { harness.agent.NoAnswer } {
         let ways = harness.wire.ways(models, request.model)
@@ -55,6 +56,45 @@ pub layer harness.agent.Mind.Away(move name: str, broker: harness.net.Address, m
         }
     }
     fn unreached() -> bool { Office.unreached(name) }
+}
+
+/// Asks for all of these at the same time and waits for the answers. Something urgent ends the wait.
+priv fn several(broker: harness.net.Address, p: harness.wire.Profile, requests: Vec<harness.core.Request>) -> Option<Vec<Result<harness.agent.Thought, harness.agent.NoAnswer>>>
+    needs { harness.agent.Door, harness.net.Host, std.sys.Poll } {
+    let poller = std.sys.Poll.open() catch { _ => return .None }
+    let out: Vec<Result<harness.agent.Thought, harness.agent.NoAnswer>> = [.Err(.{ why: .Interrupted }) for _ in requests]
+    let sent = Vec.new_linear<Sent>()
+    for i in 0..requests.len() {
+        let call: Result<harness.net.Pending, harness.agent.NoAnswer> = try send_to(broker, p, requests[i])
+        match move call {
+            .Ok(call) => {
+                let _: Result<(), std.sys.IoError> = try std.sys.Poll.register_fd(mut poller, call.socket(), .{ raw: i }, std.sys.Interest.of(.Readable))
+                sent.push_linear(Sent { n: i, name: "", call })
+            }
+            .Err(e) => out[i] = .Err(e)
+        }
+    }
+    let piece = std.bytes.Bytes.new()
+    let events: Vec<std.sys.PollEvent> = []
+    while !sent.is_empty() && !harness.agent.Door.urgent() {
+        // Now and then it looks up, in case the owner says something.
+        let _: Result<u64, std.sys.IoError> = try std.sys.Poll.wait(mut poller, mut events, .Some(50_000_000))
+        let at: u64 = 0
+        while at < sent.len() {
+            let end: Option<Result<harness.core.Reply, harness.agent.NoAnswer>> = try {
+                let reply = sent[at].call.hear(mut piece) { _ => () }?
+                if reply is .Some(r) { .Some(.Ok(r.clone())) } else if std.sys.Clock.now() > sent[at].call.until() { .Some(.Err(.{ why: .Busy })) } else { .None }
+            } catch { f => .Some(.Err(harness.mind.no_answer(f))) }
+            if end is .None { at += 1; continue }
+            if sent.try_remove(at) is .Some(s) {
+                out[s.n] = match end { .Some(.Ok(reply)) => .Ok(.{ cost: p.cost(reply.usage), reply: reply.clone() }), .Some(.Err(e)) => .Err(e.clone()), .None => .Err(.{ why: .Busy }) }
+                s.close()
+            }
+        }
+    }
+    sent.drain_with { move s => s.close() }
+    let _ = try std.sys.Poll.close(mut poller)
+    .Some(out)
 }
 
 priv fn send_to(broker: harness.net.Address, p: harness.wire.Profile, r: harness.core.Request) -> harness.net.Pending

@@ -73,16 +73,26 @@ fn Open.drop(move o: Open) needs { std.sys.Process } {
     talk.drop()
 }
 
-/// Calls a tool. With a `seal`, only if the server still describes it the way the owner saw it.
-fn Open.call(mut o: Open, s: Server, values: Vec<str>, tool: str, arguments: std.json.Value, seal: str, until: u64) -> std.json.Value
+/// Calls a tool. With a seal, only if the server still describes it the way the owner saw it.
+fn Open.call(mut o: Open, s: Server, values: Vec<str>, a: Ask, until: u64) -> std.json.Value
     needs { Http, std.sys.Clock, std.sys.Process } fails { Trouble } {
+    o.ready(s, values, a, until)?
+    result_in(o.ask(s, "tools/call", params_of(a), until)?)
+}
+
+/// Starts it and looks if it still has this tool. Nothing has happened yet if this fails.
+fn Open.ready(mut o: Open, s: Server, values: Vec<str>, a: Ask, until: u64) needs { Http, std.sys.Clock, std.sys.Process } fails { Trouble } {
     try {
         o.start(s, values, until)?
-        if seal != "" { o.check(s, tool, seal, until)? }
+        if a.seal != "" { o.check(s, a.tool, a.seal, until)? }
     } catch { Trouble { why, kind, wait } => fail Trouble { why, wait, kind: if kind == .Gone { .Gone } else { .No } } }
-    let params = "{\"name\":${std.json.encode(tool)},\"arguments\":${arguments.encode()}}"
-    match o.ask(s, "tools/call", params, until)? {
-        .Answer(v) => v
+}
+
+fn params_of(a: Ask) -> str { "{\"name\":${std.json.encode(a.tool)},\"arguments\":${a.arguments.encode()}}" }
+
+fn result_in(word: Word) -> std.json.Value {
+    match word {
+        .Answer(v) => v.clone()
         // The same as a tool that says it failed.
         .Refused { code, text } => std.json.Value.parse(
             "{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":${std.json.encode("$text (error $code)")}}]}") ?? .Null

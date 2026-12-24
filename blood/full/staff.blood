@@ -77,9 +77,7 @@ layer harness.mcp.Servers.Only(names: Vec<str>): harness.mcp.Servers needs { har
         let found = harness.mcp.Servers.find(shown)
         if found is .Some(f) && names.contains(f.server) { found } else { .None }
     }
-    fn call(server: str, tool: str, arguments: std.json.Value, seal: str) -> std.json.Value fails { harness.mcp.Trouble } {
-        harness.mcp.Servers.call(server, tool, arguments, seal)?
-    }
+    fn call(asks: Vec<harness.mcp.Ask>) -> Vec<Result<std.json.Value, harness.mcp.Trouble>> { harness.mcp.Servers.call(asks) }
     fn review(server: str) -> Vec<harness.mcp.Tool> fails { harness.mcp.Trouble } { harness.mcp.Servers.review(server)? }
     fn tidy() { harness.mcp.Servers.tidy() }
     fn hide(server: str, text: str) -> str { harness.mcp.Servers.hide(server, text) }
@@ -148,9 +146,9 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, name: str
     provide {
         harness.agent.Door.Desk(root.clone(), name.clone()), harness.own.Outlet.Desk(root.clone(), name.clone()),
         harness.mind.Interrupt.Desk(name.clone()), harness.mcp.Servers.Only(me.servers.clone()),
-        harness.agent.Mind.Http(address_of(home), models, helper),
+        harness.agent.Mind.Http(address_of(home), models, helper.clone()),
     } {
-        provide { harness.agent.Mind.Away(name.clone(), address_of(home), away) } {
+        provide { harness.agent.Mind.Away(name.clone(), address_of(home), away, helper) } {
             provide { harness.policy.Toolbox.All(kit) } {
                 // A worker gets what parts forbid, and not what they add. One way through all of this is also one
                 // copy of the agent in the program.

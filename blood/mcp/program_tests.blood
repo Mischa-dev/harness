@@ -51,7 +51,7 @@ fn values() -> Vec<(str, str)> { [("PATH", "/usr/bin:/bin"), ("FAKE_KEY", "hunte
 
 /// What a call gives, in words.
 fn told(tool: str, args: str, seal: str) -> str needs { Servers } {
-    try { words_of(Servers.call("t", tool, arguments(args), seal)?, []) } catch {
+    try { words_of(call_one("t", tool, arguments(args), seal)?, []) } catch {
         Trouble { why, kind, .. } => {
             let kind = match kind { .No => "no", .Gone => "gone", .Unsure => "unsure" }
             "$kind: $why"
@@ -61,7 +61,7 @@ fn told(tool: str, args: str, seal: str) -> str needs { Servers } {
 
 fn log_of(folder: str) -> str needs { std.sys.Fs } { (try std.sys.Fs.read_text("$folder/log")).ok() ?? "" }
 
-bundle Machine = { std.sys.Host, Http.Off }
+bundle Machine = { std.sys.Host, Http.Off, std.tasks.PoolTasks }
 
 /// A folder for one test, removed when it ends.
 fn new_folder() -> std.r#test.TempDir needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
@@ -253,7 +253,7 @@ test "a server that doesn't listen or can't be started fails its call, which did
     }
 }
 
-fn told_by_none() -> str needs { Http, std.sys.Clock, std.sys.Process } {
+fn told_by_none() -> str needs { Http, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
     provide { Servers.Live([], []) } { told("echo", "{}", "") }
 }
 
@@ -275,7 +275,7 @@ test "a program nobody uses is ended, and comes back when it is needed" {
 }
 
 test "a slow server holds up nobody else" {
-    provide { Machine, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { Machine } {
         let t = std.r#test.TempDir.with_prefix("mcp")?
         defer std.r#test.TempDir.close_quiet(move t)
         let slow = scripted(t.path(), SCRIPT, 2)
@@ -286,12 +286,63 @@ test "a slow server holds up nobody else" {
                 let waiting = fork { told("slow", "{}", "") }
                 std.sys.Clock.sleep(std.time.millis(100))
                 let start = std.sys.Clock.now()
-                assert (try Servers.call("u", "echo", arguments("{}"), "")) is .Ok(_)
+                assert (try call_one("u", "echo", arguments("{}"), "")) is .Ok(_)
                 let took = std.sys.Clock.now() - start
                 assert std.tasks.Task.join_ok(move waiting) == "unsure: the server `t` took too long"
                 took
             }
             assert took < 500_000_000
+        }
+    }
+}
+
+/// Reads everything there is before it answers, and answers the last question first.
+const BACKWARDS: str = r#"
+import json, select, sys, os
+rest, seen = b"", 0
+while True:
+    more = os.read(0, 65536)
+    if not more: break
+    while select.select([0], [], [], 0.05)[0]:
+        piece = os.read(0, 65536)
+        if not piece: break
+        more += piece
+    lines = more.split(b"\n")[:-1]; asks = [json.loads(l) for l in lines]
+    with open(sys.argv[1] + "/log", "a") as f: f.write("%d\n" % len(asks))
+    for a in reversed(asks):
+        if "id" not in a: continue
+        if a["method"] == "initialize": r = {"protocolVersion": "2025-06-18"}
+        else:
+            what = a["params"]["name"]
+            if what == "die": sys.stdout.flush(); sys.exit(1)
+            r = {"content": [{"type": "text", "text": what + " " + str(a["params"]["arguments"].get("a"))}]}
+            if what == "wrong": print(json.dumps({"jsonrpc": "2.0", "id": a["id"], "error": {"code": 1, "message": "no"}}), flush=True); continue
+        print(json.dumps({"jsonrpc": "2.0", "id": a["id"], "result": r}), flush=True)
+"#
+
+fn together(tools: Vec<str>) -> Vec<str> needs { Servers } {
+    let n: u64 = 0
+    let asks: Vec<Ask> = []
+    for t in tools { n += 1; let at = t.split("/"); asks.push(.{ server: at[0].clone(), tool: at[1].clone(), arguments: arguments("{\"a\":$n}"), seal: "" }) }
+    [match r { .Ok(v) => words_of(v, []), .Err(t) => "!${t.why}" } for r in Servers.call(asks)]
+}
+
+test "a program is asked for several things at once, and each answer finds its question" {
+    provide { Machine } {
+        let dir = std.r#test.TempDir.with_prefix("mcp")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let t = Server { reach: .Program { path: "/usr/bin/python3", args: ["-c", BACKWARDS.clone(), dir.path().clone()], env: ["PATH"], folder: "" }, ..scripted(dir.path(), "", 5) }
+        provide { Servers.Live([t.clone(), Server { name: "u", ..t }], values()) } {
+            assert together(["t/x", "t/y", "t/z"]) == ["x 1", "y 2", "z 3"]
+            // Hello, and then the thanks for it and all three in one go.
+            assert log_of(dir.path()) == "1\n4\n"
+            assert together(["t/x", "u/x", "t/y", "nobody/x", "u/y"]) == ["x 1", "x 2", "y 3", "!there is no server `nobody`", "y 5"]
+            let mixed = together(["t/x", "t/wrong", "t/y"])
+            assert mixed[0] == "x 1" && mixed[2] == "y 3" && mixed[1].contains("no (error 1)")
+            // The last came before it died, and whoever has no answer is told so.
+            let lost = together(["t/x", "t/die", "t/y"])
+            assert lost[2] == "y 3" && lost[0].contains("stopped or took too long") && lost[1].contains("stopped or took too long")
+            assert together(["t/x", "t/y"]) == ["x 1", "y 2"]
         }
     }
 }

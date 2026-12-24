@@ -15,6 +15,7 @@ service Lab {
 layer Lab.Memory: Lab, harness.agent.Mind, harness.agent.Door, harness.own.Outlet, harness.parts.Web {
     fn begin(_request: harness.core.Request) -> bool { false }
     fn unreached() -> bool { false }
+    fn help(_requests: Vec<harness.core.Request>) -> Option<Vec<Result<harness.agent.Thought, harness.agent.NoAnswer>>> { .None }
     let replies: Shared<Mutex<Vec<harness.core.Reply>>> = Shared.new_mutex<Vec<harness.core.Reply>>([])
     let mail: Shared<Mutex<Vec<harness.core.Event>>> = Shared.new_mutex<Vec<harness.core.Event>>([])
     let requests: Shared<Mutex<Vec<harness.core.Request>>> = Shared.new_mutex<Vec<harness.core.Request>>([])

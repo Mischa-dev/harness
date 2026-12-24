@@ -2,7 +2,7 @@
 /// memory N servers take that nobody uses, with ten tools each.
 namespace harness.mcp.bench
 
-bundle Machine = { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio, harness.mcp.Http.Off }
+bundle Machine = { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio, harness.mcp.Http.Off, std.tasks.PoolTasks }
 
 fn server(name: str, path: str, tools: Vec<harness.mcp.Tool>) -> harness.mcp.Server {
     .{ name: name.clone(), tools: tools.clone(), reach: .Program { path: path.clone(), args: [], env: [], folder: "" } }
@@ -14,7 +14,7 @@ fn report(what: str, mut took: Vec<u64>) needs { std.sys.Stdio } {
 }
 
 fn call(seal: str) needs { harness.mcp.Servers } {
-    let ok: Option<std.json.Value> = try harness.mcp.Servers.call("s", "echo", std.json.Value.parse("{}") ?? .Null, seal)
+    let ok: Option<std.json.Value> = try harness.mcp.call_one("s", "echo", std.json.Value.parse("{}") ?? .Null, seal)
     assert ok is .Some(_)
 }
 

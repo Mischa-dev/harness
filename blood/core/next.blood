@@ -173,6 +173,14 @@ priv fn interrupted(c: Call) -> Event {
     if c.name == SAY { .Again { call: c.n } } else { .Finished { call: c.n, text: UNKNOWN, failed: true } }
 }
 
+/// The results that wait for a reader, by the number of their call.
+pub fn State.unread(s: State) -> Vec<(u64, str)> {
+    let out: Vec<(u64, str)> = []
+    for c in s.calls { if c.phase is .Unread(text) { out.push((c.n, text.clone())) } }
+    for c in s.aside { if c.phase is .Unread(text) { out.push((c.n, text.clone())) } }
+    out
+}
+
 /// Outside words that a reader has to go through before anything else happens.
 priv fn unread_words(s: State) -> Option<Step> {
     for c in s.calls { if c.phase is .Unread(text) { return .Some(.ReadResult { call: c.n, text: text.clone() }) } }
@@ -186,6 +194,9 @@ priv fn unread_words(s: State) -> Option<Step> {
 const NO_MONEY: str = "today's budget is used up"
 /// What stops an agent that sends one message after another.
 pub const TOO_MANY_MESSAGES: str = "it sent too many messages in the last hour"
+
+/// Whether there is money for `n` calls at the same time.
+pub fn State.can_pay(s: State, rules: Rules, now: i64, n: u64) -> bool { broke(s, Rules { reserve: rules.reserve * n, ..rules }, now) is .None }
 
 /// Why the next model call can't be paid for.
 priv fn broke(s: State, rules: Rules, now: i64) -> Option<str> {

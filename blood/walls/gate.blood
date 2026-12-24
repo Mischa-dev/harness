@@ -36,6 +36,9 @@ pub fn Gate.hides(g: Gate, name: str) -> bool {
     false
 }
 
+/// Whether calls of this tool may go together with others.
+pub fn Gate.waits(g: Gate, name: str) -> bool { g.specs.any { s => s.waits && s.name == name } }
+
 /// Judges a call. `allowed` means the owner said yes to exactly this one, which opens approvals and
 /// nothing else. `room` is how many more messages may go out this hour.
 pub fn Gate.clear(g: Gate, name: str, arguments: str, allowed: bool, room: u64) -> Answer

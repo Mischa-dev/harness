@@ -75,7 +75,7 @@ pub fn main() -> u8 {
                 "part" => return part(args)?
                 "check" if given == 1 => { if !check(root)? { return 1 } }
                 "up" if given == 1 => ensure_running(root)?
-                "start" if given == 1 => provide { std.tasks.PoolTasks } { start(root)? }
+                "start" if given == 1 => start(root)?
                 "remove" if given == 2 => remove(root, args[1])?
                 "stop" if given == 1 => stop(root)?
                 "help" | "--help" | "-h" => say(USAGE)

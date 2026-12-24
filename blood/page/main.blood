@@ -36,21 +36,43 @@ pub struct Ask {
     pub body: str = ""
 }
 
-pub fn main() -> u8 { provide { std.sys.Host } { run(std.os.args()) } }
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { run(std.os.args()) } }
 
-/// The whole program, for `harness page` too.
-pub fn run(hosts: Vec<str>) -> u8 needs { Machine, std.sys.Env } {
+/// How many pages it reads at once.
+const AT_ONCE: u64 = 16
+
+/// The whole program, for `harness page` too. A slow page holds up no other.
+pub fn run(hosts: Vec<str>) -> u8 needs { Machine, std.sys.Env, std.tasks.Tasks } {
     let setup = Setup.of(hosts)
     let input = std.bytes.Bytes.new()
-    loop {
-        while std.bytes.find_byte_opt(input.view_of(), '\n') is .Some(end) {
-            let parsed: Option<std.json.Value> = try std.json.Value.parse_bytes(input.view_range(0, end))
-            input.consume(end + 1)
-            if parsed is .Some(ask) { if answer(ask, setup) is .Some(line) { std.sys.Stdio.write_out("$line\n") catch { _ => return 0 } } }
+    let asked: Shared<Mutex<Vec<str>>> = Shared.new_mutex<Vec<str>>([])
+    let mouth: Shared<Mutex<()>> = Shared.new_mutex<()>(())
+    scope {
+        let running = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        loop {
+            while std.bytes.find_byte_opt(input.view_of(), '\n') is .Some(end) {
+                let line = std.text.from_utf8_lossy(input.view_range(0, end))
+                asked.with_mutex { mut all => all.push(line.clone()) }
+                input.consume(end + 1)
+                // The oldest is likely done, and nobody asks for so many.
+                if running.len() == AT_ONCE { if running.try_remove(0) is .Some(t) { t.join_ok() } }
+                running.push_linear(fork { attend(asked, setup, mouth) })
+            }
+            let more = std.sys.Stdio.read_in(mut input) catch { _ => 0 }
+            if more == 0 || input.len() > 1_048_576 { break }
         }
-        let more = std.sys.Stdio.read_in(mut input) catch { _ => 0 }
-        if more == 0 || input.len() > 1_048_576 { return 0 }
+        running.drain_with { move t => t.join_ok() }
     }
+    Shared.release_mutex(move asked)
+    Shared.release_mutex(move mouth)
+    0
+}
+
+/// Answers the oldest message that nobody has taken yet.
+priv fn attend(asked: Shared<Mutex<Vec<str>>>, setup: Setup, mouth: Shared<Mutex<()>>) needs { Machine } {
+    let line: Option<str> = asked.with_mutex { mut all => all.try_remove(0) }
+    let ask = std.json.Value.parse(line ?? "") catch { _ => return }
+    if answer(ask, setup) is .Some(said) { mouth.with_mutex { mut _ => let _ = try std.sys.Stdio.write_out("$said\n") } }
 }
 
 /// The answer to one message, if it wants one.

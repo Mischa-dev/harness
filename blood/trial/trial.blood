@@ -10,6 +10,7 @@ namespace harness.trial
 layer harness.agent.Mind.Echo: harness.agent.Mind needs { harness.agent.Door, std.tasks.Tasks, std.sys.Clock } {
     fn begin(_request: harness.core.Request) -> bool { false }
     fn unreached() -> bool { false }
+    fn help(_requests: Vec<harness.core.Request>) -> Option<Vec<Result<harness.agent.Thought, harness.agent.NoAnswer>>> { .None }
     fn ask(request: harness.core.Request, _helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
         let heard = ""
         let last = request.messages[request.messages.len() - 1]
@@ -77,7 +78,7 @@ layer harness.host.Staff.Echo(move root: str, move model: str): harness.host.Sta
             }
             if model == "" { a.live(setup)? } else {
                 let one = harness.wire.Profile { format: .Anthropic, path: "/v1/messages", model: "pretend", max_output: 1_000 }
-                provide { harness.agent.Mind.Away(name.clone(), .Unix(model.clone()), [one]) } { a.live(setup)? }
+                provide { harness.agent.Mind.Away(name.clone(), .Unix(model.clone()), [one.clone()], one) } { a.live(setup)? }
             }
         }
     }
