@@ -36,5 +36,19 @@ Families that need a reminder or a memory are reported apart, because the plain 
 **At the end,** once, for $12 at most: new seeds of Weeks and new families of Storm, written by somebody who doesn't work on the harness, and the
 sealed sets of `iq/` and `evals/`. After that nothing is tuned any more.
 
+**The final judgement, written down on 24 December before its first call.** The program is commit `ea31590`. Whatever comes out, no word of the prompts, no tool and nothing
+about what the agent gets to see is changed after it for the sake of a number. All with GPT-6 Luna, thinking a little, but for the questions of `iq/`, which don't think, as before.
+
+| | Sides | Lives | What counts | It speaks against us if |
+| --- | --- | --- | --- | --- |
+| Storm, sealed | ours, the plain loop, Pi, OpenCode, Hermes, OpenClaw | each task twice in trouble and once calm | share right in trouble, by family | the best of the others is ahead by more than its range. If all ranges hold zero, we say "as good as" and not "better" |
+| The sealed 24 tasks of `evals/` | the same six | 3 times | share right, by task. Also without `tell_tomorrow` and `every_day` | the same |
+| Weeks, sealed | ours, one plain list | 8 worlds each | promises kept, by world | the list keeps more. We expect a draw |
+| `second_final` of `iq/` | ours now, ours when this phase began (`fbd3f19`), tern's way | 3 answers to each of 90 questions | share right, by life | ours now isn't better than when the phase began |
+
+We expect to be ahead in memory over months, and not in single tasks: on the open sets those were within reach of each other.
+
+**PM-Bench stopped at its limit** after 5 of 12 weeks, because a week of ours costs $0.22 and not $0.10.
+
 **Not run, and why:** Terminal-Bench and SWE-bench (about $28 a run, images that don't fit here, and Luna near the floor), GAIA2 and LongMemEval (their
 data can't be reached from here), LoCoMo (ten lives, and a model as judge), and a crew without a single agent that gets the same money.

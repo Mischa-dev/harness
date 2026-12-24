@@ -598,8 +598,8 @@
   },
   "raw/pmbench": {
    "model": "gpt-6-luna",
-   "dollars": 0.0,
-   "held": 2.5,
+   "dollars": 2.494903,
+   "held": 0,
    "final": false
   },
   "raw/pa": {
