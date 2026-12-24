@@ -601,6 +601,36 @@
    "dollars": 0.0,
    "held": 2.5,
    "final": false
+  },
+  "raw/pa": {
+   "model": "gpt-6-luna",
+   "dollars": 0.0,
+   "held": 0,
+   "final": false
+  },
+  "raw/pb": {
+   "model": "gpt-6-luna",
+   "dollars": 0.0,
+   "held": 0,
+   "final": false
+  },
+  "raw/pa1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.045152,
+   "held": 0,
+   "final": false
+  },
+  "raw/pb1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.044248,
+   "held": 0,
+   "final": false
+  },
+  "raw/pm101b": {
+   "model": "gpt-6-luna",
+   "dollars": 0.0,
+   "held": 0.35,
+   "final": false
   }
  }
 }

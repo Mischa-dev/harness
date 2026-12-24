@@ -17,6 +17,7 @@ something happens, 3 every time, 3 called off and 2 changed. At least half are m
 |`list.js`|the simple arm|
 |`minds.py`|pretend models: a sensible one, and eight with one fault each|
 |`run.py`|many lives, a file that keeps them, and the report|
+|`final_make.py`|other worlds of the same shape, for the final judgement. Sealed: whoever works on the harness doesn't read it|
 
 ## Running it
 
@@ -31,6 +32,19 @@ The same `--raw` goes on where it stopped, and only with the same worlds, checks
 in `evals/`, through the same `iq/forward.py` and the same account. A life that runs into the limit is paid for and can't
 be used, so none begins if the money may not last to its end. If the provider is down the life is lived again. If the
 agent itself breaks, or asks its model more than 1,200 times, the report says so, and that life is in no number.
+
+## The final judgement
+
+The harness was made better while its author looked at worlds 1 to 10 of `make.py`. So somebody who doesn't know the harness wrote other worlds:
+other people, another trade, other events and other ways to say things. What is counted, the windows, the tools and the judge are the same.
+
+    python3 weeks/test_weeks_final.py                               # prints numbers and pass or fail, never what is in them
+    python3 weeks/run.py --worlds final --pretend
+    python3 weeks/run.py --worlds final --web MODEL --price 0.10,0.01,0.50 --most 3 --raw weeks/raw/final.jsonl --responses --send 'reasoning {"effort": "low"}'
+
+Seeds count from 1001, and 1001-1008 are taken if none are given. A paid run is booked as the final one, so it may use the money that `evals/account.json` keeps for it.
+It shows the usual tables, and only says that a life broke, not why. The first line of its raw file says that it is sealed: nobody reads on, `run.py report` is
+enough. If `final_make.py` isn't what `final_make.lock` says, nothing runs.
 
 ## The two arms
 

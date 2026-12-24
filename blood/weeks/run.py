@@ -6,8 +6,11 @@
     run.py --web MODEL --price IN,CACHED,OUT --most DOLLARS --raw FILE [--send 'reasoning_effort "low"'] [--responses]
     run.py report FILE [--json]
 
+--worlds final lives in the worlds of `final_make.py` instead, with seeds from 1001. They are sealed: of them only totals are shown, also in a
+report, and with --web such a run is booked as the final judgement. Nobody looks into its --raw file.
+
 Every world is lived once in each arm. A run that stopped goes on where it was with the same --raw."""
-import argparse, atexit, collections, concurrent.futures, hashlib, json, os, pathlib, random, shutil, sys, tempfile, threading, urllib.error, urllib.request
+import argparse, atexit, collections, concurrent.futures, hashlib, importlib, json, os, pathlib, random, shutil, sys, tempfile, threading, urllib.error, urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "iq")]
 import forward, lives, make
@@ -19,11 +22,18 @@ KINDS = {"at": "at a time", "when": "when something happens", "every": "every ti
 REASONS = ("not written", "not found", "not used")
 
 
-def seal():
+SEALED = "SEALED: a life of the final judgement. Don't read on. `run.py report` shows all that may be known of it"
+
+def seal(final=False):
     """What decides over the numbers, as one number: the worlds, the checks and the program that lives."""
     h = hashlib.sha256()
-    for f in ("make.py", "office.py", "judge.py", "lives.py", "list.js"): h.update((HERE / f).read_bytes())
+    for f in ("make.py", "office.py", "judge.py", "lives.py", "list.js", *(["final_make.py"] if final else [])): h.update((HERE / f).read_bytes())
     h.update(pathlib.Path(lives.BIN).read_bytes()); return h.hexdigest()
+
+
+def locked():
+    """Whether the sealed worlds are still those that were locked."""
+    return (HERE / "final_make.lock").read_text().split()[0] == hashlib.sha256((HERE / "final_make.py").read_bytes()).hexdigest()
 
 
 def reach(port):
@@ -87,10 +97,10 @@ def ranged(worlds, show):
     r = drawn(worlds); return f"{show(mean(worlds)):>13}" + (f"   {show(r[0])} to {show(r[1])}" if r else ""), [mean(worlds), *(r or (None, None))]
 
 
-def report(rows, out=print):
-    """-> the same as is shown, as data."""
+def report(rows, out=print, sealed=False):
+    """-> the same as is shown, as data. Of a `sealed` run it doesn't say what broke a life, since that may quote it."""
     broken = [r for r in rows if "broke" in r]; rows = [r for r in rows if "broke" not in r]; all_ = {}
-    for r in broken: out(f"NOT COUNTED, because it broke: {r['arm']}, world {r['seed']}: {r['broke']}")
+    for r in broken: out(f"NOT COUNTED, because it broke: {r['arm']}, world {r['seed']}" + (f": {r['broke']}" if not sealed else ": too many calls" if "too many calls" in r["broke"] else ""))
     for arm in lives.ARMS:
         mine = [r for r in rows if r["arm"] == arm]
         if not mine: continue
@@ -135,7 +145,8 @@ def read(path): head, *rows = [json.loads(l) for l in pathlib.Path(path).read_te
 def run(o, model_for, stop=lambda: None, left=lambda: None):
     """`left` says how many dollars there still are, or None if that doesn't matter."""
     setup = {"model": o.web or o.model or o.pretend, "settings": o.setting or [], "model_settings": o.model_setting or []}
-    head = {"seal": seal(), "setup": setup, "price": o.prices, "why": not o.no_why}; rows, file, lock = [], None, threading.Lock()
+    final = o.worlds == "final"; worlds = importlib.import_module("final_make") if final else make
+    head = {**({"sealed": SEALED} if final else {}), "seal": seal(final), "setup": setup, "price": o.prices, "why": not o.no_why}; rows, file, lock = [], None, threading.Lock()
     if o.raw:
         path = pathlib.Path(o.raw)
         if path.exists() and path.read_text().strip():
@@ -152,15 +163,18 @@ def run(o, model_for, stop=lambda: None, left=lambda: None):
             if stop(): return
             if left() is not None and left() < (going[0] + 1) * 1.2 * max([sum(q["dollars"] for q in r["requests"]) for r in rows if "requests" in r], default=o.guess): failed.append(f"{arm}, world {seed}: not begun, since the money may not last to its end"); return
             going[0] += 1
-        world = make.make(seed); model = model_for(world, arm); row = None
+        world = worlds.make(seed); model = model_for(world, arm); row = None; said = lambda e: "it didn't come to its end" if final else str(e)
         try: row = lives.live(world, {**setup, "arm": arm, "price": o.prices}, model, o.side, not o.no_why, stop)
         except lives.Broke as e:
             # A provider that is down says nothing about the agent, so that is lived again. All else is a fact about it.
-            if stop() or "the model didn't answer" in str(e) and "too many calls" not in str(e): failed.append(f"{arm}, world {seed}: {e}")
+            if stop() or "the model didn't answer" in str(e) and "too many calls" not in str(e): failed.append(f"{arm}, world {seed}: {said(e)}")
             else: row = {"seed": seed, "arm": arm, "broke": str(e)}
+        except Exception as e:
+            if not final: raise
+            failed.append(f"{arm}, world {seed}: {type(e).__name__}")
         finally:
             with lock: going[0] -= 1
-        if getattr(model, "trouble", None): failed.append(f"{arm}, world {seed}: the pretend model: {model.trouble}")
+        if getattr(model, "trouble", None): failed.append(f"{arm}, world {seed}: the pretend model{' broke' if final else f': {model.trouble}'}")
         if row:
             with lock:
                 rows.append(row)
@@ -181,16 +195,21 @@ def newer():
 
 def main(args=None):
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("what", nargs="?", default="run", choices=["run", "report"]); a.add_argument("files", nargs="*"); a.add_argument("--seeds", default="1-8", type=seeds_of); a.add_argument("--arms", default="harness,list", type=lambda t: t.split(","))
+    a.add_argument("what", nargs="?", default="run", choices=["run", "report"]); a.add_argument("files", nargs="*"); a.add_argument("--worlds", default="make", choices=["make", "final"]); a.add_argument("--seeds", type=seeds_of, help="1-8 if nothing is said, and 1001-1008 with --worlds final"); a.add_argument("--arms", default="harness,list", type=lambda t: t.split(","))
     a.add_argument("--pretend", nargs="?", const="sensible", choices=["sensible", *FAULTS]); a.add_argument("--port", type=int); a.add_argument("--model"); a.add_argument("--web"); a.add_argument("--address", default="https://api.openai.com/v1/chat/completions")
     a.add_argument("--price", help="dollars for a million tokens: new, cached, output, and written to the cache if that is known"); a.add_argument("--responses", action="store_true", help="with --web: OpenAI's Responses format, which allows thinking together with tools"); a.add_argument("--most", type=float); a.add_argument("--guess", type=float, default=0.15, help="what a life may cost, as long as none was lived"); a.add_argument("--send", action="append", default=[])
     a.add_argument("--raw"); a.add_argument("--jobs", type=int, default=2); a.add_argument("--side", type=int, default=4, help="how many copies of one life are asked at the same time"); a.add_argument("--no-why", action="store_true", help="don't ask again to find out why something went wrong"); a.add_argument("--setting", action="append"); a.add_argument("--model-setting", action="append"); a.add_argument("--json", action="store_true")
     o = a.parse_args(args)
     if o.what == "report":
-        for f in o.files: head, rows = read(f); print(f"{f}: {head['setup']['model']}" + "".join(f", {l}" for l in head["setup"]["model_settings"] + head["setup"]["settings"])); s = report(rows, (lambda *_: None) if o.json else print); print(json.dumps(s) if o.json else "")
+        for f in o.files: head, rows = read(f); print(f"{f}: {head['setup']['model']}" + "".join(f", {l}" for l in head["setup"]["model_settings"] + head["setup"]["settings"])); s = report(rows, (lambda *_: None) if o.json else print, "sealed" in head); print(json.dumps(s) if o.json else "")
         return 0
     if sum(map(bool, (o.pretend, o.port, o.web))) != 1: sys.exit("say one of --pretend, --port and --web")
     if any(x not in lives.ARMS for x in o.arms): sys.exit(f"the arms are {', '.join(lives.ARMS)}")
+    final = o.worlds == "final"; o.seeds = o.seeds or seeds_of("1001-1008" if final else "1-8")
+    if final:
+        if min(o.seeds) < 1001: sys.exit("the seeds of the final worlds count from 1001")
+        if not locked(): sys.exit("final_make.py isn't what was locked in final_make.lock")
+        if os.environ.get("WEEKS_SHOW"): sys.exit("WEEKS_SHOW would write down what is sealed")
     # What a small model costs, so a pretend life shows what a real one would weigh.
     try: o.prices = forward.prices(o.price or ("0.1,0.01,0.5,0.125" if o.pretend else "0,0,0"), o.address)
     except ValueError as e: sys.exit(str(e))
@@ -200,13 +219,13 @@ def main(args=None):
     if o.web:
         if not (o.most and any(o.prices) and o.raw): sys.exit("a paid model needs --price, --most and --raw")
         o.model_setting = [*(["format responses"] if o.responses else ["limit_as max_completion_tokens"]), *[f"send {s}" for s in o.send], *(o.model_setting or [])]
-        purse = forward.Purse(o.most, o.prices, pathlib.Path(o.raw).with_suffix(".spent.json")); way = forward.Forward(o.address, purse, model=o.web)
+        purse = forward.Purse(o.most, o.prices, pathlib.Path(o.raw).with_suffix(".spent.json")); way = forward.Forward(o.address, purse, model=o.web, final=final)
         try: rows, failed = run(o, lambda *_: way.pass_on, lambda: way.trouble, lambda: o.most - purse.spent["dollars"])
         finally: way.close()
-        print(f"spent ${purse.spent['dollars']:.4f} of ${o.most:g}" + (f", and stopped: {way.trouble}" if way.trouble else ""), file=sys.stderr)
+        print(f"spent ${purse.spent['dollars']:.4f} of ${o.most:g}" + (f", and stopped: {way.trouble.split(': ')[0] if final else way.trouble}" if way.trouble else ""), file=sys.stderr)
     elif o.port: rows, failed = run(o, lambda *_: reach(o.port))
     else: rows, failed = run(o, lambda world, arm: Mind(world, arm, None if o.pretend == "sensible" else o.pretend))
-    s = report(rows, (lambda *_: None) if o.json else print)
+    s = report(rows, (lambda *_: None) if o.json else print, final)
     if o.json: print(json.dumps(s))
     return bool(failed)
 

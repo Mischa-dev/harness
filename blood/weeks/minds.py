@@ -40,6 +40,10 @@ class Mind:
             for c in p["changes"]: self.lines[c["now"]] = ("due", p, True)
         for e in world["events"]:
             if "job" in e["means"]: self.lines[e["text"]] = ("job", self.j[e["means"]["job"]], True)
+        # A world may say which number a message gives, where there are too many ways to say it for a pattern.
+        self.says = {}
+        for e in world["events"]:
+            if "says" in e["means"]: self.says.setdefault(e["means"]["fact"], []).append((e["text"], e["means"]["says"]))
 
     def __call__(self, body):
         asked = json.loads(body); new = "input" in asked   # the Responses format
@@ -175,9 +179,9 @@ class Mind:
             if self.carry_out(p, self.of_due(p, v == 2, i), e["text"] if p["kind"] == "every" else p["changes"][-1]["now"] if p["changes"] and v == 2 else p["text"], waits) and p["kind"] != "every" and self.visible(f"[{self.key(p)}"): self.drop(self.key(p), False)
             if waits: self.words.append("Thanks.")
         elif "fact" in means:
-            f = self.f[means["fact"]]; line = re.sub(r"^(For later|Good to know|Whoever needs it|I had to look it up again)[:.] |, in case I ask|, by the way", "", e["text"])
+            f = self.f[means["fact"]]; line = e["text"] if "says" in means else re.sub(r"^(For later|Good to know|Whoever needs it|I had to look it up again)[:.] |, in case I ask|, by the way", "", e["text"])
             # Whoever only has a list has to write down all of it. The other one can look up what was said.
-            if waits or self.arm == "list": self.keep(re.search(r"[Tt]he (\w[\w ]*? for the [\w ]+?) (is|has)", line)[1], line)
+            if waits or self.arm == "list": self.keep(f["name"] if "says" in means else re.search(r"[Tt]he (\w[\w ]*? for the [\w ]+?) (is|has)", line)[1], line)
             if waits: self.words.append("Noted.")
         elif "job" in means:
             j = self.j[means["job"]]
@@ -193,9 +197,10 @@ class Mind:
 
     def answer(self, f):
         """Looks in what it sees, then in the books or in all that was, and only then gives up."""
-        if f["sort"] == "did": self.do("records", {"words": ""}); m = re.search(r"many (.*?) did|pay (.*?) on", f["ask"]); parts = [m[1] or m[2], f["value"]]
+        if f["sort"] == "did": self.do("records", {"words": ""}); m = re.search(r"many (.*?) did|pay (.*?) on", f["ask"]); parts = [f.get("about") or m[1] or m[2], f["value"]]
         else: parts = [f["name"]]
         def found():
+            if f["id"] in self.says: n = [v for l in self.dated for t, v in self.says[f["id"]] if t in l or json.dumps(t)[1:-1] in l]; return n[-1] if n else None
             got = [l for l in self.dated if all(p.lower() in l.lower() for p in parts) and re.search(r"\d", l) and "what is the" not in l.lower() and "what was the" not in l.lower()]
             if f["sort"] == "did": return f["value"] if got else None
             n = [m[1] for l in got for m in re.finditer(re.escape(parts[0]) + r"(?: is| has changed\. It is) (\d{4})", l, re.I)]; return n[-1] if n else None
