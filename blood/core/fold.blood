@@ -45,8 +45,7 @@ fn State.trim(mut s: State) {
     let old = s.messages.len() - std.num.min<u64>(s.messages.len(), NEWEST)
     // The line about each picture stays, and the start of the conversation changes here anyway.
     for i in 0..old {
-        let left = [p.clone() for p in s.messages[i].parts if !(p is .Image { .. })]
-        if left.len() < s.messages[i].parts.len() { s.messages[i].parts = left }
+        if s.messages[i].parts.any({ p => p is .Image { .. } }) { s.messages[i].parts = [p.clone() for p in s.messages[i].parts if !(p is .Image { .. })] }
     }
     let i: u64 = 0
     for m in mut s.messages {

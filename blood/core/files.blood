@@ -47,21 +47,19 @@ priv fn pictures_in(about: str) -> Vec<Part> {
 fn State.attach(mut s: State, key: str, call: u64, trust: Trust, about: str) {
     let runs = s.calls.any({ c => c.n == call && !c.for_code() }) || s.aside.any({ c => c.n == call && !c.for_code() })
     if call != 0 && !runs || call == 0 && s.has_heard(key) { return }
-    s.drop_files(key, call)
+    let _ = s.drop_files(key, call)
     s.parts.things.push(.{ part: FILES, key: place(key, call), text: about.clone(), outside: trust == .Outside })
 }
 
-fn State.drop_files(mut s: State, key: str, call: u64) {
-    if s.files_at(key, call) is .Some(i) { let _ = s.parts.things.try_remove(i) }
+/// Takes them away, and answers what they were.
+fn State.drop_files(mut s: State, key: str, call: u64) -> Option<Thing> {
+    if s.files_at(key, call) is .Some(i) { s.parts.things.try_remove(i) } else { .None }
 }
 
 /// Puts what came with a message or a result into the newest message. A picture can have words in it as
 /// well, so a stranger's goes no further than the reader.
 fn State.take_files(mut s: State, key: str, call: u64) {
-    let .Some(i) = s.files_at(key, call) else { return }
-    let t = s.parts.things[i].clone()
-    if !t.outside { s.messages[s.messages.len() - 1].parts.append_move(pictures_in(t.text)) }
-    s.drop_files(key, call)
+    if s.drop_files(key, call) is .Some(t) && !t.outside { s.messages[s.messages.len() - 1].parts.append_move(pictures_in(t.text)) }
 }
 
 /// A provider that refused this conversation would refuse it for ever, and a picture is what most likely

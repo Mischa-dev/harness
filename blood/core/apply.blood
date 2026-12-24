@@ -17,7 +17,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             if s.heard.len() >= REMEMBERED_KEYS { let _ = s.heard.try_remove(0) }
             s.heard.push(.{ hash, text: key.clone() })
             // A part dealt with it, so all there is to keep is that it came.
-            if from == "" { s.drop_files(key, 0); return }
+            if from == "" { let _ = s.drop_files(key, 0); return }
             // What isn't worth waking for can't pile up for ever. The log keeps it all.
             if s.inbox.count({ a => a.worth == .No }) >= KEPT_TALK {
                 if s.inbox.find_index({ a => a.worth == .No }) is .Some(i) { let _ = s.inbox.try_remove(i) }
@@ -263,10 +263,11 @@ fn State.ask(mut s: State, reserve: u64, offset: i32) {
         if a.asked { turn.asked = true }
         if a.reply_to != "" { turn.owed = .Some(a.clone()) }
         s.show(shown(a))
-        if a.trust == .Outside { s.drop_files(a.key, 0) } else { s.take_files(a.key, 0) }
+        // The message decides, whatever is said about the file.
+        if a.trust == .Outside { let _ = s.drop_files(a.key, 0) } else { s.take_files(a.key, 0) }
     }
+    turn.steps += 1
     s.turn = .Some(turn)
-    s.edit_turn { mut t => t.steps += 1 }
 }
 
 priv fn State.take_reply(mut s: State, reply: Reply) {
@@ -361,9 +362,8 @@ priv fn State.collect(mut s: State) {
                 if !failed { worked = true }
             }
         }
-        let numbers = [c.n for c in s.calls]
-        s.messages.push(Message { role: .User, parts, at: s.at, calls: numbers.clone() })
-        for n in numbers { s.take_files("", n) }
+        s.messages.push(Message { role: .User, parts, at: s.at, calls: [c.n for c in s.calls] })
+        for i in 0..s.calls.len() { s.take_files("", s.calls[i].n) }
         s.calls.clear()
         s.edit_turn { mut t => t.stuck = if worked { 0 } else { t.stuck + 1 } }
     }
@@ -371,7 +371,7 @@ priv fn State.collect(mut s: State) {
     for c in s.aside {
         if c.phase is .Done { text, failed } {
             // Its text has a line about each of its files.
-            s.drop_files("", c.n)
+            let _ = s.drop_files("", c.n)
             // A message that went out is no news.
             if c.id == "" && !failed { continue }
             let what = if c.id == "" { "A message you sent" } else { "Your earlier call to ${c.name}" }
