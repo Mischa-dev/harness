@@ -1,0 +1,293 @@
+/// What clients may see and change besides talking: `{"show":...}` and `{"change":...}`. A face needs no
+/// other way in. `docs/clients.md` lists all of it, for whoever writes one.
+namespace harness.full
+
+/// Things in one answer about a life, unless the client says how many.
+const THINGS: u64 = 100
+const MOST_THINGS: u64 = 1_000
+/// A longer text is cut, and `{"show":"entry"}` has all of it.
+const TEXT: u64 = 4_000
+/// An answer about a life ends once it is this long.
+const ANSWER: u64 = 1_048_576
+
+fn quoted(text: str) -> str { std.json.encode(text) }
+
+fn listed(items: Vec<str>) -> str { "[${std.text.join(items, ",")}]" }
+
+/// The whole answer, and never a failure: what went wrong is an answer too.
+fn answer(root: str, ask: std.json.Value) -> str needs { Known, harness.store.Shelf, std.sys.Fs, std.sys.Clock } {
+    let show = harness.own.text(ask, "show")
+    let id = if ask.get_view("id") is .Some(v) { ",\"id\":${std.json.encode(v)}" } else { "" }
+    let of = harness.own.text(ask, "of")
+    let about = if of == "" { "" } else { ",\"of\":${quoted(of)}" }
+    try { "{\"shown\":${quoted(show)}$id$about,${shown(root, show, of, ask)?}}" } catch {
+        Oops { what } => trouble(what, id)
+        harness.settings.Problem { file, line, what } => trouble("$file:$line: $what", id)
+        std.sys.IoError { path, kind } => trouble("$path: ${kind.message()}", id)
+        harness.agent.Unreadable {} => trouble("this life is from a newer version of this program", id)
+    }
+}
+
+priv fn trouble(what: str, id: str) -> str { "{\"trouble\":${quoted(what)}$id}" }
+
+/// The fields of one answer.
+priv fn shown(root: str, what: str, of: str, ask: std.json.Value) -> str
+    needs { Known, harness.store.Shelf, std.sys.Fs, std.sys.Clock }
+    fails { Oops, harness.settings.Problem, std.sys.IoError, harness.agent.Unreadable } {
+    if what == "agents" {
+        let home = harness.home.Home.read(root)?
+        let models = ["{\"name\":${quoted(m.name)},\"id\":${quoted(m.profile.model)},\"context\":${m.context},\"priced\":${m.profile.price.output != 0}}" for m in home.models]
+        let agents = [one(home, name)? for name in harness.host.agents_in(root)?]
+        return "\"agents\":${listed(agents)},\"models\":${listed(models)}"
+    }
+    if what == "usage" && of == "" {
+        let all: Vec<Used> = []
+        for name in harness.host.agents_in(root)? { used_by(root, name, mut all)? }
+        return "\"rows\":${rows(all)}"
+    }
+    if !harness.core.is_agent(harness.core.boss_of(of)) || !std.sys.Fs.exists(harness.host.home_of(root, of))? { fail oops("there is no agent with that name") }
+    match what {
+        "agent" => {
+            let home = harness.home.Home.read(root)?
+            "\"agent\":${one(home, of)?},${carries(root, home, of)?}"
+        }
+        "life" => "${life(of, ask)?},\"offset\":${harness.home.Home.read(root)?.agent(of, now())?.rules.offset}"
+        "entry" => {
+            let n = (harness.own.number(ask, "n") ?? 0).to_u64().to_u32()
+            let things: Vec<Thing> = []
+            harness.agent.each_of(of, n) { at, e => if at == n { things.append_move(things_in(of, n, e)) } }?
+            "\"things\":${listed([t.line(std.u64.MAX) for t in things])}"
+        }
+        "found" => "${found(of, ask)?},\"offset\":${harness.home.Home.read(root)?.agent(of, now())?.rules.offset}"
+        "usage" => {
+            let all: Vec<Used> = []
+            used_by(root, of, mut all)?
+            "\"rows\":${rows(all)}"
+        }
+        "parts" => "\"parts\":${parts_shown(root, of)?}"
+        _ => fail oops("`show` is agents, agent, life, entry, found, usage or parts")
+    }
+}
+
+/// One agent in a few numbers.
+priv fn one(home: harness.home.Home, name: str) -> str
+    needs { harness.store.Shelf, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable } {
+    // One with a mistake in its settings is there too, and says what is wrong.
+    let me = home.agent(name, now()) catch {
+        harness.settings.Problem { file, line, what } => { return "{\"name\":${quoted(name)},\"what\":${quoted("$file:$line: $what")},\"wrong\":true}" }
+    }
+    let s = harness.agent.peek(name)? ?? harness.core.State {}
+    let a = standing(name, me, s)
+    let questions = ["{\"call\":${q.call},\"tool\":${quoted(q.tool)},\"with\":${quoted(q.with)}}" for q in a.questions]
+    let models = [quoted(m) for m in me.models]
+    let id = if home.model(me.models[0]) is .Some(m) { m.profile.model.clone() } else { "" }
+    "{\"name\":${quoted(name)},\"what\":${quoted(a.what)},\"busy\":${s.asking || s.turn is .Some(_)},\"paused\":${quoted(s.paused ?? "")},\"questions\":${listed(questions)},\"workers\":${s.workers.len()},\"today\":${a.today},\"limit\":${a.limit},\"total\":${a.total},\"context\":${s.context},\"room\":${me.rules.context},\"model\":${quoted(id)},\"models\":${listed(models)}}"
+}
+
+/// What an agent carries with it.
+priv fn carries(root: str, home: harness.home.Home, name: str) -> str
+    needs { Known, harness.store.Shelf, std.sys.Fs, std.sys.Clock } fails { harness.settings.Problem, std.sys.IoError, harness.agent.Unreadable } {
+    let me = home.agent(name, now())?
+    let s = harness.agent.peek(name)? ?? harness.core.State {}
+    let notes = ["{\"key\":${quoted(n.key)},\"text\":${quoted(n.text)},\"at\":${n.at}}" for n in s.notes]
+    let due = ["{\"key\":${quoted(d.key)},\"at\":${d.at},\"again\":${d.repeat != .Once},\"text\":${quoted(d.text)}}" for d in s.due]
+    let workers = ["{\"n\":${w.n},\"task\":${quoted(w.task)}}" for w in s.workers]
+    let commands: Vec<str> = []
+    for p in parts_of(root, me)? { for c in p.shape.commands { commands.push("{\"name\":${quoted(c.0)},\"about\":${quoted(c.1)},\"part\":${quoted(p.name)}}") } }
+    "\"notes\":${listed(notes)},\"due\":${listed(due)},\"offset\":${me.rules.offset},\"jobs\":${listed(workers)},\"commands\":${listed(commands)},\"skills\":${listed([quoted(k.name) for k in me.skills])},\"programs\":${listed([quoted(p) for p in me.programs])},\"servers\":${listed([quoted(p) for p in me.servers])},\"files\":${quoted(me.policy.root)}"
+}
+
+priv fn parts_shown(root: str, name: str) -> str needs { Known, std.sys.Fs, std.sys.Clock } fails { harness.settings.Problem } {
+    let me = harness.home.Home.read(root)?.agent(name, now())?
+    let out: Vec<str> = []
+    let on: Vec<str> = []
+    for p in parts_of(root, me)? {
+        on.push(p.name.clone())
+        let commands = ["{\"name\":${quoted(c.0)},\"about\":${quoted(c.1)}}" for c in p.shape.commands]
+        let tools = ["{\"name\":${quoted(t.spec.name)},\"about\":${quoted(t.spec.description)}}" for t in p.shape.tools]
+        out.push("{\"name\":${quoted(p.name)},\"on\":true,\"about\":${quoted(p.shape.about)},\"commands\":${listed(commands)},\"tools\":${listed(tools)}}")
+    }
+    for f in std.sys.Fs.list("$root/parts") catch { _ => [] } {
+        let part = if f.name.ends_with(".js") { f.name[..f.name.len() - 3].clone() } else { continue }
+        if !on.contains(part) { out.push("{\"name\":${quoted(part)},\"on\":false,\"about\":\"\",\"commands\":[],\"tools\":[]}") }
+    }
+    listed(out)
+}
+
+/// Something in a life, as a client gets it.
+struct Thing {
+    n: u32
+    at: i64
+    kind: str
+    who: str = ""
+    text: str = ""
+    call: u64 = 0
+    /// More fields, each with a comma in front.
+    more: str = ""
+}
+
+fn Thing.line(t: Thing, most: u64) -> str {
+    let long = t.text.len() > most
+    let text = if long { t.text[..t.text.floor_char_boundary(most)].clone() } else { t.text.clone() }
+    "{\"n\":${t.n},\"at\":${t.at},\"kind\":\"${t.kind}\",\"who\":${quoted(t.who)},\"text\":${quoted(text)}${if t.call != 0 { ",\"call\":${t.call}" } else { "" }}${if long { ",\"cut\":true" } else { "" }}${t.more}}"
+}
+
+/// What an event is to someone who reads a life. Most of what only matters to the runtime is left out.
+fn things_in(name: str, n: u32, e: harness.core.Entry) -> Vec<Thing> {
+    let at = e.at
+    match e.event {
+        .Heard { from, text, trust, .. } => [.{ n, at, kind: if trust == .Outside { "outside" } else { "said" }, who: if trust == .Owner || from == "" { "you" } else { from.clone() }, text: text.clone() }]
+        .Digested { account, .. } => [.{ n, at, kind: "reader", text: account.clone() }]
+        .Replied { reply, .. } => {
+            let out: Vec<Thing> = []
+            if reply.words().trim() != "" { out.push(.{ n, at, kind: "said", who: name.clone(), text: reply.words() }) }
+            for p in reply.parts {
+                let .Call { name: tool, arguments, .. } = p.clone() else { continue }
+                let to_owner = if tool == harness.core.SAY { owner_hears(arguments) } else { "" }
+                out.push(if to_owner != "" { .{ n, at, kind: "said", who: name.clone(), text: to_owner, more: ",\"by_call\":true" } } else {
+                    .{ n, at, kind: "call", text: arguments, more: ",\"tool\":${quoted(tool)}" }
+                })
+            }
+            out
+        }
+        .Finished { text: "Sent.", .. } => []
+        .Finished { call, text, failed } => [.{ n, at, kind: "result", call, text: text.clone(), more: ",\"failed\":$failed" }]
+        .Fetched { call, text } => [.{ n, at, kind: "result", call, text: text.clone(), more: ",\"failed\":false,\"outside\":true" }]
+        .Held { call, why, until } => [.{ n, at, kind: "asks", call, text: why.clone(), more: ",\"until\":$until" }]
+        .Answered { call, yes } => [.{ n, at, kind: "answer", call, more: ",\"yes\":$yes" }]
+        _ => [.{ n, at, kind: "note", text: s.text.clone() } for s in told(name, e.event)]
+    }
+}
+
+/// Calls get their numbers from the agent's state, which isn't here. But the numbers of one reply follow
+/// each other, and the first thing that happens after it is about its first call.
+fn number_calls(mut things: Vec<Thing>) {
+    let first: Option<u64> = .None
+    for i in 0..things.len() {
+        let kind = things[i].kind.clone()
+        if kind == "call" || things[i].more == ",\"by_call\":true" {
+            if first is .None || things[first ?? 0].n != things[i].n { first = .Some(i) }
+        } else if things[i].call != 0 && first is .Some(at) && things[at].call == 0 {
+            let call = things[i].call
+            for k in at..i { if things[k].kind == "call" || things[k].more == ",\"by_call\":true" { things[k].call = call; call += 1 } }
+        }
+    }
+}
+
+/// The newest things in a life, those before number `before`, or those from number `from` on.
+priv fn life(name: str, ask: std.json.Value) -> str needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let count = harness.agent.count_of(name)?
+    let most = std.num.clamp<i64>(harness.own.number(ask, "last") ?? THINGS.to_i64(), 1, MOST_THINGS.to_i64()).to_u64()
+    let from: Option<i64> = harness.own.number(ask, "from")
+    let end = std.num.clamp<i64>(harness.own.number(ask, "before") ?? count.to_i64(), 0, count.to_i64()).to_u32()
+    let window = most * 8
+    let things: Vec<Thing> = []
+    let start: u32 = 0
+    loop {
+        things.clear()
+        start = if from is .Some(f) { std.num.clamp<i64>(f, 0, end.to_i64()).to_u32() } else { end - std.num.min<u64>(end.to_u64(), window).to_u32() }
+        harness.agent.each_of(name, start) { n, e => if n < end && (from is .None || things.len() < most) { things.append_move(things_in(name, n, e)) } }?
+        if from is .Some(_) || start == 0 || things.len() >= most { break }
+        window *= 4
+    }
+    number_calls(mut things)
+    let skip = if from is .None && things.len() > most {
+        // A reply and its calls stay together.
+        let at = things.len() - most
+        while at > 0 && things[at - 1].n == things[at].n { at -= 1 }
+        at
+    } else { 0 }
+    let lines: Vec<str> = []
+    let size: u64 = 0
+    // An answer that would get too long ends sooner, and the entries at its edge are whole.
+    let (first, next) = (skip, things.len())
+    if from is .Some(_) {
+        for i in 0..things.len() {
+            let line = things[i].line(TEXT)
+            size += line.len()
+            if size > ANSWER && i > 0 && things[i].n != things[i - 1].n { next = i; break }
+            lines.push(line)
+        }
+    } else {
+        let i = things.len()
+        while i > skip {
+            i -= 1
+            let line = things[i].line(TEXT)
+            size += line.len()
+            if size > ANSWER && i + 1 < things.len() && things[i].n != things[i + 1].n { first = i + 1; break }
+            lines.push(line)
+        }
+        lines.reverse()
+    }
+    let before = if first == 0 { start } else { things[first].n }
+    let after = if next < things.len() { things[next].n } else if from is .Some(_) && things.len() >= most { things[things.len() - 1].n + 1 } else { end }
+    "\"things\":${listed(lines)},\"first\":$before,\"next\":$after,\"count\":$count"
+}
+
+/// Everything that has all of these words in it, newest first.
+priv fn found(name: str, ask: std.json.Value) -> str needs { harness.store.Shelf } fails { Oops, std.sys.IoError, harness.agent.Unreadable } {
+    let words = [w.clone() for w in harness.own.text(ask, "words").lower().split(" ") if w != ""]
+    if words.is_empty() { fail oops("`found` needs `words`") }
+    let most = std.num.clamp<i64>(harness.own.number(ask, "last") ?? 50, 1, MOST_THINGS.to_i64()).to_u64()
+    let hits: Vec<Thing> = []
+    let count: u64 = 0
+    harness.agent.each_of(name, 0) { n, e =>
+        for t in things_in(name, n, e) {
+            if !has_all(t.text.lower(), words) { continue }
+            count += 1
+            hits.push(t.clone())
+            // Dropped in batches, because dropping one means moving all.
+            if hits.len() > most + 1_000 { hits = [h.clone() for h in hits.slice(hits.len() - most, hits.len())] }
+        }
+    }?
+    let out = [h.line(TEXT) for h in hits.slice(hits.len().saturating_sub(most), hits.len())]
+    out.reverse()
+    "\"things\":${listed(out)},\"count\":$count"
+}
+
+priv fn has_all(text: str, words: Vec<str>) -> bool {
+    for w in words { if !text.contains(w) { return false } }
+    true
+}
+
+/// What one model did for one agent on one day.
+struct Used { name: str, day: i64, model: str, calls: u64, use: harness.core.Usage, cost: i64 }
+
+/// Adds up a life and those of its workers.
+priv fn used_by(root: str, name: str, mut all: Vec<Used>)
+    needs { harness.store.Shelf, std.sys.Fs, std.sys.Clock } fails { harness.settings.Problem, std.sys.IoError, harness.agent.Unreadable } {
+    let offset = harness.home.Home.read(root)?.agent(name, now())?.rules.offset.to_i64() * 60_000
+    let from = all.len()
+    let lives: Vec<str> = [name.clone()]
+    for n in 1..=(harness.agent.peek(name)? ?? harness.core.State {}).hired { lives.push("$name/$n") }
+    for one in lives {
+        let model = ""
+        harness.agent.each_of(one, 0) { _, e =>
+            let day = (e.at + offset) / harness.core.DAY
+            match e.event {
+                .Model { id } => { model = id.clone() }
+                .Replied { reply, cost } => add_up(mut all, from, .{ name: name.clone(), day, model: model.clone(), calls: 1, use: reply.usage, cost: cost.to_i64() })
+                // Each is noted twice: at its most, and then with what is left over.
+                .Spent { cost, .. } => add_up(mut all, from, .{ name: name.clone(), day, model: "helper", calls: if cost > 0 { 1 } else { 0 }, use: .{}, cost })
+                _ => {}
+            }
+        }?
+    }
+}
+
+priv fn add_up(mut all: Vec<Used>, from: u64, move u: Used) {
+    for i in from..all.len() {
+        if all[i].day == u.day && all[i].model == u.model {
+            all[i].calls += u.calls
+            all[i].cost += u.cost
+            let a = all[i].use
+            all[i].use = .{ input: a.input + u.use.input, output: a.output + u.use.output, cache_read: a.cache_read + u.use.cache_read, cache_write: a.cache_write + u.use.cache_write }
+            return
+        }
+    }
+    all.push(u)
+}
+
+priv fn rows(all: Vec<Used>) -> str {
+    listed(["{\"agent\":${quoted(u.name)},\"day\":\"${harness.core.day_text(u.day * harness.core.DAY)}\",\"model\":${quoted(u.model)},\"calls\":${u.calls},\"input\":${u.use.input},\"output\":${u.use.output},\"cache_read\":${u.use.cache_read},\"cache_write\":${u.use.cache_write},\"cost\":${std.num.max<i64>(u.cost, 0)}}" for u in all])
+}

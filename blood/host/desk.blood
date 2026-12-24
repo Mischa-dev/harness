@@ -13,7 +13,7 @@ pub layer harness.agent.Door.Desk(move root: str, move name: str): harness.agent
             .Dismissed(n) => { let _ = Office.leave("$name/$n", .Halted); return }
             .NeedsYes { call, .. } => { let _ = try leave_out(root, name, "asks $call", what.line()) }
             .Paused { .. } => { let _ = try leave_out(root, name, "paused", what.line()) }
-            _ => {}
+            _ => if !Office.watched() { return }
         }
         Office.tell(name, what.line())
     }

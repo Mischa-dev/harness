@@ -237,7 +237,7 @@ priv fn Phone.button(p: Phone, word: str, shown: str, call: i64) -> str {
 priv fn Phone.hand_over(p: Phone, text: str, key: str) needs { Air } {
     loop (wait: u64 = 1_000) {
         let done = try {
-            let line = provide { std.sys.Unix.Live } { Line.open(socket_of(p.root))? }
+            let line = provide { std.sys.Unix.Live } { harness.line.Line.open(socket_of(p.root))? }
             defer line.close()
             line.send(text)?
             loop {
@@ -264,7 +264,7 @@ priv fn speak(p: Phone) needs { Machine, Broker } {
     defer c.close()
     let wait: u64 = 0
     while true {
-        let line: Option<Line> = try Line.open(socket_of(p.root))
+        let line: Option<harness.line.Line> = try harness.line.Line.open(socket_of(p.root))
         let .Some(line) = move line else { wait = p.empty(mut c, wait); std.sys.Clock.sleep(std.time.seconds(5)); continue }
         defer line.close()
         // If it can't be told, the next line says that it is gone.
@@ -272,7 +272,7 @@ priv fn speak(p: Phone) needs { Machine, Broker } {
         loop {
             // First, because something may have been said while nobody listened.
             wait = p.empty(mut c, wait)
-            let heard: Option<Heard> = line.next(if wait == 0 { .None } else { .Some(wait) }) catch { _ => .None }
+            let heard: Option<harness.line.Heard> = line.next(if wait == 0 { .None } else { .Some(wait) }) catch { _ => .None }
             if heard is .None { break }
         }
     }
@@ -321,8 +321,8 @@ priv fn Phone.messages(p: Phone, line: std.json.Value) -> Vec<str> {
     if harness.own.number(line, "needs_yes") is .Some(call) {
         let text = "${p.to} needs your yes for ${plain(harness.own.text(line, "tool"))}, because ${plain(harness.own.text(line, "why"))}:\n\n${plain(harness.own.text(line, "with"))}"
         // Nobody should allow what they can't see.
-        if text.len() > LONGEST { return ["{$chat,\"text\":${std.json.encode("${p.to} needs your yes for something that is too long to show here. Look at it with `harness talk ${p.to}`.")}}"] }
-        if !p.approve { return ["{$chat,\"text\":${std.json.encode("$text\n\nAnswer it with `harness talk ${p.to}`.")}}"] }
+        if text.len() > LONGEST { return ["{$chat,\"text\":${std.json.encode("${p.to} needs your yes for something that is too long to show here. Look at it with `harness chat ${p.to}`.")}}"] }
+        if !p.approve { return ["{$chat,\"text\":${std.json.encode("$text\n\nAnswer it with `harness chat ${p.to}`.")}}"] }
         return ["{$chat,\"text\":${std.json.encode(text)},\"reply_markup\":{\"inline_keyboard\":[[${p.button("yes", "Yes", call)},${p.button("no", "No", call)}]]}}"]
     }
     let why = harness.own.text(line, "paused")

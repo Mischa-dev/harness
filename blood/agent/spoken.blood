@@ -34,11 +34,19 @@ pub fn is_true(v: std.json.Value, key: str) -> bool {
 pub fn Shown.line(s: Shown) -> str {
     match s {
         .Kept { key } => "{\"kept\":${std.json.encode(key)}}"
+        .Heard { key, from, text, trust } =>
+            "{\"heard\":${std.json.encode(text)},\"by\":${std.json.encode(if trust == .Owner { "you" } else { from })},\"outside\":${trust == .Outside},\"key\":${std.json.encode(key)}}"
         .Words(text) => "{\"words\":${std.json.encode(text)}}"
-        .Calling { name, arguments } => "{\"calling\":${std.json.encode(name)},\"with\":${std.json.encode(arguments)}}"
-        .Called { name, failed } => "{\"called\":${std.json.encode(name)},\"failed\":$failed}"
+        .Calling { call, name, arguments } => "{\"calling\":${std.json.encode(name)},\"call\":$call,\"with\":${std.json.encode(arguments)}}"
+        .Called { call, name, failed, gave, outside } =>
+            "{\"called\":${std.json.encode(name)},\"call\":$call,\"failed\":$failed,\"outside\":$outside,\"gave\":${std.json.encode(gave)}}"
         .NeedsYes { call, name, arguments, why } =>
             "{\"needs_yes\":$call,\"tool\":${std.json.encode(name)},\"with\":${std.json.encode(arguments)},\"why\":${std.json.encode(why)}}"
+        .Answered { call, yes } => "{\"answered\":$call,\"yes\":$yes}"
+        .Failed { why, again } => {
+            let what = match why { .Busy => "busy", .Rejected => "refused", .Interrupted => "interrupted", .Lost => "lost" }
+            "{\"no_answer\":\"$what\",\"again\":$again}"
+        }
         .Paused { why } => "{\"paused\":${std.json.encode(why)}}"
         .Hired(_) | .Dismissed(_) => "{}"
     }

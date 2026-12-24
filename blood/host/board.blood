@@ -52,6 +52,12 @@ pub linear struct Board {
     called: u64
     /// Those who couldn't be taken in, and why.
     refused: Map<str, str>
+    /// How many clients there are. Without any nobody has to put what happens into words.
+    guests: u64
+    /// What clients want to know, and by whose token. Someone may be at it already.
+    wonders: Vec<(u64, std.json.Value)>
+    answering: bool
+    answers: Vec<(u64, str)>
 }
 
 /// How many agents may stay warm. Each is as large as its conversation.
@@ -61,6 +67,7 @@ pub fn Board.new() -> Board {
     Board {
         desks: Vec.new_linear<Desk>(), places: Map.new<str, u64>(), free: [], queue: std.VecDeque.new<u64>(), lines: [], ended: [],
         chores: 1, warm: [], away: Map.new<str, Away>(), outgoing: Vec.new_linear<Sent>(), cuts: [], called: 0, refused: Map.new<str, str>(),
+        guests: 0, wonders: [], answering: false, answers: [],
     }
 }
 
@@ -122,6 +129,10 @@ fn Board.close(move b: Board) needs { std.sys.Net } {
 
 /// Stands for the program's chores where a desk's number would be.
 const CHORES: u64 = 9_999_999_999
+/// And for answering clients.
+const WONDERS: u64 = 9_999_999_998
+/// More questions than this don't wait.
+const CURIOUS: u64 = 256
 /// How many names a client gets to see at once.
 const NAMES: u64 = 1_000
 
@@ -172,19 +183,30 @@ pub service Office {
     /// The next call the watching thread doesn't know yet, and the numbers of those it should end.
     fn outgoing() -> Option<Sent>
     fn cuts() -> Vec<u64>
-    /// How call `n` of `name` ended. It wakes the agent, unless nobody waits for this call any more.
-    fn answered(name: str, n: u64, event: harness.core.Event)
+    /// How call `n` of `name` ended, and which model answered. It wakes the agent, unless nobody waits for
+    /// this call any more.
+    fn answered(name: str, n: u64, event: harness.core.Event, model: str)
     fn is_away(name: str) -> bool
     fn unreached(name: str) -> bool
     /// Which model to ask, and whoever asks has to say how that went with [[Office.sent]].
     fn next_model(name: str) -> u64
     fn known() -> Vec<str>
+    fn guests(count: u64)
+    /// Whether any client is there to hear a line.
+    fn watched() -> bool
+    /// The client `token` wants to know something. False if too many wait already.
+    fn wonder(token: u64, ask: std.json.Value) -> bool
+    /// All that waits. If there is nothing, whoever asks is done.
+    fn wonders() -> Vec<(u64, std.json.Value)>
+    fn reply(token: u64, line: str)
     /// Rings `ring` when something urgent arrives for the agent, or at once if it has.
     fn hang(name: str, move ring: Option<std.sys.Waker>)
 }
 
 pub struct Work {
     pub lines: Vec<(str, str)>
+    /// Answers for clients, by their token.
+    pub answers: Vec<(u64, str)>
     pub ended: Vec<u64>
     /// Desks of the agents to wake now. They count as awake from here on.
     pub wake: Vec<u64>
@@ -228,7 +250,32 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
         true
     }
     fn tell(name: str, line: str) {
-        board.with_mutex { mut b => b.lines.push((name.clone(), line.clone())) }
+        let heard = board.with_mutex { mut b =>
+            if b.guests > 0 { b.lines.push((name.clone(), line.clone())) }
+            b.guests > 0
+        }
+        if heard { bell.wake() }
+    }
+    fn guests(count: u64) { board.with_mutex { mut b => b.guests = count } }
+    fn watched() -> bool { board.with_mutex { mut b => b.guests > 0 } }
+    fn wonder(token: u64, ask: std.json.Value) -> bool {
+        // The watching thread itself brings this, and looks for work right after.
+        board.with_mutex { mut b =>
+            if b.wonders.len() >= CURIOUS { return false }
+            b.wonders.push((token, ask.clone()))
+            true
+        }
+    }
+    fn wonders() -> Vec<(u64, std.json.Value)> {
+        let all = board.with_mutex { mut b =>
+            if b.wonders.is_empty() { b.answering = false; b.ended.push(WONDERS) }
+            std.mem.take(mut b.wonders)
+        }
+        if all.is_empty() { bell.wake() }
+        all
+    }
+    fn reply(token: u64, line: str) {
+        board.with_mutex { mut b => b.answers.push((token, line.clone())) }
         bell.wake()
     }
     fn take(name: str) -> Vec<harness.core.Event> {
@@ -274,7 +321,7 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
         bell.wake()
     }
     fn asleep(desk: u64) {
-        if desk == CHORES { return }
+        if desk >= WONDERS { return }
         let missed = board.with_mutex { mut b =>
             b.desks[desk].awake = false
             let again = std.mem.replace(mut b.desks[desk].again, false)
@@ -298,8 +345,9 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
     fn work(now: i64, room: u64) -> Work {
         // Someone waiting for an answer goes before those whose time has come.
         let work = board.with_mutex { mut b =>
-            let w = Work { lines: std.mem.take(mut b.lines), ended: std.mem.take(mut b.ended), wake: [], next: b.chores }
+            let w = Work { lines: std.mem.take(mut b.lines), answers: std.mem.take(mut b.answers), ended: std.mem.take(mut b.ended), wake: [], next: b.chores }
             if w.next != 0 && w.next <= now { b.chores = 0; w.next = 0; w.wake.push(CHORES) }
+            if !b.answering && !b.wonders.is_empty() { b.answering = true; w.wake.push(WONDERS) }
             let most = room + w.wake.len()
             while w.wake.len() < most {
                 let .Some(i) = b.queue.pop_front() else { break }
@@ -310,7 +358,7 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
             }
             w
         }
-        let left = room - std.num.min<u64>(room, work.wake.count({ i => i != CHORES }))
+        let left = room - std.num.min<u64>(room, work.wake.count({ i => i < WONDERS }))
         loop {
             // When the store can't be read, it may be better in a while.
             let (names, next) = harness.store.Shelf.due(now.to_u64(), left) catch { _ => { let none: Vec<str> = []; (none, now.to_u64() + 10_000) } }
@@ -400,13 +448,14 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
     }
     fn outgoing() -> Option<Sent> { board.with_mutex { mut b => try b.outgoing.pop_linear() } }
     fn cuts() -> Vec<u64> { board.with_mutex { mut b => std.mem.take(mut b.cuts) } }
-    fn answered(name: str, n: u64, event: harness.core.Event) {
+    fn answered(name: str, n: u64, event: harness.core.Event, model: str) {
         board.with_mutex { mut b =>
             let .Some(a) = b.away.lookup(name) else { return }
             if a.n != n { return }
             let again = event is .Failed { why: .Busy, .. } && a.more
             b.away.insert(name.clone(), Away { stage: if again { .Unreached } else { .Back }, ..a })
             let i = b.desk(name)
+            if event is .Replied { .. } { b.desks[i].mail.push(.Model { id: model.clone() }) }
             if !again { b.desks[i].mail.push(event.clone()) }
             b.line_up(i)
         }

@@ -204,6 +204,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
         .Put { .. } | .Added { .. } | .Nudged { .. } | .Began { .. } | .Thinks { .. } | .Wished { .. }
         | .Learned { .. } | .Parked { .. } | .Woke { .. } | .Settled { .. } => s.apply_part(entry.event)
         .Trouble { .. } => {}
+        .Model { id } => s.model = id.clone()
         .Spoke => s.budget.unasked = s.budget.unasked.saturating_add(1)
     }
 }

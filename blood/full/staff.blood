@@ -93,6 +93,7 @@ layer harness.host.Staff.Everyone(root: str): harness.host.Staff
         }
     }
     fn chores() -> i64 { chores(root) catch { std.sys.IoError { .. } => now() + 60_000 } }
+    fn answer(ask: std.json.Value) -> str { if harness.own.text(ask, "change") != "" { change(root, ask) } else { answer(root, ask) } }
 }
 
 fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }

@@ -161,6 +161,8 @@ pub enum Event {
     Settled { job: u64, words: str, failed: bool }
     /// A part did something wrong, and the agent went on without it. For whoever looks after the part.
     Trouble { part: str, what: str }
+    /// The replies from here on come from this model. Noted only when it isn't the one from before.
+    Model { id: str }
 }
 
 /// A call that the code of a job asks for. `asked` tells whether it asks for the same when it runs again.
