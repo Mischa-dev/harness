@@ -11,7 +11,7 @@ A running harness also uses these:
 | Linux and glibc | System calls and threads | Part of the system | A static build, which Blood doesn't offer for programs that load a library |
 | OpenSSL 3, only in the broker | TLS to providers. Loaded at the first request that needs it | Part of most systems. 6 MB of memory once used | An audit of Blood's own TLS |
 | curl, only if an agent may read web pages | TLS to any site, by the `page` program | Part of most systems | An audit of Blood's own TLS |
-| bubblewrap, only if an agent may run programs | The sandbox | 72 KB, and about 6 ms for each program | Setting up namespaces from Blood. The sandbox is where a mistake costs most, so it stays with the tool that many people look at |
+| bubblewrap, only if an agent may run programs or has a part that is one | The sandbox | 72 KB, and about 6 ms for each program | Setting up namespaces from Blood. The sandbox is where a mistake costs most, so it stays with the tool that many people look at |
 
 ## What it can't do yet
 
@@ -30,6 +30,7 @@ A running harness also uses these:
 
 - **Blood is a pre-alpha** and promises no compatibility before 1.0. The compiler is pinned for that reason. Its HMAC is used for webhooks, and it isn't audited either.
 - **The limits on a sandboxed program are for accidents:** 4 GB for each process, 1,024 processes, 1 GB in `/tmp`, and 10 minutes. Many processes together can still fill the memory, and root may start any number. The limits need `prlimit` from util-linux. A program can see `/etc`.
+- **A part that is a program can fill the memory too.** Its limit is for each of its processes. It sees all that is in `/usr`, and nothing of `/etc` but where libraries are.
 - **Every program of the same user can read the keys.** They are in files only that user can open. Agents can't, because of the walls and the sandbox.
 - **Whoever can open the socket speaks as the owner.** The same goes for whoever holds the phone that `harness phone` is paired with. With `approve no` they can talk and can't allow anything.
 - **Telegram can read what goes through it.** Messages to bots aren't encrypted end to end.

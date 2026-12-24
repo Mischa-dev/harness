@@ -1051,6 +1051,32 @@ def fine(i, host): return "fine"
         assert "no answer within 1 seconds" in said[0] and "it ended in the middle (exit 3): out of tea" in said[1] and "too much" in said[2] and said[3] == "fine", said
     finally: h.close()
 
+def test_the_guide_does_what_it_says():
+    """Every file in docs/parts.md is written and every command run. What a command says there it has to say here."""
+    guide = open(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/docs/parts.md").read()
+    h = Home(lambda a: say("hi"))
+    try:
+        there = os.path.dirname(h.path) + "/guide"; os.mkdir(there); parts = []; tested = 0
+        env = {**h.env, "PATH": f"{BIN}:{os.environ['PATH']}"}
+        def sh(line): return subprocess.run(["sh", "-c", line], cwd=there, env=env, input="yes\n", capture_output=True, text=True, timeout=60)
+        for kind, file, body in re.findall(r"^```(\w+)(?: (\S+))?\n(.*?)^```$", guide, re.S | re.M):
+            if file:
+                os.makedirs(os.path.dirname(f"{there}/{file}"), exist_ok=True); open(f"{there}/{file}", "w").write(body)
+                if not file.endswith(".json"): parts.append(file if file.endswith(".js") else os.path.dirname(file))
+            elif kind == "console":
+                for step in re.split(r"^\$ ", body, flags=re.M)[1:]:
+                    line, _, wanted = step.partition("\n"); out = sh(line)
+                    assert out.returncode == 0 and out.stdout.strip() == wanted.strip(), f"{line}\n{out.stdout}{out.stderr}"
+        for p in parts:
+            tests = there + "/" + (p[:-3] + ".tests.json" if p.endswith(".js") else p + "/tests.json")
+            out = sh(f"harness part {'test' if os.path.exists(tests) else 'check'} {p}"); tested += "passed" in out.stdout
+            assert out.returncode == 0, p + "\n" + out.stdout + out.stderr
+        assert len(parts) == 8 and tested == 5, (parts, tested)
+        usage = h.run("part", "nothing").stderr
+        assert set(re.findall(r"^harness part [a-z]+", usage, re.M)) == set(re.findall(r"^harness part [a-z]+", guide, re.M)), usage
+        for link in re.findall(r"\]\(#([\w-]+)\)", guide): assert link in [re.sub(r"[^\w -]", "", t.lower()).replace(" ", "-") for t in re.findall(r"^#+ (.*)$", guide, re.M)], link
+    finally: h.close()
+
 def test_every_example_and_every_sdk():
     h = Home(lambda a: say("hi"))
     try:

@@ -66,6 +66,7 @@ How it compares with the earlier versions: [size and speed](docs/versus.md), and
 - **Has a sense of time.** Reminders, routines, quiet hours, and a number of unasked messages for each day.
 - **Works.** Files, web pages, programs in a sandbox, MCP servers, small scripts over many files or results, and workers that go on side by side.
 - **Is where you are.** In the terminal, in the browser, on your phone through Telegram, and inside your own programs as a C library.
+- **Grows without a rebuild.** A tool, a command, a routine or another way to run a turn is a [part](docs/parts.md): one JavaScript file, or a program in Python, TypeScript, Rust or anything else, in a sandbox. `harness part new NAME` writes a first one.
 - **Asks first.** What each tool may do is your choice. A yes is for one exact call, and it happens once.
 - **Keeps strangers at a distance.** Mail and web pages go through a reader that can't do anything.
 - **Watches the money.** Limits for a day, for good, and for each piece of work it gives away.
@@ -84,6 +85,7 @@ agents/ada/agent.md      who Ada is, in plain words
 agents/ada/settings      what differs from the defaults
 agents/ada/skills/       how to do particular things
 agents/ada/files/        her work area
+parts/                   what was added to agents, and what each part complained about
 store/                   everything that ever happened to anyone
 ```
 
@@ -93,6 +95,7 @@ store/                   everything that ever happened to anyone
 
 - [DESIGN.md](DESIGN.md): how it works and why
 - [docs/building.md](docs/building.md): make an assistant of your own
+- [docs/parts.md](docs/parts.md): add tools, commands, routines and loops, in any language
 - [docs/evidence.md](docs/evidence.md): what is established, tested and only assumed
 - [docs/limits.md](docs/limits.md): what isn't Blood, what is missing, weak spots
 - [docs/journal.md](docs/journal.md): how it got small and fast, with the mistakes. [docs/experiments.md](docs/experiments.md) has what was tried before that

@@ -1,6 +1,6 @@
 # Make an assistant of your own
 
-Start with words. Add settings, skills and MCP servers when you need them, and Blood only for what those can't do.
+Start with words. Add settings, skills, MCP servers and [parts](parts.md) when you need them, and Blood only for what those can't do.
 
 ## 1. Say who it is
 
@@ -145,9 +145,11 @@ bin/exam my-scenarios --about agents/bea/agent.md --broker SOCKET --model SETTIN
 bin/exam replay ~/.harness/store bea                                         # what happened, from her log
 ```
 
-## 6. Give her tools in Blood
+## 6. Give her tools of your own
 
-[examples/shop](../examples/shop/shop.blood) is a whole agent with two tools of its own, in 44 lines. A tool says three things:
+Write a [part](parts.md), in JavaScript, Python, TypeScript, Rust or any other language. Nothing is rebuilt, and you say yes to what it may do. This is the way for nearly everything.
+
+In Blood it becomes a piece of the program. [examples/shop](../examples/shop/shop.blood) is a whole agent with two tools of its own, in 44 lines. A tool says three things:
 
 - `specs`: what the model reads about it
 - `effects`: what this call would do, before it does it. `[]` is only looking. `.Action { name: "spend" }` needs a yes, by the walls and not by your code
