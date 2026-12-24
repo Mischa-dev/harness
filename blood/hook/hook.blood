@@ -29,8 +29,8 @@ const SKEW: i64 = 300
 /// The most of a body that anyone reads.
 const SHOWN: u64 = 32_768
 
-/// The line for the harness, or nothing if the delivery isn't genuine.
-pub fn Hook.accept(h: Hook, r: harness.wire.Request, body: [u8], now_s: i64) -> Option<str> {
+/// What the sender calls this delivery, or nothing if it isn't genuine.
+pub fn Hook.genuine(h: Hook, r: harness.wire.Request, body: [u8], now_s: i64) -> str {
     let id = field(r, match h.style { .Github => "x-github-delivery", .Standard => "webhook-id", .Workspace => "x-workspace-timestamp" })
     let time = field(r, match h.style { .Github => "", .Standard => "webhook-timestamp", .Workspace => "x-workspace-timestamp" })
     let sent = field(r, match h.style { .Github => "x-hub-signature-256", .Standard => "webhook-signature", .Workspace => "x-workspace-signature" })
@@ -48,12 +48,19 @@ pub fn Hook.accept(h: Hook, r: harness.wire.Request, body: [u8], now_s: i64) -> 
         // There can be several while a sender changes its secret.
         sent.split(" ").any({ s => s.starts_with("v1,") && same(s[3..].clone(), std.enc.base64_str(right, .Standard)) })
     } else { same(sent, "sha256=${std.enc.hex_str(right)}") }
-    if !genuine || id == "" { return .None }
+    if !genuine { return "" }
     if h.style != .Github {
         let then: Option<i64> = try time.parse_i64()
-        let .Some(then) = then else { return .None }
-        if then > now_s + SKEW || then < now_s - SKEW { return .None }
+        let .Some(then) = then else { return "" }
+        if then > now_s + SKEW || then < now_s - SKEW { return "" }
     }
+    id
+}
+
+/// The line for the harness, or nothing if the delivery isn't genuine.
+pub fn Hook.accept(h: Hook, r: harness.wire.Request, body: [u8], now_s: i64) -> Option<str> {
+    let id = h.genuine(r, body, now_s)
+    if id == "" { return .None }
     if h.style == .Workspace { return .Some("{\"look\":true}") }
     let text = std.text.from_utf8_lossy(body[..std.num.min<u64>(body.len(), SHOWN)])
     if body.len() > SHOWN { text.push("\n[cut here]") }
@@ -68,6 +75,16 @@ priv fn field(r: harness.wire.Request, name: str) -> str {
 
 /// Takes the same time wherever they differ, so nobody can guess a signature piece by piece.
 priv fn same(a: str, b: str) -> bool { std.crypto.ct_eq(std.bytes.of_str(a), std.bytes.of_str(b)) }
+
+/// The secret in the file that a setting names.
+pub fn secret_in(s: harness.settings.Setting) -> Vec<u8> needs { std.sys.Fs } fails { harness.settings.Problem } {
+    let raw = std.sys.Fs.read(s.value) catch { _ => fail s.wrong("the secret can't be read") }
+    let secret = std.text.from_utf8_lossy(raw).trim()
+    if secret.len() < 16 { fail s.wrong("the secret is too short to be one") }
+    // Senders of this style show their secret with a name in front, and it is base64.
+    if !secret.starts_with("whsec_") { return std.bytes.of_str(secret) }
+    std.enc.base64_decode_vec(std.bytes.of_str(secret[6..]), .Standard) catch { _ => fail s.wrong("the secret isn't base64") }
+}
 
 /// ```
 /// listen 8790                  on 127.0.0.1. Something in front of it does TLS
@@ -100,14 +117,7 @@ pub fn read_settings(file: str, text: str) -> (u16, str, Vec<Hook>) needs { std.
         match s.name {
             "style" => { h.style = match s.value { "github" => .Github, "standard" => .Standard, "workspace" => .Workspace, _ => fail s.wrong("`style` is github, standard or workspace") } }
             "secret_file" => {
-                let raw = std.sys.Fs.read(s.value) catch { _ => fail s.wrong("the secret can't be read") }
-                let secret = std.text.from_utf8_lossy(raw).trim()
-                if secret.len() < 16 { fail s.wrong("the secret is too short to be one") }
-                h.secret = std.bytes.of_str(secret)
-                // Senders of this style show their secret with a name in front, and it is base64.
-                if secret.starts_with("whsec_") {
-                    h.secret = std.enc.base64_decode_vec(std.bytes.of_str(secret[6..]), .Standard) catch { _ => fail s.wrong("the secret isn't base64") }
-                }
+                h.secret = secret_in(s)?
             }
             "to" => { h.to = s.value.clone() }
             "from" => { h.from = s.value.clone() }

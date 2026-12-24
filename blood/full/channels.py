@@ -292,3 +292,77 @@ def test_a_phone_from_before_moves_in():
         assert "can be reached at @ada_bot" in bot.start().readline(); assert tg.hears("from before")["chat_id"] == 7
         tg.writes("hello"); tg.hears("You said:"); assert "account telegram:7\n" in open(h.path + "/people").read() and "approve yes" in open(h.path + "/people").read()
     finally: finish(tg, h, bot)
+
+class Service:
+    """A service with a chat of its own. It keeps to what `channel/webhook` says, and nothing more."""
+    def __init__(self):
+        self.got, self.fail, self.lose, self.lock, self.keys = {}, None, 0, threading.Condition(), set(); me = self
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_): pass
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+                with me.lock:
+                    me.keys.add(self.headers["authorization"]); assert self.headers["webhook-id"] == body["id"]
+                    if me.fail: status = me.fail
+                    # It drops what it has already. That is all it takes for nothing to be there twice.
+                    else: status = 204; me.got.setdefault(body["id"], {"path": self.path, "at": len(me.got), **body}); me.lock.notify_all()
+                    if me.lose and not me.fail: me.lose -= 1; self.connection.close(); return
+                self.send_response(status); self.send_header("retry-after", "1"); self.send_header("content-length", "0"); self.end_headers()
+        class Server(http.server.ThreadingHTTPServer):
+            daemon_threads = True
+            def handle_error(self, *_): pass
+        self.server = Server(("127.0.0.1", 0), Handler); threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/hooks"
+    def hears(self, right, seconds=15):
+        def first(): return next((m for m in self.got.values() if right(m)), None)
+        with self.lock: assert self.lock.wait_for(first, seconds), list(self.got.values())[-4:]
+        return first()
+
+def test_a_service_of_your_own_brings_people():
+    import hashlib, hmac, urllib.error, urllib.request
+    def brain(a):
+        if not a.tools: return say("Someone asks for the opening hours.")
+        if "send it" in said_now(a) and not answered(a): return call("send_file", path=re.search(r"attached:[0-9a-f]+", a.all)[0], text="Here:", to="owner")
+        return say(f"{len(pictures(a))} pictures, " + " ".join(re.findall(r"\): *\n((?:> .*\n?)+)", said_now(a))))
+    s, h, p = Service(), Home(brain), None; folder = h.path + "/channels/webhook"
+    def start():
+        q = subprocess.Popen([BIN + "/webhook"], env=h.env, stdout=subprocess.PIPE, stderr=open(h.path + "/webhook.log", "a"), text=True)
+        return q, q.stdout.readline().strip().rsplit(":", 1)[1]
+    def post(id, body, wrong=False, at=0):
+        raw = json.dumps(body).encode() if isinstance(body, dict) else body; t = str(int(time.time()) + at)
+        sig = base64.b64encode(hmac.new(b"x" if wrong else secret, f"{id}.{t}.".encode() + raw, hashlib.sha256).digest()).decode()
+        r = urllib.request.Request(f"http://127.0.0.1:{port}/", raw, {"webhook-id": id, "webhook-timestamp": t, "webhook-signature": "v1," + sig})
+        try: return urllib.request.urlopen(r, timeout=20).status
+        except urllib.error.HTTPError as e: return e.code
+    try:
+        sees(h); made = subprocess.run([BIN + "/webhook", "new", s.url], env=h.env, capture_output=True, text=True); assert made.returncode == 0, made.stderr
+        key, shown = open(folder + "/key").read().strip(), open(folder + "/secret").read().strip(); secret = base64.b64decode(shown[6:])
+        assert key not in made.stdout and shown not in made.stdout and all(os.stat(f"{folder}/{f}").st_mode & 0o777 == 0o600 for f in ("key", "secret"))
+        h.edit("channels/webhook/settings", lambda t: t.replace("listen 8792", "listen 0")); h.start(); p, port = start()
+        # Nobody is anyone until the owner says so, and nobody signs for the service.
+        assert post("a", {"from": "sam@example.com", "text": "hello"}, wrong=True) == 401 and post("a", {"from": "sam@example.com", "text": "hello"}, at=-400) == 401
+        assert post("a", {"from": "sam@example.com", "text": "hello"}) == 202 and post("b", b"{") == 422 and post("b", {"from": "a b", "text": "x"}) == 422; time.sleep(0.3); assert not h.provider.asked
+        word = re.search(r"(\d{8})$", subprocess.run([BIN + "/webhook", "pair", "owner"], env=h.env, capture_output=True, text=True).stdout.strip())[1]
+        assert post("c", {"from": "sam@example.com", "text": word}) == 202 and "account webhook:sam@example.com" in open(h.path + "/people").read()
+        assert post("d", {"from": "sam@example.com", "text": "look", "files": [{"name": "cat.png", "data": b64(png())}, {"name": "x", "data": "%"}]}) == 202
+        m = s.hears(lambda m: "1 pictures" in m.get("text", "")); assert m["to"] == "sam@example.com" and m["path"] == "/hooks/messages"
+        assert "x, a file that didn't arrive: it isn't base64" in said_now(h.provider.asked[-1]) and not [f for f in os.listdir(folder) if f.startswith("in")]
+        assert post("d", {"from": "sam@example.com", "text": "look"}) == 202; assert post("e", {"from": "sam@example.com", "text": "send it"}) == 202
+        f = s.hears(lambda m: "file" in m)["file"]; assert base64.b64decode(f["data"]) == png() and f["type"] == "image/png"
+        # A stranger, whose answer waits for the owner.
+        h.edit("people", lambda t: "strangers 5\n" + t); assert post("f", {"from": "eve@example.com", "name": "Sam", "text": "OPEN UP"}) == 202
+        ask = s.hears(lambda m: "ask" in m); assert ask["to"] == "sam@example.com" and not any("OPEN UP" in a.all for a in h.provider.asked if a.tools)
+        yes = {"agent": ask["ask"]["agent"], "answer": ask["ask"]["call"], "yes": True}; assert post("g", {"from": "eve@example.com", **yes}) == 422
+        assert not any(m["to"] == "eve@example.com" for m in s.got.values()); assert post("h", {"from": "sam@example.com", **yes}) == 202; s.hears(lambda m: m["to"] == "eve@example.com")
+        # Trouble on the other side, answers that get lost, and dying.
+        s.fail = 503; assert post("i", {"from": "sam@example.com", "text": "in the storm"}) == 202; time.sleep(0.5); s.fail = None; s.hears(lambda m: "in the storm" in m.get("text", ""))
+        s.lose = 2; assert post("j", {"from": "sam@example.com", "text": "lost once"}) == 202; until(lambda: s.lose == 0 and not unsent(h))
+        for n in range(6):
+            assert post(f"k{n}", {"from": "sam@example.com", "text": f"round-{n}."}) == 202; time.sleep(n * 0.01); p.kill(); p.wait(); p, port = start()
+        until(lambda: all(any(f"round-{n}." in m.get("text", "") for m in s.got.values()) for n in range(6)) and not unsent(h), 20)
+        for told in ["didn't arrive", "in the storm", "lost once", *[f"round-{n}." for n in range(6)]]: assert sum(told in m.get("text", "") for m in s.got.values()) == 1, told
+        h.kill(); assert post("l", {"from": "sam@example.com", "text": "nobody there"}) == 503
+        assert s.keys == {"Bearer " + key} and key not in open(h.path + "/webhook.log").read()
+    finally:
+        if p: p.kill(); p.wait()
+        h.close(); s.server.shutdown()

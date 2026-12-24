@@ -79,6 +79,11 @@ pub fn Place.bring(p: Place, line: str) -> Brought needs { std.sys.Clock, std.sy
     }
 }
 
+/// The same, once. `.None` is that the harness isn't there now.
+pub fn Place.bring_now(p: Place, line: str) -> Option<Brought> needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio } {
+    provide { std.sys.Unix.Live } { p.once(line) catch { std.sys.IoError { .. } => .None } }
+}
+
 /// `.None` is to try again.
 priv fn Place.once(p: Place, line: str) -> Option<Brought> needs { Near, std.sys.Stdio } fails { std.sys.IoError } {
     let parsed: Option<std.json.Value> = try std.json.Value.parse(line)

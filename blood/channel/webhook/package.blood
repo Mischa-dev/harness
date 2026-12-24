@@ -1,0 +1,18 @@
+/// The way to an agent for a service of your own, such as a mail gateway or a chat on a page.
+Package {
+    name: "webhook"
+    version: "0.1.0"
+    entry: "harness.webhook.main"
+    deps: [
+        Dep { name: "core" },
+        Dep { name: "settings" },
+        Dep { name: "agent", caps: [.Clock, .Fs, .Random] },
+        Dep { name: "net", caps: [.Clock, .Net] },
+        Dep { name: "wire" },
+        Dep { name: "hook", caps: [.Clock, .Env, .Fs, .Net, .Stdio] },
+        Dep { name: "host", caps: [.Clock, .Fs, .Net, .Random, .Scheduler], allow_ffi: true },
+        Dep { name: "channel", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio], allow_ffi: true },
+    ]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    ffi: Ffi {}
+}

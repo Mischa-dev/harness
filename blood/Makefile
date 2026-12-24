@@ -8,7 +8,7 @@ ifneq ($(findstring --opt z,$(FLAGS)),)
 export BLOOD_CC := $(CURDIR)/tools/small-clang
 endif
 
-all: $(PROGRAMS:%=$(OUT)/%) $(OUT)/shop $(OUT)/telegram $(OUT)/libharness.so
+all: $(PROGRAMS:%=$(OUT)/%) $(OUT)/shop $(OUT)/telegram $(OUT)/webhook $(OUT)/libharness.so
 small:
 	$(MAKE) FLAGS="--release --opt z --lto full" -B all
 # For ARM64 machines. Linking needs an ARM64 C library, such as Debian's gcc-aarch64-linux-gnu.
