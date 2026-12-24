@@ -17,15 +17,15 @@ priv fn situation(s: State, local: i64) -> str {
     if opens {
         out.push(done_before(s, local - s.at))
         let waits = ""
-        for d in s.due { if d.at == NEWS { waits.push("\n- ${brief(d.text)} [${d.key}]") } }
-        if waits != "" { out.push("\n\nWaiting for news. When it comes, do it, and cancel it unless it is for every time:$waits") }
+        for d in s.due { if d.at == NEWS { waits.push("\n- ${if d.repeat == .Once { "Once" } else { "Every time" }}: ${brief(d.text)} [${d.key}]") } }
+        if waits != "" { out.push("\n\nWaiting for news. When it comes, do it. Cancel what was for once when it is done:$waits") }
     }
     let due = [d.clone() for d in s.due if d.at != NEWS]
     if due.len() > 0 {
-        out.push("\n\nComing up:")
+        out.push("\n\nComing up. You will wake for each at its time, so do none of it before:")
         harness.small.sort(mut due) { a, b => a.at < b.at }
         for d in due.slice(0, std.num.min<u64>(due.len(), 5)) {
-            out.push("\n- ${clock_text(d.at + (local - s.at))}: ${brief(d.text)} [${d.key}]")
+            out.push("\n- ${clock_text(d.at + (local - s.at))}${d.repeat.words()}: ${brief(d.text)} [${d.key}]")
         }
         if due.len() > 5 { out.push("\n(${due.len() - 5} more)") }
     }
@@ -41,7 +41,7 @@ priv fn situation(s: State, local: i64) -> str {
 /// What it did outside in earlier conversations. A note may still ask for some of it.
 priv fn done_before(s: State, offset: i64) -> str {
     let out = ""
-    for a in s.parts.acts { if a.past && a.worked { out.push("\n- ${clock_text(a.at + offset)}: ${a.what}") } }
+    for a in s.parts.acts { if a.past && a.worked && a.what != "" { out.push("\n- ${clock_text(a.at + offset)}: ${a.what}") } }
     if out == "" { "" } else { "\n\nDone lately, by you:$out" }
 }
 
@@ -59,9 +59,12 @@ pub fn State.notes_shown(s: State, room: u64) -> Vec<u64> {
     out
 }
 
+/// Without this, "Remind Sam to call" makes a model set a reminder.
+const DUE: str = "due now, from your schedule. Do it, and use `say` for what somebody is to hear, your owner too"
+
 /// One arrival.
 priv fn shown(a: Arrival) -> str {
-    let who = if a.trust == .Outside { "A reader's account of words from outside" } else { brief(a.from) }
+    let who = if a.trust == .Outside { "A reader's account of words from outside" } else if a.from == SCHEDULE { DUE } else { brief(a.from) }
     // What comes after a `#` is only for the runtime.
     let to = a.reply_to[..a.reply_to.find("#") ?? a.reply_to.len()].clone()
     let where = if to == "" { "" } else { " (your reply goes to ${brief(to)})" }

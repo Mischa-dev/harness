@@ -506,10 +506,11 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
             Door.show(.NeedsYes { call: n, name: call.name.clone(), arguments: call.arguments.clone(), why: why.clone() })
         }
         .Go(cleared) => {
-            if cleared.acts() {
+            // An answer goes to whoever wrote, and the runtime's own messages were counted when they were planned.
+            if cleared.acts() || call.name == harness.core.SAY && call.id != "" {
                 let mark = cleared.mark()
                 // The owner's yes to this very call is a yes to doing it again. Code counts for itself.
-                if !allowed && !call.for_code() { if a.state.did_before(mark, setup.rules.offset) is .Some(text) {
+                if !allowed && !call.for_code() { if a.state.second_thought(mark, call.name, call.arguments, setup.rules.offset) is .Some(text) {
                     a.note(.Acts { call: n, mark, held_back: true })
                     a.note(.Finished { call: n, text, failed: true })
                     return

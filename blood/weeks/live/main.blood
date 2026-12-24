@@ -225,6 +225,11 @@ layer harness.agent.Mind.Weeks(world: Shared<Mutex<World>>): harness.agent.Mind 
             w.broken != "" || w.down.any({ d => w.now >= d.0 && w.now < d.1 })
         }
         if down { fail harness.agent.NoAnswer { why: .Busy } }
+        // Providers refuse a harmless request now and then, and answer the same one the next time. The harness would ask again, too.
+        for _ in 0..2 {
+            let first: Result<harness.agent.Thought, harness.agent.NoAnswer> = try harness.agent.Mind.ask(request, helper)
+            match first { .Ok(t) => { return t }, .Err(e) => if !(e.why is .Rejected) { world.with_mutex { mut w => w.broken = if e.said == "" { "no answer" } else { e.said.clone() } }; fail e } }
+        }
         harness.agent.Mind.ask(request, helper) catch { e => { world.with_mutex { mut w => w.broken = if e.said == "" { "no answer" } else { e.said.clone() } }; fail e } }
     }
 }

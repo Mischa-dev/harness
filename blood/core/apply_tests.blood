@@ -156,6 +156,26 @@ test "a handoff loses neither who waits nor what is unfinished" {
     assert next(s, .{}, s.at) is .Rest { .. } && s.inbox.is_empty()
 }
 
+/// A reminder the owner asked for fell due, and then this.
+fn due(more: Vec<Event>) -> State {
+    let s = after([.Planned { due: .{ key: "k", text: "Remind Sam to call.", at: 0, asked: true } }, .Fired { key: "k", next: .None }, ask()])
+    for e in more { s.apply(.{ at: s.at, event: e.clone() }) }
+    s
+}
+
+test "what was due for the owner doesn't pass with nothing done, but the agent is asked only once" {
+    let s = due([replies("Reminder: call.")])
+    assert s.turn is .Some(_) && next(s, .{}, s.at) is .Ask
+    let told = false
+    for p in s.messages[s.messages.len() - 1].parts { if p is .Text(t) { if t.contains("Nothing was done") { told = true } } }
+    assert told
+    assert due([replies("Reminder: call."), ask(), replies("There is nothing to do.")]).turn is .None
+    // It did something, or the owner never asked for it, or somebody gets the words anyway.
+    assert due([acts(), .Acts { call: 1, mark: 5, held_back: false }, .Finished { call: 1, text: "done", failed: false }, ask(), replies("done")]).turn is .None
+    assert after([.Planned { due: .{ key: "k", text: "look", at: 0 } }, .Fired { key: "k", next: .None }, ask(), replies("nothing new")]).turn is .None
+    assert after([asks("bo", .Owner, "owner"), .Planned { due: .{ key: "k", text: "look", at: 0, asked: true } }, .Fired { key: "k", next: .None }, ask(), replies("hello")]).turn is .None
+}
+
 test "answers that never end don't go on for ever, and the owner hears what to change" {
     for (text, most) in [("", 3u64), ("and so on", 6)] {
         let s = after([asks("bo", .Team, "chat/1")])

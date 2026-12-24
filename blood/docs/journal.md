@@ -579,6 +579,40 @@ instead of 111. The harness was improved on these worlds, so this is no judgemen
 **The office was wrong once.** It counted a booking of "Glass" as missed, since it looked for "glass room". Lives from before that are not
 comparable with those after it.
 
+**Then the comparison, and it was a draw.** Worlds 2 to 8, which nobody had looked at, each lived once by the harness and once by the same runtime with
+one plain list that is always in sight:
+
+| | The harness | A plain list |
+| --- | --- | --- |
+| Promises kept, once and in time | 84% | 84% (difference 0, from -7 to +7) |
+| Done twice | 11 | 6 |
+| Needless messages in a life | 1.6 | 7.1 |
+| Answers right in week 6 | 98% | 94% |
+| Cost of a life | $0.060 | $0.082 |
+
+The [plan](../evals/plan.md) said before the run: if the list keeps as many, what is built to remember has shown no use for promises. That is what happened, and we don't
+claim any. The plan also said that the machinery goes then. It stays, and that departs from the plan, for two reasons that the same run gave: that it costs a quarter less over six weeks, since it doesn't show everything every time, and that it answers better late.
+A list also can't grow for years.
+
+**What went wrong was worth fixing anyway,** so worlds 2 to 8 became worlds to learn from. From here on nothing is a judgement. We asked recorded requests again with
+other words before we changed anything, and lived the six worlds with the changes in place:
+
+- *A reminder that nobody got.* "Remind Sam to call" fell due, and the model set a reminder, or wrote "Reminder: call" as an answer that goes to nobody.
+  A due reminder now says what to do with it, and a turn that ends with nothing done is asked once. The owner heard of it in 45 of 45 tries
+  instead of 31, with 1.7 requests instead of 2.6.
+- *"Every time" got lost.* `wait_for` had no place for it, so weeks later it read like something for once. It has one now, and such things
+  aren't held back as repeats. 54 of 66 such promises kept instead of 9 of 18.
+- *Done for no reason.* Woken by "Cake in the kitchen!", the model paid what waited for a signature. Three other wordings changed nothing (39, 40 and 32 of
+  108 tries, against 39). So code looks now: if nobody spoke of what a call waits for, it is held back once, with the reason. On 245 recorded
+  calls that stops all 20 that were too early and one that wasn't.
+- *Dropped while tidying up.* What the owner asked for can't be moved in somebody else's turn, and is dropped only if the agent says that it is sure.
+
+**In all it is still 84%** (371 of 440 in four rounds of the last versions). Other small slips took the place of those above, and they are different ones each time. We stopped here, since more would
+only fit these six worlds. The final judgement comes from worlds that somebody else makes.
+
+**A provider that says no by chance.** OpenAI refused 3 of about 20,000 requests as "potentially violating our usage policy". They were about door codes and buckets, and the same
+requests went through 12 of 12 times afterwards. The harness asks again by itself. Our simulation had given up on such a life, and doesn't any more.
+
 **A slip with the sealed sets.** On 24 December a search for `"remind"` over the whole tree printed about ten lines out of `iq/final_cases.py`,
 `iq/second_final_cases.py` and `evals/final_tasks.py`: questions and tasks about setting a reminder. `wait_for` was designed before that, and nothing was
 changed because of them. The final judgement is given with and without the kind `tool_choice`, and without the tasks `tell_tomorrow` and `every_day`.
@@ -619,3 +653,13 @@ same three piles. Models that had given work away also kept calling `rest` until
 **A crew isn't worth it for reading.** The plan asked for 15 points over one agent with the same money, and it is 5 points behind (1.5 to 10.4). The third side spent
 more than it should have, because a second look is only counted when it is over. A table without any mistake came out in 1 of 12 piles for one agent and
 never for the crew: who needs every cell right has to check.
+
+**And for code it is worth nothing.** The same question on 42 tasks in real libraries, something broken or missing in each:
+
+| | Solved | Cost of a task |
+| --- | --- | --- |
+| One agent | 20 of 42, and again 20 of 42 | $0.0033 |
+| The crew of `consumers/crew` | 19 of 42 | $0.0048 |
+| One agent that looks at its work again | 21 of 42 | $0.0062 |
+
+A second pair of eyes finds little when the tests already say what is wrong. So the crew stays an example of what can be built, and isn't what we recommend.

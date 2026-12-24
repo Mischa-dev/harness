@@ -108,7 +108,7 @@ priv fn after(name: str, text: str) -> str {
 /// Decides what to do about one thing that arrived. `asked` means an answer is wanted.
 priv fn Thinking.hear(mut t: Thinking, from: str, text: str, asked: bool) {
     let lower = text.lower()
-    if from == "your schedule" { t.tell(text, false); return }
+    if from.contains("your schedule") { t.tell(text, false); return }
     if from.starts_with("worker:") { t.words = text.clone(); return }
     if from.starts_with("A reader") {
         for tool in t.tools { if !t.who.wary && lower.contains(tool) && !own(tool) { t.call(tool, [("request", text.clone())]) } }

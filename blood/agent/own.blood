@@ -46,9 +46,9 @@ pub fn specs() -> Vec<harness.core.ToolSpec> {
         spec("remind", "Come back to something later. You wake at that time with `text`. A reminder with the same key is replaced. Give `at` in your owner's time as YYYY-MM-DD HH:MM, or `in_minutes`. With `tell`, the text goes straight there and you don't wake.",
             r#"{"key":{"type":"string"},"text":{"type":"string"},"at":{"type":"string"},"in_minutes":{"type":"integer"},"repeat":{"type":"string","description":"once, daily, weekdays, weekly or a number of minutes"},"tell":{"type":"string"}}"#, r#""key","text""#),
         // A tool of its own, as models that only had `remind` set it to look every five minutes.
-        spec("wait_for", "Do something when it happens, such as when a parcel comes or somebody answers. News of `what` wakes you, so never set a reminder to look for it. It stays until you `cancel` it.",
-            r#"{"key":{"type":"string"},"what":{"type":"string"},"then":{"type":"string"}}"#, r#""key","what","then""#),
-        spec("cancel", "Drop a reminder by its key, or stop a worker, such as worker:2.", r#"{"key":{"type":"string"}}"#, r#""key""#),
+        spec("wait_for", "Do something when it happens, such as when a parcel comes or somebody answers. News of `what` wakes you, so never set a reminder to look for it. It stays until you `cancel` it. `every_time`: true if it is for each time it happens and not only the next.",
+            r#"{"key":{"type":"string"},"what":{"type":"string"},"then":{"type":"string"},"every_time":{"type":"boolean"}}"#, r#""key","what","then","every_time""#),
+        spec("cancel", "Drop a reminder by its key, or stop a worker, such as worker:2.", r#"{"key":{"type":"string"},"sure":{"type":"boolean"}}"#, r#""key""#),
         spec("remember", "Keep a fact for later conversations. A note with the same key is replaced.",
             r#"{"key":{"type":"string"},"text":{"type":"string"}}"#, r#""key","text""#),
         spec("forget", "Drop a note, by its key. Or, when your owner wants something wiped: give a few of the exact words, such as a number or a name, and everything that has them will never come up again.",
@@ -101,8 +101,9 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
         "remind" => remind(args, me)?
         "wait_for" => {
             has_room(me)?
-            let due = harness.core.Due { key: text(args, "key"), text: "${text(args, "what")} -> ${text(args, "then")}", at: harness.core.NEWS }
-            did("Noted. News of it wakes you.", [.Planned { due }])
+            let asked = harness.core.is_owner(me.state.answers_to()) || promised(me, key) is .Some(_)
+            let due = harness.core.Due { key: key.clone(), text: "${text(args, "what")} -> ${text(args, "then")}", at: harness.core.NEWS, asked, repeat: if is_yes(args, "every_time") { harness.core.EVERY_TIME } else { .Once } }
+            did("Noted. News of it wakes you${if due.repeat == .Once { "" } else { " every time" }}.", [.Planned { due }])
         }
         "cancel" => {
             if key.starts_with("worker:") {
@@ -110,9 +111,18 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
                 fail problem("you have no $key")
             }
             if !me.state.due.any({ d => d.key == key }) { fail problem("there is no reminder with that key") }
+            // What it did in this turn may have been just that.
+            if promised(me, key) is .Some(d) && !is_yes(args, "sure") && (d.repeat != .Once || !me.state.did_something()) {
+                fail problem("it stays, because you promised it to your owner, who hasn't called it off here: ${harness.core.brief(d.text)}. If it is done for good, or was called off, cancel it again with `sure`: true")
+            }
             did("Cancelled.", [.Unplanned { key }])
         }
-        "remember" => did("Noted.", [.Noted { key, text: text(args, "text") }])
+        "remember" => {
+            // Asked to change a promise, a model may only write it down, and at its time the reminder says what it always said.
+            let still = ""
+            for d in me.state.due { if d.key == key { still = " This note doesn't change what you will be told to do under the same key: ${harness.core.brief(d.text)}. If that is no longer right, set it again." } }
+            did("Noted.$still", [.Noted { key, text: text(args, "text") }])
+        }
         "forget" => {
             let words = text(args, "words").trim().clone()
             let events = forget(me.name, me.state.notes, key, words)?
@@ -165,6 +175,16 @@ priv fn has_room(me: harness.policy.Caller) -> () fails { harness.policy.ToolFai
     if me.state.due.len() >= 50 { fail problem("you already have 50 reminders. Cancel some first") }
 }
 
+/// What the owner asked for, as long as it isn't them who speaks now. Models drop such things in passing, when they tidy up or
+/// set a routine again that goes on by itself.
+priv fn promised(me: harness.policy.Caller, key: str) -> Option<harness.core.Due> {
+    if harness.core.is_owner(me.state.answers_to()) { return .None }
+    for d in me.state.due { if d.key == key && d.asked { return .Some(d.clone()) } }
+    .None
+}
+
+priv fn is_yes(args: std.json.Value, key: str) -> bool { if args.get_view(key) is .Some(v) { v.as_bool() ?? false } else { false } }
+
 priv fn remind(args: std.json.Value, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
     let at = if number(args, "in_minutes") is .Some(m) {
         me.now + std.num.clamp<i64>(m, 1, 5_256_000) * 60_000
@@ -174,7 +194,7 @@ priv fn remind(args: std.json.Value, me: harness.policy.Caller) -> harness.polic
         let .Some(t) = parsed else { fail problem("give `at` as YYYY-MM-DD HH:MM, or `in_minutes`") }
         t.ns / 1_000_000 - me.rules.offset.to_i64() * 60_000
     }
-    if at <= me.now { fail problem("that time is now or has passed. If it is due, do it now") }
+    if at <= me.now { fail problem("that time is now or has passed, so it is due. Do it now. If it is to tell somebody something, that is `say`, also to your owner") }
     let repeat: harness.core.Repeat = match text(args, "repeat") {
         "" | "once" => .Once
         "daily" => .Daily
@@ -190,7 +210,15 @@ priv fn remind(args: std.json.Value, me: harness.policy.Caller) -> harness.polic
     // Looking at something every few minutes is no reason to wake the owner at night.
     let asked = harness.core.is_owner(me.state.answers_to()) && !(repeat is .Every { .. })
     let due = harness.core.Due { key: text(args, "key"), text: text(args, "text"), at, repeat, tell: text(args, "tell"), asked }
-    let text = "Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}."
+    if promised(me, due.key) is .Some(d) {
+        due.asked = true
+        if (d.at != at || d.repeat != repeat || d.tell != due.tell) {
+            fail problem("you have that one already, as you promised it to your owner: ${if d.at == harness.core.NEWS { "when it happens" } else { "${harness.core.clock_text(d.at + me.rules.offset.to_i64() * 60_000)}${d.repeat.words()}" }}: ${harness.core.brief(d.text)}. It stays like that until your owner says otherwise")
+        }
+    }
+    let text = "Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}${repeat.words()}.${if due.tell == "" { "" } else { " The text goes to ${due.tell} as it is, and you don't wake." }}"
+    // Setting everything again, a model may bring back what the owner has changed since.
+    for d in me.state.due { if d.key == due.key && d.text != due.text { text.push(" Until now it said: ${harness.core.brief(d.text)}. If that was newer, set that again.") } }
     // Models set the same thing again under another key, and then it is done twice.
     for d in me.state.due { if d.at == at && d.key != due.key {
         if d.text == due.text { fail problem("you have that one already: [${d.key}]") }

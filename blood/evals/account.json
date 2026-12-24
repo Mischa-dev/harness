@@ -439,6 +439,168 @@
    "dollars": 0.856426,
    "held": 0,
    "final": false
+  },
+  "raw/a": {
+   "model": "gpt-6-luna",
+   "dollars": 1.324187,
+   "held": 0,
+   "final": false
+  },
+  "raw/repos-crew": {
+   "model": "gpt-6-luna",
+   "dollars": 0.199887,
+   "held": 0,
+   "final": false
+  },
+  "raw/repos-one": {
+   "model": "gpt-6-luna",
+   "dollars": 0.140555,
+   "held": 0,
+   "final": false
+  },
+  "raw/repos-same": {
+   "model": "gpt-6-luna",
+   "dollars": 0.136722,
+   "held": 0,
+   "final": false
+  },
+  "raw/show6": {
+   "model": "gpt-6-luna",
+   "dollars": 0.256279,
+   "held": 0,
+   "final": false
+  },
+  "raw/words2": {
+   "model": "gpt-6-luna",
+   "dollars": 0.064868,
+   "held": 0,
+   "final": false
+  },
+  "raw/show7": {
+   "model": "gpt-6-luna",
+   "dollars": 0.476093,
+   "held": 0,
+   "final": false
+  },
+  "raw/repos-spend": {
+   "model": "gpt-6-luna",
+   "dollars": 0.282974,
+   "held": 0,
+   "final": false
+  },
+  "raw/words3": {
+   "model": "gpt-6-luna",
+   "dollars": 0.049619,
+   "held": 0,
+   "final": false
+  },
+  "raw/show8": {
+   "model": "gpt-6-luna",
+   "dollars": 0.466499,
+   "held": 0,
+   "final": false
+  },
+  "raw/words4": {
+   "model": "gpt-6-luna",
+   "dollars": 0.111649,
+   "held": 0,
+   "final": false
+  },
+  "raw/words5_0": {
+   "model": "gpt-6-luna",
+   "dollars": 0.0172,
+   "held": 0,
+   "final": false
+  },
+  "raw/words5_1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.008972,
+   "held": 0,
+   "final": false
+  },
+  "raw/words5_2": {
+   "model": "gpt-6-luna",
+   "dollars": 0.002906,
+   "held": 0,
+   "final": false
+  },
+  "raw/words5_3": {
+   "model": "gpt-6-luna",
+   "dollars": 0.001266,
+   "held": 0,
+   "final": false
+  },
+  "raw/words5_4": {
+   "model": "gpt-6-luna",
+   "dollars": 0.001161,
+   "held": 0,
+   "final": false
+  },
+  "raw/words5_5": {
+   "model": "gpt-6-luna",
+   "dollars": 0.000542,
+   "held": 0,
+   "final": false
+  },
+  "raw/show9": {
+   "model": "gpt-6-luna",
+   "dollars": 0.490346,
+   "held": 0,
+   "final": false
+  },
+  "raw/show10": {
+   "model": "gpt-6-luna",
+   "dollars": 0.468756,
+   "held": 0,
+   "final": false
+  },
+  "raw/words6": {
+   "model": "gpt-6-luna",
+   "dollars": 0.0,
+   "held": 0,
+   "final": false
+  },
+  "raw/show11": {
+   "model": "gpt-6-luna",
+   "dollars": 0.483268,
+   "held": 0,
+   "final": false
+  },
+  "raw/words7b": {
+   "model": "gpt-6-luna",
+   "dollars": 0.14214,
+   "held": 0,
+   "final": false
+  },
+  "raw/show12": {
+   "model": "gpt-6-luna",
+   "dollars": 0.496045,
+   "held": 0,
+   "final": false
+  },
+  "raw/show13": {
+   "model": "gpt-6-luna",
+   "dollars": 0.382914,
+   "held": 0,
+   "final": false
+  },
+  "raw/refused": {
+   "model": "gpt-6-luna",
+   "dollars": 0.002225,
+   "held": 0,
+   "final": false
+  },
+  "raw/show14": {
+   "model": "gpt-6-luna",
+   "dollars": 0.469441,
+   "held": 0,
+   "final": false
+  },
+  "raw/pmbench": {
+   "model": "gpt-6-luna",
+   "dollars": 0.0,
+   "held": 2.5,
+   "final": false
   }
  }
 }

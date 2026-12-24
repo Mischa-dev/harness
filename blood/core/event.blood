@@ -48,11 +48,19 @@ pub struct Due {
 /// when it is done. Without it a model that is to pay "when they sign" sets a reminder every five minutes to look.
 pub const NEWS: i64 = std.i64.MAX
 
+/// How news repeats that is waited for again and again.
+pub const EVERY_TIME: Repeat = .Every { ms: 0 }
+
 /// The time for whoever shows it, or 0 if there is none.
 pub fn Due.time(d: Due) -> i64 { if d.at == NEWS { 0 } else { d.at } }
 
 @derive(Eq, Hash, Copy, Show, bind.Pack)
 pub enum Repeat { Once, Daily, Weekdays, Weekly, Every { ms: u64 } }
+
+/// How it goes on after its time, for whoever reads it.
+pub fn Repeat.words(r: Repeat) -> str {
+    match r { .Once => "", .Daily => ", daily", .Weekdays => ", on weekdays", .Weekly => ", weekly", .Every { ms } => if ms == 0 { ", every time" } else { ", every ${ms / 60_000} minutes" } }
+}
 
 /// A piece of work given to someone else, who sees only this and answers only once.
 @derive(Eq, Hash, bind.Pack)

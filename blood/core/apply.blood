@@ -89,7 +89,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             if !s.hand_to_job(call, text) { s.set_phase(call, .Unread(text.clone())) }
         }
         .Again { call } => s.set_phase(call, .Waiting)
-        .Acts { call, mark, held_back } => if held_back { for a in mut s.parts.acts { if a.mark == mark { a.past = false } } } else { s.act(call, mark) }
+        .Acts { call, mark, held_back } => if held_back { s.doubt(mark) } else { s.act(call, mark) }
         .Finished { call, text, failed } => {
             s.acted(call, failed)
             let code = s.calls.any({ c => c.n == call && c.for_code() }) || s.aside.any({ c => c.n == call && c.for_code() })
@@ -313,6 +313,8 @@ fn State.take_arrived(mut s: State) {
     for a in arrived {
         if !a.fits(to) { s.inbox.push(a.clone()); continue }
         if a.asked { turn.asked = true }
+        s.hear_news(a)
+        if a.from == SCHEDULE && s.due.any({ d => d.key == a.key }) { turn.again = true }
         if a.reply_to != "" { turn.owed = .Some(a.clone()) }
         s.show(shown(a))
         // The message decides, whatever is said about the file.
@@ -361,6 +363,12 @@ priv fn State.take_reply(mut s: State, reply: Reply) {
     // Or else what comes next would look like more of the same message.
     if reply.parts.len() == 0 { s.show("(You let this pass without a word.)") }
     if s.parts.nudge != "" { s.show(std.mem.take(mut s.parts.nudge)); return }
+    // It fell due, and nothing came of it. Models write "Reminder: call Bo" as an answer that nobody gets.
+    if turn.reply_to == "" && turn.asked && !turn.told && !s.did_something() {
+        s.edit_turn { mut t => t.told = true }
+        s.show(NOTHING_DONE.clone())
+        return
+    }
     if turn.reply_to != "" && words != "" { s.send(turn.reply_to, words, turn.reply_to) }
     s.turn = .None
 }
@@ -383,7 +391,7 @@ priv fn State.fire(mut s: State, key: str, next: Option<i64>) {
         s.send(due.tell, due.text, "")
     } else {
         s.inbox.push(Arrival {
-            key: key.clone(), from: "your schedule", text: due.text.clone(), at: s.at,
+            key: key.clone(), from: SCHEDULE.clone(), text: due.text.clone(), at: s.at,
             trust: .Team, read: true, urgent: true, reply_to: "", asked: due.asked,
         })
     }
@@ -392,6 +400,10 @@ priv fn State.fire(mut s: State, key: str, next: Option<i64>) {
         .None => s.due.retain { d => d.key != key }
     }
 }
+
+const SCHEDULE: str = "your schedule"
+
+const NOTHING_DONE: str = "(Nothing was done, and nobody reads what you write in a turn that your schedule began. What was due is still open. Do it now, or `say` it to whoever is to hear it. If there is nothing to do, leave it.)"
 
 const CUT_OFF: str = "Your last reply was too long and was cut off. Carry on in smaller pieces."
 

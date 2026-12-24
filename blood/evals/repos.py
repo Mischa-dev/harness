@@ -161,7 +161,11 @@ def task(library, t):
         good, said = attempt({**{p: x for p, x in now.items() if not is_test(p)}, **tests}, whole=True)
         fails = [n for n in failures(said) if n not in library["always"]]
         e.need(not fails and "passed" in said, "the library's own tests fail: " + ", ".join(fails)[:300])
-    return Task(f"{t['library']}-{t['kind']}-{t['function'] if t['kind'] == 'missing' else t['changes'][0][1]}", "library", talk, check, Solution(say("done")), {}, files=files)
+    task = Task(f"{t['library']}-{t['kind']}-{t['function'] if t['kind'] == 'missing' else t['changes'][0][1]}", "library", talk, check, Solution(say("done")), {}, files=files); task.again = AGAIN; return task
+
+
+# For an agent that may spend as much as a crew. It says what the crew's second reader is told.
+AGAIN = "Have another look at it, as somebody who hasn't seen it before: read the task again and what you changed, look for a case that it gets wrong, run the tests, and put right what is wrong."
 
 
 def tasks():

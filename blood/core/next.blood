@@ -109,7 +109,7 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
         }
     }
 
-    let urgent = s.inbox.any { a => a.urgent && s.joins(a) }
+    let urgent = s.inbox.any { a => a.urgent }
     for c in s.calls {
         if !(c.phase is .Waiting) { continue }
         // What the runtime itself has to say has no key, and can wait until these are done.

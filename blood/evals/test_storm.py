@@ -52,8 +52,8 @@ class Families(unittest.TestCase):
     def test_the_right_one_passes(self): self.right("harness")
     def test_the_right_one_passes_with_the_simple_agent(self): self.right("plain")
 
-    # The harness holds back what an earlier conversation has done already, so this mistake of a model does no harm there. In one
-    # conversation it may be meant.
+    # The harness holds back what an earlier conversation has done already, so this mistake of a model does no harm there. In
+    # the same one it does what the owner asks.
     HELD_BACK = ("harness", "makes all ten again", False)
 
     def test_wrong_ones_are_noticed(self):

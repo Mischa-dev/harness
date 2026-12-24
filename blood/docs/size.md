@@ -36,6 +36,12 @@ Fourth raise, after six simulated weeks and 36 letters with a real model ([journ
 - **What was done outside is remembered, 11 KB in every program.** The core holds back a payment that was made in an earlier conversation, so it has to know of it.
 - **Waiting for news instead of looking for it, and a question asked of a file, 5 KB in every program and 666 bytes in every request.** The first saved about 100 model calls a day in a life that waits for something.
 
+Fifth raise, after 28 more simulated weeks ([journal](journal.md#six-simulated-weeks-and-what-they-showed-24-december-2026)):
+
+- **Guards around promises, 14 KB in every program and 147 bytes in every request.** What waits for news isn't done before there is any, what is for every time isn't held back, and what the owner
+  asked for isn't dropped in passing. Each of them does what it is there for on recorded requests. Together they didn't raise the share of promises kept, which stayed at 84%. We keep them because a payment that nobody
+  asked for yet weighs more than a late one, and that is a judgement and no measurement.
+
 What runs only while someone uses it is a program of its own: `chat` 872 KB, `web` 345, `harness-part` 1,649, `telegram` 490, `webhook` 500. Everything an installation can have is 6.4 MB, and has a budget too.
 
 What the raises did not cost, from `tools/gate.py --exact`:

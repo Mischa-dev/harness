@@ -178,6 +178,35 @@ test "what was done in an earlier conversation isn't done again without a second
     }
 }
 
+test "the same message goes to somebody a second time only if the agent insists" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        let tell = calls("say", r#"{"to":"team/omar","text":"There are 23 bins."}"#)
+        Lab.arrive(owner("1", "Tell Omar how many bins there are."))
+        Lab.script(tell)
+        Lab.script(calls("order", r#"{"item":"bins"}"#))
+        Lab.script(says("I told Omar."))
+        let _ = live()?
+        std.sys.Clock.Test.advance(std.time.seconds(3_600))
+        // The conversation goes on, and it still sees what it did.
+        Lab.arrive(.Heard { key: "2", from: "Lea", text: "Good.", trust: .Team, urgent: true, reply_to: "team/lea" })
+        Lab.script(tell)
+        Lab.script(calls("order", r#"{"item":"bins"}"#))
+        Lab.script(says("He knows."))
+        let s = live()?.1
+        assert last_asked().messages.any({ m => text_of(m).contains("Not run: you did exactly this on") })
+        assert Lab.sent().count({ x => x == "team/omar: There are 23 bins." }) == 1
+        assert Lab.sent().count({ x => x == "order: bins" }) == 1
+        assert s.parts.acts.count({ a => a.what == "" }) == 1
+        std.sys.Clock.Test.advance(std.time.seconds(3_600))
+        Lab.arrive(owner("3", "Tell him again."))
+        Lab.script(tell)
+        Lab.script(says("I told him again."))
+        // The owner knows what they ask for, and it sees what it did.
+        assert live()?.1.parts.acts.all({ a => a.what != "" || !a.asked })
+        assert Lab.sent().count({ x => x == "team/omar: There are 23 bins." }) == 2
+    }
+}
+
 test "what was done goes with what is forgotten" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
         let rules = harness.core.Rules { reserve: 1_000, found: 2_500, keep: 0 }
@@ -196,7 +225,7 @@ test "what waits for something to happen has no time, and stays in sight until i
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
         let rules = harness.core.Rules { sift: true, found: 2_500, keep: 0, reserve: 1_000 }
         Lab.arrive(owner("1", "When they sign, order cups."))
-        Lab.script(calls("wait_for", r#"{"key":"cups","what":"they sign","then":"order cups"}"#))
+        Lab.script(calls("wait_for", r#"{"key":"cups","what":"they sign","then":"order cups","every_time":false}"#))
         // Nothing wakes the agent just to look.
         assert live_with(rules)?.0 == .None
 
@@ -209,7 +238,7 @@ test "what waits for something to happen has no time, and stays in sight until i
         let before = Lab.asked().len()
         let (until, s) = live_with(rules)?
         assert text_of(Lab.asked()[before].messages[0]).contains("wait for:\n- they sign -> order cups")
-        assert Lab.asked()[before + 1].messages.any({ m => text_of(m).contains("cancel it unless it is for every time:\n- they sign -> order cups [cups]") })
+        assert Lab.asked()[before + 1].messages.any({ m => text_of(m).contains("it is done:\n- Once: they sign -> order cups [cups]") })
         assert s.due.is_empty() && until == .None && Lab.sent().contains("order: cups")
     }
 }
@@ -232,6 +261,60 @@ test "a file that is asked something is read by somebody else, once all are ther
         assert seen.contains("12 euros")
         assert !seen.contains("all of")
         assert s.calls.is_empty()
+    }
+}
+
+test "what was promised to the owner isn't dropped in passing" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        let lea = harness.core.Event.Heard { key: "l", from: "Lea", text: "Cake!", trust: .Team, urgent: true, reply_to: "team/lea" }
+        Lab.arrive(owner("1", "Count the bins every week, and pay them when they sign."))
+        let both = calls("remind", r#"{"key":"bins","text":"count the bins","in_minutes":10080,"repeat":"weekly"}"#)
+        both.parts.push(.Call { id: "d", name: "wait_for", arguments: r#"{"key":"sign","what":"they sign","then":"pay them","every_time":false}"# })
+        for r in [both, says("I will.")] { Lab.script(r) }
+        let s = live()?.1
+        assert s.due.len() == 2 && s.due.all({ d => d.asked })
+        // Somebody else's message is no reason to drop it, or to make something else of it.
+        Lab.arrive(lea.clone())
+        let drops = calls("cancel", r#"{"key":"bins"}"#)
+        drops.parts.push(.Call { id: "d", name: "cancel", arguments: r#"{"key":"sign"}"# })
+        drops.parts.push(.Call { id: "e", name: "remind", arguments: r#"{"key":"bins","text":"count the bins","in_minutes":10080,"tell":"owner"}"# })
+        for r in [drops, says("Enjoy.")] { Lab.script(r) }
+        let after = live()?.1
+        assert after.due == s.due
+        assert text_of(last_asked().messages[last_asked().messages.len() - 1]).contains("promised")
+        // Set again as it is, it is still the owner's.
+        Lab.arrive(.Heard { key: "m", from: "Lea", text: "More cake!", trust: .Team, urgent: true, reply_to: "team/lea" })
+        for r in [calls("remind", r#"{"key":"bins","text":"count all bins","in_minutes":10080,"repeat":"weekly"}"#), says("Enjoy.")] { Lab.script(r) }
+        assert live()?.1.due.any({ d => d.text == "count all bins" && d.asked })
+        assert text_of(last_asked().messages[last_asked().messages.len() - 1]).contains("Until now it said: count the bins")
+        // A note under its key changes nothing about it, and the agent hears that.
+        Lab.arrive(owner("o", "Only the big bins."))
+        for r in [calls("remember", r#"{"key":"bins","text":"only big bins"}"#), says("Noted.")] { Lab.script(r) }
+        assert live()?.1.due.any({ d => d.text == "count all bins" })
+        assert text_of(last_asked().messages[last_asked().messages.len() - 1]).contains("doesn't change what you will be told to do under the same key: count all bins")
+        // Done, or meant.
+        Lab.arrive(.Heard { key: "n", from: "Lea", text: "They signed.", trust: .Team, urgent: true, reply_to: "team/lea" })
+        for r in [calls("order", r#"{"item":"pay"}"#), calls("cancel", r#"{"key":"sign"}"#), calls("cancel", r#"{"key":"bins"}"#), calls("cancel", r#"{"key":"bins","sure":true}"#), says("Paid.")] { Lab.script(r) }
+        let end = live()?.1
+        assert end.due.is_empty()
+        assert Lab.asked().count({ a => text_of(a.messages[a.messages.len() - 1]).contains("promised") }) == 2
+    }
+}
+
+test "what waits for news is done for no other reason, unless the agent insists" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        Lab.arrive(owner("1", "When they sign, order seven cups."))
+        for r in [calls("wait_for", r#"{"key":"k","what":"they sign the paper","then":"order seven cups","every_time":false}"#), says("I will.")] { Lab.script(r) }
+        let _ = live()?
+        let order = calls("order", r#"{"item":"seven cups"}"#)
+        Lab.arrive(.Heard { key: "l", from: "Lea", text: "Cake!", trust: .Team, urgent: true, reply_to: "team/lea" })
+        for r in [order.clone(), says("Too early.")] { Lab.script(r) }
+        let _ = live()?
+        assert !Lab.sent().contains("order:") && text_of(last_asked().messages[last_asked().messages.len() - 1]).contains("when this happens: they sign")
+        Lab.arrive(.Heard { key: "m", from: "Lea", text: "It is done!", trust: .Team, urgent: true, reply_to: "team/lea" })
+        for r in [order.clone(), order, says("Done.")] { Lab.script(r) }
+        let _ = live()?
+        assert Lab.sent().contains("order: seven cups")
     }
 }
 
