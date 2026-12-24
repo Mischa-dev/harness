@@ -163,6 +163,8 @@ pub enum Event {
     Trouble { part: str, what: str }
     /// The code that runs this turn takes what arrived since it began.
     Took { job: u64, asked: u64 }
+    /// The replies from here on come from this model. Noted only when it isn't the one from before.
+    Model { id: str }
 }
 
 /// A call that the code of a job asks for. `asked` tells whether it asks for the same when it runs again.

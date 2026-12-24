@@ -65,6 +65,7 @@ priv fn noted(messages: Vec<harness.core.Message>, key: str) -> str {
 layer harness.host.Staff.Echo(move root: str, move model: str): harness.host.Staff
     needs { harness.host.Office, harness.store.Shelf, harness.net.Host, std.tasks.Tasks, std.sys.Clock, std.sys.Fs } {
     fn chores() -> i64 { 0 }
+    fn answer(_ask: std.json.Value) -> str { "{\"trouble\":\"this program answers no questions\"}" }
     fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { harness.host.Unfit, std.sys.IoError } {
         provide {
             harness.agent.Door.Desk(root.clone(), name.clone()), harness.own.Outlet.Desk(root.clone(), name.clone()),

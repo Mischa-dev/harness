@@ -19,9 +19,12 @@ With a model:
 
 ```sh
 make small && export PATH="$PWD/bin:$PATH"
-harness init anthropic MODEL            # or openai, or the address of a server of your own
-harness talk                            # or: harness web, for your browser. harness phone, for your phone
+harness                                 # asks whose model and which, tries it, and then you talk
 ```
+
+The same without questions is `harness init anthropic MODEL < key`, then `harness chat`. `harness web` is for your browser, `harness phone` for your phone, and `echo "What changed?" | harness ask` for scripts. `eval "$(harness completion bash)"` completes commands, for zsh and fish too.
+
+In a conversation: enter sends, also in the middle of its work. Esc stops it. `y` or `n` answers what it asks. `/` shows the commands, and `/help` the keys. `ctrl-o` shows each step it takes.
 
 ## Check it
 
@@ -65,7 +68,7 @@ How it compares with the earlier versions: [size and speed](docs/versus.md), and
 - **Remembers.** Everything is kept word for word. Before each turn it looks up what matters now, and `recall` searches all of it.
 - **Has a sense of time.** Reminders, routines, quiet hours, and a number of unasked messages for each day.
 - **Works.** Files, web pages, programs in a sandbox, MCP servers, small scripts over many files or results, and workers that go on side by side.
-- **Is where you are.** In the terminal, in the browser, on your phone through Telegram, and inside your own programs as a C library.
+- **Is where you are.** In the terminal, in the browser, on your phone through Telegram, and inside your own programs as a C library. The first two are programs of their own, so a server without anyone at it doesn't carry them.
 - **Grows without a rebuild.** A tool, a command, a routine or another way to run a turn is a [part](docs/parts.md): one JavaScript file, or a program in Python, TypeScript, Rust or anything else, in a sandbox. `harness part new NAME` writes a first one.
 - **Asks first.** What each tool may do is your choice. A yes is for one exact call, and it happens once.
 - **Keeps strangers at a distance.** Mail and web pages go through a reader that can't do anything.
@@ -89,13 +92,14 @@ parts/                   what was added to agents, and what each part complained
 store/                   everything that ever happened to anyone
 ```
 
-`harness remove ada` erases her life for good. `harness` alone lists the commands. `harness check` finds mistakes in the settings.
+`harness remove ada` erases her life for good. `harness help` lists the commands. `harness check` finds mistakes in the settings, and `harness doctor` also tries everything out.
 
 ## Read on
 
 - [DESIGN.md](DESIGN.md): how it works and why
 - [docs/building.md](docs/building.md): make an assistant of your own
 - [docs/parts.md](docs/parts.md): add tools, commands, routines and loops, in any language
+- [docs/clients.md](docs/clients.md): write another face, or have your own program talk to it
 - [docs/evidence.md](docs/evidence.md): what is established, tested and only assumed
 - [docs/limits.md](docs/limits.md): what isn't Blood, what is missing, weak spots
 - [docs/journal.md](docs/journal.md): how it got small and fast, with the mistakes. [docs/experiments.md](docs/experiments.md) has what was tried before that

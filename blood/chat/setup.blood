@@ -1,0 +1,50 @@
+/// Making a home, and seeing if everything in it works.
+namespace harness.chat
+
+/// `cost` is what a million tokens cost, in and out.
+fn init(root: str, provider: str, model: str, cost: (str, str)) needs { Machine } fails { std.sys.IoError, Oops } {
+    if std.sys.Fs.exists("$root/settings")? { fail oops("There is already a home at $root. Talk with: harness chat") }
+    let w = way_to(provider)?
+    if model.contains("\n") || model.trim() == "" { fail oops("MODEL is what the provider calls its model. `harness init $provider` lists what it has.") }
+    make_home(root, w, read_key(provider)?, model, cost, "ada")?
+    say("\nYour harness is in $root.\n\n")
+    if cost.1 == "0" { say("Tell it what the model costs, so that the daily limit works:  harness model price main INPUT OUTPUT\n") }
+    say("See if the model answers:  harness model try\nSay who ada is:            $root/agents/ada/agent.md\nTalk:                      harness chat\n")
+}
+
+/// The whole of it: the key, the settings and a first agent.
+fn make_home(root: str, w: Way, key: str, model: str, cost: (str, str), name: str) needs { Machine } fails { std.sys.IoError, Oops } {
+    std.sys.Fs.make_dir_all(root[..root.rfind("/") ?? 0])?
+    std.sys.Fs.create_dir_mode(root, harness.line.PRIVATE)?
+    std.sys.Fs.make_dir_all("$root/agents")?
+    put_broker(root, w, key)?
+    harness.line.put("$root/settings", """
+# The models your agents can use. Prices are in dollars per million tokens. Without them nothing
+# counts towards the limits.
+${model_block("main", w.format, w.path, model, cost)}
+""")?
+    new_agent(root, name, "")?
+}
+
+/// Looks for mistakes, and then sees if what has to work does.
+fn doctor(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, harness.settings.Problem } {
+    let good = harness_does(root, ["check"])? == 0
+    let home = harness.home.Home.read(root)?
+    if std.sys.Fs.exists(home.bwrap)? {
+        let command = std.sys.command(home.bwrap)
+        for a in ["--ro-bind", "/", "/", "--unshare-all", "true"] { std.sys.arg(mut command, a) }
+        let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, ..std.sys.SpawnOptions.piped() })?
+        let works = std.sys.IoChild.wait(move child)? is .Code(0)
+        say(if works { "The sandbox works.\n" } else { "${home.bwrap} can't make a sandbox here, so agents can't run programs. This system may forbid user namespaces: look at `sysctl kernel.unprivileged_userns_clone kernel.apparmor_restrict_unprivileged_userns`.\n" })
+        good = good && works
+    } else { say("There is no bubblewrap at ${home.bwrap}, so agents can't run programs. Everything else works. Install the package `bubblewrap` if you want that.\n") }
+    for m in home.models {
+        try { try_model(root, m.name)? } catch {
+            Oops { what } => { say("${m.name}: $what\n"); good = false }
+            _ => ?
+        }
+    }
+    say(if harness.line.answers("$root/harness.sock") { "It is running.\n" } else { "It isn't running, and starts when you talk: harness chat\n" })
+    good
+}
+

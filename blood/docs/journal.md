@@ -479,6 +479,6 @@ money was spent.
 | --- | --- | --- |
 | The standard agent, before the fixes this set led to | 15 of 41 | |
 | The standard agent, after, with a little thinking | 21 of 42 (50%, 36 to 64) | $0.103 |
-| The coder in `consumers/coder`, which has its own loop and thinks harder to review | in the 38 tasks both finished: 10.5 points more (0 to 24), better in 5 and worse in 1 | 2.4 times |
+| The coder in `consumers/coder`, which has its own loop and thinks harder to review | 25 of 42 (60%, 45 to 74): 9.5 points more (0 to 21), better in 5 and worse in 1 | $0.243 |
 
 So a loop of its own, in JavaScript and without a change to the harness, was worth something there. It isn't free, and the lower end of the range is zero.

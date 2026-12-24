@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Tests bin/harness from the outside, with a pretend model: e2e.py [WORDS]. Each test has a home of its
 own, and they run side by side. WORDS picks the tests with these words in their names."""
-import concurrent.futures, http.client, http.server, json, os, random, re, shutil, socket, subprocess, sys, threading, time, traceback
+import concurrent.futures, http.client, http.server, json, os, random, re, shutil, signal, socket, subprocess, sys, threading, time, traceback
 from pretend import *
+from terminal import Terminal
 
 TOOL_SERVER = '''
 import json, sys, os
@@ -315,11 +316,11 @@ def test_openai_itself_is_asked_in_its_newer_format():
         finally: shutil.rmtree(folder)
 
 def test_the_daily_limit_holds():
-    h = Home(lambda a: call("look", path=".") , "daily_limit 0.05\n")
+    h = Home(lambda a: call("look", path="."), "daily_limit 0.115\n")   # a call can cost up to 0.105
     try:
         c = h.start(); c.send(to="ada", say="go"); assert "budget" in c.until("paused")["paused"]
-        spent = sum(a.size // 4 * 1 + 20 * 2 for a in h.provider.asked); assert spent <= 50_000, spent
-        n = len(h.provider.asked); time.sleep(0.3); assert len(h.provider.asked) == n
+        spent = sum(a.size // 4 * 1 + 20 * 2 for a in h.provider.asked); assert spent <= 115_000, spent
+        n = len(h.provider.asked); assert n > 2, n; time.sleep(0.3); assert len(h.provider.asked) == n
     finally: h.close()
 
 def test_a_pack_brings_words_and_skills_but_no_rights():
@@ -381,10 +382,35 @@ def test_webhooks_wake_an_agent_only_when_they_are_genuine():
         if hook: hook.terminate()
         h.close()
 
-def web(h):
-    """Starts `harness web`. Gives its process, its port and the word that opens it."""
-    p = subprocess.Popen([BIN + "/harness", "web", "0"], env={**os.environ, "HARNESS_HOME": h.path}, stdout=subprocess.PIPE, text=True)
-    return p, *re.search(r"http://127.0.0.1:(\d+)/#(\w{32})", p.stdout.readline()).groups()
+class Web:
+    """`harness web`, and a browser's side of it without a browser."""
+    def __init__(self, h):
+        self.p = subprocess.Popen([BIN + "/harness", "web", "0"], env={**os.environ, "HARNESS_HOME": h.path}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+        line = ""
+        while "http" not in line: line = self.p.stdout.readline(); assert line, "harness web said nothing"
+        self.url = line.strip(); self.port, self.token = re.fullmatch(r"http://127.0.0.1:(\d+)/(\w{32})", self.url).groups()
+        self.port = int(self.port); self.host = f"127.0.0.1:{self.port}"; self.cookie = self.place = ""
+    def ask(self, path, body=None, **headers):
+        """Like a browser that has the page open. A header that is None is left out."""
+        send = {"Host": self.host, "Cookie": self.cookie, "Sec-Fetch-Site": "same-origin"}
+        if body is not None: send |= {"Origin": "http://" + self.host, "Content-Type": "application/json"}
+        send |= {k.replace("_", "-"): v for k, v in headers.items()}
+        w = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        w.request("GET" if body is None else "POST", path, body, {k: v for k, v in send.items() if v is not None})
+        self.r = w.getresponse(); return self.r.status
+    def open(self):
+        """Uses up the address, as the owner does."""
+        assert self.ask("/" + self.token, Sec_Fetch_Site="none", Cookie=None) == 200
+        text = self.r.read().decode(); self.place = re.search(r"url=(/\w{32}/)", text).group(1)
+        self.set = self.r.headers["set-cookie"]; self.cookie = self.set.split(";")[0]
+    def watch(self):
+        assert self.ask(self.place + "watch") == 200
+        self.lines = self.r; self.name = json.loads(self.lines.readline())["watch"]
+    def until(self, key):
+        while True:
+            line = json.loads(self.lines.readline())
+            if key in line: return line
+    def close(self): self.p.terminate(); self.p.wait()
 
 def test_an_idle_harness_never_wakes():
     h = Home(lambda a: say("hi"))
@@ -417,48 +443,335 @@ def test_a_message_that_comes_twice_is_asked_once():
 
 def test_the_page_opens_only_for_the_owner():
     h = Home(lambda a: say("Good morning."))
-    c = h.start(); p, port, word = web(h)
+    c = h.start(); w = Web(h)
     try:
-        def ask(path, body=None, word=word, host=f"127.0.0.1:{port}"):
-            w = http.client.HTTPConnection("127.0.0.1", int(port), timeout=10)
-            w.request("POST" if body is not None else "GET", path, body, {"Host": host, "Authorization": "Bearer " + word})
-            r = w.getresponse(); return r.status, r.read().decode()
-        status, page = ask("/", word=""); assert status == 200 and word not in page
-        hello = json.dumps({"to": "ada", "say": "hello", "key": "k1"})
-        for path, body in [("/agents", None), ("/log/ada", None), ("/watch/ada", None), ("/line", hello)]:
-            for wrong in ["", "x", word[:-1], word + "0", "0" * 32]: assert ask(path, body, word=wrong)[0] == 401, path
-            # A page elsewhere that points its own name at this machine.
-            assert ask(path, body, host="evil.example")[0] == 403, path
-        assert ask("/log/..%2fada")[0] == 404 and ask("/log/../ada")[0] == 404 and ask("/log/nobody")[0] == 404 and ask("/harness.sock")[0] == 404
+        # Before anybody opened it, and with a wrong address.
+        for path in ["/", "/" + "0" * 32, "/" + w.token[:-1], "/" + w.token + "0", "/harness.sock", "/../settings"]: assert w.ask(path, Cookie=None, Sec_Fetch_Site="none") == 401, path
+        assert w.ask("/" + w.token, Host="evil.example") == 403, "a name of someone else's for this machine"
+        w.open()
+        for word in ("HttpOnly", "SameSite=Strict", f"Path={w.place}"): assert word in w.set, w.set
+        assert w.place.strip("/") not in w.token and w.cookie.split("=")[1] not in w.token
+        assert w.ask("/" + w.token, Cookie=None) == 401, "the address worked twice"
+        # Everything there is, asked for in all the wrong ways.
+        everything = [("", None), ("style.css", None), ("script.js", None), ("watch", None), ("send", json.dumps({"to": "ada", "say": "hello"}))]
+        for path, body in everything:
+            path = w.place + path
+            assert w.ask(path, body, Cookie=None) == 401 and w.ask(path, body, Cookie="harness=" + "0" * 32) == 401 and w.ask(path, body, Cookie="harness=") == 401, path
+            for host in ["evil.example", f"evil.example:{w.port}", "127.0.0.1", f"127.0.0.1:{w.port + 1}", f"127.0.0.1:{w.port}.evil.example", ""]: assert w.ask(path, body, Host=host) in (400, 403), (path, host)
+            for site in ["cross-site", "same-site"]: assert w.ask(path, body, Sec_Fetch_Site=site) == 403, (path, site)
+            for origin in ["http://evil.example", "null", f"https://{w.host}", f"http://127.0.0.1:{w.port + 1}", f"http://{w.host}.evil.example"]: assert w.ask(path, body, Origin=origin) == 403, (path, origin)
+        send = w.place + "send"; hello = everything[-1][1]
+        assert w.ask(send, hello, Origin=None) == 403 and w.ask(send, hello, Sec_Fetch_Site="none") == 403
+        for kind in ["text/plain", "application/x-www-form-urlencoded", "multipart/form-data", None]: assert w.ask(send, hello, Content_Type=kind) == 415, kind
+        assert w.ask(w.place + "watch", hello) == 404 and w.ask(w.place + "nothing") == 404 and w.ask(w.place + "../" + w.place.strip("/") + "/") == 404
         assert not h.provider.asked, "a stranger got through"
-        for bad in ["", "[]", "{}", '{"quit":true}', '{"to":"ada/../b"}', '{"to":"ada","quit":true,"news":"x"}']: ask("/line", bad)
-        assert "Running." in h.run().stdout, "the page could end the harness"
-        c.send(to="ada"); assert ask("/line", hello)[0] == 202; assert ask("/line", hello)[0] == 202
-        c.until("said", "Good morning."); time.sleep(0.2)
-        life = json.loads(ask("/log/ada")[1]); assert [s["who"] for s in life if s["who"]] == ["you", "ada"], life
-        agents = json.loads(ask("/agents")[1]); assert agents[0]["name"] == "ada" and len(h.provider.asked) == 1, (agents, len(h.provider.asked))
-        # Half a request and silence keep nobody else waiting.
-        slow = [socket.create_connection(("127.0.0.1", int(port))) for _ in range(20)]
-        for s in slow: s.send(b"POST /line HTTP/1.1\r\nhost: x")
-        began = time.time(); assert ask("/agents")[0] == 200 and time.time() - began < 1
+        # What the browser may do with it.
+        assert w.ask(w.place) == 200; page = w.r.read().decode(); policy = w.r.headers["content-security-policy"]
+        for word in ("default-src 'none'", "script-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'", "require-trusted-types-for 'script'"): assert word in policy, policy
+        assert "unsafe" not in policy and w.r.headers["x-content-type-options"] == "nosniff" and w.r.headers["cache-control"] == "no-store"
+        assert "http" not in page and "style=" not in page and not re.search(r"\son\w+=", page), "it loads something from elsewhere"
+        assert w.ask(w.place + "script.js") == 200; script = w.r.read().decode()
+        for word in ("innerHTML", "outerHTML", "insertAdjacent", "document.write", "eval(", "Function("): assert word not in script, word
+        # It says and hears the same lines as anyone.
+        w.watch(); there = {"X_Watch": w.name}
+        for bad in ["", "[]", "{}", "7", "{", '{"quit":true}', '{"remove":"ada"}', '{"to":"ada","quit":true}', '{"to":["ada"],"say":"x"}', '{"to":"ada","news":"x","from":"y"}', '{"watch":"a"}', '{"agents":true}',
+                    '{"show":"life","of":"ada","remove":"ada"}', '{"show":{"a":1}}', '{"to":"ada","say":"x","to":"ada","quit":true}', '{"new":["ada"]}', '{"new":"ada","quit":true}']:
+            assert w.ask(send, bad, **there) == 400, bad
+        assert w.ask(send, hello) == 410 and w.ask(send, hello, X_Watch="0" * 32) == 410, "a line without a watch"
+        assert w.ask(send, hello, **there) == 202; assert w.until("said")["said"] == "Good morning."
+        assert w.ask(send, json.dumps({"show": "life", "of": "ada", "id": 7}), **there) == 202
+        life = w.until("shown"); assert life["id"] == 7 and [t["who"] for t in life["things"]] == ["you", "ada"], life
+        assert "Running." in h.run().stdout and w.p.poll() is None
+        # A harness that starts again is found again.
+        h.kill(); assert w.lines.read() == b"" and w.ask(w.place + "watch") == 503
+        h.start(); w.watch()
+    finally: w.close(); h.close()
+
+def test_the_page_can_be_neither_flooded_nor_stalled():
+    h = Home(lambda a: say("x" * 200_000)); h.start(); w = Web(h)
+    def raw(data, patience=3):
+        s = socket.create_connection(("127.0.0.1", w.port), timeout=patience); out = b""
+        try:
+            s.sendall(data)
+            while True:
+                more = s.recv(65536)
+                if not more: break
+                out += more
+        except (ConnectionResetError, BrokenPipeError): pass
+        finally: s.close()
+        return out
+    try:
+        w.open()
+        head = f"POST {w.place}send HTTP/1.1\r\nhost: {w.host}\r\n".encode()
+        assert b" 431 " in raw(head + b"x: " + b"y" * 20_000 + b"\r\n") or b" 400 " in raw(head + b"x: " + b"y" * 20_000 + b"\r\n")
+        assert b" 413 " in raw(head + b"content-length: 2000000\r\n\r\n") and b" 411 " in raw(head + b"transfer-encoding: chunked\r\n\r\n0\r\n\r\n")
+        for odd in [b"\r\n\r\n", b"GET\r\n\r\n", b"GET / HTTP/9.9\r\n\r\n", b"\x16\x03\x01" + os.urandom(300) + b"\r\n\r\n", b"PUT / HTTP/1.1\r\nhost: " + w.host.encode() + b"\r\n\r\n"]:
+            out = raw(odd); assert re.match(rb"HTTP/1.1 4\d\d ", out), (odd, out[:80])
+        # Silence and half requests keep nobody waiting, and end by themselves.
+        slow = [socket.create_connection(("127.0.0.1", w.port)) for _ in range(40)]
+        for s in slow: s.sendall(head[:-9])
+        began = time.time(); assert w.ask(w.place) == 200 and time.time() - began < 1
+        began = time.time(); s = slow[0]; s.settimeout(15); assert s.recv(10) == b"" and 5 < time.time() - began < 14
         for s in slow: s.close()
-        assert p.poll() is None
-    finally: p.terminate(); p.wait(); h.close()
+        # More connections than it takes are closed, and later there is room again.
+        many = [socket.create_connection(("127.0.0.1", w.port)) for _ in range(150)]; time.sleep(0.3)
+        for s in many: s.close()
+        time.sleep(0.3); assert w.ask(w.place) == 200
+        # Someone who asks and never reads.
+        for _ in range(5):
+            s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2048); s.connect(("127.0.0.1", w.port))
+            s.sendall(f"GET {w.place}script.js HTTP/1.1\r\nhost: {w.host}\r\ncookie: {w.cookie}\r\n\r\n".encode()); slow.append(s)
+        began = time.time(); assert w.ask(w.place) == 200 and time.time() - began < 1
+        for s in slow: s.close()
+        assert w.p.poll() is None
+    finally: w.close(); h.close()
+
+def has_playwright(): return shutil.which("node") and subprocess.run(["node", "-e", "require('playwright')"], capture_output=True).returncode == 0
+
+EVIL = "<img src=x onerror=\"document.title='broken'\"><script>document.title='broken'</script> [click](javascript:document.title='broken') [a](https://bad.example/\"onmouseover=\"x) \u202egnp.exe\u202c **bold**"
 
 def test_the_page_in_a_browser():
-    if not shutil.which("node") or subprocess.run(["node", "-e", "require('playwright')"], capture_output=True).returncode: return "skipped: no Playwright here"
+    if not has_playwright(): return "skipped: no Playwright here"
     def brain(a):
         if not a.tools: return say("It was paid.")
-        if "earlier call" in newest(a): return say("Rent is paid. <img src=x onerror=document.title='broken'>")
-        if "rent please" in newest(a): return say("I need your yes for the rent.") if results(a) else call("bank__pay", bill="rent")
+        if "earlier call" in newest(a): return say("Rent is paid.")
+        if "rent please" in newest(a): return say("I need your yes for the rent.") if results(a) else call("bank__pay", bill="rent \u202e<b>x</b>")
+        if "attack" in newest(a): return say(EVIL)
+        if "write a lot" in newest(a): return slowly(*[f"word{i} " for i in range(2000)], pause=0.01)
         if results(a): return say("Hello, Sam.")
-        return {"calls": [("remember", {"key": "rent", "text": "due on the 1st"}), ("remind", {"key": "plants", "text": "water the plants", "in_minutes": 4_320})]}
-    h = Home(brain); paid = with_server(h, {"pay": "ask"}); h.start(); p, port, word = web(h)
+        return {"calls": [("remember", {"key": "rent", "text": "due on the 1st"}), ("remind", {"key": "plants", "text": "water the plants", "in_minutes": 4_320}), ("look", {"path": "nowhere"})]}
+    h = Home(brain); paid = with_server(h, {"pay": "ask"}); h.run("new", "bea"); h.start(); w = Web(h)
     try:
-        out = subprocess.run(["node", "full/page.js", f"http://127.0.0.1:{port}/#{word}", os.environ.get("PICTURES", "")], capture_output=True, text=True, timeout=60)
+        out = subprocess.run(["node", "full/page.js", w.url, os.environ.get("PICTURES", "")], capture_output=True, text=True, timeout=90)
         assert out.returncode == 0, out.stdout + out.stderr
+        assert len(paid()) >= 1, paid()
+    finally: w.close(); h.close()
+
+def test_the_client_in_the_docs_works():
+    docs = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "clients.md")
+    program = re.search(r"```python\n(.*?)```", open(docs).read(), re.S).group(1); assert program.count("\n") <= 32
+    def brain(a):
+        if not a.tools: return say("It was paid.")
+        if "earlier call" in newest(a): return say("Rent is paid.")
+        if results(a): return say("Wait for it.\x1b[2J")
+        return call("bank__pay", bill="rent") if "rent" in newest(a) else slowly("Hello, ", "Sam.")
+    h = Home(brain); paid = with_server(h, {"pay": "ask"}); c = h.start()
+    try:
+        assert oct(os.stat(h.path).st_mode & 0o77) == "0o0" or oct(os.stat(h.path + "/harness.sock").st_mode & 0o77) == "0o0", "others can open the socket"
+        out = subprocess.run([sys.executable, "-c", program], env=h.env, input="hello\nrent please\ny\nand?\n", capture_output=True, text=True, timeout=30)
+        assert out.returncode == 0 and "- say" not in out.stdout and "Hello, Sam.\n" in out.stdout and "\x1b" not in out.stdout, out
+        assert "May it use bank__pay with" in out.stdout and out.stdout.count("Hello, Sam.") == 2, out.stdout
+        end = time.time() + 5
+        while not paid() and time.time() < end: time.sleep(0.02)
         assert paid() == ["rent"], paid()
-    finally: p.terminate(); p.wait(); h.close()
+    finally: c.close(); h.close()
+
+def test_all_a_face_can_see_and_change():
+    long = "y" * 9_000 + "END"
+    def brain(a): return say("Noted.") if results(a) else call("remember", key="tea", text="likes it green") if "tea" in newest(a) else say(long if "long" in newest(a) else "Hello.")
+    h = Home(brain); c = h.start()
+    def show(what, **more): c.send(show=what, id=[what, 1], **more); got = c.until("id", trouble=True); assert got["id"] == [what, 1]; return got
+    def change(what, **more): c.send(change=what, of="ada", id=2, **more); return c.until("id", trouble=True)
+    try:
+        c.send(new="ada")
+        for words in ["tea", "long", "hello"]: c.ask(words); c.until("resting")
+        assert {"heard", "thinking", "words", "calling", "called", "said", "resting", "kept"} <= {k for l in c.seen for k in l}
+        everyone = show("agents"); ada = everyone["agents"][0]; assert ada["name"] == "ada" and not ada["busy"] and ada["today"] > 0 and ada["limit"] > 0 and ada["context"] > 0, ada
+        assert everyone["models"][0]["priced"] and ada["model"] == "pretend"
+        one = show("agent", of="ada"); assert one["notes"][0]["text"] == "likes it green" and one["agent"]["name"] == "ada" and one["due"] == [] and one["commands"] == []
+        life = show("life", of="ada"); kinds = [(t["kind"], t["who"]) for t in life["things"]]; assert kinds[0] == ("said", "you") and ("call", "") in kinds and life["things"][-1]["text"] == "Hello.", kinds
+        done = {t["kind"]: t for t in life["things"] if t.get("call")}; assert done["call"]["call"] == done["result"]["call"]
+        cut = next(t for t in life["things"] if t.get("cut")); assert len(cut["text"]) == 4_000 and show("entry", of="ada", n=cut["n"])["things"][0]["text"] == long
+        # Page by page there and back, it is the same.
+        there, at = [], 0
+        while at < life["count"]: page = show("life", of="ada", **{"from": at, "last": 1}); assert page["next"] > at; there += page["things"]; at = page["next"]
+        back, at = [], life["count"]
+        while at > 0: page = show("life", of="ada", before=at, last=2); assert page["first"] < at; back = page["things"] + back; at = page["first"]
+        bare = lambda all: [(t["n"], t["kind"], t["text"]) for t in all]; assert bare(there) == bare(back) == bare(life["things"]), (bare(there), bare(back))
+        found = show("found", of="ada", words="GREEN likes"); assert found["count"] >= 1 and all_in(found["things"], "green"), found
+        rows = show("usage")["rows"]; assert rows == show("usage", of="ada")["rows"] and rows[0]["calls"] == 4 and rows[0]["cost"] == ada["today"], rows
+        assert show("parts", of="ada")["parts"] == []
+        assert change("note", key="cup", text="the blue one")["changed"] == "note" and [n["key"] for n in show("agent", of="ada")["notes"]] == ["tea", "cup"]
+        assert change("forget", key="tea")["changed"] == "forget" and [n["key"] for n in show("agent", of="ada")["notes"]] == ["cup"]
+        before = open(h.agent + "/settings").read()
+        for what, more in [("model", {"to": "nothing"}), ("model", {}), ("note", {"key": "", "text": "x"}), ("note", {"key": "k", "text": "x" * 5_000}), ("forget", {"key": "none"}), ("limit", {"to": "100"})]: assert "trouble" in change(what, **more), what
+        assert open(h.agent + "/settings").read() == before
+        for what, more in [("life", {"of": "nobody"}), ("life", {"of": "../ada"}), ("found", {"of": "ada"}), ("secrets", {"of": "ada"}), ("agent", {})]: assert "trouble" in show(what, **more), what
+        assert change("model", to="pretend")["changed"] == "model"
+        # Someone who looks costs an agent that nobody talks with nothing.
+        assert len(h.provider.asked) == 4
+    finally: c.close(); h.close()
+
+def all_in(things, word): return things and all(word in t["text"].lower() for t in things)
+
+def belongs(pid, home, word):
+    """Whether this process has this home and this word on its command line."""
+    try: return word in open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0") and home.encode() in open(f"/proc/{pid}/environ", "rb").read()
+    except OSError: return False
+
+def sit(h, *args, **more): return Terminal([BIN + "/harness", *args], {**h.env, **more.pop("env", {})}, **more)
+
+def test_a_conversation_in_a_terminal():
+    def brain(a):
+        n = newest(a)
+        if not a.tools: return say("It was paid.")
+        if "earlier call" in n: return say("Rent is paid.")
+        if "rent please" in n: return say("I asked you.") if results(a) else call("bank__pay", bill="rent\u202e \x1b[2J")
+        if "steer" in n: return say("Steered.")
+        if "slow" in n: return slowly(*[("more" if "slow again" in n else "word") + f"{i} " for i in range(300)], pause=0.01)
+        if "wide" in n: return say("\u732b" * 60 + " \x1b]0;title\x07\x1b[31mred\x1b[0m\u202e end")
+        if results(a): return say("There is **one** file.")
+        return call("look", path=".") if "look" in n else say("Hello, Sam.")
+    h = Home(brain); paid = with_server(h, {"pay": "ask"}); h.run("new", "bea"); t = None
+    try:
+        t = sit(h); t.until("haven't talked with ada"); t.until("$0.00 of $15.00 today")
+        t.type("hello\r"); t.until("Hello, Sam."); t.until("ada  pretend")
+        # Two lines in one message, then a step that folds.
+        t.type("look\x1b\rplease\r"); t.until("There is one file."); t.settle()
+        assert "> look\n  please\n\n- look .\n\nThere is one file." in t.screen(), t.screen()
+        t.type("\x0f"); t.until("each step is shown now"); t.type("\x0f"); t.settle()
+        # Nothing it says moves the cursor or turns text around.
+        t.type("wide\r"); t.until("end"); t.settle(); assert "\x1b]" not in t.raw.decode() and "\u202e" not in t.raw.decode() and "[31mred" in t.screen()
+        # A yes counts only once it is on the screen for a moment, and shows what it is for.
+        t.type("rent please\r"); t.until("wants to use bank__pay"); assert paid() == []
+        assert "bill: rent\\u{202e} \\u{001b}[2J" in t.screen(), t.screen()
+        t.until("I asked you."); time.sleep(0.7); t.type("y"); t.until("You said yes to bank__pay"); t.until("Rent is paid."); assert paid().count("rent\u202e") == 1, paid()
+        # It streams, hears what is said while it works, and stops.
+        t.type("slow\r"); t.until("word9 "); t.until("working"); t.type("steer\r"); t.until("Steered.")
+        t.type("slow again\r"); t.until("more9 "); t.type("\x1b"); t.until("Stopped."); t.settle(); assert "working" not in t.screen()
+        # Commands complete, what was written comes back, and an odd one is no message.
+        asked = len(h.provider.asked)
+        t.type("/mem"); t.until("what it noted"); t.type("\t\r"); t.until("It has noted nothing yet.")
+        t.type("/note color likes blue\r"); t.until("Done."); t.type("/memory\r"); t.until("color: likes blue")
+        t.type("/search file\r"); t.until("found, the newest last"); t.type("/usage\r"); t.until("in all")
+        t.type("/nothing\r"); t.until("There is no /nothing"); t.type("\x1b[A"); t.settle(); assert t.screen().splitlines()[-2] == "> /nothing", t.screen()
+        t.type("\x15"); assert len(h.provider.asked) == asked
+        t.type("/to bea\r"); t.until("Talking with bea."); t.until("bea  pretend"); t.type("/to ada\r"); t.until("ada  pretend")
+        # Another size, and others in the same conversation.
+        t.resize(47, 16); t.settle(); t.type("hello again"); t.settle(); assert t.screen().count("> hello again") == 1, t.screen()
+        t.type("\r"); t.settle(); Client(h.path + "/harness.sock").send(to="ada", say="from the phone"); t.until("from elsewhere: from the phone"); t.settle()
+        # A harness that ends is looked for, and started when there is something to say.
+        assert h.run("stop").returncode == 0; t.until("Looking for it"); t.type("still there?\r"); t.until("> still there?"); t.until(lambda: t.screen().count("Hello, Sam.") >= 1 and "working" not in t.screen() and "bea" not in t.screen() and "Looking" not in t.screen())
+        # The new one can be asked to stop like any other program.
+        [new] = [p for p in filter(str.isdigit, os.listdir("/proc")) if belongs(p, h.path, b"start")]
+        assert re.search(r"SigBlk:\s*0+\n", open(f"/proc/{new}/status").read())
+        assert not t.trouble, t.trouble
+        t.type("\x03"); t.until("once more"); t.type("\x03"); assert t.wait() == 0 and t.is_restored() and not t.hidden, t.modes
+    finally:
+        if t: t.close()
+        h.run("stop"); h.close()
+
+def test_the_terminal_is_put_back_whatever_happens():
+    h = Home(lambda a: slowly(*["word "] * 1000)); h.start()
+    def kids(pid): return [int(p) for p in open(f"/proc/{pid}/task/{pid}/children").read().split()]
+    try:
+        for how, whom, code in [(signal.SIGTERM, "guard", 143), (signal.SIGHUP, "guard", 129), (signal.SIGINT, "guard", 130), (signal.SIGTERM, "face", 143), (signal.SIGKILL, "face", 137), (signal.SIGSEGV, "face", 139)]:
+            t = sit(h); t.until("/help"); t.type("go\r"); t.until("word")
+            face = kids(t.pid)[0]; os.kill(t.pid if whom == "guard" else face, how)
+            assert t.wait() == code, (how, whom, t.code); assert t.is_restored(), (how, whom, t.modes)
+            assert not os.path.exists(f"/proc/{face}"), "it stayed behind"
+            t.close(); h.run("line", '{"to":"ada","stop":true}')
+        # If even the one who puts it back is killed, the other one goes too.
+        t = sit(h); t.until("/help"); face = kids(t.pid)[0]; os.kill(t.pid, signal.SIGKILL); end = time.time() + 3
+        while os.path.exists(f"/proc/{face}") and time.time() < end and open(f"/proc/{face}/stat").read().rsplit(")", 1)[1].split()[0] != "Z": t.pump()
+        assert time.time() < end, "it stayed behind"; t.close()
+        # The terminal goes away.
+        t = sit(h); t.until("/help"); face = kids(t.pid)[0]; os.close(t.fd); end = time.time() + 5
+        while time.time() < end and not os.waitpid(t.pid, os.WNOHANG)[0]: time.sleep(0.02)
+        assert time.time() < end, "it stayed without a terminal"
+        # Its programs don't inherit a terminal in pieces: the harness it started goes on.
+        assert "Running." in h.run().stdout
+    finally: h.close()
+
+def test_plain_terminals_and_pipes_get_plain_lines():
+    def brain(a): return say("Seen **" + newest(a)[-6:].strip("> \n") + "**") if a.tools and "pay" not in newest(a) else call("bank__pay", bill="rent") if not results(a) else say("I wait.")
+    h = Home(brain); with_server(h, {"pay": "ask"})
+    try:
+        t = sit(h, "chat", env={"TERM": "dumb"}); t.until("/help"); t.type("one\r"); t.until("ada: Seen"); t.settle(); assert "\x1b" not in t.raw.decode(), t.raw; t.type("/quit\r"); assert t.wait() == 0 and t.is_restored(); t.close()
+        t = sit(h, env={"NO_COLOR": "1"}); t.until("/help"); t.type("two\r"); t.until("Seen"); t.settle(); assert not re.search(rb"\x1b\[[0-9;]*3[0-7]m", t.raw), t.raw; t.type("\x04"); assert t.wait() == 0; t.close()
+        out = h.run("ask", "is", "it", "three", stdin="four\n"); assert out.returncode == 0 and out.stdout == "Seen **four**\n", out
+        assert "three\n\nfour" in newest(h.provider.asked[-1]).replace("> ", "").replace(">", "")
+        out = h.run("ask", "ada", stdin="five\n"); assert out.stdout == "Seen **five**\n", out
+        out = json.loads(h.run("ask", "--json", "six").stdout); assert out["agent"] == "ada" and out["answer"] == "Seen **six**" and out["cost"] > 0 and out["tools"] == [], out
+        out = h.run("ask", "pay", "it"); assert out.returncode == 3 and "bank__pay rent" in out.stderr, out
+        assert h.run("ask").returncode == 2 and h.run("chat", "nobody").returncode == 1
+    finally: h.run("stop"); h.close()
+
+def test_the_commands_to_look_at_a_life():
+    def brain(a): return say("Blue is noted.") if results(a) else call("remember", key="color", text="likes blue") if "blue" in newest(a) else say("Hello.\n```\n# not a title\n```" + "x" * 5000 + "END")
+    h = Home(brain, "daily_limit 5\n")
+    try:
+        h.run("ask", "I like blue"); h.run("ask", "hello")
+        log = h.run("log").stdout; assert log.startswith("-- 20") and "\nyou: I like blue\n" in log and "\nada: Blue is noted.\n" in log, log
+        assert h.run("log", "ada", "1").stdout.count("\n") < 10
+        found = h.run("log", "--search", "BLUE", "noted").stdout; assert "ada: Blue is noted." in found and "hello" not in found, found
+        assert "Nothing has all" in h.run("log", "--search", "zebra").stderr
+        use = [json.loads(l) for l in h.run("usage", "--json").stdout.splitlines()]; assert len(use) == 1 and use[0]["model"] == "pretend" and use[0]["calls"] == 3 and use[0]["cost"] > 0, use
+        assert re.search(r"pretend +3 ", h.run("usage", "ada").stdout)
+        assert h.run("memory").stdout == "color: likes blue\n"
+        assert h.run("memory", "ada", "note", "color", "wants", "a", "green", "door").returncode == 0; assert h.run("memory").stdout == "color: wants a green door\n"
+        h.run("ask", "which door was it?"); assert "wants a green door" in h.provider.asked[-1].all
+        assert h.run("memory", "forget", "color").returncode == 0; assert "nothing" in h.run("memory").stdout
+        out = h.run("memory", "forget", "color"); assert out.returncode == 1 and out.stderr == "There is no note with that key.\n", out
+        text = h.run("export").stdout; assert text.startswith("# ada\n") and text.count("END") == 2 and "I like blue" in text and "`remember`" in text
+        whole = [json.loads(l) for l in h.run("export", "--json").stdout.splitlines()]; assert [t["n"] for t in whole] == sorted(t["n"] for t in whole) and not any(t.get("cut") for t in whole)
+        # Watching goes on through a stop.
+        p = subprocess.Popen([BIN + "/harness", "log", "-f"], env=h.env, stdout=subprocess.PIPE, text=True)
+        for _ in range(2):
+            h.run("ask", "more"); line = ""
+            while "you: more" not in line: line = p.stdout.readline(); assert line
+            h.run("stop")
+        p.terminate(); p.wait()
+        # A model of its own, by command and by line.
+        assert h.run("model", "add", "big", "pretend-large", "3", "15").returncode == 0; assert "big  pretend-large  $3.00 in, $15.00 out" in h.run("model").stdout
+        assert h.run("model", "use", "big").returncode == 0; h.run("ask", "who?"); assert h.provider.asked[-1].body["model"] == "pretend-large"
+        assert "daily_limit 5" in open(h.agent + "/settings").read()
+        out = h.run("model", "use", "nothing"); assert out.returncode == 1 and "main, big" in out.stderr, out
+        out = h.run("model", "try", "big"); assert "pretend-large answers" in out.stdout, out
+        for topic in ("chat", "keys", "models", "memory", "money", "web", "scripts", "files"): assert h.run("help", topic).returncode == 0
+        for shell in ("bash", "zsh", "fish"):
+            script = h.run("completion", shell).stdout; assert "memory" in script
+            if shutil.which(shell): assert subprocess.run([shell, "-n"], input=script, text=True, capture_output=True).returncode == 0, shell
+        for wrong in (["frobnicate"], ["log", "nobody"], ["init"], ["export", "--xml"], ["completion"], ["help", "frogs"]): out = h.run(*wrong); assert out.returncode == 2 and out.stderr and "Traceback" not in out.stderr and out.stdout == "", (wrong, out)
+        done = subprocess.run(["bash", "-c", 'eval "$(harness completion bash)"; COMP_WORDS=(harness log a); COMP_CWORD=2; _harness; echo ${COMPREPLY[@]}'], env={**h.env, "PATH": BIN + ":" + os.environ["PATH"]}, capture_output=True, text=True); assert done.stdout == "ada\n", done
+    finally: h.run("stop"); h.close()
+
+def test_from_nothing_to_a_conversation():
+    provider = Provider(lambda a: say("Good morning.")); key = "sk-right-0123456789"
+    def models(self):
+        good = self.headers.get("authorization") == "Bearer " + key
+        raw = json.dumps({"data": [{"id": f"model-{i}"} for i in range(40)]} if good else {}).encode()
+        self.send_response(200 if good else 401); self.send_header("content-length", str(len(raw))); self.end_headers(); self.wfile.write(raw)
+    provider.server.RequestHandlerClass.do_GET = models
+    folder = tempfile.mkdtemp(prefix="harness-test-"); env = {"HOME": folder, "HARNESS_HOME": folder + "/home", "PATH": os.environ["PATH"]}; t = None
+    def run(*args, stdin=""): return subprocess.run([BIN + "/harness", *args], env=env, input=stdin, capture_output=True, text=True, timeout=60)
+    try:
+        assert "harness init" in run().stdout and run("log").returncode == 1
+        t = Terminal([BIN + "/harness"], env); t.until("an address [1]"); t.type("frogs\r"); t.until("https://example.com/v1"); t.type(f"http://127.0.0.1:{provider.port}/v1\r")
+        t.until("won't be shown"); t.type("sk-wrong\r"); t.until("(401)"); t.until("won't be shown", 5); t.settle(); t.type(key + "\r")
+        t.until("and 25 more"); t.type("L-3\r"); t.until("11  model-39"); t.type("11\r"); t.until("model-39 answers"); t.until("[ada]"); t.type("eve\r")
+        t.until("haven't talked with eve"); t.type("hello\r"); t.until("Good morning."); t.type("\x04"); assert t.wait() == 0 and t.is_restored() and not t.trouble, t.trouble
+        assert key not in t.everything() and "sk-wrong" not in t.everything() and key.encode() not in t.raw
+        holding = [f"{d}/{f}" for d, _, files in os.walk(folder) for f in files if os.path.isfile(f"{d}/{f}") and key.encode() in open(f"{d}/{f}", "rb").read()]
+        assert holding == [folder + "/home/keys/main"] and os.stat(holding[0]).st_mode & 0o77 == 0, holding
+        assert os.listdir(folder) == ["home"], "it left something behind"
+        assert provider.asked[-1].authorization == "Bearer " + key and not any(key in a.all for a in provider.asked)
+        # Another key, from a pipe.
+        assert run("key", stdin="sk-other\n").returncode == 0; run("ask", "hi"); assert provider.asked[-1].authorization == "Bearer sk-other"
+        run("stop"); shutil.rmtree(folder + "/home")
+        # Leaving halfway leaves nothing.
+        for leave in ["\x03", "\x04"]:
+            t.close(); t = Terminal([BIN + "/harness"], env); t.until("an address [1]"); t.type("1\r"); t.until("won't be shown"); t.settle(); t.type(leave); assert t.wait() != 0 and t.is_restored() and "Nothing was set up" in t.screen(), t.screen()
+        assert os.listdir(folder) == [], os.listdir(folder)
+        # The same without anyone there.
+        out = run("init", f"http://127.0.0.1:{provider.port}/v1", stdin=key); assert out.stdout.split() == [f"model-{i}" for i in range(40)], out
+        out = run("init", f"http://127.0.0.1:{provider.port}/v1", stdin="wrong"); assert out.returncode == 1 and "(401)" in out.stderr and os.listdir(folder) == [], out
+        out = run("init", f"http://127.0.0.1:{provider.port}/v1", "model-1", "1", "2", stdin=key); assert out.returncode == 0 and key not in out.stdout + out.stderr, out
+        assert run("doctor").returncode == 0 and run("ask", "hi").stdout == "Good morning.\n"
+        assert run("init", "openai", "m", stdin="k").returncode == 1
+    finally:
+        if t: t.close()
+        run("stop"); provider.close(); shutil.rmtree(folder)
 
 def test_workers_change_code_and_the_agent_commits_it():
     def brain(a):

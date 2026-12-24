@@ -1,0 +1,163 @@
+/// `harness help TOPIC`, and what the shell completes.
+namespace harness.chat
+
+const TOPICS: str = "chat, keys, models, memory, money, web, scripts and files"
+
+fn topic(name: str) -> str {
+    match name {
+        "chat" => "Talking\n\n$HELP\nThere is one conversation with each agent, and it goes on for as long as the agent lives. Leaving\ndoesn't stop it. Several terminals, the browser and the phone can be in it at the same time.\nNO_COLOR=1 leaves out the colors. TERM=dumb, or a pipe, gets plain lines.\n"
+        "keys" | "key" => KEYS
+        "models" | "model" => MODELS
+        "memory" => MEMORY
+        "money" | "usage" => MONEY
+        "web" => WEB
+        "scripts" | "ask" => SCRIPTS
+        "files" => FILES
+        _ => ""
+    }
+}
+
+const KEYS: str = """
+The provider's key
+
+It is in ~/.harness/keys/main, which only you can read. The program `broker` puts it into requests, and
+nothing else sees it: not the agents, not the programs they run, not the log.
+
+harness key                 type another one. It isn't shown
+harness key < FILE          or take it from a file or a pipe
+harness doctor              see if the provider takes it
+
+A second provider is another `route` in ~/.harness/broker.settings, with a key file of its own.
+"""
+
+const MODELS: str = """
+Models
+
+harness model                              the models here
+harness model offers                       what the provider has
+harness model add NAME ID [INPUT OUTPUT]   another one from the same provider
+harness model use NAME [AGENT]             think with this one from the next turn on
+harness model price NAME INPUT OUTPUT      dollars for a million tokens
+harness model try [NAME]                   see if it answers. It costs next to nothing
+
+They are in ~/.harness/settings. `model` in an agent's settings names the one it uses, and more names
+after that are for when the first can't be reached.
+"""
+
+const MEMORY: str = """
+Memory
+
+An agent has all it ever heard and said in its log, and finds things in there by itself. What it should
+always have in mind it notes. You can see and change the notes:
+
+harness memory [NAME]                 what it noted, and what it wants to be reminded of
+harness memory [NAME] note KEY TEXT   something it should know. The same KEY replaces what was there
+harness memory [NAME] forget KEY      take a note away
+harness log [NAME] --search WORDS     find something in all that was said
+
+It reads its notes when a conversation begins, and later finds one when it fits what you talk about. If it
+should know something this minute, just tell it.
+
+Who it is stands in ~/.harness/agents/NAME/agent.md, which is yours to write. A forgotten note is still in
+the log. `harness remove NAME` erases everything.
+"""
+
+const MONEY: str = """
+Money
+
+harness usage               what was used, by day, model and agent
+harness usage --json        the same for a program: millionths of a dollar
+
+An agent stops for the day when it reaches `daily_limit` in its settings, and says so. That only works if
+the harness knows what the model costs:
+
+harness model price main INPUT OUTPUT
+"""
+
+const WEB: str = """
+In a browser
+
+harness web [PORT]          prints an address that opens the page once
+
+It is only for this machine: it listens on 127.0.0.1, and the address works for one browser. Stop it with
+ctrl-c, and the agents go on. From somewhere else, bring the port over with ssh and open the same address:
+
+ssh -L 8791:127.0.0.1:8791 THE_MACHINE
+"""
+
+const SCRIPTS: str = """
+Scripts and pipes
+
+harness ask "What is on today?"             one question, one answer
+git diff | harness ask "What does this do?" what comes through the pipe goes along
+harness ask --json WORDS                    {"agent", "answer", "tools", "cost"}
+harness tell ada mail < letter.txt          something from outside. It isn't an order
+
+`ask` ends with 0 when there is an answer, 1 when something is wrong, and 3 when the agent needs your yes
+first. It is the same conversation as everywhere else, so the agent remembers it.
+
+harness line '{"show":"agents"}'            one line of the protocol. docs/clients.md has all of it
+"""
+
+const FILES: str = """
+Where things are
+
+~/.harness, or HARNESS_HOME
+  settings                  models, prices, limits for all
+  broker.settings, keys/    the provider and its key
+  servers                   MCP servers, and which of their tools are allowed
+  parts/                    what others or you added
+  agents/NAME/agent.md      who it is
+  agents/NAME/settings      what it may do, and with which model
+  agents/NAME/files         the folder it works in
+  store/                    everything that happened
+
+Changes to these files count from the next turn on. `harness check` finds mistakes in them.
+"""
+
+const NAMES: str = "chat status ask tell web phone log usage memory export model key part servers new remove check doctor up start stop init help completion"
+const WITH_AGENT: str = "chat ask tell log usage memory export servers remove"
+
+fn completion(shell: str) -> str {
+    let agents = "ls \"$${HARNESS_HOME:-$$HOME/.harness}/agents\" 2>/dev/null"
+    match shell {
+        "bash" => """
+# eval "$$(harness completion bash)"
+_harness() {
+    local word=$${COMP_WORDS[COMP_CWORD]} words=
+    if [ "$$COMP_CWORD" = 1 ]; then words="$NAMES"
+    else case "$${COMP_WORDS[1]}" in
+        ${WITH_AGENT.replace(" ", "|")}) [ "$$COMP_CWORD" = 2 ] && words=$$($agents) ;;
+        help) words="chat keys models memory money web scripts files" ;;
+        model) [ "$$COMP_CWORD" = 2 ] && words="offers add use price try" ;;
+        completion) words="bash zsh fish" ;;
+    esac; fi
+    COMPREPLY=($$(compgen -W "$$words" -- "$$word"))
+}
+complete -F _harness harness
+"""
+        "zsh" => """
+# eval "$$(harness completion zsh)"
+_harness() {
+    if (( CURRENT == 2 )); then compadd $NAMES; return; fi
+    case "$${words[2]}" in
+        ${WITH_AGENT.replace(" ", "|")}) (( CURRENT == 3 )) && compadd $${(f)"$$($agents)"} ;;
+        help) compadd chat keys models memory money web scripts files ;;
+        model) (( CURRENT == 3 )) && compadd offers add use price try ;;
+        completion) compadd bash zsh fish ;;
+    esac
+}
+compdef _harness harness
+"""
+        "fish" => """
+# harness completion fish | source
+complete -c harness -f
+complete -c harness -n __fish_use_subcommand -a "$NAMES"
+complete -c harness -n "__fish_seen_subcommand_from $WITH_AGENT" -a '(ls (set -q HARNESS_HOME; and echo $$HARNESS_HOME; or echo ~/.harness)/agents 2>/dev/null)'
+complete -c harness -n "__fish_seen_subcommand_from help" -a "chat keys models memory money web scripts files"
+complete -c harness -n "__fish_seen_subcommand_from model" -a "offers add use price try"
+complete -c harness -n "__fish_seen_subcommand_from completion" -a "bash zsh fish"
+"""
+        _ => ""
+    }
+}

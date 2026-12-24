@@ -323,7 +323,7 @@ priv fn change_settings(root: str, agent: str, part: str, line: str, all: bool) 
 /// It wakes once with its new part, so a routine is planned from now on.
 priv fn ring(root: str, agent: str) needs { Machine } {
     if !answers(socket_of(root)) { return }
-    let line = Line.open(socket_of(root)) catch { _ => return }
+    let line = harness.line.Line.open(socket_of(root)) catch { _ => return }
     defer line.close()
     let _ = try line.send("{\"wake\":${std.json.encode(agent)}}")
 }

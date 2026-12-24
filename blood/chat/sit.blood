@@ -1,0 +1,247 @@
+/// Sitting at a terminal: the loop that waits for keys, for the harness and for signals, and the process
+/// around it that puts the terminal back whatever happens to this one.
+namespace harness.chat
+
+/// Pasted text comes marked as such, and terminals that can tell shift-enter from enter do.
+const BEGIN: str = "\u{1b}[?2004h\u{1b}[>1u"
+const END: str = "\u{1b}[<u\u{1b}[?2004l"
+/// For when nobody knows in what state it is.
+const MEND: str = "\u{1b}[<u\u{1b}[?2004l\u{1b}[?25h\u{1b}[?2026l\u{1b}[0m\r\n"
+
+const SOCKET: u64 = 1
+const KEYBOARD: u64 = 2
+const SIGNALS: u64 = 3
+const GUARDIAN: u64 = 4
+
+/// Whether this terminal can do more than print lines.
+fn is_able() -> bool needs { std.sys.Env, std.sys.Stdio } {
+    let kind = std.sys.Env.var("TERM") ?? ""
+    std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) && kind != "" && kind != "dumb"
+}
+
+fn wants_color() -> bool needs { std.sys.Env, std.sys.Stdio } { std.sys.Stdio.is_tty(1) && (std.sys.Env.var("NO_COLOR") ?? "") == "" && (std.sys.Env.var("TERM") ?? "dumb") != "dumb" }
+
+/// Runs the conversation in a process of its own. If that dies halfway, even by a signal that can't be
+/// caught, this one is still there to put the terminal back before the shell goes on.
+fn guarded(root: str, name: str) -> u8 needs { Machine } fails { std.sys.IoError } {
+    let keyboard = std.os.from_raw(0)
+    defer { let _ = std.os.into_raw(move keyboard) }
+    let before = std.sys.Tty.raw_mode(keyboard)?
+    std.sys.Tty.restore(keyboard, before)?
+    let command = std.sys.command(harness.line.beside("chat")?)
+    for a in ["sit", name.clone(), "${std.sys.Process.pid()}"] { std.sys.arg(mut command, a) }
+    let env: Vec<str> = ["HARNESS_HOME=$root"]
+    for v in ["HOME", "PATH", "TERM", "NO_COLOR", "LANG", "LC_ALL"] { if std.sys.Env.var(v) is .Some(x) { env.push("$v=$x") } }
+    command.env = .Some(env)
+    // What it says when something is wrong comes after the terminal is as it was.
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Capture, own_group: false, ..std.sys.SpawnOptions.piped() })?
+    let how: std.sys.Exit = .Unknown
+    let asked: Option<std.os.Fd> = try signals(STOPS)
+    loop {
+        let ended: Option<Option<std.sys.Exit>> = try child.wait_within(200_000_000)
+        match ended { .None => break, .Some(.Some(e)) => { how = e; break }, _ => {} }
+        if asked is .Some(fd) {
+            let n = signal_from(fd)
+            if n != 0 { let _ = try std.sys.Process.kill(child.pid().to_u64(), n.to_i32()) }
+        }
+    }
+    if move asked is .Some(fd) { std.sys.Fs.close_quiet(move fd) }
+    let out: Option<std.sys.Output> = try std.sys.IoChild.close(move child)
+    let _ = try std.sys.Tty.restore(keyboard, before)
+    let good = how is .Code(n) && n < 2
+    if !good { say(MEND) }
+    if out is .Some(o) && o.stderr.trim() != "" { std.sys.Stdio.eprintln(o.stderr.trim()) }
+    match how { .Code(n) => n, .Signal(n) => { if n != 9 && !(n < 16 && STOPS >> (n - 1).to_u32() & 1 == 1) { std.sys.Stdio.eprintln("The conversation ended by signal $n. The harness goes on, and `harness chat` comes back to it.") }; 128 + n }, .Unknown => 1 }
+}
+
+/// What this waits for.
+linear struct Ears {
+    poller: std.sys.Poller
+    /// The connection, or -1.
+    socket: i32
+    input: std.bytes.Bytes
+}
+
+/// Connects if it can.
+priv fn Ears.reach(mut e: Ears, root: str) -> bool needs { std.sys.Fs, std.sys.Poll, std.sys.Unix } {
+    if e.socket >= 0 { return true }
+    let got: Option<std.os.Fd> = try std.sys.Unix.connect("$root/harness.sock")
+    let .Some(fd) = move got else { return false }
+    std.sys.Poll.register_fd(mut e.poller, fd.borrow(), .{ raw: SOCKET }, std.sys.Interest.of(.Readable)) catch { _ => { std.sys.Fs.close_quiet(move fd); return false } }
+    e.input = std.bytes.Bytes.new()
+    e.socket = std.os.into_raw(move fd)
+    true
+}
+
+priv fn Ears.hang_up(mut e: Ears) needs { std.sys.Fs } {
+    if e.socket < 0 { return }
+    std.sys.Fs.close_quiet(std.os.from_raw(e.socket))
+    e.socket = -1
+}
+
+/// False if nobody is there any more.
+priv fn Ears.send(mut e: Ears, text: str) -> bool needs { std.sys.Net } {
+    if e.socket < 0 { return false }
+    let fd = std.os.from_raw(e.socket)
+    defer { let _ = std.os.into_raw(move fd) }
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str("$text\n")
+    let sent: u64 = 0
+    while sent < bytes.len() {
+        let n: Option<u64> = try std.sys.Net.send_from(fd, bytes, sent)
+        let .Some(more) = n else { return false }
+        sent += more
+    }
+    true
+}
+
+/// What came from the harness. `.None` if it hung up.
+priv fn Ears.read(mut e: Ears) -> Option<Vec<std.json.Value>> needs { std.sys.Net } {
+    let fd = std.os.from_raw(e.socket)
+    defer { let _ = std.os.into_raw(move fd) }
+    let got: Option<u64> = try std.sys.Net.recv_upto(fd, mut e.input, 65_536)
+    if (got ?? 0) == 0 { return .None }
+    let out: Vec<std.json.Value> = []
+    while std.bytes.find_byte_opt(e.input.view_of(), 10) is .Some(end) {
+        let parsed: Option<std.json.Value> = try std.json.Value.parse_bytes(e.input.view_range(0, end))
+        e.input.consume(end + 1)
+        if parsed is .Some(v) { out.push(v) }
+    }
+    .Some(out)
+}
+
+/// The conversation itself. `guardian` is the process around it.
+fn sit(root: str, name: str, guardian: u64) -> u8 needs { Machine } fails { std.sys.IoError, Oops } {
+    let keyboard = std.os.from_raw(0)
+    defer { let _ = std.os.into_raw(move keyboard) }
+    let ears = Ears { poller: std.sys.Poll.open()?, socket: -1, input: std.bytes.Bytes.new() }
+    defer {
+        ears.hang_up()
+        let Ears { poller, .. } = move ears
+        let _ = try std.sys.Poll.close(mut poller)
+    }
+    let asked = signals(STOPS | RESIZED) catch { _ => fail oops("This system has no signalfd.") }
+    defer std.sys.Fs.close_quiet(move asked)
+    std.sys.Poll.register(mut ears.poller, 0, .{ raw: KEYBOARD }, std.sys.Interest.of(.Readable))?
+    std.sys.Poll.register_fd(mut ears.poller, asked.borrow(), .{ raw: SIGNALS }, std.sys.Interest.of(.Readable))?
+    // The guardian reads this one's errors. If it is gone, so is the reason to be here.
+    if guardian != 0 { let _ = try std.sys.Poll.register(mut ears.poller, 2, .{ raw: GUARDIAN }, std.sys.Interest.of(.Writable).with(.Edge)) }
+
+    let before = std.sys.Tty.raw_mode(keyboard)?
+    defer { let _ = try std.sys.Tty.restore(keyboard, before) }
+    say(BEGIN)
+    defer say(END)
+    let screen = Screen.new()
+    let t = Talk.new(name, wants_color())
+    let keys = Keys.new()
+    let typed_at: i64 = 0
+    if ears.reach(root) { for w in t.begin("begin", 20) { if w is .Send(l) { let _ = ears.send(l) } } } else { t.lost = true }
+    let code: u8 = 0
+    let done = false
+    while !done {
+        t.cols = screen.cols
+        t.rows = screen.rows
+        let (live, at) = t.view(now())
+        say(screen.paint(std.mem.take(mut t.above), live, at, t.color))
+
+        let events: Vec<std.sys.PollEvent> = []
+        let wait = patience(t, keys.waits(), now())
+        std.sys.Poll.wait(mut ears.poller, mut events, if wait is .Some(ms) { .Some(ms * 1_000_000) } else { .None })?
+        let wishes: Vec<Wish> = []
+        if events.any({ e => e.token.raw == SIGNALS }) {
+            loop {
+                let n = signal_from(asked)
+                if n == 0 { break }
+                if n == RESIZE_SIGNAL { if screen.measure() { say(screen.moved()) } } else { code = 128 + n; done = true }
+            }
+        }
+        if events.any({ e => e.token.raw == GUARDIAN && (e.hangup || e.error) }) { done = true }
+        if events.any({ e => e.token.raw == SOCKET }) {
+            match ears.read() {
+                .Some(all) => { for v in all { t.hear(v, now()) } }
+                .None => { ears.hang_up(); t.lose() }
+            }
+        }
+        let pressed: Vec<Key> = []
+        if events.any({ e => e.token.raw == KEYBOARD }) {
+            let typed = std.bytes.Bytes.new()
+            let got: Option<u64> = try std.sys.Stdio.read_in(mut typed)
+            // The terminal is gone.
+            if (got ?? 0) == 0 { done = true }
+            pressed = keys.feed(typed.view_of(), false)
+            typed_at = now()
+        // By the clock, as a reply that streams never leaves a quiet moment.
+        } else if keys.waits() && now() >= typed_at + ALONE { pressed = keys.feed([], true) }
+        for k in pressed {
+            if k == .Ctrl("z") && guardian != 0 { pause(keyboard, before, mut screen, guardian); continue }
+            wishes.append_move(t.press(k, now()))
+        }
+        wishes.append_move(t.tick(now()))
+        if t.lost && wishes.is_empty() && ears.reach(root) { come_back(mut t, mut ears) }
+        for w in wishes {
+            match w {
+                .Leave => { done = true }
+                .Wipe => { say("\u{1b}[H\u{1b}[2J"); screen.forget() }
+                .Send(l) => {
+                    if t.lost {
+                        let trouble = started(root)?
+                        if trouble != "" { t.note(trouble, BAD); continue }
+                        if ears.reach(root) { come_back(mut t, mut ears) }
+                        // A message was sent just now, as one of those that weren't kept.
+                        if t.unkept.any({ k => k.1 == l }) { continue }
+                    }
+                    if !ears.send(l) { ears.hang_up(); t.lose() }
+                }
+            }
+        }
+    }
+    t.settle()
+    say(screen.paint(std.mem.take(mut t.above), [[]], (0, 0), t.color))
+    if t.busy { say("${t.name} goes on. `harness chat` comes back to it.\r\n") }
+    code
+}
+
+/// It is there again. Whatever it may not have heard is said once more.
+priv fn come_back(mut t: Talk, mut ears: Ears) needs { std.sys.Net } {
+    t.lost = false
+    for w in t.begin(if t.agents.is_empty() { "begin" } else { "again" }, if t.agents.is_empty() { 20 } else { 6 }) { if w is .Send(l) { let _ = ears.send(l) } }
+    for k in t.unkept { let _ = ears.send(k.1) }
+}
+
+/// An Esc that nothing follows for so many milliseconds was the key, and not the start of another one.
+const ALONE: i64 = 50
+
+/// Milliseconds until something changes by itself.
+priv fn patience(t: Talk, keys: bool, now: i64) -> Option<u64> {
+    if keys { return .Some(ALONE.to_u64()) }
+    if t.answer is .Some(a) { return .Some(std.num.max<i64>(a.1 - now, 1).to_u64()) }
+    if t.lost { return .Some(500) }
+    if t.busy { return .Some((1_000 - std.num.max<i64>(now - t.since, 0) % 1_000).to_u64()) }
+    .None
+}
+
+/// Starts the harness, and answers why not if it doesn't.
+priv fn started(root: str) -> str needs { Machine } fails { std.sys.IoError } {
+    let command = harness_command(root, ["up"])?
+    // The guardian puts the terminal back if one of them comes just now.
+    hold(STOPS | RESIZED, false)
+    defer hold(STOPS | RESIZED, true)
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, ..std.sys.SpawnOptions.piped() })?
+    let out = std.sys.IoChild.close(move child)?
+    if out.status is .Code(0) { "" } else { out.stderr.trim().clone() }
+}
+
+/// ctrl-z: back to the shell until `fg`.
+priv fn pause(keyboard: std.os.Fd, before: std.sys.TtyMode, mut screen: Screen, guardian: u64) needs { Machine } {
+    say("${screen.moved()}$END")
+    let _ = try std.sys.Tty.restore(keyboard, before)
+    // The shell waits for the guardian, and wakes both.
+    let _ = try std.sys.Process.kill(guardian, STOP_NOW)
+    let _ = try std.sys.Process.kill(std.sys.Process.pid().to_u64(), STOP_NOW)
+    let _ = try std.sys.Tty.raw_mode(keyboard)
+    say(BEGIN)
+    let _ = screen.measure()
+}
+
+/// SIGSTOP
+const STOP_NOW: i32 = 19

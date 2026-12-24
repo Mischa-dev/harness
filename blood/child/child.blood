@@ -1,6 +1,6 @@
 /// One running program, and the lines that go to it and come from it. It can do anything: hang, flood, die, or
 /// say what means nothing. Each ends in [[Lost]], within its time and [[MOST]] bytes.
-namespace harness.lines
+namespace harness.child
 
 /// The most a program may say before it is spoken to again.
 pub const MOST: u64 = 2_097_152

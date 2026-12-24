@@ -1,0 +1,136 @@
+/// One thread waits for browsers and for the harness, and carries lines between them. It runs only while
+/// someone wants it, and the harness can't tell it from any other client.
+///
+/// Whoever can use it speaks as the owner. `ask.blood` says who may.
+namespace harness.web
+
+struct Oops { what: str }
+
+fn oops(what: str) -> Oops { Oops { what: what.clone() } }
+
+bundle Machine = { std.sys.Host }
+
+const PORT: u16 = 8791
+/// The poller's names for what isn't a browser's.
+const DOOR: u64 = 0
+const KEYBOARD: u64 = 1
+
+pub fn main() -> u8 {
+    provide { Machine } {
+        std.sys.Process.ignore_sigpipe()
+        let args = std.os.args()
+        let root = std.sys.Env.var("HARNESS_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.harness"
+        let port: Option<u64> = if args.is_empty() { .Some(PORT.to_u64()) } else { try args[0].parse_u64() }
+        try {
+            let .Some(p) = port else { fail oops("PORT is a number: harness web [PORT]") }
+            if args.len() > 1 || p > 65_535 { fail oops("PORT is a number up to 65535: harness web [PORT]") }
+            serve("$root/harness.sock", p.to_u16(), args.is_empty())?
+            0
+        } catch {
+            Oops { what } => { std.sys.Stdio.eprintln(what); 1 }
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1 }
+        }
+    }
+}
+
+/// 32 random hexadecimal digits.
+priv fn secret() -> str needs { std.sys.Random } fails { Oops } {
+    let bytes = std.sys.Random.bytes(16) catch { _ => fail oops("This machine has no random numbers to give.") }
+    let out = std.bytes.Bytes.new()
+    for b in bytes { out.push_hex(b.to_u64(), 2, .Lower) }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// `any` says that another port will do if this one is taken.
+priv fn serve(socket: str, port: u16, any: bool) needs { Machine } fails { std.sys.IoError, Oops } {
+    let first: Option<std.os.Fd> = try std.sys.Net.listen(std.sys.SocketAddr.localhost(port), .{})
+    let listener = match move first {
+        .Some(l) => l
+        .None => {
+            if !any { fail oops("Port $port is taken. Take another one: harness web PORT") }
+            std.sys.Net.listen(std.sys.SocketAddr.localhost(0), .{})?
+        }
+    }
+    defer std.sys.Net.close_quiet(move listener)
+    let house = House { host: "127.0.0.1:${std.sys.Net.local_port(listener)?}", place: secret()?, cookie: secret()?, token: secret()? }
+    let person = std.sys.Stdio.is_tty(0)
+    say("Open this in your browser:\n\n  http://${house.host}/${house.token}\n\nIt works once${if person { ". Enter makes another one" } else { "" }}. Ctrl-c ends the page, and the agents go on.\n")
+    let poller = std.sys.Poll.open()?
+    defer { let _ = try std.sys.Poll.close(mut poller) }
+    std.sys.Poll.register_fd(mut poller, listener.borrow(), .{ raw: DOOR }, std.sys.Interest.of(.Readable))?
+    if person { let _ = try std.sys.Poll.register(mut poller, 0, .{ raw: KEYBOARD }, std.sys.Interest.of(.Readable)) }
+    let tabs: Vec<Tab> = Vec.new_linear<Tab>()
+    defer tabs.drain_with { move t => t.close() }
+    let events: Vec<std.sys.PollEvent> = []
+    let count: u64 = 0
+    while true {
+        events.clear()
+        let _ = std.sys.Poll.wait(mut poller, mut events, patience(tabs))?
+        for e in events {
+            if e.token.raw == DOOR { count += 1; let_in(listener, count, mut poller, mut tabs); continue }
+            if e.token.raw == KEYBOARD {
+                let typed = std.bytes.Bytes.new()
+                if (std.sys.Stdio.read_in(mut typed) ?? 0) == 0 { let _ = try std.sys.Poll.deregister(mut poller, 0); continue }
+                house.token = secret()?
+                say("  http://${house.host}/${house.token}\n")
+                continue
+            }
+            let .Some(i) = tabs.find_index { t => browser_of(t.id) == e.token.raw || line_of(t.id) == e.token.raw } else { continue }
+            if e.token.raw == line_of(tabs[i].id) { tabs[i].pass_on(); continue }
+            if e.writable { tabs[i].flush() }
+            if e.readable || e.hangup {
+                if tabs[i].hear() is .Some(ask) { serve_one(socket, mut house, i, ask, mut poller, mut tabs) }
+            }
+        }
+        let now = std.sys.Clock.now()
+        for t in mut tabs {
+            if t.line is .None && now > t.since + DEADLINE { t.gone = true }
+            t.want(mut poller)
+        }
+        while tabs.find_index({ t => t.gone }) is .Some(i) {
+            let .Some(t) = tabs.try_remove(i) else { break }
+            t.close()
+        }
+    }
+}
+
+/// Until the first of those who haven't finished asking has had its time. Nobody asking is no reason to wake.
+priv fn patience(tabs: Vec<Tab>) -> Option<u64> needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    let first: Option<u64> = .None
+    for t in tabs {
+        if t.line is .Some(_) { continue }
+        let left = (t.since + DEADLINE).saturating_sub(now) + 1_000_000
+        first = .Some(std.num.min<u64>(first ?? left, left))
+    }
+    first
+}
+
+/// Does what one request asks for.
+priv fn serve_one(socket: str, mut house: House, i: u64, ask: Ask, mut poller: std.sys.Poller, mut tabs: Vec<Tab>) needs { Machine } {
+    match judge(house, ask) {
+        .Refuse(status, why) => tabs[i].answer(status, "text/plain; charset=utf-8", why, "")
+        .Open => {
+            // The address has done its work.
+            house.token = ""
+            tabs[i].answer(200, "text/html; charset=utf-8", OPENED.replace("PLACE", house.place), "set-cookie: $COOKIE=${house.cookie}; Path=/${house.place}/; HttpOnly; SameSite=Strict\r\n")
+        }
+        .Page => tabs[i].answer(200, "text/html; charset=utf-8", PAGE, "")
+        .Style => tabs[i].answer(200, "text/css; charset=utf-8", STYLE, "")
+        .Script => tabs[i].answer(200, "text/javascript; charset=utf-8", SCRIPT, "")
+        .Nothing => tabs[i].answer(204, "text/plain", "", "")
+        .Watch => {
+            let name = secret() catch { _ => { tabs[i].answer(503, "text/plain; charset=utf-8", "This machine has no random numbers to give.", ""); return } }
+            let line: Option<std.os.Fd> = try std.sys.Unix.connect(socket)
+            let .Some(fd) = move line else { tabs[i].answer(503, "text/plain; charset=utf-8", "The harness isn't running.", ""); return }
+            if !tabs[i].follow(name, move fd, mut poller) { tabs[i].answer(503, "text/plain; charset=utf-8", "The harness can't be watched.", "") }
+        }
+        .Send(watch, line) => {
+            let there = tabs.find_index { t => t.watch != "" && std.crypto.ct_eq(std.bytes.of_str(t.watch), std.bytes.of_str(watch)) }
+            let sent = if there is .Some(w) { tabs[w].tell(line) } else { false }
+            if sent { tabs[i].answer(202, "text/plain", "", "") } else { tabs[i].answer(410, "text/plain; charset=utf-8", "This page lost its connection.", "") }
+        }
+    }
+}
+
+fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }

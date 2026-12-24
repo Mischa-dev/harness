@@ -1,10 +1,10 @@
-/// Talking with an agent in the terminal. What it says comes as it says it, what it does is one dim
-/// line, and what needs a yes stands out.
-namespace harness.full
+/// Talking line by line, for terminals that can do no more, and for pipes: `harness chat < questions`.
+/// What it says comes as it says it, what it does is one line, and what needs a yes stands out.
+namespace harness.chat
 
-const HELP: str = "/yes N and /no N answer, /stop ends what it is doing, /resume ends a pause, /to NAME talks to someone else, /quit leaves.\n"
+const LINE_HELP: str = "/yes N and /no N answer, /stop ends what it is doing, /resume ends a pause, /to NAME talks to someone else, /quit leaves.\n"
 
-struct Talk {
+struct Lines {
     name: str
     color: bool
     /// The words of the reply so far, which don't need saying again once it is done.
@@ -15,26 +15,19 @@ struct Talk {
     unkept: u64
     /// Answers still to come, for someone who only asks once.
     waiting: u64
+    failed: bool
 }
 
-fn talk(root: str, name: str)
-    needs { Machine } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.settings.Problem, Oops } {
-    if !harness.core.is_agent(name) || !std.sys.Fs.exists(harness.host.home_of(root, name))? { fail oops("There is no agent called $name. Make one with: harness new $name") }
-    ensure_running(root)?
-    let line = Line.open(socket_of(root))?
-    defer line.close()
+fn talk_in_lines(root: str, name: str, mut line: harness.line.Line, color: bool) -> u8 needs { Machine } fails { std.sys.IoError, Oops } {
     let person = std.sys.Stdio.is_tty(0)
-    let t = Talk { name: name.clone(), color: std.sys.Stdio.is_tty(1), shown: "", open: false, unkept: 0, waiting: 0 }
-    if person {
-        log(root, name, 12)?
-        say(dim("-- talking with $name. /help\n", t.color))
-    }
+    let t = Lines { name: name.clone(), color, shown: "", open: false, unkept: 0, waiting: 0, failed: false }
+    if person { say(dim("-- talking with $name. /help\n", t.color)) }
     line.send("{\"new\":${std.json.encode(name)}}")?
     let typed = std.bytes.Bytes.new()
     let listening = true
     // A file can't be waited for, and never needs to be: all of it is there.
     try { line.listen_to_keyboard()? } catch { std.sys.IoError { .. } => { listening = false } }
-    if !listening { if !t.hear_keyboard(line, mut typed, true)? { return } }
+    if !listening { if !t.hear_keyboard(line, mut typed, true)? { return 0 } }
     loop {
         if person && !t.open && t.shown == "" && typed.len() == 0 { t.prompt() }
         match line.next(.None)? {
@@ -43,18 +36,18 @@ fn talk(root: str, name: str)
             .Some(.Typed) => if listening { if !t.hear_keyboard(line, mut typed, false)? {
                 listening = false
                 std.sys.Poll.deregister(mut line.poller, 0)?
-                if person || t.waiting == 0 { return }
+                if person || t.waiting == 0 { return 0 }
             } }
             .Some(.Told(v)) => {
                 t.show(v)
-                if !listening && t.waiting == 0 { return }
+                if !listening && t.waiting == 0 { return if t.failed { 1 } else { 0 } }
             }
         }
     }
 }
 
 /// Answers false when there is nothing more to read.
-fn Talk.hear_keyboard(mut t: Talk, line: Line, mut typed: std.bytes.Bytes, all: bool) -> bool
+fn Lines.hear_keyboard(mut t: Lines, line: harness.line.Line, mut typed: std.bytes.Bytes, all: bool) -> bool
     needs { Machine } fails { std.sys.IoError } {
     loop {
         let got = std.sys.Stdio.read_in(mut typed)?
@@ -72,12 +65,12 @@ fn Talk.hear_keyboard(mut t: Talk, line: Line, mut typed: std.bytes.Bytes, all: 
     }
 }
 
-fn Talk.obey(mut t: Talk, line: Line, text: str) needs { Machine } fails { std.sys.IoError } {
+fn Lines.obey(mut t: Lines, line: harness.line.Line, text: str) needs { Machine } fails { std.sys.IoError } {
     let to = "\"to\":${std.json.encode(t.name)}"
     let gap = text.find(" ") ?? text.len()
     let rest = text[gap..].trim()
     match text[..gap] {
-        "/help" => say(HELP)
+        "/help" => say(LINE_HELP)
         "/stop" => line.send("{$to,\"stop\":true}")?
         "/resume" => line.send("{$to,\"resume\":true}")?
         "/yes" | "/no" => {
@@ -89,6 +82,7 @@ fn Talk.obey(mut t: Talk, line: Line, text: str) needs { Machine } fails { std.s
             t.name = rest.clone()
             line.send("{\"to\":${std.json.encode(rest)}}")?
         }
+        "/new" | "/clear" | "/compact" => say(ONE_CONVERSATION)
         _ => {
             t.waiting += 1
             line.send("{$to,\"say\":${std.json.encode(text)}}")?
@@ -96,57 +90,71 @@ fn Talk.obey(mut t: Talk, line: Line, text: str) needs { Machine } fails { std.s
     }
 }
 
-fn Talk.prompt(mut t: Talk) needs { std.sys.Stdio } {
+fn Lines.prompt(mut t: Lines) needs { std.sys.Stdio } {
     say("> ")
     t.open = true
 }
 
-fn Talk.fresh_line(mut t: Talk) needs { std.sys.Stdio } {
+fn Lines.fresh_line(mut t: Lines) needs { std.sys.Stdio } {
     if t.open { say("\n") }
     t.open = false
 }
 
-fn Talk.note(mut t: Talk, text: str) needs { std.sys.Stdio } {
+fn Lines.note(mut t: Lines, text: str) needs { std.sys.Stdio } {
     t.fresh_line()
     say("$text\n")
 }
 
-fn Talk.show(mut t: Talk, v: std.json.Value) needs { std.sys.Stdio } {
-    let from = harness.own.text(v, "from")
+fn Lines.show(mut t: Lines, v: std.json.Value) needs { std.sys.Clock, std.sys.Stdio } {
+    let from = text(v, "from")
     // A worker's words are for whoever hired it. Its work is worth a line.
     let worker = from != t.name && from != ""
     let who = if worker { "worker ${from[(from.rfind("/") ?? 0)..].clone().replace("/", "")}: " } else { "" }
     if has(v, "words") {
         if worker { return }
-        let words = plain(harness.own.text(v, "words"))
-        if t.shown == "" { t.fresh_line(); say("${bold(t.name, t.color)}: ") }
+        let words = harness.line.plain(text(v, "words"))
+        if t.shown == "" { t.fresh_line(); say("${strong(t.name, t.color)}: ") }
         t.shown.push(words)
         say(words)
         t.open = !words.ends_with("\n")
     } else if has(v, "said") {
         t.waiting = t.waiting.saturating_sub(1)
-        let said = plain(harness.own.text(v, "said"))
-        if t.shown.trim() != said.trim() { t.note("${bold(t.name, t.color)}: $said") } else { t.fresh_line() }
+        let said = harness.line.plain(text(v, "said"))
+        if t.shown.trim() != said.trim() { t.note("${strong(t.name, t.color)}: $said") } else { t.fresh_line() }
         t.shown = ""
     } else if has(v, "calling") {
-        let tool = harness.own.text(v, "calling")
-        if tool == harness.core.SAY { return }
+        let tool = text(v, "calling")
+        if tool == "say" { return }
         if !worker { t.shown = "" }
-        t.note(dim("$who$tool ${brief(harness.own.text(v, "with"))}", t.color))
+        t.note(dim("$who${gist(tool, text(v, "with"))}", t.color))
     } else if has(v, "called") {
         if v.get_view("failed") is .Some(f) { if f.as_bool() ?? false { t.note(dim("${who}that failed", t.color)) } }
     } else if has(v, "needs_yes") {
-        let n = harness.own.number(v, "needs_yes") ?? 0
+        let n = number(v, "needs_yes")
         t.shown = ""
         t.waiting = t.waiting.saturating_sub(1)
-        t.note("${bold("${harness.own.text(v, "tool")} ${plain(harness.own.text(v, "with"))}", t.color)}\n${plain(harness.own.text(v, "why"))}. /yes $n or /no $n")
+        t.note("${strong(harness.line.plain(text(v, "tool")), t.color)}\n  ${std.text.join(all_of(text(v, "with")), "\n  ")}\n${harness.line.plain(text(v, "why"))}. /yes $n or /no $n")
     } else if has(v, "paused") {
         t.waiting = 0
-        t.note("${who}Paused, because ${harness.own.text(v, "paused")}. /resume to go on")
+        t.note("${who}Paused, because ${harness.line.plain(text(v, "paused"))}. /resume to go on")
+    } else if has(v, "no_answer") {
+        let why = why_no_answer(v, now())
+        if why != "" { t.note(dim("$who$why", t.color)) }
     } else if has(v, "trouble") {
         t.waiting = 0
-        t.note("${who}${harness.own.text(v, "trouble")}")
+        t.failed = true
+        t.note("$who${harness.line.plain(text(v, "trouble"))}")
     }
 }
 
-priv fn has(v: std.json.Value, key: str) -> bool { v.get_view(key) is .Some(_) }
+fn has(v: std.json.Value, key: str) -> bool { v.get_view(key) is .Some(_) }
+
+/// Dim when someone is looking, and plain when it goes to a file.
+fn dim(text: str, color: bool) -> str { if color { "\u{1b}[2m$text\u{1b}[0m" } else { text.clone() } }
+
+fn strong(text: str, color: bool) -> str { if color { "\u{1b}[1m$text\u{1b}[0m" } else { text.clone() } }
+
+fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
+
+/// For those who look for a way to start again, as other assistants have.
+const ONE_CONVERSATION: str = "There is one conversation with each agent, and it never has to be started again. What is long ago is put away by itself, and comes back when it matters. For something apart from it, make another agent: harness new NAME\n"

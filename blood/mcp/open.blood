@@ -25,7 +25,7 @@ pub enum Kind {
 }
 
 /// The most a server may send before it has answered one request.
-const MOST: u64 = harness.lines.MOST
+const MOST: u64 = harness.child.MOST
 const MOST_TOOLS: u64 = 200
 const MOST_PAGES: u64 = 20
 /// Questions a server may ask while we wait for its answer.
@@ -38,7 +38,7 @@ linear struct Open {
     /// The server has said hello.
     up: bool
     /// The program, if it is one and it runs, and what arrived from whoever it is.
-    talk: harness.lines.Talk
+    talk: harness.child.Talk
     /// The data of an event that isn't complete yet.
     event: std.bytes.Bytes
     /// Questions since the last request.
@@ -53,7 +53,7 @@ linear struct Open {
 
 fn Open.new() -> Open {
     Open {
-        up: false, talk: harness.lines.Talk.none(),
+        up: false, talk: harness.child.Talk.none(),
         event: std.bytes.Bytes.new(), questions: 0, session: "", version: "", next: 1, seals: .None, used: 0,
     }
 }

@@ -43,11 +43,18 @@ pub service Door {
 pub enum Shown {
     /// A message is on disk, so whoever brought it may forget it. Bringing it again does no harm.
     Kept { key: str }
+    /// A message reached the agent, maybe through another client. Outside words aren't shown.
+    Heard { key: str, from: str, text: str, trust: harness.core.Trust }
     /// The next words of a reply, as the model writes them.
     Words(str)
-    Calling { name: str, arguments: str }
-    Called { name: str, failed: bool }
+    Calling { call: u64, name: str, arguments: str }
+    /// `gave` is how its result begins. With `outside` nobody has read that yet, and strangers wrote it.
+    Called { call: u64, name: str, failed: bool, gave: str, outside: bool }
     NeedsYes { call: u64, name: str, arguments: str, why: str }
+    /// The owner's answer to that is in.
+    Answered { call: u64, yes: bool }
+    /// The model gave no answer. It is asked again at `again`, or not at all if that is 0.
+    Failed { why: harness.core.Failure, again: i64 }
     Paused { why: str }
     /// It is on disk, so the work can begin.
     Hired(harness.core.Worker)
@@ -91,6 +98,7 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
         for e in mail {
             if e is .Heard { key, .. } { heard.push(key.clone()); if a.state.has_heard(key) { continue } }
             if e is .Heard { urgent: true, .. } { pressing = true }
+            if e is .Model { id } && id == a.state.model { continue }
             a.hear(setup, e.clone())
         }
         if Door.letters() { for e in a.letters()? {
@@ -175,7 +183,8 @@ priv fn Agent.ask(mut a: Agent, setup: Setup, mut heard: Vec<str>)
 }
 
 /// Something came with the mail.
-priv fn Agent.hear(mut a: Agent, setup: Setup, move e: harness.core.Event) needs { Moments, std.sys.Clock } {
+priv fn Agent.hear(mut a: Agent, setup: Setup, move e: harness.core.Event) needs { Moments, Door, std.sys.Clock } {
+    if e is .Heard { key, from, text, trust, .. } && from != "" { Door.show(.Heard { key: key.clone(), from: from.clone(), text: if trust == .Outside { "" } else { text.clone() }, trust }) }
     if Moments.any() {
         if e is .Heard { .. } {
             let me = a.as_caller(setup, "")
@@ -186,7 +195,10 @@ priv fn Agent.hear(mut a: Agent, setup: Setup, move e: harness.core.Event) needs
         }
         if e is .Replied { reply, .. } { a.settle(setup, reply) }
     }
+    if e is .Answered { call, yes } && a.state.aside.any({ c => c.n == call && c.phase is .Held { .. } }) { Door.show(.Answered { call, yes }) }
+    let failed: Option<harness.core.Failure> = if e is .Failed { why, .. } { .Some(why) } else { .None }
     a.note(e)
+    if failed is .Some(why) { Door.show(.Failed { why, again: if a.state.retry_at > now() { a.state.retry_at } else { 0 } }) }
 }
 
 /// The agent as its tools and parts see it. Its state is lent, and has to be put back.
@@ -390,7 +402,8 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
                 a.note(.Started { call: n, messages: if reply { 0 } else { cleared.messages() } })
                 a.save()?
             }
-            Door.show(.Calling { name: call.name.clone(), arguments: call.arguments.clone() })
+            // Whoever watches gets the words themselves.
+            if !reply { Door.show(.Calling { call: n, name: call.name.clone(), arguments: call.arguments.clone() }) }
             let me = harness.policy.Caller { name: a.name.clone(), home: setup.home.clone(), state: std.mem.take(mut a.state), now: now(), rules: setup.rules, by_runtime: call.id == "", key: "$n-${std.hash.xxh64(call.arguments, 0)}" }
             let events: Vec<harness.core.Event> = try {
                 let out = harness.policy.Toolbox.run(cleared, me)?
@@ -401,7 +414,10 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
                 harness.policy.ToolFailed { why } => [.Finished { call: n, text: why.clone(), failed: true }]
             }
             a.state = std.mem.take(mut me.state)
-            Door.show(.Called { name: call.name.clone(), failed: events.any { e => e is .Finished { failed: true, .. } } })
+            if !reply { for e in events {
+                if e is .Finished { text, failed, .. } { Door.show(.Called { call: n, name: call.name.clone(), failed, gave: cut(text), outside: false }) }
+                if e is .Fetched { text, .. } { Door.show(.Called { call: n, name: call.name.clone(), failed: false, gave: cut(text), outside: true }) }
+            } }
             for e in events { a.note(e.clone()) }
         }
     }

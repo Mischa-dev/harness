@@ -6,11 +6,8 @@
 /// away.
 namespace harness.full
 
-const TELEGRAM: str = "https://api.telegram.org"
 /// In bytes, which is never less than what Telegram counts. It takes 4,096.
 const LONGEST: u64 = 4_000
-/// The largest answer to read.
-const MOST: u64 = 4_194_304
 /// The longest wait after something failed, in milliseconds.
 const PATIENCE_MS: u64 = 300_000
 
@@ -26,13 +23,9 @@ struct Phone {
 /// What the thread that listens may use. Services that are only for one thread aren't in it.
 bundle Air = { harness.net.Host, std.sys.Fs, std.sys.Stdio }
 
-/// Telegram didn't do it. `status` is 0 if it wasn't reached.
-struct Declined { status: u64, why: str, wait_ms: u64 }
-
-fn phone(root: str, server: str) needs { Machine, std.tasks.Tasks } fails { std.sys.IoError, harness.settings.Problem, Oops } {
+fn phone(root: str) needs { Machine, std.tasks.Tasks } fails { std.sys.IoError, harness.settings.Problem, Oops } {
     let folder = "$root/phone"
     provide { Broker.Of(folder.clone()) } {
-        if !std.sys.Fs.exists("$folder/settings")? { pair(root, if server == "" { TELEGRAM } else { server })? }
         let p = read_phone(root)?
         std.sys.Fs.make_dir_all("${harness.host.home_of(root, p.to)}/out")?
         Broker.up()?
@@ -61,101 +54,16 @@ priv fn read_phone(root: str) -> Phone needs { std.sys.Fs } fails { std.sys.IoEr
     p
 }
 
-/// Asks for the bot's key and finds out which chat is the owner's. A bot can be written to by anyone,
-/// so the owner sends it a number that is only shown here.
-priv fn pair(root: str, server: str) needs { Machine, Broker } fails { std.sys.IoError, Oops } {
-    let folder = "$root/phone"
-    let to = first_agent(root)?
-    if !std.sys.Fs.exists("$folder/key")? {
-        say("Write to @BotFather on Telegram and send /newbot. It gives you a bot, and a key for it.\n")
-        let key = secret("The bot's key (it won't be shown): ")?
-        if !std.sys.Fs.exists(folder)? { std.sys.Fs.create_dir_mode(folder, PRIVATE)? }
-        put_secret("$folder/key", "$key\n")?
-        put("$folder/broker.settings", """
-# The bot's key is only known here.
-socket $folder/broker.sock
-
-route phone
-upstream $server
-key_path /bot
-key_file $folder/key
-""")?
-    }
-    Broker.up()?
-    let c = harness.net.Client.new(line_to(root))?
-    defer c.close()
-    let me = ask(mut c, "getMe", "{}") catch { Declined { status, why, .. } => {
-        // A wrong key isn't worth keeping.
-        if status == 401 || status == 404 { std.sys.Fs.remove("$folder/key")?; fail oops("Telegram doesn't know this key.") }
-        fail oops("Telegram can't be reached: $why.")
-    } }
-    let dice = std.bytes.load_u32_le((std.sys.Random.bytes(4) catch { _ => fail oops("This machine has no random numbers.") }).view_of(), 0).to_u64()
-    let word = "${10_000_000 + dice % 90_000_000}"
-    say("Now send this to @${harness.own.text(me, "username")} on Telegram: $word\n")
-    let (after, wrong) = (0i64, 0u64)
-    loop {
-        let news = ask(mut c, "getUpdates", "{\"timeout\":50,\"offset\":$after,\"allowed_updates\":[\"message\"]}") catch { Declined { why, .. } => fail oops("Telegram can't be reached: $why.") }
-        for i in 0..news.len() {
-            let .Some(u) = news.at_view(i) else { break }
-            after = std.num.max<i64>(after, (harness.own.number(u, "update_id") ?? 0) + 1)
-            let .Some(m) = u.get_view("message") else { continue }
-            let chat = private_chat(m)
-            if chat == 0 { continue }
-            if harness.own.text(m, "text").trim() == word {
-                put("$folder/settings", "# Who may talk to your agent through the bot, and which agent hears it.\nchat $chat\nto $to\n# Whether you can allow things from there. Whoever holds your phone can, too.\napprove yes")?
-                // Telegram forgets what comes before, so the number isn't the agent's first message.
-                let _ = try ask(mut c, "getUpdates", "{\"timeout\":0,\"offset\":$after}")
-                return
-            }
-            if !harness.own.text(m, "text").starts_with("/start") { wrong += 1 }
-            if wrong == 5 { fail oops("Somebody sent five wrong numbers. Run this again for a new one.") }
-        }
-    }
-}
-
-priv fn secret(question: str) -> str needs { Machine } fails { std.sys.IoError, Oops } {
-    let input = std.bytes.Bytes.new()
-    if std.sys.Stdio.is_tty(0) { input.push_bytes(std.sys.Tty.prompt_no_echo(question, 4_096)?.view_of()) } else { while std.sys.Stdio.read_in(mut input)? > 0 {}; }
-    let text = std.text.from_utf8_lossy(input.view_of()).trim()
-    if text == "" { fail oops("That is no key.") }
-    text
-}
-
-priv fn line_to(root: str) -> harness.net.Broker {
-    // Telegram answers within 50 seconds even when there is nothing.
-    .{ address: .Unix("$root/phone/broker.sock"), idle: std.time.seconds(90), total: std.time.seconds(120) }
-}
-
-/// The number of the private chat a message is from, or 0. In a group, anyone could speak.
-priv fn private_chat(m: std.json.Value) -> i64 {
-    let .Some(chat) = m.get_view("chat") else { return 0 }
-    if harness.own.text(chat, "type") == "private" { harness.own.number(chat, "id") ?? 0 } else { 0 }
-}
-
-/// Calls one of Telegram's methods and gives its result.
-priv fn ask(mut c: harness.net.Client, method: str, body: str) -> std.json.Value needs { harness.net.Host } fails { Declined } {
-    let head = "POST /phone/$method HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\ncontent-length: ${std.bytes.of_str(body).len()}\r\n\r\n"
-    let said = std.bytes.Bytes.new()
-    let r = c.exchange(std.bytes.of_str(head), std.bytes.of_str(body)) { _, _, piece => if said.len() + piece.len() <= MOST { said.push_bytes(piece) } } catch {
-        _ => fail Declined { status: 0, why: "no connection", wait_ms: 0 }
-    }
-    let parsed: Option<std.json.Value> = try std.json.Value.parse_bytes(said.view_of())
-    let .Some(v) = parsed else { fail Declined { status: r.status, why: "it answered ${r.status}", wait_ms: 0 } }
-    if r.status == 200 && v.get_view("result") is .Some(result) { return result.to_owned() }
-    let wait = if v.get_view("parameters") is .Some(p) { harness.own.number(p, "retry_after") ?? 0 } else { 0 }
-    fail Declined { status: r.status, why: plain(harness.own.text(v, "description")), wait_ms: std.num.clamp<i64>(wait, 0, 3_600).to_u64() * 1_000 }
-}
-
 priv fn longer(wait: u64, asked: u64) -> u64 { std.num.max<u64>(asked, std.num.min<u64>(std.num.max<u64>(wait * 2, 1_000), PATIENCE_MS)) }
 
 /// Brings the owner's messages to the agent, for ever.
 priv fn listen(p: Phone) needs { Air, Broker } {
-    let c = harness.net.Client.new(line_to(p.root)) catch { _ => { std.sys.Stdio.eprintln("phone: there are too many open files"); return } }
+    let c = harness.net.Client.new(harness.line.telegram_of(p.root)) catch { _ => { std.sys.Stdio.eprintln("phone: there are too many open files"); return } }
     defer c.close()
     let (after, wait) = (0i64, 0u64)
     while true {
         let _: Option<()> = try Broker.up()
-        let news = ask(mut c, "getUpdates", "{\"timeout\":50,\"limit\":20,\"offset\":$after,\"allowed_updates\":[\"message\",\"callback_query\"]}") catch { Declined { status, why, wait_ms } => {
+        let news = harness.line.telegram(mut c, "getUpdates", "{\"timeout\":50,\"limit\":20,\"offset\":$after,\"allowed_updates\":[\"message\",\"callback_query\"]}") catch { harness.line.Declined { status, why, wait_ms } => {
             wait = longer(wait, wait_ms)
             // It can be away for a moment without anyone needing to know.
             if status != 0 || wait > 30_000 { std.sys.Stdio.eprintln("phone: Telegram doesn't answer ($why). The next try is in ${wait / 1_000} s") }
@@ -192,15 +100,15 @@ priv fn Phone.hear(p: Phone, mut c: harness.net.Client, u: std.json.Value, key: 
                 continue(tries + 1)
             }
         }
-        let _ = try ask(mut c, "answerCallbackQuery", "{\"callback_query_id\":${std.json.encode(harness.own.text(q, "id"))},\"text\":\"${if !open { "This isn't open any more." } else if yes { "Yes" } else { "No" }}\"}")
+        let _ = try harness.line.telegram(mut c, "answerCallbackQuery", "{\"callback_query_id\":${std.json.encode(harness.own.text(q, "id"))},\"text\":\"${if !open { "This isn't open any more." } else if yes { "Yes" } else { "No" }}\"}")
         if open && q.get_view("message") is .Some(m) {
             let shown = harness.own.text(m, "text")
-            let _ = try ask(mut c, "editMessageText", "{\"chat_id\":${p.chat},\"message_id\":${harness.own.number(m, "message_id") ?? 0},\"text\":${std.json.encode("$shown\n\nYour answer: ${if yes { "yes" } else { "no" }}")}}")
+            let _ = try harness.line.telegram(mut c, "editMessageText", "{\"chat_id\":${p.chat},\"message_id\":${harness.own.number(m, "message_id") ?? 0},\"text\":${std.json.encode("$shown\n\nYour answer: ${if yes { "yes" } else { "no" }}")}}")
         }
         return
     }
     let .Some(m) = u.get_view("message") else { return }
-    if private_chat(m) != p.chat { return }
+    if harness.line.private_chat(m) != p.chat { return }
     let text = harness.own.text(m, "text")
     if text == "" { text = harness.own.text(m, "caption") }
     let to = "\"to\":\"${p.to}\""
@@ -208,7 +116,7 @@ priv fn Phone.hear(p: Phone, mut c: harness.net.Client, u: std.json.Value, key: 
     if text == "/resume" { p.hand_over("{$to,\"resume\":true}", ""); return }
     if text.starts_with("/start") { return }
     if text == "" {
-        let _ = try ask(mut c, "sendMessage", "{\"chat_id\":${p.chat},\"text\":\"I can only read text.\"}")
+        let _ = try harness.line.telegram(mut c, "sendMessage", "{\"chat_id\":${p.chat},\"text\":\"I can only read text.\"}")
         return
     }
     let what = "${std.json.encode(text)},\"key\":\"$key\""
@@ -237,7 +145,7 @@ priv fn Phone.button(p: Phone, word: str, shown: str, call: i64) -> str {
 priv fn Phone.hand_over(p: Phone, text: str, key: str) needs { Air } {
     loop (wait: u64 = 1_000) {
         let done = try {
-            let line = provide { std.sys.Unix.Live } { Line.open(socket_of(p.root))? }
+            let line = provide { std.sys.Unix.Live } { harness.line.Line.open(socket_of(p.root))? }
             defer line.close()
             line.send(text)?
             loop {
@@ -260,11 +168,11 @@ priv fn Phone.hand_over(p: Phone, text: str, key: str) needs { Air } {
 
 /// Brings what the agent says to the phone, for ever.
 priv fn speak(p: Phone) needs { Machine, Broker } {
-    let c = harness.net.Client.new(line_to(p.root)) catch { _ => { std.sys.Stdio.eprintln("phone: there are too many open files"); return } }
+    let c = harness.net.Client.new(harness.line.telegram_of(p.root)) catch { _ => { std.sys.Stdio.eprintln("phone: there are too many open files"); return } }
     defer c.close()
     let wait: u64 = 0
     while true {
-        let line: Option<Line> = try Line.open(socket_of(p.root))
+        let line: Option<harness.line.Line> = try harness.line.Line.open(socket_of(p.root))
         let .Some(line) = move line else { wait = p.empty(mut c, wait); std.sys.Clock.sleep(std.time.seconds(5)); continue }
         defer line.close()
         // If it can't be told, the next line says that it is gone.
@@ -272,7 +180,7 @@ priv fn speak(p: Phone) needs { Machine, Broker } {
         loop {
             // First, because something may have been said while nobody listened.
             wait = p.empty(mut c, wait)
-            let heard: Option<Heard> = line.next(if wait == 0 { .None } else { .Some(wait) }) catch { _ => .None }
+            let heard: Option<harness.line.Heard> = line.next(if wait == 0 { .None } else { .Some(wait) }) catch { _ => .None }
             if heard is .None { break }
         }
     }
@@ -295,7 +203,7 @@ priv fn Phone.empty(p: Phone, mut c: harness.net.Client, wait: u64) -> u64 needs
     for w in waiting {
         for body in p.messages(w.2) {
             let _: Option<()> = try Broker.up()
-            let _ = ask(mut c, "sendMessage", body) catch { Declined { status, why, wait_ms } => {
+            let _ = harness.line.telegram(mut c, "sendMessage", body) catch { harness.line.Declined { status, why, wait_ms } => {
                 // It will never take this one, and the others shouldn't wait for that.
                 if status == 400 { std.sys.Stdio.eprintln("phone: Telegram doesn't take a message ($why). It is in `harness log`"); break }
                 let next = longer(wait, wait_ms)
@@ -321,8 +229,8 @@ priv fn Phone.messages(p: Phone, line: std.json.Value) -> Vec<str> {
     if harness.own.number(line, "needs_yes") is .Some(call) {
         let text = "${p.to} needs your yes for ${plain(harness.own.text(line, "tool"))}, because ${plain(harness.own.text(line, "why"))}:\n\n${plain(harness.own.text(line, "with"))}"
         // Nobody should allow what they can't see.
-        if text.len() > LONGEST { return ["{$chat,\"text\":${std.json.encode("${p.to} needs your yes for something that is too long to show here. Look at it with `harness talk ${p.to}`.")}}"] }
-        if !p.approve { return ["{$chat,\"text\":${std.json.encode("$text\n\nAnswer it with `harness talk ${p.to}`.")}}"] }
+        if text.len() > LONGEST { return ["{$chat,\"text\":${std.json.encode("${p.to} needs your yes for something that is too long to show here. Look at it with `harness chat ${p.to}`.")}}"] }
+        if !p.approve { return ["{$chat,\"text\":${std.json.encode("$text\n\nAnswer it with `harness chat ${p.to}`.")}}"] }
         return ["{$chat,\"text\":${std.json.encode(text)},\"reply_markup\":{\"inline_keyboard\":[[${p.button("yes", "Yes", call)},${p.button("no", "No", call)}]]}}"]
     }
     let why = harness.own.text(line, "paused")

@@ -16,6 +16,8 @@ The first three budgets were set before parts were built, and weren't kept. They
 - **Parts, their commands and `host.fetch`, about 200 KB, only in `harness`.**
 - **OpenAI's Responses format, 14 KB, only in `harness`.**
 
+The faces are programs of their own, `chat` with 827 KB and `web` with 335 KB, and have no budget. Nothing runs them until someone asks. What `harness` has for them, the lines that show and change things, is about as large as the old terminal and page that moved out, so it grew by 5 KB.
+
 What was tried to get it back: one path through the layers instead of three (−50 KB, kept), scripts that stop at a tool instead of a service that calls it (−9 KB, kept), one call of `State.ask` instead of two (no change), and moving parts into a file of their own (it would save `harness` 170 KB, and cost everyone with a part a second program and 1.4 MB of memory, so not done).
 
 **Parts that are programs added 11 KB to `harness`**, and 170 KB before the commands of `harness part` moved into a program of their own. `harness-part` is 1,294 KB on the disk. It only runs while someone types such a command, so it takes no memory at rest. That is the difference to moving parts themselves, which is ruled out above. Everything that is installed is 1.3 MB larger for it, and the SDKs are text.

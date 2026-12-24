@@ -12,7 +12,7 @@ fn Open.next_line(mut o: Open, server: str, until: u64) -> (u64, u64) needs { st
 }
 
 /// Whatever went wrong, a program in an unknown state isn't used again.
-priv fn Open.lost(mut o: Open, server: str, how: harness.lines.Lost) -> Trouble needs { std.sys.Process } {
+priv fn Open.lost(mut o: Open, server: str, how: harness.child.Lost) -> Trouble needs { std.sys.Process } {
     o.close()
     let (what, kind): (str, Kind) = match how {
         // It never got the whole line, so it can't have acted on it.

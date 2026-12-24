@@ -124,19 +124,7 @@ Other things reach her in two ways:
 
 Both count as outside words, so the reader goes first.
 
-A program of your own can use the socket directly. Each line is JSON:
-
-```text
-→ {"to":"bea","say":"hello","key":"any-name-for-this-message"}
-← {"from":"bea","kept":"any-name-for-this-message"}      it is on disk, and you may forget it
-← {"from":"bea","words":"Hel"}                           as she writes
-← {"from":"bea","said":"Hello, Sam."}
-← {"from":"bea","needs_yes":7,"tool":"bank__pay","with":"{…}"}
-→ {"to":"bea","answer":7,"yes":true}
-→ {"to":"bea","stop":true}
-```
-
-Send a message again under the same key if you didn't see it `kept`. It counts once.
+A program of your own can use the socket directly, with one JSON object per line, as the terminal and the browser do. [clients.md](clients.md) has all of it, and a client in 30 lines.
 
 ## 5. Try her for a month in a second
 

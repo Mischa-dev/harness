@@ -1,0 +1,156 @@
+/// `chat COMMAND ...`: what `harness` leaves to this program. The home is in `HARNESS_HOME`.
+namespace harness.chat
+
+/// Something the person at the terminal can put right.
+struct Oops { what: str, code: u8 = 1 }
+
+fn oops(what: str) -> Oops { Oops { what: what.clone() } }
+
+bundle Machine = { std.sys.Host, std.os.Libc, std.os.EpollSys, Sigmask, harness.net.Usual }
+
+pub fn main() -> u8 {
+    provide { Machine } {
+        // Whoever reads this may stop before the end, and that is no reason to die in the middle of a line.
+        std.sys.Process.ignore_sigpipe()
+        let args = std.os.args()
+        let root = std.sys.Env.var("HARNESS_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.harness"
+        let command = if args.is_empty() { "chat" } else { args[0].clone() }
+        let rest = if args.is_empty() { args.clone() } else { args[1..].to_vec() }
+        try { run(root, command, rest)? } catch {
+            Oops { what, code } => { std.sys.Stdio.eprintln(what); code }
+            harness.settings.Problem { file, line, what } => { std.sys.Stdio.eprintln("$file:$line: $what"); 1 }
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1 }
+        }
+    }
+}
+
+priv fn run(root: str, command: str, args: Vec<str>) -> u8
+    needs { Machine } fails { Oops, harness.settings.Problem, std.sys.IoError } {
+    let given = args.len()
+    match command {
+        "init" if given == 1 => {
+            if std.sys.Fs.exists("$root/settings")? { fail oops("There is already a home at $root. Talk with: harness chat") }
+            offers(root, args[0])?
+        }
+        "init" if given == 2 || given == 4 => init(root, args[0], args[1], price(args, 2)?)?
+        "model" => model_command(root, args)?
+        "new" if given == 1 || given == 2 => new_agent(root, args[0], if given == 2 { args[1] } else { "" })?
+        "phone" if given <= 1 => {
+            pair(root, if given == 1 { args[0] } else { TELEGRAM })?
+            let _: Result<(), std.os.Errno> = provide { std.sys.ProcSys } { try std.sys.exec_replace(harness.line.beside("harness")?, ["harness", "phone"], std.sys.Env.snapshot()) }
+            fail oops("`harness` isn't next to this program.")
+        }
+        "key" if given == 0 => new_key(root)?
+        "chat" | "talk" if given <= 1 => return chat(root, if given == 1 { args[0].clone() } else { first_agent(root)? })?
+        "sit" if given == 2 => return sit(root, args[0], args[1].parse_u64() ?? 0)?
+        "welcome" if given == 0 => return welcome(root)?
+        "ask" => return ask_once(root, args)?
+        "log" => log(root, args)?
+        "usage" => usage(root, args)?
+        "memory" => memory(root, args)?
+        "export" => export(root, args)?
+        "help" if given == 1 => {
+            let about = topic(args[0])
+            if about == "" { fail Oops { what: "There is nothing about `${harness.line.plain(args[0])}`. There is something about ${TOPICS}.", code: 2 } }
+            say(about)
+        }
+        "completion" if given == 1 => {
+            let script = completion(args[0])
+            if script == "" { fail Oops { what: "It goes like this: harness completion bash, zsh or fish", code: 2 } }
+            say(script)
+        }
+        "doctor" if given == 0 => { if !doctor(root)? { return 1 } }
+        _ => fail Oops { what: "`harness $command` doesn't go like that. `harness help` lists what there is.", code: 2 }
+    }
+    0
+}
+
+/// In a terminal that can do it with everything there is, and line by line anywhere else.
+fn chat(root: str, name: str) -> u8 needs { Machine } fails { Oops, std.sys.IoError } {
+    if !std.sys.Fs.exists("$root/agents/$name")? || !harness.core.is_name(name) { fail oops("There is no agent called ${harness.line.plain(name)}. Make one with: harness new NAME") }
+    if is_able() { return guarded(root, name)? }
+    let line = harness.line.Line.open("$root/harness.sock")?
+    defer line.close()
+    talk_in_lines(root, name, mut line, wants_color())?
+}
+
+/// Whoever closed the terminal doesn't read this any more, and nothing depends on it.
+fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }
+
+fn text(v: std.json.Value, key: str) -> str {
+    let .Some(x) = v.get_view(key) else { return "" }
+    if x.as_str() is .Some(s) { s.clone() } else { "" }
+}
+
+fn number(v: std.json.Value, key: str) -> i64 { if v.get_view(key) is .Some(x) { x.as_i64() ?? 0 } else { 0 } }
+
+fn is_true(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(x) { x.as_bool() ?? false } else { false } }
+
+/// The things in a list.
+fn items(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v.get_view(key) is .Some(list) { for i in 0..list.len() { if list.at_view(i) is .Some(x) { out.push(x.to_owned()) } } }
+    out
+}
+
+priv fn harness_command(root: str, args: Vec<str>) -> std.sys.Command needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let command = std.sys.command(harness.line.beside("harness")?)
+    for a in args { std.sys.arg(mut command, a) }
+    command.env = .Some(["HARNESS_HOME=$root", "HOME=${std.sys.Env.var("HOME") ?? "/"}", "PATH=${std.sys.Env.var("PATH") ?? ""}"])
+    command
+}
+
+/// Runs a command of `harness` in this terminal, and answers its exit code.
+fn harness_does(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.sys.IoError } {
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Inherit, stderr: .Inherit, ..std.sys.SpawnOptions.piped() }
+    let child = std.sys.spawn_io(harness_command(root, args)?, options)?
+    if std.sys.IoChild.wait(move child)? is .Code(n) { n } else { 1 }
+}
+
+/// The protocol says what is wrong in a few words, and a person gets a sentence.
+fn sentence(words: str) -> str {
+    let clean = harness.line.plain(words)
+    if clean == "" { return clean }
+    let end = if clean.ends_with(".") { "" } else { "." }
+    "${clean[..1].upper()}${clean[1..]}$end"
+}
+
+/// One line of the protocol and its answer. To look at something, nothing has to be running.
+fn ask(root: str, line: str) -> std.json.Value needs { Machine } fails { Oops, std.sys.IoError } {
+    let child = std.sys.spawn_io(harness_command(root, ["line", line.clone()])?, std.sys.SpawnOptions { stdin: .Null, ..std.sys.SpawnOptions.piped() })?
+    let out = std.sys.IoChild.close(move child)?
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(out.stdout)
+    let .Some(v) = parsed else { fail oops(if out.stderr.trim() == "" { "`harness line` gave no answer." } else { out.stderr.trim().clone() }) }
+    if text(v, "trouble") != "" { fail oops(sentence(text(v, "trouble"))) }
+    v
+}
+
+fn first_agent(root: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, Oops } {
+    let all = [e.name.clone() for e in std.sys.Fs.list("$root/agents")? if e.kind is .Dir]
+    harness.small.sort(mut all) { a, b => a < b }
+    if all.is_empty() { fail oops("There is no agent yet. Make one with: harness new NAME") }
+    all[0].clone()
+}
+
+/// The broker of this home, if none is running yet. It ends when its standard input does.
+fn broker_for(root: str) -> Option<std.sys.IoChild> needs { Machine } fails { std.sys.IoError, Oops } {
+    if harness.line.answers("$root/broker.sock") || !std.sys.Fs.exists("$root/broker.settings")? { return .None }
+    let command = std.sys.command(harness.line.beside("broker")?)
+    for a in ["child", "$root/broker.settings"] { std.sys.arg(mut command, a) }
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdout: .Null, ..std.sys.SpawnOptions.piped() })?
+    for _ in 0..5_000u64 {
+        if harness.line.answers("$root/broker.sock") { return .Some(child) }
+        if (child.try_wait() catch { _ => .None }) is .Some(_) { break }
+        std.sys.Clock.sleep(std.time.nanos(200_000))
+    }
+    child.close_stdin()
+    let out = std.sys.IoChild.close(move child)?
+    fail oops("The broker didn't start. ${out.stderr.trim()}")
+}
+
+fn end(move child: Option<std.sys.IoChild>) needs { std.sys.Process } { if move child is .Some(c) { std.sys.IoChild.abort(move c) } }
+
+fn address_of(home: harness.home.Home) -> harness.net.Address {
+    let port: Option<u64> = try home.broker.parse_u64()
+    if port is .Some(p) { .Loopback(p.to_u16()) } else { .Unix(home.broker.clone()) }
+}

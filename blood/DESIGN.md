@@ -54,7 +54,7 @@ Each part is a Blood package. Its `caps` say what it may touch, and the compiler
 | `code` | Code Mode as a tool: each call a program makes goes through the walls | clock, files |
 | `mind`, `net` | Asks a model, with others to fall back on | clock, network |
 | `parts` | What owners add in any language: scripts in the interpreter, and programs in a sandbox. One piece of code judges what both ask for | clock, files, programs |
-| `lines` | Talks in lines with a program it started | clock, programs |
+| `child` | Talks in lines with a program it started | clock, programs |
 | `mcp`, `mcp/online` | MCP servers as programs or over HTTP, and Agent Workspace | clock, files, network, programs |
 | `hands` | Look, find, write and edit, and run programs and git in a sandbox | clock, files, programs |
 | `host` | Many agents in one process | clock, files, sockets, threads |
@@ -129,7 +129,8 @@ Everyone shares one folder, `store/`:
 - **Code Mode has no sandbox process.** Tern and Nib run QuickJS on Wasmtime, a helper of 19 MB that takes about a second to start. An interpreter with no caps can't reach anything but the tools it is given.
 - **A thread only for who is doing something.** Everything else waits in one `epoll` call. An agent that rests has no thread, timer, open file or memory. One that waits for its model has a socket and about 1 KB.
 - **A trusted terminal is whoever can open the socket.** The folder is closed to other users.
-- **The page in the browser is a client like the terminal,** in a process of its own that runs only while you want it. Its address holds a random word, and every request needs it. Requests for another host name are refused, so a page from elsewhere can't use it. What an agent wrote is shown as text and never as HTML.
+- **Faces are programs of their own.** `chat` and `web` sit next to `harness`, which starts them when someone asks. They know and do only what the socket offers, so anyone can write another. The harness makes lines for them only while someone watches.
+- **The page in the browser is a client like the terminal,** in a process of its own that runs only while you want it. Its address works once, and becomes a cookie that only its own requests carry. Requests for another host name or from another page are refused, so a page from elsewhere can't use it. What an agent wrote is shown as text and never as HTML.
 
 ## Carried over from the earlier versions
 

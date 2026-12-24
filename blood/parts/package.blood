@@ -6,7 +6,7 @@ Package {
     deps: [
         Dep { name: "core" },
         Dep { name: "small" },
-        Dep { name: "lines", caps: [.Clock, .Process] },
+        Dep { name: "child", caps: [.Clock, .Process] },
         Dep { name: "script" },
         Dep { name: "settings" },
         Dep { name: "walls", caps: [.Fs] },

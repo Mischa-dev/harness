@@ -6,6 +6,7 @@ BIN = os.environ.get("HARNESS_BIN") or os.path.join(os.path.dirname(os.path.dirn
 KEY = "sk-pretend-0123456789abcdef"
 
 def say(text): return {"text": text}
+def slowly(*pieces, pause=0.05): return {"text": "".join(pieces), "pieces": pieces, "pause": pause}
 def call(name, /, **arguments): return {"calls": [(name, arguments)]}
 
 class Provider:
@@ -37,12 +38,22 @@ class Provider:
                              for i, (n, a) in enumerate(answer.get("calls", []))]
                     message = {"role": "assistant", "content": answer.get("text", "")}
                     if calls: message["tool_calls"] = calls
+                    if "pieces" in answer: self.stream(answer, len(body)); return
                     out = {"id": "x", "object": "chat.completion", "choices": [{"index": 0, "message": message, "finish_reason": "tool_calls" if calls else "stop"}],
                            "usage": {"prompt_tokens": len(body) // 4, "completion_tokens": 20}}
                 raw = json.dumps(out).encode()
                 try:
                     self.send_response(status); self.send_header("content-type", "application/json")
                     self.send_header("content-length", str(len(raw))); self.end_headers(); self.wfile.write(raw)
+                except OSError: pass
+            def stream(self, answer, size):
+                self.send_response(200); self.send_header("content-type", "text/event-stream"); self.send_header("connection", "close"); self.end_headers(); self.close_connection = True
+                def event(**e):
+                    self.wfile.write(f"data: {json.dumps({'id': 'x', 'object': 'chat.completion.chunk', **e})}\n\n".encode()); self.wfile.flush()
+                try:
+                    for p in answer["pieces"]: event(choices=[{"index": 0, "delta": {"content": p}, "finish_reason": None}]); time.sleep(answer["pause"])
+                    event(choices=[{"index": 0, "delta": {}, "finish_reason": "stop"}]); event(choices=[], usage={"prompt_tokens": size // 4, "completion_tokens": 20})
+                    self.wfile.write(b"data: [DONE]\n\n")
                 except OSError: pass
         class Server(http.server.ThreadingHTTPServer):
             daemon_threads = True

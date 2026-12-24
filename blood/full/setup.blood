@@ -1,134 +1,14 @@
-/// Making a home and looking for mistakes in one.
+/// Looking for mistakes in a home, and what servers offer.
 namespace harness.full
 
-/// Only the owner can read what is in here.
-const PRIVATE: u32 = 448
-
-priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    // A last line without an end would swallow what someone adds to it.
-    std.sys.Fs.write_atomic(path, std.bytes.of_str("${text.trim_end()}\n"))?
-}
-
-/// For a key. Nobody else can read the file, not even for a moment.
-priv fn put_secret(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let how: std.sys.OpenHow = .CreateNew
-    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), how, 384)?
-    defer std.sys.Fs.close_quiet(move fd)
-    std.sys.Fs.write_all(fd, std.bytes.of_str(text))?
-    std.sys.Fs.sync(fd, .Stable)?
-}
-
-fn init(root: str, provider: str, model: str) needs { Machine } fails { std.sys.IoError, Oops } {
-    if std.sys.Fs.exists("$root/settings")? { fail oops("There is already a home at $root.") }
-    let known = provider == "anthropic" || provider == "openai"
-    if !known && !provider.starts_with("https://") && !provider.starts_with("http://127.0.0.1") && !provider.starts_with("http://localhost") {
-        fail oops("PROVIDER is anthropic, openai, or the address of something that speaks like OpenAI, such as https://example.com/v1")
-    }
-    if model.contains("\n") || model.trim() == "" { fail oops("MODEL is what the provider calls its model.") }
-    let key = if std.sys.Stdio.is_tty(0) {
-        let typed = std.sys.Tty.prompt_no_echo("The key for $provider (it won't be shown): ", 4_096)?
-        std.text.from_utf8_lossy(typed.view_of())
-    } else {
-        let input = std.bytes.Bytes.new()
-        while std.sys.Stdio.read_in(mut input)? > 0 {}
-        std.text.from_utf8_lossy(input.view_of())
-    }
-    std.sys.Fs.make_dir_all(root[..root.rfind("/") ?? 0])?
-    std.sys.Fs.create_dir_mode(root, PRIVATE)?
-    std.sys.Fs.create_dir_mode("$root/keys", PRIVATE)?
-    std.sys.Fs.make_dir_all("$root/agents")?
-    put_secret("$root/keys/main", "${key.trim()}\n")?
-    let (format, upstream, header, path) = match provider {
-        "anthropic" => ("anthropic", "https://api.anthropic.com", "key_header x-api-key", "/main/v1/messages")
-        "openai" => ("responses", "https://api.openai.com", "key_header Authorization: Bearer", "/main/v1/responses")
-        there if there.starts_with("https://api.openai.com/") => ("responses", provider.clone(), "key_header Authorization: Bearer", "/main/responses")
-        _ => ("openai", provider.clone(), "key_header Authorization: Bearer", "/main/chat/completions")
-    }
-    put("$root/broker.settings", """
-# The broker holds the keys. Agents reach it through its socket and never see a key.
-socket $root/broker.sock
-
-route main
-upstream $upstream
-$header
-key_file $root/keys/main
-""")?
-    let more = if format == "responses" {
-        "  # What it thinks counts towards this too.\n  max_output 25000\n  # send reasoning {\"effort\": \"high\"}\n"
-    } else { "" }
-    put("$root/settings", """
-# The models your agents can use. Prices are in dollars per million tokens. Without them nothing
-# counts towards the limits.
-model main
-  format $format
-  path $path
-  id $model
-$more  input 0
-  output 0
-""")?
-    new_agent(root, "ada", "")?
-    say("\nYour harness is in $root.\n\n1. Fill in the prices in $root/settings, so the daily limit works.\n2. Say who ada is in $root/agents/ada/agent.md.\n3. Start talking: harness talk\n")
-}
-
-const AGENT: str = """
-You are a helpful assistant. Change this to say who you are, what you look after, and what your
-owner cares about.
-"""
-
-const AGENT_SETTINGS: str = """
-# Only what differs from the defaults has to be here.
-#   owner Sam              what the agent calls you
-#   zone Europe/Paris      your time zone
-#   quiet 22:00-08:00      nothing you didn't ask for arrives then
-#   daily_limit 5          dollars
-#   run git                a program it may start in its sandbox. `run *` is any
-#   files /path            its work area, instead of the folder next to this file
-"""
-
-/// A pack is a folder with the same files: `agent.md`, `settings`, `skills`. It can ask for things in
-/// its settings, and the owner sees them all before they count.
-fn new_agent(root: str, name: str, pack: str) needs { Machine } fails { std.sys.IoError, Oops } {
-    if !harness.core.is_name(name) { fail oops("A name has letters, digits, - and _.") }
-    let home = "$root/agents/$name"
-    if std.sys.Fs.exists(home)? { fail oops("There is already an agent called $name.") }
-    if pack == "" {
-        std.sys.Fs.make_dir_all("$home/files")?
-        put("$home/agent.md", AGENT)?
-        put("$home/settings", AGENT_SETTINGS)?
-    } else {
-        let about = std.sys.Fs.read("$pack/agent.md") catch { _ => fail oops("$pack has no agent.md, so it isn't a pack.") }
-        std.sys.Fs.make_dir_all("$home/files")?
-        std.sys.Fs.write("$home/agent.md", about)?
-        let skills = std.sys.Fs.list("$pack/skills") catch { _ => [] }
-        for s in skills {
-            let text = std.sys.Fs.read("$pack/skills/${s.name}/SKILL.md") catch { _ => continue }
-            std.sys.Fs.make_dir_all("$home/skills/${s.name}")?
-            std.sys.Fs.write("$home/skills/${s.name}/SKILL.md", text)?
-        }
-        // What it asks for is there to read, and grants nothing until the owner takes the `#` away.
-        let asks: Option<Vec<u8>> = try std.sys.Fs.read("$pack/settings")
-        let out = AGENT_SETTINGS.clone()
-        if asks is .Some(bytes) {
-            out.push("\n# This pack asks for these. Take away the # of the ones you agree to.\n")
-            for l in std.text.from_utf8_lossy(bytes).lines() { if l.trim() != "" { out.push(if l.trim().starts_with("#") { "$l\n" } else { "# $l\n" }) } }
-        }
-        put("$home/settings", out)?
-        if asks is .Some(_) { say("What this pack asks for is in $home/settings, switched off.\n") }
-    }
-    if answers(socket_of(root)) {
-        let line = Line.open(socket_of(root))?
-        defer line.close()
-        line.send("{\"new\":${std.json.encode(name)}}")?
-    }
-    say("$name is ready.\n")
-}
+fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { harness.line.put(path, text)? }
 
 /// Says everything that is wrong, and answers whether nothing is.
 fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, harness.settings.Problem } {
     let wrong: u64 = 0
     let home = harness.home.Home.read(root)?
     for m in home.models {
-        if m.profile.price.output == 0 { say("$root/settings: model ${m.name} has no prices, so what it costs doesn't count towards any limit.\n"); wrong += 1 }
+        if m.profile.price.output == 0 { say("$root/settings: model ${m.name} has no prices, so what it costs doesn't count towards any limit. Give them with: harness model price ${m.name} INPUT OUTPUT\n"); wrong += 1 }
     }
     let known = no_parts_yet()
     defer Shared.release_mutex(move known)
@@ -155,9 +35,9 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
     if std.sys.Fs.exists("$root/broker.settings")? {
         let command = std.sys.command(beside("broker")?)
         for a in ["check", "$root/broker.settings"] { std.sys.arg(mut command, a) }
-        let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Inherit, ..std.sys.SpawnOptions.piped() })?
-        let exit = std.sys.IoChild.wait(move child)?
-        if !(exit is .Code(0)) { wrong += 1 }
+        let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, ..std.sys.SpawnOptions.piped() })?
+        let out = std.sys.IoChild.close(move child)?
+        if !(out.status is .Code(0)) { say(out.stderr); wrong += 1 }
     }
     if wrong == 0 { say("Everything looks right.\n") }
     wrong == 0

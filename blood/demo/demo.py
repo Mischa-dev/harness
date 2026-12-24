@@ -113,7 +113,7 @@ def main():
         title("Everything that happened to ada, from her log")
         print("\n".join(h.run("log", "ada", "14").stdout.rstrip().splitlines()))
         title("With a real model")
-        print("  export PATH=$PWD/bin:$PATH\n  harness init anthropic MODEL     # or openai, or the address of a server of your own\n  harness talk")
+        print("  export PATH=$PWD/bin:$PATH\n  harness init anthropic MODEL     # or openai, or the address of a server of your own\n  harness chat")
     finally:
         h.run("stop"); h.close()
 

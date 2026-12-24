@@ -1,0 +1,38 @@
+namespace harness.web
+
+fn house() -> House { House { host: "127.0.0.1:8791", place: "place", cookie: "secret", token: "token" } }
+
+fn asks(method: str, path: str) -> Ask { Ask { method: method.clone(), path: path.clone(), host: "127.0.0.1:8791", site: "same-origin", cookie: "a=b; harness=secret", origin: if method == "POST" { "http://127.0.0.1:8791" } else { "" }, kind: "application/json", watch: "w", body: "{\"to\":\"ada\"}" } }
+
+fn code(a: Ask) -> u64 { match judge(house(), a) { .Refuse(n, _) => n, _ => 200 } }
+
+test "the right browser gets everything, and the token works without a cookie" {
+    assert judge(house(), Ask { cookie: "", site: "none", ..asks("GET", "/token") }) is .Open
+    assert judge(house(), asks("GET", "/place/")) is .Page
+    assert judge(house(), Ask { site: "none", ..asks("GET", "/place/") }) is .Page
+    assert judge(house(), Ask { site: "", ..asks("GET", "/place/watch") }) is .Watch
+    assert judge(house(), asks("POST", "/place/send")) is .Send("w", "{\"to\":\"ada\"}")
+    assert judge(house(), Ask { host: "localhost:8791", origin: "http://localhost:8791", ..asks("POST", "/place/send") }) is .Send(_, _)
+}
+
+test "everyone else gets nothing" {
+    let good = asks("POST", "/place/send")
+    assert code(Ask { cookie: "", ..good.clone() }) == 401
+    assert code(Ask { cookie: "harness=wrong", ..good.clone() }) == 401
+    assert code(Ask { cookie: "xharness=secret", ..good.clone() }) == 401
+    assert code(Ask { host: "evil.example", ..good.clone() }) == 403
+    assert code(Ask { host: "localhost", ..good.clone() }) == 403
+    assert code(Ask { origin: "", ..good.clone() }) == 403
+    assert code(Ask { origin: "http://localhost:8791", ..good.clone() }) == 403
+    assert code(Ask { site: "same-site", ..good.clone() }) == 403
+    assert code(Ask { site: "none", ..good.clone() }) == 403
+    assert code(Ask { kind: "text/plain", ..good.clone() }) == 415
+    assert code(asks("GET", "/place")) == 401 && code(asks("GET", "/other/")) == 401 && code(asks("DELETE", "/place/")) == 405
+    // Once it was used, there is no token, and an empty one isn't it.
+    assert judge(House { token: "", ..house() }, Ask { cookie: "", ..asks("GET", "/") }) is .Refuse(401, _)
+}
+
+test "the page can say only what it needs" {
+    for good in ["{\"to\":\"ada\",\"say\":\"hi\",\"key\":\"k\"}", "{\"to\":\"ada\",\"answer\":7,\"yes\":false}", "{\"new\":\"ada\"}", "{\"show\":\"life\",\"of\":\"ada\",\"last\":5}", "{\"change\":\"note\",\"of\":\"ada\",\"key\":\"k\",\"text\":\"t\"}"] { assert allowed(good) == good }
+    for bad in ["{\"quit\":true}", "{\"to\":\"ada\",\"remove\":\"ada\"}", "{\"new\":\"ada\",\"say\":\"x\"}", "{\"show\":\"life\",\"say\":\"x\"}", "{\"to\":[\"ada\"]}", "{\"look\":true}", "{\"wake\":\"ada\"}", "[1]", "", "{\"to\":\"ada\"}{\"quit\":true}"] { assert allowed(bad) == "" }
+}

@@ -103,21 +103,14 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
             did("Cancelled.", [.Unplanned { key }])
         }
         "remember" => did("Noted.", [.Noted { key, text: text(args, "text") }])
-        "forget" if text(args, "words").trim() != "" => {
-            let words = text(args, "words").trim().clone()
-            if words.len() < FEWEST { fail problem("give more of the words, or it would wipe too much") }
-            let entries = try { harness.past.with_words(me.name, words)? } catch { _ => fail problem("the log can't be read right now") }
-            let events: Vec<harness.core.Event> = [.Forgot { key: n.key.clone() } for n in me.state.notes if n.text.lower().contains(words.lower()) || n.key.lower().contains(words.lower())]
-            if entries.is_empty() { fail problem("nothing has these words. Give them exactly as they were said") }
-            let n = entries.len()
-            events.push(.Wiped { words })
-            events.push(.Struck { entries })
-            did("Done. $n things that have these words won't come up again. Don't repeat them in your answer.", events)
-        }
         "forget" => {
-            if !me.state.notes.any({ n => n.key == key }) { fail problem("there is no note with that key") }
-            let entries = try { harness.past.behind(me.name, key)? } catch { _ => fail problem("the log can't be read right now") }
-            did("The note is gone. What was said is still in your memory. If your owner wants it wiped, call this again with `words`.", if entries.is_empty() { [.Forgot { key }] } else { [.Forgot { key }, .Faded { entries }] })
+            let words = text(args, "words").trim().clone()
+            let events = forget(me.name, me.state.notes, key, words)?
+            let n: u64 = 0
+            for e in events { if e is .Struck { entries } { n = entries.len() } }
+            did(if words == "" { "The note is gone. What was said is still in your memory. If your owner wants it wiped, call this again with `words`." } else {
+                "Done. $n things that have these words won't come up again. Don't repeat them in your answer."
+            }, events)
         }
         "recall" => did(recall(text(args, "words"), me)?, [])
         "more" => did(more(number(args, "call") ?? 0, number(args, "from") ?? 0, me)?, [])
@@ -127,6 +120,23 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
         }
         _ => { return .None }
     })
+}
+
+/// What drops the note `key`, or everything that has these `words`.
+pub fn forget(name: str, notes: [harness.core.Note], key: str, words: str) -> Vec<harness.core.Event>
+    needs { harness.store.Shelf } fails { harness.policy.ToolFailed } {
+    if words == "" {
+        if !notes.any({ n => n.key == key }) { fail problem("there is no note with that key") }
+        let entries = try { harness.past.behind(name, key)? } catch { _ => fail problem("the log can't be read right now") }
+        return if entries.is_empty() { [.Forgot { key: key.clone() }] } else { [.Forgot { key: key.clone() }, .Faded { entries }] }
+    }
+    if words.len() < FEWEST { fail problem("give more of the words, or it would wipe too much") }
+    let entries = try { harness.past.with_words(name, words)? } catch { _ => fail problem("the log can't be read right now") }
+    let events: Vec<harness.core.Event> = [.Forgot { key: n.key.clone() } for n in notes if n.text.lower().contains(words.lower()) || n.key.lower().contains(words.lower())]
+    if entries.is_empty() { fail problem("nothing has these words. Give them exactly as they were said") }
+    events.push(.Wiped { words: words.clone() })
+    events.push(.Struck { entries })
+    events
 }
 
 /// The reminder that holds words for the owner until they may go out. There is one, so what was kept

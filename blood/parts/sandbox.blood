@@ -32,7 +32,7 @@ const WALLS: str = "--die-with-parent --new-session --unshare-all --cap-drop ALL
 const PRLIMIT: [str; 2] = ["/usr/bin/prlimit", "/run/current-system/sw/bin/prlimit"]
 
 /// A program that has nothing to do.
-linear struct Resting { whose: str, talk: harness.lines.Talk, since: u64 }
+linear struct Resting { whose: str, talk: harness.child.Talk, since: u64 }
 
 priv fn nobody_rests() -> Shared<Mutex<Vec<Resting>>> { Shared.new_mutex<Vec<Resting>>(Vec.new_linear<Resting>()) }
 
@@ -71,16 +71,16 @@ priv fn take_place(running: Shared<Atomic<u64>>) -> bool {
 }
 
 /// One that rests, or none yet.
-priv fn find(rest: Shared<Mutex<Vec<Resting>>>, whose: str) -> harness.lines.Talk {
+priv fn find(rest: Shared<Mutex<Vec<Resting>>>, whose: str) -> harness.child.Talk {
     let found: Option<Resting> = rest.with_mutex { mut all => if all.find_index({ r => r.whose == whose }) is .Some(i) { all.try_remove(i) } else { .None } }
     match move found {
         .Some(r) => { let Resting { talk, .. } = move r; talk }
-        .None => harness.lines.Talk.none()
+        .None => harness.child.Talk.none()
     }
 }
 
 /// Lets one rest that is still good.
-priv fn put(rest: Shared<Mutex<Vec<Resting>>>, whose: str, move t: harness.lines.Talk) needs { std.sys.Clock, std.sys.Process } {
+priv fn put(rest: Shared<Mutex<Vec<Resting>>>, whose: str, move t: harness.child.Talk) needs { std.sys.Clock, std.sys.Process } {
     if !t.runs() { t.drop(); return }
     let r = Resting { whose: whose.clone(), talk: move t, since: std.sys.Clock.now() }
     let old: Option<Resting> = rest.with_mutex { mut all => all.push_linear(move r); if all.len() > MOST_RESTING { all.try_remove(0) } else { .None } }
@@ -99,7 +99,7 @@ priv fn tidy(rest: Shared<Mutex<Vec<Resting>>>, long: u64) needs { std.sys.Clock
 }
 
 /// One play, from its first line to its end. After anything unexpected the program is ended.
-priv fn harness.lines.Talk.do_play(mut t: harness.lines.Talk, p: Part, first: str, hear: |Option<str>| -> Next) -> Played
+priv fn harness.child.Talk.do_play(mut t: harness.child.Talk, p: Part, first: str, hear: |Option<str>| -> Next) -> Played
     needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let .Some(g) = p.program else { return Played { lost: "it has no program" } }
     // One that ended while it rested, or said something out of turn, is no use.
@@ -107,7 +107,7 @@ priv fn harness.lines.Talk.do_play(mut t: harness.lines.Talk, p: Part, first: st
     let lost = ""
     if !t.runs() { lost = start(mut t, g) catch { Broken { why, .. } => why.clone() } }
     if lost != "" { return Played { lost } }
-    let keep: Result<bool, harness.lines.Lost> = try t.run_play(g, first, hear)
+    let keep: Result<bool, harness.child.Lost> = try t.run_play(g, first, hear)
     // What it wrote last may still be on its way when it has ended.
     let ended = keep is .Err(.Ended | .Gone)
     let _ = try t.complained(if ended { ENDS } else { 0 })
@@ -126,8 +126,8 @@ priv fn harness.lines.Talk.do_play(mut t: harness.lines.Talk, p: Part, first: st
     Played { lost, log }
 }
 
-priv fn harness.lines.Talk.run_play(mut t: harness.lines.Talk, g: Program, first: str, hear: |Option<str>| -> Next) -> bool
-    needs { std.sys.Clock, std.sys.Process } fails { harness.lines.Lost } {
+priv fn harness.child.Talk.run_play(mut t: harness.child.Talk, g: Program, first: str, hear: |Option<str>| -> Next) -> bool
+    needs { std.sys.Clock, std.sys.Process } fails { harness.child.Lost } {
     let left = g.seconds * SECOND
     t.heard = 0
     t.write(first, std.sys.Clock.now() + TAKES)?
@@ -137,7 +137,7 @@ priv fn harness.lines.Talk.run_play(mut t: harness.lines.Talk, g: Program, first
         let line: Option<str> = if got is .Some((from, to)) { .Some(std.text.from_utf8_lossy(t.input.view_range(from, to))) } else { .None }
         left = left.saturating_sub(std.sys.Clock.now() - before)
         t.complained(0)?
-        if line is .None && left == 0 { fail harness.lines.Lost.Late }
+        if line is .None && left == 0 { fail harness.child.Lost.Late }
         match hear(line) {
             .Wait => {}
             .Over(keep) => return keep
@@ -149,7 +149,7 @@ priv fn harness.lines.Talk.run_play(mut t: harness.lines.Talk, g: Program, first
 
 priv fn within(path: str, folder: str) -> bool { path == folder || path.starts_with("$folder/") }
 
-priv fn start(mut t: harness.lines.Talk, g: Program) -> str needs { std.sys.Fs, std.sys.Process } fails { Broken } {
+priv fn start(mut t: harness.child.Talk, g: Program) -> str needs { std.sys.Fs, std.sys.Process } fails { Broken } {
     if !(std.sys.Fs.exists(g.fence.bwrap) ?? false) {
         fail Broken { why: "it is a program, and programs only run in a sandbox. Bubblewrap isn't installed at `${g.fence.bwrap}`" }
     }

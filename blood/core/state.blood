@@ -49,6 +49,8 @@ pub struct State {
     pub tainted: bool = false
     /// When the last reply came. Providers keep a conversation ready for a few minutes after that.
     pub replied: i64 = 0
+    /// Which model that reply came from, by the provider's name for it. Empty if nobody said.
+    pub model: str = ""
     pub parts: Parts = Parts {}
 }
 

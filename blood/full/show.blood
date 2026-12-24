@@ -6,27 +6,12 @@ fn dim(text: str, color: bool) -> str { if color { "\u{1b}[2m$text\u{1b}[0m" } e
 
 fn bold(text: str, color: bool) -> str { if color { "\u{1b}[1m$text\u{1b}[0m" } else { text.clone() } }
 
-/// Without anything that could move the cursor or hide text. Words from a model or a tool end up here.
-fn plain(text: str) -> str {
-    let out = ""
-    for c in text.chars() {
-        let bad = c < ' ' && c != '\n' && c != '\t' || c >= 0x7F && c < 0xA0 || c >= 0x202A && c <= 0x202E || c >= 0x2066 && c <= 0x2069
-        if !bad { out.push(std.text.from_scalar(c)) }
-    }
-    out
-}
 
-/// One short line.
-fn brief(text: str) -> str {
-    let line = plain(text.replace("\n", " ")).trim()
-    if line.char_count() <= 100 { line } else { "${line[..line.floor_char_boundary(97)]}..." }
-}
+fn plain(text: str) -> str { harness.line.plain(text) }
 
-fn dollars(millionths: u64) -> str {
-    let cents = millionths / 10_000
-    let rest = if cents % 100 < 10 { "0${cents % 100}" } else { "${cents % 100}" }
-    "$$${cents / 100}.$rest"
-}
+fn brief(text: str) -> str { harness.line.brief(text) }
+
+fn dollars(millionths: u64) -> str { harness.line.dollars(millionths) }
 
 /// A piece of an agent's life, as its owner sees it. `who` is empty for what the runtime notes.
 struct Said {
@@ -83,46 +68,6 @@ priv fn owner_hears(arguments: str) -> str {
     if parsed is .Some(v) && harness.own.text(v, "to") == harness.core.OWNER { harness.own.text(v, "text") } else { "" }
 }
 
-priv fn Said.line(s: Said, color: bool) -> str {
-    if s.needs_yes != 0 { return "${s.text}. /yes ${s.needs_yes} or /no ${s.needs_yes}" }
-    if s.who == "" { dim(s.text, color) } else { "${bold(s.who, color)}: ${s.text}" }
-}
-
-/// The last things that happened to an agent, oldest first, and enough of them for `lines` lines.
-fn lately(root: str, name: str, lines: u64) -> Vec<harness.core.Entry>
-    needs { std.sys.Fs } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt } {
-    let out: Vec<harness.core.Entry> = []
-    let folder = harness.host.store_with(root, name)?
-    if !std.sys.Fs.exists("$folder/table")? { return out }
-    let store = harness.store.look_at(folder)?
-    defer harness.store.put_away(move store)
-    provide { harness.store.Shelf.Open(store) } {
-        let count = harness.agent.count_of(name)?
-        // Much of what happens is only of use to the runtime, and isn't shown.
-        harness.agent.each_of(name, count - std.num.min<u32>(count, (std.num.min<u64>(lines, 100_000) * 8).to_u32())) { _, e => out.push(e.clone()) }?
-    }
-    out
-}
-
-/// The newest lines of an agent's life.
-fn log(root: str, name: str, lines: u64)
-    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, Oops, harness.settings.Problem } {
-    if !std.sys.Fs.exists(harness.host.home_of(root, name))? { fail oops("There is no agent called $name.") }
-    let color = std.sys.Stdio.is_tty(1)
-    let kept: Vec<str> = []
-    let day = ""
-    for entry in lately(root, name, lines)? {
-        for said in told(name, entry.event) {
-            let today = harness.core.day_text(entry.at)
-            if today != day { kept.push(dim("-- $today", color)); day = today }
-            kept.push(said.line(color))
-            // Dropped in batches, because dropping one means moving all.
-            if kept.len() > lines + 1_000 { kept = [k.clone() for k in kept.slice(kept.len() - lines, kept.len())] }
-        }
-    }
-    for i in kept.len() - std.num.min<u64>(lines, kept.len())..kept.len() { say("${kept[i]}\n") }
-}
-
 /// A call that waits for the owner's yes.
 struct Question { call: u64, tool: str, with: str }
 
@@ -145,21 +90,22 @@ fn standings(root: str) -> Vec<Standing>
     let home = harness.home.Home.read(root)?
     let out: Vec<Standing> = []
     let names = harness.host.agents_in(root)?
-    for (name, s) in states_of(root, names)? {
-        let me = home.agent(name, now())?
-        let what: Vec<str> = []
-        let questions = [Question { call: c.n, tool: c.name.clone(), with: plain(c.arguments) } for c in s.aside if c.phase is .Held { .. }]
-        for q in questions { what.push("needs your yes for ${q.tool} (${q.call})") }
-        if s.paused is .Some(why) { what.push("paused, because $why") } else if s.turn is .Some(_) { what.push("at work") }
-        if !s.workers.is_empty() { what.push("${s.workers.len()} workers") }
-        let due = [d.clone() for d in s.due]
-        harness.small.sort(mut due) { a, b => a.at < b.at || a.at == b.at && a.key < b.key }
-        if !due.is_empty() { what.push("next reminder ${harness.core.clock_text(due[0].at + me.rules.offset.to_i64() * 60_000)}") }
-        if what.is_empty() { what.push("resting") }
-        let today = if s.budget.day == (now() + me.rules.offset.to_i64() * 60_000) / harness.core.DAY { s.budget.spent } else { 0 }
-        out.push(.{ name: name.clone(), what: std.text.join(what, ", "), questions, notes: [n.clone() for n in s.notes], due, today, limit: me.rules.daily_limit, total: s.budget.total })
-    }
+    for (name, s) in states_of(root, names)? { out.push(standing(name, home.agent(name, now())?, s)) }
     out
+}
+
+fn standing(name: str, me: harness.home.Agent, s: harness.core.State) -> Standing needs { std.sys.Clock } {
+    let what: Vec<str> = []
+    let questions = [Question { call: c.n, tool: c.name.clone(), with: plain(c.arguments) } for c in s.aside if c.phase is .Held { .. }]
+    for q in questions { what.push("needs your yes for ${q.tool} (${q.call})") }
+    if s.paused is .Some(why) { what.push("paused, because $why") } else if s.turn is .Some(_) { what.push("at work") }
+    if !s.workers.is_empty() { what.push("${s.workers.len()} workers") }
+    let due = [d.clone() for d in s.due]
+    harness.small.sort(mut due) { a, b => a.at < b.at || a.at == b.at && a.key < b.key }
+    if !due.is_empty() { what.push("next reminder ${harness.core.clock_text(due[0].at + me.rules.offset.to_i64() * 60_000)}") }
+    if what.is_empty() { what.push("resting") }
+    let today = if s.budget.day == (now() + me.rules.offset.to_i64() * 60_000) / harness.core.DAY { s.budget.spent } else { 0 }
+    .{ name: name.clone(), what: std.text.join(what, ", "), questions, notes: [n.clone() for n in s.notes], due, today, limit: me.rules.daily_limit, total: s.budget.total }
 }
 
 /// How these are right now. Someone who was only just made has nothing to tell yet.
@@ -191,7 +137,7 @@ fn status(root: str)
     needs { Machine } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.settings.Problem, Oops } {
     let color = std.sys.Stdio.is_tty(1)
     let all = standings(root)?
-    say(if answers(socket_of(root)) { "Running.\n" } else { dim("Not running. Start it with: harness talk\n", color) })
+    say(if answers(socket_of(root)) { "Running.\n" } else { dim("Not running. Start it with: harness chat\n", color) })
     for a in all {
         say("${bold(a.name, color)}  ${a.what}  ${dim("${dollars(a.today)} of ${dollars(a.limit)} today, ${dollars(a.total)} in all", color)}\n")
     }

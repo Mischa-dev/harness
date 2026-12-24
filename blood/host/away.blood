@@ -42,7 +42,12 @@ pub layer harness.agent.Mind.Away(move name: str, broker: harness.net.Address, m
         let ways = harness.wire.ways(models, request.model)
         loop (i: u64 = Office.next_model(name)) {
             if i >= ways.len() { fail harness.agent.NoAnswer { why: .Busy } }
-            try { Office.sent(name, i, send_to(broker, models[ways[i]], request)?, i + 1 < ways.len()); return true } catch {
+            try {
+                let model = models[ways[i]].clone()
+                Office.sent(name, i, send_to(broker, model, request)?, i + 1 < ways.len())
+                if Office.watched() { Office.tell(name, "{\"thinking\":${std.json.encode(model.model)}}") }
+                return true
+            } catch {
                 harness.agent.NoAnswer { why: .Busy, .. } => {}
                 _ => ?
             }
@@ -130,7 +135,7 @@ priv fn Calls.over(mut c: Calls, n: u64, move end: Result<harness.core.Reply, ha
         .Ok(reply) => .Replied { cost: s.call.profile.cost(reply.usage), reply }
         .Err(e) => .Failed { why: e.why, retry_after_ms: e.retry_after_ms }
     }
-    let name = s.name.clone()
+    let (name, model) = (s.name.clone(), s.call.profile.model.clone())
     s.close()
-    Office.answered(name, n, event)
+    Office.answered(name, n, event, model)
 }

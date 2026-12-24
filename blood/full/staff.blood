@@ -104,6 +104,7 @@ layer harness.host.Staff.Everyone(root: str, known: Shared<Mutex<Vec<harness.par
     }
     fn chores() -> i64 { chores(root) catch { std.sys.IoError { .. } => now() + 60_000 } }
     fn quiet() { harness.parts.Programs.tidy(true) }
+    fn answer(ask: std.json.Value) -> str { if harness.own.text(ask, "change") != "" { change(root, ask) } else { answer(root, known, ask) } }
 }
 
 fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }

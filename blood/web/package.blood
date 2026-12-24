@@ -1,0 +1,13 @@
+/// `harness web`: a page to talk with your agents, for a browser on this machine. It is a program of its
+/// own that knows only the socket every client uses, so a harness without it has none of this.
+Package {
+    name: "web"
+    version: "0.1.0"
+    entry: "harness.web.main"
+    deps: [
+        Dep { name: "line", caps: [.Clock, .Fs, .Net], allow_ffi: true },
+        Dep { name: "wire" },
+    ]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Stdio, .Tty]
+    test_caps: []
+}

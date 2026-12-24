@@ -12,6 +12,9 @@ pub service Staff {
     fn chores() -> i64
     /// Everyone has been resting for a moment. Whatever was only kept in case it is needed again goes now.
     fn quiet() {}
+    /// What a client gets to hear when it asks to see something or to change it: a line of JSON. It may
+    /// take a while, so it runs on a thread of its own, one question after the other.
+    fn answer(ask: std.json.Value) -> str
 }
 
 /// An agent can't be woken as it is. The owner sees why.
@@ -59,7 +62,9 @@ fn wake(desk: u64) needs { Office, Staff, harness.store.Shelf, std.sys.Clock } {
                 report(name, a.state())?
                 a.rest(std.num.max<i64>(until ?? 0, 0).to_u64())?
             }
-            if Office.rest(desk) { break }
+            // Those who watch hear that it is done, and what that came to.
+            let rested = if Office.watched() { rested(a.state()) } else { "" }
+            if Office.rest(desk) { if rested != "" { Office.tell(name, rested) }; break }
         }
         if !wanted { harness.store.Shelf.expect(name, std.u64.MAX, 0)?; Office.give_up(desk) }
         if !worker { Office.keep_warm(move a) }
@@ -78,6 +83,21 @@ fn wake(desk: u64) needs { Office, Staff, harness.store.Shelf, std.sys.Clock } {
         // The next try is a while away, unless something happens before.
         let _ = try harness.store.Shelf.expect(name, std.u64.MAX, (std.sys.Clock.wall().ns / 1_000_000 + 300_000).to_u64())
         Office.give_up(desk)
+    }
+}
+
+/// How someone is who rests. It still counts as busy while it waits for a model, and then this is empty.
+priv fn rested(s: harness.core.State) -> str {
+    if s.asking { return "" }
+    "{\"resting\":true,\"today\":${s.budget.spent},\"total\":${s.budget.total},\"context\":${s.context},\"workers\":${s.workers.len()}}"
+}
+
+/// Answers whatever clients want to know.
+priv fn reply() needs { Office, Staff } {
+    loop {
+        let all = Office.wonders()
+        if all.is_empty() { return }
+        for q in all { Office.reply(q.0, Staff.answer(q.1)) }
     }
 }
 
@@ -174,9 +194,10 @@ fn attend(at_once: u64, mut poller: std.sys.Poller, listener: std.os.Fd, socket:
                     task.join_ok()
                     Office.asleep(desk)
                 }
-                for desk in work.wake { lives.push_linear(Life { desk, task: fork { if desk == CHORES { Office.chores_done(Staff.chores()) } else { wake(desk) } } }) }
+                for desk in work.wake { lives.push_linear(Life { desk, task: fork { if desk == CHORES { Office.chores_done(Staff.chores()) } else if desk == WONDERS { reply() } else { wake(desk) } } }) }
                 calls.catch_up(mut poller)
                 guests.tell(work.lines)
+                guests.answer(work.answers)
                 // Someone who has just fallen asleep may already have mail.
                 let patience: Option<u64> = if !work.ended.is_empty() { .Some(0) } else if work.next == 0 { .None } else { .Some((work.next - now).to_u64() * 1_000_000) }
                 if lives.is_empty() { break patience }
@@ -217,6 +238,13 @@ fn Guests.tell(mut g: Guests, lines: Vec<(str, str)>) {
     }
 }
 
+/// Hands out answers. Whoever asked may have left.
+fn Guests.answer(mut g: Guests, answers: Vec<(u64, str)>) {
+    for a in answers {
+        if g.clients.find_index({ c => c.token == a.0 }) is .Some(i) { g.clients[i].say("", a.1) }
+    }
+}
+
 /// Waits until something happens, or for `patience`, and hears everyone out. False when one says to
 /// quit.
 fn Guests.attend(mut g: Guests, mut poller: std.sys.Poller, listener: std.os.Fd, patience: Option<u64>, mut calls: Calls) -> bool
@@ -226,6 +254,7 @@ fn Guests.attend(mut g: Guests, mut poller: std.sys.Poller, listener: std.os.Fd,
     for e in g.events {
         if e.token.raw == LISTENER {
             g.named = let_in(listener, g.named, mut poller, mut g.clients)
+            Office.guests(g.clients.len())
             continue
         }
         if e.token.raw > CALLS { calls.hear(e.token.raw); continue }
@@ -237,6 +266,7 @@ fn Guests.attend(mut g: Guests, mut poller: std.sys.Poller, listener: std.os.Fd,
         if !g.clients[i].gone { continue(i + 1) }
         let .Some(c) = g.clients.try_remove(i) else { break }
         c.close()
+        Office.guests(g.clients.len())
         continue(i)
     }
     true

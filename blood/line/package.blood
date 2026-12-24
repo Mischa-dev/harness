@@ -1,0 +1,8 @@
+/// What every face shares: the line to a running harness, and how untrusted words are shown.
+Package {
+    name: "line"
+    version: "0.1.0"
+    deps: [Dep { name: "net", caps: [.Clock, .Net] }]
+    caps: [.Clock, .Fs, .Net]
+    ffi: Ffi {}
+}
