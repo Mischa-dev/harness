@@ -1,0 +1,8 @@
+[
+  { "name": "adds", "command": "todo", "input": "buy tea", "kept": { "list": ["call Al"] }, "gives": "1. call Al\n2. buy tea", "keeps": { "list": ["call Al", "buy tea"] } },
+  { "name": "takes off", "command": "todo", "input": "done 1", "kept": { "list": ["call Al", "buy tea"] }, "gives": "Done: call Al", "keeps": { "list": ["buy tea"] } },
+  { "name": "knows what isn't there", "command": "todo", "input": "done 3", "gives": "There is no number 3." },
+  { "name": "the agent adds", "tool": "todo_add", "input": { "text": "rest" }, "gives": "It is on the list.", "keeps": { "list": ["rest"] } },
+  { "name": "the agent knows it", "on": "turn", "input": { "text": "hi" }, "kept": { "list": ["rest"] }, "gives": "The owner's list of what is to do:\n1. rest" },
+  { "name": "nothing to say", "on": "turn", "input": { "text": "hi" }, "gives": null }
+]

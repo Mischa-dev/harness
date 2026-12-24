@@ -29,6 +29,7 @@ pub layer Web.None: Web {
 }
 
 const AFTER_OUTSIDE: str = "this part has read words from outside, so it can't change anything any more"
+const WAITING: str = "waiting"
 const TOO_LATE: str = "it did something else this time than before, so it can't go on. Was it changed?"
 
 /// What one run leaves behind.
@@ -63,16 +64,38 @@ struct Run {
 /// What is left to do outside of a part is done right here and in `reach`. Everything that decides what it
 /// may do needs nothing, so there is one copy of it, whichever layers are around it.
 fn Run.play(r: Run, what: str, name: str, input: str, mut t: Trace) -> str
-    needs { harness.policy.Toolbox, harness.agent.Door, Web, std.sys.Fs } fails { Broken } {
-    let s = r.part.play(what, name, input, RUN)
-    while s.next() is .Some(asked) {
-        if harness.agent.Door.stopped() { s.give(.Err(stop("the owner said stop"))); continue }
-        t.asked += 1
-        if harness.own.text(asked.arguments, "what") == "tools" { t.tools = "[${std.text.join([spec_json(s) for s in r.gate().specs() if r.uses(s.name)], ",")}]" }
-        let wants: Result<Wants, harness.script.ToolProblem> = try r.serve(asked.arguments, r.looks(asked.arguments, t), mut t)
-        s.give(match move wants { .Ok(w) => try r.reach(w, asked.arguments, mut t), .Err(e) => .Err(e) })
+    needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } fails { Broken } {
+    let about = "$what $name"
+    if r.part.program is .Some(_) {
+        let e = End {}
+        let played = Programs.play(r.part, first_line(what, name, input, r.part.config)) { line => r.hear(line, mut t, mut e) }
+        return r.part.over(e, played, about)?
     }
-    ended(s.end())?
+    let s = r.part.script(what, name, input, RUN)
+    while s.next() is .Some(asked) { s.give(r.answer(asked.arguments, mut t)) }
+    let done = s.end()
+    let logs = std.text.join(done.logs, "\n")
+    let value: Result<str, Broken> = try ended(done)
+    r.part.jot(about, logs, if value is .Err(b) { .Some(b.clone()) } else { .None })
+    (move value)?
+}
+
+/// Does what a part asks for, or says why not. This is the only way there, for scripts and for programs.
+priv fn Run.answer(r: Run, op: std.json.Value, mut t: Trace) -> Result<std.json.Value, harness.script.ToolProblem>
+    needs { harness.policy.Toolbox, harness.agent.Door, Web, std.sys.Fs } {
+    if harness.agent.Door.stopped() { return .Err(stop("the owner said stop")) }
+    t.asked += 1
+    if harness.own.text(op, "what") == "tools" { t.tools = "[${std.text.join([spec_json(s) for s in r.gate().specs() if r.uses(s.name)], ",")}]" }
+    let wants: Result<Wants, harness.script.ToolProblem> = try r.serve(op, r.looks(op, t), mut t)
+    match move wants { .Ok(w) => try r.reach(w, op, mut t), .Err(e) => .Err(e) }
+}
+
+/// Hears a line from a program.
+priv fn Run.hear(r: Run, line: Option<str>, mut t: Trace, mut e: End) -> Next
+    needs { harness.policy.Toolbox, harness.agent.Door, Web, std.sys.Fs } {
+    if line is .None && harness.agent.Door.stopped() { return e.fails("the owner said stop") }
+    let wants = e.hear(line, t.outside)
+    match move wants { .Asks(op) => e.answers(r.answer(op, mut t), t.outside), .Goes(next) => next }
 }
 
 /// What comes of something a part asked for.
@@ -95,7 +118,7 @@ priv fn Run.reach(r: Run, wants: Wants, op: std.json.Value, mut t: Trace) -> std
         .Page(ask) => {
             let got = Web.fetch(ask) catch { harness.policy.ToolFailed { why } => fail wrong(why) }
             t.outside = true
-            json("{\"status\":${got.status},\"text\":${std.json.encode(got.text)}}")
+            json(page_text(got))
         }
         .Tools { calls, together } => {
             let results: Vec<str> = []
@@ -107,7 +130,7 @@ priv fn Run.reach(r: Run, wants: Wants, op: std.json.Value, mut t: Trace) -> std
                     r.took(out, mut t)?
                 }
                 if !together { return value_of(calls[0].name, (move done)?) }
-                results.push(match done { .Ok(text) => result(c.id, text, false), .Err(e) => { if e.stop { fail e }; result(c.id, e.message, true) } })
+                results.push(result_of(c.id, done)?)
             }
             json(results_of(results))
         }
@@ -115,18 +138,25 @@ priv fn Run.reach(r: Run, wants: Wants, op: std.json.Value, mut t: Trace) -> std
     }
 }
 
+fn page_text(got: Fetched) -> str { "{\"status\":${got.status},\"text\":${std.json.encode(got.text)}}" }
+
 /// For something that has read outside words: whether each call it asks for only looks. Nobody else
 /// needs to know, so nobody else has it worked out.
 priv fn Run.looks(r: Run, op: std.json.Value, t: Trace) -> Vec<bool> needs { harness.policy.Toolbox, std.sys.Fs } {
     let .Some(job) = r.job else { return [] }
     if !t.outside && !job.did.any({ d => d.what is .Text { outside: true, .. } }) { return [] }
-    let calls = items(op, "calls")
-    if harness.own.text(op, "op") == "call" { calls.push(op.clone()) }
+    let calls = calls_in(op)
     if calls.is_empty() { return [] }
     let gate = r.gate()
-    // These change the agent itself, which the gate doesn't mind.
-    let own: Vec<str> = ["remind", "cancel", "remember", "forget", "rest", "delegate"]
-    [{ let name = harness.own.text(c, "name"); !own.contains(name) && if gate.clear(name, arguments_of(c), false, 0) is .Go(cleared) { cleared.repeatable() } else { false } } for c in calls]
+    [c.name != "" && if gate.clear(c.name, c.arguments, false, 0) is .Go(cleared) { cleared.repeatable() } else { false } for c in calls]
+}
+
+/// Without the names of those that change the agent itself, which the gate doesn't mind.
+priv fn calls_in(op: std.json.Value) -> Vec<Call> {
+    let all = [call_of(c) for c in items(op, "calls")]
+    if harness.own.text(op, "op") == "call" { all.push(call_of(op)) }
+    for i in 0..all.len() { if ["remind", "cancel", "remember", "forget", "rest", "delegate", "dismiss"].any({ n => n == all[i].name }) { all[i].name = "" } }
+    all
 }
 
 priv fn stop(why: str) -> harness.script.ToolProblem { .{ message: why.clone(), stop: true } }
@@ -173,9 +203,13 @@ priv fn Run.serve_quick(r: Run, what: str, op: std.json.Value, mut t: Trace) -> 
 priv fn call_of(op: std.json.Value) -> Call { .{ id: harness.own.text(op, "id"), name: harness.own.text(op, "name"), arguments: arguments_of(op) } }
 
 /// What a call was given, as JSON text.
-priv fn arguments_of(op: std.json.Value) -> str { if op.get_view("args") is .Some(a) { std.json.encode(a.to_owned()) } else { "{}" } }
+fn arguments_of(op: std.json.Value) -> str { if op.get_view("args") is .Some(a) { std.json.encode(a.to_owned()) } else { "{}" } }
 
 priv fn result(id: str, text: str, failed: bool) -> str { "{\"result\":{\"id\":${std.json.encode(id)},\"text\":${std.json.encode(text)},\"failed\":$failed}}" }
+
+priv fn result_of(id: str, done: Result<str, harness.script.ToolProblem>) -> str fails { harness.script.ToolProblem } {
+    match done { .Ok(text) => result(id, text, false), .Err(e) => { if e.stop { fail e.clone() }; result(id, e.message, true) } }
+}
 
 /// The results of several calls, as a message for a model.
 priv fn results_of(all: Vec<str>) -> str { "{\"role\":\"user\",\"parts\":[${std.text.join(all, ",")}]}" }
@@ -371,7 +405,7 @@ priv fn wait(job: harness.core.Job, mut t: Trace, move event: harness.core.Event
     on_its_way(job, t) catch { e => { return e } }
     t.waits = true
     t.events.push(event)
-    stop("waiting")
+    stop(WAITING)
 }
 
 priv fn text_or_fail(came: harness.core.Came) -> str fails { harness.script.ToolProblem } {

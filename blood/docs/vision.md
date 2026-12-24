@@ -46,7 +46,7 @@ There is one idea of a part and one set of words for it. What differs is who car
 | Carrier | For | Cost at rest | One call | Contained by |
 | --- | --- | --- | --- | --- |
 | **A script**, one `.js` file run by the interpreter that Code Mode already has | most parts | nothing | tens of µs | having no way out but `host` |
-| **A program** in any language, lines of JSON on stdio, in bubblewrap | libraries, long work, whole engines | nothing until used, and it ends when idle | about 20 µs and the program's own time | processes, namespaces |
+| **A program** in any language, lines of JSON on stdio, in bubblewrap | libraries, long work, whole engines | nothing until used, and it ends when everyone rests | 0.1 to 0.2 ms, and 15 to 130 ms to start | processes, namespaces |
 | **A Blood layer**, compiled in | what is asked at every step, or replaces a service of ours | nothing | a function call | the compiler's `caps` |
 
 MCP servers stay what they are: tools of someone else's.

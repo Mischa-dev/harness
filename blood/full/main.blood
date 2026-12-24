@@ -49,7 +49,7 @@ pub fn main() -> u8 {
                 "tell" if given == 3 => tell(root, args[1], args[2])?
                 "log" if given == 2 || given == 3 => log(root, args[1], if given == 3 { args[2].parse_u64() ?? 40 } else { 40 })?
                 "servers" if given == 2 => review(root, args[1])?
-                "part" => return part_command(root, args[1..].to_vec())?
+                "part" => return part(args)?
                 "check" if given == 1 => { if !check(root)? { return 1 } }
                 "start" if given == 1 => provide { std.tasks.PoolTasks } { start(root)? }
                 "remove" if given == 2 => remove(root, args[1])?
@@ -66,6 +66,15 @@ pub fn main() -> u8 {
             harness.store.Corrupt { at } => { std.sys.Stdio.eprintln("The store is damaged at $at. Restore $root/store from a backup."); 1 }
         }
     }
+}
+
+/// Everything about parts that an owner does by hand is a program of its own. See `part.blood`.
+priv fn part(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let command = std.sys.command(beside("harness-part")?)
+    for a in args[1..] { std.sys.arg(mut command, a) }
+    let child = std.sys.spawn_io(command, .{ stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true })?
+    defer std.sys.IoChild.abort(move child)
+    loop { if child.wait_within(3_600_000_000_000)? is .Some(how) { return if how is .Code(n) { n } else { 1 } } }
 }
 
 /// Something the person at the terminal can put right.

@@ -7,6 +7,7 @@ Package {
     deps: [
         Dep { name: "core" },
         Dep { name: "small" },
+        Dep { name: "lines", caps: [.Clock, .Process] },
         Dep { name: "walls", caps: [.Fs] },
         Dep { name: "agent", caps: [.Clock, .Fs, .Random] },
     ]

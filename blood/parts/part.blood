@@ -3,6 +3,7 @@ namespace harness.parts
 
 pub struct Part {
     pub name: str
+    /// What it is written as. For a program these are those of its files that are text.
     pub source: str
     /// Tells this very content from any other.
     pub mark: str
@@ -10,9 +11,13 @@ pub struct Part {
     pub config: str = "{}"
     /// The models it can ask for by name.
     pub models: Vec<str> = []
+    /// The agent it works for. Two agents never share a running program.
+    pub agent: str = ""
     pub shape: Shape
-    /// Its file, run once.
-    priv ready: harness.script.Loaded
+    /// How it runs, if it is a program of its own.
+    pub program: Option<Program> = .None
+    /// Its file, run once, if it is a script.
+    priv ready: Option<harness.script.Loaded> = .None
 }
 
 /// What a part adds and what it needs, as it says itself.
@@ -64,6 +69,9 @@ pub struct Broken {
     pub line: u32 = 0
 }
 
+/// With the line, if there is one.
+fn Broken.told(b: Broken) -> str { if b.line > 0 { "line ${b.line}: ${b.why}" } else { b.why.clone() } }
+
 /// Its name decides what its tools are filed under, so it is as plain as an agent's.
 pub fn is_name(name: str) -> bool {
     if name == "" || name.len() > 32 { return false }
@@ -71,23 +79,40 @@ pub fn is_name(name: str) -> bool {
     true
 }
 
+/// Reads what was found. A program is asked what it is, so it runs for a moment, and nobody may do that before the owner
+/// agreed to these very files or looks at them now. It then rests for its first play for `agent`.
+pub fn Part.of(name: str, f: Found, mark: str, fence: Fence, agent: str) -> Part needs { Programs, std.sys.Fs } fails { Broken } {
+    if f.folder == "" { return Part.read(name, f.seen)? }
+    if !is_name(name) { fail Broken { why: BAD_NAME } }
+    let source = ""
+    let program = f.program(fence, mut source)?
+    let p = Part { name: name.clone(), source, mark: mark.clone(), agent: agent.clone(), shape: Shape { needs: Needs {} }, program: .Some(program) }
+    p.shape = shape_of(std.json.Value.parse(p.told()?) ?? .Null)?
+    p
+}
+
+priv const BAD_NAME: str = "a part's name has small letters, digits, - and _"
+
 pub fn Part.read(name: str, source: str) -> Part fails { Broken } {
-    if !is_name(name) { fail Broken { why: "a part's name has small letters, digits, - and _" } }
+    if !is_name(name) { fail Broken { why: BAD_NAME } }
     let ready = harness.script.load("$PRELUDE$source\n})();\nreturn __go", ["__host"], harness.script.Limits { before: lines_before(), ..LOOK }, EARLY) catch {
         harness.script.Problem { message, line } => fail Broken { why: message, line }
     }
-    let p = Part { name: name.clone(), source: source.clone(), mark: mark_of(source), shape: Shape { needs: Needs {} }, ready: move ready }
-    let s = p.play("describe", "", "null", LOOK)
+    let p = Part { name: name.clone(), source: source.clone(), mark: mark_of(source), shape: Shape { needs: Needs {} }, ready: .Some(move ready) }
+    let s = p.script("describe", "", "null", LOOK)
     let _ = s.next()
     let told = ended(s.end())?
     p.shape = shape_of(std.json.Value.parse(told) ?? .Null)?
     p
 }
 
+/// Whether what was found now is still this.
+pub fn Part.is_still(p: Part, seen: str) -> bool { if p.program is .Some(g) { g.stamp == seen } else { p.source == seen } }
+
 pub fn mark_of(source: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(source)))[..24].clone() }
 
 /// Nothing may be asked for while it only says what it is.
-priv const EARLY: str = "`host` works only inside the functions of a part, not while its file is read"
+const EARLY: str = "`host` works only inside the functions of a part, not while its file is read"
 
 /// Plenty for looking at what a file has, and quickly over.
 priv const LOOK: harness.script.Limits = harness.script.Limits { steps: 2_000_000, bytes: 16_777_216, source: MOST_SOURCE + 16_384 }
@@ -95,8 +120,8 @@ pub const RUN: harness.script.Limits = harness.script.Limits { source: MOST_SOUR
 pub const MOST_SOURCE: u64 = 262_144
 
 /// One of its functions, ready to run.
-fn Part.play(p: Part, what: str, name: str, input: str, limits: harness.script.Limits) -> harness.script.Script {
-    p.ready.call([std.json.encode(what), std.json.encode(name), input.clone(), p.config.clone()], limits)
+fn Part.script(p: Part, what: str, name: str, input: str, limits: harness.script.Limits) -> harness.script.Script {
+    if p.ready is .Some(ready) { ready.call([std.json.encode(what), std.json.encode(name), input.clone(), p.config.clone()], limits) } else { harness.script.start("", [], limits) }
 }
 
 /// The JSON it returned.

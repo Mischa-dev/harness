@@ -4,9 +4,9 @@ The baseline is commit `fbd3f19`. `python3 tools/gate.py --exact` measures all o
 
 | File | Baseline | Now | First budget | Budget now |
 | --- | --- | --- | --- | --- |
-| `tiny`, the smallest agent | 741 KB | 804 KB | +2% | +9% |
+| `tiny`, the smallest agent | 741 KB | 806 KB | +2% | +9% |
 | `libharness.so` | 854 KB | 926 KB | +2% | +9% |
-| `harness`, the standard program | 1,951 KB | 2,229 KB | +5% | +15% |
+| `harness`, the standard program | 1,951 KB | 2,241 KB | +5% | +15% |
 | `broker` | 172 KB | 172 KB | +2% | +2% |
 
 The first three budgets were set before parts were built, and weren't kept. They were raised here, by hand, for these reasons:
@@ -17,6 +17,10 @@ The first three budgets were set before parts were built, and weren't kept. They
 - **OpenAI's Responses format, 14 KB, only in `harness`.**
 
 What was tried to get it back: one path through the layers instead of three (−50 KB, kept), scripts that stop at a tool instead of a service that calls it (−9 KB, kept), one call of `State.ask` instead of two (no change), and moving parts into a file of their own (it would save `harness` 170 KB, and cost everyone with a part a second program and 1.4 MB of memory, so not done).
+
+**Parts that are programs added 11 KB to `harness`**, and 170 KB before the commands of `harness part` moved into a program of their own. `harness-part` is 1,294 KB on the disk. It only runs while someone types such a command, so it takes no memory at rest. That is the difference to moving parts themselves, which is ruled out above. Everything that is installed is 1.3 MB larger for it, and the SDKs are text.
+
+The same source can give a program that is 3 KB larger or smaller, depending on the folder it is built in. A step of that size says nothing.
 
 Memory at rest: the agent's own is the same. With its share of code it is 7% more, because the file is larger.
 

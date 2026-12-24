@@ -2,7 +2,7 @@
 namespace harness.parts
 
 pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Policy): harness.agent.Moments
-    needs { harness.policy.Toolbox, harness.agent.Door, Web, std.sys.Fs } {
+    needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } {
     /// Routines are reminders that nobody sees: `part:NAME` with what to run. Only what changed is written.
     fn woke(state: harness.core.State, now: i64, rules: harness.core.Rules) -> Vec<harness.core.Event> {
         let out: Vec<harness.core.Event> = []
@@ -35,7 +35,7 @@ pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Po
         for p in parts {
             if !p.stands_at("arrive") { continue }
             let input = "{\"from\":${std.json.encode(from)},\"text\":${std.json.encode(now_text)},\"trust\":\"${trust_name(trust)}\",\"urgent\":$now_urgent,\"to\":${std.json.encode(reply_to)}}"
-            let done: Result<Quick, Broken> = try quick(p, walls, "on", "arrive", input, me)
+            let done: Result<Quick, Broken> = try quick(p, walls, "on", "arrive", input, me, trust == .Outside)
             match done {
                 .Ok(q) => {
                     out.append_cloned(q.events)
@@ -56,12 +56,12 @@ pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Po
     fn recall(me: harness.policy.Caller, mut out: Vec<harness.core.Event>) -> Option<str> {
         for p in parts {
             if !p.shape.recall { continue }
-            let done: Result<Quick, Broken> = try quick(p, walls, "recall", "", "{\"text\":${std.json.encode(waiting(me.state))}}", me)
+            let done: Result<Quick, Broken> = try quick(p, walls, "recall", "", "{\"text\":${std.json.encode(waiting(me.state))}}", me, false)
             match done {
                 .Ok(q) => {
                     out.append_cloned(q.events)
                     if q.outside { out.push(raw_words(p)); continue }
-                    return .Some(if json(q.value) is .Str { value } { value.clone() } else if q.value == "null" { "" } else { q.value.clone() })
+                    return .Some(if q.value == "null" { "" } else { words_of(json(q.value)) })
                 }
                 .Err(b) => out.push(trouble(p, b))
             }
@@ -75,7 +75,7 @@ pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Po
             if !p.stands_at("ask") { continue }
             let input = "{\"system\":${std.json.encode(request.system)},\"tools\":${std.json.encode([t.name.clone() for t in request.tools])},\"messages\":[${std.text.join([message_json(m) for m in request.messages], ",")}]}"
             let done = try {
-                let q = quick(p, walls, "on", "ask", input, me)?
+                let q = quick(p, walls, "on", "ask", input, me, false)?
                 if q.value != "null" { change(mut request, json(q.value), p.models) catch { harness.script.ToolProblem { message, .. } => fail Broken { why: message } } }
                 q.events.clone()
             } 
@@ -97,7 +97,7 @@ pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Po
 priv fn trust_name(t: harness.core.Trust) -> str { match t { .Owner => "owner", .Team => "team", .Outside => "outside" } }
 
 fn trouble(p: Part, b: Broken) -> harness.core.Event {
-    .Trouble { part: p.name.clone(), what: if b.line > 0 { "line ${b.line}: ${b.why}" } else { b.why.clone() } }
+    .Trouble { part: p.name.clone(), what: b.told() }
 }
 
 priv fn raw_words(p: Part) -> harness.core.Event {
@@ -109,12 +109,12 @@ priv fn waiting(s: harness.core.State) -> str { std.text.join([a.text.clone() fo
 
 /// The texts of all parts that stand at a moment, as one event.
 priv fn words_at(parts: Vec<Part>, walls: harness.policy.Policy, moment: str, input: str, me: harness.policy.Caller, event: str -> harness.core.Event) -> Vec<harness.core.Event>
-    needs { harness.policy.Toolbox, harness.agent.Door, Web, std.sys.Fs } {
+    needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } {
     let out: Vec<harness.core.Event> = []
     let said: Vec<str> = []
     for p in parts {
         if !p.stands_at(moment) { continue }
-        let done: Result<Quick, Broken> = try quick(p, walls, "on", moment, input, me)
+        let done: Result<Quick, Broken> = try quick(p, walls, "on", moment, input, me, false)
         match done {
             .Ok(q) => {
                 out.append_cloned(q.events)
@@ -142,8 +142,8 @@ priv fn change(mut request: harness.core.Request, v: std.json.Value, models: Vec
 }
 
 /// Runs a job from its start until it wants something new, or is done.
-priv fn drive(parts: Vec<Part>, walls: harness.policy.Policy, job: harness.core.Job, me: harness.policy.Caller) -> harness.agent.Driven
-    needs { harness.policy.Toolbox, harness.agent.Door, Web, std.sys.Fs } {
+fn drive(parts: Vec<Part>, walls: harness.policy.Policy, job: harness.core.Job, me: harness.policy.Caller) -> harness.agent.Driven
+    needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } {
     let found = parts.find_index { p => if job.part == "" { p.shape.loop_ } else { p.name == job.part } }
     let .Some(i) = found else { return .{ events: [.Settled { job: job.n, words: "the part it belongs to isn't on any more", failed: true }] } }
     let p = parts[i]
@@ -159,7 +159,7 @@ priv fn drive(parts: Vec<Part>, walls: harness.policy.Policy, job: harness.core.
         .Err(b) => events.push(.Settled { job: job.n, words: failed_words(p, b), failed: true })
         .Ok(value) => {
             let v = json(value)
-            let words = if v is .Str { value } { value.clone() } else if value == "null" { "" } else { value }
+            let words = if value == "null" { "" } else { words_of(v) }
             // It ended before it asked for all that it had asked for the last time.
             let end = the_end(words)
             if t.given < job.did.count({ d => d.asked != end && !(d.what is .Report { .. }) }) {

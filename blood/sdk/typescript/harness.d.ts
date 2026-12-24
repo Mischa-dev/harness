@@ -1,0 +1,120 @@
+// The words of a part, for an editor. A part in one .js file has them without an import, and starts with
+//
+//   /// <reference path="./harness.d.ts" />
+//
+// A program for Node imports the same from "./harness-part.mjs". docs/parts.md says what each does.
+
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+/** `{ who: "string who it is", "loud?": "boolean", size: ["s", "m"] }`, or a JSON schema for an object. */
+type Inputs = { [name: string]: string | string[] | object };
+/** What a function gives back. A Node program may give a promise of it. */
+type Gives<T> = T | Promise<T>;
+
+interface About {
+  /** What it does, in one sentence for its owner. */
+  about?: string;
+  /** The version of these words it is written for. */
+  api?: 1;
+  /** What it may reach for. The owner sees this and agrees to it. */
+  needs?: {
+    /** Tools of the agent by name, or "*". */
+    tools?: string[];
+    /** "api.example.com" to read there, and "write api.example.com" to change things too. */
+    reach?: string[];
+    /** Keys by name. The part never sees them. */
+    secrets?: string[];
+    /** `host.ask`, which costs money. */
+    model?: boolean;
+    /** `host.look`: the conversation, notes, reminders, workers and money. */
+    look?: boolean;
+  };
+}
+
+interface ToolMore {
+  /** It changes nothing. So it may run again, and it can't change anything by mistake. */
+  reads?: boolean;
+  /** It takes the place of the agent's tool with this name. */
+  replaces?: boolean;
+  /** Why the owner has to say yes first, or a function that says so for one call. */
+  ask?: string | ((input: any, host: Host) => Gives<string | null | undefined | false | void>);
+}
+
+interface Call { id?: string; name: string; args?: any }
+interface Piece { text?: string; call?: Call; result?: { id: string; text: string; failed: boolean }; image?: { media: string; name: string }; raw?: string }
+interface Message { role: "user" | "agent"; parts: Piece[]; at?: number }
+interface Reply extends Message { text: string; calls: Required<Call>[]; /** `news`: something urgent arrived and the question was given up. See `host.news`. */ stop: "done" | "calls" | "length" | "refused" | "news"; tokens: { input: number; output: number; cached: number } }
+interface Question {
+  messages: (string | Message)[];
+  /** Who it should be. Without it, it is the agent. */
+  system?: string;
+  /** All tools of the agent, or some by name. With a description it is one of your own, and you get the call back. */
+  tools?: boolean | (string | { name: string; description: string; inputs?: Inputs; parameters?: object })[];
+  /** Another model of the agent, by its owner's name for it. */
+  model?: string;
+  max_output?: number;
+}
+interface Fetched { status: number; text: string; json(): any }
+interface FetchMore { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; headers?: { [name: string]: string }; body?: string | Json; /** The name of a key. */ secret?: string }
+
+interface Host {
+  /** What the owner set for this part, with `harness part set`. */
+  config: { [key: string]: any };
+  /** Uses a tool of the agent. */
+  call(name: string, args?: object): any;
+  /** Uses several at once, such as `reply.calls`, and gives one message with all results. */
+  run(calls: (Call | [string, object?])[]): Message;
+  fetch(url: string, more?: FetchMore): Fetched;
+  /** Asks a model. Only in a job: a loop, a command or a routine. */
+  ask(question: string | Question): Reply;
+  /** What this part keeps in this agent. */
+  get(key: string): any;
+  set(key: string, value: Json): void;
+  remove(key: string): void;
+  keys(): string[];
+  /** Milliseconds since 1970. */
+  now(): number;
+  random(): number;
+  say(text: string, to?: string): any;
+  /** Wakes the agent with these words. */
+  wake(text: string): void;
+  recall(words: string): any;
+  look(what: "me" | "tools" | "models" | "notes" | "due" | "workers" | "money" | "messages" | "earlier", most?: number): any;
+  /** Only in a job. It may take days, and goes on after a restart. */
+  sleep(minutes: number): void;
+  until(at: number): void;
+  /** Sends a worker to do something, and `wait` gives what it brings back. `work` is both. */
+  start(task: string, more?: { changes?: string[] }): number;
+  wait(worker: number): string;
+  /** Waits for whichever of them is done first. */
+  waitAny(workers: number[]): { worker: number; report: string };
+  /** What arrived for this turn since the last time. Only in a loop. */
+  news(): { from: string; text: string }[];
+  work(task: string, more?: { changes?: string[] }): string;
+}
+
+interface Moments {
+  /** Something arrived. Give back what should change of it, or `{ drop: true }`. */
+  arrive: (message: { from: string; text: string; trust: "owner" | "team" | "outside"; urgent: boolean; to: string }, host: Host) => Gives<{ text?: string; urgent?: boolean; drop?: boolean } | null | undefined | void>;
+  /** A turn starts. The text you give back is added to it. */
+  turn: (turn: { text: string }, host: Host) => Gives<string | null | undefined | void>;
+  /** A request goes to the model. Give back what should change of it. */
+  ask: (request: { system: string; tools: string[]; messages: Message[] }, host: Host) => Gives<{ system?: string; tools?: string[]; messages?: Message[] } | null | undefined | void>;
+  /** A tool is about to be used. */
+  call: (call: { name: string; args: any }, host: Host) => Gives<{ refuse: string } | { ask: string } | null | undefined | void>;
+  /** A tool has answered. Give back another text for the agent. */
+  result: (result: { name: string; args: any; text: string; outside: boolean }, host: Host) => Gives<string | object | null | undefined | void>;
+  /** A turn is about to end with these words. A text you give back sends the agent on. */
+  settle: (end: { text: string; step: number }, host: Host) => Gives<string | null | undefined | false | void>;
+}
+
+declare function part(about: About): void;
+declare function tool(name: string, description: string, inputs: Inputs, run: (input: any, host: Host) => any, more?: ToolMore): void;
+/** The owner types `/name words`, and no model is asked. */
+declare function command(name: string, about: string, run: (words: string, host: Host) => any): void;
+/** `when` is "08:00", "weekdays 08:00", "monday 08:00" or a number of minutes. */
+declare function every(when: string | number, name: string, run: (host: Host) => any): void;
+declare function on<M extends keyof Moments>(moment: M, run: Moments[M]): void;
+/** Adds a text to what the agent always knows. */
+declare function section(text: string): void;
+declare function recall(run: (about: { text: string }, host: Host) => any): void;
+declare function loop(run: (turn: { text: string; to: string }, host: Host) => any): void;

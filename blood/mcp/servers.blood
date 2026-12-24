@@ -167,7 +167,7 @@ priv fn tidy_places(places: Shared<Mutex<Vec<Option<Open>>>>) needs { std.sys.Cl
             let place: Option<Open> = std.mem.replace(mut all[i], .None)
             match move place {
                 .Some(o) => {
-                    if o.child.len() > 0 && now > o.used + IDLE { o.close() }
+                    if o.talk.runs() && now > o.used + IDLE { o.close() }
                     put(mut all, i, move o)
                 }
                 .None => {}

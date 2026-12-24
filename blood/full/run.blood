@@ -61,7 +61,7 @@ fn beside(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     path
 }
 
-bundle Machine = { std.sys.Host, std.os.Libc, harness.net.Usual }
+pub bundle Machine = { std.sys.Host, std.os.Libc, harness.net.Usual }
 
 fn start(root: str) needs { Machine, std.tasks.Tasks } fails { std.sys.IoError, harness.settings.Problem, Oops } {
     let home = harness.home.Home.read(root)?
@@ -78,14 +78,14 @@ fn start(root: str) needs { Machine, std.tasks.Tasks } fails { std.sys.IoError, 
     }
     defer harness.store.put_away(move store)
     let values = harness.mcp.values_for(servers)
-    let known: Shared<Mutex<Vec<harness.parts.Part>>> = Shared.new_mutex<Vec<harness.parts.Part>>([])
+    let known = no_parts_yet()
     defer Shared.release_mutex(move known)
-    provide { harness.mcp.Http.Broker(address_of(home), []), harness.parts.Web.Live(address_of(home), harness.page.Setup.of([]).proxy), Broker.Of(root.clone()), Known.Recent(known) } {
+    provide { harness.mcp.Http.Broker(address_of(home), []), harness.parts.Web.Live(address_of(home), harness.page.Setup.of([]).proxy), harness.parts.Programs.Sandbox(root.clone()), Broker.Of(root.clone()) } {
         Broker.up()?
         provide { harness.mcp.Servers.Live(servers, values) } {
             provide { harness.workspace.Workspace.Live, harness.store.Shelf.Open(store) } {
                 provide { harness.host.Office.Open(root.clone(), house.board, house.bell) } {
-                    provide { harness.host.Staff.Everyone(root.clone()) } { house.serve(root, home.at_once)? }
+                    provide { harness.host.Staff.Everyone(root.clone(), known) } { house.serve(root, home.at_once)? }
                 }
             }
         }

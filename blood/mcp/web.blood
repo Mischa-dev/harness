@@ -43,7 +43,7 @@ pub fn Head.get(h: Head, name: str) -> str {
 /// Posts a message and waits for the answer to `id`, if it has one.
 fn Open.post(mut o: Open, server: str, url: str, message: str, id: Option<u64>, until: u64) -> Word
     needs { Http } fails { Trouble } {
-    o.input.clear()
+    o.talk.input.clear()
     o.event.clear()
     let status: u64 = 0
     let kind = ""
@@ -57,14 +57,14 @@ fn Open.post(mut o: Open, server: str, url: str, message: str, id: Option<u64>, 
             let session = head.get("mcp-session-id")
             if status / 100 == 2 && session != "" && is_visible(session) { o.session = session }
         }
-        o.heard += piece.len
-        if status / 100 != 2 || id is .None || o.heard > MOST { false } else {
-            o.input.push_bytes(piece)
+        o.talk.heard += piece.len
+        if status / 100 != 2 || id is .None || o.talk.heard > MOST { false } else {
+            o.talk.input.push_bytes(piece)
             if kind.starts_with("text/event-stream") { word = o.hear_events(url, id ?? 0, until) }
             word is .Nothing
         }
     }
-    if word is .Nothing && status / 100 == 2 && id is .Some(n) { word = read_word(o.input.view_of(), n) }
+    if word is .Nothing && status / 100 == 2 && id is .Some(n) { word = read_word(o.talk.input.view_of(), n) }
     if word is .Answer(_) | .Refused { .. } { return word }
     if status == 0 {
         let reached = if sent is .Err(e) { e.sent } else { true }
@@ -72,7 +72,7 @@ fn Open.post(mut o: Open, server: str, url: str, message: str, id: Option<u64>, 
     }
     if status / 100 == 2 {
         if id is .None { return .Nothing }
-        let what = if o.heard > MOST { "said far too much" } else { "gave no answer" }
+        let what = if o.talk.heard > MOST { "said far too much" } else { "gave no answer" }
         fail Trouble { why: "the server `$server` $what", kind: .Unsure }
     }
     let given: Option<u64> = try wait.trim().parse_u64()
@@ -98,9 +98,9 @@ fn Open.letter(o: Open, url: str, message: str, until: u64) -> Post {
 fn Open.hear_events(mut o: Open, url: str, id: u64, until: u64) -> Word needs { Http } {
     let at: u64 = 0
     let word: Word = .Nothing
-    while word is .Nothing && std.bytes.find_byte_opt(o.input.view_of()[at..o.input.len()], '\n') is .Some(n) {
+    while word is .Nothing && std.bytes.find_byte_opt(o.talk.input.view_of()[at..o.talk.input.len()], '\n') is .Some(n) {
         let end = at + n
-        let line = o.input.view_of()[at..end]
+        let line = o.talk.input.view_of()[at..end]
         at = end + 1
         if line.len > 0 && line[line.len - 1] == '\r' { line = line[0..line.len - 1] }
         if line.starts_with(b"data:") {
@@ -121,7 +121,7 @@ fn Open.hear_events(mut o: Open, url: str, id: u64, until: u64) -> Word needs { 
             _ => word = heard
         }
     }
-    o.input.consume(at)
+    o.talk.input.consume(at)
     word
 }
 

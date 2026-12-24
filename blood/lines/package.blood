@@ -1,0 +1,8 @@
+/// A program on this machine that is spoken to line by line. MCP servers and parts of other people's
+/// making are both that.
+Package {
+    name: "lines"
+    version: "0.1.0"
+    caps: [.Clock, .Process]
+    test_caps: [.Clock, .Process]
+}

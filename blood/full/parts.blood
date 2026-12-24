@@ -3,64 +3,50 @@ namespace harness.full
 
 const MOST_FETCHED: u64 = 1_048_576
 
-fn file_of(root: str, part: str) -> str { "$root/parts/$part.js" }
+/// Where a part is: a folder if there is one with this name, or else a script.
+fn place_of(root: str, part: str) -> str needs { std.sys.Fs } {
+    if std.sys.Fs.exists("$root/parts/$part/${harness.parts.MANIFEST}") ?? false { "$root/parts/$part" } else { "$root/parts/$part.js" }
+}
 
 /// Parts that were read before, for whichever agent. A file is still looked at each time, and one that
 /// differs by a byte is another part.
-service Known {
-    fn find(name: str, source: str) -> Option<harness.parts.Part>
-    fn keep(p: harness.parts.Part)
-}
-
-layer Known.Nothing: Known {
-    fn find(_name: str, _source: str) -> Option<harness.parts.Part> { .None }
-    fn keep(_p: harness.parts.Part) {}
-}
+fn no_parts_yet() -> Shared<Mutex<Vec<harness.parts.Part>>> { Shared.new_mutex<Vec<harness.parts.Part>>([]) }
 
 priv const MOST_KNOWN: u64 = 64
 
-layer Known.Recent(kept: Shared<Mutex<Vec<harness.parts.Part>>>): Known {
-    fn find(name: str, source: str) -> Option<harness.parts.Part> {
-        kept.with_mutex { mut all =>
-            for p in all { if p.name == name && p.source == source { return .Some(p.clone()) } }
-            .None
-        }
-    }
-    fn keep(p: harness.parts.Part) {
-        kept.with_mutex { mut all =>
-            all.retain { old => old.name != p.name }
-            if all.len() >= MOST_KNOWN { let _ = try { all.remove(0)? } }
-            all.push(p.clone())
-        }
-    }
-}
-
 /// The parts of one agent. One that can't be used stops the agent, because nobody else knows what it was
 /// there to prevent.
-fn parts_of(root: str, me: harness.home.Agent) -> Vec<harness.parts.Part> needs { Known, std.sys.Fs } fails { harness.settings.Problem } {
+fn parts_of(home: harness.home.Home, me: harness.home.Agent, known: Shared<Mutex<Vec<harness.parts.Part>>>) -> Vec<harness.parts.Part>
+    needs { harness.parts.Programs, std.sys.Fs } fails { harness.settings.Problem } {
     let out: Vec<harness.parts.Part> = []
     for line in me.parts {
-        if line.mark == "off" { continue }
-        let file = file_of(root, line.name)
-        let bytes = std.sys.Fs.read(file) catch { _ => fail line.at.wrong("there is no part `${line.name}`, or its file can't be read: $file") }
-        let source = std.text.from_utf8_lossy(bytes)
-        let known = Known.find(line.name, source)
-        let mark = if known is .Some(p) { p.mark.clone() } else { harness.parts.mark_of(source) }
+        if line.mark == "off" || line.mark.starts_with("off ") { continue }
+        let place = place_of(home.root, line.name)
+        let found = harness.parts.Found.at(place, true) catch { harness.parts.Broken { why, .. } => fail line.at.wrong("the part `${line.name}` can't be read: $why") }
+        let old: Option<harness.parts.Part> = known.with_mutex { mut all => if all.find_index({ p => p.name == line.name && p.is_still(found.seen) }) is .Some(i) { .Some(all[i].clone()) } else { .None } }
+        let mark = if old is .Some(p) { p.mark.clone() } else { found.mark() catch { harness.parts.Broken { why, .. } => fail line.at.wrong(why) } }
         if line.mark != "any" && line.mark != mark {
             let what = if line.mark == "" { "you haven't agreed to what the part `${line.name}` may do" } else { "the part `${line.name}` isn't what you agreed to any more" }
             fail line.at.wrong("$what. Look at it and decide with `harness part add ${line.name} ${me.name}`")
         }
-        let p = if known is .Some(p) { p.clone() } else {
-            let read = harness.parts.Part.read(line.name, source) catch { harness.parts.Broken { why, line } => fail harness.settings.Problem { file, line: line.to_u64(), what: why } }
-            Known.keep(read)
+        let p = if old is .Some(p) { p.clone() } else {
+            let read = harness.parts.Part.of(line.name, found, mark, fence_of(home), me.name) catch { harness.parts.Broken { why, line } => fail harness.settings.Problem { file: place, line: line.to_u64(), what: why } }
+            known.with_mutex { mut all =>
+                all.retain { p => p.name != read.name }
+                if all.len() >= MOST_KNOWN { let _ = all.try_remove(0) }
+                all.push(read.clone())
+            }
             read
         }
         p.config = "{${line.config}}"
         p.models = me.all_models()
+        p.agent = me.name.clone()
         out.push(p)
     }
     out
 }
+
+fn fence_of(home: harness.home.Home) -> harness.parts.Fence { .{ bwrap: home.bwrap.clone(), shows: home.programs.clone() } }
 
 /// Through the broker with a key, or straight to a public address without one.
 layer harness.parts.Web.Live(address: harness.net.Address, proxy: str): harness.parts.Web needs { harness.net.Host, std.sys.Dns, std.sys.Process } {
@@ -103,212 +89,4 @@ priv fn with_key(address: harness.net.Address, ask: harness.parts.Fetch) -> harn
     let text = std.text.from_utf8_lossy(body.view_of())
     if response.status == 404 && text.contains("no such route") { fail harness.policy.ToolFailed { why: "the broker has no key called `${ask.secret}`" } }
     .{ status: response.status, text }
-}
-
-// The owner's side
-
-const PART_USAGE: str = """
-harness part                       the parts there are, and who has them
-harness part new NAME              write a first part to start from
-harness part check FILE            look for mistakes in one
-harness part try FILE NAME [JSON]  run one of its tools or commands here, without an agent
-harness part add FILE [AGENT]      see what it may do, and agree. FILE can be an https address
-harness part add NAME [AGENT]      the same for one that is already here
-harness part show NAME             what it does and may do
-harness part set NAME KEY VALUE [AGENT]   one of its settings
-harness part off NAME [AGENT]      switch it off, and keep its settings
-harness part remove NAME           off for everyone, and gone
-"""
-
-const FIRST: str = r#"// What it is for, and what it needs beyond its own code. The owner sees this before it counts.
-part({ about: "Says hello" });
-
-// A tool the model can use. Write "string", "number", "integer", "boolean", "object" or "string[]", and then what it
-// is. A `?` after the name makes it optional.
-tool("greet", "Greets someone by name", { who: "string who to greet", "loud?": "boolean" },
-  ({ who, loud }) => loud ? `HELLO ${who.toUpperCase()}!` : `Hello ${who}.`);
-
-// A command for the owner, that needs no model: /greet Bo
-command("greet", "Says hello", who => `Hello ${who || "you"}.`);
-
-// More: every("weekdays 08:00", "name", host => "..."), on("call", c => ...), loop((turn, host) => ...).
-// They are in docs/parts.md.
-"#
-
-fn part_command(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.sys.IoError, Oops, harness.settings.Problem } {
-    let given = args.len()
-    let what = if given == 0 { "" } else { args[0].clone() }
-    match what {
-        "" => list_parts(root)?
-        "new" if given == 2 => new_part(args[1])?
-        "check" if given == 2 => { let p = read_part(args[1])?; show_part(p); say("\nNothing is wrong with it.\n") }
-        "try" if given == 3 || given == 4 => return try_part(args[1], args[2], if given == 4 { args[3] } else { "" })?
-        "add" if given == 2 || given == 3 => add_part(root, args[1], if given == 3 { args[2].clone() } else { first_agent(root)? })?
-        "show" if given == 2 => show_part(part_here(root, args[1])?)
-        "set" if given == 4 || given == 5 => set_part(root, args[1], args[2], args[3], if given == 5 { args[4].clone() } else { first_agent(root)? })?
-        "off" if given == 2 || given == 3 => {
-            let name = if given == 3 { args[2].clone() } else { first_agent(root)? }
-            if !change_settings(root, name, args[1], "part ${args[1]} off", false)? { fail oops("$name has no part called ${args[1]}.") }
-            say("${args[1]} is off for $name.\n")
-        }
-        "remove" if given == 2 => {
-            let file = file_of(root, args[1])
-            if !harness.parts.is_name(args[1]) || !std.sys.Fs.exists(file)? { fail oops("There is no part called ${args[1]}.") }
-            for name in harness.host.agents_in(root)? { let _ = change_settings(root, name, args[1], "", true)? }
-            std.sys.Fs.remove(file)?
-            say("${args[1]} is gone.\n")
-        }
-        _ => { std.sys.Stdio.eprintln(PART_USAGE.trim_end()); return 2 }
-    }
-    0
-}
-
-/// `weather` for `some/where/weather.js`.
-priv fn name_in(path: str) -> str {
-    let end = path[(path.rfind("/") ?? { return path[..path.rfind(".js") ?? path.len()].clone() }) + 1..]
-    end[..end.rfind(".js") ?? end.len()].clone()
-}
-
-/// Reads a part from anywhere. Mistakes name the file and the line.
-priv fn read_part(path: str) -> harness.parts.Part needs { Machine } fails { Oops } {
-    let source = if path.starts_with("https://") {
-        let got = harness.page.fetch(path, .{}, harness.page.Setup.of([])) catch { harness.page.NotThere { why } => fail oops(why) }
-        if got.status != 200 { fail oops("$path answers with status ${got.status}.") }
-        std.text.from_utf8_lossy(got.body.view_of())
-    } else {
-        let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { kind, .. } => fail oops("$path: ${kind.message()}") }
-        std.text.from_utf8_lossy(bytes)
-    }
-    harness.parts.Part.read(name_in(path), source) catch {
-        harness.parts.Broken { why, line } => fail oops(if line > 0 { "$path:$line: $why" } else { "$path: $why" })
-    }
-}
-
-priv fn part_here(root: str, name: str) -> harness.parts.Part needs { Machine } fails { std.sys.IoError, Oops } {
-    if !harness.parts.is_name(name) || !std.sys.Fs.exists(file_of(root, name))? { fail oops("There is no part called ${plain(name)} here. `harness part` shows those there are.") }
-    read_part(file_of(root, name))?
-}
-
-/// What its author wrote goes on one plain line each, so that it can't look like anything but that.
-priv fn show_part(p: harness.parts.Part) needs { std.sys.Stdio } {
-    say("${p.name}: ${if p.shape.about == "" { "(it doesn't say what it is for)" } else { brief(p.shape.about) }}\n")
-    for (heading, lines) in p.consent() {
-        if lines.is_empty() { continue }
-        say("\n$heading\n")
-        for l in lines { say("  ${brief(l)}\n") }
-    }
-    if p.shape.needs == (harness.parts.Needs {}) { say("\nIt has no use of anything else: no other tools, no network, no model.\n") }
-}
-
-priv fn list_parts(root: str) needs { Machine } fails { std.sys.IoError, Oops } {
-    let files = std.sys.Fs.list("$root/parts") catch { _ => [] }
-    let names = [f.name[..f.name.len() - 3].clone() for f in files if f.name.ends_with(".js")]
-    harness.small.sort(mut names) { a, b => a < b }
-    if names.is_empty() { say("There are no parts yet. `harness part new NAME` writes a first one.\n\n$PART_USAGE"); return }
-    for name in names {
-        let who: Vec<str> = []
-        for a in harness.host.agents_in(root)? {
-            let bytes = std.sys.Fs.read("$root/agents/$a/settings") catch { _ => continue }
-            for s in harness.settings.read("", std.text.from_utf8_lossy(bytes)) {
-                if s.name == "part" && (s.value == name || s.value.starts_with("$name ")) { who.push(if s.value.ends_with(" off") { "$a (off)" } else { a.clone() }) }
-            }
-        }
-        let about = try { part_here(root, name)?.shape.about.clone() } catch { Oops { what } => "can't be used: $what", _ => "can't be read" }
-        say("$name  ${brief(about)}  [${if who.is_empty() { "nobody" } else { std.text.join(who, ", ") }}]\n")
-    }
-}
-
-priv fn new_part(name: str) needs { Machine } fails { std.sys.IoError, Oops } {
-    if !harness.parts.is_name(name) { fail oops("A part's name has small letters, digits, - and _.") }
-    let file = "$name.js"
-    if std.sys.Fs.exists(file)? { fail oops("There is already a $file here.") }
-    std.sys.Fs.write(file, std.bytes.of_str(FIRST))?
-    say("$file is a part that works. Next:\n\n  harness part try $file greet '{\"who\":\"Bo\"}'\n  harness part add $file\n")
-}
-
-priv fn add_part(root: str, from: str, agent: str) needs { Machine } fails { std.sys.IoError, Oops, harness.settings.Problem } {
-    if !harness.host.agents_in(root)?.contains(agent) { fail oops("There is no agent called ${plain(agent)}.") }
-    let here = !from.contains("/") && !from.contains(".")
-    let p = if here { part_here(root, from)? } else { read_part(from)? }
-    show_part(p)
-    let old = std.sys.Fs.read(file_of(root, p.name)) catch { _ => [] }
-    let differs = !here && !old.is_empty() && std.text.from_utf8_lossy(old) != p.source
-    if differs { say("\nIt takes the place of the ${p.name} there is. Others who have that one will ask you again.\n") }
-    say("\nGive it to $agent? Type yes: ")
-    let typed = std.bytes.Bytes.new()
-    while !typed.view_of().any({ b => b == '\n' }) && std.sys.Stdio.read_in(mut typed)? > 0 {}
-    if std.text.from_utf8_lossy(typed.view_of()).trim() != "yes" { fail oops("Nothing was changed.") }
-    if !here {
-        std.sys.Fs.make_dir_all("$root/parts")?
-        std.sys.Fs.write_atomic(file_of(root, p.name), std.bytes.of_str(p.source))?
-    }
-    let _ = change_settings(root, agent, p.name, "part ${p.name} ${p.mark}", false)?
-    // Whatever is wrong with it in this agent shows now, and not when it wakes.
-    let home = harness.home.Home.read(root)?
-    let _ = provide { Known.Nothing } { parts_of(root, home.agent(agent, now())?)? }
-    say("$agent has ${p.name} now.\n")
-    ring(root, agent)
-}
-
-priv fn set_part(root: str, part: str, key: str, value: str, agent: str) needs { Machine } fails { std.sys.IoError, Oops, harness.settings.Problem } {
-    if key == "" || key.contains(" ") || "$key$value".contains("\n") { fail oops("A setting is a name without spaces, and a value on one line.") }
-    let file = "$root/agents/$agent/settings"
-    let bytes = std.sys.Fs.read(file) catch { _ => fail oops("There is no agent called ${plain(agent)}.") }
-    let out: Vec<str> = []
-    let done = false
-    let after = 0u64
-    for line in std.text.from_utf8_lossy(bytes).lines() {
-        let words = line.trim().split(" ")
-        if words.len() > 2 && words[0] == "set" && words[1] == part && words[2] == key { out.push("set $part $key $value"); done = true; continue }
-        out.push(line.clone())
-        if words.len() > 1 && words[0] == "part" && words[1] == part { after = out.len() }
-    }
-    if after == 0 { fail oops("$agent has no part called ${plain(part)}. Add it first.") }
-    if !done { out.insert(after, "set $part $key $value") ?? () }
-    std.sys.Fs.write_atomic(file, std.bytes.of_str("${std.text.join(out, "\n")}\n"))?
-    say("$part has $key now.\n")
-    ring(root, agent)
-}
-
-/// Changes the line for a part in an agent's settings, or adds one if `line` isn't about switching it off.
-/// Every other line stays as it is. False if there was none and there still isn't.
-priv fn change_settings(root: str, agent: str, part: str, line: str, all: bool) -> bool needs { std.sys.Fs } fails { std.sys.IoError, Oops } {
-    let file = "$root/agents/$agent/settings"
-    let bytes = std.sys.Fs.read(file) catch { std.sys.IoError { kind: .NotFound, .. } => [], e => fail e }
-    let out: Vec<str> = []
-    let found = false
-    for old in std.text.from_utf8_lossy(bytes).lines() {
-        let words = old.trim().split(" ")
-        if words.len() > 1 && words[1] == part && (words[0] == "part" || all && words[0] == "set") {
-            if words[0] == "part" && line != "" { out.push(line.clone()) }
-            found = true
-            continue
-        }
-        out.push(old.clone())
-    }
-    if !found { if line == "" || line.ends_with(" off") { return false }; out.push(line.clone()) }
-    std.sys.Fs.write_atomic(file, std.bytes.of_str("${std.text.join(out, "\n")}\n"))?
-    true
-}
-
-/// It wakes once with its new part, so a routine is planned from now on.
-priv fn ring(root: str, agent: str) needs { Machine } {
-    if !answers(socket_of(root)) { return }
-    let line = Line.open(socket_of(root)) catch { _ => return }
-    defer line.close()
-    let _ = try line.send("{\"wake\":${std.json.encode(agent)}}")
-}
-
-/// Runs a tool or a command of a part right here, for whoever writes it.
-priv fn try_part(path: str, name: str, input: str) -> u8 needs { Machine } fails { Oops } {
-    let p = read_part(path)?
-    let command = p.shape.commands.any({ c => c.0 == name })
-    let is_tool = p.shape.tools.any({ t => t.spec.name == name })
-    if !command && !is_tool { fail oops("${p.name} has no tool or command called ${plain(name)}.") }
-    let given = if is_tool { if input == "" { "{}" } else { input.clone() } } else { std.json.encode(input) }
-    let result = provide { harness.parts.Web.Live(.Loopback(0), harness.page.Setup.of([]).proxy) } { harness.parts.try_out(p, is_tool, name, given, now()) } 
-    match result {
-        .Ok(text) => { say("${plain(text)}\n"); 0 }
-        .Err(harness.parts.Broken { why, line }) => { std.sys.Stdio.eprintln(if line > 0 { "$path:$line: ${plain(why)}" } else { plain(why) }); 1 }
-    }
 }

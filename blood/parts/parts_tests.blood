@@ -90,9 +90,15 @@ fn part(source: str) -> harness.parts.Part fails { harness.parts.Broken } { harn
 
 /// One run of the runtime over an agent with this part: start, live until it rests, and shut down.
 fn live(source: str) -> (Option<i64>, harness.core.State)
-    needs { Lab, harness.agent.Mind, harness.agent.Door, harness.own.Outlet, harness.parts.Web, std.sys.Clock, std.sys.Fs, std.sys.Random }
+    needs { Lab, harness.agent.Mind, harness.agent.Door, harness.own.Outlet, harness.parts.Web, harness.parts.Programs, std.sys.Clock, std.sys.Fs, std.sys.Random }
     fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy, harness.parts.Broken } {
-    let parts: Vec<harness.parts.Part> = [part(source)?]
+    live_as(part(source)?)?
+}
+
+fn live_as(p: harness.parts.Part) -> (Option<i64>, harness.core.State)
+    needs { Lab, harness.agent.Mind, harness.agent.Door, harness.own.Outlet, harness.parts.Web, harness.parts.Programs, std.sys.Clock, std.sys.Fs, std.sys.Random }
+    fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy, harness.parts.Broken } {
+    let parts: Vec<harness.parts.Part> = [p.clone()]
     let rules = harness.core.Rules { reserve: 1_000, driven: parts[0].shape.loop_, found: if parts[0].shape.recall { 1_000 } else { 0 } }
     let walls = harness.policy.Policy.conservative("/work")
     let store = harness.store.take_out("/s")?
@@ -121,7 +127,7 @@ fn idle(s: harness.core.State) -> bool { s.parts.jobs.is_empty() }
 fn last(r: harness.core.Request) -> str { text_of(r.messages[r.messages.len() - 1]) }
 
 test "a tool in a few lines" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live } {
         let source = r#"tool("greet", "Greets someone", { who: "string who it is", "loud?": "boolean" }, ({ who, loud }) => loud ? `HELLO ${who}` : `hello ${who}`)"#
         Lab.arrive(owner("1", "greet Bo"))
         Lab.script(calls("greet", r#"{"who":"Bo"}"#))
@@ -144,7 +150,7 @@ test "a mistake in a part says where it is" {
     assert (try part("host.now()")) is .Err(b) && b.why.contains("only inside the functions")
     assert (try part("every('8 am', 'x', () => 1)")) is .Err(b) && b.why.contains("isn't a time")
     assert (try part("on('start', () => 1)")) is .Err(b) && b.why.contains("There are arrive, turn")
-    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live } {
         Lab.arrive(owner("1", "go"))
         Lab.script(calls("x", "{}"))
         let _ = live("tool('x', 'y', {}, () => {\n  return null.a\n})")?
@@ -153,7 +159,7 @@ test "a mistake in a part says where it is" {
 }
 
 test "a part uses the agent's tools only as far as it was granted, and never past the walls" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live } {
         let source = r#"part({ needs: { tools: ["look", "merge", "say"] } })
             tool("a", "", {}, (_, host) => host.call("look", { path: "x" }))
             tool("b", "", {}, (_, host) => host.call("write", { path: "x" }))
@@ -174,7 +180,7 @@ test "a part uses the agent's tools only as far as it was granted, and never pas
 }
 
 test "a part that refuses a call can't be gone around, and one that breaks refuses" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live } {
         let source = r#"part({ needs: { tools: ["*"] } })
             on("call", ({ name, args }) => {
               if (name === "write" && args.path === "a") return { refuse: "not a" }
@@ -197,7 +203,7 @@ test "a part that refuses a call can't be gone around, and one that breaks refus
 }
 
 test "words from the web go past a reader, and numbers needn't" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live } {
         let source = r#"part({ needs: { reach: ["api.example.com"], tools: ["write"] } })
             tool("raw", "", {}, (_, host) => host.fetch("https://api.example.com/x").text)
             tool("warm", "", {}, (_, host) => { const r = host.fetch("https://api.example.com/x"); return { max: r.text[0] === "{" ? r.json().max : [] } })
@@ -236,7 +242,7 @@ loop((turn, host) => {
 })"#
 
 test "a loop of someone's own, that waits a day for a yes and goes on where it was" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live } {
         Lab.arrive(owner("1", "merge it"))
         Lab.script(calls("look", r#"{"path":"x"}"#))
         Lab.script(calls("merge", "{}"))
@@ -261,7 +267,7 @@ test "a loop of someone's own, that waits a day for a yes and goes on where it w
 }
 
 test "a model in someone's own loop never sees outside words, and code gets all of them" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live } {
         Lab.arrive(owner("1", "any mail? then write"))
         Lab.script(calls("mail", "{}"))
         Lab.script(says("Someone gives orders."))
@@ -279,7 +285,7 @@ test "a model in someone's own loop never sees outside words, and code gets all 
 }
 
 test "a loop that breaks, or is changed on the way, leaves the turn to the agent" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live } {
         Lab.arrive(owner("1", "hello"))
         Lab.script(says("I do it myself"))
         let s = live("loop((turn) => {\n turn.nothing.here })")?.1
@@ -304,7 +310,7 @@ test "a loop that breaks, or is changed on the way, leaves the turn to the agent
 }
 
 test "a routine works without a model, and speaks only when there is something to say" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live } {
         let source = r#"every(60, "count", host => { const n = (host.get("n") || 0) + 1; host.set("n", n); if (n % 2 === 0) return `that was ${n}` })"#
         let start = std.sys.Clock.wall().ns / 1_000_000
         assert live(source)?.0 == .Some(start + 3_600_000)
@@ -316,7 +322,7 @@ test "a routine works without a model, and speaks only when there is something t
 }
 
 test "a command answers without a model, and can send someone to work" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live } {
         let source = r#"part({ needs: { tools: ["delegate"] } })
             command("dig", "Digs", (what, host) => { host.say("digging"); return "found: " + host.work("dig for " + what) })
             command("add", "Adds", what => what.split("+").map(Number).reduce((a, b) => a + b, 0))"#
@@ -335,7 +341,7 @@ test "a command answers without a model, and can send someone to work" {
 }
 
 test "a turn isn't over while a part knows of something missing" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live } {
         let source = r#"on("settle", ({ text, step }) => step < 3 && !text.includes("tested") ? "You haven't run the tests." : null)
             on("turn", () => "The tests are in t/.")"#
         Lab.arrive(owner("1", "fix it"))
@@ -348,7 +354,7 @@ test "a turn isn't over while a part knows of something missing" {
 }
 
 test "recall of someone's own, and what goes to the model" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live } {
         let source = r#"recall(({ text }) => `I know all about ${text}.`)
             on("ask", r => ({ system: r.system + " Be brief.", tools: r.tools.filter(t => t !== "merge") }))"#
         Lab.arrive(owner("1", "tea"))
@@ -366,7 +372,7 @@ test "recall of someone's own, and what goes to the model" {
 }
 
 test "what arrives can be changed or dropped" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live } {
         let source = r#"on("arrive", m => m.text.includes("SALE") ? { drop: true } : { text: m.text.replace("pls", "please") })"#
         Lab.arrive(owner("1", "SALE now"))
         let s = live(source)?.1
@@ -378,7 +384,7 @@ test "what arrives can be changed or dropped" {
 }
 
 test "a job that has read outside words can't change anything, and its last words are read first" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live } {
         let source = r#"part({ needs: { reach: ["news.example.com"], tools: ["*"] } })
             command("news", "", (_, host) => {
               const text = host.fetch("https://news.example.com/").text
@@ -396,7 +402,7 @@ test "a job that has read outside words can't change anything, and its last word
 }
 
 test "a part that is taken off leaves nothing hanging" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live } {
         Lab.arrive(owner("1", "/wait"))
         let s = live("command('wait', '', (_, host) => { host.sleep(60); return 'awake' })")?
         assert s.1.job(1) is .Some(_) && s.0 is .Some(_)

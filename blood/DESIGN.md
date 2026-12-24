@@ -53,6 +53,8 @@ Each part is a Blood package. Its `caps` say what it may touch, and the compiler
 | `agent` | The loop, and the agent's own tools: say, remind, remember, recall | clock, files |
 | `code` | Code Mode as a tool: each call a program makes goes through the walls | clock, files |
 | `mind`, `net` | Asks a model, with others to fall back on | clock, network |
+| `parts` | What owners add in any language: scripts in the interpreter, and programs in a sandbox. One piece of code judges what both ask for | clock, files, programs |
+| `lines` | Talks in lines with a program it started | clock, programs |
 | `mcp`, `mcp/online` | MCP servers as programs or over HTTP, and Agent Workspace | clock, files, network, programs |
 | `hands` | Look, find, write and edit, and run programs and git in a sandbox | clock, files, programs |
 | `host` | Many agents in one process | clock, files, sockets, threads |
@@ -60,7 +62,7 @@ Each part is a Blood package. Its `caps` say what it may touch, and the compiler
 | `hook` | Signed webhooks, in a process of its own but the same file: `harness hook` | files, network |
 | `page` | Reads public web pages, as an MCP server of its own in the same file: `harness page` | network, `curl` |
 | `index` | An earlier way to search a million messages. It ranks whole messages, no program uses it, and it stays to compare with. [The journal](docs/journal.md) says why | files |
-| `tiny`, `full`, `exam` | Programs put together from these | |
+| `tiny`, `full`, `exam`, `parts/cli` | Programs put together from these | |
 | `embed` | The small agent as a C library, with the tools of the program that loads it | Clock, files, network, calling the address it was given |
 
 `tiny` and `full` are the same system with different parts. What a program leaves out isn't in it: `tiny` has no MCP, no sandbox, no interpreter and no threads.
