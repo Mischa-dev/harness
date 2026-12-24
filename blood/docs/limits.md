@@ -26,7 +26,7 @@ A running harness also uses these:
 - **Pictures were tried with stand-ins only,** in all three formats. Whether a real model finds what it should in them isn't known.
 - **The small programs and the C library take no files.**
 - **OpenAI's Responses was never tried for real.** It follows OpenAI's published types and was tested with stand-ins. What a model thought is sealed for the account it came from, so after a change of account or provider in the middle of a conversation, requests may be refused until that conversation is put away.
-- **Channels:** the terminal, the browser, Telegram, webhooks both ways, scripts and Agent Workspace. Mail needs a gateway in front of `webhook`. Files in Agent Workspace aren't carried.
+- **Channels:** the terminal, the browser, Telegram, webhooks both ways, scripts, Agent Workspace as an example in Python, and any other you write. Mail needs a gateway in front of `webhook`. Files in Agent Workspace aren't carried.
 - **`harness phone` serves one agent**, and only in private chats. Albums come as a message each, and changes to a message are ignored. It was tested with a stand-in for Telegram and never with the real service.
 - **Web pages are read without a browser.** Pages that need JavaScript come out empty. There is no search: connect a search service that speaks MCP.
 - **Workers share the work area** and can't change what another worker has. There are no separate git worktrees. The agent can commit and change branches with `git yes`. It can't push, merge, rebase or throw changes away, and workers have no git.

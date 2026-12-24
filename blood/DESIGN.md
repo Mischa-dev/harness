@@ -55,7 +55,7 @@ Each part is a Blood package. Its `caps` say what it may touch, and the compiler
 | `mind`, `net` | Asks a model, with others to fall back on | clock, network |
 | `parts` | What owners add in any language: scripts in the interpreter, and programs in a sandbox. One piece of code judges what both ask for | clock, files, programs |
 | `child` | Talks in lines with a program it started | clock, programs |
-| `mcp`, `mcp/online` | MCP servers as programs or over HTTP, and Agent Workspace | clock, files, network, programs |
+| `mcp`, `mcp/online` | MCP servers as programs or over HTTP | clock, files, network, programs |
 | `hands` | Look, find, write and edit, and run programs and git in a sandbox | clock, files, programs |
 | `host` | Many agents in one process | clock, files, sockets, threads |
 | `broker` | Holds the keys and does TLS, in a process of its own | files, network, OpenSSL |

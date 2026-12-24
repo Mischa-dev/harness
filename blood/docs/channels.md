@@ -1,11 +1,12 @@
 # Reaching an agent from elsewhere
 
-A channel is a program that carries messages between an agent and a place where people are. Two are built:
+A channel is a program that carries messages between an agent and a place where people are. Anyone can write one: [in Python](#one-in-python) it is a dozen lines. Two are built in, and a third is an example to read:
 
 | Program | What it is for | How it hears | How it speaks |
 | --- | --- | --- | --- |
 | `telegram`, or `harness phone` | A Telegram bot of your own | It asks Telegram for news | One request for each message, with buttons for a yes |
 | `webhook` | A service of yours: a mail gateway, a form, a chat on a page | The service calls it, with a signature | It calls the service, with a key |
+| [`consumers/teammate/workspace.py`](../consumers/teammate/workspace.py) | Agent Workspace, or a start for Slack, Discord and Matrix | It waits for events | It answers in the group or privately |
 
 An installation without a channel has nothing of this in its requests, its state or its processes.
 
@@ -19,11 +20,13 @@ person owner            you
 account telegram:123    the first is where you hear what isn't an answer
 approve yes             whether you can allow things from your accounts
 person Bo               someone you know
-account telegram:456
+account telegram:456    or a group you are both in, for what she says there
+team slack              everyone who writes through this channel is a colleague
 ```
 
 - **You** are your owner there as you are in the terminal. With `approve yes` you can also allow things.
 - **Someone you know** is heard as they are, by name. They can't allow anything, and they can't stop her.
+- **In a `team`**, everyone is someone you know, by the name that the channel gives. Use it for a place that only colleagues can write in.
 - **Anyone else** is a stranger. Without `strangers` nothing they write is read. With it, a reader without tools goes first, and she only gets its account. The name they give themselves, the names of their files and their pictures go to the reader too, and no further.
 - **What you or a friend passes on** was written by someone else, so a reader goes first there as well.
 
@@ -86,7 +89,39 @@ It took nothing new to run: the socket and the folder were there. What was added
 
 **The walls aren't in the channel.** It only says which account wrote. Whose that is, whether a reader goes first, what needs a yes and where answers may go is decided in `host/people.blood`, `host/carry.blood` and the walls. A channel with a mistake in it can lie about who wrote. It can't get a stranger's words past the reader by accident, because there is nothing in it that decides that. Whoever can open the socket can do all that the owner can, so only run channels you trust.
 
-## Writing one
+## One in Python
+
+[`sdk/python/harness_channel.py`](../sdk/python/harness_channel.py) is one file without dependencies. It holds the connection, the order, the retries and the notes that keep a crash from losing anything. You say how to hear and how to speak:
+
+```python
+from harness_channel import Channel, Later, Never
+
+pigeon = Channel("pigeon")
+
+@pigeon.listens
+def hear():
+    for bird in loft.wait():
+        # Comes back once it is on her disk. The same key counts once.
+        pigeon.bring(bird.sender, bird.number, bird.words, name=bird.calls_itself)
+        loft.thank(bird)
+
+@pigeon.speaks
+def send(message):
+    # The same id whenever it is sent again, so the other side can drop a second one.
+    answer = loft.fly(message.to, message.text, once=message.id)
+    if answer == "storm": raise Later("a storm", seconds=600)
+    if answer == "nobody there": raise Never("nobody lives there")
+
+pigeon.run()
+```
+
+A question that needs your yes comes as `message.question`, and `pigeon.answer(account, agent, call, yes)` takes the answer back. For a key, give the channel a route in `broker.settings` and use `Broker`. The key then never is in the channel.
+
+**Where many people talk**, say where: `bring("U7", key, words, name="Mara", at="C1", place="General")`. She sees who said it and where, and her answer goes to `C1`. With `optional=True` it is something she only overhears.
+
+The example for Agent Workspace shows the rest: claiming what others could also answer, buttons in words, several ids for one message, and telling her when something didn't arrive. Its test kills it and the harness at random moments while a fifth of all answers get lost, and everybody gets one answer.
+
+## Writing one in anything else
 
 In, on the socket `harness.sock`:
 
@@ -99,7 +134,7 @@ In, on the socket `harness.sock`:
 ← {"question":12,"open":true}        ask again until it isn't open
 ```
 
-`news` in place of `say` is for what was passed on. The same `key` twice counts once. An address is the channel's name, a colon, and up to the other side: plain letters, digits and `_-.@+`, up to 100.
+`"at":"pigeon:roof"` is the place where an answer goes, if that isn't the one who wrote, and `"in":"The roof"` what it is called. `"optional":true` needs no answer, and doesn't wake her unless it is also `"urgent":true`. `news` in place of `say` is for what was passed on. The same `key` twice counts once. An address is the channel's name, a colon, and up to the other side: plain letters, digits and `_-.@+`, up to 100.
 
 Out, in `agents/NAME/out`: a file for each thing to say, with `for` (the account) and `line`, the same line that clients of the socket see. `{"watch":"#pigeon"}` on the socket gets a `{"out":"ada"}` when there is something new.
 

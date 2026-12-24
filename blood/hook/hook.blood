@@ -10,9 +10,6 @@ pub enum Style {
     /// `webhook-signature: v1,BASE64` over the id, the time and the body, as standardwebhooks.com
     /// says.
     Standard
-    /// `x-workspace-signature: sha256=HEX` over the time and the body, from Agent Workspace. It only
-    /// says that there is something to look at.
-    Workspace
 }
 
 pub struct Hook {
@@ -31,14 +28,13 @@ const SHOWN: u64 = 32_768
 
 /// What the sender calls this delivery, or nothing if it isn't genuine.
 pub fn Hook.genuine(h: Hook, r: harness.wire.Request, body: [u8], now_s: i64) -> str {
-    let id = field(r, match h.style { .Github => "x-github-delivery", .Standard => "webhook-id", .Workspace => "x-workspace-timestamp" })
-    let time = field(r, match h.style { .Github => "", .Standard => "webhook-timestamp", .Workspace => "x-workspace-timestamp" })
-    let sent = field(r, match h.style { .Github => "x-hub-signature-256", .Standard => "webhook-signature", .Workspace => "x-workspace-signature" })
+    let id = field(r, match h.style { .Github => "x-github-delivery", .Standard => "webhook-id" })
+    let time = field(r, match h.style { .Github => "", .Standard => "webhook-timestamp" })
+    let sent = field(r, match h.style { .Github => "x-hub-signature-256", .Standard => "webhook-signature" })
     let signed = std.bytes.Bytes.new()
     match h.style {
         .Github => {}
         .Standard => signed.push_str("$id.$time.")
-        .Workspace => signed.push_str("$time.")
     }
     signed.push_bytes(body)
     let mac = std.crypto.HmacSha256.new(h.secret)
@@ -61,7 +57,6 @@ pub fn Hook.genuine(h: Hook, r: harness.wire.Request, body: [u8], now_s: i64) ->
 pub fn Hook.accept(h: Hook, r: harness.wire.Request, body: [u8], now_s: i64) -> Option<str> {
     let id = h.genuine(r, body, now_s)
     if id == "" { return .None }
-    if h.style == .Workspace { return .Some("{\"look\":true}") }
     let text = std.text.from_utf8_lossy(body[..std.num.min<u64>(body.len(), SHOWN)])
     if body.len() > SHOWN { text.push("\n[cut here]") }
     let key = "hook ${h.path} $id"
@@ -90,7 +85,7 @@ pub fn secret_in(s: harness.settings.Setting) -> Vec<u8> needs { std.sys.Fs } fa
 /// listen 8790                  on 127.0.0.1. Something in front of it does TLS
 /// harness /home/sam/.harness/harness.sock
 /// hook /github                 what follows belongs to this path
-///   style github               or standard, or workspace
+///   style github               or standard
 ///   secret_file /home/sam/.harness/keys/github-hook
 ///   to ada
 ///   from github
@@ -115,7 +110,7 @@ pub fn read_settings(file: str, text: str) -> (u16, str, Vec<Hook>) needs { std.
         }
         let h = hooks[hooks.len() - 1].clone()
         match s.name {
-            "style" => { h.style = match s.value { "github" => .Github, "standard" => .Standard, "workspace" => .Workspace, _ => fail s.wrong("`style` is github, standard or workspace") } }
+            "style" => { h.style = match s.value { "github" => .Github, "standard" => .Standard, _ => fail s.wrong("`style` is github or standard") } }
             "secret_file" => {
                 h.secret = secret_in(s)?
             }
@@ -128,7 +123,7 @@ pub fn read_settings(file: str, text: str) -> (u16, str, Vec<Hook>) needs { std.
     }
     for h in hooks {
         if h.secret.is_empty() { fail harness.settings.Problem { file: file.clone(), line: 0, what: "hook ${h.path} needs a secret_file" } }
-        if h.to == "" && h.style != .Workspace { fail harness.settings.Problem { file: file.clone(), line: 0, what: "hook ${h.path} needs to say who it is for, with `to`" } }
+        if h.to == "" { fail harness.settings.Problem { file: file.clone(), line: 0, what: "hook ${h.path} needs to say who it is for, with `to`" } }
     }
     (port.to_u16(), socket, hooks)
 }

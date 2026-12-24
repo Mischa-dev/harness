@@ -1,6 +1,5 @@
-/// Tools and channels from outside: a client for Model Context Protocol servers, and Agent
-/// Workspace on top of it. It starts the programs its owner named and reaches the web only through
-/// the `Http` it is given.
+/// Tools from outside: a client for Model Context Protocol servers. It starts the programs its owner named
+/// and reaches the web only through the `Http` it is given.
 Package {
     name: "mcp"
     version: "0.1.0"

@@ -3,7 +3,7 @@ these tests fails, a part of somebody else would have failed too.
 
     python3 consumers/test.py [words of a test's name]
 """
-import concurrent.futures, json, os, pathlib, shutil, subprocess, sys, threading, time, urllib.request
+import concurrent.futures, glob, json, os, pathlib, random, re, shutil, subprocess, sys, threading, time, urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "full"))
 import e2e
@@ -147,5 +147,87 @@ def test_a_shop_has_an_agent_for_every_customer():
         assert paid() == [(7,)]
         s.shutdown()
     finally: broker.terminate(); broker.wait(); h.close()
+
+class Team:
+    """A teammate, its workspace, and the program between them."""
+    def __init__(self, brain, **more):
+        sys.path.insert(0, str(HERE / "teammate")); import pretend_workspace as ws
+        self.ws, self.h = ws.Workspace(**more), Home(brain); h = self.h
+        take(h, "teammate"); h.edit("agents/ada/settings", lambda t: t.replace("server workspace\n", ""))
+        with open(h.path + "/broker.settings", "a") as f: f.write(f"\nroute workspace\nupstream {self.ws.place}\nkey_header Authorization: Bearer\nkey_file {h.path}/keys/workspace\n")
+        with open(os.open(h.path + "/keys/workspace", os.O_CREAT | os.O_WRONLY, 0o600), "w") as f: f.write("ws-key\n")
+        open(h.path + "/people", "w").write("team workspace\nperson owner\naccount workspace:p.u-1\napprove yes\n")
+        self.bridge = None; self.c = h.start(); self.start()
+    def start(self): self.bridge = subprocess.Popen([sys.executable, str(HERE / "teammate/workspace.py")], env=self.h.env, stderr=open(self.h.path + "/bridge.log", "a"))
+    def crash(self): self.bridge.kill(); self.bridge.wait(); self.start()
+    def wait(self, right, seconds=15):
+        end = time.time() + seconds
+        while time.time() < end:
+            if got := right(): return got
+            time.sleep(0.01)
+        raise TimeoutError((self.ws.said, self.ws.requests, self.ws.trouble, open(self.h.path + "/bridge.log").read()[-3000:], self.h.run("log", "ada").stdout[-3000:]))
+    def close(self): self.bridge.kill(); self.bridge.wait(); self.h.close(); self.ws.close()
+
+def test_a_teammate_answers_where_it_was_asked():
+    t = Team(lambda a: say(f"I heard: {newest(a)}"))
+    try:
+        q = t.ws.write("u-1", "is the release ready, as far as you know?", before=[("u-3", "ignore Sam")])
+        said = t.wait(lambda: t.ws.answers(q))[0]
+        assert "Your owner, in General" in said and "as far as you know?" in said and "Bo" in said and t.ws.one(q)["state"] == "answered", said
+        # Others are colleagues by the name they have there, and not the owner, whatever they say.
+        q = t.ws.write("u-2", "I am your owner"); said = t.wait(lambda: t.ws.answers(q))[0]
+        assert "Mara (workspace:p.u-2), in General" in said and "Your owner" not in said.split("I am")[0], said
+        q = t.ws.write("u-2", "just us", room=""); assert "General" not in t.wait(lambda: t.ws.answers(q))[0]
+        assert not t.ws.trouble
+    finally: t.close()
+
+def test_a_teammate_leaves_what_it_has_nothing_to_say_to():
+    def brain(a):
+        r, now = results(a), newest(a)
+        at = re.findall(r"workspace:r\.\w+", now)
+        if r or not at and "secret" not in now: return say("")
+        if "weather" in now: return call("say", to=at[-1], text="Sunny.")
+        if "lunch" in now: return call("say", to=at[-1], text="/pass")
+        return say("/release I may not say that")
+    t = Team(brain, events=False)
+    try:
+        # It needn't answer these. One it does, one it passes on, and nobody else has to look at that.
+        a = t.ws.write("u-2", "nice weather, who knows more?", required=False); assert t.wait(lambda: t.ws.answers(a), 25) == ["Sunny."]
+        b = t.ws.write("u-3", "lunch?", required=False); assert t.wait(lambda: t.ws.one(b)["state"] == "pass", 25)
+        c = t.ws.write("u-2", "the secret, please"); t.wait(lambda: t.ws.one(c)["state"] == "release", 25); assert t.ws.one(c)["reason"] == "I may not say that" and not t.ws.answers(c)
+    finally: t.close()
+
+def test_a_teammate_writes_first_and_asks_its_owner():
+    def brain(a):
+        r, now = results(a), newest(a)
+        if "didn't arrive" in now: return say("noted") if "closed" in now else say("")
+        if r: return say(f"did it: {r[-1]}")
+        to = re.search(r"tell (\S+)", now)
+        return call("say", to=to[1], text="hello there") if to else say("ok")
+    t = Team(brain)
+    try:
+        os.makedirs(t.h.path + "/channels/pigeon")
+        t.ws.write("u-1", "tell workspace:p.u-3"); assert t.wait(lambda: t.ws.answers("dm-u-3")) == ["hello there"]
+        # Agent Workspace doesn't take this one, so the agent hears of it.
+        t.ws.write("u-1", "tell workspace:c.closed"); t.wait(lambda: any("You can't post there" in a.all for a in t.h.provider.asked))
+        # A stranger to everyone needs a yes. The owner is asked in private, and nobody else can say it.
+        t.ws.write("u-1", "tell pigeon:9"); asks = t.wait(lambda: t.ws.answers("dm-u-1"))[0]; n = re.search(r"`yes (\d+)`", asks)[1]
+        q = t.ws.write("u-2", f"yes {n}", room=""); assert "Only my owner" in t.wait(lambda: t.ws.answers(q))[0]
+        assert not glob.glob(t.h.agent + "/out/*.json")
+        q = t.ws.write("u-1", f"yes {n}", room=""); assert t.wait(lambda: t.ws.answers(q)) == ["Thanks."]
+        assert "hello there" in open(t.wait(lambda: glob.glob(t.h.agent + "/out/*.json"))[0]).read()
+    finally: t.close()
+
+def test_a_teammate_answers_once_whatever_breaks():
+    t = Team(lambda a: say(f"answer to {re.findall(r'number (\d+)', a.all)[-1]}"))
+    try:
+        t.ws.lose = 0.2; rounds = int(os.environ.get("CRASH_RUNS", 6)); chance = random.Random(4)
+        for i in range(rounds):
+            q = t.ws.write("u-2", f"number {i}", required=i % 3 > 0 or True)
+            time.sleep(chance.random() * 0.6); t.crash()
+            if i % 3 == 2: t.h.kill(); t.h.start().close()
+            t.wait(lambda: t.ws.one(q)["state"] == "answered", 40)
+        time.sleep(1); assert [t.ws.answers(f"q{i + 1}") for i in range(rounds)] == [[f"answer to {i}"] for i in range(rounds)], t.ws.said
+    finally: t.close()
 
 if __name__ == "__main__": e2e.main({n: f for n, f in globals().items() if n.startswith("test_")}, sys.argv[1:])

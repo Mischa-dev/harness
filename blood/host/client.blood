@@ -4,8 +4,7 @@
 /// `{"to":"ada"}` only watches. `"answer":7,"yes":true` settles a call that needs a yes,
 /// `"stop":true` ends what it is doing, and `"resume":true` ends a pause.
 /// `"news":"text","from":"github"` is something from outside, which a reader sees first. With
-/// `"urgent":true` it doesn't wait for more to come with it. `{"look":true}` looks for news in the
-/// channels now. `{"agents":true}` lists the agents, `{"new":"ada"}` tells the host about a new
+/// `"urgent":true` it doesn't wait for more to come with it. `{"agents":true}` lists the agents, `{"new":"ada"}` tells the host about a new
 /// folder, `{"wake":"ada"}` has one look at what its settings say by now, `{"remove":"ada"}` erases a
 /// life, and `{"quit":true}` ends the host. `docs/clients.md` has all of it.
 ///
@@ -129,7 +128,6 @@ fn Client.obey(mut c: Client, line: str) -> bool needs { Office, std.sys.Clock }
     let .Some(ask) = parsed else { c.say("", "{\"trouble\":\"that isn't JSON\"}"); return true }
     if harness.agent.is_true(ask, "quit") { return false }
     if harness.agent.is_true(ask, "agents") { c.say("", "{\"agents\":${std.json.encode(Office.known())}}"); return true }
-    if harness.agent.is_true(ask, "look") { Office.chores_now(); c.say("", "{\"kept\":\"look\"}"); return true }
     if harness.own.text(ask, "show") != "" || harness.own.text(ask, "change") != "" {
         if !Office.wonder(c.token, ask) { c.say("", "{\"trouble\":\"too many questions are waiting\"}") }
         return true

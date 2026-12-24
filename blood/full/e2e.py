@@ -356,7 +356,7 @@ def test_webhooks_wake_an_agent_only_when_they_are_genuine():
     try:
         open(h.path + "/s1", "w").write(secret); open(h.path + "/s2", "w").write("whsec_" + base64.b64encode(key).decode())
         open(h.path + "/hooks", "w").write(f"listen 0\nharness {h.path}/harness.sock\nhook /gh\nstyle github\nsecret_file {h.path}/s1\nto ada\nfrom github\n"
-            f"hook /std\nsecret_file {h.path}/s2\nto ada\nurgent yes\nhook /ws\nstyle workspace\nsecret_file {h.path}/s1\n")
+            f"hook /std\nsecret_file {h.path}/s2\nto ada\nurgent yes\n")
         c = h.start(); c.send(to="ada")
         hook = subprocess.Popen([BIN + "/harness", "hook", h.path + "/hooks"], stdout=subprocess.PIPE, text=True)
         port = hook.stdout.readline().strip().rsplit(":", 1)[1]
@@ -378,7 +378,6 @@ def test_webhooks_wake_an_agent_only_when_they_are_genuine():
             t = str(int(time.time()) + at); s = base64.b64encode(sign(key, f"{id}.{t}.".encode() + body).digest()).decode()
             return post("/std", body, webhook_id=id, webhook_timestamp=t, webhook_signature="v1,AAAA v1," + s)
         assert standard(-400) == 401 and standard(400) == 401 and standard(0) == 202
-        t = str(int(time.time())); assert post("/ws", body, x_workspace_timestamp=t, x_workspace_signature="sha256=" + sign(secret.encode(), t.encode() + b"." + body).hexdigest()) == 202
         h.kill(); assert standard(0, "m2") == 503, "it said yes with nobody there"
     finally:
         if hook: hook.terminate()

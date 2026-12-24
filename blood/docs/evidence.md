@@ -48,5 +48,5 @@ This is a bound and not a proof. Something that needs nine steps would be missed
 - The kernel, bubblewrap, OpenSSL and the disk do what they say. `fsync` is trusted.
 - A provider that got the same request twice may bill twice. The money is counted, but can't be got back.
 - An MCP tool marked `read` by the owner really only reads.
-- Agent Workspace and Telegram answer as their documentation says. Both were tested against stand-ins and never for real.
+- Agent Workspace and Telegram answer as their documentation says. The channel for Agent Workspace was also compared with the tools its server lists today. Both were tested against stand-ins and never for real.
 - **One hosted model has been used, a cheap one.** GPT-6 Luna answered 90 questions about made-up lives, three times each: 81% right with this harness's way of choosing what it sees, 75% with the version at the start for ten times the money (without the summaries it would write in long lives), 72% with tern's. Only the last difference has a range without zero ([journal](journal.md#18-a-model-people-would-use)). A small local one got 40% and 31% of 45 questions. No top model has been tried, and none with thinking turned on. Questions with an answer to check aren't days of real work.

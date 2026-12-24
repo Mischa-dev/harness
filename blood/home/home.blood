@@ -56,9 +56,6 @@ pub struct Agent {
     pub parts: Vec<PartLine>
     /// MCP servers whose tools it gets.
     pub servers: Vec<str>
-    /// The server that is its own account in Agent Workspace, and its owner's account id there.
-    pub workspace: str
-    pub workspace_owner: str
     /// The most one piece of work it gives away may cost.
     /// Whether it can look at the history of its work area, and add to it.
     pub git: bool = false
@@ -213,7 +210,7 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
     let files = if own_name == name { "$folder/files" } else { "$folder/files/$own_name" }
     let a = Agent {
         name: name.clone(), system: "", models: [], helper: "", programs: [], skills: skills_in(folder),
-        parts: [], servers: [], workspace: "", workspace_owner: "", worker_limit: 1_000_000,
+        parts: [], servers: [], worker_limit: 1_000_000,
         policy: harness.policy.Policy.conservative(files), rules: harness.core.Rules { gather: 60_000, sift: true, found: 2_500 },
     }
     let owner = "your owner"
@@ -301,10 +298,7 @@ priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, 
             a.parts[i].config.push("${std.json.encode(words[1])}:${if parsed is .Some(_) { value } else { std.json.encode(value) }}")
         }
         "workspace" => {
-            let words = [w.clone() for w in s.value.split(" ") if w != ""]
-            if words.len() != 2 { fail s.wrong("`workspace` needs a server and your account id there") }
-            a.workspace = words[0].clone()
-            a.workspace_owner = words[1].clone()
+            fail s.wrong("Agent Workspace is a channel of its own now, and this line has to go. See docs/channels.md")
         }
         "quiet" => {
             let ends = s.value.split("-")

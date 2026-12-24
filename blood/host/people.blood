@@ -8,13 +8,16 @@
 /// account telegram:123    the first is where you hear what isn't an answer
 /// approve yes             whether you can allow things from your accounts
 /// person Bo               someone you know, whose words agents see as they are
-/// account telegram:456
+/// account telegram:456    or a group they are all in, for what is said there
+/// team slack              everyone who writes through this channel is a colleague
 /// ```
 namespace harness.host
 
 pub struct People {
     pub strangers: u64 = 0
     pub all: Vec<Person> = []
+    /// Channels where only colleagues can write.
+    pub teams: Vec<str> = []
 }
 
 pub struct Person {
@@ -36,6 +39,11 @@ pub fn people_in(root: str) -> People needs { std.sys.Fs } fails { harness.setti
     let now: Option<u64> = .None
     for s in harness.settings.read(file, std.text.from_utf8_lossy(bytes)) {
         if s.name == "strangers" { out.strangers = s.number(100_000)?; continue }
+        if s.name == "team" {
+            if channel_of("${s.value}:x") == "" { fail s.wrong("`team` is the name of a channel") }
+            out.teams.push(s.value.clone())
+            continue
+        }
         if s.name == "person" {
             if s.value == "" || s.value.len() > 60 { fail s.wrong("`person` needs a name") }
             // Pairing adds at the end, so one person may be here more than once.
@@ -48,7 +56,7 @@ pub fn people_in(root: str) -> People needs { std.sys.Fs } fails { harness.setti
             "account" => {
                 if channel_of(s.value) == "" { fail s.wrong("`account` looks like telegram:123") }
                 // The same account can't be two people. The first one has it.
-                if out.who(s.value) is .None { out.all[i].accounts.push(s.value.clone()) }
+                if out.named(s.value) is .None { out.all[i].accounts.push(s.value.clone()) }
             }
             "approve" => {
                 if s.value != "yes" && s.value != "no" { fail s.wrong("`approve` is yes or no") }
@@ -61,7 +69,13 @@ pub fn people_in(root: str) -> People needs { std.sys.Fs } fails { harness.setti
     out
 }
 
+/// Whose account it is. A colleague who isn't in the file has no name here, only the one the channel tells.
 pub fn People.who(p: People, account: str) -> Option<Person> {
+    if p.named(account) is .Some(x) { return .Some(x) }
+    if p.teams.contains(channel_of(account)) { .Some(Person { name: "" }) } else { .None }
+}
+
+priv fn People.named(p: People, account: str) -> Option<Person> {
     for x in p.all { if x.accounts.contains(account) { return .Some(x.clone()) } }
     .None
 }
@@ -80,7 +94,7 @@ pub fn People.may_approve(p: People, account: str) -> bool { p.who(account) is .
 pub fn channel_of(address: str) -> str {
     let at = address.find(":") ?? return ""
     let (channel, rest) = (address[..at].clone(), address[at + 1..].clone())
-    if !harness.core.is_name(channel) || channel == "agent" || channel == "worker" || channel == "workspace" { return "" }
+    if !harness.core.is_name(channel) || channel == "agent" || channel == "worker" { return "" }
     if rest.len() == 0 || rest.len() > 100 { return "" }
     for c in rest.chars() { if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '@' || c == '+' || c == '-') { return "" } }
     channel

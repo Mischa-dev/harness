@@ -2,7 +2,11 @@
 /// like any other, and only says which account wrote. Who that is, and so what it may do and who sees it
 /// first, is in `people` and decided here.
 ///
-/// `name` is what a stranger calls themselves, and `news` instead of `say` is what somebody passed on. The
+/// Where many people are in one place, `"at":"slack:C7"` is that place. An answer goes there and not to the
+/// one who wrote, and `in` is what it is called. With `"optional":true` it needs no answer,
+/// and with `"urgent":true` besides, it is heard at once all the same.
+///
+/// `name` is what a stranger or a colleague calls themselves, and `news` instead of `say` is what somebody passed on. The
 /// answer is one of `{"kept":"telegram:123 9"}` once it is on disk, `{"dropped":"telegram:123 9"}` if nobody
 /// reads it, and `{"trouble":"why"}`, with `"later":true` if the same line may be fine later. With `answer`, it is `{"question":7,"open":true}`, and open until the
 /// agent has it. So whoever wants to be sure asks until it isn't.
@@ -20,6 +24,8 @@ fn Client.carry(mut c: Client, ask: std.json.Value, name: str, by: str) needs { 
 priv fn Client.carried(mut c: Client, ask: std.json.Value, name: str, by: str) -> str needs { Office } fails { harness.settings.Problem } {
     if channel_of(by) == "" { return "`by` looks like telegram:123" }
     let people = Office.people()?
+    let at = harness.own.text(ask, "at")
+    if at != "" && channel_of(at) != channel_of(by) { return "`at` is a place of the same channel" }
     let who = people.who(by)
     let mine = who is .Some(p) && p.name == ME
     let key = "$by ${harness.own.text(ask, "key")}"
@@ -39,6 +45,7 @@ priv fn Client.carried(mut c: Client, ask: std.json.Value, name: str, by: str) -
     if harness.own.text(ask, "key") == "" { return "it needs a `key`" }
     if who is .None && !Office.has_room(people.strangers) { c.say(name, "{\"dropped\":${std.json.encode(key)}}"); return "" }
     let news = harness.own.text(ask, "news")
+    let optional = harness.agent.is_true(ask, "optional")
     let passed_on = ask.get_view("news") is .Some(_)
     let outside = who is .None || passed_on
     let files: Vec<harness.kept.Attachment> = []
@@ -51,13 +58,19 @@ priv fn Client.carried(mut c: Client, ask: std.json.Value, name: str, by: str) -
     if text == "" { return "there is nothing in it" }
     // Whatever they call themselves is theirs to say, so it is in what the reader sees.
     let from = by.clone()
+    let (name_given, place) = (label(harness.own.text(ask, "name")), label(harness.own.text(ask, "in")))
     if who is .Some(p) {
-        let called = if mine { "your owner" } else { "${p.name} ($by)" }
+        let called = if mine { "your owner" } else { "${if p.name != "" { p.name.clone() } else { name_given.clone() }} ($by)".trim() }
         from = if passed_on { "a message $called passed on" } else if mine { "Your owner" } else { called }
-    } else { text = "They call themselves ${std.json.encode(brief(harness.own.text(ask, "name")))}.\n$text" }
+        if place != "" { from.push(", in $place") }
+        if optional && at != "" { from.push(" (needs no answer, but you may give one with `say` to $at)") }
+    } else { text = "They call themselves ${std.json.encode(name_given)}${if place == "" { "" } else { " and wrote in ${std.json.encode(place)}" }}.\n$text" }
     let trust: harness.core.Trust = if outside { .Outside } else if mine { .Owner } else { .Team }
     if mine { Office.reached(name) }
     if !files.is_empty() { let _ = Office.leave(name, harness.kept.attached(key, 0, trust, files)) }
-    let _ = Office.leave(name, .Heard { key, from, text, trust, urgent: who is .Some(_), reply_to: if mine { "owner#$by" } else { by.clone() } })
+    let _ = Office.leave(name, .Heard { key, from, text, trust, urgent: who is .Some(_) && (!optional || harness.agent.is_true(ask, "urgent")), reply_to: if optional { "" } else if at != "" { at.clone() } else if mine { "owner#$by" } else { by.clone() } })
     ""
 }
+
+/// A name from elsewhere, on one line and without what could pass for more than a name.
+priv fn label(text: str) -> str { brief(text.replace("\n", " ").replace("(", "").replace(")", "")) }

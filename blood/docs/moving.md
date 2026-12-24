@@ -11,7 +11,7 @@ Nothing is taken over by itself. The earlier versions stay as they are, and both
 | Provider keys in a proxy or `.env` | `harness init` asks for one. Add more in `keys/` and `broker.settings` |
 | Routines and heartbeats | Say it: "every weekday at eight, …". For looking around by itself, `look_every` |
 | Approval policies | `ask`, `protect`, `secret` and `run` in the agent's settings, `may` for each MCP tool |
-| Agent Workspace | `workspace SERVER YOUR_ACCOUNT_ID`, with the agent's own account as an MCP server |
+| Agent Workspace | a [channel in Python](../consumers/teammate), with the agent's own account in `broker.settings` |
 | Workday, evening and review jobs | Reminders. There are no jobs built in |
 | Conversations from before | Not carried over |
 | `phone/` of an earlier version of this one | `harness phone` moves it to `channels/telegram/` and `people` by itself |
