@@ -1,6 +1,6 @@
 # Builds every program into bin/. `make small` builds them for size, which is how they are shipped.
 export PATH := $(HOME)/.blood/bin:$(PATH)
-PROGRAMS := tiny broker fake trial bench exam harness
+PROGRAMS := tiny broker fake trial bench exam harness harness-part
 FLAGS ?= --release
 OUT ?= bin
 # What is built for size goes through a compiler that takes it further. docs/size.md says how.
@@ -8,7 +8,7 @@ ifneq ($(findstring --opt z,$(FLAGS)),)
 export BLOOD_CC := $(CURDIR)/tools/small-clang
 endif
 
-all: $(PROGRAMS:%=$(OUT)/%) $(OUT)/shop $(OUT)/libharness.so
+all: $(PROGRAMS:%=$(OUT)/%) $(OUT)/sdk $(OUT)/shop $(OUT)/libharness.so
 small:
 	$(MAKE) FLAGS="--release --opt z --lto full" -B all
 # For ARM64 machines. Linking needs an ARM64 C library, such as Debian's gcc-aarch64-linux-gnu.
@@ -19,9 +19,19 @@ arm64:
 $(OUT)/%: FORCE
 	@mkdir -p $(OUT) && cd $* && blood build harness.$*.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
 
+# What `harness part new` copies: a first part in each language, with everything it needs beside it.
+$(OUT)/sdk: FORCE
+	@rm -rf $@ && mkdir -p $(OUT) && cp -r sdk/new $@
+	@cp sdk/typescript/harness.d.ts $@/js/ && cp sdk/typescript/* $@/node/ && cp sdk/python/harness_part.py $@/python/
+	@mkdir -p $@/rust/harness-part && cp -r sdk/rust/Cargo.toml sdk/rust/src $@/rust/harness-part/
+
 # The program is called `harness`, and lives in `full`.
 $(OUT)/harness: FORCE
 	@mkdir -p $(OUT) && cd full && blood build harness.full.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
+
+# What `harness part` starts.
+$(OUT)/harness-part: FORCE
+	@mkdir -p $(OUT) && cd parts/cli && blood build harness.parts_cli.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 
 $(OUT)/shop: FORCE
 	@mkdir -p $(OUT) && cd examples/shop && blood build harness.shop.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@

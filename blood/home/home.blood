@@ -7,7 +7,7 @@
 /// agents/ada/settings   what differs from the defaults
 /// agents/ada/skills/    how to do particular things: NAME/SKILL.md
 /// agents/ada/files/     where her tools may read and write
-/// parts/                what was added to this program: NAME.js
+/// parts/                what was added to this program: NAME.js, or NAME/ with a program
 /// store/                everything that ever happened to anyone
 /// ```
 namespace harness.home
@@ -22,6 +22,8 @@ pub struct Home {
     pub at_once: u64
     /// Runs programs in a sandbox. Without it nothing is run.
     pub bwrap: str
+    /// Folders with programs that parts may see and use, such as `/opt/node22`, with `:` between them.
+    pub programs: str = ""
 }
 
 pub struct Model {
@@ -85,6 +87,14 @@ pub fn Home.read(root: str) -> Home needs { std.sys.Fs } fails { harness.setting
                 home.broker = s.value.clone()
             }
             "bwrap" => { home.bwrap = s.value.clone() }
+            "programs" => {
+                let folder = "${s.value}/"
+                // Whatever is in there is read by code of others, and the keys are below this folder.
+                if !folder.starts_with("/") || folder.contains("//") || folder.contains("/../") || folder.contains(":") || "$root/".starts_with(folder) || folder.starts_with("$root/") {
+                    fail s.wrong("`programs` needs the full path of a folder with programs, such as /opt/node22, and none of your own things in it")
+                }
+                home.programs = "${home.programs}${s.value}:"
+            }
             "at_once" => { home.at_once = std.num.max<u64>(s.number(1_000)?, 1) }
             _ => fail unknown(s)
         }

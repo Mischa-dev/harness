@@ -1,10 +1,85 @@
-/// Running a piece of a part without an agent, for whoever writes it.
+/// Running a piece of a part without an agent, for whoever writes it: once by hand, or as a list of tests.
+///
+/// ```json
+/// [{ "name": "greets", "tool": "greet", "input": { "who": "Bo" }, "gives": "Hello Bo." },
+///  { "command": "dig", "input": "gold", "host": [{ "start": "dig for gold", "gives": "a coin" }], "gives": "found: a coin" }]
+/// ```
+///
+/// `host` is what comes of the things it asks for, in their order. Whatever a part may not do it can't do here either, and a job
+/// runs from its start again after each answer, as it does in an agent.
 namespace harness.parts
 
-layer harness.policy.Toolbox.Nothing: harness.policy.Toolbox {
-    fn specs() -> Vec<harness.core.ToolSpec> { [] }
-    fn effects(_name: str, _arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } { fail harness.policy.ToolFailed { why: "there is no agent here whose tools it could use" } }
-    fn run(_call: harness.policy.Cleared, _me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } { fail harness.policy.ToolFailed { why: "there is no agent here whose tools it could use" } }
+/// The answers of a test.
+priv struct Told {
+    answers: Vec<std.json.Value>
+    used: u64 = 0
+    /// The first thing it asked for that has no answer.
+    wrong: str = ""
+}
+
+/// What the next answer gives, if it is for this. `what` tells a call by its name, a page by its address, and words by a piece
+/// of them.
+priv fn Told.take(mut t: Told, kind: str, what: str, args: std.json.Value) -> std.json.Value fails { harness.policy.ToolFailed } {
+    let about = "$kind ${what[..what.floor_char_boundary(200)]}".trim()
+    if t.used < t.answers.len() {
+        let a = t.answers[t.used].clone()
+        let wanted = if a.get_view(kind) is .Some(w) { w.as_str() ?? "" } else { "\0" }
+        let fits = wanted == what || what.contains(wanted) && !(kind is "call" | "fetch")
+        let same = if a.get_view("args") is .Some(some) { has_all(args, some.to_owned()) } else { true }
+        if fits && same {
+            t.used += 1
+            if a.get_view("fails") is .Some(why) { fail harness.policy.ToolFailed { why: why.as_str() ?? "it failed" } }
+            return a
+        }
+        if t.wrong == "" { t.wrong = "it asked for `$about` with ${std.json.encode(args)}, and the next answer of the test is ${std.json.encode(a)}" }
+    }
+    if t.wrong == "" { t.wrong = "it asked for `$about`, and there is no answer for that. A test can have some, in `host`" }
+    fail harness.policy.ToolFailed { why: t.wrong.clone() }
+}
+
+/// Everything in `some` is in `all` too, at the same places.
+fn has_all(all: std.json.Value, some: std.json.Value) -> bool {
+    let .Object { keys, values } = some else { return same(all, some) }
+    for i in 0..keys.len() {
+        let .Some(there) = all.get_view(keys.get(i)) else { return false }
+        if !has_all(there.to_owned(), values.get(i)) { return false }
+    }
+    true
+}
+
+/// The same value, whatever the order of its fields.
+fn same(a: std.json.Value, b: std.json.Value) -> bool {
+    if a is .Object { keys, .. } && b is .Object { keys: others, .. } { return keys.len() == others.len() && has_all(a, b) }
+    if a is .List { items } && b is .List { items: others } {
+        if items.len() != others.len() { return false }
+        for i in 0..items.len() { if !same(items.get(i), others.get(i)) { return false } }
+        return true
+    }
+    if a is .Number { .. } && b is .Number { .. } { return a.as_f64() == b.as_f64() }
+    a == b
+}
+
+/// Tools that give what the test says, a web that does so too, and a door that nobody comes through.
+layer harness.policy.Toolbox.Told(told: Shared<Mutex<Told>>, tools: Vec<str>): harness.policy.Toolbox {
+    fn specs() -> Vec<harness.core.ToolSpec> { [harness.core.ToolSpec { name: t.clone(), description: "", parameters: "{}" } for t in tools] }
+    fn effects(name: str, _arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
+        if name == harness.core.SAY { return [.SendMessage { conversation: harness.core.OWNER.clone() }] }
+        told.with_mutex { mut t => if t.answers.any({ a => truth(a, "changes") && harness.own.text(a, "call") == name }) { [.Action { name: name.clone() }] } else { [] } }
+    }
+    fn run(call: harness.policy.Cleared, _me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+        let got: Result<std.json.Value, harness.policy.ToolFailed> = told.with_mutex { mut t => try t.take("call", call.name(), call.arguments().to_owned()) }
+        let a = (move got)?
+        .{ text: text_given(a), outside: truth(a, "outside") }
+    }
+}
+
+layer Web.Told(told: Shared<Mutex<Told>>, live: bool): Web needs { Web } {
+    fn fetch(ask: Fetch) -> Fetched fails { harness.policy.ToolFailed } {
+        if live { return Web.fetch(ask)? }
+        let got: Result<std.json.Value, harness.policy.ToolFailed> = told.with_mutex { mut t => try t.take("fetch", ask.url, .Null) }
+        let a = (move got)?
+        .{ status: std.num.clamp<i64>(harness.own.number(a, "status") ?? 200, 100, 599).to_u64(), text: text_given(a) }
+    }
 }
 
 layer harness.agent.Door.Nobody: harness.agent.Door {
@@ -15,17 +90,153 @@ layer harness.agent.Door.Nobody: harness.agent.Door {
     fn show(_what: harness.agent.Shown) {}
 }
 
-/// What a tool, or a command that answers at once, gives for this input.
-pub fn try_out(p: Part, is_tool: bool, name: str, input: str, now: i64) -> Result<str, Broken> needs { Web, std.sys.Fs } {
-    try {
-        let v = std.json.Value.parse(input) catch { _ => fail Broken { why: "the input isn't JSON. It looks like '{\"who\":\"Bo\"}'" } }
-        for t in p.shape.tools { if is_tool && t.spec.name == name {
-            harness.policy.validate(json(t.spec.parameters), v) catch { harness.policy.Misfit { problem } => fail Broken { why: problem } }
-        } }
-        let me = harness.policy.Caller { name: "you", home: "/", state: .{}, now, rules: .{} }
-        let walls = harness.policy.Policy.conservative("/")
-        let done = provide { harness.policy.Toolbox.Nothing, harness.agent.Door.Nobody } { quick(p, walls, if is_tool { "tool" } else { "command" }, name, input, me)? }
-        let answer = json(done.value)
-        if answer is .Str { value } { value.clone() } else { done.value }
+priv fn text_given(a: std.json.Value) -> str { if a.get_view("gives") is .Some(g) { words_of(g.to_owned()) } else { "" } }
+
+/// Runs one test, or one piece without any: then `gives` isn't there, and the web is the real one. Answers what came of it.
+pub fn Part.trial(part: Part, case: std.json.Value, now: i64) -> str needs { Web, Programs, std.sys.Fs } fails { Broken } {
+    let p = part.clone()
+    let (what, name) = piece_of(case)?
+    let given: std.json.Value = if case.get_view(if what == "loop" { "loop" } else { "input" }) is .Some(i) { i.to_owned() } else { .Null }
+    // A command gets text, and a tool an object.
+    if given is .Null { given = if what == "command" { .Str("") } else { json("{}") } }
+    let input = std.json.encode(given)
+    let live = case.get_view("gives") is .None && case.get_view("fails") is .None
+    let tools = [t.clone() for t in p.shape.needs.tools if t != "*"]
+    let answers = items(case, "host")
+    for a in answers { let n = harness.own.text(a, "call"); if n != "" && !tools.contains(n) { tools.push(n) } }
+    if !tools.contains(harness.core.SAY) { tools.push(harness.core.SAY.clone()) }
+    if case.get_view("config") is .Some(c) { p.config = std.json.encode(c.to_owned()) }
+    let me = harness.policy.Caller { name: "you", home: "/", state: .{}, now: harness.own.number(case, "now") ?? now, rules: .{} }
+    if case.get_view("kept") is .Some(k) && k is .Object { keys, values } {
+        for i in 0..keys.len() { me.state.apply(.{ at: me.now, event: .Put { part: p.name.clone(), key: keys.get(i).clone(), text: std.json.encode(values.get(i)), outside: false } }) }
     }
+    if case.get_view("messages") is .Some(_) { me.state.messages = messages_of(case) catch { harness.script.ToolProblem { message, .. } => fail Broken { why: message } } }
+    let told: Shared<Mutex<Told>> = Shared.new_mutex<Told>(Told { answers })
+    defer Shared.release_mutex(move told)
+    let walls = harness.policy.Policy.conservative("/")
+    let done: Result<str, Broken> = provide { harness.policy.Toolbox.Told(told, tools), Web.Told(told, live), harness.agent.Door.Nobody } {
+        if what is "command" | "every" | "loop" { try p.whole_job(what, name, given, walls, told, mut me) } else { try p.at_once(what, name, input, walls, mut me) }
+    }
+    let (wrong, left): (str, Option<std.json.Value>) = told.with_mutex { mut t => (t.wrong.clone(), if t.used < t.answers.len() { .Some(t.answers[t.used].clone()) } else { .None }) }
+    if wrong != "" { fail Broken { why: wrong } }
+    let value = match move done {
+        .Ok(v) => { if case.get_view("fails") is .Some(_) { fail Broken { why: "it should have failed, and gave $v" } }; v }
+        .Err(b) => {
+            let .Some(why) = case.get_view("fails") else { fail b }
+            if !b.why.contains(why.as_str() ?? "") { fail b }
+            b.why
+        }
+    }
+    if left is .Some(a) { fail Broken { why: "it never asked for ${std.json.encode(a)}" } }
+    if case.get_view("gives") is .Some(g) {
+        // Words come as they are, and everything else as JSON.
+        let right = if g is .Str { value: words } { value == words } else { same(json(value), g.to_owned()) }
+        if !right { fail Broken { why: "it gave $value" } }
+    }
+    if case.get_view("keeps") is .Some(k) && k is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let now: std.json.Value = .Null
+            for t in me.state.kept_by(p.name) { if t.key == keys.get(i) { now = json(t.text) } }
+            if !same(now, values.get(i)) { fail Broken { why: "it keeps ${std.json.encode(now)} as `${keys.get(i)}`" } }
+        }
+    }
+    value
+}
+
+/// Which of its pieces a test is about.
+priv fn piece_of(case: std.json.Value) -> (str, str) fails { Broken } {
+    for what in ["tool", "command", "every", "on"] { if case.get_view(what) is .Some(n) { return (what.clone(), n.as_str() ?? "") } }
+    for what in ["recall", "loop"] { if case.get_view(what) is .Some(_) { return (what.clone(), "") } }
+    fail Broken { why: "a test says what to run: `tool`, `command`, `every`, `on`, `recall` or `loop`" }
+}
+
+priv fn Part.has(p: Part, what: str, name: str) -> Option<bool> {
+    let s = p.shape
+    let there = match what {
+        "tool" => { for t in s.tools { if t.spec.name == name { return .Some(t.reads) } }; false }
+        "command" => s.commands.any({ c => c.0 == name })
+        "every" => s.routines.any({ r => r.0 == name })
+        "on" => s.at.contains(name)
+        "recall" => s.recall
+        _ => s.loop_
+    }
+    if there { .Some(false) } else { .None }
+}
+
+priv fn Part.at_once(p: Part, what: str, name: str, input: str, walls: harness.policy.Policy, mut me: harness.policy.Caller) -> str
+    needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } fails { Broken } {
+    let .Some(reads) = p.has(what, name) else { fail Broken { why: "${p.name} has no $what `$name`" } }
+    for t in p.shape.tools { if what == "tool" && t.spec.name == name {
+        harness.policy.validate(json(t.spec.parameters), json(input)) catch { harness.policy.Misfit { problem } => fail Broken { why: problem } }
+    } }
+    let t = Trace {}
+    let value = Run { part: p, me, walls, job: .None, reads }.play(what, name, input, mut t)?
+    for e in t.events { me.state.apply(.{ at: me.now, event: e.clone() }) }
+    words_of(json(value))
+}
+
+/// Everything a job does, from its start to its end.
+priv fn Part.whole_job(p: Part, what: str, name: str, given: std.json.Value, walls: harness.policy.Policy, told: Shared<Mutex<Told>>, mut me: harness.policy.Caller) -> str
+    needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } fails { Broken } {
+    if p.has(what, name) is .None { fail Broken { why: "${p.name} has no $what `$name`" } }
+    let job = harness.core.Job { n: 1, part: p.name.clone(), entry: "$what:$name", input: std.json.encode(given) }
+    if what == "loop" { job = .{ n: 1, input: harness.own.text(given, "text") } }
+    let parts: Vec<Part> = [p.clone()]
+    let most = (harness.core.Rules {}).job_steps
+    for _ in 0..most {
+        let d = drive(parts, walls, job, me)
+        for e in d.events {
+            match e {
+                .Learned { asked, text, outside, .. } => job.did.push(.{ asked, what: .Text { text: text.clone(), failed: false, outside } })
+                .Wished { calls, .. } => for c in calls { p.come(c, walls, told, me, mut job) }
+                .Thinks { asked, .. } => if d.ask is .Some(r) { job.did.push(.{ asked, what: .Reply(answer(told, r)) }) }
+                .Parked { asked, wait, .. } => {
+                    if wait is .Time(at) { me.now = std.num.max<i64>(at, me.now) } else { fail Broken { why: "it waits for a worker that never comes back" } }
+                    job.did.push(.{ asked, what: .Text { text: "", failed: false, outside: false } })
+                }
+                .Settled { words, failed, .. } => { if failed { fail Broken { why: words.clone() } }; return words.clone() }
+                other => me.state.apply(.{ at: me.now, event: other.clone() })
+            }
+        }
+    }
+    fail Broken { why: "it never comes to an end" }
+}
+
+/// What a tool gives to a job, or a worker brings back.
+priv fn Part.come(p: Part, c: harness.core.Wish, walls: harness.policy.Policy, told: Shared<Mutex<Told>>, me: harness.policy.Caller, mut job: harness.core.Job)
+    needs { harness.policy.Toolbox, Web } {
+    let came = try {
+        if c.name == "delegate" {
+            let task = harness.own.text(json(c.arguments), "task")
+            let got: Result<std.json.Value, harness.policy.ToolFailed> = told.with_mutex { mut t => try t.take("start", task, .Null) }
+            let worker = job.did.count({ d => d.what is .Report { .. } }) + 1
+            job.did.push(.{ asked: 0, what: .Report { worker, text: text_given((move got)?) } })
+            harness.policy.Output { text: "worker:$worker has started." }
+        } else if c.name == fetch_name(p.name) { fetch_for(p, json(c.arguments), me, walls)? } else {
+            let got: Result<std.json.Value, harness.policy.ToolFailed> = told.with_mutex { mut t => try t.take("call", c.name, json(c.arguments)) }
+            let a = (move got)?
+            harness.policy.Output { text: text_given(a), outside: truth(a, "outside") }
+        }
+    }
+    // A model never sees outside words raw, and here the test speaks for the reader.
+    job.did.push(.{ asked: c.asked, what: match move came {
+        .Ok(o) => .Text { text: o.text.clone(), failed: false, outside: o.outside && !c.model }
+        .Err(harness.policy.ToolFailed { why }) => .Text { text: why.clone(), failed: true, outside: false }
+    } })
+}
+
+/// What a model says in a test: words, or `{ "text": "...", "calls": [{ "name": "look", "args": {} }] }`.
+priv fn answer(told: Shared<Mutex<Told>>, r: harness.core.Request) -> harness.core.Reply {
+    let last = ""
+    for part in r.messages[r.messages.len() - 1].parts { match part { .Text(t) => last.push(t), .Result { text, .. } => last.push(text), _ => {} } }
+    let got: Result<std.json.Value, harness.policy.ToolFailed> = told.with_mutex { mut t => try t.take("ask", last, .Null) }
+    let parts: Vec<harness.core.Part> = []
+    let calls: Vec<std.json.Value> = []
+    if got is .Ok(a) {
+        let gives: std.json.Value = if a.get_view("gives") is .Some(g) { g.to_owned() } else { .Null }
+        calls = items(gives, "calls")
+        parts.push(.Text(if calls.is_empty() { words_of(gives) } else { harness.own.text(gives, "text") }))
+        for i in 0..calls.len() { parts.push(.Call { id: "c$i", name: harness.own.text(calls[i], "name"), arguments: arguments_of(calls[i]) }) }
+    }
+    .{ parts, usage: .{ input: 0, output: 0 }, stop: if calls.is_empty() { .Done } else { .Calls } }
 }

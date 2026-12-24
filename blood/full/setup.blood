@@ -130,10 +130,12 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
     for m in home.models {
         if m.profile.price.output == 0 { say("$root/settings: model ${m.name} has no prices, so what it costs doesn't count towards any limit.\n"); wrong += 1 }
     }
+    let known = no_parts_yet()
+    defer Shared.release_mutex(move known)
     for name in harness.host.agents_in(root)? {
         try {
             let me = home.agent(name, now())?
-            let _ = provide { Known.Nothing } { parts_of(root, me)? }
+            let _ = provide { harness.parts.Programs.Sandbox(root.clone()) } { parts_of(home, me, known)? }
             std.sys.Fs.make_dir_all(me.policy.root)?
             let hands = harness.hands.Hands.new(me.policy, home.bwrap)?
             for secret in [root.clone(), "$root/keys"] {

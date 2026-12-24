@@ -10,6 +10,8 @@ pub service Staff {
     /// What has to be done now and then for all of them, such as looking for news. Answers when it is
     /// due again, or 0 for never. It runs on a thread of its own, one at a time.
     fn chores() -> i64
+    /// Everyone has been resting for a moment. Whatever was only kept in case it is needed again goes now.
+    fn quiet() {}
 }
 
 /// An agent can't be woken as it is. The owner sees why.
@@ -188,6 +190,7 @@ fn attend(at_once: u64, mut poller: std.sys.Poller, listener: std.os.Fd, socket:
         if !guests.attend(mut poller, listener, wait, mut calls)? { return }
         if settling && guests.events.is_empty() && wait == .Some(SETTLED) {
             Office.cool_down()
+            Staff.quiet()
             // Or the next start would have all of that to read.
             let _ = try harness.store.Shelf.tidy(true)
             let _ = std.mem.trim_heap()
