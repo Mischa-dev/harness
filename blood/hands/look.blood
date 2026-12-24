@@ -7,6 +7,8 @@ const ROOM: u64 = harness.core.VIEW - 384
 const LINE: u64 = 2_000
 /// How the answer starts for a file that isn't text.
 const NOT_TEXT: str = "[not text, "
+/// A file up to here is shown as it is. Small models copy the numbers into names, and nobody needs them for so few lines.
+const SHORT: i64 = 1_500
 /// How far into a file `look` goes.
 const DEEP: u64 = 67_108_864
 
@@ -23,6 +25,11 @@ fn Hands.look(h: Hands, path: str, from: Option<i64>, lines: Option<i64>, bare: 
     let file = open_file(folder, place.name)?
     defer std.os.close_quiet(move file)
     if bare { return as_it_is(file, from, lines)? }
+    if from is .None && lines is .None && std.sys.stat_size(file.fstat()?) <= SHORT {
+        let .Some(bytes) = whole(file, SHORT.to_u64())? else { fail problem("the file is growing") }
+        if bytes.len() == 0 { return "[empty]" }
+        return if is_binary(bytes) { "$NOT_TEXT${bytes.len()} bytes]" } else { std.text.from_utf8_lossy(bytes) }
+    }
     numbered(file, within_reach(from, 1, 1_000_000_000), within_reach(lines, 400, 2_000))?
 }
 

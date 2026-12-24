@@ -1,5 +1,20 @@
 namespace harness.hands.tests
 
+test "a short file is shown as it is" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        for (name, text, seen) in [("a.txt", "one\ntwo", "one\ntwo"), ("empty", "", "[empty]"), ("bin", "a\0b", "[not text, 3 bytes]")] {
+            put(root, name, text)?
+            assert ask(root, "look", "{\"path\":\"$name\"}") == seen
+        }
+        let long = "a line\n".repeat(300)
+        put(root, "long.txt", long)?
+        assert ask(root, "look", r#"{"path":"long.txt"}"#).starts_with("1\ta line\n2\t")
+    }
+}
+
 test "look shows a file in parts with line numbers" {
     provide { Live } {
         let t = std.test.TempDir.with_prefix("hands")?
@@ -26,7 +41,7 @@ test "any number the model gives is safe" {
         put(root, "a", "one\ntwo\n")?
         for n in ["0", "-1", "-9223372036854775808", "9223372036854775807", "18446744073709551615", "1"] {
             let seen = ask(root, "look", "{\"path\":\"a\",\"from\":$n,\"lines\":$n}")
-            assert seen.starts_with("1\tone\n") || seen == "[it has 2 lines]"
+            assert seen.starts_with("1\tone\n") || seen == "one\ntwo\n" || seen == "[it has 2 lines]"
             assert ask(root, "run", "{\"program\":\"echo\",\"args\":[\"hi\"],\"seconds\":$n}") == "[exit 0]\nhi\n"
         }
         for n in ["1.5", "1e400", "\"1\"", "null", "[]", "99999999999999999999999"] {

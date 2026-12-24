@@ -220,8 +220,8 @@
   },
   "raw/storm-h": {
    "model": "gpt-6-luna",
-   "dollars": 0.0,
-   "held": 1.2,
+   "dollars": 0.269473,
+   "held": 0,
    "final": false
   },
   "raw/riv0-pi": {
@@ -246,6 +246,12 @@
    "model": "gpt-6-luna",
    "dollars": 0.001445,
    "held": 0,
+   "final": false
+  },
+  "raw/storm-p": {
+   "model": "gpt-6-luna",
+   "dollars": 0.0,
+   "held": 1.2,
    "final": false
   }
  }

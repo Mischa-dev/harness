@@ -62,7 +62,7 @@ fn given(root: str, name: str, arguments: str) -> harness.policy.Output needs { 
 
 fn quoted(text: str) -> str { std.json.Value.Str(text.clone()).encode() }
 
-fn look(root: str, path: str) -> str needs { harness.policy.Toolbox, std.sys.Fs } { ask(root, "look", "{\"path\":${quoted(path)}}") }
+fn look(root: str, path: str) -> str needs { harness.policy.Toolbox, std.sys.Fs } { ask(root, "look", "{\"path\":${quoted(path)},\"from\":1}") }
 
 fn find(root: str, text: str) -> str needs { harness.policy.Toolbox, std.sys.Fs } { ask(root, "find", "{\"text\":${quoted(text)}}") }
 

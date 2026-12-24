@@ -46,7 +46,7 @@ pub fn Hands.shows(h: Hands, path: str) -> bool needs { std.sys.Fs } fails { std
 
 pub fn specs() -> Vec<harness.core.ToolSpec> {
     [
-        spec("look", "Read a file, with line numbers, or list a folder.",
+        spec("look", "Read a file, or list a folder.",
             r#"{"path":{"type":"string"},"from":{"type":"integer","description":"first line"},"lines":{"type":"integer"},"bare":{"type":"boolean","description":"no line numbers"}}"#, r#""path""#),
         spec("find", "Find text in files and in their names. Ignores case unless the text has capitals.",
             r#"{"text":{"type":"string"},"path":{"type":"string","description":"where, if not everywhere"}}"#, r#""text""#),
