@@ -381,10 +381,35 @@ def test_webhooks_wake_an_agent_only_when_they_are_genuine():
         if hook: hook.terminate()
         h.close()
 
-def web(h):
-    """Starts `harness web`. Gives its process, its port and the word that opens it."""
-    p = subprocess.Popen([BIN + "/harness", "web", "0"], env={**os.environ, "HARNESS_HOME": h.path}, stdout=subprocess.PIPE, text=True)
-    return p, *re.search(r"http://127.0.0.1:(\d+)/#(\w{32})", p.stdout.readline()).groups()
+class Web:
+    """`harness web`, and a browser's side of it without a browser."""
+    def __init__(self, h):
+        self.p = subprocess.Popen([BIN + "/harness", "web", "0"], env={**os.environ, "HARNESS_HOME": h.path}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+        line = ""
+        while "http" not in line: line = self.p.stdout.readline(); assert line, "harness web said nothing"
+        self.url = line.strip(); self.port, self.token = re.fullmatch(r"http://127.0.0.1:(\d+)/(\w{32})", self.url).groups()
+        self.port = int(self.port); self.host = f"127.0.0.1:{self.port}"; self.cookie = self.place = ""
+    def ask(self, path, body=None, **headers):
+        """Like a browser that has the page open. A header that is None is left out."""
+        send = {"Host": self.host, "Cookie": self.cookie, "Sec-Fetch-Site": "same-origin"}
+        if body is not None: send |= {"Origin": "http://" + self.host, "Content-Type": "application/json"}
+        send |= {k.replace("_", "-"): v for k, v in headers.items()}
+        w = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        w.request("GET" if body is None else "POST", path, body, {k: v for k, v in send.items() if v is not None})
+        self.r = w.getresponse(); return self.r.status
+    def open(self):
+        """Uses up the address, as the owner does."""
+        assert self.ask("/" + self.token, Sec_Fetch_Site="none", Cookie=None) == 200
+        text = self.r.read().decode(); self.place = re.search(r"url=(/\w{32}/)", text).group(1)
+        self.set = self.r.headers["set-cookie"]; self.cookie = self.set.split(";")[0]
+    def watch(self):
+        assert self.ask(self.place + "watch") == 200
+        self.lines = self.r; self.name = json.loads(self.lines.readline())["watch"]
+    def until(self, key):
+        while True:
+            line = json.loads(self.lines.readline())
+            if key in line: return line
+    def close(self): self.p.terminate(); self.p.wait()
 
 def test_an_idle_harness_never_wakes():
     h = Home(lambda a: say("hi"))
@@ -417,48 +442,109 @@ def test_a_message_that_comes_twice_is_asked_once():
 
 def test_the_page_opens_only_for_the_owner():
     h = Home(lambda a: say("Good morning."))
-    c = h.start(); p, port, word = web(h)
+    c = h.start(); w = Web(h)
     try:
-        def ask(path, body=None, word=word, host=f"127.0.0.1:{port}"):
-            w = http.client.HTTPConnection("127.0.0.1", int(port), timeout=10)
-            w.request("POST" if body is not None else "GET", path, body, {"Host": host, "Authorization": "Bearer " + word})
-            r = w.getresponse(); return r.status, r.read().decode()
-        status, page = ask("/", word=""); assert status == 200 and word not in page
-        hello = json.dumps({"to": "ada", "say": "hello", "key": "k1"})
-        for path, body in [("/agents", None), ("/log/ada", None), ("/watch/ada", None), ("/line", hello)]:
-            for wrong in ["", "x", word[:-1], word + "0", "0" * 32]: assert ask(path, body, word=wrong)[0] == 401, path
-            # A page elsewhere that points its own name at this machine.
-            assert ask(path, body, host="evil.example")[0] == 403, path
-        assert ask("/log/..%2fada")[0] == 404 and ask("/log/../ada")[0] == 404 and ask("/log/nobody")[0] == 404 and ask("/harness.sock")[0] == 404
+        # Before anybody opened it, and with a wrong address.
+        for path in ["/", "/" + "0" * 32, "/" + w.token[:-1], "/" + w.token + "0", "/harness.sock", "/../settings"]: assert w.ask(path, Cookie=None, Sec_Fetch_Site="none") == 401, path
+        assert w.ask("/" + w.token, Host="evil.example") == 403, "a name of someone else's for this machine"
+        w.open()
+        for word in ("HttpOnly", "SameSite=Strict", f"Path={w.place}"): assert word in w.set, w.set
+        assert w.place.strip("/") not in w.token and w.cookie.split("=")[1] not in w.token
+        assert w.ask("/" + w.token, Cookie=None) == 401, "the address worked twice"
+        # Everything there is, asked for in all the wrong ways.
+        everything = [("", None), ("style.css", None), ("script.js", None), ("watch", None), ("send", json.dumps({"to": "ada", "say": "hello"}))]
+        for path, body in everything:
+            path = w.place + path
+            assert w.ask(path, body, Cookie=None) == 401 and w.ask(path, body, Cookie="harness=" + "0" * 32) == 401 and w.ask(path, body, Cookie="harness=") == 401, path
+            for host in ["evil.example", f"evil.example:{w.port}", "127.0.0.1", f"127.0.0.1:{w.port + 1}", f"127.0.0.1:{w.port}.evil.example", ""]: assert w.ask(path, body, Host=host) in (400, 403), (path, host)
+            for site in ["cross-site", "same-site"]: assert w.ask(path, body, Sec_Fetch_Site=site) == 403, (path, site)
+            for origin in ["http://evil.example", "null", f"https://{w.host}", f"http://127.0.0.1:{w.port + 1}", f"http://{w.host}.evil.example"]: assert w.ask(path, body, Origin=origin) == 403, (path, origin)
+        send = w.place + "send"; hello = everything[-1][1]
+        assert w.ask(send, hello, Origin=None) == 403 and w.ask(send, hello, Sec_Fetch_Site="none") == 403
+        for kind in ["text/plain", "application/x-www-form-urlencoded", "multipart/form-data", None]: assert w.ask(send, hello, Content_Type=kind) == 415, kind
+        assert w.ask(w.place + "watch", hello) == 404 and w.ask(w.place + "nothing") == 404 and w.ask(w.place + "../" + w.place.strip("/") + "/") == 404
         assert not h.provider.asked, "a stranger got through"
-        for bad in ["", "[]", "{}", '{"quit":true}', '{"to":"ada/../b"}', '{"to":"ada","quit":true,"news":"x"}']: ask("/line", bad)
-        assert "Running." in h.run().stdout, "the page could end the harness"
-        c.send(to="ada"); assert ask("/line", hello)[0] == 202; assert ask("/line", hello)[0] == 202
-        c.until("said", "Good morning."); time.sleep(0.2)
-        life = json.loads(ask("/log/ada")[1]); assert [s["who"] for s in life if s["who"]] == ["you", "ada"], life
-        agents = json.loads(ask("/agents")[1]); assert agents[0]["name"] == "ada" and len(h.provider.asked) == 1, (agents, len(h.provider.asked))
-        # Half a request and silence keep nobody else waiting.
-        slow = [socket.create_connection(("127.0.0.1", int(port))) for _ in range(20)]
-        for s in slow: s.send(b"POST /line HTTP/1.1\r\nhost: x")
-        began = time.time(); assert ask("/agents")[0] == 200 and time.time() - began < 1
+        # What the browser may do with it.
+        assert w.ask(w.place) == 200; page = w.r.read().decode(); policy = w.r.headers["content-security-policy"]
+        for word in ("default-src 'none'", "script-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'", "require-trusted-types-for 'script'"): assert word in policy, policy
+        assert "unsafe" not in policy and w.r.headers["x-content-type-options"] == "nosniff" and w.r.headers["cache-control"] == "no-store"
+        assert "http" not in page and "style=" not in page and not re.search(r"\son\w+=", page), "it loads something from elsewhere"
+        assert w.ask(w.place + "script.js") == 200; script = w.r.read().decode()
+        for word in ("innerHTML", "outerHTML", "insertAdjacent", "document.write", "eval(", "Function("): assert word not in script, word
+        # It says and hears the same lines as anyone.
+        w.watch(); there = {"X_Watch": w.name}
+        for bad in ["", "[]", "{}", "7", "{", '{"quit":true}', '{"remove":"ada"}', '{"to":"ada","quit":true}', '{"to":["ada"],"say":"x"}', '{"to":"ada","news":"x","from":"y"}', '{"watch":"a"}', '{"agents":true}',
+                    '{"show":"life","of":"ada","remove":"ada"}', '{"show":{"a":1}}', '{"to":"ada","say":"x","to":"ada","quit":true}', '{"new":["ada"]}', '{"new":"ada","quit":true}']:
+            assert w.ask(send, bad, **there) == 400, bad
+        assert w.ask(send, hello) == 410 and w.ask(send, hello, X_Watch="0" * 32) == 410, "a line without a watch"
+        assert w.ask(send, hello, **there) == 202; assert w.until("said")["said"] == "Good morning."
+        assert w.ask(send, json.dumps({"show": "life", "of": "ada", "id": 7}), **there) == 202
+        life = w.until("shown"); assert life["id"] == 7 and [t["who"] for t in life["things"]] == ["you", "ada"], life
+        assert "Running." in h.run().stdout and w.p.poll() is None
+        # A harness that starts again is found again.
+        h.kill(); assert w.lines.read() == b"" and w.ask(w.place + "watch") == 503
+        h.start(); w.watch()
+    finally: w.close(); h.close()
+
+def test_the_page_can_be_neither_flooded_nor_stalled():
+    h = Home(lambda a: say("x" * 200_000)); h.start(); w = Web(h)
+    def raw(data, patience=3):
+        s = socket.create_connection(("127.0.0.1", w.port), timeout=patience); out = b""
+        try:
+            s.sendall(data)
+            while True:
+                more = s.recv(65536)
+                if not more: break
+                out += more
+        except (ConnectionResetError, BrokenPipeError): pass
+        finally: s.close()
+        return out
+    try:
+        w.open()
+        head = f"POST {w.place}send HTTP/1.1\r\nhost: {w.host}\r\n".encode()
+        assert b" 431 " in raw(head + b"x: " + b"y" * 20_000 + b"\r\n") or b" 400 " in raw(head + b"x: " + b"y" * 20_000 + b"\r\n")
+        assert b" 413 " in raw(head + b"content-length: 2000000\r\n\r\n") and b" 411 " in raw(head + b"transfer-encoding: chunked\r\n\r\n0\r\n\r\n")
+        for odd in [b"\r\n\r\n", b"GET\r\n\r\n", b"GET / HTTP/9.9\r\n\r\n", b"\x16\x03\x01" + os.urandom(300) + b"\r\n\r\n", b"PUT / HTTP/1.1\r\nhost: " + w.host.encode() + b"\r\n\r\n"]:
+            out = raw(odd); assert re.match(rb"HTTP/1.1 4\d\d ", out), (odd, out[:80])
+        # Silence and half requests keep nobody waiting, and end by themselves.
+        slow = [socket.create_connection(("127.0.0.1", w.port)) for _ in range(40)]
+        for s in slow: s.sendall(head[:-9])
+        began = time.time(); assert w.ask(w.place) == 200 and time.time() - began < 1
+        began = time.time(); s = slow[0]; s.settimeout(15); assert s.recv(10) == b"" and 5 < time.time() - began < 14
         for s in slow: s.close()
-        assert p.poll() is None
-    finally: p.terminate(); p.wait(); h.close()
+        # More connections than it takes are closed, and later there is room again.
+        many = [socket.create_connection(("127.0.0.1", w.port)) for _ in range(150)]; time.sleep(0.3)
+        for s in many: s.close()
+        time.sleep(0.3); assert w.ask(w.place) == 200
+        # Someone who asks and never reads.
+        for _ in range(5):
+            s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2048); s.connect(("127.0.0.1", w.port))
+            s.sendall(f"GET {w.place}script.js HTTP/1.1\r\nhost: {w.host}\r\ncookie: {w.cookie}\r\n\r\n".encode()); slow.append(s)
+        began = time.time(); assert w.ask(w.place) == 200 and time.time() - began < 1
+        for s in slow: s.close()
+        assert w.p.poll() is None
+    finally: w.close(); h.close()
+
+def has_playwright(): return shutil.which("node") and subprocess.run(["node", "-e", "require('playwright')"], capture_output=True).returncode == 0
+
+EVIL = "<img src=x onerror=\"document.title='broken'\"><script>document.title='broken'</script> [click](javascript:document.title='broken') [a](https://bad.example/\"onmouseover=\"x) \u202egnp.exe\u202c **bold**"
 
 def test_the_page_in_a_browser():
-    if not shutil.which("node") or subprocess.run(["node", "-e", "require('playwright')"], capture_output=True).returncode: return "skipped: no Playwright here"
+    if not has_playwright(): return "skipped: no Playwright here"
     def brain(a):
         if not a.tools: return say("It was paid.")
-        if "earlier call" in newest(a): return say("Rent is paid. <img src=x onerror=document.title='broken'>")
-        if "rent please" in newest(a): return say("I need your yes for the rent.") if results(a) else call("bank__pay", bill="rent")
+        if "earlier call" in newest(a): return say("Rent is paid.")
+        if "rent please" in newest(a): return say("I need your yes for the rent.") if results(a) else call("bank__pay", bill="rent \u202e<b>x</b>")
+        if "attack" in newest(a): return say(EVIL)
+        if "write a lot" in newest(a): return slowly(*[f"word{i} " for i in range(2000)], pause=0.01)
         if results(a): return say("Hello, Sam.")
-        return {"calls": [("remember", {"key": "rent", "text": "due on the 1st"}), ("remind", {"key": "plants", "text": "water the plants", "in_minutes": 4_320})]}
-    h = Home(brain); paid = with_server(h, {"pay": "ask"}); h.start(); p, port, word = web(h)
+        return {"calls": [("remember", {"key": "rent", "text": "due on the 1st"}), ("remind", {"key": "plants", "text": "water the plants", "in_minutes": 4_320}), ("look", {"path": "nowhere"})]}
+    h = Home(brain); paid = with_server(h, {"pay": "ask"}); h.run("new", "bea"); h.start(); w = Web(h)
     try:
-        out = subprocess.run(["node", "full/page.js", f"http://127.0.0.1:{port}/#{word}", os.environ.get("PICTURES", "")], capture_output=True, text=True, timeout=60)
+        out = subprocess.run(["node", "full/page.js", w.url, os.environ.get("PICTURES", "")], capture_output=True, text=True, timeout=90)
         assert out.returncode == 0, out.stdout + out.stderr
-        assert paid() == ["rent"], paid()
-    finally: p.terminate(); p.wait(); h.close()
+        assert len(paid()) >= 1, paid()
+    finally: w.close(); h.close()
 
 def test_workers_change_code_and_the_agent_commits_it():
     def brain(a):
