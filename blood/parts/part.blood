@@ -56,6 +56,8 @@ pub struct Needs {
     /// Hosts it may read from, and those where it may change things too.
     pub read: Vec<str> = []
     pub write: Vec<str> = []
+    /// And those where it may do so after it has read what stands there.
+    pub talk: Vec<str> = []
     /// Keys by name. The broker has them, and adds them on the way out.
     pub secrets: Vec<str> = []
     /// Asking a model, which costs money.
@@ -188,11 +190,14 @@ priv fn needs_of(v: std.json.Value) -> Needs fails { Broken } {
         for i in 0..keys.len() { if !known.contains(keys.get(i)) { fail Broken { why: "`needs` has tools, reach, secrets, model, look, files and voice, and not `${keys.get(i)}`" } } }
     }
     for r in strings(v, "reach") {
-        let (host, write) = if r.starts_with("write ") { (r[6..].trim(), true) } else { (r.trim(), false) }
+        let talk = r.starts_with("talk ")
+        let (host, write) = if r.starts_with("write ") { (r[6..].trim(), true) } else if talk { (r[5..].trim(), true) } else { (r.trim(), false) }
         let bare = if host.starts_with("http://") { host[7..].clone() } else { host.clone() }
-        if bare == "" || bare.contains("/") || bare.contains(" ") { fail Broken { why: "`reach` takes names of hosts, such as \"api.example.com\", or \"write api.example.com\" to change things there" } }
+        if bare == "" || bare.contains("/") || bare.contains(" ") { fail Broken { why: "`reach` takes names of hosts, such as \"api.example.com\", or \"write api.example.com\" to change things there, and \"talk api.example.com\" to do so after reading there" } }
+        if talk && host == "*" { fail Broken { why: "`talk` is for one host by its name" } }
         n.read.push(host.clone())
         if write { n.write.push(host.clone()) }
+        if talk { n.talk.push(host.clone()) }
     }
     n
 }

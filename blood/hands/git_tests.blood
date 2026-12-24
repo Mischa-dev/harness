@@ -150,6 +150,8 @@ test "what is done in a copy comes back as a branch, and is merged or left" {
         assert std.sys.Fs.read_text("$root/src/a.txt")? == "one\n"
         let seen = git(root, r#"{"do":"diff","of":"main..one"}"#)
         assert seen.contains("+by one") && seen.contains("new.txt") && !seen.contains("secret")
+        let which = git(root, r#"{"do":"files","of":"main...one"}"#)
+        assert which.contains(" A\tnew.txt\n") && which.contains(" M\tsrc/a.txt\n") && !which.contains(".env")
         // Whoever works there goes on, and that comes along too.
         put(copies, "one/more.txt", "more\n")?
         assert git(root, harness.small.swap(copy, "NAME", "one")) == "copied"

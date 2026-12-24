@@ -8,8 +8,8 @@
 namespace harness.hands
 
 pub fn git_spec() -> harness.core.ToolSpec {
-    spec("git", "Look at the history of your work area, and keep your changes in it. status, log, diff (since `of`, or since the last commit), show (the commit `of`), branch (start one named `of`), switch (to the branch `of`), merge (the branch `of` into this one), or commit (`paths` with a `message`). Pushing is up to your owner.",
-        r#"{"do":{"type":"string","enum":["status","log","diff","show","branch","switch","merge","commit"]},"of":{"type":"string","description":"a commit, a branch, or two with .. between them"},"paths":{"type":"array","items":{"type":"string"}},"message":{"type":"string"}}"#, r#""do""#)
+    spec("git", "Look at the history of your work area, and keep your changes in it. status, log, diff (since `of`, or since the last commit), files (only which ones that changes), show (the commit `of`), branch (start one named `of`), switch (to the branch `of`), merge (the branch `of` into this one), or commit (`paths` with a `message`). It doesn't push.",
+        r#"{"do":{"type":"string","enum":["status","log","diff","files","show","branch","switch","merge","commit"]},"of":{"type":"string","description":"a commit, a branch, or two with .. between them. With ... it is what the second did since they parted"},"paths":{"type":"array","items":{"type":"string"}},"message":{"type":"string"}}"#, r#""do""#)
 }
 
 fn git_effects(args: std.json.Value) -> Vec<harness.policy.Effect> {
@@ -43,7 +43,7 @@ fn Hands.git(h: Hands, args: std.json.Value) -> str
     }
     if paths.is_empty() { paths.push(":(top)") }
     // What a worker did in a copy of its own is a branch from here on.
-    for side in of.split("..") { h.bring(side)? }
+    for side in sides_of(of) { h.bring(side)? }
     // Everything that stays as it is stands in one text, since each word of a list costs room in the program.
     let what = harness.own.text(args, "do")
     match what {
@@ -54,11 +54,15 @@ fn Hands.git(h: Hands, args: std.json.Value) -> str
             line.push("--")
             h.git_with(h.but(line, h.but(paths, h.unseen())), [])?
         }
-        "diff" | "show" => {
-            let line = "$what --no-ext-diff --no-textconv".split(" ")
+        "diff" | "show" | "files" => {
+            let line = "${if what == "files" { "diff --raw --abbrev=40 --no-renames" } else { what.clone() }} --no-ext-diff --no-textconv".split(" ")
             if what == "show" { line.push("--stat"); line.push("--patch"); line.push(commit_named(of)?) }
             else if of == "" { line.push("HEAD") }
-            else { for side in of.split("..") { line.push(commit_named(side)?) } }
+            else {
+                let sides: Vec<str> = []
+                for side in sides_of(of) { sides.push(commit_named(side)?) }
+                line.push(std.text.join(sides, if of.contains("...") { "..." } else { ".." }))
+            }
             line.push("--")
             h.git_with(h.but(line, h.but(paths, h.unseen())), [])?
         }
@@ -86,7 +90,7 @@ fn Hands.git(h: Hands, args: std.json.Value) -> str
             if !done.starts_with("[exit 0]") { return done }
             h.git_words("show --stat --oneline HEAD --", h.unseen())?
         }
-        _ => fail problem("`do` is status, log, diff, show, branch, switch, merge or commit")
+        _ => fail problem("`do` is status, log, diff, files, show, branch, switch, merge or commit")
     }
 }
 
@@ -111,6 +115,9 @@ priv fn Hands.keeps(h: Hands, sides: str, of: str)
 
 /// `line` with more at its end.
 fn Hands.but(_h: Hands, line: Vec<str>, more: Vec<str>) -> Vec<str> { let out = line.clone(); out.append_cloned(more); out }
+
+/// What stands on each side of `..` or `...`, or all of it.
+pub fn sides_of(of: str) -> Vec<str> { of.split(if of.contains("...") { "..." } else { ".." }) }
 
 /// `name` as a commit and nothing else, since the content of a file has a name in git too.
 fn commit_named(name: str) -> str fails { harness.policy.ToolFailed } {

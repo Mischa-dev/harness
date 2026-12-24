@@ -61,6 +61,7 @@ jobs:
       - run: python3 sdk/tests/sdks.py
       # With the Chrome that the runner brings, where it has one.
       - run: python3 sdk/tests/browser.py
+      - run: python3 sdk/tests/github.py
       - run: python3 evals/test_evals.py
       # As root, because the broker hides its memory from everyone else, and that is tested too.
       - run: |

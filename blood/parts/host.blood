@@ -61,6 +61,8 @@ struct Trace {
     events: Vec<harness.core.Event> = []
     /// It has seen outside words.
     outside: bool = false
+    /// The one place all of those are from, if there is only one.
+    heard: str = ""
     /// How many things it asked for.
     asked: u64 = 0
     /// How many of those were given from the record.
@@ -70,6 +72,12 @@ struct Trace {
     ask: Option<harness.core.Request> = .None
     /// The tools it may use, as JSON, if it has just asked for them.
     tools: str = ""
+}
+
+/// It has seen outside words. `place` is the host they are from, and nothing if that isn't sure.
+fn Trace.hears(mut t: Trace, place: str) {
+    t.heard = if !t.outside || t.heard == place { place.clone() } else { "" }
+    t.outside = true
 }
 
 /// For whom and for what a part runs.
@@ -148,9 +156,9 @@ priv fn Run.reach(r: Run, wants: Wants, op: std.json.Value, mut t: Trace) -> std
             for a in asks { if a is .Ok(ask) { going.push(ask.clone()) } }
             let got = Web.fetch(going)
             let next: u64 = 0
-            t.outside = true
-                        let out: Vec<str> = []
+            let out: Vec<str> = []
             for a in asks {
+                if a is .Ok(ask) { t.hears(place_at(ask.url)) }
                 match a {
                     .Ok(ask) => { out.push(match got[next] { .Ok(g) => page_text(g, ask.bytes), .Err(why) => if together { not_there(why) } else { fail wrong(why) } }); next += 1 }
                     .Err(why) => out.push(not_there(why))
@@ -164,7 +172,7 @@ priv fn Run.reach(r: Run, wants: Wants, op: std.json.Value, mut t: Trace) -> std
             let spoken = r.part.shape.needs.voice && got.media.starts_with("audio/")
             if !spoken && !r.part.shape.needs.files { fail wrong("this isn't a recording, and `voice` is only for those. For other files it takes `files`") }
             // A file can hold anybody's words, so only what the owner agreed to take as spoken is the sender's own.
-            if got.outside || !spoken { t.outside = true }
+            if got.outside || !spoken { t.hears("") }
             json("{\"type\":${std.json.encode(got.media)},\"size\":${got.bytes.len()},\"data\":\"${std.enc.base64_str(got.bytes.view_of(), .Standard)}\"}")
         }
         .Tools { calls, together } => {
@@ -327,7 +335,7 @@ priv fn Run.allowed(r: Run, name: str, move verdict: harness.policy.Answer, t: T
 priv fn Run.took(r: Run, out: harness.policy.Output, mut t: Trace) -> str fails { harness.script.ToolProblem } {
     if !out.events.is_empty() { r.may_change(t)? }
     t.events.append_cloned(out.events)
-    if out.outside { t.outside = true }
+    if out.outside { t.hears("") }
     out.text.clone()
 }
 
@@ -340,13 +348,13 @@ priv fn Run.keep(r: Run, what: str, op: std.json.Value, mut t: Trace) -> std.jso
             for i in 0..t.events.len() {
                 if t.events[t.events.len() - 1 - i] is .Put { key: k, text, .. } && k == key { return json(if text == "" { "null" } else { text }) }
             }
-            for thing in r.me.state.kept_by(r.part.name) { if thing.key == key { if thing.outside { t.outside = true }; return json(thing.text) } }
+            for thing in r.me.state.kept_by(r.part.name) { if thing.key == key { if thing.outside { t.hears("") }; return json(thing.text) } }
             .Null
         }
         "keys" => {
             let all = [k.key.clone() for k in r.me.state.kept_by(r.part.name)]
             // A name can be words from outside just as well as what it stands for.
-            for k in r.me.state.kept_by(r.part.name) { if k.outside && !is_known(k.key, r.part.source, "") { t.outside = true } }
+            for k in r.me.state.kept_by(r.part.name) { if k.outside && !is_known(k.key, r.part.source, "") { t.hears("") } }
             for e in t.events { if e is .Put { key: k, text, .. } { all.retain { a => a != k }; if text != "" { all.push(k.clone()) } } }
             json(std.json.encode(all))
         }
@@ -413,7 +421,10 @@ priv fn Run.look(r: Run, what: str, most: u64, tools: str) -> std.json.Value fai
 
 priv fn Run.may_fetch(r: Run, one: std.json.Value, t: Trace) -> Fetch fails { harness.script.ToolProblem } {
     let ask = r.fetch_of(one)?
-    if ask.method != "GET" { r.may_change(t)? }
+    // With one it talks to, it can go on after it has read what stands there. Nobody else's words get there,
+    // and nothing else can be changed.
+    let place = place_at(ask.url)
+    if ask.method != "GET" && !(t.heard != "" && t.heard == place && r.part.shape.needs.talk.contains(place) && !r.reads) { r.may_change(t)? }
     ask
 }
 
@@ -470,6 +481,12 @@ priv fn place_of(u: std.url.Url) -> str {
     "${if u.scheme == "http" { "http://" } else { "" }}${u.host}$port"
 }
 
+/// The place of an address, and nothing if it isn't one.
+priv fn place_at(url: str) -> str {
+    let parsed: Option<std.url.Url> = try std.url.parse(url)
+    if parsed is .Some(u) { place_of(u) } else { "" }
+}
+
 // Jobs
 
 /// The hidden tool that fetches for one part.
@@ -482,11 +499,16 @@ priv const BROKEN_OFF: str = r#"{"role":"agent","text":"","calls":[],"stop":"new
 priv fn number_of(t: Trace, piece: u64, op: str) -> u64 { std.hash.xxh64("${t.asked} $piece $op", 0) }
 
 /// What the record has for this, or `.None` if it is new.
-priv fn given(job: harness.core.Job, asked: u64, mut t: Trace) -> Option<harness.core.Came> {
+priv fn given(job: harness.core.Job, asked: u64, mut t: Trace) -> Option<harness.core.Came> { given_from(job, asked, "", mut t) }
+
+/// The same for what came from one place.
+priv fn given_from(job: harness.core.Job, asked: u64, place: str, mut t: Trace) -> Option<harness.core.Came> {
     for d in job.did {
         if d.asked == asked && !(d.what is .Report { .. }) {
             t.given += 1
-            if d.what is .Text { outside: true, .. } { t.outside = true }
+            if d.what is .Text { outside: true, .. } { t.hears(place) }
+            // A model may have been talked into something by what stands there.
+            if d.what is .Reply(_) { t.heard = "" }
             return .Some(d.what.clone())
         }
     }
@@ -518,8 +540,9 @@ priv fn Run.serve_job(r: Run, job: harness.core.Job, what: str, op: std.json.Val
         "get" | "set" | "keys" | "look" | "wake" | "now" => {
             if given(job, asked, mut t) is .Some(came) { return .Have(json(text_or_fail(came)?)) }
             on_its_way(job, t)?
+            // None of these brings words of a host, so if all are from one, they were there before.
             let answer = if what == "now" { json("${r.me.now}") } else { r.keep(what, op, mut t)? }
-            t.events.push(.Learned { job: job.n, asked, text: std.json.encode(answer), outside: t.outside })
+            t.events.push(.Learned { job: job.n, asked, text: std.json.encode(answer), outside: t.outside && t.heard == "" })
             t.given += 1
             .Have(answer)
         }
@@ -540,7 +563,7 @@ priv fn Run.serve_job(r: Run, job: harness.core.Job, what: str, op: std.json.Val
                 let arguments = std.json.encode(all[i])
                 // One by itself is numbered as it always was, for jobs that wait since before there were several.
                 let n = if together { number_of(t, i + 1, arguments) } else { asked }
-                if given(job, n, mut t) is .Some(came) {
+                if given_from(job, n, place_at(harness.own.text(all[i], "url")), mut t) is .Some(came) {
                     if !together { return .Have(json(text_or_fail(came)?)) }
                     if came is .Text { text, failed, .. } { got.push(if failed { not_there(text) } else { text.clone() }) }
                     continue

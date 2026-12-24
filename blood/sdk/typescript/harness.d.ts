@@ -19,7 +19,7 @@ interface About {
   needs?: {
     /** Tools of the agent by name, or "*". */
     tools?: string[];
-    /** "api.example.com" to read there, and "write api.example.com" to change things too. */
+    /** "api.example.com" to read there, "write api.example.com" to change things too, and "talk api.example.com" to do so even after reading there. */
     reach?: string[];
     /** Keys by name. The part never sees them. */
     secrets?: string[];

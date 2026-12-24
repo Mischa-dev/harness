@@ -48,4 +48,4 @@ A life is the folder `store/` and her own folder in `agents/`, with `kept/` in i
 - One provider error doesn't end the day. It asks again after 2 seconds, then waits longer each time, up to 10 minutes.
 - Limits and breakers come from the log, so a restart doesn't reset them.
 - An agent can start a conversation, within its quiet hours and daily number.
-- Workers share the work area, each with the paths it may change. With `git yes` a worker can have a copy of its own instead, on a branch that the agent looks at and merges. Nothing pushes or opens pull requests except an MCP server you add.
+- Workers share the work area, each with the paths it may change. With `git yes` a worker can have a copy of its own instead, on a branch that the agent looks at and merges. Pull requests are opened by a part, `sdk/examples/js/github.js`, each with your yes. Nothing else pushes.

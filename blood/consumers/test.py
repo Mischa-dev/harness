@@ -266,7 +266,7 @@ def test_a_teammate_answers_once_whatever_breaks():
             q = t.ws.write("u-2", f"number {i}", required=i % 3 > 0 or True)
             time.sleep(chance.random() * 0.6); t.crash()
             if i % 3 == 2: t.h.kill(); t.h.start().close()
-            t.wait(lambda: t.ws.one(q)["state"] == "answered", 40)
+            t.wait(lambda: t.ws.one(q)["state"] == "answered", 150)  # With one call in five lost, it sometimes waits twice as long several times in a row.
         time.sleep(1); assert [t.ws.answers(f"q{i + 1}") for i in range(rounds)] == [[f"answer to {i}"] for i in range(rounds)], t.ws.said
     finally: t.close()
 

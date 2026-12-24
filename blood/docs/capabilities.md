@@ -77,6 +77,6 @@ This comes from reading their code and documents, not from trying every feature.
 2. Reading your own mail, and writing into your calendar.
 3. Voice, unless you add a part with a speech engine. [Channels](channels.md#voice) shows one.
 4. Learning by itself from what you said no to.
-5. For coding: coding CLIs as workers, pushing and pull requests.
+5. For coding: coding CLIs as workers, and `git push` to other places than GitHub.
 6. Changing settings in the browser.
 7. Services that keep running. Undoing what programs changed: `/undo` only takes back changes by its own tools for files.

@@ -118,6 +118,25 @@ Put MCP servers in `servers`. A program is given by its full path, and `env` has
 
 Then `harness servers web`, set its tool to `"may": "read"`, and add `server web` to her settings. A reader sees each page first and tells her what she was looking for. Pages inside your own network stay closed, except those of the hosts you name after `page` in `args`.
 
+### Code and pull requests
+
+With `git yes` she can commit in `files`, start branches and merge them. Her workers can each have a copy of their own then, so several change the same files at once and she puts it together.
+
+`harness part add sdk/examples/js/github.js bea` lets her open pull requests and read what is said to them. Tell it which repository, and give the broker a key from GitHub that may write `Contents` and `Pull requests` there and nothing else:
+
+```sh
+harness part set github repo sam/shop
+```
+
+```text
+route github
+upstream https://api.github.com
+key_header Authorization: Bearer
+key_file keys/github
+```
+
+You are asked before each one, with the branch and the files that go there.
+
 ### Your phone
 
 `harness phone` connects her to a Telegram bot. The first time, it asks for the bot's key, which @BotFather gives you, and shows a number to send to the bot. The chat that sends it is yours. When something needs your yes, it comes with two buttons. Pictures and files go both ways.

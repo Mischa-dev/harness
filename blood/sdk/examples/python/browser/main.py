@@ -159,6 +159,7 @@ def program():
        "from?": "integer where to go on in a long page"}, reads=True)
 def browse(input):
     address = input["address"] if "://" in input["address"] else "https://" + input["address"]
+    if not address.startswith(("https://", "http://")): raise Failed("`address` starts with https://")
     b = Browser(program())
     try:
         b.open(address)

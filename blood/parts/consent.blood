@@ -38,7 +38,7 @@ pub fn Part.consent(p: Part) -> Vec<(str, Vec<str>)> {
     let n = s.needs
     if n.tools.contains("*") { may.push("use every tool the agent has. What needs your yes still does") } else if !n.tools.is_empty() { may.push("use these tools: ${std.text.join(n.tools, ", ")}") }
     for h in n.read { if !n.write.contains(h) { may.push("read from ${place(h)}") } }
-    for h in n.write { may.push("read from ${place(h)} and change things there") }
+    for h in n.write { may.push("read from ${place(h)} and change things there${if n.talk.contains(h) { ", also after it has read what others wrote there" } else { "" }}") }
     for k in n.secrets { may.push("use your key `$k`, without seeing it") }
     if n.model { may.push("ask a model, within the agent's limits") }
     let warns: Vec<str> = []

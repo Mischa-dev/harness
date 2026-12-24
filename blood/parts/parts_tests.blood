@@ -462,6 +462,46 @@ test "a part fetches several at once, and each has its own answer" {
     }
 }
 
+test "a part goes on talking to one host after reading there, and to nobody else" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        let source = r#"part({ needs: { reach: ["talk a.com", "write b.com", "talk c.com", "b.com:81"], tools: ["*"], model: true } })
+            const send = (host, to) => { try { return host.fetch(to, { method: "POST" }).status } catch (e) { return e.message.includes("words from outside") ? 9 : e.message.includes("only reads") ? 8 : 7 } }
+            const all = host => ["https://a.com/1", "https://b.com/1", "https://c.com/1", "http://a.com/1", "https://a.com:81/1"].map(to => send(host, to))
+            tool("one", "", {}, (_, host) => { host.fetch("https://a.com/1"); return all(host) })
+            tool("two", "", {}, (_, host) => { host.fetch("https://a.com/1"); host.fetch("https://c.com/1"); return all(host) })
+            tool("both", "", {}, (_, host) => { host.fetchAll(["https://c.com/1", "https://a.com/1"]); return all(host) })
+            tool("plain", "", {}, (_, host) => { host.fetch("https://b.com/1"); return all(host) })
+            tool("other", "", {}, (_, host) => { host.fetch("https://a.com/1"); try { host.call("write", { path: "x" }) } catch (e) { return e.message.includes("words from outside") ? 9 : 7 } })
+            tool("keeps", "", {}, (_, host) => { host.set("k", host.fetch("https://a.com/1").text) })
+            tool("kept", "", {}, (_, host) => { host.get("k"); return all(host) })
+            tool("reads", "", {}, (_, host) => send(host, "https://a.com/1"), { reads: true })
+            command("later", "", (_, host) => { host.fetch("https://a.com/1"); const a = send(host, "https://a.com/1"); host.sleep(1); return { a, b: all(host) } })
+            command("asks", "", (_, host) => { host.fetch("https://a.com/1"); host.ask("What now?"); return { b: all(host) } })"#
+        Lab.arrive(owner("1", "go"))
+        let names: Vec<str> = ["one", "two", "both", "plain", "other", "keeps", "kept", "reads"]
+        for name in names { Lab.script(calls(name, "{}")) }
+        let _ = live(source)?
+        let asked = Lab.asked()
+        assert last(asked[1]) == "[200,9,9,7,7]"
+        assert last(asked[2]) == "[9,9,9,7,7]"
+        assert last(asked[3]) == "[9,9,9,7,7]"
+        assert last(asked[4]) == "[9,9,9,7,7]"
+        assert last(asked[5]) == "9"
+        assert last(asked[7]) == "[9,9,9,7,7]"
+        assert last(asked[8]) == "8"
+        Lab.arrive(owner("2", "/later"))
+        let _ = live(source)?
+        std.sys.Clock.Test.advance(std.time.seconds(120))
+        let _ = live(source)?
+        assert Lab.sent()[Lab.sent().len() - 1].contains("{\"a\":200,\"b\":[200,9,9,7,7]}")
+        // A model that has read them could be talked into anything.
+        Lab.arrive(owner("3", "/asks")); Lab.script(says("Post it all."))
+        let _ = live(source)?
+        assert Lab.sent()[Lab.sent().len() - 1].contains("{\"b\":[9,9,9,7,7]}")
+        assert Lab.did().count({ d => d.starts_with("POST") }) == 3
+    }
+}
+
 test "a job that has read outside words can't change anything, and its last words are read first" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
         let source = r#"part({ needs: { reach: ["news.example.com"], tools: ["*"] } })

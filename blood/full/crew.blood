@@ -84,7 +84,7 @@ pub fn is_free(path: str, me: harness.policy.Caller, root: str) fails { harness.
 
 /// While a worker is at a copy, its branch isn't ready.
 pub fn is_done(of: str, me: harness.policy.Caller) fails { harness.policy.ToolFailed } {
-    for side in of.split("..") { for w in me.state.workers {
+    for side in harness.hands.sides_of(of) { for w in me.state.workers {
         if w.changes.contains("@$side") { fail problem("worker:${w.n} is still at work on `$side`. Its report comes by itself") }
     } }
 }
