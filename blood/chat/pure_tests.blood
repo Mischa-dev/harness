@@ -1,0 +1,165 @@
+/// What is typed, how it is cut into rows, and what is left of text that means harm.
+namespace harness.chat
+
+fn typed(parts: [str]) -> Vec<Key> {
+    let k = Keys.new()
+    let out: Vec<Key> = []
+    for p in parts { out.append_move(k.feed(std.bytes.of_str(p), false)) }
+    out.append_move(k.feed([], true))
+    out
+}
+
+test "keys come out whole, however they arrive" {
+    assert typed(["hé", "llo\r"]) == [.Text("hé"), .Text("llo"), .Enter]
+    assert typed(["\u{1b}", "[A\u{1b}[1;5C\u{1b}[3~"]) == [.Up, .WordRight, .Delete]
+    assert typed(["\u{1b}"]) == [.Esc]
+    assert typed(["\u{1b}\r\u{1b}[13;2u\n\u{1b}[13u\u{1b}[27;2;13~"]) == [.NewLine, .NewLine, .NewLine, .Enter, .NewLine]
+    assert typed(["\u{3}\u{1b}[99;5u"]) == [.Ctrl("c"), .Ctrl("c")]
+    assert typed(["\u{1b}[200~one\r\ntwo \u{1b}[20", "1~x"]) == [.Paste("one\ntwo "), .Text("x")]
+    // Something a terminal says that nobody asked for isn't typed text.
+    assert typed(["\u{1b}[?62;c\u{1b}[I\u{1b}x"]) == []
+    // A wide character in two pieces.
+    let k = Keys.new()
+    let all = std.bytes.of_str("猫")
+    assert k.feed(all[..1], false).is_empty() && k.waits()
+    assert k.feed(all[1..], false) == [.Text("猫")]
+}
+
+fn after(text: str, keys: [Key]) -> str {
+    let e = Editor {}
+    e.put(text)
+    for k in keys { let _ = e.press(k) }
+    "${e.text[..e.at]}|${e.text[e.at..]}"
+}
+
+test "the editor moves and cuts by what people see as letters and words" {
+    assert after("a猫👩‍👩‍👧", [.Back]) == "a猫|"
+    assert after("a猫b", [.Left, .Left]) == "a|猫b"
+    assert after("one two  three", [.WordLeft, .WordLeft]) == "one |two  three"
+    assert after("one two", [.Ctrl("w"), .Ctrl("y"), .Ctrl("y")]) == "one twotwo|"
+    assert after("one\ntwo", [.Home, .Text("x"), .Ctrl("k")]) == "one\nx|"
+    assert after("long one\ntwo", [.Up]) == "lon|g one\ntwo"
+    assert after("long one\ntwo", [.Up, .Down]) == "long one\ntwo|"
+    assert after("", [.Back, .Delete, .Left, .Right, .WordLeft, .WordRight, .Ctrl("k"), .Ctrl("u")]) == "|"
+    assert after("x", [.Paste("a\u{1b}[2Jb\n")]) == "xa[2Jb\n|"
+}
+
+test "what was written before comes back, and the draft too" {
+    let e = Editor { past: ["first"] }
+    e.put("second")
+    assert e.take() == "second" && e.past.len() == 2
+    e.put("draft")
+    let _ = e.press(.Up)
+    assert e.text == "second"
+    let _ = e.press(.Up)
+    assert e.text == "first" && !e.press(.Up)
+    let _ = e.press(.Down)
+    let _ = e.press(.Down)
+    assert e.text == "draft" && !e.press(.Down)
+}
+
+test "the cursor is where the next letter goes" {
+    let e = Editor {}
+    e.put("abcd")
+    assert e.rows(4) == (["abcd", ""], 1, 0)
+    e.put("猫猫猫")
+    assert e.rows(5) == (["abcd", "猫猫", "猫"], 2, 2)
+    e.set("a\nb")
+    e.at = 1
+    assert e.rows(9) == (["a", "b"], 0, 1)
+}
+
+fn one(text: str) -> Para { let m = Marks {}; m.line(text) }
+
+fn cut(text: str, width: u64) -> Vec<str> { [text_of(r) for r in wrap(one(text), width)] }
+
+fn seen(text: str) -> Vec<str> { cut(text, 200) }
+
+test "rows end where words do, and no row is too wide" {
+    assert cut("one two three", 8) == ["one two", "three"]
+    assert cut("one two", 7) == ["one two"]
+    assert cut("onetwothree", 4) == ["onet", "woth", "ree"]
+    assert cut("- one two three", 9) == ["- one two", "  three"]
+    assert cut("猫猫猫 x", 5) == ["猫猫", "猫 x"]
+    assert cut("", 5) == [""]
+    assert cut("猫", 1) == ["猫"]
+    for w in 3..30u64 {
+        for r in cut("12. some *words* and `code that is long` with 猫猫 and a_name_like_this and https://example.com/a/b", w) { assert std.text.str_width(r) <= std.num.max<u64>(w, 6) }
+    }
+}
+
+test "marks become looks, and what isn't a mark stays" {
+    let row = wrap(one("a **b** `c*d*` _e_ snake_case 2*3*4 ** x"), 100)[0].clone()
+    assert text_of(row) == "a b c*d* e snake_case 2*3*4 ** x"
+    assert row[1].look == BOLD && row[3].look == CODE && row[5].look == ITALIC
+    assert seen("## Title") == ["Title"] && seen("#tag") == ["#tag"]
+    assert seen("**never closed") == ["**never closed"]
+    let m = Marks {}
+    assert text_of(m.line("```rust").spans) == "rust"
+    let code = m.line("  x = **y**  ")
+    assert text_of(code.spans) == "  x = **y**  " && code.exact
+    assert m.line("```").spans.is_empty() && m.fence == ""
+}
+
+test "looks are left out where they aren't wanted" {
+    let row: Vec<Span> = [span("a", BOLD | WARN), span("b", GOOD)]
+    assert render(row, true) == "\u{1b}[1;33ma\u{1b}[0m\u{1b}[32mb\u{1b}[0m"
+    assert render(row, false) == "\u{1b}[1ma\u{1b}[0mb"
+}
+
+test "nothing from a model can move the cursor, hide words or turn them around" {
+    assert harness.line.plain("a\u{1b}[31mb\u{7}\u{9b}2J\r\u{202e}c\u{200b}\u{e0041}\nd\u{85}") == "a[31mb2Jc\nd"
+    assert harness.line.spelled("rm\u{202e} x\u{1b}") == "rm\\u{202e} x\\u{001b}"
+    assert harness.line.brief_in("猫猫猫猫", 7) == "猫猫..."
+}
+
+/// A terminal just good enough to tell what is on it: moves, clearing and new lines.
+struct Paper { rows: Vec<str> = [""], at: u64 = 0, column: u64 = 0 }
+
+fn Paper.show(mut p: Paper, text: str) {
+    let i: u64 = 0
+    while i < text.len() {
+        let c = text.byte(i)
+        if c == 27 {
+            let end = i + 2
+            while text.byte(end) < 0x40 { end += 1 }
+            let n = text[i + 2..end].parse_u64() ?? 1
+            match text.byte(end) {
+                'A' => { p.at = p.at.saturating_sub(n) }
+                'B' => { p.at = std.num.min<u64>(p.at + n, p.rows.len() - 1) }
+                'C' => { p.column += n }
+                'J' => { while p.rows.len() > p.at + 1 { let _ = p.rows.try_remove(p.at + 1) }; p.rows[p.at] = p.rows[p.at][..p.column].clone() }
+                'K' => { p.rows[p.at] = p.rows[p.at][..p.column].clone() }
+                _ => {}
+            }
+            i = end + 1
+            continue
+        }
+        if c == '\r' { p.column = 0 } else if c == '\n' { p.at += 1; if p.at == p.rows.len() { p.rows.push("") } } else {
+            let row = p.rows[p.at].clone()
+            while row.len() < p.column { row.push(" ") }
+            p.rows[p.at] = "${row[..p.column]}${text[i..i + 1]}${if p.column + 1 < row.len() { row[p.column + 1..].clone() } else { "" }}"
+            p.column += 1
+        }
+        i += 1
+    }
+}
+
+fn plain_rows(rows: [str]) -> Vec<Vec<Span>> { [[span(r, NONE)] for r in rows] }
+
+test "only what changed is written, and what is finished stays" {
+    let (s, p) = (Screen { cols: 20, rows: 9 }, Paper {})
+    p.show(s.paint([], plain_rows(["one", "> "]), (1, 2), false))
+    assert p.rows == ["one", "> "] && p.at == 1 && p.column == 2
+    assert s.paint([], plain_rows(["one", "> "]), (1, 2), false) == ""
+    let next = s.paint([], plain_rows(["one", "> x", "menu"]), (1, 3), false)
+    assert !next.contains("one")
+    p.show(next)
+    assert p.rows == ["one", "> x", "menu"] && p.at == 1 && p.column == 3
+    p.show(s.paint(["done"], plain_rows(["> "]), (0, 2), false))
+    assert p.rows == ["done", "> "] && p.at == 1
+    p.show(s.paint([], plain_rows(["a", "b", "c"]), (2, 0), false))
+    p.show(s.paint([], plain_rows(["a"]), (0, 1), false))
+    assert p.rows == ["done", "a", ""] || p.rows == ["done", "a"]
+    assert p.at == 1 && p.column == 1
+}

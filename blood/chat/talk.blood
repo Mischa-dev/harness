@@ -1,0 +1,586 @@
+/// The conversation in a terminal that can move its cursor. This holds what is going on; `sit.blood` is
+/// the loop around it. Nothing here waits or reads, so tests can play a whole evening.
+namespace harness.chat
+
+/// A call that waits for a yes.
+struct Asked { call: i64, tool: str, with: str, why: str, since: i64 }
+
+/// What the person at the keyboard wants the loop to do.
+enum Wish {
+    /// Send this line to the harness.
+    Send(str)
+    Leave
+    /// Clear the screen.
+    Wipe
+}
+
+struct Talk {
+    name: str
+    color: bool
+    editor: Editor
+    /// Finished rows that aren't on the screen yet.
+    above: Vec<str> = []
+    cols: u64 = 80
+    rows: u64 = 24
+    marks: Marks = Marks {}
+    /// All streamed words of this reply, and those of its last line, which isn't finished.
+    streamed: str = ""
+    words: str = ""
+    /// Something was said since the last message, so there is an empty row before it already.
+    spoke: bool = false
+    /// What stands right above is a note.
+    noted: bool = true
+    stopping: bool = false
+    steps: Vec<Step> = []
+    before: Vec<Step> = []
+    open: bool = false
+    asks: Vec<Asked> = []
+    /// `y` or `n`, and when it counts. Until then it could be how a message begins.
+    answer: Option<(bool, i64)> = .None
+    busy: bool = false
+    since: i64 = 0
+    /// One line that goes away with the next key.
+    notice: str = ""
+    model: str = ""
+    models: Vec<str> = []
+    agents: Vec<str> = []
+    commands: Vec<(str, str)> = []
+    context: i64 = 0
+    room: i64 = 0
+    today: i64 = 0
+    limit: i64 = 0
+    workers: i64 = 0
+    /// Which line of the menu is picked.
+    picked: u64 = 0
+    menu_off: bool = false
+    /// When ctrl-c was pressed with nothing to stop.
+    leaving: i64 = 0
+    lost: bool = false
+    /// Names of the messages this one sent, which come back to everyone who watches.
+    mine: Vec<str> = []
+    /// Those that the harness doesn't have on disk yet, as they were sent. If it goes away now they are
+    /// sent once more, and it knows by their names which it has.
+    unkept: Vec<(str, str)> = []
+    /// The last reply, to know after a break if there is a new one.
+    last_said: str = ""
+    sent: u64 = 0
+}
+
+/// How long after a question appears a key doesn't answer it yet. Someone may be in the middle of a word.
+const GUARD: i64 = 600
+/// How long `y` or `n` waits for another letter.
+const PAUSE: i64 = 350
+
+const COMMANDS: [(str, str); 18] = [
+    ("/help", "keys and commands"), ("/stop", "end what it is doing. Esc does the same"), ("/resume", "go on after a pause"),
+    ("/yes", "allow what it asks for"), ("/no", "don't allow it"), ("/steps", "show each step it takes, or fold them"),
+    ("/model", "think with another model"), ("/to", "talk with another agent"), ("/agents", "how everyone is doing"),
+    ("/memory", "what it noted. /memory forget NOTE"), ("/note", "tell it something for good: /note NAME TEXT"), ("/usage", "tokens and money"),
+    ("/search", "find words in everything that was said"), ("/log", "the last things that happened"), ("/parts", "what was added to it"),
+    ("/new", "about starting again"), ("/clear", "clear the screen"), ("/quit", "leave. It goes on without you"),
+]
+
+fn Talk.new(name: str, color: bool) -> Talk { Talk { name: name.clone(), color, editor: Editor {} } }
+
+// ---- What goes above ----
+
+fn Talk.width(t: Talk) -> u64 { std.num.max<u64>(t.cols, 12) - 1 }
+
+fn Talk.put(mut t: Talk, p: Para) { for r in wrap(p, t.width()) { t.above.push(render(r, t.color)) } }
+
+/// Every line of a text, all with the same look.
+fn Talk.put_text(mut t: Talk, text: str, look: u32) { for l in text.split("\n") { t.put(.{ spans: [span(l, look)] }) } }
+
+fn Talk.gap(mut t: Talk) { t.above.push(""); t.noted = false }
+
+fn Talk.note(mut t: Talk, text: str, look: u32) {
+    t.settle()
+    // Notes stand together.
+    if !t.noted { t.gap(); t.noted = true }
+    t.put_text(harness.line.plain(text), look)
+}
+
+/// A message from a person.
+fn Talk.put_said(mut t: Talk, who: str, text: str) {
+    t.settle()
+    t.gap()
+    let lines = harness.line.plain(text).trim_end().split("\n")
+    for i in 0..lines.len() {
+        let mark = if i > 0 { "  " } else { "> " }
+        t.put(.{ first: [span(mark, GOOD | BOLD), span(if i == 0 && who != "" { "$who: " } else { "" }, DIM)], hang: "  ", spans: [span(lines[i], BOLD)] })
+    }
+    t.spoke = false
+}
+
+/// More of a reply. Whole lines are finished, and the rest waits for its end.
+fn Talk.hear_words(mut t: Talk, words: str) {
+    t.fold()
+    t.streamed.push(words)
+    t.words.push(harness.line.plain(words))
+    if !t.words.contains("\n") { return }
+    let lines = t.words.split("\n")
+    for l in lines[..lines.len() - 1] { t.put_line(l) }
+    t.words = lines[lines.len() - 1].clone()
+}
+
+priv fn Talk.put_line(mut t: Talk, line: str) {
+    if !t.spoke {
+        if line.trim() == "" { return }
+        t.gap()
+        t.spoke = true
+    }
+    t.put(t.marks.line(line))
+}
+
+/// The reply is over, or something else comes in between.
+fn Talk.settle(mut t: Talk) {
+    if t.words != "" { let l = std.mem.take(mut t.words); t.put_line(l) }
+    t.streamed = ""
+    t.marks = .{}
+    t.fold()
+}
+
+/// Puts the steps so far away as one line.
+priv fn Talk.fold(mut t: Talk) {
+    if t.steps.is_empty() { return }
+    let steps = std.mem.take(mut t.steps)
+    t.gap()
+    if t.open { t.put_steps(steps) } else { for l in summary(steps).split("\n") { t.put(.{ first: [span(if l.starts_with("  ") { "" } else { "- " }, DIM)], hang: "  ", spans: [span(l, DIM)] }) } }
+    t.before = steps
+    t.spoke = false
+}
+
+priv fn Talk.put_steps(mut t: Talk, steps: Vec<Step>) { for s in steps { for p in opened(s) { t.put(p) } } }
+
+// ---- What the harness says ----
+
+fn Talk.hear(mut t: Talk, v: std.json.Value, now: i64) {
+    let from = text(v, "from")
+    let who = worker_of(t.name, from)
+    if has(v, "words") {
+        if who == "" { t.hear_words(text(v, "words")) }
+    } else if has(v, "said") {
+        if who != "" { return }
+        t.reply(text(v, "said"))
+    } else if has(v, "calling") {
+        t.start(now)
+        let tool = text(v, "calling")
+        // Its words for you come by themselves.
+        if tool == "say" && text(v, "with").contains("\"owner\"") { return }
+        if t.words != "" { let l = std.mem.take(mut t.words); t.put_line(l) }
+        t.streamed = ""
+        t.steps.push(.{ call: number(v, "call"), who, tool, with: text(v, "with") })
+    } else if has(v, "called") {
+        let call = number(v, "call")
+        for s in mut t.steps {
+            if s.call == call && s.who == who { s.done = true; s.failed = is_true(v, "failed"); s.outside = is_true(v, "outside"); s.gave = text(v, "gave") }
+        }
+    } else if has(v, "needs_yes") {
+        t.settle()
+        t.ask(number(v, "needs_yes"), text(v, "tool"), text(v, "with"), text(v, "why"), now)
+    } else if has(v, "answered") {
+        let call = number(v, "answered")
+        for a in t.asks { if a.call == call { t.note("You said ${if is_true(v, "yes") { "yes" } else { "no" }} to ${gist(a.tool, a.with)}", if is_true(v, "yes") { GOOD } else { BAD }) } }
+        t.asks.retain { a => a.call != call }
+    } else if has(v, "heard") {
+        if who != "" { return }
+        t.start(now)
+        let key = text(v, "key")
+        if t.mine.contains(key) { t.mine.retain { k => k != key }; return }
+        let by = text(v, "by")
+        if is_true(v, "outside") { t.note("$by wrote from outside. A reader looks at it first.", DIM) } else { t.put_said(if by == "you" { "from elsewhere" } else { harness.line.brief_in(by, 40) }, text(v, "heard")) }
+    } else if has(v, "kept") {
+        t.unkept.retain { k => k.0 != text(v, "kept") }
+    } else if has(v, "thinking") {
+        if who == "" { t.start(now); t.model = harness.line.brief_in(text(v, "thinking"), 60) }
+    } else if has(v, "resting") {
+        t.today = number(v, "today")
+        if who != "" { return }
+        t.settle()
+        if t.stopping { t.note("Stopped.", DIM); t.notice = "" }
+        t.stopping = false
+        t.busy = false
+        t.context = number(v, "context")
+        t.workers = number(v, "workers")
+    } else if has(v, "no_answer") {
+        let why = why_no_answer(v, now)
+        if why != "" { t.note("${if who == "" { "" } else { "$who: " }}$why", WARN) }
+    } else if has(v, "paused") {
+        t.note("Paused, because ${text(v, "paused")}. /resume to go on.", WARN)
+        t.busy = false
+    } else if has(v, "trouble") {
+        t.note(text(v, "trouble"), BAD)
+        if from == t.name { t.busy = false }
+    } else if has(v, "changed") {
+        t.note(if text(v, "changed") == "model" { "From its next turn on, ${t.name} thinks with that one." } else { "Done." }, DIM)
+    } else if has(v, "shown") { t.hear_shown(v, now) }
+}
+
+/// A whole reply, most of which was heard already.
+priv fn Talk.reply(mut t: Talk, said: str) {
+    t.last_said = said.clone()
+    if said.trim() != t.streamed.trim() {
+        t.settle()
+        t.hear_words(said)
+    }
+    t.settle()
+}
+
+priv fn Talk.start(mut t: Talk, now: i64) {
+    if t.busy { return }
+    t.busy = true
+    t.since = now
+}
+
+priv fn Talk.ask(mut t: Talk, call: i64, tool: str, with: str, why: str, now: i64) {
+    if t.asks.any({ a => a.call == call }) { return }
+    t.asks.push(.{ call, tool: tool.clone(), with: with.clone(), why: why.clone(), since: now })
+}
+
+/// An answer to something this program wanted to know. `id` says what for.
+priv fn Talk.hear_shown(mut t: Talk, v: std.json.Value, now: i64) {
+    let id = text(v, "id")
+    match text(v, "shown") {
+        "agent" => if v.get_view("agent") is .Some(a) {
+            if text(a, "name") != t.name { return }
+            t.model = harness.line.brief_in(text(a, "model"), 60)
+            t.context = number(a, "context")
+            t.room = number(a, "room")
+            t.today = number(a, "today")
+            t.limit = number(a, "limit")
+            t.workers = number(a, "workers")
+            if is_true(a, "busy") { t.start(now) }
+            for q in items(a, "questions") { t.ask(number(q, "call"), text(q, "tool"), text(q, "with"), "", now) }
+            t.commands = [("/${harness.line.brief_in(text(c, "name"), 40)}", harness.line.brief_in(text(c, "about"), 100)) for c in items(v, "commands")]
+            if id == "memory" { for l in memory_lines(v) { t.note(l, NONE) } }
+            if text(a, "paused") != "" { t.note("Paused, because ${text(a, "paused")}. /resume to go on.", WARN) }
+        } else { t.note(text(v, "trouble"), BAD) }
+        "agents" => {
+            t.agents = [text(a, "name") for a in items(v, "agents")]
+            t.models = [text(m, "name") for m in items(v, "models")]
+            if id == "agents" { for a in items(v, "agents") { t.note("${text(a, "name")}  ${text(a, "what")}  ${money(a, "today")} of ${money(a, "limit")} today", NONE) } }
+            if id == "model" {
+                t.note("Now: ${t.model}", NONE)
+                for m in items(v, "models") { t.note("/model ${text(m, "name")}  ${text(m, "id")}${if is_true(m, "priced") { "" } else { "  no price" }}", DIM) }
+            }
+        }
+        "usage" => for l in usage_lines(v) { t.note(l, NONE) }
+        "parts" => {
+            let all = items(v, "parts")
+            if all.is_empty() { t.note("Nothing was added to ${t.name}. `harness part` says how.", DIM) }
+            for p in all { t.note("${text(p, "name")}  ${if is_true(p, "on") { text(p, "about") } else { "not switched on" }}", NONE) }
+        }
+        "life" => {
+            let things = items(v, "things")
+            let said = [x.clone() for x in things if text(x, "kind") == "said"]
+            if id == "again" {
+                // Its answer may have come while nobody listened.
+                if !said.is_empty() && text(said[said.len() - 1], "who") == t.name && text(said[said.len() - 1], "text") != t.last_said { t.reply(text(said[said.len() - 1], "text")) }
+            } else { for p in life_paras(things, t.name, id == "log", number(v, "offset")) { if p.0 { t.gap() }; t.put(p.1) } }
+            if id == "begin" {
+                if t.editor.past.is_empty() { for x in said { if text(x, "who") == "you" { t.editor.past.push(harness.line.plain(text(x, "text"))) } } }
+                if !said.is_empty() { t.last_said = text(said[said.len() - 1], "text") } else { t.note("You haven't talked with ${t.name} yet. Write something. /help says what else there is.", DIM) }
+            }
+            for x in things { if text(x, "kind") == "asks" { for a in mut t.asks { if a.call == number(x, "call") && a.why == "" { a.why = text(x, "text") } } } }
+        }
+        "found" => {
+            let things = items(v, "things")
+            t.note(if things.is_empty() { "Nobody said that." } else { "${number(v, "count")} found, the newest last." }, DIM)
+            things.reverse()
+            for x in things { t.note("${day_and_time(number(x, "at") + number(v, "offset") * 60_000)}  ${harness.line.brief_in("${text(x, "who")}: ${text(x, "text")}", 160)}", NONE) }
+        }
+        _ => {}
+    }
+}
+
+// ---- Keys ----
+
+priv fn Talk.to(t: Talk) -> str { "\"to\":${std.json.encode(t.name)}" }
+
+fn Talk.press(mut t: Talk, key: Key, now: i64) -> Vec<Wish> {
+    t.notice = ""
+    if t.answer is .Some(a) {
+        match key {
+            .Enter => return t.say_answer(a.0)
+            .Esc | .Back => { t.answer = .None; return [] }
+            // It was the start of a message after all.
+            _ => { t.answer = .None; t.editor.put(if a.0 { "y" } else { "n" }) }
+        }
+    }
+    let first = !t.asks.is_empty() && t.editor.text == "" && now >= t.asks[0].since + GUARD
+    if first && key is .Text(k) {
+        if k == "y" || k == "n" { t.answer = .Some((k == "y", now + PAUSE)); return [] }
+        if k == "v" { t.show_ask(); return [] }
+    }
+    let menu = t.menu()
+    match key {
+        .Ctrl("c") => {
+            if t.editor.text != "" { let _ = t.editor.take(); return [] }
+            if t.busy { return t.stop() }
+            if now < t.leaving + 2_000 { return [.Leave] }
+            t.leaving = now
+            t.notice = "ctrl-c once more to leave"
+            return []
+        }
+        .Ctrl("d") if t.editor.text == "" => return [.Leave]
+        .Ctrl("l") => return [.Wipe]
+        .Ctrl("o") => { t.toggle(); return [] }
+        .Esc => {
+            if !menu.is_empty() { t.menu_off = true; return [] }
+            if t.busy { return t.stop() }
+            return []
+        }
+        .Tab if !menu.is_empty() => { t.editor.set("${menu[t.pick(menu.len())].0} "); t.picked = 0; return [] }
+        .Tab | .BackTab => return []
+        .Up if !menu.is_empty() => { t.picked = (t.pick(menu.len()) + menu.len() - 1) % menu.len(); return [] }
+        .Down if !menu.is_empty() => { t.picked = (t.pick(menu.len()) + 1) % menu.len(); return [] }
+        .Enter => {
+            // `\` at the end of a line is a new line too, for terminals where nothing else is.
+            if t.editor.text.ends_with("\\") && t.editor.at == t.editor.text.len() { let _ = t.editor.press(.Back); t.editor.put("\n"); return [] }
+            if !menu.is_empty() && !menu.any({ m => m.0 == t.editor.text.trim() }) { t.editor.set(menu[t.pick(menu.len())].0.clone()) }
+            t.picked = 0
+            t.menu_off = false
+            let words = t.editor.take()
+            return if words.trim() == "" { [] } else { t.obey(words.trim(), now) }
+        }
+        _ => {
+            if t.editor.press(key) && !(key is .Left | .Right | .Up | .Down) { t.picked = 0; t.menu_off = false }
+            []
+        }
+    }
+}
+
+/// `y` or `n` was all there was to it.
+fn Talk.tick(mut t: Talk, now: i64) -> Vec<Wish> {
+    if t.answer is .Some(a) && now >= a.1 { return t.say_answer(a.0) }
+    []
+}
+
+priv fn Talk.say_answer(mut t: Talk, yes: bool) -> Vec<Wish> {
+    t.answer = .None
+    if t.asks.is_empty() { return [] }
+    [.Send("{${t.to()},\"answer\":${t.asks[0].call},\"yes\":$yes}")]
+}
+
+priv fn Talk.stop(mut t: Talk) -> Vec<Wish> {
+    t.notice = "stopping"
+    t.stopping = true
+    [.Send("{${t.to()},\"stop\":true}")]
+}
+
+priv fn Talk.toggle(mut t: Talk) {
+    t.open = !t.open
+    if t.open && t.steps.is_empty() && !t.before.is_empty() {
+        t.settle()
+        t.gap()
+        let steps = t.before.clone()
+        t.put_steps(steps)
+    }
+    t.notice = if t.open { "each step is shown now" } else { "steps are folded now" }
+}
+
+/// All of what it wants, above, where there is room for it.
+priv fn Talk.show_ask(mut t: Talk) {
+    let a = t.asks[0].clone()
+    t.settle()
+    t.gap()
+    t.put(.{ spans: [span(harness.line.spelled(a.tool), BOLD)] })
+    for l in all_of(a.with) { t.put(.{ first: [span("  ", NONE)], hang: "  ", spans: [span(l, NONE)], exact: true }) }
+}
+
+/// What someone wrote and sent off.
+priv fn Talk.obey(mut t: Talk, words: str, now: i64) -> Vec<Wish> {
+    let gap = words.find(" ") ?? words.len()
+    let (command, rest) = (words[..gap].clone(), words[gap..].trim().clone())
+    let of = "\"of\":${std.json.encode(t.name)}"
+    match command {
+        "/help" => { t.gap(); for l in HELP.lines() { t.put(.{ hang: "                    ", spans: [span(l, NONE)] }) } }
+        "/stop" => return t.stop()
+        "/resume" => return [.Send("{${t.to()},\"resume\":true}")]
+        "/yes" | "/no" => {
+            let call = rest.parse_i64() ?? (if t.asks.is_empty() { 0 } else { t.asks[0].call })
+            if call == 0 { t.note("It isn't waiting for an answer.", DIM); return [] }
+            return [.Send("{${t.to()},\"answer\":$call,\"yes\":${command == "/yes"}}")]
+        }
+        "/steps" => t.toggle()
+        "/model" => return [.Send(if rest == "" { "{\"show\":\"agents\",\"id\":\"model\"}" } else { "{\"change\":\"model\",$of,\"to\":${std.json.encode(rest)}}" }), .Send("{\"show\":\"agent\",$of}")]
+        "/to" => {
+            if rest == "" { return [.Send("{\"show\":\"agents\",\"id\":\"agents\"}")] }
+            if !t.agents.contains(rest) { t.note("There is no agent called $rest. Make one with: harness new $rest", BAD); return [] }
+            t.settle()
+            // What it knows about how things are is about the other one.
+            let (color, past, agents, models) = (t.color, t.editor.past.clone(), t.agents.clone(), t.models.clone())
+            let above = std.mem.take(mut t.above)
+            let (cols, rows, open) = (t.cols, t.rows, t.open)
+            t = Talk { name: rest.clone(), color, editor: Editor { past }, above, cols, rows, agents, models, open }
+            t.gap()
+            t.put(.{ spans: [span("Talking with $rest.", DIM)] })
+            return t.begin("begin", 6)
+        }
+        "/agents" => return [.Send("{\"show\":\"agents\",\"id\":\"agents\"}")]
+        "/memory" => {
+            if rest.starts_with("forget ") { return [.Send("{\"change\":\"forget\",$of,\"key\":${std.json.encode(rest[7..].trim())}}")] }
+            return [.Send("{\"show\":\"agent\",$of,\"id\":\"memory\"}")]
+        }
+        "/note" => {
+            let at = rest.find(" ") ?? 0
+            if at == 0 { t.note("It goes like this: /note NAME TEXT", DIM); return [] }
+            return [.Send("{\"change\":\"note\",$of,\"key\":${std.json.encode(rest[..at])},\"text\":${std.json.encode(rest[at..].trim())}}")]
+        }
+        "/usage" => return [.Send("{\"show\":\"usage\",$of}")]
+        "/search" => return if rest == "" { t.note("Say what for: /search WORDS", DIM); [] } else { [.Send("{\"show\":\"found\",$of,\"last\":20,\"words\":${std.json.encode(rest)}}")] }
+        "/log" => return [.Send("{\"show\":\"life\",$of,\"id\":\"log\",\"last\":${rest.parse_u64() ?? 40}}")]
+        "/parts" => return [.Send("{\"show\":\"parts\",$of}")]
+        "/new" | "/compact" => t.note(ONE_CONVERSATION.trim(), DIM)
+        "/clear" => return [.Wipe]
+        "/quit" | "/exit" => return [.Leave]
+        _ => {
+            // A path isn't a command, and what a part added is for the agent.
+            let mine = command.starts_with("/") && !command[1..].contains("/") && command.len() > 1
+            if mine && !t.commands.any({ c => c.0 == command }) { t.note("There is no $command. /help lists them.", BAD); return [] }
+            t.put_said("", words)
+            t.sent += 1
+            let key = "chat $now ${t.sent}"
+            t.mine.push(key.clone())
+            t.start(now)
+            let line = "{${t.to()},\"say\":${std.json.encode(words)},\"key\":${std.json.encode(key)}}"
+            t.unkept.push((key, line.clone()))
+            return [.Send(line)]
+        }
+    }
+    []
+}
+
+/// What to ask for when the conversation begins, or after a break.
+fn Talk.begin(t: Talk, id: str, last: u64) -> Vec<Wish> {
+    let of = "\"of\":${std.json.encode(t.name)},\"id\":\"$id\""
+    // One whose life was erased begins anew this way, and for anyone else it only means to listen.
+    [.Send("{\"new\":${std.json.encode(t.name)}}"), .Send("{\"show\":\"agents\",$of}"), .Send("{\"show\":\"life\",$of,\"last\":$last}"), .Send("{\"show\":\"agent\",$of}")]
+}
+
+/// The harness went away.
+fn Talk.lose(mut t: Talk) {
+    t.settle()
+    t.lost = true
+    t.busy = false
+    t.asks = []
+    t.answer = .None
+}
+
+// ---- What is on the screen ----
+
+/// What could be meant by the start of a command.
+fn Talk.menu(t: Talk) -> Vec<(str, str)> {
+    let typed = t.editor.text
+    if t.menu_off || !typed.starts_with("/") || typed.contains("\n") { return [] }
+    let out: Vec<(str, str)> = []
+    for (command, all) in [("/model ", t.models.clone()), ("/to ", t.agents.clone())] {
+        if typed.starts_with(command) { for a in all { if "$command$a".starts_with(typed) { out.push(("$command$a", "")) } } }
+    }
+    for c in COMMANDS { if c.0.starts_with(typed) { out.push((c.0.clone(), c.1.clone())) } }
+    for c in t.commands { if c.0.starts_with(typed) { out.push(c.clone()) } }
+    if out.len() == 1 && out[0].0 == typed { [] } else { out }
+}
+
+priv fn Talk.pick(t: Talk, count: u64) -> u64 { std.num.min<u64>(t.picked, count - 1) }
+
+/// The rows at the bottom, and where the cursor is in them.
+fn Talk.view(t: Talk, now: i64) -> (Vec<Vec<Span>>, (u64, u64)) {
+    let width = t.width()
+    let below: Vec<Vec<Span>> = []
+    let menu = t.menu()
+    // The menu, or how things are.
+    if !menu.is_empty() {
+        let picked = t.pick(menu.len())
+        let from = std.num.min<u64>(picked.saturating_sub(5), menu.len().saturating_sub(6))
+        for i in from..std.num.min<u64>(from + 6, menu.len()) {
+            let look = if i == picked { BOLD } else { DIM }
+            below.push(fit([span("${if i == picked { "> " } else { "  " }}${menu[i].0}", look), span(if menu[i].1 == "" { "" } else { "  ${menu[i].1}" }, DIM)], width))
+        }
+    } else { below.push(fit([span(if t.notice != "" { t.notice.clone() } else { t.standing() }, DIM)], width)) }
+
+    // What is being written, as much of it as there is room for.
+    let (lines, row, column) = t.editor.rows(width - 2)
+    let most = std.num.max<u64>(t.rows / 3, 1)
+    let from = std.num.min<u64>(row.saturating_sub(most - 1), lines.len().saturating_sub(std.num.min<u64>(most, lines.len())))
+    let input: Vec<Vec<Span>> = []
+    for i in from..std.num.min<u64>(from + most, lines.len()) { input.push([span(if i == 0 { "> " } else { "  " }, GOOD | BOLD), span(lines[i], NONE)]) }
+
+    // And above it what is going on.
+    let top: Vec<Vec<Span>> = []
+    if t.words != "" {
+        if !t.spoke { top.push([]) }
+        let marks = t.marks.clone()
+        top.append_move(wrap(marks.line(t.words), width))
+    }
+    if !t.steps.is_empty() {
+        top.push([])
+        if t.steps.len() > 4 { top.push([span("  ${t.steps.len() - 4} more before these", DIM)]) }
+        for s in t.steps[t.steps.len().saturating_sub(4)..] {
+            let end = if s.failed { "  failed" } else if s.done { "" } else { " ..." }
+            top.push(fit([span("- ${if s.who == "" { "" } else { "${s.who}: " }}${gist(s.tool, s.with)}", DIM), span(end, if s.failed { BAD } else { DIM })], width))
+        }
+    }
+    top.push([])
+    if !t.asks.is_empty() { top.append_move(t.question(width)) }
+    if t.busy {
+        let seconds = std.num.max<i64>(now - t.since, 0) / 1_000
+        top.push(fit([span(if t.lost { "waiting for the harness" } else if seconds < 60 { "working, $seconds s" } else { "working, ${seconds / 60} min ${seconds % 60} s" }, WARN), span(if t.asks.is_empty() { "  esc stops it. What you write now, it hears at once" } else { "" }, DIM)], width))
+    }
+
+    // A terminal with few rows shows the end.
+    let room = t.rows.saturating_sub(1).saturating_sub(input.len() + below.len())
+    let out: Vec<Vec<Span>> = [r.clone() for r in top[top.len().saturating_sub(room)..]]
+    let at = (out.len() + row - from, column + 2)
+    out.append_move(input)
+    out.append_move(below)
+    (out, at)
+}
+
+/// Cuts a row that is too long for the screen.
+priv fn fit(row: Vec<Span>, width: u64) -> Vec<Span> { wrap(.{ spans: row.clone(), exact: true }, width)[0].clone() }
+
+/// Who this is, and what it has used.
+priv fn Talk.standing(t: Talk) -> str {
+    if t.lost { return "The harness isn't there. Looking for it. What you send starts it" }
+    let out = "${t.name}  ${t.model}"
+    if t.room > 0 { out.push("  ${t.context * 100 / t.room}% of ${tokens(t.room)}") }
+    if t.limit > 0 { out.push("  ${harness.line.dollars(std.num.max<i64>(t.today, 0).to_u64())} of ${harness.line.dollars(t.limit.to_u64())} today") }
+    if t.workers > 0 { out.push("  ${t.workers} working for it") }
+    "$out  /help"
+}
+
+/// The oldest call that waits for a yes. If there isn't room for all of it, that is said.
+priv fn Talk.question(t: Talk, width: u64) -> Vec<Vec<Span>> {
+    let a = t.asks[0]
+    let out: Vec<Vec<Span>> = [fit([span("${t.name} wants to use ${harness.line.spelled(a.tool)}", BOLD | WARN), span(if t.asks.len() > 1 { "  1 of ${t.asks.len()}" } else { "" }, DIM)], width)]
+    let rows: Vec<Vec<Span>> = []
+    for l in all_of(a.with) { rows.append_move(wrap(.{ first: [span("  ", NONE)], hang: "  ", spans: [span(l, NONE)], exact: true }, width)) }
+    let most = std.num.max<u64>(t.rows / 3, 3)
+    let shown = if rows.len() > most { most - 1 } else { rows.len() }
+    for r in rows[..shown] { out.push(r.clone()) }
+    if shown < rows.len() { out.push([span("  ${rows.len() - shown} more rows. v shows all of it", WARN)]) }
+    if a.why != "" { out.append_move(wrap(.{ spans: [span("Why: ${harness.line.plain(a.why)}", DIM)] }, width)) }
+    let chosen = t.answer
+    let yes = chosen is .Some(c) && c.0
+    let no = chosen is .Some(c) && !c.0
+    out.push(fit([span("y", BOLD | GOOD), span(" is yes", if yes { BOLD } else { NONE }), span(",  ", NONE), span("n", BOLD | BAD), span(" is no", if no { BOLD } else { NONE }), span(",  or write what it should do instead", DIM)], width))
+    out.push([])
+    out
+}
+
+const HELP: str = """
+enter               send. While it works, it hears that at once
+alt-enter, ctrl-j   a new line. So is \\ at the end of one
+esc, ctrl-c         stop what it is doing. Ctrl-c twice leaves
+up, down            what you wrote before
+tab                 complete a command
+ctrl-o              show each step, or fold them
+y, n                answer when it needs your yes. v shows all of what it wants
+ctrl-l              clear the screen
+/model, /to         another model, another agent
+/memory, /note      what it noted, and something you want it to know
+/search, /log       everything that was said
+/usage, /agents     tokens and money, how everyone is doing
+/quit               leave. It goes on without you
+"""

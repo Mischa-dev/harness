@@ -1,0 +1,114 @@
+/// `harness` for the first time: from nothing to a conversation, with four questions.
+namespace harness.chat
+
+fn welcome(root: str) -> u8 needs { Machine } fails { Oops, harness.settings.Problem, std.sys.IoError } {
+    tell("There is nothing at $root yet, so this sets it up. It takes a minute, and ctrl-c leaves nothing behind.\n", NONE)
+    let color = wants_color()
+    let anthropic = std.sys.Env.var("ANTHROPIC_API_KEY") ?? ""
+    let openai = std.sys.Env.var("OPENAI_API_KEY") ?? ""
+    let guess = if anthropic == "" && openai != "" { "2" } else { "1" }
+    say("${strong("Whose models?", color)}\n  1  Anthropic\n  2  OpenAI\n  3  anything that speaks like OpenAI, such as a model on this machine\n")
+    let w: Option<Way> = .None
+    let provider = ""
+    let at_home = false
+    while w is .None {
+        let said = line_of("1, 2, 3 or an address", guess)?
+        provider = match said { "1" => "anthropic", "2" => "openai", "3" => line_of("Its address, such as http://127.0.0.1:11434/v1", "")?, _ => said }
+        try { w = .Some(way_to(provider)?) } catch { Oops { what } => tell(what, WARN) }
+        at_home = provider.starts_with("http://")
+    }
+    let .Some(way) = w else { return 1 }
+
+    let known = if provider == "anthropic" { anthropic } else if provider == "openai" { openai } else { "" }
+    let name = if provider == "anthropic" { "ANTHROPIC_API_KEY" } else { "OPENAI_API_KEY" }
+    let key = ""
+    let models: Vec<str> = []
+    say("\n")
+    loop {
+        if known != "" && yes("There is a key in $name. Use it?")? { key = known.clone() } else {
+            tell(if at_home { "If it needs no key, press enter." } else { "The key goes into a file that only you can read. The broker sends it along, and agents never see it." }, NONE)
+            key = read_key(provider) catch { std.sys.IoError { .. } => fail oops("\nNothing was set up."), Oops { what } => { tell(what, WARN); known = ""; continue } }
+            if key == "" && !at_home { continue }
+        }
+        known = ""
+        say(dim("Asking which models it has ...\n", color))
+        try { models = offered(root, way, key)?; break } catch {
+            Oops { what } => {
+                tell(what, WARN)
+                // Some don't have a list, and answer all the same.
+                if what.starts_with("The provider doesn't say") { break }
+            }
+            _ => ?
+        }
+    }
+
+    let model = ""
+    loop {
+        model = choose(models, color)?
+        say(dim("Asking it for one word ...\n", color))
+        try { tried(root, way, key, model)?; break } catch { Oops { what } => tell(what, WARN), _ => ? }
+    }
+
+    let cost = ("0", "0")
+    if !at_home {
+        say("\n${strong("What does it cost?", color)}\n")
+        tell("Dollars for a million tokens, in and out, as in the provider's price list. The daily limit counts with that, and without it nothing is counted.", NONE)
+        loop {
+            let parts = [p.clone() for p in line_of("Both numbers, or enter for later", "")?.replace("$$", "").replace(",", " ").split(" ") if p != ""]
+            if parts.is_empty() { break }
+            if parts.len() == 2 && is_price(parts[0]) && is_price(parts[1]) { cost = (parts[0].clone(), parts[1].clone()); break }
+            say("Two numbers, such as: 3 15\n")
+        }
+    }
+
+    say("\n")
+    let agent = ""
+    loop {
+        agent = line_of("${strong("A name for your first agent", color)}", "ada")?
+        if harness.core.is_name(agent) { break }
+        say("Letters, digits, - and _ only.\n")
+    }
+    make_home(root, way, key, model, cost, agent)?
+    tell("Everything is in $root. agents/$agent/agent.md says who $agent is, and is yours to write.\n", DIM)
+    if harness_does(root, ["up"])? != 0 { return 1 }
+    chat(root, agent)?
+}
+
+/// Text in rows that fit this terminal.
+priv fn tell(text: str, look: u32) needs { std.sys.Stdio, std.sys.Tty, std.sys.Env } {
+    let screen = Screen.new()
+    for l in text.split("\n") { for r in wrap(.{ spans: [span(l, look)] }, screen.cols.saturating_sub(1)) { say("${render(r, wants_color())}\n") } }
+}
+
+/// A line from the keyboard, or `usual` if it is empty.
+priv fn line_of(what: str, usual: str) -> str needs { std.sys.Stdio } fails { std.sys.IoError, Oops } {
+    say("$what${if usual == "" { "" } else { " [$usual]" }}: ")
+    let all = std.bytes.Bytes.new()
+    while !all.view_of().any({ b => b == '\n' }) {
+        if std.sys.Stdio.read_in(mut all)? == 0 { fail oops("\nNothing was set up.") }
+    }
+    let line = harness.line.plain(std.text.from_utf8_lossy(all.view_of())).trim()
+    if line == "" { usual.clone() } else { line.clone() }
+}
+
+priv fn yes(what: str) -> bool needs { std.sys.Stdio } fails { std.sys.IoError, Oops } { !line_of("$what yes or no", "yes")?.lower().starts_with("n") }
+
+/// Shown at once. Some providers have hundreds.
+const SHOWN: u64 = 15
+
+priv fn choose(models: Vec<str>, color: bool) -> str needs { std.sys.Stdio } fails { std.sys.IoError, Oops } {
+    say("\n${strong("Which model?", color)}\n")
+    if models.is_empty() { loop { let id = line_of("What the provider calls it", "")?; if id != "" { return id } } }
+    let here = models.clone()
+    loop {
+        for i in 0..std.num.min<u64>(here.len(), SHOWN) { say("  ${right("${i + 1}", 2)}  ${here[i]}\n") }
+        if here.len() > SHOWN { say(dim("  and ${here.len() - SHOWN} more. Part of a name shows those that have it.\n", color)) }
+        let said = line_of("Its number or name", if here.len() == 1 { "1" } else { "" })?
+        if said == "" { continue }
+        if models.contains(said) { return said }
+        let which: Option<u64> = try said.parse_u64()
+        if which is .Some(n) && n > 0 && n <= std.num.min<u64>(here.len(), SHOWN) { return here[n - 1].clone() }
+        let some = [m.clone() for m in models if m.lower().contains(said.lower())]
+        if some.is_empty() { say("It has none like that. These are all it has:\n"); here = models.clone() } else { here = some }
+    }
+}

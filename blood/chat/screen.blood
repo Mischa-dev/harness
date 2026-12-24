@@ -1,0 +1,108 @@
+/// The part of the terminal that changes: a few rows at the bottom. What is finished goes above them and
+/// is never touched again, so it scrolls, can be searched and copied, and is still there after.
+namespace harness.chat
+
+extern service Sigmask {
+    priv fn sigprocmask(how: i32, set: std.sys.SigSet, old: u64) -> i32 = "sigprocmask";
+}
+
+/// Signals 1, 2, 3 and 15 ask to stop, and 28 says that the terminal has another size.
+const STOPS: u64 = 0x4007
+const RESIZED: u64 = 0x800_0000
+const RESIZE_SIGNAL: u8 = 28
+
+/// Turns these signals into something to read, so that none of them ends the program halfway.
+fn signals(which: u64) -> std.os.Fd needs { std.os.EpollSys, Sigmask } fails { std.os.Errno } {
+    let set = std.sys.SigSet { words: [0; 16] }
+    set.words[0] = which
+    let _ = Sigmask.sigprocmask(0, set, 0)
+    std.os.from_raw(std.os.EpollSys.signalfd(-1, set, std.os.SFD_NONBLOCK_CLOEXEC)?)
+}
+
+/// The next signal that came, or 0.
+fn signal_from(fd: std.os.Fd) -> u8 needs { std.os.Libc } {
+    let one: [u8; 128] = [0; 128]
+    let got: Option<u64> = try fd.read(mut one)
+    if (got ?? 0) == 0 { 0 } else { one[0] }
+}
+
+struct Screen {
+    cols: u64
+    rows: u64
+    /// What is there now, and in which row and column the cursor is.
+    live: Vec<str> = []
+    wide: Vec<u64> = []
+    at: u64 = 0
+    column: u64 = 0
+}
+
+fn Screen.new() -> Screen needs { std.sys.Tty } {
+    let s = Screen { cols: 80, rows: 24 }
+    let _ = s.measure()
+    s
+}
+
+/// Whether the size has changed.
+fn Screen.measure(mut s: Screen) -> bool needs { std.sys.Tty } {
+    let out = std.os.from_raw(1)
+    let size: Option<std.sys.Winsize> = try std.sys.Tty.winsize(out)
+    let _ = std.os.into_raw(move out)
+    let .Some(z) = size else { return false }
+    // Some terminals don't know, and say nothing.
+    let cols: u64 = if z.cols == 0 { 80 } else { z.cols.to_u64() }
+    let rows: u64 = if z.rows == 0 { 24 } else { z.rows.to_u64() }
+    let changed = cols != s.cols || rows != s.rows
+    s.cols = cols
+    s.rows = rows
+    changed
+}
+
+/// What to write so that `above` is finished and `live` is what changes from here on. The cursor goes to
+/// a row and a column of that. Only rows that differ are written, and terminals that can show all of it at once.
+fn Screen.paint(mut s: Screen, above: Vec<str>, live: Vec<Vec<Span>>, cursor: (u64, u64), color: bool) -> str {
+    let rows = [render(r, color) for r in live]
+    let out = ""
+    let up = s.at
+    let same = above.is_empty() && !s.live.is_empty()
+    if same && rows == s.live && cursor == (s.at, s.column) { return out }
+    out.push("\u{1b}[?2026h\u{1b}[?25l")
+    if up > 0 { out.push("\u{1b}[${up}A") }
+    out.push("\r")
+    if !same {
+        out.push("\u{1b}[J")
+        for a in above { out.push(a); out.push("\r\n") }
+        s.live = []
+    }
+    for i in 0..rows.len() {
+        if i > 0 { out.push(if i < s.live.len() { "\u{1b}[B" } else { "\r\n" }) }
+        if i < s.live.len() && s.live[i] == rows[i] { continue }
+        out.push("\r${rows[i]}\u{1b}[K")
+    }
+    let last = rows.len().saturating_sub(1)
+    if s.live.len() > rows.len() { out.push("\u{1b}[B\r\u{1b}[J\u{1b}[A") }
+    if last > cursor.0 { out.push("\u{1b}[${last - cursor.0}A") }
+    out.push("\r")
+    if cursor.1 > 0 { out.push("\u{1b}[${cursor.1}C") }
+    out.push("\u{1b}[?25h\u{1b}[?2026l")
+    s.wide = [width_of(r) for r in live]
+    s.live = rows
+    s.at = cursor.0
+    s.column = cursor.1
+    out
+}
+
+/// The terminal has another width, and may have cut the rows anew. Goes to where they begin now and
+/// clears them.
+fn Screen.moved(mut s: Screen) -> str {
+    let up = s.column / s.cols
+    for i in 0..std.num.min<u64>(s.at, s.wide.len()) { up += 1 + s.wide[i].saturating_sub(1) / s.cols }
+    s.forget()
+    "${if up > 0 { "\u{1b}[${up}A" } else { "" }}\r\u{1b}[J"
+}
+
+/// Something else wiped the screen, and the cursor is where the first row goes.
+fn Screen.forget(mut s: Screen) {
+    s.live = []
+    s.at = 0
+    s.column = 0
+}

@@ -1,0 +1,114 @@
+/// Whole conversations, without a terminal and without a harness.
+namespace harness.chat
+
+fn hears(mut t: Talk, now: i64, lines: [str]) { for l in lines { let v: Option<std.json.Value> = try std.json.Value.parse(l); if v is .Some(x) { t.hear(x, now) } } }
+
+fn presses(mut t: Talk, now: i64, keys: [Key]) -> Vec<str> {
+    let out: Vec<str> = []
+    for k in keys { for w in t.press(k, now) { out.push(match w { .Send(l) => l.clone(), .Leave => "leave", .Wipe => "wipe" }) } }
+    out
+}
+
+fn screen_of(t: Talk, now: i64) -> str { let (rows, _) = t.view(now); std.text.join([text_of(r) for r in rows], "\n") }
+
+fn new_talk() -> Talk { Talk { cols: 60, rows: 24, ..Talk.new("ada", false) } }
+
+test "a reply streams, folds what was done, and isn't said twice" {
+    let t = new_talk()
+    hears(mut t, 0, ["{\"from\":\"ada\",\"calling\":\"look\",\"call\":1,\"with\":\"{\\\"path\\\":\\\"src\\\"}\"}", "{\"from\":\"ada\",\"calling\":\"run\",\"call\":2,\"with\":\"{\\\"program\\\":\\\"make\\\",\\\"args\\\":[\\\"test\\\"]}\"}"])
+    assert screen_of(t, 3_000).contains("- look src ...\n- run make test ...\n\nworking, 3 s")
+    hears(mut t, 0, ["{\"from\":\"ada\",\"called\":\"look\",\"call\":1,\"failed\":false,\"outside\":false,\"gave\":\"a\"}", "{\"from\":\"ada\",\"called\":\"run\",\"call\":2,\"failed\":true,\"outside\":false,\"gave\":\"FAILED: no\"}"])
+    hears(mut t, 0, ["{\"from\":\"ada\",\"words\":\"It is \"}", "{\"from\":\"ada\",\"words\":\"**done**\\nand\"}"])
+    assert std.text.join(t.above, "\n") == "\n\u{1b}[2m- 2 steps: look, run. 1 failed\u{1b}[0m\n\nIt is \u{1b}[1mdone\u{1b}[0m"
+    assert screen_of(t, 0).starts_with("and\n")
+    hears(mut t, 0, ["{\"from\":\"ada\",\"words\":\" more\"}", "{\"from\":\"ada\",\"said\":\"It is **done**\\nand more\"}", "{\"from\":\"ada\",\"resting\":true,\"today\":10000,\"context\":5,\"workers\":0}"])
+    assert t.above[t.above.len() - 1] == "and more" && t.above.len() == 5 && !t.busy
+}
+
+test "a yes is for the call on the screen, and never for one that just came up" {
+    let t = new_talk()
+    hears(mut t, 1_000, ["{\"from\":\"ada\",\"needs_yes\":7,\"tool\":\"bank__pay\",\"with\":\"{\\\"bill\\\":\\\"rent\\\\u001b[2J\\\"}\",\"why\":\"it pays\"}"])
+    assert screen_of(t, 1_000).contains("bank__pay") && screen_of(t, 1_000).contains("bill: rent\\u{001b}[2J")
+    // Too early: it was how a word began.
+    assert presses(mut t, 1_100, [.Text("y")]).is_empty() && t.editor.text == "y" && t.answer is .None
+    let _ = t.press(.Back, 1_200)
+    // More letters follow, so it is a message.
+    let _ = t.press(.Text("n"), 2_000)
+    let _ = t.press(.Text("o"), 2_100)
+    assert t.editor.text == "no" && t.tick(9_000).is_empty()
+    let _ = t.press(.Ctrl("u"), 9_000)
+    let _ = t.press(.Text("y"), 9_000)
+    assert t.tick(9_100).is_empty()
+    let sent = [match w { .Send(l) => l.clone(), _ => "" } for w in t.tick(9_400)]
+    assert sent == ["{\"to\":\"ada\",\"answer\":7,\"yes\":true}"]
+    // It stays until the harness says that the answer arrived.
+    assert screen_of(t, 9_400).contains("bank__pay")
+    hears(mut t, 9_500, ["{\"from\":\"ada\",\"answered\":7,\"yes\":true}"])
+    assert t.asks.is_empty() && t.above[t.above.len() - 1].contains("You said yes to bank__pay rent")
+}
+
+test "a call that doesn't fit says so, and v shows all of it" {
+    let t = new_talk()
+    let long = std.text.repeat("x\\\\n", 40)
+    hears(mut t, 0, ["{\"from\":\"ada\",\"needs_yes\":1,\"tool\":\"write\",\"with\":\"{\\\"text\\\":\\\"${long}THE END\\\"}\",\"why\":\"\"}"])
+    assert screen_of(t, 5_000).contains("more rows. v shows all of it") && !screen_of(t, 5_000).contains("THE END")
+    let _ = presses(mut t, 5_000, [.Text("v")])
+    assert std.text.join(t.above, "\n").contains("THE END")
+}
+
+test "words are sent, commands are obeyed, and what looks like one but isn't is said" {
+    let t = new_talk()
+    let sent = presses(mut t, 5, [.Text("hi"), .Enter])
+    assert sent == ["{\"to\":\"ada\",\"say\":\"hi\",\"key\":\"chat 5 1\"}"] && t.busy && t.unkept.len() == 1
+    let above = t.above.len()
+    // Its own words come back, and are there already. Those of someone else aren't.
+    hears(mut t, 5, ["{\"from\":\"ada\",\"heard\":\"hi\",\"by\":\"you\",\"key\":\"chat 5 1\"}", "{\"kept\":\"chat 5 1\"}"])
+    assert t.above.len() == above && t.unkept.is_empty()
+    hears(mut t, 5, ["{\"from\":\"ada\",\"heard\":\"on the phone\",\"by\":\"you\",\"key\":\"x\"}"])
+    assert t.above[t.above.len() - 1] .contains("from elsewhere: ")
+    assert presses(mut t, 5, [.Paste("/etc/hosts is odd"), .Enter])[0].contains("\"say\":\"/etc/hosts is odd\"")
+    assert presses(mut t, 5, [.Paste("/nothing here"), .Enter]).is_empty() && t.above[t.above.len() - 1].contains("There is no /nothing")
+    t.commands = [("/review", "")]
+    assert presses(mut t, 5, [.Paste("/review it"), .Enter])[0].contains("\"say\":\"/review it\"")
+    assert presses(mut t, 5, [.Text("/st"), .Tab]).is_empty() && t.editor.text == "/stop "
+    assert presses(mut t, 5, [.Enter]) == ["{\"to\":\"ada\",\"stop\":true}"]
+    assert presses(mut t, 5, [.Text("/ste"), .Enter]).is_empty() && t.open
+    assert presses(mut t, 5, [.Text("one"), .Text("\\"), .Enter]).is_empty() && t.editor.text == "one\n"
+}
+
+test "ctrl-c clears, then stops, then leaves" {
+    let t = new_talk()
+    t.busy = true
+    t.editor.put("draft")
+    assert presses(mut t, 5, [.Ctrl("c")]).is_empty() && t.editor.text == ""
+    assert presses(mut t, 5, [.Ctrl("c")]) == ["{\"to\":\"ada\",\"stop\":true}"]
+    hears(mut t, 5, ["{\"from\":\"ada\",\"resting\":true,\"today\":0}"])
+    assert t.above[t.above.len() - 1] == "\u{1b}[2mStopped.\u{1b}[0m"
+    assert presses(mut t, 5_000, [.Ctrl("c")]).is_empty() && screen_of(t, 5_000).contains("ctrl-c once more to leave")
+    assert presses(mut t, 9_000, [.Ctrl("c")]).is_empty()
+    assert presses(mut t, 9_100, [.Ctrl("c")]) == ["leave"]
+}
+
+test "every row fits, however small the terminal is" {
+    for (cols, rows) in [(20u64, 5u64), (33, 8), (200, 60), (12, 3)] {
+        let t = Talk { cols, rows, ..new_talk() }
+        hears(mut t, 0, ["{\"from\":\"ada\",\"calling\":\"look\",\"call\":1,\"with\":\"{\\\"path\\\":\\\"a/very/long/path/猫猫猫猫猫猫猫\\\"}\"}", "{\"from\":\"ada\",\"needs_yes\":7,\"tool\":\"bank__pay\",\"with\":\"{\\\"bill\\\":\\\"rent 猫猫猫猫猫猫猫猫猫猫\\\"}\",\"why\":\"it pays with real money\"}"])
+        t.editor.put("something long that somebody writes 猫猫猫猫猫猫\nand more")
+        let (view, at) = t.view(0)
+        assert view.len() < rows || rows < 4
+        assert at.0 < view.len() && at.1 < cols
+        for r in view { assert width_of(r) < cols }
+        for a in t.above { assert std.text.str_width(a) < cols + 12 }
+    }
+}
+
+test "prices are written where they belong" {
+    assert with_price("model a\n  id x\n  input 0\n  output 0\nmodel b\n  input 1\n  output 2", "a", ("3", "15")) == "model a\n  input 3\n  output 15\n  id x\nmodel b\n  input 1\n  output 2"
+    for good in ["3", "0.25", "15.000001", "1200"] { assert is_price(good) }
+    for bad in ["", ".5", "5.", "1,5", "$$3", "1e3", "-1", "0.1234567", "12345678"] { assert !is_price(bad) }
+}
+
+test "a life as Markdown can't leave its fences" {
+    let v = std.json.Value.parse("{\"things\":[{\"n\":1,\"at\":0,\"kind\":\"result\",\"text\":\"```\\n# Not a title\\n```\"}]}")?
+    assert markdown(items(v, "things"), "ada", 0, "1970-01-01") == ["", "It gave:", "", "````\n```\n# Not a title\n```\n````"]
+}

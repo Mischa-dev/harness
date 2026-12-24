@@ -1,0 +1,99 @@
+/// Text with a look, cut into rows that fit. Widths are counted in columns, so that wide characters and
+/// those made of several land where they should.
+namespace harness.chat
+
+/// How a piece of text looks. These add up.
+const NONE: u32 = 0
+const BOLD: u32 = 1
+const DIM: u32 = 2
+const ITALIC: u32 = 4
+const UNDER: u32 = 8
+/// Colours, which NO_COLOR turns off.
+const CODE: u32 = 16
+const WARN: u32 = 32
+const BAD: u32 = 64
+const GOOD: u32 = 128
+
+struct Span { text: str, look: u32 = 0 }
+
+fn span(text: str, look: u32) -> Span { .{ text: text.clone(), look } }
+
+/// One line of text before it is cut. Rows after the first begin with `hang`.
+struct Para {
+    first: Vec<Span> = []
+    hang: str = ""
+    spans: Vec<Span>
+    /// Spaces count, as in code, so it is only cut where it is full.
+    exact: bool = false
+}
+
+fn width_of(spans: Vec<Span>) -> u64 {
+    let out: u64 = 0
+    for s in spans { out += std.text.str_width(s.text) }
+    out
+}
+
+priv struct Cell { text: str, look: u32, wide: u64 }
+
+fn wrap(p: Para, width: u64) -> Vec<Vec<Span>> {
+    let cells: Vec<Cell> = []
+    for s in p.spans {
+        let at: u64 = 0
+        while at < s.text.len() {
+            let next = std.text.next_grapheme(s.text, at)
+            let g = s.text[at..next].clone()
+            if g == "\t" { for _ in 0..4u64 { cells.push(.{ text: " ", look: s.look, wide: 1 }) } } else { cells.push(.{ wide: std.text.str_width(g), text: g, look: s.look }) }
+            at = next
+        }
+    }
+    let rows: Vec<Vec<Span>> = []
+    let row: Vec<Span> = [s.clone() for s in p.first]
+    let used = width_of(p.first)
+    let hang = std.text.str_width(p.hang)
+    let start: u64 = 0
+    loop {
+        // As far as it goes, and the last place where a word ends.
+        let i = start
+        let gap: Option<u64> = .None
+        while i < cells.len() && used + cells[i].wide <= width {
+            used += cells[i].wide
+            if cells[i].text == " " { gap = .Some(i) }
+            i += 1
+        }
+        // Something wider than the whole row still has to go somewhere.
+        if i == start && i < cells.len() { i += 1 }
+        let last = i >= cells.len()
+        let end = if last || p.exact || cells[i].text == " " { i } else if gap is .Some(g) && g > start { g } else { i }
+        for c in cells[start..end] {
+            if !row.is_empty() && row[row.len() - 1].look == c.look { row[row.len() - 1].text.push(c.text) } else { row.push(span(c.text, c.look)) }
+        }
+        rows.push(std.mem.take(mut row))
+        if last { return rows }
+        start = end
+        if !p.exact { while start < cells.len() && cells[start].text == " " { start += 1 } }
+        if start >= cells.len() { return rows }
+        if hang > 0 { row.push(span(p.hang, NONE)) }
+        used = hang
+    }
+}
+
+/// What a terminal needs to show it.
+fn render(row: Vec<Span>, color: bool) -> str {
+    let out = ""
+    for s in row {
+        let look = if color { s.look } else { s.look & (BOLD | DIM | ITALIC | UNDER) }
+        if look == 0 { out.push(s.text); continue }
+        let codes: Vec<str> = []
+        for (bit, code) in [(BOLD, "1"), (DIM, "2"), (ITALIC, "3"), (UNDER, "4"), (CODE, "36"), (WARN, "33"), (BAD, "31"), (GOOD, "32")] {
+            if look & bit != 0 { codes.push(code.clone()) }
+        }
+        out.push("\u{1b}[${std.text.join(codes, ";")}m${s.text}\u{1b}[0m")
+    }
+    out
+}
+
+fn text_of(row: Vec<Span>) -> str {
+    let out = ""
+    for s in row { out.push(s.text) }
+    out
+}
