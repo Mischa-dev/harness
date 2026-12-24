@@ -97,15 +97,16 @@ fn pad(text: str, width: u64) -> str { "$text${spaces(width.saturating_sub(std.t
 
 fn right(text: str, width: u64) -> str { "${spaces(width.saturating_sub(std.text.str_width(text)))}$text" }
 
-/// A life as lines, each with its time, for `harness log`. `last` is the day that was written above already.
-fn log_lines(things: Vec<std.json.Value>, name: str, offset: i64, last: str) -> Vec<str> {
+/// A life as lines, for `harness log`. `last` is the day that was written above already. Someone who reads
+/// it sees the times too. Scripts get who said it first, as they always did.
+fn log_lines(things: Vec<std.json.Value>, offset: i64, last: str, times: bool) -> Vec<str> {
     let out: Vec<str> = []
     let day = last.clone()
     for t in things {
         let at = number(t, "at") + offset * 60_000
         let today = harness.core.day_text(at)
-        if today != day { if day != "" { out.push("") }; out.push(today.clone()); day = today }
-        let words = harness.line.plain(text(t, "text")).trim_end().replace("\n", "\n       ")
+        if today != day { out.push("-- $today"); day = today }
+        let words = harness.line.plain(text(t, "text")).trim_end().replace("\n", if times { "\n       " } else { "\n" })
         let who = harness.line.brief_in(text(t, "who"), 60)
         let line = match text(t, "kind") {
             "said" => "$who: $words"
@@ -117,7 +118,7 @@ fn log_lines(things: Vec<std.json.Value>, name: str, offset: i64, last: str) -> 
             "answer" => if is_true(t, "yes") { "  you said yes" } else { "  you said no" }
             _ => words.clone()
         }
-        out.push("${clock_of(at)}  $line")
+        out.push(if times { "${clock_of(at)}  $line" } else { line })
     }
     out
 }

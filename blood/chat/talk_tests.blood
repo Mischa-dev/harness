@@ -25,6 +25,16 @@ test "a reply streams, folds what was done, and isn't said twice" {
     assert t.above[t.above.len() - 1] == "and more" && t.above.len() == 5 && !t.busy
 }
 
+test "what comes in between doesn't make a reply come twice" {
+    let t = new_talk()
+    hears(mut t, 0, ["{\"from\":\"ada\",\"words\":\"One. \"}", "{\"from\":\"ada\",\"heard\":\"wait\",\"by\":\"you\",\"outside\":false,\"key\":\"k\"}", "{\"from\":\"ada\",\"words\":\"Two.\"}", "{\"from\":\"ada\",\"said\":\"One. Two. Three.\"}"])
+    let all = std.text.join(t.above, "\n")
+    assert all.contains("One.") && all.ends_with("Two. Three.") && all.split("One.").len() == 2 && all.split("Two.").len() == 2
+    // One that was lost begins again.
+    hears(mut t, 0, ["{\"from\":\"ada\",\"words\":\"Fo\"}", "{\"from\":\"ada\",\"no_answer\":\"lost\",\"again\":0}", "{\"from\":\"ada\",\"words\":\"Four.\"}", "{\"from\":\"ada\",\"said\":\"Four.\"}"])
+    assert t.above[t.above.len() - 1] == "Four." && std.text.join(t.above, "\n").split("Four.").len() == 2
+}
+
 test "a yes is for the call on the screen, and never for one that just came up" {
     let t = new_talk()
     hears(mut t, 1_000, ["{\"from\":\"ada\",\"needs_yes\":7,\"tool\":\"bank__pay\",\"with\":\"{\\\"bill\\\":\\\"rent\\\\u001b[2J\\\"}\",\"why\":\"it pays\"}"])

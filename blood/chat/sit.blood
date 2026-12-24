@@ -134,6 +134,7 @@ fn sit(root: str, name: str, guardian: u64) -> u8 needs { Machine } fails { std.
     let screen = Screen.new()
     let t = Talk.new(name, wants_color())
     let keys = Keys.new()
+    let typed_at: i64 = 0
     if ears.reach(root) { for w in t.begin("begin", 20) { if w is .Send(l) { let _ = ears.send(l) } } } else { t.lost = true }
     let code: u8 = 0
     let done = false
@@ -168,7 +169,9 @@ fn sit(root: str, name: str, guardian: u64) -> u8 needs { Machine } fails { std.
             // The terminal is gone.
             if (got ?? 0) == 0 { done = true }
             pressed = keys.feed(typed.view_of(), false)
-        } else if events.is_empty() && keys.waits() { pressed = keys.feed([], true) }
+            typed_at = now()
+        // By the clock, as a reply that streams never leaves a quiet moment.
+        } else if keys.waits() && now() >= typed_at + ALONE { pressed = keys.feed([], true) }
         for k in pressed {
             if k == .Ctrl("z") && guardian != 0 { pause(keyboard, before, mut screen, guardian); continue }
             wishes.append_move(t.press(k, now()))
@@ -205,9 +208,12 @@ priv fn come_back(mut t: Talk, mut ears: Ears) needs { std.sys.Net } {
     for k in t.unkept { let _ = ears.send(k.1) }
 }
 
+/// An Esc that nothing follows for so many milliseconds was the key, and not the start of another one.
+const ALONE: i64 = 50
+
 /// Milliseconds until something changes by itself.
 priv fn patience(t: Talk, keys: bool, now: i64) -> Option<u64> {
-    if keys { return .Some(50) }
+    if keys { return .Some(ALONE.to_u64()) }
     if t.answer is .Some(a) { return .Some(std.num.max<i64>(a.1 - now, 1).to_u64()) }
     if t.lost { return .Some(500) }
     if t.busy { return .Some((1_000 - std.num.max<i64>(now - t.since, 0) % 1_000).to_u64()) }

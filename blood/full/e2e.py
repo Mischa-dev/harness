@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Tests bin/harness from the outside, with a pretend model: e2e.py [WORDS]. Each test has a home of its
 own, and they run side by side. WORDS picks the tests with these words in their names."""
-import concurrent.futures, http.client, http.server, json, os, random, re, shutil, socket, subprocess, sys, threading, time, traceback
+import concurrent.futures, http.client, http.server, json, os, random, re, shutil, signal, socket, subprocess, sys, threading, time, traceback
 from pretend import *
+from terminal import Terminal
 
 TOOL_SERVER = '''
 import json, sys, os
@@ -545,6 +546,167 @@ def test_the_page_in_a_browser():
         assert out.returncode == 0, out.stdout + out.stderr
         assert len(paid()) >= 1, paid()
     finally: w.close(); h.close()
+
+def sit(h, *args, **more): return Terminal([BIN + "/harness", *args], {**h.env, **more.pop("env", {})}, **more)
+
+def test_a_conversation_in_a_terminal():
+    def brain(a):
+        n = newest(a)
+        if not a.tools: return say("It was paid.")
+        if "earlier call" in n: return say("Rent is paid.")
+        if "rent please" in n: return say("I asked you.") if results(a) else call("bank__pay", bill="rent\u202e \x1b[2J")
+        if "steer" in n: return say("Steered.")
+        if "slow" in n: return slowly(*[("more" if "slow again" in n else "word") + f"{i} " for i in range(300)], pause=0.01)
+        if "wide" in n: return say("\u732b" * 60 + " \x1b]0;title\x07\x1b[31mred\x1b[0m\u202e end")
+        if results(a): return say("There is **one** file.")
+        return call("look", path=".") if "look" in n else say("Hello, Sam.")
+    h = Home(brain); paid = with_server(h, {"pay": "ask"}); h.run("new", "bea"); t = None
+    try:
+        t = sit(h); t.until("haven't talked with ada"); t.until("$0.00 of $15.00 today")
+        t.type("hello\r"); t.until("Hello, Sam."); t.until("ada  pretend")
+        # Two lines in one message, then a step that folds.
+        t.type("look\x1b\rplease\r"); t.until("There is one file."); t.settle()
+        assert "> look\n  please\n\n- look .\n\nThere is one file." in t.screen(), t.screen()
+        t.type("\x0f"); t.until("each step is shown now"); t.type("\x0f"); t.settle()
+        # Nothing it says moves the cursor or turns text around.
+        t.type("wide\r"); t.until("end"); t.settle(); assert "\x1b]" not in t.raw.decode() and "\u202e" not in t.raw.decode() and "[31mred" in t.screen()
+        # A yes counts only once it is on the screen for a moment, and shows what it is for.
+        t.type("rent please\r"); t.until("wants to use bank__pay"); assert paid() == []
+        assert "bill: rent\\u{202e} \\u{001b}[2J" in t.screen(), t.screen()
+        t.until("I asked you."); time.sleep(0.7); t.type("y"); t.until("You said yes to bank__pay"); t.until("Rent is paid."); assert paid().count("rent\u202e") == 1, paid()
+        # It streams, hears what is said while it works, and stops.
+        t.type("slow\r"); t.until("word9 "); t.until("working"); t.type("steer\r"); t.until("Steered.")
+        t.type("slow again\r"); t.until("more9 "); t.type("\x1b"); t.until("Stopped."); t.settle(); assert "working" not in t.screen()
+        # Commands complete, what was written comes back, and an odd one is no message.
+        asked = len(h.provider.asked)
+        t.type("/mem"); t.until("what it noted"); t.type("\t\r"); t.until("It has noted nothing yet.")
+        t.type("/note color likes blue\r"); t.until("Done."); t.type("/memory\r"); t.until("color: likes blue")
+        t.type("/search file\r"); t.until("found, the newest last"); t.type("/usage\r"); t.until("in all")
+        t.type("/nothing\r"); t.until("There is no /nothing"); t.type("\x1b[A"); t.settle(); assert t.screen().splitlines()[-2] == "> /nothing", t.screen()
+        t.type("\x15"); assert len(h.provider.asked) == asked
+        t.type("/to bea\r"); t.until("Talking with bea."); t.until("bea  pretend"); t.type("/to ada\r"); t.until("ada  pretend")
+        # Another size, and others in the same conversation.
+        t.resize(47, 16); t.settle(); t.type("hello again"); t.settle(); assert t.screen().count("> hello again") == 1, t.screen()
+        t.type("\r"); t.settle(); Client(h.path + "/harness.sock").send(to="ada", say="from the phone"); t.until("from elsewhere: from the phone"); t.settle()
+        # A harness that ends is looked for, and started when there is something to say.
+        assert h.run("stop").returncode == 0; t.until("Looking for it"); t.type("still there?\r"); t.until("> still there?"); t.until(lambda: t.screen().count("Hello, Sam.") >= 1 and "working" not in t.screen() and "bea" not in t.screen() and "Looking" not in t.screen())
+        assert not t.trouble, t.trouble
+        t.type("\x03"); t.until("once more"); t.type("\x03"); assert t.wait() == 0 and t.is_restored() and not t.hidden, t.modes
+    finally:
+        if t: t.close()
+        h.run("stop"); h.close()
+
+def test_the_terminal_is_put_back_whatever_happens():
+    h = Home(lambda a: slowly(*["word "] * 1000)); h.start()
+    def kids(pid): return [int(p) for p in open(f"/proc/{pid}/task/{pid}/children").read().split()]
+    try:
+        for how, whom, code in [(signal.SIGTERM, "guard", 143), (signal.SIGHUP, "guard", 129), (signal.SIGINT, "guard", 130), (signal.SIGTERM, "face", 143), (signal.SIGKILL, "face", 137), (signal.SIGSEGV, "face", 139)]:
+            t = sit(h); t.until("/help"); t.type("go\r"); t.until("word")
+            face = kids(t.pid)[0]; os.kill(t.pid if whom == "guard" else face, how)
+            assert t.wait() == code, (how, whom, t.code); assert t.is_restored(), (how, whom, t.modes)
+            assert not os.path.exists(f"/proc/{face}"), "it stayed behind"
+            t.close(); h.run("line", '{"to":"ada","stop":true}')
+        # If even the one who puts it back is killed, the other one goes too.
+        t = sit(h); t.until("/help"); face = kids(t.pid)[0]; os.kill(t.pid, signal.SIGKILL); end = time.time() + 3
+        while os.path.exists(f"/proc/{face}") and time.time() < end and open(f"/proc/{face}/stat").read().rsplit(")", 1)[1].split()[0] != "Z": t.pump()
+        assert time.time() < end, "it stayed behind"; t.close()
+        # The terminal goes away.
+        t = sit(h); t.until("/help"); face = kids(t.pid)[0]; os.close(t.fd); end = time.time() + 5
+        while time.time() < end and not os.waitpid(t.pid, os.WNOHANG)[0]: time.sleep(0.02)
+        assert time.time() < end, "it stayed without a terminal"
+        # Its programs don't inherit a terminal in pieces: the harness it started goes on.
+        assert "Running." in h.run().stdout
+    finally: h.close()
+
+def test_plain_terminals_and_pipes_get_plain_lines():
+    def brain(a): return say("Seen **" + newest(a)[-6:].strip("> \n") + "**") if a.tools and "pay" not in newest(a) else call("bank__pay", bill="rent") if not results(a) else say("I wait.")
+    h = Home(brain); with_server(h, {"pay": "ask"})
+    try:
+        t = sit(h, "chat", env={"TERM": "dumb"}); t.until("/help"); t.type("one\r"); t.until("ada: Seen"); t.settle(); assert "\x1b" not in t.raw.decode(), t.raw; t.type("/quit\r"); assert t.wait() == 0 and t.is_restored(); t.close()
+        t = sit(h, env={"NO_COLOR": "1"}); t.until("/help"); t.type("two\r"); t.until("Seen"); t.settle(); assert not re.search(rb"\x1b\[[0-9;]*3[0-7]m", t.raw), t.raw; t.type("\x04"); assert t.wait() == 0; t.close()
+        out = h.run("ask", "is", "it", "three", stdin="four\n"); assert out.returncode == 0 and out.stdout == "Seen **four**\n", out
+        assert "three\n\nfour" in newest(h.provider.asked[-1]).replace("> ", "").replace(">", "")
+        out = h.run("ask", "ada", stdin="five\n"); assert out.stdout == "Seen **five**\n", out
+        out = json.loads(h.run("ask", "--json", "six").stdout); assert out["agent"] == "ada" and out["answer"] == "Seen **six**" and out["cost"] > 0 and out["tools"] == [], out
+        out = h.run("ask", "pay", "it"); assert out.returncode == 3 and "bank__pay rent" in out.stderr, out
+        assert h.run("ask").returncode == 2 and h.run("chat", "nobody").returncode == 1
+    finally: h.run("stop"); h.close()
+
+def test_the_commands_to_look_at_a_life():
+    def brain(a): return say("Blue is noted.") if results(a) else call("remember", key="color", text="likes blue") if "blue" in newest(a) else say("Hello.\n```\n# not a title\n```" + "x" * 5000 + "END")
+    h = Home(brain, "daily_limit 5\n")
+    try:
+        h.run("ask", "I like blue"); h.run("ask", "hello")
+        log = h.run("log").stdout; assert log.startswith("-- 20") and "\nyou: I like blue\n" in log and "\nada: Blue is noted.\n" in log, log
+        assert h.run("log", "ada", "1").stdout.count("\n") < 10
+        found = h.run("log", "--search", "BLUE", "noted").stdout; assert "ada: Blue is noted." in found and "hello" not in found, found
+        assert "Nothing has all" in h.run("log", "--search", "zebra").stderr
+        use = [json.loads(l) for l in h.run("usage", "--json").stdout.splitlines()]; assert len(use) == 1 and use[0]["model"] == "pretend" and use[0]["calls"] == 3 and use[0]["cost"] > 0, use
+        assert re.search(r"pretend +3 ", h.run("usage", "ada").stdout)
+        assert h.run("memory").stdout == "color: likes blue\n"
+        assert h.run("memory", "ada", "note", "color", "wants", "a", "green", "door").returncode == 0; assert h.run("memory").stdout == "color: wants a green door\n"
+        h.run("ask", "which door was it?"); assert "wants a green door" in h.provider.asked[-1].all
+        assert h.run("memory", "forget", "color").returncode == 0; assert "nothing" in h.run("memory").stdout
+        out = h.run("memory", "forget", "color"); assert out.returncode == 1 and out.stderr == "There is no note with that key.\n", out
+        text = h.run("export").stdout; assert text.startswith("# ada\n") and text.count("END") == 2 and "I like blue" in text and "`remember`" in text
+        whole = [json.loads(l) for l in h.run("export", "--json").stdout.splitlines()]; assert [t["n"] for t in whole] == sorted(t["n"] for t in whole) and not any(t.get("cut") for t in whole)
+        # Watching goes on through a stop.
+        p = subprocess.Popen([BIN + "/harness", "log", "-f"], env=h.env, stdout=subprocess.PIPE, text=True)
+        for _ in range(2):
+            h.run("ask", "more"); line = ""
+            while "you: more" not in line: line = p.stdout.readline(); assert line
+            h.run("stop")
+        p.terminate(); p.wait()
+        # A model of its own, by command and by line.
+        assert h.run("model", "add", "big", "pretend-large", "3", "15").returncode == 0; assert "big  pretend-large  $3.00 in, $15.00 out" in h.run("model").stdout
+        assert h.run("model", "use", "big").returncode == 0; h.run("ask", "who?"); assert h.provider.asked[-1].body["model"] == "pretend-large"
+        assert "daily_limit 5" in open(h.agent + "/settings").read()
+        out = h.run("model", "use", "nothing"); assert out.returncode == 1 and "main, big" in out.stderr, out
+        out = h.run("model", "try", "big"); assert "pretend-large answers" in out.stdout, out
+        for topic in ("chat", "keys", "models", "memory", "money", "web", "scripts", "files"): assert h.run("help", topic).returncode == 0
+        for shell in ("bash", "zsh", "fish"):
+            script = h.run("completion", shell).stdout; assert "memory" in script
+            if shutil.which(shell): assert subprocess.run([shell, "-n"], input=script, text=True, capture_output=True).returncode == 0, shell
+        for wrong in (["frobnicate"], ["log", "nobody"], ["init"], ["export", "--xml"], ["completion"], ["help", "frogs"]): out = h.run(*wrong); assert out.returncode == 2 and out.stderr and "Traceback" not in out.stderr and out.stdout == "", (wrong, out)
+        done = subprocess.run(["bash", "-c", 'eval "$(harness completion bash)"; COMP_WORDS=(harness log a); COMP_CWORD=2; _harness; echo ${COMPREPLY[@]}'], env={**h.env, "PATH": BIN + ":" + os.environ["PATH"]}, capture_output=True, text=True); assert done.stdout == "ada\n", done
+    finally: h.run("stop"); h.close()
+
+def test_from_nothing_to_a_conversation():
+    provider = Provider(lambda a: say("Good morning.")); key = "sk-right-0123456789"
+    def models(self):
+        good = self.headers.get("authorization") == "Bearer " + key
+        raw = json.dumps({"data": [{"id": f"model-{i}"} for i in range(40)]} if good else {}).encode()
+        self.send_response(200 if good else 401); self.send_header("content-length", str(len(raw))); self.end_headers(); self.wfile.write(raw)
+    provider.server.RequestHandlerClass.do_GET = models
+    folder = tempfile.mkdtemp(prefix="harness-test-"); env = {"HOME": folder, "HARNESS_HOME": folder + "/home", "PATH": os.environ["PATH"]}; t = None
+    def run(*args, stdin=""): return subprocess.run([BIN + "/harness", *args], env=env, input=stdin, capture_output=True, text=True, timeout=60)
+    try:
+        assert "harness init" in run().stdout and run("log").returncode == 1
+        t = Terminal([BIN + "/harness"], env); t.until("an address [1]"); t.type("frogs\r"); t.until("https://example.com/v1"); t.type(f"http://127.0.0.1:{provider.port}/v1\r")
+        t.until("won't be shown"); t.type("sk-wrong\r"); t.until("(401)"); t.until("won't be shown", 5); t.settle(); t.type(key + "\r")
+        t.until("and 25 more"); t.type("L-3\r"); t.until("11  model-39"); t.type("11\r"); t.until("model-39 answers"); t.until("[ada]"); t.type("eve\r")
+        t.until("haven't talked with eve"); t.type("hello\r"); t.until("Good morning."); t.type("\x04"); assert t.wait() == 0 and t.is_restored() and not t.trouble, t.trouble
+        assert key not in t.everything() and "sk-wrong" not in t.everything() and key.encode() not in t.raw
+        holding = [f"{d}/{f}" for d, _, files in os.walk(folder) for f in files if os.path.isfile(f"{d}/{f}") and key.encode() in open(f"{d}/{f}", "rb").read()]
+        assert holding == [folder + "/home/keys/main"] and os.stat(holding[0]).st_mode & 0o77 == 0, holding
+        assert os.listdir(folder) == ["home"], "it left something behind"
+        assert provider.asked[-1].authorization == "Bearer " + key and not any(key in a.all for a in provider.asked)
+        # Another key, from a pipe.
+        assert run("key", stdin="sk-other\n").returncode == 0; run("ask", "hi"); assert provider.asked[-1].authorization == "Bearer sk-other"
+        run("stop"); shutil.rmtree(folder + "/home")
+        # Leaving halfway leaves nothing.
+        for leave in ["\x03", "\x04"]:
+            t.close(); t = Terminal([BIN + "/harness"], env); t.until("an address [1]"); t.type("1\r"); t.until("won't be shown"); t.settle(); t.type(leave); assert t.wait() != 0 and t.is_restored() and "Nothing was set up" in t.screen(), t.screen()
+        assert os.listdir(folder) == [], os.listdir(folder)
+        # The same without anyone there.
+        out = run("init", f"http://127.0.0.1:{provider.port}/v1", stdin=key); assert out.stdout.split() == [f"model-{i}" for i in range(40)], out
+        out = run("init", f"http://127.0.0.1:{provider.port}/v1", stdin="wrong"); assert out.returncode == 1 and "(401)" in out.stderr and os.listdir(folder) == [], out
+        out = run("init", f"http://127.0.0.1:{provider.port}/v1", "model-1", "1", "2", stdin=key); assert out.returncode == 0 and key not in out.stdout + out.stderr, out
+        assert run("doctor").returncode == 0 and run("ask", "hi").stdout == "Good morning.\n"
+        assert run("init", "openai", "m", stdin="k").returncode == 1
+    finally:
+        if t: t.close()
+        run("stop"); provider.close(); shutil.rmtree(folder)
 
 def test_workers_change_code_and_the_agent_commits_it():
     def brain(a):

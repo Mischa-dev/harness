@@ -23,7 +23,7 @@ struct Talk {
     cols: u64 = 80
     rows: u64 = 24
     marks: Marks = Marks {}
-    /// All streamed words of this reply, and those of its last line, which isn't finished.
+    /// All streamed words of this reply, whatever came in between, and those of its last line, which isn't finished.
     streamed: str = ""
     words: str = ""
     /// Something was said since the last message, so there is an empty row before it already.
@@ -135,7 +135,6 @@ priv fn Talk.put_line(mut t: Talk, line: str) {
 /// The reply is over, or something else comes in between.
 fn Talk.settle(mut t: Talk) {
     if t.words != "" { let l = std.mem.take(mut t.words); t.put_line(l) }
-    t.streamed = ""
     t.marks = .{}
     t.fold()
 }
@@ -200,9 +199,11 @@ fn Talk.hear(mut t: Talk, v: std.json.Value, now: i64) {
         if t.stopping { t.note("Stopped.", DIM); t.notice = "" }
         t.stopping = false
         t.busy = false
+        t.streamed = ""
         t.context = number(v, "context")
         t.workers = number(v, "workers")
     } else if has(v, "no_answer") {
+        if who == "" { t.streamed = "" }
         let why = why_no_answer(v, now)
         if why != "" { t.note("${if who == "" { "" } else { "$who: " }}$why", WARN) }
     } else if has(v, "paused") {
@@ -219,11 +220,12 @@ fn Talk.hear(mut t: Talk, v: std.json.Value, now: i64) {
 /// A whole reply, most of which was heard already.
 priv fn Talk.reply(mut t: Talk, said: str) {
     t.last_said = said.clone()
-    if said.trim() != t.streamed.trim() {
-        t.settle()
-        t.hear_words(said)
-    }
+    // What came in between, such as a message of yours, doesn't make it say everything again.
+    let heard = t.streamed.trim_start()
+    let rest = if said.trim_start().starts_with(heard) { said.trim_start()[heard.len()..].clone() } else { t.settle(); said.clone() }
+    if rest.trim() != "" && said.trim() != heard.trim() { t.hear_words(rest) }
     t.settle()
+    t.streamed = ""
 }
 
 priv fn Talk.start(mut t: Talk, now: i64) {

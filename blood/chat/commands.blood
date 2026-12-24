@@ -38,7 +38,7 @@ fn log(root: str, given: Vec<str>) needs { Machine } fails { std.sys.IoError, Oo
         let v = ask(root, "{\"show\":\"found\",${of(name)},\"last\":200,\"words\":${std.json.encode(words)}}")?
         let things = items(v, "things")
         things.reverse()
-        for l in log_lines(things, name, number(v, "offset"), "") { say("$l\n") }
+        for l in log_lines(things, number(v, "offset"), "", std.sys.Stdio.is_tty(1)) { say("$l\n") }
         if things.is_empty() { std.sys.Stdio.eprintln("Nothing has all of these words in it.") }
         return
     }
@@ -48,7 +48,7 @@ fn log(root: str, given: Vec<str>) needs { Machine } fails { std.sys.IoError, Oo
     if count is .Some(n) { lines = n; let _ = args.try_remove(0) }
     no_more(args, how)?
     let v = ask(root, "{\"show\":\"life\",${of(name)},\"last\":$lines}")?
-    let out = log_lines(items(v, "things"), name, number(v, "offset"), "")
+    let out = log_lines(items(v, "things"), number(v, "offset"), "", std.sys.Stdio.is_tty(1))
     for l in out { say("$l\n") }
     if follow { go_on(root, name, number(v, "next"), if out.is_empty() { "" } else { day_of(items(v, "things"), number(v, "offset")) })? }
 }
@@ -75,7 +75,7 @@ priv fn go_on(root: str, name: str, from: i64, last_day: str) needs { Machine } 
             if text(v, "shown") != "life" { more = more || !has(v, "words"); continue }
             asked = false
             let things = items(v, "things")
-            for l in log_lines(things, name, number(v, "offset"), day) { say("$l\n") }
+            for l in log_lines(things, number(v, "offset"), day, std.sys.Stdio.is_tty(1)) { say("$l\n") }
             if !things.is_empty() { day = day_of(things, number(v, "offset")) }
             if number(v, "next") > next && number(v, "next") < number(v, "count") { more = true }
             next = number(v, "next")
@@ -104,10 +104,10 @@ fn memory(root: str, given: Vec<str>) needs { Machine } fails { std.sys.IoError,
     }
     if args[0] == "note" && args.len() >= 3 {
         let _ = ask(root, "{\"change\":\"note\",${of(name)},\"key\":${std.json.encode(args[1])},\"text\":${std.json.encode(std.text.join(args[2..].to_vec(), " "))}}")?
-        say("$name knows that from its next turn on.\n")
+        say("Noted. $name finds it when it fits what you talk about.\n")
     } else if args[0] == "forget" && args.len() == 2 {
         let _ = ask(root, "{\"change\":\"forget\",${of(name)},\"key\":${std.json.encode(args[1])}}")?
-        say("$name forgot it.\n")
+        say("The note is gone. What was said stays in the log.\n")
     } else { fail Oops { what: "harness memory [NAME]                 what it noted, and what it wants to be reminded of\nharness memory [NAME] note KEY TEXT   something it should know. The same KEY replaces what was there\nharness memory [NAME] forget KEY      take a note away", code: 2 } }
 }
 

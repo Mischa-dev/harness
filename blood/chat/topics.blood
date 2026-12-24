@@ -55,6 +55,9 @@ harness memory [NAME] note KEY TEXT   something it should know. The same KEY rep
 harness memory [NAME] forget KEY      take a note away
 harness log [NAME] --search WORDS     find something in all that was said
 
+It reads its notes when a conversation begins, and later finds one when it fits what you talk about. If it
+should know something this minute, just tell it.
+
 Who it is stands in ~/.harness/agents/NAME/agent.md, which is yours to write. A forgotten note is still in
 the log. `harness remove NAME` erases everything.
 """

@@ -310,3 +310,9 @@ test "only the owner is called the owner" {
     }
     assert called("Bo", .Team) == "Bo"
 }
+
+test "a note from the owner is looked for from then on" {
+    let s = after([heard("k", "hello", .Owner), ask(), says("hi")])
+    s.apply(.{ at: s.at, event: .Noted { key: "color", text: "likes green" } })
+    assert s.gone && s.notes.len() == 1
+}
