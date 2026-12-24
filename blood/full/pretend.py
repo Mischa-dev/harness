@@ -106,7 +106,8 @@ def responses_events(answer, n, size):
     return "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
 
 class Home:
-    def __init__(self, brain, agent="", servers=None, root=""):
+    def __init__(self, brain, agent="", servers=None, root="", programs=BIN):
+        self.bin = programs
         self.provider = Provider(brain)
         self.path = tempfile.mkdtemp(prefix="harness-test-") + "/home"
         self.env = {**os.environ, "HARNESS_HOME": self.path}
@@ -120,9 +121,9 @@ class Home:
     def edit(self, name, how):
         path = f"{self.path}/{name}"; text = open(path).read(); open(path, "w").write(how(text))
     def run(self, *args, stdin=None):
-        return subprocess.run([BIN + "/harness", *args], env=self.env, input=stdin or "", capture_output=True, text=True, timeout=60)
+        return subprocess.run([self.bin + "/harness", *args], env=self.env, input=stdin or "", capture_output=True, text=True, timeout=60)
     def start(self):
-        self.host = subprocess.Popen([BIN + "/harness", "start"], env=self.env, stderr=open(self.path + "/harness.log", "a"))
+        self.host = subprocess.Popen([self.bin + "/harness", "start"], env=self.env, stderr=open(self.path + "/harness.log", "a"))
         end = time.time() + 20
         while time.time() < end:
             try: return Client(self.path + "/harness.sock")

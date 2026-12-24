@@ -136,3 +136,23 @@ def test_a_tool_can_give_a_picture():
             open(h.path + "/servers", "w").write(json.dumps(s)); h.edit("agents/ada/settings", lambda t: t + "server studio\n")
             out = h.start().ask("paint"); assert ("I see 1." in out and "here" in out) if trusted else ("The reader sees 1." in out and "I see 0." in out), out
         finally: h.close()
+
+def test_a_home_of_an_earlier_version_goes_on():
+    """The program as it was before all this makes a home, and is killed in the middle of things. `make gate` builds it."""
+    old = os.environ.get("HARNESS_OLD") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin/fixed/blood/bin/small")
+    if not os.path.exists(old + "/harness"): print("      (the earlier version isn't built, so nothing was tried with its home)"); return
+    def brain(a):
+        now, tool = said_now(a), a.messages[-1]["role"] == "tool"
+        if "remember" in now and not tool: return call("note", key="tea", text="likes it green")
+        if "pay" in now and not tool: return call("remind", key="bill", text="pay the bill", at="tomorrow 9:00")
+        return say(f"I see {len(pictures(a))}. " + ("tea is green" if "likes it green" in a.all else "no tea"))
+    h = Home(brain, programs=old)
+    try:
+        c = h.start(); c.ask("remember my tea"); c.ask("pay the bill tomorrow"); c.ask("one more thing"); before = h.run("log", "ada").stdout
+        c.send(to="ada", say="answer me later"); time.sleep(0.01); h.kill(); h.bin = BIN
+        assert h.run("log", "ada").stdout.startswith(before[:200]), "it reads the log otherwise"
+        sees(h); c = h.start(); out = c.ask("what do you know?"); assert "tea is green" in out, out
+        # What is new works in it, and its parts know each other after another crash.
+        assert c.ask("look", files=[{"data": b64(png()), "name": "a.png"}]).startswith("I see 1.")
+        h.kill(); c = h.start(); assert c.ask("still there?").startswith("I see 1. tea is green") and "bill" in h.run("log", "ada").stdout
+    finally: h.close()
