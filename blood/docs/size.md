@@ -6,7 +6,7 @@ The baseline is commit `fbd3f19`. `python3 tools/gate.py --exact` measures all o
 | --- | --- | --- | --- | --- |
 | `tiny`, the smallest agent | 741 KB | 804 KB | +2% | +9% |
 | `libharness.so` | 854 KB | 926 KB | +2% | +9% |
-| `harness`, the standard program | 1,951 KB | 2,229 KB | +5% | +15% |
+| `harness`, the standard program | 1,951 KB | 2,235 KB | +5% | +15% |
 | `broker` | 172 KB | 172 KB | +2% | +2% |
 
 The first three budgets were set before parts were built, and weren't kept. They were raised here, by hand, for these reasons:
@@ -15,6 +15,8 @@ The first three budgets were set before parts were built, and weren't kept. They
 - **Checks of the owner's settings and tool descriptions, 8 KB, in every program.**
 - **Parts, their commands and `host.fetch`, about 200 KB, only in `harness`.**
 - **OpenAI's Responses format, 14 KB, only in `harness`.**
+
+The faces are programs of their own, `chat` with 827 KB and `web` with 335 KB, and have no budget. Nothing runs them until someone asks. What `harness` has for them, the lines that show and change things, is about as large as the old terminal and page that moved out, so it grew by 5 KB.
 
 What was tried to get it back: one path through the layers instead of three (−50 KB, kept), scripts that stop at a tool instead of a service that calls it (−9 KB, kept), one call of `State.ask` instead of two (no change), and moving parts into a file of their own (it would save `harness` 170 KB, and cost everyone with a part a second program and 1.4 MB of memory, so not done).
 
