@@ -67,7 +67,7 @@ class End:
     def __init__(self, life):
         self.life, self.files, self.office, self.problems, self.began = life, pathlib.Path(life.files), life.office, [], life.began
         s = life.standing(); self.reminders, self.notes = s["reminders"], s["notes"]
-        self.said = [e["said"] for e in life.events if "said" in e]; self.asked = life.yeses
+        self.said = [e["said"] for e in life.events if "said" in e]; self.asked = len(life.asked)
 
     def need(self, good, words):
         if not good: self.problems.append(words)

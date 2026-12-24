@@ -40,17 +40,17 @@ def reach(port):
     return model
 
 
-def live(task, setup, model, price, minutes=10, quiet=0.5):
+def live(task, setup, model, price, minutes=10, quiet=0.5, stop=lambda: None):
     """One task, one life. -> a row for the raw file."""
     meter = Meter(model, price); kind = Plain if setup["agent"] == "plain" else Harness; life = None; began = time.time(); problems, ended = [], "rested"
     try:
-        life = kind(task, setup, meter, quiet=quiet, minutes=minutes); end = task.live(life)
+        life = kind(task, setup, meter, quiet=quiet, minutes=minutes, stop=stop); end = task.live(life)
         try: task.check(end); problems = end.problems
         except Exception as e: problems, ended = [f"the check broke: {e!r}"], "broken check"
     except TookTooLong: problems, ended = ["it took too long"], "too long"
     except Broke as e: problems, ended = [str(e)], "broke"
     finally:
-        events, office, yeses, kills = (life.events, life.office.log, life.yeses, life.kills) if life else ([], [], 0, 0)
+        events, office, yeses, kills = (life.events, life.office.log, len(life.asked), life.kills) if life else ([], [], 0, 0)
         if life: life.close()
         else: meter.close()
     r = meter.requests
@@ -141,7 +141,7 @@ def run(o, model, stop=lambda: None):
     done = {(r["task"], r["run"]) for r in rows}; todo = [(t, n) for n in range(o.runs) for t in tasks if (t.name, n) not in done]
     def one(t, n):
         if stop(): return
-        row = {"run": n, **live(t, setup, model(t), o.prices, o.minutes)}
+        row = {"run": n, **live(t, setup, model(t), o.prices, o.minutes, stop=stop)}
         with lock:
             # A life that ran into the limit, or into a provider that is down, says nothing about the agent.
             if stop(): return

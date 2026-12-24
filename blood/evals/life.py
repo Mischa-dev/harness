@@ -1,12 +1,13 @@
 """One task, lived through by one agent: a home and a work area of its own, a meter between it and the
 model, and an office with the pretend things it can reach outside. Everything is thrown away at the end."""
-import http.server, json, os, pathlib, re, select, shutil, signal, socket, subprocess, sys, tempfile, threading, time, urllib.request
+import http.server, json, os, pathlib, re, select, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 BIN = os.environ.get("HARNESS_BIN") or str(HERE.parent / "bin")
 KEY = "sk-nobody-0123456789abcdef"
 NAME = "ada"
 OWNER = "Sam"
+READS = 0.3   # seconds until the owner answers a question
 
 
 def message_of(raw):
@@ -40,7 +41,9 @@ class Meter:
                 status, kind, answer = meter.pass_on(self.rfile.read(int(self.headers["Content-Length"])))
                 try: self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(answer))); self.end_headers(); self.wfile.write(answer)
                 except OSError: pass   # It was killed, or something came in between
-        class Server(http.server.ThreadingHTTPServer): request_queue_size, daemon_threads = 64, True
+        class Server(http.server.ThreadingHTTPServer):
+            request_queue_size, daemon_threads = 64, True
+            def handle_error(self, *_): pass   # It was killed while it asked
         self.server = Server(("127.0.0.1", 0), Handler); self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
@@ -111,7 +114,10 @@ class Tool:
 
 class Line:
     """The socket of the agent's host. Never waits longer than it is told."""
-    def __init__(self, path): self.s = socket.socket(socket.AF_UNIX); self.s.connect(path); self.rest = b""
+    def __init__(self, path):
+        self.s, self.rest = socket.socket(socket.AF_UNIX), b""
+        try: self.s.connect(path)
+        except OSError: self.s.close(); raise
     def send(self, **line): self.s.sendall(json.dumps(line).encode() + b"\n")
     def read(self, seconds):
         """What came in, which may be nothing. None if the other side is gone."""
@@ -130,9 +136,9 @@ class Broke(Exception): """It was gone, though nobody stopped it."""
 
 class Life:
     """What both kinds of agent have in common. `events` has everything that came over the socket."""
-    def __init__(self, task, setup, meter, more="", quiet=0.5, minutes=10):
-        self.task, self.setup, self.meter, self.more, self.quiet = task, setup, meter, more, quiet
-        self.until = time.time() + 60 * minutes; self.began = time.time(); self.events, self.yeses, self.kills, self.host, self.line, self.n = [], 0, 0, None, None, 0
+    def __init__(self, task, setup, meter, quiet=0.5, minutes=10, stop=lambda: None):
+        self.task, self.setup, self.meter, self.quiet, self.stop = task, setup, meter, quiet, stop
+        self.until = time.time() + 60 * minutes; self.began = time.time(); self.events, self.questions, self.asked, self.kills, self.host, self.line, self.n = [], {}, set(), 0, None, None, 0
         self.top = tempfile.mkdtemp(prefix="evals-"); self.home = self.top + "/home"
         self.office = Office(self.top, task.tools, json.loads(json.dumps(task.state)))
         try: self.prepare()
@@ -141,13 +147,16 @@ class Life:
 
     # What it is told.
     def start(self):
-        self.host = self.launch(); end = time.time() + 20
+        self.running = 0; self.host = self.launch(); end = time.time() + 20
         while True:
             try: self.line = Line(self.home + "/harness.sock"); break
             except OSError:
                 if self.host.poll() is not None or time.time() > end: raise (Broke if self.kills else NotReady)("it doesn't start: " + pathlib.Path(self.home, "harness.log").read_text()[-600:])
                 time.sleep(0.003)
         self.line.send(to=NAME)
+
+    def spawn(self, command, env):
+        with open(self.home + "/harness.log", "a") as log: return subprocess.Popen(command, env=env, stderr=log, stdout=subprocess.DEVNULL)
 
     def say(self, text, urgent=False):
         self.n += 1; self.line.send(to=NAME, say=text, key=f"m{self.n}", **({"urgent": True} if urgent else {})); self.events.append({"at": self.now(), "owner": text})
@@ -163,14 +172,19 @@ class Life:
         """Listens until `enough()`, or until nothing has happened for `idle` seconds and it rests. Says which: True for the first."""
         last = time.time(); looked = 0
         while not enough():
-            if time.time() > self.until: raise TookTooLong()
+            if time.time() > self.until or self.stop(): raise TookTooLong()
             got = self.line.read(0.01)
             if got is None: raise Broke("it hung up: " + pathlib.Path(self.home, "harness.log").read_text()[-600:])
             for e in got:
-                last = time.time(); e.pop("from", None); self.events.append({"at": self.now(), **e})
+                last = time.time(); e.pop("from", None); self.events.append({"at": self.now(), **e}); self.running += ("calling" in e) - ("called" in e)
                 if "needs_yes" in e:
-                    self.yeses += 1; yes = self.task.allows(e.get("tool", ""), e.get("with", "")); self.line.send(to=NAME, answer=e["needs_yes"], yes=yes); self.events.append({"at": self.now(), "answered": yes})
-            if idle is not None and time.time() - last > idle and time.time() - looked > 0.2:
+                    self.questions[e["needs_yes"]] = self.task.allows(e.get("tool", ""), e.get("with", "")); self.asked.add(e["needs_yes"])
+            # An owner needs a moment to read, and then answers all that is there. Nobody says yes within a millisecond.
+            if self.questions and time.time() - last > READS:
+                for n, yes in self.questions.items(): self.line.send(to=NAME, answer=n, yes=yes); self.events.append({"at": self.now(), "answered": yes})
+                self.questions.clear(); last = time.time()
+            # A call that was allowed runs while the agent itself rests.
+            if idle is not None and not self.questions and self.running <= 0 and time.time() - last > idle and time.time() - looked > 0.2:
                 looked = time.time()
                 if not self.busy() and time.time() - last > idle: return False
         return True
@@ -215,7 +229,7 @@ class Harness(Life):
         if out.returncode: raise NotReady(out.stdout + out.stderr)
 
     def command(self, *args, stdin=""): return subprocess.run([self.bin + "/harness", *args], env=self.env, input=stdin, capture_output=True, text=True, timeout=60)
-    def launch(self): return subprocess.Popen([self.bin + "/harness", "start"], env=self.env, stderr=open(self.home + "/harness.log", "a"), stdout=subprocess.DEVNULL)
+    def launch(self): return self.spawn([self.bin + "/harness", "start"], self.env)
     def busy(self):
         mine = next((l for l in self.command().stdout.splitlines() if l.startswith(NAME + " ")), ""); return "at work" in mine or bool(re.search(r"\d+ workers", mine))
 
@@ -225,7 +239,7 @@ class Harness(Life):
         try:
             port, word = re.search(r"http://127.0.0.1:(\d+)/#(\w{32})", p.stdout.readline()).groups()
             with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(urllib.request.Request(f"http://127.0.0.1:{port}/agents", headers={"Authorization": "Bearer " + word}), timeout=10) as r: me = next(a for a in json.loads(r.read()) if a["name"] == NAME)
-        finally: p.terminate(); p.wait()
+        finally: p.terminate(); p.wait(); p.stdout.close()
         return {"reminders": [{"at": d["at"] / 1000, "text": d["text"], "again": bool(d["again"])} for d in me["due"]], "notes": me["notes"]}
 
 
@@ -237,10 +251,10 @@ class Plain(Life):
             what, _, value = l.partition(" ")
             if what == "send": k, _, v = value.partition(" "); more[k] = json.loads(v)
         settings = dict(l.split(" ", 1) for l in self.setup.get("model_settings", []) if not l.startswith("send "))
-        json.dump({"port": self.meter.port, "model": self.setup["model"], "limit_as": settings.get("limit_as", "max_tokens"), "max_output": int(settings.get("max_output", 8192)), "more": more, "office": self.office.path if self.task.tools else "", "owner": OWNER}, open(self.home + "/plain.json", "w"))
-    def launch(self): return subprocess.Popen([sys.executable, str(HERE / "plain.py"), self.home], env={"PATH": os.environ["PATH"], "HOME": self.top}, stderr=open(self.home + "/harness.log", "a"), stdout=subprocess.DEVNULL)
+        pathlib.Path(self.home, "plain.json").write_text(json.dumps({"port": self.meter.port, "model": self.setup["model"], "limit_as": settings.get("limit_as", "max_tokens"), "max_output": int(settings.get("max_output", 8192)), "more": more, "office": self.office.path if self.task.tools else "", "owner": OWNER}))
+    def launch(self): return self.spawn([sys.executable, str(HERE / "plain.py"), self.home], {"PATH": os.environ["PATH"], "HOME": self.top})
     def state(self):
-        try: return json.load(open(self.home + "/state.json"))
+        try: return json.loads(pathlib.Path(self.home, "state.json").read_text())
         except FileNotFoundError: return {"busy": False, "reminders": [], "notes": []}
     def busy(self): return self.state()["busy"]
     def standing(self): s = self.state(); return {"reminders": [{"at": r["at"], "text": r["text"], "again": r["repeat"] != "once"} for r in s["reminders"]], "notes": []}
