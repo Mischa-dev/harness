@@ -948,7 +948,7 @@ def test_from_nothing_to_a_conversation():
 def test_two_workers_change_the_same_file_each_in_a_copy():
     side, asked, both = {}, [], threading.Barrier(2, timeout=20)
     def brain(a):
-        r = results(a)
+        r = [text(m) for m in a.messages if m["role"] == "tool"]
         if "delegate" not in a.tools:
             assert "a copy that is yours alone" in a.system and "git" not in a.tools, a.system
             n = "one" if "do one" in a.all else "two"

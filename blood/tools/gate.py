@@ -135,8 +135,9 @@ def whole(bin, few=20, many=120):
     totals = [once(n) for n in (0, few, many)]
     return {"harness_start_instructions": totals[0], "harness_turn_instructions": (totals[2] - totals[1]) / (many - few)}
 
-def with_parts(bin, few=5, many=25):
-    """What parts of someone's own add to a turn of the whole program. The baseline has none, so these have a fixed limit."""
+def with_parts(bin, few=5, many=45, times=7):
+    """What parts of someone's own add to a turn of the whole program. The baseline has none, so these have a fixed limit.
+    Which of its tasks runs first is chance, and changes a run by up to 5%, so this is the median of several."""
     text = lambda name: (GATE / f"parts/{name}.js").read_text()
     sets = {"plain": [], "one_part": [("a", text("tool"))], "own_loop": [("a", text("loop"))], "five_parts": [(f"p{i}", text("every").replace("@", str(i))) for i in range(5)],
             # The flagship as it comes: `packs/assistant` with all of its parts.
@@ -146,8 +147,9 @@ def with_parts(bin, few=5, many=25):
         for i in range(n): l.ask(f"Please note that the painter moved to day {i}."); l.settle()
         l.end(counted=True); t = sum(int(re.search(r"^(?:summary|totals): (\d+)", p.read_text(), re.M)[1]) for p in pathlib.Path(d).iterdir()); shutil.rmtree(d); return t
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        runs = {name: [pool.submit(once, parts, n) for n in (few, many)] for name, parts in sets.items()}
-        turn = {name: (b.result() - a.result()) / (many - few) for name, (a, b) in runs.items()}
+        runs = {name: [[pool.submit(once, parts, n) for _ in range(times)] for n in (few, many)] for name, parts in sets.items()}
+        middle = lambda all: statistics.median(r.result() for r in all)
+        turn = {name: (middle(b) - middle(a)) / (many - few) for name, (a, b) in runs.items()}
     return {f"{name}_adds_instructions": turn[name] - turn["plain"] for name in sets if name != "plain"} | {f"{name}_{k}": v for name in ("five_parts", "assistant") for k, v in at_rest(bin, sets[name]).items() if k.startswith("rest_")}
 
 def about(pid, what):
