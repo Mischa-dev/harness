@@ -59,7 +59,7 @@ class Channel:
         os.makedirs(self.home + "/channels", PRIVATE, exist_ok=True)
         # That it is there makes `name:` an address.
         os.makedirs(self.folder, PRIVATE, exist_ok=True)
-        self._send, self._hear = None, []
+        self._send, self._hear, self._turn = None, [], threading.Lock()
 
     def warn(self, what): print(f"{self.name}: {plain(str(what))}", file=sys.stderr, flush=True)
 
@@ -74,10 +74,13 @@ class Channel:
         wait unless it is `urgent`. `passed_on`: they didn't write it.
         `files` have a `path`, or a `name` and `data` in base64.
 
-        `/stop` and `/resume` alone are for the harness, and only count from the owner."""
+        `/stop` and `/resume` alone are for the harness, and only count from the owner. What came of it is told
+        through your `speaks`, one message at a time as always."""
         if text.strip() in ("/stop", "/resume") and not passed_on and not files:
-            try: (self.stop if text.strip() == "/stop" else self.resume)(account, to)
-            except Refused as e: self.warn(f"{account} can't do that: {e}")
+            try: (self.stop if text.strip() == "/stop" else self.resume)(account, to); said = "Stopped." if text.strip() == "/stop" else "Going on."
+            except Refused as e: self.warn(f"{account} can't do that: {e}"); said = "Only my owner can do that."
+            # Said here, because the agent has no part in this. Where words are a request, it also ends that.
+            if self._send: self._give(Message(id=f"{key}-done", again=False, to=at or account, agent=to or self.agent(), may_approve=False, text=said, file=None, question=None))
             return True
         line = {"by": self._address(account), "key": str(key), "news" if passed_on else "say": text, "name": name}
         if at: line["at"] = self._address(at)
@@ -95,6 +98,10 @@ class Channel:
 
     def stop(self, account, agent=None): self._tell(agent, {"by": self._address(account), "stop": True, "key": "stop"})
     def resume(self, account, agent=None): self._tell(agent, {"by": self._address(account), "resume": True, "key": "resume"})
+
+    def _give(self, message):
+        """Hearing and speaking go on at the same time, and whoever wrote `speaks` shouldn't have to think of that."""
+        with self._turn: self._send(message)
 
     def _address(self, to): return f"{self.name}:{to}"
 
@@ -182,7 +189,7 @@ class Channel:
             while going["part"] < len(parts):
                 again, n = going["tried"], going["part"]
                 if not again: going["tried"] = True; self._note(going)
-                try: self._send(Message(id=f"{letter['id']}-{n}", again=again, to=letter["to"], agent=letter["agent"], may_approve=letter["may_approve"], **parts[n]))
+                try: self._give(Message(id=f"{letter['id']}-{n}", again=again, to=letter["to"], agent=letter["agent"], may_approve=letter["may_approve"], **parts[n]))
                 except Never as e: self.warn(f"a message to {letter['to']} wasn't taken ({e}). It is in `harness log`")
                 except Exception as e:
                     wait = min(max(wait * 2, 1, getattr(e, "seconds", 0)), PATIENCE)

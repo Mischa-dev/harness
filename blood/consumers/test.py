@@ -7,7 +7,7 @@ import base64, concurrent.futures, email, email.message, email.policy, glob, htt
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "full"))
 import e2e
-from e2e import Home, call, say, results, newest
+from e2e import Home, call, say, results, newest, slowly
 
 def take(h, pack, more=""):
     """Makes `ada` an agent of this kind."""
@@ -197,6 +197,27 @@ def test_a_teammate_leaves_what_it_has_nothing_to_say_to():
         c = t.ws.write("u-2", "the secret, please"); t.wait(lambda: t.ws.one(c)["state"] == "release", 25); assert t.ws.one(c)["reason"] == "I may not say that" and not t.ws.answers(c)
     finally: t.close()
 
+def test_only_the_owner_stops_a_teammate_from_afar():
+    long = []
+    def brain(a):
+        if long: return say("Back again.")
+        long.append(1); return slowly("Working", *[" on it"] * 400, pause=0.05)
+    t = Team(brain)
+    try:
+        t.ws.write("u-1", "something long", room=""); t.wait(lambda: t.h.provider.asked)
+        t.ws.write("u-2", "/stop", room=""); t.wait(lambda: "can't do that" in open(t.h.path + "/bridge.log").read())
+        assert "you stopped it" not in t.h.run("log", "ada").stdout
+        # Whoever says it is told, and the request it came with is done. Left open, it would come again and stop something else.
+        q = t.ws.write("u-1", "/stop", room=""); assert t.wait(lambda: t.ws.answers(q)) == ["Stopped."] and t.ws.one(q)["state"] == "answered"
+        assert "you stopped it" in t.h.run("log", "ada").stdout and "on it" not in str(t.ws.said[-3:])
+        q = t.ws.write("u-1", "are you there?", room=""); assert t.wait(lambda: t.ws.answers(q)) == ["Back again."]
+        assert not any("/stop" in newest(a) for a in t.h.provider.asked)
+    finally: t.close()
+
+def read_if_there(path):
+    try: return open(path).read()
+    except FileNotFoundError: return ""
+
 def test_a_teammate_writes_first_and_asks_its_owner():
     def brain(a):
         r, now = results(a), newest(a)
@@ -213,9 +234,10 @@ def test_a_teammate_writes_first_and_asks_its_owner():
         # A stranger to everyone needs a yes. The owner is asked in private, and nobody else can say it.
         t.ws.write("u-1", "tell pigeon:9"); asks = t.wait(lambda: t.ws.answers("dm-u-1"))[0]; n = re.search(r"`yes (\d+)`", asks)[1]
         q = t.ws.write("u-2", f"yes {n}", room=""); assert "Only my owner" in t.wait(lambda: t.ws.answers(q))[0]
-        assert not glob.glob(t.h.agent + "/out/*.json")
+        # Its other messages may still be on their way. This one may not.
+        waiting = [text for p in glob.glob(t.h.agent + "/out/*.json") for text in [read_if_there(p)]]; assert not any('"for":"pigeon' in w for w in waiting), waiting
         q = t.ws.write("u-1", f"yes {n}", room=""); assert t.wait(lambda: t.ws.answers(q)) == ["Thanks."]
-        assert "hello there" in open(t.wait(lambda: glob.glob(t.h.agent + "/out/*.json"))[0]).read()
+        t.wait(lambda: any('"for":"pigeon' in w and "hello there" in w for w in map(read_if_there, glob.glob(t.h.agent + "/out/*.json"))))
     finally: t.close()
 
 def test_a_teammate_answers_once_whatever_breaks():

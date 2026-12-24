@@ -33,7 +33,7 @@ pub fn part_program() -> u8 needs { Machine } {
     // `harness page`. Parts read pages too, so all of it is here anyway.
     if args.len() > 0 && args[0] == "page" { return harness.page.run(args[1..].to_vec()) }
     let root = std.sys.Env.var("HARNESS_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.harness"
-    try { if args.len() > 0 && args[0] == "import" { move_in(root, args)? } else if args.len() > 0 && args[0] == "set" { set_command(root, args[1..].to_vec())?; 0 } else if args.len() == 3 && args[0] == "new" && !args[2].starts_with("--") { unpack(root, args[1], args[2])? } else { part_command(root, args)? } } catch {
+    try { if args.len() > 0 && args[0] == "import" { move_in(root, args)? } else if args.len() > 0 && args[0] == "copy" { copy_agent(root, args[1..].to_vec())?; 0 } else if args.len() > 0 && args[0] == "settings" { set_command(root, args[1..].to_vec())?; 0 } else if args.len() == 3 && args[0] == "new" && !args[2].starts_with("--") { unpack(root, args[1], args[2])? } else { part_command(root, args)? } } catch {
         Oops { what } => { std.sys.Stdio.eprintln(what); 1 }
         harness.settings.Problem { file, line, what } => { std.sys.Stdio.eprintln("$file:$line: $what"); 1 }
         std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1 }

@@ -25,6 +25,7 @@ harness part                  parts: what others or you add to an agent
 harness servers NAME          ask an MCP server for its tools, so you can allow them
 harness new NAME [PACK]       another agent, from the folder PACK if you give one
 harness import FOLDER [NAME]  make an agent from one of Hermes or OpenClaw: ~/.hermes or ~/.openclaw
+harness copy NAME NEW         try something out on a copy, --before WORDS to go back to before you said them
 harness remove NAME           erase its life for good: all it ever heard, said and noted
 
 harness check                 look for mistakes in the settings
@@ -81,7 +82,9 @@ pub fn main() -> u8 {
                 "tell" if given == 3 => tell(root, args[1], args[2])?
                 "servers" if given == 2 => review(root, args[1])?
                 "part" => return part(args)?
-                "set" => become("harness-part", args.clone())?
+                // `harness part set` is another one, and both end up in the same program.
+                "set" => { let more: Vec<str> = ["settings"]; for a in args[1..] { more.push(a.clone()) }; become("harness-part", more)? }
+                "copy" => become("harness-part", args.clone())?
                 "import" if given == 2 || given == 3 => become("harness-part", args.clone())?
                 "check" if given == 1 => { if !check(root)? { return 1 } }
                 "up" if given == 1 => ensure_running(root)?

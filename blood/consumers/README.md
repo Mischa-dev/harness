@@ -62,5 +62,6 @@ harness part test packs/assistant/parts/goals.js   # the tests of one part. Need
 
 - The coder solved 25 of 42 tasks where the plain agent solved 21, with a small real model. [The journal](../docs/journal.md) has the numbers.
 - The reader solved 6 of 12 small tasks with the same model, for a tenth of a cent each. It is an experiment, and not a better agent.
-- The crew, the teammate, the mailbox and the assistant's parts have only met pretend models and pretend servers. No real mailbox, calendar, search or Agent Workspace has seen them.
+- The crew did one small job with a real model, right, in 84 seconds and for $0.011. One agent alone did the same in 11 seconds and for $0.001. A crew is for work that is too much for one, or that needs a second look.
+- The teammate, the mailbox and the assistant's parts have only met pretend models and pretend servers. No real mailbox, calendar, search or Agent Workspace has seen them.
 - A calendar's times in another time zone than yours are shown as if they were in yours.

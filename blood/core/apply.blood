@@ -55,6 +55,21 @@ pub fn State.apply(mut s: State, entry: Entry) {
             if job != 0 { s.came(job, .Reply(reply.clone())); return }
             s.take_reply(reply)
         }
+        .Parted { from } => {
+            s.apply(.{ at: s.at, event: .Halted })
+            s.aside.clear()
+            s.inbox.clear()
+            s.due.clear()
+            s.workers.clear()
+            s.parts.jobs.clear()
+            s.look = 0
+            s.paused = .None
+            s.notes.retain { n => n.key != "copy" }
+            let text = "You are a copy of $from. The reminders, workers and open questions from before are $from's and not yours, and what $from does from now on you don't hear of."
+            s.notes.push(Note { key: "copy", text: text.clone(), at: s.at })
+            // The notes aren't in sight in the middle of a conversation.
+            if s.messages.len() > 0 { s.show(text) }
+        }
         .Cut { cost } => if s.asking { s.budget.reserved = std.num.min<u64>(cost, s.budget.reserved) }
         .Refused { said } => {
             s.refusal = said.clone()

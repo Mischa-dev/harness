@@ -437,3 +437,24 @@ test "a call that is stopped costs what it can have cost by then, and not the mo
     s.apply(.{ at: s.at, event: .Cut { cost: 7 } })
     assert s.budget.spent == ten
 }
+
+test "a copy lets go of everything that would be done twice, and keeps what it knows" {
+    let call: Part = .Call { id: "a", name: "pay", arguments: "{}" }
+    let s = after([heard("k", "pay the rent", .Owner), ask(), .Noted { key: "color", text: "blue" },
+        .Replied { reply: .{ parts: [call], usage: .{}, stop: .Calls }, cost: 3 }, .Held { call: 1, why: "money", until: 1_867_225_600_000 },
+        .Planned { due: .{ key: "plants", text: "water them", at: 1_767_225_700_000, repeat: .Once, tell: "owner" } },
+        .Hired { worker: .{ n: 1, task: "dig", changes: [], limit: 5 } }, .Began { part: "p", entry: "every", input: "null", to: "owner" }])
+    for yes in [false, true] {
+        let c = s.clone()
+        // A yes that hasn't been used yet is worth one payment, and not two.
+        if yes { c.apply(.{ at: c.at, event: .Answered { call: 1, yes: true } }) }
+        assert next(c, Rules {}, c.at) is .Rest { .. } == false
+        c.apply(.{ at: c.at, event: .Parted { from: "ada" } })
+        assert next(c, Rules {}, c.at + 400 * DAY) is .Rest { until: .None }
+        assert c.notes.any({ n => n.text == "blue" }) && c.notes.any({ n => n.text.starts_with("You are a copy of ada.") }) && c.budget.spent == s.budget.spent
+        assert c.numbered == s.numbered && c.messages[c.messages.len() - 1].parts.any({ p => p is .Text(t) && t.starts_with("You are a copy of ada.") })
+        // A copy of a copy says whose it is, once.
+        c.apply(.{ at: c.at, event: .Parted { from: "bea" } })
+        assert c.notes.len() == 2 && c.notes[1].text.starts_with("You are a copy of bea.")
+    }
+}

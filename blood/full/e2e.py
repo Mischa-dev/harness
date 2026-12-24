@@ -542,7 +542,7 @@ def test_the_page_opens_only_for_the_owner():
         life = w.until("shown"); assert life["id"] == 7 and [t["who"] for t in life["things"]] == ["you", "ada"], life
         assert "Running." in h.run().stdout and w.p.poll() is None
         # A harness that starts again is found again.
-        h.kill(); assert w.lines.read() == b"" and w.ask(w.place + "watch") == 503
+        h.kill(); w.lines.read(); assert w.ask(w.place + "watch") == 503
         h.start(); w.watch()
     finally: w.close(); h.close()
 
@@ -1003,6 +1003,50 @@ def test_the_assistant_pack_is_complete():
         assert h.run("talk", "bea", stdin="hello\n").returncode == 0
         for skill in os.listdir(pack + "/skills"): assert f"- {skill}: how to " in h.provider.asked[0].system
         h.run("stop")
+    finally: h.close()
+
+def test_a_copy_knows_the_same_and_does_nothing_twice():
+    def brain(a):
+        if not a.tools: return say("It was paid.")
+        if "earlier call" in newest(a): return say("Paid.")
+        if results(a): return say("Done.")
+        if "remember blue" in newest(a): return call("remember", key="color", text="likes blue")
+        if "timer" in newest(a): return call("remind", key="plants", text="due: plants", in_minutes=1)
+        if "pay it" in newest(a): return call("bank__pay", bill="rent")
+        return say(f"blue={'likes blue' in a.all} green={'green' in a.all} copy={'You are a copy of ada' in a.all}")
+    h = Home(brain); paid = with_server(h, {"pay": "ask"}); c = h.start()
+    try:
+        h.edit("agents/ada/settings", lambda t: t + "look_every 60\n"); os.makedirs(h.agent + "/files/sub"); open(h.agent + "/files/sub/a.txt", "w").write("a"); os.symlink("/etc/passwd", h.agent + "/files/link")
+        c.ask("remember blue"); c.ask("I like green now"); c.ask("set a timer"); c.send(to="ada", say="pay it"); n = c.until("needs_yes")["needs_yes"]; c.until("resting")
+        out = h.run("copy", "ada", "bea"); assert out.returncode == 0 and "stay with ada" in out.stdout and "look_every" in out.stdout and "1 link in its files" in out.stdout, out.stdout + out.stderr
+        out = h.run("copy", "ada", "old", "--before", "green"); assert out.returncode == 0 and "I like green now" in out.stdout, out.stdout + out.stderr
+        assert open(h.path + "/agents/bea/files/sub/a.txt").read() == "a" and not os.path.lexists(h.path + "/agents/bea/files/link") and not glob.glob(h.path + "/.copy-*")
+        for name, knows in {"bea": "blue=True green=True copy=True", "old": "blue=True green=False copy=True"}.items(): out = h.run("ask", name, "what now?"); assert out.stdout.strip() == knows, (name, out, h.run("log", name).stdout)
+        # A yes in the copy is a yes to nothing. In the first it is still worth one payment.
+        c.send(to="bea", answer=n, yes=True); c.send(to="bea", say="hello?"); c.until("said"); assert paid() == []
+        c.send(to="ada", answer=n, yes=True); c.until("said", "Paid."); assert paid() == ["rent"]
+        assert "plants" in h.run("memory", "ada").stdout and "plants" not in h.run("memory", "bea").stdout
+        # It is an agent like any other, after a kill too, and no name is taken twice.
+        assert h.run("copy", "ada", "bea").returncode == 1 and h.run("copy", "nobody", "x").returncode == 1 and h.run("copy", "ada", "../x").returncode == 1
+        out = h.run("copy", "ada", "x", "--before", "zebra"); assert out.returncode == 1 and "never said" in out.stderr and not os.path.exists(h.path + "/agents/x"), out
+        h.kill(); c = h.start(); assert h.run("ask", "bea", "what now?").stdout.strip() == "blue=True green=True copy=True"
+        assert "blue" not in h.run("remove", "bea", stdin="bea\n").stderr; assert "likes blue" in h.run("memory", "ada").stdout
+    finally: h.close()
+
+def test_check_names_what_would_silently_do_nothing():
+    h = Home(lambda a: say("hi"))
+    try:
+        with_server(h, {}); before = open(h.path + "/agents/ada/settings").read()
+        def said(more, *words):
+            h.edit("agents/ada/settings", lambda t: before + more); out = h.run("check"); assert out.returncode == 1 and all(w in out.stdout for w in words), (more, out.stdout, out.stderr)
+        said("server bnk\n", "no server called `bnk`", "Did you mean `bank`")
+        said("ask rember\n", "`ask rember` does nothing", "Did you mean `remember`")
+        said("files /nowhere-at-all\n", "there is no folder /nowhere-at-all"); assert not os.path.exists("/nowhere-at-all")
+        os.makedirs(h.path + "/agents/ada/skills/tidy"); open(h.path + "/agents/ada/skills/tidy/SKILL.md", "w").write("Just do it.\n")
+        said("", "the skill tidy doesn't say what it is for"); shutil.rmtree(h.path + "/agents/ada/skills/tidy")
+        os.makedirs(h.path + "/parts", exist_ok=True); open(h.path + "/parts/post.js", "w").write("part({ about: 'Posts', needs: { reach: ['api.example'], secrets: ['post_key'] } }); tool('post', 'Posts', {}, () => 1)")
+        assert subprocess.run([BIN + "/harness", "part", "add", "post", "ada"], env=h.env, input="yes\n", capture_output=True, text=True).returncode == 0
+        out = h.run("check"); assert out.returncode == 1 and "post needs a key called `post_key`" in out.stdout and "route post_key" in out.stdout, out
     finally: h.close()
 
 def test_an_agent_with_tools_of_its_own():

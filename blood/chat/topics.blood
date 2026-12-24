@@ -14,7 +14,7 @@ fn topic(name: str) -> str {
         "scripts" | "ask" => SCRIPTS
         "files" => FILES
         "setup" | "init" => SETUP
-        "agents" | "new" | "import" | "remove" => AGENTS
+        "agents" | "new" | "import" | "copy" | "set" | "remove" => AGENTS
         "phone" => PHONE
         "parts" | "part" => PARTS
         _ => ""
@@ -43,6 +43,8 @@ harness new NAME                 another one, with a life, a memory and files of
 harness new NAME PACK            from a folder with words, skills and parts, such as packs/assistant.
                                  It asks before it takes a part, and a pack never brings a permission
 harness import FOLDER [NAME]     from Hermes or OpenClaw: who it is, what it noted, its skills and files
+harness copy NAME NEW            one that knows and remembers the same, to try something out on. Reminders stay with the first
+harness copy NAME NEW --before WORDS   as it was before you said that
 harness remove NAME              erase one for good. It asks first
 
 What it is like is in ~/.harness/agents/NAME: `agent.md` says who it is, and `settings` what it may do.
@@ -173,7 +175,7 @@ Where things are
 Changes to these files count from the next turn on. `harness check` finds mistakes in them.
 """
 
-const NAMES: str = "chat status ask tell web phone log usage memory export model set key part servers new import remove check doctor up start stop restart init help completion"
+const NAMES: str = "chat status ask tell web phone log usage memory export model set key part servers new import copy remove check doctor up start stop restart init help completion"
 const WITH_AGENT: str = "chat ask tell log usage memory export servers remove set"
 
 fn completion(shell: str) -> str {

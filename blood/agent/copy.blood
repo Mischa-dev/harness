@@ -1,0 +1,28 @@
+/// A second agent with the life of a first one, up to some moment. It is for trying something out, and for going on from
+/// before something was said.
+namespace harness.agent
+
+/// How many bytes of a life go into one record.
+const PIECE: u64 = 65_536
+
+/// Gives `to` the life of `from` up to thing number `until`, or up to the last moment before that at which it rested. Whatever
+/// was planned, handed out or waiting for a yes stays with `from` alone. Answers false if `to` has a life already.
+pub fn copy(from: str, to: str, until: u32) -> bool needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, Unreadable } {
+    let s = harness.core.State {}
+    let end: u32 = 0
+    each_of(from, 0) { n, e => if n < until { s.apply(e); if rests(s) { end = n + 1 } } }?
+    let life: Vec<harness.store.Past> = []
+    let (body, before) = (std.bytes.Bytes.new(), 0u32)
+    each_of(from, 0) { n, e =>
+        if n < end {
+            pack(e, mut body)
+            if body.len() >= PIECE { life.push(.{ before, body: std.mem.replace(mut body, std.bytes.Bytes.new()) }); before = n + 1 }
+        }
+    }?
+    pack(.{ at: std.sys.Clock.wall().ns / 1_000_000, event: .Parted { from: from.clone() } }, mut body)
+    life.push(.{ before, body })
+    harness.store.Shelf.born(to, 0, life, [])?
+}
+
+/// Whether it is between two turns, with nothing left to answer.
+priv fn rests(s: harness.core.State) -> bool { s.turn is .None && !s.asking && s.calls.is_empty() && !s.inbox.any({ a => a.urgent }) }

@@ -124,6 +124,7 @@ pub fn told(entry: harness.core.Entry, hash: u64, offset: i32) -> str {
         .Model { id } => "replies come from $id"
         .Attached { about, .. } => about.clone()
         .Refused { said } => said.clone()
+        .Parted { from } => "from here on it is a copy of $from"
         .Cut { cost } => "that call was cut short, and cost ${dollars(cost)} at most"
     }
     let mark = std.buf.new<u8>()

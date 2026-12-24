@@ -150,6 +150,37 @@ test "the bytes of every kind of event never change" {
     out.clear()
     bind.Pack.pack(Record.Entry(.{ at: 1, event: .Cut { cost: 5 } }), mut out)
     assert std.enc.hex_str(out.view_of()) == "00023105"
+    out.clear()
+    bind.Pack.pack(Record.Entry(.{ at: 1, event: .Parted { from: "f" } }), mut out)
+    assert std.enc.hex_str(out.view_of()) == "0002320166"
+}
+
+test "a copy has the life up to a quiet moment, and the first one doesn't notice" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let a = Agent.open("a")?
+            let says: harness.core.Event = .Replied { reply: .{ parts: [.Text("x".repeat(30_000))], usage: .{}, stop: .Done }, cost: 0 }
+            // Several records' worth of life, of three things a turn.
+            for i in 0..9u64 { a.note(.Heard { key: "k$i", from: "Your owner", text: "hello $i", trust: .Owner, urgent: true, reply_to: "owner" }); a.note(.Asked { reserve: 0, offset: 0 }); a.note(says.clone()); a.save()? }
+            a.note(.Heard { key: "last", from: "Your owner", text: "unanswered", trust: .Owner, urgent: true, reply_to: "owner" })
+            a.save()?
+            let before = peek("a")?
+            assert copy("a", "b", std.u32.MAX)? && !copy("a", "b", 3)? && copy("a", "c", 8)? && copy("a", "d", 0)?
+            // In the middle of the third turn, so two of them are there. Then comes that it is a copy.
+            assert count_of("b")? == 28 && count_of("c")? == 7 && count_of("d")? == 1
+            assert relive("b")? == peek("b")? && peek("a")? == before
+            let words: Vec<str> = []
+            each_of("c", 0) { _, e => if e.event is .Heard { text, .. } { words.push(text.clone()) } }?
+            assert words == ["hello 0", "hello 1"]
+            // Each goes its own way from here.
+            let c = Agent.open("c")?
+            c.note(heard(5))
+            c.save()?
+            assert count_of("a")? == 28
+        }
+    }
 }
 
 test "a state with files on their way comes back" {

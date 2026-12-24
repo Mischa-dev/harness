@@ -100,10 +100,11 @@ class Life:
         while "said" not in json.loads(self.f.readline()): pass
     def settle(self):
         """Waits until nothing runs any more."""
-        spent = lambda: [open(f"/proc/{p}/schedstat").read().split()[0] for p in self.pids()] + [open(f"/proc/{p}/task/{t}/schedstat").read().split()[0] for p in self.pids() for t in os.listdir(f"/proc/{p}/task")]
+        # On a busy machine one that waits for a processor uses no time either, so what it is in counts too.
+        spent = lambda: [(open(f"/proc/{p}/task/{t}/schedstat").read().split()[0], open(f"/proc/{p}/task/{t}/stat").read().rsplit(")", 1)[1].split()[0]) for p in self.pids() for t in os.listdir(f"/proc/{p}/task")]
         old, still = None, 0
         while still < 3:
-            time.sleep(0.004); new = spent(); still = still + 1 if new == old else 0; old = new
+            time.sleep(0.004); new = spent(); still = still + 1 if new == old and all(state not in "RD" for _, state in new) else 0; old = new
     def pids(self):
         """The host and everything below it."""
         out, new = [], [self.host.pid]

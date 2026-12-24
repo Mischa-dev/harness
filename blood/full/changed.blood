@@ -26,8 +26,9 @@ fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, ha
                 leave(of, harness.own.forget(of, s.notes, harness.own.text(ask, "key"), harness.own.text(ask, "words").trim().clone())?)
             }
             "allow" => stand(root, of, harness.own.number(ask, "call") ?? 0, harness.agent.is_true(ask, "any"))?
+            "copy" => take_life(root, of, harness.own.text(ask, "to"), harness.own.number(ask, "before") ?? std.u32.MAX.to_i64())?
             "part_gone" => clear_after(root, of, harness.own.text(ask, "part"))?
-            _ => fail oops("`change` is model, note, forget, allow or part_gone")
+            _ => fail oops("`change` is model, note, forget, allow, copy or part_gone")
         }
         ""
     } catch {
@@ -38,6 +39,20 @@ fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, ha
         harness.policy.ToolFailed { why } => why.clone()
     }
     if why != "" { "{\"trouble\":${quoted(why)}$id}" } else { "{\"changed\":${quoted(what)},\"of\":${quoted(of)}$id}" }
+}
+
+/// Where a copy's folder waits until its life is there. Until then nobody by that name is known.
+fn waiting_room(root: str, name: str) -> str { "$root/.copy-$name" }
+
+/// A new agent with the life that `of` had before thing number `before`. Its folder is ready and waits.
+priv fn take_life(root: str, of: str, to: str, before: i64) needs { harness.host.Office, harness.store.Shelf, std.sys.Fs, std.sys.Clock } fails { Oops, std.sys.IoError, harness.agent.Unreadable } {
+    let home = "$root/agents/$to"
+    if !harness.core.is_name(to) || std.sys.Fs.exists(home)? || !std.sys.Fs.exists(waiting_room(root, to))? { fail oops("`to` is the name of somebody new. `harness copy` gets their folder ready") }
+    // One without a folder is what is left of a copy that broke off right here.
+    if harness.store.Shelf.has(to)? { harness.store.Shelf.remove(to)? }
+    if !harness.agent.copy(of, to, std.num.clamp<i64>(before, 0, std.u32.MAX.to_i64()).to_u32())? { fail oops("there is somebody called $to") }
+    std.sys.Fs.rename(waiting_room(root, to), home)?
+    harness.host.Office.add(to)
 }
 
 /// Hands it to the agent, which alone writes its own life. Whoever asked wants to see it done, and that is

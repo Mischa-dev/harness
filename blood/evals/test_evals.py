@@ -87,16 +87,16 @@ class Runner(unittest.TestCase):
     def setUp(self): t = tempfile.TemporaryDirectory(); self.addCleanup(t.cleanup); self.tmp = pathlib.Path(t.name)
 
     def test_raw_file_and_going_on(self):
-        raw = self.tmp / "a.jsonl"; out, _, _ = told("--pretend", "--only", "spans,wages", "--raw", raw, "--price", "1,0.1,2"); self.assertIn("2 of 2 lives", out)
+        raw = self.tmp / "a.jsonl"; out, _, _ = told("--pretend", "--only", "spans,wages", "--raw", raw, "--price", "1,0.1,2,1"); self.assertIn("2 of 2 lives", out)
         head, rows = run.read(raw); self.assertEqual({r["task"] for r in rows}, {"spans", "wages"})
         for r in rows:
             self.assertEqual(len(r["requests"]), r["calls"]); self.assertTrue(all(q["bytes"] > 1000 and q["input"] > 0 and q["dollars"] > 0 for q in r["requests"])); self.assertAlmostEqual(r["dollars"], sum(q["input"] + 2 * q["output"] for q in r["requests"]) / 1e6); self.assertTrue(any("said" in e for e in r["events"]))
         self.assertEqual(next(r for r in rows if r["task"] == "wages")["yeses"], 3)
         # It broke off in the middle of a line. That life is lived again, and the other isn't.
-        text = raw.read_text(); raw.write_text(text[:-50]); told("--pretend", "--only", "spans,wages", "--raw", raw, "--price", "1,0.1,2"); _, again = run.read(raw); self.assertEqual([len(again), again[0]], [2, rows[0]])
-        told("--pretend", "--only", "spans,wages", "--raw", raw, "--price", "1,0.1,2", "--runs", 2); self.assertEqual(sorted((r["task"], r["run"]) for r in run.read(raw)[1]), [("spans", 0), ("spans", 1), ("wages", 0), ("wages", 1)])
+        text = raw.read_text(); raw.write_text(text[:-50]); told("--pretend", "--only", "spans,wages", "--raw", raw, "--price", "1,0.1,2,1"); _, again = run.read(raw); self.assertEqual([len(again), again[0]], [2, rows[0]])
+        told("--pretend", "--only", "spans,wages", "--raw", raw, "--price", "1,0.1,2,1", "--runs", 2); self.assertEqual(sorted((r["task"], r["run"]) for r in run.read(raw)[1]), [("spans", 0), ("spans", 1), ("wages", 0), ("wages", 1)])
         for other in (["--agent", "plain"], ["--setting", "daily_limit 1"], ["--price", "2,0,2"]):
-            with self.assertRaises(SystemExit): told("--pretend", "--only", "spans", "--raw", raw, "--price", "1,0.1,2", *other)
+            with self.assertRaises(SystemExit): told("--pretend", "--only", "spans", "--raw", raw, "--price", "1,0.1,2,1", *other)
 
     def test_the_limit_holds(self):
         web, raw = Web(), self.tmp / "b.jsonl"; env = os.environ.get("OPENAI_API_KEY"); os.environ["OPENAI_API_KEY"] = "sk-real-one"

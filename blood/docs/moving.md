@@ -12,7 +12,7 @@ It shows the routines it finds, so that you can tell the agent which of them you
 
 | There | Here |
 | --- | --- |
-| `/branch`, `/fork`, `/rewind` | There is one conversation, and it doesn't end. Another agent is `harness new NAME` |
+| `/branch`, `/fork`, `/rewind` | `harness copy ada try` makes another agent that knows and remembers the same. `harness copy ada try --before "what you said"` goes back to before you said it. Reminders and open questions stay with ada |
 | `/compress`, `/new` | Not needed. What was said is put away and found again by itself |
 | Learning skills by itself | `learns yes`, each with your yes |
 | Plugins | [Parts](parts.md), each in a sandbox and with what it may do agreed to by you |
