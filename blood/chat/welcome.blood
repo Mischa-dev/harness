@@ -31,7 +31,7 @@ fn welcome(root: str) -> u8 needs { Machine } fails { Oops, harness.settings.Pro
         tell("Dollars for a million tokens, in and out, as in the provider's price list. The daily limit counts with that, and without it nothing is counted.", NONE)
         loop {
             let parts = [p.clone() for p in line_of("Both numbers, or enter for later", "")?.replace("$$", "").replace(",", " ").split(" ") if p != ""]
-            if parts.is_empty() { break }
+            if parts.is_empty() { say("Then what it costs counts towards no limit, until you say so with: harness model price\n"); break }
             if parts.len() == 2 && is_price(parts[0]) && is_price(parts[1]) { cost = (parts[0].clone(), parts[1].clone()); break }
             say("Two numbers, such as: 3 15\n")
         }

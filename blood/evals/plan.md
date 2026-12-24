@@ -1,0 +1,31 @@
+# What is asked, written down before it is paid for
+
+Committed on 24 December 2026, before the first paid call of any of these. Changes come below, with a date and a reason, and never after
+looking at which side is ahead. All with GPT-6 Luna at the lowest effort unless said. Results go into the [journal](../docs/journal.md),
+whichever way they fall.
+
+**For all of them.** Both sides live the same worlds with the same model, effort and limits, in shuffled order. What counts is drawn by whole
+worlds or whole families, never by single questions. A life that broke for a reason outside the agent is lived again, and counted. Beside each rate
+stand dollars, tokens, seconds and dollars for each success. A run stops when its first tenth costs twice what was planned, or both sides are below
+20% or above 90%: then it can't tell them apart, and more money doesn't help.
+
+| | Asked | Worlds | What counts | It is refuted if | Most |
+| --- | --- | --- | --- | --- | --- |
+| **Storm** | Does this harness lose less when something goes wrong on the way than one plain loop with the whole history? | 14 families × 6, twice, each with a calm twin | loss from calm to storm, drawn by family | it doesn't lose at least 20 points less | $2.50 |
+| **PM-Bench** | Does it keep more delayed promises than their loop and their todo list, without more false alarms? | 12 generated weeks | F1 by week | it isn't better than their todo list | $2.50 |
+| **Weeks** | Does what is built to remember keep more promises over six weeks than one plain list that is always in sight? | 8 lives, then 24 | promises kept once and in time | the plain list keeps as many | $5.50 |
+| **Crew or one** | When is a crew worth its money? | too much to read: 12, a fresh pair of eyes: 16 | share right, against one agent that may spend the same | the crew isn't 15 points better | $7 |
+| **tau2, telecom without a user** | Does the harness get in the way in somebody else's test? | 114 tasks, twice | tasks solved | it is worse by more than 10 points | $4 |
+| **A second model** | Do the signs hold with GPT-6.1 Terra? | only the six families of Storm that differ most, and what decided about the crew | the sign | a sign turns: then it is only said of small models | $5 |
+
+**What follows.** If the plain side does as well, the machinery goes and not the plain side. The two worst families of Storm are what is worked on
+next, whoever wins. If most promises that were missed had been found and weren't used, no more work goes into searching.
+
+**Left out before the comparison:** families whose calm twin is solved less than half the time by both sides, decided on seeds that aren't used later.
+Families that need a reminder or a memory are reported apart, because the plain loop can't have them.
+
+**At the end,** once, for $12 at most: new seeds of Weeks and new families of Storm, written by somebody who doesn't work on the harness, and the
+sealed sets of `iq/` and `evals/`. After that nothing is tuned any more.
+
+**Not run, and why:** Terminal-Bench and SWE-bench (about $28 a run, images that don't fit here, and Luna near the floor), GAIA2 and LongMemEval (their
+data can't be reached from here), LoCoMo (ten lives, and a model as judge), and a crew without a single agent that gets the same money.
