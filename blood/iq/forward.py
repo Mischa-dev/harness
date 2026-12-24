@@ -18,7 +18,7 @@ class Purse:
 
     def hold(self, body):
         """Sets aside the most this call can cost, or answers None. A token has at least one byte, but on average four, so two is on the safe side."""
-        asked = json.loads(body); most = asked.get("max_completion_tokens") or asked.get("max_tokens") or 0
+        asked = json.loads(body); most = asked.get("max_completion_tokens") or asked.get("max_tokens") or asked.get("max_output_tokens") or 0
         if not most: raise ValueError("a call without a limit on its output")
         cost = (len(body) / 2 * self.price[0] + most * self.price[2]) / 1e6
         with self.lock:
@@ -45,13 +45,23 @@ def usage_of(answer):
     for l in lines:
         try: e = json.loads(l)
         except ValueError: continue
-        if isinstance(e, dict): usage, model = e.get("usage") or usage, e.get("model") or model
+        if not isinstance(e, dict): continue
+        # The Responses format puts all of it in one object, and names it differently.
+        r = e["response"] if isinstance(e.get("response"), dict) else e
+        usage, model = as_chat(r.get("usage")) or usage, r.get("model") or model
     return usage, model
+
+
+def as_chat(usage):
+    """What Responses counts, under the names of Chat Completions."""
+    if not usage or "input_tokens" not in usage: return usage
+    return {"prompt_tokens": usage["input_tokens"], "completion_tokens": usage["output_tokens"], "prompt_tokens_details": usage.get("input_tokens_details"), "completion_tokens_details": usage.get("output_tokens_details")}
 
 
 def odd(answer):
     """What is unusual about an answer that came, without its words. Most have nothing."""
     ends, others = [], []
+    if b"response.completed" in answer or b"response.incomplete" in answer: return None
     for l in answer.decode("utf-8", "replace").splitlines():
         if not l.startswith("data:") or l[5:].strip() == "[DONE]": continue
         try: e = json.loads(l[5:])
@@ -83,7 +93,9 @@ class Forward:
             headers = {"Content-Type": "application/json", "User-Agent": "iq-bench"}
             if key := os.environ.get("OPENAI_API_KEY"): headers["Authorization"] = "Bearer " + key
             try:
-                with urllib.request.urlopen(urllib.request.Request(self.address, body, headers), timeout=300) as r: status, kind, answer = r.status, r.headers.get("Content-Type", ""), r.read()
+                # Both formats of one provider live next to each other.
+                address = self.address.replace("/chat/completions", "/responses") if "input" in json.loads(body) else self.address
+                with urllib.request.urlopen(urllib.request.Request(address, body, headers), timeout=300) as r: status, kind, answer = r.status, r.headers.get("Content-Type", ""), r.read()
                 if o := odd(answer): print(f"an unusual answer: {json.dumps(o)}", file=sys.stderr, flush=True)
                 usage, model = usage_of(answer); self.purse.pay(held, usage, model, sure=False); return status, kind, answer
             except urllib.error.HTTPError as e:

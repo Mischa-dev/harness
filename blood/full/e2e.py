@@ -99,7 +99,7 @@ def test_a_note_outlives_a_kill():
 def test_two_workers_share_the_work_and_report_once():
     def brain(a):
         if "You are a worker for ada" in a.system:
-            assert set(a.tools) == {"look", "find", "write", "edit", "run", "code", "more"}, a.tools
+            assert set(a.tools) == {"look", "find", "write", "edit", "move", "run", "code", "more"}, a.tools
             r = results(a)
             part = re.search(r"part (\w)", newest(a)).group(1)
             if not r and len(a.messages) < 4: return {"calls": [("write", {"path": f"{part}/out.txt", "text": part}), ("write", {"path": "other/x", "text": "no"})]}

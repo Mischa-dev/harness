@@ -3,6 +3,9 @@ model, and an office with the pretend things it can reach outside. Everything is
 import http.server, json, os, pathlib, re, select, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "iq"))
+import forward
+
 BIN = os.environ.get("HARNESS_BIN") or str(HERE.parent / "bin")
 KEY = "sk-nobody-0123456789abcdef"
 NAME = "ada"
@@ -18,6 +21,14 @@ def message_of(raw):
     for p in parts:
         try: e = json.loads(p)
         except ValueError: continue
+        if isinstance(e.get("response"), dict) or e.get("object") == "response":
+            # The Responses format. All that counts is in its last event.
+            r = e.get("response") or e; usage = forward.as_chat(r.get("usage")) or usage
+            if e.get("type") in ("response.completed", "response.incomplete") or e.get("object") == "response":
+                for item in r.get("output") or []:
+                    if item.get("type") == "function_call": calls[len(calls)] = {"id": item["call_id"], "name": item["name"], "arguments": item["arguments"]}
+                    if item.get("type") == "message": words += "".join(c.get("text") or "" for c in item.get("content") or [])
+            continue
         usage = e.get("usage") or usage
         for c in e.get("choices") or []:
             m = c.get("delta") or c.get("message") or {}
@@ -48,7 +59,7 @@ class Meter:
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def pass_on(self, body):
-        asked = json.loads(body); system = "".join(str(m.get("content")) for m in asked["messages"] if m["role"] in ("system", "developer"))
+        asked = json.loads(body); system = asked.get("instructions") or "".join(str(m.get("content")) for m in asked.get("messages") or asked["input"] if m.get("role") in ("system", "developer"))
         row = {"at": round(time.time() - self.began, 3), "who": "reader" if not asked.get("tools") else "worker" if "You are a worker" in system else "agent", "bytes": len(body)}
         with self.lock: self.requests.append(row); n = len(self.requests)
         if n > self.most:
@@ -56,7 +67,7 @@ class Meter:
         start = time.time(); status, kind, answer = self.model(body)
         words, calls, usage = message_of(answer) if status == 200 else ("", [], {})
         cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0; new, out = (usage.get("prompt_tokens") or 0) - cached, usage.get("completion_tokens") or 0
-        row.update(status=status, ms=round(1000 * (time.time() - start)), input=new, cached=cached, output=out, dollars=(new * self.price[0] + cached * self.price[1] + out * self.price[2]) / 1e6, calls=[c["name"] for c in calls])
+        row.update(status=status, ms=round(1000 * (time.time() - start)), input=new, cached=cached, output=out, thought=(usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0, dollars=(new * self.price[0] + cached * self.price[1] + out * self.price[2]) / 1e6, calls=[c["name"] for c in calls])
         return status, kind, answer
 
     def close(self): self.server.shutdown(); self.server.server_close()

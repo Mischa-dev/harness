@@ -103,7 +103,7 @@ priv fn Run.reach(r: Run, wants: Wants, op: std.json.Value, mut t: Trace) -> std
                     let out = harness.policy.Toolbox.run(cleared, r.me) catch { harness.policy.ToolFailed { why } => fail wrong(why) }
                     r.took(out, mut t)?
                 }
-                if !together { return value_of((move done)?) }
+                if !together { return value_of(calls[0].name, (move done)?) }
                 results.push(match done { .Ok(text) => result(c.id, text, false), .Err(e) => { if e.stop { fail e }; result(c.id, e.message, true) } })
             }
             json(results_of(results))
@@ -122,7 +122,7 @@ priv fn Run.looks(r: Run, op: std.json.Value, t: Trace) -> Vec<bool> needs { har
     if calls.is_empty() { return [] }
     let gate = r.gate()
     // These change the agent itself, which the gate doesn't mind.
-    let own: Vec<str> = ["remind", "cancel", "remember", "forget", "rest", "delegate", "dismiss"]
+    let own: Vec<str> = ["remind", "cancel", "remember", "forget", "rest", "delegate"]
     [{ let name = harness.own.text(c, "name"); !own.contains(name) && if gate.clear(name, arguments_of(c), false, 0) is .Go(cleared) { cleared.repeatable() } else { false } } for c in calls]
 }
 
@@ -133,8 +133,8 @@ fn wrong(why: str) -> harness.script.ToolProblem { .{ message: why.clone() } }
 fn json(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
 
 /// A tool's words as a script gets them: parsed if they are JSON.
-priv fn value_of(text: str) -> std.json.Value {
-    let parsed: Option<std.json.Value> = if text.starts_with("{") || text.starts_with("[") { try std.json.Value.parse(text) } else { .None }
+priv fn value_of(name: str, text: str) -> std.json.Value {
+    let parsed: Option<std.json.Value> = if name != "look" && (text.starts_with("{") || text.starts_with("[")) { try std.json.Value.parse(text) } else { .None }
     parsed ?? .Str(text.clone())
 }
 
@@ -160,7 +160,7 @@ priv fn Run.serve_quick(r: Run, what: str, op: std.json.Value, mut t: Trace) -> 
             if ask.method != "GET" { r.may_change(t)? }
             .Page(ask)
         }
-        "call" => { r.may_use(harness.own.text(op, "name"))?; .Tools { calls: [call_of(op)], together: false } }
+        "call" => { r.may_use(harness.own.text(op, "name"))?; .Tools { calls: [Call { arguments: harness.own.for_program(harness.own.text(op, "name"), arguments_of(op)), ..call_of(op) }], together: false } }
         "run" => .Tools { calls: [call_of(c) for c in items(op, "calls")], together: true }
         "ask" | "until" | "start" | "wait" => fail wrong("a tool or a moment answers at once, so it can't use `host.$what`. Do that in a loop, a command or a routine")
         _ => fail wrong("`host` has no `$what`")
@@ -368,8 +368,8 @@ priv fn Run.serve_job(r: Run, job: harness.core.Job, what: str, op: std.json.Val
             fail wait(job, mut t, .Wished { job: job.n, calls: [.{ asked, name: fetch_name(r.part.name), arguments: whole }] })
         }
         "call" => {
-            if given(job, asked, mut t) is .Some(came) { return .Have(value_of(text_or_fail(came)?)) }
-            let call = r.wish(asked, harness.own.text(op, "name"), arguments_of(op), looks.get(0) ?? false, t)?
+            if given(job, asked, mut t) is .Some(came) { return .Have(value_of(harness.own.text(op, "name"), text_or_fail(came)?)) }
+            let call = r.wish(asked, harness.own.text(op, "name"), harness.own.for_program(harness.own.text(op, "name"), arguments_of(op)), looks.get(0) ?? false, t)?
             fail wait(job, mut t, .Wished { job: job.n, calls: [call] })
         }
         "run" => {

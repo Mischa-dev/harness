@@ -45,7 +45,7 @@ pub fn specs() -> Vec<harness.core.ToolSpec> {
             r#"{"to":{"type":"string","description":"owner, or an address you were given"},"text":{"type":"string"},"urgent":{"type":"boolean","description":"It can't wait until morning."}}"#, r#""to","text""#),
         spec("remind", "Come back to something later. You wake at that time with `text`. A reminder with the same key is replaced. Give `at` in your owner's time as YYYY-MM-DD HH:MM, or `in_minutes`. With `tell`, the text goes straight there and you don't wake.",
             r#"{"key":{"type":"string"},"text":{"type":"string"},"at":{"type":"string"},"in_minutes":{"type":"integer"},"repeat":{"type":"string","description":"once, daily, weekdays, weekly or a number of minutes"},"tell":{"type":"string"}}"#, r#""key","text""#),
-        spec("cancel", "Drop a reminder.", r#"{"key":{"type":"string"}}"#, r#""key""#),
+        spec("cancel", "Drop a reminder by its key, or stop a worker, such as worker:2.", r#"{"key":{"type":"string"}}"#, r#""key""#),
         spec("remember", "Keep a fact for later conversations. A note with the same key is replaced.",
             r#"{"key":{"type":"string"},"text":{"type":"string"}}"#, r#""key","text""#),
         spec("forget", "Drop a note, by its key. Or, when your owner wants something wiped: give a few of the exact words, such as a number or a name, and everything that has them will never come up again.",
@@ -55,6 +55,12 @@ pub fn specs() -> Vec<harness.core.ToolSpec> {
         spec("more", "Read a result again, or on where it was cut.", r#"{"call":{"type":"integer"},"from":{"type":"integer"}}"#, r#""call","from""#),
         spec("rest", "Choose when you look around next, if nothing happens before.", r#"{"minutes":{"type":"integer"}}"#, r#""minutes""#),
     ]
+}
+
+/// The arguments of a call that a program makes, as JSON. It has no use for line numbers.
+pub fn for_program(name: str, arguments: str) -> str {
+    if name != "look" || arguments == "{}" || !arguments.starts_with("{") || arguments.contains("\"bare\"") { return arguments.clone() }
+    "{\"bare\":true,${arguments[1..]}"
 }
 
 /// The fewest bytes that can be wiped.
@@ -89,6 +95,10 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
         }
         "remind" => remind(args, me)?
         "cancel" => {
+            if key.starts_with("worker:") {
+                for w in me.state.workers { if "worker:${w.n}" == key { return .Some(did("Dismissed.", [.Dismissed { worker: w.n }])) } }
+                fail problem("you have no $key")
+            }
             if !me.state.due.any({ d => d.key == key }) { fail problem("there is no reminder with that key") }
             did("Cancelled.", [.Unplanned { key }])
         }

@@ -252,7 +252,10 @@ def main():
     if unknown: print("\nThese have no budget yet: " + ", ".join(unknown)); bad += unknown
     if o.json: pathlib.Path(o.json).write_text(json.dumps({"fixed": RULES["fixed"], "commit": run("git", "-C", HERE, "rev-parse", "--short", "HEAD").stdout.strip(), "exact": rows, "timed": timed}, indent=1) + "\n")
     if o.accept:
-        if bad: sys.exit("not accepted: " + ", ".join(bad))
+        # A step up from last time is what --accept is for. A budget isn't: that takes an edit of budgets.json.
+        past = [r["name"] for r in rows if r["verdict"] == "PAST ITS BUDGET"] + unknown
+        if past: sys.exit("not accepted: " + ", ".join(past))
+        bad = [b for b in bad if b not in {r["name"] for r in rows}]
         (GATE / "accepted.json").write_text(json.dumps({"why": o.accept, "when": time.strftime("%Y-%m-%d"), "numbers": {r["name"]: r["now"] for r in rows}}, indent=1) + "\n"); print("\naccepted")
     print("\n" + (f"{len(bad)} past the gate: {', '.join(bad)}" if bad else "everything is within its budget")); sys.exit(bool(bad))
 

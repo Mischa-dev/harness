@@ -8,12 +8,8 @@ pub fn specs(skills: bool) -> Vec<harness.core.ToolSpec> {
     let all = [
         .{
             name: "delegate",
-            description: "Give a piece of work to a worker, who starts with nothing but `task`. Say all it needs to know, and what you want back. It works while you go on or rest, and its report comes to you. Good for big or separate pieces, not for small ones.",
+            description: "Give a piece of work to a worker, who starts with nothing but `task`. Say all it needs to know, and what you want back. It works while you do other things, and its report wakes you. Good for big or separate pieces, not for small ones.",
             parameters: r#"{"type":"object","properties":{"task":{"type":"string"},"changes":{"type":"array","items":{"type":"string"},"description":"files and folders it may change. Without any, it only reads."}},"required":["task"]}"#,
-        },
-        harness.core.ToolSpec {
-            name: "dismiss", description: "Stop a worker whose work you no longer need.",
-            parameters: r#"{"type":"object","properties":{"worker":{"type":"integer"}},"required":["worker"]}"#,
         },
     ]
     if skills {
@@ -24,7 +20,7 @@ pub fn specs(skills: bool) -> Vec<harness.core.ToolSpec> {
 
 /// They change nothing but the agent itself. The runtime starts a worker once it is in the log.
 pub fn effects(name: str) -> Option<Vec<harness.policy.Effect>> {
-    match name { "delegate" | "dismiss" | "skill" => .Some([]), _ => .None }
+    match name { "delegate" | "skill" => .Some([]), _ => .None }
 }
 
 /// `limit` is the most one worker may cost.
@@ -33,11 +29,6 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller, walls: harne
     let args = call.arguments()
     .Some(match call.name() {
         "delegate" => delegate(args, me, walls, limit)?
-        "dismiss" => {
-            let n = harness.own.number(args, "worker") ?? 0
-            if !me.state.workers.any({ w => w.n.to_i64() == n }) { fail problem("you have no worker $n") }
-            .{ text: "Dismissed.", events: [.Dismissed { worker: n.to_u64() }] }
-        }
         "skill" => .{ text: skill(me.home, harness.own.text(args, "name"))? }
         _ => { return .None }
     })
@@ -47,7 +38,7 @@ priv fn delegate(args: std.json.Value, me: harness.policy.Caller, walls: harness
     needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
     let task = harness.own.text(args, "task")
     if task.trim() == "" { fail problem("say what the work is") }
-    if me.state.workers.len() >= MOST { fail problem("you already have $MOST workers. Wait for one, or dismiss one") }
+    if me.state.workers.len() >= MOST { fail problem("you already have $MOST workers. Wait for one, or cancel one") }
     // It has to leave enough to hear the report.
     if me.state.money(me.rules, me.now) < limit + me.rules.reserve { fail problem("what is left of today's budget isn't enough for a worker") }
     let changes: Vec<str> = []
@@ -63,7 +54,17 @@ priv fn delegate(args: std.json.Value, me: harness.policy.Caller, walls: harness
         }
     }
     let n = me.state.hired + 1
-    .{ text: "worker:$n has started.", events: [.Hired { worker: harness.core.Worker { n, task, changes, limit } }] }
+    // Without this, some models sit in circles until it is done, or do its work a second time.
+    .{ text: "worker:$n has started. Its report comes to you by itself. Leave its work to it, and end your turn if nothing else is to be done now.", events: [.Hired { worker: harness.core.Worker { n, task, changes, limit } }] }
+}
+
+/// While a worker changes something, nobody else does.
+pub fn is_free(path: str, me: harness.policy.Caller, root: str) fails { harness.policy.ToolFailed } {
+    if path == "" || me.state.workers.is_empty() { return }
+    let path = tidy(path, root)
+    for w in me.state.workers { for taken in w.changes {
+        if overlap(path, taken) { fail problem("worker:${w.n} is changing `$taken` right now. Wait for its report, or cancel it first") }
+    } }
 }
 
 /// The same path is always written the same way: from the work area, with no `.` or empty parts.

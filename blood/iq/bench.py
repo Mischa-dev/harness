@@ -118,8 +118,8 @@ def minds(o):
     with tempfile.TemporaryDirectory() as tmp:
         folder = cases_of(split, tmp); cases = evidence.load(folder)
         settings = f"{tmp}/model.settings"
-        more = "limit_as max_completion_tokens\nmax_output 4000\n" + "".join(f"send {s}\n" for s in o.send or []) if o.web else ""
-        pathlib.Path(settings).write_text(f"model {o.model}\nformat openai\npath /v1/chat/completions\nid {o.web or 'none'}\n{more}")
+        more = ("" if o.responses else "limit_as max_completion_tokens\n") + "max_output 4000\n" + "".join(f"send {s}\n" for s in o.send or []) if o.web else ""
+        pathlib.Path(settings).write_text(f"model {o.model}\nformat {'responses' if o.responses else 'openai'}\npath /v1/{'responses' if o.responses else 'chat/completions'}\nid {o.web or 'none'}\n{more}")
         raw = pathlib.Path(o.raw or f"{tmp}/answers.jsonl"); done = set()
         if raw.exists(): done = {(l["system"], l["case"], l.get("run", 1)) for l in map(json.loads, raw.open())}
         todo = [(n, c, run) for run in range(1, o.runs + 1) for n in o.systems.split(",") for c in (o.only.split(",") if o.only else sorted(cases)) if (n, c, run) not in done]
@@ -173,7 +173,7 @@ if __name__ == "__main__":
     a.add_argument("what", choices=["context", "minds", "estimate"]); a.add_argument("--split", choices=make_cases.SPLITS, default="dev"); a.add_argument("--out"); a.add_argument("--port", type=int, default=0)
     a.add_argument("--serve", help="start this one of models.py, and stop it at the end"); a.add_argument("--ctx", type=int, default=16384)
     a.add_argument("--model", default="local"); a.add_argument("--systems", help="some of the ways, with commas between them"); a.add_argument("--only"); a.add_argument("--raw", help="keep the answers here, and go on from what is there")
-    a.add_argument("--web"); a.add_argument("--price"); a.add_argument("--most", type=float); a.add_argument("--send", action="append"); a.add_argument("--runs", type=int, default=1); a.add_argument("--jobs", type=int, default=0)
+    a.add_argument("--web"); a.add_argument("--responses", action="store_true", help="with --web: OpenAI's Responses format, which allows thinking together with tools"); a.add_argument("--price"); a.add_argument("--most", type=float); a.add_argument("--send", action="append"); a.add_argument("--runs", type=int, default=1); a.add_argument("--jobs", type=int, default=0)
     a.add_argument("--address", default="https://api.openai.com/v1/chat/completions")
     a.add_argument("--input", type=float, default=3.0); a.add_argument("--output", type=float, default=15.0)
     o = a.parse_args(); o.trouble = lambda: None; o.jobs = o.jobs or (12 if o.web else 1)

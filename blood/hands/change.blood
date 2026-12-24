@@ -36,6 +36,39 @@ fn Hands.edit(h: Hands, path: str, old: str, new: str) -> str
     "Changed ${place.path} at line ${line_at(bytes, at)}."
 }
 
+/// Gives a file another place, or none. A folder can hold things the agent may not see, so whole folders
+/// aren't moved, and only an empty one is deleted.
+fn Hands.move_file(h: Hands, path: str, to: str) -> str
+    needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
+    let from = h.place(path, true)?
+    let named = std.path.normalize(if path.starts_with("/") { path.clone() } else { "${h.walls.root}/$path" })
+    if named != std.path.normalize("${h.walls.root}/${from.path}") { fail problem("`$path` is a link to `${from.path}`. Name the file itself") }
+    if from.path == "" { fail problem("that is the whole work area") }
+    let folder = h.folder(from.folders, false)?
+    defer std.os.DirFd.close_quiet(move folder)
+    let st = folder.fstatat_bytes(from.name, std.os.AT_SYMLINK_NOFOLLOW)?
+    if kind_of(st) is .Dir {
+        if to != "" { fail problem("only files can be moved. Move what is in the folder, one by one") }
+        try { folder.unlink_at(from.name, std.os.AT_REMOVEDIR)? } catch {
+            std.os.Errno { code } if code == std.os.ENOTEMPTY => fail problem("the folder isn't empty")
+            _ => ?
+        }
+        return "Deleted the empty folder ${from.path}."
+    }
+    plain(st)?
+    if to == "" {
+        folder.unlink_at(from.name, 0)?
+        return "Deleted ${from.path}."
+    }
+    let place = h.place(to, true)?
+    let target = h.folder(place.folders, true)?
+    defer std.os.DirFd.close_quiet(move target)
+    let there = try target.fstatat_bytes(place.name, std.os.AT_SYMLINK_NOFOLLOW)
+    if there is .Ok(_) { fail problem("there is something at `${place.path}` already") }
+    folder.rename_at_bytes(from.name, target, place.name)?
+    "Moved ${from.path} to ${place.path}."
+}
+
 /// Where `old` is, when it is in one place. In a file with Windows line ends, `look` doesn't show
 /// them, so they are put into `old` and `new` when that is what it takes.
 priv fn the_one(bytes: std.bytes.Bytes, old: str, new: str) -> (u64, str, str) fails { harness.policy.ToolFailed } {

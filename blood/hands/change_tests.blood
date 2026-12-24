@@ -18,6 +18,28 @@ test "write makes and replaces files" {
     }
 }
 
+test "move renames, moves and deletes files, and nothing the walls keep" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        let _ = write(root, "a/One Two.txt", "one\n")
+        let _ = write(root, "b.txt", "two\n")
+        assert moved(root, "a/One Two.txt", "c/d/one-two.md") == "Moved a/One Two.txt to c/d/one-two.md."
+        assert std.sys.Fs.read_text("$root/c/d/one-two.md")? == "one\n" && look(root, "a") == "[empty]"
+        assert moved(root, "b.txt", "c/d/one-two.md").contains("there is something at `c/d/one-two.md` already")
+        assert moved(root, "c", "e").contains("only files can be moved") && moved(root, "c", "").contains("isn't empty")
+        assert moved(root, "a", "") == "Deleted the empty folder a." && moved(root, "b.txt", "") == "Deleted b.txt."
+        assert refused(moved(root, "b.txt", "")) && refused(moved(root, ".", "x")) && refused(moved(root, "c/d/one-two.md", "../out"))
+        std.sys.Fs.make_dir_all("$root/ci/all")?
+        std.sys.Fs.write_atomic("$root/ci/all/rules", std.bytes.of_str("r"))?
+        assert refused(moved(root, "ci/all/rules", "x")) && refused(moved(root, "ci/all/rules", "")) && refused(moved(root, "c/d/one-two.md", "ci/all/rules"))
+        host("ln", ["-s", "c/d/one-two.md", "$root/link"])?
+        assert moved(root, "link", "").contains("is a link to") && std.sys.Fs.exists("$root/c/d/one-two.md")?
+        assert look(root, ".") == "c/\nci/\nlink@\n"
+    }
+}
+
 test "edit replaces the one place" {
     provide { Live } {
         let t = std.test.TempDir.with_prefix("hands")?

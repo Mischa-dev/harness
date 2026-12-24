@@ -53,7 +53,7 @@ layer harness.policy.Toolbox.PartsLab: harness.policy.Toolbox needs { harness.ow
     fn specs() -> Vec<harness.core.ToolSpec> {
         let all = harness.own.specs()
         for name in ["merge", "look", "write", "delegate", "mail"] {
-            all.push(.{ name: name.clone(), description: "", parameters: r#"{"type":"object","properties":{"path":{"type":"string"},"task":{"type":"string"},"changes":{"type":"array","items":{"type":"string"}}}}"# })
+            all.push(.{ name: name.clone(), description: "", parameters: r#"{"type":"object","properties":{"path":{"type":"string"},"bare":{"type":"boolean"},"task":{"type":"string"},"changes":{"type":"array","items":{"type":"string"}}}}"# })
         }
         all
     }

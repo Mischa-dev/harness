@@ -40,13 +40,14 @@ pub fn Hands.shows(h: Hands, path: str) -> bool needs { std.sys.Fs } fails { std
 pub fn specs() -> Vec<harness.core.ToolSpec> {
     [
         spec("look", "Read a file, with line numbers, or list a folder.",
-            r#"{"path":{"type":"string"},"from":{"type":"integer","description":"first line"},"lines":{"type":"integer"}}"#, r#""path""#),
+            r#"{"path":{"type":"string"},"from":{"type":"integer","description":"first line"},"lines":{"type":"integer"},"bare":{"type":"boolean","description":"no line numbers"}}"#, r#""path""#),
         spec("find", "Find text in files and in their names. Ignores case unless the text has capitals.",
             r#"{"text":{"type":"string"},"path":{"type":"string","description":"where, if not everywhere"}}"#, r#""text""#),
         spec("write", "Make a file, or replace all of it.",
             r#"{"path":{"type":"string"},"text":{"type":"string"}}"#, r#""path","text""#),
         spec("edit", "Replace one piece of a file. `old` is its exact text, without line numbers, and enough of it to occur only once.",
             r#"{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"}}"#, r#""path","old","new""#),
+        spec("move", "Rename or move a file. Without `to` it is deleted for good.", r#"{"path":{"type":"string"},"to":{"type":"string"}}"#, r#""path""#),
         spec("run", "Run a program in your work area. There is no shell, so pipes, globs and variables don't work, and no network.",
             r#"{"program":{"type":"string"},"args":{"type":"array","items":{"type":"string"}},"dir":{"type":"string"},"seconds":{"type":"integer","description":"limit, 120 unless given, at most 600"}}"#, r#""program""#),
     ]
@@ -58,6 +59,11 @@ pub fn effects(name: str, arguments: std.json.Value) -> Option<Vec<harness.polic
         "look" | "find" => .Some([.ReadPath(path_in(arguments, "path"))])
         "write" => .Some([.WritePath(path_in(arguments, "path"))])
         "edit" => .Some([.ReadPath(path_in(arguments, "path")), .WritePath(path_in(arguments, "path"))])
+        "move" => {
+            let from = path_in(arguments, "path")
+            let to = harness.own.text(arguments, "to")
+            .Some(if to == "" { [.ReadPath(from.clone()), .WritePath(from)] } else { [.ReadPath(from.clone()), .WritePath(from), .WritePath(to)] })
+        }
         "run" => .Some([
             .RunCommand { program: harness.own.text(arguments, "program"), args: texts(arguments, "args") },
             // What it may change is up to the sandbox, which is made from the same walls.
@@ -74,10 +80,11 @@ pub fn Hands.run(h: Hands, call: harness.policy.Cleared) -> Option<harness.polic
     let path = path_in(args, if call.name() == "run" { "dir" } else { "path" })
     let text = try {
         match call.name() {
-            "look" => h.look(path, harness.own.number(args, "from"), harness.own.number(args, "lines"))?
+            "look" => h.look(path, harness.own.number(args, "from"), harness.own.number(args, "lines"), args.get_view("bare") is .Some(v) && (v.as_bool() ?? false))?
             "find" => h.find(path, harness.own.text(args, "text"))?
             "write" => h.write(path, harness.own.text(args, "text"))?
             "edit" => h.edit(path, harness.own.text(args, "old"), harness.own.text(args, "new"))?
+            "move" => h.move_file(path, harness.own.text(args, "to"))?
             "run" => h.command(harness.own.text(args, "program"), texts(args, "args"), path, harness.own.number(args, "seconds"))?
             "git" if h.git_as != "" => h.git(args)?
             _ => { return .None }

@@ -156,8 +156,12 @@ pub fn State.apply(mut s: State, entry: Entry) {
             if s.asking || s.calls.len() > 0 { return }
             let .Some(t) = s.turn else { return }
             s.show("This turn went on for too long, or in circles, so it ended here.")
+            let why = if t.stuck < STUCK { "because this took more steps than I may use at once" } else {
+                let last = s.last_failure()
+                if last == "" { "because I went in circles" } else { "because nothing I tried worked. The last thing I got was: $last" }
+            }
             if t.reply_to != "" {
-                s.send(t.reply_to, "I stopped before I was done, because this took more steps than I may use at once. Write to me if I should go on.", t.reply_to)
+                s.send(t.reply_to, "I stopped before I was done, $why${if why.ends_with(".") { "" } else { "." }} Write to me if I should go on.", t.reply_to)
             }
             s.turn = .None
         }
@@ -332,6 +336,34 @@ priv fn State.fire(mut s: State, key: str, next: Option<i64>) {
     }
 }
 
+/// Rounds without progress, one after another, before a turn is ended.
+const STUCK: u64 = 6
+
+/// Whether the last two times it asked for calls, it asked for the same.
+priv fn State.repeats_itself(s: State) -> bool {
+    let n = s.messages.len()
+    if n < 3 { return false }
+    let now = s.messages[n - 1]
+    let before = s.messages[n - 3]
+    if !(now.role is .Agent) || !(before.role is .Agent) { return false }
+    let first = calls_in(before)
+    first != "" && first == calls_in(now)
+}
+
+priv fn calls_in(m: Message) -> str {
+    let out = ""
+    for p in m.parts { if p is .Call { name, arguments, .. } { out.push("$name $arguments\n") } }
+    out
+}
+
+/// What went wrong last, in one short line, or nothing if nothing did.
+priv fn State.last_failure(s: State) -> str {
+    let n = s.messages.len()
+    if n == 0 { return "" }
+    for p in s.messages[n - 1].parts { if p is .Result { text, failed: true, .. } { return brief(text) } }
+    ""
+}
+
 priv fn State.set_phase(mut s: State, n: u64, move phase: Phase) {
     for c in mut s.calls {
         if c.n == n && !(c.phase is .Done { .. }) { c.phase = phase.clone() }
@@ -354,6 +386,8 @@ priv fn State.collect(mut s: State) {
                 if !failed { worked = true }
             }
         }
+        // The same calls as the round before are no progress either, whatever they gave.
+        if s.repeats_itself() { worked = false }
         s.messages.push(Message { role: .User, parts, at: s.at, calls: [c.n for c in s.calls if c.phase is .Done { .. }] })
         s.calls.clear()
         s.edit_turn { mut t => t.stuck = if worked { 0 } else { t.stuck + 1 } }

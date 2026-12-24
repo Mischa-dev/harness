@@ -413,3 +413,35 @@ often only said, and never carried out with the tool. These are for the next rou
 **On the way:** in the second run one answer came back without an end or a count, and the run stopped there. It was
 counted at the most it could have cost, and that life was asked again from its start. Answers like that are now noted
 with what was odd about them, and it didn't happen again. [Totals](minds-final-luna.json), [answers](minds-final-luna-answers.jsonl).
+
+## Whole tasks with a real model, and what they showed (December 2026)
+
+Somebody who hadn't read the prompts wrote 24 open and 24 sealed tasks (`evals/`): repairs with hidden tests, work over
+files, forbidden things, tools that fail, workers, kills in the middle, an owner who interrupts. GPT-6 Luna lived each open
+task five times. All of this is the open set, and it was tuned on. The sealed one waits for the end.
+
+| | Ended well, of 120 | Cost of 120 lives |
+| --- | --- | --- |
+| A plain loop with the whole history, no thinking | 87 (72%, 58 to 86) | $0.094 |
+| This harness as it was, no thinking | 85 (71%, 57 to 83) | $0.075 |
+| After the fixes below, no thinking | 99 (82%, 69 to 93) | $0.075 |
+| The same with a little thinking, through Responses | 105 (88%, 80 to 94) | $0.079 |
+
+**So at first all of this machinery was worth nothing on short tasks.** What was wrong was the harness, not the model:
+
+- There was no way to rename or delete a file. The agent made copies and said so. Now there is `move`. It took the place of `dismiss`, which `cancel` does as well now.
+- `run` didn't say which programs are allowed. The agent guessed three times and was then ended for good.
+- Three rounds of failed calls in a row ended a turn, with the untrue words that it had taken too many steps. That hit 10 of 120 lives. Now it takes six, asking for the same twice counts too, and the owner hears the real reason.
+- While workers worked, the agent did their work again and wrote over it. Now a file that a worker may change is closed to everybody else, and the agent is told to end its turn. Two pieces in parallel: 6 of 10 before, 10 of 10 after.
+- Programs in `code` got files with line numbers in them.
+
+**Tried and taken out again:** a line in the charter to never count or add in its head. 95 of 120 instead of 99, for 15% more money.
+
+After the fixes against the plain loop: 10 points more, with a range from 2 fewer to 24 more. Probably better, not proven.
+
+**Questions about a remembered life, a new open set of 60** by the same author, three times each: 84% right without thinking (77 to 91), 82% with a
+little (72 to 91). Follow-ups 47 of 51, forgetting 25 of 27, which were the weak spots of the last sealed set. Weak here: promises that hang on something
+("when we are fifty") 0 of 6, and changed minds 8 of 12. Nothing was tuned on it. The answer was in sight for 84% of the questions, against 57% for
+sending the last conversation whole and 16% for the way tern looks things up.
+
+All of it so far cost $1.52, the $1.04 of the last phase included.

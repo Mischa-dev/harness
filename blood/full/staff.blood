@@ -23,7 +23,13 @@ layer harness.policy.Toolbox.All(kit: Kit): harness.policy.Toolbox
     needs { harness.own.Outlet, harness.mcp.Servers, harness.workspace.Workspace, harness.agent.Door, harness.store.Shelf, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock } {
     fn specs() -> Vec<harness.core.ToolSpec> {
         let all = [s.clone() for s in harness.own.specs() if !kit.worker || s.name == "more"]
-        for s in harness.hands.specs() { if s.name != "run" || !kit.programs.is_empty() { all.push(s.clone()) } }
+        for s in harness.hands.specs() {
+            if s.name != "run" { all.push(s.clone()) }
+            else if !kit.programs.is_empty() {
+                let which = if kit.programs.contains("*") { "" } else { ": ${std.text.join(kit.programs, ", ")}" }
+                all.push(harness.core.ToolSpec { description: s.description.replace("work area.", "work area$which."), ..s.clone() })
+            }
+        }
         if kit.hands.git_as != "" { all.push(harness.hands.git_spec()) }
         if kit.worker { return all }
         all.append_move(harness.crew.specs(kit.skills))
@@ -48,6 +54,10 @@ layer harness.policy.Toolbox.All(kit: Kit): harness.policy.Toolbox
     fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
         if harness.own.run(call, me)? is .Some(out) { return out }
         if harness.crew.run(call, me, kit.walls, kit.worker_limit)? is .Some(out) { return out }
+        if match call.name() { "write" | "edit" | "move" => true, _ => false } {
+            harness.crew.is_free(harness.own.text(call.arguments(), "path"), me, kit.walls.root)?
+            harness.crew.is_free(harness.own.text(call.arguments(), "to"), me, kit.walls.root)?
+        }
         if kit.hands.run(call)? is .Some(out) { return out }
         if harness.workspace.run(kit.workspace, call)? is .Some(out) { return out }
         if harness.mcp.run(call, me)? is .Some(out) { return out }

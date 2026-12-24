@@ -61,6 +61,10 @@ fn write(root: str, path: str, text: str) -> str needs { harness.policy.Toolbox,
     ask(root, "write", "{\"path\":${quoted(path)},\"text\":${quoted(text)}}")
 }
 
+fn moved(root: str, path: str, to: str) -> str needs { harness.policy.Toolbox, std.sys.Fs } {
+    ask(root, "move", "{\"path\":${quoted(path)},\"to\":${quoted(to)}}")
+}
+
 fn edit(root: str, path: str, old: str, new: str) -> str needs { harness.policy.Toolbox, std.sys.Fs } {
     ask(root, "edit", "{\"path\":${quoted(path)},\"old\":${quoted(old)},\"new\":${quoted(new)}}")
 }

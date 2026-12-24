@@ -16,7 +16,7 @@ pub layer harness.policy.Toolbox.Code(policy: harness.policy.Policy): harness.po
         let all = harness.policy.Toolbox.specs()
         all.push(.{
             name: NAME,
-            description: "Run a small JavaScript program that calls your other tools and returns only what you need. Use it to go through many files or results. Each tool is a function of one object, such as look({path: \"a.md\"}), and returns its text or parsed JSON. No imports, no async. It can't send messages.",
+            description: "Run a small JavaScript program that calls your other tools and returns only what you need. Use it to go through many files or results, and for every sum. Each tool is a function of one object and returns text or parsed JSON. look({path: \"a.md\"}) returns the file's text. No imports, no async. It can't send messages.",
             parameters: r#"{"type":"object","properties":{"program":{"type":"string","description":"ends with return"}},"required":["program"]}"#,
         })
         all
@@ -46,7 +46,7 @@ struct Trace {
 priv fn serve(gate: harness.policy.Gate, me: harness.policy.Caller, asked: harness.script.Asked, mut t: Trace) -> std.json.Value
     needs { harness.policy.Toolbox, harness.agent.Door, std.sys.Fs } fails { harness.script.ToolProblem } {
     if harness.agent.Door.stopped() { fail harness.script.ToolProblem { message: "the owner said stop" } }
-    match gate.clear(asked.name, std.json.encode(asked.arguments), false, 0) {
+    match gate.clear(asked.name, harness.own.for_program(asked.name, std.json.encode(asked.arguments)), false, 0) {
         .Go(cleared) => {
             if t.outside && !cleared.repeatable() { fail harness.script.ToolProblem { message: AFTER_OUTSIDE } }
             let out = harness.policy.Toolbox.run(cleared, me) catch { harness.policy.ToolFailed { why } => fail harness.script.ToolProblem { message: why.clone() } }
@@ -54,7 +54,7 @@ priv fn serve(gate: harness.policy.Gate, me: harness.policy.Caller, asked: harne
             if t.outside && !out.events.is_empty() { fail harness.script.ToolProblem { message: AFTER_OUTSIDE } }
             t.events.append_cloned(out.events)
             if out.outside { t.outside = true }
-            let parsed: Option<std.json.Value> = if out.text.starts_with("{") || out.text.starts_with("[") { try std.json.Value.parse(out.text) } else { .None }
+            let parsed: Option<std.json.Value> = if asked.name != "look" && (out.text.starts_with("{") || out.text.starts_with("[")) { try std.json.Value.parse(out.text) } else { .None }
             parsed ?? .Str(out.text.clone())
         }
         .No(why) => fail harness.script.ToolProblem { message: why.clone() }

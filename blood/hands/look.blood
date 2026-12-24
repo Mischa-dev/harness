@@ -8,7 +8,7 @@ const LINE: u64 = 2_000
 /// How far into a file `look` goes.
 const DEEP: u64 = 67_108_864
 
-fn Hands.look(h: Hands, path: str, from: Option<i64>, lines: Option<i64>) -> str
+fn Hands.look(h: Hands, path: str, from: Option<i64>, lines: Option<i64>, bare: bool) -> str
     needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
     let place = h.place(path, false)?
     let folder = h.folder(place.folders, false)?
@@ -20,6 +20,7 @@ fn Hands.look(h: Hands, path: str, from: Option<i64>, lines: Option<i64>) -> str
     }
     let file = open_file(folder, place.name)?
     defer std.os.close_quiet(move file)
+    if bare { return as_it_is(file, from, lines)? }
     numbered(file, within_reach(from, 1, 1_000_000_000), within_reach(lines, 400, 2_000))?
 }
 
@@ -36,6 +37,23 @@ priv fn Hands.listing(h: Hands, folder: std.os.DirFd, path: str) -> str needs { 
     if left > 0 || more { out.push("[$left${if more { "+" } else { "" }} more]\n") }
     if hidden > 0 { out.push("[$hidden you may not see]\n") }
     if out == "" { "[empty]" } else { out }
+}
+
+/// The most a program gets of one file.
+const WHOLE: u64 = 4_194_304
+
+/// For a program, which can take all of it and has no use for line numbers.
+priv fn as_it_is(file: std.os.Fd, from: Option<i64>, lines: Option<i64>) -> str needs { std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
+    let .Some(bytes) = whole(file, WHOLE)? else { fail problem("the file is larger than $WHOLE bytes") }
+    if is_binary(bytes) { fail problem("that isn't a text file") }
+    let text = std.text.from_utf8_lossy(bytes)
+    if from is .None && lines is .None { return text }
+    let all = text.lines_views()
+    let first = std.num.min<u64>(within_reach(from, 1, 1_000_000_000) - 1, all.len())
+    let last = std.num.min<u64>(first + within_reach(lines, 1_000_000_000, 1_000_000_000), all.len())
+    let out = ""
+    for l in all[first..last] { out.push("$l\n") }
+    out
 }
 
 /// Lines `from` and on, each after its number.

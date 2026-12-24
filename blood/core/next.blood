@@ -32,7 +32,7 @@ pub struct Rules {
     pub turns_per_hour: u64 = 30
     pub messages_per_hour: u64 = 30
     /// Model calls in one turn.
-    pub steps: u64 = 25
+    pub steps: u64 = 100
     /// Tokens after which a conversation ends with a handoff.
     pub context: u64 = 80_000
     /// Look around this long after the last turn began when the agent didn't choose. 0 is never.
@@ -149,7 +149,7 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
     }
     if s.turn is .Some(turn) {
         if rules.found > 0 && s.context >= rules.trim && !turn.closing && s.spare() >= std.num.max<u64>(rules.trim, 1) { return .Record(.Trimmed) }
-        if turn.steps >= rules.steps + 1 || turn.stuck >= 3 { return .Record(.GaveUp) }
+        if turn.steps >= rules.steps + 1 || turn.stuck >= STUCK { return .Record(.GaveUp) }
         if s.context >= rules.context && !turn.closing { return .Record(.Closing) }
     } else if s.context >= rules.context {
         return .Record(.Closing)

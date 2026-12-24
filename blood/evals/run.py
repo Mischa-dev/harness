@@ -158,7 +158,7 @@ def main(args=None):
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("what", nargs="?", default="run", choices=["run", "report", "compare"]); a.add_argument("files", nargs="*"); a.add_argument("--split", default="dev", choices=SPLITS); a.add_argument("--kinds"); a.add_argument("--only")
     a.add_argument("--pretend", action="store_true"); a.add_argument("--wrong", action="store_true", help="with --pretend: live the wrong solutions, which all have to fail"); a.add_argument("--port", type=int); a.add_argument("--model"); a.add_argument("--web"); a.add_argument("--address", default="https://api.openai.com/v1/chat/completions")
-    a.add_argument("--price", default="0,0,0", help="dollars for a million tokens: new, cached, output"); a.add_argument("--most", type=float); a.add_argument("--send", action="append", default=[]); a.add_argument("--runs", type=int, default=1); a.add_argument("--jobs", type=int, default=2); a.add_argument("--raw"); a.add_argument("--minutes", type=float, default=10)
+    a.add_argument("--price", default="0,0,0", help="dollars for a million tokens: new, cached, output"); a.add_argument("--responses", action="store_true", help="with --web: OpenAI's Responses format, which allows thinking together with tools"); a.add_argument("--most", type=float); a.add_argument("--send", action="append", default=[]); a.add_argument("--runs", type=int, default=1); a.add_argument("--jobs", type=int, default=2); a.add_argument("--raw"); a.add_argument("--minutes", type=float, default=10)
     a.add_argument("--agent", default="harness", choices=["harness", "plain"]); a.add_argument("--setting", action="append"); a.add_argument("--model-setting", action="append"); a.add_argument("--bin"); a.add_argument("--pack"); a.add_argument("--json", action="store_true")
     o = a.parse_args(args); o.prices = [float(x) for x in o.price.split(",")]
     if len(o.prices) != 3: sys.exit("--price needs three numbers")
@@ -177,7 +177,7 @@ def main(args=None):
     if sum(map(bool, (o.pretend, o.port, o.web))) != 1: sys.exit("say one of --pretend, --port and --web")
     if o.web:
         if not (o.most and any(o.prices) and o.raw): sys.exit("a paid model needs --price, --most and --raw")
-        o.model_setting = ["limit_as max_completion_tokens", "max_output 4000", *[f"send {s}" for s in o.send], *(o.model_setting or [])]
+        o.model_setting = [*(["format responses"] if o.responses else ["limit_as max_completion_tokens"]), "max_output 4000", *[f"send {s}" for s in o.send], *(o.model_setting or [])]
         purse = forward.Purse(o.most, o.prices, pathlib.Path(o.raw).with_suffix(".spent.json")); way = forward.Forward(o.address, purse)
         head, rows = run(o, lambda t: way.pass_on, lambda: way.trouble)
         print(f"spent ${purse.spent['dollars']:.4f} of ${o.most:g}" + (f", and stopped: {way.trouble}" if way.trouble else ""), file=sys.stderr)

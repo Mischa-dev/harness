@@ -157,10 +157,34 @@ test "a long outage drops nothing, and a turn in circles tells whoever waits" {
         s.apply(.{ at: s.at, event: .Failed { why: .Busy, retry_after_ms: 0 } })
     }
     assert next(s, .{}, s.retry_at) is .Ask
-    s.turn = .Some(Turn { steps: 26, reply_to: "chat/1" })
+    s.turn = .Some(Turn { steps: 101, reply_to: "chat/1" })
     let .Record(end) = next(s, .{}, s.retry_at) else { assert false; return }
     s.apply(.{ at: s.at, event: end })
     assert s.turn is .None && next(s, .{}, s.at) is .Run { call, .. } && call.arguments.contains("chat/1")
+}
+
+/// `n` rounds that ask for `arguments` and get `text`, and what the turn ends with, if it ends.
+fn rounds(n: u64, arguments: [str], text: str, failed: bool) -> Option<str> {
+    let s = after([asks("bo", .Team, "chat/1")])
+    for i in 0..n {
+        if !(next(s, .{}, s.at) is .Ask) { return .Some("ended early") }
+        s.apply(.{ at: s.at, event: ask() })
+        s.apply(.{ at: s.at, event: .Replied { reply: .{ parts: [.Call { id: "a", name: "act", arguments: arguments[i % arguments.len()].clone() }], usage: .{}, stop: .Calls }, cost: 0 } })
+        s.apply(.{ at: s.at, event: .Finished { call: i + 1, text: text.clone(), failed } })
+    }
+    let .Record(end) = next(s, .{}, s.at) else { return .None }
+    s.apply(.{ at: s.at, event: end })
+    if next(s, .{}, s.at) is .Run { call, .. } { .Some(call.arguments.clone()) } else { .Some("") }
+}
+
+test "a turn ends after six rounds that got nowhere, and says why" {
+    let two = [r#"{"a":1}"#, r#"{"a":2}"#]
+    assert rounds(5, two, "no such file", true) is .None
+    assert rounds(6, two, "no such file", true) is .Some(said) && said.contains("nothing I tried worked. The last thing I got was: no such file.")
+    // The same again and again gets nowhere, even if it works.
+    assert rounds(6, [two[0].clone()], "fine", false) is .None
+    assert rounds(7, [two[0].clone()], "fine", false) is .Some(said) && said.contains("I went in circles")
+    assert rounds(20, two, "fine", false) is .None
 }
 
 test "outside words wait for the reader, and the owner doesn't wait for either" {
