@@ -59,7 +59,10 @@ def test_the_walls_around_an_account():
             c.send(to="ada", by=by, key="1", say="hi"); assert "looks like" in c.until("trouble", trouble=True)["trouble"], by
         for by in ["pigeon:2", "pigeon:3"]:
             for line in [{"stop": True}, {"resume": True}, {"answer": 1, "yes": True}]:
-                c.send(to="ada", by=by, key="1", **line); c.until("trouble", trouble=True)
+                c.send(to="ada", by=by, key="1", **line)
+                # A stranger isn't told who can.
+                if by == "pigeon:3" and "answer" not in line: assert c.until("dropped")["dropped"] == "pigeon:3 1"
+                else: c.until("trouble", trouble=True)
         c.send(to="ada", by="pigeon:1", say="no key"); assert "key" in c.until("trouble", trouble=True)["trouble"]
         # Only so many strangers in an hour.
         for n in "12": c.send(to="ada", by="pigeon:3", key=n, say="hi"); c.until("kept", "pigeon:3 " + n)

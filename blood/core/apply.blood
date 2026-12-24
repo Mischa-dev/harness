@@ -240,7 +240,7 @@ pub fn State.answers_to(s: State) -> str { if s.turn is .Some(t) { t.reply_to.cl
 const KEPT_TALK: u64 = 40
 
 /// The same words, back in the inbox because their turn ended without an answer.
-priv fn Arrival.again(a: Arrival) -> Arrival { Arrival { from: "${a.from.replace(WAITING, "")}$WAITING", ..a.clone() } }
+priv fn Arrival.again(a: Arrival) -> Arrival { Arrival { from: "${harness.small.swap(a.from, WAITING, "")}$WAITING", ..a.clone() } }
 
 const WAITING: str = " (still waiting for your answer)"
 

@@ -58,16 +58,20 @@ pub linear struct Board {
     answers: Vec<(u64, str)>
     /// When strangers wrote in the last hour.
     strangers: Vec<i64>
+    /// The last orders to stop or go on that came with a key.
+    orders: Vec<str>
 }
 
 /// How many agents may stay warm. Each is as large as its conversation.
 const WARM: u64 = 8
+/// How many orders are remembered. A channel brings one message at a time, so one that comes again is among the last.
+const ORDERS: u64 = 64
 
 pub fn Board.new() -> Board {
     Board {
         desks: Vec.new_linear<Desk>(), places: Map.new<str, u64>(), free: [], queue: std.VecDeque.new<u64>(), lines: [], ended: [],
         chores: 1, warm: [], away: Map.new<str, Away>(), outgoing: Vec.new_linear<Sent>(), cuts: [], called: 0, refused: Map.new<str, str>(),
-        guests: 0, wonders: [], answering: false, answers: [], strangers: [],
+        guests: 0, wonders: [], answering: false, answers: [], strangers: [], orders: [],
     }
 }
 
@@ -86,13 +90,19 @@ priv fn Board.desk(mut b: Board, name: str) -> u64 {
 /// Only someone who is awake has to be told. Everyone else is woken by the store.
 priv fn Board.letter_for(mut b: Board, name: str, urgent: bool, stop: bool) {
     if urgent { b.cut(name) }
-    if stop { let _ = b.away.remove(name) }
+    if stop { b.stopped(name) }
     let .Some(i) = b.places.lookup(name) else { return }
     if stop { b.desks[i].stop = true }
     b.desks[i].letters = true
     if !urgent { return }
     b.desks[i].pressing = true
     if b.desks[i].bell is .Some(bell) { bell.wake() }
+}
+
+/// The owner said stop. Nobody has the number of its call any more, so an answer that still comes finds nobody. But it was asked, and not
+/// lost, until the agent has heard.
+priv fn Board.stopped(mut b: Board, name: str) {
+    if b.away.lookup(name) is .Some(a) { b.away.insert(name.clone(), Away { n: 0, stage: .Back, ..a }) }
 }
 
 /// Something came that can't wait, so whatever model it waits for is cut short.
@@ -196,6 +206,8 @@ pub shareable service Office {
     /// `elsewhere` means that the next of its models may do better.
     fn answered(name: str, n: u64, event: harness.core.Event, model: str, elsewhere: bool)
     fn is_away(name: str) -> bool
+    /// Whether an order with this key came for the first time.
+    fn is_new(key: str) -> bool
     fn unreached(name: str) -> bool
     /// Which model to ask, and whoever asks has to say how that went with [[Office.sent]].
     fn next_model(name: str) -> u64
@@ -244,7 +256,7 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
                 b.desks[i].stop = true
                 // Whatever it would have said doesn't count any more.
                 b.cut(name)
-                let _ = b.away.remove(name)
+                b.stopped(name)
             }
             let event = if event is .Heard { key, from, text, trust, urgent: true, reply_to } {
                 let again = b.desks[i].urgent_key == key
@@ -482,6 +494,14 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
             b.line_up(i)
         }
         bell.wake()
+    }
+    fn is_new(key: str) -> bool {
+        board.with_mutex { mut b =>
+            if b.orders.contains(key) { return false }
+            if b.orders.len() >= ORDERS { let _ = b.orders.try_remove(0) }
+            b.orders.push(key.clone())
+            true
+        }
     }
     fn is_away(name: str) -> bool { board.with_mutex { mut b => b.away.contains(name) } }
     fn unreached(name: str) -> bool { board.with_mutex { mut b => b.unreached(name) } }

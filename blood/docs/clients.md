@@ -61,7 +61,7 @@ Times are milliseconds since 1970. Money is in millionths of a dollar. All text 
 | `{"to":"ada","say":"hello"}` | Say something as the owner. In the middle of her work she hears it at once, and an unfinished reply is dropped |
 | `{"to":"ada","say":"hello","key":"mine 17"}` | The same, with a name for the message. Sent twice with one key it counts once, so send it again if the connection ended before `kept` came |
 | `{"to":"ada","answer":7,"yes":true}` | Answer the question about call 7. The first answer counts |
-| `{"to":"ada","stop":true}` | End what she is doing |
+| `{"to":"ada","stop":true}` | End what she is doing. With a `key` it counts once, so what sends it again can't end something that she began since. `resume` too |
 | `{"to":"ada","resume":true}` | Go on after a pause. It allows what ran out once more |
 | `{"to":"ada","say":"What is this?","key":"mine 18","files":[{"path":"/home/sam/cat.png"}]}` | The same with files, up to 10 of 20 MB each. A small one can be in the line instead: `{"name":"b.txt","data":"BASE64"}`. If one can't be had, the whole message is refused with a reason |
 | `{"to":"ada","news":"text","from":"github"}` | Something from outside. A reader without tools sees it, never ada herself. `"urgent":true` doesn't wait for more to come, `"reply":true` has the owner told about it |
@@ -136,7 +136,8 @@ A text over 4,000 bytes has `"cut":true`. **`entry`** with `"n":N` gives the `th
 | `"change":"forget","key":"tea"` | Take a note or a reminder away. What was said stays in the log |
 | `"change":"forget","words":"…"` | Wipe everything with these words from what she can look up |
 | `"change":"allow","call":7` | Say yes to call 7, which waits for one, and never be asked for the same tool with the same arguments again. With `"any":true` for every call of this tool. It becomes an `allow` line in her settings |
-| `"change":"copy","to":"bea"` | A new agent with her life so far, or with `"before":N` the part before thing number N. `harness copy` gets the folder ready first, so use that |
+| `"change":"copy","to":"bea"` | A new agent with her life so far, or with `"before":N` the part before thing number N. `harness copy` gets the folder ready first, so use that. What was wiped is gone from the copy too |
+| `"change":"begin","notes":[{"key":"tea","text":"likes it green"}]` | A new agent that knows this much. `harness import` uses it, and gets the folder ready first |
 
 Nothing else of what she may do, spend and reach can be changed here. That is in her settings, which are files of yours.
 

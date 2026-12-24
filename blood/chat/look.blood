@@ -116,7 +116,7 @@ fn log_lines(things: Vec<std.json.Value>, offset: i64, last: str, times: bool) -
         let at = number(t, "at") + offset * 60_000
         let today = harness.core.day_text(at)
         if today != day { out.push("-- $today"); day = today }
-        let words = harness.line.plain(text(t, "text")).trim_end().replace("\n", if times { "\n       " } else { "\n" })
+        let words = harness.small.swap(harness.line.plain(text(t, "text")).trim_end(), "\n", if times { "\n       " } else { "\n" })
         let who = harness.line.brief_in(text(t, "who"), 60)
         let line = match text(t, "kind") {
             "said" => "$who: $words"

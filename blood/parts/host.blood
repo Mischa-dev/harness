@@ -386,7 +386,7 @@ fn Run.fetch_of(r: Run, op: std.json.Value) -> Fetch fails { harness.script.Tool
             for c in name.chars() { if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') { plain = false } }
             for c in value.chars() { if c < ' ' && c != '\t' { plain = false } }
             if !plain { fail wrong("`$name` can't be a header with that value") }
-            // These say where a request goes, where it ends, or that it is another kind than it looks like.
+            // These say where a request goes, where it ends, that it is another kind than it looks like, or how the answer is cut.
             if OUR_HEADERS.any({ h => h == name.lower() }) { fail wrong("a part can't set the header `$name`") }
             ask.headers.push("$name: $value")
         }
@@ -401,7 +401,9 @@ fn Run.fetch_of(r: Run, op: std.json.Value) -> Fetch fails { harness.script.Tool
     ask
 }
 
-const OUR_HEADERS: [str; 9] = ["host", "content-length", "transfer-encoding", "connection", "upgrade", "expect", "x-http-method-override", "x-http-method", "x-method-override"]
+/// The last four cut or pack an answer, and in a piece of a key, or a packed one, nobody would find the key to hide it.
+const OUR_HEADERS: [str; 13] = ["host", "content-length", "transfer-encoding", "connection", "upgrade", "expect", "x-http-method-override", "x-http-method", "x-method-override",
+    "range", "if-range", "accept-encoding", "te"]
 
 /// A host as a part names it: with `http://` in front if it is without encryption, and its port if that
 /// isn't the usual one.

@@ -378,7 +378,10 @@ class TheLimit(unittest.TestCase):
             forward.Forward(self.address, purse("d", 0.4), final=True, account=account).close()
         self.assertAlmostEqual(runs()[f"{name}/b"]["dollars"], 0.00112); self.assertEqual(runs()[f"{name}/b"]["held"], 0)
         # It goes on under its name. A new run can't take the place of one that has spent more.
-        way = forward.Forward(self.address, purse("b", 0.2), account=account); self.assertAlmostEqual(runs()[f"{name}/b"]["dollars"], 0.00112)
+        way = forward.Forward(self.address, purse("b", 0.2), account=account)
+        # Twice at the same time it would count what is set aside once and spend it twice.
+        with self.assertRaises(SystemExit) as why: forward.Forward(self.address, purse("b", 0.2), account=account)
+        self.assertIn("going on already", str(why.exception)); self.assertAlmostEqual(runs()[f"{name}/b"]["dollars"], 0.00112)
         way.close(); (pathlib.Path(self.tmp.name) / "b.spent.json").unlink()
         with self.assertRaises(SystemExit): forward.Forward(self.address, purse("b", 0.1), account=account)
         with self.assertRaises(RuntimeError): way.pass_on(self.BODY)

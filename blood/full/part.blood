@@ -33,7 +33,21 @@ pub fn part_program() -> u8 needs { Machine } {
     // `harness page`. Parts read pages too, so all of it is here anyway.
     if args.len() > 0 && args[0] == "page" { return harness.page.run(args[1..].to_vec()) }
     let root = std.sys.Env.var("HARNESS_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.harness"
-    try { if args.len() > 0 && args[0] == "import" { move_in(root, args)? } else if args.len() > 0 && args[0] == "copy" { copy_agent(root, args[1..].to_vec())?; 0 } else if args.len() > 0 && args[0] == "settings" { set_command(root, args[1..].to_vec())?; 0 } else if args.len() == 3 && args[0] == "new" && !args[2].starts_with("--") { unpack(root, args[1], args[2])? } else { part_command(root, args)? } } catch {
+    let (given, first) = (args.len(), if args.is_empty() { "" } else { args[0].clone() })
+    try {
+        match first {
+            // What someone types about the whole home, and not about parts. `harness` gives some of it another name on the way, because `check`,
+            // `remove` and `set` mean something else after `harness part`.
+            "import" => move_in(root, args)?
+            "copy" => { copy_agent(root, args[1..].to_vec())?; 0 }
+            "settings" => { set_command(root, args[1..].to_vec())?; 0 }
+            "check-home" => if check(root)? { 0 } else { 1 }
+            "review" if given == 2 => { review(root, args[1])?; 0 }
+            "remove-agent" if given == 2 => { remove(root, args[1])?; 0 }
+            "new" if given == 3 && !args[2].starts_with("--") => unpack(root, args[1], args[2])?
+            _ => part_command(root, args)?
+        }
+    } catch {
         Oops { what } => { std.sys.Stdio.eprintln(what); 1 }
         harness.settings.Problem { file, line, what } => { std.sys.Stdio.eprintln("$file:$line: $what"); 1 }
         std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1 }
@@ -76,9 +90,13 @@ fn part_command(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.s
             "remove" if given == 2 => {
                 let place = place_of(root, args[1])
                 if !harness.parts.is_name(args[1]) || !std.sys.Fs.exists(place)? { fail oops("There is no part called ${args[1]}.") }
-                let who = [name.clone() for name in harness.host.agents_in(root)? if mark_in(root, name, args[1]) is .Some(_)]
+                // One that broke off after the lines were gone is finished now, so it may be in none of them.
+                let cut = std.sys.Fs.exists("$root/parts/${args[1]}.going")?
+                let all = harness.host.agents_in(root)?
+                let who = [name.clone() for name in all if cut || mark_in(root, name, args[1]) is .Some(_)]
+                if !who.is_empty() { harness.line.put("$root/parts/${args[1]}.going", "")? }
                 for name in who { warn_of_jobs(root, name, args[1], "ends now") }
-                for name in who { change_settings(root, name, args[1], "", true)? }
+                for name in who { if mark_in(root, name, args[1]) is .Some(_) { change_settings(root, name, args[1], "", true)? } }
                 // The next part with this name may be somebody else's, and has no business with what this one kept.
                 try {
                     if !who.is_empty() { ensure_running(root)? }
@@ -87,7 +105,7 @@ fn part_command(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.s
                     Oops { what } => say("What it kept in them is still there. $what\n")
                     e => fail e
                 }
-                for end in ["", ".js", ".agreed", ".log"] { std.sys.Fs.remove_tree("$root/parts/${args[1]}$end")? }
+                for end in [".log", ".agreed", ".going", "", ".js"] { std.sys.Fs.remove_tree("$root/parts/${args[1]}$end")? }
                 say("${args[1]} is gone.\n")
             }
             _ => { std.sys.Stdio.eprintln(PART_USAGE.trim_end()); return 2 }

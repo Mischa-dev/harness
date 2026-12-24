@@ -54,7 +54,7 @@ fn Keys.feed(mut k: Keys, bytes: [u8], over: bool) -> Vec<Key> {
             if k.paste is .Some(p) { let more = p.clone(); more.push_bytes(b[at..end]); k.paste = .Some(more) }
             if end == b.len() || b.len() - end < mark.len() { at = end; break }
             let got = std.mem.take(mut k.paste)
-            if got is .Some(p) { out.push(.Paste(std.text.from_utf8_lossy(p.view_of()).replace("\r\n", "\n").replace("\r", "\n"))) }
+            if got is .Some(p) { out.push(.Paste(harness.small.swap(harness.small.swap(std.text.from_utf8_lossy(p.view_of()), "\r\n", "\n"), "\r", "\n"))) }
             at = end + mark.len()
             continue
         }
@@ -105,7 +105,7 @@ priv fn after_esc(b: [u8], over: bool) -> (Option<Key>, u64) {
             let end: u64 = 2
             while end < b.len() && b[end] < 0x40 { end += 1 }
             if end >= b.len() { return (.None, if over || end > 32 { b.len() } else { 0 }) }
-            let numbers: Vec<u64> = [n.parse_u64() ?? 0 for n in std.text.from_utf8_lossy(b[2..end]).replace(":", ";").split(";")]
+            let numbers: Vec<u64> = [n.parse_u64() ?? 0 for n in harness.small.swap(std.text.from_utf8_lossy(b[2..end]), ":", ";").split(";")]
             let first = numbers[0]
             let with = if numbers.len() > 1 { numbers[1] } else { 1 }
             let key: Option<Key> = match b[end] {

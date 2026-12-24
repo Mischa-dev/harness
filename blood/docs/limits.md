@@ -20,6 +20,7 @@ A running harness also uses these:
 - **The page takes 11 MB of files with a message.** It makes large pictures smaller. `/file` in the terminal and `harness ask --file` take 20 MB. Neither the page nor the terminal shows pictures.
 - **A note you leave** is in sight when a conversation begins, and later only comes up when its words fit what you say.
 - **A stop within a moment of sending** can come before the agent has begun. Then it does nothing, and you have to stop it again.
+- **What a stopped answer cost** is never said by a provider. It counts as what went out and 1,000 tokens for each second begun, which is more than nearly every model writes, so her daily limit can only be reached too early.
 - **The C library is the small agent.** It has your tools, notes, reminders and history, but no programs, MCP or workers, and a message can't interrupt a call that is under way. It still needs the broker beside it. There is no WASM build.
 - **No sound.** A recording is kept, and nothing here listens to it. A part can, and [channels](channels.md#voice) shows how.
 - **PDFs are read as text,** by `pdftotext` if it is installed. Scans and drawings in them are lost. Office documents can't be read.

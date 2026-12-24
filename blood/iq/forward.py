@@ -17,6 +17,14 @@ AGAIN = (408, 409, 429, 500, 502, 503, 504)
 ACCOUNT = pathlib.Path(__file__).resolve().parent.parent / "evals" / "account.json"
 
 
+def alone(path):
+    """Two runs with one name would each think that all the money set aside is theirs. The lock goes with whoever holds what this gives back."""
+    lock = open(f"{path}.lock", "w")
+    try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError: sys.exit(f"a run with {path} is going on already")
+    return lock
+
+
 class Account:
     """What all paid runs cost together. A run sets aside the most it may cost before its first call, and gives back what it
     didn't need. If it dies it gives nothing back, until it is started again under its name."""
@@ -70,7 +78,10 @@ class Purse:
     def __init__(self, most, price, path):
         path = pathlib.Path(path)
         self.most, self.price, self.path, self.held, self.lock = most, price, path, 0.0, threading.Lock()
-        self.spent = json.loads(path.read_text()) if path.exists() else {"dollars": 0.0, "calls": 0, "input": 0, "cached": 0, "output": 0, "models": [], "unknown": 0}
+        self.read()
+
+    def read(self):
+        self.spent = json.loads(self.path.read_text()) if self.path.exists() else {"dollars": 0.0, "calls": 0, "input": 0, "cached": 0, "output": 0, "models": [], "unknown": 0}
 
     def hold(self, body):
         """Sets aside the most this call can cost, or answers None. A token has at least one byte, but on average four, so two is on the safe side."""
@@ -133,7 +144,9 @@ class Forward:
         outer = self; self.address, self.purse, self.waits, self.trouble = address, purse, waits, None
         self.name = f"{purse.path.resolve().parent.name}/{purse.path.name.split('.')[0]}"
         self.account, self.is_open = account or (None if on_this_machine(address) else Account()), False
-        if self.account: self.account.open(self.name, purse.most, purse.spent["dollars"], model, final); self.is_open = True
+        if self.account:
+            # What it had spent may have changed until this run had it for itself.
+            self.alone = alone(purse.path); purse.read(); self.account.open(self.name, purse.most, purse.spent["dollars"], model, final); self.is_open = True
         class Handler(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
             def log_message(self, *_): pass
@@ -144,7 +157,7 @@ class Forward:
         self.server = Server(("127.0.0.1", 0), Handler)
 
     def close(self):
-        if self.is_open: self.is_open = False; self.account.close(self.name, self.purse.spent["dollars"] + self.purse.held)
+        if self.is_open: self.is_open = False; self.account.close(self.name, self.purse.spent["dollars"] + self.purse.held); self.alone.close()
 
     def pass_on(self, body):
         if self.account and not self.is_open: raise RuntimeError("this run is over, so it can't spend anything")

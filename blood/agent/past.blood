@@ -456,7 +456,7 @@ fn gather_from(last: harness.store.Last, state: harness.core.State, rules: harne
     }
     harness.small.sort(mut best) { a, b => if a.n == b.n { a.part < b.part } else { a.n < b.n } }
     if standing.is_empty() && best.is_empty() { return "" }
-    let out = "${harness.core.FROM_BEFORE} Later words count over earlier ones. If you need more, use recall."
+    let out = "${harness.core.FROM_BEFORE} What is later counts, and that can also be a note or this conversation. If you need more, use recall."
     if !standing.is_empty() { out.push("\nWhat your owner asked for at some time:") }
     for p in standing { out.push(line(p, rules.offset)) }
     if !best.is_empty() { out.push("\nWhat was said about this:") }
@@ -569,7 +569,7 @@ priv fn has_words(e: harness.core.Event, low: str) -> bool {
 
 /// Every line of it is marked, so nobody's words can pass for the runtime's own.
 priv fn line(p: Passage, offset: i32) -> str {
-    "\n[${harness.core.day_text(p.at + offset.to_i64() * 60_000)}] ${p.who}:\n> ${p.text.replace("\r", "").replace("\n", "\n> ")}"
+    "\n[${harness.core.day_text(p.at + offset.to_i64() * 60_000)}] ${p.who}:\n${harness.core.quoted(p.text)}"
 }
 
 /// The last two things that were said in the conversation.

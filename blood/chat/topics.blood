@@ -187,7 +187,7 @@ _harness() {
     local word=$${COMP_WORDS[COMP_CWORD]} words=
     if [ "$$COMP_CWORD" = 1 ]; then words="$NAMES"
     else case "$${COMP_WORDS[1]}" in
-        ${WITH_AGENT.replace(" ", "|")}) [ "$$COMP_CWORD" = 2 ] && words=$$($agents) ;;
+        ${harness.small.swap(WITH_AGENT, " ", "|")}) [ "$$COMP_CWORD" = 2 ] && words=$$($agents) ;;
         help) words="chat setup agents keys models memory money web phone scripts files parts" ;;
         model) [ "$$COMP_CWORD" = 2 ] && words="offers add use remove price try" ;;
         completion) words="bash zsh fish" ;;
@@ -201,7 +201,7 @@ complete -F _harness harness
 _harness() {
     if (( CURRENT == 2 )); then compadd $NAMES; return; fi
     case "$${words[2]}" in
-        ${WITH_AGENT.replace(" ", "|")}) (( CURRENT == 3 )) && compadd $${(f)"$$($agents)"} ;;
+        ${harness.small.swap(WITH_AGENT, " ", "|")}) (( CURRENT == 3 )) && compadd $${(f)"$$($agents)"} ;;
         help) compadd chat setup agents keys models memory money web phone scripts files parts ;;
         model) (( CURRENT == 3 )) && compadd offers add use remove price try ;;
         completion) compadd bash zsh fish ;;

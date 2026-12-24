@@ -336,8 +336,7 @@ priv fn Exchange.relay(mut x: Exchange, mut hub: Hub) -> bool needs { Machine } 
         match x.provider.read(mut hub.piece) {
             .Some(_) => {
                 moved = true
-                if x.hides { hub.settings.routes[x.route].credential.hide(mut hub.piece, mut x.half) }
-                if (try x.take_answer(hub.piece, hub.settings.routes[x.route].in_path)) is .Err(_) {
+                if (try x.take_answer(hub.piece, hub.settings.routes[x.route].in_path, hub.settings.routes[x.route].credential)) is .Err(_) {
                     x.refuse(502, "the provider's answer is malformed", hub.now)
                     return true
                 }
@@ -357,29 +356,40 @@ priv fn Exchange.relay(mut x: Exchange, mut hub: Hub) -> bool needs { Machine } 
 }
 
 /// Takes in what the provider sent: its head, then its body.
-priv fn Exchange.take_answer(mut x: Exchange, piece: [u8], quiet: bool) fails { BadHttp } {
+priv fn Exchange.take_answer(mut x: Exchange, piece: [u8], quiet: bool, key: Secret) fails { BadHttp } {
     if x.stage == .Answering {
-        let taken = x.response.pass(piece, mut x.caller.out)?
+        let taken = x.pass_answer(piece, key)?
         // Anything past the end belongs to no call.
         if taken < piece.len() { x.reusable = false }
         return
     }
     x.head.push_bytes(piece)
     while head_end(x.head, 0) is .Some(end) {
+        let seen: u64 = 0
+        if x.hides { key.hide(mut x.head, 0, end, mut seen) }
         let reply = Reply.pass(x.head.view_range(0, end), quiet, mut x.caller.out)?
         if reply.status == 101 { fail BadHttp {} }
         if reply.status >= 200 {
             x.stage = .Answering
             x.response = reply.body
-            let rest = x.head.view_range(end, x.head.len())
-            x.reusable = x.response.pass(rest, mut x.caller.out)? == rest.len() && reply.reusable
-            x.head = std.bytes.Bytes.new()
+            let head = std.mem.replace(mut x.head, std.bytes.Bytes.new())
+            let rest = head.view_range(end, head.len())
+            x.reusable = x.pass_answer(rest, key)? == rest.len() && reply.reusable
             return
         }
         // An interim answer, such as 100 or 103, says nothing the caller needs.
         x.head.consume(end)
     }
     if x.head.len() > MAX_HEAD { fail BadHttp {} }
+}
+
+/// Part of the answer's body. The key is looked for in what the provider wrote, and not in how it was cut into chunks.
+priv fn Exchange.pass_answer(mut x: Exchange, piece: [u8], key: Secret) -> u64 fails { BadHttp } {
+    if !x.hides { return x.response.pass(piece, mut x.caller.out)? }
+    let half = x.half
+    let taken = x.response.pass_through(piece, mut x.caller.out) { mut out, from, to => key.hide(mut out, from, to, mut half) }?
+    x.half = half
+    taken
 }
 
 /// The provider's connection ended early.

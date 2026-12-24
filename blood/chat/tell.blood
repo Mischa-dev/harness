@@ -57,7 +57,7 @@ fn all_of(with: str) -> Vec<str> {
 }
 
 /// Tabs too, since they can push something out of sight.
-priv fn spell(line: str) -> str { harness.line.spelled(line).replace("\t", "\\t") }
+priv fn spell(line: str) -> str { harness.small.swap(harness.line.spelled(line), "\t", "\\t") }
 
 /// `3 steps: look, read x2`
 fn summary(steps: Vec<Step>) -> str {

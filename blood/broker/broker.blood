@@ -32,6 +32,8 @@ pub linear struct Broker {
     /// The file with the settings, and what it was like when it was read.
     priv file: str
     priv read_as: (i64, i64, u64)
+    /// What was wrong with it the last time, so that it is said once.
+    priv wrong: str
 }
 
 /// The folder a file is in. Empty for the one this program runs in.
@@ -52,7 +54,7 @@ pub fn Broker.new(move settings: Settings, move watch: Watch, file: str) -> Brok
     for i in 0..settings.routes.len() { paths.push_linear(Path.new(settings.routes[i].upstream)) }
     Broker {
         hub: Hub { settings, paths, watch, tls: .None, piece: std.bytes.Bytes.with_capacity(PIECE), now: 0 },
-        exchanges: Vec.new_linear<Exchange>(), low: 0, doors: Vec.new_linear<Door>(), unfinished: [], next_tick: std.u64.MAX, file: file.clone(), read_as: looks(file),
+        exchanges: Vec.new_linear<Exchange>(), low: 0, doors: Vec.new_linear<Door>(), unfinished: [], next_tick: std.u64.MAX, file: file.clone(), read_as: looks(file), wrong: "",
     }
 }
 
@@ -145,19 +147,22 @@ priv fn Broker.tick(mut b: Broker) needs { Machine } {
 }
 
 /// Reads the settings again if they have changed, once nobody is in the middle of a call. With a mistake in them the old
-/// ones stay.
+/// ones stay, and it looks again at every call, because what is missing may be another file.
 priv fn Broker.look_again(mut b: Broker) needs { Machine, std.sys.Stdio } {
     let now = looks(b.file)
     if now == b.read_as || b.exchanges.any({ x => !x.is_over() }) { return }
-    b.read_as = now
     let problems: Vec<Problem> = []
-    let text = read_trusted(b.file) catch { Unusable { why } => { say("settings: $why. The old ones stay\n"); return } }
+    let text = read_trusted(b.file) catch { Unusable { why } => { b.complain("settings: $why. The old ones stay\n"); return } }
     let new = Settings.read(text, folder_of(b.file), mut problems)
     if !problems.is_empty() {
-        for p in problems { say("settings line ${p.line}: ${p.what}. The old ones stay\n") }
+        let all = ""
+        for p in problems { all.push("settings line ${p.line}: ${p.what}. The old ones stay\n") }
+        b.complain(all)
         new.wipe()
         return
     }
+    b.read_as = now
+    b.wrong = ""
     let paths: Vec<Path> = Vec.new_linear<Path>()
     for i in 0..new.routes.len() { paths.push_linear(Path.new(new.routes[i].upstream)) }
     Vec.drain_with(std.mem.replace(mut b.hub.paths, move paths)) { move path => path.close() }
@@ -165,6 +170,8 @@ priv fn Broker.look_again(mut b: Broker) needs { Machine, std.sys.Stdio } {
     if new.ca_file != b.hub.settings.ca_file { b.hub.tls = .None }
     std.mem.replace(mut b.hub.settings, move new).wipe()
 }
+
+priv fn Broker.complain(mut b: Broker, what: str) needs { std.sys.Stdio } { if b.wrong != what { say(what); b.wrong = what.clone() } }
 
 /// Takes in the callers waiting at a door, as far as there is room. The others wait there.
 priv fn Broker.let_in(mut b: Broker, door: u64) needs { Machine, std.sys.Stdio } {

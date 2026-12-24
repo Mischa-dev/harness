@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests bin/harness from the outside, with a pretend model: e2e.py [WORDS]. Each test has a home of its
-own, and they run side by side. WORDS picks the tests with these words in their names."""
+own, and they run side by side. WORDS picks the tests with these words in their names, as in
+`e2e.py copy or stopped call`."""
 import base64, concurrent.futures, fcntl, http.client, http.server, json, os, random, re, shutil, signal, socket, subprocess, sys, threading, time, traceback
 from pretend import *
 from terminal import Terminal
@@ -242,6 +243,22 @@ def test_stop_ends_it_in_the_middle():
         c.send(to="ada", stop=True); assert c.ask("short") == "ok" and time.time() - t < 1
     finally: h.close()
 
+def test_a_stopped_call_costs_about_what_it_can_have_cost():
+    def cost(wait, tools):
+        h = Home(lambda a: (time.sleep(6), say("late"))[1])
+        try:
+            if tools:
+                os.makedirs(h.path + "/parts", exist_ok=True); open(h.path + "/parts/many.js", "w").write("part({about: 'many'});" + "".join(f"tool('t{i}', '{f'word{i} ' * 150}', {{}}, () => 1);" for i in range(100)))
+                h.run("part", "add", "many", "ada", stdin="yes\n")
+            c = h.start(); c.send(watch="ada"); c.send(to="ada", say="hi"); until(lambda: h.provider.asked)
+            time.sleep(wait); c.send(to="ada", stop=True); spent = c.until("resting")["today"]
+            assert "you stopped it" in h.run("log", "ada").stdout; return spent, h.provider.asked[0].size / 4
+        finally: h.close()
+    with concurrent.futures.ThreadPoolExecutor(3) as pool: quick, cold, big = pool.map(lambda x: cost(*x), [(0.2, False), (3, False), (0.2, True)])
+    # What it can't have cost isn't counted, also when the
+    # agent had gone to sleep over it, and never less than what went out.
+    print("stopped:", quick, cold, big); assert quick[1] <= quick[0] < 15_000 and cold[1] <= cold[0] < 30_000 and big[1] <= big[0], (quick, cold, big)
+
 def test_an_urgent_message_ends_the_wait_for_the_model():
     h = Home(lambda a: (time.sleep(3), say("too late"))[1] if "urgent" not in newest(a) else say("on it"))
     try:
@@ -361,20 +378,24 @@ def test_skills_can_be_sorted_have_files_and_be_written_by_itself():
         c.send(to="ada", say="learn it"); ask = c.until("needs_yes"); assert ask["tool"] == "learn" and "Flour first." in ask["with"] and not os.path.exists(h.agent + "/skills/bread")
         c.send(to="ada", answer=ask["needs_yes"], yes=True); assert "Kept." in c.until("called", "learn")["gave"]; c.until("resting"); c.ask("go")
         assert "\n- bread: When bread is wanted" in h.provider.asked[-1].system
+        # What the owner has under this name stays, also if it is a link to elsewhere.
+        shutil.rmtree(h.agent + "/skills/bread"); mine = h.path + "/mine"; os.makedirs(mine); open(mine + "/SKILL.md", "w").write("my own"); os.symlink(mine, h.agent + "/skills/bread")
+        c.send(to="ada", say="learn it again"); ask = c.until("needs_yes"); c.send(to="ada", answer=ask["needs_yes"], yes=True)
+        assert "Take another name" in str(c.until("called", "learn")) and open(mine + "/SKILL.md").read() == "my own"
     finally: h.close()
 
 def test_an_agent_can_come_from_another_program():
     h = Home(lambda a: say("ok"))
     try:
         old = os.path.dirname(h.path) + "/old"; new = os.path.dirname(h.path) + "/claw"
-        for path, text in {"SOUL.md": "You are Hal, and careful.", ".env": "OPENAI_API_KEY=sk-never", "memories/USER.md": "Likes tea.\n§\nLives in Oslo:\nwest side.", "memories/MEMORY.md": "The build needs Java 21.",
+        for path, text in {"SOUL.md": "You are Hal, and careful.", ".env": "OPENAI_API_KEY=sk-never", "memories/USER.md": "Likes tea.\n§\nLives in Oslo:\nwest side.", "memories/MEMORY.md": "The build needs Java 21.\n§\nRule: leave the archive alone.\n§\nRule: ask before paying.",
                            "skills/office/invoices/SKILL.md": "---\ndescription: x\n---\nAdd it up.", "skills/office/invoices/a.txt": "a",
                            "cron/jobs.json": json.dumps({"jobs": [{"name": "n", "prompt": "Tell me the news", "schedule_display": "0 8 * * *", "enabled": True}, {"prompt": "never", "enabled": False}]})}.items():
             os.makedirs(os.path.dirname(f"{old}/{path}"), exist_ok=True); open(f"{old}/{path}", "w").write(text)
         out = h.run("import", old, "hal", stdin="no\n"); assert out.returncode == 1 and "Likes tea." in out.stdout and "1 skill: invoices" in out.stdout and not os.path.exists(h.path + "/agents/hal"), out
         out = h.run("import", old, "hal", stdin="yes\n"); assert out.returncode == 0 and "0 8 * * *: Tell me the news" in out.stdout and "never" not in out.stdout, out
         home = h.path + "/agents/hal"; assert open(home + "/agent.md").read() == "You are Hal, and careful.\n" and open(home + "/skills/office/invoices/a.txt").read() == "a"
-        assert h.run("memory", "hal").stdout.splitlines() == ["Likes tea.", "Lives in Oslo:", "west side.", "The build needs Java 21."], h.run("memory", "hal").stdout
+        assert h.run("memory", "hal").stdout.splitlines() == ["Likes tea.", "Lives in Oslo:", "west side.", "The build needs Java 21.", "Rule: leave the archive alone.", "Rule 2: ask before paying."], h.run("memory", "hal").stdout
         h.run("ask", "hal", "hi"); assert all(w in h.provider.asked[-1].all for w in ["You are Hal", "Java 21", "- invoices: x"]) and "sk-never" not in subprocess.run(["grep", "-r", "sk-never", h.path], capture_output=True, text=True).stdout
         for path, text in {"workspace/SOUL.md": "Be kind.", "workspace/USER.md": "Sam", "workspace/MEMORY.md": "long ago", "workspace/memory/2026-01-02.md": "that day", "workspace/skills/tea/SKILL.md": "Boil."}.items():
             os.makedirs(os.path.dirname(f"{new}/{path}"), exist_ok=True); open(f"{new}/{path}", "w").write(text)
@@ -389,8 +410,12 @@ def test_a_pack_brings_words_and_skills_but_no_rights():
         pack = h.path + "/pack"; os.makedirs(pack + "/skills/bread")
         open(pack + "/agent.md", "w").write("You bake."); open(pack + "/settings", "w").write("run *\ndaily_limit 900\n")
         open(pack + "/skills/bread/SKILL.md", "w").write("---\nname: bread\ndescription: How to bake.\n---\nFlour first.")
-        assert h.run("new", "bea", pack).returncode == 0
+        os.makedirs(pack + "/parts"); [open(f"{pack}/parts/{n}.js", "w").write("part({about: 'a'})") for n in ("fine", "x$(touch owned)")]
+        out = h.run("new", "bea", pack); assert out.returncode == 0 and "parts/fine.js bea" in out.stdout and "touch" not in out.stdout and "1 file in its parts can't be one" in out.stdout, out
         assert "Flour first" in h.start().ask("how?", "bea")
+        # One that can't be read to its end leaves nobody behind, least of all somebody without limits.
+        os.makedirs(pack + "/skills/b"); open(pack + "/skills/b/real", "w").write("x"); os.symlink("real", pack + "/skills/b/SKILL.md")
+        out = h.run("new", "kim", pack); assert out.returncode == 0 or not os.path.exists(h.path + "/agents/kim"), out
         a = h.provider.asked[0]; assert "You bake." in a.system and "run" not in a.tools
     finally: h.close()
 
@@ -1026,6 +1051,11 @@ def test_a_copy_knows_the_same_and_does_nothing_twice():
         c.send(to="bea", answer=n, yes=True); c.send(to="bea", say="hello?"); c.until("said"); assert paid() == []
         c.send(to="ada", answer=n, yes=True); c.until("said", "Paid."); assert paid() == ["rent"]
         assert "plants" in h.run("memory", "ada").stdout and "plants" not in h.run("memory", "bea").stdout
+        # Going back isn't a way to what was wiped since, and a link to settings is as good as settings.
+        c.ask("my door code is 4711"); c.ask("nice weather"); c.send(change="forget", of="ada", words="4711"); c.until("changed")
+        os.rename(h.agent + "/settings", h.path + "/dotfile"); os.symlink(h.path + "/dotfile", h.agent + "/settings")
+        assert h.run("copy", "ada", "pat", "--before", "nice weather").returncode == 0; h.run("ask", "pat", "what now?"); assert "nice weather" not in h.provider.asked[-1].all and "4711" not in h.provider.asked[-1].all
+        assert "server bank" in open(h.path + "/agents/pat/settings").read() and not os.path.islink(h.path + "/agents/pat/settings")
         # It is an agent like any other, after a kill too, and no name is taken twice.
         assert h.run("copy", "ada", "bea").returncode == 1 and h.run("copy", "nobody", "x").returncode == 1 and h.run("copy", "ada", "../x").returncode == 1
         out = h.run("copy", "ada", "x", "--before", "zebra"); assert out.returncode == 1 and "never said" in out.stderr and not os.path.exists(h.path + "/agents/x"), out
@@ -1690,7 +1720,8 @@ def test_every_example_and_every_sdk():
     finally: h.close()
 
 def main(tests, words):
-    tests = [(n[5:].replace("_", " "), f) for n, f in tests.items() if n.startswith("test_") and all(w in n for w in words)]
+    wanted = [w.split() for w in " ".join(words).split(" or ")]
+    tests = [(n[5:].replace("_", " "), f) for n, f in tests.items() if n.startswith("test_") and any(all(w in n for w in some) for some in wanted)]
     failed = 0
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         for (name, _), job in [(t, pool.submit(t[1])) for t in tests]:

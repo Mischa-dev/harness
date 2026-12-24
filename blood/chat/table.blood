@@ -11,14 +11,14 @@ priv fn cells_of(line: str) -> Vec<str> {
     let out: Vec<str> = []
     let from: u64 = 1
     for i in 1..t.len() + 1 {
-        if i == t.len() || t.byte(i) == '|' && t.byte(i - 1) != '\\' { out.push(t[from..i].trim().replace("\\|", "|")); from = i + 1 }
+        if i == t.len() || t.byte(i) == '|' && t.byte(i - 1) != '\\' { out.push(harness.small.swap(t[from..i].trim(), "\\|", "|")); from = i + 1 }
     }
     out
 }
 
 /// The line under the names of the columns.
 priv fn is_rule(cells: Vec<str>) -> bool {
-    !cells.is_empty() && cells.all({ c => c != "" && c.contains("-") && c.replace("-", "").replace(":", "") == "" })
+    !cells.is_empty() && cells.all({ c => c != "" && c.contains("-") && harness.small.swap(harness.small.swap(c, "-", ""), ":", "") == "" })
 }
 
 /// These rows laid out. If they are too wide, each becomes a list of its cells. What isn't a table stays as it is.

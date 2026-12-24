@@ -30,7 +30,7 @@ fn welcome(root: str) -> u8 needs { Machine } fails { Oops, harness.settings.Pro
         say("\n${strong("What does it cost?", color)}\n")
         tell("Dollars for a million tokens, in and out, as in the provider's price list. The daily limit counts with that, and without it nothing is counted.", NONE)
         loop {
-            let parts = [p.clone() for p in line_of("Both numbers, or enter for later", "")?.replace("$$", "").replace(",", " ").split(" ") if p != ""]
+            let parts = [p.clone() for p in harness.small.swap(harness.small.swap(line_of("Both numbers, or enter for later", "")?, "$$", ""), ",", " ").split(" ") if p != ""]
             if parts.is_empty() { say("Then what it costs counts towards no limit, until you say so with: harness model price\n"); break }
             if parts.len() == 2 && is_price(parts[0]) && is_price(parts[1]) { cost = (parts[0].clone(), parts[1].clone()); break }
             say("Two numbers, such as: 3 15\n")
@@ -63,7 +63,7 @@ priv fn reach(root: str, way: Way, name: str, from_outside: str, color: bool) ->
     loop {
         if known != "" && yes("There is a key in $name. Use it?")? { key = known.clone() } else {
             tell(if at_home { "If it needs no key, press enter." } else { "The key goes into a file that only you can read. The broker sends it along, and agents never see it. Enter alone goes back to the providers." }, NONE)
-            key = read_key(way.upstream.replace("https://", "").replace("http://", "")) catch { std.sys.IoError { .. } => fail oops("\nNothing was set up."), Oops { what } => { tell(what, WARN); known = ""; continue } }
+            key = read_key(harness.small.swap(harness.small.swap(way.upstream, "https://", ""), "http://", "")) catch { std.sys.IoError { .. } => fail oops("\nNothing was set up."), Oops { what } => { tell(what, WARN); known = ""; continue } }
             if key == "" && !at_home { return .None }
         }
         known = ""
@@ -120,7 +120,7 @@ priv fn zone_here() -> str needs { std.sys.Env, std.sys.Fs } {
     let said = std.sys.Env.var("TZ") ?? ""
     if said != "" && is_zone(said) { return said }
     let there: Option<str> = try std.sys.Fs.read_link("/etc/localtime")
-    if there is .Some(path) { let at: Option<u64> = try path.find("/zoneinfo/"); if at is .Some(i) { let zone = path[i + 10..].clone(); return zone.replace("Etc/", "") } }
+    if there is .Some(path) { let at: Option<u64> = try path.find("/zoneinfo/"); if at is .Some(i) { let zone = path[i + 10..].clone(); return harness.small.swap(zone, "Etc/", "") } }
     ""
 }
 

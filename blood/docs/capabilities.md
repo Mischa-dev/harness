@@ -21,6 +21,7 @@ This comes from reading their code and documents, not from trying every feature.
 | Reminders | yes, also repeating | yes | once only | yes, also repeating | yes | yes |
 | Quiet hours and a daily number of messages | yes | partly | no | no | partly, one unasked alert a day | yes |
 | Skills | yes | no | yes | yes | partly | yes |
+| A copy that knows the same, also as of an earlier moment | yes | no | no | no | no | no |
 | Goals over days with a plan | yes, a part of the assistant | partly, Workspace tasks | no | partly, a board in Hearth | partly | yes |
 | Learns from your yes and no | partly, a yes can be for good, and it writes skills if you let it | only + memory | no | no | yes | yes |
 

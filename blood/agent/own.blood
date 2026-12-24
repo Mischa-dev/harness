@@ -158,7 +158,7 @@ priv fn remind(args: std.json.Value, me: harness.policy.Caller) -> harness.polic
         me.now + std.num.clamp<i64>(m, 1, 5_256_000) * 60_000
     } else {
         let written = text(args, "at")
-        let parsed: Option<std.time.Timestamp> = try std.time.parse_rfc3339("${written.replace(" ", "T")}:00Z")
+        let parsed: Option<std.time.Timestamp> = try std.time.parse_rfc3339("${harness.small.swap(written, " ", "T")}:00Z")
         let .Some(t) = parsed else { fail problem("give `at` as YYYY-MM-DD HH:MM, or `in_minutes`") }
         t.ns / 1_000_000 - me.rules.offset.to_i64() * 60_000
     }

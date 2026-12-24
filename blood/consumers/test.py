@@ -7,7 +7,7 @@ import base64, concurrent.futures, email, email.message, email.policy, glob, htt
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "full"))
 import e2e
-from e2e import Home, call, say, results, newest, slowly
+from e2e import Home, call, say, results, newest, slowly, until
 
 def take(h, pack, more=""):
     """Makes `ada` an agent of this kind."""
@@ -213,6 +213,24 @@ def test_only_the_owner_stops_a_teammate_from_afar():
         q = t.ws.write("u-1", "are you there?", room=""); assert t.wait(lambda: t.ws.answers(q)) == ["Back again."]
         assert not any("/stop" in newest(a) for a in t.h.provider.asked)
     finally: t.close()
+
+def test_nobody_can_make_a_channel_deaf():
+    sys.path.insert(0, str(HERE.parent / "sdk/python")); import harness_channel as hc
+    h = Home(lambda a: (time.sleep(3), say("long work done"))[1] if "long work" in newest(a) else say("ok")); c = h.start()
+    try:
+        os.makedirs(h.path + "/channels/pigeon", 0o700); open(h.path + "/people", "w").write("person owner\naccount pigeon:boss\nperson lee\naccount pigeon:lee\n")
+        ch = hc.Channel("pigeon", home=h.path); said, queue, brought = [], [("stranger", "1", "/stop"), ("lee", "2", "/stop"), ("boss", "3", "/stop"), ("boss", "4", "hello")], []
+        @ch.speaks
+        def send(m): said.append((m.to, m.text)); raise hc.Never("they don't want to hear from us")
+        @ch.listens
+        def hear():
+            while queue: ch.bring(*queue[0]); brought.append(queue.pop(0)[1])
+            time.sleep(0.05)
+        threading.Thread(target=ch._keep, args=(hear,), daemon=True).start()
+        until(lambda: brought == ["1", "2", "3", "4"]); assert said == [("lee", "Only my owner can do that."), ("boss", "Stopped.")], said
+        # The same order once more, because nobody was sure of it, ends nothing that was begun since.
+        time.sleep(0.5); c.send(to="ada", say="long work"); until(lambda: any("long work" in newest(a) for a in h.provider.asked)); queue.append(("boss", "3", "/stop")); c.until("said", "long work done")
+    finally: h.close()
 
 def read_if_there(path):
     try: return open(path).read()

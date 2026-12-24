@@ -6,22 +6,46 @@ namespace harness.agent
 const PIECE: u64 = 65_536
 
 /// Gives `to` the life of `from` up to thing number `until`, or up to the last moment before that at which it rested. Whatever
-/// was planned, handed out or waiting for a yes stays with `from` alone. Answers false if `to` has a life already.
+/// was planned, handed out or waiting for a yes stays with `from` alone. What was wiped since is wiped there too. Answers false if `to` has a
+/// life already.
 pub fn copy(from: str, to: str, until: u32) -> bool needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, Unreadable } {
     let s = harness.core.State {}
     let end: u32 = 0
     each_of(from, 0) { n, e => if n < until { s.apply(e); if rests(s) { end = n + 1 } } }?
     let life: Vec<harness.store.Past> = []
     let (body, before) = (std.bytes.Bytes.new(), 0u32)
+    let now = std.sys.Clock.wall().ns / 1_000_000
+    let then = harness.core.State {}
     each_of(from, 0) { n, e =>
         if n < end {
+            then.apply(e)
             pack(e, mut body)
             if body.len() >= PIECE { life.push(.{ before, body: std.mem.replace(mut body, std.bytes.Bytes.new()) }); before = n + 1 }
+        } else {
+            // Going back to before something was said isn't a way back to what somebody wanted gone.
+            let gone: Vec<harness.core.Event> = match e.event {
+                .Wiped { words } => {
+                    let low = words.lower()
+                    let all: Vec<harness.core.Event> = [.Forgot { key: n.key.clone() } for n in then.notes if n.text.lower().contains(low) || n.key.lower().contains(low)]
+                    all.push(e.event.clone())
+                    all
+                }
+                .Struck { entries } => [.Struck { entries: [n for n in entries if n < end] }]
+                _ => []
+            }
+            for g in gone { pack(.{ at: now, event: g.clone() }, mut body) }
         }
     }?
-    pack(.{ at: std.sys.Clock.wall().ns / 1_000_000, event: .Parted { from: from.clone() } }, mut body)
+    pack(.{ at: now, event: .Parted { from: from.clone() } }, mut body)
     life.push(.{ before, body })
     harness.store.Shelf.born(to, 0, life, [])?
+}
+
+/// Someone new who knows these things from the beginning. False if there is a life by that name.
+pub fn begin(name: str, notes: Vec<(str, str)>) -> bool needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
+    let body = std.bytes.Bytes.new()
+    for n in notes { pack(.{ at: std.sys.Clock.wall().ns / 1_000_000, event: .Noted { key: n.0.clone(), text: n.1.clone() } }, mut body) }
+    harness.store.Shelf.born(name, 0, if notes.is_empty() { [] } else { [.{ before: 0, body }] }, [])?
 }
 
 /// Whether it is between two turns, with nothing left to answer.

@@ -229,7 +229,7 @@ on("call", ({ name, args }) => {
 | `host.call(name, args)` | needs that tool | uses a tool of the agent, and gives what it says. `look({"path":"a.txt"})` reads a file or a folder. [All tools](#the-tools-of-an-agent) |
 | `host.run(calls)` | needs those tools | several at once, such as `reply.calls`. It gives one message with all results |
 | `host.recall(words)` | needs the tool `recall` | searches everything that was |
-| `host.fetch(url, more)` | needs that host | `more` is `method`, `headers`, `body`, `secret`. It gives `status`, `text` and `json()`. A `body` needs a `method` other than `GET` |
+| `host.fetch(url, more)` | needs that host | `more` is `method`, `headers`, `body`, `secret`. It gives `status`, `text` and `json()`. A `body` needs a `method` other than `GET`. Headers that say how a request travels or which part of an answer it wants are refused, such as `Host` and `Range` |
 | `host.wake(text)` | everywhere | wakes the agent with these words |
 | `host.say(text, to)` | a job, needs the tool `say` | sends a message, to the owner unless you say to whom |
 | `host.ask(question)` | a job, needs `model` | asks a model |

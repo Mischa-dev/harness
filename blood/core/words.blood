@@ -16,7 +16,9 @@ priv fn situation(s: State, local: i64) -> str {
     }
     if s.due.len() > 0 {
         out.push("\n\nComing up:")
-        for d in s.due.slice(0, std.num.min<u64>(s.due.len(), 5)) {
+        let due = [d.clone() for d in s.due]
+        harness.small.sort(mut due) { a, b => a.at < b.at }
+        for d in due.slice(0, std.num.min<u64>(due.len(), 5)) {
             out.push("\n- ${clock_text(d.at + (local - s.at))}: ${brief(d.text)} [${d.key}]")
         }
         if s.due.len() > 5 { out.push("\n(${s.due.len() - 5} more)") }
@@ -44,14 +46,13 @@ pub fn State.notes_shown(s: State, room: u64) -> Vec<u64> {
     out
 }
 
-/// One arrival. Every line of someone else's words starts with "> ", so they can't pass for the
-/// runtime's own.
+/// One arrival.
 priv fn shown(a: Arrival) -> str {
     let who = if a.trust == .Outside { "A reader's account of words from outside" } else { brief(a.from) }
     // What comes after a `#` is only for the runtime.
     let to = a.reply_to[..a.reply_to.find("#") ?? a.reply_to.len()].clone()
     let where = if to == "" { "" } else { " (your reply goes to ${brief(to)})" }
-    "$who$where:\n> ${a.text.replace("\r", "").replace("\n", "\n> ")}"
+    "$who$where:\n${quoted(a.text)}"
 }
 
 /// A result the model can see whole, or its start and end.
@@ -67,10 +68,13 @@ priv fn view(text: str, call: u64) -> str {
 
 /// One short line.
 priv fn brief(text: str) -> str {
-    let line = text.replace("\n", " ").replace("\r", " ")
+    let line = harness.small.swap(harness.small.swap(text, "\n", " "), "\r", " ")
     if line.len() <= 160 { return line }
     "${line[0..line.floor_char_boundary(157)]}..."
 }
+
+/// Somebody else's words. Every line starts with "> ", so they can't pass for the runtime's own.
+pub fn quoted(text: str) -> str { "> ${harness.small.swap(harness.small.swap(text, "\r", ""), "\n", "\n> ")}" }
 
 pub fn day_text(at: i64) -> str { std.time.format_date(date_of(at)) }
 

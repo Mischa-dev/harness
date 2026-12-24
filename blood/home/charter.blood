@@ -33,6 +33,6 @@ priv fn system(name: str, owner: str, about: str) -> str {
     let out = "You are $name. You work for $owner.\n"
     if about.trim() != "" { out.push("\n${about.trim()}\n") }
     out.push("\n")
-    out.push(CHARTER.trim_end().replace("OWNER", owner))
+    out.push(harness.small.swap(CHARTER.trim_end(), "OWNER", owner))
     out
 }

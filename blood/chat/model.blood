@@ -103,7 +103,7 @@ priv fn listed_at(broker: harness.net.Address, w: Way) -> Vec<str> needs { Machi
     let .Some(v) = parsed else { fail oops("$NO_LIST Its documentation does.") }
     let .Some(data) = v.get_view("data") else { fail oops("$NO_LIST Its documentation does.") }
     let out: Vec<str> = []
-    for i in 0..data.len() { if data.at_view(i) is .Some(m) { out.push(harness.line.plain(text(m, "id")).replace("\n", "")) } }
+    for i in 0..data.len() { if data.at_view(i) is .Some(m) { out.push(harness.small.swap(harness.line.plain(text(m, "id")), "\n", "")) } }
     out
 }
 
@@ -249,7 +249,7 @@ fn price(args: Vec<str>, at: u64) -> (str, str) fails { Oops } {
 /// Digits, with a dot between them if need be. The settings take no more than six places.
 fn is_price(text: str) -> bool {
     let at = text.find(".") ?? text.len()
-    let digits = text.replace(".", "")
+    let digits = harness.small.swap(text, ".", "")
     at > 0 && at < 7 && text.len() < at + 8 && digits.len() + 1 >= text.len() && !text.ends_with(".") && is_number(digits)
 }
 

@@ -15,9 +15,11 @@ const FILE_AT_MOST: u64 = 1_048_576
 fn unpack(root: str, name: str, pack: str) -> u8 needs { Machine } fails { std.sys.IoError, Oops, harness.settings.Problem } {
     let home = new_home(root, name)?
     let about = std.sys.Fs.read("$pack/agent.md") catch { _ => fail oops("$pack has no agent.md, so it isn't a pack.") }
-    std.sys.Fs.make_dir_all("$home/files")?
-    std.sys.Fs.write("$home/agent.md", about)?
-    let _ = harness.skills.take("$pack/skills", "$home/skills")?
+    let room = empty_room(root, name)?
+    defer leave_room(room)
+    std.sys.Fs.make_dir_all("$room/files")?
+    std.sys.Fs.write("$room/agent.md", about)?
+    let _ = harness.skills.take("$pack/skills", "$room/skills")?
     // What it asks for is there to read, and grants nothing until the owner takes the `#` away.
     let asks: Option<Vec<u8>> = try std.sys.Fs.read("$pack/settings")
     let out = harness.line.AGENT_SETTINGS.clone()
@@ -25,13 +27,18 @@ fn unpack(root: str, name: str, pack: str) -> u8 needs { Machine } fails { std.s
         out.push("\n# This pack asks for these. Take away the # of the ones you agree to.\n")
         for l in std.text.from_utf8_lossy(bytes).lines() { if l.trim() != "" && !l.trim().starts_with("part ") { out.push(if l.trim().starts_with("#") { "$l\n" } else { "# $l\n" }) } }
     }
-    harness.line.put("$home/settings", out)?
+    harness.line.put("$room/settings", out)?
+    std.sys.Fs.rename(room, home)?
     if asks is .Some(_) { say("This pack suggests some settings. They are in $home/settings with a `#` in front. Take it away from those you want.\n") }
     if answers(socket_of(root)) { let _ = tell_harness(root, "{\"new\":[${std.json.encode(name)}]}")? }
     say("$name is ready.\n")
 
     let found = std.sys.Fs.list("$pack/parts") catch { _ => [] }
     let parts = [f.name.clone() for f in found if f.name.ends_with(".js") || std.sys.Fs.exists("$pack/parts/${f.name}/part.json")?]
+    // A part has a plain name. Anything else is a mistake, or meant to do something where it is typed.
+    let odd = parts.count({ p => !harness.parts.is_name(name_in(p)) })
+    parts.retain { p => harness.parts.is_name(name_in(p)) }
+    if odd > 0 { say("${count_of(odd, "file")} in its parts can't be one, because of the name.\n") }
     if parts.is_empty() { return 0 }
     parts.sort()
     // Without a terminal nobody can agree to anything, so it only says what to type.
@@ -39,7 +46,7 @@ fn unpack(root: str, name: str, pack: str) -> u8 needs { Machine } fails { std.s
     say(if asks_now { "\nThis pack has ${parts.len()} parts that $name can use. You are asked about each.\n" } else { "This pack has parts that $name can use. Look at each, and agree to those you want:\n" })
     let left: Vec<str> = []
     for p in parts {
-        let line = "harness part add $pack/parts/$p $name"
+        let line = "harness part add ${typed("$pack/parts/$p")} $name"
         if !asks_now { say("  $line\n"); continue }
         say("\n")
         // Saying no to one is no reason to end.
@@ -49,6 +56,22 @@ fn unpack(root: str, name: str, pack: str) -> u8 needs { Machine } fails { std.s
     if !left.is_empty() { say("\nIf you want them after all:\n"); for l in left { say("  $l\n") } }
     0
 }
+
+/// A word as it has to be typed into a shell.
+fn typed(word: str) -> str {
+    if word != "" && std.bytes.of_str(word).all({ c => c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '/' || c == '.' || c == '_' || c == '-' }) { return word.clone() }
+    "'${harness.small.swap(plain(word), "'", "'\\''")}'"
+}
+
+/// An empty folder for somebody new. What is in it counts once it has the right name, so there is never half an agent.
+priv fn empty_room(root: str, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let room = waiting_room(root, name)
+    if std.sys.Fs.exists(room)? { std.sys.Fs.remove_tree(room)? }
+    std.sys.Fs.make_dir_all("$root/agents")?
+    room
+}
+
+priv fn leave_room(room: str) needs { std.sys.Fs } { if std.sys.Fs.exists(room) catch { _ => false } { let _ = try std.sys.Fs.remove_tree(room) } }
 
 /// Where the new agent goes.
 priv fn new_home(root: str, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, Oops } {
@@ -88,10 +111,23 @@ fn routines_in(text: str) -> Vec<str> {
     out
 }
 
+/// Each note with a name of its own. Several can begin alike, such as "Rule: ...", and none may take the place of another.
+fn each_its_name(notes: Vec<str>) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for n in notes {
+        let (key, text) = harness.line.name_and_text(n)
+        if out.any({ o => o.0 == key && o.1 == text }) { continue }
+        let (free, i) = (key.clone(), 1u64)
+        while out.any({ o => o.0 == free }) { i += 1; free = "$key $i" }
+        out.push((free, text))
+    }
+    out
+}
+
 fn move_in(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.sys.IoError, Oops, harness.settings.Problem } {
     let from = if args[1].ends_with("/") { args[1][..args[1].len() - 1].clone() } else { args[1].clone() }
     let name = if args.len() > 2 { args[2].clone() } else { "ada" }
-    let home = new_home(root, name)?
+    let _ = new_home(root, name)?
     // OpenClaw keeps the files of its agent in a folder of their own.
     let base = if std.sys.Fs.exists("$from/workspace")? { "$from/workspace" } else { from.clone() }
     let who = [t.clone() for t in [text_in("$base/SOUL.md"), text_in("$base/IDENTITY.md")] if t != ""]
@@ -123,22 +159,21 @@ fn move_in(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.sys.Io
     say("\nKeys, conversations and MCP servers aren't taken along. Skills and notes are words that it will follow, so look at\nthem if others had a hand in them.\n")
     agreed("Make $name?")?
 
-    std.sys.Fs.make_dir_all("$home/files")?
-    harness.line.put("$home/agent.md", if who.is_empty() { "You are a helpful assistant.\n" } else { "${std.text.join(who, "\n\n")}\n" })?
-    harness.line.put("$home/settings", harness.line.AGENT_SETTINGS)?
-    let _ = harness.skills.take("$from/skills", "$home/skills")?
-    if base != from { let _ = harness.skills.take("$base/skills", "$home/skills")? }
+    let room = empty_room(root, name)?
+    defer leave_room(room)
+    std.sys.Fs.make_dir_all("$room/files")?
+    harness.line.put("$room/agent.md", if who.is_empty() { "You are a helpful assistant.\n" } else { "${std.text.join(who, "\n\n")}\n" })?
+    harness.line.put("$room/settings", harness.line.AGENT_SETTINGS)?
+    let _ = harness.skills.take("$from/skills", "$room/skills")?
+    if base != from { let _ = harness.skills.take("$base/skills", "$room/skills")? }
     for (path, text) in before {
-        if path.starts_with("memory/") { std.sys.Fs.make_dir_all("$home/files/before/memory")? } else { std.sys.Fs.make_dir_all("$home/files/before")? }
-        harness.line.put("$home/files/before/$path", text)?
+        if path.starts_with("memory/") { std.sys.Fs.make_dir_all("$room/files/before/memory")? } else { std.sys.Fs.make_dir_all("$room/files/before")? }
+        harness.line.put("$room/files/before/$path", text)?
     }
     if !before.is_empty() { notes.push("What you wrote before you came here: It is in the folder before/. Look there when something from that time comes up.") }
     ensure_running(root)?
-    let _ = tell_harness(root, "{\"new\":[${std.json.encode(name)}]}")?
-    for n in notes {
-        let (key, text) = harness.line.name_and_text(n)
-        let _ = tell_harness(root, "{\"change\":\"note\",\"of\":${std.json.encode(name)},\"key\":${std.json.encode(key)},\"text\":${std.json.encode(text)}}")?
-    }
+    let all = std.text.join(["{\"key\":${std.json.encode(n.0)},\"text\":${std.json.encode(n.1)}}" for n in each_its_name(notes)], ",")
+    let _ = tell_harness(root, "{\"change\":\"begin\",\"of\":${std.json.encode(name)},\"notes\":[$all]}")?
     say("\n$name is ready. Talk with it: harness chat $name\n")
     if !routines.is_empty() {
         say("\nThese went by the clock before. Tell $name which of them you still want, in your own words:\n")
@@ -151,7 +186,7 @@ fn move_in(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.sys.Io
 fn copy_agent(root: str, args: Vec<str>) needs { Machine } fails { std.sys.IoError, Oops } {
     if args.len() != 2 && (args.len() < 4 || args[2] != "--before") { fail oops("harness copy NAME NEW                  another agent that knows and remembers the same\nharness copy NAME NEW --before WORDS   the same as it was before you said that") }
     let (of, name) = (args[0].clone(), args[1].clone())
-    let home = new_home(root, name)?
+    let _ = new_home(root, name)?
     if !harness.core.is_name(of) || !std.sys.Fs.exists("$root/agents/$of")? { fail oops("There is no agent called ${plain(of)}.") }
     ensure_running(root)?
     let at = ""
@@ -163,9 +198,8 @@ fn copy_agent(root: str, args: Vec<str>) needs { Machine } fails { std.sys.IoErr
         at = ",\"before\":${harness.own.number(said, "n") ?? 0}"
         say("As it was before you said: ${harness.line.brief_in(harness.own.text(said, "text"), 80)}\n")
     }
-    let room = waiting_room(root, name)
-    if std.sys.Fs.exists(room)? { std.sys.Fs.remove_tree(room)? }
-    defer { if std.sys.Fs.exists(room) catch { _ => false } { let _ = try std.sys.Fs.remove_tree(room) } }
+    let room = empty_room(root, name)?
+    defer leave_room(room)
     let links = copy_tree("$root/agents/$of", room, true)?
     let (settings, shared, looks) = (text_in("$room/settings"), "", false)
     let out: Vec<str> = []
@@ -191,6 +225,8 @@ priv fn copy_tree(from: str, to: str, top: bool) -> u64 needs { std.sys.Fs } fai
     let links: u64 = 0
     for e in std.sys.Fs.list(from)? {
         if top && (e.name == "out" || e.name == "mail" || e.name.ends_with(".log")) { continue }
+        // These two say who it is and what it may do. A link to them is as good as they are, and without them there would be no limits.
+        if top && (e.name == "settings" || e.name == "agent.md") { std.sys.Fs.write("$to/${e.name}", std.sys.Fs.read("$from/${e.name}")?)?; continue }
         match e.kind {
             .Dir => links += copy_tree("$from/${e.name}", "$to/${e.name}", false)?
             .File => { let _ = std.sys.Fs.copy_file("$from/${e.name}", "$to/${e.name}")? }

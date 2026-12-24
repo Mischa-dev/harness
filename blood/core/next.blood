@@ -240,16 +240,16 @@ pub fn State.money(s: State, rules: Rules, now: i64) -> u64 {
     rules.daily_limit - std.num.min<u64>(spent.saturating_add(s.budget.reserved), rules.daily_limit)
 }
 
-/// No model writes more tokens in a second than this.
-const FASTEST: u64 = 300
-/// The tools of an agent are no more tokens than this.
-const TOOLS: u64 = 5_000
+/// How many tokens a model may write in a second. Few do more than 300, and nobody says how many it were.
+const FASTEST: u64 = 1_000
+/// What the form of a request adds to its words, in tokens.
+const FORM: u64 = 500
 
 /// What the running model call can have cost by now, when it was sent so many bytes, or 0 if nobody knows.
 /// Whoever hangs up is only told how long an answer was when it ended by itself.
 pub fn State.cost_so_far(s: State, rules: Rules, sent: u64, now: i64) -> u64 {
     if sent == 0 { return s.budget.reserved }
-    let told = std.num.max<u64>(if s.parts.thinks == 0 { s.context } else { 0 }, sent / 3 + TOOLS)
+    let told = std.num.max<u64>(if s.parts.thinks == 0 { s.context } else { 0 }, sent / 3 + FORM)
     let wrote = (std.num.max<i64>(now - s.budget.asked_at, 0).to_u64() / 1_000 + 1).saturating_mul(FASTEST)
     std.num.min<u64>(told.saturating_mul(rules.price_in).saturating_add(wrote.saturating_mul(rules.price_out)) / 1_000_000 + 1, s.budget.reserved)
 }

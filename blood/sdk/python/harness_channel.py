@@ -77,10 +77,16 @@ class Channel:
         `/stop` and `/resume` alone are for the harness, and only count from the owner. What came of it is told
         through your `speaks`, one message at a time as always."""
         if text.strip() in ("/stop", "/resume") and not passed_on and not files:
-            try: (self.stop if text.strip() == "/stop" else self.resume)(account, to); said = "Stopped." if text.strip() == "/stop" else "Going on."
+            stops = text.strip() == "/stop"
+            try:
+                if not (self.stop if stops else self.resume)(account, to, key): return False
+                said = "Stopped." if stops else "Going on."
             except Refused as e: self.warn(f"{account} can't do that: {e}"); said = "Only my owner can do that."
-            # Said here, because the agent has no part in this. Where words are a request, it also ends that.
-            if self._send: self._give(Message(id=f"{key}-done", again=False, to=at or account, agent=to or self.agent(), may_approve=False, text=said, file=None, question=None))
+            # Said here, because the agent has no part in this. Where words are a request, it also ends that. It is only a courtesy, so
+            # whatever goes wrong with it mustn't keep the messages after this one.
+            if self._send:
+                try: self._give(Message(id=f"{key}-done", again=False, to=at or account, agent=to or self.agent(), may_approve=False, text=said, file=None, question=None))
+                except Exception as e: self.warn(f"{account} couldn't be told `{said}`: {type(e).__name__}: {e}")
             return True
         line = {"by": self._address(account), "key": str(key), "news" if passed_on else "say": text, "name": name}
         if at: line["at"] = self._address(at)
@@ -96,8 +102,11 @@ class Channel:
         while self._tell(agent, line).get("open"): open_ = True; time.sleep(0.1)
         return open_
 
-    def stop(self, account, agent=None): self._tell(agent, {"by": self._address(account), "stop": True, "key": "stop"})
-    def resume(self, account, agent=None): self._tell(agent, {"by": self._address(account), "resume": True, "key": "resume"})
+    def stop(self, account, agent=None, key="stop"):
+        """With the `key` of the message it came in, it counts once, however often it is brought. False if nobody reads this account."""
+        return "done" in self._tell(agent, {"by": self._address(account), "stop": True, "key": str(key)})
+    def resume(self, account, agent=None, key="resume"):
+        return "done" in self._tell(agent, {"by": self._address(account), "resume": True, "key": str(key)})
 
     def _give(self, message):
         """Hearing and speaking go on at the same time, and whoever wrote `speaks` shouldn't have to think of that."""

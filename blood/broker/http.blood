@@ -197,7 +197,10 @@ pub fn Body.push_header(b: Body, mut out: std.bytes.Bytes) {
 
 /// Takes the body's bytes from the front of `input`, adds them to `out` with fresh framing, and
 /// answers how many it took. It takes less than all of them only when the body has ended.
-pub fn Body.pass(mut b: Body, input: [u8], mut out: std.bytes.Bytes) -> u64 fails { BadHttp } {
+pub fn Body.pass(mut b: Body, input: [u8], mut out: std.bytes.Bytes) -> u64 fails { BadHttp } { b.pass_through(input, mut out) { mut _o, _from, _to => }? }
+
+/// The same, and shows `see` where in `out` each run of the body's own bytes went.
+pub fn Body.pass_through(mut b: Body, input: [u8], mut out: std.bytes.Bytes, see: |mut std.bytes.Bytes, u64, u64|) -> u64 fails { BadHttp } {
     let at: u64 = 0
     while at < input.len() && !b.is_done() {
         match b.framing {
@@ -205,17 +208,21 @@ pub fn Body.pass(mut b: Body, input: [u8], mut out: std.bytes.Bytes) -> u64 fail
             .Length => {
                 let n = std.num.min(b.left, input.len() - at)
                 out.push_bytes(input[at..at + n])
+                let end = out.len()
+                see(mut out, end - n, end)
                 b.left -= n
                 at += n
             }
             .UntilClosed => {
-                push_chunk(mut out, input[at..])
+                let from = push_chunk(mut out, input[at..])
+                see(mut out, from, from + input.len() - at)
                 at = input.len()
             }
             .Chunked => {
                 if b.step == .Data {
                     let n = std.num.min(b.left, input.len() - at)
-                    push_chunk(mut out, input[at..at + n])
+                    let from = push_chunk(mut out, input[at..at + n])
+                    see(mut out, from, from + n)
                     b.left -= n
                     at += n
                     if b.left == 0 { b.step = .DataCr }
@@ -281,11 +288,14 @@ pub fn Body.close(mut b: Body, mut out: std.bytes.Bytes) -> bool {
     b.is_done()
 }
 
-priv fn push_chunk(mut out: std.bytes.Bytes, data: [u8]) {
+/// Answers where the data begins.
+priv fn push_chunk(mut out: std.bytes.Bytes, data: [u8]) -> u64 {
     out.push_hex(data.len(), 8, .Lower)
     out.push_str("\r\n")
+    let at = out.len()
     out.push_bytes(data)
     out.push_str("\r\n")
+    at
 }
 
 /// The first line of a response, read.

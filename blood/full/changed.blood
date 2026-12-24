@@ -9,6 +9,11 @@ fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, ha
     let of = harness.own.text(ask, "of")
     let id = if ask.get_view("id") is .Some(v) { ",\"id\":${std.json.encode(v)}" } else { "" }
     let why = try {
+        if what == "begin" {
+            make_way(root, of)?
+            move_into(root, of, harness.agent.begin(of, [(harness.own.text(n, "key"), harness.own.text(n, "text")) for n in harness.parts.items(ask, "notes")])?)?
+            return "{\"changed\":\"begin\",\"of\":${quoted(of)}$id}"
+        }
         if !harness.core.is_agent(of) || !std.sys.Fs.exists(harness.host.home_of(root, of))? { fail oops("there is no agent with that name") }
         match what {
             "model" => use_model(root, of, harness.own.text(ask, "to"))?
@@ -28,7 +33,7 @@ fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, ha
             "allow" => stand(root, of, harness.own.number(ask, "call") ?? 0, harness.agent.is_true(ask, "any"))?
             "copy" => take_life(root, of, harness.own.text(ask, "to"), harness.own.number(ask, "before") ?? std.u32.MAX.to_i64())?
             "part_gone" => clear_after(root, of, harness.own.text(ask, "part"))?
-            _ => fail oops("`change` is model, note, forget, allow, copy or part_gone")
+            _ => fail oops("`change` is model, note, forget, allow, copy, begin or part_gone")
         }
         ""
     } catch {
@@ -41,17 +46,26 @@ fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, ha
     if why != "" { "{\"trouble\":${quoted(why)}$id}" } else { "{\"changed\":${quoted(what)},\"of\":${quoted(of)}$id}" }
 }
 
-/// Where a copy's folder waits until its life is there. Until then nobody by that name is known.
+/// Where the folder of somebody new waits until their life is there. Until then nobody by that name is known.
 fn waiting_room(root: str, name: str) -> str { "$root/.copy-$name" }
 
-/// A new agent with the life that `of` had before thing number `before`. Its folder is ready and waits.
+/// A new agent with the life that `of` had before thing number `before`.
 priv fn take_life(root: str, of: str, to: str, before: i64) needs { harness.host.Office, harness.store.Shelf, std.sys.Fs, std.sys.Clock } fails { Oops, std.sys.IoError, harness.agent.Unreadable } {
-    let home = "$root/agents/$to"
-    if !harness.core.is_name(to) || std.sys.Fs.exists(home)? || !std.sys.Fs.exists(waiting_room(root, to))? { fail oops("`to` is the name of somebody new. `harness copy` gets their folder ready") }
-    // One without a folder is what is left of a copy that broke off right here.
+    make_way(root, to)?
+    move_into(root, to, harness.agent.copy(of, to, std.num.clamp<i64>(before, 0, std.u32.MAX.to_i64()).to_u32())?)?
+}
+
+/// Somebody new can have the name `to`. Their folder is ready and waits.
+priv fn make_way(root: str, to: str) needs { harness.store.Shelf, std.sys.Fs } fails { Oops, std.sys.IoError } {
+    if !harness.core.is_name(to) || std.sys.Fs.exists("$root/agents/$to")? || !std.sys.Fs.exists(waiting_room(root, to))? { fail oops("this needs the name of somebody new, and a folder that is ready. `harness copy` and `harness import` see to that") }
+    // A life without a folder is what is left of one that broke off right here.
     if harness.store.Shelf.has(to)? { harness.store.Shelf.remove(to)? }
-    if !harness.agent.copy(of, to, std.num.clamp<i64>(before, 0, std.u32.MAX.to_i64()).to_u32())? { fail oops("there is somebody called $to") }
-    std.sys.Fs.rename(waiting_room(root, to), home)?
+}
+
+/// Lets them in, now that they have a life.
+priv fn move_into(root: str, to: str, born: bool) needs { harness.host.Office, std.sys.Fs } fails { Oops, std.sys.IoError } {
+    if !born { fail oops("there is somebody called $to") }
+    std.sys.Fs.rename(waiting_room(root, to), "$root/agents/$to")?
     harness.host.Office.add(to)
 }
 

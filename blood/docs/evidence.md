@@ -36,7 +36,7 @@ This is a bound and not a proof. Something that needs nine steps would be missed
 - **Walls.** 250,000 random effects gave the same verdict as the Rust walls, apart from the places where Blood is stricter on purpose.
 - **Code Mode.** 252 chosen and 60,000 random scripts gave the same results as Node.
 - **Sandbox.** Tests check for credentials, network, other processes, open files, links that move between check and use, and renamed folders. For git, they try to read credentials from diffs, old commits and by the hash of a file, to commit protected files, and to change git's settings and hooks from inside.
-- **Broker.** 71 tests: keys that leak into errors, logs or redirects, bad certificates, slow and broken providers, smuggled headers.
+- **Broker.** 74 tests: keys that leak into errors, logs or redirects, bad certificates, slow and broken providers, smuggled headers.
 - **Phone.** Against a stand-in for Telegram: strangers, groups, buttons for another call, forwarded messages, long texts, and either side being away. Everything arrived once.
 - **Web pages.** Private addresses are refused, whether they are written in odd ways, hide behind a name or come from a redirect. The agent never sees a page itself.
 - **Parsers.** Random and damaged bytes for HTTP, streams, provider replies, MCP messages, settings and scripts.

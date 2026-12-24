@@ -31,7 +31,7 @@ pub fn brief(text: str) -> str { brief_in(text, 100) }
 
 /// The same with room for `most` columns.
 pub fn brief_in(text: str, most: u64) -> str {
-    let line = plain(text.replace("\n", " ").replace("\t", " ")).trim()
+    let line = plain(harness.small.swap(harness.small.swap(text, "\n", " "), "\t", " ")).trim()
     if std.text.str_width(line) <= most { return line }
     let (at, used) = (0u64, 3u64)
     while at < line.len() {

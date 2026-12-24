@@ -416,8 +416,12 @@ class Ported(Case):
         b = self.broker({"p": p.base(rest="/api")})
         a = b.call("/p/api/x", headers=[f"x-harness-for: localhost:{p.port}"])
         self.assertEqual((a.status, a.body, a.headers["x-you-sent"]), (200, b"you sent " + b"*" * len(KEY), "Bearer " + "*" * len(KEY)))
-        self.assertIn(KEY.encode(), b.call("/p/api/x").body)
-        HEARD.pop()
+        self.assertIn(KEY.encode(), b.call("/p/api/x").body); HEARD.pop()
+        # Between two chunks there is more than the answer, and the key has to be found all the same.
+        cut = len(KEY) // 2; parts = [b"you sent " + KEY.encode()[:cut], KEY.encode()[cut:] + b"."]
+        q = self.provider(lambda c: c.send(b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n" + b"".join(b"%x\r\n%s\r\n" % (len(x), x) for x in parts) + b"0\r\n\r\n"))
+        b = self.broker({"p": q.base(rest="/api")}); a = b.call("/p/api/x", headers=[f"x-harness-for: localhost:{q.port}"])
+        self.assertNotIn(KEY[cut:].encode(), a.body); self.assertEqual(len(a.body), 10 + len(KEY))
 
     def test_system_proxies_are_ignored(self):
         p = self.provider(cert="good")
@@ -1004,8 +1008,11 @@ class Settings(Case):
         self.assertEqual(b.call("/q/x").status, 404); slow.sendall(b"}"); self.assertIn(b" 200 ", read_all(slow)[:20]); self.assertIn(KEY, repr(vars(p.requests[-1])))
         self.assertEqual(b.call("/q/x").status, 200); self.assertIn(key, repr(vars(p.requests[-1]))); self.assertNotIn(KEY, repr(vars(p.requests[-1])))
         # With a mistake in them the old ones stay.
-        put("conf", text.replace("route p", "route p/p")); self.assertEqual(b.call("/q/x").status, 200)
-        b.stop(); self.assertIn("The old ones stay", b.said)
+        put("conf", text.replace("route p", "route p/p")); self.assertEqual([b.call("/q/x").status for _ in range(3)], [200] * 3)
+        # What was missing can be another file, and then it is enough that it comes.
+        put("conf", text + text[text.index("route"):].replace("route p", "route r").replace("key_file key", "key_file late")); self.assertEqual(b.call("/r/x").status, 404)
+        put("late", key); self.assertEqual(b.call("/r/x").status, 200)
+        b.stop(); self.assertEqual(b.said.count("The old ones stay"), 2)
 
     def test_a_key_in_the_path(self):
         p = self.provider(lambda c: (c.read(), c.answer(b"", "301 Moved", [f"location: /bot{KEY}/there"])), "good")

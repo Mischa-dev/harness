@@ -159,7 +159,7 @@ fn Lines.show(mut t: Lines, v: std.json.Value) needs { std.sys.Clock, std.sys.St
     let from = text(v, "from")
     // A worker's words are for whoever hired it. Its work is worth a line.
     let worker = from != t.name && from != ""
-    let who = if worker { "worker ${from[(from.rfind("/") ?? 0)..].clone().replace("/", "")}: " } else { "" }
+    let who = if worker { "worker ${harness.small.swap(from[(from.rfind("/") ?? 0)..].clone(), "/", "")}: " } else { "" }
     if has(v, "words") {
         if worker { return }
         let words = harness.line.plain(text(v, "words"))

@@ -1,0 +1,5 @@
+/// `text` with `new` for every `old`. `std.text.replace` is 6 KB of machine code in every program that calls it once, and this is made of what is
+/// there anyway.
+namespace harness.small
+
+pub fn swap(text: str, old: str, new: str) -> str { std.text.join(text.split(old), new) }

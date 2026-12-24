@@ -41,3 +41,9 @@ test "the best of many are kept, whatever the order they come in" {
         assert best == all.slice(0, most)
     }
 }
+
+test "swapping words gives what the standard library gives" {
+    for (text, old, new) in [("", "a", "b"), ("a", "a", ""), ("aaa", "aa", "b"), ("a\r\nb\r\n", "\r\n", "\n"), ("no", "x", "y"), ("éaé", "é", "ee"), ("a", "a", "aa"), (" ", " ", "")] {
+        assert swap(text, old, new) == text.replace(old, new)
+    }
+}

@@ -37,8 +37,13 @@ priv fn Client.carried(mut c: Client, ask: std.json.Value, name: str, by: str) -
         return ""
     }
     if harness.agent.is_true(ask, "stop") || harness.agent.is_true(ask, "resume") {
+        // Strangers aren't told anything, not even that somebody is here.
+        if who is .None { c.say(name, "{\"dropped\":${std.json.encode(key)}}"); return "" }
         if !mine { return "only the owner can do that" }
-        let _ = Office.leave(name, if harness.agent.is_true(ask, "stop") { .Halted } else { .Resumed })
+        // Brought once more because nobody was sure of it, it would end what was begun since.
+        let given = harness.own.text(ask, "key")
+        let sure = given == "" || given == "stop" || given == "resume"
+        if sure || Office.is_new("$name $key") { let _ = Office.leave(name, if harness.agent.is_true(ask, "stop") { .Halted } else { .Resumed }) }
         c.say(name, "{\"done\":${std.json.encode(key)}}")
         return ""
     }

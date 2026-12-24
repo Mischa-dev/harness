@@ -223,10 +223,21 @@ priv fn Agent.hear(mut a: Agent, setup: Setup, move e: harness.core.Event) needs
 /// How many bytes went out with the question that is open. The code of a job asks for the same again.
 priv fn Agent.sent(mut a: Agent, setup: Setup) -> u64 needs { Moments, std.sys.Clock } {
     let job = a.state.parts.thinks
-    if job == 0 { return setup.system.len() + a.state.size() }
+    if job == 0 { return setup.system.len() + a.state.size() + weigh(setup.gate.specs(), a.state.messages) }
     let .Some(r) = a.drive(setup, job).ask else { return 0 }
-    let n = r.system.len()
+    let n = r.system.len() + weigh(r.tools, r.messages)
     for m in r.messages { for p in m.parts { n += p.size() } }
+    n
+}
+
+/// As many bytes of words as a picture costs at most, about.
+const PICTURE: u64 = 9_000
+
+/// What goes out beside the words: tools, and pictures.
+priv fn weigh(tools: [harness.core.ToolSpec], messages: Vec<harness.core.Message>) -> u64 {
+    let n: u64 = 0
+    for t in tools { if !t.hidden { n += t.name.len() + t.description.len() + t.parameters.len() } }
+    for m in messages { for p in m.parts { if p is .Image { .. } { n += PICTURE } } }
     n
 }
 
@@ -396,7 +407,7 @@ priv fn Agent.sift(mut a: Agent, setup: Setup, news: Vec<harness.core.Arrival>) 
     let lately = if a.state.tainted { "" } else { lately(a.state.messages) }
     if lately != "" { about.push("\n\nThe end of their last conversation:$lately") }
     about.push("\n\nWhat was said around them:")
-    for n in news { about.push("\n${n.from}:\n> ${n.text.replace("\n", "\n> ")}") }
+    for n in news { about.push("\n${n.from}:\n${harness.core.quoted(n.text)}") }
     match a.ask_helper(setup, SIFTER.clone(), about, [])? {
         .Said(w) => .Some(!w.contains("WAIT") || w.contains("WAKE"))
         .NoIdea => .Some(true)
