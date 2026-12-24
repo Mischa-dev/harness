@@ -31,9 +31,13 @@ fn Kit.give(kit: Kit, args: std.json.Value, me: harness.policy.Caller) -> harnes
     }
     let f = kit.hands.hand_out(harness.own.text(args, "path"))?
     let there = if to == harness.core.OWNER && asked { back } else { to }
-    let gone = harness.host.speak(kit.root, me.name, me.key, there, harness.own.text(args, "text"), [f]) catch {
+    let gone = harness.host.speak(kit.root, me.name, me.key, there, harness.own.text(args, "text"), [f.clone()]) catch {
         std.sys.IoError { .. } => fail harness.policy.ToolFailed { why: "the disk failed, so it wasn't sent" }
     }
     if !gone && !mine { fail harness.policy.ToolFailed { why: "there is no way to reach `$to` from here" } }
-    .{ text: "Sent.", events: if mine && !asked { [.Spoke] } else { [] } }
+    // The log says that this file went out, so forgetting what it is called takes it along. Nobody needs to
+    // see again what they just sent, and an outside picture isn't shown.
+    let events: Vec<harness.core.Event> = [harness.kept.attached("", me.call, .Outside, [f.clone()])]
+    if mine && !asked { events.push(.Spoke) }
+    .{ text: "Sent: ${f.line(.Owner)}", events }
 }

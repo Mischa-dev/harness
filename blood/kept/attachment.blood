@@ -35,8 +35,7 @@ pub fn lines(files: Vec<Attachment>) -> str { std.text.join([f.line(.Team) for f
 
 /// What goes into the log right before the message `key`, or before the result of `call`.
 pub fn attached(key: str, call: u64, trust: harness.core.Trust, files: Vec<Attachment>) -> harness.core.Event {
-    .Attached {
-        key: key.clone(), call, trust,
-        about: std.text.join([if f.shows() { "${f.media} ${f.id}\n${f.line(.Outside)}" } else { f.line(.Outside) } for f in files], "\n"),
-    }
+    let about = ["${f.media} ${f.id}" for f in files if f.shows()]
+    for f in files { about.push(f.line(.Outside)) }
+    .Attached { key: key.clone(), call, trust, about: std.text.join(about, "\n") }
 }

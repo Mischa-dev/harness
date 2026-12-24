@@ -155,6 +155,13 @@ pub layer harness.agent.Album.Kept(folder: str): harness.agent.Album needs { std
             // If the disk fails now, asking again finds it again.
             if gone { let _ = try erase_at(k.path) }
         }
+        // What was said to someone elsewhere waits there, or has a mark for a day that it was sent.
+        let said = std.json.encode(low)
+        let out = "${folder[..folder.rfind("/kept/") ?? 0]}/out"
+        for f in std.sys.Fs.list(out) ?? [] {
+            let there: Option<Vec<u8>> = try std.sys.Fs.read("$out/${f.name}")
+            if std.text.from_utf8_lossy(there ?? []).lower().contains(said[1..said.len() - 1]) { let _ = try erase_at("$out/${f.name}") }
+        }
         if entries.is_empty() { [] } else { [.Struck { entries }] }
     }
 }

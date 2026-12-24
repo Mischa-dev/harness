@@ -16,18 +16,30 @@ const FILES: str = "its files"
 
 priv fn place(key: str, call: u64) -> str { "$call $key" }
 
+/// Where they are among those things.
+priv fn State.files_at(s: State, key: str, call: u64) -> Option<u64> {
+    if s.parts.things.is_empty() { return .None }
+    let at = place(key, call)
+    s.parts.things.find_index { t => t.key == at && t.part == FILES }
+}
+
 /// The pictures on their way with this message or this result. If only a reader may see them, what the agent
 /// gets to know about them comes first.
 pub fn State.files_of(s: State, key: str, call: u64) -> (str, Vec<Part>) {
-    let (told, pictures): (str, Vec<Part>) = ("", [])
-    let at = place(key, call)
-    for t in s.parts.things { if t.part == FILES && t.key == at { for line in t.text.split("\n") {
-        if !line.starts_with("[") {
-            let media = line.find(" ") ?? 0
-            pictures.push(.Image { media: line[..media].clone(), name: line[media + 1..].clone() })
-        } else if t.outside { told.push("\n$line") }
-    } } }
-    (told, pictures)
+    let .Some(i) = s.files_at(key, call) else { return ("", []) }
+    let t = s.parts.things[i]
+    (if t.outside { "\n${t.text[t.text.find("[") ?? 0..]}" } else { "" }, pictures_in(t.text))
+}
+
+/// They have a line each, before the lines that are for the model.
+priv fn pictures_in(about: str) -> Vec<Part> {
+    let out: Vec<Part> = []
+    for line in about.split("\n") {
+        if line.starts_with("[") { break }
+        let gap = line.find(" ") ?? 0
+        out.push(.Image { media: line[..gap].clone(), name: line[gap + 1..].clone() })
+    }
+    out
 }
 
 /// Files of a message which comes next, or of a call that is running. Whoever sends a message again sends
@@ -40,16 +52,15 @@ fn State.attach(mut s: State, key: str, call: u64, trust: Trust, about: str) {
 }
 
 fn State.drop_files(mut s: State, key: str, call: u64) {
-    let at = place(key, call)
-    if !s.parts.things.is_empty() { s.parts.things.retain { t => t.key != at || t.part != FILES } }
+    if s.files_at(key, call) is .Some(i) { let _ = s.parts.things.try_remove(i) }
 }
 
 /// Puts what came with a message or a result into the newest message. A picture can have words in it as
 /// well, so a stranger's goes no further than the reader.
 fn State.take_files(mut s: State, key: str, call: u64) {
-    let (told, pictures) = s.files_of(key, call)
-    let last = s.messages.len() - 1
-    if told == "" { s.messages[last].parts.append_move(pictures) }
+    let .Some(i) = s.files_at(key, call) else { return }
+    let t = s.parts.things[i].clone()
+    if !t.outside { s.messages[s.messages.len() - 1].parts.append_move(pictures_in(t.text)) }
     s.drop_files(key, call)
 }
 

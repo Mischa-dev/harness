@@ -91,7 +91,8 @@ def test_words_to_someone_the_owner_does_not_know_need_a_yes():
 
 def test_files_go_out():
     def brain(a):
-        if answered(a): return say("done" if a.last == "Sent." else a.last)
+        if answered(a): return say("done" if a.last.startswith("Sent: [") else "gone" if "forget" in said_now(a) else a.last)
+        if "forget" in said_now(a): return call("forget", words="a.png")
         path, to = re.search(r"send (\S+) to (\S+)", said_now(a)).groups()
         return call("send_file", path=path, text="here it is", to=to)
     h = Home(brain)
@@ -107,10 +108,14 @@ def test_files_go_out():
         c.send(to="ada", say="send ../settings to owner"); s = c.until("said")["said"]; assert "Sent" not in s and "done" not in s, s
         c.send(to="ada", say="send /etc/passwd to owner"); s = c.until("said")["said"]; assert s != "done", s
         c.send(to="ada", say="send nothing.txt to owner"); assert "nothing.txt" in c.until("said")["said"]
+        assert not any(pictures(a) for a in h.provider.asked)
         id = re.search(r"([0-9a-f]{16})[0-9a-f]*", os.path.basename(f["path"]))[1]
         c.send(to="ada", say=f"send attached:{id} to pigeon:2"); o = waits(h, lambda o: o["for"] == "pigeon:2"); assert o["line"]["files"][0]["path"] == f["path"]
         c.send(to="ada", say=f"send attached:{id} to pigeon:9"); assert "pigeon:9" in c.until("needs_yes")["why"]
         c.send(to="ada", say=f"send attached:{id} to agent:bo"); assert "only go to" in c.until("said", "only")["said"]
+        # Forgetting its name takes it along, and what was said with it.
+        c.send(to="ada", by="pigeon:1", key="z", say="forget a.png"); c.until("said", "gone"); assert not os.path.exists(f["path"])
+        assert not any("a.png" in open(p).read() for p in glob.glob(h.agent + "/out/*")), glob.glob(h.agent + "/out/*")
     finally: h.close()
 
 class Telegram:
