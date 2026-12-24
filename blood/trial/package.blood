@@ -12,7 +12,8 @@ Package {
         Dep { name: "walls", caps: [.Fs] },
         Dep { name: "store", caps: [.Fs, .Random] },
         Dep { name: "agent", caps: [.Clock, .Fs, .Random] },
-        Dep { name: "host", caps: [.Clock, .Fs, .Net, .Random, .Scheduler] },
+        Dep { name: "host", caps: [.Clock, .Fs, .Net, .Random, .Scheduler], allow_ffi: true },
     ]
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
+    ffi: Ffi {}
 }

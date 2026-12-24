@@ -127,7 +127,7 @@ pub fn House.close(move h: House) needs { std.sys.Fs, std.sys.Net, std.sys.Poll 
 /// Runs every agent in `root` until a client says to quit. At most `at_once` are awake together and
 /// the rest wait their turn, so a busy moment costs time and not memory.
 pub fn House.serve(mut h: House, root: str, at_once: u64)
-    needs { Office, Staff, harness.store.Shelf, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, harness.wire.Responses }
+    needs { Office, Staff, harness.store.Shelf, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, std.os.Libc, harness.wire.Responses }
     fails { std.sys.IoError } {
     let _ = Office.add_all(agents_in(root)?)
     attend(at_once, mut h.poller, h.listener, h.socket)?
@@ -144,7 +144,7 @@ const SETTLED: u64 = 1_000_000_000
 
 /// The watching thread's loop.
 fn attend(at_once: u64, mut poller: std.sys.Poller, listener: std.os.Fd, socket: str)
-    needs { Office, Staff, harness.store.Shelf, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, harness.wire.Responses }
+    needs { Office, Staff, harness.store.Shelf, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, std.os.Libc, harness.wire.Responses }
     fails { std.sys.IoError } {
     let calls = Calls.new()
     defer calls.close()
@@ -217,7 +217,7 @@ fn Guests.tell(mut g: Guests, lines: Vec<(str, str)>) {
 /// Waits until something happens, or for `patience`, and hears everyone out. False when one says to
 /// quit.
 fn Guests.attend(mut g: Guests, mut poller: std.sys.Poller, listener: std.os.Fd, patience: Option<u64>, mut calls: Calls) -> bool
-    needs { Office, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, harness.wire.Responses } fails { std.sys.IoError } {
+    needs { Office, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, std.os.Libc, harness.wire.Responses } fails { std.sys.IoError } {
     for i in 0..g.clients.len() { g.clients[i].flush(mut poller) }
     let _ = std.sys.Poll.wait(mut poller, mut g.events, patience)?
     for e in g.events {

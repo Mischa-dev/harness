@@ -32,7 +32,7 @@ test "any bytes are read as a message, a schema, arguments or a file without a t
         let bytes = hostile(mut t)
         let word = read_word(bytes, 1)
         if word is .Answer(v) {
-            let _ = words_of(v)
+            let _ = words_of(v, [])
             let _ = seal("", v)
             for tool in items(v, "tools") {
                 let schema = tool.get("inputSchema") ?? .Null

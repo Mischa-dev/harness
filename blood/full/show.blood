@@ -43,6 +43,7 @@ fn told(name: str, e: harness.core.Event) -> Vec<Said> {
     match e {
         .Heard { from, text, trust, .. } => if trust == .Outside { note("$from wrote from outside. A reader looks at it first.") } else { [.{ who: if trust == .Owner { "you" } else { plain(from) }, text: plain(text) }] }
         .Digested { account, .. } => note("the reader says: ${brief(account)}")
+        .Attached { .. } => []
         .Replied { reply, .. } => {
             let out: Vec<Said> = []
             if reply.words() != "" { out.push(.{ who: name.clone(), text: plain(reply.words()) }) }

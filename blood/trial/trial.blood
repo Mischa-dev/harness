@@ -82,7 +82,7 @@ layer harness.host.Staff.Echo(move root: str, move model: str): harness.host.Sta
     }
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Host } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Host, std.os.Libc } {
     let args = std.os.args()
     if args.len() < 2 || args.len() > 4 { std.sys.Stdio.eprintln("usage: trial FOLDER SOCKET [AT_ONCE] [MODEL]"); return 2 }
     let at_once = if args.len() > 2 { args[2].parse_u64() ?? 16 } else { 16 }

@@ -1,0 +1,50 @@
+/// Files that a client sends along with words: `"files":[{"path":"/home/me/cat.jpg"}]`, or their bytes as
+/// `{"data":"BASE64","name":"cat.jpg"}` as far as they fit in a line. They are on disk, under what is in
+/// them, before the agent hears of them, so after a crash the same message finds them there.
+namespace harness.host
+
+/// Keeps them for `name`. When one can't be, none count, and the second is why.
+pub fn take_files(root: str, name: str, list: std.json.Value, may_point: bool, outside: bool) -> (Vec<harness.kept.Attachment>, str) needs { std.sys.Fs } {
+    let out: Vec<harness.kept.Attachment> = []
+    if !list.is_array() || list.len() > harness.kept.MOST_FILES { return ([], "`files` is a list of at most ${harness.kept.MOST_FILES} files") }
+    let folder = harness.kept.folder_of(home_of(root, name), name)
+    let left = harness.kept.LARGEST
+    for i in 0..list.len() {
+        let .Some(f) = list.at_view(i) else { continue }
+        let (path, called) = (harness.own.text(f, "path"), harness.own.text(f, "name"))
+        if called == "" { called = path.clone() }
+        let lost = harness.own.text(f, "lost")
+        // A channel says so when a file was there and it couldn't get it.
+        if lost != "" { out.push(.{ id: "", media: brief(lost), name: brief(called) }); continue }
+        let a = take_file(folder, path, harness.own.text(f, "data"), called, may_point, left, outside) catch { harness.kept.Unread { why } => return ([], "$called: $why") }
+        left -= a.size
+        out.push(a)
+    }
+    (out, "")
+}
+
+priv fn take_file(folder: str, path: str, data: str, called: str, may_point: bool, left: u64, outside: bool) -> harness.kept.Attachment
+    needs { std.sys.Fs } fails { harness.kept.Unread } {
+    if path != "" && !may_point { fail harness.kept.Unread { why: "only programs of the same user may give paths" } }
+    if path != "" && !path.starts_with("/") { fail harness.kept.Unread { why: "it needs a full path" } }
+    let bytes = if path != "" { harness.kept.bytes_at(path, left)? } else {
+        std.enc.base64_decode_vec(std.bytes.of_str(data), .Standard) catch { _ => fail harness.kept.Unread { why: "`data` isn't base64" } }
+    }
+    if bytes.is_empty() { fail harness.kept.Unread { why: "it is empty" } }
+    if bytes.len() > left { fail harness.kept.Unread { why: harness.kept.too_large(left) } }
+    harness.kept.keep(folder, bytes, called, outside)?
+}
+
+priv fn brief(text: str) -> str {
+    let line = text.replace("\n", " ")
+    line[..line.floor_char_boundary(std.num.min<u64>(line.len(), 200))].clone()
+}
+
+/// Whether whoever is on the other end of `fd` runs as the same user as this program, or as root. Only
+/// then may it name a file for this program to read.
+fn is_same_user(fd: std.os.Fd, listener: std.os.Fd) -> bool needs { std.os.Libc } {
+    try {
+        let who = std.os.unix_peer(fd)?.uid()
+        who == 0 || who == std.sys.stat_uid(listener.fstat()?)
+    } catch { std.os.Errno { .. } => false }
+}

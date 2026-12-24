@@ -8,11 +8,14 @@ Package {
         Dep { name: "log", caps: [.Fs] },
         Dep { name: "store", caps: [.Fs, .Random] },
         Dep { name: "walls", caps: [.Fs] },
+        Dep { name: "kept", caps: [.Clock, .Fs, .Random] },
         Dep { name: "wire" },
         Dep { name: "net", caps: [.Clock, .Net] },
         Dep { name: "agent", caps: [.Clock, .Fs, .Random] },
         Dep { name: "mind", caps: [.Clock, .Fs, .Net, .Random] },
     ]
     caps: [.Clock, .Fs, .Net, .Random, .Scheduler]
+    // To ask the kernel who is on the other end of the socket.
+    ffi: Ffi {}
     test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
 }

@@ -96,8 +96,8 @@ pub fn effects(name: str, arguments: std.json.Value) -> Option<Vec<harness.polic
     })
 }
 
-pub fn run(call: harness.policy.Cleared, _me: harness.policy.Caller) -> Option<harness.policy.Output>
-    needs { Servers } fails { harness.policy.ToolFailed } {
+pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<harness.policy.Output>
+    needs { Servers, std.sys.Fs } fails { harness.policy.ToolFailed } {
     if call.name() == "tools_find" { return .Some(.{ text: find_tools(harness.own.text(call.arguments(), "words"), Servers.all()) }) }
     let .Some(w) = wanted(call.name(), call.arguments())? else { return .None }
     let Found { server, trusted, tool } = w.found
@@ -108,24 +108,50 @@ pub fn run(call: harness.policy.Cleared, _me: harness.policy.Caller) -> Option<h
         }
     }
     let failed = is_true(result, "isError")
-    let text = clean(Servers.hide(server, words_of(result)), if trusted { RESULT } else { OUTSIDE_RESULT })
+    let files = files_of(result, if me.home == "" { "" } else { harness.kept.folder_of(me.home, me.name) }, !trusted)
+    let text = clean(Servers.hide(server, words_of(result, files)), if trusted { RESULT } else { OUTSIDE_RESULT })
     // Even a failure is in the server's words, so only a trusted one may reach the model unread.
     if failed && trusted { fail problem("it failed: $text") }
-    .Some(.{ text: if failed { "The tool failed, and says: $text" } else { text }, outside: !trusted })
+    .Some(.{ text: if failed { "The tool failed, and says: $text" } else { text }, outside: !trusted, events: if files.is_empty() { [] } else { [harness.kept.attached("", me.call, if trusted { .Team } else { .Outside }, files)] } })
 }
 
-/// A result as text. What isn't text is only mentioned.
-priv fn words_of(result: std.json.Value) -> str {
+/// The pictures and other files in a result, kept in `folder`, in their order. One that isn't has no id.
+priv fn files_of(result: std.json.Value, folder: str, outside: bool) -> Vec<harness.kept.Attachment> needs { std.sys.Fs } {
+    let out: Vec<harness.kept.Attachment> = []
+    let left = harness.kept.LARGEST
+    for part in items(result, "content") {
+        let data = data_in(part)
+        if data == "" { continue }
+        out.push(try {
+            if folder == "" || out.len() >= harness.kept.MOST_FILES { fail harness.kept.Unread { why: "it can't be kept" } }
+            let bytes = std.enc.base64_decode_vec(std.bytes.of_str(data), .Standard)?
+            if bytes.len() > left { fail harness.kept.Unread { why: harness.kept.too_large(left) } }
+            left -= bytes.len()
+            harness.kept.keep(folder, bytes, "", outside)?
+        } catch { harness.kept.Unread { why } => .{ id: "", media: why }, _ => .{ id: "", media: "it is damaged" } })
+    }
+    out
+}
+
+/// What a part has in base64: a picture, a recording or a file.
+priv fn data_in(part: std.json.Value) -> str {
+    if part.get_view("resource") is .Some(r) { return harness.own.text(r, "blob") }
+    match harness.own.text(part, "type") { "image" | "audio" => harness.own.text(part, "data"), _ => "" }
+}
+
+/// A result as text, with a line in it for each of its files.
+priv fn words_of(result: std.json.Value, files: Vec<harness.kept.Attachment>) -> str {
     let out = ""
+    let next: u64 = 0
     for part in items(result, "content") {
         if out != "" { out.push("\n") }
         let kind = harness.own.text(part, "type")
         let inside = if part.get_view("resource") is .Some(r) { harness.own.text(r, "text") } else { "" }
+        if data_in(part) != "" && next < files.len() { out.push(files[next].line(.Team)); next += 1; continue }
         out.push(match kind {
             "text" => harness.own.text(part, "text")
             "resource" => if inside != "" { inside } else { "[a file that isn't text]" }
             "resource_link" => "[a link: ${harness.own.text(part, "uri")}]"
-            "image" | "audio" => "[$kind, which can't be shown]"
             _ => "[something that can't be shown]"
         })
     }

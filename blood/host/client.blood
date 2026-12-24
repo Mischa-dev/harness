@@ -8,6 +8,9 @@
 /// channels now. `{"agents":true}` lists the agents, `{"new":"ada"}` tells the host about a new
 /// folder, `{"wake":"ada"}` has one look at what its settings say by now, `{"remove":"ada"}` erases a life, and `{"quit":true}` ends the host.
 ///
+/// `"files":[{"path":"/home/me/cat.jpg"},{"data":"BASE64","name":"a.png"}]` go along with `say` or `news`.
+/// Only a client of the same user may give paths, and bytes have to fit in a line.
+///
 /// `new` and `to` may be lists of names, and then the answer is only a count. `{"watch":"clerk:"}`
 /// gets the lines of everyone whose name begins like that.
 namespace harness.host
@@ -34,11 +37,13 @@ linear struct Client {
     gone: bool
     /// How many messages it has sent, to give each a name of its own.
     sent: u64
+    /// It runs as the same user, so it may name files.
+    same_user: bool
 }
 
 /// Lets in everyone who is waiting. Answers how many clients there have been so far.
 fn let_in(listener: std.os.Fd, before: u64, mut poller: std.sys.Poller, mut clients: Vec<Client>) -> u64
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, std.os.Libc } {
     let count = before
     // It fails when nobody is left. Someone who hung up while waiting is no reason to stop.
     try {
@@ -48,9 +53,10 @@ fn let_in(listener: std.os.Fd, before: u64, mut poller: std.sys.Poller, mut clie
             count += 1
             std.sys.Net.set_nonblocking(fd, true)?
             std.sys.Poll.register_fd(mut poller, fd.borrow(), .{ raw: count }, std.sys.Interest.of(.Readable))?
+            let same_user = is_same_user(fd, listener)
             clients.push_linear(Client {
                 fd, token: count, watching: "", kin: "", input: std.bytes.Bytes.new(), output: std.bytes.Bytes.new(),
-                waiting: false, gone: false, sent: 0,
+                waiting: false, gone: false, sent: 0, same_user,
             })
         }
     } catch { std.sys.IoError { .. } => {} }
@@ -124,6 +130,7 @@ fn Client.obey(mut c: Client, line: str) -> bool needs { Office, std.sys.Clock }
     c.sent += 1
     let key = "${std.sys.Clock.wall().ns}-${c.token}-${c.sent}"
     if names_in(ask, "to") is .Some(names) {
+        if ask.get_view("files") is .Some(_) { c.say("", "{\"trouble\":\"files go to one agent at a time\"}"); return true }
         let count: u64 = 0
         for e in harness.agent.events_in(ask, key) { count = Office.post(names, e) }
         c.say("", "{\"sent\":$count}")
@@ -143,8 +150,17 @@ fn Client.obey(mut c: Client, line: str) -> bool needs { Office, std.sys.Clock }
     let missing = Office.missing(name)
     if missing != "" { c.say(name, "{\"trouble\":${std.json.encode(missing)}}"); return true }
     c.watching = name.clone()
-    let events = harness.agent.events_in(ask, key)
-    for e in events { let _ = Office.leave(name, e) }
+    let (files, tells): (Vec<harness.kept.Attachment>, bool) = ([], ask.get_view("news") is .Some(_))
+    if ask.get_view("files") is .Some(list) {
+        let (all, trouble) = Office.keep(name, list, c.same_user, tells)
+        // Without its files the message may mean something else, so it doesn't go either.
+        if trouble != "" { c.say(name, "{\"trouble\":${std.json.encode(trouble)}}"); return true }
+        files = all
+    }
+    for e in harness.agent.events_in(ask, key, harness.kept.lines(files)) {
+        if !files.is_empty() && e is .Heard { key: k, trust, .. } && (trust == .Outside) == tells { let _ = Office.leave(name, harness.kept.attached(k, 0, trust, files)) }
+        let _ = Office.leave(name, e)
+    }
     true
 }
 

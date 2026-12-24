@@ -161,6 +161,8 @@ pub service Office {
     fn add_all(names: [str]) -> u64
     /// The same letter for each of them. It is on disk when this returns. Answers how many there are.
     fn post(names: [str], event: harness.core.Event) -> u64
+    /// Keeps what a client sends along. When something is wrong with it, the second is what.
+    fn keep(name: str, files: std.json.Value, may_point: bool, outside: bool) -> (Vec<harness.kept.Attachment>, str)
     /// Ends the life of someone who rests, and overwrites all of it on disk. Its folder stays. Answers
     /// what is in the way, or nothing.
     fn remove(name: str) -> str
@@ -357,6 +359,7 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
         bell.wake()
         count
     }
+    fn keep(name: str, files: std.json.Value, may_point: bool, outside: bool) -> (Vec<harness.kept.Attachment>, str) { take_files(root, name, files, may_point, outside) }
     fn remove(name: str) -> str {
         // Its workers go with it, or the next one of this name would get them.
         let all: Vec<str> = [name.clone()]
@@ -375,6 +378,7 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
             all.any { n => b.places.contains(n) || b.away.contains(n) }
         }
         if busy { return "it is awake. Stop it first" }
+        harness.kept.clear(home_of(root, name), name) catch { _ => return "the disk failed" }
         // The first goes last, so if this ends halfway it can be done again.
         for n in 0..all.len() { harness.store.Shelf.remove(all[all.len() - 1 - n]) catch { _ => return "the disk failed" } }
         ""

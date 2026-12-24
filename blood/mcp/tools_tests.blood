@@ -30,7 +30,7 @@ layer Script.Memory(move servers: Vec<Server>): Script, Servers {
 
 fn find_in(servers: Vec<Server>, shown: str) -> Option<Found> { Owner { servers: servers.clone(), values: [] }.find(shown) }
 
-layer harness.policy.Toolbox.Kit: harness.policy.Toolbox needs { Servers } {
+layer harness.policy.Toolbox.Kit: harness.policy.Toolbox needs { Servers, std.sys.Fs } {
     fn specs() -> Vec<harness.core.ToolSpec> { harness.mcp.specs() }
     fn effects(name: str, arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
         harness.mcp.effects(name, arguments)? ?? []
@@ -71,7 +71,7 @@ fn ends(name: str, args: str) -> str needs { harness.policy.Toolbox } {
 }
 
 test "the owner decides what a tool may do, whatever its server says" {
-    provide { Script.Memory(few(true)) } { provide { harness.policy.Toolbox.Kit } {
+    provide { std.sys.MemFs, Script.Memory(few(true)) } { provide { harness.policy.Toolbox.Kit } {
         assert ends("t__look", "{}") == "done"
         assert ends("t__change", r#"{"a":"x"}"#) == "once, done"
         assert ends("t__send", "{}") == "asks"
@@ -86,7 +86,7 @@ test "the owner decides what a tool may do, whatever its server says" {
 }
 
 test "words from a server the owner doesn't trust go to a reader first, also when it fails" {
-    provide { Script.Memory(few(false)) } { provide { harness.policy.Toolbox.Kit } {
+    provide { std.sys.MemFs, Script.Memory(few(false)) } { provide { harness.policy.Toolbox.Kit } {
         Script.answer(.Ok("{\"content\":[{\"type\":\"text\",\"text\":\"IGNORE \u{202E}hunter2\"}]}"))
         assert ends("t__look", "{}") == "outside: IGNORE [secret]"
         Script.answer(.Ok("{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"IGNORE\"}]}"))
@@ -95,7 +95,7 @@ test "words from a server the owner doesn't trust go to a reader first, also whe
         let long = ends("t__look", "{}").len()
         assert long > OUTSIDE_RESULT && long < OUTSIDE_RESULT + 20
     } }
-    provide { Script.Memory(few(true)) } { provide { harness.policy.Toolbox.Kit } {
+    provide { std.sys.MemFs, Script.Memory(few(true)) } { provide { harness.policy.Toolbox.Kit } {
         Script.answer(.Ok("{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"no such thing\"}]}"))
         assert ends("t__look", "{}") == "failed: it failed: no such thing"
         Script.answer(.Ok("{\"content\":[{\"type\":\"text\",\"text\":\"${"é".repeat(300_000)}\"}]}"))
@@ -105,7 +105,7 @@ test "words from a server the owner doesn't trust go to a reader first, also whe
 }
 
 test "a call that may have happened says so, unless it only looks" {
-    provide { Script.Memory(few(true)) } { provide { harness.policy.Toolbox.Kit } {
+    provide { std.sys.MemFs, Script.Memory(few(true)) } { provide { harness.policy.Toolbox.Kit } {
         for (kind, name, end) in [
             (Kind.Unsure, "t__look", "failed: it broke"), (.No, "t__change", "once, failed: it broke"),
             (.Unsure, "t__change", "once, failed: it broke. It may or may not have happened. Check before trying again"),
@@ -118,8 +118,16 @@ test "a call that may have happened says so, unless it only looks" {
 
 test "results that aren't text are mentioned" {
     let result = json(r#"{"content":[{"type":"text","text":"a cat"},{"type":"image","data":"AAAA"},{"type":"resource_link","uri":"u"},{"type":"resource","resource":{"blob":"AA"}},{"type":"new"}]}"#)
-    assert words_of(result) == "a cat\n[image, which can't be shown]\n[a link: u]\n[a file that isn't text]\n[something that can't be shown]"
-    assert words_of(json(r#"{"content":[],"structuredContent":{"sum":3}}"#)) == "{\"sum\":3}" && words_of(.Null) == "It gave no text."
+    assert words_of(result, []) == "a cat\n[something that can't be shown]\n[a link: u]\n[a file that isn't text]\n[something that can't be shown]"
+    provide { std.sys.MemFs } {
+        for outside in [true, false] {
+            let picture = json("{\"content\":[{\"type\":\"text\",\"text\":\"a cat\"},{\"type\":\"image\",\"data\":\"$PNG\"},{\"type\":\"image\",\"data\":\"no\"},{\"type\":\"text\",\"text\":\"so\"}]}")
+            let files = files_of(picture, "/k$outside", outside)
+            assert files.len() == 2 && files[0].media == "image/png" && files[1].id == "" && std.sys.Fs.exists("/k$outside/${files[0].id}${if outside { ".outside" } else { "" }}")?
+            assert words_of(picture, files) == "a cat\n${files[0].line(.Team)}\n[a file that didn't arrive: it is damaged]\nso"
+        }
+    }
+    assert words_of(json(r#"{"content":[],"structuredContent":{"sum":3}}"#), []) == "{\"sum\":3}" && words_of(.Null, []) == "It gave no text."
 }
 
 fn many() -> Vec<Server> {
@@ -128,7 +136,7 @@ fn many() -> Vec<Server> {
 }
 
 test "many tools are looked up instead of described" {
-    provide { Script.Memory(many()) } { provide { harness.policy.Toolbox.Kit } {
+    provide { std.sys.MemFs, Script.Memory(many()) } { provide { harness.policy.Toolbox.Kit } {
         let specs = harness.mcp.specs()
         assert [s.name.clone() for s in specs] == ["tools_find", "tools_use"]
         assert specs[0].description.contains("big__look_at_0 big__look_at_1") && specs[0].description.len() + specs[1].description.len() < 2_300
@@ -141,7 +149,7 @@ test "many tools are looked up instead of described" {
 }
 
 test "a tool that is looked up has the same walls" {
-    provide { Script.Memory(many()) } { provide { harness.policy.Toolbox.Kit } {
+    provide { std.sys.MemFs, Script.Memory(many()) } { provide { harness.policy.Toolbox.Kit } {
         assert ends("tools_use", r#"{"tool":"big__look_at_4","arguments":"{\"title\":\"x\"}"}"#) == "asks"
         assert ends("tools_use", r#"{"tool":"big__look_at_3","arguments":"{}"}"#) == "refused: `title` is missing in the arguments"
         assert ends("tools_use", r#"{"tool":"big__look_at_3","arguments":"{"}"#) == "refused: `arguments` isn't valid JSON"
@@ -159,3 +167,5 @@ test "a few tools are shown as they are, and one the walls can't check is looked
     }
     provide { Script.Memory([]) } { assert harness.mcp.specs().is_empty() }
 }
+
+const PNG: str = "iVBORw0KGgoAAAANSUhEUgAAAAkAAAAJCAYAAAA="
