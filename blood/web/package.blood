@@ -5,6 +5,7 @@ Package {
     version: "0.1.0"
     entry: "harness.web.main"
     deps: [
+        Dep { name: "small" },
         Dep { name: "line", caps: [.Clock, .Fs, .Net], allow_ffi: true },
         Dep { name: "wire" },
     ]

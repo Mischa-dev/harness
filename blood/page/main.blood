@@ -186,7 +186,7 @@ fn settings_of(ask: Ask) -> str {
 }
 
 priv fn quoted(text: str) -> str {
-    "\"${text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")}\""
+    "\"${harness.small.swap(harness.small.swap(harness.small.swap(harness.small.swap(harness.small.swap(text, "\\", "\\\\"), "\"", "\\\""), "\n", "\\n"), "\r", "\\r"), "\t", "\\t")}\""
 }
 
 /// Splits what curl gave into the head and the page.

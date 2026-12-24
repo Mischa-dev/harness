@@ -25,8 +25,11 @@ pub fn State.apply(mut s: State, entry: Entry) {
                 key: key.clone(), from: called(from, trust), text: text.clone(), at: s.at,
                 trust, read: trust != .Outside, urgent, reply_to: reply_to.clone(),
             })
-            // The owner may have put it right by now, so the provider is asked once more.
-            if trust == .Owner && s.refused >= MOST_REFUSED { s.refused = MOST_REFUSED - 1; s.retry_at = 0; s.paused = .None }
+            // The provider may be back by now, or the owner may have put it right. So it is asked once more.
+            if trust == .Owner {
+                s.retry_at = 0
+                if s.refused >= MOST_REFUSED { s.refused = MOST_REFUSED - 1; s.paused = .None }
+            }
         }
         .Sifted { worth } => for a in mut s.inbox { if a.is_talk() { a.worth = if worth { .Yes } else { .No } } }
         .Digested { key, account } => {
@@ -151,6 +154,11 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.show("This conversation is getting long, so it ends here. Reply with a handoff for yourself and nothing else: what is going on, what you promised, what is unfinished, and what to do next. Don't call tools.")
         }
         .Halted => {
+            // They stopped it before it began. Their words stay in sight, but nothing is done about them.
+            if s.turn is .None && !s.asking && s.owner_waits() {
+                for a in s.inbox { if a.read && a.trust == .Owner { s.show("${shown(a)}\n(They stopped this before you did anything about it.)"); s.take_files(a.key, 0) } }
+                s.inbox.retain { a => !(a.read && a.trust == .Owner) }
+            }
             if s.asking {
                 s.asking = false
                 s.budget.spend(s.budget.reserved)

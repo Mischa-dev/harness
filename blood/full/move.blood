@@ -106,7 +106,7 @@ fn routines_in(text: str) -> Vec<str> {
             if when == "" && harness.own.number(s, "everyMs") is .Some(ms) { when = "every ${ms / 60_000} minutes" }
         }
         if j.get_view("payload") is .Some(p) && what == "" { what = harness.own.text(p, "message"); if what == "" { what = harness.own.text(p, "text") } }
-        if what != "" { out.push("$when: ${what.replace("\n", " ").trim()}") }
+        if what != "" { out.push("$when: ${harness.small.swap(what, "\n", " ").trim()}") }
     }
     out
 }
@@ -140,7 +140,7 @@ fn move_in(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.sys.Io
         let short = notes_in(text)
         if path.starts_with("memories/") && short.all({ n => n.len() <= NOTE_AT_MOST }) { notes.append_move(short) }
         else if about != "" && text.len() <= NOTE_AT_MOST { notes.push("$about: $text") }
-        else { before.push((path.replace("/", "-"), text)) }
+        else { before.push((harness.small.swap(path, "/", "-"), text)) }
     }
     for f in std.sys.Fs.list("$base/memory") catch { _ => [] } {
         if f.name.ends_with(".md") && f.kind is .File { let text = text_in("$base/memory/${f.name}"); if text != "" { before.push(("memory/${f.name}", text)) } }
@@ -224,7 +224,7 @@ priv fn copy_tree(from: str, to: str, top: bool) -> u64 needs { std.sys.Fs } fai
     std.sys.Fs.make_dir_all(to)?
     let links: u64 = 0
     for e in std.sys.Fs.list(from)? {
-        if top && (e.name == "out" || e.name == "mail" || e.name.ends_with(".log")) { continue }
+        if top && (e.name == "out" || e.name == "back" || e.name == "mail" || e.name.ends_with(".log")) { continue }
         // These two say who it is and what it may do. A link to them is as good as they are, and without them there would be no limits.
         if top && (e.name == "settings" || e.name == "agent.md") { std.sys.Fs.write("$to/${e.name}", std.sys.Fs.read("$from/${e.name}")?)?; continue }
         match e.kind {

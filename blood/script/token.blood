@@ -295,7 +295,7 @@ priv fn Lexer.number(mut l: Lexer) fails { Fault } {
         l.at += 1
     }
     let written: str = l.source[from..l.at].clone()
-    let digits = written.replace("_", "")
+    let digits = harness.small.swap(written, "_", "")
     let value = if l.peek(0) >= 128 { std.f64.NAN } else { text_to_number(digits) }
     if value.is_nan() {
         let why = if digits.ends_with("n") { ": BigInt isn't supported" } else { "" }

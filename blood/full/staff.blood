@@ -30,7 +30,7 @@ layer harness.policy.Toolbox.All(kit: Kit): harness.policy.Toolbox
             if s.name != "run" { all.push(s.clone()) }
             else if !kit.programs.is_empty() {
                 let which = if kit.programs.contains("*") { "" } else { ": ${std.text.join(kit.programs, ", ")}" }
-                all.push(harness.core.ToolSpec { description: s.description.replace("work area.", "work area$which."), ..s.clone() })
+                all.push(harness.core.ToolSpec { description: harness.small.swap(s.description, "work area.", "work area$which."), ..s.clone() })
             }
         }
         if kit.hands.git_as != "" { all.push(harness.hands.git_spec()) }
@@ -66,7 +66,11 @@ layer harness.policy.Toolbox.All(kit: Kit): harness.policy.Toolbox
             harness.crew.is_free(harness.own.text(call.arguments(), "to"), me, kit.walls.root)?
         }
         if call.name() == SEND_FILE { return kit.give(call.arguments(), me)? }
-        if kit.hands.run(call, me.call)? is .Some(out) { return out }
+        let before = about_to_change(call, kit.hands)
+        if kit.hands.run(call, me.call)? is .Some(out) {
+            if !before.is_empty() { note_change("${harness.host.home_of(kit.root, me.name)}/back", me, before, kit.hands) }
+            return out
+        }
         if harness.mcp.run(call, me)? is .Some(out) { return out }
         fail harness.policy.ToolFailed { why: "that tool isn't here" }
     }
@@ -163,10 +167,10 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, name: str
         provide { harness.agent.Mind.Away(name.clone(), address_of(home), away, helper) } {
             provide { harness.policy.Toolbox.All(kit) } {
                 // A worker gets what parts forbid, and not what they add. One way through all of this is also one
-                // copy of the agent in the program.
-                let standing = if job is .Some(_) { [] } else { parts.clone() }
+                // copy of the agent in the program, and both layers look at the same parts, because a copy of one costs a
+                // third of a turn.
                 provide { harness.policy.Toolbox.Parts(parts, walls, job is .Some(_)) } {
-                    provide { harness.policy.Toolbox.Code(walls), harness.agent.Moments.Parts(standing, walls), harness.agent.Album.Kept(kept.clone()) } {
+                    provide { harness.policy.Toolbox.Code(walls), harness.agent.Moments.Parts(parts, walls, job is .Some(_)), harness.agent.Album.Kept(kept.clone()) } {
                         a.live_with_parts(.{
                             // Nobody is there to say yes to a worker.
                             system, gate: harness.policy.Gate.new(walls.clone()), rules, yes_within: if job is .Some(_) { 0 } else { harness.core.DAY },

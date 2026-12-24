@@ -112,7 +112,8 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
     let urgent = s.inbox.any { a => a.urgent && s.joins(a) }
     for c in s.calls {
         if !(c.phase is .Waiting) { continue }
-        if urgent && c.job() == 0 {
+        // What the runtime itself has to say has no key, and can wait until these are done.
+        if c.job() == 0 && s.inbox.any({ a => a.urgent && a.key != "" && s.joins(a) }) {
             return .Record(.Finished { call: c.n, text: "Not run: something urgent arrived first.", failed: true })
         }
         return .Run { call: c.clone(), allowed: false }

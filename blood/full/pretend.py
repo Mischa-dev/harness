@@ -114,7 +114,7 @@ def responses_events(answer, n, size):
     events = []
     for i, item in enumerate(items):
         events.append({"type": "response.output_item.added", "output_index": i, "item": {**item, "content": [], "arguments": ""}})
-        if item["type"] == "message": events.append({"type": "response.output_text.delta", "output_index": i, "content_index": 0, "delta": answer["text"]})
+        if item["type"] == "message": events.append({"type": "response.output_text.delta", "item_id": item["id"], "output_index": i, "content_index": 0, "delta": answer["text"]})
         events.append({"type": "response.output_item.done", "output_index": i, "item": item})
     events.append({"type": "response.completed", "response": {"id": f"resp_{n}", "object": "response", "status": "completed", "error": None, "output": items, "usage": usage}})
     return "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)

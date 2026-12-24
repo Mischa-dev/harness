@@ -172,7 +172,8 @@ def first_request(bin):
     """Bytes of the first request of a new agent, and of the 40th."""
     l = Life(bin)
     for i in range(40): l.ask(f"hello {i}")
-    sizes = [int(x.split()[1]) for x in l.end().splitlines() if x.strip()]
+    # What `init` asks to see whether the model is there has no words in it.
+    sizes = [n for n in (int(x.split()[1]) for x in l.end().splitlines() if x.strip()) if n]
     return {"first_request_bytes": sizes[0], "request_40_bytes": sizes[-1]}
 
 def exact(bin):

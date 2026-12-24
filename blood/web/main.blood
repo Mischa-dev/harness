@@ -113,7 +113,7 @@ priv fn serve_one(socket: str, mut house: House, i: u64, ask: Ask, mut poller: s
         .Open => {
             // The address has done its work.
             house.token = ""
-            tabs[i].answer(200, "text/html; charset=utf-8", OPENED.replace("PLACE", house.place), "set-cookie: $COOKIE=${house.cookie}; Path=/${house.place}/; HttpOnly; SameSite=Strict\r\n")
+            tabs[i].answer(200, "text/html; charset=utf-8", harness.small.swap(OPENED, "PLACE", house.place), "set-cookie: $COOKIE=${house.cookie}; Path=/${house.place}/; HttpOnly; SameSite=Strict\r\n")
         }
         .Page => tabs[i].answer(200, "text/html; charset=utf-8", PAGE, "")
         .Style => tabs[i].answer(200, "text/css; charset=utf-8", STYLE, "")

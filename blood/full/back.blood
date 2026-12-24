@@ -1,0 +1,112 @@
+/// Taking back what an agent did to files, and doing it again.
+///
+/// Before `write`, `edit` or `move` changes a file, what it was is kept in `agents/NAME/back`, in a folder for each
+/// turn. `undo` puts the files of the last turn back, and the turn before that the next time. `redo` goes the other
+/// way. A file that somebody changed since isn't touched. What programs changed isn't kept, because nobody but the
+/// program knows what that was.
+namespace harness.full
+
+/// Turns that can be taken back. More would only fill the disk.
+const TURNS: u64 = 30
+/// The end of the name of a folder with a turn that was taken back.
+const TAKEN: str = "~"
+
+/// One file of a turn: what it was before, and a mark of what it was after.
+struct Was { file: harness.hands.AsIs, now: str }
+
+priv fn mark_of(bytes: Option<Vec<u8>>) -> str { if bytes is .Some(b) { "${b.len()}.${std.hash.xxh64(b, 0)}" } else { "none" } }
+
+priv fn Was.put(w: Was, folder: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at = "$folder/${std.hash.xxh64(w.file.path, 0)}"
+    if w.file.bytes is .Some(b) { std.sys.Fs.write("$at.was", b)? }
+    // This one says that the other is whole, so it comes second.
+    std.sys.Fs.write(at, std.bytes.of_str("{\"path\":${std.json.encode(w.file.path)},\"had\":${w.file.bytes is .Some(_)},\"mode\":${w.file.mode},\"now\":\"${w.now}\"}"))?
+}
+
+priv fn was_at(at: str) -> Option<Was> needs { std.sys.Fs } {
+    let text: Option<str> = try std.sys.Fs.read_text(at)
+    let v: Option<std.json.Value> = try std.json.Value.parse(text ?? "")
+    let .Some(v) = v else { return .None }
+    let had = harness.agent.is_true(v, "had")
+    let bytes: Option<Vec<u8>> = if had { try std.sys.Fs.read("$at.was") } else { .None }
+    if had && bytes is .None { return .None }
+    .Some(Was { file: .{ path: harness.own.text(v, "path"), bytes, mode: (harness.own.number(v, "mode") ?? 0).to_u32() }, now: harness.own.text(v, "now") })
+}
+
+/// The turns that are kept, oldest first.
+priv fn turns_in(back: str) -> Vec<str> needs { std.sys.Fs } {
+    let there: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(back)
+    let all = [e.name.clone() for e in there ?? [] if e.kind is .Dir]
+    harness.small.sort(mut all) { a, b => a < b }
+    all
+}
+
+/// A folder with files and nothing else. `remove_tree` of the library can do more, and is 7 KB of program.
+priv fn let_go(back: str, turn: str) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    for e in std.sys.Fs.list("$back/$turn")? { std.sys.Fs.remove("$back/$turn/${e.name}")? }
+    let folder = std.os.DirFd.open_dir(back)?
+    defer std.os.DirFd.close_quiet(move folder)
+    folder.unlink_at(turn, std.os.AT_REMOVEDIR)?
+}
+
+/// Notes what a call changed. It never fails the call: a change that can't be taken back is still one that was asked for.
+fn note_change(back: str, me: harness.policy.Caller, before: Vec<harness.hands.AsIs>, hands: harness.hands.Hands) needs { std.sys.Fs, std.os.Libc } {
+    let turn = "${me.state.budget.last}-${me.name}"
+    for b in before {
+        let .Some(now) = hands.as_is(b.path) else { continue }
+        let mark = mark_of(now.bytes)
+        if mark == mark_of(b.bytes) { continue }
+        let _: Option<()> = try {
+            if !(std.sys.Fs.exists("$back/$turn")?) {
+                let all = turns_in(back)
+                // Whoever goes on from here has left the other way.
+                for t in all { if t.ends_with(TAKEN) { let_go(back, t)? } }
+                all.retain { t => !t.ends_with(TAKEN) }
+                for i in 0..(all.len() + 1).saturating_sub(TURNS) { let_go(back, all[i])? }
+                std.sys.Fs.make_dir_all("$back/$turn")?
+            }
+            // The second change of a turn goes back to before the first, unless somebody else was there in between.
+            let first = was_at("$back/$turn/${std.hash.xxh64(b.path, 0)}")
+            let w = if first is .Some(f) && f.now == mark_of(b.bytes) { Was { now: mark, ..f.clone() } } else { Was { file: b.clone(), now: mark } }
+            w.put("$back/$turn")?
+        }
+    }
+}
+
+/// The files that a call to one of our own tools may change, as they are.
+fn about_to_change(call: harness.policy.Cleared, hands: harness.hands.Hands) -> Vec<harness.hands.AsIs> needs { std.sys.Fs, std.os.Libc } {
+    let out: Vec<harness.hands.AsIs> = []
+    if !(match call.name() { "write" | "edit" | "move" => true, _ => false }) { return out }
+    for k in ["path", "to"] { let p = harness.own.text(call.arguments(), k); if p != "" { if hands.as_is(p) is .Some(f) { out.push(f.clone()) } } }
+    out
+}
+
+/// Takes back the last turn that changed files, or does again what was taken back. Answers with the files, and
+/// those that somebody changed since.
+fn turn_back(root: str, of: str, again: bool) -> (Vec<str>, Vec<str>)
+    needs { harness.store.Shelf, std.sys.Fs, std.os.Libc, std.sys.Clock } fails { Oops, std.sys.IoError, harness.settings.Problem, harness.agent.Unreadable } {
+    let s = harness.agent.peek(of)? ?? harness.core.State {}
+    if s.turn is .Some(_) || s.asking || !s.workers.is_empty() || !s.parts.jobs.is_empty() { fail oops("$of is at work, and could be changing the same files. Stop it first, or wait") }
+    let back = "${harness.host.home_of(root, of)}/back"
+    let all = [t.clone() for t in turns_in(back) if t.ends_with(TAKEN) == again]
+    if all.is_empty() { fail oops(if again { "nothing was taken back" } else { "there is nothing to take back. Only what $of changed with its own tools for files can be, and not what a program did" }) }
+    let turn = if again { all[0].clone() } else { all[all.len() - 1].clone() }
+    let hands = harness.hands.Hands.new(harness.home.Home.read(root)?.agent(of, now())?.policy, "")?
+    let (done, left): (Vec<str>, Vec<str>) = ([], [])
+    for e in std.sys.Fs.list("$back/$turn")? {
+        if e.name.ends_with(".was") { continue }
+        let .Some(w) = was_at("$back/$turn/${e.name}") else { continue }
+        let there = hands.as_is(w.file.path)
+        let ok: Option<()> = if there is .Some(t) && mark_of(t.bytes) == w.now { try {
+            hands.make_it(w.file)?
+            // If this ends before that is written, the file is as wanted, and only can't go the other way again.
+            Was { file: t.clone(), now: mark_of(w.file.bytes) }.put("$back/$turn")?
+        } } else if there is .Some(t) && mark_of(t.bytes) == mark_of(w.file.bytes) { .Some(()) } else { .None }
+        if ok is .Some(_) { done.push(w.file.path.clone()) } else { left.push(w.file.path.clone()) }
+    }
+    // Also when nothing fitted, so that the next time goes on to the turn before.
+    std.sys.Fs.rename("$back/$turn", "$back/${if again { turn[..turn.len() - 1].clone() } else { "$turn$TAKEN" }}")?
+    harness.small.sort(mut done) { a, b => a < b }
+    harness.small.sort(mut left) { a, b => a < b }
+    (done, left)
+}

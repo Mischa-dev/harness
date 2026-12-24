@@ -1,0 +1,42 @@
+/// For whoever takes back what an agent changed: one file as it is, and the same file as it was. Both go
+/// through the same walls as every other change.
+namespace harness.hands
+
+pub struct AsIs {
+    /// Below the work area, after links.
+    pub path: str
+    /// `.None` when there is no such file.
+    pub bytes: Option<Vec<u8>>
+    pub mode: u32 = 0
+}
+
+/// `.None` when it is no plain file, too big, or none that may be changed.
+pub fn Hands.as_is(h: Hands, path: str) -> Option<AsIs> needs { std.sys.Fs, std.os.Libc } {
+    let place: Option<Place> = try h.place(path, true)
+    let .Some(place) = place else { return .None }
+    if place.path == "" { return .None }
+    try {
+        let folder = h.folder(place.folders, false)?
+        defer std.os.DirFd.close_quiet(move folder)
+        let file = open_file(folder, place.name)?
+        defer std.os.close_quiet(move file)
+        let mode = std.sys.stat_mode(file.fstat()?).to_u32() & 0o777
+        let .Some(bytes) = whole(file, EDITABLE)? else { return .None }
+        .Some(AsIs { path: place.path.clone(), bytes: .Some(bytes.view_range(0, bytes.len()).to_vec()), mode })
+    } catch {
+        std.os.Errno { code } if code == std.os.ENOENT => .Some(AsIs { path: place.path.clone(), bytes: .None })
+        _ => .None
+    }
+}
+
+/// Makes the file what it was, in one step.
+pub fn Hands.make_it(h: Hands, was: AsIs) needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
+    let place = h.place(was.path, true)?
+    let folder = h.folder(place.folders, was.bytes is .Some(_))?
+    defer std.os.DirFd.close_quiet(move folder)
+    let .Some(bytes) = was.bytes else { folder.unlink_at(place.name, 0)?; return }
+    let _ = replace(folder, place.name, bytes)?
+    let file = open_file(folder, place.name)?
+    defer std.os.close_quiet(move file)
+    std.os.fchmod(file.borrow().raw_fd(), was.mode)?
+}

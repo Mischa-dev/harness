@@ -459,3 +459,41 @@ test "a copy lets go of everything that would be done twice, and keeps what it k
         assert c.notes.len() == 2 && c.notes[1].text.starts_with("You are a copy of bea.")
     }
 }
+
+test "after an outage the owner's next message goes out at once, and nobody else's does" {
+    let s = after([heard("1", "hello", .Owner)])
+    for _ in 0..8u64 { s.apply(.{ at: s.at, event: ask() }); s.apply(.{ at: s.at, event: .Failed { why: .Busy, retry_after_ms: 0 } }) }
+    assert s.retry_at > s.at + 200_000 && next(s, .{}, s.at) is .Rest { .. }
+    let other = s.clone()
+    other.apply(.{ at: s.at, event: heard("2", "psst", .Team) })
+    assert next(other, .{}, s.at) is .Rest { .. }
+    s.apply(.{ at: s.at, event: heard("2", "still there?", .Owner) })
+    assert next(s, .{}, s.at) is .Ask
+    // It still doesn't help, so the wait is as long as it would have been.
+    s.apply(.{ at: s.at, event: ask() })
+    s.apply(.{ at: s.at, event: .Failed { why: .Busy, retry_after_ms: 0 } })
+    assert s.retry_at > s.at + 200_000
+}
+
+test "a call that was waiting for a yes comes back without taking the turn from the calls behind it" {
+    let s = after([heard("k", "pay and look", .Owner), ask(),
+        .Replied { reply: .{ parts: [.Call { id: "a", name: "pay", arguments: "{}" }, .Call { id: "b", name: "look", arguments: "{}" }, .Call { id: "c", name: "look", arguments: "{}" }], usage: .{}, stop: .Calls }, cost: 0 },
+        .Held { call: 1, why: "money", until: 1_867_225_600_000 }, .Answered { call: 1, yes: true }, .Started { call: 1, messages: 0 },
+        .Started { call: 2, messages: 0 }, .Finished { call: 1, text: "paid", failed: false }, .Finished { call: 2, text: "seen", failed: false }])
+    assert if next(s, .{}, s.at) is .Run { call, .. } { call.n == 3 } else { false }
+    // Someone who breaks in still does.
+    s.apply(.{ at: s.at, event: .Heard { key: "u", from: "boss", text: "wait", trust: .Owner, urgent: true, reply_to: "owner" } })
+    assert next(s, .{}, s.at) is .Record(.Finished { call: 3, failed: true, .. })
+}
+
+test "a stop that comes before anything was done about a message means that message" {
+    let s = after([heard("1", "delete the old photos", .Owner), heard("2", "the shop is open", .Team), .Halted])
+    // The owner's words stay in sight for when they write again, and are no order any more.
+    assert s.inbox.len() == 1 && s.inbox[0].text == "the shop is open"
+    assert s.messages.len() == 1 && s.messages[0].parts.any({ p => p is .Text(t) && t.contains("delete the old photos") })
+    s.inbox.clear()
+    assert next(s, .{}, s.at) is .Rest { until: .None }
+    // While it works on one message, a stop means that one, and the next has its turn.
+    let busy = after([heard("1", "one", .Owner), ask(), heard("2", "two", .Owner), .Halted])
+    assert next(busy, .{}, busy.at) is .Ask
+}

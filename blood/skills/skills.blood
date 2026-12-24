@@ -72,8 +72,8 @@ priv fn head(text: str, key: str) -> str {
             if !(first.len() <= 3 && (first.starts_with(">") || first.starts_with("|"))) { out = first.clone() }
         }
     }
-    if out.len() >= 2 && out.starts_with("\"") && out.ends_with("\"") { let inside = out[1..out.len() - 1].clone(); return inside.replace("\\\"", "\"").replace("\\\\", "\\") }
-    if out.len() >= 2 && out.starts_with("'") && out.ends_with("'") { let inside = out[1..out.len() - 1].clone(); return inside.replace("''", "'") }
+    if out.len() >= 2 && out.starts_with("\"") && out.ends_with("\"") { let inside = out[1..out.len() - 1].clone(); return harness.small.swap(harness.small.swap(inside, "\\\"", "\""), "\\\\", "\\") }
+    if out.len() >= 2 && out.starts_with("'") && out.ends_with("'") { let inside = out[1..out.len() - 1].clone(); return harness.small.swap(inside, "''", "'") }
     out
 }
 
@@ -147,7 +147,7 @@ pub fn learn(folder: str, name: str, about: str, text: str) -> Result<str, str> 
     let taken = (std.sys.Fs.list(folder) catch { _ => [] }).any({ e => e.name == name }) && !(old is .Some(i) && there[i].path == name)
     if taken || old is .Some(i) && (!there[i].own || there[i].path != name) { return .Err("there is a skill `$name` already, and it isn't yours to change. Take another name") }
     std.sys.Fs.make_dir_all("$folder/$name")?
-    let line = std.text.join([w.clone() for w in about.replace("\t", " ").replace("\r", " ").replace("\n", " ").split(" ") if w != ""], " ").replace("\\", "\\\\").replace("\"", "\\\"")
+    let line = harness.small.swap(harness.small.swap(std.text.join([w.clone() for w in harness.small.swap(harness.small.swap(harness.small.swap(about, "\t", " "), "\r", " "), "\n", " ").split(" ") if w != ""], " "), "\\", "\\\\"), "\"", "\\\"")
     std.sys.Fs.write("$folder/$name/.new", std.bytes.of_str("---\nname: $name\ndescription: \"$line\"\nlearned: yes\n---\n\n${text.trim()}\n"))?
     std.sys.Fs.rename("$folder/$name/.new", "$folder/$name/$FILE")?
     .Ok("Kept. From your next turn on `$name` is among your skills.")

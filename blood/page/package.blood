@@ -4,5 +4,6 @@ Package {
     name: "page"
     version: "0.1.0"
     entry: "harness.page.main"
+    deps: [Dep { name: "small" }]
     caps: [.Clock, .Env, .Net, .Process, .Scheduler, .Stdio]
 }

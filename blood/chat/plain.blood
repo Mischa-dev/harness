@@ -2,7 +2,7 @@
 /// What it says comes as it says it, what it does is one line, and what needs a yes stands out.
 namespace harness.chat
 
-const LINE_HELP: str = "yes and no answer a question, or /yes N and /no N when there are several. /always N says yes from now on. /stop ends what it is doing, /resume ends a pause, /note TEXT tells it something for good, /file PATH WORDS sends a file along, /to NAME talks to someone else, /quit leaves.\n"
+const LINE_HELP: str = "yes and no answer a question, or /yes N and /no N when there are several. /always N says yes from now on. /stop ends what it is doing, /resume ends a pause, /note TEXT tells it something for good, /file PATH WORDS sends a file along, /undo takes back what it last changed in files and /redo does it again, /to NAME talks to someone else, /quit leaves.\n"
 
 struct Lines {
     name: str
@@ -119,6 +119,7 @@ fn Lines.obey(mut t: Lines, line: harness.line.Line, text: str) needs { Machine 
             line.send("{\"change\":\"note\",\"of\":${std.json.encode(t.name)},\"key\":${std.json.encode(key)},\"text\":${std.json.encode(words)}}")?
             t.waiting += 1
         }
+        "/undo" | "/redo" => { line.send("{\"change\":\"${text[1..gap]}\",\"of\":${std.json.encode(t.name)}}")?; t.waiting += 1 }
         "/new" | "/clear" | "/compact" => say(ONE_CONVERSATION)
         "/file" => {
             let (path, words) = path_and_words(rest)
@@ -192,6 +193,9 @@ fn Lines.show(mut t: Lines, v: std.json.Value) needs { std.sys.Clock, std.sys.St
     } else if text(v, "changed") == "note" {
         t.waiting = t.waiting.saturating_sub(1)
         t.note("Noted.")
+    } else if has(v, "files") && has(v, "left") {
+        t.waiting = t.waiting.saturating_sub(1)
+        t.note(turned(v))
     } else if text(v, "shown") == "agent" {
         t.commands = .Some(["/${text(c, "name")}" for c in items(v, "commands")])
     } else if has(v, "broke") {

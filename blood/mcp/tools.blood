@@ -178,7 +178,7 @@ priv fn words_of(result: std.json.Value, files: Vec<harness.kept.Attachment>) ->
 
 /// The tools that have the most of these words, in their names above all.
 priv fn find_tools(query: str, servers: Vec<Server>) -> str {
-    let words = [w.clone() for w in query.lower().replace("_", " ").replace(",", " ").split(" ") if w.len() > 1]
+    let words = [w.clone() for w in harness.small.swap(harness.small.swap(query.lower(), "_", " "), ",", " ").split(" ") if w.len() > 1]
     let found: Vec<(u64, str)> = []
     for s in servers {
         for t in s.tools {

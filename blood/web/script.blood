@@ -144,6 +144,7 @@ function offline(yes) {
 function hear(v) {
   if (v.watch) { watch = v.watch; offline(false); trouble(""); tell({show: "agents", id: "begin"}); return; }
   if (v.shown) return shown(v);
+  if (v.files && v.left) { const s = l => l.map(clean).join(", "); note((v.files.length ? `${v.changed === "undo" ? "Took back" : "Did again"} what ${me} changed in ${s(v.files)}.` : "Nothing is different now.") + (v.left.length ? ` Somebody changed ${s(v.left)} since, so that stays as it is.` : "")); }
   if (v.changed) { trouble(""); if (v.changed === "model") tell({show: "agents", id: "again"}); else wants("agent"); return; }
   if ("trouble" in v) { trouble(clean(v.trouble)); if (v.from === me) { busy = false; standing(); } return; }
   if ("kept" in v) { const m = mine.get(v.kept); if (m) m.kept = true; return; }
@@ -400,6 +401,7 @@ async function send() {
   if (words === "/stop") { say.value = ""; grow(); return halt(); }
   if (words === "/resume") { say.value = ""; grow(); return tell({to: me, resume: true}); }
   if (asks.size === 1 && !files.length && /^(y|yes|n|no)$/i.test(words)) { say.value = ""; grow(); return tell({to: me, answer: [...asks.keys()][0], yes: /^y/i.test(words)}); }
+  if (words === "/undo" || words === "/redo") { say.value = ""; grow(); return tell({change: words.slice(1), of: me}); }
   const note_ = /^\/note\s+(?:([^.:]{1,40}): )?(.+)/s.exec(words);
   if (note_) { const key = note_[1] ?? note_[2].replace(/[.,;:!?"()]/g, "").trim().split(/\s+/).reduce((a, w) => (a + " " + w).trim().length > 40 ? a : (a + " " + w).trim(), ""); say.value = ""; grow(); if (await tell({change: "note", of: me, key: key || "note", text: note_[2]})) note(`Noted as ${key || "note"}.`); return; }
   if (/^\/[^\s/]*(\s|$)/.test(words) && !commands.some(c => "/" + c.name === words.split(/\s/)[0])) { trouble(`There is no command ${brief(words.split(/\s/)[0], 40)}. Type / to see what there is.`); return; }
@@ -430,7 +432,7 @@ say.onkeydown = e => {
 document.addEventListener("keydown", e => { if (e.key === "Escape" && busy && view === "talk") halt(); });
 function suggest(keep) {
   if (!keep) picked = 0;
-  const typed = say.value, own = [{name: "stop", about: "end what it is doing"}, {name: "resume", about: "go on after a pause"}, {name: "note", about: "tell it something for good"}];
+  const typed = say.value, own = [{name: "stop", about: "end what it is doing"}, {name: "resume", about: "go on after a pause"}, {name: "note", about: "tell it something for good"}, {name: "undo", about: "take back what it last changed in files"}, {name: "redo", about: "do that again"}];
   const fit = /^\/\S*$/.test(typed) ? [...own, ...commands].filter(c => ("/" + c.name).startsWith(typed) && "/" + c.name !== typed) : [];
   menu.replaceChildren(...fit.map((c, i) => {
     const e = make("li", {id: "command" + i}, "/" + brief(c.name, 40), make("small", {textContent: brief(c.about, 100)}));

@@ -78,4 +78,4 @@ priv fn Client.carried(mut c: Client, ask: std.json.Value, name: str, by: str) -
 }
 
 /// A name from elsewhere, on one line and without what could pass for more than a name.
-priv fn label(text: str) -> str { brief(text.replace("\n", " ").replace("(", "").replace(")", "")) }
+priv fn label(text: str) -> str { brief(harness.small.swap(harness.small.swap(harness.small.swap(text, "\n", " "), "(", ""), ")", "")) }

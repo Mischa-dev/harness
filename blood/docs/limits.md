@@ -19,7 +19,7 @@ A running harness also uses these:
 - **The page is for this machine only.** To see it from elsewhere, use `ssh -L`. Limits, permissions and skills are files, and no face changes them.
 - **The page takes 11 MB of files with a message.** It makes large pictures smaller. `/file` in the terminal and `harness ask --file` take 20 MB. Neither the page nor the terminal shows pictures.
 - **A note you leave** is in sight when a conversation begins, and later only comes up when its words fit what you say.
-- **A stop within a moment of sending** can come before the agent has begun. Then it does nothing, and you have to stop it again.
+- **Taking back** (`/undo`) covers what she changed with her own tools for files, for the last 30 turns that changed any. What a program changed isn't kept, and a file that somebody changed since stays as it is. What was sent or paid can't be taken back.
 - **What a stopped answer cost** is never said by a provider. It counts as what went out and 1,000 tokens for each second begun, which is more than nearly every model writes, so her daily limit can only be reached too early.
 - **The C library is the small agent.** It has your tools, notes, reminders and history, but no programs, MCP or workers, and a message can't interrupt a call that is under way. It still needs the broker beside it. There is no WASM build.
 - **No sound.** A recording is kept, and nothing here listens to it. A part can, and [channels](channels.md#voice) shows how.
@@ -36,6 +36,7 @@ A running harness also uses these:
 
 ## Weak spots
 
+- **One failure of a test has no explanation.** The test kills the harness at random moments while bills are paid. In 2 of some 660 lives an agent stopped answering until the test gave up. No bill was paid twice. A busy provider, many kills in a row and a broker that ends late were tried as causes, and none of them did it. The test now keeps all it needs to explain the next one.
 - **Blood is a pre-alpha** and promises no compatibility before 1.0. The compiler is pinned for that reason. Its HMAC is used for webhooks, and it isn't audited either.
 - **The limits on a sandboxed program are for accidents:** 4 GB for each process, 1,024 processes, 1 GB in `/tmp`, and 10 minutes. Many processes together can still fill the memory, and root may start any number. The limits need `prlimit` from util-linux. A program can see `/etc`.
 - **A part that is a program can fill the memory too.** Its limit is for each of its processes. It sees all that is in `/usr`, and nothing of `/etc` but where libraries are.

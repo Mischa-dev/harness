@@ -31,7 +31,7 @@ fn parts_of(home: harness.home.Home, me: harness.home.Agent, known: Shared<Mutex
             let what = if line.mark == "" { "you haven't agreed to what the part `${line.name}` may do" } else { "the part `${line.name}` isn't what you agreed to any more" }
             fail line.at.wrong("$what. Look at it and decide with `harness part add ${line.name} ${me.name}`")
         }
-        let p = if old is .Some(p) { p.clone() } else {
+        let p = if move old is .Some(p) { p } else {
             let read = harness.parts.Part.of(line.name, found, mark, fence_of(home), me.name) catch { harness.parts.Broken { why, line } => fail harness.settings.Problem { file: place, line: line.to_u64(), what: why } }
             known.with_mutex { mut all =>
                 all.retain { p => p.name != read.name }

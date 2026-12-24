@@ -16,7 +16,11 @@ stand dollars, tokens, seconds and dollars for each success. A run stops when it
 | **Weeks** | Does what is built to remember keep more promises over six weeks than one plain list that is always in sight? | 8 lives, then 24 | promises kept once and in time | the plain list keeps as many | $5.50 |
 | **Crew or one** | When is a crew worth its money? | too much to read: 12, a fresh pair of eyes: 16 | share right, against one agent that may spend the same | the crew isn't 15 points better | $7 |
 | **tau2, telecom without a user** | Does the harness get in the way in somebody else's test? | 114 tasks, twice | tasks solved | it is worse by more than 10 points | $4 |
+| **Four other harnesses** | Does Pi, Hermes, OpenClaw or OpenCode solve more of the 24 open tasks with the same model? ([rivals](rivals/README.md)) | 24 tasks, 3 times | share right without the kills, drawn by task, and dollars for each success | one of them is better by more than its range | $3 |
 | **A second model** | Do the signs hold with GPT-6.1 Terra? | only the six families of Storm that differ most, and what decided about the crew | the sign | a sign turns: then it is only said of small models | $5 |
+
+**Known before it starts:** ours was tuned on those 24 tasks and theirs weren't, so a lead of ours there is worth little. A lead of theirs is worth a lot. Storm is the fairer place,
+and whoever of them comes closest lives a part of Storm too.
 
 **What follows.** If the plain side does as well, the machinery goes and not the plain side. The two worst families of Storm are what is worked on
 next, whoever wins. If most promises that were missed had been found and weren't used, no more work goes into searching.

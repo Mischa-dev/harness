@@ -74,13 +74,13 @@ struct Talk {
 /// How long after a question appears `yes` doesn't answer it yet. It may have been for something else.
 const GUARD: i64 = 600
 
-const COMMANDS: [(str, str); 20] = [
+const COMMANDS: [(str, str); 22] = [
     ("/help", "keys and commands"), ("/stop", "end what it is doing. Esc does the same"), ("/resume", "go on after a pause"),
     ("/yes", "allow what it asks for"), ("/no", "don't allow it"), ("/always", "allow exactly this from now on. /always any: all of this tool"), ("/steps", "show each step it takes, or fold them"),
     ("/model", "think with another model"), ("/to", "talk with another agent"), ("/agents", "how everyone is doing"),
     ("/memory", "what it noted, and its reminders. /memory forget NAME"), ("/note", "tell it something for good: /note TEXT"), ("/usage", "tokens and money"),
     ("/search", "find words in everything that was said"), ("/log", "the last things that happened"), ("/parts", "what was added to it"),
-    ("/file", "send a file along: /file PATH WORDS"), ("/new", "about starting again"), ("/clear", "clear the screen"), ("/quit", "leave. It goes on without you"),
+    ("/file", "send a file along: /file PATH WORDS"), ("/undo", "take back what it last changed in files. Again: the turn before"), ("/redo", "do that again"), ("/new", "about starting again"), ("/clear", "clear the screen"), ("/quit", "leave. It goes on without you"),
 ]
 
 fn Talk.new(name: str, color: bool) -> Talk { Talk { name: name.clone(), color, editor: Editor {} } }
@@ -227,7 +227,7 @@ fn Talk.hear(mut t: Talk, v: std.json.Value, now: i64) {
         if text(v, "key") != "" { t.unkept.retain { k => k.0 != text(v, "key") } }
         if from == t.name { t.busy = false }
     } else if has(v, "changed") {
-        t.note(match text(v, "changed") { "model" => "From its next turn on, ${t.name} thinks with that one.", "allow" => "${t.name} won't ask for that again. To take it back, delete its `allow` line in agents/${t.name}/settings.", "forget" => "Forgotten.", "note" => return, _ => "Done." }, DIM)
+        t.note(match text(v, "changed") { "model" => "From its next turn on, ${t.name} thinks with that one.", "allow" => "${t.name} won't ask for that again. To take it back, delete its `allow` line in agents/${t.name}/settings.", "forget" => "Forgotten.", "note" => return, "undo" | "redo" => turned(v), _ => "Done." }, DIM)
     } else if has(v, "shown") { t.hear_shown(v, now) }
 }
 
@@ -431,6 +431,7 @@ priv fn Talk.obey(mut t: Talk, words: str, now: i64) -> Vec<Wish> {
             if rest.starts_with("forget ") { return [.Send("{\"change\":\"forget\",$of,\"key\":${std.json.encode(rest[7..].trim())}}")] }
             return [.Send("{\"show\":\"agent\",$of,\"id\":\"memory\"}")]
         }
+        "/undo" | "/redo" => return [.Send("{\"change\":\"${command[1..]}\",$of}")]
         "/note" => {
             if rest == "" { t.note("It goes like this: /note TEXT. With a name first, as in /note doctor: Dr. Lee, it replaces what it noted under that name.", DIM); return [] }
             let (name, text) = harness.line.name_and_text(rest)
@@ -606,6 +607,7 @@ always              yes, and never ask for exactly this again. always any: for a
 ctrl-l              clear the screen
 /model, /to         another model, another agent
 /file PATH WORDS    send a file along. A path with spaces goes in quotes
+/undo, /redo        take back what it changed in files, turn by turn
 /memory, /note      what it noted, and something you want it to know
 /search, /log       everything that was said
 /usage, /agents     tokens and money, how everyone is doing

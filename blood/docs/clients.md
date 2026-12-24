@@ -135,6 +135,7 @@ A text over 4,000 bytes has `"cut":true`. **`entry`** with `"n":N` gives the `th
 | `"change":"note","key":"tea","text":"likes it green"` | Leave a note, in place of one with this key. Up to 4,000 bytes |
 | `"change":"forget","key":"tea"` | Take a note or a reminder away. What was said stays in the log |
 | `"change":"forget","words":"…"` | Wipe everything with these words from what she can look up |
+| `"change":"undo"` | Put back the files that she changed in her last turn, and the turn before that the next time. `"redo"` goes the other way. The answer has `files`, and in `left` those that somebody changed since, which stay. It is refused while she works |
 | `"change":"allow","call":7` | Say yes to call 7, which waits for one, and never be asked for the same tool with the same arguments again. With `"any":true` for every call of this tool. It becomes an `allow` line in her settings |
 | `"change":"copy","to":"bea"` | A new agent with her life so far, or with `"before":N` the part before thing number N. `harness copy` gets the folder ready first, so use that. What was wiped is gone from the copy too |
 | `"change":"begin","notes":[{"key":"tea","text":"likes it green"}]` | A new agent that knows this much. `harness import` uses it, and gets the folder ready first |

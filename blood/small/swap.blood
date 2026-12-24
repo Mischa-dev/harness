@@ -2,4 +2,4 @@
 /// there anyway.
 namespace harness.small
 
-pub fn swap(text: str, old: str, new: str) -> str { std.text.join(text.split(old), new) }
+pub fn swap(text: str, old: str, new: str) -> str { if old != "" && text.contains(old) { std.text.join(text.split(old), new) } else { text.clone() } }

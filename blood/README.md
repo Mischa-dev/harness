@@ -109,6 +109,7 @@ agents/ada/skills/       how to do particular things
 agents/ada/files/        her work area
 parts/                   what was added to agents, and what each part complained about
 agents/ada/kept/         files she was given in a message
+agents/ada/back/         her last changes to files, for `/undo`
 people                   whose accounts are whose, if anyone writes from elsewhere
 channels/                a folder for each way that they do
 store/                   everything that ever happened to anyone

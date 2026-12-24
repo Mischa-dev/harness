@@ -37,6 +37,7 @@ This comes from reading their code and documents, not from trying every feature.
 | Reading web pages | yes, public ones | no | no | no | search | yes |
 | Web search, a real browser | search as a part, a browser through MCP | no | no | only through MCP | search | both |
 | Mail and calendar | a mailbox of its own, and it reads your calendar. Not yet tried for real | no | no | no | Google | yes |
+| Taking back what it changed in files, turn by turn | yes, not what programs changed | no | no | no | no | no |
 | Pictures, files and voice in messages | pictures and files, both ways | no | no | no | files and pictures | all three |
 
 ## Safety
@@ -78,4 +79,4 @@ This comes from reading their code and documents, not from trying every feature.
 4. Learning by itself from what you said no to.
 5. For coding: a worktree for each worker, coding CLIs, pushing and pull requests.
 6. Changing settings in the browser.
-7. Undoing its own changes, and services that keep running.
+7. Services that keep running. Undoing what programs changed: `/undo` only takes back changes by its own tools for files.

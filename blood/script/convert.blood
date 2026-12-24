@@ -110,8 +110,8 @@ pub fn number_to_text(n: f64) -> str {
     let exponent = std.num.parse_i64(out[e + 1..]) ?? 0
     if exponent >= 21 { return "${out[0..e]}e+$exponent" }
     if exponent < -6 { return out }
-    let digits = out[0..e].clone().replace(".", "")
-    digits = digits.replace("-", "")
+    let digits = harness.small.swap(out[0..e].clone(), ".", "")
+    digits = harness.small.swap(digits, "-", "")
     let sign = if n < 0.0 { "-" } else { "" }
     if exponent < 0 { return "${sign}0.${"0".repeat((-1 - exponent).to_u64())}$digits" }
     "$sign$digits${"0".repeat(exponent.to_u64() + 1 - digits.len())}"

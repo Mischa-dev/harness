@@ -56,6 +56,8 @@ believe less. Costs are compared as a ratio.
 The raw file has for each life: whether it ended well and why not, every request with its size, tokens, cost and
 time, everything that came over the socket, and every call to the pretend world.
 
+[rivals](rivals/README.md) lets Pi, Hermes, OpenClaw and OpenCode live the same tasks.
+
 ## Storm: what trouble costs
 
 A task is hard for the model if it fails with everything in sight and nothing going wrong. It is hard for the harness if the

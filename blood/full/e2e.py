@@ -999,6 +999,10 @@ def crash(seed):
                         except OSError: time.sleep(0.01)
         done = paid(); assert len(done) == len(set(done)), f"paid twice: {done}"
         return kills
+    except AssertionError as e:
+        # It has happened twice in some 660 lives, and nobody knows why. So whoever sees it next sees all there is.
+        state = {n: open(h.path + "/" + n).read()[-3000:] for n in ("harness.log", "broker.settings", "settings")}
+        raise AssertionError(f"seed {seed}, after {kills} kills: {e}\nstatus: {h.run('status').stdout}\nlast asked: {h.provider.asked[-1].all[-800:] if h.provider.asked else None}\n{state}\nlog:\n{h.run('log', 'ada', '60').stdout[-4000:]}")
     finally: h.close()
 
 def test_files_left_open_by_whoever_starts_it_go_no_further():
@@ -1061,6 +1065,37 @@ def test_a_copy_knows_the_same_and_does_nothing_twice():
         out = h.run("copy", "ada", "x", "--before", "zebra"); assert out.returncode == 1 and "never said" in out.stderr and not os.path.exists(h.path + "/agents/x"), out
         h.kill(); c = h.start(); assert h.run("ask", "bea", "what now?").stdout.strip() == "blue=True green=True copy=True"
         assert "blue" not in h.run("remove", "bea", stdin="bea\n").stderr; assert "likes blue" in h.run("memory", "ada").stdout
+    finally: h.close()
+
+def test_the_owner_takes_back_what_was_changed_in_files():
+    turns = {"one": [("write", {"path": "a.txt", "text": "new a"}), ("edit", {"path": "a.txt", "old": "new", "new": "newer"}), ("write", {"path": "sub/b.txt", "text": "b"})],
+             "two": [("move", {"path": "run.sh", "to": "old/run.sh"}), ("move", {"path": "c.txt"})]}
+    def brain(a):
+        if results(a): return say("Done.")
+        for name, calls in turns.items():
+            if "do " + name in newest(a): return {"calls": calls}
+        return say("The owner said:" + (" back" if "took back" in newest(a) else "") + (" again" if "did again" in newest(a) else ""))
+    h = Home(brain); f = h.agent + "/files/"
+    try:
+        os.makedirs(f, exist_ok=True)
+        for name, text in {"a.txt": "old a", "run.sh": "echo", "c.txt": "c"}.items(): open(f + name, "w").write(text)
+        os.chmod(f + "run.sh", 0o755)
+        def disk(): return {os.path.relpath(os.path.join(d, n), f): open(os.path.join(d, n)).read() for d, _, names in os.walk(f) for n in names}
+        zero = disk(); c = h.start()
+        def turn(what, key="changed"): c.send(change=what, of="ada"); return c.until(key, trouble=key == "trouble")
+        assert "nothing to take back" in turn("undo", "trouble")["trouble"]
+        c.ask("do one"); one = disk(); assert one["a.txt"] == "newer a" and one["sub/b.txt"] == "b", one
+        c.ask("do two"); two = disk(); assert set(two) == {"a.txt", "sub/b.txt", "old/run.sh"}, two
+        e = turn("undo"); assert e["files"] == ["c.txt", "old/run.sh", "run.sh"] and e["left"] == [] and disk() == one and os.stat(f + "run.sh").st_mode & 0o777 == 0o755, e
+        assert turn("undo")["files"] == ["a.txt", "sub/b.txt"] and disk() == zero
+        assert turn("redo")["files"] == ["a.txt", "sub/b.txt"] and disk() == one; turn("redo"); assert disk() == two and "nothing was taken back" in turn("redo", "trouble")["trouble"]
+        # It hears of it, once.
+        assert c.ask("hello") == "The owner said: back again"
+        # What somebody changed since stays, and the rest goes back. A kill in between changes nothing.
+        turn("undo"); h.kill(); c = h.start(); open(f + "a.txt", "w").write("mine"); e = turn("undo"); assert e["files"] == ["sub/b.txt"] and e["left"] == ["a.txt"] and disk() == {**zero, "a.txt": "mine"}, (e, disk())
+        # A new change is a new way on, so what was taken back can't come again.
+        os.remove(f + "a.txt"); c.ask("do one"); assert "nothing was taken back" in turn("redo", "trouble")["trouble"]
+        out = h.run("chat", "ada", stdin="/undo\n"); assert "Took back what it changed in a.txt, sub/b.txt." in out.stdout and disk() == {k: v for k, v in zero.items() if k != "a.txt"}, (out, disk())
     finally: h.close()
 
 def test_check_names_what_would_silently_do_nothing():

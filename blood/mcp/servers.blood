@@ -108,11 +108,11 @@ fn Owner.hide(o: Owner, server: str, text: str) -> str {
     let out = text.clone()
     for s in o.servers {
         if s.name != server { continue }
-        for v in s.said_here() { let at = v.find("=") ?? 0; if v.len() > at + 6 && is_secret(v[..at].clone()) { out = out.replace(v[at + 1..].clone(), "[secret]") } }
+        for v in s.said_here() { let at = v.find("=") ?? 0; if v.len() > at + 6 && is_secret(v[..at].clone()) { out = harness.small.swap(out, v[at + 1..].clone(), "[secret]") } }
         for v in o.values {
             // Short values, and where things are, are no secrets, and hiding them would ruin the text.
             let secret = v.1.len() >= 6 && is_secret(v.0)
-            if secret && s.names(v.0) { out = out.replace(v.1, "[secret]") }
+            if secret && s.names(v.0) { out = harness.small.swap(out, v.1, "[secret]") }
         }
     }
     out

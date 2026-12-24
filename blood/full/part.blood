@@ -175,7 +175,7 @@ priv fn lines_of(p: harness.parts.Part) -> Vec<str> {
 }
 
 /// On one line, and all of it: what is cut off is what nobody agreed to.
-priv fn whole(text: str) -> str { plain(text.replace("\n", " ").replace("\t", " ")).trim() }
+priv fn whole(text: str) -> str { plain(harness.small.swap(harness.small.swap(text, "\n", " "), "\t", " ")).trim() }
 
 priv fn show_part(p: harness.parts.Part) needs { std.sys.Stdio } {
     say("${p.name}: ${if p.shape.about == "" { "(it doesn't say what it is for)" } else { brief(p.shape.about) }}\n")
@@ -215,10 +215,10 @@ priv fn new_part(name: str, language: str) needs { Machine } fails { std.sys.IoE
     let from = beside("sdk/${language[2..]}")?
     let found = harness.parts.Found.in_folder(from, true) catch { b => fail broken(from, b) }
     for x in found.files {
-        let to = "${if script { "" } else { "$name/" }}${x.path.replace("NAME", name)}"
+        let to = "${if script { "" } else { "$name/" }}${harness.small.swap(x.path, "NAME", name)}"
         let folder = to[..to.rfind("/") ?? 0]
         if folder != "" { std.sys.Fs.make_dir_all(folder)? }
-        std.sys.Fs.write(to, std.bytes.of_str(std.text.from_utf8_lossy(std.sys.Fs.read("$from/${x.path}")?).replace("NAME", name)))?
+        std.sys.Fs.write(to, std.bytes.of_str(harness.small.swap(std.text.from_utf8_lossy(std.sys.Fs.read("$from/${x.path}")?), "NAME", name)))?
     }
     let build = if language == "--rust" { "  sh $start/build.sh\n" } else { "" }
     say("$start is a part that works. Next:\n\n$build  harness part test $start\n  harness part try $start greet '{\"who\":\"Bo\"}'\n  harness part add $start\n")
@@ -299,8 +299,8 @@ priv fn update_part(root: str, copies: str, name: str, from: str) needs { Machin
     if who.is_empty() && mark_here(root, name) == p.mark { say("$name is up to date.\n"); return }
     let new = lines_of(p)
     let differs = false
-    for l in new { if !old.contains(l) { differs = true; say("new      ${plain(l.replace("\t", ": "))}\n") } }
-    for l in old.slice(1, old.len()) { if !new.contains(l) { differs = true; say("no more  ${plain(l.replace("\t", ": "))}\n") } }
+    for l in new { if !old.contains(l) { differs = true; say("new      ${plain(harness.small.swap(l, "\t", ": "))}\n") } }
+    for l in old.slice(1, old.len()) { if !new.contains(l) { differs = true; say("no more  ${plain(harness.small.swap(l, "\t", ": "))}\n") } }
     if !differs { say("Its code is another, and what it adds, sees and may do stays the same.\n") }
     for a in who { warn_of_jobs(root, a, name, "goes on with the new code, or stops if that asks for other things than before") }
     agreed("Take the new $name${if who.is_empty() { "" } else { " for ${std.text.join(who, ", ")}" }}?")?

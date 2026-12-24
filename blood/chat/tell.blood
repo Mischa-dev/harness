@@ -2,6 +2,16 @@
 /// that could move its cursor.
 namespace harness.chat
 
+/// What `undo` and `redo` did.
+fn turned(v: std.json.Value) -> str {
+    let named = std.text.join([harness.line.spelled(f.as_str() ?? "") for f in items(v, "files")], ", ")
+    let left = std.text.join([harness.line.spelled(f.as_str() ?? "") for f in items(v, "left")], ", ")
+    let undo = text(v, "changed") == "undo"
+    let out = if named == "" { "Nothing is different now." } else if undo { "Took back what it changed in $named. /redo does it again." } else { "Did it again in $named." }
+    if left != "" { out.push(" Somebody changed $left since, so that stays as it is.") }
+    out
+}
+
 /// A call and what came of it.
 struct Step {
     call: i64

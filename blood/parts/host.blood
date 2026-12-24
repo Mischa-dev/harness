@@ -207,7 +207,7 @@ fn Run.serve(r: Run, op: std.json.Value, looks: Vec<bool>, mut t: Trace) -> Want
         // It never changes, so a job that starts again finds the same.
         "file" => {
             if !r.part.shape.needs.files && !r.part.shape.needs.voice { fail wrong("this part may not read the files that come with messages. Say part({ needs: { files: true } })") }
-            return .File(harness.own.text(op, "id").replace("attached:", ""))
+            return .File(harness.small.swap(harness.own.text(op, "id"), "attached:", ""))
         }
         _ => {}
     }

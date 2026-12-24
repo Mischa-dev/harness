@@ -1,13 +1,14 @@
 /// Where parts stand in the life of an agent, and how their jobs are run.
 namespace harness.parts
 
-pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Policy): harness.agent.Moments
+/// `none` is for a worker: parts guard what it does, and that is the other layer, but they have no moment in its life.
+pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Policy, none: bool): harness.agent.Moments
     needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } {
     /// Routines are reminders that nobody sees: `part:NAME` with what to run. Only what changed is written.
     fn woke(state: harness.core.State, now: i64, rules: harness.core.Rules) -> Vec<harness.core.Event> {
         let out: Vec<harness.core.Event> = []
         let wanted: Vec<str> = []
-        for p in parts { for r in p.shape.routines {
+        for p in those(parts, none) { for r in p.shape.routines {
             let key = "${p.name}: ${r.0} (${r.1})"
             wanted.push(key.clone())
             if state.due.any({ d => d.key == key }) { continue }
@@ -22,7 +23,7 @@ pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Po
         let .Heard { key, from, text, trust, urgent, reply_to } = event else { return [event] }
         if text.starts_with("/") && trust == .Owner {
             let gap = text.find(" ") ?? text.len()
-            for p in parts { for c in p.shape.commands { if c.0 == text[1..gap] {
+            for p in those(parts, none) { for c in p.shape.commands { if c.0 == text[1..gap] {
                 // It is heard without a word, so that the same message coming again is known.
                 return [
                     .Heard { key: key.clone(), from: "", text: "", trust: .Team, urgent: false, reply_to: "" },
@@ -32,7 +33,7 @@ pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Po
         }
         let out: Vec<harness.core.Event> = []
         let (now_text, now_urgent, now_trust) = (text.clone(), urgent, trust)
-        for p in parts {
+        for p in those(parts, none) {
             if !p.stands_at("arrive") { continue }
             let input = "{\"from\":${std.json.encode(from)},\"text\":${std.json.encode(now_text)},\"trust\":\"${trust_name(now_trust)}\",\"urgent\":$now_urgent,\"to\":${std.json.encode(reply_to)}}"
             let done: Result<Quick, Broken> = try quick(p, walls, "on", "arrive", input, me, now_trust == .Outside)
@@ -52,10 +53,10 @@ pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Po
         out
     }
 
-    fn turn(me: harness.policy.Caller) -> Vec<harness.core.Event> { words_at(parts, walls, "turn", "{\"text\":${std.json.encode(waiting(me.state))}}", me) { text => .Added { text: text.clone() } } }
+    fn turn(me: harness.policy.Caller) -> Vec<harness.core.Event> { words_at(those(parts, none), walls, "turn", "{\"text\":${std.json.encode(waiting(me.state))}}", me) { text => .Added { text: text.clone() } } }
 
     fn recall(me: harness.policy.Caller, mut out: Vec<harness.core.Event>) -> Option<str> {
-        for p in parts {
+        for p in those(parts, none) {
             if !p.shape.recall { continue }
             let done: Result<Quick, Broken> = try quick(p, walls, "recall", "", "{\"text\":${std.json.encode(waiting(me.state))}}", me, false)
             match done {
@@ -72,7 +73,7 @@ pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Po
 
     fn ask(mut request: harness.core.Request, me: harness.policy.Caller) -> Vec<harness.core.Event> {
         let out: Vec<harness.core.Event> = []
-        for p in parts {
+        for p in those(parts, none) {
             if !p.stands_at("ask") { continue }
             let input = "{\"system\":${std.json.encode(request.system)},\"tools\":${std.json.encode([t.name.clone() for t in request.tools])},\"messages\":[${std.text.join([message_json(m) for m in request.messages], ",")}]}"
             let done = try {
@@ -87,13 +88,15 @@ pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Po
 
     fn settle(words: str, me: harness.policy.Caller) -> Vec<harness.core.Event> {
         let step = if me.state.turn is .Some(t) { t.steps } else { 0 }
-        words_at(parts, walls, "settle", "{\"text\":${std.json.encode(words)},\"step\":$step}", me) { text => .Nudged { text: text.clone() } }
+        words_at(those(parts, none), walls, "settle", "{\"text\":${std.json.encode(words)},\"step\":$step}", me) { text => .Nudged { text: text.clone() } }
     }
 
-    fn drive(job: harness.core.Job, me: harness.policy.Caller) -> harness.agent.Driven { drive(parts, walls, job, me) }
+    fn drive(job: harness.core.Job, me: harness.policy.Caller) -> harness.agent.Driven { drive(those(parts, none), walls, job, me) }
 
-    fn any() -> bool { !parts.is_empty() }
+    fn any() -> bool { !none && !parts.is_empty() }
 }
+
+priv fn those(parts: Vec<Part>, none: bool) -> [Part] from { parts } { if none { parts[..0] } else { parts[..] } }
 
 priv fn trust_name(t: harness.core.Trust) -> str { match t { .Owner => "owner", .Team => "team", .Outside => "outside" } }
 
@@ -109,7 +112,7 @@ priv fn raw_words(p: Part) -> harness.core.Event {
 priv fn waiting(s: harness.core.State) -> str { std.text.join([a.text.clone() for a in s.inbox if a.read], "\n") }
 
 /// The texts of all parts that stand at a moment, as one event.
-priv fn words_at(parts: Vec<Part>, walls: harness.policy.Policy, moment: str, input: str, me: harness.policy.Caller, event: str -> harness.core.Event) -> Vec<harness.core.Event>
+priv fn words_at(parts: [Part], walls: harness.policy.Policy, moment: str, input: str, me: harness.policy.Caller, event: str -> harness.core.Event) -> Vec<harness.core.Event>
     needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } {
     let out: Vec<harness.core.Event> = []
     let said: Vec<str> = []
@@ -143,7 +146,7 @@ priv fn change(mut request: harness.core.Request, v: std.json.Value, models: Vec
 }
 
 /// Runs a job from its start until it wants something new, or is done.
-fn drive(parts: Vec<Part>, walls: harness.policy.Policy, job: harness.core.Job, me: harness.policy.Caller) -> harness.agent.Driven
+fn drive(parts: [Part], walls: harness.policy.Policy, job: harness.core.Job, me: harness.policy.Caller) -> harness.agent.Driven
     needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } {
     let found = parts.find_index { p => if job.part == "" { p.shape.loop_ } else { p.name == job.part } }
     let .Some(i) = found else { return .{ events: [ended_with(job, "the part it belongs to isn't on any more", true)] } }

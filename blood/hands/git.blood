@@ -59,7 +59,7 @@ fn Hands.git(h: Hands, args: std.json.Value) -> str
         "switch" => {
             let target = commit_named(of)?
             let kept = h.untouched()
-            for u in h.unseen() { kept.push(u.replace("exclude,", "")) }
+            for u in h.unseen() { kept.push(harness.small.swap(u, "exclude,", "")) }
             // Git would stop halfway at a file it can't change, so this is known before it starts.
             let same = h.git_with(["diff", "--quiet", "HEAD", target, "--"], kept, [])?
             if !same.starts_with("[exit 0]") {
@@ -71,7 +71,7 @@ fn Hands.git(h: Hands, args: std.json.Value) -> str
             let message = harness.own.text(args, "message")
             if message.trim() == "" || given.is_empty() { fail problem("a commit needs `paths` and a `message`") }
             let left_out = h.unseen()
-            for u in h.untouched() { left_out.push(u.replace(":(", ":(exclude,")) }
+            for u in h.untouched() { left_out.push(harness.small.swap(u, ":(", ":(exclude,")) }
             let added = h.git_with(["add", "--all", "--"], paths, left_out)?
             if !added.starts_with("[exit 0]") { return added }
             let done = h.git_with(["commit", "--quiet", "--message", message, "--only", "--"], paths, left_out)?
@@ -96,7 +96,7 @@ priv fn commit_named(name: str) -> str fails { harness.policy.ToolFailed } {
 priv fn Hands.unseen(h: Hands) -> Vec<str> {
     let out: Vec<str> = []
     for secret in h.walls.secret_paths {
-        let path = std.text.join(parts(secret), "/").replace("\\", "\\\\").replace("*", "\\*").replace("?", "\\?").replace("[", "\\[")
+        let path = harness.small.swap(harness.small.swap(harness.small.swap(harness.small.swap(std.text.join(parts(secret), "/"), "\\", "\\\\"), "*", "\\*"), "?", "\\?"), "[", "\\[")
         for p in [path.clone(), "$path/**"] { out.push(":(exclude,top,glob)**/$p") }
         if secret == ".env" { for p in [".env.*", ".env.*/**"] { out.push(":(exclude,top,glob)**/$p") } }
     }
