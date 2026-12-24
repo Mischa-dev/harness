@@ -161,6 +161,7 @@ fn Talk.hear(mut t: Talk, v: std.json.Value, now: i64) {
     } else if has(v, "said") {
         if who != "" { return }
         t.reply(text(v, "said"))
+        for f in files_of(v) { t.note(f, 0) }
     } else if has(v, "calling") {
         t.start(now)
         let tool = text(v, "calling")

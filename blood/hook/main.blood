@@ -42,20 +42,30 @@ pub fn run(args: Vec<str>) -> u8 needs { Computer } {
 
 /// Answers the status for one delivery. Nobody without the secret learns more than 401 or 404.
 priv fn serve(fd: std.os.Fd, socket: str, hooks: Vec<Hook>) -> u64 needs { Computer } fails { std.sys.IoError, harness.wire.Failure } {
-    let until = std.sys.Clock.now() + PATIENCE
     let input = std.bytes.Bytes.new()
+    let wrong = receive(fd, mut input, LARGEST)?
+    if wrong != 0 { return wrong }
+    let .Some(r) = harness.wire.Request.read(input.view_of())? else { return 400 }
+    let path = std.text.from_utf8_lossy(r.path)
+    let .Some(i) = hooks.find_index { h => h.path == path } else { return 404 }
+    if std.text.from_utf8_lossy(r.method) != "POST" { return 405 }
+    let line = hooks[i].accept(r, input.view_range(r.size, input.len()), std.sys.Clock.wall().ns / 1_000_000_000)
+    if line is .Some(line) { hand_over(socket, line) } else { 401 }
+}
+
+/// Reads one whole request, head and body and nothing after it. Answers 0, or the status that says what is
+/// wrong with it.
+pub fn receive(fd: std.os.Fd, mut input: std.bytes.Bytes, largest: u64) -> u64 needs { Computer } fails { std.sys.IoError, harness.wire.Failure } {
+    let until = std.sys.Clock.now() + PATIENCE
+    let all: u64 = 0
     loop {
-        if input.len() > LARGEST { return 413 }
-        if harness.wire.Request.read(input.view_of())? is .Some(r) {
+        if all == 0 { if harness.wire.Request.read(input.view_of())? is .Some(r) {
             let .Length(size) = r.framing else { return 411 }
-            if size > LARGEST { return 413 }
-            if input.len() < r.size + size { hear(fd, mut input, until)?; continue }
-            let path = std.text.from_utf8_lossy(r.path)
-            let .Some(i) = hooks.find_index { h => h.path == path } else { return 404 }
-            if std.text.from_utf8_lossy(r.method) != "POST" { return 405 }
-            let line = hooks[i].accept(r, input.view_range(r.size, r.size + size), std.sys.Clock.wall().ns / 1_000_000_000)
-            return if line is .Some(line) { hand_over(socket, line) } else { 401 }
-        }
+            if size > largest { return 413 }
+            all = r.size + size
+        } }
+        if all != 0 && input.len() >= all { input.truncate(all); return 0 }
+        if input.len() > largest + 65_536 { return 413 }
         hear(fd, mut input, until)?
     }
 }

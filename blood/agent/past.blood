@@ -487,6 +487,9 @@ pub fn with_words(name: str, words: str) -> Vec<u32> needs { harness.store.Shelf
     out
 }
 
+/// How the text of a kept file starts, before its id and a `]`.
+pub const READ: str = "[From attached:"
+
 /// Whether this is one of these messages, or what a reader made of it.
 fn tells_of(e: harness.core.Event, keys: Vec<str>) -> bool {
     match e { .Heard { key, .. } | .Digested { key, .. } => keys.contains(key), _ => false }

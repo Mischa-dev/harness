@@ -248,7 +248,7 @@ priv fn State.settle(mut s: State, n: u64, words: str, failed: bool) {
     let turn = s.turn ?? job.turn ?? Turn {}
     if turn.job != n {
         if words == "" { return }
-        if !failed && job.to != "" { s.send(job.to, words, if job.to == OWNER { "" } else { job.to.clone() }); return }
+        if !failed && job.to != "" { s.send(job.to, words, if is_owner(job.to) { "" } else { job.to.clone() }); return }
         let about = if failed { "`${job.entry}` stopped: $words" } else { words.clone() }
         s.inbox.push(Arrival { key: "", from: "your part ${job.part}", text: about, at: s.at, trust: .Team, read: true, urgent: true, reply_to: "" })
         return

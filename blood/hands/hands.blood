@@ -10,6 +10,8 @@ pub struct Hands {
     priv walls: harness.policy.Policy
     /// The bubblewrap program. Without it nothing is run.
     pub bwrap: str
+    /// Where the files are that somebody sent. Without it nobody can.
+    pub kept: str = ""
     /// The name on its commits. Without one it has no git.
     pub git_as: str = ""
     /// Folders `find` passes over, unless it starts there.
@@ -55,6 +57,7 @@ pub fn specs() -> Vec<harness.core.ToolSpec> {
 
 /// What a call would do, or `.None` if it isn't one of these tools.
 pub fn effects(name: str, arguments: std.json.Value) -> Option<Vec<harness.policy.Effect>> {
+    if kept_effects(name, arguments) is .Some(e) { return .Some(e) }
     match name {
         "look" | "find" => .Some([.ReadPath(path_in(arguments, "path"))])
         "write" => .Some([.WritePath(path_in(arguments, "path"))])
@@ -74,15 +77,25 @@ pub fn effects(name: str, arguments: std.json.Value) -> Option<Vec<harness.polic
     }
 }
 
-pub fn Hands.run(h: Hands, call: harness.policy.Cleared) -> Option<harness.policy.Output>
+/// `number` is that of the call.
+pub fn Hands.run(h: Hands, call: harness.policy.Cleared, number: u64) -> Option<harness.policy.Output>
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } fails { harness.policy.ToolFailed } {
     let args = call.arguments()
     let path = path_in(args, if call.name() == "run" { "dir" } else { "path" })
+    let out = harness.policy.Output { text: "" }
     let text = try {
         match call.name() {
-            "look" => h.look(path, harness.own.number(args, "from"), harness.own.number(args, "lines"), args.get_view("bare") is .Some(v) && (v.as_bool() ?? false))?
+            "look" => {
+                let (from, lines) = (harness.own.number(args, "from"), harness.own.number(args, "lines"))
+                if kept_id(path) is .Some(id) { h.look_at_kept(id, from, lines, number, mut out)?; return .Some(out) }
+                let text = h.look(path, from, lines, args.get_view("bare") is .Some(v) && (v.as_bool() ?? false))?
+                if text.starts_with(NOT_TEXT) { h.look_closer(path, from, lines, number, mut out)? ?? text } else { text }
+            }
             "find" => h.find(path, harness.own.text(args, "text"))?
-            "write" => h.write(path, harness.own.text(args, "text"))?
+            "write" => {
+                let words = harness.own.text(args, "text")
+                if kept_id(words) is .Some(id) { h.write_kept(path, id)? } else { h.write(path, words)? }
+            }
             "edit" => h.edit(path, harness.own.text(args, "old"), harness.own.text(args, "new"))?
             "move" => h.move_file(path, harness.own.text(args, "to"))?
             "run" => h.command(harness.own.text(args, "program"), texts(args, "args"), path, harness.own.number(args, "seconds"))?
@@ -93,7 +106,8 @@ pub fn Hands.run(h: Hands, call: harness.policy.Cleared) -> Option<harness.polic
         std.os.Errno { code } => fail problem("$path: ${std.os.Errno { code }.message()}")
         _ => ?
     }
-    .Some(.{ text })
+    out.text = text
+    .Some(out)
 }
 
 /// Nothing means the whole work area.

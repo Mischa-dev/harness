@@ -1,0 +1,120 @@
+/// Bringing nothing twice, and making nobody the owner by chance.
+namespace harness.channel
+
+fn here() -> Place { .{ root: "/h", name: "t" } }
+
+fn write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(path[..path.rfind("/") ?? 0].clone())?
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+fn leave(name: str, at: i64, to: str, line: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write("/h/agents/ada/out/$name.json", "{\"at\":$at,\"for\":\"$to\",\"agent\":\"ada\",\"may_approve\":true,\"line\":$line}")?
+}
+
+test "a number makes an account someone's, once" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let p = here()
+        p.make()?
+        assert p.pair("t:1", "12345678")? is .No
+        let n = p.offer("owner")?
+        assert n.len() == 8
+        assert p.pair("t:1", "hello")? is .No
+        let wrong = if n == "12345678" { "12345679" } else { "12345678" }
+        assert p.pair("t:2", wrong)? is .Wrong
+        assert p.pair("t:1", " $n\n")? is .Now("owner")
+        assert harness.host.people_in("/h")?.may_approve("t:1")
+        // The same again, as after a crash, isn't a message. From anyone else it does nothing.
+        assert p.pair("t:1", n)? is .Before
+        assert p.pair("t:2", n)? is .No
+        assert harness.host.people_in("/h")?.who("t:2") is .None
+        // Someone else gets no more than the owner gave them, and doesn't become somebody new.
+        let bo = p.offer("Bo")?
+        assert p.pair("t:3", bo)? is .Now("Bo") && !harness.host.people_in("/h")?.may_approve("t:3")
+        let eve = p.offer("Eve")?
+        assert p.pair("t:3", eve)? is .No
+        assert harness.host.people_in("/h")?.who("t:3") is .Some(x) && x.name == "Bo"
+    }
+}
+
+test "nobody can try all the numbers" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let p = here()
+        p.make()?
+        let n = p.offer("owner")?
+        let wrong = if n == "12345678" { "12345679" } else { "12345678" }
+        for _ in 0..5 { assert p.pair("t:2", wrong)? is .Wrong }
+        assert p.pair("t:1", n)? is .No
+        let n = p.offer("owner")?
+        std.sys.Clock.sleep(std.time.seconds(3_601))
+        assert p.pair("t:1", n)? is .No
+        for bad in ["", " x", "a\nperson owner", "Your owner (t:1)"] { let got: Option<str> = try p.offer(bad); assert got is .None }
+    }
+}
+
+/// Sends everything, and writes down what it was asked to send. `answers` is what comes back, one for each.
+fn send_all(p: Place, mut answers: Vec<Result<i64, Declined>>, mut seen: Vec<str>) -> u64 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let newest: i64 = 0
+    p.empty(["ada"], "ada", 20, 0, mut newest) { what =>
+        if what is .Send { to, piece, id: _, again, after } {
+            let shown = match piece { .Words(w) => w, .Ask { call, .. } => "ask $call", .File { name, .. } => name }
+            seen.push("$to $shown${if again { " again after $after" } else { "" }}")
+        }
+        if answers.is_empty() { .Ok(0) } else { answers.remove(0) ?? .Ok(0) }
+    }
+}
+
+test "what waits goes out in order, and in as many pieces as it takes" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.SystemStdio } {
+        let p = here()
+        p.make()?
+        leave("b", 2, "t:1", "{\"needs_yes\":7,\"tool\":\"x\",\"with\":\"{}\",\"why\":\"y\"}")?
+        leave("a", 1, "t:1", "{\"said\":\"one line of words\\nand another\",\"files\":[{\"path\":\"/f\",\"name\":\"f.txt\",\"type\":\"text/plain\"}]}")?
+        leave("c", 3, "other:1", "{\"said\":\"not here\"}")?
+        leave("d", 4, "t:2", "{\"said\":\"hi\"}")?
+        let seen: Vec<str> = []
+        assert send_all(p, mut [], mut seen) == 0
+        assert seen[0] == "1 one line of words\n" && seen[1] == "1 and another" && seen[2] == "1 f.txt"
+        // It is too long for a message, and nobody should allow what they can't see.
+        assert seen[3].contains("too long to show") && seen[4] == "2 hi" && seen.len() == 5
+        assert std.sys.Fs.exists("/h/agents/ada/out/c.json")? && std.sys.Fs.exists("/h/agents/ada/out/a.sent")?
+    }
+}
+
+test "a piece that may have arrived is asked about before it is sent again" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.SystemStdio } {
+        let p = here()
+        p.make()?
+        leave("a", 1, "t:1", "{\"said\":\"one line of words\\nand another\"}")?
+        let seen: Vec<str> = []
+        // The line broke, and nobody knows whether that was before or after.
+        assert send_all(p, mut [.Ok(41), .Err(Declined { status: 0, why: "no connection" })], mut seen) > 0
+        assert send_all(p, mut [.Err(Declined { status: 429, why: "slow down", wait_ms: 90_000 })], mut seen) == 90_000
+        // This time it certainly wasn't sent.
+        assert send_all(p, mut [], mut seen) == 0
+        assert seen == ["1 one line of words\n", "1 and another", "1 and another again after 41", "1 and another"]
+        // What is never going to be taken doesn't hold up the rest, and someone who left hears nothing more.
+        leave("b", 1, "t:1", "{\"said\":\"one line of words\\nand another\"}")?
+        leave("c", 2, "t:2", "{\"said\":\"one line of words\\nand another\"}")?
+        seen.clear()
+        assert send_all(p, mut [.Err(Declined { status: 400, why: "no" }), .Ok(50), .Err(Declined { status: 403, why: "blocked" })], mut seen) == 0
+        assert seen == ["1 one line of words\n", "1 and another", "2 one line of words\n"]
+        // What was sent last isn't taken for the next one.
+        leave("d", 3, "t:1", "{\"said\":\"hi\"}")?
+        seen.clear()
+        assert send_all(p, mut [.Err(Declined { status: 0, why: "no connection" })], mut seen) > 0 && send_all(p, mut [], mut seen) == 0
+        assert seen == ["1 hi", "1 hi again after 50"]
+        // One that was killed left a note.
+        leave("e", 3, "t:1", "{\"said\":\"one line of words\\nand another\"}")?
+        p.note(Going { id: "e", part: 1, tried: true, after: 60 })?
+        seen.clear()
+        assert send_all(p, mut [], mut seen) == 0 && seen == ["1 and another again after 60"]
+    }
+}
+
+test "a message as the harness reads it" {
+    let m = Message { by: "t:1", key: "m7", name: "A \"B\"", text: "look", files: [.{ name: "a.png", path: "/in/7" }, .{ name: "b", lost: "too large" }] }
+    assert m.line("ada") == "{\"to\":\"ada\",\"by\":\"t:1\",\"key\":\"m7\",\"name\":\"A \\\"B\\\"\",\"say\":\"look\",\"files\":[{\"name\":\"a.png\",\"path\":\"/in/7\"},{\"name\":\"b\",\"lost\":\"too large\"}]}"
+    assert (Message { passed_on: true, ..m }).line("ada").contains("\"news\":\"look\"")
+    assert number_in(" m123") == 123 && number_in(" x") == 0 && number_in(" 4x5") == 5
+}

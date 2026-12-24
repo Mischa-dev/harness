@@ -203,7 +203,7 @@ test "what is protected only for these tools stays as it is" {
                      ("run", r#"{"program":"cp","args":["/dev/null","memory/index.md"]}"#)] {
             // The gate has nothing against it.
             let .Go(cleared) = harness.policy.Gate.new(walls(root)).clear(call.0, call.1, false, 5) else { assert false; return }
-            let said = try { h.run(cleared)?.map({ move o => o.text }) ?? "" } catch { harness.policy.ToolFailed { why } => why }
+            let said = try { h.run(cleared, 1)?.map({ move o => o.text }) ?? "" } catch { harness.policy.ToolFailed { why } => why }
             assert said.contains("memory is protected") || said.starts_with("[exit 1]")
         }
         assert std.sys.Fs.read_text("$root/memory/index.md")? == "mine"
@@ -220,7 +220,7 @@ test "without bubblewrap nothing is run" {
             let h = harness.hands.Hands.new(walls(root), bwrap)?
             let answer = gate.clear("run", r#"{"program":"touch","args":["made"]}"#, false, 5)
             let .Go(cleared) = answer else { assert false; return }
-            let said = try { h.run(cleared)?; "ran" } catch { harness.policy.ToolFailed { why } => why }
+            let said = try { h.run(cleared, 1)?; "ran" } catch { harness.policy.ToolFailed { why } => why }
             assert said.starts_with("nothing was run: ")
         }
         assert !std.sys.Fs.exists("$root/made")?
@@ -240,7 +240,7 @@ test "forbidden commands don't start" {
 fn worker_shell(h: harness.hands.Hands, gate: harness.policy.Gate, script: str) -> str
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door, harness.policy.Toolbox } {
     match gate.clear("run", "{\"program\":\"sh\",\"args\":[\"-c\",${quoted(script)}]}", false, 0) {
-        .Go(cleared) => try { (h.run(cleared)? ?? .{ text: "" }).text } catch { harness.policy.ToolFailed { why } => "FAILED: $why" }
+        .Go(cleared) => try { (h.run(cleared, 1)? ?? .{ text: "" }).text } catch { harness.policy.ToolFailed { why } => "FAILED: $why" }
         _ => "NO"
     }
 }

@@ -17,7 +17,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             if s.heard.len() >= REMEMBERED_KEYS { let _ = s.heard.try_remove(0) }
             s.heard.push(.{ hash, text: key.clone() })
             // A part dealt with it, so all there is to keep is that it came.
-            if from == "" { return }
+            if from == "" { let _ = s.drop_files(key, 0); return }
             // What isn't worth waking for can't pile up for ever. The log keeps it all.
             if s.inbox.count({ a => a.worth == .No }) >= KEPT_TALK {
                 if s.inbox.find_index({ a => a.worth == .No }) is .Some(i) { let _ = s.inbox.try_remove(i) }
@@ -64,6 +64,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
                 if job != 0 && why is .Rejected { s.came(job, .Text { text: "The model's provider refused this request.", failed: true, outside: false }); return }
                 // A loop that listens decides what the news means for what it was asking.
                 if job != 0 && why is .Interrupted && s.listens(job) { s.came(job, .Text { text: "", failed: false, outside: false }) }
+                if why is .Rejected { s.without_pictures() }
                 if why is .Busy | .Interrupted { s.edit_turn { mut t => t.steps -= std.num.min<u64>(t.steps, 1) } }
             }
             if why is .Busy | .Rejected {
@@ -86,7 +87,11 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.collect()
         }
         .Held { call, why, until } => {
-            let .Some(i) = s.calls.find_index { c => c.n == call } else { return }
+            let .Some(i) = s.calls.find_index { c => c.n == call } else {
+                // A reply isn't in the model's hands any more, so it waits where it is.
+                for c in mut s.aside { if c.n == call && c.phase is .Waiting { c.phase = .Held { until } } }
+                return
+            }
             if s.calls[i].phase is .Done { .. } { return }
             if s.calls[i].job() != 0 { s.hold_for_job(i, until); return }
             let held = Call { phase: .Held { until }, reply_to: s.answers_to(), ..s.calls[i].clone() }
@@ -213,6 +218,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
         | .Learned { .. } | .Parked { .. } | .Woke { .. } | .Settled { .. } | .Took { .. } => s.apply_part(entry.event)
         .Trouble { .. } => {}
         .Model { id } => s.model = id.clone()
+        .Attached { key, call, trust, about } => s.attach(key, call, trust, about)
         .Spoke => s.budget.unasked = s.budget.unasked.saturating_add(1)
     }
 }
@@ -286,6 +292,8 @@ fn State.take_arrived(mut s: State) {
         if a.asked { turn.asked = true }
         if a.reply_to != "" { turn.owed = .Some(a.clone()) }
         s.show(shown(a))
+        // The message decides, whatever is said about the file.
+        if a.trust == .Outside { let _ = s.drop_files(a.key, 0) } else { s.take_files(a.key, 0) }
     }
     s.turn = .Some(turn)
 }
@@ -413,12 +421,15 @@ priv fn State.collect(mut s: State) {
         // The same calls as the round before are no progress either, whatever they gave.
         if s.repeats_itself() { worked = false }
         s.messages.push(Message { role: .User, parts, at: s.at, calls: [c.n for c in s.calls if c.phase is .Done { .. }] })
+        for i in 0..s.calls.len() { if s.calls[i].phase is .Done { .. } { s.take_files("", s.calls[i].n) } }
         s.calls.clear()
         s.edit_turn { mut t => t.stuck = if worked { 0 } else { t.stuck + 1 } }
     }
     let news: Vec<Arrival> = []
     for c in s.aside {
         if c.phase is .Done { text, failed } {
+            // Its text has a line about each of its files.
+            let _ = s.drop_files("", c.n)
             // A message that went out is no news.
             if c.id == "" && !failed { continue }
             let what = if c.id == "" { "A message you sent" } else { "Your earlier call to ${c.name}" }

@@ -165,6 +165,11 @@ pub enum Event {
     Took { job: u64, asked: u64 }
     /// The replies from here on come from this model. Noted only when it isn't the one from before.
     Model { id: str }
+
+    /// Files that belong to the message `key`, which comes next, or to the result of `call`. That has a
+    /// line about each. `about` has the same lines without the names, for whoever only gets to see what a
+    /// reader made of it, and an `image/png ID` before that of each picture that a model can be shown.
+    Attached { key: str, call: u64, trust: Trust, about: str }
 }
 
 /// A call that the code of a job asks for. `asked` tells whether it asks for the same when it runs again.

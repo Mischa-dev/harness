@@ -141,6 +141,26 @@ test "the bytes of every kind of event never change" {
     out.clear()
     bind.Pack.pack(Record.Entry(.{ at: 1, event: .Replied { reply: .{ parts: [.Image { media: "m", name: "n" }], usage: .{}, stop: .Done }, cost: 0 } }), mut out)
     assert std.enc.hex_str(out.view_of()) == "0002030104016d016e000000000000"
+    out.clear()
+    bind.Pack.pack(Record.Entry(.{ at: 1, event: .Attached { key: "k", call: 2, trust: .Outside, about: "u" } }), mut out)
+    assert std.enc.hex_str(out.view_of()) == "00022f016b02020175"
+}
+
+test "a state with files on their way comes back" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let a = Agent.open("a")?
+            a.note(heard(1))
+            a.save()?
+            a.keep()?
+            a.note(.Attached { key: "k2", call: 0, trust: .Owner, about: "m n" })
+            a.save()?
+            a.keep()?
+            assert peek("a")? == .Some(a.state.clone()) && relive("a")? == peek("a")? && a.state.files_of("k2", 0).1.len() == 1
+        }
+    }
 }
 
 const GOLDEN: str = "000200016b0166017402010172000201016b016100020205770002030400026869010169016e027b7d02016901740103027b7d010203040107000204000900020501020002060101740002070101740000020801017706000209010100020a016b0174080405016f0000020b016b010c00020c016b00020d016b017400020e016b00020f100002100002110002120177000213000214057800021901000215000216010174010163090000000217010174020002180100021a0100021b00021c010102017400021d00021e010300021f01040002200177"

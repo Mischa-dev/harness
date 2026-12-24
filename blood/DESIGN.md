@@ -59,6 +59,9 @@ Each part is a Blood package. Its `caps` say what it may touch, and the compiler
 | `hands` | Look, find, write and edit, and run programs and git in a sandbox | clock, files, programs |
 | `host` | Many agents in one process | clock, files, sockets, threads |
 | `broker` | Holds the keys and does TLS, in a process of its own | files, network, OpenSSL |
+| `kept` | The files of a conversation, and what is said about them | files |
+| `channel` | What every way in from elsewhere needs: a line to the harness, pairing, and sending each thing once | clock, files, network, programs |
+| `channel/telegram`, `channel/webhook` | Two of them, each a program of its own | clock, files, network, programs |
 | `hook` | Signed webhooks, in a process of its own but the same file: `harness hook` | files, network |
 | `page` | Reads public web pages, as an MCP server of its own in the same file: `harness page` | network, `curl` |
 | `index` | An earlier way to search a million messages. It ranks whole messages, no program uses it, and it stays to compare with. [The journal](docs/journal.md) says why | files |
@@ -110,9 +113,21 @@ Everyone shares one folder, `store/`:
 - **What must not come up doesn't.** Words from outside are only found as the reader told them. Whoever isn't the owner and calls themselves that is shown as "someone called 'owner'". What the owner wants wiped is never found again, and it is taken out of notes, reminders, workers' tasks and waiting messages as well. The history keeps it, so it is out of the agent's sight and not off the disk. Only removing the agent does that. What led to a note that was dropped isn't brought up unasked.
 - A long result is cut in the middle, and `more` reads on. All of it stays in the log.
 - In a long turn, old results are cut to their first words, with the number under which `more` reads them again. Nothing is summarized behind its back.
+- **Pictures** go to models whose settings say `pictures yes`. Others are told in words that there is one. See [Files](#files).
 - `recall` searches everything it ever heard, said and found.
 - News that nobody asked about waits a minute for more, and a cheaper model decides if it is worth waking for.
 - Nothing is asked of a model when a rule can decide: due times, quiet hours, budgets, retries.
+
+## Files
+
+- **The log has a line, and the bytes are beside it.** What someone sends is kept once, in `agents/ada/kept/`, under the SHA-256 of what is in it. The event before the message says what came, and the message has a line for each file: what it is, how large, and how to look at it again. What a file is, its first bytes say, and never its name. Someone who never sends a file pays nothing for any of this.
+- **A picture stays as long as the conversation it came in does.** Every request starts with what the last one had, so the provider's cache holds. When the conversation is put away, and in a long turn when old results are cut, the picture goes and its line stays. Both are moments where the start changes anyway. Taking out pictures by age would change it at a time of its own, and everything after it would be paid for again. After that, `look` with the line's address shows it again.
+- **Limits:** 20 MB a file, 10 files a message, 3.75 MB a picture that a model sees (what providers take), and 20 MB of pictures a request, newest first.
+- **Text files and PDFs aren't put into the message.** The agent reads them with `look`, as it reads files in its work area, so a long one costs only what is read. PDFs go through `pdftotext` in the sandbox, with no network and no files but that one. Without that program or the sandbox she is told so. Nothing is drawn, so a scanned PDF comes out empty.
+- **What is in a file wasn't written by whoever sent it,** so what `look` finds in one goes through a reader. A picture is the exception, if the owner or someone they know sent it: the model sees it as it is, or it couldn't be shown one. A stranger's picture is only shown to the reader, and so is the name of the file.
+- **To keep a file for work,** `write` with its address puts it into the work area. That needs a yes, because from then on it counts as her own.
+- **`forget` takes them along.** A file whose name, message or text has the words is overwritten with zeros and removed, unlike the words themselves, which stay in the history. `harness remove` does it with all of them.
+- **Out:** `send_file` gives a file of the work area, or some text, to whoever may be written to. It is kept the same way first, so changing or deleting the file later changes nothing for whoever gets it. The agent has this tool with `send_files yes`, or once you wrote through a channel.
 
 ## Looking things up
 
@@ -130,6 +145,7 @@ Everyone shares one folder, `store/`:
 - **A thread only for who is doing something.** Everything else waits in one `epoll` call. An agent that rests has no thread, timer, open file or memory. One that waits for its model has a socket and about 1 KB.
 - **A trusted terminal is whoever can open the socket.** The folder is closed to other users.
 - **Faces are programs of their own.** `chat` and `web` sit next to `harness`, which starts them when someone asks. They know and do only what the socket offers, so anyone can write another. The harness makes lines for them only while someone watches.
+- **Channels are clients too,** programs that say which account wrote. Who that is, the harness knows, and the channel doesn't decide anything. [Reasons and how to write one](docs/channels.md).
 - **The page in the browser is a client like the terminal,** in a process of its own that runs only while you want it. Its address works once, and becomes a cookie that only its own requests carry. Requests for another host name or from another page are refused, so a page from elsewhere can't use it. What an agent wrote is shown as text and never as HTML.
 
 ## Carried over from the earlier versions

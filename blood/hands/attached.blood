@@ -1,0 +1,125 @@
+/// Files that somebody sent. They are kept outside the work area, so they have a name of their own:
+/// `look` takes `attached:ID` as a path, and `write` as the whole text, to put one into the work area.
+///
+/// Their words always go to a reader first, whoever sent them: the owner passes on what others wrote. A
+/// file in the work area is read without one, so putting it there needs the owner's yes.
+namespace harness.hands
+
+/// Turns a PDF into words. It comes with Poppler, and most systems have it or offer it.
+const PDFTOTEXT: str = "pdftotext"
+/// The most text of a PDF.
+const PDF_TEXT: u64 = 4_000_000
+
+/// The file that is meant, if one is.
+fn kept_id(text: str) -> Option<str> {
+    if !text.starts_with(harness.core.ATTACHED) { return .None }
+    let id = text[harness.core.ATTACHED.len()..]
+    for c in id.chars() { if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') { return .None } }
+    if id.len() < 8 || id.len() > 64 { .None } else { .Some(id.clone()) }
+}
+
+/// What a call with one of them would do.
+fn kept_effects(name: str, arguments: std.json.Value) -> Option<Vec<harness.policy.Effect>> {
+    let path = path_in(arguments, "path")
+    // It only gets what this very agent was given, and says whose words those are.
+    if name == "look" && kept_id(path) is .Some(_) { return .Some([]) }
+    if name != "write" { return .None }
+    let id = kept_id(harness.own.text(arguments, "text"))?
+    .Some([.WritePath(path), .Ask("it puts the file $id that somebody sent in the work area, where its words are read as they are")])
+}
+
+priv fn Hands.sent(h: Hands, id: str) -> harness.kept.Kept needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
+    harness.kept.find(h.kept, id) ?? fail problem("there is no such file. It may have been wiped")
+}
+
+/// Reads one, or shows it.
+fn Hands.look_at_kept(h: Hands, id: str, from: Option<i64>, lines: Option<i64>, call: u64, mut out: harness.policy.Output)
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } fails { std.os.Errno, harness.policy.ToolFailed } {
+    let k = h.sent(id)?
+    out.outside = true
+    let a = k.as_attachment() catch { harness.kept.Unread { why } => fail problem(why) }
+    let text = match a.media {
+        "text/plain" => numbered_text(harness.kept.bytes_at(k.path, DEEP) ?? [], from, lines)
+        _ => h.shown(a, k.path, from, lines)?
+    }
+    if a.shows() { out.outside = k.outside; out.events.push(harness.kept.attached("", call, if k.outside { .Outside } else { .Team }, [a])) }
+    out.text = "${harness.past.READ}${k.id[..harness.core.ID_SHOWN]}]\n$text"
+}
+
+/// A picture or a PDF in the work area. Its words are as much the agent's as those of any file there.
+fn Hands.look_closer(h: Hands, path: str, from: Option<i64>, lines: Option<i64>, call: u64, mut out: harness.policy.Output) -> Option<str>
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } fails { std.os.Errno, harness.policy.ToolFailed } {
+    if h.kept == "" { return .None }
+    let .Some(bytes) = h.whole_file(path)? else { return .None }
+    let media = harness.kept.media_of(bytes)
+    if !media.starts_with("image/") && media != "application/pdf" { return .None }
+    let a = harness.kept.keep(h.kept, bytes, path, false) catch { harness.kept.Unread { why } => fail problem(why) }
+    let k = h.sent(a.id)?
+    if a.shows() { out.events.push(harness.kept.attached("", call, .Team, [a.clone()])) }
+    .Some(h.shown(a, k.path, from, lines)?)
+}
+
+/// `.None` if it is too large.
+priv fn Hands.whole_file(h: Hands, path: str) -> Option<std.bytes.Bytes> needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
+    let place = h.place(path, false)?
+    let folder = h.folder(place.folders, false)?
+    defer std.os.DirFd.close_quiet(move folder)
+    let file = open_file(folder, place.name)?
+    defer std.os.close_quiet(move file)
+    whole(file, harness.kept.LARGEST)?
+}
+
+/// A file for someone else, kept as it is now.
+pub fn Hands.hand_out(h: Hands, path: str) -> harness.kept.Attachment needs { std.sys.Fs, std.os.Libc } fails { harness.policy.ToolFailed } {
+    try {
+        if kept_id(path) is .Some(id) {
+            let k = h.sent(id)?
+            let a = k.as_attachment()?
+            // What it was called is only in the words that came with it.
+            return .{ name: "${k.id[..8]}${harness.kept.ending_of(a.media)}", ..a }
+        }
+        let .Some(bytes) = h.whole_file(path)? else { fail problem(harness.kept.too_large(harness.kept.LARGEST)) }
+        if bytes.is_empty() { fail problem("$path is empty") }
+        harness.kept.keep(h.kept, bytes, path, false)?
+    } catch {
+        std.os.Errno { code } => fail problem("$path: ${std.os.Errno { code }.message()}")
+        harness.kept.Unread { why } => fail problem(why)
+        _ => ?
+    }
+}
+
+/// What going out needs. Which file of someone's it is was decided when it came.
+pub fn hand_out_effects(path: str) -> Vec<harness.policy.Effect> { if kept_id(path) is .Some(_) { [] } else { [.ReadPath(path.clone())] } }
+
+priv fn Hands.shown(h: Hands, a: harness.kept.Attachment, path: str, from: Option<i64>, lines: Option<i64>) -> str
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } fails { harness.policy.ToolFailed } {
+    if a.shows() { return a.line(.Team) }
+    if a.media == "application/pdf" { return numbered_text(h.pdf_text(path)?, from, lines) }
+    if a.media.starts_with("audio/") { return "[It is a recording (${a.media}), and nothing here can listen to it.]" }
+    "[It is ${a.media}, ${a.size} bytes, and no tool here reads that.]"
+}
+
+/// What a PDF says. The program that takes it apart runs in a sandbox that has nothing but this one file.
+priv fn Hands.pdf_text(h: Hands, path: str) -> str
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } fails { harness.policy.ToolFailed } {
+    // The system's own comes first. Another may be a script or a wrapper that needs more than this sandbox has.
+    let program = ""
+    for p in "/usr/bin:${h.path}".split(":") { if program == "" && (std.sys.Fs.exists("$p/$PDFTOTEXT") ?? false) { program = "$p/$PDFTOTEXT" } }
+    if program == "" {
+        fail problem("a PDF can only be read where `pdftotext` is installed, and it isn't here. Your owner can add it (it comes with Poppler)")
+    }
+    let line = h.bare()
+    line.append_move(["--ro-bind", path.clone(), "/tmp/in.pdf", "--remount-ro", "/", "--chdir", "/tmp", "--"])
+    line.append_move(limits())
+    line.append_move([program, "-q", "-layout", "-nopgbrk", "/tmp/in.pdf", "-"])
+    let run = h.start(line, 60, PDF_TEXT)?
+    if run.ending != "exit 0" { fail problem("the PDF can't be read: it is damaged or locked (${run.ending})") }
+    let text = std.text.from_utf8_lossy(run.out)
+    if text.trim() == "" { "[The PDF has no text in it. It may be scanned pages.]" } else { text }
+}
+
+/// Puts one into the work area.
+fn Hands.write_kept(h: Hands, path: str, id: str) -> str needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
+    let k = h.sent(id)?
+    h.put(path, harness.kept.bytes_at(k.path, harness.kept.LARGEST) catch { harness.kept.Unread { why } => fail problem(why) })?
+}

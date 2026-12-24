@@ -31,23 +31,24 @@ pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Po
             } } }
         }
         let out: Vec<harness.core.Event> = []
-        let (now_text, now_urgent) = (text.clone(), urgent)
+        let (now_text, now_urgent, now_trust) = (text.clone(), urgent, trust)
         for p in parts {
             if !p.stands_at("arrive") { continue }
-            let input = "{\"from\":${std.json.encode(from)},\"text\":${std.json.encode(now_text)},\"trust\":\"${trust_name(trust)}\",\"urgent\":$now_urgent,\"to\":${std.json.encode(reply_to)}}"
-            let done: Result<Quick, Broken> = try quick(p, walls, "on", "arrive", input, me, trust == .Outside)
+            let input = "{\"from\":${std.json.encode(from)},\"text\":${std.json.encode(now_text)},\"trust\":\"${trust_name(now_trust)}\",\"urgent\":$now_urgent,\"to\":${std.json.encode(reply_to)}}"
+            let done: Result<Quick, Broken> = try quick(p, walls, "on", "arrive", input, me, now_trust == .Outside)
             match done {
                 .Ok(q) => {
                     out.append_cloned(q.events)
                     let v = json(q.value)
                     if truth(v, "drop") { out.push(.Heard { key: key.clone(), from: "", text: "", trust: .Team, urgent: false, reply_to: "" }); return out }
-                    if v.get_view("text") is .Some(t) { now_text = t.as_str() ?? now_text }
+                    // Whoever sent the message, words that a part got from outside are not theirs. A reader goes first.
+                    if v.get_view("text") is .Some(t) { now_text = t.as_str() ?? now_text; if q.outside { now_trust = .Outside } }
                     if v.get_view("urgent") is .Some(u) { now_urgent = u.as_bool() ?? now_urgent }
                 }
                 .Err(b) => out.push(trouble(p, b))
             }
         }
-        out.push(.Heard { key: key.clone(), from: from.clone(), text: now_text, trust, urgent: now_urgent, reply_to: reply_to.clone() })
+        out.push(.Heard { key: key.clone(), from: from.clone(), text: now_text, trust: now_trust, urgent: now_urgent, reply_to: reply_to.clone() })
         out
     }
 

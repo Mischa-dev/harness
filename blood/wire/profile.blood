@@ -39,6 +39,8 @@ pub struct Profile {
     pub name: str = ""
     /// It is there for those who ask for it by name, and never takes the place of another.
     pub spare: bool = false
+    /// It can be shown pictures. One that can't is told in words that there is one.
+    pub sees: bool = false
 }
 
 /// Which models to try for a request, best first: the one it names, and then those that can take its place.

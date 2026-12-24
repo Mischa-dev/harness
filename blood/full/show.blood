@@ -28,6 +28,7 @@ fn told(name: str, e: harness.core.Event) -> Vec<Said> {
     match e {
         .Heard { from, text, trust, .. } => if trust == .Outside { note("$from wrote from outside. A reader looks at it first.") } else { [.{ who: if trust == .Owner { "you" } else { plain(from) }, text: plain(text) }] }
         .Digested { account, .. } => note("the reader says: ${brief(account)}")
+        .Attached { .. } => []
         .Replied { reply, .. } => {
             let out: Vec<Said> = []
             if reply.words() != "" { out.push(.{ who: name.clone(), text: plain(reply.words()) }) }
@@ -65,7 +66,7 @@ fn told(name: str, e: harness.core.Event) -> Vec<Said> {
 /// The words of a `say` call, if they are for the owner.
 priv fn owner_hears(arguments: str) -> str {
     let parsed: Option<std.json.Value> = try std.json.Value.parse(arguments)
-    if parsed is .Some(v) && harness.own.text(v, "to") == harness.core.OWNER { harness.own.text(v, "text") } else { "" }
+    if parsed is .Some(v) && harness.core.is_owner(harness.own.text(v, "to")) { harness.own.text(v, "text") } else { "" }
 }
 
 /// A call that waits for the owner's yes.

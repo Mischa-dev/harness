@@ -57,6 +57,7 @@ pub struct State {
 /// What parts keep in an agent. An agent without any pays one byte for all of this.
 @derive(Eq, Hash, Default)
 pub struct Parts {
+    /// Also the files that are on their way.
     pub things: Vec<Thing> = []
     /// For the turn that starts next.
     pub added: str = ""
@@ -234,6 +235,10 @@ pub struct Budget {
 
 /// Where the owner is, for `say` and `tell`.
 pub const OWNER: str = "owner"
+
+/// Whether words sent there reach the owner. `owner#telegram:7` is the owner too, at the account they wrote from.
+pub fn is_owner(address: str) -> bool { address == OWNER || address.starts_with("owner#") }
+
 pub const HOUR: i64 = 3_600_000
 pub const DAY: i64 = 86_400_000
 /// The tool that carries the agent's words to somewhere else.

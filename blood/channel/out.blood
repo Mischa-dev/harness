@@ -1,0 +1,251 @@
+/// Taking what agents say to where it is for. It waits in the `out` folder of each agent, a file for each
+/// thing said, until the other side has it.
+namespace harness.channel
+
+/// A part of a letter that is sent by itself.
+@derive(Eq)
+pub enum Piece {
+    Words(str)
+    /// Something that needs the owner's yes. The answer goes back with [[Place.answer]].
+    Ask { agent: str, call: i64, text: str }
+    File { path: str, name: str, media: str }
+}
+
+/// What the channel is to do now. Sending answers the number that the other side gave the message, or 0.
+pub enum Do {
+    Send {
+        to: str
+        piece: Piece
+        /// The same whenever this piece is sent again.
+        id: str
+        /// It may be there already, because whoever sent it last didn't live to note that.
+        again: bool
+        /// The highest number that was known when it was first sent.
+        after: i64
+    }
+    /// The agent is at work on something for them.
+    Typing { to: str }
+}
+
+struct Letter {
+    at: i64
+    path: str
+    /// Tells it from all others.
+    id: str
+    to: str
+    pieces: Vec<Piece>
+}
+
+/// What was being sent. It is written down before that, so whoever comes after a crash knows which one piece
+/// may have arrived or not.
+struct Going {
+    id: str = ""
+    part: u64 = 0
+    /// It may have arrived.
+    tried: bool = false
+    after: i64 = 0
+}
+
+priv fn Place.going(p: Place) -> Going needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read("${p.folder()}/going") catch { _ => return Going {} }
+    let parsed: Option<std.json.Value> = try std.json.Value.parse_bytes(bytes.view_of())
+    let .Some(v) = parsed else { return Going {} }
+    Going { id: harness.own.text(v, "id"), part: std.num.max<i64>(harness.own.number(v, "part") ?? 0, 0).to_u64(), tried: harness.agent.is_true(v, "tried"), after: harness.own.number(v, "after") ?? 0 }
+}
+
+fn Place.note(p: Place, g: Going) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic("${p.folder()}/going", std.bytes.of_str("{\"id\":${std.json.encode(g.id)},\"part\":${g.part},\"tried\":${g.tried},\"after\":${g.after}}\n"))?
+}
+
+/// Everything in the `out` folders of these agents that is for this channel, oldest first. `main` is the
+/// agent that people reach here, and nobody has to be told that it is the one who speaks.
+fn Place.letters(p: Place, agents: Vec<str>, main: str, longest: u64) -> Vec<Letter> needs { std.sys.Clock, std.sys.Fs } {
+    let out: Vec<Letter> = []
+    let home = ""
+    for a in agents {
+        let folder = "${p.root}/agents/$a/out"
+        for e in std.sys.Fs.list(folder) catch { _ => continue } {
+            let path = "$folder/${e.name}"
+            if e.name.ends_with(".sent") { old_mark(path) }
+            if !e.name.ends_with(".json") { continue }
+            let bytes = std.sys.Fs.read(path) catch { _ => continue }
+            let parsed: Option<std.json.Value> = try std.json.Value.parse_bytes(bytes.view_of())
+            let .Some(v) = parsed else { continue }
+            let .Some(line) = v.get_view("line") else { continue }
+            let given = harness.own.text(v, "for")
+            // It was said when the owner had no account anywhere yet.
+            let late = given == ""
+            if late && home == "" { home = (harness.host.people_in(p.root) ?? harness.host.People {}).home_of_owner() }
+            let to = if late { home.clone() } else { given.clone() }
+            if harness.host.channel_of(to) != p.name { continue }
+            let agent = harness.own.text(v, "agent")
+            if agent == "" { agent = a.clone() }
+            let who = if agent == main { "" } else { agent.clone() }
+            let pieces = pieces_of(line, agent, who, harness.agent.is_true(v, "may_approve") || late, longest)
+            out.push(.{ at: harness.own.number(v, "at") ?? 0, path: path.clone(), id: e.name[..e.name.len() - 5].clone(), to: to.clone(), pieces })
+        }
+    }
+    harness.small.sort(mut out) { a, b => a.at < b.at || a.at == b.at && a.id < b.id }
+    out
+}
+
+/// A mark that something was sent is of no use once the agent has noted that it said it, which is right
+/// after. A day is long enough for whatever kept it from that.
+priv fn old_mark(path: str) needs { std.sys.Clock, std.sys.Fs } {
+    let s = std.sys.Fs.stat(path) catch { _ => return }
+    if std.sys.Clock.wall().ns - s.modified.ns > 86_400_000_000_000 { let _ = try std.sys.Fs.remove(path) }
+}
+
+/// One line of the harness in as many messages as it takes. `who` is the agent, if that has to be said.
+fn pieces_of(line: std.json.Value, agent: str, who: str, may_approve: bool, longest: u64) -> Vec<Piece> {
+    if harness.own.number(line, "needs_yes") is .Some(call) {
+        let text = "$agent needs your yes for ${plain(harness.own.text(line, "tool"))}, because ${plain(harness.own.text(line, "why"))}:\n\n${plain(harness.own.text(line, "with"))}"
+        // Nobody should allow what they can't see.
+        if text.len() > longest { return [.Words("$agent needs your yes for something that is too long to show here. Look at it with `harness talk $agent`.")] }
+        if !may_approve { return [.Words("$text\n\nAnswer it with `harness talk $agent`.")] }
+        return [.Ask { agent: agent.clone(), call, text }]
+    }
+    let why = harness.own.text(line, "paused")
+    let text = plain(if why != "" { "$agent paused, because $why. Send /resume to go on." } else { harness.own.text(line, "said") })
+    if who != "" && why == "" { text = "$who: $text" }
+    let out: Vec<Piece> = []
+    while text.trim() != "" {
+        let end = text.len()
+        if text.len() > longest {
+            end = text.floor_char_boundary(longest)
+            // Better between two lines than inside a word.
+            let line = text[..end].rfind("\n") ?? 0
+            if line > longest / 2 { end = line + 1 }
+        }
+        out.push(.Words(text[..end].clone()))
+        text = text[end..].clone()
+    }
+    if line.get_view("files") is .Some(files) {
+        for i in 0..files.len() { if files.at_view(i) is .Some(f) {
+            out.push(.File { path: harness.own.text(f, "path"), name: harness.own.text(f, "name"), media: harness.own.text(f, "type") })
+        } }
+    }
+    out
+}
+
+/// Sends everything there is from these agents. Answers how long to wait before trying again, or 0 if
+/// nothing is left. `newest` is the highest number seen on the other side.
+fn Place.empty(p: Place, agents: Vec<str>, main: str, longest: u64, since: u64, mut newest: i64, act: Do -> Result<i64, Declined>) -> u64
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let letters = p.letters(agents, main, longest)
+    if letters.is_empty() { return 0 }
+    let (g, wait) = (p.going(), since)
+    newest = std.num.max<i64>(newest, g.after)
+    for l in letters {
+        if g.id != l.id { g = Going { id: l.id.clone() } }
+        while g.part < l.pieces.len() {
+            let again = g.tried
+            if !again {
+                g.tried = true
+                g.after = newest
+                p.note(g) catch { std.sys.IoError { path, kind } => { p.warn("$path: ${kind.message()}"); return longer(since, 0) } }
+            }
+            let sent = act(.Send { to: l.to[p.name.len() + 1..].clone(), piece: l.pieces[g.part].clone(), id: "${l.id}-${g.part}", again, after: g.after })
+            let n = match sent {
+                .Ok(n) => n
+                .Err(Declined { status, why, wait_ms }) => {
+                    // Without an answer nobody knows. With one it wasn't done.
+                    if status != 0 && status < 500 { g.tried = false; let _ = try p.note(g) }
+                    if status == 400 || status == 403 || status == 413 {
+                        // It will never take this one, and the others shouldn't wait for that.
+                        p.warn("a message to ${l.to} wasn't taken ($why). It is in `harness log`")
+                        g.part = if status == 403 { l.pieces.len() } else { g.part + 1 }
+                        continue
+                    }
+                    let next = longer(wait, wait_ms)
+                    if status != 0 || next > 30_000 { p.warn("messages aren't taken ($why). The next try is in ${next / 1_000} s") }
+                    return next
+                }
+            }
+            wait = 0
+            newest = std.num.max<i64>(newest, n)
+            g.part += 1
+            g.tried = false
+        }
+        // The next one that may have arrived is looked for after this, and must not be taken for it.
+        g.after = newest
+        p.note(g) catch { std.sys.IoError { path, kind } => { p.warn("$path: ${kind.message()}"); return longer(since, 0) } }
+        let _ = try std.sys.Fs.rename(l.path, "${l.path[..l.path.len() - 5]}.sent")
+    }
+    0
+}
+
+/// How long an agent that shows nothing counts as at work, and how often to say so, in nanoseconds.
+const QUIET: u64 = 60_000_000_000
+const TYPES_EVERY: u64 = 4_500_000_000
+
+/// Someone who waits for an agent's answer.
+struct Waiting { to: str, until: u64 }
+
+/// Takes what agents say to the other side, for ever. `main` is the agent that people reach here.
+pub fn Place.speak(p: Place, main: str, longest: u64, act: Do -> Result<i64, Declined>)
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio } {
+    let (wait, newest): (u64, i64) = (0, 0)
+    // At first anyone may have said something.
+    let look: Vec<str> = harness.host.agents_in(p.root) ?? []
+    while true {
+        provide { std.sys.Unix.Live } {
+            let line: Option<Line> = try Line.open(p.root)
+            let .Some(line) = move line else {
+                look = harness.host.agents_in(p.root) ?? []
+                wait = p.empty(look, main, longest, wait, mut newest, act)
+                std.sys.Clock.sleep(std.time.seconds(5))
+                continue
+            }
+            defer line.close()
+            // If it can't be told, the next line says that it is gone.
+            let _ = try line.send("{\"watch\":\"#${p.name}\"}\n{\"to\":${std.json.encode(main)}}")
+            look = harness.host.agents_in(p.root) ?? []
+            let typing: Vec<Waiting> = []
+            loop {
+                if !look.is_empty() {
+                    wait = p.empty(look, main, longest, wait, mut newest, act)
+                    if wait == 0 { look.clear() }
+                }
+                let now = std.sys.Clock.now()
+                typing.retain { t => t.until > now }
+                for t in typing { let _ = act(.Typing { to: t.to.clone() }) }
+                let until = if wait > 0 { now + wait * 1_000_000 } else if !typing.is_empty() { now + TYPES_EVERY } else { 0 }
+                loop {
+                    let came = line.next(until) catch { _ => .Gone }
+                    match came {
+                        .Gone => { return }
+                        .Nothing => break
+                        .Told(v) => {
+                            let agent = harness.own.text(v, "out")
+                            if agent != "" {
+                                if !look.contains(agent) { look.push(agent) }
+                                typing.clear()
+                                break
+                            }
+                            // An agent that does something is still there.
+                            let until = std.sys.Clock.now() + QUIET
+                            for t in mut typing { t.until = until }
+                            let key = harness.own.text(v, "kept")
+                            if key.starts_with("${p.name}:") {
+                                let gap = key.find(" ") ?? key.len()
+                                let to = key[p.name.len() + 1..gap].clone()
+                                newest = std.num.max<i64>(newest, number_in(key[gap..]))
+                                typing.retain { t => t.to != to }
+                                typing.push(.{ to, until })
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The number at the end of a key such as `m123`, which is what the other side called that message.
+priv fn number_in(key: str) -> i64 {
+    let digits = ""
+    for c in key.chars() { if c >= '0' && c <= '9' { digits.push(std.text.from_scalar(c)) } else { digits = "" } }
+    digits.parse_i64() ?? 0
+}

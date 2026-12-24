@@ -14,6 +14,11 @@ Nothing is taken over by itself. The earlier versions stay as they are, and both
 | Agent Workspace | `workspace SERVER YOUR_ACCOUNT_ID`, with the agent's own account as an MCP server |
 | Workday, evening and review jobs | Reminders. There are no jobs built in |
 | Conversations from before | Not carried over |
+| `phone/` of an earlier version of this one | `harness phone` moves it to `channels/telegram/` and `people` by itself |
+
+## To another machine
+
+A life is the folder `store/` and her own folder in `agents/`, with `kept/` in it, where the files of her conversations are. Stop the harness, copy the whole home, and start it there. Without `kept/` she goes on, and is told that a picture isn't there any more. There is no command that takes one agent out of a home.
 
 ## From the Rust runtime in particular
 

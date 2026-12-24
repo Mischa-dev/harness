@@ -31,7 +31,10 @@ pub fn Part.size(p: Part) -> u64 {
 fn State.spare(s: State) -> u64 {
     let n: u64 = 0
     for i in 0..s.messages.len() - std.num.min<u64>(s.messages.len(), NEWEST) {
-        for p in s.messages[i].parts { if p is .Result { text, .. } && text.len() > LONG_RESULT { n += text.len() - RESULT_START } }
+        for p in s.messages[i].parts {
+            if p is .Result { text, .. } && text.len() > LONG_RESULT { n += text.len() - RESULT_START }
+            if p is .Image { .. } { n += p.size() }
+        }
     }
     n
 }
@@ -40,6 +43,10 @@ fn State.trim(mut s: State) {
     s.context -= std.num.min<u64>(s.context, s.spare() / 4)
     s.gone = true
     let old = s.messages.len() - std.num.min<u64>(s.messages.len(), NEWEST)
+    // The line about each picture stays, and the start of the conversation changes here anyway.
+    for i in 0..old {
+        if s.messages[i].parts.any({ p => p is .Image { .. } }) { s.messages[i].parts = [p.clone() for p in s.messages[i].parts if !(p is .Image { .. })] }
+    }
     let i: u64 = 0
     for m in mut s.messages {
         i += 1

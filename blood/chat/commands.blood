@@ -179,6 +179,7 @@ fn ask_once(root: str, given: Vec<str>) -> u8 needs { Machine } fails { std.sys.
         if has(v, "said") {
             answers.push(text(v, "said"))
             if !json { say("${if person { harness.line.plain(text(v, "said")) } else { text(v, "said") }}\n") }
+            if person { for f in files_of(v) { say("  $f\n") } }
         } else if has(v, "calling") {
             if text(v, "calling") != "say" { used.push("{\"tool\":${std.json.encode(text(v, "calling"))},\"with\":${std.json.encode(text(v, "with"))}}") }
             if person { say(dim("- ${gist(text(v, "calling"), text(v, "with"))}\n", wants_color())) }

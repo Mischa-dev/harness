@@ -4,19 +4,22 @@ namespace harness.agent
 /// What someone sent: `"say":"hello"`, `"answer":7,"yes":true`, `"stop":true` or `"resume":true`,
 /// and `"news":"text","from":"github"` for words from outside, which a reader sees first. With
 /// `"reply":true` the owner passed them on and wants to hear what the agent makes of them. `key` is
-/// for a message that has none of its own.
-pub fn events_in(ask: std.json.Value, key: str) -> Vec<harness.core.Event> {
+/// for a message that has none of its own. `files` has a line about each file
+/// that comes along, and they need no other words with them.
+pub fn events_in(ask: std.json.Value, key: str, files: str = "") -> Vec<harness.core.Event> {
     let events: Vec<harness.core.Event> = []
     let own = harness.own.text(ask, "key")
     let said = harness.own.text(ask, "say")
-    if said != "" {
-        events.push(.Heard { key: if own != "" { own.clone() } else { key.clone() }, from: "Your owner", text: said, trust: .Owner, urgent: true, reply_to: "owner" })
+    // With both, they are what the news is about.
+    let (mine, theirs) = if ask.get_view("news") is .Some(_) { ("", files.clone()) } else { (files.clone(), "") }
+    if said != "" || mine != "" {
+        events.push(.Heard { key: if own != "" { own.clone() } else { key.clone() }, from: "Your owner", text: with(said, mine), trust: .Owner, urgent: true, reply_to: "owner" })
     }
     let news = harness.own.text(ask, "news")
-    if news != "" {
+    if news != "" || theirs != "" {
         let from = harness.own.text(ask, "from")
-        let name = if own != "" { own.clone() } else { "$from ${std.hash.xxh64(news, 0)}" }
-        events.push(.Heard { key: name, from: if from == "" { "outside" } else { from }, text: news, trust: .Outside, urgent: is_true(ask, "urgent"), reply_to: if is_true(ask, "reply") { "owner" } else { "" } })
+        let name = if own != "" { own.clone() } else if theirs != "" { key.clone() } else { "$from ${std.hash.xxh64(news, 0)}" }
+        events.push(.Heard { key: name, from: if from == "" { "outside" } else { from }, text: with(news, theirs), trust: .Outside, urgent: is_true(ask, "urgent"), reply_to: if is_true(ask, "reply") { "owner" } else { "" } })
     }
     if harness.own.number(ask, "answer") is .Some(call) {
         if call >= 0 { events.push(.Answered { call: call.to_u64(), yes: is_true(ask, "yes") }) }
@@ -72,3 +75,6 @@ pub fn Shown.line(s: Shown) -> str {
     }
     f.end()
 }
+
+/// Words, and the lines about the files that come with them.
+pub fn with(words: str, files: str) -> str { if words == "" || files == "" { "$words$files" } else { "$words\n$files" } }

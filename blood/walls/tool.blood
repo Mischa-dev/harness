@@ -60,6 +60,8 @@ pub struct Caller {
     pub rules: harness.core.Rules
     /// A name for this very call, the same if it runs again after a crash.
     pub key: str = ""
+    /// The number of this call, for what comes with its result.
+    pub call: u64 = 0
     /// The runtime makes this call itself, to send a reply or a reminder.
     pub by_runtime: bool = false
     /// Who it is and how it works, for a job that asks a model.

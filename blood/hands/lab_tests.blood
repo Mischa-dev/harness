@@ -26,7 +26,8 @@ layer harness.policy.Toolbox.WithHands: harness.policy.Toolbox
     fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
         let h = try { harness.hands.Hands.new(walls(me.home), BWRAP)? } catch { _ => fail harness.policy.ToolFailed { why: "no work area" } }
         h.git_as = "ada"
-        h.run(call)? ?? .{ text: "not one of these" }
+        h.kept = "${me.home}.kept"
+        h.run(call, 1)? ?? .{ text: "not one of these" }
     }
 }
 
@@ -48,6 +49,14 @@ fn ask(root: str, name: str, arguments: str) -> str needs { harness.policy.Toolb
         } catch { harness.policy.ToolFailed { why } => "FAILED: $why" }
         .No(why) => "NO: $why"
         .Ask(why) | .Stop(why) => "ASK: $why"
+    }
+}
+
+/// The same once the owner said yes, with all that comes of it.
+fn given(root: str, name: str, arguments: str) -> harness.policy.Output needs { harness.policy.Toolbox, std.sys.Fs } {
+    match harness.policy.Gate.new(walls(root)).clear(name, arguments, true, 30) {
+        .Go(cleared) => harness.policy.Toolbox.run(cleared, .{ name: "a", home: root.clone(), state: .{}, now: 0, rules: .{} }) catch { harness.policy.ToolFailed { why } => .{ text: "FAILED: $why" } }
+        .No(why) | .Ask(why) | .Stop(why) => .{ text: "NO: $why" }
     }
 }
 

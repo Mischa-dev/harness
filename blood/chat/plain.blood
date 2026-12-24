@@ -121,6 +121,7 @@ fn Lines.show(mut t: Lines, v: std.json.Value) needs { std.sys.Clock, std.sys.St
         t.waiting = t.waiting.saturating_sub(1)
         let said = harness.line.plain(text(v, "said"))
         if t.shown.trim() != said.trim() { t.note("${strong(t.name, t.color)}: $said") } else { t.fresh_line() }
+        for f in files_of(v) { t.note("  $f") }
         t.shown = ""
     } else if has(v, "calling") {
         let tool = text(v, "calling")
@@ -158,3 +159,10 @@ fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
 
 /// For those who look for a way to start again, as other assistants have.
 const ONE_CONVERSATION: str = "There is one conversation with each agent, and it never has to be started again. What is long ago is put away by itself, and comes back when it matters. For something apart from it, make another agent: harness new NAME\n"
+
+/// The files that came with what it said, each with the place to copy it from.
+fn files_of(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    if v.get_view("files") is .Some(all) { for i in 0..all.len() { if all.at_view(i) is .Some(f) { out.push(harness.line.plain("${text(f, "name")}: ${text(f, "path")}")) } } }
+    out
+}

@@ -10,6 +10,7 @@ harness status                how everyone is doing
 harness chat [NAME]           talk in the terminal
 harness web [PORT]            talk in a browser on this machine
 harness phone                 talk on your phone, through a Telegram bot of your own
+harness phone pair NAME       a number that lets someone else write to it from theirs
 harness ask [NAME] WORDS      one question, one answer. For scripts and pipes
 harness tell NAME FROM        tell it something from outside, given as standard input
 
@@ -68,10 +69,7 @@ pub fn main() -> u8 {
                 "status" if given <= 1 => status(root)?
                 "line" if given == 2 => return line(root, args[1])?
                 "web" => { ensure_running(root)?; become("web", args[1..].to_vec())? }
-                "phone" if given <= 2 => {
-                    if !std.sys.Fs.exists("$root/phone/settings")? { become("chat", args.clone())? }
-                    provide { std.tasks.PoolTasks } { phone(root)? }
-                }
+                "phone" => { ensure_running(root)?; become("telegram", args[1..].to_vec())? }
                 "tell" if given == 3 => tell(root, args[1], args[2])?
                 "servers" if given == 2 => review(root, args[1])?
                 "part" => return part(args)?

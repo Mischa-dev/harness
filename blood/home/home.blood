@@ -7,6 +7,9 @@
 /// agents/ada/settings   what differs from the defaults
 /// agents/ada/skills/    how to do particular things: NAME/SKILL.md
 /// agents/ada/files/     where her tools may read and write
+/// agents/ada/kept/      files she was given, named by what is in them
+/// people                whose accounts are whose, for those who write from elsewhere
+/// channels/             a folder for each way that they do, such as channels/telegram
 /// parts/                what was added to this program: NAME.js, or NAME/ with a program
 /// store/                everything that ever happened to anyone
 /// ```
@@ -60,6 +63,8 @@ pub struct Agent {
     /// Whether it can look at the history of its work area, and add to it.
     pub git: bool = false
     pub worker_limit: u64
+    /// Whether it can hand over files.
+    pub send_files: bool = false
 }
 
 /// A part that the owner agreed to, as `part NAME MARK` and lines such as `set NAME city "Berlin"`.
@@ -154,6 +159,10 @@ priv fn Model.set(mut m: Model, s: harness.settings.Setting) fails { harness.set
         "output" => { m.profile.price.output = s.dollars()? }
         "cache_read" => { m.profile.price.cache_read = s.dollars()? }
         "cache_write" => { m.profile.price.cache_write = s.dollars()? }
+        "pictures" => {
+            if s.value != "yes" && s.value != "no" { fail s.wrong("`pictures` is yes if this model can see them, or no") }
+            m.profile.sees = s.value == "yes"
+        }
         "cache" => { m.profile.cache_ttl = .Some(s.value.clone()) }
         _ => fail unknown(s)
     }
@@ -254,6 +263,10 @@ priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, 
         "git" => {
             if s.value != "yes" && s.value != "no" { fail s.wrong("`git` is yes or no") }
             a.git = s.value == "yes"
+        }
+        "send_files" => {
+            if s.value != "yes" && s.value != "no" { fail s.wrong("`send_files` is yes or no") }
+            a.send_files = s.value == "yes"
         }
         "protect" => a.policy.protected_paths.push(s.value.clone())
         "unprotect" => a.policy.protected_paths.retain { p => p != s.value }

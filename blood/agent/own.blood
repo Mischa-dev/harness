@@ -86,11 +86,13 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
     .Some(match call.name() {
         "say" => {
             let (to, words) = (text(args, "to"), text(args, "text"))
-            if to != harness.core.OWNER { Outlet.deliver(me.key, to, words, me.state.answers_to())?; return .Some(did("Sent.", [])) }
-            let asked = me.by_runtime || me.state.turn is .Some(t) && t.reply_to == to
+            let back = me.state.answers_to()
+            if !harness.core.is_owner(to) { Outlet.deliver(me.key, to, words, back)?; return .Some(did("Sent.", [])) }
+            let asked = me.by_runtime || harness.core.is_owner(back)
             let urgent = if args.get_view("urgent") is .Some(v) { v.as_bool() ?? false } else { false }
             if !asked && me.state.owner_free_at(me.rules, me.now, urgent) is .Some(at) { return .Some(keep(words, at, me)) }
-            Outlet.deliver(me.key, to, words, "")?
+            // They hear it where they wrote from.
+            Outlet.deliver(me.key, if to == harness.core.OWNER && asked && !me.by_runtime { back } else { to }, words, "")?
             did("Sent.", if asked { [] } else { [.Spoke] })
         }
         "remind" => remind(args, me)?
@@ -174,7 +176,7 @@ priv fn remind(args: std.json.Value, me: harness.policy.Caller) -> harness.polic
     }
     if me.state.due.len() >= 50 { fail problem("you already have 50 reminders. Cancel some first") }
     // Looking at something every few minutes is no reason to wake the owner at night.
-    let asked = me.state.answers_to() == harness.core.OWNER && !(repeat is .Every { .. })
+    let asked = harness.core.is_owner(me.state.answers_to()) && !(repeat is .Every { .. })
     let due = harness.core.Due { key: text(args, "key"), text: text(args, "text"), at, repeat, tell: text(args, "tell"), asked }
     did("Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}.", [.Planned { due }])
 }

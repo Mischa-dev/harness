@@ -150,7 +150,7 @@ function hear(v) {
   const worker = v.from?.startsWith(me + "/") ? v.from.slice(me.length + 1) : "";
   if (v.from !== me && !worker) return;
   if ("words" in v) { if (!worker) stream(v.words); }
-  else if ("said" in v) { if (!worker) reply(v.said); }
+  else if ("said" in v) { if (!worker) { reply(v.said); for (const f of v.files ?? []) note(`${f.name} is at ${f.path}`); } }
   else if ("heard" in v) { if (!worker) { start(); heard(v); } }
   else if ("thinking" in v) { if (!worker) start(); }
   else if ("calling" in v) { start(); if (v.calling === "say" && /"owner"/.test(v.with)) return; settle(); step({call: v.call, tool: v.calling, args: v.with, who: worker}); }

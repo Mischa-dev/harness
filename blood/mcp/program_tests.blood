@@ -51,7 +51,7 @@ fn values() -> Vec<(str, str)> { [("PATH", "/usr/bin:/bin"), ("FAKE_KEY", "hunte
 
 /// What a call gives, in words.
 fn told(tool: str, args: str, seal: str) -> str needs { Servers } {
-    try { words_of(Servers.call("t", tool, arguments(args), seal)?) } catch {
+    try { words_of(Servers.call("t", tool, arguments(args), seal)?, []) } catch {
         Trouble { why, kind, .. } => {
             let kind = match kind { .No => "no", .Gone => "gone", .Unsure => "unsure" }
             "$kind: $why"

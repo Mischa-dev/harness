@@ -1,0 +1,72 @@
+/// Bringing what the agent says to people.
+namespace harness.telegram
+
+/// In bytes, which is never less than what Telegram counts. It takes 4,096.
+const LONGEST: u64 = 4_000
+/// Telegram takes larger pictures only as files.
+const LARGEST_PHOTO: u64 = 10_000_000
+/// How many numbers after the last known one a message may have. People's own messages count too.
+const LOOK_AHEAD: i64 = 30
+
+fn talk(p: harness.channel.Place, main: str) needs { Air } {
+    let c = harness.net.Client.new(line_to(p)) catch { _ => { p.warn("there are too many open files"); return } }
+    defer c.close()
+    p.speak(main, LONGEST) { what => try carry(p, mut c, what) }
+}
+
+priv fn carry(p: harness.channel.Place, mut c: harness.net.Client, what: harness.channel.Do) -> i64 needs { Air } fails { harness.channel.Declined } {
+    match what {
+        .Typing { to } => { let _ = ask(mut c, "sendChatAction", "{\"chat_id\":$to,\"action\":\"typing\"}")?; 0 }
+        .Send { to, piece, id, again, after } => {
+            let buttons = if piece is .Ask { agent, call, .. } { buttons_for(agent, call) } else { "" }
+            if again { if arrived(mut c, to, buttons, after)? is .Some(n) { return n } }
+            let chat = "\"chat_id\":$to"
+            let sent = match piece {
+                .Words(text) => ask(mut c, "sendMessage", "{$chat,\"text\":${std.json.encode(text)}}")?
+                .Ask { agent, text, .. } if buttons == "" => ask(mut c, "sendMessage", "{$chat,\"text\":${std.json.encode("$text\n\nAnswer it with `harness talk $agent`.")}}")?
+                .Ask { text, .. } => ask(mut c, "sendMessage", "{$chat,\"text\":${std.json.encode(text)},\"reply_markup\":$buttons}")?
+                .File { path, name, media } => {
+                    let bytes = std.sys.Fs.read(path) catch { _ => { p.warn("$name isn't there any more, so it wasn't sent"); return 0 } }
+                    send_file(mut c, to, name, media, bytes, id)?
+                }
+            }
+            harness.own.number(sent, "message_id") ?? 0
+        }
+    }
+}
+
+/// Two buttons, or nothing if Telegram wouldn't take what they have to say. It takes 64 bytes.
+fn buttons_for(agent: str, call: i64) -> str {
+    if agent.len() + 24 > 64 { return "" }
+    "{\"inline_keyboard\":[[{\"text\":\"Yes\",\"callback_data\":\"yes $call $agent\"},{\"text\":\"No\",\"callback_data\":\"no $call $agent\"}]]}"
+}
+
+priv fn send_file(mut c: harness.net.Client, to: str, name: str, media: str, bytes: Vec<u8>, id: str) -> std.json.Value needs { Air } fails { harness.channel.Declined } {
+    let mark = std.enc.hex_str(std.sys.Random.bytes(16) ?? std.bytes.of_str(id))
+    if (media == "image/png" || media == "image/jpeg" || media == "image/webp") && bytes.len() <= LARGEST_PHOTO {
+        let (kind, body) = form(to, "photo", name, media, bytes, mark)
+        // One that is very long or wide isn't a photo to Telegram, but still a file.
+        return ask_with(mut c, "sendPhoto", kind, body.view_of()) catch {
+            harness.channel.Declined { status: 400, .. } => { let (kind, body) = form(to, "document", name, media, bytes, mark); ask_with(mut c, "sendDocument", kind, body.view_of())? }
+            _ => ?
+        }
+    }
+    let (kind, body) = form(to, "document", name, media, bytes, mark)
+    ask_with(mut c, "sendDocument", kind, body.view_of())?
+}
+
+/// Whether the bot sent something after message `after`, which can only be the piece that may have arrived.
+/// Telegram has no way to ask that. But a bot can only change its own messages, and changing one to what it is
+/// already does nothing, and says so. All private chats of a bot share one row of numbers.
+priv fn arrived(mut c: harness.net.Client, to: str, buttons: str, after: i64) -> Option<i64> needs { Air } fails { harness.channel.Declined } {
+    if after <= 0 { return .None }
+    let more = if buttons == "" { "" } else { ",\"reply_markup\":$buttons" }
+    for n in after + 1..after + 1 + LOOK_AHEAD {
+        let _ = ask(mut c, "editMessageReplyMarkup", "{\"chat_id\":$to,\"message_id\":$n$more}") catch {
+            harness.channel.Declined { status: 400, why, .. } => { if why.contains("not modified") { return .Some(n) }; continue }
+            _ => ?
+        }
+        return .Some(n)
+    }
+    .None
+}

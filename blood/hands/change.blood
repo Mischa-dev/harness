@@ -6,17 +6,20 @@ namespace harness.hands
 const EDITABLE: u64 = 16_777_216
 
 fn Hands.write(h: Hands, path: str, text: str) -> str
+    needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } { h.put(path, text)? }
+
+fn Hands.put(h: Hands, path: str, bytes: [u8]) -> str
     needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
     let place = h.place(path, true)?
     let folder = h.folder(place.folders, true)?
     defer std.os.DirFd.close_quiet(move folder)
-    keep_the_rest(folder, place.name, text)?
-    let new = replace(folder, place.name, text)?
+    keep_the_rest(folder, place.name, bytes)?
+    let new = replace(folder, place.name, bytes)?
     "${if new { "Made" } else { "Replaced" }} ${place.path}."
 }
 
 /// Someone who means to change one function sometimes writes only that one, and all else in the file is lost.
-priv fn keep_the_rest(folder: view std.os.DirFd, name: str, text: str) needs { std.os.Libc } fails { harness.policy.ToolFailed } {
+priv fn keep_the_rest(folder: view std.os.DirFd, name: str, text: [u8]) needs { std.os.Libc } fails { harness.policy.ToolFailed } {
     let there: Option<std.os.Fd> = try open_file(folder, name)
     let .Some(file) = move there else { return }
     let read: Option<Option<std.bytes.Bytes>> = { defer std.os.close_quiet(move file); try whole(file, EDITABLE) }

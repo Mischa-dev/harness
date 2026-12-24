@@ -63,6 +63,7 @@ Times are milliseconds since 1970. Money is in millionths of a dollar. All text 
 | `{"to":"ada","answer":7,"yes":true}` | Answer the question about call 7. The first answer counts |
 | `{"to":"ada","stop":true}` | End what she is doing |
 | `{"to":"ada","resume":true}` | Go on after a pause. It allows what ran out once more |
+| `{"to":"ada","say":"What is this?","key":"mine 18","files":[{"path":"/home/sam/cat.png"}]}` | The same with files, up to 10 of 20 MB each. A small one can be in the line instead: `{"name":"b.txt","data":"BASE64"}`. If one can't be had, the whole message is refused with a reason |
 | `{"to":"ada","news":"text","from":"github"}` | Something from outside. A reader without tools sees it, never ada herself. `"urgent":true` doesn't wait for more to come, `"reply":true` has the owner told about it |
 
 A client watches one agent, the last one in `new` or `to`, and her workers, whose names are `ada/1`, `ada/2`. `{"watch":"clerk:"}` adds everyone whose name begins like that. `new` and `to` also take lists of names. Those aren't watched, and the answer is only a count, `{"new":3}` or `{"sent":3}`.
@@ -77,7 +78,7 @@ What comes back always has `"from"`: the name of the agent or worker, or `""` if
 | `{"heard":"hello","by":"you","outside":false,"key":"mine 17"}` | She takes this message in. It may be yours, or come from another client, a channel or another agent. For `outside` it is the text itself, which she never sees |
 | `{"thinking":"model-id"}` | This model is asked now |
 | `{"words":"Hel"}` | More of a reply, as it is written. Several in a row belong together |
-| `{"said":"Hello."}` | A whole reply. The `words` before it are the same text, so show only one of the two. Some come without `words` |
+| `{"said":"Hello."}` | A whole reply. The `words` before it are the same text, so show only one of the two. Some come without `words`. With `"files":[{"path":"/…","name":"report.pdf","type":"application/pdf","size":48211}]` she hands something over. Copy it if you want to keep it: `forget` and `harness remove` take it away |
 | `{"calling":"look","call":7,"with":"{\"path\":\".\"}"}` | A tool is used. `with` is JSON as text, as the model wrote it |
 | `{"called":"look","call":7,"failed":false,"outside":false,"gave":"a.txt"}` | It is done. `gave` has the first 500 bytes. With `outside` it is what a stranger wrote |
 | `{"needs_yes":7,"tool":"bank__pay","with":"{…}","why":"…"}` | Call 7 waits for the owner. She can go on with other things meanwhile |
@@ -90,6 +91,8 @@ What comes back always has `"from"`: the name of the agent or worker, or `""` if
 A question shows all of `with` before anyone can say yes. In a terminal, don't let a `y` count that was typed before the question was on the screen.
 
 These lines are only made while someone watches. They aren't kept anywhere. What happened before, or while you were away, is in `show`.
+
+To bring in **other people**, from a chat or by mail, a line also says `"by"`, the account that wrote. That makes your program a channel, which [channels.md](channels.md) is about.
 
 ## Looking
 

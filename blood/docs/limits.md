@@ -17,13 +17,17 @@ A running harness also uses these:
 
 - **Linux only.** macOS and Windows would need other sandboxes and other ways to wait.
 - **The page is for this machine only.** To see it from elsewhere, use `ssh -L`. Limits, permissions and skills are files, and no face changes them.
+- **Files can't be sent from the page or the terminal yet,** and neither shows pictures. Telegram and your own programs can.
 - **A note you leave** is in sight when a conversation begins, and later only comes up when its words fit what you say.
 - **A stop within a moment of sending** can come before the agent has begun. Then it does nothing, and you have to stop it again.
 - **The C library is the small agent.** It has your tools, notes, reminders and history, but no programs, MCP or workers, and a message can't interrupt a call that is under way. It still needs the broker beside it. There is no WASM build.
-- **No pictures, sound or files in messages.** Text only. A request can carry pictures in all three formats, but nothing takes them in yet.
+- **No sound.** A recording is kept, and nothing here listens to it. [Channels](channels.md#voice) says where that would go.
+- **PDFs are read as text,** by `pdftotext` if it is installed. Scans and drawings in them are lost. Office documents can't be read.
+- **Pictures were tried with stand-ins only,** in all three formats. Whether a real model finds what it should in them isn't known.
+- **The small programs and the C library take no files.**
 - **OpenAI's Responses was never tried for real.** It follows OpenAI's published types and was tested with stand-ins. What a model thought is sealed for the account it came from, so after a change of account or provider in the middle of a conversation, requests may be refused until that conversation is put away.
-- **Channels:** the terminal, the browser, Telegram, webhooks, scripts and Agent Workspace. Anything else needs an MCP server or a small program that talks to the socket.
-- **`harness phone` serves one agent**, and only in the private chat with its owner. It was tested with a stand-in for Telegram and never with the real service.
+- **Channels:** the terminal, the browser, Telegram, webhooks both ways, scripts and Agent Workspace. Mail needs a gateway in front of `webhook`. Files in Agent Workspace aren't carried.
+- **`harness phone` serves one agent**, and only in private chats. Albums come as a message each, and changes to a message are ignored. It was tested with a stand-in for Telegram and never with the real service.
 - **Web pages are read without a browser.** Pages that need JavaScript come out empty. There is no search: connect a search service that speaks MCP.
 - **Workers share the work area** and can't change what another worker has. There are no separate git worktrees. The agent can commit and change branches with `git yes`. It can't push, merge, rebase or throw changes away, and workers have no git.
 - **No signing in with an account.** Providers need an API key.
@@ -34,11 +38,14 @@ A running harness also uses these:
 - **The limits on a sandboxed program are for accidents:** 4 GB for each process, 1,024 processes, 1 GB in `/tmp`, and 10 minutes. Many processes together can still fill the memory, and root may start any number. The limits need `prlimit` from util-linux. A program can see `/etc`.
 - **A part that is a program can fill the memory too.** Its limit is for each of its processes. It sees all that is in `/usr`, and nothing of `/etc` but where libraries are.
 - **Every program of the same user can read the keys.** They are in files only that user can open. Agents can't, because of the walls and the sandbox.
-- **Whoever can open the socket speaks as the owner.** The same goes for whoever holds the phone that `harness phone` is paired with. With `approve no` they can talk and can't allow anything.
+- **Whoever can open the socket speaks as the owner.** The same goes for whoever holds the phone that `harness phone` is paired with. Without `approve yes` in `people` they can talk and can't allow anything.
 - **Telegram can read what goes through it.** Messages to bots aren't encrypted end to end.
 - **A crash right after an answer can show it twice** to whoever is watching. The agent tells it again if it couldn't note that it had. It was 1 of 5,000 in the last run. The files that `harness phone` sends from have a key, so there it comes once.
 - **A letter to many at once that is sent twice** with the same key makes those who are waiting for a model ask again. It is still answered once.
-- **A crash of `harness phone` right after it sent something can send it again.**
+- **A crash of `harness phone` right after it sent something** leaves it unsure if that arrived, and Telegram has no way to ask. It tries to change the next 30 messages by their number, which only works on one that is there. If more than 30 came in between, it is sent again. If Telegram ever answers this differently, a message can come twice.
+- **If the power fails** and not only the program, the note of what a channel was sending can be older than what it sent. Then something comes twice.
+- **Whoever runs the service behind `webhook` can speak as anyone in `people`,** you included. So can whoever has its secret.
+- **A picture can have orders in it.** One that the owner sends is shown to the model as it is.
 - **An address can carry a message.** An agent that may read any page can put what it knows into the address, and the site sees it. Set the tool to `ask` for an agent that knows secrets.
 - **Code Mode has limits on steps and memory, and none on time.** Tools it calls have their own.
 - **A model call that an urgent message interrupts is paid for** and its words are dropped.
