@@ -161,6 +161,9 @@ pub enum Event {
     Settled { job: u64, words: str, failed: bool }
     /// A part did something wrong, and the agent went on without it. For whoever looks after the part.
     Trouble { part: str, what: str }
+
+    /// Files that belong to the message `key`, which comes next, or to the result of `call`.
+    Attached { key: str, call: u64, trust: Trust, files: Vec<Attachment> }
 }
 
 /// A call that the code of a job asks for. `asked` tells whether it asks for the same when it runs again.

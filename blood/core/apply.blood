@@ -17,21 +17,24 @@ pub fn State.apply(mut s: State, entry: Entry) {
             if s.heard.len() >= REMEMBERED_KEYS { let _ = s.heard.try_remove(0) }
             s.heard.push(.{ hash, text: key.clone() })
             // A part dealt with it, so all there is to keep is that it came.
-            if from == "" { return }
+            if from == "" { let _ = s.show_files(key, 0, false); return }
+            let files = s.files_of(key, 0)
             // What isn't worth waking for can't pile up for ever. The log keeps it all.
             if s.inbox.count({ a => a.worth == .No }) >= KEPT_TALK {
                 if s.inbox.find_index({ a => a.worth == .No }) is .Some(i) { let _ = s.inbox.try_remove(i) }
             }
             s.inbox.push(Arrival {
-                key: key.clone(), from: called(from, trust), text: text.clone(), at: s.at,
+                // Only a reader sees what a stranger calls their files.
+                key: key.clone(), from: called(from, trust), text: with_files(text, files, .Team), at: s.at,
                 trust, read: trust != .Outside, urgent, reply_to: reply_to.clone(),
             })
         }
         .Sifted { worth } => for a in mut s.inbox { if a.is_talk() { a.worth = if worth { .Yes } else { .No } } }
         .Digested { key, account } => {
+            let files = s.files_of(key, 0)
             for a in mut s.inbox {
                 if a.key == key && !a.read {
-                    a.text = account.clone()
+                    a.text = with_files(account, files, .Outside)
                     a.read = true
                 }
             }
@@ -62,6 +65,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
                 let job = s.thinking()
                 // Asking the same again would be refused again. The code of the job can do something else.
                 if job != 0 && why is .Rejected { s.came(job, .Text { text: "The model's provider refused this request.", failed: true, outside: false }); return }
+                if why is .Rejected { s.without_pictures() }
                 if why is .Busy | .Interrupted { s.edit_turn { mut t => t.steps -= std.num.min<u64>(t.steps, 1) } }
             }
             if why is .Busy | .Rejected {
@@ -204,6 +208,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
         .Put { .. } | .Added { .. } | .Nudged { .. } | .Began { .. } | .Thinks { .. } | .Wished { .. }
         | .Learned { .. } | .Parked { .. } | .Woke { .. } | .Settled { .. } => s.apply_part(entry.event)
         .Trouble { .. } => {}
+        .Attached { key, call, trust, files } => s.attach(.{ key: key.clone(), call, trust, files: files.clone() })
         .Spoke => s.budget.unasked = s.budget.unasked.saturating_add(1)
     }
 }
@@ -257,6 +262,7 @@ fn State.ask(mut s: State, reserve: u64, offset: i32) {
         if a.asked { turn.asked = true }
         if a.reply_to != "" { turn.owed = .Some(a.clone()) }
         s.show(shown(a))
+        if a.key != "" { s.append(s.show_files(a.key, 0, a.trust != .Outside)) }
     }
     s.turn = .Some(turn)
     s.edit_turn { mut t => t.steps += 1 }
@@ -354,7 +360,9 @@ priv fn State.collect(mut s: State) {
                 if !failed { worked = true }
             }
         }
-        s.messages.push(Message { role: .User, parts, at: s.at, calls: [c.n for c in s.calls if c.phase is .Done { .. }] })
+        let numbers = [c.n for c in s.calls]
+        s.messages.push(Message { role: .User, parts, at: s.at, calls: numbers.clone() })
+        for n in numbers { s.append(s.show_files("", n, true)) }
         s.calls.clear()
         s.edit_turn { mut t => t.stuck = if worked { 0 } else { t.stuck + 1 } }
     }
@@ -382,6 +390,13 @@ fn State.show(mut s: State, text: str) {
     } else {
         s.messages.push(Message { role: .User, parts: [.Text(text.clone())], at: s.at })
     }
+}
+
+/// Puts more parts into the newest message.
+priv fn State.append(mut s: State, parts: Vec<Part>) {
+    if parts.is_empty() || s.messages.is_empty() { return }
+    let last = s.messages.len() - 1
+    s.messages[last].parts.append_cloned(parts)
 }
 
 priv fn State.let_go(mut s: State, worker: u64) -> Option<Worker> {

@@ -202,7 +202,7 @@ const URGENT_EXTRA: u64 = 3
 /// When words for the owner may go out: `.None` is now. What they asked for always may. Anything
 /// else waits for the end of quiet hours, and past the day's allowance for the next morning.
 pub fn State.owner_free_at(s: State, rules: Rules, now: i64, urgent: bool) -> Option<i64> {
-    if s.turn is .Some(t) && (t.reply_to == OWNER || t.asked) { return .None }
+    if s.turn is .Some(t) && (is_owner(t.reply_to) || t.asked) { return .None }
     let day = day_of(now, rules)
     let minute = (now + rules.offset.to_i64() * 60_000) % DAY / 60_000
     let (from, to) = (rules.quiet_from, rules.quiet_to)
@@ -237,7 +237,7 @@ pub fn State.room(s: State, rules: Rules, now: i64) -> u64 {
 pub fn State.owner_waits(s: State) -> bool { s.inbox.any { a => a.read && a.trust == .Owner } }
 
 /// The runtime's own message that carries a reply to the owner. There is one for each of their turns.
-pub fn Call.is_reply_to_owner(c: Call) -> bool { c.id == "" && c.reply_to == OWNER }
+pub fn Call.is_reply_to_owner(c: Call) -> bool { c.id == "" && is_owner(c.reply_to) }
 
 /// When the next turn may begin, if there were too many in the last hour. That slows down an agent
 /// that keeps waking itself, and nobody can use it up to silence one for good.

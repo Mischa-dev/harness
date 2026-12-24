@@ -52,7 +52,8 @@ pub struct State {
     pub parts: Parts = Parts {}
 }
 
-/// What parts keep in an agent. An agent without any pays one byte for all of this.
+/// What only some agents have: files on their way, and what parts keep. An agent with neither pays one byte
+/// for all of this.
 @derive(Eq, Hash, Default)
 pub struct Parts {
     pub things: Vec<Thing> = []
@@ -64,12 +65,19 @@ pub struct Parts {
     pub begun: u64 = 0
     /// The job that the running model call is for, or 0.
     pub thinks: u64 = 0
+    pub files: Vec<Bundle> = []
 }
+
+/// States from before there were files have the first of these or none, so they read as they did.
+const HAS_PARTS: u8 = 1
+const HAS_FILES: u8 = 2
 
 impl bind.Pack for Parts {
     fn pack(x: Self, mut out: buf<u8>) {
-        if x.things.is_empty() && x.jobs.is_empty() && x.begun == 0 && x.added == "" && x.nudge == "" { out.push(0); return }
-        out.push(1)
+        let parts = !(x.things.is_empty() && x.jobs.is_empty() && x.begun == 0 && x.added == "" && x.nudge == "")
+        out.push(if parts { HAS_PARTS } else { 0 } | if x.files.is_empty() { 0 } else { HAS_FILES })
+        if !x.files.is_empty() { bind.Pack.pack(x.files, mut out) }
+        if !parts { return }
         bind.Pack.pack(x.things, mut out)
         bind.Pack.pack(x.added, mut out)
         bind.Pack.pack(x.nudge, mut out)
@@ -78,10 +86,14 @@ impl bind.Pack for Parts {
         bind.Pack.pack(x.thinks, mut out)
     }
     fn unpack(bytes: [u8], mut r: bind.Reader) -> Parts fails { std.Malformed } {
-        let tag: u8 = bind.open_tagged(bytes, mut r)?
+        bind.enter(mut r)?
         defer bind.leave(mut r)
-        if tag == 0 { return Parts {} }
+        let tag: u8 = bind.byte(bytes, mut r)?
+        if tag > HAS_PARTS | HAS_FILES { fail std.Malformed { at: r.at - 1 } }
+        let files: Vec<Bundle> = if tag & HAS_FILES == 0 { [] } else { bind.Pack.unpack(bytes, mut r)? }
+        if tag & HAS_PARTS == 0 { return Parts { files } }
         Parts {
+            files,
             things: bind.Pack.unpack(bytes, mut r)?, added: bind.Pack.unpack(bytes, mut r)?, nudge: bind.Pack.unpack(bytes, mut r)?,
             jobs: bind.Pack.unpack(bytes, mut r)?, begun: bind.Pack.unpack(bytes, mut r)?, thinks: bind.Pack.unpack(bytes, mut r)?,
         }
@@ -230,6 +242,10 @@ pub struct Budget {
 
 /// Where the owner is, for `say` and `tell`.
 pub const OWNER: str = "owner"
+
+/// Whether words sent there reach the owner. `owner#telegram:7` is the owner too, at the account they wrote from.
+pub fn is_owner(address: str) -> bool { address == OWNER || address.starts_with("owner#") }
+
 pub const HOUR: i64 = 3_600_000
 pub const DAY: i64 = 86_400_000
 /// The tool that carries the agent's words to somewhere else.
