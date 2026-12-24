@@ -17,7 +17,7 @@ fn made(folder: str, script: str, more: str) -> harness.parts.Part needs { harne
 
 fn read_program(folder: str) -> harness.parts.Part needs { harness.parts.Programs, std.sys.Fs } fails { harness.parts.Broken } {
     let found = harness.parts.Found.at("$folder/p", true)?
-    harness.parts.Part.of("p", found, found.mark()?, harness.parts.Fence {})?
+    harness.parts.Part.of("p", found, found.mark()?, harness.parts.Fence {}, "")?
 }
 
 /// One tool for each `case` of a shell script.
@@ -206,7 +206,7 @@ test "without a sandbox no program runs" {
         provide { harness.parts.Programs.Sandbox(dir.path()) } {
             let _: Option<harness.parts.Part> = try program(dir.path(), "echo x > ran", "")
             let found = harness.parts.Found.at("${dir.path()}/p", true)?
-            let p = try harness.parts.Part.of("p", found, "", .{ bwrap: "/nowhere/bwrap" })
+            let p = try harness.parts.Part.of("p", found, "", .{ bwrap: "/nowhere/bwrap" }, "")
             assert p is .Err(e) && e.why.contains("Bubblewrap isn't installed at `/nowhere/bwrap`")
         }
     }

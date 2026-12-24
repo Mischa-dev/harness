@@ -112,7 +112,7 @@ priv fn read_part(root: str, copies: str, path: str) -> harness.parts.Part needs
             found.put("$copies/$name")?
             found = harness.parts.Found.at("$copies/$name", true)?
         }
-        harness.parts.Part.of(name, found, found.mark()?, fence)?
+        harness.parts.Part.of(name, found, found.mark()?, fence, "")?
     } catch { harness.parts.Broken { why, line } => fail broken(path, .{ why, line }), _ => ? }
 }
 
@@ -122,7 +122,7 @@ priv fn part_here(root: str, name: str) -> harness.parts.Part needs { Machine, h
     let fence = fence_of(harness.home.Home.read(root)?)
     try {
         let found = harness.parts.Found.at(place, true)?
-        harness.parts.Part.of(name, found, found.mark()?, fence)?
+        harness.parts.Part.of(name, found, found.mark()?, fence, "")?
     } catch { b => fail broken(place, b) }
 }
 

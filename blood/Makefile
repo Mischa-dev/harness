@@ -19,11 +19,15 @@ arm64:
 $(OUT)/%: FORCE
 	@mkdir -p $(OUT) && cd $* && blood build harness.$*.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
 
-# What `harness part new` copies: a first part in each language, with everything it needs beside it.
+# What `harness part new` copies: a first part in each language, with everything it needs beside it. And the examples.
 $(OUT)/sdk: FORCE
 	@rm -rf $@ && mkdir -p $(OUT) && cp -r sdk/new $@
 	@cp sdk/typescript/harness.d.ts $@/js/ && cp sdk/typescript/* $@/node/ && cp sdk/python/harness_part.py $@/python/
 	@mkdir -p $@/rust/harness-part && cp -r sdk/rust/Cargo.toml sdk/rust/src $@/rust/harness-part/
+	@cp -r sdk/examples $@/ && cp sdk/typescript/harness.d.ts $@/examples/js/
+	@for e in $@/examples/python/*/; do cp sdk/python/harness_part.py $$e; done
+	@for e in $@/examples/node/*/; do cp sdk/typescript/* $$e; done
+	@for e in $@/examples/rust/*/; do cp -r $@/rust/harness-part $$e; done
 
 # The program is called `harness`, and lives in `full`.
 $(OUT)/harness: FORCE

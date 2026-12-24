@@ -78,13 +78,13 @@ pub fn is_name(name: str) -> bool {
 }
 
 /// Reads what was found. A program is asked what it is, so it runs for a moment, and nobody may do that before the owner
-/// agreed to these very files or looks at them now.
-pub fn Part.of(name: str, f: Found, mark: str, fence: Fence) -> Part needs { Programs, std.sys.Fs } fails { Broken } {
+/// agreed to these very files or looks at them now. It then rests for its first play for `agent`.
+pub fn Part.of(name: str, f: Found, mark: str, fence: Fence, agent: str) -> Part needs { Programs, std.sys.Fs } fails { Broken } {
     if f.folder == "" { return Part.read(name, f.seen)? }
     if !is_name(name) { fail Broken { why: BAD_NAME } }
     let source = ""
     let program = f.program(fence, mut source)?
-    let p = Part { name: name.clone(), source, mark: mark.clone(), shape: Shape { needs: Needs {} }, program: .Some(program) }
+    let p = Part { name: name.clone(), source, mark: mark.clone(), agent: agent.clone(), shape: Shape { needs: Needs {} }, program: .Some(program) }
     p.shape = shape_of(std.json.Value.parse(p.told()?) ?? .Null)?
     p
 }

@@ -165,10 +165,10 @@ priv fn start(mut t: harness.lines.Talk, g: Program) -> str needs { std.sys.Fs, 
     let args = WALLS.split(" ")
     args.push(places)
     for s in seen { args.append_move(["--ro-bind-try", s.clone(), s.clone()]) }
-    args.append_move(["--ro-bind", g.folder.clone(), "/part"])
-    args.append_move("--remount-ro / --chdir /part -- $limit --data=${g.megabytes << 20} --nproc=1024 --core=0 --nofile=256: --".split(" "))
+    // Its first process shows how it was started. So where the owner has things isn't said there.
+    args.append_move("--ro-bind . /part --remount-ro / --chdir /part -- $limit --data=${g.megabytes << 20} --nproc=1024 --core=0 --nofile=256: --".split(" "))
     args.append_cloned(g.run)
-    t.start(g.fence.bwrap, args, [], "", true) catch { std.sys.IoError { kind, .. } => fail Broken { why: "the sandbox can't start: ${kind.message()}" } }
+    t.start(g.fence.bwrap, args, [], g.folder, true) catch { std.sys.IoError { kind, .. } => fail Broken { why: "the sandbox can't start: ${kind.message()}" } }
     ""
 }
 
