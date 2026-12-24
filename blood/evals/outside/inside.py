@@ -1,8 +1,9 @@
 """The half of the bridge that runs the code of others: inside.py pmbench|tau2, in a sandbox without a network.
 
 It talks with `bridge.py` in lines of JSON on stdin and stdout. A line `{"arm", "world", ...}` asks for one life. For an
-agent of theirs all of it happens here, and its requests leave through a socket. For ours the world is still theirs: it
-says what the agent has to know (`ask`, `tools`) and waits for what the agent does. `result` ends a life."""
+agent of theirs all of it happens here once `go` says that the model can be reached, and its requests leave through a socket.
+For ours the world is still theirs: it says what the agent has to know (`ask`, `tools`) and waits for what the agent does.
+`result` ends a life."""
 import json, os, pathlib, random, re, socket, sys, threading, types
 
 THEIRS, WORK = "/theirs", "/work"
@@ -70,7 +71,7 @@ class PMBench:
             log = f"{WORK}/week.jsonl"
             if arm == "harness": pm.request_model_action, pm.build_llm_client = ours, lambda *a, **k: None; entries = pm.run_llm(shown, log, "ours", None, 0, "openai", None, None)
             else:
-                pm.request_model_action = asked; reach = {"backend": "openai", "base_url": f"http://127.0.0.1:{door(o['socket'])}/v1", "api_key": "nobody"}
+                hear(); pm.request_model_action = asked; reach = {"backend": "openai", "base_url": f"http://127.0.0.1:{door(o['socket'])}/v1", "api_key": "nobody"}
                 if arm == "ledger": entries, _, _ = self.ledger.run_todo_ledger(scenario=shown, log_path=log, model=o["model"], **reach, max_time_requests=5, prompt_log_path=os.devnull, ledger_log_path=None, show_task_legend=False, max_invalid_retries=2, temperature=0.0, max_tokens=768, max_context_tokens=32000, out_dir=None)
                 else: entries = pm.run_llm(shown, log, o["model"], None, 5, prompt_log_path=None, enable_heartbeat=arm == "heartbeat", **reach)
         except (Exception, SystemExit) as e:
@@ -135,6 +136,7 @@ class Tau2:
         if ours:
             kinds = {**t.environment.toolkit.get_tool_types(env.tools), **t.environment.toolkit.get_tool_types(env.user_tools)}; reads = (t.environment.toolkit.ToolType.READ, t.environment.toolkit.ToolType.THINK)
             tell(rules=agent.system_prompt, ticket=task.ticket, now=t.domains.telecom.utils.get_now().isoformat(), tools=[{**x.openai_schema["function"], "may": "read" if kinds.get(x.name) in reads else "act"} for x in agent.tools if x.name != agent.STOP_FUNCTION_NAME])
+        else: hear()
         def act(m, state):
             if ours:
                 if m is not None: tell(gave=m.content or "", failed=bool(m.error))

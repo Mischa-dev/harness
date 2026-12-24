@@ -19,7 +19,9 @@ class Inside:
         for k, v in {"PATH": "/usr/bin:/bin", "HOME": "/tmp", "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "TAU2_DATA_DIR": "/theirs/data", "LITELLM_LOCAL_MODEL_COST_MAP": "True"}.items(): command += ["--setenv", k, v]
         for d in ("/usr", "/bin", "/lib", "/lib64", sys.base_prefix): command += ["--ro-bind-try", d, d]
         command += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", str(checkout), "/theirs", "--ro-bind", str(packages), "/packages", "--ro-bind", str(HERE / "inside.py"), "/inside.py", "--bind", self.work, "/work", "--chdir", "/tmp", sys.executable, "-I", "/inside.py", bench]
-        self.p = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True, bufsize=1); self.hear("ready")
+        self.p = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True, bufsize=1)
+        try: self.hear("ready")
+        except RuntimeError: self.close(); raise
 
     def tell(self, **line): self.p.stdin.write(json.dumps(line) + "\n")
     def hear(self, *names):
@@ -47,14 +49,18 @@ class Gate(Meter):
         if self.form is not None:
             asked = json.loads(body); asked.pop("temperature", None); asked.pop("max_tokens", None)
             asked.update({"max_output_tokens": LONGEST, "store": False} if "input" in asked else {"max_completion_tokens": LONGEST}); asked.update(self.form); body = json.dumps(asked).encode()
-        # A made-up player that breaks is a mistake of ours, and neither agent should see it as a provider that is busy.
+        # What breaks on our side, a made-up player for one, ends the run. Neither agent should see it as a provider that is busy.
         try: return super().pass_on(body)
-        except Exception as e: self.broke = self.broke or f"the pretend model broke: {e!r}"; return 400, "application/json", b'{"error":{"message":"the pretend model broke"}}'
+        except Exception as e: self.broke = self.broke or f"our side of the model broke: {e!r}"; return 400, "application/json", b'{"error":{"message":"our side broke"}}'
 
     def close(self):
         super().close()
         if self.side: self.side.shutdown(); self.side.server_close()
+
+    def rows(self):
+        """What every request cost, once the life is over."""
         if self.broke: raise RuntimeError(self.broke)
+        return self.requests
 
 
 def effort(form, how):
@@ -70,7 +76,7 @@ class WorldClock:
     def __init__(self, folder, start):
         with self.lock:
             if not WorldClock.library:
-                out = pathlib.Path(tempfile.gettempdir(), f"world-clock-{hashlib.sha256((HERE / 'clock.c').read_bytes()).hexdigest()[:16]}-{os.getuid()}.so")
+                out = pathlib.Path(tempfile.gettempdir(), f"world-clock-{seal(HERE / 'clock.c')}-{os.getuid()}.so")
                 if not out.exists(): new = f"{out}.{os.getpid()}"; subprocess.run([shutil.which("cc") or sys.exit("a C compiler is needed for the clock"), "-O2", "-shared", "-fPIC", "-o", new, str(HERE / "clock.c"), "-ldl"], check=True); os.replace(new, out)
                 WorldClock.library = str(out)
         self.path = folder + "/clock"; pathlib.Path(self.path).write_bytes(bytes(8)); f = open(self.path, "r+b"); self.map = mmap.mmap(f.fileno(), 8); f.close(); self.ahead = ctypes.c_int64.from_buffer(self.map); self.env = {"LD_PRELOAD": self.library, "WORLD_CLOCK": self.path}; self.set(start)
@@ -173,6 +179,7 @@ def play(bench, checkout, packages, o, head, todo, live, player=None):
                 began = time.time(); row = live(inside, arm, world, o, way.pass_on if way else player, stop)
                 # A life that ran into the limit, or into a provider that is down, says nothing about the agent.
                 if stop(): return
+                if "onnection error" in row["gave_up"]: raise RuntimeError(f"{arm} couldn't reach the bridge: {row['gave_up']}")   # ours to mend, and no result of theirs
                 q = row["requests"]; row = {"arm": arm, "world": world, "run": n, "seconds": round(time.time() - began, 2), "calls": len(q), "bytes": sum(x["bytes"] for x in q), "largest": max((x["bytes"] for x in q), default=0), **{k: sum(x.get(k, 0) for x in q) for k in ("input", "cached", "output", "dollars")}, **row}
                 with lock:
                     rows.append(row)
@@ -189,8 +196,12 @@ def play(bench, checkout, packages, o, head, todo, live, player=None):
     return rows
 
 
-def ready(o, bench, arms, about):
-    """Looks at what was asked, and says what the raw file is of."""
+def seal(*paths): return hashlib.sha256(b"".join(pathlib.Path(p).read_bytes() for p in paths)).hexdigest()[:16]
+
+
+def ready(o, bench, arms, files):
+    """Looks at what was asked, and says what the raw file is of. Other `files` of theirs, or another build or bridge of ours,
+    make another experiment, so a run doesn't go on with them."""
     try: o.prices = forward.prices(o.price, o.address)
     except ValueError as e: sys.exit(str(e))
     for name in ("checkout", "packages"):
@@ -200,9 +211,8 @@ def ready(o, bench, arms, about):
     if odd := [a for a in o.arms if a not in arms]: sys.exit(f"no such arm: {', '.join(odd)}")
     if o.what == "run" and bool(o.pretend) == bool(o.web): sys.exit("say one of --pretend and --web")
     if o.web and not (o.most and any(o.prices) and o.raw): sys.exit("a paid model needs --price, --most and --raw")
-    # Another version of their code, or of ours between it and the agents, is another experiment.
-    seal = hashlib.sha256(b"".join((HERE / f).read_bytes() for f in ("bridge.py", "inside.py", "clock.c", f"{bench}.py"))).hexdigest()[:16]
-    return {"bench": bench, "model": o.web or f"pretend {o.pretend}", "effort": o.effort, "format": o.format, "longest": LONGEST, "price": o.prices, "settings": o.setting, "bin": str(pathlib.Path(o.bin or life.BIN).resolve()), "bridge": seal, **about}
+    program = pathlib.Path(o.bin or life.BIN).resolve() / "harness"
+    return {"bench": bench, "model": o.web or f"pretend {o.pretend}", "effort": o.effort, "format": o.format, "longest": LONGEST, "price": o.prices, "settings": o.setting, "program": seal(program) if program.exists() else "", "bridge": seal(*(HERE / f for f in ("bridge.py", "inside.py", "clock.c", f"{bench}.py"))), "theirs": seal(*(o.checkout / f for f in files))}
 
 
 def setup(o):

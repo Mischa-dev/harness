@@ -109,9 +109,10 @@ def live(inside, arm, world, o, model, stop):
     if arm != "harness":
         inside.tell(arm=arm, world=world, model=o.web or "pretend", socket="/work/model.sock"); truth = inside_truth(inside)
         gate = Gate(model or theirs(o.pretend, truth), o.prices, MOST_CALLS, bridge.effort("responses", o.effort), path)
+        inside.tell(go=True)
         try: result = inside.hear("result")["result"]
         finally: gate.close()
-        return {"requests": gate.requests, "ended": "rested", "due": [t["due"] for t in truth], **result}
+        return {"requests": gate.rows(), "ended": "rested", "due": [t["due"] for t in truth], **result}
     inside.tell(arm=arm, world=world); week = Week(inside, inside_truth(inside)); week.ask = inside.hear("ask")["ask"]; gate = Gate(model or ours(o.pretend, week), o.prices, MOST_CALLS); ended = "rested"
     first = week.truth[0]; h, m = map(int, first["time"].split(":")); begins = datetime.datetime.combine(MONDAY + datetime.timedelta(DAYS[first["day"]]), datetime.time(h, m), datetime.timezone.utc)
     try: agent = Guest(week.tools(), about(week.ask["rules"]), begins - datetime.timedelta(minutes=10), bridge.setup(o), gate, MINUTES, stop=stop); agent.start(); week.live(agent)
@@ -121,7 +122,7 @@ def live(inside, arm, world, o, model, stop):
         if agent: agent.close()
         else: gate.close()
         with (agent.office.lock if agent else bridge.WorldClock.lock): week.rest()
-    return {"requests": gate.requests, "ended": ended, "due": [t["due"] for t in week.truth], "nudges": week.nudges, "silent": week.silent, "events": agent.events, "office": agent.office.log, **week.result, "gave_up": "" if ended == "rested" else ended}
+    return {"requests": gate.rows(), "ended": ended, "due": [t["due"] for t in week.truth], "nudges": week.nudges, "silent": week.silent, "events": agent.events, "office": agent.office.log, **week.result, "gave_up": "" if ended == "rested" else ended}
 
 
 def inside_truth(inside): return inside.hear("truth")["truth"]
@@ -150,7 +151,7 @@ def main(args=None):
     if o.what == "report": report(o.file, o.blind); return 0
     # Their agents speak the Responses format here, so ours does too.
     if o.format != "responses": sys.exit("PM-Bench's agents only have the Responses format with a provider like this")
-    head = bridge.ready(o, "pmbench", ARMS, {})
+    head = bridge.ready(o, "pmbench", ARMS, ["sim/pm_bench.py", "sim/run_todo_ledger.py", "sim/week_builder_v9.py"])
     if o.what == "check":
         inside = bridge.Inside("pmbench", o.checkout, o.packages)
         try:

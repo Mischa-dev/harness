@@ -64,9 +64,10 @@ def live(inside, arm, world, o, model, stop):
     inside.tell(arm=arm, world=world, model=o.web or "pretend", format=o.format, socket="/work/model.sock"); truth = inside.hear("truth")["truth"]; model = model or acts(o.pretend, truth); ended = "rested"
     if not arm.startswith("harness"):
         gate = Gate(model, o.prices, MOST_CALLS, bridge.effort(o.format, o.effort), path)
+        inside.tell(go=True)
         try: result = inside.hear("result")["result"]
         finally: gate.close()
-        return {"requests": gate.requests, "ended": ended, **result}
+        return {"requests": gate.rows(), "ended": ended, **result}
     got = inside.hear("tools"); desk, agent = Desk(inside), None; gate = Gate(model, o.prices, MOST_CALLS)
     # Their policy names the hour, and bills are due by it. So it is that hour for our agent too.
     now = datetime.datetime.fromisoformat(got["now"]).replace(tzinfo=zoneinfo.ZoneInfo("America/New_York"))
@@ -76,7 +77,7 @@ def live(inside, arm, world, o, model, stop):
         if agent: agent.close()
         else: gate.close()
         with (agent.office.lock if agent else bridge.WorldClock.lock): desk.end()
-    return {"requests": gate.requests, "ended": ended, "events": agent.events, "office": agent.office.log, **desk.result, "gave_up": "" if ended == "rested" else ended}
+    return {"requests": gate.rows(), "ended": ended, "events": agent.events, "office": agent.office.log, **desk.result, "gave_up": "" if ended == "rested" else ended}
 
 
 def report(path, blind):
@@ -89,7 +90,7 @@ def report(path, blind):
 def main(args=None):
     a = bridge.parser(__doc__, "solo,solo-workflow,harness", ARMS); a.add_argument("--worlds", help="ids of tasks, one after another with a comma"); a.add_argument("--count", type=int, help="so many tasks. Without it all 114"); o = a.parse_args(args)
     if o.what == "report": report(o.file, o.blind); return 0
-    head = bridge.ready(o, "tau2", ARMS, {}); head["version"] = next((l.split('"')[1] for l in (o.checkout / "pyproject.toml").read_text().splitlines() if l.startswith("version = ")), "?")
+    head = bridge.ready(o, "tau2", ARMS, ["pyproject.toml", "src/tau2/agent/llm_agent.py", "src/tau2/orchestrator/orchestrator.py", *(f"data/tau2/domains/telecom/{f}" for f in ("main_policy_solo.md", "tech_support_manual.md", "tech_support_workflow_solo.md", "tasks.json", "split_tasks.json"))]); head["version"] = next((l.split('"')[1] for l in (o.checkout / "pyproject.toml").read_text().splitlines() if l.startswith("version = ")), "?")
     if head["version"] != "1.0.1": sys.exit(f"this is version {head['version']}, and the bridge is made for 1.0.1")
     inside = bridge.Inside("tau2", o.checkout, o.packages)
     try:

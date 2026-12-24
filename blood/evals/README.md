@@ -125,6 +125,8 @@ The simple agent is one loop with the whole history. Its tools have the same nam
 `code` and no limits. After a kill it goes on from its last step too, so `crash` compares what they make of it, not
 whether they can. A message that comes in between reaches it after the calls of the running step.
 
+Two public benchmarks with agents of their own to compare with are in [outside/](outside/README.md).
+
 ## What it doesn't tell
 
 - The tasks are short, 5 to 15 calls. Long lives are what `iq/` is for, and this is where the whole history does best.
