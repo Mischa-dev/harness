@@ -44,6 +44,10 @@ python3 score.py answers.jsonl cases/dev --reference full
 
 `second_dev` is open: read it, read its failures, and tune on it. Its lock only shows when it was changed. **`second_final` is sealed like `final`.** Nobody opens `second_final_cases.py`, `second_final_filler.py`, `cases/second_final` or its failures until the one judgement at the end, and that one is about a version that is committed. If it has to be repaired after that, write it down here. No model has answered either set. Their checks were tried on at least three right and three wrong answers each that are in the files, and on one more of each kind, in the words a talkative model would use, that isn't kept.
 
+**One slip.** On 24 December 2026 an agent that was adding files and channels searched the whole folder for the word "phone", and about
+10 lines of `final_cases.py` and one of `final_filler.py` came up. It says that it used nothing of them, and it changed nothing in the lookup.
+`final` had its last judgement before that, so no published result is touched, but it is no longer unseen. `second_final` was not shown.
+
 `score.py` counts by `trap`, so each weakness has its own line.
 
 ## The sets
