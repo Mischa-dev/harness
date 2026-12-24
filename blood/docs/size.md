@@ -16,6 +16,18 @@ The first three budgets were set before parts were built, and weren't kept. They
 - **Parts, their commands and `host.fetch`, about 200 KB, only in `harness`.**
 - **OpenAI's Responses format, 14 KB, only in `harness`.**
 
+**Files and channels came after that table, and are past the budgets of now.** They weren't raised for it yet.
+
+| File | Before | With files and channels | Budget |
+| --- | --- | --- | --- |
+| `tiny` | 800,536 | 808,744 | 807,952 |
+| `libharness.so` | 924,824 | 933,720 | 930,886 |
+| `harness` | 2,229,840 | 2,272,136 | 2,243,319 |
+
+- `tiny` and the library got 8 to 9 KB: the core has to know where a file belongs, what a reader may see, and that a picture goes when a conversation is put away. They can't take files in, but a life that has some opens in them.
+- `harness` got 42 KB: who wrote from where and what they may do, keeping files and telling what they are, looking at them, handing them out, and base64.
+- `telegram` and `webhook` are 487 and 488 KB, and nothing of them is in `harness`. The phone was in it before.
+
 What was tried to get it back: one path through the layers instead of three (−50 KB, kept), scripts that stop at a tool instead of a service that calls it (−9 KB, kept), one call of `State.ask` instead of two (no change), and moving parts into a file of their own (it would save `harness` 170 KB, and cost everyone with a part a second program and 1.4 MB of memory, so not done).
 
 Memory at rest: the agent's own is the same. With its share of code it is 7% more, because the file is larger.
