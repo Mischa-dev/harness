@@ -45,7 +45,7 @@ Each part is a Blood package. Its `caps` say what it may touch, and the compiler
 | --- | --- | --- |
 | `core` | Events, state and `next` | nothing |
 | `script` | Runs the small programs a model writes (Code Mode) | nothing |
-| `wire` | Provider formats, streaming, HTTP | nothing |
+| `wire` | Three provider formats, streaming, HTTP | nothing |
 | `store` | The lives of all agents: one history, a table to find them, and their newest states | files |
 | `small` | Sorting and a checksum, made for small programs | nothing |
 | `settings`, `home` | The folder an agent lives in | files |

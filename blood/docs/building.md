@@ -39,7 +39,36 @@ total_limit 200
 worker_limit 1             for each piece of work she gives away
 ```
 
-Fill in the prices of your models in the main `settings`, or the limits have nothing to count. A model there can also have fields of its provider's own, such as `send reasoning_effort "low"` or `send thinking {"type": "adaptive"}`, and `limit_as max_completion_tokens` for providers that refuse `max_tokens`. `harness init openai` sets that one for you. `harness check` says what is wrong and in which line.
+Fill in the prices of your models in the main `settings`, or the limits have nothing to count. A model there can also have fields of its provider's own, such as `send reasoning_effort "low"` or `send thinking {"type": "adaptive"}`, and `limit_as max_completion_tokens` for providers that refuse `max_tokens`. `harness check` says what is wrong and in which line.
+
+### Which format a model speaks
+
+| `format` | For | `path` ends in |
+| --- | --- | --- |
+| `anthropic` | Anthropic Messages | `/messages` |
+| `openai` | Chat Completions: most other providers, and servers of your own | `/chat/completions` |
+| `responses` | OpenAI's Responses. Its models that reason can use tools only there, unless reasoning is off | `/responses` |
+
+`harness init openai` chooses `responses`. A home from before keeps `openai` until you change its `format` and `path`:
+
+```text
+model main
+  format responses
+  path /main/v1/responses
+  id MODEL
+  # What it thinks counts towards this too.
+  max_output 25000
+  send reasoning {"effort": "high"}
+  input 1
+  output 5
+  # Without these two, both cost as much as `input`.
+  cache_read 0.1
+  cache_write 1.25
+```
+
+OpenAI is told to keep nothing. What the model thought comes back sealed, stays in the log, and goes along with the next request. If a model that doesn't reason is refused for that, add `send include []`. The request has a `prompt_cache_key` made from the instructions in it, and `send prompt_cache_key "..."` replaces that.
+
+`tiny` and what is built on it leave this format out to stay small. A program of your own gets it with `harness.wire.Responses.Known` in place of `harness.wire.Responses.LeftOut`.
 
 ## 3. Teach her
 
