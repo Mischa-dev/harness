@@ -133,6 +133,43 @@ pub enum Event {
     Faded { entries: Vec<u32> }
     /// The owner wants these words gone from everything the agent still carries around.
     Wiped { words: str }
+
+    /// A part keeps a value of its own. An empty one is dropped.
+    Put { part: str, key: str, text: str }
+    /// What parts want the agent to know in the turn that starts next.
+    Added { text: str }
+    /// A part says that the turn isn't done yet, and why. It comes right before the reply it is about.
+    Nudged { text: str }
+    /// The turn starts, and a part runs it instead of the model alone. `offset` as in `Asked`.
+    Drove { offset: i32 }
+    /// A part begins a job beside the conversation, such as a routine. `input` is JSON.
+    Began { part: str, entry: str, input: str }
+    /// A model is asked for what the code of a job wants to know. The rest is as in `Asked`.
+    Thinks { job: u64, asked: u64, reserve: u64, offset: i32 }
+    /// The code of a job wants these calls. It is run again from its start when they are done.
+    Wished { job: u64, calls: Vec<Wish> }
+    /// The code of a job found this out by itself, and must find the same when it runs again.
+    Learned { job: u64, asked: u64, text: str }
+    /// A job has to wait for something that may take long, so the agent does other things meanwhile.
+    Parked { job: u64, asked: u64, wait: Wait }
+    /// What it waited for is there.
+    Woke { job: u64 }
+    /// The job is over. If its code `failed`, a turn goes on without it.
+    Settled { job: u64, words: str, failed: bool }
+}
+
+/// A call that the code of a job asks for. `asked` tells whether it asks for the same when it runs again.
+@derive(Eq, Hash, bind.Pack)
+pub struct Wish { pub asked: u64, pub name: str, pub arguments: str }
+
+/// What a job waits for.
+@derive(Eq, Hash, bind.Pack)
+pub enum Wait {
+    /// Nothing but its own calls.
+    Nothing
+    Time(i64)
+    /// The report of a worker.
+    Worker(u64)
 }
 
 @derive(Eq, Hash, bind.Pack)

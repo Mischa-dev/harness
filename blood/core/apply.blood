@@ -42,6 +42,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.asking = false
             s.failures = 0
             s.budget.spend(cost)
+            if s.thinking() is .Some(n) { s.came(n, .Reply(reply.clone())); return }
             s.take_reply(reply)
         }
         .Failed { why, retry_after_ms } => {
@@ -50,6 +51,9 @@ pub fn State.apply(mut s: State, entry: Entry) {
                 // The provider may have done the work before it failed, unless it said it didn't.
                 s.budget.spend(if why is .Busy | .Rejected { 0 } else { s.budget.reserved })
                 // Neither a busy provider nor someone breaking in is the turn going in circles.
+                let job = s.thinking()
+                // Asking the same again would be refused again. The code of the job can do something else.
+                if job is .Some(n) && why is .Rejected { s.came(n, .Text { text: "The model's provider refused this request.", failed: true }); return }
                 if why is .Busy | .Interrupted { s.edit_turn { mut t => t.steps -= std.num.min<u64>(t.steps, 1) } }
             }
             if why is .Busy | .Rejected {
@@ -73,6 +77,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
         .Held { call, why, until } => {
             let .Some(i) = s.calls.find_index { c => c.n == call } else { return }
             if s.calls[i].phase is .Done { .. } { return }
+            if s.calls[i].job() != 0 { s.hold_for_job(i, until); return }
             let held = Call { phase: .Held { until }, reply_to: s.answers_to(), ..s.calls[i].clone() }
             s.set_phase(call, .Done {
                 text: "This needs the owner's yes ($why), so it hasn't run. They have been asked. You'll hear what happens.",
@@ -135,6 +140,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
                 if c.phase is .Started { c.phase = .Done { text: UNKNOWN, failed: true } }
             }
             s.collect()
+            if s.turn is .Some(t) && t.job != 0 { s.drop_job(t.job) }
             s.turn = .None
         }
         .GaveUp => {
@@ -163,7 +169,9 @@ pub fn State.apply(mut s: State, entry: Entry) {
         }
         .Hired { worker } => {
             s.hired = std.num.max<u64>(s.hired, worker.n)
-            s.workers.push(Worker { day: s.budget.day, reply_to: s.answers_to(), ..worker.clone() })
+            let back = s.answers_to()
+            for c in s.calls { if c.phase is .Started && c.job() != 0 { back = "$JOB${c.job()}" } }
+            s.workers.push(Worker { day: s.budget.day, reply_to: back, ..worker.clone() })
             s.budget.spent = s.budget.spent.saturating_add(worker.limit)
             s.budget.total = s.budget.total.saturating_add(worker.limit)
         }
@@ -172,6 +180,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             let left = 0 - (w.limit - std.num.min<u64>(cost, w.limit)).to_i64()
             if w.day == s.budget.day { s.budget.spent = changed(s.budget.spent, left) }
             s.budget.total = changed(s.budget.total, left)
+            if s.report_to_job(w, text) { return }
             s.inbox.push(Arrival {
                 key: "", from: "worker:$worker", text: text.clone(), at: s.at,
                 trust: .Team, read: true, urgent: w.reply_to != "", reply_to: w.reply_to.clone(),
@@ -179,6 +188,8 @@ pub fn State.apply(mut s: State, entry: Entry) {
         }
         // What it had left stays spent, because nobody knows how much that was.
         .Dismissed { worker } => { let _ = s.let_go(worker) }
+        .Put { .. } | .Added { .. } | .Nudged { .. } | .Drove { .. } | .Began { .. } | .Thinks { .. } | .Wished { .. }
+        | .Learned { .. } | .Parked { .. } | .Woke { .. } | .Settled { .. } => s.apply_part(entry.event)
         .Spoke => s.budget.unasked = s.budget.unasked.saturating_add(1)
     }
 }
@@ -195,7 +206,7 @@ priv fn Arrival.again(a: Arrival) -> Arrival { Arrival { from: "${a.from.replace
 const WAITING: str = " (still waiting for your answer)"
 
 /// Starts a turn if none is open, and shows the model everything that arrived.
-priv fn State.ask(mut s: State, reserve: u64, offset: i32) {
+fn State.ask(mut s: State, reserve: u64, offset: i32) {
     if s.asking || s.calls.len() > 0 { return }
     let local = s.at + offset.to_i64() * 60_000
     s.budget.turn_to(local)
@@ -210,6 +221,7 @@ priv fn State.ask(mut s: State, reserve: u64, offset: i32) {
         let now = situation(s, local)
         s.show(now)
         if s.gathered is .Some(text) && text != "" { s.show(text.clone()) }
+        if s.parts is .Some(p) && p.added != "" { s.show(p.added.clone()); s.edit_parts { mut p => p.added = "" } }
         s.gathered = .None
         s.fresh = false
     }
@@ -273,12 +285,17 @@ priv fn State.take_reply(mut s: State, reply: Reply) {
     }
     // Or else what comes next would look like more of the same message.
     if reply.parts.len() == 0 { s.show("(You let this pass without a word.)") }
+    if s.parts is .Some(p) && p.nudge != "" {
+        s.show(p.nudge.clone())
+        s.edit_parts { mut p => p.nudge = "" }
+        return
+    }
     if turn.reply_to != "" && words != "" { s.send(turn.reply_to, words, turn.reply_to) }
     s.turn = .None
 }
 
 /// Queues words for somewhere else. They go out like any other call: through the walls, once.
-priv fn State.send(mut s: State, to: str, text: str, reply_to: str) {
+fn State.send(mut s: State, to: str, text: str, reply_to: str) {
     s.numbered += 1
     s.aside.push(Call {
         n: s.numbered, id: "", name: SAY, phase: .Waiting, reply_to: reply_to.clone(),
@@ -315,6 +332,7 @@ priv fn State.set_phase(mut s: State, n: u64, move phase: Phase) {
 /// Hands over results: to the model once every call from its reply is done, and as news for calls
 /// it wasn't waiting for.
 priv fn State.collect(mut s: State) {
+    s.collect_for_jobs()
     if s.calls.len() > 0 && s.calls.all({ c => c.phase is .Done { .. } }) {
         let parts: Vec<Part> = []
         let worked = false
@@ -345,7 +363,7 @@ priv fn State.collect(mut s: State) {
 }
 
 /// Adds words to the newest message the model hasn't answered, or starts one.
-priv fn State.show(mut s: State, text: str) {
+fn State.show(mut s: State, text: str) {
     let n = s.messages.len()
     if n > 0 && s.messages[n - 1].role == .User {
         s.messages[n - 1].parts.push(.Text(text.clone()))
@@ -360,7 +378,7 @@ priv fn State.let_go(mut s: State, worker: u64) -> Option<Worker> {
 }
 
 /// Starts a new day's allowance when the owner's day has changed.
-priv fn Budget.turn_to(mut b: Budget, local: i64) {
+fn Budget.turn_to(mut b: Budget, local: i64) {
     if local / DAY == b.day { return }
     b.day = local / DAY
     b.spent = 0

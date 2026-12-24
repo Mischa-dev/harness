@@ -16,6 +16,8 @@ pub enum Step {
     Run { call: Call, allowed: bool }
     /// A turn is about to start. Look up what it needs from before, and record it as [[Event.Gathered]].
     Gather { fresh: bool }
+    /// Run the code of a job until it wants something, and record what that is.
+    Drive { job: u64 }
     /// Record this event. Nothing outside the agent has to happen.
     Record(Event)
 }
@@ -62,6 +64,10 @@ pub struct Rules {
     pub fold: u64 = 12_000
     /// Tokens after which the older results in a turn are put away.
     pub trim: u64 = 24_000
+    /// A part runs the turns, and what goes to a model in them is up to it.
+    pub driven: bool = false
+    /// The most model calls and calls of tools in one job.
+    pub job_steps: u64 = 1_000
 }
 
 pub const UNKNOWN: str = "The runtime stopped while this was running. It may or may not have happened. Check before trying again."
@@ -103,7 +109,7 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
     let urgent = s.inbox.any { a => a.urgent && s.joins(a) }
     for c in s.calls {
         if !(c.phase is .Waiting) { continue }
-        if urgent {
+        if urgent && c.job() == 0 {
             return .Record(.Finished { call: c.n, text: "Not run: something urgent arrived first.", failed: true })
         }
         return .Run { call: c.clone(), allowed: false }
@@ -115,11 +121,18 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
         if now >= d.at { return .Record(.Fired { key: d.key.clone(), next: d.after(now, rules.offset) }) }
     }
 
+    if s.parts is .Some(_) && s.next_for_jobs(rules, now) is .Some(step) { return step.clone() }
+
     let turn_open = s.turn is .Some(_)
     let look = look_at(s, rules)
     let news = s.inbox.any({ a => a.worth != .No && now >= a.at + rules.gather })
     let wanted = turn_open || urgent || news || look != 0 && now >= look
-    if !wanted { return .Rest { until: soonest(s, rules, look) } }
+    if !wanted {
+        let at = soonest(s, rules, look)
+        // The provider was busy when a reader was needed, and nothing else may ever wake the agent for it.
+        if unread is .Some(_) { at = .Some(std.num.min<i64>(at ?? s.retry_at, s.retry_at)) }
+        return .Rest { until: at }
+    }
     if now < s.retry_at { return .Rest { until: .Some(s.retry_at) } }
 
     if broke(s, rules, now) is .Some(why) { return .Record(.Paused { why }) }
@@ -129,6 +142,7 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
         return .Sift { news: [a.clone() for a in s.inbox if a.worth == .Unknown] }
     }
     if s.tainted && !turn_open { return .Gather { fresh: true } }
+    if rules.driven && !turn_open { return .Record(.Drove { offset: rules.offset }) }
     if rules.found > 0 && !turn_open && s.gathered is .None {
         let small = s.messages.len() == 0 || s.context < rules.fold && (now < s.replied + rules.cold_after || s.size() <= rules.keep * 2)
         if !small || s.gone { return .Gather { fresh: !small } }
@@ -245,6 +259,7 @@ priv fn soonest(s: State, rules: Rules, look: i64) -> Option<i64> {
     for a in s.inbox { if a.worth != .No { best = .Some(std.num.min<i64>(best ?? std.i64.MAX, a.at + rules.gather)) } }
     for d in s.due { best = .Some(std.num.min<i64>(best ?? d.at, d.at)) }
     for c in s.aside { if c.phase is .Held { until } { best = .Some(std.num.min<i64>(best ?? until, until)) } }
+    if s.parts is .Some(p) { for j in p.jobs { if j.wait is .Time(at) { best = .Some(std.num.min<i64>(best ?? at, at)) } } }
     best
 }
 

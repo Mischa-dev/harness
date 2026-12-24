@@ -1,0 +1,253 @@
+/// Jobs: work that the code of a part does step by step, and that survives anything a turn survives.
+///
+/// The code is a function of what it was started with and of what it was given since. So nothing of it
+/// has to be kept while it waits. It runs from its start, gets what it asked for before out of
+/// [[Job.did]], and stops at the first thing it hasn't got. The agent does that one thing in the way it
+/// does everything: through the gate, with a yes where one is needed, with a reader for outside words.
+namespace harness.core
+
+/// How calls and reports that belong to a job are addressed: `job:` and its number.
+pub const JOB: str = "job:"
+/// The most jobs one agent can have, and the most one job may be given, in bytes.
+pub const MOST_JOBS: u64 = 32
+pub const MOST_GIVEN: u64 = 1_048_576
+/// The most one part may keep in an agent.
+pub const MOST_KEPT: u64 = 65_536
+
+/// The job this call is for, or 0.
+pub fn Call.job(c: Call) -> u64 {
+    if !c.id.starts_with(JOB) { return 0 }
+    let rest = c.id[JOB.len()..]
+    rest[..rest.find(":") ?? rest.len()].parse_u64() ?? 0
+}
+
+/// What the job asked for with this call.
+priv fn Call.asked(c: Call) -> u64 { c.id[(c.id.rfind(":") ?? 0) + 1..].parse_u64() ?? 0 }
+
+pub fn State.job(s: State, n: u64) -> Option<Job> {
+    let .Some(p) = s.parts else { return .None }
+    for j in p.jobs { if j.n == n { return .Some(j.clone()) } }
+    .None
+}
+
+/// Everything a part keeps in this agent.
+pub fn State.kept_by(s: State, part: str) -> Vec<Thing> {
+    let .Some(p) = s.parts else { return [] }
+    [t.clone() for t in p.things if t.part == part]
+}
+
+fn State.edit_parts(mut s: State, edit: (mut Parts) -> ()) {
+    let p = std.mem.take(mut s.parts) ?? Parts {}
+    edit(mut p)
+    s.put_back(move p)
+}
+
+priv fn State.put_back(mut s: State, move p: Parts) {
+    let empty = p == (Parts {})
+    s.parts = if empty { .None } else { .Some(move p) }
+}
+
+priv fn State.edit_job(mut s: State, n: u64, edit: (mut Job) -> ()) {
+    s.edit_parts { mut p => for j in mut p.jobs { if j.n == n { edit(mut j) } } }
+}
+
+/// The job that the model call which just ended was for.
+fn State.thinking(mut s: State) -> Option<u64> {
+    let .Some(p) = s.parts else { return .None }
+    if p.thinks == 0 { return .None }
+    let n = p.thinks
+    s.edit_parts { mut p => p.thinks = 0 }
+    .Some(n)
+}
+
+/// Gives a job what it asked for last.
+fn State.came(mut s: State, n: u64, move what: Came) {
+    s.edit_job(n) { mut j => j.did.push(.{ asked: j.asked, what: what.clone() }) }
+}
+
+fn State.drop_job(mut s: State, n: u64) {
+    let p = std.mem.take(mut s.parts) ?? Parts {}
+    p.jobs.retain { j => j.n != n }
+    s.put_back(move p)
+    s.aside.retain { c => c.job() != n || !(c.phase is .Held { .. }) }
+}
+
+/// One of its calls needs a yes. That can take a day, so the turn is over for now.
+fn State.hold_for_job(mut s: State, i: u64, until: i64) {
+    s.aside.push(Call { phase: .Held { until }, ..s.calls[i].clone() })
+    let _ = s.calls.try_remove(i)
+    s.collect_for_jobs()
+}
+
+/// Hands results to the jobs that asked for them.
+fn State.collect_for_jobs(mut s: State) {
+    if s.parts is .None { return }
+    let all = s.aside.clone()
+    all.append_cloned(s.calls)
+    for c in all {
+        let n = c.job()
+        if n == 0 { continue }
+        if c.phase is .Done { text, failed } { s.edit_job(n) { mut j => j.did.push(.{ asked: c.asked(), what: .Text { text: text.clone(), failed } }) } }
+    }
+    s.calls.retain { c => c.job() == 0 || !(c.phase is .Done { .. }) }
+    s.aside.retain { c => c.job() == 0 || !(c.phase is .Done { .. }) }
+    // Its turn waits with it, and others can start.
+    if s.turn is .Some(t) && t.job != 0 && s.aside.any({ c => c.job() == t.job }) { s.set_aside(t.job) }
+}
+
+priv fn State.set_aside(mut s: State, n: u64) {
+    let .Some(t) = s.turn else { return }
+    if t.job != n { return }
+    let turn = t.clone()
+    s.edit_job(n) { mut j => j.turn = .Some(turn.clone()) }
+    s.turn = .None
+}
+
+/// Whether this report was for a job.
+fn State.report_to_job(mut s: State, w: Worker, text: str) -> bool {
+    if !w.reply_to.starts_with(JOB) { return false }
+    let n = w.reply_to[JOB.len()..].parse_u64() ?? 0
+    if s.job(n) is .None { return false }
+    s.edit_job(n) { mut j =>
+        j.did.push(.{ asked: 0, what: .Report { worker: w.n, text: text.clone() } })
+        if j.wait == .Worker(w.n) { j.wait = .Nothing }
+    }
+    true
+}
+
+/// What comes next for the jobs, if it is their turn.
+fn State.next_for_jobs(s: State, rules: Rules, now: i64) -> Option<Step> {
+    let .Some(p) = s.parts else { return .None }
+    let ready: u64 = 0
+    if s.turn is .Some(t) {
+        if t.job == 0 { return .None }
+        ready = t.job
+    } else {
+        // Someone who writes goes before work that can wait.
+        if s.owner_waits() { return .None }
+        for j in p.jobs {
+            if s.aside.any({ c => c.job() == j.n }) { continue }
+            let here = match j.wait { .Nothing => true, .Time(at) => now >= at, .Worker(_) => false }
+            if !here { continue }
+            if j.turn is .Some(_) || j.wait is .Time(_) { return .Some(.Record(.Woke { job: j.n })) }
+            ready = j.n
+            break
+        }
+        if ready == 0 { return .None }
+    }
+    if now < s.retry_at { return .Some(.Rest { until: .Some(s.retry_at) }) }
+    if broke(s, rules, now) is .Some(why) { return .Some(.Record(.Paused { why })) }
+    let given: u64 = 0
+    let .Some(job) = s.job(ready) else { return .None }
+    for d in job.did { given += match d.what { .Text { text, .. } | .Report { text, .. } => text.len(), .Reply(r) => r.words().len() } }
+    if job.did.len() > rules.job_steps || given > MOST_GIVEN { return .Some(.Record(.Settled { job: ready, words: "it took more steps than it may", failed: true })) }
+    .Some(.Drive { job: ready })
+}
+
+fn State.apply_part(mut s: State, event: Event) {
+    match event {
+        .Put { part, key, text } => {
+            let p = std.mem.take(mut s.parts) ?? Parts {}
+            p.things.retain { t => t.part != part || t.key != key }
+            if text != "" { p.things.push(.{ part: part.clone(), key: key.clone(), text: text.clone() }) }
+            s.put_back(move p)
+        }
+        .Added { text } => s.edit_parts { mut p => p.added = if p.added == "" { text.clone() } else { "${p.added}\n\n$text" } }
+        .Nudged { text } => s.edit_parts { mut p => p.nudge = text.clone() }
+        .Began { part, entry, input } => s.edit_parts { mut p =>
+            if p.jobs.len() >= MOST_JOBS { return }
+            p.begun += 1
+            p.jobs.push(Job { n: p.begun, part: part.clone(), entry: entry.clone(), input: input.clone() })
+        }
+        .Drove { offset } => {
+            if s.asking || s.calls.len() > 0 || s.turn is .Some(_) { return }
+            s.ask(0, offset)
+            s.asking = false
+            let input = ""
+            if s.messages.len() > 0 {
+                for part in s.messages[s.messages.len() - 1].parts { if part is .Text(text) { if input != "" { input.push("\n\n") }; input.push(text) } }
+            }
+            let n: u64 = 0
+            s.edit_parts { mut p =>
+                p.begun += 1
+                n = p.begun
+                p.jobs.push(Job { n, input: input.clone() })
+            }
+            s.edit_turn { mut t => t.job = n; t.steps = 0 }
+        }
+        .Thinks { job, asked, reserve, offset } => {
+            if s.asking || s.calls.len() > 0 || s.job(job) is .None { return }
+            s.budget.turn_to(s.at + offset.to_i64() * 60_000)
+            s.asking = true
+            s.budget.reserved = reserve
+            s.edit_parts { mut p => p.thinks = job }
+            s.edit_job(job) { mut j => j.asked = asked }
+            s.edit_turn { mut t => t.steps += 1 }
+        }
+        .Wished { job, calls } => {
+            if s.asking || s.calls.len() > 0 || s.job(job) is .None { return }
+            for c in calls {
+                s.numbered += 1
+                s.calls.push(Call { n: s.numbered, id: "$JOB$job:${c.asked}", name: c.name.clone(), arguments: c.arguments.clone(), phase: .Waiting })
+            }
+        }
+        .Learned { job, asked, text } => s.edit_job(job) { mut j => j.did.push(.{ asked, what: .Text { text: text.clone(), failed: false } }) }
+        .Parked { job, asked, wait } => {
+            // The report may have come while it was running.
+            let here = false
+            if wait is .Worker(w) && s.job(job) is .Some(j) { for d in j.did { if d.what is .Report { worker, .. } && worker == w { here = true } } }
+            s.edit_job(job) { mut j => j.asked = asked; j.wait = if here { .Nothing } else { wait.clone() } }
+            s.set_aside(job)
+        }
+        .Woke { job } => {
+            let .Some(old) = s.job(job) else { return }
+            if s.turn is .Some(_) { return }
+            s.edit_job(job) { mut j =>
+                if j.wait is .Time(_) { j.did.push(.{ asked: j.asked, what: .Text { text: "", failed: false } }) }
+                j.wait = .Nothing
+                j.turn = .None
+            }
+            s.turn = old.turn.clone()
+        }
+        .Settled { job, words, failed } => s.settle(job, words, failed)
+        _ => {}
+    }
+}
+
+/// The most messages that turns run by a part leave in the conversation. The log keeps them all.
+const LEFT: u64 = 40
+
+priv fn State.settle(mut s: State, n: u64, words: str, failed: bool) {
+    let .Some(job) = s.job(n) else { return }
+    s.drop_job(n)
+    // Its workers did what they were hired for, whatever became of the job.
+    if failed {
+        for d in job.did { if d.what is .Report { worker, text } {
+            s.inbox.push(Arrival { key: "", from: "worker:$worker", text: text.clone(), at: s.at, trust: .Team, read: true, urgent: false, reply_to: "" })
+        } }
+    }
+    let turn = s.turn ?? job.turn ?? Turn {}
+    if turn.job != n {
+        // It was nobody's turn, so its words are news.
+        if words == "" { return }
+        let about = if failed { "It stopped: $words" } else { words.clone() }
+        s.inbox.push(Arrival { key: "", from: "your part ${job.part}", text: about, at: s.at, trust: .Team, read: true, urgent: true, reply_to: "" })
+        return
+    }
+    if failed {
+        s.turn = .Some(Turn { job: 0, steps: 0, ..turn.clone() })
+        s.show("The part that runs your turns stopped: $words. So answer this one yourself.")
+        return
+    }
+    if words == "" { s.show("(You let this pass without a word.)") } else {
+        s.messages.push(Message { role: .Agent, parts: [.Text(words.clone())], at: s.at })
+        if turn.reply_to != "" { s.send(turn.reply_to, words, turn.reply_to) }
+    }
+    s.turn = .None
+    s.context = 0
+    s.replied = s.at
+    if s.messages.len() > LEFT {
+        s.messages = [m.clone() for m in s.messages.slice(s.messages.len() - LEFT / 2, s.messages.len())]
+        s.gone = true
+    }
+}
