@@ -76,7 +76,7 @@ pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Po
             let input = "{\"system\":${std.json.encode(request.system)},\"tools\":${std.json.encode([t.name.clone() for t in request.tools])},\"messages\":[${std.text.join([message_json(m) for m in request.messages], ",")}]}"
             let done = try {
                 let q = quick(p, walls, "on", "ask", input, me)?
-                if q.value != "null" { change(mut request, json(q.value)) catch { harness.script.ToolProblem { message, .. } => fail Broken { why: message } } }
+                if q.value != "null" { change(mut request, json(q.value), p.models) catch { harness.script.ToolProblem { message, .. } => fail Broken { why: message } } }
                 q.events.clone()
             } 
             match done { .Ok(events) => out.append_cloned(events), .Err(b) => out.push(trouble(p, b)) }
@@ -128,10 +128,13 @@ priv fn words_at(parts: Vec<Part>, walls: harness.policy.Policy, moment: str, in
 }
 
 /// What a part changed about a request.
-priv fn change(mut request: harness.core.Request, v: std.json.Value) fails { harness.script.ToolProblem } {
+priv fn change(mut request: harness.core.Request, v: std.json.Value, models: Vec<str>) fails { harness.script.ToolProblem } {
     let messages = messages_of(v)?
     if messages.is_empty() || messages[messages.len() - 1].role != .User { fail wrong("a request needs messages, and the last one has to be from the user") }
     let tools = tools_of(v, request.tools.view_of())?
+    let model = harness.own.text(v, "model")
+    if model != "" && !models.contains(model) { fail harness.script.ToolProblem { message: "this agent has no model called `$model`" } }
+    request.model = model
     request.system = harness.own.text(v, "system")
     request.tools = tools
     request.messages = messages

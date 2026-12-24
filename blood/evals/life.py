@@ -227,15 +227,23 @@ class Harness(Life):
             # A model without a price draws a warning, and it does no harm to have one.
             t = re.sub(rf"(?m)^( *){name} .*\n", "", t) + f"  {name} {dollars or 0.01:.6f}\n"
         settings.write_text(t + "".join(f"  {l}\n" for l in self.setup.get("model_settings", [])))
+        if deep := self.setup.get("deep"):
+            # The same model a second time, that thinks harder.
+            t = settings.read_text(); block = re.search(r"(?ms)^model main.*?(?=^model |\Z)", t)[0]
+            settings.write_text(t.rstrip() + "\n\n" + re.sub(r"(?m)^\s*send reasoning.*\n", "", block.replace("model main", "model deep")).rstrip() + "\n" + "".join(f"  send {l}\n" for l in deep))
         self.agent = f"{self.home}/agents/{NAME}"; self.files = self.agent + "/files"
         if pack := self.setup.get("pack"): shutil.copytree(pack, self.agent, dirs_exist_ok=True)
-        own = pathlib.Path(self.agent, "settings"); own.write_text((own.read_text() if own.exists() else "") + f"\nowner {OWNER}\ngather 0\nrun python3\n" + ("server office\n" if self.task.tools else "") + "".join(l.strip() + "\n" for l in self.setup.get("settings", [])))
+        own = pathlib.Path(self.agent, "settings"); own.write_text((own.read_text() if own.exists() else "") + f"\nowner {OWNER}\ngather 0\nrun python3\n" + ("also deep\n" if self.setup.get("deep") else "") + ("server office\n" if self.task.tools else "") + "".join(l.strip() + "\n" for l in self.setup.get("settings", []) if not l.startswith("set ")))
         if self.task.tools:
             path = pathlib.Path(self.home, "servers"); s = {"name": "office", "program": sys.executable, "args": [str(HERE / "office.py"), self.office.path], "env": [], "trusted": True, "tools": []}
             path.write_text(json.dumps({"servers": [s]})); out = self.command("servers", "office"); all_ = json.loads(path.read_text())
             for t in all_["servers"][0]["tools"]: t["may"] = self.office.tools[t["name"]].may
             all_["servers"][0]["trusted"] = True; path.write_text(json.dumps(all_))
             if len(all_["servers"][0]["tools"]) != len(self.task.tools): raise NotReady("the office has no tools: " + out.stdout + out.stderr)
+        for part in sorted(pathlib.Path(pack, "parts").glob("*.js")) if pack else []:
+            out = self.command("part", "add", str(part), NAME, stdin="yes\n")
+            if out.returncode: raise NotReady(out.stdout + out.stderr)
+        with own.open("a") as f: f.write("".join(l.strip() + "\n" for l in self.setup.get("settings", []) if l.startswith("set ")))   # what a part is set to comes after it
         out = self.command("check")
         if out.returncode: raise NotReady(out.stdout + out.stderr)
 

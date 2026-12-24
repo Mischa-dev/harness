@@ -10,8 +10,20 @@ fn Hands.write(h: Hands, path: str, text: str) -> str
     let place = h.place(path, true)?
     let folder = h.folder(place.folders, true)?
     defer std.os.DirFd.close_quiet(move folder)
+    keep_the_rest(folder, place.name, text)?
     let new = replace(folder, place.name, text)?
     "${if new { "Made" } else { "Replaced" }} ${place.path}."
+}
+
+/// Someone who means to change one function sometimes writes only that one, and all else in the file is lost.
+priv fn keep_the_rest(folder: view std.os.DirFd, name: str, text: str) needs { std.os.Libc } fails { harness.policy.ToolFailed } {
+    let there: Option<std.os.Fd> = try open_file(folder, name)
+    let .Some(file) = move there else { return }
+    let read: Option<Option<std.bytes.Bytes>> = { defer std.os.close_quiet(move file); try whole(file, EDITABLE) }
+    let .Some(.Some(bytes)) = move read else { return }
+    if bytes.len() < 2_000 || text.len() * 3 > bytes.len() { return }
+    let lines = line_at(bytes, bytes.len())
+    fail problem("nothing was written: `$name` has $lines lines, and most of them aren't in your text, so they would be lost. Use `edit` to change a part of it. If it should really go, `move` it away first")
 }
 
 fn Hands.edit(h: Hands, path: str, old: str, new: str) -> str

@@ -39,9 +39,10 @@ pub layer harness.agent.Mind.Away(move name: str, broker: harness.net.Address, m
     needs { harness.agent.Mind, Office, harness.net.Host } {
     fn ask(request: harness.core.Request, helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } { harness.agent.Mind.ask(request, helper)? }
     fn begin(request: harness.core.Request) -> bool fails { harness.agent.NoAnswer } {
+        let ways = harness.wire.ways(models, request.model)
         loop (i: u64 = Office.next_model(name)) {
-            if i >= models.len() { fail harness.agent.NoAnswer { why: .Busy } }
-            try { Office.sent(name, i, send_to(broker, models[i], request)?, i + 1 < models.len()); return true } catch {
+            if i >= ways.len() { fail harness.agent.NoAnswer { why: .Busy } }
+            try { Office.sent(name, i, send_to(broker, models[ways[i]], request)?, i + 1 < ways.len()); return true } catch {
                 harness.agent.NoAnswer { why: .Busy, .. } => {}
                 _ => ?
             }

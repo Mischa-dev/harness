@@ -38,6 +38,8 @@ pub struct Agent {
     pub system: str
     /// The model it thinks with, then the ones to try when that one is down.
     pub models: Vec<str>
+    /// More that only a part asks for, by name.
+    pub also: Vec<str> = []
     /// Reads outside words and sorts what can wait.
     pub helper: str
     pub policy: harness.policy.Policy
@@ -103,7 +105,7 @@ priv fn read_model(lines: [harness.settings.Setting]) -> Model fails { harness.s
     if start.value == "" { fail start.wrong("a model needs a name of your own, such as `model main`") }
     let m = Model {
         name: start.value.clone(), context: 80_000,
-        profile: .{ format: .Anthropic, path: "", model: "", max_output: 8_192 },
+        profile: .{ format: .Anthropic, path: "", model: "", max_output: 8_192, name: start.value.clone() },
     }
     for s in lines[1..] { m.set(s)? }
     if m.profile.format is .Responses {
@@ -176,6 +178,13 @@ pub fn Home.model(h: Home, name: str) -> Option<Model> {
     if h.models.find_index({ m => m.name == name }) is .Some(i) { .Some(h.models[i].clone()) } else { .None }
 }
 
+/// Every model it may ask, by name.
+pub fn Agent.all_models(a: Agent) -> Vec<str> {
+    let all = a.models.clone()
+    for m in a.also { if !all.contains(m) { all.push(m.clone()) } }
+    all
+}
+
 /// Reads one agent. `now` is in Unix milliseconds, for its time zone.
 pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fails { harness.settings.Problem } {
     if !harness.core.is_agent(name) { fail harness.settings.Problem { file: "${h.root}/agents", line: 1, what: "a name has letters, digits, - and _" } }
@@ -193,13 +202,14 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
     for s in harness.settings.read(file, text_or_none(file)?) { a.set(s, h, now, mut owner)? }
     if a.models.is_empty() { a.models.push(h.models[0].name.clone()) }
     if a.helper == "" { a.helper = a.models[0].clone() }
-    for m in a.models {
+    for m in a.all_models() {
         let .Some(model) = h.model(m) else { continue }
         // The dearest of them sets what one call may cost, and the smallest how long a conversation gets.
         let p = model.profile
         let dearest = std.num.max<u64>(p.price.input, p.price.cache_write)
         let most = ((model.context + p.max_output) * dearest + p.max_output * p.price.output) / 1_000_000
         a.rules.reserve = std.num.max<u64>(a.rules.reserve, most)
+        if !a.models.contains(m) { continue }
         a.rules.context = std.num.min<u64>(a.rules.context, model.context)
         // Its provider keeps a conversation ready for an hour, so it pays to stay with it that long.
         if p.cache_ttl == .Some("1h") { a.rules.cold_after = 3_600_000 }
@@ -215,6 +225,9 @@ priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, 
         "owner" => { owner = s.value.clone() }
         "model" => {
             for m in s.value.split(" ") { if m != "" { h.known(s, m)?; a.models.push(m.clone()) } }
+        }
+        "also" => {
+            for m in s.value.split(" ") { if m != "" { h.known(s, m)?; a.also.push(m.clone()) } }
         }
         "helper" => { h.known(s, s.value)?; a.helper = s.value.clone() }
         "files" => {

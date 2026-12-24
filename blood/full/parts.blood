@@ -56,6 +56,7 @@ fn parts_of(root: str, me: harness.home.Agent) -> Vec<harness.parts.Part> needs 
             read
         }
         p.config = "{${line.config}}"
+        p.models = me.all_models()
         out.push(p)
     }
     out

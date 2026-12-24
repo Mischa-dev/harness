@@ -8,6 +8,8 @@ pub struct Part {
     pub mark: str
     /// JSON, from the owner's settings for it.
     pub config: str = "{}"
+    /// The models it can ask for by name.
+    pub models: Vec<str> = []
     pub shape: Shape
     /// Its file, run once.
     priv ready: harness.script.Loaded

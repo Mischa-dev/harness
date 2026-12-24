@@ -65,16 +65,30 @@ fn messages_of(v: std.json.Value) -> Vec<harness.core.Message> fails { harness.s
     out
 }
 
-/// The tools a request asks for: `true` is all the agent has, and a list is those by name.
+/// The tools a request asks for: `true` is all the agent has, and a list has names, or tools that only the one who
+/// asks knows: `{ name, description, parameters }`. A call of one of those is for them to deal with.
 fn tools_of(v: std.json.Value, all: [harness.core.ToolSpec]) -> Vec<harness.core.ToolSpec> fails { harness.script.ToolProblem } {
     let .Some(asked) = v.get_view("tools") else { return [] }
     if asked is .Bool { value } { return if value { all.to_vec() } else { [] } }
     let out: Vec<harness.core.ToolSpec> = []
-    for name in strings(v, "tools") {
+    for t in items(v, "tools") {
+        let name = t.as_str() ?? ""
+        if name == "" {
+            let own = harness.core.ToolSpec { name: harness.own.text(t, "name"), description: harness.own.text(t, "description"), parameters: if t.get_view("parameters") is .Some(p) { std.json.encode(p.to_owned()) } else { "{\"type\":\"object\"}" } }
+            if !harness.core.is_name(own.name) || all.any({ s => s.name == own.name }) { fail wrong("a tool of your own needs a name with letters, digits, - and _, that no other tool has") }
+            out.push(own)
+            continue
+        }
         let .Some(i) = all.find_index({ s => s.name == name }) else { fail wrong("there is no tool named `$name`") }
         out.push(all[i].clone())
     }
     out
+}
+
+fn Run.model_of(r: Run, op: std.json.Value) -> str fails { harness.script.ToolProblem } {
+    let name = harness.own.text(op, "model")
+    if name != "" && !r.part.models.contains(name) { fail wrong("this agent has no model called `$name`. It has ${std.text.join(r.part.models, ", ")}") }
+    name
 }
 
 /// What `host.ask` says as a request. Who the agent is comes first unless the part says otherwise.
@@ -83,9 +97,10 @@ fn Run.request_of(r: Run, op: std.json.Value, tools: Vec<harness.core.ToolSpec>)
     if messages.is_empty() { fail wrong("`host.ask` needs `messages`, or just a text") }
     if messages[messages.len() - 1].role != .User { fail wrong("the last message to a model has to be from the user") }
     let most = harness.own.number(op, "max_output") ?? 8_192
+    let model = r.model_of(op)?
     harness.core.Request {
         system: if op.get_view("system") is .Some(s) { s.as_str() ?? "" } else { r.me.system.clone() },
         tools: tools_of(op, tools)?,
-        stable: messages.len() - 1, messages, max_output: std.num.clamp<i64>(most, 16, 65_536).to_u64(),
+        stable: messages.len() - 1, messages, max_output: std.num.clamp<i64>(most, 16, 65_536).to_u64(), model,
     }
 }

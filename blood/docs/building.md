@@ -16,6 +16,7 @@ In `agents/bea/settings`, one thing on each line. Everything is optional.
 owner Sam                  what she calls you
 zone Europe/Paris          your time
 model main backup          models from the main settings. The second is asked when the first is down
+also deep                  more models that only a part asks for, by name
 helper small               a cheaper model that reads outside words and sorts news
 
 files /srv/project         her work area

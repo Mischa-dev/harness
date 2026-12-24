@@ -125,7 +125,7 @@ test "there are no privileges, environment, network or other processes inside" {
         let t = std.test.TempDir.with_prefix("hands")?
         defer std.test.TempDir.close(move t)?
         let root = t.path()
-        assert run(root, "env").lines().len() == 5
+        assert run(root, "env").lines().len() == 6
         assert shell(root, "echo $$HOME $$LANG") == "[exit 0]\n/tmp C.UTF-8\n"
         assert shell(root, "grep -h Cap /proc/self/status | sort -u -k2").count("\n") == 2
         assert shell(root, "tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' '") == "[exit 0]\nlo\n"

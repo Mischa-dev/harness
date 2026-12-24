@@ -62,6 +62,8 @@ pub fn State.apply(mut s: State, entry: Entry) {
                 let job = s.thinking()
                 // Asking the same again would be refused again. The code of the job can do something else.
                 if job != 0 && why is .Rejected { s.came(job, .Text { text: "The model's provider refused this request.", failed: true, outside: false }); return }
+                // A loop that listens decides what the news means for what it was asking.
+                if job != 0 && why is .Interrupted && s.listens(job) { s.came(job, .Text { text: "", failed: false, outside: false }) }
                 if why is .Busy | .Interrupted { s.edit_turn { mut t => t.steps -= std.num.min<u64>(t.steps, 1) } }
             }
             if why is .Busy | .Rejected {
@@ -206,7 +208,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             let _ = s.report_to_job(w, "It was dismissed before it was done.")
         }
         .Put { .. } | .Added { .. } | .Nudged { .. } | .Began { .. } | .Thinks { .. } | .Wished { .. }
-        | .Learned { .. } | .Parked { .. } | .Woke { .. } | .Settled { .. } => s.apply_part(entry.event)
+        | .Learned { .. } | .Parked { .. } | .Woke { .. } | .Settled { .. } | .Took { .. } => s.apply_part(entry.event)
         .Trouble { .. } => {}
         .Spoke => s.budget.unasked = s.budget.unasked.saturating_add(1)
     }
@@ -245,25 +247,44 @@ fn State.ask(mut s: State, reserve: u64, offset: i32) {
     }
     // What arrives while a conversation ends is for the next one.
     if s.turn is .Some(t) && t.closing { s.edit_turn { mut t => t.steps += 1 }; return }
+    s.take_arrived()
+    s.edit_turn { mut t => t.steps += 1 }
+}
+
+/// A turn answers one address. The owner's comes first, and the others get turns of their own.
+priv fn State.address(s: State) -> str {
+    let to = s.answers_to()
+    for a in s.inbox { if to == "" && a.read { to = a.reply_to.clone() } }
+    for a in s.inbox { if a.read && a.trust == .Owner && a.reply_to != "" { return a.reply_to.clone() } }
+    to
+}
+
+priv fn Arrival.fits(a: Arrival, to: str) -> bool { a.read && (a.reply_to == "" || a.reply_to == to) }
+
+/// What is here for the turn that is open, as JSON for its code.
+pub fn State.news(s: State) -> str {
+    let to = s.address()
+    let all = ["{\"from\":${std.json.encode(a.from)},\"text\":${std.json.encode(a.text)},\"urgent\":${a.urgent}}" for a in s.inbox if a.fits(to)]
+    "[${std.text.join(all, ",")}]"
+}
+
+/// Shows the open turn everything that arrived for it.
+fn State.take_arrived(mut s: State) {
+    let to = s.address()
     let arrived = std.mem.replace(mut s.inbox, [])
     let turn = (s.turn ?? Turn {}).clone()
-    // A turn answers one address. The owner's comes first, and the others get turns of their own.
-    let to = turn.reply_to.clone()
-    for a in arrived { if to == "" && a.read { to = a.reply_to.clone() } }
-    for a in arrived { if a.read && a.trust == .Owner && a.reply_to != "" { to = a.reply_to.clone(); break } }
     if to != turn.reply_to {
         if turn.owed is .Some(a) { s.inbox.push(a.again()) }
         turn.owed = .None
         turn.reply_to = to.clone()
     }
     for a in arrived {
-        if !a.read || a.reply_to != "" && a.reply_to != to { s.inbox.push(a.clone()); continue }
+        if !a.fits(to) { s.inbox.push(a.clone()); continue }
         if a.asked { turn.asked = true }
         if a.reply_to != "" { turn.owed = .Some(a.clone()) }
         s.show(shown(a))
     }
     s.turn = .Some(turn)
-    s.edit_turn { mut t => t.steps += 1 }
 }
 
 priv fn State.take_reply(mut s: State, reply: Reply) {

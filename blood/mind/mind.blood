@@ -20,9 +20,10 @@ pub layer harness.agent.Mind.Http(broker: harness.net.Address, models: Vec<harne
     harness.agent.Mind needs { harness.agent.Door, Interrupt, harness.net.Host } {
     fn ask(request: harness.core.Request, for_helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
         if for_helper { return ask_one(broker, helper, request, false)? }
-        for i in 0..models.len() {
-            let last = i + 1 == models.len()
-            try { return ask_one(broker, models[i], request, true)? } catch {
+        let ways = harness.wire.ways(models, request.model)
+        for i in 0..ways.len() {
+            let last = i + 1 == ways.len()
+            try { return ask_one(broker, models[ways[i]], request, true)? } catch {
                 harness.agent.NoAnswer { why: .Busy, .. } if !last => {}
                 _ => ?
             }

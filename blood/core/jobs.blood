@@ -84,7 +84,7 @@ fn State.wipe_parts(mut s: State, words: str) {
     s.parts.nudge = without(s.parts.nudge, words)
     let over: Vec<u64> = []
     for j in s.parts.jobs {
-        let has = has(j.input, words) || j.did.any({ d => match d.what { .Text { text, .. } | .Report { text, .. } => has(text, words), .Reply(r) => has(r.words(), words) } })
+        let has = has(j.input, words) || j.did.any({ d => match d.what { .Text { text, .. } | .Report { text, .. } => has(text, words), .Reply(r) => has(r.words(), words), .News(text) => has(text, words) } })
         if has { over.push(j.n) }
     }
     for n in over {
@@ -94,6 +94,9 @@ fn State.wipe_parts(mut s: State, words: str) {
 }
 
 priv fn has(text: str, words: str) -> bool { without(text, words) != text }
+
+/// Whether this job has ever asked what is new.
+fn State.listens(s: State, n: u64) -> bool { if s.place_of(n) is .Some(i) { s.parts.jobs[i].did.any({ d => d.what is .News(_) }) } else { false } }
 
 /// Hands results to the jobs that asked for them.
 fn State.collect_for_jobs(mut s: State) {
@@ -124,7 +127,7 @@ fn State.report_to_job(mut s: State, w: Worker, text: str) -> bool {
     let n = w.reply_to[JOB.len()..].parse_u64() ?? 0
     let .Some(i) = s.place_of(n) else { return false }
     s.give(n, 0, .Report { worker: w.n, text: text.clone() })
-    if s.parts.jobs[i].wait is .Worker(here) && here == w.n { s.parts.jobs[i].wait = .Nothing }
+    if s.parts.jobs[i].wait.is_for(w.n) { s.parts.jobs[i].wait = .Nothing }
     true
 }
 
@@ -139,7 +142,7 @@ fn State.next_for_jobs(s: State, rules: Rules, now: i64) -> Option<Step> {
         if s.owner_waits() { return .None }
         for j in s.parts.jobs {
             if s.aside.any({ c => c.job() == j.n }) { continue }
-            let here = match j.wait { .Nothing => true, .Time(at) => now >= at, .Worker(_) => false }
+            let here = match j.wait { .Nothing => true, .Time(at) => now >= at, .Worker(_) | .Any(_) => false }
             if !here { continue }
             if j.turn is .Some(_) || j.wait is .Time(_) { return .Some(.Record(.Woke { job: j.n })) }
             ready = j.n
@@ -152,7 +155,7 @@ fn State.next_for_jobs(s: State, rules: Rules, now: i64) -> Option<Step> {
     let given: u64 = 0
     let .Some(i) = s.place_of(ready) else { return .None }
     let job: view Job = s.parts.jobs[i]
-    for d in job.did { given += match d.what { .Text { text, .. } | .Report { text, .. } => text.len(), .Reply(r) => r.words().len() } }
+    for d in job.did { given += match d.what { .Text { text, .. } | .Report { text, .. } => text.len(), .Reply(r) => r.words().len(), .News(text) => text.len() } }
     if job.did.len() > rules.job_steps || given > MOST_GIVEN { return .Some(.Record(.Settled { job: ready, words: "it took more steps than it may", failed: true })) }
     .Some(.Drive { job: ready })
 }
@@ -204,11 +207,16 @@ fn State.apply_part(mut s: State, event: Event) {
             }
         }
         .Learned { job, asked, text, outside } => s.give(job, asked, .Text { text: text.clone(), failed: false, outside })
+        .Took { job, asked } => {
+            if !(s.turn is .Some(t) && t.job == job) { return }
+            s.give(job, asked, .News(s.news()))
+            s.take_arrived()
+        }
         .Parked { job, asked, wait } => {
             let .Some(i) = s.place_of(job) else { return }
             // The report may have come while it was running.
             let here = false
-            if wait is .Worker(w) { for d in s.parts.jobs[i].did { if d.what is .Report { worker, .. } && worker == w { here = true } } }
+            for d in s.parts.jobs[i].did { if d.what is .Report { worker, .. } && wait.is_for(worker) { here = true } }
             s.parts.jobs[i].asked = asked
             s.parts.jobs[i].wait = if here { .Nothing } else { wait.clone() }
             s.set_aside(job)

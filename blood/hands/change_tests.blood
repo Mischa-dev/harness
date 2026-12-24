@@ -18,6 +18,21 @@ test "write makes and replaces files" {
     }
 }
 
+test "write doesn't throw away most of a file" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        let whole = "def one(): pass\n".repeat(300)
+        let _ = write(root, "lib.py", whole)
+        let said = write(root, "lib.py", "def two(): pass\n")
+        assert said.contains("has 301 lines") && said.contains("Use `edit`") && std.sys.Fs.read_text("$root/lib.py")? == whole
+        assert write(root, "lib.py", "def two(): pass\n".repeat(150)) == "Replaced lib.py."
+        let _ = write(root, "small.txt", "a few words\n".repeat(20))
+        assert write(root, "small.txt", "") == "Replaced small.txt."
+    }
+}
+
 test "move renames, moves and deletes files, and nothing the walls keep" {
     provide { Live } {
         let t = std.test.TempDir.with_prefix("hands")?

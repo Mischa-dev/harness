@@ -44,6 +44,8 @@ pub struct Request {
     /// by explicit mark knows where to put it.
     pub stable: u64
     pub max_output: u64
+    /// One of the agent's models, by the name its owner gave it. Empty is the usual one.
+    pub model: str = ""
 }
 
 /// Tokens one call used. `input` leaves out the cached ones.

@@ -161,6 +161,8 @@ pub enum Event {
     Settled { job: u64, words: str, failed: bool }
     /// A part did something wrong, and the agent went on without it. For whoever looks after the part.
     Trouble { part: str, what: str }
+    /// The code that runs this turn takes what arrived since it began.
+    Took { job: u64, asked: u64 }
 }
 
 /// A call that the code of a job asks for. `asked` tells whether it asks for the same when it runs again.
@@ -177,7 +179,12 @@ pub enum Wait {
     Time(i64)
     /// The report of a worker.
     Worker(u64)
+    /// The first report of any of these.
+    Any(Vec<u64>)
 }
+
+/// Whether the report of worker `n` ends it.
+fn Wait.is_for(w: Wait, n: u64) -> bool { match w { .Worker(one) => one == n, .Any(all) => all.contains(n), _ => false } }
 
 @derive(Eq, Hash, bind.Pack)
 pub struct Entry {

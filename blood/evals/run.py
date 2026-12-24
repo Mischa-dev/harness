@@ -17,11 +17,12 @@ import forward
 from life import Broke, Harness, Meter, Plain, TookTooLong
 from tasks import KINDS, Scripted
 
-SPLITS = {"dev": "dev_tasks", "final": "final_tasks"}
+SPLITS = {"dev": "dev_tasks", "final": "final_tasks", "repos": "repos"}
 DRAWS = 5000
 
 
-def tasks_of(split): return importlib.import_module(SPLITS[split]).TASKS
+def tasks_of(split):
+    m = importlib.import_module(SPLITS[split]); return m.tasks() if split == "repos" else m.TASKS
 
 
 def seal(split):
@@ -109,7 +110,7 @@ def compare(a, b):
 
 
 def describe(head):
-    s = head["setup"]; return f"{head['split']}, {s['agent']}, {s['model']}" + "".join(f", {l}" for l in s.get("model_settings", []) + s.get("settings", [])) + "".join(f", {k} {s[k]}" for k in ("bin", "pack") if s.get(k)) + f", {head['runs']} run{'s' * (head['runs'] != 1)}"
+    s = head["setup"]; return f"{head['split']}, {s['agent']}, {s['model']}" + "".join(f", {l}" for l in s.get("model_settings", []) + s.get("settings", [])) + "".join(f", {k} {s[k]}" for k in ("bin", "pack", "deep") if s.get(k)) + f", {head['runs']} run{'s' * (head['runs'] != 1)}"
 
 
 def read(path):
@@ -128,6 +129,7 @@ def run(o, model, stop=lambda: None):
     tasks = chosen(o)
     setup = {"agent": o.agent, "model": o.web or o.model or "pretend", "settings": o.setting or [], "model_settings": o.model_setting or []}
     if o.bin: setup["bin"] = str(pathlib.Path(o.bin).resolve())
+    if o.deep: setup["deep"] = o.deep
     if o.pack: setup["pack"] = str(pathlib.Path(o.pack).resolve())
     head = {"split": o.split, "tasks": seal(o.split), "setup": setup, "price": o.prices, "runs": o.runs}; rows = []; file = None; lock = threading.Lock()
     if o.raw:
@@ -159,7 +161,7 @@ def main(args=None):
     a.add_argument("what", nargs="?", default="run", choices=["run", "report", "compare"]); a.add_argument("files", nargs="*"); a.add_argument("--split", default="dev", choices=SPLITS); a.add_argument("--kinds"); a.add_argument("--only")
     a.add_argument("--pretend", action="store_true"); a.add_argument("--wrong", action="store_true", help="with --pretend: live the wrong solutions, which all have to fail"); a.add_argument("--port", type=int); a.add_argument("--model"); a.add_argument("--web"); a.add_argument("--address", default="https://api.openai.com/v1/chat/completions")
     a.add_argument("--price", default="0,0,0", help="dollars for a million tokens: new, cached, output"); a.add_argument("--responses", action="store_true", help="with --web: OpenAI's Responses format, which allows thinking together with tools"); a.add_argument("--most", type=float); a.add_argument("--send", action="append", default=[]); a.add_argument("--runs", type=int, default=1); a.add_argument("--jobs", type=int, default=2); a.add_argument("--raw"); a.add_argument("--minutes", type=float, default=10)
-    a.add_argument("--agent", default="harness", choices=["harness", "plain"]); a.add_argument("--setting", action="append"); a.add_argument("--model-setting", action="append"); a.add_argument("--bin"); a.add_argument("--pack"); a.add_argument("--json", action="store_true")
+    a.add_argument("--agent", default="harness", choices=["harness", "plain"]); a.add_argument("--setting", action="append"); a.add_argument("--model-setting", action="append"); a.add_argument("--bin"); a.add_argument("--pack"); a.add_argument("--deep", action="append", help="a second model called `deep`, the same one with these fields sent instead"); a.add_argument("--json", action="store_true")
     o = a.parse_args(args); o.prices = [float(x) for x in o.price.split(",")]
     if len(o.prices) != 3: sys.exit("--price needs three numbers")
     if o.what == "report":

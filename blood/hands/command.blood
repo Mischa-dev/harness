@@ -119,6 +119,9 @@ priv fn Hands.sandbox(h: Hands) -> Sandbox needs { std.sys.Fs, std.os.Libc } fai
     let args: Vec<str> = [
         "--die-with-parent", "--new-session", "--unshare-all", "--cap-drop", "ALL",
         "--clearenv", "--setenv", "PATH", h.path.clone(), "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8",
+        // Python takes a compiled file for current if the source has the same size and second, and an agent
+        // changes a `-` to a `+` and tries again within one.
+        "--setenv", "PYTHONDONTWRITEBYTECODE", "1",
     ]
     for s in h.system { args.append_move(["--ro-bind-try", s.clone(), s.clone()]) }
     // The work area has the same path inside, so a path in an error message works in every tool.

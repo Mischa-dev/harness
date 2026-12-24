@@ -850,6 +850,46 @@ loop((turn, host) => {
         assert paid() == ["rent"] and len(h.provider.asked) == 3, "it asked the model again for what it knew"
     finally: h.close()
 
+def test_a_loop_of_someones_own_chooses_its_model():
+    h = Home(lambda a: say(f"I am {a.body['model']}"))
+    try:
+        h.edit("settings", lambda t: t + "\n" + re.search(r"(?ms)^model main.*?(?=^model |\Z)", t)[0].replace("model main", "model deep").replace("id ", "id deep-").rstrip() + "\n")
+        h.edit("agents/ada/settings", lambda t: t + "\nalso deep\n")
+        add_part(h, "mine", """
+part({ needs: { model: true, look: true } })
+loop((turn, host) => {
+  const one = host.ask("who?").text, two = host.ask({ model: "deep", messages: ["who?"] }).text
+  let no = ""
+  try { host.ask({ model: "nobody", messages: ["who?"] }) } catch (e) { no = e.message }
+  return [host.look("models").join("+"), one, two, no].join(" | ")
+})
+""")
+        said = h.start().ask("go"); assert "main+deep | I am " in said and "I am deep-" in said and "no model called `nobody`. It has main, deep" in said, said
+    finally: h.close()
+
+def test_a_loop_of_someones_own_hears_its_owner_in_the_middle():
+    arrived = threading.Event()
+    def brain(a):
+        if "make it blue" in a.all.split('"messages"')[-1]: return say("blue it is")
+        arrived.set(); time.sleep(3); return say("red it is")
+    h = Home(brain)
+    try:
+        add_part(h, "mine", """
+part({ needs: { model: true } })
+loop((turn, host) => {
+  const talk = [turn.text]
+  for (;;) {
+    for (const n of host.news()) talk.push(`${n.from}: ${n.text}`)
+    const r = host.ask({ messages: talk })
+    if (r.stop !== "news") return r.text
+  }
+})
+""")
+        c = h.start(); c.send(to="ada", say="paint it"); assert arrived.wait(10); start = time.time()
+        c.send(to="ada", say="make it blue"); c.until("said", "blue it is"); assert time.time() - start < 2.5
+        time.sleep(0.3); assert not any("red it is" in e.get("said", "") for e in c.seen) and len(h.provider.asked) == 2, h.provider.asked
+    finally: h.close()
+
 def test_what_a_part_forbids_holds_for_workers_and_programs_too():
     def brain(a):
         r = results(a)
@@ -868,11 +908,13 @@ def test_what_a_part_forbids_holds_for_workers_and_programs_too():
         c.send(to="ada", say="write again"); t = c.until("trouble", trouble=True)["trouble"]; assert "guard.js:" in t and "to close line 1," in t, t
     finally: h.close()
 
-if __name__ == "__main__":
-    tests = [(n[5:].replace("_", " "), f) for n, f in list(globals().items()) if n.startswith("test_") and all(w in n for w in sys.argv[1:])]
+def main(tests, words):
+    tests = [(n[5:].replace("_", " "), f) for n, f in tests.items() if n.startswith("test_") and all(w in n for w in words)]
     failed = 0
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         for (name, _), job in [(t, pool.submit(t[1])) for t in tests]:
             try: job.result(); print("ok  ", name, flush=True)
             except Exception: failed += 1; print("FAIL", name); traceback.print_exc(limit=-3)
     print(f"{len(tests) - failed} of {len(tests)} passed"); sys.exit(failed > 0)
+
+if __name__ == "__main__": main(globals().copy(), sys.argv[1:])

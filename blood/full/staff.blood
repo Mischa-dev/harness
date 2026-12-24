@@ -43,7 +43,7 @@ layer harness.policy.Toolbox.All(kit: Kit): harness.policy.Toolbox
         if name == "run" {
             let program = harness.own.text(arguments, "program")
             if !kit.programs.contains("*") && !kit.programs.contains(program) {
-                fail harness.policy.ToolFailed { why: "you may only run ${std.text.join(kit.programs, ", ")}" }
+                fail harness.policy.ToolFailed { why: "you may only run ${std.text.join(kit.programs, ", ")}. `program` is just its name, and all else goes into `args`" }
             }
         }
         if harness.hands.effects(name, arguments) is .Some(e) { return e }
@@ -140,6 +140,7 @@ priv fn live(root: str, name: str, mut a: harness.agent.Agent) -> Option<i64>
     }
     let models: Vec<harness.wire.Profile> = []
     for m in me.models { if home.model(m) is .Some(found) { models.push(found.profile.clone()) } }
+    for m in me.all_models() { if !me.models.contains(m) { if home.model(m) is .Some(found) { models.push(harness.wire.Profile { spare: true, ..found.profile.clone() }) } } }
     let helper = models[0].clone()
     if home.model(me.helper) is .Some(found) { helper = found.profile.clone() }
     let away = models.clone()

@@ -113,10 +113,12 @@ pub fn told(entry: harness.core.Entry, hash: u64, offset: i32) -> str {
         .Learned { job, text, .. } => "job $job got: $text"
         .Parked { job, wait, .. } => match wait {
             .Worker(n) => "job $job waits for worker $n"
+            .Any(all) => "job $job waits for worker ${std.text.join(["$n" for n in all], " or ")}"
             .Time(at) => "job $job waits until ${harness.core.clock_text(at + offset.to_i64() * 60_000)}"
             .Nothing => "job $job goes on later"
         }
         .Woke { job } => "job $job goes on"
+        .Took { job, .. } => "job $job looks at what is new"
         .Settled { job, words, failed } => "job $job ${if failed { "failed" } else { "is done" }}: $words"
         .Trouble { part, what } => "part $part: $what"
     }

@@ -35,6 +35,18 @@ pub struct Profile {
     /// How long marked text stays cached: `5m` or `1h`. Only Anthropic reads it. Without one the
     /// provider decides, and `price.cache_write` has to match the choice.
     pub cache_ttl: Option<str> = .None
+    /// What the owner calls it.
+    pub name: str = ""
+    /// It is there for those who ask for it by name, and never takes the place of another.
+    pub spare: bool = false
+}
+
+/// Which models to try for a request, best first: the one it names, and then those that can take its place.
+pub fn ways(models: [Profile], wanted: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if wanted != "" { if models.find_index({ m => m.name == wanted }) is .Some(i) { out.push(i) } }
+    for i in 0..models.len() { if !models[i].spare && !out.contains(i) { out.push(i) } }
+    out
 }
 
 /// Whether the settings set this field of the body, which then isn't written a second time.
