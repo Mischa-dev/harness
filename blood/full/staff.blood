@@ -48,7 +48,7 @@ layer harness.policy.Toolbox.All(kit: Kit): harness.policy.Toolbox
     fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
         if harness.own.run(call, me)? is .Some(out) { return out }
         if harness.crew.run(call, me, kit.walls, kit.worker_limit)? is .Some(out) { return out }
-        if kit.hands.run(call)? is .Some(out) { return out }
+        if kit.hands.run(call, me.call)? is .Some(out) { return out }
         if harness.workspace.run(kit.workspace, call)? is .Some(out) { return out }
         if harness.mcp.run(call, me)? is .Some(out) { return out }
         fail harness.policy.ToolFailed { why: "that tool isn't here" }

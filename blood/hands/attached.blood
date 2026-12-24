@@ -33,21 +33,21 @@ priv fn Hands.sent(h: Hands, id: str) -> harness.kept.Kept needs { std.sys.Fs } 
 }
 
 /// Reads one, or shows it.
-fn Hands.look_at_kept(h: Hands, id: str, from: Option<i64>, lines: Option<i64>, mut out: harness.policy.Output)
+fn Hands.look_at_kept(h: Hands, id: str, from: Option<i64>, lines: Option<i64>, call: u64, mut out: harness.policy.Output)
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } fails { std.os.Errno, harness.policy.ToolFailed } {
     let k = h.sent(id)?
     out.outside = true
     let a = k.as_attachment() catch { harness.kept.Unread { why } => fail problem(why) }
     let text = match a.media {
         "text/plain" => numbered_text(harness.kept.bytes_at(k.path, DEEP) ?? [], from, lines)
-        _ => h.shown(a, k.path, from, lines, mut out)?
+        _ => h.shown(a, k.path, from, lines)?
     }
-    if a.shows() { out.outside = k.outside }
+    if a.shows() { out.outside = k.outside; out.events.push(harness.kept.attached("", call, if k.outside { .Outside } else { .Team }, [a])) }
     out.text = "${harness.past.READ}${k.id[..harness.core.ID_SHOWN]}]\n$text"
 }
 
 /// A picture or a PDF in the work area. Its words are as much the agent's as those of any file there.
-fn Hands.look_closer(h: Hands, path: str, from: Option<i64>, lines: Option<i64>, mut out: harness.policy.Output) -> Option<str>
+fn Hands.look_closer(h: Hands, path: str, from: Option<i64>, lines: Option<i64>, call: u64, mut out: harness.policy.Output) -> Option<str>
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } fails { std.os.Errno, harness.policy.ToolFailed } {
     if h.kept == "" { return .None }
     let place = h.place(path, false)?
@@ -59,14 +59,15 @@ fn Hands.look_closer(h: Hands, path: str, from: Option<i64>, lines: Option<i64>,
     let .Some(bytes) = move read else { return .None }
     let media = harness.kept.media_of(bytes)
     if !media.starts_with("image/") && media != "application/pdf" { return .None }
-    let a = harness.kept.keep(h.kept, bytes, place.path, false) catch { std.sys.IoError { .. } => fail problem("the disk failed") }
+    let a = harness.kept.keep(h.kept, bytes, place.path, false) catch { harness.kept.Unread { why } => fail problem(why) }
     let k = h.sent(a.id)?
-    .Some(h.shown(a, k.path, from, lines, mut out)?)
+    if a.shows() { out.events.push(harness.kept.attached("", call, .Team, [a.clone()])) }
+    .Some(h.shown(a, k.path, from, lines)?)
 }
 
-priv fn Hands.shown(h: Hands, a: harness.core.Attachment, path: str, from: Option<i64>, lines: Option<i64>, mut out: harness.policy.Output) -> str
+priv fn Hands.shown(h: Hands, a: harness.kept.Attachment, path: str, from: Option<i64>, lines: Option<i64>) -> str
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } fails { harness.policy.ToolFailed } {
-    if a.shows() { out.files.push(a.clone()); return "It is a picture (${a.media}), and it comes with this." }
+    if a.shows() { return a.line(.Team) }
     if a.media == "application/pdf" { return numbered_text(h.pdf_text(path)?, from, lines) }
     if a.media.starts_with("audio/") { return "[It is a recording (${a.media}), and nothing here can listen to it.]" }
     "[It is ${a.media}, ${a.size} bytes, and no tool here reads that.]"

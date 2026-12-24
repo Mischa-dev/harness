@@ -481,32 +481,8 @@ fn recall_from(name: str, struck: Vec<u32>, words: str, before: i64, most: u64, 
 pub fn with_words(name: str, words: str) -> Vec<u32> needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
     let low = words.lower()
     let out: Vec<u32> = []
-    // What came with a message or a result goes with it.
-    let (hit, files): (Vec<(str, u64)>, Vec<(u32, str, u64)>) = ([], [])
     harness.agent.each_of(name, 0) { n, e =>
-        if e.event is .Attached { key, call, .. } { files.push((n, key.clone(), call)) }
-        if has_words(e.event, low) {
-            out.push(n)
-            match e.event {
-                .Heard { key, .. } | .Digested { key, .. } => hit.push((key.clone(), 0))
-                .Fetched { call, .. } | .Finished { call, .. } => hit.push(("", call))
-                _ => {}
-            }
-        }
-    }?
-    for f in files { if !out.contains(f.0) && hit.any({ h => h.0 == f.1 && h.1 == f.2 }) { out.push(f.0) } }
-    out
-}
-
-/// The files that these came with, or that were read in them.
-pub fn files_of(name: str, entries: Vec<u32>) -> Vec<str> needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
-    let out: Vec<str> = []
-    harness.agent.each_of(name, 0) { n, e =>
-        if entries.contains(n) { match e.event {
-            .Attached { files, .. } => { for f in files { if f.id != "" { out.push(f.id.clone()) } } }
-            .Fetched { text, .. } | .Finished { text, .. } if text.starts_with(READ) => out.push(text[READ.len()..text.find("]") ?? READ.len()].clone())
-            _ => {}
-        } }
+        if has_words(e.event, low) { out.push(n) }
     }?
     out
 }
@@ -587,7 +563,6 @@ priv fn has_words(e: harness.core.Event, low: str) -> bool {
             }
             false
         }
-        .Attached { files, .. } => files.any { f => f.name.lower().contains(low) }
         _ => false
     }
 }
@@ -625,8 +600,6 @@ pub fn said(e: harness.core.Event) -> Option<(str, str)> {
         .Heard { trust: .Outside, .. } => .None
         .Heard { from, text, trust, .. } => .Some((if trust == .Owner { harness.core.OWNER.clone() } else { harness.core.called(from, trust) }, text.clone()))
         .Digested { account, .. } => .Some(("a reader, about outside words", account.clone()))
-        // Only a reader sees what a stranger calls their files.
-        .Attached { trust, files, .. } if trust != .Outside => .Some(("a file came", std.text.join([f.line(trust) for f in files], "\n")))
         .Replied { reply, .. } => .Some(("you", reply.words()))
         .Finished { call, text, failed: false } => if text.len() < 24 || text.starts_with(FOUND) || text.starts_with(FOUND_ONCE) { .None } else { .Some(("a result (call $call)", with_odd(text))) }
         _ => .None

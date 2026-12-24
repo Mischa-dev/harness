@@ -9,7 +9,7 @@ pub enum Part {
     Result { id: str, text: str, failed: bool }
     /// A provider's own block, such as signed thinking, kept as JSON and sent back unchanged.
     Opaque(str)
-    /// A picture, such as `image/png`. `name` is the [[Attachment.id]] that its bytes are kept under.
+    /// A picture, such as `image/png`. `name` is what its bytes are kept under.
     Image { media: str, name: str }
 }
 
@@ -44,12 +44,12 @@ pub struct Request {
     /// by explicit mark knows where to put it.
     pub stable: u64
     pub max_output: u64
-    /// The bytes of the pictures in `messages`, as far as they can be had.
+    /// The pictures in `messages`, as far as they can be had.
     pub pictures: Vec<Picture> = []
 }
 
-/// The bytes of a picture, and what it is called in the messages.
-pub struct Picture { pub name: str, pub bytes: Vec<u8> }
+/// A picture in base64, and what it is called in the messages.
+pub struct Picture { pub name: str, pub data: str }
 
 /// Tokens one call used. `input` leaves out the cached ones.
 @derive(Eq, Hash, Copy, bind.Pack)

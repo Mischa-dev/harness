@@ -2,11 +2,12 @@
 namespace harness.agent
 
 pub service Album {
-    /// Puts the bytes of the pictures in these messages beside them. One that is gone is left out, and then
+    /// Puts the pictures in these messages beside them. One that is gone is left out, and then
     /// the model gets a word instead.
     fn show(mut _request: harness.core.Request) {}
-    /// Overwrites these files, given by the start of their ids, and every other one that has `words` in it.
-    fn erase(_ids: Vec<str>, _words: str) {}
+    /// Overwrites every file that has `words` in it, or that came with something that has. Answers what
+    /// goes into the log for that.
+    fn erase(_name: str, _words: str) -> Vec<harness.core.Event> { [] }
 }
 
 /// For an agent that never gets files.

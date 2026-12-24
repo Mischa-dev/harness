@@ -119,7 +119,7 @@ pub fn told(entry: harness.core.Entry, hash: u64, offset: i32) -> str {
         .Woke { job } => "job $job goes on"
         .Settled { job, words, failed } => "job $job ${if failed { "failed" } else { "is done" }}: $words"
         .Trouble { part, what } => "part $part: $what"
-        .Attached { files, trust, .. } => std.text.join([f.line(trust) for f in files], " ")
+        .Attached { about, .. } => about.clone()
     }
     let mark = std.buf.new<u8>()
     for i in 0..4u64 { mark.push((hash >> (i * 8) & 255).to_u8()) }

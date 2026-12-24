@@ -26,18 +26,22 @@ pub struct Kept {
 }
 
 /// Keeps these bytes. Doing it again changes nothing. They are on disk when this returns.
-pub fn keep(folder: str, bytes: [u8], name: str, outside: bool) -> harness.core.Attachment needs { std.sys.Fs } fails { std.sys.IoError } {
-    let out = harness.core.Attachment {
+pub fn keep(folder: str, bytes: [u8], name: str, outside: bool) -> Attachment needs { std.sys.Fs } fails { Unread } {
+    let out = Attachment {
         id: std.enc.hex_str(std.crypto.sha256(bytes)), media: media_of(bytes), name: plain_name(name), size: bytes.len(),
     }
-    let path = "$folder/${out.id}"
-    if std.sys.Fs.exists(path)? { return out }
+    try { put_down(folder, "$folder/${out.id}", bytes, outside)? } catch { std.sys.IoError { .. } => fail Unread { why: "the disk failed" } }
+    out
+}
+
+priv fn put_down(folder: str, path: str, bytes: [u8], outside: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(path)? { return }
     if std.sys.Fs.exists("$path$OUTSIDE")? {
         if !outside { std.sys.Fs.rename("$path$OUTSIDE", path)?; std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(folder))? }
-        return out
+        return
     }
     std.sys.Fs.make_dir_all(folder)?
-    let (pid, nonce) = std.sys.Fs.temp_seed(out.id)
+    let (pid, nonce) = std.sys.Fs.temp_seed(path)
     let draft = "$folder/.draft-$pid-$nonce"
     errdefer { let _ = try std.sys.Fs.remove(draft) }
     {
@@ -48,7 +52,6 @@ pub fn keep(folder: str, bytes: [u8], name: str, outside: bool) -> harness.core.
     }
     std.sys.Fs.rename(draft, if outside { "$path$OUTSIDE" } else { path })?
     std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(folder))?
-    out
 }
 
 /// A file that someone points at, in at most `most` bytes. Or why it can't be had, in words for people.
@@ -99,7 +102,7 @@ fn all(folder: str) -> Vec<Kept> needs { std.sys.Fs } {
 }
 
 /// The same as an attachment without a name.
-pub fn Kept.as_attachment(k: Kept) -> harness.core.Attachment needs { std.sys.Fs } fails { Unread } {
+pub fn Kept.as_attachment(k: Kept) -> Attachment needs { std.sys.Fs } fails { Unread } {
     .{ id: k.id.clone(), media: media_of(bytes_at(k.path, LARGEST)?), size: k.size }
 }
 
@@ -122,10 +125,9 @@ pub fn clear(home: str, name: str) needs { std.sys.Fs } fails { std.sys.IoError 
     let folder = folder_of(home, name)
     if !std.sys.Fs.exists(folder)? { return }
     for f in std.sys.Fs.list(folder)? { erase_at("$folder/${f.name}")? }
-    std.sys.Fs.remove_tree(folder)?
 }
 
-pub layer harness.agent.Album.Kept(folder: str): harness.agent.Album needs { std.sys.Fs } {
+pub layer harness.agent.Album.Kept(folder: str): harness.agent.Album needs { std.sys.Fs, harness.store.Shelf } {
     fn show(mut request: harness.core.Request) {
         let left = SHOWN
         let i = request.messages.len()
@@ -138,12 +140,13 @@ pub layer harness.agent.Album.Kept(folder: str): harness.agent.Album needs { std
                 if !(std.sys.Fs.exists(path) ?? false) { path = "$path$OUTSIDE" }
                 let bytes = bytes_at(path, left) catch { Unread { .. } => { continue } }
                 left -= bytes.len()
-                request.pictures.push(.{ name: name.clone(), bytes })
+                request.pictures.push(.{ name: name.clone(), data: std.enc.base64_str(bytes, .Standard) })
             }
         }
     }
-    fn erase(ids: Vec<str>, words: str) {
+    fn erase(name: str, words: str) -> Vec<harness.core.Event> {
         let low = words.lower()
+        let (ids, entries) = files_with(name, low) ?? ([], [])
         for k in all(folder) {
             let gone = ids.any({ id => id.len() >= 8 && k.id.starts_with(id) }) || {
                 let bytes = bytes_at(k.path, LARGEST) ?? []
@@ -152,7 +155,49 @@ pub layer harness.agent.Album.Kept(folder: str): harness.agent.Album needs { std
             // If the disk fails now, asking again finds it again.
             if gone { let _ = try erase_at(k.path) }
         }
+        if entries.is_empty() { [] } else { [.Struck { entries }] }
     }
+}
+
+/// The start of the id of every file that came with something that has these words in it, or whose text
+/// has. And where the log says so.
+priv fn files_with(name: str, low: str) -> (Vec<str>, Vec<u32>) needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
+    // What came with the words goes, or only one file if they are no more than its name.
+    let hit: Vec<(str, u64, str)> = []
+    let ids: Vec<str> = []
+    let came: Vec<(u32, str, u64, str)> = []
+    harness.agent.each_of(name, 0) { n, e => match e.event {
+        .Attached { key, call, about, .. } => came.push((n, key.clone(), call, about.clone()))
+        .Heard { key, text, .. } | .Digested { key, account: text } => has_them(text, low, key, 0, mut hit)
+        .Fetched { call, text } | .Finished { call, text, .. } => { if text.lower().contains(low) {
+            has_them(text, low, "", call, mut hit)
+            if text.starts_with(harness.past.READ) { ids.push(text[harness.past.READ.len()..text.find("]") ?? harness.past.READ.len()].clone()) }
+        } }
+        _ => {}
+    } }?
+    let entries: Vec<u32> = []
+    for c in came {
+        for h in hit {
+            if h.0 != c.1 || h.1 != c.2 { continue }
+            for line in c.3.split("\n") { if id_in(line) is .Some(id) && (h.2 == "" || h.2 == id) { ids.push(id) } }
+            if !entries.contains(c.0) { entries.push(c.0) }
+        }
+    }
+    (ids, entries)
+}
+
+priv fn has_them(text: str, low: str, key: str, call: u64, mut hit: Vec<(str, u64, str)>) {
+    let before = hit.len()
+    for line in text.split("\n") { if line.lower().contains(low) { hit.push((key.clone(), call, id_in(line) ?? "")) } }
+    // They may be on more than one line.
+    if hit.len() == before && text.lower().contains(low) { hit.push((key.clone(), call, "")) }
+}
+
+/// The file that a line is about, as [[Attachment.line]] says it.
+priv fn id_in(line: str) -> Option<str> {
+    if !line.starts_with("[") || !line.ends_with("\")]") { return .None }
+    let at = (line.find(harness.core.ATTACHED) ?? line.len()) + harness.core.ATTACHED.len()
+    if at < line.len() { .Some(line[at..line.len() - 3].clone()) } else { .None }
 }
 
 /// The last part of a path, on one line. Whoever sends a file chooses what it is called.

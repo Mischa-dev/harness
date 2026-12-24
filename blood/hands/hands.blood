@@ -71,7 +71,8 @@ pub fn effects(name: str, arguments: std.json.Value) -> Option<Vec<harness.polic
     }
 }
 
-pub fn Hands.run(h: Hands, call: harness.policy.Cleared) -> Option<harness.policy.Output>
+/// `number` is that of the call.
+pub fn Hands.run(h: Hands, call: harness.policy.Cleared, number: u64) -> Option<harness.policy.Output>
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } fails { harness.policy.ToolFailed } {
     let args = call.arguments()
     let path = path_in(args, if call.name() == "run" { "dir" } else { "path" })
@@ -80,9 +81,9 @@ pub fn Hands.run(h: Hands, call: harness.policy.Cleared) -> Option<harness.polic
         match call.name() {
             "look" => {
                 let (from, lines) = (harness.own.number(args, "from"), harness.own.number(args, "lines"))
-                if kept_id(path) is .Some(id) { h.look_at_kept(id, from, lines, mut out)?; return .Some(out) }
+                if kept_id(path) is .Some(id) { h.look_at_kept(id, from, lines, number, mut out)?; return .Some(out) }
                 let text = h.look(path, from, lines)?
-                if text.starts_with(NOT_TEXT) { h.look_closer(path, from, lines, mut out)? ?? text } else { text }
+                if text.starts_with(NOT_TEXT) { h.look_closer(path, from, lines, number, mut out)? ?? text } else { text }
             }
             "find" => h.find(path, harness.own.text(args, "text"))?
             "write" => {

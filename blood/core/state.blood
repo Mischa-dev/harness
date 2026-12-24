@@ -52,10 +52,10 @@ pub struct State {
     pub parts: Parts = Parts {}
 }
 
-/// What only some agents have: files on their way, and what parts keep. An agent with neither pays one byte
-/// for all of this.
+/// What parts keep in an agent. An agent without any pays one byte for all of this.
 @derive(Eq, Hash, Default)
 pub struct Parts {
+    /// Also the files that are on their way.
     pub things: Vec<Thing> = []
     /// For the turn that starts next.
     pub added: str = ""
@@ -65,19 +65,12 @@ pub struct Parts {
     pub begun: u64 = 0
     /// The job that the running model call is for, or 0.
     pub thinks: u64 = 0
-    pub files: Vec<Bundle> = []
 }
-
-/// States from before there were files have the first of these or none, so they read as they did.
-const HAS_PARTS: u8 = 1
-const HAS_FILES: u8 = 2
 
 impl bind.Pack for Parts {
     fn pack(x: Self, mut out: buf<u8>) {
-        let parts = !(x.things.is_empty() && x.jobs.is_empty() && x.begun == 0 && x.added == "" && x.nudge == "")
-        out.push(if parts { HAS_PARTS } else { 0 } | if x.files.is_empty() { 0 } else { HAS_FILES })
-        if !x.files.is_empty() { bind.Pack.pack(x.files, mut out) }
-        if !parts { return }
+        if x.things.is_empty() && x.jobs.is_empty() && x.begun == 0 && x.added == "" && x.nudge == "" { out.push(0); return }
+        out.push(1)
         bind.Pack.pack(x.things, mut out)
         bind.Pack.pack(x.added, mut out)
         bind.Pack.pack(x.nudge, mut out)
@@ -86,14 +79,10 @@ impl bind.Pack for Parts {
         bind.Pack.pack(x.thinks, mut out)
     }
     fn unpack(bytes: [u8], mut r: bind.Reader) -> Parts fails { std.Malformed } {
-        bind.enter(mut r)?
+        let tag: u8 = bind.open_tagged(bytes, mut r)?
         defer bind.leave(mut r)
-        let tag: u8 = bind.byte(bytes, mut r)?
-        if tag > HAS_PARTS | HAS_FILES { fail std.Malformed { at: r.at - 1 } }
-        let files: Vec<Bundle> = if tag & HAS_FILES == 0 { [] } else { bind.Pack.unpack(bytes, mut r)? }
-        if tag & HAS_PARTS == 0 { return Parts { files } }
+        if tag == 0 { return Parts {} }
         Parts {
-            files,
             things: bind.Pack.unpack(bytes, mut r)?, added: bind.Pack.unpack(bytes, mut r)?, nudge: bind.Pack.unpack(bytes, mut r)?,
             jobs: bind.Pack.unpack(bytes, mut r)?, begun: bind.Pack.unpack(bytes, mut r)?, thinks: bind.Pack.unpack(bytes, mut r)?,
         }

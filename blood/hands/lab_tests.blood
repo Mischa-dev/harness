@@ -27,7 +27,7 @@ layer harness.policy.Toolbox.WithHands: harness.policy.Toolbox
         let h = try { harness.hands.Hands.new(walls(me.home), BWRAP)? } catch { _ => fail harness.policy.ToolFailed { why: "no work area" } }
         h.git_as = "ada"
         h.kept = "${me.home}.kept"
-        h.run(call)? ?? .{ text: "not one of these" }
+        h.run(call, 1)? ?? .{ text: "not one of these" }
     }
 }
 

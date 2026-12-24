@@ -131,7 +131,7 @@ test "a link put on the way after judging isn't followed" {
         let .Go(cleared) = harness.policy.Gate.new(walls(root)).clear("look", r#"{"path":"docs/key"}"#, false, 5) else { assert false; return }
         std.sys.Fs.rename("$root/docs", "$root/docs2")?
         host("ln", ["-s", ".config/gcloud", "$root/docs"])?
-        let said = try { h.run(cleared)?; "read" } catch { harness.policy.ToolFailed { why } => why }
+        let said = try { h.run(cleared, 1)?; "read" } catch { harness.policy.ToolFailed { why } => why }
         assert said.contains("contains credentials")
         // The last name, too.
         host("ln", ["-s", "${t.path()}/outside/key", "$root/lib/key"])?

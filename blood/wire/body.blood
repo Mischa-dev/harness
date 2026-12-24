@@ -1,22 +1,12 @@
 /// Writes the body of a model call, front to back into one buffer.
 namespace harness.wire
 
-pub fn body(p: Profile, r: harness.core.Request) -> std.bytes.Bytes needs { Responses } { body_with(p, r) { name => carried(r, name) } }
+/// The pictures of a request, and what a model reads in place of one that isn't here.
+pub struct Pictures { all: Vec<harness.core.Picture>, none: str }
 
-priv fn carried(r: harness.core.Request, name: str) -> Option<Vec<u8>> {
-    for x in r.pictures { if x.name == name { return .Some(x.bytes.clone()) } }
-    .None
-}
-
-/// The pictures of a request as base64, and what a model reads in place of one that isn't here.
-pub struct Pictures { names: Vec<str> = [], data: Vec<str> = [], none: str }
-
-/// The same for a conversation with pictures in it. `picture` finds the bytes of one by its name.
-pub fn body_with(p: Profile, r: harness.core.Request, picture: str -> Option<Vec<u8>>) -> std.bytes.Bytes needs { Responses } {
-    let pictures = Pictures { none: if p.sees { "(There was a picture here, and it can't be read any more.)" } else { "(There is a picture here, and the model you run on can't see pictures.)" } }
-    if p.sees { for m in r.messages { for part in m.parts {
-        if part is .Image { name, .. } && picture(name) is .Some(bytes) { pictures.names.push(name.clone()); pictures.data.push(std.enc.base64_str(bytes, .Standard)) }
-    } } }
+pub fn body(p: Profile, r: harness.core.Request) -> std.bytes.Bytes needs { Responses } {
+    let pictures = if p.sees { Pictures { all: r.pictures.clone(), none: "(There was a picture here, and it can't be read any more.)" } }
+        else { Pictures { all: [], none: "(There is a picture here, and the model you run on can't see pictures.)" } }
     let out = std.bytes.Bytes.with_capacity(4_096)
     out.push_str(r#"{"model":"#)
     quoted(mut out, p.model)
@@ -109,7 +99,7 @@ priv fn anthropic_part(mut out: std.bytes.Bytes, part: harness.core.Part, pictur
             out.push_str(r#"{"type":"image","source":{"type":"base64","media_type":"#)
             quoted(mut out, media)
             out.push_str(r#","data":""#)
-            out.push_str(pictures.data[i])
+            out.push_str(pictures.all[i].data)
             out.push_str("\"}")
         } else {
             out.push_str(r#"{"type":"text","text":"#)
@@ -176,7 +166,7 @@ fn said(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>, pictures: Pictu
                 out.push_str("\"data:")
                 escaped(mut out, media)
                 out.push_str(";base64,")
-                out.push_str(pictures.data[i])
+                out.push_str(pictures.all[i].data)
                 out.push_byte('"')
                 out.push_str(close)
             } else { text = pictures.none.clone() }
@@ -192,7 +182,7 @@ fn said(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>, pictures: Pictu
     out.push_str("]}")
 }
 
-fn find_picture(pictures: Pictures, name: str) -> Option<u64> { pictures.names.find_index { n => n == name } }
+fn find_picture(pictures: Pictures, name: str) -> Option<u64> { pictures.all.find_index { p => p.name == name } }
 
 priv fn openai_agent(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>) {
     let calls = parts.any({ part => part is .Call { .. } })
