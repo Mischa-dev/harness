@@ -19,6 +19,14 @@ fn signals(which: u64) -> std.os.Fd needs { std.os.EpollSys, Sigmask } fails { s
     std.os.from_raw(std.os.EpollSys.signalfd(-1, set, std.os.SFD_NONBLOCK_CLOEXEC)?)
 }
 
+/// Holds them back, or lets them through again. What is started meanwhile inherits this, and a harness that
+/// can't hear a request to stop would only end by force.
+fn hold(which: u64, back: bool) needs { Sigmask } {
+    let set = std.sys.SigSet { words: [0; 16] }
+    set.words[0] = which
+    let _ = Sigmask.sigprocmask(if back { 0 } else { 1 }, set, 0)
+}
+
 /// The next signal that came, or 0.
 fn signal_from(fd: std.os.Fd) -> u8 needs { std.os.Libc } {
     let one: [u8; 128] = [0; 128]

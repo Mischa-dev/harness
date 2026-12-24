@@ -604,6 +604,11 @@ def test_all_a_face_can_see_and_change():
 
 def all_in(things, word): return things and all(word in t["text"].lower() for t in things)
 
+def belongs(pid, home, word):
+    """Whether this process has this home and this word on its command line."""
+    try: return word in open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0") and home.encode() in open(f"/proc/{pid}/environ", "rb").read()
+    except OSError: return False
+
 def sit(h, *args, **more): return Terminal([BIN + "/harness", *args], {**h.env, **more.pop("env", {})}, **more)
 
 def test_a_conversation_in_a_terminal():
@@ -647,6 +652,9 @@ def test_a_conversation_in_a_terminal():
         t.type("\r"); t.settle(); Client(h.path + "/harness.sock").send(to="ada", say="from the phone"); t.until("from elsewhere: from the phone"); t.settle()
         # A harness that ends is looked for, and started when there is something to say.
         assert h.run("stop").returncode == 0; t.until("Looking for it"); t.type("still there?\r"); t.until("> still there?"); t.until(lambda: t.screen().count("Hello, Sam.") >= 1 and "working" not in t.screen() and "bea" not in t.screen() and "Looking" not in t.screen())
+        # The new one can be asked to stop like any other program.
+        [new] = [p for p in filter(str.isdigit, os.listdir("/proc")) if belongs(p, h.path, b"start")]
+        assert re.search(r"SigBlk:\s*0+\n", open(f"/proc/{new}/status").read())
         assert not t.trouble, t.trouble
         t.type("\x03"); t.until("once more"); t.type("\x03"); assert t.wait() == 0 and t.is_restored() and not t.hidden, t.modes
     finally:

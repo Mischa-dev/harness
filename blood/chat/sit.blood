@@ -222,7 +222,11 @@ priv fn patience(t: Talk, keys: bool, now: i64) -> Option<u64> {
 
 /// Starts the harness, and answers why not if it doesn't.
 priv fn started(root: str) -> str needs { Machine } fails { std.sys.IoError } {
-    let child = std.sys.spawn_io(harness_command(root, ["up"])?, std.sys.SpawnOptions { stdin: .Null, ..std.sys.SpawnOptions.piped() })?
+    let command = harness_command(root, ["up"])?
+    // The guardian puts the terminal back if one of them comes just now.
+    hold(STOPS | RESIZED, false)
+    defer hold(STOPS | RESIZED, true)
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, ..std.sys.SpawnOptions.piped() })?
     let out = std.sys.IoChild.close(move child)?
     if out.status is .Code(0) { "" } else { out.stderr.trim().clone() }
 }

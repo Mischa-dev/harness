@@ -55,8 +55,8 @@ This comes from reading their code and documents, not from trying every feature.
 | Phone | Telegram, with buttons | no | Telegram | Telegram | no | Telegram and an app |
 | Other channels | no | no | no | no | no | ntfy, Discord, Slack, web push |
 | Agent Workspace | yes, not yet tried for real | yes | no | no | yes | yes, in one version |
-| Terminal | commands and chat, line by line | commands | chat, line by line | chat, line by line | no | chat, line by line |
-| Browser | chat, questions, notes, reminders, cost | no | no | yes, in Hearth | a dashboard | a large dashboard |
+| Terminal | commands and chat, with streaming, questions answered by a key, and steps that fold | commands | chat, line by line | chat, line by line | no | chat, line by line |
+| Browser | chat, questions, notes, parts, usage, search | no | no | yes, in Hearth | a dashboard | a large dashboard |
 | Webhooks | yes | yes | no | no | partly, it looks at feeds | yes |
 | Many agents in one process | yes, a million at rest | no | no | no | yes | no |
 | Inside other programs | a C library, the small agent | no | a Rust library | a Rust library | no | no |

@@ -73,7 +73,7 @@ $3
           make small
         '';
         installPhase = ''
-          install -Dt $out/libexec bin/harness bin/broker bin/tiny bin/exam
+          install -Dt $out/libexec bin/harness bin/broker bin/chat bin/web bin/tiny bin/exam
           install -Dt $out/lib bin/libharness.so
           install -Dm644 -t $out/include bin/harness.h
           makeWrapper $out/libexec/harness $out/bin/harness \

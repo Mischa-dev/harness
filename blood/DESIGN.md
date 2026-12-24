@@ -127,7 +127,8 @@ Everyone shares one folder, `store/`:
 - **Code Mode has no sandbox process.** Tern and Nib run QuickJS on Wasmtime, a helper of 19 MB that takes about a second to start. An interpreter with no caps can't reach anything but the tools it is given.
 - **A thread only for who is doing something.** Everything else waits in one `epoll` call. An agent that rests has no thread, timer, open file or memory. One that waits for its model has a socket and about 1 KB.
 - **A trusted terminal is whoever can open the socket.** The folder is closed to other users.
-- **The page in the browser is a client like the terminal,** in a process of its own that runs only while you want it. Its address holds a random word, and every request needs it. Requests for another host name are refused, so a page from elsewhere can't use it. What an agent wrote is shown as text and never as HTML.
+- **Faces are programs of their own.** `chat` and `web` sit next to `harness`, which starts them when someone asks. They know and do only what the socket offers, so anyone can write another. The harness makes lines for them only while someone watches.
+- **The page in the browser is a client like the terminal,** in a process of its own that runs only while you want it. Its address works once, and becomes a cookie that only its own requests carry. Requests for another host name or from another page are refused, so a page from elsewhere can't use it. What an agent wrote is shown as text and never as HTML.
 
 ## Carried over from the earlier versions
 
