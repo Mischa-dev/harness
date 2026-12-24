@@ -86,7 +86,7 @@ test "strange names can't escape, break a line or stop anything" {
         let root = t.path()
         for name in ["a\nb", "--help", "$$(id)", "'; id", "💥", "sp ace", "tab\there", std.text.repeat("n", 255)] {
             assert write(root, name, "word").starts_with("Made ")
-            assert look(root, name) == "1\tword\n"
+            assert look(root, name) == "word"
             assert edit(root, name, "word", "other").starts_with("Changed ")
         }
         assert look(root, ".").contains("a?b\n")
@@ -152,7 +152,7 @@ test "the work area stays where it was first found" {
         put(t.path(), "second/notes.txt", "not mine")?
         host("ln", ["-s", "${t.path()}/first", t.join("work")?])?
         let root = t.join("work")?
-        assert look(root, "notes.txt") == "1\tmine\n"
+        assert look(root, "notes.txt") == "mine"
         let h = harness.hands.Hands.new(walls(root), BWRAP)?
         std.sys.Fs.rename(root, t.join("old-link")?)?
         host("ln", ["-s", "${t.path()}/second", root])?

@@ -250,8 +250,56 @@
   },
   "raw/storm-p": {
    "model": "gpt-6-luna",
-   "dollars": 0.0,
-   "held": 1.2,
+   "dollars": 0.369034,
+   "held": 0,
+   "final": false
+  },
+  "raw/iq2": {
+   "model": "gpt-6-luna",
+   "dollars": 0.040311,
+   "held": 0,
+   "final": false
+  },
+  "raw/iqv-new": {
+   "model": "gpt-6-luna",
+   "dollars": 0.037303,
+   "held": 0,
+   "final": false
+  },
+  "raw/iqv-oldcharter": {
+   "model": "gpt-6-luna",
+   "dollars": 0.047006,
+   "held": 0,
+   "final": false
+  },
+  "raw/iqv-oldpast": {
+   "model": "gpt-6-luna",
+   "dollars": 0.048306,
+   "held": 0,
+   "final": false
+  },
+  "raw/iqv-bothold": {
+   "model": "gpt-6-luna",
+   "dollars": 0.047966,
+   "held": 0,
+   "final": false
+  },
+  "raw/storm-v4": {
+   "model": "gpt-6-luna",
+   "dollars": 0.141781,
+   "held": 0,
+   "final": false
+  },
+  "raw/iqv-final": {
+   "model": "gpt-6-luna",
+   "dollars": 0.037727,
+   "held": 0,
+   "final": false
+  },
+  "raw/t5": {
+   "model": "gpt-6-luna",
+   "dollars": 0.075791,
+   "held": 0,
    "final": false
   }
  }

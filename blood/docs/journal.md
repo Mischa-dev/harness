@@ -499,3 +499,32 @@ check that fails is first tried without the harness.
 | The coder in `consumers/coder`, which has its own loop and thinks harder to review | 25 of 42 (60%, 45 to 74): 9.5 points more (0 to 21), better in 5 and worse in 1 | $0.243 |
 
 So a loop of its own, in JavaScript and without a change to the harness, was worth something there. It isn't free, and the lower end of the range is zero.
+
+## Tasks in which things go wrong (24 December 2026)
+
+`evals/storm.py` has 14 kinds of tasks with trouble in them, six of each, and a calm twin of every one. GPT-6 Luna without thinking.
+"Plain" is a loop with the same tools and nothing else. Two runs in the storm, one when calm.
+
+| 12 kinds, not counting two that need memory | Ended well in a storm | When calm | Cost |
+| --- | --- | --- | --- |
+| The harness | 67.4% (48 to 86) | 94.4% | $0.27 |
+| Plain | 68.1% (49 to 86) | 97.2% | $0.37 |
+
+So the harness was no better at coping with trouble. The difference is 0.7 points against it, and could be anything from 19 against to
+15 for it. It cost 0.71 times as much (0.62 to 0.81). In the two kinds that need memory it was 17 points better, which is too few lives to
+say much.
+
+The reasons were worth more than the score:
+
+- **A list of rules was cut in two.** An owner said "The rules, which hold for all of them:" and then listed them. Once that was put away, the
+  lookup found only the half with "always" in it. That kind went well once in 12, against 11 for plain. Now what announces a list
+  brings all of it along, and a request is no longer for that. The same kind goes well 10 times in 12.
+- **A call that was set aside for a message was never made again.** Now its result says that it wasn't run. 5 of 12 became 10 of 12.
+- **Line numbers in what `look` shows ended up in files.** Now it shows a file as it is, and `find` has the numbers. On
+  other tasks that makes no difference (106 of 120, and 105 before).
+
+These kinds were changed after looking at them, so the later figures can't be compared with plain. The sealed set is for that.
+
+**A wording that looked bad and wasn't.** One run of the memory questions fell by 7 points after two sentences had changed. With every
+combination of old and new, four runs each, it was 80.4, 80.8, 84.6 and 79.6%, and 81.7% with what is there now. One run of 60 questions can't
+show a difference of a few points, and neither can four.

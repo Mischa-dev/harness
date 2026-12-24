@@ -79,6 +79,17 @@ test "a short rule comes with the sentences around it, and a long story stays ou
     assert all.len() == 1 && all[0].text.starts_with("No sweets this month. Except for the kid.") && all[0].text.len() <= FEW
 }
 
+test "what announces rules brings the list along" {
+    let text = "Hello. The rules for this:\n- one is a.\n- but two is b, whatever it was.\n\nAnd now the first:\n- 5 apples"
+    let end = list_end(text, 0, 26)
+    assert text[..end].ends_with("whatever it was.")
+    // In the middle of the list too, and nowhere else.
+    assert list_end(text, 0, 38) == end && list_end(text, 0, 5) == 5 && list_end(text, 0, text.len()) == text.len()
+    assert list_end("Buy this:\n${"- a pound of apples\n".repeat(60)}", 0, 9) <= 9 + LIST
+    let all = rules_in(Passage { n: 1, part: 0, at: 0, who: harness.core.OWNER, text: text[..end].clone() })
+    assert all.len() == 1 && all[0].text.ends_with("whatever it was.")
+}
+
 fn said_by(who: str, text: str) -> Passage { Passage { n: 3, part: 0, at: 0, who: who.clone(), text: text.clone() } }
 
 test "what a rule holds until is what to look for next" {

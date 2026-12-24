@@ -57,7 +57,7 @@ pub fn specs() -> Vec<harness.core.ToolSpec> {
     ]
 }
 
-/// The arguments of a call that a program makes, as JSON. It has no use for line numbers.
+/// The arguments of a call that a program makes, as JSON. It can take a whole file, uncut.
 pub fn for_program(name: str, arguments: str) -> str {
     if name != "look" || arguments == "{}" || !arguments.starts_with("{") || arguments.contains("\"bare\"") { return arguments.clone() }
     "{\"bare\":true,${arguments[1..]}"

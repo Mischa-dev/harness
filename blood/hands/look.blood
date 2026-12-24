@@ -7,8 +7,6 @@ const ROOM: u64 = harness.core.VIEW - 384
 const LINE: u64 = 2_000
 /// How the answer starts for a file that isn't text.
 const NOT_TEXT: str = "[not text, "
-/// A file up to here is shown as it is. Small models copy the numbers into names, and nobody needs them for so few lines.
-const SHORT: i64 = 1_500
 /// How far into a file `look` goes.
 const DEEP: u64 = 67_108_864
 
@@ -25,12 +23,7 @@ fn Hands.look(h: Hands, path: str, from: Option<i64>, lines: Option<i64>, bare: 
     let file = open_file(folder, place.name)?
     defer std.os.close_quiet(move file)
     if bare { return as_it_is(file, from, lines)? }
-    if from is .None && lines is .None && std.sys.stat_size(file.fstat()?) <= SHORT {
-        let .Some(bytes) = whole(file, SHORT.to_u64())? else { fail problem("the file is growing") }
-        if bytes.len() == 0 { return "[empty]" }
-        return if is_binary(bytes) { "$NOT_TEXT${bytes.len()} bytes]" } else { std.text.from_utf8_lossy(bytes) }
-    }
-    numbered(file, within_reach(from, 1, 1_000_000_000), within_reach(lines, 400, 2_000))?
+    a_page(file, within_reach(from, 1, 1_000_000_000), within_reach(lines, 400, 2_000))?
 }
 
 priv fn Hands.listing(h: Hands, folder: std.os.DirFd, path: str) -> str needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
@@ -51,7 +44,7 @@ priv fn Hands.listing(h: Hands, folder: std.os.DirFd, path: str) -> str needs { 
 /// The most a program gets of one file.
 const WHOLE: u64 = 4_194_304
 
-/// For a program, which can take all of it and has no use for line numbers.
+/// For a program, which can take all of it.
 priv fn as_it_is(file: std.os.Fd, from: Option<i64>, lines: Option<i64>) -> str needs { std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
     let .Some(bytes) = whole(file, WHOLE)? else { fail problem("the file is larger than $WHOLE bytes") }
     if is_binary(bytes) { fail problem("that isn't a text file") }
@@ -65,8 +58,8 @@ priv fn as_it_is(file: std.os.Fd, from: Option<i64>, lines: Option<i64>) -> str 
     out
 }
 
-/// Lines `from` and on, each after its number.
-priv fn numbered(file: std.os.Fd, from: u64, most: u64) -> str needs { std.os.Libc } fails { std.os.Errno } {
+/// Lines `from` and on, as they are in the file. There are no numbers before them, as small models copy those into other files.
+priv fn a_page(file: std.os.Fd, from: u64, most: u64) -> str needs { std.os.Libc } fails { std.os.Errno } {
     let page = Page { from, most }
     let chunk = std.bytes.Bytes.new()
     let read: u64 = 0
@@ -80,7 +73,7 @@ priv fn numbered(file: std.os.Fd, from: u64, most: u64) -> str needs { std.os.Li
 }
 
 /// The same for text that is in memory already.
-priv fn numbered_text(text: [u8], from: Option<i64>, lines: Option<i64>) -> str {
+priv fn page_of(text: [u8], from: Option<i64>, lines: Option<i64>) -> str {
     let page = Page { from: within_reach(from, 1, 1_000_000_000), most: within_reach(lines, 400, 2_000) }
     page.take(text)
     page.done(text.len)
@@ -98,8 +91,12 @@ priv fn Page.take(mut page: Page, chunk: [u8]) {
 
 /// What there is to show, once `read` bytes went in.
 priv fn Page.done(mut page: Page, read: u64) -> str {
-    // The last line needn't have a line break.
-    if page.open { page.end_line() }
+    // The last line needn't have a line break, and then none is shown.
+    if page.open {
+        let before = page.out.len()
+        page.end_line()
+        if read < DEEP && page.out.len() > before { page.out = page.out[..page.out.len() - 1].clone() }
+    }
     if page.full { return "${page.out}[more, from: ${page.number}]" }
     if read >= DEEP { return "${page.out}[the rest is too far into the file to read]" }
     if read == 0 { return "[empty]" }
@@ -136,7 +133,7 @@ priv fn Page.end_line(mut p: Page) {
         if !p.cut && whole > 0 && bytes[whole - 1] == '\r' { whole -= 1 }
         let text = std.text.from_utf8_lossy(bytes[0..whole])
         if p.number - p.from == p.most || (p.out != "" && p.out.len() + text.len() > ROOM) { p.full = true; return }
-        p.out.push("${p.number}\t$text${if p.cut { " [cut]" } else { "" }}\n")
+        p.out.push("$text${if p.cut { " [cut]" } else { "" }}\n")
     }
     p.number += 1
     p.line.clear()

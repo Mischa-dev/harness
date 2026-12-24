@@ -39,7 +39,7 @@ fn Hands.look_at_kept(h: Hands, id: str, from: Option<i64>, lines: Option<i64>, 
     out.outside = true
     let a = k.as_attachment() catch { harness.kept.Unread { why } => fail problem(why) }
     let text = match a.media {
-        "text/plain" => numbered_text(harness.kept.bytes_at(k.path, DEEP) ?? [], from, lines)
+        "text/plain" => page_of(harness.kept.bytes_at(k.path, DEEP) ?? [], from, lines)
         _ => h.shown(a, k.path, from, lines)?
     }
     if a.shows() { out.outside = k.outside; out.events.push(harness.kept.attached("", call, if k.outside { .Outside } else { .Team }, [a])) }
@@ -94,7 +94,7 @@ pub fn hand_out_effects(path: str) -> Vec<harness.policy.Effect> { if kept_id(pa
 priv fn Hands.shown(h: Hands, a: harness.kept.Attachment, path: str, from: Option<i64>, lines: Option<i64>) -> str
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } fails { harness.policy.ToolFailed } {
     if a.shows() { return a.line(.Team) }
-    if a.media == "application/pdf" { return numbered_text(h.pdf_text(path)?, from, lines) }
+    if a.media == "application/pdf" { return page_of(h.pdf_text(path)?, from, lines) }
     if a.media.starts_with("audio/") { return "[It is a recording (${a.media}), and nothing here can listen to it.]" }
     "[It is ${a.media}, ${a.size} bytes, and no tool here reads that.]"
 }

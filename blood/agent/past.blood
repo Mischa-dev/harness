@@ -280,14 +280,21 @@ fn Search.chosen(s: Search, from: Vec<Hit>, room: u64, seen: str, src: Source) -
     let out: Vec<Passage> = []
     let kinds: Vec<Print> = []
     let left = room
+    let lent = false
     for h in from {
         if left < LABEL { break }
         if !src.rules && (h.long.to_u64() + LABEL > left || kinds.count({ k => alike(k, h.print) }) >= 2) { continue }
         for p in src.read(s, h)? {
-            if p.text.len() + LABEL > left { continue }
+            // One list of rules may take as much again.
+            let much = p.text.len() + LABEL
+            if much > left {
+                if !src.rules || lent || much > left + room || p.text.len() <= FEW { continue }
+                lent = true
+                left = much
+            }
             let print = if src.rules { Print.of(p.text.lower()) } else { h.print }
-            if src.rules && kinds.count({ k => alike(k, print) }) >= 2 || seen.contains(p.text) { continue }
-            left -= p.text.len() + LABEL
+            if src.rules && kinds.count({ k => alike(k, print) }) >= 2 || seen.contains(p.text) || src.rules && out.any({ o => o.n == p.n && o.text.contains(p.text) }) { continue }
+            left -= much
             kinds.push(print)
             out.push(p.clone())
         }
@@ -319,7 +326,8 @@ priv fn Source.read(s: Source, all: Search, h: Hit) -> Vec<Passage> needs { harn
                     let all = passages(text)
                     if p.part <= all.len() {
                         let at = all[p.part - 1]
-                        p.text = text[at.0..at.1].clone()
+                        let end = if s.rules { list_end(text, at.0, at.1) } else { at.1 }
+                        p.text = text[at.0..end].clone()
                         p.at = e.at
                         p.who = who
                         found = true
@@ -332,6 +340,31 @@ priv fn Source.read(s: Source, all: Search, h: Hit) -> Vec<Passage> needs { harn
     }
     if s.rules { rules_in(p) } else { [p] }
 }
+
+/// The most of a list that comes along with what announces it.
+const LIST: u64 = 640
+
+/// Where the list ends that is announced with a colon between `from` and `to`, if it goes past `to`.
+priv fn list_end(text: str, from: u64, to: u64) -> u64 {
+    let b: [u8] = text
+    let start = from
+    let end = to
+    let listed = false
+    // Line by line: one that ends with a colon begins a list, and one that is no item ends it.
+    while start < b.len {
+        let stop = start
+        while stop < b.len && b[stop] != '\n' { stop += 1 }
+        let item = listed && is_item(b[start..stop])
+        if start >= to && !item || stop > to + LIST { break }
+        listed = item || stop <= to && stop > start && b[stop - 1] == ':'
+        if item && stop > to { end = stop }
+        start = stop + 1
+    }
+    end
+}
+
+/// "- one", "* one" or "1. one".
+priv fn is_item(line: [u8]) -> bool { line.len > 2 && ((line[0] == '-' || line[0] == '*') && line[1] == ' ' || line[0] >= '0' && line[0] <= '9') }
 
 /// The rules in a passage, each with what is close around it.
 priv fn rules_in(p: Passage) -> Vec<Passage> {
@@ -346,6 +379,9 @@ priv fn rules_in(p: Passage) -> Vec<Passage> {
         done = i + 1
         if i > 0 && to - all[i - 1].0 <= FEW { from = all[i - 1].0 }
         while done < all.len() && all[done].1 - from <= FEW { to = all[done].1; done += 1 }
+        // "These are the rules:" says nothing without the list.
+        let list = list_end(whole, from, to)
+        while done < all.len() && all[done].1 <= list { to = all[done].1; done += 1 }
         let one = p.clone()
         // Several from one passage stay in their order.
         one.part = p.part * 1_000 + out.len()
@@ -441,7 +477,10 @@ fn gather_from(last: harness.store.Last, state: harness.core.State, rules: harne
     let standing = s.chosen(s.rules, rules.found / 5, seen, .{ last: .Some(last.clone()), rules: true, waiting: w.waiting.clone() })?
     let quoted = seen.clone()
     for p in standing { quoted.push(p.text); quoted.push("\n") }
-    let best = s.chosen(s.hits, rules.found - rules.found / 5, quoted, .{ last: .Some(last.clone()), waiting: w.waiting.clone() })?
+    // What a list of rules took beyond its share is missing here, so a request doesn't grow.
+    let used = 0u64
+    for p in standing { used += p.text.len() + LABEL }
+    let best = s.chosen(s.hits, rules.found - std.num.max<u64>(rules.found / 5, used), quoted, .{ last: .Some(last.clone()), waiting: w.waiting.clone() })?
     // "Only by hand until the big machine is back" is about the question, and "it's back" isn't.
     let ends = ends_of(standing)
     for p in ends_of(best) { ends.push(p.clone()) }
@@ -456,7 +495,7 @@ fn gather_from(last: harness.store.Last, state: harness.core.State, rules: harne
     }
     harness.small.sort(mut best) { a, b => if a.n == b.n { a.part < b.part } else { a.n < b.n } }
     if standing.is_empty() && best.is_empty() { return "" }
-    let out = "${harness.core.FROM_BEFORE} What is later counts, and that can also be a note or this conversation. If you need more, use recall."
+    let out = "${harness.core.FROM_BEFORE} Later words count over earlier ones. If you need more, use recall."
     if !standing.is_empty() { out.push("\nWhat your owner asked for at some time:") }
     for p in standing { out.push(line(p, rules.offset)) }
     if !best.is_empty() { out.push("\nWhat was said about this:") }
@@ -688,13 +727,14 @@ priv fn passages(text: str) -> Vec<(u64, u64)> {
 
 /// Words of an owner that are likely to hold for longer than the moment. This only knows English. In
 /// another language such words are still found by what they are about, and can be noted.
-const RULES: [str; 62] = [
+const RULES: [str; 66] = [
     "never", "always", "from now on", "don't ever", "don't send", "don't tell", "don't use", "don't do", "don't buy", "don't order",
     "don't pay", "don't call", "don't write", "don't book", "don't put", "don't let", "don't make", "don't give", "do not", "only speak",
     "only when", "only if", "unless", "except", "ask me", "without me", "without my", "without asking", "my yes", "no new",
     "no more", "no lists", "any more", "anymore", "instead of", "rather not", "i prefer", "i hate", "i want you to", "i don't want",
     "i don't like", "remember that", "remember this", "make sure", "must", "mustn't", "has to be", "whenever", "every time", "until",
     "leave it", "delete", "wipe", "forget", "but me", "only me", "next time", "in future", "in the future", "as of now", "as long as", "out of your head",
+    "the rules", "my rules", "my rule", "these rules",
 ]
 /// What an owner says about how the agent did, which is mostly about how to do it from now on.
 const REMARKS: [str; 21] = [
