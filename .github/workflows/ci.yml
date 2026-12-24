@@ -70,3 +70,23 @@ jobs:
       # Its Node is the one the runner brings.
       - run: node --version && make bin/script && python3 script/cli/compare.py bin/script --random 5000
       - run: make small OUT=bin/small && ls -l bin/small
+
+  # Instructions, bytes and calls against the fixed baseline, so nothing gets slower or larger by accident.
+  # They are counted, not timed, so a busy runner doesn't matter. docs/size.md says what each budget is for.
+  blood-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap valgrind
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: tools/get-blood.sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood pkg fetch
+      - run: python3 tools/gate.py --exact --budgets

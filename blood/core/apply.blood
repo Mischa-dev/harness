@@ -3,17 +3,16 @@
 namespace harness.core
 
 /// Whether a message with this key came before.
-pub fn State.has_heard(s: State, key: str) -> bool {
-    let hash = std.hash.xxh64(key, 0)
-    s.heard.any { k => k.hash == hash && k.text == key }
-}
+pub fn State.has_heard(s: State, key: str) -> bool { s.knows(std.hash.xxh64(key, 0), key) }
+
+priv fn State.knows(s: State, hash: u64, key: str) -> bool { s.heard.any { k => k.hash == hash && k.text == key } }
 
 pub fn State.apply(mut s: State, entry: Entry) {
     if entry.at > s.at { s.at = entry.at }
     match entry.event {
         .Heard { key, from, text, trust, urgent, reply_to } => {
-            if s.has_heard(key) { return }
             let hash = std.hash.xxh64(key, 0)
+            if s.knows(hash, key) { return }
             if s.heard.len() >= REMEMBERED_KEYS { let _ = s.heard.try_remove(0) }
             s.heard.push(.{ hash, text: key.clone() })
             // A part dealt with it, so all there is to keep is that it came.
@@ -281,7 +280,7 @@ pub fn State.news(s: State) -> str {
 fn State.take_arrived(mut s: State) {
     let to = s.address()
     let arrived = std.mem.replace(mut s.inbox, [])
-    let turn = (s.turn ?? Turn {}).clone()
+    let turn = std.mem.replace(mut s.turn, .None) ?? Turn {}
     if to != turn.reply_to {
         if turn.owed is .Some(a) { s.inbox.push(a.again()) }
         turn.owed = .None
@@ -444,12 +443,12 @@ priv fn State.collect(mut s: State) {
 }
 
 /// Adds words to the newest message the model hasn't answered, or starts one.
-fn State.show(mut s: State, text: str) {
+fn State.show(mut s: State, move text: str) {
     let n = s.messages.len()
     if n > 0 && s.messages[n - 1].role == .User {
-        s.messages[n - 1].parts.push(.Text(text.clone()))
+        s.messages[n - 1].parts.push(.Text(text))
     } else {
-        s.messages.push(Message { role: .User, parts: [.Text(text.clone())], at: s.at })
+        s.messages.push(Message { role: .User, parts: [.Text(text)], at: s.at })
     }
 }
 
@@ -477,11 +476,10 @@ priv fn Budget.spend(mut b: Budget, cost: u64) {
 }
 
 fn State.edit_turn(mut s: State, edit: (mut Turn) -> ()) {
-    if s.turn is .Some(old) {
-        let turn = old.clone()
-        edit(mut turn)
-        s.turn = .Some(turn)
-    }
+    // Taken out and put back, because a copy at every event is a tenth of opening an agent.
+    let .Some(turn) = std.mem.replace(mut s.turn, .None) else { return }
+    edit(mut turn)
+    s.turn = .Some(turn)
 }
 
 /// 2 seconds, doubling to 10 minutes, or longer if the provider says so.

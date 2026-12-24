@@ -18,16 +18,16 @@ Rules for this work: no releases, deploys, real accounts, paid models or merges 
 
 ## Next
 
-1. Get `tiny`, the library and `harness` back within their size budgets, which they are 1 to 2% past. Then run `tools/gate.py --exact` in CI.
-2. Small checks with a real model: Responses, a picture, the assistant's parts.
-3. Try the crew with a real model. Old promises are still forgotten in 5 of 24, see the journal.
-4. The exam with a real model, in the Lab. It needs a budget from Mischa. `iq/bench.py minds --web` stops at a limit, and all 810 answers of the last run cost $1.04.
-5. The first month of a life: sending everything shows more than looking it up. Learn from the open sets, and write a new sealed one.
-6. Try Agent Workspace, Telegram, the mailbox, the calendar and the search for real, with test accounts.
-7. What is missed most: the list at the end of [docs/capabilities.md](docs/capabilities.md).
+1. Small checks with a real model: Responses, a picture, the assistant's parts.
+2. Try the crew with a real model. Old promises are still forgotten in 5 of 24, see the journal.
+3. The exam with a real model, in the Lab. It needs a budget from Mischa. `iq/bench.py minds --web` stops at a limit, and all 810 answers of the last run cost $1.04.
+4. The first month of a life: sending everything shows more than looking it up. Learn from the open sets, and write a new sealed one.
+5. Try Agent Workspace, Telegram, the mailbox, the calendar and the search for real, with test accounts.
+6. What is missed most: the list at the end of [docs/capabilities.md](docs/capabilities.md).
 
 ## Good to know
 
+- `tools/gate.py --exact` compares with the fixed baseline, and CI does too. Budgets are raised by hand, with the reason in `docs/size.md`.
 - Never trust a green model check without `tools/mutants.py`.
 - `final` in `iq/` is the sealed set. Look only at its totals, and never tune on it.
 - Raise `MARKS` in `agent/marks.blood` when words, passages or rules are cut or told apart differently.

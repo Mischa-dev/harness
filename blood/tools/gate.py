@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The regression gate: gate.py [--exact | --timed] [--accept WHY] [--json FILE].
+"""The regression gate: gate.py [--exact | --timed] [--budgets] [--accept WHY] [--json FILE].
 
 It measures this tree and the fixed baseline (commit in tools/gate/budgets.json) in the same way, and fails when a
 number is worse than its budget allows. Every budget is one ratio to the fixed baseline, so losses can't add up from
@@ -134,7 +134,9 @@ def whole(bin, few=20, many=120):
 def with_parts(bin, few=5, many=25):
     """What parts of someone's own add to a turn of the whole program. The baseline has none, so these have a fixed limit."""
     text = lambda name: (GATE / f"parts/{name}.js").read_text()
-    sets = {"plain": [], "one_part": [("a", text("tool"))], "own_loop": [("a", text("loop"))], "five_parts": [(f"p{i}", text("every").replace("@", str(i))) for i in range(5)]}
+    sets = {"plain": [], "one_part": [("a", text("tool"))], "own_loop": [("a", text("loop"))], "five_parts": [(f"p{i}", text("every").replace("@", str(i))) for i in range(5)],
+            # The flagship as it comes: `packs/assistant` with all of its parts.
+            "assistant": [(p.stem, p.read_text()) for p in sorted((HERE / "packs/assistant/parts").glob("*.js"))]}
     def once(parts, n):
         d = tempfile.mkdtemp(); l = Life(bin, ("valgrind", "--tool=callgrind", "--trace-children=yes", f"--callgrind-out-file={d}/%p")); l.add(parts)
         for i in range(n): l.ask(f"Please note that the painter moved to day {i}."); l.settle()
@@ -142,7 +144,7 @@ def with_parts(bin, few=5, many=25):
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         runs = {name: [pool.submit(once, parts, n) for n in (few, many)] for name, parts in sets.items()}
         turn = {name: (b.result() - a.result()) / (many - few) for name, (a, b) in runs.items()}
-    return {f"{name}_adds_instructions": turn[name] - turn["plain"] for name in sets if name != "plain"} | {f"five_parts_{k}": v for k, v in at_rest(bin, sets["five_parts"]).items() if k.startswith("rest_")}
+    return {f"{name}_adds_instructions": turn[name] - turn["plain"] for name in sets if name != "plain"} | {f"{name}_{k}": v for name in ("five_parts", "assistant") for k, v in at_rest(bin, sets[name]).items() if k.startswith("rest_")}
 
 def at_rest(bin, parts=()):
     """Memory after some turns, and what happens in five seconds when nothing does."""
@@ -152,7 +154,7 @@ def at_rest(bin, parts=()):
     read = lambda name, key: sum(int(re.search(rf"^{key}:\s+(\d+)", open(f"/proc/{p}/{name}").read(), re.M)[1]) for p in l.pids())
     wakes = lambda: sum(int(re.search(r"^voluntary_ctxt_switches:\s+(\d+)", open(f"/proc/{p}/task/{t}/status").read(), re.M)[1]) for p in l.pids() for t in os.listdir(f"/proc/{p}/task"))
     cpu = lambda: sum(sum(map(int, open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[11:13])) for p in l.pids())
-    out = {"rest_own_kb": read("smaps_rollup", "Anonymous"), "rest_pss_kb": read("smaps_rollup", "Pss"), "programs": len(l.pids())}
+    out = {"rest_own_kb": read("smaps_rollup", "Anonymous"), "rest_pss_kb": read("smaps_rollup", "Pss"), "peak_rss_kb": read("status", "VmHWM"), "programs": len(l.pids())}
     a, b = wakes(), cpu(); time.sleep(5); out |= {"rest_wakeups_in_5s": wakes() - a, "rest_cpu_ticks_in_5s": cpu() - b}
     l.end(); return out
 
@@ -174,6 +176,10 @@ def exact(bin):
         "requests": lambda: first_request(bin),
         "bytes": lambda: {f"{n}_bytes": (bin / f).stat().st_size for n, f in (("tiny", "tiny"), ("harness", "harness"), ("broker", "broker"), ("library", "libharness.so"))},
     }
+    if (bin / "chat").exists():
+        # Each is a program of its own that runs only while someone uses it. The baseline has none of them.
+        apart = ("chat", "web", "harness-part", "telegram", "webhook")
+        jobs["apart"] = lambda: {f"{n.replace('-', '_')}_bytes": (bin / n).stat().st_size for n in apart} | {"installed_bytes": sum((bin / n).stat().st_size for n in ("harness", "broker", *apart))}
     return jobs
 
 def tiny(bin):
@@ -213,10 +219,11 @@ def interval(a, b, rng, times=4000):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--exact", action="store_true"); p.add_argument("--timed", action="store_true"); p.add_argument("--accept", metavar="WHY"); p.add_argument("--json")
+    p.add_argument("--budgets", action="store_true", help="only the budgets, and not the last accepted numbers, which belong to the machine that took them")
     o = p.parse_args(); both = not (o.exact or o.timed); make_fixed()
     # Always built here: numbers of an older build look just as good.
     subprocess.run(["make", "-j4", "small-now"], cwd=HERE, check=True, stdout=subprocess.DEVNULL)
-    accepted = json.loads((GATE / "accepted.json").read_text())["numbers"] if (GATE / "accepted.json").exists() else {}
+    accepted = json.loads((GATE / "accepted.json").read_text())["numbers"] if (GATE / "accepted.json").exists() and not o.budgets else {}
     rows, bad, unknown = [], [], []
     if o.exact or both:
         found = {"fixed": {}, "now": {}}
