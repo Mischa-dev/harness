@@ -57,7 +57,7 @@ A running harness also uses these:
 - **Webhooks in GitHub's style carry no time.** An old one that is sent again is only recognized by its id.
 - **A trap in the broker ends every call in progress.** It is started again, and the calls are made again.
 - **Each agent that waits for its model holds an open socket, and the broker holds two.** Both programs ask for as many open files as the system allows. With TLS each also takes some 50 KB in the broker. The broker takes 20,000 calls at once, and more wait at its door.
-- **It sometimes does things twice.** In 8 sealed simulated weeks of work, 14 of 160 promises were carried out twice, and 3 by an agent with one plain list. One reason is fixed since ([journal](journal.md#after-the-judgement-24-december-2026)). Exactly the same order is held back once. The same message in other words isn't.
+- **It sometimes does things twice.** In 8 sealed lives of six simulated weeks, 14 of 160 promises were carried out twice, and 3 since the reasons that we found were fixed ([journal](journal.md#after-the-judgement-24-december-2026)). Exactly the same order is held back once. The same message in other words isn't.
 - **A provider may refuse a harmless request.** OpenAI did that 3 times in about 20,000. The harness asks again, up to four times, and then rests until the next day or until you write.
 - **A deletion is only as good as the agent.** If it says that something is gone and hasn't used `forget`, the words can come up again.
 - **`forget` takes words out of an agent's sight and not off the disk.** Only `harness remove` does that, for the whole agent.

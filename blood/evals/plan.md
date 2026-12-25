@@ -53,6 +53,10 @@ thinking either, as on the open set, in a pair of its own. Ours and the four oth
 ([journal](../docs/journal.md#after-the-judgement-24-december-2026)). Nobody opened a sealed task. The repaired program lives the sealed Storm and the sealed Weeks once more, alone, since the others haven't changed.
 Both numbers are reported, whatever they are, and the first stays the judgement. We expect more than 30% in the memory family, fewer than 14 things done twice, and the rest the same. A second look at a set is worth less than a first.
 
+**A second model, written down on 25 December before its first call.** Everything so far rests on one cheap model. GPT-6.1 Terra costs ten times as much and is stronger. It lives the 50 sealed Storm tasks in trouble once
+each with commit `027ff88`, Pi and Hermes: the cheapest of the others and the one that did best. $5 at most. The question is the sign: do we end as well as they do, within the ranges, and stay as cheap beside them (about 1 and 0.2
+times)? If one of them is ahead by more than its range, or the ratios turn, then what we say holds for the small model alone. This takes the place of the six open families that were planned here.
+
 We expect to be ahead in memory over months, and not in single tasks: on the open sets those were within reach of each other.
 
 **PM-Bench stopped at its limit** after 5 of 12 weeks, because a week of ours costs $0.22 and not $0.10.

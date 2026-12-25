@@ -781,6 +781,24 @@
    "dollars": 0.174605,
    "held": 0,
    "final": false
+  },
+  "raw/show17": {
+   "model": "gpt-6-luna",
+   "dollars": 0.492513,
+   "held": 0,
+   "final": false
+  },
+  "raw/fs2-harness": {
+   "model": "gpt-6-luna",
+   "dollars": 0.11589,
+   "held": 0,
+   "final": true
+  },
+  "raw/weeks-final-2": {
+   "model": "gpt-6-luna",
+   "dollars": 0.729978,
+   "held": 0,
+   "final": true
   }
  }
 }

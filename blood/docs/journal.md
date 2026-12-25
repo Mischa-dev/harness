@@ -722,6 +722,21 @@ that were simply false. Nobody opened a sealed task for it. All numbers above ar
 
 For the memory part there are 8 new open families, written by somebody who only knew that memory under trouble is the weak spot (`--split storm-memory`). Before: 25 of 32 lives in trouble ended well, and 30 of 32 calm ones.
 After: 50 of 64, and 28 of 32. The family with the labels went from 1 of 4 to 6 of 8. Over all it is the same number, and the rest that we read were mistakes with everything in sight.
-In the open Weeks 84% were kept before. With the first of these changes 84% again and then 89%, which is within what two rounds differ by.
+In the open Weeks 84% were kept before, in five rounds of six lives. With the first of these changes 84% again, then 89%, and 90% with all of them.
+
+**A second look at the sealed sets,** [announced](../evals/plan.md) before its first call, with commit `027ff88`:
+
+| | First, `ea31590` | Second, `027ff88` |
+| --- | --- | --- |
+| Storm, sealed: of 100 lives in trouble | 84 | 89 |
+| the nine families without memory | 90.0% (78.9 to 98.9) | 88.9% (74.4 to 100) |
+| the one with memory, in trouble and calm | 30% and 80% | 90% and 100% |
+| Calm lives | 49 of 50 | 50 of 50 |
+| Weeks, sealed: promises kept | 81% (70 to 90) | 87% (82 to 91) |
+| done twice, of 160 | 14 | 3 |
+| Against the one plain list there | -1.2 (-13.7 to 11.2) | +4.4 (-2.5 to 13.8) |
+
+So the repairs weren't made for the open tasks alone. What we expected came, and nothing else moved. The first column stays the judgement: whoever looks twice has two chances. It also still isn't
+"better than a list", since the range holds zero.
 
 What the lookup finds in the recorded histories is the same as before, for 40 bytes more in a request. A first version let more receipts of one kind into every turn, and lost two questions that way.
