@@ -196,6 +196,8 @@ pub enum Event {
     /// `call` does something outside. `mark` is the same for calls that would do the same. With `held_back` it
     /// didn't run, as it was done before, and the agent was told.
     Acts { call: u64, mark: u64, held_back: bool }
+    /// `call` did something outside, and its result says too little to be found by it later.
+    Did { call: u64, what: str }
 }
 
 /// A call that the code of a job asks for. `asked` tells whether it asks for the same when it runs again.

@@ -663,3 +663,65 @@ never for the crew: who needs every cell right has to check.
 | One agent that looks at its work again | 21 of 42 | $0.0062 |
 
 A second pair of eyes finds little when the tests already say what is wrong. So the crew stays an example of what can be built, and isn't what we recommend.
+
+## Somebody else's test of keeping promises (24 December 2026)
+
+[PM-Bench](https://github.com/genglinliu/PMBench) gives an agent a week of about 78 steps and a list of actions at each. It has to remember which were due, and nobody reminds it. Their
+world, their judge, their two agents, and ours through a [bridge](../evals/outside/README.md). GPT-6 Luna, without thinking. It stopped at its limit of $2.50 after 5 of 12 weeks:
+
+| | F1 | Found of what was due | Right of what it did | Of what was never announced | False alarms in a week | A week costs |
+| --- | --- | --- | --- | --- | --- | --- |
+| Ours | **69.3** (65.4 to 72.6) | 75% | 65% | 75% | 29 | $0.22 |
+| Their plain agent | 64.4 (63.2 to 65.7) | 57% | 74% | 31% | 13 | $0.09 |
+| Theirs with a to-do list | 63.9 (61.6 to 66.0) | 52% | 84% | 23% | 6 | $0.15 |
+
+**Better, and not in every way.** We are 5.4 points ahead of their to-do list (2.5 to 9.0), and 5.0 ahead of the plain one, where the range just includes zero (-0.2 to 9.4). Ours looks around 275 times in a week and theirs 9 or 18 times, so it
+finds what nobody told it. It also does more that wasn't due. The [plan](../evals/plan.md) asked for a better F1 *without* more false alarms, and that second half failed. Five weeks are few.
+
+**What we tried and dropped.** Ours takes nine requests for each step, since the model looks at one thing at a time. A sentence in the prompt, "make all calls that don't need each other's results in one step", saved 7% of the
+calls on the 24 open tasks (2 to 13) with nothing to see in quality. In a week of PM-Bench it made things worse: 989 calls and not at the end, against 678 for the same week without it. It went out again.
+
+
+## The final judgement (24 December 2026)
+
+Written down [before its first call](../evals/plan.md), made once, with commit `ea31590` and GPT-6 Luna. We have seen counts of the sealed tasks and nothing else.
+
+**As good as the others, and cheaper than three of four.** The same model, tasks, tools and limits, thinking a little:
+
+| | Storm, sealed: of 100 lives in trouble | 24 sealed tasks, 3 times | Cost of a solved one of the 24 | Ours costs |
+| --- | --- | --- | --- | --- |
+| Ours | 84 | 59 of 72 | $0.0008 | |
+| Pi | 82 (we are +5.0, -2.5 to 13.0) | 62 (-4.2, -12.5 to 4.2) | $0.0007 | the same |
+| OpenCode | 79 (+6.5, -1.0 to 14.5) | 58 (+1.4, -9.7 to 12.5) | $0.0021 | 0.40 times theirs |
+| Hermes | 88 (-1.0, -7.0 to 5.0) | 49 (+13.9, 0.0 to 27.8) | $0.0046 | 0.22 times theirs |
+| OpenClaw | 88 (+1.0, -7.0 to 9.0) | 60 (-1.4, -8.3 to 5.6) | $0.0032 | 0.27 times theirs |
+
+The counts are lives in trouble. The points in brackets are over all tasks, with the 50 calm lives, so they aren't the difference of the counts. All ranges hold zero, one of them at its very end. So we say "as good as" and not "better".
+Against the plain loop, neither of them thinking: 72% against 56% of the 24 tasks (+16.7, 5.6 to 29.2) for 0.67 times the money, and +10.5 (0.5 to 20.5) in Storm.
+
+**One family went badly.** Nine of the ten sealed Storm families need no memory, and there ours ended well in 90% of the lives in trouble. The tenth does, and there it was 30%, against 70 to 100% for the four others.
+An agent that puts its conversation away has to find again what the others still see.
+
+**Weeks: a draw, and it does things twice.** 81% of the promises kept (70 to 90), and 82% (74 to 90) by an agent that has one plain list. 14 promises were carried out twice, against 3, and 7 too early, against 16.
+Living costs 27% less.
+
+**Questions about the past: no better than when this phase began.** 78.1% (71.9 to 84.1) now and 78.5% then. Tern's way has 74.4%. Work on the lookup in this phase bought nothing that this set can see.
+
+## After the judgement (24 December 2026)
+
+The plan said that nothing about what the agent gets to see changes after the judgement for the sake of a number. We did change it, because looking for the reasons on **open** tasks turned up things
+that were simply false. Nobody opened a sealed task for it. All numbers above are for the program before these changes.
+
+- **"Sent." can't be found.** Results shorter than 24 bytes aren't in the lookup. The owner's wish came up again months later, and nothing said that it was done. Now there is an entry about it in the log.
+- **Cut off isn't failed.** A call that was running when the program was killed was counted as failed, so the guard against doing things twice forgot it. That is the one call it is there for.
+- **"You did:" was said of calls that failed.**
+- **Half a list looked like a whole one.** Of eight things to do, five came back, and nothing said that there are more.
+- **A rule came without its exception.** "Pay every bill at once", and the sentence about the one firm that isn't paid was missing.
+- **Of many receipts two came back,** also if the agent searched for all of them.
+- **A mixed-up model cancelled five of its owner's wishes in one minute,** and was `sure` each time. Now it can only cancel what waits for news, or a routine that is about just that. It also can't have words wiped unless the owner asks now.
+
+For the memory part there are 8 new open families, written by somebody who only knew that memory under trouble is the weak spot (`--split storm-memory`). Before: 25 of 32 lives in trouble ended well, and 30 of 32 calm ones.
+After: 50 of 64, and 28 of 32. The family with the labels went from 1 of 4 to 6 of 8. Over all it is the same number, and the rest that we read were mistakes with everything in sight.
+In the open Weeks 84% were kept before. With the first of these changes 84% again and then 89%, which is within what two rounds differ by.
+
+What the lookup finds in the recorded histories is the same as before, for 40 bytes more in a request. A first version let more receipts of one kind into every turn, and lost two questions that way.

@@ -11,6 +11,24 @@ fn found(texts: Vec<(str, str)>, words: str, room: u64) -> Vec<str> needs { harn
     [p.text.clone() for p in s.chosen(s.hits, room, "", .{})?]
 }
 
+test "of many receipts two come by themselves and say that there are more, and all of them if somebody asks" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let s = Search { q: .{} }
+            s.q.add("label number", 1.0)
+            s.having = [0 for _ in s.q.words]
+            for i in 0..6u32 { s.look(i + 1, 0, "a result", "Printed. This label has the number KV${i * 1_371}.") }
+            s.weigh(0.25)
+            let few = s.chosen(s.hits, 2_000, "", .{})?
+            assert [p.others for p in few].count({ o => o }) == 1 && few.len() == 2
+            let all = s.chosen(s.hits, 2_000, "", .{ asked: true })?
+            assert all.len() == 6 && !all.any({ p => p.others })
+        }
+    }
+}
+
 test "a rare word counts for more than a common one, and endings don't matter" {
     provide { std.sys.MemFs, std.sys.Random.Live } {
         let store = harness.store.take_out("/s")?
@@ -77,6 +95,41 @@ test "a short rule comes with the sentences around it, and a long story stays ou
     let one = Passage { n: 1, part: 0, at: 0, who: harness.core.OWNER, text: "No sweets this month. Except for the kid. ${"The weather was fine and we walked for hours along the river. ".repeat(4)}" }
     let all = rules_in(one)
     assert all.len() == 1 && all[0].text.starts_with("No sweets this month. Except for the kid.") && all[0].text.len() <= FEW
+}
+
+test "a rule comes with its exception, however long that is" {
+    let text = "From now on, whenever a bill has come, please pay it right away. There's one exception: bills from Lindqvist Tools aren't paid, as we have a quarrel with them about some drills from last year. So far there's nothing to do."
+    let one = rules_in(Passage { n: 1, part: 0, at: 0, who: harness.core.OWNER, text: text.clone() })
+    assert [o.text.clone() for o in one] == [text[..text.find(" So far")?].clone()] && one[0].more
+    assert line(one[0], 0).ends_with("last year. [...]")
+}
+
+test "a list comes whole, or says that it goes on" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let list = "Please print a label for each of these, in capitals and one after the other:\n${"- a wooden chair with a red seat, for the kitchen\n".repeat(9)}- the sofa"
+            let past: Vec<(str, str)> = [("owner", list.clone())]
+            assert found(past.clone(), "labels", 4_000)? == [list.clone()]
+            let half = found(past, "labels", 470)?
+            assert half.len() == 1 && half[0].len() <= PASSAGE && list.starts_with(half[0])
+            // Even if there is room, a very long one ends somewhere.
+            let s = Search { q: .{} }
+            s.q.add("labels", 1.0)
+            s.having = [0 for _ in s.q.words]
+            s.look(1, 0, "owner", list)
+            assert !s.texts[0].more
+            s.look(2, 0, "owner", "$list\n${"- one more chair, and it's blue\n".repeat(40)}")
+            assert s.texts[s.texts.len() - 1].more
+        }
+    }
+}
+
+test "short things of one kind all come, and long ones make room" {
+    let print = Print.of("printed. this label has the number")
+    assert enough([(print, 50), (print, 50), (print, 50)], print, 50, 2_000) is .None
+    assert enough([(print, 300), (print, 300)], print, 300, 2_000) == .Some(1) && enough([(print, 300)], print, 300, 400) is .None
 }
 
 test "what announces rules brings the list along" {

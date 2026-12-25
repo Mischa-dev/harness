@@ -46,6 +46,13 @@ about what the agent gets to see is changed after it for the sake of a number. A
 | Weeks, sealed | ours, one plain list | 8 worlds each | promises kept, by world | the list keeps more. We expect a draw |
 | `second_final` of `iq/` | ours now, ours when this phase began (`fbd3f19`), tern's way | 3 answers to each of 90 questions | share right, by life | ours now isn't better than when the phase began |
 
+**Changed after the first run and before the second:** the plain loop only speaks OpenAI's older format, where this model can't think and use tools. So it is compared with ours without
+thinking either, as on the open set, in a pair of its own. Ours and the four others think a little.
+
+**A second look, written down on 25 December before its first call.** After the judgement seven faults were found on open tasks and repaired
+([journal](../docs/journal.md#after-the-judgement-24-december-2026)). Nobody opened a sealed task. The repaired program lives the sealed Storm and the sealed Weeks once more, alone, since the others haven't changed.
+Both numbers are reported, whatever they are, and the first stays the judgement. We expect more than 30% in the memory family, fewer than 14 things done twice, and the rest the same. A second look at a set is worth less than a first.
+
 We expect to be ahead in memory over months, and not in single tasks: on the open sets those were within reach of each other.
 
 **PM-Bench stopped at its limit** after 5 of 12 weeks, because a week of ours costs $0.22 and not $0.10.

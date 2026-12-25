@@ -41,7 +41,10 @@ priv fn situation(s: State, local: i64) -> str {
 /// What it did outside in earlier conversations. A note may still ask for some of it.
 priv fn done_before(s: State, offset: i64) -> str {
     let out = ""
-    for a in s.parts.acts { if a.past && a.worked && a.what != "" { out.push("\n- ${clock_text(a.at + offset)}: ${a.what}") } }
+    for a in s.parts.acts {
+        if !a.past || a.what == "" || a.mark == 0 { continue }
+        out.push("\n- ${clock_text(a.at + offset)}: ${a.what}${if a.worked { "" } else { " (cut off: nobody knows if it worked)" }}")
+    }
     if out == "" { "" } else { "\n\nDone lately, by you:$out" }
 }
 

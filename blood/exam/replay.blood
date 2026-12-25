@@ -94,6 +94,7 @@ pub fn told(entry: harness.core.Entry, hash: u64, offset: i32) -> str {
         .Trimmed => "older results are put away"
         .Faded { entries } => "${entries.len()} things won't come up unasked"
         .Wiped { .. } => "what the owner wanted wiped is taken out of what it carries around"
+        .Did { what, .. } => "did $what"
         .Struck { entries } => "${entries.len()} things must not come up again"
         .Paused { why } => "paused: $why"
         .Resumed => "goes on"

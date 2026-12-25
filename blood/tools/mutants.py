@@ -103,7 +103,7 @@ MUTANTS = [
     ("a word is looked for in too small a place", "agent/sorted.blood", "(.None, low == 0 && from > 0 || low == count && from + count < different)", "(.None, false)"),
     ("words said more often aren't counted when sorted", "agent/sorted.blood", "{ times += 1; i += 1 }", "{ times = 1; i += 1 }"),
     ("the earlier of two equals wins", "agent/past.blood", "else { a.seq > b.seq }", "else { a.seq < b.seq }"),
-    ("many reports that are alike take all the room", "agent/past.blood", "alike(k, h.print) }) >= 2) { continue }", "alike(k, h.print) }) >= 99) { continue }"),
+    ("many reports that are alike take all the room", "agent/past.blood", "if n >= 2 && bytes > room / 4", "if false"),
     ("what led to a dropped note is brought up again", "agent/past.blood", "    hidden.append_cloned(state.faded)\n", ""),
     ("marks of someone else are believed", "agent/marks.blood", "if end.is_own(last)? { return end.next }", "if true { return end.next }"),
     ("damaged marks are believed", "agent/marks.blood", "if std.bytes.load_u32_le(b, at) != sum_of(b.view_range(at + 4, end)) { return .None }", ""),
@@ -160,6 +160,13 @@ MUTANTS = [
     ("a turn is asked for ever what became of it", "apply.blood", "s.edit_turn { mut t => t.told = true }", ""),
     ("anybody may move what the owner was promised", "agent/own.blood", "if (d.at != at || d.repeat != repeat || d.tell != due.tell) {", "if false {"),
     ("anybody may drop what the owner was promised", "agent/own.blood", "&& (d.repeat != .Once || !me.state.did_something())", "&& false"),
+    ("what was done outside can't be found again", "agent/live.blood", "short && about != \"\"", "false"),
+    ("a call that failed comes back as done", "core/fold.blood", "if failed && k <", "if false && k <"),
+    ("a list is cut and nobody hears of it", "agent/past.blood", "more: end < text.len() && text[end..].trim() != \"\"", "more: false"),
+    ("a rule comes without its exception", "agent/past.blood", "done < all.len() && limits(", "false && limits("),
+    ("nobody hears that there are more receipts", "agent/past.blood", "{ out[i].others = true; continue }", "{ continue }"),
+    ("what was cut off is taken for failed", "core/acts.blood", "failed && text != UNKNOWN", "failed"),
+    ("what was done is found by words that were wiped", "agent/past.blood", ".Heard { text, .. } | .Did { what: text, .. } | .Digested", ".Heard { text, .. } | .Digested"),
 ]
 
 

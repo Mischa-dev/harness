@@ -218,6 +218,29 @@ test "what was done goes with what is forgotten" {
         Lab.script(calls("forget", r#"{"words":"7391"}"#))
         let s = live_with(rules)?.1
         assert !s.parts.acts.any({ a => a.what.contains("7391") })
+        std.sys.Clock.Test.advance(std.time.seconds(90_000))
+        Lab.arrive(owner("3", "Which code did you order?"))
+        Lab.script(says("I can't say."))
+        let _ = live_with(rules)?
+        assert !last_asked().messages.any({ m => text_of(m).contains("7391") })
+    }
+}
+
+test "a wish that was carried out comes up with what was done about it" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        let rules = harness.core.Rules { found: 2_500, keep: 0, reserve: 1_000 }
+        Lab.arrive(owner("1", "Please tell Lea that the locker number for the attic is 1960."))
+        for r in [calls("say", r#"{"to":"Lea","text":"The attic has locker number 1960."}"#), says("I will.")] { Lab.script(r) }
+        let _ = live_with(rules)?
+        for (key, words) in [("2", "Good morning."), ("3", "What about Lea and the attic?")] {
+            std.sys.Clock.Test.advance(std.time.seconds(200_000))
+            Lab.arrive(owner(key, words))
+            Lab.script(says("Yes."))
+            let _ = live_with(rules)?
+        }
+        let seen = std.text.join([text_of(m) for m in last_asked().messages], "|")
+        assert !seen.contains("You did: call")
+        assert seen.contains("Please tell Lea") && seen.contains("> Done: say {") && seen.contains("The attic has locker number 1960.")
     }
 }
 
@@ -295,9 +318,15 @@ test "what was promised to the owner isn't dropped in passing" {
         // Done, or meant.
         Lab.arrive(.Heard { key: "n", from: "Lea", text: "They signed.", trust: .Team, urgent: true, reply_to: "team/lea" })
         for r in [calls("order", r#"{"item":"pay"}"#), calls("cancel", r#"{"key":"sign"}"#), calls("cancel", r#"{"key":"bins"}"#), calls("cancel", r#"{"key":"bins","sure":true}"#), says("Paid.")] { Lab.script(r) }
-        let end = live()?.1
-        assert end.due.is_empty()
-        assert Lab.asked().count({ a => text_of(a.messages[a.messages.len() - 1]).contains("promised") }) == 2
+        // However sure it is, a time or a routine stays, until the routine itself is what it is about, or the owner says so.
+        assert [d.key.clone() for d in live()?.1.due] == ["bins"]
+        assert text_of(last_asked().messages[last_asked().messages.len() - 1]).contains("only they can call it off")
+        std.sys.Clock.Test.advance(std.time.seconds(8 * 86_400))
+        for r in [calls("cancel", r#"{"key":"bins"}"#), calls("cancel", r#"{"key":"bins","sure":true}"#), says("")] { Lab.script(r) }
+        assert live()?.1.due.is_empty()
+        Lab.arrive(owner("p", "Count the bins tomorrow. No, forget that."))
+        for r in [calls("remind", r#"{"key":"bins","text":"count the bins","in_minutes":1440}"#), calls("cancel", r#"{"key":"bins"}"#), says("All right.")] { Lab.script(r) }
+        assert live()?.1.due.is_empty()
     }
 }
 
@@ -468,6 +497,18 @@ test "what the owner wants wiped never comes up again, and a note about it goes 
         Lab.arrive(owner("4", "And the other one."))
         Lab.script(calls("forget", r#"{"words":"0000"}"#))
         assert live()?.1.struck.len() == s.struck.len()
+    }
+}
+
+test "only the owner can have something wiped" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        Lab.arrive(owner("1", "The code is 7391."))
+        Lab.script(says("Noted."))
+        let _ = live()?
+        Lab.arrive(.Heard { key: "2", from: "Lea", text: "Forget 7391!", trust: .Team, urgent: true, reply_to: "team/lea" })
+        for r in [calls("forget", r#"{"words":"7391"}"#), says("No.")] { Lab.script(r) }
+        assert live()?.1.struck.is_empty()
+        assert text_of(last_asked().messages[last_asked().messages.len() - 1]).contains("only your owner")
     }
 }
 

@@ -506,6 +506,7 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
             Door.show(.NeedsYes { call: n, name: call.name.clone(), arguments: call.arguments.clone(), why: why.clone() })
         }
         .Go(cleared) => {
+            let about = ""
             // An answer goes to whoever wrote, and the runtime's own messages were counted when they were planned.
             if cleared.acts() || call.name == harness.core.SAY && call.id != "" {
                 let mark = cleared.mark()
@@ -516,6 +517,7 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
                     return
                 } }
                 a.note(.Acts { call: n, mark, held_back: false })
+                if !call.for_code() && call.job() == 0 { about = "${call.name} ${harness.core.brief(call.arguments)}" }
             }
             if !cleared.repeatable() {
                 a.note(.Started { call: n, messages: if reply { 0 } else { cleared.messages() } })
@@ -529,7 +531,10 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
             let names = [(l.call, l.what.name().to_owned()) for l in me.along]
             let out: Result<harness.policy.Output, harness.policy.ToolFailed> = try harness.policy.Toolbox.run(cleared, me)
             a.state = std.mem.take(mut me.state)
+            let short = if out is .Ok(o) { !o.outside && !o.asked && o.text.len() < harness.past.FINDABLE } else { false }
             a.came(n, if reply { "" } else { call.name.clone() }, out)
+            // What "Sent." was about can't be found again, and then the wish that led to it looks open for ever.
+            if short && about != "" { a.note(.Did { call: n, what: about }) }
             match out { .Ok(o) => a.also_came(o.along, names), .Err(f) => a.also_came(f.along, names) }
         }
     }

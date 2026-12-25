@@ -400,6 +400,14 @@ test "a turn looks things up once, and only when there is more than what is in s
     assert next(s, rules, s.at + 60_000) is .Gather { fresh: false }
 }
 
+test "what failed isn't among the things it did" {
+    let two = Event.Replied { reply: .{ parts: [.Call { id: "a", name: "pay", arguments: "{}" }, .Call { id: "b", name: "book", arguments: "{}" }], usage: .{}, stop: .Calls }, cost: 0 }
+    let s = after([heard("k", "Pay and book.", .Owner), ask(), two, .Finished { call: 1, text: "503", failed: true }, .Finished { call: 2, text: "ok", failed: false }, ask(), acts(), .Finished { call: 3, text: UNKNOWN, failed: true }, ask(), says("Booked.")])
+    s.apply(.{ at: s.at, event: .Gathered { fresh: true, keep: 1_000, notes: 100, text: "" } })
+    let seen = all_text(s)
+    assert seen.contains("call 1: pay {} (failed); call 2: book {}; call 3: act {} (cut off, may have happened)")
+}
+
 test "a conversation with wiped words in it isn't carried on" {
     let said: Vec<Event> = [heard("k", "the code is 4711", .Team), ask(), says("4711, I see")]
     let whole = after(said.clone())

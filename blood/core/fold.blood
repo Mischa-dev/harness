@@ -86,6 +86,14 @@ fn State.put_away(mut s: State, keep: u64) {
                 _ => {}
             }
         }
+        // What failed wasn't done, and what was cut off may have been. The agent mustn't take one for the other.
+        let k = turns[n].numbers.len()
+        for p in m.parts {
+            if p is .Result { failed, text, .. } {
+                if failed && k < turns[n].did.len() && turns[n].did[k] != "" { turns[n].did[k].push(if text.starts_with(UNKNOWN) { " (cut off, may have happened)" } else { " (failed)" }) }
+                k += 1
+            }
+        }
         turns[n].numbers.append_cloned(m.calls)
         if m.role == .Agent {
             answered = !m.parts.any { p => p is .Call { .. } }

@@ -32,6 +32,10 @@ struct Passage {
     at: i64
     who: str
     text: str
+    /// It goes on after this, and whoever reads it has to know that.
+    more: bool = false
+    /// There are others like it that were left out.
+    others: bool = false
 }
 
 /// A passage that shares a word with the question, before anyone has decided to read it. There can be
@@ -206,7 +210,7 @@ fn Search.look(mut s: Search, n: u32, at: i64, who: str, text: str) {
             }
         }
         let kind = kind_of(who, piece, low)
-        if kind & RULE != 0 || s.shared.len() > from { s.texts.push(.{ n, part: nth.to_u64(), at, who: who.clone(), text: piece.clone() }) }
+        if kind & RULE != 0 || s.shared.len() > from { s.texts.push(piece_of(text, part, .{ n, part: nth.to_u64(), at, who: who.clone(), text: "" })) }
         let print = if s.shared.len() > from { Print.of(low) } else { Print {} }
         s.passed(.{ n, part: nth, place: 0, own: s.texts.len().to_u32(), words: count, from: 0, to: 0, long: piece.len().to_u32(), print, boost: 1.0 }, from, kind)
     }
@@ -281,13 +285,17 @@ const MOST_LOOKED_AT: u64 = 128
 /// The best of `from` that fit in `room` bytes and aren't in sight, oldest first.
 fn Search.chosen(s: Search, from: Vec<Hit>, room: u64, seen: str, src: Source) -> Vec<Passage> needs { harness.store.Shelf } fails { std.sys.IoError } {
     let out: Vec<Passage> = []
-    let kinds: Vec<Print> = []
+    let kinds: Vec<(Print, u64)> = []
     let left = room
     let lent = false
     for h in from {
         if left < LABEL { break }
-        if !src.rules && (h.long.to_u64() + LABEL > left || kinds.count({ k => alike(k, h.print) }) >= 2) { continue }
-        for p in src.read(s, h)? {
+        if !src.rules && h.long.to_u64() + LABEL > left { continue }
+        if !src.rules && enough(kinds, h.print, h.long.to_u64(), if src.asked { room } else { 0 }) is .Some(i) { out[i].others = true; continue }
+        let read = src.read(s, h)?
+        for p in mut read {
+            // Rather half a list than none.
+            if !src.rules && p.text.len() + LABEL > left { p.text = p.text[..h.long.to_u64()].clone(); p.more = true }
             // One list of rules may take as much again.
             let much = p.text.len() + LABEL
             if much > left {
@@ -296,14 +304,22 @@ fn Search.chosen(s: Search, from: Vec<Hit>, room: u64, seen: str, src: Source) -
                 left = much
             }
             let print = if src.rules { Print.of(p.text.lower()) } else { h.print }
-            if src.rules && kinds.count({ k => alike(k, print) }) >= 2 || seen.contains(p.text) || src.rules && out.any({ o => o.n == p.n && o.text.contains(p.text) }) { continue }
+            if src.rules && enough(kinds, print, p.text.len(), 0) is .Some(_) || seen.contains(p.text) || src.rules && out.any({ o => o.n == p.n && o.text.contains(p.text) }) { continue }
             left -= much
-            kinds.push(print)
+            kinds.push((print, p.text.len()))
             out.push(p.clone())
         }
     }
     in_order(mut out)
     out
+}
+
+/// Whether there are two like this, and all of them would take more than a quarter of the `room`. Five receipts have five numbers.
+/// The last of them is where to say that there are more.
+priv fn enough(kinds: Vec<(Print, u64)>, print: Print, long: u64, room: u64) -> Option<u64> {
+    let (n, bytes, last) = (0u64, long, 0u64)
+    for i in 0..kinds.len() { if alike(kinds[i].0, print) { n += 1; bytes += kinds[i].1; last = i } }
+    if n >= 2 && bytes > room / 4 { .Some(last) } else { .None }
 }
 
 /// Where the text of a passage comes from.
@@ -313,6 +329,8 @@ struct Source {
     rules: bool = false
     /// Messages that the turn shows anyway, by their keys.
     waiting: Vec<str> = []
+    /// Somebody looks for just this, so more of one kind may come.
+    asked: bool = false
 }
 
 /// The passage with its text, or its sentences. Nothing if it isn't there any more.
@@ -329,10 +347,9 @@ priv fn Source.read(s: Source, all: Search, h: Hit) -> Vec<Passage> needs { harn
                     let all = passages(text)
                     if p.part <= all.len() {
                         let at = all[p.part - 1]
-                        let end = if s.rules { list_end(text, at.0, at.1) } else { at.1 }
-                        p.text = text[at.0..end].clone()
                         p.at = e.at
                         p.who = who
+                        p = piece_of(text, at, p)
                         found = true
                     }
                 }
@@ -342,6 +359,13 @@ priv fn Source.read(s: Source, all: Search, h: Hit) -> Vec<Passage> needs { harn
         if !found { return [] }
     }
     if s.rules { rules_in(p) } else { [p] }
+}
+
+/// The passage with its words. Half a list looks like a whole one, so its rest comes too.
+priv fn piece_of(text: str, at: (u64, u64), p: Passage) -> Passage {
+    // Most are the whole text.
+    let end = if at.1 == text.len() { at.1 } else { list_end(text, at.0, at.1) }
+    .{ n: p.n, part: p.part, at: p.at, who: p.who.clone(), text: text[at.0..end].clone(), more: end < text.len() && text[end..].trim() != "" }
 }
 
 /// The most of a list that comes along with what announces it.
@@ -382,6 +406,8 @@ priv fn rules_in(p: Passage) -> Vec<Passage> {
         done = i + 1
         if i > 0 && to - all[i - 1].0 <= FEW { from = all[i - 1].0 }
         while done < all.len() && all[done].1 - from <= FEW { to = all[done].1; done += 1 }
+        // Without what it isn't about, a rule is another one, however long that is.
+        while done < all.len() && limits(whole[all[done].0..all[done].1].lower()) { to = all[done].1; done += 1 }
         // "These are the rules:" says nothing without the list.
         let list = list_end(whole, from, to)
         while done < all.len() && all[done].1 <= list { to = all[done].1; done += 1 }
@@ -389,6 +415,7 @@ priv fn rules_in(p: Passage) -> Vec<Passage> {
         // Several from one passage stay in their order.
         one.part = p.part * 1_000 + out.len()
         one.text = whole[from..to].trim().clone()
+        one.more = p.more || to < whole.trim().len()
         out.push(one)
     }
     out
@@ -516,7 +543,7 @@ fn recall_from(name: str, struck: Vec<u32>, words: str, before: i64, most: u64, 
     s.q.add(words, 1.0)
     let .Some(last) = last_of(name)? else { return [] }
     s.find(last, .{ hidden: struck.clone(), before, notes: true, marks }, 0.1)?
-    [line(p, offset) for p in s.chosen(s.hits, most, "", .{ last: .Some(last.clone()) })?]
+    [line(p, offset) for p in s.chosen(s.hits, most, "", .{ last: .Some(last.clone()), asked: true })?]
 }
 
 /// The numbers of everything that has these words in it, with the runtime's own records of it.
@@ -596,7 +623,7 @@ priv fn Question.shares(q: Question, text: str) -> bool {
 
 priv fn has_words(e: harness.core.Event, low: str) -> bool {
     match e {
-        .Heard { text, .. } | .Digested { account: text, .. } | .Noted { text, .. } | .Fetched { text, .. } | .Finished { text, .. } => text.lower().contains(low)
+        .Heard { text, .. } | .Did { what: text, .. } | .Digested { account: text, .. } | .Noted { text, .. } | .Fetched { text, .. } | .Finished { text, .. } => text.lower().contains(low)
         .Replied { reply, .. } => {
             for p in reply.parts {
                 if p is .Text(t) && t.lower().contains(low) { return true }
@@ -611,7 +638,7 @@ priv fn has_words(e: harness.core.Event, low: str) -> bool {
 
 /// Every line of it is marked, so nobody's words can pass for the runtime's own.
 priv fn line(p: Passage, offset: i32) -> str {
-    "\n[${harness.core.day_text(p.at + offset.to_i64() * 60_000)}] ${p.who}:\n${harness.core.quoted(p.text)}"
+    "\n[${harness.core.day_text(p.at + offset.to_i64() * 60_000)}] ${p.who}:\n${harness.core.quoted(p.text)}${if p.more { " [...]" } else { "" }}${if p.others { "\n(There are more like this. recall finds them.)" } else { "" }}"
 }
 
 /// The last two things that were said in the conversation.
@@ -636,6 +663,9 @@ priv fn with_odd(text: str) -> str {
     if odd == "" { text.clone() } else { "$text\n${harness.core.ODD}\n$odd" }
 }
 
+/// A shorter result says nothing by itself, and isn't kept for the lookup. If something was done outside, `Did` says what.
+pub const FINDABLE: u64 = 24
+
 /// Words that can be found again: who said them, and what. Outside words only as the reader told them.
 pub fn said(e: harness.core.Event) -> Option<(str, str)> {
     match e {
@@ -643,7 +673,8 @@ pub fn said(e: harness.core.Event) -> Option<(str, str)> {
         .Heard { from, text, trust, .. } => .Some((if trust == .Owner { harness.core.OWNER.clone() } else { harness.core.called(from, trust) }, text.clone()))
         .Digested { account, .. } => .Some(("a reader, about outside words", account.clone()))
         .Replied { reply, .. } => .Some(("you", reply.words()))
-        .Finished { call, text, failed: false } => if text.len() < 24 || text.starts_with(FOUND) || text.starts_with(FOUND_ONCE) { .None } else { .Some(("a result (call $call)", with_odd(text))) }
+        .Finished { call, text, failed: false } => if text.len() < FINDABLE || text.starts_with(FOUND) || text.starts_with(FOUND_ONCE) { .None } else { .Some(("a result (call $call)", with_odd(text))) }
+        .Did { call, what } => .Some(("you (call $call)", "Done: $what"))
         _ => .None
     }
 }
@@ -747,7 +778,12 @@ const REMARKS: [str; 21] = [
 /// A sentence that begins like this tells someone what to do.
 const ORDERS: [str; 11] = ["don't ", "please don't ", "stay ", "keep ", "stop ", "only ", "no ", "nobody ", "leave ", "again", "rule"]
 /// Before "always" and "never" these make it about somebody else.
-const OTHERS: [str; 12] = ["it's ", "is ", "was ", "are ", "were ", "he ", "she ", "they ", "it ", "that's ", "nearly ", "almost "]
+const OTHERS: [str; 14] = ["has ", "had ", "it's ", "is ", "was ", "are ", "were ", "he ", "she ", "they ", "it ", "that's ", "nearly ", "almost "]
+
+/// Whether a sentence takes something out of what was said just before. It is in small letters.
+priv fn limits(text: str) -> bool {
+    has_one(text, ["except", "exception", "exceptions", "unless", "other than", "apart from"]) || ["but ", "only "].any({ w => text.trim().starts_with(w) })
+}
 
 /// `text` is in small letters.
 priv fn is_rule(text: str) -> bool {
@@ -762,9 +798,11 @@ priv fn is_rule(text: str) -> bool {
 /// Whether one of these is there as whole words.
 priv fn has_one(text: str, of: [str]) -> bool {
     let b: [u8] = text
+    // Few words begin like one of these, so looking at that is nearly all there is to do.
+    let first: u32 = 0
+    for r in of { first = first | 1u32 << (r.byte(0) & 31).to_u32() }
     for at in 0..b.len {
-        if at > 0 && is_letter(b[at - 1]) { continue }
-        // Few begin with the same letter, so looking at that is nearly all there is to do.
+        if first >> (b[at] & 31).to_u32() & 1 == 0 || at > 0 && is_letter(b[at - 1]) { continue }
         for r in of {
             let end = at + r.len()
             if r.byte(0) != b[at] || end > b.len || !ends(b[..end], r) || end < b.len && is_letter(b[end]) { continue }

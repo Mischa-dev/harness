@@ -21,9 +21,9 @@ fn State.act(mut s: State, call: u64, mark: u64) {
 /// Whether it did anything outside in this turn, or told somebody something.
 pub fn State.did_something(s: State) -> bool { s.parts.acts.any({ a => a.at >= s.budget.last && a.worked }) }
 
-/// It is over. One that failed did nothing, and may be tried again.
-fn State.acted(mut s: State, call: u64, failed: bool) {
-    for a in mut s.parts.acts { if a.call == call { a.worked = !failed; if failed { a.mark = 0 } } }
+/// It is over. One that failed did nothing, and may be tried again. One that was cut off may have done it.
+fn State.acted(mut s: State, call: u64, text: str, failed: bool) {
+    for a in mut s.parts.acts { if a.call == call { a.worked = !failed; if failed && text != UNKNOWN { a.mark = 0 } } }
 }
 
 /// Whether it is of the kind that is done again and again: this turn began with a routine, or it waits for something every time,

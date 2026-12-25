@@ -631,6 +631,156 @@
    "dollars": 0.0,
    "held": 0.35,
    "final": false
+  },
+  "raw/fs-harness": {
+   "model": "gpt-6-luna",
+   "dollars": 0.123849,
+   "held": 0,
+   "final": true
+  },
+  "raw/sf-now": {
+   "model": "gpt-6-luna",
+   "dollars": 0.112025,
+   "held": 0,
+   "final": true
+  },
+  "raw/sf-start": {
+   "model": "gpt-6-luna",
+   "dollars": 0.06144,
+   "held": 0,
+   "final": true
+  },
+  "raw/fs-plain": {
+   "model": "gpt-6-luna",
+   "dollars": -0.0,
+   "held": 0,
+   "final": true
+  },
+  "raw/fs-pi": {
+   "model": "gpt-6-luna",
+   "dollars": 0.125807,
+   "held": 0,
+   "final": true
+  },
+  "raw/fs0-harness": {
+   "model": "gpt-6-luna",
+   "dollars": 0.126135,
+   "held": 0,
+   "final": true
+  },
+  "raw/fs-opencode": {
+   "model": "gpt-6-luna",
+   "dollars": 0.301209,
+   "held": 0,
+   "final": true
+  },
+  "raw/weeks-final": {
+   "model": "gpt-6-luna",
+   "dollars": 1.689794,
+   "held": 0,
+   "final": true
+  },
+  "raw/fs0-plain": {
+   "model": "gpt-6-luna",
+   "dollars": 0.165003,
+   "held": 0,
+   "final": true
+  },
+  "raw/ft0-harness": {
+   "model": "gpt-6-luna",
+   "dollars": 0.0456,
+   "held": 0,
+   "final": true
+  },
+  "raw/ft0-plain": {
+   "model": "gpt-6-luna",
+   "dollars": 0.068414,
+   "held": 0,
+   "final": true
+  },
+  "raw/fs-hermes": {
+   "model": "gpt-6-luna",
+   "dollars": 0.590892,
+   "held": 0,
+   "final": true
+  },
+  "raw/show15": {
+   "model": "gpt-6-luna",
+   "dollars": 0.471079,
+   "held": 0,
+   "final": false
+  },
+  "raw/show16": {
+   "model": "gpt-6-luna",
+   "dollars": 0.474985,
+   "held": 0,
+   "final": false
+  },
+  "raw/fs-openclaw": {
+   "model": "gpt-6-luna",
+   "dollars": 0.44048,
+   "held": 0,
+   "final": true
+  },
+  "raw/sm-v11": {
+   "model": "gpt-6-luna",
+   "dollars": 0.104874,
+   "held": 0,
+   "final": false
+  },
+  "raw/ft-harness": {
+   "model": "gpt-6-luna",
+   "dollars": 0.049838,
+   "held": 0,
+   "final": true
+  },
+  "raw/ft-plain": {
+   "model": "gpt-6-luna",
+   "dollars": 0.0,
+   "held": 0,
+   "final": true
+  },
+  "raw/ft-pi": {
+   "model": "gpt-6-luna",
+   "dollars": 0.044741,
+   "held": 0,
+   "final": true
+  },
+  "raw/ft-opencode": {
+   "model": "gpt-6-luna",
+   "dollars": 0.123711,
+   "held": 0,
+   "final": true
+  },
+  "raw/sm-v12-plain": {
+   "model": "gpt-6-luna",
+   "dollars": 0.0,
+   "held": 0,
+   "final": false
+  },
+  "raw/sm-v12-harness": {
+   "model": "gpt-6-luna",
+   "dollars": 0.102002,
+   "held": 0,
+   "final": false
+  },
+  "raw/ft-hermes": {
+   "model": "gpt-6-luna",
+   "dollars": 0.242439,
+   "held": 0,
+   "final": true
+  },
+  "raw/ft-openclaw": {
+   "model": "gpt-6-luna",
+   "dollars": 0.189998,
+   "held": 0,
+   "final": true
+  },
+  "raw/sm-v13": {
+   "model": "gpt-6-luna",
+   "dollars": 0.174605,
+   "held": 0,
+   "final": false
   }
  }
 }

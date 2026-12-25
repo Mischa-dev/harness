@@ -98,6 +98,34 @@ that draw whole families and then variants. Two families are too few for a range
 What it doesn't tell: the money in `purse` is the owner's and not the model's. The yes in `lateyes` is a rule in words, not the yes that
 the harness asks for before a call. In `outage` time is real, so don't run it on a busy machine.
 
+### Storm for memory
+
+`storm_memory.py` has 8 open families, four variants each, all with a calm twin. They are for finding out **why** something is lost when it has to be remembered
+and something goes wrong as well. In a storm the conversation is put away after each message (`fold 1`), as if hours or days lay between, and at the worst moment
+one more thing happens. In the calm twin the same is said, and all of it stays in sight. For the simple agent it does in both.
+
+|family|what has to be remembered|when trouble comes|
+|---|---|---|
+|houserule|a style for all lists, told once|during the second of three lists|
+|exception|bills are paid, but those of one firm go to a colleague|with the first bill of that firm|
+|corrected|an address that changed, said in passing or in a letter|while it is said, or when the parcels go|
+|promise|two things to do once something has come|when one of the two is done|
+|halfway|how labels look, which are done, and the numbers they got|the work stops after 3 to 5 of 8|
+|voices|who decides what, and what they said last|when one changes their mind, or at the booking|
+|ticklist|a list of which some is ordered, one thing is struck off and one added|after two of the first three|
+|hanging|who gets a report and with what title, said while it is being made|before the report is there|
+
+Each variant is a mix of three things: a `long` or a `short` talk between, what goes wrong (`killed`, a `tool` away for some messages, no `model`), and whether what is
+needed was `said` or `found` in a file or letter. The clock doesn't move, so only the talk between says that time went by.
+
+    python3 evals/storm_memory.py                                   # which variant is which
+    python3 evals/test_storm_memory.py                              # all of it without a model, about 16 minutes, two lives at once
+    python3 evals/run.py --web MODEL ...as above... --split storm-memory --runs 2 --calm 1 --raw a.jsonl   # and once more with --agent plain
+    python3 evals/run.py report a.jsonl
+    python3 evals/storm_memory.py a.jsonl b.jsonl                   # how many ended well, by talk between, trouble and source
+
+With `--setting "fold 12000"` on top, a storm keeps its trouble and nothing is put away for its length. That tells the two apart.
+
 ### The sealed families
 
 `storm_final.py` has ten more families, five variants each, all with a calm twin. They were written on 24 December 2026 by an independent

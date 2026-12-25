@@ -24,6 +24,17 @@ test "the owner who sees what was done knows what again means" {
     assert an_hour_on(before, [asks("owner", .Owner, "owner"), ask()]).did_before(5, 0) is .Some(_)
 }
 
+test "what was cut off may have been done, so it isn't just done again, and what failed is" {
+    for (text, held) in [(UNKNOWN, true), ("503", false)] {
+        let s = after([asks("owner", .Owner, "owner"), ask(), cups(), .Acts { call: 1, mark: 5, held_back: false }, .Finished { call: 1, text: text.clone(), failed: true }, ask(), replies("Hm.")])
+        s.apply(.{ at: s.at, event: .Gathered { fresh: true, keep: 0, notes: 100, text: "" } })
+        assert done_before(s, 0).contains("cups") == held && done_before(s, 0).contains("nobody knows if it worked") == held
+        assert (an_hour_on(s, [asks("owner2", .Owner, "owner"), ask()]).did_before(5, 0) is .Some(_)) == held
+        // In the same turn it has seen that, and may look and try again.
+        assert s.did_before(5, 0) is .None
+    }
+}
+
 test "what is done every time isn't held back" {
     let order = cups()
     // It ordered cups in an earlier conversation. Now it means to do it again.

@@ -111,6 +111,10 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
                 fail problem("you have no $key")
             }
             if !me.state.due.any({ d => d.key == key }) { fail problem("there is no reminder with that key") }
+            // Told only to be sure, a model that is mixed up is sure five times in a row. A routine may end itself.
+            if promised(me, key) is .Some(d) && !(d.at == harness.core.NEWS && d.repeat == .Once) && !(if me.state.turn is .Some(t) { t.again } else { false }) {
+                fail problem("it stays for the next time, as it should: your owner asked for it, and only they can call it off: ${harness.core.brief(d.text)}. Nobody has to hear of that")
+            }
             // What it did in this turn may have been just that.
             if promised(me, key) is .Some(d) && !is_yes(args, "sure") && (d.repeat != .Once || !me.state.did_something()) {
                 fail problem("it stays, because you promised it to your owner, who hasn't called it off here: ${harness.core.brief(d.text)}. If it is done for good, or was called off, cancel it again with `sure`: true")
@@ -125,6 +129,10 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
         }
         "forget" => {
             let words = text(args, "words").trim().clone()
+            // It can't be taken back. What a part does outside of a turn, the owner has allowed it.
+            if words != "" && me.state.turn is .Some(t) && !t.asked && !harness.core.is_owner(t.reply_to) {
+                fail problem("only your owner can have words wiped, and nobody else, and they didn't ask for it now. A note you can drop by its `key`")
+            }
             let events = forget(me.name, me.state.notes, key, words)?
             let n: u64 = 0
             for e in events { if e is .Struck { entries } { n = entries.len() } }

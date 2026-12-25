@@ -42,6 +42,11 @@ Fifth raise, after 28 more simulated weeks ([journal](journal.md#six-simulated-w
   asked for isn't dropped in passing. Each of them does what it is there for on recorded requests. Together they didn't raise the share of promises kept, which stayed at 84%. We keep them because a payment that nobody
   asked for yet weighs more than a late one, and that is a judgement and no measurement.
 
+Sixth raise, for `tiny` and the library, after the final judgement ([journal](journal.md#after-the-judgement-24-december-2026)):
+
+- **Seven repairs to what an agent is told about its own past, 7 KB.** On open tasks with labels to print, 1 of 4 lives ended well before and 6 of 8 since. On the way the search for rule words, which was 13% of
+  a turn, was made to look at first letters only. So a turn is cheaper than before all of these raises: 256,520 instructions, and 260,725 in the baseline.
+
 What runs only while someone uses it is a program of its own: `chat` 872 KB, `web` 345, `harness-part` 1,649, `telegram` 490, `webhook` 500. Everything an installation can have is 6.4 MB, and has a budget too.
 
 What the raises did not cost, from `tools/gate.py --exact`:

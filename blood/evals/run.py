@@ -9,6 +9,7 @@
 
 Of --split storm each family has six variants, and each of those a calm twin. `--runs 2 --calm 1` lives the calm ones once, and the
 report counts what trouble costs. --split storm-trial has other variants, to see first which tasks are too hard without any trouble.
+--split storm-memory has 8 families of its own, open, in which something has to be remembered meanwhile.
 --split storm-final has other families, and is sealed: of it, as of --split final, only counts are shown.
 
 A setup is --agent, --setting LINE, --model-setting LINE, --bin FOLDER and --pack FOLDER. --runs lives each
@@ -21,7 +22,7 @@ import forward
 from life import Broke, Harness, Meter, Plain, TookTooLong
 from tasks import KINDS, Scripted
 
-SPLITS = {"dev": "dev_tasks", "final": "final_tasks", "repos": "repos", "letters": "letters", "letters-trial": "letters", "keep": "keep_tasks", "storm": "storm", "storm-trial": "storm", "storm-final": "storm_final"}
+SPLITS = {"dev": "dev_tasks", "final": "final_tasks", "repos": "repos", "letters": "letters", "letters-trial": "letters", "keep": "keep_tasks", "storm": "storm", "storm-trial": "storm", "storm-memory": "storm_memory", "storm-final": "storm_final"}
 SEALED = ("final", "storm-final")   # what nobody may learn anything of but counts, also not from a report or a comparison
 DRAWS = 5000
 

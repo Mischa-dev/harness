@@ -91,7 +91,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
         .Again { call } => s.set_phase(call, .Waiting)
         .Acts { call, mark, held_back } => if held_back { s.doubt(mark) } else { s.act(call, mark) }
         .Finished { call, text, failed } => {
-            s.acted(call, failed)
+            s.acted(call, text, failed)
             let code = s.calls.any({ c => c.n == call && c.for_code() }) || s.aside.any({ c => c.n == call && c.for_code() })
             s.set_phase(call, .Done { text: if code { text.clone() } else { view(text, call) }, failed })
             s.collect()
@@ -238,7 +238,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
         }
         .Put { .. } | .Added { .. } | .Nudged { .. } | .Began { .. } | .Thinks { .. } | .Wished { .. }
         | .Learned { .. } | .Parked { .. } | .Woke { .. } | .Settled { .. } | .Took { .. } => s.apply_part(entry.event)
-        .Trouble { .. } => {}
+        .Trouble { .. } | .Did { .. } => {}
         .Model { id } => s.model = id.clone()
         .Attached { key, call, trust, about } => s.attach(key, call, trust, about)
         .Spoke => s.budget.unasked = s.budget.unasked.saturating_add(1)
