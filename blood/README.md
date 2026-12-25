@@ -67,15 +67,15 @@ The last run, on a virtual machine with 4 cores at 2.1 GHz and a pretend model t
 | | Aim | Measured |
 | --- | --- | --- |
 | A million agents at rest | possible | yes: 43 MB, and 0.4 ms from a message to the answer (99% under 1.9), in the test host |
-| Each more agent, with 1,000 | 128 bytes | 168 (70 to 201) bytes, and about 40 with a million. **Missed** by the middle of five rounds |
-| Memory of one agent, both programs | 2 MB | 0.9 MB of their own. **Missed** if shared pages count: 3.6 MB. With TLS, as real providers need it, 2 and 9.5 MB |
-| Opening an agent with 1,100 turns | 250 µs | 155 (154 to 241) µs |
-| Searching 10,000 and 1,000,000 messages | 1 and 10 ms | 0.3 and 6.1 ms. For a word that is in every message 68 ms |
+| Each more agent, with 1,000 | 128 bytes | 49 (−78 to 221) bytes: with so few it is lost in the noise. About 40 with a million |
+| Memory of one agent, both programs | 2 MB | 0.9 MB of their own. **Missed** if shared pages count: 3.7 MB. With TLS, as real providers need it, 2 and 9.5 MB |
+| Opening an agent with 1,100 turns | 250 µs | 155 (150 to 159) µs |
+| Searching 10,000 and 1,000,000 messages | 1 and 10 ms | 0.3 and 4.4 ms. For a word that is in every message 76 ms |
 | Processor at rest | none | none |
 | Average request in a long life | 5 KB | **missed:** 12.2 KB. It was 172 |
 | Smallest agent, and everything installed | 250 KB, 1.5 MB | **missed:** 873 KB, 2.6 MB, and 6.5 MB with every face and channel |
-| Start | 1 ms | **missed:** 2.2 (2.0 to 2.4) ms |
-| The harness's part of a turn | 250 µs | **missed:** 752 (608 to 844) µs after 100 turns, with writes that must reach the disk, which this one confirms in 0.04 ms. 357 without a disk |
+| Start | 1 ms | **missed:** 2.1 (1.7 to 2.4) ms |
+| The harness's part of a turn | 250 µs | **missed:** 639 (607 to 1,208) µs after 100 turns, with writes that must reach the disk, which this one confirms in 0.04 ms. 323 without a disk |
 
 [The journal](docs/journal.md) says why each was missed, and what else went wrong.
 

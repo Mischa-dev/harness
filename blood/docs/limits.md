@@ -66,7 +66,7 @@ A running harness also uses these:
 
 - **The store takes 7 to 20 times the size of the words.** 7 with long answers and 20 with short ones, after 1,100 turns and after 9,900: 67 MB for a year of 27 short turns a day. What was looked up for a turn is kept with it, about 2.5 KB, so that it can be seen later and sent again as it was. Old states are only cleared away once there are 64 MB of them. This page said "about three times" before, from [a benchmark](research/speed.md#its-benchmark-on-the-same-machine) in which nothing is looked up.
 - An answer takes 2 to 3 ms and not less than one. It waits for the disk three times, one after the other, looks through the past, and wakes the agent twice. The disk of the machine that was measured says after 0.04 ms that something is safe. On one that needs 10 ms, an answer takes 33.
-- A burst of messages to 500 agents at once takes 317 ms. The first version, which had no store, took 172.
+- A burst of messages to 500 agents at once takes 323 ms. The first version, which had no store, took 168.
 - A request of a long life has 12.2 KB on average, and had 10.3 before notes and rules grew.
 - A search for a word that is in every message still goes through all of them: about 94 ms and 100 MB for a million messages, and under 1 ms for 10,000.
 - **A turn gets slower as a life gets longer.** With a model that answers at once and without a disk, half of all turns take less than 1.7 ms after 1,100 turns and 4.7 after 9,900 with short answers, or 14 with long ones. Nearly all of it is the lookup, going through the lists of common words.
