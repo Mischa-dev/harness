@@ -245,11 +245,28 @@ fn Guests.answer(mut g: Guests, answers: Vec<(u64, str)>) {
     }
 }
 
+/// Cuts off those who have stopped reading, until the rest fit. When all get one long line, everyone is behind for a moment.
+fn Guests.make_room(mut g: Guests, now: i64) {
+    let all: u64 = 0
+    for c in g.clients { if !c.gone { all += c.output.len() } }
+    while all > ALL_BEHIND {
+        let worst: Option<u64> = .None
+        for i in 0..g.clients.len() {
+            if !g.clients[i].gone && now - g.clients[i].moved >= STUCK && (worst is .None || g.clients[i].moved < g.clients[worst ?? 0].moved) { worst = .Some(i) }
+        }
+        let .Some(i) = worst else { return }
+        all -= g.clients[i].output.len()
+        g.clients[i].gone = true
+    }
+}
+
 /// Waits until something happens, or for `patience`, and hears everyone out. False when one says to
 /// quit.
 fn Guests.attend(mut g: Guests, mut poller: std.sys.Poller, listener: std.os.Fd, patience: Option<u64>, mut calls: Calls) -> bool
     needs { Office, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, std.os.Libc, harness.wire.Responses } fails { std.sys.IoError } {
-    for i in 0..g.clients.len() { g.clients[i].flush(mut poller) }
+    let now = std.sys.Clock.wall().ns / 1_000_000
+    for i in 0..g.clients.len() { g.clients[i].flush(now, mut poller) }
+    g.make_room(now)
     let _ = std.sys.Poll.wait(mut poller, mut g.events, patience)?
     for e in g.events {
         if e.token.raw == LISTENER {

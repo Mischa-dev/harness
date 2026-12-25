@@ -64,14 +64,18 @@ A running harness also uses these:
 
 ## Measured, and not as good as hoped
 
-- **The store takes about three times the size of the words.** 159 KB for 54 KB in [Infinity's benchmark](research/speed.md#its-benchmark-on-the-same-machine), where Infinity takes 104. The state repeats the conversation that the log has too.
-- An answer takes 2 to 3 ms and not less than one. It waits for the disk, looks through the past, and wakes the agent twice.
-- Without a disk it takes about 0.05 ms longer than the fixed baseline, 5 to 7%, though it computes less. [Nobody knows why](journal.md#what-the-last-measurements-found-25-december-2026).
+- **The store takes 7 to 20 times the size of the words.** 7 with long answers and 20 with short ones, after 1,100 turns and after 9,900: 67 MB for a year of 27 short turns a day. What was looked up for a turn is kept with it, about 2.5 KB, so that it can be seen later and sent again as it was. Old states are only cleared away once there are 64 MB of them. This page said "about three times" before, from [a benchmark](research/speed.md#its-benchmark-on-the-same-machine) in which nothing is looked up.
+- An answer takes 2 to 3 ms and not less than one. It waits for the disk three times, one after the other, looks through the past, and wakes the agent twice. The disk of the machine that was measured says after 0.04 ms that something is safe. On one that needs 10 ms, an answer takes 33.
 - A burst of messages to 500 agents at once takes 317 ms. The first version, which had no store, took 172.
 - A request of a long life has 12.2 KB on average, and had 10.3 before notes and rules grew.
 - A search for a word that is in every message still goes through all of them: about 94 ms and 100 MB for a million messages, and under 1 ms for 10,000.
-- The lookup before a turn gets slower as a life gets longer: 3.1 ms after 9,900 turns and 5.9 after 29,700, without a disk. At the start of a life it is 0.03.
+- **A turn gets slower as a life gets longer.** With a model that answers at once and without a disk, half of all turns take less than 1.7 ms after 1,100 turns and 4.7 after 9,900 with short answers, or 14 with long ones. Nearly all of it is the lookup, going through the lists of common words.
 - It goes by words. On questions that nobody had seen, the answer was in sight for about three in four. [The journal](journal.md) has the details.
 - In the first month of a life, sending the whole conversation shows more than looking things up: 38 of 42 answers were in sight, and 29 with the lookup. The setting `keep` gives that back, for about four times the bytes.
-- After thousands of turns one agent's process holds up to about 8 MB, from 2.7 at the start. It stops growing there. Most of it is memory that was freed and that the allocator keeps.
+- After thousands of turns one agent's process holds up to 11 MB while it talks, and 2 to 4 MB when it rests, from 1.3 at the start. All threads take their memory from one place for that, which costs 0.15 ms per turn when eight agents work at the same moment. With TLS, which a real provider needs, the broker takes about 1 MB of its own more, and 6 MB with the shared pages of OpenSSL.
 - After a burst of 500 agents at once the process holds about 10 MB.
+- A message of 4 MB takes 0.4 s in the turn after it. Then its words are sorted, and a turn takes as long as any other.
+- Each note adds about 10 microseconds to every turn, because all of them are looked through.
+- `harness show` and the search in the page read a whole life: 0.1 s after 9,900 turns. While several clients do that without a pause, other agents take 14 to 18 ms for a turn and not 2.
+- A file of 20 MB in a message holds up all others for some 70 ms, once.
+- `harness copy` of a life of 9,900 turns takes 2 s.

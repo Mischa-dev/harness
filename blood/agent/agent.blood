@@ -38,6 +38,8 @@ pub struct Agent {
     priv kept: u64
     /// How many things had happened to it when its marks were last looked after.
     priv marked: u32
+    /// How many bytes were written since then.
+    priv unmarked: u64
 }
 
 pub fn Agent.state(a: Agent) -> view harness.core.State { a.state }
@@ -80,7 +82,7 @@ pub fn relive(name: str) -> Option<harness.core.State> needs { harness.store.She
 
 priv fn read(name: str, whole: bool) -> Option<Agent> needs { harness.store.Shelf } fails { std.sys.IoError, Unreadable } {
     let .Some(k) = harness.store.Shelf.find(name, whole)? else { return .None }
-    let a = Agent { name: name.clone(), state: .{}, last: k.last, count: 0, took: k.last.head.took, unsaved: std.bytes.Bytes.new(), waiting: 0, tail: 0, kept: 0, marked: 0 }
+    let a = Agent { name: name.clone(), state: .{}, last: k.last, count: 0, took: k.last.head.took, unsaved: std.bytes.Bytes.new(), waiting: 0, tail: 0, kept: 0, marked: 0, unmarked: 0 }
     if k.state is .Some(b) {
         // Another version of this program kept it, so everything has to be read once more.
         if b.len() < 8 || std.bytes.load_u32_le(b, 0) != SHAPE { return read(name, true)? }
@@ -119,6 +121,7 @@ pub fn Agent.save_until(mut a: Agent, due: u64) needs { harness.store.Shelf } fa
     if a.waiting == 0 && a.took == a.last.head.took { return }
     a.last = harness.store.Shelf.note(a.last, a.count - a.waiting, due, a.took, a.unsaved)?
     a.tail += a.unsaved.len()
+    a.unmarked += a.unsaved.len()
     a.unsaved.clear()
     a.waiting = 0
 }
@@ -130,8 +133,9 @@ pub fn Agent.rest(mut a: Agent, due: u64) needs { harness.store.Shelf } fails { 
     if a.waiting == 0 && a.took == a.last.head.took { harness.store.Shelf.expect(a.name, a.took, due)? } else { a.save_until(due)? }
     if a.tail >= std.num.max<u64>(a.kept, SHORT) { a.keep()? }
     // Without its marks a search takes longer and finds the same, so a disk that fails here is no matter.
-    harness.past.keep_up(a.last, a.marked, a.count, a.waits()) catch { _ => {} }
+    harness.past.keep_up(a.last, a.marked, a.count, a.unmarked, a.waits()) catch { _ => {} }
     a.marked = a.count
+    a.unmarked = 0
 }
 
 /// The keys of messages that no turn has answered. Outside words count once a reader has told of them.

@@ -357,3 +357,42 @@ test "of two that say the same, the later one is found" {
         }
     }
 }
+
+test "a large text has its marks as soon as the agent rests, and a small one can wait" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let large = ""
+            while large.len() < 100_000 { large.push("The kettle in room ${large.len()} is fine. ") }
+            large.push("The glockenspiel went to Utrecht.")
+            for (name, text) in [("small", "The glockenspiel went to Utrecht."), ("large", large)] {
+                let a = harness.agent.Agent.open(name)?
+                a.note(.Heard { key: "k", from: "Owner", text: text.clone(), trust: .Owner, urgent: true, reply_to: "" })
+                for _ in 0..4u64 {
+                    a.note(.Asked { reserve: 0, offset: 0 })
+                    a.note(.Replied { reply: .{ parts: [.Text("Fine.")], usage: .{ input: 1, output: 1 }, stop: .Done }, cost: 0 })
+                }
+                a.rest(0)?
+                assert (marked(name)? > 0) == (name == "large")
+                assert gathered(name, "Where is the glockenspiel?")?.contains("Utrecht")
+            }
+        }
+    }
+}
+
+test "a copy has its marks from the beginning, and finds what the first one finds" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let x: u64 = 77
+            go_on("a", mut x, 600)?
+            assert harness.agent.copy("a", "b", std.u32.MAX)?
+            assert marked("b")? > 0
+            assert differs("b", mut x, [])? == ""
+            // Nothing is due for it because of that.
+            assert harness.store.Shelf.due(std.i64.MAX.to_u64(), 10)?.0.is_empty()
+        }
+    }
+}

@@ -787,3 +787,37 @@ work: the harness uses 10% less of the processor for an answer than the baseline
 
 **A request is 20% longer than this set's reference said,** 10,437 bytes and not 8,696, for the same 92% found. More notes are in sight since old promises were kept more often that way, and the rules grew. Both were decided on
 other sets and written down then. On this one they buy nothing, and the reference wasn't renewed, so the check failed for the first time today. It is renewed now. A whole life of requests is 12.2 KB on average, and was 10.3.
+
+## A performance engineer looks at it (25 December 2026)
+
+The last of the four reviews. Somebody new, who had only the program and the docs, was asked to find what the gate doesn't see. The gate had been green all along. Most of what they found we measured again ourselves.
+
+**A pasted book stopped the agent.** The turn after a message of 1 MB took 1.3 s, after 4 MB 18.5 s. For each of its passages the lookup copied all that came after it, only to see whether anything did, and in text without line ends
+it looked for the end of the line each time. The turns after it read all of it again, until 32 more things had happened. Now a large text has its marks as soon as the agent rests.
+
+| The next turn after a message of | Before | Now |
+| --- | --- | --- |
+| 1 MB | 1.3 s | 0.15 s |
+| 4 MB | 18.5 s | 0.4 s |
+| 6 MB | the connection was cut | 3.8 s |
+
+That connection was cut by a limit of 4 MB on what a client hasn't read yet, and a single line could be longer. Now only those are cut off who have also taken nothing for a second. A hundred clients that never read could have filled 400 MB
+together. Now they can fill 64.
+
+**A copy of an old agent began slowly.** `harness copy` left it without marks, so each of its first turns took about 1 s in a life of 9,900 turns and 100 MB. Now the copying takes 2 s instead of 0.5, and the first turn 16 ms.
+
+**An old agent kept its memory.** We had written that it stops at 8 MB. After a restart it was 14 to 18 MB, at rest as well, and nearly all of it was free. The allocator of glibc has a place of memory for each thread and doesn't give back what is free at
+the end of one, whatever its settings say. Now all threads share one, and it was 2 to 4 MB in each of 22 tries. The price: when eight agents compute at the same moment, a turn takes 1.95 ms and not 1.79, and a burst of 500 messages is
+taken in within 87 ms and not 75.
+
+**The docs were wrong in four places.** The store takes 7 to 20 times the words and not three. The disk here says after 0.04 ms that something is safe, and most don't. A year of talking makes a turn take 5 to 14 ms. And 0.9 MB is an agent without TLS.
+[Limits](limits.md) has the right numbers.
+
+**Six numbers are new in the gate,** so that none of this comes back unseen: a pasted text for each KB (1.6 million instructions, and 47.6 before), a turn after 3,000 others, what each note adds, each piece of a streamed answer, bytes kept for a byte said, and an
+old agent's memory at rest. The baseline was bad at some of them too, so they have fixed limits and aren't compared with it.
+
+**The 5 to 7% that nobody could explain belonged to the machine.** Yesterday's program, measured again today beside the baseline and today's, takes 0.958 times as long as the baseline (0.929 to 0.980), and today's 0.954 (0.941 to 0.972). Yesterday it was 1.075. Nothing in it changed, and
+what was different about the machine we don't know. An interval from one session only says how much one session varies. So a difference of a few percent in time counts from now on only if it is there on another day, and the exact counts stay the
+ones that decide.
+
+What we left as it is: the client's search reads the whole life (0.1 s after 9,900 turns), a turn waits for the disk three times, and a third of what a streamed piece costs is the standard library clearing 8 KB of memory for each wait. None of them is much beside a model.

@@ -236,6 +236,31 @@ def test_a_mistake_in_the_settings_names_its_line():
         h.edit("agents/ada/settings", lambda s: s.split("\n", 1)[1]); assert c.ask("now?") == "fine"
     finally: h.close()
 
+def test_a_very_large_message_is_taken_and_the_next_turn_is_quick():
+    h = Home(lambda a: say("got it"))
+    try:
+        c = h.start(); assert c.ask("The painter comes at noon. " * 220_000) == "got it"   # 6 MB, echoed to whoever watches
+        t = time.time(); assert c.ask("when does the painter come?") == "got it"; assert time.time() - t < 30, "it goes through the text again and again"
+        for _ in range(3): t = time.time(); c.ask("and now?")
+        assert time.time() - t < 1, "it goes through the text at every turn"
+    finally: h.close()
+
+def test_clients_that_do_not_read_are_cut_off_together_and_nobody_else():
+    h = Home(lambda a: say("got it"))
+    try:
+        c = h.start(); c.ask("a"); stuck = [Client(h.path + "/harness.sock") for _ in range(30)]
+        for s in stuck: s.send(watch="ada")
+        for s in stuck: s.until("kept", "watch")
+        # Less than any one of them may be behind, and more than all of them may.
+        assert c.ask("x" * 3_000_000) == "got it"; time.sleep(1.2)
+        for _ in range(3): assert c.ask("still there?") == "got it"
+        left = 0
+        for s in stuck:
+            try: s.until("said", "got it"); left += 1
+            except (ConnectionError, json.JSONDecodeError): pass
+        assert 15 <= left < 30, left
+    finally: h.close()
+
 def test_stop_ends_it_in_the_middle():
     h = Home(lambda a: (time.sleep(3), say("too late"))[1] if "long" in newest(a) and "short" not in newest(a) else say("ok"))
     try:

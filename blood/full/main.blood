@@ -50,6 +50,7 @@ pub fn main() -> u8 {
     provide { Machine, harness.hands.Files } {
         harness.hands.keep_files_here()
         harness.hands.open_as_many_as_possible()
+        harness.hands.share_memory()
         let args = std.os.args()
         let root = std.sys.Env.var("HARNESS_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.harness"
         let command = if args.is_empty() { "" } else { args[0].clone() }

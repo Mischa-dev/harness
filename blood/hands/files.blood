@@ -4,11 +4,20 @@ namespace harness.hands
 pub extern service Files {
     priv fn getrlimit(what: i32, mut now: Room) -> i32 = "getrlimit";
     priv fn setrlimit(what: i32, to: Room) -> i32 = "setrlimit";
+    priv fn mallopt(what: i32, value: i32) -> i32 = "mallopt";
 }
 
 /// How many files may be open: as things are, and the most this program may ask for.
 @repr(C)
 struct Room { now: u64 = 0, most: u64 = 0 }
+
+/// `M_ARENA_MAX` of glibc.
+const ARENAS: i32 = -8
+
+/// Every thread gets its memory from one place. With places of their own glibc never gives back what is free at the end
+/// of one, and an agent of 9,900 turns kept 16 MB at rest. It is 2 MB like this. When eight agents work at the same
+/// moment, a turn of 1.8 ms takes 0.15 longer.
+pub fn share_memory() needs { Files } { let _ = Files.mallopt(ARENAS, 1) }
 
 /// Each call that waits for a provider has a socket or two, and most systems give a program 1,024 unless it
 /// asks for more.

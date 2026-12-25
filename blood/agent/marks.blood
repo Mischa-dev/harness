@@ -18,6 +18,8 @@ const MARKS: u32 = 4
 const LONG: u32 = 64
 /// After how many more things there are new marks.
 const STEP: u32 = 32
+/// Or after this many bytes at once. Every turn would go through them again until then, at some 35 ms for a megabyte.
+const MUCH: u64 = 65_536
 /// A piece is closed when it has this many bytes.
 const PIECE: u64 = 65_536
 /// How much of the file is read at once.
@@ -184,10 +186,10 @@ priv fn Search.scan_piece(mut s: Search, b: [u8], words: [u8; 512], w: Where) {
 }
 
 /// Makes the marks for what has none yet, if that is worth it. `was` is how many things had happened
-/// when somebody last looked. A message that is `waiting` for its turn mustn't be found by that turn, so
+/// when somebody last looked, and `much` how many bytes came since. A message that is `waiting` for its turn mustn't be found by that turn, so
 /// the marks end before the first of those.
-pub fn keep_up(last: harness.store.Last, was: u32, count: u32, waiting: Vec<str>) needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
-    if count < LONG || was / STEP == count / STEP && was >= LONG { return }
+pub fn keep_up(last: harness.store.Last, was: u32, count: u32, much: u64, waiting: Vec<str>) needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
+    if much < MUCH && (count < LONG || was / STEP == count / STEP && was >= LONG) { return }
     let (size, known, tail): (u64, u32, u64) = (0, 0, 0)
     // If something is wrong with it, or it is about a life that isn't this one, everything begins again.
     if last_piece(last)? is .Some((p, long)) {

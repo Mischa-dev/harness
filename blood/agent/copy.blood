@@ -38,7 +38,12 @@ pub fn copy(from: str, to: str, until: u32) -> bool needs { harness.store.Shelf,
     }?
     pack(.{ at: now, event: .Parted { from: from.clone() } }, mut body)
     life.push(.{ before, body })
-    harness.store.Shelf.born(to, 0, life, [])?
+    let long: u64 = 0
+    for l in life { long += l.body.len() }
+    if !harness.store.Shelf.born(to, 0, life, [])? { return false }
+    // Its state and its marks are made here and now, or its first turn would have to read all of that.
+    if read(to, true)? is .Some(a) { a.unmarked = long; a.rest(0) catch { _ => {} } }
+    true
 }
 
 /// Someone new who knows these things from the beginning. False if there is a life by that name.

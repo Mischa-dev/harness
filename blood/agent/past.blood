@@ -365,7 +365,14 @@ priv fn Source.read(s: Source, all: Search, h: Hit) -> Vec<Passage> needs { harn
 priv fn piece_of(text: str, at: (u64, u64), p: Passage) -> Passage {
     // Most are the whole text.
     let end = if at.1 == text.len() { at.1 } else { list_end(text, at.0, at.1) }
-    .{ n: p.n, part: p.part, at: p.at, who: p.who.clone(), text: text[at.0..end].clone(), more: end < text.len() && text[end..].trim() != "" }
+    .{ n: p.n, part: p.part, at: p.at, who: p.who.clone(), text: text[at.0..end].clone(), more: goes_on(text, end) }
+}
+
+/// Whether there is more than empty space from here on. A slice would copy all the rest, for each passage.
+priv fn goes_on(text: str, from: u64) -> bool {
+    let b: [u8] = text
+    for i in from..b.len { if b[i] > ' ' { return true } }
+    false
 }
 
 /// The most of a list that comes along with what announces it.
@@ -380,7 +387,8 @@ priv fn list_end(text: str, from: u64, to: u64) -> u64 {
     // Line by line: one that ends with a colon begins a list, and one that is no item ends it.
     while start < b.len {
         let stop = start
-        while stop < b.len && b[stop] != '\n' { stop += 1 }
+        // No further than what counts, or a long text without lines would be read again for each of its passages.
+        while stop < b.len && stop <= to + LIST && b[stop] != '\n' { stop += 1 }
         let item = listed && is_item(b[start..stop])
         if start >= to && !item || stop > to + LIST { break }
         listed = item || stop <= to && stop > start && b[stop - 1] == ':'

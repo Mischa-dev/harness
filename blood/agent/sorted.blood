@@ -33,7 +33,9 @@ priv fn sum_of_block(b: [u8], number: u64) -> u32 { sum_of(b) ^ (number & 0xffff
 fn read_checked(last: harness.store.Last, base: u64, spots: Vec<(u64, u64)>) -> Option<Vec<std.bytes.Bytes>>
     needs { harness.store.Shelf } fails { std.sys.IoError } {
     let blocks = [(base + s.0 / ROOM * BLOCK, (blocks_of(s.0 + s.1) - s.0 / ROOM) * BLOCK) for s in spots]
-    let b = std.bytes.Bytes.new()
+    let whole: u64 = 0
+    for x in blocks { whole += x.1 }
+    let b = std.bytes.Bytes.with_capacity(whole)
     let _ = harness.store.Shelf.marks(last, blocks, mut b)?
     let out: Vec<std.bytes.Bytes> = []
     let at: u64 = 0

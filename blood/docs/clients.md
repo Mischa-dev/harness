@@ -46,8 +46,8 @@ for message in sys.stdin:
 
 Both sides send JSON objects, one per line, in UTF-8. There is no greeting and no version. Fields and kinds of lines may be added, so **pass over what you don't know**.
 
-- A line of yours has at most 1 MiB. A longer one ends the connection.
-- If you are more than 4 MiB behind with reading, the harness hangs up. Connect again and ask for what you missed.
+- A line of yours has at most 16 MiB. A longer one ends the connection.
+- If you are more than 4 MiB behind and have read nothing for a second, the harness hangs up. When all clients together are 64 MiB behind, 4 MiB isn't needed for that. Connect again and ask for what you missed.
 - 1,024 clients at once. The next ones wait.
 - Nobody else notices a face that comes, goes or hangs. The agent works on without it.
 

@@ -71,15 +71,18 @@ def yard(bin, what, few, many, before=()):
 
 class Life:
     """A whole installation in use, with a model that answers at once."""
-    def __init__(self, bin, wrap=(), flags=None, fake=None):
+    def __init__(self, bin, wrap=(), flags=None, fake=None, script=None):
         self.top = tempfile.mkdtemp(prefix="gate-", dir=SHM); self.path = self.top + "/home"; self.bin = bin
         self.env = {**os.environ, "HARNESS_HOME": self.path}; self.log = self.top + "/asked"
-        self.fake = subprocess.Popen([(fake or bin) / "fake", "0", "--log", self.log], stdout=subprocess.PIPE, text=True)
+        if script: pathlib.Path(self.top + "/script").write_text("".join(json.dumps(x) + "\n" for x in script))
+        self.fake = subprocess.Popen([(fake or bin) / "fake", "0", "--log", self.log, *(["--script", self.top + "/script"] if script else [])], stdout=subprocess.PIPE, text=True)
         port = self.fake.stdout.readline().strip().rsplit(":", 1)[1]
         subprocess.run([bin / "harness", "init", f"http://127.0.0.1:{port}", "pretend"], env=self.env, input=KEY, text=True, stdout=subprocess.DEVNULL, check=True)
         if flags: flags(self.path)
+        self.start(wrap)
+    def start(self, wrap=()):
         self.began = time.perf_counter()
-        self.host = subprocess.Popen([*wrap, bin / "harness", "start"], env=self.env, stderr=subprocess.DEVNULL)
+        self.host = subprocess.Popen([*wrap, self.bin / "harness", "start"], env=self.env, stderr=subprocess.DEVNULL)
         end = time.time() + 60
         while True:
             self.s = socket.socket(socket.AF_UNIX)
@@ -96,9 +99,10 @@ class Life:
         self.settle(); os.makedirs(self.path + "/parts", exist_ok=True)
         for name, source in parts: pathlib.Path(f"{self.path}/parts/{name}.js").write_text(source)
         with open(self.path + "/agents/ada/settings", "a") as f: f.write("".join(f"\npart {name} any" for name, _ in parts) + "\n")
-    def ask(self, text):
-        self.s.sendall(json.dumps({"to": "ada", "say": text}).encode() + b"\n")
-        while "said" not in json.loads(self.f.readline()): pass
+    def send(self, until, **line):
+        self.s.sendall(json.dumps(line).encode() + b"\n")
+        while until not in json.loads(self.f.readline()): pass
+    def ask(self, text): self.send("said", to="ada", say=text)
     def settle(self):
         """Waits until nothing runs any more."""
         # On a busy machine one that waits for a processor uses no time either, so what it is in counts too.
@@ -152,6 +156,65 @@ def with_parts(bin, few=5, many=45, times=7):
         middle = lambda all: statistics.median(r.result() for r in all)
         turn = {name: (middle(b) - middle(a)) / (many - few) for name, (a, b) in runs.items()}
     return {f"{name}_adds_instructions": turn[name] - turn["plain"] for name in sets if name != "plain"} | {f"{name}_{k}": v for name in ("five_parts", "assistant") for k, v in at_rest(bin, sets[name]).items() if k.startswith("rest_")}
+
+def words(seed):
+    """Sentences of 8 to 40 made-up words, some of them common and most of them rare, as words are."""
+    r = random.Random(seed); parts = "ka lo mi ren tas vu bel dor fin gra hol jet lun mor nis pra qui ros sel tur wex yan zor".split(); fixed = random.Random(1)
+    all = ["".join(fixed.choice(parts) for _ in range(fixed.randint(2, 4))) for _ in range(8000)]; often = [1 / (i + 1) for i in range(len(all))]
+    return lambda: " ".join(r.choices(all, often, k=r.randint(8, 40))) + "."
+
+def hard(bin):
+    """What people do and short tests don't: paste a book, talk for a year, keep hundreds of notes, get long answers piece
+    by piece. The baseline was bad at some of these, and nobody saw it, so they have fixed limits and not a ratio."""
+    counted = lambda d: ("valgrind", "--tool=callgrind", "--trace-children=yes", f"--callgrind-out-file={d}/%p")
+    def count(before, work, script=None):
+        """Instructions of `work`, all processes and their start. What was there `before` is made without counting."""
+        d = tempfile.mkdtemp(); l = Life(bin, script=script)
+        before(l); l.settle(); l.s.close(); l.host.send_signal(signal.SIGTERM); l.host.wait(60); l.start(counted(d))
+        l.s.settimeout(600); l.ask("Good morning."); l.settle(); work(l); l.settle(); l.end(counted=True)
+        t = sum(int(re.search(r"^(?:summary|totals): (\d+)", p.read_text(), re.M)[1]) for p in pathlib.Path(d).iterdir()); shutil.rmtree(d); return t
+    nothing = lambda l: None
+    def pasted(kb):
+        def work(l):
+            say = words(kb); text = say()
+            while len(text) < kb * 1000: text += " " + say()
+            l.ask(text[:kb * 1000]); l.settle()
+            for i in range(3): l.ask(f"And what about day {i}?"); l.settle()
+        return count(nothing, work)
+    def turns(n, before, seed=5):
+        def work(l):
+            say = words(seed)
+            for _ in range(n): l.ask(say()); l.settle()
+        return count(before, work)
+    def talk(n):
+        def before(l):
+            say = words(3)
+            for _ in range(n): l.ask(say())
+        return before
+    def notes(n):
+        def before(l):
+            say = words(4)
+            for i in range(n): l.send("changed", change="note", of="ada", key=f"n{i}", text=say())
+        return before
+    def stream(n): return count(nothing, lambda l: l.ask("Tell me."), [{"text": "abc " * n, "piece": 4, "gap_ms": 5}])
+    def kept():
+        l = Life(bin, script=[{"text": "I will look at it today."}]); say = words(6); said = 0
+        for _ in range(400): m = say(); said += len(m) + 24; l.ask(m)
+        l.settle(); size = sum(f.stat().st_size for f in pathlib.Path(l.path + "/store").rglob("*") if f.is_file()); l.end(); return size / said
+    def old_rest():
+        """Memory of all programs once an agent with 3,000 long answers behind it was started again, talked and rests. The middle of three."""
+        def once():
+            say = words(7); l = Life(bin, script=[{"text": " ".join(say() for _ in range(8))} for _ in range(200)]); talk(3000)(l); l.settle(); l.s.close(); l.host.send_signal(signal.SIGTERM); l.host.wait(60)
+            l.start(); talk(60)(l); time.sleep(3); kb = sum(int(re.search(r"^Anonymous:\s+(\d+)", about(p, "smaps_rollup"), re.M)[1]) for p in l.pids()); l.end(); return kb
+        return sorted(once() for _ in range(3))[1]
+    with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+        go = {"p1": (pasted, 100), "p2": (pasted, 900), "o1": (turns, 4, talk(3000)), "o2": (turns, 24, talk(3000)), "n0": (turns, 14, nothing), "n1": (turns, 14, notes(400)),
+              "m0": (turns, 4, nothing), "m1": (turns, 4, notes(400)), "s1": (stream, 100), "s2": (stream, 1100), "kept": (kept,), "rest": (old_rest,)}
+        r = {k: pool.submit(*v) for k, v in go.items()}; r = {k: v.result() for k, v in r.items()}
+    return {"pasted_kb_instructions": (r["p2"] - r["p1"]) / 800, "old_turn_instructions": (r["o2"] - r["o1"]) / 20,
+            "note_adds_instructions": ((r["n1"] - r["m1"]) - (r["n0"] - r["m0"])) / 10 / 400, "streamed_piece_instructions": (r["s2"] - r["s1"]) / 2 / 1000,  # The first message gets such an answer, too.
+           
+            "kept_bytes_for_a_byte_said": r["kept"], "old_rest_own_kb": r["rest"]}
 
 def about(pid, what):
     """The broker hides its memory from everyone but root, because the keys are in it."""
@@ -254,7 +317,7 @@ def main():
             jobs = [(who, pool.submit(job)) for who, bin in (("fixed", FIXED), ("now", NOW)) for job in exact(bin).values()]
             for who, j in jobs: found[who] |= j.result()
             for who, bin in (("fixed", FIXED), ("now", NOW)): found[who] |= whole(bin) | at_rest(bin)
-            found["now"] |= with_parts(NOW)
+            found["now"] |= with_parts(NOW) | hard(NOW)
         for name, now in found["now"].items():
             was, rule = found["fixed"].get(name), RULES["exact"].get(name)
             if rule is None: unknown.append(name); continue

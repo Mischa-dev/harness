@@ -108,6 +108,8 @@ MUTANTS = [
     ("marks of someone else are believed", "agent/marks.blood", "if end.is_own(last)? { return end.next }", "if true { return end.next }"),
     ("damaged marks are believed", "agent/marks.blood", "if std.bytes.load_u32_le(b, at) != sum_of(b.view_range(at + 4, end)) { return .None }", ""),
     ("a message that comes twice cuts the call it is about", "host/board.blood", "if !b.away.contains(name) {\n                    let _ = b.places", "if true {\n                    let _ = b.places"),
+    ("a large text waits for its marks", "agent/marks.blood", "if much < MUCH && (count < LONG", "if (count < LONG"),
+    ("a copy has no marks", "agent/copy.blood", "a.unmarked = long; a.rest(0)", "a.save()"),
     ("a hole in the marks is passed over", "agent/marks.blood", "if p.first != known || p.next <= p.first { room = 0; break }", "if p.next <= p.first { room = 0; break }"),
 
     # The store.
@@ -162,7 +164,7 @@ MUTANTS = [
     ("anybody may drop what the owner was promised", "agent/own.blood", "&& (d.repeat != .Once || !me.state.did_something())", "&& false"),
     ("what was done outside can't be found again", "agent/live.blood", "short && about != \"\"", "false"),
     ("a call that failed comes back as done", "core/fold.blood", "if failed && k <", "if false && k <"),
-    ("a list is cut and nobody hears of it", "agent/past.blood", "more: end < text.len() && text[end..].trim() != \"\"", "more: false"),
+    ("a list is cut and nobody hears of it", "agent/past.blood", "more: goes_on(text, end)", "more: false"),
     ("a rule comes without its exception", "agent/past.blood", "done < all.len() && limits(", "false && limits("),
     ("nobody hears that there are more receipts", "agent/past.blood", "{ out[i].others = true; continue }", "{ continue }"),
     ("what was cut off is taken for failed", "core/acts.blood", "failed && text != UNKNOWN", "failed"),

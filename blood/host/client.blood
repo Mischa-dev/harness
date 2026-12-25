@@ -20,8 +20,12 @@
 /// gets the lines of everyone whose name begins like that.
 namespace harness.host
 
-/// A client that is this far behind is cut off, so a stuck one can't fill the memory.
+/// A client that is this far behind and has taken nothing for `STUCK` milliseconds is cut off, so a stuck one can't fill the
+/// memory. One that reads may be behind by a long line more, since one line alone can be longer than this.
 const BEHIND: u64 = 4_194_304
+const STUCK: i64 = 1_000
+/// And when all of them together are this far behind, whoever has taken nothing for longest.
+const ALL_BEHIND: u64 = 67_108_864
 /// More than this many wait outside.
 const CLIENTS: u64 = 1024
 /// The longest line a client may send. Files can go in it.
@@ -40,6 +44,8 @@ linear struct Client {
     /// The poller tells when there is room to write.
     waiting: bool
     gone: bool
+    /// When it last took something, or had nothing to take.
+    moved: i64
     /// How many messages it has sent, to give each a name of its own.
     sent: u64
     /// It runs as the same user, so it may name files.
@@ -61,7 +67,7 @@ fn let_in(listener: std.os.Fd, before: u64, mut poller: std.sys.Poller, mut clie
             let same_user = is_same_user(fd, listener)
             clients.push_linear(Client {
                 fd, token: count, watching: "", kin: "", input: std.bytes.Bytes.new(), output: std.bytes.Bytes.new(),
-                waiting: false, gone: false, sent: 0, same_user,
+                waiting: false, gone: false, moved: 0, sent: 0, same_user,
             })
         }
     } catch { std.sys.IoError { .. } => {} }
@@ -69,12 +75,13 @@ fn let_in(listener: std.os.Fd, before: u64, mut poller: std.sys.Poller, mut clie
 }
 
 fn Client.say(mut c: Client, name: str, line: str) {
+    if c.output.len() > BEHIND + LINE { c.gone = true }
+    if c.gone { return }
     // {"words":"hi"} becomes {"from":"ada","words":"hi"}.
     c.output.push_str("{\"from\":${std.json.encode(name)}")
     if line.len() > 2 { c.output.push_str(",") }
     c.output.push_str(line[1..line.len()])
     c.output.push_str("\n")
-    if c.output.len() > BEHIND { c.gone = true }
 }
 
 /// Whether lines about `name` are for it. Those of a worker go to whoever watches its boss.
@@ -83,7 +90,8 @@ fn Client.hears(c: Client, name: str) -> bool {
 }
 
 /// Sends what it can without waiting for the client.
-fn Client.flush(mut c: Client, mut poller: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
+fn Client.flush(mut c: Client, now: i64, mut poller: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
+    if c.output.len() == 0 { c.moved = now }
     if c.gone || c.output.len() == 0 { return }
     let sent: u64 = 0
     let full = try {
@@ -96,6 +104,8 @@ fn Client.flush(mut c: Client, mut poller: std.sys.Poller) needs { std.sys.Net, 
         }
     }
     c.output.consume(sent)
+    if sent > 0 { c.moved = now }
+    if c.output.len() > BEHIND && now - c.moved >= STUCK { c.gone = true; return }
     if full == c.waiting { return }
     c.waiting = full
     let wanted = std.sys.Interest.of(.Readable)
