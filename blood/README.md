@@ -66,7 +66,7 @@ The last run, on a virtual machine with 4 cores at 2.1 GHz and a pretend model t
 
 | | Aim | Measured |
 | --- | --- | --- |
-| A million agents at rest | possible | yes: 38 to 43 MB, and 0.4 ms from a message to the answer (99% under 1.9), in the test host |
+| A million agents at rest | possible | yes: 43 MB, and 0.4 ms from a message to the answer (99% under 1.9), in the test host |
 | Each more agent, with 1,000 | 128 bytes | 168 (70 to 201) bytes, and about 40 with a million. **Missed** by the middle of five rounds |
 | Memory of one agent, both programs | 2 MB | 0.9 MB of their own. **Missed** if shared pages count: 3.6 MB |
 | Opening an agent with 1,100 turns | 250 µs | 155 (154 to 241) µs |

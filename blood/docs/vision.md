@@ -1,6 +1,6 @@
 # What this is going to be, and how
 
-Written on 24 December 2026, before the work it describes. What was built, and where it differs, is in [DESIGN.md](../DESIGN.md) and the
+Written on 24 December 2026, before the work it describes. [What came of it](#what-came-of-it) is at the end. What was built, and where it differs, is in [DESIGN.md](../DESIGN.md) and the
 [journal](journal.md). The evidence is in [research/](research/): [this repository's earlier harnesses](research/earlier.md),
 [Pi, Hermes, OpenClaw, Claude Code and Codex](research/others.md), and [AWS Infinity and other light runtimes](research/speed.md).
 
@@ -147,3 +147,18 @@ They prove the seams, stay as tests, and use only what is public:
 Measure first (the gate). Then the ground: parts, carriers, grants, commands. Then the first consumer that breaks it, and back. The flagship's
 features come as parts, and whatever they can't do goes into the ground. Intelligence is tested on new questions made for this phase, with a
 paid model where only that can tell, for at most ten dollars in all.
+
+## What came of it
+
+Added on 25 December 2026. The plan above is as it was.
+
+- **The seven things a part can do at a moment** became six and `recall`. `event`, only watching, went out: whoever wants to watch opens the socket.
+- **Channels and providers aren't parts.** A channel is a program of its own on the socket, and a provider is a few lines in `broker.settings`. Both came out simpler that way, and neither needed more rights than a guest has.
+- **The gate** has no configuration with fifty parts, as was planned, but one with five and one with the assistant's.
+- *JavaScript without `async` and packages:* enough for every part in `packs/` and for the loops of the coder, the reader and the crew. The browser, `todo` and `research` are programs, as foreseen.
+- *Seven moments may be too few:* none of the seven consumers needed another.
+- *Replaying a loop costs time in the square of its steps:* yes. 10 steps take 0.25 ms each, 100 take 0.4, 800 take 2.2, which is 1.8 seconds in all. With a model in the loop nobody will see it. A loop of
+  thousands of steps should hand out its work in jobs.
+- *Blood is a pre-alpha language:* it held. What it cost is in [limits](limits.md).
+- *A small world:* that hasn't changed.
+- **Whether anybody would choose it** can't be shown from here. What can: [as good as four others with the same model, and cheaper than three of them](evidence.md#measured-with-a-real-model).
