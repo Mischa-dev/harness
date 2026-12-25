@@ -1,6 +1,6 @@
 # How far it can be trusted
 
-Three kinds of statement are kept apart here: what the compiler or a search over all cases establishes, what tests have shown, and what is only assumed.
+Kept apart here: what the compiler or a search over all cases establishes, what tests have shown, what is only assumed, and what real models did.
 
 `make evaluate` runs everything below that can be run.
 
@@ -27,7 +27,7 @@ This is a bound and not a proof. Something that needs nine steps would be missed
 
 ## Tested
 
-- **The tests notice.** The core, the store, the lookup and the host are broken on purpose in 115 ways, and the tests catch all of them. The first version of the model passed while an approved call could never run. Only these breakages showed it.
+- **The tests notice.** The core, the store, the lookup and the host are broken on purpose in 136 ways, and the tests catch all of them. The first version of the model passed while an approved call could never run. Only these breakages showed it.
 - **The store.** Cut at every byte of a write, it loses only that write. With any bit flipped before the last write, it refuses to open instead of skipping. A disk that fails is noticed at once, and nothing after that counts as kept. Eight threads write into one store with a new history file every few frames, and every life comes back whole.
 - **Looking things up.** The quick way finds exactly what reading everything finds: compared over random lives at every stage, sorted and not, with things wiped, and with marks that are damaged, missing, cut short, or left by someone who had the name before.
 - **A million agents.** They were really made, on one disk and in one host, and then woken, flooded, killed and cleaned up. After a kill, 200 picked at random still knew what only they had been told. The host was a test host with a pretend model inside it and no broker. Kills were of the program, not the machine. [All results](scale-1000000.json).
@@ -49,4 +49,21 @@ This is a bound and not a proof. Something that needs nine steps would be missed
 - A provider that got the same request twice may bill twice. The money is counted, but can't be got back.
 - An MCP tool marked `read` by the owner really only reads.
 - Agent Workspace and Telegram answer as their documentation says. The channel for Agent Workspace was also compared with the tools its server lists today. Both were tested against stand-ins and never for real.
-- **One hosted model has been used, a cheap one.** GPT-6 Luna answered 90 questions about made-up lives, three times each: 81% right with this harness's way of choosing what it sees, 75% with the version at the start for ten times the money (without the summaries it would write in long lives), 72% with tern's. Only the last difference has a range without zero ([journal](journal.md#18-a-model-people-would-use)). A small local one got 40% and 31% of 45 questions. No top model has been tried, and none with thinking turned on. Questions with an answer to check aren't days of real work.
+
+## Measured with a real model
+
+Nearly everything here is GPT-6 Luna, a cheap one. All runs together cost $30.63. Sealed means that somebody else wrote the tasks and nobody who works on the harness has read them. [The journal](journal.md#the-final-judgement-24-december-2026) has the tables, and [the plan](../evals/plan.md)
+what was asked before each run and what would have spoken against us.
+
+| Question | Answer | Certain? |
+| --- | --- | --- |
+| Does it finish whole tasks as well as Pi, OpenCode, Hermes and OpenClaw, with the same model? | Yes, and not better: 82% of 24 sealed tasks, the others 68 to 86%. 84 of 100 when something goes wrong on the way, the others 79 to 88 | All ranges hold zero |
+| What does that cost? | As much as Pi, and 0.4, 0.22 and 0.27 times OpenCode, Hermes and OpenClaw | Yes, on both sets |
+| Is that so with a stronger model? | With GPT-6.1 Terra 48 of 50 sealed lives in trouble, Pi 45 and Hermes 46. We cost 1.25 times what Pi does, and 0.34 times Hermes | The cost yes, the rest no |
+| Is it better than a plain loop with the same tools? | Yes: 72% against 56% of the 24 tasks, for two thirds of the money. Neither was thinking | Yes, 5.6 to 29.2 points |
+| Does it keep promises over weeks? | 81% on sealed lives, and 87% after repairs. An agent with one plain list keeps 82% | No difference that is certain. A life costs a quarter less |
+| Does it know what was said months ago? | 78% of 90 sealed questions. The version before this phase knew the same, tern's way 74% | No difference that is certain |
+| Is a crew better than one agent? | No, neither for reading letters nor for code. One agent that looks at its work again is | For reading, yes |
+
+**What that doesn't say.** Made-up tasks with an answer to check aren't days of real work. The others were run as they come, with the tools that these tasks need, and somebody who knows them well could set them up better.
+Most differences need several times as many tasks to be certain.

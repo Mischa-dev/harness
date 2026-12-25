@@ -799,6 +799,24 @@
    "dollars": 0.729978,
    "held": 0,
    "final": true
+  },
+  "raw/fst-harness": {
+   "model": "gpt-6.1-terra",
+   "dollars": 0.497125,
+   "held": 0,
+   "final": true
+  },
+  "raw/fst-pi": {
+   "model": "gpt-6.1-terra",
+   "dollars": 0.398946,
+   "held": 0,
+   "final": true
+  },
+  "raw/fst-hermes": {
+   "model": "gpt-6.1-terra",
+   "dollars": 1.507554,
+   "held": 0,
+   "final": true
   }
  }
 }

@@ -66,6 +66,9 @@ A running harness also uses these:
 
 - **The store takes about three times the size of the words.** 159 KB for 54 KB in [Infinity's benchmark](research/speed.md#its-benchmark-on-the-same-machine), where Infinity takes 104. The state repeats the conversation that the log has too.
 - An answer takes 2 to 3 ms and not less than one. It waits for the disk, looks through the past, and wakes the agent twice.
+- Without a disk it takes about 0.05 ms longer than the fixed baseline, 5 to 7%, though it computes less. [Nobody knows why](journal.md#what-the-last-measurements-found-25-december-2026).
+- A burst of messages to 500 agents at once takes 317 ms. The first version, which had no store, took 172.
+- A request of a long life has 12.2 KB on average, and had 10.3 before notes and rules grew.
 - A search for a word that is in every message still goes through all of them: about 94 ms and 100 MB for a million messages, and under 1 ms for 10,000.
 - The lookup before a turn gets slower as a life gets longer: 3.1 ms after 9,900 turns and 5.9 after 29,700, without a disk. At the start of a life it is 0.03.
 - It goes by words. On questions that nobody had seen, the answer was in sight for about three in four. [The journal](journal.md) has the details.

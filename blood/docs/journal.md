@@ -740,3 +740,39 @@ So the repairs weren't made for the open tasks alone. What we expected came, and
 "better than a list", since the range holds zero.
 
 What the lookup finds in the recorded histories is the same as before, for 40 bytes more in a request. A first version let more receipts of one kind into every turn, and lost two questions that way.
+
+## A stronger model (25 December 2026)
+
+GPT-6.1 Terra costs ten times as much as Luna. [Written down before](../evals/plan.md), then run once: the 50 sealed Storm tasks in trouble, with commit `027ff88`.
+
+| | Ended well, of 50 | Ours more than theirs | What ours costs | Time |
+| --- | --- | --- | --- | --- |
+| Ours | 48 | | | |
+| Pi | 45 | +6.0 points (-4.0 to 16.0) | 1.25 times theirs (1.07 to 1.45) | 0.95 times |
+| Hermes | 46 | +4.0 points (-4.0 to 12.0) | 0.34 times theirs (0.29 to 0.39) | 0.39 times |
+
+**The picture is the same, but for one thing.** We end as well as they do, and no difference is certain. Beside Hermes we are still far cheaper. Beside Pi we aren't: with Luna we cost the same, and with Terra a quarter more. Pi's
+request is shorter, and it matters more when each task takes fewer steps. Near the top of the scale tasks like these can't tell anyone apart, so with strong models the next set has to be harder.
+
+All real models in this work cost $30.63 of the $50 allowed. The rest wasn't needed.
+
+## What the last measurements found (25 December 2026)
+
+`make evaluate`, the timed gate and `make benchmark` once more on a quiet machine, with the code that lived the second look. Two things came out that nobody had noticed.
+
+**The gate called something fine that it couldn't tell.** An answer was 14% slower than the baseline, 2 to 30%, and that passed, because only the lower end counts. With 200 pairs it was 20%, 16 to 23. Taking the
+programs of one side and putting them into the other showed where it came from:
+
+| | Beside the baseline, 120 pairs |
+| --- | --- |
+| Today's harness, broker and pretend model | 1.197 (1.154 to 1.244) |
+| Only today's pretend model | 1.130 (1.083 to 1.172) |
+| Only today's broker | 1.000 (0.966 to 1.048) |
+| Only today's harness | 1.075 (1.031 to 1.127) |
+
+Two thirds was the pretend model, which learned to do more for the tests. So both sides are timed with the same one now, here and in `make benchmark`, with 150 pairs instead of 24. An interval that has the budget inside is
+called `not settled` and no longer fine. **What remains is about 0.05 ms, 5 to 7%, and has no explanation.** It isn't the two new messages to whoever watches (without them it was as slow), nor the longer request (1 µs), nor
+work: the harness uses 10% less of the processor for an answer than the baseline. The steps are the same, in the same order. It waits somewhere between its threads.
+
+**A request is 20% longer than this set's reference said,** 10,437 bytes and not 8,696, for the same 92% found. More notes are in sight since old promises were kept more often that way, and the rules grew. Both were decided on
+other sets and written down then. On this one they buy nothing, and the reference wasn't renewed, so the check failed for the first time today. It is renewed now. A whole life of requests is 12.2 KB on average, and was 10.3.

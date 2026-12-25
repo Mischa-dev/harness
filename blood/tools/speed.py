@@ -26,7 +26,7 @@ def loop(p, where=None):
 def look_up(p, messages):
     with tempfile.TemporaryDirectory() as folder: return [json.loads(l) for l in run(p / "bench", folder, "find", messages).splitlines()]
 
-def use(p, count): return json.loads(run(sys.executable, HERE / "full/measure.py", count, env={**os.environ, "HARNESS_BIN": str(p), "SHORT": "1"}))
+def use(p, count): return json.loads(run(sys.executable, HERE / "full/measure.py", count, env={**os.environ, "HARNESS_BIN": str(p), "SHORT": "1", "FAKE": str(PROGRAMS["at the start"] / "fake")}))
 
 def numbers(p):
     out, l, m = {}, loop(p), loop(p, "/dev/shm")

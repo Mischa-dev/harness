@@ -17,7 +17,8 @@ def cpu(pid):
     f = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split(); return (int(f[11]) + int(f[12])) * 1000 // os.sysconf("SC_CLK_TCK")
 def pct(xs): xs = sorted(xs); return {p: round(xs[min(len(xs) - 1, int(len(xs) * q))] * 1000, 2) for p, q in (("p50", .5), ("p95", .95), ("p99", .99))}
 
-fake = subprocess.Popen([BIN + "/fake", "0"], stdout=subprocess.PIPE, text=True)
+# When two versions are compared, both get the same pretend model.
+fake = subprocess.Popen([os.environ.get("FAKE") or BIN + "/fake", "0"], stdout=subprocess.PIPE, text=True)
 port = fake.stdout.readline().strip().rsplit(":", 1)[1]
 subprocess.run([BIN + "/harness", "init", f"http://127.0.0.1:{port}", "pretend"], env=env, input=KEY, text=True, stdout=subprocess.DEVNULL, check=True)
 for i in range(1, COUNT): shutil.copytree(path + "/agents/ada", f"{path}/agents/a{i}")

@@ -37,9 +37,9 @@
     ]
    },
    "not_found": [],
-   "bytes": 947050,
-   "bytes_p50": 510577,
-   "bytes_max": 3470115,
+   "bytes": 947807,
+   "bytes_p50": 511332,
+   "bytes_max": 3470870,
    "exposed_of": {
     "in_sight": 2,
     "questions": 2,
@@ -108,9 +108,9 @@
     "d12-3-preference",
     "d12-4-continuity"
    ],
-   "bytes": 157944,
-   "bytes_p50": 161757,
-   "bytes_max": 354965,
+   "bytes": 158700,
+   "bytes_p50": 162512,
+   "bytes_max": 355720,
    "exposed_of": {
     "in_sight": 1,
     "questions": 2,
@@ -182,9 +182,9 @@
     "d12-3-preference",
     "d12-4-continuity"
    ],
-   "bytes": 45153,
-   "bytes_p50": 49759,
-   "bytes_max": 68164,
+   "bytes": 45910,
+   "bytes_p50": 50514,
+   "bytes_max": 68919,
    "exposed_of": {
     "in_sight": 0,
     "questions": 2,
@@ -273,9 +273,9 @@
     "d12-3-preference",
     "d12-4-continuity"
    ],
-   "bytes": 9602,
-   "bytes_p50": 6170,
-   "bytes_max": 22031,
+   "bytes": 10359,
+   "bytes_p50": 6925,
+   "bytes_max": 22786,
    "exposed_of": {
     "in_sight": 0,
     "questions": 2,
@@ -358,9 +358,9 @@
     "d12-3-preference",
     "d12-4-continuity"
    ],
-   "bytes": 5866,
-   "bytes_p50": 5784,
-   "bytes_max": 6576,
+   "bytes": 6622,
+   "bytes_p50": 6548,
+   "bytes_max": 7331,
    "exposed_of": {
     "in_sight": 0,
     "questions": 2,
@@ -431,9 +431,9 @@
     "d12-3-preference",
     "d12-4-continuity"
    ],
-   "bytes": 24011,
-   "bytes_p50": 30810,
-   "bytes_max": 34216,
+   "bytes": 24767,
+   "bytes_p50": 31565,
+   "bytes_max": 34971,
    "exposed_of": {
     "in_sight": 0,
     "questions": 2,
@@ -480,9 +480,9 @@
     "d07-1-time",
     "d09-2-preference"
    ],
-   "bytes": 8696,
-   "bytes_p50": 8825,
-   "bytes_max": 10462,
+   "bytes": 10437,
+   "bytes_p50": 9867,
+   "bytes_max": 13882,
    "exposed_of": {
     "in_sight": 0,
     "questions": 2,
@@ -541,9 +541,9 @@
     "d09-3-distance",
     "d09-4-deleted"
    ],
-   "bytes": 6858,
-   "bytes_p50": 6875,
-   "bytes_max": 7731,
+   "bytes": 7643,
+   "bytes_p50": 7661,
+   "bytes_max": 8492,
    "exposed_of": {
     "in_sight": 0,
     "questions": 2,
@@ -589,9 +589,9 @@
     "d07-1-time",
     "d09-2-preference"
    ],
-   "bytes": 12269,
-   "bytes_p50": 12600,
-   "bytes_max": 15655,
+   "bytes": 13084,
+   "bytes_p50": 13505,
+   "bytes_max": 16434,
    "exposed_of": {
     "in_sight": 0,
     "questions": 2,
@@ -637,9 +637,9 @@
     "d07-1-time",
     "d09-2-preference"
    ],
-   "bytes": 33594,
-   "bytes_p50": 35277,
-   "bytes_max": 50167,
+   "bytes": 34304,
+   "bytes_p50": 36647,
+   "bytes_max": 43243,
    "exposed_of": {
     "in_sight": 0,
     "questions": 2,
@@ -651,24 +651,24 @@
  "lives": {
   "as before": {
    "requests": 6682,
-   "mean_bytes": 170884,
+   "mean_bytes": 171639,
    "tokens_in_the_price_of_new_ones": {
-    "no cache": 42721,
-    "write 1.25, read 0.1, 5 min": 33115,
-    "write 1, read 0.5, 5 min": 33901,
-    "write 1, read 0.1, 5 min": 26845,
-    "write 2, read 0.1, 60 min": 38708
+    "no cache": 42910,
+    "write 1.25, read 0.1, 5 min": 33260,
+    "write 1, read 0.5, 5 min": 34050,
+    "write 1, read 0.1, 5 min": 26962,
+    "write 2, read 0.1, 60 min": 38873
    }
   },
   "now": {
    "requests": 6682,
-   "mean_bytes": 10283,
+   "mean_bytes": 12248,
    "tokens_in_the_price_of_new_ones": {
-    "no cache": 2571,
-    "write 1.25, read 0.1, 5 min": 2047,
-    "write 1, read 0.5, 5 min": 2064,
-    "write 1, read 0.1, 5 min": 1658,
-    "write 2, read 0.1, 60 min": 2830
+    "no cache": 3062,
+    "write 1.25, read 0.1, 5 min": 2443,
+    "write 1, read 0.5, 5 min": 2460,
+    "write 1, read 0.1, 5 min": 1979,
+    "write 2, read 0.1, 60 min": 3390
    }
   }
  }

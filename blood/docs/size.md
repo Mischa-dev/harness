@@ -4,12 +4,12 @@ The baseline is commit `fbd3f19`. `python3 tools/gate.py --exact` measures all o
 
 | File | Baseline | Now | First budget | Second | Budget now |
 | --- | --- | --- | --- | --- | --- |
-| `tiny`, the smallest agent | 741 KB | 851 KB | +2% | +9% | +15% |
-| `libharness.so` | 854 KB | 979 KB | +2% | +9% | +15% |
-| `harness`, the standard program | 1,951 KB | 2,430 KB | +5% | +15% | +25% |
+| `tiny`, the smallest agent | 741 KB | 873 KB | +2% | +9% | +18.5% |
+| `libharness.so` | 854 KB | 1,001 KB | +2% | +9% | +18% |
+| `harness`, the standard program | 1,951 KB | 2,453 KB | +5% | +15% | +26% |
 | `broker` | 172 KB | 181 KB | +2% | +2% | +6% |
 
-**The budgets for size weren't kept, four times.** They were raised by hand, and this is what for. All budgets for running, waiting, writing and requests are the ones from the beginning or tighter, except these: the first request may be 14% larger instead of 2, for `move`, `wait_for` and a question asked of a file, and memory at rest with its share of code, and the start of `harness`, follow its size.
+**The budgets for size weren't kept, six times.** They were raised by hand, and this is what for. All budgets for running, waiting, writing and requests are the ones from the beginning or tighter, except these: the first request may be 16% larger instead of 2, for `move`, `wait_for` and a question asked of a file, and memory at rest with its share of code, and the start of `harness`, follow its size.
 
 First raise, for parts:
 
@@ -47,20 +47,20 @@ Sixth raise, for `tiny` and the library, after the final judgement ([journal](jo
 - **Seven repairs to what an agent is told about its own past, 7 KB.** On open tasks with labels to print, 1 of 4 lives ended well before and 6 of 8 since. On the way the search for rule words, which was 13% of
   a turn, was made to look at first letters only. So a turn is cheaper than before all of these raises: 256,520 instructions, and 260,725 in the baseline.
 
-What runs only while someone uses it is a program of its own: `chat` 872 KB, `web` 345, `harness-part` 1,649, `telegram` 490, `webhook` 500. Everything an installation can have is 6.4 MB, and has a budget too.
+What runs only while someone uses it is a program of its own: `chat` 872 KB, `web` 345, `harness-part` 1,678, `telegram` 490, `webhook` 500. Everything an installation can have is 6.5 MB, and has a budget too.
 
 What the raises did not cost, from `tools/gate.py --exact`:
 
 | | Baseline | Now |
 | --- | --- | --- |
-| Instructions of a turn, the loop alone | 260,677 | 261,358 |
-| of a whole turn, with socket, disk and broker | 2,083,235 | 1,442,043 |
-| to open an agent with 1,000 turns behind it | 45,894,698 | 45,090,697 |
-| what a part adds to a turn when nobody calls it | | 323,267, and 595,407 before its program was copied less |
-| what the flagship's parts add | | 1,597,375, and 3,504,787 before |
-| Memory at rest, their own | 1,404 KB | 1,048 KB |
-| with their share of code | 3,568 KB | 3,639 KB |
-| The flagship with goals, calendar and search, at rest | | 1,668 KB of its own, 4,250 with its share |
+| Instructions of a turn, the loop alone | 260,725 | 256,520 |
+| of a whole turn, with socket, disk and broker | 2,071,386 | 1,449,021 |
+| to open an agent with 1,000 turns behind it | 45,942,495 | 45,525,027 |
+| what a part adds to a turn when nobody calls it | | 321,212, and 595,407 before its program was copied less |
+| what the flagship's parts add | | 1,714,732, and 3,504,787 before |
+| Memory at rest, their own | 1,408 KB | 1,300 KB |
+| with their share of code | 3,761 KB | 4,161 KB |
+| The flagship with goals, calendar and search, at rest | | 1,676 KB of its own, 4,529 with its share |
 | Wakeups and processor at rest | 0 | 0 |
 
 What was tried to get it back: one path through the layers instead of three (−50 KB, kept), scripts that stop at a tool instead of a service that calls it (−9 KB, kept), one call of `State.ask` instead of two (no change), and moving parts into a file of their own (it would save `harness` 170 KB, and cost everyone with a part a second program and 1.4 MB of memory, so not done).

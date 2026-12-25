@@ -9,7 +9,8 @@ exact   Bytes of the programs, instructions run (counted by valgrind, not timed)
         disk growth, request bytes, wakeups at rest. They repeat to within 0.01%, so budgets can be tight, and a
         busy machine doesn't matter.
 timed   Start, wall time of a turn and memory, taken in turns with the baseline. One fails only when the lower end of the
-        99% interval of the ratio, from resampling the pairs, is past the budget.
+        99% interval of the ratio, from resampling the pairs, is past the budget. If only its upper end is, that is
+        said as `not settled`: more pairs would have to decide.
 
 Everything a configuration starts is counted: the broker, and any program that belongs to a part. Budgets are only ever
 changed in budgets.json, where each one says why. `--accept` takes today's exact numbers as the next step's start and
@@ -70,10 +71,10 @@ def yard(bin, what, few, many, before=()):
 
 class Life:
     """A whole installation in use, with a model that answers at once."""
-    def __init__(self, bin, wrap=(), flags=None):
+    def __init__(self, bin, wrap=(), flags=None, fake=None):
         self.top = tempfile.mkdtemp(prefix="gate-", dir=SHM); self.path = self.top + "/home"; self.bin = bin
         self.env = {**os.environ, "HARNESS_HOME": self.path}; self.log = self.top + "/asked"
-        self.fake = subprocess.Popen([bin / "fake", "0", "--log", self.log], stdout=subprocess.PIPE, text=True)
+        self.fake = subprocess.Popen([(fake or bin) / "fake", "0", "--log", self.log], stdout=subprocess.PIPE, text=True)
         port = self.fake.stdout.readline().strip().rsplit(":", 1)[1]
         subprocess.run([bin / "harness", "init", f"http://127.0.0.1:{port}", "pretend"], env=self.env, input=KEY, text=True, stdout=subprocess.DEVNULL, check=True)
         if flags: flags(self.path)
@@ -211,11 +212,13 @@ def turn_time(bin):
     with tempfile.TemporaryDirectory(dir=SHM) as d:
         run(bin / "yard", d, "turns", 100, check=True); t = time.perf_counter(); run(bin / "yard", d, "turns", 400, check=True); return (time.perf_counter() - t) / 400
 
+# Both sides are timed with the same pretend model, the baseline's. Today's can do more and is slower, and that was once
+# taken for the harness.
 def start_time(bin):
-    l = Life(bin); a = l.started; l.ask("hello"); b = time.perf_counter() - l.began; l.end(); return a, b
+    l = Life(bin, fake=FIXED); a = l.started; l.ask("hello"); b = time.perf_counter() - l.began; l.end(); return a, b
 
 def reply_time(bin):
-    l = Life(bin); took = []
+    l = Life(bin, fake=FIXED); took = []
     for i in range(150): t = time.perf_counter(); l.ask(f"hello {i}"); took.append(time.perf_counter() - t)
     l.end(); took.sort(); return took[len(took) // 2], took[int(len(took) * .95)]
 
@@ -267,12 +270,14 @@ def main():
         rng = random.Random(1); wide = {}
         a, b = pairs(150, turn_time); wide["turn_seconds"] = (a, b)
         a, b = pairs(60, start_time); wide["start_seconds"] = ([x[0] for x in a], [x[0] for x in b]); wide["first_answer_seconds"] = ([x[1] for x in a], [x[1] for x in b])
-        a, b = pairs(24, reply_time); wide["reply_p50_seconds"] = ([x[0] for x in a], [x[0] for x in b]); wide["reply_p95_seconds"] = ([x[1] for x in a], [x[1] for x in b])
+        a, b = pairs(150, reply_time); wide["reply_p50_seconds"] = ([x[0] for x in a], [x[0] for x in b]); wide["reply_p95_seconds"] = ([x[1] for x in a], [x[1] for x in b])
         print(f"\n{'timed':28}{'fixed ms':>14}{'now ms':>14}{'ratio':>9}  99% interval     allowed")
         for name, (a, b) in wide.items():
             mid, low, high = interval(a, b, rng); rule = RULES["timed"][name]; good = low <= rule["ratio"]
+            # An interval on both sides of the budget says neither yes nor no, and is never called fine.
+            unsettled = good and high > rule["ratio"]
             if not good: bad.append(name)
-            timed.append({"name": name, "fixed_ms": statistics.median(a) * 1e3, "now_ms": statistics.median(b) * 1e3, "ratio": mid, "low": low, "high": high, "allowed": rule["ratio"], "verdict": "ok" if good else "PAST ITS BUDGET"})
+            timed.append({"name": name, "fixed_ms": statistics.median(a) * 1e3, "now_ms": statistics.median(b) * 1e3, "ratio": mid, "low": low, "high": high, "allowed": rule["ratio"], "verdict": "PAST ITS BUDGET" if not good else "not settled" if unsettled else "ok"})
             print(f"{name:28}{statistics.median(a) * 1e3:>14.3f}{statistics.median(b) * 1e3:>14.3f}{mid:>9.3f}  {low:.3f} to {high:.3f}  {rule['ratio']:.2f}  {'' if good else 'PAST ITS BUDGET'}")
     if unknown: print("\nThese have no budget yet: " + ", ".join(unknown)); bad += unknown
     if o.json: pathlib.Path(o.json).write_text(json.dumps({"fixed": RULES["fixed"], "commit": run("git", "-C", HERE, "rev-parse", "--short", "HEAD").stdout.strip(), "exact": rows, "timed": timed}, indent=1) + "\n")
@@ -282,6 +287,6 @@ def main():
         if past: sys.exit("not accepted: " + ", ".join(past))
         bad = [b for b in bad if b not in {r["name"] for r in rows}]
         (GATE / "accepted.json").write_text(json.dumps({"why": o.accept, "when": time.strftime("%Y-%m-%d"), "numbers": {r["name"]: r["now"] for r in rows}}, indent=1) + "\n"); print("\naccepted")
-    print("\n" + (f"{len(bad)} past the gate: {', '.join(bad)}" if bad else "everything is within its budget")); sys.exit(bool(bad))
+    print("\n" + (f"{len(bad)} past the gate: {', '.join(bad)}" if bad else "nothing is past its budget" + (f", and this wasn't settled: {', '.join(open_)}" if (open_ := [t["name"] for t in timed if t["verdict"] == "not settled"]) else ""))); sys.exit(bool(bad))
 
 if __name__ == "__main__": main()
