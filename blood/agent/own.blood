@@ -1,0 +1,283 @@
+/// The tools every agent has: speaking, coming back to things, and remembering.
+///
+/// Except for `say`, they change nothing but the agent itself, so what they do is recorded with
+/// their result and a crash can't leave one without the other.
+namespace harness.own
+
+/// Carries the agent's words out. It fails only when they certainly didn't arrive.
+///
+/// The same `key` is the same message. After a crash it may come again, and then it must not go out
+/// twice. `back` is the address the turn answers. It's where an answer to these words is wanted, if
+/// there is one.
+pub shareable service Outlet {
+    fn deliver(key: str, to: str, text: str, back: str) fails { harness.policy.ToolFailed }
+}
+
+/// A toolbox with only these.
+pub layer harness.policy.Toolbox.Own: harness.policy.Toolbox needs { Outlet, harness.store.Shelf } {
+    fn specs() -> Vec<harness.core.ToolSpec> { harness.own.specs() }
+    fn effects(name: str, arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
+        harness.own.effects(name, arguments) ?? []
+    }
+    fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+        harness.own.run(call, me)? ?? .{ text: "" }
+    }
+}
+
+/// The agent's own tools, and those of the toolbox around it.
+pub layer harness.policy.Toolbox.OwnAnd: harness.policy.Toolbox needs { harness.policy.Toolbox, Outlet, harness.store.Shelf } {
+    fn specs() -> Vec<harness.core.ToolSpec> {
+        let all = harness.own.specs()
+        all.append_cloned(harness.policy.Toolbox.specs())
+        all
+    }
+    fn effects(name: str, arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
+        harness.own.effects(name, arguments) ?? harness.policy.Toolbox.effects(name, arguments)?
+    }
+    fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+        harness.own.run(call, me)? ?? harness.policy.Toolbox.run(call, me)?
+    }
+}
+
+pub fn specs() -> Vec<harness.core.ToolSpec> {
+    [
+        spec("say", "Send a message. Your reply to whoever wrote to you goes out by itself, so use this for everyone else, or to say something before you are done.",
+            r#"{"to":{"type":"string","description":"owner, or an address you were given"},"text":{"type":"string"},"urgent":{"type":"boolean","description":"It can't wait until morning."}}"#, r#""to","text""#),
+        spec("remind", "Come back to something later. You wake at that time with `text`. A reminder with the same key is replaced. Give `at` in your owner's time as YYYY-MM-DD HH:MM, or `in_minutes`. With `tell`, the text goes straight there and you don't wake.",
+            r#"{"key":{"type":"string"},"text":{"type":"string"},"at":{"type":"string"},"in_minutes":{"type":"integer"},"repeat":{"type":"string","description":"once, daily, weekdays, weekly or a number of minutes"},"tell":{"type":"string"}}"#, r#""key","text""#),
+        // A tool of its own, as models that only had `remind` set it to look every five minutes.
+        spec("wait_for", "Do something when it happens, such as when a parcel comes or somebody answers. News of `what` wakes you, so never set a reminder to look for it. It stays until you `cancel` it. `every_time`: true if it is for each time it happens and not only the next.",
+            r#"{"key":{"type":"string"},"what":{"type":"string"},"then":{"type":"string"},"every_time":{"type":"boolean"}}"#, r#""key","what","then","every_time""#),
+        spec("cancel", "Drop a reminder by its key, or stop a worker, such as worker:2.", r#"{"key":{"type":"string"},"sure":{"type":"boolean"}}"#, r#""key""#),
+        spec("remember", "Keep a fact for later conversations. A note with the same key is replaced.",
+            r#"{"key":{"type":"string"},"text":{"type":"string"}}"#, r#""key","text""#),
+        spec("forget", "Drop a note, by its key. Or, when your owner wants something wiped: give a few of the exact words, such as a number or a name, and everything that has them will never come up again.",
+            r#"{"key":{"type":"string"},"words":{"type":"string"}}"#, ""),
+        spec("recall", "Search everything you have heard, said, noted and found, back to the beginning. Only a part of that is in sight, so look before you say that you don't know. It finds words and not meanings: give several words that may have been used, in one search.",
+            r#"{"words":{"type":"string"}}"#, r#""words""#),
+        spec("more", "Read a result again, or on where it was cut.", r#"{"call":{"type":"integer"},"from":{"type":"integer"}}"#, r#""call","from""#),
+        spec("rest", "Choose when you look around next, if nothing happens before.", r#"{"minutes":{"type":"integer"}}"#, r#""minutes""#),
+    ]
+}
+
+/// The arguments of a call that a program makes, as JSON. It can take a whole file, uncut.
+pub fn for_program(name: str, arguments: str) -> str {
+    if name != "look" || arguments == "{}" || !arguments.starts_with("{") || arguments.contains("\"bare\"") { return arguments.clone() }
+    "{\"bare\":true,${arguments[1..]}"
+}
+
+/// The fewest bytes that can be wiped.
+const FEWEST: u64 = 4
+
+/// What a call would do, or `.None` if it isn't one of these tools.
+pub fn effects(name: str, arguments: std.json.Value) -> Option<Vec<harness.policy.Effect>> {
+    match name {
+        "say" => .Some([.SendMessage { conversation: text(arguments, "to") }])
+        "remind" => {
+            let to = text(arguments, "tell")
+            .Some(if to == "" { [] } else { [.SendMessage { conversation: to }] })
+        }
+        "wait_for" | "cancel" | "remember" | "forget" | "recall" | "more" | "rest" => .Some([])
+        _ => .None
+    }
+}
+
+pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<harness.policy.Output>
+    needs { Outlet, harness.store.Shelf } fails { harness.policy.ToolFailed } {
+    let args = call.arguments()
+    let key = text(args, "key")
+    .Some(match call.name() {
+        "say" => {
+            let (to, words) = (text(args, "to"), text(args, "text"))
+            let back = me.state.answers_to()
+            if !harness.core.is_owner(to) { Outlet.deliver(me.key, to, words, back)?; return .Some(did("Sent.", [])) }
+            let asked = me.by_runtime || harness.core.is_owner(back)
+            let urgent = if args.get_view("urgent") is .Some(v) { v.as_bool() ?? false } else { false }
+            if !asked && me.state.owner_free_at(me.rules, me.now, urgent) is .Some(at) { return .Some(keep(words, at, me)) }
+            // They hear it where they wrote from.
+            Outlet.deliver(me.key, if to == harness.core.OWNER && asked && !me.by_runtime { back } else { to }, words, "")?
+            did("Sent.", if asked { [] } else { [.Spoke] })
+        }
+        "remind" => remind(args, me)?
+        "wait_for" => {
+            has_room(me)?
+            let asked = harness.core.is_owner(me.state.answers_to()) || promised(me, key) is .Some(_)
+            let due = harness.core.Due { key: key.clone(), text: "${text(args, "what")} -> ${text(args, "then")}", at: harness.core.NEWS, asked, repeat: if is_yes(args, "every_time") { harness.core.EVERY_TIME } else { .Once } }
+            did("Noted. News of it wakes you${if due.repeat == .Once { "" } else { " every time" }}.", [.Planned { due }])
+        }
+        "cancel" => {
+            if key.starts_with("worker:") {
+                for w in me.state.workers { if "worker:${w.n}" == key { return .Some(did("Dismissed.", [.Dismissed { worker: w.n }])) } }
+                fail problem("you have no $key")
+            }
+            if !me.state.due.any({ d => d.key == key }) { fail problem("there is no reminder with that key") }
+            // Told only to be sure, a model that is mixed up is sure five times in a row. A routine may end itself.
+            if promised(me, key) is .Some(d) && !(d.at == harness.core.NEWS && d.repeat == .Once) && !(if me.state.turn is .Some(t) { t.again } else { false }) {
+                fail problem("it stays for the next time, as it should: your owner asked for it, and only they can call it off: ${harness.core.brief(d.text)}. Nobody has to hear of that")
+            }
+            // What it did in this turn may have been just that.
+            if promised(me, key) is .Some(d) && !is_yes(args, "sure") && (d.repeat != .Once || !me.state.did_something()) {
+                fail problem("it stays, because you promised it to your owner, who hasn't called it off here: ${harness.core.brief(d.text)}. If it is done for good, or was called off, cancel it again with `sure`: true")
+            }
+            did("Cancelled.", [.Unplanned { key }])
+        }
+        "remember" => {
+            // Asked to change a promise, a model may only write it down, and at its time the reminder says what it always said.
+            let still = ""
+            for d in me.state.due { if d.key == key { still = " This note doesn't change what you will be told to do under the same key: ${harness.core.brief(d.text)}. If that is no longer right, set it again." } }
+            did("Noted.$still", [.Noted { key, text: text(args, "text") }])
+        }
+        "forget" => {
+            let words = text(args, "words").trim().clone()
+            // It can't be taken back. What a part does outside of a turn, the owner has allowed it.
+            if words != "" && me.state.turn is .Some(t) && !t.asked && !harness.core.is_owner(t.reply_to) {
+                fail problem("only your owner can have words wiped, and nobody else, and they didn't ask for it now. A note you can drop by its `key`")
+            }
+            let events = forget(me.name, me.state.notes, key, words)?
+            let n: u64 = 0
+            for e in events { if e is .Struck { entries } { n = entries.len() } }
+            did(if words == "" { "The note is gone. What was said is still in your memory. If your owner wants it wiped, call this again with `words`." } else {
+                "Done. $n things that have these words won't come up again. Don't repeat them in your answer."
+            }, events)
+        }
+        "recall" => did(recall(text(args, "words"), me)?, [])
+        "more" => did(more(number(args, "call") ?? 0, number(args, "from") ?? 0, me)?, [])
+        "rest" => {
+            let minutes = std.num.clamp<i64>(number(args, "minutes") ?? 60, 5, 1_440)
+            did("Set for $minutes minutes from now, or sooner if something happens. End your turn now.", [.Slept { until: me.now + minutes * 60_000 }])
+        }
+        _ => { return .None }
+    })
+}
+
+/// What drops the note `key`, or everything that has these `words`.
+pub fn forget(name: str, notes: [harness.core.Note], key: str, words: str) -> Vec<harness.core.Event>
+    needs { harness.store.Shelf } fails { harness.policy.ToolFailed } {
+    if words == "" {
+        if !notes.any({ n => n.key == key }) { fail problem("there is no note with that key") }
+        let entries = try { harness.past.behind(name, key)? } catch { _ => fail problem("the log can't be read right now") }
+        return if entries.is_empty() { [.Forgot { key: key.clone() }] } else { [.Forgot { key: key.clone() }, .Faded { entries }] }
+    }
+    if words.len() < FEWEST { fail problem("give more of the words, or it would wipe too much") }
+    let entries = try { harness.past.with_words(name, words)? } catch { _ => fail problem("the log can't be read right now") }
+    let events: Vec<harness.core.Event> = [.Forgot { key: n.key.clone() } for n in notes if n.text.lower().contains(words.lower()) || n.key.lower().contains(words.lower())]
+    if entries.is_empty() { fail problem("nothing has these words. Give them exactly as they were said") }
+    events.push(.Wiped { words: words.clone() })
+    events.push(.Struck { entries })
+    events
+}
+
+/// The reminder that holds words for the owner until they may go out. There is one, so what was kept
+/// arrives as a single message.
+const KEPT: str = "kept for the owner"
+
+priv fn keep(words: str, at: i64, me: harness.policy.Caller) -> harness.policy.Output {
+    let all = words.clone()
+    for d in me.state.due { if d.key == KEPT { all = "${d.text}\n\n$words" } }
+    let when = harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)
+    did("Kept. Your owner gets it at $when, together with anything else you send before then.",
+        [.Planned { due: harness.core.Due { key: KEPT, text: all, at, tell: harness.core.OWNER } }])
+}
+
+priv fn has_room(me: harness.policy.Caller) -> () fails { harness.policy.ToolFailed } {
+    if me.state.due.len() >= 50 { fail problem("you already have 50 reminders. Cancel some first") }
+}
+
+/// What the owner asked for, as long as it isn't them who speaks now. Models drop such things in passing, when they tidy up or
+/// set a routine again that goes on by itself.
+priv fn promised(me: harness.policy.Caller, key: str) -> Option<harness.core.Due> {
+    if harness.core.is_owner(me.state.answers_to()) { return .None }
+    for d in me.state.due { if d.key == key && d.asked { return .Some(d.clone()) } }
+    .None
+}
+
+priv fn is_yes(args: std.json.Value, key: str) -> bool { if args.get_view(key) is .Some(v) { v.as_bool() ?? false } else { false } }
+
+priv fn remind(args: std.json.Value, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+    let at = if number(args, "in_minutes") is .Some(m) {
+        me.now + std.num.clamp<i64>(m, 1, 5_256_000) * 60_000
+    } else {
+        let written = text(args, "at")
+        let parsed: Option<std.time.Timestamp> = try std.time.parse_rfc3339("${harness.small.swap(written, " ", "T")}:00Z")
+        let .Some(t) = parsed else { fail problem("give `at` as YYYY-MM-DD HH:MM, or `in_minutes`") }
+        t.ns / 1_000_000 - me.rules.offset.to_i64() * 60_000
+    }
+    if at <= me.now { fail problem("that time is now or has passed, so it is due. Do it now. If it is to tell somebody something, that is `say`, also to your owner") }
+    let repeat: harness.core.Repeat = match text(args, "repeat") {
+        "" | "once" => .Once
+        "daily" => .Daily
+        "weekdays" => .Weekdays
+        "weekly" => .Weekly
+        other => {
+            let minutes: Option<u64> = try other.parse_u64()
+            let .Some(m) = minutes else { fail problem("`repeat` is once, daily, weekdays, weekly or a number of minutes") }
+            .Every { ms: std.num.clamp<u64>(m, 5, 525_600) * 60_000 }
+        }
+    }
+    has_room(me)?
+    // Looking at something every few minutes is no reason to wake the owner at night.
+    let asked = harness.core.is_owner(me.state.answers_to()) && !(repeat is .Every { .. })
+    let due = harness.core.Due { key: text(args, "key"), text: text(args, "text"), at, repeat, tell: text(args, "tell"), asked }
+    if promised(me, due.key) is .Some(d) {
+        due.asked = true
+        if (d.at != at || d.repeat != repeat || d.tell != due.tell) {
+            fail problem("you have that one already, as you promised it to your owner: ${if d.at == harness.core.NEWS { "when it happens" } else { "${harness.core.clock_text(d.at + me.rules.offset.to_i64() * 60_000)}${d.repeat.words()}" }}: ${harness.core.brief(d.text)}. It stays like that until your owner says otherwise")
+        }
+    }
+    let text = "Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}${repeat.words()}.${if due.tell == "" { "" } else { " The text goes to ${due.tell} as it is, and you don't wake." }}"
+    // Setting everything again, a model may bring back what the owner has changed since.
+    for d in me.state.due { if d.key == due.key && d.text != due.text { text.push(" Until now it said: ${harness.core.brief(d.text)}. If that was newer, set that again.") } }
+    // Models set the same thing again under another key, and then it is done twice.
+    for d in me.state.due { if d.at == at && d.key != due.key {
+        if d.text == due.text { fail problem("you have that one already: [${d.key}]") }
+        text.push(" You have another one then: [${d.key}] ${harness.core.brief(d.text)}. If it is the same, cancel one.")
+    } }
+    did(text, [.Planned { due }])
+}
+
+/// The rest of a long result, from its place in the log.
+priv fn more(call: i64, from: i64, me: harness.policy.Caller) -> str needs { harness.store.Shelf } fails { harness.policy.ToolFailed } {
+    let whole = ""
+    each_past(me.name) { at, entry =>
+        if entry.event is .Finished { call: n, text, .. } { if n.to_i64() == call && !me.state.struck.contains(at) { whole = text.clone() } }
+    }?
+    let start = whole.floor_char_boundary(std.num.min<u64>(std.num.max<i64>(from, 0).to_u64(), whole.len()))
+    if start >= whole.len() { fail problem("there is nothing more") }
+    let end = whole.floor_char_boundary(std.num.min<u64>(start + harness.core.VIEW - 200, whole.len()))
+    if end == whole.len() { return whole[start..end].clone() }
+    "${whole[start..end]}\n[${whole.len() - end} bytes left. Go on with from: $end.]"
+}
+
+/// How much `recall` brings back.
+const RECALLED: u64 = 6_000
+
+priv fn recall(words: str, me: harness.policy.Caller) -> str needs { harness.store.Shelf } fails { harness.policy.ToolFailed } {
+    if words.trim() == "" { fail problem("give a few words to look for") }
+    // The question itself isn't an answer, so what is part of this turn doesn't count.
+    let began = me.state.budget.last
+    if me.state.turn is .Some(t) && t.owed is .Some(a) { began = std.num.min<i64>(began, a.at) }
+    let found = try { harness.past.recall(me.name, me.state.struck, words, began, RECALLED, me.rules.offset)? } catch { _ => fail problem("the log can't be read right now") }
+    if found.is_empty() { "Nothing found. Other words for the same thing may find it." } else { "${harness.past.FOUND}${std.text.join(found, "")}" }
+}
+
+priv fn each_past(name: str, each: (u32, harness.core.Entry) -> ()) needs { harness.store.Shelf } fails { harness.policy.ToolFailed } {
+    try { harness.agent.each_of(name, 0) { n, e => each(n, e) }? } catch {
+        _ => fail problem("the log can't be read right now")
+    }
+}
+
+priv fn did(text: str, move events: Vec<harness.core.Event>) -> harness.policy.Output { .{ text: text.clone(), events } }
+
+priv fn problem(why: str) -> harness.policy.ToolFailed { .{ why: why.clone() } }
+
+priv fn spec(name: str, description: str, properties: str, required: str) -> harness.core.ToolSpec {
+    .{ name: name.clone(), description: description.clone(), parameters: "{\"type\":\"object\",\"properties\":$properties,\"required\":[$required]}" }
+}
+
+pub fn text(args: std.json.Value, key: str) -> str {
+    if args.get_view(key) is .Some(v) { v.as_str() ?? "" } else { "" }
+}
+
+pub fn number(args: std.json.Value, key: str) -> Option<i64> {
+    if args.get_view(key) is .Some(v) { v.as_i64() } else { .None }
+}

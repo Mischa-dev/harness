@@ -1,0 +1,81 @@
+/// One tool, `code`, that runs a small JavaScript program over the agent's other tools. The model
+/// sees what the program returns and nothing it looked at on the way.
+///
+/// - Each call a program makes goes through the same walls as a call the model makes itself.
+/// - A program can't send messages or do what needs a yes. The model has to do those openly.
+/// - If any call brings back outside words, all of the program's result counts as outside. From then
+///   on the program can only read, or it could leave those words where the model would find them.
+namespace harness.code
+
+pub const NAME: str = "code"
+
+/// Adds `code` to the toolbox around it.
+pub layer harness.policy.Toolbox.Code(policy: harness.policy.Policy): harness.policy.Toolbox
+    needs { harness.policy.Toolbox, harness.agent.Door, std.sys.Fs } {
+    fn specs() -> Vec<harness.core.ToolSpec> {
+        let all = harness.policy.Toolbox.specs()
+        all.push(.{
+            name: NAME,
+            description: "Run a small JavaScript program that calls your other tools and returns only what you need. Use it to go through many files or results, and for every sum. Each tool is a function of one object and returns text or parsed JSON. look({path: \"a.md\"}) returns the file's text. No imports, no async. It can't send messages.",
+            parameters: r#"{"type":"object","properties":{"program":{"type":"string","description":"ends with return"}},"required":["program"]}"#,
+        })
+        all
+    }
+
+    /// What it does is judged call by call, while it runs. This only says that running it twice is
+    /// not the same as once.
+    fn effects(name: str, arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
+        if name == NAME { return [.Action { name: NAME }] }
+        harness.policy.Toolbox.effects(name, arguments)?
+    }
+
+    fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+        if call.name() != NAME { return harness.policy.Toolbox.run(call, me)? }
+        run_program(harness.own.text(call.arguments(), "program"), policy, me)?
+    }
+}
+
+const AFTER_OUTSIDE: str = "this program has read words from outside, so it can't change anything any more"
+
+/// What a program's calls leave behind.
+struct Trace {
+    events: Vec<harness.core.Event> = []
+    outside: bool = false
+}
+
+priv fn serve(gate: harness.policy.Gate, me: harness.policy.Caller, asked: harness.script.Asked, mut t: Trace) -> std.json.Value
+    needs { harness.policy.Toolbox, harness.agent.Door, std.sys.Fs } fails { harness.script.ToolProblem } {
+    if harness.agent.Door.stopped() { fail harness.script.ToolProblem { message: "the owner said stop" } }
+    match gate.clear(asked.name, harness.own.for_program(asked.name, std.json.encode(asked.arguments)), false, 0) {
+        .Go(cleared) => {
+            if asked.name == "look" && harness.own.text(asked.arguments, "ask") != "" { fail harness.script.ToolProblem { message: "a program can't `ask` a file. Call `look` yourself, once for each file" } }
+            if t.outside && !cleared.repeatable() { fail harness.script.ToolProblem { message: AFTER_OUTSIDE } }
+            let out = harness.policy.Toolbox.run(cleared, me) catch { harness.policy.ToolFailed { why } => fail harness.script.ToolProblem { message: why.clone() } }
+            // Recorded with the program's result or not at all, so dropping them undoes the call.
+            if t.outside && !out.events.is_empty() { fail harness.script.ToolProblem { message: AFTER_OUTSIDE } }
+            t.events.append_cloned(out.events)
+            if out.outside { t.outside = true }
+            let parsed: Option<std.json.Value> = if asked.name != "look" && (out.text.starts_with("{") || out.text.starts_with("[")) { try std.json.Value.parse(out.text) } else { .None }
+            parsed ?? .Str(out.text.clone())
+        }
+        .No(why) => fail harness.script.ToolProblem { message: why.clone() }
+        .Ask(why) => fail harness.script.ToolProblem { message: "a program can't do this, because it needs a yes ($why). Call `${asked.name}` yourself" }
+        .Stop(_) => fail harness.script.ToolProblem { message: "a program can't send messages. Call `${asked.name}` yourself" }
+    }
+}
+
+priv fn run_program(program: str, policy: harness.policy.Policy, me: harness.policy.Caller) -> harness.policy.Output
+    needs { harness.policy.Toolbox, harness.agent.Door, std.sys.Fs } fails { harness.policy.ToolFailed } {
+    let gate = harness.policy.Gate.new(policy.clone())
+    let names = [s.name.clone() for s in gate.specs()]
+    let t = Trace {}
+    let s = harness.script.start(program, names, .{})
+    while s.next() is .Some(asked) { s.give(try serve(gate, me, asked, mut t)) }
+    let done = s.end()
+    let text = if done.error is .Some(e) { "It failed on line ${e.line}: ${e.message}" } else { done.value.clone() }
+    // A program can hide a failure from itself, but not from the model.
+    for f in done.failures { text.push("\n[failed: $f]") }
+    if text.len() > harness.core.VIEW && names.contains("look") { text = "[Too long to see it all. If it is from files, call `look` with `ask` for each of them instead.]\n$text" }
+    if !done.logs.is_empty() { text.push("\n[log]\n${std.text.join(done.logs, "\n")}") }
+    .{ text, events: t.events, outside: t.outside }
+}

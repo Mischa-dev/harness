@@ -1,0 +1,115 @@
+/// Enough Markdown to read what a model writes: headings, bold, italic, code, lists, quotes and links.
+/// One line at a time, since that is how it arrives. Anything unsure is shown as it is.
+namespace harness.chat
+
+/// What the lines before this one opened.
+struct Marks { fence: str = "" }
+
+fn Marks.line(mut m: Marks, line: str) -> Para {
+    let t = line.trim_start()
+    let indent = line[..line.len() - t.len()].clone()
+    if m.fence != "" {
+        if t.trim() == m.fence { m.fence = ""; return .{ spans: [] } }
+        return .{ first: [span("  ", NONE)], hang: "  ", spans: [span(line, CODE)], exact: true }
+    }
+    for fence in ["```", "~~~"] {
+        if t.starts_with(fence) {
+            let what = t.clone()
+            while what.starts_with(fence[..1]) { what = what[1..].clone() }
+            if what.contains("`") { break }
+            m.fence = t[..t.len() - what.len()].clone()
+            return .{ first: [span("  ", NONE)], spans: [span(what.trim(), DIM)] }
+        }
+    }
+    let hashes: u64 = 0
+    while hashes < t.len() && t.byte(hashes) == '#' { hashes += 1 }
+    if hashes > 0 && hashes < 7 && hashes < t.len() && t.byte(hashes) == ' ' { return .{ spans: inline(t[hashes + 1..].trim(), BOLD) } }
+    if t.starts_with("> ") || t == ">" { return .{ first: [span("$indent| ", DIM)], hang: "$indent| ", spans: inline(t[1..].trim(), DIM) } }
+    if t.starts_with("- ") || t.starts_with("* ") || t.starts_with("+ ") {
+        return .{ first: [span("$indent- ", NONE)], hang: "$indent  ", spans: inline(t[2..].clone(), NONE) }
+    }
+    let digits: u64 = 0
+    while digits < t.len() && t.byte(digits) >= '0' && t.byte(digits) <= '9' { digits += 1 }
+    if digits > 0 && digits < 5 && digits + 1 < t.len() && (t.byte(digits) == '.' || t.byte(digits) == ')') && t.byte(digits + 1) == ' ' {
+        return .{ first: [span("$indent${t[..digits + 2]}", NONE)], hang: "$indent${spaces(digits + 2)}", spans: inline(t[digits + 2..].clone(), NONE) }
+    }
+    // One row of a table. [[table_of]] is for all of them together.
+    if t.starts_with("|") { return .{ spans: [span(line, NONE)], exact: true } }
+    .{ first: if indent == "" { [] } else { [span(indent, NONE)] }, hang: indent, spans: inline(t, NONE) }
+}
+
+fn spaces(n: u64) -> str {
+    let out = ""
+    for _ in 0..n { out.push(" ") }
+    out
+}
+
+/// Marks inside a line. `look` is what all of it has.
+fn inline(text: str, look: u32) -> Vec<Span> {
+    let out: Vec<Span> = []
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        let c = text.byte(at)
+        if c == '[' && link(text, at) is .Some((words, to, end)) {
+            if at > from { out.push(.{ text: text[from..at].clone(), look }) }
+            out.append_move(inline(words, look))
+            // The address is what counts, whatever the words say.
+            if to != words { out.push(.{ text: " ($to)", look: look | DIM }) }
+            at = end
+            from = at
+            continue
+        }
+        // The end of a mark, and how long the mark is.
+        let (end, size, how): (Option<u64>, u64, u32) = match c {
+            '`' => (closing(text, at + 1, "`"), 1, CODE)
+            '*' | '_' => {
+                let twice = at + 1 < text.len() && text.byte(at + 1) == c
+                let mark = if twice { text[at..at + 2] } else { text[at..at + 1] }
+                let size = mark.len()
+                // `_` in the middle of a word is part of a name, and a mark with a space after it isn't one.
+                let opens = at + size < text.len() && text.byte(at + size) != ' ' && (at == 0 || !is_word(text.byte(at - 1)))
+                (if opens { closing(text, at + size, mark) } else { .None }, size, if twice { BOLD } else { ITALIC })
+            }
+            _ => (.None, 1, NONE)
+        }
+        if end is .Some(e) {
+            if at > from { out.push(.{ text: text[from..at].clone(), look }) }
+            if how == CODE { out.push(.{ text: text[at + 1..e].clone(), look: look | CODE }) } else { out.append_move(inline(text[at + size..e].clone(), look | how)) }
+            at = e + size
+            from = at
+            continue
+        }
+        at += if c == '*' || c == '_' { size } else { 1 }
+    }
+    if from < text.len() { out.push(.{ text: text[from..text.len()].clone(), look }) }
+    out
+}
+
+/// `[words](address)` from here: both, and where it ends.
+priv fn link(text: str, at: u64) -> Option<(str, str, u64)> {
+    let rest = text[at..]
+    let Some(middle): Option<u64> = try rest.find("](") else { return .None }
+    let after = rest[middle + 2..]
+    let Some(end): Option<u64> = try after.find(")") else { return .None }
+    let to = after[..end]
+    if middle < 2 || end == 0 || to.contains(" ") || rest[..middle].contains("\n") { return .None }
+    .Some((rest[1..middle].clone(), to.clone(), at + middle + 2 + end + 1))
+}
+
+/// Where the text up to `mark` ends, if it isn't empty and the mark is there as such.
+priv fn closing(text: str, from: u64, mark: str) -> Option<u64> {
+    let at = from
+    while at + mark.len() <= text.len() {
+        if text.is_char_boundary(at) && text[at..].starts_with(mark) && at > from {
+            let after = at + mark.len()
+            if mark == "`" { return .Some(at) }
+            let single = mark.len() == 1 && (after < text.len() && text.byte(after) == mark.byte(0) || text.byte(at - 1) == mark.byte(0))
+            if !single && text.byte(at - 1) != ' ' && (after == text.len() || !is_word(text.byte(after))) { return .Some(at) }
+        }
+        at += 1
+    }
+    .None
+}
+
+priv fn is_word(b: u8) -> bool { b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b >= 128 }

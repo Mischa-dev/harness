@@ -1,0 +1,100 @@
+/// Waits for sockets and signals with Linux's epoll. Blood's own poller also serves its thread pool,
+/// and brings all of that along: 150 KB, or half of this program.
+namespace harness.broker
+
+extern service Sigmask {
+    priv fn sigprocmask(how: i32, set: std.sys.SigSet, old: u64) -> i32 = "sigprocmask";
+}
+
+const SIG_BLOCK: i32 = 0
+const EDGE: u32 = 0x8000_0000
+/// Signals 2 and 15: an interrupt from the keyboard, and a request to stop.
+const STOP_SIGNALS: u64 = 0x4002
+
+@derive(Copy)
+pub enum Kind { Signal, Door, Caller, Provider, Idle }
+
+/// Something that happened to a socket, which was named by `kind` and `place`.
+@derive(Copy)
+pub struct Happening {
+    pub kind: Kind
+    pub place: u64
+    pub readable: bool
+    pub writable: bool
+    /// The other side is done sending, or gone.
+    pub gone: bool
+}
+
+pub linear struct Watch {
+    priv epoll: std.os.Fd
+    priv signals: std.os.Fd
+}
+
+pub fn Watch.open() -> Watch needs { std.os.EpollSys, std.os.Libc, Sigmask } fails { std.os.Errno } {
+    let set = std.sys.SigSet { words: [0; 16] }
+    set.words[0] = STOP_SIGNALS
+    let _ = Sigmask.sigprocmask(SIG_BLOCK, set, 0)
+    let epoll = std.os.from_raw(std.os.EpollSys.epoll_create1(std.os.EPOLL_CLOEXEC)?)
+    let signals = std.os.EpollSys.signalfd(-1, set, std.os.SFD_NONBLOCK_CLOEXEC) catch { e => { std.os.close_quiet(move epoll); fail e } }
+    let watch = Watch { epoll, signals: std.os.from_raw(signals) }
+    let _ = watch.add(watch.signals, .Signal, 0)
+    watch
+}
+
+/// Reports whatever happens to `fd` from now on, and what already has. False if it can't.
+pub fn Watch.add(w: Watch, fd: std.os.Fd, kind: Kind, place: u64) -> bool needs { std.os.EpollSys } {
+    w.set(std.os.EPOLL_CTL_ADD, fd, kind, place)
+}
+
+/// Takes the end of standard input for a request to stop.
+fn Watch.add_parent(w: Watch) needs { std.os.EpollSys } {
+    let input = std.os.from_raw(0)
+    let _ = w.add(input, .Signal, 0)
+    let _ = std.os.into_raw(move input)
+}
+
+/// Gives a watched `fd` another name.
+pub fn Watch.rename(w: Watch, fd: std.os.Fd, kind: Kind, place: u64) -> bool needs { std.os.EpollSys } {
+    w.set(std.os.EPOLL_CTL_MOD, fd, kind, place)
+}
+
+priv fn Watch.set(w: Watch, op: i32, fd: std.os.Fd, kind: Kind, place: u64) -> bool needs { std.os.EpollSys } {
+    let changes = std.os.EPOLLIN | std.os.EPOLLOUT | std.os.EPOLLRDHUP | EDGE
+    let entry = std.os.ep_entry_for(std.os.host_cpu(), changes, (kind.number() << 32) | place)
+    std.os.ep_ctl(w.epoll.borrow().raw_fd(), op, fd.borrow().raw_fd(), entry) == 0
+}
+
+/// Waits until something happens or `limit_ms` have passed, for ever if it is negative.
+pub fn Watch.wait(w: Watch, limit_ms: i32, mut happened: Vec<Happening>) needs { std.os.EpollSys } {
+    happened.clear()
+    let raw = std.os.EpollEvents { words: [0; 256] }
+    // A signal that cuts the wait short is as good as nothing happening.
+    let n = std.os.EpollSys.epoll_wait(w.epoll.borrow().raw_fd(), mut raw, 64, limit_ms) ?? 0
+    let layout = std.os.epoll_layout(std.os.host_cpu())
+    for i in 0..n.to_u64() {
+        let at = i * layout.stride
+        let flags = raw.words[at]
+        let broken = (flags & (std.os.EPOLLERR | std.os.EPOLLHUP)) != 0
+        happened.push(Happening {
+            kind: Kind.numbered(raw.words[at + layout.data_at + 1]),
+            place: raw.words[at + layout.data_at].to_u64(),
+            readable: broken || (flags & std.os.EPOLLIN) != 0,
+            writable: broken || (flags & std.os.EPOLLOUT) != 0,
+            gone: broken || (flags & std.os.EPOLLRDHUP) != 0,
+        })
+    }
+}
+
+priv fn Kind.number(k: Kind) -> u64 {
+    match k { .Signal => 0, .Door => 1, .Caller => 2, .Provider => 3, .Idle => 4 }
+}
+
+priv fn Kind.numbered(n: u32) -> Kind {
+    match n { 0 => .Signal, 1 => .Door, 2 => .Caller, 3 => .Provider, _ => .Idle }
+}
+
+pub fn Watch.close(move w: Watch) needs { std.os.Libc } {
+    let Watch { epoll, signals } = move w
+    std.os.close_quiet(move epoll)
+    std.os.close_quiet(move signals)
+}

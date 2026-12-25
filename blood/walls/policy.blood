@@ -1,0 +1,227 @@
+/// The walls. [[Policy.check]] depends only on the policy, one effect and the links on disk. The
+/// executor adds the stateful parts, breakers and pause.
+namespace harness.policy
+
+/// Matches when the program's file name equals `program` and every one of `args` appears somewhere
+/// in the argument list. An empty `args` forbids the program outright.
+pub struct CommandRule {
+    pub program: str
+    pub args: Vec<str> = []
+}
+
+/// Everything the walls are made of, for one agent.
+pub struct Policy {
+    /// The agent's working area. Paths outside it can't be read or written.
+    pub root: str
+    /// Paths under `root` that can be read but never written.
+    pub protected_paths: Vec<str>
+    /// The only paths that can be written. Without it, everything that isn't protected.
+    pub only_change: Option<Vec<str>> = .None
+    /// Paths that hold credentials. The agent can neither read nor write them, at any depth.
+    pub secret_paths: Vec<str>
+    pub forbidden_commands: Vec<CommandRule>
+    /// Actions and tools that need the owner's yes before they run.
+    pub approval_required: Vec<str>
+    /// What the owner has said yes to once and for all.
+    pub standing: Vec<Standing> = []
+}
+
+/// A yes to every call of a tool, or to those with these arguments. It counts for tools that ask first, and
+/// opens nothing else: not an action such as `spend`, and no wall.
+pub struct Standing {
+    pub tool: str
+    pub same: Option<std.json.Value> = .None
+    /// Other arguments may be there too.
+    pub rest: bool = false
+}
+
+priv fn Standing.covers(s: Standing, tool: str, arguments: std.json.Value) -> bool {
+    if s.tool != tool { return false }
+    let .Some(same) = s.same else { return true }
+    if !same.is_object() || !arguments.is_object() || !s.rest && same.len() != arguments.len() { return false }
+    let .Object { keys, .. } = arguments else { return false }
+    // Of two equal names the tool may take the other one.
+    for i in 0..keys.len() { for j in 0..i { if keys[i] == keys[j] { return false } } }
+    let .Object { keys: wanted, .. } = same else { return false }
+    for i in 0..wanted.len() {
+        let (.Some(a), .Some(b)) = (same.get_view(wanted[i]), arguments.get_view(wanted[i])) else { return false }
+        if std.json.encode(a) != std.json.encode(b) { return false }
+    }
+    true
+}
+
+/// Whether the owner already said yes to this, for good.
+pub fn Policy.stands(p: Policy, tool: str, arguments: std.json.Value) -> bool { p.standing.any { s => s.covers(tool, arguments) } }
+
+@derive(Eq)
+pub enum Decision {
+    Allow
+    Deny { reason: str }
+    NeedsApproval { reason: str }
+}
+
+/// A starting policy: CI and tests are protected, shells and other ways of hiding a command are
+/// forbidden, and anything that leaves the team needs a yes.
+pub fn Policy.conservative(root: str) -> Policy {
+    Policy {
+        root: root.clone(),
+        protected_paths: [".github", "tests"],
+        secret_paths: [".env", ".git", ".ssh", ".aws", ".config/gcloud", ".npmrc", ".pypirc", ".netrc"],
+        forbidden_commands: [
+            CommandRule { program: "sh" },
+            CommandRule { program: "bash" },
+            CommandRule { program: "zsh" },
+            CommandRule { program: "dash" },
+            CommandRule { program: "fish" },
+            CommandRule { program: "env" },
+            CommandRule { program: "xargs" },
+            CommandRule { program: "sudo" },
+            CommandRule { program: "eval" },
+            // Wherever they are in the arguments. is_forced_push covers the other spellings.
+            CommandRule { program: "git", args: ["push", "--force"] },
+            CommandRule { program: "git", args: ["push", "-f"] },
+            CommandRule { program: "git", args: ["push", "--force-with-lease"] },
+        ],
+        approval_required: ["merge", "publish", "spend", "contact_outside"],
+    }
+}
+
+/// Decides whether one declared effect may proceed.
+pub fn Policy.check(p: Policy, effect: Effect) -> Decision needs { std.sys.Fs } {
+    match effect {
+        .ReadPath(path) => {
+            let .Some(rel) = locate(p.root, path) else { return outside(path) }
+            if secret_in(p, rel) is .Some(_) {
+                return .Deny("$path contains credentials")
+            }
+            .Allow
+        }
+        .WritePath(path) => {
+            let .Some(rel) = locate(p.root, path) else { return outside(path) }
+            for wall in p.protected_paths {
+                if starts_with(rel, parts_of(wall)) { return .Deny("$wall is protected") }
+            }
+            if secret_in(p, rel) is .Some(secret) { return .Deny("$secret is protected") }
+            if p.only_change is .Some(all) && !all.any({ c => starts_with(rel, parts_of(c)) }) {
+                return .Deny("$path isn't among what you may change")
+            }
+            .Allow
+        }
+        .RunCommand { program, args } => check_command(p, program, args)
+        .SendMessage { .. } => .Allow
+        .Ask(why) => .NeedsApproval(why.clone())
+        .Action { name } => {
+            if p.approval_required.contains(name) {
+                .NeedsApproval("$name needs the owner's yes")
+            } else { .Allow }
+        }
+    }
+}
+
+priv fn outside(path: str) -> Decision { .Deny("$path is outside the work area") }
+
+priv fn check_command(p: Policy, program: str, args: Vec<str>) -> Decision {
+    if is_forced_push(program, args) { return .Deny("git force push is not allowed") }
+    let name = program_name(program)
+    for rule in p.forbidden_commands {
+        let matches = name == rule.program && (for wanted in rule.args {
+            if !args.contains(wanted) { break false }
+        } else { true })
+        if matches {
+            if rule.args.is_empty() { return .Deny("running ${rule.program} is not allowed") }
+            return .Deny("${rule.program} ${std.text.join(rule.args, " ")} is not allowed")
+        }
+    }
+    .Allow
+}
+
+/// Git accepts long options with `=`, combined short flags, options before the subcommand, and `+`
+/// refspecs, so exact arguments aren't enough.
+priv fn is_forced_push(program: str, args: Vec<str>) -> bool {
+    if program_name(program) != "git" { return false }
+    let pushing = false
+    for arg in args {
+        if pushing {
+            // --force, --force=<bool>, --force-with-lease[=..] and --force-if-includes.
+            if arg.starts_with("--force") { return true }
+            if arg.starts_with("-") && !arg.starts_with("--") && arg.contains("f") { return true }
+            if arg.starts_with("+") && arg.len() > 1 { return true }
+        } else if arg == "push" { pushing = true }
+    }
+    false
+}
+
+/// The file name of `program`, or all of it when it has none.
+priv fn program_name(program: str) -> str {
+    let parts = parts_of(program)
+    if parts.is_empty() || parts[parts.len() - 1] == ".." { return program.clone() }
+    parts[parts.len() - 1].clone()
+}
+
+/// The secret that `rel` touches. A monorepo keeps `services/api/.env` and `packages/web/.npmrc`
+/// too, so a secret matches at any depth. `.env` also covers `.env.local` and its like.
+priv fn secret_in(p: Policy, rel: Vec<str>) -> Option<str> {
+    for secret in p.secret_paths {
+        let wanted = parts_of(secret)
+        for at in 0..rel.len() {
+            if starts_with_at(rel, wanted, at) { return .Some(secret.clone()) }
+            if secret == ".env" && rel[at].starts_with(".env.") { return .Some(secret.clone()) }
+        }
+    }
+    .None
+}
+
+/// Where `path` really is, as parts relative to `root`, or `.None` if that is outside `root` or
+/// can't be told. Judged as text first, then again after following links.
+priv fn locate(root: str, path: str) -> Option<Vec<str>> needs { std.sys.Fs } {
+    let base = fold(root)?
+    let full = fold(if path.starts_with("/") { path.clone() } else { "$root/$path" })?
+    let _ = below(base, full)?
+    // A link inside the root can point outside it, or into a protected path under another name.
+    let real_base = follow(base)?
+    let real = follow(full)?
+    below(real_base, real)
+}
+
+/// The parts of an absolute path with `.` and `..` resolved as text. `.None` for a relative path,
+/// or one that climbs above `/`.
+priv fn fold(path: str) -> Option<Vec<str>> {
+    if !path.starts_with("/") { return .None }
+    let out: Vec<str> = []
+    for part in parts_of(path) {
+        if part == ".." {
+            if out.is_empty() { return .None }
+            out.truncate(out.len() - 1)
+        } else { out.push(part.clone()) }
+    }
+    .Some(out)
+}
+
+/// Follows every link in `full`, including links to things that don't exist yet. `.None` when it
+/// can't tell where the path leads, such as a link loop or a path through a file. The caller
+/// refuses those.
+priv fn follow(full: Vec<str>) -> Option<Vec<str>> needs { std.sys.Fs } {
+    let real = try std.sys.Fs.resolve("/${std.text.join(full, "/")}")
+    match real {
+        .Ok(found) => .Some(parts_of(found))
+        .Err(_) => .None
+    }
+}
+
+priv fn parts_of(path: str) -> Vec<str> {
+    [part.clone() for part in path.split("/") if part != "" && part != "."]
+}
+
+priv fn below(base: Vec<str>, full: Vec<str>) -> Option<Vec<str>> {
+    if starts_with(full, base) { .Some(full.slice(base.len(), full.len())) } else { .None }
+}
+
+priv fn starts_with(parts: Vec<str>, prefix: Vec<str>) -> bool { starts_with_at(parts, prefix, 0) }
+
+priv fn starts_with_at(parts: Vec<str>, wanted: Vec<str>, at: u64) -> bool {
+    if at + wanted.len() > parts.len() { return false }
+    for i in 0..wanted.len() {
+        if parts[at + i] != wanted[i] { return false }
+    }
+    true
+}

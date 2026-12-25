@@ -1,0 +1,8 @@
+/// The safety walls. Files are only looked at, to see where links lead.
+Package {
+    name: "walls"
+    version: "0.1.0"
+    deps: [Dep { name: "core" }, Dep { name: "small" }]
+    caps: [.Fs]
+    test_caps: [.Clock, .Env, .Fs, .Process, .Stdio]
+}

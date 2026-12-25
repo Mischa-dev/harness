@@ -1,0 +1,5 @@
+/// What the standard library has too, written for size instead of speed.
+Package {
+    name: "small"
+    version: "0.1.0"
+}

@@ -1,0 +1,331 @@
+/// One store for many threads.
+///
+/// While one thread's write is on its way to the disk, everyone else's gather, and then go together
+/// with a single flush. So a busy store takes hardly more flushes than a quiet one.
+namespace harness.store
+
+/// Opens the store in `folder` for [[Shelf.Open]]. [[put_away]] ends it.
+pub fn take_out(folder: str) -> Shared<Mutex<Store>> needs { std.sys.Fs, std.sys.Random } fails { std.sys.IoError, Corrupt, Busy } { Shared.new_mutex<Store>(Store.open(folder)?) }
+
+/// The same, only to look. See [[Store.look]].
+pub fn look_at(folder: str) -> Shared<Mutex<Store>> needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } { Shared.new_mutex<Store>(Store.look(folder)?) }
+
+pub fn put_away(move store: Shared<Mutex<Store>>) needs { std.sys.Fs } { store.release_with { move m => m.into_inner().close() } }
+
+/// An agent as it is taken off the shelf.
+pub struct Kept {
+    pub last: Last
+    /// Its newest state, and `.None` if there is none that can be read.
+    pub state: Option<std.bytes.Bytes>
+    /// What it noted since then, oldest first.
+    pub notes: Vec<std.bytes.Bytes>
+    /// The newest letter anyone left for it.
+    pub mail: u64
+}
+
+pub shareable service Shelf {
+    fn has(name: str) -> bool fails { std.sys.IoError }
+    /// Everything it takes to go on with a life. With `whole`, all that ever happened comes back.
+    fn find(name: str, whole: bool) -> Option<Kept> fails { std.sys.IoError }
+    /// Someone new, with what is known of their life already and with letters, all of it or nothing.
+    /// False if the name is taken.
+    fn born(name: str, due: u64, life: Vec<Past>, letters: Vec<std.bytes.Bytes>) -> bool fails { std.sys.IoError }
+    /// The same for many at once, with no past. They cost one flush together. Answers how many are new.
+    fn born_all(names: [str]) -> u64 fails { std.sys.IoError }
+    /// Adds to a life, and comes back when it is on disk.
+    fn note(last: Last, before: u32, due: u64, took: u64, body: [u8]) -> Last fails { std.sys.IoError }
+    fn keep_state(last: Last, body: [u8]) fails { std.sys.IoError }
+    /// Leaves a letter, and comes back when it is on disk. False if there is nobody to get it.
+    fn leave(name: str, now: u64, body: [u8]) -> bool fails { std.sys.IoError }
+    /// The same letter for many, with one flush. Answers how many of them there are.
+    fn leave_all(names: [str], now: u64, body: [u8]) -> u64 fails { std.sys.IoError }
+    /// The letters for someone after `took`, oldest first.
+    fn letters(key: u64, took: u64) -> Vec<(u64, std.bytes.Bytes)> fails { std.sys.IoError }
+    /// See [[Store.park]].
+    fn park(name: str, took: u64) fails { std.sys.IoError }
+    /// See [[Store.expect]].
+    fn expect(name: str, took: u64, due: u64) fails { std.sys.IoError }
+    /// Has someone woken at the time that is already set for them, after that time was passed over.
+    fn wish_again(name: str) fails { std.sys.IoError }
+    /// Where the records of a life are, from the one in which thing number `from` happened.
+    fn places(last: Last, from: u32) -> Vec<u64> fails { std.sys.IoError }
+    /// What is there. Whatever was erased is left out.
+    fn read(places: [u64]) -> Vec<Past> fails { std.sys.IoError }
+    /// The one record there, if it is this agent's.
+    fn read_own(last: Last, place: u64) -> Option<Past> fails { std.sys.IoError }
+    /// What makes this life quick to search: see `marks.blood`. For each spot from where, and how many
+    /// bytes at most, one after the other.
+    fn marks(last: Last, spots: Vec<(u64, u64)>, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError }
+    /// How many bytes of that there are, with the last `room` of them in `into`.
+    fn end_of_marks(last: Last, room: u64, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError }
+    /// Writes them at `at`, and whatever came after that is gone.
+    fn add_marks(last: Last, at: u64, bytes: [u8]) fails { std.sys.IoError }
+    fn remove(name: str) fails { std.sys.IoError }
+    /// Brings everything in order if it is time to. It may take a moment, and nobody waits for it.
+    fn tidy(resting: bool) fails { std.sys.IoError }
+    /// The names of up to `room` of those whose time has come, and when to ask again. 0 is never.
+    fn due(now: u64, room: u64) -> (Vec<str>, u64) fails { std.sys.IoError }
+    fn agents() -> u64
+    /// Up to `most` names, in no order.
+    fn names(most: u64) -> Vec<str> fails { std.sys.IoError }
+}
+
+/// One record of a life: its body, and how many things had happened before it.
+pub struct Past { pub before: u32, pub body: std.bytes.Bytes }
+
+pub layer Shelf.Open(store: Shared<Mutex<Store>>): Shelf needs { std.sys.Fs } {
+    fn has(name: str) -> bool fails { std.sys.IoError } { store.with_mutex({ mut s => s.head_place(s.key_of(name))? }) != 0 }
+    fn find(name: str, whole: bool) -> Option<Kept> fails { std.sys.IoError } { store.with_mutex({ mut s => s.found(s.key_of(name), whole)? }) }
+    fn born(name: str, due: u64, life: Vec<Past>, letters: Vec<std.bytes.Bytes>) -> bool fails { std.sys.IoError } {
+        let at = store.with_mutex({ mut s => s.born_with(name, due, life, letters)? })
+        if at != 0 { settle(store, at)? }
+        at != 0
+    }
+    fn born_all(names: [str]) -> u64 fails { std.sys.IoError } {
+        let (count, from) = (0u64, 0u64)
+        while from < names.len {
+            let (new, next, at) = store.with_mutex({ mut s => s.all_born(names[from..])? })
+            if new > 0 { settle(store, at)? }
+            count += new
+            from += next
+        }
+        count
+    }
+    fn leave_all(names: [str], now: u64, body: [u8]) -> u64 fails { std.sys.IoError } {
+        let (count, from) = (0u64, 0u64)
+        while from < names.len {
+            let (new, next, at) = store.with_mutex({ mut s => s.left_with_all(names[from..], now, body)? })
+            if new > 0 { settle(store, at)? }
+            count += new
+            from += next
+        }
+        count
+    }
+    fn note(last: Last, before: u32, due: u64, took: u64, body: [u8]) -> Last fails { std.sys.IoError } {
+        // Whoever finds nobody writing takes the frame along at once, without a second look at the store.
+        let (new, turn) = store.with_mutex { mut s =>
+            let new: Result<Last, std.sys.IoError> = try s.note(last, before, due, took, body)
+            let turn = if new is .Ok(n) { s.turn(n.at) } else { Turn.Done }
+            (new, move turn)
+        }
+        let at = if new is .Ok(n) { n.at } else { 0 }
+        go_on(store, at, move turn)?
+        new?
+    }
+    fn keep_state(last: Last, body: [u8]) fails { std.sys.IoError } { store.with_mutex({ mut s => s.keep_state(last.head.key, last.at, body)? }) }
+    fn leave(name: str, now: u64, body: [u8]) -> bool fails { std.sys.IoError } {
+        let at = store.with_mutex({ mut s => if s.leave(s.key_of(name), now, body)? { s.newest() } else { 0 } })
+        if at == 0 { return false }
+        settle(store, at)?
+        true
+    }
+    fn letters(key: u64, took: u64) -> Vec<(u64, std.bytes.Bytes)> fails { std.sys.IoError } { store.with_mutex({ mut s => s.letters(key, took)? }) }
+    fn expect(name: str, took: u64, due: u64) fails { std.sys.IoError } { store.with_mutex({ mut s => s.expect(s.key_of(name), took, due)? }) }
+    fn park(name: str, took: u64) fails { std.sys.IoError } { store.with_mutex({ mut s => s.park(s.key_of(name), took)? }) }
+    fn wish_again(name: str) fails { std.sys.IoError } { store.with_mutex({ mut s => s.wish_again(s.key_of(name))? }) }
+    fn places(last: Last, from: u32) -> Vec<u64> fails { std.sys.IoError } { store.with_mutex({ mut s => s.places(last.at, from)? }) }
+    fn read(places: [u64]) -> Vec<Past> fails { std.sys.IoError } { store.with_mutex({ mut s => s.read(places)? }) }
+    fn read_own(last: Last, place: u64) -> Option<Past> fails { std.sys.IoError } { store.with_mutex({ mut s => s.read_own(last.head.key, place)? }) }
+    fn marks(last: Last, spots: Vec<(u64, u64)>, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } {
+        let folder = store.with_mutex { mut s => s.folder.clone() }
+        read_marks(folder, last.head.key, spots, mut into)?
+    }
+    fn end_of_marks(last: Last, room: u64, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } {
+        let folder = store.with_mutex { mut s => s.folder.clone() }
+        end_of_marks(folder, last.head.key, room, mut into)?
+    }
+    fn add_marks(last: Last, at: u64, bytes: [u8]) fails { std.sys.IoError } {
+        let folder = store.with_mutex { mut s => s.folder.clone() }
+        write_marks(folder, last.head.key, at, bytes)?
+    }
+    fn remove(name: str) fails { std.sys.IoError } {
+        let .Some(gone) = store.with_mutex({ mut s => s.say_gone(s.key_of(name))? }) else { return }
+        settle(store, gone.at)?
+        store.with_mutex({ mut s => s.erase_gone(gone, true)? })
+    }
+    fn tidy(resting: bool) fails { std.sys.IoError } {
+        let work: Option<Tidying> = store.with_mutex({ mut s => s.start_if_untidy(resting)? })
+        if move work is .Some(t) {
+            let done: Result<(), std.sys.IoError> = try t.write()
+            store.with_mutex({ mut s => s.end_tidying(move t, done is .Ok(_))? })
+            done?
+        }
+        while store.with_mutex({ mut s => s.squeeze(64)? }) {}
+    }
+    fn due(now: u64, room: u64) -> (Vec<str>, u64) fails { std.sys.IoError } { store.with_mutex({ mut s => s.mended()?; s.due_names(now, room)? }) }
+    fn agents() -> u64 { store.with_mutex { mut s => s.agents() } }
+    fn names(most: u64) -> Vec<str> fails { std.sys.IoError } { store.with_mutex({ mut s => s.names(most)? }) }
+}
+
+/// Begins a life that may have a past. Answers a place that has to be on disk before it counts, or 0
+/// if the name is taken.
+fn Store.born_with(mut s: Store, name: str, due: u64, life: Vec<Past>, letters: Vec<std.bytes.Bytes>) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let new = s.born(name, due)?
+    let .Some(last) = new else { return 0 }
+    for p in life { last = s.note(last, p.before, due, 0, p.body)? }
+    for l in letters { let _ = s.leave(last.head.key, due, l)? }
+    s.newest()
+}
+
+/// How large a frame gets before the rest of a long list has to wait for the next. Others may still add
+/// to it, and none of them comes near [[MAX_FRAME]].
+const FULL: u64 = 8_388_608
+
+/// Takes from the front of `names` as many as there is room for. Answers how many are new, how many it
+/// took, and what has to be on disk before that counts.
+fn Store.all_born(mut s: Store, names: [str]) -> (u64, u64, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (count, i) = (0u64, 0u64)
+    while i < names.len && (i == 0 || s.frame.len() < FULL) { if s.born(names[i], 0)? is .Some(_) { count += 1 }; i += 1 }
+    (count, i, s.newest())
+}
+
+/// The same for a letter.
+fn Store.left_with_all(mut s: Store, names: [str], now: u64, body: [u8]) -> (u64, u64, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (count, i) = (0u64, 0u64)
+    while i < names.len && (i == 0 || s.frame.len() < FULL) { if s.leave(s.key_of(names[i]), now, body)? { count += 1 }; i += 1 }
+    (count, i, s.newest())
+}
+
+/// After a write that failed it goes on as soon as the disk is well again.
+fn Store.mended(mut s: Store) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if s.broken { s.mend() catch { Corrupt { at } => fail s.damage(at), _ => ? } }
+    if s.broken { fail s.is_broken() }
+}
+
+priv fn copy_of(body: [u8]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(body.len())
+    b.push_bytes(body)
+    b
+}
+
+fn Store.letters(s: Store, key: u64, took: u64) -> Vec<(u64, std.bytes.Bytes)> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<(u64, std.bytes.Bytes)> = []
+    let .Some(p) = s.find(key)? else { return out }
+    if p.mail == took { return out }
+    s.back(p.mail, took) { at, _, body => out.push((at, copy_of(body))) }?
+    out.reverse()
+    out
+}
+
+fn Store.wish_again(mut s: Store, key: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(p) = s.find(key)? else { return }
+    s.agenda.wish(key, p.due)
+}
+
+fn Store.places(s: Store, newest: u64, from: u32) -> Vec<u64> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let first = s.when(newest, from)?
+    let out: Vec<u64> = if first == 0 { [] } else { [first] }
+    out.append_cloned(s.since(newest, first)?)
+    out
+}
+
+fn Store.read(s: Store, places: [u64]) -> Vec<Past> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<Past> = []
+    for at in places { if s.body_of(at)? is .Some(b) { if b.0.kind is .Own { out.push(Past { before: b.0.first, body: b.1 }) } } }
+    out
+}
+
+fn Store.read_own(s: Store, key: u64, place: u64) -> Option<Past> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if s.body_of(place)? is .Some(b) { if b.0.key == key && b.0.kind is .Own { return .Some(Past { before: b.0.first, body: b.1 }) } }
+    .None
+}
+
+/// How long until someone who couldn't be read is tried again, in milliseconds.
+const UNREADABLE: u64 = 3_600_000
+
+fn Store.due_names(mut s: Store, now: u64, room: u64) -> (Vec<str>, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names: Vec<str> = []
+    for key in s.due(now, room)? {
+        let name = s.name_of(key)?
+        // Nobody can wake someone whose beginning can't be read, and those after it mustn't wait for that.
+        if name != "" { names.push(name) } else { s.expect(key, std.u64.MAX, now + UNREADABLE)? }
+    }
+    (names, s.next_due()?)
+}
+
+fn Store.names(s: Store, most: u64) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let keys: Vec<u64> = []
+    for key in s.fresh.keys() { if keys.len() < most { keys.push(key) } }
+    for key in s.older.with({ m => m.keys() }) { if keys.len() < most && !s.fresh.contains(key) { keys.push(key) } }
+    if keys.len() < most { each_slot(s.table, s.shape.slots) { key, _ => if keys.len() < most && !keys.contains(key) { keys.push(key) } }? }
+    let out: Vec<str> = []
+    for key in keys { let name = s.name_of(key)?; if name != "" { out.push(name) } }
+    out
+}
+
+fn Store.head_place(s: Store, key: u64) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } { if s.find(key)? is .Some(p) { p.head } else { 0 } }
+
+/// The place after everything that was added.
+fn Store.newest(s: Store) -> u64 { place_in(s.logs[s.logs.len() - 1].number, s.end + s.frame.len() - 1) }
+
+/// The table is only told about what is on disk, so everything goes there first.
+fn Store.start_if_untidy(mut s: Store, resting: bool) -> Option<Tidying> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !s.is_untidy(resting) || s.pen is .None { return .None }
+    s.save()?
+    .Some(s.begin_tidying())
+}
+
+/// What it takes to wake someone.
+fn Store.found(s: Store, key: u64, whole: bool) -> Option<Kept> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(p) = s.find(key)? else { return .None }
+    let state: Option<(u64, std.bytes.Bytes)> = if whole || p.state == 0 { .None } else { s.state_at(key, p.state)? }
+    let known: u64 = 0
+    let kept: Option<std.bytes.Bytes> = .None
+    if state is .Some(k) { known = k.0; kept = .Some(k.1.clone()) }
+    let notes: Vec<std.bytes.Bytes> = []
+    // One that was erased was somebody's wish. The rest of the life goes on without it.
+    s.back(p.head, known) { _, h, body => if h.kind is .Own { notes.push(copy_of(body)) } }?
+    notes.reverse()
+    .Some(Kept { last: Last { at: p.head, head: s.head_of(p.head)? }, state: kept, notes, mail: p.mail })
+}
+
+/// What to do about something that isn't on disk yet.
+linear enum Turn {
+    Done
+    /// Nobody is writing, so this one takes everyone's along.
+    Write(Flight)
+    Wait(Shared<std.sync.WaitFlag>, Shared<Atomic<u64>>)
+    Broken { folder: str }
+}
+
+/// What someone who waits for `place` has to do.
+fn Store.turn(mut s: Store, place: u64) -> Turn {
+    for l in s.lost { if place >= l.0 && place < l.1 { return .Broken { folder: s.folder.clone() } } }
+    if s.safe.with({ a => a.load(.Acquire) }) > place { return .Done }
+    if s.broken { return .Broken { folder: s.folder.clone() } }
+    let f = s.depart()
+    match move f { .Some(f) => .Write(move f), .None => .Wait(s.round.share(), s.safe.share()) }
+}
+
+/// Comes back when everything up to `place` is on disk.
+fn settle(store: Shared<Mutex<Store>>, place: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let turn: Turn = store.with_mutex { mut s => s.turn(place) }
+    go_on(store, place, move turn)?
+}
+
+fn go_on(store: Shared<Mutex<Store>>, place: u64, move first: Turn) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let turn = move first
+    loop {
+        match move turn {
+            .Done => return
+            .Broken { folder } => fail std.sys.IoError { kind: .Other { code: 5 }, path: folder }
+            .Write(f) => {
+                let done: Result<(), std.sys.IoError> = try f.land()
+                let at = f.at_end()
+                store.with_mutex { mut s => s.landed(move f, done is .Ok(_)) }
+                done?
+                if at > place { return }
+            }
+            // The flag is this round's own, so it can't be missed. The time is only in case.
+            .Wait(flag, safe) => {
+                flag.with { f => let _ = f.wait_timeout(1_000_000_000) }
+                flag.release()
+                // Everyone wakes at the same moment, and most only need to know this.
+                let done = safe.with({ a => a.load(.Acquire) }) > place
+                safe.release()
+                if done { return }
+            }
+        }
+        turn = store.with_mutex { mut s => s.turn(place) }
+    }
+}

@@ -1,0 +1,60 @@
+/// Settings files: one setting a line, as a name, a space and a value. `#` starts a comment. A line
+/// can begin a block, such as `model main`, and what follows belongs to it until the next one.
+namespace harness.settings
+
+/// What is wrong and where. It never quotes the value, since a key pasted in the wrong place would
+/// end up in a log.
+@derive(Eq, Show)
+pub struct Problem {
+    pub file: str
+    /// 0 is the file as a whole.
+    pub line: u64
+    pub what: str
+}
+
+pub struct Setting {
+    pub file: str
+    pub line: u64
+    pub name: str
+    pub value: str
+}
+
+pub fn read(file: str, text: str) -> Vec<Setting> {
+    let out: Vec<Setting> = []
+    let line: u64 = 0
+    for raw in text.lines() {
+        line += 1
+        let written = raw.trim()
+        if written.is_empty() || written.starts_with("#") { continue }
+        let gap = written.find(" ") ?? written.len()
+        out.push(Setting { file: file.clone(), line, name: written[..gap].clone(), value: written[gap..].trim() })
+    }
+    out
+}
+
+/// Where the next block called `name` starts, or the end.
+pub fn next_block(settings: [Setting], name: str, from: u64) -> u64 {
+    for i in from..settings.len() { if settings[i].name == name { return i } }
+    settings.len()
+}
+
+pub fn Setting.wrong(s: Setting, what: str) -> Problem { Problem { file: s.file.clone(), line: s.line, what: what.clone() } }
+
+pub fn Setting.number(s: Setting, most: u64) -> u64 fails { Problem } {
+    let n: Option<u64> = try s.value.parse_u64()
+    if n is .Some(n) && n <= most { return n }
+    fail s.wrong("`${s.name}` needs a whole number up to $most")
+}
+
+/// An amount of dollars such as `5` or `0.25`, in millionths.
+pub fn Setting.dollars(s: Setting) -> u64 fails { Problem } {
+    let problem = s.wrong("`${s.name}` needs an amount of dollars, such as 5 or 0.25")
+    let dot = s.value.find(".") ?? s.value.len()
+    let fraction = if dot < s.value.len() { s.value[dot + 1..].clone() } else { "" }
+    if fraction.len() > 6 { fail problem }
+    while fraction.len() < 6 { fraction.push("0") }
+    let whole: Option<u64> = try s.value[..dot].parse_u64()
+    let rest: Option<u64> = try fraction.parse_u64()
+    if whole is .Some(w) && rest is .Some(r) && w <= 1_000_000 { return w * 1_000_000 + r }
+    fail problem
+}

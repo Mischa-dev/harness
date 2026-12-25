@@ -1,0 +1,12 @@
+/// Holds the provider keys and does TLS, so the agent's own process never sees a key and links no
+/// crypto. OpenSSL is loaded by name on first use, so `symbols` lists only what finds it.
+Package {
+    name: "broker"
+    version: "0.1.0"
+    entry: "harness.broker.main"
+    caps: [.Clock, .Env, .Process, .Stdio]
+    test_caps: [.Clock, .Env, .Process, .Stdio]
+    ffi: Ffi {
+        symbols: ["dlopen", "dlsym", "@indirect", "getaddrinfo_a", "gai_error", "freeaddrinfo", "calloc", "free", "strdup", "umask", "prctl", "sigprocmask", "getrlimit", "setrlimit"]
+    }
+}

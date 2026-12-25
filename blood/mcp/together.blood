@@ -1,0 +1,118 @@
+/// Several calls at once. They only read, and mostly wait for somebody else.
+namespace harness.mcp
+
+/// A call to a tool. `seal` is what the owner allowed, or empty for the runtime's own calls.
+pub struct Ask {
+    pub server: str
+    pub tool: str
+    pub arguments: std.json.Value
+    pub seal: str
+}
+
+/// Asks for one thing.
+pub fn call_one(server: str, tool: str, arguments: std.json.Value, seal: str) -> std.json.Value needs { Servers } fails { Trouble } {
+    match Servers.call([Ask { server: server.clone(), tool: tool.clone(), arguments: arguments.clone(), seal: seal.clone() }])[0] { .Ok(v) => v.clone(), .Err(t) => fail t.clone() }
+}
+
+/// Asks all of these at once and gives the answers in their order. Different servers don't wait for each other.
+priv fn all_at_once(owner: Shared<Owner>, places: Shared<Mutex<Vec<Option<Open>>>>, asks: Vec<Ask>) -> Vec<Result<std.json.Value, Trouble>>
+    needs { Http, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+    let servers: Vec<str> = []
+    for a in asks { if !servers.contains(a.server) { servers.push(a.server.clone()) } }
+    if servers.len() < 2 { return if asks.is_empty() { [] } else { one_server(owner, places, servers[0], asks) } }
+    let out: Vec<Result<std.json.Value, Trouble>> = [.Ok(.Null) for _ in asks]
+    scope {
+        let running = Vec.new_linear<std.tasks.Task<Vec<Result<std.json.Value, Trouble>>, std.tasks.NoError>>()
+        for name in servers { running.push_linear(fork { one_server(owner, places, name, [a.clone() for a in asks if a.server == name]) }) }
+        let at: u64 = 0
+        running.drain_with { move t =>
+            let got = std.tasks.Task.join_ok(move t)
+            let n: u64 = 0
+            for i in 0..asks.len() { if asks[i].server == servers[at] { out[i] = got[n].clone(); n += 1 } }
+            at += 1
+        }
+    }
+    out
+}
+
+/// Asks one server for one thing or several.
+priv fn one_server(owner: Shared<Owner>, places: Shared<Mutex<Vec<Option<Open>>>>, server: str, asks: Vec<Ask>) -> Vec<Result<std.json.Value, Trouble>>
+    needs { Http, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+    let .Some((i, s, env)) = owner.with { o => o.named(server) } else { return [.Err(unknown(server)) for _ in asks] }
+    // A program may well do one after the other, and then the last has waited for all the others.
+    let until = std.sys.Clock.now() + s.seconds * SECOND * if s.reach is .Program { .. } { asks.len() } else { 1 }
+    let o = take(places, i, server, until) catch { t => return [.Err(t.clone()) for _ in asks] }
+    let out: Vec<Result<std.json.Value, Trouble>> = if asks.len() == 1 { [try o.call(s, env, asks[0], until)] } else { o.several(s, env, asks, until) }
+    // It ended while nobody was looking, or forgot our session. Once more from the start.
+    let anew = false
+    for n in 0..asks.len() {
+        if !(out[n] is .Err(Trouble { kind: .Gone, .. })) { continue }
+        if !anew { o.close() }
+        anew = true
+        out[n] = try o.call(s, env, asks[n], until)
+    }
+    give(places, i, move o)
+    out
+}
+
+/// Asks for all of these before the first answer is there.
+fn Open.several(mut o: Open, s: Server, values: Vec<str>, asks: Vec<Ask>, until: u64) -> Vec<Result<std.json.Value, Trouble>>
+    needs { Http, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+    let ready: Vec<Option<Trouble>> = []
+    for a in asks {
+        let one: Result<(), Trouble> = try o.ready(s, values, a, until)
+        ready.push(if one is .Err(t) { .Some(t) } else { .None })
+    }
+    let first = o.next
+    o.next += asks.len()
+    if s.reach is .Program { .. } { return o.in_turn(s, asks, ready, first, until) }
+    let (session, version) = (o.session.clone(), o.version.clone())
+    scope {
+        let running = Vec.new_linear<std.tasks.Task<Result<std.json.Value, Trouble>, std.tasks.NoError>>()
+        for i in 0..asks.len() {
+            running.push_linear(fork { beside(ready[i], session, version, first + i, s, asks[i], until) })
+        }
+        let out: Vec<Result<std.json.Value, Trouble>> = []
+        running.drain_with { move t => out.push(std.tasks.Task.join_ok(move t)) }
+        out
+    }
+}
+
+/// One more call in a session that is open already, with room of its own for the answer.
+priv fn beside(ready: Option<Trouble>, session: str, version: str, id: u64, s: Server, a: Ask, until: u64) -> Result<std.json.Value, Trouble> needs { Http, std.sys.Clock, std.sys.Process } {
+    if ready is .Some(t) { return .Err(t.clone()) }
+    let o = Open { up: true, talk: harness.child.Talk.none(), event: std.bytes.Bytes.new(), questions: 0, session: session.clone(), version: version.clone(), next: id, seals: .None, used: 0, idle: s.idle }
+    let word: Result<Word, Trouble> = try o.ask(s, "tools/call", params_of(a), until)
+    o.drop()
+    match word { .Ok(w) => .Ok(result_in(w)), .Err(t) => .Err(t.clone()) }
+}
+
+/// A program gets one line for each and answers in whatever order it likes.
+priv fn Open.in_turn(mut o: Open, s: Server, asks: Vec<Ask>, ready: Vec<Option<Trouble>>, first: u64, until: u64) -> Vec<Result<std.json.Value, Trouble>>
+    needs { std.sys.Clock, std.sys.Process } {
+    o.talk.heard = 0
+    o.questions = 0
+    let out: Vec<Option<Result<std.json.Value, Trouble>>> = [if r is .Some(t) { .Some(.Err(t.clone())) } else { .None } for r in ready]
+    let _: Result<(), Trouble> = try {
+        for i in 0..asks.len() {
+            if out[i] is .Some(_) { continue }
+            o.write(s.name, "{\"jsonrpc\":\"2.0\",\"id\":${first + i},\"method\":\"tools/call\",\"params\":${params_of(asks[i])}}", until) catch { t => { out[i] = .Some(.Err(t.clone())); break } }
+        }
+        while out.any({ r => r is .None }) {
+            let line = o.next_line(s.name, until)?
+            for i in 0..asks.len() {
+                if out[i] is .Some(_) { continue }
+                let word = read_word(o.talk.input.view_range(line.0, line.1), first + i)
+                match word {
+                    .Question(answer) => { if o.may_ask() { o.write(s.name, answer, until)? }; break }
+                    .Changed => { o.seals = .None; break }
+                    .Nothing => {}
+                    _ => { out[i] = .Some(.Ok(result_in(word))); o.talk.heard = 0; break }
+                }
+            }
+        }
+    }
+    // Whoever has no answer by now won't get one. They only read, so it does no harm to ask again.
+    let lost: Result<std.json.Value, Trouble> = .Err(Trouble { why: "the server `${s.name}` stopped or took too long before it answered this", kind: .Unsure })
+    [if r is .Some(known) { known.clone() } else { lost.clone() } for r in out]
+}

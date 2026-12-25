@@ -1,0 +1,146 @@
+/// What the owner may change about an agent through a client: `{"change":...}`.
+namespace harness.full
+
+/// The longest note an owner can leave this way.
+const NOTE: u64 = 4_000
+
+fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, harness.store.Shelf, std.sys.Fs, std.os.Libc, std.sys.Clock } {
+    let what = harness.own.text(ask, "change")
+    let of = harness.own.text(ask, "of")
+    let id = if ask.get_view("id") is .Some(v) { ",\"id\":${std.json.encode(v)}" } else { "" }
+    let why = try {
+        if what == "begin" {
+            make_way(root, of)?
+            move_into(root, of, harness.agent.begin(of, [(harness.own.text(n, "key"), harness.own.text(n, "text")) for n in harness.parts.items(ask, "notes")])?)?
+            return "{\"changed\":\"begin\",\"of\":${quoted(of)}$id}"
+        }
+        if !harness.core.is_agent(of) || !std.sys.Fs.exists(harness.host.home_of(root, of))? { fail oops("there is no agent with that name") }
+        match what {
+            "model" => use_model(root, of, harness.own.text(ask, "to"))?
+            "note" => {
+                let (key, text) = (harness.own.text(ask, "key").trim().clone(), harness.own.text(ask, "text").trim().clone())
+                if key == "" || text == "" { fail oops("a note needs `key` and `text`") }
+                if key.len() + text.len() > NOTE { fail oops("a note has at most $NOTE bytes") }
+                leave(of, [.Noted { key, text }])
+            }
+            "forget" => {
+                let s = harness.agent.peek(of)? ?? harness.core.State {}
+                let key = harness.own.text(ask, "key")
+                // It says "what it noted, and what it wants to be reminded of", and both have a name.
+                if key != "" && !s.notes.any({ n => n.key == key }) && s.due.any({ d => d.key == key }) { leave(of, [.Unplanned { key }]); return "{\"changed\":\"forget\",\"of\":${quoted(of)}$id}" }
+                leave(of, harness.own.forget(of, s.notes, harness.own.text(ask, "key"), harness.own.text(ask, "words").trim().clone())?)
+            }
+            "undo" | "redo" => {
+                let (done, left) = turn_back(root, of, what == "redo")?
+                if !done.is_empty() { leave(of, [.Added { text: "Your owner ${if what == "undo" { "took back" } else { "did again" }} what you changed in ${std.text.join(done, ", ")}. Look at a file before you go on with it." }]) }
+                return "{\"changed\":\"$what\",\"of\":${quoted(of)},\"files\":${std.json.encode(done)},\"left\":${std.json.encode(left)}$id}"
+            }
+            "allow" => stand(root, of, harness.own.number(ask, "call") ?? 0, harness.agent.is_true(ask, "any"))?
+            "copy" => take_life(root, of, harness.own.text(ask, "to"), harness.own.number(ask, "before") ?? std.u32.MAX.to_i64())?
+            "part_gone" => clear_after(root, of, harness.own.text(ask, "part"))?
+            _ => fail oops("`change` is model, note, forget, undo, redo, allow, copy, begin or part_gone")
+        }
+        ""
+    } catch {
+        Oops { what } => what.clone()
+        harness.settings.Problem { file, line, what } => "$file:$line: $what"
+        std.sys.IoError { path, kind } => "$path: ${kind.message()}"
+        harness.agent.Unreadable {} => "this life is from a newer version of this program"
+        harness.policy.ToolFailed { why } => why.clone()
+    }
+    if why != "" { "{\"trouble\":${quoted(why)}$id}" } else { "{\"changed\":${quoted(what)},\"of\":${quoted(of)}$id}" }
+}
+
+/// Where the folder of somebody new waits until their life is there. Until then nobody by that name is known.
+fn waiting_room(root: str, name: str) -> str { "$root/.copy-$name" }
+
+/// A new agent with the life that `of` had before thing number `before`.
+priv fn take_life(root: str, of: str, to: str, before: i64) needs { harness.host.Office, harness.store.Shelf, std.sys.Fs, std.sys.Clock } fails { Oops, std.sys.IoError, harness.agent.Unreadable } {
+    make_way(root, to)?
+    move_into(root, to, harness.agent.copy(of, to, std.num.clamp<i64>(before, 0, std.u32.MAX.to_i64()).to_u32())?)?
+}
+
+/// Somebody new can have the name `to`. Their folder is ready and waits.
+priv fn make_way(root: str, to: str) needs { harness.store.Shelf, std.sys.Fs } fails { Oops, std.sys.IoError } {
+    if !harness.core.is_name(to) || std.sys.Fs.exists("$root/agents/$to")? || !std.sys.Fs.exists(waiting_room(root, to))? { fail oops("this needs the name of somebody new, and a folder that is ready. `harness copy` and `harness import` see to that") }
+    // A life without a folder is what is left of one that broke off right here.
+    if harness.store.Shelf.has(to)? { harness.store.Shelf.remove(to)? }
+}
+
+/// Lets them in, now that they have a life.
+priv fn move_into(root: str, to: str, born: bool) needs { harness.host.Office, std.sys.Fs } fails { Oops, std.sys.IoError } {
+    if !born { fail oops("there is somebody called $to") }
+    std.sys.Fs.rename(waiting_room(root, to), "$root/agents/$to")?
+    harness.host.Office.add(to)
+}
+
+/// Hands it to the agent, which alone writes its own life. Whoever asked wants to see it done, and that is
+/// quick unless the agent is in the middle of something.
+priv fn leave(name: str, events: Vec<harness.core.Event>) needs { harness.host.Office, harness.store.Shelf, std.sys.Clock } {
+    let before = harness.agent.count_of(name) ?? 0
+    for e in events { let _ = harness.host.Office.post([name.clone()], e) }
+    for _ in 0..500u64 {
+        if (harness.agent.count_of(name) ?? 0) > before { return }
+        std.sys.Clock.sleep(std.time.millis(2))
+    }
+}
+
+/// Erases what a part kept that the agent hasn't got any more. The next part with this name may be somebody else's.
+priv fn clear_after(root: str, name: str, part: str) needs { harness.host.Office, harness.store.Shelf, std.sys.Fs, std.sys.Clock } fails { Oops, std.sys.IoError, harness.settings.Problem, harness.agent.Unreadable } {
+    if harness.home.Home.read(root)?.agent(name, now())?.parts.any({ p => p.name == part }) { fail oops("$name still has the part `$part`") }
+    let s = harness.agent.peek(name)? ?? harness.core.State {}
+    let events: Vec<harness.core.Event> = [.Put { part: part.clone(), key: t.key.clone(), text: "", outside: false } for t in s.kept_by(part)]
+    for j in s.parts.jobs { if j.part == part { events.push(.Settled { job: j.n, words: "", failed: false }) } }
+    if !events.is_empty() { leave(name, events) }
+}
+
+/// Says yes to a call that waits for one, and writes that yes for good into the agent's settings. What it is for comes
+/// from the agent's log, and not from whoever asks: a client can only make a yes last that it could give.
+priv fn stand(root: str, name: str, call: i64, any: bool) needs { harness.host.Office, harness.store.Shelf, std.sys.Fs, std.sys.Clock } fails { Oops, std.sys.IoError, harness.agent.Unreadable } {
+    let s = harness.agent.peek(name)? ?? harness.core.State {}
+    let .Some(i) = s.aside.find_index({ c => c.n.to_i64() == call && c.phase is .Held { .. } }) else { fail oops("no call $call waits for a yes") }
+    let c = s.aside[i].clone()
+    let same: Option<std.json.Value> = try std.json.Value.parse(if c.arguments == "" { "{}" } else { c.arguments })
+    let .Some(same) = same else { fail oops("this can't be allowed for good") }
+    let line = if any { "allow ${c.name}" } else { "allow ${c.name} ${std.json.encode(same)}" }
+    let file = "${harness.host.home_of(root, name)}/settings"
+    let bytes = std.sys.Fs.read(file) catch { std.sys.IoError { kind: .NotFound, .. } => [], e => fail e }
+    let text = std.text.from_utf8_lossy(bytes)
+    if !text.lines().any({ l => l.trim() == line }) {
+        let gap = if text == "" || text.ends_with("\n") { "" } else { "\n" }
+        put(file, "$text$gap$line\n")?
+    }
+    // What waits and is covered by this yes too isn't asked for again.
+    let covered = [w.n for w in s.aside if w.n != c.n && w.phase is .Held { .. } && w.name == c.name && (any || w.arguments == c.arguments)]
+    let answers: Vec<harness.core.Event> = [.Answered { call: c.n, yes: true }]
+    for n in covered { answers.push(.Answered { call: n, yes: true }) }
+    leave(name, answers)
+}
+
+/// Puts this model first in the agent's settings. Those it had stay after it, for when that one is down.
+priv fn use_model(root: str, name: str, to: str) needs { std.sys.Fs, std.sys.Clock } fails { Oops, harness.settings.Problem, std.sys.IoError } {
+    let home = harness.home.Home.read(root)?
+    let named: Vec<str> = [m.name.clone() for m in home.models if m.name == to || m.profile.model == to]
+    if named.is_empty() { fail oops("there is no model `$to`. ${std.text.join([m.name.clone() for m in home.models], ", ")} are in $root/settings") }
+    let me = home.agent(name, now())?
+    let all: Vec<str> = [named[0].clone()]
+    for m in me.models { if !all.contains(m) { all.push(m.clone()) } }
+    let file = "${harness.host.home_of(root, name)}/settings"
+    let bytes = std.sys.Fs.read(file) catch { std.sys.IoError { kind: .NotFound, .. } => [], e => fail e }
+    put(file, with_models(std.text.from_utf8_lossy(bytes), all))?
+}
+
+/// The settings with one `model` line, where the first one was.
+fn with_models(settings: str, models: Vec<str>) -> str {
+    let line = "model ${std.text.join(models, " ")}"
+    let out: Vec<str> = []
+    let done = false
+    for l in settings.lines() {
+        let t = l.trim()
+        if t != "model" && !t.starts_with("model ") && !t.starts_with("model\t") { out.push(l.clone()); continue }
+        if !done { out.push(line.clone()) }
+        done = true
+    }
+    if !done { out.push(line) }
+    std.text.join(out, "\n")
+}

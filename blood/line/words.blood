@@ -1,0 +1,106 @@
+/// Words from a model, a tool or a stranger, made fit for a terminal.
+namespace harness.line
+
+/// Whether a character could move the cursor, hide text, or turn its order around.
+fn is_trick(c: u32) -> bool {
+    c < ' ' && c != '\n' && c != '\t' || c >= 0x7F && c < 0xA0 || c == 0x61C || c == 0x200B || c == 0x200E || c == 0x200F
+        || c >= 0x2028 && c <= 0x202E || c >= 0x2060 && c <= 0x206F || c == 0xFEFF || c >= 0xE0000 && c <= 0xE0FFF
+}
+
+/// Without anything that could do that.
+pub fn plain(text: str) -> str {
+    let out = ""
+    for c in text.chars() { if !is_trick(c) { out.push(std.text.from_scalar(c)) } }
+    out
+}
+
+/// With all of it spelled out, for whoever has to decide about exactly this text.
+pub fn spelled(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        if !is_trick(c) { out.push(std.text.from_scalar(c)); continue }
+        let hex = std.bytes.Bytes.new()
+        hex.push_hex(c.to_u64(), 4, .Lower)
+        out.push("\\u{${std.text.from_utf8_lossy(hex.view_of())}}")
+    }
+    out
+}
+
+/// One short line.
+pub fn brief(text: str) -> str { brief_in(text, 100) }
+
+/// The same with room for `most` columns.
+pub fn brief_in(text: str, most: u64) -> str {
+    let line = plain(harness.small.swap(harness.small.swap(text, "\n", " "), "\t", " ")).trim()
+    if std.text.str_width(line) <= most { return line }
+    let (at, used) = (0u64, 3u64)
+    while at < line.len() {
+        let next = std.text.next_grapheme(line, at)
+        used += std.text.str_width(line[at..next])
+        if used > most { break }
+        at = next
+    }
+    "${line[..at]}..."
+}
+
+/// `doctor: Dr. Lee` has its name with it. Any other note is named after its first words, so that one never takes
+/// the place of another that only begins alike.
+pub fn name_and_text(words: str) -> (str, str) {
+    let colon: Option<u64> = try words.find(": ")
+    if colon is .Some(at) { if at <= 40 && !words[..at].contains(".") && words[at + 1..].trim() != "" { return (words[..at].trim().clone(), words[at + 1..].trim().clone()) } }
+    let name = ""
+    for w in words.split(" ") {
+        let clean = w.trim_matches(".,;:!?\"'()")
+        if clean == "" { continue }
+        if name != "" && name.len() + clean.len() > 40 { break }
+        name.push(if name == "" { "" } else { " " })
+        name.push(clean)
+    }
+    (if name == "" { brief_in(words, 40) } else { name }, words.clone())
+}
+
+/// ` Did you mean ...?`, if one of `known` is almost what someone wrote.
+pub fn did_you_mean(word: str, known: Vec<str>) -> str {
+    let best = ""
+    let least = if word.len() < 4 { 2u64 } else { 3 }
+    for k in known { let d = apart(word, k); if d < least { least = d; best = k.clone() } }
+    if best == "" { "" } else { " Did you mean `$best`?" }
+}
+
+/// How many letters have to be changed, added, dropped or swapped with the next to get from one to the other.
+fn apart(a: str, b: str) -> u64 {
+    if a.len() > 40 || b.len() > 40 { return 99 }
+    let before: Vec<u64> = []
+    let row = [i for i in 0..b.len() + 1]
+    for i in 0..a.len() {
+        let next: Vec<u64> = []
+        next.push(i + 1)
+        for j in 0..b.len() {
+            let same = a.byte(i) == b.byte(j)
+            let least = std.num.min<u64>(std.num.min<u64>(row[j + 1], next[j]) + 1, row[j] + if same { 0 } else { 1 })
+            if i > 0 && j > 0 && a.byte(i) == b.byte(j - 1) && a.byte(i - 1) == b.byte(j) { least = std.num.min<u64>(least, before[j - 1] + 1) }
+            next.push(least)
+        }
+        before = row
+        row = next
+    }
+    row[b.len()]
+}
+
+pub fn dollars(millionths: u64) -> str {
+    let cents = millionths / 10_000
+    let rest = if cents % 100 < 10 { "0${cents % 100}" } else { "${cents % 100}" }
+    "$$${cents / 100}.$rest"
+}
+
+/// What the settings of a new agent say.
+pub const AGENT_SETTINGS: str = """
+# Only what differs from the defaults has to be here.
+#   owner Sam              what the agent calls you
+#   zone Europe/Paris      your time zone
+#   quiet 22:00-08:00      nothing you didn't ask for arrives then
+#   daily_limit 5          dollars
+#   run git                a program it may start in its sandbox. `run *` is any
+#   files /path            its work area, instead of the folder next to this file
+#   learns yes             it may write skills for itself, each with your yes
+"""

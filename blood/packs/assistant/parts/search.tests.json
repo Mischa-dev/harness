@@ -1,0 +1,7 @@
+[
+  { "name": "finds", "tool": "search", "input": { "words": "bread & butter", "age": "week", "most": 50 },
+    "host": [{ "fetch": "https://api.search.brave.com/res/v1/web/search?q=bread%20%26%20butter&count=10&freshness=pw", "gives": { "web": { "results": [{ "title": "All about <strong>bread</strong>", "url": "https://a.example", "description": "Tom &amp; Bo" }] } } }],
+    "gives": "All about bread\nhttps://a.example\nTom & Bo" },
+  { "name": "says when it finds nothing", "tool": "search", "input": { "words": "x" }, "host": [{ "fetch": "https://api.search.brave.com/res/v1/web/search?q=x&count=6", "gives": {} }], "gives": "Nothing was found." },
+  { "name": "says when it is too much", "tool": "search", "input": { "words": "x" }, "host": [{ "fetch": "https://api.search.brave.com/res/v1/web/search?q=x&count=6", "status": 429, "gives": "" }], "fails": "Try again in a minute" }
+]

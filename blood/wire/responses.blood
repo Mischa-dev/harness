@@ -1,0 +1,204 @@
+/// OpenAI's Responses, the only format here that a program can leave out.
+namespace harness.wire
+
+/// What isn't provided isn't in the program.
+pub shareable service Responses {
+    /// Whether this program can use a model with this format.
+    fn known() -> bool
+    fn write(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Request, pictures: Pictures)
+    /// Takes in one event, or a whole answer, and gives back the text that is new in it.
+    fn read(mut a: Answer, e: std.json.Cursor) -> str fails { std.json.Bad, Failure }
+}
+
+pub layer Responses.Known: Responses {
+    fn known() -> bool { true }
+    fn write(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Request, pictures: Pictures) { responses_body(mut out, p, r, pictures) }
+    fn read(mut a: Answer, e: std.json.Cursor) -> str fails { std.json.Bad, Failure } { a.take(e)? }
+}
+
+/// For small programs.
+pub layer Responses.LeftOut: Responses {
+    fn known() -> bool { false }
+    fn write(mut _out: std.bytes.Bytes, _p: Profile, _r: harness.core.Request, _pictures: Pictures) {}
+    fn read(mut _a: Answer, _e: std.json.Cursor) -> str fails { std.json.Bad, Failure } { fail .Garbled }
+}
+
+priv fn responses_body(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Request, pictures: Pictures) {
+    out.push_str(r#","store":false"#)
+    // The provider keeps nothing, so what the model thought has to come along, in a form only it can read.
+    if !p.sends("include") { out.push_str(r#","include":["reasoning.encrypted_content"]"#) }
+    if !r.system.is_empty() {
+        // Requests with the same key go to the same machine, where their start is cached. It is made
+        // from what the provider reads anyway, so it tells nothing about anyone.
+        if !p.sends("prompt_cache_key") { out.push_str(",\"prompt_cache_key\":\"${std.text.fmt_hex_u64(std.hash.xxh64(r.system, 0), 16)}\"") }
+        out.push_str(r#","instructions":"#)
+        quoted(mut out, r.system)
+    }
+    // Unless told otherwise it makes every argument required.
+    tools(mut out, r.tools, r#"{"type":"function","strict":false,"#, r#","parameters":"#, "}")
+    out.push_str(r#","input":["#)
+    for m in r.messages {
+        if m.role is .User { write_user(mut out, m.parts, pictures) } else { write_agent(mut out, m.parts) }
+    }
+    out.push_byte(']')
+}
+
+priv fn write_user(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>, pictures: Pictures) {
+    for part in parts {
+        if part is .Result { id, text, failed } {
+            separate(mut out)
+            out.push_str(r#"{"type":"function_call_output","call_id":"#)
+            quoted(mut out, id)
+            out.push_str(if failed { r#","output":"error: "# } else { r#","output":""# })
+            escaped(mut out, text)
+            out.push_str("\"}")
+        }
+    }
+    said(mut out, parts, pictures, "input_text", r#"{"type":"input_image","detail":"auto","image_url":"#, "}")
+}
+
+/// Each part is an item of its own. Reasoning has to stand in front of what it led to, so what
+/// nothing follows is left out.
+priv fn write_agent(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>) {
+    let .Some(last) = last_own(parts) else { return }
+    let phase = ""
+    for i in 0..=last {
+        match parts[i] {
+            .Opaque(json) => match type_of(json) {
+                "reasoning" => { separate(mut out); out.push_str(json) }
+                "message" => phase = std.json.Cursor.new(json).str_or("phase", "") ?? ""
+                _ => {}
+            }
+            .Text(text) => if !text.is_empty() {
+                separate(mut out)
+                out.push_str(r#"{"role":"assistant","#)
+                if phase != "" { out.push_str("\"phase\":\"$phase\",") }
+                phase = ""
+                out.push_str(r#""content":"#)
+                quoted(mut out, text)
+                out.push_byte('}')
+            }
+            .Call { id, name, arguments } => {
+                separate(mut out)
+                out.push_str(r#"{"type":"function_call","call_id":"#)
+                quoted(mut out, id)
+                out.push_str(r#","name":"#)
+                quoted(mut out, name)
+                out.push_str(r#","arguments":"#)
+                quoted(mut out, arguments)
+                out.push_byte('}')
+            }
+            // Nobody but the other side sends these.
+            .Result { .. } | .Image { .. } => {}
+        }
+    }
+}
+
+/// Takes in one event, or a whole answer, and gives back the text that is new in it.
+fn Answer.take(mut a: Answer, e: std.json.Cursor) -> str fails { std.json.Bad, Failure } {
+    match word_or_none(e, "type")? {
+        "response.output_text.delta" | "response.refusal.delta" => {
+            let i = a.block(.Text, part(e, "output_index")?.as_u64()?)?
+            let text = word(e, "delta")?
+            a.blocks[i].text.push(text)
+            return text
+        }
+        // Keeps its place. What it has so far doesn't count, and a call that stays like this is garbled.
+        "response.output_item.added" => {
+            let index = part(e, "output_index")?.as_u64()?
+            match word_or_none(part(e, "item")?, "type")? {
+                "message" => { let _ = a.block(.Text, index)? }
+                "function_call" => { let _ = a.block(.Call, index)? }
+                "reasoning" => { let _ = a.block(.Opaque, index)? }
+                _ => {}
+            }
+        }
+        "response.output_item.done" => {
+            a.itemized = true
+            return a.take_item(part(e, "output_index")?.as_u64()?, part(e, "item")?)?
+        }
+        "response.completed" | "response.incomplete" | "response.failed" => return a.take_end(part(e, "response")?)?
+        "error" => fail failure_in(e)
+        "" => return a.take_end(e)?
+        _ => {}
+    }
+    ""
+}
+
+/// An item with all that is in it.
+priv fn Answer.take_item(mut a: Answer, index: u64, item: std.json.Cursor) -> str fails { std.json.Bad, Failure } {
+    match word_or_none(item, "type")? {
+        "message" => {
+            let text = ""
+            let content = part(item, "content")?
+            while content.next_elem()? is .Some(piece) {
+                let refusal = word_or_none(piece, "refusal")?
+                if !refusal.is_empty() { a.stop = .Some(.Refused) }
+                text.push(word_or_none(piece, "text")?)
+                text.push(refusal)
+            }
+            let i = a.block(.Text, index)?
+            let phase = word_or_none(item, "phase")?
+            if is_plain(phase) { a.blocks[i].signature = phase }
+            // Otherwise it was streamed.
+            if a.blocks[i].text.is_empty() {
+                a.blocks[i].text = text.clone()
+                return text
+            }
+        }
+        "function_call" => {
+            let i = a.block(.Call, index)?
+            a.blocks[i].id = word(item, "call_id")?
+            a.blocks[i].name = word(item, "name")?
+            a.blocks[i].text = word(item, "arguments")?
+        }
+        // Without its content it is only a name for something that the provider didn't keep.
+        "reasoning" => if !word_or_none(item, "encrypted_content")?.is_empty() || has_any(item, "content")? {
+            let i = a.block(.Opaque, index)?
+            a.blocks[i].text = raw_text(item)?
+        }
+        _ => {}
+    }
+    ""
+}
+
+priv fn has_any(c: std.json.Cursor, key: str) -> bool fails { std.json.Bad } {
+    let .Some(list) = maybe(c, key)? else { return false }
+    list.next_elem()? is .Some(_)
+}
+
+/// The answer as a whole, which comes last.
+priv fn Answer.take_end(mut a: Answer, r: std.json.Cursor) -> str fails { std.json.Bad, Failure } {
+    let text = ""
+    if !a.itemized && maybe(r, "output")? is .Some(output) {
+        let index: u64 = 0
+        while output.next_elem()? is .Some(item) {
+            text.push(a.take_item(index, item)?)
+            index += 1
+        }
+    }
+    if maybe(r, "usage")? is .Some(u) {
+        let input = tokens(u, "input_tokens", 0)?
+        let (cached, written): (u64, u64) = (0, 0)
+        if maybe(u, "input_tokens_details")? is .Some(d) {
+            cached = std.num.min(tokens(d, "cached_tokens", 0)?, input)
+            written = std.num.min(tokens(d, "cache_write_tokens", 0)?, input - cached)
+        }
+        // What it thought is part of the output.
+        a.usage = harness.core.Usage { input: input - cached - written, output: tokens(u, "output_tokens", 0)?, cache_read: cached, cache_write: written }
+    }
+    let stop: harness.core.Stop = match word(r, "status")? {
+        "completed" => .Done
+        "incomplete" => {
+            let why = if maybe(r, "incomplete_details")? is .Some(d) { word_or_none(d, "reason")? } else { "" }
+            if why == "content_filter" { .Refused } else { .Length }
+        }
+        _ => {
+            if maybe(r, "error")? is .Some(error) { fail failure_in(error) }
+            fail .Unavailable("")
+        }
+    }
+    if a.stop is .None { a.stop = .Some(stop) }
+    a.ended = true
+    text
+}

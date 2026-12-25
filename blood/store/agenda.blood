@@ -1,0 +1,42 @@
+/// Who has to be woken, and when.
+///
+/// The table has a time for everyone. Only the nearest few thousand are kept in memory, in order,
+/// and when those are used up the table is read through once more for the next ones. So a million
+/// reminders cost no more memory than a hundred.
+namespace harness.store
+
+@derive(Eq, Ord, Copy, Show)
+struct Wish { due: u64, key: u64 }
+
+struct Agenda {
+    soon: std.BinaryHeap<std.Reverse<Wish>>
+    /// Everyone who comes before this is in `soon`.
+    horizon: Wish
+    /// The most to keep.
+    most: u64
+}
+
+const NEVER: Wish = Wish { due: 0xffff_ffff_ffff_ffff, key: 0xffff_ffff_ffff_ffff }
+
+/// One that knows nothing yet, so the first question makes it look.
+fn Agenda.new(most: u64) -> Agenda { Agenda { soon: std.BinaryHeap.new<std.Reverse<Wish>>(), horizon: .{ due: 0, key: 0 }, most } }
+
+/// Someone has a new time. The old one stays where it is, and is passed over when it comes up.
+fn Agenda.wish(mut a: Agenda, key: u64, due: u64) {
+    let w = Wish { due, key }
+    if due == 0 || !(w < a.horizon) { return }
+    a.soon.push(std.Reverse.new(w))
+    if a.soon.len() > a.most * 2 { a.trim() }
+}
+
+/// Forgets the later half. They are still in the table.
+priv fn Agenda.trim(mut a: Agenda) {
+    let all: Vec<Wish> = [w.value for w in std.mem.replace(mut a.soon, std.BinaryHeap.new<std.Reverse<Wish>>()).into_vec()]
+    harness.small.sort(mut all) { a, b => a < b }
+    all.dedup()
+    if all.len() > a.most { a.horizon = all[a.most]; all.truncate(a.most) }
+    a.soon = std.BinaryHeap.from_vec([std.Reverse.new(w) for w in all])
+}
+
+/// Starts to look through everyone again.
+fn Agenda.restart(mut a: Agenda) { a.horizon = NEVER; a.soon.clear() }

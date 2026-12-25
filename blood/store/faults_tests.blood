@@ -1,0 +1,298 @@
+/// What two programs, a full disk, damage and long lists do to a store.
+namespace harness.store
+
+/// `Tidying.write`, with someone who only looks just before the header.
+fn write_watched(mut t: Tidying) needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let fd = std.sys.Fs.open("${t.folder}/table", .ReadWriteCreateNoFollow)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let part = Part.new(128)
+    for (key, p) in t.changes.with({ m => m.entries() }) {
+        let (at, _) = part.find(fd, t.shape.slots, key)?
+        part.set(at, key, p.place() ?? Place {})
+        t.shape.used += 1
+    }
+    part.write(fd)?
+    Store.close(Store.look(t.folder)?)
+    let _ = std.sys.Fs.write_at(fd, shape_at(t.shape.turn), shape_bytes(t.shape, t.live))?
+}
+
+test "looking changes nothing, even while the first table is being written" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        using(F) { mut s =>
+            for i in 0..50u64 { let _ = s.born("a$i", 0)? }
+            s.save()?
+            let t = s.begin_tidying()
+            let done: Option<()> = try write_watched(mut t)
+            s.end_tidying(move t, done is .Some(_))?
+        }?
+        using(F) { mut s => for i in 0..50u64 { assert life(s, "a$i")? == ["a$i"] } }?
+    }
+}
+
+/// More of these find rarer mistakes. 600 take some seconds with `--release`.
+const LOOKED_AT: u64 = 40
+
+fn look_often(folder: str, stop: Shared<Atomic<u64>>) -> str needs { std.sys.Fs } {
+    let times: u64 = 0
+    while times < 5 || stop.with({ a => a.load(.Acquire) }) == 0 {
+        times += 1
+        try {
+            let s = Store.look(folder)?
+            defer Store.close(move s)
+            for i in 0..50u64 { if s.find(s.key_of("a$i"))? is .None { return "a$i wasn't there" } }
+        } catch { Corrupt { at } => return "damaged at $at", std.sys.IoError { path, .. } => return "failed at $path" }
+    }
+    ""
+}
+
+test "a store that others write to doesn't look damaged" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, std.sys.Random.Live } {
+        let dir = std.test.TempDir.with_prefix("looked")?
+        defer std.test.TempDir.close(move dir)?
+        let folder = dir.join("s")?
+        let stop = Shared.new_atomic<u64>(0)
+        defer stop.release()
+        using(folder) { mut s => for i in 0..50u64 { let _ = s.born("a$i", 0)? }; s.save()? }?
+        let store = take_out(folder)?
+        defer put_away(move store)
+        store.with_mutex { mut s => s.long = 40_000 }
+        scope {
+            let looking = Vec.new_linear<std.tasks.Task<str, std.tasks.NoError>>()
+            for _ in 0..2u64 { looking.push_linear(fork { look_often(folder, stop) }) }
+            let writing = Vec.new_linear<std.tasks.Task<u64, std.tasks.NoError>>()
+            for t in 0..2u64 { writing.push_linear(fork { live_a_while(store, "a$t", LOOKED_AT) ?? 0 }) }
+            writing.drain_with { move t => assert t.join_ok() == LOOKED_AT }
+            stop.with { a => a.store(1, .Release) }
+            looking.drain_with { move t => let said = t.join_ok(); assert said == "" }
+        }
+    }
+}
+
+test "after a write that failed the store goes on with what is on disk" {
+    provide { std.sim.SimDisk, std.sys.Random.Live } { provide { std.sys.SimFs } {
+        let s = Store.open(F)?
+        defer s.close()
+        for n in ["a", "b"] { let _ = s.born(n, 0)? }
+        add(mut s, "a", "kept", 7)?
+        s.save()?
+        add(mut s, "a", "lost", 0)?
+        let lost = s.newest()
+        let f = s.depart()
+        let .Some(f) = move f else { assert false; return }
+        let _: Option<()> = try f.land()
+        s.landed(move f, false)
+        assert s.broken
+        // Nothing more is taken in, so nothing piles up, and nobody is removed by halves.
+        let more: Option<()> = try add(mut s, "b", "more", 0)
+        let removed: Option<()> = try s.remove(s.key_of("b"))
+        assert more is .None && removed is .None && s.frame.len() < 200
+        s.mend()?
+        assert !s.broken && life(s, "a")? == ["a", "kept"]
+        assert s.due(10, 9)? == [s.key_of("a")]
+        add(mut s, "a", "after", 0)?
+        s.save()?
+        // Whoever still waits for what was lost must not take the new place for theirs.
+        let turn = s.turn(lost)
+        let told = match move turn { .Broken { .. } => true, .Write(f) => { s.landed(move f, false); false }, .Wait(a, b) => { a.release(); b.release(); false }, .Done => false }
+        assert told
+        let again: Option<bool> = try { Store.open(F)?.close(); true }
+        assert again is .None
+    } }
+}
+
+test "whatever step of a write fails, what is written after it stays" {
+    let failed: u64 = 0
+    for n in 1..12u64 {
+        provide { std.sim.SimDisk, std.sys.Random.Live } { provide { std.sys.SimFs } {
+            let went: Option<()> = .None
+            {
+                let s = Store.open(F)?
+                defer s.close()
+                let _ = s.born("a", 0)?
+                s.save()?
+                add(mut s, "a", "one", 0)?
+                std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: n, space: 0 })
+                went = try s.save()
+                std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: 0 })
+                if went is .None { failed += 1 }
+                s.mend()?
+                add(mut s, "a", "two", 0)?
+                s.save()?
+            }
+            std.sim.Disk.crash(n)
+            using(F) { mut s => assert life(s, "a")? == if went is .Some(_) { ["a", "one", "two"] } else { ["a", "two"] } }?
+        } }
+    }
+    assert failed > 1
+}
+
+test "whoever waits for something in memory is due again when the program is gone" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        for tidied in [false, true] {
+            let folder = "$F$tidied"
+            using(folder) { mut s =>
+                let _ = s.born("a", 0)?
+                add(mut s, "a", "asked", 50)?
+                s.save()?
+                s.park(s.key_of("a"), 0)?
+                if tidied { s.tidy()? }
+                assert s.due(1_000, 9)?.is_empty() && s.next_due()? == 0
+                s.agenda = Agenda.new(8_192)
+                assert s.due(1_000, 9)?.is_empty()
+                // A letter wakes it, and what it does then counts again.
+                assert s.leave(s.key_of("a"), 60, b"hi")?
+                s.save()?
+                assert s.due(1_000, 9)? == [s.key_of("a")]
+                s.park(s.key_of("a"), 0)?
+                assert s.due(1_000, 9)? == [s.key_of("a")]
+                let .Some(p) = s.find(s.key_of("a"))? else { assert false; return }
+                s.park(s.key_of("a"), p.mail)?
+                assert s.due(1_000, 9)?.is_empty()
+                if tidied { s.tidy()? }
+            }?
+            using(folder) { mut s => assert s.due(1_000, 9)? == [s.key_of("a")] }?
+        }
+    }
+}
+
+test "a letter for very many goes in several writes, and all of them get it" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        let names = ["a$i" for i in 0..60u64]
+        {
+            let store = take_out(F)?
+            defer put_away(move store)
+            provide { Shelf.Open(store) } {
+                assert Shelf.born_all(names)? == 60
+                assert Shelf.leave_all(names, 5, std.bytes.Bytes.zeroed(470_000))? == 60
+            }
+            assert store.with_mutex({ mut s => s.number }) > 3
+        }
+        using(F) { mut s => for n in names { assert s.letters(s.key_of(n), 0)?.len() == 1 } }?
+    }
+}
+
+fn changed(at: u64, to: u8) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let b: Vec<u8> = std.sys.Fs.read("$F/1.log")?
+    b[at] = to
+    std.sys.Fs.write("$F/1.log", b)?
+}
+
+test "damage in an old part of a life is said, and doesn't leave a hole" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        let at: u64 = 0
+        using(F) { mut s =>
+            for n in ["a", "b"] { let _ = s.born(n, 0)? }
+            for w in ["heard", "started", "rest"] { add(mut s, "a", w, 0)?; if at == 0 { at = s.end + s.frame.len() + HEAD } }
+            add(mut s, "b", "fine", 0)?
+            s.save()?
+            s.tidy()?
+        }?
+        changed(at + 2, 'X')?
+        using(F) { mut s =>
+            let whole: Option<Option<Kept>> = try s.found(s.key_of("a"), true)
+            assert whole is .None
+            let other = s.found(s.key_of("b"), true)?
+            assert other is .Some(k) && k.notes.len() == 1
+        }?
+    }
+}
+
+test "a history that is shorter than the table says is refused" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        using(F) { mut s => let _ = s.born("a", 0)?; add(mut s, "a", "one", 0)?; s.save()?; s.tidy()? }?
+        let b: Vec<u8> = std.sys.Fs.read("$F/1.log")?
+        std.sys.Fs.write("$F/1.log", b.view_of()[0..b.len() - 20].to_vec())?
+        assert refuses(F)?
+    }
+}
+
+test "what was read when the store opened is on disk before the table knows of it" {
+    provide { std.sim.SimDisk, std.sys.Random.Live } { provide { std.sys.SimFs } {
+        {
+            let s = Store.open(F)?
+            defer s.close()
+            let _ = s.born("a", 0)?
+            // The program dies between the write and the flush, and the machine goes on.
+            let f = s.depart()
+            let .Some(f) = move f else { assert false; return }
+            f.more = 0
+            let bytes = f.bytes.with { b => b.clone() }
+            let went: Option<u64> = try std.sys.Fs.write_at(f.pen, f.at, bytes)
+            assert went is .Some(_)
+            s.landed(move f, false)
+        }
+        using(F) { mut s => if s.agents() == 1 { s.tidy()? } }?
+        std.sim.Disk.crash(5)
+        using(F) { mut s => if s.agents() == 1 { assert life(s, "a")? == ["a"] } }?
+    } }
+}
+
+test "two names that would share a key without the secret don't" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        let (one, two) = ("clerk:margaret-l-smith-1979", "clerk:maF8fAa25_gI_e2xjh979")
+        assert std.hash.xxh64(one, 0) == std.hash.xxh64(two, 0)
+        let keys: Vec<u64> = []
+        for folder in ["/one", "/two"] {
+            using(folder) { mut s => let _ = s.born(one, 0)?; s.save()?; assert life(s, two)? == ["nobody"]; keys.push(s.key_of(one)) }?
+            // It stays what it is, and the table has nothing to do with it.
+            std.sys.Fs.remove("$folder/table")?
+            using(folder) { mut s => assert s.key_of(one) == keys[keys.len() - 1] && life(s, one)? == [one.clone()] }?
+        }
+        assert keys[0] != keys[1]
+    }
+}
+
+/// Whether whoever waits for `place` is told that it isn't on disk.
+fn is_told(mut s: Store, place: u64) -> bool needs { std.sys.Fs } {
+    match s.turn(place) {
+        .Broken { .. } => true
+        .Done => false
+        .Write(f) => { s.landed(move f, false); false }
+        .Wait(flag, safe) => { flag.release(); safe.release(); false }
+    }
+}
+
+test "whoever waits for a write that fails is told so, also after it was put right" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        using(F) { mut s =>
+            let _ = s.born("a", 0)?
+            s.save()?
+            add(mut s, "a", "in the air", 0)?
+            let first = s.newest()
+            let f = s.depart()
+            let .Some(f) = move f else { assert false; return }
+            // Someone else comes while it is being written, and waits for the next one.
+            let added: Option<()> = try add(mut s, "a", "not written yet", 0)
+            let second = s.newest()
+            s.landed(move f, false)
+            assert added is .Some(_)
+            assert is_told(mut s, first) && is_told(mut s, second)
+            s.mend()?
+            assert is_told(mut s, first) && is_told(mut s, second)
+            add(mut s, "a", "later", 0)?
+            s.save()?
+            assert is_told(mut s, first) && !is_told(mut s, s.newest()) && life(s, "a")? == ["a", "later"]
+        }?
+    }
+}
+
+test "a host goes on by itself after a write that failed" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        let store = take_out(F)?
+        defer put_away(move store)
+        store.with_mutex({ mut s =>
+            let _ = s.born("a", 0)?
+            s.save()?
+            add(mut s, "a", "lost", 0)?
+            let f = s.depart()
+            if move f is .Some(f) { s.landed(move f, false) }
+        })
+        provide { Shelf.Open(store) } {
+            let early: Option<bool> = try Shelf.born("b", 0, [], [])
+            assert early is .None
+            let _ = Shelf.due(1, 9)?
+            assert Shelf.born("b", 0, [], [])?
+        }
+        store.with_mutex({ mut s => assert life(s, "a")? == ["a"] && life(s, "b")? == ["b"] })
+    }
+}

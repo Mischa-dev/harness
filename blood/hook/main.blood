@@ -1,0 +1,98 @@
+/// `harness hook SETTINGS` listens on this machine for webhooks. It takes one at a time, because each is a
+/// few kilobytes that have to be on disk before the sender hears that they arrived.
+namespace harness.hook
+
+/// The largest delivery, head included.
+const LARGEST: u64 = 1_048_576
+/// How long a sender may take, and how long the harness may, in nanoseconds.
+const PATIENCE: u64 = 5_000_000_000
+
+bundle Computer = { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio, std.sys.Unix }
+
+pub fn main() -> u8 { provide { std.sys.Host } { run(std.os.args()) } }
+
+/// The whole program, for `harness hook` too.
+pub fn run(args: Vec<str>) -> u8 needs { Computer } {
+    if args.len() != 1 { std.sys.Stdio.eprintln("Usage: harness hook SETTINGS"); return 2 }
+    try {
+        let text = std.text.from_utf8_lossy(std.sys.Fs.read(args[0])?)
+        let (port, socket, hooks) = read_settings(args[0], text)?
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(port), std.sys.ListenOptions { backlog: 256 })?
+        defer std.sys.Net.close_quiet(move listener)
+        std.sys.Stdio.write_out("ready on 127.0.0.1:${std.sys.Net.local_port(listener)?}\n") ?? ()
+        let failures: u64 = 0
+        loop {
+            // Too many open files passes. A listener that stays broken doesn't.
+            let fd = std.sys.Net.accept(listener) catch { e => {
+                failures += 1
+                if failures == 100 { std.sys.Stdio.eprintln("the listener broke: ${e.kind.message()}"); return 1 }
+                std.sys.Clock.sleep(std.time.millis(100))
+                continue
+            } }
+            failures = 0
+            defer std.sys.Net.close_quiet(move fd)
+            let status = serve(fd, socket, hooks) catch { _ => 400 }
+            let _ = try std.sys.Net.send(fd, std.bytes.of_str("HTTP/1.1 $status ${if status == 202 { "Accepted" } else { "No" }}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"))
+        }
+    } catch {
+        harness.settings.Problem { file, line, what } => { std.sys.Stdio.eprintln("$file:$line: $what"); 1 }
+        std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1 }
+    }
+}
+
+/// Answers the status for one delivery. Nobody without the secret learns more than 401 or 404.
+priv fn serve(fd: std.os.Fd, socket: str, hooks: Vec<Hook>) -> u64 needs { Computer } fails { std.sys.IoError, harness.wire.Failure } {
+    let input = std.bytes.Bytes.new()
+    let wrong = receive(fd, mut input, LARGEST)?
+    if wrong != 0 { return wrong }
+    let .Some(r) = harness.wire.Request.read(input.view_of())? else { return 400 }
+    let path = std.text.from_utf8_lossy(r.path)
+    let .Some(i) = hooks.find_index { h => h.path == path } else { return 404 }
+    if std.text.from_utf8_lossy(r.method) != "POST" { return 405 }
+    let line = hooks[i].accept(r, input.view_range(r.size, input.len()), std.sys.Clock.wall().ns / 1_000_000_000)
+    if line is .Some(line) { hand_over(socket, line) } else { 401 }
+}
+
+/// Reads one whole request, head and body and nothing after it. Answers 0, or the status that says what is
+/// wrong with it.
+pub fn receive(fd: std.os.Fd, mut input: std.bytes.Bytes, largest: u64) -> u64 needs { Computer } fails { std.sys.IoError, harness.wire.Failure } {
+    let until = std.sys.Clock.now() + PATIENCE
+    let all: u64 = 0
+    loop {
+        if all == 0 { if harness.wire.Request.read(input.view_of())? is .Some(r) {
+            let .Length(size) = r.framing else { return 411 }
+            if size > largest { return 413 }
+            all = r.size + size
+        } }
+        if all != 0 && input.len() >= all { input.truncate(all); return 0 }
+        if input.len() > largest + 65_536 { return 413 }
+        hear(fd, mut input, until)?
+    }
+}
+
+/// 202 once the agent has it on disk. Anything else makes the sender try again later.
+priv fn hand_over(socket: str, line: str) -> u64 needs { Computer } {
+    try {
+        let fd = std.sys.Unix.connect(socket)?
+        defer std.sys.Net.close_quiet(move fd)
+        std.sys.Net.send(fd, std.bytes.of_str("$line\n"))?
+        let until = std.sys.Clock.now() + PATIENCE
+        let answer = std.bytes.Bytes.new()
+        loop {
+            hear(fd, mut answer, until)?
+            let text = std.text.from_utf8_lossy(answer.view_of())
+            if text.contains("\"kept\":") { return 202 }
+            if text.contains("\"trouble\":") { return 503 }
+        }
+    } catch { _ => 503 }
+}
+
+/// Reads what comes next, and fails if nothing has by `until`.
+priv fn hear(fd: std.os.Fd, mut into: std.bytes.Bytes, until: u64) needs { Computer } fails { std.sys.IoError } {
+    let poller = std.sys.Poll.open()?
+    defer { let _ = try std.sys.Poll.close(mut poller) }
+    std.sys.Poll.register_fd(mut poller, fd.borrow(), .{ raw: 1 }, std.sys.Interest.of(.Readable))?
+    let events: Vec<std.sys.PollEvent> = []
+    let ready = std.sys.Poll.wait(mut poller, mut events, .Some(until.saturating_sub(std.sys.Clock.now())))?
+    if ready == 0 || std.sys.Net.recv_upto(fd, mut into, 65_536)? == 0 { fail std.sys.io(.TimedOut, "the other side") }
+}

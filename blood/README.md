@@ -1,0 +1,132 @@
+# The harness in Blood
+
+A small runtime for agents that live for years: they remember, wake when something happens, use tools, hire helpers, ask before they do something risky, and survive being killed at any moment. It is written in [Blood](https://blood-lang.org).
+
+```text
+$ harness
+There is nothing at ~/.harness yet, so this sets it up. It takes a minute, and ctrl-c leaves nothing behind.
+
+Whose models?
+  1  Anthropic
+  2  OpenAI
+  3  anything that speaks like OpenAI, such as a model on this machine
+```
+
+After that you talk with it. Tell it "every weekday at eight, tell me what is due today", and it does. It is there when you close the terminal, on your phone and in your browser as well, and it weighs about as much as one photo: 6 MB on disk for everything, 1 MB of memory while it waits, and no processor.
+
+**Status:** complete enough to use, tried with a small model on one machine. The Rust runtime in this repository is still the one that is deployed.
+
+## Try it
+
+There is no download yet, so you build it. That takes a few minutes, once:
+
+```sh
+tools/get-blood.sh                      # the pinned compiler, in ~/.blood
+export PATH="$HOME/.blood/bin:$PATH"
+blood pkg fetch
+make small && export PATH="$PWD/bin:$PATH"
+
+harness                                 # asks whose model and which, tries it, and then you talk
+```
+
+`make demo` is a tour with a pretend model, without a key or cost. With Nix, `nix develop` in this folder gives you the compiler and everything else, and `nix build` makes the programs.
+
+| You want | |
+| --- | --- |
+| to talk | `harness`, `harness web` in the browser, `harness phone` on your phone |
+| it in a script | `echo "What changed?" \| harness ask`, with `--file PATH` for a file |
+| no questions at the start | `harness init anthropic MODEL < key` |
+| to change something | `harness set quiet 22:00-08:00`, or [any other setting](docs/settings.md) |
+| what you had in Hermes or OpenClaw | `harness import ~/.hermes` |
+| to try something out | `harness copy ada try`: another agent that knows and remembers the same |
+| to teach it something new | `harness part new NAME`, and the [guide to parts](docs/parts.md) |
+| to know what is wrong | `harness doctor` |
+
+In a conversation, enter sends, also in the middle of its work. Esc stops it. `y` or `n` answers what it asks, and `/always` is a yes for good. `/` shows the commands, and `/help` the keys.
+
+## Check it
+
+```sh
+make evaluate                           # every check and measurement, with a report. QUICK=1 is shorter
+make report                             # docs/report.html: all results on one page, with what was missed
+```
+
+One part at a time:
+
+| | |
+| --- | --- |
+| `make benchmark` | This version and the one the work began with, timed in turns |
+| `make scale AGENTS=1000000` | A real population of that size: made, woken, flooded, killed, cleaned up |
+| `make context-bench SPLIT=held` | What an agent gets to see after days or years, and what it costs. No model |
+| `make intelligence-bench` | The same questions answered by a small model on this machine. Slow, and free |
+| `make compare` | Beside the earlier systems |
+| `make stress` | Kills, floods and random input |
+
+The last run, on a virtual machine with 4 cores at 2.1 GHz and a pretend model that answers at once:
+
+| | Aim | Measured |
+| --- | --- | --- |
+| A million agents at rest | possible | yes: 43 MB, and 0.4 ms from a message to the answer (99% under 1.9), in the test host |
+| Each more agent, with 1,000 | 128 bytes | 49 (−78 to 221) bytes: with so few it is lost in the noise. About 40 with a million |
+| Memory of one agent, both programs | 2 MB | 0.9 MB of their own. **Missed** if shared pages count: 3.7 MB. With TLS, as real providers need it, 2 and 9.5 MB |
+| Opening an agent with 1,100 turns | 250 µs | 155 (150 to 159) µs |
+| Searching 10,000 and 1,000,000 messages | 1 and 10 ms | 0.3 and 4.4 ms. For a word that is in every message 76 ms |
+| Processor at rest | none | none |
+| Average request in a long life | 5 KB | **missed:** 12.2 KB. It was 172 |
+| Smallest agent, and everything installed | 250 KB, 1.5 MB | **missed:** 873 KB, 2.6 MB, and 6.5 MB with every face and channel |
+| Start | 1 ms | **missed:** 2.1 (1.7 to 2.4) ms |
+| The harness's part of a turn | 250 µs | **missed:** 639 (607 to 1,208) µs after 100 turns, with writes that must reach the disk, which this one confirms in 0.04 ms. 323 without a disk |
+
+[The journal](docs/journal.md) says why each was missed, and what else went wrong.
+
+How it compares with the earlier versions: [size and speed](docs/versus.md), and [what each can do](docs/capabilities.md).
+
+## What it does
+
+- **Remembers.** Everything is kept word for word. Before each turn it looks up what matters now, and `recall` searches all of it.
+- **Has a sense of time.** Reminders, routines, quiet hours, and a number of unasked messages for each day.
+- **Works.** Files, web pages, programs in a sandbox, MCP servers, small scripts over many files or results, and workers that go on side by side.
+- **Is where you are.** In the terminal, in the browser, on your phone through Telegram, behind a service of your own, and inside your own programs as a C library. Each is a program of its own, so a server without anyone at it doesn't carry them.
+- **Sees and hands over.** Pictures, text files and PDFs come in, and files go out. Recordings need a [part that listens](docs/channels.md#voice).
+- **Grows without a rebuild.** A tool, a command, a routine or another way to run a turn is a [part](docs/parts.md): one JavaScript file, or a program in Python, TypeScript, Rust or anything else, in a sandbox. `harness part new NAME` writes a first one.
+- **Asks first.** What each tool may do is your choice. A yes is for one exact call, and it happens once.
+- **Keeps strangers at a distance.** Mail and web pages go through a reader that can't do anything.
+- **Watches the money.** Limits for a day, for good, and for each piece of work it gives away.
+- **Costs nothing at rest.** A resting agent is a row of 32 bytes in a file. A million of them were tried in one process.
+
+## Where things are
+
+`harness init` makes a folder, `~/.harness` unless `HARNESS_HOME` says otherwise:
+
+```text
+settings                 the models, and what they cost
+broker.settings          providers. The only place that knows where the keys are
+keys/                    the keys
+servers                  MCP servers, and what each tool may do
+agents/ada/agent.md      who Ada is, in plain words
+agents/ada/settings      what differs from the defaults
+agents/ada/skills/       how to do particular things
+agents/ada/files/        her work area
+parts/                   what was added to agents, and what each part complained about
+agents/ada/kept/         files she was given in a message
+agents/ada/back/         her last changes to files, for `/undo`
+people                   whose accounts are whose, if anyone writes from elsewhere
+channels/                a folder for each way that they do
+store/                   everything that ever happened to anyone
+```
+
+`harness remove ada` erases her life for good. `harness help` lists the commands. [Every setting](docs/settings.md) is one line. `harness check` finds mistakes in them, and `harness doctor` also tries everything out.
+
+## Read on
+
+- [DESIGN.md](DESIGN.md): how it works and why
+- [docs/building.md](docs/building.md): make an assistant of your own
+- [docs/parts.md](docs/parts.md): add tools, commands, routines and loops, in any language
+- [docs/clients.md](docs/clients.md): write another face, or have your own program talk to it
+- [consumers/README.md](consumers/README.md): a coder, a crew, a shop with an agent for every customer, and others to start from
+- [docs/channels.md](docs/channels.md): Telegram, a service of your own, and how to write another
+- [docs/evidence.md](docs/evidence.md): what is established, tested and only assumed
+- [docs/limits.md](docs/limits.md): what isn't Blood, what is missing, weak spots
+- [docs/journal.md](docs/journal.md): how it got small and fast, with the mistakes. [docs/experiments.md](docs/experiments.md) has what was tried before that
+- [docs/moving.md](docs/moving.md): coming from Hermes, OpenClaw or an earlier version
+- [PROGRESS.md](PROGRESS.md): where the work stands

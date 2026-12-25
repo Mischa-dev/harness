@@ -1,0 +1,174 @@
+/// A life, its cost and its notes, laid out to be read. The conversation and the commands share this.
+namespace harness.chat
+
+/// `at` in milliseconds, with the owner's minutes east of UTC added already.
+fn day_and_time(at: i64) -> str { harness.core.clock_text(at) }
+
+/// A piece of a life as text, and whether there is an empty row before it. Without `whole` only what was said.
+fn life_paras(things: Vec<std.json.Value>, name: str, whole: bool, offset: i64, width: u64) -> Vec<(bool, Para)> {
+    let out: Vec<(bool, Para)> = []
+    let day = ""
+    for t in things {
+        let kind = text(t, "kind")
+        let today = harness.core.day_text(number(t, "at") + offset * 60_000)
+        if whole && today != day { out.push((true, .{ spans: [span(today, DIM)] })) }
+        day = today
+        let words = harness.line.plain(text(t, "text")).trim_end()
+        if kind == "said" {
+            let who = text(t, "who")
+            let marks = Marks {}
+            let lines = words.split("\n")
+            let table: Vec<str> = []
+            for i in 0..lines.len() {
+                if who == name && marks.fence == "" && is_row(lines[i]) {
+                    table.push(lines[i].clone())
+                    if i + 1 < lines.len() && is_row(lines[i + 1]) { continue }
+                    let top = i + 1 == table.len()
+                    for p in table_of(table, width) { out.push((top, p.clone())); top = false }
+                    table.clear()
+                    continue
+                }
+                let p = if who == name { marks.line(lines[i]) } else { Para { first: [span(if i == 0 { "> " } else { "  " }, GOOD | BOLD), span(if i == 0 && who != "you" { "${harness.line.brief_in(who, 40)}: " } else { "" }, DIM)], hang: "  ", spans: [span(lines[i], BOLD)] } }
+                out.push((i == 0, p))
+            }
+            continue
+        }
+        if !whole { continue }
+        let line = match kind {
+            "call" => gist(text(t, "tool"), words)
+            "result" => if is_true(t, "failed") { "failed: ${harness.line.brief_in(words, 200)}" } else { continue }
+            "asks" => "needed your yes: $words"
+            "answer" => if is_true(t, "yes") { "you said yes" } else { "you said no" }
+            "outside" => "${harness.line.brief_in(text(t, "who"), 60)} wrote from outside: ${harness.line.brief_in(words, 200)}"
+            "reader" => "the reader says: ${harness.line.brief_in(words, 200)}"
+            _ => words.clone()
+        }
+        out.push((false, .{ first: [span("- ", DIM)], hang: "  ", spans: [span(line, DIM)] }))
+    }
+    out
+}
+
+fn memory_lines(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in items(v, "notes") { out.push(if text(n, "text").starts_with(text(n, "key")) { text(n, "text") } else { "${text(n, "key")}: ${text(n, "text")}" }) }
+    if out.is_empty() { out.push("It has noted nothing yet.") }
+    let offset = number(v, "offset") * 60_000
+    if !items(v, "due").is_empty() { out.push("Reminders:") }
+    for d in items(v, "due") { out.push("${text(d, "key")}: ${if number(d, "at") == 0 { "when it happens" } else { day_and_time(number(d, "at") + offset) }}${if is_true(d, "again") { ", again and again" } else { "" }}, ${text(d, "text")}") }
+    [harness.line.plain(l) for l in out]
+}
+
+/// Rows of the same kind added up.
+struct Sum { key: str, calls: i64, input: i64, cached: i64, output: i64, cost: i64 }
+
+fn sums(rows: Vec<std.json.Value>, key: std.json.Value -> str) -> Vec<Sum> {
+    let out: Vec<Sum> = []
+    for r in rows {
+        let k = key(r)
+        let one = Sum { key: k, calls: number(r, "calls"), input: number(r, "input") + number(r, "cache_write"), cached: number(r, "cache_read"), output: number(r, "output"), cost: number(r, "cost") }
+        if out.find_index({ s => s.key == one.key }) is .Some(i) {
+            let s = out[i].clone()
+            out[i] = .{ key: s.key, calls: s.calls + one.calls, input: s.input + one.input, cached: s.cached + one.cached, output: s.output + one.output, cost: s.cost + one.cost }
+        } else { out.push(one) }
+    }
+    out
+}
+
+fn model_of(r: std.json.Value) -> str { match text(r, "model") { "" => "not noted", "helper" => "reads for it", m => harness.line.brief_in(m, 40) } }
+
+fn usage_lines(v: std.json.Value) -> Vec<str> {
+    let rows = items(v, "rows")
+    if rows.is_empty() { return ["No model was asked yet."] }
+    let days = sums(rows, { r => text(r, "day") })
+    harness.small.sort(mut days) { a, b => a.key < b.key }
+    let models = sums(rows, { r => model_of(r) })
+    let agents = sums(rows, { r => text(r, "agent") })
+    let table: Vec<Sum> = [d.clone() for d in days.slice(days.len().saturating_sub(14), days.len())]
+    let first: u64 = 6
+    for r in [table.clone(), models.clone(), agents.clone()] { for s in r { first = std.num.max<u64>(first, std.text.str_width(s.key)) } }
+    let out = columns("day", first, table)
+    out.push("")
+    out.append_move(columns("model", first, models))
+    if agents.len() > 1 { out.push(""); out.append_move(columns("agent", first, agents)) }
+    let all = sums(rows, { _ => "in all" })
+    out.push("")
+    out.append_move(columns("", first, all))
+    out
+}
+
+fn columns(title: str, first: u64, rows: Vec<Sum>) -> Vec<str> {
+    let out: Vec<str> = []
+    if title != "" { out.push("${pad(title, first)}${right("calls", 7)}${right("input", 8)}${right("cached", 8)}${right("output", 8)}${right("cost", 9)}") }
+    for r in rows { out.push("${pad(r.key, first)}${right("${r.calls}", 7)}${right(tokens(r.input), 8)}${right(tokens(r.cached), 8)}${right(tokens(r.output), 8)}${right(harness.line.dollars(std.num.max<i64>(r.cost, 0).to_u64()), 9)}") }
+    out
+}
+
+fn pad(text: str, width: u64) -> str { "$text${spaces(width.saturating_sub(std.text.str_width(text)))}" }
+
+fn right(text: str, width: u64) -> str { "${spaces(width.saturating_sub(std.text.str_width(text)))}$text" }
+
+/// A life as lines, for `harness log`. `last` is the day that was written above already. Someone who reads
+/// it sees the times too. Scripts get who said it first, as they always did.
+fn log_lines(things: Vec<std.json.Value>, offset: i64, last: str, times: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    let day = last.clone()
+    for t in things {
+        let at = number(t, "at") + offset * 60_000
+        let today = harness.core.day_text(at)
+        if today != day { out.push("-- $today"); day = today }
+        let words = harness.small.swap(harness.line.plain(text(t, "text")).trim_end(), "\n", if times { "\n       " } else { "\n" })
+        let who = harness.line.brief_in(text(t, "who"), 60)
+        let line = match text(t, "kind") {
+            "said" => "$who: $words"
+            "outside" => "$who, from outside: $words"
+            "reader" => "the reader says: $words"
+            "call" => "  ${gist(text(t, "tool"), words)}"
+            "result" => if is_true(t, "failed") { "  failed: ${harness.line.brief_in(words, 200)}" } else { "  gave: ${harness.line.brief_in(words, 200)}" }
+            "asks" => "  needs your yes (/yes ${number(t, "call")}): $words"
+            "answer" => if is_true(t, "yes") { "  you said yes" } else { "  you said no" }
+            _ => words.clone()
+        }
+        out.push(if times { "${clock_of(at)}  $line" } else { line })
+    }
+    out
+}
+
+/// The hours and minutes of a time.
+priv fn clock_of(at: i64) -> str {
+    let minutes = (at % 86_400_000 + 86_400_000) % 86_400_000 / 60_000
+    "${two(minutes / 60)}:${two(minutes % 60)}"
+}
+
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// The same as Markdown, with all of what was said and done.
+fn markdown(things: Vec<std.json.Value>, name: str, offset: i64, last: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let day = last.clone()
+    for t in things {
+        let at = number(t, "at") + offset * 60_000
+        let today = harness.core.day_text(at)
+        if today != day { out.push(""); out.push("## $today"); day = today }
+        out.push("")
+        let words = harness.line.plain(text(t, "text")).trim_end()
+        match text(t, "kind") {
+            "said" => { out.push("**${text(t, "who")}**, ${clock_of(at)}"); out.push(""); out.push(words) }
+            "outside" => { out.push("**${text(t, "who")}**, from outside, ${clock_of(at)}"); out.push(""); out.push(fenced(words)) }
+            "reader" => { out.push("The reader says:"); out.push(""); out.push(words) }
+            "call" => { out.push("`${text(t, "tool")}`"); out.push(""); out.push(fenced(words)) }
+            "result" => { out.push(if is_true(t, "failed") { "It failed:" } else { "It gave:" }); out.push(""); out.push(fenced(words)) }
+            "asks" => out.push("It needed a yes: $words")
+            "answer" => out.push(if is_true(t, "yes") { "You said yes." } else { "You said no." })
+            _ => out.push(words)
+        }
+    }
+    out
+}
+
+/// In a fence that is longer than any in the text, so nothing in it can end it.
+priv fn fenced(words: str) -> str {
+    let (run, most) = (0u64, 2u64)
+    for c in words.chars() { if c == '`' { run += 1; most = std.num.max<u64>(most, run) } else { run = 0 } }
+    let fence = std.text.repeat("`", most + 1)
+    "$fence\n$words\n$fence"
+}

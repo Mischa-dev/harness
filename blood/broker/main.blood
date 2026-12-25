@@ -1,0 +1,96 @@
+/// `broker SETTINGS` serves until it is told to stop. `broker check SETTINGS` only says what is
+/// wrong with the settings. `broker child SETTINGS` also stops when its standard input closes, so it
+/// never outlives whoever started it, even if that one is killed.
+namespace harness.broker
+
+extern service Process {
+    priv fn umask(mask: u32) -> u32 = "umask";
+    priv fn prctl(option: i32, value: u64, a: u64, b: u64, c: u64) -> i32 = "prctl";
+}
+
+const SET_DUMPABLE: i32 = 4
+const USAGE: str = "Usage: broker SETTINGS        serve\n       broker check SETTINGS  look for mistakes and stop\n       broker child SETTINGS  serve until standard input closes\n"
+
+pub fn main() -> u8 {
+    provide { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.os.Libc, std.os.EpollSys, std.Unsafe } { provide { Ssl, Resolver, Process, Sigmask, Files } {
+        // No core dumps, and no debugger of the same user can read the keys.
+        let _ = Process.prctl(SET_DUMPABLE, 0, 0, 0, 0)
+        // OpenSSL writes to sockets in a way that would end us when a provider hangs up.
+        std.sys.Process.ignore_sigpipe()
+        open_as_many_as_possible()
+        let args = std.os.args()
+        let checks = args.len() == 2 && args[0] == "check"
+        let child = args.len() == 2 && args[0] == "child"
+        if !checks && !child && (args.len() != 1 || args[0] == "check" || args[0] == "child" || args[0].starts_with("-")) {
+            say(USAGE)
+            return 2
+        }
+        run(args[args.len() - 1], checks, child)
+    } }
+}
+
+bundle Computer = { Machine, Process, Sigmask, std.sys.Clock, std.sys.Stdio }
+
+/// Answers the exit code: 0 when all went well, 1 when it didn't.
+priv fn run(path: str, checks: bool, child: bool) -> u8 needs { Computer } {
+    let problems: Vec<Problem> = []
+    let text = read_trusted(path) catch { Unusable { why } => { say("settings: $why\n"); return 1 } }
+    let settings = Settings.read(text, folder_of(path), mut problems)
+    if checks && problems.is_empty() {
+        // Loads OpenSSL and the trusted certificates, as the first call would.
+        if (try Tls.load(settings.ca_file)) is .Err(e) { problems.push(Problem { line: 0, what: e.why }) }
+    }
+    if checks || !problems.is_empty() {
+        for p in problems { say(if p.line == 0 { "settings: ${p.what}\n" } else { "settings line ${p.line}: ${p.what}\n" }) }
+        if problems.is_empty() { say("The settings are fine: ${settings.routes.len()} route(s).\n") }
+        settings.wipe()
+        return if problems.is_empty() { 0 } else { 1 }
+    }
+    if (try serve(move settings, path, child)) is .Ok(_) { return 0 }
+    say("broker: it can't listen there: another broker is running, or the folder or port can't be used\n")
+    1
+}
+
+priv fn serve(move settings: Settings, file: str, child: bool) needs { Computer } fails { std.os.Errno } {
+    let watch = Watch.open() catch { e => { settings.wipe(); fail e } }
+    if child { watch.add_parent() }
+    let socket = settings.socket.clone()
+    let broker = Broker.new(move settings, move watch, file)
+    let listening = try broker.start()
+    if listening is .Ok(_) {
+        say("broker: ready\n")
+        broker.serve()
+        if socket is .Some(path) { std.os.unlink_bytes_quiet(path) }
+    }
+    broker.close()
+    listening?
+}
+
+priv fn Broker.start(mut b: Broker) needs { Computer } fails { std.os.Errno } {
+    if b.socket() is .Some(path) { remove_dead_socket(path)? }
+    // The socket is created closed to others. With other users allowed, anyone may knock, and the
+    // check of who is calling keeps the rest out.
+    let old = Process.umask(if b.serves_others() { 0o111 } else { 0o177 })
+    let listening = try b.listen()
+    let _ = Process.umask(old)
+    listening?
+}
+
+/// Removes a socket that a broker left when it was killed. One that answers is left alone.
+priv fn remove_dead_socket(path: str) needs { std.os.Libc } fails { std.os.Errno } {
+    match move (try std.os.unix_connect(path)) {
+        .Ok(fd) => {
+            std.os.close_quiet(move fd)
+            fail std.os.Errno { code: std.os.EADDRINUSE }
+        }
+        .Err(e) => if e.code == std.os.ECONNREFUSED && is_socket(path) { std.os.unlink_bytes(path)? }
+    }
+}
+
+/// A file with this name would refuse a connection too, and must not be deleted.
+priv fn is_socket(path: str) -> bool needs { std.os.Libc } {
+    let info = std.os.lstat_bytes(path) catch { _ => return false }
+    (std.sys.stat_mode(info) & 0xF000) == 0xC000
+}
+
+fn say(text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_err_bytes(text) }

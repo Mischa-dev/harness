@@ -1,0 +1,62 @@
+/// Arbitrary bytes from a server. A trap here would end the runtime with every agent in it.
+namespace harness.mcp
+
+const GOOD: [str; 6] = [
+    r#"{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"hi é"},{"type":"resource","resource":{"text":"t"}}],"structuredContent":{"a":[1,2]}}}"#,
+    r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"no"}}"#,
+    r#"{"id":"q","method":"ping"}"#,
+    r##"{"id":1,"result":{"tools":[{"name":"a","description":"d","inputSchema":{"type":"object","properties":{"a":{"$ref":"#/$defs/a"}},"$defs":{"a":{"enum":[1,null]}}}},{"name":"b"}],"nextCursor":""}}"##,
+    "data: {\"id\":1,\ndata: \"result\":{}}\n\n",
+    r#"{"servers":[{"name":"a","url":"u","tools":[{"name":"t","parameters":{"type":"object"}}]}]}"#,
+]
+
+/// Random bytes, or something a server could say with some of its bytes changed.
+fn hostile(mut t: std.Tape) -> Vec<u8> {
+    let out: Vec<u8> = if t.pick(4) == 0 { [] } else { std.bytes.of_str(GOOD[t.pick(6)]) }
+    if out.is_empty() { for _ in 0..t.pick(200) { out.push(t.pick(256).to_u8()) } }
+    for _ in 0..t.pick(6) {
+        if out.is_empty() { break }
+        let at = t.pick(out.len())
+        match t.pick(4) {
+            0 => out[at] = t.pick(256).to_u8()
+            1 => out.truncate(at)
+            2 => out[at] = b"{}[]\",:\\0-9e\n"[t.pick(13)]
+            _ => { let half = out.slice(at, out.len()); for b in half { out.push(b) } }
+        }
+    }
+    out
+}
+
+test "any bytes are read as a message, a schema, arguments or a file without a trap" {
+    verify.property(seed: 7, trials: 30_000) { mut t =>
+        let bytes = hostile(mut t)
+        let word = read_word(bytes, 1)
+        if word is .Answer(v) {
+            let _ = words_of(v, [])
+            let _ = seal("", v)
+            for tool in items(v, "tools") {
+                let schema = tool.get("inputSchema") ?? .Null
+                let _ = is_flat(schema)
+                if unsupported(schema) is .None { let _ = misfit(schema, v); let _ = misfit(schema, json("{\"a\":1}")) }
+            }
+        }
+        let text = std.text.from_utf8_lossy(bytes)
+        let _ = clean(text, t.pick(50))
+        let problems: Vec<str> = []
+        let _ = read_servers(text, mut problems)
+        true
+    }
+}
+
+test "any bytes from an address end as an answer or trouble" {
+    provide { Net } { provide { Web.Memory } { provide { Servers.Live(at_address(), []) } {
+        let texts: Vec<str> = []
+        verify.property(seed: 8, trials: 2_000) { mut t => texts.push(std.text.from_utf8_lossy(hostile(mut t))); true }
+        for i in 0..texts.len() {
+            let text = texts[i].replace("\"id\":1", "\"id\":ID")
+            Web.say(.{ headers: [if i % 2 == 0 { JSON } else { EVENTS }], body: if i % 4 == 1 { "data: $text\n\n" } else { text }, piece: i % 9 })
+            let _ = told("echo", "{}", "")
+        }
+        assert told("echo", "{}", "") == "fine"
+    } } }
+}

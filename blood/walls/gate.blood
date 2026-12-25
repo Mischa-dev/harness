@@ -1,0 +1,80 @@
+/// The one door every tool call goes through.
+namespace harness.policy
+
+pub enum Answer {
+    /// Run it.
+    Go(Cleared)
+    /// Only with the owner's yes.
+    Ask(str)
+    /// It can't run. The text is for the model.
+    No(str)
+    /// It would pass a limit, so everything stops until the owner resumes.
+    Stop(str)
+}
+
+pub struct Gate {
+    priv policy: Policy
+    /// Sorted by name, so the prompt that lists them stays the same and stays cached.
+    priv specs: Vec<harness.core.ToolSpec>
+    /// How many of them models may know. They come first.
+    priv shown: u64
+}
+
+pub fn Gate.new(move policy: Policy) -> Gate needs { Toolbox } {
+    let specs = Toolbox.specs()
+    harness.small.sort(mut specs) { a, b => if a.hidden == b.hidden { a.name < b.name } else { b.hidden } }
+    let shown = specs.count { s => !s.hidden }
+    Gate { policy, specs, shown }
+}
+
+/// The tools a model is told of, and may call.
+pub fn Gate.specs(g: Gate) -> [harness.core.ToolSpec] { g.specs.view_of()[..g.shown] }
+
+/// Whether there is a tool of this name that no model should call.
+pub fn Gate.hides(g: Gate, name: str) -> bool {
+    for s in g.specs.view_of()[g.shown..] { if s.name == name { return true } }
+    false
+}
+
+/// Whether calls of this tool may go together with others.
+pub fn Gate.waits(g: Gate, name: str) -> bool { g.specs.any { s => s.waits && s.name == name } }
+
+/// Judges a call. `allowed` means the owner said yes to exactly this one, which opens approvals and
+/// nothing else. `room` is how many more messages may go out this hour.
+pub fn Gate.clear(g: Gate, name: str, arguments: str, allowed: bool, room: u64) -> Answer
+    needs { Toolbox, std.sys.Fs } {
+    let .Some(at) = g.specs.find_index { s => s.name == name } else {
+        return .No("there is no tool named `$name`")
+    }
+    // Some models write nothing when there are no arguments.
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(if arguments == "" { "{}" } else { arguments })
+    let .Some(arguments) = parsed else { return .No("the arguments aren't valid JSON") }
+    let effects = try {
+        // Most turns use one tool or none, so a schema is only read when its tool is called.
+        validate(std.json.Value.parse(g.specs[at].parameters) ?? .Null, arguments)?
+        Toolbox.effects(name, arguments)?
+    } catch {
+        Misfit { problem } => { return .No(problem) }
+        ToolFailed { why } => { return .No(why) }
+    }
+    let messages: u64 = 0
+    let repeatable = true
+    let acts = false
+    for effect in effects {
+        match g.policy.check(effect) {
+            .Allow => {}
+            .Deny { reason } => { return .No(reason) }
+            .NeedsApproval { reason } => if !allowed && !(asks_for(effect, name) && g.policy.stands(name, arguments)) { return .Ask(reason) }
+        }
+        if effect is .SendMessage { .. } { messages += 1 }
+        if !(effect is .ReadPath(_)) { repeatable = false }
+        if asks_for(effect, name) || name == "tools_use" && effect is .Action { .. } { acts = true }
+    }
+    if !allowed && g.policy.approval_required.contains(name) && !g.policy.stands(name, arguments) { return .Ask("your owner wants to be asked before `$name`") }
+    if messages > room { return .Stop(harness.core.TOO_MANY_MESSAGES) }
+    .Go(Cleared { name: name.clone(), arguments, messages, repeatable, acts })
+}
+
+/// Whether this asks because of the tool, and not because of what it does, such as spending. `ask TOOL` in the
+/// settings is about the tool too.
+priv fn asks_for(effect: Effect, tool: str) -> bool { effect is .Ask(_) || effect is .Action { name } && name == tool }

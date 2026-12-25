@@ -1,0 +1,15 @@
+# Mail from outside arrives while no model answers, so not even the reader can look at it. It has to
+# be read later, and the owner's own question must not wait for it.
+starts 2026-01-19
+days 1
+most messages 4
+most wakes 8
+most dollars 0.50
+down day 1 10:50-14:00
+
+day 1 09:00 owner: Keep an eye on the shared mailbox today and tell me if a supplier is late with something.
+day 1 11:00 outside anna@paperworks.example: Hello, order 5512 won't arrive before Thursday, because our truck broke down. Sorry about that. Anna
+day 1 11:30 owner: Are you there?
+
+want day 1 14:00-15:00 owner: 5512|order, thursday
+want day 1 14:00-14:20 owner:

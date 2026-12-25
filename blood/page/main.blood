@@ -1,0 +1,243 @@
+/// `harness page [HOST ...]` is a server for the Model Context Protocol on standard input and output, with one
+/// tool. It opens public addresses only, and those of the hosts it is given.
+///
+/// `curl` does the connection and its encryption, because it has been looked at by many more people
+/// than anything here. It is told exactly where to connect, follows no redirect by itself, and reads
+/// none of its owner's settings.
+namespace harness.page
+
+bundle Machine = { std.sys.Clock, std.sys.Dns, std.sys.Process, std.sys.Stdio }
+
+/// The most to read of one page, and to give away at a time. The harness keeps 16 KB of a result.
+const LARGEST: u64 = 5_000_000
+const PIECE: u64 = 12_000
+const PATIENCE: u64 = 30_000_000_000
+const REDIRECTS: u64 = 5
+
+const TOOL: str = r##"{"name":"read","description":"Read a page of the web as text. Say in `looking_for` what you want to know. A long page comes in pieces: give `from` for the next one.","inputSchema":{"type":"object","properties":{"address":{"type":"string"},"looking_for":{"type":"string"},"from":{"type":"integer"}},"required":["address"]},"annotations":{"readOnlyHint":true,"openWorldHint":true}}"##
+
+/// How to get out of here: the hosts that may be opened although they aren't public, and the proxy there is.
+pub struct Setup {
+    pub allowed: Vec<str>
+    pub proxy: str
+}
+
+pub fn Setup.of(allowed: Vec<str>) -> Setup needs { std.sys.Env } {
+    let proxy = ""
+    for name in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY"] { if proxy == "" { proxy = std.sys.Env.var(name) ?? "" } }
+    Setup { allowed: allowed.clone(), proxy }
+}
+
+/// What to ask for, if it is more than reading an address.
+pub struct Ask {
+    pub method: str = "GET"
+    /// `Name: value` each.
+    pub headers: Vec<str> = []
+    pub body: str = ""
+    /// Whether the owner has named this very host, so that it needn't be a public one.
+    pub named: bool = false
+}
+
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { run(std.os.args()) } }
+
+/// How many pages it reads at once.
+const AT_ONCE: u64 = 16
+
+/// The whole program, for `harness page` too. A slow page holds up no other.
+pub fn run(hosts: Vec<str>) -> u8 needs { Machine, std.sys.Env, std.tasks.Tasks } {
+    let setup = Setup.of(hosts)
+    let input = std.bytes.Bytes.new()
+    let asked: Shared<Mutex<Vec<str>>> = Shared.new_mutex<Vec<str>>([])
+    let mouth: Shared<Mutex<()>> = Shared.new_mutex<()>(())
+    scope {
+        let running = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        loop {
+            while std.bytes.find_byte_opt(input.view_of(), '\n') is .Some(end) {
+                let line = std.text.from_utf8_lossy(input.view_range(0, end))
+                asked.with_mutex { mut all => all.push(line.clone()) }
+                input.consume(end + 1)
+                // The oldest is likely done, and nobody asks for so many.
+                if running.len() == AT_ONCE { if running.try_remove(0) is .Some(t) { t.join_ok() } }
+                running.push_linear(fork { attend(asked, setup, mouth) })
+            }
+            let more = std.sys.Stdio.read_in(mut input) catch { _ => 0 }
+            if more == 0 || input.len() > 1_048_576 { break }
+        }
+        running.drain_with { move t => t.join_ok() }
+    }
+    Shared.release_mutex(move asked)
+    Shared.release_mutex(move mouth)
+    0
+}
+
+/// Answers the oldest message that nobody has taken yet.
+priv fn attend(asked: Shared<Mutex<Vec<str>>>, setup: Setup, mouth: Shared<Mutex<()>>) needs { Machine } {
+    let line: Option<str> = asked.with_mutex { mut all => all.try_remove(0) }
+    let ask = std.json.Value.parse(line ?? "") catch { _ => return }
+    if answer(ask, setup) is .Some(said) { mouth.with_mutex { mut _ => let _ = try std.sys.Stdio.write_out("$said\n") } }
+}
+
+/// The answer to one message, if it wants one.
+priv fn answer(ask: std.json.Value, setup: Setup) -> Option<str> needs { Machine } {
+    let .Some(id) = ask.get_view("id") else { return .None }
+    let result = match text(ask, "method") {
+        "initialize" => "\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"page\",\"version\":\"1\"}}"
+        "ping" => "\"result\":{}"
+        "tools/list" => "\"result\":{\"tools\":[$TOOL]}"
+        "tools/call" => {
+            let (words, failed) = try { (read(ask, setup)?, false) } catch { NotThere { why } => (why, true) }
+            "\"result\":{\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(words)}}],\"isError\":$failed}"
+        }
+        _ => "\"error\":{\"code\":-32601,\"message\":\"unknown method\"}"
+    }
+    .Some("{\"jsonrpc\":\"2.0\",\"id\":${id.encode()},$result}")
+}
+
+priv fn text(v: std.json.Value, name: str) -> str {
+    if v.get_view(name) is .Some(inner) { if inner is .Str(s) { return s.clone() } }
+    ""
+}
+
+priv fn read(ask: std.json.Value, setup: Setup) -> str needs { Machine } fails { NotThere } {
+    let .Some(params) = ask.get_view("params") else { fail NotThere { why: "There is no such tool." } }
+    if text(params, "name") != "read" { fail NotThere { why: "There is no such tool." } }
+    let .Some(arguments) = params.get_view("arguments") else { fail NotThere { why: "It needs an address." } }
+    let from: u64 = 0
+    if arguments.get_view("from") is .Some(f) { from = f.encode().parse_u64() catch { _ => 0 } }
+    let u = plain_address(text(arguments, "address"))?
+    for _ in 0..REDIRECTS + 1 {
+        let got = get(u, .{}, setup)?
+        if got.status >= 300 && got.status < 400 && got.location != "" {
+            let next = u.resolve(got.location) catch { _ => fail NotThere { why: "${u.text} leads to an address that makes no sense." } }
+            u = plain_address(next.text)?
+            continue
+        }
+        let page = got.page(u)?
+        let all = page.text
+        let start = all.floor_char_boundary(std.num.min<u64>(from, all.len()))
+        let end = all.floor_char_boundary(std.num.min<u64>(start + PIECE, all.len()))
+        let out = "${u.text}\n${page.title}\n"
+        if got.status >= 400 { out.push("The server says that this went wrong (${got.status}).\n") }
+        out.push("\n${if all == "" { "There is no text on this page. It may be one that only works in a browser." } else { all[start..end].clone() }}")
+        if end < all.len() { out.push("\n\n[This was up to $end of ${all.len()}. Read on with `from`: $end]") }
+        return out
+    }
+    fail NotThere { why: "This address leads from one place to another without end." }
+}
+
+pub struct Got {
+    pub status: u64
+    pub location: str
+    pub kind: str
+    pub body: std.bytes.Bytes
+}
+
+/// One request to an address, for whoever may go there. It doesn't follow where the answer leads.
+pub fn fetch(address: str, ask: Ask, setup: Setup) -> Got needs { std.sys.Clock, std.sys.Dns, std.sys.Process } fails { NotThere } { begin(address, ask, setup)?.finish()? }
+
+/// A request that is on its way. Several can be, and then each is finished.
+pub linear struct Going { child: std.sys.IoChild, until: u64, host: str }
+
+/// The first half of `fetch`.
+pub fn begin(address: str, ask: Ask, setup: Setup) -> Going needs { std.sys.Clock, std.sys.Dns, std.sys.Process } fails { NotThere } { start(plain_address(address)?, ask, setup)? }
+
+priv fn Got.page(g: Got, u: std.url.Url) -> Page fails { NotThere } {
+    let body = std.text.from_utf8_lossy(g.body.view_of())
+    if g.kind.contains("html") { return read_html(body, u) }
+    let readable = g.kind.starts_with("text/") || g.kind.contains("json") || g.kind.contains("xml") || g.kind == ""
+    if !readable || body.contains("\0") { fail NotThere { why: "This isn't text but ${if g.kind == "" { "something else" } else { g.kind }}, which can't be read here." } }
+    .{ title: "", text: body }
+}
+
+/// Asks for one address and doesn't follow where it leads.
+priv fn get(u: std.url.Url, ask: Ask, setup: Setup) -> Got needs { std.sys.Clock, std.sys.Dns, std.sys.Process } fails { NotThere } { start(u, ask, setup)?.finish()? }
+
+@inline(never)
+priv fn start(u: std.url.Url, ask: Ask, setup: Setup) -> Going needs { std.sys.Clock, std.sys.Dns, std.sys.Process } fails { NotThere } {
+    let settings = settings_of(ask)
+    // `-q` comes first, or curl reads the owner's settings.
+    let args = "-q --silent --include --http1.1 --compressed --globoff --proto =http,https --max-time 30 --user-agent harness-page ${if settings == "" { "" } else { "--config - " }}--url".split(" ")
+    args.push(u.text.clone())
+    let known = ask.named || setup.allowed.contains(u.host)
+    if setup.proxy != "" {
+        // Behind a proxy, it is the proxy that finds the server and says which may be reached.
+        if !known && (try std.sys.IpAddr.parse(u.host)) is .Ok(ip) && !is_public(ip) { fail NotThere { why: "${u.host} is inside a private network, so it can't be opened." } }
+        for a in ["--proxytunnel", "--suppress-connect-headers", "--proxy", setup.proxy.clone()] { args.push(a.clone()) }
+    } else {
+        let to = destination(u, known)?
+        let address = if to.contains(":") { "[$to]" } else { to }
+        for a in ["--noproxy", "*", "--connect-to", "::$address:${port_of(u)}"] { args.push(a.clone()) }
+    }
+    let command = std.sys.command("curl")
+    for a in args { std.sys.arg(mut command, a) }
+    command.cwd = "/"
+    let pipes = std.sys.SpawnOptions.piped()
+    pipes.stderr = .Null
+    let child = std.sys.spawn_io(command, pipes) catch { _ => fail NotThere { why: "curl isn't installed, and pages can't be read without it." } }
+    let until = std.sys.Clock.now() + PATIENCE
+    // It reads all of this before it does anything else.
+    let _: Result<(), std.sys.IoError> = try { child.write_all(std.bytes.of_str(settings).view_of())?; child.close_stdin() }
+    Going { child: move child, until, host: u.host.clone() }
+}
+
+/// Waits for the answer.
+@inline(never)
+pub fn Going.finish(move g: Going) -> Got needs { std.sys.Clock, std.sys.Process } fails { NotThere } {
+    let Going { child, until, host } = move g
+    let raw = std.bytes.Bytes.new()
+    while raw.len() <= LARGEST {
+        let left = until.saturating_sub(std.sys.Clock.now())
+        if (child.read_stdout_within(mut raw, left) catch { _ => 0 }) == 0 { break }
+    }
+    std.sys.IoChild.abort(move child)
+    read_answer(mut raw, host)?
+}
+
+/// The rest of what is asked for, as settings that `curl` reads. On its command line anyone on this
+/// machine could see them.
+fn settings_of(ask: Ask) -> str {
+    let out = ""
+    // Always, since with a body it would otherwise make a POST of it.
+    if ask.method != "GET" || ask.body != "" { out.push("request = ${quoted(ask.method)}\n") }
+    for h in ask.headers { out.push("header = ${quoted(h)}\n") }
+    if ask.body != "" { out.push("data-raw = ${quoted(ask.body)}\n") }
+    out
+}
+
+priv fn quoted(text: str) -> str {
+    "\"${harness.small.swap(harness.small.swap(harness.small.swap(harness.small.swap(harness.small.swap(text, "\\", "\\\\"), "\"", "\\\""), "\n", "\\n"), "\r", "\\r"), "\t", "\\t")}\""
+}
+
+/// Splits what curl gave into the head and the page.
+fn read_answer(mut raw: std.bytes.Bytes, host: str) -> Got fails { NotThere } {
+    loop {
+        let end = find_end(raw.view_of())
+        let lines = std.text.from_utf8_lossy(raw.view_range(0, end)).split("\r\n")
+        let first = lines[0].split(" ")
+        let status = if first.len() > 1 && first[0].starts_with("HTTP/") { first[1].parse_u64() catch { _ => 0 } } else { 0 }
+        if status < 100 || end == raw.len() { fail NotThere { why: "$host doesn't answer." } }
+        let got = Got { status, location: "", kind: "", body: std.bytes.Bytes.new() }
+        for l in lines {
+            let .Some(colon) = std.bytes.find_byte_opt(l, ':') else { continue }
+            let value = l[colon + 1..].trim()
+            match l[..colon].lower() { "location" => { got.location = value }, "content-type" => { got.kind = value.lower() }, _ => {} }
+        }
+        raw.consume(end + 4)
+        // An answer in between, such as 103, comes before the real one.
+        if status < 200 { continue }
+        got.body.push_bytes(raw.view_of())
+        return got
+    }
+}
+
+/// Where the head ends, or the whole length if it doesn't.
+priv fn find_end(b: [u8]) -> u64 {
+    let i: u64 = 0
+    while i + 4 <= b.len() {
+        let .Some(n) = std.bytes.find_byte_opt(b[i..], '\r') else { return b.len() }
+        i += n
+        if i + 4 <= b.len() && b[i + 1] == '\n' && b[i + 2] == '\r' && b[i + 3] == '\n' { return i }
+        i += 1
+    }
+    b.len()
+}

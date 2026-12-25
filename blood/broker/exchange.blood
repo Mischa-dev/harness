@@ -1,0 +1,516 @@
+/// One call, from the caller's first byte to the provider's last. An [[Exchange]] holds both
+/// sockets and moves forward a step whenever either is ready, so nothing here ever waits.
+namespace harness.broker
+
+const HEAD_NS: u64 = 10_000_000_000
+/// For each address tried, connecting and the TLS handshake together. For a name, looking it up.
+const CONNECT_NS: u64 = 10_000_000_000
+/// How long a caller gets to stop sending and read an answer that came early.
+const LINGER_NS: u64 = 2_000_000_000
+/// How long an address is used before its name is looked up again.
+const ADDRESS_NS: u64 = 60_000_000_000
+/// Connections kept for later calls: how many for each route, and how long. Providers close theirs
+/// after a minute or more, and the broker sees it at once.
+const MAX_IDLE: u64 = 8
+const IDLE_NS: u64 = 90_000_000_000
+
+@derive(Eq, Copy)
+enum Stage {
+    /// Reading the caller's head.
+    Asking
+    /// Waiting for the provider's address.
+    Resolving
+    Connecting
+    Shaking
+    /// The request is going out, and no answer has come yet.
+    Waiting
+    Answering
+    /// The broker's own answer is going out.
+    Refusing
+    /// Everything is sent. Closing before the caller stops sending could lose it the answer.
+    Lingering
+    Over
+}
+
+pub linear struct Exchange {
+    priv caller: Link
+    priv provider: Link
+    priv stage: Stage
+    priv over_tcp: bool
+    /// This exchange's place in the broker.
+    priv place: u64
+    priv route: u64
+    /// The head being gathered: the caller's, then the provider's.
+    priv head: std.bytes.Bytes
+    priv request: Body
+    priv response: Body
+    /// Which of the route's addresses is being tried.
+    priv attempt: u64
+    /// Whether the provider's connection had served a call before.
+    priv reused: bool
+    /// The provider stopped taking the request before its end.
+    priv cut: bool
+    priv reusable: bool
+    priv deadline: u64
+    /// The caller mustn't find the key in the answer, and how much of it the last piece ended with.
+    priv hides: bool
+    priv half: u64
+}
+
+/// A connection waiting for its next call.
+linear struct Idle { link: Link, until: u64 }
+
+/// How to reach one route's provider.
+pub linear struct Path {
+    priv addresses: Vec<std.sys.SocketAddr>
+    /// When the addresses must be looked up again.
+    priv stale_at: u64
+    priv lookup: Option<Lookup>
+    priv idle: Vec<Idle>
+}
+
+/// What every exchange shares.
+pub linear struct Hub {
+    pub settings: Settings
+    pub paths: Vec<Path>
+    pub watch: Watch
+    pub tls: Option<Tls>
+    /// Whatever was read last.
+    pub piece: std.bytes.Bytes
+    pub now: u64
+}
+
+/// Everything outside the program that a call uses.
+bundle Machine = { std.os.Libc, std.os.EpollSys, Ssl, Resolver, std.Unsafe }
+
+pub fn Exchange.new(place: u64) -> Exchange {
+    Exchange {
+        caller: Link.new(), provider: Link.new(), stage: .Over, over_tcp: false, place, route: 0,
+        head: std.bytes.Bytes.new(), request: Body {}, response: Body {}, attempt: 0, reused: false, cut: false,
+        reusable: false, deadline: 0, hides: false, half: 0,
+    }
+}
+
+pub fn Exchange.is_over(x: Exchange) -> bool { x.stage == .Over }
+
+/// Takes on a new caller.
+pub fn Exchange.begin(mut x: Exchange, move fd: std.os.Fd, over_tcp: bool, now: u64) needs { std.os.Libc, Ssl } {
+    x.caller.plug(move fd, .None)
+    // It has usually written its request by now.
+    x.caller.readable = true
+    x.caller.writable = true
+    x.over_tcp = over_tcp
+    x.stage = .Asking
+    x.attempt = 0
+    x.cut = false
+    x.deadline = now + HEAD_NS
+}
+
+pub fn Exchange.close(mut x: Exchange) needs { std.os.Libc, Ssl } {
+    x.caller.unplug()
+    x.caller.forget()
+    x.provider.unplug()
+    x.provider.forget()
+    x.head = std.bytes.Bytes.new()
+    x.stage = .Over
+}
+
+/// Asks for reports on the caller's socket. A call that can't be watched is given up.
+pub fn Exchange.watch_caller(mut x: Exchange, watch: Watch) needs { std.os.EpollSys } {
+    if !x.caller.watch(watch, .Caller, x.place, false) { x.stage = .Over }
+}
+
+/// Closes the exchange for good.
+pub fn Exchange.drop(move x: Exchange) needs { std.os.Libc, Ssl } {
+    let Exchange { caller, provider, .. } = move x
+    caller.close()
+    provider.close()
+}
+
+/// Notes what happened to the caller. One that hangs up is gone, and so is its call.
+pub fn Exchange.caller_ready(mut x: Exchange, e: Happening) {
+    if e.readable { x.caller.readable = true }
+    if e.writable { x.caller.writable = true }
+    if e.gone { x.stage = .Over }
+}
+
+pub fn Exchange.provider_ready(mut x: Exchange, e: Happening) {
+    if e.readable { x.provider.readable = true }
+    if e.writable { x.provider.writable = true }
+}
+
+/// Does the next thing this call needs, and answers whether anything could be done.
+pub fn Exchange.step(mut x: Exchange, mut hub: Hub) -> bool needs { Machine } {
+    match x.stage {
+        .Asking => x.read_request(mut hub)
+        .Resolving | .Over => false
+        .Connecting => x.finish_connecting(mut hub)
+        .Shaking => x.shake(mut hub)
+        .Waiting | .Answering => x.relay(mut hub)
+        .Refusing => {
+            if x.caller.flush() is .Broken { x.stage = .Over }
+            if x.caller.out.is_empty() && x.stage == .Refusing { x.linger(hub.now) }
+            x.stage == .Lingering
+        }
+        .Lingering => {
+            if !x.caller.readable { return false }
+            match x.caller.read(mut hub.piece) {
+                .Ended | .Broken => { x.stage = .Over; false }
+                .Some(_) => true
+                _ => false
+            }
+        }
+    }
+}
+
+priv fn Exchange.read_request(mut x: Exchange, mut hub: Hub) -> bool needs { Machine } {
+    if !x.caller.readable { return false }
+    match x.caller.read(mut hub.piece) {
+        .Some(_) => {}
+        .Ended | .Broken => { x.stage = .Over; return false }
+        _ => return false
+    }
+    let seen = x.head.len()
+    x.head.push_bytes(hub.piece)
+    let .Some(end) = head_end(x.head, seen) else {
+        if x.head.len() > MAX_HEAD { x.refuse(431, "the request's headers are too large", hub.now) }
+        return true
+    }
+    try {
+        let request = admit(x.head.view_range(0, end), hub.settings, x.over_tcp)?
+        x.route = request.route
+        x.request = request.body
+        x.hides = request.hides
+        x.half = 0
+        let route = hub.settings.routes[x.route]
+        // Room for all of it, so the key is never left behind in a buffer that was outgrown. Framing
+        // the smallest chunks afresh makes them a little over twice as long.
+        x.provider.out.reserve(x.head.len() * 3 + route.added_len())
+        request.push_to(x.head.view_range(0, end), route, mut x.provider.out)?
+        let _ = x.request.pass(x.head.view_range(end, x.head.len()), mut x.provider.out)?
+        if request.waits && !x.request.is_done() { x.caller.out.push_str("HTTP/1.1 100 Continue\r\n\r\n") }
+        x.head = std.bytes.Bytes.new()
+        x.reach(mut hub)
+    } catch {
+        Refusal { status, why } => x.refuse(status, why, hub.now)
+        BadHttp {} => x.refuse(400, "the request is malformed", hub.now)
+    }
+    true
+}
+
+/// Finds a connection for the request: one left by an earlier call, or a new one.
+priv fn Exchange.reach(mut x: Exchange, mut hub: Hub) needs { Machine } {
+    while hub.paths[x.route].take_idle(mut hub.piece) is .Some(link) {
+        let request = std.mem.replace(mut x.provider, move link)
+        x.provider.out = std.mem.replace(mut request.out, std.bytes.Bytes.new())
+        request.close()
+        if x.watch_provider(hub, true) {
+            x.reused = true
+            x.start_waiting(hub)
+            return
+        }
+        x.provider.unplug()
+    }
+    x.dial(mut hub)
+}
+
+/// Connects to the address `attempt` names, or the next one that starts to answer.
+priv fn Exchange.dial(mut x: Exchange, mut hub: Hub) needs { Machine } {
+    x.reused = false
+    x.deadline = hub.now + CONNECT_NS
+    let upstream = hub.settings.routes[x.route].upstream
+    if x.attempt == 0 && hub.now >= hub.paths[x.route].stale_at {
+        x.stage = .Resolving
+        if !hub.paths[x.route].look_up(upstream.host) { x.refuse(502, "the provider's name can't be looked up", hub.now) }
+        return
+    }
+    while x.attempt < hub.paths[x.route].addresses.len() {
+        let address = hub.paths[x.route].addresses[x.attempt]
+        if (try std.os.tcp_connect_start(address)) is .Ok(started) {
+            let fd = match move started { .Connected(fd) => fd, .InProgress(fd) => fd }
+            x.provider.plug(move fd, .None)
+            x.stage = .Connecting
+            if x.watch_provider(hub, false) { return }
+            x.provider.unplug()
+        }
+        x.attempt += 1
+    }
+    hub.paths[x.route].doubt_addresses()
+    x.refuse(502, "couldn't connect to the provider", hub.now)
+}
+
+priv fn Exchange.dial_next(mut x: Exchange, mut hub: Hub) needs { Machine } {
+    x.provider.unplug()
+    x.attempt += 1
+    x.dial(mut hub)
+}
+
+/// Asks for reports on the provider's socket. True if it will.
+priv fn Exchange.watch_provider(mut x: Exchange, hub: Hub, again: bool) -> bool needs { std.os.EpollSys } {
+    x.provider.watch(hub.watch, .Provider, x.place, again)
+}
+
+/// Goes on after the name of `route` was looked up. False if this call wasn't waiting for that.
+pub fn Exchange.resolved(mut x: Exchange, route: u64, mut hub: Hub) -> bool needs { Machine } {
+    if x.stage != .Resolving || x.route != route { return false }
+    if hub.paths[x.route].addresses.is_empty() {
+        x.refuse(502, "the provider's name wasn't found", hub.now)
+    } else { x.dial(mut hub) }
+    true
+}
+
+priv fn Exchange.finish_connecting(mut x: Exchange, mut hub: Hub) -> bool needs { Machine } {
+    if !x.provider.writable { return false }
+    let upstream = hub.settings.routes[x.route].upstream
+    if !x.provider.is_connected() {
+        x.dial_next(mut hub)
+        return true
+    }
+    if !upstream.secure {
+        x.start_waiting(hub)
+        return true
+    }
+    if hub.tls is .None {
+        let loaded = Tls.load(hub.settings.ca_file) catch {
+            NoTls { why } => { x.refuse(500, why, hub.now); return true }
+        }
+        hub.tls = .Some(loaded)
+    }
+    if hub.tls is .Some(tls) {
+        if x.provider.secure(tls, upstream.host) { x.stage = .Shaking } else { x.refuse(500, "OpenSSL couldn't start a session", hub.now) }
+    }
+    true
+}
+
+priv fn Exchange.start_waiting(mut x: Exchange, hub: Hub) {
+    x.stage = .Waiting
+    x.deadline = hub.now + hub.settings.timeout_s * 1_000_000_000
+}
+
+priv fn Exchange.shake(mut x: Exchange, mut hub: Hub) -> bool needs { Machine } {
+    match x.provider.shake() {
+        .Some(_) => { x.start_waiting(hub); return true }
+        .WaitsToRead | .WaitsToWrite => return false
+        .Ended | .Broken => {}
+    }
+    // Nothing but the handshake was sent, so trying again is safe.
+    let .Some(distrust) = x.provider.distrust() else { x.dial_next(mut hub); return true }
+    if distrust == .Unsure && hub.tls is .Some(tls) {
+        let more = tls
+        more.trust_more()
+        hub.tls = .Some(more)
+        x.provider.unplug()
+        x.dial(mut hub)
+    } else { x.refuse(502, distrust.why(), hub.now) }
+    true
+}
+
+/// Moves what it can each way. Each side is read only once the other has taken what came before,
+/// so a slow reader holds back the writer and a call never needs more than one piece of memory.
+priv fn Exchange.relay(mut x: Exchange, mut hub: Hub) -> bool needs { Machine } {
+    let moved = false
+    if x.caller.readable && !x.cut && !x.request.is_done() && x.provider.out.is_empty() {
+        match x.caller.read(mut hub.piece) {
+            .Some(_) => {
+                moved = true
+                if (try x.request.pass(hub.piece, mut x.provider.out)) is .Err(_) {
+                    x.refuse(400, "the request's body is malformed or too large", hub.now)
+                    return true
+                }
+            }
+            .Ended | .Broken => { x.stage = .Over; return false }
+            _ => {}
+        }
+    }
+    match x.provider.flush() {
+        .Some(n) => moved = moved || n > 0
+        _ => {
+            if !x.provider.sent { x.lose_provider(mut hub); return true }
+            // It may have answered before it stopped listening, so what it said still counts.
+            x.cut = true
+            x.provider.forget()
+            x.provider.readable = true
+        }
+    }
+    if x.provider.readable && x.caller.out.is_empty() {
+        match x.provider.read(mut hub.piece) {
+            .Some(_) => {
+                moved = true
+                if (try x.take_answer(hub.piece, hub.settings.routes[x.route].in_path, hub.settings.routes[x.route].credential)) is .Err(_) {
+                    x.refuse(502, "the provider's answer is malformed", hub.now)
+                    return true
+                }
+            }
+            .Ended => if !(x.stage == .Answering && x.response.close(mut x.caller.out)) { x.lose_provider(mut hub); return true }
+            .Broken => { x.lose_provider(mut hub); return true }
+            _ => {}
+        }
+    }
+    match x.caller.flush() {
+        .Some(n) => moved = moved || n > 0
+        _ => { x.stage = .Over; return false }
+    }
+    if moved { x.deadline = hub.now + hub.settings.timeout_s * 1_000_000_000 }
+    if x.stage == .Answering && x.response.is_done() && x.caller.out.is_empty() { x.finish(mut hub) }
+    moved
+}
+
+/// Takes in what the provider sent: its head, then its body.
+priv fn Exchange.take_answer(mut x: Exchange, piece: [u8], quiet: bool, key: Secret) fails { BadHttp } {
+    if x.stage == .Answering {
+        let taken = x.pass_answer(piece, key)?
+        // Anything past the end belongs to no call.
+        if taken < piece.len() { x.reusable = false }
+        return
+    }
+    x.head.push_bytes(piece)
+    while head_end(x.head, 0) is .Some(end) {
+        let seen: u64 = 0
+        if x.hides { key.hide(mut x.head, 0, end, mut seen) }
+        let reply = Reply.pass(x.head.view_range(0, end), quiet, mut x.caller.out)?
+        if reply.status == 101 { fail BadHttp {} }
+        if reply.status >= 200 {
+            x.stage = .Answering
+            x.response = reply.body
+            let head = std.mem.replace(mut x.head, std.bytes.Bytes.new())
+            let rest = head.view_range(end, head.len())
+            x.reusable = x.pass_answer(rest, key)? == rest.len() && reply.reusable
+            return
+        }
+        // An interim answer, such as 100 or 103, says nothing the caller needs.
+        x.head.consume(end)
+    }
+    if x.head.len() > MAX_HEAD { fail BadHttp {} }
+}
+
+/// Part of the answer's body. The key is looked for in what the provider wrote, and not in how it was cut into chunks.
+priv fn Exchange.pass_answer(mut x: Exchange, piece: [u8], key: Secret) -> u64 fails { BadHttp } {
+    if !x.hides { return x.response.pass(piece, mut x.caller.out)? }
+    let half = x.half
+    let taken = x.response.pass_through(piece, mut x.caller.out) { mut out, from, to => key.hide(mut out, from, to, mut half) }?
+    x.half = half
+    taken
+}
+
+/// The provider's connection ended early.
+priv fn Exchange.lose_provider(mut x: Exchange, mut hub: Hub) needs { Machine } {
+    // The only case that is safe to try again: not one byte of the request had left.
+    if !x.provider.sent && x.stage == .Waiting {
+        if x.reused { x.provider.unplug(); x.dial(mut hub) } else { x.dial_next(mut hub) }
+        return
+    }
+    x.refuse(502, "the provider closed the connection without answering", hub.now)
+}
+
+/// The whole answer has gone out. Keeps the provider's connection if it is good for another call.
+priv fn Exchange.finish(mut x: Exchange, mut hub: Hub) needs { Machine } {
+    if !x.request.is_done() || x.cut { x.linger(hub.now); return }
+    x.stage = .Over
+    if x.reusable && x.provider.out.is_empty() && hub.paths[x.route].idle.len() < MAX_IDLE
+        && x.provider.watch(hub.watch, .Idle, x.route, true) {
+        let link = std.mem.replace(mut x.provider, Link.new())
+        hub.paths[x.route].idle.push_linear(Idle { link, until: hub.now + IDLE_NS })
+    }
+}
+
+/// Answers the caller in the broker's own name. `x-broker-sent` says whether the provider may have
+/// seen the request, so the caller knows if asking again could do something twice.
+priv fn Exchange.refuse(mut x: Exchange, status: u64, why: str, now: u64) needs { std.os.Libc, Ssl } {
+    // Part of the provider's answer has gone out. Stopping short is how the caller can tell.
+    if x.stage == .Answering { let _ = x.caller.flush(); x.stage = .Over; return }
+    let sent = if x.provider.sent { "maybe" } else { "no" }
+    x.provider.unplug()
+    x.provider.forget()
+    x.caller.out.push_str("HTTP/1.1 $status $why\r\ncontent-type: text/plain\r\ncontent-length: ${why.len() + 1}\r\n")
+    x.caller.out.push_str("x-broker-sent: $sent\r\nconnection: close\r\n\r\n$why\n")
+    x.stage = .Refusing
+    x.deadline = now + LINGER_NS
+}
+
+priv fn Exchange.linger(mut x: Exchange, now: u64) needs { std.os.Libc } {
+    x.caller.finish_sending()
+    x.stage = .Lingering
+    x.deadline = now + LINGER_NS
+}
+
+/// Called now and then: gives up on whatever has taken too long.
+pub fn Exchange.check_time(mut x: Exchange, mut hub: Hub) needs { Machine } {
+    if hub.now < x.deadline { return }
+    match x.stage {
+        .Asking => x.refuse(408, "the request didn't arrive in time", hub.now)
+        .Resolving => x.refuse(504, "looking up the provider's name took too long", hub.now)
+        .Connecting | .Shaking => x.dial_next(mut hub)
+        .Waiting => x.refuse(504, "the provider took too long", hub.now)
+        .Answering | .Refusing | .Lingering => x.stage = .Over
+        .Over => {}
+    }
+}
+
+/// A route's provider, with its address if that needs no lookup.
+pub fn Path.new(upstream: Upstream) -> Path {
+    let path = Path { addresses: [], stale_at: 0, lookup: .None, idle: Vec.new_linear<Idle>() }
+    // `localhost` is never looked up, so it can't be made to mean another machine.
+    let address: Option<std.sys.SocketAddr> = if names_this_machine(upstream.authority) && upstream.host.starts_with("localhost") {
+        .Some(std.sys.SocketAddr.localhost(upstream.port))
+    } else { (try std.sys.SocketAddr.parse_ip(upstream.host, upstream.port)).ok() }
+    if address is .Some(fixed) {
+        path.addresses.push(fixed)
+        path.stale_at = std.u64.MAX
+    }
+    path
+}
+
+/// Starts looking up the provider's name, unless that is under way. False if it can't be done.
+priv fn Path.look_up(mut p: Path, host: str) -> bool needs { Resolver, std.Unsafe } {
+    if p.lookup.is_some() { return true }
+    if std.mem.replace(mut p.lookup, Lookup.start(host)) is .Some(old) { old.free() }
+    p.lookup.is_some()
+}
+
+pub fn Path.is_looking_up(p: Path) -> bool { p.lookup.is_some() }
+
+/// Takes in the lookup's addresses. True if it has just ended.
+pub fn Path.check_lookup(mut p: Path, port: u16, now: u64) -> bool needs { Resolver, std.Unsafe } {
+    let ended: Option<Vec<std.sys.SocketAddr>> = if p.lookup is .Some(lookup) { lookup.poll(port) } else { .None }
+    let .Some(addresses) = ended else { return false }
+    if p.lookup.take() is .Some(lookup) { lookup.free() }
+    p.stale_at = if addresses.is_empty() { 0 } else { now + ADDRESS_NS }
+    p.addresses = addresses
+    true
+}
+
+/// None of the addresses worked, so they are looked up again next time.
+priv fn Path.doubt_addresses(mut p: Path) {
+    if p.stale_at != std.u64.MAX { p.stale_at = 0 }
+}
+
+/// The latest idle connection that is still good.
+priv fn Path.take_idle(mut p: Path, mut piece: std.bytes.Bytes) -> Option<Link> needs { std.os.Libc, Ssl } {
+    while (try p.idle.pop_linear()).ok() is .Some(idle) {
+        let Idle { link, .. } = move idle
+        if link.is_quiet(mut piece) { return .Some(move link) }
+        link.close()
+    }
+    .None
+}
+
+/// Closes the idle connections that ended or are too old. True if any are left.
+pub fn Path.check_idle(mut p: Path, mut piece: std.bytes.Bytes, now: u64) -> bool needs { std.os.Libc, Ssl } {
+    let all = std.mem.replace(mut p.idle, Vec.new_linear<Idle>())
+    Vec.drain_with(move all) { move idle =>
+        if now < idle.until && idle.link.is_quiet(mut piece) { p.idle.push_linear(move idle) } else { idle.close() }
+    }
+    !p.idle.is_empty()
+}
+
+priv fn Idle.close(move i: Idle) needs { std.os.Libc, Ssl } {
+    let Idle { link, .. } = move i
+    link.close()
+}
+
+pub fn Path.close(move p: Path) needs { std.os.Libc, Ssl } {
+    // A lookup still going keeps its memory: the C library may be writing there.
+    let Path { idle, lookup, .. } = move p
+    if move lookup is .Some(l) { l.leave() }
+    Vec.drain_with(move idle) { move i => i.close() }
+}

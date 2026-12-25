@@ -89,6 +89,8 @@ Context is always assembled in the same order: static prefix (charter, SOUL, too
 
 **Recommendation: Rust.** Claude Code is good at Rust, and your other two projects already set the conventions.
 
+**Update, 2026-12-23:** Mischa asked for the runtime to be written anew in Blood, not translated. It is in `blood/`, with its own design. Rust stays the version that is deployed until Mischa decides otherwise.
+
 ### D5. Where the agent lives
 
 The mind is now light: HTTP calls to models, a few tools, SQLite. It doesn't need a Node runtime or a big machine. Heavy work happens in workers.

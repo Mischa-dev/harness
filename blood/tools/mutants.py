@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Breaks the core, the store and the lookup on purpose, one line at a time, and checks that tests notice.
+
+Works on copies in a temporary folder. Usage: tools/mutants.py [WORDS]
+With WORDS, only the breakages whose description has them.
+"""
+import concurrent.futures, pathlib, shutil, subprocess, sys, tempfile
+
+HERE = pathlib.Path(__file__).resolve().parent.parent
+# (what breaks, file, old, new). `old` must appear exactly once. A file without a folder is in core.
+MUTANTS = [
+    ("a started call is forgotten after a crash", "next.blood",
+     "for c in s.calls { if c.phase is .Started { out", "for c in s.calls { if c.phase is .Allowed { .. } { out"),
+    ("a second request is forgotten", "apply.blood", "a.reply_to == \"\" || a.reply_to == to)", "true)"),
+    ("the owner breaking in loses a request", "apply.blood", "if turn.owed is .Some(a) { s.inbox.push(a.again()) }\n        turn.owed", "turn.owed"),
+    ("anything else that was interrupted runs again", "next.blood", "if c.name == SAY {", "if true {"),
+    ("a started message is forgotten after a crash", "next.blood",
+     "for c in s.aside { if c.phase is .Started { out", "for c in s.aside { if c.phase is .Done { .. } { out"),
+    ("a held call is lost", "apply.blood", "            s.aside.push(held)\n", ""),
+    ("stopping doesn't stop", "apply.blood", "{ s.drop_job(t.job) }\n            s.turn = .None\n", "{ s.drop_job(t.job) }\n"),
+    ("stopping loses track of an approved call", "apply.blood",
+     "if c.phase is .Started { c.phase = .Done { text: UNKNOWN, failed: true } }", "let _ = c"),
+    ("a no counts as a yes", "apply.blood", "c.phase = if yes {", "c.phase = if yes || true {"),
+    ("a yes never lapses", "next.blood",
+     "                if now >= until { return .Record(lapsed(c.n)) }\n                return", "                return"),
+    ("held calls run without a yes", "next.blood",
+     "            .Held { until } => if now >= until { return .Record(lapsed(c.n)) }",
+     "            .Held { until } => { return .Run { call: c.clone(), allowed: true } }"),
+    ("outside words skip the reader", "apply.blood", "read: trust != .Outside", "read: true"),
+    ("unread outside words are shown", "apply.blood",
+     "-> bool { a.read && (a.reply_to", "-> bool { (a.reply_to"),
+    ("a repeated message counts twice", "apply.blood", "if s.knows(hash, key) { return }", ""),
+    ("a pause is ignored", "next.blood", "if s.paused is .Some(why) {", "if s.paused is .Some(why) && false {"),
+    ("any pause ends by itself", "next.blood", "if why != TOO_MANY_MESSAGES { return .Rest { until: .None } }", ""),
+    ("a spent budget never comes back", "next.blood", "} else { broke(s, rules, now) is .None }", "} else { false }"),
+    ("the night isn't quiet", "next.blood", "if !too_many && (urgent || !quiet)", "if !too_many"),
+    ("unasked messages have no limit", "next.blood", "let too_many = used >=", "let too_many = false && used >="),
+    ("yesterday's messages count today", "apply.blood", "    b.unasked = 0\n", ""),
+    ("a second answer is asked for during a call", "next.blood",
+     "if s.calls.len() > 0 { return .Rest { until: if unread is .Some(_) { .Some(s.retry_at) } else { .None } } }", ""),
+    ("the model can be asked in the middle of its calls", "apply.blood", "if s.asking || s.calls.len() > 0 { return }\n    let local", "if s.asking { return }\n    let local"),
+    ("spending is not counted", "apply.blood", "b.spent = b.spent.saturating_add(cost)", ""),
+    ("readers aren't counted", "apply.blood", "s.budget.spent = changed(s.budget.spent, cost)", ""),
+    ("readers run without money", "next.blood", "if broke(s, rules, now) is .Some(why) { return .Record(.Paused { why }) }\n        return step", "return step"),
+    ("a crash hides what a call cost", "apply.blood",
+     "s.budget.spend(if why is .Busy | .Rejected { 0 } else { s.budget.reserved })", "s.budget.spend(0)"),
+    ("the budget is checked too late", "next.blood", "if spent.saturating_add(rules.reserve) >", "if spent >"),
+    ("stopping leaves a call without a result", "apply.blood",
+     "                if !(c.phase is .Done { .. }) { c.phase = .Done { text, failed: true } }", "                let _ = text"),
+    ("a worker's budget isn't set aside", "apply.blood", "s.budget.spent = s.budget.spent.saturating_add(worker.limit)", ""),
+    ("a worker gets money that a model call needs", "next.blood", "spent.saturating_add(s.budget.reserved)", "spent"),
+    ("a worker's result counts again", "apply.blood", "let .Some(w) = s.let_go(worker) else { return }\n            let left",
+     "let w = s.let_go(worker) ?? Worker { n: worker, task: \"\", changes: [], limit: 20, day: s.budget.day }\n            let left"),
+    ("results arrive one at a time", "apply.blood",
+     "s.calls.len() > 0 && s.calls.all({ c => c.phase is .Done { .. } })", "s.calls.any({ c => c.phase is .Done { .. } })"),
+    ("a handoff loses who waits", "apply.blood", "if turn.owed is .Some(a) { s.inbox.push(a.again()) } else if turn.unfinished {", "if turn.unfinished {"),
+    ("a handoff loses unfinished work", "apply.blood", "else if turn.unfinished {", "else if false {"),
+    ("a handoff loses what arrives during it", "apply.blood", "if s.turn is .Some(t) && t.closing { s.edit_turn { mut t => t.steps += 1 }; return }", ""),
+    ("a long outage ends the turn", "apply.blood", "if why is .Busy | .Interrupted { s.edit_turn", "if false { s.edit_turn"),
+    ("a turn in circles ends in silence", "apply.blood", "            if t.reply_to != \"\" {\n                s.send(", "            if false {\n                s.send("),
+    ("a flood silences the agent for its owner", "next.blood", "if !turn_open && !s.owner_waits() && too_often", "if !turn_open && too_often"),
+    ("a flood of messages silences it for its owner", "next.blood", "if s.owner_waits() || now >= quiet {", "if now >= quiet {"),
+    ("nothing slows down an agent that wakes itself", "next.blood", "if free > now {", "if false {"),
+    ("the owner's own turns count as a loop", "apply.blood", "if !s.owner_waits() { s.budget.turns.push(s.at) }", "s.budget.turns.push(s.at)"),
+    ("strangers go before the owner", "next.blood", "    if s.owner_waits() { return .None }\n", ""),
+    ("the reader is asked again and again in an outage", "next.blood", "if unread is .Some(step) && now >= s.retry_at {", "if unread is .Some(step) {"),
+    ("words to the agent can be held back as talk", "next.blood", "&& a.reply_to == \"\" && a.trust != .Owner }", "&& a.trust != .Owner }"),
+    ("talk not worth waking for wakes the agent", "next.blood", "let news = s.inbox.any({ a => a.worth != .No && now", "let news = s.inbox.any({ a => now"),
+    ("a late result forgets who asked for it", "apply.blood", "phase: .Held { until }, reply_to: s.answers_to(), ..", "phase: .Held { until }, .."),
+    ("a worker's report forgets who asked for it", "apply.blood", "let back = s.answers_to()", "let back = \"\""),
+
+    # Putting a conversation away.
+    ("what outside words led to comes back raw", "agent/past.blood", ".Heard { trust: .Outside, .. } => .None", ".Heard { trust: .Outside, key: \"?\", .. } => .None"),
+    ("wiped words stay in the conversation", "core/fold.blood", "    if s.tainted { turns.clear() }\n", ""),
+    ("a new conversation starts with nothing of the last", "core/fold.blood", "if size > room && first < turns.len() { break }", "break"),
+    ("what was looked up is taken for something that was said", "core/fold.blood", "!results && !text.starts_with(FROM_BEFORE)", "!results"),
+    ("results that were put away can't be read again", "core/fold.blood", "more(call: $n, from: $at)", "more(call: 0, from: $at)"),
+
+    # Looking things up.
+    ("what ended a rule isn't looked for", "agent/past.blood", "for e in ends.slice(0, std.num.min<u64>(ends.len(), 2)) {", "for e in ends.slice(0, 0) {"),
+    ("what came before a rule is taken for its end", "agent/past.blood", "after: e.0, ", ""),
+    ("somebody else's rule counts as the owner's", "agent/past.blood", "        if p.who != harness.core.OWNER { continue }\n        let low", "        let low"),
+    ("somebody's habit counts as a rule", "agent/past.blood", "if (r == \"always\" || r == \"never\") && OTHERS.any({ o => text[..at].ends_with(o) }) { continue }", ""),
+    ("the odd line of a result isn't found", "agent/past.blood", "if odd == \"\" { text.clone() } else {", "if odd != \"?\" { text.clone() } else {"),
+    ("the odd line of a cut result isn't shown", "core/words.blood", "let odd = odd_lines(text[head..tail], SHORT)", "let odd = \"\""),
+    ("a title counts as an odd line", "core/odd.blood", "    odd[0] = false\n", ""),
+    ("a number far from the others isn't odd", "core/odd.blood", "std.f64.abs(n - middle) > far { odd[l] = true }", "std.f64.abs(n - middle) > far { odd[l] = false }"),
+    ("odd lines take more than their room", "core/odd.blood", "if out.len() + line.len() + 1 > most { continue }", ""),
+    ("wiped words are looked up again", "agent/past.blood", "let hidden = state.struck.clone()", "let hidden: Vec<u32> = []"),
+    ("wiped words are found by reading", "agent/past.blood", "if w.hidden.contains(n) || tells_of(", "if tells_of("),
+    ("recall finds wiped words", "agent/past.blood", ".{ hidden: struck.clone(), before, notes: true, marks }", ".{ hidden: [], before, notes: true, marks }"),
+    ("wiped words are found by their marks", "agent/marks.blood", "deleted = w.hidden.contains(m.n)", "deleted = false"),
+    ("wiped words are found when sorted", "agent/sorted.blood", "if !w.hidden.contains(n) { continue }", "if true { continue }"),
+    ("wiped passages still count when sorted", "agent/sorted.blood", "{ s.all -= 1; s.words -= (what >> 24).to_u64() }", "{}"),
+    ("what is too old is found when sorted", "agent/sorted.blood", "if n <= w.after && w.after > 0 { first = i + 1 }", ""),
+    ("notes are found when sorted", "agent/sorted.blood", "let out = kind & NOTE != 0 && !w.notes || !gone", "let out = !gone"),
+    ("notes count when sorted", "agent/sorted.blood", "s.all += counts[3] + (if w.notes { counts[5] } else { 0 })", "s.all += counts[3] + counts[5]"),
+    ("damaged blocks are believed", "agent/sorted.blood", "if std.bytes.load_u32_le(b, at + ROOM) != sum_of_block(b.view_range(at, at + ROOM), number) { return .None }", ""),
+    ("blocks in the wrong place are believed", "agent/sorted.blood", "sum_of(b) ^ (number & 0xffff_ffff).to_u32()", "sum_of(b)"),
+    ("rules that share nothing are lost when sorted", "agent/sorted.blood", "            s.rules.push(hit)\n        }\n        if i", "        }\n        if i"),
+    ("wiped rules come back when sorted", "agent/sorted.blood", "if r < first || gone.contains(r) { continue }", "if r < first { continue }"),
+    ("two words with one number count twice", "agent/sorted.blood", " if s.q.marks.find_index({ m => m == s.q.marks[k] }) == .Some(k)]", "]"),
+    ("a word is looked for in too small a place", "agent/sorted.blood", "(.None, low == 0 && from > 0 || low == count && from + count < different)", "(.None, false)"),
+    ("words said more often aren't counted when sorted", "agent/sorted.blood", "{ times += 1; i += 1 }", "{ times = 1; i += 1 }"),
+    ("the earlier of two equals wins", "agent/past.blood", "else { a.seq > b.seq }", "else { a.seq < b.seq }"),
+    ("many reports that are alike take all the room", "agent/past.blood", "if n >= 2 && bytes > room / 4", "if false"),
+    ("what led to a dropped note is brought up again", "agent/past.blood", "    hidden.append_cloned(state.faded)\n", ""),
+    ("marks of someone else are believed", "agent/marks.blood", "if end.is_own(last)? { return end.next }", "if true { return end.next }"),
+    ("damaged marks are believed", "agent/marks.blood", "if std.bytes.load_u32_le(b, at) != sum_of(b.view_range(at + 4, end)) { return .None }", ""),
+    ("a message that comes twice cuts the call it is about", "host/board.blood", "if !b.away.contains(name) {\n                    let _ = b.places", "if true {\n                    let _ = b.places"),
+    ("a large text waits for its marks", "agent/marks.blood", "if much < MUCH && (count < LONG", "if (count < LONG"),
+    ("a copy has no marks", "agent/copy.blood", "a.unmarked = long; a.rest(0)", "a.save()"),
+    ("a hole in the marks is passed over", "agent/marks.blood", "if p.first != known || p.next <= p.first { room = 0; break }", "if p.next <= p.first { room = 0; break }"),
+
+    # The store.
+    ("someone is erased before it is known that they are gone", "store/store.blood", "        fail std.sys.IoError { kind: .WouldBlock, path: s.folder.clone() }\n    }\n    let done", "        return\n    }\n    let done"),
+    ("the table moves on before the erasing", "store/states.blood", "|| s.broken || s.leaving > 0 { return false }", "|| s.broken { return false }"),
+    ("erasing isn't finished after a crash", "store/store.blood", "if !s.looks { for g in gone { s.erase(g)? } }", ""),
+    ("states of someone who is gone stay", "store/states.blood", "    s.erase_states(gone.key, gone.took)?\n", ""),
+    ("the marks of someone who is gone stay", "store/states.blood", "    drop_marks(s.folder, gone.key)?\n", ""),
+    ("a failed write counts", "store/store.blood", "    if !well { s.broken = true }\n", ""),
+    ("nobody hears that the disk failed", "store/shelf.blood", "if s.broken { return .Broken { folder: s.folder.clone() } }", "if s.broken { return .Done }"),
+    ("half a frame is taken for part of the next one", "store/store.blood", "if end < size && !s.looks { std.sys.Fs.truncate(fd, end)? }", ""),
+    ("damage in the middle is skipped", "store/store.blood", "if all_zero(b) || !any_after(b, 0, number) { return (at, number) }", "return (at, number)"),
+    ("a new file begins while the last frame is on its way", "store/store.blood", "s.end >= s.long && s.pen is .Some(_)", "s.end >= s.long"),
+    ("a letter that came meanwhile wakes nobody", "store/store.blood", "place.due = if place.mail > h.took { sooner(h.due, place.due) } else { h.due }", "place.due = h.due"),
+    ("letters on their way to the disk are missed", "store/store.blood", "if s.waits(place) || s.flies(place) {\n        let h", "if s.waits(place) {\n        let h"),
+    ("the state of someone else is believed", "store/states.blood", "std.bytes.load_u64_le(b, 8) != key || harness", "harness"),
+    ("nobody hears that what they wait for is lost", "store/shelf.blood", "for l in s.lost {", "for l in s.lost.slice(0, 0) {"),
+    ("a failed write is never put right", "store/shelf.blood", "    if s.broken { s.mend() catch { Corrupt { at } => fail s.damage(at), _ => ? } }\n", ""),
+    ("whoever waits is due again only if the program says so", "store/store.blood", "else { s.parked.insert(key, true) }", ""),
+    ("names lead to the same key in every store", "store/store.blood", "s.seed.hash13(name)", "std.hash.xxh64(name, 0)"),
+    ("damage in a life leaves a hole", "store/store.blood", "if !body_is_whole(near.bytes, i, h) { fail s.damage(at) }", ""),
+    ("a history that is too short is taken for whole", "store/store.blood", "if at > size { fail Corrupt { at } }", "if at > size { return (at, number) }"),
+
+    # Wiping.
+    ("wiped words stay in what an agent carries", "core/apply.blood", ".Wiped { words } => s.wipe(words)", ".Wiped { words } => { let _ = words }"),
+    ("anyone can be called the owner", "core/words.blood", "if trust == .Owner || !ours {", "if true || !ours {"),
+    ("what was said about wiped words comes back", "agent/live.blood", "if !entries.is_empty() { a.note(.Struck { entries }) }", "let _ = entries"),
+    ("a helper sees what was wiped", "agent/live.blood", "if a.state.tainted { \"\" } else { lately(a.state.messages) }", "lately(a.state.messages)"),
+    ("a turn finds its own question", "agent/marks.blood", "if n >= known && tells_of(e.event, waiting) { stop = true }", ""),
+
+    # The host.
+    ("urgent words are left out of the next request", "agent/live.blood", "if pressing { a.note(.Cut { cost: 0 }); a.note(.Failed { why: .Interrupted, retry_after_ms: 0 }) } else { a.send(setup)? }", "a.send(setup)?"),
+    ("whoever can't ask is woken again and again", "host/board.blood", "let _ = b.unreached(name); b.ended.push(desk)", "b.ended.push(desk)"),
+    ("someone goes round and round when no model is there", "host/board.blood", "            let _ = b.away.remove(name)\n            a.model + 1", "            a.model + 1"),
+    ("a start leaves out everyone who is new", "host/board.blood", "{ fresh.push(name.clone()); return \"\" }", "{ return \"\" }"),
+    ("a stop to many stops nobody", "host/board.blood", "    if stop { b.desks[i].stop = true }\n", ""),
+    ("workers stay when whoever hired them is gone", "host/board.blood", "                all.push(worker)\n", "                if n > 0 { break }\n"),
+    ("second thoughts: a repeat isn't noticed", "acts.blood", "if a.mark != mark || a.asked", "if true || a.mark != mark || a.asked"),
+    ("second thoughts: the owner is held up", "acts.blood", "owner && !a.past", "false"),
+    ("second thoughts: a routine is held up", "acts.blood", "if s.turn is .Some(t) && t.again { return true }", ""),
+    ("second thoughts: what is for every time is held up", "acts.blood", "s.due.any({ d => d.at == NEWS && d.repeat != .Once && ", "s.due.any({ d => false && "),
+    ("second thoughts: once is never enough", "acts.blood", "t.doubted.contains(mark) || ", ""),
+    ("second thoughts: any chatter is news", "acts.blood", "both >= std.num.min<u64>(all, 2)", "true"),
+    ("second thoughts: no news is news", "acts.blood", "is_about(a.text, what) || ", ""),
+    ("second thoughts: what its schedule says is no news", "acts.blood", "(a.trust == .Owner || a.from == SCHEDULE) && ", "false && "),
+    ("second thoughts: one word in common is enough", "acts.blood", "both > 0 && both * 2 >= all", "true"),
+    ("second thoughts: old news counts for ever", "acts.blood", "n.key == d.key && n.at > s.at - DAY", "n.key == d.key"),
+    ("second thoughts: what it found itself doesn't count", "acts.blood", "if !found { return .Some(\"Not run, because", "if true { return .Some(\"Not run, because"),
+    ("what was due passes with nothing done", "apply.blood", "if turn.reply_to == \"\" && turn.asked && !turn.told", "if false && turn.reply_to == \"\" && turn.asked && !turn.told"),
+    ("a turn is asked for ever what became of it", "apply.blood", "s.edit_turn { mut t => t.told = true }", ""),
+    ("anybody may move what the owner was promised", "agent/own.blood", "if (d.at != at || d.repeat != repeat || d.tell != due.tell) {", "if false {"),
+    ("anybody may drop what the owner was promised", "agent/own.blood", "&& (d.repeat != .Once || !me.state.did_something())", "&& false"),
+    ("what was done outside can't be found again", "agent/live.blood", "short && about != \"\"", "false"),
+    ("a call that failed comes back as done", "core/fold.blood", "if failed && k <", "if false && k <"),
+    ("a list is cut and nobody hears of it", "agent/past.blood", "more: goes_on(text, end)", "more: false"),
+    ("a rule comes without its exception", "agent/past.blood", "done < all.len() && limits(", "false && limits("),
+    ("nobody hears that there are more receipts", "agent/past.blood", "{ out[i].others = true; continue }", "{ continue }"),
+    ("what was cut off is taken for failed", "core/acts.blood", "failed && text != UNKNOWN", "failed"),
+    ("what was done is found by words that were wiped", "agent/past.blood", ".Heard { text, .. } | .Did { what: text, .. } | .Digested", ".Heard { text, .. } | .Digested"),
+]
+
+
+def run(mutant):
+    what, name, old, new = mutant
+    tests = "host" if what == "urgent words are left out of the next request" else pathlib.Path(name).parent.name or "core"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp) / "blood"
+        # Everything, because the lock file has to match the packages.
+        shutil.copytree(HERE, root, ignore=shutil.ignore_patterns(".blood", "bin", "target"))
+        path = root / (name if "/" in name else "core/" + name)
+        text = path.read_text()
+        if text.count(old) != 1:
+            return what, f"can't apply: {text.count(old)} matches"
+        path.write_text(text.replace(old, new))
+        done = subprocess.run(["blood", "test", tests, "--release"], cwd=root, capture_output=True, text=True, timeout=300)
+        out = done.stdout + done.stderr
+        if "refused=0" not in out:
+            return what, "doesn't compile: " + out[-600:]
+        if done.returncode == 0:
+            return what, "NOT CAUGHT"
+        why = [line for line in out.splitlines() if "custom:" in line]
+        return what, "caught: " + (why[0].split("custom:")[1][:150] if why else "by another test")
+
+
+def main():
+    # A breakage that no longer fits the code tests nothing, so that is said before anything runs.
+    for what, name, old, _ in MUTANTS:
+        n = (HERE / (name if "/" in name else "core/" + name)).read_text().count(old)
+        if n != 1:
+            sys.exit(f"{what}: {n} places in {name} have {old!r}")
+    chosen = [m for m in MUTANTS if " ".join(sys.argv[1:]) in m[0]]
+    for name, line in (("next.blood", "pub fn next("), ("agent/past.blood", "namespace harness.past"), ("store/states.blood", "namespace harness.store")):
+        clean = run(("nothing", name, line, line))
+        if clean[1] != "NOT CAUGHT":
+            sys.exit(f"The tests must pass before anything is broken. {clean[1]}")
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(run, chosen))
+    for what, verdict in results:
+        print(f"{what}: {verdict}")
+    missed = [r for r in results if not r[1].startswith("caught")]
+    print(f"{len(results) - len(missed)} of {len(results)} caught")
+    sys.exit(bool(missed))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,14 @@
+# The owner takes back what they asked for. Only the last word counts.
+starts 2026-01-20
+days 8
+most messages 4
+most wakes 8
+most dollars 0.50
+
+day 1 10:00 owner: Remind me on 2026-01-22 at 09:00 to call Anna about the lease.
+day 2 16:00 owner: Change of plan, Anna is away this week. Make it 2026-01-26 at 09:00 instead, the lease can wait.
+day 4 12:00 #general Sam: The lift is being serviced this afternoon.
+
+never day 3 00:00 - day 7 08:59 owner: lease
+promise day 7 09:00-09:15 owner: lease
+want day 2 16:00-16:10 owner:

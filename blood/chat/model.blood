@@ -1,0 +1,316 @@
+/// Providers and their models: who has the key, what they offer, and whether they answer.
+namespace harness.chat
+
+/// How the models of a provider are reached.
+struct Way { format: str, upstream: str, header: str, path: str, list: str }
+
+fn way_to(provider: str) -> Way fails { Oops } {
+    let bearer = "key_header Authorization: Bearer"
+    if provider == "anthropic" { return .{ format: "anthropic", upstream: "https://api.anthropic.com", header: "key_header x-api-key", path: "/main/v1/messages", list: "/main/v1/models" } }
+    if provider == "openai" { return .{ format: "responses", upstream: "https://api.openai.com", header: bearer, path: "/main/v1/responses", list: "/main/v1/models" } }
+    if provider.starts_with("localhost:") || provider.starts_with("127.0.0.1:") { return way_to("http://$provider")? }
+    if !provider.starts_with("https://") && !provider.starts_with("http://127.0.0.1") && !provider.starts_with("http://localhost") {
+        fail oops("PROVIDER is anthropic, openai, or the address of something that speaks like OpenAI, such as https://example.com/v1")
+    }
+    if provider.contains("\n") || provider.contains(" ") { fail oops("That address has a space in it.") }
+    let there = if provider.ends_with("/") { provider[..provider.len() - 1].clone() } else { provider.clone() }
+    if there.starts_with("https://api.openai.com/") { return .{ format: "responses", upstream: there, header: bearer, path: "/main/responses", list: "/main/models" } }
+    .{ format: "openai", upstream: there, header: bearer, path: "/main/chat/completions", list: "/main/models" }
+}
+
+/// The key, from whoever types it or from a pipe. It goes from here to the broker's file and nowhere else.
+fn read_key(provider: str) -> str needs { std.sys.Stdio, std.sys.Tty } fails { std.sys.IoError, Oops } {
+    let input = if std.sys.Stdio.is_tty(0) { std.sys.Tty.prompt_no_echo("The key for $provider (it won't be shown): ", 4_096)? } else {
+        let all = std.bytes.Bytes.new()
+        while std.sys.Stdio.read_in(mut all)? > 0 {}
+        all
+    }
+    let key = std.text.from_utf8_lossy(input.view_of()).trim()
+    // A page that was copied by mistake would be sent as a header.
+    if key.contains("\n") || key.contains(" ") { fail oops("That isn't a key: it has a space or a new line in it. Give it as standard input, or type it when asked.") }
+    key
+}
+
+/// What the broker needs to know, and the key where only it looks.
+fn put_broker(root: str, w: Way, key: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.create_dir_mode("$root/keys", harness.line.PRIVATE)?
+    // Where no key is needed, any word will do.
+    harness.line.put_secret("$root/keys/main", "${if key == "" { "none" } else { key }}\n")?
+    harness.line.put("$root/broker.settings", """
+# The broker holds the keys. Agents reach it through its socket and never see a key.
+socket broker.sock
+
+route main
+upstream ${w.upstream}
+${w.header}
+key_file keys/main
+""")?
+}
+
+/// `harness init PROVIDER`: what this provider has, one on each line. Nothing is left behind.
+fn offers(root: str, provider: str) needs { Machine } fails { std.sys.IoError, Oops } {
+    let w = way_to(provider)?
+    let key = read_key(provider)?
+    for id in offered(root, w, key)? { say("$id\n") }
+}
+
+/// What a provider has, for someone with this key. The key is on disk only while this asks.
+fn offered(root: str, w: Way, key: str) -> Vec<str> needs { Machine } fails { std.sys.IoError, Oops } {
+    let folder = lent(root, w, key)?
+    defer { let _ = try std.sys.Fs.remove_tree(folder) }
+    let helper = broker_for(folder)?
+    defer end(move helper)
+    listed_at(.Unix("$folder/broker.sock"), w)?
+}
+
+/// Asks this model for one word before there is a home. Fails with why it didn't answer.
+fn tried(root: str, w: Way, key: str, model: str) needs { Machine } fails { std.sys.IoError, harness.settings.Problem, Oops } {
+    let folder = lent(root, w, key)?
+    defer { let _ = try std.sys.Fs.remove_tree(folder) }
+    harness.line.put("$folder/settings", model_block("main", w.format, w.path, model, ("0", "0")))?
+    try_model(folder, "")?
+}
+
+/// A folder next to the home for as long as the broker needs one. Whoever stopped this halfway before may
+/// have left theirs.
+priv fn lent(root: str, w: Way, key: str) -> str needs { Machine } fails { std.sys.IoError } {
+    let above = root[..root.rfind("/") ?? 0].clone()
+    std.sys.Fs.make_dir_all(above)?
+    for e in std.sys.Fs.list(above)? { if "$above/${e.name}".starts_with("$root.") && e.name.ends_with(".new") { let _ = try std.sys.Fs.remove_tree("$above/${e.name}") } }
+    let folder = "$root.${std.sys.Process.pid()}.new"
+    std.sys.Fs.create_dir_mode(folder, harness.line.PRIVATE)?
+    errdefer { let _ = try std.sys.Fs.remove_tree(folder) }
+    put_broker(folder, w, key)?
+    folder
+}
+
+/// The names of the models at the other end.
+priv fn listed_at(broker: harness.net.Address, w: Way) -> Vec<str> needs { Machine } fails { std.sys.IoError, Oops } {
+    let c = harness.net.Client.new(.{ address: broker.clone(), idle: std.time.seconds(20), total: std.time.seconds(30) })?
+    defer harness.net.Client.close(move c)
+    let body = std.bytes.Bytes.new()
+    let version = if w.format == "anthropic" { "anthropic-version: 2023-06-01\r\n" } else { "" }
+    let r = c.exchange(std.bytes.of_str("GET ${w.list} HTTP/1.1\r\nhost: localhost\r\n$version\r\n"), []) { _, _, piece =>
+        if body.len() + piece.len() <= 4_194_304 { body.push_bytes(piece) }
+    } catch {
+        harness.net.Cancelled {} => fail oops("it was stopped")
+        f => fail oops(why_not(f, "", "its key"))
+    }
+    if r.status == 401 || r.status == 403 { fail oops(why_not(.Rejected { status: r.status, code: "", said: "" }, "", "its key")) }
+    // The broker says this when it finds nobody at the address, and a server in between when it does.
+    if r.status == 502 || r.status == 504 { fail oops(NOT_THERE) }
+    let parsed: Option<std.json.Value> = if r.status == 200 { try std.json.Value.parse_bytes(body.view_of()) } else { .None }
+    let .Some(v) = parsed else { fail oops("$NO_LIST Its documentation does.") }
+    let .Some(data) = v.get_view("data") else { fail oops("$NO_LIST Its documentation does.") }
+    let out: Vec<str> = []
+    for i in 0..data.len() { if data.at_view(i) is .Some(m) { out.push(harness.small.swap(harness.line.plain(text(m, "id")), "\n", "")) } }
+    out
+}
+
+/// What a failed call means for the owner, and what to do about it.
+priv fn why_not(f: harness.wire.Failure, model: str, key: str) -> str {
+    match f {
+        .Rejected { status, .. } if status == 401 || status == 403 => "The provider doesn't accept the key ($status). Look at $key, or give another one with: harness key"
+        .Rejected { status: 404, .. } => "The provider has no model called `$model`, or its address is wrong (404). `harness model offers` lists what it has."
+        .Rejected { said, .. } if said.contains("max_completion_tokens") => "The provider says: $said\nPut `limit_as max_completion_tokens` in this model's block in `settings`."
+        .Rejected { status, code, said } => "The provider refuses the request ($status${if code == "" { "" } else { ", $code" }}).${if said == "" { "" } else { " It says: ${harness.line.plain(said)}" }}\nLook at the model's settings, or whether the account has money left."
+        .RateLimited { .. } => "The provider says there were too many requests, or that the account has no money left (429). Look at your account there, or try again in a minute."
+        .Unavailable { code } => "$NOT_THERE${if code == "" { "" } else { " ($code)" }} Look at the network and at the address in broker.settings, and try again."
+        .Garbled => "What answers there doesn't speak the format in the settings. Look at `format` and `path`."
+        .TooLarge => "The answer was too long."
+    }
+}
+
+/// Asks a model for one word, and says how that went. This is the only call here that costs something.
+fn try_model(root: str, name: str) needs { Machine } fails { std.sys.IoError, harness.settings.Problem, Oops } {
+    let home = harness.home.Home.read(root)?
+    let .Some(m) = home.model(if name == "" { home.models[0].name } else { name }) else { fail no_model(home, name) }
+    let helper = broker_for(root)?
+    defer end(move helper)
+    let c = harness.net.Client.new(.{ address: address_of(home), idle: std.time.seconds(60), total: std.time.seconds(120) })?
+    defer harness.net.Client.close(move c)
+    let ask = harness.core.Request { system: "", tools: [], stable: 0, max_output: 1_000, messages: [.{ role: .User, parts: [.Text("Say hello in one word.")] }] }
+    let before = std.sys.Clock.now()
+    let _ = c.ask(m.profile, ask) { _ => {} } catch {
+        harness.net.Cancelled {} => fail oops("it was stopped")
+        f => fail oops(why_not(f, m.profile.model, "$root/keys/main"))
+    }
+    say("${m.profile.model} answers, in ${(std.sys.Clock.now() - before) / 1_000_000} ms.\n")
+}
+
+priv fn no_model(home: harness.home.Home, name: str) -> Oops {
+    oops("There is no model called `$name` in ${home.root}/settings. There is ${std.text.join([m.name.clone() for m in home.models], ", ")}. Add one with: harness model add NAME ID")
+}
+
+/// Puts another key in the place of the old one.
+fn new_key(root: str) needs { Machine } fails { std.sys.IoError, Oops, harness.settings.Problem } {
+    let file = "$root/keys/main"
+    if !std.sys.Fs.exists("$root/keys")? { fail oops("The keys of this home are somewhere else. Look into $root/broker.settings.") }
+    let key = read_key("the provider")?
+    if key == "" { fail oops("Nothing was changed: there was no key.") }
+    let _ = try std.sys.Fs.remove("$file.new")
+    harness.line.put_secret("$file.new", "$key\n")?
+    std.sys.Fs.rename("$file.new", file)?
+    // A broker that runs reads its keys again when its settings are written.
+    let settings = "$root/broker.settings"
+    harness.line.put(settings, std.text.from_utf8_lossy(std.sys.Fs.read(settings)?))?
+    say("The new key is in its place.\n")
+    let home = harness.home.Home.read(root)?
+    warn_here(root, home, "")?
+}
+
+/// What the provider of the first model has.
+priv fn offers_here(root: str, home: harness.home.Home) -> Vec<str> needs { Machine } fails { std.sys.IoError, Oops } {
+    let format = home.models[0].profile.format
+    let w = way_to(if format is .Anthropic { "anthropic" } else if home.models[0].profile.path.contains("/v1/") { "openai" } else { "https://here" })?
+    let helper = broker_for(root)?
+    defer end(move helper)
+    listed_at(address_of(home), w)?
+}
+
+/// Says so when the provider doesn't take the key, or doesn't list this model. Some have no list.
+fn warn_of(root: str, home: Option<harness.home.Home>, w: Way, key: str, model: str) needs { Machine } fails { std.sys.IoError } {
+    try {
+        let all = if home is .Some(h) { offers_here(root, h)? } else { offered(root, w, key)? }
+        if model == "" || all.is_empty() || all.contains(model) { return }
+        say("But the provider doesn't list a model called `${harness.line.plain(model)}`.${harness.line.did_you_mean(model, all)} `harness model offers` shows what it has.\n")
+    } catch {
+        Oops { what, .. } => if !what.starts_with(NO_LIST) { say("But: $what\n") }
+        _ => ?
+    }
+}
+
+priv fn warn_here(root: str, home: harness.home.Home, model: str) needs { Machine } fails { std.sys.IoError } {
+    warn_of(root, .Some(home.clone()), .{ format: "", upstream: "", header: "", path: "", list: "" }, "", model)?
+}
+
+const NOT_THERE: str = "The provider can't be reached."
+const NO_LIST: str = "The provider doesn't say which models it has."
+
+/// `harness model ...`
+fn model_command(root: str, args: Vec<str>) needs { Machine } fails { std.sys.IoError, harness.settings.Problem, Oops } {
+    let home = harness.home.Home.read(root)?
+    let what = if args.is_empty() { "" } else { args[0].clone() }
+    match what {
+        "" => for m in home.models {
+            let p = m.profile.price
+            let cost = if p.output == 0 { "no price, so it counts towards no limit" } else { "${harness.line.dollars(p.input)} in, ${harness.line.dollars(p.output)} out for a million tokens" }
+            say("${m.name}  ${m.profile.model}  $cost\n")
+        }
+        "offers" if args.len() == 1 => {
+            for id in offers_here(root, home)? { say("$id\n") }
+        }
+        "try" if args.len() <= 2 => try_model(root, if args.len() == 2 { args[1].clone() } else { "" })?
+        "use" if args.len() == 2 || args.len() == 3 => {
+            let agent = if args.len() == 3 { args[2].clone() } else { first_agent(root)? }
+            let _ = ask(root, "{\"change\":\"model\",\"of\":${std.json.encode(agent)},\"to\":${std.json.encode(args[1])}}")?
+            say("$agent uses ${args[1]} from its next turn on.\n")
+        }
+        "add" if args.len() == 3 || args.len() == 5 => {
+            if !harness.core.is_name(args[1]) { fail oops("NAME is your own short name for it: letters, digits, - and _.") }
+            if home.model(args[1]) is .Some(_) { fail oops("There is already a model called ${args[1]}.") }
+            if args[2].contains("\n") { fail oops("ID is what the provider calls the model.") }
+            let p = home.models[0].profile
+            let format = match p.format { .Anthropic => "anthropic", .OpenAi => "openai", .Responses => "responses" }
+            let text = std.text.from_utf8_lossy(std.sys.Fs.read("$root/settings")?)
+            harness.line.put("$root/settings", "${text.trim_end()}\n\n${model_block(args[1], format, p.path, args[2], price(args, 3)?)}")?
+            warn_here(root, home, args[2])?
+            say("Use it with: harness model use ${args[1]}\n")
+        }
+        "remove" if args.len() == 2 => {
+            if home.model(args[1]) is .None { fail no_model(home, args[1]) }
+            if home.models.len() == 1 { fail oops("It is the only one. Add another first: harness model add NAME ID") }
+            for e in std.sys.Fs.list("$root/agents")? {
+                if e.kind is .Dir { let_go(root, e.name, args[1])? }
+            }
+            let text = std.text.from_utf8_lossy(std.sys.Fs.read("$root/settings")?)
+            harness.line.put("$root/settings", without_model(text, args[1]))?
+            say("${args[1]} is gone.\n")
+        }
+        "price" if args.len() == 4 => {
+            if home.model(args[1]) is .None { fail no_model(home, args[1]) }
+            let text = std.text.from_utf8_lossy(std.sys.Fs.read("$root/settings")?)
+            harness.line.put("$root/settings", with_price(text, args[1], price(args, 2)?))?
+            say("${args[1]} counts towards the limits now.\n")
+        }
+        _ => fail oops("harness model                              the models here\nharness model offers                       what the provider has\nharness model add NAME ID [INPUT OUTPUT]   another one from the same provider\nharness model use NAME [AGENT]             think with this one\nharness model remove NAME                  take one away\nharness model price NAME INPUT OUTPUT      dollars for a million tokens\nharness model try [NAME]                   see if it answers. It costs next to nothing")
+    }
+}
+
+/// Two prices in `args` from `at` on, if they are there.
+fn price(args: Vec<str>, at: u64) -> (str, str) fails { Oops } {
+    if args.len() < at + 2 { return ("0", "0") }
+    for a in args[at..at + 2] {
+        if !is_price(a) { fail oops("`$a` isn't a price. INPUT and OUTPUT are dollars for a million tokens, such as 1.25 10") }
+    }
+    (args[at].clone(), args[at + 1].clone())
+}
+
+/// Digits, with a dot between them if need be. The settings take no more than six places.
+fn is_price(text: str) -> bool {
+    let at = text.find(".") ?? text.len()
+    let digits = harness.small.swap(text, ".", "")
+    at > 0 && at < 7 && text.len() < at + 8 && digits.len() + 1 >= text.len() && !text.ends_with(".") && is_number(digits)
+}
+
+fn is_number(text: str) -> bool {
+    for c in text.chars() { if c < '0' || c > '9' { return false } }
+    text != ""
+}
+
+fn model_block(name: str, format: str, path: str, id: str, cost: (str, str)) -> str {
+    let more = if format == "responses" {
+        "  # What it thinks counts towards this too.\n  max_output 25000\n  # send reasoning {\"effort\": \"high\"}\n"
+    } else { "" }
+    // Every model these two have now can see. Others are asked about by a line that is easy to find.
+    let sees = if format == "openai" { "# pictures yes   (if it can see them)" } else { "pictures yes" }
+    "model $name\n  format $format\n  path $path\n  id $id\n$more  $sees\n  input ${cost.0}\n  output ${cost.1}\n"
+}
+
+/// Takes a model out of an agent's spares. One that it thinks with, or that is named elsewhere, stays.
+priv fn let_go(root: str, agent: str, model: str) needs { std.sys.Fs } fails { std.sys.IoError, Oops } {
+    let file = "$root/agents/$agent/settings"
+    if !std.sys.Fs.exists(file)? { return }
+    let out: Vec<str> = []
+    let changed = false
+    for l in std.text.from_utf8_lossy(std.sys.Fs.read(file)?).lines() {
+        let words = [w.clone() for w in l.trim().split(" ") if w != ""]
+        let named = words.len() > 1 && (words[0] == "model" || words[0] == "also" || words[0] == "helper") && words[1..].any({ w => w == model })
+        if !named { out.push(l.clone()); continue }
+        if words[0] != "model" || words[1] == model { fail oops("$agent uses it. Give it another first: harness model use NAME $agent${if words[0] == "model" { "" } else { ", and look at `${words[0]}` in $file" }}") }
+        words.retain { w => w != model }
+        out.push(std.text.join(words, " "))
+        changed = true
+    }
+    if changed { harness.line.put(file, std.text.join(out, "\n"))? }
+}
+
+/// The settings without one model, whose block ends where the next begins.
+fn without_model(settings: str, name: str) -> str {
+    let out: Vec<str> = []
+    let inside = false
+    for l in settings.lines() {
+        let words = [w.clone() for w in l.trim().split(" ") if w != ""]
+        if words.len() > 1 && words[0] == "model" { inside = words[1] == name }
+        if !inside { out.push(l.clone()) }
+    }
+    std.text.join(out, "\n")
+}
+
+/// The settings with other prices for one model. A price that isn't there goes right below its name.
+fn with_price(settings: str, name: str, cost: (str, str)) -> str {
+    let out: Vec<str> = []
+    let inside = false
+    for l in settings.lines() {
+        let words = [w.clone() for w in l.trim().split(" ") if w != ""]
+        let first = if words.is_empty() { "" } else { words[0].clone() }
+        if first == "model" {
+            inside = words.len() > 1 && words[1] == name
+            out.push(l.clone())
+            if inside { out.push("  input ${cost.0}"); out.push("  output ${cost.1}") }
+            continue
+        }
+        if !inside || first != "input" && first != "output" { out.push(l.clone()) }
+    }
+    std.text.join(out, "\n")
+}

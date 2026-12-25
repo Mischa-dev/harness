@@ -1,0 +1,160 @@
+/// The bytes of the history: frames, each holding the records of one write.
+///
+/// A frame is `length u32, sum u32, number u32`, then its records. It is written with one call and
+/// flushed before anyone counts on it, so after a crash it is there whole or not at all. Numbers go
+/// up by one, so a frame that is missing or damaged can't be mistaken for the end.
+///
+/// A record is a header of 50 bytes, then its body. The frame's sum covers the headers, and each
+/// header has the sum of its body. So a body can be erased later and the history still reads.
+/// All numbers are little-endian.
+namespace harness.store
+
+pub const FRAME: u64 = 12
+pub const HEAD: u64 = 50
+/// Larger than anything the runtime writes. A length above it is damage.
+pub const MAX_FRAME: u64 = 1_073_741_824
+
+/// Damage that a crash can't cause. Opening refuses, because going on would drop what comes after.
+@derive(Eq, Show, Copy)
+pub struct Corrupt { pub at: u64 }
+
+@derive(Eq, Show, Copy)
+pub enum Kind {
+    /// An agent begins. The body is its name.
+    Born
+    /// What an agent noted about its own life.
+    Own
+    /// Something left for an agent by someone else. It isn't part of its life until it has taken it.
+    Mail
+    /// The agent is no more. Everything it had is erased after this is written.
+    Gone
+    /// The first record of a store: the secret with which it makes keys out of names.
+    Seed
+}
+
+/// What a record says about itself. `prev` and the rest are places in the history: 0 is none.
+@derive(Eq, Show, Copy)
+pub struct Head {
+    pub kind: Kind
+    /// Whose it is.
+    pub key: u64
+    /// The record before this one of the same agent, or for mail the letter before.
+    pub prev: u64
+    /// An earlier record, further back. Following these finds any record in few steps.
+    pub jump: u64
+    /// When the agent wants to be woken after this. 0 is never, and 1 is now.
+    pub due: u64
+    /// The newest letter it has taken.
+    pub took: u64
+    /// How many things had happened to it before this record.
+    pub first: u32
+    /// How many records it had before this one.
+    pub nth: u32
+    pub len: u32 = 0
+    pub erased: bool = false
+}
+
+/// Adds a record to a frame that is being put together, and answers where in it.
+fn put_record(mut out: std.bytes.Bytes, h: Head, body: [u8]) -> u64 {
+    let at = out.len()
+    out.push_u32_le(body.len().to_u32())
+    out.push_u32_le(harness.small.crc32c(0, body))
+    out.push_u64_le(h.key)
+    push_u48(mut out, h.prev)
+    push_u48(mut out, h.jump)
+    push_u48(mut out, h.due)
+    push_u48(mut out, h.took)
+    out.push_u32_le(h.first)
+    out.push_u32_le(h.nth)
+    out.push_byte(match h.kind { .Born => 1, .Own => 2, .Mail => 3, .Gone => 4, .Seed => 5 })
+    out.push_byte(0)
+    out.push_bytes(body)
+    at
+}
+
+/// The header at `at`, or `.None` if that isn't one.
+fn head_at(bytes: [u8], at: u64) -> Option<Head> {
+    if at > bytes.len() || bytes.len() - at < HEAD { return .None }
+    let kind: Kind = match bytes[at + 48] { 1 => .Born, 2 => .Own, 3 => .Mail, 4 => .Gone, 5 => .Seed, _ => { return .None } }
+    .Some(Head {
+        kind, len: std.bytes.load_u32_le(bytes, at), key: std.bytes.load_u64_le(bytes, at + 8),
+        prev: u48(bytes, at + 16), jump: u48(bytes, at + 22), due: u48(bytes, at + 28), took: u48(bytes, at + 34),
+        first: std.bytes.load_u32_le(bytes, at + 40), nth: std.bytes.load_u32_le(bytes, at + 44), erased: bytes[at + 49] != 0,
+    })
+}
+
+/// Whether the body after the header at `at` is what was written.
+fn body_is_whole(bytes: [u8], at: u64, h: Head) -> bool {
+    let end = at + HEAD + h.len.to_u64()
+    end <= bytes.len() && (h.erased || harness.small.crc32c(0, bytes[at + HEAD..end]) == std.bytes.load_u32_le(bytes, at + 4))
+}
+
+fn u48(bytes: [u8], at: u64) -> u64 { std.bytes.load_u32_le(bytes, at).to_u64() | (std.bytes.load_u16_le(bytes, at + 4).to_u64() << 32) }
+
+fn push_u48(mut out: std.bytes.Bytes, x: u64) {
+    out.push_u32_le((x & 0xffff_ffff).to_u32())
+    out.push_u16_le((x >> 32).to_u16())
+}
+
+/// Leaves room for a frame's own header. [[seal]] fills it in.
+fn begin(mut out: std.bytes.Bytes) { out.push_u64_le(0); out.push_u32_le(0) }
+
+fn seal(mut out: std.bytes.Bytes, number: u32) {
+    let len = (out.len() - FRAME).to_u32()
+    out.put_u32_le(0, len)
+    out.put_u32_le(8, number)
+    let sum = sum_of(out, 0, FRAME + len.to_u64()) ?? 0
+    out.put_u32_le(4, sum)
+}
+
+/// The sum over a frame's length and number and all its headers, without the byte that says a body
+/// was erased.
+priv fn sum_of(bytes: [u8], at: u64, end: u64) -> Option<u32> {
+    let sum = harness.small.crc32c(harness.small.crc32c(0, bytes[at..at + 4]), bytes[at + 8..at + FRAME])
+    let r = at + FRAME
+    while r < end {
+        if end - r < HEAD { return .None }
+        sum = harness.small.crc32c(sum, bytes[r..r + HEAD - 1])
+        r += HEAD + std.bytes.load_u32_le(bytes, r).to_u64()
+    }
+    if r == end { .Some(sum) } else { .None }
+}
+
+enum Found {
+    /// A good frame, up to `end`.
+    Frame { end: u64 }
+    /// It would go on past what is here.
+    Longer { end: u64 }
+    Nothing
+}
+
+fn frame_at(bytes: [u8], at: u64, number: u32) -> Found {
+    if bytes.len() - at < FRAME { return .Longer { end: at + FRAME } }
+    let len = std.bytes.load_u32_le(bytes, at).to_u64()
+    if len < HEAD || len > MAX_FRAME || std.bytes.load_u32_le(bytes, at + 8) != number { return .Nothing }
+    let end = at + FRAME + len
+    if end > bytes.len() { return .Longer { end } }
+    if sum_of(bytes, at, end) != .Some(std.bytes.load_u32_le(bytes, at + 4)) { return .Nothing }
+    let r = at + FRAME
+    while r < end {
+        let .Some(h) = head_at(bytes, r) else { return .Nothing }
+        if !body_is_whole(bytes, r, h) { return .Nothing }
+        r += HEAD + h.len.to_u64()
+    }
+    .Frame { end }
+}
+
+/// How many frames may be damaged in a row and a later one still be found.
+const LOOK_FOR: u32 = 65_536
+
+/// Whether a good frame with a later number starts anywhere after `at`. A crash leaves at most one
+/// unfinished frame, and nothing after it.
+fn any_after(bytes: [u8], at: u64, number: u32) -> bool {
+    let i = at + 1
+    while i + FRAME <= bytes.len() {
+        let n = std.bytes.load_u32_le(bytes, i + 8)
+        if n > number && n - number < LOOK_FOR && frame_at(bytes, i, n) is .Frame { .. } { return true }
+        i += 1
+    }
+    false
+}

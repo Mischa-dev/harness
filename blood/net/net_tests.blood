@@ -1,0 +1,241 @@
+/// Real calls against the scripted server, over real sockets.
+namespace harness.net
+
+fn profile(format: harness.wire.Format) -> harness.wire.Profile {
+    let path = match format { .Anthropic => "/v1/messages", .OpenAi => "/v1/chat/completions", .Responses => "/v1/responses" }
+    harness.wire.Profile { format, path, model: "m", max_output: 1_000 }
+}
+
+fn request(text: str) -> harness.core.Request {
+    harness.core.Request { system: "s", tools: [], messages: [harness.core.Message { role: .User, parts: [.Text(text.clone())] }], stable: 0, max_output: 100 }
+}
+
+/// Makes one call and tells how it went: each bit of text, then the calls and tokens, or the failure.
+fn call(mut c: Client, format: harness.wire.Format, text: str) -> str needs { Host } {
+    let out = ""
+    try {
+        let r = c.ask(profile(format), request(text)) { s => out.push("$s|") }?
+        for part in r.parts { if part is .Call { name, arguments, .. } { out.push("$name $arguments|") } }
+        "$out${r.usage.input}+${r.usage.cache_read} ${r.usage.output}"
+    } catch {
+        Cancelled {} => "${out}cancelled"
+        harness.wire.Failure.RateLimited { retry_after_s } => "${out}wait ${retry_after_s ?? 0}"
+        harness.wire.Failure.Unavailable { code } => "${out}unavailable $code"
+        harness.wire.Failure.Rejected { status, code } => "${out}rejected $status $code"
+        harness.wire.Failure.Garbled => "${out}garbled"
+        harness.wire.Failure.TooLarge => "${out}too large"
+    }
+}
+
+bundle World = { Host, std.sys.Fs, std.tasks.Tasks }
+
+/// Runs `work` in another thread with a client for a server that says `lines`. Answers what it
+/// told and how many requests came.
+fn against(lines: str, broker: Broker, work: (mut Client) -> str) -> (str, u64) needs { World } {
+    try {
+        let place: harness.fake.Address = match broker.address { .Unix(path) => .Unix(path.clone()), _ => .Loopback(0) }
+        let server = harness.fake.Server.open(place, harness.fake.Settings { turns: harness.fake.script(lines)? })?
+        let stop = server.waker()
+        let port = server.port
+        let out = scope {
+            let t = fork {
+                defer stop.wake()
+                try {
+                    let c = Client.new(Broker {
+                        address: match broker.address { .Unix(path) => .Unix(path.clone()), _ => .Loopback(port) }
+                        connect: broker.connect
+                        idle: broker.idle
+                        total: broker.total
+                    })?
+                    let told = work(mut c)
+                    Client.close(move c)
+                    told
+                } catch { _ => "no client" }
+            }
+            let served = harness.fake.Server.run(move server) ?? 0
+            (std.tasks.Task.join_ok(move t), served)
+        }
+        std.sys.Waker.release(move stop)
+        out
+    } catch { _ => ("no server", 0) }
+}
+
+const TCP: Broker = Broker { address: .Loopback(0) }
+const CALLING: str = "{\"text\":\"Hello there\",\"piece\":4,\"calls\":[{\"name\":\"run\",\"arguments\":{\"a\":1}}],\"usage\":{\"input\":9,\"output\":5,\"cache_read\":7}}"
+
+test "a streamed call gives its text in pieces and its reply at the end, in every format" {
+    provide { Host, std.sys.SystemFs, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let (told, served) = against(CALLING, TCP) { c => "${call(mut c, .Anthropic, "hi")} / ${call(mut c, .OpenAi, "hi")} / ${call(mut c, .Responses, "hi")}" }
+        assert told == "Hell|o th|ere|run {\"a\":1}|9+7 5 / Hell|o th|ere|run {\"a\":1}|9+7 5 / Hell|o th|ere|run {\"a\":1}|9+7 5"
+        assert served == 3
+    }
+}
+
+test "a big message goes out and comes back whole, over TCP and a Unix socket" {
+    provide { Host, std.sys.SystemFs, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let text = "0123456789\n".repeat(300_000)
+        let path = "/tmp/harness-net-test-${std.sys.Clock.now()}.sock"
+        for broker in [Broker { address: .Loopback(0) }, Broker { address: .Unix(path.clone()) }] {
+            let (told, served) = against("", broker) { c =>
+                let same: u64 = 0
+                for format in [harness.wire.Format.Anthropic, .OpenAi, .Responses] { if call(mut c, format, text).starts_with(text) { same += 1 } }
+                "$same"
+            }
+            assert told == "3" && served == 3
+        }
+        std.sys.Fs.remove(path)?
+    }
+}
+
+test "the connection is kept, also after an error, but not after a cut-off" {
+    provide { Host, std.sys.SystemFs, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let script = "{\"text\":\"a\"}\n{\"status\":500,\"text\":\"down\"}\n{\"text\":\"b\",\"cut\":true}"
+        let (told, _) = against(script, TCP) { c =>
+            let kept: Vec<bool> = []
+            for _ in 0..4u64 { let _ = call(mut c, .OpenAi, "hi"); kept.push(c.fd is .Some(_)) }
+            "$kept"
+        }
+        assert told == "[true, true, false, true]"
+    }
+}
+
+test "what a server refuses is told as a failure, and the next call works" {
+    provide { Host, std.sys.SystemFs, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let script = "{\"status\":429,\"text\":\"rate_limit_exceeded\",\"retry_after\":3}\n{\"status\":529,\"text\":\"overloaded_error\"}\n{\"status\":400,\"text\":\"Hi <b>raw</b>\"}\n{\"text\":\"ok\",\"usage\":{\"output\":1}}"
+        for format in [harness.wire.Format.Anthropic, .OpenAi, .Responses] {
+            let (told, served) = against(script, TCP) { c =>
+                let all: Vec<str> = []
+                for _ in 0..4u64 { all.push(call(mut c, format, "hi")) }
+                std.text.join(all, "\n")
+            }
+            assert told == "wait 3\nunavailable overloaded_error\nrejected 400 \nok|0+0 1"
+            assert served == 4
+        }
+    }
+}
+
+test "an answer that is cut off is a failure after the text that came" {
+    provide { Host, std.sys.SystemFs, std.tasks.Tasks = std.tasks.PoolTasks } {
+        for format in [harness.wire.Format.Anthropic, .OpenAi, .Responses] {
+            let (told, _) = against("{\"text\":\"half\",\"calls\":[{\"name\":\"run\",\"arguments\":{}}],\"cut\":true}", TCP) { c => call(mut c, format, "hi") }
+            assert told == "half|unavailable cut_off"
+        }
+    }
+}
+
+test "an answer that wasn't streamed still works" {
+    provide { Host, std.sys.SystemFs, std.tasks.Tasks = std.tasks.PoolTasks } {
+        for format in [harness.wire.Format.OpenAi, .Responses] {
+            let (told, _) = against("{\"whole\":true,\"text\":\"hey\",\"calls\":[{\"name\":\"run\",\"arguments\":\"{oops\"}],\"usage\":{\"output\":2}}", TCP) { c => call(mut c, format, "hi") }
+            assert told == "hey|run {oops|0+0 2"
+        }
+        // Anthropic's arguments are an object, and never a text that could be cut short.
+        let (told, _) = against("{\"whole\":true,\"text\":\"hey\",\"calls\":[{\"name\":\"run\",\"arguments\":{\"a\":1}}]}", TCP) { c => call(mut c, .Anthropic, "hi") }
+        assert told.starts_with("hey|run {\"a\":1}|")
+    }
+}
+
+test "silence, a call that takes too long and a server that isn't there all end" {
+    provide { Host, std.sys.SystemFs, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let slow = "{\"text\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"piece\":1,\"gap_ms\":20}"
+        let start = std.sys.Clock.now()
+        let (silent, _) = against("{\"text\":\"a\",\"delay_ms\":60000}", Broker { address: .Loopback(0), idle: std.time.millis(60) }) { c => call(mut c, .OpenAi, "hi") }
+        assert silent == "unavailable timeout"
+        let (long, _) = against(slow, Broker { address: .Loopback(0), idle: std.time.millis(200), total: std.time.millis(150) }) { c => call(mut c, .OpenAi, "hi") }
+        assert long.starts_with("a|a|") && long.ends_with("|unavailable timeout")
+        assert std.sys.Clock.now() - start < 1_000_000_000
+        for address in [Address.Loopback(1), .Unix("/nowhere/at/all")] {
+            let c = Client.new(Broker { address: address.clone() })?
+            assert call(mut c, .OpenAi, "hi") == "unavailable unreachable"
+            Client.close(move c)
+        }
+    }
+}
+
+@derive(Copy)
+struct Enough {}
+
+test "the caller can stop from inside the call" {
+    provide { Host, std.sys.SystemFs, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let (told, _) = against("{\"text\":\"abcdef\",\"piece\":1,\"gap_ms\":10}", TCP) { c =>
+            let out = ""
+            try {
+                let _ = c.ask(profile(.Anthropic), request("hi")) { s => out.push(s); if out.len() == 3 { fail Enough {} } }?
+                "it went on"
+            } catch { Enough {} => "$out ${c.fd is .Some(_)}", _ => "failed" }
+        }
+        assert told == "abc false"
+    }
+}
+
+test "another thread stops a waiting call within 20 ms, and a stop between calls ends the next one" {
+    provide { Host, std.sys.SystemFs, std.tasks.Tasks = std.tasks.PoolTasks } {
+        // It takes connections but never answers.
+        let deaf = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move deaf)
+        let c = Client.new(Broker { address: .Loopback(std.sys.Net.local_port(deaf)?) })?
+        let stop = c.waker()
+        for _ in 0..10u64 {
+            let (told, late) = scope {
+                let t = fork { std.sys.Clock.sleep(std.time.millis(20)); let at = std.sys.Clock.now(); stop.wake(); at }
+                let told = call(mut c, .Anthropic, "hi")
+                let now = std.sys.Clock.now()
+                (told, now - std.tasks.Task.join_ok(move t))
+            }
+            assert told == "cancelled"
+            assert late < 20_000_000
+        }
+        stop.wake()
+        assert call(mut c, .Anthropic, "hi") == "cancelled"
+        std.sys.Waker.release(move stop)
+        Client.close(move c)
+    }
+}
+
+fn told(bytes: str) -> str needs { World } { told_to("hi", bytes) }
+
+/// Makes one call to a server that reads a little, answers `bytes` and hangs up.
+fn told_to(text: str, bytes: str) -> str needs { World } {
+    try {
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move listener)
+        let c = Client.new(Broker { address: .Loopback(std.sys.Net.local_port(listener)?) })?
+        let out = scope {
+            let t = fork {
+                try {
+                    let fd = std.sys.Net.accept(listener)?
+                    defer std.sys.Net.close_quiet(move fd)
+                    let heard = std.bytes.Bytes.new()
+                    let _ = std.sys.Net.recv_upto(fd, mut heard, 65_536)?
+                    std.sys.Net.send(fd, std.bytes.of_str(bytes))?
+                } catch { std.sys.IoError { .. } => () }
+            }
+            let out = call(mut c, .OpenAi, text)
+            std.tasks.Task.join_ok(move t)
+            out
+        }
+        Client.close(move c)
+        out
+    } catch { _ => "no server" }
+}
+
+test "a server that breaks HTTP is caught" {
+    provide { Host, std.sys.SystemFs, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let body = "{\"choices\":[{\"message\":{\"content\":\"hey\"},\"finish_reason\":\"stop\"}],\"usage\":{\"completion_tokens\":1}}"
+        assert told("") == "unavailable cut_off"
+        assert told("HTTP/1.1 200 O") == "unavailable cut_off"
+        assert told("SSH-2.0-OpenSSH\r\n\r\n") == "garbled"
+        assert told("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n") == "garbled"
+        assert told("HTTP/1.1 200 OK\r\nx: ${"y".repeat(20_000)}\r\n\r\n") == "too large"
+        assert told("HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n$body") == "unavailable cut_off"
+        // Without a length the end of the connection is the end of the answer.
+        assert told("HTTP/1.0 200 OK\r\n\r\n$body") == "hey|0+0 1"
+        assert told("HTTP/1.1 503 Busy\r\n\r\n<html>") == "unavailable "
+    }
+}
+
+test "an answer that comes before the whole request is out still counts" {
+    provide { Host, std.sys.SystemFs, std.tasks.Tasks = std.tasks.PoolTasks } {
+        assert told_to("x".repeat(20_000_000), "HTTP/1.1 413 Too Large\r\nContent-Length: 0\r\n\r\n") == "rejected 413 "
+    }
+}

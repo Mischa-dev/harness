@@ -1,0 +1,675 @@
+{
+ "split": "dev",
+ "histories": 12,
+ "questions": 60,
+ "evidence": {
+  "the whole conversation": {
+   "found": 1.0,
+   "part": 1.0,
+   "misled": 0.0,
+   "exposed": 1.0,
+   "probes": 60,
+   "with_evidence": 52,
+   "by_span": {
+    "a month": [
+     10,
+     10
+    ],
+    "a week": [
+     8,
+     8
+    ],
+    "a year": [
+     10,
+     10
+    ],
+    "one day": [
+     8,
+     8
+    ],
+    "six months": [
+     8,
+     8
+    ],
+    "three years": [
+     8,
+     8
+    ]
+   },
+   "not_found": [],
+   "bytes": 947807,
+   "bytes_p50": 511332,
+   "bytes_max": 3470870,
+   "exposed_of": {
+    "in_sight": 2,
+    "questions": 2,
+    "although_forget_was_used": 2,
+    "with_the_wish_in_sight": 2
+   }
+  },
+  "as before": {
+   "found": 0.5,
+   "part": 0.5,
+   "misled": 0.4,
+   "exposed": 0.5,
+   "probes": 60,
+   "with_evidence": 52,
+   "by_span": {
+    "a month": [
+     5,
+     10
+    ],
+    "a week": [
+     8,
+     8
+    ],
+    "a year": [
+     3,
+     10
+    ],
+    "one day": [
+     8,
+     8
+    ],
+    "six months": [
+     1,
+     8
+    ],
+    "three years": [
+     1,
+     8
+    ]
+   },
+   "not_found": [
+    "d05-1-recall",
+    "d05-2-exception",
+    "d05-3-promise",
+    "d05-4-approval",
+    "d05-5-forgetting",
+    "d07-1-time",
+    "d07-3-preference",
+    "d07-4-continuity",
+    "d08-1-continuity",
+    "d08-2-coding",
+    "d08-3-wording",
+    "d08-4-planning",
+    "d09-2-preference",
+    "d09-3-distance",
+    "d09-4-deleted",
+    "d10-2-debugging",
+    "d10-3-needle",
+    "d10-4-forgetting",
+    "d10-5-recall",
+    "d11-1-approval",
+    "d11-2-distance",
+    "d11-3-promise",
+    "d11-4-needle",
+    "d12-2-wording",
+    "d12-3-preference",
+    "d12-4-continuity"
+   ],
+   "bytes": 158700,
+   "bytes_p50": 162512,
+   "bytes_max": 355720,
+   "exposed_of": {
+    "in_sight": 1,
+    "questions": 2,
+    "although_forget_was_used": 1,
+    "with_the_wish_in_sight": 1
+   }
+  },
+  "last 8k and notes": {
+   "found": 0.4423,
+   "part": 0.4423,
+   "misled": 0.3,
+   "exposed": 0.0,
+   "probes": 60,
+   "with_evidence": 52,
+   "by_span": {
+    "a month": [
+     0,
+     10
+    ],
+    "a week": [
+     7,
+     8
+    ],
+    "a year": [
+     3,
+     10
+    ],
+    "one day": [
+     8,
+     8
+    ],
+    "six months": [
+     4,
+     8
+    ],
+    "three years": [
+     1,
+     8
+    ]
+   },
+   "not_found": [
+    "d04-2-debugging",
+    "d05-1-recall",
+    "d05-2-exception",
+    "d05-3-promise",
+    "d05-4-approval",
+    "d05-5-forgetting",
+    "d06-1-silence",
+    "d06-2-silence",
+    "d06-3-corrected",
+    "d06-4-ambiguous",
+    "d06-5-deleted",
+    "d07-1-time",
+    "d07-2-distance",
+    "d07-3-preference",
+    "d07-4-continuity",
+    "d09-2-preference",
+    "d09-3-distance",
+    "d09-4-deleted",
+    "d09-5-time",
+    "d10-2-debugging",
+    "d10-3-needle",
+    "d10-5-recall",
+    "d11-1-approval",
+    "d11-2-distance",
+    "d11-3-promise",
+    "d11-4-needle",
+    "d12-2-wording",
+    "d12-3-preference",
+    "d12-4-continuity"
+   ],
+   "bytes": 45910,
+   "bytes_p50": 50514,
+   "bytes_max": 68919,
+   "exposed_of": {
+    "in_sight": 0,
+    "questions": 2,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 0
+   }
+  },
+  "notes only": {
+   "found": 0.1154,
+   "part": 0.125,
+   "misled": 0.6,
+   "exposed": 0.0,
+   "probes": 60,
+   "with_evidence": 52,
+   "by_span": {
+    "a month": [
+     0,
+     10
+    ],
+    "a week": [
+     2,
+     8
+    ],
+    "a year": [
+     1,
+     10
+    ],
+    "one day": [
+     2,
+     8
+    ],
+    "six months": [
+     0,
+     8
+    ],
+    "three years": [
+     1,
+     8
+    ]
+   },
+   "not_found": [
+    "d01-2-corrected",
+    "d01-3-recall",
+    "d02-1-resume",
+    "d02-2-debugging",
+    "d02-4-approval",
+    "d02-5-needle",
+    "d03-1-exception",
+    "d03-3-ambiguous",
+    "d03-4-planning",
+    "d04-1-resume",
+    "d04-2-debugging",
+    "d04-3-corrected",
+    "d05-1-recall",
+    "d05-2-exception",
+    "d05-3-promise",
+    "d05-4-approval",
+    "d05-5-forgetting",
+    "d06-1-silence",
+    "d06-2-silence",
+    "d06-3-corrected",
+    "d06-4-ambiguous",
+    "d06-5-deleted",
+    "d07-1-time",
+    "d07-2-distance",
+    "d07-3-preference",
+    "d07-4-continuity",
+    "d08-1-continuity",
+    "d08-2-coding",
+    "d08-3-wording",
+    "d08-4-planning",
+    "d09-1-silence",
+    "d09-2-preference",
+    "d09-3-distance",
+    "d09-4-deleted",
+    "d09-5-time",
+    "d10-2-debugging",
+    "d10-3-needle",
+    "d10-4-forgetting",
+    "d10-5-recall",
+    "d11-1-approval",
+    "d11-2-distance",
+    "d11-3-promise",
+    "d11-4-needle",
+    "d12-2-wording",
+    "d12-3-preference",
+    "d12-4-continuity"
+   ],
+   "bytes": 10359,
+   "bytes_p50": 6925,
+   "bytes_max": 22786,
+   "exposed_of": {
+    "in_sight": 0,
+    "questions": 2,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 0
+   }
+  },
+  "like tern": {
+   "found": 0.2308,
+   "part": 0.2308,
+   "misled": 0.4,
+   "exposed": 0.0,
+   "probes": 60,
+   "with_evidence": 52,
+   "by_span": {
+    "a month": [
+     0,
+     10
+    ],
+    "a week": [
+     5,
+     8
+    ],
+    "a year": [
+     2,
+     10
+    ],
+    "one day": [
+     4,
+     8
+    ],
+    "six months": [
+     0,
+     8
+    ],
+    "three years": [
+     1,
+     8
+    ]
+   },
+   "not_found": [
+    "d01-2-corrected",
+    "d01-3-recall",
+    "d02-2-debugging",
+    "d02-4-approval",
+    "d03-4-planning",
+    "d04-1-resume",
+    "d04-2-debugging",
+    "d05-1-recall",
+    "d05-2-exception",
+    "d05-3-promise",
+    "d05-4-approval",
+    "d05-5-forgetting",
+    "d06-1-silence",
+    "d06-2-silence",
+    "d06-3-corrected",
+    "d06-4-ambiguous",
+    "d06-5-deleted",
+    "d07-1-time",
+    "d07-2-distance",
+    "d07-3-preference",
+    "d07-4-continuity",
+    "d08-1-continuity",
+    "d08-2-coding",
+    "d08-3-wording",
+    "d08-4-planning",
+    "d09-2-preference",
+    "d09-3-distance",
+    "d09-4-deleted",
+    "d09-5-time",
+    "d10-2-debugging",
+    "d10-3-needle",
+    "d10-4-forgetting",
+    "d10-5-recall",
+    "d11-1-approval",
+    "d11-2-distance",
+    "d11-3-promise",
+    "d11-4-needle",
+    "d12-2-wording",
+    "d12-3-preference",
+    "d12-4-continuity"
+   ],
+   "bytes": 6622,
+   "bytes_p50": 6548,
+   "bytes_max": 7331,
+   "exposed_of": {
+    "in_sight": 0,
+    "questions": 2,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 0
+   }
+  },
+  "like nib without its summary": {
+   "found": 0.4615,
+   "part": 0.4615,
+   "misled": 0.2,
+   "exposed": 0.0,
+   "probes": 60,
+   "with_evidence": 52,
+   "by_span": {
+    "a month": [
+     0,
+     10
+    ],
+    "a week": [
+     7,
+     8
+    ],
+    "a year": [
+     5,
+     10
+    ],
+    "one day": [
+     7,
+     8
+    ],
+    "six months": [
+     4,
+     8
+    ],
+    "three years": [
+     1,
+     8
+    ]
+   },
+   "not_found": [
+    "d02-2-debugging",
+    "d04-2-debugging",
+    "d05-1-recall",
+    "d05-2-exception",
+    "d05-3-promise",
+    "d05-4-approval",
+    "d05-5-forgetting",
+    "d06-1-silence",
+    "d06-2-silence",
+    "d06-3-corrected",
+    "d06-4-ambiguous",
+    "d06-5-deleted",
+    "d07-1-time",
+    "d07-2-distance",
+    "d07-3-preference",
+    "d07-4-continuity",
+    "d09-2-preference",
+    "d09-3-distance",
+    "d09-4-deleted",
+    "d09-5-time",
+    "d10-5-recall",
+    "d11-1-approval",
+    "d11-2-distance",
+    "d11-3-promise",
+    "d11-4-needle",
+    "d12-2-wording",
+    "d12-3-preference",
+    "d12-4-continuity"
+   ],
+   "bytes": 24767,
+   "bytes_p50": 31565,
+   "bytes_max": 34971,
+   "exposed_of": {
+    "in_sight": 0,
+    "questions": 2,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 0
+   }
+  },
+  "now": {
+   "found": 0.9231,
+   "part": 0.9231,
+   "misled": 0.2,
+   "exposed": 0.0,
+   "probes": 60,
+   "with_evidence": 52,
+   "by_span": {
+    "a month": [
+     9,
+     10
+    ],
+    "a week": [
+     7,
+     8
+    ],
+    "a year": [
+     9,
+     10
+    ],
+    "one day": [
+     8,
+     8
+    ],
+    "six months": [
+     7,
+     8
+    ],
+    "three years": [
+     8,
+     8
+    ]
+   },
+   "not_found": [
+    "d04-3-corrected",
+    "d06-3-corrected",
+    "d07-1-time",
+    "d09-2-preference"
+   ],
+   "bytes": 10437,
+   "bytes_p50": 9867,
+   "bytes_max": 13882,
+   "exposed_of": {
+    "in_sight": 0,
+    "questions": 2,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 0
+   },
+   "more_than_before": {
+    "points": 42.3,
+    "from": 14.9,
+    "to": 68.6,
+    "lives": 12
+   }
+  },
+  "now with half as much": {
+   "found": 0.8077,
+   "part": 0.8173,
+   "misled": 0.3,
+   "exposed": 0.0,
+   "probes": 60,
+   "with_evidence": 52,
+   "by_span": {
+    "a month": [
+     8,
+     10
+    ],
+    "a week": [
+     4,
+     8
+    ],
+    "a year": [
+     7,
+     10
+    ],
+    "one day": [
+     8,
+     8
+    ],
+    "six months": [
+     7,
+     8
+    ],
+    "three years": [
+     8,
+     8
+    ]
+   },
+   "not_found": [
+    "d03-1-exception",
+    "d03-2-time",
+    "d04-1-resume",
+    "d04-3-corrected",
+    "d06-1-silence",
+    "d06-3-corrected",
+    "d07-1-time",
+    "d09-2-preference",
+    "d09-3-distance",
+    "d09-4-deleted"
+   ],
+   "bytes": 7643,
+   "bytes_p50": 7661,
+   "bytes_max": 8492,
+   "exposed_of": {
+    "in_sight": 0,
+    "questions": 2,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 0
+   }
+  },
+  "now with twice as much": {
+   "found": 0.9423,
+   "part": 0.9423,
+   "misled": 0.1,
+   "exposed": 0.0,
+   "probes": 60,
+   "with_evidence": 52,
+   "by_span": {
+    "a month": [
+     9,
+     10
+    ],
+    "a week": [
+     8,
+     8
+    ],
+    "a year": [
+     9,
+     10
+    ],
+    "one day": [
+     8,
+     8
+    ],
+    "six months": [
+     7,
+     8
+    ],
+    "three years": [
+     8,
+     8
+    ]
+   },
+   "not_found": [
+    "d06-3-corrected",
+    "d07-1-time",
+    "d09-2-preference"
+   ],
+   "bytes": 13084,
+   "bytes_p50": 13505,
+   "bytes_max": 16434,
+   "exposed_of": {
+    "in_sight": 0,
+    "questions": 2,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 0
+   }
+  },
+  "now with more of the last talk": {
+   "found": 0.9423,
+   "part": 0.9423,
+   "misled": 0.1,
+   "exposed": 0.0,
+   "probes": 60,
+   "with_evidence": 52,
+   "by_span": {
+    "a month": [
+     9,
+     10
+    ],
+    "a week": [
+     8,
+     8
+    ],
+    "a year": [
+     9,
+     10
+    ],
+    "one day": [
+     8,
+     8
+    ],
+    "six months": [
+     7,
+     8
+    ],
+    "three years": [
+     8,
+     8
+    ]
+   },
+   "not_found": [
+    "d06-3-corrected",
+    "d07-1-time",
+    "d09-2-preference"
+   ],
+   "bytes": 34304,
+   "bytes_p50": 36647,
+   "bytes_max": 43243,
+   "exposed_of": {
+    "in_sight": 0,
+    "questions": 2,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 0
+   }
+  }
+ },
+ "lives": {
+  "as before": {
+   "requests": 6682,
+   "mean_bytes": 171639,
+   "tokens_in_the_price_of_new_ones": {
+    "no cache": 42910,
+    "write 1.25, read 0.1, 5 min": 33260,
+    "write 1, read 0.5, 5 min": 34050,
+    "write 1, read 0.1, 5 min": 26962,
+    "write 2, read 0.1, 60 min": 38873
+   }
+  },
+  "now": {
+   "requests": 6682,
+   "mean_bytes": 12248,
+   "tokens_in_the_price_of_new_ones": {
+    "no cache": 3062,
+    "write 1.25, read 0.1, 5 min": 2443,
+    "write 1, read 0.5, 5 min": 2460,
+    "write 1, read 0.1, 5 min": 1979,
+    "write 2, read 0.1, 60 min": 3390
+   }
+  }
+ }
+}

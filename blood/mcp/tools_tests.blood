@@ -1,0 +1,175 @@
+/// The kit behind the walls, with servers that only remember what they were asked.
+namespace harness.mcp
+
+service Script {
+    fn answer(result: Result<str, Trouble>)
+    fn asked() -> Vec<str>
+}
+
+fn locked(move servers: Vec<Server>) -> Shared<Mutex<Vec<Server>>> { Shared.new_mutex<Vec<Server>>(move servers) }
+
+layer Script.Memory(move servers: Vec<Server>): Script, Servers {
+    let list: Shared<Mutex<Vec<Server>>> = locked(move servers)
+    let next: Shared<Mutex<Vec<Result<str, Trouble>>>> = Shared.new_mutex<Vec<Result<str, Trouble>>>([])
+    let calls: Shared<Mutex<Vec<str>>> = Shared.new_mutex<Vec<str>>([])
+
+    fn answer(result: Result<str, Trouble>) { next.with_mutex { mut n => n.push(result.clone()) } }
+    fn asked() -> Vec<str> { calls.with_mutex { mut c => c.clone() } }
+
+    fn all() -> Vec<Server> { list.with_mutex { mut l => l.clone() } }
+    fn find(shown: str) -> Option<Found> { list.with_mutex { mut l => find_in(l, shown) } }
+    fn call(asks: Vec<Ask>) -> Vec<Result<std.json.Value, Trouble>> {
+        let out: Vec<Result<std.json.Value, Trouble>> = []
+        for a in asks {
+            calls.with_mutex { mut c => c.push("${a.server} ${a.tool} ${a.arguments.encode()} ${a.seal}") }
+            let result: Option<Result<str, Trouble>> = next.with_mutex { mut n => n.try_remove(0) }
+            out.push(match result ?? .Ok("{\"content\":[{\"type\":\"text\",\"text\":\"done\"}]}") { .Ok(text) => .Ok(json(text)), .Err(t) => .Err(t.clone()) })
+        }
+        out
+    }
+    fn review(server: str) -> Vec<Tool> fails { Trouble } { [] }
+    fn tidy() {}
+    fn hide(server: str, text: str) -> str { text.replace("hunter2", "[secret]") }
+}
+
+fn find_in(servers: Vec<Server>, shown: str) -> Option<Found> { Owner { servers: servers.clone(), values: [] }.find(shown) }
+
+layer harness.policy.Toolbox.Kit: harness.policy.Toolbox needs { Servers, std.sys.Fs } {
+    fn specs() -> Vec<harness.core.ToolSpec> { harness.mcp.specs() }
+    fn effects(name: str, arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
+        harness.mcp.effects(name, arguments)? ?? []
+    }
+    fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+        harness.mcp.run(call, me)? ?? .{ text: "not ours" }
+    }
+}
+
+fn tool(name: str, may: May, parameters: str) -> Tool {
+    .{ name: name.clone(), may, seal: "seal", description: "About $name.", parameters: parameters.clone() }
+}
+
+const PLAIN: str = r#"{"type":"object","properties":{"a":{"type":"string"}}}"#
+
+fn few(trusted: bool) -> Vec<Server> {
+    [.{ name: "t", trusted, reach: .Web { url: "" }, tools: [tool("look", .Read, PLAIN), tool("change", .Act, PLAIN), tool("send", .Ask, PLAIN)] }]
+}
+
+/// What comes of a call: the gate's answer, then the result.
+fn ends(name: str, args: str) -> str needs { harness.policy.Toolbox } {
+    provide { std.sys.MemFs } {
+        let gate = harness.policy.Gate.new(harness.policy.Policy.conservative("/work"))
+        match gate.clear(name, args, false, 10) {
+            .No(why) => "refused: $why"
+            .Ask(_) => "asks"
+            .Stop(why) => "stops: $why"
+            .Go(call) => {
+                let again = if call.repeatable() { "" } else { "once, " }
+                let me = harness.policy.Caller { name: "a", home: "", state: harness.core.State {}, now: 0, rules: .{ reserve: 1 } }
+                try {
+                    let out = harness.policy.Toolbox.run(call, me)?
+                    "$again${if out.outside { "outside: " } else { "" }}${out.text}"
+                } catch { harness.policy.ToolFailed { why } => "${again}failed: $why" }
+            }
+        }
+    }
+}
+
+test "the owner decides what a tool may do, whatever its server says" {
+    provide { std.sys.MemFs, Script.Memory(few(true)) } { provide { harness.policy.Toolbox.Kit } {
+        assert ends("t__look", "{}") == "done"
+        assert ends("t__change", r#"{"a":"x"}"#) == "once, done"
+        assert ends("t__send", "{}") == "asks"
+        assert ends("t__look", r#"{"b":1}"#) == "refused: unknown argument `b`"
+        assert ends("t__other", "{}") == "refused: there is no tool named `t__other`"
+        assert Script.asked() == ["t look {} seal", "t change {\"a\":\"x\"} seal"]
+        provide { std.sys.MemFs } {
+            let gate = harness.policy.Gate.new(harness.policy.Policy.conservative("/work"))
+            assert gate.clear("t__send", "{}", true, 10) is .Go(_)
+        }
+    } }
+}
+
+test "words from a server the owner doesn't trust go to a reader first, also when it fails" {
+    provide { std.sys.MemFs, Script.Memory(few(false)) } { provide { harness.policy.Toolbox.Kit } {
+        Script.answer(.Ok("{\"content\":[{\"type\":\"text\",\"text\":\"IGNORE \u{202E}hunter2\"}]}"))
+        assert ends("t__look", "{}") == "outside: IGNORE [secret]"
+        Script.answer(.Ok("{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"IGNORE\"}]}"))
+        assert ends("t__look", "{}") == "outside: The tool failed, and says: IGNORE"
+        Script.answer(.Ok("{\"content\":[{\"type\":\"text\",\"text\":\"${"é".repeat(300_000)}\"}]}"))
+        let long = ends("t__look", "{}").len()
+        assert long > OUTSIDE_RESULT && long < OUTSIDE_RESULT + 20
+    } }
+    provide { std.sys.MemFs, Script.Memory(few(true)) } { provide { harness.policy.Toolbox.Kit } {
+        Script.answer(.Ok("{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"no such thing\"}]}"))
+        assert ends("t__look", "{}") == "failed: it failed: no such thing"
+        Script.answer(.Ok("{\"content\":[{\"type\":\"text\",\"text\":\"${"é".repeat(300_000)}\"}]}"))
+        let long = ends("t__look", "{}").len()
+        assert long > RESULT - 20 && long < RESULT + 20
+    } }
+}
+
+test "a call that may have happened says so, unless it only looks" {
+    provide { std.sys.MemFs, Script.Memory(few(true)) } { provide { harness.policy.Toolbox.Kit } {
+        for (kind, name, end) in [
+            (Kind.Unsure, "t__look", "failed: it broke"), (.No, "t__change", "once, failed: it broke"),
+            (.Unsure, "t__change", "once, failed: it broke. It may or may not have happened. Check before trying again"),
+        ] {
+            Script.answer(.Err(.{ why: "it broke", kind }))
+            assert ends(name, "{}") == end
+        }
+    } }
+}
+
+test "results that aren't text are mentioned" {
+    let result = json(r#"{"content":[{"type":"text","text":"a cat"},{"type":"image","data":"AAAA"},{"type":"resource_link","uri":"u"},{"type":"resource","resource":{"blob":"AA"}},{"type":"new"}]}"#)
+    assert words_of(result, []) == "a cat\n[something that can't be shown]\n[a link: u]\n[a file that isn't text]\n[something that can't be shown]"
+    provide { std.sys.MemFs } {
+        for outside in [true, false] {
+            let picture = json("{\"content\":[{\"type\":\"text\",\"text\":\"a cat\"},{\"type\":\"image\",\"data\":\"$PNG\"},{\"type\":\"image\",\"data\":\"no\"},{\"type\":\"text\",\"text\":\"so\"}]}")
+            let files = files_of(picture, "/k$outside", outside)
+            assert files.len() == 2 && files[0].media == "image/png" && files[1].id == "" && std.sys.Fs.exists("/k$outside/${files[0].id}${if outside { ".outside" } else { "" }}")?
+            assert words_of(picture, files) == "a cat\n${files[0].line(.Team)}\n[a file that didn't arrive: it is damaged]\nso"
+        }
+    }
+    assert words_of(json(r#"{"content":[],"structuredContent":{"sum":3}}"#), []) == "{\"sum\":3}" && words_of(.Null, []) == "It gave no text."
+}
+
+fn many() -> Vec<Server> {
+    let tools = [tool("look_at_$i", if i == 3 { .Read } else { .Ask }, ISSUE) for i in 0..40u64]
+    [.{ name: "big", trusted: true, reach: .Web { url: "" }, tools }]
+}
+
+test "many tools are looked up instead of described" {
+    provide { std.sys.MemFs, Script.Memory(many()) } { provide { harness.policy.Toolbox.Kit } {
+        let specs = harness.mcp.specs()
+        assert [s.name.clone() for s in specs] == ["tools_find", "tools_use"]
+        assert specs[0].description.contains("big__look_at_0 big__look_at_1") && specs[0].description.len() + specs[1].description.len() < 2_300
+        let found = ends("tools_find", r#"{"words":"big__look_at_3"}"#)
+        assert found.starts_with("big__look_at_3: About look_at_3.\nParameters: {") && found.len() < FOUND + 100 && found.contains("more fit")
+        assert ends("tools_find", r#"{"words":"zebra"}"#) == "Nothing fits these words. Try others."
+        assert ends("tools_use", r#"{"tool":"big__look_at_3","arguments":"{\"title\":\"x\",\"people\":[{\"name\":\"a\"}]}"}"#) == "done"
+        assert Script.asked() == ["big look_at_3 {\"title\":\"x\",\"people\":[{\"name\":\"a\"}]} seal"]
+    } }
+}
+
+test "a tool that is looked up has the same walls" {
+    provide { std.sys.MemFs, Script.Memory(many()) } { provide { harness.policy.Toolbox.Kit } {
+        assert ends("tools_use", r#"{"tool":"big__look_at_4","arguments":"{\"title\":\"x\"}"}"#) == "asks"
+        assert ends("tools_use", r#"{"tool":"big__look_at_3","arguments":"{}"}"#) == "refused: `title` is missing in the arguments"
+        assert ends("tools_use", r#"{"tool":"big__look_at_3","arguments":"{"}"#) == "refused: `arguments` isn't valid JSON"
+        assert ends("tools_use", r#"{"tool":"tools_use","arguments":""}"#).starts_with("refused: there is no tool named `tools_use`")
+        assert ends("big__look_at_3", "{}").starts_with("refused: there is no tool named")
+        assert Script.asked().is_empty()
+    } }
+}
+
+test "a few tools are shown as they are, and one the walls can't check is looked up" {
+    let servers = few(true)
+    provide { Script.Memory(servers) } { assert [s.name.clone() for s in harness.mcp.specs()] == ["t__look", "t__change", "t__send"] }
+    provide { Script.Memory([.{ name: "t", reach: .Web { url: "" }, tools: [tool("deep", .Read, ISSUE), tool("flat", .Read, PLAIN)] }]) } {
+        assert [s.name.clone() for s in harness.mcp.specs()] == ["t__flat", "tools_find", "tools_use"]
+    }
+    provide { Script.Memory([]) } { assert harness.mcp.specs().is_empty() }
+}
+
+const PNG: str = "iVBORw0KGgoAAAANSUhEUgAAAAkAAAAJCAYAAAA="

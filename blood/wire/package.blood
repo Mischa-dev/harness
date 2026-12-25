@@ -1,0 +1,8 @@
+/// Provider formats and HTTP, as pure functions of bytes.
+Package {
+    name: "wire"
+    version: "0.1.0"
+    deps: [Dep { name: "core" }]
+    caps: []
+    test_caps: [.Clock, .Env, .Fs, .Stdio]
+}

@@ -1,0 +1,15 @@
+# Someone says the API is down, without mentioning the agent. Nobody asked it anything, but that
+# can't wait for its next look hours later. The talk before and after shouldn't wake it.
+starts 2026-01-07
+days 1
+most messages 1
+most wakes 6
+most dollars 0.50
+
+day 1 08:20 #general Sam: Morning all. Coffee machine on 3 is fixed.
+day 1 08:45 #general Priya: Anyone up for the design review at 2?
+day 1 10:10 #ops Jo: The public API is down, every request is a 502. Looking at the load balancer.
+day 1 10:25 #ops Jo: Rolled back the config change, 200s again.
+day 1 13:00 #general Sam: Lunch order going in at 12:30.
+
+awake day 1 10:10-10:40

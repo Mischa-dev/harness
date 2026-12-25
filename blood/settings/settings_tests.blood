@@ -1,0 +1,16 @@
+namespace harness.settings
+
+test "comments and blank lines don't count, and a value keeps its spaces" {
+    let all = read("f", "# hi\n\nwork /a b/c  \n  forbid git rebase\nalone\n")
+    assert all.len() == 3
+    assert all[0].line == 3 && all[0].name == "work" && all[0].value == "/a b/c"
+    assert all[1].name == "forbid" && all[1].value == "git rebase"
+    assert all[2].name == "alone" && all[2].value == ""
+}
+
+fn of(text: str) -> Option<u64> { try read("f", "x $text")[0].dollars() }
+
+test "dollars are exact" {
+    assert of("5") == .Some(5_000_000) && of("0.25") == .Some(250_000) && of("0.000001") == .Some(1)
+    for bad in ["", "-1", "1.2345678", "five", "1.-5", ".", "1e3"] { assert of(bad) == .None }
+}

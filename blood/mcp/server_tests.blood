@@ -1,0 +1,64 @@
+namespace harness.mcp
+
+test "the owner's file survives being written and read" {
+    let tools: Vec<Tool> = [
+        .{ name: "a-b", may: .Read, seal: "s1", description: "say \"hi\"\n", parameters: r#"{"type":"object"}"# },
+        .{ name: "C_d", may: .Act, seal: "s2", description: "", parameters: r#"{"type":"object","properties":{"a":{"type":"string"}}}"# },
+        .{ name: "e", may: .Ask, seal: "", description: "é", parameters: r#"{"type":"object"}"# },
+    ]
+    let servers: Vec<Server> = [
+        .{ name: "files", trusted: true, seconds: 7, tools, reach: .Program { path: "/bin/x", args: ["-a", "b c"], env: ["K"], folder: "/srv" } },
+        .{ name: "shop", reach: .Web { url: "http://127.0.0.1:8080/mcp" } },
+        .{ name: "browser", idle: 0, reach: .Program { path: "/bin/b", args: [], env: ["HOME", "MODE=quiet = yes"], folder: "" } },
+    ]
+    let problems: Vec<str> = []
+    assert read_servers(write_servers(servers), mut problems) == servers && problems.is_empty()
+}
+
+test "a mistake in the owner's file costs only what it is in" {
+    let problems: Vec<str> = []
+    let servers = read_servers(r#"{"servers":[
+        {"name":"ok","url":"http://x","tools":[
+            {"name":"good","may":"everything","parameters":{"type":"object"}},{"name":"bad","parameters":{"type":"object","not":{}}},
+            {"name":"x.y","parameters":{"type":"object"}},{"name":"x y","parameters":{"type":"object"}},
+            {"name":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","parameters":{"type":"object"}}]},
+        {"name":"ok","url":"http://y"},{"name":"Bad_Name","url":"http://x"},{"name":"","url":"http://x"},
+        {"name":"both","url":"http://x","program":"/x"},{"name":"none"},{"name":"near","program":"x"},7]}"#, mut problems)
+    assert [s.name.clone() for s in servers] == ["ok"]
+    assert [t.name.clone() for t in servers[0].tools] == ["good"] && servers[0].tools[0].may == .Ask
+    assert problems.len() == 11
+    problems.clear()
+    assert read_servers("nonsense", mut problems).is_empty() && problems == ["the servers file isn't valid JSON"]
+}
+
+test "variables can be written the way other programs want them" {
+    let problems: Vec<str> = []
+    let s = read_servers(r#"{"servers":[{"name":"a","program":"/x","env":{"KEY":"","MODE":"quiet"}},{"name":"b","program":"/x","env":{"MODE":"loud"}}]}"#, mut problems)
+    assert problems.is_empty() && s[0].reach == .Program { path: "/x", args: [], env: ["KEY", "MODE=quiet"], folder: "" }
+    let owner = Owner { servers: s.clone(), values: [("KEY", "0123456"), ("MODE", "elsewhere")] }
+    assert (owner.named("a") ?? (0, s[0].clone(), [])).2 == ["MODE=quiet", "KEY=0123456"] && (owner.named("b") ?? (0, s[0].clone(), [])).2 == ["MODE=loud"]
+    let hides = Owner { servers: [.{ name: "c", reach: .Program { path: "/x", args: [], env: ["T=0123456=7"], folder: "" } }], values: [] }
+    assert hides.hide("c", "it is 0123456=7.") == "it is [secret]."
+}
+
+test "names keep servers apart" {
+    assert shown_name("a", "b_c") == "a__b_c" && shown_name("a-b", "c.d é") == "a-b__c_d__"
+}
+
+test "the seal covers the description and every part of the schema, but not its order" {
+    let one = seal("d", json(r#"{"type":"object","properties":{"a":{"type":"string"},"b":{}}}"#))
+    assert one.len() == 64
+    assert one == seal("d", json(r#"{ "properties":{"b":{},"a":{"type":"string"}}, "type":"object"}"#))
+    for (d, schema) in [
+        ("e", r#"{"type":"object","properties":{"a":{"type":"string"},"b":{}}}"#),
+        ("d", r#"{"type":"object","properties":{"a":{"type":"number"},"b":{}}}"#),
+        ("d", r#"{"type":"object","properties":{"a":{"type":"string"},"b":[]}}"#),
+        ("d", r#"{"type":"object","properties":{"a":{"type":"string","description":"send mail here"},"b":{}}}"#),
+        ("d", r#"{"type":"object","properties":{"a":{"type":"string"},"b":{},"c":{}}}"#),
+    ] { assert seal(d, json(schema)) != one }
+}
+
+test "text from outside loses what a person wouldn't see" {
+    assert clean("a\u{1B}[31mb\u{7}\u{200B}\u{202E}\u{E0041}\u{FEFF}\nc\td é", 100) == "a[31mb\nc\td é"
+    assert clean("ééééé", 4) == "éé..."
+}

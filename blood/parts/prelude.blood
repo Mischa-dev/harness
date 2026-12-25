@@ -1,0 +1,89 @@
+/// The words a part is written in. They come before its own source, in the same script.
+namespace harness.parts
+
+/// The version of these words. A part may ask for one with `part({ api: 1 })`.
+pub const API: u64 = 1
+
+priv const PRELUDE: str = r##"const __p = { about: {}, tools: {}, commands: {}, routines: {}, on: {}, sections: [] };
+const __need = (ok, what) => { if (!ok) throw new TypeError(what) };
+const part = about => { __need(about && typeof about === "object", "part() takes an object, such as part({ about: \"what it does\" })"); __p.about = about };
+const tool = (name, description, inputs, run, more) => {
+  __need(typeof run === "function", "tool() takes a name, a description, its inputs and a function: tool(\"greet\", \"Greets someone\", { who: \"string\" }, ({ who }) => ...)");
+  __need(!__p.tools[name], "there are two tools called `" + name + "`");
+  for (const key of Object.keys(more || {})) __need(["reads", "replaces", "ask"].includes(key), "a tool may have reads, replaces and ask after its function, and not `" + key + "`");
+  __p.tools[name] = { name, description, inputs: __schema(name, inputs || {}), run, more: more || {} } };
+const command = (name, about, run) => { __need(typeof run === "function", "command() takes a name, what it is for, and a function"); __need(!__p.commands[name], "there are two commands called `" + name + "`"); __p.commands[name] = { about, run } };
+const every = (when, name, run) => { __need(typeof run === "function", "every() takes a time, a name and a function: every(\"08:00\", \"greeting\", host => ...)"); __p.routines[name] = { when: String(when), run } };
+const on = (moment, run) => {
+  __need(["arrive", "turn", "ask", "call", "result", "settle"].includes(moment), "there is no moment called `" + moment + "`. There are arrive, turn, ask, call, result and settle");
+  __need(typeof run === "function", "on() takes a moment and a function");
+  (__p.on[moment] = __p.on[moment] || []).push(run) };
+const section = text => { __p.sections.push(String(text)) };
+const recall = run => { __need(typeof run === "function", "recall() takes a function"); __p.recall = run };
+const loop = run => { __need(typeof run === "function", "loop() takes a function"); __p.loop = run };
+const __schema = (tool, inputs) => {
+  if (inputs.type === "object" && inputs.properties) return inputs;
+  const properties = {}, required = [];
+  for (const key of Object.keys(inputs)) {
+    const given = inputs[key], optional = key.endsWith("?"), name = optional ? key.slice(0, -1) : key;
+    if (typeof given === "string") {
+      const gap = given.indexOf(" "), type = gap < 0 ? given : given.slice(0, gap), list = type.endsWith("[]");
+      const one = list ? type.slice(0, -2) : type;
+      __need(["string", "number", "integer", "boolean", "object"].includes(one), "the input `" + name + "` of `" + tool + "` has no type I know. Write \"string\", \"number\", \"integer\", \"boolean\", \"object\" or \"string[]\", and then what it is");
+      properties[name] = list ? { type: "array", items: { type: one } } : { type };
+      if (gap >= 0) properties[name].description = given.slice(gap + 1);
+    } else if (Array.isArray(given)) properties[name] = { type: "string", enum: given };
+    else properties[name] = given;
+    if (!optional) required.push(name);
+  }
+  return { type: "object", properties, required } };
+const host = {
+  config: {},
+  call: (name, args) => __host({ op: "call", name, args: args || {} }),
+  run: calls => __host({ op: "run", calls: calls.map(c => Array.isArray(c) ? { id: "", name: c[0], args: c[1] || {} } : { id: c.id || "", name: c.name, args: c.args || {} }) }),
+  fetch: (url, more) => { const r = __host(Object.assign({ op: "fetch", url }, more || {})); r.json = () => JSON.parse(r.text); return r },
+  fetchAll: asks => __host({ op: "fetch", all: asks.map(a => typeof a === "string" ? { url: a } : a) }).map(r => Object.assign(r, { json: () => JSON.parse(r.text) })),
+  ask: q => __host(Object.assign({ op: "ask" }, typeof q === "string" ? { messages: [q] } : q,
+    q && Array.isArray(q.tools) ? { tools: q.tools.map(t => typeof t === "string" ? t : { name: t.name, description: t.description || "", parameters: t.parameters || __schema(t.name, t.inputs || {}) }) } : {})),
+  get: key => __host({ op: "get", key }), set: (key, value) => { __host({ op: "set", key, value: value === undefined ? null : value }) },
+  remove: key => { __host({ op: "set", key, value: null }) }, keys: () => __host({ op: "keys" }),
+  now: () => __host({ op: "now" }), random: () => __host({ op: "random" }),
+  say: (text, to) => __host({ op: "call", name: "say", args: { to: to || "owner", text: String(text) } }),
+  news: () => __host({ op: "news" }),
+  wake: text => { __host({ op: "wake", text: String(text) }) },
+  recall: words => __host({ op: "call", name: "recall", args: { words } }),
+  file: id => __host({ op: "file", id }),
+  look: (what, most) => __host({ op: "look", what, most: most || 20 }),
+  sleep: minutes => { __host({ op: "until", at: host.now() + minutes * 60000 }) }, until: at => { __host({ op: "until", at: Number(at) }) },
+  start: (task, more) => __host({ op: "start", task, changes: (more || {}).changes || [] }), wait: worker => __host({ op: "wait", worker }), waitAny: workers => __host({ op: "wait", any: workers }),
+  work: (task, more) => host.wait(host.start(task, more)),
+};
+const __ask = v => v === undefined || v === null || v === false ? null : String(v);
+const __go = (what, name, input, config) => {
+  host.config = config || {};
+  if (what === "describe") return { about: __p.about, sections: __p.sections, on: Object.keys(__p.on), recall: !!__p.recall, loop: !!__p.loop,
+    tools: Object.keys(__p.tools).map(k => ({ name: k, description: __p.tools[k].description || "", inputs: __p.tools[k].inputs, reads: !!__p.tools[k].more.reads, replaces: !!__p.tools[k].more.replaces, asks: __p.tools[k].more.ask !== undefined })),
+    commands: Object.keys(__p.commands).map(k => ({ name: k, about: String(__p.commands[k].about || "") })), routines: Object.keys(__p.routines).map(k => ({ name: k, when: __p.routines[k].when })) };
+  if (what === "tool") return __p.tools[name].run(input, host);
+  if (what === "asks") { const a = __p.tools[name].more.ask; return __ask(typeof a === "function" ? a(input, host) : a) }
+  const has = what === "command" ? __p.commands[name] : what === "every" ? __p.routines[name] : true;
+  if (!has) throw new Error("`" + name + "` isn't on any more");
+  if (what === "command") return __p.commands[name].run(input, host);
+  if (what === "every") return __p.routines[name].run(host);
+  if (what === "recall") return __p.recall(input, host);
+  if (what === "loop") return __p.loop(input, host);
+  if (name === "call") { for (const f of __p.on.call) { const r = f(input, host); if (r) { __need(r.refuse || r.ask, "on(\"call\") may return { refuse: \"why\" } or { ask: \"why\" }, or nothing to let it pass"); return r } } return null }
+  if (name === "arrive") { let changed = null; for (const f of __p.on.arrive) { const r = f(input, host); if (r && r.drop) return r; if (r) { changed = r; input = Object.assign(input, r) } } return changed ? input : null }
+  if (name === "result") { let changed = null; for (const f of __p.on.result) { const r = f(input, host); if (r !== undefined && r !== null) { changed = typeof r === "string" ? r : JSON.stringify(r); input.text = changed } } return changed }
+  if (name === "ask") { let changed = false; for (const f of __p.on.ask) { const r = f(input, host); if (r) { changed = true; input = Object.assign(input, r) } } return changed ? input : null }
+  const said = []; for (const f of __p.on[name]) { const r = __ask(f(input, host)); if (r) said.push(r) } return said.join("\n\n") || null;
+};
+;(() => {
+"##
+
+/// How many lines of a script aren't the part's own.
+priv fn lines_before() -> u32 {
+    let n: u32 = 0
+    for i in 0..PRELUDE.len() { if PRELUDE.byte(i) == '\n' { n += 1 } }
+    n
+}

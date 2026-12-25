@@ -1,0 +1,80 @@
+/// Validation of what a tool is called with, against its JSON Schema. It knows types, properties, required
+/// ones, lists and fixed choices. Anything else a schema says is for the model to read, and the tool to check.
+namespace harness.policy
+
+/// The arguments don't fit the schema. The text is shown to the model.
+@derive(Eq)
+pub struct Misfit {
+    pub problem: str
+}
+
+/// Checks strictly, so a malformed call never reaches a tool.
+pub fn validate(schema: std.json.Value, arguments: std.json.Value) fails { Misfit } {
+    if !(arguments is .Object { .. }) { fail Misfit { problem: "arguments must be a JSON object" } }
+    check_object("", schema, arguments)?
+}
+
+/// `inside` is the path to it with a dot at its end, or empty for the arguments themselves.
+priv fn check_object(inside: str, schema: std.json.Value, v: std.json.Value) fails { Misfit } {
+    let .Object { keys, values } = v else { return }
+    if schema.get_view("required") is .Some(required) {
+        for i in 0..required.len() {
+            if required.at_view(i) is .Some(entry) && entry.as_str_view() is .Some(name) && v.get_view(name) is .None {
+                fail Misfit { problem: "missing required argument `$inside$name`" }
+            }
+        }
+    }
+    for i in 0..keys.len() {
+        let name: view str = keys.get(i)
+        // One reader could take the first of two values and another the last.
+        for j in 0..i {
+            if keys.get(j) == name { fail Misfit { problem: "argument `$inside$name` is given twice" } }
+        }
+        if property(schema, name) is .Some(spec) { check("$inside$name", spec, values.get(i))? } else if is_closed(schema, inside == "") {
+            fail Misfit { problem: "unknown argument `$inside$name`" }
+        }
+    }
+}
+
+priv fn property(schema: std.json.Value, name: str) -> Option<view std.json.Value> from { schema } {
+    let .Some(properties) = schema.get_view("properties") else { return .None }
+    properties.get_view(name)
+}
+
+priv fn text_field(v: std.json.Value, key: str) -> Option<str> {
+    if v.get_view(key) is .Some(field) { field.as_str() } else { .None }
+}
+
+/// Whether there may be nothing but what the schema names. If it doesn't say, that holds for the arguments themselves, and
+/// an object inside them may have more.
+priv fn is_closed(schema: std.json.Value, outermost: bool) -> bool {
+    if schema.get_view("additionalProperties") is .Some(more) { if more is .Bool { value } { return !value } }
+    outermost
+}
+
+priv fn check(name: str, spec: std.json.Value, v: std.json.Value) fails { Misfit } {
+    if spec.get_view("enum") is .Some(choices) {
+        for i in 0..choices.len() { if choices.at_view(i) is .Some(c) && c == v { return } }
+        fail Misfit { problem: "argument `$name` must be one of ${std.json.encode(choices.to_owned())}" }
+    }
+    // Without a type, or with a choice of them, it is up to the tool.
+    let expected = text_field(spec, "type") ?? { return }
+    let fits = match expected {
+        "string" => v.is_str()
+        "integer" => v.as_i64().is_some() || v.as_u64().is_some()
+        "number" => v.is_number()
+        "boolean" => v.is_bool()
+        "object" => {
+            check_object("$name.", spec, v)?
+            v is .Object { .. }
+        }
+        "array" => {
+            if v.is_array() && spec.get_view("items") is .Some(items) {
+                for i in 0..v.len() { if v.at_view(i) is .Some(item) { check("$name[$i]", items, item)? } }
+            }
+            v.is_array()
+        }
+        _ => fail Misfit { problem: "schema for `$name` uses unsupported type $expected" }
+    }
+    if !fits { fail Misfit { problem: "argument `$name` must be ${if expected == "integer" || expected == "object" || expected == "array" { "an" } else { "a" }} $expected" } }
+}

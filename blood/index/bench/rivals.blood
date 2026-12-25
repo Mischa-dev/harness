@@ -1,0 +1,375 @@
+/// The search there was, and the designs that lost to the one in `index`, on the same past.
+namespace harness.index_bench
+
+/// The search that `recall` does today, without reading the log: each text is made lowercase and
+/// looked through for each word.
+fn today(texts: Vec<str>, query: str, limit: u64) -> Vec<u64> {
+    let words: Vec<str> = []
+    for w in query.lower().split(" ") { if w.len() > 1 && !words.contains(w) && words.len() < 16 { words.push(w.clone()) } }
+    let having: Vec<u64> = [0 for _ in words]
+    let found: Vec<(u64, u64)> = []
+    for n in 0..texts.len() {
+        let lower = texts[n].lower()
+        let has: u64 = 0
+        for i in 0..words.len() { if lower.contains(words[i]) { has = has | (1u64 << i); having[i] += 1 } }
+        if has != 0 { found.push((n, has)) }
+    }
+    best_of(found, having, limit)
+}
+
+/// Orders messages as `recall` does: the most words, then the rarest, then the newest.
+fn best_of(found: Vec<(u64, u64)>, having: Vec<u64>, limit: u64) -> Vec<u64> {
+    let ranked: Vec<(f64, u64)> = []
+    for f in found {
+        let score: f64 = 0.0
+        for i in 0..having.len() { if f.1 & (1u64 << i) != 0 { score += 1.0 / having[i].to_f64() + 1.0 } }
+        ranked.push((score, f.0))
+    }
+    ranked.sort_by { a, b => if a.0 == b.0 { b.1.cmp(a.1) } else { b.0.cmp(a.0) } }
+    [r.1 for r in ranked.slice(0, std.num.min<u64>(ranked.len(), limit))]
+}
+
+/// All texts in lowercase after each other, with where each starts, and for every 64 messages which
+/// words may be in them: 16,384 bits, of which each word sets three.
+struct Stream { text: Vec<u8>, starts: Vec<u64>, signs: Vec<u64> }
+
+const GROUP: u64 = 64
+const SIGN: u64 = 256
+
+fn Stream.of(texts: Vec<str>) -> Stream {
+    let s = Stream { text: [], starts: [], signs: Vec.filled((texts.len() + GROUP - 1) / GROUP * SIGN, 0) }
+    for n in 0..texts.len() {
+        s.starts.push(s.text.len())
+        let low = texts[n].lower()
+        s.text.push_str(low)
+        s.text.push(0)
+        for w in plain_words(low) { for bit in signs_of(w) { set_bit(mut s.signs, n / GROUP * SIGN * 64 + bit) } }
+    }
+    s.starts.push(s.text.len())
+    s
+}
+
+/// The words of a made-up message.
+fn plain_words(low: str) -> Vec<str> { low.replace(",", "").replace(".\n", " ").split(" ") }
+
+fn signs_of(word: str) -> [u64; 3] {
+    let hash = std.hash.wyhash(word, 0)
+    [hash % (SIGN * 64), (hash >> 20) % (SIGN * 64), (hash >> 40) % (SIGN * 64)]
+}
+
+fn set_bit(mut bits: Vec<u64>, at: u64) { bits[at / 64] = bits[at / 64] | (1u64 << (at % 64)) }
+
+/// Looks through all text for each word, or only through the groups whose signs say it may be there.
+/// With signs only whole words can be found.
+fn Stream.search(s: Stream, query: str, limit: u64, signs: bool) -> Vec<u64> {
+    let words = [w.clone() for w in query.split(" ") if w.len() > 1]
+    let having: Vec<u64> = [0 for _ in words]
+    let docs = s.starts.len() - 1
+    let has: Vec<u64> = Vec.filled(docs, 0)
+    for i in 0..words.len() {
+        let marks = signs_of(words[i])
+        for g in 0..(docs + GROUP - 1) / GROUP {
+            if signs && (marks.any { m => (s.signs[g * SIGN + m / 64] >> (m % 64)) & 1 == 0 }) { continue }
+            let n = g * GROUP
+            let end = s.starts[std.num.min<u64>(n + GROUP, docs)]
+            let at = s.starts[n]
+            while at < end {
+                at = std.bytes.find(s.text, at, end, words[i])
+                if at == end { break }
+                while s.starts[n + 1] <= at { n += 1 }
+                has[n] = has[n] | (1u64 << i)
+                having[i] += 1
+                at = s.starts[n + 1]
+            }
+        }
+    }
+    best_of([(n, has[n]) for n in 0..docs if has[n] != 0], having, limit)
+}
+
+/// Ways to write the messages that have a word. Each gives a list of numbers in ascending order as
+/// bytes, and sets a bit for each from the bytes. They're written for this comparison alone and trust
+/// their bytes.
+enum Code { Varint, Packed, EliasFano, Rice }
+
+fn write_code(code: Code, list: Vec<u32>, docs: u64, mut out: Vec<u8>) {
+    let n = list.len()
+    let bits = Bits {}
+    match code {
+        .Varint => {
+            let last: u64 = 0
+            for x in list {
+                let gap = x.to_u64() - last
+                last = x.to_u64()
+                while gap >= 128 { out.push((gap & 127 | 128).to_u8()); gap = gap >> 7 }
+                out.push(gap.to_u8())
+            }
+        }
+        .Packed => {
+            // Blocks of 128 gaps, each as wide as the widest.
+            let last: u64 = 0
+            for b in 0..(n + 127) / 128 {
+                let gaps: Vec<u64> = []
+                let widest: u64 = 0
+                for i in b * 128..std.num.min<u64>(n, b * 128 + 128) {
+                    gaps.push(list[i].to_u64() - last)
+                    last = list[i].to_u64()
+                    widest = widest | gaps[gaps.len() - 1]
+                }
+                let width = 64 - widest.leading_zeros()
+                out.push(width.to_u8())
+                for g in gaps { bits.put(mut out, g, width) }
+                bits.flush(mut out)
+            }
+        }
+        .EliasFano => {
+            let low = low_bits(docs / n)
+            for x in list { bits.put(mut out, x.to_u64() & ((1u64 << low) - 1), low) }
+            bits.flush(mut out)
+            let at: u64 = 0
+            for x in list {
+                let high = x.to_u64() >> low
+                while at < high { bits.put(mut out, 0, 1); at += 1 }
+                bits.put(mut out, 1, 1)
+            }
+            bits.flush(mut out)
+        }
+        .Rice => {
+            let low = low_bits(docs * 11 / (n * 16))
+            let next: u64 = 0
+            for x in list {
+                let gap = x.to_u64() - next
+                next = x.to_u64() + 1
+                for _ in 0..gap >> low { bits.put(mut out, 1, 1) }
+                bits.put(mut out, 0, 1)
+                bits.put(mut out, gap & ((1u64 << low) - 1), low)
+            }
+            bits.flush(mut out)
+        }
+    }
+}
+
+@overflow(wrap)
+fn read_code(code: Code, b: [u8], at: u64, n: u64, docs: u64, mut out: [u64]) {
+    match code {
+        .Varint => {
+            let i = at
+            let x: u64 = 0
+            for _ in 0..n {
+                let c = b[i].to_u64()
+                i += 1
+                let gap = c & 127
+                let shift: u64 = 7
+                while c >= 128 { c = b[i].to_u64(); i += 1; gap = gap | ((c & 127) << shift); shift += 7 }
+                x += gap
+                out[x >> 6] = out[x >> 6] | (1u64 << (x & 63))
+            }
+        }
+        .Packed => {
+            let i = at
+            let x: u64 = 0
+            let left = n
+            while left > 0 {
+                let count = std.num.min<u64>(left, 128)
+                let width = b[i].to_u64()
+                i += 1
+                let mask = (1u64 << width) - 1
+                for k in 0..count {
+                    let bit = k * width
+                    x += (std.bytes.load_u64_le(b, i + (bit >> 3)) >> (bit & 7)) & mask
+                    out[x >> 6] = out[x >> 6] | (1u64 << (x & 63))
+                }
+                i += (count * width + 7) / 8
+                left -= count
+            }
+        }
+        .EliasFano => {
+            let low = low_bits(docs / n)
+            let mask = (1u64 << low) - 1
+            let highs = at + (n * low + 7) / 8
+            let i: u64 = 0
+            let word: u64 = 0
+            while i < n {
+                let ones = std.bytes.load_u64_le(b, highs + word * 8)
+                while ones != 0 && i < n {
+                    let high = word * 64 + ones.trailing_zeros() - i
+                    ones = ones & (ones - 1)
+                    let bit = i * low
+                    let x = (high << low) | ((std.bytes.load_u64_le(b, at + (bit >> 3)) >> (bit & 7)) & mask)
+                    out[x >> 6] = out[x >> 6] | (1u64 << (x & 63))
+                    i += 1
+                }
+                word += 1
+            }
+        }
+        .Rice => {
+            let low = low_bits(docs * 11 / (n * 16))
+            let mask = (1u64 << low) - 1
+            let bit = at * 8
+            let next: u64 = 0
+            for _ in 0..n {
+                let ahead = std.bytes.load_u64_le(b, bit >> 3) >> (bit & 7)
+                let high = (~ahead).trailing_zeros()
+                while high + low >= 57 && (std.bytes.load_u64_le(b, (bit + high) >> 3) >> ((bit + high) & 7)) & 1 == 1 { high += 1 }
+                let after = bit + high + 1
+                let x = next + (high << low) + ((std.bytes.load_u64_le(b, after >> 3) >> (after & 7)) & mask)
+                bit = after + low
+                out[x >> 6] = out[x >> 6] | (1u64 << (x & 63))
+                next = x + 1
+            }
+        }
+    }
+}
+
+fn low_bits(gap: u64) -> u64 { if gap == 0 { 0 } else { 63 - gap.leading_zeros() } }
+
+struct Bits { held: u64 = 0, count: u64 = 0 }
+
+fn Bits.put(mut b: Bits, mut out: Vec<u8>, x: u64, count: u64) {
+    b.held = b.held | (x << b.count)
+    b.count += count
+    while b.count >= 8 { out.push((b.held & 255).to_u8()); b.held = b.held >> 8; b.count -= 8 }
+}
+
+fn Bits.flush(mut b: Bits, mut out: Vec<u8>) {
+    if b.count > 0 { out.push((b.held & 255).to_u8()) }
+    b.held = 0
+    b.count = 0
+}
+
+/// For each word, the messages that have it.
+fn lists_of(docs: u64) -> (Map<str, u64>, Vec<Vec<u32>>) {
+    let known: Map<str, u64> = Map.new()
+    let lists: Vec<Vec<u32>> = []
+    for n in 0..docs {
+        for w in plain_words(message(n).text.lower()) {
+            let i = known.lookup(w) ?? lists.len()
+            if i == lists.len() { known.insert(w.clone(), i); lists.push([]) }
+            let size = lists[i].len()
+            if size == 0 || lists[i][size - 1] != n.to_u32() { lists[i].push(n.to_u32()) }
+        }
+    }
+    (move known, move lists)
+}
+
+/// Size and speed of each code over all words that are in 2 messages or more, but too few for a bit
+/// per message, and over the most common of those.
+fn compare_codes(docs: u64, lists: Vec<Vec<u32>>) needs { std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let some = [i for i in 0..lists.len() if lists[i].len() >= 2 && lists[i].len() < docs / 16]
+    let widest: u64 = 0
+    let total: u64 = 0
+    for k in 0..some.len() { total += lists[some[k]].len(); if lists[some[k]].len() > lists[some[widest]].len() { widest = k } }
+    let most = lists[some[widest]].len()
+    let bits: Vec<u64> = Vec.filled(docs / 64 + 1, 0)
+    for code in [Code.Varint, Code.Packed, Code.EliasFano, Code.Rice] {
+        let out: Vec<u8> = []
+        let at: Vec<u64> = []
+        for i in some { at.push(out.len()); write_code(code, lists[i], docs, mut out) }
+        let size = out.len()
+        for _ in 0..16u64 { out.push(0) }
+        let took: Vec<u64> = []
+        let one: Vec<u64> = []
+        for _ in 0..9u64 {
+            let began = std.sys.Clock.now()
+            for k in 0..some.len() { read_code(code, out, at[k], lists[some[k]].len(), docs, mut bits.view_of_mut()) }
+            took.push(std.sys.Clock.now() - began)
+            began = std.sys.Clock.now()
+            read_code(code, out, at[widest], most, docs, mut bits.view_of_mut())
+            one.push(std.sys.Clock.now() - began)
+        }
+        took.sort()
+        one.sort()
+        let name = match code { .Varint => "varint gaps", .Packed => "packed blocks of 128", .EliasFano => "elias-fano", .Rice => "rice gaps" }
+        say("{\"docs\":$docs,\"what\":\"code\",\"code\":\"$name\",\"places\":$total,\"bytes\":$size,\"ps_per_place\":${took[4] * 1_000 / total},\"common_places\":$most,\"common_ps_per_place\":${one[4] * 1_000 / most}}")?
+    }
+}
+
+/// Adds each word's weight to a number per message, and then looks for the best. It gets its lists
+/// ready to use, so this is without the time to read them.
+fn add_up(lists: Vec<Vec<u32>>, asked: Vec<u64>, docs: u64, limit: u64) -> Vec<(f64, u64)> {
+    let scores: Vec<f64> = Vec.filled(docs, 0.0)
+    for i in asked {
+        let worth = 1.0 + 1.0 / lists[i].len().to_f64()
+        for d in lists[i] { scores[d.to_u64()] += worth }
+    }
+    let best: Vec<(f64, u64)> = []
+    for back in 0..docs {
+        let d = docs - 1 - back
+        if scores[d] > 0.0 && (best.len() < limit || scores[d] > best[best.len() - 1].0) { best.insert_top_k((scores[d], d), limit) { a, b => a.0 > b.0 } }
+    }
+    best
+}
+
+fn time_searches(docs: u64, name: str, count: u64, kinds: [str], run: str -> u64) needs { std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    for kind in kinds {
+        let took: Vec<u64> = []
+        let hits: u64 = 0
+        for i in 0..count {
+            let q = query(kind, i)
+            let began = std.sys.Clock.now()
+            hits += run(q)
+            took.push(std.sys.Clock.now() - began)
+        }
+        say("{\"docs\":$docs,\"what\":\"rival\",\"rival\":\"$name\",\"kind\":\"$kind\",${times(mut took)},\"hits\":${hits / count}}")?
+    }
+}
+
+fn rivals(docs: u64) needs { std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let kinds: [str; 4] = ["rare", "common", "mixed", "sixteen"]
+    let (known, lists) = lists_of(docs)
+    compare_codes(docs, lists)?
+    time_searches(docs, "a number per message", 100, kinds) { q =>
+        add_up(lists, [known.lookup(w) ?? 0 for w in q.split(" ") if known.contains(w)], docs, 8).len()
+    }?
+    lists.clear()
+    known.clear()
+    let texts = [message(n).text.clone() for n in 0..docs]
+    let began = std.sys.Clock.now()
+    let s = Stream.of(texts)
+    say("{\"docs\":$docs,\"what\":\"stream\",\"text_bytes\":${s.text.len()},\"sign_bytes\":${s.signs.len() * 8},\"ms\":${(std.sys.Clock.now() - began) / 1_000_000}}")?
+    // The slow ones get fewer turns when there's more to go through.
+    let count = std.num.max<u64>(std.num.min<u64>(1_000_000 / docs, 100), 5)
+    time_searches(docs, "today", count, kinds) { q => today(texts, q, 8).len() }?
+    time_searches(docs, "all text", count, kinds) { q => s.search(q, 8, false).len() }?
+    time_searches(docs, "signs", count, kinds) { q => s.search(q, 8, true).len() }?
+}
+
+/// How well each search finds a message again. Each query has two words of one message that aren't
+/// among the most common, and none, one or three that are everywhere. The last is more like a
+/// question, and the first like what a model asks for when it picks its words. It says how often that
+/// message comes first, how often it's among eight, and the mean of one over its place.
+fn finds(docs: u64) needs { std.sys.Stdio } fails { std.sys.IoError, harness.index.Problem } {
+    let texts: Vec<str> = []
+    let b = harness.index.Builder.new()
+    for n in 0..docs { let m = message(n); b.add(n, m.time, m.text)?; texts.push(m.text.clone()) }
+    let bytes = b.seal()?
+    let segment = harness.index.Segment.open(bytes)?
+    let common: Set<str> = Set.new()
+    for rank in 1..200u64 { let _ = common.insert(word(rank)) }
+    for fill in [0u64, 1, 3] {
+        let r = std.rand.seeded(5)
+        let score: Vec<(str, u64, u64, f64)> = [("today", 0, 0, 0.0), ("index, most", 0, 0, 0.0), ("index, rare", 0, 0, 0.0)]
+        let count: u64 = 500
+        for _ in 0..count {
+            let n: u64 = 0
+            let own: Vec<str> = []
+            while own.len() < 2 || own.len() > 60 {
+                n = r.below(docs)
+                own = [w.clone() for w in plain_words(texts[n].lower()) if w.len() > 2 && !common.contains(w)]
+            }
+            let q = "${own[r.below(own.len())]} ${own[r.below(own.len())]}"
+            for _ in 0..fill { q.push(" ${word(1 + r.below(30))}") }
+            for i in 0..3u64 {
+                let ids = if i == 0 { today(texts, q, 8) } else {
+                    [h.id for h in harness.index.search([segment], [], q, .{ rank: if i == 1 { .Most } else { .Rare } })?.hits]
+                }
+                for place in 0..ids.len() {
+                    if ids[place] != n { continue }
+                    if place == 0 { score[i].1 += 1 }
+                    score[i].2 += 1
+                    score[i].3 += 1.0 / (place + 1).to_f64()
+                }
+            }
+        }
+        for s in score { say("{\"docs\":$docs,\"what\":\"finds\",\"common_words\":$fill,\"how\":\"${s.0}\",\"queries\":$count,\"first\":${s.1},\"among_eight\":${s.2},\"mean_reciprocal_rank\":${s.3 / count.to_f64()}}")? }
+    }
+}

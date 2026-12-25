@@ -1,0 +1,146 @@
+/// An agent's life in words for its owner.
+namespace harness.full
+
+/// Dim when someone is looking, and plain when it goes to a file.
+fn dim(text: str, color: bool) -> str { if color { "\u{1b}[2m$text\u{1b}[0m" } else { text.clone() } }
+
+fn bold(text: str, color: bool) -> str { if color { "\u{1b}[1m$text\u{1b}[0m" } else { text.clone() } }
+
+
+fn plain(text: str) -> str { harness.line.plain(text) }
+
+fn brief(text: str) -> str { harness.line.brief(text) }
+
+fn dollars(millionths: u64) -> str { harness.line.dollars(millionths) }
+
+/// A piece of an agent's life, as its owner sees it. `who` is empty for what the runtime notes.
+struct Said {
+    who: str = ""
+    text: str
+    /// The call that needs a yes.
+    needs_yes: u64 = 0
+}
+
+priv fn note(text: str) -> Vec<Said> { [.{ text: text.clone() }] }
+
+/// What an event was, or nothing if it only matters to the runtime.
+fn told(name: str, e: harness.core.Event) -> Vec<Said> {
+    match e {
+        .Heard { from, text, trust, .. } => if trust == .Outside { note("$from wrote from outside. A reader looks at it first.") } else { [.{ who: if trust == .Owner { "you" } else { plain(from) }, text: plain(harness.kept.for_people(text)) }] }
+        .Digested { account, .. } => note("the reader says: ${brief(account)}")
+        .Attached { .. } => []
+        .Replied { reply, .. } => {
+            let out: Vec<Said> = []
+            if reply.words() != "" { out.push(.{ who: name.clone(), text: plain(reply.words()) }) }
+            for p in reply.parts {
+                if p is .Call { name: tool, arguments, .. } {
+                    let to_owner = if tool == harness.core.SAY { owner_hears(arguments) } else { "" }
+                    out.push(if to_owner != "" { .{ who: name.clone(), text: plain(to_owner) } } else { .{ text: "$tool ${brief(arguments)}" } })
+                }
+            }
+            out
+        }
+        .Failed { why, .. } => note(match why {
+            .Busy => "the model is busy. It is asked again later"
+            .Rejected => "the model's provider refuses this request"
+            .Interrupted => "it stopped thinking, because something urgent came"
+            .Lost => "it was thinking when the harness stopped"
+        })
+        .Refused { said } => note("the model's provider refuses this request${if said == "" { "" } else { ": $said" }}")
+        .Finished { text, failed: true, .. } => note("failed: ${brief(text)}")
+        .Held { call, why, .. } => [.{ text: "needs your yes: $why", needs_yes: call }]
+        .Answered { call, yes } => note(if yes { "you said yes to $call" } else { "you said no to $call" })
+        .Noted { key, text } => note("noted $key: ${brief(text)}")
+        .Forgot { key } => note("forgot $key")
+        .Fired { key, .. } => note("it was time for $key")
+        .Hired { worker } => note("worker ${worker.n} started: ${brief(worker.task)}")
+        .Returned { worker, text, cost } => note("worker $worker is done (${dollars(cost)}): ${brief(text)}")
+        .Halted => note("you stopped it")
+        .GaveUp => note("it gave up: too many steps")
+        .Paused { why } => note("paused, because $why. /resume to go on")
+        .Resumed => note("goes on")
+        .Closing => note("a new conversation starts, with a handoff")
+        _ => []
+    }
+}
+
+/// The words of a `say` call, if they are for the owner.
+priv fn owner_hears(arguments: str) -> str {
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(arguments)
+    if parsed is .Some(v) && harness.core.is_owner(harness.own.text(v, "to")) { harness.own.text(v, "text") } else { "" }
+}
+
+/// A call that waits for the owner's yes.
+struct Question { call: u64, tool: str, with: str }
+
+/// How an agent is doing.
+struct Standing {
+    name: str
+    what: str
+    questions: Vec<Question>
+    notes: Vec<harness.core.Note>
+    /// What is still to come, soonest first.
+    due: Vec<harness.core.Due>
+    /// Spent today, in millionths of a dollar, what it may spend, and in all.
+    today: u64
+    limit: u64
+    total: u64
+}
+
+fn standings(root: str) -> Vec<Standing>
+    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.settings.Problem } {
+    let home = harness.home.Home.read(root)?
+    let out: Vec<Standing> = []
+    let names = harness.host.agents_in(root)?
+    for (name, s) in states_of(root, names)? { out.push(standing(name, home.agent(name, now())?, s)) }
+    out
+}
+
+fn standing(name: str, me: harness.home.Agent, s: harness.core.State) -> Standing needs { std.sys.Clock } {
+    let what: Vec<str> = []
+    let questions = [Question { call: c.n, tool: c.name.clone(), with: plain(c.arguments) } for c in s.aside if c.phase is .Held { .. }]
+    for q in questions { what.push("needs your yes for ${q.tool} (${q.call})") }
+    if s.paused is .Some(why) { what.push("paused, because $why") } else if s.turn is .Some(_) || s.aside.any({ c => c.phase is .Started | .Allowed { .. } }) { what.push("at work") }
+    if !s.workers.is_empty() { what.push("${s.workers.len()} workers") }
+    let due = [d.clone() for d in s.due]
+    harness.small.sort(mut due) { a, b => a.at < b.at || a.at == b.at && a.key < b.key }
+    if !due.is_empty() && due[0].at != harness.core.NEWS { what.push("next reminder ${harness.core.clock_text(due[0].at + me.rules.offset.to_i64() * 60_000)}") }
+    if what.is_empty() { what.push("resting") }
+    let today = if s.budget.day == (now() + me.rules.offset.to_i64() * 60_000) / harness.core.DAY { s.budget.spent } else { 0 }
+    .{ name: name.clone(), what: std.text.join(what, ", "), questions, notes: [n.clone() for n in s.notes], due, today, limit: me.rules.daily_limit, total: s.budget.total }
+}
+
+/// How these are right now. Someone who was only just made has nothing to tell yet.
+fn states_of(root: str, names: Vec<str>) -> Vec<(str, harness.core.State)>
+    needs { std.sys.Fs } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt } {
+    let shared = harness.host.store_of(root)
+    let own: Vec<str> = []
+    for n in names { if harness.host.store_with(root, n)? != shared { own.push(n.clone()) } }
+    let out = states_in(shared, [n.clone() for n in names if !own.contains(n)])?
+    for n in own { for one in states_in(harness.host.store_with(root, n)?, [n.clone()])? { out.push((one.0.clone(), one.1.clone())) } }
+    harness.small.sort(mut out) { a, b => a.0 < b.0 }
+    out
+}
+
+priv fn states_in(folder: str, names: Vec<str>) -> Vec<(str, harness.core.State)>
+    needs { std.sys.Fs } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt } {
+    if !std.sys.Fs.exists("$folder/table")? { return [(n.clone(), harness.core.State {}) for n in names] }
+    let store = harness.store.look_at(folder)?
+    defer harness.store.put_away(move store)
+    let out: Vec<(str, harness.core.State)> = []
+    provide { harness.store.Shelf.Open(store) } {
+        for name in names { out.push((name.clone(), harness.agent.peek(name)? ?? harness.core.State {})) }
+    }
+    out
+}
+
+/// A line for each agent.
+fn status(root: str)
+    needs { Machine } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.settings.Problem, Oops } {
+    let color = std.sys.Stdio.is_tty(1)
+    let all = standings(root)?
+    say(if answers(socket_of(root)) { "Running.\n" } else { dim("Not running. Start it with: harness chat\n", color) })
+    for a in all {
+        say("${bold(a.name, color)}  ${a.what}  ${dim("${dollars(a.today)} of ${dollars(a.limit)} today, ${dollars(a.total)} in all", color)}\n")
+    }
+}

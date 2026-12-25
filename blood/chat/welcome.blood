@@ -1,0 +1,179 @@
+/// `harness` for the first time: from nothing to a conversation, with four questions.
+namespace harness.chat
+
+fn welcome(root: str) -> u8 needs { Machine } fails { Oops, harness.settings.Problem, std.sys.IoError } {
+    tell("There is nothing at $root yet, so this sets it up. It takes a minute, and ctrl-c leaves nothing behind.\n", NONE)
+    let color = wants_color()
+    let anthropic = std.sys.Env.var("ANTHROPIC_API_KEY") ?? ""
+    let openai = std.sys.Env.var("OPENAI_API_KEY") ?? ""
+    let guess = if anthropic == "" && openai != "" { "2" } else { "1" }
+    let found: Option<Found> = .None
+    while found is .None {
+        say("${strong("Whose models?", color)}\n  1  Anthropic\n  2  OpenAI\n  3  anything that speaks like OpenAI, such as a model on this machine\n")
+        let w: Option<Way> = .None
+        let provider = ""
+        while w is .None {
+            let said = line_of("1, 2, 3 or an address", guess)?
+            provider = match said { "1" => "anthropic", "2" => "openai", "3" => line_of("Its address, such as http://127.0.0.1:11434/v1", "")?, _ => said }
+            try { w = .Some(way_to(provider)?) } catch { Oops { what } => tell(what, WARN) }
+        }
+        let .Some(way) = w else { return 1 }
+        let known = if provider == "anthropic" { anthropic } else if provider == "openai" { openai } else { "" }
+        found = reach(root, way, if provider == "anthropic" { "ANTHROPIC_API_KEY" } else { "OPENAI_API_KEY" }, known, color)?
+        say("\n")
+    }
+    let .Some(Found { way, key, model }) = found else { return 1 }
+    let at_home = !way.upstream.starts_with("https://")
+
+    let cost = ("0", "0")
+    if !at_home {
+        say("\n${strong("What does it cost?", color)}\n")
+        tell("Dollars for a million tokens, in and out, as in the provider's price list. The daily limit counts with that, and without it nothing is counted.", NONE)
+        loop {
+            let parts = [p.clone() for p in harness.small.swap(harness.small.swap(line_of("Both numbers, or enter for later", "")?, "$$", ""), ",", " ").split(" ") if p != ""]
+            if parts.is_empty() { say("Then what it costs counts towards no limit, until you say so with: harness model price\n"); break }
+            if parts.len() == 2 && is_price(parts[0]) && is_price(parts[1]) { cost = (parts[0].clone(), parts[1].clone()); break }
+            say("Two numbers, such as: 3 15\n")
+        }
+    }
+
+    say("\n")
+    let agent = ""
+    loop {
+        agent = line_of("${strong("A name for your first agent", color)}", "ada")?
+        if harness.core.is_name(agent) { break }
+        say("Letters, digits, - and _ only.\n")
+    }
+    make_home(root, way, key, model, cost, agent, about_owner(color)?)?
+    tell("Everything is in $root. agents/$agent/agent.md says who $agent is, and is yours to write.\n", DIM)
+    if harness_does(root, ["up"])? != 0 { return 1 }
+    chat(root, agent)?
+}
+
+/// A model that can be used, and the key for it.
+struct Found { way: Way, key: str, model: str }
+
+/// The key and the model. Nothing if someone would rather start with another provider.
+priv fn reach(root: str, way: Way, name: str, from_outside: str, color: bool) -> Option<Found> needs { Machine } fails { Oops, harness.settings.Problem, std.sys.IoError } {
+    let at_home = !way.upstream.starts_with("https://")
+    let known = from_outside.clone()
+    let key = ""
+    let models: Vec<str> = []
+    say("\n")
+    loop {
+        if known != "" && yes("There is a key in $name. Use it?")? { key = known.clone() } else {
+            tell(if at_home { "If it needs no key, press enter." } else { "The key goes into a file that only you can read. The broker sends it along, and agents never see it. Enter alone goes back to the providers." }, NONE)
+            key = read_key(harness.small.swap(harness.small.swap(way.upstream, "https://", ""), "http://", "")) catch { std.sys.IoError { .. } => fail oops("\nNothing was set up."), Oops { what } => { tell(what, WARN); known = ""; continue } }
+            if key == "" && !at_home { return .None }
+        }
+        known = ""
+        say(dim("Asking which models it has ...\n", color))
+        try { models = offered(root, way, key)?; break } catch {
+            Oops { what } => {
+                // Some don't have a list, and answer all the same.
+                if what.starts_with(NO_LIST) { tell(what, WARN); break }
+                if !what.starts_with(NOT_THERE) { tell(what, WARN); continue }
+                tell("$NOT_THERE Is this machine online, and is the address right?", WARN)
+                match line_of("Enter tries again. `back` is another provider, and `later` goes on without it", "again")? {
+                    "back" => return .None
+                    "later" => {
+                        let model = choose([], color)?
+                        return .Some(.{ way: way.clone(), key, model })
+                    }
+                    _ => known = key.clone()
+                }
+            }
+            _ => ?
+        }
+    }
+    loop {
+        let model = choose(models, color)?
+        say(dim("Asking it for one word ...\n", color))
+        try { tried(root, way, key, model)?; return .Some(.{ way: way.clone(), key, model }) } catch { Oops { what } => tell(what, WARN), _ => ? }
+        if models.is_empty() && line_of("Enter tries another. `back` is another provider", "another")? == "back" { return .None }
+    }
+}
+
+/// Lines for the settings of the first agent, from three questions that may all be left out.
+priv fn about_owner(color: bool) -> str needs { Machine } fails { Oops, std.sys.IoError } {
+    let out = ""
+    say("\n${strong("About you", color)}\n")
+    let name = line_of("What it should call you, or enter to leave it", "")?
+    if name != "" { out.push("owner $name\n") }
+    let here = zone_here()
+    loop {
+        let zone = line_of("Your time zone, such as Europe/Paris", if here == "" { "UTC" } else { here })?
+        if is_zone(zone) { if zone != "UTC" { out.push("zone $zone\n") }; break }
+        say("This computer doesn't know that one. They look like Europe/Paris or America/New_York.\n")
+    }
+    loop {
+        let quiet = line_of("When it shouldn't write unless you ask, or `never`", "22:00-08:00")?
+        if quiet == "never" { break }
+        if is_hours(quiet) { out.push("quiet $quiet\n"); break }
+        say("From and to, such as 22:00-08:00.\n")
+    }
+    out
+}
+
+/// The time zone of this machine, or nothing if it doesn't say.
+priv fn zone_here() -> str needs { std.sys.Env, std.sys.Fs } {
+    let said = std.sys.Env.var("TZ") ?? ""
+    if said != "" && is_zone(said) { return said }
+    let there: Option<str> = try std.sys.Fs.read_link("/etc/localtime")
+    if there is .Some(path) { let at: Option<u64> = try path.find("/zoneinfo/"); if at is .Some(i) { let zone = path[i + 10..].clone(); return harness.small.swap(zone, "Etc/", "") } }
+    ""
+}
+
+priv fn is_zone(name: str) -> bool needs { std.sys.Fs } {
+    if name == "UTC" { return true }
+    if name.starts_with("/") || name.contains("..") || name.contains(" ") { return false }
+    let rules = std.sys.Fs.read("/usr/share/zoneinfo/$name") catch { _ => return false }
+    rules.len() > 4 && std.bytes.eq(rules[..4], b"TZif")
+}
+
+fn is_hours(text: str) -> bool {
+    let ends = text.split("-")
+    ends.len() == 2 && ends.all({ e =>
+        let p = e.split(":")
+        p.len() == 2 && is_number(p[0]) && is_number(p[1]) && p[0].len() < 3 && p[1].len() == 2 && (p[0].parse_u64() ?? 24) < 24 && (p[1].parse_u64() ?? 60) < 60
+    })
+}
+
+/// Text in rows that fit this terminal.
+priv fn tell(text: str, look: u32) needs { std.sys.Stdio, std.sys.Tty, std.sys.Env } {
+    let screen = Screen.new()
+    for l in text.split("\n") { for r in wrap(.{ spans: [span(l, look)] }, screen.cols.saturating_sub(1)) { say("${render(r, wants_color())}\n") } }
+}
+
+/// A line from the keyboard, or `usual` if it is empty.
+priv fn line_of(what: str, usual: str) -> str needs { std.sys.Stdio } fails { std.sys.IoError, Oops } {
+    say("$what${if usual == "" { "" } else { " [$usual]" }}: ")
+    let all = std.bytes.Bytes.new()
+    while !all.view_of().any({ b => b == '\n' }) {
+        if std.sys.Stdio.read_in(mut all)? == 0 { fail oops("\nNothing was set up.") }
+    }
+    let line = harness.line.plain(std.text.from_utf8_lossy(all.view_of())).trim()
+    if line == "" { usual.clone() } else { line.clone() }
+}
+
+priv fn yes(what: str) -> bool needs { std.sys.Stdio } fails { std.sys.IoError, Oops } { !line_of("$what yes or no", "yes")?.lower().starts_with("n") }
+
+/// Shown at once. Some providers have hundreds.
+const SHOWN: u64 = 15
+
+priv fn choose(models: Vec<str>, color: bool) -> str needs { std.sys.Stdio } fails { std.sys.IoError, Oops } {
+    say("\n${strong("Which model?", color)}\n")
+    if models.is_empty() { loop { let id = line_of("What the provider calls it", "")?; if id != "" { return id } } }
+    let here = models.clone()
+    loop {
+        for i in 0..std.num.min<u64>(here.len(), SHOWN) { say("  ${right("${i + 1}", 2)}  ${here[i]}\n") }
+        if here.len() > SHOWN { say(dim("  and ${here.len() - SHOWN} more. Part of a name shows those that have it.\n", color)) }
+        let said = line_of("Its number or name", if here.len() == 1 { "1" } else { "" })?
+        if said == "" { continue }
+        if models.contains(said) { return said }
+        let which: Option<u64> = try said.parse_u64()
+        if which is .Some(n) && n > 0 && n <= std.num.min<u64>(here.len(), SHOWN) { return here[n - 1].clone() }
+        let some = [m.clone() for m in models if m.lower().contains(said.lower())]
+        if some.is_empty() { say("It has none like that. These are all it has:\n"); here = models.clone() } else { here = some }
+    }
+}

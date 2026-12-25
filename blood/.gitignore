@@ -1,0 +1,8 @@
+.blood/
+/bin/
+__pycache__/
+*.spent.json.lock
+evals/account.lock
+weeks/raw/
+evals/rivals/others/
+evals/rivals/deps/

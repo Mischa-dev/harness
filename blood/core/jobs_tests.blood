@@ -1,0 +1,57 @@
+namespace harness.core.jobs_tests
+
+fn given(events: Vec<harness.core.Event>) -> harness.core.State {
+    let s = harness.core.State {}
+    for e in events { s.apply(.{ at: 1, event: e.clone() }) }
+    s
+}
+
+fn digging() -> Vec<harness.core.Event> {
+    [
+        .Began { part: "p", entry: "command:dig", input: "null", to: "owner" },
+        .Wished { job: 1, calls: [.{ asked: 7, name: "delegate", arguments: "{}" }] },
+        .Hired { worker: .{ n: 1, task: "dig", changes: [], limit: 20 } },
+        .Finished { call: 1, text: "worker:1", failed: false },
+        .Parked { job: 1, asked: 8, wait: .Worker(1) },
+    ]
+}
+
+test "a job that waits for a worker goes on when that one is done, or was dismissed" {
+    let rules = harness.core.Rules {}
+    let s = given(digging())
+    assert s.workers[0].reply_to == "job:1" && !(harness.core.next(s, rules, 1) is .Drive { .. })
+    for e in [harness.core.Event.Returned { worker: 1, text: "a coin", cost: 1 }, .Dismissed { worker: 1 }] {
+        let all = digging()
+        all.push(e.clone())
+        let s = given(all)
+        assert s.inbox.is_empty() && harness.core.next(s, rules, 1) is .Drive { job: 1 }
+    }
+}
+
+test "a job that waits for any of several workers goes on with the first" {
+    let rules = harness.core.Rules {}
+    let all: Vec<harness.core.Event> = [.Began { part: "p", entry: "loop", input: "null", to: "owner" }]
+    for n in 1..4 {
+        all.push(.Wished { job: 1, calls: [.{ asked: n, name: "delegate", arguments: "{}" }] })
+        all.push(.Hired { worker: .{ n, task: "dig", changes: [], limit: 20 } })
+        all.push(.Finished { call: n, text: "worker:$n", failed: false })
+    }
+    all.push(.Parked { job: 1, asked: 8, wait: .Any([2, 3]) })
+    assert !(harness.core.next(given(all), rules, 1) is .Drive { .. })
+    all.push(.Returned { worker: 1, text: "not that one", cost: 1 })
+    assert !(harness.core.next(given(all), rules, 1) is .Drive { .. })
+    let early = all.clone()
+    all.push(.Returned { worker: 3, text: "a coin", cost: 1 })
+    assert harness.core.next(given(all), rules, 1) is .Drive { job: 1 }
+    // One that was done before anybody waited.
+    early.push(.Parked { job: 1, asked: 9, wait: .Any([1, 2]) })
+    assert harness.core.next(given(early), rules, 1) is .Drive { job: 1 }
+}
+
+test "a worker's report isn't lost with the job that wanted it" {
+    let all = digging()
+    all.push(.Returned { worker: 1, text: "a coin", cost: 1 })
+    all.push(.Settled { job: 1, words: "broken", failed: true })
+    let s = given(all)
+    assert s.inbox.any({ a => a.from == "worker:1" && a.text == "a coin" }) && s.job(1) is .None
+}

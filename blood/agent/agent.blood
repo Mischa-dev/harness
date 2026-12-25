@@ -1,0 +1,239 @@
+/// An agent as it lives in the store: what happened to it, and what that adds up to. While it rests
+/// it is nowhere in memory, and it has no file of its own.
+namespace harness.agent
+
+/// What a record holds. The same rule as for events: only ever add to it.
+@derive(bind.Pack)
+priv enum Record {
+    Entry(harness.core.Entry)
+    /// The state when this log began, packed. Only in logs from before there was a store.
+    Snapshot { shape: u32, state: Vec<u8> }
+}
+
+/// Change this whenever `State` or anything in it changes. States that were kept before are then
+/// ignored, and rebuilt from everything that happened. What is added so that states without it keep
+/// their bytes, like the files in [[harness.core.Parts]], doesn't change it.
+const SHAPE: u32 = 18
+/// Less than this isn't worth keeping a state for, because it is read again as quickly.
+const SHORT: u64 = 2_048
+
+/// There is something in its life that this program doesn't know. A newer version may have written it.
+@derive(Eq, Show, Copy)
+pub struct Unreadable {}
+
+pub struct Agent {
+    pub name: str
+    priv state: harness.core.State
+    /// Its newest record.
+    priv last: harness.store.Last
+    /// How many things have happened to it, with those that aren't on disk yet.
+    priv count: u32
+    /// The newest letter that is part of its life, and the newest that is in its last record.
+    priv took: u64
+    /// What isn't on disk yet, and how many things that is.
+    priv unsaved: std.bytes.Bytes
+    priv waiting: u32
+    /// How much was written since its state was last kept, and how large that was.
+    priv tail: u64
+    priv kept: u64
+    /// How many things had happened to it when its marks were last looked after.
+    priv marked: u32
+    /// How many bytes were written since then.
+    priv unmarked: u64
+}
+
+pub fn Agent.state(a: Agent) -> view harness.core.State { a.state }
+
+/// Its newest record on disk.
+pub fn Agent.last(a: Agent) -> harness.store.Last { a.last.clone() }
+
+/// How many things have happened to it. The next one gets this number.
+pub fn Agent.count(a: Agent) -> u32 { a.count }
+
+/// The agent called `name`, or a new one. Whatever was running when the runtime last stopped is
+/// recorded as having no known end.
+pub fn Agent.open(name: str) -> Agent needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, Unreadable } {
+    let a = match read(name, false)? {
+        .Some(a) => a
+        .None => {
+            let _ = harness.store.Shelf.born(name, 0, [], [])?
+            read(name, false)? ?? { fail std.sys.IoError { kind: .NotFound, path: name.clone() } }
+        }
+    }
+    for e in a.state.recover() { a.note(e.clone()) }
+    a
+}
+
+/// The same for one that rests while its model thinks. The answer is on its way or in the mail.
+pub fn Agent.open_waiting(name: str) -> Agent needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, Unreadable } {
+    if read(name, false)? is .Some(a) { if a.state.asking { return a } }
+    Agent.open(name)?
+}
+
+/// An agent's state, for someone who only wants to look. It may be running.
+pub fn peek(name: str) -> Option<harness.core.State> needs { harness.store.Shelf } fails { std.sys.IoError, Unreadable } {
+    if read(name, false)? is .Some(a) { .Some(a.state) } else { .None }
+}
+
+/// The same, from everything that ever happened to it and without what was kept in between.
+pub fn relive(name: str) -> Option<harness.core.State> needs { harness.store.Shelf } fails { std.sys.IoError, Unreadable } {
+    if read(name, true)? is .Some(a) { .Some(a.state) } else { .None }
+}
+
+priv fn read(name: str, whole: bool) -> Option<Agent> needs { harness.store.Shelf } fails { std.sys.IoError, Unreadable } {
+    let .Some(k) = harness.store.Shelf.find(name, whole)? else { return .None }
+    let a = Agent { name: name.clone(), state: .{}, last: k.last, count: 0, took: k.last.head.took, unsaved: std.bytes.Bytes.new(), waiting: 0, tail: 0, kept: 0, marked: 0, unmarked: 0 }
+    if k.state is .Some(b) {
+        // Another version of this program kept it, so everything has to be read once more.
+        if b.len() < 8 || std.bytes.load_u32_le(b, 0) != SHAPE { return read(name, true)? }
+        a.count = std.bytes.load_u32_le(b, 4)
+        a.kept = b.len()
+        let r = bind.Reader.at_for(b.view_of(), 8)?
+        let known: Option<harness.core.State> = try bind.Pack.unpack(b.view_of(), mut r)
+        let .Some(known) = known else { fail Unreadable {} }
+        a.state = known
+    }
+    for b in k.notes {
+        a.tail += b.len()
+        each_entry(b.view_of()) { e => a.state.apply(e); a.count += 1 }?
+    }
+    a.marked = a.count
+    .Some(a)
+}
+
+/// Something happened. It counts at once, and is on disk after [[Agent.save]].
+pub fn Agent.note(mut a: Agent, move event: harness.core.Event) needs { std.sys.Clock } {
+    let entry = harness.core.Entry { at: std.sys.Clock.wall().ns / 1_000_000, event }
+    a.state.apply(entry)
+    pack(entry, mut a.unsaved)
+    a.waiting += 1
+    a.count += 1
+}
+
+/// Puts everything noted so far on disk as one record: after a crash all of it is there or none.
+/// Until the agent rests it counts as due, so it is woken after a crash.
+pub fn Agent.save(mut a: Agent) needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
+    a.save_until(std.num.max<i64>(std.sys.Clock.wall().ns / 1_000_000, 1).to_u64())?
+}
+
+/// The same, and nothing has to be done before `due`. 0 is never.
+pub fn Agent.save_until(mut a: Agent, due: u64) needs { harness.store.Shelf } fails { std.sys.IoError } {
+    if a.waiting == 0 && a.took == a.last.head.took { return }
+    a.last = harness.store.Shelf.note(a.last, a.count - a.waiting, due, a.took, a.unsaved)?
+    a.tail += a.unsaved.len()
+    a.unmarked += a.unsaved.len()
+    a.unsaved.clear()
+    a.waiting = 0
+}
+
+/// Saves, and lets it be until `due` or until someone writes. Its state is kept once there is more to
+/// read again than the state is long, so opening an agent never takes much longer than its state does.
+pub fn Agent.rest(mut a: Agent, due: u64) needs { harness.store.Shelf } fails { std.sys.IoError } {
+    // What it was woken for may have changed nothing, and it still mustn't be woken for it again.
+    if a.waiting == 0 && a.took == a.last.head.took { harness.store.Shelf.expect(a.name, a.took, due)? } else { a.save_until(due)? }
+    if a.tail >= std.num.max<u64>(a.kept, SHORT) { a.keep()? }
+    // Without its marks a search takes longer and finds the same, so a disk that fails here is no matter.
+    harness.past.keep_up(a.last, a.marked, a.count, a.unmarked, a.waits()) catch { _ => {} }
+    a.marked = a.count
+    a.unmarked = 0
+}
+
+/// The keys of messages that no turn has answered. Outside words count once a reader has told of them.
+priv fn Agent.waits(a: Agent) -> Vec<str> {
+    let out = [m.key.clone() for m in a.state.inbox if m.key != "" && m.read]
+    if a.state.turn is .Some(t) { if t.owed is .Some(m) { out.push(m.key.clone()) } }
+    out
+}
+
+/// Keeps the state as it is now. The history has it all, so nothing waits for this.
+pub fn Agent.keep(mut a: Agent) needs { harness.store.Shelf } fails { std.sys.IoError } {
+    let out = std.buf.new<u8>()
+    bind.Pack.pack(a.state, mut out)
+    let all = std.bytes.Bytes.with_capacity(out.len() + 8)
+    all.push_u32_le(SHAPE)
+    all.push_u32_le(a.count)
+    all.push_bytes(out.view_of())
+    harness.store.Shelf.keep_state(a.last, all)?
+    a.tail = 0
+    a.kept = all.len()
+}
+
+/// The letters it hasn't taken yet. They are part of its life once they are noted and it was saved.
+fn Agent.letters(mut a: Agent) -> Vec<harness.core.Event> needs { harness.store.Shelf } fails { std.sys.IoError } {
+    let out: Vec<harness.core.Event> = []
+    for l in harness.store.Shelf.letters(a.last.head.key, a.took)? {
+        a.took = l.0
+        if unpack_event(l.1.view_of()) is .Some(e) { out.push(e) }
+    }
+    out
+}
+
+/// Sends something to an agent. Once this returns, it will arrive, and only once. False if there is no
+/// such agent.
+pub fn send(to: str, event: harness.core.Event) -> bool needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
+    harness.store.Shelf.leave(to, std.num.max<i64>(std.sys.Clock.wall().ns / 1_000_000, 1).to_u64(), letter(event))?
+}
+
+pub fn letter(event: harness.core.Event) -> std.bytes.Bytes {
+    let out = std.buf.new<u8>()
+    bind.Pack.pack(event, mut out)
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(out.view_of())
+    b
+}
+
+fn unpack_event(bytes: [u8]) -> Option<harness.core.Event> {
+    let r: Option<bind.Reader> = try bind.reader_with_limit(bytes, bytes.len())
+    let .Some(r) = r else { return .None }
+    try bind.Pack.unpack(bytes, mut r)
+}
+
+/// How many things have happened to `name`.
+pub fn count_of(name: str) -> u32 needs { harness.store.Shelf } fails { std.sys.IoError, Unreadable } { if read(name, false)? is .Some(a) { a.count } else { 0 } }
+
+/// How many records are read at once when someone goes through a life.
+const PAGE: u64 = 256
+
+/// Everything that happened to an agent from number `from` on, oldest first, each with its number.
+pub fn each_of(name: str, from: u32, each: (u32, harness.core.Entry) -> () fails E)
+    needs { harness.store.Shelf } fails { std.sys.IoError, Unreadable, E } {
+    if harness.store.Shelf.find(name, false)? is .Some(k) { each_since(k.last, from, each)? }
+}
+
+/// The same for whoever has its newest record already.
+pub fn each_since(last: harness.store.Last, from: u32, each: (u32, harness.core.Entry) -> () fails E)
+    needs { harness.store.Shelf } fails { std.sys.IoError, Unreadable, E } {
+    let places = harness.store.Shelf.places(last, from)?
+    let i: u64 = 0
+    while i < places.len() {
+        for p in harness.store.Shelf.read(places.view_of()[i..std.num.min<u64>(i + PAGE, places.len())])? {
+            let n = p.before
+            each_entry(p.body.view_of()) { e => if n >= from { each(n, e)? }; n += 1 }?
+        }
+        i += PAGE
+    }
+}
+
+fn pack(entry: harness.core.Entry, mut out: std.bytes.Bytes) {
+    let b = std.buf.new<u8>()
+    bind.Pack.pack(Record.Entry(entry.clone()), mut b)
+    out.push_bytes(b.view_of())
+}
+
+/// The entries in one record.
+fn each_entry(bytes: [u8], each: harness.core.Entry -> () fails E) fails { Unreadable, E } {
+    if bytes.len() == 0 { return }
+    let r = bind.Reader.at_for(bytes, 0)?
+    while r.at < bytes.len() {
+        let record: Option<Record> = try bind.Pack.unpack(bytes, mut r)
+        let .Some(record) = record else { fail Unreadable {} }
+        if record is .Entry(entry) { each(entry)? }
+    }
+}
+
+priv fn bind.Reader.at_for(bytes: [u8], at: u64) -> bind.Reader fails { Unreadable } {
+    let r: Option<bind.Reader> = try bind.reader_with_limit(bytes, bytes.len())
+    let .Some(r) = r else { fail Unreadable {} }
+    r.at = at
+    r
+}

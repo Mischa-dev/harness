@@ -1,0 +1,142 @@
+/// What the store says about an agent's life, and whether it can be trusted to say it again.
+namespace harness.exam
+
+pub struct Life {
+    /// When each turn began.
+    pub wakes: Vec<i64> = []
+    pub events: u64 = 0
+    pub handoffs: u64 = 0
+    /// In millionths of a dollar.
+    pub cost: u64 = 0
+    /// Of the state in the end.
+    pub hash: u64 = 0
+    pub offset: i32 = 0
+}
+
+/// The state after an event isn't what it was the first time.
+@derive(Eq, Show, Copy)
+pub struct Differs { pub event: u64 }
+
+/// Goes through the life of `name` in the store in `folder`, and never writes. `each` gets
+/// every event with the state's hash after it, and the owner's minutes east of UTC.
+///
+/// Every step is done twice: on the state as it grew, and on one that was packed and read back just
+/// before, as a restart does. In the end it also has to be the state a restart would find.
+pub fn replay(folder: str, name: str, each: (harness.core.Entry, u64, i32) -> ()) -> Life
+    needs { std.sys.Fs } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, Differs } {
+    let store = harness.store.look_at(folder)?
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } { relive(name, each)? }
+}
+
+priv fn relive(name: str, each: (harness.core.Entry, u64, i32) -> ()) -> Life
+    needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable, Differs } {
+    let life = Life {}
+    let state = harness.core.State {}
+    let packed = std.buf.new<u8>()
+    bind.Pack.pack(state, mut packed)
+    harness.agent.each_of(name, 0) { _, entry =>
+        life.events += 1
+        if entry.event is .Asked { offset, .. } {
+            life.offset = offset
+            if state.turn is .None { life.wakes.push(entry.at) }
+        }
+        if entry.event is .Closing { life.handoffs += 1 }
+        let again = unpacked(packed.view_of()) ?? harness.core.State {}
+        again.apply(entry)
+        state.apply(entry)
+        if again != state { fail Differs { event: life.events } }
+        packed.clear()
+        bind.Pack.pack(state, mut packed)
+        life.hash = std.hash.xxh64(packed.view_of(), 0)
+        each(entry, life.hash, life.offset)
+    }?
+    let kept = harness.agent.peek(name)?
+    life.cost = state.budget.total
+    if kept != .Some(state) { fail Differs { event: life.events } }
+    life
+}
+
+priv fn unpacked(bytes: [u8]) -> Option<harness.core.State> {
+    let r: Option<bind.Reader> = try bind.reader_with_limit(bytes, bytes.len())
+    let .Some(r) = r else { return .None }
+    try bind.Pack.unpack(bytes, mut r)
+}
+
+/// One line for one event.
+pub fn told(entry: harness.core.Entry, hash: u64, offset: i32) -> str {
+    let what = match entry.event {
+        .Heard { from, text, trust, reply_to, .. } => "$from${if trust == .Outside { " (outside)" } else if reply_to == "" { "" } else { " asks" }}: $text"
+        .Digested { account, .. } => "reader: $account"
+        .Sifted { worth } => if worth { "worth waking for" } else { "not worth waking for" }
+        .Asked { .. } => "asks the model"
+        .Replied { reply, cost } => {
+            let out = "agent ($cost): ${reply.words()}"
+            for p in reply.parts { if p is .Call { name, arguments, .. } { out.push(" $name $arguments") } }
+            out
+        }
+        .Failed { why, .. } => "no answer from the model: $why"
+        .Started { call, .. } => "call $call starts"
+        .Fetched { call, .. } => "call $call brought words from outside"
+        .Finished { call, text, failed } => "call $call ${if failed { "failed" } else { "done" }}: $text"
+        .Held { call, why, .. } => "call $call waits: $why"
+        .Answered { call, yes } => "the owner says ${if yes { "yes" } else { "no" }} to $call"
+        .Planned { due } => "reminder ${due.key} for ${if due.at == harness.core.NEWS { "when it happens" } else { harness.core.clock_text(due.at + offset.to_i64() * 60_000) }}: ${due.text}"
+        .Fired { key, .. } => "it is time for $key"
+        .Unplanned { key } => "reminder $key dropped"
+        .Noted { key, text } => "note $key: $text"
+        .Forgot { key } => "note $key dropped"
+        .Slept { until } => "looks around at ${harness.core.clock_text(until + offset.to_i64() * 60_000)}"
+        .Closing => "the conversation ends with a handoff"
+        .Halted => "stopped"
+        .GaveUp => "gave up"
+        .Gathered { fresh, text, .. } => "${if fresh { "a new conversation starts. " } else { "" }}${text.len()} bytes from before"
+        .Trimmed => "older results are put away"
+        .Faded { entries } => "${entries.len()} things won't come up unasked"
+        .Wiped { .. } => "what the owner wanted wiped is taken out of what it carries around"
+        .Did { what, .. } => "did $what"
+        .Struck { entries } => "${entries.len()} things must not come up again"
+        .Paused { why } => "paused: $why"
+        .Resumed => "goes on"
+        .Spent { cost, .. } => if cost > 0 { "a helper is asked" } else { "the helper cost ${dollars((0 - cost).to_u64())} less than set aside" }
+        .Spoke => "it wrote without being asked"
+        .Hired { worker } => "worker ${worker.n} starts: ${worker.task}"
+        .Returned { worker, text, .. } => "worker $worker is done: $text"
+        .Dismissed { worker } => "worker $worker dismissed"
+        .Again { call } => "call $call goes out again"
+        .Put { part, key, text, .. } => if text == "" { "$part drops $key" } else { "$part keeps $key: $text" }
+        .Added { text } => "a part adds: $text"
+        .Nudged { text } => "a part says it isn't done: $text"
+        .Drove { .. } => "a part runs this turn"
+        .Began { part, entry, input, .. } => "$part begins $entry ${if input == "null" { "" } else { input }}"
+        .Thinks { job, .. } => "job $job asks the model"
+        .Wished { job, calls } => "job $job calls ${std.text.join(["${c.name} ${c.arguments}" for c in calls], ", ")}"
+        .Learned { job, text, .. } => "job $job got: $text"
+        .Parked { job, wait, .. } => match wait {
+            .Worker(n) => "job $job waits for worker $n"
+            .Any(all) => "job $job waits for worker ${std.text.join(["$n" for n in all], " or ")}"
+            .Time(at) => "job $job waits until ${harness.core.clock_text(at + offset.to_i64() * 60_000)}"
+            .Nothing => "job $job goes on later"
+        }
+        .Woke { job } => "job $job goes on"
+        .Took { job, .. } => "job $job looks at what is new"
+        .Settled { job, words, failed } => "job $job ${if failed { "failed" } else { "is done" }}: $words"
+        .Trouble { part, what } => "part $part: $what"
+        .Model { id } => "replies come from $id"
+        .Attached { about, .. } => about.clone()
+        .Refused { said } => said.clone()
+        .Parted { from } => "from here on it is a copy of $from"
+        .Cut { cost } => "that call was cut short, and cost ${dollars(cost)} at most"
+        .Acts { call, held_back, .. } => if held_back { "call $call would do again what was done before, so it is held back" } else { "call $call does something outside" }
+    }
+    let mark = std.buf.new<u8>()
+    for i in 0..4u64 { mark.push((hash >> (i * 8) & 255).to_u8()) }
+    "${harness.core.clock_text(entry.at + offset.to_i64() * 60_000)}  ${std.enc.hex_str(mark.view_of())}  ${brief(plain(what), 160)}"
+}
+
+/// Without anything that could move the cursor. These words come from models and strangers.
+priv fn plain(text: str) -> str {
+    let out = ""
+    for c in text.chars() { out.push(if c < ' ' || c >= 0x7F && c < 0xA0 || c >= 0x2028 && c <= 0x202E || c >= 0x2066 && c <= 0x2069 { " " } else { std.text.from_scalar(c) }) }
+    out
+}

@@ -1,0 +1,336 @@
+/// Reads a model's answer while it arrives: a stream of server-sent events, or one JSON object from
+/// a server that doesn't stream.
+namespace harness.wire
+
+/// Far above any real answer. Without it a broken server could fill our memory.
+const MAX_ANSWER: u64 = 8_388_608
+const MAX_BLOCKS: u64 = 1_000
+/// Counts above this are nonsense, and adding up real ones can't overflow.
+const MAX_TOKENS: u64 = 1_000_000_000
+
+@derive(Eq, Copy)
+priv enum Kind {
+    Text
+    Call
+    /// Thinking that arrives in pieces. `text` and `signature` are still escaped.
+    Thinking
+    /// A block that came whole.
+    Opaque
+}
+
+/// One part of the reply, as far as it has arrived.
+priv struct Block {
+    kind: Kind
+    index: u64
+    id: str = ""
+    name: str = ""
+    text: str = ""
+    /// Of a text, the phase that Responses gave it.
+    signature: str = ""
+}
+
+/// An answer that is still arriving. Give every piece to [[Answer.feed]], then call
+/// [[Answer.finish]].
+pub struct Answer {
+    priv format: Format
+    /// The line being read.
+    priv line: std.bytes.Bytes
+    /// The data of the event being read, or everything so far when the answer is one object.
+    priv event: std.bytes.Bytes
+    priv streamed: bool
+    priv size: u64
+    priv blocks: Vec<Block>
+    priv usage: harness.core.Usage
+    priv stop: Option<harness.core.Stop>
+    /// The server said that this was all.
+    priv ended: bool
+    /// Items came one by one, so the list of them at the end has nothing new.
+    priv itemized: bool
+}
+
+pub fn Answer.new(format: Format) -> Answer {
+    Answer {
+        format, line: std.bytes.Bytes.new(), event: std.bytes.Bytes.new(), streamed: true, size: 0,
+        blocks: [], usage: harness.core.Usage {}, stop: .None, ended: false, itemized: false,
+    }
+}
+
+/// Takes the next bytes, wherever they were cut, and gives each new bit of text to `say`, which can
+/// fail to stop the call.
+pub fn Answer.feed(mut a: Answer, bytes: [u8], say: str -> () fails E) needs { Responses } fails { Failure, E } {
+    a.size = a.size.saturating_add(bytes.len())
+    if a.size > MAX_ANSWER { fail .TooLarge }
+    let at: u64 = 0
+    while at < bytes.len() {
+        let end = bytes.find_byte(at, bytes.len(), '\n')
+        a.line.push_bytes(bytes[at..end])
+        if end == bytes.len() { return }
+        a.end_line(say)?
+        at = end + 1
+    }
+}
+
+/// The reply, once the connection has nothing more. An answer that was cut short is a failure, so
+/// a call is never seen unless the model finished it.
+pub fn Answer.finish(mut a: Answer, say: str -> () fails E) -> harness.core.Reply needs { Responses } fails { Failure, E } {
+    a.end_line(say)?
+    // Only an event that an empty line ended counts, but some servers leave that out after the last.
+    if !a.streamed || is_done(a.event) { a.end_event(say)? }
+    let .Some(stop) = a.stop else { fail .Unavailable("cut_off") }
+    if !a.ended { fail .Unavailable("cut_off") }
+    let parts: Vec<harness.core.Part> = []
+    let calls = false
+    let blocks = std.mem.take(mut a.blocks)
+    for block in move blocks {
+        let Block { kind, id, name, text, signature, .. } = move block
+        match kind {
+            .Text => if !text.is_empty() {
+                // Responses wants to hear again which of its words were only on the way to an answer.
+                if !signature.is_empty() { parts.push(.Opaque("{\"type\":\"message\",\"phase\":\"$signature\"}")) }
+                parts.push(.Text(text))
+            }
+            // Only a reply that ended by itself has calls. After any other the last could be cut short.
+            .Call => if stop is .Done {
+                if id.is_empty() || name.is_empty() { fail .Garbled }
+                if text.trim_view().is_empty() { text = "{}" }
+                parts.push(.Call { id, name, arguments: text })
+                calls = true
+            }
+            // Unsigned thinking was cut short, and the provider refuses to get it back.
+            .Thinking => if !signature.is_empty() {
+                parts.push(.Opaque("{\"type\":\"thinking\",\"thinking\":\"$text\",\"signature\":\"$signature\"}"))
+            }
+            // Responses refuses reasoning without the call it led to, and those are gone from a reply cut short.
+            .Opaque => if !text.is_empty() && (stop is .Done || !(a.format is .Responses)) { parts.push(.Opaque(text)) }
+        }
+    }
+    harness.core.Reply { parts, usage: a.usage, stop: if calls { .Calls } else { stop } }
+}
+
+priv fn Answer.end_line(mut a: Answer, say: str -> () fails E) needs { Responses } fails { Failure, E } {
+    let line = std.mem.take(mut a.line)
+    let text = line.view_of().trim_ascii_end()
+    if !a.streamed || text.starts_with(b"{") {
+        a.streamed = false
+        a.event.push_bytes(line)
+        a.event.push_byte('\n')
+    } else if text.is_empty() {
+        a.end_event(say)?
+    } else if text.starts_with(b"data:") {
+        a.event.push_bytes(text[5..])
+        a.event.push_byte('\n')
+    }
+    line.clear()
+    a.line = line
+}
+
+priv fn Answer.end_event(mut a: Answer, say: str -> () fails E) needs { Responses } fails { Failure, E } {
+    let event = std.mem.take(mut a.event)
+    if is_done(event) { a.ended = true }
+    if !event.is_empty() && !a.ended {
+        try {
+            let json = std.json.Cursor.new(event)
+            let rest = json
+            rest.skip_value()?
+            if !rest.at_end() { fail .Garbled }
+            if maybe(json, "error")? is .Some(error) { fail failure_in(error) }
+            match a.format {
+                .Anthropic => a.anthropic(json, say)?
+                .OpenAi => a.openai(json, say)?
+                .Responses => {
+                    let new = Responses.read(mut a, json)?
+                    if !new.is_empty() { say(new)? }
+                }
+            }
+        } catch {
+            std.json.Bad { .. } => fail .Garbled
+            _ => ?
+        }
+    }
+    event.clear()
+    a.event = event
+}
+
+priv fn is_done(event: [u8]) -> bool { event.trim_ascii().eq(b"[DONE]") }
+
+/// The last block of this kind with this number. There is a new one if there was none.
+fn Answer.block(mut a: Answer, kind: Kind, index: u64) -> u64 fails { Failure } {
+    let i = a.blocks.len()
+    while i > 0 {
+        i -= 1
+        if a.blocks[i].index == index && a.blocks[i].kind == kind { return i }
+    }
+    if a.blocks.len() == MAX_BLOCKS { fail .TooLarge }
+    a.blocks.push(Block { kind, index })
+    a.blocks.len() - 1
+}
+
+priv fn Answer.text(mut a: Answer, index: u64, text: str, say: str -> () fails E) fails { Failure, E } {
+    if text.is_empty() { return }
+    let i = a.block(.Text, index)?
+    a.blocks[i].text.push(text)
+    say(text)?
+}
+
+priv fn Answer.ending(mut a: Answer, reason: Option<str>) {
+    let .Some(word) = reason else { return }
+    a.stop = .Some(match word {
+        "max_tokens" | "model_context_window_exceeded" | "length" => .Length
+        "refusal" | "content_filter" => .Refused
+        _ => .Done
+    })
+}
+
+priv fn Answer.anthropic(mut a: Answer, e: std.json.Cursor, say: str -> () fails E) fails { std.json.Bad, Failure, E } {
+    match word(e, "type")? {
+        "message_start" => a.anthropic_usage(part(e, "message")?)?
+        "content_block_start" => a.anthropic_block(part(e, "index")?.as_u64()?, part(e, "content_block")?, say)?
+        "content_block_delta" => a.anthropic_delta(part(e, "index")?.as_u64()?, part(e, "delta")?, say)?
+        "message_delta" => {
+            a.ending(part(e, "delta")?.opt_str("stop_reason")?)
+            a.anthropic_usage(e)?
+        }
+        "message_stop" => { a.ended = true }
+        // The whole answer at once.
+        "message" => {
+            let content = part(e, "content")?
+            let index: u64 = 0
+            while content.next_elem()? is .Some(block) {
+                a.anthropic_block(index, block, say)?
+                index += 1
+            }
+            a.ending(e.opt_str("stop_reason")?)
+            a.anthropic_usage(e)?
+            a.ended = true
+        }
+        // The rest adds nothing, and new kinds may come.
+        _ => {}
+    }
+}
+
+priv fn Answer.anthropic_block(mut a: Answer, index: u64, block: std.json.Cursor, say: str -> () fails E)
+    fails { std.json.Bad, Failure, E } {
+    // Thinking without its signature is the start of one that comes in pieces.
+    let signed = !word_or_none(block, "signature")?.is_empty()
+    match word(block, "type")? {
+        "text" => a.text(index, word(block, "text")?, say)?
+        "tool_use" => {
+            let input = part(block, "input")?
+            if !(input.kind()? is .Object) { fail .Garbled }
+            let i = a.block(.Call, index)?
+            a.blocks[i].id = word(block, "id")?
+            a.blocks[i].name = word(block, "name")?
+            // In a stream this is empty, and the arguments follow in pieces.
+            if !input.raw()?.eq(b"{}") { a.blocks[i].text = raw_text(input)? }
+        }
+        "thinking" if !signed => {
+            let i = a.block(.Thinking, index)?
+            a.blocks[i].text = escaped_text(part(block, "thinking")?)?
+        }
+        _ => {
+            let i = a.block(.Opaque, index)?
+            a.blocks[i].text = raw_text(block)?
+        }
+    }
+}
+
+priv fn Answer.anthropic_delta(mut a: Answer, index: u64, delta: std.json.Cursor, say: str -> () fails E)
+    fails { std.json.Bad, Failure, E } {
+    match word(delta, "type")? {
+        "text_delta" => a.text(index, word(delta, "text")?, say)?
+        "input_json_delta" => {
+            let i = a.block(.Call, index)?
+            a.blocks[i].text.push(word(delta, "partial_json")?)
+        }
+        "thinking_delta" => {
+            let i = a.block(.Thinking, index)?
+            a.blocks[i].text.push(escaped_text(part(delta, "thinking")?)?)
+        }
+        "signature_delta" => {
+            let i = a.block(.Thinking, index)?
+            a.blocks[i].signature.push(escaped_text(part(delta, "signature")?)?)
+        }
+        _ => {}
+    }
+}
+
+/// Counts are totals so far, and an event leaves out those that didn't change.
+priv fn Answer.anthropic_usage(mut a: Answer, holder: std.json.Cursor) fails { std.json.Bad } {
+    let .Some(u) = maybe(holder, "usage")? else { return }
+    a.usage = harness.core.Usage {
+        input: tokens(u, "input_tokens", a.usage.input)?
+        output: tokens(u, "output_tokens", a.usage.output)?
+        cache_read: tokens(u, "cache_read_input_tokens", a.usage.cache_read)?
+        cache_write: tokens(u, "cache_creation_input_tokens", a.usage.cache_write)?
+    }
+}
+
+fn tokens(usage: std.json.Cursor, key: str, before: u64) -> u64 fails { std.json.Bad } {
+    std.num.min(usage.u64_or(key, before)?, MAX_TOKENS)
+}
+
+priv fn Answer.openai(mut a: Answer, e: std.json.Cursor, say: str -> () fails E) fails { std.json.Bad, Failure, E } {
+    let choices = part(e, "choices")?
+    while choices.next_elem()? is .Some(choice) {
+        if choice.u64_or("index", 0)? != 0 { continue }
+        if maybe(choice, "delta")? is .Some(delta) { a.openai_message(delta, false, say)? }
+        if maybe(choice, "message")? is .Some(message) {
+            a.openai_message(message, true, say)?
+            a.ended = true
+        }
+        a.ending(choice.opt_str("finish_reason")?)
+    }
+    if maybe(e, "usage")? is .Some(u) {
+        let prompt = tokens(u, "prompt_tokens", 0)?
+        let details = maybe(u, "prompt_tokens_details")?
+        let cached = if details is .Some(d) { std.num.min(tokens(d, "cached_tokens", 0)?, prompt) } else { 0 }
+        a.usage = harness.core.Usage { input: prompt - cached, output: tokens(u, "completion_tokens", 0)?, cache_read: cached }
+        // Usage comes last. Some servers send nothing after it.
+        if a.stop is .Some(_) { a.ended = true }
+    }
+}
+
+/// A message, or what was added to it.
+priv fn Answer.openai_message(mut a: Answer, m: std.json.Cursor, whole: bool, say: str -> () fails E)
+    fails { std.json.Bad, Failure, E } {
+    a.text(0, word_or_none(m, "content")?, say)?
+    let .Some(calls) = maybe(m, "tool_calls")? else { return }
+    while calls.next_elem()? is .Some(call) {
+        let id = word_or_none(call, "id")?
+        let i = a.block(.Call, call.opt_u64("index")? ?? a.implied_index(id))?
+        // Some servers repeat the id and name in every piece.
+        if a.blocks[i].id.is_empty() { a.blocks[i].id = id }
+        let .Some(function) = maybe(call, "function")? else { continue }
+        if a.blocks[i].name.is_empty() { a.blocks[i].name = word_or_none(function, "name")? }
+        let arguments = if whole { word(function, "arguments")? } else { word_or_none(function, "arguments")? }
+        a.blocks[i].text.push(arguments)
+    }
+}
+
+/// Some servers don't number their calls. A new id then means a new call.
+priv fn Answer.implied_index(a: Answer, id: str) -> u64 {
+    let n = a.blocks.len()
+    if n == 0 { return 0 }
+    let last = a.blocks[n - 1]
+    if last.kind is .Call && (id.is_empty() || last.id == id) { last.index } else { n }
+}
+
+// The four ways this file looks into an object. Compiled in place, as they would be, they are most
+// of the program.
+@inline(never)
+fn word(c: std.json.Cursor, key: str) -> str fails { std.json.Bad } { c.field(key)?.as_str()? }
+@inline(never)
+fn word_or_none(c: std.json.Cursor, key: str) -> str fails { std.json.Bad } { c.str_or(key, "")? }
+@inline(never)
+fn part(c: std.json.Cursor, key: str) -> std.json.Cursor fails { std.json.Bad } { c.field(key)? }
+@inline(never)
+fn maybe(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> fails { std.json.Bad } { c.opt_field(key)? }
+
+fn raw_text(json: std.json.Cursor) -> str fails { std.json.Bad, Failure } { utf8(json.raw()?)? }
+
+/// A string as it was sent, without its quotes.
+priv fn escaped_text(json: std.json.Cursor) -> str fails { std.json.Bad, Failure } { utf8(json.as_str_raw()?)? }
+
+priv fn utf8(bytes: [u8]) -> str fails { Failure } {
+    try { std.bytes.to_str(bytes)? } catch { std.Malformed { .. } => fail .Garbled }
+}

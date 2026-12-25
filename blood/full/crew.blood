@@ -1,0 +1,108 @@
+/// Tools for more hands and more knowledge: give work away, take it back, and read a skill.
+namespace harness.crew
+
+/// More at once is more than anyone can keep in mind.
+const MOST: u64 = 8
+
+/// `skills` has it some, and `learns` lets it write more.
+pub fn specs(skills: bool, learns: bool, git: bool) -> Vec<harness.core.ToolSpec> {
+    let all: Vec<harness.core.ToolSpec> = [
+        .{
+            name: "delegate",
+            description: "Give a piece of work to a worker, who starts with nothing but `task`. Say all it needs to know, and what you want back. It works while you do other things, and its report wakes you. Good for big or separate pieces, not for small ones.",
+            parameters: r#"{"type":"object","properties":{"task":{"type":"string"},"changes":{"type":"array","items":{"type":"string"},"description":"files and folders it may change. Without any, it only reads.COPY"}},"required":["task"]}"#,
+        },
+    ]
+    let copy = if git { " `@topic` gives it a copy of the whole work area instead, as it was committed last, and what it does there becomes the branch `topic`. Look at `main...topic` and merge it with `git`." } else { "" }
+    all[0].parameters = harness.small.swap(all[0].parameters, "COPY", copy)
+    if skills {
+        all.push(.{ name: "skill", description: "Read one of your skills, or a file that belongs to it.", parameters: r#"{"type":"object","properties":{"name":{"type":"string"},"file":{"type":"string"}},"required":["name"]}"# })
+    }
+    if learns {
+        all.push(.{
+            name: "learn",
+            description: "Write down how to do something, as a skill you will have from then on. For work that will come up again and that took you some finding out: the steps that worked, and what to look out for. Your owner reads it and says yes. The same name replaces a skill that you wrote.",
+            parameters: r#"{"type":"object","properties":{"name":{"type":"string","description":"small letters, digits and -"},"about":{"type":"string","description":"when it is of use, in a sentence"},"text":{"type":"string"}},"required":["name","about","text"]}"#,
+        })
+    }
+    all
+}
+
+/// They change nothing but the agent itself. What it writes down for itself it will follow like an order, so its owner reads
+/// that first. The runtime starts a worker once it is in the log.
+pub fn effects(name: str) -> Option<Vec<harness.policy.Effect>> {
+    match name { "delegate" | "skill" => .Some([]), "learn" => .Some([.Ask("it wants to do this in the way it wrote down here, from now on")]), _ => .None }
+}
+
+/// `limit` is the most one worker may cost.
+pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller, walls: harness.policy.Policy, limit: u64, seen_at: str) -> Option<harness.policy.Output>
+    needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
+    let args = call.arguments()
+    .Some(match call.name() {
+        "delegate" => delegate(args, me, walls, limit)?
+        "skill" => .{ text: or_problem(harness.skills.read("${me.home}/skills", harness.own.text(args, "name"), harness.own.text(args, "file"), seen_at))? }
+        "learn" => {
+            let done = harness.skills.learn("${me.home}/skills", harness.own.text(args, "name"), harness.own.text(args, "about"), harness.own.text(args, "text")) catch { std.sys.IoError { kind, .. } => fail problem(kind.message()) }
+            .{ text: or_problem(done)? }
+        }
+        _ => { return .None }
+    })
+}
+
+priv fn delegate(args: std.json.Value, me: harness.policy.Caller, walls: harness.policy.Policy, limit: u64) -> harness.policy.Output
+    needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
+    let task = harness.own.text(args, "task")
+    if task.trim() == "" { fail problem("say what the work is") }
+    if me.state.workers.len() >= MOST { fail problem("you already have $MOST workers. Wait for one, or cancel one") }
+    // It has to leave enough to hear the report.
+    if me.state.money(me.rules, me.now) < limit + me.rules.reserve { fail problem("what is left of today's budget isn't enough for a worker") }
+    let changes: Vec<str> = []
+    if args.get_view("changes") is .Some(list) {
+        for i in 0..list.len() {
+            let path = tidy(if list.at_view(i) is .Some(v) { v.as_str() ?? "" } else { "" }, walls.root)
+            // A worker can't be given more than the agent has.
+            if walls.check(.WritePath(path.clone())) is .Deny { reason } { fail problem(reason) }
+            for w in me.state.workers { for taken in w.changes {
+                if overlap(path, taken) { fail problem("worker:${w.n} is changing `$taken` right now, so nobody else can change `$path`") }
+            } }
+            changes.push(path)
+        }
+    }
+    let n = me.state.hired + 1
+    // Without this, some models sit in circles until it is done, or do its work a second time.
+    .{ text: "worker:$n has started. Its report comes to you by itself. Leave its work to it, and end your turn if nothing else is to be done now.", events: [.Hired { worker: harness.core.Worker { n, task, changes, limit } }] }
+}
+
+/// While a worker changes something, nobody else does.
+pub fn is_free(path: str, me: harness.policy.Caller, root: str) fails { harness.policy.ToolFailed } {
+    if path == "" || me.state.workers.is_empty() { return }
+    let path = tidy(path, root)
+    for w in me.state.workers { for taken in w.changes {
+        if overlap(path, taken) { fail problem("worker:${w.n} is changing `$taken` right now. Wait for its report, or cancel it first") }
+    } }
+}
+
+/// While a worker is at a copy, its branch isn't ready.
+pub fn is_done(of: str, me: harness.policy.Caller) fails { harness.policy.ToolFailed } {
+    for side in harness.hands.sides_of(of) { for w in me.state.workers {
+        if w.changes.contains("@$side") { fail problem("worker:${w.n} is still at work on `$side`. Its report comes by itself") }
+    } }
+}
+
+/// The same path is always written the same way: from the work area, with no `.` or empty parts.
+priv fn tidy(path: str, root: str) -> str {
+    let below = if path == root { "" } else if path.starts_with("$root/") { path[root.len() + 1..].clone() } else { path.clone() }
+    let parts = [p.clone() for p in below.split("/") if p != "" && p != "."]
+    if parts.is_empty() { return "." }
+    let whole = std.text.join(parts, "/")
+    if path.starts_with("/") && below == path { "/$whole" } else { whole }
+}
+
+priv fn overlap(a: str, b: str) -> bool { if a.starts_with("@") || b.starts_with("@") { return a == b }; a == b || a == "." || b == "." || a.starts_with("$b/") || b.starts_with("$a/") }
+
+/// What came of it, or why nothing did.
+priv fn or_problem(r: Result<str, str>) -> str fails { harness.policy.ToolFailed } {
+    match r { .Ok(text) => text.clone(), .Err(why) => fail problem(why) }
+}
+
+priv fn problem(why: str) -> harness.policy.ToolFailed { .{ why: why.clone() } }

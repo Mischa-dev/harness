@@ -1,0 +1,79 @@
+/// The page itself. Everything an agent, a tool or a person wrote is put in as text and never as HTML, and
+/// the browser is told to refuse HTML from the script altogether.
+namespace harness.web
+
+/// What the one-time address shows. It isn't a redirect: a browser that came here from another page would
+/// follow that without the new cookie.
+const OPENED: str = """
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="0; url=/PLACE/">
+<title>Harness</title>
+<p><a href="/PLACE/">Go on</a></p>
+"""
+
+const PAGE: str = r##"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>Harness</title>
+<link rel="stylesheet" href="style.css">
+<script src="script.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#say">Skip to the message</a>
+<nav id="agents" aria-label="Agents"></nav>
+<div id="room">
+  <header>
+    <div id="who">
+      <h1 id="name">Harness</h1>
+      <p id="state" role="status"></p>
+    </div>
+    <label class="pick" id="pick-agent" hidden><span class="unseen">Agent</span><select id="agent"></select></label>
+    <label class="pick"><span class="unseen">Model</span><select id="model"></select></label>
+    <div id="views" role="tablist" aria-label="Views">
+      <button role="tab" id="tab-talk" aria-controls="talk" aria-selected="true">Conversation</button>
+      <button role="tab" id="tab-memory" aria-controls="memory" aria-selected="false" tabindex="-1">Memory</button>
+      <button role="tab" id="tab-parts" aria-controls="parts" aria-selected="false" tabindex="-1">Parts</button>
+      <button role="tab" id="tab-usage" aria-controls="usage" aria-selected="false" tabindex="-1">Usage</button>
+      <button role="tab" id="tab-search" aria-controls="search" aria-selected="false" tabindex="-1">Search</button>
+    </div>
+  </header>
+  <main id="talk" role="tabpanel" aria-labelledby="tab-talk">
+    <div id="scroll" tabindex="0" role="region" aria-label="What was said">
+      <button id="earlier" class="quiet" hidden>Show what was before</button>
+      <div id="log" role="log" aria-live="polite" aria-relevant="additions"></div>
+    </div>
+    <div id="now">
+      <button id="down" hidden>Go to the newest</button>
+      <section id="questions" aria-label="Waiting for your answer" aria-live="assertive"></section>
+      <p id="trouble" role="alert" hidden></p>
+      <ul id="commands" role="listbox" aria-label="Commands" hidden></ul>
+      <ul id="files" aria-label="Goes along" hidden></ul>
+      <form id="compose">
+        <input type="file" id="pick" class="unseen" multiple tabindex="-1" aria-label="Files to send along">
+        <button type="button" id="attach" aria-label="Send files along" title="Send files along">+</button>
+        <label class="unseen" for="say">Message</label>
+        <textarea id="say" rows="1" autocomplete="off" aria-describedby="hint"></textarea>
+        <button type="button" id="stop" hidden>Stop</button>
+        <button type="submit" id="send">Send</button>
+      </form>
+      <p id="hint"></p>
+    </div>
+  </main>
+  <main id="memory" class="sheet" role="tabpanel" aria-labelledby="tab-memory" hidden></main>
+  <main id="parts" class="sheet" role="tabpanel" aria-labelledby="tab-parts" hidden></main>
+  <main id="usage" class="sheet" role="tabpanel" aria-labelledby="tab-usage" hidden></main>
+  <main id="search" class="sheet" role="tabpanel" aria-labelledby="tab-search" hidden>
+    <form id="look" role="search">
+      <label for="words">Words that were said or done</label>
+      <div class="row"><input id="words" type="search" autocomplete="off"><button>Search</button></div>
+    </form>
+    <div id="found" aria-live="polite"></div>
+  </main>
+</div>
+</body>
+</html>
+"##

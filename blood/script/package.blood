@@ -1,0 +1,10 @@
+/// Code Mode: runs the small JavaScript programs a model writes to combine tool results. It has no
+/// caps, so a program can reach only the tools it is given.
+Package {
+    name: "script"
+    version: "0.1.0"
+    caps: []
+    test_caps: [.Env, .Stdio]
+    deps: [Dep { name: "small" }]
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

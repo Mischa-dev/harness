@@ -1,0 +1,239 @@
+/// The parsers, on their own. `e2e.py` tests the same rules from outside; here random bytes look for
+/// anything that traps or lets a request mean two things.
+namespace harness.broker
+
+const LOCAL: str = "host: localhost\r\n"
+
+/// Settings with one route, `p`, whose key is `KEY`.
+fn one_route() -> Settings {
+    let settings = Settings {
+        socket: .None, tcp: .None, token: .Some(Secret.new("", b"tok", "")), allowed_uids: [], ca_file: .None,
+        timeout_s: 1, routes: Vec.new_linear<Route>(),
+    }
+    settings.routes.push_linear(Route {
+        name: "p", upstream: Upstream { secure: true, host: "a.example", port: 443, authority: "a.example", path: "/api" },
+        key_header: "x-key", credential: Secret.new("x-key: ", b"KEY", "\r\n"), extra: "x-extra: 1\r\n", extra_names: ["x-extra"],
+    })
+    settings
+}
+
+/// What would be sent for this head, or the status it is refused with.
+fn sent_for(head: [u8], over_tcp: bool) -> str { std.bytes.to_str(send(head, over_tcp)) ?? "not text" }
+
+fn send(head: [u8], over_tcp: bool) -> std.bytes.Bytes {
+    let settings = one_route()
+    let out = std.bytes.Bytes.new()
+    try {
+        let request = admit(head, settings, over_tcp)?
+        request.push_to(head, settings.routes[request.route], mut out)?
+    } catch {
+        Refusal { status, .. } => { out.clear(); out.push_str("$status") }
+        BadHttp {} => { out.clear(); out.push_str("400") }
+    }
+    settings.wipe()
+    out
+}
+
+test "a request goes out with the route's key, and without the caller's" {
+    let head = "POST /p/v1/x?a=1 HTTP/1.1\r\nHost: localhost\r\nX-Key: mine\r\nCookie: c\r\nx-extra: 2\r\nAccept:  a/b \r\nContent-Length: 2\r\n\r\n"
+    assert sent_for(head, false)
+        == "POST /api/v1/x?a=1 HTTP/1.1\r\nhost: a.example\r\nAccept: a/b\r\nx-extra: 1\r\ncontent-length: 2\r\nx-key: KEY\r\n\r\n"
+    assert sent_for("GET /p HTTP/1.1\r\n$LOCAL\r\n", false) == "GET /api HTTP/1.1\r\nhost: a.example\r\nx-extra: 1\r\nx-key: KEY\r\n\r\n"
+}
+
+test "refusals come in a fixed order" {
+    let page = "origin: x\r\n"
+    assert sent_for("PUT /q/%2e HTTP/1.1\r\n$LOCAL$page\r\n", true) == "403"
+    assert sent_for("PUT /q/%2e HTTP/1.1\r\n$LOCAL\r\n", true) == "401"
+    assert sent_for("PUT /q/%2e HTTP/1.1\r\n$LOCAL\r\n", false) == "404"
+    assert sent_for("TRACE /p/%2e HTTP/1.1\r\n$LOCAL\r\n", false) == "405"
+    assert sent_for("PUT /p/%2e HTTP/1.1\r\n$LOCAL\r\n", false) == "400"
+    assert sent_for("GET /p/%2e HTTP/1.1\r\n$LOCAL\r\n", false) == "400"
+    assert sent_for("POST /p/x HTTP/1.1\r\n${LOCAL}content-length: 33554433\r\n\r\n", false) == "413"
+    assert sent_for("POST /p/x HTTP/1.1\r\n${LOCAL}x-harness-proxy-token: tok\r\n\r\n", true).starts_with("POST /api/x ")
+}
+
+test "paths stay below the route" {
+    for good in ["", "/", "/v1/messages", "/a//b", "/models/x:generate", "/a.b/.c", "/@a/b~c"] { assert is_safe_path(good) }
+    for bad in ["..", "/..", "/a/..", "/./a", "/.", "/%2e", "/a\\b", "/a;b", "/..;", "/...", "/a b", "/é", "/a?b", "/a\0"] { assert !is_safe_path(bad) }
+}
+
+test "only this machine's own names are local" {
+    for local in ["localhost", "LocalHost:1", "127.0.0.1", "127.9.9.9:65535", "[::1]", "[::1]:80", "[::ffff:127.0.0.1]"] { assert names_this_machine(local) }
+    for other in ["", "a", "localhost.a", "a.localhost", "127.0.0.1.a", "0.0.0.0", "10.0.0.1", "[::]", "[::2]", "::1", "a@127.0.0.1", "127.0.0.1:", "127.0.0.1:0",
+        "127.0.0.1:65536", "[::1", "[::1]x", "2130706433", "0x7f.1", "127.1", "[localhost]", "[127.0.0.1]"] { assert !names_this_machine(other) }
+}
+
+test "a secret matches only itself" {
+    let secret = Secret.new("", b"abcd", "")
+    assert secret.matches(b"abcd")
+    for other in ["", "abc", "abcde", "abce", "Abcd"] { assert !secret.matches(other) }
+    secret.wipe()
+}
+
+test "a key that a server says back is hidden, however the answer is cut" {
+    let s = Secret.new("x-key: ", "sesame-0123", "\r\n")
+    defer s.wipe()
+    let text = "a sesame-0123, sesame-012 sesesame-0123sesame-0123 ses"
+    for cut in 0..text.len() + 1 {
+        let out = ""
+        let seen: u64 = 0
+        for half in [text[..cut].clone(), text[cut..].clone()] {
+            let piece = std.bytes.Bytes.new()
+            piece.push_str(half)
+            let end = piece.len()
+            s.hide(mut piece, 0, end, mut seen)
+            out.push(std.text.from_utf8_lossy(piece.view_of()))
+        }
+        assert out.len() == text.len() && out.starts_with("a ") && out.ends_with(" ses")
+        // Less than half of it can be at the end of a piece, where nobody can tell yet what it is.
+        assert !out.contains("sesame-0123") && !out.contains("ame-0123")
+    }
+    let short = Secret.new("", "ab", "")
+    defer short.wipe()
+    let piece = std.bytes.Bytes.new()
+    piece.push_str("cabbage")
+    let seen: u64 = 0
+    short.hide(mut piece, 0, 7, mut seen)
+    assert std.text.from_utf8_lossy(piece.view_of()) == "cabbage"
+}
+
+test "a key is hidden however its answer is cut into chunks, and how the chunks are cut into pieces" {
+    let s = Secret.new("x-key: ", "sesame-0123", "\r\n")
+    defer s.wipe()
+    for border in 1..11 {
+        let (first, second) = ("sesame-0123"[..border].clone(), "sesame-0123"[border..].clone())
+        let raw = "${std.enc.hex_str([(first.len() + 2).to_u8()])}\r\nk=$first\r\n${std.enc.hex_str([(second.len() + 1).to_u8()])}\r\n$second.\r\n0\r\n\r\n"
+        for cut in 1..raw.len() {
+            let body = Body { framing: .Chunked }
+            let out = std.bytes.Bytes.new()
+            let (seen, clear): (u64, str) = (0, "")
+            for half in [raw[..cut].clone(), raw[cut..].clone()] {
+                let _ = body.pass_through(half, mut out) { mut o, from, to => s.hide(mut o, from, to, mut seen); clear.push(std.text.from_utf8_lossy(o.view_range(from, to))) }?
+            }
+            assert body.is_done() && clear.len() == 14 && clear.starts_with("k=") && clear.ends_with(".")
+            assert !clear.contains("sesame-0123") && !clear.contains("ame-0123")
+        }
+    }
+}
+
+test "numbers are digits and nothing else" {
+    assert number(b"0") == .Some(0)
+    assert number(b"999999999999999999") == .Some(999_999_999_999_999_999)
+    for bad in ["", "+1", "-1", " 1", "1 ", "0x1", "1_0", "1000000000000000000"] { assert number(bad) == .None }
+}
+
+/// Passes `input` through a body in random pieces, and answers what came out with the chunks taken
+/// away. `.None` is a refusal.
+fn passed(body: Body, input: [u8], mut dice: std.rand.Rng) -> Option<str> {
+    let b = body
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < input.len() && !b.is_done() {
+        let end = std.num.min(input.len(), at + 1 + dice.below(9))
+        let taken = b.pass(input[at..end], mut out) catch { BadHttp {} => return .None }
+        assert taken == end - at || b.is_done()
+        at += taken
+    }
+    .Some("${b.is_done()} $at ${unchunked(out)}")
+}
+
+/// Reads chunks the way the broker writes them, and traps on anything else.
+fn unchunked(text: [u8]) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let size: u64 = 0
+        for c in text[at..at + text.find_byte(at, text.len(), '\r') - at] { size = size * 16 + (std.enc.hex_nibble(c) ?? 0).to_u64() }
+        at = text.find_byte(at, text.len(), '\n') + 1
+        for c in text[at..at + size] { out.push("${c.to_u64()},") }
+        assert text[at + size..at + size + 2].eq(b"\r\n")
+        at += size + 2
+    }
+    out
+}
+
+/// `text` with a few bytes changed, dropped or doubled.
+fn spoiled(text: str, mut dice: std.rand.Rng) -> std.bytes.Bytes {
+    let marks: [u8] = b"\r\n\0 :;,/.%0fF\t-+\xff"
+    let out = std.bytes.Bytes.new()
+    let odds = 1 + dice.below(60)
+    for c in std.bytes.of_str(text) {
+        match if dice.below(odds) == 0 { dice.below(5) } else { 9 } {
+            0 => {}
+            1 => { out.push_byte(c); out.push_byte(c) }
+            2 => out.push_byte(marks[dice.below(marks.len())])
+            3 => { out.push_byte(c); out.push_byte(marks[dice.below(marks.len())]) }
+            4 => out.push_byte(dice.below(256).to_u8())
+            _ => out.push_byte(c)
+        }
+    }
+    out
+}
+
+test "a chunked body means the same however it is cut" (seed: u64) {
+    let dice = std.rand.seeded(seed)
+    for _ in 0..200 {
+        let input = spoiled("5;x=1\r\nhello\r\n0a\r\n0123456789\r\n000\r\na: b\r\nc: d\r\n\r\nrest", mut dice)
+        let body = Body { framing: .Chunked, room: 100 }
+        let first = passed(body, input, mut dice)
+        for _ in 0..3 { assert passed(body, input, mut dice) == first }
+    }
+}
+
+test "whatever a caller sends, what goes out is one request with one key" (seed: u64) {
+    let dice = std.rand.seeded(seed)
+    let text = "POST /p/v1/messages?beta=true HTTP/1.1\r\nHost: localhost:80\r\nConnection: close, x-a\r\nX-A: 1\r\nx-key: mine\r\nauthorization: mine\r\ncontent-length: 12\r\naccept: */*\r\nexpect: 100-continue\r\n\r\n"
+    let sent: u64 = 0
+    for _ in 0..300 {
+        let head = spoiled(text, mut dice)
+        let end = head_end(head, 0) ?? 0
+        let out = send(head.view_range(0, end), false)
+        if out.len() == 3 { continue }
+        sent += 1
+        assert out.view_range(0, 9).eq(b"POST /api") && head_end(out, 0) == .Some(out.len())
+        let at: u64 = 0
+        let line = take_line(out, mut at)?
+        assert line.ends_with(b" HTTP/1.1") && line.find(0, line.len(), b"/..") == line.len()
+        let (framings, keys, hosts): (u64, u64, u64) = (0, 0, 0)
+        while take_field(out, mut at)? is .Some(field) {
+            if same_word(field.name, "content-length") || same_word(field.name, "transfer-encoding") { framings += 1 }
+            if same_word(field.name, "x-key") { keys += 1; assert field.value.eq(b"KEY") }
+            if same_word(field.name, "host") { hosts += 1; assert field.value.eq(b"a.example") }
+            assert !same_word(field.name, "authorization") && !same_word(field.name, "connection")
+        }
+        assert framings == 1 && keys == 1 && hosts == 1
+    }
+    assert sent > 0
+}
+
+test "whatever a provider sends, the caller gets one sound answer or none" (seed: u64) {
+    let dice = std.rand.seeded(seed)
+    let text = "HTTP/1.1 200 OK\r\nServer: x\r\nset-cookie: a=b\r\nConnection: keep-alive, x-a\r\nx-a: 1\r\ntransfer-encoding: chunked\r\n\r\n"
+    for _ in 0..300 {
+        let head = spoiled(text, mut dice)
+        let end = head_end(head, 0) ?? 0
+        let out = std.bytes.Bytes.new()
+        let reply = Reply.pass(head.view_range(0, end), false, mut out) catch { BadHttp {} => { assert out.is_empty(); continue } }
+        if reply.status < 200 { assert out.is_empty(); continue }
+        assert head_end(out, 0) == .Some(out.len())
+        let again = std.bytes.Bytes.new()
+        assert Reply.pass(out, false, mut again)?.status == reply.status
+        let at: u64 = 0
+        let _ = take_line(out, mut at)?
+        while take_field(out, mut at)? is .Some(field) { assert !same_word(field.name, "set-cookie") }
+    }
+}
+
+test "random settings are read or refused, and never trap" (seed: u64) {
+    let dice = std.rand.seeded(seed)
+    let text = "socket /run/x.sock\nallow_uid 7\ntcp 127.0.0.1:80\ntimeout 9\nroute p\nupstream https://[::1]:8/v1/\nkey_header A: B\nheader c: d\nkey_file /nowhere\n"
+    provide { std.os.Libc } {
+        for _ in 0..100 {
+            let raw = spoiled(text, mut dice)
+            let problems: Vec<Problem> = []
+            Settings.read(std.bytes.to_str(raw) ?? "", "", mut problems).wipe()
+            assert !problems.is_empty()
+        }
+    }
+}

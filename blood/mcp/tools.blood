@@ -1,0 +1,206 @@
+/// The tools of the owner's servers, as a kit for an agent's toolbox.
+///
+/// Every description and schema is paid for in every request. Up to [[ROOM]] bytes the model gets
+/// the tools themselves. Past that it gets two others: `tools_find` to look them up, and
+/// `tools_use` to call one.
+namespace harness.mcp
+
+/// About 2,000 tokens at 4 bytes each. Kept in the prompt and read from the provider's cache at a
+/// tenth of the price, that costs about as much over a turn of ten requests as the extra request
+/// that finding a tool takes.
+pub const ROOM: u64 = 8_000
+/// Names in the description of `tools_find`. A model that sees a name rarely has to search.
+const NAMES: u64 = 2_000
+/// How much `tools_find` shows at once.
+const FOUND: u64 = 12_000
+/// The longest result that is kept. A reader sees all of an outside one, so those are shorter.
+const RESULT: u64 = 262_144
+const OUTSIDE_RESULT: u64 = 16_384
+
+pub fn specs() -> Vec<harness.core.ToolSpec> needs { Servers } {
+    let out: Vec<harness.core.ToolSpec> = []
+    let hidden: Vec<str> = []
+    let servers = Servers.all()
+    let fits = size_of(servers) <= ROOM
+    for s in servers {
+        for t in s.tools {
+            let name = shown_name(s.name, t.name)
+            if fits && is_flat(std.json.Value.parse(t.parameters) ?? .Null) {
+                out.push(.{ name, description: t.description.clone(), parameters: t.parameters.clone(), waits: t.may == .Read })
+            } else { hidden.push(name) }
+        }
+    }
+    if hidden.is_empty() { return out }
+    let names = ""
+    let shown: u64 = 0
+    for name in hidden {
+        if names.len() + name.len() > NAMES { break }
+        names.push(" $name")
+        shown += 1
+    }
+    if shown < hidden.len() { names.push(" and ${hidden.len() - shown} more") }
+    out.push(.{
+        name: "tools_find", description: "Look up tools by name or by what they do, and get their descriptions and parameters. There are:$names",
+        parameters: r#"{"type":"object","properties":{"words":{"type":"string"}},"required":["words"]}"#,
+    })
+    out.push(.{
+        name: "tools_use", description: "Call a tool that `tools_find` showed you. `arguments` is a JSON object written as text.",
+        parameters: r#"{"type":"object","properties":{"tool":{"type":"string"},"arguments":{"type":"string"}},"required":["tool","arguments"]}"#, waits: true,
+    })
+    out
+}
+
+/// What the tools would take up in every request, in bytes.
+pub fn size_of(servers: Vec<Server>) -> u64 {
+    let size: u64 = 0
+    for s in servers {
+        // The rest is what providers wrap around each tool.
+        for t in s.tools { size += s.name.len() + t.name.len() + t.description.len() + t.parameters.len() + 60 }
+    }
+    size
+}
+
+/// A call to one of these tools, whichever way the model made it.
+struct Wanted {
+    found: Found
+    arguments: std.json.Value
+}
+
+priv fn wanted(name: str, arguments: std.json.Value) -> Option<Wanted> needs { Servers } fails { harness.policy.ToolFailed } {
+    if name != "tools_use" {
+        let .Some(found) = Servers.find(name) else { return .None }
+        return .Some(.{ found, arguments: arguments.clone() })
+    }
+    let name = harness.own.text(arguments, "tool")
+    let .Some(found) = Servers.find(name) else { fail problem("there is no tool named `${clean(name, 80)}`. Look with tools_find") }
+    let inner = harness.own.text(arguments, "arguments")
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(if inner.trim() == "" { "{}" } else { inner })
+    let .Some(arguments) = parsed else { fail problem("`arguments` isn't valid JSON") }
+    // The walls saw only text.
+    if misfit(std.json.Value.parse(found.tool.parameters) ?? .Null, arguments) is .Some(p) { fail problem(p) }
+    .Some(.{ found, arguments })
+}
+
+/// What a call would do, or `.None` if it isn't one of these tools.
+///
+/// A tool that acts counts as contact with the outside, which needs a yes. One the owner allowed
+/// goes by its own name, so the rules can still name it.
+pub fn effects(name: str, arguments: std.json.Value) -> Option<Vec<harness.policy.Effect>>
+    needs { Servers } fails { harness.policy.ToolFailed } {
+    if name == "tools_find" { return .Some([]) }
+    let .Some(w) = wanted(name, arguments)? else { return .None }
+    .Some(match w.found.tool.may {
+        .Read => []
+        .Act => [.Action { name: shown_name(w.found.server, w.found.tool.name) }]
+        .Ask => [.Ask("you set this tool to ask first")]
+    })
+}
+
+pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<harness.policy.Output>
+    needs { Servers, std.sys.Fs } fails { harness.policy.ToolFailed } {
+    if call.name() == "tools_find" { return .Some(.{ text: find_tools(harness.own.text(call.arguments(), "words"), Servers.all()) }) }
+    let .Some(w) = wanted(call.name(), call.arguments())? else { return .None }
+    // Those the model wants to read next go along, so it waits once for all of them.
+    let all: Vec<Wanted> = [w]
+    let also: Vec<u64> = []
+    for a in me.along {
+        let more: Option<Option<Wanted>> = try wanted(a.what.name(), a.what.arguments())
+        if more is .Some(.Some(m)) { all.push(m); also.push(a.call) }
+    }
+    let results = Servers.call([Ask { server: x.found.server.clone(), tool: x.found.tool.name.clone(), arguments: x.arguments.clone(), seal: x.found.tool.seal.clone() } for x in all])
+    let along: Vec<harness.policy.Came> = []
+    for i in 0..also.len() { along.push(.{ call: also[i], out: try heard_from(all[i + 1].found, results[i + 1], me, also[i]) }) }
+    let out = heard_from(all[0].found, results[0], me, me.call) catch { harness.policy.ToolFailed { why } => fail harness.policy.ToolFailed { why, along } }
+    .Some(.{ along, ..out })
+}
+
+/// What the model hears of a result.
+priv fn heard_from(f: Found, result: Result<std.json.Value, Trouble>, me: harness.policy.Caller, call: u64) -> harness.policy.Output
+    needs { Servers, std.sys.Fs } fails { harness.policy.ToolFailed } {
+    let result = match result {
+        .Ok(v) => v.clone()
+        .Err(Trouble { why, kind, .. }) => {
+            let unsure = kind == .Unsure && f.tool.may != .Read
+            fail problem(if unsure { "$why. It may or may not have happened. Check before trying again" } else { why })
+        }
+    }
+    let failed = is_true(result, "isError")
+    let files = files_of(result, if me.home == "" { "" } else { harness.kept.folder_of(me.home, me.name) }, !f.trusted)
+    let text = clean(Servers.hide(f.server, words_of(result, files)), if f.trusted { RESULT } else { OUTSIDE_RESULT })
+    // Even a failure is in the server's words, so only a trusted one may reach the model unread.
+    if failed && f.trusted { fail problem("it failed: $text") }
+    .{ text: if failed { "The tool failed, and says: $text" } else { text }, outside: !f.trusted, events: if files.is_empty() { [] } else { [harness.kept.attached("", call, if f.trusted { .Team } else { .Outside }, files)] } }
+}
+
+/// The pictures and other files in a result, kept in `folder`, in their order. One that isn't has no id.
+priv fn files_of(result: std.json.Value, folder: str, outside: bool) -> Vec<harness.kept.Attachment> needs { std.sys.Fs } {
+    let out: Vec<harness.kept.Attachment> = []
+    let left = harness.kept.LARGEST
+    for part in items(result, "content") {
+        let data = data_in(part)
+        if data == "" { continue }
+        out.push(try {
+            if folder == "" || out.len() >= harness.kept.MOST_FILES { fail harness.kept.Unread { why: "it can't be kept" } }
+            let bytes = std.enc.base64_decode_vec(std.bytes.of_str(data), .Standard)?
+            if bytes.len() > left { fail harness.kept.Unread { why: harness.kept.too_large(left) } }
+            left -= bytes.len()
+            harness.kept.keep(folder, bytes, "", outside)?
+        } catch { harness.kept.Unread { why } => .{ id: "", media: why }, _ => .{ id: "", media: "it is damaged" } })
+    }
+    out
+}
+
+/// What a part has in base64: a picture, a recording or a file.
+priv fn data_in(part: std.json.Value) -> str {
+    if part.get_view("resource") is .Some(r) { return harness.own.text(r, "blob") }
+    match harness.own.text(part, "type") { "image" | "audio" => harness.own.text(part, "data"), _ => "" }
+}
+
+/// A result as text, with a line in it for each of its files.
+priv fn words_of(result: std.json.Value, files: Vec<harness.kept.Attachment>) -> str {
+    let out = ""
+    let next: u64 = 0
+    for part in items(result, "content") {
+        if out != "" { out.push("\n") }
+        let kind = harness.own.text(part, "type")
+        let inside = if part.get_view("resource") is .Some(r) { harness.own.text(r, "text") } else { "" }
+        if data_in(part) != "" && next < files.len() { out.push(files[next].line(.Team)); next += 1; continue }
+        out.push(match kind {
+            "text" => harness.own.text(part, "text")
+            "resource" => if inside != "" { inside } else { "[a file that isn't text]" }
+            "resource_link" => "[a link: ${harness.own.text(part, "uri")}]"
+            _ => "[something that can't be shown]"
+        })
+    }
+    if out == "" { if result.get_view("structuredContent") is .Some(data) { out = data.encode() } }
+    if out == "" { "It gave no text." } else { out }
+}
+
+/// The tools that have the most of these words, in their names above all.
+priv fn find_tools(query: str, servers: Vec<Server>) -> str {
+    let words = [w.clone() for w in harness.small.swap(harness.small.swap(query.lower(), "_", " "), ",", " ").split(" ") if w.len() > 1]
+    let found: Vec<(u64, str)> = []
+    for s in servers {
+        for t in s.tools {
+            let name = shown_name(s.name, t.name)
+            let lower = name.lower()
+            let about = t.description.lower()
+            let score: u64 = if lower == query.trim().lower() { 100 } else { 0 }
+            for w in words {
+                if lower.contains(w) { score += 3 }
+                if about.contains(w) { score += 1 }
+            }
+            if score > 0 { found.push((score, "$name: ${t.description}\nParameters: ${t.parameters}\n\n")) }
+        }
+    }
+    harness.small.sort(mut found) { a, b => a.0 > b.0 || a.0 == b.0 && a.1 < b.1 }
+    if found.is_empty() { return "Nothing fits these words. Try others." }
+    let out = ""
+    for i in 0..found.len() {
+        if i > 0 && out.len() + found[i].1.len() > FOUND { out.push("${found.len() - i} more fit. Use more exact words to see them."); break }
+        out.push(found[i].1)
+    }
+    out
+}
+
+priv fn problem(why: str) -> harness.policy.ToolFailed { .{ why: why.clone() } }

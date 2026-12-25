@@ -1,0 +1,27 @@
+/// A server that is a program on this machine. Each message is one line on its input or output.
+namespace harness.mcp
+
+/// Writes one message.
+fn Open.write(mut o: Open, server: str, message: str, until: u64) needs { std.sys.Clock, std.sys.Process } fails { Trouble } {
+    o.talk.write(message, until) catch { l => fail o.lost(server, l) }
+}
+
+/// Where the next message is in what arrived.
+fn Open.next_line(mut o: Open, server: str, until: u64) -> (u64, u64) needs { std.sys.Clock, std.sys.Process } fails { Trouble } {
+    o.talk.next_line(until) catch { l => fail o.lost(server, l) }
+}
+
+/// Whatever went wrong, a program in an unknown state isn't used again.
+priv fn Open.lost(mut o: Open, server: str, how: harness.child.Lost) -> Trouble needs { std.sys.Process } {
+    o.close()
+    let (what, kind): (str, Kind) = match how {
+        // It never got the whole line, so it can't have acted on it.
+        .Gone => ("is gone", .Gone)
+        .Deaf => ("doesn't listen", .No)
+        .Late => ("took too long", .Unsure)
+        .Ended => ("stopped before it answered", .Unsure)
+        .TooMuch => ("said far too much", .Unsure)
+        .Unheard => ("can't be heard", .Unsure)
+    }
+    Trouble { why: "the server `$server` $what", kind }
+}

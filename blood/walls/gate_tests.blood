@@ -1,0 +1,282 @@
+/// The walls. A bug here is silent and costly, so every wall has a test that proves a blocked call
+/// never reaches the tool.
+namespace harness.policy
+
+service Runs {
+    fn count() -> u64
+}
+
+/// One tool per kind of effect, built from the call's arguments. Counts how often any of them ran.
+layer Toolbox.Probe: Toolbox, Runs {
+    let runs: Shared<Atomic<u64>> = Shared.new_atomic<u64>(0)
+    fn specs() -> Vec<harness.core.ToolSpec> {
+        [probe_spec(name) for name in ["write", "read", "run", "send", "act", "pay"]]
+    }
+    fn effects(name: str, arguments: std.json.Value) -> Vec<Effect> fails { ToolFailed } {
+        let effect: Effect = match name {
+            "read" => .ReadPath(arg(arguments, "path"))
+            "write" => .WritePath(arg(arguments, "path"))
+            "run" => .RunCommand { program: arg(arguments, "program"), args: arg(arguments, "args").split(" ") }
+            "send" => .SendMessage { conversation: arg(arguments, "to") }
+            "act" => .Action { name: arg(arguments, "action") }
+            "pay" => .Ask("it pays")
+            _ => fail ToolFailed { why: "no such probe" }
+        }
+        [effect]
+    }
+    fn run(_call: Cleared, _me: Caller) -> Output fails { ToolFailed } {
+        let _ = runs.with { n => n.fetch_add(1, .SeqCst) }
+        Output { text: "ran" }
+    }
+    fn count() -> u64 { runs.with { n => n.load(.SeqCst) } }
+}
+
+fn arg(arguments: std.json.Value, key: str) -> str {
+    if arguments.get_view(key) is .Some(v) { v.as_str() ?? "" } else { "" }
+}
+
+fn probe_spec(name: str) -> harness.core.ToolSpec {
+    let strings = r#"{"type":"object","properties":{"path":{"type":"string"},"program":{"type":"string"},"args":{"type":"string"},"to":{"type":"string"},"action":{"type":"string"}}}"#
+    harness.core.ToolSpec { name: name.clone(), description: "", parameters: strings }
+}
+
+fn json(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
+
+struct Try { name: str, arguments: str }
+
+/// A call with one string argument.
+fn call(name: str, key: str, value: str) -> Try {
+    Try { name: name.clone(), arguments: "{\"$key\":\"$value\"}" }
+}
+
+/// Clears a call and runs it if it may, as the runtime does.
+fn Gate.execute(g: Gate, t: Try) -> Answer needs { Toolbox, std.sys.Fs } fails { ToolFailed } {
+    let answer = g.clear(t.name, t.arguments, false, 30)
+    if answer is .Go(cleared) { let _ = Toolbox.run(cleared, .{ name: "a", home: "", state: .{}, now: 0, rules: .{} })? }
+    answer
+}
+
+fn is_deny(a: Answer) -> bool { a is .No(_) }
+
+/// Makes a link with `ln`, since only code with C access can call `symlink`.
+fn link(target: str, name: str) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let _ = std.sys.Process.run(std.sys.Command {
+        program: "ln", args: ["-s", target.clone(), name.clone()], cwd: "",
+        stdout: .Null, stderr: .Null, timeout_ns: 10_000_000_000,
+    })?
+}
+
+test "allowed calls run" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, Toolbox.Probe } {
+        let dir = std.test.TempDir.with_prefix("walls")?
+        defer std.test.TempDir.close(move dir)?
+        let x = Gate.new(Policy.conservative(dir.path()))
+        assert x.execute(call("write", "path", "src/lib.rs"))? is .Go(_)
+        assert Runs.count() == 1
+    }
+}
+
+test "protected paths cannot be written but can be read" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, Toolbox.Probe } {
+        let dir = std.test.TempDir.with_prefix("walls")?
+        defer std.test.TempDir.close(move dir)?
+        let x = Gate.new(Policy.conservative(dir.path()))
+        for path in [".github/workflows/ci.yml", "tests/executor.rs", "./tests/x", "src/../tests/x"] {
+            assert is_deny(x.execute(call("write", "path", path))?)
+        }
+        assert x.execute(call("read", "path", "tests/executor.rs"))? is .Go(_)
+        assert Runs.count() == 1
+    }
+}
+
+test "paths outside the work area are denied" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, Toolbox.Probe } {
+        let dir = std.test.TempDir.with_prefix("walls")?
+        defer std.test.TempDir.close(move dir)?
+        let x = Gate.new(Policy.conservative(dir.path()))
+        // The last one shares the root's text but not its folder.
+        for path in ["/etc/passwd", "../outside", "src/../../outside", "${dir.path()}-other/x"] {
+            assert is_deny(x.execute(call("read", "path", path))?)
+            assert is_deny(x.execute(call("write", "path", path))?)
+        }
+        assert x.execute(call("write", "path", "${dir.path()}/notes.md"))? is .Go(_)
+        assert Runs.count() == 1
+    }
+}
+
+test "links cannot launder a protected or outside path" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, Toolbox.Probe } {
+        let dir = std.test.TempDir.with_prefix("walls")?
+        defer std.test.TempDir.close(move dir)?
+        let outside = std.test.TempDir.with_prefix("outside")?
+        defer std.test.TempDir.close(move outside)?
+        std.sys.Fs.create_dir(dir.join(".github"))?
+        link(dir.join(".github"), dir.join("innocent"))?
+        link(outside.path(), dir.join("escape"))?
+        link(outside.join("not-yet"), dir.join("dangling"))?
+        link("loop", dir.join("loop"))?
+        // The missing part comes before a `..`, so where this leads can't be told.
+        link("missing/../../elsewhere", dir.join("unclear"))?
+        link(".github/new.yml", dir.join("planned"))?
+        let x = Gate.new(Policy.conservative(dir.path()))
+        assert is_deny(x.execute(call("write", "path", "innocent/ci.yml"))?)
+        assert is_deny(x.execute(call("read", "path", "escape/secret"))?)
+        // Writing through a link to a missing file would create it outside.
+        assert is_deny(x.execute(call("write", "path", "dangling"))?)
+        assert is_deny(x.execute(call("write", "path", "dangling/deeper"))?)
+        assert is_deny(x.execute(call("read", "path", "loop"))?)
+        assert is_deny(x.execute(call("write", "path", "unclear"))?)
+        assert is_deny(x.execute(call("write", "path", "planned"))?)
+        assert Runs.count() == 0
+    }
+}
+
+test "forbidden commands are denied by program name" {
+    provide { std.sys.MemFs, Toolbox.Probe } {
+        let x = Gate.new(Policy.conservative("/work"))
+        let cases = [
+            ("bash", "-c ls"),
+            ("/usr/bin/env", "python"),
+            ("git", "push --force origin main"),
+            ("/run/current-system/sw/bin/git", "push origin main -f"),
+            ("git", "push --force=true origin main"),
+            ("git", "push --force-with-lease=main:deadbeef origin main"),
+            ("git", "push -uf origin main"),
+            ("git", "push origin +main:main"),
+            ("git", "-f push origin main"),
+        ]
+        for c in cases {
+            assert is_deny(x.execute(run_call(c.0, c.1))?)
+        }
+        assert x.execute(run_call("git", "push origin my-branch"))? is .Go(_)
+        assert Runs.count() == 1
+    }
+}
+
+fn run_call(program: str, args: str) -> Try {
+    Try { name: "run", arguments: "{\"program\":\"$program\",\"args\":\"$args\"}" }
+}
+
+test "credentials and repository metadata are protected at any depth" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, Toolbox.Probe } {
+        let dir = std.test.TempDir.with_prefix("walls")?
+        defer std.test.TempDir.close(move dir)?
+        let x = Gate.new(Policy.conservative(dir.path()))
+        let secrets = [
+            ".git/config", ".ssh/authorized_keys", ".aws/credentials",
+            ".config/gcloud/credentials.db", ".npmrc", ".pypirc", ".netrc", ".env.local",
+            "services/api/.env", "services/api/.env.production", "packages/web/.npmrc",
+            "vendor/lib/.git/config", "home/.ssh/id_ed25519", "home/.config/gcloud/credentials.db",
+        ]
+        for path in secrets {
+            assert is_deny(x.execute(call("read", "path", path))?)
+            assert is_deny(x.execute(call("write", "path", path))?)
+        }
+        assert Runs.count() == 0
+        for path in ["services/api/config.toml", "src/environment.rs", "docs/npmrc.md"] {
+            assert x.execute(call("read", "path", path))? is .Go(_)
+        }
+    }
+}
+
+test "walled actions need approval" {
+    provide { std.sys.MemFs, Toolbox.Probe } {
+        let x = Gate.new(Policy.conservative("/work"))
+        for action in ["merge", "publish", "spend", "contact_outside"] {
+            assert x.execute(call("act", "action", action))? is .Ask(_)
+        }
+        assert Runs.count() == 0
+    }
+}
+
+test "a tool that the owner wants to be asked about asks" {
+    provide { std.sys.MemFs, Toolbox.Probe } {
+        let policy = Policy.conservative("/work")
+        policy.approval_required.push("write")
+        policy.standing.push(.{ tool: "write", same: .Some(json("{\"path\":\"diary\"}")) })
+        let g = Gate.new(policy)
+        assert g.clear("write", "{\"path\":\"a\"}", false, 30) is .Ask(_)
+        assert g.clear("write", "{\"path\":\"a\"}", true, 30) is .Go(_) && g.clear("write", "{\"path\":\"diary\"}", false, 30) is .Go(_)
+        // What no yes opens isn't asked for.
+        assert is_deny(g.clear("write", "{\"path\":\"tests/a\"}", false, 30)) && g.clear("read", "{\"path\":\"a\"}", false, 30) is .Go(_)
+    }
+}
+
+test "a yes opens an approval and no other wall" {
+    provide { std.sys.MemFs, Toolbox.Probe } {
+        let g = Gate.new(Policy.conservative("/work"))
+        assert g.clear("act", r#"{"action":"merge"}"#, true, 30) is .Go(_)
+        assert g.clear("write", r#"{"path":"tests/x"}"#, true, 30) is .No(_)
+        assert g.clear("run", r#"{"program":"bash","args":"-c ls"}"#, true, 30) is .No(_)
+    }
+}
+
+fn clears(move standing: Standing, name: str, arguments: str) -> bool needs { Toolbox, std.sys.Fs } {
+    let p = Policy { standing: [standing], ..Policy.conservative("/tmp") }
+    Gate.new(p).clear(name, arguments, false, 30) is .Go(_)
+}
+
+test "a standing yes counts for what the owner said it for, and for nothing else" {
+    provide { std.sys.SystemFs, Toolbox.Probe } {
+        let rent = r#"{"to":"lee","args":"rent"}"#
+        // All of a tool, and no other one.
+        let any = Standing { tool: "pay" }
+        assert clears(any.clone(), "pay", rent) && clears(any.clone(), "pay", "") && clears(any, "pay", r#"{"to":"bob"}"#)
+        assert !clears(.{ tool: "pa" }, "pay", rent) && !clears(.{ tool: "pay_more" }, "pay", rent)
+        // Exactly these arguments, in any order.
+        let same = Standing { tool: "pay", same: .Some(json(rent)) }
+        assert clears(same.clone(), "pay", rent) && clears(same.clone(), "pay", r#"{ "args" : "rent", "to":"lee" }"#)
+        for other in ["", "{}", r#"{"to":"lee"}"#, r#"{"to":"lee","args":"Rent"}"#, r#"{"to":"lee","args":"rent","path":"x"}"#, r#"{"to":"lee","args":"rent","args":"villa"}"#, r#"{"to":"lee","to":"lee"}"#] { assert !clears(same.clone(), "pay", other) }
+        // Whatever else is in it. Who reads the last of two equal names would see something else than the walls.
+        let lee = Standing { tool: "pay", same: .Some(json(r#"{"to":"lee"}"#)), rest: true }
+        assert clears(lee.clone(), "pay", rent) && clears(lee.clone(), "pay", r#"{"to":"lee","args":"villa"}"#)
+        for other in ["", r#"{"to":"bob"}"#, r#"{"args":"lee"}"#, r#"{"to":"lee","to":"bob"}"#, r#"{"to":["lee"]}"#] { assert !clears(lee.clone(), "pay", other) }
+        // It opens no wall, and not the actions that always need a yes.
+        assert !clears(.{ tool: "read" }, "read", r#"{"path":"/etc/passwd"}"#) && !clears(.{ tool: "run" }, "run", r#"{"program":"bash","args":"x"}"#)
+        assert !clears(.{ tool: "act" }, "act", r#"{"action":"spend"}"#)
+        // `ask TOOL` and `allow TOOL {...}` go together: it asks, but not for this.
+        let p = Policy.conservative("/tmp")
+        p.approval_required.push("act")
+        p.standing = [.{ tool: "act", same: .Some(json(r#"{"action":"act","to":"lee"}"#)) }]
+        let g = Gate.new(p)
+        assert g.clear("act", r#"{"action":"act"}"#, false, 30) is .Ask(_) && g.clear("act", r#"{"action":"act","to":"lee"}"#, false, 30) is .Go(_)
+    }
+}
+
+test "a message past the hour's limit stops everything" {
+    provide { std.sys.MemFs, Toolbox.Probe } {
+        let g = Gate.new(Policy.conservative("/work"))
+        assert g.clear("send", r#"{"to":"dm"}"#, false, 1) is .Go(_)
+        assert g.clear("send", r#"{"to":"dm"}"#, true, 0) is .Stop(_)
+        assert g.clear("read", r#"{"path":"README.md"}"#, false, 0) is .Go(_)
+    }
+}
+
+test "only calls that change nothing may run twice" {
+    provide { std.sys.MemFs, Toolbox.Probe } {
+        let g = Gate.new(Policy.conservative("/work"))
+        for c in [("read", "path", true), ("write", "path", false), ("send", "to", false), ("act", "action", false)] {
+            let t = call(c.0, c.1, "x")
+            assert g.clear(t.name, t.arguments, false, 30) is .Go(cleared) && cleared.repeatable() == c.2
+        }
+    }
+}
+
+test "malformed calls never run" {
+    provide { std.sys.MemFs, Toolbox.Probe } {
+        let x = Gate.new(Policy.conservative("/work"))
+        let bad = [("rm_rf", "{}"), ("write", r#"{"path":7}"#), ("write", r#""src/lib.rs""#), ("write", "{"),
+            ("write", r#"{"path":"a","path":"tests/x"}"#)]
+        for c in bad {
+            assert is_deny(x.execute(Try { name: c.0.clone(), arguments: c.1.clone() })?)
+        }
+        assert Runs.count() == 0
+    }
+}
+
+test "tools are listed in a fixed order" {
+    provide { std.sys.MemFs, Toolbox.Probe } {
+        let x = Gate.new(Policy.conservative("/work"))
+        assert [s.name.clone() for s in x.specs()] == ["act", "pay", "read", "run", "send", "write"]
+    }
+}

@@ -1,0 +1,82 @@
+/// The lines of JSON that a program and an agent say to each other, over a socket or through `embed`.
+namespace harness.agent
+
+/// What someone sent: `"say":"hello"`, `"answer":7,"yes":true`, `"stop":true` or `"resume":true`,
+/// and `"news":"text","from":"github"` for words from outside, which a reader sees first. With
+/// `"reply":true` the owner passed them on and wants to hear what the agent makes of them. `key` is
+/// for a message that has none of its own. `files` has a line about each file
+/// that comes along, and they need no other words with them.
+pub fn events_in(ask: std.json.Value, key: str, files: str = "") -> Vec<harness.core.Event> {
+    let events: Vec<harness.core.Event> = []
+    let own = harness.own.text(ask, "key")
+    let said = harness.own.text(ask, "say")
+    // With both, they are what the news is about.
+    let (mine, theirs) = if ask.get_view("news") is .Some(_) { ("", files.clone()) } else { (files.clone(), "") }
+    if said != "" || mine != "" {
+        events.push(.Heard { key: if own != "" { own.clone() } else { key.clone() }, from: "Your owner", text: with(said, mine), trust: .Owner, urgent: true, reply_to: "owner" })
+    }
+    let news = harness.own.text(ask, "news")
+    if news != "" || theirs != "" {
+        let from = harness.own.text(ask, "from")
+        let name = if own != "" { own.clone() } else if theirs != "" { key.clone() } else { "$from ${std.hash.xxh64(news, 0)}" }
+        events.push(.Heard { key: name, from: if from == "" { "outside" } else { from }, text: with(news, theirs), trust: .Outside, urgent: is_true(ask, "urgent"), reply_to: if is_true(ask, "reply") { "owner" } else { "" } })
+    }
+    if harness.own.number(ask, "answer") is .Some(call) {
+        if call >= 0 { events.push(.Answered { call: call.to_u64(), yes: is_true(ask, "yes") }) }
+    }
+    if is_true(ask, "stop") { events.push(.Halted) }
+    if is_true(ask, "resume") { events.push(.Resumed) }
+    events
+}
+
+pub fn is_true(v: std.json.Value, key: str) -> bool {
+    if v.get_view(key) is .Some(x) { x.as_bool() ?? false } else { false }
+}
+
+/// A line for clients, put together one field at a time. Written out at each place it was three times the code.
+pub struct Fields { out: str = "{" }
+
+pub fn Fields.json(mut f: Fields, name: str, value: str) {
+    if f.out.len() > 1 { f.out.push(",") }
+    f.out.push("\"")
+    f.out.push(name)
+    f.out.push("\":")
+    f.out.push(value)
+}
+
+pub fn Fields.text(mut f: Fields, name: str, value: str) { f.json(name, std.json.encode(value)) }
+pub fn Fields.number(mut f: Fields, name: str, value: i64) { f.json(name, "$value") }
+pub fn Fields.yes(mut f: Fields, name: str, value: bool) { f.json(name, if value { "true" } else { "false" }) }
+pub fn Fields.list(mut f: Fields, name: str, items: Vec<str>) { f.json(name, "[${std.text.join(items, ",")}]") }
+pub fn Fields.end(f: Fields) -> str { "${f.out}}" }
+
+/// What the agent does, as a line. Its words to its owner are `{"said":"..."}`.
+pub fn Shown.line(s: Shown) -> str {
+    let f = Fields {}
+    match s {
+        .Kept { key } => f.text("kept", key)
+        .Heard { key, from, text, trust } => {
+            f.text("heard", text)
+            f.text("by", if trust == .Owner { "you" } else { from })
+            f.yes("outside", trust == .Outside)
+            f.text("key", key)
+        }
+        .Words(text) => f.text("words", text)
+        .Calling { call, name, arguments } => { f.text("calling", name); f.number("call", call.to_i64()); f.text("with", arguments) }
+        .Called { call, name, failed, gave, outside } => { f.text("called", name); f.number("call", call.to_i64()); f.yes("failed", failed); f.yes("outside", outside); f.text("gave", gave) }
+        .NeedsYes { call, name, arguments, why } => { f.number("needs_yes", call.to_i64()); f.text("tool", name); f.text("with", arguments); f.text("why", why) }
+        .Answered { call, yes } => { f.number("answered", call.to_i64()); f.yes("yes", yes) }
+        .Failed { why, again, said } => {
+            f.text("no_answer", match why { .Busy => "busy", .Rejected => "refused", .Interrupted => "interrupted", .Lost => "lost" })
+            f.number("again", again)
+            f.text("because", said)
+        }
+        .Paused { why } => f.text("paused", why)
+        .Broke { part, why } => { f.text("part", part); f.text("broke", why) }
+        .Hired(_) | .Dismissed(_) => {}
+    }
+    f.end()
+}
+
+/// Words, and the lines about the files that come with them.
+pub fn with(words: str, files: str) -> str { if words == "" || files == "" { "$words$files" } else { "$words\n$files" } }

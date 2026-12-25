@@ -1,0 +1,136 @@
+/// Reaching into the work area. The walls judge where a path really is, after links. It is then
+/// opened one folder at a time, from `/`, without following any link. So what is opened is what was
+/// judged, whatever changes in between.
+namespace harness.hands
+
+/// The disk as it looks to a path without links. The walls can judge such a path from its words.
+layer std.sys.Fs.NoLinks: std.sys.Fs needs { std.sys.Fs } {
+    fn resolve(path: str) -> str fails { std.sys.IoError } { path.clone() }
+    ..
+}
+
+/// Where a path really is, as folders below the work area and a last name, when the walls allow it.
+struct Place {
+    folders: Vec<str>
+    name: str
+    /// All of it, as the model writes it. Empty for the work area itself.
+    path: str
+}
+
+fn Hands.place(h: Hands, path: str, changing: bool) -> Place needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
+    let named = std.path.normalize(if path.starts_with("/") { path.clone() } else { "${h.walls.root}/$path" })
+    let real: Option<str> = try std.sys.Fs.resolve(named)
+    let .Some(real) = real else { fail problem("$path can't be reached") }
+    let effect: harness.policy.Effect = if changing { .WritePath(real.clone()) } else { .ReadPath(real.clone()) }
+    if h.refusal(effect) is .Some(why) { fail problem(why) }
+    let folders = parts(real[h.walls.root.len()..].clone())
+    let path = std.text.join(folders, "/")
+    let name = folders.pop() ?? "."
+    Place { folders, name, path }
+}
+
+/// Why the walls refuse a path that has no links in it.
+priv fn Hands.refusal(h: Hands, effect: harness.policy.Effect) -> Option<str> needs { std.sys.Fs } {
+    provide { std.sys.Fs.NoLinks } {
+        match h.walls.check(effect) {
+            .Allow => .None
+            .Deny { reason } | .NeedsApproval { reason } => .Some(reason.clone())
+        }
+    }
+}
+
+priv fn parts(path: str) -> Vec<str> { [p.clone() for p in path.split("/") if p != ""] }
+
+priv fn within(path: str, folder: str) -> bool { path == folder || path.starts_with(if folder == "/" { "/" } else { "$folder/" }) }
+
+priv fn inside(folder: str, name: str) -> str { if folder == "" { name.clone() } else { "$folder/$name" } }
+
+/// Opens a folder of the work area. With `make`, folders that are missing are made.
+fn Hands.folder(h: Hands, below: Vec<str>, make: bool) -> std.os.DirFd needs { std.os.Libc } fails { std.os.Errno } {
+    let at = std.os.DirFd.open_dir("/")?
+    for name in parts(h.walls.root) { at = step(move at, name, false)? }
+    for name in below { at = step(move at, name, make)? }
+    at
+}
+
+priv fn step(move from: std.os.DirFd, name: str, make: bool) -> std.os.DirFd needs { std.os.Libc } fails { std.os.Errno } {
+    defer std.os.DirFd.close_quiet(move from)
+    if make {
+        try { from.mkdir_at_bytes(name, 0o777)? } catch {
+            std.os.Errno { code } if code == std.os.EEXIST => {}
+            _ => ?
+        }
+    }
+    from.open_dir_at_nofollow(name)?
+}
+
+/// Opens a file to read. A pipe would hang and a device would act, so only a plain file is opened,
+/// and it is checked again once open. A file with a second name may be one the walls hide.
+priv fn open_file(folder: std.os.DirFd, name: [u8]) -> std.os.Fd needs { std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
+    plain(folder.fstatat_bytes(name, std.os.AT_SYMLINK_NOFOLLOW)?)?
+    let file = folder.open_at_bytes(name, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.o_nofollow(), 0)?
+    errdefer std.os.close_quiet(move file)
+    plain(file.fstat()?)?
+    file
+}
+
+priv fn plain(st: std.sys.CStat) fails { harness.policy.ToolFailed } {
+    if !(kind_of(st) is .File) { fail problem("that isn't a plain file") }
+    if std.sys.stat_nlink(st) > 1 { fail problem("that file has other names (hard links), so it isn't opened") }
+}
+
+priv fn kind_of(st: std.sys.CStat) -> std.sys.FileKind { std.sys.stat_meta(st).kind }
+
+/// All of a file, or `.None` when it is bigger than `most`.
+priv fn whole(file: std.os.Fd, most: u64) -> Option<std.bytes.Bytes> needs { std.os.Libc } fails { std.os.Errno } {
+    let size = std.sys.stat_size(file.fstat()?).to_u64()
+    if size > most { return .None }
+    let bytes = std.bytes.Bytes.with_capacity(size + 1)
+    // It may grow while it is read.
+    while bytes.len() <= most {
+        if bytes.read_from_fd_upto(file, most + 1 - bytes.len())? == 0 { return .Some(bytes) }
+    }
+    .None
+}
+
+struct Entry {
+    /// As the disk has it, which needn't be text.
+    raw: Vec<u8>
+    /// The path below the work area, fit to show.
+    path: str
+    kind: std.sys.FileKind
+    /// The walls keep the agent from it.
+    hidden: bool
+}
+
+/// What is in a folder, in order, and whether there was more than `most`. `path` is the
+/// folder's own.
+fn Hands.entries(h: Hands, folder: std.os.DirFd, path: str, most: u64) -> (Vec<Entry>, bool)
+    needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
+    let out: Vec<Entry> = []
+    let cursor = std.os.DirCursor.new()
+    let buffer = std.bytes.Bytes.new()
+    let more = loop {
+        let .Some(e) = cursor.next(folder, mut buffer, 32_768)? else { break false }
+        if out.len() == most { break true }
+        let raw = buffer.view_range(e.name_off, e.name_off + e.name_len)
+        let kind: std.sys.FileKind = match e.dtype {
+            8 => .File, 4 => .Dir, 10 => .Symlink
+            // Some disks don't say.
+            0 => kind_of(folder.fstatat_bytes(raw, std.os.AT_SYMLINK_NOFOLLOW)?)
+            _ => .Other
+        }
+        let path = inside(path, clean(raw))
+        let hidden = h.refusal(.ReadPath(path.clone())) is .Some(_)
+        out.push(.{ raw: raw.to_vec(), path, kind, hidden })
+    }
+    harness.small.sort(mut out) { a, b => std.bytes.cmp(a.raw, b.raw) == .Less }
+    (out, more)
+}
+
+/// A file name that can't pass for anything else, such as the start of a new line.
+priv fn clean(name: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(name.len())
+    for b in name { out.push_byte(if b < ' ' || b == 127 { '?' } else { b }) }
+    std.bytes.Bytes.into_str_lossy(move out)
+}

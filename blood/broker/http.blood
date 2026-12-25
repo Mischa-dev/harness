@@ -1,0 +1,350 @@
+/// The HTTP/1.1 the broker speaks. A head is read strictly, one way only, and a body's framing is
+/// always taken apart and written again, so the two sides can't disagree about where it ends.
+namespace harness.broker
+
+pub const MAX_HEAD: u64 = 65_536
+const MAX_FIELDS: u64 = 100
+/// Chunk extensions and trailers are thrown away. This many bytes in a row is a stall, not a body.
+const MAX_CHUNK_NOISE: u64 = 4096
+
+/// These describe one connection, so they never cross to the next.
+const HOP_BY_HOP: [str; 9] = [
+    "connection", "keep-alive", "proxy-connection", "proxy-authenticate", "te", "trailer",
+    "transfer-encoding", "upgrade", "content-length",
+]
+
+/// Bytes that aren't the HTTP/1.1 the broker accepts.
+@derive(Eq, Show, Copy)
+pub struct BadHttp {}
+
+/// One header line. Both parts are views into the head.
+pub struct Field {
+    pub name: [u8]
+    pub value: [u8]
+}
+
+/// Where the head in `bytes` ends, counting its blank line, or `.None` if it isn't all there. The
+/// first `seen` bytes held no end.
+pub fn head_end(bytes: [u8], seen: u64) -> Option<u64> {
+    let at = bytes.find(if seen > 3 { seen - 3 } else { 0 }, bytes.len(), b"\r\n\r\n")
+    if at == bytes.len() { .None } else { .Some(at + 4) }
+}
+
+/// The line of `head` at `at`, without its CRLF, moving `at` past it. A control character in it,
+/// which includes a CR or LF on its own, is refused.
+pub fn take_line(head: [u8], mut at: u64) -> [u8] from { head } fails { BadHttp } {
+    if at >= head.len() { fail BadHttp {} }
+    let start = at
+    let end = head.find(start, head.len(), b"\r\n")
+    if end == head.len() { fail BadHttp {} }
+    for c in head[start..end] {
+        if (c < ' ' && c != '\t') || c == 127 { fail BadHttp {} }
+    }
+    at = end + 2
+    head[start..end]
+}
+
+/// The header at `at`, or `.None` at the blank line that ends the head.
+pub fn take_field(head: [u8], mut at: u64) -> Option<Field> from { head } fails { BadHttp } {
+    let line = take_line(head, mut at)?
+    if line.is_empty() { return .None }
+    let colon = line.find_byte(0, line.len(), ':')
+    if colon == 0 || colon == line.len() { fail BadHttp {} }
+    // A space before the colon, or a line folded onto the one above, fails here too.
+    for c in line[..colon] {
+        if !is_token(c) { fail BadHttp {} }
+    }
+    .Some(Field { name: line[..colon], value: std.bytes.trim_ascii(line[colon + 1..]) })
+}
+
+pub fn is_alphanumeric(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+}
+
+pub fn is_token(c: u8) -> bool {
+    match c {
+        c if is_alphanumeric(c) => true
+        '!' | '#' | '$' | '%' | '&' | '\'' | '*' | '+' | '-' | '.' | '^' | '_' | '`' | '|' | '~' => true
+        _ => false
+    }
+}
+
+/// Whether `text` is `word`, in any letter case.
+pub fn same_word(text: [u8], word: str) -> bool {
+    std.bytes.eq_ignore_ascii_case(text, 0, text.len(), word)
+}
+
+pub fn is_one_of(name: [u8], words: [str]) -> bool {
+    for word in words {
+        if same_word(name, word) { return true }
+    }
+    false
+}
+
+/// Whether a header stays behind: it is about this connection, or the head's `Connection` header
+/// says that it is.
+pub fn is_hop_by_hop(head: [u8], fields_at: u64, name: [u8]) -> bool fails { BadHttp } {
+    if is_one_of(name, HOP_BY_HOP) { return true }
+    let at = fields_at
+    while take_field(head, mut at)? is .Some(field) {
+        if same_word(field.name, "connection") && lists(field.value, name) { return true }
+    }
+    false
+}
+
+/// Whether the comma-separated `list` holds `name`.
+pub fn lists(list: [u8], name: [u8]) -> bool {
+    let at: u64 = 0
+    while at < list.len() {
+        let comma = list.find_byte(at, list.len(), ',')
+        let item = std.bytes.trim_ascii(list[at..comma])
+        if item.len() == name.len() && (for i in 0..item.len() {
+            if lower(item[i]) != lower(name[i]) { break false }
+        } else { true }) { return true }
+        if comma == list.len() { break }
+        at = comma + 1
+    }
+    false
+}
+
+fn lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+/// A whole decimal number of at most 18 digits, with no sign or spaces.
+pub fn number(digits: [u8]) -> Option<u64> {
+    if digits.is_empty() || digits.len() > 18 { return .None }
+    let n: u64 = 0
+    for c in digits {
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    .Some(n)
+}
+
+@derive(Eq, Show, Copy)
+pub enum Framing {
+    None
+    Length
+    Chunked
+    /// A response with no stated length: it ends when the connection is closed properly.
+    UntilClosed
+}
+
+@derive(Eq, Copy)
+enum Step {
+    Size
+    Extension
+    SizeEnd
+    Data
+    DataCr
+    DataLf
+    TrailerStart
+    Trailer
+    TrailerEnd
+    LastLf
+    Done
+}
+
+/// How far through a body we are.
+@derive(Copy)
+pub struct Body {
+    pub framing: Framing = .None
+    /// Bytes still to come: of the body when it has a length, else of this chunk.
+    pub left: u64 = 0
+    /// How much more a chunked body may hold.
+    pub room: u64 = std.u64.MAX
+    priv step: Step = .Size
+    priv digits: u64 = 0
+    priv noise: u64 = 0
+}
+
+/// Reads the framing that the headers from `fields_at` on declare. Anything that two readers could
+/// take two ways is refused: a length twice, a length beside chunks, or any coding but `chunked`.
+pub fn Body.read(head: [u8], fields_at: u64) -> Body fails { BadHttp } {
+    let body = Body {}
+    let at = fields_at
+    let fields: u64 = 0
+    while take_field(head, mut at)? is .Some(field) {
+        fields += 1
+        if fields > MAX_FIELDS { fail BadHttp {} }
+        if same_word(field.name, "content-length") {
+            let .Some(length) = number(field.value) else { fail BadHttp {} }
+            if body.framing != .None { fail BadHttp {} }
+            body = Body { framing: .Length, left: length }
+        } else if same_word(field.name, "transfer-encoding") {
+            if body.framing != .None || !same_word(field.value, "chunked") { fail BadHttp {} }
+            body = Body { framing: .Chunked }
+        }
+    }
+    body
+}
+
+pub fn Body.is_done(b: Body) -> bool {
+    match b.framing {
+        .None => true
+        .Length => b.left == 0
+        .Chunked | .UntilClosed => b.step == .Done
+    }
+}
+
+/// The header that tells the other side how the broker will frame this body.
+pub fn Body.push_header(b: Body, mut out: std.bytes.Bytes) {
+    match b.framing {
+        .None => {}
+        .Length => out.push_str("content-length: ${b.left}\r\n")
+        .Chunked | .UntilClosed => out.push_str("transfer-encoding: chunked\r\n")
+    }
+}
+
+/// Takes the body's bytes from the front of `input`, adds them to `out` with fresh framing, and
+/// answers how many it took. It takes less than all of them only when the body has ended.
+pub fn Body.pass(mut b: Body, input: [u8], mut out: std.bytes.Bytes) -> u64 fails { BadHttp } { b.pass_through(input, mut out) { mut _o, _from, _to => }? }
+
+/// The same, and shows `see` where in `out` each run of the body's own bytes went.
+pub fn Body.pass_through(mut b: Body, input: [u8], mut out: std.bytes.Bytes, see: |mut std.bytes.Bytes, u64, u64|) -> u64 fails { BadHttp } {
+    let at: u64 = 0
+    while at < input.len() && !b.is_done() {
+        match b.framing {
+            .None => {}
+            .Length => {
+                let n = std.num.min(b.left, input.len() - at)
+                out.push_bytes(input[at..at + n])
+                let end = out.len()
+                see(mut out, end - n, end)
+                b.left -= n
+                at += n
+            }
+            .UntilClosed => {
+                let from = push_chunk(mut out, input[at..])
+                see(mut out, from, from + input.len() - at)
+                at = input.len()
+            }
+            .Chunked => {
+                if b.step == .Data {
+                    let n = std.num.min(b.left, input.len() - at)
+                    let from = push_chunk(mut out, input[at..at + n])
+                    see(mut out, from, from + n)
+                    b.left -= n
+                    at += n
+                    if b.left == 0 { b.step = .DataCr }
+                } else {
+                    b.step = b.after(input[at])?
+                    at += 1
+                    if b.step == .Done { out.push_str("0\r\n\r\n") }
+                }
+            }
+        }
+    }
+    at
+}
+
+/// The step that follows `c`, one byte of a chunk's framing.
+priv fn Body.after(mut b: Body, c: u8) -> Step fails { BadHttp } {
+    match b.step {
+        .Size => {
+            if std.enc.hex_nibble(c) is .Some(digit) {
+                // Fifteen digits can't overflow.
+                if b.digits == 15 { fail BadHttp {} }
+                b.digits += 1
+                b.left = b.left * 16 + digit.to_u64()
+                return .Size
+            }
+            if b.digits == 0 { fail BadHttp {} }
+            if c == '\r' { return .SizeEnd }
+            if c == ';' || c == ' ' || c == '\t' { return .Extension }
+            fail BadHttp {}
+        }
+        .Extension => { b.skip(c)?; if c == '\r' { .SizeEnd } else { .Extension } }
+        .SizeEnd => {
+            if c != '\n' || b.left > b.room { fail BadHttp {} }
+            b.room -= b.left
+            b.digits = 0
+            if b.left == 0 { .TrailerStart } else { b.noise = 0; .Data }
+        }
+        .DataCr => if c == '\r' { .DataLf } else { fail BadHttp {} }
+        .DataLf => if c == '\n' { .Size } else { fail BadHttp {} }
+        .TrailerStart | .Trailer => {
+            b.skip(c)?
+            if c != '\r' { return .Trailer }
+            if b.step == .TrailerStart { .LastLf } else { .TrailerEnd }
+        }
+        .TrailerEnd => if c == '\n' { .TrailerStart } else { fail BadHttp {} }
+        .LastLf => if c == '\n' { .Done } else { fail BadHttp {} }
+        .Data | .Done => fail BadHttp {}
+    }
+}
+
+/// Counts a byte that is thrown away.
+priv fn Body.skip(mut b: Body, c: u8) fails { BadHttp } {
+    b.noise += 1
+    if c == '\n' || b.noise > MAX_CHUNK_NOISE { fail BadHttp {} }
+}
+
+/// Marks the end of the connection. True if the body may end there.
+pub fn Body.close(mut b: Body, mut out: std.bytes.Bytes) -> bool {
+    if b.framing == .UntilClosed && b.step != .Done {
+        b.step = .Done
+        out.push_str("0\r\n\r\n")
+    }
+    b.is_done()
+}
+
+/// Answers where the data begins.
+priv fn push_chunk(mut out: std.bytes.Bytes, data: [u8]) -> u64 {
+    out.push_hex(data.len(), 8, .Lower)
+    out.push_str("\r\n")
+    let at = out.len()
+    out.push_bytes(data)
+    out.push_str("\r\n")
+    at
+}
+
+/// The first line of a response, read.
+pub struct Reply {
+    pub status: u64
+    /// Whether the provider will take another request on this connection.
+    pub reusable: bool
+    pub body: Body
+}
+
+/// Reads a provider's response head and writes the caller's version of it to `out`. An interim
+/// response (1xx) writes nothing. With `quiet` it leaves out where a redirect leads, which has the key
+/// in it if the path had.
+pub fn Reply.pass(head: [u8], quiet: bool, mut out: std.bytes.Bytes) -> Reply fails { BadHttp } {
+    let at: u64 = 0
+    let line = take_line(head, mut at)?
+    // HTTP/1.1 200 OK
+    if line.len() < 12 || !line.starts_with(b"HTTP/1.") || line[8] != ' ' { fail BadHttp {} }
+    if line.len() > 12 && line[12] != ' ' { fail BadHttp {} }
+    let .Some(status) = number(line[9..12]) else { fail BadHttp {} }
+    let minor = line[7]
+    if status < 100 || (minor != '0' && minor != '1') { fail BadHttp {} }
+    let body = Body.read(head, at)?
+    if status == 204 || status == 304 || status < 200 {
+        body = Body {}
+    } else if body.framing == .None {
+        body = Body { framing: .UntilClosed }
+    }
+    let reusable = minor == '1' && body.framing != .UntilClosed
+    if status < 200 { return Reply { status, reusable, body } }
+    out.push_str("HTTP/1.1")
+    out.push_bytes(line[8..])
+    out.push_str("\r\n")
+    let fields_at = at
+    while take_field(head, mut at)? is .Some(field) {
+        if same_word(field.name, "connection") && lists(field.value, b"close") { reusable = false }
+        // A cookie would be a credential in the agent's hands.
+        if quiet && (same_word(field.name, "location") || same_word(field.name, "content-location")) { continue }
+        if same_word(field.name, "set-cookie") || is_hop_by_hop(head, fields_at, field.name)? { continue }
+        push_field(mut out, field.name, field.value)
+    }
+    body.push_header(mut out)
+    out.push_str("connection: close\r\n\r\n")
+    Reply { status, reusable, body }
+}
+
+pub fn push_field(mut out: std.bytes.Bytes, name: [u8], value: [u8]) {
+    out.push_bytes(name)
+    out.push_str(": ")
+    out.push_bytes(value)
+    out.push_str("\r\n")
+}

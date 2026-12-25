@@ -22,7 +22,7 @@ jobs:
       # user namespaces from bubblewrap unless this is relaxed.
       - run: |
           sudo apt-get update
-          sudo apt-get install -y bubblewrap
+          sudo apt-get install -y bubblewrap poppler-utils
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: cargo fmt --all --check
       - run: cargo check --workspace
@@ -33,3 +33,63 @@ jobs:
       - run: cargo doc --workspace --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
+
+  # The runtime in Blood. The compiler is pinned in blood/tools/get-blood.sh.
+  blood:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap poppler-utils
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: tools/get-blood.sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood pkg fetch
+      - run: blood test
+      - run: make
+      - run: python3 full/e2e.py
+      # Agents of other kinds, built on what anyone can use, and the same part in three languages.
+      - run: python3 consumers/test.py
+      - run: python3 sdk/tests/sdks.py
+      # With the Chrome that the runner brings, where it has one.
+      - run: python3 sdk/tests/browser.py
+      - run: python3 sdk/tests/github.py
+      - run: python3 evals/test_evals.py
+      # As root, because the broker hides its memory from everyone else, and that is tested too.
+      - run: |
+          sudo sed -i "1i 127.0.0.1 $(hostname)" /etc/hosts
+          sudo python3 broker/e2e.py bin/broker
+      - run: bin/exam exam/scenarios
+      - run: make bin/iq-ask && python3 iq/test_iq.py
+      - run: python3 demo/demo.py --fast
+      # Its Node is the one the runner brings.
+      - run: node --version && make bin/script && python3 script/cli/compare.py bin/script --random 5000
+      - run: make small OUT=bin/small && ls -l bin/small
+
+  # Instructions, bytes and calls against the fixed baseline, so nothing gets slower or larger by accident.
+  # They are counted, not timed, so a busy runner doesn't matter. docs/size.md says what each budget is for.
+  blood-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap valgrind
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: tools/get-blood.sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood pkg fetch
+      - run: python3 tools/gate.py --exact --budgets

@@ -1,0 +1,178 @@
+/// Changing files: `write` and `edit`. A file is replaced in one step, so a crash leaves the old one
+/// or the new one, never a part.
+namespace harness.hands
+
+/// The biggest file `edit` changes.
+const EDITABLE: u64 = 16_777_216
+
+fn Hands.write(h: Hands, path: str, text: str) -> str
+    needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } { h.put(path, text)? }
+
+fn Hands.put(h: Hands, path: str, bytes: [u8]) -> str
+    needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
+    let place = h.place(path, true)?
+    let folder = h.folder(place.folders, true)?
+    defer std.os.DirFd.close_quiet(move folder)
+    keep_the_rest(folder, place.name, bytes)?
+    let new = replace(folder, place.name, bytes)?
+    "${if new { "Made" } else { "Replaced" }} ${place.path}."
+}
+
+/// Someone who means to change one function sometimes writes only that one, and all else in the file is lost.
+priv fn keep_the_rest(folder: view std.os.DirFd, name: str, text: [u8]) needs { std.os.Libc } fails { harness.policy.ToolFailed } {
+    let there: Option<std.os.Fd> = try open_file(folder, name)
+    let .Some(file) = move there else { return }
+    let read: Option<Option<std.bytes.Bytes>> = { defer std.os.close_quiet(move file); try whole(file, EDITABLE) }
+    let .Some(.Some(bytes)) = move read else { return }
+    if bytes.len() < 2_000 || text.len() * 3 > bytes.len() { return }
+    let lines = line_at(bytes, bytes.len())
+    fail problem("nothing was written: `$name` has $lines lines, and most of them aren't in your text, so they would be lost. Use `edit` to change a part of it. If it should really go, `move` it away first")
+}
+
+fn Hands.edit(h: Hands, path: str, old: str, new: str) -> str
+    needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
+    if old == "" { fail problem("`old` is empty. Use write to make a file") }
+    if old == new { fail problem("`old` and `new` are the same") }
+    let place = h.place(path, true)?
+    let folder = h.folder(place.folders, false)?
+    defer std.os.DirFd.close_quiet(move folder)
+    let file = open_file(folder, place.name)?
+    let read = {
+        defer std.os.close_quiet(move file)
+        whole(file, EDITABLE)?
+    }
+    let .Some(bytes) = move read else { fail problem("that file is too big to edit") }
+    let (at, old, new) = the_one(bytes, old, new)?
+    let out = std.bytes.Bytes.with_capacity(bytes.len() + new.len())
+    out.push_bytes(bytes.view_range(0, at))
+    out.push_str(new)
+    out.push_bytes(bytes.view_range(at + old.len(), bytes.len()))
+    let _ = replace(folder, place.name, out)?
+    "Changed ${place.path} at line ${line_at(bytes, at)}."
+}
+
+/// Gives a file another place, or none. A folder can hold things the agent may not see, so whole folders
+/// aren't moved, and only an empty one is deleted.
+fn Hands.move_file(h: Hands, path: str, to: str) -> str
+    needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
+    let from = h.place(path, true)?
+    let named = std.path.normalize(if path.starts_with("/") { path.clone() } else { "${h.walls.root}/$path" })
+    if named != std.path.normalize("${h.walls.root}/${from.path}") { fail problem("`$path` is a link to `${from.path}`. Name the file itself") }
+    if from.path == "" { fail problem("that is the whole work area") }
+    let folder = h.folder(from.folders, false)?
+    defer std.os.DirFd.close_quiet(move folder)
+    let st = folder.fstatat_bytes(from.name, std.os.AT_SYMLINK_NOFOLLOW)?
+    if kind_of(st) is .Dir {
+        if to != "" { fail problem("only files can be moved. Move what is in the folder, one by one") }
+        try { folder.unlink_at(from.name, std.os.AT_REMOVEDIR)? } catch {
+            std.os.Errno { code } if code == std.os.ENOTEMPTY => fail problem("the folder isn't empty")
+            _ => ?
+        }
+        return "Deleted the empty folder ${from.path}."
+    }
+    plain(st)?
+    if to == "" {
+        folder.unlink_at(from.name, 0)?
+        return "Deleted ${from.path}."
+    }
+    let place = h.place(to, true)?
+    let target = h.folder(place.folders, true)?
+    defer std.os.DirFd.close_quiet(move target)
+    let there = try target.fstatat_bytes(place.name, std.os.AT_SYMLINK_NOFOLLOW)
+    if there is .Ok(_) { fail problem("there is something at `${place.path}` already") }
+    folder.rename_at_bytes(from.name, target, place.name)?
+    "Moved ${from.path} to ${place.path}."
+}
+
+/// Where `old` is, when it is in one place. In a file with Windows line ends, `look` doesn't show
+/// them, so they are put into `old` and `new` when that is what it takes.
+priv fn the_one(bytes: std.bytes.Bytes, old: str, new: str) -> (u64, str, str) fails { harness.policy.ToolFailed } {
+    let found = places(bytes, old)
+    if found.is_empty() && !old.contains("\r") && old.contains("\n") {
+        let old = windows(old)
+        found = places(bytes, old)
+        if found.len() == 1 { return (found[0], old, windows(new)) }
+    }
+    if found.len() == 1 { return (found[0], old.clone(), new.clone()) }
+    if found.is_empty() { fail problem("`old` isn't in the file.${nearest(std.text.from_utf8_lossy(bytes), old)}") }
+    let lines = std.text.join(["${line_at(bytes, at)}" for at in found], ", ")
+    fail problem("`old` is in the file more than once, at lines $lines${if found.len() == 10 { " and maybe more" } else { "" }}. Give more of what is around it")
+}
+
+priv fn windows(text: str) -> str { std.text.join([(l.strip_suffix("\r") ?? l).clone() for l in text.split("\n")], "\r\n") }
+
+/// The first ten places that have `old`, even if they overlap.
+priv fn places(bytes: std.bytes.Bytes, old: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let from: u64 = 0
+    while from < bytes.len() && out.len() < 10 {
+        let at = std.bytes.find(bytes, from, bytes.len(), old)
+        if at == bytes.len() { break }
+        out.push(at)
+        from = at + 1
+    }
+    out
+}
+
+priv fn line_at(bytes: std.bytes.Bytes, at: u64) -> u64 { bytes.view_range(0, at).count_byte('\n') + 1 }
+
+/// The lines most like `old`, if any are at all like it. Usually a space or a word is different,
+/// and seeing them saves another look. In a big file that would take seconds.
+priv fn nearest(text: str, old: str) -> str {
+    if text.len() > LARGE { return "" }
+    let lines = text.lines_views()
+    let wanted = [l.trim() for l in old.lines_views()]
+    wanted.truncate(20)
+    let best: u64 = 0
+    let best_at: u64 = 0
+    for at in 0..lines.len() {
+        let score: u64 = 0
+        for i in 0..std.num.min<u64>(wanted.len(), lines.len() - at) { score += likeness(lines[at + i], wanted[i]) }
+        if score > best { best = score; best_at = at }
+    }
+    if best < wanted.len() * 50 { return "" }
+    let out = if best == wanted.len() * 100 { " Only spaces are different. It has:" } else { " The nearest is:" }
+    for i in best_at..std.num.min<u64>(best_at + wanted.len(), lines.len()) {
+        let line = lines[i]
+        out.push("\n${i + 1}\t${line[0..line.floor_char_boundary(std.num.min<u64>(line.len(), 300))]}")
+    }
+    out
+}
+
+/// How much of two lines is the same at their start and end, up to 100. Spaces around them don't count.
+priv fn likeness(a: str, b: str) -> u64 {
+    let a: [u8] = a.trim_view()
+    let b: [u8] = b
+    let longest = std.num.max<u64>(a.len(), b.len())
+    if longest == 0 { return 100 }
+    let start = std.bytes.common_prefix_len(a, b)
+    let end: u64 = 0
+    while start + end < a.len() && start + end < b.len() && a[a.len() - 1 - end] == b[b.len() - 1 - end] { end += 1 }
+    (start + end) * 100 / longest
+}
+
+/// Puts a file in place in one step, and answers whether it is new. One that was there keeps its
+/// permissions.
+priv fn replace(folder: std.os.DirFd, name: str, bytes: [u8]) -> bool
+    needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
+    let mode: Option<u32> = try {
+        let st = folder.fstatat_bytes(name, std.os.AT_SYMLINK_NOFOLLOW)?
+        if !(kind_of(st) is .File) { fail problem("that isn't a plain file") }
+        .Some(std.sys.stat_mode(st).to_u32() & 0o777)
+    } catch {
+        std.os.Errno { code } if code == std.os.ENOENT => .None
+        _ => ?
+    }
+    let (pid, nonce) = std.sys.Fs.temp_seed(name)
+    let draft = ".draft-$pid-$nonce"
+    let file = folder.open_at_bytes(draft, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_EXCL | std.os.o_nofollow(), 0o666)?
+    errdefer { let _ = try folder.unlink_at(draft, 0) }
+    {
+        defer std.os.close_quiet(move file)
+        if mode is .Some(m) { std.os.fchmod(file.borrow().raw_fd(), m)? }
+        std.os.write_all(file, bytes)?
+        std.os.sync_as(file, .Ordered)?
+    }
+    folder.rename_at_bytes(draft, folder, name)?
+    mode is .None
+}

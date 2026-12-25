@@ -1,0 +1,15 @@
+[
+  { "name": "answers at once when there is nothing to do", "loop": { "text": "Hello" },
+    "host": [{ "ask": "Write a plan", "gives": "ANSWER" }, { "ask": "Hello", "gives": "Hi." }], "gives": "Hi." },
+  { "name": "goes step by step", "loop": { "text": "Is a.txt fine?" },
+    "host": [
+      { "ask": "Write a plan", "gives": "Read a.txt\nJudge it" },
+      { "ask": "Now do only step 1: Read a.txt", "gives": { "calls": [{ "name": "read", "args": { "path": "a.txt" } }] } },
+      { "call": "read", "gives": "all good" },
+      { "ask": "all good", "gives": "It says all good." },
+      { "ask": "1. It says all good.\n\nNow do only step 2: Judge it", "gives": "It is fine." },
+      { "ask": "2. It is fine.", "gives": "Yes, it is." }
+    ],
+    "gives": "Yes, it is." },
+  { "name": "leaves short results alone", "on": "result", "input": { "name": "read", "args": {}, "text": "short", "outside": false }, "gives": null }
+]

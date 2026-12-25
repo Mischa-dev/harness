@@ -1,0 +1,150 @@
+/// The words the runtime itself puts in front of the model.
+namespace harness.core
+
+/// The start of every turn: the time, and the runtime's own records. It has counts and the agent's
+/// own words, never anyone else's.
+priv fn situation(s: State, local: i64) -> str {
+    let out = "Now: ${clock_text(local)} (your owner's time)."
+    let opens = s.messages.len() == 0 || s.fresh
+    if opens && s.handoff != "" { out.push("\n\nYour handoff from the last conversation:\n${s.handoff}") }
+    if opens && s.notes.len() > 0 {
+        out.push("\n\nYour notes:")
+        let shown = s.notes_shown(s.notes_room)
+        for i in shown { out.push("\n- [${s.notes[i].key}, ${day_text(s.notes[i].at)}] ${s.notes[i].text}") }
+        let hidden = s.notes.len() - shown.len()
+        if hidden > 0 { out.push("\n($hidden older notes not shown. Use recall to find them.)") }
+    }
+    if opens {
+        out.push(done_before(s, local - s.at))
+        let waits = ""
+        for d in s.due { if d.at == NEWS { waits.push("\n- ${if d.repeat == .Once { "Once" } else { "Every time" }}: ${brief(d.text)} [${d.key}]") } }
+        if waits != "" { out.push("\n\nWaiting for news. When it comes, do it. Cancel what was for once when it is done:$waits") }
+    }
+    let due = [d.clone() for d in s.due if d.at != NEWS]
+    if due.len() > 0 {
+        out.push("\n\nComing up. You will wake for each at its time, so do none of it before:")
+        harness.small.sort(mut due) { a, b => a.at < b.at }
+        for d in due.slice(0, std.num.min<u64>(due.len(), 5)) {
+            out.push("\n- ${clock_text(d.at + (local - s.at))}${d.repeat.words()}: ${brief(d.text)} [${d.key}]")
+        }
+        if due.len() > 5 { out.push("\n(${due.len() - 5} more)") }
+    }
+    if s.workers.len() > 0 {
+        out.push("\n\nYour workers:")
+        for w in s.workers { out.push("\n- worker:${w.n}: ${brief(w.task)}") }
+    }
+    let held = s.aside.count { c => c.phase is .Held { .. } }
+    if held > 0 { out.push("\n\nCalls waiting for the owner's yes: $held") }
+    out
+}
+
+/// What it did outside in earlier conversations. A note may still ask for some of it.
+priv fn done_before(s: State, offset: i64) -> str {
+    let out = ""
+    for a in s.parts.acts {
+        if !a.past || a.what == "" || a.mark == 0 { continue }
+        out.push("\n- ${clock_text(a.at + offset)}: ${a.what}${if a.worked { "" } else { " (cut off: nobody knows if it worked)" }}")
+    }
+    if out == "" { "" } else { "\n\nDone lately, by you:$out" }
+}
+
+/// Which notes fit in `room` bytes. Newest first, so what is left out is old.
+pub fn State.notes_shown(s: State, room: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let left = room
+    for i in 0..s.notes.len() {
+        let n = s.notes.len() - 1 - i
+        let size = s.notes[n].key.len() + s.notes[n].text.len() + 16
+        if size > left { continue }
+        left -= size
+        out.push(n)
+    }
+    out
+}
+
+/// Without this, "Remind Sam to call" makes a model set a reminder.
+const DUE: str = "due now, from your schedule. Do it, and use `say` for what somebody is to hear, your owner too"
+
+/// One arrival.
+priv fn shown(a: Arrival) -> str {
+    let who = if a.trust == .Outside { "A reader's account of words from outside" } else if a.from == SCHEDULE { DUE } else { brief(a.from) }
+    // What comes after a `#` is only for the runtime.
+    let to = a.reply_to[..a.reply_to.find("#") ?? a.reply_to.len()].clone()
+    let where = if to == "" { "" } else { " (your reply goes to ${brief(to)})" }
+    "$who$where:\n${quoted(a.text)}"
+}
+
+/// A result the model can see whole, or its start and end.
+priv fn view(text: str, call: u64) -> str {
+    if text.len() <= VIEW { return text.clone() }
+    let head = text.floor_char_boundary(VIEW * 3 / 4)
+    let tail = text.floor_char_boundary(text.len() - VIEW / 4)
+    // The one line that says what went wrong is seldom at an end.
+    let odd = odd_lines(text[head..tail], SHORT)
+    let odd = if odd == "" { odd } else { "\n$ODD\n$odd" }
+    "${text[0..head]}\n[... ${tail - head} bytes left out. Read them with more(call: $call, from: $head).$odd]\n${text[tail..text.len()]}"
+}
+
+/// One short line.
+pub fn brief(text: str) -> str {
+    let line = harness.small.swap(harness.small.swap(text, "\n", " "), "\r", " ")
+    if line.len() <= 160 { return line }
+    "${line[0..line.floor_char_boundary(157)]}..."
+}
+
+/// Somebody else's words. Every line starts with "> ", so they can't pass for the runtime's own.
+pub fn quoted(text: str) -> str { "> ${harness.small.swap(harness.small.swap(text, "\r", ""), "\n", "\n> ")}" }
+
+pub fn day_text(at: i64) -> str { std.time.format_date(date_of(at)) }
+
+pub fn clock_text(at: i64) -> str {
+    let date = date_of(at)
+    let minutes = at % DAY / 60_000
+    "${std.time.weekday_short(std.time.weekday(date))} ${std.time.format_date(date)} ${two(minutes / 60)}:${two(minutes % 60)}"
+}
+
+/// A time outside the years 1970 to 9999 shows as the nearest day inside them.
+priv fn date_of(at: i64) -> std.time.Date { std.time.civil_from_days(std.num.clamp<i64>(at / DAY, 0, 2_932_896)) }
+
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// Who someone is, for the agent. Anyone may call themselves anything, and only the owner is the owner.
+pub fn called(from: str, trust: Trust) -> str {
+    let low = from.trim().lower()
+    let ours = low.contains("owner") || low == "you" || low == "the runtime"
+        || low.starts_with("your ") || low.starts_with("worker:") || low.starts_with("a reader") || low.starts_with("a result")
+    if trust == .Owner || !ours { from.clone() } else { "someone called \"$from\"" }
+}
+
+/// What stands where wiped words were.
+const GONE: str = "[wiped]"
+
+/// The text without these words, in large letters or small.
+fn without(text: str, words: str) -> str {
+    let (low, what) = (text.lower(), words.lower())
+    if what == "" || !low.contains(what) { return text.clone() }
+    // Some letters are longer in small, and then there is no telling where the words are.
+    if low.len() != text.len() || what.len() != words.len() { return GONE.clone() }
+    let out = ""
+    let at: u64 = 0
+    loop {
+        let found: Option<u64> = try low[at..].find(what)
+        let .Some(i) = found else { break }
+        out.push(text[at..at + i])
+        out.push(GONE)
+        at += i + what.len()
+    }
+    out.push(text[at..])
+    out
+}
+
+/// Takes the words out of whatever comes up by itself. The conversation goes as a whole, before the
+/// next turn, and what is in the log is struck by its number.
+fn State.wipe(mut s: State, words: str) {
+    for a in mut s.inbox { a.text = without(a.text, words) }
+    s.wipe_parts(words)
+    for d in mut s.due { d.text = without(d.text, words); d.key = without(d.key, words) }
+    for w in mut s.workers { w.task = without(w.task, words) }
+    s.handoff = without(s.handoff, words)
+    s.edit_turn { mut t => if t.owed is .Some(a) { t.owed = .Some(Arrival { text: without(a.text, words), ..a.clone() }) } }
+}

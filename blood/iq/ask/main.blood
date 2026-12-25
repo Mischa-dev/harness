@@ -1,0 +1,403 @@
+/// `iq-ask CASE...` lets an agent live through each history and then asks it the questions, each time
+/// starting from the end of that history. It writes a line of JSON for each answer.
+namespace harness.iq
+
+const USAGE: str = """
+usage: iq-ask CASE.json... [--system NAME] [--rules found=2500,keep=2400,notes=1500,fold=12000,context=80000]
+              [--port N --model SETTINGS] [--probe ID] [--text] [--life] [--past FILE]
+
+  --system   what to call this way of working in the output
+  --rules    how the context is put together. found=0 keeps the whole conversation in sight
+  --port     a model server on this machine. Without one nothing is asked, and only the request counts
+  --model    the settings of a home, for the format and the name of that model
+  --text     also writes the text of the requests
+  --past     what another way of working would show of the past, from rivals.py. It takes the place of the
+             last conversation, the notes and what is looked up. The rest stays: words, tools and loop
+  --life     asks nothing, and writes for every request of the whole history when it went, how many
+             bytes it had, and how many of those from the start were the same as the time before
+
+"""
+
+const NAME: str = "ada"
+const HOME: str = "/home/agents/$NAME"
+const STORE: str = "/home/store"
+const NO_MODEL: str = "\nmodel none\nformat openai\npath /v1/chat/completions\nid none\n"
+
+struct Options {
+    cases: Vec<str> = []
+    system: str = "runtime"
+    rules: harness.core.Rules = .{ found: 2_500 }
+    port: u16 = 0
+    model: str = ""
+    probe: str = ""
+    text: bool = false
+    life: bool = false
+    past: str = ""
+}
+
+@derive(Show)
+struct Broken { why: str }
+
+bundle Machine = { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.SystemStdio }
+
+pub fn main() -> u8 {
+    provide { Machine } {
+        let .Some(o) = options(std.os.args()) else { std.sys.Stdio.eprintln(USAGE.trim()); return 2 }
+        try {
+            for path in o.cases { take(path, o)? }
+            0
+        } catch {
+            Broken { why } => { std.sys.Stdio.eprintln(why); 1 }
+            harness.settings.Problem { file, line, what } => { std.sys.Stdio.eprintln("$file:$line: $what"); 1 }
+            std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("this failed: $path"); 1 }
+            _ => { std.sys.Stdio.eprintln("the store of an agent can't be read"); 1 }
+        }
+    }
+}
+
+fn options(args: Vec<str>) -> Option<Options> {
+    let o = Options {}
+    let i: u64 = 0
+    while i < args.len() {
+        let value = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
+        i += 2
+        match args[i - 2] {
+            "--system" => { o.system = value }
+            "--port" => { let n: Option<u64> = try value.parse_u64(); o.port = n?.to_u16() }
+            "--model" => { o.model = value }
+            "--probe" => { o.probe = value }
+            "--past" => { o.past = value }
+            "--text" => { o.text = true; i -= 1 }
+            "--life" => { o.life = true; i -= 1 }
+            "--rules" => for part in value.split(",") {
+                let .Some(at) = find('=', part) else { return .None }
+                let n: Option<u64> = try part[at + 1..].parse_u64()
+                let n = n?
+                match part[..at] {
+                    "found" => { o.rules.found = n }
+                    "keep" => { o.rules.keep = n }
+                    "notes" => { o.rules.notes = n }
+                    "fold" => { o.rules.fold = n }
+                    "context" => { o.rules.context = n }
+                    _ => { return .None }
+                }
+            }
+            word => {
+                if word.starts_with("-") { return .None }
+                o.cases.push(word.clone())
+                i -= 1
+            }
+        }
+    }
+    if o.cases.is_empty() || (o.port == 0) != (o.model == "") { .None } else { .Some(o) }
+}
+
+fn find(c: u8, s: str) -> Option<u64> {
+    for i in 0..s.len() { if s.byte(i) == c { return .Some(i) } }
+    .None
+}
+
+/// What is going on around the agent.
+struct World {
+    now: i64
+    coming: Vec<harness.core.Event> = []
+    /// What reached whoever asked.
+    answer: str = ""
+    calls: Vec<str> = []
+    requests: Vec<str> = []
+    text: str = ""
+    broken: bool = false
+    /// How long the last model call really took, in milliseconds.
+    took: u64 = 0
+    tools: Vec<(harness.core.ToolSpec, str)> = []
+    keep_text: bool = false
+}
+
+fn text(v: std.json.Value, key: str) -> str { harness.own.text(v, key) }
+fn time(v: std.json.Value) -> i64 { harness.own.number(v, "at") ?? 0 }
+fn list(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let .Some(l) = v.get_view(key) else { return [] }
+    let out: Vec<std.json.Value> = []
+    for i in 0..l.len() { if l.at_view(i) is .Some(v) { out.push(v.to_owned()) } }
+    out
+}
+
+/// One history and its questions.
+fn take(path: str, o: Options) needs { Machine, std.sys.Random } fails { Broken, harness.settings.Problem, std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
+    let bytes = std.sys.Fs.read(path)?
+    let case = std.json.Value.parse_bytes(bytes.view_of()) catch { _ => fail Broken { why: "$path isn't JSON" } }
+    let settings = if o.model == "" { NO_MODEL.clone() } else { std.text.from_utf8_lossy(std.sys.Fs.read(o.model)?) }
+    let world = Shared.new_mutex<World>(.{ now: 0, keep_text: o.text, tools: [
+        (.{ name: text(t, "name"), description: text(t, "description"), parameters: (t.get_view("parameters") ?? std.json.Value.Null).encode() }, text(t, "says")) for t in list(case, "tools")
+    ] })
+    defer world.release_mutex()
+    let profile = first_model(settings)?
+    let pasts: Vec<(str, str)> = []
+    if o.past != "" {
+        for line in std.text.from_utf8_lossy(std.sys.Fs.read(o.past)?).lines() {
+            let v = std.json.Value.parse_bytes(std.bytes.of_str(line)) catch { _ => fail Broken { why: "${o.past} isn't lines of JSON" } }
+            if text(v, "case") == text(case, "id") { pasts.push((text(v, "probe"), text(v, "past"))) }
+        }
+    }
+    provide { harness.agent.Door.Bench(world), harness.own.Outlet.Bench(world), harness.mind.Interrupt.Never } {
+        if o.port == 0 { provide { harness.agent.Mind.Silent } { ask_all(case, o, settings, profile, world, pasts)? } } else {
+            provide { harness.net.Usual, harness.agent.Mind.Http(.Loopback(o.port), [profile.clone()], profile), harness.agent.Mind.Timed(world) } { ask_all(case, o, settings, profile, world, pasts)? }
+        }
+    }
+}
+
+fn first_model(settings: str) -> harness.wire.Profile fails { harness.settings.Problem, std.sys.IoError } {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("/settings", std.bytes.of_str(settings))?
+        harness.home.Home.read("")?.models[0].profile.clone()
+    }
+}
+
+fn ask_all(case: std.json.Value, o: Options, settings: str, profile: harness.wire.Profile, world: Shared<Mutex<World>>, pasts: Vec<(str, str)>)
+    needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Fs, std.sys.Stdio, std.sys.Random }
+    fails { Broken, harness.settings.Problem, std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
+    provide { std.sys.MemFs, std.sys.Clock.Bench(world) } {
+        std.sys.Fs.make_dir_all(HOME)?
+        std.sys.Fs.write("/home/settings", std.bytes.of_str(settings))?
+        std.sys.Fs.write("$HOME/settings", std.bytes.of_str(""))?
+        std.sys.Fs.write("$HOME/agent.md", std.bytes.of_str(text(case, "about")))?
+        let me = harness.home.Home.read("/home")?.agent(NAME, 0)?
+        let rules = o.rules
+        rules.turns_per_hour = 0
+        rules.messages_per_hour = 1_000
+        rules.unasked_per_day = 1_000
+        rules.steps = 8
+        rules.daily_limit = std.u64.MAX / 4
+        let life = Life { system: me.system.clone(), profile: profile.clone(), watched: o.life }
+        live_through(list(case, "events"), world, rules, mut life)?
+        if o.life {
+            std.sys.Stdio.write_out("{\"case\":${quoted(text(case, "id"))},\"system\":${quoted(o.system)},\"requests\":[${std.text.join(life.requests, ",")}]}\n") ?? ()
+            return
+        }
+        let files = [(f.name.clone(), std.sys.Fs.read("$STORE/${f.name}")?) for f in std.sys.Fs.list(STORE)? if f.name != "lock" && f.name != "marks"]
+        for p in list(case, "probes") {
+            if o.probe != "" && text(p, "id") != o.probe { continue }
+            let past = if o.past == "" { Option<str>.None } else {
+                let .Some(at) = pasts.find_index({ x => x.0 == text(p, "id") }) else { fail Broken { why: "${o.past} has nothing for ${text(p, "id")}" } }
+                Option.Some(pasts[at].1.clone())
+            }
+            for f in files { std.sys.Fs.write("$STORE/${f.0}", f.1)? }
+            world.with_mutex { mut w => w.answer = ""; w.calls = []; w.requests = []; w.text = ""; w.now = time(p); w.coming = [asked(p)] }
+            answer(world, me.system, rules, profile, past)?
+            let line = world.with_mutex { mut w =>
+                let out = "{\"case\":${quoted(text(case, "id"))},\"probe\":${quoted(text(p, "id"))},\"run\":1,\"system\":${quoted(o.system)},\"model\":${quoted(profile.model)},\"answer\":${quoted(w.answer.trim())},\"calls\":[${std.text.join(w.calls, ",")}],\"requests\":[${std.text.join(w.requests, ",")}]"
+                if o.text { out.push(",\"text\":${quoted(w.text)}") }
+                if w.broken { "" } else { "$out}\n" }
+            }
+            if line == "" { fail Broken { why: "the model didn't answer ${text(p, "id")}" } }
+            std.sys.Stdio.write_out(line) ?? ()
+        }
+    }
+}
+
+const SCHEDULE: str = "your schedule"
+
+fn quoted(s: str) -> str { std.json.encode(s) }
+
+/// Who says it, the way the host would hand it over.
+fn heard(key: str, who: str, words: str, waits: bool) -> harness.core.Event {
+    let owner = who == harness.core.OWNER
+    .Heard {
+        key: key.clone(), from: if owner { "Your owner" } else { who.clone() }, text: words.clone(), trust: if owner { .Owner } else { .Team },
+        urgent: false, reply_to: if !waits { "" } else if owner { harness.core.OWNER.clone() } else { "chat" },
+    }
+}
+
+fn asked(p: std.json.Value) -> harness.core.Event {
+    if text(p, "who") == SCHEDULE { return .Planned { due: .{ key: "asked", text: text(p, "ask"), at: time(p), asked: true } } }
+    let waits = p.get_view("asked") is .Some(v) && v.as_bool() == .Some(true)
+    heard("asked", text(p, "who"), text(p, "ask"), waits)
+}
+
+/// The history happens to the agent as it would have: turns, tool results, notes, and conversations that
+/// are put away. Only what the model said is given.
+fn live_through(events: Vec<std.json.Value>, world: Shared<Mutex<World>>, rules: harness.core.Rules, mut life: Life)
+    needs { std.sys.Fs, std.sys.Clock, harness.own.Outlet, std.sys.Random } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
+    let store = harness.store.take_out(STORE)?
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } { provide { harness.policy.Toolbox.Bench(world) } {
+        let a = harness.agent.Agent.open(NAME)?
+        for i in 0..events.len() {
+            let e = events[i]
+            let next: Option<std.json.Value> = if i + 1 < events.len() { .Some(events[i + 1].clone()) } else { .None }
+            let next_acts = next is .Some(n) && text(n, "who") == "agent"
+            world.with_mutex { mut w => w.now = time(e) }
+            if text(e, "who") != "agent" {
+                let answered = next_acts && next is .Some(n) && text(n, "tool") == ""
+                a.note(heard("h$i", text(e, "who"), text(e, "text"), answered))
+                // Nobody expected an answer, and there was none.
+                let quiet = next is .Some(n) && !next_acts && time(n) - time(e) >= 60_000
+                if quiet || next is .None { begin(mut a, rules, mut life)?; say(mut a, []) }
+                continue
+            }
+            begin(mut a, rules, mut life)?
+            if text(e, "tool") == "" { say(mut a, [.Text(text(e, "text"))]); continue }
+            let args = (e.get_view("args") ?? std.json.Value.Null).clone()
+            say(mut a, [.Call { id: "c$i", name: text(e, "tool"), arguments: args.encode() }])
+            let call = a.state().numbered
+            match text(e, "tool") {
+                "remember" => a.note(.Noted { key: text(args, "key"), text: text(args, "text") })
+                "forget" => {
+                    // As the agent's own tool does it, which looks at what is on disk.
+                    a.save()?
+                    let entries = harness.past.behind(a.name, text(args, "key"))?
+                    a.note(.Forgot { key: text(args, "key") })
+                    if !entries.is_empty() { a.note(.Faded { entries }) }
+                }
+                _ => {}
+            }
+            a.note(.Finished { call, text: text(e, "result"), failed: false })
+            if !next_acts { begin(mut a, rules, mut life)?; say(mut a, []) }
+        }
+        a.rest(0)?
+        a.keep()?
+    } }
+}
+
+/// Every request of a history, for working out what it would have cost.
+struct Life {
+    system: str
+    profile: harness.wire.Profile
+    watched: bool
+    before: std.bytes.Bytes = std.bytes.Bytes.new()
+    requests: Vec<str> = []
+}
+
+fn Life.saw(mut l: Life, s: harness.core.State) needs { harness.policy.Toolbox } {
+    let request = harness.core.Request { system: l.system.clone(), tools: harness.policy.Toolbox.specs(), messages: s.messages.clone(), stable: 0, max_output: 1_024 }
+    let body = provide { harness.wire.Responses.Known } { harness.wire.body(l.profile, request) }
+    let same: u64 = 0
+    let most = std.num.min<u64>(body.len(), l.before.len())
+    while same < most && body.byte(same) == l.before.byte(same) { same += 1 }
+    l.requests.push("[${s.at},${body.len()},$same]")
+    l.before = body
+}
+
+/// Asks the model, after what the loop would do first.
+fn begin(mut a: harness.agent.Agent, rules: harness.core.Rules, mut life: Life)
+    needs { std.sys.Clock, harness.store.Shelf, harness.policy.Toolbox } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let now = std.sys.Clock.wall().ns / 1_000_000
+    match harness.core.next(a.state(), rules, now) {
+        // What was looked up for an old turn is gone by the time of the question, so it only matters for the cost.
+        .Gather { fresh } => {
+            if life.watched { a.save()? }
+            let text = if life.watched { harness.past.gather(a.last(), a.state(), rules, fresh, now)? } else { "" }
+            a.note(.Gathered { fresh, keep: rules.keep, notes: rules.notes, text })
+        }
+        .Record(.Trimmed) => a.note(.Trimmed)
+        // Nobody writes a handoff here, so all that is left is the notes.
+        .Record(.Closing) => { a.note(.Closing); a.note(.Asked { reserve: 0, offset: 0 }); say(mut a, [.Text("See your notes.")]) }
+        _ => {}
+    }
+    a.note(.Asked { reserve: 0, offset: 0 })
+    if life.watched { life.saw(a.state()) }
+}
+
+fn say(mut a: harness.agent.Agent, move parts: Vec<harness.core.Part>) needs { std.sys.Clock } {
+    let calls = parts.any { p => p is .Call { .. } }
+    let usage = harness.core.Usage { input: a.state().size() / 4 + 2_000 }
+    a.note(.Replied { reply: .{ parts, usage, stop: if calls { .Calls } else { .Done } }, cost: 0 })
+    // What it said back then has arrived.
+    for n in [c.n for c in a.state().aside] { a.note(.Finished { call: n, text: "Sent.", failed: false }) }
+}
+
+fn answer(world: Shared<Mutex<World>>, system: str, rules: harness.core.Rules, profile: harness.wire.Profile, past: Option<str>)
+    needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
+    let store = harness.store.take_out(STORE)?
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } { provide { harness.policy.Toolbox.Bench(world), harness.agent.Mind.Watched(world, profile) } {
+        let a = harness.agent.Agent.open(NAME)?
+        if past is .Some(t) { a.note(.Gathered { fresh: true, keep: 0, notes: 0, text: "${harness.core.FROM_BEFORE} If you need more, use recall.\n$t" }) }
+        let _ = a.live(.{ system: system.clone(), gate: harness.policy.Gate.new(harness.policy.Policy.conservative(HOME)), rules, home: HOME.clone(), max_output: 1_024 })?
+    } }
+}
+
+layer std.sys.Clock.Bench(world: Shared<Mutex<World>>): std.sys.Clock {
+    fn now() -> u64 { world.with_mutex { mut w => w.now.to_u64() * 1_000_000 } }
+    fn wall() -> std.time.Timestamp { .{ ns: world.with_mutex { mut w => w.now * 1_000_000 } } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(d: std.time.Duration) { world.with_mutex { mut w => w.now += d.ns / 1_000_000 } }
+}
+
+layer harness.agent.Door.Bench(world: Shared<Mutex<World>>): harness.agent.Door {
+    fn take() -> Vec<harness.core.Event> { world.with_mutex { mut w => std.mem.take(mut w.coming) } }
+    fn letters() -> bool { false }
+    fn urgent() -> bool { false }
+    fn stopped() -> bool { false }
+    fn show(_what: harness.agent.Shown) {}
+}
+
+/// What the runtime sends by itself is the answer. What the agent sends with `say` is among its calls.
+layer harness.own.Outlet.Bench(world: Shared<Mutex<World>>): harness.own.Outlet {
+    fn deliver(_key: str, _to: str, text: str, _back: str) fails { harness.policy.ToolFailed } {
+        world.with_mutex { mut w => w.answer.push("${text}\n") }
+    }
+}
+
+layer harness.policy.Toolbox.Bench(world: Shared<Mutex<World>>): harness.policy.Toolbox needs { harness.own.Outlet, harness.store.Shelf } {
+    fn specs() -> Vec<harness.core.ToolSpec> {
+        let all = harness.own.specs()
+        world.with_mutex { mut w => for t in w.tools { all.push(.{ name: t.0.name.clone(), description: t.0.description.clone(), parameters: t.0.parameters.clone() }) } }
+        all
+    }
+    fn effects(name: str, arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } { harness.own.effects(name, arguments) ?? [] }
+    fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+        if !me.by_runtime { world.with_mutex { mut w => w.calls.push("{\"name\":${quoted(call.name())},\"args\":${call.arguments().encode()}}") } }
+        if !me.by_runtime && call.name() == harness.core.SAY { return .{ text: "Sent." } }
+        if harness.own.run(call, me)? is .Some(out) { return out }
+        .{ text: world.with_mutex { mut w =>
+            let says = "There is nothing to see."
+            for t in w.tools { if t.0.name == call.name() { says = t.1.clone() } }
+            says
+        } }
+    }
+}
+
+/// Keeps what every request cost.
+layer harness.agent.Mind.Watched(world: Shared<Mutex<World>>, profile: harness.wire.Profile): harness.agent.Mind needs { harness.agent.Mind } {
+    fn begin(_request: harness.core.Request) -> bool { false }
+    fn unreached() -> bool { false }
+    fn help(_requests: Vec<harness.core.Request>) -> Option<Vec<Result<harness.agent.Thought, harness.agent.NoAnswer>>> { .None }
+    fn ask(request: harness.core.Request, helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
+        let bytes = provide { harness.wire.Responses.Known } { harness.wire.body(profile, request).len() }
+        let keep = world.with_mutex { mut w => w.keep_text }
+        if keep {
+            let all = request.system.clone()
+            for m in request.messages { for p in m.parts { match p { .Text(t) | .Result { text: t, .. } => { all.push("\n"); all.push(t) }, .Call { name, arguments, .. } => all.push("\n$name $arguments"), _ => {} } } }
+            world.with_mutex { mut w => w.text.push(all) }
+        }
+        let t = harness.agent.Mind.ask(request, helper) catch { e => { world.with_mutex { mut w => w.broken = true }; fail e } }
+        let u = t.reply.usage
+        world.with_mutex { mut w => w.requests.push("{\"bytes\":$bytes,\"input_tokens\":${u.input + u.cache_read + u.cache_write},\"cached_tokens\":${u.cache_read},\"output_tokens\":${u.output},\"ms\":${w.took}}") }
+        t
+    }
+}
+
+/// No model. The request is all that counts.
+layer harness.agent.Mind.Silent: harness.agent.Mind {
+    fn begin(_request: harness.core.Request) -> bool { false }
+    fn unreached() -> bool { false }
+    fn help(_requests: Vec<harness.core.Request>) -> Option<Vec<Result<harness.agent.Thought, harness.agent.NoAnswer>>> { .None }
+    fn ask(_request: harness.core.Request, _helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
+        .{ reply: .{ parts: [.Text("ok")], usage: .{}, stop: .Done }, cost: 0 }
+    }
+}
+
+/// Outside of the agent's own time, which stands still while a model thinks.
+layer harness.agent.Mind.Timed(world: Shared<Mutex<World>>): harness.agent.Mind needs { harness.agent.Mind, std.sys.Clock } {
+    fn begin(_request: harness.core.Request) -> bool { false }
+    fn unreached() -> bool { false }
+    fn help(_requests: Vec<harness.core.Request>) -> Option<Vec<Result<harness.agent.Thought, harness.agent.NoAnswer>>> { .None }
+    fn ask(request: harness.core.Request, helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
+        let from = std.sys.Clock.now()
+        let t = harness.agent.Mind.ask(request, helper)?
+        let took = (std.sys.Clock.now() - from) / 1_000_000
+        world.with_mutex { mut w => w.took = took }
+        t
+    }
+}

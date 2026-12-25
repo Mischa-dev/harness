@@ -1,0 +1,20 @@
+/// The terminal face: the conversation, and the commands to look at things and set them up. It is a
+/// program of its own next to `harness`, which starts it when it is asked for. What agents do reaches it
+/// through the same socket as any other client.
+Package {
+    name: "chat"
+    version: "0.1.0"
+    entry: "harness.chat.main"
+    deps: [
+        Dep { name: "core" },
+        Dep { name: "small" },
+        Dep { name: "wire" },
+        Dep { name: "settings" },
+        Dep { name: "home", caps: [.Fs] },
+        Dep { name: "line", caps: [.Clock, .Fs, .Net], allow_ffi: true },
+        Dep { name: "net", caps: [.Clock, .Net] },
+    ]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Stdio, .Tty]
+    test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Stdio, .Tty]
+    ffi: Ffi { symbols: ["sigprocmask"] }
+}

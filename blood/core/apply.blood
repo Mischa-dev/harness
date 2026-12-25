@@ -1,0 +1,570 @@
+/// How each event changes the state. Every event is accepted in every state: one that doesn't fit
+/// changes nothing, so no log can stop an agent from starting.
+namespace harness.core
+
+/// Whether a message with this key came before.
+pub fn State.has_heard(s: State, key: str) -> bool { s.knows(std.hash.xxh64(key, 0), key) }
+
+priv fn State.knows(s: State, hash: u64, key: str) -> bool { s.heard.any { k => k.hash == hash && k.text == key } }
+
+pub fn State.apply(mut s: State, entry: Entry) {
+    if entry.at > s.at { s.at = entry.at }
+    match entry.event {
+        .Heard { key, from, text, trust, urgent, reply_to } => {
+            let hash = std.hash.xxh64(key, 0)
+            if s.knows(hash, key) { return }
+            if s.heard.len() >= REMEMBERED_KEYS { let _ = s.heard.try_remove(0) }
+            s.heard.push(.{ hash, text: key.clone() })
+            // A part dealt with it, so all there is to keep is that it came.
+            if from == "" { let _ = s.drop_files(key, 0); return }
+            // What isn't worth waking for can't pile up for ever. The log keeps it all.
+            if s.inbox.count({ a => a.worth == .No }) >= KEPT_TALK {
+                if s.inbox.find_index({ a => a.worth == .No }) is .Some(i) { let _ = s.inbox.try_remove(i) }
+            }
+            s.inbox.push(Arrival {
+                key: key.clone(), from: called(from, trust), text: text.clone(), at: s.at,
+                trust, read: trust != .Outside, urgent, reply_to: reply_to.clone(),
+            })
+            // The provider may be back by now, or the owner may have put it right. So it is asked once more.
+            if trust == .Owner {
+                s.retry_at = 0
+                if s.refused >= MOST_REFUSED { s.refused = MOST_REFUSED - 1; s.paused = .None }
+            }
+        }
+        .Sifted { worth } => for a in mut s.inbox { if a.is_talk() { a.worth = if worth { .Yes } else { .No } } }
+        .Digested { key, account } => {
+            for a in mut s.inbox {
+                if a.key == key && !a.read {
+                    a.text = account.clone()
+                    a.read = true
+                }
+            }
+            s.failures = 0
+        }
+
+        .Asked { offset, .. } | .Drove { offset } => {
+            let by_part = entry.event is .Drove { .. }
+            if by_part && (s.asking || s.calls.len() > 0 || s.turn is .Some(_)) { return }
+            s.ask(if entry.event is .Asked { reserve, .. } { reserve } else { 0 }, offset)
+            if by_part { s.drive_turn() }
+        }
+        .Replied { reply, cost } => {
+            if !s.asking { return }
+            s.asking = false
+            s.failures = 0
+            s.refused = 0
+            s.budget.spend(cost)
+            let job = s.thinking()
+            if job != 0 { s.came(job, .Reply(reply.clone())); return }
+            s.take_reply(reply)
+        }
+        .Parted { from } => {
+            s.apply(.{ at: s.at, event: .Halted })
+            s.aside.clear()
+            s.inbox.clear()
+            s.due.clear()
+            s.workers.clear()
+            s.parts.jobs.clear()
+            s.look = 0
+            s.paused = .None
+            s.notes.retain { n => n.key != "copy" }
+            let text = "You are a copy of $from. The reminders, workers and open questions from before are $from's and not yours, and what $from does from now on you don't hear of."
+            s.notes.push(Note { key: "copy", text: text.clone(), at: s.at })
+            // The notes aren't in sight in the middle of a conversation.
+            if s.messages.len() > 0 { s.show(text) }
+        }
+        .Cut { cost } => if s.asking { s.budget.reserved = std.num.min<u64>(cost, s.budget.reserved) }
+        .Refused { said } => {
+            s.refusal = said.clone()
+            s.refused_at = s.at
+            s.failed(.Rejected, 0)
+        }
+        .Failed { why, retry_after_ms } => s.failed(why, retry_after_ms)
+
+        .Started { call, messages } => {
+            for _ in 0..std.num.min<u64>(messages, 1_000) { s.budget.messages.push(s.at) }
+            s.set_phase(call, .Started)
+        }
+        .Fetched { call, text } => {
+            if !s.hand_to_job(call, text) { s.set_phase(call, .Unread(text.clone())) }
+        }
+        .Again { call } => s.set_phase(call, .Waiting)
+        .Acts { call, mark, held_back } => if held_back { s.doubt(mark) } else { s.act(call, mark) }
+        .Finished { call, text, failed } => {
+            s.acted(call, text, failed)
+            let code = s.calls.any({ c => c.n == call && c.for_code() }) || s.aside.any({ c => c.n == call && c.for_code() })
+            s.set_phase(call, .Done { text: if code { text.clone() } else { view(text, call) }, failed })
+            s.collect()
+        }
+        .Held { call, why, until } => {
+            let .Some(i) = s.calls.find_index { c => c.n == call } else {
+                // A reply isn't in the model's hands any more, so it waits where it is.
+                for c in mut s.aside { if c.n == call && c.phase is .Waiting { c.phase = .Held { until } } }
+                return
+            }
+            if s.calls[i].phase is .Done { .. } { return }
+            if s.calls[i].job() != 0 { s.hold_for_job(i, until); return }
+            let held = Call { phase: .Held { until }, reply_to: s.answers_to(), ..s.calls[i].clone() }
+            s.set_phase(call, .Done {
+                text: "This needs the owner's yes ($why), so it hasn't run. They have been asked. You'll hear what happens.",
+                failed: false,
+            })
+            s.aside.push(held)
+            s.collect()
+        }
+        .Answered { call, yes } => {
+            for c in mut s.aside {
+                if c.n == call && c.phase is .Held { until } {
+                    c.phase = if yes { .Allowed { until } } else {
+                        .Done { text: "The owner said no.", failed: true }
+                    }
+                }
+            }
+            s.collect()
+        }
+
+        .Planned { due } => {
+            s.due.retain { d => d.key != due.key }
+            s.due.push(due.clone())
+        }
+        .Fired { key, next } => s.fire(key, next)
+        .Unplanned { key } => s.due.retain { d => d.key != key }
+        .Noted { key, text } => {
+            s.notes.retain { n => n.key != key }
+            s.notes.push(Note { key: key.clone(), text: text.clone(), at: s.at })
+            // The owner wrote this one, in the middle of a conversation. It has to be looked for from now on.
+            if s.turn is .None && s.messages.len() > 0 { s.gone = true }
+        }
+        .Forgot { key } => s.notes.retain { n => n.key != key }
+        .Slept { until } => s.look = until
+
+        .Gathered { fresh, keep, notes, text } => {
+            if s.turn is .Some(_) || s.asking || s.calls.len() > 0 { return }
+            if fresh { s.put_away(if s.tainted { 0 } else { keep }); s.notes_room = notes }
+            s.gathered = .Some(text.clone())
+        }
+        .Trimmed => s.trim()
+        .Struck { entries } => {
+            for n in entries { if !s.struck.contains(n) { s.struck.push(n) } }
+            // They say what was done without a number of the log, so there is no telling which of them has to go.
+            s.parts.acts.clear()
+            s.tainted = true
+        }
+        .Wiped { words } => s.wipe(words)
+        .Faded { entries } => for n in entries { if !s.faded.contains(n) { s.faded.push(n) } }
+        .Closing => {
+            if s.asking { return }
+            if s.turn is .None { s.turn = .Some(Turn { closing: true }) } else { s.edit_turn { mut t => t.closing = true; t.unfinished = true } }
+            s.show("This conversation is getting long, so it ends here. Reply with a handoff for yourself and nothing else: what is going on, what you promised, what is unfinished, and what to do next. Don't call tools.")
+        }
+        .Halted => {
+            // They stopped it before it began. Their words stay in sight, but nothing is done about them.
+            if s.turn is .None && !s.asking && s.owner_waits() {
+                for a in s.inbox { if a.read && a.trust == .Owner { s.show("${shown(a)}\n(They stopped this before you did anything about it.)"); s.take_files(a.key, 0) } }
+                s.inbox.retain { a => !(a.read && a.trust == .Owner) }
+            }
+            if s.asking {
+                s.asking = false
+                s.budget.spend(s.budget.reserved)
+            }
+            for c in mut s.calls {
+                let text = if c.phase is .Waiting { "Not run: the owner stopped this turn." } else { UNKNOWN }
+                if !(c.phase is .Done { .. }) { c.phase = .Done { text, failed: true } }
+            }
+            for c in mut s.aside {
+                if c.phase is .Started { c.phase = .Done { text: UNKNOWN, failed: true } }
+            }
+            s.collect()
+            if s.turn is .Some(t) && t.job != 0 { s.drop_job(t.job) }
+            s.turn = .None
+        }
+        .GaveUp => {
+            if s.asking || s.calls.len() > 0 { return }
+            let .Some(t) = s.turn else { return }
+            let n = s.messages.len()
+            let cut = n > 0 && s.messages[n - 1].parts.any({ p => p is .Text(text) && text == CUT_OFF })
+            s.show("This turn went on for too long, or in circles, so it ended here.")
+            let why = if t.stuck < STUCK { "because this took more steps than I may use at once" } else if cut {
+                "because my answers reach the most the model may write at once before they are done. Give the model a higher `max_output` in the settings, or let it think less"
+            } else {
+                let last = s.last_failure()
+                if last == "" { "because I went in circles" } else { "because nothing I tried worked. The last thing I got was: $last" }
+            }
+            if t.reply_to != "" {
+                s.send(t.reply_to, "I stopped before I was done, $why${if why.ends_with(".") { "" } else { "." }} Write to me if I should go on.", t.reply_to)
+            }
+            s.turn = .None
+        }
+        .Paused { why } => s.paused = .Some(why.clone())
+        .Resumed => {
+            // Resuming is the owner's yes to a fresh allowance of whatever ran out.
+            if s.paused != .Some(TOO_MANY_MESSAGES) && s.refused < MOST_REFUSED { s.budget.spent = 0 }
+            s.refused = 0
+            s.paused = .None
+            s.failures = 0
+            s.retry_at = 0
+            s.budget.turns.clear()
+            s.budget.messages.clear()
+        }
+        .Spent { cost, offset } => {
+            s.budget.turn_to(s.at + offset.to_i64() * 60_000)
+            s.budget.spent = changed(s.budget.spent, cost)
+            s.budget.total = changed(s.budget.total, cost)
+        }
+        .Hired { worker } => {
+            s.hired = std.num.max<u64>(s.hired, worker.n)
+            let back = s.answers_to()
+            // All open calls are of one job, or none is.
+            for c in s.calls { if c.job() != 0 { back = "$JOB${c.job()}" } }
+            s.workers.push(Worker { day: s.budget.day, reply_to: back, ..worker.clone() })
+            s.budget.spent = s.budget.spent.saturating_add(worker.limit)
+            s.budget.total = s.budget.total.saturating_add(worker.limit)
+        }
+        .Returned { worker, text, cost } => {
+            let .Some(w) = s.let_go(worker) else { return }
+            let left = 0 - (w.limit - std.num.min<u64>(cost, w.limit)).to_i64()
+            if w.day == s.budget.day { s.budget.spent = changed(s.budget.spent, left) }
+            s.budget.total = changed(s.budget.total, left)
+            if s.report_to_job(w, text) { return }
+            s.inbox.push(Arrival {
+                key: "", from: "worker:$worker", text: text.clone(), at: s.at,
+                trust: .Team, read: true, urgent: w.reply_to != "", reply_to: w.reply_to.clone(),
+            })
+        }
+        // What it had left stays spent, because nobody knows how much that was.
+        .Dismissed { worker } => {
+            let .Some(w) = s.let_go(worker) else { return }
+            let _ = s.report_to_job(w, "It was dismissed before it was done.")
+        }
+        .Put { .. } | .Added { .. } | .Nudged { .. } | .Began { .. } | .Thinks { .. } | .Wished { .. }
+        | .Learned { .. } | .Parked { .. } | .Woke { .. } | .Settled { .. } | .Took { .. } => s.apply_part(entry.event)
+        .Trouble { .. } | .Did { .. } => {}
+        .Model { id } => s.model = id.clone()
+        .Attached { key, call, trust, about } => s.attach(key, call, trust, about)
+        .Spoke => s.budget.unasked = s.budget.unasked.saturating_add(1)
+    }
+}
+
+/// The address the open turn answers, or none.
+pub fn State.answers_to(s: State) -> str { if s.turn is .Some(t) { t.reply_to.clone() } else { "" } }
+
+/// The most talk that waits for the agent to wake for another reason.
+const KEPT_TALK: u64 = 40
+
+/// The same words, back in the inbox because their turn ended without an answer.
+priv fn Arrival.again(a: Arrival) -> Arrival { Arrival { from: "${harness.small.swap(a.from, WAITING, "")}$WAITING", ..a.clone() } }
+
+const WAITING: str = " (still waiting for your answer)"
+
+/// Starts a turn if none is open, and shows the model everything that arrived.
+fn State.ask(mut s: State, reserve: u64, offset: i32) {
+    if s.asking || s.calls.len() > 0 { return }
+    let local = s.at + offset.to_i64() * 60_000
+    s.budget.turn_to(local)
+    s.asking = true
+    s.budget.reserved = reserve
+    s.budget.asked_at = s.at
+    if s.turn is .None {
+        s.turn = .Some(Turn {})
+        s.budget.turns.retain { t => t > s.at - HOUR }
+        if !s.owner_waits() { s.budget.turns.push(s.at) }
+        s.budget.last = s.at
+        s.look = 0
+        let now = situation(s, local)
+        s.show(now)
+        if s.gathered is .Some(text) && text != "" { s.show(text.clone()) }
+        if s.parts.added != "" { s.show(std.mem.take(mut s.parts.added)) }
+        s.gathered = .None
+        s.fresh = false
+    }
+    // What arrives while a conversation ends is for the next one.
+    if s.turn is .Some(t) && t.closing { s.edit_turn { mut t => t.steps += 1 }; return }
+    s.take_arrived()
+    s.edit_turn { mut t => t.steps += 1 }
+}
+
+/// A turn answers one address. The owner's comes first, and the others get turns of their own.
+priv fn State.address(s: State) -> str {
+    let to = s.answers_to()
+    for a in s.inbox { if to == "" && a.read { to = a.reply_to.clone() } }
+    for a in s.inbox { if a.read && a.trust == .Owner && a.reply_to != "" { return a.reply_to.clone() } }
+    to
+}
+
+priv fn Arrival.fits(a: Arrival, to: str) -> bool { a.read && (a.reply_to == "" || a.reply_to == to) }
+
+/// What is here for the turn that is open, as JSON for its code.
+pub fn State.news(s: State) -> str {
+    let to = s.address()
+    let all = ["{\"from\":${std.json.encode(a.from)},\"text\":${std.json.encode(a.text)},\"urgent\":${a.urgent}}" for a in s.inbox if a.fits(to)]
+    "[${std.text.join(all, ",")}]"
+}
+
+/// Shows the open turn everything that arrived for it.
+fn State.take_arrived(mut s: State) {
+    let to = s.address()
+    let arrived = std.mem.replace(mut s.inbox, [])
+    let turn = std.mem.replace(mut s.turn, .None) ?? Turn {}
+    if to != turn.reply_to {
+        if turn.owed is .Some(a) { s.inbox.push(a.again()) }
+        turn.owed = .None
+        turn.reply_to = to.clone()
+    }
+    for a in arrived {
+        if !a.fits(to) { s.inbox.push(a.clone()); continue }
+        if a.asked { turn.asked = true }
+        s.hear_news(a)
+        if a.from == SCHEDULE && s.due.any({ d => d.key == a.key }) { turn.again = true }
+        if a.reply_to != "" { turn.owed = .Some(a.clone()) }
+        s.show(shown(a))
+        // The message decides, whatever is said about the file.
+        if a.trust == .Outside { let _ = s.drop_files(a.key, 0) } else { s.take_files(a.key, 0) }
+    }
+    s.turn = .Some(turn)
+}
+
+priv fn State.take_reply(mut s: State, reply: Reply) {
+    s.context = reply.usage.input + reply.usage.cache_read + reply.usage.cache_write + reply.usage.output
+    s.replied = s.at
+    let turn = s.turn ?? Turn {}
+    let words = reply.words()
+    if turn.closing && reply.stop != .Calls {
+        s.handoff = words
+        if turn.owed is .Some(a) { s.inbox.push(a.again()) } else if turn.unfinished {
+            s.inbox.push(Arrival {
+                key: "", from: "the runtime", text: "The last conversation got too long in the middle of something. Carry on with what your handoff says is unfinished.",
+                at: s.at, trust: .Team, read: true, urgent: true, reply_to: "", asked: turn.asked,
+            })
+        }
+        s.messages.clear()
+        s.context = 0
+        s.turn = .None
+        return
+    }
+    // Providers refuse an empty message.
+    if reply.parts.len() > 0 {
+        s.messages.push(Message { role: .Agent, parts: reply.parts.clone(), at: s.at })
+    }
+    for p in reply.parts {
+        if p is .Call { id, name, arguments } {
+            s.numbered += 1
+            s.calls.push(Call {
+                n: s.numbered, id: id.clone(), name: name.clone(), arguments: arguments.clone(), phase: .Waiting,
+            })
+        }
+    }
+    if s.calls.len() > 0 { return }
+    if reply.stop == .Length {
+        // One that thought until its limit has said nothing, and will most likely do so again.
+        s.edit_turn { mut t => t.stuck += if words.trim() == "" { 2 } else { 1 } }
+        s.show(CUT_OFF.clone())
+        return
+    }
+    // Or else what comes next would look like more of the same message.
+    if reply.parts.len() == 0 { s.show("(You let this pass without a word.)") }
+    if s.parts.nudge != "" { s.show(std.mem.take(mut s.parts.nudge)); return }
+    // It fell due, and nothing came of it. Models write "Reminder: call Bo" as an answer that nobody gets.
+    if turn.reply_to == "" && turn.asked && !turn.told && !s.did_something() {
+        s.edit_turn { mut t => t.told = true }
+        s.show(NOTHING_DONE.clone())
+        return
+    }
+    if turn.reply_to != "" && words != "" { s.send(turn.reply_to, words, turn.reply_to) }
+    s.turn = .None
+}
+
+/// Queues words for somewhere else. They go out like any other call: through the walls, once.
+fn State.send(mut s: State, to: str, text: str, reply_to: str) {
+    s.numbered += 1
+    s.aside.push(Call {
+        n: s.numbered, id: "", name: SAY, phase: .Waiting, reply_to: reply_to.clone(),
+        arguments: "{\"to\":${std.json.encode(to)},\"text\":${std.json.encode(text)}}",
+    })
+}
+
+priv fn State.fire(mut s: State, key: str, next: Option<i64>) {
+    let .Some(i) = s.due.find_index { d => d.key == key } else { return }
+    let due = s.due[i].clone()
+    if due.tell.starts_with(PART) {
+        s.begin_job(due.tell[PART.len()..].clone(), due.text, "null", OWNER)
+    } else if due.tell != "" {
+        s.send(due.tell, due.text, "")
+    } else {
+        s.inbox.push(Arrival {
+            key: key.clone(), from: SCHEDULE.clone(), text: due.text.clone(), at: s.at,
+            trust: .Team, read: true, urgent: true, reply_to: "", asked: due.asked,
+        })
+    }
+    match next {
+        .Some(at) => for d in mut s.due { if d.key == key { d.at = at } }
+        .None => s.due.retain { d => d.key != key }
+    }
+}
+
+const SCHEDULE: str = "your schedule"
+
+const NOTHING_DONE: str = "(Nothing was done, and nobody reads what you write in a turn that your schedule began. What was due is still open. Do it now, or `say` it to whoever is to hear it. If there is nothing to do, leave it.)"
+
+const CUT_OFF: str = "Your last reply was too long and was cut off. Carry on in smaller pieces."
+
+/// Rounds without progress, one after another, before a turn is ended.
+const STUCK: u64 = 6
+
+/// Whether the last two times it asked for calls, it asked for the same.
+priv fn State.repeats_itself(s: State) -> bool {
+    let n = s.messages.len()
+    if n < 3 { return false }
+    let now = s.messages[n - 1]
+    let before = s.messages[n - 3]
+    if !(now.role is .Agent) || !(before.role is .Agent) { return false }
+    let first = calls_in(before)
+    first != "" && first == calls_in(now)
+}
+
+priv fn calls_in(m: Message) -> str {
+    let out = ""
+    for p in m.parts { if p is .Call { name, arguments, .. } { out.push("$name $arguments\n") } }
+    out
+}
+
+/// What went wrong last, in one short line, or nothing if nothing did.
+priv fn State.last_failure(s: State) -> str {
+    let n = s.messages.len()
+    if n == 0 { return "" }
+    for p in s.messages[n - 1].parts { if p is .Result { text, failed: true, .. } { return brief(text) } }
+    ""
+}
+
+priv fn State.set_phase(mut s: State, n: u64, move phase: Phase) {
+    for c in mut s.calls {
+        if c.n == n && !(c.phase is .Done { .. }) { c.phase = phase.clone() }
+    }
+    for c in mut s.aside {
+        if c.n == n && !(c.phase is .Done { .. }) { c.phase = phase.clone() }
+    }
+}
+
+/// Hands over results: to the model once every call from its reply is done, and as news for calls
+/// it wasn't waiting for.
+priv fn State.collect(mut s: State) {
+    s.collect_for_jobs()
+    if s.calls.len() > 0 && s.calls.all({ c => c.phase is .Done { .. } }) {
+        let parts: Vec<Part> = []
+        let worked = false
+        for c in s.calls {
+            if c.phase is .Done { text, failed } {
+                parts.push(.Result { id: c.id.clone(), text: text.clone(), failed })
+                if !failed { worked = true }
+            }
+        }
+        // The same calls as the round before are no progress either, whatever they gave.
+        if s.repeats_itself() { worked = false }
+        s.messages.push(Message { role: .User, parts, at: s.at, calls: [c.n for c in s.calls if c.phase is .Done { .. }] })
+        for i in 0..s.calls.len() { if s.calls[i].phase is .Done { .. } { s.take_files("", s.calls[i].n) } }
+        let waits = worked && s.calls.all({ c => c.name == REST && c.job() == 0 })
+        s.calls.clear()
+        s.edit_turn { mut t => t.stuck = if worked { 0 } else { t.stuck + 1 } }
+        if waits { s.end_to_wait() }
+    }
+    let news: Vec<Arrival> = []
+    for c in s.aside {
+        if c.phase is .Done { text, failed } {
+            // Its text has a line about each of its files.
+            let _ = s.drop_files("", c.n)
+            // A message that went out is no news.
+            if c.id == "" && !failed { continue }
+            let what = if c.id == "" { "A message you sent" } else { "Your earlier call to ${c.name}" }
+            news.push(Arrival {
+                key: "", from: "the runtime", text: "$what (${brief(c.arguments)}): $text",
+                at: s.at, trust: .Team, read: true, urgent: c.id != "", reply_to: if c.id == "" { "" } else { c.reply_to.clone() },
+            })
+        }
+    }
+    s.aside.retain { c => !(c.phase is .Done { .. }) }
+    s.inbox.append_move(move news)
+}
+
+/// A model that only wants to wait has nothing more to do in this turn. Asked again, some want the same again, and never hear
+/// what they wait for. It goes on if somebody waits for an answer and nothing is on its way that would bring one.
+priv fn State.end_to_wait(mut s: State) {
+    let .Some(t) = s.turn else { return }
+    let to = t.reply_to.clone()
+    if t.closing || s.inbox.any({ a => a.fits(s.address()) }) { return }
+    if to != "" && !s.workers.any({ w => w.reply_to == to }) && !s.aside.any({ c => c.id != "" && c.reply_to == to }) { return }
+    let words = ""
+    if s.messages.len() > 1 { for p in s.messages[s.messages.len() - 2].parts { if p is .Text(w) { words.push(w) } } }
+    if to != "" && words != "" { s.send(to, words, to) }
+    s.turn = .None
+}
+
+/// Adds words to the newest message the model hasn't answered, or starts one.
+fn State.show(mut s: State, move text: str) {
+    let n = s.messages.len()
+    if n > 0 && s.messages[n - 1].role == .User {
+        s.messages[n - 1].parts.push(.Text(text))
+    } else {
+        s.messages.push(Message { role: .User, parts: [.Text(text)], at: s.at })
+    }
+}
+
+priv fn State.let_go(mut s: State, worker: u64) -> Option<Worker> {
+    let i = s.workers.find_index({ w => w.n == worker })?
+    s.workers.try_remove(i)
+}
+
+/// Starts a new day's allowance when the owner's day has changed.
+fn Budget.turn_to(mut b: Budget, local: i64) {
+    if local / DAY == b.day { return }
+    b.day = local / DAY
+    b.spent = 0
+    b.unasked = 0
+}
+
+priv fn changed(total: u64, by: i64) -> u64 {
+    if by >= 0 { total.saturating_add(by.to_u64()) } else { total - std.num.min<u64>(total, (0 - std.num.max<i64>(by, 0 - std.i64.MAX)).to_u64()) }
+}
+
+priv fn Budget.spend(mut b: Budget, cost: u64) {
+    b.spent = b.spent.saturating_add(cost)
+    b.total = b.total.saturating_add(cost)
+    b.reserved = 0
+}
+
+fn State.edit_turn(mut s: State, edit: (mut Turn) -> ()) {
+    // Taken out and put back, because a copy at every event is a tenth of opening an agent.
+    let .Some(turn) = std.mem.replace(mut s.turn, .None) else { return }
+    edit(mut turn)
+    s.turn = .Some(turn)
+}
+
+/// A model gave no answer.
+priv fn State.failed(mut s: State, why: Failure, retry_after_ms: u64) {
+    if s.asking {
+        s.asking = false
+        // The provider may have done the work before it failed, unless it said it didn't.
+        s.budget.spend(if why is .Busy | .Rejected { 0 } else { s.budget.reserved })
+        // Neither a busy provider nor someone breaking in is the turn going in circles.
+        let job = s.thinking()
+        // Asking the same again would be refused again. The code of the job can do something else.
+        if job != 0 && why is .Rejected {
+            s.came(job, .Text { text: "The model's provider refused this request.", failed: true, outside: false })
+            return
+        }
+        // A loop that listens decides what the news means for what it was asking.
+        if job != 0 && why is .Interrupted && s.listens(job) { s.came(job, .Text { text: "", failed: false, outside: false }) }
+        // A picture may be what is wrong. If the provider names something else, it goes only when nothing else is left.
+        if why is .Rejected && (s.refusal == "" || s.refusal.lower().contains("image") || s.refused + 2 >= MOST_REFUSED) { s.without_pictures() }
+        if why is .Busy | .Interrupted { s.edit_turn { mut t => t.steps -= std.num.min<u64>(t.steps, 1) } }
+    }
+    s.refused = if why is .Rejected { s.refused + 1 } else { 0 }
+    if why is .Busy | .Rejected {
+        s.failures += 1
+        s.retry_at = s.at + backoff(s.failures, retry_after_ms)
+    }
+}
+
+/// 2 seconds, doubling to 10 minutes, or longer if the provider says so.
+priv fn backoff(failures: u64, asked: u64) -> i64 {
+    let ms = 1_000u64 << std.num.min<u64>(failures, 10)
+    std.num.max<u64>(std.num.min<u64>(ms, 600_000), std.num.min<u64>(asked, 3_600_000)).to_i64()
+}

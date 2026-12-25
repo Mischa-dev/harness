@@ -1,0 +1,104 @@
+/// What the tests share: a real folder, the real gate, and a door whose owner may say stop.
+namespace harness.hands.tests
+
+pub const BWRAP: str = "/usr/bin/bwrap"
+
+/// The owner says stop once `stopped` was asked this many times.
+service Owner { fn stop_after(times: u64) }
+
+layer harness.agent.Door.WithOwner: harness.agent.Door, Owner {
+    let left: Shared<Atomic<u64>> = Shared.new_atomic<u64>(std.u64.MAX)
+    fn stop_after(times: u64) { left.with { n => n.store(times, .SeqCst) } }
+    fn stopped() -> bool { left.with { n => if n.load(.SeqCst) == 0 { true } else { let _ = n.fetch_sub(1, .SeqCst); false } } }
+    fn take() -> Vec<harness.core.Event> { [] }
+    fn letters() -> bool { true }
+    fn urgent() -> bool { false }
+    fn show(_what: harness.agent.Shown) {}
+}
+
+/// The agent's home is its work area here, so one layer does for every test.
+layer harness.policy.Toolbox.WithHands: harness.policy.Toolbox
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } {
+    fn specs() -> Vec<harness.core.ToolSpec> { let all = harness.hands.specs(); all.push(harness.hands.git_spec()); all }
+    fn effects(name: str, arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
+        harness.hands.effects(name, arguments) ?? []
+    }
+    fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+        let h = try { harness.hands.Hands.new(walls(me.home), BWRAP)? } catch { _ => fail harness.policy.ToolFailed { why: "no work area" } }
+        h.git_as = "ada"
+        h.kept = "${me.home}.kept"
+        h.copies = "${me.home}.copies"
+        if call.name() == "git" && harness.own.text(call.arguments(), "message") == "copy" { h.copy_for(harness.own.text(call.arguments(), "of"))?; return .{ text: "copied" } }
+        h.run(call, 1)? ?? .{ text: "not one of these" }
+    }
+}
+
+bundle Live = { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live, std.os.Libc, harness.agent.Door.WithOwner, harness.policy.Toolbox.WithHands }
+
+fn walls(root: str) -> harness.policy.Policy {
+    let p = harness.policy.Policy.conservative(root)
+    p.protected_paths.push("ci/all/rules")
+    // The walls refuse shells by name, but a build can start one, so the sandbox is tried with them.
+    p.forbidden_commands = [c.clone() for c in p.forbidden_commands if c.program != "sh" && c.program != "env"]
+    p
+}
+
+/// Makes a call as the runtime does, and gives what the model would see.
+fn ask(root: str, name: str, arguments: str) -> str needs { harness.policy.Toolbox, std.sys.Fs } {
+    match harness.policy.Gate.new(walls(root)).clear(name, arguments, false, 30) {
+        .Go(cleared) => try {
+            harness.policy.Toolbox.run(cleared, .{ name: "a", home: root.clone(), state: .{}, now: 0, rules: .{} })?.text
+        } catch { harness.policy.ToolFailed { why } => "FAILED: $why" }
+        .No(why) => "NO: $why"
+        .Ask(why) | .Stop(why) => "ASK: $why"
+    }
+}
+
+/// The same once the owner said yes, with all that comes of it.
+fn given(root: str, name: str, arguments: str) -> harness.policy.Output needs { harness.policy.Toolbox, std.sys.Fs } {
+    match harness.policy.Gate.new(walls(root)).clear(name, arguments, true, 30) {
+        .Go(cleared) => harness.policy.Toolbox.run(cleared, .{ name: "a", home: root.clone(), state: .{}, now: 0, rules: .{} }) catch { harness.policy.ToolFailed { why } => .{ text: "FAILED: $why" } }
+        .No(why) | .Ask(why) | .Stop(why) => .{ text: "NO: $why" }
+    }
+}
+
+fn quoted(text: str) -> str { std.json.Value.Str(text.clone()).encode() }
+
+fn look(root: str, path: str) -> str needs { harness.policy.Toolbox, std.sys.Fs } { ask(root, "look", "{\"path\":${quoted(path)},\"from\":1}") }
+
+fn find(root: str, text: str) -> str needs { harness.policy.Toolbox, std.sys.Fs } { ask(root, "find", "{\"text\":${quoted(text)}}") }
+
+fn write(root: str, path: str, text: str) -> str needs { harness.policy.Toolbox, std.sys.Fs } {
+    ask(root, "write", "{\"path\":${quoted(path)},\"text\":${quoted(text)}}")
+}
+
+fn moved(root: str, path: str, to: str) -> str needs { harness.policy.Toolbox, std.sys.Fs } {
+    ask(root, "move", "{\"path\":${quoted(path)},\"to\":${quoted(to)}}")
+}
+
+fn edit(root: str, path: str, old: str, new: str) -> str needs { harness.policy.Toolbox, std.sys.Fs } {
+    ask(root, "edit", "{\"path\":${quoted(path)},\"old\":${quoted(old)},\"new\":${quoted(new)}}")
+}
+
+/// Runs the words of `line`, split at spaces.
+fn run(root: str, line: str) -> str needs { harness.policy.Toolbox, std.sys.Fs } {
+    let words = line.split(" ")
+    let args = std.text.join([quoted(w) for w in words.slice(1, words.len())], ",")
+    ask(root, "run", "{\"program\":${quoted(words[0])},\"args\":[$args]}")
+}
+
+fn put(root: str, path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let full = "$root/$path"
+    std.sys.Fs.make_dir_all(full[0..full.rfind("/") ?? 0])?
+    std.sys.Fs.write(full, std.bytes.of_str(text))?
+}
+
+/// Runs a program outside the sandbox, to set things up.
+fn host(program: str, args: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let _ = std.sys.Process.run(std.sys.Command { args: args.clone(), ..std.sys.command(program) })?
+}
+
+/// Bubblewrap can't work everywhere. A test that needs it fails there, so it never seems to pass.
+fn needs_sandbox() needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    host(BWRAP, ["--ro-bind", "/", "/", "--unshare-all", "--", "true"])?
+}

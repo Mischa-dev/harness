@@ -1,0 +1,447 @@
+/// Regular expressions. A pattern compiles to steps, and matching tries them with a list of ways to
+/// go back. Each step is paid for, so a pattern that would take forever stops the script instead.
+namespace harness.script
+
+/// Jumps are relative, so a piece of a pattern can be copied to repeat it.
+@derive(Copy)
+pub enum Match {
+    Char(u32)
+    /// Any character, or any but a new line.
+    Any(bool)
+    Set(u32)
+    Start
+    End
+    /// `\b`, or `\B` when false.
+    Edge(bool)
+    /// Tries the first way, and the second if that fails.
+    Either { first: i32, second: i32 }
+    Go(i32)
+    /// Notes the place in a slot: two for each group, then one for each repeat.
+    Save(u32)
+    /// Fails if nothing was read since the place in the slot, so a repeat of nothing ends.
+    Moved(u32)
+    /// The text of a group again.
+    Again(u32)
+    /// Checks the next `size` steps without moving. `behind` checks what came before.
+    Look { size: u32, behind: bool, negative: bool }
+    Done
+}
+
+priv struct CharSet {
+    negated: bool = false
+    /// First and last of each run.
+    runs: Vec<(u32, u32)> = []
+}
+
+pub struct Pattern {
+    steps: Vec<Match> = []
+    sets: Vec<CharSet> = []
+    names: Vec<(str, u32)> = []
+    groups: u32 = 1
+    slots: u32 = 0
+    ignore_case: bool = false
+    lines: bool = false
+    any_line: bool = false
+}
+
+priv const MAX_STEPS: u64 = 20_000
+priv const MAX_BACK: u64 = 1_000_000
+priv const MAX_GROUPS_DEEP: u64 = 30
+priv const LAST: u32 = 0x10FFFF
+
+priv struct Reader {
+    source: str
+    at: u64 = 0
+    depth: u64 = 0
+    pattern: Pattern
+}
+
+priv fn wrong(source: str, why: str) -> Fault {
+    .Error { name: "SyntaxError", message: "Invalid regular expression: /$source/: $why" }
+}
+
+pub fn Pattern.compile(source: str, flags: str) -> Pattern fails { Fault } {
+    let r = Reader { source: source.clone(), pattern: Pattern {
+        ignore_case: flags.contains("i"), lines: flags.contains("m"), any_line: flags.contains("s")
+    } }
+    // Repeats need slots after the groups', so the groups are counted first.
+    for i in 0..source.len() { if source.byte(i) == '(' { r.pattern.slots += 2 } }
+    r.pattern.slots += 2
+    let steps = r.either()?
+    if r.at < source.len() { fail wrong(source, "Unmatched ')'") }
+    steps.push(.Done)
+    r.pattern.steps = move steps
+    r.pattern
+}
+
+priv fn Reader.sees(r: Reader, text: str) -> bool { r.source.matches_at(r.at, text) }
+
+priv fn Reader.eat(mut r: Reader, text: str) -> bool {
+    if !r.sees(text) { return false }
+    r.at += text.len()
+    true
+}
+
+priv fn Reader.next(mut r: Reader) -> u32 fails { Fault } {
+    if r.at >= r.source.len() { fail wrong(r.source, "it ends too early") }
+    let c = r.source.decode_char_bounded(r.at, r.source.len())
+    r.at += c.len
+    c.c
+}
+
+/// `a|b|c`.
+priv fn Reader.either(mut r: Reader) -> Vec<Match> fails { Fault } {
+    r.depth += 1
+    if r.depth > MAX_GROUPS_DEEP { fail wrong(r.source, "its groups are nested too deeply") }
+    let left = r.sequence()?
+    let branches: Vec<Vec<Match>> = [move left]
+    while r.eat("|") { branches.push(r.sequence()?) }
+    r.depth -= 1
+    let out = branches.pop() ?? []
+    while branches.try_pop() is .Some(branch) {
+        let joined: Vec<Match> = [.Either { first: 1, second: branch.len().to_i32() + 2 }]
+        joined.append_copy(branch)
+        joined.push(.Go(out.len().to_i32() + 1))
+        joined.append_copy(out)
+        r.check_size(joined)?
+        out = move joined
+    }
+    out
+}
+
+priv fn Reader.check_size(r: Reader, steps: Vec<Match>) fails { Fault } {
+    if steps.len() > MAX_STEPS { fail wrong(r.source, "it is too large") }
+}
+
+priv fn Reader.sequence(mut r: Reader) -> Vec<Match> fails { Fault } {
+    let out: Vec<Match> = []
+    while r.at < r.source.len() && !r.sees("|") && !r.sees(")") {
+        let atom = r.atom()?
+        let repeated = r.repeat(move atom)?
+        out.append_copy(repeated)
+        r.check_size(out)?
+    }
+    out
+}
+
+/// Applies the `*`, `+`, `?` or `{2,5}` that follows.
+priv fn Reader.repeat(mut r: Reader, move atom: Vec<Match>) -> Vec<Match> fails { Fault } {
+    let least: u64 = 0
+    let most: Option<u64> = .None
+    if r.eat("+") { least = 1 } else if r.eat("?") { most = .Some(1) } else if !r.eat("*") {
+        let from = r.at
+        if !r.eat("{") { return atom }
+        let first = whole_prefix(r.source, mut r.at, 10)
+        let second = first
+        if r.eat(",") { second = if r.sees("}") { std.f64.INFINITY } else { whole_prefix(r.source, mut r.at, 10) } }
+        if first.is_nan() || second.is_nan() || !r.eat("}") { r.at = from; return atom }
+        if second < first { fail wrong(r.source, "numbers out of order in {} quantifier") }
+        least = first.to_u64()
+        most = if second.is_infinite() { .None } else { .Some(second.to_u64()) }
+    }
+    let lazy = r.eat("?")
+    let size = atom.len().to_i32()
+    let out: Vec<Match> = []
+    for _ in 0..least { out.append_copy(atom); r.check_size(out)? }
+    if most is .Some(limit) {
+        // Each optional copy can leave for the end.
+        for i in least..limit {
+            let left = (limit - i).to_i32() * (size + 1)
+            out.push(if lazy { .Either { first: left, second: 1 } } else { .Either { first: 1, second: left } })
+            out.append_copy(atom)
+            r.check_size(out)?
+        }
+    } else {
+        let slot = r.pattern.slots
+        r.pattern.slots += 1
+        out.push(if lazy { .Either { first: size + 4, second: 1 } } else { .Either { first: 1, second: size + 4 } })
+        out.push(.Save(slot))
+        out.append_copy(atom)
+        out.push(.Moved(slot))
+        out.push(.Go(-(size + 3)))
+    }
+    out
+}
+
+priv fn Reader.atom(mut r: Reader) -> Vec<Match> fails { Fault } {
+    if r.sees("(") { return r.group()? }
+    if r.eat("[") { return [r.set()?] }
+    let c = r.next()?
+    [match c {
+        '^' => .Start
+        '$' => .End
+        '.' => .Any(r.pattern.any_line)
+        '*' | '+' | '?' => fail wrong(r.source, "Nothing to repeat")
+        '\\' => r.escape()?
+        _ => .Char(r.fold(c))
+    }]
+}
+
+priv fn Reader.fold(r: Reader, c: u32) -> u32 { if r.pattern.ignore_case { fold(c) } else { c } }
+
+/// Lower case, for ASCII letters only.
+priv fn fold(c: u32) -> u32 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+priv fn Reader.group(mut r: Reader) -> Vec<Match> fails { Fault } {
+    r.at += 1
+    let look: Option<(bool, bool)> = if r.eat("?=") { .Some((false, false)) } else if r.eat("?!") { .Some((false, true)) }
+        else if r.eat("?<=") { .Some((true, false)) } else if r.eat("?<!") { .Some((true, true)) } else { .None }
+    let index: Option<u32> = .None
+    if look is .None && !r.eat("?:") {
+        index = .Some(r.pattern.groups)
+        r.pattern.groups += 1
+        if r.eat("?<") {
+            let end = r.source.find_byte_in(r.at, r.source.len(), '>')
+            r.pattern.names.push((r.source[r.at..end].clone(), r.pattern.groups - 1))
+            r.at = std.num.min(end + 1, r.source.len())
+        } else if r.sees("?") { fail wrong(r.source, "Invalid group") }
+    }
+    let inside = r.either()?
+    if !r.eat(")") { fail wrong(r.source, "Unterminated group") }
+    if look is .Some(l) {
+        inside.push(.Done)
+        let out: Vec<Match> = [.Look { size: inside.len().to_u32(), behind: l.0, negative: l.1 }]
+        out.append_copy(inside)
+        return out
+    }
+    let .Some(group) = index else { return inside }
+    let out: Vec<Match> = [.Save(group * 2)]
+    out.append_copy(inside)
+    out.push(.Save(group * 2 + 1))
+    out
+}
+
+/// What follows a `\` outside a set.
+priv fn Reader.escape(mut r: Reader) -> Match fails { Fault } {
+    if r.eat("b") { return .Edge(true) }
+    if r.eat("B") { return .Edge(false) }
+    if r.sees("k<") {
+        let end = r.source.find_byte_in(r.at, r.source.len(), '>')
+        let name: view str = r.source[r.at + 2..end]
+        for known in r.pattern.names { if known.0 == name { r.at = end + 1; return .Again(known.1) } }
+        fail wrong(r.source, "Invalid named reference")
+    }
+    if r.at < r.source.len() && digit_value(r.source.byte(r.at), 10) is .Some(d) && d > 0 {
+        r.at += 1
+        return .Again(d.to_u32())
+    }
+    let set = CharSet {}
+    if r.class_escape(mut set)? { return r.keep(move set) }
+    .Char(r.fold(r.char_escape()?))
+}
+
+priv fn Reader.keep(mut r: Reader, move set: CharSet) -> Match {
+    r.pattern.sets.push(move set)
+    .Set((r.pattern.sets.len() - 1).to_u32())
+}
+
+/// `\d`, `\w`, `\s` and their opposites, added to a set.
+priv fn Reader.class_escape(mut r: Reader, mut set: CharSet) -> bool fails { Fault } {
+    if r.at >= r.source.len() { return false }
+    let c = r.source.byte(r.at)
+    let runs: Vec<(u32, u32)> = match std.text.ascii_lower(c) {
+        'd' => [('0', '9')]
+        'w' => [('0', '9'), ('A', 'Z'), ('_', '_'), ('a', 'z')]
+        's' => [('\t', '\r'), (' ', ' '), (0xA0, 0xA0), (0x2000, 0x200A), (0x2028, 0x2029), (0x3000, 0x3000), (0xFEFF, 0xFEFF)]
+        'p' => fail wrong(r.source, "\\p isn't supported here: list the characters instead")
+        _ => return false
+    }
+    r.at += 1
+    if c >= 'a' { set.runs.append_copy(runs); return true }
+    let next: u32 = 0
+    for run in runs {
+        if run.0 > next { set.runs.push((next, run.0 - 1)) }
+        next = run.1 + 1
+    }
+    set.runs.push((next, LAST))
+    true
+}
+
+/// A character written with a `\`.
+priv fn Reader.char_escape(mut r: Reader) -> u32 fails { Fault } {
+    if r.sees("u") || r.sees("x") {
+        if code_escape(r.source, mut r.at) is .Some(code) { return code }
+    }
+    let c = r.next()?
+    match c { 'n' => '\n', 'r' => '\r', 't' => '\t', 'v' => 11, 'f' => 12, '0' => 0, _ => c }
+}
+
+/// `[a-z\d]`, after its `[`.
+priv fn Reader.set(mut r: Reader) -> Match fails { Fault } {
+    let set = CharSet { negated: r.eat("^") }
+    while !r.eat("]") {
+        let escaped = r.eat("\\")
+        if escaped && r.class_escape(mut set)? { continue }
+        let first = if escaped { if r.eat("b") { 8u32 } else { r.char_escape()? } } else { r.next()? }
+        let last = first
+        if r.sees("-") && !r.sees("-]") {
+            let before = r.at
+            r.at += 1
+            if r.eat("\\") {
+                let extra = CharSet {}
+                if r.class_escape(mut extra)? { r.at = before } else { last = r.char_escape()? }
+            } else { last = r.next()? }
+            if last < first { fail wrong(r.source, "Range out of order in character class") }
+        }
+        set.runs.push((first, last))
+    }
+    r.keep(move set)
+}
+
+// Matching
+
+/// A way to go on when the current one fails.
+@derive(Copy)
+priv enum Back {
+    Try { step: u64, at: u64 }
+    Undo { slot: u64, was: u64 }
+}
+
+priv const UNSET: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+priv fn CharSet.has(set: CharSet, c: u32) -> bool {
+    for run in set.runs { if c >= run.0 && c <= run.1 { return true } }
+    false
+}
+
+priv fn Pattern.set_has(p: Pattern, set: u32, c: u32) -> bool {
+    let s = p.sets[set.to_u64()]
+    let found = s.has(c) || (p.ignore_case && (s.has(fold(c)) || (c >= 'a' && c <= 'z' && s.has(c - 32))))
+    found != s.negated
+}
+
+priv fn is_word_at(text: str, at: u64) -> bool {
+    at < text.len() && ((is_digit(text.byte(at)) || is_letter(text.byte(at))) || text.byte(at) == '_')
+}
+
+/// Follows the steps from `step` with the text at `start`, and says where they end. When `until` is
+/// given they have to end there.
+priv fn Pattern.follow(
+    p: Pattern, text: str, step: u64, start: u64, until: Option<u64>, mut slots: Vec<u64>, mut fuel: u64
+) -> Option<u64> fails { Fault } {
+    let back: Vec<Back> = []
+    let next = step
+    let at = start
+    loop {
+        if fuel == 0 || back.len() > MAX_BACK { fail .Stop("a regular expression took too long to match") }
+        fuel -= 1
+        let c = text.decode_char_bounded(at, text.len())
+        let here = p.steps[next]
+        next += 1
+        let fits = match here {
+            .Char(want) => { at += c.len; c.len > 0 && want == (if p.ignore_case { fold(c.c) } else { c.c }) }
+            .Any(line) => { at += c.len; c.len > 0 && (line || !(c.c == '\n' || c.c == '\r')) }
+            .Set(set) => { at += c.len; c.len > 0 && p.set_has(set, c.c) }
+            .Start => at == 0 || (p.lines && text.byte(at - 1) == '\n')
+            .End => at == text.len() || (p.lines && text.byte(at) == '\n')
+            .Edge(want) => ((at > 0 && is_word_at(text, at - 1)) != is_word_at(text, at)) == want
+            .Either { first, second } => {
+                back.push(.Try { step: jump(next - 1, second), at })
+                next = jump(next - 1, first)
+                true
+            }
+            .Go(by) => { next = jump(next - 1, by); true }
+            .Save(slot) => {
+                back.push(.Undo { slot: slot.to_u64(), was: slots[slot.to_u64()] })
+                slots[slot.to_u64()] = at
+                true
+            }
+            .Moved(slot) => slots[slot.to_u64()] != at
+            .Again(group) => {
+                let i = group.to_u64() * 2
+                if group < p.groups && slots[i] != UNSET && slots[i + 1] != UNSET {
+                    let was: view str = text[slots[i]..slots[i + 1]]
+                    fuel = fuel - std.num.min(fuel, was.len() / 16)
+                    let same = text.matches_at(at, was)
+                    at += was.len()
+                    same
+                } else { true }
+            }
+            .Look { size, behind, negative } => {
+                let found: Option<u64> = .None
+                let from = at
+                loop {
+                    found = p.follow(text, next, from, if behind { .Some(at) } else { .None }, mut slots, mut fuel)?
+                    if found is .Some(_) || !behind || from == 0 { break }
+                    from = text.floor_char_boundary(from - 1)
+                }
+                next += size.to_u64()
+                (found is .Some(_)) != negative
+            }
+            .Done => { if (until ?? at) == at { return .Some(at) }; false }
+        }
+        if fits { continue }
+        loop {
+            match back.try_pop() {
+                .None => return .None
+                .Some(.Undo { slot, was }) => slots[slot] = was
+                .Some(.Try { step, at: place }) => { next = step; at = place; break }
+            }
+        }
+    }
+}
+
+priv fn jump(from: u64, by: i32) -> u64 { (from.to_i64() + by.to_i64()).to_u64() }
+
+/// `pattern._find(text, from)`: the first match at or after a unit, as a list with an `index`, or
+/// null.
+pub fn Machine.find_pattern(mut m: Machine, pattern: Val, s: Str) -> Val fails { Fault } {
+    let .Object(id) = pattern else { fail type_error("expected a regular expression") }
+    if m.heap.objects[id.to_u64()].kind != .Pattern { fail type_error("expected a regular expression") }
+    let row = m.heap.objects[id.to_u64()].items[0]
+    let program = if row is .Num(n) { n.to_u64() } else { 0 }
+    let units = m.heap.units(s)
+    let from = m.number_argument(1)?
+    if from > units.to_f64() { return .Null }
+    let start = m.heap.byte_at(s, from.to_u64())
+    let slots: Vec<u64> = std.Vec.filled(m.patterns[program].slots.to_u64(), UNSET)
+    let text = m.heap.text(s)
+    let fuel = m.heap.steps
+    loop {
+        let end = m.patterns[program].follow(text, 0, start, .None, mut slots, mut fuel)?
+        if end is .Some(e) { slots[0] = start; slots[1] = e; break }
+        if start >= text.len() { m.heap.steps = fuel; return .Null }
+        start += std.text.scalar_len(text.byte(start))
+        for i in 0..slots.len() { slots[i] = UNSET }
+    }
+    m.heap.steps = fuel
+    let groups: Vec<Val> = []
+    for i in 0..m.patterns[program].groups.to_u64() {
+        let missing = slots[i * 2] == UNSET || slots[i * 2 + 1] == UNSET
+        groups.push(if missing { .Undefined } else { m.heap.store(m.heap.text(s)[slots[i * 2]..slots[i * 2 + 1]].clone())? })
+    }
+    let named: Val = .Undefined
+    if m.patterns[program].names.len() > 0 {
+        let object = m.heap.new_object(.Plain)?
+        for name in m.patterns[program].names { m.heap.put(object, .Text(m.heap.name(name.0)?), groups[name.1.to_u64()])? }
+        named = .Object(object)
+    }
+    let result = m.heap.new_list(move groups)?
+    m.heap.assign(result, .Text(m.heap.name("index")?), .Num(m.heap.unit_at(s, slots[0]).to_f64()))?
+    m.heap.assign(result, .Text(m.heap.name("groups")?), named)?
+    result
+}
+
+/// `new RegExp(source, flags)`. A pattern in a loop is compiled once.
+pub fn Machine.new_pattern(mut m: Machine) -> Val fails { Fault } {
+    if m.heap.kind(m.argument(0)) is .Some(.Pattern) { return m.argument(0) }
+    let source = m.text_argument(0)?
+    let flags: str = if m.argument(1) is .Undefined { "" } else { m.text_argument(1)? }
+    let known = flags.skip_bytes(0) { c => c is 'g' | 'i' | 'm' | 's' | 'u' }
+    if known < flags.len() { fail wrong(source, "Invalid flags '$flags'") }
+    let key = m.heap.name("/$source/$flags")?
+    if m.pattern_rows.get_view(key.id) is .None {
+        m.heap.charge(source.len() * 64)?
+        m.patterns.push(Pattern.compile(source, flags)?)
+        m.pattern_rows.insert(key.id, (m.patterns.len() - 1).to_u32())
+    }
+    let id = m.heap.new_object(.Pattern)?
+    let row = m.pattern_rows.get(key.id) ?? 0
+    m.heap.put(id, .Null, .Num(row.to_f64()))?
+    for field in [("source", source.clone()), ("flags", flags.clone())] {
+        m.heap.put(id, .Text(m.heap.name(field.0)?), m.heap.store(field.1.clone())?)?
+    }
+    m.heap.put(id, .Text(m.heap.name("global")?), .Bool(flags.contains("g")))?
+    m.heap.put(id, .Text(m.heap.name("lastIndex")?), .Num(0.0))?
+    .Object(id)
+}

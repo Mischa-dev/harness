@@ -1,0 +1,35 @@
+/// `call PORT|PATH MODEL TEXT [TIMES]`, to anything that speaks Chat Completions without a key,
+/// such as our broker or `fake`.
+namespace harness.call
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, harness.net.Usual } {
+        let args = std.os.args()
+        if args.len() < 3 { print("call PORT|PATH MODEL TEXT [TIMES]\n"); return 2 }
+        let port = args[0].parse_u64() ?? 65_536
+        let address: harness.net.Address = if port < 65_536 { .Loopback(port.to_u16()) } else { .Unix(args[0].clone()) }
+        let profile = harness.wire.Profile { format: .OpenAi, path: "/v1/chat/completions", model: args[1].clone(), max_output: 4_000 }
+        let request = harness.core.Request { system: "", tools: [], messages: [harness.core.Message { role: .User, parts: [.Text(args[2].clone())] }], stable: 0, max_output: 4_000 }
+        try {
+            let c = harness.net.Client.new(harness.net.Broker { address })?
+            defer harness.net.Client.close(move c)
+            let _ = c.ask(profile, request) { text => print(text) }?
+            print("\n")
+            if args.len() > 3 { measure(mut c, profile, request, args[3].parse_u64() ?? 1)? }
+            0
+        } catch { _ => { print("The call failed.\n"); 1 } }
+    }
+}
+
+/// Repeats the call on the connection that is already open.
+priv fn measure(mut c: harness.net.Client, p: harness.wire.Profile, r: harness.core.Request, times: u64)
+    needs { harness.net.Host, std.sys.Stdio } fails { harness.wire.Failure, harness.net.Cancelled } {
+    let start = std.sys.Clock.now()
+    let allocs = std.perf.heap_allocs()
+    let bytes = std.perf.heap_bytes()
+    for _ in 0..times { let _ = c.ask(p, r) { _ => () }? }
+    let n = std.num.max(times, 1)
+    print("${(std.sys.Clock.now() - start) / n} ns, ${(std.perf.heap_allocs() - allocs) / n} allocations and ${(std.perf.heap_bytes() - bytes) / n} bytes a call\n")
+}
+
+priv fn print(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }

@@ -1,0 +1,173 @@
+/// The servers of a running agent. Each is started on its first call, so one that is never used
+/// costs only its entry in the owner's file.
+namespace harness.mcp
+
+pub shareable service Servers {
+    /// The owner's servers.
+    fn all() -> Vec<Server>
+    /// The tool the model calls `shown`.
+    fn find(shown: str) -> Option<Found>
+    /// Asks servers to run tools. Several only go together if they change nothing. The results are in the
+    /// same order.
+    fn call(asks: Vec<Ask>) -> Vec<Result<std.json.Value, Trouble>>
+    /// What a server offers now, for the owner to choose from.
+    fn review(server: str) -> Vec<Tool> fails { Trouble }
+    /// Ends programs nobody has used for a while.
+    fn tidy()
+    /// `text` without the values its server was given in its environment.
+    fn hide(server: str, text: str) -> str
+}
+
+pub struct Found {
+    pub server: str
+    pub trusted: bool
+    pub tool: Tool
+}
+
+const SECOND: u64 = 1_000_000_000
+
+/// One place per server. It is empty while a call has the server, so two agents never talk to the
+/// same one at once, and a slow server holds up nobody else.
+priv fn new_places(servers: Vec<Server>) -> Shared<Mutex<Vec<Option<Open>>>> {
+    let all = Vec.new_linear<Option<Open>>()
+    for _ in servers { all.push_linear(.Some(Open.new())) }
+    Shared.new_mutex<Vec<Option<Open>>>(move all)
+}
+
+/// What the owner set up. It doesn't change while the program runs.
+struct Owner { servers: Vec<Server>, values: Vec<(str, str)> }
+
+priv fn share(move servers: Vec<Server>, move values: Vec<(str, str)>) -> Shared<Owner> {
+    Shared.new<Owner>(Owner { servers, values })
+}
+
+priv fn close_places(move places: Shared<Mutex<Vec<Option<Open>>>>) needs { std.sys.Process } {
+    Shared.release_mutex_with<Vec<Option<Open>>>(move places) { move all =>
+        all.drain_with { move o => match move o { .Some(o) => o.drop(), .None => {} } }
+    }
+}
+
+/// The variables the owner named for these servers, as this program has them. Read once at the start.
+pub fn values_for(servers: Vec<Server>) -> Vec<(str, str)> needs { std.sys.Env } {
+    let out: Vec<(str, str)> = []
+    for s in servers {
+        if s.reach is .Program { env, .. } {
+            for name in env { if std.sys.Env.var(name) is .Some(value) { out.push((name.clone(), value)) } }
+        }
+    }
+    out
+}
+
+pub layer Servers.Live(move list: Vec<Server>, move values: Vec<(str, str)>): Servers needs { Http, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+    let places: Shared<Mutex<Vec<Option<Open>>>> = new_places(list)
+    let owner: Shared<Owner> = share(move list, move values)
+    defer close_places(move places)
+
+    fn all() -> Vec<Server> { owner.with { o => o.servers.clone() } }
+    fn find(shown: str) -> Option<Found> { owner.with { o => o.find(shown) } }
+    fn call(asks: Vec<Ask>) -> Vec<Result<std.json.Value, Trouble>> {
+        tidy_places(places)
+        all_at_once(owner, places, asks)
+    }
+    fn review(server: str) -> Vec<Tool> fails { Trouble } {
+        let .Some((i, s, env)) = owner.with { o => o.named(server) } else { fail unknown(server) }
+        let until = std.sys.Clock.now() + s.seconds * SECOND
+        let o = take(places, i, server, until)?
+        let result: Result<Vec<Tool>, Trouble> = try { o.start(s, env, until)?; o.list(s, until)? }
+        give(places, i, move o)
+        match move result { .Ok(tools) => { name_problems(server, mut tools); tools }, .Err(t) => fail t }
+    }
+    fn tidy() { tidy_places(places) }
+    fn hide(server: str, text: str) -> str {
+        hidden(owner, server, text)
+    }
+}
+
+fn Owner.find(o: Owner, shown: str) -> Option<Found> {
+    for s in o.servers {
+        if !shown.starts_with("${s.name}__") { continue }
+        for t in s.tools {
+            if shown_name(s.name, t.name) == shown { return .Some(.{ server: s.name.clone(), trusted: s.trusted, tool: t.clone() }) }
+        }
+    }
+    .None
+}
+
+/// The server with this name, its place, and its environment. Its tools are left out, because they
+/// would be a lot to copy.
+fn Owner.named(o: Owner, name: str) -> Option<(u64, Server, Vec<str>)> {
+    let .Some(i) = o.servers.find_index { s => s.name == name } else { return .None }
+    let s = o.servers[i]
+    let bare = Server { name: s.name.clone(), reach: s.reach.clone(), trusted: s.trusted, seconds: s.seconds, idle: s.idle }
+    let values = s.said_here()
+    for v in o.values { if s.names(v.0) { values.push("${v.0}=${v.1}") } }
+    .Some((i, bare, values))
+}
+
+fn Owner.hide(o: Owner, server: str, text: str) -> str {
+    let out = text.clone()
+    for s in o.servers {
+        if s.name != server { continue }
+        for v in s.said_here() { let at = v.find("=") ?? 0; if v.len() > at + 6 && is_secret(v[..at].clone()) { out = harness.small.swap(out, v[at + 1..].clone(), "[secret]") } }
+        for v in o.values {
+            // Short values, and where things are, are no secrets, and hiding them would ruin the text.
+            let secret = v.1.len() >= 6 && is_secret(v.0)
+            if secret && s.names(v.0) { out = harness.small.swap(out, v.1, "[secret]") }
+        }
+    }
+    out
+}
+
+priv fn is_secret(name: str) -> bool { match name { "PATH" | "HOME" | "LANG" | "TMPDIR" => false, _ => true } }
+
+/// The variables whose value is in the owner's file, as `NAME=value`.
+priv fn Server.said_here(s: Server) -> Vec<str> { if s.reach is .Program { env, .. } { [e.clone() for e in env if e.contains("=")] } else { [] } }
+
+/// The owner gave it this variable.
+priv fn Server.names(s: Server, name: str) -> bool {
+    if s.reach is .Program { env, .. } { env.any { e => e == name } } else { false }
+}
+
+priv fn hidden(owner: Shared<Owner>, server: str, text: str) -> str { owner.with { o => o.hide(server, text) } }
+
+priv fn unknown(server: str) -> Trouble { Trouble { why: "there is no server `$server`", kind: .No } }
+
+priv fn take(places: Shared<Mutex<Vec<Option<Open>>>>, i: u64, server: str, until: u64) -> Open needs { std.sys.Clock } fails { Trouble } {
+    loop {
+        let got: Option<Open> = places.with_mutex { mut all => std.mem.replace(mut all[i], .None) }
+        match move got {
+            .Some(o) => break o
+            .None => {}
+        }
+        if std.sys.Clock.now() >= until { fail Trouble { why: "the server `$server` is still busy with another call", kind: .No } }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+}
+
+priv fn give(places: Shared<Mutex<Vec<Option<Open>>>>, i: u64, move o: Open) needs { std.sys.Clock, std.sys.Process } {
+    o.used = std.sys.Clock.now()
+    // It never got as far as hello.
+    if !o.up { o.close() }
+    places.with_mutex { mut all => put(mut all, i, move o) }
+}
+
+priv fn put(mut all: Vec<Option<Open>>, i: u64, move o: Open) needs { std.sys.Process } {
+    let empty: Option<Open> = std.mem.replace(mut all[i], .Some(move o))
+    match move empty { .Some(o) => o.drop(), .None => {} }
+}
+
+priv fn tidy_places(places: Shared<Mutex<Vec<Option<Open>>>>) needs { std.sys.Clock, std.sys.Process } {
+    let now = std.sys.Clock.now()
+    places.with_mutex { mut all =>
+        for i in 0..all.len() {
+            let place: Option<Open> = std.mem.replace(mut all[i], .None)
+            match move place {
+                .Some(o) => {
+                    if o.talk.runs() && o.idle > 0 && now > o.used + o.idle * 60 * SECOND { o.close() }
+                    put(mut all, i, move o)
+                }
+                .None => {}
+            }
+        }
+    }
+}
