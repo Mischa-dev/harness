@@ -739,6 +739,17 @@ In the open Weeks 84% were kept before, in five rounds of six lives. With the fi
 So the repairs weren't made for the open tasks alone. What we expected came, and nothing else moved. The first column stays the judgement: whoever looks twice has two chances. It also still isn't
 "better than a list", since the range holds zero.
 
+**The judgement without what had been seen.** A search had printed lines of the sealed files ([above](#six-simulated-weeks-and-what-they-showed-24-december-2026), "A slip with the sealed sets"). Counted again without them:
+
+| | With all | Without the 2 tasks, or the 2 questions about reminders |
+| --- | --- | --- |
+| 24 tasks: ours minus Pi | -4.2 (-12.5 to 4.2) | -6.1 (-13.6 to 1.5) |
+| minus OpenCode | +1.4 (-9.7 to 12.5) | +1.5 (-10.6 to 13.6) |
+| minus Hermes | +13.9 (0.0 to 27.8) | +15.2 (0.0 to 30.3) |
+| minus OpenClaw | -1.4 (-8.3 to 5.6) | -1.5 (-9.1 to 6.1) |
+| minus the plain loop | +16.7 (5.6 to 29.2) | +16.7 (4.5 to 30.3) |
+| 90 questions: now, before this phase, tern's way | 78.1%, 78.5%, 74.4% | 78.8%, 78.8%, 75.0% |
+
 What the lookup finds in the recorded histories is the same as before, for 40 bytes more in a request. A first version let more receipts of one kind into every turn, and lost two questions that way.
 
 ## A stronger model (25 December 2026)
