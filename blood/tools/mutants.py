@@ -391,7 +391,8 @@ def run(mutant):
         if done.returncode == 0:
             return what, "NOT CAUGHT"
         why = [line for line in out.splitlines() if "custom:" in line]
-        failed = [line for line in out.splitlines() if "blood failure:" in line]
+        # An assertion in what a test calls ends as a trap. Any other trap is no word of a test.
+        failed = [line.replace("blood trap: assertion_failed", "blood failure: assert failed") for line in out.splitlines() if "blood failure:" in line or "blood trap: assertion_failed" in line]
         # A test that was killed or took too long has seen nothing.
         if not why and not failed and "arena_out_of_memory" in out:
             return what, f"caught: it used all of {MOST_MEMORY >> 20} MB, which is enough for what isn't broken"

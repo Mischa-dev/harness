@@ -483,7 +483,8 @@
     "lean:Harness.Completion.base_stays",
     "lean:Harness.Completion.workers_do_it",
     "traces:goal",
-    "test:core:what workers do belongs to the turn that hears from them, with all that was asked for"
+    "test:core:what workers do belongs to the turn that hears from them, with all that was asked for",
+    "test:core:work that goes on is looked at from where it began, and what was asked for in it even if nothing changed"
    ],
    "assumes": [
     "looker",
@@ -493,7 +494,9 @@
    "limits": "If a worker never reports, its work is never looked at, and nobody calls it verified.",
    "controls": [
     "model:what workers did is outside of every goal",
-    "core:what was asked for is forgotten once workers have it"
+    "core:what was asked for is forgotten once workers have it",
+    "core:a check sees only what was done since a crash",
+    "core:what was asked for is checked only if something changed"
    ],
    "sources": [
     "proofs/lean/CompletionProof.lean",
@@ -2401,6 +2404,7 @@
   "core:whoever waits gets an answer, from every state within reach of the third starts": "6 fc398b82",
   "core:wiped words leave everything an agent carries around": "5 9cdd739f",
   "core:work is called verified only if the host saw exactly that work hold, whatever comes in between": "7 693f7f66",
+  "core:work that goes on is looked at from where it began, and what was asked for in it even if nothing changed": "5 9fe803af",
   "defs:a plan is old as soon as anything it was made from is another": "5 b26cee4d",
   "defs:an archive comes out as it went in, and a strange one is refused": "4 5894a0ab",
   "defs:an installed definition is the same when it is put together from its files": "2 e4b0d3fb",
