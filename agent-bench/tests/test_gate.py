@@ -1,6 +1,6 @@
 """Counting and limits. Every request here goes through a real socket, to a provider that is a small server in this file."""
 import http.client, http.server, json, pathlib, socket, socketserver, subprocess, sys, tempfile, threading, unittest
-from agentbench.gate import Broke, Gate, Purse, Upstream, cost, usage_of
+from agentbench.gate import Broke, Gate, Purse, Upstream, cost, down, usage_of
 
 PRICE = {"in": 1.0, "cached": 0.1, "written": 1.25, "out": 10.0}; LIMITS = {"dollars": 1.0, "calls": 5, "tokens": 1_000_000, "minutes": 1, "output": 100, "window": 1000}
 sse = lambda *es: b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in es)
@@ -65,10 +65,10 @@ class Limits(unittest.TestCase):
     def test_dollars_end(self):
         g = self.make([self.OK], dollars=1e-4, calls=99); [ask(g) for _ in range(5)]; self.assertEqual((len(self.provider.asked), self.gate.hit), (2, "dollars"))
     def test_errors_are_tried_again_here(self):
-        g = self.make([(503, b"{}"), self.OK]); self.assertEqual(ask(g)[0], 200); self.assertFalse(self.gate.down()); self.assertEqual(self.gate.spent["calls"], 1)
+        g = self.make([(503, b"{}"), self.OK]); self.assertEqual(ask(g)[0], 200); self.assertFalse(down(self.gate.end(), 9)); self.assertEqual(self.gate.spent["calls"], 1)
     def test_no_answer_counts_as_the_most(self):
         """It was sent, so it may have been paid for. It isn't sent again, and the purse isn't given the money back."""
-        purse = Purse(self.top / "p", 1.0); g = self.make([None, self.OK], purse); self.assertEqual(ask(g)[0], 502); self.assertEqual(len(self.provider.asked), 1); self.assertTrue(self.gate.rows[0]["unknown"]); self.assertGreaterEqual(purse.spent(), 100 * 10 / 1e6); self.assertTrue(self.gate.down())
+        purse = Purse(self.top / "p", 1.0); g = self.make([None, self.OK], purse); self.assertEqual(ask(g)[0], 502); self.assertEqual(len(self.provider.asked), 1); self.assertTrue(self.gate.rows[0]["unknown"]); self.assertGreaterEqual(purse.spent(), 100 * 10 / 1e6); self.assertTrue(down(self.gate.end(), 9))
     def test_an_answer_that_breaks_off(self):
         g = self.make([(200, b'{"choices": [', 500)])
         try: ask(g)

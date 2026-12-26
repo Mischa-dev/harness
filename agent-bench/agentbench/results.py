@@ -1,8 +1,8 @@
 """From the raw record to every number that is shown, and back: `verify` makes the tasks again, judges the recorded ends again, and
 counts again, without believing anything that the record says about itself."""
-import hashlib, json, math, pathlib, statistics
+import collections, hashlib, json, math, pathlib, statistics
 from . import dry, live, stats, tasks
-from .gate import cost
+from .gate import cost, down
 from .world import End
 
 sha = lambda s: hashlib.sha256(s.encode()).hexdigest()
@@ -30,7 +30,7 @@ def pick(plan, raw):
     es = [json.loads(l) for l in raw]; blocks = {e["block"]: e for e in es if e["type"] == "block" and not e["void"]}; runs = [e for e in es if e["type"] == "run"]; done = {e["run"] for e in runs}
     good = [e for e in runs if e["block"] in blocks and e["attempt"] == blocks[e["block"]]["attempt"]]
     void = [{"block": e["block"], "why": e["void"]} for e in es if e["type"] == "block" and e["void"]]; whose = {s: len({e["block"] for e in runs if e["void"] and e["setup"] == s}) for s in plan["setups"]}; begun = [e["run"] for e in es if e["type"] == "begin"]
-    return good, {"planned": len(plan["blocks"]), "counted": len(blocks), "void": void, "void by setup": whose, "void runs": sorted({(e["setup"], e["task"], e["repeat"]) for e in runs if e["void"]}), "broken off": sorted({b for b in begun if b not in done or begun.count(b) > 1}), "versions": sorted({json.dumps(e["versions"], sort_keys=True) for e in es if e["type"] == "start"}), "ended": any(e["type"] == "stop" for e in es)}
+    return good, {"planned": len(plan["blocks"]), "counted": len(blocks), "void": void, "void by setup": whose, "void runs": sorted({(e["setup"], e["task"], e["repeat"]) for e in runs if e["void"]}), "broken off": sorted({b for b in begun if b not in done or begun.count(b) > 1}), "versions": sorted({json.dumps(e["versions"], sort_keys=True) for e in es if e["type"] == "start"}), "ended": any(e["type"] == "stop" for e in es), "models": dict(collections.Counter(str(c.get("model")) for e in good for c in e["calls"] if c["status"] == 200))}
 
 
 def plain(plan):
@@ -131,6 +131,20 @@ def verify(folder, judge_all=True, say=print, more=None):
     if plan["rules"] != campaign.RULES(): wrong.append("the plan has other rules than protocol.json")
     if any(x != campaign.SETUPS()["setups"].get(s) for s, x in plan["setups"].items()): wrong.append("a setup of the plan isn't as setups.json says")
     if plan["ablations"] != [a for a in campaign.SETUPS()["ablations"] if a["whole"] in plan["setups"] and a["without"] in plan["setups"]]: wrong.append("the plan leaves out an ablation")
+    plan_is = hashlib.sha256((pathlib.Path(folder) / "plan.json").read_bytes()).hexdigest(); starts = [e for e in es if e["type"] == "start"]; begun = set(); versions = {}
+    if not starts or any(e["plan"] != plan_is for e in starts): wrong.append("the plan isn't the one that was run")
+    for e in es:
+        if e["type"] == "start": versions = e["versions"]
+        if e["type"] == "begin": begun.add(e["run"])
+        if e["type"] != "run": continue
+        if e["run"] not in begun: wrong.append(f"{e['run']} has an end and no beginning")
+        if e["version"] != versions.get(e["setup"]): wrong.append(f"{e['run']} had another version than was found at the start")
+        talked = any(w == "message" for _, w in e["events"]); gone = down(e["calls"], e["over"])
+        if e["void"] and "success" in e: wrong.append(f"{e['run']} is called void, and was judged")
+        if e["void"] and (talked if e["void"].startswith("not ready") else not gone if e["void"] == "the provider gave no answer" else e["void"] != "the purse is empty"): wrong.append(f"{e['run']} is called void, and nothing in it says why")
+        if not e["void"] and gone: wrong.append(f"{e['run']} counts, and its provider was down")
+    ends = [e for e in es if e["type"] == "block" and (not e["void"] or e["attempt"] == plan["rules"]["void tries"])]
+    if es and es[-1].get("why") == "all done" and len({e["block"] for e in ends}) < len(plan["blocks"]): wrong.append("the record says that all was done, and blocks are missing")
     for e in runs:
         if e["run"] in seen: wrong.append(f"{e['run']} was lived twice")
         seen[e["run"]] = e

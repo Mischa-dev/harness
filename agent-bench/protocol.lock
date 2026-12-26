@@ -1,7 +1,7 @@
 {
- "digest": "3ba7b1dc0a68f4b761bf40f7092c8ab2187519f7591a253c7c33b018616d467a",
+ "digest": "26a617e0c952e753ce190ba4614010ac9d87519458cd8b305eb4fa80dd377705",
  "files": {
-  "PROTOCOL.md": "fcfb7906188a6ab168d2079adebeab7ab4cb00037fd3db050e2e933173f1dfad",
+  "PROTOCOL.md": "105539351b4bda0fb852a13df307753611ef3163a0abab30733c334a76e906c6",
   "agentbench/__init__.py": "608730ca728d7b4e6348bea6c3eee47a25c171fa98e571cbabd47f666b9951a8",
   "agentbench/__main__.py": "f35124e530c67e144b61bdfca212301084982fc1408a2315f382617faa6e920f",
   "agentbench/adapters/__init__.py": "16ffd8b60a008c0b756e715558110d98999e5a8a52cd95a109b8288ebc3aeebd",
@@ -10,21 +10,21 @@
   "agentbench/adapters/others.py": "7a3c39b70f052890b5249cce7b917e86e7001dfa43309e493b35828117b403a8",
   "agentbench/adapters/ours.py": "456603ee145879261d8c3f589773b2c2bba8e89a5b4f4f4b45ac1ae691768e85",
   "agentbench/box.py": "de494c982e4d0c5123e55641b7551f32584f1b359e51de4218e44b1edb042120",
-  "agentbench/campaign.py": "7e2d2e7818ef471e60029ff0f2f8898b47f2fa4c4019479b58d4a29c3ea6c8c0",
+  "agentbench/campaign.py": "8995499b6ec0a222f5b3b5d14641f0af00e7caca166ad4b1f2a337ff8099de78",
   "agentbench/cli.py": "06f6b0af15839177946526a8cb1a8d6838f4ce7f38f5f94311016b9bf382de01",
   "agentbench/desk.py": "1a5a30c0ee015bc5e93b1d1a34c8ba9fe96cfc91d2c357072f6758e1b872d751",
   "agentbench/dry.py": "fbe1ebce19730211cc3218503ccdf2fa754bcea8984690f677637745cf86c8e2",
   "agentbench/estimate.py": "2c3515b06f9d6fb66e2f0050c6c43942e161098d7e257e23311ba96d8ab951a6",
   "agentbench/examine.py": "9a4724487fae2bbaf0628103ff20c15d27fae7900c0674493e8a2ffe4dcf998f",
-  "agentbench/gate.py": "fa11936f209c1563ddb70f22a4e802f987c19db2b53dfc584ef60c25cb87a361",
+  "agentbench/gate.py": "c9f1cb953af0c8bb4e31474bf1174f95e1bb33831c66f0ce551997d671a3c7d3",
   "agentbench/inside.py": "07a4d7b7cb270f660c23c070511ec1f7f353992960984a36b4b391d43a69ca98",
-  "agentbench/live.py": "e8e249ae8f254437a95c0f0e653faf5312d392c0d9c7fb794edd8921227e4263",
+  "agentbench/live.py": "af95a1fcf9e86abe6c8c9fa3574c51907d65845e1ee2ba723d82ecb6c172cb6d",
   "agentbench/lock.py": "0e346ebb5d64f8c545e325a17a77fea9c2c315f59447388b86df0698865dcd18",
   "agentbench/minimal.py": "f280123c0e679adec06d1328f93f674efaab8f8481342824531d5f5c9a7cd82e",
   "agentbench/pretend.py": "e304f252923fd352fbb61e4ef07f7172936b5dbeb9b8653bf677819872dd3063",
-  "agentbench/report.html": "91cd7ca2c897e0679a54b24f170a42bf414d847047a029c321b68c469fbfbb07",
+  "agentbench/report.html": "4b57e2281fb48c9c0eb7d90fd7d1f837540b269ee91f58bd08f6783d3c05f1ce",
   "agentbench/report.py": "9f5de87df176c12667d83c7b26a0c697b3a7539d05ac33057a775f6c353d0860",
-  "agentbench/results.py": "61ff56e38538fecb6067d916212beb438a9af0961ed2f96119868505e39c9b05",
+  "agentbench/results.py": "a2efea4040067341f3813b0ddb75db2d4c2b97f1174873409e933975b369e13a",
   "agentbench/stats.py": "6ad6027938bfb132ac25bad8c16dafbe9ec9104826d7bb08ddc2da95a05b8d11",
   "agentbench/tasks/__init__.py": "0b3d73bf638c9f20c7d594d7c4bce7f86b23bf33f32c27a1197dec98df7f7c65",
   "agentbench/tasks/acting.py": "0262acfd61e5d13c19b4d57c24c38fa4347587957c52a485d9c6dbb0a56b0a8b",
@@ -44,6 +44,21 @@
    "reason": "The first version, before any model that costs money was asked",
    "changed": [],
    "before": "start"
+  },
+  {
+   "version": 2,
+   "at": "2026-12-26T06:19:25+00:00",
+   "digest": "26a617e0c952e753ce190ba4614010ac9d87519458cd8b305eb4fa80dd377705",
+   "reason": "Before any result: verify finds more kinds of forged records, open calls count as the most they can cost, and a provider that leaves a call hanging makes a run void",
+   "changed": [
+    "PROTOCOL.md",
+    "agentbench/campaign.py",
+    "agentbench/gate.py",
+    "agentbench/live.py",
+    "agentbench/report.html",
+    "agentbench/results.py"
+   ],
+   "before": "1a1b50d7f1f2e8919fd4e13a5433784b946365089f0c2b4f26f7d6354568a127"
   }
  ]
 }

@@ -115,7 +115,7 @@ def go(name, places, jobs=1, purse_file=None, most=None, pay=False, say=print, b
         if not v: raise SystemExit(f"{s} can't be run here: {why}")
         versions[s] = v
     if not pretend and (bad := tried(plan["setups"], plan["track"], spec(plan), m["kinds"], places, say)): raise SystemExit("\n".join(bad))
-    raw = Raw(folder); old = raw.all(); finished = {(e["block"], e["attempt"]): e for e in old if e["type"] == "block"}; lived = {(e["block"], e["attempt"], e["setup"]): e for e in old if e["type"] == "run"}; raw.add({"type": "start", "at": now(), "versions": versions, "machine": {"cores": os.cpu_count(), "system": " ".join(os.uname()[:3]), "python": ".".join(map(str, __import__("sys").version_info[:3]))}, "jobs": jobs, "purse": {"most": most, "spent before": purse.spent()} if purse else None})
+    raw = Raw(folder); old = raw.all(); finished = {(e["block"], e["attempt"]): e for e in old if e["type"] == "block"}; lived = {(e["block"], e["attempt"], e["setup"]): e for e in old if e["type"] == "run"}; raw.add({"type": "start", "plan": sha((folder / "plan.json").read_bytes()), "at": now(), "versions": versions, "machine": {"cores": os.cpu_count(), "system": " ".join(os.uname()[:3]), "python": ".".join(map(str, __import__("sys").version_info[:3]))}, "jobs": jobs, "purse": {"most": most, "spent before": purse.spent()} if purse else None})
     stop = threading.Event(); s_ = spec(plan)
     def block(i):
         b = plan["blocks"][i]; t = tasks.make(b["family"], b["seed"], r["level"])
@@ -145,4 +145,4 @@ def go(name, places, jobs=1, purse_file=None, most=None, pay=False, say=print, b
             f.result(); done += 1
             # How anybody is doing isn't said before the end, so nobody can stop at a good moment.
             say(f"{done} of {len(todo)} blocks, {time.time() - began:.0f} s" + (f", ${purse.spent():.3f} spent" if purse else ""))
-    raw.add({"type": "stop", "at": now(), "why": "the purse is empty" if stop.is_set() else "all done", "spent": purse.spent() if purse else None}); say(f"The record ends with {raw.last}")
+    raw.add({"type": "stop", "at": now(), "why": "the purse is empty" if stop.is_set() else "all done" if len(todo) == len(plan["blocks"]) else f"only the first {len(todo)} blocks were asked for", "spent": purse.spent() if purse else None}); say(f"The record ends with {raw.last}")

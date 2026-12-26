@@ -106,7 +106,7 @@ A run that has a result is never done again. One that was broken off without a r
 
 Only this: a block is void if for one of its runs
 
-- the provider gave no answer at the end, after five tries that the gate makes for everybody, or
+- the provider gave no answer at the end, after five tries that the gate makes for everybody, or left the last call open for more than five minutes, or
 - the harness, its sandbox or its desk didn't start, before any message was sent.
 
 Then the whole block is void, for all setups, and is done again, at most twice. All void runs stay in the raw record. A setup that made more than 5% of the blocks void gets no verdict. Beside each result stands what it would be if every void run were a failure of the setup that made it. A crash of a harness after the first message is no reason: that is how it works.
@@ -122,7 +122,7 @@ If the model declines to do a task, that is an answer like any other, and the ru
 1. Lock the protocol, commit it, and publish the commit where others can see when it was there.
 2. In the same place, name a round of the public randomness of drand (the `default` chain, <https://api.drand.sh>) that will come at least 24 hours later. Also say which plan will be run with it: setups, track, model, effort, number of tasks and budget.
 3. When that round is out, make the plan with `--split held --beacon RANDOMNESS --count N`. A seed is the start of SHA-256 over the digest of the lock, the randomness and a running number, so another lock gives other tasks.
-4. Run it once. Everything it gave is published, also if it was broken off or lost.
+4. Run it once. The digest of the last line, which `bench run` prints, is published in the same place as soon as it ends: after that nobody can write another record. Then everything it gave is published, also if it was broken off or lost.
 
 After that the set is open, and the next claim needs a new round. `bench verify` works out the seeds, the tasks and the order again.
 

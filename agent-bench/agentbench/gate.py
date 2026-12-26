@@ -61,8 +61,8 @@ def usage_of(raw, kind):
 
 
 def named(raw):
-    """What the provider calls this answer, so that somebody with its bill can look it up."""
-    m = re.search(rb'"id"\s*:\s*"((?:chatcmpl|resp|msg|gen)[^"]{0,80})"', raw[:20000]); return m.group(1).decode("ascii", "replace") if m else None
+    """What the provider calls this answer and its model, so that somebody with its bill can look it up."""
+    m = re.search(rb'"id"\s*:\s*"((?:chatcmpl|resp|msg|gen)[^"]{0,80})"', raw[:20000]); n = re.search(rb'"model"\s*:\s*"([^"]{1,100})"', raw[:20000]); return tuple(x.group(1).decode("ascii", "replace") if x else None for x in (m, n))
 
 
 def cost(use, price): return (use["in"] * price["in"] + use["cached"] * price["cached"] + use["written"] * price["written"] + use["out"] * price["out"]) / 1e6
@@ -102,6 +102,13 @@ class Upstream:
                 # A question that was sent and never answered may have been paid for, so it isn't sent again under the same reservation.
                 if last or sending: return (598 if sending else 599), "application/json", [json.dumps({"error": {"message": f"no answer from the provider: {type(e).__name__}"}}).encode()]
             time.sleep(wait); wait = min(wait * 2.5, 30)
+
+
+def down(rows, at):
+    """The last thing this run heard of its model was an error of the provider, after all tries, or it has waited five minutes for a word."""
+    rows = [r for r in rows if r["status"] != 0]
+    if not rows: return False
+    s = rows[-1]["status"]; return at - rows[-1]["at"] > 300 if s is None else s == 429 or s >= 500
 
 
 class Gate:
@@ -176,11 +183,11 @@ class Gate:
             why = self.level(kind, body)
             if why: self.note(self.other, "refused: " + why); return error(400, "bench_refused", why)
             raw = json.dumps(body).encode(); n = len(self.rows); self.spent["calls"] += 1
-            row = {"n": n, "at": round(start, 3), "kind": kind, "bytes": len(raw), "sha": hashlib.sha256(raw).hexdigest()[:16], "tools": len(tools), "status": None, "use": None, "dollars": None}; self.rows.append(row)
+            row = {"n": n, "at": round(start, 3), "kind": kind, "bytes": len(raw), "sha": hashlib.sha256(raw).hexdigest()[:16], "tools": len(tools), "status": None, "use": None, "dollars": None, "most": self.most(raw, body)}; self.rows.append(row)
         held = None
         if isinstance(self.model, Upstream) and kind not in self.model.kinds: row["status"] = 0; self.note(self.other, f"this model doesn't speak {kind}"); return error(400, "bench_format", f"this model doesn't speak {kind}")
         if self.purse:
-            try: held = f"{self.ident}-{n}"; self.purse.hold(held, self.most(raw, body))
+            try: held = f"{self.ident}-{n}"; self.purse.hold(held, row["most"])
             except Broke as e:
                 with self.lock: self.hit = "purse"; row["status"] = 0
                 return error(400, "bench_limit", str(e))
@@ -200,17 +207,16 @@ class Gate:
             use, refused = usage_of(got, kind) if status in (200, 598) else ({"in": 0, "cached": 0, "written": 0, "out": 0}, False)
             if "broke" in row: use = None
             with self.lock:
-                row["id"] = named(got); row["status"] = status; row["ms"] = round(1000 * (self.now() - start)); row["use"] = use; row["refused"] = refused
+                row["id"], row["model"] = named(got); row["status"] = status; row["ms"] = round(1000 * (self.now() - start)); row["use"] = use; row["refused"] = refused
                 if use: row["dollars"] = cost(use, self.price); tokens = sum(use.values())
-                else: row["dollars"] = self.most(raw, body); row["unknown"] = True; tokens = len(raw) // 4      # the provider didn't say. It counts as the most it can have been
+                else: row["dollars"] = row["most"]; row["unknown"] = True; tokens = len(raw) // 4      # the provider didn't say. It counts as the most it can have been
                 self.spent["dollars"] += row["dollars"]; self.spent["tokens"] += tokens
             if held: self.purse.settle(held, row["dollars"])
             # The answer ends only when it is on the bill, so the next call can't overtake it.
             if begun and not gone and "broke" not in row:
                 with contextlib.suppress(OSError): http_.wfile.write(b"0\r\n\r\n"); http_.wfile.flush()
 
-    def down(self):
-        """The last thing this run heard of its model was an error of the provider, after all tries."""
-        done = [r for r in self.rows if r["status"] not in (None, 0)]
-        return bool(done) and (done[-1]["status"] == 429 or done[-1]["status"] >= 500)
+    def end(self):
+        """What was asked, as it stands now. A call that is still open counts as the most it can cost: nobody will know better."""
+        with self.lock: return [dict(r) if r["status"] is not None else {**r, "dollars": r["most"], "unknown": True} for r in self.rows]
     def close(self): self.server.shutdown(); self.server.server_close()

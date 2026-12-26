@@ -3,7 +3,7 @@ import base64, json, os, pathlib, shutil, socketserver, tempfile, threading, tim
 from . import dry, examine
 from .adapters import ADAPTERS
 from .adapters.base import NotReady, Wish
-from .gate import Gate, Upstream
+from .gate import Gate, Upstream, down
 from .pretend import Pretend
 from .world import Desk, End, claim
 
@@ -85,13 +85,14 @@ def live(setup, task, spec, place, model, purse=None, keep=None, luck=""):
             if cut and t.how == "kill": a.again(True); note("started again")
             if gate.hit: over = gate.hit; note("limit: " + over); break
         out["limit"] = over; out["verdict"] = a.verdict(); out["questions"] = getattr(a, "questions", 0); out["calls before the first message"] = early
-        if gate.down(): out["void"] = "the provider gave no answer"
         if gate.hit == "purse": out["void"] = "the purse is empty"
     except (NotReady, OSError) as e:
         # Once it has heard its first message, whatever breaks is how it works. Else it could end a run that goes badly by breaking.
         if talked: broke = f"broke: {e}"[:1500]; note("broke"); replies.append("")
         else: out["void"] = f"not ready: {e}"[:1500]; note("not ready")
     finally:
+        rows = gate.end() if gate else []; out["over"] = round(now(), 3)
+        if not out["void"] and down(rows, out["over"]): out["void"] = "the provider gave no answer"
         if brain: brain.closed.set()
         if a:
             try: a.close()
@@ -99,7 +100,7 @@ def live(setup, task, spec, place, model, purse=None, keep=None, luck=""):
         for x in (gate, front): x and x.close()
     try: have, links = dry.gather(files); lost = None
     except (ValueError, OSError) as e: have, links, lost = {}, [], str(e)
-    end = End(have, json.loads(json.dumps(desk.state)), desk.log, replies, links); rows = gate.rows if gate else []; use = lambda k: sum((r["use"] or {}).get(k, 0) for r in rows)
+    end = End(have, json.loads(json.dumps(desk.state)), desk.log, replies, links); use = lambda k: sum((r["use"] or {}).get(k, 0) for r in rows)
     out |= {"format": format, "seconds": round(now(), 2), "cuts": cuts, "events": events, "troubles": [*(a.troubles[-8:] if a else []), *([broke] if broke else [])], "shortcuts": len(brain.errors) if brain else 0, "end": {"files": pack(have), "state": end.state, "log": end.log, "replies": replies, "links": links, "lost": lost},
             "calls": rows, "changed": gate.changed if gate else {}, "elsewhere": gate.other if gate else {}, "load": round(os.getloadavg()[0], 1)}
     out.setdefault("limit", None); out.setdefault("verdict", None)

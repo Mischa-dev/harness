@@ -61,6 +61,13 @@ class Campaign(unittest.TestCase):
         self.assertTrue(any("doesn't cost" in w for w in self.wrong(lambda t: self.again(t, cheap))))
         def drop(es): return [e for e in es if e.get("run", "").split(".")[0] != "2" and e.get("block") != 2]
         self.assertTrue(self.wrong(lambda t: self.again(t, drop)))
+        def lose(es): b = next(e["block"] for e in es if e["type"] == "run" and not e["success"]); return [{**e, "void": "the provider gave no answer"} if e.get("block") == b and (e["type"] == "block" or not e["success"]) else e for e in es]
+        self.assertTrue(any("nothing in it says why" in w for w in self.wrong(lambda t: self.again(t, lose))))
+        def first(es): return [e for e in es if e.get("block", 0) < 4 and int(e.get("run", "0").split(".")[0]) < 4]
+        self.assertTrue(any("blocks are missing" in w for w in self.wrong(lambda t: self.again(t, first))))
+        def newer(es): next(e for e in es if e["type"] == "run")["version"] = "9.9"; return es
+        self.assertTrue(any("another version" in w for w in self.wrong(lambda t: self.again(t, newer))))
+        self.assertTrue(any("the one that was run" in w for w in self.wrong(lambda t: t.replace('"note": ""', '"note": "all is well"'), "plan.json")))
         self.assertTrue(any("no end" in w for w in self.wrong(lambda t: "\n".join(t.splitlines()[:-4]) + "\n")))
         self.assertTrue(any("report.html" in w for w in self.wrong(lambda t: t.replace("Agent benchmark", "Agent benchmark "), "report.html")))
         self.assertTrue(any("results.json" in w for w in self.wrong(lambda t: t.replace('"success": 7', '"success": 6'), "results.json")))
