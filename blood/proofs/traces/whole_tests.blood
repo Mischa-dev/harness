@@ -98,14 +98,14 @@ impl verify.Named<Act> for Owner { fn action_name(_m: Self, a: Act) -> str { "$a
 
 fn verdict(move m: Owner) -> str {
     match verify.spec<Owner, World, Act>(move m).try_explore(.{ name: "owner", max_states: .Some(2_000_000) }).verdict {
-        .Proved { stats } => if stats is .Graph { states, .. } { "all $states states" } else { "all" }
+        .Proved { stats } => if stats is .Graph { states, .. } { dbg("search: $states states, all there are"); "all" } else { "all" }
         .Bounded { .. } => "only a part"
         .Violated { id, .. } => id.text()
         _ => "no answer"
     }
 }
 
-test "two calls run only on a yes in time, and once, whatever happens and for however long" { assert verdict(Owner {}).starts_with("all ") }
+test "two calls run only on a yes in time, and once, whatever happens and for however long" { assert verdict(Owner {}) == "all" }
 
 test "that is noticed if calls begin before it is saved" { assert verdict(Owner { careless: true }).contains("it ran twice") }
 

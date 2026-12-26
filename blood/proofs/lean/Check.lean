@@ -6,6 +6,7 @@ import Lean.Data.Json
 import Budget
 import Prices
 import Approval
+import Completion
 open Lean
 namespace Harness.Check
 
@@ -82,6 +83,73 @@ def callEvent (j : Json) : Got Approval.Event := do
   | "other" => return .other (← list wish (← a 1)) (← list wish (← a 2)) (← list (·.getNat?) (← a 3))
   | x => throw s!"no event {x}"
 
+/-! ### Work -/
+
+def maybe {α} (f : Json → Got α) (j : Json) : Got (Option α) := match j with | .null => pure none | x => some <$> f x
+def nat (j : Json) : Got Nat := j.getNat?
+def flag (j : Json) : Got Bool := j.getBool?
+
+/-- `Verdict.Open` is `Open`. -/
+def last_name (j : Json) : Got String := return ((← j.getStr?).splitOn "." |>.getLastD "")
+
+def outcome (j : Json) : Got Completion.Outcome := do
+  match ← last_name j with
+  | "Open" => return .opened
+  | "Passed" => return .passed
+  | "Failed" => return .failed
+  | "Unclear" => return .unclear
+  | "Waits" => return .waits
+  | x => throw s!"no outcome {x}"
+
+def verdict (j : Json) : Got Completion.Verdict := do
+  match ← last_name j with
+  | "Open" => return .opened
+  | "Verified" => return .verified
+  | "Failed" => return .failed
+  | "Unclear" => return .unclear
+  | "Stale" => return .stale
+  | "Unasked" => return .unasked
+  | "Waits" => return .waits
+  | x => throw s!"no verdict {x}"
+
+def want (j : Json) : Got Completion.Want := return {
+  name := ← nat (← field j 0), mark := ← nat (← field j 1), must := ← flag (← field j 2), outcome := ← outcome (← field j 3)
+  subject := ← nat (← field j 4), failed := ← list nat (← field j 5) }
+
+def goal (j : Json) : Got Completion.S := do
+  let all ← field j 2
+  let a := field all
+  let read : Got Completion.Goal := do return {
+    era := ← nat (← a 0), first := ← nat (← a 1), wants := ← list want (← a 2), policy := ← nat (← a 3), base := ← nat (← a 4), asked := ← flag (← a 5)
+    claim := ← maybe nat (← a 6), subject := ← nat (← a 7), refused := ← nat (← a 8), last := ← verdict (← a 9), looks := ← nat (← a 10)
+    returns := ← nat (← a 11), waits := ← flag (← a 12), live := ← flag (← a 13), orders := ← list nat (← a 14), fresh := ← list nat (← a 15)
+    again := ← flag (← a 16), accepted := ← maybe nat (← a 17) }
+  return { turn := ← maybe nat (← field j 0), busy := ← flag (← field j 1), goal := ← match all with | .null => pure none | _ => some <$> read }
+
+def goalEvent (j : Json) : Got Completion.Event := do
+  let a := field j
+  match ← (← a 0).getStr? with
+  | "wants" =>
+    return .wants (← list (fun w => return { name := ← nat (← field w 0), mark := ← nat (← field w 1), must := ← flag (← field w 2) }) (← a 1))
+      (← nat (← a 2)) (← nat (← a 3)) (← flag (← a 4))
+  | "required" => return .required (← list nat (← a 1))
+  | "checked" =>
+    let f ← a 2
+    return .checked (← nat (← a 1)) ⟨← nat (← field f 0), ← nat (← field f 1), ← nat (← field f 2), ← outcome (← field f 3)⟩
+  | "judged" => return .judged (← nat (← a 1)) (← flag (← a 2))
+  | "accepted" => return .accepted (← nat (← a 1))
+  | "looked" => return .looked (← nat (← a 1)) (← nat (← a 2))
+  | "begins" => return .begins (← nat (← a 1))
+  | "finish" => return .finish (← nat (← a 1))
+  | "ends" => return .ends
+  | "workers" => return .workers (← flag (← a 1))
+  | "wakes" => return .wakes (← nat (← a 1))
+  | "becomes" => return .becomes (← nat (← a 1))
+  | "halted" => return .halted
+  | "parted" => return .parted
+  | "other" => return .other
+  | x => throw s!"no event {x}"
+
 /-! ### Comparing -/
 
 /-- What kind of line it is, whether the state changed or the answer was yes, and what is wrong, if anything. -/
@@ -139,6 +207,15 @@ def judge (j : Json) : Got Verdict := do
     let real ← match ← a 4 with | .null => pure none | x => some <$> (return (← (← field x 0).getNat?, ← (← field x 1).getBool?))
     let was := (s.aside.map fun c => (toString (repr c.phase)).splitOn " " |>.headD "").headD ""
     return same s!"alone, {was.splitOn "." |>.getLastD ""}" real.isSome ((Approval.ready s n (← (← a 2).getInt?)).map fun r => (r.1.what, r.2)) real
+  | "goal" =>
+    let s ← goal (← a 1); let e ← goalEvent (← a 2); let t ← goal (← a 3)
+    let (m, line) := Completion.apply s e
+    let word := fun (v : Completion.Verdict) => match v with | .verified => "verified" | .opened => "not yet" | _ => "not verified"
+    -- `null`: there was nobody to tell it.
+    let told ← maybe (list fun l => return (← (← field l 0).getStr?, ← nat (← field l 1))) (← a 4)
+    let line := told.map fun _ => line.toList.map fun l => (word l.verdict, l.words.getD 0)
+    let what := match told with | some ((w, _) :: _) => s!", and it says `{w}`" | _ => ""
+    return same s!"goal {← (← field (← a 2) 0).getStr?}{what}" (s ≠ t) (m, line, m.claims) (t, told, ← flag (← a 5))
   | x => throw s!"no such line: {x}"
 
 def main (args : List String) : IO UInt32 := do
@@ -162,7 +239,7 @@ def main (args : List String) : IO UInt32 := do
   for (k, n, m) in seen do IO.println s!"  {k}: {n} compared, {m} of them changed something or said yes"
   if wrong > 0 then IO.println s!"{wrong} of {at_} lines differ"; return 1
   -- A comparison in which some kind of step never did anything would say nothing about it.
-  let idle := seen.toList.filter fun (k, _, m) => m == 0 && !["money other", "alone, held", "alone, started", "alone, unread"].contains k
+  let idle := seen.toList.filter fun (k, _, m) => m == 0 && !["money other", "goal other", "alone, held", "alone, started", "alone, unread"].contains k
   if at_ == 0 || !idle.isEmpty then IO.println s!"nothing happened in: {idle.map (·.1)}"; return 1
   return 0
 

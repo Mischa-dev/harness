@@ -8,6 +8,7 @@ hold only if it is the right one, since each field is used in its own way.
 -/
 import Machine
 import Budget
+import Completion
 import Core
 namespace Harness.Compiled
 open Harness
@@ -142,5 +143,90 @@ theorem broke_is (s : Budget.S) (r : Budget.Rules) (now refused : W) (few : refu
   unfold satAdd most
   repeat' split
   all_goals simp_all
+
+/-- **C-HIRE.** `State.short_for` has nothing against a worker (`None`, the large number) exactly where `affords` says so. A limit
+and a reserve that are too large together end the program, and `affords` takes that for a no. -/
+theorem short_for_is (s : Budget.S) (r : Budget.Rules) (now limit : W) (fits : now.saddOverflow (ahead r.offset) = false)
+    (sum : limit.uaddOverflow r.reserve = false) :
+    Core.short_for (arg0_a := s.day) (arg0_b := s.spent) (arg0_c := s.total) (arg0_d := s.reserved)
+      (arg1_a := r.daily) (arg1_b := r.reserve) (arg1_c := r.total) (arg1_d := r.offset) (arg2 := now) (arg3 := limit)
+      = .is (if Budget.affords {} s r now limit then 13835058055282163712#64 else 0#64) := by
+  have small : limit.toNat + r.reserve.toNat < 2 ^ 64 := by simpa [BitVec.uaddOverflow] using sum
+  have same : r.daily.usubOverflow r.daily = false := by simp [BitVec.usubOverflow]
+  unfold ahead at fits
+  unfold Core.short_for Budget.affords Budget.left Budget.today Budget.Code.counts dayOf ahead day
+  simp only [bit, Bool.cond_eq_ite, zone_fits, fits, sum, same, small, ult_is, Bool.false_eq_true, if_false, decide_eq_true_eq, decide_true, Bool.true_and]
+  have total : ∀ a b : Core.End W, (if s.total + limit < s.total then
+        if 18446744073709551615#64 + r.reserve < 18446744073709551615#64 then (if r.total < 18446744073709551615#64 then a else b)
+        else if r.total < 18446744073709551615#64 + r.reserve then a else b
+      else if s.total + limit + r.reserve < s.total + limit then (if r.total < 18446744073709551615#64 then a else b)
+      else if r.total < s.total + limit + r.reserve then a else b) = if r.total < satAdd (satAdd s.total limit) r.reserve then a else b := by
+    intro a b
+    have m : most = 18446744073709551615#64 := by decide
+    have plus : ∀ x y : W, satAdd x y = if x + y < x then 18446744073709551615#64 else x + y := by intro x y; unfold satAdd; rw [m]
+    by_cases h : s.total + limit < s.total
+    · rw [if_pos h, plus s.total, if_pos h, plus]; by_cases g : 18446744073709551615#64 + r.reserve < 18446744073709551615#64
+      · rw [if_pos g, if_pos g]
+      · rw [if_neg g, if_neg g]
+    · rw [if_neg h, plus s.total, if_neg h, plus]; by_cases g : s.total + limit + r.reserve < s.total + limit
+      · rw [if_pos g, if_pos g]
+      · rw [if_neg g, if_neg g]
+  have day : ∀ (x : W) (a b : Core.End W), (if r.daily < x then (if r.daily - r.daily < limit + r.reserve then a else b)
+      else if r.daily.usubOverflow x = true then .poison else if r.daily - x < limit + r.reserve then a else b)
+      = if r.daily - umin x r.daily < limit + r.reserve then a else b := by
+    intro x a b
+    unfold umin
+    by_cases h : r.daily < x
+    · have : ¬ x < r.daily := by simp only [BitVec.lt_def] at *; omega
+      simp [h, this]
+    · rw [no_wrap r.daily x (by simp [h])]
+      by_cases g : x < r.daily
+      · simp [h, g]
+      · have : x = r.daily := by apply BitVec.eq_of_toNat_eq; simp only [BitVec.lt_def] at *; omega
+        simp [this]
+  have whole : ∀ y : W, (if y + s.reserved < y then (if r.daily - umin 18446744073709551615#64 r.daily < limit + r.reserve then Core.End.is 0#64
+        else if r.total < satAdd (satAdd s.total limit) r.reserve then .is 0#64 else .is 13835058055282163712#64)
+      else if r.daily - umin (y + s.reserved) r.daily < limit + r.reserve then .is 0#64
+        else if r.total < satAdd (satAdd s.total limit) r.reserve then .is 0#64 else .is 13835058055282163712#64)
+      = .is (if (!decide (r.daily - umin (satAdd y s.reserved) r.daily < limit + r.reserve) && (!true || !decide (r.total < satAdd (satAdd s.total limit) r.reserve))) = true
+        then 13835058055282163712#64 else 0#64) := by
+    intro y
+    have q : satAdd y s.reserved = if y + s.reserved < y then 18446744073709551615#64 else y + s.reserved := by
+      unfold satAdd; have m : most = 18446744073709551615#64 := by decide
+      rw [m]
+    have both : ∀ x : W, (if r.daily - umin x r.daily < limit + r.reserve then Core.End.is 0#64
+        else if r.total < satAdd (satAdd s.total limit) r.reserve then .is 0#64 else .is 13835058055282163712#64)
+        = .is (if (!decide (r.daily - umin x r.daily < limit + r.reserve) && (!true || !decide (r.total < satAdd (satAdd s.total limit) r.reserve))) = true
+          then 13835058055282163712#64 else 0#64) := by
+      intro x
+      generalize satAdd (satAdd s.total limit) r.reserve = u
+      by_cases h : r.daily - umin x r.daily < limit + r.reserve <;> by_cases g : r.total < u <;> simp [h, g]
+    rw [both, both, q]
+    split <;> rfl
+  by_cases d : ((now + r.offset.signExtend 64 * 60000#64).sdiv 86400000#64).sle s.day = true
+  · simp only [d, if_true, total, day]; exact whole _
+  · simp only [d, if_false, Bool.false_eq_true, total, day]; exact whole _
+
+/-! ### Work -/
+
+def outcome : Completion.Outcome → BitVec 8 | .opened => 0 | .passed => 1 | .failed => 2 | .unclear => 3 | .waits => 4
+def verdict : Completion.Verdict → BitVec 8 | .opened => 0 | .verified => 1 | .failed => 2 | .unclear => 3 | .stale => 4 | .unasked => 5 | .waits => 6
+def next : Completion.Next → BitVec 8 | .look => 0 | .back => 1 | .leave => 2
+
+/-- **C-WITH.** `Verdict.with` is `also`: how a finding changes what is said of all. It never traps. -/
+theorem verdict_with_is (v : Completion.Verdict) (o : Completion.Outcome) :
+    Core.verdict_with (arg0 := verdict v) (arg1 := outcome o) = .is (verdict (v.also o)) := by
+  cases v <;> cases o <;> decide
+
+/-- **C-NEXT.** `Verdict.next`: whether the turn ends, the agent is sent back, or somebody looks again. For all numbers of looks. -/
+theorem verdict_next_is (v : Completion.Verdict) (quiet same may : Bool) (looks returns : W) :
+    Core.verdict_next (arg0 := verdict v) (arg1 := .ofBool quiet) (arg2 := .ofBool same) (arg3 := .ofBool may) (arg4 := looks) (arg5 := returns)
+      = .is (next (v.next quiet same may looks.toNat returns.toNat)) := by
+  have a : looks.ult 3#64 = decide (looks.toNat < 3) := by simp [BitVec.ult]
+  have b : returns.ult 3#64 = decide (returns.toNat < 3) := by simp [BitVec.ult]
+  unfold Core.verdict_next Completion.Verdict.next Completion.mostLooks Completion.mostReturns
+  rw [a, b]
+  by_cases l : looks.toNat < 3 <;> by_cases r : returns.toNat < 3 <;> simp only [l, r, decide_true, decide_false] <;>
+    cases v <;> cases quiet <;> cases same <;> cases may <;> simp [next, verdict]
 
 end Harness.Compiled

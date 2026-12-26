@@ -275,7 +275,7 @@ theorem Good.still {w : World} {e : Event} (n : news w.s e = []) (k : kept w.s w
   rw [a, b]; exact h g' eg
 
 theorem look_fine {g : Goal} {turn : Option Nat} {seen : List Seen} {bad : List (Nat × Nat × Nat)} (h : Fine g turn seen bad) (busy : Bool) (words subject policy : Nat)
-    (c : g.claim.isSome) {g' : Goal} (e : (g.look turn busy words subject policy).1.goal = some g') : Fine g' (g.look turn busy words subject policy).1.turn seen bad := by
+    (_ : g.claim.isSome) {g' : Goal} (e : (g.look turn busy words subject policy).1.goal = some g') : Fine g' (g.look turn busy words subject policy).1.turn seen bad := by
   revert e
   unfold Goal.look
   dsimp only

@@ -513,9 +513,9 @@ test "an agent that would never answer is seen" {
 
 fn broken_by(move agent: Agent, depth: u64) -> str {
     let r = verify.spec<Agent, World, Act>(move agent).try_explore(.{ name: "agent", max_depth: .Some(depth), max_states: .Some(3_000_000) })
-    // Not every order there is, so the answer is a bound and not a proof.
+    // Not every order there is, so the answer is a bound and not a proof. It has to be this bound, and not that there were too many.
     match r.verdict {
-        .Bounded { .. } | .Proved { .. } => ""
+        .Bounded { states, depth: reached, reason: .MaxDepth, .. } if reached == depth => { dbg("search: $states states, $reached deep"); "" }
         .Violated { id, witness, .. } => {
             let out = "${id.text()} after"
             if witness is .Trace { steps, .. } { for a in steps { out.push(" $a") } }

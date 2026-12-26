@@ -129,6 +129,7 @@ store/                   everything that ever happened to anyone
 - [docs/clients.md](docs/clients.md): write another face, or have your own program talk to it
 - [consumers/README.md](consumers/README.md): a coder, a crew, a shop with an agent for every customer, and others to start from
 - [docs/channels.md](docs/channels.md): Telegram, a service of your own, and how to write another
+- [docs/guarantees.md](docs/guarantees.md): every claim about safety, how it is held, and what isn't covered
 - [docs/evidence.md](docs/evidence.md): what is established, tested and only assumed
 - [docs/limits.md](docs/limits.md): what isn't Blood, what is missing, weak spots
 - [docs/journal.md](docs/journal.md): how it got small and fast, with the mistakes. [docs/experiments.md](docs/experiments.md) has what was tried before that
