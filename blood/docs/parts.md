@@ -604,8 +604,12 @@ It adds
 
 It has no use of anything else: no other tools, no network, no model.
 
+The dice that ada had is from another place, a file on this machine. This one gets what that one kept and what you set as `sides`. `harness part remove dice` takes that away first.
+
 Give it to ada? Type yes: ada has dice now.
 ```
+
+A part from somewhere else takes the place of the one before, with everything that was for that one. So the question names each setting that it would get, though not its value.
 
 What a part needs from the same shelf comes with it, each with its own question. You say so when you publish: `--needs "goals 1.0.0"` is that version or a later one with the same first number. Nobody gets a newer one than somebody asked for, until they say `update`.
 
@@ -640,8 +644,8 @@ $ harness part pin dice
 dice stays as it is until `harness part unpin dice`.
 ```
 
-- `update` shows what is new in what a part may do, and changes nothing without a yes. Everyone who has the part gets the new one in one step. If the machine stops in the middle, they have the old one or the new one.
-- `rollback` needs no shelf and no network, because the last three versions are kept. It asks only if the earlier one may do something that the present one doesn't.
+- `update` shows what is new in what a part may do, and changes nothing without a yes. What is new is held against what each agent has a yes for, so with several agents it says for whom. If anything about the part changes while it waits for your answer, it does nothing and says so. Everyone who has the part gets the new one in one step. If the machine stops in the middle, they have the old one or the new one.
+- `rollback` needs no shelf and no network, because the last three versions are kept. It asks only if the earlier one may do something that the present one doesn't, or is from somewhere else. An agent whose settings name a part without a mark doesn't get it that way.
 - `diff NAME` shows which lines of its files are different, before you say anything.
 - `audit` shows everything that is here, where it is from and what it may do. It ends with 1 if something is wrong: files that nobody agreed to, a key that the broker doesn't have, a shelf that says something else about a version than before. It runs nothing. `doctor` does the same and has each part say what it is.
 
@@ -657,7 +661,7 @@ A folder with a `SKILL.md` is a skill, and `publish --kind check --about "WHAT I
 
 ### All of it on another machine
 
-`harness part export FOLDER` packs everything that is here, with a list of who has what. `harness part import FOLDER` on the other machine asks about each, and does nothing for what is there already. So it can be said again after something went wrong. Keys and the values of settings are left out, and it says which.
+`harness part export FOLDER` packs everything that is here, with a list of who has what. `harness part import FOLDER` on the other machine asks about each, and does nothing for what is there already. So it can be said again after something went wrong. A shelf in that list is added only with your yes. What the shelf itself offers with the same sum is from that shelf from then on. Everything else is noted as "an import", and `harness part add SHELF/NAME` takes it from a shelf later. Keys and the values of settings are left out, and it says which.
 
 ## The commands
 
@@ -693,7 +697,7 @@ harness part publish PATH --to SHELF [--version 1.2.0] [--needs "NAME 1.0.0"] [-
 
 `PART` is a script, its https address, or a folder with a `part.json`. `NAME` can be `SHELF/NAME`. Without `AGENT` it is the first one. `on` asks nothing if no file changed since the yes.
 
-`~/.harness/parts` has the parts that are in use, each with a file `NAME.agreed` that says where it came from and what was agreed to. An agent's settings have a line for each part: `part dice` and its mark, which tells these very files from any others.
+`~/.harness/parts` has the parts that are in use, each with a file `NAME.agreed` that says where it came from and what was agreed to, once for each version that some agent has a yes for. An agent's settings have a line for each part: `part dice` and its mark, which tells these very files from any others.
 
 ## Any other language
 

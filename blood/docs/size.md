@@ -78,6 +78,18 @@ What was tried to get it back: one path through the layers instead of three (−
 
 `harness`, `harness-part` and the sum were over their budgets before. No budget was changed. `harness-shelf` has its first one, 860,000 bytes.
 
+**After the review of shelves,** with the shipped flags (`--opt z --lto full` and `tools/small-clang`), so these can't be compared with the table above:
+
+| File | Before | After | |
+| --- | --- | --- | --- |
+| `harness-part` | 1,720,080 | 1,737,976 | +17,896: a yes for each agent and mark, the lock, what a kill left, and whose settings a part gets. Its budget is 1,700,000, and it was over that before |
+| `harness-shelf` | 855,464 | 859,184 | +3,720: the same signs spelled out, an import that proves where things are from, and limits for `git` |
+| `telegram`, `webhook` | 490,016, 500,840 | 492,952, 502,488 | signs that nobody sees in a question |
+| `harness` | 2,639,968 | 2,640,928 | +960: the lock |
+| `harness-desk`, `chat`, `harness-keep`, `web` | | | +1,992, +1,576, +688 and +304 |
+
+To mark large functions of `harness-part` as `@inline(never)` won 9 KB, and 3 KB in `harness-shelf`. The compiler had put nearly all of them into one.
+
 The same source can give a program that is 3 KB larger or smaller, depending on the folder it is built in. A step of that size says nothing.
 
 To have the size of before: `tiny` and the library have no parts, no interpreter and no Responses format in them. `tools/gate.py` builds the programs of the baseline into `bin/fixed`.

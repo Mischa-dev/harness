@@ -82,13 +82,23 @@ HOME/shelf/
   seen/SHELF              name, version and sum of everything it ever offered
   has/AGENT.KIND.NAME     where a skill or a check came from, and the mark of each of its files
   earlier/NAME/1          the versions before this one, up to 3, with their marks
-HOME/parts/NAME.agreed     its first line says where it came from: `shelf SHELF NAME VERSION MARK`
+HOME/parts/NAME.agreed     for each version that an agent has a yes for: where it came from, such as
+                           `shelf SHELF NAME VERSION MARK`, what it may do, and the mark of its files
+HOME/.lock                 held by whoever changes settings, for as long as that takes
 ~/.cache/harness/shelf/    indexes and unpacked packages by their sum. Can be deleted
 ```
 
 A home without the folder `shelf` never starts `harness-shelf`, but for the words that are only about shelves.
 
 **An update is one rename.** Before it, each agent that has the part gets both marks into its settings, `part dice OLD NEW`, because its owner has said yes to both. Then the new files take the place of the old ones in one step, and after that the old mark goes. Whatever dies in between, each agent has the old part or the new one, whole. `rollback` is the same way back, from `earlier/`, without a network. It asks only if the earlier one may do something that the present one doesn't, or if somebody had changed it before it was put away. It goes to the newest one with a smaller number, so saying it twice goes back twice, and `rollback NAME@VERSION` goes to any that is kept.
+
+**A yes belongs to an agent and a mark.** What is new in an update is held against what each agent that gets it has a yes for. An agent whose part is off, or whose line says `any`, isn't touched. A file `NAME.agreed` from before this had one block without a mark, and is read as the one of the files that are here.
+
+**Whoever changes settings holds the lock,** reads them after getting it, and never waits for a person or for the harness meanwhile. After a yes everything is read again. If the part or anybody's line for it isn't what it was when the question was asked, nothing is done. The function is `harness.line.alone`, and `backup` leaves the file out. A person with an editor doesn't ask for the lock.
+
+**Two marks that a kill left** become the one that fits the files, as soon as `add` or `update` is said again. The origin is written before the first mark, so it is never the origin that is missing.
+
+**A part from somewhere else** gets what the one before it kept and what you set for it. The question names both, without the values, and says how to take them away. They aren't dropped by themselves, because the usual reason is a part that moved from a folder to a shelf.
 
 A skill or a check takes the same way without the marks: a finished folder is exchanged with the one that is there. Files that its owner put into it come along. If a file of the package was changed by hand, nothing is updated, and it says which.
 
@@ -119,13 +129,27 @@ A skill or a check takes the same way without the marks: a finished folder is ex
 | lies in `.says` | you see the lie and say yes, then the part says something else, and nothing is installed |
 | lies in `asks` | `search` shows the lie. `show` and the question don't |
 | has an endless index | 4 MB, 30 s |
-| lets an address lead elsewhere, or into your own network | not followed. Private addresses are refused |
+| lets an address lead elsewhere, or into your own network | not followed, by `git` neither. Private addresses are refused, also behind a name. `git` gets the very address that was looked at |
+| is a repository without end | 1 GB for each file that `git` writes, and a cache that has 1 GB is begun anew |
+| puts signs that nobody sees into what you are asked | they are spelled out, as `\u{200b}` |
+| offers old files under a new version | refused: the archive has to say the version itself, also when its content is in the cache already |
+| is named in a folder that you import | asked for by itself. Without a yes, or if it says something else than the folder, what comes is noted as "an import". What you have seen from your own shelves is only compared, never written |
 | takes a name that another shelf has | you have to say which shelf |
 | names a version that asks for more | not taken before `update`, and then the new rights stand first and need a yes |
 | hides that there is a newer version | not noticed. A shelf can always say nothing |
 | has a part that behaves only while watched | the sandbox and `reach`, as for any part |
 | is a repository with hooks, filters, links or submodules | nothing is ever checked out. A file is read out of the commit by `git cat-file` |
 | has an address or a revision that `git` would take for an option | refused before `git` starts |
+
+What this can't close:
+
+- **Behind a proxy** the proxy looks up the names, so it has to refuse private addresses itself.
+- **`ssh://`** goes where your own ssh settings say. Only what you typed yourself or said yes to is asked for.
+- **Your own settings of `git`**, such as `insteadOf` or a setting for one address, count.
+- **The limit is for each file.** While it fetches, `git` can have two or three such files, and its memory has no limit.
+- **Letters that look like others** are shown as they are. So are the joiners inside an emoji and between two letters of Arabic and Indian scripts, where they belong. One bit can hide in each such place.
+
+An https address inside a private network can't be a shelf any more, nor one with a password in it. A clone in a folder can, and so can `ssh://`.
 
 ## 8. What has to hold
 
@@ -148,6 +172,9 @@ A skill or a check takes the same way without the marks: a finished folder is ex
 | U5 | What `rollback` brings back is what was there | T |
 | S1 | What a stranger wrote is shown without control characters | T |
 | S2 | Reading an index that was written gives the same | R |
+| U6 | What one agent said yes to gives nothing to another | T, B |
+| U7 | Changes at the same time are all there afterwards, and an `off` stays | T, B |
+| U8 | After a kill at any rename, the same command again leaves one mark, the right one, and the origin | T, each rename |
 | N1 | A home without a shelf never starts `harness-shelf` for `add`, `update` and `show` | T |
 
 The tests are `pack/pack_tests.blood` (D), `shelves/choose_tests.blood` and `index_tests.blood` (V, S2), `full/land_tests.blood` for parts and `shelves/place_tests.blood` for skills and checks (U1), and `full/shelves.py` with real programs (the rest, with a shelf that lies in 38 ways). What is broken on purpose is at the end of `tools/mutants.py`.

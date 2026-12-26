@@ -53,7 +53,7 @@ An empty file is fine.
 | `also NAME` | | a model that only a part asks for |
 | `helper NAME` | its `model` | reads what strangers write, and sorts out what can wait. A cheap one will do |
 | `server NAME` | | gives it the tools of a server from `servers` |
-| `part NAME MARK` | | a part you agreed to. `harness part add` writes this line, and `any` as a mark takes whatever the file says by now |
+| `part NAME MARK` | | a part you agreed to. `harness part add` writes this line, and `any` as a mark takes whatever the file says by now. `update` and `rollback` leave such a line as it is |
 | `set PART NAME VALUE` | | a setting of that part, below its line. `harness part set` writes it |
 
 ### What it may do
