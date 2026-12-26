@@ -105,6 +105,8 @@ def there(ledger, root=ROOT, ci=None):
         elif kind == "ci" and rest not in ci:
             wrong.append(f"{id}: CI doesn't run `{rest}`")
     broken = {"model": {b[0] for b in check.BROKEN}, "core": {m[0] for m in mutants.MUTANTS}}
+    named_ = {x for c in ledger["claims"] for x in c["controls"]}
+    wrong += [f"nothing that is claimed names this way to break a model: {b[0]}" for b in check.BROKEN if f"model:{b[0]}" not in named_]
     # One that no longer fits what it is meant to break tests nothing.
     for what, name, old, _ in mutants.MUTANTS:
         n = (root / (name if "/" in name else f"core/{name}")).read_text().count(old)
@@ -340,33 +342,53 @@ def base():
     return json.loads(git("show", f"{commit}:blood/proofs/ledger.json").stdout), f"at {commit[:7]}"
 
 
-def heavy(ledger, tool, only):
+class Done:
+    """Which parts of the long run went well with exactly these files and claims, so one that was cut off can go on. It is in
+    `.build`, which nobody commits, and CI starts without it."""
+    def __init__(self, of):
+        self.file, self.key = check.BUILD / "heavy.json", hashlib.sha256(json.dumps(of, sort_keys=True).encode()).hexdigest()
+        self.parts = json.loads(self.file.read_text()).get(self.key, []) if self.file.exists() else []
+
+    def add(self, part):
+        self.parts.append(part)
+        self.file.write_text(json.dumps({self.key: self.parts}))
+
+
+def heavy(ledger, tool, only, done):
     chosen = [c for c in ledger["claims"] if c["id"] in only]
-    print(f"heavy: {len(chosen)} claims")
-    packages = [p for p in packages_in(ledger, only) if p not in ("core", "proofs/traces")]
-    if packages:
-        fail(tested(ledger, run_tests(packages), packages), "tests")
-        print(f"tests: all that are named in {', '.join(packages)} passed")
-    if any("code" in c["checks"] for c in chosen):
+    print(f"heavy: {len(chosen)} claims{f', of which {len(done.parts)} parts are done from before' if done.parts else ''}", flush=True)
+    for package in [p for p in packages_in(ledger, only) if p not in ("core", "proofs/traces")]:
+        if f"test:{package}" not in done.parts:
+            fail(tested(ledger, run_tests([package]), {package}), "tests")
+            print(f"tests: all that are named in {package} passed", flush=True)
+            done.add(f"test:{package}")
+    if any("code" in c["checks"] for c in chosen) and "code" not in done.parts:
         check.code()
-    models = {x.split(":", 1)[1] for c in chosen for x in c["controls"] if x.startswith("model:")}
-    if models:
-        check.broken(tool, models)
-    names = {x.split(":", 1)[1] for c in chosen for x in c["controls"] if x.startswith("core:")}
-    if names:
-        results = []
-        with concurrent.futures.ThreadPoolExecutor(2) as pool:
-            for a, b in pool.map(mutants.run, [m for m in mutants.MUTANTS if m[0] in names]):
-                print(f"  {a}: {b}", flush=True)
-                results.append((a, b))
-        fail([f"{a}: {b}" for a, b in results if not b.startswith("caught")], "broken on purpose, and nobody noticed")
-        print(f"broken: {len(results)} of {len(results)} ways to break the program noticed")
+        done.add("code")
+    controls = {x for c in chosen for x in c["controls"]} - set(done.parts)
+    # In pieces, so that not all is lost if this is cut off.
+    models = [b[0] for b in check.BROKEN if f"model:{b[0]}" in controls]
+    for some in [models[i:i + 4] for i in range(0, len(models), 4)]:
+        check.broken(tool, some)
+        for name in some:
+            done.add(f"model:{name}")
+    missed, left = [], [m for m in mutants.MUTANTS if f"core:{m[0]}" in controls]
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        for a, b in pool.map(mutants.run, left):
+            print(f"  {a}: {b}", flush=True)
+            if b.startswith("caught"):
+                done.add(f"core:{a}")
+            else:
+                missed.append(f"{a}: {b}")
+    fail(missed, "broken on purpose, and nobody noticed")
+    print(f"broken: all {len({x for c in chosen for x in c['controls']})} ways that are named were noticed")
 
 
 def main():
     asked = sys.argv[1:]
     if asked not in ([], ["--heavy"], ["--stale"], ["--write"]):
         sys.exit(__doc__)
+    os.environ["PATH"] = f"{Path.home()}/.blood/bin:{os.environ['PATH']}"
     ledger = json.loads(LEDGER.read_text())
     fail(sound(ledger), "ledger.json")
     if asked == ["--write"]:
@@ -392,7 +414,7 @@ def main():
     fail(tested(ledger, run_tests(["core", "proofs/traces"]), {"core", "proofs/traces"}), "tests")
     print("tests: all that are named in core and proofs/traces passed, and every search went as far as it is said to")
     if asked:
-        heavy(ledger, tool, set(old) if asked == ["--stale"] else {c["id"] for c in ledger["claims"]})
+        heavy(ledger, tool, set(old) if asked == ["--stale"] else {c["id"] for c in ledger["claims"]}, Done(at_first))
         fail([] if held(ledger) == at_first else ["do it again when nobody works on them"], "files changed while this was running, so nobody knows what it was about")
         EVIDENCE.write_text(json.dumps(at_first, indent=1, ensure_ascii=False) + "\n")
     print(f"assured: {len(ledger['claims'])} claims, {sum(c['method'] == 'not covered' for c in ledger['claims'])} of them only say what isn't covered")

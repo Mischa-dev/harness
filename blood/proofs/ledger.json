@@ -412,6 +412,8 @@
     "model:PB-2: who is hired after midnight is yesterday's",
     "model:PB-3: whom an old allowance paid gives back to a new one",
     "model:a worker's limit isn't set aside",
+    "model:a worker gives back twice",
+    "model:a worker gives back to another day",
     "core:a worker's budget isn't set aside",
     "core:a worker hired after midnight is yesterday's"
    ],
@@ -532,6 +534,11 @@
    "controls": [
     "model:a call beside the turn counts as approved",
     "model:PA-1: one yes for as many looks as there are crashes",
+    "model:a yes never lapses",
+    "model:a no is a yes",
+    "model:a yes is for whatever waits",
+    "model:numbers are given again",
+    "model:a call begins before that is saved",
     "model:what ran in a crash runs again",
     "core:held calls run without a yes",
     "core:a no counts as a yes"
@@ -757,6 +764,7 @@
     "model:a stopped call is free",
     "model:a crash forgets a running call",
     "model:what a call took isn't counted",
+    "model:a call goes out before it is saved",
     "core:spending is not counted",
     "core:a crash hides what a call cost"
    ],

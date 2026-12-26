@@ -70,6 +70,7 @@ def test_what_isnt_there_is_noticed():
     noticed(assure.there(changed(lambda l: of(l, "L-TORN")["checks"].append("test:store:nobody wrote this one"))), "has no test")
     noticed(assure.there(changed(lambda l: of(l, "B-DAY")["controls"].append("model:nobody breaks this"))), "nothing breaks it as said")
     noticed(assure.there(changed(lambda l: of(l, "B-DAY")["sources"].append("core/gone.blood"))), "there is no core/gone.blood")
+    noticed(assure.there(changed(lambda l: [c.update(controls=[]) for c in l["claims"]])), "nothing that is claimed names this")
     noticed(assure.there(LEDGER, ci=CI.replace("python3 full/e2e.py", "true")), "CI doesn't run")
 
 
