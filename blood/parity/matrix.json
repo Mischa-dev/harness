@@ -5637,13 +5637,15 @@
     "path": [
      "parts/",
      "docs/parts.md",
-     "packs/assistant/parts/goals.js"
+     "packs/assistant/parts/goals.js",
+     "packs/teams/"
     ],
-    "interface": "every() in a part",
+    "interface": "every() in a part; `every` in a crew",
     "test": [
      "parts/parts_tests.blood::a routine works without a model, and speaks only when there is something to say",
      "full/e2e.py::test_the_guide_does_what_it_says",
-     "packs/assistant/tests/test.py::test_a_goal_comes_back_on_its_day"
+     "packs/assistant/tests/test.py::test_a_goal_comes_back_on_its_day",
+     "packs/teams/tests/test.py::test_by_the_clock_it_starts_when_it_should_and_once_after_days_that_were_missed"
     ],
     "limits": "You write a part. A shell script that you already have can't simply be named."
    },
@@ -8529,13 +8531,16 @@
     "status": "verified end-to-end",
     "path": [
      "hook/",
-     "full/run.blood"
+     "full/run.blood",
+     "packs/teams/hook.py"
     ],
-    "interface": "harness hook SETTINGS",
+    "interface": "harness hook SETTINGS; packs/teams/teams.py hook PORT",
     "test": [
-     "full/e2e.py::test_webhooks_wake_an_agent_only_when_they_are_genuine"
+     "full/e2e.py::test_webhooks_wake_an_agent_only_when_they_are_genuine",
+     "packs/teams/tests/test.py::test_a_webhook_counts_if_it_is_signed_and_once",
+     "packs/teams/tests/test.py::test_an_event_starts_a_crew_once_and_its_words_go_through_a_reader"
     ],
-    "limits": "Signed ones only, in the way of GitHub or of standardwebhooks.com. It listens on this machine, so you need a way in from outside.",
+    "limits": "Signed ones only, in the way of GitHub or of standardwebhooks.com. It listens on this machine, so you need a way in from outside. With the pack `teams` one can start a crew, once for each delivery, and only values that fit their kind get in. Never tried with a delivery of a real service.",
     "setup": [
      "write a settings file with a secret",
      "harness hook SETTINGS",
@@ -13779,15 +13784,20 @@
     "status": "verified end-to-end",
     "path": [
      "walls/",
-     "core/"
+     "core/",
+     "packs/teams/board.py"
     ],
-    "interface": "y or n; the buttons",
+    "interface": "y or n; the buttons; `yes` in a crew",
     "test": [
      "agent/live_tests.blood::a walled action waits for a yes, across a restart, and runs once",
      "full/e2e.py::test_a_payment_waits_for_a_yes_and_happens_once",
-     "walls/gate_tests.blood::a yes opens an approval and no other wall"
+     "walls/gate_tests.blood::a yes opens an approval and no other wall",
+     "packs/teams/tests/test.py::test_a_yes_in_the_chat_is_for_these_words_only",
+     "packs/teams/tests/test.py::test_only_the_owner_s_answer_lets_it_begin",
+     "packs/teams/tests/test.py::test_a_yes_doesn_t_outlive_the_words_it_was_for",
+     "packs/teams/tests/test.py::test_a_yes_is_used_up_by_one_beginning"
     ],
-    "limits": "None that we know of."
+    "limits": "A yes to a job of a crew lets it begin, and isn't a yes to all that it does then."
    },
    "competitors": {
     "hermes": {
@@ -18433,15 +18443,19 @@
     "path": [
      "full/crew.blood",
      "child/",
-     "host/"
+     "host/",
+     "checks/delegation/"
     ],
-    "interface": "hire",
+    "interface": "hire; checks/delegation/setup.py add AGENT",
     "test": [
      "full/e2e.py::test_two_workers_share_the_work_and_report_once",
      "full/e2e.py::test_a_worker_goes_on_after_a_kill_and_reports_once",
-     "exam/scenarios/worker-reports.scenario"
+     "exam/scenarios/worker-reports.scenario",
+     "checks/delegation/test.py::test_what_a_later_worker_broke_is_found_although_the_first_one_was_verified",
+     "checks/delegation/test.py::test_over_days_and_new_requests_and_a_kill_it_still_counts",
+     "checks/delegation/test.py::test_two_who_say_different_things_are_both_named"
     ],
-    "limits": "8 at once. A helper can't have helpers."
+    "limits": "8 at once. A helper can't have helpers. What each was held to is checked once, when it is done. With the check `delegation` it is looked at again at the end, over days, also if another helper took over. No real model has worked with that check yet."
    },
    "competitors": {
     "hermes": {
@@ -18566,16 +18580,30 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "verified end-to-end",
     "path": [
      "consumers/crew/",
-     "parts/"
+     "parts/",
+     "packs/teams/"
     ],
-    "interface": "a part, or Agent Workspace by its server",
+    "interface": "packs/teams/teams.py setup AGENT, run, start, add, list; /board",
     "test": [
-     "consumers/test.py::test_a_crew_works_at_the_same_time_and_in_order"
+     "consumers/test.py::test_a_crew_works_at_the_same_time_and_in_order",
+     "packs/teams/tests/test.py::test_a_crew_does_its_jobs_in_order_and_the_whole_is_checked_at_the_end",
+     "packs/teams/tests/test.py::test_killed_again_and_again_nothing_is_lost_and_nothing_begins_twice",
+     "packs/teams/tests/test.py::test_two_who_change_different_files_work_side_by_side_and_others_wait",
+     "packs/teams/tests/test.py::test_a_job_goes_to_a_person_and_comes_back",
+     "packs/teams/tests/test.py::test_the_board_speaks_in_the_chat_without_a_model"
     ],
-    "limits": "A crew has a plan of its own. No list that stays, or that several share."
+    "limits": "Tried with a pretend model only. You start the board yourself and it has to keep running. A list in the terminal and the chat, and no page. Which files a job changes is a promise and not a wall. Whether a crew does better than one agent isn't known, and two earlier measurements say that it doesn't. The bridge to Agent Workspace was tried with a server of our own, whose tools have other names than today's.",
+    "setup": [
+     "packs/teams/teams.py setup ada",
+     "agree to its part",
+     "harness restart",
+     "packs/teams/teams.py run",
+     "write a crew, or take one of the four"
+    ],
+    "needs": []
    },
    "competitors": {
     "hermes": {

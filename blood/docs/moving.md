@@ -55,6 +55,7 @@ These are the versions whose names of files and settings are known. What a later
 | Plugins | [Parts](parts.md), each in a sandbox and with what it may do agreed to by you |
 | Plugins that are reloaded | A part that is a file counts from the next turn on, after your yes to the change |
 | `cron` | Say it: "every weekday at eight, …", or `harness reminders ada add rent "0 9 1 * *" "send the rent"` |
+| A board of tasks that several agents share, or a job that a webhook starts | [The teams pack](../packs/teams/README.md) |
 | A choice of many providers | Anthropic, OpenAI, and whatever speaks like either of them |
 
 ## From an earlier version in this repository

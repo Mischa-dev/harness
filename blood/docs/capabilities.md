@@ -29,7 +29,7 @@ This comes from reading their code and documents, not from trying every feature.
 
 | | Blood | Rust | tern | nib, Hearth | Personal Agent | Assistant |
 |---|---|---|---|---|---|---|
-| Workers | yes, 8 at once, each in a copy of its own if you like. Codex, OpenCode and Pi with [a pack](../packs/developer/README.md), tried with a pretend model only | yes, coding CLIs in their own worktrees | no | partly, research in Hearth | yes, 2 a turn | yes, also coding CLIs |
+| Workers | yes, 8 at once, each in a copy of its own if you like, and [crews](../packs/teams/README.md) of agents with a board. Codex, OpenCode and Pi with [a pack](../packs/developer/README.md), tried with a pretend model only | yes, coding CLIs in their own worktrees | no | partly, research in Hearth | yes, 2 a turn | yes, also coding CLIs |
 | Tools side by side in one turn | yes, whatever only reads: MCP servers, web pages, parts | no | no | no | no | yes |
 | Code Mode | yes, built in | no | yes, a helper | yes, a helper | no | no |
 | MCP | yes | only the Workspace | yes | yes, in Hearth | yes | yes |

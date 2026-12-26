@@ -67,6 +67,7 @@ jobs:
       # Nobody gets away with saying that work is done.
       - run: python3 proof/test.py
       - run: python3 checks/test.py
+      - run: python3 checks/delegation/test.py && python3 checks/delegation/controls.py
       - run: python3 demo/assurance.py
       # What the table of capabilities says about this program is held up by tests.
       - run: python3 parity/make.py --check && python3 parity/test_make.py
@@ -88,6 +89,8 @@ jobs:
       - run: for t in test test_server test_forge test_runners test_coders; do python3 packs/developer/tests/$t.py || exit 1; done
       # Each guard is taken out once, and a test has to notice.
       - run: python3 packs/execution/tests/broken.py --quick
+      # Crews and their board, which is stopped at each step it takes. The last line plays one agent against a crew, for free.
+      - run: python3 packs/teams/tests/test.py && python3 packs/teams/tests/controls.py && python3 packs/teams/compare.py --shapes apart,same
       # With the Chrome that the runner brings, where it has one.
       - run: python3 sdk/tests/browser.py
       - run: python3 sdk/tests/github.py

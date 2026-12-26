@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 57 | 8 | 21 | 36 | 13 |  | 10 |  |  |
+| **Blood** | 58 | 8 | 21 | 36 | 12 |  | 10 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -130,6 +130,7 @@ What you do before it works, after the harness itself is built. Counted where th
 | It clicks and types on a page for me (web-act) | 5 | a Chromium; Python; bubblewrap; some 200 MB of memory while it is used |  | a local Chromium, or an account with a browser service |
 | It knows what is in my calendar (office-calendar-read) | 5 | a calendar with an address in the iCal format |  | as for mail |
 | I connect a server with tools that somebody else made (ext-mcp) | 5 | what the server itself needs |  |  |
+| Several agents work through one list of tasks, and I see how far they are (team-board) | 5 |  |  |  |
 | The first start asks me what it needs and tries it before we talk (start-guided) | 4 | a key of a provider, or a model of your own | 1 |  |
 | Each morning I get what matters today (time-briefing) | 4 |  |  |  |
 | I write to it on Signal, iMessage or Matrix (reach-signal-imessage-matrix) | 4 | Python; a Matrix server, or signal-cli and a phone number |  | signal-cli; a phone number |
@@ -212,7 +213,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It works with a model on my own machine, and nothing leaves the house (start-local-model) | an hour | ◔ | 2 | 2 | 2 | 1 | 5 | It works by the format. People still have to find out which model is good enough. | Try Ollama, llama.cpp and LM Studio by name, with one tool call each, and write the results into docs/building.md. |
 | It runs on the computer I have, also a Mac or Windows (start-mac-windows) | an hour | – | 5 | 3 | 2 | 5 | 5 | Most people who try Hermes on a laptop have a Mac. It needs another sandbox and another way to wait, so first the ways around. | Try WSL2 and a Linux container on a Mac, write down what works, and only then decide about a port. |
 
-48 more are in the tables below.
+47 more are in the tables below.
 
 ## Getting started
 
@@ -319,7 +320,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `time-remind` verified end-to-end. Use: "remind me at five". 5 tests. The machine has to be on, and the harness has to run: see `harness service install`. In one test the clock is moved while the harness is stopped. Whether a real model writes down the right time for your words is in `exam/`, not here.
 - `time-words` implemented but unverified. Use: "every weekday at eight"; "on the first of the month". 5 tests. It repeats once, each day, on weekdays, each week, after a number of minutes, or by a line of cron, with `mon#1` for the first Monday and `L` for the last day of a month. All go by the clock of the owner's zone, also after it was changed. A pretend model wrote the lines in the test. No real one was asked whether it finds the right line for your words. A line that would come more often than every five minutes is refused.
 - `time-manage` verified end-to-end. Use: harness reminders; pause, resume, drop, add; the page; /memory. 5 tests. You see what comes next, when each last came and how it ended, in the terminal and through the socket. The page and the terminal pause and resume. Only the last end of each is shown, and not a list of all. A routine of a part is paused by switching its part off.
-- `time-no-model` verified end-to-end. Use: every() in a part. 3 tests. You write a part. A shell script that you already have can't simply be named.
+- `time-no-model` verified end-to-end. Use: every() in a part; `every` in a crew. 4 tests. You write a part. A shell script that you already have can't simply be named.
 - `time-watch-page` possible through existing interfaces. Use: every() and fetch() in a part. No test. You write the part. With only a reminder it reads the page each time with a model.
 - `time-briefing` partial. Use: harness new bea packs/assistant. 3 tests. It knows your calendar from an address, its notes and its own reminders. No mail, no weather, no news unless you add them. A week of mornings was played with a pretend model, without a calendar. The calendar was only tried with a pretend one.
 - `time-quiet` verified end-to-end. Use: quiet 22:00-08:00; unasked_per_day 5; the part urgent. 7 tests. What you ask is answered at night too, and what the agent calls urgent comes, up to three a day, unless you add the part `urgent`. That one goes by words that you name.
@@ -359,7 +360,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `reach-pairing` verified end-to-end. Use: the number that harness phone shows; the file people. 4 tests. The owner pairs with a number. Others and groups do, too, where the messenger is one of the communication pack. Elsewhere they are written into a file by hand.
 - `reach-deliver` partial. Use: the agent's own `message` tool, with an address from people. 3 tests. It can write to any address it knows. A reminder can go to somebody else as it is. No setting for one routine.
 - `reach-approve-phone` fixture-only. Use: two buttons in Telegram. 2 tests. Tested with a pretend Telegram: the wrong person, a changed button and a second press do nothing.
-- `reach-webhook` verified end-to-end. Use: harness hook SETTINGS. 1 test. Signed ones only, in the way of GitHub or of standardwebhooks.com. It listens on this machine, so you need a way in from outside.
+- `reach-webhook` verified end-to-end. Use: harness hook SETTINGS; packs/teams/teams.py hook PORT. 3 tests. Signed ones only, in the way of GitHub or of standardwebhooks.com. It listens on this machine, so you need a way in from outside. With the pack `teams` one can start a crew, once for each delivery, and only values that fit their kind get in. Never tried with a delivery of a real service.
 - `reach-own-channel` verified end-to-end. Use: the socket: said, dropped, sent. 3 tests. You start and watch the program yourself. Parts are installed with a yes, channels aren't.
 
 ## The web and other programs
@@ -471,7 +472,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | What I add from others can do only what I agreed to | **●** | ◔ | ◔ | – | ? | ◔ | ◔ | ◔ | ◔ | ? | ○ | – |
 | My company sets rules that nobody can switch off | **–** | ○ | ◔ | ? | ○ | ○ | ○ | ◔ | ? | ? | ? | – |
 
-- `safe-exact-yes` verified end-to-end. Use: y or n; the buttons. 3 tests. None that we know of.
+- `safe-exact-yes` verified end-to-end. Use: y or n; the buttons; `yes` in a crew. 7 tests. A yes to a job of a crew lets it begin, and isn't a yes to all that it does then.
 - `safe-standing-rules` verified end-to-end. Use: allow, ask, forbid, protect in settings; /always. 3 tests. Rules look at the program and words in it. In the page and on the phone they can't be seen or taken back.
 - `safe-sandbox-default` verified end-to-end. Use: run PROGRAM. 3 tests. Needs bubblewrap. The limits on memory are for accidents and not for attacks. A program can read /etc.
 - `safe-network-list` partial. Use: fetch in the needs of a part. 2 tests. For parts and pages there is a list. Programs have no network at all.
@@ -543,15 +544,15 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | | Blood | Hermes | OpenClaw | Pi | OpenCode | Claude | Codex | Goose | Letta | NullClaw | ZeroClaw | loop |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | It gives parts of a big task to helpers and puts the results together | **●** | ○ | ○ | ◔ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | – |
-| Several agents work through one list of tasks, and I see how far they are | **◇** | ○ | ○ | ? | ? | ◔ | ◔ | ? | ◔ | ◔ | ? | – |
+| Several agents work through one list of tasks, and I see how far they are | **●** | ○ | ○ | ? | ? | ◔ | ◔ | ? | ◔ | ◔ | ? | – |
 | I have several agents, for work and for home, and they know nothing of each other | **●** | ○ | ○ | ◔ | ○ | ◔ | ◔ | ◔ | ○ | ◔ | ○ | – |
 | My agent works with an agent of somebody else | **◐** | ○ | ○ | ? | ? | ◔ | ? | ◔ | ○ | ○ | ○ | – |
 | My family or team uses one agent, and each only gets what is meant for them | **◔** | ○ | ○ | · | ◔ | ◔ | ? | ? | ◔ | ◔ | ◔ | – |
 | A short program leads many helpers, instead of the model deciding each step | **●** | ○ | ○ | ◇ | ○ | ○ | ○ | ○ | ○ | ? | ○ | – |
 | It handles hundreds of files or answers with one small program, instead of hundreds of steps | **●** | ○ | ○ | ○ | ○ | ◔ | ○ | ○ | ○ | ? | ? | – |
 
-- `team-helpers` verified end-to-end. Use: hire. 3 tests. 8 at once. A helper can't have helpers.
-- `team-board` possible through existing interfaces. Use: a part, or Agent Workspace by its server. 1 test. A crew has a plan of its own. No list that stays, or that several share.
+- `team-helpers` verified end-to-end. Use: hire; checks/delegation/setup.py add AGENT. 6 tests. 8 at once. A helper can't have helpers. What each was held to is checked once, when it is done. With the check `delegation` it is looked at again at the end, over days, also if another helper took over. No real model has worked with that check yet.
+- `team-board` verified end-to-end. Use: packs/teams/teams.py setup AGENT, run, start, add, list; /board. 6 tests. Tried with a pretend model only. You start the board yourself and it has to keep running. A list in the terminal and the chat, and no page. Which files a job changes is a promise and not a wall. Whether a crew does better than one agent isn't known, and two earlier measurements say that it doesn't. The bridge to Agent Workspace was tried with a server of our own, whose tools have other names than today's.
 - `team-separate` verified end-to-end. Use: harness new NAME. 3 tests. Telegram reaches one of them for each home.
 - `team-a2a` fixture-only. Use: packs/protocols/peer.py for those who write to it, and the part colleague to write to them. 4 tests. Tried with the official library and with two harnesses of different owners, and with no agent of another make. No streaming, no files on the way out, and one open task for each peer.
 - `team-many-people` partial. Use: the file people. 3 tests. It knows who speaks. All it knows about anybody is in one memory, so what it tells whom is up to the model.

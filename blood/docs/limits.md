@@ -72,7 +72,9 @@ A running harness also uses these:
 - **`forget` takes words out of an agent's sight and not off the disk.** Only `harness remove` does that, for the whole agent.
 
 - **A check runs the work that it checks.** Code that is made to deceive its own test can do so, because both run in one process. The history of a repository isn't in the copy, so a check can't use `git`.
-- **Workers aren't held to a `must`.** What they bring back counts as work of the agent that hired them, and is checked at the end of its turn.
+- **Workers are held to a `must` only once.** A worker is held to the lines in its own task when it is done, and with a copy of its own (`git yes`) to yours as well. What a later one breaks shows only in what you asked of the whole, unless you add [the check `delegation`](../checks/delegation/README.md).
+- **A worker can read the files of your checks.** If its task has a line with the name of a check of yours, such as `must tests run cat hidden.py`, the harness lays your files for `tests` beside it, and what the program prints comes back to the worker. The agent wrote that line. So tests that are meant to be secret aren't, for an agent that sets out to see them.
+- **What workers reported isn't in `.did.json`.** A check that wants to know has to bring a part of its own.
 
 ## Measured, and not as good as hoped
 

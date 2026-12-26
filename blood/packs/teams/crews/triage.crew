@@ -1,0 +1,18 @@
+# Each build that breaks on the main branch. `teams.py hook PORT` or `teams.py event build` starts it.
+about    Why a build broke, and what to do about it
+on       build number=run.number log=run.log if:event=broke if:run.branch=main
+takes    number number
+takes    log outside
+limit    0.50
+
+job look
+  by      checker
+  hears   log
+  changes nothing
+  say     Find out why build {number} broke. Name the change that did it, or say that you can't tell.
+
+job repair
+  by      writer
+  after   look
+  must    tests run python3 -m unittest
+  say     Repair what broke build {number}. Change nothing else.
