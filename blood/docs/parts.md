@@ -291,7 +291,7 @@ These are there for `host.call`, if the part names them in `needs.tools` and the
 | `git` | `do, of?, paths?, message?` | history and branches of the work area, if the agent has `git yes` |
 | `say` | `to, text, urgent?` | sends a message. `host.say` does the same |
 | `send_file` | `path, text, to` | hands over a file |
-| `remind` | `key, text, at?, in_minutes?, repeat?, tell?` | a reminder |
+| `remind` | `key, text, at?, in_minutes?, repeat?, to?` | a reminder |
 | `wait_for` | `key, what, then` | something to do when it happens. News of it wakes the agent |
 | `cancel` | `key` | takes a reminder back, or stops a worker |
 | `remember`, `forget` | `key, text` and `key` | notes |

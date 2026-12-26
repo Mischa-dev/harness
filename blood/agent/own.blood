@@ -43,8 +43,8 @@ pub fn specs() -> Vec<harness.core.ToolSpec> {
     [
         spec("say", "Send a message. Your reply to whoever wrote to you goes out by itself, so use this for everyone else, or to say something before you are done.",
             r#"{"to":{"type":"string","description":"owner, or an address you were given"},"text":{"type":"string"},"urgent":{"type":"boolean","description":"It can't wait until morning."}}"#, r#""to","text""#),
-        spec("remind", "Come back to something later. You wake at that time with `text`. A reminder with the same key is replaced. Give `at` in your owner's time as YYYY-MM-DD HH:MM, or `in_minutes`. With `tell`, the text goes straight there and you don't wake.",
-            r#"{"key":{"type":"string"},"text":{"type":"string"},"at":{"type":"string"},"in_minutes":{"type":"integer"},"repeat":{"type":"string","description":"once, daily, weekdays, weekly, a number of minutes or a cron line"},"tell":{"type":"string"}}"#, r#""key","text""#),
+        spec("remind", "Come back to something later. You wake at that time with `text`. A reminder with the same key is replaced. Give `at` in your owner's time as YYYY-MM-DD HH:MM, or `in_minutes`. With `to`, the text goes straight there as a message and you don't wake.",
+            r#"{"key":{"type":"string"},"text":{"type":"string"},"at":{"type":"string"},"in_minutes":{"type":"integer"},"repeat":{"type":"string","description":"once, daily, weekdays, weekly, a number of minutes or a cron line"},"to":{"type":"string","description":"owner, or an address you were given"}}"#, r#""key","text""#),
         // A tool of its own, as models that only had `remind` set it to look every five minutes.
         spec("wait_for", "Do something when it happens, such as when a parcel comes or somebody answers. News of `what` wakes you, so never set a reminder to look for it. It stays until you `cancel` it. `every_time`: true if it is for each time it happens and not only the next.",
             r#"{"key":{"type":"string"},"what":{"type":"string"},"then":{"type":"string"},"every_time":{"type":"boolean"}}"#, r#""key","what","then","every_time""#),
@@ -74,7 +74,7 @@ pub fn effects(name: str, arguments: std.json.Value) -> Option<Vec<harness.polic
     match name {
         "say" => .Some([.SendMessage { conversation: text(arguments, "to") }])
         "remind" => {
-            let to = text(arguments, "tell")
+            let to = text(arguments, "to")
             .Some(if to == "" { [] } else { [.SendMessage { conversation: to }] })
         }
         "wait_for" | "cancel" | "remember" | "forget" | "recall" | "more" | "rest" => .Some([])
@@ -99,7 +99,7 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
             Outlet.deliver(me.key, if to == harness.core.OWNER && asked && !me.by_runtime { back } else { to }, words, "")?
             did("Sent.", if asked { [] } else { [.Spoke] })
         }
-        "remind" => remind(args, me)?
+        "remind" => remind(args, text(args, "to"), me)?
         "wait_for" => {
             has_room(me)?
             stays_paused(me, key)?
@@ -201,9 +201,15 @@ priv fn promised(me: harness.policy.Caller, key: str) -> Option<harness.core.Due
 
 priv fn is_yes(args: std.json.Value, key: str) -> bool { if args.get_view(key) is .Some(v) { v.as_bool() ?? false } else { false } }
 
-/// Also for the owner, who plans something for an agent by hand.
-pub fn remind(args: std.json.Value, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+/// Also for the owner, who plans something for an agent by hand. The text goes to `to` when it is time, or wakes the agent if
+/// that is empty.
+pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
     let .Some(repeat) = harness.core.Repeat.read(text(args, "repeat")) else { fail problem("`repeat` is once, daily, weekdays, weekly, a number of minutes or a cron line, such as 0 9 1 * * or 0 9 * * mon#1, that comes every 5 minutes at most") }
+    // A model that takes this for what there is to do would never wake, and nobody would hear of it. And a routine of a part
+    // begins by its own clock alone.
+    if to != "" && !harness.core.is_owner(to) && (harness.core.own_part(to) == 0 || to.contains(" ") || to.starts_with(harness.core.PART)) {
+        fail problem("`to` is whoever gets the text as a message: owner, or an address you were given. What there is to do goes into `text`. Leave `to` out, and you wake then and do it")
+    }
     let at = if number(args, "in_minutes") is .Some(m) {
         let at = me.now + std.num.clamp<i64>(m, 1, 5_256_000) * 60_000
         // Past the next change of the clocks everything planned by them is moved, and this is so many minutes from now.
@@ -221,7 +227,7 @@ pub fn remind(args: std.json.Value, me: harness.policy.Caller) -> harness.policy
     has_room(me)?
     stays_paused(me, text(args, "key"))?
     let asked = harness.core.is_owner(me.state.answers_to()) && !repeat.is_often()
-    let due = harness.core.Due { key: text(args, "key"), text: text(args, "text"), at, repeat, tell: text(args, "tell"), asked }
+    let due = harness.core.Due { key: text(args, "key"), text: text(args, "text"), at, repeat, tell: to.clone(), asked }
     if promised(me, due.key) is .Some(d) {
         due.asked = true
         if (d.at != at || d.repeat != repeat || d.tell != due.tell) {

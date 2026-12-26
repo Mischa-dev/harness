@@ -42,7 +42,7 @@ fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, ha
                 // As if the owner had asked for it in a turn, so it is theirs.
                 let s = harness.agent.peek(of)? ?? harness.core.State {}
                 s.turn = .Some(.{ reply_to: harness.core.OWNER })
-                let out = harness.own.remind(ask, harness.policy.Caller { name: of.clone(), home: harness.host.home_of(root, of), state: s, now: now(), rules: me.rules })?
+                let out = harness.own.remind(ask, harness.own.text(ask, "tell"), harness.policy.Caller { name: of.clone(), home: harness.host.home_of(root, of), state: s, now: now(), rules: me.rules })?
                 if harness.agent.is_true(ask, "paused") { for e in mut out.events { if e is .Planned { due } { e = .Laid { due: due.clone() } } } }
                 leave(of, out.events.clone())
                 return "{\"changed\":\"plan\",\"of\":${quoted(of)},\"told\":${quoted(out.text)}$id}"
