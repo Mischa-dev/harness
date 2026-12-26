@@ -111,6 +111,7 @@ fn Kept.end(mut k: Kept) needs { Machine } {
     std.mem.replace(mut k.said, Vec.new_linear<Pipe>()).drain_with { move p => p.close() }
     std.mem.replace(mut k.guests, Vec.new_linear<Guest>()).drain_with { move g => g.close() }
     std.mem.replace(mut k.probe, Vec.new_linear<Wire>()).drain_with { move w => w.close() }
+    let _ = try std.sys.Fs.remove(k.place.called())
     k.given = []
     k.stale = true
     k.up = false
@@ -508,8 +509,7 @@ fn Kept.tick(mut k: Kept, mut e: Ear) -> u64 needs { Machine } {
     if k.manifest.kind == "model" {
         if k.probe.is_empty() {
             if now >= k.probe_at {
-                let s: Option<std.sys.Stat> = try std.sys.Fs.stat(k.place.socket())
-                let w = if s is .Some(s) && s.kind is .Other { Wire.to(k.place.socket(), mut e) } else { Option<Wire>.None }
+                let w = if second_name(k.place.socket(), k.place.called()) { Wire.to(k.place.called(), mut e) } else { Option<Wire>.None }
                 match move w {
                     .Some(w) => {
                         w.output.push_str("GET /v1/models HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")

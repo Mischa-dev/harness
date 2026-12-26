@@ -6,7 +6,7 @@
 /// beside/NAME.settings    what its owner set, as `WORD VALUE`
 /// beside/NAME.data/       its own, to write into
 /// beside/NAME.log         what it wrote to its output
-/// beside/.run/NAME/       its broker's settings, and `door/` with the sockets that it gets
+/// beside/.run/NAME/       its broker's settings, `door/` with the sockets that it gets, and `model`, the name of a model's socket for the harness
 /// keys/NAME/KEY           the keys, which only its broker reads
 /// channels/NAME/          that this is there makes `NAME:` an address
 /// ```
@@ -22,8 +22,9 @@ pub fn Place.log(p: Place) -> str { "${p.files()}.log" }
 fn Place.run(p: Place) -> str { "${p.root}/beside/.run/${p.name}" }
 fn Place.door(p: Place) -> str { "${p.run()}/door" }
 pub fn Place.key(p: Place, key: str) -> str { "${p.root}/keys/${p.name}/$key" }
-/// Where a model takes its calls.
-pub fn Place.socket(p: Place) -> str { "${p.data()}/model.sock" }
+/// Where a model takes its calls, and where the harness finds that.
+fn Place.socket(p: Place) -> str { "${p.data()}/model.sock" }
+fn Place.called(p: Place) -> str { "${p.run()}/model" }
 
 /// A line `beside NAME MARK` of the main settings, or `beside NAME off MARK`.
 pub struct Listed { pub name: str, pub mark: str, pub off: bool = false }

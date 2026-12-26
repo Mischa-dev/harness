@@ -114,7 +114,7 @@ pub fn Home.read(root: str) -> Home needs { std.sys.Fs } fails { harness.setting
         let m = read_model(all[at..end])?
         if m.profile.path.starts_with("beside:") {
             let slash = m.profile.path.find("/") ?? { fail all[at].wrong("this model's `path` looks like beside:NAME/v1/chat/completions") }
-            m.profile.at = "$root/beside/${m.profile.path[7..slash]}.data/model.sock"
+            m.profile.at = "$root/beside/.run/${m.profile.path[7..slash]}/model"
             m.profile.path = m.profile.path[slash..].clone()
         }
         home.models.push(m)

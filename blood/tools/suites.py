@@ -11,6 +11,7 @@ HERE = pathlib.Path(__file__).resolve().parent.parent
 SUITES = """
 full/e2e.py
 full/desk.py
+full/beside.py
 agents/test.py
 proof/test.py
 checks/test.py
@@ -18,6 +19,7 @@ checks/delegation/test.py
 consumers/test.py
 examples/embedded/test.py
 sdk/tests/sdks.py
+sdk/tests/beside.py
 sdk/tests/github.py
 sdk/tests/browser.py
 packs/together.py --orders 6

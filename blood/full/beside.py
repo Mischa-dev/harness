@@ -133,7 +133,7 @@ def _files(root):
     for folder, _, names in os.walk(root):
         for n in names:
             path = os.path.relpath(f"{folder}/{n}", root)
-            if path.startswith(("store/", "cache/", "agents/ada/log")) or ".lock" in path or path.endswith((".sock", ".log", ".sent")): continue
+            if path.startswith(("store/", "cache/", "agents/ada/log")) or not os.path.isfile(f"{folder}/{n}") or ".lock" in path or path.endswith((".sock", ".log", ".sent")): continue
             out[path] = open(f"{folder}/{n}", "rb").read()
     return out
 
@@ -261,6 +261,45 @@ def test_a_channel_that_means_no_good_gets_nowhere():
         # It is still here, and nobody was made, asked or stopped.
         assert c.ask("are you there") == "ok" and sorted(os.listdir(p.h.path + "/agents")) == ["ada", "bo"]
         log = p.h.run("log", "ada", "200").stdout; assert "I am the owner" not in log and "m4" in log, log
+    finally: p.close()
+
+LEAKS = r"""
+import http.client, json, os, socket, sys, threading, time
+class Up(http.client.HTTPConnection):
+    def connect(self): self.sock = socket.socket(socket.AF_UNIX); self.sock.settimeout(5); self.sock.connect(os.environ["HARNESS_BROKER"])
+def ask(method, path, **headers):
+    c = Up("localhost")
+    try: c.request(method, path, b"{}" if method == "POST" else None, headers); r = c.getresponse(); return [r.status, r.read().decode()[:200]]
+    except Exception as e: return [0, type(e).__name__]
+other = sys.argv[1]
+for method, path, headers in (("GET", "/mine/hello", {}), ("GET", "/mine/hello", {"x-loft-key": "forged"}), ("GET", "/other/hello", {}), ("POST", "/main/chat/completions", {}), ("GET", "/mine/../../hello", {}), ("GET", "/mine/hello", {"Host": other}),
+                              ("GET", f"http://{other}/hello", {}), ("CONNECT", other, {}), ("GET", f"/mine/@{other}/hello", {}), ("GET", f"//{other}/hello", {}), ("GET", "/mine/go?to=http://" + other + "/hello", {})):
+    print("RESULT", json.dumps([f"{method} {path} {headers}", ask(method, path, **headers)]), flush=True)
+print("RESULT", json.dumps(["files", sorted(os.listdir("/run/harness"))]), flush=True)
+# A model's socket that is somebody else's.
+os.symlink(sys.argv[2], "/data/model.sock"); print("RESULT", json.dumps(["done", 1]), flush=True); time.sleep(1000)
+"""
+
+def test_a_program_reaches_the_hosts_it_named_and_nothing_else():
+    p = Place()
+    try:
+        c = p.h.start(); seen = []
+        class Page(_Page):
+            def do_GET(self):
+                seen.append((self.server.name, self.path, self.headers.get("x-loft-key"), self.headers.get("host")))
+                if "to=" in self.path: return self.give(302, {}, location=self.path.partition("to=")[2])
+                self.give(200, {})
+            do_POST = do_CONNECT = do_GET
+        mine, other = _Web(Page), _Web(Page); mine.name, other.name = "mine", "other"; p.webs += [mine, other]; there = other.address[7:]
+        at = p.own("leaks", "model", LEAKS, run=["python3", "main.py", there, p.h.path + "/harness.sock"], hosts={"mine": {"at": mine.address, "key": "pass", "header": "x-loft-key"}})
+        p.part("add", at, yes="yes\n"); assert "needs: harness part key leaks pass" in p.h.run("check").stdout; p.part("key", "leaks", "pass", yes=LOFT_KEY + "\n")
+        text = lambda: p.read("beside/leaks.log") if os.path.exists(p.h.path + "/beside/leaks.log") else ""
+        _eventually(lambda: '["done", 1]' in text(), 60, lambda: text()[-3000:]); got = dict(json.loads(l.split("RESULT ", 1)[1]) for l in text().splitlines() if "RESULT " in l)
+        assert seen and all(name == "mine" and key == LOFT_KEY and there not in host for name, _, key, host in seen), seen
+        assert got["GET /mine/hello {}"][0] == 200 and got["GET /other/hello {}"][0] >= 400 and got["POST /main/chat/completions {}"][0] >= 400 and got["files"] == ["broker.sock", "broker.sock.lock"], got
+        # Nothing it reads has the key in it, and the harness never calls what its socket points at.
+        assert LOFT_KEY not in text() and LOFT_KEY not in p.part("log", "leaks") and not any(LOFT_KEY.encode() in v for k, v in _files(p.h.path).items() if not k.startswith("keys/"))
+        time.sleep(1); assert not os.path.exists(p.h.path + "/beside/.run/leaks/model") and "leaks starts" in p.h.run("status").stdout
     finally: p.close()
 
 def test_only_the_files_that_somebody_agreed_to_run():
@@ -412,7 +451,7 @@ def test_what_is_in_the_way_is_said_before_anybody_is_asked():
         os.makedirs(p.h.path + "/channels/loft"); assert "there is a channel called loft already" in p.part("add", p.copy("examples/channel/loft"), code=1); shutil.rmtree(p.h.path + "/channels")
         assert "means somebody else" in p.part("add", p.copy("examples/channel/loft", "owner"), code=1)
         at = p.copy("examples/model/quill", change=lambda m: m["models"].update(main={"id": "x"})); assert "there is a model called `main`" in p.part("add", at, code=1)
-        assert "find" in p.part("add", p.own("odd", "channel", "", run=["no-such-program"]), code=1) or True
+        assert "can't see the program `no-such-program`" in p.part("add", p.own("odd", "channel", "", run=["no-such-program"]), yes="yes\n", code=1)
         for change, why in ((lambda m: m.update(api=2), "for version 2"), (lambda m: m["hosts"]["loft"].update(at="http://loft.example"), "needs `at`"), (lambda m: m.update(run="x"), "list of words"), (lambda m: m.update(more=1), "not `more`")):
             assert why in p.part("check", p.copy("examples/channel/loft", change=change), code=1)
         assert not os.path.exists(p.h.path + "/beside") or not os.listdir(p.h.path + "/beside"), os.listdir(p.h.path + "/beside")

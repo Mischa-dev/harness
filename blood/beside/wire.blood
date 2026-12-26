@@ -5,11 +5,30 @@ namespace harness.beside
 pub extern service Kernel {
     priv fn inotify_init1(flags: i32) -> i32 = "inotify_init1";
     priv fn inotify_add_watch(fd: i32, path: std.ffi.CStr, what: u32) -> i32 = "inotify_add_watch";
+    priv fn link(from: std.ffi.CStr, to: std.ffi.CStr) -> i32 = "link";
     priv fn mkfifo(path: std.ffi.CStr, mode: u32) -> i32 = "mkfifo";
 }
 
 pub bundle Plain = { std.sys.Host, std.os.Libc }
 pub bundle Machine = { Plain, Kernel }
+
+/// Gives a socket that a program made a second name, where the program can't reach. A link that it put there instead gets a name as the link that it
+/// is, and never as what it points at, and is thrown away. So whoever calls the second name talks to that program and to nobody else of its owner's.
+fn second_name(from: str, to: str) -> bool needs { Machine } {
+    let new = "$to.new"
+    let _ = try std.sys.Fs.remove(new)
+    let linked = provide { std.mem.Arena } {
+        let a: Option<std.ffi.CStr> = try std.ffi.CStr.from_str(from)
+        let b: Option<std.ffi.CStr> = try std.ffi.CStr.from_str(new)
+        if a is .Some(a) && b is .Some(b) { Kernel.link(a, b) == 0 } else { false }
+    }
+    if !linked { return false }
+    let s: Option<std.sys.Stat> = try std.sys.Fs.stat(new)
+    let good = s is .Some(s) && s.kind is .Other && (try std.sys.Fs.rename(new, to)) is .Ok(_)
+    // If both were the same already, this one is still here.
+    let _ = try std.sys.Fs.remove(new)
+    good
+}
 
 /// What everyone shares: who is told when something can be read, and the last number given to anyone.
 linear struct Ear { poller: std.sys.Poller, last: u64 }
