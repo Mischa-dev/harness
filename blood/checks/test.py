@@ -151,6 +151,17 @@ def test_a_part_hears_only_of_the_calls_its_line_names():
     finally: WITNESS = was
     heard = json.loads(said.split("HEARD ")[1]); assert v == "failed" and [d["tool"] for d in heard["did"]] == ["book"] and set(heard) == {"args", "did"} and "private" not in said, heard
 
+def test_only_a_clear_yes_of_a_part_that_looked_at_enough_counts():
+    global WITNESS
+    was = WITNESS
+    try:
+        for gave, least, wanted, why in (("{ holds: true, tests: 2 }", 2, "verified", ""), ("{ holds: true, tests: 1 }", 2, "unclear", "it takes 2"), ("{ holds: true }", 1, "unclear", "it takes 1"),
+                                         ('{ why: "I looked" }', 0, "unclear", "I looked"), ('{ holds: "true", tests: 9 }', 0, "unclear", "can't tell"), ('"yes"', 0, "unclear", "can't tell")):
+            WITNESS = 'part({ about: "Says something", needs: { reach: ["*"] } }); tool("check", "x", { work: "object" }, () => (' + gave + "));"
+            v, said, _, _ = booked(steps(book(), say("Booked.")), Desk(), line=f"least {least} part witness check book" if least else "part witness check book")
+            assert v == wanted and why in said, (gave, v, said)
+    finally: WITNESS = was
+
 def test_whoever_is_removed_leaves_no_copies():
     h = world(steps(call("write", path="a.py", text="1"), say(DONE)), "coding", 'with before run python3 .coding.py --only "*.py"')
     try:
