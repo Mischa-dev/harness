@@ -39,6 +39,7 @@ fn budget(s: harness.core.State) -> str {
 fn note(mut s: harness.core.State, at: i64, move event: harness.core.Event) { s.apply(.{ at, event }) }
 
 fn done() -> harness.core.Reply { .{ parts: [], usage: .{}, stop: .Done } }
+fn calling() -> harness.core.Reply { .{ parts: [.Call { id: "a", name: "look", arguments: "{}" }], usage: .{}, stop: .Calls } }
 fn someone(n: u64, limit: u64) -> harness.core.Worker { .{ n, task: "", changes: [], limit } }
 
 /// One event of each kind that is about money, as the core and as the model know it. The others are `other`.
@@ -47,10 +48,12 @@ fn Dice.money_event(mut d: Dice, s: harness.core.State) -> (harness.core.Event, 
     let x = d.sum()
     let o = d.offset()
     let n = d.roll(4)
+    // While calls are open the model can't be asked, so they end soon.
+    if busy && n == 0 { return (.Finished { call: s.calls[0].n, text: "", failed: false }, "[\"other\"]") }
     match d.roll(16) {
         0 | 1 | 2 => (.Asked { reserve: x, offset: o }, "[\"asked\",$x,$o,$busy]")
         3 => (.Drove { offset: o }, "[\"drove\",$o,${busy || s.turn is .Some(_)}]")
-        4 | 5 => (.Replied { reply: done(), cost: x }, "[\"replied\",$x]")
+        4 | 5 => (.Replied { reply: if n == 0 { calling() } else { done() }, cost: x }, "[\"replied\",$x]")
         6 => {
             let why: harness.core.Failure = if n == 0 { .Busy } else if n == 1 { .Rejected } else if n == 2 { .Lost } else { .Interrupted }
             (.Failed { why, retry_after_ms: 0 }, "[\"failed\",${n < 2}]")
@@ -247,7 +250,7 @@ fn calls_life(seed: u64, steps: u64) needs { std.sys.Stdio } fails { std.sys.IoE
     }
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { print_all() catch { _ => { return 1 } }; 0 }
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { print_all() catch { e => { std.sys.Stdio.eprintln("traces: $e"); return 1 } }; 0 }
 
 fn print_all() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
     let args = std.os.args()

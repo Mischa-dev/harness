@@ -1,5 +1,5 @@
 /// What the proofs found, played with the real code. Each of these shows something that is WRONG today and passes as
-/// long as it is. Whoever mends one turns its last lines around, and sets its switch in `Code` in the Lean model.
+/// long as it is. Whoever mends one turns its last lines around, and sets its switch in `Code` in the Lean model, if it has one.
 /// The numbers are those in proofs/README.md.
 namespace harness.traces
 
