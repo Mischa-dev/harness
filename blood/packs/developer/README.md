@@ -2,7 +2,7 @@
 
 What one of your agents needs to work on code each day: a copy of your repository with a branch of its own, your project's tests, a language server, checkpoints, a review, and a push after your yes.
 
-Tried on this machine with real git, pyright and typescript-language-server, and the coding programs codex, opencode and pi with a pretend model. No real GitLab, Gitea or Forgejo was ever asked. [What was tried](#what-was-tried) has the list.
+Tried on this machine with real git, pyright and typescript-language-server, and the coding programs codex, opencode and pi with a pretend model. No real GitHub, GitLab, Gitea or Forgejo was ever asked. [What was tried](#what-was-tried) has the list.
 
 ## Set it up
 
@@ -132,7 +132,7 @@ packs/developer/setup.py remove dev
 | --- | --- |
 | **For real** | git. The runners unittest, pytest, node, go, cargo, jest 30.5.2, vitest 5.1.2, mocha 12.0.3, rake (once by hand) and make. The language servers pyright 1.1.414 and typescript-language-server 6.1.0. The programs codex 0.180.0, opencode 1.19.6 (its line before the present one) and pi 1.12.0, each with a pretend model and one small change |
 | **With a stand-in** | GitLab and Gitea, made after their documents. A push over http with a key, to a small server over real git. phpunit, maven and rspec. Claude Code's output format |
-| **Never** | A real GitLab, Gitea or Forgejo. A push over ssh. gradle. All other language servers that `setup.py code` knows: rust-analyzer, gopls, clangd, ruby-lsp, solargraph, intelephense, phpactor, jdtls, lua-language-server, zls, basedpyright, pylsp, jedi, vtsls. A coder with a real model. macOS and Windows |
+| **Never** | A real GitHub, GitLab, Gitea or Forgejo, also not for a push. A push over ssh. gradle. All other language servers that `setup.py code` knows: rust-analyzer, gopls, clangd, ruby-lsp, solargraph, intelephense, phpactor, jdtls, lua-language-server, zls, basedpyright, pylsp, jedi, vtsls. A coder with a real model. macOS and Windows |
 
 ```sh
 for t in test test_server test_forge test_runners test_coders; do python3 packs/developer/tests/$t.py; done

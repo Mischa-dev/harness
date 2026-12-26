@@ -71,7 +71,7 @@ From `tests/measure.py`. Bytes are the same anywhere. The times are of a busy ma
 | | |
 | --- | --- |
 | each request of the agent | 1,777 bytes more with one place, 1,802 with two, on 7,669 |
-| the server | 92 ms to start, 12 MB, and it ends after a while without a question |
+| the server | 92 ms to start, 12 MB, and it ends after 5 minutes without a question |
 | each job that runs | 12 MB beside the program |
 | a program that does nothing, from start to end | box 0.2 s, real Docker 1.1 s, real ssh on this machine 2.2 s |
 | a box, with 2,000 files to copy | 0.7 s |
