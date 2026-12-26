@@ -1,6 +1,6 @@
 /// `libharness.so`: an agent for a program in any language that can call C.
 ///
-/// There is one function, `harness_live`. It wakes the agent, gives it one line, lets it work until
+/// The function is `harness_live`. It wakes the agent, gives it one line, lets it work until
 /// there is nothing left to do, and answers with what it did. Between two calls the agent is only
 /// its folder. The program brings its own tools, and each call to one passes the same walls, the
 /// same budget and the same log as everywhere else.
@@ -18,7 +18,7 @@ const RESULT: u64 = 262_144
 
 struct Tool {
     spec: harness.core.ToolSpec
-    /// `read`, `act` or `ask`.
+    /// `read`, `act`, `ask`, or `hear` for the one that hears each line.
     may: str
 }
 
@@ -27,6 +27,9 @@ struct Talk {
     given: Vec<harness.core.Event>
     /// What it did, line by line.
     done: str
+    /// Hangs up on the model.
+    bell: Option<std.sys.Waker>
+    stop: bool
 }
 
 /// Lives the agent `name` of the home in `folder` until it rests.
@@ -37,20 +40,32 @@ struct Talk {
 /// `act`, or `ask` first. `function` is the address of a function with the arguments of
 /// `Program.call`, and `context` is passed on to it.
 ///
+/// With a tool that may `hear`, which the agent doesn't see, the function gets every line as it happens, and the words of an
+/// answer as they come. It writes nothing to `out`, and any answer but 0 stops the agent, as `{"stop":true}` does.
+///
 /// Writes one JSON object per line to `out`, the last one `{"wake_at":0}` with the time in Unix
-/// milliseconds at which to call this again, or 0. Answers the length. If that is more than `out`
+/// milliseconds at which to call this again, or 0. docs/embedding.md has all of it.
+/// Answers the length. If that is more than `out`
 /// has room for, only the start is there, and the log has the rest. When the agent can't live at
 /// all, the answer is negative and the only line is `{"trouble":"why"}`.
 @export("harness_live")
 pub fn harness_live(folder: [u8], name: [u8], line: [u8], tools: [u8], function: u64, context: u64, mut out: [u8]) -> i64 {
-    let talk = Shared.new_mutex<Talk>(Talk { given: [], done: "" })
-    defer talk.release_mutex()
+    let talk = Shared.new_mutex<Talk>(Talk { given: [], done: "", bell: .None, stop: false })
+    defer talk.release_mutex_with { move t =>
+        let Talk { bell, .. } = move t
+        if move bell is .Some(w) { w.release() }
+    }
     let good = provide { harness.net.Host, std.sys.Random.Live, std.sys.SystemEnv, std.sys.SystemFs } {
         // The address of the program's function is only as good as the program that gave it.
         provide { std.Unsafe } { provide { Program } {
             try {
                 let theirs = tools_in(std.text.from_utf8_lossy(tools))?
-                let until = provide { harness.policy.Toolbox.Theirs(theirs, function, context) } {
+                let ear = if (theirs.find_index { t => t.may == "hear" }) is .Some(i) { theirs[i].spec.name.clone() } else { "" }
+                theirs.retain { t => t.may != "hear" }
+                let ear = Ear { name: ear, function, context }
+                let until = provide {
+                    harness.policy.Toolbox.Theirs(theirs, function, context, talk), harness.agent.Door.Lines(talk, ear), harness.own.Outlet.Lines(talk, ear),
+                } {
                     live(std.text.from_utf8_lossy(folder), std.text.from_utf8_lossy(name), std.text.from_utf8_lossy(line), talk)?
                 }
                 tell(talk, "{\"wake_at\":${until ?? 0}}")
@@ -81,8 +96,15 @@ priv fn trouble(talk: Shared<Mutex<Talk>>, why: str) -> bool {
 
 bundle Machine = { harness.net.Host, std.sys.Env, std.sys.Fs }
 
+/// The program's own function, for what happens.
+struct Ear {
+    name: str
+    function: u64
+    context: u64
+}
+
 priv fn live(folder: str, name: str, line: str, talk: Shared<Mutex<Talk>>) -> Option<i64>
-    needs { Machine, harness.policy.Toolbox, std.sys.Random }
+    needs { Machine, harness.policy.Toolbox, harness.agent.Door, harness.own.Outlet, std.sys.Random }
     fails { harness.settings.Problem, harness.log.Busy, harness.log.Corrupt, harness.store.Busy, harness.store.Corrupt, harness.agent.Unreadable, std.sys.IoError } {
     let home = harness.home.Home.read(folder)?
     let now = std.sys.Clock.wall().ns
@@ -102,7 +124,7 @@ priv fn live(folder: str, name: str, line: str, talk: Shared<Mutex<Talk>>) -> Op
     let broker: harness.net.Address = if port is .Some(p) { .Loopback(p.to_u16()) } else { .Unix(home.broker.clone()) }
     let models = [m.profile.clone() for m in home.models if me.models.contains(m.name)]
     provide {
-        harness.agent.Door.Lines(talk), harness.own.Outlet.Lines(talk), harness.mind.Interrupt.Never,
+        harness.mind.Interrupt.Lines(talk),
         harness.agent.Mind.Http(broker, models, models[0]), harness.store.Shelf.Open(store),
     } { provide { harness.policy.Toolbox.OwnAnd } {
         let _ = harness.agent.bring_in(name, "$folder/agents/$name")?
@@ -130,8 +152,8 @@ priv fn tools_in(text: str) -> Vec<Tool> fails { harness.settings.Problem } {
         let .Some(t) = list.at_view(i) else { break }
         let may = harness.own.text(t, "may")
         let name = harness.own.text(t, "name")
-        if name == "" || may != "read" && may != "act" && may != "ask" {
-            fail harness.settings.Problem { file: "tools", line: i + 1, what: "a tool needs a `name`, and `may` is read, act or ask" }
+        if name == "" || may != "read" && may != "act" && may != "ask" && may != "hear" {
+            fail harness.settings.Problem { file: "tools", line: i + 1, what: "a tool needs a `name`, and `may` is read, act, ask or hear" }
         }
         let parameters = if t.get_view("parameters") is .Some(p) { std.json.encode(p) } else { r#"{"type":"object","properties":{}}"# }
         out.push(.{ spec: .{ name, description: harness.own.text(t, "description"), parameters }, may })
@@ -140,7 +162,7 @@ priv fn tools_in(text: str) -> Vec<Tool> fails { harness.settings.Problem } {
 }
 
 /// The program's tools. What each may do was said by the program, and not by the model.
-layer harness.policy.Toolbox.Theirs(tools: Vec<Tool>, function: u64, context: u64): harness.policy.Toolbox needs { Program } {
+layer harness.policy.Toolbox.Theirs(tools: Vec<Tool>, function: u64, context: u64, talk: Shared<Mutex<Talk>>): harness.policy.Toolbox needs { Program } {
     fn specs() -> Vec<harness.core.ToolSpec> { [t.spec.clone() for t in tools] }
     fn effects(name: str, _arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
         let .Some(i) = tools.find_index { t => t.spec.name == name } else { fail harness.policy.ToolFailed { why: "there is no tool named `$name`" } }
@@ -152,6 +174,8 @@ layer harness.policy.Toolbox.Theirs(tools: Vec<Tool>, function: u64, context: u6
         }
     }
     fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+        // The program was just told what comes next, and may have said no to that.
+        if is_stopped(talk) { fail harness.policy.ToolFailed { why: "it was stopped before this was begun" } }
         let out: Vec<u8> = Vec.filled(RESULT, 0)
         let size = Program.call(function, context, call.name(), std.json.encode(call.arguments()), me.key, mut out)
         let length = if size < 0 { 0 - size } else { size }
@@ -161,18 +185,48 @@ layer harness.policy.Toolbox.Theirs(tools: Vec<Tool>, function: u64, context: u6
     }
 }
 
-layer harness.agent.Door.Lines(talk: Shared<Mutex<Talk>>): harness.agent.Door {
-    fn take() -> Vec<harness.core.Event> { talk.with_mutex { mut t => std.mem.take(mut t.given) } }
-    fn letters() -> bool { true }
-    fn urgent() -> bool { false }
-    fn stopped() -> bool { false }
-    // The words come again, all at once, when they are said.
-    fn show(what: harness.agent.Shown) { if !(what is .Words(_)) { tell(talk, what.line()) } }
+/// Says it to the program at once, if it wants to hear.
+priv fn Ear.hear(e: Ear, talk: Shared<Mutex<Talk>>, line: str) needs { Program } {
+    if e.name == "" { return }
+    let none: [u8; 1] = [0]
+    if Program.call(e.function, e.context, e.name, line, "", mut none) == 0 { return }
+    talk.with_mutex { mut t =>
+        if !t.stop { t.given.push(.Halted) }
+        t.stop = true
+        if t.bell is .Some(bell) { bell.wake() }
+    }
 }
 
-layer harness.own.Outlet.Lines(talk: Shared<Mutex<Talk>>): harness.own.Outlet {
+layer harness.mind.Interrupt.Lines(talk: Shared<Mutex<Talk>>): harness.mind.Interrupt {
+    fn ring(bell: std.sys.Waker) { hang(talk, .Some(bell.share())) }
+    fn hush() { hang(talk, .None) }
+}
+
+/// The program wants it to stop, and it hasn't taken that yet.
+priv fn is_stopped(talk: Shared<Mutex<Talk>>) -> bool { talk.with_mutex { mut t => t.stop && !t.given.is_empty() } }
+
+priv fn hang(talk: Shared<Mutex<Talk>>, move bell: Option<std.sys.Waker>) {
+    let before = talk.with_mutex { mut t => std.mem.replace(mut t.bell, move bell) }
+    if move before is .Some(w) { w.release() }
+}
+
+layer harness.agent.Door.Lines(talk: Shared<Mutex<Talk>>, ear: Ear): harness.agent.Door needs { Program } {
+    fn take() -> Vec<harness.core.Event> { talk.with_mutex { mut t => std.mem.take(mut t.given) } }
+    fn letters() -> bool { true }
+    fn urgent() -> bool { is_stopped(talk) }
+    fn stopped() -> bool { is_stopped(talk) }
+    fn show(what: harness.agent.Shown) {
+        ear.hear(talk, what.line())
+        // The words come again, all at once, when they are said.
+        if !(what is .Words(_)) { tell(talk, what.line()) }
+    }
+}
+
+layer harness.own.Outlet.Lines(talk: Shared<Mutex<Talk>>, ear: Ear): harness.own.Outlet needs { Program } {
     fn deliver(_key: str, to: str, text: str, _back: str) fails { harness.policy.ToolFailed } {
         if to != "owner" { fail harness.policy.ToolFailed { why: "only `owner` can be reached from here" } }
-        tell(talk, "{\"said\":${std.json.encode(text)}}")
+        let line = "{\"said\":${std.json.encode(text)}}"
+        ear.hear(talk, line)
+        tell(talk, line)
     }
 }

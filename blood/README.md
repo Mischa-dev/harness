@@ -126,6 +126,7 @@ store/                   everything that ever happened to anyone
 
 - [DESIGN.md](DESIGN.md): how it works and why
 - [docs/building.md](docs/building.md): make an assistant of your own
+- [docs/embedding.md](docs/embedding.md): an agent inside your own program, in C, Rust or Python
 - [docs/parts.md](docs/parts.md): add tools, commands, routines and loops, in any language
 - [docs/proof.md](docs/proof.md): say what has to hold before work counts as done
 - [docs/clients.md](docs/clients.md): write another face, or have your own program talk to it

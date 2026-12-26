@@ -20583,15 +20583,18 @@
     "status": "verified end-to-end",
     "path": [
      "embed/",
-     "examples/embedded.py",
+     "examples/embedded/",
      "consumers/desk/"
     ],
     "interface": "libharness.so, harness.h",
     "test": [
      "full/e2e.py::test_an_agent_inside_another_program",
-     "consumers/test.py::test_a_shop_has_an_agent_for_every_customer"
+     "consumers/test.py::test_a_shop_has_an_agent_for_every_customer",
+     "examples/embedded/test.py::test_c_asks_first_and_hears_it_as_it_happens",
+     "examples/embedded/test.py::test_c_stops_the_agent_and_not_the_program",
+     "examples/embedded/test.py::test_a_program_that_is_killed_in_the_middle_of_a_tool"
     ],
-    "limits": "The small agent only: no programs, no MCP, no helpers. Tried from Python.",
+    "limits": "The small agent only: no programs, no MCP, no helpers. A message can't come in between, only a stop. Tried from C, Rust and Python on Linux x86-64.",
     "setup": [
      "build libharness.so",
      "start a broker"

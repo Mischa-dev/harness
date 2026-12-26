@@ -182,9 +182,7 @@ In Blood it becomes a piece of the program. [examples/shop](../examples/shop/sho
 
 ## 7. Put her inside a program in another language
 
-`make` also builds `bin/libharness.so` and its header, `bin/harness.h`. There is one function, `harness_live`. It gives the agent one line, lets it work until it rests, and answers with what it did, one JSON object per line. Your tools are one C function that gets a name and its arguments. The walls, the budget and the log are the same as everywhere else.
-
-[sdk/python/harness_agent.py](../sdk/python/harness_agent.py) is that for Python, one file, where a tool is a function:
+`make` also builds `bin/libharness.so` and its header, `bin/harness.h`. There is one function. It gives the agent one line, lets it work until it rests, and answers with what it did. Your tools are a function of yours. The walls, the budget and the log are the same as everywhere else. In Python:
 
 ```python
 from harness_agent import Agent
@@ -199,14 +197,7 @@ def order(item, count):
 for did in agent(say="Is anything running out?"): print(did)
 ```
 
-`may` is `read`, `act` or `ask`. With `ask` the answer holds `{"needs_yes": 7, ...}`, and `agent(answer=7, yes=True)` does it. The last line, `{"wake_at": 0}`, says when to call again for a reminder, in Unix milliseconds, or 0 for never.
-
-[consumers/desk](../consumers/desk/desk.py) is a web shop with an agent for every customer, in one process.
-
-- A broker has to run: `bin/broker FOLDER/broker.settings`. So the keys are never in your program.
-- Calls for different agents can run at the same time. A second call for an agent that is awake fails and says so.
-- A message can't interrupt a call that is under way. For that, use the socket of `harness start`.
-- An agent in the library has your tools, its notes, reminders and history. Programs, MCP and workers are only in `harness`.
+[An agent inside your own program](embedding.md) has the same for C and Rust, and says how to hear it while it speaks, how to stop it, and what happens with threads, crashes and updates.
 
 ## 8. Have it there every day
 

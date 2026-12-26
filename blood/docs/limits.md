@@ -21,7 +21,7 @@ A running harness also uses these:
 - **A note you leave** is in sight when a conversation begins, and later only comes up when its words fit what you say.
 - **Taking back** (`/undo`) covers what she changed with her own tools for files, for the last 30 turns that changed any. What a program changed isn't kept, and a file that somebody changed since stays as it is. What was sent or paid can't be taken back.
 - **What a stopped answer cost** is never said by a provider. It counts as what went out and 1,000 tokens for each second begun, which is more than nearly every model writes, so her daily limit can only be reached too early.
-- **The C library is the small agent.** It has your tools, notes, reminders and history, but no programs, MCP or workers, and a message can't interrupt a call that is under way. It still needs the broker beside it. There is no WASM build.
+- **The C library is the small agent.** It has your tools, notes, reminders and history, but no programs, MCP or workers. A program can stop it, and has to wait to say something new. It still needs the broker beside it. There is no WASM build.
 - **No sound by itself.** A recording is kept, and nothing listens to it until you set up [Voice and media](../packs/voice/README.md), with a speech engine of yours or a service. No calls, and nothing live.
 - **A question to a file** (`look` with `ask`) reaches the first 200,000 bytes of it in one go. The agent is told where it stopped and can ask again from there. The answer is a model's, and may be wrong.
 - **PDFs are read as text,** by `pdftotext` if it is installed. Scans and drawings in them are lost. Office documents can't be read.

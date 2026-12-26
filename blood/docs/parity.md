@@ -586,6 +586,6 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `ops-settings-page` partial. Use: harness set KEY VALUE. 2 tests. By command. The page and the phone can't change any setting, and the agent can't either.
 - `ops-replay` verified end-to-end. Use: bin/exam replay; bin/exam SCENARIOS. 3 tests. The scenarios run in CI through the program `exam`, and `exam replay` on the store of a life that was just lived. The program isn't among what is installed.
 - `ops-many` implemented but unverified. Use: harness new NAME, again and again. 3 tests. In the installed program the tests have a dozen agents at once. A million at rest was measured in the test host. Real agents with real models at that number were not.
-- `ops-embed` verified end-to-end. Use: libharness.so, harness.h. 2 tests. The small agent only: no programs, no MCP, no helpers. Tried from Python.
+- `ops-embed` verified end-to-end. Use: libharness.so, harness.h. 5 tests. The small agent only: no programs, no MCP, no helpers. A message can't come in between, only a stop. Tried from C, Rust and Python on Linux x86-64.
 - `ops-docker` missing. No test. No image. The sandbox makes namespaces of its own, which many containers forbid, and nobody tried it.
 - `ops-offline` partial. Use: a model at http://127.0.0.1. 2 tests. Nothing calls home. With a model on this machine nothing else is needed. The tests run with pretend models on this machine, which isn't the same as a real one without a line.

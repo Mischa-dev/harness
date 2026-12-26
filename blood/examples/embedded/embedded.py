@@ -3,7 +3,7 @@
 
 FOLDER is a home made by `harness init`, with its broker running (`bin/broker FOLDER/broker.settings`)."""
 import os, sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)) + "/../sdk/python")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)) + "/../../sdk/python")
 from harness_agent import Agent
 
 if __name__ == "__main__":

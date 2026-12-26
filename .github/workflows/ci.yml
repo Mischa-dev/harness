@@ -62,6 +62,7 @@ jobs:
       - run: python3 full/e2e.py
       - run: python3 full/desk.py
       - run: python3 tools/shelf.py --check
+      - run: python3 examples/embedded/test.py
       - run: python3 packs/voice/tests/test_sound.py && python3 packs/voice/tests/test.py
       # Nobody gets away with saying that work is done.
       - run: python3 proof/test.py
