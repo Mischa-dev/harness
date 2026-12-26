@@ -34,7 +34,7 @@ test "no table has a line that can't be read" {
         let all = rules(table, Kind { name: "", work: "", own: "" })
         assert all.len() == table.trim().lines().count({ _ => true })
         for r in all {
-            assert ["config", "env", "who", "notes", "about", "before", "beat", "cron", "skill", "command", "role", "left", "zone", "mcp", "model", "off", "prompt", "deny"].any({ a => a == r.act })
+            assert ["config", "env", "who", "notes", "about", "before", "beat", "cron", "sqlite", "skill", "command", "role", "left", "zone", "mcp", "model", "off", "prompt", "deny"].any({ a => a == r.act })
             assert (r.act == "left") == (r.why != "")
         }
     }

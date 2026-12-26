@@ -14,7 +14,7 @@ priv enum Record {
 /// ignored, and rebuilt from everything that happened. What is added so that states without it keep
 /// their bytes, like the files in [[harness.core.Parts]], doesn't change it, unless not knowing it does harm: 20 is for whether words from
 /// outside were heard.
-const SHAPE: u32 = 20
+pub const SHAPE: u32 = 20
 /// Less than this isn't worth keeping a state for, because it is read again as quickly.
 const SHORT: u64 = 2_048
 

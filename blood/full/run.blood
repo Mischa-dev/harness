@@ -142,12 +142,12 @@ fn ensure_running(root: str) needs { Plain } fails { std.sys.IoError, Oops } {
 }
 
 /// Whether it says something. It lets everyone in before it has a broker, and without one it ends.
-priv fn is_ready(root: str) -> bool needs { Plain } {
+fn is_ready(root: str) -> bool needs { Plain } {
     let said: Option<bool> = try {
         let line = harness.line.Line.open(socket_of(root))?
         defer line.close()
         line.send("{\"agents\":true}")?
-        line.next(.Some(10_000))? is .Some(_)
+        line.next(.Some(10_000))? is .Some(.Told(_))
     }
     said ?? false
 }

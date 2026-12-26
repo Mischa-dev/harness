@@ -38,7 +38,10 @@ A running harness also uses these:
 - **[Agents in Git](agents.md) are looked at in the terminal** and through `--json`. The page shows no plans, and there is no library for other languages. There is no module for NixOS.
 - **Two agents with the same name for a key use the same key.** A definition can only name it, and `route` lines in `broker.settings` are for the whole home. To keep them apart, one of the parts needs another name for its key.
 - **An archive behind an https address** is fetched by the program that also reads web pages. That was tried with a repository on this machine and a folder, and never with a real server for archives.
-- **A backup isn't encrypted,** and only a whole home comes back from it, not one agent. Keys stay out of it only where the harness knows them for keys ([what is in it](moving.md#a-backup)).
+- **A backup isn't encrypted,** and one agent comes back from it only while the harness is stopped. Keys stay out of it only where the harness knows them for keys ([what is in it](moving.md#a-backup)).
+- **What only the log knows is only as good as the log** ([operations](operations.md)). It doesn't say which model a reader was, what the daily limit was last week, or by which settings a decision was made. So `harness cost` says `not noted`, and `harness replay` goes by the settings of now. All of these go through the whole life each time. For one of 2,000 turns `cost` took 0.03 seconds and `replay` 2, on a busy machine, as it packs the state at each event.
+- **`harness health` sees what is on the disk.** A clock that jumped ahead and was never set back can't be told from a right one. A store that is damaged far back is found by `harness replay` and not by it. It asks no provider, so one that went down while nobody asked is found by `harness doctor`.
+- **Traces go out when somebody calls `harness trace --otel` or `--send`,** and not by themselves while something happens. No real collector has received any from here.
 - **`harness service install` knows systemd only,** and one harness for each user. It was tried with a stand-in for `systemctl`, and never through a restart of a machine.
 
 ## Weak spots

@@ -76,7 +76,8 @@ W/memory/.dreams/ W/memory/dreaming/ | left | what OpenClaw makes of its notes a
 W/memory/*.md | before |
 W/skills/ skills/ | skill |
 cron/jobs.json | cron |
-cron/ state/ tasks/ | left | OpenClaw's own records, and since 2026.6 its jobs too. To take the jobs along, save what `openclaw automations list --all --json` says as cron/jobs.json, and import again
+state/openclaw.sqlite | sqlite |
+cron/ state/ tasks/ | left | OpenClaw's own records. Its jobs were looked for in state/openclaw.sqlite, and where they were before 2026.6, in cron/jobs.json
 extensions/ plugins/ npm/ npm-runtime/ git/ | left | plugins are programs of somebody else. None was started, and none is taken. What one did can be a part, in a sandbox and with what it may do agreed to by you: docs/parts.md
 hooks/ W/hooks/ policies/ | left | hooks are programs that run by themselves. None was started, and none is taken. A part can stand at the same moments: docs/parts.md
 credentials/ secrets/ secrets.json auth*.json gateway.token gateway.password identity/ node-openclaw-id devices/ matrix/ *service-account.json exec-approvals.* mac-control.* | left | keys, sign-ins and what was allowed. They weren't opened. Give a key again with `harness key`, and pair your phone with `harness phone`

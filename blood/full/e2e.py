@@ -10,6 +10,7 @@ from channels import *
 from everyday import *
 from shelves import *
 from arriving import *
+from operations import *
 
 TOOL_SERVER = '''
 import json, sys, os
@@ -1534,6 +1535,11 @@ def test_an_agent_inside_another_program():
                 try: return any("said" in d for d in a(say="fail", key=f"t{i}"))
                 except RuntimeError as e: assert "already awake" in str(e), e; return None
             assert True in list(pool.map(one, range(40)))
+        # What is asked about a life finds it in its own store too, and it can go into a file alone.
+        again = h.run("replay", "ada"); assert again.returncode == 0 and int(again.stdout.split()[0]) > 20, again
+        rows = [json.loads(l) for l in h.run("cost", "ada", "--json").stdout.splitlines()]; assert sum(r.get("calls", 0) for r in rows) > 3 and "turn" in h.run("trace", "ada", "--list").stdout, rows
+        one = h.path + "/../one"; assert h.run("backup", one, "--only", "ada").returncode == 0 and h.run("restore", one, "--only", "ada", "--as", "eve", stdin="yes\n").returncode == 0
+        assert "you: fail" in h.run("log", "eve").stdout and h.run("replay", "eve").returncode == 0
     finally: broker.terminate(); broker.wait(); h.close()
 
 def test_work_that_a_kill_broke_off_goes_on_side_by_side():

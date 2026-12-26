@@ -44,6 +44,8 @@ pub struct Thing {
     pub bytes: Vec<u8> = []
     /// When a routine comes.
     pub repeat: str = ""
+    /// If that is once: the time, as it is written there.
+    pub at: str = ""
 }
 
 /// What is known about where it goes.
@@ -56,6 +58,8 @@ pub struct Here {
     pub models: Vec<(str, str)>
     /// The servers that are here and didn't come from there: the name, and how it is started.
     pub servers: Vec<(str, str)> = []
+    /// What came once before this is over. In milliseconds since 1970.
+    pub now: i64 = 0
 }
 
 pub struct Plan {
@@ -132,6 +136,7 @@ pub fn look(from: str, told: str, here: Here) -> Plan needs { std.sys.Fs } fails
             "config" => l.config(e.path, by_setting)
             "env" => l.variables(e.path)
             "cron" => l.jobs(e.path)
+            "sqlite" => l.table(e.path)
             "skill" => l.skill(e.path, folds[t.2])
             act => l.words(e.path, act)
         }

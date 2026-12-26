@@ -1,0 +1,81 @@
+/// One agent out of a backup, into a home where others live.
+namespace harness.full
+
+/// Whose life this agent has. It is another one than its name says after `harness rename` or `harness copy`.
+/// One that has a store of its own is called there as it is here, whatever its file says about the store of all.
+fn life_of(root: str, name: str) -> str needs { std.sys.Fs } {
+    let own: Option<bool> = try std.sys.Fs.exists("$root/agents/$name/store")
+    if own ?? false { return name.clone() }
+    let says: Option<Vec<u8>> = try std.sys.Fs.read("$root/agents/$name/life")
+    if says is .Some(b) { std.text.from_utf8_lossy(b).trim().clone() } else { name.clone() }
+}
+
+/// `only` is who it was in the backup, and `name` who it will be. Its folder comes last, so there is never half an agent.
+fn bring_one(root: str, from: str, made: i64, only: str, name: str) needs { Plain } fails { std.sys.IoError, Oops } {
+    if !std.sys.Fs.exists("$root/settings")? { fail oops("There is no home in $root for one agent to come to. Make one with `harness init`.") }
+    let (life, there, own) = (only.clone(), false, false)
+    each_item(from) { i => if i.path == "home/agents/$only" { there = true } else if i.path == "home/agents/$only/life" { life = std.text.from_utf8_lossy(i.bytes.view_of()).trim().clone() } else if i.path == "home/agents/$only/store" { own = true } }?
+    if own { life = only.clone() }
+    if !there { fail oops("There is no $only in this backup.") }
+    let home = new_home(root, name) catch { Oops { what } => fail oops("$what `harness restore FILE --only $only --as NEW` brings the old one back beside them."), e => fail e }
+    let room = empty_room(root, name)?
+    defer leave_room(room)
+    let (lives, taken): (Vec<harness.agent.Saved>, bool) = ([], false)
+    each_item(from) { i =>
+        if i.path == "home/agents/$only" || i.path.starts_with("home/agents/$only/") { put_back("$room${i.path["home/agents/$only".len()..]}", i)? }
+        else if i.path.ends_with("/who") && i.path.starts_with("lives/") {
+            let v: Option<std.json.Value> = try std.json.Value.parse(std.text.from_utf8_lossy(i.bytes.view_of()))
+            let v = v ?? { fail oops(DAMAGED) }
+            let whose = harness.own.text(v, "name")
+            let store = harness.own.text(v, "store")
+            // A life that a program of its owner keeps has a store of its own, and may have the same name as one in the other.
+            taken = harness.core.kind_of(whose) == life && store == if own { "agents/$only/store" } else { "store" }
+            if taken { lives.push(.{ name: "$name${whose[life.len()..]}", life: [], letters: [] }) }
+        } else if taken && i.path.starts_with("lives/") {
+            let last = lives.len() - 1
+            for p in unframed(i.bytes)? { if i.path.ends_with("/letters") { lives[last].letters.push(p.body.clone()) } else { lives[last].life.push(.{ before: p.before, body: p.body.clone() }) } }
+        }
+    }?
+    let open = give_lives(root, room, own, name, lives, made)?
+    std.sys.Fs.rename(room, home)?
+
+    if lives.is_empty() { say("$name hadn't lived yet, so there is only who it is.\n") }
+    say("$name is back as it was on ${harness.core.clock_text(made)} UTC. Everybody else is as they were.\n")
+    if !open.is_empty() { say("It doesn't go on by itself with what was open then, as it may have been done since. It knows, and asks you:\n"); for l in open { say("  ${plain(l)}\n") } }
+    if name != only { say("If $only is still here, both do what was planned then: harness reminders $name\n") }
+    lacks(root, name)
+    say("Start it with `harness up`.\n")
+}
+
+/// Puts these lives into the store under a name that is free there, and writes that into the folder that waits. Answers what was open.
+priv fn give_lives(root: str, room: str, own: bool, name: str, lives: Vec<harness.agent.Saved>, made: i64) -> Vec<str> needs { Plain } fails { std.sys.IoError, Oops } {
+    let folder = if own { "$room/store" } else { harness.host.store_of(root) }
+    std.sys.Fs.make_dir_all(folder)?
+    let store = harness.store.take_out(folder) catch { harness.store.Busy {} => fail oops("Another program has the store open. Nothing was changed."), harness.store.Corrupt { at } => fail oops("The store that is there is damaged at $at. Nothing was changed."), e => fail e }
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } {
+        if !own { let _ = harness.host.learn(root, harness.host.agents_in(root)?, true) }
+        let new = harness.host.life_for(name)?
+        let _ = harness.store.Shelf.give(name, new)
+        let open: Vec<str> = []
+        for l in lives {
+            let found = harness.agent.revive(l, made, now()) catch { harness.agent.Unreadable {} => fail oops("This life is from a newer version of this program. Nothing was changed."), e => fail e } ?? { fail oops("There is a life called ${plain(l.name)} already. Nothing was changed.") }
+            for f in found { open.push(f.clone()) }
+        }
+        harness.line.put("$room/life", "$new\n")?
+        open
+    }
+}
+
+/// What this agent's settings name and this home hasn't got.
+priv fn lacks(root: str, name: str) needs { Plain } {
+    let out: Vec<str> = []
+    try { let _ = harness.home.Home.read(root)?.agent(name, now())? } catch { harness.settings.Problem { file, line, what } => out.push("$file:$line: $what") }
+    for s in harness.settings.read("", text_in("$root/agents/$name/settings")) {
+        if s.name != "part" { continue }
+        let w = [x.clone() for x in s.value.split(" ")]
+        let here = mark_here(root, w[0])
+        if here == "" { out.push("The part ${plain(w[0])} isn't here. `harness part add` brings it") } else if w.len() > 1 && w[1] != "any" && w[1] != here { out.push("The part ${plain(w[0])} is another version here, so it stays off until you agree: `harness part update`") }
+    }
+    if !out.is_empty() { say("What it needs and this home hasn't got:\n"); for l in out { say("  ${plain(l)}\n") } }
+}

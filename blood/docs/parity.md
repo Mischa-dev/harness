@@ -157,6 +157,7 @@ What you do before it works, after the harness itself is built. Counted where th
 | I give it a goal for weeks, and it keeps going until it is reached (time-goal) | 2 |  |  |  |
 | It finds, reads and changes files in my project, and runs what I allow (code-edit) | 2 | bubblewrap; util-linux |  |  |
 | It can't spend more than I said, whatever happens (safe-budget) | 2 |  |  |  |
+| I see in my own monitoring what it did and how long it took (ops-traces) | 2 |  |  |  |
 | I build it into a program of my own (ops-embed) | 2 | a C compiler, or a language that can load a library |  |  |
 | I send a PDF or another file, and it works with it (media-documents-in) | 1 | pdftotext for PDFs; bubblewrap |  |  |
 | It keeps its work in Git, with sensible steps (code-commit) | 1 | git |  |  |
@@ -241,9 +242,9 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `start-local-model` partial. Use: harness init http://127.0.0.1:11434/v1 MODEL. 2 tests. Anything that speaks like OpenAI. Tried with pretend servers in tests, and with a small model on this machine for one benchmark. No list of which local models can use tools well enough.
 - `start-service` implemented but unverified. Use: harness service install; status; remove. 2 tests. For systemd of the user, with a unit for Telegram and for webhooks if they are set up. The test starts what is in the units with a stand-in for `systemctl`, and `systemd-analyze` finds nothing wrong with them. No machine was restarted with a real systemd. To run without you being signed in, `loginctl enable-linger` is yours to type. One harness for each user. Nothing for macOS.
 - `start-update-back` partial. Use: build the new one, and harness restart. 1 test. An older home goes on after an update, tested. There is no command to update, and no word on whether an older program may read a newer home.
-- `start-import` partial. Use: harness import ~/.hermes, ~/.openclaw, ~/.codex or ~/.claude; --preview; --all; --undo NAME. 8 tests. Every file and every setting in the folder is named once with what becomes of it, before anything is done. Takes who it is, notes, skills, commands as skills, the zone, routines that are words (paused) and MCP servers that are programs (off, without tools and without keys). Conversations, plugins, hooks, channels, servers on the web and permissions stay behind, each with its reason. OpenClaw's routines are in SQLite, which isn't read: it says which command to run. Tried on made-up folders, four of which the real programs took as their own, and never on somebody's own. The names of files and settings are those of one version each.
+- `start-import` partial. Use: harness import ~/.hermes, ~/.openclaw, ~/.codex or ~/.claude; --preview; --all; --undo NAME. 9 tests. Every file and every setting in the folder is named once with what becomes of it, before anything is done. Takes who it is, notes, skills, commands as skills, the zone, routines that are words (paused) and MCP servers that are programs (off, without tools and without keys). Conversations, plugins, hooks, channels, servers on the web and permissions stay behind, each with its reason. OpenClaw's routines are read out of its database, and what comes once has its time. What comes so many times and no more stays behind. Tried on made-up folders, four of which the real programs took as their own, and never on somebody's own. The names of files and settings are those of one version each.
 - `start-uninstall` partial. Use: harness remove NAME. 1 test. Removes an agent for good. There is no word on how to remove the harness itself: it is one folder and the programs.
-- `start-doctor` verified end-to-end. Use: harness doctor; harness check. 3 tests. It looks and doesn't mend. It doesn't look at channels or whether it will start again after a restart.
+- `start-doctor` verified end-to-end. Use: harness doctor; harness health [--json] for a monitor; harness report FILE for a bug report. 6 tests. It looks and doesn't mend. It sees words that a channel hasn't carried for long, and not whether the channel runs, nor whether it will start again after a restart.
 
 ## Talking with it
 
@@ -536,7 +537,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `share-update` partial. Use: harness part update NAME. 1 test. Parts only. No way back in one step.
 - `share-export` missing. No test. `harness export` gives what was said, and not an agent. The documents say to copy the whole folder.
 - `share-skill` possible through existing interfaces. Use: copy the folder. No test. A skill is a folder in the usual format, so it can be given away. Nothing installs one from an address.
-- `share-backup` verified end-to-end. Use: harness backup FILE; harness restore FILE. 2 tests. While it runs. Keys and the files that agents work with are left out and named, unless you ask for them. The file isn't encrypted. A key that somebody wrote into a message or into the arguments of a server can't be recognized. What was open isn't gone on with by itself: the agent asks you. No single agent can be brought back alone, and nothing makes a backup by the clock.
+- `share-backup` verified end-to-end. Use: harness backup FILE [--only NAME]; harness restore FILE [--only NAME [--as NEW]]. 3 tests. While it runs. Keys and the files that agents work with are left out and named, unless you ask for them. The file isn't encrypted. A key that somebody wrote into a message or into the arguments of a server can't be recognized. What was open isn't gone on with by itself: the agent asks you. One agent can be brought back alone, and then the harness has to be stopped for a moment. Nothing makes a backup by the clock.
 - `share-declared` partial. Use: agents/NAME/. 3 tests. Everything that isn't a life is a plain file already. Nothing keeps files and life apart, says what differs, or takes only what is meant.
 
 ## Many agents, many people
@@ -569,7 +570,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | Long conversations stay cheap, because what didn't change isn't paid for in full again | **○** | ○ | ○ | ○ | ○ | ○ | ○ | ? | ? | ? | ◔ | – |
 | It is small: little memory, little on disk, few words sent with each request | **●** | ◔ | ◔ | ○ | ? | ◔ | ? | ? | ? | ○ | ○ | ○ |
 
-- `cost-usage` verified end-to-end. Use: harness usage; the page. 3 tests. Only with prices in the settings. Not by routine or by helper.
+- `cost-usage` verified end-to-end. Use: harness usage; harness cost [NAME] [--by agent,day,kind,about,model,part,channel,woke,worker] [--json]; the page. 5 tests. Only with prices in the settings. The log doesn't say which model a reader was, so its row says `not noted`, and not what the daily limit was on earlier days. It goes through all of a life each time it is asked.
 - `cost-small-jobs` implemented but unverified. Use: helper NAME. 2 tests. For readers and for sorting out. The tests see that the setting is read and that somebody else is asked. None sees that the cheaper model gets the request. A worker can't be given a model of its own.
 - `cost-fallback` verified end-to-end. Use: model main spare. 3 tests. None that we know of.
 - `cost-cache` implemented but unverified. Use: cache 1h. 4 tests. The tests see that what is sent stays the same and is marked. None goes through the installed program and counts what a provider kept. With one real provider it was measured (docs/journal.md).
@@ -579,7 +580,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 
 | | Blood | Hermes | OpenClaw | Pi | OpenCode | Claude | Codex | Goose | Letta | NullClaw | ZeroClaw | loop |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| I see in my own monitoring what it did and how long it took | **◇** | ○ | ○ | ? | ○ | ○ | ○ | ○ | ? | ◔ | ○ | – |
+| I see in my own monitoring what it did and how long it took | **●** | ○ | ○ | ? | ○ | ○ | ○ | ○ | ? | ◔ | ○ | – |
 | I change its settings by clicking, or by telling it | **◔** | ○ | ○ | ◔ | ○ | ◔ | ◔ | ○ | ◔ | ◔ | ○ | · |
 | I play back what happened, and try a change against months of life in seconds | **●** | ? | ◔ | ◔ | ? | ◔ | ◔ | ? | ? | ? | ◔ | – |
 | One machine carries thousands of agents | **○** | ◔ | ◔ | ◇ | ◔ | · | · | ? | ◔ | ◔ | ◔ | · |
@@ -587,9 +588,9 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I run it in a container | **–** | ○ | ○ | ○ | ○ | ○ | ? | ○ | ? | ○ | ○ | ◇ |
 | It works without the internet | **◔** | ○ | ○ | ○ | ○ | ? | ○ | ○ | ◔ | ○ | ○ | ◔ |
 
-- `ops-traces` possible through existing interfaces. Use: the socket; harness log --follow. 1 test. A program could turn what the socket says into traces. Nobody wrote it.
+- `ops-traces` verified end-to-end. Use: harness trace NAME [N]; --otel FILE; --send. 2 tests. A file in OpenTelemetry's JSON, or sent to the one address that the owner wrote into broker.settings. Not by itself while it happens: something has to call it now and then. The lines were read by OpenTelemetry's own protobuf package, and never by a real collector.
 - `ops-settings-page` partial. Use: harness set KEY VALUE. 2 tests. By command. The page and the phone can't change any setting, and the agent can't either.
-- `ops-replay` verified end-to-end. Use: bin/exam replay; bin/exam SCENARIOS. 3 tests. The scenarios run in CI through the program `exam`, and `exam replay` on the store of a life that was just lived. The program isn't among what is installed.
+- `ops-replay` verified end-to-end. Use: harness replay NAME [--trail FILE] [--against FILE]; bin/exam replay; bin/exam SCENARIOS. 4 tests. `harness replay` repeats the state and every decision of the harness, and names the first that a changed version or setting would make another way. What models, tools and people said is taken as it was, so a changed prompt can't be tried like that. The settings are those of now, as the log has none. The scenarios run through the program `exam`, which isn't installed.
 - `ops-many` implemented but unverified. Use: harness new NAME, again and again. 3 tests. In the installed program the tests have a dozen agents at once. A million at rest was measured in the test host. Real agents with real models at that number were not.
 - `ops-embed` verified end-to-end. Use: libharness.so, harness.h. 5 tests. The small agent only: no programs, no MCP, no helpers. A message can't come in between, only a stop. Tried from C, Rust and Python on Linux x86-64.
 - `ops-docker` missing. No test. No image. The sandbox makes namespaces of its own, which many containers forbid, and nobody tried it.

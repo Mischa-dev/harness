@@ -22,7 +22,7 @@ The folder is `~/.hermes`, `~/.openclaw`, `~/.codex`, `~/.claude`, or a project 
 | long notes, days, and what OpenClaw reads each time (`AGENTS.md`, `TOOLS.md`, `HEARTBEAT.md`) | files in `files/before/`, where it looks when it needs them |
 | skills | the same files. What stands at their top and means nothing here is named. A program in one is copied, and only an agent with `run` can start it |
 | commands and prompts that were typed, and workers of their own (`agents/*.md`) | a skill each |
-| what it did by the clock | reminders that are paused. `harness reminders hal resume "routine 1"` lets one come. What comes once, or only starts a program, stays behind |
+| what it did by the clock | reminders that are paused. `harness reminders hal resume "routine 1"` lets one come. What comes once has its time, unless that is over. What comes so many times, or only starts a program, stays behind |
 | the time zone | `zone` in its settings |
 | MCP servers that are programs | in `servers`, with no tool, and `# server NAME` in its settings, so it is off. A value that may be a key is left out, and its name is kept. `harness servers NAME` starts one and shows its tools |
 | MCP servers on the web | stay behind. They need a `route` at the broker: [settings](settings.md) |
@@ -41,7 +41,7 @@ The folder is `~/.hermes`, `~/.openclaw`, `~/.codex`, `~/.claude`, or a project 
 What is special about each:
 
 - **Hermes 1.0.6.** Each folder in `profiles/` is another agent, and is imported by itself.
-- **OpenClaw 2026.12.19.** It keeps its jobs in a database now, which isn't read. Save what `openclaw automations list --all --json` says as `cron/jobs.json` in that folder, and import again. Each `workspace-NAME/` is another agent.
+- **OpenClaw 2026.12.19.** It keeps its jobs in a database now, `state/openclaw.sqlite`. Only the table of jobs in it is read, by a small reader of our own that takes no lock and writes nothing, and nothing that was said is looked at. Stop OpenClaw first, so that nothing changes meanwhile. If the file can't be read, the report says why, and what to do instead: save what `openclaw automations list --all --json` says as `cron/jobs.json` in that folder, and import again. Each `workspace-NAME/` is another agent.
 - **Codex 0.180.0.** Skills in `~/.agents/skills` are outside its folder and aren't seen.
 - **Claude Code 2.1.357.** Its MCP servers are in `~/.claude.json`, next to the folder. Of that file only the servers are looked at, and it says so.
 
@@ -95,6 +95,17 @@ The world went on since the backup, and nobody who comes back knows how. So noth
 - What an agent was in the middle of ends there: a turn, a payment that waited for your yes, workers, letters it hadn't opened. `restore` lists it, the agent has it as a note, and it is told to ask you before it does any of it again. Of a stranger's messages you only see how many.
 - What comes again, such as every morning at eight, comes next time. What should have come once since then is paused, and `harness reminders` shows it. What you had paused stays so.
 - Agents know nothing of what happened after the backup. If the old home still runs somewhere, stop it, or both do what is planned.
+
+**One agent alone.** `harness backup ada.tar --only ada` has who ada is, her settings and skills, and her life with that of her workers. It has nothing of
+the others, and no models, servers or parts, since those are the home's. One agent can also be taken out of a backup of everyone:
+
+```
+harness stop
+harness restore all.tar --only ada              somebody who was erased, with everybody else as they are
+harness restore all.tar --only ada --as ada-may beside the ada of today, to ask what she knew then
+```
+
+Nobody who is there is replaced. It says what the agent needs and the home hasn't got, such as a model or a part.
 
 The settings of channels have whole paths in them, and get the new ones.
 

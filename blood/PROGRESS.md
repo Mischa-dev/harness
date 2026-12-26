@@ -14,6 +14,7 @@ Rules for this work: no releases, deploys, real accounts or merges without Misch
 - Parts: new tools, commands, routines and whole loops in JavaScript, Python, TypeScript or Rust, without a rebuild. `docs/parts.md`.
 - Seven agents and channels of other kinds on the same interfaces, in `consumers/` and `packs/`: a coder, one that sees one page at a time, a crew, a shop with an agent for every customer, a teammate in Agent Workspace, a mailbox, and the assistant.
 - `evals/` and `weeks/`: whole tasks, tasks that go wrong on the way, tasks on real libraries, six simulated weeks of promises, and the same for Pi, OpenCode, Hermes and OpenClaw. `python3 iq/forward.py` shows what real models have cost, of the $50 they may.
+- For several agents on a server: `harness cost`, `health`, `trace`, `replay` and `report`, all in `harness-keep` and nothing at rest. `docs/operations.md`.
 - Docs. `docs/evidence.md` says what is established and what isn't.
 
 ## Next, most important first
@@ -35,5 +36,5 @@ Rules for this work: no releases, deploys, real accounts or merges without Misch
 - Raise `MARKS` in `agent/marks.blood` when words, passages or rules are cut or told apart differently.
 - Run `make evaluate` on a quiet machine. Times double when something else is building.
 - `blood check` misses some errors that `blood test` and `make` find.
-- New kinds of event go at the end of the enum, or old logs can't be read. Raise `SHAPE` when the state changes.
+- New kinds of event go at the end of the enum, or old logs can't be read, and at the end of `KINDS` in `ops/again.blood`, which is what reports and trails call them. Raise `SHAPE` when the state changes.
 - The fault injection in `full/e2e.py` is random. Run it with `CRASH_RUNS=24` after a change to the host, the log or the loop.

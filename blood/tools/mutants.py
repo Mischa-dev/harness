@@ -313,11 +313,24 @@ MUTANTS = [
     ("a new version lets go of what the old one forbade", "defs/plan.blood", "    for s in still { out.push(\"$s\\n\") }\n", ""),
     ("no limit is less than any", "defs/plan.blood", " && !(free && millionths(a[0].value) == 0)", ""),
     ("an old plan is as good as a new one", "defs/plan.blood", "    if old != now { return \"it would come out differently now\" }\n", ""),
+    ("a report shows a word that somebody wrote as a setting", "full/report.blood", "value != \"\" && value.len() <= 11 &&", "value != \"\" ||"),
+    ("a report shows a folder that isn't of the source", "full/report.blood", "|| !FOLDERS.contains(\" ${word[from..from + slash]} \") {", "{"),
+    ("a report shows every setting", "full/report.blood", "if OPEN.contains(\" ${s.name} \") && is_open(s.value) {", "if true {"),
+    ("another decision counts as the same", "ops/again.blood", "p.was == \"\" || p.was == p.step", "true"),
+    ("a replay goes by the allowance of today", "ops/again.blood", "{ r.rules.reserve = reserve; r.rules.offset = offset }", "{ let _ = (reserve, offset) }"),
+    ("what a reader gives back counts as spent", "ops/walk.blood", "[w.helped(h, day, 0, paid)]", "[w.helped(h, day, 0, 0 - paid)]"),
+    ("a turn that is no more goes on in the tree", "ops/trace.blood", "t.finish(t.turn, at, how)", "let _ = how"),
+    ("one agent alone brings another one's life", "full/one.blood", "taken = harness.core.kind_of(whose) == life &&", "taken ="),
+    ("a page that was never whole is read", "moving/sqlite.blood", "if sum.0 != u32_at(w, at + 16)? || sum.1 != u32_at(w, at + 20)? { break }", ""),
+    ("a database in the middle of something is read", "moving/sqlite.blood", "if !(left ?? []).is_empty() {", "if false {"),
 ]
 
 
 # What only real programs show, and the program that these are in.
-REAL = {"shelves/take.blood": "harness-shelf", "shelves/main.blood": "harness-shelf", "shelves/get.blood": "harness-shelf", "shelves/give.blood": "harness-shelf", "full/part.blood": "harness-part"}
+REAL = {"shelves/take.blood": "harness-shelf", "shelves/main.blood": "harness-shelf", "shelves/get.blood": "harness-shelf", "shelves/give.blood": "harness-shelf", "full/part.blood": "harness-part",
+        "full/one.blood": "harness-keep", "moving/sqlite.blood": "harness-keep"}
+# The words of their tests in full/e2e.py, for those that shelves.py doesn't try.
+TRIED = {"full/one.blood": "one agent alone", "moving/sqlite.blood": "jobs of openclaw"}
 
 
 def run(mutant):
@@ -350,16 +363,16 @@ def run_real(root, name):
     bin.mkdir(parents=True)
     # A program finds the others beside itself, and a link would lead it back to the whole ones.
     for p in ours.iterdir(): shutil.copy(p, bin) if p.name.startswith("harness") and name in REAL else (bin / p.name).symlink_to(p)
-    tests = ["checks/test.py"]
+    tests = [["checks/test.py"]]
     program = REAL.get(name)
-    if name.startswith("prover/"): tests.append("proof/test.py"); program = "harness-prove"
-    elif program: tests = ["full/shelves.py"]
+    if name.startswith("prover/"): tests.append(["proof/test.py"]); program = "harness-prove"
+    elif program: tests = [["full/e2e.py", TRIED[name]] if name in TRIED else ["full/shelves.py"]]
     if program:
         (bin / program).unlink()
         made = subprocess.run(["make", "-s", f"bin/small/{program}", "OUT=bin/small"], cwd=root, capture_output=True, text=True)
         if not (bin / program).exists(): return "doesn't compile: " + (made.stdout + made.stderr)[-600:]
     for t in tests:
-        done = subprocess.run([sys.executable, t], cwd=root, env={**os.environ, "HARNESS_BIN": str(bin)}, capture_output=True, text=True, timeout=900)
+        done = subprocess.run([sys.executable, *t], cwd=root, env={**os.environ, "HARNESS_BIN": str(bin)}, capture_output=True, text=True, timeout=900)
         if done.returncode: return "caught: " + next((l[6:150] for l in done.stdout.splitlines() if l.startswith("FAIL")), "it can't even start")
     return "NOT CAUGHT"
 

@@ -1,0 +1,245 @@
+/// A life as pieces of work inside of each other, each with when it began and ended: a turn, the calls to models in it, the tools
+/// they asked for, the readers of what those brought, workers, checks and jobs.
+namespace harness.ops
+
+/// One piece of work. Times are milliseconds since 1970.
+pub struct Span {
+    /// `turn`, `handoff`, `job`, `model`, `tool`, `reader`, `sorter`, `worker`, `check` or `verdict`.
+    pub kind: str
+    pub name: str = ""
+    /// Whose life it is in, and the number of the event it began with. With `twin` that makes it the only one of its kind.
+    pub life: str = ""
+    pub n: u32 = 0
+    pub twin: u64 = 0
+    /// Its place in the list, or [[NOBODY]].
+    pub parent: u64 = NOBODY
+    pub start: i64 = 0
+    /// 0 while it goes on.
+    pub end: i64 = 0
+    /// Nobody noted when it began, only what happened right before. So it took this long at most.
+    pub at_most: bool = false
+    pub failed: bool = false
+    /// How it ended, in a word or two of ours.
+    pub how: str = ""
+    pub calls: u64 = 0
+    pub use: harness.core.Usage = .{}
+    pub cost: i64 = 0
+    pub model: str = ""
+    pub channel: str = ""
+    pub woke: str = ""
+    /// The number of a call, a worker or a job.
+    pub number: u64 = 0
+    /// What the owner said to it, if it was asked: `yes`, `no` or `asked`.
+    pub yes: str = ""
+    /// It brought words from outside.
+    pub outside: bool = false
+    /// Contents, for whoever asks for them: what went in and what came out.
+    pub given: str = ""
+    pub said: str = ""
+}
+
+pub const NOBODY: u64 = 0xffff_ffff_ffff_ffff
+
+pub struct Tracer {
+    pub spans: Vec<Span> = []
+    pub walk: Walk = .{}
+    /// What was paid for nothing that can be named.
+    pub loose: i64 = 0
+    life: str = ""
+    /// Open ones, by their places in the list.
+    open: Vec<u64> = []
+    turn: u64 = NOBODY
+    model: u64 = NOBODY
+    readers: Vec<u64> = []
+    at: i64 = 0
+}
+
+pub fn Tracer.new(life: str) -> Tracer { Tracer { life: life.clone() } }
+
+priv fn Tracer.begin(mut t: Tracer, n: u32, move s: Span) -> u64 {
+    s.life = t.life.clone()
+    s.n = n
+    t.spans.push(s)
+    t.open.push(t.spans.len() - 1)
+    t.spans.len() - 1
+}
+
+priv fn Tracer.finish(mut t: Tracer, i: u64, at: i64, how: str) {
+    if i == NOBODY || t.spans[i].end != 0 { return }
+    t.spans[i].end = std.num.max<i64>(at, t.spans[i].start)
+    if t.spans[i].how == "" { t.spans[i].how = how.clone() }
+    t.open.retain { o => o != i }
+}
+
+/// The open one of this kind with this number.
+priv fn Tracer.find(t: Tracer, kind: str, number: u64) -> u64 {
+    for i in t.open { if t.spans[i].kind == kind && t.spans[i].number == number { return i } }
+    NOBODY
+}
+
+/// Where work belongs that a job asked for, or the turn if none did.
+priv fn Tracer.under(t: Tracer, job: u64) -> u64 { if job == 0 { t.turn } else { let i = t.find("job", job); if i == NOBODY { t.turn } else { i } } }
+
+/// Whether a call still has something to come.
+priv fn is_open(s: harness.core.State, n: u64) -> bool {
+    for c in s.calls { if c.n == n { return !(c.phase is .Done { .. }) } }
+    for c in s.aside { if c.n == n { return !(c.phase is .Done { .. }) } }
+    false
+}
+
+/// Notes the next event. `n` is its number.
+pub fn Tracer.step(mut t: Tracer, n: u32, e: harness.core.Entry) {
+    let (had_turn, was_asking, numbered, begun, hired) = (t.walk.s.turn is .Some(_), t.walk.s.asking, t.walk.s.numbered, t.walk.s.parts.begun, t.walk.s.hired)
+    let runs = if t.walk.s.turn is .Some(x) { x.job } else { 0 }
+    let said = if !had_turn { [a.text.clone() for a in t.walk.s.inbox if a.read && a.trust != .Outside] } else { [] }
+    let paid = t.walk.step(e)
+    let at = e.at
+    let before = if t.at == 0 { at } else { t.at }
+    t.at = at
+    let after = t.walk.s.turn is .Some(_)
+
+    // From here on it is somebody else.
+    if e.event is .Parted { from } && from != "" { t.spans = []; t.open = []; t.turn = NOBODY; t.model = NOBODY; t.readers = []; t.loose = 0; return }
+
+    if !had_turn && after {
+        let closing = e.event is .Closing
+        t.turn = t.begin(n, .{ kind: if closing { "handoff" } else { "turn" }, start: at, channel: channel_of(t.walk.s.answers_to()), woke: t.walk.woke.clone(), given: std.text.join(said, "\n") })
+    }
+    if t.walk.s.parts.begun > begun {
+        let now_runs = if t.walk.s.turn is .Some(x) { x.job } else { 0 }
+        for j in t.walk.s.parts.jobs.clone() {
+            // One that runs a turn is that turn.
+            if j.n > begun && j.n != now_runs { let _ = t.begin(n, .{ kind: "job", name: "${j.part} ${j.entry}".trim().clone(), number: j.n, start: at, parent: t.turn, channel: channel_of(j.to) }) }
+        }
+    }
+    if !was_asking && t.walk.s.asking {
+        t.model = t.begin(n, .{ kind: "model", start: at, parent: t.under(if t.walk.s.parts.thinks == runs { 0 } else { t.walk.s.parts.thinks }) })
+    }
+    if was_asking && !t.walk.s.asking && t.model != NOBODY {
+        let how = match e.event {
+            .Replied { reply, .. } => {
+                t.spans[t.model].said = reply.words()
+                match reply.stop { .Done => "done", .Calls => "wants tools", .Length => "cut off at the most it may write", .Refused => "refused" }
+            }
+            .Failed { why, .. } => match why { .Busy => "busy or down", .Rejected => "refused by the provider", .Interrupted => "something urgent came", .Lost => "lost in a restart" }
+            .Halted => "you stopped it"
+            _ => "ended"
+        }
+        t.spans[t.model].failed = !(e.event is .Replied { .. })
+        t.finish(t.model, at, how)
+    }
+    for c in both_of(t.walk.s) {
+        if c.n > numbered { let _ = t.begin(n, .{ kind: "tool", name: c.name.clone(), number: c.n, twin: c.n, start: at, at_most: true, parent: t.under(if c.job() == runs { 0 } else { c.job() }), given: c.arguments.clone() }) }
+    }
+    let i = match e.event {
+        .Started { call, .. } | .Fetched { call, .. } | .Held { call, .. } | .Answered { call, .. } | .Acts { call, .. } | .Finished { call, .. } => t.find("tool", call)
+        .Returned { worker, .. } | .Dismissed { worker } => t.find("worker", worker)
+        .Settled { job, .. } => t.find("job", job)
+        _ => NOBODY
+    }
+    if i != NOBODY {
+        match e.event {
+            .Started { .. } if t.spans[i].at_most => { t.spans[i].start = at; t.spans[i].at_most = false }
+            .Fetched { .. } => t.spans[i].outside = true
+            .Held { .. } => t.spans[i].yes = "asked"
+            .Answered { yes, .. } => t.spans[i].yes = if yes { "yes" } else { "no" }
+            .Acts { held_back: true, .. } => t.spans[i].how = "held back, as it was done before"
+            .Finished { text, failed, .. } | .Settled { failed, words: text, .. } => {
+                t.spans[i].failed = failed
+                t.spans[i].said = text.clone()
+                t.finish(i, at, if failed { "failed" } else { "done" })
+            }
+            .Returned { text, .. } => { t.spans[i].said = text.clone(); t.finish(i, at, "done") }
+            .Dismissed { .. } => t.finish(i, at, "let go")
+            _ => {}
+        }
+    }
+    match e.event {
+        .Spent { cost, .. } if cost != 0 => t.helped(n, at, cost > 0, paid)
+        .Hired { worker } if t.walk.s.hired > hired => { let _ = t.begin(n, .{ kind: "worker", number: worker.n, start: at, parent: t.turn, given: worker.task.clone() }) }
+        .Checked { found, .. } => {
+            let i = t.begin(n, .{ kind: "check", name: found.name.clone(), start: before, at_most: true, parent: t.turn, failed: found.outcome is .Failed, said: found.said.clone() })
+            t.finish(i, at, match found.outcome { .Open => "open", .Passed => "passed", .Failed => "failed", .Unclear => "unclear", .Waits => "waits for you" })
+        }
+        .Judged { check, yes, .. } => { let i = t.begin(n, .{ kind: "verdict", name: check.clone(), start: at, parent: t.turn }); t.finish(i, at, if yes { "you said yes" } else { "you said no" }) }
+        .Accepted { .. } => { let i = t.begin(n, .{ kind: "verdict", start: at, parent: t.turn }); t.finish(i, at, "you took it as it is") }
+        _ => {}
+    }
+    for p in paid { t.pay(p, p.kind == "worker") }
+    // What ended in some other way, such as with a turn that was stopped.
+    for i in t.open.clone() {
+        let gone = match t.spans[i].kind {
+            "tool" => !is_open(t.walk.s, t.spans[i].number)
+            "job" => !t.walk.s.parts.jobs.any({ j => j.n == t.spans[i].number })
+            "worker" => !t.walk.s.workers.any({ w => w.n == t.spans[i].number })
+            _ => false
+        }
+        if gone { t.spans[i].failed = t.spans[i].yes != "no"; t.finish(i, at, if t.spans[i].yes == "no" { "you said no" } else { "stopped" }) }
+    }
+    if had_turn && !after {
+        let how = match e.event { .Halted => "you stopped it", .GaveUp => "gave up", .Parked { .. } => "goes on later", .Parted { .. } => "stopped", .Failed { .. } => "no answer", _ => "done" }
+        t.spans[t.turn].failed = e.event is .GaveUp || e.event is .Failed { .. }
+        t.finish(t.turn, at, how)
+        t.turn = NOBODY
+    }
+}
+
+priv fn both_of(s: harness.core.State) -> Vec<harness.core.Call> { let out = s.calls.clone(); for c in s.aside { out.push(c.clone()) }; out }
+
+/// Readers and sorters begin with what they may cost, and end with what they didn't need.
+priv fn Tracer.helped(mut t: Tracer, n: u32, at: i64, begins: bool, paid: Vec<Paid>) {
+    if begins {
+        // Those from before never came back.
+        for i in t.readers.clone() { t.spans[i].failed = true; t.finish(i, at, "lost") }
+        t.readers = []
+        for k in 0..t.walk.helpers.len() {
+            let h = t.walk.helpers[k].clone()
+            let tool = if h.call == 0 { NOBODY } else { t.find("tool", h.call) }
+            t.readers.push(t.begin(n, .{ kind: h.kind.clone(), name: h.about.clone(), twin: k, start: at, parent: if tool == NOBODY { t.turn } else { tool }, channel: h.channel.clone(), calls: 1 }))
+        }
+    }
+    for p in paid {
+        if p.nth >= t.readers.len() { t.loose += p.cost; continue }
+        t.spans[t.readers[p.nth]].cost += p.cost
+        if !begins { t.finish(t.readers[p.nth], at, "done") }
+    }
+    if !begins { t.readers = t.readers[std.num.min<u64>(paid.len(), t.readers.len())..].to_vec() }
+}
+
+/// Puts the money for a call or a worker where the work is.
+priv fn Tracer.pay(mut t: Tracer, p: Paid, worker: bool) {
+    if p.kind == "reader" || p.kind == "sorter" { return }
+    let i = if p.kind == "worker" { t.worker(p.worker) } else if p.kind == "other" { NOBODY } else { t.model }
+    if i == NOBODY { t.loose += p.cost; return }
+    t.spans[i].cost += p.cost
+    if worker { return }
+    t.spans[i].calls += p.calls
+    t.spans[i].use = p.use
+    t.spans[i].model = p.model.clone()
+}
+
+/// The last one with this number.
+priv fn Tracer.worker(t: Tracer, n: u64) -> u64 {
+    let last = NOBODY
+    for i in 0..t.spans.len() { if t.spans[i].kind == "worker" && t.spans[i].number == n { last = i } }
+    last
+}
+
+/// Puts what a worker did itself below what its boss knows of it.
+pub fn Tracer.graft(mut t: Tracer, worker: u64, theirs: Tracer) {
+    let top = t.worker(worker)
+    if top == NOBODY { return }
+    let base = t.spans.len()
+    for s in theirs.spans {
+        t.spans[top].cost -= s.cost
+        t.spans.push(Span { parent: if s.parent == NOBODY { top } else { s.parent + base }, ..s.clone() })
+    }
+    t.spans[top].cost -= theirs.loose
+    t.loose += theirs.loose
+}
+
+/// The one that all of it is part of.
+pub fn Tracer.root_of(t: Tracer, i: u64) -> u64 { let at = i; while t.spans[at].parent != NOBODY { at = t.spans[at].parent }; at }
+
+/// All that was paid.
+pub fn Tracer.sum(t: Tracer) -> i64 { let n = t.loose; for s in t.spans { n += s.cost }; n }

@@ -47,12 +47,16 @@ harness hook SETTINGS         let other systems wake an agent, with signed webho
 harness page [HOST ...]       an MCP server that reads web pages, for the settings in `servers`
 harness completion SHELL      for bash, zsh or fish
 harness help TOPIC            more about chat, keys, models, memory, money, web, scripts, files
+harness help server           cost, health, trace, replay, report: for several agents on a server
 """
 
 pub const VERSION: str = "0.1.0"
 
 /// What the program `chat` does. It is one of its own, so that a harness nobody sits at has none of it.
 const FACE: str = " chat ask log usage memory export model key new doctor talk "
+
+/// What `harness-keep` does, for a home that is there.
+const KEEP: str = " copy reminders backup service restart remove rename cost health trace replay report "
 
 /// And what `harness-shelf` does.
 const SHELF: str = " shelf search pin unpin rollback diff audit doctor export import publish "
@@ -89,6 +93,7 @@ pub fn main() -> u8 {
                 if command == "chat" || command == "ask" || command == "talk" { ensure_running(root)? }
                 become("chat", if given == 0 { ["chat"] } else { args.clone() })?
             }
+            if KEEP.contains(" $command ") { become("harness-keep", args.clone())? }
             match command {
                 "status" if given <= 1 => status(root)?
                 "line" if given == 2 => return line(root, args[1])?
@@ -101,13 +106,10 @@ pub fn main() -> u8 {
                 "part" => return part(root, args)?
                 // `harness part set` is another one, and both end up in the same program.
                 "set" => { let more: Vec<str> = ["settings"]; for a in args[1..] { more.push(a.clone()) }; become("harness-part", more)? }
-                "copy" | "reminders" | "backup" | "service" | "restart" => become("harness-keep", args.clone())?
                 "proof" => become("harness-prove", args.clone())?
                 "check" if given == 1 => become("harness-part", ["check-home"])?
                 "up" if given == 1 => ensure_running(root)?
                 "start" if given == 1 => start(root)?
-                "remove" if given == 2 => become("harness-keep", args.clone())?
-                "rename" if given == 3 => become("harness-keep", args.clone())?
                 "stop" if given == 1 => stop(root)?
                 "help" | "--help" | "-h" => say(USAGE)
                 _ => {

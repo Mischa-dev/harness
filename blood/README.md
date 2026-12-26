@@ -45,6 +45,7 @@ harness                                 # asks whose model and which, tries it, 
 | to teach it something new | `harness part new NAME`, and the [guide to parts](docs/parts.md) |
 | an agent from a folder or from Git | `harness agent install SOURCE`, and [how to write one](docs/agents.md) |
 | to know what is wrong | `harness doctor` |
+| several agents on a server | [`harness cost`, `health`, `trace`, `replay` and `report`](docs/operations.md) |
 
 In a conversation, enter sends, also in the middle of its work. Esc stops it. `y` or `n` answers what it asks, and `/always` is a yes for good. `/` shows the commands, and `/help` the keys.
 
@@ -138,5 +139,6 @@ store/                   everything that ever happened to anyone
 - [docs/evidence.md](docs/evidence.md): what is established, tested and only assumed
 - [docs/limits.md](docs/limits.md): what isn't Blood, what is missing, weak spots
 - [docs/journal.md](docs/journal.md): how it got small and fast, with the mistakes. [docs/experiments.md](docs/experiments.md) has what was tried before that
+- [docs/operations.md](docs/operations.md): what they cost, whether they are well, what a turn did, and a file for a bug report
 - [docs/moving.md](docs/moving.md): coming from Hermes, OpenClaw or an earlier version
 - [PROGRESS.md](PROGRESS.md): where the work stands

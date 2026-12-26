@@ -26,10 +26,11 @@ Package {
         Dep { name: "hands", caps: [.Clock, .Fs, .Process, .Random], allow_ffi: true },
         Dep { name: "host", caps: [.Clock, .Fs, .Net, .Random, .Scheduler], allow_ffi: true },
         Dep { name: "moving", caps: [.Fs] },
+        Dep { name: "ops" },
         Dep { name: "mcp", caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler] },
         Dep { name: "page", caps: [.Clock, .Env, .Net, .Process, .Scheduler, .Stdio] },
         Dep { name: "online", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] },
     ]
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
-    ffi: Ffi {}
+    ffi: Ffi { symbols: ["statvfs"] }
 }
