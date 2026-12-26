@@ -69,8 +69,15 @@ priv fn serve(move settings: Settings, file: str, child: bool) needs { Computer 
     listening?
 }
 
+/// Kept from before there is a socket until this program has ended, so there is only one broker at this place. A socket can't tell
+/// that by itself: before it listens it looks like a dead one, and whoever removed it lost its own to the first one's end.
+priv fn take_seat(path: str) needs { std.os.Libc } fails { std.os.Errno } {
+    let file = std.os.into_raw(std.os.open("$path.lock", std.os.O_RDWR | std.os.O_CREAT | std.os.O_CLOEXEC, 0o600)?)
+    let _ = std.os.Libc.flock(file, std.os.LOCK_EX | std.os.LOCK_NB) catch { _ => fail std.os.Errno { code: std.os.EADDRINUSE } }
+}
+
 priv fn Broker.start(mut b: Broker) needs { Computer } fails { std.os.Errno } {
-    if b.socket() is .Some(path) { remove_dead_socket(path)? }
+    if b.socket() is .Some(path) { take_seat(path)?; remove_dead_socket(path)? }
     // The socket is created closed to others. With other users allowed, anyone may knock, and the
     // check of who is calling keeps the rest out.
     let old = Process.umask(if b.serves_others() { 0o111 } else { 0o177 })

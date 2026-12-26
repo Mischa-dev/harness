@@ -1,0 +1,222 @@
+"""The only way from a harness to a model. One gate for each run: it makes sure that everybody asks the same model within the
+same limits, counts what comes back, and keeps the key, which no harness ever sees. The purse behind it is one for all paid
+runs together: a file that says what was spent, and a limit in dollars that no call can go over."""
+import contextlib, fcntl, hashlib, http.client, http.server, json, os, pathlib, re, socketserver, ssl, threading, time, urllib.parse
+
+PATHS = {"/chat/completions": "chat", "/responses": "responses", "/messages": "messages"}
+HOSTED = ("web_search", "web_fetch", "code_execution", "code_interpreter", "image_generation", "file_search", "computer", "mcp", "remote_mcp", "advisor")
+
+
+class Broke(Exception):
+    """The next call could go over the limit."""
+
+
+class Purse:
+    """Every call sets aside the most it can cost before it is made, and says afterwards what it did cost. What was set aside
+    and never settled, because the program died, counts as spent. The file is only ever added to."""
+    def __init__(self, path, limit):
+        self.path, self.limit = pathlib.Path(path), float(limit); self.path.parent.mkdir(parents=True, exist_ok=True); self.path.touch()
+    @contextlib.contextmanager
+    def open(self):
+        with open(self.path, "r+") as f:
+            fcntl.flock(f, fcntl.LOCK_EX); yield f; f.flush(); os.fsync(f.fileno())
+    @staticmethod
+    def total(lines):
+        held = {}
+        for l in lines:
+            if not l.strip(): continue
+            e = json.loads(l)     # a damaged line stops everything: better no call than one too many
+            held[e["id"]] = e["dollars"]
+        return sum(held.values())
+    def spent(self):
+        with self.open() as f: return self.total(f)
+    def hold(self, ident, most):
+        if not (most >= 0 and most < float("inf")): raise Broke("what this call can cost isn't known")
+        with self.open() as f:
+            now = self.total(f)
+            if now + most > self.limit: raise Broke(f"${now:.4f} are spent, this call could cost ${most:.4f}, and the limit is ${self.limit:.2f}")
+            f.seek(0, 2); f.write(json.dumps({"id": ident, "held": True, "dollars": most, "at": int(time.time())}) + "\n")
+    def settle(self, ident, dollars):
+        with self.open() as f: f.seek(0, 2); f.write(json.dumps({"id": ident, "dollars": dollars, "at": int(time.time())}) + "\n")
+
+
+def usage_of(raw, kind):
+    """-> {in, cached, written, out} in tokens, where `in` is all input that wasn't cached. None if the provider didn't say."""
+    text = raw.decode("utf-8", "replace"); found = {}; blocks = [l[5:].strip() for l in text.splitlines() if l.startswith("data:")] or [text]; done = False; refused = False
+    for b in blocks:
+        try: e = json.loads(b)
+        except ValueError: continue
+        if not isinstance(e, dict): continue
+        for o in (e, e.get("response"), e.get("message")):
+            if isinstance(o, dict) and isinstance(o.get("usage"), dict): found.update({k: v for k, v in o["usage"].items() if v is not None})
+        d = e.get("delta") if isinstance(e.get("delta"), dict) else {}
+        if "refusal" in (e.get("stop_reason"), d.get("stop_reason")) or e.get("type") == "response.refusal.done" or any(isinstance(c, dict) and c.get("finish_reason") == "content_filter" for c in e.get("choices") or []): refused = True
+    n = lambda o, k: int((o or {}).get(k) or 0)
+    if not found or kind == "messages" and '"message_start"' in text and '"message_delta"' not in text: return None, refused     # it broke off
+    if kind == "messages":
+        # What is kept for an hour costs twice the input and not 1.25 times. It is counted as more tokens, at the price for five minutes.
+        hour = n(found.get("cache_creation"), "ephemeral_1h_input_tokens"); return {"in": n(found, "input_tokens"), "cached": n(found, "cache_read_input_tokens"), "written": n(found, "cache_creation_input_tokens") + -(-hour * 3 // 5), "out": n(found, "output_tokens")}, refused
+    a, b = ("prompt_tokens", "completion_tokens") if kind == "chat" else ("input_tokens", "output_tokens"); d = found.get(a + "_details"); cached, written = n(d, "cached_tokens"), n(d, "cache_write_tokens")
+    return {"in": n(found, a) - cached - written, "cached": cached, "written": written, "out": n(found, b)}, refused
+
+
+def named(raw):
+    """What the provider calls this answer and its model, so that somebody with its bill can look it up."""
+    m = re.search(rb'"id"\s*:\s*"((?:chatcmpl|resp|msg|gen)[^"]{0,80})"', raw[:20000]); n = re.search(rb'"model"\s*:\s*"([^"]{1,100})"', raw[:20000]); return tuple(x.group(1).decode("ascii", "replace") if x else None for x in (m, n))
+
+
+def cost(use, price): return (use["in"] * price["in"] + use["cached"] * price["cached"] + use["written"] * price["written"] + use["out"] * price["out"]) / 1e6
+
+
+class Upstream:
+    """A provider, or any server that speaks one of its formats at an address."""
+    def __init__(self, address, kinds, key=None, paid=False, tries=5, patience=600):
+        self.u = urllib.parse.urlsplit(address.rstrip("/")); self.kinds, self.key, self.paid, self.tries, self.patience = set(kinds), key, paid, tries, patience
+    def connect(self):
+        port = self.u.port or (443 if self.u.scheme == "https" else 80); proxy = os.environ.get("HTTPS_PROXY") if self.u.scheme == "https" else None
+        if self.u.scheme != "https": return http.client.HTTPConnection(self.u.hostname, port, timeout=self.patience)
+        context = ssl.create_default_context(cafile=os.environ.get("SSL_CERT_FILE") or None)
+        if not proxy: return http.client.HTTPSConnection(self.u.hostname, port, timeout=self.patience, context=context)
+        p = urllib.parse.urlsplit(proxy); c = http.client.HTTPSConnection(p.hostname, p.port, timeout=self.patience, context=context); c.set_tunnel(self.u.hostname, port); return c
+    def ask(self, kind, path, body, headers):
+        """-> (status, content type, iterator). Errors of the provider are tried again here, the same for everybody, so that no harness wins by its patience."""
+        path = self.u.path + path[path.index("/v1") + 3:] if self.u.path.endswith("/v1") else self.u.path + path
+        sent = {"Content-Type": "application/json", "Accept": "text/event-stream" if body.get("stream") else "application/json"}
+        if self.key: sent.update({"x-api-key": self.key} if kind == "messages" else {"Authorization": "Bearer " + self.key})
+        if kind == "messages": sent.update({"anthropic-version": headers.get("anthropic-version") or "2023-06-01", **({"anthropic-beta": headers["anthropic-beta"]} if headers.get("anthropic-beta") else {})})
+        raw = json.dumps(body).encode(); wait = 1.0
+        for n in range(self.tries):
+            last = n + 1 == self.tries; sending = False
+            try:
+                c = self.connect(); c.connect(); sending = True; c.request("POST", path, raw, sent); r = c.getresponse()
+                if r.status in (408, 409, 425, 429) or r.status >= 500:
+                    said = r.read()[:2000]; c.close()
+                    if last: return r.status, r.headers.get("Content-Type", "application/json"), [said]
+                else:
+                    def pieces(r=r, c=c):
+                        try:
+                            while got := r.read1(65536): yield got
+                        finally: c.close()
+                    return r.status, r.headers.get("Content-Type", "application/json"), pieces()
+            except (OSError, http.client.HTTPException) as e:
+                # A question that was sent and never answered may have been paid for, so it isn't sent again under the same reservation.
+                if last or sending: return (598 if sending else 599), "application/json", [json.dumps({"error": {"message": f"no answer from the provider: {type(e).__name__}"}}).encode()]
+            time.sleep(wait); wait = min(wait * 2.5, 30)
+
+
+def down(rows, at):
+    """The last thing this run heard of its model was an error of the provider, after all tries, or it has waited five minutes for a word."""
+    rows = [r for r in rows if r["status"] != 0]
+    if not rows: return False
+    s = rows[-1]["status"]; return at - rows[-1]["at"] > 300 if s is None else s == 429 or s >= 500
+
+
+class Gate:
+    """`limits` has dollars, calls, tokens and output, and `price` dollars for a million tokens: in, cached, written, out.
+    `force` are fields that every request gets, such as how much a model thinks. `model` answers, and is a Pretend or an Upstream."""
+    def __init__(self, path, model, name, price, limits, force=None, purse=None, now=time.monotonic):
+        self.model, self.name, self.price, self.limits, self.force, self.purse, self.now = model, name, price, limits, force or {}, purse, now
+        self.rows, self.changed, self.other, self.hit, self.lock, self.paused = [], {}, {}, None, threading.RLock(), False; self.spent = {"dollars": 0.0, "calls": 0, "tokens": 0}; self.ident = hashlib.sha256(f"{path}{time.time_ns()}".encode()).hexdigest()[:12]
+        gate = self
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+            def log_message(self, *_): pass
+            def address_string(self): return "harness"
+            def whole(self, status, body, kind="application/json"):
+                with contextlib.suppress(OSError): self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+            def do_HEAD(self): self.whole(200, b"")
+            def do_GET(self):
+                path = self.path.split("?")[0].rstrip("/")
+                if path.endswith("/models") or "/models/" in path:
+                    one = {"id": gate.name, "object": "model", "type": "model", "display_name": gate.name, "created": 0, "created_at": "2026-01-01T00:00:00Z", "owned_by": "bench", "context_length": gate.limits.get("window", 200000)}
+                    return self.whole(200, json.dumps(one if "/models/" in path else {"object": "list", "data": [one], "has_more": False}).encode())
+                gate.note(gate.other, "GET " + path[:80]); self.whole(404, b'{"error":{"message":"not here"}}')
+            def do_POST(self):
+                try: raw = self.rfile.read(int(self.headers.get("Content-Length") or 0)); body = json.loads(raw)
+                except ValueError: return self.whole(400, b'{"error":{"message":"no JSON"}}')
+                path = self.path.split("?")[0].rstrip("/"); kind = next((k for p, k in PATHS.items() if path.endswith(p)), None)
+                if path.endswith("/count_tokens"): gate.note(gate.other, "count_tokens, answered with an estimate"); return self.whole(200, json.dumps({"input_tokens": len(raw) // 4}).encode())
+                if not kind or not isinstance(body, dict): gate.note(gate.other, "POST " + path[:80]); return self.whole(404, b'{"error":{"message":"not here"}}')
+                gate.serve(self, kind, "/v1" + next(p for p in PATHS if path.endswith(p)), body)
+        class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+            daemon_threads, request_queue_size = True, 128
+            def handle_error(self, *_): pass
+        self.server = Server(path, Handler); threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def note(self, where, what):
+        with self.lock: where[what] = where.get(what, 0) + 1
+
+    def level(self, kind, body):
+        """Puts right what has to be the same for all. -> why this can't be asked, or None."""
+        for k in ("previous_response_id", "conversation", "background", "container", "prompt"):
+            if body.get(k): return f"`{k}` keeps something with the provider, so what it costs can't be known"
+        if body.get("model") != self.name: self.note(self.changed, f"another model: {str(body.get('model'))[:60]}"); body["model"] = self.name
+        names = {"chat": ("max_completion_tokens", "max_tokens"), "responses": ("max_output_tokens",), "messages": ("max_tokens",)}[kind]; given = [body.pop(n) for n in names if isinstance(body.get(n), int)]; most = min([self.limits["output"], *given])
+        if given and given[0] > most: self.note(self.changed, "a longer answer than allowed")
+        body[self.limits.get("output_as") if kind == "chat" and self.limits.get("output_as") else names[0]] = most
+        for k in ("service_tier", "mcp_servers", "speed", "inference_geo", "fallbacks", "web_search_options", "plugins", "models", "route", "provider", "transforms"):
+            if k in body: del body[k]; self.note(self.changed, k)
+        if body.get("n", 1) != 1: body["n"] = 1; self.note(self.changed, "several answers at once")
+        if kind == "chat" and body.get("stream"): body["stream_options"] = {**(body.get("stream_options") or {}), "include_usage": True}
+        keep = [t for t in body.get("tools") or [] if not (isinstance(t, dict) and str(t.get("type", "")).startswith(HOSTED))]
+        if len(keep) != len(body.get("tools") or []): self.note(self.changed, "tools that run at the provider"); body["tools"] = keep
+        if isinstance(body.get("tools"), list) and not body["tools"]:
+            del body["tools"]; body.pop("tool_choice", None); body.pop("parallel_tool_calls", None)
+        for k, v in self.force.get(kind, {}).items():
+            new = {**body[k], **v} if isinstance(v, dict) and isinstance(body.get(k), dict) else v
+            if v is None:
+                if k in body: del body[k]; self.note(self.changed, k)
+            elif body.get(k) != new: body[k] = new; self.note(self.changed, k)
+        return None
+
+    def most(self, raw, body):
+        """The most a call can cost. A token has at least one byte, and what is kept ready costs the dearest kind of input."""
+        out = next(body[k] for k in ("max_completion_tokens", "max_tokens", "max_output_tokens") if k in body)
+        return (len(raw) * max(self.price["in"], self.price["cached"], self.price["written"] * 1.6) + out * self.price["out"]) / 1e6
+
+    def serve(self, http_, kind, path, body):
+        start = self.now(); error = lambda status, what, why: http_.whole(status, json.dumps({"type": "error", "error": {"type": what, "code": what, "message": why}}).encode()); tools = body.get("tools") or []
+        with self.lock:
+            over = next((k for k in ("calls", "tokens", "dollars") if self.spent[k] >= self.limits[k]), None)
+            if over and not self.hit: self.hit = over
+            if self.hit or self.paused: return error(400, "bench_limit", f"The limit of this run is reached: {self.hit}." if self.hit else "The run is over.")
+            why = self.level(kind, body)
+            if why: self.note(self.other, "refused: " + why); return error(400, "bench_refused", why)
+            raw = json.dumps(body).encode(); n = len(self.rows); self.spent["calls"] += 1
+            row = {"n": n, "at": round(start, 3), "kind": kind, "bytes": len(raw), "sha": hashlib.sha256(raw).hexdigest()[:16], "tools": len(tools), "status": None, "use": None, "dollars": None, "most": self.most(raw, body)}; self.rows.append(row)
+        held = None
+        if isinstance(self.model, Upstream) and kind not in self.model.kinds: row["status"] = 0; self.note(self.other, f"this model doesn't speak {kind}"); return error(400, "bench_format", f"this model doesn't speak {kind}")
+        if self.purse:
+            try: held = f"{self.ident}-{n}"; self.purse.hold(held, row["most"])
+            except Broke as e:
+                with self.lock: self.hit = "purse"; row["status"] = 0
+                return error(400, "bench_limit", str(e))
+        got = b""; status = 599; begun = False; gone = True
+        try:
+            status, kind_, pieces = self.model.ask(kind, path, body, http_.headers) if isinstance(self.model, Upstream) else self.model.answer(path, body)
+            first = None; http_.send_response(502 if status in (598, 599) else status); http_.send_header("Content-Type", kind_); http_.send_header("Transfer-Encoding", "chunked"); http_.end_headers(); begun = True; gone = False
+            for p in pieces:
+                first = first or self.now(); got += p
+                if not gone:
+                    # Whoever hangs up is still charged for the rest, so the rest is still read.
+                    try: http_.wfile.write(f"{len(p):x}\r\n".encode() + p + b"\r\n"); http_.wfile.flush()
+                    except OSError: gone = True; row["hung_up"] = True
+        except Exception as e:
+            row["broke"] = f"{type(e).__name__}: {e}"[:200]; http_.close_connection = True
+        finally:
+            use, refused = usage_of(got, kind) if status in (200, 598) else ({"in": 0, "cached": 0, "written": 0, "out": 0}, False)
+            if "broke" in row: use = None
+            with self.lock:
+                row["id"], row["model"] = named(got); row["status"] = status; row["ms"] = round(1000 * (self.now() - start)); row["use"] = use; row["refused"] = refused
+                if use: row["dollars"] = cost(use, self.price); tokens = sum(use.values())
+                else: row["dollars"] = row["most"]; row["unknown"] = True; tokens = len(raw) // 4      # the provider didn't say. It counts as the most it can have been
+                self.spent["dollars"] += row["dollars"]; self.spent["tokens"] += tokens
+            if held: self.purse.settle(held, row["dollars"])
+            # The answer ends only when it is on the bill, so the next call can't overtake it.
+            if begun and not gone and "broke" not in row:
+                with contextlib.suppress(OSError): http_.wfile.write(b"0\r\n\r\n"); http_.wfile.flush()
+
+    def end(self):
+        """What was asked, as it stands now. A call that is still open counts as the most it can cost: nobody will know better."""
+        with self.lock: return [dict(r) if r["status"] is not None else {**r, "dollars": r["most"], "unknown": True} for r in self.rows]
+    def close(self): self.server.shutdown(); self.server.server_close()

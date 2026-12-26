@@ -45,13 +45,15 @@ priv fn start_broker(settings: str, socket: str, mut all: Vec<std.sys.IoChild>) 
     let options = std.sys.SpawnOptions { stdout: .Null, stderr: .Inherit, ..std.sys.SpawnOptions.piped() }
     all.push_linear(std.sys.spawn_io(command, options)?)
     let pause: i64 = 10
+    let waited: i64 = 0
     // 10 seconds and more, because a machine that is busy may need some for this. One that ends is seen at once.
     for _ in 0..50_000u64 {
         if answers(socket) { return true }
         if all[0].try_wait()? is .Some(end) {
-            if !(end is .Code(SEAT_TAKEN)) || pause > 640 { return false }
+            if !(end is .Code(SEAT_TAKEN)) || waited > 10_000 { return false }
             std.sys.Clock.sleep(std.time.millis(pause))
-            pause *= 2
+            waited += pause
+            pause = std.num.min<i64>(pause * 2, 1_000)
             let gone = std.mem.replace(mut all, Vec.new_linear<std.sys.IoChild>())
             gone.drain_with { move c => std.sys.IoChild.abort(move c) }
             all.push_linear(std.sys.spawn_io(command, options)?)
