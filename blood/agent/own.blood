@@ -91,7 +91,7 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
             let (to, words) = (text(args, "to"), text(args, "text"))
             if !me.by_runtime { words = harness.core.unsealed(words) }
             let back = me.state.answers_to()
-            if !harness.core.is_owner(to) { Outlet.deliver(me.key, to, words, back)?; return .Some(did("Sent.", [])) }
+            if !harness.core.is_owner(to) { Outlet.deliver(me.key, to, words, back)?; return .Some(did(if to == back && !me.by_runtime { harness.core.ANSWERED } else { "Sent." }, [])) }
             let asked = me.by_runtime || harness.core.is_owner(back)
             let urgent = if args.get_view("urgent") is .Some(v) { v.as_bool() ?? false } else { false }
             if !asked && me.state.owner_free_at(me.rules, me.now, urgent) is .Some(at) { return .Some(keep(words, at, me)) }
