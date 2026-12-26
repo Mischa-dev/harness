@@ -328,7 +328,7 @@ priv fn add_part(root: str, copies: str, from: str, agent: str, note: str) needs
 }
 
 /// The mark of what is here now, or empty.
-priv fn mark_here(root: str, part: str) -> str needs { std.sys.Fs } {
+fn mark_here(root: str, part: str) -> str needs { std.sys.Fs } {
     let mark: Result<str, harness.parts.Broken> = try { harness.parts.Found.at(place_of(root, part), true)?.mark()? }
     mark.ok() ?? ""
 }

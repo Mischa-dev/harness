@@ -95,6 +95,17 @@ The world went on since the backup, and nobody who comes back knows how. So noth
 - What comes again, such as every morning at eight, comes next time. What should have come once since then is paused, and `harness reminders` shows it. What you had paused stays so.
 - Agents know nothing of what happened after the backup. If the old home still runs somewhere, stop it, or both do what is planned.
 
+**One agent alone.** `harness backup ada.tar --only ada` has who ada is, her settings and skills, and her life with that of her workers. It has nothing of
+the others, and no models, servers or parts, since those are the home's. One agent can also be taken out of a backup of everyone:
+
+```
+harness stop
+harness restore all.tar --only ada              somebody who was erased, with everybody else as they are
+harness restore all.tar --only ada --as ada-may beside the ada of today, to ask what she knew then
+```
+
+Nobody who is there is replaced. It says what the agent needs and the home hasn't got, such as a model or a part.
+
 The settings of channels have whole paths in them, and get the new ones.
 
 For a backup every night, `cron` or a timer of systemd can call it with the same name each time. The harness has none of its own.

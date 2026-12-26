@@ -276,3 +276,54 @@ def test_a_report_about_what_is_wrong_has_nothing_of_anyones_in_it():
     finally:
         h.close()
         if os.path.exists(h.path + "-report"): os.remove(h.path + "-report")
+
+def test_one_agent_alone_is_backed_up_and_comes_back_beside_the_others():
+    due, at = soon(60)
+    def brain(a):
+        if a.messages[-1]["role"] == "tool": return say("ok")
+        n = last_words(a)
+        if "plan it" in n: return {"calls": [("remind", dict(key="water", text="water the plants", at=due, repeat="daily")), ("remember", dict(key="color", text="likes blue"))]}
+        if "have it dug" in n: return call("delegate", task="dig")
+        return say("dug" if "You are a worker" in a.system else "I know: " + " ".join(sorted(set(re.findall("SECRET[A-Z]+", a.all)))))
+    h = Home(brain); other = None
+    try:
+        file, whole = os.path.dirname(h.path) + "/ada.tar", os.path.dirname(h.path) + "/all.tar"
+        assert h.run("new", "bob").returncode == 0 and h.run("rename", "bob", "kim").returncode == 0 and h.run("new", "bob").returncode == 0
+        c = h.start() if not os.path.exists(h.path + "/harness.sock") else Client(h.path + "/harness.sock")
+        c.ask("SECRETADA"); c.ask("plan it"); c.ask("have it dug"); c.ask("SECRETBOB", name="bob"); c.ask("SECRETKIM", name="kim"); time.sleep(0.5)
+        out = h.run("backup", file, "--only", "ada"); assert out.returncode == 0 and "1 agent in" in out.stdout and "Models, keys, servers" in out.stdout, out
+        raw = open(file, "rb").read(); assert b"SECRETADA" in raw and b"SECRETBOB" not in raw and b"SECRETKIM" not in raw and KEY.strip().encode() not in raw
+        assert not re.search("bob|kim", subprocess.run(["tar", "tf", file], capture_output=True, text=True).stdout)
+        out = h.run("backup", whole); assert out.returncode == 0 and "3 agents in" in out.stdout, out
+        c.ask("SECRETLATER")
+        assert "is running" in h.run("restore", file, "--as", "old").stderr
+        c.close(); h.run("stop"); h.stop(); before = tree(h.path)
+        # Nobody is replaced, and what can't be done changes nothing.
+        for words, why in ((("restore", file), "already an agent"), (("restore", file, "--replace"), "Nobody is replaced"), (("restore", file, "--only", "bob"), "no bob in this"), (("restore", whole, "--only", "../x", "--as", "x"), "There is no"), (("restore", file, "--as", "../x"), "A name has"), (("backup", file, "--only", "nobody"), "no agent")):
+            out = h.run(*words); assert out.returncode == 1 and why in out.stderr, (words, out)
+        assert tree(h.path) == before
+        # As it was then, beside the one of now. The others are as they were, also the one that has the life of another name.
+        out = h.run("restore", file, "--as", "old"); assert out.returncode == 0 and "both do what was planned" in out.stdout, out
+        out = h.run("restore", whole, "--only", "kim", "--as", "kim2"); assert out.returncode == 0, out
+        c = h.start(); known = {n: c.ask("what do you know?", name=n) for n in ("ada", "old", "bob", "kim", "kim2")}
+        assert known == {"ada": "I know: SECRETADA SECRETLATER", "old": "I know: SECRETADA", "bob": "I know: SECRETBOB", "kim": "I know: SECRETKIM", "kim2": "I know: SECRETKIM"}, known
+        assert "water the plants" in h.run("reminders", "old").stdout and h.run("replay", "old").returncode == 0 and h.run("doctor").returncode == 0
+        # It was erased by mistake, and comes back by its own name from the backup of everyone.
+        assert h.run("remove", "ada", stdin="ada\n").returncode == 0; c.close(); h.stop(); shutil.rmtree(h.agent)
+        out = h.run("restore", whole, "--only", "ada"); assert out.returncode == 0, out
+        c = h.start(); assert c.ask("what do you know?") == "I know: SECRETADA"; c.close(); h.stop()
+        # Into another home, with other models: what is missing is said, and it wakes once it is there.
+        open(h.agent + "/settings", "a").write("model far\npart clock 0123456789abcdef\n"); assert h.run("backup", file, "--only", "ada").returncode == 0
+        other = Home(brain, agent=""); shutil.rmtree(other.agent)
+        out = other.run("restore", file); assert out.returncode == 0 and "hasn't got" in out.stdout and "no model with that name" in out.stdout and "The part clock isn't here" in out.stdout, out
+        other.edit("agents/ada/settings", lambda t: t.replace("model far\n", "").replace("part clock 0123456789abcdef\n", "")); d = other.start(); assert d.ask("what do you know?") == "I know: SECRETADA"; d.close()
+        assert other.run("backup", file, "--only", "ada").returncode == 0
+        # Killed while it comes back: there is no half agent, and the next try does it.
+        other.stop(); names = lambda: sorted(os.listdir(other.path + "/agents"))
+        for n in range(1, 40, 6):
+            p = subprocess.Popen([other.bin + "/harness-keep", "restore", file, "--as", "k%d" % n], env=other.env, stdout=subprocess.DEVNULL); time.sleep(n / 2000); p.kill(); p.wait()
+            if "k%d" % n not in names(): assert other.run("restore", file, "--as", "k%d" % n).returncode == 0
+        d = other.start(); assert {d.ask("what do you know?", name=n) for n in names()} == {"I know: SECRETADA"} and len(names()) == 8; d.close()
+    finally:
+        h.close()
+        if other: other.close()
