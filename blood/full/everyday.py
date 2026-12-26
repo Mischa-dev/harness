@@ -297,11 +297,11 @@ def test_another_model_takes_over_in_the_middle_of_a_conversation():
         second_model(h, "big"); c = h.start(); assert c.ask("the word is swordfish").startswith("pretend here")
         # It is changed while the first one still thinks. That turn ends with the model that it began with.
         n = len(h.provider.asked); c.send(to="ada", say="look around"); once_there(lambda: len(h.provider.asked) > n)
-        assert h.run("model", "use", "big").returncode == 0; c.until("said", "here, and")
-        assert c.ask("and now?") == "big here, and I know the word"; assert h.provider.asked[-1].body["model"] == "big"
-        c.close(); h.kill(); c = h.start(); assert c.ask("still?") == "big here, and I know the word"
+        assert h.run("model", "use", "big").returncode == 0; c.until("said", "here, and"); c.until("resting")
+        assert c.ask("and now?") == "big here, and I know the word"; assert h.provider.asked[-1].body["model"] == "big"; c.until("resting")
+        c.close(); h.kill(); c = h.start(); assert c.ask("still?") == "big here, and I know the word"; c.until("resting")
         # And back, from a face this time.
-        first = re.search(r"(?m)^model (\S+)", open(h.path + "/settings").read())[1]; c.send(change="model", of="ada", to=first); c.until("changed"); assert c.ask("and you?") == "pretend here, and I know the word"
+        first = re.search(r"(?m)^model (\S+)", open(h.path + "/settings").read())[1]; c.send(change="model", of="ada", to=first); c.until("changed"); got = c.ask("and you?"); assert got == "pretend here, and I know the word", c.seen[-14:]
     finally: h.close()
 
 def test_it_looks_around_by_itself_once_in_a_while():
