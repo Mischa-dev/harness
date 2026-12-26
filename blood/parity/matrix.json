@@ -1257,16 +1257,21 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "implemented but unverified",
     "path": [
-     "full/run.blood"
+     "full/run.blood",
+     "full/service.blood"
     ],
-    "interface": "harness up; harness start",
-    "test": [],
-    "limits": "`harness start` stays in the terminal, so a systemd unit can hold it. Nobody writes that unit for you, and `up` doesn't survive a restart.",
+    "interface": "harness service install; status; remove",
+    "test": [
+     "full/everyday.py::test_it_comes_back_after_the_machine_was_off",
+     "full/service_tests.blood::a unit has the paths as systemd reads them, and nothing of the owner's surroundings but the path"
+    ],
+    "limits": "For systemd of the user, with a unit for Telegram and for webhooks if they are set up. The test starts what is in the units with a stand-in for `systemctl`, and `systemd-analyze` finds nothing wrong with them. No machine was restarted with a real systemd. To run without you being signed in, `loginctl enable-linger` is yours to type. One harness for each user. Nothing for macOS.",
     "setup": [
-     "write a unit for systemd",
-     "switch it on"
+     "harness service install",
+     "type yes",
+     "loginctl enable-linger"
     ],
     "needs": [
      "systemd"
@@ -1400,7 +1405,7 @@
     "score": 12,
     "why": "After a power cut every promise is silently broken, and that is the one thing it is made for. A unit is a small file."
    },
-   "next": "`harness service install`, `remove` and `status` for systemd of the user, with a test in a container that is restarted."
+   "next": "Restart a machine or a container with a real systemd, and look who is there."
   },
   {
    "id": "start-update-back",
@@ -1565,14 +1570,15 @@
     ],
     "interface": "harness import ~/.hermes; harness import ~/.openclaw",
     "test": [
+     "full/everyday.py::test_routines_from_another_program_come_paused_and_at_their_time",
      "full/e2e.py::test_an_agent_can_come_from_another_program"
     ],
-    "limits": "Takes who it is, notes and skills, after a preview. Routines are only printed. Tried on our own fixtures on 2026-12-26: a routine that is a script, a paused one and a skill with a schedule were dropped without a word, and so was the time zone. OpenClaw keeps routines in SQLite by now, where it doesn't look. No conflicts, no second run, no backup.",
+    "limits": "Takes who it is, notes, skills, the zone and routines that are words, after a preview. Routines become reminders that are paused until you let them come. Tried on our own fixtures only. Routines that are scripts or were switched off there are counted and not named. A skill with a schedule comes without it, and that isn't said. OpenClaw keeps routines in SQLite by now, where it doesn't look. No conflicts, no second run.",
     "setup": [
      "harness import ~/.hermes",
      "read the preview",
      "type yes",
-     "tell it which routines you still want",
+     "harness reminders NAME resume KEY for what should come",
      "connect channels and servers again by hand"
     ],
     "needs": []
@@ -3056,7 +3062,7 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "chat/",
      "web/script.blood",
@@ -3064,10 +3070,11 @@
     ],
     "interface": "/model; the list in the page; harness set model NAME",
     "test": [
+     "full/everyday.py::test_another_model_takes_over_in_the_middle_of_a_conversation",
      "full/e2e.py::test_all_a_face_can_see_and_change",
      "full/e2e.py::test_a_model_that_reasons_gets_its_reasoning_back"
     ],
-    "limits": "The test changes to the model that is already in use, so none sees another one answer. Another model has to be in the settings first: `harness model add`."
+    "limits": "Another model has to be in the settings first: `harness model add`. Tried between two pretend models of one provider. A change to another provider in the middle of a conversation wasn't tried."
    },
    "competitors": {
     "hermes": {
@@ -3180,7 +3187,7 @@
     "score": 3,
     "why": "It is where people look for it. Only the proof is thin."
    },
-   "next": "Let the test change to a second pretend model, and see who is asked."
+   "next": "The same change between two providers with different formats."
   },
   {
    "id": "talk-branch",
@@ -5152,7 +5159,7 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "core/",
      "store/",
@@ -5160,11 +5167,12 @@
     ],
     "interface": "\"remind me at five\"",
     "test": [
+     "full/everyday.py::test_reminders_come_after_a_kill_and_after_their_time_has_passed_and_the_owner_sees_how_they_went",
      "agent/live_tests.blood::a reminder survives a restart and wakes the agent on time",
      "store/store_tests.blood::everyone is woken once, in the order of their times, however many there are",
      "exam/scenarios/late-reminder.scenario"
     ],
-    "limits": "Tested only in the test host, with its own clock. No test waits for one in the installed program. By hand it came after a minute on 2026-12-26, also when the harness was killed and started again after the time. The machine has to be on."
+    "limits": "The machine has to be on, and the harness has to run: see `harness service install`. Whether a real model writes down the right time for your words is in `exam/`, not here."
    },
    "competitors": {
     "hermes": {
@@ -5289,7 +5297,7 @@
     "score": 7,
     "why": "It works as far as we saw. It is the promise people test first, and nothing in CI would notice if the installed program broke it."
    },
-   "next": "A test in full/ with a reminder in one minute, once as it is and once with a kill in between."
+   "next": "Keep it."
   },
   {
    "id": "time-words",
@@ -5305,17 +5313,21 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "implemented but unverified",
     "path": [
      "agent/",
-     "core/"
+     "core/",
+     "core/cron.blood"
     ],
-    "interface": "\"every weekday at eight\"",
+    "interface": "\"every weekday at eight\"; \"on the first of the month\"",
     "test": [
+     "full/everyday.py::test_reminders_come_after_a_kill_and_after_their_time_has_passed_and_the_owner_sees_how_they_went",
+     "core/cron_tests.blood::a line of cron comes when it says",
+     "core/cron_tests.blood::eight in the morning stays eight in the morning when the clocks are changed",
      "agent/live_tests.blood::the same thing at the same time is planned once",
      "exam/scenarios/quiet-week.scenario"
     ],
-    "limits": "It repeats once, each day, on weekdays, each week or after a number of minutes (agent/own.blood:206). \"On the first of the month\" has no form, and neither has a cron line."
+    "limits": "It repeats once, each day, on weekdays, each week, after a number of minutes, or by a line of cron, with `mon#1` for the first Monday and `L` for the last day of a month. All go by the clock of the owner's zone, also after it was changed. A pretend model wrote the lines in the test. No real one was asked whether it finds the right line for your words. A line that would come more often than every five minutes is refused."
    },
    "competitors": {
     "hermes": {
@@ -5429,7 +5441,7 @@
     "score": 8,
     "why": "The rent is monthly. And imported routines are cron lines: what can't be said can't come along."
    },
-   "next": "Let `repeat` take a cron line, computed in the zone of the owner, with tests at the end of months and at both changes of the clock."
+   "next": "Ask a real model for twenty times in words, and count the right lines."
   },
   {
    "id": "time-manage",
@@ -5445,20 +5457,23 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "verified end-to-end",
     "path": [
      "web/",
      "chat/",
      "agent/",
-     "docs/clients.md"
+     "docs/clients.md",
+     "full/reminders.blood"
     ],
-    "interface": "the page; /memory; /memory forget NAME",
+    "interface": "harness reminders; pause, resume, drop, add; the page; /memory",
     "test": [
+     "full/everyday.py::test_reminders_come_after_a_kill_and_after_their_time_has_passed_and_the_owner_sees_how_they_went",
+     "full/everyday.py::test_the_owner_pauses_a_reminder_and_brings_it_back",
      "full/e2e.py::test_all_a_face_can_see_and_change",
      "full/e2e.py::test_the_page_in_a_browser",
      "full/e2e.py::test_the_commands_to_look_at_a_life"
     ],
-    "limits": "You see what comes next and can take it away, in the page and in the terminal. You change one only by asking the agent. Nothing pauses one, and there is no list of what ran and how it ended."
+    "limits": "You see what comes next, when each last came and how it ended, in the terminal and through the socket. The page and the terminal pause and resume. Only the last end of each is shown, and not a list of all. A routine of a part is paused by switching its part off."
    },
    "competitors": {
     "hermes": {
@@ -5573,7 +5588,7 @@
     "score": 6,
     "why": "Trust in a routine comes from seeing when it ran last."
    },
-   "next": "The last run and its end beside each, and a pause, through the socket for every face."
+   "next": "A list of all runs of one, from the log."
   },
   {
    "id": "time-no-model",
@@ -6023,17 +6038,18 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "core/"
     ],
     "interface": "quiet 22:00-08:00; unasked_per_day 5",
     "test": [
+     "full/everyday.py::test_the_night_is_quiet_in_the_zone_of_the_owner",
      "agent/live_tests.blood::words nobody asked for are kept for the morning, as one message",
      "core/apply_tests.blood::what nobody asked for waits out the night, and past the allowance until morning",
      "exam/scenarios/night.scenario"
     ],
-    "limits": "Tested in the test host, with its own clock. No test sees the installed program hold something back."
+    "limits": "What you ask is answered at night too, and what the agent calls urgent comes."
    },
    "competitors": {
     "hermes": {
@@ -6146,7 +6162,7 @@
     "score": 4,
     "why": "Built, and rare elsewhere: OpenClaw has hours for its looking around, and for the others nothing was found."
    },
-   "next": "The same kind of test in full/ with a quiet time that is now."
+   "next": "Keep it."
   },
   {
    "id": "time-missed",
@@ -6162,7 +6178,7 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "store/",
      "core/",
@@ -6170,12 +6186,13 @@
     ],
     "interface": "nothing to do, it is always so",
     "test": [
+     "full/everyday.py::test_reminders_come_after_a_kill_and_after_their_time_has_passed_and_the_owner_sees_how_they_went",
      "agent/live_tests.blood::a reminder survives a restart and wakes the agent on time",
      "store/store_tests.blood::everyone is woken once, in the order of their times, however many there are",
      "exam/scenarios/late-reminder.scenario",
      "exam/scenarios/mail-in-an-outage.scenario"
     ],
-    "limits": "Tested in the test host. In the installed program we saw it once by hand on 2026-12-26. You can't say for one routine that a late one should rather be left out."
+    "limits": "You can't say for one routine that a late one should rather be left out. After a backup came back, what came due since is paused or comes next time, and isn't made up for."
    },
    "competitors": {
     "hermes": {
@@ -6286,7 +6303,7 @@
     "score": 5,
     "why": "As time-remind."
    },
-   "next": "The test with a kill in between, see time-remind."
+   "next": "A word in `remind` for what is no use when it is late."
   },
   {
    "id": "time-goal",
@@ -17848,18 +17865,23 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "verified end-to-end",
     "path": [
      "docs/moving.md",
-     "store/"
+     "store/",
+     "full/backup.blood",
+     "agent/revive.blood"
     ],
-    "interface": "harness stop, and copy ~/.harness",
-    "test": [],
-    "limits": "You stop it and copy a folder with the keys in it. No command, and no test that a copy goes on.",
+    "interface": "harness backup FILE; harness restore FILE",
+    "test": [
+     "full/everyday.py::test_a_backup_brings_everyone_back_and_nothing_happens_twice",
+     "full/everyday.py::test_a_backup_with_keys_and_files_is_a_whole_home_somewhere_else"
+    ],
+    "limits": "While it runs. Keys and the files that agents work with are left out and named, unless you ask for them. The file isn't encrypted. A key that somebody wrote into a message or into the arguments of a server can't be recognized. What was open isn't gone on with by itself: the agent asks you. No single agent can be brought back alone, and nothing makes a backup by the clock.",
     "setup": [
-     "harness stop",
-     "copy ~/.harness",
-     "harness up"
+     "harness backup FILE",
+     "harness restore FILE on the other machine",
+     "harness key"
     ],
     "needs": []
    },
@@ -17982,7 +18004,7 @@
     "score": 10,
     "why": "Years in one folder and no command for a backup."
    },
-   "next": "`harness backup FILE` while it runs, without keys unless asked for, and `harness restore`, tested by going on with the copy."
+   "next": "One agent out of a backup."
   },
   {
    "id": "share-declared",
@@ -20084,17 +20106,18 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "exam/",
      "log/"
     ],
     "interface": "bin/exam replay; bin/exam SCENARIOS",
     "test": [
+     "full/everyday.py::test_the_exam_can_replay_a_real_life",
      "exam/exam_tests.blood::months of life replays to the same state",
      "exam/exam_tests.blood::the same seed and the same answers give the same log, byte for byte"
     ],
-    "limits": "The scenarios run in CI through the program `exam`. `exam replay` on a real store is only run by tools/scale.py, by hand. The program isn't among what is installed."
+    "limits": "The scenarios run in CI through the program `exam`, and `exam replay` on the store of a life that was just lived. The program isn't among what is installed."
    },
    "competitors": {
     "hermes": {
@@ -20205,7 +20228,7 @@
     "score": 4,
     "why": "Close to done, and we found it nowhere else."
    },
-   "next": "A test in full/ that plays back the store of a life that was just lived. Bring `exam` along in the release for developers."
+   "next": "Bring `exam` along in the release for developers."
   },
   {
    "id": "ops-many",
