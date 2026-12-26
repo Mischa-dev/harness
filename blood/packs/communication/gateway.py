@@ -254,11 +254,12 @@ class Gateway:
             for f in fetched:
                 if "path" in f: os.unlink(f["path"])
 
-    def _fetch(self, name, size, get):
+    def _fetch(self, name, size, get, spoken=False):
+        """`spoken`: a voice note that whoever sent this recorded themselves. Only for a service where one that was passed on looks different."""
         if size > MOST_FILE: return {"name": name, "lost": "it is larger than 20 MB"}
         os.makedirs(self.folder + "/in", 0o700, exist_ok=True); path, why = f"{self.folder}/in/{secrets.token_hex(8)}", ""
         for wait in (1, 4, 0):
-            try: get(path); return {"name": name, "path": path}
+            try: get(path); return {"name": name, "path": path, **({"spoken": True} if spoken else {})}
             except Declined as e: why = str(e); break
             except (Later, OSError) as e:
                 why = str(e) if isinstance(e, Later) else type(e).__name__
