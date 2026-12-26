@@ -45,6 +45,7 @@ def listed(host, **more):
     raise Failed("There is too much in the calendar in that time. Look at fewer days.")
 
 def between(host, since, until):
+    SEEN.clear()
     # Days without a time go by the calendar's own zone at Google, so it is asked for a day more on each side. main.py leaves out what doesn't fit.
     return [known(e) for e in listed(host, singleEvents="true", orderBy="startTime", timeMin=web.stamp(since - DAY), timeMax=web.stamp(until + DAY))]
 
@@ -126,9 +127,12 @@ def whole(host, f):
     if not top or not top[2]: raise Failed("Only some dates of this one are in the calendar, so each has to be changed on its own.")
     # Those that were changed on their own, and with `showDeleted` also those that were taken out.
     apart = [e for e in listed(host, iCalUID=SEEN[series]["iCalUID"], showDeleted="true") if e.get("recurringEventId") == series]
-    f.href, f.version, f.calendar, f.apart, f.own = series, top[1], ical.Calendar(top[2], HOME), len(apart), sum(e.get("status") != "cancelled" for e in apart)
+    f.href, f.version, f.calendar, f.own = series, top[1], ical.Calendar(top[2], HOME), sum(e.get("status") != "cancelled" for e in apart)
+    if apart: f.fixed = web.SOME_APART
 
 def times(host, there, since, until):
     return [there] if not SEEN[there[0]].get("recurrence") else [x for x in between(host, since, until) if SEEN[x[0]].get("recurringEventId") == there[0]]
+
+def takes(new): """Google takes every rule of iCalendar."""
 
 def settled(there, sent): return patch(there, sent) == ({}, None)

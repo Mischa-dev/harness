@@ -2,8 +2,9 @@
 """Sets up the office for one of your agents, and takes it away again. You run this yourself, never an agent.
 
     setup.py mail AGENT        your mail: it asks for the address, the two servers and the password, and tries them
-    setup.py calendar AGENT    your calendar: it finds your calendars at an address, and you choose one. For Google's,
-                               type `harness sign in google --change` first, and then give `google` as the address
+    setup.py calendar AGENT    your calendar: it finds your calendars at an address, and you choose one. For Google's or
+                               Outlook's, type `harness sign in google --change` (or microsoft) first, and give `google`
+                               or `microsoft` as the address. Then no password is asked for
     setup.py remove AGENT      takes away all that it put here, with the passwords
 
 It writes into the home of your harness (~/.harness, or HARNESS_HOME), and shows what. Passwords are asked for without
@@ -78,7 +79,7 @@ def dav(method, url, user, word, body, depth="0"):
 def calendar():
     other = next((x for x in (os.listdir(HOME + "/office") if os.path.isdir(HOME + "/office") else ()) if x != a.agent and os.path.isdir(f"{HOME}/office/{x}/diary")), None)
     if other: raise SystemExit(f"{other} has a calendar here already, and there can be one for each harness. Take that away first: setup.py remove {other}")
-    url = ask(a.url, "The address of your calendar server (CalDAV), or google")
+    url = ask(a.url, "The address of your calendar server (CalDAV), or google, or microsoft")
     if url in CLOUDS: return cloud(url)
     user = ask(a.user, "Your user name there, mostly your address"); z = clock(); word = password()
     if "://" not in url: url = "https://" + url
@@ -115,7 +116,7 @@ def give(what, z):
     print("\nNow: harness restart")
 
 # Those that take a sign-in and no password: where their calendars are listed, and where they say who you are.
-CLOUDS = {"google": ("/calendar/v3/users/me/calendarList?maxResults=250", None)}
+CLOUDS = {"google": ("/calendar/v3/users/me/calendarList?maxResults=250", None), "microsoft": ("/v1.0/me/calendars?$top=100", "/v1.0/me?$select=mail,userPrincipalName")}
 
 def through(key, path):
     """Asks by way of the broker, which has the key. So this program never sees it either."""
@@ -183,7 +184,7 @@ def remove():
         if r.returncode: left.append(f"The part {part} couldn't be taken out: {(r.stdout + r.stderr).strip()}")
         else: print("  took out the part", part)
     tidy(HOME, a.agent)
-    print("\nNow: harness restart. What it already read is still in its conversation: `harness remove` erases that too. Then withdraw the password at your provider, or type `harness sign out google` if you signed in and nothing else uses that.")
+    print("\nNow: harness restart. What it already read is still in its conversation: `harness remove` erases that too. Then withdraw the password at your provider, or type `harness sign out google` (or microsoft) if you signed in and nothing else uses that.")
     if left: raise SystemExit("\n".join(left))
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("what", choices=["mail", "calendar", "remove"]); p.add_argument("agent")

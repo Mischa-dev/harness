@@ -247,3 +247,165 @@ class Google(Cloud):
             if v: out[k] = v
         if e.guests: out["attendees"] = [{"email": g["email"], "responseStatus": g["status"], **({"displayName": g["name"]} if g.get("name") else {}), **({"self": True} if g["email"] == USER else {})} for g in e.guests]
         return out
+
+
+# Microsoft Graph.
+
+NAMES = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+WHICH = {"first": 1, "second": 2, "third": 3, "fourth": 4, "last": -1}
+WINDOWS = {"W. Europe Standard Time": "Europe/Amsterdam", "Eastern Standard Time": "America/New_York", "UTC": "UTC", "Europe/Berlin": "Europe/Berlin", "America/New_York": "America/New_York", "Pacific Standard Time": "America/Los_Angeles"}
+
+class GraphWay(Way):
+    FIELDS = {"id", "iCalUId", "subject", "start", "end", "isAllDay", "isCancelled", "isOrganizer", "isOnlineMeeting", "location", "organizer", "attendees", "responseStatus", "showAs", "type", "seriesMasterId", "originalStart", "originalStartTimeZone", "transactionId", "recurrence", "body", "exceptionOccurrences", "cancelledOccurrences"}
+    MINE = {"subject", "start", "end", "isAllDay", "location", "body", "recurrence", "attendees", "showAs"}
+    def error(self, status, code, **more): self.give(status, {"error": {"code": code, "message": BAD, "innerError": {"request-id": "x"}}}, **more)
+    def deny(self, status):
+        if status == 429: return self.error(429, "ApplicationThrottled", Retry_After="1")
+        if status in ("scope", "off"): return self.error(403, "ErrorAccessDenied")
+        self.error(status, {401: "InvalidAuthenticationToken", 403: "ErrorAccessDenied"}.get(status, "ErrorInternalServerError"))
+    def wrong(self, what, code="ErrorInvalidRequest"): self.complain("Graph: " + what); self.error(400, code)
+    def not_there(self): self.error(404, "ErrorItemNotFound")
+    def answer(self, srv, path, q, body):
+        pref = self.headers.get("prefer", "")
+        if self.command == "GET" and path == "/v1.0/me": return self.give(200, {"mail": None, "userPrincipalName": USER})
+        if self.command == "GET" and path == "/v1.0/me/calendars": return self.give(200, {"value": [{"id": "AAMkOther=", "name": "Birthdays", "canEdit": False, "isDefaultCalendar": False}, {"id": srv.calendar, "name": "Calendar", "canEdit": True, "isDefaultCalendar": True}]})
+        top = f"/v1.0/me/calendars/{srv.calendar}"
+        if self.command == "GET" and "outlook.timezone=\"UTC\"" not in pref: self.complain("times in whatever zone the owner's Outlook is set to")
+        if path == top + "/calendarView" and self.command == "GET": return self.view(srv, q)
+        if path == top + "/events" and self.command == "POST": return self.create(srv, body)
+        m = re.fullmatch(r"/v1\.0/me/events/([^/]+)(?:/(accept|decline|tentativelyAccept|cancel))?", path)
+        if not m: self.complain(f"no such address: {self.command} {path}"); return self.not_there()
+        e, keep = srv.find(m[1])
+        if e is None or e.gone: return self.not_there()
+        if m[2]: return self.respond(srv, e, keep, m[2], body)
+        if self.command == "GET":
+            want = set(q.get("$select", "").split(",")); 
+            if want - self.FIELDS or set(q) - {"$select", "$expand"}: return self.wrong(f"no such field: {want - self.FIELDS} {set(q)}")
+            if "exceptionOccurrences" in want and q.get("$expand") != "exceptionOccurrences": return self.wrong("exceptionOccurrences needs $expand")
+            return self.give(200, self.cut(srv.shown(m[1], e), want))
+        if self.command == "DELETE":
+            if not self.held(e): return self.error(412, "ErrorIrresolvableConflict")
+            def erase():
+                e.gone = True; srv.touch(e); keep()
+                # `If the event is a meeting, deleting the event on the organizer's calendar sends a cancellation message`.
+                if not e.by: srv.write_to(e, "cancelled")
+            return self.done(204, work=erase)
+        if self.command == "PATCH": return self.patch(srv, m[1], e, keep, body)
+        self.wrong("no such method")
+    def cut(self, v, want): return {k: x for k, x in v.items() if k in want or k in ("id", "@odata.etag")}
+    def view(self, srv, q):
+        if set(q) - {"startDateTime", "endDateTime", "$select", "$top", "$skip"} or not {"startDateTime", "endDateTime"} <= set(q): return self.wrong(f"a view with {set(q)}")
+        want = set(q["$select"].split(","))
+        # Each only by itself: `Only returned in a Get operation that specifies the ID of a series master`.
+        if want - self.FIELDS or want & {"exceptionOccurrences", "cancelledOccurrences"}: return self.wrong("a field that a view doesn't have")
+        since, until = (dt.datetime.fromisoformat(q[k]) for k in ("startDateTime", "endDateTime")); since, until = (x.astimezone(UTC).replace(tzinfo=None) if x.tzinfo else x for x in (since, until))
+        out = [(i, x) for id, e in srv.events.items() if not e.gone for i, x in srv.repeats(id, e, since, until) if not x.gone]; out.sort(key=lambda x: x[1].utc(x[1].start))
+        n, at = min(srv.page, int(q.get("$top", 10))), int(q.get("$skip", 0)); more = {}
+        if len(out) > at + n: more = {"@odata.nextLink": srv.next + self.path.partition("?")[0] + "?" + urllib.parse.urlencode({**q, "$skip": at + n})}
+        self.give(200, {"@odata.context": "x", "value": [self.cut(srv.shown(i, x), want) for i, x in out[at:at + n]], **more})
+    def take(self, e, body, new):
+        if ("start" in body) != ("end" in body): return "one end alone"
+        if "start" in body:
+            ts = []
+            for v in (body["start"], body["end"]):
+                if set(v) != {"dateTime", "timeZone"} or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?", v["dateTime"]): return "a time that isn't one"
+                if v["timeZone"] not in WINDOWS: return f"no such zone: {v['timeZone']}"
+                ts.append((dt.datetime.fromisoformat(v["dateTime"][:19]), WINDOWS[v["timeZone"]]))
+            (a, z), (b, y) = ts; whole = body.get("isAllDay", e.whole)
+            # `start, and endtime must be set to midnight and be in the same time zone`.
+            if whole and (z != y or a.time() != dt.time() or b.time() != dt.time()): return "a whole day that doesn't begin at midnight"
+            e.start, e.zone, e.whole = a, z, whole; e.end = b if whole or z == y else ical.zone(z).wall(ical.zone(y).utc(b))
+            if e.utc(e.end) <= e.utc(e.start): return "ErrorPropertyValidationFailure"
+        elif new: return "no start"
+        if "subject" in body: e.title = body["subject"]
+        if "location" in body: e.where = body["location"]["displayName"]
+        if "body" in body:
+            if body["body"].get("contentType") not in ("text", "html"): return "a body of no kind"
+            e.notes = body["body"]["content"].replace("\n", "\r\n")
+        if "recurrence" in body:
+            r = body["recurrence"]; bad = self.rule(e, r["pattern"], r["range"])
+            if bad: return bad
+    def rule(self, e, p, k):
+        """The properties each type has to have, and no others, by recurrencepattern.md and recurrencerange.md."""
+        must = {"daily": set(), "weekly": {"daysOfWeek", "firstDayOfWeek"}, "absoluteMonthly": {"dayOfMonth"}, "relativeMonthly": {"daysOfWeek"}, "absoluteYearly": {"dayOfMonth", "month"}, "relativeYearly": {"daysOfWeek", "month"}}.get(p.get("type"))
+        if must is None or not must | {"type", "interval"} <= set(p) <= must | {"type", "interval"} | ({"index"} if p["type"].startswith("relative") else set()): return f"a pattern with {p}"
+        ends = {"noEnd": set(), "endDate": {"endDate"}, "numbered": {"numberOfOccurrences"}}.get(k.get("type"))
+        if ends is None or set(k) != ends | {"type", "startDate"}: return f"a range with {k}"
+        if k["startDate"] != str(e.start.date()): return "startDate `must be the same value as the start property`"
+        days = ",".join(ical.WEEK[NAMES.index(d)] for d in p.get("daysOfWeek", ())); r = f"RRULE:FREQ={dict(daily='DAILY', weekly='WEEKLY').get(p['type'], 'MONTHLY' if 'Monthly' in p['type'] else 'YEARLY')};INTERVAL={p['interval']}"
+        if days: r += f";BYDAY={days}"
+        if p["type"] == "weekly": r += ";WKST=" + ical.WEEK[NAMES.index(p["firstDayOfWeek"])]
+        if "relative" in p["type"]: r += f";BYSETPOS={WHICH[p.get('index', 'first')]}"
+        if "dayOfMonth" in p: r += f";BYMONTHDAY={p['dayOfMonth']}"
+        if "month" in p: r += f";BYMONTH={p['month']}"
+        e.rules = [r + (";UNTIL=" + k["endDate"].replace("-", "") if "endDate" in k else f";COUNT={k['numberOfOccurrences']}" if "numberOfOccurrences" in k else "")]; e.pattern = {"pattern": p, "range": k}
+    def create(self, srv, body):
+        if set(body) - self.MINE - {"transactionId"}: return self.wrong(f"not ours to say: {set(body)}")
+        if not body.get("transactionId"): self.complain("an event that could be made twice")
+        # BELIEVED: a second try with the same number is refused with 409. The text only says that it is there `to avoid redundant POST operations`.
+        if any(e.tx == body.get("transactionId") for e in srv.events.values()): return self.error(409, "ErrorDuplicateTransactionId")
+        e = Event(tx=body.get("transactionId")); bad = self.take(e, body, True)
+        if bad: return self.wrong(bad)
+        for a in body.get("attendees", ()):
+            if a.get("type") not in ("required", "optional", "resource") or "@" not in a["emailAddress"]["address"]: return self.wrong("a guest that isn't one")
+        e.guests = [{"email": a["emailAddress"]["address"], "status": "none"} for a in body.get("attendees", ())]
+        def work(): id = srv.name("n" + str(srv.count)); srv.touch(e); srv.events[id] = e; srv.write_to(e, "invited"); return srv.shown(id, e)
+        self.done(201, work=work)
+    def patch(self, srv, id, e, keep, body):
+        if set(body) - self.MINE: return self.wrong(f"not ours to say: {set(body) - self.MINE}")
+        # Whether PATCH looks at If-Match is said nowhere. A test can have it either way.
+        if srv.blind: self.held(e)
+        elif not self.held(e): return self.error(412, "ErrorIrresolvableConflict")
+        if e.by: return self.error(403, "ErrorAccessDenied")
+        if "body" in body and e.online: self.complain("the way into an online meeting is written over")
+        new = e.copy(); bad = self.take(new, body, False)
+        if bad: return self.wrong(bad)
+        if e.of and new.start.date() != e.start.date():
+            top = srv.events[e.of]; near = sorted(x.start.date() for _, x in srv.repeats(e.of, top, e.start - 60 * ical.DAY, e.start + 60 * ical.DAY) if x.key != e.key)
+            if any(d <= new.start.date() for d in near if d > e.start.date()) or any(d >= new.start.date() for d in near if d < e.start.date()): return self.error(400, "ErrorOccurrenceCrossingBoundary")
+        if "start" in body and e.apart: self.complain("all repeats are moved, though some are apart. No text says what becomes of those"); return self.deny(403)
+        if "start" in body and e.rules and new.start.date() != e.start.date() and "recurrence" not in body: return self.wrong("startDate has to go along")
+        def work():
+            e.__dict__.update({k: v for k, v in new.__dict__.items() if k != "apart"}); srv.touch(e); keep(); srv.write_to(e, "changed")
+            # BELIEVED: one that is changed on its own may have another address from then on.
+            return srv.shown(srv.under(e.of, srv.events[e.of], e.key) if e.of else id, e)
+        self.done(200, work=work)
+    def respond(self, srv, e, keep, how, body):
+        if self.command != "POST" or set(body or {}) - {"comment", "sendResponse"}: return self.wrong("an answer that isn't one")
+        if not e.by: return self.error(400, "ErrorInvalidRequest")
+        if (body or {}).get("sendResponse") is not True: self.complain("an answer that nobody hears of")
+        def work():
+            next(g for g in e.guests if g["email"] == USER)["status"] = {"accept": "accepted", "decline": "declined", "tentativelyAccept": "tentativelyAccepted"}[how]; srv.touch(e)
+            # BELIEVED: Outlook takes what was declined out of the calendar.
+            if how == "decline": e.gone = True
+            keep()
+        self.done(202, work=work)
+
+class Graph(Cloud):
+    kind, calendar, blind = "microsoft", "AAMkAGI2=", False
+    next = "https://graph.microsoft.com"
+    def __init__(self): super().__init__(GraphWay)
+    def name(self, name): return "AAMk" + hashlib.sha256(name.encode()).hexdigest()[:20] + "AAA="
+    def tag(self, e): return f'W/"{e.version}=="'
+    def under(self, id, e, d): return id[:-1] + e.utc(d).strftime("%y%m%d%H%M") + ("X=" if d in e.apart else "=")
+    def find(self, address):
+        # The address that it had before goes on.
+        got = super().find(address); return got if got[0] else super().find(address[:-1] + "X=")
+    def have(self, name, title, start, end=None, zone="Europe/Amsterdam", rule=None, online=False, **more):
+        id = super().have(name, title, start, end, zone, rule, **more); e = self.events[id]; e.online = online
+        if e.rules:
+            r = ical.Rule(e.rules[0][6:]).r; kind = {"WEEKLY": "weekly", "DAILY": "daily", "YEARLY": "absoluteYearly"}[r["FREQ"]]; e.pattern = {"pattern": {"type": kind, "interval": 1, "month": e.start.month if kind == "absoluteYearly" else 0, "dayOfMonth": e.start.day if kind == "absoluteYearly" else 0, "daysOfWeek": [NAMES[ical.WEEK.index(d)] for d in r.get("BYDAY", "").split(",") if d], "firstDayOfWeek": "sunday", "index": "first"},
+                "range": {"type": "noEnd", "startDate": str(e.start.date()), "endDate": "0001-01-01", "recurrenceTimeZone": "x", "numberOfOccurrences": 0}}
+        return id
+    def shown(self, id, e):
+        time = lambda at: {"dateTime": e.utc(at).strftime("%Y-%m-%dT%H:%M:%S.0000000"), "timeZone": "UTC"}; person = lambda name, a: {"emailAddress": {"name": name, "address": a}}
+        mine = next((g["status"] for g in e.guests if g["email"] == USER), "none"); fix = lambda s: {"needsAction": "notResponded", "tentative": "tentativelyAccepted"}.get(s, s)
+        out = {"@odata.etag": self.tag(e), "id": id, "iCalUId": "0400" + id, "subject": e.title, "body": {"contentType": "text", "content": e.notes}, "start": time(e.start), "end": time(e.end), "isAllDay": e.whole, "isCancelled": False, "isOrganizer": not e.by, "isOnlineMeeting": e.online,
+               "location": {"displayName": e.where, "locationType": "default"}, "organizer": person(*e.by) if e.by else person("Me", USER), "attendees": [{"type": "required", "status": {"response": fix(g["status"]), "time": "0001-01-01T00:00:00Z"}, **person(g.get("name") or g["email"], g["email"])} for g in e.guests],
+               "responseStatus": {"response": fix(mine) if e.by else "organizer", "time": "0001-01-01T00:00:00Z"}, "showAs": "free" if e.free else "busy", "originalStartTimeZone": next((n for n, z in WINDOWS.items() if z == e.zone), "tzone://Microsoft/Custom"), "seriesMasterId": e.of, "recurrence": e.pattern if e.rules else None,
+               "type": "singleInstance" if not e.of and not e.rules else "seriesMaster" if e.rules else "exception" if id.endswith("X=") else "occurrence"}
+        if e.of: out["originalStart"] = e.utc(e.key).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if e.tx and not e.of: out["transactionId"] = e.tx
+        if e.rules: out |= {"exceptionOccurrences": [{"id": self.under(id, e, k), "subject": x.title} for k, x in e.apart.items() if not x.gone], "cancelledOccurrences": [f"OID.{id}.{k.date()}" for k, x in e.apart.items() if x.gone]}
+        return out
+Event.online, Event.pattern = False, None

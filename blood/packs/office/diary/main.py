@@ -1,7 +1,7 @@
-"""Your calendar, read and changed over CalDAV, or at Google. ../setup.py writes `place.json` beside this file:
+"""Your calendar, read and changed over CalDAV, or at Google or Microsoft. ../setup.py writes `place.json` beside this file:
 
     {"url": "https://caldav.example.com/calendars/me/home/", "zone": "Europe/Amsterdam", "me": "me@example.com"}
-    {"kind": "google", "url": "https://www.googleapis.com", "calendar": "primary", "zone": "Europe/Amsterdam", "me": "me@example.com"}
+    {"kind": "google", "url": "https://www.googleapis.com", "calendar": "me@example.com", "key": "google", "zone": "Europe/Amsterdam", "me": "me@example.com"}
 
 The harness's broker has the password or the key. This file never sees it."""
 import datetime as dt, hashlib, importlib, json, os, re
@@ -28,8 +28,8 @@ MONTHS = ["January ", "February ", "March ", "April ", "May ", "June ", "July ",
 
 class Found:
     def __init__(self, href, version, calendar, time):
-        # `apart`: how many of its repeats were changed or taken out on their own, where that isn't in the calendar itself. `own` of them are still there.
-        self.href, self.version, self.calendar, self.time, self.apart, self.own = href, version, calendar, time, 0, 0
+        # `own`: how many of its repeats were changed on their own, where that isn't in the calendar itself. `fixed`: why all can't be moved at once.
+        self.href, self.version, self.calendar, self.time, self.own, self.fixed = href, version, calendar, time, 0, ""
         # It stands for this very version. When anybody changes something, it stands for nothing any more.
         self.number = int(hashlib.sha256(f"{href}\n{version}\n{time.key.value() if time.key else ''}\n{time.start}\n{time.end}\n{time.event.text('SUMMARY')}".encode()).hexdigest()[:14], 16) % 9_000_000_000 + 1_000_000_000
 
@@ -178,7 +178,7 @@ def new(input):
     c.boxes.append(e); return c, e, a, end, uid, guests
 
 def asks_add(input, host):
-    c, e, a, end, _, guests = new(input); t = ical.Time(None, e, a, a.utc(), a.utc(end), None)
+    c, e, a, end, _, guests = new(input); service.takes(ical.write(c)); t = ical.Time(None, e, a, a.utc(), a.utc(end), None)
     out = ["Put into the calendar: ", input["title"], ". ", *spell(t)]
     if a.name not in (None, "Z", ZONE): out += [f" ({a.at:%H:%M} in {a.name})"]
     elif not t.whole and a.zone.wall(a.utc() + dt.timedelta(hours=1)) == a.at: out.append(" (the clocks go back that night, and this is the first of the two)")
@@ -237,7 +237,7 @@ def changed(f, input, host):
         if c.master is None: return (c if any(b.name == "VEVENT" for b in c.box.boxes) else None), t
         c.master.lines.append(t.key.line("EXDATE")); stamp(c.master, host, 0 if theirs(c.master) else 1); return c, t
     if every and series and c.master is None and not input.get("answer"): raise Failed("Only some dates of this one are in the calendar, so each has to be changed on its own.")
-    if f.apart and input.get("start"): raise Failed("Some of its repeats were changed or taken out on their own, and nobody knows what this calendar makes of those when all are moved. Your owner has to move them there themselves.")
+    if f.fixed and input.get("start"): raise Failed(f.fixed)
     if every and series: e = c.master or e
     if series and not every and e is c.master:
         # From now on this one is otherwise than the rest (3.8.4.4).
@@ -314,6 +314,7 @@ def change(input, host):
     if c is None:
         if there: raise Failed("The answer of the calendar got lost, and the event is still there. Nothing was removed. You can try again." if went is None else "The calendar took it, and still shows the event. Tell your owner to look.")
         return "It is out of the calendar. The others are still there." if service.APART and f.time.key and not input.get("all") else "It is out of the calendar."
+    if not there and went and input.get("answer") == "no": return "It is declined, and out of the calendar."
     if not there: raise Failed("The event isn't there any more. Tell your owner to look.")
     as_sent = service.settled(there[2], body)
     if there[1] == f.version and not as_sent: raise Failed("The answer of the calendar got lost, and nothing was changed. You can try again." if went is None else "The calendar took it, and still shows what was there before. Tell your owner to look.")

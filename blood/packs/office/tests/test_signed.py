@@ -21,7 +21,8 @@ class Signed(office.Office):
     def fits(self): self.cloud.key = signin.key(self.h, self.cloud.kind); self.keys |= {self.cloud.key, signin.state(self.h, self.cloud.kind)["refresh"]}
     def again(self): self.c.close(); self.h.stop(); self.c = self.h.start(); signin.wait(lambda: os.path.exists(self.h.path + "/broker.sock"))
     def close(self):
-        everything = " ".join(a.all for a in self.h.provider.asked); log = open(self.h.path + "/harness.log").read(); inside = b"".join(v for k, v in self.files().items() if not k.startswith("keys/")).decode("latin-1")
+        # Stopped first, since one that runs puts files away while they are looked at.
+        self.h.stop(); everything = " ".join(a.all for a in self.h.provider.asked); log = open(self.h.path + "/harness.log").read(); inside = b"".join(v for k, v in self.files().items() if not k.startswith("keys/")).decode("latin-1")
         kept = b"".join(open(f"{d}/{f}", "rb").read() for d, _, fs in os.walk(self.h.path + "/store") for f in fs).decode("latin-1") if os.path.isdir(self.h.path + "/store") else ""
         self.h.close(); self.cloud.close(); self.gate.close(); assert not any(k in everything + log + inside + kept for k in self.keys), "somebody but the broker saw a key"; assert not self.cloud.complaints and not self.gate.wrong, (self.cloud.complaints, self.gate.wrong)
 
@@ -62,7 +63,7 @@ def test_no_calendar_and_taking_it_away(o):
     got = o.setup("calendar", "ada", "--url", o.cloud.kind, "--calendar", "7", code=1); assert "isn't one of them" in got; got = o.setup("calendar", "ada", "--url", o.cloud.kind, "--calendar", "1", code=1, typed="no\n"); assert "wasn't given" in got and not os.path.exists(o.h.path + "/office/ada/diary"), got
     o.c.close(); o.h.stop(); assert "has to run for this" in o.setup("calendar", "ada", "--url", o.cloud.kind, code=1)
 
-SERVICES = [clouds.Google]
+SERVICES = [clouds.Google, clouds.Graph]
 if __name__ == "__main__":
     bad = ran = 0
     for name, test in list(globals().items()):

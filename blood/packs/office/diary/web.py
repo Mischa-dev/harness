@@ -7,6 +7,7 @@ from harness_part import Failed
 
 # How long it waits before it asks once more, when a service says that this is too much at once.
 WAITS = (1, 4)
+SOME_APART = "Some of its repeats were changed or taken out on their own, and nobody knows what this calendar makes of those when all are moved. Your owner has to move them there themselves."
 # The events that were looked at, by address, as the service has them.
 SEEN = {}
 
@@ -63,7 +64,7 @@ def differs(old, new, home):
     a, b = ical.Calendar(old, home), ical.Calendar(new, home); x, y = a.events[0], b.events[0]; out = {}
     for name in ("SUMMARY", "LOCATION", "DESCRIPTION"):
         if x.text(name) != y.text(name): out[name] = y.text(name)
-    moved = [n for n in ("DTSTART", "DTEND") if (x.one(n) and (a.when(x.one(n)).utc(), a.when(x.one(n)).name)) != (b.when(y.one(n)).utc(), b.when(y.one(n)).name)]
+    moved = [n for n in ("DTSTART", "DTEND") if (x.one(n) and a.when(x.one(n)).utc()) != b.when(y.one(n)).utc()]
     if moved: out["time"] = b.when(y.one("DTSTART")), b.when(y.one("DTEND"))
     rules = lambda e: sorted(l.raw for l in e.lines if l.name in ("RRULE", "RDATE", "EXDATE", "EXRULE"))
     if rules(x) != rules(y): out["rules"] = [l for l in y.lines if l.name in ("RRULE", "RDATE", "EXDATE", "EXRULE")]

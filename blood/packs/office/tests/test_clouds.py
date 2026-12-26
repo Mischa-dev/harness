@@ -39,7 +39,7 @@ def test_all_of_them_are_changed(d, s):
     a = s.have("a", "Stand-up", "2026-03-18 09:00", "2026-03-18 09:30", rule=WEEKLY); e, = d.find("2026-04-01", "stand"); what = dict(event=e["event"], on="2026-04-01", called="Stand-up", start="2026-04-01 10:00", end="2026-04-01 10:15", all=True)
     q = d.asks("diary_change", **what); assert "ALL of its repeats" in q and "on their own" not in q, q; got = d.use("diary_change", **what); assert got["done"] == "It is changed." and got["from"] == "10:00", got
     assert d.times("2026-03-18", "stand", 21) == [("2026-03-18", "10:00"), ("2026-03-25", "10:00"), ("2026-04-01", "10:00")]
-    got = d.use("diary_change", event=got["event"], on="2026-04-01", called="Stand-up", title="Sit-down", all=True); assert got["done"] == "It is changed." and s.events[a].title == "Sit-down" and s.events[a].rules == [WEEKLY], got
+    got = d.use("diary_change", event=got["event"], on="2026-04-01", called="Stand-up", title="Sit-down", all=True); assert got["done"] == "It is changed." and s.events[a].title == "Sit-down" and len(d.find("2026-03-18", "sit", 21)) == 3, got
     e, = d.find("2026-04-08", "sit"); assert d.use("diary_change", event=e["event"], on="2026-04-08", called="Sit-down", remove=True, all=True) == "It is out of the calendar." and s.titles() == []
 
 def test_repeats_that_are_apart_are_not_guessed_about(d, s):
@@ -129,7 +129,38 @@ def test_a_sign_in_that_is_over_says_what_to_type(d, s):
     e = s.have("a", "Lunch", "2026-03-30 14:00") and d.find("2026-03-30", "lunch")[0]; name = {"google": "google", "microsoft": "microsoft"}[s.kind]
     s.key = "another"; got = d.use("diary"); assert f"harness sign in {name} --change" in got and d.use("diary_add", title="x", start="2026-04-01") == got, got
     s.key = clouds.KEY; what = dict(event=e["event"], on="2026-03-30", called="Lunch", title="x"); s.meanwhile["PATCH"] = lambda: setattr(s, "key", "another")
-    s.key = clouds.KEY; s.denies = "scope"; got = d.use("diary_change", **what); assert "doesn't allow this" in got and f"harness sign in {name} --change" in got, got; s.denies = 403; assert "refused it" in d.use("diary_change", **what); s.denies = 500; assert "Try again later" in d.use("diary"); s.denies = None; assert s.titles() == ["Lunch"]
+    s.key = clouds.KEY; s.denies = "scope"; got = d.use("diary_change", **what); assert ("doesn't allow this" in got or "only good for reading" in got) and f"harness sign in {name} --change" in got, got; s.denies = 403; assert "refused it" in d.use("diary_change", **what); s.denies = 500; assert "Try again later" in d.use("diary"); s.denies = None; assert s.titles() == ["Lunch"]
+
+def test_what_outlook_cant_do_is_said_before_anybody_is_asked(d, s):
+    if s.kind != "microsoft": return
+    new = lambda rule, start="2026-04-07 09:00", **more: d.asks("diary_add", title="x", start=start, repeat=rule, **more)
+    for rule, start in (("monthly", "2026-05-31"), ("FREQ=MONTHLY;BYDAY=5TU", "2026-06-30"), ("FREQ=MONTHLY;BYMONTHDAY=7,21", "2026-04-07"), ("FREQ=DAILY;BYMONTH=4", "2026-04-07")): got = new(rule, start); assert "Outlook can't repeat something like this" in got, (rule, got)
+    for rule, kind in (("daily", "daily"), ("weekdays", "weekly"), ("every two weeks", "weekly"), ("monthly", "absoluteMonthly"), ("FREQ=MONTHLY;BYDAY=1TU", "relativeMonthly"), ("FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1", "relativeMonthly"), ("yearly", "absoluteYearly"), ("FREQ=YEARLY;BYMONTH=4;BYDAY=1TU", "relativeYearly")):
+        start = "2026-04-30 09:00" if "SETPOS" in rule else "2026-04-07 09:00"; new(rule, start); got = d.use("diary_add", title=kind, start=start, repeat=rule, until="2028-04-07"); assert got["done"] == "It is in the calendar." and next(e for e in s.events.values() if e.title == kind).pattern["pattern"]["type"] == kind, got
+        want = d.main.ical.Rule(d.main.EVERY.get(rule, rule)).days(dt.datetime.fromisoformat(start), None, dt.datetime(2026, 7, 1))
+        got = sorted(str(f.time.when.at.date()) for f in d.main.found(test_diary.Host(d.now, d.keys), dt.datetime(2026, 4, 7), dt.datetime(2026, 6, 28))[0]); assert got == [str(w.date()) for w in want if w < dt.datetime(2026, 6, 28)], (rule, got); s.events.clear()
+    # The last day counts in the zone of the event, and a rule that ends before that day's time leaves that day out.
+    d.use("diary_add", title="a", start="2026-04-07 23:30", zone="America/New_York", repeat="daily", until="2026-04-09"); d.use("diary_add", title="b", start="2026-04-07 23:30", zone="America/New_York", repeat="FREQ=DAILY;UNTIL=20260410T020000Z"); assert [e.pattern["range"]["endDate"] for e in s.events.values()] == ["2026-04-09", "2026-04-08"]
+
+def test_one_of_many_cant_pass_its_neighbour_in_outlook(d, s):
+    if s.kind != "microsoft": return
+    s.have("a", "Stand-up", "2026-03-18 09:00", rule=WEEKLY); e, = d.find("2026-04-01", "stand"); got = d.use("diary_change", event=e["event"], on="2026-04-01", called="Stand-up", start="2026-04-08 08:00"); assert "past that. Nothing was changed." in got and not s.events[s.name("a")].apart, got
+
+def test_a_service_that_doesnt_look_at_the_version(d, s):
+    """Nothing says that Outlook does when an event is changed. So it is looked at just before, and only a change in that very moment is written over."""
+    if s.kind != "microsoft": return
+    s.blind = True; s.have("a", "Lunch", "2026-03-30 14:00"); e, = d.find("2026-03-30", "lunch"); looks = []; real = d.main.service.fetched
+    def late(host, href, **more):
+        if not looks: s.have("a", "Lunch with Li", "2026-03-30 14:00")
+        looks.append(1); return real(host, href, **more)
+    d.main.service.fetched = late
+    try: got = d.use("diary_change", event=e["event"], on="2026-03-30", called="Lunch", title="Dinner")
+    finally: d.main.service.fetched = real
+    assert "in the meantime" in got and s.titles() == ["Lunch with Li"], got; assert "isn't there like this" in d.use("diary_change", event=e["event"], on="2026-03-30", called="Lunch", answer="yes")
+
+def test_the_notes_of_an_online_meeting_stay(d, s):
+    if s.kind != "microsoft": return
+    s.have("a", "Call", "2026-03-30 14:00", online=True); e, = d.find("2026-03-30", "call"); what = dict(event=e["event"], on="2026-03-30", called="Call"); assert "would take that out" in d.use("diary_change", **what, notes="x"); assert d.use("diary_change", **what, title="Call Bo")["done"] == "It is changed."
 
 def test_too_much_at_once(d, s):
     s.have("a", "Lunch", "2026-03-30 14:00"); s.slow = 2; e, = d.find("2026-03-30", "lunch"); s.slow = 99; got = d.use("diary"); assert "too much at once, so it did nothing" in got, got; s.slow = 0
@@ -151,7 +182,7 @@ def test_what_cant_be_understood_is_counted(d, s):
     s.have("a", "Fine", "2026-03-30 14:00"); s.odd = True; s.have("b", "Odd", "2026-03-30 15:00"); real = s.shown
     s.shown = lambda id, e: {**real(id, e), **({"start": {"what": 1}} if e.title == "Odd" else {})}; got = d.use("diary", **{"from": "2026-03-30"}); assert "Fine" in got and "1 more couldn't be understood" in got, got
 
-SERVICES = [clouds.Google]
+SERVICES = [clouds.Google, clouds.Graph]
 if __name__ == "__main__":
     bad = ran = 0
     for name, test in list(globals().items()):

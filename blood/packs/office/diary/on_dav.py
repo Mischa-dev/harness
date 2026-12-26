@@ -2,7 +2,7 @@
 
 This and its neighbours `on_google.py` and `on_graph.py` do the same for main.py, each with its own service: `between` and `one`
 give `(address, version, calendar)`, where the calendar is always iCalendar, `send` and `add` say whether it was taken, and
-`whole`, `times` and `settled` say what a service sees otherwise than a file does."""
+`takes`, `whole`, `times` and `settled` say what a service sees otherwise than a file does."""
 import re, urllib.parse, xml.etree.ElementTree as xml
 import ical
 from harness_part import Failed
@@ -76,6 +76,7 @@ def add(host, uid, body):
     return send(host, "PUT", href, "", body), lambda: one(host, href)
 
 def whole(host, f): """All repeats of it. They are in the same file already."""
+def takes(new): """Whether it can be put there at all is seen by the server."""
 def times(host, there, since, until): return [there]
 
 def settled(there, sent):
