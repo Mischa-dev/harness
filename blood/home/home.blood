@@ -48,6 +48,8 @@ pub struct Agent {
     /// Reads outside words and sorts what can wait.
     pub helper: str
     pub policy: harness.policy.Policy
+    /// Of what its work area can't be around. See [[Home.agent_again]].
+    pub stamp: u64 = 0
     pub rules: harness.core.Rules
     /// Programs it may start.
     pub programs: Vec<str>
@@ -199,7 +201,10 @@ pub fn Agent.all_models(a: Agent) -> Vec<str> {
 }
 
 /// Reads one agent. `now` is in Unix milliseconds, for its time zone.
-pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fails { harness.settings.Problem } {
+pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fails { harness.settings.Problem } { h.agent_again(name, now, Apart {})? }
+
+/// The same for whoever still has the `stamp` and the `policy.apart` of the last time.
+pub fn Home.agent_again(h: Home, name: str, now: i64, move was: Apart) -> Agent needs { std.sys.Fs } fails { harness.settings.Problem } {
     if !harness.core.is_agent(name) { fail harness.settings.Problem { file: "${h.root}/agents", line: 1, what: "a name has letters, digits, - and _" } }
     let folder = "${h.root}/agents/${harness.core.kind_of(name)}"
     let own_name = name[harness.core.own_part(name)..].clone()
@@ -219,7 +224,7 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
         if s.name == "daily_limit" { limit = .Some(s.clone()) }
         if s.name == "files" { area = s.clone() }
     }
-    h.keep_apart(mut a, area)?
+    h.keep_apart(mut a, area, move was)?
     if a.models.is_empty() { a.models.push(h.models[0].name.clone()) }
     if a.helper == "" { a.helper = a.models[0].clone() }
     for m in a.all_models() {
@@ -243,26 +248,54 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
     a
 }
 
-/// Fails if this work area would let the agent change what it may do. Nothing here is asked of the agent's own settings
-/// again later: they are read each time it wakes, and so is this.
-priv fn Home.keep_apart(h: Home, mut a: Agent, area: harness.settings.Setting) needs { std.sys.Fs } fails { harness.settings.Problem } {
-    let known: Option<(str, str)> = try { (std.sys.Fs.resolve(h.root)?, std.sys.Fs.resolve(a.policy.root)?) }
-    let .Some((home, root)) = known else { fail area.wrong("it can't be told where `files` leads") }
-    a.policy.apart.push(.{ name: [], real: folders(home) })
+/// Where everything is that a work area can't be around, as it was when this was looked for. To list the folders takes as long as
+/// all else that waking does, so whoever wakes someone often keeps this for the next time.
+pub struct Apart { pub who: str = "", pub stamp: u64 = 0, pub places: Vec<harness.policy.Apart> = [] }
+
+/// Fails if this work area would let the agent change what it may do.
+priv fn Home.keep_apart(h: Home, mut a: Agent, area: harness.settings.Setting, move was: Apart) needs { std.sys.Fs } fails { harness.settings.Problem } {
+    let own = "agents/${harness.core.kind_of(a.name)}"
+    // Whoever puts something else in place of the usual one changes the folder that it is in. The way to any other can change anywhere.
+    let usual = area.line == 0
+    let root = if usual { "" } else { std.sys.Fs.resolve(a.policy.root) catch { _ => fail area.wrong(LOST) } }
+    a.stamp = stamp_of(h.root, root, own)
+    if a.stamp != 0 && was.stamp == a.stamp { a.policy.apart = was.places; return }
+    let home = std.sys.Fs.resolve(h.root) catch { _ => fail area.wrong(LOST) }
+    if usual { root = std.sys.Fs.resolve(a.policy.root) catch { _ => fail area.wrong(LOST) } }
     // In a home of a million, nobody can look at what each of the others has. Only a work area that isn't the usual one
     // could have come near them.
-    let only = if root.starts_with("$home/agents/") { "agents/${harness.core.kind_of(a.name)}" } else { "" }
+    let only = if root.starts_with("$home/agents/") { own } else { "" }
+    a.policy.apart.push(.{ name: "", real: home })
     let seen: u64 = 0
     led_to(h.root, only, "", 0, mut seen, mut a.policy.apart)
-    if a.policy.misplaced(folders(root)) {
+    if a.policy.misplaced(root) {
         fail area.wrong("`files` can't be $root. This home, or something that decides what an agent may do, is in there, and it could give itself rights. Give it a folder of its own")
     }
 }
 
-priv fn folders(path: str) -> Vec<str> { [p.clone() for p in path.split("/") if p != ""] }
+priv const LOST: str = "it can't be told where `files` leads"
+
+/// Changes when a file or a link is put into one of the folders that decide something, or taken out. 0 is
+/// for one that can't be told.
+priv fn stamp_of(root: str, area: str, own: str) -> u64 needs { std.sys.Fs } {
+    let text = area.clone()
+    for f in ["", "parts", "$own", "$own/parts", "$own/checks"] {
+        let s: Option<std.sys.Stat> = try std.sys.Fs.stat("$root/$f")
+        // What is behind a link can change without it.
+        if s is .Some(s) { if s.kind is .Symlink { return 0 }; text.push(" ${s.changed.ns}") } else { text.push(" -") }
+    }
+    std.hash.xxh64(text, 0) | 1
+}
 
 /// More folders than this aren't searched for links.
 const MOST_SEARCHED: u64 = 5_000
+
+/// Notes where this part of the home really is, unless it is in the home and not among anybody's work.
+priv fn stands_at(name: str, path: str, mut out: Vec<harness.policy.Apart>) needs { std.sys.Fs } {
+    let real = std.sys.Fs.resolve(path) catch { _ => return }
+    if harness.policy.is_in(real, out[0].real) && !harness.policy.is_for_work(real[out[0].real.len()..]) { return }
+    out.push(.{ name: name.clone(), real })
+}
 
 /// What is part of a home and kept somewhere else, such as settings among somebody's other settings.
 /// With `only`, no other agent's folder is looked at.
@@ -272,9 +305,10 @@ priv fn led_to(root: str, only: str, name: str, depth: u64, mut seen: u64, mut o
     if name == "agents" && only != "" { led_to(root, "", only, depth + 1, mut seen, mut out); return }
     for e in std.sys.Fs.list("$root/$name") catch { _ => [] } {
         let name = if name == "" { e.name.clone() } else { "$name/${e.name}" }
-        let is = folders(name)
-        if harness.policy.is_for_work(is) || name == "store" || name == "definitions" || name == "cache" { continue }
-        if e.kind is .Symlink { out.push(.{ name: is, real: folders(std.sys.Fs.resolve("$root/$name") catch { _ => continue }) }) }
+        if harness.policy.is_for_work(name) || name == "store" || name == "definitions" || name == "cache" { continue }
+        // What the harness puts there grows, and decides nothing.
+        if depth == 2 && name.starts_with("agents/") && (match e.name { "kept" | "back" | "out" | "mail" | "workers" => true, _ => false }) { continue }
+        if e.kind is .Symlink { stands_at(name, "$root/$name", mut out) }
         // Keys can be anywhere.
         if name == "broker.settings" {
             let text = std.sys.Fs.read("$root/$name") catch { _ => continue }
@@ -282,7 +316,7 @@ priv fn led_to(root: str, only: str, name: str, depth: u64, mut seen: u64, mut o
                 let l = l.trim()
                 if !l.starts_with("key_file ") && !l.starts_with("token_file ") { continue }
                 let at = l[l.find(" ") ?? 0..].trim()
-                out.push(.{ name: ["keys"], real: folders(std.sys.Fs.resolve(if at.starts_with("/") { at.clone() } else { "$root/$at" }) catch { _ => continue }) })
+                stands_at("keys", if at.starts_with("/") { at.clone() } else { "$root/$at" }, mut out)
             }
         } else if !(e.kind is .File) { led_to(root, only, name, depth + 1, mut seen, mut out) }
     }

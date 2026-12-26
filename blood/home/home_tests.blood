@@ -167,3 +167,44 @@ test "an agent whose files are around what decides about it isn't one" {
         assert why_not(h, "")? != ""
     }
 }
+
+test "what is put beside an agent later counts, although it was looked for before" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("home")?
+        defer std.test.TempDir.close(move dir)?
+        let h = dir.join("h")?
+        for d in ["$h/agents/ada/files", "$h/parts"] { std.sys.Fs.make_dir_all(d)? }
+        std.sys.Fs.write("$h/settings", std.bytes.of_str(SETTINGS))?
+        std.sys.Fs.write("$h/agents/ada/settings", [])?
+        let home = Home.read(h)?
+        let first = home.agent("ada", 0)?
+        let kept = Apart { stamp: first.stamp, places: first.policy.apart.clone() }
+        let again = home.agent_again("ada", 0, kept)?
+        assert again.stamp == first.stamp && again.policy.apart.len() == first.policy.apart.len() && first.policy.apart.len() > 0
+        for (what, at) in [("settings", "$h/agents/ada/settings"), ("people", "$h/people"), ("tool.js", "$h/parts/tool.js"), ("keys", "$h/keys"), ("broker.settings", "$h/broker.settings")] {
+            // Links have times too, and those of two that are made at once can be the same.
+            std.sys.Clock.sleep(std.time.millis(12))
+            std.sys.Fs.write("$h/agents/ada/files/$what", [])?
+            link("$h/agents/ada/files/$what", at)?
+            let why = ""
+            try { let _ = home.agent_again("ada", 0, Apart { stamp: first.stamp, places: first.policy.apart.clone() })? } catch { harness.settings.Problem { what, .. } => { why = what.clone() } }
+            assert why.contains("give itself rights")
+            std.sys.Fs.remove(at)?
+            if what == "settings" { std.sys.Fs.write(at, [])? }
+            first = home.agent("ada", 0)?
+        }
+    }
+}
+
+test "a folder that is somewhere else is looked at each time" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("home")?
+        defer std.test.TempDir.close(move dir)?
+        let (h, away) = (dir.join("h")?, dir.join("away")?)
+        for d in ["$h/agents", "$away/files"] { std.sys.Fs.make_dir_all(d)? }
+        std.sys.Fs.write("$h/settings", std.bytes.of_str(SETTINGS))?
+        std.sys.Fs.write("$away/settings", [])?
+        link(away, "$h/agents/ada")?
+        assert Home.read(h)?.agent("ada", 0)?.stamp == 0
+    }
+}

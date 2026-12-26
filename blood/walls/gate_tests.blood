@@ -281,7 +281,7 @@ test "tools are listed in a fixed order" {
     }
 }
 
-fn there(name: str, real: str) -> Apart { Apart { name: [p.clone() for p in name.split("/") if p != ""], real: [p.clone() for p in real.split("/") if p != ""] } }
+fn there(name: str, real: str) -> Apart { Apart { name: name.clone(), real: real.clone() } }
 
 test "no work area can have in it what decides about an agent" {
     let home: Vec<Apart> = [there("", "/h/me"), there("keys", "/etc/mine"), there("agents", "/data/agents"), there("settings", "/dots/harness")]
@@ -289,14 +289,14 @@ test "no work area can have in it what decides about an agent" {
     for root in ["/", "/h", "/h/me", "/h/me/agents", "/h/me/agents/ada", "/h/me/agents/ada/checks", "/h/me/agents/ada/copies", "/h/me/parts", "/h/me/definitions/ab/parts", "/h/me/files",
                  "/h/me/settings", "/h/me/store", "/etc", "/etc/mine", "/etc/mine/x", "/data", "/data/agents/bob", "/data/agents/bob/skills", "/dots"] {
         let p = Policy { apart: home.clone(), ..Policy.conservative(root) }
-        assert (root.clone(), p.misplaced([x.clone() for x in root.split("/") if x != ""])) == (root.clone(), true)
+        assert (root.clone(), p.misplaced(root)) == (root.clone(), true)
         provide { std.sys.MemFs } {
             for e in [Effect.ReadPath("."), Effect.WritePath("new"), Effect.ReadPath("/h/me/keys/a"), Effect.WritePath("$root/agents/ada/settings"), Effect.WritePath("/h/me/agents/ada/settings")] { assert !(p.check(e) is .Allow) }
         }
     }
     for root in ["/work", "/h/mean", "/h/me/agents/ada/files", "/h/me/agents/ada/files/deep", "/h/me/agents/ada/copies/topic", "/data/agents/bob/files", "/dots/other"] {
         let p = Policy { apart: home.clone(), ..Policy.conservative(root) }
-        assert (root.clone(), p.misplaced([x.clone() for x in root.split("/") if x != ""])) == (root.clone(), false)
+        assert (root.clone(), p.misplaced(root)) == (root.clone(), false)
         provide { std.sys.MemFs } {
             assert p.check(.WritePath("new")) is .Allow
             assert !(p.check(.WritePath("/h/me/agents/ada/settings")) is .Allow)
@@ -316,12 +316,12 @@ test "in every small home, no work area that is allowed has anything in it but w
     let p = Policy { apart: [there("", "/h"), there("settings", "/files")], ..Policy.conservative("/x") }
     let allowed: u64 = 0
     for root in paths {
-        if p.misplaced(root) { continue }
+        if p.misplaced("/${std.text.join(root, "/")}") { continue }
         allowed += 1
         for rest in paths[..259] {
             let at = root.clone()
             at.append_cloned(rest)
-            if at.len() > 0 && at[0] == "h" { assert is_for_work([w.clone() for w in at[1..]]) }
+            if at.len() > 0 && at[0] == "h" { assert is_for_work(std.text.join(at[1..].to_vec(), "/")) }
             assert !starts_with(["files"], at) && !starts_with(at, ["files"])
         }
     }

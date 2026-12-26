@@ -166,7 +166,7 @@ test "the work area stays where it was first found" {
 /// A call that the gate let through while it knew of no home. The hands know of one, and have to stop it themselves.
 fn past_the_gate(root: str, home: str, name: str, arguments: str) -> str needs { Live } {
     let .Go(cleared) = harness.policy.Gate.new(walls(root)).clear(name, arguments, true, 30) else { return "NO: the gate" }
-    let p = harness.policy.Policy { apart: [.{ name: [], real: [x.clone() for x in home.split("/") if x != ""] }], ..walls(root) }
+    let p = harness.policy.Policy { apart: [.{ name: "", real: home.clone() }], ..walls(root) }
     let h = harness.hands.Hands.new(p, BWRAP) catch { _ => return "NO: no hands" }
     h.git_as = "ada"
     h.copies = "$home/agents/ada/copies"

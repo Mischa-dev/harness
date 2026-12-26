@@ -30,28 +30,30 @@ pub struct Policy {
 
 /// The folder of the harness, or something that a link in there leads to.
 pub struct Apart {
-    /// What it is called below that folder. Nothing for the folder itself.
-    pub name: Vec<str>
-    /// The folders down to where it really is.
-    pub real: Vec<str>
+    /// What it is called in that folder, such as `agents/ada`. Empty for the folder itself.
+    pub name: str
+    /// The full path to where it really is.
+    pub real: str
 }
 
 /// Whether a work area at `base` would give an agent a say in what it may do: because the harness's own things are in
 /// there, or because it is among them and isn't a place for work.
-pub fn Policy.misplaced(p: Policy, base: Vec<str>) -> bool {
+pub fn Policy.misplaced(p: Policy, base: str) -> bool {
     for a in p.apart {
-        if starts_with(a.real, base) && !is_for_work(a.name) { return true }
-        if starts_with(base, a.real) {
-            let name = a.name.clone()
-            name.append_cloned(base.slice(a.real.len(), base.len()))
-            if !is_for_work(name) { return true }
-        }
+        if is_in(a.real, base) && !is_for_work(a.name) { return true }
+        if is_in(base, a.real) && !is_for_work("${a.name}${base[a.real.len()..]}") { return true }
     }
     false
 }
 
 /// `agents/ada/files`, and a copy of it for a worker.
-pub fn is_for_work(name: Vec<str>) -> bool { name.len() > 2 && name[0] == "agents" && (name[2] == "files" || name[2] == "copies" && name.len() > 3) }
+pub fn is_for_work(name: str) -> bool {
+    let name = [n.clone() for n in name.split("/") if n != ""]
+    name.len() > 2 && name[0] == "agents" && (name[2] == "files" || name[2] == "copies" && name.len() > 3)
+}
+
+/// Whether one of two full paths is the other, or below it.
+pub fn is_in(path: str, folder: str) -> bool { path.starts_with(folder) && (path.len() == folder.len() || folder.ends_with("/") || path[folder.len()..].starts_with("/")) }
 
 /// A yes to every call of a tool, or to those with these arguments. It counts for tools that ask first, and
 /// opens nothing else: not an action such as `spend`, and no wall.
@@ -206,7 +208,7 @@ priv fn Policy.locate(p: Policy, path: str) -> Option<Vec<str>> needs { std.sys.
     let _ = below(base, full)?
     // A link inside the root can point outside it, or into a protected path under another name.
     let real_base = follow(base)?
-    if p.misplaced(real_base) { return .None }
+    if !p.apart.is_empty() && p.misplaced("/${std.text.join(real_base, "/")}") { return .None }
     let real = follow(full)?
     below(real_base, real)
 }
