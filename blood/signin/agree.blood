@@ -51,7 +51,8 @@ fn challenge_of(verifier: str) -> str { std.enc.base64_str(std.crypto.sha256(std
 const MINUTES: u64 = 10
 /// Whoever doesn't say what they want in this time is hung up on. Browsers open connections that they never use.
 const HUSH: u64 = 10_000_000_000
-const MOST_ASKED: u64 = 16_384
+/// A browser sends the cookies of everything else that this machine ever was to it.
+const MOST_ASKED: u64 = 262_144
 const LISTENER: u64 = 1
 const KEYBOARD: u64 = 2
 
@@ -87,7 +88,9 @@ fn wait_for(listener: std.os.Fd, port: u16, w: Wanted) -> str needs { Plain } fa
                 let .Some(fd) = move got else { continue }
                 count += 1
                 let fine: Option<()> = try { std.sys.Net.set_nonblocking(fd, true)?; std.sys.Poll.register_fd(mut poller, fd.borrow(), .{ raw: count }, std.sys.Interest.of(.Readable))? }
-                if fine is .None || callers.len() >= 64 { std.sys.Net.close_quiet(move fd); continue }
+                if fine is .None { std.sys.Net.close_quiet(move fd); continue }
+                // The oldest goes, or whoever keeps all places taken would keep the browser out.
+                if callers.len() >= 64 { if callers.try_remove(0) is .Some(c) { c.close() } }
                 callers.push_linear(Caller { fd, id: count, input: std.bytes.Bytes.new(), since: std.sys.Clock.now() })
                 continue
             }
@@ -95,9 +98,10 @@ fn wait_for(listener: std.os.Fd, port: u16, w: Wanted) -> str needs { Plain } fa
                 if (std.sys.Stdio.read_in(mut typed) ?? 0) == 0 { let _ = try std.sys.Poll.deregister(mut poller, 0); continue }
                 if !typed.view_of().any({ b => b == '\n' }) { continue }
                 let line = std.text.from_utf8_lossy(typed.view_of()).trim()
+                line = line[..line.find("#") ?? line.len()].clone()
                 typed.clear()
                 if line == "" { continue }
-                let came = read_return(line[if line.contains("?") { (line.find("?") ?? 0) + 1 } else { 0 }..line.find("#") ?? line.len()].clone(), w)
+                let came = read_return(line[if line.contains("?") { (line.find("?") ?? 0) + 1 } else { 0 }..].clone(), w)
                 if came is .NotOurs { say("That isn't the address that the browser came to at the end. It begins with http://127.0.0.1:$port/callback?\n"); continue }
                 return came.code()?
             }
@@ -127,7 +131,7 @@ fn asked(whole: str, port: u16, w: Wanted) -> Option<Came> {
     let lines = whole.lines()
     if lines.is_empty() || !whole.contains("\r\n\r\n") { return .None }
     let first = lines[0].split(" ")
-    let host = std.text.join([l[5..].trim().clone() for l in lines if l.len() > 5 && l[..5].lower() == "host:"], ",")
+    let host = header(whole, "host")
     if first.len() != 3 || first[0] != "GET" || !first[1].starts_with("/callback?") || host != "127.0.0.1:$port" && host != "localhost:$port" { return .None }
     .Some(read_return(first[1][10..].clone(), w))
 }

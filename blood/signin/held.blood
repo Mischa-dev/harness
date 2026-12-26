@@ -99,7 +99,8 @@ fn Held.hear(mut h: Held, raw: str, at: i64) -> Heard {
         // It stopped in the middle.
         if v is .Null { return .Nothing }
         let key = word(v, "access_token")
-        let fits = key != "" && key.len() < 4_096 && is_visible(key)
+        // The broker takes no longer one, and doesn't start with it.
+        let fits = key != "" && key.len() < 4_095 && is_visible(key)
         if fits && word(v, "token_type").lower() == "bearer" {
             h.access = key
             let next = word(v, "refresh_token")
@@ -218,7 +219,7 @@ fn renew(root: str, name: str, refused: bool) -> bool needs { Plain } fails { st
     let .Some(h) = held_in(root, name)? else { return false }
     let answer = file(root, name, "answer")
     // What came for one that didn't live to read it.
-    let left = text_in(answer)
+    let left = text_in(answer).trim()
     if left != "" { h.take(root, left, came_at(answer))? }
     h.show_broker(root)?
     if h.ended != "" { return false }
@@ -229,13 +230,14 @@ fn renew(root: str, name: str, refused: bool) -> bool needs { Plain } fails { st
         // Many may be refused at once, and a service that is down isn't asked for each of them.
         if h.failed > 0 && h.tried <= now() && now() - h.tried < 10_000 { return false }
     } else if !h.wants(now()) { return false }
-    // It is empty for as long as nobody knows what the service said.
-    keep(answer, "")?
+    // Nothing is in it but spaces for as long as nobody knows what the service said. They are there so that a full disk is seen before anybody is asked.
+    keep(answer, " ".repeat(65_536))?
     // `curl` keeps the lock, so whoever comes after this one was killed waits for what it brings.
     let _ = std.os.Libc.fcntl(lock.borrow().raw_fd(), SET_FLAGS, 0) catch { _ => fail oops("this system doesn't let a lock be handed on") }
     let trouble = try { let _ = Around.of(if h.server == "" { h.token } else { h.server }).ask(h.question("grant_type=refresh_token&refresh_token=${coded(h.refresh)}", answer))?; "" } catch { Oops { what } => what }
-    let came = if trouble == "" { text_in(answer) } else { "" }
-    if came == "" || Answer.read(came) is .None {
+    // However the connection ended: if all of the answer is there, it counts.
+    let came = text_in(answer)
+    if Answer.read(came) is .None {
         let _ = h.failing(if trouble == "" { "the service hung up" } else { trouble[..trouble.len() - 1].clone() }, now())
         h.save(root)?
         let _ = try std.sys.Fs.remove(answer)

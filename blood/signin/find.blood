@@ -93,7 +93,7 @@ const HELLO: str = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"pa
 fn find(server: str, a: Around) -> Wants needs { Plain } fails { Oops } {
     let first = a.look(.{ url: server.clone(), json: HELLO, headers: ["accept: text/event-stream"] })?
     if first.status / 100 == 2 { fail oops("This server lets everyone in, so it needs no sign-in. It needs a `route` in broker.settings whose key file holds the word `none`, and a line in `servers`.") }
-    let challenge = first.header("www-authenticate")
+    let challenge = header(first.head, "www-authenticate")
     let (origin, path) = parted(server)
     let told = in_challenge(challenge, "resource_metadata")
     let where_: Vec<str> = if told != "" { [told] } else if path != "" { ["$origin/.well-known/oauth-protected-resource$path", "$origin/.well-known/oauth-protected-resource"] } else { ["$origin/.well-known/oauth-protected-resource"] }

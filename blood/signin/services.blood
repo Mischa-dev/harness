@@ -97,8 +97,12 @@ fn word(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(w) { w
 
 fn yes(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(w) { w.as_bool() ?? false } else { false } }
 
-/// Some write their numbers as text.
-fn whole(v: std.json.Value, key: str) -> i64 { if v.get_view(key) is .Some(w) { w.as_i64() ?? std.num.parse_i64(w.as_str() ?? "") ?? 0 } else { 0 } }
+/// Some write their numbers as text, and some with a point.
+fn whole(v: std.json.Value, key: str) -> i64 {
+    let .Some(w) = v.get_view(key) else { return 0 }
+    let text = w.as_str() ?? w.encode()
+    std.num.parse_i64(text[..text.find(".") ?? text.len()]) ?? 0
+}
 
 fn items(v: std.json.Value, key: str) -> Vec<std.json.Value> {
     let .Some(list) = v.get_view(key) else { return [] }

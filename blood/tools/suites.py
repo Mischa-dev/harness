@@ -58,6 +58,7 @@ reviews/claims.py
 reviews/packs.py
 reviews/beside.py
 reviews/daily.py
+reviews/signin.py
 profiles/test.py
 container/test.py
 demo/demo.py --fast
