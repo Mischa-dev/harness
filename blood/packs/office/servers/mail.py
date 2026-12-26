@@ -8,7 +8,7 @@ They are two servers, because what they say is of two kinds. A mail has the word
 goes over them before the agent hears of it. What `write` says are only its own words, so it can say exactly
 whether a mail went out. ../README.md says how both are set up, and what the lines in SETTINGS are.
 """
-import base64, datetime, email, email.message, email.policy, email.utils, fcntl, hashlib, html, imaplib, json, os, re, smtplib, ssl, sys, time, zoneinfo
+import base64, datetime, email, email.message, email.policy, email.utils, fcntl, hashlib, html, imaplib, importlib, json, os, re, smtplib, ssl, sys, time, zoneinfo
 
 imaplib._MAXLINE = 10_000_000   # A search in a large mailbox answers with one long line.
 PAGE, LARGEST_MAIL, LARGEST_FILE = 12_000, 40_000_000, 1_400_000
@@ -439,6 +439,6 @@ if __name__ == "__main__":
     try:
         s, kit = Settings(sys.argv[1]), sys.modules[__name__]
         # The same names there as here, so that its errors are ours.
-        if s.get("kind") == "google": sys.modules["mail"] = kit; import gmail as kit
+        if s.get("kind"): sys.modules["mail"] = kit; kit = importlib.import_module({"google": "gmail", "microsoft": "outlook"}[s.get("kind")])
         serve((kit.Reader if sys.argv[2] == "read" else kit.Writer)(s))
     except No as e: raise SystemExit(str(e))

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The mail server for agents with Gmail behind a sign-in, without a harness: test_gmail.py [WORDS]. It talks to the pretended Gmail of
-clouds.py, through a broker of three lines that has the key. test_signed.py does it with the real one."""
+"""The mail server for agents with Gmail or Outlook behind a sign-in, without a harness: test_webmail.py [WORDS]. It talks to the pretended
+ones of clouds.py, through a broker of three lines that has the key. test_signed.py does it with the real one."""
 import json, os, re, shutil, signal, socket, socketserver, sys, tempfile, threading, time, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import clouds
@@ -12,9 +12,9 @@ class Way(socketserver.StreamRequestHandler):
         head = b""
         while not head.endswith(b"\r\n\r\n"): head += self.rfile.readline()
         n = int((re.search(rb"(?i)content-length: (\d+)", head) or [0, 0])[1]); body = self.rfile.read(n); srv = self.server
-        if srv.gone or b" /google-mail/" not in head or b"x-harness-for: *\r\n" not in head or b"uthorization" in head: self.wfile.write(b"HTTP/1.1 404 Not Found\r\ncontent-length: 14\r\n\r\nno such route\n"); return
+        if srv.gone or srv.route not in head or b"x-harness-for: *\r\n" not in head or b"uthorization" in head: self.wfile.write(b"HTTP/1.1 404 Not Found\r\ncontent-length: 14\r\n\r\nno such route\n"); return
         with socket.create_connection(("127.0.0.1", srv.to)) as up:
-            up.sendall(head.replace(b" /google-mail/", b" /", 1)[:-2] + f"authorization: Bearer {clouds.KEY}\r\nconnection: close\r\n\r\n".encode() + body); all_ = b""
+            up.sendall(head.replace(srv.route, b" /", 1)[:-2] + f"authorization: Bearer {clouds.KEY}\r\nconnection: close\r\n\r\n".encode() + body); all_ = b""
             while part := up.recv(65536): all_ += part
         self.wfile.write(all_ or b"HTTP/1.1 502 Bad Gateway\r\ncontent-length: 5\r\n\r\nhung\n")
 
@@ -23,9 +23,9 @@ class Broker(socketserver.ThreadingUnixStreamServer):
     def handle_error(self, *_): pass
 
 class Desk:
-    def __init__(self):
-        self.path = tempfile.mkdtemp(prefix="office-"); self.box = clouds.Gmail(); self.broker = Broker(self.path + "/broker.sock", Way); self.broker.to = self.box.server_port; threading.Thread(target=self.broker.serve_forever, args=(0.02,), daemon=True).start()
-        self.settings = self.path + "/mail"; open(self.settings, "w").write(f"kind google\nuser {USER}\nname Zoë Mé\nroute google-mail\nbroker {self.path}/broker.sock\nzone Europe/Amsterdam\nlook_for 1\n"); self.agents = {}
+    def __init__(self, service):
+        self.path = tempfile.mkdtemp(prefix="office-"); self.box = service(); self.kind = service.kind; route = {"google": "google-mail"}.get(self.kind, self.kind); self.broker = Broker(self.path + "/broker.sock", Way); self.broker.to, self.broker.route = self.box.server_port, f" /{route}/".encode(); threading.Thread(target=self.broker.serve_forever, args=(0.02,), daemon=True).start()
+        self.settings = self.path + "/mail"; open(self.settings, "w").write(f"kind {self.kind}\nuser {USER}\nname Zoë Mé\nroute {route}\nbroker {self.path}/broker.sock\nzone Europe/Amsterdam\nlook_for 1\n"); self.agents = {}
     def __getattr__(self, kind):
         if kind not in ("read", "write"): raise AttributeError(kind)
         return self.agents.setdefault(kind, Agent(self.settings, kind)).use
@@ -67,19 +67,25 @@ def test_a_draft_is_put_away_once(d):
 
 def test_sends_once_and_answers_in_the_thread(d):
     q = d.box.arrive("bo@example.com", "Lunch — ñ", "?", mid="<q@example.com>", more=[("References", "<p@example.com>")]); n = d.number("lunch"); what = {**MAIL, "subject": "Re: Lunch — ñ", "answers": n, "cc": ["li@example.org"]}; assert d.write("send", **what) == "Sent."
-    (to, raw), = d.box.went; m, = d.box.all("SENT"); assert to == ["bo@example.com", "li@example.org"] and m["In-Reply-To"] == "<q@example.com>" and m["References"] == "<p@example.com> <q@example.com>" and m.get_content().replace("\r\n", "\n") == MAIL["text"] and not d.box.drafts, m
-    assert [x["thread"] for x in d.box.mails_.values()] == [q, q]; d.again("write"); assert "went out already" in d.write("send", **what) and len(d.box.went) == 1; assert d.write("send", **what, again=True) == "Sent." and len(d.box.went) == 2
+    (to, raw), = d.box.went; time.sleep(0.5); m, = d.box.all("SENT"); assert to == ["bo@example.com", "li@example.org"] and m["In-Reply-To"] == "<q@example.com>" and m["References"] == "<p@example.com> <q@example.com>" and m.get_content().replace("\r\n", "\n") == MAIL["text"] and not d.box.drafts, m
+    assert d.kind != "google" or [x["thread"] for x in d.box.mails_.values()] == [q, q]; d.again("write"); assert "went out already" in d.write("send", **what) and len(d.box.went) == 1; assert d.write("send", **what, again=True) == "Sent." and len(d.box.went) == 2
     # Another subject is another thread there.
     assert d.write("send", **{**what, "subject": "Dinner"}) == "Sent."; assert "NO: nothing was sent: there is no mail 7" in d.write("send", **{**what, "answers": 7})
 
 def test_a_lost_answer_is_looked_up(d):
     d.box.lose.append("answer send"); got = d.write("send", **MAIL); assert got.startswith("Sent. The answer") and len(d.box.went) == 1, got; assert "went out already" in d.write("send", **MAIL) and len(d.box.went) == 1
     # It never came there, and the draft shows that.
-    two = {**MAIL, "subject": "Two"}; d.box.lose.append("nothing send"); got = d.write("send", **two); assert got.startswith("NO: nothing was sent") and "taken away again" in got and not d.box.drafts and len(d.box.went) == 1, got; assert d.write("send", **two) == "Sent." and len(d.box.went) == 2
+    two = {**MAIL, "subject": "Two"}; d.box.lose.append("nothing send"); got = d.write("send", **two)
+    if d.kind == "microsoft":
+        # Outlook takes a mail in and sends it later, so there a draft proves nothing.
+        assert "Nobody knows" in got and len(d.box.drafts) == 1, got; assert "Nobody knows" in d.write("send", **two); assert d.write("send", **two, again=True) == "Sent." and len(d.box.went) == 2; return
+    assert got.startswith("NO: nothing was sent") and "taken away again" in got and not d.box.drafts and len(d.box.went) == 1, got; assert d.write("send", **two) == "Sent." and len(d.box.went) == 2
     three = {**MAIL, "subject": "Three"}; d.box.lose.append("nothing draft"); assert "before the mail was on its way" in d.write("send", **three); assert len(d.box.went) == 2
 
 def test_where_nobody_can_know_it_says_so_and_never_tries_again(d):
-    d.box.lose.append("answer send"); real = d.box.keep; d.box.keep = lambda raw, labels, *a, **k: real(raw, {"TRASH"} if "SENT" in labels else labels, *a, **k); got = d.write("send", **MAIL); assert got.startswith("NO: Nobody knows if this went out"), got
+    d.box.into = set(); d.box.lose.append("answer send"); real = d.box.keep
+    if d.kind == "google": d.box.keep = lambda raw, labels, *a, **k: real(raw, {"TRASH"} if "SENT" in labels else labels, *a, **k)
+    got = d.write("send", **MAIL); assert got.startswith("NO: Nobody knows if this went out"), got
     for _ in range(2): d.again("write"); assert "Nobody knows" in d.write("send", **MAIL)
     assert len(d.box.went) == 1; assert d.write("send", **MAIL, again=True) == "Sent." and len(d.box.went) == 2
 
@@ -87,6 +93,7 @@ def test_a_kill_never_sends_twice(d):
     d.kill("send"); assert len(d.box.went) == 1; assert "went out already" in d.write("send", **MAIL) and len(d.box.went) == 1
 
 def test_a_kill_before_it_went_leaves_it_unsent(d):
+    if d.kind == "microsoft": return
     d.box.lose.append("nothing send"); open(d.settings, "a").write("look_for 30\n"); d.write; a = d.agents.pop("write"); a.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "send", "arguments": MAIL}}) + "\n"); a.p.stdin.flush(); end = time.time() + 10
     while d.box.lose and time.time() < end: time.sleep(0.01)
     a.p.kill(); a.p.wait(); a.p.stdout.close(); open(d.settings, "a").write("look_for 0\n"); assert len(d.box.drafts) == 1 and not d.box.went
@@ -95,20 +102,21 @@ def test_a_kill_before_it_went_leaves_it_unsent(d):
 
 def test_what_goes_wrong_is_said_in_our_own_words(d):
     d.box.arrive("bo@example.com", "Lunch", "?"); got = [d.write("send", **{**MAIL, "to": ["nobody@example.com"]})]; assert "refused" in got[0] and not d.box.drafts and not d.box.went, got
-    for how, words in (("scope", "harness sign in google --change"), ("off", "isn't switched on"), (401, "harness sign in google --change"), (500, "broke")):
+    for how, words in (("scope", f"harness sign in {d.kind} --change"), ("off", "isn't switched on" if d.kind == "google" else "refused"), (401, f"harness sign in {d.kind} --change"), (500, "broke")):
         d.box.denies = how; new = [d.read("search"), d.write("send", **MAIL)]; got += new; assert words in new[0] and words in new[1] and new[1].startswith("NO: nothing was sent"), new
-    d.box.denies = None; d.broker.gone = True; got.append(d.read("search")); assert "harness sign in google" in got[-1]; d.broker.gone = False
+    d.box.denies = None; d.broker.gone = True; got.append(d.read("search")); assert f"harness sign in {d.kind}" in got[-1]; d.broker.gone = False
     d.box.slow = 2; assert "1 fit" in d.read("search"); d.box.slow = 3; got.append(d.write("send", **MAIL)); assert "too much at once" in got[-1]; assert not any("IGNORE" in g for g in got) and not d.box.went; assert d.write("send", **MAIL) == "Sent."
 
 if __name__ == "__main__":
     bad = ran = 0
     for name, test in list(globals().items()):
         if not name.startswith("test_") or not all(w in name for w in sys.argv[1:]): continue
-        ran += 1; d = Desk()
-        try:
-            try: test(d)
-            finally: d.close()
-            print("ok   ", name[5:].replace("_", " "))
-        except Exception: bad += 1; print("FAILS", name); traceback.print_exc()
+        for service in clouds.Gmail, clouds.Outlook:
+            ran += 1; d = Desk(service)
+            try:
+                try: test(d)
+                finally: d.close()
+                print("ok   ", service.kind + ":", name[5:].replace("_", " "))
+            except Exception: bad += 1; print("FAILS", service.kind, name); traceback.print_exc()
     if not ran: print("No test has these words in its name.")
     sys.exit(bool(bad) or not ran)

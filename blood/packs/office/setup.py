@@ -2,8 +2,8 @@
 """Sets up the office for one of your agents, and takes it away again. You run this yourself, never an agent.
 
     setup.py mail AGENT        your mail: it asks for the address, the two servers and the password, and tries them. For Gmail
-                               you can type `harness sign in google --change` first and say `--url google` here. Then no
-                               password is asked for
+                               or Outlook, type `harness sign in google --change` (or microsoft) first, and say `--url google`
+                               (or microsoft) here. Then no password is asked for
     setup.py calendar AGENT    your calendar: it finds your calendars at an address, and you choose one. For Google's or
                                Outlook's, type `harness sign in google --change` (or microsoft) first, and give `google`
                                or `microsoft` as the address. Then no password is asked for
@@ -39,8 +39,8 @@ def lines(path, *new):
     if more: put(path, text.rstrip("\n") + "\n" + "\n".join(more) + "\n")
 
 def mail():
-    if a.url == "google": return gmail()
-    if a.url: raise SystemExit("Only `--url google` is known for mail. Leave it out for a mailbox with a password.")
+    if a.url in MAILS: return behind(a.url)
+    if a.url: raise SystemExit("Only `--url google` and `--url microsoft` are known for mail. Leave it out for a mailbox with a password.")
     sys.path.insert(0, HERE + "/servers"); import mail as server
     user = ask(a.user, "Your address"); at = user.split("@")[-1]; me = ask(a.name, "Your name, as others see it", "-")
     imap, smtp = ask(a.imap, "The server for reading (IMAP)", f"imap.{at}"), ask(a.smtp, "The server for sending (SMTP), with :587 if it isn't port 465", f"smtp.{at}"); z = clock()
@@ -49,11 +49,14 @@ def mail():
     s = server.Settings(place + "/mail"); w = server.Writer(s); box = w.box; box.open(); drafts, sent = box.drafts(), box.sent(); box.close()
     print(f"  the mailbox opens. Drafts go into {drafts or 'NOTHING: add `drafts NAME` to that file'}, and what was sent into {sent or 'NOTHING: add `sent NAME` to that file'}"); servers()
 
-def gmail():
-    key = (a.sign_in or "google") + "-mail"; signed("google", key); z = clock(); place = f"{HOME}/office/{a.agent}"
-    user = str(look("google", key, "/gmail/v1/users/me/profile", "mail").get("emailAddress") or ""); me = ask(a.name, "Your name, as others see it", "-")
-    if "@" not in user: raise SystemExit("Gmail didn't say whose mailbox that is.")
-    put(place + "/mail", f"kind google\nuser {user}\n" + (f"name {me}\n" if me != "-" else "") + f"route {key}\nbroker {HOME}/broker.sock\nzone {z}\n" + "".join(l + "\n" for l in a.line), True)
+# Those whose mail takes a sign-in: what their route is called after the name of that, and where they say whose mailbox it is.
+MAILS = {"google": ("-mail", "/gmail/v1/users/me/profile"), "microsoft": ("", "/v1.0/me?$select=mail,userPrincipalName")}
+
+def behind(kind):
+    key = (a.sign_in or kind) + MAILS[kind][0]; signed(kind, key); z = clock(); place = f"{HOME}/office/{a.agent}"
+    who = look(kind, key, MAILS[kind][1], "mail"); user = str(who.get("emailAddress") or who.get("mail") or who.get("userPrincipalName") or ""); me = ask(a.name, "Your name, as others see it", "-")
+    if "@" not in user: raise SystemExit(f"{kind} didn't say whose mailbox that is.")
+    put(place + "/mail", f"kind {kind}\nuser {user}\n" + (f"name {me}\n" if me != "-" else "") + f"route {key}\nbroker {HOME}/broker.sock\nzone {z}\n" + "".join(l + "\n" for l in a.line), True)
     if os.path.exists(place + "/password"): os.remove(place + "/password"); print("  erased", place + "/password")
     print(f"  the mailbox of {user} opens"); servers()
 

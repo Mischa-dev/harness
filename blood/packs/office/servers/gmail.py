@@ -16,19 +16,21 @@ FOLDERS = {"inbox": "INBOX", "sent": "SENT", "drafts": "DRAFT", "spam": "SPAM", 
 
 
 class Box:
+    ROUTE, ROOT = "google-mail", "/gmail/v1/users/me/"
     def __init__(self, settings): self.s = settings
     def open(self): pass
     def close(self): pass
-    def once(self, method, path, body):
-        """`(status, what it says)`. ConnectionError means that nobody knows what became of it."""
+    def once(self, method, path, body, raw=False, **headers):
+        """`(status, what it says)`. A body that is bytes says itself what it is, in `headers`. ConnectionError means that nobody knows what became of it."""
         c = http.client.HTTPConnection("localhost", timeout=float(self.s.get("patience", "60"))); c.sock = socket.socket(socket.AF_UNIX); c.sock.settimeout(c.timeout)
         try: c.sock.connect(self.s.get("broker"))
-        except OSError: c.close(); raise No("the harness can't be reached, and only that has the key for Gmail") from None
+        except OSError: c.close(); raise No("the harness can't be reached, and only that has the key for this mailbox") from None
         try:
-            c.request(method, f"/{self.s.get('route', 'google-mail')}/gmail/v1/users/me/{path}", None if body is None else json.dumps(body), {"x-harness-for": "*", **({} if body is None else {"Content-Type": "application/json"})})
-            r = c.getresponse(); raw = r.read(LARGEST + 1)
-            if len(raw) > LARGEST: raise No("that mail is too large to read here")
-            try: got = json.loads(raw) if raw.strip() else {}
+            c.request(method, f"/{self.s.get('route', self.ROUTE)}{self.ROOT}{path}", body if body is None or isinstance(body, bytes) else json.dumps(body), {"x-harness-for": "*", **({} if body is None else {"Content-Type": "application/json"}), **headers})
+            r = c.getresponse(); all_ = r.read(LARGEST + 1)
+            if len(all_) > LARGEST: raise No("that mail is too large to read here")
+            if raw and r.status == 200: return 200, all_
+            try: got = json.loads(all_) if all_.strip() else {}
             except ValueError:
                 if r.status < 300: raise ConnectionError from None
                 got = {}
@@ -131,6 +133,8 @@ class Reader(mail.Reader):
 class Writer(mail.Writer):
     """Each mail is first made as a draft, and then that draft is sent. Gmail does that once: a draft that was sent is none any more.
     So whether it is still there says whether it went out, also after a kill."""
+    # Whether a draft that is still there is sure not to be on its way.
+    SURE = True
     def __init__(self, settings): super().__init__(settings); self.box = Box(settings); self.thread = None
     def answered(self, n):
         got, m = self.box.head(self.box.id(n), "Message-ID", "References", "Subject")
@@ -152,6 +156,9 @@ class Writer(mail.Writer):
             except (No, ConnectionError): pass
             if time.time() >= end: return False
             time.sleep(0.5)
+    def is_draft(self, state): return self.box.ask("GET", "drafts/" + state[6:].split("/")[0], format="minimal")
+    def hand(self, state): return self.box.ask("POST", "drafts/send", {"id": state[6:].split("/")[0]})
+    def went(self, state, mid): return self.look_for(mid)
     def withdrawn(self, state):
         """Takes the draft away, if it is there. Then it never went out, and never will. One that the owner has changed since is theirs."""
         id, was = state[6:].split("/"); got = self.box.ask("GET", f"drafts/{id}", format="minimal")
@@ -161,11 +168,11 @@ class Writer(mail.Writer):
         m, mid, _ = again_if_cut(self.box, lambda: self.mail("draft", 0, **what))
         with mail.Book(self.s.path + ".sent") as book:
             state = book.all.get(mid, ("", 0))[0]
-            if state == "began" and again_if_cut(self.box, lambda: self.marked("DRAFT", mid)) or state.startswith("draft=") and again_if_cut(self.box, lambda: self.box.ask("GET", "drafts/" + state[6:].split("/")[0], format="minimal")): return "The same draft is there already."
+            if state == "began" and again_if_cut(self.box, lambda: self.marked("DRAFT", mid)) or state.startswith("draft=") and again_if_cut(self.box, lambda: self.is_draft(state)): return "The same draft is there already."
             book.note(mid, "began")
             try: book.note(mid, self.make(m))
             except ConnectionError:
-                if not self.look_for(mid, "DRAFT"): raise No("the answer of Gmail got lost, and the draft isn't there")
+                if not self.look_for(mid, "DRAFT"): raise No("the answer got lost, and the draft isn't there")
         return "It is in the Drafts folder. Nothing was sent."
     def try_to_send(self, again, **what):
         with mail.Book(self.s.path + ".sent") as book:
@@ -174,23 +181,23 @@ class Writer(mail.Writer):
                 m, mid, _ = again_if_cut(self.box, lambda: self.mail("send", n, **what)); state, at = book.all.get(mid, ("", 0))
                 if state.startswith("draft="):
                     # Somebody was cut off here before.
-                    if again_if_cut(self.box, lambda: self.withdrawn(state)): book.note(mid, "refused"); state = "refused"
-                    elif self.look_for(mid): book.note(mid, "sent"); state = "sent"
+                    if self.went(state, mid): book.note(mid, "sent"); state = "sent"
+                    elif self.SURE and again_if_cut(self.box, lambda: self.withdrawn(state)): book.note(mid, "refused"); state = "refused"
                     elif not again: raise No(self.unknown(at))
                 if state in ("", "refused"): break
                 if not again: return f"Not sent, because exactly this went out already on {self.day(at)}. If it is meant to go out once more, say `again`."
                 n += 1
             try: state = self.make(m)
-            except ConnectionError: raise No("nothing was sent: the line to Gmail broke before the mail was on its way. A draft of it may be there")
+            except ConnectionError: raise No("nothing was sent: the line broke before the mail was on its way. A draft of it may be there")
             book.note(mid, state); wrong = None
             try:
-                if self.box.ask("POST", "drafts/send", {"id": state[6:].split("/")[0]}): book.note(mid, "sent"); return "Sent."
+                if self.hand(state): book.note(mid, "sent"); return "Sent."
             except ConnectionError: pass
             except No as e: wrong = e
             # A refusal is one. After anything else it is looked up.
-            if not wrong and self.look_for(mid): book.note(mid, "sent"); return "Sent. The answer of Gmail got lost, but the mail is there among those that went out."
-            try: gone = again_if_cut(self.box, lambda: self.withdrawn(state))
+            if not wrong and self.went(state, mid): book.note(mid, "sent"); return "Sent. The answer got lost, but the mail is there among those that went out."
+            try: gone = (wrong or self.SURE) and again_if_cut(self.box, lambda: self.withdrawn(state))
             except No: gone = False
             if wrong: book.note(mid, "refused"); raise No(f"nothing was sent: {wrong}" + ("" if gone else ". A draft of it is left"))
-            if gone: book.note(mid, "refused"); raise No("nothing was sent: the line to Gmail broke, and the mail was still a draft. That draft is taken away again")
+            if gone: book.note(mid, "refused"); raise No("nothing was sent: the line broke, and the mail was still a draft. That draft is taken away again")
             raise No(self.unknown(time.time()))

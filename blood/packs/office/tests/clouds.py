@@ -31,6 +31,8 @@ class Way(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     # What an address may say more than once.
     many = set()
+    # Whether it takes a body that is no JSON.
+    text = False
     def log_message(self, *_): pass
     def complain(self, what): self.server.complaints.append(what)
     def give(self, status, body=None, **more):
@@ -49,6 +51,7 @@ class Way(http.server.BaseHTTPRequestHandler):
             if before := srv.meanwhile.pop(self.command, None): before()
             body = None
             if raw:
+                if self.text and self.headers.get("content-type") == "text/plain": return self.answer(srv, path, q, raw)
                 if self.headers.get("content-type", "").split(";")[0] != "application/json": self.complain("a body that doesn't say what it is"); return self.wrong("not JSON")
                 body = json.loads(raw)
             if self.command == "GET" and raw: self.complain("a GET with a body")
@@ -490,7 +493,7 @@ class GmailWay(Way):
 
 class Gmail(Cloud):
     kind = "google"
-    def __init__(self): self.mails_, self.drafts, self.went, self.labels = {}, {}, [], {"Label_7": "Reisen & mehr"}; super().__init__(GmailWay)
+    def __init__(self, way=GmailWay): self.mails_, self.drafts, self.went, self.labels = {}, {}, [], {"Label_7": "Reisen & mehr"}; super().__init__(way)
     def keep(self, raw, labels, thread=None, at=None):
         self.count += 1; id = f"19b{self.count:013x}"; self.mails_[id] = {"raw": raw, "mail": email.message_from_bytes(raw, policy=email.policy.default), "labels": set(labels), "thread": thread or id, "at": at or 1_790_000_000 + self.count}; return id
     def arrive(self, *args, labels=("INBOX", "UNREAD"), **more):
@@ -501,3 +504,95 @@ class Gmail(Cloud):
         if kind == "raw": out["raw"] = base64.urlsafe_b64encode(m["raw"]).decode()
         if kind in ("metadata", "full"): out["payload"] = {"mimeType": "text/plain", "headers": [{"name": k, "value": str(v)} for k, v in m["mail"].items() if not names or k.lower() in {n.lower() for n in names}]}
         return out
+
+
+# The mail of Outlook, from the same places as Graph above, and concepts/outlook-immutable-id.md, outlook-send-mime-message.md and
+# search-query-parameter.md there.
+
+class OutlookWay(Way):
+    text = True
+    FIELDS = {"id", "from", "toRecipients", "subject", "receivedDateTime", "isRead", "internetMessageId", "isDraft", "changeKey", "internetMessageHeaders"}; BOXES = {"inbox": "INBOX", "sentitems": "SENT", "drafts": "DRAFT", "deleteditems": "TRASH", "junkemail": "SPAM", "archive": "ARCHIVE"}
+    error, deny, wrong, not_there, finish = GraphWay.error, GraphWay.deny, GraphWay.wrong, GraphWay.not_there, GmailWay.finish
+    def answer(self, srv, path, q, body):
+        top = "/v1.0/me"; how = self.command
+        if path == top and how == "GET": return self.give(200, {"mail": USER, "userPrincipalName": "x@example.onmicrosoft.com"})
+        if self.headers.get("prefer") != 'IdType="ImmutableId"': self.complain("a number that changes when the mail is moved")
+        if path == top + "/mailFolders" and how == "GET": return self.give(200, {"value": [{"id": i, "displayName": n} for i, n in srv.labels.items()]})
+        if how == "GET" and (m := re.fullmatch(top + r"(?:/mailFolders/([^/]+))?/messages", path)):
+            if m[1] and m[1] not in self.BOXES and m[1] not in srv.labels: return self.not_there()
+            return self.list(srv, self.BOXES.get(m[1], m[1]), q)
+        if path == top + "/messages" and how == "POST":
+            if not isinstance(body, str): return self.wrong("a draft that isn't MIME")
+            try: raw = base64.b64decode(body, validate=True)
+            except ValueError: return self.error(400, "ErrorMimeContentInvalidBase64String")
+            if re.search(rb"[^\r]\n", raw) or not raw.isascii(): return self.wrong("a mail that isn't one (RFC 5322)")
+            def make(): id = srv.keep(raw, {"DRAFT"}); return srv.shown(id, srv.mails_[id], self.FIELDS)
+            return self.finish("draft", make)
+        m = re.fullmatch(top + r"/messages/([^/]+)(/\$value|/send)?", path); x = m and srv.mails_.get(m[1])
+        if not m: self.complain(f"no such address: {how} {path}"); return self.not_there()
+        if not x: return self.not_there()
+        if how == "GET" and m[2] == "/$value":
+            self.send_response(200); self.send_header("content-type", "text/plain"); self.send_header("content-length", str(len(x["raw"]))); self.end_headers(); return self.wfile.write(x["raw"])
+        if how == "GET":
+            want = set(q.get("$select", "").split(","))
+            if want - self.FIELDS or set(q) != {"$select"}: return self.wrong(f"asked for with {q}")
+            return self.give(200, srv.shown(m[1], x, want))
+        if how == "DELETE":
+            # It goes to the deleted ones, and keeps its number.
+            return self.finish("delete", lambda: x.update(labels={"TRASH"}))
+        if how == "POST" and m[2] == "/send":
+            if self.headers.get("content-length") != "0": return self.wrong("`Content-Length: 0. Required`")
+            if not x["draft"]: self.complain("sent what is no draft"); return self.error(400, "ErrorInvalidRequest")
+            to = email.utils.getaddresses([str(x["mail"][k]) for k in ("To", "Cc", "Bcc") if x["mail"][k]])
+            if any(a.startswith("nobody@") for _, a in to): return self.error(400, "ErrorInvalidRecipients")
+            def send():
+                srv.went.append(([a for _, a in to], x["raw"])); srv.mails_.pop(m[1])
+                # `Getting the message in Sent Items might not succeed immediately`. Until then it is nowhere.
+                def later(): x.update(draft=False, labels=set(srv.into)); srv.mails_.update({m[1]: x} if srv.into else {})
+                threading.Timer(0.3, later).start()
+            return self.accepted(send)
+        self.wrong("no such method")
+    def accepted(self, work):
+        srv = self.server
+        if srv.lost("nothing send"): return self.hang_up()
+        if before := srv.meanwhile.pop("send", None): before()
+        work()
+        if srv.lost("answer send"): return self.hang_up()
+        self.give(202)
+    def list(self, srv, label, q):
+        if set(q) - {"$select", "$top", "$search", "$filter", "$orderby", "$skip"} or not 1 <= int(q.get("$top", 10)) <= 1000: return self.wrong(f"a list with {q}")
+        want = set(q["$select"].split(","))
+        if want - self.FIELDS: return self.wrong(f"no such field: {want - self.FIELDS}")
+        # BELIEVED: mails can't be searched and filtered at once.
+        if "$search" in q and {"$filter", "$orderby"} & set(q): return self.wrong("a search with a filter")
+        if "$orderby" in q and (q["$orderby"] != "receivedDateTime desc" or not q.get("$filter", "").startswith("receivedDateTime ")): return self.error(400, "InefficientFilter")
+        fits = [(i, m) for i, m in srv.mails_.items() if (label is None or label in m["labels"]) and self.fits(m, q)]; fits.sort(key=lambda x: -x[1]["at"])
+        n, at = min(srv.page, int(q.get("$top", 10))), int(q.get("$skip", 0)); more = {"@odata.nextLink": "https://graph.microsoft.com" + self.path.partition("?")[0] + "?" + urllib.parse.urlencode({**q, "$skip": at + n})} if len(fits) > at + n else {}
+        self.give(200, {"value": [srv.shown(i, m, want) for i, m in fits[at:at + n]], **more})
+    def fits(self, m, q):
+        x = m["mail"]; words = lambda s: set(re.findall(r"\w+", str(s).lower())); body = x.get_body(preferencelist=("plain", "html")); ok = True
+        if "$search" in q:
+            if not re.fullmatch(r'"[^"\\]+"', q["$search"]): self.complain(f"a search that isn't one: {q['$search']}"); return False
+            for t in q["$search"][1:-1].split(" AND "):
+                key, _, text = t.rpartition(":")
+                if key not in ("", "from", "to", "subject") or not re.fullmatch(r"[\w@.+'-]+", text) or text in ("OR", "NOT", "AND"): self.complain(f"an order that we never give: {t}"); return False
+                ok = ok and words(text) <= (words(x[key]) if key else words(f"{x['From']} {x['Subject']} {body.get_content() if body else ''}"))
+        for t in q.get("$filter", "").split(" and ") if "$filter" in q else ():
+            if t == "isRead eq false": ok = ok and "UNREAD" in m["labels"]; continue
+            f = re.fullmatch(r"receivedDateTime (ge|lt) (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)", t)
+            if not f: self.complain(f"a filter that isn't one: {t}"); return False
+            at = dt.datetime.fromisoformat(f[2].replace("Z", "+00:00")).timestamp(); ok = ok and (m["at"] >= at if f[1] == "ge" else m["at"] < at)
+        return ok
+
+class Outlook(Gmail):
+    kind = "microsoft"
+    def __init__(self): super().__init__(OutlookWay); self.into = {"SENT"}
+    def keep(self, raw, labels, thread=None, at=None): id = super().keep(raw, labels, thread, at); m = self.mails_.pop(id); id = "AAkALg" + hashlib.sha256(id.encode()).hexdigest()[:30] + "-_A="; m["draft"] = "DRAFT" in labels; m["key"] = f"CQAAA/{self.count}+=="; self.mails_[id] = m; return id
+    @property
+    def drafts(self): return {i: i for i, m in self.mails_.items() if "DRAFT" in m["labels"]}
+    @drafts.setter
+    def drafts(self, _): pass
+    def shown(self, id, m, want):
+        x = m["mail"]; person = lambda p: {"emailAddress": {"name": p[0] or p[1], "address": p[1]}}; people = lambda k: [person(p) for p in email.utils.getaddresses([str(x[k] or "")])]
+        all_ = {"id": id, "from": (people("From") or [None])[0], "toRecipients": people("To"), "subject": str(x["Subject"] or ""), "receivedDateTime": dt.datetime.fromtimestamp(int(m["at"]), UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "isRead": "UNREAD" not in m["labels"], "internetMessageId": str(x["Message-ID"] or ""), "isDraft": m["draft"], "changeKey": m["key"], "internetMessageHeaders": [{"name": k, "value": str(v)} for k, v in x.items()]}
+        return {"@odata.etag": 'W/"x"', **{k: v for k, v in all_.items() if k in want or k == "id"}}
