@@ -42,7 +42,7 @@ A home is a folder, `~/.harness` unless `HARNESS_HOME` names another. Everything
 
 ## `agents/NAME/settings`
 
-An empty file is fine. `format 2` at the top says which version of these settings it is written for. Without it, it is one from before there was more than one.
+An empty file is fine.
 
 ### Who and with what
 
@@ -52,6 +52,7 @@ An empty file is fine. `format 2` at the top says which version of these setting
 | `zone Europe/Paris` | UTC | your time zone. What is planned for eight stays at eight when the clocks change, and when you change this |
 | `model main spare` | the first one | the model it thinks with, then those to try when that one can't be reached |
 | `also NAME` | | a model that only a part asks for |
+| `format 2` | one from before there was more than one | which version of these settings the file is written for |
 | `helper NAME` | its `model` | reads what strangers write, and sorts out what can wait. A cheap one will do |
 | `server NAME` | | gives it the tools of a server from `servers` |
 | `part NAME MARK` | | a part you agreed to. `harness part add` writes this line, and `any` as a mark takes whatever the file says by now |
