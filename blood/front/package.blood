@@ -1,0 +1,9 @@
+/// What every page of the harness has in front of it: who may come in, one connection for each thing a browser asks for, and the
+/// line to the harness. `web` and `desk` are pages. Nothing else needs any of this.
+Package {
+    name: "front"
+    version: "0.1.0"
+    deps: [Dep { name: "small" }, Dep { name: "wire" }]
+    caps: [.Clock, .Net, .Random, .Stdio, .Tty]
+    test_caps: []
+}

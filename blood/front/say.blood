@@ -1,0 +1,28 @@
+/// What a page may say to the harness: only lines of the kinds that its program lists.
+namespace harness.front
+
+/// The line, written anew, or nothing if there is something else in it. Each kind is the fields a line may have. The first of
+/// them says what it is about and has to be a word. A line that has none of these first ones belongs to the last kind.
+pub fn allowed(body: str, kinds: str) -> str {
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(body)
+    let .Some(v) = parsed else { return "" }
+    let .Object { keys, .. } = v else { return "" }
+    let about = ""
+    for k in kinds.split("\n") { about = k.clone(); if v.get_view(first_of(k)) is .Some(_) { break } }
+    for i in 0..keys.len() { if !is_in(keys[i], about) { return "" } }
+    // The page brings its own files. A path would let it read anything that is the owner's.
+    if v.get_view("files") is .Some(files) {
+        if !files.is_array() { return "" }
+        for i in 0..files.len() {
+            let .Some(f) = files.at_view(i) else { return "" }
+            let .Object { keys: names, .. } = f else { return "" }
+            for j in 0..names.len() { let n = names[j]; if n != "name" && n != "data" { return "" } }
+        }
+    }
+    let .Some(first) = v.get_view(first_of(about)) else { return "" }
+    if first.as_str() is .Some(_) { std.json.encode(v) } else { "" }
+}
+
+priv fn first_of(kind: str) -> str { kind[..kind.find(" ") ?? kind.len()].clone() }
+
+priv fn is_in(word: str, all: str) -> bool { all.split(" ").any({ w => w == word }) }
