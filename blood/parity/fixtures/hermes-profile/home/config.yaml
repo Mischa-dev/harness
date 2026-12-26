@@ -1,0 +1,32 @@
+# The settings of one agent. A real one has some hundred keys more. These are what an importer has to look at.
+model:
+  default: example/model-large
+  provider: openrouter
+  base_url: ""
+fallback_providers:
+  - provider: openrouter
+    model: example/model-small
+agent:
+  max_turns: 90
+terminal:
+  backend: local
+  cwd: ~/work
+memory:
+  memory_enabled: true
+  user_profile_enabled: true
+  memory_char_limit: 2200
+  user_char_limit: 1375
+command_allowlist:
+  - "git push"
+timezone: Europe/Amsterdam
+mcp_servers:
+  tickets:
+    command: python3
+    args: ["/opt/tickets/server.py"]
+    env:
+      TICKETS_TOKEN: "${TICKETS_TOKEN}"
+  notes:
+    url: https://mcp.example.com/notes
+    headers:
+      Authorization: "Bearer ${NOTES_TOKEN}"
+    enabled: false

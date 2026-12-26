@@ -195,7 +195,7 @@ fn attend(at_once: u64, mut poller: std.sys.Poller, listener: std.os.Fd, socket:
                     Office.asleep(desk)
                 }
                 for desk in work.wake { lives.push_linear(Life { desk, task: fork { if desk == CHORES { Office.chores_done(Staff.chores()) } else if desk == WONDERS { reply() } else { wake(desk) } } }) }
-                calls.catch_up(mut poller)
+                calls.catch_up(Office.cuts(), mut poller)
                 guests.tell(work.lines)
                 guests.answer(work.answers)
                 // Someone who has just fallen asleep may already have mail.

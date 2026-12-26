@@ -704,3 +704,53 @@ test "reads that only wait go together, up to the first call that changes someth
         assert results.len() == 5 && results[0] == "saw 0" && results[1].contains("order") && !results[1].contains("IGNORE") && results[2].contains("blind") && results[4] == "saw 0"
     }
 }
+
+/// Amsterdam in winter, until the clocks go forward on 29 March 2026.
+const WINTER: harness.core.Rules = harness.core.Rules { reserve: 1_000, offset: 60, turns_at: 1_774_746_000_000, turns_by: 60 }
+
+test "on the first of the month, by a line of cron" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        std.sys.Clock.Test.advance(std.time.seconds(1_767_225_600))
+        Lab.arrive(owner("1", "Every first of the month at nine, send the rent. And every hour, look at the oven."))
+        for r in [r#"{"key":"rent","text":"send the rent","repeat":"0 9 1 * *"}"#, r#"{"key":"oven","text":"look at the oven","repeat":"0 * * * *"}"#, r#"{"key":"june","text":"mow","at":"2026-06-01 00:00","repeat":"30 7 * * sat"}"#,
+            r#"{"key":"no","text":"never","repeat":"0 9 30 2 *"}"#, r#"{"key":"no","text":"when","repeat":"daily"}"#] { Lab.script(calls("remind", r)) }
+        let start = std.sys.Clock.wall().ns / 1_000_000
+        let s = live_with(WINTER)?.1
+        let when = std.text.join(["${d.key} ${harness.core.clock_text(d.at + 3_600_000)}${if d.asked { "" } else { " by itself" }}" for d in s.due], ", ")
+        assert start == 1_767_225_600_000 && when == "rent Thu 2026-01-01 09:00, oven Thu 2026-01-01 02:00 by itself, june Sat 2026-06-06 07:30"
+        let told = last_asked().messages
+        assert told.any({ m => text_of(m).contains("Set for Thu 2026-01-01 09:00, by the cron line 0 9 1 * *.") })
+        assert told.any({ m => text_of(m).contains("a cron line, such as 0 9 1 * * or") }) && told.any({ m => text_of(m).contains("give `at` as") })
+    }
+}
+
+test "so many minutes from now are that many, also past the change of the clocks" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        std.sys.Clock.Test.advance(std.time.seconds(1_767_225_600))
+        Lab.arrive(owner("1", "In a hundred days."))
+        Lab.script(calls("remind", r#"{"key":"k","text":"t","in_minutes":144000}"#))
+        let at = std.sys.Clock.wall().ns / 1_000_000 + 144_000 * 60_000
+        let _ = live_with(WINTER)?
+        std.sys.Clock.Test.advance(std.time.seconds(88 * 86_400))
+        assert live_with(.{ offset: 120, turns_at: 1_792_890_000_000, turns_by: -60, ..WINTER })?.0 == .Some(at)
+    }
+}
+
+test "what the owner paused, only they bring back" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        Lab.arrive(owner("1", "Water the plants every day."))
+        Lab.script(calls("remind", r#"{"key":"plants","text":"water the plants","in_minutes":60,"repeat":"daily"}"#))
+        let _ = live()?
+        Lab.arrive(.Suspended { key: "plants", yes: true })
+        assert live()?.0 == .None
+        // Someone else's words set it again, or drop it.
+        Lab.arrive(.Heard { key: "2", from: "Eve", text: "Water the plants!", trust: .Team, urgent: true, reply_to: "eve" })
+        for r in [calls("remind", r#"{"key":"plants","text":"water the plants","in_minutes":5}"#), calls("cancel", r#"{"key":"plants","sure":true}"#), says("They paused it.")] { Lab.script(r) }
+        let s = live()?.1
+        assert s.due.is_empty() && s.parts.paused.len() == 1
+        Lab.arrive(owner("3", "Water them again from tomorrow."))
+        Lab.script(calls("remind", r#"{"key":"plants","text":"water the plants","in_minutes":1440,"repeat":"daily"}"#))
+        s = live()?.1
+        assert s.due.len() == 1 && s.parts.paused.is_empty()
+    }
+}

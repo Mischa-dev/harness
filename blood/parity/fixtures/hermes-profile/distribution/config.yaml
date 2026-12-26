@@ -1,0 +1,7 @@
+model:
+  default: example/model-large
+mcp_servers:
+  papers:
+    command: papers-mcp
+    env:
+      PAPERS_API_KEY: "${PAPERS_API_KEY}"

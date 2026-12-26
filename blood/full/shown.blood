@@ -73,13 +73,15 @@ priv fn shown(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, what: st
         return
     }
     if what == "agent" { f.json("agent", one(home, of)?) }
+    if what == "proof" { proof_shown(harness.agent.peek(of)? ?? harness.core.State {}, mut f); return }
     let me = home.agent(of, now())?
     match what {
         "agent" => carries(home, me, known, mut f)?
         "life" => life(of, ask, mut f)?
+        "reminders" => reminders_shown(of, mut f)?
         "found" => found(of, ask, mut f)?
         "parts" => { parts_shown(home, me, known, mut f)?; return }
-        _ => fail oops("`show` is agents, agent, life, entry, found, usage or parts")
+        _ => fail oops("`show` is agents, agent, life, entry, found, usage, parts, reminders or proof")
     }
     f.number("offset", me.rules.offset.to_i64())
 }
@@ -138,6 +140,7 @@ priv fn carries(home: harness.home.Home, me: harness.home.Agent, known: Shared<M
     for n in s.notes { let g = harness.agent.Fields {}; g.text("key", n.key); g.text("text", n.text); g.number("at", n.at); notes.push(g.end()) }
     let due: Vec<str> = []
     for d in s.due { let g = harness.agent.Fields {}; g.text("key", d.key); g.number("at", d.time()); g.yes("again", d.repeat != .Once); g.text("text", d.text); due.push(g.end()) }
+    for d in s.parts.paused { let g = harness.agent.Fields {}; g.text("key", d.key); g.number("at", d.time()); g.yes("again", d.repeat != .Once); g.yes("paused", true); g.text("text", d.text); due.push(g.end()) }
     let jobs: Vec<str> = []
     for w in s.workers { let g = harness.agent.Fields {}; g.number("n", w.n.to_i64()); g.text("task", w.task); jobs.push(g.end()) }
     let waiting: Vec<str> = []
@@ -233,6 +236,8 @@ fn things_in(name: str, n: u32, e: harness.core.Entry) -> Vec<Thing> {
         .Fetched { call, text } => [.{ n, at, kind: "result", call, text: text.clone(), more: "failed", value: "false", outside: true }]
         .Held { call, why, until } => [.{ n, at, kind: "asks", call, text: why.clone(), more: "until", value: "$until" }]
         .Answered { call, yes } => [.{ n, at, kind: "answer", call, more: "yes", value: "$yes" }]
+        // Where a turn begins whose work is looked at.
+        .Wants { wants, .. } => [.{ n, at, kind: "goal", text: std.text.join([w.name.clone() for w in wants], " ") }]
         _ => [.{ n, at, kind: "note", text: s.text.clone() } for s in told(name, e.event)]
     }
 }

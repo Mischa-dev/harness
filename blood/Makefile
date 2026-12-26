@@ -1,6 +1,6 @@
 # Builds every program into bin/. `make small` builds them for size, which is how they are shipped.
 export PATH := $(HOME)/.blood/bin:$(PATH)
-PROGRAMS := tiny broker fake trial bench exam chat web harness harness-part
+PROGRAMS := tiny broker fake trial bench exam chat web harness harness-part harness-prove
 FLAGS ?= --release
 OUT ?= bin
 # What is built for size goes through a compiler that takes it further. docs/size.md says how.
@@ -37,6 +37,10 @@ $(OUT)/harness: FORCE
 $(OUT)/telegram $(OUT)/webhook: FORCE
 	@mkdir -p $(OUT) && cd channel/$(@F) && blood build harness.$(@F).main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 
+# Looks at the work of agents whose owner says what has to hold.
+$(OUT)/harness-prove: FORCE
+	@mkdir -p $(OUT) && cd prover && blood build harness.prover.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
+
 # What `harness part` starts.
 $(OUT)/harness-part: FORCE
 	@mkdir -p $(OUT) && cd parts/cli && blood build harness.parts_cli.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
@@ -65,6 +69,11 @@ $(OUT)/libharness.so: FORCE
 
 test:
 	blood test
+
+# Whether the proofs hold, and are about the core as it is. proofs/get-tools.sh gets Lean first. No program needs it.
+.PHONY: proofs
+proofs:
+	python3 proofs/check.py --all
 
 # Only for comparing: the walls with the Rust ones, and Code Mode's language with Node's.
 bin/judge: FORCE

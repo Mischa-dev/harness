@@ -821,3 +821,22 @@ what was different about the machine we don't know. An interval from one session
 ones that decide.
 
 What we left as it is: the client's search reads the whole life (0.1 s after 9,900 turns), a turn waits for the disk three times, and a third of what a streamed piece costs is the standard library clearing 8 KB of memory for each wait. None of them is much beside a model.
+
+## The two lives that stopped answering
+
+In 2 of some 660 lives of the crash test an agent stopped answering until the test gave up. The same programs and the same test, run for 2,033 more lives, did it once more, and this time everything was kept. There are two causes, and both can now be made to happen at will.
+
+**It waited for the provider, and the test didn't wait for it.** The pretend provider is busy one time in ten, and the wait doubles each time: 2 s, 4, 8, 16. The test gave up after 40 tries. A kill is a try, so that could be 22 seconds. Four busy answers in a row are 30.
+In the life that was kept, there were five: one for the reader and four for the answer. When four in a row are put at one place on purpose, 5 of 8 lives fail. This is what most likely happened the first two times too, but nothing of those was kept.
+
+The harness made it worse. A reader that got through didn't end the outage, only an answer did, so the waits of both added up. Now it does. `harness status` says that it waits for the provider and for how long, and the test goes on only if it says so.
+
+**The harness ended by itself.** This is worse, because nobody starts it again. In 2 of the 2,033 lives it said "The broker didn't start" and ended, after it had let clients in. The test only survived it because it kills and starts so often. A harness was killed while its broker was starting, and that broker had
+its socket but didn't listen yet. To the next broker it looked like one that a dead broker had left, so it was removed. Then the first broker learned that its harness was gone, and on its way out it removed the socket at that place, which was the second one's. The second went on with no way to reach it.
+
+The first repair missed this. It only started the broker again when the place was taken, and 1,502 lives with it had the same end twice, and by then the test looked for it. Now a broker holds a lock from before it has a socket until it has ended. One that finds the lock taken says so, and the harness starts it again for 10 seconds.
+And `harness up` waits until the harness answers. Before, it said that all was well when a mistake in the settings kept the broker from starting.
+
+Two more were found by reading, and not in a life. A call that was sent and cut at the same moment was not cut, so urgent words waited for the whole answer. A clock set back by an hour made the wait for a busy provider an hour longer.
+
+**A search for silence.** From every state that the model check reaches, a second one now goes on until whoever waits has an answer. It found no state without one. It does find four ways to break the core that the first search passes.

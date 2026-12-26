@@ -1,0 +1,115 @@
+# When work counts as done
+
+A model says "Done. All tests pass." because it believes so, and sometimes because nobody looks. So an agent here can't call its own work verified. You write down what has to hold, the harness checks it when the agent means to end, and the answer carries a line that only the harness can write.
+
+```text
+must tests run python3 -m unittest
+```
+
+With this line in `agents/ada/settings`, an answer that comes after a change to her files ends like one of these:
+
+```text
+[Checked by the harness: verified. `tests` holds (12 tests). This is about work 27fc8717a25d.]
+[Checked by the harness: not verified. `tests` fails (12 tests). This is about work c1ff3d392cc9.]
+[Checked by the harness: not verified. `tests` couldn't be checked. This is about work 27fc8717a25d.]
+```
+
+Without such a line nothing is checked, nothing is claimed, and it costs nothing.
+
+## What you can ask for
+
+| | |
+| --- | --- |
+| `must NAME run PROGRAM ARGUMENTS` | this has to end well. Arguments with spaces are a list: `run ["python3","-c","print(1)"]` |
+| `must NAME least 12 run …` | and so many tests have to have run |
+| `must NAME within 300 run …` | in so many seconds, 600 by itself and 3600 at most |
+| `must NAME same PATHS` | these are as they were when the turn began |
+| `must NAME file PATHS` | these are there and not empty |
+| `must NAME part PART TOOL` | [a tool of a part](parts.md) looks. A part can ask a server, which a program in the sandbox can't |
+| `must NAME with before run …` | the check finds the work as it was when the turn began in `.before` |
+| `must NAME with did run …` | the check finds what was done in this turn in `.did.json`: each call, what came back, and whether it worked. It comes from the harness's log, whatever the agent says |
+| `must NAME you QUESTION` | you look, and say so with `harness proof ada yes NAME` or `no NAME WHY`. A no goes back to her with its reason |
+| `should …` | the same, but it is only told, and decides nothing |
+| `aside NAMES` | folders and files of these names aren't part of the work, such as `aside build`. `.git`, `target`, `__pycache__` and `.pytest_cache` never are |
+
+Files in `agents/ada/checks/tests/` are laid over the copy that the check `tests` runs on. An agent can't reach them. So it can change its own tests as it likes, and yours still count.
+
+A check says what it found with its end: 0 for yes, 77 for "I can't tell", anything else for no. What it writes to `.evidence`, such as pictures, is kept for you, and `harness proof ada` says where.
+
+With `with did` or `part`, a turn that only sends something is looked at too, although no file changed.
+
+A part is asked through one of its tools, which gets `work` with `args`, the words after the tool, and `did`, the calls of the tools that those words name and nothing else. It answers `{ holds: true | false | null, why: "…", tests: 3 }`. What it says of a failure is for you: the agent only hears that something isn't so, because these words come from outside.
+
+## Checks that are there already
+
+They are in [checks/](../checks), one folder each. Copy one, add your own files to it, and write its line:
+
+```sh
+cp -r checks/coding agents/ada/checks/code
+```
+
+| | Says yes only if |
+| --- | --- |
+| [coding](../checks/coding/.coding.py) | your tests for the problem failed on the work as it was and hold now, the tests that were there before hold as they were, and no file changed that has nothing to do with it |
+| [page](../checks/page/.page.py) | somebody with a mouse and a keyboard gets through the page in a real browser, and it still knows everything after it was loaded again and its server started again. Pictures are kept for you |
+| [actions](../checks/actions/witness.js) | what was sent is really there at the service, once, with the right words and at the right moment. It is a part |
+| [research](../checks/research/.research.py) | each source was really opened, each quote is in it, and each number follows from its data |
+
+Each says at its top how it is used and what it can't tell. `python3 checks/test.py` shows each of them refusing work that only looks right: code whose own tests pass while it is broken, a booking whose answer got lost and that was made twice, a button that is there and can't be seen, a report whose average is wrong.
+
+For one request only, it comes with the words. That works without any line in the settings, and adds to those that are there:
+
+```sh
+harness ask ada --must "tests run python3 -m unittest" "make add work"
+```
+
+It ends with 0 if the work is verified and with 4 if not, so a script needs to read nothing. A client sends `"must":["tests run …"]` beside `"say"`.
+
+## Afterwards
+
+`harness proof ada` shows what was found last, with what each check said, and whether the work is still the same. It ends with 0 only if the work that is there now is verified.
+
+`harness proof ada accept only a draft` says that you take it as it is. That is kept beside the finding and changes nothing about it: it goes on saying `failed`.
+
+## What happens
+
+1. When a turn begins, the harness takes a digest of the work.
+2. The agent works. When it means to end, its answer is held back.
+3. The work is copied, and each check runs on the copy, in the sandbox, without a network. What it leaves behind is thrown away.
+4. The work is looked at once more. If it isn't what was checked, all is checked again.
+5. If something fails, the agent gets back what the check said. That happens up to three times, and not for work that hasn't changed since.
+6. The answer goes out with what was found. If it still fails, you hear the answer and the failure, because half of the work may be of use to you.
+
+If nothing was changed in a turn, nothing is checked, and an answer to "what time is it?" has no such line.
+
+## Workers
+
+An agent with a `must` is told that it can hold its workers to something too. A line of its own in the task, such as `must tests run python3 -m unittest`, is checked by the harness before the report comes, and the report ends with what was found. The programs are only those that the agent may run itself.
+
+A worker with a copy of the work area (`git yes`) is held to your `must` lines as well, because its copy becomes a branch. In the work area that all share it is held only to what it was hired for: half of the work can't pass all tests yet. While workers are at it, her own answers say `not yet` and nothing is checked. When the last of them is through, the whole is checked against all that you asked for at the start, however well each half held by itself. What counts in the end is the work as a whole, which is checked when the agent answers you, whatever its workers said.
+
+## What each word means
+
+| | |
+| --- | --- |
+| `verified` | the harness saw every `must` hold, for exactly the work that is there now and by the rules that count now |
+| `failed` | at least one doesn't hold. A failure isn't taken back by trying the same work again until it passes |
+| `unclear` | at least one couldn't be checked: the program is missing, it took too long, it was killed, or no test ran |
+| `waiting` | all else holds, and something is for you to say |
+| `stale` | the work or the rules changed while it was checked, more than three times |
+
+A client gets it as a line of its own, `{"proof":"verified","work":"27fc…","found":"[Checked by …"}`, before `said`. A part with a loop of its own can ask beforehand with `host.call("checks")`, which decides nothing.
+
+## Why you can rely on it
+
+- **The model has no way to say it.** Its own words are searched for that line, and it is taken out. The verdict comes from one function, `Goal.verdict` in [core/proof.blood](../core/proof.blood), and everything that ends a turn goes through it: our loop, one of your own, a restart, a stop.
+- **Every order of events was tried** in a model with two edits by the agent, one by somebody else, changed rules, a crash, a stop, a check that can't answer, more asked for in passing, and a yes or no of the owner. That is closed: [core/proof_model_tests.blood](../core/proof_model_tests.blood) goes through all states there are, with the program's own functions, and fails if it had to leave any out.
+- **It fails when it is broken.** `python3 tools/mutants.py` breaks the decision and the checks in 51 ways, one at a time, and a test has to notice each.
+- **You can watch it.** `python3 demo/assurance.py` has a piece of work verified, then changes the work, the rules, the owner's test, the checker and a worker's branch, one at a time, and shows that the verdict is gone each time.
+- **It was tried on real programs.** `python3 proof/test.py` has the cases that got through before: a missing checker, a test that fails, no tests at all, and a pass from before the last change. `python3 proof/false_success.py` shows them on a harness without this.
+
+What isn't proved: that a check is a good one, that the work does what you meant, and that the programs which run it are right. Code that is tested runs in the same process as its test, so work that is made to deceive its own test can. Take checks that look from outside if that matters to you, and keep them in `checks/`.
+
+## What it costs
+
+`harness-prove` does the looking. It is a program of its own that is started for agents with a `must` and for nobody else. At rest nothing runs. A turn that changes files costs one pass over the files to take the digest, two more and a copy at its end, and your checks.

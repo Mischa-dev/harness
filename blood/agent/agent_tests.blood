@@ -153,6 +153,13 @@ test "the bytes of every kind of event never change" {
     out.clear()
     bind.Pack.pack(Record.Entry(.{ at: 1, event: .Parted { from: "f" } }), mut out)
     assert std.enc.hex_str(out.view_of()) == "0002320166"
+    out.clear()
+    let first = harness.core.Cron.read("0 9 1 * *") ?? { assert false; return }
+    bind.Pack.pack(Record.Entry(.{ at: 1, event: .Planned { due: .{ key: "k", text: "t", at: 4, repeat: .Cron(first) } } }), mut out)
+    bind.Pack.pack(Record.Entry(.{ at: 1, event: .Clocked { offset: -60 } }), mut out)
+    bind.Pack.pack(Record.Entry(.{ at: 1, event: .Suspended { key: "k", yes: true } }), mut out)
+    bind.Pack.pack(Record.Entry(.{ at: 1, event: .Laid { due: .{ key: "k", text: "t", at: 5 } } }), mut out)
+    assert std.enc.hex_str(out.view_of()) == "00020a016b0174080501800402fe3f7f000000023b7700023c016b0100023d016b01740a000000"
 }
 
 test "a copy has the life up to a quiet moment, and the first one doesn't notice" {

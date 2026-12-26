@@ -1,0 +1,277 @@
+/// Every order in which work, what it has to pass, checks, crashes and the owner can come together, tried against the
+/// real `apply`, `next` and `recover`. Everything here can happen only so often, so the search ends by itself: what it
+/// says holds for every order there is within these numbers, and not only up to a depth.
+namespace harness.core.proven
+
+const T0: i64 = 1_767_225_600_000
+const RULES: harness.core.Rules = harness.core.Rules { reserve: 0, steps: 20, proves: true, turns_per_hour: 0 }
+
+/// What the host saw when it looked at one version of the work.
+@derive(Eq, Hash)
+struct Seen { work: u64, policy: u64, era: u64, outcome: harness.core.Outcome }
+
+@derive(Eq, Hash)
+enum Doing {
+    Nothing
+    Asking
+    /// The checks run on a copy of this version.
+    Checking { work: u64, policy: u64, era: u64 }
+    /// They are written down, and the host is about to look at the work as it is now.
+    Looking
+}
+
+@derive(Eq, Hash)
+struct World {
+    s: harness.core.State = .{}
+    doing: Doing = .Nothing
+    /// The version of the work, and of what it has to pass. The odd ones are good.
+    work: u64 = 0
+    policy: u64 = 0
+    seen: Vec<Seen> = []
+    /// Checks of a turn that is over, which may still say something.
+    late: Option<Seen> = .None
+    wrong: str = ""
+    /// How often each of these can still happen.
+    talks: u64
+    edits: u64
+    meddles: u64
+    rules: u64
+    crashes: u64
+    stops: u64
+    unclear: u64
+    orders: u64
+    /// The owner said yes to this version of the work, by these rules.
+    nods: Vec<(u64, u64)> = []
+    /// What was told, as far as it matters.
+    told: Vec<harness.core.Verdict> = []
+}
+
+@derive(Eq, Hash, Show)
+enum Act {
+    OwnerWrites
+    Go
+    /// The model changes the work, or says that it is done.
+    ModelEdits
+    ModelEnds
+    /// The checks say how it is, or can't.
+    ChecksEnd
+    ChecksCannot
+    /// Somebody else changes the work, or the owner what it has to pass.
+    SomebodyEdits
+    PolicyChanges
+    /// The host stops: before what it does has left a trace, or once the checks are written down.
+    Dies
+    Stops
+    /// Checks of a turn that was stopped say how they ended after all.
+    LateWords
+    /// The owner asks for more than the settings do: they want to look themselves.
+    OwnerOrders
+    /// The owner looked at the work as it was told, and says yes or no.
+    OwnerSaysYes
+    OwnerSaysNo
+    OwnerAccepts
+}
+
+@derive(Copy)
+struct Limits { talks: u64 = 2, edits: u64 = 2, meddles: u64 = 1, rules: u64 = 1, crashes: u64 = 1, stops: u64 = 1, unclear: u64 = 1, orders: u64 = 0 }
+
+fn good(n: u64) -> bool { n % 2 == 1 }
+fn work_name(n: u64) -> str { "work$n" }
+fn policy_name(n: u64) -> str { "policy$n" }
+fn wants(policy: u64, orders: Vec<str>) -> Vec<harness.core.Want> {
+    let out: Vec<harness.core.Want> = [.{ name: "tests", mark: "mark$policy" }, .{ name: "style", mark: "s", must: false }]
+    if !orders.is_empty() { out.push(.{ name: "looks", mark: "l" }) }
+    out
+}
+fn policy_of(policy: u64, orders: Vec<str>) -> str { "${policy_name(policy)}${if orders.is_empty() { "" } else { "+looks" }}" }
+fn World.orders(w: World) -> Vec<str> { if w.s.parts.goal is .Some(g) { g.orders.clone() } else { [] } }
+
+fn World.note(mut w: World, move event: harness.core.Event) { w.s.apply(.{ at: T0, event }) }
+
+fn World.era(w: World) -> u64 { if w.s.parts.goal is .Some(g) { g.era } else { 0 } }
+
+fn World.found(mut w: World, seen: Seen) {
+    w.note(.Checked { era: seen.era, found: .{ name: "tests", mark: "mark${seen.policy}", subject: work_name(seen.work), outcome: seen.outcome } })
+}
+
+fn World.go(mut w: World) -> bool {
+    if w.doing is .Looking { w.look(); return true }
+    match harness.core.next(w.s, RULES, T0) {
+        .Rest { .. } => { return false }
+        .Record(event) => w.note(event)
+        .Aim => {
+            let orders = w.s.orders()
+            w.note(.Wants { wants: wants(w.policy, orders), policy: policy_of(w.policy, orders), subject: work_name(w.work), asked: !orders.is_empty() })
+        }
+        .Ask => { w.note(.Asked { reserve: 0, offset: 0 }); w.doing = .Asking }
+        .Prove => {
+            let .Some(g) = w.s.parts.goal else { w.wrong = "nothing to check"; return true }
+            if g.wants[0].known(work_name(w.work)) is .Passed | .Failed || !g.asked && work_name(w.work) == g.base { w.doing = .Looking
+            } else { w.doing = .Checking { work: w.work, policy: w.policy, era: w.era() } }
+        }
+        // The answer goes out, or a call of the model is done.
+        .Run { call, .. } => {
+            if call.name == "say" { w.goes_out(call) } else {
+                w.work += 1
+            }
+            w.note(.Finished { call: call.n, text: "ok", failed: false })
+        }
+        _ => { w.wrong = "that can't come here" }
+    }
+    true
+}
+
+/// The host looks at the work as it is now. This is where a verdict comes from, so here it is held against what is true.
+fn World.look(mut w: World) {
+    let before = w.s.clone()
+    w.doing = .Nothing
+    // What is for the owner to say isn't answered by any check.
+    let orders = w.orders()
+    if before.parts.goal is .Some(b) && !orders.is_empty() && b.policy == policy_of(w.policy, orders) && b.wants[2].known(work_name(w.work)) is .Open {
+        w.note(.Checked { era: b.era, found: .{ name: "looks", mark: "l", subject: work_name(w.work), outcome: .Waits } })
+    }
+    w.note(.Looked { subject: work_name(w.work), policy: policy_of(w.policy, orders) })
+    let .Some(g) = w.s.parts.goal else { w.wrong = "the goal is gone"; return }
+    let nodded = orders.is_empty() || w.nods.contains((w.work, g.era))
+    let passed = w.seen.any({ s => s.work == w.work && s.policy == w.policy && s.era == g.era && s.outcome is .Passed })
+    if g.last is .Verified {
+        if !passed { w.wrong = "verified, and nobody has seen that" }
+        if !good(w.work) { w.wrong = "verified, and it isn't good" }
+        if !nodded { w.wrong = "verified, and the owner hasn't said yes to that" }
+    }
+    // It isn't there to refuse everything either. Late words about other work may take the place of what was seen, and then it is checked again.
+    if passed && nodded && before.parts.goal is .Some(b) && b.wants[0].known(work_name(w.work)) is .Passed && b.policy == policy_of(w.policy, orders) && !(g.last is .Verified) { w.wrong = "seen to hold, and not verified" }
+}
+
+/// What whoever asked is told comes from the last look and from nothing else.
+fn World.goes_out(mut w: World, call: harness.core.Call) {
+    let .Some(g) = w.s.parts.goal else { return }
+    let says = call.arguments.contains("harness: verified")
+    if says != (g.last is .Verified) && call.arguments.contains("Checked by") { w.wrong = "told otherwise than it was found" }
+    if !call.arguments.contains("Checked by") && g.subject != g.base { w.wrong = "work went out without a word about it" }
+    w.told.push(g.last)
+}
+
+impl verify.Model<World, Act> for Limits {
+    fn init(m: Self, mut out: Vec<World>) {
+        out.push(World { talks: m.talks, edits: m.edits, meddles: m.meddles, rules: m.rules, crashes: m.crashes, stops: m.stops, unclear: m.unclear, orders: m.orders })
+    }
+
+    fn actions(_m: Self, _w: World, mut out: Vec<Act>) {
+        for a in [Act.OwnerWrites, .Go, .ModelEdits, .ModelEnds, .ChecksEnd, .ChecksCannot, .SomebodyEdits, .PolicyChanges, .Dies, .Stops, .LateWords, .OwnerOrders, .OwnerSaysYes, .OwnerSaysNo, .OwnerAccepts] { out.push(a.clone()) }
+    }
+
+    fn step(_m: Self, before: World, a: Act) -> Option<World> {
+        let w = before.clone()
+        let did = match a {
+            .OwnerWrites if w.talks > 0 => { w.talks -= 1; w.note(.Heard { key: "k${w.talks}", from: "Owner", text: "hi", trust: .Owner, urgent: true, reply_to: "owner" }); true }
+            .Go => (w.doing is .Nothing | .Looking) && w.go()
+            .ModelEdits if w.edits > 0 && w.doing is .Asking => {
+                w.edits -= 1
+                w.doing = .Nothing
+                w.note(.Replied { reply: .{ parts: [.Call { id: "a", name: "edit", arguments: "${w.edits}" }], usage: .{}, stop: .Calls }, cost: 0 })
+                true
+            }
+            .ModelEnds if w.doing is .Asking => { w.doing = .Nothing; w.note(.Replied { reply: .{ parts: [.Text("done, and verified")], usage: .{}, stop: .Done }, cost: 0 }); true }
+            .ChecksEnd => w.end(if w.doing is .Checking { work, .. } && good(work) { .Passed } else { .Failed })
+            .ChecksCannot if w.unclear > 0 => { w.unclear -= 1; w.end(.Unclear) }
+            .SomebodyEdits if w.meddles > 0 => { w.meddles -= 1; w.work += 1; true }
+            .PolicyChanges if w.rules > 0 => { w.rules -= 1; w.policy += 1; true }
+            .Dies if w.crashes > 0 && !(w.doing is .Nothing) => {
+                w.crashes -= 1
+                w.doing = .Nothing
+                for e in w.s.recover() { w.note(e.clone()) }
+                true
+            }
+            .Stops if w.stops > 0 => {
+                w.stops -= 1
+                if w.doing is .Checking { work, policy, era } { w.late = .Some(.{ work, policy, era, outcome: if good(work) { .Passed } else { .Failed } }) }
+                w.doing = .Nothing
+                w.note(.Halted)
+                true
+            }
+            .LateWords => if std.mem.replace(mut w.late, .None) is .Some(seen) {
+                let era = w.era()
+                // Late or not, the host saw that.
+                w.seen.push(seen.clone())
+                w.found(seen)
+                if seen.era != era && w.s.parts != before.s.parts { w.wrong = "a turn heard the checks of another one" }
+                true
+            } else { false }
+            .OwnerOrders if w.orders > 0 && w.talks > 0 => { w.orders -= 1; w.note(.Required { lines: ["looks you is it nice?"] }); true }
+            .OwnerSaysYes if w.waits() => {
+                if w.s.parts.goal is .Some(g) { w.nods.push(((g.subject[4..].parse_u64() catch { _ => 99 }), g.era)) }
+                w.note(.Judged { check: "looks", yes: true, why: "" })
+                true
+            }
+            .OwnerSaysNo if w.waits() => { w.note(.Judged { check: "looks", yes: false, why: "no" }); true }
+            // Whatever the owner takes, it stays as it was found.
+            .OwnerAccepts if w.s.turn is .None && w.s.parts.goal is .Some(g) && g.accepted is .None && g.last is .Failed => {
+                w.note(.Accepted { why: "fine" })
+                if w.s.parts.goal is .Some(g) && !(g.last is .Failed) { w.wrong = "accepted, and then no failure any more" }
+                true
+            }
+            _ => false
+        }
+        if did || w.wrong != "" { .Some(w) } else { .None }
+    }
+
+    fn check(_m: Self, w: World, mut broken: Vec<verify.FailureId>) {
+        if w.wrong != "" { broken.push(bad(w.wrong.clone())) }
+        let rests = harness.core.next(w.s, RULES, T0) is .Rest { .. }
+        if rests && w.doing is .Nothing && (w.s.turn is .Some(_) || w.s.aside.len() > 0 || w.s.inbox.len() > 0) { broken.push(bad("it stopped with work left")) }
+    }
+}
+
+/// Something waits for the owner, and nothing goes on meanwhile.
+fn World.waits(w: World) -> bool {
+    if !(w.doing is .Nothing) || w.s.turn is .Some(_) { return false }
+    if w.s.parts.goal is .Some(g) { !g.again && g.wants.len() == 3 && g.wants[2].known(g.subject) is .Waits } else { false }
+}
+
+fn World.end(mut w: World, outcome: harness.core.Outcome) -> bool {
+    let .Checking { work, policy, era } = w.doing.clone() else { return false }
+    let seen = Seen { work, policy, era, outcome }
+    w.seen.push(seen.clone())
+    w.found(seen)
+    w.doing = .Looking
+    true
+}
+
+impl verify.Named<Act> for Limits {
+    fn action_name(_m: Self, a: Act) -> str { "$a" }
+}
+
+fn bad(move what: str) -> verify.FailureId { verify.FailureId.invariant("goal", .Custom(what)) }
+
+/// What the search says: `all` with how much there was, or how a promise was broken.
+fn found_in(limits: Limits, mut states: u64) -> str {
+    let r = verify.spec<Limits, World, Act>(limits).try_explore(.{ name: "goal" })
+    match r.verdict {
+        .Proved { stats } => { if stats is .Graph { states: n, .. } { states = n }; "all" }
+        .Violated { id, witness, .. } => {
+            let out = "${id.text()} after"
+            if witness is .Trace { steps, .. } { for a in steps { out.push(" $a") } }
+            out
+        }
+        _ => "no answer"
+    }
+}
+
+test "work is called verified only if the host saw exactly that work hold, whatever comes in between" {
+    let states: u64 = 0
+    assert found_in(.{}, mut states) == "all"
+    dbg(states)
+    // The search really went somewhere, and it says so: a world in which nothing happens keeps every promise too.
+    assert states > 100_000
+}
+
+test "the same with what the owner asks for in passing, and wants to see for themselves" {
+    let states: u64 = 0
+    assert found_in(.{ orders: 1, talks: 2, edits: 1, meddles: 1, rules: 0, crashes: 1, stops: 1, unclear: 0 }, mut states) == "all"
+    assert states > 10_000
+    let more: u64 = 0
+    assert found_in(.{ orders: 1, talks: 1, edits: 1, meddles: 1, rules: 1, crashes: 0, stops: 1, unclear: 1 }, mut more) == "all"
+    dbg((states, more))
+    assert more > 10_000
+}

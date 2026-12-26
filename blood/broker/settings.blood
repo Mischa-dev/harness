@@ -69,6 +69,8 @@ pub linear struct Settings {
     /// How long a call may go without a byte moving.
     pub timeout_s: u64
     pub routes: Vec<Route>
+    /// Those before this one are of older settings, and only for calls that began with them.
+    pub first: u64
 }
 
 struct Setting {
@@ -84,7 +86,7 @@ pub fn Settings.read(text: str, folder: str, mut problems: Vec<Problem>) -> Sett
         socket: .None, tcp: .None, token: .None, ca_file: .None,
         // Our own user may always call.
         allowed_uids: if std.os.current_euid() is .Some(us) { [us] } else { [] },
-        timeout_s: DEFAULT_TIMEOUT_S, routes: Vec.new_linear<Route>(),
+        timeout_s: DEFAULT_TIMEOUT_S, routes: Vec.new_linear<Route>(), first: 0,
     }
     let lines = setting_lines(text)
     let at = next_route(lines, 0)
@@ -255,10 +257,16 @@ priv fn is_plain_name(name: str) -> bool {
 }
 
 pub fn Settings.route_named(s: Settings, name: [u8]) -> Option<u64> {
-    for i in 0..s.routes.len() {
+    for i in s.first..s.routes.len() {
         if std.bytes.eq(s.routes[i].name, name) { return .Some(i) }
     }
     .None
+}
+
+/// These settings, with the routes of the older ones before them.
+pub fn Settings.put_after(mut s: Settings, move old: Vec<Route>) {
+    s.first = old.len()
+    Vec.drain_with(std.mem.replace(mut s.routes, move old)) { move route => s.routes.push_linear(move route) }
 }
 
 pub fn Settings.wipe(move s: Settings) {

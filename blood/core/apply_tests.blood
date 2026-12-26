@@ -525,3 +525,24 @@ test "a stop that comes before anything was done about a message means that mess
     let busy = after([heard("1", "one", .Owner), ask(), heard("2", "two", .Owner), .Halted])
     assert next(busy, .{}, busy.at) is .Ask
 }
+
+test "a reader that gets through ends an outage, as an answer does" {
+    let s = after([heard("k", "look it up", .Owner), ask(),
+        .Replied { reply: .{ parts: [.Call { id: "a", name: "look", arguments: "{}" }], usage: .{}, stop: .Calls }, cost: 0 },
+        .Started { call: 1, messages: 0 }, .Fetched { call: 1, text: "outside words" }])
+    for _ in 0..4u64 { s.apply(.{ at: std.num.max<i64>(s.at, s.retry_at), event: .Failed { why: .Busy, retry_after_ms: 0 } }) }
+    assert s.retry_at == s.at + 16_000
+    s.apply(.{ at: s.retry_at, event: .Finished { call: 1, text: "it says hi", failed: false } })
+    assert next(s, .{}, s.at) is .Ask
+    s.apply(.{ at: s.at, event: ask() })
+    s.apply(.{ at: s.at, event: .Failed { why: .Busy, retry_after_ms: 0 } })
+    assert s.retry_at == s.at + 2_000
+}
+
+test "a clock that was put back doesn't make the wait for a busy provider longer" {
+    let s = after([heard("k", "hello", .Owner), ask()])
+    let now = s.at - HOUR
+    s.apply(.{ at: now, event: .Failed { why: .Busy, retry_after_ms: 0 } })
+    assert next(s, .{}, now) is .Rest { until: .Some(t) } && t == now + 2_000
+    assert next(s, .{}, now + 2_000) is .Ask
+}

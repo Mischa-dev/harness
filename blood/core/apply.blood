@@ -31,7 +31,10 @@ pub fn State.apply(mut s: State, entry: Entry) {
                 if s.refused >= MOST_REFUSED { s.refused = MOST_REFUSED - 1; s.paused = .None }
             }
         }
-        .Sifted { worth } => for a in mut s.inbox { if a.is_talk() { a.worth = if worth { .Yes } else { .No } } }
+        .Sifted { worth } => {
+            for a in mut s.inbox { if a.is_talk() { a.worth = if worth { .Yes } else { .No } } }
+            s.failures = 0
+        }
         .Digested { key, account } => {
             for a in mut s.inbox {
                 if a.key == key && !a.read {
@@ -65,8 +68,11 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.due.clear()
             s.workers.clear()
             s.parts.jobs.clear()
+            s.parts.goal = .None
+            s.parts.paused.clear()
             s.look = 0
             s.paused = .None
+            if from == "" { return }
             s.notes.retain { n => n.key != "copy" }
             let text = "You are a copy of $from. The reminders, workers and open questions from before are $from's and not yours, and what $from does from now on you don't hear of."
             s.notes.push(Note { key: "copy", text: text.clone(), at: s.at })
@@ -77,9 +83,9 @@ pub fn State.apply(mut s: State, entry: Entry) {
         .Refused { said } => {
             s.refusal = said.clone()
             s.refused_at = s.at
-            s.failed(.Rejected, 0)
+            s.failed(entry.at, .Rejected, 0)
         }
-        .Failed { why, retry_after_ms } => s.failed(why, retry_after_ms)
+        .Failed { why, retry_after_ms } => s.failed(entry.at, why, retry_after_ms)
 
         .Started { call, messages } => {
             for _ in 0..std.num.min<u64>(messages, 1_000) { s.budget.messages.push(s.at) }
@@ -91,17 +97,17 @@ pub fn State.apply(mut s: State, entry: Entry) {
         .Again { call } => s.set_phase(call, .Waiting)
         .Acts { call, mark, held_back } => if held_back { s.doubt(mark) } else { s.act(call, mark) }
         .Finished { call, text, failed } => {
+            // A reader got through, so the provider is back, and the next wait is a short one again.
+            if s.unread().any({ u => u.0 == call }) { s.failures = 0 }
             s.acted(call, text, failed)
             let code = s.calls.any({ c => c.n == call && c.for_code() }) || s.aside.any({ c => c.n == call && c.for_code() })
             s.set_phase(call, .Done { text: if code { text.clone() } else { view(text, call) }, failed })
             s.collect()
         }
         .Held { call, why, until } => {
-            let .Some(i) = s.calls.find_index { c => c.n == call } else {
-                // A reply isn't in the model's hands any more, so it waits where it is.
-                for c in mut s.aside { if c.n == call && c.phase is .Waiting { c.phase = .Held { until } } }
-                return
-            }
+            // Words that a crash left there have the number of a call of the turn, too, and it is them that wait.
+            for c in mut s.aside { if c.n == call && c.phase is .Waiting { c.phase = .Held { until }; return } }
+            let .Some(i) = s.calls.find_index({ c => c.n == call }) else { return }
             if s.calls[i].phase is .Done { .. } { return }
             if s.calls[i].job() != 0 { s.hold_for_job(i, until); return }
             let held = Call { phase: .Held { until }, reply_to: s.answers_to(), ..s.calls[i].clone() }
@@ -124,11 +130,20 @@ pub fn State.apply(mut s: State, entry: Entry) {
         }
 
         .Planned { due } => {
-            s.due.retain { d => d.key != due.key }
+            s.drop_due(due.key)
+            // Nothing goes by what the clock was before, and this goes by what it is.
+            if !s.goes_by_clock() { s.parts.clock = .None }
             s.due.push(due.clone())
         }
         .Fired { key, next } => s.fire(key, next)
-        .Unplanned { key } => s.due.retain { d => d.key != key }
+        .Unplanned { key } => s.drop_due(key)
+        .Clocked { offset } => s.set_clock(offset)
+        .Suspended { key, yes } => s.suspend(key, yes)
+        .Laid { due } => {
+            s.drop_due(due.key)
+            if !s.goes_by_clock() { s.parts.clock = .None }
+            s.parts.paused.push(due.clone())
+        }
         .Noted { key, text } => {
             s.notes.retain { n => n.key != key }
             s.notes.push(Note { key: key.clone(), text: text.clone(), at: s.at })
@@ -177,6 +192,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.collect()
             if s.turn is .Some(t) && t.job != 0 { s.drop_job(t.job) }
             s.turn = .None
+            s.drop_claim()
         }
         .GaveUp => {
             if s.asking || s.calls.len() > 0 { return }
@@ -198,7 +214,11 @@ pub fn State.apply(mut s: State, entry: Entry) {
         .Paused { why } => s.paused = .Some(why.clone())
         .Resumed => {
             // Resuming is the owner's yes to a fresh allowance of whatever ran out.
-            if s.paused != .Some(TOO_MANY_MESSAGES) && s.refused < MOST_REFUSED { s.budget.spent = 0 }
+            if s.paused != .Some(TOO_MANY_MESSAGES) && s.refused < MOST_REFUSED {
+                s.budget.spent = 0
+                // What these leave was set aside from the allowance before.
+                for w in mut s.workers { w.day = std.i64.MAX }
+            }
             s.refused = 0
             s.paused = .None
             s.failures = 0
@@ -238,6 +258,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
         }
         .Put { .. } | .Added { .. } | .Nudged { .. } | .Began { .. } | .Thinks { .. } | .Wished { .. }
         | .Learned { .. } | .Parked { .. } | .Woke { .. } | .Settled { .. } | .Took { .. } => s.apply_part(entry.event)
+        .Wants { .. } | .Checked { .. } | .Looked { .. } | .Required { .. } | .Judged { .. } | .Accepted { .. } => s.prove(entry.event)
         .Trouble { .. } | .Did { .. } => {}
         .Model { id } => s.model = id.clone()
         .Attached { key, call, trust, about } => s.attach(key, call, trust, about)
@@ -276,6 +297,7 @@ fn State.ask(mut s: State, reserve: u64, offset: i32) {
         if s.parts.added != "" { s.show(std.mem.take(mut s.parts.added)) }
         s.gathered = .None
         s.fresh = false
+        s.aim()
     }
     // What arrives while a conversation ends is for the next one.
     if s.turn is .Some(t) && t.closing { s.edit_turn { mut t => t.steps += 1 }; return }
@@ -369,8 +391,7 @@ priv fn State.take_reply(mut s: State, reply: Reply) {
         s.show(NOTHING_DONE.clone())
         return
     }
-    if turn.reply_to != "" && words != "" { s.send(turn.reply_to, words, turn.reply_to) }
-    s.turn = .None
+    s.finish(words)
 }
 
 /// Queues words for somewhere else. They go out like any other call: through the walls, once.
@@ -401,7 +422,8 @@ priv fn State.fire(mut s: State, key: str, next: Option<i64>) {
     }
 }
 
-const SCHEDULE: str = "your schedule"
+/// Who sends what was due.
+pub const SCHEDULE: str = "your schedule"
 
 const NOTHING_DONE: str = "(Nothing was done, and nobody reads what you write in a turn that your schedule began. What was due is still open. Do it now, or `say` it to whoever is to hear it. If there is nothing to do, leave it.)"
 
@@ -512,9 +534,10 @@ priv fn State.let_go(mut s: State, worker: u64) -> Option<Worker> {
     s.workers.try_remove(i)
 }
 
-/// Starts a new day's allowance when the owner's day has changed.
+/// Starts a new day's allowance when the owner's day is a later one. A clock that was ahead for a while, or a journey to the west,
+/// gives nobody a second allowance for a day.
 fn Budget.turn_to(mut b: Budget, local: i64) {
-    if local / DAY == b.day { return }
+    if local / DAY <= b.day { return }
     b.day = local / DAY
     b.spent = 0
     b.unasked = 0
@@ -538,7 +561,7 @@ fn State.edit_turn(mut s: State, edit: (mut Turn) -> ()) {
 }
 
 /// A model gave no answer.
-priv fn State.failed(mut s: State, why: Failure, retry_after_ms: u64) {
+priv fn State.failed(mut s: State, at: i64, why: Failure, retry_after_ms: u64) {
     if s.asking {
         s.asking = false
         // The provider may have done the work before it failed, unless it said it didn't.
@@ -559,7 +582,8 @@ priv fn State.failed(mut s: State, why: Failure, retry_after_ms: u64) {
     s.refused = if why is .Rejected { s.refused + 1 } else { 0 }
     if why is .Busy | .Rejected {
         s.failures += 1
-        s.retry_at = s.at + backoff(s.failures, retry_after_ms)
+        // By the clock as it is now, since a clock that was put back would add all of that to the wait.
+        s.retry_at = at + backoff(s.failures, retry_after_ms)
     }
 }
 

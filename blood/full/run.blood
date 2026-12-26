@@ -26,27 +26,45 @@ layer Broker.Of(root: str): Broker needs { std.os.Libc, std.sys.Fs, std.sys.Proc
     fn up() fails { std.sys.IoError, Oops } {
         let settings = "$root/broker.settings"
         if answers("$root/broker.sock") || !std.sys.Fs.exists(settings)? { return }
-        let result: Result<(), std.sys.IoError> = child.with_mutex { mut all =>
+        let up: Result<bool, std.sys.IoError> = child.with_mutex { mut all =>
             // Someone else may have been first.
-            if answers("$root/broker.sock") { return .Ok(()) }
+            if answers("$root/broker.sock") { return .Ok(true) }
             let dead = std.mem.replace(mut all, Vec.new_linear<std.sys.IoChild>())
             dead.drain_with { move c => std.sys.IoChild.abort(move c) }
             try start_broker(settings, "$root/broker.sock", mut all)
         }
-        result?
-        if !answers("$root/broker.sock") { fail oops("The broker didn't start, and said why.") }
+        if !up? { fail oops("The broker didn't start, and said why.") }
     }
 }
 
-priv fn start_broker(settings: str, socket: str, mut all: Vec<std.sys.IoChild>) needs { std.os.Libc, std.sys.Fs, std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+/// Answers whether one is there. A harness that was just killed leaves a broker that ends by itself a moment later. If it is
+/// that one which answers here, whoever wakes next finds it gone and starts another.
+priv fn start_broker(settings: str, socket: str, mut all: Vec<std.sys.IoChild>) -> bool needs { std.os.Libc, std.sys.Fs, std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
     let command = std.sys.command(beside("broker")?)
     for a in ["child", settings.clone()] { std.sys.arg(mut command, a) }
-    all.push_linear(std.sys.spawn_io(command, std.sys.SpawnOptions { stdout: .Null, stderr: .Inherit, ..std.sys.SpawnOptions.piped() })?)
-    for _ in 0..5_000u64 {
-        if answers(socket) || all[0].try_wait()? is .Some(_) { return }
+    let options = std.sys.SpawnOptions { stdout: .Null, stderr: .Inherit, ..std.sys.SpawnOptions.piped() }
+    all.push_linear(std.sys.spawn_io(command, options)?)
+    let pause: i64 = 10
+    let waited: i64 = 0
+    // 10 seconds and more, because a machine that is busy may need some for this. One that ends is seen at once.
+    for _ in 0..50_000u64 {
+        if answers(socket) { return true }
+        if all[0].try_wait()? is .Some(end) {
+            if !(end is .Code(SEAT_TAKEN)) || waited > 10_000 { return false }
+            std.sys.Clock.sleep(std.time.millis(pause))
+            waited += pause
+            pause = std.num.min<i64>(pause * 2, 1_000)
+            let gone = std.mem.replace(mut all, Vec.new_linear<std.sys.IoChild>())
+            gone.drain_with { move c => std.sys.IoChild.abort(move c) }
+            all.push_linear(std.sys.spawn_io(command, options)?)
+        }
         std.sys.Clock.sleep(std.time.nanos(200_000))
     }
+    false
 }
+
+/// What a broker ends with when another one listens at its place.
+const SEAT_TAKEN: u8 = 3
 
 fn beside(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { harness.line.beside(name)? }
 
@@ -101,7 +119,7 @@ fn ensure_running(root: str) needs { Machine } fails { std.sys.IoError, Oops } {
     let child = std.sys.spawn_io(command, options)?
     let up = false
     for _ in 0..10_000u64 {
-        up = answers(socket_of(root))
+        up = answers(socket_of(root)) && is_ready(root)
         let gone: Option<Option<std.sys.Exit>> = try child.try_wait()
         if up || gone is .Some(.Some(_)) { break }
         std.sys.Clock.sleep(std.time.nanos(200_000))
@@ -117,6 +135,17 @@ fn ensure_running(root: str) needs { Machine } fails { std.sys.IoError, Oops } {
     std.sys.IoChild.abort(move child)
     let why: Option<Vec<u8>> = try std.sys.Fs.read(said)
     fail oops("It didn't start.\n${std.text.from_utf8_lossy(why ?? []).trim()}")
+}
+
+/// Whether it says something. It lets everyone in before it has a broker, and without one it ends.
+priv fn is_ready(root: str) -> bool needs { Machine } {
+    let said: Option<bool> = try {
+        let line = harness.line.Line.open(socket_of(root))?
+        defer line.close()
+        line.send("{\"agents\":true}")?
+        line.next(.Some(10_000))? is .Some(_)
+    }
+    said ?? false
 }
 
 /// Hands over words from outside, such as the output of a script. They count as sent once they are on
@@ -152,6 +181,10 @@ fn remove(root: str, name: str) needs { Machine } fails { std.sys.IoError, Oops 
         if harness.own.text(v, "trouble") != "" { fail oops("Nothing was erased: ${harness.own.text(v, "trouble")}.") }
         if v.get_view("removed") is .Some(_) { break }
     }
+    // How its work was at some time, and pictures of it.
+    for kept in ["before", "evidence"] { for e in std.sys.Fs.list("$root/proof/$kept") catch { _ => [] } {
+        if e.name == name || e.name.starts_with("$name.") { std.sys.Fs.remove_tree("$root/proof/$kept/${e.name}")? }
+    } }
     say("$name remembers nothing any more. Its words and files are still in $root/agents/$name, and it starts anew if you talk to it. Remove that folder too if you don't want it back.\n")
 }
 

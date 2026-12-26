@@ -1,0 +1,18 @@
+/// The program `harness-prove`, which looks at the work of an agent and says what it found.
+Package {
+    name: "prover"
+    version: "0.1.0"
+    entry: "harness.prover.main"
+    deps: [
+        Dep { name: "core" },
+        Dep { name: "small" },
+        Dep { name: "settings" },
+        Dep { name: "child", caps: [.Clock, .Process] },
+        Dep { name: "walls", caps: [.Fs] },
+        Dep { name: "home", caps: [.Fs] },
+        Dep { name: "agent", caps: [.Clock, .Fs, .Random] },
+        Dep { name: "hands", caps: [.Clock, .Fs, .Process, .Random], allow_ffi: true },
+    ]
+    caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio]
+    ffi: Ffi {}
+}

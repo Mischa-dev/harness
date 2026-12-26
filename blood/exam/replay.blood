@@ -127,6 +127,15 @@ pub fn told(entry: harness.core.Entry, hash: u64, offset: i32) -> str {
         .Refused { said } => said.clone()
         .Parted { from } => "from here on it is a copy of $from"
         .Cut { cost } => "that call was cut short, and cost ${dollars(cost)} at most"
+        .Wants { wants, .. } => "${wants.len()} things have to hold"
+        .Checked { found, .. } => "${found.name} was checked: ${found.outcome}"
+        .Looked { subject, .. } => "the work is $subject"
+        .Required { lines } => "it has to hold: ${std.text.join(lines, ", ")}"
+        .Judged { check, yes, .. } => "the owner says ${if yes { "yes" } else { "no" }} to $check"
+        .Accepted { why } => "the owner takes it as it is: $why"
+        .Clocked { offset } => "the owner's clock is $offset minutes east"
+        .Suspended { key, yes } => if yes { "[$key] is paused" } else { "[$key] goes on" }
+        .Laid { due } => "planned and paused: ${due.text} [${due.key}]"
         .Acts { call, held_back, .. } => if held_back { "call $call would do again what was done before, so it is held back" } else { "call $call does something outside" }
     }
     let mark = std.buf.new<u8>()

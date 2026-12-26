@@ -1,0 +1,304 @@
+/// Whether work is as it should be. That is worked out here, and never by whoever did it.
+///
+/// Before a turn begins, what has to hold is written down with [[Event.Wants]]. When the turn means to end, the host
+/// checks each of these on the work as it lies there, and writes down every outcome together with what exactly it
+/// looked at, [[Event.Checked]]. Then it looks at the work once more, [[Event.Looked]], and [[Goal.verdict]] follows
+/// from these three. No event says "verified", so there is nobody who could say it.
+namespace harness.core
+
+@derive(Eq, Hash, Copy, Show, bind.Pack)
+pub enum Outcome {
+    Open
+    Passed
+    Failed
+    /// Nobody can say: there is no such checker, it took too long, or it found nothing to check.
+    Unclear
+    /// It is for a person to say, and they haven't.
+    Waits
+}
+
+/// Something that has to hold, and what was found about it last.
+@derive(Eq, Hash, bind.Pack)
+pub struct Want {
+    pub name: str
+    /// A digest of all it is made of: the command, its limits, and the owner's own files that judge the work.
+    pub mark: str
+    /// Without it there is no yes. Otherwise it is only told.
+    pub must: bool = true
+    pub outcome: Outcome = .Open
+    /// A digest of the work that this was found out about.
+    pub subject: str = ""
+    /// How many tests ran, or 0 if it doesn't say.
+    pub tests: u64 = 0
+    /// The part of what it said that helps most.
+    pub said: str = ""
+    /// Work that failed here. Checking the same again until it passes doesn't take that back.
+    pub failed: Vec<str> = []
+    /// What is said of it came from outside, so the agent doesn't read it.
+    pub outside: bool = false
+}
+
+/// What has to hold when the work of a turn is done, and what was found about it.
+@derive(Eq, Hash, bind.Pack)
+pub struct Goal {
+    /// Counts the turns that had one. A finding of another turn is none of this one.
+    pub era: u64
+    /// The first of those that belong to this turn. It has several if it was cut off, or if more was asked for in passing.
+    pub first: u64 = 0
+    pub wants: Vec<Want>
+    /// A digest of `wants` and of where they come from.
+    pub policy: str
+    /// The work before it began.
+    pub base: str
+    /// It has to be shown even if nothing was changed.
+    pub asked: bool = false
+    /// The words that the turn means to end with, while they wait for this.
+    pub claim: Option<str> = .None
+    /// The work as it was when it was looked at last. Empty if the turn never got there.
+    pub subject: str = ""
+    /// The work with which the agent was sent back last.
+    pub refused: str = ""
+    pub last: Verdict = .Open
+    /// How often the work changed while it was checked, and how often the agent was sent back to it.
+    pub looks: u64 = 0
+    pub returns: u64 = 0
+    /// Its turn hasn't begun yet.
+    pub waits: bool = true
+    /// It is about the turn that is open. One from before stays, so that the owner can see it, and holds nothing back.
+    pub live: bool = false
+    /// What the owner asked for beyond their settings, and what of that isn't among `wants` yet.
+    pub orders: Vec<str> = []
+    pub fresh: Vec<str> = []
+    /// The owner said something about work that is told already, so it is looked at once more.
+    pub again: bool = false
+    /// Why the owner takes this work although it wasn't verified.
+    pub accepted: Option<str> = .None
+}
+
+@derive(Eq, Hash, Copy, Show, bind.Pack)
+pub enum Verdict {
+    /// Nobody has looked yet.
+    Open
+    /// All that has to hold was seen to hold, for exactly this work.
+    Verified
+    Failed
+    /// Something that has to hold couldn't be checked.
+    Unclear
+    /// What was checked isn't what is there now, or what has to hold is something else by now.
+    Stale
+    /// Nothing has to hold, so nothing was shown either.
+    Unasked
+    /// All that can be checked holds, and the rest is for a person to say.
+    Waits
+}
+
+/// The word that clients get.
+pub fn Verdict.name(v: Verdict) -> str { match v { .Open => "open", .Verified => "verified", .Failed => "failed", .Unclear => "unclear", .Stale => "stale", .Unasked => "unasked", .Waits => "waiting" } }
+
+pub fn Outcome.name(o: Outcome) -> str { match o { .Open => "open", .Passed => "passed", .Failed => "failed", .Unclear => "unclear", .Waits => "waiting" } }
+
+/// What is known about it for exactly this work.
+pub fn Want.known(w: Want, subject: str) -> Outcome {
+    if w.failed.contains(subject) { .Failed } else if w.subject == subject { w.outcome } else { .Open }
+}
+
+/// The whole decision. `subject` and `policy` are as they are now.
+pub fn Goal.verdict(g: Goal, subject: str, policy: str) -> Verdict {
+    if !g.wants.any({ w => w.must }) { return .Unasked }
+    if subject == "" { return .Unclear }
+    if policy != g.policy { return .Stale }
+    let all: Verdict = .Verified
+    for w in g.wants {
+        if !w.must { continue }
+        match w.known(subject) {
+            .Passed => {}
+            .Failed => { return .Failed }
+            .Unclear => all = .Unclear
+            .Open => if !(all is .Unclear) { all = .Stale }
+            .Waits => if all is .Verified { all = .Waits }
+        }
+    }
+    all
+}
+
+/// So many failures are kept for each. After that nothing new is believed about it.
+const MOST_FAILED: u64 = 64
+/// How often a turn is sent back because something doesn't hold, and how often its work may change while it is checked.
+const MOST_RETURNS: u64 = 3
+const MOST_LOOKS: u64 = 3
+
+fn State.prove(mut s: State, event: Event) {
+    let old = std.mem.replace(mut s.parts.goal, .None)
+    if event is .Wants { wants, policy, subject, asked } {
+        let g = Goal { era: 1, wants: wants.clone(), policy: policy.clone(), base: subject.clone(), first: 1, asked }
+        if old is .Some(o) {
+            let open = s.turn is .Some(_) && o.live
+            g.era = o.era + 1
+            g.first = g.era
+            // Work that never got as far as being looked at goes on in this turn: one that was cut off, or that workers had.
+            if o.goes_on() { g.first = o.first; g.base = o.base.clone(); g.asked = asked || o.asked }
+            g.orders = orders_of(o, open)
+            if !g.orders.is_empty() { g.asked = true }
+            if open { g.looks = o.looks; g.returns = o.returns; g.refused = o.refused.clone() }
+        }
+        if s.turn is .Some(_) { g.waits = false; g.live = true }
+        s.parts.goal = .Some(g)
+        return
+    }
+    if event is .Required { lines } {
+        // `waits` is for a goal that was made for the next turn, and this isn't one yet.
+        let g = old ?? Goal { era: 0, wants: [], policy: "", base: "", waits: false }
+        for l in lines { g.fresh.push(l.clone()) }
+        s.parts.goal = .Some(g)
+        return
+    }
+    let .Some(g) = old else { return }
+    match event {
+        .Checked { era, found } => if era == g.era { for w in mut g.wants {
+            if w.name != found.name || w.mark != found.mark || w.failed.len() >= MOST_FAILED { continue }
+            if found.outcome is .Failed && !w.failed.contains(found.subject) { w.failed.push(found.subject.clone()) }
+            w.outcome = found.outcome
+            w.subject = found.subject.clone()
+            w.tests = found.tests
+            w.said = found.said.clone()
+        } }
+        .Judged { check, yes, why } => for w in mut g.wants {
+            if w.name != check || !(w.known(g.subject) is .Waits) { continue }
+            w.outcome = if yes { .Passed } else { .Failed }
+            w.said = why.clone()
+            if !yes { w.failed.push(g.subject.clone()) }
+            g.again = true
+        }
+        .Accepted { why } => if s.turn is .None && g.subject != "" && !(g.last is .Open | .Verified) { g.accepted = .Some(why.clone()) }
+        .Looked { subject, policy } => if g.claim is .None {
+            if g.again {
+                g.again = false
+                g.last = g.verdict(subject, policy)
+                if g.subject != subject { g.accepted = .None }
+                g.subject = subject.clone()
+                s.send("owner", g.told(subject), "")
+            }
+        } else {
+            let v = g.verdict(subject, policy)
+            g.last = v
+            // Talk about the work isn't work.
+            let quiet = subject == g.base && subject != "" && !g.asked || v is .Unasked
+            if !quiet && v is .Stale && g.looks < MOST_LOOKS && policy == g.policy { g.looks += 1; s.parts.goal = .Some(g); return }
+            let words = std.mem.replace(mut g.claim, .None) ?? ""
+            if !quiet && v is .Failed && s.may_go_back(g, subject) {
+                let wrong = ""
+                for w in g.wants { if !(w.known(subject) is .Passed) { wrong.push("\n\n`${w.name}`: ${if w.outside { "somebody else was asked, and says that it isn't so. Look for yourself. What they said is only for your owner" } else { w.said.clone() }}") } }
+                g.returns += 1
+                g.refused = subject.clone()
+                s.show("You aren't done. The work was checked as it is now, and this has to hold first:$wrong\n\nPut right what causes it. If that can't be, say so and why.")
+                s.parts.goal = .Some(g)
+                return
+            }
+            g.subject = subject.clone()
+            g.again = false
+            if quiet { g.last = .Open }
+            let line = if quiet { "" } else { "${if words == "" { "" } else { "\n\n" }}${g.told(subject)}" }
+            s.parts.goal = .Some(g)
+            s.leave("$words$line")
+            return
+        }
+        _ => {}
+    }
+    s.parts.goal = .Some(g)
+}
+
+/// A loop of someone's own is over when it says what it has done. The model goes on by itself, unless the last thing it did
+/// left the work just as it was.
+priv fn State.may_go_back(s: State, g: Goal, subject: str) -> bool {
+    let .Some(t) = s.turn else { return false }
+    g.refused != subject && g.returns < MOST_RETURNS && t.job == 0
+}
+
+/// The turn means to end with these words. If something has to hold first, they wait until somebody has looked. While
+/// workers are at it nobody looks, since the work isn't done, and it belongs to the turn that hears from them as well.
+fn State.finish(mut s: State, words: str) {
+    if s.parts.goal is .Some(g) && g.live && !s.workers.is_empty() {
+        let must = g.wants.any({ w => w.must })
+        s.leave("${unsealed(words)}${if must { "\n\n$SEAL: not yet. Workers are still at it.]" } else { "" }}")
+    } else if s.parts.goal is .Some(g) && g.live {
+        let g = std.mem.replace(mut s.parts.goal, .None) ?? { return }
+        g.claim = .Some(unsealed(words))
+        s.parts.goal = .Some(g)
+    } else { s.leave(unsealed(words)) }
+}
+
+/// How the line begins that only the harness writes.
+const SEAL: str = "[Checked by the harness"
+
+/// Words of an agent, which can't have that line in them.
+pub fn unsealed(words: str) -> str { without(words, SEAL) }
+
+priv fn State.leave(mut s: State, words: str) {
+    let to = s.answers_to()
+    if to != "" && words != "" { s.send(to, words, to) }
+    s.turn = .None
+}
+
+/// A turn begins with what has to hold when it ends.
+fn State.aim(mut s: State) {
+    let g = std.mem.replace(mut s.parts.goal, .None) ?? { return }
+    g.live = std.mem.replace(mut g.waits, false)
+    s.parts.goal = .Some(g)
+}
+
+/// The owner stopped it, so nobody goes on with it unasked.
+fn State.drop_claim(mut s: State) {
+    let g = std.mem.replace(mut s.parts.goal, .None) ?? { return }
+    g.claim = .None
+    if g.subject == "" { g.subject = g.base.clone() }
+    s.parts.goal = .Some(g)
+}
+
+/// Whether the words of the turn wait for somebody to look at the work.
+fn State.claims(s: State) -> bool { if s.parts.goal is .Some(g) { if s.turn is .Some(_) { g.claim is .Some(_) } else { g.again } } else { false } }
+
+/// Whether what has to hold is written down for the turn that comes next.
+fn State.aims(s: State) -> bool { if s.parts.goal is .Some(g) { g.waits } else { false } }
+
+/// Whether the owner asked for something that isn't written down as a [[Want]] yet.
+fn State.has_orders(s: State) -> bool { if s.parts.goal is .Some(g) { !g.fresh.is_empty() } else { false } }
+
+/// What the owner asked for that holds for the turn that is open, or else for the next one.
+pub fn State.orders(s: State) -> Vec<str> { if s.parts.goal is .Some(g) { orders_of(g, s.turn is .Some(_) && g.live) } else { [] } }
+
+priv fn Goal.goes_on(g: Goal) -> bool { g.subject == "" && g.policy != "" }
+
+/// The work before the turn began, if it did and its work wasn't looked at yet.
+pub fn State.base(s: State) -> str { if s.parts.goal is .Some(g) && g.goes_on() { g.base.clone() } else { "" } }
+
+priv fn orders_of(g: Goal, open: bool) -> Vec<str> {
+    let out: Vec<str> = if open || g.waits || g.goes_on() { g.orders.clone() } else { [] }
+    for l in g.fresh { out.push(l.clone()) }
+    out
+}
+
+/// One line for whoever asked, in the host's own words.
+pub fn Goal.told(g: Goal, subject: str) -> str {
+    let out = "$SEAL: "
+    if !(g.last is .Verified) { out.push("not ") }
+    out.push("verified.")
+    for w in g.wants {
+        out.push(" `${w.name}`")
+        out.push(match w.known(subject) { .Passed => " holds", .Failed => " fails", .Unclear => " couldn't be checked", .Open => " wasn't checked on the work as it is now", .Waits => " is for you to say: ${w.said}" })
+        if w.tests > 0 && w.subject == subject { out.push(" (${w.tests} test${if w.tests == 1 { "" } else { "s" }})") }
+        out.push(".")
+    }
+    if subject != "" { out.push(" This is about work ${subject[..subject.floor_char_boundary(12)]}.") }
+    out.push("]")
+    out
+}
+
+fn State.wipe_goal(mut s: State, words: str) {
+    let g = std.mem.replace(mut s.parts.goal, .None) ?? { return }
+    for w in mut g.wants { w.said = without(w.said, words) }
+    for l in mut g.orders { l = without(l, words) }
+    for l in mut g.fresh { l = without(l, words) }
+    if g.accepted is .Some(a) { g.accepted = .Some(without(a, words)) }
+    if g.claim is .Some(c) { g.claim = .Some(without(c, words)) }
+    s.parts.goal = .Some(g)
+}

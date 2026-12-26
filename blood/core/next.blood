@@ -18,6 +18,10 @@ pub enum Step {
     Gather { fresh: bool }
     /// Run the code of a job until it wants something, and record what that is.
     Drive { job: u64 }
+    /// A turn is about to start. Write down what has to hold when it is done, as [[Event.Wants]].
+    Aim
+    /// The turn means to end. Check what has to hold and hasn't been seen to, and then look at the work, [[Event.Looked]].
+    Prove
     /// Record this event. Nothing outside the agent has to happen.
     Record(Event)
 }
@@ -48,6 +52,9 @@ pub struct Rules {
     pub sift: bool = false
     /// The owner's minutes east of UTC.
     pub offset: i32 = 0
+    /// When that changes next, and by how many minutes. 0 if it never does.
+    pub turns_at: i64 = 0
+    pub turns_by: i32 = 0
     /// Between these times of the owner's day, in minutes, nothing goes to them that they didn't
     /// ask for. The same time twice is never.
     pub quiet_from: i64 = 0
@@ -71,6 +78,8 @@ pub struct Rules {
     pub driven: bool = false
     /// The most model calls and calls of tools in one job.
     pub job_steps: u64 = 1_000
+    /// The owner says what has to hold when work is done.
+    pub proves: bool = false
 }
 
 pub const UNKNOWN: str = "The runtime stopped while this was running. It may or may not have happened. Check before trying again."
@@ -91,6 +100,8 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
         return .Rest { until: .Some(quiet) }
     }
 
+    // Before the agent plans anything more by the new clock.
+    if s.clock_is_off(rules) { return .Record(.Clocked { offset: rules.offset }) }
     let unread = unread_words(s)
     if unread is .Some(step) && now >= s.retry_at {
         if broke(s, rules, now) is .Some(why) { return .Record(.Paused { why }) }
@@ -121,6 +132,8 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
     // Anything left is still running, or waits for a reader.
     if s.calls.len() > 0 { return .Rest { until: if unread is .Some(_) { .Some(s.retry_at) } else { .None } } }
 
+    if s.claims() { return .Prove }
+
     for d in s.due {
         if now >= d.at { return .Record(.Fired { key: d.key.clone(), next: d.after(now, rules.offset) }) }
     }
@@ -146,6 +159,7 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
         return .Sift { news: [a.clone() for a in s.inbox if a.worth == .Unknown] }
     }
     if s.tainted && !turn_open { return .Gather { fresh: true } }
+    if s.has_orders() || rules.proves && !turn_open && !s.aims() { return .Aim }
     if rules.driven && !turn_open { return .Record(.Drove { offset: rules.offset }) }
     if rules.found > 0 && !turn_open && s.gathered is .None {
         let small = s.messages.len() == 0 || s.context < rules.fold && (now < s.replied + rules.cold_after || s.size() <= rules.keep * 2)
@@ -214,7 +228,7 @@ pub fn State.can_pay(s: State, rules: Rules, now: i64, n: u64) -> bool { broke(s
 /// Why the next model call can't be paid for.
 priv fn broke(s: State, rules: Rules, now: i64) -> Option<str> {
     if s.refused >= MOST_REFUSED { return .Some("the model's provider refuses its requests${if s.refusal == "" { "" } else { ": ${s.refusal.strip_suffix(".") ?? s.refusal}" }}") }
-    let spent = if s.budget.day == day_of(now, rules) { s.budget.spent } else { 0 }
+    let spent = if s.budget.day >= day_of(now, rules) { s.budget.spent } else { 0 }
     if s.budget.total.saturating_add(rules.reserve) > rules.total_limit { return .Some("its whole budget is used up") }
     if spent.saturating_add(rules.reserve) > rules.daily_limit { .Some(NO_MONEY) } else { .None }
 }
@@ -232,7 +246,7 @@ pub fn State.owner_free_at(s: State, rules: Rules, now: i64, urgent: bool) -> Op
     let minute = (now + rules.offset.to_i64() * 60_000) % DAY / 60_000
     let (from, to) = (rules.quiet_from, rules.quiet_to)
     let quiet = if from <= to { minute >= from && minute < to } else { minute >= from || minute < to }
-    let used = if s.budget.day == day { s.budget.unasked } else { 0 }
+    let used = if s.budget.day >= day { s.budget.unasked } else { 0 }
     let too_many = used >= rules.unasked_per_day + if urgent { URGENT_EXTRA } else { 0 }
     if !too_many && (urgent || !quiet) { return .None }
     let morning = if from == to { 8 * 60 } else { to }
@@ -242,8 +256,14 @@ pub fn State.owner_free_at(s: State, rules: Rules, now: i64, urgent: bool) -> Op
 
 /// What is left of today's money, without what a running model call may take.
 pub fn State.money(s: State, rules: Rules, now: i64) -> u64 {
-    let spent = if s.budget.day == day_of(now, rules) { s.budget.spent } else { 0 }
+    let spent = if s.budget.day >= day_of(now, rules) { s.budget.spent } else { 0 }
     rules.daily_limit - std.num.min<u64>(spent.saturating_add(s.budget.reserved), rules.daily_limit)
+}
+
+/// What is hired now is paid from the allowance of today, also in a turn that began yesterday.
+pub fn State.hiring(s: State, rules: Rules, now: i64, move worker: Worker) -> Vec<Event> {
+    let hired: Event = .Hired { worker }
+    if s.budget.day >= day_of(now, rules) { [hired] } else { [.Spent { cost: 0, offset: rules.offset }, hired] }
 }
 
 /// How many tokens a model may write in a second. Few do more than 300, and nobody says how many it were.
@@ -296,7 +316,10 @@ priv fn look_at(s: State, rules: Rules) -> i64 {
 priv fn soonest(s: State, rules: Rules, look: i64) -> Option<i64> {
     let best: Option<i64> = if look != 0 { .Some(look) } else { .None }
     for a in s.inbox { if a.worth != .No { best = .Some(std.num.min<i64>(best ?? std.i64.MAX, a.at + rules.gather)) } }
-    for d in s.due { if d.at != NEWS { best = .Some(std.num.min<i64>(best ?? d.at, d.at)) } }
+    for d in s.due {
+        if d.at != NEWS { best = .Some(std.num.min<i64>(best ?? d.at, d.at)) }
+        if rules.turns_at != 0 && d.is_by_clock() { best = .Some(std.num.min<i64>(best ?? d.at, rules.turns_at)) }
+    }
     for c in s.aside { if c.phase is .Held { until } { best = .Some(std.num.min<i64>(best ?? until, until)) } }
     for j in s.parts.jobs { if j.wait is .Time(at) { best = .Some(std.num.min<i64>(best ?? at, at)) } }
     best
@@ -314,6 +337,7 @@ pub fn Due.after(d: Due, now: i64, offset: i32) -> Option<i64> {
         .Weekly => 7 * DAY
         // Never more often than every 5 minutes.
         .Every { ms } => std.num.max<i64>(std.num.min<u64>(ms, 365 * 86_400_000).to_i64(), 300_000)
+        .Cron(c) => { return c.after(now, offset) }
     }
     let missed = if now > d.at { (now - d.at) / step } else { 0 }
     let at = d.at + (missed + 1) * step
@@ -323,4 +347,48 @@ pub fn Due.after(d: Due, now: i64, offset: i32) -> Option<i64> {
         if weekday == 0 { at += 2 * DAY } else if weekday == 1 { at += DAY }
     }
     .Some(at)
+}
+
+/// It is for a time of the owner's day, and not for so many minutes from some other time.
+priv fn Due.is_by_clock(d: Due) -> bool { d.at != NEWS && !(d.repeat is .Every { .. }) }
+
+fn State.goes_by_clock(s: State) -> bool { s.due.any({ d => d.is_by_clock() }) || s.parts.paused.any({ d => d.is_by_clock() }) }
+
+/// The clocks were changed, or the owner is somewhere else now, since something was planned by them.
+priv fn State.clock_is_off(s: State, rules: Rules) -> bool {
+    s.parts.clock != .Some(rules.offset) && (rules.offset != 0 || rules.turns_at != 0 || s.parts.clock is .Some(_))
+        && s.goes_by_clock()
+}
+
+/// Moves what is planned, so that eight in the morning stays eight in the morning. What was due in the hour that is left out comes
+/// right after it, and what is due in the one that comes twice comes once.
+fn State.set_clock(mut s: State, offset: i32) {
+    let by = ((s.parts.clock ?? offset) - offset).to_i64() * 60_000
+    s.parts.clock = .Some(offset)
+    if by == 0 { return }
+    let at = s.at
+    for d in mut s.due { d.move_by(by, at, offset) }
+    for d in mut s.parts.paused { d.move_by(by, at, offset) }
+}
+
+priv fn Due.move_by(mut d: Due, by: i64, now: i64, offset: i32) {
+    if d.is_by_clock() { d.at = if d.repeat is .Cron(c) && c.is_hourly() { c.after(now - 60_000, offset) ?? d.at } else { d.at + by } }
+}
+
+/// Puts away what is due under `key`, or brings it back. Whatever repeats and was missed meanwhile isn't made up for.
+fn State.suspend(mut s: State, key: str, yes: bool) {
+    let (from, to) = if yes { (std.mem.take(mut s.due), std.mem.take(mut s.parts.paused)) } else { (std.mem.take(mut s.parts.paused), std.mem.take(mut s.due)) }
+    for d in from {
+        if d.key != key { continue }
+        let at = if !yes && d.at <= s.at { d.after(s.at, s.parts.clock ?? 0) ?? d.at } else { d.at }
+        to.push(Due { at, ..d.clone() })
+    }
+    from.retain { d => d.key != key }
+    if yes { s.due = from; s.parts.paused = to } else { s.parts.paused = from; s.due = to }
+}
+
+/// Whatever is due under `key` is gone, also if it was paused.
+fn State.drop_due(mut s: State, key: str) {
+    s.due.retain { d => d.key != key }
+    s.parts.paused.retain { d => d.key != key }
 }

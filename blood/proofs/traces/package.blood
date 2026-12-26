@@ -1,0 +1,11 @@
+/// Writes down what the real core does, event by event, for the proven models to be compared with. Only for
+/// `make proofs`: no program depends on it.
+Package {
+    name: "traces"
+    version: "0.1.0"
+    entry: "harness.traces.main"
+    deps: [Dep { name: "core" }, Dep { name: "home", caps: [.Fs] }, Dep { name: "walls", caps: [.Fs] }, Dep { name: "wire" }]
+    caps: [.Env, .Fs, .Stdio]
+    test_deps: [Dep { name: "verify", source: .Blood }]
+    test_caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio]
+}

@@ -433,6 +433,9 @@ priv fn Exchange.linger(mut x: Exchange, now: u64) needs { std.os.Libc } {
     x.deadline = now + LINGER_NS
 }
 
+/// When it has taken too long.
+pub fn Exchange.deadline(x: Exchange) -> u64 { x.deadline }
+
 /// Called now and then: gives up on whatever has taken too long.
 pub fn Exchange.check_time(mut x: Exchange, mut hub: Hub) needs { Machine } {
     if hub.now < x.deadline { return }

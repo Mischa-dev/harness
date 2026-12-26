@@ -27,8 +27,25 @@ fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, ha
                 let s = harness.agent.peek(of)? ?? harness.core.State {}
                 let key = harness.own.text(ask, "key")
                 // It says "what it noted, and what it wants to be reminded of", and both have a name.
-                if key != "" && !s.notes.any({ n => n.key == key }) && s.due.any({ d => d.key == key }) { leave(of, [.Unplanned { key }]); return "{\"changed\":\"forget\",\"of\":${quoted(of)}$id}" }
+                if key != "" && !s.notes.any({ n => n.key == key }) && (s.due.any({ d => d.key == key }) || s.parts.paused.any({ d => d.key == key })) { leave(of, [.Unplanned { key }]); return "{\"changed\":\"forget\",\"of\":${quoted(of)}$id}" }
                 leave(of, harness.own.forget(of, s.notes, harness.own.text(ask, "key"), harness.own.text(ask, "words").trim().clone())?)
+            }
+            "pause" | "resume" => {
+                let s = harness.agent.peek(of)? ?? harness.core.State {}
+                let key = harness.own.text(ask, "key")
+                if key == harness.own.KEPT { fail oops("that holds what $of has to tell you after your quiet hours, so it can't be paused") }
+                if !(if what == "pause" { s.due.any({ d => d.key == key }) } else { s.parts.paused.any({ d => d.key == key }) }) { fail oops("$of has nothing with the key `$key` that could be ${what}d. See: harness reminders $of") }
+                leave(of, [.Suspended { key, yes: what == "pause" }])
+            }
+            "plan" => {
+                let me = harness.home.Home.read(root)?.agent(of, now())?
+                // As if the owner had asked for it in a turn, so it is theirs.
+                let s = harness.agent.peek(of)? ?? harness.core.State {}
+                s.turn = .Some(.{ reply_to: harness.core.OWNER })
+                let out = harness.own.remind(ask, harness.policy.Caller { name: of.clone(), home: harness.host.home_of(root, of), state: s, now: now(), rules: me.rules })?
+                if harness.agent.is_true(ask, "paused") { for e in mut out.events { if e is .Planned { due } { e = .Laid { due: due.clone() } } } }
+                leave(of, out.events.clone())
+                return "{\"changed\":\"plan\",\"of\":${quoted(of)},\"told\":${quoted(out.text)}$id}"
             }
             "undo" | "redo" => {
                 let (done, left) = turn_back(root, of, what == "redo")?
@@ -37,8 +54,25 @@ fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, ha
             }
             "allow" => stand(root, of, harness.own.number(ask, "call") ?? 0, harness.agent.is_true(ask, "any"))?
             "copy" => take_life(root, of, harness.own.text(ask, "to"), harness.own.number(ask, "before") ?? std.u32.MAX.to_i64())?
+            "judge" => {
+                let (check, yes, why) = (harness.own.text(ask, "check"), harness.agent.is_true(ask, "yes"), harness.own.text(ask, "why").trim().clone())
+                let s = harness.agent.peek(of)? ?? harness.core.State {}
+                let waits = if s.parts.goal is .Some(g) && s.turn is .None { g.wants.any({ w => w.name == check && w.known(g.subject) is .Waits }) } else { false }
+                if !waits { fail oops("no check `$check` waits for you. See: harness proof $of") }
+                if !yes && why == "" { fail oops("say why it doesn't hold, so $of knows what to do") }
+                leave(of, [.Judged { check: check.clone(), yes, why: why.clone() }])
+                if !yes { leave(of, [.Heard { key: "judged ${now()}", from: "Your owner", text: "I looked at `$check`, and it doesn't hold: $why", trust: .Owner, urgent: true, reply_to: "owner" }]) }
+            }
+            "accept" => {
+                let s = harness.agent.peek(of)? ?? harness.core.State {}
+                let open = if s.parts.goal is .Some(g) && s.turn is .None { g.subject != "" && !(g.last is .Open | .Verified) } else { false }
+                if !open { fail oops("there is nothing to accept. See: harness proof $of") }
+                let why = harness.own.text(ask, "why").trim().clone()
+                if why == "" { fail oops("say why you take it as it is. That is kept beside what was found") }
+                leave(of, [.Accepted { why: why.clone() }, .Added { text: "Your owner takes your last work as it is, although it wasn't verified: $why" }])
+            }
             "part_gone" => clear_after(root, of, harness.own.text(ask, "part"))?
-            _ => fail oops("`change` is model, note, forget, undo, redo, allow, copy, begin or part_gone")
+            _ => fail oops("`change` is model, note, forget, undo, redo, allow, copy, begin, plan, pause, resume, judge, accept or part_gone")
         }
         ""
     } catch {
@@ -80,7 +114,7 @@ priv fn leave(name: str, events: Vec<harness.core.Event>) needs { harness.host.O
     let before = harness.agent.count_of(name) ?? 0
     for e in events { let _ = harness.host.Office.post([name.clone()], e) }
     for _ in 0..500u64 {
-        if (harness.agent.count_of(name) ?? 0) > before { return }
+        if (harness.agent.count_of(name) ?? 0) >= before + events.len().to_u32() { return }
         std.sys.Clock.sleep(std.time.millis(2))
     }
 }

@@ -85,6 +85,7 @@ fn State.wipe_parts(mut s: State, words: str) {
     for a in mut s.parts.acts { a.what = without(a.what, words) }
     s.parts.added = without(s.parts.added, words)
     s.parts.nudge = without(s.parts.nudge, words)
+    s.wipe_goal(words)
     let over: Vec<u64> = []
     for j in s.parts.jobs {
         let has = has(j.input, words) || j.did.any({ d => match d.what { .Text { text, .. } | .Report { text, .. } => has(text, words), .Reply(r) => has(r.words(), words), .News(text) => has(text, words) } })
@@ -264,9 +265,8 @@ priv fn State.settle(mut s: State, n: u64, words: str, failed: bool) {
     }
     if words == "" { s.show("(You let this pass without a word.)") } else {
         s.messages.push(Message { role: .Agent, parts: [.Text(words.clone())], at: s.at })
-        if turn.reply_to != "" { s.send(turn.reply_to, words, turn.reply_to) }
     }
-    s.turn = .None
+    s.finish(words)
     s.context = 0
     s.replied = s.at
     if s.messages.len() > LEFT {

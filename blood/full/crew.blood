@@ -56,6 +56,7 @@ priv fn delegate(args: std.json.Value, me: harness.policy.Caller, walls: harness
     if me.state.workers.len() >= MOST { fail problem("you already have $MOST workers. Wait for one, or cancel one") }
     // It has to leave enough to hear the report.
     if me.state.money(me.rules, me.now) < limit + me.rules.reserve { fail problem("what is left of today's budget isn't enough for a worker") }
+    if me.state.budget.total.saturating_add(limit).saturating_add(me.rules.reserve) > me.rules.total_limit { fail problem("what is left of the whole budget isn't enough for a worker") }
     let changes: Vec<str> = []
     if args.get_view("changes") is .Some(list) {
         for i in 0..list.len() {
@@ -70,7 +71,7 @@ priv fn delegate(args: std.json.Value, me: harness.policy.Caller, walls: harness
     }
     let n = me.state.hired + 1
     // Without this, some models sit in circles until it is done, or do its work a second time.
-    .{ text: "worker:$n has started. Its report comes to you by itself. Leave its work to it, and end your turn if nothing else is to be done now.", events: [.Hired { worker: harness.core.Worker { n, task, changes, limit } }] }
+    .{ text: "worker:$n has started. Its report comes to you by itself. Leave its work to it, and end your turn if nothing else is to be done now.", events: me.state.hiring(me.rules, me.now, .{ n, task, changes, limit }) }
 }
 
 /// While a worker changes something, nobody else does.

@@ -47,7 +47,7 @@ An empty file is fine.
 | | If it isn't there | |
 | --- | --- | --- |
 | `owner Sam` | your owner | what the agent calls you |
-| `zone Europe/Paris` | UTC | your time zone |
+| `zone Europe/Paris` | UTC | your time zone. What is planned for eight stays at eight when the clocks change, and when you change this |
 | `model main spare` | the first one | the model it thinks with, then those to try when that one can't be reached |
 | `also NAME` | | a model that only a part asks for |
 | `helper NAME` | its `model` | reads what strangers write, and sorts out what can wait. A cheap one will do |
@@ -73,6 +73,16 @@ An empty file is fine.
 
 All but `forbid`, `protect`, `secret` and `ask` only give more. If two lines disagree, no wins.
 
+### What has to hold when it is done
+
+[When work counts as done](proof.md) explains these.
+
+| Setting | By itself | |
+| --- | --- | --- |
+| `must NAME run PROGRAM` | nothing | what has to hold before its work is called verified. Also `same PATHS`, `file PATHS`, `part PART TOOL` and `you QUESTION`, and `least 12`, `within 300`, `with before` or `with did` after the name. [When work counts as done](proof.md) |
+| `should NAME run PROGRAM` | nothing | the same, only to be told |
+| `aside NAMES` | `.git`, `target`, `__pycache__`, `.pytest_cache` | what isn't part of its work |
+
 ### What it costs
 
 | | If it isn't there | |
@@ -85,6 +95,8 @@ All but `forbid`, `protect`, `secret` and `ask` only give more. If two lines dis
 | `steps 100` | 100 | requests in one turn |
 
 ### When it leaves you alone
+
+`harness reminders ada` shows what is planned and how each went last. `harness reminders ada pause KEY` puts one away until `resume`, `drop` takes it away, and `add KEY WHEN WORDS` plans one without a model.
 
 | | If it isn't there | |
 | --- | --- | --- |

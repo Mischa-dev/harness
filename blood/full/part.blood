@@ -39,6 +39,11 @@ pub fn part_program() -> u8 needs { Machine } {
             // What someone types about the whole home, and not about parts. `harness` gives some of it another name on the way, because `check`,
             // `remove` and `set` mean something else after `harness part`.
             "import" => move_in(root, args)?
+            "backup" => { backup_command(root, args[1..].to_vec())?; 0 }
+            "restore" => { restore_command(root, args[1..].to_vec())?; 0 }
+            "service" => service_command(root, args[1..].to_vec())?
+            "restart" => { restart(root)?; 0 }
+            "reminders" => { reminders_command(root, args[1..].to_vec())?; 0 }
             "copy" => { copy_agent(root, args[1..].to_vec())?; 0 }
             "settings" => { set_command(root, args[1..].to_vec())?; 0 }
             "check-home" => if check(root)? { 0 } else { 1 }
@@ -54,6 +59,24 @@ pub fn part_program() -> u8 needs { Machine } {
     }
 }
 
+/// For `harness-prove`: a tool of a part looks at what an agent did, which comes as a line on standard input. The part is the one
+/// that the owner agreed to for this agent, and it can only read.
+priv fn verify(root: str, agent: str, part: str, tool: str) needs { Machine, harness.parts.Programs, harness.parts.Web } fails { std.sys.IoError, Oops, harness.settings.Problem } {
+    let input = std.bytes.Bytes.new()
+    while !input.view_of().any({ b => b == '\n' }) && std.sys.Stdio.read_in(mut input)? > 0 {}
+    let home = harness.home.Home.read(root)?
+    let case = std.json.Value.parse("{\"tool\":${std.json.encode(tool)},\"input\":${std.text.from_utf8_lossy(input)}}") catch { _ => fail oops("that isn't JSON") }
+    for line in home.agent(agent, now())?.parts { if line.name == part && !line.mark.starts_with("off") {
+        let p = part_here(root, part)?
+        if line.mark != "any" && line.mark != p.agreed { fail oops("the part `$part` isn't what you agreed to any more") }
+        p.config = "{${line.config}}"
+        p.agent = agent.clone()
+        say("${p.trial(case, now()) catch { harness.parts.Broken { why, .. } => fail oops(why) }}\n")
+        return
+    } }
+    fail oops("$agent has no part `$part`")
+}
+
 fn part_command(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.sys.IoError, Oops, harness.settings.Problem } {
     let given = args.len()
     let what = if given == 0 { "" } else { args[0].clone() }
@@ -61,7 +84,9 @@ fn part_command(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.s
     let cache = "${std.sys.Env.var("HOME") ?? "/root"}/.cache/harness"
     let copies = "${if std.sys.Fs.exists("$root/settings") catch { _ => false } { "$root/parts" } else { cache }}/.new-${std.sys.Process.pid()}"
     defer { let _ = try std.sys.Fs.remove_tree(copies) }
-    provide { harness.parts.Programs.Sandbox(root.clone()) } { provide { harness.parts.Programs.Aloud, harness.parts.Web.Live(.Loopback(0), harness.page.Setup.of([]).proxy) } {
+    // Only what looks at finished work asks with the keys of the broker.
+    let broker = if what == "verify" { address_of(harness.home.Home.read(root)?) } else { harness.net.Address.Loopback(0) }
+    provide { harness.parts.Programs.Sandbox(root.clone()) } { provide { harness.parts.Programs.Aloud, harness.parts.Web.Live(broker, harness.page.Setup.of([]).proxy) } {
         match what {
             "" => list_parts(root)?
             "new" if given == 2 || given == 3 => new_part(args[1], if given == 3 { args[2] } else { "--js" })?
@@ -70,6 +95,7 @@ fn part_command(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.s
             "try" if given == 3 || given == 4 => return try_part(root, copies, args[1], args[2], if given == 4 { args[3] } else { "" })?
             "add" if given == 2 || given == 3 => add_part(root, copies, args[1], agent_in(root, args, 2)?)?
             "update" if given == 2 || given == 3 => update_part(root, copies, args[1], if given == 3 { args[2].clone() } else { "" })?
+            "verify" if given == 4 => verify(root, args[1], args[2], args[3])?
             "show" if given == 2 => show_part(part_here(root, args[1])?)
             "log" if given == 2 => log_of(root, args[1])?
             "set" if given == 4 || given == 5 => set_part(root, args[1], args[2], args[3], agent_in(root, args, 4)?)?

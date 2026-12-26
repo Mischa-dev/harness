@@ -39,6 +39,8 @@ harness                                 # asks whose model and which, tries it, 
 | to change something | `harness set quiet 22:00-08:00`, or [any other setting](docs/settings.md) |
 | what you had in Hermes or OpenClaw | `harness import ~/.hermes` |
 | to try something out | `harness copy ada try`: another agent that knows and remembers the same |
+| it there after the machine was off | [`harness service install`](docs/building.md#8-have-it-there-every-day) |
+| to be safe when the disk breaks | `harness backup FILE`, and [`harness restore FILE`](docs/moving.md#a-backup) |
 | to teach it something new | `harness part new NAME`, and the [guide to parts](docs/parts.md) |
 | to know what is wrong | `harness doctor` |
 
@@ -88,6 +90,7 @@ How it compares with the earlier versions: [size and speed](docs/versus.md), and
 - **Works.** Files, web pages, programs in a sandbox, MCP servers, small scripts over many files or results, and workers that go on side by side.
 - **Is where you are.** In the terminal, in the browser, on your phone through Telegram, behind a service of your own, and inside your own programs as a C library. Each is a program of its own, so a server without anyone at it doesn't carry them.
 - **Sees and hands over.** Pictures, text files and PDFs come in, and files go out. Recordings need a [part that listens](docs/channels.md#voice).
+- **Can't call its own work verified.** You say what has to hold, and [the harness checks it](docs/proof.md) before the answer goes out.
 - **Grows without a rebuild.** A tool, a command, a routine or another way to run a turn is a [part](docs/parts.md): one JavaScript file, or a program in Python, TypeScript, Rust or anything else, in a sandbox. `harness part new NAME` writes a first one.
 - **Asks first.** What each tool may do is your choice. A yes is for one exact call, and it happens once.
 - **Keeps strangers at a distance.** Mail and web pages go through a reader that can't do anything.
@@ -122,6 +125,7 @@ store/                   everything that ever happened to anyone
 - [DESIGN.md](DESIGN.md): how it works and why
 - [docs/building.md](docs/building.md): make an assistant of your own
 - [docs/parts.md](docs/parts.md): add tools, commands, routines and loops, in any language
+- [docs/proof.md](docs/proof.md): say what has to hold before work counts as done
 - [docs/clients.md](docs/clients.md): write another face, or have your own program talk to it
 - [consumers/README.md](consumers/README.md): a coder, a crew, a shop with an agent for every customer, and others to start from
 - [docs/channels.md](docs/channels.md): Telegram, a service of your own, and how to write another

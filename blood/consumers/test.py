@@ -38,6 +38,33 @@ def test_the_coder_is_not_done_before_the_checks_pass():
         assert "+def add(a, b): return a + b" in review and "[exit 0]" in review, review
     finally: h.close()
 
+SUMS = dict(sums__py="def add(a, b): return 0\n", test_sums__py="import unittest, sums\nclass T(unittest.TestCase):\n    def test_add(self): self.assertEqual(sums.add(2, 1), 3)\n")
+
+def test_the_harness_has_the_last_word_on_a_coder():
+    """With a `must` the coder asks the harness, and what goes out is what the harness found."""
+    for new, last in (("a + b", "verified"), ("a - b", "failed")):
+        def brain(a):
+            if not a.tools: return say("APPROVED")
+            assert "checks" not in a.tools, a.tools
+            return say("All tests pass.") if results(a) or "aren't done" in newest(a) else call("edit", path="sums.py", old="0", new=new)
+        h = Home(brain)
+        try:
+            take(h, "coder", "must tests run python3 -m unittest"); files(h, **SUMS); c = h.start()
+            r = c.ask("make add work"); got = [l["proof"] for l in c.seen if "proof" in l]
+            assert got == [last] and ("harness: verified" in r) == (last == "verified"), (r, got)
+            back = [a for a in h.provider.asked if "aren't done" in a.all]
+            assert bool(back) == (last == "failed") and ("tests: failed" in str([a.all for a in back])) == bool(back)
+        finally: h.close()
+
+def test_the_coder_says_so_when_nothing_was_tested():
+    for check, words in (("no-such-checker", "couldn't be run"), ("python3 -m unittest empty", "found no tests"), ("python3 -m unittest", "still fails")):
+        def brain(a): return say("APPROVED") if not a.tools else say("All tests pass.") if results(a) or "aren't done" in newest(a) else call("edit", path="sums.py", old="0", new="a - b")
+        h = Home(brain)
+        try:
+            take(h, "coder", f"set coder check {check}"); files(h, empty__py="", **SUMS)
+            r = h.start().ask("make add work"); assert words in r, (check, r)
+        finally: h.close()
+
 def test_the_coder_remembers_what_was_said_before():
     h = Home(lambda a: say("the port is 4711" if "which port" in newest(a) else "I know 4711" if "4711" in a.all else "I don't know"))
     try:

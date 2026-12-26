@@ -55,11 +55,11 @@ pub const EVERY_TIME: Repeat = .Every { ms: 0 }
 pub fn Due.time(d: Due) -> i64 { if d.at == NEWS { 0 } else { d.at } }
 
 @derive(Eq, Hash, Copy, Show, bind.Pack)
-pub enum Repeat { Once, Daily, Weekdays, Weekly, Every { ms: u64 } }
+pub enum Repeat { Once, Daily, Weekdays, Weekly, Every { ms: u64 }, Cron(Cron) }
 
 /// How it goes on after its time, for whoever reads it.
 pub fn Repeat.words(r: Repeat) -> str {
-    match r { .Once => "", .Daily => ", daily", .Weekdays => ", on weekdays", .Weekly => ", weekly", .Every { ms } => if ms == 0 { ", every time" } else { ", every ${ms / 60_000} minutes" } }
+    match r { .Once => "", .Daily => ", daily", .Weekdays => ", on weekdays", .Weekly => ", weekly", .Every { ms } => if ms == 0 { ", every time" } else { ", every ${ms / 60_000} minutes" }, .Cron(c) => ", by the cron line ${c.line()}" }
 }
 
 /// A piece of work given to someone else, who sees only this and answers only once.
@@ -191,13 +191,34 @@ pub enum Event {
     /// The model call that is running was cut short, and can't have cost more than this by then.
     Cut { cost: u64 }
     /// From here on this is another agent, a copy of the one whose life this was. What was planned, handed out, waiting for
-    /// a yes or on its way stays with that one, or it would be done twice.
+    /// a yes or on its way stays with that one, or it would be done twice. From nobody means that it is the same agent, brought
+    /// back from a backup, and all that may have been done since then too.
     Parted { from: str }
     /// `call` does something outside. `mark` is the same for calls that would do the same. With `held_back` it
     /// didn't run, as it was done before, and the agent was told.
     Acts { call: u64, mark: u64, held_back: bool }
     /// `call` did something outside, and its result says too little to be found by it later.
     Did { call: u64, what: str }
+
+    /// What has to hold when the next turn is done, and the work as it is before that. See `proof.blood`.
+    Wants { wants: Vec<Want>, policy: str, subject: str, asked: bool }
+    /// The host checked one of these. `era` is the turn it was for.
+    Checked { era: u64, found: Want }
+    /// The host looked at the work again, and at what it has to pass.
+    Looked { subject: str, policy: str }
+    /// The owner said what has to hold for what they ask next, each line as in the settings after `must`.
+    Required { lines: Vec<str> }
+    /// The owner looked at something themselves, because a check says that it is for them.
+    Judged { check: str, yes: bool, why: str }
+    /// The owner takes the work as it is, whatever was found. That stays as it was found.
+    Accepted { why: str }
+
+    /// The owner's clock is `offset` minutes east of UTC from here on. What is planned for a time of the day stays at that time.
+    Clocked { offset: i32 }
+    /// The owner puts what is due under `key` away, and it doesn't come until they bring it back.
+    Suspended { key: str, yes: bool }
+    /// Something is planned that doesn't come until the owner says so. In one, since a kill between two would leave it running.
+    Laid { due: Due }
 }
 
 /// A call that the code of a job asks for. `asked` tells whether it asks for the same when it runs again.

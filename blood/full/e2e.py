@@ -7,6 +7,7 @@ from pretend import *
 from terminal import Terminal
 from senses import *
 from channels import *
+from everyday import *
 
 TOOL_SERVER = '''
 import json, sys, os
@@ -180,6 +181,32 @@ def test_a_payment_waits_for_a_yes_and_happens_once():
         c.send(to="ada", answer=need["needs_yes"], yes=True); time.sleep(0.2); assert paid() == ["rent"], "a yes counted twice"
     finally: h.close()
 
+def test_a_yes_to_a_look_is_for_one_look():
+    """Looking twice does no harm, and that is not what the yes was for."""
+    seen, slow = [], threading.Event()
+    class Slow(http.server.BaseHTTPRequestHandler):
+        def do_GET(self): seen.append(self.path); slow.wait(3); self.send_response(200); self.end_headers()
+        def log_message(self, *_): pass
+    site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Slow); threading.Thread(target=site.serve_forever, daemon=True).start(); at = f"http://127.0.0.1:{site.server_port}"
+    def brain(a): return say(newest(a)[-300:]) if results(a) or "earlier call" in newest(a) else call("peek")
+    h = Home(brain, "ask peek\n")
+    try:
+        add_part(h, "peek", 'part({ needs: { reach: ["%s"] } }); tool("peek", "looks", {}, (_, host) => host.fetch("%s/x").text, { reads: true });' % (at, at))
+        c = h.start(); c.send(to="ada", say="look there"); c.send(to="ada", answer=c.until("needs_yes")["needs_yes"], yes=True)
+        end = time.time() + 5
+        while not seen and time.time() < end: time.sleep(0.01)
+        assert seen == ["/x"]; h.kill(); c = h.start(); c.send(to="ada"); c.until("said", "may or may not have happened"); time.sleep(0.3); assert seen == ["/x"], seen
+    finally: slow.set(); h.close(); site.shutdown()
+
+def test_a_worker_costs_no_more_than_is_left_for_ever():
+    def brain(a):
+        if "You are a worker" in a.system: return say("the report")
+        r = results(a); return say(r[-1]) if r else call("delegate", task="work")
+    for limit, right in (("1.5", "isn't enough for a worker"), ("50", "has started")):
+        h = Home(brain, f"daily_limit 20\ntotal_limit {limit}\nworker_limit 1.5\n")
+        try: said = h.start().ask("go"); assert right in said, (limit, said)
+        finally: h.close()
+
 def test_words_from_outside_reach_only_the_reader():
     def brain(a):
         if "MALLORY" in a.all and a.tools: return say("LEAK")
@@ -239,7 +266,7 @@ def test_a_mistake_in_the_settings_names_its_line():
 def test_a_very_large_message_is_taken_and_the_next_turn_is_quick():
     h = Home(lambda a: say("got it"))
     try:
-        c = h.start(); assert c.ask("The painter comes at noon. " * 220_000) == "got it"   # 6 MB, echoed to whoever watches
+        c = h.start(); c.s.settimeout(30); assert c.ask("The painter comes at noon. " * 220_000) == "got it"   # 6 MB, echoed to whoever watches
         t = time.time(); assert c.ask("when does the painter come?") == "got it"; assert time.time() - t < 30, "it goes through the text again and again"
         for _ in range(3): t = time.time(); c.ask("and now?")
         assert time.time() - t < 1, "it goes through the text at every turn"
@@ -418,9 +445,9 @@ def test_an_agent_can_come_from_another_program():
                            "cron/jobs.json": json.dumps({"jobs": [{"name": "n", "prompt": "Tell me the news", "schedule_display": "0 8 * * *", "enabled": True}, {"prompt": "never", "enabled": False}]})}.items():
             os.makedirs(os.path.dirname(f"{old}/{path}"), exist_ok=True); open(f"{old}/{path}", "w").write(text)
         out = h.run("import", old, "hal", stdin="no\n"); assert out.returncode == 1 and "Likes tea." in out.stdout and "1 skill: invoices" in out.stdout and not os.path.exists(h.path + "/agents/hal"), out
-        out = h.run("import", old, "hal", stdin="yes\n"); assert out.returncode == 0 and "0 8 * * *: Tell me the news" in out.stdout and "never" not in out.stdout, out
+        out = h.run("import", old, "hal", stdin="yes\n"); assert out.returncode == 0 and "0 8 * * *: Tell me the news" in out.stdout and "reminders hal resume" in out.stdout and "never" not in out.stdout, out
         home = h.path + "/agents/hal"; assert open(home + "/agent.md").read() == "You are Hal, and careful.\n" and open(home + "/skills/office/invoices/a.txt").read() == "a"
-        assert h.run("memory", "hal").stdout.splitlines() == ["Likes tea.", "Lives in Oslo:", "west side.", "The build needs Java 21.", "Rule: leave the archive alone.", "Rule 2: ask before paying."], h.run("memory", "hal").stdout
+        assert h.run("memory", "hal").stdout.splitlines() == ["Likes tea.", "Lives in Oslo:", "west side.", "The build needs Java 21.", "Rule: leave the archive alone.", "Rule 2: ask before paying.", "Reminders:", "routine 1: paused, again and again, Tell me the news"], h.run("memory", "hal").stdout
         h.run("ask", "hal", "hi"); assert all(w in h.provider.asked[-1].all for w in ["You are Hal", "Java 21", "- invoices: x"]) and "sk-never" not in subprocess.run(["grep", "-r", "sk-never", h.path], capture_output=True, text=True).stdout
         for path, text in {"workspace/SOUL.md": "Be kind.", "workspace/USER.md": "Sam", "workspace/MEMORY.md": "long ago", "workspace/memory/2026-01-02.md": "that day", "workspace/skills/tea/SKILL.md": "Boil."}.items():
             os.makedirs(os.path.dirname(f"{new}/{path}"), exist_ok=True); open(f"{new}/{path}", "w").write(text)
@@ -705,7 +732,7 @@ def test_the_client_in_the_docs_works():
 def test_every_setting_is_in_the_docs_and_nothing_else():
     top = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); read = lambda *p: open(os.path.join(top, *p)).read()
     docs = read("docs", "settings.md"); part = lambda a, b: docs[docs.index("\n## `" + a):docs.index("\n## `" + b)] if b else docs[docs.index("\n## `" + a):]
-    home = read("home", "home.blood"); arms = lambda text: set(re.findall(r'^ +"(\w+)" => ', text, re.M))
+    home = read("home", "home.blood"); arms = lambda text: {w for l in re.findall(r'^ +((?:"\w+" \| )*"\w+") => ', text, re.M) for w in re.findall(r"\w+", l)}
     rows = lambda text: {w for r in re.findall(r"^\| (.*?) \|", text, re.M) for w in re.findall(r"`(\w+)", r)}
     main, model, agent = (home[home.index(f):] for f in ("pub fn Home.read", "priv fn Model.set", "priv fn Agent.set")); cut = lambda text: text[:text.index("\n}\n")]
     formats = {"anthropic", "openai", "responses"}
@@ -1016,7 +1043,11 @@ def test_workers_change_code_and_the_agent_commits_it():
 
 def crash(seed):
     """Kills the harness at random moments while messages come in and payments go out. Every message
-    must be answered, and no payment may be made twice."""
+    must be answered, and no payment may be made twice.
+
+    A kill is a try too, so 40 tries can be over after 20 seconds. The provider here says no to one request in ten, and
+    after four of those in a row the harness rightly waits for 16. So whoever is out of tries looks whether the harness says
+    that it waits for the provider, and only then goes on. Anyone who is silent for another reason fails."""
     dice = random.Random(seed)
     def brain(a):
         if dice.random() < 0.1: return 529
@@ -1029,9 +1060,11 @@ def crash(seed):
         paid = with_server(h, {"pay": "act"}); answered, kills = set(), 0
         c = h.start()
         for i in range(12):
-            bill, tries = f"bill-{i}", 0
+            bill, tries, more = f"bill-{i}", 0, 0
             while bill not in answered:
-                tries += 1; assert tries < 40, f"{bill} was never answered"
+                tries += 1; assert h.host.poll() is None, f"the harness ended by itself, and {bill} has no answer"
+                if tries == 40 and more < 4 and "asked again in" in h.run("status").stdout: more += 1; tries = 20
+                assert tries < 40, f"{bill} was never answered"
                 try:
                     c.send(to="ada", say=f"pay {bill}", key=bill)
                     if dice.random() < 0.6 and kills < 25:
@@ -1051,7 +1084,7 @@ def crash(seed):
         done = paid(); assert len(done) == len(set(done)), f"paid twice: {done}"
         return kills
     except AssertionError as e:
-        # It has happened twice in some 660 lives, and nobody knows why. So whoever sees it next sees all there is.
+        # Whoever sees this sees all there is.
         state = {n: open(h.path + "/" + n).read()[-3000:] for n in ("harness.log", "broker.settings", "settings")}
         raise AssertionError(f"seed {seed}, after {kills} kills: {e}\nstatus: {h.run('status').stdout}\nlast asked: {h.provider.asked[-1].all[-800:] if h.provider.asked else None}\n{state}\nlog:\n{h.run('log', 'ada', '60').stdout[-4000:]}")
     finally: h.close()
@@ -1359,6 +1392,60 @@ def test_work_that_a_kill_broke_off_goes_on_side_by_side():
         while not all("done" in h.run("log", f"a{i}").stdout for i in range(8)):
             assert time.time() - start < 2, "they went one after another"
             time.sleep(0.05)
+    finally: h.close()
+
+def slow_brokers(folder):
+    """The programs, with a broker that waits. From when `on` is there, the one started as number n says so in `turnN`,
+    begins once there is a `goN`, and takes `inN` for its input if there is one."""
+    shutil.copytree(BIN, folder, ignore=lambda d, names: [n for n in names if d != BIN or n not in ("harness", "broker", "harness-part", "chat", "sdk")])
+    os.rename(folder + "/broker", folder + "/real")
+    open(folder + "/broker", "w").write('''#!/bin/sh
+d=$(dirname "$0"); [ -e $d/on ] || exec $d/real "$@"
+n=$(ls $d | grep -c ^turn); : > $d/turn$n
+while [ ! -e $d/go$n ]; do sleep 0.01; done
+[ -p $d/in$n ] && exec $d/real "$@" < $d/in$n
+exec $d/real "$@"
+''')
+    os.chmod(folder + "/broker", 0o755)
+
+def test_a_broker_that_is_about_to_end_doesnt_keep_the_next_harness_from_starting():
+    """A harness is killed while its broker starts. The next one finds that broker at its place, just before it ends."""
+    def wait(there):
+        end = time.time() + 10
+        while not there(): assert time.time() < end, open(h.path + "/harness.log").read(); time.sleep(0.005)
+    def touch(name): open(f"{folder}/{name}", "w").close()
+    def begin(): h.host = subprocess.Popen([h.bin + "/harness", "start"], env=h.env, stderr=open(h.path + "/harness.log", "a"))
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = tmp + "/bin"; slow_brokers(folder)
+        h = Home(lambda a: say("hello"), programs=folder)
+        try:
+            os.mkfifo(folder + "/in0"); parent = os.open(folder + "/in0", os.O_RDWR); touch("on")
+            begin(); wait(lambda: os.path.exists(folder + "/turn0")); h.kill()
+            begin(); wait(lambda: os.path.exists(folder + "/turn1"))
+            os.kill(h.host.pid, signal.SIGSTOP)  # So it doesn't see the first one while that is there.
+            touch("go0"); wait(lambda: os.path.exists(h.path + "/broker.sock"))
+            touch("go1"); wait(lambda: "another broker is running" in open(h.path + "/harness.log").read())
+            os.close(parent); wait(lambda: not os.path.exists(h.path + "/broker.sock"))
+            for i in range(2, 9): touch(f"go{i}")
+            os.kill(h.host.pid, signal.SIGCONT)
+            wait(lambda: h.host.poll() is not None or os.path.exists(h.path + "/harness.sock"))
+            assert h.host.poll() is None, open(h.path + "/harness.log").read()
+            assert Client(h.path + "/harness.sock").ask("hi") == "hello"
+        finally: h.close()
+
+def test_a_start_that_fails_says_so():
+    h = Home(lambda a: say("hello"))
+    try:
+        h.edit("broker.settings", lambda s: s + "nonsense 1\n")
+        up = h.run("up"); assert up.returncode == 1 and "this isn't a setting" in up.stderr, (up.returncode, up.stderr)
+    finally: h.close()
+
+def test_status_says_that_it_waits_for_the_provider():
+    h = Home(lambda a: 529)
+    try:
+        c = h.start(); c.send(to="ada", say="hi"); end = time.time() + 10
+        while "no answer from the model once, so it is asked again in" not in h.run("status").stdout: assert time.time() < end; time.sleep(0.05)
+        while "no answer from the model 2 times, so it is asked again in" not in h.run("status").stdout: assert time.time() < end; time.sleep(0.05)
     finally: h.close()
 
 def test_crashes_lose_no_message_and_repeat_no_payment():

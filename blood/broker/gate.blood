@@ -90,7 +90,7 @@ pub fn admit(head: [u8], s: Settings, over_tcp: bool) -> Request fails { Refusal
         fail Refusal { status: 405, why: "only GET, POST, PUT, PATCH and DELETE" }
     }
     let query = target.find_byte(slash, target.len(), '?')
-    if !is_safe_path(target[slash..query]) || !is_safe_query(target[query..]) {
+    if !stays_below(target[slash..query]) || !is_safe_query(target[query..]) {
         fail Refusal { status: 400, why: "that path leaves the route" }
     }
     let below = slash
@@ -116,20 +116,57 @@ priv fn starts_with_word(text: [u8], word: str) -> bool {
     text.len() >= word.len() && same_word(text[..word.len()], word)
 }
 
-/// Whether a path stays below where it starts. Model APIs need no escapes, so `%`, `\` and `;` are
-/// refused, and a server that decodes them before routing can't be led outside.
-pub fn is_safe_path(path: [u8]) -> bool {
+/// Whether a path stays below where it starts, also for a server that decodes it before it looks where it leads. `\` and
+/// `;` are refused.
+pub fn is_safe_path(path: [u8]) -> bool { is_below(path, false) }
+
+/// The same for the path of a call, which may have the name of a file in it, such as `/my%20notes%20%C3%BC.txt`. What an
+/// escape stands for can't be a mark that leads somewhere, nor the beginning of another escape.
+pub fn stays_below(path: [u8]) -> bool { is_below(path, true) }
+
+priv fn is_below(path: [u8], escapes: bool) -> bool {
     let at: u64 = 0
     while at < path.len() {
         let end = path.find_byte(at, path.len(), '/')
         let part = path[at..end]
         if part.starts_with(b"..") || part.eq(b".") { return false }
-        for c in part {
-            if !is_alphanumeric(c) && !is_path_mark(c) { return false }
+        let i: u64 = 0
+        while i < part.len() {
+            if part[i] == '%' && escapes {
+                let .Some(c) = escaped(part, i) else { return false }
+                if c < ' ' || c == 127 || is_one_of_marks(c) || (c == '%' && i + 3 < part.len() && (part[i + 3] == '%' || nibble(part[i + 3]) is .Some(_))) { return false }
+                i += 3
+                continue
+            }
+            if !is_alphanumeric(part[i]) && !is_path_mark(part[i]) { return false }
+            i += 1
         }
         at = end + 1
     }
     true
+}
+
+/// The byte that `%XX` at `i` stands for.
+priv fn escaped(part: [u8], i: u64) -> Option<u8> {
+    if i + 2 >= part.len() { return .None }
+    .Some(nibble(part[i + 1])? * 16 + nibble(part[i + 2])?)
+}
+
+priv fn nibble(c: u8) -> Option<u8> {
+    match c {
+        x if x >= '0' && x <= '9' => .Some(c - '0')
+        x if x >= 'a' && x <= 'f' => .Some(c - 'a' + 10)
+        x if x >= 'A' && x <= 'F' => .Some(c - 'A' + 10)
+        _ => .None
+    }
+}
+
+/// These lead somewhere, or end a path.
+priv fn is_one_of_marks(c: u8) -> bool {
+    match c {
+        '.' | '/' | '\\' | ';' | '?' | '#' => true
+        _ => false
+    }
 }
 
 priv fn is_path_mark(c: u8) -> bool {

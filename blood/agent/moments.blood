@@ -26,6 +26,26 @@ pub struct Driven {
     pub ask: Option<harness.core.Request> = .None
 }
 
+/// Looks at the work from outside, for an agent whose owner said what has to hold. See `core/proof.blood`.
+pub shareable service Judge {
+    /// What has to hold from here on, as [[harness.core.Event.Wants]]. `orders` are what the owner asked for beyond their settings, and
+    /// `base` is the work before the turn began, if it goes on with one.
+    fn aim(base: str, orders: Vec<str>) -> Vec<harness.core.Event>
+    /// What was found, and at the end how the work is now.
+    fn look(goal: harness.core.Goal) -> Vec<harness.core.Event>
+}
+
+/// Nobody can look, and that is never taken for a yes.
+pub fn unseen(looks: bool, orders: Vec<str>) -> harness.core.Event {
+    if looks { return .Looked { subject: "", policy: "" } }
+    .Wants { wants: [.{ name: "its checks", mark: "" }], policy: "", subject: "", asked: !orders.is_empty() }
+}
+
+pub layer Judge.None: Judge {
+    fn aim(base: str, orders: Vec<str>) -> Vec<harness.core.Event> { [unseen(false, orders)] }
+    fn look(_goal: harness.core.Goal) -> Vec<harness.core.Event> { [unseen(true, [])] }
+}
+
 pub layer Moments.None: Moments {
     fn woke(_state: harness.core.State, _now: i64, _rules: harness.core.Rules) -> Vec<harness.core.Event> { [] }
     fn arrive(move event: harness.core.Event, _me: harness.policy.Caller) -> Vec<harness.core.Event> { [event] }
