@@ -208,6 +208,8 @@ MUTANTS = [
     ("a life from a backup goes on with what it had begun", "agent/revive.blood", "    out.push(.Parted { from: \"\" })\n", ""),
     ("a life from a backup hears a stranger's words", "agent/revive.blood", "if trust == .Outside { outside += 1 }", "if false { outside += 1 }"),
     ("a damaged backup is taken", "full/archive.blood", ".trim() != std.enc.hex_str(sum.finish())", ".len() != 65"),
+    ("a path can put a line of its own into a unit", "full/service.blood", "b < ' ' || b == 127 || ", ""),
+    ("a unit takes a percent sign as systemd's own", "full/service.blood", "    harness.small.swap(path, \"%\", \"%%\")\n", "    path.clone()\n"),
     ("a backup can write anywhere", "full/archive.blood", " || !is_inside(name)", ""),
 ]
 

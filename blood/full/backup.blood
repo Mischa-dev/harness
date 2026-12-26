@@ -40,7 +40,7 @@ fn backup_command(root: str, given: Vec<str>) needs { Machine } fails { std.sys.
     errdefer { let _ = try std.sys.Fs.remove(draft) }
     let bag = Bag { pack: Pack { path: draft.clone(), sum: .new() }, root: root.clone(), keys, files, secret: secrets_of(root) }
     let agents = harness.host.agents_in(root)?
-    bag.pack.add("about", 0o600, false, std.bytes.of_str("{\"harness_backup\":1,\"made\":${now()},\"program\":\"$VERSION\",\"agents\":${std.json.encode(agents)},\"keys\":$keys,\"files\":$files}\n"))?
+    bag.pack.add("about", 0o600, false, std.bytes.of_str("{\"harness_backup\":1,\"made\":${now()},\"program\":\"$VERSION\",\"home\":${std.json.encode(root)},\"agents\":${std.json.encode(agents)},\"keys\":$keys,\"files\":$files}\n"))?
     // Lives first: a file that one of them speaks of is there before it does.
     let stores: Vec<str> = [harness.host.store_of(root)]
     for a in agents { let own = harness.host.store_with(root, a)?; if !stores.contains(own) { stores.push(own) } }
@@ -222,7 +222,15 @@ fn restore_command(root: str, given: Vec<str>) needs { Machine } fails { std.sys
     errdefer { let _ = try std.sys.Fs.remove_tree(new) }
     let (lives, missing): (Vec<(harness.agent.Saved, str)>, Vec<str>) = ([], [])
     each_item(from) { i =>
-        if i.path.starts_with("home/") { put_back("$new/${i.path[5..]}", i)? } else if i.path == "left-out" { missing = [l.clone() for l in std.text.from_utf8_lossy(i.bytes.view_of()).lines() if l != ""] } else if i.path.ends_with("/who") {
+        if i.path.starts_with("home/") { 
+            // The settings of a channel have whole paths in them, and this home may have another.
+            if i.path.starts_with("home/channels/") && i.path.ends_with("settings") {
+                let text = harness.small.swap(std.text.from_utf8_lossy(i.bytes.view_of()), "${harness.own.text(about, "home")}/", "$root/")
+                let bytes = std.bytes.Bytes.new()
+                bytes.push_str(text)
+                put_back("$new/${i.path[5..]}", .{ path: i.path.clone(), mode: i.mode, folder: false, bytes })?
+            } else { put_back("$new/${i.path[5..]}", i)? }
+        } else if i.path == "left-out" { missing = [l.clone() for l in std.text.from_utf8_lossy(i.bytes.view_of()).lines() if l != ""] } else if i.path.ends_with("/who") {
             let v: Option<std.json.Value> = try std.json.Value.parse(std.text.from_utf8_lossy(i.bytes.view_of()))
             let v = v ?? { fail oops(DAMAGED) }
             lives.push((harness.agent.Saved { name: harness.own.text(v, "name"), life: [], letters: [] }, harness.own.text(v, "store")))

@@ -39,6 +39,7 @@ harness                                 # asks whose model and which, tries it, 
 | to change something | `harness set quiet 22:00-08:00`, or [any other setting](docs/settings.md) |
 | what you had in Hermes or OpenClaw | `harness import ~/.hermes` |
 | to try something out | `harness copy ada try`: another agent that knows and remembers the same |
+| it there after the machine was off | [`harness service install`](docs/building.md#8-have-it-there-every-day) |
 | to be safe when the disk breaks | `harness backup FILE`, and [`harness restore FILE`](docs/moving.md#a-backup) |
 | to teach it something new | `harness part new NAME`, and the [guide to parts](docs/parts.md) |
 | to know what is wrong | `harness doctor` |

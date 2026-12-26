@@ -1,0 +1,208 @@
+/// `harness service`: what brings everyone back after the machine was off. It writes a unit for the systemd of the user, and one
+/// for each channel that is set up. systemd does the rest.
+namespace harness.full
+
+const SERVICE: str = """
+harness service install   start it with the machine, and again when it breaks. Shows what it will write, and asks
+harness service status    whether it does
+harness service remove    not any more
+"""
+
+/// The first line of every unit from here. Anything else in that folder is somebody else's.
+const MARK: str = "# Written by `harness service install` for "
+
+/// One of the programs that systemd keeps running.
+struct Unit { name: str, path: str, text: str, now: str }
+
+fn Unit.is_new(u: Unit) -> bool { u.now != u.text }
+
+fn service_command(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.sys.IoError, Oops } {
+    if args.len() != 1 { fail oops(SERVICE.trim()) }
+    match args[0] { "install" => install_service(root)?, "status" => return service_status(root)?, "remove" => remove_service(root)?, _ => fail oops(SERVICE.trim()) }
+    0
+}
+
+/// Stops it and runs it again, the way it runs now.
+fn restart(root: str) needs { Machine } fails { std.sys.IoError, Oops } {
+    let is_running = answers(socket_of(root))
+    // One that systemd looks after would otherwise go on without it.
+    let there = units_there(root)
+    if there.len() > 0 {
+        if is_running { stop(root)? }
+        systemd(["restart", there[0].name.clone()])?
+        wait_for(root)?
+    } else { if is_running { stop(root)? }; ensure_running(root)? }
+    say("Running.\n")
+}
+
+priv fn install_service(root: str) needs { Machine } fails { std.sys.IoError, Oops } {
+    if !std.sys.Fs.exists("$root/settings")? { fail oops("There is no harness here yet. Make one with `harness init`.") }
+    if !has_systemd() { fail oops("There is no systemd here, or it doesn't look after the programs of users. Have `harness start` run at the start of the machine in the way that this one has, with HARNESS_HOME=$root. With cron that is the line\n\n  @reboot harness up") }
+    let units = units_for(root)?
+    for u in units { if u.now != "" && !u.now.starts_with(MARK) { fail oops("${u.path} is there and isn't from here, so it stays as it is. Nothing was changed.") }; if u.now != "" && !u.now.starts_with("$MARK$root\n") { fail oops("${u.path} is for another home. Take that away first: HARNESS_HOME=${u.now[MARK.len()..u.now.find("\n") ?? u.now.len()]} harness service remove") } }
+    let old = [u.clone() for u in units_there(root) if !units.any({ n => n.name == u.name })]
+    let fresh = units.any({ u => u.is_new() }) || !old.is_empty()
+    if fresh {
+        for u in units { if u.is_new() { say("${if u.now == "" { "New" } else { "Changed" }}: ${u.path}\n\n${indented(u.text)}\n") } }
+        for u in old { say("Goes away, as there is no such channel any more: ${u.path}\n") }
+        agreed("Write that, and have systemd run it from now on?")?
+        for u in old { systemd(["disable", "--now", u.name.clone()])?; std.sys.Fs.remove(u.path)? }
+        for u in units { if u.is_new() { std.sys.Fs.make_dir_all(folder_of(u.path))?; harness.line.put(u.path, u.text)? } }
+        systemd(["daemon-reload"])?
+    }
+    for u in units {
+        let on = unit_is(u.name, "enabled")
+        let runs = unit_is(u.name, "active")
+        if !on { systemd(["enable", u.name.clone()])? }
+        if runs && !u.is_new() { continue }
+        // The one that `harness up` started has to make room.
+        if u.name == MAIN && !runs && answers(socket_of(root)) { stop(root)? }
+        systemd([if runs { "restart" } else { "start" }, u.name.clone()])?
+        if u.name == MAIN { wait_for(root)? }
+    }
+    say("${std.text.join([u.name.clone() for u in units], ", ")}: ${if fresh { "on and running" } else { "on and running, as before" }}. What they say: journalctl --user -u harness\n")
+    if !lingers() { say("$LINGER\n") }
+    for e in std.sys.Fs.list("$root/channels") catch { _ => [] } { if e.kind is .Dir && !CHANNELS.any({ c => c == e.name }) { say("The channel ${plain(e.name)} is run by a program of yours. It needs a unit of its own.\n") } }
+}
+
+const LINGER: str = "\nIt starts when you sign in. To have it run from the start of the machine, and after you sign out:\n\n  loginctl enable-linger"
+
+priv fn service_status(root: str) -> u8 needs { Machine } fails { std.sys.IoError, Oops } {
+    let there = units_there(root)
+    if there.is_empty() { say("Nothing starts it after the machine was off. harness service install\n"); return 1 }
+    let wanted = units_for(root)?
+    let fine = true
+    for u in there {
+        let (on, runs) = (unit_is(u.name, "enabled"), unit_is(u.name, "active"))
+        let same = wanted.any({ w => w.name == u.name && !w.is_new() })
+        fine = fine && on && runs && same
+        say("${u.name}: ${if on { "starts by itself" } else { "doesn't start by itself" }}, ${if runs { "running" } else { "not running" }}${if same { "" } else { ". It isn't as it would be written now: harness service install" }}\n")
+        if u.name == MAIN && !runs && answers(socket_of(root)) { say("The harness runs, but not under systemd. To hand it over: harness restart\n") }
+    }
+    for w in wanted { if w.now == "" { fine = false; say("${w.name}: missing. harness service install\n") } }
+    if !lingers() { say("$LINGER\n") }
+    if fine { 0 } else { 1 }
+}
+
+priv fn remove_service(root: str) needs { Machine } fails { std.sys.IoError, Oops } {
+    let there = units_there(root)
+    if there.is_empty() { say("There is nothing to take away.\n"); return }
+    for u in there { say("Goes away: ${u.path}\n") }
+    agreed("Stop them, and don't start them with the machine any more?")?
+    for u in there { systemd(["disable", "--now", u.name.clone()])?; std.sys.Fs.remove(u.path)? }
+    systemd(["daemon-reload"])?
+    say("Done. Your agents and all they know are still in $root. `harness up` runs them until the machine is off.\n")
+}
+
+const MAIN: str = "harness.service"
+/// Those that come with it. Their programs have the same names.
+const CHANNELS: [str; 2] = ["telegram", "webhook"]
+
+priv fn unit_folder() -> str needs { std.sys.Env } {
+    let set = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    "${if set.starts_with("/") { set } else { "${std.sys.Env.var("HOME") ?? "/root"}/.config" }}/systemd/user"
+}
+
+/// What there should be.
+priv fn units_for(root: str) -> Vec<Unit> needs { Machine } fails { std.sys.IoError, Oops } {
+    let path = std.sys.Env.var("PATH") ?? "/usr/local/bin:/usr/bin:/bin"
+    let root = std.sys.Fs.resolve(root)?
+    let out = [unit_at(MAIN, main_unit(root, beside("harness")?, path)?)]
+    for c in CHANNELS { if std.sys.Fs.exists("$root/channels/$c/settings")? { out.push(unit_at("harness-$c.service", channel_unit(root, c, beside(c)?, path)?)) } }
+    out
+}
+
+priv fn unit_at(name: str, text: str) -> Unit needs { std.sys.Env, std.sys.Fs } { let path = "${unit_folder()}/$name"; Unit { name: name.clone(), text: text.clone(), now: text_in(path), path } }
+
+/// What is there for this home, with the harness itself first.
+priv fn units_there(root: str) -> Vec<Unit> needs { std.sys.Env, std.sys.Fs } {
+    let root = std.sys.Fs.resolve(root) catch { _ => root.clone() }
+    let names: Vec<str> = [MAIN]
+    for c in CHANNELS { names.push("harness-$c.service") }
+    [u.clone() for u in [unit_at(n, "") for n in names] if u.now.starts_with("$MARK$root\n")]
+}
+
+fn main_unit(root: str, program: str, path: str) -> str fails { Oops } {
+    """
+$MARK$root
+[Unit]
+Description=Agents that live here
+Documentation=file:${specified(root)?}/settings
+
+[Service]
+ExecStart="${specified(program)?}" start
+ExecStop="${specified(program)?}" stop
+${around(root, path)?}
+# One program that an agent runs may take too much memory. The others go on.
+OOMPolicy=continue
+
+[Install]
+WantedBy=default.target
+"""
+}
+
+fn channel_unit(root: str, name: str, program: str, path: str) -> str fails { Oops } {
+    """
+$MARK$root
+[Unit]
+Description=Agents reached through $name
+After=$MAIN
+Wants=$MAIN
+
+[Service]
+ExecStart="${specified(program)?}"
+${around(root, path)?}
+
+[Install]
+WantedBy=default.target
+"""
+}
+
+/// `harness stop` ends without a mistake, so it stays stopped until somebody starts it or the machine starts.
+priv fn around(root: str, path: str) -> str fails { Oops } {
+    let places = std.text.join([p.clone() for p in path.split(":") if p.starts_with("/") && can_be_written(p)], ":")
+    "Environment=\"HARNESS_HOME=${specified(root)?}\"\nEnvironment=\"PATH=${harness.small.swap(places, "%", "%%")}\"\nRestart=on-failure\nRestartSec=10"
+}
+
+/// systemd reads some characters in its own way, and one of them it can't be told to leave alone everywhere.
+priv fn can_be_written(path: str) -> bool { !std.bytes.of_str(path).any({ b => b < ' ' || b == 127 || b == '"' || b == '\'' || b == '\\' || b == '$' }) }
+
+priv fn specified(path: str) -> str fails { Oops } {
+    if !can_be_written(path) { fail oops("The path $path has a character in it that a unit of systemd can't have. Nothing was changed.") }
+    harness.small.swap(path, "%", "%%")
+}
+
+priv fn indented(text: str) -> str { "    ${harness.small.swap(text.trim(), "\n", "\n    ")}\n" }
+
+priv fn folder_of(path: str) -> str { path[..path.rfind("/") ?? 0].clone() }
+
+priv fn ran(program: str, args: Vec<str>) -> Option<std.sys.BytesOutput> needs { std.sys.Process } {
+    let command = std.sys.command(program)
+    for a in args { std.sys.arg(mut command, a) }
+    let out: Option<std.sys.BytesOutput> = try std.sys.run_bytes(command, 65_536)
+    out
+}
+
+/// Asks systemd for something, and says what it answered if it wouldn't.
+priv fn systemd(args: Vec<str>) needs { Machine } fails { Oops } {
+    let all: Vec<str> = ["--user"]
+    for a in args { all.push(a.clone()) }
+    let .Some(out) = ran("systemctl", all) else { fail oops("There is no `systemctl` here.") }
+    if !(out.status is .Code(0)) { fail oops("systemd wouldn't do `systemctl ${std.text.join(all, " ")}`:\n${std.text.from_utf8_lossy(out.stderr).trim()}\nWhat is there: harness service status") }
+}
+
+priv fn unit_is(name: str, what: str) -> bool needs { std.sys.Process } { ran("systemctl", ["--user", "is-$what", "--quiet", name.clone()]) is .Some(out) && out.status is .Code(0) }
+
+priv fn has_systemd() -> bool needs { std.sys.Process } { ran("systemctl", ["--user", "show-environment"]) is .Some(out) && out.status is .Code(0) }
+
+/// Whether programs of this user run while they aren't signed in. If nobody can say, it is as if they didn't.
+priv fn lingers() -> bool needs { std.sys.Env, std.sys.Process } {
+    let args: Vec<str> = ["show-user", "--property=Linger", "--value"]
+    if std.sys.Env.var("USER") is .Some(u) { args.push(u) }
+    ran("loginctl", args) is .Some(out) && std.text.from_utf8_lossy(out.stdout).trim() == "yes"
+}
+
+priv fn wait_for(root: str) needs { Machine } fails { Oops } {
+    for _ in 0..1_000u64 { if answers(socket_of(root)) { return }; std.sys.Clock.sleep(std.time.nanos(10_000_000)) }
+    fail oops("systemd started it, and it doesn't answer. Why: journalctl --user -u harness")
+}

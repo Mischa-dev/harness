@@ -35,6 +35,7 @@ harness remove NAME           erase its life for good: all it ever heard, said a
 harness check                 look for mistakes in the settings
 harness doctor                the same, and see if everything works
 harness up                    run in the background. Talking does that by itself
+harness service install       start it with the machine, and again when it breaks. status, remove
 harness restart               stop it and run it again, for what it reads only at the start: `servers`, `people`, channels
 harness start                 run in this terminal
 harness stop                  stop it. Nothing is lost: everyone goes on from where they were
@@ -89,7 +90,7 @@ pub fn main() -> u8 {
                 "part" => return part(args)?
                 // `harness part set` is another one, and both end up in the same program.
                 "set" => { let more: Vec<str> = ["settings"]; for a in args[1..] { more.push(a.clone()) }; become("harness-part", more)? }
-                "copy" | "reminders" | "backup" => become("harness-part", args.clone())?
+                "copy" | "reminders" | "backup" | "service" | "restart" => become("harness-part", args.clone())?
                 "import" if given == 2 || given == 3 => become("harness-part", args.clone())?
                 "proof" => become("harness-prove", args.clone())?
                 "check" if given == 1 => become("harness-part", ["check-home"])?
@@ -97,7 +98,6 @@ pub fn main() -> u8 {
                 "start" if given == 1 => start(root)?
                 "remove" if given == 2 => become("harness-part", ["remove-agent", args[1].clone()])?
                 "stop" if given == 1 => stop(root)?
-                "restart" if given == 1 => { if answers(socket_of(root)) { stop(root)? }; ensure_running(root)?; say("Running.\n") }
                 "help" | "--help" | "-h" => say(USAGE)
                 _ => {
                     let known = USAGE.contains("\nharness $command ") || command == "status"

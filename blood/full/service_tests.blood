@@ -1,0 +1,23 @@
+namespace harness.full
+
+priv fn in_lines(text: str) -> Vec<str> { [l.clone() for l in text.trim().lines()] }
+
+test "a unit has the paths as systemd reads them, and nothing of the owner's surroundings but the path" {
+    let text = main_unit("/home/ann lee/50%", "/opt/my programs/harness", "/usr/bin:relative:/a$$b:/b\"c:/c d")?
+    let lines = in_lines(text)
+    assert lines[0] == "# Written by `harness service install` for /home/ann lee/50%"
+    for l in ["ExecStart=\"/opt/my programs/harness\" start", "ExecStop=\"/opt/my programs/harness\" stop", "Environment=\"HARNESS_HOME=/home/ann lee/50%%\"", "Environment=\"PATH=/usr/bin:/c d\"", "Restart=on-failure", "WantedBy=default.target"] { assert lines.contains(l) }
+    assert [l.clone() for l in lines if l.starts_with("Environment")].len() == 2
+}
+
+test "a path that systemd would read as something else makes no unit" {
+    for bad in ["/a\nExecStart=/bin/sh", "/a$$HOME", "/a\"b", "/a\\b", "/a'b"] {
+        assert (try { let _ = main_unit(bad, "/h", "")?; false } catch { Oops { .. } => true })
+        assert (try { let _ = channel_unit("/r", "telegram", bad, "")?; false } catch { Oops { .. } => true })
+    }
+}
+
+test "a channel comes after the harness and brings it along" {
+    let lines = in_lines(channel_unit("/r", "telegram", "/p/telegram", "/bin")?)
+    for l in ["After=harness.service", "Wants=harness.service", "ExecStart=\"/p/telegram\"", "Restart=on-failure"] { assert lines.contains(l) }
+}

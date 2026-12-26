@@ -1,6 +1,6 @@
 """What an owner counts on day after day: reminders that come, that can be paused and seen, a harness that is there after a
 restart of the machine, and a backup. Real programs and a pretend model, as in e2e.py, which runs these."""
-import datetime, glob, json, os, re, shutil, stat, subprocess, sys, time, zoneinfo
+import datetime, glob, json, os, re, shutil, socket, stat, subprocess, sys, time, zoneinfo
 from pretend import *
 
 def soon(seconds=0):
@@ -164,14 +164,107 @@ def test_a_backup_with_keys_and_files_is_a_whole_home_somewhere_else():
     h = Home(lambda a: say("I am " + ("old" if "I am here" in a.all else "new")))
     try:
         os.makedirs(h.agent + "/files/deep", exist_ok=True); open(h.agent + "/files/deep/a", "w").write("A"); os.chmod(h.agent + "/files/deep/a", 0o755); os.symlink("/etc/passwd", h.agent + "/files/link")
+        assert subprocess.run([BIN + "/webhook", "new", "http://127.0.0.1:9/hooks"], env=h.env, capture_output=True).returncode == 0
         c = h.start(); c.ask("I am here"); file = os.path.dirname(h.path) + "/all.tar"
         out = h.run("backup", file, "--with-keys", "--with-files"); assert out.returncode == 0 and "The keys are in it" in out.stdout and "The link" in out.stdout and "as they are keys" not in out.stdout, out
         c.close(); h.stop(); old = h.path; h.path += "2"; h.env["HARNESS_HOME"] = h.path
         out = h.run("restore", file); assert out.returncode == 0 and "weren't in it" not in out.stdout and "doesn't go on" not in out.stdout, out
         was, now = tree(old), tree(h.path)
         for name in was:
-            if not name.startswith(("store/", "harness.", "keys/")) and not name.endswith(("link", ".log", ".lock")): assert now[name] == was[name], name
+            if not name.startswith(("store/", "harness.", "keys/", "channels/")) and not name.endswith(("link", ".log", ".lock")): assert now[name] == was[name], name
+        channel = now["channels/webhook/settings"][1].decode(); assert f"secret_file {h.path}/channels/webhook/secret" in channel and old + "/" not in channel + now["channels/webhook/broker.settings"][1].decode() and now["channels/webhook/secret"] == was["channels/webhook/secret"], channel
         assert now["keys/main"] == was["keys/main"] and now["keys/main"][0] == 0o600 and now["agents/ada/files/deep/a"] == (0o755, b"A")
         assert h.run("doctor").returncode == 0; c = h.start(); assert c.ask("who are you?") == "I am old"
         for words in (["backup"], ["backup", "a", "b"], ["restore"], ["restore", "/nowhere"], ["backup", "/nowhere/x"]): assert h.run(*words).returncode == 1, words
     finally: h.close()
+
+SYSTEMCTL = '''#!%s
+# Does with the units in the folder what systemd would do with these few words, and writes down what it was asked.
+import json, os, re, shlex, signal, subprocess, sys, time
+here = os.path.dirname(os.path.abspath(__file__)); folder = os.environ["XDG_CONFIG_HOME"] + "/systemd/user/"
+args = sys.argv[1:]; open(here + "/asked", "a").write(" ".join(args) + "\\n"); assert args.pop(0) == "--user"
+if os.path.exists(here + "/broken"): sys.exit("Failed to connect to bus: No medium found")
+def state(change=None):
+    s = json.load(open(here + "/state")) if os.path.exists(here + "/state") else {"on": [], "runs": {}, "read": {}}
+    if change: change(s); json.dump(s, open(here + "/state", "w"))
+    return s
+def lives(pid):
+    try: return open("/proc/%%d/stat" %% pid).read().split(")")[1].split()[0] != "Z"
+    except OSError: return False
+def words(text, key): return [shlex.split(l[len(key) + 1:].replace("%%%%", "%%")) for l in text.splitlines() if l.startswith(key + "=")]
+def start(u):
+    text = state()["read"][u]; env = {"HOME": os.environ["HOME"], **dict(w[0].split("=", 1) for w in words(text, "Environment"))}
+    p = subprocess.Popen(words(text, "ExecStart")[0], env=env, stdin=subprocess.DEVNULL, stdout=open(here + "/said", "a"), stderr=subprocess.STDOUT, start_new_session=True)
+    state(lambda s: s["runs"].update({u: p.pid}))
+def stop(u):
+    pid = state()["runs"].get(u)
+    if pid and lives(pid):
+        text = state()["read"][u]
+        for w in words(text, "ExecStop"): subprocess.run(w, env=dict(x[0].split("=", 1) for x in words(text, "Environment")), stdout=subprocess.DEVNULL)
+        if lives(pid): os.kill(pid, signal.SIGTERM)
+        while lives(pid): time.sleep(0.01)
+    state(lambda s: s["runs"].pop(u, None))
+what = args.pop(0); units = [a for a in args if not a.startswith("--")]
+if what == "daemon-reload": state(lambda s: s.update(read={f: open(folder + f).read() for f in os.listdir(folder)}))
+for u in units:
+    if what in ("is-enabled", "is-active"): s = state(); sys.exit(0 if (u in s["on"] if what == "is-enabled" else lives(s["runs"].get(u, 0))) else 1)
+    if not what.startswith("disable") and u not in state()["read"]: sys.exit("Unit " + u + " could not be found.")
+    if what == "enable": state(lambda s: s["on"].append(u))
+    if what == "disable": state(lambda s: s["on"].remove(u)); stop(u)
+    if what == "start": start(u)
+    if what == "restart": stop(u); start(u)
+'''
+
+def test_it_comes_back_after_the_machine_was_off():
+    h = Home(lambda a: say("here")); at = os.path.dirname(h.path); fake = at + "/fake bin"; os.makedirs(fake)
+    try:
+        for name, text in (("systemctl", SYSTEMCTL % sys.executable), ("loginctl", "#!/bin/sh\ncat '%s/linger' 2>/dev/null || echo no\n" % fake)): open(f"{fake}/{name}", "w").write(text); os.chmod(f"{fake}/{name}", 0o755)
+        h.env.update(HOME=at, XDG_CONFIG_HOME=at + "/config", PATH=fake + ":" + os.environ["PATH"], USER="ann", SOME_TOKEN="t0ken-in-the-environment")
+        folder = at + "/config/systemd/user"; asked = lambda: open(fake + "/asked").read().splitlines() if os.path.exists(fake + "/asked") else []
+        changes = lambda: [a for a in asked() if " is-" not in a and "show-environment" not in a]
+        assert h.run("service", "status").returncode == 1
+        # Without a yes nothing happens, and what would is shown.
+        out = h.run("service", "install", stdin="no\n"); assert out.returncode == 1 and not os.path.exists(folder) and not changes() and f"{folder}/harness.service" in out.stdout, out
+        shown = "\n".join(l[4:] for l in out.stdout.splitlines() if l.startswith("    ")).strip() + "\n"
+        # The one that `harness up` started makes room for it.
+        assert h.run("up").returncode == 0; out = h.run("service", "install", stdin="yes\n"); assert out.returncode == 0 and "loginctl enable-linger" in out.stdout, out
+        text = open(folder + "/harness.service").read(); assert text == shown, "it wrote something else than it showed"
+        assert KEY.strip() not in text and "t0ken" not in text and changes() == ["--user daemon-reload", "--user enable harness.service", "--user start harness.service"], changes()
+        if shutil.which("systemd-analyze"):
+            out = subprocess.run(["systemd-analyze", "--user", "verify", folder + "/harness.service"], capture_output=True, text=True); assert "harness.service" not in out.stderr, out.stderr
+        assert h.run("ask", "are you there?").stdout.strip() == "here" and h.run("service", "status").returncode == 0
+        # Once more changes nothing, and doesn't ask.
+        n = len(changes()); before = os.stat(folder + "/harness.service").st_mtime_ns; out = h.run("service", "install"); assert out.returncode == 0 and "as before" in out.stdout and len(changes()) == n and os.stat(folder + "/harness.service").st_mtime_ns == before, out
+        # The machine goes off, and on again: systemd starts what is on.
+        pid = json.load(open(fake + "/state"))["runs"]["harness.service"]; os.kill(pid, 9); once_there(lambda: not os.path.exists(f"/proc/{pid}") or ") Z" in open(f"/proc/{pid}/stat").read())
+        assert "not running" in h.run("service", "status").stdout
+        for u in json.load(open(fake + "/state"))["on"]: subprocess.run([fake + "/systemctl", "--user", "start", u], env=h.env, check=True)
+        once_there(lambda: h.run("service", "status").returncode == 0); assert "are you there?" in h.run("log", "ada").stdout
+        # `harness restart` leaves it with systemd.
+        assert h.run("restart").returncode == 0 and changes()[-1] == "--user restart harness.service" and h.run("service", "status").returncode == 0
+        # A channel that was set up since gets a unit beside it, and only that one is shown.
+        assert subprocess.run([BIN + "/webhook", "new", "http://127.0.0.1:9/hooks"], env=h.env, capture_output=True).returncode == 0
+        with socket.socket() as s: s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+        file = h.path + "/channels/webhook/settings"; text = open(file).read(); open(file, "w").write(text.replace("listen 8792", f"listen {port}"))
+        assert h.run("service", "status").returncode == 1; out = h.run("service", "install", stdin="yes\n"); assert out.returncode == 0 and out.stdout.count("New: ") == 1 and "Changed" not in out.stdout, out
+        def listens():
+            try: socket.create_connection(("127.0.0.1", port), 1).close(); return True
+            except OSError: return False
+        once_there(listens); assert h.run("service", "status").returncode == 0
+        unit = open(folder + "/harness-webhook.service").read(); secret = open(h.path + "/channels/webhook/secret").read().strip(); assert secret not in unit and secret not in out.stdout
+        if shutil.which("systemd-analyze"):
+            out = subprocess.run(["systemd-analyze", "--user", "verify", folder + "/harness-webhook.service"], capture_output=True, text=True, env={**os.environ, "SYSTEMD_UNIT_PATH": folder + ":"}); assert "harness" not in out.stderr, out.stderr
+        # Somebody else's unit stays as it is.
+        os.rename(folder + "/harness.service", at + "/kept"); open(folder + "/harness.service", "w").write("[Unit]\n"); out = h.run("service", "install", stdin="yes\n"); assert out.returncode == 1 and open(folder + "/harness.service").read() == "[Unit]\n", out
+        os.rename(at + "/kept", folder + "/harness.service"); open(fake + "/linger", "w").write("yes\n"); assert "linger" not in h.run("service", "status").stdout
+        out = h.run("service", "remove", stdin="no\n"); assert out.returncode == 1 and len(os.listdir(folder)) == 2
+        out = h.run("service", "remove", stdin="yes\n"); assert out.returncode == 0 and os.listdir(folder) == [] and not listens(), out
+        assert h.run("stop").returncode == 1 and h.run("service", "remove").returncode == 0 and h.run("service").returncode == 1
+        # Without systemd it says what to do instead, and writes nothing.
+        open(fake + "/broken", "w"); out = h.run("service", "install", stdin="yes\n"); assert out.returncode == 1 and "@reboot" in out.stderr and os.listdir(folder) == [], out
+    finally:
+        if os.path.exists(fake + "/state"):
+            for pid in json.load(open(fake + "/state"))["runs"].values():
+                try: os.kill(pid, 9)
+                except OSError: pass
+        h.run("stop"); h.close()

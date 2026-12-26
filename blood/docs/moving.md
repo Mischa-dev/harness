@@ -59,6 +59,8 @@ The world went on since the backup, and nobody who comes back knows how. So noth
 - What comes again, such as every morning at eight, comes next time. What should have come once since then is paused, and `harness reminders` shows it. What you had paused stays so.
 - Agents know nothing of what happened after the backup. If the old home still runs somewhere, stop it, or both do what is planned.
 
+The settings of channels have whole paths in them, and get the new ones.
+
 For a backup every night, `cron` or a timer of systemd can call it with the same name each time. The harness has none of its own.
 
 ## To another machine
