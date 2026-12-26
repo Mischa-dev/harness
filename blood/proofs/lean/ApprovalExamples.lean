@@ -3,18 +3,9 @@ Lives that show that `promised` says something, and what it can't say of the cod
 `../traces/found_tests.blood` plays the last two with the real code.
 -/
 import ApprovalProof
+import Lives
 namespace Harness.Approval
 
-def buy : Wish := { what := 1 }
-def tell : Wish := { what := 2, say := true }
-def look : Wish := { what := 3 }
-
-/-- The numbers of what ran, and of what still waits. -/
-def ran (c : Code) (life : List Do) : Option (List Nat × List (Nat × Phase)) :=
-  (run c {} (life.map ((false, ·)))).map fun w => (w.runs.map (·.n), (w.mem.calls ++ w.mem.aside).map fun k => (k.n, k.phase))
-
-/-- Asked at 0 with an hour to answer, yes, and done. -/
-def yes : List Do := [.other [buy] [] [], .run 1 0 true false 60, .save, .answer 1 true, .run 1 5 true false 60]
 theorem good_path : ran {} (yes ++ [.finish 1]) = some ([1], []) := by decide +kernel
 theorem said_no : ran {} [.other [buy] [] [], .run 1 0 true false 60, .answer 1 false] = some ([], []) := by decide +kernel
 theorem without_a_yes : ran {} [.other [buy] [] [], .run 1 0 true false 60, .run 1 5 true false 60] = none := by decide +kernel

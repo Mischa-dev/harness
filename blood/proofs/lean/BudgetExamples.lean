@@ -3,28 +3,8 @@ Lives that show that `kept` says something, and lives that break the limit as so
 All are worked out by the kernel. `../traces/found_tests.blood` plays the broken ones with the real code.
 -/
 import TotalProof
+import Lives
 namespace Harness.Budget
-
-/-- A limit of 100 a day, 10 for a call at most. The offset is Berlin's in winter, so days begin at 23:00 UTC. -/
-def rules : Rules := { daily := 100#64, reserve := 10#64, offset := 60#32 }
-def noon : W := 1000#64 * day + 39600000#64
-def later (days : Nat) : W := noon + BitVec.ofNat 64 days * day
-
-def facts (r : Option World) : Option (Nat × Nat × Nat × Nat) := r.map fun w => (w.real w.mem.epoch, w.mem.spent.toNat, w.mem.total.toNat, w.mem.epoch)
-
-/-- Whether what a day may cost was kept by every allowance so far. -/
-def over (M : Nat) (r : Option World) : Bool := match r with
-  | none => false
-  | some w => (List.range (w.mem.epoch + 2)).any fun e => decide (M < w.real e)
-
-inductive Why | assumed | refused deriving DecidableEq
-
-/-- Where a life can't go on, and whether that is because of an assumption or because the program says no. -/
-def stop (c : Code) (g : Given) (M : Nat) : World → List Do → Nat → Option (Nat × Why)
-  | _, [], _ => none
-  | w, d :: ds, n => if !fair c g M w d then some (n, .assumed) else match step c w d with
-    | none => some (n, .refused)
-    | some v => stop c g M v ds (n + 1)
 
 /-! ### Good lives -/
 
@@ -40,7 +20,6 @@ def goodDay : List Do :=
 theorem good_day : facts (run {} {} 100 {} goodDay) = some (46, 48, 48, 1) := by decide +kernel
 
 /-- Nothing more goes out when it's used up. -/
-def tenCalls : List Do := (List.range 10).flatMap fun _ => [.ask noon noon rules 10, .reply noon 10#64]
 theorem used_up : facts (run {} {} 100 {} tenCalls) = some (100, 100, 100, 1) := by decide +kernel
 theorem no_more : stop {} {} 100 {} (tenCalls ++ [.ask noon noon rules 10]) 0 = some (20, .refused) := by decide +kernel
 theorem no_worker : stop {} {} 100 {} (tenCalls ++ [.hire noon noon rules 1 1#64 1]) 0 = some (20, .refused) := by decide +kernel
@@ -87,7 +66,7 @@ def hirePastTotal : List Do := [.ask noon noon smallLife 10, .reply noon 10#64, 
 theorem hire_past_total : ((run {} {} 100 {} hirePastTotal).map fun w => (w.realTotal, w.mem.total.toNat)) = some (90, 90) := by decide +kernel
 theorem hire_past_total_mended : stop { total := true } {} 100 {} hirePastTotal 0 = some (2, .refused) := by decide +kernel
 
-/-- **PB-5.** What is set aside is less than a call costs, by one part. Real prices do this: see `Compiled.lean`. -/
+/-- **PB-5.** What is set aside is less than a call costs, by one part. Real prices do this: see `found_tests.blood`. -/
 def dearCalls : List Do := (List.range 9).flatMap (fun _ => [.ask noon noon rules 10, .reply noon 10#64]) ++ [.ask noon noon rules 11, .reply noon 11#64]
 theorem dear_calls : over 100 (run {} { prices := false } 100 {} dearCalls) := by decide +kernel
 

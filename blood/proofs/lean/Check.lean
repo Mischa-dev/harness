@@ -122,6 +122,11 @@ def judge (j : Json) : Got Verdict := do
     let s ← calls (← a 1); let n ← (← a 3).getNat?
     let allowed ← (← a 5).getBool?
     return same s!"runs {if allowed then "with a yes" else "to be judged"}" true ((Approval.ready s n (← (← a 2).getInt?)).map fun r => (r.1.what, r.2)) (some (← (← a 4).getNat?, allowed))
+  | "alone" =>
+    let s ← calls (← a 1); let n ← (← a 3).getNat?
+    let real ← match ← a 4 with | .null => pure none | x => some <$> (return (← (← field x 0).getNat?, ← (← field x 1).getBool?))
+    let was := (s.aside.map fun c => (toString (repr c.phase)).splitOn " " |>.headD "").headD ""
+    return same s!"alone, {was.splitOn "." |>.getLastD ""}" real.isSome ((Approval.ready s n (← (← a 2).getInt?)).map fun r => (r.1.what, r.2)) real
   | x => throw s!"no such line: {x}"
 
 def main (args : List String) : IO UInt32 := do
@@ -145,7 +150,7 @@ def main (args : List String) : IO UInt32 := do
   for (k, n, m) in seen do IO.println s!"  {k}: {n} compared, {m} of them changed something or said yes"
   if wrong > 0 then IO.println s!"{wrong} of {at_} lines differ"; return 1
   -- A comparison in which some kind of step never did anything would say nothing about it.
-  let idle := seen.toList.filter fun (k, _, m) => m == 0 && k != "money other"
+  let idle := seen.toList.filter fun (k, _, m) => m == 0 && !["money other", "alone, held", "alone, started", "alone, unread"].contains k
   if at_ == 0 || !idle.isEmpty then IO.println s!"nothing happened in: {idle.map (·.1)}"; return 1
   return 0
 

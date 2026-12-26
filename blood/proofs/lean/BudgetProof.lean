@@ -1,6 +1,7 @@
 /-
 No allowance pays for more than its limit, in lives of any length.
 -/
+import Sums
 import Budget
 namespace Harness.Budget
 

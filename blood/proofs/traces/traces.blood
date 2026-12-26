@@ -181,10 +181,16 @@ fn stepped(s: harness.core.State, event: harness.core.Event, now: i64) -> (harne
     (move after, line)
 }
 
-/// What comes next, if that is to run a call.
-fn chosen(s: harness.core.State, now: i64) -> Option<str> {
+/// What comes next, if that is to run a call. Then each call beside the turn by itself, where nothing else comes before
+/// it: whether it would run.
+fn chosen(s: harness.core.State, now: i64) needs { std.sys.Stdio } fails { std.sys.IoError } {
     let rules = harness.core.Rules { daily_limit: std.u64.MAX }
-    if harness.core.next(s, rules, now) is .Run { call, allowed } { .Some("[\"runs\",${calls(s)},$now,${call.n},${what(call)},$allowed]") } else { .None }
+    if harness.core.next(s, rules, now) is .Run { call, allowed } { say("[\"runs\",${calls(s)},$now,${call.n},${what(call)},$allowed]")? }
+    for c in s.aside {
+        let alone = harness.core.State { numbered: s.numbered, aside: [c.clone()] }
+        let runs = if harness.core.next(alone, rules, now) is .Run { call, allowed } { "[${what(call)},$allowed]" } else { "null" }
+        say("[\"alone\",${calls(alone)},$now,${c.n},$runs]")?
+    }
 }
 
 /// The start of a search: a turn, and a job if `job`.
@@ -211,7 +217,7 @@ fn every(job: bool, deep: u64) needs { std.sys.Stdio } fails { std.sys.IoError }
                 let id = "${calls(after)}${after.asking}${after.turn is .Some(_)}${after.parts.jobs.len()}${after.due.len()}"
                 if !seen.contains(id) {
                     seen.insert(move id)
-                    for now in [9i64, 10] { if chosen(after, now) is .Some(line) { say(line)? } }
+                    for now in [9i64, 10] { chosen(after, now)? }
                     restarts(after, 5)?
                     more.push(move after)
                 }
@@ -234,7 +240,7 @@ fn calls_life(seed: u64, steps: u64) needs { std.sys.Stdio } fails { std.sys.IoE
         if d.roll(3) == 0 && !s.asking { e = .Asked { reserve: 1, offset: 0 } }
         let (after, line) = stepped(s, e, now)
         say(line)?
-        if chosen(after, now) is .Some(line) { say(line)? }
+        chosen(after, now)?
         if d.roll(20) == 0 { restarts(after, now)? }
         s = move after
         s.messages.clear()

@@ -203,6 +203,14 @@ def step (c : Code) (jobs : Bool) (w : World) : Do → Option World
   | .save => some { w with disk := w.mem }
   | .crash => some { w with mem := recover jobs w.disk }
 
+/-! ### What a run counts as -/
+
+/-- This run used up a yes. As the code is, one that only looks doesn't. -/
+def Run.used (c : Code) (r : Run) (n : Nat) : Bool := r.n == n && r.needs && (c.looks || !r.looks)
+
+/-- This one must not happen again. -/
+def Run.once (c : Code) (r : Run) : Bool := !r.say && (!r.looks || c.looks && r.needs)
+
 /-- A life. Nothing is assumed about it. -/
 def run (c : Code) (w : World) : List (Bool × Do) → Option World
   | [] => some w

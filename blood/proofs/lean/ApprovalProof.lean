@@ -10,12 +10,6 @@ def Phase.isHeld : Phase → Bool | .held _ => true | _ => false
 /-- A yes that hasn't been used. -/
 def Call.token (c : Call) (n : Nat) : Bool := c.n == n && c.phase.isAllowed
 
-/-- This run used up a yes. As the code is, one that only looks doesn't. -/
-def Run.used (c : Code) (r : Run) (n : Nat) : Bool := r.n == n && r.needs && (c.looks || !r.looks)
-
-/-- This one must not happen again. -/
-def Run.once (c : Code) (r : Run) : Bool := !r.say && (!r.looks || c.looks && r.needs)
-
 /-- What holds of a state, in memory or on disk, beside what was asked, answered and done so far. -/
 structure Good (c : Code) (asked yes : List Asked) (runs : List Run) (s : S) : Prop where
   num : ∀ k ∈ s.calls ++ s.aside, k.n ≤ s.numbered
