@@ -6,23 +6,95 @@
 cc=${SMALL_CC:-$(command -v clang-18 || command -v clang)}
 
 if [ "$1" = -c ]; then
-    # Blood starts every function with a loop on a 64-byte line, and copies what drops a value to
-    # every place that may drop it. The linker still copies where that makes the program smaller.
-    # Without `optsize`, `minsize` leaves room before every function so that it starts at 16 bytes.
-    # The names that a crash is reported with end in hashes, which say nothing to whoever reads them.
     for last; do :; done
-    case $last in *.ll)
-        awk '
-            /^define / { sub(/ align 64 /, " "); sub(/ alwaysinline /, " ") }
-            /^attributes / { sub(/ minsize /, " minsize optsize ") }
-            /section "\.blood_blame"/ && match($0, /(#[0-9a-f]+)+\\00"/) {
-                $0 = substr($0, 1, RSTART - 1) substr($0, RSTART + RLENGTH - 4)
-                less = RLENGTH - 4
-                match($0, /\[[0-9]+ x i8\]/)
-                $0 = substr($0, 1, RSTART) (substr($0, RSTART + 1) - less) substr($0, RSTART + RLENGTH - 6)
-            }
-            { print }' "$last" > "$last.small" && mv "$last.small" "$last" || exit 1 ;;
-    esac
+    case $last in *.ll) ;; *) exec "$cc" "$@" ;; esac
+    # Blood writes a few short things out in full wherever they happen, such as adding a text to a string. That is right for
+    # speed, and a tenth of a small program. Here each of them becomes a call of one function that does the same. What
+    # isn't written exactly as expected stays as it is, so with another version of Blood this can become useless and not wrong.
+    # It is all in this file because Blood keeps what it compiled for as long as the compiler, this file, is the same.
+    awk -f - "$last" > "$last.small" <<'AWK' && mv "$last.small" "$last" || exit 1
+# What the most of all instructions run in is compiled for speed, and pays for the calls. `tools/gate.py --exact` counts them.
+BEGIN {
+    FAST = "State\\.knows|find_sub_in|small\\.crc32c|std\\.pair_eq32|scan_pair128|bytes\\.find|Pack_for_u64|std\\.json\\.encode|each_entry" \
+        "|rt\\.(buf_free|str_push_slow|str_join_alloc|str_alloc|buf_grow_val|str_small_word|str_copy_to|str_free_val|str_clone_val)"
+    STR = "{ ptr, i64, i64 }"
+}
+
+{ line[NR] = $0 }
+
+END { for (at = 1; at <= NR; at++) if (!shorter(line[at])) print line[at]; helpers() }
+
+# Prints something shorter for what begins with this line, if there is any, and puts `at` on the last line of it.
+function shorter(l) {
+    if (l ~ /^define /) return described(l)
+    if (l ~ /^attributes /) return attributes(l)
+    if (l ~ /section "\.blood_blame"/) return unhashed(l)
+    return 0
+}
+
+# Blood starts every function with a loop on a 64-byte line, and copies what drops a value to every place that may drop it.
+# The linker still copies where that makes the program smaller.
+function described(l) {
+    sub(/ align 64 /, " ", l); sub(/ alwaysinline /, " ", l)
+    if (l ~ FAST) sub(/ #0 /, " #77 ", l)
+    print l
+    return 1
+}
+
+# Without `optsize`, `minsize` leaves room before every function so that it starts at 16 bytes. And copying 32 bytes at once
+# takes more room than twice 16, because everything has to be put in order again before the next call.
+function attributes(l,    fast) {
+    if (l ~ /"target-cpu"="x86-64/) sub(/"target-cpu"/, "\"prefer-vector-width\"=\"128\" \"target-cpu\"", l)
+    if (l ~ /^attributes #0 = /) { fast = l; sub(/#0/, "#77", fast); sub(/ minsize /, " ", fast); print fast }
+    sub(/ minsize /, " minsize optsize ", l)
+    print l
+    return 1
+}
+
+# The names that a crash is reported with end in hashes, which say nothing to whoever reads them.
+function unhashed(l,    less) {
+    if (!match(l, /(#[0-9a-f]+)+\\00"/)) return 0
+    less = RLENGTH - 4
+    l = substr(l, 1, RSTART - 1) substr(l, RSTART + less)
+    match(l, /\[[0-9]+ x i8\]/)
+    print substr(l, 1, RSTART) (substr(l, RSTART + 1) - less) substr(l, RSTART + RLENGTH - 6)
+    return 1
+}
+
+function number(l, before,    i) { i = index(l, before); if (!i) return ""; l = substr(l, i + length(before)); sub(/[^0-9].*/, "", l); return l }
+
+# Whether it is this many lines from here to `last`, so that nothing is left out that nobody knows of.
+function long(last, lines) { return line[at + lines] == last }
+
+# Where this line is said to come from, if the program is built with that.
+function place() { return match(line[at], /, !dbg ![0-9]+$/) ? substr(line[at], RSTART) : "" }
+
+# What stands between `before` and `after`, on the first line from here to the one that is `last`.
+function find(last, before, after,    i, k, rest) {
+    for (i = at; i <= NR && line[i] != last; i++) {
+        k = index(line[i], before)
+        if (k) { rest = substr(line[i], k + length(before)); k = index(rest, after); return k ? substr(rest, 1, k - 1) : rest }
+    }
+    return ""
+}
+
+# The full name of what begins like this, which ends in a hash. It is in line `known`, and the last line is `end`.
+function learn(last, begins,    i) {
+    known = 0
+    for (end = at; end <= NR && line[end] != last; end++) if (index(line[end], "@" begins)) known = end
+    if (!known) return 0
+    match(line[known], "@" escaped(begins) "[0-9a-f]+"); name[begins] = substr(line[known], RSTART, RLENGTH)
+    return RSTART > 0
+}
+function escaped(t) { gsub(/[.$]/, "[&]", t); return t }
+
+# Goes on with the line that is `last`.
+function skip(last) { while (line[at + 1] != last) at++; return 1 }
+
+function helpers(    push_slow, grow_slow) {
+    push_slow = name["blood$std.rt.str_push_slow_place$"]; grow_slow = name["blood$std.rt.buf_grow_val$"]
+}
+AWK
     exec "$cc" "$@"
 fi
 
