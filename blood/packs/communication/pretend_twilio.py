@@ -81,5 +81,5 @@ class Twilio(StandIn):
         """It gets a picture from the address it was given, without any key."""
         u = urllib.parse.urlsplit(url); line = http.client.HTTPConnection(u.hostname, u.port, timeout=5)
         try: line.request("GET", u.path); r = line.getresponse(); m["file"] = ("", r.read()) if r.status == 200 and r.getheader("content-type") == "image/png" else None; m["status"] = "delivered" if m["file"] else "failed"; m["error_code"] = None if m["file"] else 11200; self.lent.append(u.path)
-        except OSError: m.update(status="failed", error_code=11200)
+        except (OSError, http.client.HTTPException): m.update(status="failed", error_code=11200)
         finally: line.close()
