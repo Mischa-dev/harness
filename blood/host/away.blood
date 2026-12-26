@@ -29,7 +29,13 @@ struct Away {
 }
 
 /// One that was just sent, for the watching thread.
-pub linear struct Sent { n: u64, name: str, call: harness.net.Pending }
+pub linear struct Sent {
+    n: u64
+    name: str
+    call: harness.net.Pending
+    /// How much of the line that only the harness writes was in its words last.
+    met: u64 = 0
+}
 
 fn Sent.close(move s: Sent) needs { std.sys.Net } { let Sent { call, .. } = move s; call.close() }
 
@@ -145,7 +151,12 @@ fn Calls.hear(mut c: Calls, token: u64) needs { Office, std.sys.Clock, std.sys.N
     let .Some(i) = c.places.lookup(n) else { return }
     let name = c.all[i].name.clone()
     let end: Option<Result<harness.core.Reply, harness.agent.NoAnswer>> = try {
-        let reply = c.all[i].call.hear(mut c.piece) { words => Office.tell(name, harness.agent.Shown.Words(words.clone()).line()) }?
+        let met = c.all[i].met
+        let reply = c.all[i].call.hear(mut c.piece) { words =>
+            if met < harness.core.TOO_NEAR { let _ = harness.core.seal_in(words, 0, mut met) }
+            if met < harness.core.TOO_NEAR { Office.tell(name, harness.agent.Shown.Words(words.clone()).line()) }
+        }?
+        c.all[i].met = met
         if reply is .Some(r) { .Some(.Ok(r.clone())) } else { .None }
     } catch { f => .Some(.Err(harness.mind.no_answer(f))) }
     if move end is .Some(e) { c.over(n, move e) }

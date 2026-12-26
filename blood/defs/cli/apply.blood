@@ -65,11 +65,13 @@ fn whole_at(s: Start) -> harness.defs.Whole needs { harness.defs.Trees, std.sys.
 
 /// Makes the same plan again from what is here, without a network.
 fn again(root: str, p: harness.defs.Plan) -> harness.defs.Plan needs { Hands } fails { harness.settings.Problem } {
-    provide { harness.defs.Trees.Real(cache_of(root), false) } {
+    provide { harness.defs.Trees.Real(cache_of(root), false, []) } {
         match p.does {
             "rollback" => {
                 let then = stored(root, p.definition) ?? { fail oops("What it was made of then isn't here any more.") }
-                harness.defs.plan_back(p.agent, p.from, then, here_of(root, p.agent, [])?).plan
+                let here = here_of(root, p.agent, [])?
+                hold(mut here, root, p.from)
+                harness.defs.plan_back(p.agent, p.from, then, here).plan
             }
             "give" | "take" => {
                 let from = text_at("${agent_folder(root, p.agent)}/from")?
@@ -94,7 +96,7 @@ fn planned(root: str, does: str, agent: str, source: str, commit: str, w: harnes
 /// What will be in `definitions/`.
 fn content_of(root: str, p: harness.defs.Plan) -> Vec<harness.defs.File> needs { Hands } fails { harness.settings.Problem } {
     if stored(root, p.definition) is .Some(files) { return files }
-    provide { harness.defs.Trees.Real(cache_of(root), false) } {
+    provide { harness.defs.Trees.Real(cache_of(root), false, []) } {
         let s = start_of(p.source, p.commit)?
         let lock = harness.defs.lock_at(s.place)?
         let pins = harness.defs.pins_in(p.from)

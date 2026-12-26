@@ -28,6 +28,7 @@ fn here_of(root: str, name: str, programs: Vec<str>) -> harness.defs.Here needs 
     let folder = agent_folder(root, name)
     let h = harness.defs.Here { from: text_at("$folder/from")?, settings: text_at("$folder/settings")? }
     h.old = stored(root, harness.defs.noted(h.from, "definition")) ?? []
+    hold(mut h, root, h.from.clone())
     for m in home.models { h.models.push(.{ name: m.name.clone(), id: m.profile.model.clone(), pictures: m.profile.sees, context: m.context, output: m.profile.max_output }) }
     // Only what they are called. The files with the keys aren't opened.
     for l in harness.settings.read("", text_at("$root/broker.settings")?) { if l.name == "route" { h.routes.push(l.value.clone()) } }
@@ -36,6 +37,11 @@ fn here_of(root: str, name: str, programs: Vec<str>) -> harness.defs.Here needs 
     let folders = "${std.sys.Env.var("PATH") ?? "/usr/bin:/bin"}:${home.programs}".split(":")
     for p in programs { if p != "*" && !folders.any({ f => f != "" && is_there("$f/$p") }) { h.lacks.push(p.clone()) } }
     h
+}
+
+/// The files of earlier definitions that a check still goes by in this `from`.
+fn hold(mut h: harness.defs.Here, root: str, from: str) needs { std.sys.Fs } {
+    for (_, definition) in harness.defs.held_in(from) { if !h.held.any({ x => x.0 == definition }) { h.held.push((definition.clone(), stored(root, definition) ?? [])) } }
 }
 
 /// A definition that is here already, put together again from its own files. Nothing has to be fetched to give one of its agents

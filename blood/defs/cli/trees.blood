@@ -10,8 +10,9 @@ const MOST_FETCHED: u64 = 268_435_456
 
 bundle Disk = { std.sys.Fs, std.sys.Process, std.sys.Env }
 
-/// `cache` is a folder that anyone may delete. Without `online`, only what is in there already is used.
-layer harness.defs.Trees.Real(cache: str, online: bool): harness.defs.Trees needs { Disk } {
+/// `cache` is a folder that anyone may delete. Without `online`, only what is in there already is used. `own` has the addresses that the
+/// owner typed. Theirs may be a server in their own network, and what a definition names may not.
+layer harness.defs.Trees.Real(cache: str, online: bool, own: Vec<str>): harness.defs.Trees needs { Disk } {
     fn find(tree: str, rev: str) -> harness.defs.Tip fails { harness.settings.Problem } {
         if tree.ends_with(".tar") { return .{ kind: "archive", commit: archive(cache, online, tree)? } }
         let git = repository(cache, tree, online)?
@@ -19,17 +20,17 @@ layer harness.defs.Trees.Real(cache: str, online: bool): harness.defs.Trees need
         if harness.defs.is_commit(rev) {
             if has(git, rev) { return .{ kind: "commit", commit: rev.clone() } }
             if !online { fail missing(tree, rev) }
-            fetch(git, tree, rev)?
+            fetch(git, tree, rev, own)?
             if !has(git, rev) { fail harness.defs.odd("$tree at $rev", "isn't a commit there") }
             return .{ kind: "commit", commit: rev.clone() }
         }
         if online {
-            let there = read_git(git, tree, ["ls-remote", "--refs", "--end-of-options", tree.clone(), "refs/tags/$rev", "refs/heads/$rev"], true)?
+            let there = read_git(git, tree, ["ls-remote", "--refs", "--end-of-options", tree.clone(), "refs/tags/$rev", "refs/heads/$rev"], own)?
             for kind in ["tags", "heads"] {
                 if !there.contains("\trefs/$kind/$rev\n") { continue }
-                fetch(git, tree, "+refs/$kind/$rev:refs/came/$kind/$rev")?
+                fetch(git, tree, "+refs/$kind/$rev:refs/came/$kind/$rev", own)?
                 // Without a network a tag is looked for first, and one that is gone by now isn't what was meant.
-                if kind == "heads" { let _ = try run(["--git-dir", git.clone(), "update-ref", "-d", "refs/came/tags/$rev"], false) }
+                if kind == "heads" { let _ = try run(["--git-dir", git.clone(), "update-ref", "-d", "refs/came/tags/$rev"], "") }
                 return .{ kind: if kind == "tags" { "tag" } else { "branch" }, commit: commit_of(git, "refs/came/$kind/$rev") ?? fail harness.defs.odd("$tree at $rev", "isn't a commit") }
             }
             fail harness.defs.odd("$tree at $rev", "there is no tag and no branch of that name. For a commit, give all of its letters")
@@ -63,8 +64,8 @@ layer harness.defs.Trees.Real(cache: str, online: bool): harness.defs.Trees need
             return some
         }
         let git = repository(cache, tree, online)?
-        if !has(git, commit) { if !online { fail missing(tree, commit) }; fetch(git, tree, commit)? }
-        let list = run(["--git-dir", git.clone(), "ls-tree", "-r", "-z", "-l", "--full-tree", commit.clone()], false)? 
+        if !has(git, commit) { if !online { fail missing(tree, commit) }; fetch(git, tree, commit, own)? }
+        let list = run(["--git-dir", git.clone(), "ls-tree", "-r", "-z", "-l", "--full-tree", commit.clone()], "")? 
         let wanted = [e.clone() for e in harness.defs.entries(only(list, paths))?]
         harness.defs.judge([(e.path.clone(), e.bytes) for e in wanted])?
         let out: Vec<harness.defs.File> = []
@@ -72,7 +73,7 @@ layer harness.defs.Trees.Real(cache: str, online: bool): harness.defs.Trees need
         defer { let _ = try std.sys.Fs.remove(place) }
         for e in wanted {
             if !harness.defs.is_commit(e.hash) { fail harness.defs.odd(tree, "git said something else than expected") }
-            run_to(["--git-dir", git.clone(), "cat-file", "blob", e.hash.clone()], place, false)?
+            run_to(["--git-dir", git.clone(), "cat-file", "blob", e.hash.clone()], place)?
             let bytes = std.sys.Fs.read(place) catch { _ => fail harness.defs.odd(e.path, "can't be read from the cache") }
             if bytes.len() != e.bytes { fail harness.defs.odd(e.path, "is damaged in the cache. Delete $cache, and it is fetched again") }
             out.push(.{ path: e.path.clone(), runs: e.runs, bytes })
@@ -103,39 +104,56 @@ priv fn repository(cache: str, tree: str, online: bool) -> str needs { Disk } fa
     if std.sys.Fs.exists("$git/HEAD") catch { _ => false } { return git }
     if !online { fail missing(tree, "") }
     std.sys.Fs.make_dir_all("$cache/git") catch { e => fail unread(e) }
-    let _ = run(["init", "--quiet", "--bare", "--template=", git.clone()], false)?
+    let _ = run(["init", "--quiet", "--bare", "--template=", git.clone()], "")?
     git
 }
 
 priv fn has(git: str, commit: str) -> bool needs { Disk } { commit_of(git, commit) == .Some(commit.clone()) }
 
 priv fn commit_of(git: str, name: str) -> Option<str> needs { Disk } {
-    let out = run(["--git-dir", git.clone(), "rev-parse", "--verify", "--quiet", "--end-of-options", "$name^{commit}"], false) catch { _ => return .None }
+    let out = run(["--git-dir", git.clone(), "rev-parse", "--verify", "--quiet", "--end-of-options", "$name^{commit}"], "") catch { _ => return .None }
     let commit = out.trim().clone()
     if harness.defs.is_commit(commit) { .Some(commit) } else { .None }
 }
 
-/// Never the settings of the repository that it is about, no hooks, and no question that nobody would see.
-priv fn git_with(args: Vec<str>, away: bool) -> std.sys.Command needs { std.sys.Env } {
+/// Never the settings of the repository that it is about, no hooks, and no question that nobody would see. `to` is where it may go,
+/// and it goes nowhere else, whatever a server says.
+priv fn git_with(args: Vec<str>, to: str, own: Vec<str>) -> std.sys.Command needs { Disk } fails { harness.settings.Problem } {
     let c = std.sys.command("git")
-    for a in ["--no-replace-objects", "--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "submodule.recurse=false", "-c", "protocol.ext.allow=never"] { c.args.push(a.clone()) }
+    for a in ["--no-replace-objects", "--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "submodule.recurse=false", "-c", "protocol.ext.allow=never", "-c", "http.followRedirects=false", "-c", "transfer.bundleURI=false", "-c", "fetch.uriProtocols="] { c.args.push(a.clone()) }
+    let way: Vec<str> = []
+    let known = server_of(to) != "" && own.any({ o => server_of(o) == server_of(to) })
+    if to.starts_with("https://") && !known {
+        // The part of this harness that has a network looks the name up, and only takes a public address. Git gets that one, so the name can't change its mind.
+        let p = std.sys.command(beside("harness-part")?)
+        p.args = ["way", to.clone()]
+        let out = std.sys.Process.run(p) catch { std.sys.Nonzero { output } => fail harness.defs.odd(to, "can't be reached: ${last_words(output.stderr)}"), _ => fail harness.defs.odd(to, "can't be reached") }
+        way = out.stdout.split("\n")
+        c.args.push("-c")
+        c.args.push("http.curloptResolve=${way[0]}")
+    }
     for a in args { c.args.push(a.clone()) }
     let env: Vec<str> = []
     // To fetch, someone's own settings count: which key opens a private repository is written there. To read what is here, none do.
     let names: Vec<str> = ["PATH"]
-    if away { names.append_move(["HOME", "USER", "LANG", "SSH_AUTH_SOCK", "SSH_ASKPASS", "XDG_CONFIG_HOME", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy", "GIT_SSH_COMMAND", "GIT_SSL_CAINFO", "SSL_CERT_FILE", "GIT_CONFIG_GLOBAL"]) }
+    if to != "" { names.append_move(["HOME", "USER", "LANG", "SSH_AUTH_SOCK", "SSH_ASKPASS", "XDG_CONFIG_HOME", "GIT_SSH_COMMAND", "GIT_SSL_CAINFO", "SSL_CERT_FILE", "GIT_CONFIG_GLOBAL"]) }
     for name in names {
         if std.sys.Env.var(name) is .Some(v) { env.push("$name=$v") }
     }
-    if !away { env.push("GIT_CONFIG_NOSYSTEM=1"); env.push("GIT_CONFIG_GLOBAL=/dev/null") }
+    if known { for name in ["HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy"] { if std.sys.Env.var(name) is .Some(v) { env.push("$name=$v") } } }
+    if way.len() > 1 { env.push("https_proxy=${way[1]}"); env.push("NO_PROXY="); env.push("no_proxy=") }
+    if to == "" { env.push("GIT_CONFIG_NOSYSTEM=1"); env.push("GIT_CONFIG_GLOBAL=/dev/null") }
     for e in ["GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=https:ssh:file", "GIT_NO_LAZY_FETCH=1", "LC_ALL=C"] { env.push(e.clone()) }
     c.env = .Some(env)
     c.timeout_ns = PATIENCE
     c
 }
 
-priv fn run(args: Vec<str>, away: bool) -> str needs { Disk } fails { harness.settings.Problem } {
-    let c = git_with(args, away)
+/// Its host and port, or empty for what is reached in another way.
+priv fn server_of(address: str) -> str { let words = address.split("/"); if words[0] == "https:" && words.len() > 2 { words[2].lower() } else { "" } }
+
+priv fn run(args: Vec<str>, to: str, own: Vec<str> = []) -> str needs { Disk } fails { harness.settings.Problem } {
+    let c = git_with(args, to, own)?
     let out = std.sys.Process.run(c) catch {
         std.sys.Nonzero { output } => fail harness.defs.odd("git", last_words(output.stderr))
         std.sys.IoError { kind, .. } => fail harness.defs.odd("git", if kind is .NotFound { "isn't on this machine, and definitions from repositories need it" } else { "took too long or can't be started" })
@@ -143,16 +161,16 @@ priv fn run(args: Vec<str>, away: bool) -> str needs { Disk } fails { harness.se
     out.stdout
 }
 
-priv fn run_to(args: Vec<str>, file: str, away: bool) needs { Disk } fails { harness.settings.Problem } {
-    let c = git_with(args, away)
+priv fn run_to(args: Vec<str>, file: str) needs { Disk } fails { harness.settings.Problem } {
+    let c = git_with(args, "", [])?
     c.stdout = .File { path: file.clone() }
     let _ = std.sys.Process.run(c) catch { _ => fail harness.defs.odd("git", "couldn't read a file from the cache") }
 }
 
-priv fn read_git(git: str, tree: str, args: Vec<str>, away: bool) -> str needs { Disk } fails { harness.settings.Problem } {
+priv fn read_git(git: str, tree: str, args: Vec<str>, own: Vec<str>) -> str needs { Disk } fails { harness.settings.Problem } {
     let all: Vec<str> = ["--git-dir", git.clone()]
     for a in args { all.push(a.clone()) }
-    run(all, away) catch { harness.settings.Problem { what, .. } => fail harness.defs.odd(tree, "can't be reached: $what") }
+    run(all, tree, own) catch { harness.settings.Problem { what, .. } => fail harness.defs.odd(tree, "can't be reached: $what") }
 }
 
 priv fn last_words(text: str) -> str {
@@ -161,8 +179,8 @@ priv fn last_words(text: str) -> str {
 }
 
 /// Gets one commit without what was before it. Someone who sends and sends is stopped.
-priv fn fetch(git: str, tree: str, what: str) needs { Disk } fails { harness.settings.Problem } {
-    let c = git_with(["--git-dir", git.clone(), "fetch", "--quiet", "--depth", "1", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--end-of-options", tree.clone(), what.clone()], true)
+priv fn fetch(git: str, tree: str, what: str, own: Vec<str>) needs { Disk } fails { harness.settings.Problem } {
+    let c = git_with(["--git-dir", git.clone(), "fetch", "--quiet", "--depth", "1", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--end-of-options", tree.clone(), what.clone()], tree, own)?
     let child = std.sys.spawn_io(c, .{ stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true }) catch { _ => fail harness.defs.odd("git", "can't be started") }
     let waits: u64 = 0
     let how: Option<std.sys.Exit> = .None

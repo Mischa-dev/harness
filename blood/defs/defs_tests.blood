@@ -220,6 +220,8 @@ priv fn news(lines: str, says: str, code: str) -> Whole {
 
 priv fn plan_of(w: Whole, give: Vec<str>, here: Here) -> Plan fails { harness.settings.Problem } { provide { Trees.Pretend([], []) } { plan("install", "news", "/r/agents/news", "", w, give, [], here)?.plan } }
 
+priv fn back_to(agent: str, to: str, then: Vec<File>, here: Here) -> Made { provide { Trees.Pretend([], []) } { plan_back(agent, to, then, here) } }
+
 test "nothing is given before it is said yes to" {
     let w = news("run python3\ndaily_limit 20\nforbid the sea\nset find deep 3\nevery papers 08:00 Read them\n", "sees web\n", "1")
     let none = plan_of(w, [], .{})?
@@ -263,8 +265,81 @@ test "what one version takes away the next one doesn't give back by itself" {
     let yes = plan_of(new, ["no longer forbid the sea", "no longer must tests run make"], .{ from: p.from.clone(), old: new.content() })?
     assert !yes.from.contains("\nforbid the sea\n") && yes.from.contains("\nmust tests run true\n") && yes.from.contains("\ntotal_limit 5\n") && yes.given.len() == 2
     // The same on the way back.
-    let back = plan_back("news", yes.from, new.content(), here).plan
+    let back = back_to("news", yes.from, new.content(), here).plan
     assert back.given.contains("no longer forbid the sea")
+}
+
+priv fn strict(lines: str, files: Vec<(str, str)>) -> Whole {
+    let all: Vec<(str, str)> = [("agents/news/agent.md", head("id ${id_of([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])}\nname news\n$lines", "Hi."))]
+    for (path, text) in files { all.push(("agents/news/$path", text.clone())) }
+    right(all)
+}
+
+test "what a check goes by is a part of the rule, and other files for it need a yes" {
+    let rule = "must tests run make\n"
+    let a = strict(rule, [("checks/tests/a.py", "strict"), ("checks/style/b.py", "1")])
+    let first = plan_of(a, [], .{})?
+    let here = Here { from: first.from.clone(), old: a.content() }
+    let others: Vec<Vec<(str, str)>> = [[("checks/tests/a.py", "content")], [("checks/tests/a.py", "strict"), ("checks/tests/unittest.py", "")], []]
+    for files in others {
+        let b = strict(rule, files)
+        let p = plan_of(b, [], here)?
+        assert p.not_given.len() == 1 && p.not_given[0].starts_with("checks tests ") && p.from.contains("\ncame checks tests ${first.definition}\n")
+        // The one after that still goes by the first, and isn't told to be the same by what it is told after.
+        let next = plan_of(b, [], .{ from: p.from.clone(), old: b.content(), held: [(first.definition.clone(), a.content())] })?
+        assert next.from == p.from
+        let yes = plan_of(b, ["checks tests"], .{ from: p.from.clone(), old: b.content(), held: [(first.definition.clone(), a.content())] })?
+        assert yes.given.len() == 1 && !yes.from.contains("came checks")
+        // And going back is a change of the same kind.
+        assert back_to("news", first.from, a.content(), .{ from: yes.from.clone(), old: b.content() }).plan.given.len() == 1
+        assert back_to("news", first.from, a.content(), .{ from: p.from.clone(), old: b.content(), held: [(first.definition.clone(), a.content())] }).plan.given.is_empty()
+    }
+    // A file for a check that no rule has says nothing.
+    assert plan_of(strict(rule, [("checks/tests/a.py", "strict"), ("checks/style/b.py", "2")]), [], here)?.not_given.is_empty()
+    // Whoever keeps the rule keeps its files.
+    let other = plan_of(strict("must tests run true\n", [("checks/tests/a.py", "content")]), [], here)?
+    assert other.from.contains("\nmust tests run make\n") && other.from.contains("\ncame checks tests ${first.definition}\n")
+}
+
+test "what a definition keeps from its checks needs a yes, and is kept from the agent without one" {
+    let w = strict("secret hard.py\n", [])
+    let no = plan_of(w, [], .{})?
+    assert no.not_given.contains("secret hard.py") && no.from.contains("\nsecret hard.py\n") && !no.from.contains("\ncame secret ")
+    let yes = plan_of(w, ["secret hard.py"], .{ from: no.from.clone(), old: w.content() })?
+    assert yes.given.contains("secret hard.py") && yes.from.contains("\ncame secret hard.py\n") && plan_of(w, [], .{ from: yes.from.clone(), old: w.content() })?.from == yes.from
+    // It stays a wall for whoever doesn't say yes to its going, and is as agreed to as it was.
+    let less = strict("", [])
+    let held = plan_of(less, [], .{ from: yes.from.clone(), old: w.content() })?
+    assert held.from.contains("\nsecret hard.py\n") && held.from.contains("\ncame secret hard.py\n")
+    assert !plan_of(less, ["no longer secret hard.py"], .{ from: held.from.clone(), old: less.content() })?.from.contains("secret")
+}
+
+test "a part that a check asks is a part of the rule" {
+    let rule = "must mail part find ok\n"
+    let old = news("${rule}set find deep 3\n", "sees web\n", "1")
+    let here = Here { from: plan_of(old, ["all"], .{})?.from, old: old.content() }
+    for (lines, code) in [("${rule}set find deep 3\n", "2"), ("${rule}set find deep 4\n", "1")] { assert plan_of(news(lines, "sees web\n", code), [], here)?.not_given.len() == 1 }
+    // It may be the owner's rule that asks it.
+    let plain = news("set find deep 3\n", "sees web\n", "1")
+    let own = Here { from: plan_of(plain, ["all"], .{})?.from, old: plain.content(), settings: "format 2\nshould mail part find ok\n" }
+    assert plan_of(news("set find deep 3\n", "sees web\n", "2"), [], own)?.not_given.len() == 1 && plan_of(news("set find deep 3\n", "sees web\n", "2"), [], .{ settings: "format 2\n", ..own.clone() })?.not_given.is_empty()
+}
+
+test "going back says what is different, and asks where that can do harm" {
+    let then = news("set find to \"me\"\n", "secret mail\n", "1")
+    let now = news("set find to \"them\"\ndaily_limit 2\nquiet 22:00-08:00\n", "secret mail\n", "1")
+    let from = plan_of(then, ["all"], .{})?.from
+    let m = back_to("news", from, then.content(), .{ from: plan_of(now, ["all"], .{})?.from, old: now.content() })
+    assert m.plan.given == ["part find ${mark("1")}"].to_vec()
+    for what in ["daily_limit", "quiet"] { assert m.changes.any({ c => c.sign == "differs" && c.what == what }) }
+}
+
+test "nobody who builds on a base says what holds there" {
+    let base = "must tests run make\nmust mail part find ok\n"
+    for (lines, file) in [("", "checks/tests/unittest.py"), ("", "checks/spare/a.py"), ("", "parts/find.js"), ("set find to me\n", "x"), ("without part find\n", "x")] {
+        let why = wrong([("b/agent.md", head(base, "")), ("b/parts/find.js", "1"), ("b/parts/find.says", "sees web\n"), ("b/checks/spare/a.py", "1"), ("agents/news/agent.md", head("base ../../b\n$lines", "Hi.")), ("agents/news/$file", "2"), ("${if file.starts_with("parts/") { "agents/news" } else { "elsewhere" }}/parts/find.says", "sees web\n")])
+        assert why.contains("in its place")
+    }
 }
 
 test "less than before needs no yes, and no limit at all does" {
@@ -322,9 +397,9 @@ test "a plan is old as soon as anything it was made from is another" {
 test "going back says what is given again" {
     let w = news("run python3\n", "", "1")
     let (with, without) = (plan_of(w, ["all"], .{})?.from, plan_of(w, [], .{})?.from)
-    let back = plan_back("news", with, w.content(), .{ from: without.clone(), old: w.content() }).plan
+    let back = back_to("news", with, w.content(), .{ from: without.clone(), old: w.content() }).plan
     assert back.given.len() == 2 && back.from == with
-    let other = plan_back("news", without, w.content(), .{ from: with.clone(), old: w.content() }).plan
+    let other = back_to("news", without, w.content(), .{ from: with.clone(), old: w.content() }).plan
     assert other.given.is_empty() && other.gone.len() == 2
 }
 

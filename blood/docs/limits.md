@@ -84,7 +84,11 @@ A running harness also uses these:
 - **A deletion is only as good as the agent.** If it says that something is gone and hasn't used `forget`, the words can come up again.
 - **`forget` takes words out of an agent's sight and not off the disk.** Only `harness remove` does that, for the whole agent.
 
-- **A check runs the work that it checks.** Code that is made to deceive its own test can do so, because both run in one process. The history of a repository isn't in the copy, so a check can't use `git`.
+- **A check runs the work that it checks.** Code that is made to deceive its own test can do so, because both run in one process. The history of a repository isn't in the copy, so a check can't use `git`. Code beside a test can also print what a test runner prints.
+- **A verdict knows the checker as far as its line names it.** Of a program and of each absolute path in the line, it notices when one is replaced. It doesn't see what such a program loads by itself, or a path inside quotes, as in `bash -c "/opt/x"`.
+- **What a part saw outside may be different by now.** The verdict says "holds as of when it was asked".
+- **Letters from another alphabet that look like ours aren't noticed.** An agent can write a line that looks like the verdict with a Cyrillic "е" in it. `harness proof` and the field `proof` can't be imitated.
+- **`same` is about one turn.** The next one starts from how things are then.
 - **Workers are held to a `must` only once.** A worker is held to the lines in its own task when it is done, and with a copy of its own (`git yes`) to yours as well. What a later one breaks shows only in what you asked of the whole, unless you add [the check `delegation`](../checks/delegation/README.md).
 - **Files of your checks aren't secret from the work that they check.** They lie beside it while a check runs, and what the check prints when it fails goes back to the agent. A program that an agent wrote could read and print them there. No agent can open them, and no line that an agent writes for a worker gets them. A test that has to stay secret belongs behind a program or a part of yours that only says yes or no.
 - **What workers reported isn't in `.did.json`.** A check that wants to know has to bring a part of its own.

@@ -999,3 +999,17 @@ Somebody who hadn't written them looked for what the packs promise and don't kee
 **"It failed" is a claim too.** Half an answer counted as a no, so the mail went out again. Only a whole answer says anything. The rest is "nobody knows", and then one looks.
 
 **Somebody else's words come in by the side door.** We guard what people write. They also got in as a display name, the name of a file, a folder or a server, and as the text of an error. A tool that is spared the reader may say only what stands in its own source.
+
+## What judges, and what it is about (26 December 2026)
+
+Somebody who hadn't built it attacked the word "verified" and what comes with an agent from Git, and found 18 holes. While we closed those, we found 16 more of the same kinds. Most gave a "verified" that wasn't true. They had three things in common.
+
+**Nobody asked whose file judges.** Files for a check were found by its name. So a definition could bring a `unittest.py` for a rule that the owner had written, and an update could empty a test while its line stayed the same. Now whoever's rule it is says what judges by it, and other files, another part or
+something that is hidden from a check are another rule, which needs a yes.
+
+**The verdict was about one thing and the look was at another.** A digest was taken, and then `same` and `file` looked at the folder as it was a moment later. A file in `target` wasn't in the digest at all. A link was known by where it leads, and not by what is there. The worst one was ours to find: when a worker was through, its agent's turn went on,
+and "as it was when the turn began" was noted down anew, with what the worker had changed. Now each look is at the copy that the digest is of, and what a rule names is part of the digest.
+
+**A list of what to look for always lacks something.** The search for our own line knew the line and no invisible sign in it. The list of words for "no tests" knew five runners. The search looks only at the letters now, and so needs no list of signs. For the runners it is still a list, with more words and a rule for numbers. It will lack one again.
+
+One repair would have made a hole itself. We told `same` how things were from a note on the disk, and a note from an older turn would have done as well. So the note counts only if its digest is the one that the turn began with.

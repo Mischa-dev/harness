@@ -17,6 +17,8 @@ priv fn export(root: str, s: Said) needs { Hands, harness.defs.Trees } fails { h
         if l.name == "part" { continue }
         w.lines.retain { o => harness.defs.key_of(o) != harness.defs.key_of(l) && (k.many || o.name != l.name) }
         w.lines.push(l.clone())
+        // What came for a rule of that name was never for this one.
+        if l.name == "must" || l.name == "should" { let check = l.value.split(" ")[0].clone(); w.files.retain { f => !f.path.starts_with("checks/$check/") } }
     }
     // Parts of the owner's own go along, with what they need written beside them.
     for l in harness.settings.read("settings", text_at("$folder/settings")?) {
@@ -127,10 +129,10 @@ priv fn clean(root: str, really: bool) needs { Hands } fails { harness.settings.
     defer std.sys.Fs.close_quiet(move turn)
     let needed: Vec<str> = []
     for folder in ["agents", "away"] { for e in std.sys.Fs.list("$root/$folder") catch { _ => [] } {
-        needed.push(harness.defs.noted(text_at("$root/$folder/${e.name}/from")?, "definition"))
+        needs(text_at("$root/$folder/${e.name}/from")?, mut needed)
         let old = [n.name.clone() for n in (std.sys.Fs.list("$root/$folder/${e.name}/earlier") catch { _ => [] })]
         harness.small.sort(mut old) { a, b => a.len() > b.len() || a.len() == b.len() && a > b }
-        for i in 0..std.num.min<u64>(old.len(), KEPT) { needed.push(harness.defs.noted(text_at("$root/$folder/${e.name}/earlier/${old[i]}")?, "definition")) }
+        for i in 0..std.num.min<u64>(old.len(), KEPT) { needs(text_at("$root/$folder/${e.name}/earlier/${old[i]}")?, mut needed) }
     } }
     let gone: Vec<str> = []
     for e in std.sys.Fs.list("$root/definitions") catch { _ => [] } { if !needed.contains(e.name) { gone.push("$root/definitions/${e.name}") } }
@@ -141,6 +143,11 @@ priv fn clean(root: str, really: bool) needs { Hands } fails { harness.settings.
         say("$g${if g.ends_with("/cache") { ", which can be fetched again" } else { "" }}\n")
     }
     say(if really { "All of this is gone.\n" } else { "No agent needs these. `harness agent clean --yes` deletes them.\n" })
+}
+
+priv fn needs(from: str, mut out: Vec<str>) {
+    out.push(harness.defs.noted(from, "definition"))
+    for (_, of) in harness.defs.held_in(from) { out.push(of.clone()) }
 }
 
 /// Looks for what is missing, damaged or left over. It changes nothing.
@@ -158,6 +165,7 @@ priv fn doctor(root: str, name: str) -> u8 needs { Hands, harness.defs.Trees } f
             if stored(root, definition) is .None {
                 said.push("What it is made of, $root/definitions/$definition, was changed or is gone. Its parts and what it is told to be may not be what you agreed to. `harness agent update $a` gets it again")
             } else {
+                for (check, of) in harness.defs.held_in(from) { if stored(root, of) is .None { said.push("The check $check goes by files in $root/definitions/$of, and that was changed or is gone, so it can't tell. `harness agent give $a \"checks $check\"` takes those of now") } }
                 let w = whole_of(root, from)?
                 let here = here_of(root, a, [l.value.clone() for l in w.lines if l.name == "run"])?
                 for c in harness.defs.plan("give", a, harness.defs.noted(from, "source"), harness.defs.noted(from, "commit"), w, [], [], here)?.changes {
