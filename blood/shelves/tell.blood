@@ -1,6 +1,7 @@
 /// What would be different, and what is here and wrong. Neither changes anything.
 namespace harness.shelves
 
+@inline(never)
 fn differs(root: str, text: str) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
     let n = named(text)?
     let all = [t.clone() for t in things_in(root) if t.name == n.name]
@@ -13,8 +14,8 @@ fn differs(root: str, text: str) -> u8 needs { Machine } fails { Wrong, std.sys.
     say("${n.name}, $from and ${p.version.text()} of the shelf ${stock.shelf.name}\n\n")
     if t.kind == "part" {
         let (new, same) = (lines_of(part_in(folder, p.name)?), true)
-        for l in new { if !t.lines.contains(l) { same = false; say("new      ${harness.line.one_line(harness.small.swap(l, "\t", ": "))}\n") } }
-        for l in t.lines { if l != "" && !new.contains(l) { same = false; say("no more  ${harness.line.one_line(harness.small.swap(l, "\t", ": "))}\n") } }
+        for l in new { if !t.lines.contains(l) { same = false; say("new      ${shown(l)}\n") } }
+        for l in t.lines { if l != "" && !new.contains(l) { same = false; say("no more  ${shown(l)}\n") } }
         if same { say("What it adds, sees and may do is the same.\n") }
     }
     let new = "$folder/${last_of(t.path)}"
@@ -25,11 +26,12 @@ fn differs(root: str, text: str) -> u8 needs { Machine } fails { Wrong, std.sys.
     let said = std.text.from_utf8_lossy(ran.out.view_of())
     // Where it lies says nothing, and which version it is does.
     said = harness.small.swap(harness.small.swap(said, t.path, "$from/${last_of(t.path)}"), new, "${p.version.text()}/${last_of(t.path)}")
-    say(if said == "" { "\nNot one byte of its files is another.\n" } else { "\n${harness.line.plain(said)}" })
+    say(if said == "" { "\nNot one byte of its files is another.\n" } else { "\n${harness.line.spelled(said)}" })
     0
 }
 
 /// Everything that is here, with what is wrong about it. `doctor` also has each part say what it is, in its sandbox.
+@inline(never)
 fn audit(root: str, deep: bool) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
     let book = Book.read(root)?
     let (all, agents) = (things_in(root), agents_in(root))
@@ -79,7 +81,7 @@ fn audit(root: str, deep: bool) -> u8 needs { Machine } fails { Wrong, std.sys.I
             if ran.exit != 0 { bad.push("it can't say what it is: ${harness.line.brief_in(ran.said, 600)}") }
         }
         say("${harness.line.one_line(t.called())}  ${harness.line.one_line(from)}  [${if who.is_empty() { "nobody" } else { std.text.join(who, ", ") }}]\n")
-        for l in t.lines { if t.kind == "part" && !l.starts_with("It adds\t") && l != "" { say("  ${harness.line.one_line(harness.small.swap(l, "\t", ": "))}\n") } }
+        for l in t.lines { if t.kind == "part" && !l.starts_with("It adds\t") && l != "" { say("  ${shown(l)}\n") } }
         for b in bad { say("  WRONG  $b.\n") }
         for x in news { say("  $x.\n") }
         say("\n")
@@ -95,3 +97,6 @@ priv fn what_then(root: str, t: Thing, mark: str) -> str needs { std.sys.Fs } {
     let agreed_to = if t.came() is .Some(c) { earlier(root, t.key()).any({ e => e.mark == c.mark }) } else { false }
     "If it was you, harness part add ${t.name} shows it and asks. If not, ${if agreed_to { "harness part rollback ${t.name}" } else if t.came() is .Some(c) { "harness part remove ${t.name} and harness part add ${c.shelf}/${t.name}@${c.version.text()}" } else { "harness part remove ${t.name}" }}"
 }
+
+/// `It may: read from a.example`
+priv fn shown(line: str) -> str { harness.line.one_line(harness.small.swap(line, "\t", ": ")) }
