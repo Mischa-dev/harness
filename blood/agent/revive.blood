@@ -18,32 +18,28 @@ pub fn save_life(name: str) -> Option<Saved> needs { harness.store.Shelf } fails
     .Some(out)
 }
 
-/// Puts it into the store. `made` is when the backup was, and `offset` says how the clock of the owner stands now. Answers what was
+/// Puts it into the store. `made` is when the backup was. Answers what was
 /// open, in words for the owner, or `.None` if there is somebody by that name.
-pub fn revive(saved: Saved, made: i64, now: i64, offset: i32) -> Option<Vec<str>> needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, Unreadable } {
-    let (s, count, long): (harness.core.State, u32, u64) = (.{}, 0, 0)
+pub fn revive(saved: Saved, made: i64, now: i64) -> Option<Vec<str>> needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, Unreadable } {
+    let (s, count): (harness.core.State, u32) = (.{}, 0)
     let life = [harness.store.Past { before: p.before, body: p.body.clone() } for p in saved.life]
-    for p in life { long += p.body.len(); each_entry(p.body.view_of()) { e => s.apply(e); count += 1 }? }
+    for p in life { each_entry(p.body.view_of()) { e => s.apply(e); count += 1 }? }
     let letters: Vec<harness.core.Event> = []
-    for l in saved.letters { if unpack_event(l.view_of()) is .Some(e) { letters.push(e) } }
-    let (events, open) = cut_off(s, letters, harness.core.boss_of(saved.name) != saved.name, made, now, offset)
+    for l in saved.letters { letters.append_move(unpack_events(l.view_of())) }
+    let (events, open) = cut_off(s, letters, harness.core.boss_of(saved.name) != saved.name, made, now)
     let body = std.bytes.Bytes.new()
     for e in events { pack(.{ at: now, event: e.clone() }, mut body) }
     life.push(.{ before: count, body })
-    if !harness.store.Shelf.born(saved.name, 1, life, [])? { return .None }
-    // As for a copy, its state is made now. And it is looked at once when the harness starts, to see what comes next.
-    if read(saved.name, true)? is .Some(a) { a.unmarked = long; a.rest(1) catch { _ => {} } }
-    .Some(open)
+    // It is woken once when the harness starts, to see what comes next. That also makes its state and its marks.
+    if harness.store.Shelf.born(saved.name, 1, life, [])? { .Some(open) } else { .None }
 }
 
 /// What has to be written into its life, and what was open. A worker has nobody left who waits for it.
-fn cut_off(state: harness.core.State, letters: Vec<harness.core.Event>, works: bool, made: i64, now: i64, offset: i32) -> (Vec<harness.core.Event>, Vec<str>) {
-    let s = state.clone()
-    let out: Vec<harness.core.Event> = []
-    // The clocks may have been changed since. Eight in the morning is still eight.
-    if s.parts.clock is .Some(was) && was != offset { s.apply(.{ at: now, event: .Clocked { offset } }); out.push(.Clocked { offset }) }
+fn cut_off(s: harness.core.State, letters: Vec<harness.core.Event>, works: bool, made: i64, now: i64) -> (Vec<harness.core.Event>, Vec<str>) {
+    // Times are by the clock as it was. If that was changed since, the agent moves them when it wakes, as it always does.
+    let offset = s.parts.clock ?? 0
     let open = what_is_open(s, letters)
-    out.push(.Parted { from: "" })
+    let out: Vec<harness.core.Event> = [.Parted { from: "" }]
     if works { return (out, []) }
     for d in s.due {
         if d.at > now { out.push(.Planned { due: d.clone() }); continue }
@@ -52,6 +48,7 @@ fn cut_off(state: harness.core.State, letters: Vec<harness.core.Event>, works: b
         out.push(.Laid { due: d.clone() })
     }
     for d in s.parts.paused { out.push(.Laid { due: d.clone() }) }
+    if s.parts.clock is .Some(_) { out.push(.Clocked { offset }) }
     let text = "You were brought back on ${harness.core.clock_text(now + offset.to_i64() * 60_000)} from a backup made on ${harness.core.clock_text(made + offset.to_i64() * 60_000)}. You know nothing of what happened in between, and what was open may have been done by now. Ask your owner before you go on with any of it, and before you do again what you may have done then."
     for o in open { text.push("\n- $o") }
     // It is told, and it still has the note when that conversation is put away.

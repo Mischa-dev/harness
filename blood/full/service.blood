@@ -16,14 +16,14 @@ struct Unit { name: str, path: str, text: str, now: str }
 
 fn Unit.is_new(u: Unit) -> bool { u.now != u.text }
 
-fn service_command(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.sys.IoError, Oops } {
+fn service_command(root: str, args: Vec<str>) -> u8 needs { Plain } fails { std.sys.IoError, Oops } {
     if args.len() != 1 { fail oops(SERVICE.trim()) }
     match args[0] { "install" => install_service(root)?, "status" => return service_status(root)?, "remove" => remove_service(root)?, _ => fail oops(SERVICE.trim()) }
     0
 }
 
 /// Stops it and runs it again, the way it runs now.
-fn restart(root: str) needs { Machine } fails { std.sys.IoError, Oops } {
+fn restart(root: str) needs { Plain } fails { std.sys.IoError, Oops } {
     let is_running = answers(socket_of(root))
     // One that systemd looks after would otherwise go on without it.
     let there = units_there(root)
@@ -35,7 +35,7 @@ fn restart(root: str) needs { Machine } fails { std.sys.IoError, Oops } {
     say("Running.\n")
 }
 
-priv fn install_service(root: str) needs { Machine } fails { std.sys.IoError, Oops } {
+priv fn install_service(root: str) needs { Plain } fails { std.sys.IoError, Oops } {
     if !std.sys.Fs.exists("$root/settings")? { fail oops("There is no harness here yet. Make one with `harness init`.") }
     if !has_systemd() { fail oops("There is no systemd here, or it doesn't look after the programs of users. Have `harness start` run at the start of the machine in the way that this one has, with HARNESS_HOME=$root. With cron that is the line\n\n  @reboot harness up") }
     let units = units_for(root)?
@@ -67,7 +67,7 @@ priv fn install_service(root: str) needs { Machine } fails { std.sys.IoError, Oo
 
 const LINGER: str = "\nIt starts when you sign in. To have it run from the start of the machine, and after you sign out:\n\n  loginctl enable-linger"
 
-priv fn service_status(root: str) -> u8 needs { Machine } fails { std.sys.IoError, Oops } {
+priv fn service_status(root: str) -> u8 needs { Plain } fails { std.sys.IoError, Oops } {
     let there = units_there(root)
     if there.is_empty() { say("Nothing starts it after the machine was off. harness service install\n"); return 1 }
     let wanted = units_for(root)?
@@ -84,7 +84,7 @@ priv fn service_status(root: str) -> u8 needs { Machine } fails { std.sys.IoErro
     if fine { 0 } else { 1 }
 }
 
-priv fn remove_service(root: str) needs { Machine } fails { std.sys.IoError, Oops } {
+priv fn remove_service(root: str) needs { Plain } fails { std.sys.IoError, Oops } {
     let there = units_there(root)
     if there.is_empty() { say("There is nothing to take away.\n"); return }
     for u in there { say("Goes away: ${u.path}\n") }
@@ -104,7 +104,7 @@ priv fn unit_folder() -> str needs { std.sys.Env } {
 }
 
 /// What there should be.
-priv fn units_for(root: str) -> Vec<Unit> needs { Machine } fails { std.sys.IoError, Oops } {
+priv fn units_for(root: str) -> Vec<Unit> needs { Plain } fails { std.sys.IoError, Oops } {
     let path = std.sys.Env.var("PATH") ?? "/usr/local/bin:/usr/bin:/bin"
     let root = std.sys.Fs.resolve(root)?
     let out = [unit_at(MAIN, main_unit(root, beside("harness")?, path)?)]
@@ -184,7 +184,7 @@ priv fn ran(program: str, args: Vec<str>) -> Option<std.sys.BytesOutput> needs {
 }
 
 /// Asks systemd for something, and says what it answered if it wouldn't.
-priv fn systemd(args: Vec<str>) needs { Machine } fails { Oops } {
+priv fn systemd(args: Vec<str>) needs { Plain } fails { Oops } {
     let all: Vec<str> = ["--user"]
     for a in args { all.push(a.clone()) }
     let .Some(out) = ran("systemctl", all) else { fail oops("There is no `systemctl` here.") }
@@ -202,7 +202,7 @@ priv fn lingers() -> bool needs { std.sys.Env, std.sys.Process } {
     ran("loginctl", args) is .Some(out) && std.text.from_utf8_lossy(out.stdout).trim() == "yes"
 }
 
-priv fn wait_for(root: str) needs { Machine } fails { Oops } {
+priv fn wait_for(root: str) needs { Plain } fails { Oops } {
     for _ in 0..1_000u64 { if answers(socket_of(root)) { return }; std.sys.Clock.sleep(std.time.nanos(10_000_000)) }
     fail oops("systemd started it, and it doesn't answer. Why: journalctl --user -u harness")
 }

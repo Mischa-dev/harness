@@ -1,0 +1,122 @@
+namespace harness.shelves
+
+fn v(minor: u64) -> Version { Version { major: 1, minor } }
+
+fn made(name: str, minor: u64, needs: Vec<(str, Version)>) -> Package { Package { name: name.clone(), version: v(minor), kind: "part", about: "x", api: 1, needs: needs.clone(), size: 1, sum: "0" } }
+
+/// The same thing said in another way, for three names with up to two versions each. `wants[p][q]` is that package `p` names package `q`.
+struct World { all: Vec<Package>, wants: Vec<Vec<bool>> }
+
+/// What has to be there: for each name the largest version that can be reached from `roots` over what anybody names, and of those the smallest set
+/// that has what was asked for and all that its own members name.
+fn World.right(w: World, roots: Vec<u64>, asked: str) -> Vec<(str, Version)> {
+    let n = w.all.len()
+    let reach = w.wants.clone()
+    for k in 0..n { for i in 0..n { for j in 0..n { if reach[i][k] && reach[k][j] { reach[i][j] = true } } } }
+    let names: Vec<str> = ["a", "b", "c"]
+    let tops: Vec<Option<u64>> = []
+    for m in names {
+        let best: Option<u64> = .None
+        for q in 0..n { if w.all[q].name == m && roots.any({ r => r == q || reach[r][q] }) { best = .Some(q) } }
+        tops.push(best)
+    }
+    // Of all sets of names those that are closed, and what is in every one of them.
+    let common = [true, true, true]
+    for set in 0..8u64 {
+        let closed = true
+        for i in 0..3u64 {
+            if names[i] == asked && !has(set, i) { closed = false }
+            if !has(set, i) { continue }
+            let Option.Some(p) = tops[i] else { closed = false; continue }
+            for q in 0..n { for j in 0..3u64 { if w.wants[p][q] && w.all[q].name == names[j] && !has(set, j) { closed = false } } }
+        }
+        if closed { for i in 0..3u64 { if !has(set, i) { common[i] = false } } }
+    }
+    let out: Vec<(str, Version)> = []
+    for i in 0..3u64 { if common[i] && tops[i] is .Some(p) { out.push((names[i].clone(), w.all[p].version)) } }
+    out
+}
+
+priv fn has(set: u64, i: u64) -> bool { (set >> i) & 1 == 1 }
+
+/// Whether some order has each after all that it needs.
+fn World.can_be_ordered(w: World, right: Vec<(str, Version)>) -> bool {
+    [[0u64, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]].any { order =>
+        let fits = true
+        for r in right { if find(w.all, r.0, r.1) is .Some(p) { for n in p.needs { if place_in(order, n.0) > place_in(order, r.0) { fits = false } } } }
+        fits
+    }
+}
+priv fn place_in(order: [u64; 3], name: str) -> u64 { let i: u64 = if name == "a" { 0 } else if name == "b" { 1 } else { 2 }; order[i] }
+
+test "what is taken is what the definition says, for every small shelf" {
+    // a 1.0, b 1.0, b 1.1, c 1.0 and c 1.1. Each names of each other one nothing or one of its versions.
+    let versions: Vec<(str, u64)> = [("a", 0), ("b", 0), ("b", 1), ("c", 0), ("c", 1)]
+    let (worlds, circles, more): (u64, u64, u64) = (0, 0, 0)
+    for code in 0..9u64 * 6 * 6 * 6 * 6 {
+        let left = code
+        let w = World { all: [], wants: [[false, false, false, false, false] for _ in 0..5u64] }
+        for i in 0..5u64 {
+            let needs: Vec<(str, Version)> = []
+            for other in ["a", "b", "c"] { if other != versions[i].0 {
+                let ways: u64 = if other == "a" { 2 } else { 3 }
+                let way = left % ways
+                left = left / ways
+                if way > 0 {
+                    needs.push((other.clone(), v(way - 1)))
+                    for j in 0..5u64 { if versions[j].0 == other && versions[j].1 == way - 1 { w.wants[i][j] = true } }
+                }
+            } }
+            w.all.push(made(versions[i].0, versions[i].1, needs))
+        }
+        // Nothing is here, or b, or b that is pinned.
+        for here in 0..3u64 {
+            worlds += 1
+            let have: Vec<Have> = if here == 0 { [] } else { [Have { name: "b", version: v(0), pinned: here == 2 }] }
+            let right = w.right(if here == 0 { [0] } else { [0, 1] }, "a")
+            let got: Result<Vec<Pick>, Wrong> = try choose(w.all, have, [Want { name: "a", version: v(0) }])
+            let held = here == 2 && right.any({ r => r.0 == "b" && r.1 != v(0) })
+            if !w.can_be_ordered(right) || held { circles += 1; assert got is .Err(_); continue }
+            let .Ok(got) = move got else { assert false; return }
+            let taken = [(g.name.clone(), g.version) for g in got]
+            for r in right { assert taken.contains(r) }
+            for g in got { assert g.here == (here > 0 && g.name == "b" && g.version == v(0)) }
+            for i in 0..taken.len() {
+                assert right.contains(taken[i])
+                // What it needs is there before it.
+                if find(w.all, taken[i].0, taken[i].1) is .Some(p) { for n in p.needs { assert taken.view_of()[..i].any({ t => t.0 == n.0 && t.1 >= n.1 }) } }
+            }
+            if taken.len() == 3 { more += 1 }
+            // A newer one that nobody names changes nothing.
+            let newer = w.all.clone()
+            newer.push(made("b", 9, [("c", v(1)), ("a", v(0))]))
+            newer.push(made("c", 9, []))
+            let again = choose(newer, have, [Want { name: "a", version: v(0) }])?
+            assert [(g.name.clone(), g.version) for g in again] == taken
+        }
+    }
+    assert worlds == 34_992 && circles > 1_000 && more > 1_000
+}
+
+fn one(name: str) -> Vec<Want> { [Want { name: name.clone(), version: v(0) }] }
+
+fn why(all: [Package], have: [Have], asked: [Want]) -> str {
+    let got: Result<Vec<Pick>, Wrong> = try choose(all, have, asked)
+    if got is .Err(e) { e.why.clone() } else { "" }
+}
+
+test "whoever can't have it hears who wanted what" {
+    let two = Package { version: Version { major: 2 }, ..made("goals", 0, []) }
+    let all = [made("day", 0, [("goals", v(1)), ("mail", v(0))]), made("mail", 0, [("goals", Version { major: 2 })]), made("goals", 0, []), made("goals", 1, []), two, made("week", 0, [("goals", v(1))]), made("lost", 0, [("goals", v(7))]), made("x", 0, [("y", v(0))]), made("y", 0, [("x", v(0))])]
+    assert why(all, [], one("day")) == "day 1.0.0 needs goals 1.1.0, and mail 1.0.0 needs goals 2.0.0. Those don't go together, because their first number differs"
+    assert why(all, [], one("x")) == "these need each other in a circle: x, which needs y, which needs x"
+    assert why(all, [], one("lost")) == "lost 1.0.0 needs goals 1.7.0, and the shelf has no such version"
+    assert why(all, [Have { name: "goals", version: v(0), pinned: true }], one("week")) == "week 1.0.0 needs goals 1.1.0, and it is pinned at another version. `harness part unpin goals` lets it go"
+    assert why(all, [Have { name: "week", version: v(0) }], one("goals")) == "you asked for goals 1.0.0, and week 1.0.0 needs goals 1.1.0"
+    assert why(all, [], one("week")) == "" && why(all, [Have { name: "gone", version: v(3) }], one("week")) == ""
+}
+
+test "a chain without an end is no reason to wait" {
+    let all = [made("a$i", 0, [("a${i + 1}", v(0))]) for i in 0..6_000u64]
+    assert why(all, [], one("a5000")).contains("the shelf has no such version") && why(all, [], one("a0")).contains("more than 2000 packages")
+}

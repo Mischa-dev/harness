@@ -37,7 +37,7 @@ harness                                 # asks whose model and which, tries it, 
 | it in a script | `echo "What changed?" \| harness ask`, with `--file PATH` for a file |
 | no questions at the start | `harness init anthropic MODEL < key` |
 | to change something | `harness set quiet 22:00-08:00`, or [any other setting](docs/settings.md) |
-| what you had in Hermes or OpenClaw | `harness import ~/.hermes` |
+| what you had in Hermes, OpenClaw, Codex or Claude Code | `harness import ~/.hermes --preview`, then without `--preview` |
 | to try something out | `harness copy ada try`: another agent that knows and remembers the same |
 | it there after the machine was off | [`harness service install`](docs/building.md#8-have-it-there-every-day) |
 | to be safe when the disk breaks | `harness backup FILE`, and [`harness restore FILE`](docs/moving.md#a-backup) |

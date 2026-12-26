@@ -150,7 +150,12 @@ class Home:
         if self.host: self.host.terminate(); self.host.wait()
         self.host = None
     def close(self):
-        self.stop(); self.provider.close()
+        self.stop()
+        # `harness new` and talking start one of their own, which would go on for ever without its folder.
+        if os.path.exists(self.path + "/harness.sock"):
+            try: self.run("stop")
+            except subprocess.TimeoutExpired: print("a harness didn't stop:", self.path)
+        self.provider.close()
         if self.provider.trouble: print("the pretend model broke:", self.provider.trouble)
         shutil.rmtree(os.path.dirname(self.path))
 

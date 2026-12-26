@@ -42,7 +42,7 @@ fn down(root: str, mut a: harness.agent.Agent) -> u64
 
 /// Does one of the things below with an open host, someone called `a` in it, and a broker that listens.
 fn with_host(what: str)
-    needs { Timers, harness.net.Traffic, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix, std.sys.Random, harness.net.Host } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Busy, harness.store.Corrupt } {
+    needs { Timers, Watcher, harness.net.Traffic, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix, std.sys.Random, harness.net.Host } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Busy, harness.store.Corrupt } {
     let dir = std.test.TempDir.with_prefix("host")?
     defer std.test.TempDir.close(move dir)?
     let root = dir.join("h")?
@@ -61,7 +61,7 @@ fn with_host(what: str)
                 "urgent" => urgent(root, mut a)?
                 "broken" => broken(root, mut a)?
                 "given_up" => given_up(root, mut a)?
-                "halted" => halted(root, mut a)?
+                "halted" => halted(root, a)?
                 "twice" => twice(root, mut a)?
                 "many" => many(root)?
                 "cut" => cut(root, mut a)?
@@ -94,7 +94,7 @@ fn cut(root: str, mut a: harness.agent.Agent) needs { Office, harness.store.Shel
     assert out == 1 && left == 0
 }
 
-test "words that come right after a question was sent cut it" { provide { Timers, std.sys.Host } { provide { harness.net.Usual } { with_host("cut")? } } }
+test "words that come right after a question was sent cut it" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("cut")? } } }
 
 /// A life of one message, as it was kept before there was a store.
 fn old_log(path: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
@@ -136,7 +136,7 @@ fn urgent(root: str, mut a: harness.agent.Agent)
     assert a.state().messages.any { m => m.parts.any { p => p is .Text(t) && t.contains("URGENT") } }
 }
 
-test "something urgent isn't left out when the next model is asked" { provide { Timers, std.sys.Host } { provide { harness.net.Usual } { with_host("urgent")? } } }
+test "something urgent isn't left out when the next model is asked" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("urgent")? } } }
 
 fn broken(root: str, mut a: harness.agent.Agent)
     needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, harness.agent.Unreadable } {
@@ -152,7 +152,7 @@ fn broken(root: str, mut a: harness.agent.Agent)
     assert Office.next_model("a") == 0
 }
 
-test "nobody goes round and round when no model can be asked" { provide { Timers, std.sys.Host } { provide { harness.net.Usual } { with_host("broken")? } } }
+test "nobody goes round and round when no model can be asked" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("broken")? } } }
 
 fn given_up(root: str, mut a: harness.agent.Agent)
     needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, harness.agent.Unreadable } {
@@ -164,7 +164,7 @@ fn given_up(root: str, mut a: harness.agent.Agent)
     assert !Office.work(2, 4).wake.contains(desk)
 }
 
-test "whoever can't be woken isn't woken again at once" { provide { Timers, std.sys.Host } { provide { harness.net.Usual } { with_host("given_up")? } } }
+test "whoever can't be woken isn't woken again at once" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("given_up")? } } }
 
 fn twice(root: str, mut a: harness.agent.Agent)
     needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, harness.agent.Unreadable } {
@@ -184,19 +184,21 @@ fn twice(root: str, mut a: harness.agent.Agent)
     assert Office.cuts() == [n]
 }
 
-test "a message that comes again while its answer is on the way cuts nothing" { provide { Timers, std.sys.Host } { provide { harness.net.Usual } { with_host("twice")? } } }
+test "a message that comes again while its answer is on the way cuts nothing" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("twice")? } } }
 
-fn halted(_root: str, mut _a: harness.agent.Agent)
+fn halted(_root: str, a: harness.agent.Agent)
     needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, harness.agent.Unreadable } {
     let _ = Office.leave("a", said("1", "first question"))
     let w = Office.work(1, 4)
     assert w.wake.any { i => i != CHORES }
     assert !Office.stopped("a")
-    let _ = Office.post(["a"], .Halted)
+    assert Office.post(["a"], [.Resumed, .Halted]) == 1
     assert Office.stopped("a")
+    // Killed at any point, all of it is there or nothing.
+    assert harness.store.Shelf.letters(a.last().head.key, 0)?.len() == 1
 }
 
-test "a stop to many stops whoever is awake" { provide { Timers, std.sys.Host } { provide { harness.net.Usual } { with_host("halted")? } } }
+test "a stop to many stops whoever is awake" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("halted")? } } }
 
 fn removed(_root: str, mut _a: harness.agent.Agent)
     needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, harness.agent.Unreadable } {
@@ -215,9 +217,9 @@ fn removed(_root: str, mut _a: harness.agent.Agent)
     assert text.contains("NEW task") && !text.contains("old task")
 }
 
-test "whoever is removed takes their workers along" { provide { Timers, std.sys.Host } { provide { harness.net.Usual } { with_host("removed")? } } }
+test "whoever is removed takes their workers along" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("removed")? } } }
 
-test "a start takes in every folder, and those with a past come with it" { provide { Timers, std.sys.Host } { provide { harness.net.Usual } { with_host("many")? } } }
+test "a start takes in every folder, and those with a past come with it" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("many")? } } }
 
 /// What somebody was told.
 fn heard(name: str) -> str needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
@@ -227,7 +229,7 @@ fn heard(name: str) -> str needs { harness.store.Shelf } fails { std.sys.IoError
     text
 }
 
-fn tell(name: str, words: str) -> u64 needs { Office } { Office.post([name.clone()], said(words, words)) }
+fn tell(name: str, words: str) -> u64 needs { Office } { Office.post([name.clone()], [said(words, words)]) }
 
 fn folder(root: str, name: str, life: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all("$root/agents/$name")?
@@ -290,7 +292,7 @@ test "whoever was asked for by an old name is found by the new one" {
     provide { std.sys.Host } { b.close() }
 }
 
-test "somebody keeps their life under another name" { provide { Timers, std.sys.Host } { provide { harness.net.Usual } { with_host("renamed")? } } }
+test "somebody keeps their life under another name" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("renamed")? } } }
 
 fn same(root: str) needs { Office, harness.store.Shelf, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable } {
     folder(root, "ada", "")?
@@ -333,10 +335,10 @@ fn same(root: str) needs { Office, harness.store.Shelf, std.sys.Fs, std.sys.Cloc
     assert heard("eve")?.contains("one") && heard("bea")? == "nobody"
 }
 
-test "two never have the same life" { provide { Timers, std.sys.Host } { provide { harness.net.Usual } { with_host("same")? } } }
+test "two never have the same life" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("same")? } } }
 
 test "an alarm goes off at its time of day, once, and not after it was put off" {
-    provide { Timers, std.sys.Host } {
+    provide { Timers, Watcher, std.sys.Host } {
         let poller = std.sys.Poll.open()?
         defer { let _ = try std.sys.Poll.close(mut poller) }
         let alarm = Alarm.open()?

@@ -1,0 +1,262 @@
+/// YAML as people write settings, which is how Hermes keeps them, and the heads of skills. What refers to something else, such
+/// as `&` and `*`, tags, and keys that aren't words are refused with their line instead of guessed at.
+namespace harness.moving
+
+pub fn yaml_in(text: str) -> std.json.Value fails { Bad } {
+    let c = Chars.of(harness.small.swap(text, "\r\n", "\n"))?
+    let out = ""
+    c.over_empty()?
+    if c.sees("---") && ends_word(c.then(3)) { c.at += 3; c.over_empty()? }
+    if c.now() == 0 { out.push("{}") } else { c.block(mut out)? }
+    c.over_empty()?
+    if c.sees("...") { c.at += 3; c.over_empty()? }
+    if c.now() != 0 { fail c.bad(if c.sees("---") { "there is more than one document" } else { "this line is further in or out than what it belongs to" }) }
+    parsed(c, out)?
+}
+
+priv fn ends_word(b: u8) -> bool { b == 0 || b == ' ' || b == '\n' || b == '\t' }
+
+/// To the next thing that says something, over empty lines and comments.
+priv fn Chars.over_empty(mut c: Chars) fails { Bad } {
+    loop {
+        match c.now() {
+            ' ' | '\n' => { c.at += 1 }
+            '\t' => {
+                // Only a line with nothing else may have one in front.
+                let back = c.at
+                c.over_spaces()
+                if c.now() != 0 && c.now() != '\n' && c.now() != '#' && c.text(c.line(), back).trim() == "" { c.at = back; fail c.bad("there is a tab in front, where only spaces count") }
+            }
+            '#' => { if c.at > 0 && !ends_word(c.s[c.at - 1]) { return }; c.over_line() }
+            _ => return
+        }
+    }
+}
+
+priv fn Chars.line(c: Chars) -> u64 { let i = c.at; while i > 0 && c.s[i - 1] != '\n' { i -= 1 }; i }
+priv fn Chars.column(c: Chars) -> i64 { (c.at - c.line()).to_i64() }
+priv fn Chars.dash(c: Chars) -> bool { c.now() == '-' && ends_word(c.then(1)) }
+priv fn Chars.ends_here(c: Chars) -> bool { c.now() == 0 || c.column() == 0 && (c.sees("---") || c.sees("...")) && ends_word(c.then(3)) }
+
+/// All that begins here and is as far in, or further.
+priv fn Chars.block(mut c: Chars, mut out: str) fails { Bad } {
+    c.into()?
+    let in = c.column()
+    if c.dash() {
+        out.push("[")
+        let first = true
+        while c.dash() && c.column() == in {
+            if !first { out.push(",") }
+            first = false
+            c.at += 1
+            c.value(in, false, mut out)?
+            c.over_empty()?
+        }
+        out.push("]")
+    } else if c.has_key()? {
+        out.push("{")
+        let keys: Vec<str> = []
+        while !c.ends_here() && c.column() == in && !c.dash() {
+            if !c.has_key()? { fail c.bad("there is no `:` in this line") }
+            let key = if c.now() == '"' || c.now() == '\'' { c.quoted()? } else { let from = c.at; while !(c.now() == ':' && ends_word(c.then(1))) { c.at += 1 }; c.text(from, c.at).trim().clone() }
+            if key == "<<" { fail c.bad("`<<` takes something from elsewhere, and that isn't followed") }
+            c.over_spaces()
+            c.at += 1
+            c.key_into(mut keys, key, mut out)?
+            c.value(in, true, mut out)?
+            c.over_empty()?
+        }
+        out.push("}")
+    } else { c.value(in - 1, false, mut out)?; c.over_empty()? }
+    if !c.ends_here() && c.column() > in { fail c.bad("this line is further in than what it belongs to") }
+    c.deep -= 1
+}
+
+/// Whether what begins here is `key: `.
+priv fn Chars.has_key(mut c: Chars) -> bool fails { Bad } {
+    let from = c.at
+    let yes = c.is_key()?
+    c.at = from
+    yes
+}
+
+priv fn Chars.is_key(mut c: Chars) -> bool fails { Bad } {
+    match c.now() {
+        '[' | '{' | '#' | '|' | '>' => return false
+        '&' | '*' | '!' | '%' | '@' | '`' => fail c.bad("`${std.text.from_scalar(c.now().to_u32())}` in front of a value isn't read here")
+        '?' => if ends_word(c.then(1)) { fail c.bad("a key that begins with `?` isn't read here") }
+        '"' | '\'' => { let _ = c.quoted()?; c.over_spaces(); return c.now() == ':' && ends_word(c.then(1)) }
+        _ => {}
+    }
+    loop {
+        let b = c.now()
+        if b == 0 || b == '\n' || b == '#' && ends_word(c.s[c.at - 1]) { return false }
+        if b == ':' && ends_word(c.then(1)) { return true }
+        c.at += 1
+    }
+}
+
+/// What comes after `key:` or `-`, whose line is `in` spaces in.
+priv fn Chars.value(mut c: Chars, in: i64, of_key: bool, mut out: str) fails { Bad } {
+    c.over_spaces()
+    let b = c.now()
+    if b == 0 || b == '\n' || b == '#' {
+        c.over_empty()?
+        if c.ends_here() { out.push("null"); return }
+        // A list may stand right below its key.
+        if c.column() > in || of_key && c.column() == in && c.dash() { c.block(mut out)? } else { out.push("null") }
+        return
+    }
+    if !of_key && (c.dash() || c.has_key()?) { c.block(mut out)?; return }
+    match b {
+        '|' | '>' => out.push(std.json.encode(c.long_text(in)?))
+        '[' | '{' => { c.flow(mut out)?; c.nothing_more()? }
+        '"' | '\'' => { out.push(std.json.encode(c.quoted()?)); c.nothing_more()? }
+        '&' | '*' | '!' | '%' | '@' | '`' => fail c.bad("`${std.text.from_scalar(b.to_u32())}` in front of a value isn't read here")
+        _ => out.push(yaml_word(c.plain_text(in)?))
+    }
+}
+
+priv fn Chars.nothing_more(mut c: Chars) fails { Bad } {
+    c.over_spaces()
+    if c.now() != 0 && c.now() != '\n' && c.now() != '#' { fail c.bad("something comes after the end of a value") }
+}
+
+priv fn yaml_word(word: str) -> str {
+    match word {
+        "" | "~" | "null" | "Null" | "NULL" => "null"
+        "true" | "True" | "TRUE" | "yes" | "Yes" | "YES" | "on" | "On" | "ON" => "true"
+        "false" | "False" | "FALSE" | "no" | "No" | "NO" | "off" | "Off" | "OFF" => "false"
+        _ => plain_word(word)
+    }
+}
+
+/// To the end of its line, and lines below that are further in.
+priv fn Chars.plain_text(mut c: Chars, in: i64) -> str fails { Bad } {
+    let out = ""
+    loop {
+        let from = c.at
+        loop {
+            let b = c.now()
+            if b == 0 || b == '\n' || b == '#' && c.at > from && ends_word(c.s[c.at - 1]) { break }
+            if b == ':' && ends_word(c.then(1)) { fail c.bad("there is a second `:` in this line. The text needs quotes") }
+            c.at += 1
+        }
+        out.push(c.text(from, c.at).trim())
+        if c.now() == '#' { return out }
+        let back = c.at
+        let lines: u64 = 0
+        while c.now() == '\n' || c.now() == ' ' { if c.now() == '\n' { lines += 1 }; c.at += 1 }
+        if c.ends_here() || c.column() <= in || c.now() == '#' { c.at = back; return out }
+        out.push(if lines > 1 { "\n".repeat(lines - 1) } else { " " })
+    }
+}
+
+/// After `|` or `>`.
+priv fn Chars.long_text(mut c: Chars, in: i64) -> str fails { Bad } {
+    let fold = c.now() == '>'
+    c.at += 1
+    let (keep, strip, given) = (false, false, 0i64)
+    loop {
+        match c.now() { '+' => { keep = true }, '-' => { strip = true }, b => { if b >= '1' && b <= '9' { given = (b - '0').to_i64() } else { break } } }
+        c.at += 1
+    }
+    c.nothing_more()?
+    c.over_line()
+    if c.now() == '\n' { c.at += 1 }
+    let lines: Vec<str> = []
+    let deep = if given > 0 { std.num.max<i64>(in, 0) + given } else { -1i64 }
+    while c.now() != 0 {
+        let from = c.at
+        while c.now() == ' ' { c.at += 1 }
+        let spaces = (c.at - from).to_i64()
+        if c.now() == '\n' && (deep < 0 || spaces <= deep) { lines.push(""); c.at += 1; continue }
+        if c.now() == 0 { break }
+        if deep < 0 { deep = spaces }
+        if spaces < deep || deep <= in { c.at = from; break }
+        c.over_line()
+        lines.push(c.text(from + deep.to_u64(), c.at))
+        if c.now() == '\n' { c.at += 1 }
+    }
+    let ends: u64 = 0
+    while lines.len() > 0 && lines[lines.len() - 1] == "" { let _ = lines.pop() ?? ""; ends += 1 }
+    let out = ""
+    for i in 0..lines.len() {
+        let l = lines[i]
+        // Folded, one end of a line is a space, unless a line is empty or further in.
+        if i > 0 { let before = lines[i - 1]; out.push(if !fold || l.starts_with(" ") || before.starts_with(" ") { "\n" } else if l == "" { if before == "" { "\n" } else { "" } } else if before == "" { "\n" } else { " " }) }
+        out.push(l)
+    }
+    if !strip && out != "" { out.push("\n") }
+    if keep { out.push("\n".repeat(ends)) }
+    out
+}
+
+priv fn Chars.quoted(mut c: Chars) -> str fails { Bad } {
+    let quote = c.now()
+    let out = std.bytes.Bytes.new()
+    c.at += 1
+    loop {
+        let b = c.now()
+        if b == 0 { fail c.bad("a text in quotes has no end") }
+        c.at += 1
+        if b == quote { if quote == '\'' && c.now() == '\'' { out.push_byte('\''); c.at += 1; continue }; break }
+        if b == '\\' && quote == '"' { if c.now() == '\n' { c.at += 1; c.over_spaces() } else { c.escape(mut out)? }; continue }
+        if b != '\n' { out.push_byte(b); continue }
+        // The end of a line is a space, and an empty line is one end of a line.
+        while out.len() > 0 && out.view_of()[out.len() - 1] == ' ' { out.truncate(out.len() - 1) }
+        let more: u64 = 0
+        while c.now() == ' ' || c.now() == '\t' || c.now() == '\n' { if c.now() == '\n' { more += 1 }; c.at += 1 }
+        if more == 0 { out.push_byte(' ') } else { for _ in 0..more { out.push_byte('\n') } }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// `[a, b]` and `{a: b}`, which may go over several lines.
+priv fn Chars.flow(mut c: Chars, mut out: str) fails { Bad } {
+    let table = c.now() == '{'
+    let end: u8 = if table { '}' } else { ']' }
+    c.into()?
+    c.at += 1
+    out.push(if table { "{" } else { "[" })
+    let (keys, first): (Vec<str>, bool) = ([], true)
+    loop {
+        c.over_empty()?
+        if c.now() == end { break }
+        if table {
+            let key = if c.now() == '"' || c.now() == '\'' { c.quoted()? } else { c.flow_word()? }
+            c.key_into(mut keys, key, mut out)?
+            c.over_empty()?
+            if c.now() == ':' { c.at += 1; c.over_empty()?; if c.now() == ',' || c.now() == end { out.push("null") } else { c.flow_value(mut out)? } } else { out.push("null") }
+        } else {
+            if !first { out.push(",") }
+            first = false
+            c.flow_value(mut out)?
+        }
+        c.over_empty()?
+        if c.now() == ',' { c.at += 1 } else if c.now() != end { fail c.bad("a list in brackets has no end") }
+    }
+    c.at += 1
+    c.deep -= 1
+    out.push(if table { "}" } else { "]" })
+}
+
+priv fn Chars.flow_value(mut c: Chars, mut out: str) fails { Bad } {
+    match c.now() {
+        '[' | '{' => c.flow(mut out)?
+        '"' | '\'' => out.push(std.json.encode(c.quoted()?))
+        _ => out.push(yaml_word(c.flow_word()?))
+    }
+}
+
+priv fn Chars.flow_word(mut c: Chars) -> str fails { Bad } {
+    let from = c.at
+    if c.now() == '&' || c.now() == '*' || c.now() == '!' { fail c.bad("`&`, `*` and `!` in front of a value aren't read here") }
+    loop {
+        let b = c.now()
+        if b == 0 || b == ',' || b == '[' || b == ']' || b == '{' || b == '}' || b == '\n' || b == '#' && ends_word(c.s[c.at - 1]) || b == ':' && (ends_word(c.then(1)) || c.then(1) == ',' || c.then(1) == '}') { break }
+        c.at += 1
+    }
+    if c.at == from { fail c.bad("a value is missing") }
+    c.text(from, c.at).trim().clone()
+}

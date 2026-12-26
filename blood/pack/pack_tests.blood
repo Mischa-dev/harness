@@ -1,0 +1,136 @@
+namespace harness.pack
+
+/// A small world of its own for each seed. The same seed, the same files.
+struct Dice { n: u64 }
+
+@overflow(wrap)
+fn Dice.roll(mut d: Dice, most: u64) -> u64 { d.n = d.n * 6_364_136_223_846_793_005 + 1_442_695_040_888_963_407; (d.n >> 33) % most }
+
+fn Dice.files(mut d: Dice) -> Vec<File> {
+    let out: Vec<File> = []
+    let words = ["a", "b.js", "read me", "x-1", "lib", "main.py", "very-long-name-of-a-folder-that-somebody-made", "Z"]
+    for _ in 0..1 + d.roll(12) {
+        let path = [words[d.roll(8)].clone() for _ in 0..1 + d.roll(5)]
+        let bytes: Vec<u8> = []
+        for _ in 0..[0u64, 1, 5, 511, 512, 513, 1_500][d.roll(7)] { bytes.push(d.roll(256).to_u8()) }
+        out.push(File { path: std.text.join(path, "/"), runs: d.roll(3) == 0, bytes })
+    }
+    out
+}
+
+fn same(a: [File], b: [File]) -> bool {
+    if a.len != b.len { return false }
+    for i in 0..a.len { if a[i].path != b[i].path || a[i].runs != b[i].runs || a[i].bytes != b[i].bytes { return false } }
+    true
+}
+
+fn fine(files: [File]) -> bool { (try judge(files)) is .Ok(_) }
+
+test "what is packed comes out again, and one content has one archive and one digest in whatever order it was found" (seed: u64) {
+    let d = Dice { n: seed + 1 }
+    for _ in 0..60 {
+        let files = d.files()
+        sort(mut files)
+        if !fine(files) { assert (try tar(files)) is .Err(_); continue }
+        let packed = tar(files)?
+        assert packed.len() % 512 == 0 && packed.len() <= MOST_TAR
+        let back = untar(packed.view_of())?
+        assert same(back, files) && digest(back) == digest(files)
+        assert tar(back)?.view_of() == packed.view_of()
+        // Another order on the disk.
+        let mixed: Vec<File> = []
+        while !files.is_empty() { if files.try_remove(d.roll(files.len())) is .Some(f) { mixed.push(move f) } }
+        sort(mut mixed)
+        assert digest(mixed) == digest(back) && tar(mixed)?.view_of() == packed.view_of()
+    }
+}
+
+test "an archive with any one byte changed is refused, or has another digest" (seed: u64) {
+    let d = Dice { n: seed + 77 }
+    let files = d.files()
+    sort(mut files)
+    while !fine(files) { files = d.files(); sort(mut files) }
+    let (packed, right) = (tar(files)?, digest(files))
+    assert digest(untar(packed.view_of())?) == right
+    for i in 0..packed.len() {
+        let broken = packed.view_of().to_vec()
+        broken[i] = broken[i] ^ (1 + d.roll(255)).to_u8()
+        let back: Result<Vec<File>, Refused> = try untar(broken)
+        if back is .Ok(f) { assert digest(f) != right }
+    }
+    for end in 0..packed.len() / 256 { assert (try untar(packed.view_of()[..end * 256])) is .Err(_) }
+    for more in [1u64, 512, 1_024] { let longer = packed.clone(); longer.resize(packed.len() + more, 0); assert (try untar(longer.view_of())) is .Err(_) }
+}
+
+/// Every set of up to two files with short names and contents. Their texts are made of the same few letters as the lines around them.
+test "no two contents have the same digest" {
+    let texts = ["", "0", "1", "file", "a", "\n", "file 1 1\na\n0", "file 1 0\nb\n", "1\nb\n1"]
+    let all: Vec<Vec<File>> = []
+    for p in ["a", "b"] { for r in [false, true] { for t in texts { all.push([File { path: p.clone(), runs: r, bytes: std.bytes.of_str(t) }]) } } }
+    for r in 0..4u64 { for t in texts { for u in texts {
+        all.push([File { path: "a", runs: r % 2 == 1, bytes: std.bytes.of_str(t) }, File { path: "b", runs: r > 1, bytes: std.bytes.of_str(u) }])
+    } } }
+    let seen = Set.new<str>()
+    for f in all { assert seen.insert(digest(f)) }
+    assert seen.len() == 360
+}
+
+test "a digest is what it has always been" {
+    assert digest([File { path: "a.js", bytes: std.bytes.of_str("hi") }, File { path: "b/run", runs: true, bytes: [] }]) == std.enc.hex_str(std.crypto.sha256(std.bytes.of_str("file 4 2\na.js\nhiprogram 5 0\nb/run\n")))
+}
+
+test "no name leads out of the folder or looks like another" {
+    for bad in ["", "/etc/passwd", "../x", "a/../b", "..", ".", "./a", "a/.", "a//b", "a/", "/", "a\\b", "C:x", "a\0b", "a\nb", "a\u{202e}b", "g\u{43e}als.js", "caf\u{e9}", ".git/config", "a/.GIT/x", " a", "a ", "a/ b", "x".repeat(241)] {
+        assert !is_path(bad)
+        assert !fine([File { path: bad.clone(), bytes: [] }])
+    }
+    for good in ["a", ".hidden", "a/b/c.d", "a b", "node_modules/@x/y+z=1,(2)", "...", ".gitignore"] { assert is_path(good) }
+    assert !fine([File { path: "Read", bytes: [] }, File { path: "read", bytes: [] }])
+    assert !fine([File { path: "a", bytes: [] }, File { path: "a", bytes: [] }])
+    assert !fine([File { path: "b", bytes: [] }, File { path: "a", bytes: [] }])
+    assert !fine([File { path: "a", bytes: [] }, File { path: "a/b", bytes: [] }])
+    assert !fine([File { path: "A", bytes: [] }, File { path: "a/b", bytes: [] }])
+    assert !fine([])
+    // 100 letters fit, and more only if there is a place to cut.
+    assert fine([File { path: "x".repeat(100), bytes: [] }]) && !fine([File { path: "x".repeat(101), bytes: [] }])
+    assert fine([File { path: "${"y".repeat(100)}/${"x".repeat(100)}", bytes: [] }]) && !fine([File { path: "y/${"x".repeat(101)}", bytes: [] }])
+}
+
+/// One of ours with a few bytes of its header changed, and a sum that fits again. A reader that only looks at the sum takes it.
+fn forged(at: u64, text: str) -> Vec<u8> {
+    let b = (tar([File { path: "a", bytes: std.bytes.of_str("x") }]) ?? .new()).view_of().to_vec()
+    let new = std.bytes.of_str(text)
+    for i in 0..new.len() { b[at + i] = new[i] }
+    for i in 148..156u64 { b[i] = 32 }
+    let sum: u64 = 0
+    for i in 0..512u64 { sum += b[i].to_u64() }
+    let digits = std.bytes.of_str("${octal(sum, 6)}\0 ")
+    for i in 0..8u64 { b[148 + i] = digits[i] }
+    b
+}
+
+test "nothing that a tar can say but plain files gets through" {
+    assert (try untar(forged(0, "b"))) is .Ok(_)
+    // Kinds: a hard link, a link, two devices, a folder, a pipe, a long name and long link of GNU, headers of pax, nothing at all.
+    for kind in ["1", "2", "3", "4", "5", "6", "7", "L", "K", "x", "g", "\0"] { assert (try untar(forged(156, kind))) is .Err(_) }
+    // Another mode, such as one that runs as its owner. An owner, a date, where a link leads, names of owners, numbers of a device.
+    for (at, text) in [(100u64, "0004755"), (100, "0000777"), (108, "0000001"), (116, "0000001"), (136, "00000000001"), (157, "/etc/passwd"), (257, "ustar  "), (265, "root"), (297, "root"), (329, "0000001"), (345, "/etc"), (345, ".."), (500, "x")] {
+        assert (try untar(forged(at, text))) is .Err(_)
+    }
+    for name in ["/a", "..", "../a", "a/../../b", "a/", "a\\b", "\u{1b}[2J", ".git/config"] { assert (try untar(forged(0, name))) is .Err(_) }
+    // Sizes that aren't there, that wrap around, that are in base 256.
+    for size in ["77777777777", "00000001001", "-0000000001", "\u{80}0000000000", "00000000 01"] { assert (try untar(forged(124, size))) is .Err(_) }
+    assert (try untar([])) is .Err(_) && (try untar(std.bytes.of_str("x".repeat(5_000)))) is .Err(_)
+}
+
+test "too much is refused before it is taken in" {
+    let many = [File { path: "f${100_000 + i}", bytes: [] } for i in 0..MOST_FILES + 1]
+    assert !fine(many)
+    let _ = many.pop()?
+    assert fine(many) && untar(tar(many)?.view_of())?.len() == MOST_FILES
+    let zeros = std.bytes.Bytes.new()
+    zeros.resize(MOST_BYTES, 0)
+    let large = std.bytes.Bytes.into_vec(move zeros)
+    assert fine([File { path: "a", bytes: large.clone() }])
+    assert !fine([File { path: "a", bytes: large }, File { path: "b", bytes: [1] }])
+}

@@ -42,7 +42,9 @@ More than one agent
 harness new NAME                 another one, with a life, a memory and files of its own
 harness new NAME PACK            from a folder with words, skills and parts, such as packs/assistant.
                                  It asks before it takes a part, and a pack never brings a permission
-harness import FOLDER [NAME]     from Hermes or OpenClaw: who it is, what it noted, its skills and files
+harness import FOLDER [NAME]     from Hermes, OpenClaw, Codex or Claude Code. It says what becomes of each file and setting, and
+                                 asks. --preview only looks. The same line again brings what is new
+harness import --undo NAME       take back what came, as far as nobody changed it since
 harness copy NAME NEW            one that knows and remembers the same, to try something out on. Reminders stay with the first
 harness copy NAME NEW --before WORDS   as it was before you said that
 harness rename NAME NEW          call one something else, while it runs. It remembers everything

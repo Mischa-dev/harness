@@ -8,6 +8,8 @@ from terminal import Terminal
 from senses import *
 from channels import *
 from everyday import *
+from shelves import *
+from arriving import *
 
 TOOL_SERVER = '''
 import json, sys, os
@@ -401,6 +403,22 @@ def test_openai_itself_is_asked_in_its_newer_format():
             # All it says is that there are no prices yet.
             out = subprocess.run([BIN + "/harness", "check"], env=env, capture_output=True, text=True); assert len(out.stdout.splitlines()) == 1 and "no prices" in out.stdout, out
         finally: shutil.rmtree(folder)
+
+def test_a_harness_ends_when_its_folder_is_gone():
+    for how in ["erased", "moved"]:
+        h = Home(lambda a: say("Hello."), "")
+        try:
+            c = h.start(); c.send(to="ada", say="hi"); c.until("resting")
+            # Files that come and go in it change nothing.
+            for n in range(3): open(h.path + "/x", "w").close(); os.remove(h.path + "/x")
+            os.utime(h.path + "/harness.sock.lock")
+            time.sleep(0.3); assert h.host.poll() is None
+            if how == "erased": shutil.rmtree(h.path)
+            else: os.rename(h.path, h.path + "-old")
+            assert h.host.wait(10) == 0, how
+            assert not os.path.exists(h.path), os.listdir(h.path)
+            os.makedirs(h.path)
+        finally: h.close()
 
 def test_the_daily_limit_holds():
     h = Home(lambda a: call("look", path="."), "daily_limit 0.115\n")   # a call can cost up to 0.105
@@ -1282,6 +1300,10 @@ def test_the_owner_takes_back_what_was_changed_in_files():
         e = turn("undo"); assert e["files"] == ["c.txt", "old/run.sh", "run.sh"] and e["left"] == [] and disk() == one and os.stat(f + "run.sh").st_mode & 0o777 == 0o755, e
         assert turn("undo")["files"] == ["a.txt", "sub/b.txt"] and disk() == zero
         assert turn("redo")["files"] == ["a.txt", "sub/b.txt"] and disk() == one; turn("redo"); assert disk() == two and "nothing was taken back" in turn("redo", "trouble")["trouble"]
+        # Killed with two of the three files done, it does the rest of that turn the next time, and not the one before.
+        back = h.agent + "/back/"; last = back + max(n for n in os.listdir(back) if not n.endswith("~")); shutil.copytree(last, h.path + "/kept"); turn("undo"); h.kill()
+        shutil.move(h.path + "/kept", last); os.remove(f + "c.txt"); c = h.start()
+        assert turn("undo")["files"] == ["c.txt", "old/run.sh", "run.sh"] and disk() == one, disk(); turn("redo"); assert disk() == two, disk()
         # It hears of it, once.
         assert c.ask("hello") == "The owner said: back again"
         # What somebody changed since stays, and the rest goes back. A kill in between changes nothing.
@@ -2008,7 +2030,7 @@ def test_the_guide_does_what_it_says():
     h = Home(lambda a: say("hi"))
     try:
         there = os.path.dirname(h.path) + "/guide"; os.mkdir(there); parts = []; tested = 0
-        env = {**h.env, "PATH": f"{BIN}:{os.environ['PATH']}"}
+        env = {**h.env, "PATH": f"{BIN}:{os.environ['PATH']}", "HOME": os.path.dirname(h.path)}
         def sh(line): return subprocess.run(["sh", "-c", line], cwd=there, env=env, input="yes\n", capture_output=True, text=True, timeout=60)
         for kind, file, body in re.findall(r"^```(\w+)(?: (\S+))?\n(.*?)^```$", guide, re.S | re.M):
             if file:
@@ -2023,7 +2045,7 @@ def test_the_guide_does_what_it_says():
             out = sh(f"harness part {'test' if os.path.exists(tests) else 'check'} {p}"); tested += "passed" in out.stdout
             assert out.returncode == 0, p + "\n" + out.stdout + out.stderr
         assert len(parts) == 9 and tested == 6, (parts, tested)
-        usage = h.run("part", "nothing").stderr
+        usage = h.run("part", "nothing").stderr + h.run("part", "shelf", "nothing").stderr
         assert set(re.findall(r"^harness part [a-z]+", usage, re.M)) == set(re.findall(r"^harness part [a-z]+", guide, re.M)), usage
         for link in re.findall(r"\]\(#([\w-]+)\)", guide): assert link in [re.sub(r"[^\w -]", "", t.lower()).replace(" ", "-") for t in re.findall(r"^#+ (.*)$", guide, re.M)], link
     finally: h.close()

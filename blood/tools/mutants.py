@@ -239,19 +239,51 @@ MUTANTS = [
     ("a clock that was changed moves nothing", "next.blood", "{ d.at + by } }", "{ d.at } }"),
     ("a change of the clock moves what comes every so many minutes", "next.blood", "d.at != NEWS && !(d.repeat is .Every { .. })", "d.at != NEWS"),
     ("nobody wakes for a change of the clock", "next.blood", "if rules.turns_at != 0 && d.is_by_clock()", "if false && d.is_by_clock()"),
-    ("a clock from long ago moves what is planned now", "apply.blood", "if !s.goes_by_clock() { s.parts.clock = .None }\n            s.due.push(due.clone())", "s.due.push(due.clone())"),
-    ("an hourly line skips the hour that comes twice", "next.blood", "d.repeat is .Cron(c) && c.is_hourly()", "false"),
+    ("a clock from long ago moves what is planned now", "next.blood", "    if !s.goes_by_clock() { s.parts.clock = .None }\n", ""),
+    ("an hourly line skips the hour that comes twice", "next.blood", "d.repeat is .Cron(c) && c.is_hourly()", "d.repeat is .Cron(c) && false && c.is_hourly()"),
     ("cron takes both days instead of either", "cron.blood", "{ a && b } else { a || b }", "{ a && b } else { a && b }"),
     ("cron comes every minute", "cron.blood", "    for k in 1..5u64 { if c.minutes & (c.minutes >> k) != 0 { return .None } }\n", ""),
     ("a pause makes up for what was missed", "next.blood", "let at = if !yes && d.at <= s.at", "let at = if false"),
-    ("a pause survives being called off", "next.blood", "    s.parts.paused.retain { d => d.key != key }\n", ""),
-    ("what came due since the backup comes at once", "agent/revive.blood", "        out.push(.Laid { due: d.clone() })\n", "        out.push(.Planned { due: d.clone() })\n"),
-    ("a life from a backup goes on with what it had begun", "agent/revive.blood", "    out.push(.Parted { from: \"\" })\n", ""),
+    ("a pause survives being called off", "next.blood", "    drop_in(mut s.parts.paused, key)\n", ""),
+    ("what came due since the backup comes at once", "agent/revive.blood", "        open.push(\"Its time was ${harness.core.clock_text(d.at + offset.to_i64() * 60_000)}, so it is paused now: ${harness.core.brief(d.text)} [${d.key}]\")\n        out.push(.Laid { due: d.clone() })", "        out.push(.Planned { due: d.clone() })"),
+    ("a life from a backup goes on with what it had begun", "agent/revive.blood", "= [.Parted { from: \"\" }]", "= []"),
+    ("a life from a backup misses a change of the clock", "agent/revive.blood", "    if s.parts.clock is .Some(_) { out.push(.Clocked { offset }) }\n", ""),
+    ("only the first of what belongs together arrives", "agent/agent.blood", "        while r.at < bytes.len() {", "        if r.at < bytes.len() {"),
     ("a life from a backup hears a stranger's words", "agent/revive.blood", "if trust == .Outside { outside += 1 }", "if false { outside += 1 }"),
     ("a damaged backup is taken", "full/archive.blood", ".trim() != std.enc.hex_str(sum.finish())", ".len() != 65"),
     ("a path can put a line of its own into a unit", "full/service.blood", "b < ' ' || b == 127 || ", ""),
     ("a unit takes a percent sign as systemd's own", "full/service.blood", "    harness.small.swap(path, \"%\", \"%%\")\n", "    path.clone()\n"),
     ("a backup can write anywhere", "full/archive.blood", " || !is_inside(name)", ""),
+    ("an archive may say more than it means", "pack/pack.blood", " || header(path, runs, size).view_of() != h { fail", " { fail"),
+    ("a program is packed like any file", "pack/pack.blood", "\"${if f.runs { \"program\" } else { \"file\" }} ${f.path.len()}", "\"file ${f.path.len()}"),
+    ("something may hide behind the end of an archive", "pack/pack.blood", "if tar.len - at != 2 * BLOCK || !is_empty(tar[at..tar.len]) { fail", "if false { fail"),
+    ("two files of a package are one on another disk", "pack/pack.blood", "if taken.len() < files.len { fail", "if false { fail"),
+    ("the least that was named is taken", "shelves/choose.blood", "if w.version > taken[t].version", "if w.version < taken[t].version"),
+    ("a pin holds nothing", "shelves/choose.blood", "h.pinned && h.version != version", "false"),
+    ("a version that isn't there is passed over", "shelves/choose.blood", "        fail wrong(\"$who $called, and the shelf has no such version\")", "        return"),
+    ("what a newer harness means is passed over", "shelves/index.blood", "_ => p.odd = \"it says something that only a newer harness knows\"", "_ => {}"),
+    ("a shelf may have two of the same version", "shelves/index.blood", "if !known.insert(p.called()) { fail", "if !known.insert(p.called()) && false { fail"),
+    ("during an update nobody has the part", "full/parts.blood", "if m.starts_with(mark) { agreed = m.clone() }", ""),
+    ("an update breaks off with the old mark", "full/part.blood", "{ change_settings(root, a, p.name, \"part ${p.name} $m ${p.agreed}\", false)? } }\n        std", "{} }\n        std"),
+    ("a package needn't be what its shelf says", "shelves/take.blood", "if sum != p.sum { fail wrong(\"$what isn't", "if false { fail wrong(\"$what isn't"),
+    ("a version may change", "shelves/take.blood", "if sum != p.sum { fail wrong(\"${p.called()} isn't", "if false { fail wrong(\"${p.called()} isn't"),
+    ("a package may say something else about itself", "shelves/take.blood", "f.path == ABOUT && f.bytes != std.bytes.of_str(p.block())", "false"),
+    ("what lies in the cache is believed", "shelves/take.blood", "if is_whole(at, p) { return at }", "if true { return at }"),
+    ("files that have no business in a package", "shelves/take.blood", "if !own { return", "if false { return"),
+    ("the name of a stranger is as good", "shelves/main.blood", "if hits.len() > 1 { fail", "if false { fail"),
+    ("words of a stranger reach the terminal as they are", "shelves/get.blood", "say(\"${p.name}: ${harness.line.brief(p.about)}\\n\")", "say(\"${p.name}: ${p.about}\\n\")"),
+    ("other content is published under the same version", "shelves/give.blood", "if version != \"\" { fail", "if false { fail"),
+    ("an earlier version that was changed comes back", "shelves/get.blood", ".mark() != e.mark { fail", ".mark() == \"\" { fail"),
+    ("a package runs before the yes", "full/part.blood", "if trust && written(real) is", "if false && written(real) is"),
+    ("a part may say something else than its author wrote", "full/part.blood", "if real is .Some(s) {", "if real is .Some(s) && s.about == \"\\0\" {"),
+    ("going back never asks", "full/part.blood", "if more || !back { agreed", "if !back { agreed"),
+    ("an update that asks for nothing new isn't asked about", "full/part.blood", "if more || !back { agreed", "if more { agreed"),
+    ("an import writes over what the owner changed", "full/import.blood", "if now == came { .Newer } else { .Both }", ".Newer"),
+    ("an import takes what is the owner's own for its own", "full/import.blood", "return if now == \"\" { .New } else { .Taken }", "return .New"),
+    ("an import brings back what was taken away here", "full/import.blood", "    if now == \"\" { return .Gone }\n", ""),
+    ("an import says a line about forbidding that isn't one", "moving/config.blood", "return if fine && !what.starts_with(\"-\") {", "return if !what.starts_with(\"-\") {"),
+    ("an import takes a password in an address along", "moving/secret.blood", "b[i] == '@' && colon > 0 &&", "b[i] == '@' && false &&"),
+    ("an import gives a rule for a folder to another one", "moving/source.blood", "if !fits(name[i], words[i]) { yes = false; break }", "if i > 0 && !fits(name[i], words[i]) { yes = false; break }"),
     ("a work area may be around the home", "walls/policy.blood", "if is_in(a.real, base) && !is_for_work(a.name) { return true }", ""),
     ("a work area may be anywhere in the home", "walls/policy.blood", "if is_in(base, a.real) && !is_for_work(", "if false && !is_for_work("),
     ("where a link in the home leads doesn't matter", "home/home.blood", "        if e.kind is .Symlink { stands_at(", "        if false { stands_at("),
@@ -267,6 +299,10 @@ MUTANTS = [
 ]
 
 
+# What only real programs show, and the program that these are in.
+REAL = {"shelves/take.blood": "harness-shelf", "shelves/main.blood": "harness-shelf", "shelves/get.blood": "harness-shelf", "shelves/give.blood": "harness-shelf", "full/part.blood": "harness-part"}
+
+
 def run(mutant):
     what, name, old, new = mutant
     tests = "core proofs/traces" if name in ("apply.blood", "next.blood") else "host" if what == "urgent words are left out of the next request" else pathlib.Path(name).parent.name or "core"
@@ -279,7 +315,7 @@ def run(mutant):
         if text.count(old) != 1:
             return what, f"can't apply: {text.count(old)} matches"
         path.write_text(text.replace(old, new))
-        if name.startswith(("prover/", "checks/")):
+        if name.startswith(("prover/", "checks/")) or REAL.get(name) and not (name == "full/part.blood" and "breaks off" in what):
             return what, run_real(root, name)
         done = subprocess.run(["blood", "test", *tests.split(), "--release"], cwd=root, capture_output=True, text=True, timeout=300)
         out = done.stdout + done.stderr
@@ -295,12 +331,16 @@ def run_real(root, name):
     """The tests that use real programs, with the broken one among them."""
     bin, ours = root / "bin/small", HERE / "bin/small"
     bin.mkdir(parents=True)
-    for p in ours.iterdir(): (bin / p.name).symlink_to(p)
+    # A program finds the others beside itself, and a link would lead it back to the whole ones.
+    for p in ours.iterdir(): shutil.copy(p, bin) if p.name.startswith("harness") and name in REAL else (bin / p.name).symlink_to(p)
     tests = ["checks/test.py"]
-    if name.startswith("prover/"):
-        tests.append("proof/test.py"); (bin / "harness-prove").unlink()
-        made = subprocess.run(["make", "-s", "bin/small/harness-prove", "OUT=bin/small"], cwd=root, capture_output=True, text=True)
-        if not (bin / "harness-prove").exists(): return "doesn't compile: " + (made.stdout + made.stderr)[-600:]
+    program = REAL.get(name)
+    if name.startswith("prover/"): tests.append("proof/test.py"); program = "harness-prove"
+    elif program: tests = ["full/shelves.py"]
+    if program:
+        (bin / program).unlink()
+        made = subprocess.run(["make", "-s", f"bin/small/{program}", "OUT=bin/small"], cwd=root, capture_output=True, text=True)
+        if not (bin / program).exists(): return "doesn't compile: " + (made.stdout + made.stderr)[-600:]
     for t in tests:
         done = subprocess.run([sys.executable, t], cwd=root, env={**os.environ, "HARNESS_BIN": str(bin)}, capture_output=True, text=True, timeout=900)
         if done.returncode: return "caught: " + next((l[6:150] for l in done.stdout.splitlines() if l.startswith("FAIL")), "it can't even start")

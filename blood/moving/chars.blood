@@ -1,0 +1,111 @@
+/// What the three readers of settings share. Each gives JSON, or the line on which it stopped understanding: half of a
+/// file that was read wrong is worse than none.
+namespace harness.moving
+
+pub struct Bad { pub line: u64, pub why: str }
+
+/// So deep nobody nests settings, and someone who means harm could.
+const DEEPEST: u64 = 64
+
+struct Chars { s: Vec<u8>, at: u64 = 0, deep: u64 = 0 }
+
+fn Chars.of(text: str) -> Chars fails { Bad } {
+    let c = Chars { s: std.bytes.of_str(text) }
+    if c.sees("\u{FEFF}") { c.at = 3 }
+    for i in 0..c.s.len() { if c.s[i] == 0 { c.at = i; fail c.bad("this isn't text") } }
+    c
+}
+
+fn Chars.bad(c: Chars, why: str) -> Bad {
+    let line: u64 = 1
+    for i in 0..std.num.min<u64>(c.at, c.s.len()) { if c.s[i] == '\n' { line += 1 } }
+    Bad { line, why: why.clone() }
+}
+
+/// 0 is the end.
+fn Chars.now(c: Chars) -> u8 { if c.at < c.s.len() { c.s[c.at] } else { 0 } }
+fn Chars.then(c: Chars, more: u64) -> u8 { if c.at + more < c.s.len() { c.s[c.at + more] } else { 0 } }
+fn Chars.sees(c: Chars, word: str) -> bool {
+    let w = std.bytes.of_str(word)
+    for i in 0..w.len() { if c.then(i) != w[i] { return false } }
+    true
+}
+fn Chars.text(c: Chars, from: u64, to: u64) -> str { std.text.from_utf8_lossy(c.s.view_range(from, to)) }
+
+fn Chars.into(mut c: Chars) fails { Bad } {
+    c.deep += 1
+    if c.deep > DEEPEST { fail c.bad("this is nested too deep") }
+}
+
+/// To the end of the line, and not over it.
+fn Chars.over_line(mut c: Chars) { while c.now() != 0 && c.now() != '\n' { c.at += 1 } }
+fn Chars.over_spaces(mut c: Chars) { while c.now() == ' ' || c.now() == '\t' { c.at += 1 } }
+
+/// Four or eight digits of a character, as in `\u00e9`.
+fn Chars.digits(mut c: Chars, n: u64) -> str fails { Bad } {
+    let v: u32 = 0
+    for _ in 0..n {
+        let d = c.now()
+        let one: u32 = if d >= '0' && d <= '9' { (d - '0').to_u32() } else if d >= 'a' && d <= 'f' { (d - 'a').to_u32() + 10 } else if d >= 'A' && d <= 'F' { (d - 'A').to_u32() + 10 } else { fail c.bad("a character by its number has too few digits") }
+        v = v * 16 + one
+        c.at += 1
+    }
+    // The second half of a pair in JSON.
+    if n == 4 && v >= 0xD800 && v < 0xDC00 && c.sees("\\u") {
+        let back = c.at
+        c.at += 2
+        let low: u32 = 0
+        for _ in 0..4 { let d = c.now(); low = low * 16 + (if d >= '0' && d <= '9' { (d - '0').to_u32() } else if d >= 'a' && d <= 'f' { (d - 'a').to_u32() + 10 } else if d >= 'A' && d <= 'F' { (d - 'A').to_u32() + 10 } else { 0 }); c.at += 1 }
+        if low >= 0xDC00 && low < 0xE000 { v = 0x10000 + (v - 0xD800) * 0x400 + (low - 0xDC00) } else { c.at = back }
+    }
+    if v == 0 || v >= 0xD800 && v < 0xE000 || v > 0x10FFFF { "\u{FFFD}" } else { std.text.from_scalar(v) }
+}
+
+/// What comes after a `\`. All three write these alike.
+fn Chars.escape(mut c: Chars, mut out: std.bytes.Bytes) fails { Bad } {
+    let e = c.now()
+    c.at += 1
+    match e {
+        'n' => out.push_byte('\n')
+        't' => out.push_byte('\t')
+        'r' => out.push_byte('\r')
+        'b' => out.push_byte(8)
+        'f' => out.push_byte(12)
+        'e' => out.push_byte(27)
+        'x' => out.push_str(c.digits(2)?)
+        'u' => out.push_str(c.digits(4)?)
+        'U' => out.push_str(c.digits(8)?)
+        '"' | '\'' | '\\' | '/' | ' ' => out.push_byte(e)
+        _ => { c.at -= 1; fail c.bad("there is a `\\` that means nothing here") }
+    }
+}
+
+/// A word that stands for itself: a number, yes or no, or text.
+fn plain_word(word: str) -> str {
+    match word { "true" | "false" | "null" => word.clone(), _ => if is_number(word) { word.clone() } else { std.json.encode(word) } }
+}
+
+priv fn is_number(word: str) -> bool {
+    let b = std.bytes.of_str(word)
+    let i: u64 = if b.len() > 0 && b[0] == '-' { 1 } else { 0 }
+    let whole = i
+    while i < b.len() && b[i] >= '0' && b[i] <= '9' { i += 1 }
+    if i == whole || i > whole + 1 && b[whole] == '0' || i - whole > 18 { return false }
+    if i < b.len() && b[i] == '.' {
+        let from = i + 1
+        i = from
+        while i < b.len() && b[i] >= '0' && b[i] <= '9' { i += 1 }
+        if i == from { return false }
+    }
+    i == b.len()
+}
+
+/// Puts the next key into an object. The same one twice is a mistake, and nobody can tell which was meant.
+fn Chars.key_into(c: Chars, mut keys: Vec<str>, key: str, mut out: str) fails { Bad } {
+    if keys.len() >= 5_000 { fail c.bad("there are too many settings in one place") }
+    if keys.contains(key) { fail c.bad("`$key` is there twice") }
+    if !keys.is_empty() { out.push(",") }
+    keys.push(key.clone())
+    out.push(std.json.encode(key))
+    out.push(":")
+}

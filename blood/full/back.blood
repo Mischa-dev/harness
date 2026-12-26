@@ -86,8 +86,11 @@ fn as_they_are(places: [str], hands: harness.hands.Hands) -> Vec<harness.hands.A
 }
 
 /// Takes back the last turn that changed files, or does again what was taken back. Answers with the files, and
-/// those that somebody changed since.
-fn turn_back(root: str, of: str, again: bool) -> (Vec<str>, Vec<str>)
+/// those that somebody changed since, and with the folder of that turn, for [[turned]].
+///
+/// What leads the other way is written into a folder of its own, and this one goes last. So if this ends in between, the next
+/// time does the rest of the same turn: a file that is as wanted by then counts as done.
+fn turn_back(root: str, of: str, again: bool) -> (Vec<str>, Vec<str>, str)
     needs { harness.store.Shelf, std.sys.Fs, std.os.Libc, std.sys.Clock } fails { Oops, std.sys.IoError, harness.settings.Problem, harness.agent.Unreadable } {
     let s = harness.agent.peek(of)? ?? harness.core.State {}
     if s.turn is .Some(_) || s.asking || !s.workers.is_empty() || !s.parts.jobs.is_empty() { fail oops("$of is at work, and could be changing the same files. Stop it first, or wait") }
@@ -96,20 +99,24 @@ fn turn_back(root: str, of: str, again: bool) -> (Vec<str>, Vec<str>)
     if all.is_empty() { fail oops(if again { "nothing was taken back" } else { "there is nothing to take back. Only what $of changed with its own tools for files can be, and not what a program did" }) }
     let turn = if again { all[0].clone() } else { all[all.len() - 1].clone() }
     let hands = harness.hands.Hands.new(harness.home.Home.read(root)?.agent(of, now())?.policy, "")?
+    let to = "$back/${if again { turn[..turn.len() - 1].clone() } else { "$turn$TAKEN" }}"
+    std.sys.Fs.make_dir_all(to)?
     let (done, left): (Vec<str>, Vec<str>) = ([], [])
     for e in std.sys.Fs.list("$back/$turn")? {
         let .Some(w) = was_at("$back/$turn/${e.name}") else { continue }
         let there = hands.as_is(w.file.path)
         let ok: Option<()> = if there is .Some(t) && mark_of(t.bytes) == w.now { try {
+            Was { file: t.clone(), now: mark_of(w.file.bytes) }.put(to)?
             hands.make_it(w.file)?
-            // If this ends before that is written, the file is as wanted, and only can't go the other way again.
-            Was { file: t.clone(), now: mark_of(w.file.bytes) }.put("$back/$turn")?
         } } else if there is .Some(t) && mark_of(t.bytes) == mark_of(w.file.bytes) { .Some(()) } else { .None }
-        if ok is .Some(_) { done.push(w.file.path.clone()) } else { left.push(w.file.path.clone()) }
+        if ok is .Some(_) { done.push(w.file.path.clone()) } else { left.push(w.file.path.clone()); w.put(to)? }
     }
-    // Also when nothing fitted, so that the next time goes on to the turn before.
-    std.sys.Fs.rename("$back/$turn", "$back/${if again { turn[..turn.len() - 1].clone() } else { "$turn$TAKEN" }}")?
     harness.small.sort_names(mut done)
     harness.small.sort_names(mut left)
-    (done, left)
+    (done, left, turn)
+}
+
+/// It is done and the agent was told. Also when nothing fitted, so that the next time goes on to the turn before.
+fn turned(root: str, of: str, turn: str) needs { std.sys.Fs, std.os.Libc } fails { Oops } {
+    let_go("${harness.host.home_of(root, of)}/back", turn) catch { _ => fail oops("the files are as you want them, but what was kept of that turn can't be put away. The next time does it again") }
 }

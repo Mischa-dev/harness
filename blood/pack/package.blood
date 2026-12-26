@@ -1,0 +1,7 @@
+/// Many files as one, for whoever shares something: which names may be in there, one digest for one content, and the one `.tar` that
+/// belongs to it. It touches nothing, so what it says depends on the files and on nothing else.
+Package {
+    name: "pack"
+    version: "0.1.0"
+    deps: [Dep { name: "small" }]
+}
