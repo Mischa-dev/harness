@@ -20,7 +20,8 @@ fn Look.keep_now(l: Look) -> str needs { Eyes } fails { harness.hands.Unseen, st
 fn Look.lay_before(l: Look, base: str) -> bool needs { Eyes } fails { harness.hands.Unseen, std.sys.IoError } {
     let to = "${l.place}/$BEFORE"
     clear(to)?
-    let from = harness.hands.Hands.new(harness.policy.Policy { root: l.before.clone(), ..l.walls.clone() }, l.hands.bwrap) catch { _ => return false }
+    // It lies among the harness's own things, where no agent may work.
+    let from = harness.hands.Hands.new(harness.policy.Policy { root: l.before.clone(), apart: [], ..l.walls.clone() }, l.hands.bwrap) catch { _ => return false }
     if !std.sys.Fs.exists(l.before)? { return false }
     std.sys.Fs.create_dir_mode(to, 0o755)?
     let t = harness.hands.Tally {}
