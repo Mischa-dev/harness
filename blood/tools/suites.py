@@ -52,9 +52,11 @@ packs/teams/tests/controls.py
 reviews/desk.py
 reviews/shelf.py
 reviews/packs.py
+profiles/test.py
 demo/demo.py --fast
 demo/git.py
 demo/server.py
+demo/developer.py
 demo/assurance.py
 tools/shelf.py --check
 parity/make.py --check
@@ -79,8 +81,11 @@ def main():
         unrun, unlisted, gone = missing()
         for what, them in (("CI doesn't run", unrun), ("not in the list", unlisted), ("in the list and not there", gone)):
             for t in them: print(f"{what}: {t}")
-        if not (unrun or unlisted or gone): print(f"all {len(SUITES)} are there and in CI")
-        sys.exit(bool(unrun or unlisted or gone))
+        # A merge that wasn't finished. CI wouldn't even begin if it is in its own file.
+        half = subprocess.run(["git", "grep", "-lE", "^(<<<<<<<|>>>>>>>) ", "--", ":/", ":(exclude,top)*final*"], cwd=HERE, capture_output=True, text=True).stdout.split()
+        for t in half: print(f"a merge isn't finished: {t}")
+        if not (unrun or unlisted or gone or half): print(f"all {len(SUITES)} are there and in CI")
+        sys.exit(bool(unrun or unlisted or gone or half))
     some = [s for s in SUITES if not sys.argv[1:] or any(w in s for w in sys.argv[1:])]; bad = []
     if not some: sys.exit("none of them has these words in its path")
     for s in some:

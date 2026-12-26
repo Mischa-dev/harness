@@ -1038,3 +1038,18 @@ Tried and dropped:
 A run of 25 seconds with some 35 to 40 kills at random, of the harness, of what looks after the programs, of their brokers and of the programs themselves, while a fifth of what the letter service does fails, lost none of about 70 letters. 2 to 4 were sent twice under the same `id`, and dropped there. The order stayed.
 
 `harness` grew by 3,584 bytes. `harness-beside` has 692,168, and was meant to have 500,000: 240 KB of it are Blood's own library and 200 KB are ours, half of that for the words that a person types.
+
+## Two repairs that met, and what a small part couldn't do (26 December 2026)
+
+After ten branches were together, 48 test programs ran and one failed: a report was never checked any more. Two repairs were right alone. One made whatever judges a part of the rule. The other, much older, lets an owner put a link beside the files of a check, to something that grows while the agent works, such as the library of what it opened. So the rule was
+another one in the middle of each turn, and no check ever got to an end. It failed on the safe side, with "nobody knows" instead of a wrong "verified", and it was useless. What is behind such a link belongs to the name of the work now. If it changes, the verdict is over, and until then it holds.
+
+A smaller repair led to something larger. `colleague` writes to an agent of somebody else. It should send the same message again under the same name if an answer got lost, and remember what is still open. Both need what it kept from the last time, and what a part kept from outside was "words from outside" for good, after which it may change nothing. That is right for `write`. But there is `talk HOST`
+for looking first and sending then, and that one ended with the play. And no part whose address is the owner's to say could ask for it at all. Now what is kept knows the one host it is from and may go back there, and `reach: ["talk $at"]` is the host in the owner's setting. In the event it is a second thing kept, under a name that no part can write, so no life looks different on the disk.
+
+The test for this was written to fail, and said that the part did what it should. In fact it had never sent: the refusal counted as a lost answer. A stand-in that writes down what arrived is worth more than one that only answers.
+
+**Where 1 MB at rest comes from.** After an old agent was opened, the programs hold 3.7 MB of their own instead of 1.3. A walk through the memory of the process found two pieces of 1 MB: Blood's library has a scratch area for each thread that ever worked, and never gives it back. Two threads work here, since one waits for the network. Other settings of the allocator changed nothing in 6 of 6 runs. With one thread
+it is 2.2 MB, but then an agent waits while another one asks its model. It was the same at the end of phase one.
+
+**A new agent** costs 11,605 instructions instead of 12,329, and 11,694 in the baseline, since what an empty one is made of is written out once.

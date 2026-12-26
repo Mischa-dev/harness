@@ -84,7 +84,7 @@ jobs:
           sudo python3 broker/e2e.py bin/broker
       - run: bin/exam exam/scenarios
       - run: make bin/iq-ask && python3 iq/test_iq.py
-      - run: python3 demo/demo.py --fast && python3 demo/git.py && python3 demo/server.py
+      - run: python3 demo/demo.py --fast && python3 demo/git.py && python3 demo/server.py && python3 demo/developer.py
       # Its Node is the one the runner brings.
       - run: node --version && make bin/script && python3 script/cli/compare.py bin/script --random 5000
 
@@ -165,15 +165,12 @@ jobs:
       - run: tools/get-blood.sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - run: blood pkg fetch
       - run: make small OUT=bin/small && ls -l bin/small
-<<<<<<< HEAD
       - run: python3 full/e2e.py
       - run: python3 agents/test.py
       - run: python3 full/desk.py
       - run: python3 examples/embedded/test.py
-=======
       # Profiles, archives, and the way of somebody with nothing: a plain Ubuntu, from the archive to a first answer, updates and out again.
       - run: HARNESS_BIN=$PWD/bin/small python3 profiles/test.py
->>>>>>> lab/profiles
 
   # Lean is only here. The proofs say what the core promises, and are compared with the core as it is and as it is shipped.
   proofs:
