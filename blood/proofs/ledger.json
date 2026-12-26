@@ -104,7 +104,7 @@
    "assumes": [
     "machine"
    ],
-   "limits": "Every byte of the writes in these tests. A host that loses power is not a program that is killed, and only the second was tried.",
+   "limits": "Every byte of the writes in these tests. What a host does that loses its power is L-POWER.",
    "controls": [
     "core:half a frame is taken for part of the next one"
    ],
@@ -113,7 +113,7 @@
     "log/log.blood"
    ],
    "owner": "store/store.blood",
-   "next": "A model of the store with every cut, in memory, against its reader"
+   "next": "The store alone against its reader, with all orders of a few writes"
   },
   {
    "id": "L-DAMAGE",
@@ -1412,9 +1412,9 @@
    "owner": "proofs/lean/CompletionProof.lean",
    "next": "",
    "statements": {
-    "Harness.Completion.the_turn_ends": "70b066fac3f8086f",
+    "Harness.Completion.the_turn_ends": "bdb2939b8dd37863",
     "Harness.Completion.looked_once": "778a1ba79ffd1594",
-    "Harness.Completion.seven_looks": "bced46c85588cebd"
+    "Harness.Completion.seven_looks": "efff30cb68f59231"
    }
   },
   {

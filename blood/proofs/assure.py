@@ -287,7 +287,7 @@ def report(ledger):
         out += ["", f"## {s['name']}", "", f"{s['about']}.", "", "| | Claim | Held by | Limits |", "|---|---|---|---|"]
         for c in claims:
             if c["subsystem"] == s["id"]:
-                far = [f"{sum(v['states']):,} states{', ' + str(v['depth']) + ' steps' if v.get('depth') else ''}" for v in c.get("searched", {}).values()]
+                far = [f"{sum(v['states']):,} {'cases' if c['method'] == 'tests' else 'states'}{', ' + str(v['depth']) + ' steps' if v.get('depth') else ''}" for v in c.get("searched", {}).values()]
                 how = f"**{METHODS[c['method']][0]}**" + (f", {c['about']}" if c["about"] != "-" else "") + (f". {'; '.join(far)}" if far else "")
                 limits = " ".join(filter(None, [c["limits"], f"Assumes {', '.join(c['assumes'])}." if c["assumes"] else "", f"*Next:* {c['next']}." if c["next"] else ""]))
                 out.append(f"| **{c['id']}** | {c['claim']} | {how} | {limits} |")

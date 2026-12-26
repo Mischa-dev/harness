@@ -284,4 +284,14 @@ def run (w : World) : List Event → Option World
   | [] => some w
   | e :: es => if fair w e then run (w.step e) es else none
 
+/-- Whether this is somebody looking at the work because the open turn means to end. -/
+def asked (w : World) : Event → Nat
+  | .looked _ _ => if w.s.turn.isSome && w.s.claims then 1 else 0
+  | _ => 0
+
+/-- How often that happens before the turn ends. -/
+def asks (w : World) : List Event → Nat
+  | [] => 0
+  | e :: es => asked w e + if (w.step e).s.turn.isSome then asks (w.step e) es else 0
+
 end Harness.Completion

@@ -227,9 +227,11 @@ def traces(tool):
 
 
 def thinned(lines, most=12_000):
-    """Some from everywhere, since a broken model has to be seen in what is compared anyway."""
+    """Some from everywhere, since a broken model has to be seen in what is compared anyway. All looks at the work, since
+    a turn that was sent back three times is rare."""
     lines = list(lines)
-    return lines[::max(1, len(lines) // most)]
+    step = max(1, len(lines) // most)
+    return [line for i, line in enumerate(lines) if i % step == 0 or '"looked"' in line]
 
 
 def one_broken(tool, i):

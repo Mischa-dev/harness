@@ -39,11 +39,11 @@ A crash loses only what was being written, damage is refused, and the same log g
 
 | | Claim | Held by | Limits |
 |---|---|---|---|
-| **L-TORN** | A crash at any byte of a write loses that write and nothing before it. | **tests**, log/ and store/ | Every byte of the writes in these tests. A host that loses power is not a program that is killed, and only the second was tried. Assumes machine. *Next:* A model of the store with every cut, in memory, against its reader. |
+| **L-TORN** | A crash at any byte of a write loses that write and nothing before it. | **tests**, log/ and store/ | Every byte of the writes in these tests. What a host does that loses its power is L-POWER. Assumes machine. *Next:* The store alone against its reader, with all orders of a few writes. |
 | **L-DAMAGE** | Damage before the last write is refused and never skipped. | **tests**, log/ and store/ | Every bit of the files in these tests. Damage made on purpose, with the checksums made to fit, isn't noticed. *Next:* Nothing planned: it is a checksum and not a signature. |
 | **L-SAME** | However a life is read, from its events or from a saved state and the rest, it is the same agent. | **tests**, agent/ and core/ | The lives in these tests. *Next:* Compare the saved state with the replayed one in the traces, which already have thousands of lives. |
 | **L-OLD** | The bytes of every kind of event stay as they are, so older logs can be read. | **tests**, agent/ | Going back to an older program isn't covered. *Next:* Logs of each released version, kept and read again. |
-| **L-POWER** | A host that loses power in the middle of a write keeps all that was confirmed. | **tests**, the real loop, core and store, on the disk of std.sim. 2,496 states | A disk in memory that keeps, loses or tears what wasn't flushed. No real disk lost its power. Assumes machine. *Next:* A real disk that forgets what wasn't flushed, such as `dm-flakey`, in a virtual machine. |
+| **L-POWER** | A host that loses power in the middle of a write keeps all that was confirmed. | **tests**, the real loop, core and store, on the disk of std.sim. 2,496 cases | A disk in memory that keeps, loses or tears what wasn't flushed. No real disk lost its power. Assumes machine. *Next:* A real disk that forgets what wasn't flushed, such as `dm-flakey`, in a virtual machine. |
 
 ## State machine and time
 
@@ -107,7 +107,7 @@ What may have been done isn't blindly done again.
 |---|---|---|---|
 | **R-ONCE** | What was running in a crash doesn't run again by itself unless it only looks, and the agent is told that it may have happened. | **searched**, the real `apply`, `next` and `recover`. 405,923 states, 8 steps | 8 steps. Of calls with a yes it is proven for any length (A-YES). Assumes saved, read_only. |
 | **R-DOUBT** | An order that was given already isn't given again without a second look, and what was cut off counts as maybe done. | **tests**, core/ and agent/ | Only the exact same order is noticed, not the same in other words. *Next:* Nothing planned: it would need a judgement about meaning. |
-| **R-LIVE** | The loop saves before it acts. Wherever its power is cut, nothing with a yes is done twice, no answer of a model or a reader goes uncounted, and whoever wrote gets an answer after all. | **tests**, the real loop, core and store, on the disk of std.sim, with a model that is played. 2,496 states | One life, with a reader, a call that needs a yes, and a stranger. The power is cut before and after every write and every flush, with four ways to lose what wasn't flushed, and once more within 12 steps of recovering. No workers and no parts. Assumes machine. *Next:* Random lives, with workers and with checks of the work, and each step compared with `step` of the models. |
+| **R-LIVE** | The loop saves before it acts. Wherever its power is cut, nothing with a yes is done twice, no answer of a model or a reader goes uncounted, and whoever wrote gets an answer after all. | **tests**, the real loop, core and store, on the disk of std.sim, with a model that is played. 2,496 cases | One life, with a reader, a call that needs a yes, and a stranger. The power is cut before and after every write and every flush, with four ways to lose what wasn't flushed, and once more within 12 steps of recovering. No workers and no parts. Assumes machine. *Next:* Random lives, with workers and with checks of the work, and each step compared with `step` of the models. |
 
 ## Completion and evidence
 

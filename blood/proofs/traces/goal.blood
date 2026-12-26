@@ -110,6 +110,21 @@ fn every_goal(deep: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
     }
 }
 
+/// A turn whose work fails each time it is looked at, or keeps changing, for longer than anybody has patience. By chance that is rare.
+fn never_right(fails: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let s = harness.core.State {}
+    let ask: harness.core.Event = .Asked { reserve: 0, offset: 0 }
+    let wants: harness.core.Event = .Wants { wants: [want("1", "1", true)], policy: "1", subject: "1", asked: false }
+    for e in [from_owner("k"), ask.clone(), wants] { let (after, line) = goes(s, e, 5); say(line)?; s = move after }
+    for n in 2..14u64 {
+        let events: Vec<harness.core.Event> = []
+        if !claims_now(s) { if !s.asking { events.push(ask.clone()) }; events.push(said("7")) }
+        if fails { events.push(found(1, "1", "$n", .Failed)) }
+        events.push(.Looked { subject: "$n", policy: "1" })
+        for e in events { let (after, line) = goes(s, e, 5); say(line)?; s = move after }
+    }
+}
+
 fn claims_now(s: harness.core.State) -> bool { s.turn is .Some(_) && s.parts.goal is .Some(g) && g.claim is .Some(_) }
 
 fn Dice.few(mut d: Dice) -> str { "${d.roll(4)}" }

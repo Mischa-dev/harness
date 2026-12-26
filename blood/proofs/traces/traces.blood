@@ -295,4 +295,6 @@ fn print_all() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
     every(false, 4)?
     every(true, 4)?
     every_goal(5)?
+    never_right(true)?
+    never_right(false)?
 }
