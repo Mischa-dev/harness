@@ -352,10 +352,11 @@ def test_a_storm(K):
             if i % 5 == 4: k.home.kill(); k.home.start()
             if not k.p: k.start()
         def words(): return re.findall(r"word-\d+-", " ".join(k.text(m) for m in k.said()))
-        try: until(lambda: len(set(words())) == n, 60)
+        # Each lost answer doubles the wait for the next try, so seven in a row take 127 seconds.
+        try: until(lambda: len(set(words())) == n, 200)
         except AssertionError: pass
         time.sleep(3); got = words(); print(f"      {k.name}: {n} questions, {n - len(set(got))} without an answer, {len(got) - len(set(got))} answered twice, {k.runs} starts", flush=True)
-        assert sorted(got) == sorted(f"word-{i}-" for i in range(n)), (got, [k.text(m) for m in k.said()], k.log()[-1500:])
+        assert sorted(got) == sorted(f"word-{i}-" for i in range(n)), (got, f"{len(k.world.lose)} answers still to lose, {len(k.home.provider.asked)} questions to the model", [f"{time.time() - a.at:.1f} s ago {a.method} {a.path[-60:]}" for a in k.world.asked[-12:]], k.log()[-1500:])
     finally: k.close()
 
 def test_one_owner_on_two_services_at_once():
@@ -429,6 +430,32 @@ def test_matrix_rooms_and_the_login():
         for id in ("@bo/x+y=z:home.example", "@Ünï:home.example:8448", "@a:[2001:db8::1]"): assert re.fullmatch(r"[\w.@+-]+", account(id), re.A) and __import__("matrix").user_of(account(id)) == id, account(id)
         assert len({account("@a+40b:c.d"), account("@a@b:c.d"), account("@room.x:c.d"), place("!x:c.d"), place("!x")}) == 5
     finally: k.close()
+
+def test_what_the_docs_say():
+    """The adapter in the docs works as it is, and the rights in its manifest are the ones that the stand-in asks for."""
+    import http.server, stand_in, threading
+    page = (HERE.parents[1] / "docs/messengers.md").read_text()
+    manifest = json.loads(re.search(r"```json\n(.*?)```", page, re.S)[1]); assert set(manifest["oauth_config"]["scopes"]["bot"]) == pretend_slack.SCOPES
+    code = next(c for c in re.findall(r"```python\n(.*?)```", page, re.S) if "Pigeon" in c)
+    class Loft(stand_in.StandIn):
+        birds, flown = [], {}
+        def do(self, a):
+            assert a.headers["authorization"] == "Bearer coo"
+            if a.method == "POST": self.flown.setdefault(a.json["once"], a.json); return 200, {"id": a.json["once"]}
+            end = time.time() + 1
+            while time.time() < end and not [b for b in self.birds if b["id"] > a.query["after"]]: time.sleep(0.02)
+            return 200, [b for b in self.birds if b["id"] > a.query["after"]]
+    loft, h = Loft(), Home(lambda a: say(f"You said: {newest(a)[-200:]}")); file = h.path + "/pigeon.py"; open(file, "w").write(code.replace("https://loft.example", loft.url))
+    env = {**h.env, "HARNESS_BIN": h.bin, "PYTHONPATH": str(HERE)}; go = lambda *w, i="": subprocess.run([sys.executable, file, *w], env=env, input=i, capture_output=True, text=True, timeout=60); p = None
+    try:
+        out = go("setup", i="coo\n"); assert out.returncode == 0, out.stderr
+        h.start(); number = re.search(r"\d{8}", go("pair", "owner").stdout)[0]; p = subprocess.Popen([sys.executable, file], env=env, stderr=subprocess.DEVNULL)
+        loft.birds.append({"id": "1", "from": "7", "words": number, "calls_itself": "Mia"}); until(lambda: any("yours" in f["words"] for f in loft.flown.values()), 20)
+        loft.birds.append({"id": "2", "from": "7", "words": "hello bird", "calls_itself": "Mia"}); until(lambda: any("hello bird" in f["words"] for f in loft.flown.values()), 20)
+    finally:
+        if p: p.kill(); p.wait()
+        loft.close(); h.close()
+    assert not loft.wrong, loft.wrong
 
 @each
 def test_it_can_be_had_and_be_gone(K):

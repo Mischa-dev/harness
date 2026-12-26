@@ -277,6 +277,7 @@ class Gateway:
 
     def direct(self, url, hosts, data=None):
         """Past the broker, so without a key: gets what is there, or puts something there."""
+        url = urllib.parse.quote(url, safe="%/:?#[]@!$&'()*+,;=~")      # Names of files are in it.
         u = urllib.parse.urlsplit(url)
         if not (u.scheme == "https" and u.hostname in hosts or u.scheme == "http" and is_here(u.hostname or "") and self.is_stand_in()): raise Declined(0, "", "it is somewhere else")
         try:
