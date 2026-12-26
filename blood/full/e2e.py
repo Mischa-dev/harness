@@ -402,6 +402,22 @@ def test_openai_itself_is_asked_in_its_newer_format():
             out = subprocess.run([BIN + "/harness", "check"], env=env, capture_output=True, text=True); assert len(out.stdout.splitlines()) == 1 and "no prices" in out.stdout, out
         finally: shutil.rmtree(folder)
 
+def test_a_harness_ends_when_its_folder_is_gone():
+    for how in ["erased", "moved"]:
+        h = Home(lambda a: say("Hello."), "")
+        try:
+            c = h.start(); c.send(to="ada", say="hi"); c.until("resting")
+            # Files that come and go in it change nothing.
+            for n in range(3): open(h.path + "/x", "w").close(); os.remove(h.path + "/x")
+            os.utime(h.path + "/harness.sock.lock")
+            time.sleep(0.3); assert h.host.poll() is None
+            if how == "erased": shutil.rmtree(h.path)
+            else: os.rename(h.path, h.path + "-old")
+            assert h.host.wait(10) == 0, how
+            assert not os.path.exists(h.path), os.listdir(h.path)
+            os.makedirs(h.path)
+        finally: h.close()
+
 def test_the_daily_limit_holds():
     h = Home(lambda a: call("look", path="."), "daily_limit 0.115\n")   # a call can cost up to 0.105
     try:

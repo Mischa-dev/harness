@@ -32,18 +32,19 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 
 | | State | Evidence | Next step |
 | --- | --- | --- | --- |
-| Verified completion | works for agents, workers, coder and restarts, from settings and from a request, with a person's yes, an owner's override, the work as it was before, what was done, and parts that ask a server | `core/proof.blood`, `core/proof_model_tests.blood`, `proof/test.py` (28), `docs/proof.md` | what it costs in time, a cache of digests |
+| Verified completion | works for agents, workers, the coder and restarts, from settings and from a request, with a person's yes, an owner's override, the work as it was before, and parts that ask a server. With a real model it raised hidden tests passed from 74 to 82 of 100 where the owner had tests, for 1.4 times the money | `core/proof.blood`, `proof/test.py` (29), `docs/proof.md`, `docs/experiments.md` | a cache of digests |
 | Verifier packs | code, pages, actions, research | `checks/`, `checks/test.py` (18) | agents in Git, delegation as a whole |
 | Formal methods | money and approvals proven in Lean for any length; seven false properties found and mended | `proofs/`, `make proofs` | `lab/proofs-2`: completion, ledger, gate in CI |
-| Capability matrix | done, 145 rows | `parity/`, `docs/parity.md` | keep it true as gaps close |
-| Agents in Git | the design is chosen, a helper builds it | `docs/design/agents-in-git.md`, `lab/agents` | review slice by slice |
-| Two stalls of 660 | a helper looks for the cause | `lab/stall` | review and merge |
-| Benchmark project | a helper builds it | `lab/bench` | review and merge |
-| Everyday gaps | a helper is on service, cron, backup | `lab/everyday` | review and merge |
+| Capability matrix | 145 rows, kept up as packs land | `parity/`, `docs/parity.md` | |
+| Agents in Git | an agent has an identity of its own and can be renamed; its files can't hold its own rules | `docs/design/agents-in-git.md`, `home/`, `lab/agents` | format, lock, plan, apply, rollback |
+| Two stalls of 660 | cause found and closed | `docs/journal.md`, `make storm` | |
+| Benchmark project | frozen protocol, a pilot of 24 open tasks with four contestants: no difference can be shown yet | `../agent-bench/`, `../agent-bench/published/pilot/` | the held-out run, about $5, on a quiet machine |
+| Everyday gaps | clock changes, laptops that sleep, service, backup | `core/next.blood`, `host/alarm.blood`, `lab/everyday` | importers |
 | Program size | a helper wins it back | `lab/size` | review and merge |
-| Extensions and registry | not begun | | |
-| Packs and profiles | not begun | | |
-| Two-reference gate | not begun | | `bin/phase1` is there and not built |
+| Registry | a helper builds it | `lab/shelf` | review and merge |
+| Packs | assistant, communication, office, research with a browser, protocols | `packs/*/test*`, `packs/*/tests/` | voice, developer, execution, memory and learning, personal are being built. Operations, teams, embedded and the profiles aren't begun |
+| Graphical application | a helper builds it | `lab/desk` | review and merge |
+| Two-reference gate | not run against phase one yet | | after the size branch |
 
 ## Decisions
 
@@ -64,6 +65,8 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 - The daily limit held nobody back after the clock had been ahead once. No test and no model had a clock that goes back; the proof had to say that it assumes one that doesn't.
 - A disk that is full looks like a compiler that is broken. `blood cache prune --max-gb 3` gives back most of it.
 - The core state grew every program: `tiny` is 12.7 KB over its budget and `harness` about 27. See the proposal.
+- Every harness of a test whose folder was erased went on for ever: dozens of them by the end of a day. The product had the same gap, and people do delete folders. It stops by itself now (`host/gone.blood`).
+- The sum of a pretend world isn't a machine under load. Hermes lost tasks in our pilot because its start waits 90 seconds and we ran too much at once. That was our fault, and it is written beside the numbers.
 - `host.call` gives a part an object where the tool answered with JSON. The coder parsed it again, its loop fell over, and the harness's own check still held the answer back.
 
 ## Taking it up again
