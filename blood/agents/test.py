@@ -440,6 +440,24 @@ def test_an_agent_that_is_put_away_keeps_its_life():
         assert w.h.run("rename", "notes", "other").returncode == 0
         w.agent("bring", "notes"); w.ask("notes", "hi"); assert "my shoe size is 43" in w.h.provider.asked[-1].all
 
+def test_one_that_comes_back_alone_brings_what_it_was_made_of():
+    """Its checks and what it may not do are in there. Without them it would be somebody who may do more."""
+    with World() as w:
+        w.examples(); w.agent("install", f"{w.url}//coder at v1"); was = w.definition("coder")
+        (w.repo / "coder/agent.md").write_text((w.repo / "coder/agent.md").read_text() + "\nBe brief.\n"); w.commit("v2"); w.agent("update", "coder", "at", "v2"); now = w.definition("coder"); assert now != was
+        w.agent("install", f"{w.url}//news at v1"); w.ask("coder", "my shoe size is 43"); w.h.run("stop"); one, whole = w.top / "one.tar", w.top / "whole.tar"
+        assert w.h.run("backup", str(one), "--only", "coder").returncode == 0 and w.h.run("backup", str(whole)).returncode == 0
+        inside = subprocess.run(["tar", "tf", str(one)], capture_output=True, text=True).stdout; assert now in inside and was in inside and w.definition("news") not in inside
+        for file in one, whole:
+            with World() as other:
+                other.h.run("stop"); out = other.h.run("restore", str(file), "--only", "coder"); assert out.returncode == 0, out
+                assert sorted(os.listdir(other.home / "definitions")) == sorted([now, was]), os.listdir(other.home / "definitions")
+                assert "was changed or is gone" not in other.agent("doctor", ok=None)
+                other.ask("coder"); last = other.h.provider.asked[-1]; assert "Be brief." in last.system and "my shoe size is 43" in last.all
+                other.agent("rollback", "coder"); assert other.definition("coder") == was
+                # Beside itself, and what is there stays as it is.
+                other.h.run("stop"); assert other.h.run("restore", str(file), "--only", "coder", "--as", "second").returncode == 0 and other.definition("second") == now
+
 def test_what_was_planned_waits_while_its_agent_is_away():
     def brain(a):
         last = a.messages[-1]

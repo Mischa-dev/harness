@@ -53,7 +53,11 @@ fn backup_command(root: str, given: Vec<str>) needs { Plain } fails { std.sys.Io
     let life = if only == "" { "" } else { life_of(root, only) }
     for s in stores { bag.lives(s, life, mut lives)? }
     if only != "" && lives == 0 { bag.left.push("A life, as $only hasn't lived yet") }
-    if only != "" { bag.take("agents/$only")? } else { for name in WHOLE_HOME { if std.sys.Fs.exists("$root/$name")? { bag.take(name)? } } }
+    if only != "" {
+        bag.take("agents/$only")?
+        // What it was made of comes along. It has the checks and what is forbidden in it.
+        for d in made_of("$root/agents/$only") { if std.sys.Fs.exists("$root/definitions/$d")? { bag.take("definitions/$d")? } else { bag.left.push("What $only was made of, as it isn't here any more") } }
+    } else { for name in WHOLE_HOME { if std.sys.Fs.exists("$root/$name")? { bag.take(name)? } } }
     if only == "" {
         // The store is in it as lives. What starts with `harness.` is there while it runs, and what starts with a dot isn't finished.
         for e in std.sys.Fs.list(root)? { if e.name != "store" && e.name != "keys" && e.name != "cache" && e.name != "agents.lock" && !e.name.starts_with("harness.") && !e.name.starts_with(".") && !WHOLE_HOME.any({ n => n == e.name }) { bag.left.push("$root/${e.name}, which isn't the harness's") } }

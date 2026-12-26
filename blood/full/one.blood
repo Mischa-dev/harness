@@ -10,6 +10,15 @@ fn life_of(root: str, name: str) -> str needs { std.sys.Fs } {
     if says is .Some(b) { std.text.from_utf8_lossy(b).trim().clone() } else { name.clone() }
 }
 
+/// The definitions that this agent has and had.
+fn made_of(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let files = ["$folder/from"].to_vec()
+    for e in std.sys.Fs.list("$folder/earlier") catch { _ => [] } { files.push("$folder/earlier/${e.name}") }
+    let out: Vec<str> = []
+    for f in files { for s in harness.settings.read(f, text_in(f)) { if s.name == "definition" && !s.value.contains("/") && !s.value.starts_with(".") && s.value != "" && !out.contains(s.value) { out.push(s.value.clone()) } } }
+    out
+}
+
 /// `only` is who it was in the backup, and `name` who it will be. Its folder comes last, so there is never half an agent.
 fn bring_one(root: str, from: str, made: i64, only: str, name: str) needs { Plain } fails { std.sys.IoError, Oops } {
     if !std.sys.Fs.exists("$root/settings")? { fail oops("There is no home in $root for one agent to come to. Make one with `harness init`.") }
@@ -21,6 +30,8 @@ fn bring_one(root: str, from: str, made: i64, only: str, name: str) needs { Plai
     let room = empty_room(root, name)?
     defer leave_room(room)
     let (lives, taken): (Vec<harness.agent.Saved>, bool) = ([], false)
+    let missing: Vec<str> = []
+    defer { for d in missing.clone() { let _ = try std.sys.Fs.remove_tree("$root/definitions/.new-$d") } }
     each_item(from) { i =>
         if i.path == "home/agents/$only" || i.path.starts_with("home/agents/$only/") { put_back("$room${i.path["home/agents/$only".len()..]}", i)? }
         else if i.path.ends_with("/who") && i.path.starts_with("lives/") {
@@ -31,12 +42,22 @@ fn bring_one(root: str, from: str, made: i64, only: str, name: str) needs { Plai
             // A life that a program of its owner keeps has a store of its own, and may have the same name as one in the other.
             taken = harness.core.kind_of(whose) == life && store == if own { "agents/$only/store" } else { "store" }
             if taken { lives.push(.{ name: "$name${whose[life.len()..]}", life: [], letters: [] }) }
+        } else if i.path.starts_with("home/definitions/") {
+            let at = i.path["home/definitions/".len()..].clone()
+            let d = at[..at.find("/") ?? at.len()].clone()
+            if at == d && made_of(room).contains(d) && !std.sys.Fs.exists("$root/definitions/$d")? {
+                std.sys.Fs.make_dir_all("$root/definitions")?
+                let _ = try std.sys.Fs.remove_tree("$root/definitions/.new-$d")
+                missing.push(d.clone())
+            }
+            if missing.contains(d) { put_back("$root/definitions/.new-$at", i)? }
         } else if taken && i.path.starts_with("lives/") {
             let last = lives.len() - 1
             for p in unframed(i.bytes)? { if i.path.ends_with("/letters") { lives[last].letters.push(p.body.clone()) } else { lives[last].life.push(.{ before: p.before, body: p.body.clone() }) } }
         }
     }?
     let open = give_lives(root, room, own, name, lives, made)?
+    for d in missing.clone() { std.sys.Fs.rename("$root/definitions/.new-$d", "$root/definitions/$d")? }
     std.sys.Fs.rename(room, home)?
 
     if lives.is_empty() { say("$name hadn't lived yet, so there is only who it is.\n") }
