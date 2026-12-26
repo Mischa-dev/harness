@@ -274,8 +274,8 @@ theorem Good.still {w : World} {e : Event} (n : news w.s e = []) (k : kept w.s w
   have b : (w.step e).bad = w.bad := by rw [step_bad, n, k]; rfl
   rw [a, b]; exact h g' eg
 
-theorem look_fine {g : Goal} {turn : Option Nat} {seen : List Seen} {bad : List (Nat × Nat × Nat)} (h : Fine g turn seen bad) (words subject policy : Nat)
-    (c : g.claim.isSome) {g' : Goal} (e : (g.look turn words subject policy).1.goal = some g') : Fine g' (g.look turn words subject policy).1.turn seen bad := by
+theorem look_fine {g : Goal} {turn : Option Nat} {seen : List Seen} {bad : List (Nat × Nat × Nat)} (h : Fine g turn seen bad) (busy : Bool) (words subject policy : Nat)
+    (c : g.claim.isSome) {g' : Goal} (e : (g.look turn busy words subject policy).1.goal = some g') : Fine g' (g.look turn busy words subject policy).1.turn seen bad := by
   revert e
   unfold Goal.look
   dsimp only
@@ -300,13 +300,14 @@ theorem look_fine {g : Goal} {turn : Option Nat} {seen : List Seen} {bad : List 
 
 theorem renew_fine {o : Goal} {turn : Option Nat} {seen : List Seen} {bad : List (Nat × Nat × Nat)} (h : Fine o turn seen bad) (wants : List Want)
     (fr : ∀ x ∈ wants, x = { name := x.name, mark := x.mark, must := x.must }) (now : Bool) {bad' : List (Nat × Nat × Nat)}
-    (k : ∀ n m s, (n, m, s) ∈ bad' → now ∧ (n, m, s) ∈ bad ∧ ∃ x ∈ o.wants, x.name = n ∧ x.mark = m)
+    (k : ∀ n m s, (n, m, s) ∈ bad' → (now || o.goes_on) ∧ (n, m, s) ∈ bad ∧ ∃ x ∈ o.wants, x.name = n ∧ x.mark = m)
     (policy subject : Nat) (asked waits live : Bool) :
     Fine { o.renew now wants policy subject asked with waits, live } turn seen bad' := by
-  have ws : (o.renew now wants policy subject asked).wants = if now then wants.map (Want.carry o.wants) else wants := rfl
+  have ws : (o.renew now wants policy subject asked).wants = if now || o.goes_on then wants.map (Want.carry o.wants) else wants := rfl
   refine ⟨fun x m => ?_, ?_, ?_, ?_, by simp [Goal.renew]⟩
   · simp only [ws] at m
-    cases now
+    generalize (now || o.goes_on) = go at m k
+    cases go
     · simp only [Bool.false_eq_true, if_false] at m
       have q := fr x m
       refine ⟨fun p => ?_, fun s b => ?_, fun full => ?_⟩
@@ -326,7 +327,8 @@ theorem renew_fine {o : Goal} {turn : Option Nat} {seen : List Seen} {bad : List
         rw [f]; exact (h.backed x hx).failed s (by rw [a1, a2]; exact b)
       · rw [out]; simp
   · simp only [ws]
-    cases now
+    generalize (now || o.goes_on) = go
+    cases go
     · exact fresh_twins fr
     · exact (fresh_twins fr).map _ (fun w => ⟨(carry_same o.wants w).1, (carry_same o.wants w).2.1⟩) fun x y a b e => carry_twin o.wants x y a b e
   · show (if now then o.looks else 0) ≤ mostLooks; split; exact h.looks; exact Nat.zero_le _
@@ -353,7 +355,7 @@ theorem Good.step {w : World} (h : Good w) {e : Event} (f : fair w e) : Good (w.
       have ho := h o go
       simp only [apply, go, Option.some.injEq] at eg
       have k : ∀ n m s, (n, m, s) ∈ kept w.s w.bad (.wants wants policy subject asked) →
-          (w.s.turn.isSome && o.live) ∧ (n, m, s) ∈ w.bad ∧ ∃ x ∈ o.wants, x.name = n ∧ x.mark = m := by
+          (w.s.turn.isSome && o.live || o.goes_on) ∧ (n, m, s) ∈ w.bad ∧ ∃ x ∈ o.wants, x.name = n ∧ x.mark = m := by
         intro n m s b
         simp only [kept, go] at b
         split at b
@@ -424,7 +426,7 @@ theorem Good.step {w : World} (h : Good w) {e : Event} (f : fair w e) : Good (w.
       cases cl : g.claim with
       | some words =>
         simp only [apply, go, cl] at eg ⊢
-        exact look_fine hg words subject policy (by simp [cl]) eg
+        exact look_fine hg w.s.busy words subject policy (by simp [cl]) eg
       | none =>
         simp only [apply, go, cl] at eg ⊢
         split at eg <;> rename_i ag <;> simp only [ag, if_true, Bool.false_eq_true, if_false]
@@ -451,12 +453,14 @@ theorem Good.step {w : World} (h : Good w) {e : Event} (f : fair w e) : Good (w.
         have c : ∀ {t : Option Nat}, g.claim.isSome → t.isSome ∧ g.live := fun c => by have := (hg.claims c).1; simp [tu] at this
         simp only [apply, go, tu, Option.some.injEq] at eg ⊢; subst eg; exact hg.same rfl rfl hg.looks hg.returns c
       | some j =>
-        simp only [apply, go, tu] at eg ⊢
-        split at eg <;> rename_i li <;> simp only [li, if_true, Bool.false_eq_true, if_false]
-        · simp only [Option.some.injEq] at eg; subst eg
-          exact hg.same rfl rfl hg.looks hg.returns fun _ => ⟨rfl, li⟩
-        · simp only [go, Option.some.injEq] at eg; subst eg
-          exact hg.same rfl rfl hg.looks hg.returns fun c => absurd (hg.claims c).2 li
+        cases li : g.live
+        · simp only [apply, go, tu, li, Bool.not_false, if_true, Option.some.injEq] at eg ⊢; subst eg
+          exact hg.same rfl rfl hg.looks hg.returns fun c => absurd (hg.claims c).2 (by simp [li])
+        · cases bu : w.s.busy
+          · simp only [apply, go, tu, li, bu, Bool.not_true, Bool.false_eq_true, if_false, Option.some.injEq] at eg ⊢; subst eg
+            exact hg.same rfl rfl hg.looks hg.returns fun _ => ⟨rfl, rfl⟩
+          · simp only [apply, go, tu, li, bu, Bool.not_true, Bool.false_eq_true, if_false, if_true, Option.some.injEq] at eg ⊢; subst eg
+            exact hg.same rfl rfl hg.looks hg.returns fun c => absurd f (by simp [fair, S.claims, go, tu, c])
   | ends =>
     refine Good.still rfl rfl fun g' eg => ?_
     have hg := h g' eg
@@ -467,6 +471,12 @@ theorem Good.step {w : World} (h : Good w) {e : Event} (f : fair w e) : Good (w.
     refine Good.still rfl rfl fun g' eg => ?_
     have hg := h g' eg
     exact hg.same rfl rfl hg.looks hg.returns fun c => ⟨rfl, (hg.claims c).2⟩
+  | becomes job =>
+    refine Good.still rfl rfl fun g' eg => ?_
+    have hg := h g' eg
+    refine hg.same rfl rfl hg.looks hg.returns fun c => ?_
+    have := hg.claims c; simp only [apply, Option.isSome_map]; exact this
+  | workers busy => exact Good.still rfl rfl fun g' eg => h g' eg
   | halted =>
     refine Good.still rfl rfl fun g' eg => ?_
     cases go : w.s.goal with
@@ -488,9 +498,27 @@ theorem good_run : ∀ (es : List Event) {w v : World}, Good w → run w es = so
     · exact good_run es (h.step (by assumption)) r
     · cases r
 
-/-- **V-LOOKED.** Whatever the harness says of the work, it says when somebody has just looked at it, about what they saw, and
-it is the verdict on that. So nothing the agent does or says, and no yes of the owner's by itself, brings that line. -/
-theorem only_looking_says {s : S} {e : Event} {l : Line} (h : (apply s e).2 = some l) :
+/-- "Not yet" is said when a turn ends while workers are at it, and nothing else is said then. -/
+theorem not_yet {s : S} {e : Event} {l : Line} (h : (apply s e).2 = some l) (e' : ∀ subject policy, e ≠ .looked subject policy) :
+    l.verdict = .opened ∧ s.busy ∧ ∃ words, e = .finish words := by
+  cases e with
+  | looked subject policy => exact absurd rfl (e' subject policy)
+  | finish words =>
+    simp only [apply] at h
+    split at h
+    · split at h
+      · cases h
+      · split at h
+        · split at h
+          · simp only [Option.some.injEq] at h; subst h; exact ⟨rfl, by assumption, _, rfl⟩
+          · cases h
+        · cases h
+    · cases h
+  | _ => simp [apply] at h
+
+/-- **V-LOOKED.** Whatever the harness says of the work but "not yet", it says when somebody has just looked at it, about what they
+saw, and it is the verdict on that. So nothing the agent does or says, and no yes of the owner's by itself, brings that line. -/
+theorem only_looking_says {s : S} {e : Event} {l : Line} (h : (apply s e).2 = some l) (v : l.verdict ≠ .opened) :
     ∃ g subject policy, s.goal = some g ∧ e = .looked subject policy ∧ l.subject = subject ∧ l.verdict = g.verdict subject policy := by
   cases e with
   | looked subject policy =>
@@ -512,12 +540,7 @@ theorem only_looking_says {s : S} {e : Event} {l : Line} (h : (apply s e).2 = so
         split at h
         · simp only [Option.some.injEq] at h; subst h; exact ⟨rfl, rfl⟩
         · cases h
-  | finish words =>
-    simp only [apply] at h
-    split at h
-    · split at h <;> cases h
-    · cases h
-  | _ => simp [apply] at h
+  | _ => exact absurd (not_yet h (by simp)).1 v
 
 /-- **V-VERIFIED.** When it says `verified`, then there is something that has to hold, the rules are the ones that were written
 down, and each of those things was found to pass in this turn, by a check of that name and mark, on exactly the work that was
@@ -526,7 +549,7 @@ theorem verified_means (life : List Event) {w : World} (r : run {} life = some w
     ∃ g, w.s.goal = some g ∧ e = .looked l.subject g.policy ∧ l.subject ≠ 0 ∧ (∃ x ∈ g.wants, x.must) ∧
       ∀ x ∈ g.wants, x.must →
         (∃ f ∈ w.seen, f.era = g.era ∧ f.name = x.name ∧ f.mark = x.mark ∧ f.subject = l.subject ∧ f.outcome = .passed) ∧ (x.name, x.mark, l.subject) ∉ w.bad := by
-  obtain ⟨g, subject, policy, go, rfl, ls, lv⟩ := only_looking_says h
+  obtain ⟨g, subject, policy, go, rfl, ls, lv⟩ := only_looking_says h (by simp [v])
   subst ls
   have good : Good w := good_run life (w := {}) (fun g eg => by cases eg) r
   rw [v] at lv
@@ -534,10 +557,10 @@ theorem verified_means (life : List Event) {w : World} (r : run {} life = some w
   subst pol
   exact ⟨g, go, rfl, sub, some, fun x m must => known_passed ((good g go).backed x m) (all x m must)⟩
 
-/-- Whether this has to hold as before after an event. Only a new turn begins anew, or what no longer has to hold. -/
+/-- Whether this has to hold as before after an event. It isn't so if there is other work now, or if it no longer has to hold. -/
 def still (w : World) (name mark : Nat) : Event → Bool
   | .wants wants _ _ _ => match w.s.goal with
-    | some o => w.s.turn.isSome && o.live && o.wants.any (fun x => x.name = name ∧ x.mark = mark) && wants.any fun x => x.name = name ∧ x.mark = mark
+    | some o => w.s.same_work o && o.wants.any (fun x => x.name = name ∧ x.mark = mark) && wants.any fun x => x.name = name ∧ x.mark = mark
     | none => false
   | .parted => false
   | _ => true
@@ -606,19 +629,28 @@ theorem accepting_changes_nothing (s : S) (why : Nat) :
 
 /-- **V-WORDS.** Whatever words a turn ends with: they are kept for whoever looks, and make no difference to anything else. -/
 theorem words_change_nothing (s : S) (a b : Nat) :
-    (apply s (.finish a)).2 = none ∧ (apply s (.finish a)).1.turn = (apply s (.finish b)).1.turn ∧
+    (apply s (.finish a)).2.map (fun l => (l.verdict, l.subject)) = (apply s (.finish b)).2.map (fun l => (l.verdict, l.subject)) ∧
+    (apply s (.finish a)).1.turn = (apply s (.finish b)).1.turn ∧
     (apply s (.finish a)).1.goal.map (fun g => { g with claim := g.claim.map fun _ => 0 }) = (apply s (.finish b)).1.goal.map (fun g => { g with claim := g.claim.map fun _ => 0 }) ∧
-    ∀ (g : Goal) turn subject policy, (g.look turn a subject policy).1 = (g.look turn b subject policy).1 ∧
-      (g.look turn a subject policy).2.map (fun l => (l.verdict, l.subject)) = (g.look turn b subject policy).2.map (fun l => (l.verdict, l.subject)) := by
-  refine ⟨?_, ?_, ?_, fun g turn subject policy => ?_⟩
+    ∀ (g : Goal) turn busy subject policy, (g.look turn busy a subject policy).1 = (g.look turn busy b subject policy).1 ∧
+      (g.look turn busy a subject policy).2.map (fun l => (l.verdict, l.subject)) = (g.look turn busy b subject policy).2.map (fun l => (l.verdict, l.subject)) := by
+  refine ⟨?_, ?_, ?_, fun g turn busy subject policy => ?_⟩
   · simp only [apply]; split
-    · split <;> rfl
+    · split
+      · rfl
+      · split
+        · split <;> rfl
+        · rfl
     · rfl
   · simp only [apply]; split
-    · split <;> rfl
+    · split
+      · rfl
+      · split <;> rfl
     · rfl
   · simp only [apply]; split
-    · split <;> rfl
+    · split
+      · rfl
+      · split <;> rfl
     · rfl
   · simp only [Goal.look]
     split
@@ -723,10 +755,14 @@ theorem left_less {w : World} {e : Event} (h : Good w) (f : fair w e) (tu : w.s.
     | none => simp only [apply, go] at tu'; cases q : w.s.turn <;> simp [q] at tu'
     | some g =>
       obtain ⟨j, q⟩ := Option.isSome_iff_exists.1 tu
-      simp only [apply, go, q] at tu' ⊢
-      split at tu'
-      · rename_i li; exact same (fun g' e => by simp only [li, if_true, Option.some.injEq] at e; subst e; exact ⟨g, go, li.symm, rfl, rfl⟩) (by simp [li, go])
-      · simp at tu'
+      cases li : g.live
+      · simp [apply, go, q, li] at tu'
+      · cases bu : w.s.busy
+        · simp only [apply, go, q, li, bu]
+          exact same (fun g' e => by simp only [Bool.not_true, Bool.false_eq_true, if_false, Option.some.injEq] at e; subst e; exact ⟨g, go, li.symm, rfl, rfl⟩) (by simp [go])
+        · simp [apply, go, q, li, bu] at tu'
+  | becomes job => exact Nat.le_refl _
+  | workers busy => exact Nat.le_refl _
   | ends => simp [apply] at tu'
   | halted => simp [apply] at tu'
   | parted => simp [apply] at tu'
@@ -751,6 +787,57 @@ theorem the_turn_ends : ∀ (es : List Event) {w v : World}, Good w → run w es
       have one : 1 ≤ left w.s := by unfold left; split <;> (try split) <;> omega
       have : asked w e ≤ 1 := by unfold asked; split <;> (try split) <;> omega
       omega
+
+/-- What ends a piece of work: that somebody looked at it, that the owner stopped it, or that this is a copy of an agent. -/
+def closes : Event → Bool
+  | .looked _ _ | .halted | .parted => true
+  | _ => false
+
+/-- **V-BASE.** Until then, whatever turns come and go, what is looked at in the end is all that was changed since the work began,
+what was asked for stays asked for, and so nothing that workers do is outside of it. -/
+theorem base_stays (s : S) {g : Goal} (go : s.goal = some g) (on : g.goes_on) {e : Event} (c : closes e = false)
+    (known : ∀ wants policy subject asked, e = .wants wants policy subject asked → policy ≠ 0) :
+    ∃ g', (apply s e).1.goal = some g' ∧ g'.goes_on ∧ g'.base = g.base ∧ g'.first = g.first ∧ (g.asked → g'.asked) ∧ ∀ o ∈ g.orders ++ g.fresh, o ∈ g'.orders ++ g'.fresh := by
+  have keep : ∀ {g' : Goal}, g'.subject = g.subject → g'.policy = g.policy → g'.goes_on := by
+    intro g' a b; unfold Goal.goes_on at on ⊢; rw [a, b]; exact on
+  have as_is : (apply s e).1.goal = some g → ∃ g', (apply s e).1.goal = some g' ∧ g'.goes_on ∧ g'.base = g.base ∧ g'.first = g.first ∧ (g.asked → g'.asked) ∧ ∀ o ∈ g.orders ++ g.fresh, o ∈ g'.orders ++ g'.fresh :=
+    fun h => ⟨g, h, on, rfl, rfl, id, fun _ => id⟩
+  cases e with
+  | wants wants policy subject asked =>
+    have p := known wants policy subject asked rfl
+    have os : ∀ now, g.orders_of now = g.orders ++ g.fresh := fun now => by simp [Goal.orders_of, on]
+    refine ⟨_, by simp only [apply, go]; rfl, ?_⟩
+    split <;> exact ⟨by simp [Goal.goes_on, Goal.renew, p], by simp [Goal.renew, on], by simp [Goal.renew, on],
+      fun a => by simp [Goal.renew, on, a], fun o m => List.mem_append_left _ (by simp only [Goal.renew, os]; exact m)⟩
+  | required lines =>
+    exact ⟨{ g with fresh := g.fresh ++ lines }, by simp [apply, go], keep rfl rfl, rfl, rfl, id, fun o m => by
+      simp only [List.mem_append] at m ⊢; rcases m with m | m <;> simp [m]⟩
+  | checked era f =>
+    simp only [apply, go, Option.map_some]
+    split
+    · exact ⟨_, rfl, keep rfl rfl, rfl, rfl, id, fun _ => id⟩
+    · exact ⟨_, rfl, on, rfl, rfl, id, fun _ => id⟩
+  | judged check yes => simp only [apply, go, Option.map_some]; exact ⟨_, rfl, keep rfl rfl, rfl, rfl, id, fun _ => id⟩
+  | accepted why =>
+    simp only [apply, go, Option.map_some]
+    split
+    · exact ⟨_, rfl, keep rfl rfl, rfl, rfl, id, fun _ => id⟩
+    · exact ⟨_, rfl, on, rfl, rfl, id, fun _ => id⟩
+  | begins job => simp only [apply, go, Option.map_some]; exact ⟨_, rfl, keep rfl rfl, rfl, rfl, id, fun _ => id⟩
+  | finish words =>
+    cases tu : s.turn with
+    | none => exact as_is (by simp [apply, go, tu])
+    | some j =>
+      simp only [apply, go, tu]
+      split
+      · exact ⟨_, rfl, on, rfl, rfl, id, fun _ => id⟩
+      · split
+        · exact ⟨_, rfl, on, rfl, rfl, id, fun _ => id⟩
+        · exact ⟨_, rfl, keep rfl rfl, rfl, rfl, id, fun _ => id⟩
+  | looked => cases c
+  | halted => cases c
+  | parted => cases c
+  | _ => exact as_is go
 
 /-- And a yes or no of the owner's after the turn asks for one look. -/
 theorem looked_once {s : S} (tu : s.turn = none) (subject policy : Nat) (h : ∀ g, s.goal = some g → g.claim = none) : ¬ (apply s (.looked subject policy)).1.claims := by

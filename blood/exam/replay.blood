@@ -133,6 +133,8 @@ pub fn told(entry: harness.core.Entry, hash: u64, offset: i32) -> str {
         .Required { lines } => "it has to hold: ${std.text.join(lines, ", ")}"
         .Judged { check, yes, .. } => "the owner says ${if yes { "yes" } else { "no" }} to $check"
         .Accepted { why } => "the owner takes it as it is: $why"
+        .Clocked { offset } => "the owner's clock is $offset minutes east"
+        .Suspended { key, yes } => if yes { "[$key] is paused" } else { "[$key] goes on" }
         .Acts { call, held_back, .. } => if held_back { "call $call would do again what was done before, so it is held back" } else { "call $call does something outside" }
     }
     let mark = std.buf.new<u8>()

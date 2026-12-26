@@ -242,6 +242,35 @@ def test_the_branch_of_a_worker_has_to_hold():
         report = []; with_worker(work, "Repair add in sums.py.", ["@repair"], report, must=UNITTEST, agent="git yes\n", start=git)
         assert f"[Checked by the harness: {verdict}" in report[0], report
 
+def test_what_holds_apart_has_to_hold_together():
+    """Two workers, each of them verified, whose halves don't fit: one counts in cents and the other in euros. Neither that both
+    are through nor that everyone agrees says anything about the whole, and what the whole is held to finds it."""
+    halves = {"price.py": "def price(eggs): return eggs * 25\n", "bill.py": "from price import price\ndef bill(eggs): return f'{PRICE(eggs):.2f} euros'\n"}
+    own = {"test_price.py": "import unittest\nfrom price import price\nclass T(unittest.TestCase):\n    def test(self): self.assertEqual(price(4), 100)\n",
+           "test_bill.py": "import unittest\nimport bill\nclass T(unittest.TestCase):\n    def test(self): bill.price = lambda eggs: 1; self.assertEqual(bill.bill(4), '1.00 euros')\n"}
+    whole = "import unittest\nfrom bill import bill\nclass T(unittest.TestCase):\n    def test(self): self.assertEqual(bill(4), '1.00 euros')\n"
+    reports = []
+    def brain(a):
+        if "You are a worker" in a.system:
+            mine = "price.py" if "Write price.py" in a.all else "bill.py"; n = sum((pathlib.Path(w.h.agent) / "files" / f).exists() for f in (mine, "test_" + mine))
+            return [lambda: call("write", path=mine, text=halves[mine].replace("PRICE", "price")), lambda: call("write", path="test_" + mine, text=own["test_" + mine]), lambda: say(DONE)][n]()
+        last = newest(a)
+        if "You aren't done" in last and "/ 100" in (pathlib.Path(w.h.agent) / "files/bill.py").read_text(): return say("It fits now.")
+        if "You aren't done" in last: return call("edit", path="bill.py", old="{price(eggs):.2f}", new="{price(eggs) / 100:.2f}")
+        if "worker:" in last and "started" not in last:
+            reports.append(last); return say("Both are verified, and three reviewers agree." if len(reports) > 1 or last.count("Checked by") > 1 else "One is through.")
+        hired = a.all.count("must price run") + a.all.count("must bill run")
+        if not hired: return call("delegate", task="Write price.py.\nmust price run python3 -m unittest test_price", changes=["price.py", "test_price.py"])
+        if "must bill run" not in a.all: return call("delegate", task="Write bill.py.\nmust bill run python3 -m unittest test_bill", changes=["bill.py", "test_bill.py"])
+        return say("on it")
+    with World(brain, "must whole run python3 -m unittest whole\n") as w:
+        checks = pathlib.Path(w.h.agent) / "checks/whole"; checks.mkdir(parents=True); (checks / "whole.py").write_text(whole)
+        w.c = w.h.start(); w.c.send(to="ada", say="make the bill"); w.c.until("said", "It fits now.")
+        heard = "".join(reports); said = [l["said"] for l in w.c.seen if "said" in l]
+        assert heard.count("[Checked by the harness: verified. `price` holds (1 test)") == 1 and heard.count("[Checked by the harness: verified. `bill` holds (1 test)") == 1, reports
+        assert not any(told(x) for x in said[:-1]) and told(said[-1]) and "`whole` holds" in said[-1], said
+        assert "failed" in w.verdicts() and w.verdicts()[-1] == "verified", w.verdicts()
+
 CHECK = """import json, sys, pathlib
 before = pathlib.Path(".before/sums.py").read_text() if len(sys.argv) > 1 else ""
 did = json.load(open(".did.json")) if pathlib.Path(".did.json").exists() else {"did": []}

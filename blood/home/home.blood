@@ -284,7 +284,7 @@ priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, 
         "must" | "should" | "aside" => { a.proofs.push(s.clone()); if s.name != "aside" { a.rules.proves = true } }
         "ask" => a.policy.approval_required.push(s.value.clone())
         "allow" => a.policy.standing.push(standing(s.value) ?? fail s.wrong("`allow` looks like `allow TOOL`, or `allow TOOL {\"to\":\"lee\"}` for these arguments only, or `allow TOOL with {\"to\":\"lee\"}` whatever else is in it"))
-        "zone" => { a.rules.offset = offset(s, now)? }
+        "zone" => { a.rules = by_clock(a.rules, zone_of(s)?, now) }
         "server" => a.servers.push(s.value.clone())
         "part" => {
             let gap = s.value.find(" ") ?? s.value.len()
@@ -376,8 +376,26 @@ priv fn minute(s: harness.settings.Setting, text: str) -> i64 fails { harness.se
     fail s.wrong("a time looks like 08:30")
 }
 
-/// Minutes east of UTC right now, so summer time is right from the next time the agent wakes.
-priv fn offset(s: harness.settings.Setting, now: i64) -> i32 needs { std.sys.Fs } fails { harness.settings.Problem } {
-    let zone = time.load_system(s.value) catch { _ => fail s.wrong("this computer doesn't know that time zone. They look like Europe/Paris") }
-    zone.offset_at(now / 1_000).offset_secs / 60
+priv fn zone_of(s: harness.settings.Setting) -> time.TimeZone needs { std.sys.Fs } fails { harness.settings.Problem } {
+    time.load_system(s.value) catch { _ => fail s.wrong("this computer doesn't know that time zone. They look like Europe/Paris") }
+}
+
+priv fn east(zone: time.TimeZone, at: i64) -> i32 { zone.offset_at(at).offset_secs / 60 }
+
+/// Minutes east of UTC right now, and when that changes next, which it does within a year if it ever does.
+fn by_clock(rules: harness.core.Rules, zone: time.TimeZone, now: i64) -> harness.core.Rules {
+    let r = rules
+    let from = now / 1_000
+    r.offset = east(zone, from)
+    r.turns_at = 0
+    for _ in 0..13u64 {
+        let to = from + 28 * 86_400
+        if east(zone, to) == r.offset { from = to; continue }
+        // The first second of the new time is between these two.
+        while to - from > 1 { let middle = (from + to) / 2; if east(zone, middle) == r.offset { from = middle } else { to = middle } }
+        r.turns_at = to * 1_000
+        r.turns_by = east(zone, to) - r.offset
+        break
+    }
+    r
 }

@@ -44,7 +44,7 @@ pub fn specs() -> Vec<harness.core.ToolSpec> {
         spec("say", "Send a message. Your reply to whoever wrote to you goes out by itself, so use this for everyone else, or to say something before you are done.",
             r#"{"to":{"type":"string","description":"owner, or an address you were given"},"text":{"type":"string"},"urgent":{"type":"boolean","description":"It can't wait until morning."}}"#, r#""to","text""#),
         spec("remind", "Come back to something later. You wake at that time with `text`. A reminder with the same key is replaced. Give `at` in your owner's time as YYYY-MM-DD HH:MM, or `in_minutes`. With `tell`, the text goes straight there and you don't wake.",
-            r#"{"key":{"type":"string"},"text":{"type":"string"},"at":{"type":"string"},"in_minutes":{"type":"integer"},"repeat":{"type":"string","description":"once, daily, weekdays, weekly or a number of minutes"},"tell":{"type":"string"}}"#, r#""key","text""#),
+            r#"{"key":{"type":"string"},"text":{"type":"string"},"at":{"type":"string"},"in_minutes":{"type":"integer"},"repeat":{"type":"string","description":"once, daily, weekdays, weekly, a number of minutes or a cron line"},"tell":{"type":"string"}}"#, r#""key","text""#),
         // A tool of its own, as models that only had `remind` set it to look every five minutes.
         spec("wait_for", "Do something when it happens, such as when a parcel comes or somebody answers. News of `what` wakes you, so never set a reminder to look for it. It stays until you `cancel` it. `every_time`: true if it is for each time it happens and not only the next.",
             r#"{"key":{"type":"string"},"what":{"type":"string"},"then":{"type":"string"},"every_time":{"type":"boolean"}}"#, r#""key","what","then","every_time""#),
@@ -102,6 +102,7 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
         "remind" => remind(args, me)?
         "wait_for" => {
             has_room(me)?
+            stays_paused(me, key)?
             let asked = harness.core.is_owner(me.state.answers_to()) || promised(me, key) is .Some(_)
             let due = harness.core.Due { key: key.clone(), text: "${text(args, "what")} -> ${text(args, "then")}", at: harness.core.NEWS, asked, repeat: if is_yes(args, "every_time") { harness.core.EVERY_TIME } else { .Once } }
             did("Noted. News of it wakes you${if due.repeat == .Once { "" } else { " every time" }}.", [.Planned { due }])
@@ -111,7 +112,8 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
                 for w in me.state.workers { if "worker:${w.n}" == key { return .Some(did("Dismissed.", [.Dismissed { worker: w.n }])) } }
                 fail problem("you have no $key")
             }
-            if !me.state.due.any({ d => d.key == key }) { fail problem("there is no reminder with that key") }
+            stays_paused(me, key)?
+            if !me.state.due.any({ d => d.key == key }) && !me.state.parts.paused.any({ d => d.key == key }) { fail problem("there is no reminder with that key") }
             // Told only to be sure, a model that is mixed up is sure five times in a row. A routine may end itself.
             if promised(me, key) is .Some(d) && !(d.at == harness.core.NEWS && d.repeat == .Once) && !(if me.state.turn is .Some(t) { t.again } else { false }) {
                 fail problem("it stays for the next time, as it should: your owner asked for it, and only they can call it off: ${harness.core.brief(d.text)}. Nobody has to hear of that")
@@ -170,7 +172,7 @@ pub fn forget(name: str, notes: [harness.core.Note], key: str, words: str) -> Ve
 
 /// The reminder that holds words for the owner until they may go out. There is one, so what was kept
 /// arrives as a single message.
-const KEPT: str = "kept for the owner"
+pub const KEPT: str = "kept for the owner"
 
 priv fn keep(words: str, at: i64, me: harness.policy.Caller) -> harness.policy.Output {
     let all = words.clone()
@@ -181,7 +183,12 @@ priv fn keep(words: str, at: i64, me: harness.policy.Caller) -> harness.policy.O
 }
 
 priv fn has_room(me: harness.policy.Caller) -> () fails { harness.policy.ToolFailed } {
-    if me.state.due.len() >= 50 { fail problem("you already have 50 reminders. Cancel some first") }
+    if me.state.due.len() + me.state.parts.paused.len() >= 50 { fail problem("you already have 50 reminders. Cancel some first") }
+}
+
+/// What the owner paused is for them to change, or it would come back by being set again.
+priv fn stays_paused(me: harness.policy.Caller, key: str) -> () fails { harness.policy.ToolFailed } {
+    if me.state.parts.paused.any({ d => d.key == key }) && !harness.core.is_owner(me.state.answers_to()) { fail problem("your owner has paused that one, and only they can change it") }
 }
 
 /// What the owner asked for, as long as it isn't them who speaks now. Models drop such things in passing, when they tidy up or
@@ -194,30 +201,26 @@ priv fn promised(me: harness.policy.Caller, key: str) -> Option<harness.core.Due
 
 priv fn is_yes(args: std.json.Value, key: str) -> bool { if args.get_view(key) is .Some(v) { v.as_bool() ?? false } else { false } }
 
-priv fn remind(args: std.json.Value, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+/// Also for the owner, who plans something for an agent by hand.
+pub fn remind(args: std.json.Value, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+    let .Some(repeat) = harness.core.Repeat.read(text(args, "repeat")) else { fail problem("`repeat` is once, daily, weekdays, weekly, a number of minutes or a cron line, such as 0 9 1 * * or 0 9 * * mon#1, that comes every 5 minutes at most") }
     let at = if number(args, "in_minutes") is .Some(m) {
-        me.now + std.num.clamp<i64>(m, 1, 5_256_000) * 60_000
+        let at = me.now + std.num.clamp<i64>(m, 1, 5_256_000) * 60_000
+        // Past the next change of the clocks everything planned by them is moved, and this is so many minutes from now.
+        if me.rules.turns_at != 0 && at >= me.rules.turns_at && !(repeat is .Every { .. }) { at + me.rules.turns_by.to_i64() * 60_000 } else { at }
     } else {
         let written = text(args, "at")
         let parsed: Option<std.time.Timestamp> = try std.time.parse_rfc3339("${harness.small.swap(written, " ", "T")}:00Z")
-        let .Some(t) = parsed else { fail problem("give `at` as YYYY-MM-DD HH:MM, or `in_minutes`") }
-        t.ns / 1_000_000 - me.rules.offset.to_i64() * 60_000
-    }
-    if at <= me.now { fail problem("that time is now or has passed, so it is due. Do it now. If it is to tell somebody something, that is `say`, also to your owner") }
-    let repeat: harness.core.Repeat = match text(args, "repeat") {
-        "" | "once" => .Once
-        "daily" => .Daily
-        "weekdays" => .Weekdays
-        "weekly" => .Weekly
-        other => {
-            let minutes: Option<u64> = try other.parse_u64()
-            let .Some(m) = minutes else { fail problem("`repeat` is once, daily, weekdays, weekly or a number of minutes") }
-            .Every { ms: std.num.clamp<u64>(m, 5, 525_600) * 60_000 }
+        if parsed is .Some(t) { t.ns / 1_000_000 - me.rules.offset.to_i64() * 60_000 } else {
+            let from: Option<i64> = if written != "" { .None } else { match repeat { .Cron(_) => .Some(me.now), .Every { ms } => .Some(me.now + ms.to_i64()), _ => .None } }
+            from ?? { fail problem("give `at` as YYYY-MM-DD HH:MM, or `in_minutes`") }
         }
     }
+    let at = repeat.first(at, me.now, me.rules.offset)
+    if at <= me.now { fail problem("that time is now or has passed, so it is due. Do it now. If it is to tell somebody something, that is `say`, also to your owner") }
     has_room(me)?
-    // Looking at something every few minutes is no reason to wake the owner at night.
-    let asked = harness.core.is_owner(me.state.answers_to()) && !(repeat is .Every { .. })
+    stays_paused(me, text(args, "key"))?
+    let asked = harness.core.is_owner(me.state.answers_to()) && !repeat.is_often()
     let due = harness.core.Due { key: text(args, "key"), text: text(args, "text"), at, repeat, tell: text(args, "tell"), asked }
     if promised(me, due.key) is .Some(d) {
         due.asked = true

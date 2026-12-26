@@ -86,7 +86,7 @@ If nothing was changed in a turn, nothing is checked, and an answer to "what tim
 
 An agent with a `must` is told that it can hold its workers to something too. A line of its own in the task, such as `must tests run python3 -m unittest`, is checked by the harness before the report comes, and the report ends with what was found. The programs are only those that the agent may run itself.
 
-A worker with a copy of the work area (`git yes`) is held to your `must` lines as well, because its copy becomes a branch. In the work area that all share it is held only to what it was hired for: half of the work can't pass all tests yet. What counts in the end is the work as a whole, which is checked when the agent answers you, whatever its workers said.
+A worker with a copy of the work area (`git yes`) is held to your `must` lines as well, because its copy becomes a branch. In the work area that all share it is held only to what it was hired for: half of the work can't pass all tests yet. While workers are at it, her own answers say `not yet` and nothing is checked. When the last of them is through, the whole is checked against all that you asked for at the start, however well each half held by itself. What counts in the end is the work as a whole, which is checked when the agent answers you, whatever its workers said.
 
 ## What each word means
 

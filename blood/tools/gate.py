@@ -12,15 +12,20 @@ timed   Start, wall time of a turn and memory, taken in turns with the baseline.
         99% interval of the ratio, from resampling the pairs, is past the budget. If only its upper end is, that is
         said as `not settled`: more pairs would have to decide.
 
+Every exact number is compared with a second fixed point as well, the end of phase one (`since` in budgets.json). That one is a
+tripwire and no budget: whatever grew since then needs its reason in tools/gate/grown.json, which says how far that reason
+reaches. A reason doesn't raise a budget, and past its budget is past its budget.
+
 Everything a configuration starts is counted: the broker, and any program that belongs to a part. Budgets are only ever
 changed in budgets.json, where each one says why. `--accept` takes today's exact numbers as the next step's start and
 is refused while anything is past its budget."""
-import argparse, concurrent.futures, json, os, pathlib, random, re, shutil, signal, socket, statistics, subprocess, sys, tempfile, time
+import argparse, concurrent.futures, hashlib, json, os, pathlib, random, re, shutil, signal, socket, statistics, subprocess, sys, tempfile, time
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 GATE = HERE / "tools/gate"
 RULES = json.loads((GATE / "budgets.json").read_text())
 FIXED = HERE / "bin/fixed/blood/bin/small"
+SINCE = HERE / "bin/phase1/blood/bin/small"
 NOW = HERE / "bin/small"
 KEY = "sk-pretend-0123456789abcdef"
 SHM = "/dev/shm" if os.path.isdir("/dev/shm") else None
@@ -42,6 +47,29 @@ def make_fixed():
     if "gate/yard" not in text: space.write_text(text.replace('"wire"] }', '"tools/gate/yard", "wire"] }'))
     if not (FIXED / "harness").exists(): subprocess.run(["make", "small", "OUT=bin/small"], cwd=top / "blood", check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["blood", "build", "harness.yard.main", "--release", "--opt", "z", "--lto", "full", "-o", FIXED / "yard"], cwd=top / "blood/tools/gate/yard", check=True, stdout=subprocess.DEVNULL, env={**os.environ, "BLOOD_CC": str(top / "blood/tools/small-clang")})
+
+def make_since():
+    """Builds the end of phase one from its own commit, just as it was."""
+    top = HERE / "bin/phase1"
+    if not top.exists(): subprocess.run(["git", "-C", HERE, "worktree", "add", "-q", "--detach", top, RULES["since"]["commit"]], check=True)
+    at = run("git", "-C", top, "rev-parse", "HEAD").stdout.strip()
+    assert at.startswith(RULES["since"]["commit"]), f"bin/phase1 is at {at} and should be at {RULES['since']['commit']}"
+    if not (SINCE / "yard").exists() or not (SINCE / "harness").exists(): subprocess.run(["make", "small-now"], cwd=top / "blood", check=True, stdout=subprocess.DEVNULL)
+
+def kept(top, commit, measure):
+    """What doesn't change is counted once for each way of counting: this file, the parts it uses, and the tools it counts with."""
+    how = hashlib.sha256(b"".join(p.read_bytes() for p in [pathlib.Path(__file__), *sorted((GATE / "parts").glob("*.js")), *sorted((HERE / "packs/assistant/parts").glob("*.js"))]) + run("valgrind", "--version").stdout.encode() + os.uname().release.encode()).hexdigest()[:16]
+    path = HERE / f"bin/{top}/counted-{commit}-{how}.json"
+    if not path.exists(): path.write_text(json.dumps(measure()))
+    return json.loads(path.read_text())
+
+def grown(name, was, now, reasons):
+    """Whether it is more than at the end of phase one, by more than its noise, and nobody has said why."""
+    rule = RULES["since"]; noisy = next((v for k, v in rule["noisy"].items() if re.fullmatch(k, name)), None)
+    if now <= was * (noisy["ratio"] if noisy else rule["counted"]) + (noisy or {}).get("plus", 0): return ""
+    said = reasons.get(name)
+    if said is None: return "GREW, AND NOBODY SAID WHY"
+    return "" if now <= was * said["up_to"] else f"GREW PAST ITS REASON ({said['up_to']})"
 
 # Exact
 
@@ -304,13 +332,21 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--exact", action="store_true"); p.add_argument("--timed", action="store_true"); p.add_argument("--accept", metavar="WHY"); p.add_argument("--json")
     p.add_argument("--budgets", action="store_true", help="only the budgets, and not the last accepted numbers, which belong to the machine that took them")
+    p.add_argument("--no-since", action="store_true", help="without the comparison with the end of phase one, which has to be built once and takes ten minutes")
     o = p.parse_args(); both = not (o.exact or o.timed); make_fixed()
+    if not o.no_since and (o.exact or both): make_since()
     # Always built here: numbers of an older build look just as good.
     subprocess.run(["make", "-j4", "small-now"], cwd=HERE, check=True, stdout=subprocess.DEVNULL)
     accepted = json.loads((GATE / "accepted.json").read_text())["numbers"] if (GATE / "accepted.json").exists() and not o.budgets else {}
     rows, bad, unknown = [], [], []
     if o.exact or both:
-        found = {"fixed": {}, "now": {}}
+        found = {"fixed": {}, "now": {}}; reasons = json.loads((GATE / "grown.json").read_text()) if (GATE / "grown.json").exists() else {}
+        def alone(bin):
+            out = {}
+            with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+                for j in [pool.submit(job) for job in exact(bin).values()]: out |= j.result()
+            return out | whole(bin) | at_rest(bin) | with_parts(bin) | hard(bin)
+        since = {} if o.no_since else kept("phase1", RULES["since"]["commit"], lambda: alone(SINCE))
         # Counting isn't timing, so these may run side by side. The whole program and its
         # rest are looked at alone: how often an agent rests between two messages depends on how busy the machine is.
         with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
@@ -324,10 +360,12 @@ def main():
             allowed = rule["most"] if "most" in rule else was * rule["ratio"] + rule.get("plus", 0); step = accepted.get(name)
             verdict = "ok" if now <= allowed else "PAST ITS BUDGET"
             if verdict == "ok" and step is not None and now > step * RULES["step"] + rule.get("plus", 0): verdict = "WORSE THAN LAST TIME"
+            why = grown(name, since[name], now, reasons) if name in since else ""
+            if verdict == "ok" and why: verdict = why
             if verdict != "ok": bad.append(name)
-            rows.append({"name": name, "fixed": was, "last": step, "now": now, "ratio": now / was if was else None, "allowed": allowed, "verdict": verdict})
-        print(f"{'exact':28}{'fixed':>14}{'accepted':>14}{'now':>14}{'ratio':>9}{'allowed':>14}")
-        for r in rows: print(f"{r['name']:28}{(format(r['fixed'], ',.0f') if r['fixed'] is not None else '-'):>14}{(format(r['last'], ',.0f') if r['last'] is not None else '-'):>14}{r['now']:>14,.0f}{(format(r['ratio'], '.4f') if r['ratio'] else '-'):>9}{r['allowed']:>14,.0f}  {'' if r['verdict'] == 'ok' else r['verdict']}")
+            rows.append({"name": name, "fixed": was, "since": since.get(name), "last": step, "now": now, "ratio": now / was if was else None, "allowed": allowed, "verdict": verdict})
+        print(f"{'exact':28}{'fixed':>14}{'phase one':>14}{'accepted':>14}{'now':>14}{'ratio':>9}{'allowed':>14}")
+        for r in rows: print(f"{r['name']:28}{(format(r['fixed'], ',.0f') if r['fixed'] is not None else '-'):>14}{(format(r['since'], ',.0f') if r['since'] is not None else '-'):>14}{(format(r['last'], ',.0f') if r['last'] is not None else '-'):>14}{r['now']:>14,.0f}{(format(r['ratio'], '.4f') if r['ratio'] else '-'):>9}{r['allowed']:>14,.0f}  {'' if r['verdict'] == 'ok' else r['verdict']}")
     timed = []
     if o.timed or both:
         rng = random.Random(1); wide = {}

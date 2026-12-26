@@ -177,7 +177,7 @@ priv fn shape_of(v: std.json.Value) -> Shape fails { Broken } {
     }
     for each in items(v, "routines") {
         let when = harness.own.text(each, "when")
-        if Clockwork.read(when) is .None { fail Broken { why: "`$when` isn't a time I know. Write \"08:00\", \"weekdays 08:00\", \"monday 08:00\" or a number of minutes" } }
+        if Clockwork.read(when) is .None { fail Broken { why: "`$when` isn't a time I know. Write \"08:00\", \"weekdays 08:00\", \"monday 08:00\", a number of minutes or a cron line" } }
         s.routines.push((harness.own.text(each, "name"), when))
     }
     s
@@ -210,6 +210,7 @@ priv const DAYS: [str; 7] = ["sunday", "monday", "tuesday", "wednesday", "thursd
 pub fn Clockwork.read(when: str) -> Option<Clockwork> {
     let parsed: Option<u64> = try when.trim().parse_u64()
     if parsed is .Some(m) { return if m < 5 { .None } else { .Some(.{ repeat: .Every { ms: m * 60_000 }, minute: 0 }) } }
+    if harness.core.Cron.read(when) is .Some(c) { return .Some(.{ repeat: .Cron(c), minute: 0 }) }
     let words = [w.clone() for w in when.trim().lower().split(" ") if w != ""]
     if words.is_empty() || words.len() > 2 { return .None }
     let time = words[words.len() - 1].split(":")
@@ -236,6 +237,7 @@ priv fn day_of(word: str) -> Option<i64> {
 /// The first time after `now`. `offset` is the owner's, in minutes.
 pub fn Clockwork.first(c: Clockwork, now: i64, offset: i32) -> i64 {
     if c.repeat is .Every { ms } { return now + ms.to_i64() }
+    if c.repeat is .Cron(line) { return line.after(now, offset) ?? harness.core.NEWS }
     let local = now + offset.to_i64() * 60_000
     let at = local / harness.core.DAY * harness.core.DAY + c.minute * 60_000
     loop {

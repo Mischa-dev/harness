@@ -86,6 +86,8 @@ structure S where
   goal : Option Goal := none
   /-- The job of a part that runs the open turn, or 0 if the model does. -/
   turn : Option Nat := none
+  /-- Workers are at it. -/
+  busy : Bool := false
   deriving Repr, DecidableEq
 
 /-- What was found about one thing on one version of the work. -/
@@ -109,14 +111,17 @@ inductive Event
   | finish (words : Nat)
   /-- It ends in some other way, or is set aside. -/
   | ends
+  | workers (busy : Bool)
   /-- One that was set aside goes on. -/
   | wakes (job : Nat)
+  /-- The part that ran the open turn stopped, or another one runs it now. -/
+  | becomes (job : Nat)
   | halted
   | parted
   | other
   deriving Repr, DecidableEq
 
-/-- The line that only the harness writes, and the words that it goes out with. -/
+/-- The line that only the harness writes, and the words that it goes out with. `opened` is "not yet". -/
 structure Line where
   verdict : Verdict
   subject : Nat
@@ -124,9 +129,9 @@ structure Line where
   deriving Repr, DecidableEq
 
 def Goal.goes_on (g : Goal) : Bool := g.subject = 0 && g.policy ≠ 0
-def Goal.orders_of (g : Goal) (now : Bool) : List Nat := (if now || g.waits then g.orders else []) ++ g.fresh
+def Goal.orders_of (g : Goal) (now : Bool) : List Nat := (if now || g.waits || g.goes_on then g.orders else []) ++ g.fresh
 
-/-- What failed before stays failed if the owner asks for more in the middle of a turn. -/
+/-- What failed before stays failed if the owner asks for more in the middle of a turn, or if workers had it in between. -/
 def Want.carry (old : List Want) (w : Want) : Want :=
   old.foldl (fun w x => if x.name = w.name ∧ x.mark = w.mark then { w with failed := x.failed } else w) w
 
@@ -148,24 +153,24 @@ def Goal.renew (o : Goal) (now : Bool) (wants : List Want) (policy subject : Nat
   let orders := o.orders_of now
   { era := o.era + 1
     first := if o.goes_on then o.first else o.era + 1
-    wants := if now then wants.map (Want.carry o.wants) else wants
+    wants := if now || o.goes_on then wants.map (Want.carry o.wants) else wants
     policy
     base := if o.goes_on then o.base else subject
     asked := (if o.goes_on then asked || o.asked else asked) || !orders.isEmpty
     orders
     looks := if now then o.looks else 0
     returns := if now then o.returns else 0
-    refused := if now then o.refused else 0 }
+    refused := if now || o.goes_on then o.refused else 0 }
 
 /-- `.Looked`, when a turn means to end. -/
-def Goal.look (g : Goal) (turn : Option Nat) (words subject policy : Nat) : S × Option Line :=
+def Goal.look (g : Goal) (turn : Option Nat) (busy : Bool) (words subject policy : Nat) : S × Option Line :=
   let v := g.verdict subject policy
   let quiet := subject = g.base && subject ≠ 0 && !g.asked || v = .unasked
   match v.next quiet (policy = g.policy) (turn = some 0 && g.refused ≠ subject) g.looks g.returns with
-  | .look => ({ goal := some { g with last := v, looks := g.looks + 1 }, turn }, none)
-  | .back => ({ goal := some { g with last := v, claim := none, returns := g.returns + 1, refused := subject }, turn }, none)
+  | .look => ({ goal := some { g with last := v, looks := g.looks + 1 }, turn, busy }, none)
+  | .back => ({ goal := some { g with last := v, claim := none, returns := g.returns + 1, refused := subject }, turn, busy }, none)
   | .leave =>
-    ({ goal := some { g with last := if quiet then .opened else v, claim := none, subject, again := false }, turn := none },
+    ({ goal := some { g with last := if quiet then .opened else v, claim := none, subject, again := false }, turn := none, busy },
      if quiet then none else some { verdict := v, subject, words := some words })
 
 /-- `State.prove`, `finish`, `aim` and `drop_claim`, and what the harness says of the work. -/
@@ -190,21 +195,26 @@ def apply (s : S) : Event → S × Option Line
     match s.goal with
     | none => (s, none)
     | some g => match g.claim with
-      | some words => g.look s.turn words subject policy
+      | some words => g.look s.turn s.busy words subject policy
       | none =>
         if g.again then
           let v := g.verdict subject policy
           ({ s with goal := some { g with again := false, last := v, accepted := if g.subject ≠ subject then none else g.accepted, subject } },
            some { verdict := v, subject, words := none })
         else (s, none)
-  | .begins job => ({ goal := s.goal.map fun g => { g with live := g.waits, waits := false }, turn := some job }, none)
+  | .begins job => ({ s with goal := s.goal.map fun g => { g with live := g.waits, waits := false }, turn := some job }, none)
   | .finish words =>
     match s.turn, s.goal with
-    | some _, some g => if g.live then ({ s with goal := some { g with claim := some words } }, none) else ({ s with turn := none }, none)
+    | some _, some g =>
+      if !g.live then ({ s with turn := none }, none)
+      else if s.busy then ({ s with turn := none }, if g.wants.any (·.must) then some { verdict := .opened, subject := 0, words := some words } else none)
+      else ({ s with goal := some { g with claim := some words } }, none)
     | _, _ => ({ s with turn := none }, none)
   | .ends => ({ s with turn := none }, none)
+  | .workers busy => ({ s with busy }, none)
   | .wakes job => ({ s with turn := some job }, none)
-  | .halted => ({ goal := s.goal.map fun g => { g with claim := none, subject := if g.subject = 0 then g.base else g.subject }, turn := none }, none)
+  | .becomes job => ({ s with turn := s.turn.map fun _ => job }, none)
+  | .halted => ({ s with goal := s.goal.map fun g => { g with claim := none, subject := if g.subject = 0 then g.base else g.subject }, turn := none }, none)
   | .parted => ({}, none)
   | .other => (s, none)
 
@@ -243,10 +253,13 @@ def news (s : S) : Event → List Seen
     | none => []
   | _ => []
 
-/-- A new goal starts anew, but for what went on having to hold in an open turn. -/
+/-- Whether a goal for the next turn, or for the rest of this one, goes on with the work of the one that there is. -/
+def S.same_work (s : S) (o : Goal) : Bool := (s.turn.isSome && o.live) || o.goes_on
+
+/-- A new goal starts anew, but for what went on having to hold for the same work. -/
 def kept (s : S) (bad : List (Nat × Nat × Nat)) : Event → List (Nat × Nat × Nat)
   | .wants wants _ _ _ => match s.goal with
-    | some o => if s.turn.isSome && o.live then
+    | some o => if s.same_work o then
         bad.filter fun b => o.wants.any (fun x => x.name = b.1 ∧ x.mark = b.2.1) && wants.any (fun w => w.name = b.1 ∧ w.mark = b.2.1) else []
     | none => []
   | .parted => []
@@ -264,7 +277,7 @@ somebody to look at the work, nothing else ends the turn: `next` has nothing but
 def fair (w : World) : Event → Bool
   | .wants wants _ _ _ => wants.all fun x => x = { name := x.name, mark := x.mark, must := x.must }
   | .begins _ | .wakes _ => w.s.turn.isNone
-  | .ends => !w.s.claims
+  | .ends | .finish _ => !w.s.claims
   | _ => true
 
 def run (w : World) : List Event → Option World

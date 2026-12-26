@@ -354,6 +354,25 @@ test "a routine works without a model, and speaks only when there is something t
     }
 }
 
+test "a routine comes by a line of cron, and one that the owner paused stays paused" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        let source = r#"every("0 9 1 * *", "bill", () => "the bill")"#
+        // It is 1 January 1970, midnight.
+        assert live(source)?.0 == .Some(9 * 3_600_000)
+        std.sys.Clock.Test.advance(std.time.seconds(9 * 3_600))
+        assert live(source)?.0 == .Some((31 * 24 + 9) * 3_600_000) && Lab.sent() == ["owner: the bill"]
+        Lab.arrive(.Suspended { key: "p: bill (0 9 1 * *)", yes: true })
+        for _ in 0..2 { assert live(source)?.0 == .None; std.sys.Clock.Test.advance(std.time.seconds(40 * 86_400)) }
+        assert Lab.sent().len() == 1
+        Lab.arrive(.Suspended { key: "p: bill (0 9 1 * *)", yes: false })
+        // 22 March, so the next is in April.
+        assert live(source)?.0 == .Some((90 * 24 + 9) * 3_600_000)
+        Lab.arrive(.Suspended { key: "p: bill (0 9 1 * *)", yes: true })
+        let _ = live(source)?
+        assert live("tool('x', 'y', {}, () => 1)")?.1.parts.paused.is_empty()
+    }
+}
+
 test "a command answers without a model, and can send someone to work" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
         let source = r#"part({ needs: { tools: ["delegate"] } })

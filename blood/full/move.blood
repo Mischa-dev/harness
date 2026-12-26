@@ -6,6 +6,8 @@ namespace harness.full
 
 /// Longer things are files for the agent to read, and not notes.
 const NOTE_AT_MOST: u64 = 1_500
+/// An agent has room for 50 reminders, and needs some of its own.
+const MOST_HABITS: u64 = 40
 /// How much of one file is taken along.
 const FILE_AT_MOST: u64 = 1_048_576
 
@@ -89,26 +91,37 @@ priv fn text_in(path: str) -> str needs { std.sys.Fs } {
 /// What it had noted, one by one. Hermes puts a line with this sign between them.
 priv fn notes_in(text: str) -> Vec<str> { [n.trim().clone() for n in "\n$text\n".split("\n§\n") if n.trim() != ""] }
 
-/// The things it did by the clock, each in a line of words. Both write them into `jobs`, with different names for things.
-fn routines_in(text: str) -> Vec<str> {
+/// Something it did by the clock: when in its words, what, and the same as a line of cron or minutes if there is one.
+struct Habit { when: str, what: str, repeat: str, zone: str }
+
+/// The things it did by the clock, and how many stay behind because they were switched off or have no words. Both write them into `jobs`, with different names for things.
+fn routines_in(text: str) -> (Vec<Habit>, u64) {
     let parsed: Option<std.json.Value> = try std.json.Value.parse(text)
-    let .Some(v) = parsed else { return [] }
-    let out: Vec<str> = []
+    let .Some(v) = parsed else { return ([], 0) }
+    let (out, left): (Vec<Habit>, u64) = ([], 0)
     for j in harness.parts.items(v, "jobs") {
-        if j.get_view("enabled") is .Some(e) && !(e.as_bool() ?? true) { continue }
+        if j.get_view("enabled") is .Some(e) && !(e.as_bool() ?? true) { left += 1; continue }
         let when = harness.own.text(j, "schedule_display")
         let what = harness.own.text(j, "prompt")
-        if j.get_view("schedule") is .Some(s) && when == "" {
-            for key in ["display", "expr", "at", "everyMs"] {
+        let (repeat, zone) = (when.clone(), harness.own.text(j, "timezone"))
+        if j.get_view("schedule") is .Some(s) {
+            if zone == "" { zone = harness.own.text(s, "tz") }
+            if harness.own.text(s, "expr") != "" { repeat = harness.own.text(s, "expr") }
+            if harness.own.number(s, "minutes") is .Some(m) { repeat = "$m" }
+            if harness.own.number(s, "everyMs") is .Some(ms) { repeat = "${ms / 60_000}" }
+            if when == "" { for key in ["display", "expr", "at", "everyMs"] {
                 let found = harness.own.text(s, key)
                 if when == "" && found != "" { when = if key == "expr" { "cron $found" } else { found.clone() } }
             }
             if when == "" && harness.own.number(s, "everyMs") is .Some(ms) { when = "every ${ms / 60_000} minutes" }
+            }
         }
         if j.get_view("payload") is .Some(p) && what == "" { what = harness.own.text(p, "message"); if what == "" { what = harness.own.text(p, "text") } }
-        if what != "" { out.push("$when: ${harness.small.swap(what, "\n", " ").trim()}") }
+        // So many times and then no more is something that `repeat` can't say.
+        if j.get_view("repeat") is .Some(r) && harness.own.number(r, "times") is .Some(_) { repeat = "" }
+        if what == "" { left += 1 } else { out.push(Habit { when, what: what.trim().clone(), zone, repeat: if (harness.core.Repeat.read(repeat) ?? .Once) is .Every { .. } | .Cron(_) { repeat } else { "" } }) }
     }
-    out
+    (out, left)
 }
 
 /// Each note with a name of its own. Several can begin alike, such as "Rule: ...", and none may take the place of another.
@@ -145,7 +158,7 @@ fn move_in(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.sys.Io
     for f in std.sys.Fs.list("$base/memory") catch { _ => [] } {
         if f.name.ends_with(".md") && f.kind is .File { let text = text_in("$base/memory/${f.name}"); if text != "" { before.push(("memory/${f.name}", text)) } }
     }
-    let routines = routines_in(text_in("$from/cron/jobs.json"))
+    let (routines, off) = routines_in(text_in("$from/cron/jobs.json"))
     let skills = [s.clone() for s in harness.skills.all_in("$from/skills")]
     if base != from { skills.append_move(harness.skills.all_in("$base/skills")) }
     if who.is_empty() && notes.is_empty() && before.is_empty() && skills.is_empty() { fail oops("There is nothing of Hermes or OpenClaw in $from. It is usually ~/.hermes or ~/.openclaw.") }
@@ -156,14 +169,20 @@ fn move_in(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.sys.Io
     say("  ${count_of(notes.len(), "note")}, which it always has in mind\n")
     for n in notes { say("    ${harness.line.brief_in(n, 72)}\n") }
     if !before.is_empty() { say("  ${count_of(before.len(), "file")} to look things up in: files/before\n") }
-    say("\nKeys, conversations and MCP servers aren't taken along. Skills and notes are words that it will follow, so look at\nthem if others had a hand in them.\n")
+    if !routines.is_empty() { say("  ${count_of(routines.len(), "thing")} by the clock. None of them comes until you say so\n") }
+    let zone = ""
+    for r in routines { if zone == "" && r.zone != "" && r.zone.split("/").all({ p => harness.core.is_name(p) }) && (std.sys.Fs.exists("/usr/share/zoneinfo/${r.zone}") catch { _ => false }) { zone = r.zone.clone() } }
+    if zone != "" { say("    They go by the clock of $zone\n") }
+    if off > 0 { say("  ${count_of(off, "routine")} stays behind: switched off there, or a script without words\n") }
+    for r in routines { say("    ${harness.line.brief_in("${r.when}: ${r.what}", 72)}\n") }
+    say("\nKeys, conversations and MCP servers aren't taken along. Skills, notes and routines are words that it will follow, so look at\nthem if others had a hand in them.\n")
     agreed("Make $name?")?
 
     let room = empty_room(root, name)?
     defer leave_room(room)
     std.sys.Fs.make_dir_all("$room/files")?
     harness.line.put("$room/agent.md", if who.is_empty() { "You are a helpful assistant.\n" } else { "${std.text.join(who, "\n\n")}\n" })?
-    harness.line.put("$room/settings", harness.line.AGENT_SETTINGS)?
+    harness.line.put("$room/settings", "${harness.line.AGENT_SETTINGS}${if zone == "" { "" } else { "\nzone $zone\n" }}")?
     let _ = harness.skills.take("$from/skills", "$room/skills")?
     if base != from { let _ = harness.skills.take("$base/skills", "$room/skills")? }
     for (path, text) in before {
@@ -175,9 +194,17 @@ fn move_in(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.sys.Io
     let all = std.text.join(["{\"key\":${std.json.encode(n.0)},\"text\":${std.json.encode(n.1)}}" for n in each_its_name(notes)], ",")
     let _ = tell_harness(root, "{\"change\":\"begin\",\"of\":${std.json.encode(name)},\"notes\":[$all]}")?
     say("\n$name is ready. Talk with it: harness chat $name\n")
-    if !routines.is_empty() {
-        say("\nThese went by the clock before. Tell $name which of them you still want, in your own words:\n")
-        for r in routines { say("  ${harness.line.brief_in(r, 110)}\n") }
+    let left: Vec<str> = []
+    let n: u64 = 0
+    for r in routines {
+        n += 1
+        let planned: Option<std.json.Value> = if r.repeat == "" || n > MOST_HABITS { .None } else { try tell_harness(root, "{\"change\":\"plan\",\"of\":${std.json.encode(name)},\"key\":\"routine $n\",\"text\":${std.json.encode(r.what)},\"repeat\":${std.json.encode(r.repeat)},\"paused\":true}") }
+        if planned is .None { left.push("${r.when}: ${r.what}") }
+    }
+    if left.len() < routines.len() { say("\nWhat went by the clock is planned and paused. To see it, and to let one of them come:\n  harness reminders $name\n  harness reminders $name resume \"routine 1\"\nThe times are by the clock of `zone` in its settings.\n") }
+    if !left.is_empty() {
+        say("\nThese went by the clock too, in a way that has no line here. Tell $name which of them you still want, in your own words:\n")
+        for l in left { say("  ${harness.line.brief_in(l, 110)}\n") }
     }
     0
 }

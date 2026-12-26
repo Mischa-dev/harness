@@ -11,10 +11,11 @@ pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Po
         for p in those(parts, none) { for r in p.shape.routines {
             let key = "${p.name}: ${r.0} (${r.1})"
             wanted.push(key.clone())
-            if state.due.any({ d => d.key == key }) { continue }
+            if state.due.any({ d => d.key == key }) || state.parts.paused.any({ d => d.key == key }) { continue }
             let c = Clockwork.read(r.1) ?? { continue }
             out.push(.Planned { due: .{ key, text: "every:${r.0}", at: c.first(now, rules.offset), repeat: c.repeat, tell: "${harness.core.PART}${p.name}" } })
         } }
+        for d in state.parts.paused { if d.tell.starts_with(harness.core.PART) && !wanted.contains(d.key) { out.push(.Unplanned { key: d.key.clone() }) } }
         for d in state.due { if d.tell.starts_with(harness.core.PART) && !wanted.contains(d.key) { out.push(.Unplanned { key: d.key.clone() }) } }
         out
     }

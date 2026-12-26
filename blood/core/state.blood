@@ -77,6 +77,10 @@ pub struct Parts {
     pub news: Vec<Note> = []
     /// What has to hold when the work is done. `.None` if the owner never asked for anything.
     pub goal: Option<Goal> = .None
+    /// What the owner's clock said when a time of the day was last planned by it, in minutes east of UTC.
+    pub clock: Option<i32> = .None
+    /// What is due and doesn't come, as the owner put it away for now.
+    pub paused: Vec<Due> = []
 }
 
 /// Something done outside, such as an order. A note may still ask for it when it is long done.
@@ -99,21 +103,25 @@ pub struct Act {
 const HAS_ACTS: u64 = 1 << 63
 /// The same for a goal.
 const HAS_GOAL: u64 = 1 << 62
+/// And for the owner's clock and what is paused.
+const HAS_CLOCK: u64 = 1 << 61
 
+priv fn Parts.has_clock(p: Parts) -> bool { p.clock is .Some(_) || !p.paused.is_empty() }
 priv fn Parts.has_later(p: Parts) -> bool { !p.acts.is_empty() || !p.news.is_empty() }
 
 impl bind.Pack for Parts {
     fn pack(x: Self, mut out: buf<u8>) {
-        if x.things.is_empty() && x.jobs.is_empty() && x.begun == 0 && x.added == "" && x.nudge == "" && x.acts.is_empty() && x.news.is_empty() && x.goal is .None { out.push(0); return }
+        if x.things.is_empty() && x.jobs.is_empty() && x.begun == 0 && x.added == "" && x.nudge == "" && x.acts.is_empty() && x.news.is_empty() && x.goal is .None && !x.has_clock() { out.push(0); return }
         out.push(1)
         bind.Pack.pack(x.things, mut out)
         bind.Pack.pack(x.added, mut out)
         bind.Pack.pack(x.nudge, mut out)
         bind.Pack.pack(x.jobs, mut out)
-        bind.Pack.pack(x.begun | if x.has_later() { HAS_ACTS } else { 0 } | if x.goal is .Some(_) { HAS_GOAL } else { 0 }, mut out)
+        bind.Pack.pack(x.begun | if x.has_later() { HAS_ACTS } else { 0 } | if x.goal is .Some(_) { HAS_GOAL } else { 0 } | if x.has_clock() { HAS_CLOCK } else { 0 }, mut out)
         bind.Pack.pack(x.thinks, mut out)
         if x.has_later() { bind.Pack.pack(x.acts, mut out); bind.Pack.pack(x.news, mut out) }
         if x.goal is .Some(g) { bind.Pack.pack(g, mut out) }
+        if x.has_clock() { bind.Pack.pack(x.clock, mut out); bind.Pack.pack(x.paused, mut out) }
     }
     fn unpack(bytes: [u8], mut r: bind.Reader) -> Parts fails { std.Malformed } {
         let tag: u8 = bind.open_tagged(bytes, mut r)?
@@ -124,9 +132,10 @@ impl bind.Pack for Parts {
             jobs: bind.Pack.unpack(bytes, mut r)?, begun: bind.Pack.unpack(bytes, mut r)?, thinks: bind.Pack.unpack(bytes, mut r)?,
         }
         let later = p.begun
-        p.begun = later & (HAS_GOAL - 1)
+        p.begun = later & (HAS_CLOCK - 1)
         if later & HAS_ACTS != 0 { p.acts = bind.Pack.unpack(bytes, mut r)?; p.news = bind.Pack.unpack(bytes, mut r)? }
         if later & HAS_GOAL != 0 { p.goal = .Some(bind.Pack.unpack(bytes, mut r)?) }
+        if later & HAS_CLOCK != 0 { p.clock = bind.Pack.unpack(bytes, mut r)?; p.paused = bind.Pack.unpack(bytes, mut r)? }
         p
     }
 }

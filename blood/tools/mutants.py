@@ -74,6 +74,13 @@ MUTANTS = [
     ("a late result forgets who asked for it", "apply.blood", "phase: .Held { until }, reply_to: s.answers_to(), ..", "phase: .Held { until }, .."),
     ("a worker's report forgets who asked for it", "apply.blood", "let back = s.answers_to()", "let back = \"\""),
 
+    # Whoever waits gets an answer.
+    ("a reader is asked about the same words for ever", "apply.blood", "                    a.read = true\n", ""),
+    ("only the owner can end a day without money", "next.blood", "if why == NO_MONEY || s.refused", "if s.refused"),
+    ("only the owner can end a day of refusals", "next.blood", "if why == NO_MONEY || s.refused >= MOST_REFUSED {", "if why == NO_MONEY {"),
+    ("an outage goes on after a reader got through", "apply.blood", "if s.unread().any({ u => u.0 == call }) { s.failures = 0 }", ""),
+    ("a clock that was put back makes a wait longer", "apply.blood", "s.retry_at = at + backoff", "s.retry_at = s.at + backoff"),
+
     # Putting a conversation away.
     ("what outside words led to comes back raw", "agent/past.blood", ".Heard { trust: .Outside, .. } => .None", ".Heard { trust: .Outside, key: \"?\", .. } => .None"),
     ("wiped words stay in the conversation", "core/fold.blood", "    if s.tainted { turns.clear() }\n", ""),
@@ -150,6 +157,7 @@ MUTANTS = [
     ("whoever can't ask is woken again and again", "host/board.blood", "let _ = b.unreached(name); b.ended.push(desk)", "b.ended.push(desk)"),
     ("someone goes round and round when no model is there", "host/board.blood", "            let _ = b.away.remove(name)\n            a.model + 1", "            a.model + 1"),
     ("a start leaves out everyone who is new", "host/board.blood", "{ fresh.push(name.clone()); return \"\" }", "{ return \"\" }"),
+    ("a cut that comes before its call is lost", "host/away.blood", "for n in cuts { c.over(n, .Err(.{ why: .Interrupted })) }\n", ""),
     ("a stop to many stops nobody", "host/board.blood", "    if stop { b.desks[i].stop = true }\n", ""),
     ("workers stay when whoever hired them is gone", "host/board.blood", "                all.push(worker)\n", "                if n > 0 { break }\n"),
     ("second thoughts: a repeat isn't noticed", "acts.blood", "if a.mark != mark || a.asked", "if true || a.mark != mark || a.asked"),
@@ -190,6 +198,8 @@ MUTANTS = [
     ("an agent can have the runtime send the harness's verdict", "apply.blood", "${unsealed(text)}$line", "$text$line"),
     ("an agent is sent back for ever", "proof.blood", ".Failed if may && returns < MOST_RETURNS => .Back", ".Failed => .Back"),
     ("work that a turn left behind is forgotten", "proof.blood", "if o.goes_on() { g.first", "if false { g.first"),
+    ("half of the work is looked at while workers do the rest", "proof.blood", "g.live && !s.workers.is_empty() {", "g.live && false {"),
+    ("what was asked for is forgotten once workers have it", "proof.blood", "open || g.waits || g.goes_on()", "open || g.waits"),
     ("work that couldn't be looked at counts as unchanged", "proof.blood", "subject == g.base && subject != \"\" && !g.asked", "subject == \"\" || subject == g.base && !g.asked"),
     ("what waits for a person counts as a yes", "proof.blood", ".Waits => if all is .Verified { .Waits } else { all }", ".Waits => all"),
     ("a person's yes is for any check", "proof.blood", "if w.name != check || !(w.known(g.subject) is .Waits) { continue }", "if w.name != check { continue }"),
@@ -229,6 +239,22 @@ MUTANTS = [
     ("what is hidden can be clicked", "checks/page/.page.py", "const e = all.find(seen);", "const e = all[0];"),
     ("a page may complain", "checks/page/.page.py", "if b.errors and not", "if False and not"),
     ("a check may do what the owner forbids", "hands/proof.blood", "if there.refusal(.RunCommand { program: command[0].clone(), args: command[1..].to_vec() }) is .Some(why) {", "if there.refusal(.ReadPath(\".\")) is .Some(why) {"),
+    ("a clock that was changed moves nothing", "next.blood", "{ d.at + by } }", "{ d.at } }"),
+    ("a change of the clock moves what comes every so many minutes", "next.blood", "d.at != NEWS && !(d.repeat is .Every { .. })", "d.at != NEWS"),
+    ("nobody wakes for a change of the clock", "next.blood", "if rules.turns_at != 0 && d.is_by_clock()", "if false && d.is_by_clock()"),
+    ("a clock from long ago moves what is planned now", "apply.blood", "if !s.goes_by_clock() { s.parts.clock = .None }", ""),
+    ("an hourly line skips the hour that comes twice", "next.blood", "d.repeat is .Cron(c) && c.is_hourly()", "false"),
+    ("cron takes both days instead of either", "cron.blood", "{ a && b } else { a || b }", "{ a && b } else { a && b }"),
+    ("cron comes every minute", "cron.blood", "    for k in 1..5u64 { if c.minutes & (c.minutes >> k) != 0 { return .None } }\n", ""),
+    ("a pause makes up for what was missed", "next.blood", "let at = if !yes && d.at <= s.at", "let at = if false"),
+    ("a pause survives being called off", "next.blood", "    s.parts.paused.retain { d => d.key != key }\n", ""),
+    ("what came due since the backup comes at once", "agent/revive.blood", "        out.push(.Planned { due: d.clone() })\n        out.push(.Suspended { key: d.key.clone(), yes: true })\n", "        out.push(.Planned { due: d.clone() })\n"),
+    ("a life from a backup goes on with what it had begun", "agent/revive.blood", "    out.push(.Parted { from: \"\" })\n", ""),
+    ("a life from a backup hears a stranger's words", "agent/revive.blood", "if trust == .Outside { outside += 1 }", "if false { outside += 1 }"),
+    ("a damaged backup is taken", "full/archive.blood", ".trim() != std.enc.hex_str(sum.finish())", ".len() != 65"),
+    ("a path can put a line of its own into a unit", "full/service.blood", "b < ' ' || b == 127 || ", ""),
+    ("a unit takes a percent sign as systemd's own", "full/service.blood", "    harness.small.swap(path, \"%\", \"%%\")\n", "    path.clone()\n"),
+    ("a backup can write anywhere", "full/archive.blood", " || !is_inside(name)", ""),
 ]
 
 

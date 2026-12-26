@@ -112,6 +112,7 @@ always have in mind it notes. You can see and change the notes:
 harness memory [NAME]                 what it noted, and what it wants to be reminded of
 harness memory [NAME] note KEY TEXT   something it should know. The same KEY replaces what was there
 harness memory [NAME] forget KEY      take a note or a reminder away
+harness reminders [NAME]              when each reminder comes, how it went last, and how to pause one
 harness log [NAME] --search WORDS     find something in all that was said
 
 It reads its notes when a conversation begins, and later finds one when it fits what you talk about. If it
@@ -175,8 +176,8 @@ Where things are
 Changes to these files count from the next turn on. `harness check` finds mistakes in them.
 """
 
-const NAMES: str = "chat status ask tell web phone log usage memory proof export model set key part servers new import copy remove check doctor up start stop restart init help completion"
-const WITH_AGENT: str = "chat ask tell log usage memory proof export servers remove set"
+const NAMES: str = "chat status ask tell web phone log usage memory proof reminders export model set key part servers new import copy backup restore service remove check doctor up start stop restart init help completion"
+const WITH_AGENT: str = "chat ask tell log usage memory proof reminders export servers remove set"
 
 fn completion(shell: str) -> str {
     let agents = "ls \"$${HARNESS_HOME:-$$HOME/.harness}/agents\" 2>/dev/null"

@@ -153,15 +153,14 @@ fn State.prove(mut s: State, event: Event) {
             let open = s.turn is .Some(_) && o.live
             g.era = o.era + 1
             g.first = g.era
-            // Work that never got as far as being looked at goes on in this turn.
+            // Work that never got as far as being looked at goes on in this turn: one that was cut off, or that workers had.
             if o.goes_on() { g.first = o.first; g.base = o.base.clone(); g.asked = asked || o.asked }
             g.orders = orders_of(o, open)
             if !g.orders.is_empty() { g.asked = true }
-            if open {
-                g.looks = o.looks
-                g.returns = o.returns
+            if open { g.looks = o.looks; g.returns = o.returns }
+            // Asking for more doesn't take back that this work has failed, and neither does handing it to a worker.
+            if open || o.goes_on() {
                 g.refused = o.refused.clone()
-                // Asking for more doesn't take back that this work has failed.
                 for w in mut g.wants { for x in o.wants { if x.name == w.name && x.mark == w.mark { w.failed = x.failed.clone() } } }
             }
         }
@@ -222,7 +221,7 @@ fn State.prove(mut s: State, event: Event) {
             g.subject = subject.clone()
             g.again = false
             if quiet { g.last = .Open }
-            let line = if quiet { "" } else { "${if words == "" { "" } else { "\n\n" }}${g.told(subject)}" }
+            let line = if quiet { "" } else { g.told(subject) }
             s.parts.goal = .Some(g)
             s.leave(words, line)
             return
@@ -238,13 +237,17 @@ priv fn State.may_go_back(s: State, g: Goal, subject: str) -> bool {
     if s.turn is .Some(t) { t.job == 0 && g.refused != subject } else { false }
 }
 
-/// The turn means to end with these words. If something has to hold first, they wait until somebody has looked.
+/// The turn means to end with these words. If something has to hold first, they wait until somebody has looked. While
+/// workers are at it nobody looks, since the work isn't done, and it belongs to the turn that hears from them as well.
 fn State.finish(mut s: State, words: str) {
-    if s.turn is .Some(_) && s.parts.goal is .Some(g) && g.live {
+    if !(s.turn is .Some(_) && s.parts.goal is .Some(g) && g.live) { s.leave(words, "") } else if !s.workers.is_empty() {
+        let must = s.parts.goal is .Some(g) && g.wants.any({ w => w.must })
+        s.leave(words, if must { "$SEAL: not yet. Workers are still at it.]" } else { "" })
+    } else {
         let g = std.mem.replace(mut s.parts.goal, .None) ?? { return }
         g.claim = .Some(unsealed(words))
         s.parts.goal = .Some(g)
-    } else { s.leave(words, "") }
+    }
 }
 
 /// How the line begins that only the harness writes.
@@ -255,7 +258,7 @@ pub fn unsealed(words: str) -> str { without(words, SEAL) }
 
 priv fn State.leave(mut s: State, words: str, line: str) {
     let to = s.answers_to()
-    if to != "" && "$words$line" != "" { s.send(to, words, to, line) }
+    if to != "" && "$words$line" != "" { s.send(to, words, to, if words == "" { line.clone() } else if line == "" { "" } else { "\n\n$line" }) }
     s.turn = .None
 }
 
@@ -292,7 +295,7 @@ priv fn Goal.goes_on(g: Goal) -> bool { g.subject == "" && g.policy != "" }
 pub fn State.base(s: State) -> str { if s.parts.goal is .Some(g) && g.goes_on() { g.base.clone() } else { "" } }
 
 priv fn orders_of(g: Goal, open: bool) -> Vec<str> {
-    let out: Vec<str> = if open || g.waits { g.orders.clone() } else { [] }
+    let out: Vec<str> = if open || g.waits || g.goes_on() { g.orders.clone() } else { [] }
     for l in g.fresh { out.push(l.clone()) }
     out
 }

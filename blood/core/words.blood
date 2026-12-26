@@ -29,6 +29,10 @@ priv fn situation(s: State, local: i64) -> str {
         }
         if due.len() > 5 { out.push("\n(${due.len() - 5} more)") }
     }
+    if !s.parts.paused.is_empty() {
+        out.push("\n\nPaused by your owner, so it doesn't come:")
+        for d in s.parts.paused { out.push("\n- ${brief(d.text)} [${d.key}]") }
+    }
     if s.workers.len() > 0 {
         out.push("\n\nYour workers:")
         for w in s.workers { out.push("\n- worker:${w.n}: ${brief(w.task)}") }
@@ -144,6 +148,7 @@ fn State.wipe(mut s: State, words: str) {
     for a in mut s.inbox { a.text = without(a.text, words) }
     s.wipe_parts(words)
     for d in mut s.due { d.text = without(d.text, words); d.key = without(d.key, words) }
+    for d in mut s.parts.paused { d.text = without(d.text, words); d.key = without(d.key, words) }
     for w in mut s.workers { w.task = without(w.task, words) }
     s.handoff = without(s.handoff, words)
     s.edit_turn { mut t => if t.owed is .Some(a) { t.owed = .Some(Arrival { text: without(a.text, words), ..a.clone() }) } }
