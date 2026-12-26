@@ -29,12 +29,10 @@ layer Broker.Of(root: str): Broker needs { std.os.Libc, std.sys.Fs, std.sys.Proc
 
     fn beside(again: bool) {
         let _: Result<(), std.sys.IoError> = other.with_mutex { mut all => try {
-            if again && all.is_empty() || !all.is_empty() && all[0].try_wait()? is .None || !names_beside(root, false) { return .Ok(()) }
-            let dead = std.mem.replace(mut all, Vec.new_linear<std.sys.IoChild>())
-            dead.drain_with { move c => std.sys.IoChild.abort(move c) }
-            let command = std.sys.command(beside("harness-beside")?)
-            for a in ["child", root.clone()] { std.sys.arg(mut command, a) }
-            all.push_linear(std.sys.spawn_io(command, std.sys.SpawnOptions { stdout: .Null, stderr: .Inherit, ..std.sys.SpawnOptions.piped() })?)
+            // It ends well when nobody is left to look after, and then only a change begins it anew.
+            let over = again
+            if !all.is_empty() { let Option.Some(end) = all[0].try_wait()? else { return .Ok(()) }; over = again && end is .Code(0) }
+            if !over && names_beside(root) { renew("harness-beside", root, mut all)? }
         } }
     }
 
@@ -44,32 +42,36 @@ layer Broker.Of(root: str): Broker needs { std.os.Libc, std.sys.Fs, std.sys.Proc
         let up: Result<bool, std.sys.IoError> = child.with_mutex { mut all =>
             // Someone else may have been first.
             if answers("$root/broker.sock") { return .Ok(true) }
-            let dead = std.mem.replace(mut all, Vec.new_linear<std.sys.IoChild>())
-            dead.drain_with { move c => std.sys.IoChild.abort(move c) }
             try start_broker(settings, "$root/broker.sock", mut all)
         }
         if !up? { fail oops("The broker didn't start, and said why.") }
     }
 }
 
-fn names_beside(root: str, off: bool) -> bool needs { std.sys.Fs } { std.text.from_utf8_lossy(std.sys.Fs.read("$root/settings") catch { _ => return false }).lines().any({ l => l.starts_with("beside ") && (off || !l.contains(" off ")) }) }
+fn names_beside(root: str) -> bool needs { std.sys.Fs } { "\n${std.text.from_utf8_lossy(std.sys.Fs.read("$root/settings") catch { _ => return false })}".contains("\nbeside ") }
 
 /// Has `harness-beside` say how those are that stay. True without any.
 fn ask_beside(root: str, word: str) -> bool needs { Plain } fails { std.sys.IoError } {
-    if !names_beside(root, true) { return true }
+    if !names_beside(root) { return true }
     let command = std.sys.command(beside("harness-beside")?)
     std.sys.arg(mut command, word)
     let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Inherit, stderr: .Inherit, ..std.sys.SpawnOptions.piped() })?
     std.sys.IoChild.wait(move child)? is .Code(0)
 }
 
+/// Starts a program that ends with this one, in place of the one before.
+priv fn renew(program: str, about: str, mut all: Vec<std.sys.IoChild>) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let command = std.sys.command(beside(program)?)
+    for a in ["child", about.clone()] { std.sys.arg(mut command, a) }
+    let gone = std.mem.replace(mut all, Vec.new_linear<std.sys.IoChild>())
+    gone.drain_with { move c => std.sys.IoChild.abort(move c) }
+    all.push_linear(std.sys.spawn_io(command, std.sys.SpawnOptions { stdout: .Null, stderr: .Inherit, ..std.sys.SpawnOptions.piped() })?)
+}
+
 /// Answers whether one is there. A harness that was just killed leaves a broker that ends by itself a moment later. If it is
 /// that one which answers here, whoever wakes next finds it gone and starts another.
 priv fn start_broker(settings: str, socket: str, mut all: Vec<std.sys.IoChild>) -> bool needs { std.os.Libc, std.sys.Fs, std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
-    let command = std.sys.command(beside("broker")?)
-    for a in ["child", settings.clone()] { std.sys.arg(mut command, a) }
-    let options = std.sys.SpawnOptions { stdout: .Null, stderr: .Inherit, ..std.sys.SpawnOptions.piped() }
-    all.push_linear(std.sys.spawn_io(command, options)?)
+    renew("broker", settings, mut all)?
     let pause: i64 = 10
     let waited: i64 = 0
     // 10 seconds and more, because a machine that is busy may need some for this. One that ends is seen at once.
@@ -80,9 +82,7 @@ priv fn start_broker(settings: str, socket: str, mut all: Vec<std.sys.IoChild>) 
             std.sys.Clock.sleep(std.time.millis(pause))
             waited += pause
             pause = std.num.min<i64>(pause * 2, 1_000)
-            let gone = std.mem.replace(mut all, Vec.new_linear<std.sys.IoChild>())
-            gone.drain_with { move c => std.sys.IoChild.abort(move c) }
-            all.push_linear(std.sys.spawn_io(command, options)?)
+            renew("broker", settings, mut all)?
         }
         std.sys.Clock.sleep(std.time.nanos(200_000))
     }

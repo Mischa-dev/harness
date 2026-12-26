@@ -422,6 +422,9 @@ def test_nothing_is_lost_when_any_of_it_is_killed_at_any_moment():
         assert len({x["once"] for x in l.out}) == len(l.out) and all(x["text"].startswith("quill got") for x in l.out), seed
         _eventually(lambda: not [f for f in os.listdir(p.h.agent + "/out") if f.endswith(".json")]); order = [min(int(w) for w in re.findall(r"n(\d+)n", x["text"])) for x in l.out]; assert order == sorted(order), (seed, order)
         print(f"{n} letters, {kills[0]} kills, {l.twice} sent twice and dropped"); assert len(p.pids("harness-beside run")) == 1
+        # Whoever stops the harness stops all of it, also what can't be told by its name.
+        def below(pid): kids = [int(k) for k in subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout.split()]; return kids + [x for k in kids for x in below(k)]
+        all_ = below(p.h.host.pid); assert len(all_) >= 9, all_; p.h.stop(); _eventually(lambda: not [x for x in all_ if os.path.exists(f"/proc/{x}")], why=lambda: subprocess.run(["ps", "-o", "pid,args", "-p", ",".join(map(str, all_))], capture_output=True, text=True).stdout)
     finally: p.close()
 
 def test_whoever_has_none_pays_nothing_and_whoever_has_a_quiet_one_nearly_nothing():

@@ -338,8 +338,10 @@ priv fn wait_gone(p: Place) needs { Machine } {
 
 priv fn wait_for(p: Place) -> str needs { Machine } {
     if !harness.line.answers("${p.root}/harness.sock") { return how_is(p) }
-    for _ in 0..100u64 {
+    for i in 0..100u64 {
         std.sys.Clock.sleep(std.time.millis(100))
+        // The one before may just have ended because nobody was left, and so not have heard.
+        if i % 10 == 9 { ring(p.root) }
         for h in all_how(p.root) { if h.name == p.name && h.state != "starts" { return how_is(p) } }
     }
     how_is(p)
@@ -458,6 +460,7 @@ priv fn remove(root: str, name: str) needs { Machine } fails { Wrong, std.sys.Io
     ring(root)
     // It has to be gone before its folder is, or it would write there again.
     wait_gone(p)
+    let set = std.sys.Fs.exists(p.settings()) ?? false
     let (files, bytes) = (0u64, 0u64)
     for f in std.sys.Fs.list(p.data()) catch { _ => [] } { let s: Option<std.sys.Stat> = try std.sys.Fs.stat("${p.data()}/${f.name}"); if s is .Some(s) && !(s.kind is .Other) { files += 1; bytes += s.len } }
     let keys = [k.name.clone() for k in std.sys.Fs.list("$root/keys/$name") catch { _ => [] }]
@@ -470,8 +473,8 @@ priv fn remove(root: str, name: str) needs { Machine } fails { Wrong, std.sys.Io
     for f in [p.data(), p.run(), p.log(), p.settings(), "$root/keys/$name", p.agreed(), p.files()] { std.sys.Fs.remove_tree(f)? }
     if channel && (std.sys.Fs.list("$root/channels/$name") catch { _ => [] }).is_empty() { std.sys.Fs.remove_tree("$root/channels/$name")? }
     for f in ["$root/channels", "$root/beside/.run", "$root/beside"] { if listed(root).is_empty() || f == "$root/channels" { if [e.name.clone() for e in std.sys.Fs.list(f) catch { _ => [] }].all({ n => n == "lock" || n == "state" }) { std.sys.Fs.remove_tree(f)? } } }
-    say("$name is gone")
-    if files > 0 { say(", with its $files files of data (${if bytes < 10_240 { "$bytes bytes" } else { "${bytes >> 10} KB" }})") }
+    say("$name is gone${if set { ", with its settings" } else { "" }}")
+    if files > 0 { say("${if set { " and" } else { ", with" }} its $files files of data (${if bytes < 10_240 { "$bytes bytes" } else { "${bytes >> 10} KB" }})") }
     if !keys.is_empty() { say(", and so ${if keys.len() == 1 { "is its key" } else { "are its keys" }} ${std.text.join(keys, ", ")}") }
     say(".\n")
     if !unsaid.is_empty() { say("${unsaid.len()} messages that never arrived there are gone too.\n") }

@@ -123,6 +123,7 @@ fn pack_up(o: Order, tests: bool) -> (Package, Vec<harness.pack.File>) needs { M
     if stays(p.kind) {
         let (_, m) = harness.beside.found_at(real, false) catch { harness.beside.Wrong { why } => fail wrong(why) }
         if m.kind != p.kind { fail wrong("its beside.json says that it is a ${m.kind}, and not a ${p.kind}") }
+        if o.version != "" && o.version != m.version { fail wrong("its version is the one in its beside.json, ${if m.version == "" { "and there is none yet" } else { m.version }}. Write ${o.version} there") }
         if !p.needs.is_empty() { fail wrong("a ${p.kind} brings all that it needs with it, so --needs is for other things") }
         if tests && !m.tests.is_empty() {
             let ran = run(harness.line.beside("harness-part")?, ["test", real.clone()], 660)?

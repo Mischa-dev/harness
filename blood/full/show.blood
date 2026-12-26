@@ -146,5 +146,5 @@ fn status(root: str)
     for a in all {
         say("${bold(a.name, color)}  ${a.what}  ${dim("${dollars(a.today)} of ${dollars(a.limit)} today, ${dollars(a.total)} in all", color)}\n")
     }
-    let _ = ask_beside(root, "status")?
+    if names_beside(root) { become("harness-beside", ["status"])? }
 }

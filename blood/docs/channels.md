@@ -10,6 +10,8 @@ A channel is a program that carries messages between an agent and a place where 
 | [`consumers/teammate/workspace.py`](../consumers/teammate/workspace.py) | Agent Workspace | It waits for events | It answers in the group or privately |
 | [`consumers/mail/mail.py`](../consumers/mail/mail.py) | A mailbox of its own, over IMAP and SMTP | It looks every half minute | It answers in the same thread |
 
+Any other can be [a package](#one-in-a-package), which the harness runs in a sandbox. That is the way for one that you give to others, or that somebody gives to you.
+
 An installation without a channel has nothing of this in its requests, its state or its processes.
 
 ## Who is who
@@ -89,7 +91,97 @@ It could have been a part, a script inside the harness. It isn't, for four reaso
 
 It took nothing new to run: the socket and the folder were there. What was added to the protocol is `by`.
 
-**The walls aren't in the channel.** It only says which account wrote. Whose that is, whether a reader goes first, what needs a yes and where answers may go is decided in `host/people.blood`, `host/carry.blood` and the walls. A channel with a mistake in it can lie about who wrote. It can't get a stranger's words past the reader by accident, because there is nothing in it that decides that. Whoever can open the socket can do all that the owner can, so only run channels you trust.
+**The walls aren't in the channel.** It only says which account wrote. Whose that is, whether a reader goes first, what needs a yes and where answers may go is decided in `host/people.blood`, `host/carry.blood` and the walls. A channel with a mistake in it can lie about who wrote. It can't get a stranger's words past the reader by accident, because there is nothing in it that decides that. Whoever can open `harness.sock` can do all that the owner can, so only run channels you trust. One [in a package](#one-in-a-package) never sees that socket. It has one of its own, which takes words, answers and `stop` under its own name and nothing else.
+
+## One in a package
+
+```text
+harness part new pigeon channel      writes pigeon/ with beside.json, main.py and test.py
+harness part test pigeon             runs test.py in the sandbox, with a pretended other side
+harness part add pigeon              shows what it may do, and asks
+harness part key pigeon token        the key goes to its broker, and never into the channel
+```
+
+This is all of a channel, with a key that it never sees:
+
+```python
+from harness_channel import Broker, Channel, Refused
+
+channel, far, last = Channel(), Broker(), "0"
+
+@channel.listens
+def hear():
+    global last
+    for m in far.json("GET", f"/far/messages?after={last}")["messages"]:
+        try: channel.bring(m["from"], m["id"], m["text"], name=m.get("name", ""))
+        except Refused as e: channel.warn(f"message {m['id']}: {e}")   # It never will be taken, so the next has its turn.
+        last = m["id"]
+
+@channel.speaks
+def send(message):
+    far.json("POST", "/far/messages", {"to": message.to, "text": message.text or message.file["name"], "once": message.id})
+
+channel.run()
+```
+
+`far` is a host in its `beside.json`, with the name of its key and the header that the key goes into. [All of that file](parts.md#channels-and-models) is the same for channels and for models.
+
+- **The code is the one of the [next section](#one-in-python).** The same `main.py` runs outside a package if you give `Channel("pigeon")` a name and start it yourself. In a package it has the name that its owner has it under, and `channel.folder` is the only folder it can write to.
+- **The owner reads that it is believed.** It says who wrote. Whoever is named in `people` with `pigeon:123` speaks as that person. If that is the owner, so do its words.
+- **It is looked after.** It is started with the harness, started again when it ends, and stopped when it is taken away or when its files aren't those that the owner said yes to.
+- `harness part set pigeon to ada` says which agent people reach. With several names the first one is reached if a message names none.
+- [`sdk/examples/channel/loft`](../sdk/examples/channel/loft) has questions, a yes, files both ways and long waits in 33 lines, and a test for each.
+
+The channels above stay as they are: `telegram` and `webhook` are programs of ours that come with the harness, and those in `packs/communication` keep a connection open, which a package can't, because its only way out is HTTP through its broker. They talk to `harness.sock`, and so does any that you start yourself.
+
+### The narrow socket, for any other language
+
+The program is started with these, and with nothing of the owner's environment:
+
+| | |
+| --- | --- |
+| `HARNESS_NAME` | `pigeon`. Every `by` and `at` begins with it and a colon |
+| `HARNESS_SOCKET` | the socket. A JSON object on each line, both ways, at most 16 MB for a line, and 8 connections |
+| `HARNESS_BROKER` | the socket of its broker, if it has `hosts`. HTTP: `GET /far/messages` goes to the host `far`, with its key |
+| `HARNESS_SETTINGS` | a JSON object with what the owner set, and `to` |
+| `HARNESS_DATA` | the only folder it can write to |
+
+**What people write** goes in like this. An answer comes on the same connection, before the next line is looked at:
+
+```text
+→ {"by":"pigeon:7","key":"41","name":"Eve","say":"hello","files":[{"name":"a.png","data":"BASE64"}]}
+← {"key":"41","kept":"pigeon:7 41"}          it is on disk, and the other side may forget it
+← {"key":"41","dropped":"pigeon:7 41"}       nobody reads this account
+← {"key":"41","trouble":"why"}               it will never be taken. Go on with the next one
+← {"key":"41","trouble":"why","later":true}  bring it again in a while
+→ {"by":"pigeon:7","key":"42","answer":12,"yes":true}
+← {"key":"42","question":12,"open":true}     bring it again until it isn't open
+→ {"by":"pigeon:7","key":"43","stop":true}   or `resume`
+← {"key":"43","done":"pigeon:7 43"}          only the owner can. For others it is `trouble` or `dropped`
+```
+
+`at`, `in`, `optional`, `urgent` and `news` mean the same as [below](#writing-one-in-anything-else), and `to` is one of the agents in the setting `to`. Files have a `name` and `data`, or `lost` with why it isn't there, and `"spoken":true` for a voice note. There are no paths. If no answer came before the connection ended, bring the same line with the same `key`: it counts once.
+
+**What agents say** comes on the connection that said `listen`. The last one that did gets it:
+
+```text
+→ {"listen":true}
+← {"listens":true}
+← {"id":"5n2k","at":1766750000000,"for":"pigeon:7","agent":"ada","first":true,"may_approve":true,"line":{"said":"Hello."}}
+→ {"arrived":"5n2k"}                         the other side has it. It is never given again
+→ {"later":"5n2k","why":"a storm"}           it stays, `harness status` says why, and you try again yourself
+→ {"lost":"5n2k","why":"nobody lives there"} it will never be taken. The agent hears so, and it isn't given again
+← {"done":"5n2k"}                            to each of the three
+```
+
+- **The order is the one of `at`,** and they come in it. Send them one after the other, or two answers can change places.
+- **Everything that didn't arrive is given again** when you listen anew, with the same `id`. So send the `id` along, and have the other side drop one it has. If you were killed between sending and `arrived`, it comes twice, and nothing can prevent that but the other side.
+- `line` has `said`, a text, and maybe `files` with `name`, `type`, `size` and `data`, or `lost`. Or it has `needs_yes`, the number of a call, with `tool`, `with` and `why`: show all of `with`, and bring the answer as `answer`. Without `may_approve` a yes from there wouldn't count. Or it has `paused`, with why.
+- `first` is false for an agent that isn't the first in `to`. Put its name in front then, so that people know who it is.
+- Up to 32 come at once, or 1 MB of them, and the next when you said what came of those.
+- If something waits and you say nothing for 10 minutes, you are started again. `later` counts as saying something.
+
+**What isn't in this list is refused**, with `trouble` and why: other words, fields that nobody knows, a field twice, another channel's name, agents that people don't reach there. More than 20 lines a second wait, after 200 at once.
 
 ## One in Python
 
@@ -119,7 +211,9 @@ pigeon.run()
 
 `Channel("pigeon", pieces=split)` is for a service with a limit: `split(text)` gives the list of messages that a long answer takes. Each comes to `send` by itself with an `id` of its own, so after a crash it goes on where it was. For a messenger, [`packs/communication/gateway.py`](messengers.md#the-next-one) does that and most of the rest.
 
-A question that needs your yes comes as `message.question`, and `pigeon.answer(account, agent, call, yes)` takes the answer back. For a key, give the channel a route in `broker.settings` and use `Broker`. The key then never is in the channel.
+A question that needs your yes comes as `message.question`, and `pigeon.answer(account, agent, call, yes)` takes the answer back. Anybody can write `yes 7`, so it raises `Refused` for those who can't allow anything. Catch that, and what `bring` raises, or the messages after it wait.
+
+`Never("nobody lives there")` has the next message sent. In a package the agent hears that it didn't arrive. Outside it stands in the channel's own output only, so tell the agent yourself with `bring`. For a key, give the channel a route in `broker.settings` and use `Broker`. The key then never is in the channel.
 
 **Where many people talk**, say where: `bring("U7", key, words, name="Mara", at="C1", place="General")`. She sees who said it and where, and her answer goes to `C1`. `at="C1/12"` is a thread there, and as well known as `C1` is. With `optional=True` it is something she only overhears.
 
@@ -140,7 +234,15 @@ In, on the socket `harness.sock`:
 
 `"at":"pigeon:roof"` is the place where an answer goes, if that isn't the one who wrote, and `"in":"The roof"` what it is called. `"optional":true` needs no answer, and doesn't wake her unless it is also `"urgent":true`. `news` in place of `say` is for what was passed on. The same `key` twice counts once. An address is the channel's name, a colon, and up to the other side: plain letters, digits and `_-.@+`, up to 100. Only a place can have a thread behind it, as in `pigeon:roof/7`, with the same letters.
 
-Out, in `agents/NAME/out`: a file for each thing to say, with `for` (the account) and `line`, the same line that clients of the socket see. `{"watch":"#pigeon"}` on the socket gets a `{"out":"ada"}` when there is something new.
+`{"to":"ada","by":"pigeon:7","key":"43","stop":true}` stops her if it is from the owner, `resume` lets her go on, and both get `{"done":"pigeon:7 43"}`. With a `key` they count once, so an old one that is brought again can't end what she began since.
+
+Out, in `agents/NAME/out`: a file `ID.json` for each thing to say, with `at`, `for` (the account), `agent`, `may_approve` and `line`, the same line that clients of the socket see. `{"watch":"#pigeon"}` on the socket gets a `{"out":"ada"}` when there is something new. Watch first and look then, or what comes in between waits for the next one.
+
+- **The order comes from `at`**, over all agents, and not from the names of the files.
+- **You take away what was sent.** Rename it to `ID.sent`, so that she doesn't say it again after a crash, and delete those that are older than a day. The harness deletes neither.
+- **A question arrives as `needs_yes`** in `line`, with `tool`, `with` and `why`, and not as text.
+- **Files stand in `line` too**, as `files` with a `path` to read, or `lost`.
+- **What will never arrive** is yours to report: bring her a `news` with what happened and rename the file. If you don't, it is tried for ever, and everything after it waits.
 
 - A channel's own folder is `channels/pigeon`. Once it is there, the walls know that `pigeon:` is a way out of here.
 - In Blood, `channel/` does all of this: `Place.bring` for what comes in, and `Place.speak` for what goes out, with the order, the retries and the notes that keep a crash from saying things twice. `channel/webhook` is the shorter example.
