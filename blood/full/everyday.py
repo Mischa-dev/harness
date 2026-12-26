@@ -21,7 +21,7 @@ def once_there(what, seconds=20):
         seen = what()
         if seen: return seen
         time.sleep(0.1)
-    raise TimeoutError("it never came")
+    raise TimeoutError(f"it never came: {what()!r}")
 
 def last_words(asked):
     for m in reversed(asked.messages):
@@ -31,7 +31,7 @@ def last_words(asked):
 def test_reminders_come_after_a_kill_and_after_their_time_has_passed_and_the_owner_sees_how_they_went():
     # One is due while it runs, one after a kill, and one while nothing runs at all.
     first, at = soon(8); second, at2 = soon(68)
-    plans = [dict(key="tea", text="make tea", at=first), dict(key="gas", text="turn off the gas", at=second), dict(key="gone", text="look at the sky", at=second, tell="owner"),
+    plans = [dict(key="tea", text="make tea", at=first), dict(key="gas", text="turn off the gas", at=second), dict(key="gone", text="look at the sky", at=second, to="owner"),
              dict(key="rent", text="send the rent", repeat="0 9 1 * *"), dict(key="club", text="the club meets", repeat="0 19 * * mon#1")]
     def brain(a):
         if "remember all" in last_words(a) and a.messages[-1]["role"] == "user": return {"calls": [("remind", p) for p in plans]}
