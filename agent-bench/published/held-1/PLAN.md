@@ -29,3 +29,20 @@ What it can show: with about this many tasks a difference of some 5 points at th
 What is expected, so that it can be held against us: no difference in tasks solved between any two. Harness costs more than Pi and the control, and less than Hermes. With `must`, "said done, and wasn't" is rarer than without, and the tasks solved are the same or a few more.
 
 Everything it gives is published here, also if it is broken off or lost.
+
+## Another time, named at 23:05 UTC on 26 December 2026
+
+At 23:00 the file was the same as at 17:00: `b96239c0…`. So nobody could draw a number then that wasn't known when this was written. Ubuntu makes a new one each day between 3:00 and 6:00 UTC. We looked at the last three days.
+
+- **The seeds now come from** the SHA-256 of `https://snapshot.ubuntu.com/ubuntu/20261227T060000Z/dists/noble-updates/InRelease`, fetched after 6:00 UTC on 27 December 2026. If that is still `b96239c0…`, the next full hour counts, and so on, until it is another one.
+- **The harness stays the one that was pushed before 23:00 UTC**, commit `e2a1564`. What is mended in the hours between isn't measured. Its programs, by SHA-256:
+
+| | |
+|---|---|
+| `harness` | `e20d40692ad33b6d703bb86a7ccd812025275f18eb9e997ee28c29e11abc3a0a` |
+| `broker` | `4df7e8a6d6f744a9ad214b7c95b626202b68e19830cc07508ecc6efc91f917f5` |
+| `chat` | `0e979ea8a90b0bee6ab9c1db3c2cd9debf1cad7ad97b24938733fd73020a5746` |
+| `harness-part` | `0e05b66aaf6cb44cd528dbf729bc74da3d477d3c232f40b85df6294632c21fb0` |
+| `harness-prove` | `968be644e4b57c37d3162ac333ed94d7ac7bfdb4eb3b48551361226dd09cce30` |
+
+Everything else is as it was said above.
