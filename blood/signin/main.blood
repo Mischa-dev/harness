@@ -139,6 +139,8 @@ fn sign_in(root: str, args: Vec<str>) needs { Plain } fails { std.sys.IoError, O
     if server == "" && known.name == "" { fail oops("There is no service called `${harness.line.plain(g.what)}`.${harness.line.did_you_mean(g.what, [k.name.clone() for k in all])} `harness sign in` lists them, and any address of an MCP server will do.") }
     let a = Around.of(if server != "" { server } else { known.token })
     let at = a.allows(if server != "" { server } else { known.token })?
+    // The broker takes no other, and doesn't start with one.
+    for c in at.host.chars() { if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '.' || c == ':' || c == '[' || c == ']') { fail oops("A key can't be sent to a server with this name: ${harness.line.brief(at.host)}") } }
     let name = if g.name != "" { g.name.clone() } else if is_address { name_from(at.host) } else { g.what.clone() }
     if !is_name(name) { fail oops("A name has 1 to 24 small letters, digits and dashes. Give one with --as.") }
     if !std.sys.Fs.exists(place(root))? { std.sys.Fs.create_dir_mode(place(root), harness.line.PRIVATE)? }
@@ -156,7 +158,8 @@ fn sign_in(root: str, args: Vec<str>) needs { Plain } fails { std.sys.IoError, O
         h.scope = w.scope
         // Some give nothing to renew a key with unless it is asked for.
         if s.offline && !" ${h.scope} ".contains(" offline_access ") { h.scope = "${h.scope} offline_access".trim() }
-        if parted(s.issuer).0 != at.origin() { say("That is ${harness.line.brief(s.issuer)}.\n") }
+        let (door, till) = (parted(s.authorize).0, parted(s.token).0)
+        if door != at.origin() || till != at.origin() { say("You say yes at ${harness.line.brief(door)}, ${harness.line.brief(till)} makes a key of that, and ${at.origin()} gets the key. Go on only if you know that they belong together.\n") }
     } else { h.scope = if g.change { known.change.clone() } else { known.read.clone() } }
     if g.scopes != "" { h.scope = g.scopes.clone() }
     h.issuer = s.issuer.clone()
@@ -178,7 +181,7 @@ fn sign_in(root: str, args: Vec<str>) needs { Plain } fails { std.sys.IoError, O
         h.how = how
     } else if h.secret != "" && server != "" { h.how = s.how }
     let wanted = h.scope.clone()
-    if device { h.by_device(a, s.device)? } else {
+    if device { h.by_device(a, s)? } else {
         let (state, verifier) = (unguessable()?, unguessable()?)
         let address = s.authorize.clone()
         address.push(if address.contains("?") { "&" } else { "?" })

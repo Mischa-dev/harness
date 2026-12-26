@@ -4,13 +4,15 @@ namespace harness.signin
 const DEVICE_GRANT: str = "urn:ietf:params:oauth:grant-type:device_code"
 
 /// Has the owner agree elsewhere, and takes in the key.
-fn Held.by_device(mut h: Held, a: Around, device: str) needs { Plain } fails { Oops } {
+fn Held.by_device(mut h: Held, a: Around, s: Service) needs { Plain } fails { Oops } {
     let ask = h.question(if h.scope == "" { "" } else { "scope=${coded(h.scope)}" }, "")
-    let first = a.look(Letter { url: device.clone(), ..ask })?
+    let first = a.look(Letter { url: s.device.clone(), ..ask })?
     let v = first.json()
     let (code, shown, page) = (word(v, "device_code"), word(v, "user_code"), if word(v, "verification_uri") == "" { word(v, "verification_url") } else { word(v, "verification_uri") })
     if first.status != 200 || code == "" || shown == "" || page == "" { fail oops("The service doesn't do this for a machine without a browser (${first.status}, ${known_error(word(v, "error"))}). ${if word(v, "error") == "device_flow_disabled" { "Allow the device flow at your client there." } else { "Try it without --device." }}") }
-    let _ = a.allows(page)?
+    let at = a.allows(page)?.origin()
+    // Whoever runs the server could have begun a sign-in of their own there, and the owner would say yes to that.
+    if h.server != "" && at != parted(s.issuer).0 && at != parted(s.authorize).0 { fail oops("The code is for a page of somebody else, ${harness.line.brief(page)}, so it isn't shown. With --port 8797 it goes without a code.") }
     if shown.len() > 40 || !is_visible(harness.small.swap(shown, " ", "")) { fail oops("The service gave a code that can't be typed.") }
     say("Open this on any machine:\n\n  ${harness.line.brief_in(page, 300)}\n\nand type there: $shown\n\nOnly do so if you began this yourself just now. Waiting, and Ctrl-c gives up.\n")
     let wait = std.num.clamp<i64>(if whole(v, "interval") == 0 { 5 } else { whole(v, "interval") }, 1, 60)

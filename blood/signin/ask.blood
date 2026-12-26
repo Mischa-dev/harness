@@ -30,7 +30,8 @@ struct Letter {
     into: str = ""
 }
 
-/// The most that an answer may be.
+/// The most that an answer may be. A `curl` from before 8.4 knows no end if the service doesn't say one, so it has to be slow too, or it could fill
+/// the disk.
 const MOST: u64 = 1_000_000
 /// Seconds for all of it.
 const PATIENCE: u64 = 30
@@ -46,24 +47,25 @@ fn Around.allows(a: Around, url: str) -> std.url.Url fails { Oops } {
 /// Asks, and answers with the head and the body as they came. It follows nobody anywhere.
 fn Around.ask(a: Around, l: Letter) -> str needs { Plain } fails { Oops } {
     let u = a.allows(l.url)?
-    let args = "-q --silent --include --no-buffer --http1.1 --globoff --user-agent harness --connect-timeout 10 --max-time $PATIENCE --max-filesize $MOST --proto".split(" ")
+    let args = "-q --silent --include --no-buffer --http1.1 --globoff --user-agent harness --connect-timeout 10 --max-time $PATIENCE --max-filesize $MOST --limit-rate 200K --proto".split(" ")
     args.push(if a.here { "=http,https" } else { "=https" })
     if a.here && is_here(u.host) { args.push("--noproxy"); args.push("*") } else {
         let way = harness.page.way_to(l.url, harness.page.Setup { allowed: if a.host == "" { [] } else { [a.host.clone()] }, proxy: a.proxy.clone() }) catch { harness.page.NotThere { why } => fail oops(why) }
-        if a.proxy == "" { for w in ["--noproxy", "*", "--resolve", way] { args.push(w.clone()) } } else { for w in ["--proxytunnel", "--suppress-connect-headers", "--proxy", a.proxy.clone()] { args.push(w.clone()) } }
+        if a.proxy == "" { for w in ["--noproxy", "*", "--resolve", way] { args.push(w.clone()) } } else { for w in ["--proxytunnel", "--suppress-connect-headers"] { args.push(w.clone()) } }
     }
     if l.into != "" { args.push("--output"); args.push(l.into.clone()) }
     for w in ["--config", "-"] { args.push(w.clone()) }
     let command = std.sys.command("curl")
     for w in args { std.sys.arg(mut command, w) }
-    command.cwd = "/"
+    // What it writes may be at a relative path.
+    if l.into == "" { command.cwd = "/" }
     let headers = [h.clone() for h in l.headers]
     headers.push("accept: application/json")
     if l.json != "" { headers.push("content-type: application/json") }
     let body = if l.json != "" { l.json.clone() } else { l.form.clone() }
     // The address comes last. If this program is killed before all of it is there, `curl` has nowhere to go, instead of asking half a question, to which
     // the answer would be a no.
-    let settings = "${harness.page.settings_of(.{ method: if body == "" { "GET" } else { "POST" }, headers, body })}url = ${harness.page.quoted(u.text)}\n"
+    let settings = "${harness.page.settings_of(.{ method: if body == "" { "GET" } else { "POST" }, headers, body })}${if a.proxy == "" { "" } else { "proxy = ${harness.page.quoted(a.proxy)}\n" }}url = ${harness.page.quoted(u.text)}\n"
     // A group of its own, so that Ctrl-c in a terminal doesn't end it before the answer is on disk.
     let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stderr: .Null, own_group: true, ..std.sys.SpawnOptions.piped() }) catch { _ => fail oops("curl isn't installed, and nobody can be asked without it.") }
     defer std.sys.IoChild.abort(move child)
@@ -91,7 +93,7 @@ fn Answer.read(raw: str) -> Option<Answer> {
         let end: Option<u64> = try raw.find_from("\r\n\r\n", at)
         let .Some(end) = end else { return .None }
         let head = raw[at..end].clone()
-        let words = head.lines()[0].split(" ")
+        let words = head.split("\r\n")[0].split(" ")
         let status = if words.len() > 1 && words[0].starts_with("HTTP/") { words[1].parse_u64() catch { _ => return .None } } else { return .None }
         // One in between comes before the real one.
         if status >= 100 && status < 200 { at = end + 4; continue }
@@ -105,9 +107,7 @@ fn Answer.json(a: Answer) -> std.json.Value {
 }
 
 /// All headers with this name, one after the other.
-fn Answer.header(a: Answer, name: str) -> str {
-    std.text.join([l[name.len() + 1..].trim().clone() for l in a.head.lines() if l.len() > name.len() && l[..name.len()].lower() == name && l.byte(name.len()) == ':'], ", ")
-}
+fn header(head: str, name: str) -> str { std.text.join([l[name.len() + 1..].trim().clone() for l in head.lines() if l.lower().starts_with("$name:")], ", ") }
 
 /// Asks for something that isn't secret.
 fn Around.look(a: Around, l: Letter) -> Answer needs { Plain } fails { Oops } {
