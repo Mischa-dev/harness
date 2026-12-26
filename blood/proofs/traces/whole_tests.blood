@@ -1,0 +1,112 @@
+/// The same promise as in `../lean/ApprovalProof.lean`, of the real core and without a model beside it: for two calls,
+/// after any number of answers, crashes, stops and lapses in any order. There are finitely many states then, and this
+/// visits them all. Lean's proof is for any number of calls, but of a model.
+namespace harness.traces.whole
+
+/// Questions lapse then. It is 5 before, and 20 after.
+const LAPSE: i64 = 10
+const RULES: harness.core.Rules = harness.core.Rules { daily_limit: 1_000 }
+
+@derive(Eq, Hash)
+struct World {
+    mem: harness.core.State
+    disk: harness.core.State
+    now: i64 = 5
+    running: u64 = 0
+    /// By number: how often it ran, and whether there ever was a yes.
+    ran: Vec<u64> = [0, 0, 0]
+    yes: Vec<bool> = [false, false, false]
+    wrong: bool = false
+}
+
+@derive(Eq, Hash, Show)
+enum Act { Go, End, Save, Crash, Stop, Lapse, Answer(u64, bool) }
+
+/// `careless`: the program begins a call before it has saved that. `never`: it is said that not both calls ever run.
+struct Owner { careless: bool = false, never: bool = false }
+
+fn World.note(mut w: World, move event: harness.core.Event) { w.mem.apply(.{ at: w.now, event }) }
+
+impl verify.Model<World, Act> for Owner {
+    fn init(_m: Self, mut out: Vec<World>) {
+        for aside in [false, true] {
+            let s = harness.core.State {}
+            let w = World { mem: s.clone(), disk: move s }
+            w.note(.Heard { key: "k", from: "Sam", text: "hi", trust: .Owner, urgent: true, reply_to: "owner" })
+            w.note(.Asked { reserve: 1, offset: 0 })
+            let parts: Vec<harness.core.Part> = [.Call { id: "a", name: "buy", arguments: "{}" }, .Call { id: "b", name: "sell", arguments: "{}" }]
+            w.note(.Replied { reply: .{ parts, usage: .{}, stop: .Calls }, cost: 1 })
+            // From the start beside the turn, as what a part wishes for is.
+            if aside { w.mem.aside = w.mem.calls.clone(); w.mem.calls = [] }
+            w.disk = w.mem.clone()
+            out.push(move w)
+        }
+    }
+
+    fn actions(_m: Self, w: World, mut out: Vec<Act>) {
+        out.push(.Go); out.push(.Save); out.push(.Crash); out.push(.Stop)
+        if w.running > 0 { out.push(.End) }
+        if w.now < LAPSE { out.push(.Lapse) }
+        for n in 1..3u64 { out.push(.Answer(n, true)); out.push(.Answer(n, false)) }
+    }
+
+    fn step(m: Self, before: World, a: Act) -> Option<World> {
+        let w = before.clone()
+        match a {
+            .Go => {
+                if w.running > 0 { return .None }
+                match harness.core.next(w.mem, RULES, w.now) {
+                    .Run { call, allowed } => {
+                        if !allowed { w.note(.Held { call: call.n, why: "", until: LAPSE }) } else {
+                            if w.now >= LAPSE || !w.yes[call.n] || call.name != (if call.n == 1 { "buy" } else { "sell" }) { w.wrong = true }
+                            w.ran[call.n] = std.num.min<u64>(w.ran[call.n] + 1, 2)
+                            w.note(.Started { call: call.n, messages: 0 })
+                            w.running = call.n
+                        }
+                        if !m.careless { w.disk = w.mem.clone() }
+                    }
+                    .Record(event) => w.note(event.clone())
+                    // The model isn't asked for more here.
+                    _ => { return .None }
+                }
+            }
+            .End => { let n = w.running; w.note(.Finished { call: n, text: "ok", failed: false }); w.running = 0 }
+            .Save => { w.disk = w.mem.clone() }
+            .Crash => {
+                w.mem = w.disk.clone()
+                for e in w.disk.recover() { w.note(e.clone()) }
+                w.running = 0
+            }
+            .Stop => { w.note(.Halted); w.running = 0 }
+            .Lapse => { w.now = 20 }
+            .Answer(n, yes) => {
+                if yes && w.mem.aside.any({ c => c.n == n && c.phase is .Held { .. } }) { w.yes[n] = true }
+                w.note(.Answered { call: n, yes })
+            }
+        }
+        .Some(w)
+    }
+
+    fn check(m: Self, w: World, mut broken: Vec<verify.FailureId>) {
+        if w.wrong { broken.push(verify.FailureId.invariant("owner", .Custom("it ran without a yes in time"))) }
+        if w.ran.any({ n => n > 1 }) { broken.push(verify.FailureId.invariant("owner", .Custom("it ran twice"))) }
+        if m.never && w.ran[1] == 1 && w.ran[2] == 1 && w.running == 0 { broken.push(verify.FailureId.invariant("owner", .Custom("both ran"))) }
+    }
+}
+
+impl verify.Named<Act> for Owner { fn action_name(_m: Self, a: Act) -> str { "$a" } }
+
+fn verdict(move m: Owner) -> str {
+    match verify.spec<Owner, World, Act>(move m).try_explore(.{ name: "owner", max_states: .Some(2_000_000) }).verdict {
+        .Proved { stats } => if stats is .Graph { states, .. } { "all $states states" } else { "all" }
+        .Bounded { .. } => "only a part"
+        .Violated { id, .. } => id.text()
+        _ => "no answer"
+    }
+}
+
+test "two calls run only on a yes in time, and once, whatever happens and for however long" { assert verdict(Owner {}).starts_with("all ") }
+
+test "that is noticed if calls begin before it is saved" { assert verdict(Owner { careless: true }).contains("it ran twice") }
+
+test "both calls can run" { assert verdict(Owner { never: true }).contains("both ran") }

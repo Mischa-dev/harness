@@ -79,7 +79,7 @@ All but `forbid`, `protect`, `secret` and `ask` only give more. If two lines dis
 
 | Setting | By itself | |
 | --- | --- | --- |
-| `must NAME run PROGRAM` | nothing | what has to hold before its work is called verified. Also `same PATHS` and `file PATHS`, and `least 12` or `within 300` after the name |
+| `must NAME run PROGRAM` | nothing | what has to hold before its work is called verified. Also `same PATHS`, `file PATHS`, `part PART TOOL` and `you QUESTION`, and `least 12`, `within 300`, `with before` or `with did` after the name. [When work counts as done](proof.md) |
 | `should NAME run PROGRAM` | nothing | the same, only to be told |
 | `aside NAMES` | `.git`, `target`, `__pycache__`, `.pytest_cache` | what isn't part of its work |
 

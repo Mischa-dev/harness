@@ -28,8 +28,9 @@ pub struct Driven {
 
 /// Looks at the work from outside, for an agent whose owner said what has to hold. See `core/proof.blood`.
 pub shareable service Judge {
-    /// What has to hold from here on, as [[harness.core.Event.Wants]]. `orders` are what the owner asked for beyond their settings.
-    fn aim(orders: Vec<str>) -> Vec<harness.core.Event>
+    /// What has to hold from here on, as [[harness.core.Event.Wants]]. `orders` are what the owner asked for beyond their settings, and
+    /// `base` is the work before the turn began, if it goes on with one.
+    fn aim(base: str, orders: Vec<str>) -> Vec<harness.core.Event>
     /// What was found, and at the end how the work is now.
     fn look(goal: harness.core.Goal) -> Vec<harness.core.Event>
 }
@@ -41,7 +42,7 @@ pub fn unseen(looks: bool, orders: Vec<str>) -> harness.core.Event {
 }
 
 pub layer Judge.None: Judge {
-    fn aim(orders: Vec<str>) -> Vec<harness.core.Event> { [unseen(false, orders)] }
+    fn aim(base: str, orders: Vec<str>) -> Vec<harness.core.Event> { [unseen(false, orders)] }
     fn look(_goal: harness.core.Goal) -> Vec<harness.core.Event> { [unseen(true, [])] }
 }
 

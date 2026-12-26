@@ -141,6 +141,8 @@ fn judged(command: Vec<str>, raw: str, least: u64) -> Checked {
     let words = most_telling(said)
     // A program that was stopped or ran out of memory hasn't said anything about the work. Five is how pytest says that it found none.
     if how.starts_with("[stopped") || how == "[exit 137]" || how == "[killed by signal 9]" || how == "[exit 5]" && counts && tests == 0 { return Checked { outcome: .Unclear, tests, said: "$how $words" } }
+    // A check can say that it can't tell, as test programs do for what they leave out.
+    if how == "[exit 77]" { return Checked { outcome: .Unclear, tests, said: words } }
     if how != "[exit 0]" { return Checked { outcome: .Failed, tests, said: "$how $words" } }
     if counts && tests == 0 { return unclear("It ended well, but no test ran.") }
     if tests < least { return Checked { outcome: if tests == 0 { .Unclear } else { .Failed }, tests, said: "Only $tests tests ran, and it takes $least." } }

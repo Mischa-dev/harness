@@ -23,11 +23,14 @@ By model checking, up to a bound: every order of messages, replies, answers, cra
 - nobody who waits for an answer is forgotten, the owner least of all
 - the agent never goes quiet with work left
 
+Another search goes on from each of these states until whoever waits has an answer. That is 805,356 states, and none needs more than 50 steps. It takes for granted that whatever was started ends, that the provider answers with words, and that time passes.
+Nobody has to write, say yes or resume, and nothing dies any more. Four ways to break the core that the first search doesn't see are seen by this one.
+
 This is a bound and not a proof. Something that needs nine steps would be missed.
 
 ## Tested
 
-- **The tests notice.** The core, the store, the lookup and the host are broken on purpose in 138 ways, and the tests catch all of them. The first version of the model passed while an approved call could never run. Only these breakages showed it.
+- **The tests notice.** The core, the store, the lookup and the host are broken on purpose in 144 ways, and the tests catch all of them. The first version of the model passed while an approved call could never run. Only these breakages showed it.
 - **The store.** Cut at every byte of a write, it loses only that write. With any bit flipped before the last write, it refuses to open instead of skipping. A disk that fails is noticed at once, and nothing after that counts as kept. Eight threads write into one store with a new history file every few frames, and every life comes back whole.
 - **Looking things up.** The quick way finds exactly what reading everything finds: compared over random lives at every stage, sorted and not, with things wiped, and with marks that are damaged, missing, cut short, or left by someone who had the name before.
 - **A million agents.** They were really made, on one disk and in one host, and then woken, flooded, killed and cleaned up. After a kill, 200 picked at random still knew what only they had been told. The host was a test host with a pretend model inside it and no broker. Kills were of the program, not the machine. [All results](scale-1000000.json).

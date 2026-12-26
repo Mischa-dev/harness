@@ -36,6 +36,11 @@ pub fn Hands.new(walls: harness.policy.Policy, bwrap: str) -> Hands needs { std.
     Hands { walls: harness.policy.Policy { root, ..walls.clone() }, bwrap: bwrap.clone() }
 }
 
+/// Shows programs these folders too, with `:` between them.
+pub fn Hands.see(mut h: Hands, folders: str) {
+    for f in folders.split(":") { if f != "" { h.system.push(f.clone()); h.path = "${h.path}:$f/bin:$f" } }
+}
+
 /// Whether programs in the sandbox can read `path`. Whatever the runtime keeps from its agent must
 /// be somewhere else.
 pub fn Hands.shows(h: Hands, path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {

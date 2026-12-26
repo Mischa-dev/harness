@@ -36,6 +36,7 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
             for a in me.policy.approval_required { if !asked.contains(a) && !a.contains("__") && !tools.contains(a) { say("$name: `ask $a` does nothing, because there is no tool called that.${harness.line.did_you_mean(a, tools)}\n"); wrong += 1 } }
             for s in harness.skills.all_in("$root/agents/${harness.core.kind_of(name)}/skills") { if s.about == "" { say("$name: the skill ${s.name} doesn't say what it is for, so it won't know when to read it. Begin its SKILL.md with `description:` between two lines of `---`.\n"); wrong += 1 } }
             let hands = harness.hands.Hands.new(me.policy, home.bwrap)?
+            hands.see(home.programs)
             for secret in [root.clone(), "$root/keys"] {
                 if std.sys.Fs.exists(secret)? && hands.shows(secret)? { say("$name can read $secret, because its files are around it. Give it other files.\n"); wrong += 1 }
             }

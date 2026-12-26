@@ -89,6 +89,8 @@ $3
       # `nix develop ./blood`: all it takes to build, test and measure.
       devShells = each (pkgs: host: {
         default = pkgs.mkShell { SMALL_CC = (native pkgs).BLOOD_CC; packages = [ (compiler pkgs host) pkgs.bubblewrap pkgs.poppler-utils pkgs.openssl pkgs.curl pkgs.python3 pkgs.gnumake pkgs.nodejs ]; };
+        # `nix develop ./blood#proofs -c make proofs`. Lean, in the version of proofs/get-tools.sh, is in no other shell.
+        proofs = pkgs.mkShell { SMALL_CC = (native pkgs).BLOOD_CC; packages = [ (compiler pkgs host) pkgs.python3 pkgs.gnumake pkgs.lean4 ]; };
       });
     };
 }

@@ -118,6 +118,7 @@ Each thing has `n`, `at`, `kind`, `who` and `text`, and one entry can be several
 | `result` | `call`, `failed`, and maybe `outside` |
 | `asks`, `answer` | `call` and `until`, `call` and `yes` |
 | `note` | Anything else worth a line, such as "you stopped it" |
+| `goal` | A turn that is checked began: from here on counts what was done in it |
 
 A text over 4,000 bytes has `"cut":true`. **`entry`** with `"n":N` gives the `things` of one entry whole.
 
