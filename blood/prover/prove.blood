@@ -61,7 +61,9 @@ fn look_of(root: str, name: str, copy: str, orders: Vec<str>) -> Look needs { Ey
     for r in harness.home.rules_asked(orders) {
         // An agent hired it. That one can't have a program run that its owner didn't give it, and it isn't the owner who says yes.
         let no = hired && match r.kind { .Run => !me.programs.contains("*") && !me.programs.contains(r.words[0]), .You | .Part => true, _ => false }
-        l.rules.push(if no { harness.home.Rule { kind: .Wrong, words: ["whoever hired it can't ask for that"], ..r.clone() } } else { r.clone() })
+        let why = if no { "whoever hired it can't ask for that" } else if hired && l.rules.any({ x => x.name == r.name }) { "there is a check of that name already. Take another" } else { "" }
+        l.rules.push(if why != "" { harness.home.Rule { kind: .Wrong, words: [why], ..r.clone() } } else { r.clone() })
+        if hired { l.lines.push(r.name.clone()) }
     }
     l.asked = !orders.is_empty()
     l
@@ -87,6 +89,8 @@ struct Look {
     /// The owner's files, a folder for each check.
     checks: str
     rules: Vec<harness.home.Rule>
+    /// The rules that an agent wrote for its worker. The owner's files aren't for them, whatever they are called.
+    lines: Vec<str> = []
     parts: Vec<harness.home.PartLine>
     /// Some of them came with what the owner said.
     asked: bool = false
@@ -111,11 +115,14 @@ priv fn digest_at(l: Look, path: str) -> str needs { Eyes } fails { harness.hand
     h.digest([], "", mut t)?
 }
 
+/// Where the owner's files for a check are. Nothing is there for a line that an agent wrote, or it could have them printed.
+priv fn Look.files(l: Look, name: str) -> str { if l.lines.contains(name) { "${l.checks}/.none/$name" } else { "${l.checks}/$name" } }
+
 /// What a rule is made of now. If any of it changes, what was found before says nothing any more.
 priv fn Look.mark(l: Look, r: harness.home.Rule) -> str needs { Eyes } fails { harness.hands.Unseen } {
     let made = r.line.clone()
     if r.kind is .Run {
-        made.push("\n${l.hands.identity(r.words[0])}\n${digest_at(l, "${l.checks}/${r.name}")?}")
+        made.push("\n${l.hands.identity(r.words[0])}\n${digest_at(l, l.files(r.name))?}")
     }
     // Which part it is, as the owner agreed to it, and how it is set.
     if r.kind is .Part { for p in l.parts { if p.name == r.words[0] { made.push("\n${p.mark}\n${p.config}") } } }
@@ -197,7 +204,7 @@ priv fn Look.run(l: Look, r: harness.home.Rule, g: harness.core.Goal, did: Did) 
     let t = harness.hands.Tally {}
     let subject = l.and_done(l.hands.digest(l.aside, l.place, mut t)?, did.calls)
     clear("${l.place}/$EVIDENCE")?
-    let mine = "${l.checks}/${r.name}"
+    let mine = l.files(r.name)
     if std.sys.Fs.exists(mine)? { harness.hands.lay_over(mine, l.place)? }
     if r.before && !l.lay_before(g.base)? { return .{ outcome: .Unclear, tests: 0, said: "The work as it was before isn't there any more.", subject } }
     if r.did { l.lay_did(did)? }

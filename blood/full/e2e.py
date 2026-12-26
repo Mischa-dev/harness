@@ -2,7 +2,7 @@
 """Tests bin/harness from the outside, with a pretend model: e2e.py [WORDS]. Each test has a home of its
 own, and they run side by side. WORDS picks the tests with these words in their names, as in
 `e2e.py copy or stopped call`."""
-import base64, concurrent.futures, fcntl, http.client, http.server, json, os, random, re, shutil, signal, socket, subprocess, sys, threading, time, traceback
+import base64, concurrent.futures, fcntl, http.client, http.server, json, os, pathlib, random, re, shutil, signal, socket, subprocess, sys, threading, time, traceback
 from pretend import *
 from terminal import Terminal
 from senses import *
@@ -77,13 +77,15 @@ def test_a_life_is_erased_only_when_its_name_is_typed_again():
         no = h.run("remove", "ada", stdin="yes\n"); assert no.returncode == 1 and "Nothing was erased." in no.stderr, no
         assert "zebra" in h.run("log", "ada").stdout
         assert h.run("remove", "bob", stdin="bob\n").returncode == 1
+        mine = pathlib.Path(h.path) / "agents/ada"
+        for f in ("back/1-ada/x", "out/1.json"): (mine / f).parent.mkdir(parents=True, exist_ok=True); (mine / f).write_text("zebra")
         # It may still be on its way to rest, and whoever is awake isn't erased.
         for _ in range(20):
             yes = h.run("remove", "ada", stdin="ada\n")
             if yes.returncode == 0: break
             assert "awake" in yes.stderr, yes; time.sleep(0.2)
         assert yes.returncode == 0 and "remembers nothing" in yes.stdout, yes
-        assert "zebra" not in h.run("log", "ada").stdout
+        assert "zebra" not in h.run("log", "ada").stdout and not (mine / "back").exists() and not (mine / "out").exists() and (mine / "settings").exists()
         out = h.run("talk", stdin="what was the word?\n"); assert "Noted." in out.stdout, out
         h.run("stop")
         for folder, _, files in os.walk(h.path + "/store"):
@@ -965,6 +967,9 @@ def test_the_commands_to_look_at_a_life():
         assert "Nothing has all" in h.run("log", "--search", "zebra").stderr
         use = [json.loads(l) for l in h.run("usage", "--json").stdout.splitlines()]; assert len(use) == 1 and use[0]["model"] == "pretend" and use[0]["calls"] == 3 and use[0]["cost"] > 0, use
         assert re.search(r"pretend +3 ", h.run("usage", "ada").stdout)
+        # One of many of its kind has a life of its own, and the money is the same.
+        c = h.start(); c.send(new="ada:case-7"); c.send(to="ada:case-7", say="hello"); c.until("said", "Hello."); c.close()
+        use = [json.loads(l) for l in h.run("usage", "--json").stdout.splitlines()]; assert len(use) == 1 and use[0]["calls"] == 4, use
         assert h.run("memory").stdout == "color: likes blue\n"
         assert h.run("memory", "ada", "note", "color", "wants", "a", "green", "door").returncode == 0; assert h.run("memory").stdout == "color: wants a green door\n"
         h.run("ask", "which door was it?"); assert "wants a green door" in h.provider.asked[-1].all

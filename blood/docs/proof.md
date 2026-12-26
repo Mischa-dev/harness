@@ -32,7 +32,7 @@ Without such a line nothing is checked, nothing is claimed, and it costs nothing
 | `should …` | the same, but it is only told, and decides nothing |
 | `aside NAMES` | folders and files of these names aren't part of the work, such as `aside build`. `.git`, `target`, `__pycache__` and `.pytest_cache` never are |
 
-Files in `agents/ada/checks/tests/` are laid over the copy that the check `tests` runs on. An agent can't reach them itself, though [a worker of its can](limits.md), if its task has a line of the same name. So it can change its own tests as it likes, and yours still count. If you put a link there, the check gets the file that it leads to, as it is then.
+Files in `agents/ada/checks/tests/` are laid over the copy that the check `tests` runs on. An agent can't open them itself, and a line that it writes for a worker never gets them, whatever its name is. [Its own code runs beside them](limits.md), though. So it can change its own tests as it likes, and yours still count. If you put a link there, the check gets the file that it leads to, as it is then.
 
 A check says what it found with its end: 0 for yes, 77 for "I can't tell", anything else for no. What it writes to `.evidence`, such as pictures, is kept for you, and `harness proof ada` says where.
 

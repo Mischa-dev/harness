@@ -670,6 +670,21 @@ test "a reader that says nothing isn't taken for one that found nothing" {
     }
 }
 
+test "what has to hold for a message counts once, however often the message comes" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        for _ in 0..3 { Lab.arrive(.Required { lines: ["tests run true"] }); Lab.arrive(owner("1", "hello")) }
+        let _ = live()?
+        Lab.arrive(.Required { lines: ["tests run true"] })
+        Lab.arrive(owner("1", "hello"))
+        let _ = live()?
+        let asked: u64 = 0
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } { harness.agent.each_of("a", 0) { _, e => if e.event is .Required { .. } { asked += 1 } }? }
+        assert asked == 1
+    }
+}
+
 test "a message sent twice is in the log once" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
         for _ in 0..3 { Lab.arrive(owner("1", "hello")) }

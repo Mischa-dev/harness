@@ -120,7 +120,10 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
         let mail = if a.state.is_speaking(setup.rules, now()) { [] } else { Door.take() }
         let letters: Vec<harness.core.Event> = []
         a.settle_first(mut letters)?
-        for e in mail {
+        for i in 0..mail.len() {
+            let e = mail[i].clone()
+            // What has to hold comes with a message, just before it. If that was heard already, so was this.
+            if e is .Required { .. } && i + 1 < mail.len() && mail[i + 1] is .Heard { key, .. } && a.state.has_heard(key) { continue }
             if e is .Heard { key, .. } { heard.push(key.clone()); if a.state.has_heard(key) { continue } }
             if e is .Heard { urgent: true, .. } { pressing = true }
             if e is .Model { id } && id == a.state.model { continue }

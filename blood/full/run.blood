@@ -189,6 +189,8 @@ fn remove(root: str, name: str) needs { Plain } fails { std.sys.IoError, Oops } 
     for kept in ["before", "evidence"] { for e in std.sys.Fs.list("$root/proof/$kept") catch { _ => [] } {
         if e.name == name || e.name.starts_with("$name.") { std.sys.Fs.remove_tree("$root/proof/$kept/${e.name}")? }
     } }
+    // Files as they were before it changed them, and what it said to someone elsewhere that nobody has taken there yet.
+    for kept in ["back", "out"] { std.sys.Fs.remove_tree("$root/agents/$name/$kept")? }
     say("$name remembers nothing any more. Its words and files are still in $root/agents/$name, and it starts anew if you talk to it. Remove that folder too if you don't want it back.\n")
 }
 
