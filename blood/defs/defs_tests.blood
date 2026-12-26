@@ -336,8 +336,8 @@ test "going back says what is different, and asks where that can do harm" {
 
 test "nobody who builds on a base says what holds there" {
     let base = "must tests run make\nmust mail part find ok\n"
-    for (lines, file) in [("", "checks/tests/unittest.py"), ("", "parts/find.js"), ("set find to me\n", "x"), ("without part find\n", "x")] {
-        let why = wrong([("b/agent.md", head(base, "")), ("b/parts/find.js", "1"), ("b/parts/find.says", "sees web\n"), ("agents/news/agent.md", head("base ../../b\n$lines", "Hi.")), ("agents/news/$file", "2"), ("agents/news/parts/find.says", "sees web\n")])
+    for (lines, file) in [("", "checks/tests/unittest.py"), ("", "checks/spare/a.py"), ("", "parts/find.js"), ("set find to me\n", "x"), ("without part find\n", "x")] {
+        let why = wrong([("b/agent.md", head(base, "")), ("b/parts/find.js", "1"), ("b/parts/find.says", "sees web\n"), ("b/checks/spare/a.py", "1"), ("agents/news/agent.md", head("base ../../b\n$lines", "Hi.")), ("agents/news/$file", "2"), ("${if file.starts_with("parts/") { "agents/news" } else { "elsewhere" }}/parts/find.says", "sees web\n")])
         assert why.contains("in its place")
     }
 }

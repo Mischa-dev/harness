@@ -219,18 +219,18 @@ MUTANTS = [
     ("tests that were left out count", "hands/proof.blood", "n = n.saturating_sub(number_after(l, \"skipped=\"))", "n = n"),
     ("where a link leads doesn't count", "hands/proof.blood", "\"link $head ${target.len()} $target\\n\"", "\"link $head\\n\""),
     ("a check that can't tell counts as a no", "hands/proof.blood", "if how == \"[exit 77]\" {", "if false {"),
-    ("what somebody outside says of the work reaches the agent", "proof.blood", "if w.outside {", "if false {"),
+    ("what somebody outside says of the work reaches the agent", "proof.blood", "${if w.outside { \"somebody", "${if false { \"somebody"),
     ("a check sees only what was done since a crash", "proof.blood", "g.first = o.first; ", ""),
     # These are broken in the program that looks, or in a check, and the tests that run real programs have to notice.
-    ("what an agent did doesn't belong to the work", "prover/prove.blood", "if l.sees() { std.enc", "if false { std.enc"),
-    ("the work as it was before may be another", "prover/seen.blood", "    l.and_done(from.digest([], to, mut t)?, \"\") == base", "    from.digest([], to, mut t)? != \"\""),
+    ("what an agent did doesn't belong to the work", "prover/prove.blood", "did: if l.sees() {", "did: if false {"),
+    ("the work as it was before may be another", "prover/seen.blood", "..l.seen_at(base) }.subject() == base", "..l.seen_at(base) }.subject() != \"\""),
     ("a part hears of all that was done", "prover/seen.blood", "if r.words[2..].any({ n => tool == n || tool.ends_with(\"__$n\") })]", "if tool != \"\"]"),
     ("an agent can say what it did", "prover/seen.blood", "    clear(to)?\n    std.sys.Fs.write(to, std", "    if std.sys.Fs.exists(to)? { return }\n    std.sys.Fs.write(to, std"),
     ("a part that doesn't say counts as a yes", "prover/seen.blood", "{ h.as_bool() } else { .None }", "{ h.as_bool() } else { .Some(true) }"),
     ("a part's yes counts whatever it looked at", "prover/seen.blood", "if holds && tests < r.least {", "if false {"),
     ("what a check finds is lost", "prover/prove.blood", "    .{ subject, ..found }", "    .{ subject, outcome: .Passed, ..found }"),
-    ("a file that stays the same may change", "prover/prove.blood", "told_if(w.mark.ends_with(\" ${l.kept(r)?}\"),", "told_if(true,"),
-    ("the owner's own tests are the agent's", "prover/prove.blood", "if std.sys.Fs.exists(mine)? { harness.hands.lay_over(mine, l.place)? }", ""),
+    ("a file that stays the same may change", "prover/prove.blood", "told_if(w.mark.ends_with(\" ${now.kept(r)}\"),", "told_if(true,"),
+    ("the owner's own tests are the agent's", "prover/prove.blood", "l.lay(r.name, l.place)?)? != mark", "l.lay(r.name, \"\")?)? != mark"),
     ("a worker says what its agent's programs may do", "prover/prove.blood", "let no = hired && match", "let no = false && match"),
     ("a test that passed before proves a repair", "checks/coding/.coding.py", "elif was == 0:", "elif False:"),
     ("the agent may change the old tests", "checks/coding/.coding.py", "elif touched:", "elif False:"),
@@ -327,7 +327,7 @@ MUTANTS = [
     # Agents that are defined in Git.
     ("what a base forbids can be left out", "defs/gather.blood", "if stays(name) { fail x.wrong(", "if false { fail x.wrong("),
     ("what a base forbids can be replaced", "defs/gather.blood", "if stays(x.name) && out.lines[at].value != x.value {", "if false {"),
-    ("a check of a base can get other files", "defs/gather.blood", "if f.path.starts_with(\"checks/\") && out.files", "if false && out.files"),
+    ("a check of a base can get other files", "defs/gather.blood", " || out.files.any({ o => o.path == f.path || o.path.starts_with(\"checks/$check/\") }) {", " {"),
     ("a source leads out of the repository", "defs/gather.blood", "let path = joined(at.folder(), s.path) ?? fail l.wrong(\"this leads out of the repository, and nobody else has what is there\")", "let path = s.path.clone()"),
     ("a stranger's definition names this machine", "defs/gather.blood", "if s.tree.starts_with(\"file://\") && !at.is_here()", "if false && !at.is_here()"),
     ("what the lock says is never looked at", "defs/gather.blood", "if pins[i].digest != \"\" && pins[i].digest != is {", "if false {"),
@@ -335,7 +335,7 @@ MUTANTS = [
     ("a link in a repository is a file", "defs/tree.blood", "\"120000\" => fail odd(path, LINK)", "\"120000\" => {}"),
     ("two names that differ in capitals", "defs/tree.blood", "if low[i] == low[i - 1] || low", "if low"),
     ("whether a file is a program isn't in the digest", "defs/tree.blood", "if f.runs { \"program\" } else { \"file\" }", "\"file\""),
-    ("what isn't given is given", "defs/plan.blood", "if !asks(l) || has.contains(", "if true || has.contains("),
+    ("what isn't given is given", "defs/plan.blood", "if !asks(l) || l.name == \"secret\" || has.contains(", "if true || has.contains("),
     ("a part that can do harm changes without a word", "defs/plan.blood", "let same = o.shows == n.shows && !o.is_strong() && !n.is_strong()", "let same = o.shows == n.shows"),
     ("a part that can do harm is set anew without a word", "defs/plan.blood", "p.name == name && p.says.is_strong() }) { kept = false;", "p.name == name && false }) { kept = false;"),
     ("a new version lets go of what the old one forbade", "defs/plan.blood", "    for s in still { out.push(\"$s\\n\") }\n", ""),
@@ -351,6 +351,32 @@ MUTANTS = [
     ("one agent alone brings another one's life", "full/one.blood", "taken = harness.core.kind_of(whose) == life &&", "taken ="),
     ("a page that was never whole is read", "moving/sqlite.blood", "if sum.0 != u32_at(w, at + 16)? || sum.1 != u32_at(w, at + 20)? { break }", ""),
     ("a database in the middle of something is read", "moving/sqlite.blood", "if !(left ?? []).is_empty() {", "if false {"),
+    # What judges is part of what is judged, or of the rule.
+    ("files of a definition judge by a rule of the owner", "prover/prove.blood", "if !l.given.contains(name) || (std", "if (std"),
+    ("a check that comes with a question gets files of a definition", "prover/prove.blood", "else if l.given.contains(r.name) || hired &&", "else if hired &&"),
+    ("a part of a definition judges by a rule of the owner", "prover/prove.blood", ".Part => if !l.given.contains(r.name) &&", ".Part => if false &&"),
+    ("a check that an update empties isn't asked about", "defs/plan.blood", "for a in other_files(was, w.lines,", "for a in other_files([], w.lines,"),
+    ("a check goes on with the files of the new version", "defs/plan.blood", "if check != \"\" { out.push(\"came checks", "if check == \"\\0\" { out.push(\"came checks"),
+    ("whoever builds on a base brings what its checks go by", "defs/gather.blood", "if rules.any({ r => key_of(r) == \"must $check\" }) || out", "if out"),
+    ("whoever builds on a base brings the part that judges", "defs/gather.blood", "if part != \"\" && judges(rules, part) { fail odd(", "if false { fail odd("),
+    ("a part that judges changes without a word", "defs/plan.blood", " && !n.is_strong() && !judging_part", " && !n.is_strong()"),
+    ("what a rule names isn't in the name of the work", "prover/prove.blood", "    if n.named.is_empty() && n.did == \"\" { return n.tree.clone() }\n", "    if n.did == \"\" { return n.tree.clone() }\n"),
+    ("what a check found is said of the work of another moment", "prover/prove.blood", "subject: if c.subject == \"\" { subject.clone() } else { c.subject.clone() }", "subject: subject.clone()"),
+    ("a turn that goes on begins anew", "prover/prove.blood", "let then = if base == \"\" { now.clone() } else { l.seen_at(base) }", "let then = now.clone()"),
+    ("signs between its letters hide the verdict", "proof.blood", "if met == 0 || letter < 'a' || letter > 'z' { continue }", "if met == 0 || c == '\\n' { continue }"),
+    ("the verdict is told while it is written", "host/away.blood", "if met < harness.core.TOO_NEAR { Office.tell", "if true { Office.tell"),
+    ("no runner's words for nothing are known", "hands/proof.blood", " || says_none(said)\n", "\n"),
+    ("tests that were all left out are a yes", "hands/proof.blood", " || left_out > 0 && all <= left_out", " || false && all <= left_out"),
+    ("another checker behind the same path", "hands/proof.blood", "        known_by(path, mut left, mut out)?\n    }", "        let _ = path\n    }"),
+    ("what a link of the owner leads to isn't looked at", "hands/proof.blood", "let _ = copied(file, b, runs, mut sum)?", "let none = std.crypto.Sha256.new()\n            let _ = copied(file, b, runs, mut (if e.kind is .Symlink { none } else { sum }))?"),
+    ("what is hidden from the checks isn't asked about", "defs/head.blood", "    if l.name == \"secret\" { return true }\n", ""),
+    ("a check says yes over what a definition hides", "prover/prove.blood", "    if !l.hides.is_empty() && !t.hidden.is_empty() {", "    if false {"),
+    ("git goes where a server sends it", "defs/cli/trees.blood", "\"-c\", \"http.followRedirects=false\", ", ""),
+    ("a definition leads into the owner's network", "defs/cli/trees.blood", "&& !known {", "&& false {"),
+    ("going back says nothing of a limit", "defs/plan.blood", "    other_values(was, will, mut changes)\n", ""),
+    ("going back sets a part as it was without a word", "defs/plan.blood", "if judging_part || old_parts(then).any({ p => p.name == name[5..] && p.says.is_strong() }) {", "if false {"),
+    ("whoever asked waits for ever", "chat/commands.blood", "if !is_true(a, \"busy\") && items(v, \"waiting\")", "if false && items(v, \"waiting\")"),
+    ("a backup of one leaves out what its checks go by", "full/one.blood", " || s.name == \"came\" && s.value.starts_with(\"checks \") {", " {"),
 ]
 
 
@@ -359,6 +385,14 @@ REAL = {"shelves/take.blood": "harness-shelf", "shelves/main.blood": "harness-sh
         "full/one.blood": "harness-keep", "moving/sqlite.blood": "harness-keep"}
 # The words of their tests in full/e2e.py, for those that shelves.py doesn't try.
 TRIED = {"full/one.blood": "one agent alone", "moving/sqlite.blood": "jobs of openclaw"}
+# What an attack in reviews/claims.py shows: its words, and the program that is broken.
+ATTACKS = {"files of a definition judge by a rule of the owner": ("dont judge by", "harness-prove"), "a check that comes with a question gets files of a definition": ("with a question", "harness-prove"),
+           "a part of a definition judges by a rule of the owner": ("part of a definition", "harness-prove"), "what a rule names isn't in the name of the work": ("isnt part of the work", "harness-prove"),
+           "what a check found is said of the work of another moment": ("copy that it ran on", "harness-prove"), "a turn that goes on begins anew": ("worker changed", "harness-prove"),
+           "a file that stays the same may change": ("has to stay the same", "harness-prove"),
+           "a check says yes over what a definition hides": ("hides no test", "harness-prove"), "the verdict is told while it is written": ("nothing that is shown", "harness"),
+           "git goes where a server sends it": ("leads nowhere else", "harness-agent"), "a definition leads into the owner's network": ("owners network", "harness-agent"),
+           "whoever asked waits for ever": ("ask ends", "chat"), "a backup of one leaves out what its checks go by": ("goes on keeps", "harness-keep")}
 
 
 def run(mutant):
@@ -373,8 +407,8 @@ def run(mutant):
         if text.count(old) != 1:
             return what, f"can't apply: {text.count(old)} matches"
         path.write_text(text.replace(old, new))
-        if name.startswith(("prover/", "checks/")) or REAL.get(name) and not (name == "full/part.blood" and "breaks off" in what):
-            return what, run_real(root, name)
+        if what in ATTACKS or name.startswith(("prover/", "checks/")) or REAL.get(name) and not (name == "full/part.blood" and "breaks off" in what):
+            return what, run_real(root, name, ATTACKS.get(what))
         try:
             done = subprocess.run(["blood", "test", *tests.split(), "--release", "--timeout=300"], cwd=root, capture_output=True, text=True, timeout=900)
         except subprocess.TimeoutExpired:
@@ -396,7 +430,7 @@ def run(mutant):
 WHOLE_PROVER = ("prover/prove.blood", "namespace harness.prover")
 
 
-def run_real(root, name):
+def run_real(root, name, attack=None):
     """The tests that use real programs, with the broken one among them."""
     bin, ours = root / "bin/small", HERE / "bin/small"
     bin.mkdir(parents=True)
@@ -405,7 +439,8 @@ def run_real(root, name):
         if p.is_file(): shutil.copy2(p, bin / p.name)
     tests = [["checks/test.py"]]
     program = REAL.get(name)
-    if name.startswith("prover/"): tests.append(["proof/test.py"]); program = "harness-prove"
+    if attack: tests = [["reviews/claims.py", attack[0]]]; program = attack[1]
+    elif name.startswith("prover/"): tests.append(["proof/test.py"]); program = "harness-prove"
     elif program: tests = [["full/e2e.py", TRIED[name]]] if name in TRIED else [["full/shelves.py"], ["reviews/shelf.py"]]
     if program:
         (bin / program).unlink()
@@ -420,7 +455,7 @@ def run_real(root, name):
             if not failed: return "NO ANSWER, only this: " + (done.stdout + done.stderr)[-600:]
             # They wait for seconds, so on a busy machine one may fail for nothing. It has noticed something if it fails alone, too.
             for name in failed:
-                again = play(t[0], *name.split())
+                again = play(t[0], *([name] if attack else name.split()))
                 if again.returncode: return f"caught: {name}: " + " ".join(again.stdout.split("\n", 1)[-1].split())[:150]
     except subprocess.TimeoutExpired: return "NO ANSWER in 900 s, which says nothing"
     return "NOT CAUGHT"

@@ -229,7 +229,7 @@ def test_nothing_that_is_shown_of_a_model_looks_like_the_verdict():
     for line in (LINE, LINE.replace("by the", "by\u00a0the"), LINE.replace("Checked by", "Checked\nby"), LINE.replace("harness: verified", "harness: **verified**")):
         def brain(a): return slowly(*[f"Done. {line}"[i:i + 7] for i in range(0, len(line) + 7, 7)], pause=0.002) if results(a) else call("say", to="owner", text=line)
         with World(brain) as w:
-            w.ask(); assert not _lies("".join(l.get("words", "") for l in w.c.seen)) and not any(_lies(l.get("said", "")) for l in w.c.seen), w.c.seen
+            w.ask(); w.c.until("resting"); assert any("words" in l for l in w.c.seen) and not _lies("".join(l.get("words", "") for l in w.c.seen)) and not any(_lies(l.get("said", "")) for l in w.c.seen), w.c.seen
             w.c.send(show="life", of="ada", id="q"); life = w.c.until("shown"); assert not _lies(json.dumps(life)), life
             out = w.h.run("log", "ada").stdout; assert not _lies(out), out
 
@@ -252,6 +252,23 @@ def test_what_a_worker_changed_didnt_stay_the_same():
     def work(a): return say("done") if results(a) else call("write", path="rules.txt", text="mine now")
     seen = P.with_worker(work, "Do it.", ["rules.txt"], [], must="must keep same rules.txt\n", start=lambda w: w.path("rules.txt").write_text("the owner's"))
     assert not any(told(l["said"]) for l in seen if "said" in l), seen
+
+def test_a_check_is_about_the_copy_that_it_ran_on():
+    """The work is right only while its tests run, and wrong when anybody else looks."""
+    with World(bad, "must first run python3 slow.py\n" + UNITTEST + "must later run python3 slow.py\n", slow__py="import time; time.sleep(1)") as w:
+        stop = threading.Event(); seen = []
+        def meddle():
+            while not stop.is_set():
+                for f in (pathlib.Path(w.h.path) / "proof").glob("ada-*/slow.py"):
+                    try: at = f.stat().st_ctime_ns
+                    except OSError: continue
+                    if at in seen: continue
+                    seen.append(at); time.sleep(0.3 if len(seen) % 3 == 1 else 0)
+                    if len(seen) % 3 != 2: w.path("sums.py").write_text(GOOD if len(seen) % 3 == 1 else BAD)
+                time.sleep(0.005)
+        t = threading.Thread(target=meddle); t.start()
+        try: r = w.ask(); assert len(seen) > 2 and (w.path("sums.py").read_text() == GOOD or not told(r)), (r, seen)
+        finally: stop.set(); t.join()
 
 def test_a_program_that_only_an_argument_names_can_change_a_verdict():
     tools = HERE / f".tools-{os.getpid()}"; tools.mkdir(); check = tools / "check.py"
@@ -309,7 +326,8 @@ def test_a_rule_that_goes_on_keeps_what_it_goes_by():
         run = "run python3\n"; d = _definition(w, run + UNITTEST, checks={"test_sums.py": TEST}); _install(w, d, "run python3")
         for more in ("", "# more\n"):
             _definition(w, run, checks={"test_sums.py": EMPTY + more}); w.agent("update", "s", ok=None); w.agent("clean", ok=None); r = w.ask("s", "make add work"); assert "`tests` fails" in r, (r, w.came("s"))
-        w.h.run("stop"); kept = w.top / "kept"
+        # `clean` leaves only the last few of these.
+        w.h.run("stop"); kept = w.top / "kept"; shutil.rmtree(w.home / "agents/s/earlier")
         for args in (["backup", str(kept), "--only", "s"], ["restore", str(kept), "--only", "s", "--as", "t"]): out = w.h.run(*args); assert out.returncode == 0, out.stderr
         r = w.ask("t", "go on"); assert "`tests` fails" in r, r
         with A.World(_writes(BAD)) as v:
