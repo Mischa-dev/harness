@@ -966,3 +966,17 @@ none of them had made it. Now the last one takes along what is empty. With one o
 so the owner's time zone and that pack's part were both gone. It keeps the end of the line now. `packs/together.py` tries all this in CI.
 
 Two pieces of work that were tested apart met in the same way. One brings a single agent out of a backup, the other makes agents from definitions in Git. Together the agent came back without its definition, and that is where its checks and prohibitions are. It brings them along now.
+
+## What judges, and what it is about (26 December 2026)
+
+Somebody who hadn't built it attacked the word "verified" and what comes with an agent from Git, and found 18 holes. While we closed those, we found 16 more of the same kinds. Most gave a "verified" that wasn't true. They had three things in common.
+
+**Nobody asked whose file judges.** Files for a check were found by its name. So a definition could bring a `unittest.py` for a rule that the owner had written, and an update could empty a test while its line stayed the same. Now whoever's rule it is says what judges by it, and other files, another part or
+something that is hidden from a check are another rule, which needs a yes.
+
+**The verdict was about one thing and the look was at another.** A digest was taken, and then `same` and `file` looked at the folder as it was a moment later. A file in `target` wasn't in the digest at all. A link was known by where it leads, and not by what is there. The worst one was ours to find: when a worker was through, its agent's turn went on,
+and "as it was when the turn began" was noted down anew, with what the worker had changed. Now each look is at the copy that the digest is of, and what a rule names is part of the digest.
+
+**A list of what to look for always lacks something.** The search for our own line knew the line and no invisible sign in it. The list of words for "no tests" knew five runners. The search looks only at the letters now, and so needs no list of signs. For the runners it is still a list, with more words and a rule for numbers. It will lack one again.
+
+One repair would have made a hole itself. We told `same` how things were from a note on the disk, and a note from an older turn would have done as well. So the note counts only if its digest is the one that the turn began with.
