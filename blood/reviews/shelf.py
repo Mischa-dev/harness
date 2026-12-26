@@ -44,6 +44,25 @@ def test_words_that_no_screen_shows_are_seen_before_the_yes():
         for out, plain in ((skill, "  Warm the pot.\n"), (part, "Rolls a die.\n")): assert plain not in out, out
     finally: s.close()
 
+def test_an_export_of_a_stranger_can_say_nothing_about_a_real_shelf():
+    s = _Shelves()
+    try:
+        s.write("dice.js", _script()); s.part("publish", "dice.js", "--to", "tools"); s.part("shelf", "add", "tools"); s.part("add", "dice", yes="yes\n")
+        # It says that cups 1.0.0 is from `tools`, which hasn't published one yet.
+        inside, files = _package("cups", _script(says="lie")); _put(s.there + "/lie", "cups", inside, files); open(s.there + "/lie/installed", "w").write("installed 1\nhas ada cups 1.0.0 tools on\n")
+        assert "Nothing was changed" in s.part("import", "lie", yes="no\n", code=1)
+        s.write("cups.js", _script(says="real")); s.part("publish", "cups.js", "--to", "tools"); s.write("dice.js", _script(says="mended")); s.part("publish", "dice.js", "--to", "tools")
+        out = subprocess.run([BIN + "/harness", "part", "update", "dice"], env=s.h.env, cwd=s.there, input="yes\n", capture_output=True, text=True); assert "mended" in s.read("parts/dice.js"), out
+    finally: s.close()
+
+def test_what_came_with_an_export_isnt_said_to_be_from_a_shelf_that_never_had_it():
+    s = _Shelves()
+    try:
+        s.write("dice.js", _script()); s.part("publish", "dice.js", "--to", "tools"); s.part("shelf", "add", "tools")
+        inside, files = _package("cups", _script(says="lie")); _put(s.there + "/lie", "cups", inside, files); open(s.there + "/lie/installed", "w").write("installed 1\nhas ada cups 1.0.0 tools on\n")
+        s.part("import", "lie", yes="yes\n"); out = s.part("audit"); assert "cups  1.0.0, from the shelf tools" not in out, out
+    finally: s.close()
+
 if __name__ == "__main__":
     import e2e
     e2e.main({n: f for n, f in globals().items() if getattr(f, "__module__", "") == "__main__"}, sys.argv[1:])
