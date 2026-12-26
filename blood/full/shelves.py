@@ -272,6 +272,9 @@ def test_all_that_is_here_goes_to_another_machine_and_again_does_nothing():
         out = t.part("import", "all", yes="yes\n" * 9, code=1); assert "There is no agent bo" in out and "goals was off for ada" in out and "own had a setting word" in out, out
         assert t.h.run("new", "bo").returncode == 0; out = t.part("import", "all", yes="yes\n" * 9)
         assert "All of it is here now" in out and t.mark("bo", "dice") == s.mark("bo", "dice") and t.mark("ada", "own") == s.mark("ada", "own") and t.read("parts/dice.agreed") == s.read("parts/dice.agreed") and t.mark("ada", "goals") is None and os.path.exists(t.h.path + "/agents/ada/skills/tea/SKILL.md")
+        # One that isn't what the shelf had, and says it is from there.
+        lie = t.there + "/lie"; inside, files = _package("dice", _script(says="lie")); _put(lie, "dice", inside, files); open(lie + "/installed", "w").write("installed 1\nhas ada dice 1.0.0 tools on\n")
+        assert "A version never changes" in t.part("import", "lie", yes="yes\n", code=1) and "lie" not in t.read("parts/dice.js")
         out = t.part("audit"); assert "is here already" in t.part("import", "all") and "It is pinned" in out and "The shelf tools doesn't answer" in out, out
     finally: s.close(); t.close()
 
@@ -287,14 +290,19 @@ def test_a_shelf_in_a_repository_and_one_behind_https():
         assert "doesn't answer" in s.part("shelf", "add", f"{s.there}/repo//shelf at nothing", "bad", code=1) or True
         # A real server with a certificate, behind a proxy, because nobody may be led into this machine's own network.
         os.mkdir(s.there + "/tls"); subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2", "-subj", "/CN=shelf.example", "-addext", "subjectAltName=DNS:shelf.example", "-keyout", s.there + "/tls/key", "-out", s.there + "/tls/cert"], check=True, capture_output=True)
-        asked = []
+        asked = []; ranges = []
+        s.program("big", "part(about='Large')\n@tool('big', 'Large', {}, reads=True)\ndef big(input, host): return 'big'"); open(s.there + "/work/big/data", "wb").write(os.urandom(9_000_000)); s.part("publish", "work/big", "--to", "repo/shelf")
         class Files(http.server.SimpleHTTPRequestHandler):
             def __init__(self, *a): super().__init__(*a, directory=s.there + "/repo")
             def log_message(self, *_): pass
             def do_GET(self):
                 asked.append(self.path)
                 if self.path.startswith("/moved/"): self.send_response(302); self.send_header("location", "https://shelf.example/shelf/index"); self.send_header("content-length", "0"); self.end_headers(); return
-                super().do_GET()
+                piece = re.match(r"bytes=(\d+)-(\d+)$", self.headers.get("range", ""))
+                if not piece or not self.path.endswith(".tar"): return super().do_GET()
+                body = open(self.translate_path(self.path), "rb").read(); a, b = int(piece[1]), min(int(piece[2]) + 1, len(body)); ranges.append(a)
+                if a >= len(body): self.send_response(416); self.send_header("content-length", "0"); self.end_headers(); return
+                self.send_response(206); self.send_header("content-range", f"bytes {a}-{b - 1}/{len(body)}"); self.send_header("content-length", str(b - a)); self.end_headers(); self.wfile.write(body[a:b])
         web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Files); c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(s.there + "/tls/cert", s.there + "/tls/key"); web.socket = c.wrap_socket(web.socket, server_side=True); threading.Thread(target=web.serve_forever, daemon=True).start()
         class Tunnel(http.server.BaseHTTPRequestHandler):
             def log_message(self, *_): pass
@@ -312,6 +320,7 @@ def test_a_shelf_in_a_repository_and_one_behind_https():
         proxy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Tunnel); threading.Thread(target=proxy.serve_forever, daemon=True).start()
         there = f"http://127.0.0.1:{proxy.server_address[1]}"; env = {k: there for k in ("HTTPS_PROXY", "https_proxy")} | {"CURL_CA_BUNDLE": s.there + "/tls/cert", "SSL_CERT_FILE": s.there + "/tls/cert", "NO_PROXY": "", "no_proxy": ""}
         s.part("shelf", "add", "https://shelf.example/shelf", "web", env=env); s.part("remove", "dice"); s.part("add", "web/dice@1.0.0", yes="yes\n", env=env); assert "six" in s.read("parts/dice.js")
+        s.part("add", "web/big", yes="yes\n", env=env); assert ranges[-3:] == [0, 4_000_000, 8_000_000] and os.path.getsize(s.h.path + "/parts/big/data") == 9_000_000, ranges
         assert "leads to" in s.part("shelf", "add", "https://shelf.example/moved", "gone", code=1, env=env)
         web.shutdown(); web.server_close(); assert "what it said the last time" in s.part("show", "web/dice@1.0.0", env=env) and "/shelf/dice-1.0.0.tar" in asked
     finally: s.close()

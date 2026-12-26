@@ -115,3 +115,8 @@ test "whoever can't have it hears who wanted what" {
     assert why(all, [Have { name: "week", version: v(0) }], one("goals")) == "you asked for goals 1.0.0, and week 1.0.0 needs goals 1.1.0"
     assert why(all, [], one("week")) == "" && why(all, [Have { name: "gone", version: v(3) }], one("week")) == ""
 }
+
+test "a chain without an end is no reason to wait" {
+    let all = [made("a$i", 0, [("a${i + 1}", v(0))]) for i in 0..6_000u64]
+    assert why(all, [], one("a5000")).contains("the shelf has no such version") && why(all, [], one("a0")).contains("more than 2000 packages")
+}

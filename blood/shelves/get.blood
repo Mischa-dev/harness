@@ -191,18 +191,23 @@ priv fn place(root: str, now: Option<Thing>, to: Thing, from: str, shelf: str, p
             if marks.contains(l) || t.lines.contains(l) { continue }
             if ours.contains(path) { fail wrong("${t.path}/$path isn't as it came any more. Keep your changes under another name, or take it away with: harness part remove ${t.name}") }
             if marks.any({ m => path_in(m) == path }) { fail wrong("${t.path}/$path is yours, and the new version has a file with that name. Give yours another one") }
-            std.sys.Fs.make_dir_all("$draft/$path"[..("$draft/$path").rfind("/") ?? 0])?
+            std.sys.Fs.make_dir_all("$draft/$path"[..("$draft/$path").rfind("/") ?? 0].clone())?
             let _ = std.sys.Fs.copy_file_with("${t.path}/$path", "$draft/$path", std.sys.CopyOptions {})?
         }
         if t.note != "" { keep(root, t)? }
+    }
+    let note = "${note_of(shelf, p, (Thing { kind: to.kind.clone(), name: to.name.clone(), path: draft.clone() }).mark())}\n${std.text.join(marks, "\n")}\n"
+    std.sys.Fs.make_dir_all("$root/shelf/has")?
+    if now is .Some(t) {
         std.sys.Fs.exchange(draft, t.path)?
+        std.sys.Fs.write_atomic("$root/shelf/has/${to.key()}", std.bytes.of_str(note))?
         std.sys.Fs.remove_tree(draft)?
     } else {
-        std.sys.Fs.make_dir_all(to.path[..to.path.rfind("/") ?? 0])?
+        // Without its folder a note means nothing. A folder without its note would be the owner's own.
+        std.sys.Fs.make_dir_all(to.path[..to.path.rfind("/") ?? 0].clone())?
+        std.sys.Fs.write_atomic("$root/shelf/has/${to.key()}", std.bytes.of_str(note))?
         std.sys.Fs.rename(draft, to.path)?
     }
-    std.sys.Fs.make_dir_all("$root/shelf/has")?
-    std.sys.Fs.write_atomic("$root/shelf/has/${to.key()}", std.bytes.of_str("${note_of(shelf, p, to.mark())}\n${std.text.join(marks, "\n")}\n"))?
     tidy(root, to)?
 }
 

@@ -232,8 +232,10 @@ fn bring_in(root: str, from: str) -> u8 needs { Machine } fails { Wrong, std.sys
                 if !agents.contains(agent) { std.sys.Stdio.eprintln("There is no agent ${harness.line.one_line(agent)} here for ${p.called()}. harness new makes one, and then do this again."); wrong = 1; continue }
                 if w[4] == "off" { say("${p.name} was off for $agent, so it isn't given.\n"); continue }
                 let folder = take(shelf, p)?
-                let name = if w[3] == "-" { "" } else { w[3].clone() }
+                let name = if harness.parts.is_name(w[3]) && w[3] != "-" { w[3].clone() } else { "" }
                 let now = there(root, p.kind, p.name, agent)
+                // It says itself which shelf it is from. If that one ever says something else, somebody has to hear of it.
+                if name != "" { remember(root, Shelf { name: name.clone(), place: "" }, [p.clone()])? }
                 if p.kind == "part" {
                     let mark = part_in(folder, p.name)?.mark
                     if now is .Some(t) && t.mark() == mark && (mark_in(root, agent, p.name) ?? "").starts_with(mark) { continue }

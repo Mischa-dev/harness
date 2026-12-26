@@ -11,6 +11,8 @@ struct Want { name: str, version: Version, who: str = "" }
 /// One that has to be there, for whom, and whether it is.
 struct Pick { name: str, version: Version, who: Vec<str> = [], here: bool = false }
 
+const MOST_WANTS: u64 = 2_000
+
 /// Everything named by `asked` with all that it needs. What is needed comes first.
 fn choose(all: [Package], have: [Have], asked: [Want]) -> Vec<Pick> fails { Wrong } {
     // Everything that anybody wants, also those who are not taken in the end.
@@ -22,6 +24,8 @@ fn choose(all: [Package], have: [Have], asked: [Want]) -> Vec<Pick> fails { Wron
         let seen = wants.view_of()[..i].any({ w => w.name == name && w.version == version })
         i += 1
         if seen { continue }
+        // A shelf could have a chain without an end, and each look at it takes time.
+        if i > MOST_WANTS { fail wrong("with all that it needs that is more than $MOST_WANTS packages") }
         if find(all, name, version) is .Some(p) { for n in p.needs { wants.push(Want { name: n.0.clone(), version: n.1, who: p.called() }) } }
     }
     let taken: Vec<Pick> = []
