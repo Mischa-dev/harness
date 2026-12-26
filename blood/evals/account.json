@@ -820,8 +820,26 @@
   },
   "raw/must-repos": {
    "model": "gpt-6-luna",
-   "dollars": 0.0,
-   "held": 0.6,
+   "dollars": 0.232085,
+   "held": 0,
+   "final": false
+  },
+  "raw/must-repos-owner": {
+   "model": "gpt-6-luna",
+   "dollars": 0.318649,
+   "held": 0,
+   "final": false
+  },
+  "raw/must-repos-own": {
+   "model": "gpt-6-luna",
+   "dollars": 0.144209,
+   "held": 0,
+   "final": false
+  },
+  "agent-bench/pilot": {
+   "model": "gpt-6-luna",
+   "dollars": 0.223213,
+   "held": 0,
    "final": false
   }
  }
