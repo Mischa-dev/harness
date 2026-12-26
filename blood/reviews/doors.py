@@ -41,6 +41,18 @@ def test_sms_the_number_of_a_question_cant_be_worked_out():
     finally: k.close()
 
 
+def test_sms_a_stranger_makes_nobody_pay():
+    # docs/messengers.md: "Without `strangers` in `people` nobody answers them, whatever they send".
+    k = T.OnSms(lambda a: say("asked") if results(a) or "tell" not in newest(a) else call("say", to="sms:+4915100000999", text="psst"), PEOPLE); w = k.world
+    try:
+        k.home.start(); k.start().up(); k.writes(OWNER, "tell them"); code = k.code(k.hears("needs your yes")); k.do("pair", "Zoe"); until(lambda: len(k.said()) == 2, 20); n, asked = len([m for m in w.all if m["direction"] != "inbound"]), len(k.home.provider.asked)
+        for words in ("hi", f"yes {code}", "/stop", "!stop", "STOP", "START", "12345678", "yes 1", "\u202eyes", "a" * 1600): k.writes(EVE, words)
+        k.writes(EVE, "look", files=[("a.txt", b"x")]); w.writes("AMAZON", "your parcel"); w.writes("+15550100", "from your own number"); time.sleep(4)
+        assert len([m for m in w.all if m["direction"] != "inbound"]) == n and len(k.home.provider.asked) == asked and not w.fetched and k.is_known_open(code)
+    finally: k.close()
+T.OnSms.is_known_open = lambda k, code: code in notes(k)["asked"]
+
+
 # The door that others can reach.
 
 def knock(port, raw, wait=5):
@@ -180,6 +192,21 @@ def test_whatsapp_somebody_who_writes_a_lot_doesnt_shut_her_ears():
 def test_google_what_cant_be_read_doesnt_keep_the_others():
     deep = base64.b64encode(b"[" * 200_000).decode()
     for m in ({"message": {"data": deep}}, {"message": None}, {"message": {"data": 7}}, {"message": {"data": "é"}}, {}): assert googlechat.event({"ackId": "1", **m}) == {}, str(m)[:60]
+
+
+def test_google_a_talk_of_two_isnt_private():
+    """Two people have a DIRECT_MESSAGE as well, and an app can be in it. JSON of Google leaves out what is false (chat v1, `Space.spaceType` and `singleUserBotDm`)."""
+    k = T.OnGoogleChat(lambda a: say("for you alone"), None)
+    try:
+        k.home.start(); k.start().up(); room = k.world.space("TWO", user="nobody"); del k.world.spaces[room]["singleUserBotDm"]
+        k.writes(OWNER, re.search(r"\d{8}", k.do("pair", "owner").stdout)[0], room); k.hears("could read that number", room); assert not os.path.exists(k.home.path + "/people")
+    finally: k.close()
+
+def test_sms_what_never_went_out_isnt_counted():
+    """Twilio has a bad hour. Each try was counted, so the day was over before anything had been sent."""
+    k = T.OnSms(lambda a: say("here I am"), PEOPLE, settings="most 2\n"); k.world.refuse += [(k.sending, 502, {}, b"x")] * 3
+    try: k.home.start(); k.start().up(); k.writes(OWNER, "hello"); k.hears("here I am", seconds=60); assert notes(k)["spent"]["count"] == 1, notes(k)["spent"]
+    finally: k.close()
 
 
 # The harness as a tool of another program.
