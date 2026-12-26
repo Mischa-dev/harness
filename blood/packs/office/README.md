@@ -10,7 +10,7 @@ None of this has been tried with a real provider yet. [What was tried](#what-was
 
 ## Set it up
 
-You need Python 3.9 or newer. Nothing else is installed.
+You need Python 3.11 or newer (tried with 3.11, 3.12 and 3.13). Nothing else is installed.
 
 ```sh
 harness new bea packs/office            # or use an agent that you have

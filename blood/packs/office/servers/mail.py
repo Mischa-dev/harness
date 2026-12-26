@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Your own mailbox, for an agent: an MCP server in one file, with nothing but Python 3.9.
+"""Your own mailbox, for an agent: an MCP server in one file, with nothing but Python 3.11.
 
     mail.py SETTINGS read     search and read mails, and nothing else
     mail.py SETTINGS write    put drafts into your Drafts folder, and send
@@ -15,6 +15,7 @@ PAGE, LARGEST_MAIL, LARGEST_FILE = 12_000, 40_000_000, 1_400_000
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
+SEEN = rb"\Seen"   # Python before 3.12 takes no backslash inside of an f-string.
 class No(Exception):
     """It didn't work, in words of ours. Those of the mail server are never in it, because nobody has read them."""
 
@@ -234,7 +235,7 @@ class Reader:
             if mid and mid in ids: out[ids[mid]] += f" (it came twice, also as {n})"; continue
             if mid: ids[mid] = len(out)
             size = int((re.search(rb"RFC822\.SIZE (\d+)", line) or [0, 0])[1])
-            out.append(f"mail {n}: {self.when(m, line)}{'' if rb'\Seen' in line else ', unread'}, from {header(m, 'From')[:120]}{', to ' + header(m, 'To')[:120] if folder.upper() != 'INBOX' else ''}: {header(m, 'Subject')[:200] or '(no subject)'}{f' ({size // 1000} KB)' if size > 100_000 else ''}")
+            out.append(f"mail {n}: {self.when(m, line)}{'' if SEEN in line else ', unread'}, from {header(m, 'From')[:120]}{', to ' + header(m, 'To')[:120] if folder.upper() != 'INBOX' else ''}: {header(m, 'Subject')[:200] or '(no subject)'}{f' ({size // 1000} KB)' if size > 100_000 else ''}")
         return f"{len(found)} fit{', and these are the newest' if len(found) > len(got) else ''}. The number of each mail is needed to read or answer it.\n" + "\n".join(out)
     def read(self, mail, folder="INBOX", file=0, **more):
         age = self.box.enter(folder)
