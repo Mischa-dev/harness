@@ -79,7 +79,9 @@ priv fn words(v: std.json.Value, key: str) -> Vec<str> fails { Wrong } {
     for i in 0..list.len() {
         let one: Option<str> = if list.at_view(i) is .Some(x) { x.as_str() } else { .None }
         let .Some(w) = one else { fail wrong("$MANIFEST: `$key` is a list of words, such as [\"python3\", \"main.py\"]") }
-        if w == "" || w.contains("\0") { fail wrong("$MANIFEST: `$key` has an empty word") }
+        if w == "" { fail wrong("$MANIFEST: `$key` has an empty word") }
+        // It is shown to whoever is asked, and more lines there would look like ours.
+        if w.contains("\0") || w != harness.line.one_line(w) { fail wrong("$MANIFEST: `$key` has letters in it that nobody would see") }
         out.push(w.clone())
     }
     out

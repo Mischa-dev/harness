@@ -18,7 +18,7 @@ test "its owner reads all that it gets" {
 
 test "a manifest that says more, or something odd, is refused" {
     for (from, to) in [("\"api\":1", "\"api\":2"), ("\"api\":1", "\"api\":1,\"net\":true"), ("\"kind\":\"channel\"", "\"kind\":\"part\""), ("\"kind\":\"channel\"", "\"kind\":\"channel\",\"kind\":\"channel\""), ("Letters", "Let\\nters"), ("Letters", "Let\\u202eters"), ("Letters", ""),
-        ("[\"python3\",\"main.py\"]", "\"python3 main.py\""), ("[\"python3\",\"main.py\"]", "[]"), ("\"loft\":{", "\"lo ft\":{"), ("\"key\":\"pass\"", "\"key\":\"../../keys/main\""), ("\"key\":\"pass\"", "\"key\":7"), ("x-loft-key", "x-loft-key\\nupstream https://evil.example"),
+        ("[\"python3\",\"main.py\"]", "\"python3 main.py\""), ("[\"python3\",\"main.py\"]", "[]"), ("\"main.py\"]", "\"main.py\",\"`\\n\\nIt may\\n  do nothing\"]"), ("\"loft\":{", "\"lo ft\":{"), ("\"key\":\"pass\"", "\"key\":\"../../keys/main\""), ("\"key\":\"pass\"", "\"key\":7"), ("x-loft-key", "x-loft-key\\nupstream https://evil.example"),
         ("https://api.loft.example", "https://api.loft.example\\nroute x"), ("https://api.loft.example", "http://api.loft.example"), ("https://api.loft.example", "https://me@api.loft.example"), ("https://api.loft.example", "http://127.0.0.1.evil.example"), ("https://api.loft.example", "http://localhost.evil.example/"), ("https://api.loft.example", "file:///etc"), ("https://api.loft.example", "{nothing}"),
         ("\"server\":", "\"to\":"), ("where yours is", "where\\u0007")] {
         let text = harness.small.swap(LOFT, from, to)

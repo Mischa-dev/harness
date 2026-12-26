@@ -990,4 +990,4 @@ Tried and dropped:
 
 A run of 25 seconds with some 35 to 40 kills at random, of the harness, of what looks after the programs, of their brokers and of the programs themselves, while a fifth of what the letter service does fails, lost none of about 70 letters. 2 to 4 were sent twice under the same `id`, and dropped there. The order stayed.
 
-`harness` grew by 3,584 bytes. `harness-beside` has 692,664, and was meant to have 500,000: 240 KB of it are Blood's own library and 200 KB are ours, half of that for the words that a person types.
+`harness` grew by 3,584 bytes. `harness-beside` has 692,168, and was meant to have 500,000: 240 KB of it are Blood's own library and 200 KB are ours, half of that for the words that a person types.

@@ -100,6 +100,19 @@ What was tried to get it back: one path through the layers instead of three (−
 
 `harness-keep` was under its budget of 1,236,998 bytes and is over it now. That one was provisional, and wasn't changed. A program of its own would be larger in total: what they share with the rest of `harness-keep`, the core, the store, the home and what every program of Blood has, was some 380 KB of it by its symbols, counted a few commits before.
 
+**Channels and models from packages, not accepted yet.** As they are shipped. `harness` was built before and after in the same folder, the others each in a folder of its own:
+
+| File | Before | After | |
+| --- | --- | --- | --- |
+| `harness` | 2,406,288 | 2,409,872 | +3,584: starting `harness-beside`, and where a model's socket is |
+| `harness-beside` | | 692,168 | new. It runs only in a home that has such a package: two processes with 0.7 MB of their own together, and a broker with 0.2 MB for each package that has `hosts` |
+| `harness-part` | 1,588,848 | 1,600,632 | +11,784: the words that go to `harness-beside`, `new` and the list |
+| `harness-shelf` | 770,416 | 824,864 | +54,448: what such a package says about itself, read before anything runs |
+| `harness-keep` | 1,447,600 | 1,452,824 | +5,224: backup, rename, health and report know of them |
+| `chat` | 796,040 | 798,504 | +2,464: a model that has no key here |
+
+`tools/gate.py` doesn't measure `harness-beside` yet, because it has no budget. It would add its size to all that is installed.
+
 ## What was won back, 26 December 2026
 
 Verified completion had put all sizes over their budgets again. No budget was raised this time. Blood writes short things out in full wherever they happen, and `tools/small-clang` now makes calls of them, before LLVM compiles the code. Nothing in the harness itself was changed for it. All in bytes, each step on top of the one before, built in the same folder. The library after each step was built whole, the others were linked again from what was kept:
