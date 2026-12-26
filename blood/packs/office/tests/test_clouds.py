@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The calendar part alone with Google's calendar and Microsoft's, both only pretended (clouds.py): test_clouds.py [WORDS].
-Each test runs with both. What the harness would do is done in test_diary.py: the key is put in, and what comes back has to be plain."""
+Each test runs with both, but those for what only one of them has. What the harness would do is done in test_diary.py: the key is put in, and what comes back has to be plain."""
 import datetime as dt, json, re, sys, traceback
 import clouds, test_diary
 from standins import USER
@@ -15,6 +15,8 @@ class Diary(test_diary.Diary):
     def go(self, f, input):
         got = super().go(f, input); assert clouds.KEY not in str(got) and "ORDERS and" not in str(got) or "event " in str(got), got; return got
     def times(self, day, words, days): return [(e["day"], e.get("from", "all day")) for e in self.find(day, words, days)]
+
+def only(kind): return lambda f: setattr(f, "only", kind) or f
 
 def changes(s): return [x for x in s.log if x[0] != "GET"]
 
@@ -89,6 +91,20 @@ def test_what_somebody_changed_meanwhile_isnt_written_over(d, s):
     s.have("b", "Stand-up", "2026-03-18 09:00", rule=WEEKLY); e, = d.find("2026-04-01", "stand"); what = dict(event=e["event"], on="2026-04-01", called="Stand-up"); s.have("b", "Stand-up", "2026-03-18 09:15", rule=WEEKLY); assert "isn't there like this" in d.use("diary_change", **what, title="x")
     e, = d.find("2026-04-01", "stand"); what["event"] = e["event"]; s.meanwhile["PATCH"] = lambda: s.have("b", "Stand-up", "2026-03-18 09:30", rule=WEEKLY); assert "in the meantime" in d.use("diary_change", **what, title="x", all=True) and "x" not in s.titles()
 
+def test_one_of_many_whose_version_stays(d, s):
+    """All were made longer by somebody else, and the version of this one doesn't say so. Its time does."""
+    s.still = True; s.have("b", "Stand-up", "2026-03-18 09:00", rule=WEEKLY); e, = d.find("2026-04-01", "stand"); s.have("b", "Stand-up", "2026-03-18 09:00", "2026-03-18 11:00", rule=WEEKLY); assert "isn't there like this" in d.use("diary_change", event=e["event"], on="2026-04-01", called="Stand-up", title="x")
+
+def test_an_hour_that_comes_twice(d, s):
+    """The second half past two of that night stays the second."""
+    s.have("a", "Shift", "2026-10-25 01:30", "2026-10-25 02:00", "UTC"); s.shown = lambda id, e, real=s.shown: json.loads(json.dumps(real(id, e)).replace('"timeZone": "UTC"', '"timeZone": "Europe/Amsterdam"') if s.kind == "google" else json.dumps(real(id, e)).replace('"originalStartTimeZone": "UTC"', '"originalStartTimeZone": "W. Europe Standard Time"'))
+    f, = d.main.found(test_diary.Host(d.now, d.keys), dt.datetime(2026, 10, 25), dt.datetime(2026, 10, 26))[0]; assert (f.time.start, f.time.end) == (dt.datetime(2026, 10, 25, 1, 30), dt.datetime(2026, 10, 25, 2)), (f.time.start, f.time.end)
+
+@only("microsoft")
+def test_a_service_that_forgets_what_it_was_told(d, s):
+    """How long Outlook knows a `transactionId` is said nowhere, so the calendar is looked through as well."""
+    s.forgets = True; what = dict(title="Plan", start="2026-04-01 10:00", repeat="weekly", invite=["bo@example.com"]); s.lose.append("answer"); assert d.use("diary_add", **what)["done"].startswith("It "); assert "only there once" in d.use("diary_add", **what)["done"] and len(s.events) == 1 and len(s.mails) == 1
+
 def test_a_change_whose_answer_got_lost_is_looked_up(d, s):
     s.have("a", "Lunch", "2026-03-30 14:00"); e, = d.find("2026-03-30", "lunch"); what = dict(event=e["event"], on="2026-03-30", called="Lunch"); s.lose.append("nothing"); assert "nothing was changed" in d.use("diary_change", **what, title="Dinner", start="2026-03-30 18:00")
     s.lose.append("answer"); got = d.use("diary_change", **what, title="Dinner", start="2026-03-30 18:00"); assert got["done"] == "It is changed." and got["from"] == "18:00" and len(changes(s)) == 2, got
@@ -131,8 +147,8 @@ def test_a_sign_in_that_is_over_says_what_to_type(d, s):
     s.key = clouds.KEY; what = dict(event=e["event"], on="2026-03-30", called="Lunch", title="x"); s.meanwhile["PATCH"] = lambda: setattr(s, "key", "another")
     s.key = clouds.KEY; s.denies = "scope"; got = d.use("diary_change", **what); assert ("doesn't allow this" in got or "only good for reading" in got) and f"harness sign in {name} --change" in got, got; s.denies = 403; assert "refused it" in d.use("diary_change", **what); s.denies = 500; assert "Try again later" in d.use("diary"); s.denies = None; assert s.titles() == ["Lunch"]
 
+@only("microsoft")
 def test_what_outlook_cant_do_is_said_before_anybody_is_asked(d, s):
-    if s.kind != "microsoft": return
     new = lambda rule, start="2026-04-07 09:00", **more: d.asks("diary_add", title="x", start=start, repeat=rule, **more)
     for rule, start in (("monthly", "2026-05-31"), ("FREQ=MONTHLY;BYDAY=5TU", "2026-06-30"), ("FREQ=MONTHLY;BYMONTHDAY=7,21", "2026-04-07"), ("FREQ=DAILY;BYMONTH=4", "2026-04-07")): got = new(rule, start); assert "Outlook can't repeat something like this" in got, (rule, got)
     for rule, kind in (("daily", "daily"), ("weekdays", "weekly"), ("every two weeks", "weekly"), ("monthly", "absoluteMonthly"), ("FREQ=MONTHLY;BYDAY=1TU", "relativeMonthly"), ("FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1", "relativeMonthly"), ("yearly", "absoluteYearly"), ("FREQ=YEARLY;BYMONTH=4;BYDAY=1TU", "relativeYearly")):
@@ -142,13 +158,13 @@ def test_what_outlook_cant_do_is_said_before_anybody_is_asked(d, s):
     # The last day counts in the zone of the event, and a rule that ends before that day's time leaves that day out.
     d.use("diary_add", title="a", start="2026-04-07 23:30", zone="America/New_York", repeat="daily", until="2026-04-09"); d.use("diary_add", title="b", start="2026-04-07 23:30", zone="America/New_York", repeat="FREQ=DAILY;UNTIL=20260410T020000Z"); assert [e.pattern["range"]["endDate"] for e in s.events.values()] == ["2026-04-09", "2026-04-08"]
 
+@only("microsoft")
 def test_one_of_many_cant_pass_its_neighbour_in_outlook(d, s):
-    if s.kind != "microsoft": return
     s.have("a", "Stand-up", "2026-03-18 09:00", rule=WEEKLY); e, = d.find("2026-04-01", "stand"); got = d.use("diary_change", event=e["event"], on="2026-04-01", called="Stand-up", start="2026-04-08 08:00"); assert "past that. Nothing was changed." in got and not s.events[s.name("a")].apart, got
 
+@only("microsoft")
 def test_a_service_that_doesnt_look_at_the_version(d, s):
     """Nothing says that Outlook does when an event is changed. So it is looked at just before, and only a change in that very moment is written over."""
-    if s.kind != "microsoft": return
     s.blind = True; s.have("a", "Lunch", "2026-03-30 14:00"); e, = d.find("2026-03-30", "lunch"); looks = []; real = d.main.service.fetched
     def late(host, href, **more):
         if not looks: s.have("a", "Lunch with Li", "2026-03-30 14:00")
@@ -158,8 +174,8 @@ def test_a_service_that_doesnt_look_at_the_version(d, s):
     finally: d.main.service.fetched = real
     assert "in the meantime" in got and s.titles() == ["Lunch with Li"], got; assert "isn't there like this" in d.use("diary_change", event=e["event"], on="2026-03-30", called="Lunch", answer="yes")
 
+@only("microsoft")
 def test_the_notes_of_an_online_meeting_stay(d, s):
-    if s.kind != "microsoft": return
     s.have("a", "Call", "2026-03-30 14:00", online=True); e, = d.find("2026-03-30", "call"); what = dict(event=e["event"], on="2026-03-30", called="Call"); assert "would take that out" in d.use("diary_change", **what, notes="x"); assert d.use("diary_change", **what, title="Call Bo")["done"] == "It is changed."
 
 def test_too_much_at_once(d, s):
@@ -188,6 +204,7 @@ if __name__ == "__main__":
     for name, test in list(globals().items()):
         if not name.startswith("test_") or not callable(test) or not all(w in name for w in sys.argv[1:]): continue
         for service in SERVICES:
+            if getattr(test, "only", service.kind) != service.kind: continue
             s = service(); ran += 1
             try: test(Diary(s), s); assert not s.complaints, s.complaints; print("ok   ", s.kind + ":", name[5:].replace("_", " "))
             except Exception: bad += 1; print("FAILS", s.kind, name); traceback.print_exc()

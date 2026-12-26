@@ -67,10 +67,12 @@ class Way(http.server.BaseHTTPRequestHandler):
 
 class Cloud(http.server.ThreadingHTTPServer):
     daemon_threads = True
+    # Whether one of many keeps its version when all of them are changed. No text says that it doesn't.
+    still = False
     def __init__(self, way):
         super().__init__(("127.0.0.1", 0), way); self.lock, self.events, self.key, self.lose, self.complaints, self.log, self.meanwhile, self.count = threading.RLock(), {}, KEY, [], [], [], {}, 0
         self.slow, self.denies, self.mails, self.page = 0, None, [], 1000
-        self.url = f"http://127.0.0.1:{self.server_port}"; threading.Thread(target=self.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server_port}"; threading.Thread(target=self.serve_forever, args=(0.02,), daemon=True).start()
     lost = Server.lost
     def handle_error(self, *_): pass
     def close(self): self.shutdown(); self.server_close()
@@ -234,7 +236,7 @@ class Google(Cloud):
     kind, calendar = "google", "me@example.com"
     def __init__(self): super().__init__(GoogleWay)
     def name(self, name): return re.sub(r"[^0-9a-v]", "0", name.lower()).ljust(5, "0")
-    def tag(self, e): return f'"{e.version}"'
+    def tag(self, e): return '"0"' if self.still and e.of and e.of in self.events and e.key not in self.events[e.of].apart else f'"{e.version}"'
     def under(self, id, e, d): return id + "_" + (d.strftime("%Y%m%d") if e.whole else e.utc(d).strftime("%Y%m%dT%H%M%SZ"))
     def shown(self, id, e):
         def time(at): z = ical.zone(e.zone); return {"date": at.strftime("%Y-%m-%d")} if e.whole else {"dateTime": e.utc(at).replace(tzinfo=UTC).astimezone(z.zone if z else UTC).isoformat(), "timeZone": e.zone}
@@ -343,7 +345,7 @@ class GraphWay(Way):
         if set(body) - self.MINE - {"transactionId"}: return self.wrong(f"not ours to say: {set(body)}")
         if not body.get("transactionId"): self.complain("an event that could be made twice")
         # BELIEVED: a second try with the same number is refused with 409. The text only says that it is there `to avoid redundant POST operations`.
-        if any(e.tx == body.get("transactionId") for e in srv.events.values()): return self.error(409, "ErrorDuplicateTransactionId")
+        if not srv.forgets and any(e.tx == body.get("transactionId") for e in srv.events.values()): return self.error(409, "ErrorDuplicateTransactionId")
         e = Event(tx=body.get("transactionId")); bad = self.take(e, body, True)
         if bad: return self.wrong(bad)
         for a in body.get("attendees", ()):
@@ -382,11 +384,11 @@ class GraphWay(Way):
         self.done(202, work=work)
 
 class Graph(Cloud):
-    kind, calendar, blind = "microsoft", "AAMkAGI2=", False
+    kind, calendar, blind, forgets = "microsoft", "AAMkAGI2=", False, False
     next = "https://graph.microsoft.com"
     def __init__(self): super().__init__(GraphWay)
     def name(self, name): return "AAMk" + hashlib.sha256(name.encode()).hexdigest()[:20] + "AAA="
-    def tag(self, e): return f'W/"{e.version}=="'
+    def tag(self, e): return 'W/"0=="' if self.still and e.of and e.of in self.events and e.key not in self.events[e.of].apart else f'W/"{e.version}=="'
     def under(self, id, e, d): return id[:-1] + e.utc(d).strftime("%y%m%d%H%M") + ("X=" if d in e.apart else "=")
     def find(self, address):
         # The address that it had before goes on.

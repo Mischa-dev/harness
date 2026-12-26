@@ -52,9 +52,8 @@ def viewed(host, since, until):
         if not re.fullmatch(r"\?[!-~]+", more) or "#" in more: break
     raise Failed("There is too much in the calendar in that time. Look at fewer days.")
 
-# Whole days have no zone there, so it is asked for a day more on each side. main.py leaves out what doesn't fit.
 def between(host, since, until):
-    SEEN.clear(); NOW.clear(); return [known(e) for e in viewed(host, since - DAY, until + DAY)]
+    SEEN.clear(); NOW.clear(); return [known(e) for e in viewed(host, since, until)]
 
 def fetched(host, href, **more):
     status, e = heard(ask(host, f"{ROOT}/events/{plain(NOW.get(href, href))}" + query(select=FIELDS + ",recurrence,body" + more.pop("also", ""), **more), KEY, **HOW))

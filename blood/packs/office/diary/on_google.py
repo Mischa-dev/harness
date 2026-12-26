@@ -5,7 +5,7 @@ Google works out the repeats itself, and each has an address of its own. So one 
 the one they come from."""
 import datetime as dt, hashlib, urllib.parse
 import ical, web
-from ical import DAY, Box, When, line
+from ical import Box, When, line
 from web import SEEN, ask, plain, query
 from harness_part import Failed
 
@@ -46,8 +46,7 @@ def listed(host, **more):
 
 def between(host, since, until):
     SEEN.clear()
-    # Days without a time go by the calendar's own zone at Google, so it is asked for a day more on each side. main.py leaves out what doesn't fit.
-    return [known(e) for e in listed(host, singleEvents="true", orderBy="startTime", timeMin=web.stamp(since - DAY), timeMax=web.stamp(until + DAY))]
+    return [known(e) for e in listed(host, singleEvents="true", orderBy="startTime", timeMin=web.stamp(since), timeMax=web.stamp(until))]
 
 def one(host, href):
     status, e = heard(ask(host, f"{EVENTS}/{plain(href)}", KEY))

@@ -45,7 +45,7 @@ def stamp(at): return at.strftime("%Y-%m-%dT%H:%M:%SZ")
 def at_zone(utc, name):
     """A moment on the clock of a zone, or as it is where that zone isn't known, or its clock shows that hour twice."""
     z = ical.zone(name) if name and name != "UTC" else None
-    return When(utc, ical.Flat(), name="Z") if z is None or z.utc(z.wall(utc)) != utc else When(z.wall(utc), z, name=name)
+    return When(utc, ical.Flat(), name="Z") if z is None or z.utc(z.wall(utc).replace(fold=0)) != utc else When(z.wall(utc), z, name=name)
 
 def moment(text):
     """RFC 3339, as `(time, whether it says its zone)`: in UTC then, and otherwise as it stands there."""
