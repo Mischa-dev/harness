@@ -16,7 +16,7 @@ Package {
         Dep { name: "mind", caps: [.Clock, .Fs, .Net, .Random] },
     ]
     caps: [.Clock, .Fs, .Net, .Random, .Scheduler]
-    // To ask the kernel who is on the other end of the socket.
-    ffi: Ffi {}
+    // To ask the kernel who is on the other end of the socket, and to be woken at a time of day.
+    ffi: Ffi { symbols: ["timerfd_create", "timerfd_settime"] }
     test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
 }

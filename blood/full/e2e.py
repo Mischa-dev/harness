@@ -564,6 +564,42 @@ def test_an_idle_harness_never_wakes():
         before = wakes(); assert len(before) >= 2; time.sleep(5); assert wakes() == before, (before, wakes())
     finally: h.close()
 
+def test_a_reminder_waits_for_a_time_of_day():
+    """Not for so many seconds, which stand still while the machine sleeps. The kernel says on which clock a timer runs."""
+    h = Home(lambda a: say("hi"))
+    def timer():
+        for f in os.listdir(f"/proc/{h.host.pid}/fdinfo"):
+            try: text = open(f"/proc/{h.host.pid}/fdinfo/{f}").read()
+            except FileNotFoundError: continue
+            if "clockid:" in text: return re.search(r"clockid: (\d+)", text)[1], int(re.search(r"settime flags: 0?(\d+)", text)[1]), int(re.search(r"it_value: \((\d+)", text)[1])
+    try:
+        c = h.start(); c.send(new="ada"); c.send(change="plan", of="ada", key="rent", text="send the rent", in_minutes=60); c.until("changed")
+        # On the clock on the wall, at a time, and as soon as somebody sets that clock.
+        wait_for(lambda: timer()[:2] == ("0", 3) and 3_500 < timer()[2] <= 3_600)
+        c.send(change="forget", of="ada", key="rent"); c.until("changed")
+        wait_for(lambda: timer()[2] == 0)
+    finally: h.close()
+
+def test_words_that_are_said_again_after_a_kill_have_the_same_key():
+    def brain(a): return say("to " + text([m for m in a.messages if m["role"] == "user"][-1]).split("question ")[-1].split()[0])
+    h = Home(brain)
+    try:
+        said, keys = [], {}
+        c = h.start(); c.send(new="ada")
+        for i in range(40):
+            c.send(to="ada", say=f"question {i}", key=f"q{i}")
+            while c.until("heard")["key"] != f"q{i}": pass
+            # What it said before it was killed never passes for the answer to this.
+            got = c.until("said")["said"]; assert got == f"to {i}", (i, got)
+            h.kill(); said += [l for l in c.seen if "said" in l]; c.close(); c = h.start(); c.send(new="ada")
+        c.send(to="ada", say="question last", key="last")
+        while c.until("heard")["key"] != "last": pass
+        c.until("resting"); said += [l for l in c.seen if "said" in l]
+        # One key for each thing said, however often it came, and some came again.
+        for l in said: assert keys.setdefault(l["key"], l["said"]) == l["said"], (keys[l["key"]], l)
+        assert len(said) > len(keys) == len(set(keys.values())) and len(keys) >= 41, (len(said), len(keys))
+    finally: h.close()
+
 def test_a_message_that_comes_twice_is_asked_once():
     def brain(a): time.sleep(1); return say("Done.")
     h = Home(brain)

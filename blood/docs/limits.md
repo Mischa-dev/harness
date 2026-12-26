@@ -38,7 +38,7 @@ A running harness also uses these:
 
 ## Weak spots
 
-- **A clock that is moved moves the waiting.** Set back by an hour while an agent waits for a busy provider, it adds that hour, unless the owner writes. Set forward, or stopped while the machine sleeps, a harness at rest doesn't notice until something wakes it, so a reminder can come late by as long as the machine slept.
+- **A clock that is set back by an hour while an agent waits for a busy provider** adds that hour, unless the owner writes. A question that was on its way to a model when the machine went to sleep can take up to five minutes more until it counts as lost, because the connection looks alive for that long.
 - **A provider that is down makes an agent wait** for 2 seconds, then 4, up to 10 minutes. `harness status` says so, and when it asks again. It asks at once when its owner writes something new, and not when the same message is sent again under its key.
 - **Blood is a pre-alpha** and promises no compatibility before 1.0. The compiler is pinned for that reason. Its HMAC is used for webhooks, and it isn't audited either.
 - **The limits on a sandboxed program are for accidents:** 4 GB for each process, 1,024 processes, 1 GB in `/tmp`, and 10 minutes. Many processes together can still fill the memory, and root may start any number. The limits need `prlimit` from util-linux. A program can see `/etc`.
@@ -75,7 +75,7 @@ A running harness also uses these:
 - A search for a word that is in every message still goes through all of them: about 94 ms and 100 MB for a million messages, and under 1 ms for 10,000.
 - **A turn gets slower as a life gets longer.** With a model that answers at once and without a disk, half of all turns take less than 1.7 ms after 1,100 turns and 4.7 after 9,900 with short answers, or 14 with long ones. Nearly all of it is the lookup, going through the lists of common words.
 - It goes by words. On questions that nobody had seen, the answer was in sight for about three in four. [The journal](journal.md) has the details.
-- In the first month of a life, sending the whole conversation shows more than looking things up: 38 of 42 answers were in sight, and 29 with the lookup. The setting `keep` gives that back, for about four times the bytes.
+- In the first month of a life, sending the whole conversation shows more than looking things up. In the sealed judgement 38 of 42 answers were in sight, and 29 with the lookup of that time. With today's it is 93 of 103 on the three open sets, where everything would be 103. The setting `keep` gives that back, for about four times the bytes.
 - After thousands of turns one agent's process holds up to 11 MB while it talks, and 2 to 4 MB when it rests, from 1.3 at the start. All threads take their memory from one place for that, which costs 0.15 ms per turn when eight agents work at the same moment. With TLS, which a real provider needs, the broker takes about 1 MB of its own more, and 6 MB with the shared pages of OpenSSL.
 - After a burst of 500 agents at once the process holds about 10 MB.
 - A message of 4 MB takes 0.4 s in the turn after it. Then its words are sorted, and a turn takes as long as any other.
