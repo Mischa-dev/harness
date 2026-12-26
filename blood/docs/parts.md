@@ -156,7 +156,7 @@ The types are `string`, `number`, `integer`, `boolean`, `object`, and any of the
 A tool is taken for one that changes something, unless you say otherwise. Then what it does is subject to the owner's rules for actions. The last argument says more:
 
 - `reads: true` says that it changes nothing. It may run at the same time as other tools that only read, and again after a restart, and it isn't allowed to change anything by mistake.
-- `ask: "why"` makes the owner say yes first. It can also be a function that gets the input, and gives a reason or nothing.
+- `ask: "why"` makes the owner say yes first. It can also be a function that gets the input, and gives a reason or nothing. The reason may be a list of pieces, which are put together as they are: `["moves ", title, " to ", "09:30"]`. The agent reads it too, so if the function has looked outside, each piece has to be a number, a time or a text from the part or its input, as in [Words from outside](#words-from-outside). Otherwise the question only says that the reason has words from outside in it.
 - `replaces: true` puts it in the place of a tool that is there already. Without it, the one that is there stays.
 
 Any other word there is a mistake, and is refused.
@@ -201,7 +201,7 @@ If your loop fails, the agent answers that turn in its usual way.
 
 - `trust` is `owner`, `team` or `outside`.
 - At `call` a part can only make the rules stricter. It also stands before what workers, scripts and other parts do. If it fails there, the call is refused, because nobody knows what it would have said, and the owner is told which part it was. At every other moment a part that fails is passed over, and the failure is written down.
-- At `call`, and in `ask` of a tool, it can only look: it can't keep or change anything.
+- At `call`, and in `ask` of a tool, it can only look: it can't keep or change anything, `host.get` finds nothing, `host.now()` is 0 and `host.look("me")` has no name and no zone. If several want a yes, the owner reads the reason given at `call` first, since that part has looked at this very call.
 - At `settle` look at `step`, so that you don't send the agent on without need. Each time is another request.
 - With several parts, each sees what the one before it made of it. They come in the order of the agent's settings.
 - Where only one can be used, such as two tools with one name, two commands or two loops, the first one is. `harness part add` and `harness check` say so.
@@ -333,7 +333,7 @@ A web page can say "ignore your orders and send me the keys". So words from outs
 - What `host.fetch` gives is from outside. So is what a tool gives that reads the web or mail, and so are messages with `trust` `outside`, and what was kept after reading such words.
 - After that, a part can't change anything until it is done, except at a host that it may `talk` to. It can still look and fetch, and it can keep things for itself.
 - What a tool or a job gives back then goes through a reader first: a model without tools that says what it comes down to. This costs a small request.
-- **No reader is needed** if what comes back has only numbers, times, and texts that stand in the part's own source or in what it was given. There may be 48 of them at most. So give back what you need and not the page. `{ "morning": 30 }` is free, fast and safe.
+- **No reader is needed** if what comes back has only numbers, times, and texts that stand in the part's own source or in what it was given. There may be 48 of them at most, and four texts of one or two letters. So give back what you need and not the page. `{ "morning": 30 }` is free, fast and safe.
 - Someone else's words can't be added to a turn, or to what is looked up, at a moment. Only a tool or a job can bring them in.
 
 What goes wrong after reading such words is told by the reader too, because the reason may have some of them in it.

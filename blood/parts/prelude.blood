@@ -65,7 +65,7 @@ const __go = (what, name, input, config) => {
     tools: Object.keys(__p.tools).map(k => ({ name: k, description: __p.tools[k].description || "", inputs: __p.tools[k].inputs, reads: !!__p.tools[k].more.reads, replaces: !!__p.tools[k].more.replaces, asks: __p.tools[k].more.ask !== undefined })),
     commands: Object.keys(__p.commands).map(k => ({ name: k, about: String(__p.commands[k].about || "") })), routines: Object.keys(__p.routines).map(k => ({ name: k, when: __p.routines[k].when })) };
   if (what === "tool") return __p.tools[name].run(input, host);
-  if (what === "asks") { const a = __p.tools[name].more.ask; return __ask(typeof a === "function" ? a(input, host) : a) }
+  if (what === "asks") { const a = __p.tools[name].more.ask; const why = typeof a === "function" ? a(input, host) : a; return Array.isArray(why) ? why : __ask(why) }
   const has = what === "command" ? __p.commands[name] : what === "every" ? __p.routines[name] : true;
   if (!has) throw new Error("`" + name + "` isn't on any more");
   if (what === "command") return __p.commands[name].run(input, host);
