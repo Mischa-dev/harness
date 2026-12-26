@@ -26,10 +26,17 @@ priv fn Store.open_state_file(mut s: Store, n: u32) needs { std.sys.Fs } fails {
     s.states.push_linear(File { number: n, fd })
 }
 
+/// Whether the next state goes into a file of its own, so that this one can go. With many agents that is when it is large. With
+/// a few nearly all of it is nobody's long before.
+priv fn Store.is_long(s: Store) -> bool {
+    let file = s.states[s.states.len() - 1].number
+    s.state_end >= LONG_STATES || s.state_end >= SHORT_STATES && s.live.any({ l => l.file == file && l.bytes * 8 < s.state_end })
+}
+
 /// Keeps the state of an agent as it is after its record at `covers`.
 pub fn Store.keep_state(mut s: Store, key: u64, covers: u64, body: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
     let .Some(p) = s.find(key)? else { return }
-    if s.state_end >= LONG_STATES { s.open_state_file(s.states[s.states.len() - 1].number + 1)? }
+    if s.is_long() { s.open_state_file(s.states[s.states.len() - 1].number + 1)? }
     let b = std.bytes.Bytes.with_capacity(STATE_HEAD + body.len())
     b.push_u32_le(body.len().to_u32())
     b.push_u32_le(0)
@@ -272,19 +279,20 @@ pub fn Store.end_tidying(mut s: Store, move t: Tidying, done: bool) needs { std.
         let n = f.number
         f.close()
         s.live.retain { l => l.file != n }
+        s.swept.retain { m => m != n }
         std.sys.Fs.remove("${s.folder}/$n.state")?
     }
 }
 
 priv fn Store.empty_file(s: Store) -> Option<u64> {
-    s.states.find_index { f => f.number != s.states[s.states.len() - 1].number && f.number < s.shape.state_file && s.live.any({ l => l.file == f.number && l.bytes == 0 }) }
+    s.states.find_index { f => f.number < s.shape.state_file && s.swept.contains(f.number) }
 }
 
-/// Moves up to `most` states out of a file that is mostly states nobody needs. The file goes once
-/// the table no longer points to it. Answers whether there is more to do.
+/// Goes over up to `most` states in a file that is mostly states nobody needs, and moves the others out. The file goes once the
+/// table no longer points to it. Answers whether there is more to do.
 pub fn Store.squeeze(mut s: Store, most: u64) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     let newest = s.states[s.states.len() - 1].number
-    let .Some(l) = s.live.find_index({ l => l.file != newest && l.bytes > 0 && l.bytes < LONG_STATES / 2 }) else { return false }
+    let .Some(l) = s.live.find_index({ l => l.file != newest && l.bytes < LONG_STATES / 2 && !s.swept.contains(l.file) }) else { return false }
     let file = s.live[l].file
     let i = s.states.find_index({ f => f.number == file }) ?? return false
     let at = if s.squeezed.0 == file { s.squeezed.1 } else { STATE_HEAD }
@@ -293,6 +301,7 @@ pub fn Store.squeeze(mut s: Store, most: u64) -> bool needs { std.sys.Fs } fails
         if at + STATE_HEAD > size {
             // Whatever is still counted here was damaged, and is nobody's.
             s.live[l].bytes = 0
+            s.swept.push(file)
             break
         }
         let b = std.bytes.Bytes.with_capacity(STATE_HEAD)
@@ -305,12 +314,14 @@ pub fn Store.squeeze(mut s: Store, most: u64) -> bool needs { std.sys.Fs } fails
                 if whole is .Some(w) { s.keep_state(key, w.0, w.1)? } else { p.state = 0; s.fresh.insert(key, p.small()) }
             }
         }
-        // The way from newer states to older ones ends with this file, so those have to go now.
-        s.erase_states(key, std.bytes.load_u64_le(b, 24))?
+        // The way from newer states to older ones ends with this file, so those in others have to go now.
+        let before = std.bytes.load_u64_le(b, 24)
+        if before != 0 && file_of(before) != file { s.erase_states(key, before)? }
         at += STATE_HEAD + std.bytes.load_u32_le(b, 0).to_u64()
     }
     s.squeezed = (file, at)
-    s.live[l].bytes > 0
+    // This file may be done and the next one not.
+    true
 }
 
 /// Up to `room` agents whose time has come, soonest first.
