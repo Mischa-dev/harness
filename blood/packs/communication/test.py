@@ -294,7 +294,7 @@ def test_a_file_in_and_a_file_out(K):
     k = K(brain, PEOPLE)
     try:
         k.home.edit("agents/ada/settings", lambda t: t + "send_files yes\n"); os.makedirs(k.home.agent + "/files", exist_ok=True); open(k.home.agent + "/files/out.png", "wb").write(png(9))
-        k.home.start(); k.start().up(); k.writes(OWNER, "what is in it?", files=[("soup.txt", b"Take onions.\n")]); k.hears("onions")
+        k.home.start(); k.start().up(); k.writes(OWNER, "what is in it?", files=[("süß & 50%.txt", b"Take onions.\n")]); k.hears("onions")   # its name is in an address
         k.writes(OWNER, "send me that back"); until(lambda: k.files(), 20); (name, data), = k.files(); assert name == "out.png" and data == png(9); k.hears("here it is")
         # A file that is gone doesn't keep the words, and what nobody reads isn't fetched.
         n = len(k.fetches()); k.writes(EVE, "take this", files=[("virus.exe", b"MZ")]); k.writes_with_lost_file("and this", "gone.txt")

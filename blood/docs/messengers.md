@@ -28,7 +28,6 @@ Four adapters in `packs/communication/`, in Python without anything to install. 
 - **A place has to be known, too.** She answers in a group without asking you once it is in `people`. It counts for all threads in it.
 - **What needs a yes goes to the first account under `person owner`**, wherever you asked. Anybody else who presses the button is told that only the owner can, and it stays open.
 - `/stop` and `/resume` are taken by some apps for themselves. `!stop` and `!resume` do the same.
-- **A file on Slack with an address that has a `%` in it doesn't arrive,** since the broker takes no such address. She is told so. I couldn't find out for which names Slack makes one.
 - **Not there:** formatting (she writes Markdown, and Slack and Matrix show the stars), reactions, calls, changes to a message that was sent already, more than one agent for each channel, and more than one workspace or bot.
 
 ## Set one up
@@ -135,10 +134,10 @@ Measured with `python3 packs/communication/measure.py 120` against the stand-ins
 | --- | --- | --- | --- | --- |
 | Discord | 2 | 11.6 MB (22.5) | 0.1 MB (1.7) | 3, 2 |
 | Slack | 2 | 11.4 MB (22.3) | 0.2 MB (1.7) | 3, 2 |
-| Matrix | 2 | 11.1 MB (21.9) | 0.2 MB (1.7) | 6, 63 |
+| Matrix | 2 | 11.1 MB (21.9) | 0.2 MB (1.7) | 7, 6 |
 | Signal | 1, and signal-cli | 11.0 MB (21.1) | none | 6, and signal-cli's |
 
-The processor time was below what the system counts, 10 ms in two minutes. On Matrix the broker looks at its clock each second while a question is open, and here one always is. signal-cli wasn't measured. On a busy Discord server everything that is said wakes it, also what isn't for her. An installation without one of these has nothing of it.
+The processor time was below what the system counts, 10 ms in two minutes. signal-cli wasn't measured. On a busy Discord server everything that is said wakes it, also what isn't for her. An installation without one of these has nothing of it.
 
 ## Take it away
 
