@@ -105,7 +105,8 @@ class Life:
         if script: pathlib.Path(self.top + "/script").write_text("".join(json.dumps(x) + "\n" for x in script))
         self.fake = subprocess.Popen([(fake or bin) / "fake", "0", "--log", self.log, *(["--script", self.top + "/script"] if script else [])], stdout=subprocess.PIPE, text=True)
         port = self.fake.stdout.readline().strip().rsplit(":", 1)[1]
-        subprocess.run([bin / "harness", "init", f"http://127.0.0.1:{port}", "pretend"], env=self.env, input=KEY, text=True, stdout=subprocess.DEVNULL, check=True)
+        try: subprocess.run([bin / "harness", "init", f"http://127.0.0.1:{port}", "pretend"], env=self.env, input=KEY, text=True, stdout=subprocess.DEVNULL, check=True)
+        except subprocess.CalledProcessError: self.fake.kill(); raise
         if flags: flags(self.path)
         self.start(wrap)
     def start(self, wrap=()):

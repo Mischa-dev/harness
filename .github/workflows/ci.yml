@@ -120,4 +120,5 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: tools/get-blood.sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - run: blood pkg fetch
-      - run: python3 tools/gate.py --exact --budgets
+      - run: python3 tools/gate.py --exact --budgets --no-since
+      - run: python3 tools/parts.py --rounds 1 --check 0 10 100

@@ -217,6 +217,8 @@ pub enum Event {
     Clocked { offset: i32 }
     /// The owner puts what is due under `key` away, and it doesn't come until they bring it back.
     Suspended { key: str, yes: bool }
+    /// Something is planned that doesn't come until the owner says so. In one, since a kill between two would leave it running.
+    Laid { due: Due }
 }
 
 /// A call that the code of a job asks for. `asked` tells whether it asks for the same when it runs again.

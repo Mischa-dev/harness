@@ -178,6 +178,10 @@ test "what is paused can be planned anew, called off and wiped, and the agent se
     s.apply(.{ at: 0, event: .Planned { due: .{ key: "k", text: "new", at: 5 } } })
     assert s.parts.paused.is_empty() && s.due.len() == 1 && s.due[0].text == "new"
     s = whole.clone()
+    s.apply(.{ at: 0, event: .Laid { due: .{ key: "k", text: "other", at: 5 } } })
+    s.apply(.{ at: 0, event: .Laid { due: .{ key: "n", text: "new", at: 5 } } })
+    assert [d.text.clone() for d in s.parts.paused] == ["other", "new"].to_vec() && s.due.is_empty()
+    s = whole.clone()
     s.apply(.{ at: 0, event: .Unplanned { key: "k" } })
     assert s.parts.paused.is_empty() && s.due.is_empty()
     s = whole.clone()

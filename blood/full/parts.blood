@@ -12,7 +12,9 @@ fn place_of(root: str, part: str) -> str needs { std.sys.Fs } {
 /// differs by a byte is another part.
 fn no_parts_yet() -> Shared<Mutex<Vec<harness.parts.Part>>> { Shared.new_mutex<Vec<harness.parts.Part>>([]) }
 
-priv const MOST_KNOWN: u64 = 64
+/// So many bytes of them stay, where each counts for its text and what comes with every script.
+priv const MOST_KNOWN: u64 = 67_108_864
+priv const EACH: u64 = 65_536
 
 /// The parts of one agent. One that can't be used stops the agent, because nobody else knows what it was
 /// there to prevent.
@@ -35,7 +37,11 @@ fn parts_of(home: harness.home.Home, me: harness.home.Agent, known: Shared<Mutex
             let read = harness.parts.Part.of(line.name, found, mark, fence_of(home), me.name) catch { harness.parts.Broken { why, line } => fail harness.settings.Problem { file: place, line: line.to_u64(), what: why } }
             known.with_mutex { mut all =>
                 all.retain { p => p.name != read.name }
-                if all.len() >= MOST_KNOWN { let _ = all.try_remove(0) }
+                let held = read.source.len() + EACH
+                for p in all { held += p.source.len() + EACH }
+                // The newest goes. They are asked for in the same order each time, so if the oldest went, not one would be there
+                // when its turn comes.
+                while held > MOST_KNOWN && all.try_pop() is .Some(p) { held -= p.source.len() + EACH }
                 all.push(read.clone())
             }
             read
