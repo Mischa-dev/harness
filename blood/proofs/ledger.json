@@ -286,7 +286,7 @@
      "depth": 8
     }
    },
-   "eased": "`say` goes out again after a crash, which the words left out."
+   "eased": "`say` goes out again after a crash, which the words left out. The searches begin where they did and go as deep. They meet fewer different states since a message of the owner in an outage isn't counted as one more failure, so orders of events that only differed in that count are one state now."
   },
   {
    "id": "S-ANSWER",
@@ -369,7 +369,8 @@
      ],
      "depth": 8
     }
-   }
+   },
+   "eased": "The searches begin where they did and go as deep. They meet fewer different states since a message of the owner in an outage isn't counted as one more failure, so orders of events that only differed in that count are one state now."
   },
   {
    "id": "S-CLOCK",
@@ -1198,7 +1199,7 @@
    "statements": {
     "Harness.Approval.not_again": "f356fbc0829a5863"
    },
-   "eased": "`say` goes out again after a crash, which the words left out."
+   "eased": "`say` goes out again after a crash, which the words left out. The searches begin where they did and go as deep. They meet fewer different states since a message of the owner in an outage isn't counted as one more failure, so orders of events that only differed in that count are one state now."
   },
   {
    "id": "R-DOUBT",
@@ -1913,7 +1914,8 @@
      ],
      "depth": 8
     }
-   }
+   },
+   "eased": "The searches begin where they did and go as deep. They meet fewer different states since a message of the owner in an outage isn't counted as one more failure, so orders of events that only differed in that count are one state now."
   },
   {
    "id": "M-KNOWN",
