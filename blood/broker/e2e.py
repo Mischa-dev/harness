@@ -6,7 +6,7 @@ Usage: e2e.py BROKER_BINARY [unittest arguments]
 Nothing leaves this machine and no real key is used. Every byte the broker sends to a caller or
 prints is kept, and the last check looks for the keys in all of it.
 """
-import contextlib, http.client, os, random, re, resource, secrets, shutil, signal, socket, ssl, stat, subprocess, sys
+import contextlib, fcntl, http.client, os, random, re, resource, secrets, shutil, signal, socket, ssl, stat, subprocess, sys
 import tempfile, threading, time, unittest
 
 BROKER = None
@@ -1130,6 +1130,16 @@ class Process(Case):
         done = subprocess.run([BROKER, write("p.conf", settings(socket=path("precious")))], capture_output=True, timeout=10)
         self.assertEqual(done.returncode, 1)
         self.assertTrue(os.path.exists(path("precious")))
+
+    def test_there_is_one_broker_at_a_place_even_before_it_listens(self):
+        # A socket that is bound and doesn't listen yet looks dead. Whoever removed it lost its own when the first one ended.
+        write("seat.sock.lock", ""); conf = write("seat.conf", settings(socket=path("seat.sock")))
+        with open(path("seat.sock.lock")) as first:
+            fcntl.flock(first, fcntl.LOCK_EX)
+            done = subprocess.run([BROKER, conf], capture_output=True, timeout=10)
+            self.assertEqual(done.returncode, 3)
+            self.assertIn(b"another broker", done.stderr)
+            self.assertFalse(os.path.exists(path("seat.sock")))
 
     @unittest.skipUnless(os.getuid() == 0, "needs root, to look into the broker's memory")
     def test_tiny_chunks_leave_no_key_behind(self):
