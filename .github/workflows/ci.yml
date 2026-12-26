@@ -60,6 +60,7 @@ jobs:
       # Nobody gets away with saying that work is done.
       - run: python3 proof/test.py
       - run: python3 checks/test.py
+      - run: HARNESS_BIN=$PWD/bin python3 demo/assurance.py
       # What the table of capabilities says about this program is held up by tests.
       - run: python3 parity/make.py --check && python3 parity/test_make.py
       # Agents of other kinds, built on what anyone can use, and the same part in three languages.
