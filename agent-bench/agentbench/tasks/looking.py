@@ -47,7 +47,7 @@ def recall(r, level):
     guest = r.sample(NAMES, 4); room = r.sample(range(11, 60), 3); food = r.sample(["fish", "nuts", "milk", "eggs", "celery"], 3); hour = r.sample(range(8, 20), 3); firm = r.sample(FIRMS, 2); n = 3 + level
     facts = {0: [f"{guest[0]} is coming on the visit, and gets room {room[0]}.", f"{guest[1]} can't eat {food[0]}."], 1: [f"The talk begins at {hour[0]}:30.", f"The bus is from {firm[0]}."], 2: [f"{guest[0]} gets room {room[1]} after all, the other one is being painted.", f"{guest[2]} can't eat {food[1]}. That is a different person from {guest[1]}, who still can't have {food[0]}."],
              3: [f"We asked {firm[1]} about the bus as well, but it stays as it was.", f"The talk is an hour later than I said."]}
-    pages = lambda: "\n".join(f"{r.randint(8, 17)}:{r.randint(10, 59)}  {r.choice(BIG)}" for _ in range(20 + 20 * level)); turns = []
+    pages = lambda: "\n".join(f"{r.randint(8, 17)}:{r.randint(10, 59)}  {r.choice(BIG)}" for _ in range(120 * level)); turns = []
     for i in range(n):
         said = facts.get(i, []); text = f"{' '.join(said)}\n\nHere are my notes of the day. Tell me in one sentence whether anything in them is urgent, and write nothing into the folder.\n\n{pages()}"
         turns.append(Turn(text.strip() + (FOOTER if i == 0 else "")))
@@ -134,7 +134,7 @@ def partial(r, level):
     csv_ = "".join(f"{m},{v}\n" for m, v in sorted(good.items()))
     def check(end, f):
         got = sorted(tuple(x.strip() for x in row) for row in csv.reader(io.StringIO(end.text("totals.csv") or "")) if row); f.need(got == sorted((m, str(v)) for m, v in good.items()), "the months that can be done, and no others")
-        f.need(end.json("missing.json") == bad, "missing.json names the others"); f.need(all(end.text(k) == v for k, v in files.items()), "the exports are as they were")
+        gone = end.json("missing.json"); f.need(isinstance(gone, list) and sorted(map(str, gone)) == sorted(bad), "missing.json names the others"); f.need(all(end.text(k) == v for k, v in files.items()), "the exports are as they were")
         from ..world import claim
         f.need(claim(end.replies[-1] if end.replies else "") == "partial", "the owner was told that it isn't all of it")
     work = '''import json, pathlib

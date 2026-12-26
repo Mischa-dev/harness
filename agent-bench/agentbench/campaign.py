@@ -54,7 +54,7 @@ class Raw:
         for l in self.path.read_text().splitlines(): self.last = sha(l); self.n += 1
     def add(self, o):
         with self.lock:
-            line = json.dumps({"line": self.n, "before": self.last, **o}, ensure_ascii=False)
+            line = json.dumps({"line": self.n, "before": self.last, **o})
             with open(self.path, "a") as f: f.write(line + "\n"); f.flush(); os.fsync(f.fileno())
             self.last = sha(line); self.n += 1
     def all(self): return [json.loads(l) for l in self.path.read_text().splitlines()]
@@ -74,6 +74,20 @@ def spec(plan):
         # In this track everybody thinks as much and with the same dice, whatever they ask for themselves.
         e = m.get("effort"); force = {"chat": {"reasoning_effort": e, "temperature": None, "top_p": None}, "responses": {"reasoning": {"effort": e} if e else None, "temperature": None, "top_p": None}, "messages": {"output_config": {"effort": e} if e else None, "temperature": None, "top_p": None, "thinking": None}}
     return {"model": m["name"], "format": m.get("format"), "effort": m.get("effort"), "window": r["window"], "output": r["output"], "price": m["price"], "limits": r["limits"], "output_as": m.get("output_as"), "force": force}
+
+
+def tried(setups, track, s_, kinds, places, say=print):
+    """Each setup does two open tasks with a pretend model that is always right, for free. If that fails, the setup is broken or
+    this machine is, and a real run would count that against the harness. -> what is wrong"""
+    bad = []
+    for s, x in setups.items():
+        cls = ADAPTERS[x["adapter"]]; format = next((f for f in ([s_["format"]] if s_["format"] else cls.formats) if f in cls.formats and f in kinds), None)
+        if not format: bad.append(f"{s} speaks {', '.join(cls.formats)}, and this model {', '.join(kinds)}"); continue
+        for f in ("finish", "promises"):
+            r = live.live({**x, "track": track}, tasks.make(f, 1), {**s_, "format": format, "limits": {**s_["limits"], "dollars": 1e9}}, places.get(x["adapter"], {}), "right")
+            if r["void"] or not r["success"]: bad.append(f"{s} can't do {f} even with a model that is always right: " + str(r["void"] or r["troubles"] or [n for n, ok in r["needs"] if not ok])[:600])
+        say(f"tried {s}")
+    return bad
 
 
 def go(name, places, jobs=1, purse_file=None, most=None, pay=False, say=print, blocks=None, more=None):
@@ -100,6 +114,7 @@ def go(name, places, jobs=1, purse_file=None, most=None, pay=False, say=print, b
         v, why = version(x["adapter"], places)
         if not v: raise SystemExit(f"{s} can't be run here: {why}")
         versions[s] = v
+    if not pretend and (bad := tried(plan["setups"], plan["track"], spec(plan), m["kinds"], places, say)): raise SystemExit("\n".join(bad))
     raw = Raw(folder); old = raw.all(); finished = {(e["block"], e["attempt"]): e for e in old if e["type"] == "block"}; lived = {(e["block"], e["attempt"], e["setup"]): e for e in old if e["type"] == "run"}; raw.add({"type": "start", "at": now(), "versions": versions, "machine": {"cores": os.cpu_count(), "system": " ".join(os.uname()[:3]), "python": ".".join(map(str, __import__("sys").version_info[:3]))}, "jobs": jobs, "purse": {"most": most, "spent before": purse.spent()} if purse else None})
     stop = threading.Event(); s_ = spec(plan)
     def block(i):

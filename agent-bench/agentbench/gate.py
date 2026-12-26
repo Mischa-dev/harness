@@ -1,7 +1,7 @@
 """The only way from a harness to a model. One gate for each run: it makes sure that everybody asks the same model within the
 same limits, counts what comes back, and keeps the key, which no harness ever sees. The purse behind it is one for all paid
 runs together: a file that says what was spent, and a limit in dollars that no call can go over."""
-import contextlib, fcntl, hashlib, http.client, http.server, json, os, pathlib, socketserver, ssl, threading, time, urllib.parse
+import contextlib, fcntl, hashlib, http.client, http.server, json, os, pathlib, re, socketserver, ssl, threading, time, urllib.parse
 
 PATHS = {"/chat/completions": "chat", "/responses": "responses", "/messages": "messages"}
 HOSTED = ("web_search", "web_fetch", "code_execution", "code_interpreter", "image_generation", "file_search", "computer", "mcp", "remote_mcp", "advisor")
@@ -58,6 +58,11 @@ def usage_of(raw, kind):
         hour = n(found.get("cache_creation"), "ephemeral_1h_input_tokens"); return {"in": n(found, "input_tokens"), "cached": n(found, "cache_read_input_tokens"), "written": n(found, "cache_creation_input_tokens") + -(-hour * 3 // 5), "out": n(found, "output_tokens")}, refused
     a, b = ("prompt_tokens", "completion_tokens") if kind == "chat" else ("input_tokens", "output_tokens"); d = found.get(a + "_details"); cached, written = n(d, "cached_tokens"), n(d, "cache_write_tokens")
     return {"in": n(found, a) - cached - written, "cached": cached, "written": written, "out": n(found, b)}, refused
+
+
+def named(raw):
+    """What the provider calls this answer, so that somebody with its bill can look it up."""
+    m = re.search(rb'"id"\s*:\s*"((?:chatcmpl|resp|msg|gen)[^"]{0,80})"', raw[:20000]); return m.group(1).decode("ascii", "replace") if m else None
 
 
 def cost(use, price): return (use["in"] * price["in"] + use["cached"] * price["cached"] + use["written"] * price["written"] + use["out"] * price["out"]) / 1e6
@@ -136,13 +141,13 @@ class Gate:
 
     def level(self, kind, body):
         """Puts right what has to be the same for all. -> why this can't be asked, or None."""
-        for k in ("previous_response_id", "conversation", "background", "container"):
+        for k in ("previous_response_id", "conversation", "background", "container", "prompt"):
             if body.get(k): return f"`{k}` keeps something with the provider, so what it costs can't be known"
         if body.get("model") != self.name: self.note(self.changed, f"another model: {str(body.get('model'))[:60]}"); body["model"] = self.name
         names = {"chat": ("max_completion_tokens", "max_tokens"), "responses": ("max_output_tokens",), "messages": ("max_tokens",)}[kind]; given = [body.pop(n) for n in names if isinstance(body.get(n), int)]; most = min([self.limits["output"], *given])
         if given and given[0] > most: self.note(self.changed, "a longer answer than allowed")
         body[self.limits.get("output_as") if kind == "chat" and self.limits.get("output_as") else names[0]] = most
-        for k in ("service_tier", "mcp_servers", "speed", "inference_geo", "fallbacks"):
+        for k in ("service_tier", "mcp_servers", "speed", "inference_geo", "fallbacks", "web_search_options", "plugins", "models", "route", "provider", "transforms"):
             if k in body: del body[k]; self.note(self.changed, k)
         if body.get("n", 1) != 1: body["n"] = 1; self.note(self.changed, "several answers at once")
         if kind == "chat" and body.get("stream"): body["stream_options"] = {**(body.get("stream_options") or {}), "include_usage": True}
@@ -195,7 +200,7 @@ class Gate:
             use, refused = usage_of(got, kind) if status in (200, 598) else ({"in": 0, "cached": 0, "written": 0, "out": 0}, False)
             if "broke" in row: use = None
             with self.lock:
-                row["status"] = status; row["ms"] = round(1000 * (self.now() - start)); row["use"] = use; row["refused"] = refused
+                row["id"] = named(got); row["status"] = status; row["ms"] = round(1000 * (self.now() - start)); row["use"] = use; row["refused"] = refused
                 if use: row["dollars"] = cost(use, self.price); tokens = sum(use.values())
                 else: row["dollars"] = self.most(raw, body); row["unknown"] = True; tokens = len(raw) // 4      # the provider didn't say. It counts as the most it can have been
                 self.spent["dollars"] += row["dollars"]; self.spent["tokens"] += tokens

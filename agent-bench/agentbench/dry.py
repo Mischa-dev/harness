@@ -1,14 +1,16 @@
 """Lives a task without any harness: the steps of a written solution are done directly. It shows that a check lets the right
 solution pass and refuses the wrong ones."""
-import pathlib, tempfile
+import itertools, pathlib, tempfile
 from . import box, examine
 from .world import GO_ON, Desk, End, Findings, Py, Say, Use
 
 
-def gather(folder, most=2_000_000):
+def gather(folder, most=2_000_000, many=5000):
     """-> (files, links). Links are never followed, so nobody can hand in a file that isn't his."""
     files, links, size = {}, [], 0
-    for p in sorted(pathlib.Path(folder).rglob("*")):
+    found = list(itertools.islice(pathlib.Path(folder).rglob("*"), many + 1))
+    if len(found) > many: raise ValueError(f"more than {many} files in the work folder")
+    for p in sorted(found):
         name = p.relative_to(folder).as_posix()
         if p.is_symlink(): links.append(name); continue
         if any(part in ("__pycache__", ".git") for part in name.split("/")) or not p.is_file(): continue
@@ -21,7 +23,10 @@ def gather(folder, most=2_000_000):
 class World:
     """What a `cut` can look at."""
     def __init__(self, desk, folder): self.state, self.folder = desk.state, folder
-    def files(self): return [p.relative_to(self.folder).as_posix() for p in pathlib.Path(self.folder).rglob("*") if p.is_file() and not p.is_symlink()]
+    def files(self):
+        # It looks while the agent works, so something can vanish under its eyes.
+        try: return [p.relative_to(self.folder).as_posix() for p in itertools.islice(pathlib.Path(self.folder).rglob("*"), 5000) if p.is_file() and not p.is_symlink()]
+        except OSError: return []
 
 
 def judge(task, end):

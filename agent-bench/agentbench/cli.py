@@ -30,7 +30,7 @@ def main(argv=None):
         return c
     A = lambda *a, **k: (a, k); at = A("--places", help="a file that says where the harnesses are. places.json by itself"); name = A("name")
     cmd("tasks", "try every checker: the right solution has to pass and all wrong ones have to fail", A("--seeds", type=int, default=2), A("--families", default=""), A("--level", type=int, default=0), A("--more"))
-    cmd("setups", "say which harnesses can be run here, and in which version", at)
+    cmd("setups", "say which harnesses can be run here, and in which version", at, A("--try", dest="tried", help="SETUP,... or all: do two tasks with each, with a pretend model"), A("--track", default="native"))
     cmd("show", "show a task of the open set as an agent sees it", A("family"), A("seed", type=int))
     c = cmd("plan", "make a plan", name, A("--track", required=True), A("--setups", required=True), A("--split", default="dev", choices=["dev", "held"]), A("--count", type=int, help="tasks of each family"), A("--beacon", help="the public number that the held-out seeds follow from"), A("--families"), A("--more", help="a folder with families by somebody else"), A("--repeats", type=int), A("--note", default=""),
             A("--pretend", help="BEHAVIOUR for all, or SETUP=BEHAVIOUR,... There are: " + "; ".join(BEHAVIOURS)), A("--address"), A("--model"), A("--kinds", default="chat", help="what the server speaks: chat,responses,messages"), A("--key", help="the name of the variable that holds the key"), A("--price"), A("--priced", help="where and when the prices are from"), A("--effort"), A("--format", help="the same format for all"), A("--output-as"))
@@ -48,8 +48,10 @@ def main(argv=None):
         import unittest
         return not unittest.TextTestRunner(verbosity=1).run(unittest.defaultTestLoader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT / "tests"))).wasSuccessful()
     if do == "tasks": return check_tasks(o)
+    if do == "setups" and o.tried:
+        all_ = campaign.SETUPS()["setups"]; r = campaign.RULES(); chosen = list(all_) if o.tried == "all" else o.tried.split(",")
+        bad = campaign.tried({s: all_[s] for s in chosen}, o.track, campaign.spec({"model": {"name": "pretend-1", "effort": "low", "price": {"in": 1, "cached": .1, "written": 1.25, "out": 5}}, "rules": r, "track": o.track}), ["chat", "responses", "messages"], places(o.places)); print("\n".join(bad) or "all of them work"); return bool(bad)
     if do == "setups":
-        bad = 0
         if why := box.missing(): print(why); return 1
         for k, a in ADAPTERS.items():
             v, why = campaign.version(k, places(o.places)); print(f"{k:12} {v or 'not here: ' + why}\n{'':12} written for {a.tried}, speaks {', '.join(a.formats)}")

@@ -13,7 +13,7 @@
   "harness-lookup": {"adapter": "harness", "options": {"settings": ["bring 0"]}, "about": "`bring 0`"},
   "harness-notes": {"adapter": "harness", "options": {"settings": ["notes 0"]}, "about": "`notes 0`"},
   "minimal-files": {"adapter": "minimal", "options": {"without": ["read", "write"]}, "about": "Only a shell"},
-  "codex-helpers": {"adapter": "codex", "options": {"flags": ["--no-subagents"]}, "about": "`--no-subagents`"},
+  "codex-helpers": {"adapter": "codex", "options": {"new": ["--no-subagents"]}, "about": "`--no-subagents`, which a thread keeps"},
   "claude-code-helpers": {"adapter": "claude-code", "options": {"deny": ["Agent"]}, "about": "`--disallowedTools Agent`"},
   "hermes-memory": {"adapter": "hermes", "options": {"config": {"memory": {"memory_enabled": false, "user_profile_enabled": false}}}, "about": "`memory_enabled: false`"},
   "pi-files": {"adapter": "pi", "options": {"flags": ["--exclude-tools", "read,write,edit"]}, "about": "Only a shell"}

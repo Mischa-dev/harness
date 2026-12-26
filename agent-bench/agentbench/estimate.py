@@ -1,11 +1,12 @@
 """What a plan will cost and what it can show. The amounts come from `measured.json`: what each harness really sent when a pretend
 model did the written solution. How much longer a real model takes is a guess, and is called one."""
-import json, pathlib
-from . import campaign, stats
+import functools, json, pathlib
+from . import campaign, results, stats
 
 FILE = campaign.ROOT / "measured.json"
 # How a real model differs from the written solution. Guesses, to be put right by the first run of a pilot.
-GUESS = {"low": {"calls": 1.5, "cached": 0.9, "out": 250}, "middle": {"calls": 3, "cached": 0.75, "out": 450}, "high": {"calls": 6, "cached": 0.3, "out": 900}}
+# `reads` is how much of the material in the folder ends up in the conversation, which the written solution never needs.
+GUESS = {"low": {"calls": 1.5, "cached": 0.9, "out": 250, "reads": 0.1}, "middle": {"calls": 3, "cached": 0.75, "out": 450, "reads": 0.4}, "high": {"calls": 6, "cached": 0.3, "out": 900, "reads": 1.0}}
 
 
 def measure(setups, places, jobs):
@@ -23,16 +24,22 @@ def measure(setups, places, jobs):
     FILE.write_text(json.dumps({s: {f: got[s][f] for f in r["families"] if f in got[s]} for s in sorted(got)}, indent=1) + "\n")
 
 
-def run_cost(m, price, how, cap):
+@functools.cache
+def material(family, level):
+    from . import tasks
+    return min(400_000, sum(len(v) for v in tasks.make(family, 1, level).files.values()))
+
+
+def run_cost(m, family, price, how, cap, level):
     """Dollars for one run. A request grows evenly from the first to the last one, and four bytes are a token."""
-    g = GUESS[how]; n = max(1, m["calls"] * g["calls"]); step = (m["last"] - m["first"]) / max(1, m["calls"] - 1); tokens = sum(m["first"] + step * i for i in range(round(n))) / 4
+    g = GUESS[how]; n = max(1, round(m["calls"] * g["calls"])); step = (m["last"] - m["first"]) / max(1, m["calls"] - 1); tokens = sum(m["first"] + step * i for i in range(n)) / 4 + g["reads"] * material(family, level) / 4 * (n + 1) / 2
     return min(cap, (tokens * (g["cached"] * price["cached"] + (1 - g["cached"]) * max(price["in"], price["written"])) + n * g["out"] * price["out"]) / 1e6)
 
 
 def block_cost(setups, price, how, fams, cap):
     got = json.loads(FILE.read_text()) if FILE.exists() else {}; alias = lambda s: s if s in got else next((k for k in sorted(got, key=len, reverse=True) if s.startswith(k)), None); lack = [s for s in setups if not alias(s)]
     if lack: return None, lack
-    per = {s: stats.mean(run_cost(got[alias(s)][f], price, how, cap) for f in fams if f in got[alias(s)]) for s in setups}; return per, []
+    per = {s: stats.mean(run_cost(got[alias(s)][f], f, price, how, cap, campaign.RULES()["level"]) for f in fams if f in got[alias(s)]) for s in setups}; return per, []
 
 
 def words(plan):
@@ -42,18 +49,23 @@ def words(plan):
         if lack: out.append(f"What it costs isn't known, because {', '.join(lack)} wasn't measured: bench measure"); break
         out.append(f"  {how:6} guess: ${sum(per.values()) * len(plan['blocks']):.2f}  (" + ", ".join(f"{s} {100 * v:.2g}¢" for s, v in per.items()) + " for each run)")
     out.append(f"  never more than ${r['limits']['dollars'] * len(plan['blocks']) * len(setups):.2f} and one call for each run, by the limits, and never more than --most.")
-    inner = {a["without"] for a in plan["ablations"]}; main = [s for s in setups if s not in inner]; m = max(1, (len(main) - 1 if r["control"] in main else 0) + (len(set(main) - {r["focus"], r["control"]}) if r["focus"] in main else 0)); return "\n".join(out + [can(n, m, r)])
+    return "\n".join(out + [can(n, compared(plan["setups"], r), r)])
 
 
 def can(n, m, r):
     lo = stats.least(n, r["alpha"] / m); lik = stats.likely(n, r["alpha"] / m, r["expected discord"]); return (f"  With {n} tasks and {m} comparison(s) the smallest difference that could be shown at all is {100 * lo:.0f} points" if lo <= 1 else f"  With {n} tasks and {m} comparison(s) nothing can be shown") + (
-        f". One of {100 * lik:.0f} would be shown four times in five, if two setups come out differently on {100 * r['expected discord']:.0f}% of the tasks (a guess)." if lik else f". None would be shown four times in five, if two setups come out differently on {100 * r['expected discord']:.0f}% of the tasks (a guess).")
+        f". A difference of {100 * lik:.0f} would be shown four times in five, if two setups come out differently on {100 * r['expected discord']:.0f}% of the tasks (a guess)." if lik else f". None would be shown four times in five, if two setups come out differently on {100 * r['expected discord']:.0f}% of the tasks (a guess).")
+
+
+def compared(setups, r):
+    """How many comparisons share the error. Those of features are a group of their own, and the larger group decides."""
+    ab = sum(a["whole"] in setups and a["without"] in setups for a in campaign.SETUPS()["ablations"]); return max(1, ab, len(results.pairs_of(results.plain({"setups": setups}), r)))
 
 
 def budgets(setups, price, dollars):
     r = campaign.RULES(); out = [f"Setups: {', '.join(setups)}. Middle guess, and the high one in brackets."]; mid, lack = block_cost(setups, price, "middle", r["families"], r["limits"]["dollars"]); high, _ = block_cost(setups, price, "high", r["families"], r["limits"]["dollars"])
     if lack: return f"{', '.join(lack)} wasn't measured: bench measure"
-    main = len(setups); m = max(1, (main - 1 if r["control"] in setups else 0) + (len(set(setups) - {r["focus"], r["control"]}) if r["focus"] in setups else 0)); k = len(r["families"])
+    main = len(setups); m = compared({s: campaign.SETUPS()["setups"][s] for s in setups}, r); k = len(r["families"])
     for d in dollars:
         n, nh = (int(d / sum(x.values())) // k * k for x in (mid, high)); out.append(f"${d:g}: {n} ({nh}) tasks, {n // k} of each family, {n * main} runs.\n" + (can(n, m, r) if n else "  Not even one task of each family."))
     return "\n".join(out)

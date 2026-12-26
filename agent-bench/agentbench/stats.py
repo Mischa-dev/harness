@@ -1,6 +1,6 @@
 """The numbers. Nothing here knows what is compared. The unit is the task: repeats of one task are averaged first, because they
 aren't independent of each other."""
-import itertools, math, random
+import functools, itertools, math, random
 
 
 def mean(xs): xs = list(xs); return sum(xs) / len(xs) if xs else float("nan")
@@ -70,19 +70,30 @@ def least(n, alpha):
     k = math.ceil(math.log2(2 / alpha) - 1e-12); return k / n if n else float("inf")
 
 
+def binom(n, k, p):
+    """By logarithms, so that large samples don't run out of numbers."""
+    if p <= 0 or p >= 1: return float(k == (n if p >= 1 else 0))
+    return math.exp(math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1) + k * math.log(p) + (n - k) * math.log(1 - p))
+
+
+@functools.lru_cache(maxsize=4096)
+def needed(m, alpha):
+    """How many of m differences have to fall to one side for the sign test to find something."""
+    tail, crit = 0, m + 1
+    for k in range(m, m // 2, -1):
+        tail += math.comb(m, k)
+        if 2 * tail / 2 ** m > alpha: break
+        crit = k
+    return crit
+
+
 def power(n, alpha, differ, by):
     """The chance to show a difference of `by`, if the two sides come out differently on a share `differ` of n tasks (sign test, exact)."""
-    up = (differ + by) / 2 / differ if differ else 0.5; total = 0.0
-    if by > differ + 1e-12: return 0.0
-    for m in range(n + 1):
-        pm = math.comb(n, m) * differ ** m * (1 - differ) ** (n - m)
-        if pm < 1e-12 or not m: continue
-        tail, crit = 0.0, m + 1
-        for k in range(m, m // 2, -1):
-            tail += math.comb(m, k) / 2 ** m
-            if 2 * tail > alpha: break
-            crit = k
-        total += pm * sum(math.comb(m, k) * up ** k * (1 - up) ** (m - k) for k in range(crit, m + 1))
+    if by > differ + 1e-12 or not differ: return 0.0
+    up = min(1.0, (differ + by) / 2 / differ); total = 0.0
+    for m in range(1, n + 1):
+        pm = binom(n, m, differ)
+        if pm > 1e-9: total += pm * sum(binom(m, k, up) for k in range(needed(m, alpha), m + 1))
     return total
 
 

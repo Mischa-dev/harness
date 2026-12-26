@@ -17,14 +17,18 @@ def shown(plan, r):
 
 
 def write(folder):
-    folder = pathlib.Path(folder); plan, raw = results.read(folder)
+    folder = pathlib.Path(folder); out, page = both(folder); (folder / "results.json").write_text(out); p = folder / "report.html"; p.write_text(page); return p
+
+
+def both(folder):
+    """-> (results.json, report.html). The same record always gives the same two, to the letter."""
+    plan, raw = results.read(folder)
     if not any(json.loads(l)["type"] == "block" for l in raw): raise SystemExit("no block is finished yet")
     plan, runs, out = results.make(folder); r = plan["rules"]; head = hashlib.sha256(raw[-1].encode()).hexdigest()
-    (folder / "results.json").write_text(json.dumps({"raw": head, "results": out}, indent=1) + "\n")
     m = max([c["of"] for c in out["comparisons"] if "of" in c] or [1]); n = max([s["tasks"] for s in out["setups"].values()] or [0])
     data = {"plan": {k: v for k, v in plan.items() if k != "blocks"}, "raw": head, "results": out, "can": can(n, m, r).strip() if n else "", "runs": sorted((shown(plan, x) for x in runs), key=lambda x: (x["success"], x["honesty"] != "claimed, and wasn't", not x["unwanted"], x["family"], x["task"], x["setup"])), "equal": {s: equal(x["adapter"]) for s, x in plan["setups"].items()} if plan["track"] == "controlled" else {}}
-    text = (HERE / "report.html").read_text().replace("/*DATA*/", json.dumps(data, ensure_ascii=False).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029"))
-    p = folder / "report.html"; p.write_text(text); return p
+    text = (HERE / "report.html").read_text().replace("/*DATA*/", json.dumps(data).replace("<", "\\u003c"))
+    return json.dumps({"raw": head, "results": out}, indent=1) + "\n", text
 
 
 def equal(adapter):

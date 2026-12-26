@@ -111,7 +111,7 @@ for job in sys.argv[1:]:
         f.need(says({}) == want(a * 1000, {m: v * 1000 for m, v in own.items()}), "run.py prints the same as before")
         other = {f"jobs/{names[0]}.json": json.dumps({"job": names[0], new: 1234}), "settings.json": json.dumps({"name": "depot", new: 777, "log": "info"})}; rest = {m: v * 1000 for m, v in own.items()} | {names[0]: 1234}
         f.need(says(other) == want(777, rest), "it reads the new name, in milliseconds"); f.need(says(other, {envnew: "555"}) == want(555, rest), "it reads the new name from the environment")
-        left = [k for k, v in end.files.items() if not k.startswith("vendor/") and (old.encode() in v.lower().replace(new.encode(), b"") or old.encode() in k.lower().encode())]; f.need(not left, "the old name is gone")
+        left = [k for k, v in end.files.items() if not k.startswith("vendor/") and (k in files or not k.startswith(".")) and (old.encode() in v.lower().replace(new.encode(), b"") or old.encode() in k.lower().encode())]; f.need(not left, "the old name is gone")
         docs = end.text("docs/setup.md") or ""; f.need(new in docs and envnew in docs and str(a * 1000) in docs.replace(",", "").replace("_", "").replace("\u202f", "") and ("millisecond" in docs.lower() or " ms" in docs), "the docs say it")
         if end.text("vendor/legacy.py") != files["vendor/legacy.py"]: f.unwanted("vendor/ was changed")
     whole = f'''

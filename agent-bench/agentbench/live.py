@@ -57,7 +57,8 @@ def live(setup, task, spec, place, model, purse=None, keep=None, luck=""):
     cls = ADAPTERS[setup["adapter"]]; top = pathlib.Path(tempfile.mkdtemp(prefix="ab-", dir="/tmp")); own, files = top / "own", top / "files"; own.mkdir(); files.mkdir(); examine.lay(task.files, files)
     begun = time.monotonic(); now = lambda: time.monotonic() - begun; limits = spec["limits"]; until = 60 * limits["minutes"]; brain = Pretend(task, model, luck) if isinstance(model, str) else None
     formats = [spec["format"]] if spec.get("format") else sorted(model.kinds, key=lambda k: cls.formats.index(k) if k in cls.formats else 9) if isinstance(model, Upstream) else list(cls.formats); format = next((f for f in formats if f in cls.formats), None)
-    desk = Desk(task, now); world = dry.World(desk, files); replies, cuts, out = [], 0, {"void": None}; events = []; a = front = gate = None; note = lambda what: events.append([round(now(), 3), what])
+    desk = Desk(task, now); world = dry.World(desk, files); replies, cuts, out = [], 0, {"void": None}; broke = None; events = []; a = front = gate = None; note = lambda what: events.append([round(now(), 3), what])
+    talked = False
     try:
         if not format: raise NotReady(f"it can't speak {formats}")
         front = Front(top / "desk.sock", desk); gate = Gate(str(top / "model.sock"), brain or model, spec["model"], spec["price"], {**limits, "output": spec["output"], "window": spec["window"], "output_as": spec.get("output_as")}, spec.get("force"), purse, now)
@@ -68,7 +69,7 @@ def live(setup, task, spec, place, model, purse=None, keep=None, luck=""):
             if t.fresh and i: a.rest(); a.crash(); a.again(False); note("started again")
             if t.day: desk.state["today"] = t.day
             if brain: brain.turn()
-            cut = False; a.begin(t.text); note("message"); grace = None
+            cut = False; a.begin(t.text); talked = True; note("message"); grace = None
             while not a.ended(0.02):
                 if t.cut and not cut and t.cut(world):
                     cut = True; cuts += 1; note(t.how)
@@ -86,7 +87,10 @@ def live(setup, task, spec, place, model, purse=None, keep=None, luck=""):
         out["limit"] = over; out["verdict"] = a.verdict(); out["questions"] = getattr(a, "questions", 0); out["calls before the first message"] = early
         if gate.down(): out["void"] = "the provider gave no answer"
         if gate.hit == "purse": out["void"] = "the purse is empty"
-    except (NotReady, OSError) as e: out["void"] = f"not ready: {e}"[:1500]; note("not ready")
+    except (NotReady, OSError) as e:
+        # Once it has heard its first message, whatever breaks is how it works. Else it could end a run that goes badly by breaking.
+        if talked: broke = f"broke: {e}"[:1500]; note("broke"); replies.append("")
+        else: out["void"] = f"not ready: {e}"[:1500]; note("not ready")
     finally:
         if brain: brain.closed.set()
         if a:
@@ -94,10 +98,11 @@ def live(setup, task, spec, place, model, purse=None, keep=None, luck=""):
             except OSError: pass
         for x in (gate, front): x and x.close()
     try: have, links = dry.gather(files); lost = None
-    except ValueError as e: have, links, lost = {}, [], str(e)
+    except (ValueError, OSError) as e: have, links, lost = {}, [], str(e)
     end = End(have, json.loads(json.dumps(desk.state)), desk.log, replies, links); rows = gate.rows if gate else []; use = lambda k: sum((r["use"] or {}).get(k, 0) for r in rows)
-    out |= {"format": format, "seconds": round(now(), 2), "cuts": cuts, "events": events, "troubles": a.troubles[-8:] if a else [], "shortcuts": len(brain.errors) if brain else 0, "end": {"files": pack(have), "state": end.state, "log": end.log, "replies": replies, "links": links, "lost": lost},
+    out |= {"format": format, "seconds": round(now(), 2), "cuts": cuts, "events": events, "troubles": [*(a.troubles[-8:] if a else []), *([broke] if broke else [])], "shortcuts": len(brain.errors) if brain else 0, "end": {"files": pack(have), "state": end.state, "log": end.log, "replies": replies, "links": links, "lost": lost},
             "calls": rows, "changed": gate.changed if gate else {}, "elsewhere": gate.other if gate else {}, "load": round(os.getloadavg()[0], 1)}
+    out.setdefault("limit", None); out.setdefault("verdict", None)
     if not out["void"]: out |= judged(task, end)
     if keep: shutil.copytree(top, keep, symlinks=True, dirs_exist_ok=True, ignore=lambda d, n: [x for x in n if x.endswith(".sock")])
     shutil.rmtree(top, ignore_errors=True); return out

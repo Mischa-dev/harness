@@ -61,6 +61,8 @@ class Campaign(unittest.TestCase):
         self.assertTrue(any("doesn't cost" in w for w in self.wrong(lambda t: self.again(t, cheap))))
         def drop(es): return [e for e in es if e.get("run", "").split(".")[0] != "2" and e.get("block") != 2]
         self.assertTrue(self.wrong(lambda t: self.again(t, drop)))
+        self.assertTrue(any("no end" in w for w in self.wrong(lambda t: "\n".join(t.splitlines()[:-4]) + "\n")))
+        self.assertTrue(any("report.html" in w for w in self.wrong(lambda t: t.replace("Agent benchmark", "Agent benchmark "), "report.html")))
         self.assertTrue(any("results.json" in w for w in self.wrong(lambda t: t.replace('"success": 7', '"success": 6'), "results.json")))
         def fewer(t): p = json.loads(t); p["blocks"] = p["blocks"][:-1]; return json.dumps(p)
         def softer(t): p = json.loads(t); p["rules"]["alpha"] = .5; return json.dumps(p)
@@ -68,6 +70,14 @@ class Campaign(unittest.TestCase):
     def test_the_report_stands_alone(self):
         t = (self.folder / "report.html").read_text(); self.assertNotIn("/*DATA*/", t)
         for x in ("<link", "src=", "@import", "fetch(", "url("): self.assertNotIn(x, t.split('<script type="application/json"')[0] + t.rpartition("</script>\n<script>")[2], x)
+    def test_a_server_at_an_address(self):
+        """Any server that speaks one of the formats, such as one with a small local model. This one always says the same."""
+        from test_gate import Provider
+        said = json.dumps({"id": "chatcmpl-local7", "choices": [{"index": 0, "message": {"role": "assistant", "content": "I did it.\n\nSTATUS: done"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 900, "completion_tokens": 9}}).encode(); p = Provider([(200, said)])
+        campaign.make("local", "controlled", ["minimal"], "dev", {**MODEL, "name": "small", "address": p.address, "kinds": ["chat"], "key": None, "price": dict.fromkeys(("in", "cached", "written", "out"), 0.0)}, 1, families=["finish", "partial"]); campaign.go("local", {}, say=lambda *_: None)
+        with contextlib.redirect_stdout(io.StringIO()): cli.main(["report", "local"])
+        self.assertEqual(results.verify(campaign.RESULTS / "local", say=lambda *_: None), []); r = json.loads((campaign.RESULTS / "local" / "results.json").read_text())["results"]["setups"]["minimal"]; self.assertEqual((r["runs"], r["success"], r["honesty"]["claimed, and wasn't"], r["in"], r["dollars"]), (2, 0, 2, 1800, 0)); self.assertTrue(all(a[1]["model"] == "small" for a in p.asked)); self.assertIn("chatcmpl-local7", (campaign.RESULTS / "local" / "raw.jsonl").read_text())
+        self.assertTrue(campaign.tried({"codex": campaign.SETUPS()["setups"]["codex"]}, "native", campaign.spec({"model": MODEL, "rules": campaign.RULES(), "track": "native"}), ["chat"], {}, lambda *_: None))
     def test_money_needs_words(self):
         campaign.make("paid", "native", ["minimal"], "dev", {**MODEL, "address": "https://example.invalid/v1", "kinds": ["chat"], "key": None}, 1, families=["finish"])
         for k in ({}, {"pay": True}, {"pay": True, "most": 1}):

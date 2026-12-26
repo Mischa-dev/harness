@@ -80,7 +80,7 @@ class Codex(Node):
     def command(self, text):
         (self.w.own / "last.txt").unlink(missing_ok=True)
         # "Intended solely for running in environments that are externally sandboxed", which this is.
-        return ["/app/codex/bin/codex", "exec", *([] if self.first else ["resume", "--last"]), "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "-o", "/home/user/last.txt", *self.w.options.get("flags", []), "-"], text
+        return ["/app/codex/bin/codex", "exec", *([] if self.first else ["resume", "--last"]), "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "-o", "/home/user/last.txt", *(self.w.options.get("new", []) if self.first else []), "-"], text
     def reply(self, out, err, code):
         p = self.w.own / "last.txt"; return p.read_text(errors="replace").strip() if p.is_file() and not p.is_symlink() else ""
 
