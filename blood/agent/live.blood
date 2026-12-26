@@ -128,10 +128,13 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
             // A part may have paid for something to understand this one, and the next may cost too.
             if Moments.any() { a.settle_first(mut letters)? }
         }
-        for e in letters {
-            if e is .Heard { key, .. } && a.state.has_heard(key) { continue }
-            if e is .Heard { urgent: true, .. } { pressing = true }
-            a.hear(setup, e.clone())
+        while !letters.is_empty() {
+            for e in std.mem.take(mut letters) {
+                if e is .Heard { key, .. } && a.state.has_heard(key) { continue }
+                if e is .Heard { urgent: true, .. } { pressing = true }
+                a.hear(setup, e.clone())
+                if Moments.any() { a.settle_first(mut letters)? }
+            }
         }
         // What the agent does with them mostly has to be saved too, and then one flush does for both.
         if !heard.is_empty() && !(harness.core.next(a.state, setup.rules, now()) is .Ask | .Gather { .. }) { a.confirm(mut heard)? }
@@ -300,6 +303,9 @@ priv fn Agent.recall(mut a: Agent, setup: Setup) -> Option<str> needs { Moments,
 priv fn Agent.add(mut a: Agent, setup: Setup) needs { Moments, Door, std.sys.Clock } {
     if !Moments.any() || a.state.turn is .Some(_) { return }
     let me = a.as_caller(setup, "")
+    // The answer is as good as asked for, so parts have to leave that much.
+    me.rules.daily_limit = me.rules.daily_limit.saturating_sub(setup.rules.reserve)
+    me.rules.total_limit = me.rules.total_limit.saturating_sub(setup.rules.reserve)
     let events = Moments.turn(me)
     a.state = std.mem.take(mut me.state)
     a.note_all(events)

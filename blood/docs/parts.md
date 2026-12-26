@@ -359,7 +359,7 @@ host.paid(0.02)
 ```
 
 - `costs` is in dollars. Before anything leaves, that much is counted into what the agent may spend in a day and altogether, on disk. If it doesn't have it, the request is refused, and nothing went out. It needs a `secret` and a method that changes something.
-- `host.paid` says what it did cost, and the rest goes back. It can only be less. **Without it, all that was set aside counts as spent**, also when the part fails or the machine stops. So the limit is reached too early and never too late.
+- `host.paid` says what it did cost, and the rest goes back. It can only be less. **Without it, all that was set aside counts as spent**, also when the part fails or the machine stops. So the limit is reached too early and never too late. That holds for all parts of an agent together, also for what they do in the same turn. What the answer of the model may cost is kept free at `turn`.
 - `mark` is a key for `host.get` that is there from before the request until `host.paid`. If it is there when you begin, an earlier try was cut off, and may have been paid.
 - In a job each request is made once and remembered, like everything else there.
 

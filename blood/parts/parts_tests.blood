@@ -68,6 +68,7 @@ layer harness.parts.Web.Noted: harness.parts.Web needs { harness.parts.Web, harn
     fn note(agent: str, events: Vec<harness.core.Event>) fails { harness.policy.ToolFailed } {
         for e in events { let _ = harness.agent.send(agent, e) catch { std.sys.IoError { .. } => fail harness.policy.ToolFailed { why: "disk" } } }
     }
+    fn purse(_agent: str, rules: harness.core.Rules, now: i64) -> Option<i64> fails { harness.policy.ToolFailed } { harness.agent.purse("a", rules, now) catch { _ => fail harness.policy.ToolFailed { why: "disk" } } }
     fn kept(_agent: str, part: str) -> Vec<harness.core.Thing> {
         let s: Option<harness.core.State> = harness.agent.peek("a") catch { _ => .None }
         if s is .Some(s) { s.kept_by(part) } else { [] }

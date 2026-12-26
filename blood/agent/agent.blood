@@ -75,7 +75,15 @@ pub fn peek(name: str) -> Option<harness.core.State> needs { harness.store.Shelf
     if read(name, false)? is .Some(a) { .Some(a.state) } else { .None }
 }
 
-/// The same, from everything that ever happened to it and without what was kept in between.
+/// What it may still spend, by what is on disk and with what its parts paid a moment ago, which it hears of only when it looks for letters.
+/// `.None` if there is no such agent.
+pub fn purse(name: str, rules: harness.core.Rules, now: i64) -> Option<i64> needs { harness.store.Shelf } fails { std.sys.IoError, Unreadable } {
+    let .Some(a) = read(name, false)? else { return .None }
+    for e in a.letters()? { if e is .Spent { .. } { a.state.apply(.{ at: now, event: e.clone() }) } }
+    .Some(a.state.purse(rules, now))
+}
+
+/// The state again, from everything that ever happened to it and without what was kept in between.
 pub fn relive(name: str) -> Option<harness.core.State> needs { harness.store.Shelf } fails { std.sys.IoError, Unreadable } {
     if read(name, true)? is .Some(a) { .Some(a.state) } else { .None }
 }
