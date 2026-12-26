@@ -109,7 +109,8 @@ class Channel:
         return "kept" in self._tell(to, line)
 
     def answer(self, account, agent, call, yes):
-        """The owner's answer to a `question`, once the agent has it. False if it wasn't open any more."""
+        """The owner's answer to a `question`, once the agent has it. False if it wasn't open any more, and `Refused` from somebody
+        who can't allow anything. Anybody can write `yes 7`, so catch that, or the ones after it wait."""
         line, open_ = {"by": self._address(account), "answer": call, "yes": bool(yes), "key": f"answer-{call}"}, False
         while self._tell(agent, line).get("open"): open_ = True; time.sleep(0.1)
         return open_
@@ -184,8 +185,8 @@ class Channel:
         wait = 0
         while True:
             try: hear(); wait = 0; continue
-            except Refused as e: self.warn(f"the harness: {e}")
             except Exception as e:
+                # That is also so for what the harness refuses: left to itself it would be brought again at once, for ever.
                 wait = min(max(wait * 2, 1, getattr(e, "seconds", 0)), PATIENCE); self.warn(f"{type(e).__name__}: {e}. The next try is in {wait:g} s")
             time.sleep(wait)
 

@@ -12,8 +12,8 @@ fn differs(root: str, text: str) -> u8 needs { Machine } fails { Wrong, std.sys.
     let folder = take(stock.shelf, p)?
     let from = if t.came() is .Some(c) { c.version.text() } else { "yours" }
     say("${n.name}, $from and ${p.version.text()} of the shelf ${stock.shelf.name}\n\n")
-    if t.kind == "part" {
-        let (new, same) = (lines_of(part_in(folder, p.name)?), true)
+    if t.agent == "" {
+        let (new, same) = (if stays(t.kind) { (stayer_in(folder, p.name)?).0.noted(p.name) } else { lines_of(part_in(folder, p.name)?) }, true)
         for l in new { if !t.lines.contains(l) { same = false; say("new      ${shown(l)}\n") } }
         for l in t.lines { if l != "" && !new.contains(l) { same = false; say("no more  ${shown(l)}\n") } }
         if same { say("What it adds, sees and may do is the same.\n") }
@@ -59,6 +59,14 @@ fn audit(root: str, deep: bool) -> u8 needs { Machine } fails { Wrong, std.sys.I
             } }
             if who.is_empty() { news.push("Nobody has it. harness part remove ${t.name} takes it away") }
             for l in t.lines { let tab = l.find("\t") ?? continue; if harness.parts.key_in(l[tab + 1..].clone()) is .Some(k) && !routes.contains(k) { bad.push("it needs a key called `${harness.line.one_line(k)}`, and $root/broker.settings has no such route. docs/parts.md shows how to write one") } }
+        } else if stays(t.kind) {
+            let of = harness.beside.Place { root: root.clone(), name: t.name.clone() }
+            let line = of.line()
+            who.push(match line { .Some(l) => if l.off { "off" } else { "on" }, .None => "not switched on" })
+            if line is .Some(l) && !l.mark.split(" ").contains(mark) { bad.push("its files aren't what you agreed to. ${what_then(root, t, mark)}") }
+            if line is .None { news.push("harness part add ${t.name} shows it and asks, and harness part remove ${t.name} takes it away") }
+            let lacks: Result<Vec<str>, Wrong> = try { of.lacks((stayer_in("$root/beside", t.name)?).0) }
+            match lacks { .Ok(all) => for x in all { bad.push("it still needs: $x") }, .Err(e) => bad.push(e.why) }
         } else {
             let now = marks_of(t.path) catch { Wrong { why, .. } => { bad.push(why); [] } }
             for l in t.lines { if !now.contains(l) { bad.push("its file ${harness.line.one_line(path_in(l))} isn't as it came") } }
@@ -66,7 +74,7 @@ fn audit(root: str, deep: bool) -> u8 needs { Machine } fails { Wrong, std.sys.I
         let from = "not from a shelf"
         if t.came() is .Some(c) {
             from = "${c.version.text()}, from the shelf ${c.shelf}"
-            if t.kind == "part" && !harness.parts.alike(c.mark, mark) && bad.is_empty() { bad.push("its files aren't those that came. ${what_then(root, t, mark)}") }
+            if t.agent == "" && !harness.parts.alike(c.mark, mark) && bad.is_empty() { bad.push("its files aren't those that came. ${what_then(root, t, mark)}") }
             if stocks.find_index({ s => s.shelf.name == c.shelf }) is .Some(i) {
                 if stocks[i].old != "" { news.push("The shelf ${c.shelf} doesn't answer, so there may be a newer one") }
                 if find(stocks[i].all, t.name, c.version) is .None { news.push("Its shelf has this version no more. Its author may have had a reason") }
@@ -81,7 +89,7 @@ fn audit(root: str, deep: bool) -> u8 needs { Machine } fails { Wrong, std.sys.I
             if ran.exit != 0 { bad.push("it can't say what it is: ${harness.line.brief_in(ran.said, 600)}") }
         }
         say("${harness.line.one_line(t.called())}  ${harness.line.one_line(from)}  [${if who.is_empty() { "nobody" } else { std.text.join(who, ", ") }}]\n")
-        for l in t.lines { if t.kind == "part" && !l.starts_with("It adds\t") && l != "" { say("  ${shown(l)}\n") } }
+        for l in t.lines { if t.agent == "" && !l.starts_with("It adds\t") && !l.starts_with("You can set\t") && l != "" { say("  ${shown(l)}\n") } }
         for b in bad { say("  WRONG  $b.\n") }
         for x in news { say("  $x.\n") }
         say("\n")

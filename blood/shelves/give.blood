@@ -40,7 +40,7 @@ fn publish(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std
     }
     let shelf = Shelf { name: "this", place: std.sys.Fs.resolve(to)? }
     let (p, files) = pack_up(o, true)?
-    let done = put_on(shelf, mut p, files, o.version)?
+    let done = put_on(shelf, mut p, files, if o.version == "" && p.version != (Version {}) { p.version.text() } else { o.version })?
     if done == "" { say("${p.called()} is there already, and is the same.\n"); return 0 }
     say("${p.called()} is on the shelf in $to, ${size_of(p.size)}:\n")
     for f in files { say("  ${harness.line.one_line(f.path)}\n") }
@@ -93,8 +93,8 @@ fn pack_up(o: Order, tests: bool) -> (Package, Vec<harness.pack.File>) needs { M
     let last = last_of(real)
     let p = Package { name: if script { last[..last.len() - 3].clone() } else { last.clone() }, kind: o.kind.clone(), about: harness.line.one_line(o.about), api: harness.parts.API, needs: o.needs.clone() }
     if !harness.parts.is_name(p.name) { fail wrong("it takes its name from ${if script { "its file" } else { "its folder" }}, and `${p.name}` can't be one. A name has small letters, digits, - and _") }
-    if p.kind == "" { p.kind = if script || std.sys.Fs.exists("$real/${harness.parts.MANIFEST}")? { "part" } else if std.sys.Fs.exists("$real/SKILL.md")? { "skill" } else { fail wrong("there is no part.json and no SKILL.md in $real. If it is a check, say so: --kind check --about \"WHAT IT LOOKS AT\"") } }
-    if !KINDS.any({ k => k == p.kind }) { fail wrong("--kind is part, skill or check") }
+    if p.kind == "" { p.kind = if script || std.sys.Fs.exists("$real/${harness.parts.MANIFEST}")? { "part" } else if std.sys.Fs.exists("$real/${harness.beside.MANIFEST}")? { harness.own.text(std.json.Value.parse(text_of("$real/${harness.beside.MANIFEST}")) ?? .Null, "kind") } else if std.sys.Fs.exists("$real/SKILL.md")? { "skill" } else { fail wrong("there is no part.json, no beside.json and no SKILL.md in $real. If it is a check, say so: --kind check --about \"WHAT IT LOOKS AT\"") } }
+    if !KINDS.any({ k => k == p.kind }) { fail wrong("--kind is part, skill, check, channel or model") }
     let files: Vec<harness.pack.File> = []
     if script { files.push(harness.pack.File { path: last.clone(), bytes: std.sys.Fs.read(real)? }) } else {
         for f in files_in(real, p.kind == "check")? {
@@ -120,8 +120,20 @@ fn pack_up(o: Order, tests: bool) -> (Package, Vec<harness.pack.File>) needs { M
         if p.about == "" { p.about = harness.line.one_line(part.shape.about) }
         p.asks = asks_of(part.shape)
     }
+    if stays(p.kind) {
+        let (_, m) = harness.beside.found_at(real, false) catch { harness.beside.Wrong { why } => fail wrong(why) }
+        if m.kind != p.kind { fail wrong("its beside.json says that it is a ${m.kind}, and not a ${p.kind}") }
+        if !p.needs.is_empty() { fail wrong("a ${p.kind} brings all that it needs with it, so --needs is for other things") }
+        if tests && !m.tests.is_empty() {
+            let ran = run(harness.line.beside("harness-part")?, ["test", real.clone()], 660)?
+            if ran.exit != 0 { fail wrong("its test doesn't pass, so it isn't published.\n\n${harness.line.plain(std.text.from_utf8_lossy(ran.out.view_of()))}${ran.said}") }
+        } else if tests { say("It has no test. Those who look at it would like one.\n") }
+        if p.about == "" { p.about = harness.line.one_line(m.about) }
+        p.asks = harness.line.brief_in(m.asks(), 900)
+        p.version = Version.read(m.version) ?? Version {}
+    }
     if p.kind == "skill" && p.about == "" { for f in files { if f.path == "${p.name}/SKILL.md" { p.about = harness.line.one_line(harness.skills.about(std.text.from_utf8_lossy(f.bytes.view_of()))) } } }
-    if p.about == "" { fail wrong("it doesn't say what it is for. ${match p.kind { "part" => "Write `about` into it", "skill" => "Begin its SKILL.md with `description:` between two lines of `---`", _ => "Say it with --about" }}") }
+    if p.about == "" { fail wrong("it doesn't say what it is for. ${match p.kind { "part" | "channel" | "model" => "Write `about` into it", "skill" => "Begin its SKILL.md with `description:` between two lines of `---`", _ => "Say it with --about" }}") }
     if p.about.len() > MOST_ABOUT { fail wrong("what it is for takes ${p.about.len()} letters, and there is room for $MOST_ABOUT. The first sentence is enough") }
     harness.pack.sort(mut files)
     // Whoever takes it would refuse it, so better now.
@@ -169,6 +181,10 @@ fn export(root: str, to: str) -> u8 needs { Machine } fails { Wrong, std.sys.IoE
             list.push("has $a ${t.name} ${p.version.text()} $from ${if on { "on" } else { "off" }}\n")
             if t.kind == "part" { for s in harness.settings.read("", std.text.from_utf8_lossy(std.sys.Fs.read("$root/agents/$a/settings")?)) { if s.name == "set" && s.value.starts_with("${t.name} ") { settings.push("$a ${std.text.join(s.value.split(" ").slice(0, 2), " ")}") } } }
         }
+        if stays(t.kind) {
+            list.push("has - ${t.name} ${p.version.text()} $from ${if harness.beside.listed(root).any({ l => l.name == t.name && !l.off }) { "on" } else { "off" }}\n")
+            for s in harness.settings.read("", text_of("${t.path}.settings")) { settings.push("- ${t.name} ${s.name}") }
+        }
         if t.kind == "part" && holders(root, t).is_empty() { list.push("has - ${t.name} ${p.version.text()} $from on\n") }
     }
     for p in book.pins { list.push("pin $p\n") }
@@ -184,10 +200,10 @@ fn export(root: str, to: str) -> u8 needs { Machine } fails { Wrong, std.sys.IoE
 priv fn pack_thing(root: str, book: Book, into: Shelf, mut stocks: Vec<Stock>, t: Thing) -> Package needs { Machine } fails { Wrong, std.sys.IoError } {
     let Option.Some(c) = t.came() else {
         let (q, files) = pack_up(Order { path: t.path.clone() }, false)?
-        let _ = put_on(into, mut q, files, "0.0.1")?
+        let _ = put_on(into, mut q, files, if q.version == (Version {}) { "0.0.1" } else { q.version.text() })?
         return q
     }
-    if t.kind == "part" && !harness.parts.alike(c.mark, t.mark()) { fail wrong("its files aren't those that came from the shelf") }
+    if t.agent == "" && !harness.parts.alike(c.mark, t.mark()) { fail wrong("its files aren't those that came from the shelf") }
     let s = book.shelf(c.shelf) ?? { fail wrong("you don't have its shelf ${c.shelf} any more") }
     let q = find(stock_in(root, s, mut stocks)?.all, t.name, c.version) ?? { fail wrong("its shelf has ${c.version.text()} no more") }
     let files = files_in(take(s, q)?, true)?
@@ -233,9 +249,9 @@ fn bring_in(root: str, from: str) -> u8 needs { Machine } fails { Wrong, std.sys
                 let p = find(all, w[1], v) ?? { wrong = no("${w[1]} isn't in there."); continue }
                 if p.odd != "" { wrong = no("${p.called()} can't be used: ${p.odd}"); continue }
                 let agent = if w[0] == "-" { "" } else { w[0].clone() }
-                if agent == "" { continue }
-                if !agents.contains(agent) { wrong = no("There is no agent $agent here for ${p.called()}. harness new makes one, and then do this again."); continue }
-                if w[4] == "off" { say("${p.name} was off for $agent, so it isn't given.\n"); continue }
+                if agent == "" && !stays(p.kind) { continue }
+                if agent != "" && !agents.contains(agent) { wrong = no("There is no agent $agent here for ${p.called()}. harness new makes one, and then do this again."); continue }
+                if w[4] == "off" { say("${p.name} was off${if agent == "" { "" } else { " for $agent" }}, so it isn't given.\n"); continue }
                 let folder = take(shelf, p)?
                 let name = if harness.parts.is_name(w[3]) && w[3] != "-" { w[3].clone() } else { "" }
                 let now = there(root, p.kind, p.name, agent)
@@ -245,13 +261,15 @@ fn bring_in(root: str, from: str) -> u8 needs { Machine } fails { Wrong, std.sys
                     let _ = compared(root, name, [p.clone()])?
                     if !(book.shelf(name) is .Some(s) && find(said_by(root, s, mut stocks), p.name, v) is .Some(q) && q.sum == p.sum) { name = "" }
                 }
-                if now is .Some(t) && (if p.kind == "part" { let mark = part_in(folder, p.name)?.mark; t.mark() == mark && harness.parts.alike(mark_in(root, agent, p.name) ?? "", mark) } else { t.note != "" && t.lines == marks_of("$folder/${p.name}")? }) { continue }
-                if now is .Some(t) && p.kind != "part" && t.note == "" { wrong = no("$agent has a ${p.kind} ${p.name} already."); continue }
+                if now is .Some(t) && t.kind != p.kind { wrong = no("There is a ${t.kind} called ${p.name} already."); continue }
+                if now is .Some(t) && (if stays(p.kind) { t.mark() == (stayer_in(folder, p.name)?).1 } else if p.kind == "part" { let mark = part_in(folder, p.name)?.mark; t.mark() == mark && harness.parts.alike(mark_in(root, agent, p.name) ?? "", mark) } else { t.note != "" && t.lines == marks_of("$folder/${p.name}")? }) { continue }
+                if now is .Some(t) && t.agent != "" && t.note == "" { wrong = no("$agent has a ${p.kind} ${p.name} already."); continue }
                 did += 1
                 let how = bring(root, name, p, folder, agent)?
                 if how != 0 { wrong = how }
             }
             "pin" if harness.parts.is_name(s.value) && !book.pins.contains(s.value) => { book.pins.push(s.value.clone()); Book.change(root, "pin", s.value, "")?; did += 1 }
+            "set" if w.len() == 3 && w[0] == "-" => { if part_of(root, w[1]) is .Some(t) && !text_of("${t.path}.settings").contains("${w[2]} ") { say("${w[1]} had a setting ${harness.line.one_line(w[2])}: harness part set ${w[1]} ${harness.line.one_line(w[2])} VALUE\n") } }
             "set" if w.len() == 3 => {
                 let known = std.text.from_utf8_lossy(std.sys.Fs.read("$root/agents/${if agents.contains(w[0]) { w[0] } else { continue }}/settings")?).contains("set ${w[1]} ${w[2]} ")
                 if !known { say("${w[1]} had a setting ${harness.line.one_line(w[2])} for ${w[0]}: harness part set ${w[1]} ${harness.line.one_line(w[2])} VALUE ${w[0]}\n") }

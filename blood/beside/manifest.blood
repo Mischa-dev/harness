@@ -171,6 +171,14 @@ priv fn offer(name: str, v: std.json.Value) -> Offer fails { Wrong } {
     o
 }
 
+/// The same in a few words, for whoever looks through a shelf.
+pub fn Manifest.asks(m: Manifest) -> str {
+    let out: Vec<str> = []
+    for h in m.hosts { out.push("${if h.key == "" { "" } else { "key ${h.key} for " }}${if h.setting() is .Some(s) { "the address in `$s`" } else { authority(h.at) }}") }
+    out.push(if m.kind == "channel" { "to be believed about who wrote" } else { "all that its agents think" })
+    harness.line.one_line(std.text.join(out, ", "))
+}
+
 fn Offer.value(o: Offer, name: str) -> str { for l in o.lines { if l.0 == name { return l.1.clone() } }; "" }
 
 /// What its owner says yes to, each under its heading. All of it is made from what the program gets, and none from what it says it does with that.

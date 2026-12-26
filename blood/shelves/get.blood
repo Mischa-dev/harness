@@ -20,6 +20,13 @@ fn part_in(folder: str, name: str) -> harness.parts.Part needs { std.sys.Fs } fa
 /// The same lines that `harness-part` notes when somebody agreed.
 fn lines_of(p: harness.parts.Part) -> Vec<str> { ["${l.0}\t${harness.line.spelled_line(l.1)}" for l in p.lines()] }
 
+/// What a channel or a model says about itself, and the mark of its files.
+fn stayer_in(folder: str, name: str) -> (harness.beside.Manifest, str) needs { std.sys.Fs } fails { Wrong } {
+    let (found, m) = harness.beside.found_at("$folder/$name", true) catch { harness.beside.Wrong { why } => fail wrong("$name: $why") }
+    let mark = found.mark() catch { harness.parts.Broken { why, .. } => fail wrong("$name: $why") }
+    (m, mark)
+}
+
 /// Each heading once, and what is under it.
 fn under_headings(lines: Vec<str>) -> str {
     let (out, above) = ("", "")
@@ -41,6 +48,7 @@ fn tell(folder: str, p: Package) needs { Machine } fails { Wrong } {
         if !lines.any({ l => l.starts_with("It sees\t") || l.starts_with("It may\t") }) { say("\nIt has no use of anything else: no other tools, no network, no model.\n") }
         return
     }
+    if stays(p.kind) { say(under_headings((stayer_in(folder, p.name)?).0.noted(p.name))); return }
     let files = files_in("$folder/${p.name}", true)?
     say("\nIts files\n")
     for f in files { say("  ${harness.line.spelled_line(f.path)}, ${f.bytes.len()} bytes${if f.runs { ", a program" } else { "" }}\n") }
@@ -102,7 +110,7 @@ priv fn have_of(root: str, shelf: str, agent: str, pins: Vec<str>) -> Vec<Have> 
 
 /// Something of this kind and name that is here for this agent.
 fn there(root: str, kind: str, name: str, agent: str) -> Option<Thing> needs { std.sys.Fs } {
-    if kind == "part" { return part_of(root, name) }
+    if kind == "part" || stays(kind) { return part_of(root, name) }
     for t in things_in(root) { if t.kind == kind && t.name == name && t.agent == agent { return .Some(t.clone()) } }
     let path = "$root/agents/$agent/${kind}s/$name"
     if std.sys.Fs.exists(path) ?? false { .Some(Thing { kind: kind.clone(), name: name.clone(), agent: agent.clone(), path }) } else { .None }
@@ -112,14 +120,15 @@ fn there(root: str, kind: str, name: str, agent: str) -> Option<Thing> needs { s
 fn add(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
     // A file, a folder and an address go the way they always did, and so does what is here already and isn't on a shelf.
     let plain_name = harness.parts.is_name(args[1])
-    let path = args[1].ends_with(".js") || args[1].starts_with("https://") || args[1].starts_with("/") || args[1].starts_with(".") || std.sys.Fs.exists("${args[1]}/${harness.parts.MANIFEST}")?
+    let path = args[1].ends_with(".js") || args[1].starts_with("https://") || args[1].starts_with("/") || args[1].starts_with(".") || std.sys.Fs.exists("${args[1]}/${harness.parts.MANIFEST}")? || std.sys.Fs.exists("${args[1]}/${harness.beside.MANIFEST}")?
     if path { return hand_over(args)? }
     let agents = agents_in(root)
     if agents.is_empty() { fail wrong("there is no agent yet. `harness init` makes a first one") }
     let agent = if args.len() == 3 { args[2].clone() } else { agents[0].clone() }
     if !agents.contains(agent) { fail wrong("there is no agent called $agent") }
-    if plain_name && part_of(root, args[1]) is .Some(_) { return hand_over(["add", args[1].clone(), agent])? }
+    if plain_name && part_of(root, args[1]) is .Some(t) { return hand_over(if stays(t.kind) { args } else { ["add", args[1].clone(), agent] })? }
     let (stock, p) = found(root, named(args[1])?)?
+    if stays(p.kind) && args.len() < 3 { agent = "" }
     fetch_all(root, stock, p, [agent])?
 }
 
@@ -135,10 +144,11 @@ fn fetch_all(root: str, stock: Stock, wanted: Package, agents: Vec<str>) -> u8 n
         for k in picks {
             let p = find(stock.all, k.name, k.version) ?? continue
             let now = there(root, p.kind, p.name, agent)
+            if now is .Some(t) && t.kind != p.kind { fail wrong("there is a ${t.kind} called ${p.name} here, and this is a ${p.kind}. harness part remove ${p.name} takes that away first") }
             if now is .Some(t) && !k.here {
                 let from = if t.came() is .Some(c) { "the shelf ${c.shelf}" } else { "somewhere else" }
                 let own = t.came() is .Some(c) && c.shelf == stock.shelf.name
-                if !own && (p.name != wanted.name || p.kind != "part") { fail wrong("${if k.who.is_empty() { "" } else { "${k.who[0]} needs ${p.called()}, and " }}there is a ${p.kind} ${p.name} here from $from. One of them needs another name") }
+                if !own && (p.name != wanted.name || p.kind != "part" && !stays(p.kind)) { fail wrong("${if k.who.is_empty() { "" } else { "${k.who[0]} needs ${p.called()}, and " }}there is a ${p.kind} ${p.name} here from $from. One of them needs another name") }
                 if !own { say("The ${p.name} you have is from $from.\n") }
             }
             if have.any({ h => h.name == p.name }) && now is .None { fail wrong("${p.name} is something else on the shelf now. It is a ${p.kind}") }
@@ -157,6 +167,15 @@ fn fetch_all(root: str, stock: Stock, wanted: Package, agents: Vec<str>) -> u8 n
 /// One that is in the cache now goes into the home. An empty `folder` stands for a part that is here, and is only given to one more agent.
 @inline(never)
 fn bring(root: str, shelf: str, p: Package, folder: str, agent: str) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
+    if stays(p.kind) {
+        let note = note_of(shelf, p, (stayer_in(folder, p.name)?).1)
+        let now = part_of(root, p.name)
+        if now is .Some(t) { keep(root, t)? }
+        let same = now is .Some(t) && t.came() is .Some(c) && c.shelf == shelf
+        let how = hand_over(if same { ["update", p.name.clone(), "$folder/${p.name}", note] } else { ["add", "$folder/${p.name}", agent.clone(), note] })?
+        if part_of(root, p.name) is .Some(t) { tidy(root, t)? }
+        return how
+    }
     if p.kind != "part" {
         tell(folder, p)?
         let now = there(root, p.kind, p.name, agent)
@@ -226,7 +245,7 @@ priv fn place(root: str, now: Option<Thing>, to: Thing, from: str, shelf: str, p
 fn path_in(line: str) -> str { line[(line.find(" ") ?? return "") + 1..].clone() }
 
 /// Those who have a part, switched on or not, or the agent whose skill it is.
-fn holders(root: str, t: Thing) -> Vec<str> needs { std.sys.Fs } { if t.agent != "" { [t.agent.clone()] } else { [a.clone() for a in agents_in(root) if mark_in(root, a, t.name) is .Some(_)] } }
+fn holders(root: str, t: Thing) -> Vec<str> needs { std.sys.Fs } { if t.agent != "" { [t.agent.clone()] } else if stays(t.kind) { [] } else { [a.clone() for a in agents_in(root) if mark_in(root, a, t.name) is .Some(_)] } }
 
 @inline(never)
 fn update(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {

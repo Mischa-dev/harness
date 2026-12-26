@@ -50,6 +50,8 @@ linear struct Errand { up: Wire, letter: Letter, until: u64 }
 
 linear struct Kept {
     place: Place
+    /// 1, or how many times sooner everything is due. Tests can't wait for minutes.
+    haste: u64
     mark: str
     manifest: Manifest
     values: Vec<(str, str)>
@@ -91,9 +93,9 @@ linear struct Kept {
     left_out: u64
 }
 
-fn Kept.new(root: str, name: str) -> Kept {
+fn Kept.new(root: str, name: str, haste: u64) -> Kept {
     Kept {
-        place: Place { root: root.clone(), name: name.clone() }, mark: "", manifest: Manifest {}, values: [], broker_text: "", seen: "", keys: "", stage: .Stopped, why: "", since: 0, until: 0, pause: 0, ends: 0,
+        place: Place { root: root.clone(), name: name.clone() }, haste, mark: "", manifest: Manifest {}, values: [], broker_text: "", seen: "", keys: "", stage: .Stopped, why: "", since: 0, until: 0, pause: 0, ends: 0,
         child: Vec.new_linear<std.sys.IoChild>(), said: Vec.new_linear<Pipe>(), broker: Vec.new_linear<std.sys.IoChild>(), broker_said: Vec.new_linear<Pipe>(),
         door: Vec.new_linear<Watch>(), guests: Vec.new_linear<Guest>(), news: Vec.new_linear<Wire>(), stale: true, waits: [], given: [], errands: Vec.new_linear<Errand>(), flow: Flow {}, heard: 0,
         probe: Vec.new_linear<Wire>(), probe_at: 0, probe_until: 0, missed: 0, up: false, late: "", noted: 0, noted_at: 0, left_out: 0,
@@ -370,6 +372,12 @@ priv fn Kept.listen(mut k: Kept, now: u64, mut e: Ear) -> u64 needs { Machine } 
 priv fn Kept.does(mut k: Kept, i: u64, line: Vec<u8>, now: u64, mut e: Ear) needs { Machine } {
     match judge(k.place.name, reached(k.place.root, value_of(k.values, "to")), line) {
         .Bring { line, key, answer } => {
+            // While an agent gets another name, or right after its owner named another, what somebody wrote waits for the channel to start with that.
+            let same = as_lines(k.place.values(k.manifest)) == as_lines(k.values)
+            if !same || !reached(k.place.root, value_of(k.values, "to")).all({ a => std.sys.Fs.exists("${k.place.root}/agents/$a") ?? false }) {
+                k.guests[i].wire.say("{\"key\":${std.json.encode(key)},\"trouble\":\"${if same { "nobody is there under that name just now" } else { "its settings were changed" }}\",\"later\":true}")
+                return
+            }
             k.guests[i].key = key.clone()
             k.guests[i].answer = answer.clone()
             let up = Wire.to("${k.place.root}/harness.sock", mut e)
@@ -464,10 +472,10 @@ priv fn Kept.hand_out(mut k: Kept, now: u64) needs { Machine } {
 priv fn Kept.answered(mut k: Kept, good: bool) needs { Machine } {
     std.mem.replace(mut k.probe, Vec.new_linear<Wire>()).drain_with { move w => w.close() }
     let now = std.sys.Clock.now()
-    if good { k.up = true; k.missed = 0; k.probe_at = now + LOOKS; return }
+    if good { k.up = true; k.missed = 0; k.probe_at = now + LOOKS / k.haste; return }
     if !k.up { k.probe_at = now + SECOND / 4; return }
     k.missed += 1
-    k.probe_at = now + LOOKS
+    k.probe_at = now + LOOKS / k.haste
     if k.missed >= MISSES { k.again("it runs and didn't answer $MISSES times in a row") }
 }
 
@@ -495,8 +503,8 @@ fn Kept.tick(mut k: Kept, mut e: Ear) -> u64 needs { Machine } {
         }
         .Runs => {}
     }
-    if !k.up && now - k.since > COMES { k.again(if k.manifest.kind == "channel" { "it didn't begin to listen within a minute" } else { "it didn't answer at its socket within a minute" }); return now }
-    if !k.up { next = k.since + COMES }
+    if !k.up && now - k.since > COMES / k.haste { k.again(if k.manifest.kind == "channel" { "it didn't begin to listen within a minute" } else { "it didn't answer at its socket within a minute" }); return now }
+    if !k.up { next = k.since + COMES / k.haste }
     if k.manifest.kind == "model" {
         if k.probe.is_empty() {
             if now >= k.probe_at {
@@ -506,7 +514,7 @@ fn Kept.tick(mut k: Kept, mut e: Ear) -> u64 needs { Machine } {
                     .Some(w) => {
                         w.output.push_str("GET /v1/models HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
                         k.probe.push_linear(move w)
-                        k.probe_until = now + COMES
+                        k.probe_until = now + COMES / k.haste
                     }
                     .None => k.answered(false)
                 }
@@ -551,8 +559,8 @@ fn Kept.tick(mut k: Kept, mut e: Ear) -> u64 needs { Machine } {
         k.guests[i].wire.wants(free && !waits && k.guests[i].wire.output.len() < 2 * MOST_LINE, mut e)
     }
     if !k.given.is_empty() {
-        if now - k.heard > SILENT { k.again("it says nothing while ${k.given.len()} messages wait"); return now }
-        next = sooner(next, k.heard + SILENT)
+        if now - k.heard > SILENT / k.haste { k.again("it says nothing while ${k.given.len()} messages wait"); return now }
+        next = sooner(next, k.heard + SILENT / k.haste)
     }
     next
 }

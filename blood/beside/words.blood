@@ -189,7 +189,10 @@ priv fn add(root: str, from: str, agent: str, note: str, how: str) needs { Machi
             if old_mark != "" && old_mark != mark { std.sys.Fs.write_atomic("$root/settings", std.bytes.of_str(with_line(text_at("$root/settings"), name, "$off$old_mark $mark")))? }
             if std.sys.Fs.exists(p.files())? { std.sys.Fs.exchange("$draft/beside/$name", p.files())? } else { std.sys.Fs.rename("$draft/beside/$name", p.files())? }
         }
-        std.sys.Fs.write_atomic("$root/settings", std.bytes.of_str(with_line(with_models(p, m, was, text_at("$root/settings"))?, name, "$off$mark")))?
+        let text = text_at("$root/settings")
+        let new = with_models(p, m, was, text)?
+        for x in models_of(text, name) { if !models_of(new, name).contains(x) { let_go(root, x)? } }
+        std.sys.Fs.write_atomic("$root/settings", std.bytes.of_str(with_line(new, name, "$off$mark")))?
     }
     let _ = settings
     say(if before { "$name is what it was before.\n" } else if was is .Some(_) && !again { "$name is new now.\n" } else { "$name is here now.\n" })
@@ -202,7 +205,7 @@ priv fn add(root: str, from: str, agent: str, note: str, how: str) needs { Machi
 }
 
 /// What it is waiting for, each as something to type.
-fn Place.lacks(p: Place, m: Manifest) -> Vec<str> needs { std.sys.Fs } {
+pub fn Place.lacks(p: Place, m: Manifest) -> Vec<str> needs { std.sys.Fs } {
     let (out, values): (Vec<str>, Vec<(str, str)>) = ([], p.values(m))
     for h in m.hosts {
         if h.key != "" && !(std.sys.Fs.exists(p.key(h.key)) ?? false) { let l = "harness part key ${p.name} ${h.key}"; if !out.contains(l) { out.push(l) } }
@@ -266,17 +269,31 @@ priv fn put_model(text: str, name: str, section: str) -> str {
     out
 }
 
-/// An agent that thinks with this model, or has it read what others wrote, or whose next one it is.
+/// Whoever can't do without this model: it is the first that they think with, or named for something else. One that has it for when the first is down
+/// loses only that, as with `harness model remove`.
 priv fn used_by(root: str, model: str) -> Option<str> needs { Machine } {
     let home = harness.home.Home.read(root) catch { _ => return .None }
     if home.models[0].name == model { return .Some("every agent without a `model` of its own") }
     for a in harness.host.agents_in(root) catch { _ => [] } {
-        let me: Option<harness.home.Agent> = try home.agent(a, std.sys.Clock.wall().ns / 1_000_000)
-        if me is .Some(me) && (me.all_models().contains(model) || me.helper == model) { return .Some(a.clone()) }
-        // One whose settings have a mistake may still mean it.
-        if me is .None && harness.settings.read("", text_at("$root/agents/$a/settings")).any({ s => (s.name == "model" || s.name == "helper" || s.name == "also") && s.value.split(" ").contains(model) }) { return .Some(a.clone()) }
+        for s in harness.settings.read("", text_at("$root/agents/$a/settings")) {
+            let w = s.value.split(" ")
+            if s.name == "model" && w[0] == model || (s.name == "helper" || s.name == "also") && w.contains(model) { return .Some(a.clone()) }
+        }
     }
     .None
+}
+
+/// Takes it from those who had it for when the first is down. Whoever calls this holds the lock.
+priv fn let_go(root: str, model: str) needs { Machine } fails { std.sys.IoError } {
+    for a in harness.host.agents_in(root)? {
+        let file = "$root/agents/$a/settings"
+        let (out, changed) = ("", false)
+        for l in text_at(file).lines() {
+            let w = [w.clone() for w in l.trim().split(" ") if w != ""]
+            if w.len() > 2 && w[0] == "model" && w[2..].any({ x => x == model }) { w.retain { x => x != model }; out.push("${std.text.join(w, " ")}\n"); changed = true } else { out.push("$l\n") }
+        }
+        if changed { std.sys.Fs.write_atomic(file, std.bytes.of_str(out))? }
+    }
 }
 
 /// The harness looks at its settings, and starts or stops what looks after these.
@@ -314,6 +331,11 @@ priv fn how_is(p: Place) -> str needs { Machine } {
 }
 
 /// Whoever has just agreed wants to know if it works.
+/// Until it has ended and what is in memory for it is away.
+priv fn wait_gone(p: Place) needs { Machine } {
+    for _ in 0..500u64 { if !(std.sys.Fs.exists(p.run()) ?? false) || !harness.line.answers("${p.root}/harness.sock") { return }; std.sys.Clock.sleep(std.time.millis(20)) }
+}
+
 priv fn wait_for(p: Place) -> str needs { Machine } {
     if !harness.line.answers("${p.root}/harness.sock") { return how_is(p) }
     for _ in 0..100u64 {
@@ -412,6 +434,7 @@ priv fn switch(p: Place, on: bool) needs { Machine } fails { Wrong, std.sys.IoEr
         std.sys.Fs.write_atomic("${p.root}/settings", std.bytes.of_str(with_line(text_at("${p.root}/settings"), p.name, "${if on { "" } else { "off " }}${l.mark}")))?
     }
     ring(p.root)
+    if !on { wait_gone(p) }
     say(if on { "${wait_for(p)}\n" } else { "${p.name} is off, and everything of it is still there.\n" })
 }
 
@@ -429,11 +452,12 @@ priv fn remove(root: str, name: str) needs { Machine } fails { Wrong, std.sys.Io
         defer std.sys.Fs.close_quiet(move lock)
         let text = text_at("$root/settings")
         let gone = models_of(text, name)
+        for x in gone { let_go(root, x)? }
         std.sys.Fs.write_atomic("$root/settings", std.bytes.of_str(with_line(if gone.is_empty() { text } else { without_models(text, gone) }, name, "")))?
     }
     ring(root)
     // It has to be gone before its folder is, or it would write there again.
-    for _ in 0..100u64 { if !(std.sys.Fs.exists(p.run()) ?? false) || !harness.line.answers("$root/harness.sock") { break }; std.sys.Clock.sleep(std.time.millis(100)) }
+    wait_gone(p)
     let (files, bytes) = (0u64, 0u64)
     for f in std.sys.Fs.list(p.data()) catch { _ => [] } { let s: Option<std.sys.Stat> = try std.sys.Fs.stat("${p.data()}/${f.name}"); if s is .Some(s) && !(s.kind is .Other) { files += 1; bytes += s.len } }
     let keys = [k.name.clone() for k in std.sys.Fs.list("$root/keys/$name") catch { _ => [] }]

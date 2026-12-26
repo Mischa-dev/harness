@@ -29,7 +29,7 @@ layer Broker.Of(root: str): Broker needs { std.os.Libc, std.sys.Fs, std.sys.Proc
 
     fn beside(again: bool) {
         let _: Result<(), std.sys.IoError> = other.with_mutex { mut all => try {
-            if again && all.is_empty() || !all.is_empty() && all[0].try_wait()? is .None || !names_beside(root) { return .Ok(()) }
+            if again && all.is_empty() || !all.is_empty() && all[0].try_wait()? is .None || !names_beside(root, false) { return .Ok(()) }
             let dead = std.mem.replace(mut all, Vec.new_linear<std.sys.IoChild>())
             dead.drain_with { move c => std.sys.IoChild.abort(move c) }
             let command = std.sys.command(beside("harness-beside")?)
@@ -52,11 +52,11 @@ layer Broker.Of(root: str): Broker needs { std.os.Libc, std.sys.Fs, std.sys.Proc
     }
 }
 
-fn names_beside(root: str) -> bool needs { std.sys.Fs } { let text = "\n${std.text.from_utf8_lossy(std.sys.Fs.read("$root/settings") catch { _ => return false })}"; text.contains("\nbeside ") }
+fn names_beside(root: str, off: bool) -> bool needs { std.sys.Fs } { std.text.from_utf8_lossy(std.sys.Fs.read("$root/settings") catch { _ => return false }).lines().any({ l => l.starts_with("beside ") && (off || !l.contains(" off ")) }) }
 
 /// Has `harness-beside` say how those are that stay. True without any.
 fn ask_beside(root: str, word: str) -> bool needs { Plain } fails { std.sys.IoError } {
-    if !names_beside(root) { return true }
+    if !names_beside(root, true) { return true }
     let command = std.sys.command(beside("harness-beside")?)
     std.sys.arg(mut command, word)
     let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Inherit, stderr: .Inherit, ..std.sys.SpawnOptions.piped() })?

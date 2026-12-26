@@ -74,6 +74,7 @@ fn take(shelf: Shelf, p: Package) -> str needs { Machine } fails { Wrong } {
         std.sys.Fs.remove_tree(draft)?
         put(files, draft)?
         if p.kind == "part" { let _ = part_in(draft, p.name)? }
+        if stays(p.kind) && (stayer_in(draft, p.name)?).0.kind != p.kind { fail wrong("${p.called()} can't be taken: it says itself that it is something else than a ${p.kind}") }
         std.sys.Fs.rename(draft, at)?
     } catch { std.sys.IoError { path, kind } => { let _ = try std.sys.Fs.remove_tree(draft); fail wrong("$path: ${kind.message()}") }, e => { let _ = try std.sys.Fs.remove_tree(draft); fail e } }
     at
@@ -103,6 +104,7 @@ fn why_not(p: Package, files: [harness.pack.File]) -> Option<str> {
     let (script, folder) = (has.contains("${p.name}.js"), has.contains("${p.name}/${harness.parts.MANIFEST}"))
     match p.kind {
         "part" => if script == folder || script && files.any({ f => f.path.starts_with("${p.name}/") }) { .Some("there is no part in it") } else if !has.contains("${p.name}.says") { .Some("its author didn't write down what it asks for") } else { .None }
+        "channel" | "model" => if has.contains("${p.name}/${harness.beside.MANIFEST}") { .None } else { .Some("there is no ${harness.beside.MANIFEST} in it") }
         "skill" => if has.contains("${p.name}/SKILL.md") { .None } else { .Some("there is no SKILL.md in it") }
         _ => if files.len > 1 { .None } else { .Some("there is nothing in it") }
     }
