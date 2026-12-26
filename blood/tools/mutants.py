@@ -195,11 +195,18 @@ MUTANTS = [
     ("tests that were left out count", "hands/proof.blood", "n = n.saturating_sub(number_after(l, \"skipped=\"))", "n = n"),
     ("where a link leads doesn't count", "hands/proof.blood", "\"link $head ${target.len()} $target\\n\"", "\"link $head\\n\""),
     ("a check may do what the owner forbids", "hands/proof.blood", "if there.refusal(.RunCommand { program: command[0].clone(), args: command[1..].to_vec() }) is .Some(why) {", "if there.refusal(.ReadPath(\".\")) is .Some(why) {"),
-    ("a work area may be around the home", "walls/policy.blood", "if starts_with(a.real, base) && !is_for_work(a.name) { return true }", ""),
-    ("a work area may be anywhere in the home", "walls/policy.blood", "            if !is_for_work(name) { return true }\n", ""),
-    ("where a link in the home leads doesn't matter", "home/home.blood", "        if e.kind is .Symlink { out.push(", "        if false { out.push("),
+    ("a work area may be around the home", "walls/policy.blood", "if is_in(a.real, base) && !is_for_work(a.name) { return true }", ""),
+    ("a work area may be anywhere in the home", "walls/policy.blood", "if is_in(base, a.real) && !is_for_work(", "if false && !is_for_work("),
+    ("where a link in the home leads doesn't matter", "home/home.blood", "        if e.kind is .Symlink { stands_at(", "        if false { stands_at("),
     ("a folder with keys may be worked in", "home/home.blood", "!l.starts_with(\"key_file \") && !l.starts_with(\"token_file \")", "true"),
+    ("a link that comes later doesn't matter", "home/home.blood", "text.push(\" ${s.changed.ns}\")", "text.push(\" +\")"),
     ("the sandbox starts around a home", "hands/command.blood", "    if h.refusal(.ReadPath(root.clone())) is .Some(why) { fail problem(\"nothing was run: $why\") }\n", ""),
+    ("two may have one life", "store/lives.blood", "if has != \"\" && has != name { return has }", ""),
+    ("a life that nobody has wakes whoever is called like it", "store/lives.blood", "if l.of(name) == life { name } else { \"\" }", "name"),
+    ("somebody new gets what the last one of that name knew", "host/lives.blood", "&& !harness.store.Shelf.has(kind)? { return kind", "{ return kind"),
+    ("a folder renamed while it runs takes the life along", "host/lives.blood", "harness.store.Shelf.life(life) == life && harness.store.Shelf.has(life)?", "false"),
+    ("one that is awake is renamed", "host/board.blood", "if b.is_busy(name) { return .None }", ""),
+    ("one who was renamed twice isn't found by the first name", "host/board.blood", "{ b.renamed.insert(n.clone(), to.clone()) } }", "{} }"),
 ]
 
 

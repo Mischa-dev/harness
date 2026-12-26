@@ -10,6 +10,7 @@ A home is a folder, `~/.harness` unless `HARNESS_HOME` names another. Everything
 - [`servers`](#servers): MCP servers
 - `people` and `channels/`: [channels.md](channels.md)
 - `agents/NAME/agent.md`: who the agent is, in plain words. It isn't a list of settings
+- `agents/NAME/life`: the name of its life in `store/`, which the harness writes. Without it that is NAME. In a copy of the folder that you made by hand, delete it
 - `agents/NAME/skills/`: [building.md](building.md#3-teach-her)
 
 ## `settings`

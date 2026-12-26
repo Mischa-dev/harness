@@ -144,6 +144,7 @@ A text over 4,000 bytes has `"cut":true`. **`entry`** with `"n":N` gives the `th
 | `"change":"accept","why":"only a draft"` | Take her last work as it is, although it wasn't verified. What was found stays as it is |
 | `"change":"allow","call":7` | Say yes to call 7, which waits for one, and never be asked for the same tool with the same arguments again. With `"any":true` for every call of this tool. It becomes an `allow` line in her settings |
 | `"change":"copy","to":"bea"` | A new agent with her life so far, or with `"before":N` the part before thing number N. `harness copy` gets the folder ready first, so use that. What was wiped is gone from the copy too |
+| `"change":"rename","to":"bea"` | Another name for her, with all she knows. It waits up to 10 seconds until she rests. Whoever watches `ada` has to watch `bea` from then on |
 | `"change":"begin","notes":[{"key":"tea","text":"likes it green"}]` | A new agent that knows this much. `harness import` uses it, and gets the folder ready first |
 
 Nothing else of what she may do, spend and reach can be changed here. That is in her settings, which are files of yours.

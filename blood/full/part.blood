@@ -44,6 +44,7 @@ pub fn part_program() -> u8 needs { Machine } {
             "check-home" => if check(root)? { 0 } else { 1 }
             "review" if given == 2 => { review(root, args[1])?; 0 }
             "remove-agent" if given == 2 => { remove(root, args[1])?; 0 }
+            "rename-agent" if given == 3 => { rename_agent(root, args[1], args[2])?; 0 }
             "new" if given == 3 && !args[2].starts_with("--") => unpack(root, args[1], args[2])?
             _ => part_command(root, args)?
         }

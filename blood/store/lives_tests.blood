@@ -1,0 +1,38 @@
+/// Who has which life. Two agents must never have the same one.
+namespace harness.store
+
+/// Everything that can be said about these, one after the other, five times.
+test "whatever is said about lives, nobody has the life of somebody else" {
+    let agents = ["a", "b", "c"]
+    let lives = ["", "a", "b", "x", NO_LIFE]
+    let ways = agents.len() * lives.len()
+    let (count, given) = (ways * ways * ways * ways, 0u64)
+    for i in 0..count {
+        let (l, left) = (Lives.none(), i)
+        for _ in 0..4u64 {
+            let (who, life) = (agents[left % 3].clone(), lives[left / 3 % 5].clone())
+            left = left / ways
+            let before = [l.of(n) for n in agents]
+            let has = l.give(who, life)
+            if has != "" { assert has != who && [l.of(n) for n in agents] == before; continue }
+            if life != "" && life != NO_LIFE { assert l.of(who) == life; given += 1 }
+            for n in agents { if n != who && !before.contains(l.of(n)) { assert l.of(n) == n || l.of(n) == "$NO_LIFE$n" } }
+        }
+        for n in agents {
+            let life = l.of(n)
+            for m in agents { assert m == n || l.of(m) != life }
+            if life.starts_with(NO_LIFE) { continue }
+            assert l.who(life) == n && l.who("$life/2") == "$n/2" && l.who("$life:k") == "$n:k"
+        }
+        // A life that nobody has isn't taken for that of whoever is called like it.
+        for life in ["a", "b", "c", "x"] { let who = l.who(life); assert who == "" || l.of(who) == life }
+    }
+    assert given > count
+}
+
+test "workers and those of one kind go with their life" {
+    let l = Lives.none()
+    assert l.give("bea", "ada") == ""
+    assert [l.of(n) for n in ["bea", "bea/1/2", "bea:k", "bee", "ada", "ada/1"]] == ["ada", "ada/1/2", "ada:k", "bee", "\nada", "\nada/1"]
+    assert l.those(["ada/1", "bea", "bee"]) == ["bea/1", "bee"]
+}
