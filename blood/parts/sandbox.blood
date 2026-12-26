@@ -176,26 +176,34 @@ priv fn harness.child.Talk.run_play(mut t: harness.child.Talk, g: Program, first
 priv fn within(path: str, folder: str) -> bool { path == folder || path.starts_with("$folder/") }
 
 priv fn start(mut t: harness.child.Talk, g: Program) -> str needs { std.sys.Fs, std.sys.Process } fails { Broken } {
-    if !(std.sys.Fs.exists(g.fence.bwrap) ?? false) {
-        fail Broken { why: "it is a program, and programs only run in a sandbox. Bubblewrap isn't installed at `${g.fence.bwrap}`" }
+    let args = cage(g.fence, g.run, g.megabytes, "it is a program", [])?
+    // The owner agreed to what was there then.
+    if Found.in_folder(g.folder, true)?.seen != g.stamp { fail Broken { why: "its files were changed just now" } }
+    t.start(g.fence.bwrap, args, [], g.folder, true) catch { std.sys.IoError { kind, .. } => fail Broken { why: "the sandbox can't start: ${kind.message()}" } }
+    ""
+}
+
+/// What bubblewrap is told for a program in the folder that it is started in. `more` is what this one gets besides, before the rest of what it sees
+/// can't be changed any more.
+pub fn cage(fence: Fence, run: Vec<str>, megabytes: u64, what: str, move more: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { Broken } {
+    if !(std.sys.Fs.exists(fence.bwrap) ?? false) {
+        fail Broken { why: "$what, and programs only run in a sandbox. Bubblewrap isn't installed at `${fence.bwrap}`" }
     }
     let limit = ""
     for p in PRLIMIT { if limit == "" && (std.sys.Fs.exists(p) ?? false) { limit = p.clone() } }
-    if limit == "" { fail Broken { why: "it is a program, and those only run with limits. `prlimit` from util-linux isn't installed" } }
-    // The owner agreed to what was there then.
-    if Found.in_folder(g.folder, true)?.seen != g.stamp { fail Broken { why: "its files were changed just now" } }
+    if limit == "" { fail Broken { why: "$what, and those only run with limits. `prlimit` from util-linux isn't installed" } }
     let places = PLACES.clone()
     let seen = SYSTEM.split(":")
-    for s in g.fence.shows.split(":") { if s != "" { seen.push(s.clone()); places.push(":$s/bin:$s") } }
-    if !g.run[0].contains("/") { find_program(g.run[0], places, seen)? }
+    for s in fence.shows.split(":") { if s != "" { seen.push(s.clone()); places.push(":$s/bin:$s") } }
+    if !run[0].contains("/") { find_program(run[0], places, seen)? }
     let args = WALLS.split(" ")
     args.push(places)
     for s in seen { args.append_move(["--ro-bind-try", s.clone(), s.clone()]) }
+    args.append_move(move more)
     // Its first process shows how it was started. So where the owner has things isn't said there.
-    args.append_move("--ro-bind . /part --remount-ro / --chdir /part -- $limit --data=${g.megabytes << 20} --nproc=1024 --core=0 --nofile=256: --".split(" "))
-    args.append_cloned(g.run)
-    t.start(g.fence.bwrap, args, [], g.folder, true) catch { std.sys.IoError { kind, .. } => fail Broken { why: "the sandbox can't start: ${kind.message()}" } }
-    ""
+    args.append_move("--ro-bind . /part --remount-ro / --chdir /part -- $limit --data=${megabytes << 20} --nproc=1024 --core=0 --nofile=256: --".split(" "))
+    args.append_cloned(run)
+    args
 }
 
 /// It has to be where a part can see it, and not only a link that leads out of there.

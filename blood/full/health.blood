@@ -96,6 +96,11 @@ fn health(root: str, limits: Limits) -> Vec<Finding> needs { Plain, Disks } {
         return out
     } }
     if runs && address_of(home) is .Unix(at) && !answers(at) { out.push(.{ check: "broker", level: .Wrong, what: "the program that holds the keys doesn't answer, so no model can be asked" }) }
+    if runs { for l in text_in("$root/beside/.run/state").lines() {
+        let w = l.split("\t")
+        // `starts` is only for a moment, and one that its owner switched off isn't wrong.
+        if w.len() == 4 && w[1] != "runs" && w[1] != "starts" && !w[3].starts_with("it is switched off") { out.push(.{ check: "beside", level: .Wrong, what: "${w[0]} doesn't work: ${w[3]}. `harness part log ${w[0]}`", short: "one that stays doesn't work" }) }
+    } }
     let names = harness.host.agents_in(root) catch { _ => { out.push(.{ check: "store", level: .Wrong, what: "$root/agents can't be read", short: "the agents can't be read" }); return out } }
     for n in names {
         waiting_to_go_out(root, n, limits, mut out)

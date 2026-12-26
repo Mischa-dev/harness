@@ -104,7 +104,7 @@ priv fn several(broker: harness.net.Address, p: harness.wire.Profile, requests: 
 
 priv fn send_to(broker: harness.net.Address, p: harness.wire.Profile, r: harness.core.Request) -> harness.net.Pending
     needs { harness.net.Host } fails { harness.agent.NoAnswer } {
-    harness.net.send_off(.{ address: broker.clone() }, p, r) catch {
+    harness.net.send_off(.{ address: broker.toward(p) }, p, r) catch {
         harness.net.Cancelled {} => fail harness.agent.NoAnswer { why: .Interrupted }
         std.sys.IoError { .. } => fail harness.agent.NoAnswer { why: .Busy }
         f => fail harness.mind.no_answer(f)

@@ -1,0 +1,15 @@
+{
+  "api": 1,
+  "kind": "channel",
+  "about": "Letters on Loft, both ways, with questions you answer there",
+  "version": "1.0.0",
+  "run": ["python3", "main.py"],
+  "test": ["python3", "test.py"],
+  "megabytes": 512,
+  "hosts": {
+    "loft": {"at": "{server}", "key": "pass", "header": "x-loft-key"}
+  },
+  "settings": {
+    "server": "the address of your Loft, such as https://loft.example"
+  }
+}

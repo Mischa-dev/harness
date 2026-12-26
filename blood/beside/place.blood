@@ -1,0 +1,134 @@
+/// Where everything of one of these is, and what the owner's settings say about it.
+///
+/// ```text
+/// beside/NAME/            its files, which it sees and can't change
+/// beside/NAME.agreed      what its owner said yes to
+/// beside/NAME.settings    what its owner set, as `WORD VALUE`
+/// beside/NAME.data/       its own, to write into
+/// beside/NAME.log         what it wrote to its output
+/// beside/.run/NAME/       its broker's settings, `door/` with the sockets that it gets, and `model`, the name of a model's socket for the harness
+/// keys/NAME/KEY           the keys, which only its broker reads
+/// channels/NAME/          that this is there makes `NAME:` an address
+/// ```
+namespace harness.beside
+
+pub struct Place { pub root: str, pub name: str }
+
+pub fn Place.files(p: Place) -> str { "${p.root}/beside/${p.name}" }
+pub fn Place.agreed(p: Place) -> str { "${p.files()}.agreed" }
+pub fn Place.settings(p: Place) -> str { "${p.files()}.settings" }
+pub fn Place.data(p: Place) -> str { "${p.files()}.data" }
+pub fn Place.log(p: Place) -> str { "${p.files()}.log" }
+fn Place.run(p: Place) -> str { "${p.root}/beside/.run/${p.name}" }
+fn Place.door(p: Place) -> str { "${p.run()}/door" }
+pub fn Place.key(p: Place, key: str) -> str { "${p.root}/keys/${p.name}/$key" }
+/// Where a model takes its calls, and where the harness finds that.
+fn Place.socket(p: Place) -> str { "${p.data()}/model.sock" }
+fn Place.called(p: Place) -> str { "${p.run()}/model" }
+
+/// A line `beside NAME MARK` of the main settings, or `beside NAME off MARK`.
+pub struct Listed { pub name: str, pub mark: str, pub off: bool = false }
+
+pub fn listed_in(values: Vec<str>) -> Vec<Listed> {
+    let out: Vec<Listed> = []
+    for v in values {
+        let w = v.split(" ")
+        if out.any({ l => l.name == w[0] }) || !harness.parts.is_name(w[0]) { continue }
+        let off = w.len() > 1 && w[1] == "off"
+        out.push(Listed { name: w[0].clone(), off, mark: if off { if w.len() > 2 { w[2].clone() } else { "" } } else if w.len() > 1 { w[1].clone() } else { "" } })
+    }
+    out
+}
+
+pub fn listed(root: str) -> Vec<Listed> needs { std.sys.Fs } {
+    let all = harness.settings.read("", text_at("$root/settings"))
+    listed_in([s.value.clone() for s in all[..harness.settings.next_block(all, "model", 0)] if s.name == "beside"])
+}
+
+pub fn Place.line(p: Place) -> Option<Listed> needs { std.sys.Fs } { for l in listed(p.root) { if l.name == p.name { return .Some(l.clone()) } }; .None }
+
+/// Empty if there is nothing.
+pub fn text_at(path: str) -> str needs { std.sys.Fs } { let bytes: Option<Vec<u8>> = try std.sys.Fs.read(path); if bytes is .Some(b) { std.text.from_utf8_lossy(b) } else { "" } }
+
+/// Its files as they are now, and what they say it is.
+pub fn found_at(folder: str, all: bool) -> (harness.parts.Found, Manifest) needs { std.sys.Fs } fails { Wrong } {
+    let found = harness.parts.Found.in_folder(folder, all) catch { harness.parts.Broken { why, .. } => fail wrong(why) }
+    if !found.files.any({ f => f.path == MANIFEST }) { fail wrong("there is no $MANIFEST in $folder") }
+    (found, Manifest.read(text_at("$folder/$MANIFEST"))?)
+}
+
+pub fn mark_at(folder: str) -> str needs { std.sys.Fs } {
+    let mark: Result<str, harness.parts.Broken> = try { harness.parts.Found.in_folder(folder, true)?.mark()? }
+    mark.ok() ?? ""
+}
+
+/// What the owner set, and only what it asks for. `to` is every channel's.
+fn Place.values(p: Place, m: Manifest) -> Vec<(str, str)> needs { std.sys.Fs } {
+    let out: Vec<(str, str)> = []
+    for s in harness.settings.read("", text_at(p.settings())) { if (m.settings.any({ x => x.0 == s.name }) || m.kind == "channel" && s.name == "to") && !out.any({ o => o.0 == s.name }) { out.push((s.name.clone(), s.value.clone())) } }
+    out
+}
+
+fn value_of(values: Vec<(str, str)>, name: str) -> str { for v in values { if v.0 == name { return v.1.clone() } }; "" }
+
+/// What its broker is told: these hosts and these keys, and nothing of the owner's others. Fails with what its owner still has to do.
+fn Place.broker(p: Place, m: Manifest) -> str needs { std.sys.Fs } fails { Wrong } {
+    if m.hosts.is_empty() { return "" }
+    let out = "socket ${p.door()}/broker.sock\n"
+    let values = p.values(m)
+    for h in m.hosts {
+        let at = if h.setting() is .Some(s) {
+            let v = value_of(values, s)
+            if v == "" { fail wrong("it needs the setting `$s`: harness part set ${p.name} $s ADDRESS") }
+            if !is_address(v) { fail wrong("its setting `$s` isn't an address such as https://chat.example") }
+            v
+        } else { h.at.clone() }
+        out.push("\nroute ${h.name}\nupstream $at\n")
+        if h.key == "" { out.push("key_header x-no-key\nkey_file ${p.run()}/none\n") } else {
+            if !(std.sys.Fs.exists(p.key(h.key)) ?? false) { fail wrong("it needs its key `${h.key}`: harness part key ${p.name} ${h.key}") }
+            out.push(if h.path == "" { "key_header ${h.header}\n" } else { "key_path ${h.path}\n" })
+            out.push("key_file ${p.key(h.key)}\n")
+        }
+        for l in h.more { out.push("header $l\n") }
+    }
+    out
+}
+
+/// Another one after its owner put a new key there.
+fn Place.key_times(p: Place, m: Manifest) -> str needs { std.sys.Fs } {
+    let out = ""
+    for h in m.hosts { if h.key != "" { let s: Option<std.sys.Stat> = try std.sys.Fs.stat(p.key(h.key)); if s is .Some(s) { out.push("${s.inode} ${s.modified.ns} ") } } }
+    out
+}
+
+/// The section of the main settings for each model that it offers.
+pub fn Manifest.sections(m: Manifest, name: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for o in m.models {
+        let text_ = "model ${o.name}\nformat openai\npath beside:$name/v1/chat/completions\nid ${o.id}\n"
+        for l in o.lines { text_.push("${l.0} ${l.1}\n") }
+        out.push((o.name.clone(), text_))
+    }
+    out
+}
+
+/// The models of these settings that go to `name`.
+pub fn models_of(text_: str, name: str) -> Vec<str> {
+    let (out, now): (Vec<str>, str) = ([], "")
+    for s in harness.settings.read("", text_) { if s.name == "model" { now = s.value.clone() } else if s.name == "path" && now != "" && s.value.starts_with("beside:$name/") { out.push(now.clone()) } }
+    out
+}
+
+/// The settings without these models. A note or an empty line above the next one stays with that one.
+pub fn without_models(text_: str, gone: Vec<str>) -> str {
+    let (out, held, skips) = ("", "", false)
+    for l in text_.lines() {
+        let line = l.trim()
+        if line == "" || line.starts_with("#") { held.push("$l\n"); continue }
+        if line.starts_with("model ") { skips = gone.contains(line[6..].trim()); if skips { out.push(held); held = ""; continue } }
+        if !skips { out.push("$held$l\n") }
+        held = ""
+    }
+    if !skips { out.push(held) }
+    "${out.trim_end()}\n"
+}

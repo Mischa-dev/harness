@@ -67,6 +67,8 @@ jobs:
       # Agents from Git, killed at every step and from hostile repositories. Each program that is started is seen by strace.
       - run: python3 agents/test.py
       - run: python3 full/desk.py
+      # Channels and models that somebody packed: what they can't do, and what is left when any of it is killed at any moment.
+      - run: python3 full/beside.py
       - run: python3 tools/shelf.py --check
       # Nobody gets away with saying that work is done.
       - run: python3 proof/test.py
@@ -118,6 +120,7 @@ jobs:
       # Editors, programs that expect a model, and agents of others.
       - run: python3 packs/protocols/test.py
       - run: python3 sdk/tests/sdks.py
+      - run: python3 sdk/tests/beside.py
       # Research and a browser, with sites and answers of our own. Those with the browser need a Chromium and say so where there is none.
       - run: for t in test_forms test_library test_browser test; do python3 packs/research/tests/$t.py || exit 1; done
       # Mail, calendar and documents, with servers that are only pretended.

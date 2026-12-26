@@ -89,7 +89,7 @@ What comes back always has `"from"`: the name of the agent or worker, or `""` if
 | `{"paused":"…"}` | She stopped because a limit was reached, and waits for `resume` |
 | `{"resting":true,"today":12000,"total":90000,"context":2100,"workers":0}` | She is done for now. What today and everything cost, tokens in the last request, and workers that go on |
 | `{"part":"guard","broke":"…"}` | A part of hers failed, and why. If it watches over calls, none goes through until that is put right, so show this |
-| `{"trouble":"…"}` | Something you asked for didn't work, or something is wrong with an agent, such as her settings. With `"key"` it is about your message with that key, which she won't get |
+| `{"trouble":"…"}` | Something you asked for didn't work, or something is wrong with an agent, such as her settings. With `"key"` it is about your message with that key, which she won't get. For a line with `by` there is no `key`, so send one such line at a time on a connection, or know it by its order |
 
 A question shows all of `with` before anyone can say yes. In a terminal, don't let a `y` count that was typed before the question was on the screen.
 
@@ -151,6 +151,8 @@ A text over 4,000 bytes has `"cut":true`. **`entry`** with `"n":N` gives the `th
 | `"change":"copy","to":"bea"` | A new agent with her life so far, or with `"before":N` the part before thing number N. `harness copy` gets the folder ready first, so use that. What was wiped is gone from the copy too |
 | `"change":"rename","to":"bea"` | Another name for her, with all she knows. It waits up to 10 seconds until she rests. Whoever watches `ada` has to watch `bea` from then on |
 | `"change":"begin","notes":[{"key":"tea","text":"likes it green"}]` | A new agent that knows this much. `harness import` uses it, and gets the folder ready first |
+
+`{"change":"beside"}`, about nobody, has the harness start what looks after [channels and models from packages](parts.md#channels-and-models), if the settings name one. `harness part` sends it.
 
 Nothing else of what she may do, spend and reach can be changed here. That is in her settings, which are files of yours.
 

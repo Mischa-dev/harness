@@ -1,0 +1,482 @@
+/// What an owner does with one of these. `harness-part` hands all of it over when it is about something that stays.
+namespace harness.beside
+
+const USAGE: str = """
+harness part new NAME channel|model    write a first one to start from
+harness part check FOLDER              look for mistakes in one, and see what it may do
+harness part test FOLDER               run its own test, in the sandbox
+harness part add FOLDER [AGENT]        look at it, and agree. With a channel, AGENT is who people reach there
+harness part key NAME KEY              give it a key that it asks for. The key is read from standard input
+harness part set NAME WORD [VALUE]     one of its settings. For a channel `to` says which agents people reach
+harness part log NAME                  what it wrote, and why it ended
+harness part off NAME                  stop it, and keep everything
+harness part on NAME                   and on again
+harness part update NAME [FOLDER]      see what is new in it, and agree
+harness part remove NAME               stop it, and take it away with its keys and data
+"""
+
+priv fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }
+
+/// `args` as after `harness part`.
+fn command(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
+    let given = args.len()
+    match if given == 0 { "" } else { args[0].clone() } {
+        "list" if given == 1 => list(root)
+        "status" if given == 1 => return status(root)
+        "faults" if given == 1 => { let all = faults(root); for f in all { say("$f\n") }; return if all.is_empty() { 0 } else { 1 } }
+        "check" if given == 2 => return check(root, args[1])?
+        "test" if given == 2 => return test_of(root, args[1])?
+        "add" if given > 1 && given < 5 => add(root, args[1], if given > 2 { args[2].clone() } else { "" }, if given == 4 { args[3].clone() } else { "" }, "add")?
+        "update" | "back" if given > 1 && given < 5 => {
+            let p = here(root, args[1])?
+            let from = if given > 2 { args[2].clone() } else { harness.parts.agreed_here(harness.parts.agreed_in(text_at(p.agreed())), "").from.clone() }
+            if from == "" || from.starts_with("shelf ") { fail wrong("say where the new ${p.name} is: harness part update ${p.name} FOLDER") }
+            add(root, from, "", if given == 4 { args[3].clone() } else { "" }, "${args[0]} ${p.name}")?
+        }
+        "show" if given == 2 => { let p = here(root, args[1])?; let (_, m) = found_at(p.files(), true)?; show(p.name, m); say("\n${how_is(p)}\n") }
+        "log" if given == 2 => log_of(here(root, args[1])?)
+        "set" if given == 3 || given == 4 => set(here(root, args[1])?, args[2], if given == 4 { args[3].clone() } else { "" })?
+        "key" if given == 3 => key(here(root, args[1])?, args[2])?
+        "off" | "on" if given == 2 => switch(here(root, args[1])?, args[0] == "on")?
+        "remove" if given == 2 => remove(root, args[1])?
+        _ => { std.sys.Stdio.eprintln(USAGE.trim_end()); return 2 }
+    }
+    0
+}
+
+priv fn here(root: str, name: str) -> Place needs { std.sys.Fs } fails { Wrong } {
+    let p = Place { root: root.clone(), name: name.clone() }
+    if !harness.parts.is_name(name) || !(std.sys.Fs.exists(p.files()) ?? false) { fail wrong("there is no channel or model called ${harness.line.plain(name)} here. `harness part` shows what there is") }
+    p
+}
+
+/// The lines that somebody agrees to, as they are noted.
+pub fn Manifest.noted(m: Manifest, name: str) -> Vec<str> { ["${l.0}\t${harness.line.spelled_line(l.1)}" for l in m.lines(name)] }
+
+priv fn show(name: str, m: Manifest) needs { std.sys.Stdio } {
+    say("$name, a ${m.kind}: ${harness.line.brief(harness.line.spelled_line(m.about))}\n")
+    let above = ""
+    for l in m.noted(name) {
+        let tab = l.find("\t") ?? 0
+        if l[..tab] != above { above = l[..tab].clone(); say("\n$above\n") }
+        say("  ${l[tab + 1..]}\n")
+    }
+}
+
+/// Waits for a yes, and for nothing like it, as with parts.
+priv fn agreed(question: str) needs { std.sys.Stdio, std.sys.Env } fails { Wrong } {
+    say("\n$question Type yes: ${std.sys.Env.var("HARNESS_ASKS") ?? ""}")
+    let typed = std.bytes.Bytes.new()
+    while !typed.view_of().any({ b => b == '\n' }) && typed.len() < 100 && (std.sys.Stdio.read_in_max(mut typed, 1) catch { _ => 0 }) > 0 {}
+    let words = std.text.from_utf8_lossy(typed.view_of()).trim().lower()
+    if words != "yes" && words != "y" { fail wrong("Nothing was changed.") }
+}
+
+/// The name that a folder gives.
+priv fn name_of(folder: str) -> str needs { std.sys.Fs } fails { Wrong, std.sys.IoError } {
+    let real = std.sys.Fs.resolve(folder)?
+    let name = real[(real.rfind("/") ?? 0) + 1..].clone()
+    if !harness.parts.is_name(name) { fail wrong("it takes its name from its folder, and `$name` can't be one. A name has small letters, digits, - and _") }
+    name
+}
+
+priv fn fence_in(root: str) -> harness.parts.Fence needs { std.sys.Fs } fails { Wrong } {
+    if !(std.sys.Fs.exists("$root/settings") ?? false) { return harness.parts.Fence { bwrap: "/usr/bin/bwrap", shows: "" } }
+    let home = harness.home.Home.read(root) catch { harness.settings.Problem { file, line, what } => fail wrong("$file:$line: $what") }
+    harness.parts.Fence { bwrap: home.bwrap.clone(), shows: home.programs.clone() }
+}
+
+/// A copy to look at and to try, so that nobody can change it in between. The caller takes it away.
+priv fn copied(from: str, name: str, to: str) -> (Place, Manifest, harness.parts.Found) needs { Machine } fails { Wrong, std.sys.IoError } {
+    let (found, _) = found_at(from, false)?
+    let p = Place { root: to.clone(), name: name.clone() }
+    std.sys.Fs.make_dir_all("$to/beside")?
+    found.put(p.files())?
+    let (now, m) = found_at(p.files(), true)?
+    (p, m, now)
+}
+
+priv fn draft_in(root: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let own = std.sys.Fs.exists("$root/settings") ?? false
+    "${if own { "$root/beside" } else { "${std.sys.Env.var("HOME") ?? "/root"}/.cache/harness" }}/.new-${std.sys.Process.pid()}"
+}
+
+priv fn check(root: str, folder: str) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
+    let draft = draft_in(root)
+    defer { let _ = try std.sys.Fs.remove_tree(draft) }
+    let name = name_of(folder)?
+    let (p, m, _) = copied(folder, name, draft)?
+    show(name, m)
+    for run in [m.run.clone(), m.tests.clone()] { if !run.is_empty() { let _ = cage_for(p, m, [], fence_in(root)?, run)? } }
+    say("\nNothing is wrong with it.\n")
+    if m.tests.is_empty() { say("It has no `test`. Those who look at it would like one.\n") }
+    0
+}
+
+/// Runs what its author wrote for that, in the very sandbox that it gets later, and without network or keys.
+priv fn test_of(root: str, folder: str) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
+    let draft = draft_in(root)
+    defer { let _ = try std.sys.Fs.remove_tree(draft) }
+    let (p, m, _) = copied(folder, name_of(folder)?, draft)?
+    if m.tests.is_empty() { fail wrong("its $MANIFEST has no `test`, such as [\"python3\", \"test.py\"]") }
+    let fence = fence_in(root)?
+    let args = cage_for(p, m, [], fence, m.tests)?
+    for f in [p.data(), "$draft/beside/.run", p.run(), p.door()] { std.sys.Fs.create_dir_mode(f, 0o700)? }
+    let command = std.sys.command(fence.bwrap)
+    for a in args { std.sys.arg(mut command, a) }
+    command.cwd = p.files()
+    command.env = .Some([])
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Inherit, stderr: .Inherit, ..std.sys.SpawnOptions.piped() })?
+    defer std.sys.IoChild.abort(move child)
+    match child.wait_within(600 * SECOND)? { .Some(.Code(n)) => n, .Some(_) => 1, .None => { std.sys.Stdio.eprintln("It took longer than 10 minutes, so it was ended."); 1 } }
+}
+
+/// Names that mean somebody else.
+priv const TAKEN: str = " agent worker owner "
+
+/// For `add`, and for `update NAME` and `back NAME`: shows it, asks, and puts it in its place in one step.
+@inline(never)
+priv fn add(root: str, from: str, agent: str, note: str, how: str) needs { Machine } fails { Wrong, std.sys.IoError } {
+    if !(std.sys.Fs.exists("$root/settings") ?? false) { fail wrong("there is no harness here yet. `harness init` makes one") }
+    let before = how.starts_with("back ")
+    let again = harness.parts.is_name(from) && !(std.sys.Fs.exists("$from/$MANIFEST") ?? false)
+    if again { let _ = here(root, from)? }
+    let name = if how == "add" { if again { from.clone() } else { name_of(from)? } } else { how.split(" ")[1].clone() }
+    let p = Place { root: root.clone(), name: name.clone() }
+    let draft = draft_in(root)
+    defer { let _ = try std.sys.Fs.remove_tree(draft) }
+    let (_, m, found) = copied(if again { p.files() } else { from }, name, draft)?
+    let mark = found.mark() catch { harness.parts.Broken { why, .. } => fail wrong(why) }
+    let (old, seen) = (harness.parts.agreed_in(text_at(p.agreed())), state_of(p))
+    let was: Option<Manifest> = if old.is_empty() { .None } else { let x: Option<(harness.parts.Found, Manifest)> = try found_at(p.files(), true); if x is .Some(x) { .Some(x.1.clone()) } else { .None } }
+    if was is .Some(w) && w.kind != m.kind { fail wrong("the $name you have is a ${w.kind}, and this is a ${m.kind}. harness part remove $name takes that away first") }
+    if was is .None && p.line() is .None {
+        if TAKEN.contains(" $name ") { fail wrong("`$name` means somebody else here. Its folder needs another name") }
+        if (std.sys.Fs.exists("$root/parts/$name") ?? false) || (std.sys.Fs.exists("$root/parts/$name.js") ?? false) { fail wrong("there is a part called $name already. One of them needs another name") }
+        if m.kind == "channel" && (std.sys.Fs.exists("$root/channels/$name") ?? false) { fail wrong("there is a channel called $name already, in $root/channels/$name. One of them needs another name") }
+    }
+    let agents = harness.host.agents_in(root)?
+    if agent != "" && m.kind != "channel" { fail wrong("a model is there for all agents: harness part add $from. Who uses it says `harness model use`") }
+    if agent != "" && !agents.contains(agent) { fail wrong("there is no agent called ${harness.line.plain(agent)}") }
+    // Before anybody is asked, everything that could stand in the way.
+    let settings = with_models(p, m, was, text_at("$root/settings"))?
+    let _ = cage_for(Place { root: draft.clone(), name: name.clone() }, m, [], fence_in(root)?, m.run)?
+    let now = if old.is_empty() { harness.parts.Agreed {} } else { harness.parts.agreed_here(old, mark_at(p.files())) }
+    let new = m.noted(name)
+    if was is .Some(_) && !again {
+        if now.mark == mark && p.line() is .Some(l) && l.mark == mark && (note == "" || note == now.from) { say("$name is up to date.\n"); return }
+        let ask = false
+        for l in new { if !now.lines.contains(l) { ask = true; say("new      ${harness.small.swap(l, "\t", ": ")}\n") } }
+        for l in now.lines { if !new.contains(l) { say("no more  ${harness.line.one_line(harness.small.swap(l, "\t", ": "))}\n") } }
+        if !ask { say("Its code is another, and what it may do stays the same.\n") }
+        if !before || ask { agreed("Take ${if before { "back" } else { "the new" }} $name?")? }
+    } else {
+        show(name, m)
+        agreed(if m.kind == "channel" { "Let it run, and believe what it says?" } else { "Let it run, and use what it answers?" })?
+    }
+    let came = if note != "" { note.clone() } else if again { now.from.clone() } else { std.sys.Fs.resolve(from)? }
+    {
+        let lock = harness.line.alone(root)?
+        defer std.sys.Fs.close_quiet(move lock)
+        if state_of(p) != seen || (found_at("$draft/beside/$name", true)?).0.seen != found.seen { fail wrong("something about $name was changed while this waited for your answer, so nothing was done. Say it again, and look once more") }
+        std.sys.Fs.write_atomic(p.agreed(), std.bytes.of_str(harness.parts.agreed_text([harness.parts.Agreed { mark: mark.clone(), from: came, lines: new }])))?
+        if m.kind == "channel" { std.sys.Fs.make_dir_all("$root/channels/$name")? }
+        if agent != "" && !text_at(p.settings()).split("\n").any({ l => l.starts_with("to ") }) { harness.line.put(p.settings(), "${text_at(p.settings())}to $agent")? }
+        // Both marks are good while the folder changes. So whatever ends this in the middle, one of them fits, and its owner agreed to both.
+        let old_mark = if p.line() is .Some(l) { l.mark.clone() } else { "" }
+        let off = if p.line() is .Some(l) && l.off { "off " } else { "" }
+        if !again {
+            if old_mark != "" && old_mark != mark { std.sys.Fs.write_atomic("$root/settings", std.bytes.of_str(with_line(text_at("$root/settings"), name, "$off$old_mark $mark")))? }
+            if std.sys.Fs.exists(p.files())? { std.sys.Fs.exchange("$draft/beside/$name", p.files())? } else { std.sys.Fs.rename("$draft/beside/$name", p.files())? }
+        }
+        let text = text_at("$root/settings")
+        let new = with_models(p, m, was, text)?
+        for x in models_of(text, name) { if !models_of(new, name).contains(x) { let_go(root, x)? } }
+        std.sys.Fs.write_atomic("$root/settings", std.bytes.of_str(with_line(new, name, "$off$mark")))?
+    }
+    let _ = settings
+    say(if before { "$name is what it was before.\n" } else if was is .Some(_) && !again { "$name is new now.\n" } else { "$name is here now.\n" })
+    let left = p.lacks(m)
+    if !left.is_empty() { say("\nIt still needs\n"); for l in left { say("  $l\n") } }
+    ring(root)
+    if left.is_empty() { say("${wait_for(p)}\n") }
+    if m.kind == "channel" && was is .None { say("\nWhoever may write says so in $root/people, such as\n\n  owner $name:YOUR-ACCOUNT\n") }
+    if m.kind == "model" && was is .None { for o in m.models { say("Try it with: harness model try ${o.name}\n") } }
+}
+
+/// What it is waiting for, each as something to type.
+pub fn Place.lacks(p: Place, m: Manifest) -> Vec<str> needs { std.sys.Fs } {
+    let (out, values): (Vec<str>, Vec<(str, str)>) = ([], p.values(m))
+    for h in m.hosts {
+        if h.key != "" && !(std.sys.Fs.exists(p.key(h.key)) ?? false) { let l = "harness part key ${p.name} ${h.key}"; if !out.contains(l) { out.push(l) } }
+        if h.setting() is .Some(s) && value_of(values, s) == "" { let l = "harness part set ${p.name} $s ADDRESS"; if !out.contains(l) { out.push(l) } }
+    }
+    if m.kind == "channel" && reached(p.root, value_of(values, "to")).is_empty() { out.push("harness part set ${p.name} to AGENT") }
+    out
+}
+
+/// Whatever an answer was given for.
+priv fn state_of(p: Place) -> str needs { std.sys.Fs } { "${mark_at(p.files())}\n${text_at(p.agreed())}\n${if p.line() is .Some(l) { l.mark } else { "" }}" }
+
+/// The main settings with its line, above the first model. An empty mark takes it away.
+pub fn with_line(text: str, name: str, mark: str) -> str {
+    let (out, line, done) = ("", "beside $name $mark\n", mark == "")
+    for l in text.lines() {
+        let w = l.trim().split(" ")
+        if w[0] == "beside" && w.len() > 1 && w[1] == name { if !done { out.push(line); done = true }; continue }
+        if w[0] == "model" && !done { out.push(line); done = true }
+        out.push("$l\n")
+    }
+    if !done { out.push(line) }
+    out
+}
+
+/// The main settings with a section for each model that it offers. One that its owner changed stays as it is.
+priv fn with_models(p: Place, m: Manifest, was: Option<Manifest>, text: str) -> str needs { Machine } fails { Wrong } {
+    let (have, out) = (models_of(text, p.name), text.clone())
+    let (old, new): (Vec<(str, str)>, Vec<(str, str)>) = (if was is .Some(w) { w.sections(p.name) } else { [] }, m.sections(p.name))
+    for h in have { if !new.any({ s => s.0 == h }) && old.any({ s => s.0 == h }) {
+        if used_by(p.root, h) is .Some(who) { fail wrong("$who uses the model `$h`, and it isn't there any more in this one. Give $who another first: harness model use NAME $who") }
+        out = without_models(out, [h.clone()])
+    } }
+    for s in new {
+        if have.contains(s.0) {
+            if !old.any({ o => o.0 == s.0 && section_in(text, s.0) == o.1 }) { continue }
+            out = put_model(out, s.0, s.1)
+        } else {
+            if section_in(text, s.0) != "" { fail wrong("there is a model called `${s.0}` in the settings already, and it isn't from here. Give that one another name in ${p.root}/settings first") }
+            out = "${out.trim_end()}\n\n${s.1}"
+        }
+    }
+    out
+}
+
+/// What the settings say about a model, without notes and empty lines.
+pub fn section_in(text: str, name: str) -> str {
+    let (out, inside) = ("", false)
+    for s in harness.settings.read("", text) { if s.name == "model" { inside = s.value == name }; if inside { out.push("${s.name} ${s.value}\n") } }
+    out
+}
+
+/// In the place of the one that is there, because the first is what agents without a line of their own use.
+priv fn put_model(text: str, name: str, section: str) -> str {
+    let (out, skips) = ("", false)
+    for l in text.lines() {
+        let line = l.trim()
+        if line.starts_with("model ") { skips = line[6..].trim() == name; if skips { out.push(section); continue } }
+        if !skips || line == "" || line.starts_with("#") { out.push("$l\n") }
+    }
+    out
+}
+
+/// Whoever can't do without this model: it is the first that they think with, or named for something else. One that has it for when the first is down
+/// loses only that, as with `harness model remove`.
+priv fn used_by(root: str, model: str) -> Option<str> needs { Machine } {
+    let home = harness.home.Home.read(root) catch { _ => return .None }
+    if home.models[0].name == model { return .Some("every agent without a `model` of its own") }
+    for a in harness.host.agents_in(root) catch { _ => [] } {
+        for s in harness.settings.read("", text_at("$root/agents/$a/settings")) {
+            let w = s.value.split(" ")
+            if s.name == "model" && w[0] == model || (s.name == "helper" || s.name == "also") && w.contains(model) { return .Some(a.clone()) }
+        }
+    }
+    .None
+}
+
+/// Takes it from those who had it for when the first is down. Whoever calls this holds the lock.
+priv fn let_go(root: str, model: str) needs { Machine } fails { std.sys.IoError } {
+    for a in harness.host.agents_in(root)? {
+        let file = "$root/agents/$a/settings"
+        let (out, changed) = ("", false)
+        for l in text_at(file).lines() {
+            let w = [w.clone() for w in l.trim().split(" ") if w != ""]
+            if w.len() > 2 && w[0] == "model" && w[2..].any({ x => x == model }) { w.retain { x => x != model }; out.push("${std.text.join(w, " ")}\n"); changed = true } else { out.push("$l\n") }
+        }
+        if changed { std.sys.Fs.write_atomic(file, std.bytes.of_str(out))? }
+    }
+}
+
+/// The harness looks at its settings, and starts or stops what looks after these.
+priv fn ring(root: str) needs { Machine } {
+    let _: Option<()> = try {
+        if !harness.line.answers("$root/harness.sock") { return }
+        let line = harness.line.Line.open("$root/harness.sock")?
+        defer line.close()
+        line.send("{\"change\":\"beside\"}")?
+        let _ = line.next(.Some(5_000))?
+    }
+}
+
+/// How each is, as `harness-beside` wrote it down: its state, how often it ended, and why.
+struct How { name: str, state: str, ends: str, why: str }
+
+priv fn all_how(root: str) -> Vec<How> needs { Machine } {
+    let out: Vec<How> = []
+    let runs = harness.line.answers("$root/harness.sock")
+    for l in text_at("$root/beside/.run/state").lines() { let w = l.split("\t"); if runs && w.len() == 4 { out.push(How { name: w[0].clone(), state: w[1].clone(), ends: w[2].clone(), why: w[3].clone() }) } }
+    out
+}
+
+priv fn how_is(p: Place) -> str needs { Machine } {
+    let Option.Some(l) = p.line() else { return "${p.name} isn't switched on. harness part add ${p.name} shows it and asks." }
+    if l.off { return "${p.name} is off. harness part on ${p.name} starts it." }
+    for h in all_how(p.root) { if h.name == p.name { return match h.state {
+        "runs" => "${p.name} runs${if h.ends == "0" { "" } else { ", and had to be started again ${h.ends} times. harness part log ${p.name} says why" }}."
+        "starts" => "${p.name} starts."
+        "stuck" => "${p.name} runs, and ${h.why}."
+        "waits" => "${p.name} doesn't run just now: ${h.why}. It is started again in a while. harness part log ${p.name} says more."
+        _ => "${p.name} doesn't run: ${h.why}."
+    } } }
+    if harness.line.answers("${p.root}/harness.sock") { "${p.name} starts." } else { "${p.name} starts with the harness: harness up" }
+}
+
+/// Whoever has just agreed wants to know if it works.
+/// Until it has ended and what is in memory for it is away.
+priv fn wait_gone(p: Place) needs { Machine } {
+    for _ in 0..500u64 { if !(std.sys.Fs.exists(p.run()) ?? false) || !harness.line.answers("${p.root}/harness.sock") { return }; std.sys.Clock.sleep(std.time.millis(20)) }
+}
+
+priv fn wait_for(p: Place) -> str needs { Machine } {
+    if !harness.line.answers("${p.root}/harness.sock") { return how_is(p) }
+    for i in 0..100u64 {
+        std.sys.Clock.sleep(std.time.millis(100))
+        // The one before may just have ended because nobody was left, and so not have heard.
+        if i % 10 == 9 { ring(p.root) }
+        for h in all_how(p.root) { if h.name == p.name && h.state != "starts" { return how_is(p) } }
+    }
+    how_is(p)
+}
+
+/// For `harness status`: a line for each.
+priv fn status(root: str) -> u8 needs { Machine } { for l in listed(root) { say("${how_is(Place { root: root.clone(), name: l.name.clone() })}\n") }; 0 }
+
+/// For `harness part`.
+priv fn list(root: str) needs { Machine } {
+    let names = [f.name.clone() for f in std.sys.Fs.list("$root/beside") catch { _ => [] } if f.kind is .Dir && !f.name.contains(".")]
+    harness.small.sort_names(mut names)
+    for name in names {
+        let p = Place { root: root.clone(), name: name.clone() }
+        let about = try { let m = (found_at(p.files(), true)?).1; "${harness.line.brief(m.about)}  [${m.kind}]" } catch { Wrong { why } => "can't be used: ${harness.line.brief(why)}" }
+        say("$name  $about\n  ${how_is(p)}\n")
+    }
+}
+
+/// For `harness check` and `harness doctor`: what is wrong with any of them, and what to do.
+fn faults(root: str) -> Vec<str> needs { Machine } {
+    let out: Vec<str> = []
+    for l in listed(root) {
+        let p = Place { root: root.clone(), name: l.name.clone() }
+        if l.off { continue }
+        let (_, m) = found_at(p.files(), true) catch { Wrong { why } => { out.push("${l.name}: $why. harness part remove ${l.name} takes it away."); continue } }
+        if !l.mark.split(" ").contains(mark_at(p.files())) { out.push("${l.name}: its files aren't what you agreed to, so it doesn't run. If it was you, harness part add ${l.name} shows it and asks."); continue }
+        let left = p.lacks(m)
+        if !left.is_empty() { for x in left { out.push("${l.name} still needs: $x") }; continue }
+        for h in all_how(root) { if h.name == l.name && (h.state != "runs" && h.state != "starts") { out.push(how_is(p)) } }
+    }
+    out
+}
+
+/// The times are in UTC, as with parts.
+priv fn log_of(p: Place) needs { Machine } {
+    let all = text_at(p.log())
+    if all == "" { say("${p.name} has written nothing yet.\n"); return }
+    for l in all.lines() {
+        let gap = l.find(" ") ?? 0
+        let at: Option<i64> = try l[..gap].parse_i64()
+        say("${if at is .Some(ms) && gap > 0 { "${harness.core.clock_text(ms)}${harness.line.plain(l[gap..])}" } else { harness.line.plain(l) }}\n")
+    }
+}
+
+@inline(never)
+priv fn set(p: Place, word: str, value: str) needs { Machine } fails { Wrong, std.sys.IoError } {
+    let (_, m) = found_at(p.files(), true)?
+    let known = [s.0.clone() for s in m.settings]
+    if m.kind == "channel" { known.push("to") }
+    if !known.contains(word) { fail wrong(if known.is_empty() { "${p.name} has no settings" } else { "${p.name} has no setting called ${harness.line.plain(word)}. It has ${std.text.join(known, ", ")}" }) }
+    if value != harness.line.one_line(value) { fail wrong("a value is one line") }
+    if word == "to" { let agents = harness.host.agents_in(p.root)?; for w in value.split(" ") { if w != "" && !agents.contains(w) { fail wrong("there is no agent called ${harness.line.plain(w)}") } } }
+    for h in m.hosts { if h.setting() is .Some(s) && s == word && value != "" && !is_address(value) { fail wrong("`$word` is an address such as https://chat.example, or http:// for a program on this machine") } }
+    let lock = harness.line.alone(p.root)?
+    defer std.sys.Fs.close_quiet(move lock)
+    let out = [l.clone() for l in text_at(p.settings()).lines() if l.trim() != word && !l.trim().starts_with("$word ")]
+    if value != "" { out.push("$word $value") }
+    if out.is_empty() { std.sys.Fs.remove_tree(p.settings())? } else { harness.line.put(p.settings(), std.text.join(out, "\n"))? }
+    say(if value == "" { "$word is no longer set.\n" } else { "$word is $value now.\n" })
+}
+
+@inline(never)
+priv fn key(p: Place, name: str) needs { Machine } fails { Wrong, std.sys.IoError } {
+    let (_, m) = found_at(p.files(), true)?
+    let known: Vec<str> = []
+    for h in m.hosts { if h.key != "" && !known.contains(h.key) { known.push(h.key.clone()) } }
+    if !known.contains(name) { fail wrong(if known.is_empty() { "${p.name} needs no key" } else { "${p.name} has no key called ${harness.line.plain(name)}. It asks for ${std.text.join(known, ", ")}" }) }
+    let input = if std.sys.Stdio.is_tty(0) { std.sys.Tty.prompt_no_echo("The key `$name` for ${p.name} (it won't be shown): ", 4_096)? } else {
+        let all = std.bytes.Bytes.new()
+        while all.len() < 100_000 && std.sys.Stdio.read_in(mut all)? > 0 {}
+        all
+    }
+    let text = std.text.from_utf8_lossy(input.view_of()).trim()
+    if text == "" { fail wrong("Nothing was changed: there was no key.") }
+    if text.contains("\n") || text.contains(" ") { fail wrong("That isn't a key: it has a space or a new line in it. Give it as standard input, or type it when asked.") }
+    for f in ["${p.root}/keys", "${p.root}/keys/${p.name}"] { if !std.sys.Fs.exists(f)? { std.sys.Fs.create_dir_mode(f, harness.line.PRIVATE)? } }
+    std.sys.Fs.remove_tree("${p.key(name)}.new")?
+    harness.line.put_secret("${p.key(name)}.new", "$text\n")?
+    std.sys.Fs.rename("${p.key(name)}.new", p.key(name))?
+    say("The key is in its place. ${p.name} never sees it.\n")
+    let left = p.lacks(m)
+    if !left.is_empty() { say("It still needs\n"); for l in left { say("  $l\n") } }
+}
+
+priv fn switch(p: Place, on: bool) needs { Machine } fails { Wrong, std.sys.IoError } {
+    let l = p.line() ?? { fail wrong("${p.name} isn't switched on. harness part add ${p.name} shows it and asks") }
+    if l.off != on { say("It is ${if on { "on" } else { "off" }} already.\n"); return }
+    {
+        let lock = harness.line.alone(p.root)?
+        defer std.sys.Fs.close_quiet(move lock)
+        std.sys.Fs.write_atomic("${p.root}/settings", std.bytes.of_str(with_line(text_at("${p.root}/settings"), p.name, "${if on { "" } else { "off " }}${l.mark}")))?
+    }
+    ring(p.root)
+    if !on { wait_gone(p) }
+    say(if on { "${wait_for(p)}\n" } else { "${p.name} is off, and everything of it is still there.\n" })
+}
+
+/// Stops it, and takes away all that it brought and all that was only for it.
+@inline(never)
+priv fn remove(root: str, name: str) needs { Machine } fails { Wrong, std.sys.IoError } {
+    let p = Place { root: root.clone(), name: name.clone() }
+    // One that broke off in the middle can be finished.
+    if !harness.parts.is_name(name) || p.line() is .None && ![p.files(), p.agreed(), p.data()].any({ f => std.sys.Fs.exists(f) ?? false }) { fail wrong("there is no channel or model called ${harness.line.plain(name)} here") }
+    let m: Option<Manifest> = try { (found_at(p.files(), true)?).1.clone() }
+    let channel = if m is .Some(m) { m.kind == "channel" } else { models_of(text_at("$root/settings"), name).is_empty() }
+    for x in models_of(text_at("$root/settings"), name) { if used_by(root, x) is .Some(who) { fail wrong("$who uses the model `$x` of it. Give $who another first: harness model use NAME $who") } }
+    {
+        let lock = harness.line.alone(root)?
+        defer std.sys.Fs.close_quiet(move lock)
+        let text = text_at("$root/settings")
+        let gone = models_of(text, name)
+        for x in gone { let_go(root, x)? }
+        std.sys.Fs.write_atomic("$root/settings", std.bytes.of_str(with_line(if gone.is_empty() { text } else { without_models(text, gone) }, name, "")))?
+    }
+    ring(root)
+    // It has to be gone before its folder is, or it would write there again.
+    wait_gone(p)
+    let set = std.sys.Fs.exists(p.settings()) ?? false
+    let (files, bytes) = (0u64, 0u64)
+    for f in std.sys.Fs.list(p.data()) catch { _ => [] } { let s: Option<std.sys.Stat> = try std.sys.Fs.stat("${p.data()}/${f.name}"); if s is .Some(s) && !(s.kind is .Other) { files += 1; bytes += s.len } }
+    let keys = [k.name.clone() for k in std.sys.Fs.list("$root/keys/$name") catch { _ => [] }]
+    let unsaid = if channel { letters_for(root, name) } else { [] }
+    for a in std.sys.Fs.list("$root/agents") catch { _ => [] } { if channel { for f in std.sys.Fs.list("$root/agents/${a.name}/out") catch { _ => [] } { if f.name.ends_with(".sent") {
+        let path = "$root/agents/${a.name}/out/${f.name}"
+        if is_own(name, harness.own.text(std.json.Value.parse(text_at(path)) ?? .Null, "for")) { std.sys.Fs.remove(path)? }
+    } } } }
+    for l in unsaid { std.sys.Fs.remove(l.path)? }
+    for f in [p.data(), p.run(), p.log(), p.settings(), "$root/keys/$name", p.agreed(), p.files()] { std.sys.Fs.remove_tree(f)? }
+    if channel && (std.sys.Fs.list("$root/channels/$name") catch { _ => [] }).is_empty() { std.sys.Fs.remove_tree("$root/channels/$name")? }
+    for f in ["$root/channels", "$root/beside/.run", "$root/beside"] { if listed(root).is_empty() || f == "$root/channels" { if [e.name.clone() for e in std.sys.Fs.list(f) catch { _ => [] }].all({ n => n == "lock" || n == "state" }) { std.sys.Fs.remove_tree(f)? } } }
+    say("$name is gone${if set { ", with its settings" } else { "" }}")
+    if files > 0 { say("${if set { " and" } else { ", with" }} its $files files of data (${if bytes < 10_240 { "$bytes bytes" } else { "${bytes >> 10} KB" }})") }
+    if !keys.is_empty() { say(", and so ${if keys.len() == 1 { "is its key" } else { "are its keys" }} ${std.text.join(keys, ", ")}") }
+    say(".\n")
+    if !unsaid.is_empty() { say("${unsaid.len()} messages that never arrived there are gone too.\n") }
+    if channel && text_at("$root/people").contains("$name:") { say("$root/people still names accounts there. You wrote that, so it stays.\n") }
+}

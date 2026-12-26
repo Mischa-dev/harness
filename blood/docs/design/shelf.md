@@ -38,7 +38,7 @@ package rounds
 
 | Word | |
 | --- | --- |
-| `kind` | `part`, `skill` or `check`. `agent` is kept for `harness agent` |
+| `kind` | `part`, `skill`, `check`, `channel` or `model`. `agent` is kept for `harness agent` |
 | `api` | the version of parts it is written for |
 | `needs` | another package of this shelf, and the least version of it. As many lines as it takes |
 | `asks` | what it asks for, in short, for `search`. See 4 |
@@ -46,7 +46,7 @@ package rounds
 
 A word that we don't know makes that one version unusable and says "needs a newer harness". The others stay usable. `shelf 2` would be unusable as a whole.
 
-An archive has these files and no others: `package`, which is the block of the index without `size` and `sum`; the thing itself, as `NAME.js` or a folder `NAME/`; for a part `NAME.says`; and for a script its tests.
+An archive has these files and no others: `package`, which is the block of the index without `size` and `sum`; the thing itself, as `NAME.js` or a folder `NAME/`; for a part `NAME.says`; and for a script its tests. A channel or a model is a folder with a `beside.json`, and has no `NAME.says`: that file says all that it may do, and holds whether the program likes it or not, because the sandbox and the broker are made from it.
 
 ## 2. One content, one digest, one archive
 
@@ -71,6 +71,8 @@ There is one path: `harness-part add` and `update`. The program `harness-shelf` 
 **Nothing of a package runs before the yes.** A part has to run to say what it needs, so `publish` lets it say so on its author's machine and writes that into `NAME.says`, with the mark of the files it is about. `show`, `diff` and the question of `add` are made from that file, by the same code and in the same words as for any other part. After the yes the part runs for the first time, in its sandbox with nothing. If it says something else than its author wrote down, nothing is installed, and you see what it really says.
 
 `asks` in the index is a claim for `search`. Nothing is decided by it.
+
+A channel and a model are there once for the home, and go the same way: `harness-shelf` hands the folder to `harness-part`, which gives it to `harness-beside`. That one shows what is in `beside.json`, asks, and writes the mark into the main settings. Its version is the one in that file, so `--version` has to say the same or nothing.
 
 A skill and a check give no rights. A skill is words that the agent reads. A check lies in `agents/NAME/checks/` and does nothing until you write its line. `harness-shelf` asks for a yes to both, because words can do harm too.
 
@@ -138,6 +140,7 @@ A skill or a check takes the same way without the marks: a finished folder is ex
 | names a version that asks for more | not taken before `update`, and then the new rights stand first and need a yes |
 | hides that there is a newer version | not noticed. A shelf can always say nothing |
 | has a part that behaves only while watched | the sandbox and `reach`, as for any part |
+| packs a channel or a model that asks for more in a new version | the new lines stand first, and it needs a yes. Until then the old one runs |
 | is a repository with hooks, filters, links or submodules | nothing is ever checked out. A file is read out of the commit by `git cat-file` |
 | has an address or a revision that `git` would take for an option | refused before `git` starts |
 

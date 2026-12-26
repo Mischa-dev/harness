@@ -53,6 +53,7 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
         let out = std.sys.IoChild.close(move child)?
         if !(out.status is .Code(0)) { say(out.stderr); wrong += 1 }
     }
+    if !ask_beside(root, "faults")? { wrong += 1 }
     if wrong == 0 { say("Everything looks right.\n") }
     wrong == 0
 }

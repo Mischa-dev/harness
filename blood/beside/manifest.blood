@@ -1,0 +1,208 @@
+/// What a package says about itself in its `beside.json`, held against what such a program may ask for at all.
+///
+/// ```text
+/// {"api": 1, "kind": "channel", "about": "Letters on Loft", "version": "1.0.0", "run": ["python3", "main.py"],
+///  "hosts": {"loft": {"at": "https://api.loft.example", "key": "loft", "header": "x-loft-key"}},
+///  "settings": {"wait": "how many seconds to wait for a letter"}}
+/// ```
+namespace harness.beside
+
+/// What makes a folder one of these.
+pub const MANIFEST: str = "beside.json"
+const API: i64 = 1
+const MOST_HOSTS: u64 = 16
+const MOST_LISTED: u64 = 32
+
+/// Something is wrong that a person can put right.
+pub struct Wrong { pub why: str }
+
+pub fn wrong(why: str) -> Wrong { Wrong { why: why.clone() } }
+
+pub struct Host {
+    pub name: str
+    /// An address, or a setting's name in `{}`, whose value is one.
+    pub at: str
+    /// The name of the key, or empty.
+    pub key: str = ""
+    /// As in `broker.settings`: `x-api-key`, or `Authorization: Bearer`.
+    pub header: str = ""
+    /// The key goes into the path after this, and not into a header.
+    pub path: str = ""
+    /// Sent with every request.
+    pub more: Vec<str> = []
+}
+
+/// One that it offers, under the name that it gets in the settings. Prices are in dollars for a million tokens, as they are written.
+pub struct Offer { pub name: str, pub id: str, pub lines: Vec<(str, str)> = [] }
+
+pub struct Manifest {
+    pub kind: str = ""
+    pub about: str = ""
+    pub version: str = ""
+    pub run: Vec<str> = []
+    /// What its author tests it with, in the same sandbox.
+    pub tests: Vec<str> = []
+    pub megabytes: u64 = 1_024
+    pub hosts: Vec<Host> = []
+    pub settings: Vec<(str, str)> = []
+    pub models: Vec<Offer> = []
+}
+
+pub fn is_kind(kind: str) -> bool { kind == "channel" || kind == "model" }
+
+/// Which of its fields a thing has. Anything else is a mistake, or for a newer harness.
+priv fn only(v: std.json.Value, what: str, known: Vec<str>) -> Vec<str> fails { Wrong } {
+    let .Object { keys, .. } = v else { fail wrong("$what isn't an object") }
+    let out: Vec<str> = []
+    for i in 0..keys.len() {
+        let k = keys.get(i)
+        if !known.is_empty() && !known.contains(k) { fail wrong("$what has ${std.text.join(known, ", ")}, and not `${harness.line.one_line(k)}`") }
+        if out.contains(k) { fail wrong("$what says `${harness.line.one_line(k)}` twice") }
+        out.push(k.clone())
+    }
+    out
+}
+
+/// Text that can go onto a line of settings and in front of a person as it is.
+priv fn text(v: std.json.Value, key: str, what: str, most: u64) -> str fails { Wrong } {
+    let .Some(x) = v.get_view(key) else { return "" }
+    let .Some(s) = x.as_str() else { fail wrong("$what: `$key` is text") }
+    if s.len() > most { fail wrong("$what: `$key` is longer than $most letters") }
+    if s != harness.line.one_line(s) { fail wrong("$what: `$key` has letters in it that nobody would see") }
+    s
+}
+
+priv fn words(v: std.json.Value, key: str) -> Vec<str> fails { Wrong } {
+    let out: Vec<str> = []
+    let .Some(list) = v.get_view(key) else { return out }
+    if !list.is_array() || list.len() > MOST_LISTED { fail wrong("$MANIFEST: `$key` is a list of words, such as [\"python3\", \"main.py\"]") }
+    for i in 0..list.len() {
+        let one: Option<str> = if list.at_view(i) is .Some(x) { x.as_str() } else { .None }
+        let .Some(w) = one else { fail wrong("$MANIFEST: `$key` is a list of words, such as [\"python3\", \"main.py\"]") }
+        if w == "" { fail wrong("$MANIFEST: `$key` has an empty word") }
+        // It is shown to whoever is asked, and more lines there would look like ours.
+        if w.contains("\0") || w != harness.line.one_line(w) { fail wrong("$MANIFEST: `$key` has letters in it that nobody would see") }
+        out.push(w.clone())
+    }
+    out
+}
+
+pub fn Manifest.read(text_: str) -> Manifest fails { Wrong } {
+    let v = std.json.Value.parse(text_) catch { _ => fail wrong("$MANIFEST isn't JSON") }
+    let _ = only(v, MANIFEST, ["api", "kind", "about", "version", "run", "test", "megabytes", "hosts", "settings", "models"])?
+    let api = harness.own.number(v, "api") ?? 0
+    if api != API { fail wrong(if api > API { "$MANIFEST is for version $api of these packages, and this harness has $API" } else { "$MANIFEST needs `\"api\": $API`" }) }
+    let m = Manifest { kind: text(v, "kind", MANIFEST, 20)?, about: text(v, "about", MANIFEST, 300)?, version: text(v, "version", MANIFEST, 20)?, run: words(v, "run")?, tests: words(v, "test")? }
+    if !is_kind(m.kind) { fail wrong("$MANIFEST: `kind` is channel or model") }
+    if m.about == "" { fail wrong("$MANIFEST: `about` says in a few words what it is for") }
+    if m.run.is_empty() { fail wrong("$MANIFEST needs `run`, such as [\"python3\", \"main.py\"]") }
+    if harness.own.number(v, "megabytes") is .Some(n) { m.megabytes = std.num.clamp<i64>(n, 16, 16_384).to_u64() }
+    if v.get_view("settings") is .Some(s) {
+        for k in only(s, "`settings`", [])? {
+            if !harness.parts.is_name(k) || k == "to" { fail wrong("$MANIFEST: `${harness.line.one_line(k)}` can't be the name of a setting. It has small letters, digits, - and _${if k == "to" { ", and `to` is there in every channel" } else { "" }}") }
+            m.settings.push((k.clone(), text(s, k, "`settings`", 300)?))
+        }
+        if m.settings.len() > MOST_LISTED { fail wrong("$MANIFEST has more than $MOST_LISTED settings") }
+    }
+    if v.get_view("hosts") is .Some(h) { for name in only(h, "`hosts`", [])? { if h.get_view(name) is .Some(one) { m.hosts.push(m.host(name, one)?) } } }
+    if m.hosts.len() > MOST_HOSTS { fail wrong("$MANIFEST has more than $MOST_HOSTS hosts") }
+    if v.get_view("models") is .Some(o) {
+        if m.kind != "model" { fail wrong("$MANIFEST: a channel has no `models`") }
+        for name in only(o, "`models`", [])? { if o.get_view(name) is .Some(one) { m.models.push(offer(name, one)?) } }
+    }
+    if m.kind == "model" && (m.models.is_empty() || m.models.len() > MOST_LISTED) { fail wrong("$MANIFEST needs `models`, such as {\"quill\": {\"id\": \"quill-2\", \"context\": 200000, \"input\": 3, \"output\": 15}}") }
+    m
+}
+
+priv fn Manifest.host(m: Manifest, name: str, v: std.json.Value) -> Host fails { Wrong } {
+    let what = "the host `${harness.line.one_line(name)}`"
+    if !harness.parts.is_name(name) { fail wrong("$what: its name has small letters, digits, - and _") }
+    let _ = only(v, what, ["at", "key", "header", "path", "headers"])?
+    let h = Host { name: name.clone(), at: text(v, "at", what, 300)?, key: text(v, "key", what, 32)?, header: text(v, "header", what, 100)?, path: text(v, "path", what, 100)? }
+    if h.setting() is .Some(s) {
+        if !m.settings.any({ x => x.0 == s }) { fail wrong("$what is where the setting `$s` says, and there is no such setting") }
+    } else if !is_address(h.at) { fail wrong("$what needs `at`: https://..., or http:// for a program on the same machine, or a setting such as {server}") }
+    if h.key != "" && !harness.parts.is_name(h.key) { fail wrong("$what: the name of a key has small letters, digits, - and _") }
+    if h.key == "" && (h.header != "" || h.path != "") { fail wrong("$what says where a key goes, and not which `key`") }
+    if h.header != "" && h.path != "" { fail wrong("$what: the key goes into a `header` or into the `path`, and not both") }
+    if h.key != "" && h.header == "" && h.path == "" { h.header = "Authorization: Bearer" }
+    if v.get_view("headers") is .Some(list) {
+        if !list.is_array() || list.len() > MOST_LISTED { fail wrong("$what: `headers` is a list such as [\"x-version: 2\"]") }
+        for i in 0..list.len() {
+            let line = if list.at_view(i) is .Some(x) { x.as_str() ?? "" } else { "" }
+            if !line.contains(": ") || line.len() > 300 || line != harness.line.one_line(line) { fail wrong("$what: `headers` is a list such as [\"x-version: 2\"]") }
+            h.more.push(line)
+        }
+    }
+    h
+}
+
+/// The setting that says where it is, if one does.
+pub fn Host.setting(h: Host) -> Option<str> { if h.at.starts_with("{") && h.at.ends_with("}") && h.at.len() > 2 { .Some(h.at[1..h.at.len() - 1].clone()) } else { .None } }
+
+/// Without a login, a query or a fragment. The broker looks closer.
+pub fn is_address(at: str) -> bool {
+    let rest = if at.starts_with("https://") { at[8..].clone() } else if at.starts_with("http://") { at[7..].clone() } else { return false }
+    for c in rest.chars() { if c <= 32 || c > 126 || c == '@' || c == '?' || c == '#' || c == '\\' { return false } }
+    let name = authority(at)
+    name != "" && (at.starts_with("https://") || is_here(name))
+}
+
+fn authority(at: str) -> str { let rest = at[(at.find("://") ?? return "") + 3..].clone(); rest[..rest.find("/") ?? rest.len()].clone() }
+
+/// Another program on this machine.
+priv fn is_here(authority_: str) -> bool {
+    let name = authority_[..authority_.rfind(":") ?? authority_.len()].clone()
+    name == "localhost" || name == "[::1]" || name.starts_with("127.") && std.bytes.of_str(name).all({ c => c == '.' || c >= '0' && c <= '9' })
+}
+
+priv fn offer(name: str, v: std.json.Value) -> Offer fails { Wrong } {
+    let what = "the model `${harness.line.one_line(name)}`"
+    if !harness.parts.is_name(name) { fail wrong("$what: its name has small letters, digits, - and _") }
+    let _ = only(v, what, ["id", "context", "max_output", "input", "output", "cache_read", "cache_write", "pictures"])?
+    let o = Offer { name: name.clone(), id: text(v, "id", what, 200)? }
+    if o.id == "" || o.id.contains(" ") { fail wrong("$what needs an `id`, which is what your program is told") }
+    for k in ["context", "max_output"] { if v.get_view(k) is .Some(_) { let n = harness.own.number(v, k) ?? 0; if n < 1 || n > 10_000_000 { fail wrong("$what: `$k` is a number of tokens") }; o.lines.push((k.clone(), "$n")) } }
+    for k in ["input", "output", "cache_read", "cache_write"] { if v.get_view(k) is .Some(x) {
+        let n = std.json.encode(x.to_owned())
+        let good: Option<u64> = if x.is_number() { try (harness.settings.Setting { file: "", line: 0, name: k.clone(), value: n.clone() }).dollars() } else { .None }
+        if good is .None { fail wrong("$what: `$k` is dollars for a million tokens, such as 3 or 0.25") }
+        o.lines.push((k.clone(), n))
+    } }
+    if v.get_view("pictures") is .Some(x) { if x.as_bool() is .Some(yes) { o.lines.push(("pictures", if yes { "yes" } else { "no" })) } else { fail wrong("$what: `pictures` is true or false") } }
+    o
+}
+
+/// The same in a few words, for whoever looks through a shelf.
+pub fn Manifest.asks(m: Manifest) -> str {
+    let out: Vec<str> = []
+    for h in m.hosts { out.push("${if h.key == "" { "" } else { "key ${h.key} for " }}${if h.setting() is .Some(s) { "the address in `$s`" } else { authority(h.at) }}") }
+    out.push(if m.kind == "channel" { "to be believed about who wrote" } else { "all that its agents think" })
+    harness.line.one_line(std.text.join(out, ", "))
+}
+
+fn Offer.value(o: Offer, name: str) -> str { for l in o.lines { if l.0 == name { return l.1.clone() } }; "" }
+
+/// What its owner says yes to, each under its heading. All of it is made from what the program gets, and none from what it says it does with that.
+pub fn Manifest.lines(m: Manifest, name: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    out.push(("It runs", "`${std.text.join(m.run, " ")}`, all the time, with up to ${m.megabytes} MB for each process, in a sandbox without network, and sees no files but its own"))
+    for h in m.hosts {
+        let place = if h.setting() is .Some(s) { "the address that you give as `$s`" } else { let a = authority(h.at); if is_here(a) { "$a, a program on this machine" } else if h.at.starts_with("https://$a/") && h.at.len() > a.len() + 9 { h.at[8..].clone() } else { a } }
+        out.push(("It may", "send what it likes to $place${if h.key == "" { "" } else { ", with your key `${h.key}`, without seeing it" }}"))
+    }
+    if m.hosts.is_empty() { out.push(("It may", "reach nobody else at all")) }
+    if m.kind == "channel" {
+        out.push(("It means", "it says who wrote, and is believed. Whoever you name in `people` with an account such as `$name:123` speaks here as that person. If that is you, its words count as yours"))
+        out.push(("It means", "what agents say to anyone at `$name:` goes through it, with the files"))
+    } else {
+        out.push(("It means", "it reads everything that agents who use it hear, think and see"))
+        out.push(("It means", "its answers are what they do, as far as they may do anything"))
+        for o in m.models {
+            let (into, out_of) = (o.value("input"), o.value("output"))
+            out.push(("It adds", "the model `${o.name}`, which is its `${o.id}`${if o.value("context") == "" { "" } else { ", with ${o.value("context")} tokens" }}, ${if into == "" && out_of == "" { "without prices, so what it costs counts towards no limit" } else { "at $$${if into == "" { "0" } else { into }} and $$${if out_of == "" { "0" } else { out_of }} for a million tokens in and out, as its author says" }}"))
+        }
+    }
+    for s in m.settings { out.push(("You can set", "`${s.0}`${if s.1 == "" { "" } else { ": ${s.1}" }}")) }
+    out
+}

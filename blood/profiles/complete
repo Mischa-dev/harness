@@ -1,4 +1,4 @@
 about    All of it: every program, every pack, the library and the kit for writing parts
 with     minimal developer personal server embedded
-program  harness-desk harness-shelf sdk tiny exam
+program  harness-desk harness-shelf harness-beside sdk tiny exam
 take     consumers docs/*.md sdk/typescript sdk/rust checks

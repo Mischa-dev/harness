@@ -1013,3 +1013,28 @@ and "as it was when the turn began" was noted down anew, with what the worker ha
 **A list of what to look for always lacks something.** The search for our own line knew the line and no invisible sign in it. The list of words for "no tests" knew five runners. The search looks only at the letters now, and so needs no list of signs. For the runners it is still a list, with more words and a rule for numbers. It will lack one again.
 
 One repair would have made a hole itself. We told `same` how things were from a note on the disk, and a note from an older turn would have done as well. So the note counts only if its digest is the one that the turn began with.
+
+## Channels and models that somebody packed (26 December 2026)
+
+Two developers from outside each wrote something that the platform had no kind for: a channel to a letter service, and a way to a model with a format of its own. Both came out as "skills" with a program inside, started by hand, with all rights of the owner and the key in reach. Now they are packages of their own kind, looked after by `harness-beside`.
+
+What was written before the code: a list of what a channel may say, with a test for each word it may not, and a program that kills. `full/beside.py` packs both again with the new SDK. The channel has 33 lines and had 193, the model 32 and had 144.
+
+What only showed when it ran:
+
+- **Anybody could stop a channel by writing `yes 1`.** The harness says no to such an answer from somebody who can't allow anything, the SDK raised that, and the channel brought the same letter again at once, for ever, with every other letter behind it. Now the examples catch it, and the SDK waits longer each time in any case. This was so for every channel written with it.
+- **A letter was lost while an agent got another name.** The channel still had the old one, was told that nobody is called that, and went on. While the settings differ from those that the channel was started with, or an agent isn't there, it hears `later` now.
+- **The program that only waits for another one woke 100 times a second.** Waiting for the end of a program is done by looking every 10 ms in this version of Blood. It now waits for the end of that program's output. In 3 seconds of rest neither `harness` nor either process of `harness-beside` wakes once.
+- **A model's socket was a way to other sockets.** It is a file in a folder that the program writes to, so it could have put a link there to a socket of its owner's, and the harness would have called that. Now the supervisor gives the socket a second name in a folder that the program doesn't see. It is a hard link, so it can't be led elsewhere later.
+
+Tried and dropped:
+
+- **Having `harness.sock` itself know what a channel may do**, by a token in the first line. That would have been smaller. But then the one list of what is forbidden would be all other words of the harness, and each new word would have to be thought of there. A list of what is allowed, in front, stays right when nobody thinks of it.
+- **Passing a channel's lines on as they are**, after a look. They are written anew from what was understood. So a field given twice, or a word that only the harness reads in some other way, has no way through.
+- **Letting a channel hear everything on its connection.** Whoever brings words to an agent hears on that connection what it says to anybody. Only what came of its own line goes back.
+- **Handing a channel the paths of files.** It would have to see folders of the owner's. The bytes are in the line, which costs a third more and a limit of 16 MB for a line.
+- **Moving `telegram`, `webhook` and the messengers over.** They need to be called from outside or to keep a WebSocket open, which a package can't.
+
+A run of 25 seconds with some 35 to 40 kills at random, of the harness, of what looks after the programs, of their brokers and of the programs themselves, while a fifth of what the letter service does fails, lost none of about 70 letters. 2 to 4 were sent twice under the same `id`, and dropped there. The order stayed.
+
+`harness` grew by 3,584 bytes. `harness-beside` has 692,168, and was meant to have 500,000: 240 KB of it are Blood's own library and 200 KB are ours, half of that for the words that a person types.

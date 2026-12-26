@@ -25,6 +25,8 @@ pub struct Profile {
     pub format: Format
     /// Where to post on the broker, such as `/anthropic/v1/messages`.
     pub path: str
+    /// The socket of a program that answers in the place of the broker, or empty.
+    pub at: str = ""
     pub model: str
     pub max_output: u64
     /// What the provider calls the limit on the output. In Responses it has only one name.

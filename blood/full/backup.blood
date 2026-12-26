@@ -12,7 +12,7 @@ harness restore FILE --only NAME [--as NEW]        one agent out of it, into the
 """
 
 /// What of a home is taken. Anything else in there is somebody else's, or made again.
-const WHOLE_HOME: [str; 11] = ["settings", "broker.settings", "servers", "people", "agents", "away", "definitions", "parts", "channels", "shelf", "proof"]
+const WHOLE_HOME: [str; 12] = ["settings", "broker.settings", "servers", "people", "agents", "away", "definitions", "parts", "beside", "channels", "shelf", "proof"]
 /// So many bytes of a life are one thing in the backup.
 const CHUNK: u64 = 4_194_304
 
@@ -132,6 +132,8 @@ priv fn Bag.take(mut b: Bag, path: str) needs { std.sys.Fs } fails { std.sys.IoE
         .Dir => {
             // Copies of work, and pictures of it. What was found is in the lives.
             if path == "proof" && !b.files { b.left.push("Copies and pictures of work that was checked, in $full (--with-files takes them)"); return }
+            // Sockets and what is made anew at each start.
+            if words.len() == 2 && words[0] == "beside" && name.starts_with(".") { return }
             // Somebody is just looking at that one.
             if words.len() == 2 && words[0] == "proof" && name != "before" && name != "evidence" { return }
             b.pack.add("home/$path", is.mode.to_u32() & 0o777, true, [])?
