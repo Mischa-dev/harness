@@ -124,7 +124,7 @@ interface Moments {
   /** Something arrived. Give back what should change of it, or `{ drop: true }`. */
   arrive: (message: { from: string; text: string; trust: "owner" | "team" | "outside"; urgent: boolean; to: string }, host: Host) => Gives<{ text?: string; urgent?: boolean; drop?: boolean; /** Said at once to whoever wrote. */ tell?: string } | null | undefined | void>;
   /** A turn starts. The text you give back is added to it. */
-  turn: (turn: { text: string }, host: Host) => Gives<string | null | undefined | void>;
+  turn: (turn: { text: string; from: string[] }, host: Host) => Gives<string | null | undefined | void>;
   /** A request goes to the model. Give back what should change of it. */
   ask: (request: { system: string; tools: string[]; messages: Message[] }, host: Host) => Gives<{ system?: string; tools?: string[]; messages?: Message[] } | null | undefined | void>;
   /** A tool is about to be used. */

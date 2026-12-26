@@ -195,7 +195,7 @@ If your loop fails, the agent answers that turn in its usual way.
 | Moment | When | It gets | It may give back |
 | --- | --- | --- | --- |
 | `arrive` | words came in, and nobody has seen them | `from, text, trust, urgent, to` | `{ text }`, `{ urgent }` or `{ drop: true }`, and beside them `{ tell }`: a line that whoever wrote gets at once, before the agent begins. A stranger gets none |
-| `turn` | a turn starts | `text`: all that is new in this turn, with a line above each message that says when it came and from whom | a text that is added to it |
+| `turn` | a turn starts | `text`: all that is new in this turn. `from`: who each of it is from, as at `arrive` | a text that is added to it |
 | `ask` | a request is about to go to a model | `system, tools, messages` | those of them that should change |
 | `call` | a tool is about to be used | `name, args, acts` | `{ refuse: "why" }` or `{ ask: "why" }` |
 | `result` | it has answered, `say` and `remember` too | `name, args, text, outside` | another text for the agent |
