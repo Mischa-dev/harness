@@ -67,6 +67,17 @@ What was tried to get it back: one path through the layers instead of three (−
 
 `harness-part` holds the commands of `harness part`, because they would be 170 KB in `harness`. It only runs while someone types such a command, so it takes no memory at rest. That is the difference to moving parts themselves, which is ruled out above.
 
+**Shelves, not accepted yet.** Built one after the other from the same folders, before and after shelves came:
+
+| File | Before | After | |
+| --- | --- | --- | --- |
+| `harness` | 2,545,944 | 2,549,736 | +3,792: which words are about shelves, and an update that both marks are agreed to while it runs |
+| `harness-part` | 2,052,512 | 2,067,384 | +14,872: what an author wrote down, held against what the part says, and going back |
+| `harness-shelf` | | 853,368 | new. It starts only for words about shelves. 72 KB of it are `audit`, `publish` and `import` |
+| All that can be installed | 7,588,016 | 8,460,048 | |
+
+`harness`, `harness-part` and the sum were over their budgets before. No budget was changed. `harness-shelf` has its first one, 860,000 bytes.
+
 The same source can give a program that is 3 KB larger or smaller, depending on the folder it is built in. A step of that size says nothing.
 
 To have the size of before: `tiny` and the library have no parts, no interpreter and no Responses format in them. `tools/gate.py` builds the programs of the baseline into `bin/fixed`.

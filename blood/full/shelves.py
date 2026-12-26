@@ -227,6 +227,19 @@ def test_a_shelf_that_lies_in_every_way_puts_nothing_into_a_home():
         print("lies told:", len(tried))
     finally: s.close()
 
+def test_what_is_wrong_is_said_with_what_to_do_about_it():
+    s = _Shelves(agents=["bo"])
+    try:
+        s.write("sky.js", _script("The sky", "{ secrets: ['sky'], reach: ['sky.example'] }")); s.part("publish", "sky.js", "--to", "tools"); s.part("shelf", "add", "tools"); s.part("add", "sky", yes="yes\n")
+        out = s.part("audit", code=1); assert "It may: use your key `sky`, without seeing it" in out and "needs a key called `sky`" in out and "1 wrong." in out, out
+        s.h.edit("broker.settings", lambda b: b + "route sky\n  upstream https://sky.example\n  key_file keys/pretend\n"); assert "Nothing is wrong" in s.part("audit") and "Nothing is wrong" in s.part("doctor")
+        # A version that its author took away, and one that nobody has.
+        open(s.there + "/tools/index", "w").write("shelf 1\n"); assert "has this version no more" in s.part("audit")
+        s.h.edit("agents/ada/settings", lambda a: "\n".join(l for l in a.splitlines() if not l.startswith("part sky")) + "\n"); assert "Nobody has it" in s.part("audit", code=0)
+        s.h.edit("agents/bo/settings", lambda a: a + "part sky any\n"); assert "bo takes it whatever is in it" in s.part("audit", code=1)
+        s.write("home/parts/worn/part.json", '{"api": 1, "run": ["no-such-program"]}'); assert "it can't say what it is" in s.part("doctor", code=1)
+    finally: s.close()
+
 def test_the_same_name_on_two_shelves_is_a_question_and_never_a_surprise():
     s = _Shelves()
     try:
