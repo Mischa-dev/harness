@@ -15,6 +15,8 @@ namespace harness.beside
 const MOST_LINE: u64 = 16_777_216
 const MOST_KEY: u64 = 200
 const MOST_NAME: u64 = 300
+/// So many things in one line, such as numbers in a list. Each takes a hundred times the room that it has there.
+const MOST_THINGS: u64 = 200_000
 
 pub enum Word {
     /// For the harness. `answer` is what the harness calls it when it has it.
@@ -30,6 +32,9 @@ priv fn no(why: str, key: str) -> Word { .Refused { why: why.clone(), key: key.c
 
 /// `to` are the agents that it may bring words to, the first being the one it means if it names none.
 pub fn judge(name: str, to: Vec<str>, line: [u8]) -> Word {
+    let things: u64 = 0
+    for c in line { if c == ',' || c == '[' || c == '{' { things += 1 } }
+    if things > MOST_THINGS { return no("nothing has so many things in it", "") }
     let v = std.json.Value.parse_bytes(line) catch { _ => return no("that isn't JSON", "") }
     let .Object { keys, .. } = v else { return no("a line is an object, such as {\"listen\":true}", "") }
     let all: Vec<str> = []
@@ -130,8 +135,8 @@ pub fn passed_back(v: std.json.Value, key: str, answer: str) -> Option<str> {
     if v.get_view("open") is .Some(open) { if "${harness.own.number(v, "question") ?? -1}" == answer { f.json("question", answer); f.yes("open", open.as_bool() ?? false); return .Some(f.end()) } }
     let trouble = harness.own.text(v, "trouble")
     if trouble == "" { return .None }
-    // Such as a mistake in `people`. Where that is and what is in it stays here.
-    let later = harness.agent.is_true(v, "later")
+    // Such as a mistake in `people`. Where that is and what is in it stays here. One without a key isn't about this line: its agent can't wake just now.
+    let later = harness.agent.is_true(v, "later") || harness.own.text(v, "key") == ""
     f.text("trouble", if later { "something in the owner's settings has to be put right first" } else { trouble })
     if later { f.yes("later", true) }
     .Some(f.end())
@@ -141,6 +146,8 @@ pub fn passed_back(v: std.json.Value, key: str, answer: str) -> Option<str> {
 pub struct Flow { pub left: u64 = BURST, pub at: u64 = 0 }
 const BURST: u64 = 200
 const EACH: u64 = 50_000_000
+/// So many bytes of a line count as one more.
+const BYTES: u64 = 262_144
 
 /// Answers how long to wait before the next one, or 0 if it may go now.
 pub fn Flow.wait(mut f: Flow, now: u64) -> u64 {

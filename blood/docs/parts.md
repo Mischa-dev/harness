@@ -563,7 +563,7 @@ ok
 | --- | --- |
 | `kind` | `channel` or `model` |
 | `about`, `version` | a line for a person, and three numbers |
-| `run` | the program and its arguments. It runs in its own folder, all the time |
+| `run` | the program and its arguments, each at most 300 letters. It runs in its own folder, all the time |
 | `test` | what `harness part test` and `publish` run, in the same sandbox |
 | `megabytes` | the most memory for each process. 1024 if it isn't there |
 | `hosts` | where it can go. The word in front is the first one of its paths: `/quill/think` goes to `https://api.quill.example/think`. `at` is an `https://` address, `http://` for a program on this machine, or `{server}` for one that the owner gives as the setting `server` |
@@ -572,12 +572,12 @@ ok
 | `settings` | what the owner can set, each with a few words about it. A channel also has `to`, the agents that people reach |
 | `models` | only for a model: the names that agents use, each with `id`, and `context`, `max_output`, `input`, `output`, `cache_read`, `cache_write` and `pictures` as in [the settings](settings.md#a-model). At least one |
 
-A word that isn't in this list is refused.
+A word that isn't in this list is refused. So are two blanks in a row, and signs that nobody sees: the owner reads these words. The folder can't have the name of something that is in the owner's `keys` already.
 
 `harness part add quill` shows all of it in plain words, and what it means. **Whoever says yes to a channel believes what it says about who wrote.** Whoever says yes to a model lets it read everything that agents who use it think, and does what it answers. The yes is for exactly these files. If one of them changes, the program is stopped, and `harness check` says so. Then:
 
 ```text
-harness part key quill pass          asks for the key. It goes to the broker, and the program never sees it
+harness part key quill pass          asks for the key. It goes to the broker, and the program never sees it, also if the host sends it back
 harness part set quill style short
 harness model try quill
 harness model use quill

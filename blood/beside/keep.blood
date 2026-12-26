@@ -363,6 +363,7 @@ priv fn Kept.listen(mut k: Kept, now: u64, mut e: Ear) -> u64 needs { Machine } 
             let wait = k.flow.wait(now)
             if wait > 0 { soon = now + wait; break }
             let line = k.guests[i].wire.line() ?? break
+            k.flow.left -= std.num.min<u64>(k.flow.left, line.len() / BYTES)
             k.heard = now
             k.does(i, line, now, mut e)
         }
@@ -444,8 +445,8 @@ priv fn Kept.went(mut k: Kept, i: u64) needs { Machine } {
     let id = k.errands[i].letter.id.clone()
     while k.errands[i].up.line() is .Some(l) {
         let v = std.json.Value.parse_bytes(l) catch { _ => continue }
-        // An agent that isn't there any more can't hear it.
-        if harness.own.text(v, "kept") == "lost $id" || harness.own.text(v, "trouble") != "" { done = true }
+        // An agent that isn't there any more can't hear it. One that only can't wake just now hears it the next time, when this is given once more.
+        if harness.own.text(v, "kept") == "lost $id" { done = true } else if harness.own.text(v, "trouble") != "" { if harness.own.text(v, "key") == "" { good = false } else { done = true } }
     }
     if done { k.errands[i].letter.done(); k.drop_letter(id) }
     if done || !good { if k.errands.try_remove(i) is .Some(x) { x.close() } }
