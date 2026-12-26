@@ -86,6 +86,11 @@ test "a life goes into a backup and out of it, and is the same to the last entry
             let n: u64 = 0
             each_of("ada", 0) { at, _ => assert at.to_u64() == n; n += 1 }?
             assert n == 701 + 5
+            // Whoever wakes it for the first time makes the marks that searches go by.
+            assert harness.past.last_piece(Agent.open("ada")?.last())? is .None
+            let a = Agent.open("ada")?
+            a.rest(0)?
+            assert harness.past.last_piece(a.last())? is .Some(_)
         }
     }
 }

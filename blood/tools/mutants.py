@@ -199,7 +199,7 @@ MUTANTS = [
     ("a change of the clock moves what comes every so many minutes", "next.blood", "d.at != NEWS && !(d.repeat is .Every { .. })", "d.at != NEWS"),
     ("nobody wakes for a change of the clock", "next.blood", "if rules.turns_at != 0 && d.is_by_clock()", "if false && d.is_by_clock()"),
     ("a clock from long ago moves what is planned now", "apply.blood", "if !s.goes_by_clock() { s.parts.clock = .None }", ""),
-    ("an hourly line skips the hour that comes twice", "next.blood", "d.repeat is .Cron(c) && c.is_hourly()", "false"),
+    ("an hourly line skips the hour that comes twice", "next.blood", "d.repeat is .Cron(c) && c.is_hourly()", "d.repeat is .Cron(c) && false && c.is_hourly()"),
     ("cron takes both days instead of either", "cron.blood", "{ a && b } else { a || b }", "{ a && b } else { a && b }"),
     ("cron comes every minute", "cron.blood", "    for k in 1..5u64 { if c.minutes & (c.minutes >> k) != 0 { return .None } }\n", ""),
     ("a pause makes up for what was missed", "next.blood", "let at = if !yes && d.at <= s.at", "let at = if false"),

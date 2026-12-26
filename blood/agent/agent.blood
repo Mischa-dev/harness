@@ -98,6 +98,8 @@ priv fn read(name: str, whole: bool) -> Option<Agent> needs { harness.store.Shel
         each_entry(b.view_of()) { e => a.state.apply(e); a.count += 1 }?
     }
     a.marked = a.count
+    // Without a state it may be a life from a backup, which has no marks either.
+    if k.state is .None { a.unmarked = a.tail }
     .Some(a)
 }
 

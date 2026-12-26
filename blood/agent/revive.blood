@@ -21,19 +21,17 @@ pub fn save_life(name: str) -> Option<Saved> needs { harness.store.Shelf } fails
 /// Puts it into the store. `made` is when the backup was, and `offset` says how the clock of the owner stands now. Answers what was
 /// open, in words for the owner, or `.None` if there is somebody by that name.
 pub fn revive(saved: Saved, made: i64, now: i64, offset: i32) -> Option<Vec<str>> needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, Unreadable } {
-    let (s, count, long): (harness.core.State, u32, u64) = (.{}, 0, 0)
+    let (s, count): (harness.core.State, u32) = (.{}, 0)
     let life = [harness.store.Past { before: p.before, body: p.body.clone() } for p in saved.life]
-    for p in life { long += p.body.len(); each_entry(p.body.view_of()) { e => s.apply(e); count += 1 }? }
+    for p in life { each_entry(p.body.view_of()) { e => s.apply(e); count += 1 }? }
     let letters: Vec<harness.core.Event> = []
     for l in saved.letters { if unpack_event(l.view_of()) is .Some(e) { letters.push(e) } }
     let (events, open) = cut_off(s, letters, harness.core.boss_of(saved.name) != saved.name, made, now, offset)
     let body = std.bytes.Bytes.new()
     for e in events { pack(.{ at: now, event: e.clone() }, mut body) }
     life.push(.{ before: count, body })
-    if !harness.store.Shelf.born(saved.name, 1, life, [])? { return .None }
-    // As for a copy, its state is made now. And it is looked at once when the harness starts, to see what comes next.
-    if read(saved.name, true)? is .Some(a) { a.unmarked = long; a.rest(1) catch { _ => {} } }
-    .Some(open)
+    // It is woken once when the harness starts, to see what comes next. That also makes its state and its marks.
+    if harness.store.Shelf.born(saved.name, 1, life, [])? { .Some(open) } else { .None }
 }
 
 /// What has to be written into its life, and what was open. A worker has nobody left who waits for it.
