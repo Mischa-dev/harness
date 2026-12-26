@@ -623,7 +623,9 @@ def test_words_that_are_said_again_after_a_kill_have_the_same_key():
     try:
         said, keys = [], {}
         c = h.start(); c.send(new="ada")
-        for i in range(40):
+        # Whether anything has to be said again is up to when the kill comes, and on some machines it takes longer until one hits.
+        for i in range(400):
+            if i >= 40 and len(said) > len({l["key"] for l in said}): break
             c.send(to="ada", say=f"question {i}", key=f"q{i}")
             while c.until("heard")["key"] != f"q{i}": pass
             # What it said before it was killed never passes for the answer to this.
