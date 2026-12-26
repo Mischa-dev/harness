@@ -35,7 +35,7 @@ This comes from reading their code and documents, not from trying every feature.
 | MCP | yes | only the Workspace | yes | yes, in Hearth | yes | yes |
 | Programs in a sandbox | yes | yes | only Code Mode | only Code Mode | no | off unless you turn it on |
 | Reading web pages | yes, public ones | no | no | no | search | yes |
-| Web search, a real browser | both as parts. The browser reads, and sends nothing | no | no | only through MCP | search | both |
+| Web search, a real browser | both, in [a pack](../packs/research/README.md). The browser fills in forms, and sends after your yes. Tried with sites and answers of our own only | no | no | only through MCP | search | both |
 | Mail and calendar | a mailbox of its own, and it reads your calendar. Not yet tried for real | no | no | no | Google | yes |
 | Taking back what it changed in files, turn by turn | yes, not what programs changed | no | no | no | no | no |
 | Pictures, files and voice in messages | pictures and files, both ways | no | no | no | files and pictures | all three |
@@ -73,7 +73,7 @@ This comes from reading their code and documents, not from trying every feature.
 
 ## What Blood lacks, what you would miss first
 
-1. A browser that signs in and fills in forms for you. The one there is opens, clicks, types and reads.
+1. A browser that has been used on real sites. [The one there is](../packs/research/README.md) fills in forms and stays signed in, and was only tried on sites of our own.
 2. Reading your own mail, and writing into your calendar.
 3. Voice, unless you add a part with a speech engine. [Channels](channels.md#voice) shows one.
 4. Learning by itself from what you said no to.

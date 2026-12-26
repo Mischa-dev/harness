@@ -8700,23 +8700,24 @@
    "ours": {
     "status": "fixture-only",
     "path": [
+     "packs/research/servers/find.py",
+     "packs/research/README.md",
      "packs/assistant/parts/search.js"
     ],
-    "interface": "harness part add search.js; a key for Brave",
+    "interface": "packs/research/setup.py research AGENT; or harness part add search.js with a key for Brave",
     "test": [
+     "packs/research/tests/test.py::test_finding_opening_and_a_list_for_latex",
      "packs/assistant/parts/search.tests.json::finds",
      "packs/assistant/parts/search.tests.json::says when it finds nothing"
     ],
-    "limits": "Needs an account at Brave, a route and a yes. Tested with written answers, never with the real service. Not there at the first start.",
+    "limits": "Wikipedia, Crossref, arXiv and Europe PMC without an account, and the whole web with a SearXNG of your own or a key for Brave. Tested with answers written by hand, never with the real services. Not there at the first start.",
     "setup": [
-     "make an account at Brave",
-     "put its key into a file",
-     "write a route into broker.settings",
-     "harness part add search.js",
-     "read what it asks for and type yes"
+     "packs/research/setup.py research AGENT",
+     "read what the part asks for and type yes",
+     "harness restart"
     ],
     "needs": [
-     "a key from Brave"
+     "Python"
     ]
    },
    "competitors": {
@@ -8831,7 +8832,7 @@
     "score": 8,
     "why": "Asked within the first ten minutes. A fresh Hermes searches without any key, in turn over the free tiers of four services."
    },
-   "next": "Offer it in the first start with one question, and look for a source without a key whose rules allow it."
+   "next": "Try the four without an account for real, and offer them in the first start with one question."
   },
   {
    "id": "web-read",
@@ -8997,24 +8998,32 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "fixture-only",
     "path": [
+     "packs/research/servers/browser.py",
+     "packs/research/README.md",
      "sdk/examples/python/browser"
     ],
-    "interface": "harness part add sdk/examples/python/browser",
+    "interface": "packs/research/setup.py browser AGENT",
     "test": [
+     "packs/research/tests/test.py::test_book_a_table_for_four_on_friday",
+     "packs/research/tests/test.py::test_a_no_and_a_yes_for_another_thing",
+     "packs/research/tests/test.py::test_the_harness_is_killed_in_the_middle_of_sending",
      "sdk/tests/browser.py"
     ],
-    "limits": "An example. It opens, clicks, types and reads. It sends nothing, so no form ever goes off. Needs a Chromium and some 600 MB while it reads.",
+    "limits": "Only on the sites you name, and what it would send waits for your yes with every value in it. A link that changes something when it is only opened goes through. Tried with seven sites of our own, never with a real one.",
     "setup": [
-     "harness part add sdk/examples/python/browser",
-     "type yes"
+     "install a Chromium",
+     "packs/research/setup.py browser AGENT",
+     "packs/research/setup.py site AGENT SITE",
+     "read what the part asks for and type yes",
+     "harness restart"
     ],
     "needs": [
      "a Chromium",
      "Python",
      "bubblewrap",
-     "some 600 MB of memory"
+     "some 200 MB of memory while it is used"
     ]
    },
    "competitors": {
@@ -9138,7 +9147,7 @@
     "score": 8,
     "why": "Many wishes end here. Whatever is sent under your name has to be seen by you first, so this is slow work."
    },
-   "next": "Let it send one form at a time, after a yes that shows the address and every field."
+   "next": "Ten real sites that somebody uses, with that person beside it."
   },
   {
    "id": "web-login",
@@ -9153,13 +9162,28 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "fixture-only",
     "path": [
-     "docs/limits.md"
+     "packs/research/setup.py",
+     "packs/research/README.md"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "The browser forgets everything and can't sign in."
+    "interface": "packs/research/setup.py signin AGENT SITE",
+    "test": [
+     "packs/research/tests/test.py::test_the_owner_signs_in_in_a_window",
+     "packs/research/tests/test.py::test_a_file_goes_up_and_a_picture_comes_down",
+     "packs/research/tests/test_browser.py::test_the_agent_never_types_a_password_and_the_owners_session_stays"
+    ],
+    "limits": "You sign in yourself in a window, or give it cookies of another browser. It reads all that you can read there. Tried with a site of our own, never with a real account.",
+    "setup": [
+     "packs/research/setup.py browser AGENT",
+     "packs/research/setup.py site AGENT SITE",
+     "packs/research/setup.py signin AGENT SITE"
+    ],
+    "needs": [
+     "a Chromium with a window",
+     "Python",
+     "bubblewrap"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -9269,7 +9293,7 @@
     "score": 6,
     "why": "The most wanted and the most dangerous. A signed-in browser is every right you have."
    },
-   "next": "A profile of its own in which you sign in yourself, held by the broker's side, for the hosts you name. After sending forms is safe."
+   "next": "One real account of somebody who wants it, for a week."
   },
   {
    "id": "web-computer",
@@ -9417,16 +9441,19 @@
    "ours": {
     "status": "partial",
     "path": [
+     "packs/research/",
      "sdk/examples/node/research",
      "consumers/crew/"
     ],
-    "interface": "harness part add sdk/examples/node/research",
+    "interface": "packs/research/setup.py research AGENT --report FILE",
     "test": [
+     "packs/research/tests/test.py::test_a_report_is_checked_before_it_counts",
+     "packs/research/tests/test.py::test_an_answer_with_sources_is_checked_too",
      "full/e2e.py::test_every_example_and_every_sdk",
      "consumers/test.py::test_a_crew_works_at_the_same_time_and_in_order",
      "consumers/test.py::test_a_crew_sends_back_what_does_not_hold"
     ],
-    "limits": "An example and a crew, each tried with written answers. Not joined, and never measured with real questions."
+    "limits": "It keeps its sources, and each quote and number is looked up in them before the report counts. With pages and answers of our own and a pretend model. Never measured with real questions."
    },
    "competitors": {
     "hermes": {
@@ -9537,7 +9564,7 @@
     "score": 4,
     "why": "All the pieces are there. Whether what comes out is good is unknown."
    },
-   "next": "Join both, then judge ten real questions with a person or a stronger model."
+   "next": "Judge ten real questions with a person or a stronger model."
   },
   {
    "id": "office-mail-read",

@@ -86,7 +86,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 38 | 11 | 5 | 30 | 10 |  | 13 |  |  |
+| **Blood** | 38 | 11 | 7 | 29 | 10 |  | 12 |  |  |
 | Hermes Agent | 8 | 89 |  | 9 |  |  |  | 1 |  |
 | OpenClaw | 5 | 85 |  | 14 | 2 |  |  | 1 |  |
 | Pi | 1 | 31 |  | 14 | 15 |  | 15 | 26 | 5 |
@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 47 | 14 | 6 | 36 | 22 |  | 20 |  |  |
+| **Blood** | 47 | 14 | 8 | 35 | 22 |  | 19 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -125,7 +125,7 @@ What you do before it works, after the harness itself is built. Counted where th
 | I get it running with one command, without building anything (start-install) | 5 | Linux; git; a C compiler; the pinned Blood compiler | 2 | internet; bash |
 | What my old agent knew, could do and did by the clock comes along (start-import) | 5 |  | 2 |  |
 | I write to it on Telegram, with pictures and files, and it answers there (reach-telegram) | 5 | an account at Telegram | 3 | a bot's token |
-| It looks things up on the web and says where it found them (web-search) | 5 | a key from Brave |  |  |
+| It clicks and types on a page for me (web-act) | 5 | a Chromium; Python; bubblewrap; some 200 MB of memory while it is used |  | a local Chromium, or an account with a browser service |
 | It knows what is in my calendar (office-calendar-read) | 5 | a calendar with an address in the iCal format |  | as for mail |
 | It opens a pull request, and takes in what reviewers and CI say (code-pr) | 5 | a key from GitHub; git |  | an account at GitHub |
 | I connect a server with tools that somebody else made (ext-mcp) | 5 | what the server itself needs |  |  |
@@ -137,13 +137,14 @@ What you do before it works, after the harness itself is built. Counted where th
 | It says "done" only when the checks really passed (code-done-means-tested) | 4 | bubblewrap |  |  |
 | I take a whole ready-made agent from somebody, and it works after I put in my keys (share-install) | 4 |  | 2 |  |
 | Another service wakes it when something happens there (reach-webhook) | 3 | a way in from outside |  |  |
+| It looks things up on the web and says where it found them (web-search) | 3 | Python |  |  |
+| It uses pages where I am signed in, without knowing my password (web-login) | 3 | a Chromium with a window; Python; bubblewrap |  |  |
 | I back it up, and bring it back on a new machine (share-backup) | 3 |  | 2 |  |
 | It works with a model on my own machine, and nothing leaves the house (start-local-model) | 2 | a server that speaks like OpenAI |  |  |
 | It comes back by itself after the machine restarts (start-service) | 2 | systemd | 1 |  |
 | I talk with it, answer its questions and see its life in a browser (talk-browser) | 2 | a browser | 1 |  |
 | I reach it from another computer, safely (talk-remote) | 2 | a server with ssh | 2 |  |
 | I give it a goal for weeks, and it keeps going until it is reached (time-goal) | 2 |  |  |  |
-| It clicks and types on a page for me (web-act) | 2 | a Chromium; Python; bubblewrap; some 600 MB of memory |  | a local Chromium, or an account with a browser service |
 | It finds, reads and changes files in my project, and runs what I allow (code-edit) | 2 | bubblewrap; util-linux |  |  |
 | It can't spend more than I said, whatever happens (safe-budget) | 2 |  |  |  |
 | I build it into a program of my own (ops-embed) | 2 | a C compiler, or a language that can load a library |  |  |
@@ -178,9 +179,9 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | Skills that people wrote for other agents work here (ext-skills) | an hour | ◔ | 4 | 4 | 2 | 2 | 8 | Many skills would seem to work and fail in the middle. | Read what a skill needs, say what is missing before it is taken, and fill in the names for its own folder. |
 | I change its settings by clicking, or by telling it (ops-settings-page) | an hour | ◔ | 4 | 3 | 4 | 3 | 8 | Whoever came by the page has to leave it to change the first thing. A setting is a right, so the way there has to be as strict as the rest. | `change: setting` at the socket for the owner only, with the checks that `harness set` has, and then a form in the page. |
 | I say "every first Monday at nine" and it understands (time-words) | an hour | ◔ | 4 | 3 | 3 | 2 | 8 | The rent is monthly. And imported routines are cron lines: what can't be said can't come along. | Let `repeat` take a cron line, computed in the zone of the owner, with tests at the end of months and at both changes of the clock. |
-| It looks things up on the web and says where it found them (web-search) | an hour | ◐ | 5 | 3 | 2 | 2 | 8 | Asked within the first ten minutes. A fresh Hermes searches without any key, in turn over the free tiers of four services. | Offer it in the first start with one question, and look for a source without a key whose rules allow it. |
+| It looks things up on the web and says where it found them (web-search) | an hour | ◐ | 5 | 3 | 2 | 2 | 8 | Asked within the first ten minutes. A fresh Hermes searches without any key, in turn over the free tiers of four services. | Try the four without an account for real, and offer them in the first start with one question. |
 | I say which addresses its programs may reach (safe-network-list) | a week | ◔ | 4 | 3 | 4 | 3 | 8 | All or nothing means people who need `npm install` do it by hand, or leave. | A small proxy in the sandbox that lets named hosts through, with ready lists for the registries. |
-| It clicks and types on a page for me (web-act) | a week | ◔ | 4 | 3 | 5 | 4 | 8 | Many wishes end here. Whatever is sent under your name has to be seen by you first, so this is slow work. | Let it send one form at a time, after a yes that shows the address and every field. |
+| It clicks and types on a page for me (web-act) | a week | ◐ | 4 | 3 | 5 | 4 | 8 | Many wishes end here. Whatever is sent under your name has to be seen by you first, so this is slow work. | Ten real sites that somebody uses, with that person beside it. |
 | My whole setup is written in files that I keep in Git and roll out from there (share-declared) | a month | ◔ | 3 | 5 | 3 | 3 | 8 | This is what the plan of this phase is about, and the files are close to it. | One definition for an agent in Git, a plan that shows what would change, and an apply that does just that. |
 | I give one agent away, or move it, as one file (share-export) | a month | – | 3 | 4 | 3 | 2 | 8 | Without a way out there is nothing to take in. | Two exports: a pack without anything personal, checked for names of keys, and a whole life for oneself. |
 | I update with one command, and go back if it is worse (start-update-back) | a month | ◔ | 3 | 3 | 4 | 2 | 8 | A bad update without a way back ends a long life. The format of the store decides if there is one. | Say in the store which version wrote it, refuse what is newer with a clear word, and keep the last programs beside the new ones. |
@@ -199,7 +200,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It reads and writes my notes in Obsidian, Notion or the like (office-notes) | a week | ◇ | 3 | 2 | 2 | 1 | 6 | Much used by those who like such agents, and nearly free for us. | Try both once and write the recipe. A test with a small vault of our own. |
 | It has a mail address, and I write to it there (reach-mail) | a week | ◐ | 3 | 2 | 3 | 2 | 6 | Close to done. It is its own mailbox and not yours, which people will confuse. | Try it with a real mailbox made for it, and bring it along with a unit of its own. |
 | I see all that is planned, and change, pause or delete it (time-manage) | a week | ◔ | 3 | 2 | 3 | 2 | 6 | Trust in a routine comes from seeing when it ran last. | The last run and its end beside each, and a pause, through the socket for every face. |
-| It uses pages where I am signed in, without knowing my password (web-login) | a week | – | 4 | 2 | 5 | 5 | 6 | The most wanted and the most dangerous. A signed-in browser is every right you have. | A profile of its own in which you sign in yourself, held by the broker's side, for the hosts you name. After sending forms is safe. |
+| It uses pages where I am signed in, without knowing my password (web-login) | a week | ◐ | 4 | 2 | 5 | 5 | 6 | The most wanted and the most dangerous. A signed-in browser is every right you have. | One real account of somebody who wants it, for a week. |
 
 58 more are in the tables below.
 
@@ -357,17 +358,17 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | It looks things up on the web and says where it found them | **◐** | ○ | ○ | ◇ | ○ | ○ | ○ | ◇ | ? | ○ | ○ | – |
 | I give it an address and it reads what is there | **●** | ○ | ○ | ◔ | ○ | ○ | ◔ | ◔ | ? | ○ | ○ | ◇ |
-| It clicks and types on a page for me | **◔** | ○ | ○ | ◇ | ◔ | ○ | ◔ | ◔ | ○ | ◔ | ○ | – |
-| It uses pages where I am signed in, without knowing my password | **–** | ○ | ○ | ? | ? | ○ | ? | ? | ◔ | ? | ◔ | – |
+| It clicks and types on a page for me | **◐** | ○ | ○ | ◇ | ◔ | ○ | ◔ | ◔ | ○ | ◔ | ○ | – |
+| It uses pages where I am signed in, without knowing my password | **◐** | ○ | ○ | ? | ? | ○ | ? | ? | ◔ | ? | ◔ | – |
 | It uses the programs on my screen like I would | **–** | ○ | ○ | ◇ | ? | ○ | ◔ | ○ | ? | ◔ | ? | – |
 | It looks into a question for an hour and comes back with a report and its sources | **◔** | ○ | ○ | ◇ | ◔ | ○ | ◔ | ◔ | ? | ? | ? | – |
 
-- `web-search` fixture-only. Use: harness part add search.js; a key for Brave. 2 tests. Needs an account at Brave, a route and a yes. Tested with written answers, never with the real service. Not there at the first start.
+- `web-search` fixture-only. Use: packs/research/setup.py research AGENT; or harness part add search.js with a key for Brave. 3 tests. Wikipedia, Crossref, arXiv and Europe PMC without an account, and the whole web with a SearXNG of your own or a key for Brave. Tested with answers written by hand, never with the real services. Not there at the first start.
 - `web-read` verified end-to-end. Use: harness page in the file servers. 3 tests. Off until you write it into two files and run a command. No pages that need JavaScript, no PDFs from an address.
-- `web-act` partial. Use: harness part add sdk/examples/python/browser. 1 test. An example. It opens, clicks, types and reads. It sends nothing, so no form ever goes off. Needs a Chromium and some 600 MB while it reads.
-- `web-login` missing. No test. The browser forgets everything and can't sign in.
+- `web-act` fixture-only. Use: packs/research/setup.py browser AGENT. 4 tests. Only on the sites you name, and what it would send waits for your yes with every value in it. A link that changes something when it is only opened goes through. Tried with seven sites of our own, never with a real one.
+- `web-login` fixture-only. Use: packs/research/setup.py signin AGENT SITE. 3 tests. You sign in yourself in a window, or give it cookies of another browser. It reads all that you can read there. Tried with a site of our own, never with a real account.
 - `web-computer` missing. No test. Nothing.
-- `web-research` partial. Use: harness part add sdk/examples/node/research. 3 tests. An example and a crew, each tried with written answers. Not joined, and never measured with real questions.
+- `web-research` partial. Use: packs/research/setup.py research AGENT --report FILE. 5 tests. It keeps its sources, and each quote and number is looked up in them before the report counts. With pages and answers of our own and a pretend model. Never measured with real questions.
 
 ## Mail, calendar and documents
 

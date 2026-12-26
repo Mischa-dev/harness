@@ -32,7 +32,7 @@ Without such a line nothing is checked, nothing is claimed, and it costs nothing
 | `should …` | the same, but it is only told, and decides nothing |
 | `aside NAMES` | folders and files of these names aren't part of the work, such as `aside build`. `.git`, `target`, `__pycache__` and `.pytest_cache` never are |
 
-Files in `agents/ada/checks/tests/` are laid over the copy that the check `tests` runs on. An agent can't reach them. So it can change its own tests as it likes, and yours still count.
+Files in `agents/ada/checks/tests/` are laid over the copy that the check `tests` runs on. An agent can't reach them. So it can change its own tests as it likes, and yours still count. If you put a link there, the check gets the file that it leads to, as it is then.
 
 A check says what it found with its end: 0 for yes, 77 for "I can't tell", anything else for no. What it writes to `.evidence`, such as pictures, is kept for you, and `harness proof ada` says where.
 
@@ -54,6 +54,7 @@ cp -r checks/coding agents/ada/checks/code
 | [page](../checks/page/.page.py) | somebody with a mouse and a keyboard gets through the page in a real browser, and it still knows everything after it was loaded again and its server started again. Pictures are kept for you |
 | [actions](../checks/actions/witness.js) | what was sent is really there at the service, once, with the right words and at the right moment. It is a part |
 | [research](../checks/research/.research.py) | each source was really opened, each quote is in it, and each number follows from its data |
+| [cited](../packs/research/README.md#the-check) | the same for an agent with the library of the pack `research`, which kept what each source said. `setup.py research AGENT --report FILE` writes its line |
 
 Each says at its top how it is used and what it can't tell. `python3 checks/test.py` shows each of them refusing work that only looks right: code whose own tests pass while it is broken, a booking whose answer got lost and that was made twice, a button that is there and can't be seen, a report whose average is wrong.
 
