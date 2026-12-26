@@ -6,7 +6,7 @@ It stands on its own. It needs Python 3.11 or later (tested with 3.12 and 3.13),
 
 [PROTOCOL.md](PROTOCOL.md) has the rules, written before any result. Read it first if you want to know whether this is fair.
 
-> No model that costs money has been asked yet. There are no results about any harness here, only about the benchmark.
+> One small run with a real model so far: [the pilot](published/pilot/README.md), 24 tasks and four setups. It was too small to show a difference between any of them, and it wasn't meant to.
 
 ## Try it
 

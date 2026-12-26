@@ -46,7 +46,7 @@ By model checking, up to a bound: every order of messages, replies, answers, cra
 
 ## Measured with a real model
 
-Nearly everything here is GPT-6 Luna, a cheap one. All runs together cost $30.63. Sealed means that somebody else wrote the tasks and nobody who works on the harness has read them. [The journal](journal.md#the-final-judgement-24-december-2026) has the tables, and [the plan](../evals/plan.md)
+Nearly everything here is GPT-6 Luna, a cheap one. All runs together cost $31.32. Sealed means that somebody else wrote the tasks and nobody who works on the harness has read them. [The journal](journal.md#the-final-judgement-24-december-2026) has the tables, and [the plan](../evals/plan.md)
 what was asked before each run and what would have spoken against us.
 
 | Question | Answer | Certain? |
@@ -57,6 +57,7 @@ what was asked before each run and what would have spoken against us.
 | Is it better than a plain loop with the same tools? | Yes: 72% against 56% of the 24 tasks, for two thirds of the money. Neither was thinking | Yes, 5.6 to 29.2 points |
 | Does it keep promises over weeks? | 81% on sealed lives, and 87% after repairs. An agent with one plain list keeps 82% | No difference that is certain. A life costs a quarter less |
 | Does it know what was said months ago? | 78% of 90 sealed questions. The version before this phase knew the same, tern's way 74% | No difference that is certain |
+| Does it help that the harness checks the work? | If the check knows what is wanted: 82% of the tests it was never told of pass, and 74% without. The tests that are there already bring nothing. "Verified" stood on work that was right in 58 of 76 turns | Just: 0.3 to 16.5 points |
 | Is a crew better than one agent? | No, neither for reading letters nor for code. One agent that looks at its work again is | For reading, yes |
 
 **What that doesn't say.** Made-up tasks with an answer to check aren't days of real work. The others were run as they come, with the tools that these tasks need, and somebody who knows them well could set them up better.

@@ -240,7 +240,7 @@ priv fn State.may_go_back(s: State, g: Goal, subject: str) -> bool {
 /// The turn means to end with these words. If something has to hold first, they wait until somebody has looked. While
 /// workers are at it nobody looks, since the work isn't done, and it belongs to the turn that hears from them as well.
 fn State.finish(mut s: State, words: str) {
-    if !(s.turn is .Some(_) && s.parts.goal is .Some(g) && g.live) { s.leave(words, "") } else if !s.workers.is_empty() {
+    if !(s.turn is .Some(_) && s.parts.goal is .Some(g) && g.live) { s.leave(if s.has_answered() { "" } else { words.clone() }, "") } else if !s.workers.is_empty() {
         let must = s.parts.goal is .Some(g) && g.wants.any({ w => w.must })
         s.leave(words, if must { "$SEAL: not yet. Workers are still at it.]" } else { "" })
     } else {
@@ -248,6 +248,26 @@ fn State.finish(mut s: State, words: str) {
         g.claim = .Some(unsealed(words))
         s.parts.goal = .Some(g)
     }
+}
+
+/// What `say` answers if it went to whoever waits for the answer of this turn. Models end with a report of all they did.
+/// It went to the same person, who got their answer twice and also read what was done for others.
+pub const ANSWERED: str = "Sent. That was your answer to them, so what you write at the end now goes to nobody. If they have to hear more, use `say` again."
+
+/// Whether it was told so since the last message came in.
+fn State.has_answered(s: State) -> bool {
+    let i = s.messages.len()
+    let ids: Vec<str> = []
+    while i > 0 {
+        i -= 1
+        for p in s.messages[i].parts { match p {
+            .Text(_) => if s.messages[i].role == .User { return false }
+            .Result { id, text, failed: false } => if text == ANSWERED { ids.push(id.clone()) }
+            .Call { id, name, .. } => if name == SAY && ids.contains(id) { return true }
+            _ => {}
+        } }
+    }
+    false
 }
 
 /// How the line begins that only the harness writes.

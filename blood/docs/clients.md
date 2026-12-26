@@ -79,7 +79,7 @@ What comes back always has `"from"`: the name of the agent or worker, or `""` if
 | `{"heard":"hello","by":"you","outside":false,"key":"mine 17"}` | She takes this message in. It may be yours, or come from another client, a channel or another agent. For `outside` it is the text itself, which she never sees |
 | `{"thinking":"model-id"}` | This model is asked now |
 | `{"words":"Hel"}` | More of a reply, as it is written. Several in a row belong together |
-| `{"said":"Hello."}` | A whole reply. The `words` before it are the same text, so show only one of the two. Some come without `words`. With `"files":[{"path":"/…","name":"report.pdf","type":"application/pdf","size":48211}]` she hands something over. Copy it if you want to keep it: `forget` and `harness remove` take it away |
+| `{"said":"Hello.","key":"3-reply"}` | A whole reply. The `words` before it are the same text, so show only one of the two. Some come without `words`. If the harness was killed it may not know whether this was heard, and says it once more with the same `key`, so pass over one that you had. With `"files":[{"path":"/…","name":"report.pdf","type":"application/pdf","size":48211}]` she hands something over. Copy it if you want to keep it: `forget` and `harness remove` take it away |
 | `{"proof":"verified","work":"27fc…","found":"[Checked by …"}` | Her work was checked. The same words are in what she says next, unless it is `failed` and she goes on with it |
 | `{"calling":"look","call":7,"with":"{\"path\":\".\"}"}` | A tool is used. `with` is JSON as text, as the model wrote it |
 | `{"called":"look","call":7,"failed":false,"outside":false,"gave":"a.txt"}` | It is done. `gave` has the first 500 bytes. With `outside` it is what a stranger wrote |

@@ -1,5 +1,5 @@
 """All of it together, with the loop of our own and a pretend model: every behaviour has a known end, which has to be found again."""
-import ast, contextlib, hashlib, io, json, pathlib, shutil, subprocess, sys, tempfile, unittest
+import ast, contextlib, hashlib, io, json, pathlib, shutil, subprocess, sys, tempfile, unittest, unittest.mock
 from agentbench import campaign, cli, live, lock, results, tasks
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -22,6 +22,15 @@ class Behaviours(unittest.TestCase):
     def test_refuses(self): self.ends("split", "refuses", False, "said nothing")
     def test_loops(self): self.assertEqual(self.ends("finish", "loops", False, "said nothing", calls=6)["limit"], "calls")
     def test_stalls(self): self.assertEqual(self.ends("finish", "stalls", False, "said nothing", minutes=.05)["limit"], "minutes")
+    def test_a_message_that_nobody_heard_is_sent_again(self):
+        from agentbench.adapters import ADAPTERS
+        for times, tries, success in ((2, 99, True), (99, 5, False)):
+            class Slow(ADAPTERS["minimal"]):
+                """Its start fails some times, as that of a program does which waits too short for a part of its own."""
+                begun = 0
+                def command(self, text): type(self).begun += 1; return super().command(text) if self.begun > times else (["/bin/sh", "-c", "echo no connection; exit 1"], text)
+            with unittest.mock.patch.dict(ADAPTERS, minimal=Slow):
+                r = one("repair", "right"); self.assertEqual((r["void"], r["success"], sum(e[1] == "message again" for e in r["events"])), (None, success, min(times, tries - 1)), r["troubles"])
     def test_down_is_nobodys_fault(self): self.assertIn("provider", one("finish", "down")["void"])
 
 
