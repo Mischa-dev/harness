@@ -2,7 +2,7 @@
 
 Many services don't hand out a key that you could put into a file. They want you to say yes in your browser, and what they give then ends after an hour or a day. `harness sign in` does that, and gets the next one before the last one ends.
 
-**None of this was ever tried with a real service.** I have no account anywhere. All of it was tried with a service that is only pretended ([full/signin.py](../full/signin.py)). It is strict, but it was written by the same hand. The first real sign-in may find something.
+**None of this was ever tried with a real service.** We have no account anywhere to try it with. All of it was tried with a service that is only pretended ([full/signin.py](../full/signin.py)). It is strict, but it was written by the same hand. The first real sign-in may find something.
 
 This is how it looks, with a server that doesn't exist:
 
@@ -56,7 +56,7 @@ Your own go into the file `services` in the home, in the same way as in that fil
 
 ## MCP servers
 
-It goes by the authorization part of the Model Context Protocol, version 2026-07-28. I could read that only through search results and through the package `@modelcontextprotocol/sdk` 1.32.3, and not at its source, on 26 December 2026.
+It goes by the authorization part of the Model Context Protocol, version 2026-07-28. We could read that only through search results and through the package `@modelcontextprotocol/sdk` 1.32.3, and not at its source, on 26 December 2026.
 
 - The server says who signs people in (RFC 9728), and those say where (RFC 8414, or OpenID's place for the same). Older servers that say nothing are asked themselves.
 - A client is asked for on the spot (RFC 7591), a new one with each sign-in. That way is on its way out in the protocol, and what comes instead needs a page of ours on the internet, which there isn't. Where nobody gives one, you register it and say `--client`.
@@ -101,7 +101,7 @@ What can't be saved: `curl` is killed too, or the machine loses power, after the
 ## What isn't there
 
 - Any proof that a real service takes this.
-- Signing in with a plan that you pay for, such as for a model. The providers' own programs do that, and I know of none that allows others to.
+- Signing in with a plan that you pay for, such as for a model. The providers' own programs do that, and we know of none that allows others to.
 - More rights on the way. A server that wants more later says no, and you sign in again with `--scopes`.
 - Clients with a certificate or a signed key instead of a secret, DPoP, and pushed requests.
 - A key for each agent. All agents that may use a server or a route are the same person there. Sign in twice with `--as` to have two.
