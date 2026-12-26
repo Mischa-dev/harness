@@ -3,7 +3,7 @@ as you do, and keeps nothing in its head: whatever it would lose if it were kill
 import json, os, re, select, shlex, socket, sqlite3, sys, threading, time
 sys.path.insert(0, os.environ.get("HARNESS_SDK") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "sdk", "python"))
 from harness_channel import Line, plain
-from board import Board
+from board import Board, quoted
 from crew import Crew, Wrong, before
 
 # What an agent can do without anyone outside of its work area noticing. Whatever isn't named here counts as noticed.
@@ -191,7 +191,7 @@ class Runner:
             with self.board.step() as db: db.execute("update notices set sent=1 where id=?", (n["id"],))
 
     def question(self, j):
-        m = j["made"]; hears = "".join(f"\n\nIt also hears, through a reader ({k}):\n{v}" for k, v in self.board.hears(j))
+        m = j["made"]; hears = "".join(f"\n\nIt also hears, through a reader ({k}):\n{quoted(v)}" for k, v in self.board.hears(j))
         return plain(f"Job {j['id']} ({j['name']}) may begin, code {self.board.code(j)}. {m['by']} would hear this:\n\n{self.board.words(j)}{hears}\n\nIt has to hold: {'; '.join(m['must']) or 'nothing'}. It changes: {'anything in its folder' if m['changes'] is None else ', '.join(m['changes']) or 'nothing'}.").strip()
 
     def ask_for_yes(self):
@@ -309,7 +309,13 @@ def crew_of(home, name):
     except FileNotFoundError: raise Wrong(f"there is no crew `{name}` in {home}/teams/crews") from None
     return Crew(name, text)
 
-def crews(home): return [crew_of(home, f[:-5]) for f in sorted(os.listdir(home + "/teams/crews")) if f.endswith(".crew")]
+def crews(home, wrong):
+    """All that can be read. One that is broken doesn't hold up the others, and `wrong` hears of it."""
+    out = []
+    for f in sorted(os.listdir(home + "/teams/crews")):
+        try: out += [crew_of(home, f[:-5])] if f.endswith(".crew") else []
+        except Wrong as e: wrong(str(e))
+    return out
 
 def listing(board, everything=False):
     out = []

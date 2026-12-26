@@ -16,6 +16,8 @@ for t in TOOLS: t["inputSchema"]["properties"]["by"] = {"type": "string"}
 
 def open_file(path):
     os.umask(0o077); db = sqlite3.connect(path, timeout=10); db.execute("pragma secure_delete=on")
+    # SQLite's own `lower` knows only the letters of ASCII.
+    db.create_function("lower", 1, lambda s: str(s).lower(), deterministic=True)
     db.execute("create virtual table if not exists things using fts5(id unindexed, who unindexed, at unindexed, text, tokenize='porter unicode61 remove_diacritics 2')")
     db.commit(); return db
 
@@ -33,7 +35,7 @@ def use(db, name, a):
     if name == "drop":
         with db:
             if a.get("id"): n = db.execute("delete from things where id = ?", (a["id"],)).rowcount
-            elif a.get("words", "").strip(): n = db.execute("delete from things where instr(lower(text), lower(?)) > 0", (a["words"].strip(),)).rowcount
+            elif a.get("words", "").strip(): n = db.execute("delete from things where instr(lower(who || char(10) || text), lower(?)) > 0", (a["words"].strip(),)).rowcount
             elif a.get("all") is True: n = db.execute("delete from things").rowcount
             else: raise ValueError("say what: an `id`, `words` or `all`")
         # The index keeps the words of what was erased until it is tidied up.

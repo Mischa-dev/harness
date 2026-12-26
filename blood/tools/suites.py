@@ -53,6 +53,7 @@ reviews/desk.py
 reviews/shelf.py
 reviews/packs.py
 reviews/beside.py
+reviews/daily.py
 profiles/test.py
 container/test.py
 demo/demo.py --fast
