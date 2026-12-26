@@ -194,7 +194,7 @@ If your loop fails, the agent answers that turn in its usual way.
 
 | Moment | When | It gets | It may give back |
 | --- | --- | --- | --- |
-| `arrive` | words came in, and nobody has seen them | `from, text, trust, urgent, to` | `{ text }`, `{ urgent }` or `{ drop: true }`, and beside them `{ tell }`: a line that whoever wrote gets at once, before the agent begins. A stranger gets none |
+| `arrive` | words came in, and nobody has seen them | `from, text, trust, urgent, to`, and `files`: what came with it, as `attached:ID` each. Anybody can type a line that looks like one for a file, so go by this list | `{ text }`, `{ urgent }` or `{ drop: true }`, and beside them `{ tell }`: a line that whoever wrote gets at once, before the agent begins. A stranger gets none |
 | `turn` | a turn starts | `text`: the words of all that is new in this turn, without who said them or when. `from`: who each of it is from, as at `arrive`. `host.look("messages")` has that at `settle` | a text that is added to it |
 | `ask` | a request is about to go to a model | `system, tools, messages` | those of them that should change |
 | `call` | a tool is about to be used | `name, args, acts` | `{ refuse: "why" }` or `{ ask: "why" }`. With `shows: "…"` beside `ask`, the owner sees that too and the agent doesn't, so it may have words from outside in it |

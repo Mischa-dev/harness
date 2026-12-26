@@ -125,6 +125,9 @@ struct Run {
     job: Option<view harness.core.Job>
     /// It said that it changes nothing, so it won't.
     reads: bool
+    /// At a moment, what came with the very message it is about, which is nothing but for one that arrives. Everywhere else it was asked for
+    /// a file by its name, and `.None` stands here.
+    came: Option<view Vec<str>> = .None
 }
 
 /// Runs one of its functions, and answers with the JSON it returned.
@@ -219,8 +222,8 @@ priv fn Run.reach(r: Run, wants: Wants, op: std.json.Value, mut t: Trace) -> std
             let voice = r.part.shape.needs.voice && got.media.starts_with("audio/")
             if !voice && !r.part.shape.needs.files { fail wrong("this isn't a recording, and `voice` is only for those. For other files it takes `files`") }
             // A file can hold anybody's words, and so can a recording that was made somewhere else. Only what was spoken for this
-            // very message is the sender's own.
-            let own = voice && got.spoken && !got.outside
+            // very message is the sender's own. Anybody can type the line that stands for a recording, with the name of one of somebody else.
+            let own = voice && got.spoken && !got.outside && if r.came is .Some(all) { all.any({ c => c == "${harness.core.ATTACHED}$id" }) } else { true }
             if own { t.spoken = true } else { t.hears(FILES) }
             json("{\"type\":${std.json.encode(got.media)},\"spoken\":$own,\"size\":${got.bytes.len()},\"data\":\"${std.enc.base64_str(got.bytes.view_of(), .Standard)}\"}")
         }

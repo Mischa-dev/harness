@@ -98,7 +98,7 @@ interface Host {
   wake(text: string): void;
   recall(words: string): any;
   /** A file that came with a message, by what is after `attached:`. `data` is base64. Needs `files`, or `voice` for a recording. */
-  file(id: string): { type: string; size: number; data: string; /** Whoever wrote said this into their phone for that very message. */ spoken: boolean };
+  file(id: string): { type: string; size: number; data: string; /** Whoever wrote said this into their phone for that very message. At `arrive` only for what is in `files`. */ spoken: boolean };
   /** Keeps these bytes, in base64, as a file of the agent, and gives its `attached:ID`. */
   give(data: string): string;
   /** At `result` of `say`: sends a file it has just given to where the words went. Needs `beside`. */
@@ -122,7 +122,7 @@ interface Host {
 
 interface Moments {
   /** Something arrived. Give back what should change of it, or `{ drop: true }`. */
-  arrive: (message: { from: string; text: string; trust: "owner" | "team" | "outside"; urgent: boolean; to: string }, host: Host) => Gives<{ text?: string; urgent?: boolean; drop?: boolean; /** Said at once to whoever wrote. */ tell?: string } | null | undefined | void>;
+  arrive: (message: { from: string; text: string; trust: "owner" | "team" | "outside"; urgent: boolean; to: string; /** What really came with it, as `attached:ID` each. A line in `text` can be typed by anybody. */ files: string[] }, host: Host) => Gives<{ text?: string; urgent?: boolean; drop?: boolean; /** Said at once to whoever wrote. */ tell?: string } | null | undefined | void>;
   /** A turn starts. The text you give back is added to it. */
   turn: (turn: { text: string; from: string[] }, host: Host) => Gives<string | null | undefined | void>;
   /** A request goes to the model. Give back what should change of it. */
