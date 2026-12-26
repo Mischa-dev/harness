@@ -58,10 +58,10 @@ fn ask_one(broker: harness.net.Address, p: harness.wire.Profile, r: harness.core
 pub fn no_answer(f: harness.wire.Failure) -> harness.agent.NoAnswer {
     match f {
         .RateLimited { retry_after_s } => .{ why: .Busy, retry_after_ms: (retry_after_s ?? 0) * 1_000 }
-        .Unavailable { .. } | .Garbled => .{ why: .Busy }
+        // An answer without an end is a model that is broken, and not one that was asked too much.
+        .Unavailable { .. } | .Garbled | .TooLarge => .{ why: .Busy }
         // What it says then may have the key in it, so its own words aren't here.
         .Rejected { status, code, .. } if status == 401 => .{ why: .Rejected, theirs: true, said: "it doesn't take the key. `harness key` gives it another one (${if code == "" { "401" } else { code }})" }
         .Rejected { said, code, status } => .{ why: .Rejected, theirs: status >= 401 && status <= 404, said: if said == "" { code.clone() } else { said.clone() } }
-        .TooLarge => .{ why: .Rejected, said: "its answer is too long" }
     }
 }
