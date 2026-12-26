@@ -1895,7 +1895,7 @@ def test_the_guide_does_what_it_says():
     h = Home(lambda a: say("hi"))
     try:
         there = os.path.dirname(h.path) + "/guide"; os.mkdir(there); parts = []; tested = 0
-        env = {**h.env, "PATH": f"{BIN}:{os.environ['PATH']}"}
+        env = {**h.env, "PATH": f"{BIN}:{os.environ['PATH']}", "HOME": os.path.dirname(h.path)}
         def sh(line): return subprocess.run(["sh", "-c", line], cwd=there, env=env, input="yes\n", capture_output=True, text=True, timeout=60)
         for kind, file, body in re.findall(r"^```(\w+)(?: (\S+))?\n(.*?)^```$", guide, re.S | re.M):
             if file:
@@ -1910,7 +1910,7 @@ def test_the_guide_does_what_it_says():
             out = sh(f"harness part {'test' if os.path.exists(tests) else 'check'} {p}"); tested += "passed" in out.stdout
             assert out.returncode == 0, p + "\n" + out.stdout + out.stderr
         assert len(parts) == 9 and tested == 6, (parts, tested)
-        usage = h.run("part", "nothing").stderr
+        usage = h.run("part", "nothing").stderr + h.run("part", "shelf", "nothing").stderr
         assert set(re.findall(r"^harness part [a-z]+", usage, re.M)) == set(re.findall(r"^harness part [a-z]+", guide, re.M)), usage
         for link in re.findall(r"\]\(#([\w-]+)\)", guide): assert link in [re.sub(r"[^\w -]", "", t.lower()).replace(" ", "-") for t in re.findall(r"^#+ (.*)$", guide, re.M)], link
     finally: h.close()

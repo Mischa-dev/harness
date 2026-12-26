@@ -1,6 +1,6 @@
 # Shelves: how parts get from one person to another
 
-Status: being built. What stands under "What has to hold" is written before the code and says how each line is shown.
+Status: built, on Linux. How to use it is in [parts.md](../parts.md#a-shelf). What stands under "What has to hold" was written before the code, and each line says how it is shown.
 
 A shelf is a folder of plain files. It can lie on a disk, in a Git repository or behind any https address, and needs no server. You put things on it with `harness part publish`, and somebody else takes them with `harness part add`. You push it yourself: nothing here ever writes to anything but a folder on this machine.
 
@@ -60,8 +60,9 @@ The archive is a plain `.tar` with date 0 and owner 0. **The reader makes each h
 - **A version never changes.** `publish` refuses other content under the same version. Each home writes down which sum it has seen for which version, and if a shelf says something else later, nothing is taken from that shelf any more, with both sums on the screen. The way out is to take the shelf away and add it again.
 - **No solver.** What you ask for names the least versions of what it needs, those name more, and the largest that anybody named is taken. That is Go's minimal version selection. So a newer version on the shelf changes nothing by itself. Only `update` looks for newer ones, and only for what you name.
 - What only an older version wanted, which isn't taken, isn't installed.
+- `update` stays within the first number. It says when there is one with another, and `add NAME@2.0.0` takes that.
 - A circle, two first numbers for one name, a version that isn't there, and one that you pinned are refused, and the message says who wanted what.
-- `needs` is looked up on the same shelf only. So nobody can put a package of the same name on another shelf and have it taken. A name that is on two of your shelves has to be typed as `SHELF/NAME`.
+- `needs` is looked up on the same shelf only. So nobody can put a package of the same name on another shelf and have it taken. A name that is on two of your shelves has to be typed as `SHELF/NAME`, and so has any name while one of your shelves doesn't answer. Which one you get never depends on who is there today.
 
 ## 4. Rights
 
@@ -77,16 +78,19 @@ A skill and a check give no rights. A skill is words that the agent reads. A che
 
 ```
 HOME/shelf/
-  list             your shelves, what is pinned, and skills and checks that came from one
-  seen/SHELF       name, version and sum of everything it ever offered
-  earlier/NAME/    the versions before this one, up to 3
+  list                    your shelves, and what is pinned
+  seen/SHELF              name, version and sum of everything it ever offered
+  has/AGENT.KIND.NAME     where a skill or a check came from, and the mark of each of its files
+  earlier/NAME/1          the versions before this one, up to 3, with their marks
 HOME/parts/NAME.agreed     its first line says where it came from: `shelf SHELF NAME VERSION MARK`
 ~/.cache/harness/shelf/    indexes and unpacked packages by their sum. Can be deleted
 ```
 
 A home without the folder `shelf` never starts `harness-shelf`, but for the words that are only about shelves.
 
-**An update is one rename.** Before it, each agent that has the part gets both marks into its settings, `part dice OLD NEW`, because its owner has said yes to both. Then the new files take the place of the old ones in one step, and after that the old mark goes. Whatever dies in between, each agent has the old part or the new one, whole. `rollback` is the same way back, from `earlier/`, without a network. It asks only if the earlier one may do something that the present one doesn't.
+**An update is one rename.** Before it, each agent that has the part gets both marks into its settings, `part dice OLD NEW`, because its owner has said yes to both. Then the new files take the place of the old ones in one step, and after that the old mark goes. Whatever dies in between, each agent has the old part or the new one, whole. `rollback` is the same way back, from `earlier/`, without a network. It asks only if the earlier one may do something that the present one doesn't, or if somebody had changed it before it was put away. It goes to the newest one with a smaller number, so saying it twice goes back twice, and `rollback NAME@VERSION` goes to any that is kept.
+
+A skill or a check takes the same way without the marks: a finished folder is exchanged with the one that is there. Files that its owner put into it come along. If a file of the package was changed by hand, nothing is updated, and it says which.
 
 ## 6. Commands
 
@@ -95,13 +99,13 @@ A home without the folder `shelf` never starts `harness-shelf`, but for the word
 | `harness part shelf add ADDRESS [NAME]`, `shelf list`, `shelf remove NAME` | an address is a folder, `https://…`, or a repository as `https://….git//FOLDER at REVISION` |
 | `harness part search WORDS` | all words have to be in there |
 | `harness part show NAME[@VERSION]` | also for what isn't installed |
-| `harness part add NAME[@VERSION] [AGENT]` | and what it needs, each with its own question |
-| `harness part update [NAME]`, `diff NAME[@VERSION]` | |
+| `harness part add NAME[@VERSION] [AGENT]` | and what it needs, each with its own question. A folder with that name right here comes first, as it always did |
+| `harness part update [NAME]`, `diff NAME[@VERSION]` | `diff` shows new rights first, and then the lines of the files |
 | `harness part pin NAME`, `unpin NAME` | `update` leaves it alone |
-| `harness part rollback NAME` | |
+| `harness part rollback NAME[@VERSION]` | |
 | `harness part audit`, `doctor` | `audit` runs nothing. `doctor` also has each part say what it is |
 | `harness part export FOLDER`, `import FOLDER` | a folder that is a shelf itself, with a list of what is installed |
-| `harness part publish PATH --to SHELF [--version V] [--needs "NAME V"]` | without `--version` it is one more than the last |
+| `harness part publish PATH --to SHELF [--version V] [--needs "NAME V"] [--kind check] [--about WORDS]` | without `--version` it is one more than the last. Its tests have to pass |
 
 ## 7. Threats
 
@@ -120,6 +124,8 @@ A home without the folder `shelf` never starts `harness-shelf`, but for the word
 | names a version that asks for more | not taken before `update`, and then the new rights stand first and need a yes |
 | hides that there is a newer version | not noticed. A shelf can always say nothing |
 | has a part that behaves only while watched | the sandbox and `reach`, as for any part |
+| is a repository with hooks, filters, links or submodules | nothing is ever checked out. A file is read out of the commit by `git cat-file` |
+| has an address or a revision that `git` would take for an option | refused before `git` starts |
 
 ## 8. What has to hold
 
@@ -152,4 +158,5 @@ A home without the folder `shelf` never starts `harness-shelf`, but for the word
 | Ranges such as `^1.2` | See 3 |
 | Compressed archives | One more reader for strangers' bytes. Git and https compress on the way |
 | Programs for several machines in one package | `run` is one line. A compiled part is published under a name for each |
+| Two people who publish into one folder at the same moment | The index of the second wins, and the first has to publish again. With a repository, Git says so |
 | Taking a version back | Remove its block. Who has it keeps it, and `audit` says so |

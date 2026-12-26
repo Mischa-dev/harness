@@ -1,0 +1,100 @@
+# `harness part publish` writes this. To add it: harness part shelf add ADDRESS
+shelf 1
+package witness
+  version 1.0.0
+  kind part
+  about Looks whether what was done outside is really there, once
+  api 1
+  asks key bookings, read *
+  size 8192
+  sum d6558739de1dc6b2f1c80c2b1f9bfdfa52a9e95c918ac453476b6b8f0c9fd4c1
+package coder
+  version 1.0.0
+  kind part
+  about Programs with checks and a review before it is done
+  api 1
+  asks tools checks look find write edit move run git code remember recall more skill, a model, the conversation, the whole turn
+  size 14336
+  sum 6022740199ee42041fe57ffd28795124fa51c6da12b28b9486188a50f20e8c26
+package crew
+  version 1.0.0
+  kind part
+  about Cuts work into tasks for several workers and has each result checked
+  api 1
+  asks tools *, a model, the conversation, the whole turn
+  size 9728
+  sum 6e03c27ee5cf24c0201e3570496b67561e601b6f7bfeb86b099767c67008d986
+package reader
+  version 1.0.0
+  kind part
+  about Works with one page of memory and programs, instead of a conversation
+  api 1
+  asks tools code look find write edit move run recall more remember forget, a model, the conversation, the whole turn
+  size 8192
+  sum 6045952fa33aac7186072acd3deb5513bbe6afcbd005ed5ac3ed4340b4dce474
+package calendar
+  version 1.0.0
+  kind part
+  about Looks into your calendar
+  api 1
+  asks key calendar, read calendar.google.com, read outlook.office365.com, read outlook.live.com
+  size 15872
+  sum d1af137b67140837389d24756860f89e1edcfb94ca7fe9806f3e2df15bf9de4b
+package goals
+  version 1.0.0
+  kind part
+  about Keeps goals over days, and comes back to them until they are done
+  api 1
+  asks stands at turn
+  size 12288
+  sum 27ebed5ef898777a54487838e1fc8a13387031ef600e5cb73f4836bb2d679579
+package search
+  version 1.0.0
+  kind part
+  about Searches the web
+  api 1
+  asks key search, read api.search.brave.com
+  size 7680
+  sum 07223571cf5f327318a65faf0c37d8504a57bb81fd9ca079b3ad42e56df27c7f
+package meeting
+  version 1.0.0
+  kind skill
+  about how to prepare a meeting, and what to do with what was agreed
+  api 1
+  size 3072
+  sum 74759933892f75a69578721e0846a1dc9f5e33044b9e629fe80b592250dd6c60
+package morning
+  version 1.0.0
+  kind skill
+  about how to put together the overview your owner gets each morning
+  api 1
+  size 3584
+  sum 3154e2c122db739fcd8073c81a3e75546cd0ff572a4baa30acd8683e3c3519b8
+package plan
+  version 1.0.0
+  kind skill
+  about how to carry something big through over days, such as a move, a trip or a project
+  api 1
+  size 3584
+  sum 9990e913fa511a057da109df1d875902d77dcbb4219412f28ae4b2d1287b47e8
+package coding
+  version 1.0.0
+  kind check
+  about Looks at a change of code: your tests failed before and hold now, the old tests hold as they were, and no other file changed
+  api 1
+  size 11264
+  sum 37e3a82de32807dd782f7b21da424db3372b5f4e8861a535e6c751379275a202
+package page
+  version 1.0.0
+  kind check
+  about Uses a web page with a mouse and a keyboard in a real browser, and again after it was loaded anew
+  api 1
+  size 17408
+  sum 833300b9cd9e37c3431a5b1d86b92b691a2146927baa253a94238ab582970078
+package research
+  version 1.0.0
+  kind check
+  about Opens each source of a report, looks for each quote in it, and works out each number again from its data
+  api 1
+  size 10752
+  sum c8636cc56fc8fbebcf6435c6747e19faca6a6a2dd7909e759657deb1e82bd852

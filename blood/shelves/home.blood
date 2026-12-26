@@ -90,12 +90,11 @@ fn things_in(root: str) -> Vec<Thing> needs { std.sys.Fs } {
         if f.name.starts_with(".") { continue }
         if f.name.ends_with(".js") { names.push(f.name[..f.name.len() - 3].clone()) } else if f.kind is .Dir { names.push(f.name.clone()) }
     }
-    names.sort()
-    names.dedup()
+    harness.small.sort_names(mut names)
     let out: Vec<Thing> = []
-    for n in names { if part_of(root, n) is .Some(t) { out.push(t.clone()) } }
+    for n in names { if (out.is_empty() || out[out.len() - 1].name != n) && part_of(root, n) is .Some(t) { out.push(t.clone()) } }
     let had = [f.name.clone() for f in std.sys.Fs.list("$root/shelf/has") catch { _ => [] } if !f.name.starts_with(".")]
-    had.sort()
+    harness.small.sort_names(mut had)
     for f in had {
         let w = f.split(".")
         if w.len() != 3 { continue }
@@ -111,7 +110,7 @@ fn things_in(root: str) -> Vec<Thing> needs { std.sys.Fs } {
 
 fn agents_in(root: str) -> Vec<str> needs { std.sys.Fs } {
     let out = [e.name.clone() for e in std.sys.Fs.list("$root/agents") catch { _ => [] } if e.kind is .Dir && !e.name.starts_with(".")]
-    out.sort()
+    harness.small.sort_names(mut out)
     out
 }
 

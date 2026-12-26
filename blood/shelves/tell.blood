@@ -69,7 +69,7 @@ fn audit(root: str, deep: bool) -> u8 needs { Machine } fails { Wrong, std.sys.I
                 if stocks[i].old != "" { news.push("The shelf ${c.shelf} doesn't answer, so there may be a newer one") }
                 if find(stocks[i].all, t.name, c.version) is .None { news.push("Its shelf has this version no more. Its author may have had a reason") }
                 let behind = [p.version for p in stocks[i].all if p.name == t.name && p.version > c.version && p.odd == ""]
-                if !behind.is_empty() { behind.sort(); news.push("${behind.len()} newer, the last is ${behind[behind.len() - 1].text()}. harness part diff ${t.name}@${behind[behind.len() - 1].text()} shows what is different") }
+                if !behind.is_empty() { harness.small.sort(mut behind) { a, b => a < b }; news.push("${behind.len()} newer, the last is ${behind[behind.len() - 1].text()}. harness part diff ${t.name}@${behind[behind.len() - 1].text()} shows what is different") }
             } else if book.shelf(c.shelf) is .None { news.push("You don't have that shelf any more, so nobody looks for newer ones") }
         } else if t.note != "" { from = "from ${t.note}" }
         if book.pins.contains(t.name) { news.push("It is pinned") }

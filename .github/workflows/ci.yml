@@ -60,6 +60,7 @@ jobs:
       - run: blood test --timeout=300
       - run: make
       - run: python3 full/e2e.py
+      - run: python3 tools/shelf.py --check
       # Nobody gets away with saying that work is done.
       - run: python3 proof/test.py
       - run: python3 checks/test.py

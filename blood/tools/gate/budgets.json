@@ -20,6 +20,7 @@
     "chat_bytes": {"most": 880000, "why": "The terminal. Was 860,000 until it could take back changes, and say what is covered by a yes for good. Runs only while somebody sits there."},
     "web_bytes": {"most": 350000, "why": "The page in the browser. Runs only while it is open."},
     "harness_part_bytes": {"most": 1700000, "why": "The commands of `harness part`, `set`, `copy`, `import`, `remove` and the reader of web pages. Was 1,400,000, until those came over from `harness`. Runs only while one is typed."},
+    "harness_shelf_bytes": {"most": 860000, "why": "Finding, fetching, checking and publishing packages, the first number it has. Starts only for the words that are about shelves, and never in a home that has none."},
     "telegram_bytes": {"most": 510000, "why": "A channel. Runs only for whoever has a bot."},
     "webhook_bytes": {"most": 510000, "why": "A channel. Runs only for whoever has a service."},
     "installed_bytes": {"most": 6550000, "why": "Everything an installation can have, together. Was 6,050,000, then 6,500,000. See harness_part_bytes."},

@@ -16,6 +16,7 @@ harness part set NAME KEY VALUE [AGENT]   one of its settings
 harness part off NAME [AGENT]      switch it off, and keep its settings
 harness part on NAME [AGENT]       and on again
 harness part remove NAME           off for everyone, and gone
+harness part shelf                 parts of other people: how to find, add, update and publish them
 
 PART is a script that ends in .js, or its https address, or a folder with a part.json. add also takes
 the name of one that is here already.

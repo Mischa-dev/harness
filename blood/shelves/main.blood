@@ -12,7 +12,8 @@ harness part show NAME[@VERSION]         what it does and may do, before it is h
 harness part add NAME[@VERSION] [AGENT]  look at it, and agree
 harness part update [NAME]               look for newer ones of this one or of all, and agree
 harness part diff NAME[@VERSION]         what would be different
-harness part pin NAME                    `update` leaves it alone. unpin NAME
+harness part pin NAME                    `update` leaves it alone
+harness part unpin NAME                  and not any more
 harness part rollback NAME[@VERSION]     back to what was there before
 harness part audit                       what is here, where it came from, what it may do, and what is wrong
 harness part doctor                      the same, and has each part say what it is
@@ -122,7 +123,7 @@ fn shelves(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std
     let what = if args.is_empty() { "list" } else { args[0].clone() }
     match what {
         "list" if args.len() < 2 => {
-            if book.shelves.is_empty() { say("$NO_SHELF\n"); return 0 }
+            if book.shelves.is_empty() { say("$NO_SHELF\n\n$USAGE"); return 0 }
             let bad: u8 = 0
             for s in book.shelves {
                 let state = try { let stock = stock_of(root, s)?; "${stock.all.len()} on it${if stock.old == "" { "" } else { ", as it said the last time. It doesn't answer now" }}" } catch { Wrong { why, .. } => { bad = 1; why } }

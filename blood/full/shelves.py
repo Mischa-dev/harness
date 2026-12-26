@@ -89,6 +89,9 @@ def test_a_part_goes_onto_a_shelf_and_from_there_to_somebody_else_and_back():
         assert "It is at 1.0.0" in s.part("rollback", "dice") and s.mark("ada", "dice") == first == s.mark("bo", "dice") and "six" in s.read("parts/dice.js")
         assert "There is 1.0.1: harness part rollback dice@1.0.1" in s.part("rollback", "dice", code=1)
         assert "Nothing was changed" in s.part("rollback", "dice@1.0.1", code=1) and s.mark("ada", "dice") == first
+        for d in os.listdir(s.h.path + "/shelf/earlier/dice"):
+            at = f"{s.h.path}/shelf/earlier/dice/{d}/dice.js"; kept = open(at).read()
+            if "five" in kept: open(at, "w").write(kept + "// hm"); assert "nobody agreed to it" in s.part("rollback", "dice@1.0.1", yes="yes\n", code=1); open(at, "w").write(kept)
         s.part("rollback", "dice@1.0.1", yes="yes\n"); assert s.mark("ada", "dice") == second; s.part("rollback", "dice")
         shutil.move(s.there + "/gone", s.there + "/tools")
         s.part("pin", "dice"); assert "pinned at 1.0.0" in s.part("update") and s.mark("ada", "dice") == first; s.part("unpin", "dice")
@@ -312,3 +315,7 @@ def test_a_shelf_in_a_repository_and_one_behind_https():
         assert "leads to" in s.part("shelf", "add", "https://shelf.example/moved", "gone", code=1, env=env)
         web.shutdown(); web.server_close(); assert "what it said the last time" in s.part("show", "web/dice@1.0.0", env=env) and "/shelf/dice-1.0.0.tar" in asked
     finally: s.close()
+
+if __name__ == "__main__":
+    import sys, e2e
+    e2e.main(globals().copy(), sys.argv[1:])
