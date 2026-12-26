@@ -1,0 +1,84 @@
+/// What a life cost, added up so that nothing is counted twice or left out.
+namespace harness.ops
+
+/// What a copy brought along. The one that it is a copy of has the same money in its own bill.
+pub const BEFORE: str = "before it was a copy"
+
+/// A day of somebody's allowance.
+pub struct Day {
+    pub day: i64
+    /// What the store has against that day's limit in the end.
+    pub spent: u64 = 0
+    /// How often it stopped, as the money for the day was gone, and how often it got a fresh allowance on that day.
+    pub stopped: u64 = 0
+    pub raised: u64 = 0
+}
+
+/// One life, added up.
+pub struct Bill {
+    pub paid: Vec<Paid> = []
+    pub days: Vec<Day> = []
+    /// What the store says that it cost in all.
+    pub total: u64 = 0
+    /// What of that was before it became an agent of its own, as a copy.
+    pub before: i64 = 0
+    places: Map<str, u64>
+    walk: Walk = .{}
+}
+
+pub fn Bill.new() -> Bill { Bill { places: Map.new<str, u64>() } }
+
+pub fn Bill.step(mut b: Bill, e: harness.core.Entry) {
+    let spent = b.walk.s.budget.spent
+    for p in b.walk.step(e) { b.add(p.clone()) }
+    let now = b.walk.s.budget
+    b.total = now.total
+    // All of it was paid for the one that it is a copy of.
+    if e.event is .Parted { from } && from != "" {
+        b.before = b.total.to_i64()
+        b.paid = []
+        b.places = Map.new<str, u64>()
+        b.days = [Day { day: now.day }]
+        if b.before != 0 { b.add(Paid { day: now.day, kind: BEFORE, cost: b.before }) }
+    }
+    if now.day == 0 && now.spent == 0 { return }
+    let last = b.days.len()
+    if last == 0 || b.days[last - 1].day != now.day { b.days.push(Day { day: now.day }); last += 1 }
+    b.days[last - 1].spent = now.spent
+    if e.event is .Paused { why } && why == harness.core.NO_MONEY { b.days[last - 1].stopped += 1 }
+    if e.event is .Resumed && now.spent < spent { b.days[last - 1].raised += 1 }
+}
+
+priv fn Paid.key(p: Paid) -> str { std.text.join(["${p.day}", p.kind.clone(), p.about.clone(), p.model.clone(), p.part.clone(), p.channel.clone(), p.woke.clone(), "${p.worker}"], "\n") }
+
+/// Adds it to what is like it.
+pub fn Bill.add(mut b: Bill, move p: Paid) {
+    let key = p.key()
+    if b.places.lookup(key) is .Some(i) { b.paid[i].take(p) } else { b.places.insert(key, b.paid.len()); b.paid.push(p) }
+}
+
+/// The same with another one's numbers.
+pub fn Paid.take(mut p: Paid, more: Paid) {
+    let (a, u) = (p.use, more.use)
+    p.use = .{ input: a.input + u.input, output: a.output + u.output, cache_read: a.cache_read + u.cache_read, cache_write: a.cache_write + u.cache_write }
+    p.calls += more.calls
+    p.cost += more.cost
+}
+
+/// Puts what a worker noted itself in the place of what was set aside for it. What it doesn't account for stays as one line, so the
+/// sum is still what the store says.
+pub fn Bill.take_worker(mut b: Bill, n: u64, theirs: Bill) {
+    let (sum, day, channel, woke): (i64, i64, str, str) = (0, 0, "", "")
+    for p in b.paid { if p.worker == n && p.kind == "worker" { sum += p.cost; day = std.num.max<i64>(day, p.day); if p.woke != "" { woke = p.woke.clone(); channel = p.channel.clone() } } }
+    let rest: Vec<Paid> = [p.clone() for p in b.paid if !(p.worker == n && p.kind == "worker")]
+    b.paid = []
+    b.places = Map.new<str, u64>()
+    for p in rest { b.add(p.clone()) }
+    for p in theirs.paid { sum -= p.cost; b.add(Paid { worker: n, channel: channel.clone(), woke: woke.clone(), ..p.clone() }) }
+    if sum != 0 { b.add(Paid { day, kind: "worker", about: if sum > 0 { "set aside" } else { "over its limit" }, worker: n, channel, woke, cost: sum }) }
+}
+
+pub fn Bill.sum(b: Bill) -> i64 { let n: i64 = 0; for p in b.paid { n += p.cost }; n }
+
+/// Forgets what was paid until `day`, that one included.
+pub fn Bill.only_after(mut b: Bill, day: i64) { b.paid.retain { p => p.day > day }; b.days.retain { d => d.day > day } }

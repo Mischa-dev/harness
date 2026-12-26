@@ -1,0 +1,166 @@
+/// A life, one event after the other, with what each was for.
+namespace harness.ops
+
+/// Where the state of somebody is, and what is known of the turn and the helpers that are at work.
+pub struct Walk {
+    pub s: harness.core.State = .{}
+    /// What the open turn began with, such as `you` or `reminder rent`.
+    pub woke: str = ""
+    /// The readers and sorters that were asked and haven't answered, oldest first.
+    pub helpers: Vec<Helper> = []
+    /// What one model call set aside when somebody last asked.
+    reserve: u64 = 0
+    /// Turns that wait with their job, and what they began with.
+    parked: Vec<(u64, str)> = []
+}
+
+/// A model that was asked beside the conversation.
+pub struct Helper {
+    /// `reader` or `sorter`.
+    pub kind: str
+    /// Whose words it reads: the name of a tool, or whoever wrote.
+    pub about: str
+    /// The call whose result it reads, or 0.
+    pub call: u64 = 0
+    /// The channel that the words came through.
+    pub channel: str = ""
+    /// The most it can cost, which is noted before.
+    pub most: i64 = 0
+}
+
+/// Something that was paid for. What was set aside is there as well, and given back with a second one below zero.
+pub struct Paid {
+    /// The owner's day whose allowance it came from, in days since 1970.
+    pub day: i64
+    /// `turn`, `handoff`, `job`, `reader`, `sorter` or `worker`.
+    pub kind: str
+    /// What a reader read, or the entry of a job.
+    pub about: str = ""
+    pub model: str = ""
+    pub part: str = ""
+    pub channel: str = ""
+    pub woke: str = ""
+    /// The worker that it was for, or 0.
+    pub worker: u64 = 0
+    pub calls: u64 = 0
+    pub use: harness.core.Usage = .{}
+    /// Millionths of a dollar.
+    pub cost: i64 = 0
+}
+
+/// Through what an address is reached. `owner#telegram:7` and `telegram:7` are both `telegram`.
+pub fn channel_of(address: str) -> str {
+    if address == "" { return "" }
+    if address == harness.core.OWNER { return "here" }
+    let hash: Option<u64> = try address.find("#")
+    let rest = if hash is .Some(i) { address[i + 1..].clone() } else { address.clone() }
+    let colon: Option<u64> = try rest.find(":")
+    if colon is .Some(i) { rest[..i].clone() } else if hash is .Some(_) { rest } else { "agent" }
+}
+
+/// Who or what this came from, in a word that can be added up.
+pub fn came_from(a: harness.core.Arrival) -> str {
+    if a.from == harness.core.SCHEDULE { return "reminder ${a.key}" }
+    if a.from.starts_with("worker:") { return "a worker" }
+    match a.trust { .Owner => "you", .Team => a.from.clone(), .Outside => "outside" }
+}
+
+/// What the turn that begins now is about: what it answers, or else the first that is there.
+priv fn woken_by(inbox: Vec<harness.core.Arrival>, to: str) -> str {
+    for a in inbox { if a.read && a.reply_to != "" && a.reply_to == to { return came_from(a) } }
+    for a in inbox { if a.read && a.reply_to == "" { return came_from(a) } }
+    "looking around"
+}
+
+/// Notes the next event, and answers what was paid with it.
+pub fn Walk.step(mut w: Walk, e: harness.core.Entry) -> Vec<Paid> {
+    let before = w.s.budget.total
+    let asking = w.s.asking
+    let job = w.s.parts.thinks
+    let closing = w.s.turn is .Some(t) && t.closing
+    let about = if job != 0 { w.of_job(job) } else { ("", "", "") }
+    let turn_channel = channel_of(w.s.answers_to())
+    let inbox: Vec<harness.core.Arrival> = if w.s.turn is .None { match e.event { .Asked { .. } | .Drove { .. } => w.s.inbox.clone(), _ => [] } } else { [] }
+    let opens = w.s.turn is .None
+    // Whose words they are is only known before the event.
+    let readers: Vec<Helper> = if e.event is .Spent { cost, .. } && cost > 0 { w.readers_for(cost) } else { [] }
+    let hired: Option<harness.core.Worker> = match e.event { .Returned { worker, .. } => w.s.workers.find({ x => x.n == worker }), _ => .None }
+    match e.event { .Asked { reserve, .. } | .Thinks { reserve, .. } => w.reserve = reserve, _ => {} }
+    if e.event is .Parked { job, .. } && w.s.turn is .Some(t) && t.job == job { w.parked.push((job, w.woke.clone())) }
+
+    w.s.apply(e)
+    if e.event is .Parted { .. } { w.helpers = []; w.parked = [] }
+
+    if opens && w.s.turn is .Some(t) {
+        if e.event is .Woke { job } { if w.parked.find_index({ p => p.0 == job }) is .Some(i) { w.woke = w.parked[i].1.clone(); let _ = w.parked.try_remove(i) } }
+        else if e.event is .Closing { w.woke = "a long conversation" }
+        else { w.woke = woken_by(inbox, t.reply_to) }
+    }
+    let paid = w.s.budget.total.to_i64() - before.to_i64()
+    let day = w.s.budget.day
+    let model = w.s.model.clone()
+    let call = Paid {
+        day, kind: if job != 0 && about.1 != "" { "job" } else if closing { "handoff" } else { "turn" }, about: about.1.clone(), part: about.0.clone(), model,
+        channel: if about.2 != "" { about.2.clone() } else { turn_channel }, woke: if job != 0 && about.1 != "" { "part ${about.0}" } else { w.woke.clone() }, calls: 1, cost: paid
+    }
+    match e.event {
+        .Replied { reply, .. } if asking => { call.use = reply.usage; [call] }
+        .Failed { .. } | .Refused { .. } | .Halted if asking => [call]
+        .Spent { cost, .. } if cost > 0 => {
+            let out: Vec<Paid> = []
+            let left = paid
+            for i in 0..readers.len() {
+                // The first has what doesn't divide.
+                let share = paid / readers.len().to_i64() + if i == 0 { paid % readers.len().to_i64() } else { 0 }
+                left -= share
+                readers[i].most = share
+                out.push(w.helped(readers[i], day, 1, share))
+            }
+            w.helpers = readers
+            out
+        }
+        .Spent { cost, .. } if cost < 0 => {
+            if w.helpers.is_empty() { return [Paid { day, kind: "reader", cost: paid }] }
+            let all: i64 = 0
+            for h in w.helpers { all += h.most }
+            // None of them could be asked at once, so each is asked by itself after this.
+            if w.helpers.len() > 1 && 0 - cost == all {
+                let out = [w.helped(h, day, 0, 0 - h.most) for h in w.helpers]
+                w.helpers = []
+                return out
+            }
+            let h = w.helpers[0].clone()
+            let _ = w.helpers.try_remove(0)
+            // The provider said that it did nothing, so it was no call that counts.
+            [w.helped(h, day, 0, paid)]
+        }
+        .Hired { worker } => [Paid { day, kind: "worker", worker: worker.n, channel: turn_channel, woke: w.woke.clone(), cost: paid }]
+        .Returned { worker, .. } if paid != 0 => {
+            let from = if hired is .Some(h) && h.day != std.i64.MAX { h.day } else { day }
+            [Paid { day: from, kind: "worker", worker, cost: paid }]
+        }
+        _ => if paid != 0 { [Paid { day, kind: "other", cost: paid }] } else { [] }
+    }
+}
+
+priv fn Walk.helped(w: Walk, h: Helper, day: i64, calls: u64, cost: i64) -> Paid {
+    Paid { day, kind: h.kind.clone(), about: h.about.clone(), channel: h.channel.clone(), woke: if w.s.turn is .Some(_) { w.woke.clone() } else { "" }, calls, cost }
+}
+
+/// The part, the entry and the channel of a job. A loop that runs turns has no entry.
+priv fn Walk.of_job(w: Walk, n: u64) -> (str, str, str) {
+    for j in w.s.parts.jobs { if j.n == n { return (if j.part == "" { "the loop" } else { j.part.clone() }, j.entry.clone(), channel_of(j.to)) } }
+    ("", "", "")
+}
+
+/// Who is asked when this much is set aside. The loop goes through the words that wait in this order.
+priv fn Walk.readers_for(w: Walk, cost: i64) -> Vec<Helper> {
+    let out: Vec<Helper> = []
+    let to = channel_of(w.s.answers_to())
+    for c in w.s.calls { if c.phase is .Unread(_) { out.push(.{ kind: "reader", about: c.name.clone(), call: c.n, channel: to.clone() }) } }
+    for c in w.s.aside { if c.phase is .Unread(_) { out.push(.{ kind: "reader", about: c.name.clone(), call: c.n, channel: channel_of(c.reply_to) }) } }
+    if out.is_empty() { for a in w.s.inbox { if !a.read { return [.{ kind: "reader", about: a.from.clone(), channel: channel_of(if a.reply_to == "" { a.from } else { a.reply_to }) }] } } }
+    if out.is_empty() { return [.{ kind: "sorter", about: "what was said around it" }] }
+    let many = if w.reserve > 0 && cost % w.reserve.to_i64() == 0 { std.num.clamp<u64>((cost / w.reserve.to_i64()).to_u64(), 1, out.len()) } else { 1 }
+    out[..many].to_vec()
+}

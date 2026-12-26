@@ -221,7 +221,7 @@ priv fn unread_words(s: State) -> Option<Step> {
     .None
 }
 
-const NO_MONEY: str = "today's budget is used up"
+pub const NO_MONEY: str = "today's budget is used up"
 /// What stops an agent that sends one message after another.
 /// Refusals in a row, some 15 seconds, after which the owner has to put something right.
 const MOST_REFUSED: u64 = 4
@@ -239,7 +239,7 @@ priv fn broke(s: State, rules: Rules, now: i64) -> Option<str> {
     if spent.saturating_add(rules.reserve) > rules.daily_limit { .Some(NO_MONEY) } else { .None }
 }
 
-priv fn day_of(now: i64, rules: Rules) -> i64 { (now + rules.offset.to_i64() * 60_000) / DAY }
+pub fn day_of(now: i64, rules: Rules) -> i64 { (now + rules.offset.to_i64() * 60_000) / DAY }
 
 /// More messages a day than `unasked_per_day` when they are urgent.
 const URGENT_EXTRA: u64 = 3

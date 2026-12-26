@@ -10,6 +10,7 @@ from channels import *
 from everyday import *
 from shelves import *
 from arriving import *
+from operations import *
 
 TOOL_SERVER = '''
 import json, sys, os

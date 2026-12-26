@@ -1,0 +1,220 @@
+/// `harness cost`: where the money went. It goes through every life again, so it costs nothing until somebody asks.
+namespace harness.full
+
+const COST: str = """
+harness cost [NAME]        where the money went: by day, kind, model, part, channel, and by what it was for
+  --by WORD[,WORD]         one table by these: agent day kind about model part channel woke worker
+  --days N                 only the last N days
+  --json                   a line of JSON for each row, day and agent, in millionths of a dollar
+"""
+
+/// In the order that a row has them.
+const WAYS: str = "agent day kind about model part channel woke worker"
+
+/// Rows in each table when nobody said which one they want.
+const TOP: u64 = 8
+
+/// The bill of one agent, and what its settings say.
+struct Account { name: str, bill: harness.ops.Bill, limit: u64 = 0, today: i64 = 0, trouble: str = "" }
+
+fn cost_command(root: str, args: Vec<str>) needs { Plain } fails { std.sys.IoError, Oops, harness.settings.Problem, harness.agent.Unreadable, harness.store.Corrupt } {
+    let args = args.clone()
+    let json = take_flag(mut args, "--json")
+    let by = take_value(mut args, "--by")?
+    let days = take_value(mut args, "--days")?
+    if args.len() > 1 || args.any({ a => a.starts_with("-") }) { fail oops(COST.trim()) }
+    let ways: Vec<str> = if by == "" { [] } else { [w.trim().clone() for w in by.split(",")] }
+    for w in ways { if !WAYS.split(" ").contains(w) { fail oops("`--by` takes these, with a comma between them: $WAYS") } }
+    let many: Option<i64> = if days == "" { .None } else { let n: Option<i64> = try days.parse_i64(); n }
+    if days != "" && (many ?? 0) < 1 { fail oops("`--days` is a number from 1.") }
+    let all: Vec<Account> = []
+    let names = if args.is_empty() { harness.host.agents_in(root)? } else { [args[0].clone()].to_vec() }
+    for n in names { all.push(account(root, n)?) }
+    if many is .Some(n) { for a in mut all { a.bill.only_after(a.today - n) } }
+    if json { say(cost_lines(all, ways)); return }
+    if ways.is_empty() { overview(all, many is .None) } else { say(table(all, ways, std.u64.MAX, true)) }
+}
+
+/// Takes a word and what follows it out of `args`. "" if it isn't there.
+fn take_value(mut args: Vec<str>, name: str) -> str fails { Oops } {
+    let .Some(i) = args.find_index({ a => a == name }) else { return "" }
+    if i + 1 >= args.len() || args[i + 1] == "" { fail oops("`$name` needs something after it.") }
+    let v = args[i + 1].clone()
+    let _ = args.try_remove(i)
+    let _ = args.try_remove(i)
+    v
+}
+
+/// Fails unless there is such an agent.
+fn is_there(root: str, name: str) needs { std.sys.Fs } fails { std.sys.IoError, Oops } {
+    if !harness.core.is_agent(name) || !std.sys.Fs.exists(harness.host.home_of(root, name))? { fail oops("There is no agent called `${brief(name)}`.") }
+}
+
+priv fn account(root: str, name: str) -> Account needs { Plain } fails { std.sys.IoError, Oops, harness.agent.Unreadable, harness.store.Corrupt } {
+    is_there(root, name)?
+    let a = Account { name: name.clone(), bill: harness.ops.Bill.new(), today: now() / harness.core.DAY }
+    try {
+        let me = harness.home.Home.read(root)?.agent(name, now())?
+        a.limit = me.rules.daily_limit
+        a.today = harness.core.day_of(now(), me.rules)
+    } catch { harness.settings.Problem { file, line, what } => a.trouble = "$file:$line: $what" }
+    let folder = harness.host.store_with(root, name)?
+    if !std.sys.Fs.exists("$folder/table")? { return a }
+    let store = harness.store.look_at(folder)?
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } {
+        let _ = harness.host.learn(root, [name.clone()], true)
+        a.bill = bill_of(name)?
+        for n in 1..=(harness.agent.peek(name)? ?? harness.core.State {}).hired {
+            let theirs = bill_of("$name/$n")?
+            if !theirs.paid.is_empty() { a.bill.take_worker(n, theirs) }
+        }
+    }
+    a
+}
+
+priv fn bill_of(name: str) -> harness.ops.Bill needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let b = harness.ops.Bill.new()
+    harness.agent.each_of(name, 0) { _, e => b.step(e) }?
+    b
+}
+
+/// What a row says about one of [[WAYS]].
+priv fn value(name: str, p: harness.ops.Paid, way: str) -> str {
+    match way {
+        "agent" => name.clone()
+        "day" => harness.core.day_text(p.day * harness.core.DAY)
+        "kind" => p.kind.clone()
+        "about" => p.about.clone()
+        // The log says who answers in the conversation, and not which model a reader is.
+        "model" => if p.model == "" { "not noted" } else { p.model.clone() }
+        "part" => p.part.clone()
+        "channel" => p.channel.clone()
+        "woke" => p.woke.clone()
+        _ => if p.worker == 0 { "" } else { "${p.worker}" }
+    }
+}
+
+priv struct Row { values: Vec<str>, sum: harness.ops.Paid }
+
+/// Dearest first, and days from the newest. What a copy brought along isn't in here, as it was paid once.
+priv fn rows(all: Vec<Account>, ways: Vec<str>, copied: bool) -> Vec<Row> {
+    let out: Vec<Row> = []
+    let places = Map.new<str, u64>()
+    for a in all {
+        for p in a.bill.paid {
+            if p.kind == harness.ops.BEFORE && !copied { continue }
+            let values = [value(a.name, p, w) for w in ways]
+            let key = std.text.join(values, "\n")
+            if places.lookup(key) is .Some(i) { out[i].sum.take(p) } else { places.insert(key, out.len()); out.push(.{ values, sum: p.clone() }) }
+        }
+    }
+    let by_day = !ways.is_empty() && ways[0] == "day"
+    harness.small.sort(mut out) { a, b => if by_day && a.values[0] != b.values[0] { a.values[0] > b.values[0] } else { a.sum.cost > b.sum.cost } }
+    out
+}
+
+priv fn table(all: Vec<Account>, ways: Vec<str>, most: u64, whole: bool) -> str {
+    let found = rows(all, ways, false)
+    let lines: Vec<Vec<str>> = [both(ways, ["calls", "tokens in", "out", "cost"])]
+    let sum = harness.ops.Paid { day: 0, kind: "" }
+    let rest = harness.ops.Paid { day: 0, kind: "" }
+    for i in 0..found.len() {
+        let r = found[i]
+        sum.take(r.sum)
+        if i >= most { rest.take(r.sum); continue }
+        lines.push(both([if v == "" { "-" } else { harness.line.brief_in(v, 40) } for v in r.values], numbers(r.sum)))
+    }
+    let more = [if i == 0 { "${found.len() - std.num.min<u64>(found.len(), most)} more" } else { "" } for i in 0..ways.len()]
+    if found.len() > most { lines.push(both(more, numbers(rest))) }
+    if whole { lines.push(both([if i == 0 { "together" } else { "" } for i in 0..ways.len()], numbers(sum))) }
+    columns(lines, ways.len())
+}
+
+priv fn both(a: Vec<str>, b: Vec<str>) -> Vec<str> { let out = a.clone(); for x in b { out.push(x.clone()) }; out }
+
+priv fn numbers(p: harness.ops.Paid) -> Vec<str> {
+    ["${p.calls}", "${p.use.input + p.use.cache_read + p.use.cache_write}", "${p.use.output}", signed_dollars(p.cost)]
+}
+
+/// To a hundredth of a cent, since most calls cost less than a cent.
+fn signed_dollars(cost: i64) -> str {
+    let n = (if cost < 0 { 0 - cost } else { cost }).to_u64()
+    let rest = "${1_000_000 + n % 1_000_000}"
+    "${if cost < 0 { "-" } else { "" }}$$${n / 1_000_000}.${rest[1..5]}"
+}
+
+priv fn letters(text: str) -> u64 { let n: u64 = 0; for _ in text.chars() { n += 1 }; n }
+
+/// The first `left` of them begin at the left, and the others are numbers.
+fn columns(lines: Vec<Vec<str>>, left: u64) -> str {
+    let wide: Vec<u64> = []
+    for l in lines { for i in 0..l.len() { let n = letters(l[i]); if i >= wide.len() { wide.push(n) } else if n > wide[i] { wide[i] = n } } }
+    let out = ""
+    for l in lines {
+        let line = ""
+        for i in 0..l.len() {
+            let room = " ".repeat(wide[i] - letters(l[i]))
+            if i > 0 { line.push("  ") }
+            line.push(if i < left { "${l[i]}$room" } else { "$room${l[i]}" })
+        }
+        out.push("${line.trim_end()}\n")
+    }
+    out
+}
+
+priv fn overview(all: Vec<Account>, whole: bool) needs { std.sys.Stdio } {
+    for a in all {
+        let day = a.bill.days.find({ d => d.day == a.today })
+        let today = if day is .Some(d) { d.spent } else { 0 }
+        let stops: u64 = 0
+        for d in a.bill.days { stops += d.stopped }
+        say("${a.name}  ${dollars(today)}${if a.trouble == "" { " of ${dollars(a.limit)}" } else { "" }} today, ${dollars(a.bill.total)} in all${if a.bill.before > 0 { ", ${dollars(a.bill.before.to_u64())} of it before it was a copy" } else { "" }}${if stops == 0 { "" } else if stops == 1 { ". Its day's money ran out once" } else { ". Its day's money ran out $stops times" }}\n")
+        if a.trouble != "" { say("  ${a.trouble}\n") }
+    }
+    if rows(all, ["kind"], false).is_empty() { say("\nNothing was paid ${if whole { "yet" } else { "then" }}.\n"); return }
+    for w in WAYS.split(" ") {
+        if w == "agent" && all.len() < 2 || w == "about" || w == "worker" { continue }
+        let ways: Vec<str> = if w == "kind" { ["kind", "about"] } else { [w.clone()] }
+        // A table with one line says nothing new.
+        let found = rows(all, ways, false)
+        if found.len() < 2 && (w == "part" || w == "channel") { continue }
+        say("\n${table(all, ways, TOP, false)}")
+    }
+}
+
+priv fn cost_lines(all: Vec<Account>, ways: Vec<str>) -> str {
+    let out = ""
+    let chosen: Vec<str> = if ways.is_empty() { [w.clone() for w in WAYS.split(" ")] } else { ways.clone() }
+    for r in rows(all, chosen, true) {
+        let f = harness.agent.Fields {}
+        for i in 0..chosen.len() { f.text(chosen[i], r.values[i]) }
+        f.number("calls", r.sum.calls.to_i64())
+        f.number("input", r.sum.use.input.to_i64())
+        f.number("output", r.sum.use.output.to_i64())
+        f.number("cache_read", r.sum.use.cache_read.to_i64())
+        f.number("cache_write", r.sum.use.cache_write.to_i64())
+        f.number("cost", r.sum.cost)
+        out.push("${f.end()}\n")
+    }
+    if !ways.is_empty() { return out }
+    for a in all {
+        for d in a.bill.days {
+            let f = harness.agent.Fields {}
+            f.text("limit_of", a.name)
+            f.text("day", harness.core.day_text(d.day * harness.core.DAY))
+            f.number("spent", d.spent.to_i64())
+            f.number("limit_now", a.limit.to_i64())
+            f.number("ran_out", d.stopped.to_i64())
+            f.number("raised", d.raised.to_i64())
+            out.push("${f.end()}\n")
+        }
+        let f = harness.agent.Fields {}
+        f.text("total_of", a.name)
+        f.number("total", a.bill.total.to_i64())
+        f.number("before_copy", a.bill.before)
+        if a.trouble != "" { f.text("trouble", a.trouble) }
+        out.push("${f.end()}\n")
+    }
+    out
+}
