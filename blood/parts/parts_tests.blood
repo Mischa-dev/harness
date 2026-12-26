@@ -824,11 +824,11 @@ test "a part sends what it made of the agent's words to where those went, and no
 
 test "a part that looks at a call knows what it keeps, and whether the call does something" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
-        let source = r#"on("turn", (t, host) => { host.set("heard", "tea for two") }); on("call", (c, host) => c.acts ? { ask: "it was only heard: " + host.get("heard") + " " + host.keys().length } : null)"#
+        let source = r#"on("turn", (t, host) => { host.set("heard", t.from.join() + "'s tea for two") }); on("call", (c, host) => c.acts ? { ask: "it was only heard: " + host.get("heard") + " " + host.keys().length } : null)"#
         Lab.arrive(owner("1", "go")); Lab.script(calls("look", r#"{"path":"x"}"#)); Lab.script(calls("merge", "{}"))
         let s = live(source)?.1
         assert last(Lab.asked()[1]).contains("saw x") && s.aside.any({ c => c.name == "merge" }) || s.calls.any({ c => c.name == "merge" })
-        assert Lab.did().any({ d => d == "needs yes: it was only heard: tea for two 1" })
+        assert Lab.did().any({ d => d == "needs yes: it was only heard: Owner's tea for two 1" })
     }
 }
 

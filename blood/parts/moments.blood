@@ -59,7 +59,7 @@ pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Po
         out
     }
 
-    fn turn(me: harness.policy.Caller) -> Vec<harness.core.Event> { words_at(those(parts, none), walls, "turn", "{\"text\":${std.json.encode(waiting(me.state))}}", me) { text => .Added { text: text.clone() } } }
+    fn turn(me: harness.policy.Caller) -> Vec<harness.core.Event> { words_at(those(parts, none), walls, "turn", "{\"text\":${std.json.encode(waiting(me.state))},\"from\":${std.json.encode([a.from.clone() for a in me.state.inbox if a.read])}}", me) { text => .Added { text: text.clone() } } }
 
     fn recall(me: harness.policy.Caller, mut out: Vec<harness.core.Event>) -> Option<str> {
         for p in those(parts, none) {

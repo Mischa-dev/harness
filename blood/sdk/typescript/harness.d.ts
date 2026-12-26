@@ -29,7 +29,7 @@ interface About {
     look?: boolean;
     /** `host.file`: the files that come with messages. */
     files?: boolean;
-    /** `host.file` for recordings, and what is said in them counts as said by whoever sent it. */
+    /** `host.file` for voice notes, and what is said in one counts as said by whoever sent it. */
     voice?: boolean;
     /** `host.beside`: a file it made, sent to whoever the agent has just said something to. */
     beside?: boolean;
@@ -124,11 +124,12 @@ interface Moments {
   /** Something arrived. Give back what should change of it, or `{ drop: true }`. */
   arrive: (message: { from: string; text: string; trust: "owner" | "team" | "outside"; urgent: boolean; to: string }, host: Host) => Gives<{ text?: string; urgent?: boolean; drop?: boolean; /** Said at once to whoever wrote. */ tell?: string } | null | undefined | void>;
   /** A turn starts. The text you give back is added to it. */
-  turn: (turn: { text: string }, host: Host) => Gives<string | null | undefined | void>;
+  turn: (turn: { text: string; from: string[] }, host: Host) => Gives<string | null | undefined | void>;
   /** A request goes to the model. Give back what should change of it. */
   ask: (request: { system: string; tools: string[]; messages: Message[] }, host: Host) => Gives<{ system?: string; tools?: string[]; messages?: Message[] } | null | undefined | void>;
   /** A tool is about to be used. */
-  call: (call: { name: string; args: any }, host: Host) => Gives<{ refuse: string } | { ask: string | (string | number)[] } | null | undefined | void>;
+  /** `acts`: others will notice, because it sends, pays or posts. */
+  call: (call: { name: string; args: any; acts: boolean }, host: Host) => Gives<{ refuse: string } | { ask: string | (string | number)[] } | null | undefined | void>;
   /** A tool has answered. Give back another text for the agent. */
   result: (result: { name: string; args: any; text: string; outside: boolean }, host: Host) => Gives<string | object | null | undefined | void>;
   /** A turn is about to end with these words. A text you give back sends the agent on. */
