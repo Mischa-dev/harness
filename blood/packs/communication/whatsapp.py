@@ -28,7 +28,7 @@ class WhatsApp(Paid):
 
     def __init__(self, home=None):
         super().__init__(home); self.came, self.new, self.began = threading.Condition(), threading.Event(), time.time()
-        self.inbox, self.patience, self.door = self.folder + "/inbox", 8 if self.is_stand_in() else 120, None
+        self.inbox, self.patience, self.door, self.told_unsigned = self.folder + "/inbox", 8 if self.is_stand_in() else 120, None, False
 
     def ask_more(self, given):
         if not self.here.setting("phone"):
@@ -92,9 +92,9 @@ class WhatsApp(Paid):
 
     def brought(self, path, headers, raw):
         if path.partition("?")[0] != "/whatsapp": return 404,
-        if not signed(raw, self._file("secret").encode(), headers.get("x-hub-signature-256", "")): return 401,
+        if not signed(raw, self._file("secret").encode(), headers.get("x-hub-signature-256", "")): return self.unsigned()
         try: some = values(json.loads(raw))
-        except (ValueError, AttributeError, TypeError): return 400,
+        except (ValueError, AttributeError, TypeError, RecursionError): return 400,
         some = [v for v in some if str((v.get("metadata") or {}).get("phone_number_id")) == self.here.setting("phone")]
         # These at once, because whoever is about to send something again waits for them.
         for v in some:
@@ -107,6 +107,11 @@ class WhatsApp(Paid):
             self.new.set()
         return 200,
 
+    def unsigned(self):
+        """With a wrong secret nothing is ever heard, and nothing would say why. Once, since anybody can bring this about."""
+        if not self.told_unsigned: self.told_unsigned = True; self.warn("something came that wasn't signed with the app's secret, so it was left. If Meta sent it, that secret is wrong: run `setup` again. This is said once")
+        return 401,
+
     def who(self, v, m):
         """The number, or Meta's id for somebody who hides it. Once both came together, either one is them. A number that comes with
         another id belongs to somebody else now, so they are nobody we know."""
@@ -118,7 +123,8 @@ class WhatsApp(Paid):
         if not number: return self.notes.part("numbers").get(id, id)
         had = next((i for i, n in self.notes.part("numbers").items() if n == number), "")
         if had and had != id: self.warn(f"{number} belongs to somebody else now, who is a stranger until you pair them"); return id
-        if not had and (self.welcome(number) or self.is_pairing()): self.notes.put("numbers", id, number, 2000)
+        # Not for strangers: enough of them would push out the ones that matter.
+        if not had and (self.is_known(number) or self.is_pairing()): self.notes.put("numbers", id, number, 2000)
         return number
 
     def take(self, v):
@@ -142,7 +148,10 @@ class WhatsApp(Paid):
         # From when they wrote it, and not from when it came: events come late, and in any order.
         w, at = self.notes.part("window").get(who) or {"at": 0}, min(int(m["timestamp"]), int(time.time()))
         if at >= w["at"]: self.notes.put("window", who, {"at": at, "id": m["id"]}, 2000)
-        if self.notes.part("held").get(who): self.later(self.release, who)
+        if self.notes.part("held").get(who):
+            # Once is enough. Somebody who writes a lot would fill the line, and then nobody is heard.
+            with self.todo.mutex: waits = (self.release, (who,)) in self.todo.queue
+            if not waits: self.later(self.release, who)
         self.message(who, m, next((str((c.get("profile") or {}).get("name") or "") for c in v.get("contacts") or [] if who in (c.get("wa_id"), c.get("user_id"), self.notes.part("numbers").get(c.get("user_id")))), ""))
 
     def message(self, who, m, name):
@@ -182,11 +191,13 @@ class WhatsApp(Paid):
             id, one = next(((i, o) for i, o in reversed(self.notes.part("out").items()) if o.get("mark") == s.get("biz_opaque_callback_data") or o.get("ref") == s.get("id")), ("", None))
             if not one: return
             one = {**one, "ref": s["id"]}; e = (s.get("errors") or [{}])[0]; code = str(e.get("code", ""))
-            if s.get("status") == "failed" and code == "131047" and one.get("text"): self.is_over(one["to"]); self.hold(one["to"], id, one["text"], one.get("code"))
+            late = s.get("status") == "failed" and code == "131047"
+            if late and one.get("text"): self.is_over(one["to"]); self.hold(one["to"], id, one["text"], one.get("code"))
+            elif late and os.path.exists((one.get("file") or {}).get("path", "")): self.is_over(one["to"]); self.hold_file(one["to"], id, one["file"])
             else:
                 if s.get("status") == "failed" and not one.get("failed"): one["failed"] = True; self.warn(f"a message to {one['to']} didn't arrive: {code} {(e.get('error_data') or {}).get('details') or e.get('title', '')}"[:300])
                 # Its words are only kept as long as it may come back.
-                self.notes.put("out", id, {k: x for k, x in one.items() if k not in ("text", "code")})
+                self.notes.put("out", id, {k: x for k, x in one.items() if k not in ("text", "code", "file")})
             self.came.notify_all()
 
     def look(self, id, was):
@@ -269,6 +280,9 @@ class WhatsApp(Paid):
     def upload(self, to, file, id, again, since):
         if any(h["id"] == id for h in self.notes.part("held").get(to, [])): return
         if self.is_open(to) or id in self.notes.part("out"): return self.send_file(to, file, id)
+        self.hold_file(to, id, file)
+
+    def hold_file(self, to, id, file):
         os.makedirs(self.folder + "/held", 0o700, exist_ok=True); path = f"{self.folder}/held/{hashlib.sha256(id.encode()).hexdigest()[:20]}"
         with open(file["path"], "rb") as f: put_file(path, f.read())
         self.hold(to, id, "", file={"path": path, "name": file["name"], "type": file["type"]})
@@ -284,7 +298,7 @@ class WhatsApp(Paid):
             try: media = self.api("POST", f"{self.here.setting('phone')}/media", form, headers={"Content-Type": f"multipart/form-data; boundary={edge}"}, timeout=120)["id"]
             except Later as e: raise Later(str(e), e.seconds) from None        # Nobody sees what was only uploaded.
             return self.api("POST", f"{self.here.setting('phone')}/messages", self.body(to, mark, type=kind, **{kind: {"id": media, **({"filename": file["name"]} if kind == "document" else {}), **({"caption": DOUBT} if doubt and kind != "audio" else {})}}), kind="send")["messages"][0]["id"]
-        self.once(id, to, 1, send)
+        self.once(id, to, 1, send, file={k: file[k] for k in ("path", "name", "type")})
 
     def typing(self, to):
         last = (self.notes.part("window").get(to) or {}).get("id")
