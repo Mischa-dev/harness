@@ -82,7 +82,7 @@ A program of yours that runs as you, outside the sandbox, can read these files, 
 
 ## Getting the next one
 
-The next key is due 10 minutes before the end, or after three quarters of its life if that is later. `harness` starts `harness-sign` then, which ends again when it is done. A home without a sign-in has none of this. If a service refuses a key before its time, nobody gets another by themselves. For an MCP server `harness servers NAME` does, and for anything else `harness sign in NAME` again. The agent is told that it isn't let in.
+The next key is due 10 minutes before the end, or after three quarters of its life if that is later. `harness` starts `harness-sign` then, which ends again when it is done. A home without a sign-in has none of this, but that `harness status` starts `harness-sign` for a moment to ask. If a service refuses a key before its time, nobody gets another by themselves. For an MCP server `harness servers NAME` does, and for anything else `harness sign in NAME` again. The agent is told that it isn't let in.
 
 After signing in, restart a harness that runs. Until then it doesn't know when the key ends, unless it has an MCP server anyway. After a renewal it looks a minute later when the next one is due, so a key that lives less than some four minutes can be over for up to a minute.
 

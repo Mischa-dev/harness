@@ -47,7 +47,7 @@ Sixth raise, for `tiny` and the library, after the final judgement ([journal](jo
 - **Seven repairs to what an agent is told about its own past, 7 KB.** On open tasks with labels to print, 1 of 4 lives ended well before and 6 of 8 since. On the way the search for rule words, which was 13% of
   a turn, was made to look at first letters only. So a turn is cheaper than before all of these raises: 256,520 instructions, and 260,725 in the baseline.
 
-What runs only while someone uses it is a program of its own: `chat` 803 KB, `web` 336, `harness-part` 1,623, `harness-keep` 1,456, `harness-shelf` 827, `harness-beside` 692, `harness-prove` 625, `harness-agent` 863, `telegram` 452, `webhook` 466. Everything an installation can have is over its budget of 6.55 MB: [the proposal](budget-proposal.md) says by how much and why. `harness-desk`, 743 KB, is not in that sum: nobody has to install it.
+What runs only while someone uses it is a program of its own: `chat` 803 KB, `web` 336, `harness-part` 1,623, `harness-keep` 1,456, `harness-shelf` 827, `harness-beside` 692, `harness-prove` 625, `harness-agent` 863, `harness-sign` 643, `telegram` 452, `webhook` 466. Everything an installation can have is over its budget of 6.55 MB: [the proposal](budget-proposal.md) says by how much and why. `harness-desk`, 743 KB, is not in that sum: nobody has to install it.
 
 What the raises did not cost, from `tools/gate.py --exact`:
 
@@ -112,6 +112,19 @@ What was tried to get it back: one path through the layers instead of three (−
 | `chat` | 796,040 | 798,504 | +2,464: a model that has no key here |
 
 `harness-beside` has no budget yet. [The proposal](budget-proposal.md) has one, and its size counts in all that is installed.
+
+**Signing in.** As they are shipped, before and after each in a new copy:
+
+| File | Before | After | |
+| --- | --- | --- | --- |
+| `harness` | 2,439,360 | 2,440,896 | +1,536, which is all that it was allowed: when the next key is due, `status`, a line of help, and a header that has the broker hide keys from MCP servers |
+| `harness-sign` | | 643,720 | new. It runs while somebody signs in, for a moment when a key is due, and for `harness status` |
+| `harness-part` | 1,625,800 | 1,628,408 | +2,608: `check`, and another key when the tools of a server are looked at |
+| `broker` | 181,880 | 181,880 | |
+
+`harness-keep` and `chat` came out 288 and 1,384 bytes smaller. They only got words more, so that is how the compiler happened to share code. Built in a folder where other things were built before, `harness` was 448 bytes larger than here.
+
+`harness-sign` has no budget yet, and counts in all that is installed.
 
 ## What was won back, 26 December 2026
 
