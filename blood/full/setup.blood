@@ -37,7 +37,7 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
             for s in harness.skills.all_in("$root/agents/${harness.core.kind_of(name)}/skills") { if s.about == "" { say("$name: the skill ${s.name} doesn't say what it is for, so it won't know when to read it. Begin its SKILL.md with `description:` between two lines of `---`.\n"); wrong += 1 } }
             let hands = harness.hands.Hands.new(me.policy, home.bwrap)?
             for secret in [root.clone(), "$root/keys"] {
-                if std.sys.Fs.exists(secret)? && hands.shows(secret)? { say("$name can read $secret, because its files are around it. Give it other files.\n"); wrong += 1 }
+                if std.sys.Fs.exists(secret)? && hands.shows(secret)? { say("$name can read $secret, because every program can see the folder of this machine that it is in. Move this home somewhere else.\n"); wrong += 1 }
             }
             if !me.programs.is_empty() && !std.sys.Fs.exists(home.bwrap)? { say("$name may run programs, but there is no bubblewrap at ${home.bwrap}, so it can't.\n"); wrong += 1 }
         } catch {

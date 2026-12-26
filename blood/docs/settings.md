@@ -59,7 +59,7 @@ An empty file is fine.
 
 | | If it isn't there | |
 | --- | --- | --- |
-| `files /full/path` | `files` beside this file | the folder it works in |
+| `files /full/path` | `files` beside this file | the folder it works in. This home can't be in there, and nothing that a link in the home leads to. Then the agent doesn't begin, because it could give itself rights |
 | `run git` | | a program it may start, in a sandbox without a network. `run *` is all but shells |
 | `git yes` | `no` | whether it can look at the history of its folder, commit, change branches and merge them, and give workers copies of their own |
 | `send_files yes` | `no` | whether it can hand over files. An agent that a channel reaches always can |

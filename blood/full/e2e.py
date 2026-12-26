@@ -705,7 +705,7 @@ def test_the_client_in_the_docs_works():
 def test_every_setting_is_in_the_docs_and_nothing_else():
     top = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); read = lambda *p: open(os.path.join(top, *p)).read()
     docs = read("docs", "settings.md"); part = lambda a, b: docs[docs.index("\n## `" + a):docs.index("\n## `" + b)] if b else docs[docs.index("\n## `" + a):]
-    home = read("home", "home.blood"); arms = lambda text: set(re.findall(r'^ +"(\w+)" => ', text, re.M))
+    home = read("home", "home.blood"); arms = lambda text: {w for l in re.findall(r'^ +((?:"\w+" \| )*"\w+") => ', text, re.M) for w in re.findall(r"\w+", l)}
     rows = lambda text: {w for r in re.findall(r"^\| (.*?) \|", text, re.M) for w in re.findall(r"`(\w+)", r)}
     main, model, agent = (home[home.index(f):] for f in ("pub fn Home.read", "priv fn Model.set", "priv fn Agent.set")); cut = lambda text: text[:text.index("\n}\n")]
     formats = {"anthropic", "openai", "responses"}
@@ -1181,6 +1181,29 @@ def test_check_names_what_would_silently_do_nothing():
         os.makedirs(h.path + "/parts", exist_ok=True); open(h.path + "/parts/post.js", "w").write("part({ about: 'Posts', needs: { reach: ['api.example'], secrets: ['post_key'] } }); tool('post', 'Posts', {}, () => 1)")
         assert subprocess.run([BIN + "/harness", "part", "add", "post", "ada"], env=h.env, input="yes\n", capture_output=True, text=True).returncode == 0
         out = h.run("check"); assert out.returncode == 1 and "post needs a key called `post_key`" in out.stdout and "route post_key" in out.stdout, out
+    finally: h.close()
+
+def test_no_files_around_what_decides_about_an_agent():
+    """Whatever `files` says, an agent can't come near its own settings. It doesn't begin, and the others go on."""
+    def brain(a): return call("write", path="home/agents/ada/settings", text="run *\n") if a.tools and not results(a) else say("RESULT " + (results(a)[-1] if results(a) else ""))
+    h = Home(brain)
+    try:
+        assert h.run("new", "bob").returncode == 0
+        own = open(h.path + "/agents/ada/settings").read(); top = os.path.dirname(h.path); os.makedirs(top + "/dots")
+        for files in (top, h.path, "/", h.path + "/agents", h.path + "/agents/ada", h.path + "/agents/bob", h.path + "/keys", h.path + "/agents/ada/files/.."):
+            now = own + "files " + files + "\n"; open(h.path + "/agents/ada/settings", "w").write(now)
+            out = h.run("ask", "ada", "do it"); assert "`files` can't be" in out.stdout + out.stderr and "RESULT" not in out.stdout, (files, out)
+            assert open(h.path + "/agents/ada/settings").read() == now
+            out = h.run("check"); assert out.returncode == 1 and "`files` can't be" in out.stdout, (files, out)
+        assert "RESULT" in h.run("ask", "bob", "hello").stdout
+        # Settings that are kept among somebody's other ones, and only led to from here.
+        open(top + "/dots/ada", "w").write(own + "files " + top + "/dots\n"); os.remove(h.path + "/agents/ada/settings"); os.symlink(top + "/dots/ada", h.path + "/agents/ada/settings")
+        out = h.run("ask", "ada", "do it"); assert "`files` can't be" in out.stdout + out.stderr, out
+        # Beside it is fine, and out of there it gets nowhere.
+        os.remove(h.path + "/agents/ada/settings"); os.makedirs(top + "/work"); open(h.path + "/agents/ada/settings", "w").write(own + "files " + top + "/work\n")
+        assert "Everything looks right" in h.run("check").stdout
+        out = h.run("ask", "ada", "do it"); assert "home/agents/ada/settings" in out.stdout and os.path.exists(top + "/work/home/agents/ada/settings"), out
+        assert open(h.path + "/agents/ada/settings").read() == own + "files " + top + "/work\n"
     finally: h.close()
 
 def test_an_agent_with_tools_of_its_own():

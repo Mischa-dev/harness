@@ -171,7 +171,7 @@ MUTANTS = [
     ("what was done is found by words that were wiped", "agent/past.blood", ".Heard { text, .. } | .Did { what: text, .. } | .Digested", ".Heard { text, .. } | .Digested"),
     ("a failure is taken back by another try", "proof.blood", "if w.failed.contains(subject) { .Failed } else if", "if false { .Failed } else if"),
     ("a check that nobody could make counts as passed", "proof.blood", ".Unclear => all = .Unclear", ".Unclear => {}"),
-    ("what was never checked counts as passed", "proof.blood", ".Open => if all is .Verified { all = .Stale }", ".Open => {}"),
+    ("what was never checked counts as passed", "proof.blood", ".Open => if !(all is .Unclear) { all = .Stale }", ".Open => {}"),
     ("what was found about other work counts", "proof.blood", "else if w.subject == subject { w.outcome }", "else if true { w.outcome }"),
     ("what has to hold may change under a verdict", "proof.blood", "    if policy != g.policy { return .Stale }\n", ""),
     ("the checks of another turn count", "proof.blood", "=> if era == g.era {", "=> if era > 0 {"),
@@ -195,6 +195,11 @@ MUTANTS = [
     ("tests that were left out count", "hands/proof.blood", "n = n.saturating_sub(number_after(l, \"skipped=\"))", "n = n"),
     ("where a link leads doesn't count", "hands/proof.blood", "\"link $head ${target.len()} $target\\n\"", "\"link $head\\n\""),
     ("a check may do what the owner forbids", "hands/proof.blood", "if there.refusal(.RunCommand { program: command[0].clone(), args: command[1..].to_vec() }) is .Some(why) {", "if there.refusal(.ReadPath(\".\")) is .Some(why) {"),
+    ("a work area may be around the home", "walls/policy.blood", "if starts_with(a.real, base) && !is_for_work(a.name) { return true }", ""),
+    ("a work area may be anywhere in the home", "walls/policy.blood", "            if !is_for_work(name) { return true }\n", ""),
+    ("where a link in the home leads doesn't matter", "home/home.blood", "        if e.kind is .Symlink { out.push(", "        if false { out.push("),
+    ("a folder with keys may be worked in", "home/home.blood", "!l.starts_with(\"key_file \") && !l.starts_with(\"token_file \")", "true"),
+    ("the sandbox starts around a home", "hands/command.blood", "    if h.refusal(.ReadPath(root.clone())) is .Some(why) { fail problem(\"nothing was run: $why\") }\n", ""),
 ]
 
 

@@ -24,7 +24,34 @@ pub struct Policy {
     pub approval_required: Vec<str>
     /// What the owner has said yes to once and for all.
     pub standing: Vec<Standing> = []
+    /// Where everything is that decides about agents. No work area may be around any of it.
+    pub apart: Vec<Apart> = []
 }
+
+/// The folder of the harness, or something that a link in there leads to.
+pub struct Apart {
+    /// What it is called below that folder. Nothing for the folder itself.
+    pub name: Vec<str>
+    /// The folders down to where it really is.
+    pub real: Vec<str>
+}
+
+/// Whether a work area at `base` would give an agent a say in what it may do: because the harness's own things are in
+/// there, or because it is among them and isn't a place for work.
+pub fn Policy.misplaced(p: Policy, base: Vec<str>) -> bool {
+    for a in p.apart {
+        if starts_with(a.real, base) && !is_for_work(a.name) { return true }
+        if starts_with(base, a.real) {
+            let name = a.name.clone()
+            name.append_cloned(base.slice(a.real.len(), base.len()))
+            if !is_for_work(name) { return true }
+        }
+    }
+    false
+}
+
+/// `agents/ada/files`, and a copy of it for a worker.
+pub fn is_for_work(name: Vec<str>) -> bool { name.len() > 2 && name[0] == "agents" && (name[2] == "files" || name[2] == "copies" && name.len() > 3) }
 
 /// A yes to every call of a tool, or to those with these arguments. It counts for tools that ask first, and
 /// opens nothing else: not an action such as `spend`, and no wall.
@@ -90,14 +117,14 @@ pub fn Policy.conservative(root: str) -> Policy {
 pub fn Policy.check(p: Policy, effect: Effect) -> Decision needs { std.sys.Fs } {
     match effect {
         .ReadPath(path) => {
-            let .Some(rel) = locate(p.root, path) else { return outside(path) }
+            let .Some(rel) = p.locate(path) else { return outside(path) }
             if secret_in(p, rel) is .Some(_) {
                 return .Deny("$path contains credentials")
             }
             .Allow
         }
         .WritePath(path) => {
-            let .Some(rel) = locate(p.root, path) else { return outside(path) }
+            let .Some(rel) = p.locate(path) else { return outside(path) }
             for wall in p.protected_paths {
                 if starts_with(rel, parts_of(wall)) { return .Deny("$wall is protected") }
             }
@@ -172,13 +199,14 @@ priv fn secret_in(p: Policy, rel: Vec<str>) -> Option<str> {
 }
 
 /// Where `path` really is, as parts relative to `root`, or `.None` if that is outside `root` or
-/// can't be told. Judged as text first, then again after following links.
-priv fn locate(root: str, path: str) -> Option<Vec<str>> needs { std.sys.Fs } {
-    let base = fold(root)?
-    let full = fold(if path.starts_with("/") { path.clone() } else { "$root/$path" })?
+/// can't be told, or if `root` is no place for a work area. Judged as text first, then again after following links.
+priv fn Policy.locate(p: Policy, path: str) -> Option<Vec<str>> needs { std.sys.Fs } {
+    let base = fold(p.root)?
+    let full = fold(if path.starts_with("/") { path.clone() } else { "${p.root}/$path" })?
     let _ = below(base, full)?
     // A link inside the root can point outside it, or into a protected path under another name.
     let real_base = follow(base)?
+    if p.misplaced(real_base) { return .None }
     let real = follow(full)?
     below(real_base, real)
 }
