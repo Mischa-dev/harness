@@ -462,6 +462,14 @@ priv fn zone_of(s: harness.settings.Setting) -> time.TimeZone needs { std.sys.Fs
     time.load_system(s.value) catch { _ => fail s.wrong("this computer doesn't know that time zone. They look like Europe/Paris") }
 }
 
+/// What a clock in `zone` says at this time, as `2027-03-01 09:00`. In UTC if this computer doesn't know the zone.
+pub fn wall_clock(zone: str, at: i64) -> str needs { std.sys.Fs } {
+    let known: Option<time.TimeZone> = try time.load_system(zone)
+    let by = if known is .Some(z) { east(z, at / 1_000) } else { 0i32 }
+    let written = std.time.format_rfc3339(.{ ns: (at + by.to_i64() * 60_000) * 1_000_000 })
+    "${written[..10]} ${written[11..16]}"
+}
+
 priv fn east(zone: time.TimeZone, at: i64) -> i32 { zone.offset_at(at).offset_secs / 60 }
 
 /// Minutes east of UTC right now, and when that changes next, which it does within a year if it ever does.

@@ -98,7 +98,7 @@ fn move_in(root: str, args: Vec<str>) -> u8 needs { Plain } fails { std.sys.IoEr
     if before is .Some(l) && l.from != from { fail oops("$name came from ${plain(l.from)}. An agent comes from one place, so give this one another name.") }
     if from == root || from.starts_with("$root/") || root.starts_with("$from/") { fail oops("$from is where the harness lives, so there is nothing of Hermes or OpenClaw in it to import.") }
 
-    let here = harness.moving.Here { path: std.sys.Env.var("PATH") ?? "", agent: name.clone(), models: models_of(root), servers: servers_like(root, before) }
+    let here = harness.moving.Here { path: std.sys.Env.var("PATH") ?? "", agent: name.clone(), models: models_of(root), servers: servers_like(root, before), now: now() }
     let plan = harness.moving.look(from, told, here) catch { harness.moving.Nothing { why } => fail oops(why) }
     if plan.before > 0 { plan.things.push(harness.moving.Thing { id: "", sort: .Note, key: "", text: "What you wrote before you came here: It is in the folder before/. Look there when something from that time comes up." }) }
     // The clock they went by. If nothing said so but the jobs, it is as good.
@@ -207,7 +207,7 @@ priv fn name_notes(mut things: Vec<harness.moving.Thing>, taken: Vec<str>) {
     }
 }
 
-priv fn there_of(t: harness.moving.Thing) -> str { if t.sort == .Note { digest(t.text) } else if t.sort == .Routine { digest("${t.repeat}\n${t.text}") } else if t.sort == .Line { digest(t.key) } else { digest_of(bytes_of(t)) } }
+priv fn there_of(t: harness.moving.Thing) -> str { if t.sort == .Note { digest(t.text) } else if t.sort == .Routine { digest("${t.repeat}${t.at}\n${t.text}") } else if t.sort == .Line { digest(t.key) } else { digest_of(bytes_of(t)) } }
 
 /// A new agent. What is in its folder and its notes come at once or not at all. Then come its routines and servers, one by one,
 /// and each is written down when it is there. If that is cut off, the next import brings the rest.
@@ -276,13 +276,22 @@ priv fn bring(root: str, name: str, home: str, kind: str, t: harness.moving.Thin
             // The old one last, so that there is always one.
             if l.things.find({ o => o.id == t.id && o.sort == "note" }) is .Some(old) && old.key != t.key { let _ = tell_harness(root, "{\"change\":\"forget\",$of,\"key\":${quoted(old.key)}}")? }
         }
-        .Routine => { let _ = tell_harness(root, "{\"change\":\"plan\",$of,\"key\":${quoted(t.key)},\"text\":${quoted(t.text)},\"repeat\":${quoted(t.repeat)},\"paused\":true}") catch { Oops { what } => return what, e => fail e } }
+        .Routine => { let _ = tell_harness(root, "{\"change\":\"plan\",$of,\"key\":${quoted(t.key)},\"text\":${quoted(t.text)},\"repeat\":${quoted(t.repeat)}${when_once(root, name, t.at)},\"paused\":true}") catch { Oops { what } => return what, e => fail e } }
         .Server => { let trouble = put_server(root, t.key, t.text)?; if trouble != "" { return trouble } }
     }
     let sort = sort_name(t.sort)
     l.put(Brought { id: t.id.clone(), sort, key: t.key.clone(), there: there_of(t), here: now_of(root, name)?.of(home, sort, t.key) })
     l.write(home)?
     ""
+}
+
+/// The time of something that comes once, by the clock of the agent. One that names no clock was meant by that already.
+priv fn when_once(root: str, name: str, at: str) -> str needs { std.sys.Fs } {
+    if at == "" { return "" }
+    let says: Option<std.time.Timestamp> = try std.time.parse_rfc3339(at)
+    let zone = ""
+    for s in harness.settings.read("", text_in("$root/agents/$name/settings")) { if s.name == "zone" { zone = s.value.clone() } }
+    ",\"at\":${quoted(harness.home.wall_clock(if says is .Some(_) { zone } else { "" }, harness.moving.time_of(at)))}"
 }
 
 /// The file `servers` with this one in it, or without it if `entry` is empty. All others stay as they are written.

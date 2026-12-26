@@ -112,6 +112,8 @@ JOBS = [
     {"id": "c1b2c3d4e5f6", "name": "Dentist", "prompt": "The dentist, at ten", "schedule": {"kind": "once", "run_at": "2036-06-01T09:00:00+02:00", "display": "once at 2036-06-01 09:00"}, "schedule_display": "once at 2036-06-01 09:00", "repeat": {"times": 1, "completed": 0}, "enabled": True},
     {"id": "d1b2c3d4e5f6", "name": "Old", "prompt": "nobody wants this", "schedule": {"kind": "cron", "expr": "0 1 * * *"}, "enabled": False},
     {"id": "e1b2c3d4e5f6", "name": "Disk", "prompt": "", "script": "disk.py", "no_agent": True, "schedule": {"kind": "interval", "minutes": 60}, "enabled": True},
+    {"id": "f1b2c3d4e5f6", "name": "Pills", "prompt": "Take a pill", "schedule": {"kind": "interval", "minutes": 480, "display": "every 8h"}, "schedule_display": "every 8h", "repeat": {"times": 9, "completed": 2}, "enabled": True},
+    {"id": "a2b2c3d4e5f6", "name": "Party", "prompt": "Bring a cake", "schedule": {"kind": "once", "run_at": "2026-03-01T18:00:00+01:00", "display": "once at 2026-03-01 18:00"}, "repeat": {"times": 1, "completed": 0}, "enabled": True},
 ]
 
 def hermes(root, marker):
