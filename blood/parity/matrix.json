@@ -9552,14 +9552,29 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "fixture-only",
     "path": [
-     "consumers/mail/",
-     "docs/capabilities.md"
+     "packs/office/servers/mail.py",
+     "packs/office/README.md"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "Only a mailbox of its own. A server with tools for mail could be connected, and none was tried."
+    "interface": "packs/office/setup.py mail AGENT",
+    "test": [
+     "packs/office/tests/test.py::test_a_mail_that_gives_orders_gets_nothing_done",
+     "packs/office/tests/test.py::test_a_mail_that_came_twice",
+     "packs/office/tests/test.py::test_what_comes_with_a_mail",
+     "packs/office/tests/test.py::test_an_account_that_was_taken_away",
+     "packs/office/tests/test_mail.py::test_searches_and_reads"
+    ],
+    "limits": "Over IMAP with a password for one program, so not Microsoft's. Tried with servers on this machine, some pretended and some real, and never with a provider. Nobody looks for new mail by itself.",
+    "setup": [
+     "make a password for one program at your provider",
+     "packs/office/setup.py mail AGENT",
+     "type yes",
+     "harness restart"
+    ],
+    "needs": [
+     "a mailbox with IMAP and SMTP that takes a password"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -9683,7 +9698,7 @@
     "score": 10,
     "why": "Without mail an assistant doesn't know what is going on. Mail is also where strangers write orders, and that part we have."
    },
-   "next": "A server or channel that only reads over IMAP, through the reader, with a password for one app. A part can't yet: `host.fetch` speaks only HTTP."
+   "next": "One real mailbox from each of three providers. Then signing in with OAuth."
   },
   {
    "id": "office-mail-send",
@@ -9698,16 +9713,22 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "fixture-only",
     "path": [
+     "packs/office/servers/mail.py",
+     "packs/office/parts/mailroom.js",
      "consumers/mail/mail.py"
     ],
-    "interface": "its own mailbox",
+    "interface": "packs/office/setup.py mail AGENT; or a mailbox of its own",
     "test": [
-     "consumers/test.py::test_a_mailbox_knows_who_wrote_and_who_only_says_so",
-     "full/channels.py::test_words_to_someone_the_owner_does_not_know_need_a_yes"
+     "packs/office/tests/test.py::test_sending_is_asked_in_words_and_happens_once",
+     "packs/office/tests/test.py::test_a_yes_is_for_these_words_alone",
+     "packs/office/tests/test.py::test_an_answer_that_got_lost_is_looked_up_and_nothing_goes_twice",
+     "packs/office/tests/test.py::test_a_harness_that_is_killed_while_it_sends",
+     "packs/office/tests/test.py::test_a_draft_is_put_there_without_a_question",
+     "consumers/test.py::test_a_mailbox_knows_who_wrote_and_who_only_says_so"
     ],
-    "limits": "From its own address, with a yes for people it doesn't know. Not from yours."
+    "limits": "From your address, with a yes for each mail, or from its own. Tried with servers on this machine, some pretended and some real, and never with a provider. No files with it."
    },
    "competitors": {
     "hermes": {
@@ -9819,7 +9840,7 @@
     "score": 9,
     "why": "A draft in your own mailbox is nearly as good and can't go wrong."
    },
-   "next": "Write drafts into your mailbox first. Sending as you only later, one yes for each mail."
+   "next": "One real mailbox from each of three providers. Then files that go with a mail."
   },
   {
    "id": "office-calendar-read",
@@ -9836,14 +9857,16 @@
    "ours": {
     "status": "fixture-only",
     "path": [
-     "packs/assistant/parts/calendar.js"
+     "packs/assistant/parts/calendar.js",
+     "packs/office/diary/main.py"
     ],
-    "interface": "harness part add calendar.js; the secret address of the calendar",
+    "interface": "harness part add calendar.js; the secret address of the calendar. Or packs/office/setup.py calendar AGENT",
     "test": [
      "packs/assistant/parts/calendar.tests.json::a week with everything in it",
-     "packs/assistant/parts/calendar.tests.json::another provider"
+     "packs/assistant/parts/calendar.tests.json::another provider",
+     "packs/office/tests/test.py::test_an_event_with_orders_in_it"
     ],
-    "limits": "From an address in the iCal format, with written examples. Never tried with a real calendar. New entries can take hours to show up there, depending on the provider.",
+    "limits": "From an address in the iCal format, with written examples. Or over CalDAV. Never tried with a provider's calendar. New entries can take hours to show up there, depending on the provider.",
     "setup": [
      "find the secret address of your calendar",
      "put it into a file",
@@ -9985,13 +10008,20 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "fixture-only",
     "path": [
-     "docs/capabilities.md"
+     "packs/office/diary/main.py",
+     "packs/office/README.md"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "It only reads."
+    "interface": "packs/office/setup.py calendar AGENT",
+    "test": [
+     "packs/office/tests/test.py::test_a_question_about_the_calendar_has_the_owners_time_in_words",
+     "packs/office/tests/test.py::test_one_occurrence_is_cancelled",
+     "packs/office/tests/test.py::test_two_changes_at_once",
+     "packs/office/tests/test.py::test_a_change_of_the_calendar_whose_answer_got_lost",
+     "packs/office/tests/test_diary.py::test_a_meeting_keeps_its_hour_when_the_clocks_change"
+    ],
+    "limits": "Over CalDAV with a password, so not Google's and not Microsoft's. Tried with servers on this machine, some pretended and some real, and never with a provider. It can't change one event and all later ones."
    },
    "competitors": {
     "hermes": {
@@ -10101,7 +10131,7 @@
     "score": 6,
     "why": "\"Put it in my calendar\" follows right after \"when am I free\"."
    },
-   "next": "New appointments over CalDAV with a password for one app, each after a yes that shows the time in words. Reading that way needs `REPORT`, which `host.fetch` refuses."
+   "next": "One real calendar from each of two providers."
   },
   {
    "id": "office-docs",
@@ -10118,14 +10148,17 @@
    "ours": {
     "status": "partial",
     "path": [
+     "packs/office/skills/documents/",
      "hands/",
      "docs/limits.md"
     ],
-    "interface": "attach a file; look",
+    "interface": "attach a file; look; the skill `documents`",
     "test": [
+     "packs/office/tests/test.py::test_documents_in_the_sandbox",
+     "packs/office/tests/test_documents.py::test_the_same_numbers_as_libreoffice",
      "hands/attached_tests.blood::a PDF is read in a sandbox of its own"
     ],
-    "limits": "The text of PDFs, if pdftotext is there. No Office files, no scans, and it makes none. With Python in the sandbox it could, if the libraries are installed."
+    "limits": "Reads and changes Word, Excel and CSV files, and the text of PDFs, if pdftotext is there. No PowerPoint, no scans, no .doc or .xls. Never opened in Word or Excel itself."
    },
    "competitors": {
     "hermes": {
@@ -10238,7 +10271,7 @@
     "score": 3,
     "why": "A skill with known libraries does this elsewhere, and can here."
    },
-   "next": "One skill for each kind with tested scripts, and a folder with the libraries that `programs` names."
+   "next": "PowerPoint in the same way, and a look at the results in Word and Excel."
   },
   {
    "id": "office-notes",
