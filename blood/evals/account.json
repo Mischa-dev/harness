@@ -817,6 +817,12 @@
    "dollars": 1.507554,
    "held": 0,
    "final": true
+  },
+  "raw/must-repos": {
+   "model": "gpt-6-luna",
+   "dollars": 0.0,
+   "held": 0.6,
+   "final": false
   }
  }
 }

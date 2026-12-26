@@ -266,7 +266,7 @@ def test_a_mistake_in_the_settings_names_its_line():
 def test_a_very_large_message_is_taken_and_the_next_turn_is_quick():
     h = Home(lambda a: say("got it"))
     try:
-        c = h.start(); assert c.ask("The painter comes at noon. " * 220_000) == "got it"   # 6 MB, echoed to whoever watches
+        c = h.start(); c.s.settimeout(30); assert c.ask("The painter comes at noon. " * 220_000) == "got it"   # 6 MB, echoed to whoever watches
         t = time.time(); assert c.ask("when does the painter come?") == "got it"; assert time.time() - t < 30, "it goes through the text again and again"
         for _ in range(3): t = time.time(); c.ask("and now?")
         assert time.time() - t < 1, "it goes through the text at every turn"
