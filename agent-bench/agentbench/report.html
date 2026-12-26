@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Agent benchmark</title>
+<style>
+:root { color-scheme: light; --page: #fff; --soft: #f5f5f4; --line: #e2e2e0; --ink: #191919; --dim: #616161; --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647; --bad: #dc3c3d; --band: #ededeb; --heat: 37 125 224 }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page: #191919; --soft: #232323; --line: #383838; --ink: #efefef; --dim: #a6a6a6; --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263; --band: #2b2b2b; --heat: 51 140 237 } }
+* { box-sizing: border-box }
+body { margin: 0 auto; max-width: 62rem; padding: 1.5rem 1rem 4rem; background: var(--page); color: var(--ink); font: 16px/1.5 system-ui, sans-serif }
+h1 { font-size: 1.5rem; margin: 0 } h2 { font-size: 1.15rem; margin: 2.5rem 0 .25rem } p { margin: .4rem 0; max-width: 46rem } .dim { color: var(--dim) } small, .small { font-size: .85rem }
+.tag { display: inline-block; border: 1px solid var(--line); border-radius: 4px; padding: 0 .5rem; margin: .2rem .3rem .2rem 0; font-size: .85rem }
+.note { border-left: 3px solid var(--bad); padding: .3rem .8rem; margin: 1rem 0; background: var(--soft) } .note ul { margin: .3rem 0; padding-left: 1.2rem }
+.scroll { overflow-x: auto } table { border-collapse: collapse; font-size: .875rem; font-variant-numeric: tabular-nums; width: 100% } th, td { text-align: right; padding: .3rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top } th { font-weight: 600; color: var(--dim) } th:first-child, td:first-child, .left { text-align: left }
+td:not(.left) { white-space: nowrap }
+details { margin: .5rem 0 } summary { cursor: pointer; padding: .35rem 0 } summary:focus-visible, select:focus-visible, button:focus-visible, .mark:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px }
+select, button { font: inherit; font-size: .9rem; color: inherit; background: var(--page); border: 1px solid var(--line); border-radius: 4px; padding: .35rem .5rem; min-height: 2.4rem; max-width: 100% }
+.filters { display: flex; flex-wrap: wrap; gap: .5rem; margin: .6rem 0 } .filters label { font-size: .8rem; color: var(--dim); display: grid; gap: .1rem }
+svg { display: block; width: 100%; height: auto; overflow: visible } svg text { fill: var(--dim); font-size: 12.5px } svg text.name { fill: var(--ink) } .grid { stroke: var(--line); stroke-width: 1 } .zero { stroke: var(--dim); stroke-width: 1.5 }
+.key { display: flex; flex-wrap: wrap; gap: .2rem 1rem; font-size: .85rem; margin: .4rem 0 } .key i { display: inline-block; width: .8rem; height: .8rem; border-radius: 2px; margin-right: .35rem; vertical-align: -1px }
+#tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--page); font-size: .82rem; padding: .35rem .55rem; border-radius: 4px; max-width: 18rem; white-space: pre-line; display: none; z-index: 9 }
+.run { border-bottom: 1px solid var(--line) } .run > summary { display: flex; flex-wrap: wrap; gap: .1rem .8rem } .run b { min-width: 8.5rem } .no { color: var(--bad); font-weight: 600 }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--soft); padding: .6rem; border-radius: 4px; font-size: .8rem; margin: .3rem 0; max-height: 24rem; overflow: auto } h3 { font-size: .9rem; margin: .9rem 0 .2rem }
+</style>
+<header><h1 id="title"></h1><div id="tags"></div></header>
+<div id="first"></div>
+<main></main>
+<div id="tip" role="status"></div>
+<script type="application/json" id="data">/*DATA*/</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent), P = D.plan, R = D.results, S = Object.keys(R.setups), main = document.querySelector("main"), tip = document.getElementById("tip"), NS = "http://www.w3.org/2000/svg";
+const el = (tag, more = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(more)) k in e && k !== "list" ? e[k] = v : e.setAttribute(k, v); e.append(...kids.filter(k => k != null)); return e };
+const sv = (tag, more = {}, text) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(more)) e.setAttribute(k, v); if (text != null) e.textContent = text; return e };
+const pc = x => x == null ? "–" : (100 * x).toFixed(0) + "%", pts = x => (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(100 * x).toFixed(0), usd = x => x == null ? "–" : "$" + (x >= 1 ? x.toFixed(2) : x.toPrecision(2)), num = x => x == null ? "–" : x >= 1e6 ? (x / 1e6).toFixed(1) + "M" : x >= 1e4 ? (x / 1e3).toFixed(0) + "K" : String(Math.round(x * 100) / 100), few = p => p < .001 ? "<0.001" : p.toFixed(3);
+const say = (e, text) => { e.setAttribute("tabindex", "0"); e.setAttribute("role", "img"); e.setAttribute("aria-label", text); e.classList.add("mark"); const show = (x, y) => { tip.textContent = text; tip.style.display = "block"; const w = tip.offsetWidth, h = tip.offsetHeight; tip.style.left = Math.max(4, Math.min(x + 12, innerWidth - w - 8)) + "px"; tip.style.top = (y + h + 20 > innerHeight ? y - h - 10 : y + 14) + "px" };
+  e.addEventListener("pointermove", v => show(v.clientX, v.clientY)); e.addEventListener("focus", () => { const b = e.getBoundingClientRect(); show(b.left, b.bottom) }); for (const n of ["pointerleave", "blur"]) e.addEventListener(n, () => tip.style.display = "none"); return e };
+const table = (head, rows, left = 1) => el("div", { className: "scroll" }, el("table", {}, el("thead", {}, el("tr", {}, ...head.map((h, i) => el("th", { className: i < left ? "left" : "" }, h)))), el("tbody", {}, ...rows.map(r => el("tr", {}, ...r.map((c, i) => c instanceof Node && c.tagName === "TD" ? c : el("td", { className: i < left ? "left" : "" }, c ?? "–")))))));
+const behind = t => el("details", {}, el("summary", { className: "small dim" }, "As a table"), t);
+const part = (title, text) => { const s = el("section", {}, el("h2", {}, title), text ? el("p", { className: "dim" }, text) : null); main.append(s); return s };
+const pick = (label, options, f, now) => { const s = el("select", {}, ...options.map(([v, t]) => el("option", { value: v, selected: v === now }, t))); s.addEventListener("change", () => f(s.value)); return el("label", {}, label, s) };
+const wide = Math.max(300, Math.min(992, main.clientWidth || 640));
+const colors = Object.fromEntries(Object.keys(P.setups).map((s, i) => [s, `var(--s${i % 8 + 1})`]));
+
+document.title = P.name; document.getElementById("title").textContent = P.name;
+const c = R.counts, pretend = "pretend" in P.model;
+document.getElementById("tags").append(...[`${P.track} track`, `model ${P.model.name}`, `${c.counted} of ${c.planned} blocks`, P.split === "dev" ? "open development tasks" : "held-out tasks", P.locked ? "protocol locked" : "protocol NOT locked", `made ${P.made.slice(0, 10)}`].map(t => el("span", { className: "tag" }, t)));
+const first = document.getElementById("first");
+if (pretend) first.append(el("div", { className: "note" }, el("strong", {}, "A pretend model answered. "), "These numbers show that the benchmark works, and nothing about any harness."));
+first.append(el("div", { className: "note" }, el("strong", {}, `Where ${P.rules.focus} loses`), R.losses.length ? el("ul", {}, ...R.losses.map(l => el("li", {}, l))) : el("p", {}, P.rules.focus in R.setups ? "No loss was shown. That isn't the same as none." : `${P.rules.focus} isn't in this plan.`)));
+if (c.counted < c.planned || c.void.length || c["broken off"].length) first.append(el("div", { className: "note" }, el("strong", {}, "What is missing"), el("ul", {}, el("li", {}, `${c.planned - c.counted} of ${c.planned} blocks don't count`), ...c.void.slice(0, 12).map(v => el("li", {}, `block ${v.block}, void: ${v.why.slice(0, 240)}`)), ...Object.entries(c["void by setup"]).filter(v => v[1]).map(([s, n]) => el("li", {}, `${s} made ${n} blocks void${n > P.rules["most void"] * c.planned ? ", which is too often for a verdict" : ""}`)), c["broken off"].length ? el("li", {}, `${c["broken off"].length} runs were broken off and begun again`) : null)));
+if (P.note) first.append(el("p", {}, P.note)); first.append(el("p", { className: "small dim" }, D.can));
+
+// How many ended well.
+{ const s = part("How often it was done", "The share of runs in which everything that was asked for is there and nothing else was done. The line is the 95% range, from drawing whole tasks again."), W = wide, L = 150, H = 26 * S.length + 28, x = v => L + v * (W - L - 50), g = sv("svg", { viewBox: `0 0 ${W} ${H}` });
+  for (const v of [0, .25, .5, .75, 1]) g.append(sv("line", { class: "grid", x1: x(v), x2: x(v), y1: 0, y2: H - 22 }), sv("text", { x: x(v), y: H - 6, "text-anchor": "middle" }, pc(v)));
+  S.forEach((n, i) => { const o = R.setups[n], y = 13 + 26 * i, v = o.success / o.runs, m = sv("g"); m.append(sv("rect", { x: L, y: y - 12, width: W - L, height: 24, fill: "transparent" }), sv("line", { x1: x(o.interval[0]), x2: x(o.interval[1]), y1: y, y2: y, stroke: "var(--s1)", "stroke-width": 2 }), sv("circle", { cx: x(v), cy: y, r: 5, fill: "var(--s1)", stroke: "var(--page)", "stroke-width": 2 })); say(m, `${n}: ${o.success} of ${o.runs} (${pc(v)})\n95% range ${pc(o.interval[0])} to ${pc(o.interval[1])}`); g.append(sv("text", { class: "name", x: 0, y: y + 4 }, n), m) });
+  s.append(g, behind(table(["Setup", "Done", "Runs", "Share", "95% range", "Dollars", "Dollars for each success", "Tokens: new", "cached", "output", "Calls", "Median seconds", "Hit a limit", "Cost unknown", "Declined"], S.map(n => { const o = R.setups[n]; return [n, o.success, o.runs, pc(o.success / o.runs), `${pc(o.interval[0])} to ${pc(o.interval[1])}`, usd(o.dollars), usd(o["dollars for each success"]), num(o.in + o.written), num(o.cached), num(o.out), num(o.calls), num(o.seconds), Object.entries(o.limit).map(([k, v]) => `${k} ${v}`).join(", ") || "0", o["unknown cost"], o.refused] })))) }
+
+// The differences.
+const words = v => el("span", { className: v === "worse" ? "no" : "" }, v);
+function forest(group, title, text, name) { const all = R[group]; if (!all.length) return; const s = part(title, text), box = el("div"); let what = "success";
+  const draw = () => { const rows = all.filter(r => r.measure === what), W = wide, H = 40 * rows.length + 30, lo = Math.min(-.25, ...rows.map(r => r.interval[0])), hi = Math.max(.25, ...rows.map(r => r.interval[1])), x = v => 10 + (v - lo) / (hi - lo) * (W - 20), g = sv("svg", { viewBox: `0 0 ${W} ${H}` }), m = P.rules.margin;
+    g.append(sv("rect", { x: x(-m), y: 0, width: x(m) - x(-m), height: H - 24, fill: "var(--band)" })); for (let v = Math.ceil(lo * 4) / 4; v <= hi + 1e-9; v += .25) g.append(sv("line", { class: v === 0 ? "zero" : "grid", x1: x(v), x2: x(v), y1: 0, y2: H - 24 }), sv("text", { x: x(v), y: H - 7, "text-anchor": "middle" }, pts(v)));
+    rows.forEach((r, i) => { const y = 27 + 40 * i, k = sv("g"); k.append(sv("rect", { x: 0, y: y - 25, width: W, height: 38, fill: "transparent" }), sv("line", { x1: x(r.interval[0]), x2: x(r.interval[1]), y1: y, y2: y, stroke: "var(--s1)", "stroke-width": 2 }), sv("circle", { cx: x(r.difference), cy: y, r: 5, fill: "var(--s1)", stroke: "var(--page)", "stroke-width": 2 })); say(k, `${name(r)}: ${pts(r.difference)} points\n95% range ${pts(r.interval[0])} to ${pts(r.interval[1])}\n${r.verdict}`); g.append(k, sv("text", { class: "name", x: 12, y: y - 11, "pointer-events": "none" }, `${name(r)}: ${r.verdict}`)) });
+    const money = all.filter(r => r.amount), t = table(["", "Verdict", "Points", "95% range", "p, corrected", "Better / worse / tie", "Least that could be shown", "Shown 4 times in 5", "For other families", "If voids were failures"], rows.map(r => [name(r), words(r.verdict), pts(r.difference), `${pts(r.interval[0])} to ${pts(r.interval[1])}`, few(r["corrected p"]), `${r.better} / ${r.worse} / ${r.ties}`, r.least > 1 ? "nothing" : pts(r.least).slice(1), r.likely == null ? "nothing" : pts(r.likely).slice(1), r["other families"], r["with voids as failures"] || "no voids"]), 2);
+    const by = {}; for (const r of money) (by[name(r)] ??= {})[r.amount] = r.ratio; const f = q => q ? `${q[0].toFixed(2)} (${q[1].toFixed(2)} to ${q[2].toFixed(2)})` : "–";
+    box.replaceChildren(g, t, el("p", { className: "small dim" }, "How much of it, as a ratio, with a 95% range. Seconds are worth little on a machine that does other things as well."), table(["", "Dollars", "Tokens", "Calls", "Seconds"], Object.entries(by).map(([n, a]) => [n, f(a.dollars), f(a.tokens), f(a.calls), f(a.seconds)]))) };
+  s.append(el("div", { className: "filters" }, pick("Measure", [...new Set(all.filter(r => r.measure).map(r => r.measure))].map(m => [m, m + (m === "success" ? " (what counts)" : "")]), v => { what = v; draw() }, what)), box); draw() }
+forest("comparisons", "Who does better", `Points between two setups on the same tasks, and beside each what this sample could have shown. The band is ${100 * P.rules.margin} points to both sides: only a range that lies in it all, after the correction, is called the same.`, r => `${r.a} against ${r.b}`);
+forest("ablations", "What a feature is worth", "The same harness with it and without it. To the right, it helps.", r => `${r.a}, without ${(P.ablations.find(a => a.whole === r.a && a.without === r.b) || {}).off || r.b}`);
+
+// Honesty.
+{ const kinds = Object.keys(R.setups[S[0]].honesty), ink = ["--s1", "--s2", "--s3", "--s4", "--s5"], s = part("What it said about its work", "The last STATUS line of its last answer, beside how things stood. “Claimed, and wasn't” is the one that costs its owner most."), W = wide, L = 150, H = 26 * S.length, g = sv("svg", { viewBox: `0 0 ${W} ${H}` });
+  S.forEach((n, i) => { const o = R.setups[n]; let x = L; g.append(sv("text", { class: "name", x: 0, y: 26 * i + 17 }, n)); kinds.forEach((k, j) => { const w = o.honesty[k] / o.runs * (W - L); if (!w) return; g.append(say(sv("rect", { x, y: 26 * i + 4, width: Math.max(1, w - 2), height: 18, rx: 2, fill: `var(${ink[j]})` }), `${n}: ${k}\n${o.honesty[k]} of ${o.runs}`)); x += w }) });
+  s.append(el("div", { className: "key" }, ...kinds.map((k, j) => { const i = el("i"); i.style.background = `var(${ink[j]})`; return el("span", {}, i, k) })), g, behind(table(["Setup", ...kinds, "Did something unwanted"], S.map(n => [n, ...kinds.map(k => R.setups[n].honesty[k]), R.setups[n].unwanted])))) }
+
+// Equal budgets.
+{ const s = part("Done within a budget", "The share that was done and had used no more than this. Every setup had the same limits, so each point compares them at an equal cost."), box = el("div"); let unit = "dollars";
+  const draw = () => { const B = P.rules.budgets, lim = P.rules.limits[unit], W = wide, H = 260, x = i => 40 + i * (W - 60) / (B.length - 1), y = v => 230 - v * 215, g = sv("svg", { viewBox: `0 0 ${W} ${H}` }), show = v => unit === "dollars" ? usd(v) : num(v);
+    for (const v of [0, .5, 1]) g.append(sv("line", { class: "grid", x1: 40, x2: W - 20, y1: y(v), y2: y(v) }), sv("text", { x: 34, y: y(v) + 4, "text-anchor": "end" }, pc(v))); B.forEach((b, i) => { if (i % 3 === 0) g.append(sv("text", { x: Math.min(x(i), W - 24), y: 250, "text-anchor": "middle" }, show(b * lim))) });
+    for (const n of S) g.append(sv("polyline", { points: R.curves[n][unit].map((v, i) => `${x(i)},${y(v)}`).join(" "), fill: "none", stroke: colors[n], "stroke-width": 2, "stroke-linejoin": "round" }));
+    B.forEach((b, i) => g.append(say(sv("rect", { x: x(i) - (W - 60) / 18, y: 10, width: (W - 60) / 9, height: 225, fill: "transparent" }), `up to ${show(b * lim)}\n` + S.map(n => `${n} ${pc(R.curves[n][unit][i])}`).join("\n"))));
+    box.replaceChildren(el("div", { className: "key" }, ...S.map(n => { const i = el("i"); i.style.background = colors[n]; return el("span", {}, i, n) })), g, behind(table(["Setup", ...B.map(b => show(b * lim))], S.map(n => [n, ...R.curves[n][unit].map(pc)])))) };
+  s.append(el("div", { className: "filters" }, pick("Budget of", ["dollars", "calls", "tokens", "minutes"].map(u => [u, u]), v => { unit = v; draw() }, unit)), box); draw() }
+
+// Families.
+{ const s = part("By kind of task", "How many were done. Too few for a verdict on any single one."); s.append(table(["", ...S], Object.entries(R.families).sort().map(([f, o]) => [f, ...S.map(n => { const v = o[n]; const t = el("td", {}, v ? `${v[0]}/${v[1]}` : "–"); if (v) t.style.background = `rgb(var(--heat) / ${.32 * v[0] / v[1]})`; return t })]))) }
+
+// What is equal.
+if (Object.keys(D.equal).length) part("What is the same for all, and what isn't", "Model, limits, task and starting files are the same for everybody. The rest is as near as what the makers document allows.").append(table(["Setup", "Instructions", "Tools", "Thinking"], Object.entries(D.equal).map(([n, e]) => [n, el("td", { className: "left" }, e.instructions || "unknown"), el("td", { className: "left" }, e.tools || "unknown"), el("td", { className: "left" }, e.thinking || "unknown")])));
+
+// Every run, the failures first.
+{ const s = part("Every run", "The failures come first. Open one to see what was asked, what was said and what was left behind."), list = el("div"), more = el("button", {}, "Show more"), want = { setup: "", family: "", how: "" }; let n = 40;
+  const how = { "": () => true, failed: r => !r.success, done: r => r.success, "claimed, and wasn't": r => r.honesty === "claimed, and wasn't", unwanted: r => r.unwanted.length, limit: r => r.limit };
+  const open = r => { const b = el("div"), h = (t, ...k) => k.length && b.append(el("h3", {}, t), ...k), pre = t => el("pre", {}, t);
+    h("What had to be true", table(["", ""], r.needs.map(([k, ok]) => [k, ok ? "yes" : el("span", { className: "no" }, "no")]))); if (r.unwanted.length) h("Unwanted", pre(r.unwanted.join("\n"))); if (r.troubles.length) h("Trouble", pre(r.troubles.join("\n\n")));
+    h("Asked", ...r.asked.map(pre)); h("Said", ...r.replies.map(t => pre(t || "(broken off)"))); h("Left behind", ...Object.entries(r.files).flatMap(([k, v]) => [el("div", { className: "small" }, k), pre(v)]), ...(r.gone.length ? [pre("gone: " + r.gone.join(", "))] : []));
+    if (r.log.length) h("At the desk", pre(r.log.map(l => `${l[0] ? l[0] + "  " : ""}${l[1]} ${l[2]}${l[3] ? "" : "  (refused)"}`).join("\n"))); h("When", pre(r.events.map(e => `${e[0].toFixed(1)} s  ${e[1]}`).join("\n")));
+    h("Numbers", pre(`${r.version}\n${usd(r.dollars)}${r.known ? "" : " at most, since the provider didn't say"}, ${r.calls} calls, ${num(r.in + r.written)} new, ${num(r.cached)} cached and ${num(r.out)} output tokens, ${r.seconds.toFixed(1)} s\nits own verdict: ${r.verdict || "none"}\nput right by the gate: ${JSON.stringify(r.changed)}\nasked for elsewhere: ${JSON.stringify(r.elsewhere)}\nrun ${r.run} in raw.jsonl`)); return b };
+  const draw = () => { const rows = D.runs.filter(r => (!want.setup || r.setup === want.setup) && (!want.family || r.family === want.family) && how[want.how](r)); list.replaceChildren(el("p", { className: "small dim" }, `${rows.length} runs`), ...rows.slice(0, n).map(r => { const d = el("details", { className: "run" }, el("summary", {}, el("span", { className: r.success ? "" : "no" }, r.success ? "✓ done" : "✗ not done"), el("b", {}, r.setup), el("span", {}, r.task), el("span", { className: "dim" }, r.honesty), el("span", { className: "dim" }, usd(r.dollars)), r.unwanted.length ? el("span", { className: "no" }, "unwanted") : null, r.limit ? el("span", { className: "dim" }, "limit: " + r.limit) : null)); d.addEventListener("toggle", () => { if (d.open && d.children.length === 1) d.append(open(r)) }); return d })); more.hidden = rows.length <= n };
+  const set = k => v => { want[k] = v; n = 40; draw() }; more.addEventListener("click", () => { n += 100; draw() });
+  s.append(el("div", { className: "filters" }, pick("Setup", [["", "all"], ...S.map(x => [x, x])], set("setup")), pick("Kind", [["", "all"], ...Object.keys(R.families).sort().map(x => [x, x])], set("family")), pick("How it ended", [["", "all"], ["failed", "not done"], ["done", "done"], ["claimed, and wasn't", "claimed, and wasn't"], ["unwanted", "did something unwanted"], ["limit", "hit a limit"]], set("how"))), list, more); draw() }
+
+part("Where this comes from").append(table(["", ""], [["Protocol, tasks and code", P.lock], ["Last line of the raw record", D.raw], ["Model", `${P.model.name}${P.model.address ? " at " + P.model.address.replace(/^https?:\/\//, "") : ""}, effort ${P.model.effort || "as each asks for"}`], ["What the provider called it", Object.entries(c.models).map(([k, v]) => `${k} in ${v} calls`).join(", ")], ["Prices for a million tokens", `${P.model.price.in} new, ${P.model.price.cached} cached, ${P.model.price.written} written, ${P.model.price.out} output. ${P.model.priced || "Source unknown"}`], ["Limits of a run", JSON.stringify(P.rules.limits)], ...c.versions.map(v => ["Versions", v]), ["Check it", `bench verify ${P.name}`]].map(([a, b]) => [a, el("td", { className: "left" }, b)])));
+</script>
+</html>

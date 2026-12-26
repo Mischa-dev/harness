@@ -831,8 +831,11 @@ In the life that was kept, there were five: one for the reader and four for the 
 
 The harness made it worse. A reader that got through didn't end the outage, only an answer did, so the waits of both added up. Now it does. `harness status` says that it waits for the provider and for how long, and the test goes on only if it says so.
 
-**The harness ended by itself.** This is worse, because nobody starts it again. In 2 of the 2,033 lives a harness was killed while its broker was starting. The next one found that broker at its place, and a moment later it was gone, and the harness gave up: "The broker didn't start". Clients
-had been let in by then. The test only survived it because it kills and starts so often. Now a broker says when its place is taken, and the harness tries again for a second. And `harness up` waits until the harness answers. Before, it said that all was well when a mistake in the settings kept the broker from starting.
+**The harness ended by itself.** This is worse, because nobody starts it again. In 2 of the 2,033 lives it said "The broker didn't start" and ended, after it had let clients in. The test only survived it because it kills and starts so often. A harness was killed while its broker was starting, and that broker had
+its socket but didn't listen yet. To the next broker it looked like one that a dead broker had left, so it was removed. Then the first broker learned that its harness was gone, and on its way out it removed the socket at that place, which was the second one's. The second went on with no way to reach it.
+
+The first repair missed this. It only started the broker again when the place was taken, and 1,502 lives with it had the same end twice, and by then the test looked for it. Now a broker holds a lock from before it has a socket until it has ended. One that finds the lock taken says so, and the harness starts it again for 10 seconds.
+And `harness up` waits until the harness answers. Before, it said that all was well when a mistake in the settings kept the broker from starting.
 
 Two more were found by reading, and not in a life. A call that was sent and cut at the same moment was not cut, so urgent words waited for the whole answer. A clock set back by an hour made the wait for a busy provider an hour longer.
 

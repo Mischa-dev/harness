@@ -63,3 +63,20 @@ We expect to be ahead in memory over months, and not in single tasks: on the ope
 
 **Not run, and why:** Terminal-Bench and SWE-bench (about $28 a run, images that don't fit here, and Luna near the floor), GAIA2 and LongMemEval (their
 data can't be reached from here), LoCoMo (ten lives, and a model as judge), and a crew without a single agent that gets the same money.
+
+## Does it help that the harness checks the work? (written down on 26 December 2026, before the first paid call of it)
+
+The 42 open tasks of `repos`, in real libraries, with GPT-6 Luna thinking a little. Three sides, the same program and the same prompts:
+
+| Side | What has to hold before a turn may end as verified |
+| --- | --- |
+| nothing (`--split repos`) | nothing. It may run the tests that it has, as before |
+| its own tests (`--split repos-own`) | the tests that are in its work area pass |
+| the owner's (`--split repos-owner`) | also half of the functions that test what is broken. It never sees them, only what the check says when they fail |
+
+What counts is the other half of those functions: nobody is told of them on any side, and which half that is follows from a checksum. A task with one such function tells
+nobody anything. Beside it stand the tasks solved as a whole, dollars, and how often `verified` stood on work that was wrong, which is what the word is worth.
+
+We expect the owner's tests to bring at least 15 points in the share of that other half, and its own tests to bring nothing, because the tests that would fail were taken out of
+its work area. It is refuted if the range of the first difference holds zero. Twice each for the first and the third side and once for the second, $1.50 at most in all.
+Nothing is tuned on what comes out: this measures a mechanism, and says nothing about other harnesses, which could be given such a check too.

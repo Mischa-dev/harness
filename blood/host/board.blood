@@ -451,11 +451,16 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
             }
             i += 1
         }
-        let busy = board.with_mutex { mut b =>
-            b.warm.retain { a => a.name != name }
-            all.any { n => b.places.contains(n) || b.away.contains(n) }
+        // Who has just answered needs a moment to lie down.
+        for i in 0..101u64 {
+            let busy = board.with_mutex { mut b =>
+                b.warm.retain { a => a.name != name }
+                all.any { n => b.places.contains(n) || b.away.contains(n) }
+            }
+            if !busy { break }
+            if i == 100 { return "it is awake. Stop it first" }
+            std.sys.Clock.sleep(std.time.millis(10))
         }
-        if busy { return "it is awake. Stop it first" }
         harness.kept.clear(home_of(root, name), name) catch { _ => return "the disk failed" }
         // The first goes last, so if this ends halfway it can be done again.
         for n in 0..all.len() { harness.store.Shelf.remove(all[all.len() - 1 - n]) catch { _ => return "the disk failed" } }
