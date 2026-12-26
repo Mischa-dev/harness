@@ -354,12 +354,12 @@ def test_the_assistant_brings_its_parts_and_each_is_agreed_to_by_itself():
             path = f"{pack}/parts/{name}.js"; text = open(path).read()
             for host in ("calendar.google.com", "api.search.brave.com"): text = text.replace(f'"{host}"', f'"http://{place}"').replace(f"https://{host}/", f"http://{place}/")
             open(path, "w").write(text.replace("`https://${host.config.host", "`http://${host.config.host").replace(f'|| "http://{place}"}}/', f'|| "{place}"}}/'))
-        out = h.run("new", "bea", pack); assert out.returncode == 0 and out.stdout.count("harness part add") == 3, out.stdout + out.stderr
+        out = h.run("new", "bea", pack); assert out.returncode == 0 and out.stdout.count("harness part add") == 5, out.stdout + out.stderr
         assert not re.search("(?m)^part ", open(h.path + "/agents/bea/settings").read())
         # In a terminal it asks, once for each. This owner wants no search yet.
         h.run("remove", "bea"); shutil.rmtree(h.path + "/agents/bea", ignore_errors=True)
         said = in_a_terminal([e2e.BIN + "/harness", "new", "bea", pack], h.env, lambda text: "no" if "search" in text.split("Type yes:")[-2] else "yes")
-        has = re.findall("(?m)^part (\\S+)", open(h.path + "/agents/bea/settings").read()); assert sorted(has) == ["calendar", "goals"], (has, said)
+        has = re.findall("(?m)^part (\\S+)", open(h.path + "/agents/bea/settings").read()); assert sorted(has) == ["calendar", "followup", "goals", "urgent"], (has, said)
         assert h.run("part", "add", pack + "/parts/search.js", "bea", stdin="yes\n").returncode == 0
         for name, key in (("calendar", "private-0123"), ("search", "sesame-1")):
             with open(os.open(f"{h.path}/keys/{name}", os.O_CREAT | os.O_WRONLY, 0o600), "w") as f: f.write(key + "\n")

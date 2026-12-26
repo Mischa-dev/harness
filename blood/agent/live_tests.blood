@@ -326,7 +326,7 @@ test "what was promised to the owner isn't dropped in passing" {
         Lab.arrive(lea.clone())
         let drops = calls("cancel", r#"{"key":"bins"}"#)
         drops.parts.push(.Call { id: "d", name: "cancel", arguments: r#"{"key":"sign"}"# })
-        drops.parts.push(.Call { id: "e", name: "remind", arguments: r#"{"key":"bins","text":"count the bins","in_minutes":10080,"tell":"owner"}"# })
+        drops.parts.push(.Call { id: "e", name: "remind", arguments: r#"{"key":"bins","text":"count the bins","in_minutes":10080,"to":"owner"}"# })
         for r in [drops, says("Enjoy.")] { Lab.script(r) }
         let after = live()?.1
         assert after.due == s.due
@@ -445,6 +445,21 @@ test "outside words reach the model only through a reader" {
 }
 
 fn about(name: str) -> str { "image/png 0123456789abcdef\n[a picture (image/png, 1 kB). To see it: look(path: \"attached:$name\")]" }
+
+test "what there is to do isn't taken for who hears it" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        Lab.arrive(owner("1", "tell Oda of K-5279 on Friday"))
+        for to in ["Tell Oda of K-5279", "Oda", "part:digest", "agent:bea and cid"] {
+            Lab.script(calls("remind", "{\"key\":\"oda\",\"text\":\"K-5279\",\"in_minutes\":60,\"to\":\"$to\"}"))
+        }
+        for to in ["owner", "telegram:123", "agent:bea"] {
+            Lab.script(calls("remind", "{\"key\":\"$to\",\"text\":\"K-5279 for $to\",\"in_minutes\":60,\"to\":\"$to\"}"))
+        }
+        Lab.script(says("Yes."))
+        let s = live()?.1
+        assert [d.tell.clone() for d in s.due] == ["owner", "telegram:123", "agent:bea"]
+    }
+}
 
 test "a tool from outside that only says it is done needs no reader, and anything more does" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {

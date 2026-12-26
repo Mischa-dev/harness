@@ -2,17 +2,6 @@
 /// the browser is told to refuse HTML from the script altogether.
 namespace harness.web
 
-/// What the one-time address shows. It isn't a redirect: a browser that came here from another page would
-/// follow that without the new cookie.
-const OPENED: str = """
-<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta http-equiv="refresh" content="0; url=/PLACE/">
-<title>Harness</title>
-<p><a href="/PLACE/">Go on</a></p>
-"""
-
 const PAGE: str = r##"<!doctype html>
 <html lang="en">
 <head>

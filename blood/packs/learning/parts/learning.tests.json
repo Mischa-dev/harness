@@ -1,0 +1,6 @@
+[
+  { "name": "nothing is in sight without a way that fits", "on": "turn", "input": { "text": "good morning" }, "kept": { "way:tea": { "name": "tea", "when": "ordering tea for visitors", "text": "x", "state": "on", "at": 0 } }, "gives": null },
+  { "name": "one that is off isn't in sight", "on": "turn", "input": { "text": "order tea for the visitors" }, "kept": { "way:tea": { "name": "tea", "when": "ordering tea for visitors", "text": "x", "state": "off", "at": 0 } }, "gives": null },
+  { "name": "one that fits is, in a line", "on": "turn", "input": { "text": "order tea for the visitors" }, "kept": { "way:tea": { "name": "tea", "when": "ordering tea for visitors", "text": "x", "state": "on", "at": 0 } }, "gives": "From earlier work you have these ways of working. Read one with `learned` if it fits this. If it doesn't, go your own way.\n- tea: ordering tea for visitors" },
+  { "name": "a key isn't kept", "tool": "keep_way", "input": { "name": "tea", "when": "ordering tea", "text": "password: abc123" }, "fails": "looks like a key" }
+]

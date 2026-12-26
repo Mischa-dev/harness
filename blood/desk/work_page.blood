@@ -1,0 +1,44 @@
+/// What an agent is doing, whom it has hired, and what was found when its work was checked.
+namespace harness.desk
+
+const WORK: str = r##"
+// ---- Work ----
+
+const VERDICTS = {
+  verified: ["verified", "Everything that you asked for holds, for exactly the work that was looked at.", "good"],
+  failed: ["not verified", "At least one thing that you asked for doesn't hold.", "bad"],
+  unclear: ["not verified", "At least one thing couldn't be checked: a program is missing, it took too long, or no test ran.", "warn"],
+  waiting: ["waiting for you", "All else holds, and something is for you to say.", "warn"],
+  stale: ["not verified", "The work or the rules changed while it was checked.", "warn"],
+  open: ["not checked yet", "It is still at work.", ""], unasked: ["nothing was asked for", "", ""],
+};
+const OUTCOMES = {passed: ["\u2713 holds", "good"], failed: ["\u2717 doesn't hold", "bad"], unclear: ["? couldn't be checked", "warn"], waiting: ["\u2026 for you to say", "warn"], open: ["\u2013 not checked", ""]};
+PAGES["agent work"] = {
+  title: "Work",
+  async draw(box, {agent: me}) {
+    const [v, p] = await Promise.all([want("agent", me), want("proof", me)]); offset = v.offset;
+    const l = lives(me); this.busy = l.busy; const state_ = make("p", {textContent: v.agent.paused ? `Paused, because ${clean(v.agent.paused)}.` : l.busy ? "It is at work." : "It rests."});
+    const files = (what, words, label) => button(words, async () => { const r = await change(what, me); trouble(""); const s = undone(what, r, me); this.told_ = s; told(s); fresh(); }, {line: true, label});
+    box.append(section("Now", state_, ...this.told_ ? [make("p", {className: "note", textContent: this.told_})] : [], row(...l.busy ? [button("Stop it", async () => { await tell({to: me, stop: true}); told("Stopped."); }, {line: true})] : v.agent.paused ? [button("Go on", async () => { await tell({to: me, resume: true}); look(); fresh(); }, {line: true})] : [], ...l.busy ? [] : [files("undo", "Take back its last changes", "Take back what it last changed in files"), files("redo", "Do them again", "Do again what was taken back")]))); this.told_ = "";
+    this.jobs = make("div"); this.list = v.jobs; this.who = me; this.tick();
+    box.append(section("Whom it has hired", this.jobs));
+    if (v.waiting.length) box.append(section("What its parts have begun", make("ul", {className: "plain"}, ...v.waiting.map(w => make("li", {className: "entry", textContent: `${clean(w.name)}, by the part ${clean(w.part)}`})))));
+    box.append(this.proof(me, p));
+  },
+  proof(me, p) {
+    if (!p.verdict) return section("What was found about its work", none("Nothing was looked at yet. A line such as must tests run python3 -m unittest in its settings says what has to hold, and then the harness checks it before an answer goes out."), row(leads(to("settings", me), "Its settings")));
+    const [name, about, kind] = VERDICTS[p.verdict] ?? [clean(p.verdict), "", ""], out = make("pre", {hidden: true, tabIndex: 0});
+    const rows = p.checks.map(c => { const [w, k] = OUTCOMES[c.outcome] ?? [clean(c.outcome), ""]; return make("tr", {}, make("th", {scope: "row", textContent: clean(c.name) + (c.must ? "" : " (only told)")}), make("td", {}, make("span", {className: k, textContent: w}), c.tests ? `, ${c.tests} tests` : ""), make("td", {}, ...c.said ? [make("pre", {tabIndex: 0, textContent: clean(c.said)})] : [])); });
+    const why = make("input", {autocomplete: "off"}), accept = make("form", {hidden: true}, field("Why it is good enough as it is", why, "What was found stays beside it. This doesn't make it verified."), row(make("button", {className: "yes", textContent: "Take it"})));
+    accept.onsubmit = async e => { e.preventDefault(); try { if (!why.value.trim()) throw new Error("Say why, for whoever looks at this later."); await change("accept", me, {why: why.value.trim()}); why.blur(); told("Taken as it is."); draw(true); } catch (x) { trouble(x.message); } };
+    return section("What was found about its work", make("p", {}, chip(name, kind), " ", about), ...p.stage && p.stage !== "done" ? [make("p", {className: "note", textContent: `It is ${p.stage}, so this is from before.`})] : [], ...p.accepted ? [make("p", {textContent: `You took it as it is: ${clean(p.accepted)}`})] : [],
+      make("div", {className: "table"}, make("table", {}, make("thead", {}, make("tr", {}, ...["Check", "Found", "It said"].map(h => make("th", {scope: "col", textContent: h})))), make("tbody", {}, ...rows))), ...p.checks.filter(c => c.outcome === "waiting").map(c => judge(me, c)),
+      row(button("Is it still the same?", async () => { const r = await run("proof", {of: me}); out.textContent = clean(r.out || r.err); out.hidden = false; }), ...p.verdict !== "verified" && !p.accepted ? [button("Take it as it is\u2026", () => { accept.hidden = false; why.focus(); }, {line: true})] : []), accept, out);
+  },
+  tick() {
+    if (!this.jobs?.isConnected && this.jobs?.children.length) return; const l = lives(this.who);
+    this.jobs.replaceChildren(...this.list.length ? this.list.map(j => { const w = l.workers.get(String(j.n)); return make("article", {className: "entry"}, make("h3", {textContent: `Worker ${j.n}`}), make("p", {textContent: clean(j.task)}), ...w?.does ? [make("p", {className: "note", textContent: w.does})] : [], ...w?.words ? [make("p", {className: "note", textContent: brief(w.words, 300)})] : []); }) : [none("Nobody works for it at the moment.")]);
+  },
+  hear(v, name, worker) { if (name !== at.agent) return; if (lives(name).busy !== this.busy || "resting" in v || "proof" in v || "paused" in v || v.calling === "delegate" || "said" in v && worker) fresh(); else if (worker && this.jobs?.isConnected) this.tick(); },
+};
+"##

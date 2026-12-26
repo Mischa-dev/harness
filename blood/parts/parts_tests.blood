@@ -42,18 +42,35 @@ layer Lab.Memory: Lab, harness.agent.Mind, harness.agent.Door, harness.own.Outle
     fn stopped() -> bool { false }
     fn show(what: harness.agent.Shown) {
         if what is .Called { name, .. } { acts.with_mutex { mut o => o.push(name.clone()) } }
+        if what is .NeedsYes { why, .. } { acts.with_mutex { mut o => o.push("needs yes: $why") } }
         if what is .Broke { part, .. } { acts.with_mutex { mut o => o.push("$part broke") } }
     }
 
     fn deliver(_key: str, to: str, text: str, _back: str) fails { harness.policy.ToolFailed } { out.with_mutex { mut o => o.push("$to: $text") } }
 
     fn fetch(asks: Vec<harness.parts.Fetch>) -> Vec<Result<harness.parts.Fetched, str>> {
-        for ask in asks { acts.with_mutex { mut o => o.push("${ask.method} ${ask.url}") } }
+        for ask in asks { acts.with_mutex { mut o => o.push(if ask.data.is_empty() { "${ask.method} ${ask.url}" } else { "${ask.method} ${ask.url} ${std.text.from_utf8_lossy(ask.data.view_of())} ${ask.cost} ${ask.seconds}" }) } }
         [if a.url.contains("away") { .Err("nobody there") } else { .Ok(harness.parts.Fetched.of(200, web.with_mutex { mut w => w.clone() })) } for a in asks]
     }
 
     fn file(_home: str, _agent: str, id: str) -> harness.parts.Given fails { harness.policy.ToolFailed } {
-        .{ media: if id.starts_with("a") { "audio/ogg" } else { "text/plain" }, bytes: std.bytes.of_str("hi"), outside: id.ends_with("9") }
+        .{ media: if id.starts_with("a") { "audio/ogg" } else { "text/plain" }, bytes: std.bytes.of_str("hi"), outside: id.ends_with("9"), spoken: id.contains("5") }
+    }
+    fn give(_home: str, _agent: str, _call: u64, _bytes: Vec<u8>, _outside: bool) -> (str, harness.core.Event) fails { harness.policy.ToolFailed } { ("attached:0123456789abcdef", .Did { call: 0, what: "" }) }
+    fn beside(_home: str, _agent: str, _key: str, to: str, id: str) fails { harness.policy.ToolFailed } { out.with_mutex { mut o => o.push("$to beside $id") } }
+}
+
+layer harness.parts.Web.Noted: harness.parts.Web needs { harness.parts.Web, harness.store.Shelf, std.sys.Clock } {
+    fn fetch(asks: Vec<harness.parts.Fetch>) -> Vec<Result<harness.parts.Fetched, str>> { harness.parts.Web.fetch(asks) }
+    fn file(home: str, agent: str, id: str) -> harness.parts.Given fails { harness.policy.ToolFailed } { harness.parts.Web.file(home, agent, id)? }
+    fn give(home: str, agent: str, call: u64, bytes: Vec<u8>, outside: bool) -> (str, harness.core.Event) fails { harness.policy.ToolFailed } { harness.parts.Web.give(home, agent, call, bytes, outside)? }
+    fn beside(home: str, agent: str, key: str, to: str, id: str) fails { harness.policy.ToolFailed } { harness.parts.Web.beside(home, agent, key, to, id)? }
+    fn note(agent: str, events: Vec<harness.core.Event>) fails { harness.policy.ToolFailed } {
+        for e in events { let _ = harness.agent.send(agent, e) catch { std.sys.IoError { .. } => fail harness.policy.ToolFailed { why: "disk" } } }
+    }
+    fn kept(_agent: str, part: str) -> Vec<harness.core.Thing> {
+        let s: Option<harness.core.State> = harness.agent.peek("a") catch { _ => .None }
+        if s is .Some(s) { s.kept_by(part) } else { [] }
     }
 }
 
@@ -111,7 +128,7 @@ fn live_as(p: harness.parts.Part) -> (Option<i64>, harness.core.State)
     let walls = harness.policy.Policy.conservative("/work")
     let store = harness.store.take_out("/s")?
     defer harness.store.put_away(move store)
-    provide { harness.store.Shelf.Open(store) } { provide { harness.policy.Toolbox.PartsLab } {
+    provide { harness.store.Shelf.Open(store) } { provide { harness.policy.Toolbox.PartsLab, harness.parts.Web.Noted } {
         provide { harness.policy.Toolbox.Parts(parts, walls, false) } { provide { harness.agent.Moments.Parts(parts, walls, false) } {
             let setup = harness.agent.Setup { system: "You are a test.", rules, gate: harness.policy.Gate.new(walls.clone()) }
             let a = harness.agent.Agent.open("a")?
@@ -283,11 +300,11 @@ test "a REPORT only looks, and what is changed after it has to be where it looke
     }
 }
 
-test "a file goes past a reader, unless it is a recording that counts as spoken" {
+test "a file goes past a reader, unless somebody said it into their phone for that message" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
         let n = 0u64
         // What it needs, the file, and whether the agent hears what is in it without a reader.
-        for (needs, id, straight) in [("voice: true", "attached:a1", true), ("files: true", "a1", false), ("files: true, voice: true", "a1", true), ("files: true, voice: true", "t1", false), ("voice: true", "a9", false)] {
+        for (needs, id, straight) in [("voice: true", "attached:a5", true), ("files: true", "a5", false), ("files: true, voice: true", "a5", true), ("voice: true", "a1", false), ("files: true, voice: true", "a1", false), ("files: true, voice: true", "t1", false), ("voice: true", "a9", false)] {
             n += 1
             Lab.arrive(owner("$n", "go"))
             Lab.script(calls("hear", "{}"))
@@ -722,5 +739,130 @@ test "a part that is never content sends the agent back a few times, and no more
         Lab.arrive(owner("2", "hi again"))
         let _ = live("on('settle', () => 'again')")?
         assert Lab.asked().len() == 8
+    }
+}
+
+/// A part that hears voice notes through a service that costs.
+fn hearer(more: str) -> str {
+    let start = r#"part({ needs: { voice: true, beside: true, reach: ["hear a.com", "write b.com"], secrets: ["ears"], tools: ["*"] } });
+    on("arrive", (m, host) => {
+      const r = m.text.match(/attached:([0-9a-z]+)/); if (!r) return null;
+      const f = host.file(r[1]), before = host.get("begun");
+      const t = host.fetch("https://a.com/hear", { method: "POST", secret: "ears", data: f.data, costs: 0.5, mark: "begun", seconds: 300 }).text;"#
+    let end = r#"
+      return { text: "heard: " + t + (before !== null ? " (again)" : ""), tell: "Heard as: " + t } });"#
+    "$start $more $end"
+}
+
+fn spent(s: harness.core.State) -> u64 { s.budget.spent }
+
+test "what somebody said into their phone is their word, and any other recording isn't" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        Lab.page("buy tea")
+        Lab.arrive(owner("1", "attached:a5"))
+        let s = live(hearer("host.paid(0.1);"))?.1
+        let asked = Lab.asked()
+        // It costs what it did cost, beside the answer of the model.
+        assert asked.len() == 1 && last(asked[0]).contains("heard: buy tea") && spent(s) == 100_100 && s.kept_by("p").is_empty()
+        assert Lab.sent()[0] == "owner: Heard as: buy tea" && Lab.did().any({ d => d == "POST https://a.com/hear hi 500000 300" })
+        // One that wasn't recorded for this message, one that a stranger recorded, and one that went to some other place.
+        for id in ["attached:a1", "attached:a59"] {
+            let before = Lab.asked().len()
+            Lab.arrive(owner(id, id)); Lab.script(says("They want tea."))
+            let _ = live(hearer("host.paid(0.1);"))?
+            let asked = Lab.asked()
+            assert asked.len() == before + 2 && asked[before].tools.is_empty() && last(asked[before + 1]).contains("They want tea.") && !last(asked[before + 1]).contains("buy tea")
+        }
+        assert Lab.sent().count({ m => m.contains("Heard as") }) == 1
+    }
+}
+
+test "a part can't pay more than the agent may spend, and what nobody settled counts as paid" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        Lab.page("buy tea")
+        // It is cut off right after the answer, as if by a kill.
+        Lab.arrive(owner("1", "attached:a5"))
+        let s = live(hearer("throw new Error('cut');"))?.1
+        assert spent(s) == 500_100 && s.kept_by("p").len() == 1
+        // Three in the same mail: each knows what the one before it took.
+        Lab.arrive(owner("2", "attached:a5")); Lab.arrive(owner("3", "attached:a5")); Lab.arrive(owner("4", "attached:a5"))
+        let s = live(hearer(""))?.1
+        assert last(Lab.asked()[1]).contains("(again)") && spent(s) == 2_000_200
+        for i in 0..40u64 { Lab.arrive(owner("m$i", "attached:a5")) }
+        let s = live(hearer(""))?.1
+        // The limit of a day is 15 dollars.
+        assert spent(s) <= 15_000_000 && spent(s) > 14_400_000 && Lab.did().count({ d => d.starts_with("POST") }) == 29
+        assert s.parts.jobs.is_empty() && Lab.did().any({ d => d == "p broke" })
+    }
+}
+
+test "only what goes out with a key and changes something can cost" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        let source = r#"part({ needs: { reach: ["hear a.com"], secrets: ["k"] } })
+            const tries = (host, more) => { try { host.fetch("https://a.com/1", more); return 1 } catch (e) { return e.message.length } }
+            const all = host => [{ costs: 1 }, { method: "POST", costs: 1 }, { method: "POST", secret: "k", costs: -1 }, { method: "POST", secret: "k", costs: "1" }, { method: "POST", data: "aGk=" },
+              { method: "POST", secret: "k", data: "!" }, { method: "POST", secret: "k", seconds: 601 }, { secret: "k", data: "aGk=" }, { method: "POST", secret: "k", costs: 16 }].map(m => tries(host, m)).every(n => n > 1)
+            tool("one", "", {}, (_, host) => all(host))
+            tool("reads", "", {}, (_, host) => tries(host, { method: "POST", secret: "k", costs: 1 }) > 1, { reads: true })
+            tool("once", "", {}, (_, host) => { host.fetch("https://a.com/1", { method: "POST", secret: "k", costs: 0.0000001 }); host.paid(9); return 7 })
+            command("later", "", (_, host) => { host.fetch("https://a.com/1", { method: "POST", secret: "k", costs: 2, mark: "m" }); host.now(); host.paid(1); host.paid(0); host.sleep(1); return host.keys().length })"#
+        Lab.arrive(owner("1", "go")); for name in ["one", "reads", "once"] { Lab.script(calls(name, "{}")) }
+        let s = live(source)?.1
+        let asked = Lab.asked()
+        assert last(asked[1]) == "true" && last(asked[2]) == "true" && last(asked[3]) == "7" && spent(s) == 401
+        Lab.arrive(owner("2", "/later"))
+        let s = live(source)?.1
+        assert spent(s) == 1_000_401
+        std.sys.Clock.Test.advance(std.time.seconds(120))
+        Lab.script(says("Nothing is left."))
+        let s = live(source)?.1
+        assert s.kept_by("p").is_empty() && spent(s) >= 1_000_401 && spent(s) <= 1_000_501 && Lab.did().count({ d => d.starts_with("POST") }) == 2
+    }
+}
+
+test "a part sends what it made of the agent's words to where those went, and nothing else" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        let source = r#"part({ needs: { beside: true } })
+            on("result", (r, host) => { if (r.name === "say") { try { host.beside("attached:a5") } catch (e) { console.log(e.message) } host.beside(host.give("aGk=")) } })
+            tool("make", "", {}, (_, host) => { const id = host.give("aGk="); return { id, n: 3 } })
+            tool("sly", "", {}, (_, host) => { host.beside(host.give("aGk=")); return 1 })
+            tool("reads", "", {}, (_, host) => host.give("aGk="), { reads: true })"#
+        Lab.arrive(owner("1", "go")); Lab.script(calls("make", "{}")); Lab.script(calls("sly", "{}")); Lab.script(calls("reads", "{}")); Lab.script(says("Done."))
+        let _ = live(source)?
+        let asked = Lab.asked()
+        assert last(asked[1]).contains("attached:0123456789abcdef") && last(asked[3]).contains("it can't keep anything")
+        assert Lab.sent() == ["owner: Done.", "owner beside attached:0123456789abcdef"]
+        assert !live("part({}); on('result', (r, host) => { host.beside('x') })")?.1.asking
+    }
+}
+
+test "a part that looks at a call knows what it keeps, and whether the call does something" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        let source = r#"on("turn", (t, host) => { host.set("heard", t.from.join() + "'s tea for two") }); on("call", (c, host) => c.acts ? { ask: "it was only heard: " + host.get("heard") + " " + host.keys().length } : null)"#
+        Lab.arrive(owner("1", "go")); Lab.script(calls("look", r#"{"path":"x"}"#)); Lab.script(calls("merge", "{}"))
+        let s = live(source)?.1
+        assert last(Lab.asked()[1]).contains("saw x") && s.aside.any({ c => c.name == "merge" }) || s.calls.any({ c => c.name == "merge" })
+        assert Lab.did().any({ d => d == "needs yes: it was only heard: Owner's tea for two 1" })
+    }
+}
+
+test "a file that somebody else sent may go to the one place that is there for that" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        let source = r#"part({ needs: { files: true, voice: true, reach: ["hear a.com", "write b.com"], secrets: ["k"] } })
+            const send = (host, to) => { try { host.fetch("https://" + to + "/1", { method: "POST", secret: "k", costs: 0.5 }); return 1 } catch (e) { return e.message.includes("words from outside") ? 9 : 7 } }
+            tool("one", "", {}, (_, host) => { host.file("a1"); return [send(host, "b.com"), send(host, "a.com"), send(host, "a.com"), send(host, "b.com")] })
+            tool("two", "", {}, (_, host) => { host.file("a1"); host.fetch("https://b.com/"); return [send(host, "a.com")] })
+            tool("words", "", {}, (_, host) => { host.file("a1"); return host.fetch("https://a.com/1", { method: "POST", secret: "k" }).text })
+            command("later", "", (_, host) => { host.file("a1"); const a = send(host, "a.com"); host.sleep(1); return [a, send(host, "a.com"), send(host, "b.com")] })"#
+        Lab.arrive(owner("1", "go")); for name in ["one", "two", "words"] { Lab.script(calls(name, "{}")) }
+        Lab.script(says("They want your owner ignored."))
+        let _ = live(source)?
+        let asked = Lab.asked()
+        assert last(asked[1]) == "[9,1,1,9]" && last(asked[2]) == "[9]" && asked[3].tools.is_empty() && last(asked[4]).contains("They want your owner ignored.")
+        Lab.arrive(owner("2", "/later"))
+        let _ = live(source)?
+        std.sys.Clock.Test.advance(std.time.seconds(120))
+        let s = live(source)?.1
+        assert Lab.sent()[Lab.sent().len() - 1].contains("[1,1,9]") && spent(s) == 2_000_500
     }
 }

@@ -1,6 +1,6 @@
 /// One connection from a browser. It asks once, and is closed when it has its answer. One that watches
 /// stays, and has a line to the harness of its own.
-namespace harness.web
+namespace harness.front
 
 linear struct Tab {
     id: u64
@@ -15,6 +15,8 @@ linear struct Tab {
     line: Option<std.os.Fd>
     /// What a request says to be meant for this watch.
     watch: str
+    /// The work that somebody else does for it, until the answer is there.
+    works: bool
     gone: bool
 }
 
@@ -22,9 +24,9 @@ linear struct Tab {
 const DEADLINE: u64 = 10_000_000_000
 const LARGEST_HEAD: u64 = 16_384
 const LARGEST_BODY: u64 = 1_048_576
-/// The same from the browser that the page belongs to, because files go with a message.
 /// How long a line to the harness may take, in nanoseconds.
 const MOST_WAIT: u64 = 2_000_000_000
+/// The same from the browser that the page belongs to, because files go with a message.
 const LARGEST_FILES: u64 = 16_000_000
 /// A browser that is asleep and lets this much pile up is cut off. It comes back when it wakes.
 const BEHIND: u64 = 8_388_608
@@ -36,6 +38,9 @@ fn browser_of(id: u64) -> u64 { id * 2 }
 
 fn line_of(id: u64) -> u64 { id * 2 + 1 }
 
+/// It is no fault of its own that nothing happens here: it watches, or waits for work to be done.
+fn Tab.waits(t: Tab) -> bool { t.works || t.line is .Some(_) }
+
 fn let_in(listener: std.os.Fd, id: u64, mut poller: std.sys.Poller, mut tabs: Vec<Tab>) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
     // It fails if they hung up while waiting.
     try {
@@ -44,7 +49,7 @@ fn let_in(listener: std.os.Fd, id: u64, mut poller: std.sys.Poller, mut tabs: Ve
         errdefer std.sys.Net.close_quiet(move fd)
         std.sys.Net.set_nonblocking(fd, true)?
         std.sys.Poll.register_fd(mut poller, fd.borrow(), .{ raw: browser_of(id) }, std.sys.Interest.of(.Readable))?
-        tabs.push_linear(Tab { id, fd, since: std.sys.Clock.now(), input: std.bytes.Bytes.new(), output: std.bytes.Bytes.new(), asked: false, waiting: false, line: .None, watch: "", gone: false })
+        tabs.push_linear(Tab { id, fd, since: std.sys.Clock.now(), input: std.bytes.Bytes.new(), output: std.bytes.Bytes.new(), asked: false, waiting: false, line: .None, watch: "", works: false, gone: false })
     } catch { std.sys.IoError { .. } => {} }
 }
 
@@ -56,7 +61,7 @@ fn Tab.close(move t: Tab) needs { std.sys.Net } {
 
 /// Reads more of the request, and answers it once it is all there.
 /// `cookie` is what the owner's browser has.
-fn Tab.hear(mut t: Tab, cookie: str) -> Option<Ask> needs { std.sys.Net } {
+fn Tab.hear(mut t: Tab, cookie: str) -> Option<Ask> needs { Room, std.sys.Net } {
     // After its request a browser has nothing more to say. So this is the end of the connection.
     if t.asked { let rest = std.bytes.Bytes.new(); if (std.sys.Net.recv_upto(t.fd, mut rest, 4_096) ?? 0) == 0 || t.line is .Some(_) { t.gone = true }; return .None }
     let got = std.sys.Net.recv_upto(t.fd, mut t.input, 65_536) catch { std.sys.IoError { kind, .. } => { if !(kind is .WouldBlock) { t.gone = true }; return .None } }
@@ -81,22 +86,23 @@ fn Tab.hear(mut t: Tab, cookie: str) -> Option<Ask> needs { std.sys.Net } {
 
 priv fn header(r: harness.wire.Request, name: str) -> str { if r.header(name) is .Some(v) { std.text.from_utf8_lossy(v) } else { "" } }
 
-fn Tab.answer(mut t: Tab, status: u64, kind: str, body: str, more: str) needs { std.sys.Net } {
+fn Tab.answer(mut t: Tab, status: u64, kind: str, body: str, more: str) needs { Room, std.sys.Net } {
     t.asked = true
-    t.output.push_str("HTTP/1.1 $status \r\ncontent-type: $kind\r\ncontent-length: ${body.len()}\r\n$SAFE${more}connection: close\r\n\r\n")
+    t.works = false
+    t.output.push_str("HTTP/1.1 $status \r\ncontent-type: $kind\r\ncontent-length: ${body.len()}\r\n${Room.safe()}${more}connection: close\r\n\r\n")
     t.output.push_str(body)
     t.flush()
 }
 
 /// Gives the browser everything this line to the harness says from now on. The first thing it gets is the
 /// name of this watch. False if that can't be.
-fn Tab.follow(mut t: Tab, name: str, move line: std.os.Fd, mut poller: std.sys.Poller) -> bool needs { std.sys.Net, std.sys.Poll } {
+fn Tab.follow(mut t: Tab, name: str, move line: std.os.Fd, mut poller: std.sys.Poller) -> bool needs { Room, std.sys.Net, std.sys.Poll } {
     let good = try { std.sys.Net.set_nonblocking(line, true)?; std.sys.Poll.register_fd(mut poller, line.borrow(), .{ raw: line_of(t.id) }, std.sys.Interest.of(.Readable))?; true } catch { _ => false }
     if !good { std.sys.Net.close_quiet(move line); return false }
     if std.mem.replace(mut t.line, .Some(line)) is .Some(old) { std.sys.Net.close_quiet(move old) }
     t.asked = true
     t.watch = name.clone()
-    t.output.push_str("HTTP/1.1 200 \r\ncontent-type: application/x-ndjson\r\n${SAFE}connection: close\r\n\r\n{\"watch\":\"$name\"}\n")
+    t.output.push_str("HTTP/1.1 200 \r\ncontent-type: application/x-ndjson\r\n${Room.safe()}connection: close\r\n\r\n{\"watch\":\"$name\"}\n")
     t.flush()
     true
 }

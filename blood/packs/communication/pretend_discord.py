@@ -33,10 +33,10 @@ class Discord(StandIn):
             if c["type"] == 1 and c["recipients"][0]["id"] == user: return c["id"]
         id = self.id(); self.channels[id] = {"id": id, "type": 1, "recipients": [self.users[user]], "last_message_id": None}; return id
 
-    def writes(self, user, text, channel=None, reply=None, files=(), send=True, webhook=None):
+    def writes(self, user, text, channel=None, reply=None, files=(), send=True, webhook=None, flags=0):
         with self.turn:
             channel = channel or self.dm(user)
-            m = {"id": self.id(), "channel_id": channel, "author": self.users[user], "content": text, "type": 19 if reply else 0, "mention_roles": re.findall(r"<@&(\d+)>", text),
+            m = {"id": self.id(), "channel_id": channel, "author": self.users[user], "content": text, "flags": flags, "type": 19 if reply else 0, "mention_roles": re.findall(r"<@&(\d+)>", text),
                  "mentions": [self.users[u] for u in re.findall(r"<@!?(\d+)>", text) if u in self.users], "attachments": [], "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ")}
             if webhook: m["webhook_id"] = webhook
             if reply: m["referenced_message"] = self.find(channel, reply)

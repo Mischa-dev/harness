@@ -1,0 +1,21 @@
+namespace harness.desk
+
+test "only files that hold no secrets can be asked for" {
+    for good in ["settings", "agents/ada/settings", "agents/ada/agent.md", "agents/ada/skills/bread/SKILL.md", "agents/ada/skills/home/bread/SKILL.md"] {
+        let got: Result<(), Wrong> = try allowed_file(good)
+        assert got is .Ok(_)
+    }
+    for bad in ["", "broker.settings", "servers", "people", "channels/post", "agents/ada", "agents/ada/log", "agents/../settings", "agents/a b/settings", "agents/ada/1/settings", "agents/ada/skills/SKILL.md", "agents/ada/skills/../x/SKILL.md", "agents/ada/skills/.x/SKILL.md", "agents/ada/skills/a\nb/SKILL.md", "agents/ada/skills/bread/other.md", "/settings", "settings/", ".desk/place"] {
+        let got: Result<(), Wrong> = try allowed_file(bad)
+        assert got is .Err(_)
+    }
+}
+
+test "a page can say what it needs, and neither end the harness nor erase a life" {
+    for good in [r#"{"watch":"*"}"#, r#"{"show":"proof","of":"ada","id":3}"#, r#"{"change":"plan","of":"ada","key":"k","text":"t","at":"2026-01-01 08:00","repeat":"daily","tell":"owner"}"#, r#"{"change":"judge","of":"ada","check":"looks","yes":false,"why":"no"}"#, r#"{"to":"ada","answer":3,"yes":true}"#] {
+        assert harness.front.allowed(good, LINES) != ""
+    }
+    for bad in [r#"{"quit":true}"#, r#"{"remove":"ada"}"#, r#"{"to":"ada","news":"x","from":"y"}"#, r#"{"to":"ada","by":"kim","say":"x"}"#, r#"{"show":"life","remove":"ada"}"#, r#"{"change":"part_gone","of":"ada","part":"x"}"#, r#"{"wake":"ada"}"#] {
+        assert harness.front.allowed(bad, LINES) == ""
+    }
+}

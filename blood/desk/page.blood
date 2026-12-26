@@ -1,0 +1,46 @@
+/// The page itself. What an agent, a tool or a stranger wrote is put in as text and never as HTML, and the browser is told to refuse
+/// HTML from the script altogether.
+namespace harness.desk
+
+const PAGE: str = r##"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>Harness</title>
+<link rel="stylesheet" href="style.css">
+<script src="script.js" defer></script>
+</head>
+<body>
+<a class="skip" id="skip" href="#main">Skip to the page</a>
+<div id="top"><button id="menu" aria-expanded="false" aria-controls="side">Menu</button><b id="top-name">Harness</b><a id="top-inbox" href="#/inbox" hidden></a></div>
+<nav id="side" aria-label="Everything">
+  <button id="shut" class="plain">Close the menu</button>
+  <ul id="places"></ul>
+  <h2 id="agents-name">Agents</h2>
+  <ul id="agents" aria-labelledby="agents-name"></ul>
+  <button id="help" class="plain">Keys</button>
+</nav>
+<div id="room">
+  <div id="banner" role="status" hidden></div>
+  <main id="main" tabindex="-1">
+    <header>
+      <h1 id="title" tabindex="-1">Harness</h1>
+      <p id="state"></p>
+      <nav id="pages" aria-label="Pages of this agent" hidden></nav>
+    </header>
+    <p id="trouble" role="alert" hidden></p>
+    <div id="view"></div>
+  </main>
+</div>
+<p id="told" class="unseen" role="status"></p>
+<dialog id="ask" aria-labelledby="ask-title"><h2 id="ask-title"></h2><div id="ask-body"></div><div class="row"><button id="ask-yes" class="yes"></button><button id="ask-no">Cancel</button></div></dialog>
+<dialog id="keys" aria-labelledby="keys-title"><h2 id="keys-title">Keys</h2><dl id="keys-list"></dl><label class="check"><input type="checkbox" id="keys-on"> Use these keys</label><div class="row"><button id="keys-shut">Close</button></div></dialog>
+</body>
+</html>
+"##
+
+/// Everything the page does, from its pieces. The first is what every page of the harness begins with.
+fn script() -> str { "${harness.front.WORDS}$LINE$SHELL$INBOX$TALK$WORK$DIFF$LIFE$MONEY$TEXTS$FILES$PARTS$HEALTH$BEGIN" }
+
+const BEGIN: str = "begin();\n"

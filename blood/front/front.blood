@@ -1,0 +1,172 @@
+/// One thread waits for browsers and for the harness, and carries lines between them. It runs only while
+/// someone wants it, and the harness can't tell it from any other client.
+///
+/// Whoever can use it speaks as the owner. `ask.blood` says who may.
+namespace harness.front
+
+pub struct Oops { pub what: str }
+
+/// The program, as its page needs it.
+pub struct Page {
+    /// What someone types to run it.
+    pub name: str
+    /// The port it takes if it can.
+    pub port: u16
+    /// The name of its folder in the address, or empty for a new one each time.
+    pub place: str = ""
+}
+
+/// An answer to something the page asked the program for.
+pub struct Done { pub id: u64, pub body: str }
+
+/// The poller's names for what isn't a browser's.
+const DOOR: u64 = 0
+const KEYBOARD: u64 = 1
+/// While something is being done, it looks this often whether it is.
+const GLANCE: u64 = 20_000_000
+
+/// 32 random hexadecimal digits.
+pub fn secret() -> str needs { std.sys.Random } fails { Oops } {
+    let bytes = std.sys.Random.bytes(16) catch { _ => fail Oops { what: "This machine has no random numbers to give." } }
+    let out = std.bytes.Bytes.new()
+    for b in bytes { out.push_hex(b.to_u64(), 2, .Lower) }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// What a program does for its page.
+pub service Room {
+    /// What the browser loads, by its name: its kind and itself, or nothing.
+    fn thing(name: str) -> (str, str)
+    /// A line for the harness as it may go, or nothing if the page may not say it.
+    fn line(body: str) -> str
+    /// What goes with every answer, so that the browser keeps the page to itself.
+    fn safe() -> str
+    /// Whether it does things for its page itself. The code for that is only in a program that does.
+    fn works() -> bool
+    /// Begins what the page asks for. The answer comes from `done`.
+    fn begin(id: u64, body: str)
+    /// One answer that is ready.
+    fn done() -> Option<Done>
+    /// Whether there are more to come.
+    fn busy() -> bool
+}
+
+/// Shows a page until someone ends the program. `args` may have a port.
+pub fn serve(socket: str, args: Vec<str>, page: Page)
+    needs { Room, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Tty, std.sys.Unix } fails { std.sys.IoError, Oops } {
+    let port: Option<u64> = if args.is_empty() { .Some(page.port.to_u64()) } else { try args[0].parse_u64() }
+    let port = port ?? 65_536
+    if args.len() > 1 || port > 65_535 { fail Oops { what: "PORT is a number up to 65535: ${page.name} [PORT]" } }
+    let first: Option<std.os.Fd> = try std.sys.Net.listen(std.sys.SocketAddr.localhost(port.to_u16()), .{})
+    let listener = match move first {
+        .Some(l) => l
+        .None => {
+            if !args.is_empty() { fail Oops { what: "Port $port is taken. Take another one: ${page.name} PORT" } }
+            std.sys.Net.listen(std.sys.SocketAddr.localhost(0), .{})?
+        }
+    }
+    defer std.sys.Net.close_quiet(move listener)
+    let house = House { name: page.name.clone(), host: "127.0.0.1:${std.sys.Net.local_port(listener)?}", place: if page.place == "" { secret()? } else { page.place.clone() }, cookie: secret()?, token: secret()?, works: Room.works() }
+    let person = std.sys.Stdio.is_tty(0)
+    say("Open this in your browser:\n\n  http://${house.host}/${house.token}\n\nIt works once${if person { ". Enter makes another one" } else { "" }}. Ctrl-c ends the page, and the agents go on.\n")
+    let poller = std.sys.Poll.open()?
+    defer { let _ = try std.sys.Poll.close(mut poller) }
+    std.sys.Poll.register_fd(mut poller, listener.borrow(), .{ raw: DOOR }, std.sys.Interest.of(.Readable))?
+    if person { let _ = try std.sys.Poll.register(mut poller, 0, .{ raw: KEYBOARD }, std.sys.Interest.of(.Readable)) }
+    let tabs: Vec<Tab> = Vec.new_linear<Tab>()
+    defer tabs.drain_with { move t => t.close() }
+    let events: Vec<std.sys.PollEvent> = []
+    let count: u64 = 0
+    while true {
+        events.clear()
+        let wait = patience(tabs)
+        if Room.busy() { wait = .Some(std.num.min<u64>(wait ?? GLANCE, GLANCE)) }
+        let _ = std.sys.Poll.wait(mut poller, mut events, wait)?
+        for e in events {
+            if e.token.raw == DOOR { count += 1; let_in(listener, count, mut poller, mut tabs); continue }
+            if e.token.raw == KEYBOARD {
+                let typed = std.bytes.Bytes.new()
+                if (std.sys.Stdio.read_in(mut typed) ?? 0) == 0 { let _ = try std.sys.Poll.deregister(mut poller, 0); continue }
+                house.token = secret()?
+                say("  http://${house.host}/${house.token}\n")
+                continue
+            }
+            let .Some(i) = tabs.find_index { t => browser_of(t.id) == e.token.raw || line_of(t.id) == e.token.raw } else { continue }
+            if e.token.raw == line_of(tabs[i].id) { tabs[i].pass_on(); continue }
+            if e.writable { tabs[i].flush() }
+            if e.readable || e.hangup {
+                if tabs[i].hear(house.cookie) is .Some(ask) { serve_one(socket, mut house, i, ask, mut poller, mut tabs) }
+            }
+        }
+        // Whoever left doesn't get it any more.
+        while Room.done() is .Some(d) { if tabs.find_index({ t => t.id == d.id && t.works }) is .Some(i) { tabs[i].answer(200, "application/json", d.body, "") } }
+        let now = std.sys.Clock.now()
+        for t in mut tabs {
+            if !t.waits() && now > t.since + DEADLINE { t.gone = true }
+            t.want(mut poller)
+        }
+        while tabs.find_index({ t => t.gone }) is .Some(i) {
+            let .Some(t) = tabs.try_remove(i) else { break }
+            t.close()
+        }
+    }
+}
+
+/// Does what one request asks for.
+priv fn serve_one(socket: str, mut house: House, i: u64, ask: Ask, mut poller: std.sys.Poller, mut tabs: Vec<Tab>)
+    needs { Room, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Unix } {
+    match judge(house, ask) {
+        .Refuse(status, why) => tabs[i].answer(status, TEXT, why, "")
+        .Open => {
+            // The address has done its work.
+            house.token = ""
+            tabs[i].answer(200, "text/html; charset=utf-8", harness.small.swap(OPENED, "PLACE", house.place), "set-cookie: $COOKIE=${house.cookie}; Path=/${house.place}/; HttpOnly; SameSite=Strict\r\n")
+        }
+        .Get(name) => {
+            let (kind, text) = Room.thing(name)
+            if kind == "" { tabs[i].answer(404, TEXT, "There is nothing here.", "") } else { tabs[i].answer(200, "$kind; charset=utf-8", text, "") }
+        }
+        .Nothing => tabs[i].answer(204, "text/plain", "", "")
+        .Watch => {
+            let name = secret() catch { Oops { what } => { tabs[i].answer(503, TEXT, what, ""); return } }
+            let line: Option<std.os.Fd> = try std.sys.Unix.connect(socket)
+            let .Some(fd) = move line else { tabs[i].answer(503, TEXT, "The harness isn't running.", ""); return }
+            if !tabs[i].follow(name, move fd, mut poller) { tabs[i].answer(503, TEXT, "The harness can't be watched.", "") }
+        }
+        .Send(watch, body) => {
+            let said = Room.line(body)
+            if said == "" { tabs[i].answer(400, TEXT, "The page can't ask for this.", ""); return }
+            let there = tabs.find_index { t => t.watch != "" && same(t.watch, watch) }
+            let sent = if there is .Some(w) { tabs[w].tell(said) } else { false }
+            if sent { tabs[i].answer(202, "text/plain", "", "") } else { tabs[i].answer(410, TEXT, "This page lost its connection.", "") }
+        }
+        .Work(body) => { tabs[i].works = true; Room.begin(tabs[i].id, body) }
+    }
+}
+
+/// Until the first of those who haven't finished asking has had its time. Nobody asking is no reason to wake.
+priv fn patience(tabs: Vec<Tab>) -> Option<u64> needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    let first: Option<u64> = .None
+    for t in tabs {
+        if t.waits() { continue }
+        let left = (t.since + DEADLINE).saturating_sub(now) + 1_000_000
+        first = .Some(std.num.min<u64>(first ?? left, left))
+    }
+    first
+}
+
+priv const TEXT: str = "text/plain; charset=utf-8"
+
+/// What the one-time address shows. It isn't a redirect: a browser that came here from another page would
+/// follow that without the new cookie.
+priv const OPENED: str = """
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="0; url=/PLACE/">
+<title>Harness</title>
+<p><a href="/PLACE/">Go on</a></p>
+"""
+
+priv fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }

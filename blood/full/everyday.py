@@ -162,7 +162,7 @@ def test_a_backup_brings_everyone_back_and_nothing_happens_twice():
 
 def test_somebody_who_was_renamed_comes_back_by_the_new_name():
     from e2e import with_server
-    h = Home(lambda a: call("bank__pay", bill="rent") if "pay it" in last_words(a) else say("I am " + ("old" if "I am here" in a.all else "new")))
+    h = Home(lambda a: call("bank__pay", bill="rent") if "pay it" in last_words(a) and "who are you" not in last_words(a) else say("I am " + ("old" if "I am here" in a.all else "new")))
     try:
         with_server(h, {"pay": "ask"}); c = h.start(); c.ask("I am here"); out = h.run("rename", "ada", "bea"); assert out.returncode == 0, out
         assert h.run("new", "ada").returncode == 0; c.send(to="bea", say="pay it"); c.until("needs_yes"); c.send(to="ada", say="hello"); c.until("said", "I am new")

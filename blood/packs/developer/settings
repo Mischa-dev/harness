@@ -1,0 +1,5 @@
+git yes
+# Finds the project's own tests and runs them. It runs in the sandbox, without a network.
+run /skills/developer/test
+run python3
+# `setup.py worktree` gives it a copy of your repository, and `setup.py code` a language server.

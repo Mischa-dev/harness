@@ -202,7 +202,8 @@ pub fn Place.speak(p: Place, main: str, longest: u64, act: Do -> Result<i64, Dec
             let _ = try line.send("{\"watch\":\"#${p.name}\"}\n{\"to\":${std.json.encode(main)}}")
             look = harness.host.agents_in(p.root) ?? []
             let typing: Vec<Waiting> = []
-            loop {
+            let gone = false
+            while !gone {
                 if !look.is_empty() {
                     wait = p.empty(look, main, longest, wait, mut newest, act)
                     if wait == 0 { look.clear() }
@@ -214,7 +215,8 @@ pub fn Place.speak(p: Place, main: str, longest: u64, act: Do -> Result<i64, Dec
                 loop {
                     let came = line.next(until) catch { _ => .Gone }
                     match came {
-                        .Gone => { return }
+                        // It is being restarted, most likely. What it says after that has to go out too.
+                        .Gone => { gone = true; break }
                         .Nothing => break
                         .Told(v) => {
                             let agent = harness.own.text(v, "out")
@@ -239,6 +241,7 @@ pub fn Place.speak(p: Place, main: str, longest: u64, act: Do -> Result<i64, Dec
                     }
                 }
             }
+            std.sys.Clock.sleep(std.time.seconds(1))
         }
     }
 }

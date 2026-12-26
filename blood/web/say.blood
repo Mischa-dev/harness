@@ -1,0 +1,5 @@
+namespace harness.web
+
+/// What the page may say to the harness, as kinds of lines, one on each. It can look, change what `change` can, begin to listen to an agent
+/// there is a folder for, and talk and answer. It has no way to end the harness, erase a life or make an agent.
+const LINES: str = "show of id last before from n words\nchange of id key text to words call any\nnew\nto say key files answer yes stop resume"

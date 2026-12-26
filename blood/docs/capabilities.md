@@ -23,21 +23,21 @@ This comes from reading their code and documents, not from trying every feature.
 | Skills | yes | no | yes | yes | partly | yes |
 | A copy that knows the same, also as of an earlier moment | yes | no | no | no | no | no |
 | Goals over days with a plan | yes, a part of the assistant | partly, Workspace tasks | no | partly, a board in Hearth | partly | yes |
-| Learns from your yes and no | partly, a yes can be for good, and it writes skills if you let it | only + memory | no | no | yes | yes |
+| Learns from your yes and no | partly, a yes can be for good, it writes skills if you let it, and with [the learning pack](../packs/learning/README.md) a no becomes a note | only + memory | no | no | yes | yes |
 
 ## Working
 
 | | Blood | Rust | tern | nib, Hearth | Personal Agent | Assistant |
 |---|---|---|---|---|---|---|
-| Workers | yes, 8 at once, each in a copy of its own if you like | yes, coding CLIs in their own worktrees | no | partly, research in Hearth | yes, 2 a turn | yes, also coding CLIs |
+| Workers | yes, 8 at once, each in a copy of its own if you like. Codex, OpenCode and Pi with [a pack](../packs/developer/README.md), tried with a pretend model only | yes, coding CLIs in their own worktrees | no | partly, research in Hearth | yes, 2 a turn | yes, also coding CLIs |
 | Tools side by side in one turn | yes, whatever only reads: MCP servers, web pages, parts | no | no | no | no | yes |
 | Code Mode | yes, built in | no | yes, a helper | yes, a helper | no | no |
 | MCP | yes | only the Workspace | yes | yes, in Hearth | yes | yes |
-| Programs in a sandbox | yes | yes | only Code Mode | only Code Mode | no | off unless you turn it on |
+| Programs in a sandbox | yes. In a container or on another machine with [a pack](../packs/execution/README.md) | yes | only Code Mode | only Code Mode | no | off unless you turn it on |
 | Reading web pages | yes, public ones | no | no | no | search | yes |
 | Web search, a real browser | both, in [a pack](../packs/research/README.md). The browser fills in forms, and sends after your yes. Tried with sites and answers of our own only | no | no | only through MCP | search | both |
 | Mail and calendar | yours, with the pack `office`, and a mailbox of its own. Never tried with a provider | no | no | no | Google | yes |
-| Taking back what it changed in files, turn by turn | yes, not what programs changed | no | no | no | no | no |
+| Taking back what it changed in files, turn by turn | yes. What programs changed too, with the pack `developer` | no | no | no | no | no |
 | Pictures, files and voice in messages | pictures and files, both ways | no | no | no | files and pictures | all three |
 
 ## Safety
@@ -75,8 +75,8 @@ This comes from reading their code and documents, not from trying every feature.
 
 1. A browser that has been used on real sites. [The one there is](../packs/research/README.md) fills in forms and stays signed in, and was only tried on sites of our own.
 2. Google's calendar and Microsoft's mail, which want you to sign in with OAuth. [The office](../packs/office/README.md) takes only passwords, and hasn't met a real provider yet.
-3. Voice, unless you add a part with a speech engine. [Channels](channels.md#voice) shows one.
-4. Learning by itself from what you said no to.
-5. For coding: coding CLIs as workers, and `git push` to other places than GitHub.
+3. Voice calls. Voice notes, both ways, need [a pack](../packs/voice/README.md) and a speech engine of yours or a service.
+4. Learning that is known to help. [The learning pack](../packs/learning/README.md) looks back at finished work and tries what it proposes, and no real model has done that yet.
+5. For coding: [the pack for it](../packs/developer/README.md) on a real GitLab or Forgejo, and its workers with a real model.
 6. Changing settings in the browser.
-7. Services that keep running. Undoing what programs changed: `/undo` only takes back changes by its own tools for files.
+7. Services that keep running and can be reached. `/undo` only takes back changes by its own tools for files, and what programs changed needs the pack `developer`.

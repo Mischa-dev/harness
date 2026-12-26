@@ -9,6 +9,8 @@ pub struct Attachment {
     /// What whoever sent it calls it.
     pub name: str = ""
     pub size: u64 = 0
+    /// Recorded for the very message it came with, by whoever sent that.
+    pub spoken: bool = false
 }
 
 /// The largest picture that providers take. They count it as base64, which is a third longer.
@@ -25,7 +27,7 @@ pub fn Attachment.line(a: Attachment, trust: harness.core.Trust) -> str {
     if a.id == "" { return "[${name}a file that didn't arrive: ${a.media}]" }
     let what = if a.shows() { "a picture" } else if a.media.starts_with("audio/") { "a recording" } else { "a file" }
     let again = if a.shows() && trust != .Outside { "To see it again" } else { "To read it" }
-    "[$name$what (${a.media}, ${size_text(a.size)}). $again: look(path: \"${harness.core.ATTACHED}${a.id[..std.num.min<u64>(harness.core.ID_SHOWN, a.id.len())]}\")]"
+    "[$name$what (${a.media}, ${size_text(a.size)}${if a.spoken { ", spoken to you" } else { "" }}). $again: look(path: \"${harness.core.ATTACHED}${a.id[..std.num.min<u64>(harness.core.ID_SHOWN, a.id.len())]}\")]"
 }
 
 priv const HOW: str = ". To read it: look(path: \"${harness.core.ATTACHED}"

@@ -22,6 +22,7 @@
     "harness_part_bytes": {"most": 1700000, "why": "The commands of `harness part`, `set`, packs and the reader of web pages. Was 1,400,000, until those came over from `harness`. `copy`, `import` and `remove` are in `harness-keep` now. Runs only while one is typed."},
     "harness_keep_bytes": {"most": 1236998, "why": "Provisional, and the first one: 1,212,744 measured, and 2%. What is typed about a whole home: backup, restore, service, restart, reminders, copy, import, remove. Without the readers and tables of what other programs call their files and settings it was 925,096. Runs only while one is typed."},
     "harness_shelf_bytes": {"most": 860000, "why": "Finding, fetching, checking and publishing packages, provisional, and the first one: 853,368 measured. Starts only for the words that are about shelves, and never in a home that has none."},
+    "harness_desk_bytes": {"most": 780000, "why": "Everything in a browser, provisional, and the first one: 743,448 measured. Nobody has to install it, so it isn't in `installed_bytes`, and it runs only while it is open."},
     "telegram_bytes": {"most": 510000, "why": "A channel. Runs only for whoever has a bot."},
     "webhook_bytes": {"most": 510000, "why": "A channel. Runs only for whoever has a service."},
     "installed_bytes": {"most": 6550000, "why": "Everything an installation can have, together. Was 6,050,000, then 6,500,000. See harness_part_bytes."},
