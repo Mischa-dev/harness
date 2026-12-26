@@ -223,11 +223,11 @@ fn things_in(name: str, n: u32, e: harness.core.Entry) -> Vec<Thing> {
         .Digested { account, .. } => [.{ n, at, kind: "reader", text: account.clone() }]
         .Replied { reply, .. } => {
             let out: Vec<Thing> = []
-            if reply.words().trim() != "" { out.push(.{ n, at, kind: "said", who: name.clone(), text: reply.words() }) }
+            if reply.words().trim() != "" { out.push(.{ n, at, kind: "said", who: name.clone(), text: harness.core.unsealed(reply.words()) }) }
             for p in reply.parts {
                 let .Call { name: tool, arguments, .. } = p.clone() else { continue }
                 let to_owner = if tool == harness.core.SAY { owner_hears(arguments) } else { "" }
-                out.push(if to_owner != "" { .{ n, at, kind: "said", who: name.clone(), text: to_owner, more: "by_call", value: "true" } } else {
+                out.push(if to_owner != "" { .{ n, at, kind: "said", who: name.clone(), text: harness.core.unsealed(to_owner), more: "by_call", value: "true" } } else {
                     .{ n, at, kind: "call", text: arguments, more: "tool", value: quoted(tool) }
                 })
             }

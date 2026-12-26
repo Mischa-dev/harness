@@ -273,6 +273,26 @@ fn State.has_answered(s: State) -> bool {
 /// How the line begins that only the harness writes.
 const SEAL: str = "[Checked by the harness"
 
+/// Where words begin that look like that line, and where these end, or 0 if they aren't there. Only its letters count: a screen leaves
+/// some signs out, and a page takes others for its own, and of these no list is ever whole. `met` is how much of the line was met so
+/// far, for words that come in pieces.
+@inline(never)
+pub fn seal_in(text: str, at: u64, mut met: u64) -> (u64, u64) {
+    let start = at
+    for i in at..text.len() {
+        let c = text.byte(i)
+        if c == '[' { start = i; met = 1; continue }
+        let letter = c | 32
+        if met == 0 || letter < 'a' || letter > 'z' { continue }
+        if SEAL.byte(met) == ' ' { met += 1 }
+        if (SEAL.byte(met) | 32) == letter { met += 1; if met == SEAL.len() { return (start, i + 1) } } else { met = 0 }
+    }
+    (0, 0)
+}
+
+/// So much of the line, `[Checked by`, and whoever watches gets no more of a reply before it is over, and is looked at as a whole.
+pub const TOO_NEAR: u64 = 11
+
 /// Words of an agent, which can't have that line in them.
 pub fn unsealed(words: str) -> str { without(words, SEAL) }
 
@@ -322,13 +342,13 @@ priv fn orders_of(g: Goal, open: bool) -> Vec<str> {
 
 /// One line for whoever asked, in the host's own words.
 pub fn Goal.told(g: Goal, subject: str) -> str {
-    let out = "$SEAL: "
-    if !(g.last is .Verified) { out.push("not ") }
-    out.push("verified.")
+    let out = "$SEAL: ${if g.last is .Verified { "" } else { "not " }}verified."
     for w in g.wants {
-        out.push(" `${w.name}`")
-        out.push(match w.known(subject) { .Passed => " holds", .Failed => " fails", .Unclear => " couldn't be checked", .Open => " wasn't checked on the work as it is now", .Waits => " is for you to say: ${w.said}" })
-        if w.tests > 0 && w.subject == subject { out.push(" (${w.tests} test${if w.tests == 1 { "" } else { "s" }})") }
+        let known = w.known(subject)
+        let how = match known { .Passed => if w.outside { "held when it was asked" } else { "holds" }, .Failed => "fails", .Unclear => "couldn't be checked", .Open => "wasn't checked on the work as it is now", .Waits => "is for you to say: " }
+        out.push(" `${w.name}` $how")
+        if known is .Waits { out.push(w.said) }
+        if w.tests > 0 && known == w.outcome { out.push(" (${w.tests} test${if w.tests == 1 { "" } else { "s" }})") }
         out.push(".")
     }
     if subject != "" { out.push(" This is about work ${subject[..subject.floor_char_boundary(12)]}.") }
