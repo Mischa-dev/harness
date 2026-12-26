@@ -1,0 +1,174 @@
+/// What a home knows about shelves, and what is in it that came from one.
+namespace harness.shelves
+
+/// `HOME/shelf/list`: the shelves, and the parts that `update` leaves alone.
+struct Book { shelves: Vec<Shelf> = [], pins: Vec<str> = [] }
+
+fn Book.read(root: str) -> Book needs { std.sys.Fs } fails { Wrong } {
+    let b = Book {}
+    let bytes = std.sys.Fs.read("$root/shelf/list") catch { std.sys.IoError { kind: .NotFound, .. } => [], std.sys.IoError { kind, .. } => fail wrong("$root/shelf/list can't be read: ${kind.message()}") }
+    for s in harness.settings.read("", std.text.from_utf8_lossy(bytes)) {
+        let gap = s.value.find(" ") ?? s.value.len()
+        match s.name {
+            "shelf" if gap < s.value.len() => b.shelves.push(Shelf { name: s.value[..gap].clone(), place: s.value[gap..].trim().clone() })
+            "pin" => b.pins.push(s.value.clone())
+            _ => fail wrong("$root/shelf/list:${s.line}: it looks like `shelf NAME ADDRESS` or `pin NAME`")
+        }
+    }
+    b
+}
+
+fn Book.write(b: Book, root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = "# `harness part` writes this.\n"
+    for s in b.shelves { out.push("shelf ${s.name} ${s.place}\n") }
+    for p in b.pins { out.push("pin $p\n") }
+    std.sys.Fs.make_dir_all("$root/shelf")?
+    std.sys.Fs.write_atomic("$root/shelf/list", std.bytes.of_str(out))?
+}
+
+fn Book.shelf(b: Book, name: str) -> Option<Shelf> { for s in b.shelves { if s.name == name { return .Some(s.clone()) } }; .None }
+
+/// Where something came from: `shelf SHELF NAME VERSION MARK`, where the mark is the one of its files.
+struct Came { shelf: str, version: Version, mark: str }
+
+fn Came.read(note: str) -> Option<Came> {
+    let w = note.split(" ")
+    if w.len() != 5 || w[0] != "shelf" { return .None }
+    .Some(Came { shelf: w[1].clone(), version: Version.read(w[3])?, mark: w[4].clone() })
+}
+
+fn note_of(shelf: str, p: Package, mark: str) -> str { "shelf $shelf ${p.name} ${p.version.text()} $mark" }
+
+/// Something that is in this home: a part, which is there once for everyone, or a skill or a check of one agent.
+struct Thing {
+    kind: str
+    name: str
+    /// Whose it is, for a skill or a check.
+    agent: str = ""
+    /// The file or folder.
+    path: str
+    /// The first line of what was noted when it came.
+    note: str = ""
+    /// What it was agreed to do, for a part. For the others the mark of each file and its path.
+    lines: Vec<str> = []
+}
+
+fn Thing.came(t: Thing) -> Option<Came> { Came.read(t.note) }
+
+fn Thing.called(t: Thing) -> str { if t.agent == "" { t.name.clone() } else { "${t.kind} ${t.name} of ${t.agent}" } }
+
+/// Its name below `HOME/shelf`.
+fn Thing.key(t: Thing) -> str { if t.agent == "" { t.name.clone() } else { "${t.agent}.${t.kind}.${t.name}" } }
+
+/// The mark of its files as they are now, as for any part. Empty if they can't be read.
+fn Thing.mark(t: Thing) -> str needs { std.sys.Fs } {
+    let mark: Result<str, harness.parts.Broken> = try { (if t.kind == "part" { harness.parts.Found.at(t.path, true)? } else { harness.parts.Found.in_folder(t.path, true)? }).mark()? }
+    mark.ok() ?? ""
+}
+
+fn part_of(root: str, name: str) -> Option<Thing> needs { std.sys.Fs } {
+    if !harness.parts.is_name(name) { return .None }
+    let folder = "$root/parts/$name"
+    let path = if std.sys.Fs.exists("$folder/${harness.parts.MANIFEST}") ?? false { folder.clone() } else { "$folder.js" }
+    if !(std.sys.Fs.exists(path) ?? false) { return .None }
+    let lines = lines_in("$folder.agreed")
+    let note = lines.try_remove(0) ?? ""
+    .Some(Thing { kind: "part", name: name.clone(), path, note, lines })
+}
+
+fn first_in(path: str) -> str needs { std.sys.Fs } { let all = lines_in(path); all.try_remove(0) ?? "" }
+
+/// Empty if it isn't there.
+fn text_of(path: str) -> str needs { std.sys.Fs } { let bytes: Option<Vec<u8>> = try std.sys.Fs.read(path); if bytes is .Some(b) { std.text.from_utf8_lossy(b) } else { "" } }
+
+fn lines_in(path: str) -> Vec<str> needs { std.sys.Fs } { std.text.from_utf8_lossy(std.sys.Fs.read(path) catch { _ => return [] }).trim_end().split("\n") }
+
+/// All parts, and the skills and checks that came from a shelf.
+fn things_in(root: str) -> Vec<Thing> needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    for f in std.sys.Fs.list("$root/parts") catch { _ => [] } {
+        if f.name.starts_with(".") { continue }
+        if f.name.ends_with(".js") { names.push(f.name[..f.name.len() - 3].clone()) } else if f.kind is .Dir { names.push(f.name.clone()) }
+    }
+    names.sort()
+    names.dedup()
+    let out: Vec<Thing> = []
+    for n in names { if part_of(root, n) is .Some(t) { out.push(t.clone()) } }
+    let had = [f.name.clone() for f in std.sys.Fs.list("$root/shelf/has") catch { _ => [] } if !f.name.starts_with(".")]
+    had.sort()
+    for f in had {
+        let w = f.split(".")
+        if w.len() != 3 { continue }
+        let path = "$root/agents/${w[0]}/${w[1]}s/${w[2]}"
+        // Whoever is gone has nothing any more.
+        if !(std.sys.Fs.exists(path) ?? false) { continue }
+        let lines = lines_in("$root/shelf/has/$f")
+        let note = lines.try_remove(0) ?? ""
+        out.push(Thing { kind: w[1].clone(), name: w[2].clone(), agent: w[0].clone(), path, note, lines })
+    }
+    out
+}
+
+fn agents_in(root: str) -> Vec<str> needs { std.sys.Fs } {
+    let out = [e.name.clone() for e in std.sys.Fs.list("$root/agents") catch { _ => [] } if e.kind is .Dir && !e.name.starts_with(".")]
+    out.sort()
+    out
+}
+
+/// What an agent's settings say after the name of a part.
+fn mark_in(root: str, agent: str, part: str) -> Option<str> needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read("$root/agents/$agent/settings") catch { _ => return .None }
+    for s in harness.settings.read("", std.text.from_utf8_lossy(bytes)) { if s.name == "part" && (s.value == part || s.value.starts_with("$part ")) { return .Some(s.value[part.len()..].trim().clone()) } }
+    .None
+}
+
+/// The versions before this one, oldest first: a number, and the mark of its files.
+struct Earlier { at: str, n: u64, mark: str, note: str }
+
+fn earlier(root: str, key: str) -> Vec<Earlier> needs { std.sys.Fs } {
+    let out: Vec<Earlier> = []
+    for e in std.sys.Fs.list("$root/shelf/earlier/$key") catch { _ => [] } {
+        let n = e.name.parse_u64() catch { _ => continue }
+        let at = "$root/shelf/earlier/$key/${e.name}"
+        out.push(Earlier { at: at.clone(), n, mark: first_in("$at/mark"), note: first_in("$at/agreed") })
+    }
+    harness.small.sort(mut out) { a, b => a.n < b.n }
+    out
+}
+
+const MOST_EARLIER: u64 = 3
+
+/// Keeps what is there now, as the newest of the earlier ones. It counts once its folder has its number.
+fn keep(root: str, t: Thing) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (mark, before) = (t.mark(), earlier(root, t.key()))
+    if mark == "" || !before.is_empty() && before[before.len() - 1].mark == mark { return }
+    let home = "$root/shelf/earlier/${t.key()}"
+    let draft = "$home/.new"
+    std.sys.Fs.remove_tree(draft)?
+    std.sys.Fs.make_dir_all(draft)?
+    copy(t.path, "$draft/${last_of(t.path)}")?
+    std.sys.Fs.write("$draft/agreed", std.bytes.of_str("${t.note}\n${std.text.join(t.lines, "\n")}\n"))?
+    std.sys.Fs.write("$draft/mark", std.bytes.of_str("$mark\n"))?
+    std.sys.Fs.rename(draft, "$home/${if before.is_empty() { 1 } else { before[before.len() - 1].n + 1 }}")?
+}
+
+/// What is here now isn't an earlier one, the same content needn't be there twice, and there are only so many.
+fn tidy(root: str, t: Thing) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (seen, left): (Vec<str>, u64) = ([t.mark()], 0)
+    let all = earlier(root, t.key())
+    all.reverse()
+    for e in all {
+        if seen.contains(e.mark) || left == MOST_EARLIER { std.sys.Fs.remove_tree(e.at)?; continue }
+        seen.push(e.mark.clone())
+        left += 1
+    }
+}
+
+fn last_of(path: str) -> str { path[(path.rfind("/") ?? 0) + (if path.contains("/") { 1 } else { 0 })..].clone() }
+
+fn copy(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.stat(from)?.kind is .Dir {
+        std.sys.Fs.make_dir_all(to)?
+        for f in std.sys.Fs.list(from)? { copy("$from/${f.name}", "$to/${f.name}")? }
+    } else { let _ = std.sys.Fs.copy_file_with(from, to, std.sys.CopyOptions {})? }
+}

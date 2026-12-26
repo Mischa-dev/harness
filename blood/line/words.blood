@@ -26,12 +26,15 @@ pub fn spelled(text: str) -> str {
     out
 }
 
+/// On one line, and all of it.
+pub fn one_line(text: str) -> str { plain(harness.small.swap(harness.small.swap(text, "\n", " "), "\t", " ")).trim() }
+
 /// One short line.
 pub fn brief(text: str) -> str { brief_in(text, 100) }
 
 /// The same with room for `most` columns.
 pub fn brief_in(text: str, most: u64) -> str {
-    let line = plain(harness.small.swap(harness.small.swap(text, "\n", " "), "\t", " ")).trim()
+    let line = one_line(text)
     if std.text.str_width(line) <= most { return line }
     let (at, used) = (0u64, 3u64)
     while at < line.len() {

@@ -1,0 +1,50 @@
+namespace harness.shelves
+
+fn entry(more: str) -> str { "package dice\n  version 1.0.0\n  kind part\n  about Rolls dice\n  api 1\n${more}  size 2048\n  sum ${"ab".repeat(32)}\n" }
+
+fn odd(text: str) -> str { let all = read_index("shelf 1\n$text") ?? []; if all.len() == 1 { all[0].odd.clone() } else { "${all.len()} of them" } }
+
+test "what was written reads the same" {
+    for asks in ["", "model, read a.example"] { for some in 0..3u64 {
+        let needs: Vec<(str, Version)> = [("goals", Version { major: 1 }), ("mail", Version { minor: 3, patch: 12 })]
+        needs.truncate(some)
+        let p = Package { name: "dice", version: Version { major: 3, minor: 0, patch: 999_999 }, kind: "part", about: "Rolls #dice: 1 of 6", api: 1, asks: asks.clone(), needs: needs.clone(), size: 4_096, sum: "0f".repeat(32) }
+        let q = read_index("# A shelf\nshelf 1\n${p.entry()}${entry("")}")?
+        assert q.len() == 2 && q[0].entry() == p.entry() && q[0].needs == needs && q[0].odd == "" && q[1].odd == ""
+        assert read_index("shelf 1\n${p.block()}")?[0].block() == p.block()
+    } }
+}
+
+test "a version has three numbers and one way to write it" {
+    for t in ["0.0.1", "1.0.0", "1.10.2", "999999.0.0"] { assert (Version.read(t) ?? Version {}).text() == t }
+    for t in ["", "1", "1.0", "1.0.0.0", "01.0.0", "1.0.x", "-1.0.0", "1..0", " 1.0.0", "1.0.0-rc1", "1000000.0.0", "+1.0.0", "1.0.\u{661}"] { assert Version.read(t) is .None }
+    assert Version { major: 1, minor: 10 } > Version { major: 1, minor: 9, patch: 9 }
+}
+
+test "a block that makes no sense says so and leaves the others alone" {
+    assert odd(entry("")) == ""
+    assert odd(entry("  hooks run.sh\n")).contains("only a newer harness knows")
+    assert odd(entry("  kind skill\n")).contains("twice")
+    for n in ["needs goals", "needs goals 1", "needs ../x 1.0.0", "needs goals 1.0.0 2.0.0", "needs goals 1.0.0\n  needs goals 1.1.0"] { assert odd(entry("  $n\n")) == "what it needs makes no sense" }
+    let e = entry("")
+    assert odd(harness.small.swap(e, "api 1", "api 2")).contains("this harness has 1. A newer harness can use it")
+    assert odd(harness.small.swap(e, "api 1", "api 0")) != "" && odd(harness.small.swap(e, "api 1", "api -1")) != ""
+    assert odd(harness.small.swap(e, "kind part", "kind agent")).contains("harness agent")
+    assert odd(harness.small.swap(e, "abab", "ABab")) != "" && odd(harness.small.swap(e, "size 2048", "size 99999999999")) != ""
+    assert odd(harness.small.swap(e, "Rolls dice", "x".repeat(400))).contains("too much")
+    for bad in ["../dice", "Dice", "di ce", "", "\u{1b}[2J"] { assert odd(harness.small.swap(e, "package dice", "package $bad")) == "0 of them" }
+    assert odd(harness.small.swap(e, "version 1.0.0", "version one")) == "0 of them"
+}
+
+test "an index that isn't one is refused as a whole" {
+    for t in ["", "<html>", "package dice\n", "shelf 2\n", "shelf\n"] { assert (try read_index(t)) is .Err(_) }
+    assert (try read_index("shelf 1\n${entry("")}${entry("")}")) is .Err(_)
+}
+
+test "the newest is the newest that can be used" {
+    let e = entry("")
+    let all = read_index("shelf 1\n$e${harness.small.swap(harness.small.swap(e, "1.0.0", "2.0.0"), "api 1", "api 9")}${harness.small.swap(e, "1.0.0", "1.2.0")}")?
+    let best = newest(all, "dice")
+    assert best is .Some(b) && b.version == (Version { major: 1, minor: 2 })
+    assert newest(all, "other") is .None
+}

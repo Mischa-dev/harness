@@ -8,6 +8,7 @@ from terminal import Terminal
 from senses import *
 from channels import *
 from everyday import *
+from shelves import *
 
 TOOL_SERVER = '''
 import json, sys, os

@@ -1,0 +1,171 @@
+/// `harness-shelf`: what `harness part` starts for the words that are about shelves.
+namespace harness.shelves
+
+pub bundle Machine = { std.sys.Host, std.os.Libc }
+
+const USAGE: str = """
+harness part shelf                       the shelves you have
+harness part shelf add ADDRESS [NAME]    a folder, https://..., or https://....git//FOLDER at REVISION
+harness part shelf remove NAME
+harness part search [WORDS]              what is on them
+harness part show NAME[@VERSION]         what it does and may do, before it is here. Nothing of it runs
+harness part add NAME[@VERSION] [AGENT]  look at it, and agree
+harness part update [NAME]               look for newer ones of this one or of all, and agree
+harness part diff NAME[@VERSION]         what would be different
+harness part pin NAME                    `update` leaves it alone. unpin NAME
+harness part rollback NAME[@VERSION]     back to what was there before
+harness part audit                       what is here, where it came from, what it may do, and what is wrong
+harness part doctor                      the same, and has each part say what it is
+harness part export FOLDER               all that is here, for another machine
+harness part import FOLDER               and there again
+harness part publish PATH --to SHELF [--version 1.2.0] [--needs "NAME 1.0.0"] [--kind check] [--about WORDS]
+                                         puts a part, a skill or a check onto a shelf, which is a folder of yours
+
+NAME can be SHELF/NAME, for when two of them have one.
+"""
+
+pub fn main() -> u8 {
+    provide { Machine } {
+        let args = std.os.args()
+        let root = std.sys.Env.var("HARNESS_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.harness"
+        let what = if args.is_empty() { "" } else { args[0].clone() }
+        let given = args.len()
+        try {
+            match what {
+                "shelf" => shelves(root, args[1..].to_vec())?
+                "search" => search(root, args[1..].to_vec())?
+                "show" if given == 2 => show(root, args)?
+                "add" if given == 2 || given == 3 => add(root, args)?
+                "update" if given < 4 => update(root, args)?
+                "diff" if given == 2 => differs(root, args[1])?
+                "pin" | "unpin" if given == 2 => pin(root, args[1], what == "pin")?
+                "rollback" if given == 2 || given == 3 => rollback(root, args)?
+                "audit" | "doctor" if given == 1 => audit(root, what == "doctor")?
+                "export" if given == 2 => export(root, args[1])?
+                "import" if given == 2 => bring_in(root, args[1])?
+                "publish" if given > 1 => publish(root, args[1..].to_vec())?
+                "remove" if given == 2 => remove(root, args)?
+                _ => { std.sys.Stdio.eprintln(USAGE.trim_end()); 2 }
+            }
+        } catch {
+            Wrong { why, .. } => { std.sys.Stdio.eprintln(harness.line.plain(why)); 1 }
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("${harness.line.plain(path)}: ${kind.message()}"); 1 }
+        }
+    }
+}
+
+fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }
+
+/// Has `harness-part` do it, in this terminal. It is the one that shows rights, asks, and gives them.
+fn hand_over(args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
+    let command = std.sys.command(harness.line.beside("harness-part")?)
+    for a in args { std.sys.arg(mut command, a) }
+    let child = std.sys.spawn_io(command, .{ stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true })?
+    defer std.sys.IoChild.abort(move child)
+    loop { if child.wait_within(3_600_000_000_000)? is .Some(how) { return if how is .Code(n) { n } else { 1 } } }
+}
+
+/// Waits for a yes, and for nothing like it.
+fn agreed(question: str) -> bool needs { std.sys.Stdio } {
+    say("\n$question Type yes: ")
+    let typed = std.bytes.Bytes.new()
+    // One letter at a time, because what comes after the line is the answer to somebody else's question.
+    while !typed.view_of().any({ b => b == '\n' }) && typed.len() < 100 && (std.sys.Stdio.read_in_max(mut typed, 1) catch { _ => 0 }) > 0 {}
+    let words = std.text.from_utf8_lossy(typed.view_of()).trim().lower()
+    words == "yes" || words == "y"
+}
+
+/// `SHELF/NAME@VERSION`, of which only the name has to be there.
+struct Named { shelf: str = "", name: str, version: Option<Version> = .None }
+
+fn named(text: str) -> Named fails { Wrong } {
+    let n = Named { name: text.clone() }
+    let at: Option<u64> = try n.name.find("@")
+    if at is .Some(at) {
+        n.version = Version.read(n.name[at + 1..])
+        if n.version is .None { fail wrong("a version is three numbers, such as 1.0.0, and not `${n.name[at + 1..]}`") }
+        n.name = n.name[..at].clone()
+    }
+    let slash: Option<u64> = try n.name.find("/")
+    if slash is .Some(at) { n.shelf = n.name[..at].clone(); n.name = n.name[at + 1..].clone() }
+    if !harness.parts.is_name(n.name) || n.shelf != "" && !harness.parts.is_name(n.shelf) { fail wrong("a name has small letters, digits, - and _, and at most 32 of them") }
+    n
+}
+
+const NO_SHELF: str = "You have no shelf yet. Add one:\n\n  harness part shelf add ADDRESS\n\nADDRESS is a folder, https://..., or a repository as https://....git//FOLDER at REVISION."
+
+/// The shelf that has it, and which one of it is meant: the version that was typed, or else the newest that can be used here.
+fn found(root: str, n: Named) -> (Stock, Package) needs { Machine } fails { Wrong } {
+    let book = Book.read(root)?
+    if book.shelves.is_empty() { fail wrong(NO_SHELF) }
+    if n.shelf != "" && book.shelf(n.shelf) is .None { fail wrong("you have no shelf called ${n.shelf}") }
+    let (hits, silent, names): (Vec<(Stock, Package)>, Vec<str>, Vec<str>) = ([], [], [])
+    for s in book.shelves {
+        if n.shelf != "" && s.name != n.shelf { continue }
+        let stock = stock_of(root, s) catch { Wrong { why, .. } => { silent.push("The shelf ${s.name}: $why"); continue } }
+        for p in stock.all { if !names.contains(p.name) { names.push(p.name.clone()) } }
+        let p = if n.version is .Some(v) { find(stock.all, n.name, v) } else { newest(stock.all, n.name) }
+        if p is .Some(p) { hits.push((stock.clone(), p.clone())) }
+    }
+    // Which one it would be must not depend on a shelf that can't be read just now.
+    for s in silent { std.sys.Stdio.eprintln(harness.line.plain(s)) }
+    if hits.len() > 1 { fail wrong("more than one of your shelves has ${n.name}. Say which:\n${std.text.join(["  ${h.0.shelf.name}/${n.name}" for h in hits], "\n")}") }
+    let Option.Some(hit) = hits.try_remove(0) else { fail wrong("no shelf has ${n.name}${if n.version is .Some(v) { " ${v.text()}" } else { "" }}.${harness.line.did_you_mean(n.name, names)}") }
+    if !silent.is_empty() && n.shelf == "" { fail wrong("that shelf could have a ${n.name} too. If you mean this one: ${hit.0.shelf.name}/${n.name}") }
+    if hit.0.old != "" { std.sys.Stdio.eprintln("The shelf ${hit.0.shelf.name} doesn't answer, so this is what it said the last time. ${harness.line.one_line(hit.0.old)}") }
+    if hit.1.odd != "" { fail wrong("${hit.1.called()} can't be used: ${hit.1.odd}") }
+    hit
+}
+
+fn shelves(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
+    let book = Book.read(root)?
+    let what = if args.is_empty() { "list" } else { args[0].clone() }
+    match what {
+        "list" if args.len() < 2 => {
+            if book.shelves.is_empty() { say("$NO_SHELF\n"); return 0 }
+            let bad: u8 = 0
+            for s in book.shelves {
+                let state = try { let stock = stock_of(root, s)?; "${stock.all.len()} on it${if stock.old == "" { "" } else { ", as it said the last time. It doesn't answer now" }}" } catch { Wrong { why, .. } => { bad = 1; why } }
+                say("${s.name}  ${harness.line.plain(s.place)}\n  ${harness.line.plain(state)}\n")
+            }
+            return bad
+        }
+        "add" if args.len() == 2 || args.len() == 3 => {
+            let place = place_of(args[1])?
+            let last = place.split(" at ")[0].split("/")
+            let name = if args.len() == 3 { args[2].clone() } else { last[last.len() - 1].clone() }
+            if !harness.parts.is_name(name) { fail wrong("this needs a name of your own: harness part shelf add ADDRESS NAME. It has small letters, digits, - and _") }
+            if book.shelf(name) is .Some(s) { fail wrong("you have a shelf called $name already, at ${s.place}. Give this one another name: harness part shelf add ADDRESS NAME") }
+            let shelf = Shelf { name: name.clone(), place }
+            // One that isn't there now is a mistake in the address.
+            let stock = stock_of(root, shelf)?
+            if stock.old != "" { fail wrong(stock.old) }
+            book.shelves.push(shelf)
+            book.write(root)?
+            say("$name has ${stock.all.len()} on it. `harness part search` shows them.\n")
+        }
+        "remove" if args.len() == 2 => {
+            if book.shelf(args[1]) is .None { fail wrong("you have no shelf called ${args[1]}") }
+            book.shelves.retain { s => s.name != args[1] }
+            book.write(root)?
+            // What it said is forgotten with it, so it can begin anew.
+            std.sys.Fs.remove_tree("$root/shelf/seen/${args[1]}")?
+            say("${args[1]} is gone. What came from it stays.\n")
+        }
+        _ => { std.sys.Stdio.eprintln(USAGE.trim_end()); return 2 }
+    }
+    0
+}
+
+fn pin(root: str, name: str, yes: bool) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
+    let n = named(name)?
+    let there = [t.clone() for t in things_in(root) if t.name == n.name && t.came() is .Some(_)]
+    if there.is_empty() { fail wrong("there is nothing from a shelf here called ${n.name}") }
+    if n.version is .Some(v) && there.any({ t => (if t.came() is .Some(c) { c.version } else { Version {} }) != v }) { fail wrong("${n.name} is at another version. Get that one first: harness part add $name") }
+    let book = Book.read(root)?
+    book.pins.retain { p => p != n.name }
+    if yes { book.pins.push(n.name.clone()) }
+    book.write(root)?
+    say(if yes { "${n.name} stays as it is until `harness part unpin ${n.name}`.\n" } else { "${n.name} can be updated again.\n" })
+    0
+}

@@ -1,0 +1,66 @@
+/// Which versions go together: the largest that anybody named, and never one that nobody named. It is Go's minimal version selection, so there is nothing
+/// to solve and nothing to guess, and a newer version on the shelf changes nothing by itself.
+namespace harness.shelves
+
+/// What is here already.
+struct Have { name: str, version: Version, pinned: bool = false }
+
+/// Somebody wants this version or a later one. `who` is empty for the person at the keyboard, who wants exactly this one.
+struct Want { name: str, version: Version, who: str = "" }
+
+/// One that has to be there, for whom, and whether it is.
+struct Pick { name: str, version: Version, who: Vec<str> = [], here: bool = false }
+
+/// Everything named by `asked` with all that it needs. What is needed comes first.
+fn choose(all: [Package], have: [Have], asked: [Want]) -> Vec<Pick> fails { Wrong } {
+    // Everything that anybody wants, also those who are not taken in the end.
+    let wants: Vec<Want> = [w.clone() for w in asked]
+    for h in have { if !asked.any({ a => a.name == h.name }) { wants.push(Want { name: h.name.clone(), version: h.version, who: "what is here" }) } }
+    let i = 0u64
+    while i < wants.len() {
+        let (name, version) = (wants[i].name.clone(), wants[i].version)
+        let seen = wants.view_of()[..i].any({ w => w.name == name && w.version == version })
+        i += 1
+        if seen { continue }
+        if find(all, name, version) is .Some(p) { for n in p.needs { wants.push(Want { name: n.0.clone(), version: n.1, who: p.called() }) } }
+    }
+    let taken: Vec<Pick> = []
+    for w in wants {
+        if taken.find_index({ t => t.name == w.name }) is .Some(t) { if w.version > taken[t].version { taken[t].version = w.version } } else { taken.push(Pick { name: w.name.clone(), version: w.version }) }
+    }
+    let (out, path): (Vec<Pick>, Vec<str>) = ([], [])
+    for a in asked { visit(all, taken, have, asked, a, mut path, mut out)? }
+    out
+}
+
+/// One that is wanted, after all that it needs itself. `path` has those it is needed by, each by the one before.
+priv fn visit(all: [Package], taken: [Pick], have: [Have], asked: [Want], w: Want, mut path: Vec<str>, mut out: Vec<Pick>) fails { Wrong } {
+    let i = taken.find_index({ t => t.name == w.name }) ?? { return }
+    let (name, version) = (w.name.clone(), taken[i].version)
+    let called = "$name ${version.text()}"
+    let who = if w.who == "" { "you asked for" } else { "${w.who} needs" }
+    if version.major != w.version.major { fail wrong("$who $name ${w.version.text()}, and ${largest(all, taken, asked, name, version)} $name ${version.text()}. Those don't go together, because their first number differs") }
+    if w.who == "" && version != w.version { fail wrong("you asked for $name ${w.version.text()}, and ${largest(all, taken, asked, name, version)} $name ${version.text()}") }
+    if have.any({ h => h.name == name && h.pinned && h.version != version }) { fail wrong("$who $name ${w.version.text()}, and it is pinned at another version. `harness part unpin $name` lets it go") }
+    if path.contains(name) { fail wrong("these need each other in a circle: ${std.text.join(path, ", which needs ")}, which needs $name") }
+    if out.find_index({ p => p.name == name }) is .Some(o) { if w.who != "" && !out[o].who.contains(w.who) { out[o].who.push(w.who.clone()) }; return }
+    let here = have.any({ h => h.name == name && h.version == version })
+    let Option.Some(p) = find(all, name, version) else {
+        // What is here stays, even if its shelf has it no more.
+        if here { out.push(Pick { name, version, who: [w.who.clone()], here }); return }
+        fail wrong("$who $called, and the shelf has no such version")
+    }
+    if p.odd != "" && !here { fail wrong("${if w.who == "" { "" } else { "$who $called, and " }}$called can't be used: ${p.odd}") }
+    path.push(name.clone())
+    for n in p.needs { visit(all, taken, have, asked, Want { name: n.0.clone(), version: n.1, who: called.clone() }, mut path, mut out)? }
+    let _ = path.pop() ?? ""
+    out.push(Pick { name, version, who: if w.who == "" { [] } else { [w.who.clone()] }, here })
+}
+
+/// Who wants the version that is taken.
+priv fn largest(all: [Package], taken: [Pick], asked: [Want], name: str, version: Version) -> str {
+    if asked.any({ a => a.name == name && a.version == version }) { return "you asked for" }
+    for t in taken { if find(all, t.name, t.version) is .Some(p) { if p.needs.any({ n => n.0 == name && n.1 == version }) { return "${p.called()} needs" } } }
+    for p in all { if p.needs.any({ n => n.0 == name && n.1 == version }) { return "${p.called()} needs" } }
+    "you have"
+}

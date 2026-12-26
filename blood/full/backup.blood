@@ -10,7 +10,7 @@ harness restore FILE [--replace]                   a home from it. --replace put
 """
 
 /// What of a home is taken. Anything else in there is somebody else's, or made again.
-const WHOLE_HOME: [str; 7] = ["settings", "broker.settings", "servers", "people", "agents", "parts", "channels"]
+const WHOLE_HOME: [str; 8] = ["settings", "broker.settings", "servers", "people", "agents", "parts", "channels", "shelf"]
 /// So many bytes of a life are one thing in the backup.
 const CHUNK: u64 = 4_194_304
 
