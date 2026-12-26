@@ -63,6 +63,7 @@ fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, ha
                 // A program that rests for it goes by its name, and somebody new may get that.
                 harness.parts.Programs.tidy(true)
             }
+            "away" => { let why = harness.host.Office.rename(of, ""); if why != "" { fail oops(why) }; harness.parts.Programs.tidy(true) }
             "copy" => take_life(root, of, harness.own.text(ask, "to"), harness.own.number(ask, "before") ?? std.u32.MAX.to_i64())?
             "judge" => {
                 let (check, yes, why) = (harness.own.text(ask, "check"), harness.agent.is_true(ask, "yes"), harness.own.text(ask, "why").trim().clone())
@@ -82,7 +83,7 @@ fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, ha
                 leave(of, [.Accepted { why: why.clone() }, .Added { text: "Your owner takes your last work as it is, although it wasn't verified: $why" }])
             }
             "part_gone" => clear_after(root, of, harness.own.text(ask, "part"))?
-            _ => fail oops("`change` is model, note, forget, undo, redo, allow, copy, rename, begin, plan, pause, resume, judge, accept or part_gone")
+            _ => fail oops("`change` is model, note, forget, undo, redo, allow, copy, rename, away, begin, plan, pause, resume, judge, accept or part_gone")
         }
         ""
     } catch {

@@ -1,0 +1,23 @@
+# .github/workflows/agents.yml in a repository with agents. It needs no key and no account, and none of its steps starts an
+# agent or asks a model.
+name: agents
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # There is no public release yet. `make small` builds the programs, and HARNESS is wherever you put its folder `bin/small`.
+      - run: curl -fsSL "$HARNESS" | tar xz -C "$HOME" && echo "$HOME/small" >> "$GITHUB_PATH"
+        env:
+          HARNESS: https://example.com/harness-small.tar.gz
+      # Mistakes, sources that are gone, keys that somebody left in, and parts that changed without their `.says`.
+      - run: harness agent validate .
+      # That each lock fits its agent.md. Agents without anything from elsewhere have none, and that is fine.
+      - run: for a in news coder; do harness agent lock "$a" --check || exit 1; done
+      # This one does run the parts, each in its sandbox and without a network.
+      - run: for a in news coder; do harness agent test "$a" || exit 1; done
+      # What an install would ask of people, for whoever reviews the change.
+      - run: for a in news coder; do harness agent plan "$a" >> "$GITHUB_STEP_SUMMARY"; done

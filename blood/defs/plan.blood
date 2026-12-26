@@ -283,6 +283,7 @@ priv fn note(mut told: Vec<str>, path: str) {
 /// What the owner's own files have to do with it: where they win, and what is missing in them.
 priv fn beside(w: Whole, here: Here, has: Vec<str>, mut changes: Vec<Change>) {
     let own = harness.settings.read("", here.settings)
+    let was = "\n${here.from}"
     for l in w.lines {
         let at = place_of(l.name) ?? 0
         let k = known()[at]
@@ -290,7 +291,8 @@ priv fn beside(w: Whole, here: Here, has: Vec<str>, mut changes: Vec<Change>) {
             if k.kind is .About | .Source || o.name != l.name && !(stays(l.name) && key_of(o) == key_of(l)) || o.value == l.value { continue }
             if !k.many || key_of(o) == key_of(l) && l.name != "every" { changes.push(.{ sign: "yours", what: "${o.name} ${o.value}", why: ["it says ${l.value}"] }) }
         }
-        if l.name == "must" || l.name == "should" { changes.push(.{ sign: "counts", what: "${l.name} ${l.value}", why: [if l.value.contains(" run ") { "runs in its sandbox, on a copy, when it means to be done" } else { "is looked at when it means to be done" }] }) }
+        if was.contains("\n${l.name} ${l.value}\n") {}
+        else if l.name == "must" || l.name == "should" { changes.push(.{ sign: "counts", what: "${l.name} ${l.value}", why: [if l.value.contains(" run ") { "runs in its sandbox, on a copy, when it means to be done" } else { "is looked at when it means to be done" }] }) }
         else if k.kind is .Forbids || l.name == "total_limit" || l.name == "quiet" { changes.push(.{ sign: "counts", what: "${l.name} ${l.value}", why: [] }) }
         if l.name == "server" && !here.servers.contains(l.value) { changes.push(.{ sign: "missing", what: "the server ${l.value}", why: ["`servers` in your home has none with that name. docs/settings.md says how to add one"] }) }
         if l.name == "run" && here.lacks.contains(l.value) { changes.push(.{ sign: "missing", what: "the program ${l.value}", why: ["it isn't on this machine"] }) }

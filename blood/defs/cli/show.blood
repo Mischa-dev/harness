@@ -15,7 +15,7 @@ const SIGNS: [(str, str); 8] = [
 ]
 
 /// The plan in words.
-fn show_plan(m: harness.defs.Made, w: Option<harness.defs.Whole>) needs { std.sys.Stdio } {
+fn show_plan(m: harness.defs.Made, w: Option<harness.defs.Whole>, preview: bool) needs { std.sys.Stdio } {
     let p = m.plan
     say("${p.agent}, from ${plain(p.source)}\n")
     if p.commit != "" { say("  ${p.commit}\n") }
@@ -34,7 +34,7 @@ fn show_plan(m: harness.defs.Made, w: Option<harness.defs.Whole>) needs { std.sy
         }
     }
     if p.was == "" { if w is .Some(w) { show_first(p, w) } }
-    if p.definition != p.was && p.was != "" { say("\n`harness agent diff ${p.agent}` shows what is different, after it is done.\n") }
+    if p.definition != p.was && p.was != "" { say("\nWord for word: harness agent diff ${p.agent}${if preview && w is .Some(_) { " ${plain(p.source)}" } else { "" }}\n") }
     if p.from != "" && p.given.is_empty() && p.not_given.is_empty() && p.gone.is_empty() && p.definition == p.was { say("\nNothing is new.\n") }
 }
 

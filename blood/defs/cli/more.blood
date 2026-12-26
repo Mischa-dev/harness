@@ -100,10 +100,11 @@ priv fn put_away(root: str, name: str) needs { Hands } fails { harness.settings.
     if is_there("$root/away/$name") { fail oops("There is a $name in $root/away already. Move that one first.") }
     let turn = take_turn(root)?
     defer std.sys.Fs.close_quiet(move turn)
-    // By the name of its folder alone it would be found by whoever is called like that next.
-    if !is_there("${agent_folder(root, name)}/life") { put("${agent_folder(root, name)}/life", name)? }
     make_folder("$root/away")?
-    std.sys.Fs.rename(agent_folder(root, name), "$root/away/$name") catch { e => fail unread(e) }
+    // Only the harness knows when it rests.
+    let c = std.sys.command(beside("harness-part")?)
+    c.args = ["tell", name.clone(), "away"]
+    let _ = std.sys.Process.run(c) catch { std.sys.Nonzero { output } => fail oops("$name can't be put away: ${plain(output.stderr.trim())}"), _ => fail oops("harness-part can't be started.") }
     say("$name is away, with all it knows. Nothing of it happens until `harness agent bring $name`.\n`harness agent bring $name` and then `harness remove $name` erases it for good.\n")
 }
 
@@ -162,7 +163,11 @@ priv fn doctor(root: str, name: str) -> u8 needs { Hands } fails { harness.setti
                 for c in harness.defs.plan("give", a, harness.defs.noted(from, "source"), harness.defs.noted(from, "commit"), w, [], [], here)?.changes {
                     match c.sign {
                         "missing" => said.push("${c.what} is missing: ${std.text.join(c.why, " ")}")
-                        "asks" => say("$a: didn't get ${plain(c.what)}. If it should: harness agent give $a \"${plain(c.what)}\"\n")
+                        "asks" => {
+                            let words = c.what.split(" ")
+                            let short = if words[0] == "every" { "every ${words[1]}" } else { c.what.clone() }
+                            say("$a: didn't get `${plain(short)}`. If it should: harness agent give $a ${plain(short)}\n")
+                        }
                         "yours" => say("$a: ${plain(c.what)} is yours, and ${plain(std.text.join(c.why, " "))}\n")
                         "mind" => say("$a: ${plain(c.what)}. ${plain(std.text.join(c.why, " "))}\n")
                         _ => {}

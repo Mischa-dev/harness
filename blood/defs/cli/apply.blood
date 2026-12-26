@@ -117,7 +117,7 @@ fn apply(root: str, p: harness.defs.Plan) needs { Hands } fails { harness.settin
     defer std.sys.Fs.close_quiet(move turn)
     let folder = agent_folder(root, p.agent)
     let from = text_at("$folder/from")?
-    if from == p.from { say("Nothing to do: ${p.agent} is just that.\n"); return }
+    if from == p.from && stored(root, p.definition) is .Some(_) { say("Nothing to do: ${p.agent} is just that.\n"); return }
     if !harness.defs.is_name(p.agent, 64) { fail oops("A name has letters, digits, - and _.") }
     let now = again(root, p)?
     let why = harness.defs.stale(p, now)
@@ -173,7 +173,10 @@ fn tell(agent: str, new: bool) needs { Hands } {
 fn make_folder(path: str) needs { std.sys.Fs } fails { harness.settings.Problem } { std.sys.Fs.make_dir_all(path) catch { e => fail unread(e) } }
 
 fn put(path: str, text: str) needs { std.sys.Fs } fails { harness.settings.Problem } {
-    std.sys.Fs.write_atomic(path, std.bytes.of_str(if text.ends_with("\n") { text.clone() } else { "$text\n" })) catch { e => fail unread(e) }
+    let new = "$path.new"
+    let _ = try std.sys.Fs.remove(new)
+    write_file(new, false, std.bytes.of_str(if text.ends_with("\n") { text.clone() } else { "$text\n" }))?
+    std.sys.Fs.rename(new, path) catch { e => fail unread(e) }
 }
 
 /// Puts these files into the folder that is named by their digest. Whatever is in that folder is never changed again.
@@ -196,11 +199,16 @@ fn write_files(to: str, files: Vec<harness.defs.File>) needs { std.sys.Fs } fail
     for f in files {
         let path = "$to/${f.path}"
         make_folder(path[..path.rfind("/") ?? 0])?
-        try {
-            let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, if f.runs { 493 } else { 420 })?
-            defer std.sys.Fs.close_quiet(move fd)
-            std.sys.Fs.write_all(fd, f.bytes)?
-            std.sys.Fs.sync(fd, .Stable)?
-        } catch { e => fail unread(e) }
+        write_file(path, f.runs, f.bytes)?
     }
+}
+
+/// It is on the disk when this returns, and not only on its way there.
+priv fn write_file(path: str, runs: bool, bytes: [u8]) needs { std.sys.Fs } fails { harness.settings.Problem } {
+    try {
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, if runs { 493 } else { 420 })?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, bytes)?
+        std.sys.Fs.sync(fd, .Stable)?
+    } catch { e => fail unread(e) }
 }

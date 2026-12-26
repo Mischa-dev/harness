@@ -52,7 +52,7 @@ pub fn part_program() -> u8 needs { Machine } {
             "rename-agent" if given == 3 => { rename_agent(root, args[1], args[2])?; 0 }
             // `harness-agent` asks these.
             "would" if given == 3 => { would(root, args[1], args[2])?; 0 }
-            "tell" if given == 3 => { if args[2] != "new" { ring(root, args[1]) } else if answers(socket_of(root)) { let _ = tell_harness(root, "{\"new\":[${std.json.encode(args[1])}]}")? }; 0 }
+            "tell" if given == 3 => { if args[2] == "away" { ensure_running(root)?; let _ = tell_harness(root, "{\"change\":\"away\",\"of\":${std.json.encode(args[1])}}")? } else if args[2] != "new" { ring(root, args[1]) } else if answers(socket_of(root)) { let _ = tell_harness(root, "{\"new\":[${std.json.encode(args[1])}]}")? }; 0 }
             "fetch" if given == 3 => { fetch_to(args[1], args[2])?; 0 }
             "new" if given == 3 && !args[2].starts_with("--") => unpack(root, args[1], args[2])?
             _ => part_command(root, args)?

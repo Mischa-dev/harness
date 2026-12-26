@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           sudo apt-get update
-          sudo apt-get install -y bubblewrap poppler-utils
+          sudo apt-get install -y bubblewrap poppler-utils strace
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: tools/get-blood.sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - run: blood pkg fetch
@@ -60,6 +60,8 @@ jobs:
       - run: blood test --timeout=300
       - run: make
       - run: python3 full/e2e.py
+      # Agents from Git, killed at every step and from hostile repositories. Each program that is started is seen by strace.
+      - run: python3 agents/test.py
       # Nobody gets away with saying that work is done.
       - run: python3 proof/test.py
       - run: python3 checks/test.py

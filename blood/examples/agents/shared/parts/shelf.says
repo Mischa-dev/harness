@@ -1,0 +1,8 @@
+# `harness part check --write` writes this. It belongs beside the part.
+says 1
+agreed 37ea6f40bb25ea2b4ac214374d7fbc8378a08997343184e46afbe3bcdc673b2d
+api 1
+about Keeps a list of what to read
+tool shelve
+adds the tool `shelve`: Puts something on the reading list
+adds the command /shelf: The reading list

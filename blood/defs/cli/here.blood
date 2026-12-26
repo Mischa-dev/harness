@@ -23,6 +23,7 @@ fn stored(root: str, definition: str) -> Option<Vec<harness.defs.File>> needs { 
 }
 
 fn here_of(root: str, name: str, programs: Vec<str>) -> harness.defs.Here needs { std.sys.Fs, std.sys.Env } fails { harness.settings.Problem } {
+    if !is_there("$root/settings") { return .{} }
     let home = harness.home.Home.read(root)?
     let folder = agent_folder(root, name)
     let h = harness.defs.Here { from: text_at("$folder/from")?, settings: text_at("$folder/settings")? }

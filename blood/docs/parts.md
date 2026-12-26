@@ -478,7 +478,7 @@ Every part that is a program can then read that folder. So it can't be one with 
 
 ## When something goes wrong
 
-- `harness part check PART` finds mistakes in the file and in `part.json`.
+- `harness part check PART` finds mistakes in the file and in `part.json`. With `--write` it puts `NAME.says` beside the part, with what it needs, for [an agent that is defined in Git](agents.md#parts).
 - `harness part log NAME` shows what a part printed, and why it failed, with the times in UTC. It keeps the last 128 KB. In a script this is `console.log`. In a program it is everything that goes to the output or the error output.
 - An error names the file and the line.
 - A program that hangs, crashes, or writes something that isn't an answer fails that one play. The next one gets a fresh process.
