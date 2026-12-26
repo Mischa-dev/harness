@@ -966,3 +966,13 @@ none of them had made it. Now the last one takes along what is empty. With one o
 so the owner's time zone and that pack's part were both gone. It keeps the end of the line now. `packs/together.py` tries all this in CI.
 
 Two pieces of work that were tested apart met in the same way. One brings a single agent out of a backup, the other makes agents from definitions in Git. Together the agent came back without its definition, and that is where its checks and prohibitions are. It brings them along now.
+
+## Twenty broken promises (26 December 2026)
+
+Somebody who hadn't written them looked for what the packs promise and don't keep, and wrote a failing test for each of twenty: a pairing number said in a group that anybody there could use, a mail sent twice, a question that left out commits. All pass now, and `reviews/packs.py` keeps them. Three things came up again and again.
+
+**A question has to look at what will happen, and not at what should be there.** The one before a push compared with our own `main`, and the one before a form with what our reader of JSON made of it. Both now go by what the other side has and what is sent, to the byte.
+
+**"It failed" is a claim too.** Half an answer counted as a no, so the mail went out again. Only a whole answer says anything. The rest is "nobody knows", and then one looks.
+
+**Somebody else's words come in by the side door.** We guard what people write. They also got in as a display name, the name of a file, a folder or a server, and as the text of an error. A tool that is spared the reader may say only what stands in its own source.

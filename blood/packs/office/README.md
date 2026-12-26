@@ -78,6 +78,8 @@ Documents in the work area are different. **What you put there reaches the agent
 | One of several addresses is refused | Nobody gets it |
 | The same mail is asked for twice | "exactly this went out already on …". `again` sends it once more, and the question says so |
 | Somebody changed the event since the agent looked, or while you were thinking | Nothing is changed, and it has to look again. The server compares the version too, so there is no moment in between |
+| The last answer after sending is cut short | It counts as lost, so it looks for the mail and never sends it again by itself |
+| One mail or event is so odd that it can't be read | The others are shown, and it says that there is one. An event that repeats more than 2,000 times in what you look at counts as such a one |
 | The answer to a change of the calendar gets lost | It looks at what is there now, and says that |
 | The password was withdrawn | It says so. Run `setup.py` again with a new one |
 | The server numbered its mails anew | The old numbers are refused, and it searches again |
