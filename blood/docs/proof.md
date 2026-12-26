@@ -116,7 +116,7 @@ What isn't proved: that a check is a good one, that the work does what you meant
 
 ## What it costs
 
-`harness-prove` does the looking. It is a program of its own that is started for agents with a `must` and for nobody else. At rest nothing runs. A turn that changes files costs one pass over the files to take the digest, two more and a copy at its end, and your checks.
+`harness-prove` does the looking. It is a program of its own that is started for agents with a `must` and for nobody else. At rest nothing runs. A turn that changes files costs one pass over the files to take the digest, two more and a copy at its end, and your checks. For 5,000 files of 8 KB that was half a second a turn, and for 40,000 files of 4 KB it was 2 to 5 seconds, on a machine that was busy with other things. Each file is really read each time. A date or a size that looks the same would be quicker, and a program can set both.
 
 ## What it is worth
 

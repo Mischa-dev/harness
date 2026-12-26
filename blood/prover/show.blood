@@ -33,7 +33,7 @@ fn show(root: str, given: Vec<str>) -> u8 needs { Eyes, std.sys.Process, std.sys
     let now = l.subject(l.did(.{ era: std.num.max<i64>(number(v, "began"), 1).to_u64(), first: 1, wants: [], policy: "", base: "" })?.calls)?
     let same = now == text(v, "work") && l.policy()? == text(v, "policy")
     let stage = text(v, "stage")
-    say("$verdict${if !same && stage == "done" { ", and changed since" } else { "" }}${if stage == "done" { "" } else { ". $name is ${stage}" }}\n\n")
+    say("${if !same && stage == "done" { "was $verdict, and has changed since" } else { verdict.clone() }}${if stage == "done" { "" } else { ". $name is ${stage}" }}\n\n")
     for c in items(v, "checks") {
         let tests = if c.get_view("tests") is .Some(n) { n.as_i64() ?? 0 } else { 0 }
         let must = if c.get_view("must") is .Some(b) { b.as_bool() ?? true } else { true }
