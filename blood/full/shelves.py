@@ -107,7 +107,8 @@ def test_whoever_has_no_shelf_never_starts_what_is_for_shelves():
     s = _Shelves()
     try:
         less = s.there + "/bin"; os.mkdir(less)
-        for f in ("harness", "harness-part", "broker"): shutil.copy(f"{BIN}/{f}", less)
+        # By a program of its own: what this one has open for writing, another test may hand on to its programs, and then it can't be started.
+        subprocess.run(["cp", *(f"{BIN}/{f}" for f in ("harness", "harness-part", "broker")), less], check=True)
         def part(*args, yes=""): return subprocess.run([less + "/harness", "part", *args], env=s.h.env, cwd=s.there, input=yes, capture_output=True, text=True)
         s.write("dice.js", _script())
         for args, yes in [(["add", "dice.js"], "yes\n"), (["show", "dice"], ""), (["update", "dice"], ""), (["remove", "dice"], "")]:
@@ -413,7 +414,7 @@ def test_whatever_kills_it_the_same_again_puts_it_right():
     s = _Shelves(agents=["bo"])
     try:
         s.write("dice.js", _script()); s.part("publish", "dice.js", "--to", "tools"); s.part("shelf", "add", "tools"); s.write("dice.js", _script(says="two")); s.part("publish", "dice.js", "--to", "tools")
-        less = s.there + "/bin"; shutil.copytree(BIN, less, symlinks=True); os.rename(less + "/harness-part", less + "/real"); died = half = 0
+        less = s.there + "/bin"; subprocess.run(["cp", "-a", BIN, less], check=True); os.rename(less + "/harness-part", less + "/real"); died = half = 0
         s.write("bin/harness-part", f'#!/bin/sh\nexec strace -qq -o /dev/null -e trace=renameat,renameat2,rename -e inject=renameat,renameat2,rename:signal=KILL:when=$(cat {less}/at) {less}/real "$@"\n', 0o755)
         def dying(at, *args):
             open(less + "/at", "w").write(str(at))
