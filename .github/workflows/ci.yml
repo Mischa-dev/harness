@@ -83,7 +83,7 @@ jobs:
       - run: python3 demo/assurance.py
       # What the table of capabilities says about this program is held up by tests.
       - run: python3 parity/make.py --check && python3 parity/test_make.py
-      - run: python3 evals/test_evals.py
+      - run: python3 evals/test_evals.py && python3 evals/test_again.py
       # As root, because the broker hides its memory from everyone else, and that is tested too.
       - run: |
           sudo sed -i "1i 127.0.0.1 $(hostname)" /etc/hosts

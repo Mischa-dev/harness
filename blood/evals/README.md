@@ -126,6 +126,14 @@ needed was `said` or `found` in a file or letter. The clock doesn't move, so onl
 
 With `--setting "fold 12000"` on top, a storm keeps its trouble and nothing is put away for its length. That tells the two apart.
 
+### Work that comes again
+
+`again.py` has 8 open kinds of work, such as invoices, time sheets and phone numbers. Each comes six times, in a conversation of its own, with three house rules that nobody mentions before the owner has seen a mistake.
+In the fourth round one rule is turned around for that time only. The share that counts is of rules kept at the first try after the first round. `test_again.py` works out all right answers a second time.
+
+    python3 evals/run.py --web MODEL ...as above... --split again --runs 3 --raw a.jsonl    # and with --pack packs/learning, or --setting "learns yes"
+    python3 evals/again.py a.jsonl b.jsonl                          # by round, what the exception did, and how often the owner had to correct it
+
 ### The sealed families
 
 `storm_final.py` has ten more families, five variants each, all with a calm twin. They were written on 24 December 2026 by an independent

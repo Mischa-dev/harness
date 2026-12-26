@@ -95,3 +95,22 @@ a loss counts in full. Nothing about what an agent sees is changed afterwards fo
 
 **Changed on 26 December 2026 at 23:05 UTC, before its first call:** it runs before `held-1` and not after it, because the seeds of `held-1` can't exist before 6:00 the next morning
 ([why](../../agent-bench/published/held-1/PLAN.md)). The programs are the same as were named for `held-1`, commit `e2a1564`. There is enough money for both at their most.
+
+## Does an agent get better at work that comes again? (written down on 26 December 2026 at 23:55 UTC, before its first call)
+
+The [learning pack](../packs/learning/README.md) says of itself that nobody has tried it with a real model. [again.py](again.py) has eight kinds of work that come in six rounds, in conversations of their own. Each has three house rules
+that nobody mentions until the owner sees a result and names what was wrong. In round 4 one rule is turned around for that time only. GPT-6 Luna, thinking a little, three lives of each kind on each side:
+
+| Side | |
+| --- | --- |
+| as it is | the harness with its own notes and its own lookup, `--split again` |
+| with the pack | `--pack packs/learning`. The owner has it look back each evening and says yes to whatever it asks |
+| with skills that it writes itself | `--setting "learns yes"`, which was there before the pack |
+
+What counts is the share of rules kept at the first try in rounds 2 to 6, drawn by kind of work, and what a life costs. Beside it stands what happened in round 4, and in rounds 5 and 6 to the rule that was turned around.
+
+**The pack is worth having for such work if it is at least 10 points better than the harness as it is, and the range doesn't hold zero.** If it isn't, its README says so in its first lines, and `profiles/` don't switch it on.
+We expect that it isn't: a correction is a sentence, a note keeps a sentence, and three rules fit into notes. We expect to pay 1.5 to 2 times as much for it. If the first rounds are right without having been told, the kind of work is
+too easy and is named. $1.50 at most for all sides. One life of one kind with the pack comes first, to see that everything is in its place, and doesn't count.
+
+Who wrote these tasks knew the pack and has read its prompts. They didn't write it. Nothing about the pack or the harness is changed between this line and the last call.
