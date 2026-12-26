@@ -267,6 +267,17 @@ test "what one version takes away the next one doesn't give back by itself" {
     assert back.given.contains("no longer forbid the sea")
 }
 
+test "less than before needs no yes, and no limit at all does" {
+    let quiet = "sees web\n"
+    let old = news("turns_per_hour 500\n", quiet, "1")
+    let here = Here { from: plan_of(old, ["all"], .{})?.from, old: old.content() }
+    assert here.from.contains("\nturns_per_hour 500\n")
+    for (now, stays) in [("400", true), ("600", false), ("0", false)] {
+        let p = plan_of(news("turns_per_hour $now\n", quiet, "1"), [], here)?
+        assert p.from.contains("\nturns_per_hour $now\n") == stays && p.not_given.contains("turns_per_hour $now") != stays
+    }
+}
+
 test "a part that can do harm is asked about again when it is set differently" {
     for (says, stays) in [("sees web\n", true), ("secret mail\n", false)] {
         let old = news("set find to \"me\"\n", says, "1")

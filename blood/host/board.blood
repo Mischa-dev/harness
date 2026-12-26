@@ -441,7 +441,15 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
         }
     }
     fn add(name: str) { let _ = take_all(root, board, [name.clone()], false) }
-    fn add_all(names: [str], starts: bool) -> u64 { take_all(root, board, names, starts) }
+    fn add_all(names: [str], starts: bool) -> u64 {
+        let new = take_all(root, board, names, starts)
+        // Those who come back look for themselves what was due while they were away.
+        if !starts && new == 0 {
+            for n in names { let _ = try harness.store.Shelf.expect(n, std.u64.MAX, (std.sys.Clock.wall().ns / 1_000_000).to_u64()) }
+            bell.wake()
+        }
+        new
+    }
     fn post(names: [str], events: [harness.core.Event]) -> u64 {
         let now = std.num.max<i64>(std.sys.Clock.wall().ns / 1_000_000, 1).to_u64()
         let count = harness.store.Shelf.leave_all(names, now, harness.agent.letter(events)) catch { _ => 0 }

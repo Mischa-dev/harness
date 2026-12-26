@@ -440,6 +440,20 @@ def test_an_agent_that_is_put_away_keeps_its_life():
         assert w.h.run("rename", "notes", "other").returncode == 0
         w.agent("bring", "notes"); w.ask("notes", "hi"); assert "my shoe size is 43" in w.h.provider.asked[-1].all
 
+def test_what_was_planned_waits_while_its_agent_is_away():
+    def brain(a):
+        last = a.messages[-1]
+        if last["role"] != "tool" and "set a timer" in str(last): return call("remind", key="plants", text="due: plants", in_minutes=1)
+        return say("Done.")
+    with World(brain) as w:
+        w.examples(); w.agent("install", w.repo / "notes.md"); w.ask("notes", "set a timer"); w.agent("remove", "notes")
+        n = len(w.h.provider.asked); time.sleep(40); w.h.run("restart"); time.sleep(35)
+        assert len(w.h.provider.asked) == n, w.h.provider.asked[-1].all
+        due = lambda: sum("due: plants" in str(a.messages[-1]) for a in w.h.provider.asked[n:])
+        w.agent("bring", "notes"); until = time.monotonic() + 20
+        while not due() and time.monotonic() < until: time.sleep(0.2)
+        time.sleep(3); assert due() == 1, (due(), len(w.h.provider.asked) - n)
+
 def test_an_archive_and_a_folder_are_the_same_agent():
     with World() as w:
         w.examples(); w.agent("install", w.repo / "news"); w.agent("export", "news", "--archive", w.top / "news.tar"); w.agent("export", "news", "--to", w.top / "out")

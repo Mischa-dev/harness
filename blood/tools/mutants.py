@@ -263,7 +263,7 @@ MUTANTS = [
     ("a version that isn't there is passed over", "shelves/choose.blood", "        fail wrong(\"$who $called, and the shelf has no such version\")", "        return"),
     ("what a newer harness means is passed over", "shelves/index.blood", "_ => p.odd = \"it says something that only a newer harness knows\"", "_ => {}"),
     ("a shelf may have two of the same version", "shelves/index.blood", "if !known.insert(p.called()) { fail", "if !known.insert(p.called()) && false { fail"),
-    ("during an update nobody has the part", "full/parts.blood", "if m.starts_with(mark) { agreed = m.clone() }", ""),
+    ("during an update nobody has the part", "full/parts.blood", "if harness.parts.agrees(m[..m.find(\"-\") ?? m.len()], mark) { agreed = m.clone() }", ""),
     ("an update breaks off with the old mark", "full/part.blood", "{ change_settings(root, a, p.name, \"part ${p.name} $m ${p.agreed}\", false)? } }\n        std", "{} }\n        std"),
     ("a package needn't be what its shelf says", "shelves/take.blood", "if sum != p.sum { fail wrong(\"$what isn't", "if false { fail wrong(\"$what isn't"),
     ("a version may change", "shelves/take.blood", "if sum != p.sum { fail wrong(\"${p.called()} isn't", "if false { fail wrong(\"${p.called()} isn't"),
@@ -296,6 +296,23 @@ MUTANTS = [
     ("a folder renamed while it runs takes the life along", "host/lives.blood", "harness.store.Shelf.life(life) == life && harness.store.Shelf.has(life)?", "false"),
     ("one that is awake is renamed", "host/board.blood", "if b.is_busy(name) { return .None }", ""),
     ("one who was renamed twice isn't found by the first name", "host/board.blood", "{ b.renamed.insert(n.clone(), to.clone()) } }", "{} }"),
+    # Agents that are defined in Git.
+    ("what a base forbids can be left out", "defs/gather.blood", "if stays(name) { fail x.wrong(", "if false { fail x.wrong("),
+    ("what a base forbids can be replaced", "defs/gather.blood", "if stays(x.name) && out.lines[at].value != x.value {", "if false {"),
+    ("a check of a base can get other files", "defs/gather.blood", "if f.path.starts_with(\"checks/\") && out.files", "if false && out.files"),
+    ("a source leads out of the repository", "defs/gather.blood", "let path = joined(at.folder(), s.path) ?? fail l.wrong(\"this leads out of the repository, and nobody else has what is there\")", "let path = s.path.clone()"),
+    ("a stranger's definition names this machine", "defs/gather.blood", "if s.tree.starts_with(\"file://\") && !at.is_here()", "if false && !at.is_here()"),
+    ("what the lock says is never looked at", "defs/gather.blood", "if pins[i].digest != \"\" && pins[i].digest != is {", "if false {"),
+    ("definitions go round without an end", "defs/gather.blood", "if been.contains(at) { fail", "if false { fail"),
+    ("a link in a repository is a file", "defs/tree.blood", "\"120000\" => fail odd(path, LINK)", "\"120000\" => {}"),
+    ("two names that differ in capitals", "defs/tree.blood", "if low[i] == low[i - 1] || low", "if low"),
+    ("whether a file is a program isn't in the digest", "defs/tree.blood", "if f.runs { \"program\" } else { \"file\" }", "\"file\""),
+    ("what isn't given is given", "defs/plan.blood", "if !asks(l) || has.contains(", "if true || has.contains("),
+    ("a part that can do harm changes without a word", "defs/plan.blood", "let same = o.shows == n.shows && !o.is_strong() && !n.is_strong()", "let same = o.shows == n.shows"),
+    ("a part that can do harm is set anew without a word", "defs/plan.blood", "p.name == name && p.says.is_strong() }) { kept = false;", "p.name == name && false }) { kept = false;"),
+    ("a new version lets go of what the old one forbade", "defs/plan.blood", "    for s in still { out.push(\"$s\\n\") }\n", ""),
+    ("no limit is less than any", "defs/plan.blood", " && !(free && millionths(a[0].value) == 0)", ""),
+    ("an old plan is as good as a new one", "defs/plan.blood", "    if old != now { return \"it would come out differently now\" }\n", ""),
 ]
 
 
