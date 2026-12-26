@@ -61,6 +61,9 @@ def worktree():
         # files of both, no hooks, no filters and no submodules.
         git("-c", "protocol.file.allow=always", "clone", "--quiet", "--no-hardlinks", "--no-checkout", "--no-tags", "--template=", "--origin", "home", "--no-recurse-submodules", "--", there, new, seconds=600)
         git("-C", new, "checkout", "--quiet", "--no-track", "-b", name, head, seconds=600)
+        # What the pack `delegation` writes there is no work of the agent's, and isn't in the way when this goes again.
+        os.makedirs(new + "/.git/info", exist_ok=True)
+        with open(new + "/.git/info/exclude", "a") as f: f.write("/.children.json\n")
     except No as e: shutil.rmtree(new, ignore_errors=True); raise SystemExit(f"It couldn't be copied, and nothing is changed. {e}")
     if was: os.rmdir(to)
     os.rename(new, to); pack.note("made", to); state = pack.state(); state["agents"][a.agent]["was"] = was; pack.keep(state)

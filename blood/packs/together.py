@@ -13,6 +13,7 @@ PACKS = {
     "execution": ([["packs/execution/setup.py", "box", "ada", "here", "--run", "python3"]], ["packs/execution/setup.py", "remove", "ada"]),
     "developer": ([["packs/developer/setup.py", "worktree", "ada", "{repo}"], ["packs/developer/setup.py", "check", "ada", "--tests", "python3 -m unittest"]], ["packs/developer/setup.py", "remove", "ada", "--erase"]),
     "voice": ([["packs/voice/setup.py", "skill", "ada"], ["packs/voice/setup.py", "program", "ada", "own", "hear", "--", "cat", "{wav}"]], ["packs/voice/setup.py", "remove", "ada"]),
+    "assistant": ([["packs/assistant/setup.py", "add", "ada"]], ["packs/assistant/setup.py", "remove", "ada"]),
     "learning": ([["packs/learning/setup.py", "add", "ada"]], ["packs/learning/setup.py", "remove", "ada"]),
     "delegation": ([["checks/delegation/setup.py", "add", "ada"]], ["checks/delegation/setup.py", "remove", "ada"]),
 }

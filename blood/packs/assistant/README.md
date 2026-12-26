@@ -8,6 +8,8 @@ An agent that looks after your days: reminders, a morning overview, goals that t
 
 ```sh
 harness new bea packs/assistant       # shows each part, and asks whether you agree to it
+packs/assistant/setup.py add ada      # the same for an agent that you have. Its own words stay, above these
+packs/assistant/setup.py remove ada   # and out again. What you wrote stays
 ```
 
 The settings that the pack suggests stand in `agents/bea/settings` with a `#` in front. Take it away from those you want.
