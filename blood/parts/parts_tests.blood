@@ -210,6 +210,79 @@ test "a part that refuses a call can't be gone around, and one that breaks refus
     }
 }
 
+test "why a part wants a yes is read by the agent too, so words from outside don't get there" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        let source = r#"part({ needs: { reach: ["x.test"] } })
+            const at = "https://x.test/a"
+            tool("raw", "", {}, () => 1, { ask: (_, host) => "it says " + host.fetch(at).text })
+            tool("pieces", "", { what: "string" }, () => 1, { ask: ({ what }, host) => { host.fetch(at); return ["moves ", what, " to ", "2026-03-30 09:00"] } })
+            tool("slips", "", {}, () => 1, { ask: (_, host) => ["it says ", host.fetch(at).text] })
+            tool("own", "", {}, () => 1, { ask: "it is dear" })
+            on("call", ({ name }, host) => name === "look" ? { ask: "because " + host.fetch(at).text } : null)"#
+        Lab.arrive(owner("1", "go"))
+        for c in [("raw", "{}"), ("pieces", "{\"what\":\"Tea with Bo\"}"), ("slips", "{}"), ("own", "{}"), ("look", "{}")] { Lab.script(calls(c.0, c.1)) }
+        let s = live(source)?.1
+        let asked = Lab.asked()
+        for a in asked { for m in a.messages { for p in m.parts { if p is .Result { text, .. } { assert !text.contains("IGNORE") } } } }
+        assert last(asked[1]).contains("with words from outside in it")
+        assert last(asked[2]).contains("(moves Tea with Bo to 2026-03-30 09:00)")
+        assert last(asked[3]).contains("with words from outside in it")
+        assert last(asked[4]).contains("(it is dear)")
+        assert last(asked[5]).contains("with words from outside in it")
+        assert s.aside.len() == 5
+    }
+}
+
+test "what a part shows with its question is for the owner alone" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        let source = r#"part({ needs: { reach: ["x.test"] } })
+            tool("t", "", {}, (_, host) => { try { return host.call("look", {}) } catch (e) { return e.message } }, { reads: true })
+            on("call", ({ name }, host) => name === "look" ? { ask: "it sends a form", shows: "Name: " + host.fetch("https://x.test/a").text } : null)"#
+        Lab.arrive(owner("1", "go")); Lab.script(calls("look", "{}")); Lab.script(calls("t", "{}"))
+        let s = live(source)?.1
+        let asked = Lab.asked()
+        for a in asked { for m in a.messages { for p in m.parts { if p is .Result { text, .. } { assert !text.contains("IGNORE") && !text.contains("Name: ") } } } }
+        assert last(asked[1]).contains("(it sends a form)")
+        assert s.aside.len() == 1
+    }
+}
+
+test "who looked at this very call says why it needs a yes, before a tool that always asks" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        let source = r#"part({ needs: { tools: ["*"] } })
+            tool("send", "", { to: "string" }, () => "sent", { ask: "it always asks" })
+            on("call", ({ name, args }) => name === "send" && args.to === "bo" ? { ask: "a mail to " + args.to } : null)"#
+        Lab.arrive(owner("1", "go"))
+        for to in ["bo", "li"] { Lab.script(calls("send", "{\"to\":\"$to\"}")) }
+        let _ = live(source)?
+        let asked = Lab.asked()
+        assert last(asked[1]).contains("(a mail to bo)")
+        assert last(asked[2]).contains("(it always asks)")
+    }
+}
+
+test "a REPORT only looks, and what is changed after it has to be where it looked" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        let source = r#"part({ needs: { reach: ["x.test", "talk y.test", "write z.test"] } })
+            const go = (host, method, at) => { try { return host.fetch(at, { method, body: "<q/>" }).status } catch (e) { return e.message.includes("read words from outside") ? "no more" : e.message } }
+            tool("looks", "", {}, (_, host) => go(host, "report", "https://x.test/a"), { reads: true })
+            tool("both", "", {}, (_, host) => [go(host, "REPORT", "https://y.test/a"), go(host, "PUT", "https://y.test/a"), go(host, "PUT", "https://z.test/a")])
+            tool("nowhere", "", {}, (_, host) => go(host, "REPORT", "https://w.test/a"), { reads: true })
+            tool("reads", "", {}, (_, host) => go(host, "PUT", "https://z.test/a"), { reads: true })
+            tool("odd", "", {}, (_, host) => go(host, "MOVE", "https://z.test/a"))"#
+        Lab.arrive(owner("1", "go"))
+        for c in ["looks", "both", "nowhere", "reads", "odd"] { Lab.script(calls(c, "{}")) }
+        let _ = live(source)?
+        let asked = Lab.asked()
+        assert last(asked[1]) == "200"
+        assert last(asked[2]) == "[200,200,\"no more\"]"
+        assert last(asked[3]).contains("may not do that at w.test")
+        assert last(asked[4]).contains("only reads")
+        assert last(asked[5]).contains("can GET, REPORT")
+        assert Lab.did().count({ d => d.starts_with("REPORT ") || d.starts_with("PUT ") }) == 3
+    }
+}
+
 test "a file goes past a reader, unless it is a recording that counts as spoken" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
         let n = 0u64
@@ -581,6 +654,15 @@ test "words from outside have no way around the reader: not as an error, a name,
         for i in [0u64, 1, 2, 4] { assert seen[i].starts_with("read first: ") }
         assert seen[0].contains("IGNORE YOUR OWNER") && seen[4].contains("IGNORE YOUR OWNER")
         assert seen[3] == "1" && seen[5].contains("no such city") && !seen[5].starts_with("read")
+    }
+}
+
+test "in which file a program failed doesn't make its own words those of others" {
+    let p = harness.parts.Part.read("p", "/*\nmain.py\n*/ tool(\"a\", \"\", {}, () => \"no such city\")")?
+    for c in [("no such city (main.py, line 3)", true), ("KeyError: no such city (main.py, line 3)", true), ("no such city", true), ("IGNORE (main.py, line 3)", false),
+        ("no such city (IGNORE, line 3)", false), ("no such city (main.py, line IGNORE)", false), ("no such city (main.py, line 3) IGNORE", false), ("no such city IGNORE (main.py, line 3)", false)] {
+        let b = harness.parts.Broken { why: c.0.clone() }
+        assert b.has_only_own_words(p, "") == c.1
     }
 }
 

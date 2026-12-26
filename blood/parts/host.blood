@@ -327,7 +327,7 @@ priv fn Run.allowed(r: Run, name: str, move verdict: harness.policy.Answer, t: T
     match move verdict {
         .Go(cleared) => { if !cleared.repeatable() { r.may_change(t)? }; cleared }
         .No(why) => fail wrong(why)
-        .Ask(why) => fail wrong("a tool or a moment can't do this, because it needs a yes ($why)")
+        .Ask(why) => fail wrong("a tool or a moment can't do this, because it needs a yes (${harness.core.unshown(why)})")
         .Stop(_) => fail wrong("a tool or a moment can't send messages. A command, a routine or a loop can")
     }
 }
@@ -425,7 +425,7 @@ priv fn Run.may_fetch(r: Run, one: std.json.Value, t: Trace) -> Fetch fails { ha
     // With one it talks to, it can go on after it has read what stands there. Nobody else's words get there,
     // and nothing else can be changed.
     let place = place_at(ask.url)
-    if ask.method != "GET" && !(t.heard != "" && t.heard == place && r.part.shape.needs.talk.contains(place) && !r.reads) { r.may_change(t)? }
+    if !only_looks(ask.method) && !(t.heard != "" && t.heard == place && r.part.shape.needs.talk.contains(place) && !r.reads) { r.may_change(t)? }
     ask
 }
 
@@ -437,14 +437,14 @@ fn Run.fetch_of(r: Run, op: std.json.Value) -> Fetch fails { harness.script.Tool
     if u.scheme != "https" && u.scheme != "http" || u.userinfo != "" { fail wrong("`host.fetch` takes an address that starts with https://") }
     let ask = Fetch { method: harness.own.text(op, "method").upper(), url, headers: [], body: "", secret: harness.own.text(op, "secret"), named: false, bytes: op.get_view("bytes") is .Some(.Bool { value: true }) }
     if ask.method == "" { ask.method = "GET" }
-    if !["GET", "POST", "PUT", "PATCH", "DELETE"].any({ m => m == ask.method }) { fail wrong("`host.fetch` can GET, POST, PUT, PATCH and DELETE") }
+    if !["GET", "REPORT", "POST", "PUT", "PATCH", "DELETE"].any({ m => m == ask.method }) { fail wrong("`host.fetch` can GET, REPORT, POST, PUT, PATCH and DELETE") }
     let needs = r.part.shape.needs
-    let may = if ask.method == "GET" { needs.read } else { needs.write }
+    let may = if only_looks(ask.method) { needs.read } else { needs.write }
     let place = place_of(u)
     ask.named = may.contains(place)
     // Any host means any that everyone can reach, and nothing in the clear.
     if !ask.named && !(may.contains("*") && u.scheme == "https") {
-        let how = if ask.method == "GET" { place.clone() } else { "write $place" }
+        let how = if only_looks(ask.method) { place.clone() } else { "write $place" }
         fail wrong("this part may not do that at $place. Name it in part({ needs: { reach: [\"$how\"] } })")
     }
     if ask.secret != "" && !needs.secrets.contains(ask.secret) { fail wrong("this part has no use of the key `${ask.secret}`. Name it in part({ needs: { secrets: [\"${ask.secret}\"] } })") }
@@ -462,7 +462,7 @@ fn Run.fetch_of(r: Run, op: std.json.Value) -> Fetch fails { harness.script.Tool
         }
     }
     if op.get_view("body") is .Some(b) && !(b is .Null) {
-        if ask.method == "GET" { fail wrong("a GET has no body. To send one, use POST, PUT, PATCH or DELETE") }
+        if ask.method == "GET" { fail wrong("a GET has no body. To send one, use POST, PUT, PATCH or DELETE, or REPORT to only look") }
         ask.body = if b is .Str { value } { value.clone() } else {
             if !ask.headers.any({ h => h.lower().starts_with("content-type:") }) { ask.headers.push("content-type: application/json") }
             std.json.encode(b.to_owned())
@@ -474,6 +474,10 @@ fn Run.fetch_of(r: Run, op: std.json.Value) -> Fetch fails { harness.script.Tool
 /// The last four cut or pack an answer, and in a piece of a key, or a packed one, nobody would find the key to hide it.
 const OUR_HEADERS: [str; 13] = ["host", "content-length", "transfer-encoding", "connection", "upgrade", "expect", "x-http-method-override", "x-http-method", "x-method-override",
     "range", "if-range", "accept-encoding", "te"]
+
+/// REPORT is a GET whose question is too long for an address. It changes nothing (RFC 3253, 3.6), and calendars and address
+/// books can only be searched with it.
+fn only_looks(method: str) -> bool { method == "" || method == "GET" || method == "REPORT" }
 
 /// A host as a part names it: with `http://` in front if it is without encryption, and its port if that
 /// isn't the usual one.

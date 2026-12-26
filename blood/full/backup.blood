@@ -252,9 +252,19 @@ fn restore_command(root: str, given: Vec<str>) needs { Plain } fails { std.sys.I
 
     say("${count_of(harness.host.agents_in(root)?.len(), "agent")} from ${harness.core.clock_text(made)} UTC in $root.\n")
     if there { say("What was there before is in $aside.\n") }
-    for (name, found) in open { say("\n${plain(name)} doesn't go on by itself with what was open then, as it may have been done since. It knows, and asks you:\n"); for l in found { say("  ${plain(l)}\n") } }
+    for (name, found) in open { say("\n${plain(called(root, name)?)} doesn't go on by itself with what was open then, as it may have been done since. It knows, and asks you:\n"); for l in found { say("  ${plain(l)}\n") } }
     if !missing.is_empty() { say("\nThese keys weren't in it. Put them back in $root, with only you able to read them. `harness key` asks for the one of the model:\n"); for m in missing { say("  ${plain(m)}\n") } }
     say("\nIf the home this came from still runs somewhere, stop it there. Two of them would both do what is planned.\nStart it with `harness up`, and see what is planned with `harness reminders`.\n")
+}
+
+/// The name of whoever has this life. It is another one after `harness rename`.
+priv fn called(root: str, life: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let kind = harness.core.kind_of(life)
+    for n in harness.host.agents_in(root)? {
+        let says: Option<Vec<u8>> = try std.sys.Fs.read("$root/agents/$n/life")
+        if says is .Some(b) && std.text.from_utf8_lossy(b).trim() == kind { return "$n${life[kind.len()..]}" }
+    }
+    life.clone()
 }
 
 priv fn put_back(path: str, i: Item) needs { std.sys.Fs } fails { std.sys.IoError } {

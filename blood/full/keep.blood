@@ -16,6 +16,7 @@ pub fn keep_program() -> u8 needs { Plain } {
             "reminders" => reminders_command(root, rest)?
             "import" => return move_in(root, args)?
             "remove" if args.len() == 2 => remove(root, args[1])?
+            "rename" if args.len() == 3 => rename_agent(root, args[1], args[2])?
             "copy" => copy_agent(root, rest)?
             _ => { std.sys.Stdio.eprintln("`harness ${plain(args[0])}` isn't in here."); return 2 }
         }

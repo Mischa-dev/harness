@@ -160,6 +160,18 @@ def test_a_backup_brings_everyone_back_and_nothing_happens_twice():
         c.close(); h.kill(); c = h.start(); c.send(to="ada"); assert c.ask("still there?") == "fine" and paid() == ["rent"]
     finally: h.close()
 
+def test_somebody_who_was_renamed_comes_back_by_the_new_name():
+    from e2e import with_server
+    h = Home(lambda a: call("bank__pay", bill="rent") if "pay it" in last_words(a) else say("I am " + ("old" if "I am here" in a.all else "new")))
+    try:
+        with_server(h, {"pay": "ask"}); c = h.start(); c.ask("I am here"); out = h.run("rename", "ada", "bea"); assert out.returncode == 0, out
+        assert h.run("new", "ada").returncode == 0; c.send(to="bea", say="pay it"); c.until("needs_yes"); c.send(to="ada", say="hello"); c.until("said", "I am new")
+        file = os.path.dirname(h.path) + "/all.tar"; assert h.run("backup", file).returncode == 0; c.close(); h.stop()
+        out = h.run("restore", file, "--replace"); assert out.returncode == 0 and "bea doesn't go on" in out.stdout and "ada doesn't" not in out.stdout, out
+        os.makedirs(h.path + "/keys", exist_ok=True); shutil.copy(glob.glob(h.path + ".before-*")[0] + "/keys/main", h.path + "/keys/main")
+        c = h.start(); c.send(to="bea", say="who are you?"); c.until("said", "I am old"); c.send(to="ada", say="who are you?"); c.until("said", "I am new"); c.close()
+    finally: h.close()
+
 def test_a_backup_with_keys_and_files_is_a_whole_home_somewhere_else():
     h = Home(lambda a: say("I am " + ("old" if "I am here" in a.all else "new")))
     try:

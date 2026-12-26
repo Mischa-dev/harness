@@ -14,6 +14,7 @@ fn new_agent(root: str, name: str, about_owner: str) needs { Machine } fails { s
     std.sys.Fs.make_dir_all("$home/files")?
     harness.line.put("$home/agent.md", AGENT)?
     harness.line.put("$home/settings", "${harness.line.AGENT_SETTINGS}$about_owner")?
+    harness.line.put("$home/life", "new life")?
     if harness.line.answers("$root/harness.sock") {
         let line = harness.line.Line.open("$root/harness.sock")?
         defer line.close()

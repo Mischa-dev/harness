@@ -1,6 +1,13 @@
 /// The words the runtime itself puts in front of the model.
 namespace harness.core
 
+/// Comes before what is only for the owner in the reason why something needs a yes. It is what exactly would happen, and
+/// may have words of strangers in it.
+pub const SHOWS: str = "\n\nThis is what it is about. Your agent doesn't get to see it:\n"
+
+/// Why something needs a yes, as far as the agent may read it.
+pub fn unshown(why: str) -> str { why[..why.find(SHOWS) ?? why.len()].clone() }
+
 /// The start of every turn: the time, and the runtime's own records. It has counts and the agent's
 /// own words, never anyone else's.
 priv fn situation(s: State, local: i64) -> str {

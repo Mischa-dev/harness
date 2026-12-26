@@ -68,7 +68,15 @@ jobs:
       - run: python3 parity/make.py --check && python3 parity/test_make.py
       # Agents of other kinds, built on what anyone can use, and the same part in three languages.
       - run: python3 consumers/test.py
+      # The messengers, with a stand-in for each service.
+      - run: python3 packs/communication/test_websocket.py && python3 packs/communication/test.py
+      # Editors, programs that expect a model, and agents of others.
+      - run: python3 packs/protocols/test.py
       - run: python3 sdk/tests/sdks.py
+      # Research and a browser, with sites and answers of our own. Those with the browser need a Chromium and say so where there is none.
+      - run: for t in test_forms test_library test_browser test; do python3 packs/research/tests/$t.py || exit 1; done
+      # Mail, calendar and documents, with servers that are only pretended.
+      - run: for t in test test_mail test_diary test_documents; do python3 packs/office/tests/$t.py || exit 1; done
       # With the Chrome that the runner brings, where it has one.
       - run: python3 sdk/tests/browser.py
       - run: python3 sdk/tests/github.py

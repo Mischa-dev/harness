@@ -4,7 +4,7 @@ namespace harness.full
 /// The longest note an owner can leave this way.
 const NOTE: u64 = 4_000
 
-fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, harness.store.Shelf, std.sys.Fs, std.os.Libc, std.sys.Clock } {
+fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, harness.parts.Programs, harness.store.Shelf, std.sys.Fs, std.os.Libc, std.sys.Clock } {
     let what = harness.own.text(ask, "change")
     let of = harness.own.text(ask, "of")
     let id = if ask.get_view("id") is .Some(v) { ",\"id\":${std.json.encode(v)}" } else { "" }
@@ -54,6 +54,16 @@ fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, ha
                 return "{\"changed\":\"$what\",\"of\":${quoted(of)},\"files\":${std.json.encode(done)},\"left\":${std.json.encode(left)}$id}"
             }
             "allow" => stand(root, of, harness.own.number(ask, "call") ?? 0, harness.agent.is_true(ask, "any"))?
+            "rename" => {
+                let to = harness.own.text(ask, "to")
+                if !harness.core.is_name(of) || !harness.core.is_name(to) { fail oops("a name has letters, digits, - and _") }
+                if std.sys.Fs.exists("$root/agents/$to")? { fail oops("there is an agent called $to") }
+                if std.sys.Fs.exists("$root/agents/$of/store")? { fail oops("it belongs to a program that has this library in it") }
+                let why = harness.host.Office.rename(of, to)
+                if why != "" { fail oops(why) }
+                // A program that rests for it goes by its name, and somebody new may get that.
+                harness.parts.Programs.tidy(true)
+            }
             "copy" => take_life(root, of, harness.own.text(ask, "to"), harness.own.number(ask, "before") ?? std.u32.MAX.to_i64())?
             "judge" => {
                 let (check, yes, why) = (harness.own.text(ask, "check"), harness.agent.is_true(ask, "yes"), harness.own.text(ask, "why").trim().clone())
@@ -74,7 +84,7 @@ fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, ha
                 leave(of, [.Accepted { why: why.clone() }, .Added { text: "Your owner takes your last work as it is, although it wasn't verified: $why" }])
             }
             "part_gone" => clear_after(root, of, harness.own.text(ask, "part"))?
-            _ => fail oops("`change` is model, note, forget, undo, redo, allow, copy, begin, plan, pause, resume, judge, accept or part_gone")
+            _ => fail oops("`change` is model, note, forget, undo, redo, allow, copy, rename, begin, plan, pause, resume, judge, accept or part_gone")
         }
         ""
     } catch {
@@ -97,10 +107,11 @@ priv fn take_life(root: str, of: str, to: str, before: i64) needs { harness.host
 }
 
 /// Somebody new can have the name `to`. Their folder is ready and waits.
-priv fn make_way(root: str, to: str) needs { harness.store.Shelf, std.sys.Fs } fails { Oops, std.sys.IoError } {
+priv fn make_way(root: str, to: str) needs { harness.store.Shelf, std.sys.Clock, std.sys.Fs } fails { Oops, std.sys.IoError } {
     if !harness.core.is_name(to) || std.sys.Fs.exists("$root/agents/$to")? || !std.sys.Fs.exists(waiting_room(root, to))? { fail oops("this needs the name of somebody new, and a folder that is ready. `harness copy` and `harness import` see to that") }
-    // A life without a folder is what is left of one that broke off right here.
-    if harness.store.Shelf.has(to)? { harness.store.Shelf.remove(to)? }
+    let life = harness.host.life_for(to)?
+    std.sys.Fs.write("${waiting_room(root, to)}/life", std.bytes.of_str("$life\n"))?
+    let _ = harness.store.Shelf.give(to, life)
 }
 
 /// Lets them in, now that they have a life.

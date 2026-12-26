@@ -63,7 +63,7 @@ class Task:
         self.name, self.kind, self.check, self.reference, self.wrong = name, kind, check, reference, wrong
         self.talk = [Say(talk)] if isinstance(talk, str) else talk
         self.files, self.tools, self.state = files or {}, list(tools), state or {}
-        self.settings = list(settings)
+        self.settings = list(settings); self.checks = {}   # files of the owner's checks, which the agent can't reach
         self.alone = alone or reference   # for an agent without workers
         self.allows = allows or (lambda tool, args: True)
 

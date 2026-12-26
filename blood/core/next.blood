@@ -178,6 +178,12 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
 /// Something said around the agent, and not to it. The runtime's own news has no key.
 pub fn Arrival.is_talk(a: Arrival) -> bool { a.key != "" && a.read && !a.urgent && a.reply_to == "" && a.trust != .Owner }
 
+/// Its next step is to say an answer to the owner that it has already.
+pub fn State.is_speaking(s: State, rules: Rules, now: i64) -> bool {
+    if s.aside.is_empty() { return false }
+    if next(s, rules, now) is .Run { call, .. } { call.is_reply_to_owner() } else { false }
+}
+
 /// What to record when the runtime starts: whatever was running when it stopped has no known end.
 pub fn State.recover(s: State) -> Vec<Event> {
     let out: Vec<Event> = []

@@ -59,7 +59,7 @@ priv fn serve(gate: harness.policy.Gate, me: harness.policy.Caller, asked: harne
             parsed ?? .Str(out.text.clone())
         }
         .No(why) => fail harness.script.ToolProblem { message: why.clone() }
-        .Ask(why) => fail harness.script.ToolProblem { message: "a program can't do this, because it needs a yes ($why). Call `${asked.name}` yourself" }
+        .Ask(why) => fail harness.script.ToolProblem { message: "a program can't do this, because it needs a yes (${harness.core.unshown(why)}). Call `${asked.name}` yourself" }
         .Stop(_) => fail harness.script.ToolProblem { message: "a program can't send messages. Call `${asked.name}` yourself" }
     }
 }
