@@ -1,0 +1,86 @@
+/// `NAME.says` beside a part: what it is and needs, as `harness part check --write` found out, in the same words as on a shelf. Whoever thinks about an agent
+/// from elsewhere reads that, and nothing of it has to run. Whether it is true is seen when it runs, after their yes.
+namespace harness.defs
+
+/// The version of parts that this program has.
+pub const API: u64 = 1
+/// The part that `every` lines make.
+pub const TIMES: str = "times"
+
+pub struct Says {
+    /// What goes into the settings: the digest of its files, and for a program one of what it says about itself.
+    pub agreed: str = ""
+    pub about: str = ""
+    pub program: bool = false
+    pub tools: Vec<str> = []
+    /// Hosts where it may change something, and keys it may use.
+    pub writes: Vec<str> = []
+    pub secrets: Vec<str> = []
+    /// What the owner reads: `adds`, `sees`, `may`, `mind` or `runs`, and what.
+    pub shows: Vec<(str, str)> = []
+}
+
+/// If its code is another one, it could do something else with what it was given for good. So the owner is asked again.
+pub fn Says.is_strong(s: Says) -> bool { s.program || !s.writes.is_empty() || !s.secrets.is_empty() }
+
+pub struct Part {
+    pub name: str
+    pub says: Says
+}
+
+/// Those parts that lie in `parts/`, each with what its author wrote about it.
+pub fn parts_in(files: Vec<File>, from: str) -> Vec<Part> needs { Trees } fails { harness.settings.Problem } {
+    let out: Vec<Part> = []
+    for f in files {
+        let name = part_named(f.path)
+        if name == "" || !(f.path == "parts/$name.js" || f.path == "parts/$name/part.json") { continue }
+        let place = "$from${if f.path.ends_with(".js") { f.path.clone() } else { "parts/$name" }}"
+        if !is_plain_name(name) { fail odd(place, "can't be a part, because a part's name has small letters, digits, - and _") }
+        if out.any({ p => p.name == name }) { fail odd(place, "is there twice, as a file and as a folder") }
+        let about = files.find_index({ x => x.path == "parts/$name.says" })
+        let .Some(i) = about else { fail odd(place, "doesn't say what it needs, and that can't be known without running it. Its author writes it down with: harness part check $place --write") }
+        let mark = if f.path.ends_with(".js") { std.enc.hex_str(std.crypto.sha256(f.bytes)) } else {
+            digest([File { path: x.path["parts/$name/".len()..].clone(), ..x.clone() } for x in files if x.path.starts_with("parts/$name/")])
+        }
+        let about: Option<str> = if f.path.ends_with(".js") { .None } else { .Some(std.text.from_utf8_lossy(f.bytes)) }
+        let says = Trees.says(name, mark, about, std.text.from_utf8_lossy(files[i].bytes)) catch { harness.settings.Problem { what, .. } => fail odd(place, "can't be taken: ${shown(what)}") }
+        out.push(.{ name, says })
+    }
+    for f in files {
+        let name = part_named(f.path)
+        if name != "" && !out.any({ p => p.name == name }) { fail odd("$from${f.path}", "belongs to no part. One is a file NAME.js, or a folder NAME with a part.json") }
+    }
+    harness.small.sort(mut out) { a, b => a.name < b.name }
+    for a in 0..out.len() { for b in a + 1..out.len() { for t in out[a].says.tools {
+        if out[b].says.tools.contains(t) { fail odd("${from}parts/${out[b].name}", "has a tool `${shown(t)}`, and so has ${out[a].name}. An agent can only have one of them") }
+    } } }
+    out
+}
+
+/// `goals` for `parts/goals.js`, `parts/goals.says` and `parts/goals/main.py`, and nothing for what is in no part.
+pub fn part_named(path: str) -> str {
+    let words = path.split("/")
+    if words.len() < 2 || words[0] != "parts" { return "" }
+    if words.len() > 2 { return words[1].clone() }
+    for end in [".tests.json", ".says", ".js"] { if words[1].ends_with(end) { return words[1][..words[1].len() - end.len()].clone() } }
+    words[1].clone()
+}
+
+/// The part that does what `every` lines say. It wakes the agent with their words, as a reminder does. A time does nothing
+/// before the settings of the part name it, so each is agreed to by itself.
+pub fn times_part(all: Vec<Every>) -> Vec<File> {
+    let code = "// Made from the `every` lines of the definition.\npart({ about: ${std.json.encode(ABOUT_TIMES)}, needs: { tools: [\"remind\"] } });\n"
+    let times: Vec<str> = []
+    for e in all {
+        let minutes: Option<u64> = try e.when.parse_u64()
+        let when = if minutes is .Some(n) { "$n" } else { std.json.encode(e.when) }
+        code.push("every($when, ${std.json.encode(e.name)}, host => { if (host.config[${std.json.encode(e.name)}] === true) host.call(\"remind\", { key: ${std.json.encode("$TIMES ${e.name}")}, text: ${std.json.encode(e.words)}, in_minutes: 0 }); });\n")
+        times.push("{\"name\":${std.json.encode(e.name)},\"when\":${std.json.encode(e.when)}}")
+    }
+    let bytes = std.bytes.of_str(code)
+    let mark = std.enc.hex_str(std.crypto.sha256(bytes))
+    let says = "{\"mark\":\"$mark\",\"says\":{\"about\":{\"about\":${std.json.encode(ABOUT_TIMES)},\"needs\":{\"tools\":[\"remind\"]}},\"routines\":[${std.text.join(times, ",")}]}}\n"
+    [.{ path: "parts/$TIMES.js", runs: false, bytes }, .{ path: "parts/$TIMES.says", runs: false, bytes: std.bytes.of_str(says) }]
+}
+
+const ABOUT_TIMES: str = "Wakes the agent at certain times"

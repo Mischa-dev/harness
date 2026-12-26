@@ -1,0 +1,45 @@
+/// Letters that name something. They leave out those that people mix up: i, l, o and u.
+namespace harness.defs
+
+const LETTERS: str = "0123456789abcdefghjkmnpqrstvwxyz"
+const RANDOM: u64 = 10
+
+/// 5 bits for a letter.
+pub fn letters_of(bytes: [u8]) -> str {
+    let set = std.bytes.of_str(LETTERS)
+    let (out, bits, held) = (std.bytes.Bytes.new(), 0u64, 0u64)
+    for b in bytes {
+        held = (held << 8 | b.to_u64()) & 0xffff
+        bits += 8
+        while bits >= 5 { bits -= 5; out.push_byte(set[held >> bits & 31]) }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// An id for a definition from this much chance: 16 letters, and one that shows if another was changed.
+pub fn id_of(chance: [u8]) -> str { let l = letters_of(chance[..RANDOM]); "$l${check_letter(l)}" }
+
+pub fn is_id(id: str) -> bool { id.len() == 17 && std.bytes.of_str(id).all({ b => std.bytes.of_str(LETTERS).contains(b) }) && check_letter(id[..16]) == id[16..] }
+
+/// Luhn's method with 32 letters. It finds each single letter that is wrong, and nearly all neighbours that were swapped.
+priv fn check_letter(letters: str) -> str {
+    let set = std.bytes.of_str(LETTERS)
+    let (sum, twice) = (0u64, true)
+    let b = std.bytes.of_str(letters)
+    let i = b.len()
+    while i > 0 {
+        i -= 1
+        let n: Option<u64> = set.find_index({ x => x == b[i] })
+        let v = (n ?? 0) * (if twice { 2 } else { 1 })
+        sum += v / 32 + v % 32
+        twice = !twice
+    }
+    let at = (32 - sum % 32) % 32
+    LETTERS[at..at + 1].clone()
+}
+
+/// What someone types to say that they read exactly this: `9k2f-7qxd-m3vh-8t1c`.
+pub fn code_of(text: str) -> str {
+    let l = letters_of(std.crypto.sha256(std.bytes.of_str(text))[..RANDOM])
+    "${l[..4]}-${l[4..8]}-${l[8..12]}-${l[12..16]}"
+}

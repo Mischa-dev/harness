@@ -10,7 +10,7 @@ harness restore FILE [--replace]                   a home from it. --replace put
 """
 
 /// What of a home is taken. Anything else in there is somebody else's, or made again.
-const WHOLE_HOME: [str; 9] = ["settings", "broker.settings", "servers", "people", "agents", "parts", "channels", "shelf", "proof"]
+const WHOLE_HOME: [str; 11] = ["settings", "broker.settings", "servers", "people", "agents", "away", "definitions", "parts", "channels", "shelf", "proof"]
 /// So many bytes of a life are one thing in the backup.
 const CHUNK: u64 = 4_194_304
 
@@ -48,7 +48,7 @@ fn backup_command(root: str, given: Vec<str>) needs { Plain } fails { std.sys.Io
     for s in stores { bag.lives(s, mut lives)? }
     for name in WHOLE_HOME { if std.sys.Fs.exists("$root/$name")? { bag.take(name)? } }
     // The store is in it as lives. What starts with `harness.` is there while it runs, and what starts with a dot isn't finished.
-    for e in std.sys.Fs.list(root)? { if e.name != "store" && e.name != "keys" && !e.name.starts_with("harness.") && !e.name.starts_with(".") && !WHOLE_HOME.any({ n => n == e.name }) { bag.left.push("$root/${e.name}, which isn't the harness's") } }
+    for e in std.sys.Fs.list(root)? { if e.name != "store" && e.name != "keys" && e.name != "cache" && e.name != "agents.lock" && !e.name.starts_with("harness.") && !e.name.starts_with(".") && !WHOLE_HOME.any({ n => n == e.name }) { bag.left.push("$root/${e.name}, which isn't the harness's") } }
     if std.sys.Fs.exists("$root/keys")? { if keys { bag.take("keys")? } else { bag.left_keys.append_move([p[root.len() + 1..].clone() for p in files_below("$root/keys")?]) } }
     for s in bag.secret { if !s.starts_with("$root/") { bag.left.push("$s, a key outside of $root") } }
     bag.pack.add("left-out", 0o600, false, std.bytes.of_str(std.text.join(bag.left_keys, "\n")))?

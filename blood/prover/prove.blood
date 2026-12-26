@@ -86,8 +86,9 @@ struct Look {
     walls: harness.policy.Policy
     hands: harness.hands.Hands
     aside: Vec<str>
-    /// The owner's files, a folder for each check.
+    /// The owner's files, a folder for each check. And those that came with the agent's definition.
     checks: str
+    came: str
     rules: Vec<harness.home.Rule>
     /// The rules that an agent wrote for its worker. The owner's files aren't for them, whatever they are called.
     lines: Vec<str> = []
@@ -115,8 +116,12 @@ priv fn digest_at(l: Look, path: str) -> str needs { Eyes } fails { harness.hand
     h.digest([], "", mut t)?
 }
 
-/// Where the owner's files for a check are. Nothing is there for a line that an agent wrote, or it could have them printed.
-priv fn Look.files(l: Look, name: str) -> str { if l.lines.contains(name) { "${l.checks}/.none/$name" } else { "${l.checks}/$name" } }
+/// Where the files for a check are. The owner's own are there in place of those that came with the definition. Nothing is there
+/// for a line that an agent wrote, or it could have them printed.
+priv fn Look.files(l: Look, name: str) -> str needs { std.sys.Fs } {
+    let own = "${l.checks}/$name"
+    if l.lines.contains(name) { "${l.checks}/.none/$name" } else if l.came == "" || (std.sys.Fs.exists(own) ?? true) { own } else { "${l.came}/checks/$name" }
+}
 
 /// What a rule is made of now. If any of it changes, what was found before says nothing any more.
 priv fn Look.mark(l: Look, r: harness.home.Rule) -> str needs { Eyes } fails { harness.hands.Unseen } {
@@ -136,7 +141,7 @@ priv fn Look.kept(l: Look, r: harness.home.Rule) -> str needs { Eyes } fails { h
 
 /// Everything there is to look with, for one agent.
 priv fn Look.of(root: str, me: harness.home.Agent, walls: harness.policy.Policy, hands: harness.hands.Hands) -> Look needs { std.sys.Process } fails { harness.settings.Problem } {
-    let l = Look { place: "", before: "$root/proof/before/${harness.small.swap(me.name, "/", ".")}", name: me.name.clone(), root: root.clone(), walls: walls.clone(), hands: hands.clone(), aside: asides(), checks: "$root/agents/${harness.core.kind_of(me.name)}/checks", rules: harness.home.rules_of(me)?, parts: me.parts.clone() }
+    let l = Look { place: "", before: "$root/proof/before/${harness.small.swap(me.name, "/", ".")}", name: me.name.clone(), root: root.clone(), walls: walls.clone(), hands: hands.clone(), aside: asides(), checks: "$root/agents/${harness.core.kind_of(me.name)}/checks", came: me.came.clone(), rules: harness.home.rules_of(me)?, parts: me.parts.clone() }
     for s in me.proofs { if s.name == "aside" { for w in s.value.split(" ") { if w != "" { l.aside.push(w.clone()) } } } }
     l
 }

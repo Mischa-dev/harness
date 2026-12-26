@@ -43,6 +43,7 @@ harness                                 # asks whose model and which, tries it, 
 | it there after the machine was off | [`harness service install`](docs/building.md#8-have-it-there-every-day) |
 | to be safe when the disk breaks | `harness backup FILE`, and [`harness restore FILE`](docs/moving.md#a-backup) |
 | to teach it something new | `harness part new NAME`, and the [guide to parts](docs/parts.md) |
+| an agent from a folder or from Git | `harness agent install SOURCE`, and [how to write one](docs/agents.md) |
 | to know what is wrong | `harness doctor` |
 
 In a conversation, enter sends, also in the middle of its work. Esc stops it. `y` or `n` answers what it asks, and `/always` is a yes for good. `/` shows the commands, and `/help` the keys.
@@ -128,6 +129,7 @@ store/                   everything that ever happened to anyone
 - [docs/building.md](docs/building.md): make an assistant of your own
 - [docs/embedding.md](docs/embedding.md): an agent inside your own program, in C, Rust or Python
 - [docs/parts.md](docs/parts.md): add tools, commands, routines and loops, in any language
+- [docs/agents.md](docs/agents.md): agents as files in Git, to share, check and bring up to date
 - [docs/proof.md](docs/proof.md): say what has to hold before work counts as done
 - [docs/clients.md](docs/clients.md): write another face, or have your own program talk to it
 - [consumers/README.md](consumers/README.md): a coder, a crew, a shop with an agent for every customer, and others to start from

@@ -10,6 +10,7 @@ A home is a folder, `~/.harness` unless `HARNESS_HOME` names another. Everything
 - [`servers`](#servers): MCP servers
 - `people` and `channels/`: [channels.md](channels.md)
 - `agents/NAME/agent.md`: who the agent is, in plain words. It isn't a list of settings
+- `agents/NAME/from`: what you gave an agent that has [a definition](agents.md). `harness agent` writes it, and whatever `settings` says wins. The definition itself is in `definitions/`
 - `agents/NAME/life`: the name of its life in `store/`, which the harness writes. Without it that is NAME. In a copy of the folder that you made by hand, delete it
 - `agents/NAME/skills/`: [building.md](building.md#3-teach-her)
 
@@ -51,6 +52,7 @@ An empty file is fine.
 | `zone Europe/Paris` | UTC | your time zone. What is planned for eight stays at eight when the clocks change, and when you change this |
 | `model main spare` | the first one | the model it thinks with, then those to try when that one can't be reached |
 | `also NAME` | | a model that only a part asks for |
+| `format 2` | one from before there was more than one | which version of these settings the file is written for |
 | `helper NAME` | its `model` | reads what strangers write, and sorts out what can wait. A cheap one will do |
 | `server NAME` | | gives it the tools of a server from `servers` |
 | `part NAME MARK` | | a part you agreed to. `harness part add` writes this line, and `any` as a mark takes whatever the file says by now |

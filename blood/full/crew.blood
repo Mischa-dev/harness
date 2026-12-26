@@ -35,14 +35,14 @@ pub fn effects(name: str) -> Option<Vec<harness.policy.Effect>> {
 }
 
 /// `limit` is the most one worker may cost.
-pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller, walls: harness.policy.Policy, limit: u64, seen_at: str) -> Option<harness.policy.Output>
+pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller, walls: harness.policy.Policy, limit: u64, seen_at: str, came: str) -> Option<harness.policy.Output>
     needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
     let args = call.arguments()
     .Some(match call.name() {
         "delegate" => delegate(args, me, walls, limit)?
-        "skill" => .{ text: or_problem(harness.skills.read("${me.home}/skills", harness.own.text(args, "name"), harness.own.text(args, "file"), seen_at))? }
+        "skill" => .{ text: or_problem(harness.skills.read("${me.home}/skills", harness.own.text(args, "name"), harness.own.text(args, "file"), seen_at, came))? }
         "learn" => {
-            let done = harness.skills.learn("${me.home}/skills", harness.own.text(args, "name"), harness.own.text(args, "about"), harness.own.text(args, "text")) catch { std.sys.IoError { kind, .. } => fail problem(kind.message()) }
+            let done = harness.skills.learn("${me.home}/skills", harness.own.text(args, "name"), harness.own.text(args, "about"), harness.own.text(args, "text"), came) catch { std.sys.IoError { kind, .. } => fail problem(kind.message()) }
             .{ text: or_problem(done)? }
         }
         _ => { return .None }

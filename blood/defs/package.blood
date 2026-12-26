@@ -1,0 +1,8 @@
+/// Agents that are defined somewhere else, in a file, a folder or a repository: what such a definition says, what it is made
+/// of, and what it asks for. Nothing in here can reach a disk, a clock or a network, so the same files always come out the same.
+Package {
+    name: "defs"
+    version: "0.1.0"
+    deps: [Dep { name: "settings" }, Dep { name: "small" }]
+    caps: []
+}

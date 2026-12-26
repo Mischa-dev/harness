@@ -743,6 +743,15 @@ test "a part that is never content sends the agent back a few times, and no more
     }
 }
 
+test "an old short mark still counts, and nothing that only looks like one" {
+    let (files, says) = ("ab".repeat(32), "cd".repeat(32))
+    assert harness.parts.agrees(files, files) && harness.parts.agrees(files[..24], files) && harness.parts.agrees("$files-$says", "$files-$says") && harness.parts.agrees("${files[..24]}-${says[..12]}", "$files-$says")
+    let short: Vec<(u64, u64)> = [(0, 64), (23, 64), (25, 64), (64, 0), (24, 11), (12, 64), (24, 13), (0, 0)]
+    for (a, b) in short { assert !harness.parts.agrees("${files[..a]}-${says[..b]}", "$files-$says") }
+    assert !harness.parts.agrees("${files[..24]}", "$files-$says") && !harness.parts.agrees(says[..24], files)
+    assert !harness.parts.agrees("", files) && !harness.parts.agrees(files[..23], files) && !harness.parts.agrees("$files-$says", files) && !harness.parts.agrees("any", files)
+}
+
 /// A part that hears voice notes through a service that costs.
 fn hearer(more: str) -> str {
     let start = r#"part({ needs: { voice: true, beside: true, reach: ["hear a.com", "write b.com"], secrets: ["ears"], tools: ["*"] } });

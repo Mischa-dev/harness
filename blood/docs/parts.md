@@ -501,7 +501,7 @@ Every part that is a program can then read that folder. So it can't be one with 
 
 ## When something goes wrong
 
-- `harness part check PART` finds mistakes in the file and in `part.json`.
+- `harness part check PART` finds mistakes in the file and in `part.json`. With `--write` it puts `NAME.says` beside the part, with what it needs, for [an agent that is defined in Git](agents.md#parts). `publish` does that by itself.
 - `harness part log NAME` shows what a part printed, and why it failed, with the times in UTC. It keeps the last 128 KB. In a script this is `console.log`. In a program it is everything that goes to the output or the error output.
 - An error names the file and the line.
 - A program that hangs, crashes, or writes something that isn't an answer fails that one play. The next one gets a fresh process.
@@ -548,7 +548,7 @@ You put things on it with `publish`. It runs the tests, lets the part say what i
 
 ```console
 $ harness part publish dice --to shelf
-dice 1.0.0 is on the shelf in shelf, 19 KB:
+dice 1.0.0 is on the shelf in shelf, 20 KB:
   dice.says
   dice/harness_part.py
   dice/main.py
@@ -583,7 +583,7 @@ It adds
 
 It has no use of anything else: no other tools, no network, no model.
 
-part 1.0.0 of the shelf mine, 19 KB
+part 1.0.0 of the shelf mine, 20 KB
 Nothing of it has run. To have it: harness part add mine/dice
 ```
 
@@ -615,7 +615,7 @@ What a part needs from the same shelf comes with it, each with its own question.
 ```console
 $ sed -i 's/about="Rolls dice"/about="Rolls dice", needs={"model": True}/' dice/main.py
 $ harness part publish dice --to shelf
-dice 1.0.1 is on the shelf in shelf, 19 KB:
+dice 1.0.1 is on the shelf in shelf, 20 KB:
   dice.says
   dice/harness_part.py
   dice/main.py

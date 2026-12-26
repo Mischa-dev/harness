@@ -154,7 +154,7 @@ priv fn carries(home: harness.home.Home, me: harness.home.Agent, known: Shared<M
     f.list("jobs", jobs)
     f.list("commands", commands)
     f.list("waiting", waiting)
-    f.list("skills", all_quoted(harness.skills.all_in("${harness.host.home_of(home.root, me.name)}/skills").map { k => k.name.clone() }))
+    f.list("skills", all_quoted(harness.skills.all_in("${harness.host.home_of(home.root, me.name)}/skills", if me.came == "" { "" } else { "${me.came}/skills" }).map { k => k.name.clone() }))
     f.list("programs", all_quoted(me.programs))
     f.list("servers", all_quoted(me.servers))
     f.text("files", me.policy.root)

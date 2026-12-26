@@ -1,0 +1,67 @@
+/// What there is in the home, as far as a definition has to do with it.
+namespace harness.defs_cli
+
+fn oops(what: str) -> harness.settings.Problem { .{ file: "", line: 0, what: what.clone() } }
+
+fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }
+
+/// Empty if there is no such file, and a problem if it is there and can't be read.
+fn text_at(path: str) -> str needs { std.sys.Fs } fails { harness.settings.Problem } {
+    let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { kind: .NotFound, .. } => { return "" }, std.sys.IoError { kind: .NotDir, .. } => { return "" }, e => fail unread(e) }
+    std.text.from_utf8_lossy(bytes)
+}
+
+fn is_there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) catch { _ => false } }
+
+fn agent_folder(root: str, name: str) -> str { "$root/agents/$name" }
+
+/// The files of a definition that is here, if they are still what they were.
+fn stored(root: str, definition: str) -> Option<Vec<harness.defs.File>> needs { std.sys.Fs } {
+    if !harness.defs.is_commit(definition) { return .None }
+    let all = local("$root/definitions/$definition", [""]) catch { _ => return .None }
+    if harness.defs.digest(all) == definition { .Some(all) } else { .None }
+}
+
+fn here_of(root: str, name: str, programs: Vec<str>) -> harness.defs.Here needs { std.sys.Fs, std.sys.Env } fails { harness.settings.Problem } {
+    if !is_there("$root/settings") { return .{} }
+    let home = harness.home.Home.read(root)?
+    let folder = agent_folder(root, name)
+    let h = harness.defs.Here { from: text_at("$folder/from")?, settings: text_at("$folder/settings")? }
+    h.old = stored(root, harness.defs.noted(h.from, "definition")) ?? []
+    for m in home.models { h.models.push(.{ name: m.name.clone(), id: m.profile.model.clone(), pictures: m.profile.sees, context: m.context, output: m.profile.max_output }) }
+    // Only what they are called. The files with the keys aren't opened.
+    for l in harness.settings.read("", text_at("$root/broker.settings")?) { if l.name == "route" { h.routes.push(l.value.clone()) } }
+    let servers: Option<std.json.Value> = try std.json.Value.parse(text_at("$root/servers")?)
+    if servers is .Some(v) { if v.get_view("servers") is .Some(list) { for i in 0..list.len() { if list.at_view(i) is .Some(one) { if one.get_view("name") is .Some(n) { h.servers.push((n.as_str() ?? "").clone()) } } } } }
+    let folders = "${std.sys.Env.var("PATH") ?? "/usr/bin:/bin"}:${home.programs}".split(":")
+    for p in programs { if p != "*" && !folders.any({ f => f != "" && is_there("$f/$p") }) { h.lacks.push(p.clone()) } }
+    h
+}
+
+/// A definition that is here already, put together again from its own files. Nothing has to be fetched to give one of its agents
+/// something, or to take it away.
+fn whole_of(root: str, from: str) -> harness.defs.Whole needs { harness.defs.Trees, std.sys.Fs } fails { harness.settings.Problem } {
+    let definition = harness.defs.noted(from, "definition")
+    let files = stored(root, definition) ?? { fail oops("What this agent is made of, in $root/definitions, was changed or is gone. `harness agent update NAME` gets it again") }
+    harness.defs.whole_from(files, harness.defs.pins_in(from))?
+}
+
+/// Everyone who has a definition, or all agents.
+fn agents_in(root: str) -> Vec<str> needs { std.sys.Fs } {
+    let out = [e.name.clone() for e in (std.sys.Fs.list("$root/agents") catch { _ => [] }) if e.kind is .Dir && !e.name.starts_with(".")]
+    out.sort()
+    out
+}
+
+/// What was in `from` before, as a number and the text, the newest first.
+fn earlier(root: str, name: str) -> Vec<(u64, str)> needs { std.sys.Fs } {
+    let out: Vec<(u64, str)> = []
+    let folder = "${agent_folder(root, name)}/earlier"
+    for e in std.sys.Fs.list(folder) catch { _ => [] } {
+        let n: Option<u64> = try e.name.parse_u64()
+        let text: Option<str> = try text_at("$folder/${e.name}")
+        if n is .Some(n) && text is .Some(t) { out.push((n, t.clone())) }
+    }
+    harness.small.sort(mut out) { a, b => a.0 > b.0 }
+    out
+}
