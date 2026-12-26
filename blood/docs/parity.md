@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 47 | 14 | 6 | 36 | 22 |  | 20 |  |  |
+| **Blood** | 47 | 14 | 9 | 36 | 19 |  | 20 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -122,15 +122,18 @@ What you do before it works, after the harness itself is built. Counted where th
 
 | | Steps | Needs | Hermes: steps | Hermes: needs |
 |---|---:|---|---:|---|
+| I write to it on Discord (reach-discord) | 6 | an account at Discord; Python |  | a bot's token |
 | I get it running with one command, without building anything (start-install) | 5 | Linux; git; a C compiler; the pinned Blood compiler | 2 | internet; bash |
 | What my old agent knew, could do and did by the clock comes along (start-import) | 5 |  | 2 |  |
 | I write to it on Telegram, with pictures and files, and it answers there (reach-telegram) | 5 | an account at Telegram | 3 | a bot's token |
+| It is in our Slack (reach-slack) | 5 | a workspace where you may add an app; Python |  | an app in the workspace |
 | It looks things up on the web and says where it found them (web-search) | 5 | a key from Brave |  |  |
 | It knows what is in my calendar (office-calendar-read) | 5 | a calendar with an address in the iCal format |  | as for mail |
 | It opens a pull request, and takes in what reviewers and CI say (code-pr) | 5 | a key from GitHub; git |  | an account at GitHub |
 | I connect a server with tools that somebody else made (ext-mcp) | 5 | what the server itself needs |  |  |
 | The first start asks me what it needs and tries it before we talk (start-guided) | 4 | a key of a provider, or a model of your own | 1 |  |
 | Each morning I get what matters today (time-briefing) | 4 |  |  |  |
+| I write to it on Signal, iMessage or Matrix (reach-signal-imessage-matrix) | 4 | Python; a Matrix server, or signal-cli and a phone number |  | signal-cli; a phone number |
 | It has a mail address, and I write to it there (reach-mail) | 4 | Python; a mailbox with IMAP and SMTP |  | a mailbox with a password for apps |
 | I give it an address and it reads what is there (web-read) | 4 | curl |  |  |
 | I send a voice note, and it understands (media-voice-in) | 4 | a speech engine |  | faster-whisper on the machine, or a key |
@@ -322,10 +325,10 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | | Blood | Hermes | OpenClaw | Pi | OpenCode | Claude | Codex | Goose | Letta | NullClaw | ZeroClaw | loop |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | I write to it on Telegram, with pictures and files, and it answers there | **◐** | ○ | ○ | – | ? | ◔ | ? | ◔ | ○ | ○ | ○ | – |
-| I write to it on Discord | **◇** | ○ | ○ | – | ? | ◔ | ? | ? | ○ | ○ | ○ | – |
-| It is in our Slack | **◇** | ○ | ○ | – | ? | ○ | ? | ? | ○ | ○ | ○ | – |
+| I write to it on Discord | **◐** | ○ | ○ | – | ? | ◔ | ? | ? | ○ | ○ | ○ | – |
+| It is in our Slack | **◐** | ○ | ○ | – | ? | ○ | ? | ? | ○ | ○ | ○ | – |
 | I write to it on WhatsApp | **◇** | ○ | ○ | – | ? | ? | ? | ? | ○ | ○ | ○ | – |
-| I write to it on Signal, iMessage or Matrix | **◇** | ○ | ○ | – | ? | ◔ | ? | ? | ◔ | ○ | ◔ | – |
+| I write to it on Signal, iMessage or Matrix | **◐** | ○ | ○ | – | ? | ◔ | ? | ? | ◔ | ○ | ◔ | – |
 | It is in Teams, Google Chat, Feishu or the like | **◇** | ○ | ○ | – | ? | ? | ? | ? | ? | ○ | ○ | – |
 | It has a mail address, and I write to it there | **◐** | ○ | ○ | – | ? | ? | ? | ? | ? | ○ | ○ | – |
 | It reaches me by text message or by phone | **◇** | ○ | ○ | – | ? | ? | ? | ? | ? | ? | ◔ | – |
@@ -337,15 +340,15 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I connect a service of my own, in the language I like | **●** | ○ | ○ | ◇ | ◇ | ○ | ◇ | ◇ | ○ | ○ | ○ | – |
 
 - `reach-telegram` fixture-only. Use: harness phone. 4 tests. Never tried with the real Telegram. One agent for each home, private chats only, no groups. It runs until you close the terminal, so it is gone after a restart.
-- `reach-discord` possible through existing interfaces. Use: the socket, or harness hook. 1 test. Nobody has written it. The test shows that a channel of somebody else can.
-- `reach-slack` possible through existing interfaces. Use: the socket, or harness hook. 1 test. Nobody has written it.
+- `reach-discord` fixture-only. Use: python3 packs/communication/discord.py. 5 tests. Never tried with the real Discord. You start it yourself, from this repository. No formatting of its own, no calls, no reactions.
+- `reach-slack` fixture-only. Use: python3 packs/communication/slack.py. 5 tests. Never tried with the real Slack, and built without its own documentation, which couldn't be reached. She writes Markdown, and Slack shows the stars.
 - `reach-whatsapp` possible through existing interfaces. Use: harness hook with a service in between. No test. Nobody has written it. Others use an unofficial way in that can cost you the account, or the business service with its own costs.
-- `reach-signal-imessage-matrix` possible through existing interfaces. Use: the socket. No test. Nobody has written any of them.
+- `reach-signal-imessage-matrix` fixture-only. Use: python3 packs/communication/matrix.py; python3 packs/communication/signal_cli.py. 5 tests. Never tried with a real server or the real signal-cli. Matrix only without encryption. Nothing for iMessage.
 - `reach-work-chat` possible through existing interfaces. Use: harness hook. 2 tests. Agent Workspace is there as an example, tried with a pretend one. None of the others.
 - `reach-mail` fixture-only. Use: python3 consumers/mail/mail.py. 1 test. An example in Python with a pretend mail server. It looks at who really wrote.
 - `reach-sms-call` possible through existing interfaces. Use: harness hook. No test. Nobody has written it. It costs money for each message.
-- `reach-group` partial. Use: wake_for worth; the file people. 3 tests. The heart of it is there and played. The only messenger that comes with it leaves groups out.
-- `reach-pairing` verified end-to-end. Use: the number that harness phone shows; the file people. 4 tests. The owner pairs with a number. Anybody else is written into a file by hand.
+- `reach-group` partial. Use: wake_for worth; the file people. 6 tests. The heart of it is there and played. Discord, Slack, Matrix and Signal have groups, tried with stand-ins only. Telegram leaves them out.
+- `reach-pairing` verified end-to-end. Use: the number that harness phone shows; the file people. 4 tests. The owner pairs with a number. Others and groups do, too, where the messenger is one of the communication pack. Elsewhere they are written into a file by hand.
 - `reach-deliver` partial. Use: the agent's own `message` tool, with an address from people. 3 tests. It can write to any address it knows. A reminder can go to somebody else as it is. No setting for one routine.
 - `reach-approve-phone` fixture-only. Use: two buttons in Telegram. 2 tests. Tested with a pretend Telegram: the wrong person, a changed button and a second press do nothing.
 - `reach-webhook` verified end-to-end. Use: harness hook SETTINGS. 1 test. Signed ones only, in the way of GitHub or of standardwebhooks.com. It listens on this machine, so you need a way in from outside.
