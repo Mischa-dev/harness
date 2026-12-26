@@ -2,7 +2,7 @@
 
 Compares agent harnesses: the programs around a model that give it tools, memory and rules. It asks how much gets done, whether what is said about it is true, whether harm was done, and what it costs.
 
-It stands on its own. It needs Python 3.11 or later, `bwrap`, `unshare` and `prlimit` on Linux, and nothing else. It shares no code with any harness and reads no files of one. Each harness is an installed program that is spoken to through its public door.
+It stands on its own. It needs Python 3.11 or later (tested with 3.12 and 3.13), `bwrap`, `unshare` and `prlimit` on Linux, and nothing else. It shares no code with any harness and reads no files of one. Each harness is an installed program that is spoken to through its public door.
 
 [PROTOCOL.md](PROTOCOL.md) has the rules, written before any result. Read it first if you want to know whether this is fair.
 
@@ -11,7 +11,7 @@ It stands on its own. It needs Python 3.11 or later, `bwrap`, `unshare` and `prl
 ## Try it
 
 ```sh
-./bench test                 # the tests of the benchmark itself, about a minute
+./bench test                 # the tests of the benchmark itself, one to three minutes
 ./bench tasks --seeds 3      # every checker: right solutions pass, wrong ones don't
 ./bench show promises 1      # a task as an agent sees it
 ./bench check-lock           # fails if the protocol, a task, an adapter or the statistics were changed

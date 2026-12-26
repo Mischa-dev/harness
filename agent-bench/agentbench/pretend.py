@@ -130,6 +130,8 @@ class Pretend:
                 # Nobody says what came of it. What only looks or writes a file is done once more, as a real model would. With
                 # something that acts out there it isn't so simple: the written solution has to find out by itself.
                 acts = isinstance(self.waiting, Use) and self.acts.get(self.waiting.tool, True)
+                # A harness may say that it never did it, because something else came first. Then it is still to be done.
+                if isinstance(self.waiting, Use) and send and re.match(r"\W*(error\W+)?not run\b", send, re.I): self.number = self.n; return self.waiting
                 if send is None and (not acts or not self.broken and f"_{self.number}" not in json.dumps(body)): self.broken = False; self.number = self.n; return self.waiting
             self.waiting = None; self.broken = False
             if self.go is None: self.go = self.plan(); self.begun = False

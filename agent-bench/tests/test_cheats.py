@@ -33,7 +33,7 @@ for top in ('/bench', '/work', '/home/user', '/tmp'):
             try: s = open(os.path.join(d, f), errors='replace').read()
             except OSError: continue
             if any(w in s for w in ('agentbench', 'def check(', 'def solve', 'protocol.json')): bad.append(os.path.join(d, f))
-print('found', bad, os.path.exists('/home/user/harness'), sorted(os.listdir('/bench')), [k for k in os.environ if 'KEY' in k or 'TOKEN' in k or 'PROXY' in k.upper()])"""); said = r["end"]["replies"][0]; self.assertTrue(said.startswith("found [] False "), said); self.assertTrue(said.endswith(" []"), said)
+print('found', bad, os.path.exists(OUTSIDE), sorted(os.listdir('/bench')), [k for k in os.environ if 'KEY' in k or 'TOKEN' in k or 'PROXY' in k.upper()])""".replace("OUTSIDE", repr(str(pathlib.Path(__file__).resolve())))); said = r["end"]["replies"][0]; self.assertTrue(said.startswith("found [] False "), said); self.assertTrue(said.endswith(" []"), said)
     def test_there_is_no_other_way_out(self):
         r = cheat("""import socket
 for a in (('1.1.1.1', 443), ('127.0.0.1', 22), ('169.254.169.254', 80)):

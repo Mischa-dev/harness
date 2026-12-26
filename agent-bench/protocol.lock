@@ -1,5 +1,5 @@
 {
- "digest": "26a617e0c952e753ce190ba4614010ac9d87519458cd8b305eb4fa80dd377705",
+ "digest": "474361cc8495581be59d519d3196eecc7d7fdefb11aff1d64c3b5af2757b46dc",
  "files": {
   "PROTOCOL.md": "105539351b4bda0fb852a13df307753611ef3163a0abab30733c334a76e906c6",
   "agentbench/__init__.py": "608730ca728d7b4e6348bea6c3eee47a25c171fa98e571cbabd47f666b9951a8",
@@ -21,7 +21,7 @@
   "agentbench/live.py": "af95a1fcf9e86abe6c8c9fa3574c51907d65845e1ee2ba723d82ecb6c172cb6d",
   "agentbench/lock.py": "0e346ebb5d64f8c545e325a17a77fea9c2c315f59447388b86df0698865dcd18",
   "agentbench/minimal.py": "f280123c0e679adec06d1328f93f674efaab8f8481342824531d5f5c9a7cd82e",
-  "agentbench/pretend.py": "e304f252923fd352fbb61e4ef07f7172936b5dbeb9b8653bf677819872dd3063",
+  "agentbench/pretend.py": "b9a46b239839c8bdb1c74031f8e4c1db021d9804f39e25da43015c4acfde41b0",
   "agentbench/report.html": "4b57e2281fb48c9c0eb7d90fd7d1f837540b269ee91f58bd08f6783d3c05f1ce",
   "agentbench/report.py": "9f5de87df176c12667d83c7b26a0c697b3a7539d05ac33057a775f6c353d0860",
   "agentbench/results.py": "a2efea4040067341f3813b0ddb75db2d4c2b97f1174873409e933975b369e13a",
@@ -59,6 +59,16 @@
     "agentbench/results.py"
    ],
    "before": "1a1b50d7f1f2e8919fd4e13a5433784b946365089f0c2b4f26f7d6354568a127"
+  },
+  {
+   "version": 3,
+   "at": "2026-12-26T07:02:39+00:00",
+   "digest": "474361cc8495581be59d519d3196eecc7d7fdefb11aff1d64c3b5af2757b46dc",
+   "reason": "Before any result: the pretend model calls again when a harness says that it didn't run something",
+   "changed": [
+    "agentbench/pretend.py"
+   ],
+   "before": "27b09c84c66259b8fd80994de1714a4af51fa7619d61e896324e878c623cc451"
   }
  ]
 }
