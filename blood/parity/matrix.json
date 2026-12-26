@@ -1567,7 +1567,8 @@
     "path": [
      "moving/",
      "full/import.blood",
-     "docs/moving.md"
+     "docs/moving.md",
+     "moving/sqlite.blood"
     ],
     "interface": "harness import ~/.hermes, ~/.openclaw, ~/.codex or ~/.claude; --preview; --all; --undo NAME",
     "test": [
@@ -1578,9 +1579,10 @@
      "full/arriving.py::test_openclaw_codex_and_claude_code_are_told_in_full_too",
      "full/arriving.py::test_a_folder_that_means_harm_gets_nowhere",
      "full/everyday.py::test_routines_from_another_program_come_paused_and_at_their_time",
-     "full/e2e.py::test_an_agent_can_come_from_another_program"
+     "full/e2e.py::test_an_agent_can_come_from_another_program",
+     "full/arriving.py::test_the_jobs_of_openclaw_are_read_out_of_its_database_and_nothing_else_is"
     ],
-    "limits": "Every file and every setting in the folder is named once with what becomes of it, before anything is done. Takes who it is, notes, skills, commands as skills, the zone, routines that are words (paused) and MCP servers that are programs (off, without tools and without keys). Conversations, plugins, hooks, channels, servers on the web and permissions stay behind, each with its reason. OpenClaw's routines are in SQLite, which isn't read: it says which command to run. Tried on made-up folders, four of which the real programs took as their own, and never on somebody's own. The names of files and settings are those of one version each.",
+    "limits": "Every file and every setting in the folder is named once with what becomes of it, before anything is done. Takes who it is, notes, skills, commands as skills, the zone, routines that are words (paused) and MCP servers that are programs (off, without tools and without keys). Conversations, plugins, hooks, channels, servers on the web and permissions stay behind, each with its reason. OpenClaw's routines are read out of its database, and what comes once has its time. What comes so many times and no more stays behind. Tried on made-up folders, four of which the real programs took as their own, and never on somebody's own. The names of files and settings are those of one version each.",
     "setup": [
      "harness import ~/.hermes --preview",
      "read what becomes of each",
@@ -1887,15 +1889,21 @@
     "status": "verified end-to-end",
     "path": [
      "full/setup.blood",
-     "full/main.blood"
+     "full/main.blood",
+     "full/health.blood",
+     "full/report.blood",
+     "docs/operations.md"
     ],
-    "interface": "harness doctor; harness check",
+    "interface": "harness doctor; harness health [--json] for a monitor; harness report FILE for a bug report",
     "test": [
      "full/e2e.py::test_check_names_what_would_silently_do_nothing",
      "full/e2e.py::test_a_mistake_in_the_settings_names_its_line",
-     "full/e2e.py::test_from_nothing_to_a_conversation"
+     "full/e2e.py::test_from_nothing_to_a_conversation",
+     "full/operations.py::test_a_monitor_asks_how_everyone_is_and_wakes_nobody",
+     "full/operations.py::test_health_tells_who_is_stuck_and_in_what",
+     "full/operations.py::test_a_report_about_what_is_wrong_has_nothing_of_anyones_in_it"
     ],
-    "limits": "It looks and doesn't mend. It doesn't look at channels or whether it will start again after a restart."
+    "limits": "It looks and doesn't mend. It sees words that a channel hasn't carried for long, and not whether the channel runs, nor whether it will start again after a restart."
    },
    "competitors": {
     "hermes": {
@@ -5637,13 +5645,15 @@
     "path": [
      "parts/",
      "docs/parts.md",
-     "packs/assistant/parts/goals.js"
+     "packs/assistant/parts/goals.js",
+     "packs/teams/"
     ],
-    "interface": "every() in a part",
+    "interface": "every() in a part; `every` in a crew",
     "test": [
      "parts/parts_tests.blood::a routine works without a model, and speaks only when there is something to say",
      "full/e2e.py::test_the_guide_does_what_it_says",
-     "packs/assistant/tests/test.py::test_a_goal_comes_back_on_its_day"
+     "packs/assistant/tests/test.py::test_a_goal_comes_back_on_its_day",
+     "packs/teams/tests/test.py::test_by_the_clock_it_starts_when_it_should_and_once_after_days_that_were_missed"
     ],
     "limits": "You write a part. A shell script that you already have can't simply be named."
    },
@@ -8529,13 +8539,16 @@
     "status": "verified end-to-end",
     "path": [
      "hook/",
-     "full/run.blood"
+     "full/run.blood",
+     "packs/teams/hook.py"
     ],
-    "interface": "harness hook SETTINGS",
+    "interface": "harness hook SETTINGS; packs/teams/teams.py hook PORT",
     "test": [
-     "full/e2e.py::test_webhooks_wake_an_agent_only_when_they_are_genuine"
+     "full/e2e.py::test_webhooks_wake_an_agent_only_when_they_are_genuine",
+     "packs/teams/tests/test.py::test_a_webhook_counts_if_it_is_signed_and_once",
+     "packs/teams/tests/test.py::test_an_event_starts_a_crew_once_and_its_words_go_through_a_reader"
     ],
-    "limits": "Signed ones only, in the way of GitHub or of standardwebhooks.com. It listens on this machine, so you need a way in from outside.",
+    "limits": "Signed ones only, in the way of GitHub or of standardwebhooks.com. It listens on this machine, so you need a way in from outside. With the pack `teams` one can start a crew, once for each delivery, and only values that fit their kind get in. Never tried with a delivery of a real service.",
     "setup": [
      "write a settings file with a secret",
      "harness hook SETTINGS",
@@ -13779,15 +13792,20 @@
     "status": "verified end-to-end",
     "path": [
      "walls/",
-     "core/"
+     "core/",
+     "packs/teams/board.py"
     ],
-    "interface": "y or n; the buttons",
+    "interface": "y or n; the buttons; `yes` in a crew",
     "test": [
      "agent/live_tests.blood::a walled action waits for a yes, across a restart, and runs once",
      "full/e2e.py::test_a_payment_waits_for_a_yes_and_happens_once",
-     "walls/gate_tests.blood::a yes opens an approval and no other wall"
+     "walls/gate_tests.blood::a yes opens an approval and no other wall",
+     "packs/teams/tests/test.py::test_a_yes_in_the_chat_is_for_these_words_only",
+     "packs/teams/tests/test.py::test_only_the_owner_s_answer_lets_it_begin",
+     "packs/teams/tests/test.py::test_a_yes_doesn_t_outlive_the_words_it_was_for",
+     "packs/teams/tests/test.py::test_a_yes_is_used_up_by_one_beginning"
     ],
-    "limits": "None that we know of."
+    "limits": "A yes to a job of a crew lets it begin, and isn't a yes to all that it does then."
    },
    "competitors": {
     "hermes": {
@@ -18135,14 +18153,16 @@
      "docs/moving.md",
      "store/",
      "full/backup.blood",
-     "agent/revive.blood"
+     "agent/revive.blood",
+     "full/one.blood"
     ],
-    "interface": "harness backup FILE; harness restore FILE",
+    "interface": "harness backup FILE [--only NAME]; harness restore FILE [--only NAME [--as NEW]]",
     "test": [
      "full/everyday.py::test_a_backup_brings_everyone_back_and_nothing_happens_twice",
-     "full/everyday.py::test_a_backup_with_keys_and_files_is_a_whole_home_somewhere_else"
+     "full/everyday.py::test_a_backup_with_keys_and_files_is_a_whole_home_somewhere_else",
+     "full/operations.py::test_one_agent_alone_is_backed_up_and_comes_back_beside_the_others"
     ],
-    "limits": "While it runs. Keys and the files that agents work with are left out and named, unless you ask for them. The file isn't encrypted. A key that somebody wrote into a message or into the arguments of a server can't be recognized. What was open isn't gone on with by itself: the agent asks you. No single agent can be brought back alone, and nothing makes a backup by the clock.",
+    "limits": "While it runs. Keys and the files that agents work with are left out and named, unless you ask for them. The file isn't encrypted. A key that somebody wrote into a message or into the arguments of a server can't be recognized. What was open isn't gone on with by itself: the agent asks you. One agent can be brought back alone, and then the harness has to be stopped for a moment. Nothing makes a backup by the clock.",
     "setup": [
      "harness backup FILE",
      "harness restore FILE on the other machine",
@@ -18433,15 +18453,19 @@
     "path": [
      "full/crew.blood",
      "child/",
-     "host/"
+     "host/",
+     "checks/delegation/"
     ],
-    "interface": "hire",
+    "interface": "hire; checks/delegation/setup.py add AGENT",
     "test": [
      "full/e2e.py::test_two_workers_share_the_work_and_report_once",
      "full/e2e.py::test_a_worker_goes_on_after_a_kill_and_reports_once",
-     "exam/scenarios/worker-reports.scenario"
+     "exam/scenarios/worker-reports.scenario",
+     "checks/delegation/test.py::test_what_a_later_worker_broke_is_found_although_the_first_one_was_verified",
+     "checks/delegation/test.py::test_over_days_and_new_requests_and_a_kill_it_still_counts",
+     "checks/delegation/test.py::test_two_who_say_different_things_are_both_named"
     ],
-    "limits": "8 at once. A helper can't have helpers."
+    "limits": "8 at once. A helper can't have helpers. What each was held to is checked once, when it is done. With the check `delegation` it is looked at again at the end, over days, also if another helper took over. No real model has worked with that check yet."
    },
    "competitors": {
     "hermes": {
@@ -18566,16 +18590,30 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "verified end-to-end",
     "path": [
      "consumers/crew/",
-     "parts/"
+     "parts/",
+     "packs/teams/"
     ],
-    "interface": "a part, or Agent Workspace by its server",
+    "interface": "packs/teams/teams.py setup AGENT, run, start, add, list; /board",
     "test": [
-     "consumers/test.py::test_a_crew_works_at_the_same_time_and_in_order"
+     "consumers/test.py::test_a_crew_works_at_the_same_time_and_in_order",
+     "packs/teams/tests/test.py::test_a_crew_does_its_jobs_in_order_and_the_whole_is_checked_at_the_end",
+     "packs/teams/tests/test.py::test_killed_again_and_again_nothing_is_lost_and_nothing_begins_twice",
+     "packs/teams/tests/test.py::test_two_who_change_different_files_work_side_by_side_and_others_wait",
+     "packs/teams/tests/test.py::test_a_job_goes_to_a_person_and_comes_back",
+     "packs/teams/tests/test.py::test_the_board_speaks_in_the_chat_without_a_model"
     ],
-    "limits": "A crew has a plan of its own. No list that stays, or that several share."
+    "limits": "Tried with a pretend model only. You start the board yourself and it has to keep running. A list in the terminal and the chat, and no page. Which files a job changes is a promise and not a wall. Whether a crew does better than one agent isn't known, and two earlier measurements say that it doesn't. The bridge to Agent Workspace was tried with a server of our own, whose tools have other names than today's.",
+    "setup": [
+     "packs/teams/teams.py setup ada",
+     "agree to its part",
+     "harness restart",
+     "packs/teams/teams.py run",
+     "write a crew, or take one of the four"
+    ],
+    "needs": []
    },
    "competitors": {
     "hermes": {
@@ -19409,15 +19447,20 @@
     "status": "verified end-to-end",
     "path": [
      "full/show.blood",
-     "web/"
+     "web/",
+     "full/cost.blood",
+     "ops/cost.blood",
+     "docs/operations.md"
     ],
-    "interface": "harness usage; the page",
+    "interface": "harness usage; harness cost [NAME] [--by agent,day,kind,about,model,part,channel,woke,worker] [--json]; the page",
     "test": [
      "full/e2e.py::test_the_commands_to_look_at_a_life",
      "full/e2e.py::test_the_page_in_a_browser",
-     "wire/body_tests.blood::cost counts every kind of token and rounds up"
+     "wire/body_tests.blood::cost counts every kind of token and rounds up",
+     "full/operations.py::test_the_costs_add_up_to_what_the_store_says_and_the_provider_counted",
+     "full/operations.py::test_the_bill_shows_the_day_on_which_the_money_ran_out"
     ],
-    "limits": "Only with prices in the settings. Not by routine or by helper."
+    "limits": "Only with prices in the settings. The log doesn't say which model a reader was, so its row says `not noted`, and not what the daily limit was on earlier days. It goes through all of a life each time it is asked."
    },
    "competitors": {
     "hermes": {
@@ -20099,15 +20142,24 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "verified end-to-end",
     "path": [
-     "docs/clients.md"
+     "docs/clients.md",
+     "full/trace.blood",
+     "ops/trace.blood",
+     "docs/operations.md"
     ],
-    "interface": "the socket; harness log --follow",
+    "interface": "harness trace NAME [N]; --otel FILE; --send",
     "test": [
-     "full/e2e.py::test_the_client_in_the_docs_works"
+     "full/e2e.py::test_the_client_in_the_docs_works",
+     "full/operations.py::test_a_turn_can_be_followed_as_a_tree_and_by_programs_that_show_traces"
     ],
-    "limits": "A program could turn what the socket says into traces. Nobody wrote it."
+    "limits": "A file in OpenTelemetry's JSON, or sent to the one address that the owner wrote into broker.settings. Not by itself while it happens: something has to call it now and then. The lines were read by OpenTelemetry's own protobuf package, and never by a real collector.",
+    "setup": [
+     "harness trace NAME --otel FILE --days 1, from cron",
+     "or `route traces` in broker.settings, and --send"
+    ],
+    "needs": []
    },
    "competitors": {
     "hermes": {
@@ -20378,15 +20430,19 @@
     "status": "verified end-to-end",
     "path": [
      "exam/",
-     "log/"
+     "log/",
+     "full/replay.blood",
+     "ops/again.blood",
+     "docs/operations.md"
     ],
-    "interface": "bin/exam replay; bin/exam SCENARIOS",
+    "interface": "harness replay NAME [--trail FILE] [--against FILE]; bin/exam replay; bin/exam SCENARIOS",
     "test": [
      "full/everyday.py::test_the_exam_can_replay_a_real_life",
      "exam/exam_tests.blood::months of life replays to the same state",
-     "exam/exam_tests.blood::the same seed and the same answers give the same log, byte for byte"
+     "exam/exam_tests.blood::the same seed and the same answers give the same log, byte for byte",
+     "full/operations.py::test_a_life_is_gone_through_again_and_the_first_other_decision_is_named"
     ],
-    "limits": "The scenarios run in CI through the program `exam`, and `exam replay` on the store of a life that was just lived. The program isn't among what is installed."
+    "limits": "`harness replay` repeats the state and every decision of the harness, and names the first that a changed version or setting would make another way. What models, tools and people said is taken as it was, so a changed prompt can't be tried like that. The settings are those of now, as the log has none. The scenarios run through the program `exam`, which isn't installed."
    },
    "competitors": {
     "hermes": {

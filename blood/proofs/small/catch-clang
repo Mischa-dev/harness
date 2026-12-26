@@ -1,0 +1,12 @@
+#!/bin/sh
+# Stands in for the C compiler of a build, and keeps the LLVM code that Blood hands it. It compiles nothing: that build fails when it
+# links, and has shown by then all there is to see. Blood wants `clang` in the name.
+if [ "$1" = -c ]; then
+    for last; do :; done
+    case $last in *.ll)
+        cp "$last" "$CATCH/$(cksum < "$last" | tr ' ' -).ll"
+        while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
+        cp "$CATCH/empty.o" "$out"; exit ;;
+    esac
+fi
+exec "${SMALL_CC:-clang-18}" "$@"

@@ -92,7 +92,7 @@ priv fn update_dying(left: Shared<Atomic<u64>>, was: bool, is: bool) -> u64 need
     let notes = noted("/h", "dice")
     assert harness.parts.agreed_here(notes, mark_here("/h", "dice")).from == if ada == 1 { "/before" } else { "/after" }
     // A file from before there were marks in it knows only the one of the files.
-    assert notes.any({ n => n.mark != "" && old.agreed.starts_with(n.mark) && n.from == "/before" && n.lines == ["It adds\tnothing"] })
+    assert notes.any({ n => harness.parts.alike(n.mark, old.agreed) && n.from == "/before" && n.lines == ["It adds\tnothing"] })
     for a in ["ada", "bo"] { let s = std.text.from_utf8_lossy(std.sys.Fs.read("/h/agents/$a/settings")?); assert s.starts_with("quiet 22:00-07:00\npart dice ") && s.ends_with("\nset dice sides 6\n") }
     assert std.sys.Fs.read("/h/agents/cy/settings")? == std.bytes.of_str("part dice off ${old.agreed}\n")
     if done is .Ok(_) {
@@ -117,7 +117,7 @@ priv fn add_dying(left: Shared<Atomic<u64>>, folder: bool) -> bool needs { harne
     let done: Result<(), Oops> = provide { std.sys.Fs.Dying(left) } { try { land("/h", "/h/parts/.new-1", new, "/after", ["ada"]) catch { _ => fail oops("dead") } } }
     // Whoever says it again finds it here, and hears where it came from.
     let here = mark_here("/h", "dice")
-    if here != "" && new.agreed.starts_with(here) { assert harness.parts.agreed_here(noted("/h", "dice"), here).from == "/after" }
+    if harness.parts.alike(new.agreed, here) { assert harness.parts.agreed_here(noted("/h", "dice"), here).from == "/after" }
     done is .Ok(_) && wakes("ada") == 2
 }
 

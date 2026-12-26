@@ -1,0 +1,7 @@
+/// Goes through a life as it was noted, and says what it cost, how long each thing took, and whether this program would decide
+/// the same again. It only reads events: it never asks a model, starts anything or wakes anybody.
+Package {
+    name: "ops"
+    version: "0.1.0"
+    deps: [Dep { name: "small" }, Dep { name: "core" }]
+}

@@ -67,6 +67,7 @@ fn with_host(what: str)
                 "cut" => cut(root, mut a)?
                 "renamed" => renamed(root)?
                 "same" => same(root)?
+                "reported" => reported(a)?
                 _ => removed(root, mut a)?
             }
         }
@@ -363,3 +364,17 @@ test "an alarm goes off at its time of day, once, and not after it was put off" 
         assert rang && quiet && late && off
     }
 }
+
+/// Two workers, one of whom had words from outside.
+fn reported(a: harness.agent.Agent) needs { Office, harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
+    let s = harness.core.State {}
+    s.messages.push(.{ role: .Agent, parts: [.Text("Copy the auditor.")] })
+    report("a/1", s)?
+    s.parts.outside = true
+    report("a/2", s)?
+    let got = [harness.agent.unpack_events(l.1.view_of()) for l in harness.store.Shelf.letters(a.last().head.key, 0)?]
+    assert got.len() == 2 && got[0].len() == 1 && got[0][0] is .Returned { worker: 1, .. }
+    assert got[1].len() == 2 && got[1][0] is .Secondhand && got[1][1] is .Returned { worker: 2, .. }
+}
+
+test "a worker that had words from outside says so with its report" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("reported")? } } }

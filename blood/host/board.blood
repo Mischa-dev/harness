@@ -215,6 +215,7 @@ pub shareable service Office {
     /// what is in the way, or nothing.
     fn remove(name: str) -> str
     /// Gives an agent another name, as soon as it rests. Its folder, its life and its workers go along. Answers what is in the way, or nothing.
+    /// Without another name its folder goes to `away`, and nothing of it happens until that is back.
     fn rename(name: str, to: str) -> str
     /// Whether there is a folder that says who this is.
     fn has_folder(name: str) -> bool
@@ -440,7 +441,15 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
         }
     }
     fn add(name: str) { let _ = take_all(root, board, [name.clone()], false) }
-    fn add_all(names: [str], starts: bool) -> u64 { take_all(root, board, names, starts) }
+    fn add_all(names: [str], starts: bool) -> u64 {
+        let new = take_all(root, board, names, starts)
+        // Those who come back look for themselves what was due while they were away.
+        if !starts && new == 0 {
+            for n in names { let _ = try harness.store.Shelf.expect(n, std.u64.MAX, (std.sys.Clock.wall().ns / 1_000_000).to_u64()) }
+            bell.wake()
+        }
+        new
+    }
     fn post(names: [str], events: [harness.core.Event]) -> u64 {
         let now = std.num.max<i64>(std.sys.Clock.wall().ns / 1_000_000, 1).to_u64()
         let count = harness.store.Shelf.leave_all(names, now, harness.agent.letter(events)) catch { _ => 0 }
@@ -493,7 +502,9 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
         ""
     }
     fn rename(name: str, to: str) -> str {
-        if board.with_mutex({ mut b => b.refused.lookup(name) }) is .Some(why) { return why }
+        let away = to == ""
+        // One that can't live as it is can still be put away.
+        if board.with_mutex({ mut b => b.refused.lookup(name) }) is .Some(why) { if !away { return why } }
         // From here on the folder says whose life it has, so it doesn't matter what it is called, or when this program ends.
         let life = try {
             let says = life_in(root, name)?
@@ -503,8 +514,9 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
             let done: Option<str> = board.with_mutex { mut b =>
                 if b.is_busy(name) { return .None }
                 b.warm.retain { a => harness.core.kind_of(a.name) != name }
-                std.sys.Fs.rename("$root/agents/$name", "$root/agents/$to") catch { std.sys.IoError { kind, .. } => { return .Some("its folder can't be renamed: ${kind.message()}") } }
-                let _ = harness.store.Shelf.give(name, "")
+                std.sys.Fs.rename("$root/agents/$name", if away { "$root/away/$name" } else { "$root/agents/$to" }) catch { std.sys.IoError { kind, .. } => { return .Some("its folder can't be renamed: ${kind.message()}") } }
+                let _ = harness.store.Shelf.give(name, if away { harness.store.NO_LIFE } else { "" })
+                if away { b.refused.insert(name.clone(), "$name was put away"); return .Some("") }
                 let _ = harness.store.Shelf.give(to, life)
                 b.call(name, to)
                 let _ = b.refused.remove(to)

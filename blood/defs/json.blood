@@ -1,0 +1,101 @@
+/// The head as JSON, for programs that would rather not read lines. People and Git have the lines.
+namespace harness.defs
+
+priv fn is_number(name: str) -> bool {
+    ["format", "total_limit", "daily_limit", "worker_limit", "steps", "turns_per_hour", "messages_per_hour", "unasked_per_day", "gather", "bring", "keep", "notes", "fold", "look_every"].any({ n => n == name })
+}
+
+/// Everything a definition says once it is put together. `from` its parts it has the names, and what they ask for.
+pub fn to_json(w: Whole) -> str {
+    let fields: Vec<str> = []
+    for k in known() {
+        let some = [l.value.clone() for l in w.lines if l.name == k.name]
+        if some.is_empty() { continue }
+        let value = if k.name == "set" || k.name == "every" { nested(some, k.name == "every") }
+            else if k.name == "model_needs" { needs_json(some[0]) }
+            else if k.name == "model_likes" { "[${std.text.join([std.json.encode(x.trim().clone()) for x in some[0].split(",")], ",")}]" }
+            else if k.many { "[${std.text.join([std.json.encode(x) for x in some], ",")}]" }
+            else if is_number(k.name) { some[0].clone() } else { std.json.encode(some[0]) }
+        fields.push("${std.json.encode(k.name)}:$value")
+    }
+    let parts = ["{\"name\":${std.json.encode(p.name)},\"agreed\":${std.json.encode(p.says.agreed)},\"says\":[${std.text.join([std.json.encode("${s.0} ${s.1}") for s in p.says.shows], ",")}]}" for p in w.parts]
+    let asks = [std.json.encode(a.line) for a in w.wishes()]
+    "{\"head\":{${std.text.join(fields, ",")}},\"prose\":${std.json.encode(w.prose)},\"parts\":[${std.text.join(parts, ",")}],\"files\":[${std.text.join([std.json.encode(f.path) for f in w.files], ",")}],\"asks\":[${std.text.join(asks, ",")}]}"
+}
+
+/// `{"goals":{"hour":9}}` for `goals hour 9`, and `{"papers":{"when":"weekdays 08:00","do":"…"}}`.
+priv fn nested(lines: Vec<str>, times: bool) -> str {
+    let (names, inside): (Vec<str>, Vec<str>) = ([], [])
+    for l in lines {
+        let words = l.split(" ")
+        let more = if times {
+            let e = times_of(.{ file: "", line: 0, name: "every", value: l.clone() }) ?? Every { name: "", when: "", words: "" }
+            "\"when\":${std.json.encode(e.when)},\"do\":${std.json.encode(e.words)}"
+        } else {
+            let value = l[words[0].len() + words[1].len() + 2..].trim()
+            let parsed: Option<std.json.Value> = try std.json.Value.parse(value)
+            "${std.json.encode(words[1])}:${if parsed is .Some(_) { value } else { std.json.encode(value) }}"
+        }
+        if names.find_index({ n => n == words[0] }) is .Some(i) { inside[i] = "${inside[i]},$more"; continue }
+        names.push(words[0].clone())
+        inside.push(more)
+    }
+    "{${std.text.join(["${std.json.encode(names[i])}:{${inside[i]}}" for i in 0..names.len()], ",")}}"
+}
+
+priv fn needs_json(value: str) -> str {
+    let n = needs_of(value) ?? ModelNeeds {}
+    let out: Vec<str> = []
+    if n.pictures { out.push("\"pictures\":true") }
+    if n.context > 0 { out.push("\"context\":${n.context}") }
+    if n.output > 0 { out.push("\"output\":${n.output}") }
+    "{${std.text.join(out, ",")}}"
+}
+
+/// An `agent.md` from `{"head":{…},"prose":"…"}`, or from the head alone. Whether it is right is for [[read]] to say.
+pub fn from_json(text: str) -> str fails { harness.settings.Problem } {
+    let v = std.json.Value.parse(text) catch { _ => fail bad("isn't JSON") }
+    let head = if v.get_view("head") is .Some(h) { h.to_owned() } else { v.clone() }
+    let prose = if v.get_view("prose") is .Some(p) { (p.as_str() ?? "").clone() } else { "" }
+    let .Object { keys, .. } = head else { fail bad("isn't an object") }
+    let all = known()
+    for i in 0..keys.len() { if !all.any({ k => k.name == keys.get(i) }) { fail bad("has `${shown(keys.get(i))}`, which no head has") } }
+    let out = "---\n"
+    for k in all {
+        let .Some(x) = head.get_view(k.name) else { continue }
+        for value in values(k.name, x.to_owned())? {
+            if value.contains("\n") || value.contains("\r") { fail bad("has more than one line in `${k.name}`") }
+            out.push("${k.name} $value\n")
+        }
+    }
+    "$out---\n${prose.trim()}\n"
+}
+
+priv fn bad(what: str) -> harness.settings.Problem { .{ file: "", line: 0, what: "What came in $what." } }
+
+priv fn values(name: str, x: std.json.Value) -> Vec<str> fails { harness.settings.Problem } {
+    let out: Vec<str> = []
+    if x.as_str() is .Some(s) { return [s.clone()] }
+    if x.is_array() {
+        for i in 0..x.len() { if x.at_view(i) is .Some(one) { out.push((one.as_str() ?? { fail bad("has something in `$name` that isn't text") }).clone()) } }
+        return if name == "model_likes" { [std.text.join(out, ", ")] } else { out }
+    }
+    let .Object { keys, .. } = x else { return [std.json.encode(x)] }
+    if name == "model_needs" {
+        let words: Vec<str> = []
+        for i in 0..keys.len() { let k = keys.get(i); words.push(if k == "pictures" { "pictures" } else { "$k ${std.json.encode(x.get_view(k))}" }) }
+        return [std.text.join(words, " ")]
+    }
+    for i in 0..keys.len() {
+        let k = keys.get(i).clone()
+        let .Some(one) = x.get_view(k) else { continue }
+        if one.as_str() is .Some(s) { out.push("$k $s"); continue }
+        let more = one.to_owned()
+        let .Object { keys, .. } = more else { fail bad("has something in `$name` that isn't an object") }
+        if name == "every" { out.push("$k ${text_of(more, "when")} ${text_of(more, "do")}"); continue }
+        for j in 0..keys.len() { let n = keys.get(j).clone(); out.push("$k $n ${std.json.encode(more.get_view(n))}") }
+    }
+    out
+}
+
+priv fn text_of(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { (x.as_str() ?? "").clone() } else { "" } }

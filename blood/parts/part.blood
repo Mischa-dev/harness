@@ -107,17 +107,19 @@ pub fn Part.of(name: str, f: Found, mark: str, fence: Fence, agent: str) -> Part
 
 /// The same part as its author wrote it down in `NAME.says`, so that it needn't run before somebody agreed to it.
 pub fn Part.written(name: str, f: Found, mark: str, fence: Fence, says: str) -> Part needs { std.sys.Fs } fails { Broken } {
+    let source = ""
+    let program: Option<Program> = if f.folder == "" { .None } else { .Some(f.program(fence, mut source)?) }
+    Part { source: if f.folder == "" { f.seen.clone() } else { source }, ..Part.noted(name, mark, move program, says)? }
+}
+
+/// The same for whoever has its files and no disk. It can't be played.
+pub fn Part.noted(name: str, mark: str, move program: Option<Program>, says: str) -> Part fails { Broken } {
     let v = std.json.Value.parse(says) ?? .Null
-    if harness.own.text(v, "mark") != mark { fail Broken { why: "$name.says is about another version of it. Make it anew with `harness part says`" } }
+    if !agrees(harness.own.text(v, "mark"), mark) { fail Broken { why: "$name.says is about another version of it. Make it anew with `harness part check PART --write`" } }
     if !is_name(name) { fail Broken { why: BAD_NAME } }
-    let p = Part { name: name.clone(), source: f.seen.clone(), mark: mark.clone(), agreed: mark.clone(), shape: shape_of(if v.get_view("says") is .Some(s) { s.to_owned() } else { .Null })? }
-    if f.folder != "" {
-        let source = ""
-        p.program = .Some(f.program(fence, mut source)?)
-        p.source = source
-        p.agreed = "$mark-${p.shape.said()}"
-    }
-    p
+    let shape = shape_of(if v.get_view("says") is .Some(s) { s.to_owned() } else { .Null })?
+    let agreed = if program is .Some(_) { "$mark-${shape.said()}" } else { mark.clone() }
+    Part { name: name.clone(), source: "", mark: mark.clone(), agreed, shape, program }
 }
 
 /// What an author writes down.
@@ -145,7 +147,7 @@ priv fn Shape.said(s: Shape) -> str {
     for (heading, lines) in s.consent() { for l in lines { all.push("$heading $l") } }
     for t in s.tools { all.push("${t.spec.name} ${t.reads} ${t.asks} ${t.replaces} ${t.spec.parameters}") }
     harness.small.sort_names(mut all)
-    mark_of(std.text.join(all, "\0"))[..12].clone()
+    mark_of(std.text.join(all, "\0"))
 }
 
 priv const BAD_NAME: str = "a part's name has small letters, digits, - and _"
@@ -163,7 +165,24 @@ pub fn Part.read(name: str, source: str) -> Part fails { Broken } {
 /// Whether what was found now is still this.
 pub fn Part.is_still(p: Part, seen: str) -> bool { if p.program is .Some(g) { g.stamp == seen } else { p.source == seen } }
 
-pub fn mark_of(source: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(source)))[..24].clone() }
+pub fn mark_of(source: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(source))) }
+
+/// Whether an owner who agreed to `old` agreed to this. Marks were shorter once, 24 letters for the files and 12 for what it says,
+/// and those still count.
+pub fn agrees(old: str, now: str) -> bool {
+    let (a, b) = (old.split("-"), now.split("-"))
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] && !(a[i].len() == (if i == 0 { 24 } else { 12 }) && b[i].starts_with(a[i])) { return false } }
+    true
+}
+
+/// Whether two marks are about the same files, and about the same words of them if both know any.
+pub fn alike(a: str, b: str) -> bool {
+    if a == "" || b == "" { return false }
+    let (x, y) = (a.split("-"), b.split("-"))
+    if x.len() != y.len() { return alike(x[0], y[0]) }
+    agrees(a, b) || agrees(b, a)
+}
 
 /// Nothing may be asked for while it only says what it is.
 const EARLY: str = "`host` works only inside the functions of a part, not while its file is read"
@@ -215,8 +234,14 @@ priv fn shape_of(v: std.json.Value) -> Shape fails { Broken } {
         if Clockwork.read(when) is .None { fail Broken { why: "`$when` isn't a time I know. Write \"08:00\", \"weekdays 08:00\", \"monday 08:00\", a number of minutes or a cron line" } }
         s.routines.push((harness.own.text(each, "name"), when))
     }
+    let all: u64 = 0
+    for (_, lines) in s.consent() { for l in lines { all += l.len(); if l.len() > MOST_LINE || all > MOST_LINES { fail Broken { why: "what it says about itself is too long to be read by whoever has to agree to it: up to $MOST_LINE bytes in a line and $MOST_LINES in all, and this line isn't: ${harness.core.brief(l)}" } } } }
     s
 }
+
+/// The most that an owner is asked to read before a yes.
+const MOST_LINE: u64 = 2_000
+const MOST_LINES: u64 = 40_000
 
 priv fn needs_of(v: std.json.Value) -> Needs fails { Broken } {
     let n = Needs { tools: strings(v, "tools"), secrets: strings(v, "secrets"), model: truth(v, "model"), look: truth(v, "look"), files: truth(v, "files"), voice: truth(v, "voice"), beside: truth(v, "beside") }

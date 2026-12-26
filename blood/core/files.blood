@@ -31,6 +31,18 @@ pub fn State.files_of(s: State, key: str, call: u64) -> (str, Vec<Part>) {
     (if t.outside { "\n${t.text[t.text.find("[") ?? 0..]}" } else { "" }, pictures_in(t.text))
 }
 
+/// What the files that came with the message `key` are called: `attached:` and what is after it. The runtime wrote these lines itself, so
+/// they don't rest on what the message says.
+pub fn State.came_with(s: State, key: str) -> Vec<str> {
+    let .Some(i) = s.files_at(key, 0) else { return [] }
+    let out: Vec<str> = []
+    for l in s.parts.things[i].text.split("\n") {
+        let at: Option<u64> = if l.starts_with("[") { try l.rfind(ATTACHED) } else { .None }
+        if at is .Some(at) { let id = l[at..].clone(); out.push(id[..id.find("\"") ?? id.len()].clone()) }
+    }
+    out
+}
+
 /// They have a line each, before the lines that are for the model.
 priv fn pictures_in(about: str) -> Vec<Part> {
     let out: Vec<Part> = []

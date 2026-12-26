@@ -2,7 +2,7 @@
 """Tests bin/harness from the outside, with a pretend model: e2e.py [WORDS]. Each test has a home of its
 own, and they run side by side. WORDS picks the tests with these words in their names, as in
 `e2e.py copy or stopped call`."""
-import base64, concurrent.futures, fcntl, http.client, http.server, json, os, random, re, shutil, signal, socket, subprocess, sys, threading, time, traceback
+import base64, concurrent.futures, fcntl, http.client, http.server, json, os, pathlib, random, re, shutil, signal, socket, subprocess, sys, threading, time, traceback
 from pretend import *
 from terminal import Terminal
 from senses import *
@@ -10,6 +10,7 @@ from channels import *
 from everyday import *
 from shelves import *
 from arriving import *
+from operations import *
 
 TOOL_SERVER = '''
 import json, sys, os
@@ -77,18 +78,35 @@ def test_a_life_is_erased_only_when_its_name_is_typed_again():
         no = h.run("remove", "ada", stdin="yes\n"); assert no.returncode == 1 and "Nothing was erased." in no.stderr, no
         assert "zebra" in h.run("log", "ada").stdout
         assert h.run("remove", "bob", stdin="bob\n").returncode == 1
+        mine = pathlib.Path(h.path) / "agents/ada"
+        for f in ("back/1-ada/x", "out/1.json"): (mine / f).parent.mkdir(parents=True, exist_ok=True); (mine / f).write_text("zebra")
         # It may still be on its way to rest, and whoever is awake isn't erased.
         for _ in range(20):
             yes = h.run("remove", "ada", stdin="ada\n")
             if yes.returncode == 0: break
             assert "awake" in yes.stderr, yes; time.sleep(0.2)
         assert yes.returncode == 0 and "remembers nothing" in yes.stdout, yes
-        assert "zebra" not in h.run("log", "ada").stdout
+        assert "zebra" not in h.run("log", "ada").stdout and not (mine / "back").exists() and not (mine / "out").exists() and (mine / "settings").exists()
         out = h.run("talk", stdin="what was the word?\n"); assert "Noted." in out.stdout, out
         h.run("stop")
         for folder, _, files in os.walk(h.path + "/store"):
             for f in files: assert b"zebra" not in open(f"{folder}/{f}", "rb").read(), f
     finally: h.run("stop"); h.close()
+
+def test_a_message_that_is_too_long_for_the_model_is_read_piece_by_piece():
+    """The provider says what fits. What doesn't is there to read on, and the next message is answered as ever."""
+    found = []
+    def brain(a):
+        if len(a.all) > 60_000: return 400, "prompt is too long: 210000 tokens > 200000 maximum"
+        last = a.last; cut = re.search(r"more\(call: (\d+), from: (\d+)\)", last) or re.search(r"Go on with from: (\d+)", last)
+        if a.messages[-1]["role"] == "tool" and "NEEDLE" in last: return say("The needle is in it.")
+        if cut and "hi" not in newest(a)[-6:]: found[:] = [cut[1]] if cut.lastindex == 2 else found; return call("more", call=int(found[0]), **{"from": int(cut[cut.lastindex])})
+        return say("hello")
+    h = Home(brain)
+    try:
+        c = h.start(); assert "needle is in it" in c.ask("START " + "hay " * 25_000 + " NEEDLE " + "hay " * 25_000 + " END where is it?")
+        assert c.ask("hi") == "hello" and "START" in h.run("log", "ada").stdout
+    finally: h.close()
 
 def test_a_note_outlives_a_kill():
     def brain(a):
@@ -965,6 +983,9 @@ def test_the_commands_to_look_at_a_life():
         assert "Nothing has all" in h.run("log", "--search", "zebra").stderr
         use = [json.loads(l) for l in h.run("usage", "--json").stdout.splitlines()]; assert len(use) == 1 and use[0]["model"] == "pretend" and use[0]["calls"] == 3 and use[0]["cost"] > 0, use
         assert re.search(r"pretend +3 ", h.run("usage", "ada").stdout)
+        # One of many of its kind has a life of its own, and the money is the same.
+        c = h.start(); c.send(new="ada:case-7"); c.send(to="ada:case-7", say="hello"); c.until("said", "Hello."); c.close()
+        use = [json.loads(l) for l in h.run("usage", "--json").stdout.splitlines()]; assert len(use) == 1 and use[0]["calls"] == 4, use
         assert h.run("memory").stdout == "color: likes blue\n"
         assert h.run("memory", "ada", "note", "color", "wants", "a", "green", "door").returncode == 0; assert h.run("memory").stdout == "color: wants a green door\n"
         h.run("ask", "which door was it?"); assert "wants a green door" in h.provider.asked[-1].all
@@ -1514,6 +1535,11 @@ def test_an_agent_inside_another_program():
                 try: return any("said" in d for d in a(say="fail", key=f"t{i}"))
                 except RuntimeError as e: assert "already awake" in str(e), e; return None
             assert True in list(pool.map(one, range(40)))
+        # What is asked about a life finds it in its own store too, and it can go into a file alone.
+        again = h.run("replay", "ada"); assert again.returncode == 0 and int(again.stdout.split()[0]) > 20, again
+        rows = [json.loads(l) for l in h.run("cost", "ada", "--json").stdout.splitlines()]; assert sum(r.get("calls", 0) for r in rows) > 3 and "turn" in h.run("trace", "ada", "--list").stdout, rows
+        one = h.path + "/../one"; assert h.run("backup", one, "--only", "ada").returncode == 0 and h.run("restore", one, "--only", "ada", "--as", "eve", stdin="yes\n").returncode == 0
+        assert "you: fail" in h.run("log", "eve").stdout and h.run("replay", "eve").returncode == 0
     finally: broker.terminate(); broker.wait(); h.close()
 
 def test_work_that_a_kill_broke_off_goes_on_side_by_side():

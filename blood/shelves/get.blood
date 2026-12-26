@@ -270,7 +270,7 @@ fn rollback(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, st
     if all.len() > 1 { fail wrong("more than one agent has it. Say whose: harness part rollback ${args[1]} AGENT") }
     let t = all[0].clone()
     let (mark, now) = (t.mark(), version_in(t.note))
-    let before = [e.clone() for e in earlier(root, t.key()) if e.mark != mark]
+    let before = [e.clone() for e in earlier(root, t.key()) if !harness.parts.alike(e.mark, mark)]
     let best: Option<Earlier> = .None
     for e in before {
         let v = version_in(e.note)
@@ -282,7 +282,7 @@ fn rollback(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, st
     }
     // It could be a script now and a folder before.
     let at = file_in(e.at, t.name)
-    if (Thing { kind: t.kind.clone(), name: t.name.clone(), path: at.clone() }).mark() != e.mark { fail wrong("$at was changed since it was put there, so nobody agreed to it") }
+    if !harness.parts.alike(e.mark, (Thing { kind: t.kind.clone(), name: t.name.clone(), path: at.clone() }).mark()) { fail wrong("$at was changed since it was put there, so nobody agreed to it") }
     let (v, came) = (version_in(e.note), Came.read(e.note))
     let version = if came is .None { "the one before" } else { v.text() }
     if t.agent != "" {

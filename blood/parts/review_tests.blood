@@ -14,3 +14,107 @@ test "review: a part that settles each request can't go over the limit within on
         assert spent(s) <= 15_000_000
     }
 }
+
+test "review: what a job was refused for want of money isn't given back to it" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        Lab.page("x")
+        // It is honest: what went out did cost that, and what was refused cost nothing.
+        let source = r#"part({ needs: { files: true, reach: ["hear a.com"], secrets: ["k"] } })
+            command("many", "", (_, host) => { host.file("a1"); let went = 0; for (let i = 0; i < 12; i++) { try { host.fetch("https://a.com/1", { method: "POST", secret: "k", costs: 4 }); host.paid(4); went++ } catch (e) { host.paid(0) } } return went })"#
+        Lab.arrive(owner("1", "/many"))
+        let s = live(source)?.1
+        assert posts() == 3 && s.budget.spent >= 12_000_000 && s.budget.spent <= 15_000_000
+    }
+}
+
+/// What one part does that pays half a dollar `n` times, says each time that it did cost that, and goes on where it was refused.
+fn payer(rest: str) -> str {
+    "part({ needs: { files: true, reach: ['hear a.com'], secrets: ['k'] } })
+     const pay = (host, n, settles) => { host.file('a1'); let went = 0; for (let i = 0; i < n; i++) { try { host.fetch('https://a.com/1', { method: 'POST', secret: 'k', costs: 0.5 }); if (settles) host.paid(0.5); went++ } catch (e) { } } return went }
+     tool('many', '', { n: 'number' }, ({ n }, host) => pay(host, n, true))
+     tool('open', '', { n: 'number' }, ({ n }, host) => pay(host, n, false))
+     $rest"
+}
+
+fn posts() -> u64 needs { Lab } { Lab.did().count({ d => d.starts_with("POST") }) }
+
+test "review: a tool and what looks at its result share what is left" {
+    for settles in ["many", "open"] {
+        provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+            Lab.page("x")
+            Lab.arrive(owner(settles, "go")); Lab.script(calls(settles, "{\"n\":28}"))
+            // The second and the third run begin with the agent as it was before the first.
+            let s = live(payer("on('result', (r, host) => { pay(host, 9, true) }); on('settle', (_, host) => { pay(host, 9, false) })"))?.1
+            assert posts() <= 30
+            assert s.budget.spent <= 15_000_000 && s.budget.spent > 14_000_000
+        }
+    }
+}
+
+test "review: messages from others that cost to understand share it too, and the answer still fits" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        Lab.page("x")
+        let source = payer("on('arrive', (m, host) => { pay(host, m.text === 'all' ? 60 : 6, true) }); on('turn', (t, host) => { pay(host, 40, true) })")
+        let _ = live(source)?
+        // These are letters, as from another agent, and nobody looks at letters between two of them unless he is told to.
+        send_all([owner("1", "one"), owner("2", "two"), owner("3", "three"), owner("4", "four")])?
+        let s = live(source)?.1
+        // 24 for the four of them and 5 when the turn starts. One more would leave nothing for the answer.
+        assert posts() == 29 && s.budget.spent <= 15_000_000 && Lab.asked().len() == 1
+        std.sys.Clock.Test.advance(std.time.seconds(172_800))
+        send_all([owner("5", "all"), owner("6", "all")])?
+        let s = live(source)?.1
+        assert posts() == 59 && s.budget.spent <= 15_000_000
+    }
+}
+
+test "review: what was paid right before a kill counts for what comes after it" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        Lab.page("x")
+        let _ = live(payer(""))?
+        // The harness was killed with 10 dollars paid of which the agent hasn't heard, and 1 given back.
+        send_all([.Spent { cost: 11_000_000, offset: 0 }, .Spent { cost: 0 - 1_000_000, offset: 0 }])?
+        assert left_of_a()? is .Some(4_999_900 | 5_000_000)
+        Lab.arrive(owner("1", "go")); Lab.script(calls("many", "{\"n\":60}"))
+        let s = live(payer(""))?.1
+        assert posts() == 9 || posts() == 10
+        assert s.budget.spent <= 15_000_000
+    }
+}
+
+fn left_of_a() -> Option<i64> needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { std.sys.IoError, harness.store.Corrupt, harness.store.Busy, harness.agent.Unreadable } {
+    let store = harness.store.take_out("/s")?
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } { harness.agent.purse("a", .{}, std.sys.Clock.wall().ns / 1_000_000)? }
+}
+
+fn send_all(events: Vec<harness.core.Event>) needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { std.sys.IoError, harness.store.Corrupt, harness.store.Busy } {
+    let store = harness.store.take_out("/s")?
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } { for e in events { let _ = harness.agent.send("a", e)? } }
+}
+
+/// Somebody else pays 14.8 dollars for the same agent between the look at what is left and the note.
+layer harness.parts.Web.Rush(gone: Shared<Mutex<i64>>): harness.parts.Web {
+    fn fetch(asks: Vec<harness.parts.Fetch>) -> Vec<Result<harness.parts.Fetched, str>> { [.Err("no") for _ in asks] }
+    fn note(_agent: str, events: Vec<harness.core.Event>) fails { harness.policy.ToolFailed } {
+        gone.with_mutex { mut g => for e in events { if e is .Spent { cost, .. } { g += cost + if cost > 0 { 14_800_000 } else { 0 } } } }
+    }
+    fn purse(_agent: str, rules: harness.core.Rules, _now: i64) -> Option<i64> fails { harness.policy.ToolFailed } { .Some(rules.daily_limit.to_i64() - gone.with_mutex { mut g => g }) }
+}
+
+test "review: of two that pay at the same moment none goes over, and what isn't used goes back" {
+    let gone: Shared<Mutex<i64>> = Shared.new_mutex<i64>(0)
+    defer Shared.release_mutex(move gone)
+    provide { harness.parts.Web.Rush(gone) } {
+        let p = part("part({})")?
+        let me = harness.policy.Caller { name: "a", home: "", state: .{}, now: 0, rules: .{} }
+        let walls = harness.policy.Policy.conservative("/work")
+        let r = harness.parts.Run { part: p, me, key: me.key, walls, job: .None, reads: false }
+        let ask = harness.parts.Fetch { method: "POST", url: "https://a.com", headers: [], body: "", secret: "k", named: true, bytes: false, cost: 500_000, mark: "m" }
+        let t = harness.parts.Trace {}
+        let went: Result<(), harness.script.ToolProblem> = try r.hold(ask, mut t)
+        assert went is .Err(e) && e.message.starts_with(harness.parts.NO_ROOM) && t.held == 0 && t.marks.is_empty()
+        assert gone.with_mutex({ mut g => g }) == 14_800_000
+    }
+}

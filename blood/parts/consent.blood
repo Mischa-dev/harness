@@ -95,6 +95,6 @@ pub fn agreed_text(all: Vec<Agreed>) -> str {
 
 /// The one about the files with this mark, or else the newest: what is here was changed by hand since.
 pub fn agreed_here(all: Vec<Agreed>, mark: str) -> Agreed {
-    for a in all { if mark != "" && a.mark.starts_with(mark) { return a.clone() } }
+    for a in all { if alike(a.mark, mark) { return a.clone() } }
     if all.is_empty() { Agreed {} } else { all[0].clone() }
 }

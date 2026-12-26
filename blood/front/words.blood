@@ -32,11 +32,13 @@ function inline(text) {
   if (at < text.length) out.push(text.slice(at));
   return out;
 }
-// Where a link goes is always there to read.
+// Where a link goes is always there to read. Only words that are an address themselves say it, if a browser would go to the same place for
+// them. Anything else that has the name in it, such as another name, doesn't, and neither do letters that only look like it.
+const place = to => { try { return new URL(to).host; } catch { return ""; } };
 function link(to, words) {
-  let host; try { host = new URL(to).host; } catch { return [words]; }
+  const host = place(to); if (!host) return [words];
   const a = make("a", {href: to, target: "_blank", rel: "noopener noreferrer", textContent: words});
-  return words.includes(host) ? [a] : [a, ` (${host})`];
+  return /^(https?:\/\/)?[^\s@\\]+$/i.test(words) && words.toLowerCase().includes(host) && place(/^https?:/i.test(words) ? words : "https://" + words) === host ? [a] : [a, ` (${host})`];
 }
 
 function markdown(text) {

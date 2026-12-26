@@ -452,6 +452,23 @@ def test_a_repository_gets_no_further_than_its_address_and_not_much_room():
         large = repo + "/objects/pack/tmp_pack_x"; open(large, "w").close(); os.truncate(large, 1 << 30); s.part("add", "near/dice", yes="yes\n"); assert not os.path.exists(large) and "six" in s.read("parts/dice.js")
     finally: web.shutdown(); web.server_close(); s.close()
 
+def test_a_home_with_the_short_marks_of_before_goes_on_as_it_was():
+    s = _Shelves(agents=["bo"])
+    try:
+        s.write("dice.js", _script()); s.part("publish", "dice.js", "--to", "tools"); s.part("shelf", "add", "tools"); s.part("add", "dice", yes="yes\n"); s.part("add", "dice", "bo", yes="yes\n")
+        s.write("dice.js", _script(says="two")); s.part("publish", "dice.js", "--to", "tools"); s.part("update", "dice", yes="yes\n"); s.part("off", "dice", "bo"); full = s.mark("ada", "dice")
+        def short(text): return re.sub(r"\b([0-9a-f]{24})[0-9a-f]{40}(?:-([0-9a-f]{12})[0-9a-f]{52})?\b", lambda m: m[1] + ("-" + m[2] if m[2] else ""), text)
+        for f in ["agents/ada/settings", "agents/bo/settings", "parts/dice.agreed"] + ["shelf/earlier/dice/" + d + "/" + n for d in os.listdir(s.h.path + "/shelf/earlier/dice") for n in ("mark", "agreed")]:
+            text = s.read(f); open(s.h.path + "/" + f, "w").write(short(text)); assert short(text) != text, f
+        # Nothing is wrong with it, nobody is asked again, and what was agreed to is still known.
+        out = s.part("audit"); assert "Nothing is wrong" in out, out
+        assert "?" not in s.part("update", "dice") and "dice is on for bo" in s.part("on", "dice", "bo") and s.mark("bo", "dice") == full
+        s.part("off", "dice", "bo"); assert "stays the same" in s.part("rollback", "dice") and "six" in s.read("parts/dice.js") and s.mark("bo", "dice") == "off " + full; out = s.part("audit"); assert "Nothing is wrong" in out, out
+        out = s.part("update", "dice", yes="yes\n"); assert "new  " not in out and s.mark("ada", "dice") == full, out
+        # Two marks of which one is short.
+        s.h.edit("agents/ada/settings", lambda a: a.replace(full, "0" * 24 + "-" + "1" * 12 + " " + short(full))); assert "?" not in s.part("update", "dice") and len(s.mark("ada", "dice").split()) == 1
+    finally: s.close()
+
 if __name__ == "__main__":
     import sys, e2e
     e2e.main(globals().copy(), sys.argv[1:])

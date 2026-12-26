@@ -162,7 +162,8 @@ priv fn look(p: Part, walls: harness.policy.Policy, what: str, name: str, input:
     needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } fails { Broken } {
     let me = nobody()
     let t = Trace {}
-    let value = Run { part: p, me, key: me.key, walls, job: .None, reads: true }.play(what, name, input, mut t) catch { b => fail b.without_outside(p, input, t) }
+    let none: Vec<str> = []
+    let value = Run { part: p, me, key: me.key, walls, job: .None, reads: true, came: .Some(none) }.play(what, name, input, mut t) catch { b => fail b.without_outside(p, input, t) }
     let raw = t.outside && !is_plain(json(value), p.source, t.known(input))
     (value, raw)
 }
@@ -265,9 +266,9 @@ struct Quick {
 }
 
 /// Runs something of a part that has to answer at once. `raw` input has outside words in it, which count from the start.
-fn quick(p: Part, walls: harness.policy.Policy, what: str, name: str, input: str, me: harness.policy.Caller, raw: bool) -> Quick needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } fails { Broken } {
+fn quick(p: Part, walls: harness.policy.Policy, what: str, name: str, input: str, me: harness.policy.Caller, raw: bool, came: Vec<str> = []) -> Quick needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } fails { Broken } {
     let t = Trace { outside: raw }
-    let value = Run { part: p, me, key: me.key, walls, job: .None, reads: false }.play(what, name, input, mut t)?
+    let value = Run { part: p, me, key: me.key, walls, job: .None, reads: false, came: .Some(came) }.play(what, name, input, mut t)?
     Quick { value, events: t.events, outside: t.outside, beside: t.beside }
 }
 

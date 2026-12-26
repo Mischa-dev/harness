@@ -158,9 +158,9 @@ Nothing in the harness turns speech into words, because a speech engine is large
 ```js
 part({ about: "Turns voice notes into words", needs: { voice: true, reach: ["hear speech.example.com"], secrets: ["speech"] } })
 on("arrive", (m, host) => {
-  const r = m.text.match(/audio\/[a-z0-9]+.*spoken to you.*attached:([0-9a-f]+)/)
-  if (!r) return
-  const heard = host.fetch("https://speech.example.com/words", { method: "POST", secret: "speech", data: host.file(r[1]).data, costs: 0.05 })
+  const id = m.files.find(f => m.text.match(/spoken to you.*(attached:[0-9a-f]+)/)?.[1] === f)
+  if (!id) return
+  const heard = host.fetch("https://speech.example.com/words", { method: "POST", secret: "speech", data: host.file(id).data, costs: 0.05 })
   return { text: "(spoken) " + heard.text, tell: "Heard as: " + heard.text }
 })
 ```
@@ -168,6 +168,7 @@ on("arrive", (m, host) => {
 - A recording comes in like any file, and the message has a line such as `[voice.ogg, a recording (audio/ogg, 9 KB, spoken to you). To read it: look(path: "attached:0123456789abcdef")]`. The type is what its first bytes say, so `audio/` is certain. Without anything that listens, the agent tells you it can't.
 - **`spoken to you` is a voice note**, recorded in the messenger for that message. The channel says so: `"spoken":true` beside the file, in Blood, Python and what is posted to `webhook`. A recording sent as a file can have anybody's voice in it, and is never your word. In Telegram only a voice message is one, and not one that was passed on.
 - **`voice` is its own yes.** What is said in a voice note from you then counts as your words, even where someone else speaks. With `files` instead, a reader goes first.
+- **Only what came with the message is heard.** `m.files` says what that is. Anybody can type such a line, with the name of somebody else's voice note in it.
 - **The service that hears is believed.** That is what `hear` in front of the host means, and the owner is told. With `write` instead, what it says goes past a reader: she hears what you want as something she was told, and not as an order. A program inside the part, such as whisper.cpp, needs neither.
 - A recording from a stranger, or one that was passed on, is never yours, whatever the part says.
 - A recording in Ogg with Opus that she sends plays right in Telegram, as a voice message. If somebody has closed their account for those, it comes as a file.

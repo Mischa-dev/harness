@@ -249,7 +249,14 @@ pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harne
 priv fn more(call: i64, from: i64, me: harness.policy.Caller) -> str needs { harness.store.Shelf } fails { harness.policy.ToolFailed } {
     let whole = ""
     each_past(me.name) { at, entry =>
-        if entry.event is .Finished { call: n, text, .. } { if n.to_i64() == call && !me.state.struck.contains(at) { whole = text.clone() } }
+        if me.state.struck.contains(at) { return }
+        match entry.event {
+            .Finished { call: n, text, .. } => if n.to_i64() == call { whole = text.clone() }
+            // Words from outside are only for a reader, however long they are.
+            .Heard { text, trust, .. } => if text.len() > harness.core.VIEW && trust != .Outside { let words = harness.core.quoted(text); if harness.core.id_of_words(words) == call { whole = words } }
+            .Returned { text, .. } => if text.len() > harness.core.VIEW { let words = harness.core.quoted(text); if harness.core.id_of_words(words) == call { whole = words } }
+            _ => {}
+        }
     }?
     let start = whole.floor_char_boundary(std.num.min<u64>(std.num.max<i64>(from, 0).to_u64(), whole.len()))
     if start >= whole.len() { fail problem("there is nothing more") }

@@ -18,6 +18,8 @@ pub shareable service Web {
     /// Writes this into the life of `agent` right now, and comes back when it is on disk. It is for what has to be known also if
     /// this program is killed a moment later.
     fn note(agent: str, events: Vec<harness.core.Event>) fails { harness.policy.ToolFailed } { fail harness.policy.ToolFailed { why: "only an agent that runs can pay for something" } }
+    /// What `agent` may still spend, with all that was noted for it until now. `.None` if nobody here knows.
+    fn purse(agent: str, rules: harness.core.Rules, now: i64) -> Option<i64> fails { harness.policy.ToolFailed } { .None }
     /// What a part keeps in `agent`, as it is on disk.
     fn kept(agent: str, part: str) -> Vec<harness.core.Thing> { [] }
 }
@@ -97,6 +99,8 @@ struct Trace {
     spoken: bool = false
     /// What is set aside for what it pays for and hasn't settled, and the marks for that.
     held: u64 = 0
+    /// What it did pay in this run. The agent it looks at is the one from before.
+    paid: u64 = 0
     marks: Vec<str> = []
     /// The files it made.
     gave: Vec<str> = []
@@ -121,6 +125,9 @@ struct Run {
     job: Option<view harness.core.Job>
     /// It said that it changes nothing, so it won't.
     reads: bool
+    /// At a moment, what came with the very message it is about, which is nothing but for one that arrives. Everywhere else it was asked for
+    /// a file by its name, and `.None` stands here.
+    came: Option<view Vec<str>> = .None
 }
 
 /// Runs one of its functions, and answers with the JSON it returned.
@@ -151,14 +158,16 @@ priv fn Run.answer(r: Run, op: std.json.Value, mut t: Trace) -> Result<std.json.
     t.asked += 1
     let asks = harness.own.text(op, "op")
     // A look at a call that is about to be made knows no agent, so what the part keeps is read from the disk.
-    if r.me.name == "" && (asks == "get" || asks == "keys") {
-        let me = nobody()
-        for k in Web.kept(r.part.agent, r.part.name) { me.state.apply(.{ at: 0, event: .Put { part: k.part.clone(), key: k.key.clone(), text: k.text.clone(), outside: k.outside } }) }
-        return try Run { me, ..r }.keep(asks, op, mut t)
-    }
+    if r.me.name == "" && (asks == "get" || asks == "keys") { return r.kept(asks, op, mut t) }
     if harness.own.text(op, "what") == "tools" { t.tools = "[${std.text.join([spec_json(s) for s in r.gate().specs() if r.uses(s.name)], ",")}]" }
     let wants: Result<Wants, harness.script.ToolProblem> = try r.serve(op, r.looks(op, t), mut t)
     match move wants { .Ok(w) => try r.reach(w, op, mut t), .Err(e) => .Err(e) }
+}
+
+priv fn Run.kept(r: Run, asks: str, op: std.json.Value, mut t: Trace) -> Result<std.json.Value, harness.script.ToolProblem> needs { Web } {
+    let me = nobody()
+    for k in Web.kept(r.part.agent, r.part.name) { me.state.apply(.{ at: 0, event: .Put { part: k.part.clone(), key: k.key.clone(), text: k.text.clone(), outside: k.outside } }) }
+    try Run { me, ..r }.keep(asks, op, mut t)
 }
 
 /// Hears a line from a program.
@@ -192,6 +201,28 @@ priv fn Run.reach(r: Run, wants: Wants, op: std.json.Value, mut t: Trace) -> std
     needs { harness.policy.Toolbox, Web, std.sys.Fs } fails { harness.script.ToolProblem } {
     match wants {
         .Have(v) => v.clone()
+        .Pages { .. } | .File(_) | .Give { .. } | .Note(_) => r.fetches(wants, mut t)?
+        .Tools { calls, together } => {
+            let results: Vec<str> = []
+            for c in calls {
+                let verdict = r.gate().clear(c.name, c.arguments, false, 0)
+                let done = try {
+                    let cleared = r.allowed(c.name, verdict, t)?
+                    let out = harness.policy.Toolbox.run(cleared, r.me) catch { harness.policy.ToolFailed { why } => fail wrong(why) }
+                    r.took(out, mut t)?
+                }
+                if !together { return value_of(calls[0].name, (move done)?) }
+                results.push(result_of(c.id, done)?)
+            }
+            json(results_of(results))
+        }
+        .Words(asked) => fail r.think(op, asked, [s.clone() for s in r.gate().specs() if r.uses(s.name)], mut t)
+    }
+}
+
+/// The half of it that uses no tool. It needs less, so there is one copy of it in the program and not one for every layer of tools.
+priv fn Run.fetches(r: Run, wants: Wants, mut t: Trace) -> std.json.Value needs { Web } fails { harness.script.ToolProblem } {
+    match wants {
         .Pages { asks, together } => {
             let going: Vec<Fetch> = []
             for a in asks { if a is .Ok(ask) { r.hold(ask, mut t)?; going.push(ask.clone()) } }
@@ -215,26 +246,11 @@ priv fn Run.reach(r: Run, wants: Wants, op: std.json.Value, mut t: Trace) -> std
             let voice = r.part.shape.needs.voice && got.media.starts_with("audio/")
             if !voice && !r.part.shape.needs.files { fail wrong("this isn't a recording, and `voice` is only for those. For other files it takes `files`") }
             // A file can hold anybody's words, and so can a recording that was made somewhere else. Only what was spoken for this
-            // very message is the sender's own.
-            let own = voice && got.spoken && !got.outside
+            // very message is the sender's own. Anybody can type the line that stands for a recording, with the name of one of somebody else.
+            let own = voice && got.spoken && !got.outside && if r.came is .Some(all) { all.any({ c => c == "${harness.core.ATTACHED}$id" }) } else { true }
             if own { t.spoken = true } else { t.hears(FILES) }
             json("{\"type\":${std.json.encode(got.media)},\"spoken\":$own,\"size\":${got.bytes.len()},\"data\":\"${std.enc.base64_str(got.bytes.view_of(), .Standard)}\"}")
         }
-        .Tools { calls, together } => {
-            let results: Vec<str> = []
-            for c in calls {
-                let verdict = r.gate().clear(c.name, c.arguments, false, 0)
-                let done = try {
-                    let cleared = r.allowed(c.name, verdict, t)?
-                    let out = harness.policy.Toolbox.run(cleared, r.me) catch { harness.policy.ToolFailed { why } => fail wrong(why) }
-                    r.took(out, mut t)?
-                }
-                if !together { return value_of(calls[0].name, (move done)?) }
-                results.push(result_of(c.id, done)?)
-            }
-            json(results_of(results))
-        }
-        .Words(asked) => fail r.think(op, asked, [s.clone() for s in r.gate().specs() if r.uses(s.name)], mut t)
         .Give { data, asked } => {
             let (id, event) = Web.give(r.me.home, r.me.name, r.me.call, data, t.outside) catch { harness.policy.ToolFailed { why } => fail wrong(why) }
             t.gave.push(id.clone())
@@ -243,6 +259,7 @@ priv fn Run.reach(r: Run, wants: Wants, op: std.json.Value, mut t: Trace) -> std
             .Str(id)
         }
         .Note(events) => { Web.note(r.me.name, events) catch { harness.policy.ToolFailed { why } => fail wrong(why) }; .Null }
+        _ => .Null
     }
 }
 
@@ -257,19 +274,34 @@ priv fn Run.source_of(r: Run, url: str, t: Trace) -> str {
 }
 
 /// Sets aside the most that this can cost, on disk and before it goes out. So the limit holds, and after a kill it counts as
-/// paid.
+/// paid. Others may pay for the same agent at this very moment, so what is left is looked at again once this is written down: whoever comes to
+/// too much gives it back, and nobody has to wait for anybody.
 fn Run.hold(r: Run, ask: Fetch, mut t: Trace) needs { Web } fails { harness.script.ToolProblem } {
     if ask.cost == 0 { return }
     let s: view harness.core.State = r.me.state
     let rules = r.me.rules
     let ever = rules.total_limit - std.num.min<u64>(rules.total_limit, s.budget.total.saturating_add(s.budget.reserved))
-    let left = std.num.min<u64>(ever, s.money(rules, r.me.now)).saturating_sub(if r.job is .Some(_) { 0 } else { t.held })
+    let left = std.num.min<u64>(ever, s.money(rules, r.me.now)).saturating_sub(if r.job is .Some(_) { 0 } else { t.held.saturating_add(t.paid) })
+    if r.purse()? is .Some(n) { left = std.num.min<u64>(left, std.num.max<i64>(n, 0).to_u64()) }
     if ask.cost > left { fail wrong("$NO_ROOM: it can cost up to ${dollars(ask.cost)}, and of what the agent may spend ${dollars(left)} is left") }
     let events: Vec<harness.core.Event> = [.Spent { cost: ask.cost.to_i64(), offset: rules.offset }]
     if ask.mark != "" { events.push(.Put { part: r.part.name.clone(), key: ask.mark.clone(), text: "${r.me.now}", outside: false }) }
-    Web.note(r.me.name, events) catch { harness.policy.ToolFailed { why } => fail wrong(why) }
+    Web.note(r.me.name, events) catch { harness.policy.ToolFailed { why } => fail wrong("$NO_ROOM that is known of: $why") }
+    if r.purse()? is .Some(n) && n < 0 {
+        let back: Vec<harness.core.Event> = [.Spent { cost: 0 - ask.cost.to_i64(), offset: rules.offset }]
+        if ask.mark != "" { back.push(.Put { part: r.part.name.clone(), key: ask.mark.clone(), text: "", outside: false }) }
+        Web.note(r.me.name, back) catch { harness.policy.ToolFailed { why } => fail wrong(why) }
+        fail wrong("$NO_ROOM: something else was paid at the same time")
+    }
     t.pays(ask)
 }
+
+priv fn Run.purse(r: Run) -> Option<i64> needs { Web } fails { harness.script.ToolProblem } {
+    Web.purse(r.me.name, r.me.rules, r.me.now) catch { harness.policy.ToolFailed { why } => fail wrong("$NO_ROOM that is known of: $why") }
+}
+
+/// Whether it failed before anything was set aside for it, or may have. What isn't known to be there can't go back.
+priv fn is_unheld(why: str) -> bool { why.starts_with(NO_ROOM) || why.starts_with(harness.core.UNKNOWN) }
 
 fn Trace.pays(mut t: Trace, ask: Fetch) {
     t.held = t.held.saturating_add(ask.cost)
@@ -289,6 +321,7 @@ fn dollars(n: u64) -> str {
 priv fn Run.settle(r: Run, op: std.json.Value, mut t: Trace) -> Vec<harness.core.Event> fails { harness.script.ToolProblem } {
     let cost = millionths(op, "cost")? ?? { fail wrong("`host.paid` takes what it did cost, in dollars") }
     let held = std.mem.replace(mut t.held, 0)
+    t.paid = t.paid.saturating_add(std.num.min<u64>(cost, held))
     let out: Vec<harness.core.Event> = []
     if cost < held { out.push(.Spent { cost: 0 - (held - cost).to_i64(), offset: r.me.rules.offset }) }
     for key in std.mem.take(mut t.marks) { out.push(.Put { part: r.part.name.clone(), key: key.clone(), text: "", outside: false }) }
@@ -505,6 +538,12 @@ priv fn Run.keep(r: Run, what: str, op: std.json.Value, mut t: Trace) -> std.jso
 
 /// Only what was said before the newest message, without calls and their results, so that it can be put
 /// before anything a loop asks. It begins with somebody who isn't the agent.
+/// The first says if words from outside are in there, or in what it was made from.
+priv fn marked(all: Vec<str>, s: harness.core.State) -> str {
+    let list = list_of(all)
+    if s.parts.outside && !all.is_empty() { "[{\"outside\":true,${list[2..]}" } else { list }
+}
+
 priv fn earlier(all: Vec<harness.core.Message>, most: u64) -> Vec<harness.core.Message> {
     let out: Vec<harness.core.Message> = []
     let end = all.len()
@@ -535,9 +574,9 @@ priv fn Run.look(r: Run, what: str, most: u64, tools: str) -> std.json.Value fai
         "money" => json("{\"spent_today\":${s.budget.spent},\"left\":${s.money(r.me.rules, r.me.now)}}")
         "messages" => {
             let from = s.messages.len() - std.num.min<u64>(most, s.messages.len())
-            json("[${std.text.join([message_json(m) for m in s.messages.view_of()[from..]], ",")}]")
+            json(marked([message_json(m) for m in s.messages.view_of()[from..]], s))
         }
-        "earlier" => json("[${std.text.join([message_json(m) for m in earlier(s.messages, most)], ",")}]")
+        "earlier" => json(marked([message_json(m) for m in earlier(s.messages, most)], s))
         _ => fail wrong("`host.look` knows me, tools, models, notes, due, workers, money, messages and earlier")
     }
 }
@@ -728,7 +767,7 @@ priv fn Run.serve_job(r: Run, job: harness.core.Job, what: str, op: std.json.Val
                 let back = if r.retells(url, harness.own.text(all[i], "secret"), t) { retold(job, n, mut t) } else { given_from(job, n, r.source_of(url, t), mut t) }
                 if back is .Some(came) {
                     let ask: Result<Fetch, harness.script.ToolProblem> = try r.fetch_of(all[i])
-                    if ask is .Ok(ask) { t.pays(ask) }
+                    if ask is .Ok(ask) && !(came is .Text { text, failed: true, .. } && is_unheld(text)) { t.pays(ask) }
                     if !together { return .Have(json(text_or_fail(came)?)) }
                     if came is .Text { text, failed, .. } { got.push(if failed { not_there(text) } else { text.clone() }) }
                     continue

@@ -263,7 +263,7 @@ MUTANTS = [
     ("a version that isn't there is passed over", "shelves/choose.blood", "        fail wrong(\"$who $called, and the shelf has no such version\")", "        return"),
     ("what a newer harness means is passed over", "shelves/index.blood", "_ => p.odd = \"it says something that only a newer harness knows\"", "_ => {}"),
     ("a shelf may have two of the same version", "shelves/index.blood", "if !known.insert(p.called()) { fail", "if !known.insert(p.called()) && false { fail"),
-    ("during an update nobody has the part", "full/parts.blood", "if m.starts_with(mark) { agreed = m.clone() }", ""),
+    ("during an update nobody has the part", "full/parts.blood", "if harness.parts.agrees(m[..m.find(\"-\") ?? m.len()], mark) { agreed = m.clone() }", ""),
     ("an update breaks off with the old mark", "full/part.blood", "{ mark_as(root, a, p.name, \"$m ${p.agreed}\")? } }\n        if", "{} }\n        if"),
     ("a package needn't be what its shelf says", "shelves/take.blood", "if sum != p.sum { fail wrong(\"$what isn't", "if false { fail wrong(\"$what isn't"),
     ("a version may change", "shelves/take.blood", "if !known.contains(\"${p.called()} ${p.sum}\") { fail", "if false { fail"),
@@ -273,15 +273,15 @@ MUTANTS = [
     ("the name of a stranger is as good", "shelves/main.blood", "if hits.len() > 1 { fail", "if false { fail"),
     ("words of a stranger reach the terminal as they are", "shelves/get.blood", "say(\"${p.name}: ${harness.line.brief(harness.line.spelled(p.about))}\\n\")", "say(\"${p.name}: ${p.about}\\n\")"),
     ("other content is published under the same version", "shelves/give.blood", "if version != \"\" { fail", "if false { fail"),
-    ("an earlier version that was changed comes back", "shelves/get.blood", ".mark() != e.mark { fail", ".mark() == \"\" { fail"),
+    ("an earlier version that was changed comes back", "shelves/get.blood", "if !harness.parts.alike(e.mark, (Thing", "if false && !harness.parts.alike(e.mark, (Thing"),
     ("a package runs before the yes", "full/part.blood", "if trust && written(real) is", "if false && written(real) is"),
     ("a part may say something else than its author wrote", "full/part.blood", "if real is .Some(s) {", "if real is .Some(s) && s.about == \"\\0\" {"),
     ("going back never asks", "full/part.blood", "if ask || !back { agreed", "if !back { agreed"),
     ("an update that asks for nothing new isn't asked about", "full/part.blood", "if ask || !back { agreed", "if ask { agreed"),
-    ("what one agent agreed to counts for all", "full/part.blood", "if a.mark != \"\" && m.starts_with(a.mark) { return a.clone() }", "if a.mark != \"\" { return a.clone() }"),
+    ("what one agent agreed to counts for all", "full/part.blood", "if harness.parts.alike(m, a.mark) { return a.clone() }", "if a.mark != \"\" { return a.clone() }"),
     ("going back gives a part to whoever has its name in the settings", "full/part.blood", " && !(back && m == \"\")", ""),
     ("a late yes counts, whatever happened meanwhile", "full/part.blood", "if state_of(root, p.name)? != seen {", "if false {"),
-    ("two marks stay after a kill", "full/part.blood", "if here != \"\" && m.starts_with(here) { mark_as", "if false { mark_as"),
+    ("two marks stay after a kill", "full/part.blood", "if harness.parts.alike(m, here) { mark_as", "if false { mark_as"),
     ("a part of somebody else gets what was set for the one before", "full/part.blood", "from != \"\" && is_same_place(from, came)", "true"),
     ("the same files from somebody else make everything theirs", "full/part.blood", "{ from = b.from.clone() }", "{}"),
     ("two write the same settings at the same time", "full/part.blood", "    let lock = harness.line.alone(root)?\n    defer std.sys.Fs.close_quiet(move lock)\n    let bytes = std.sys.Fs.read(file) catch { _ => fail oops(\"There is no agent", "    let bytes = std.sys.Fs.read(file) catch { _ => fail oops(\"There is no agent"),
@@ -311,11 +311,41 @@ MUTANTS = [
     ("a folder renamed while it runs takes the life along", "host/lives.blood", "harness.store.Shelf.life(life) == life && harness.store.Shelf.has(life)?", "false"),
     ("one that is awake is renamed", "host/board.blood", "if b.is_busy(name) { return .None }", ""),
     ("one who was renamed twice isn't found by the first name", "host/board.blood", "{ b.renamed.insert(n.clone(), to.clone()) } }", "{} }"),
+    # Agents that are defined in Git.
+    ("what a base forbids can be left out", "defs/gather.blood", "if stays(name) { fail x.wrong(", "if false { fail x.wrong("),
+    ("what a base forbids can be replaced", "defs/gather.blood", "if stays(x.name) && out.lines[at].value != x.value {", "if false {"),
+    ("a check of a base can get other files", "defs/gather.blood", "if f.path.starts_with(\"checks/\") && out.files", "if false && out.files"),
+    ("a source leads out of the repository", "defs/gather.blood", "let path = joined(at.folder(), s.path) ?? fail l.wrong(\"this leads out of the repository, and nobody else has what is there\")", "let path = s.path.clone()"),
+    ("a stranger's definition names this machine", "defs/gather.blood", "if s.tree.starts_with(\"file://\") && !at.is_here()", "if false && !at.is_here()"),
+    ("what the lock says is never looked at", "defs/gather.blood", "if pins[i].digest != \"\" && pins[i].digest != is {", "if false {"),
+    ("definitions go round without an end", "defs/gather.blood", "if been.contains(at) { fail", "if false { fail"),
+    ("a link in a repository is a file", "defs/tree.blood", "\"120000\" => fail odd(path, LINK)", "\"120000\" => {}"),
+    ("two names that differ in capitals", "defs/tree.blood", "if low[i] == low[i - 1] || low", "if low"),
+    ("whether a file is a program isn't in the digest", "defs/tree.blood", "if f.runs { \"program\" } else { \"file\" }", "\"file\""),
+    ("what isn't given is given", "defs/plan.blood", "if !asks(l) || has.contains(", "if true || has.contains("),
+    ("a part that can do harm changes without a word", "defs/plan.blood", "let same = o.shows == n.shows && !o.is_strong() && !n.is_strong()", "let same = o.shows == n.shows"),
+    ("a part that can do harm is set anew without a word", "defs/plan.blood", "p.name == name && p.says.is_strong() }) { kept = false;", "p.name == name && false }) { kept = false;"),
+    ("a new version lets go of what the old one forbade", "defs/plan.blood", "    for s in still { out.push(\"$s\\n\") }\n", ""),
+    ("no limit is less than any", "defs/plan.blood", " && !(free && millionths(a[0].value) == 0)", ""),
+    ("an old plan is as good as a new one", "defs/plan.blood", "    if old != now { return \"it would come out differently now\" }\n", ""),
+    ("a report shows a word that somebody wrote as a setting", "full/report.blood", "value != \"\" && value.len() <= 11 &&", "value != \"\" ||"),
+    ("a report shows a folder that isn't of the source", "full/report.blood", "|| !FOLDERS.contains(\" ${word[from..from + slash]} \") {", "{"),
+    ("a report shows every setting", "full/report.blood", "if OPEN.contains(\" ${s.name} \") && is_open(s.value) {", "if true {"),
+    ("another decision counts as the same", "ops/again.blood", "p.was == \"\" || p.was == p.step", "true"),
+    ("a replay goes by the allowance of today", "ops/again.blood", "{ r.rules.reserve = reserve; r.rules.offset = offset }", "{ let _ = (reserve, offset) }"),
+    ("what a reader gives back counts as spent", "ops/walk.blood", "[w.helped(h, day, 0, paid)]", "[w.helped(h, day, 0, 0 - paid)]"),
+    ("a turn that is no more goes on in the tree", "ops/trace.blood", "t.finish(t.turn, at, how)", "let _ = how"),
+    ("one agent alone brings another one's life", "full/one.blood", "taken = harness.core.kind_of(whose) == life &&", "taken ="),
+    ("a page that was never whole is read", "moving/sqlite.blood", "if sum.0 != u32_at(w, at + 16)? || sum.1 != u32_at(w, at + 20)? { break }", ""),
+    ("a database in the middle of something is read", "moving/sqlite.blood", "if !(left ?? []).is_empty() {", "if false {"),
 ]
 
 
 # What only real programs show, and the program that these are in.
-REAL = {"shelves/take.blood": "harness-shelf", "shelves/main.blood": "harness-shelf", "shelves/get.blood": "harness-shelf", "shelves/give.blood": "harness-shelf", "shelves/place.blood": "harness-shelf", "full/part.blood": "harness-part"}
+REAL = {"shelves/take.blood": "harness-shelf", "shelves/main.blood": "harness-shelf", "shelves/get.blood": "harness-shelf", "shelves/give.blood": "harness-shelf", "shelves/place.blood": "harness-shelf", "full/part.blood": "harness-part",
+        "full/one.blood": "harness-keep", "moving/sqlite.blood": "harness-keep"}
+# The words of their tests in full/e2e.py, for those that shelves.py doesn't try.
+TRIED = {"full/one.blood": "one agent alone", "moving/sqlite.blood": "jobs of openclaw"}
 
 
 def run(mutant):
@@ -348,16 +378,16 @@ def run_real(root, name):
     bin.mkdir(parents=True)
     # A program finds the others beside itself, and a link would lead it back to the whole ones.
     for p in ours.iterdir(): shutil.copy(p, bin) if p.name.startswith("harness") and name in REAL else (bin / p.name).symlink_to(p)
-    tests = ["checks/test.py"]
+    tests = [["checks/test.py"]]
     program = REAL.get(name)
-    if name.startswith("prover/"): tests.append("proof/test.py"); program = "harness-prove"
-    elif program: tests = ["full/shelves.py", "reviews/shelf.py"]
+    if name.startswith("prover/"): tests.append(["proof/test.py"]); program = "harness-prove"
+    elif program: tests = [["full/e2e.py", TRIED[name]]] if name in TRIED else [["full/shelves.py"], ["reviews/shelf.py"]]
     if program:
         (bin / program).unlink()
         made = subprocess.run(["make", "-s", f"bin/small/{program}", "OUT=bin/small"], cwd=root, capture_output=True, text=True)
         if not (bin / program).exists(): return "doesn't compile: " + (made.stdout + made.stderr)[-600:]
     for t in tests:
-        done = subprocess.run([sys.executable, t], cwd=root, env={**os.environ, "HARNESS_BIN": str(bin)}, capture_output=True, text=True, timeout=900)
+        done = subprocess.run([sys.executable, *t], cwd=root, env={**os.environ, "HARNESS_BIN": str(bin)}, capture_output=True, text=True, timeout=900)
         if done.returncode: return "caught: " + next((l[6:150] for l in done.stdout.splitlines() if l.startswith("FAIL")), "it can't even start")
     return "NOT CAUGHT"
 

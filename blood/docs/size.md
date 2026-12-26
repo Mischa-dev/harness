@@ -4,9 +4,9 @@ The baseline is commit `fbd3f19`. `python3 tools/gate.py --exact` measures all o
 
 | File | Baseline | Now | First budget | Second | Budget now |
 | --- | --- | --- | --- | --- | --- |
-| `tiny`, the smallest agent | 741 KB | 873 KB | +2% | +9% | +18.5% |
-| `libharness.so` | 854 KB | 1,001 KB | +2% | +9% | +18% |
-| `harness`, the standard program | 1,951 KB | 2,453 KB | +5% | +15% | +26% |
+| `tiny`, the smallest agent | 741 KB | 810 KB | +2% | +9% | +18.5% |
+| `libharness.so` | 854 KB | 935 KB | +2% | +9% | +18% |
+| `harness`, the standard program | 1,951 KB | 2,273 KB | +5% | +15% | +26% |
 | `broker` | 172 KB | 181 KB | +2% | +2% | +6% |
 
 **The budgets for size weren't kept, six times.** They were raised by hand, and this is what for. All budgets for running, waiting, writing and requests are the ones from the beginning or tighter, except these: the first request may be 16% larger instead of 2, for `move`, `wait_for` and a question asked of a file, and memory at rest with its share of code, and the start of `harness`, follow its size.
@@ -47,7 +47,7 @@ Sixth raise, for `tiny` and the library, after the final judgement ([journal](jo
 - **Seven repairs to what an agent is told about its own past, 7 KB.** On open tasks with labels to print, 1 of 4 lives ended well before and 6 of 8 since. On the way the search for rule words, which was 13% of
   a turn, was made to look at first letters only. So a turn is cheaper than before all of these raises: 256,520 instructions, and 260,725 in the baseline.
 
-What runs only while someone uses it is a program of its own: `chat` 874 KB, `web` 345, `harness-part` 1,671, `harness-keep` 1,213, `harness-shelf` 854, `harness-prove` 612, `telegram` 488, `webhook` 500. Everything an installation can have is over its budget of 6.55 MB: [the proposal](budget-proposal.md) says by how much and why. `harness-desk`, 743 KB, is not in that sum: nobody has to install it.
+What runs only while someone uses it is a program of its own: `chat` 874 KB, `web` 345, `harness-part` 1,671, `harness-keep` 1,213, `harness-shelf` 854, `harness-prove` 612, `harness-agent` 832, `telegram` 488, `webhook` 500. Everything an installation can have is over its budget of 6.55 MB: [the proposal](budget-proposal.md) says by how much and why. `harness-desk`, 743 KB, is not in that sum: nobody has to install it.
 
 What the raises did not cost, from `tools/gate.py --exact`:
 
@@ -78,17 +78,54 @@ What was tried to get it back: one path through the layers instead of three (−
 
 `harness`, `harness-part` and the sum were over their budgets before. No budget was changed. `harness-shelf` has its first one, 860,000 bytes.
 
-**After the review of shelves,** with the shipped flags (`--opt z --lto full` and `tools/small-clang`), so these can't be compared with the table above:
+**After the review of shelves.** As they are shipped, before and after its nine repairs, each in a folder of its own:
 
 | File | Before | After | |
 | --- | --- | --- | --- |
-| `harness-part` | 1,720,080 | 1,737,976 | +17,896: a yes for each agent and mark, the lock, what a kill left, and whose settings a part gets. Its budget is 1,700,000, and it was over that before |
-| `harness-shelf` | 855,464 | 859,184 | +3,720: the same signs spelled out, an import that proves where things are from, and limits for `git` |
-| `telegram`, `webhook` | 490,016, 500,840 | 492,952, 502,488 | signs that nobody sees in a question |
-| `harness` | 2,639,968 | 2,640,928 | +960: the lock |
-| `harness-desk`, `chat`, `harness-keep`, `web` | | | +1,992, +1,576, +688 and +304 |
+| `harness-part` | 1,569,528 | 1,587,200 | +17,672: a yes for each agent and mark, the lock, what a kill left, and whose settings a part gets |
+| `harness-shelf` | 768,344 | 770,368 | +2,024: the same signs spelled out, an import that proves where things are from, and limits for `git` |
+| `telegram`, `webhook` | 449,968, 463,928 | 452,536, 465,784 | signs that nobody sees in a question |
+| `harness` | 2,405,712 | 2,406,736 | +1,024: the lock |
+| `harness-desk`, `chat`, `web` | 725,512, 793,960, 335,912 | 727,072, 795,560, 336,216 | the lock, and the same signs on the page |
 
-To mark large functions of `harness-part` as `@inline(never)` won 9 KB, and 3 KB in `harness-shelf`. The compiler had put nearly all of them into one.
+`harness-keep`, `harness-agent` and `harness-prove` changed by less than that depends on the folder. To mark large functions of `harness-part` as `@inline(never)` won 9 KB of it, and 3 KB in `harness-shelf`, before what is told below. The compiler had put nearly all of them into one.
+
+**Operating several agents, not accepted yet.** `cost`, `health`, `trace`, `replay`, `report`, one agent alone from a backup, and OpenClaw's database, all in `harness-keep`:
+
+| File | Before | After | |
+| --- | --- | --- | --- |
+| `harness` | 2,392,016 | 2,391,824 | the words that go to `harness-keep`, and a line of help. Both built in the same folder |
+| `chat` | 792,400 | 793,744 | a page of help, and what the shell completes |
+| `harness-keep` | 1,073,632 | 1,432,400 | +358,768. It starts only for these words |
+
+`harness-keep` was under its budget of 1,236,998 bytes and is over it now. That one was provisional, and wasn't changed. A program of its own would be larger in total: what they share with the rest of `harness-keep`, the core, the store, the home and what every program of Blood has, was some 380 KB of it by its symbols, counted a few commits before.
+
+## What was won back, 26 December 2026
+
+Verified completion had put all sizes over their budgets again. No budget was raised this time. Blood writes short things out in full wherever they happen, and `tools/small-clang` now makes calls of them, before LLVM compiles the code. Nothing in the harness itself was changed for it. All in bytes, each step on top of the one before, built in the same folder. The library after each step was built whole, the others were linked again from what was kept:
+
+| Step | `harness` | `tiny` | Library | `harness-part` |
+| --- | --- | --- | --- | --- |
+| Before | 2,506,872 | 899,976 | 1,024,752 | 1,700,608 |
+| Copies of 16 bytes at once and not 32, and what a turn runs most compiled for speed | +1,888 | −80 | −80 | +5,936 |
+| A full list grows in one place | −4,784 | −3,984 | −3,600 | −4,528 |
+| Adding a text of the program to a string, 1,182 places in `harness` | −98,048 | −23,616 | −26,160 | −81,712 |
+| Counting how deep it is in endings, for reports of crashes | −67,152 | −39,792 | −38,528 | −26,208 |
+| Looking at a string before it is kept, adding and dropping it in one call | −25,912 | −3,552 | −3,536 | −9,176 |
+| Comparing two strings | −14,384 | −7,120 | −6,720 | −12,352 |
+| Freeing what a list holds | −8,336 | −4,176 | −2,752 | −4,064 |
+| Making a shared list one's own | −19,776 | −9,024 | −9,072 | −11,792 |
+| Lists that only one function knows, and the search, stay as they were, for speed | +2,784 | +1,824 | +512 | |
+| Programs that no plain turn waits for: nothing for speed, and pieces of code shared from the first byte saved | | | | −28,400 |
+| After | 2,273,152 | 810,456 | 934,816 | 1,528,312 |
+
+The first step costs bytes in `harness`, and is there for speed. Without it the calls cost 1.7% of a turn and 2% of opening an agent. So what most instructions run in is compiled for speed. That is a list of names at the top of the script. The last step also took 17,072 from `chat`, 11,072 from `harness-prove`, 8,816 from `webhook`, 8,672 from `telegram` and 6,640 from `web`. All that is installed is 6,537,976, and was 7,149,480. `harness-prove` takes 3% more processor time for it.
+
+Nothing that is counted got slower by it. Instructions before and after, in the same folder: a turn, the loop alone, 259,435 and 232,490. A whole turn 1,435,440 and 1,309,669. Opening an agent with 1,000 turns behind it 46.6 and 39.8 million. A turn after 3,000 messages 48.3 and 46.8 million.
+
+The script goes by how the code of Blood 0.0.19 looks, and leaves alone what looks different. After an update of Blood, compare the sizes: if they jump up, it no longer finds what it looks for. A new list or search that every turn goes through may have to go on the list at its top, and only `old_turn_instructions` and `note_adds_instructions` of the gate show that.
+
+What didn't help, all measured on `tiny`: other settings of the linker (merging the same functions, more passes, less inlining), 1.3 KB at most. Always calling what drops a string, 4.5 KB more, because LLVM often sees that there is nothing to drop. Finding out in one place where a string is kept, 30 KB more. Code for processors without AVX2 doesn't compile, because Blood uses its registers. Sharing code from the first byte saved in all programs gives 8 KB, and opening an agent took longer on the clock, so only the rare programs have it.
 
 The same source can give a program that is 3 KB larger or smaller, depending on the folder it is built in. A step of that size says nothing.
 

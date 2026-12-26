@@ -55,7 +55,7 @@ fn audit(root: str, deep: bool) -> u8 needs { Machine } fails { Wrong, std.sys.I
                 who.push(if m.starts_with("off") { "$a (off)" } else { a.clone() })
                 if m == "any" { bad.push("$a takes it whatever is in it, because its settings say `part ${t.name} any`") }
                 else if m == "" { bad.push("nobody agreed to it for $a. harness part add ${t.name} $a shows it and asks") }
-                else if !m.starts_with("off") && !m.split(" ").any({ x => x.starts_with(mark) }) || mark == "" { bad.push("its files aren't what you agreed to for $a. ${what_then(root, t, mark)}") }
+                else if !m.starts_with("off") && !m.split(" ").any({ x => harness.parts.alike(x, mark) }) { bad.push("its files aren't what you agreed to for $a. ${what_then(root, t, mark)}") }
             } }
             if who.is_empty() { news.push("Nobody has it. harness part remove ${t.name} takes it away") }
             for l in t.lines { let tab = l.find("\t") ?? continue; if harness.parts.key_in(l[tab + 1..].clone()) is .Some(k) && !routes.contains(k) { bad.push("it needs a key called `${harness.line.one_line(k)}`, and $root/broker.settings has no such route. docs/parts.md shows how to write one") } }
@@ -66,7 +66,7 @@ fn audit(root: str, deep: bool) -> u8 needs { Machine } fails { Wrong, std.sys.I
         let from = "not from a shelf"
         if t.came() is .Some(c) {
             from = "${c.version.text()}, from the shelf ${c.shelf}"
-            if t.kind == "part" && c.mark != mark && bad.is_empty() { bad.push("its files aren't those that came. ${what_then(root, t, mark)}") }
+            if t.kind == "part" && !harness.parts.alike(c.mark, mark) && bad.is_empty() { bad.push("its files aren't those that came. ${what_then(root, t, mark)}") }
             if stocks.find_index({ s => s.shelf.name == c.shelf }) is .Some(i) {
                 if stocks[i].old != "" { news.push("The shelf ${c.shelf} doesn't answer, so there may be a newer one") }
                 if find(stocks[i].all, t.name, c.version) is .None { news.push("Its shelf has this version no more. Its author may have had a reason") }

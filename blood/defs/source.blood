@@ -1,0 +1,77 @@
+/// Where a definition, a part or a skill comes from.
+///
+/// ```text
+/// ./path  ../path                                  in the same repository
+/// https://HOST/REPOSITORY//FOLDER at REVISION      Git. ssh://USER@HOST/… and file:///… too
+/// https://HOST/NAME.tar//FOLDER                    an archive. {platform} in there is linux-x86_64 and so on
+/// ```
+namespace harness.defs
+
+pub const PLATFORMS: [str; 3] = ["linux-arm64", "linux-x86_64", "macos-arm64"]
+
+@derive(Eq)
+pub struct Source {
+    /// The repository or the archive. Empty for what is in the same one as whoever names it.
+    pub tree: str = ""
+    /// Below the top of `tree`, or from the folder of whoever names it.
+    pub path: str = ""
+    /// A tag, a branch or a commit.
+    pub rev: str = ""
+}
+
+pub fn Source.is_archive(s: Source) -> bool { s.tree.ends_with(".tar") }
+
+/// As people write it.
+pub fn Source.text(s: Source) -> str {
+    if s.tree == "" { return s.path.clone() }
+    "${s.tree}${if s.path == "" { "" } else { "//${s.path}" }}${if s.rev == "" { "" } else { " at ${s.rev}" }}"
+}
+
+pub fn Source.read(text: str) -> Result<Source, str> {
+    if text == "." || text == ".." || text.starts_with("./") || text.starts_with("../") { return .Ok(Source { path: text.clone() }) }
+    let scheme = text[..text.find("://") ?? 0].clone()
+    if scheme != "https" && scheme != "ssh" && scheme != "file" {
+        return .Err(if scheme == "" { "a source is `./path`, `../path`, or an address that starts with https://" } else { "sources come over https, ssh or from file://, and not over ${shown(scheme)}" })
+    }
+    let at: Option<u64> = try text.rfind(" at ")
+    let (address, rev) = (text[..at ?? text.len()].trim(), if at is .Some(i) { text[i + 4..].trim() } else { "" })
+    if !std.bytes.of_str(address).all({ b => b > 32 && b < 127 && b != '\\' && b != '"' && b != '\'' && b != '`' && b != '?' && b != '#' && b != '%' }) {
+        return .Err("an address has only plain letters, and no spaces. A revision comes after `at`")
+    }
+    let rest = address[scheme.len() + 3..].clone()
+    let two: Option<u64> = try rest.find("//")
+    let (tree, path) = (rest[..two ?? rest.len()].trim(), if two is .Some(i) { rest[i + 2..].trim() } else { "" })
+    let host = tree[..tree.find("/") ?? tree.len()].clone()
+    // `https://example.org@evil.org/` leads to evil.org.
+    if scheme != "file" && host == "" || host.starts_with("-") || scheme == "https" && host.contains("@") || tree.contains("/../") || tree.ends_with("/..") || tree.contains("/-") {
+        return .Err("`${shown(host)}` isn't the plain name of a machine, or the path after it isn't one")
+    }
+    if scheme == "file" && !tree.starts_with("/") { return .Err("a file:// address has the full path of a repository on this machine: file:///srv/team") }
+    let out = Source { tree: "$scheme://${tree.trim_end()}", path: path.clone(), rev: rev.clone() }
+    if out.path != "" && !is_plain(out.path) { return .Err("`${shown(out.path)}` can't be the path of a folder in there") }
+    if out.is_archive() { return if rev == "" { .Ok(out) } else { .Err("an archive has no revisions, so leave out `at`") } }
+    if out.tree.contains("{platform}") { return .Err("only an archive can be there once for each platform") }
+    if rev == "" { return .Err("say which one: ${shown(out.text())} at TAG, or a branch, or a commit") }
+    if !is_rev(rev) { return .Err("`${shown(rev)}` can't be a tag, a branch or a commit") }
+    .Ok(out)
+}
+
+/// What Git allows and nothing that it could take for something else.
+pub fn is_rev(rev: str) -> bool {
+    rev != "" && rev.len() <= 200 && !rev.starts_with("-") && !rev.starts_with("/") && !rev.ends_with("/") && !rev.contains("..") && !rev.contains("//") && !rev.ends_with(".lock") && !rev.ends_with(".")
+        && std.bytes.of_str(rev).all({ b => b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-' || b == '_' || b == '.' || b == '/' })
+}
+
+/// 40 or 64 letters, so it can't point somewhere else tomorrow.
+pub fn is_commit(rev: str) -> bool { (rev.len() == 40 || rev.len() == 64) && std.bytes.of_str(rev).all({ b => b >= '0' && b <= '9' || b >= 'a' && b <= 'f' }) }
+
+/// `path` as seen from `folder`, or `.None` if it leads out of the repository.
+pub fn joined(folder: str, path: str) -> Option<str> {
+    let out: Vec<str> = []
+    for piece in "$folder/$path".split("/") {
+        if piece == "" || piece == "." { continue }
+        if piece == ".." { if out.is_empty() { return .None }; let _ = try out.pop(); continue }
+        out.push(piece.clone())
+    }
+    .Some(std.text.join(out, "/"))
+}

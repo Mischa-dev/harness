@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 57 | 8 | 21 | 36 | 13 |  | 10 |  |  |
+| **Blood** | 58 | 8 | 21 | 36 | 12 |  | 10 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -130,6 +130,7 @@ What you do before it works, after the harness itself is built. Counted where th
 | It clicks and types on a page for me (web-act) | 5 | a Chromium; Python; bubblewrap; some 200 MB of memory while it is used |  | a local Chromium, or an account with a browser service |
 | It knows what is in my calendar (office-calendar-read) | 5 | a calendar with an address in the iCal format |  | as for mail |
 | I connect a server with tools that somebody else made (ext-mcp) | 5 | what the server itself needs |  |  |
+| Several agents work through one list of tasks, and I see how far they are (team-board) | 5 |  |  |  |
 | The first start asks me what it needs and tries it before we talk (start-guided) | 4 | a key of a provider, or a model of your own | 1 |  |
 | Each morning I get what matters today (time-briefing) | 4 |  |  |  |
 | I write to it on Signal, iMessage or Matrix (reach-signal-imessage-matrix) | 4 | Python; a Matrix server, or signal-cli and a phone number |  | signal-cli; a phone number |
@@ -156,6 +157,7 @@ What you do before it works, after the harness itself is built. Counted where th
 | I give it a goal for weeks, and it keeps going until it is reached (time-goal) | 2 |  |  |  |
 | It finds, reads and changes files in my project, and runs what I allow (code-edit) | 2 | bubblewrap; util-linux |  |  |
 | It can't spend more than I said, whatever happens (safe-budget) | 2 |  |  |  |
+| I see in my own monitoring what it did and how long it took (ops-traces) | 2 |  |  |  |
 | I build it into a program of my own (ops-embed) | 2 | a C compiler, or a language that can load a library |  |  |
 | I send a PDF or another file, and it works with it (media-documents-in) | 1 | pdftotext for PDFs; bubblewrap |  |  |
 | It keeps its work in Git, with sensible steps (code-commit) | 1 | git |  |  |
@@ -212,7 +214,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It works with a model on my own machine, and nothing leaves the house (start-local-model) | an hour | ◔ | 2 | 2 | 2 | 1 | 5 | It works by the format. People still have to find out which model is good enough. | Try Ollama, llama.cpp and LM Studio by name, with one tool call each, and write the results into docs/building.md. |
 | It runs on the computer I have, also a Mac or Windows (start-mac-windows) | an hour | – | 5 | 3 | 2 | 5 | 5 | Most people who try Hermes on a laptop have a Mac. It needs another sandbox and another way to wait, so first the ways around. | Try WSL2 and a Linux container on a Mac, write down what works, and only then decide about a port. |
 
-48 more are in the tables below.
+47 more are in the tables below.
 
 ## Getting started
 
@@ -240,9 +242,9 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `start-local-model` partial. Use: harness init http://127.0.0.1:11434/v1 MODEL. 2 tests. Anything that speaks like OpenAI. Tried with pretend servers in tests, and with a small model on this machine for one benchmark. No list of which local models can use tools well enough.
 - `start-service` implemented but unverified. Use: harness service install; status; remove. 2 tests. For systemd of the user, with a unit for Telegram and for webhooks if they are set up. The test starts what is in the units with a stand-in for `systemctl`, and `systemd-analyze` finds nothing wrong with them. No machine was restarted with a real systemd. To run without you being signed in, `loginctl enable-linger` is yours to type. One harness for each user. Nothing for macOS.
 - `start-update-back` partial. Use: build the new one, and harness restart. 1 test. An older home goes on after an update, tested. There is no command to update, and no word on whether an older program may read a newer home.
-- `start-import` partial. Use: harness import ~/.hermes, ~/.openclaw, ~/.codex or ~/.claude; --preview; --all; --undo NAME. 8 tests. Every file and every setting in the folder is named once with what becomes of it, before anything is done. Takes who it is, notes, skills, commands as skills, the zone, routines that are words (paused) and MCP servers that are programs (off, without tools and without keys). Conversations, plugins, hooks, channels, servers on the web and permissions stay behind, each with its reason. OpenClaw's routines are in SQLite, which isn't read: it says which command to run. Tried on made-up folders, four of which the real programs took as their own, and never on somebody's own. The names of files and settings are those of one version each.
+- `start-import` partial. Use: harness import ~/.hermes, ~/.openclaw, ~/.codex or ~/.claude; --preview; --all; --undo NAME. 9 tests. Every file and every setting in the folder is named once with what becomes of it, before anything is done. Takes who it is, notes, skills, commands as skills, the zone, routines that are words (paused) and MCP servers that are programs (off, without tools and without keys). Conversations, plugins, hooks, channels, servers on the web and permissions stay behind, each with its reason. OpenClaw's routines are read out of its database, and what comes once has its time. What comes so many times and no more stays behind. Tried on made-up folders, four of which the real programs took as their own, and never on somebody's own. The names of files and settings are those of one version each.
 - `start-uninstall` partial. Use: harness remove NAME. 1 test. Removes an agent for good. There is no word on how to remove the harness itself: it is one folder and the programs.
-- `start-doctor` verified end-to-end. Use: harness doctor; harness check. 3 tests. It looks and doesn't mend. It doesn't look at channels or whether it will start again after a restart.
+- `start-doctor` verified end-to-end. Use: harness doctor; harness health [--json] for a monitor; harness report FILE for a bug report. 6 tests. It looks and doesn't mend. It sees words that a channel hasn't carried for long, and not whether the channel runs, nor whether it will start again after a restart.
 
 ## Talking with it
 
@@ -319,7 +321,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `time-remind` verified end-to-end. Use: "remind me at five". 5 tests. The machine has to be on, and the harness has to run: see `harness service install`. In one test the clock is moved while the harness is stopped. Whether a real model writes down the right time for your words is in `exam/`, not here.
 - `time-words` implemented but unverified. Use: "every weekday at eight"; "on the first of the month". 5 tests. It repeats once, each day, on weekdays, each week, after a number of minutes, or by a line of cron, with `mon#1` for the first Monday and `L` for the last day of a month. All go by the clock of the owner's zone, also after it was changed. A pretend model wrote the lines in the test. No real one was asked whether it finds the right line for your words. A line that would come more often than every five minutes is refused.
 - `time-manage` verified end-to-end. Use: harness reminders; pause, resume, drop, add; the page; /memory. 5 tests. You see what comes next, when each last came and how it ended, in the terminal and through the socket. The page and the terminal pause and resume. Only the last end of each is shown, and not a list of all. A routine of a part is paused by switching its part off.
-- `time-no-model` verified end-to-end. Use: every() in a part. 3 tests. You write a part. A shell script that you already have can't simply be named.
+- `time-no-model` verified end-to-end. Use: every() in a part; `every` in a crew. 4 tests. You write a part. A shell script that you already have can't simply be named.
 - `time-watch-page` possible through existing interfaces. Use: every() and fetch() in a part. No test. You write the part. With only a reminder it reads the page each time with a model.
 - `time-briefing` partial. Use: harness new bea packs/assistant. 3 tests. It knows your calendar from an address, its notes and its own reminders. No mail, no weather, no news unless you add them. A week of mornings was played with a pretend model, without a calendar. The calendar was only tried with a pretend one.
 - `time-quiet` verified end-to-end. Use: quiet 22:00-08:00; unasked_per_day 5; the part urgent. 7 tests. What you ask is answered at night too, and what the agent calls urgent comes, up to three a day, unless you add the part `urgent`. That one goes by words that you name.
@@ -359,7 +361,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `reach-pairing` verified end-to-end. Use: the number that harness phone shows; the file people. 4 tests. The owner pairs with a number. Others and groups do, too, where the messenger is one of the communication pack. Elsewhere they are written into a file by hand.
 - `reach-deliver` partial. Use: the agent's own `message` tool, with an address from people. 3 tests. It can write to any address it knows. A reminder can go to somebody else as it is. No setting for one routine.
 - `reach-approve-phone` fixture-only. Use: two buttons in Telegram. 2 tests. Tested with a pretend Telegram: the wrong person, a changed button and a second press do nothing.
-- `reach-webhook` verified end-to-end. Use: harness hook SETTINGS. 1 test. Signed ones only, in the way of GitHub or of standardwebhooks.com. It listens on this machine, so you need a way in from outside.
+- `reach-webhook` verified end-to-end. Use: harness hook SETTINGS; packs/teams/teams.py hook PORT. 3 tests. Signed ones only, in the way of GitHub or of standardwebhooks.com. It listens on this machine, so you need a way in from outside. With the pack `teams` one can start a crew, once for each delivery, and only values that fit their kind get in. Never tried with a delivery of a real service.
 - `reach-own-channel` verified end-to-end. Use: the socket: said, dropped, sent. 3 tests. You start and watch the program yourself. Parts are installed with a yes, channels aren't.
 
 ## The web and other programs
@@ -471,7 +473,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | What I add from others can do only what I agreed to | **●** | ◔ | ◔ | – | ? | ◔ | ◔ | ◔ | ◔ | ? | ○ | – |
 | My company sets rules that nobody can switch off | **–** | ○ | ◔ | ? | ○ | ○ | ○ | ◔ | ? | ? | ? | – |
 
-- `safe-exact-yes` verified end-to-end. Use: y or n; the buttons. 3 tests. None that we know of.
+- `safe-exact-yes` verified end-to-end. Use: y or n; the buttons; `yes` in a crew. 7 tests. A yes to a job of a crew lets it begin, and isn't a yes to all that it does then.
 - `safe-standing-rules` verified end-to-end. Use: allow, ask, forbid, protect in settings; /always. 3 tests. Rules look at the program and words in it. In the page and on the phone they can't be seen or taken back.
 - `safe-sandbox-default` verified end-to-end. Use: run PROGRAM. 3 tests. Needs bubblewrap. The limits on memory are for accidents and not for attacks. A program can read /etc.
 - `safe-network-list` partial. Use: fetch in the needs of a part. 2 tests. For parts and pages there is a list. Programs have no network at all.
@@ -535,7 +537,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `share-update` partial. Use: harness part update NAME. 1 test. Parts only. No way back in one step.
 - `share-export` missing. No test. `harness export` gives what was said, and not an agent. The documents say to copy the whole folder.
 - `share-skill` possible through existing interfaces. Use: copy the folder. No test. A skill is a folder in the usual format, so it can be given away. Nothing installs one from an address.
-- `share-backup` verified end-to-end. Use: harness backup FILE; harness restore FILE. 2 tests. While it runs. Keys and the files that agents work with are left out and named, unless you ask for them. The file isn't encrypted. A key that somebody wrote into a message or into the arguments of a server can't be recognized. What was open isn't gone on with by itself: the agent asks you. No single agent can be brought back alone, and nothing makes a backup by the clock.
+- `share-backup` verified end-to-end. Use: harness backup FILE [--only NAME]; harness restore FILE [--only NAME [--as NEW]]. 3 tests. While it runs. Keys and the files that agents work with are left out and named, unless you ask for them. The file isn't encrypted. A key that somebody wrote into a message or into the arguments of a server can't be recognized. What was open isn't gone on with by itself: the agent asks you. One agent can be brought back alone, and then the harness has to be stopped for a moment. Nothing makes a backup by the clock.
 - `share-declared` partial. Use: agents/NAME/. 3 tests. Everything that isn't a life is a plain file already. Nothing keeps files and life apart, says what differs, or takes only what is meant.
 
 ## Many agents, many people
@@ -543,15 +545,15 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | | Blood | Hermes | OpenClaw | Pi | OpenCode | Claude | Codex | Goose | Letta | NullClaw | ZeroClaw | loop |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | It gives parts of a big task to helpers and puts the results together | **●** | ○ | ○ | ◔ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | – |
-| Several agents work through one list of tasks, and I see how far they are | **◇** | ○ | ○ | ? | ? | ◔ | ◔ | ? | ◔ | ◔ | ? | – |
+| Several agents work through one list of tasks, and I see how far they are | **●** | ○ | ○ | ? | ? | ◔ | ◔ | ? | ◔ | ◔ | ? | – |
 | I have several agents, for work and for home, and they know nothing of each other | **●** | ○ | ○ | ◔ | ○ | ◔ | ◔ | ◔ | ○ | ◔ | ○ | – |
 | My agent works with an agent of somebody else | **◐** | ○ | ○ | ? | ? | ◔ | ? | ◔ | ○ | ○ | ○ | – |
 | My family or team uses one agent, and each only gets what is meant for them | **◔** | ○ | ○ | · | ◔ | ◔ | ? | ? | ◔ | ◔ | ◔ | – |
 | A short program leads many helpers, instead of the model deciding each step | **●** | ○ | ○ | ◇ | ○ | ○ | ○ | ○ | ○ | ? | ○ | – |
 | It handles hundreds of files or answers with one small program, instead of hundreds of steps | **●** | ○ | ○ | ○ | ○ | ◔ | ○ | ○ | ○ | ? | ? | – |
 
-- `team-helpers` verified end-to-end. Use: hire. 3 tests. 8 at once. A helper can't have helpers.
-- `team-board` possible through existing interfaces. Use: a part, or Agent Workspace by its server. 1 test. A crew has a plan of its own. No list that stays, or that several share.
+- `team-helpers` verified end-to-end. Use: hire; checks/delegation/setup.py add AGENT. 6 tests. 8 at once. A helper can't have helpers. What each was held to is checked once, when it is done. With the check `delegation` it is looked at again at the end, over days, also if another helper took over. No real model has worked with that check yet.
+- `team-board` verified end-to-end. Use: packs/teams/teams.py setup AGENT, run, start, add, list; /board. 6 tests. Tried with a pretend model only. You start the board yourself and it has to keep running. A list in the terminal and the chat, and no page. Which files a job changes is a promise and not a wall. Whether a crew does better than one agent isn't known, and two earlier measurements say that it doesn't. The bridge to Agent Workspace was tried with a server of our own, whose tools have other names than today's.
 - `team-separate` verified end-to-end. Use: harness new NAME. 3 tests. Telegram reaches one of them for each home.
 - `team-a2a` fixture-only. Use: packs/protocols/peer.py for those who write to it, and the part colleague to write to them. 4 tests. Tried with the official library and with two harnesses of different owners, and with no agent of another make. No streaming, no files on the way out, and one open task for each peer.
 - `team-many-people` partial. Use: the file people. 3 tests. It knows who speaks. All it knows about anybody is in one memory, so what it tells whom is up to the model.
@@ -568,7 +570,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | Long conversations stay cheap, because what didn't change isn't paid for in full again | **○** | ○ | ○ | ○ | ○ | ○ | ○ | ? | ? | ? | ◔ | – |
 | It is small: little memory, little on disk, few words sent with each request | **●** | ◔ | ◔ | ○ | ? | ◔ | ? | ? | ? | ○ | ○ | ○ |
 
-- `cost-usage` verified end-to-end. Use: harness usage; the page. 3 tests. Only with prices in the settings. Not by routine or by helper.
+- `cost-usage` verified end-to-end. Use: harness usage; harness cost [NAME] [--by agent,day,kind,about,model,part,channel,woke,worker] [--json]; the page. 5 tests. Only with prices in the settings. The log doesn't say which model a reader was, so its row says `not noted`, and not what the daily limit was on earlier days. It goes through all of a life each time it is asked.
 - `cost-small-jobs` implemented but unverified. Use: helper NAME. 2 tests. For readers and for sorting out. The tests see that the setting is read and that somebody else is asked. None sees that the cheaper model gets the request. A worker can't be given a model of its own.
 - `cost-fallback` verified end-to-end. Use: model main spare. 3 tests. None that we know of.
 - `cost-cache` implemented but unverified. Use: cache 1h. 4 tests. The tests see that what is sent stays the same and is marked. None goes through the installed program and counts what a provider kept. With one real provider it was measured (docs/journal.md).
@@ -578,7 +580,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 
 | | Blood | Hermes | OpenClaw | Pi | OpenCode | Claude | Codex | Goose | Letta | NullClaw | ZeroClaw | loop |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| I see in my own monitoring what it did and how long it took | **◇** | ○ | ○ | ? | ○ | ○ | ○ | ○ | ? | ◔ | ○ | – |
+| I see in my own monitoring what it did and how long it took | **●** | ○ | ○ | ? | ○ | ○ | ○ | ○ | ? | ◔ | ○ | – |
 | I change its settings by clicking, or by telling it | **◔** | ○ | ○ | ◔ | ○ | ◔ | ◔ | ○ | ◔ | ◔ | ○ | · |
 | I play back what happened, and try a change against months of life in seconds | **●** | ? | ◔ | ◔ | ? | ◔ | ◔ | ? | ? | ? | ◔ | – |
 | One machine carries thousands of agents | **○** | ◔ | ◔ | ◇ | ◔ | · | · | ? | ◔ | ◔ | ◔ | · |
@@ -586,9 +588,9 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I run it in a container | **–** | ○ | ○ | ○ | ○ | ○ | ? | ○ | ? | ○ | ○ | ◇ |
 | It works without the internet | **◔** | ○ | ○ | ○ | ○ | ? | ○ | ○ | ◔ | ○ | ○ | ◔ |
 
-- `ops-traces` possible through existing interfaces. Use: the socket; harness log --follow. 1 test. A program could turn what the socket says into traces. Nobody wrote it.
+- `ops-traces` verified end-to-end. Use: harness trace NAME [N]; --otel FILE; --send. 2 tests. A file in OpenTelemetry's JSON, or sent to the one address that the owner wrote into broker.settings. Not by itself while it happens: something has to call it now and then. The lines were read by OpenTelemetry's own protobuf package, and never by a real collector.
 - `ops-settings-page` partial. Use: harness set KEY VALUE. 2 tests. By command. The page and the phone can't change any setting, and the agent can't either.
-- `ops-replay` verified end-to-end. Use: bin/exam replay; bin/exam SCENARIOS. 3 tests. The scenarios run in CI through the program `exam`, and `exam replay` on the store of a life that was just lived. The program isn't among what is installed.
+- `ops-replay` verified end-to-end. Use: harness replay NAME [--trail FILE] [--against FILE]; bin/exam replay; bin/exam SCENARIOS. 4 tests. `harness replay` repeats the state and every decision of the harness, and names the first that a changed version or setting would make another way. What models, tools and people said is taken as it was, so a changed prompt can't be tried like that. The settings are those of now, as the log has none. The scenarios run through the program `exam`, which isn't installed.
 - `ops-many` implemented but unverified. Use: harness new NAME, again and again. 3 tests. In the installed program the tests have a dozen agents at once. A million at rest was measured in the test host. Real agents with real models at that number were not.
 - `ops-embed` verified end-to-end. Use: libharness.so, harness.h. 5 tests. The small agent only: no programs, no MCP, no helpers. A message can't come in between, only a stop. Tried from C, Rust and Python on Linux x86-64.
 - `ops-docker` missing. No test. No image. The sandbox makes namespaces of its own, which many containers forbid, and nobody tried it.

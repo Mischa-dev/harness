@@ -39,6 +39,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             for a in mut s.inbox {
                 if a.key == key && !a.read {
                     a.text = account.clone()
+                    s.parts.outside = true
                     a.read = true
                 }
             }
@@ -92,7 +93,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.set_phase(call, .Started)
         }
         .Fetched { call, text } => {
-            if !s.hand_to_job(call, text) { s.set_phase(call, .Unread(text.clone())) }
+            if !s.hand_to_job(call, text) { s.parts.outside = true; s.set_phase(call, .Unread(text.clone())) }
         }
         .Again { call } => s.set_phase(call, .Waiting)
         .Acts { call, mark, held_back } => if held_back { s.doubt(mark) } else { s.act(call, mark) }
@@ -257,6 +258,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
         | .Learned { .. } | .Parked { .. } | .Woke { .. } | .Settled { .. } | .Took { .. } => s.apply_part(entry.event)
         .Wants { .. } | .Checked { .. } | .Looked { .. } | .Required { .. } | .Judged { .. } | .Accepted { .. } => s.prove(entry.event)
         .Trouble { .. } | .Did { .. } => {}
+        .Secondhand => s.parts.outside = true
         .Model { id } => s.model = id.clone()
         .Attached { key, call, trust, about } => s.attach(key, call, trust, about)
         .Spoke => s.budget.unasked = s.budget.unasked.saturating_add(1)
@@ -335,7 +337,7 @@ fn State.take_arrived(mut s: State) {
         s.hear_news(a)
         if a.from == SCHEDULE && s.due.any({ d => d.key == a.key }) { turn.again = true }
         if a.reply_to != "" { turn.owed = .Some(a.clone()) }
-        s.show(shown(a))
+        s.show(in_view(shown(a), LONG_MESSAGE))
         // The message decides, whatever is said about the file.
         if a.trust == .Outside { let _ = s.drop_files(a.key, 0) } else { s.take_files(a.key, 0) }
     }
@@ -574,6 +576,8 @@ priv fn State.failed(mut s: State, at: i64, why: Failure, retry_after_ms: u64) {
         if job != 0 && why is .Interrupted && s.listens(job) { s.came(job, .Text { text: "", failed: false, outside: false }) }
         // A picture may be what is wrong. If the provider names something else, it goes only when nothing else is left.
         if why is .Rejected && (s.refusal == "" || s.refusal.lower().contains("image") || s.refused + 2 >= MOST_REFUSED) { s.without_pictures() }
+        // So may a long text, for a model that takes less than the settings say.
+        if why is .Rejected && (is_about_length(s.refusal.lower()) || s.refused + 2 >= MOST_REFUSED) { s.shorten() }
         if why is .Busy | .Interrupted { s.edit_turn { mut t => t.steps -= std.num.min<u64>(t.steps, 1) } }
     }
     s.refused = if why is .Rejected { s.refused + 1 } else { 0 }
@@ -582,6 +586,15 @@ priv fn State.failed(mut s: State, at: i64, why: Failure, retry_after_ms: u64) {
         // By the clock as it is now, since a clock that was put back would add all of that to the wait.
         s.retry_at = at + backoff(s.failures, retry_after_ms)
     }
+}
+
+/// How providers say that they were sent too much.
+priv fn is_about_length(said: str) -> bool { ["context", "too long", "too large", "too_large", "maximum", "tokens"].any({ w => said.contains(w) }) }
+
+/// Leaves the start and the end of every long message that is in sight, and the start of older results. `more` has the rest.
+priv fn State.shorten(mut s: State) {
+    for m in mut s.messages { if m.role is .User { for p in mut m.parts { if p is .Text(t) { p = .Text(in_view(t, 0)) } } } }
+    s.trim()
 }
 
 /// 2 seconds, doubling to 10 minutes, or longer if the provider says so.

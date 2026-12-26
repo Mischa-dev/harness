@@ -1,6 +1,6 @@
 """Coming from another program: what becomes of each file and each setting is told once, before anything is done, and what came
 can come again and go again. Real programs and a pretend model, as in e2e.py, which runs these."""
-import collections, json, os, shutil, stat, subprocess, tomllib
+import collections, contextlib, datetime, json, os, random, shutil, sqlite3, stat, subprocess, tomllib
 from pretend import *
 from everyday import planned, show, tree
 import profiles
@@ -60,14 +60,16 @@ def test_a_profile_of_hermes_moves_and_nothing_of_it_goes_unmentioned():
         # A look leaves nothing, and a no neither.
         a.run(old, "hal", code=1); assert not os.path.exists(a.h.path + "/agents/hal") and tree(old) == a.before and not os.path.exists(a.h.path + "/servers")
 
-        said = a.run(old, "hal", yes=True); home = a.h.path + "/agents/hal"; assert "In a way that has no line".lower() in said and "The dentist" in said.split("has no line here")[-1], said
+        said = a.run(old, "hal", yes=True); home = a.h.path + "/agents/hal"; assert "In a way that has no line".lower() in said and "Take a pill" in said.split("has no line here")[-1] and "The dentist" not in said.split("has no line here")[-1], said
         assert open(home + "/agent.md").read() == "You are Hal, calm and careful.\n\nYou speak plainly.\n" and open(home + "/skills/office/invoices/logo.png", "rb").read() == b"\x89PNG\r\n\x1a\n\x00\xff" and not os.path.exists(home + "/skills/old-trick")
         assert a.h.run("memory", "hal").stdout.splitlines()[:6] == ["Likes tea.", "Lives in Oslo:", "west side.", "The build needs Java 21.", "Rule: leave the archive alone.", "Rule 2: ask before paying."], a.h.run("memory", "hal").stdout
         # Its servers are there, off, without a tool and without what may be a key.
         servers = {s["name"]: s for s in json.load(open(a.h.path + "/servers"))["servers"]}
         assert sorted(servers) == ["github", "time"] and servers["github"]["env"] == {"GITHUB_PERSONAL_ACCESS_TOKEN": "", "LOG_LEVEL": "quiet"} and all(s["tools"] == [] for s in servers.values()), servers
         lines = a.settings("hal").splitlines(); assert "# server github" in lines and "zone Europe/Oslo" in lines and not any(l.split(" ")[0] in ("server", "model", "run", "allow") for l in lines), lines
-        assert {k: (d["paused"], d["again"]) for k, d in planned(a.h, "hal").items()} == {"routine 1": (True, "by the cron line 0 8 * * *"), "routine 2": (True, "every 90 minutes")}
+        assert {k: (d["paused"], d["again"]) for k, d in planned(a.h, "hal").items()} == {"routine 1": (True, "by the cron line 0 8 * * *"), "routine 2": (True, "every 90 minutes"), "routine 3": (True, "")}
+        # What comes once has its time, by the clock of where it was said. It is summer there then.
+        assert planned(a.h, "hal")["routine 3"]["at"] - datetime.datetime.fromisoformat("2036-06-01T09:00:00+02:00").timestamp() * 1000 in (0, 3_600_000) and jobs["jobs.2 (Dentist)"][0] == "taken" and "over" in jobs["jobs.6 (Party)"][1], planned(a.h, "hal")
         assert a.h.run("check").returncode == 0, a.h.run("check"); nothing_leaked(a); assert tree(old) == a.before and not a.h.provider.asked
         # It works, with what it knows, and has no tool of theirs.
         a.h.run("ask", "hal", "hi"); asked = a.h.provider.asked[-1]; assert "calm and careful" in asked.all and "Java 21" in asked.all and "invoices: How to write an invoice." in asked.all and not any("github" in t for t in asked.tools)
@@ -83,7 +85,7 @@ def test_profiles_that_the_other_programs_took_as_their_own_are_told_in_full():
             jobs = settings.get("cron/jobs.json", {}); assert sum(n.startswith("jobs.") for n in jobs) == (len(json.load(open(old + "/cron/jobs.json"))["jobs"]) if os.path.exists(old + "/cron/jobs.json") else 0)
             assert f"which is of {what}:" in a.run(old, "hal", "--preview") and tree(old) == before
             if name == "hermes-profile/home": assert "0 9 * * 1" in files["skills/home/plants/SKILL.md"][1] and "monitor_url (https://" in jobs["jobs.3 (Prices)"][1], (files, jobs)
-            if name == "openclaw-profile/home": assert "openclaw automations list --all --json" in files["state/cron_jobs.sql"][1]
+            if name == "openclaw-profile/home": assert "state/openclaw.sqlite" in files["state/cron_jobs.sql"][1]
     finally: a.close()
 
 def test_an_import_again_brings_only_what_is_new_and_an_undo_only_what_nobody_changed():
@@ -101,12 +103,12 @@ def test_an_import_again_brings_only_what_is_new_and_an_undo_only_what_nobody_ch
         json.dump(jobs, open(old + "/cron/jobs.json", "w")); assert h.run("reminders", "hal", "resume", "routine 1").returncode == 0
         said = a.run(old, "hal", "--preview"); told = said.split("This was only")[0]
         assert "changed     the note `Likes tea green`" in told and "changed     the note `The build needs Java 25`" in told and "gone" not in told, told
-        assert "new         the note `Has a cat`" in told and "both        `agent.md` was changed there and here" in told and "changed     `skills/office/invoices/SKILL.md`" in told and "changed     the routine `routine 2`: Time for coffee" in told and "new         the routine `routine 4`: Go for a walk" in told, told
+        assert "new         the note `Has a cat`" in told and "both        `agent.md` was changed there and here" in told and "changed     `skills/office/invoices/SKILL.md`" in told and "changed     the routine `routine 2`: Time for coffee" in told and "new         the routine `routine 5`: Go for a walk" in told, told
         assert "new-thing" in told and "another_one" in told and "state.db" not in told and "terminal.backend" not in told and "sum.py" not in told and "jobs.0" not in told, told
         a.run(old, "hal", code=1); assert "Has a cat" not in h.run("memory", "hal").stdout
         a.run(old, "hal", yes=True); seen = h.run("memory", "hal").stdout; assert "Has a cat" in seen and "Likes tea, green" in seen and "Java 25" in seen and "Java 21" not in seen, seen
         assert open(home + "/agent.md").read().endswith("And mine.\n") and "kind" not in open(home + "/agent.md").read() and "Twice." in open(home + "/skills/office/invoices/SKILL.md").read() and "# mine" in open(home + "/skills/office/invoices/scripts/sum.py").read()
-        due = planned(h, "hal"); assert due["routine 2"]["text"] == "Time for coffee" and due["routine 4"]["paused"] and not due["routine 1"]["paused"], due
+        due = planned(h, "hal"); assert due["routine 2"]["text"] == "Time for coffee" and due["routine 5"]["paused"] and not due["routine 1"]["paused"], due
         assert "Nothing in" in a.run(old, "hal"), "what both changed is told once"
         # Back again. What the owner let go on, changed or switched on is theirs.
         edit(home + "/settings", lambda t: t.replace("# server time", "server time"))
@@ -146,7 +148,7 @@ def test_an_import_that_was_cut_off_brings_the_rest_and_nothing_twice():
         old = a.folder(profiles.hermes, "old"); a.run(old, "hal", yes=True); path = h.path + "/agents/hal/import"; lines = open(path).read().splitlines()
         # As after a kill: the first routine and one server are there and nobody wrote it down, and the second routine never came.
         open(path, "w").write("\n".join(l for l in lines if '"routine"' not in l and '"key":"github"' not in l) + "\n"); assert h.run("reminders", "hal", "drop", "routine 2").returncode == 0
-        a.run(old, "hal", yes=True); assert sorted(planned(h, "hal")) == ["routine 1", "routine 2"] and [s["name"] for s in json.load(open(h.path + "/servers"))["servers"]].count("github") == 1
+        a.run(old, "hal", yes=True); assert sorted(planned(h, "hal")) == ["routine 1", "routine 2", "routine 3"] and [s["name"] for s in json.load(open(h.path + "/servers"))["servers"]].count("github") == 1
         assert "Nothing in" in a.run(old, "hal") and sorted(l for l in open(path).read().splitlines() if '"id"' in l) == sorted(l for l in lines if '"id"' in l)
         # What an owner has already under this name stays theirs.
         open(h.path + "/servers", "w").write(json.dumps({"servers": [{"name": "time", "program": "/bin/true"}]})); a.run(old, "ben", yes=True)
@@ -210,4 +212,60 @@ def test_a_folder_that_means_harm_gets_nowhere():
         assert h.run("check").returncode == 0
         for broken, line in {"openclaw.json": "{ a: 1,\n b: }", "config.toml": "a = 1\nb = \n"}.items():
             odd = profiles.write(f"{a.top}/odd-{line[2]}", {broken: line, "AGENTS.md": "x"}); files, _ = a.report(odd, "odd", "--as", "openclaw" if "json" in broken else "codex"); assert files[broken][0] == "unknown" and "Line 2" in files[broken][1], files
+    finally: a.close()
+
+LAYOUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../parity/fixtures/openclaw-profile/home/state/cron_jobs.sql")
+
+def jobs_file(path, jobs, page=4096, wal=False, more=()):
+    """What OpenClaw keeps its jobs in, with other things in the same file. Answers the open connection if some of it is still in the log."""
+    os.makedirs(os.path.dirname(path), exist_ok=True); db = sqlite3.connect(path, isolation_level=None); db.execute(f"PRAGMA page_size={page}")
+    for step in more: db.execute(step) if step.startswith("PRAGMA") else None
+    if wal: db.execute("PRAGMA journal_mode=WAL"); db.execute("PRAGMA wal_autocheckpoint=0")
+    db.execute("CREATE TABLE talk (id INTEGER PRIMARY KEY, words TEXT)"); layout = open(LAYOUT).read(); db.execute(layout[layout.index("CREATE"):layout.index(";", layout.index("CREATE")) + 1])
+    db.execute("CREATE INDEX by_name ON cron_jobs (name)")
+    db.execute("BEGIN"); db.executemany("INSERT INTO talk VALUES (?, ?)", [(i, f"nobody may read this {i} " + "x" * (i * 37 % 900)) for i in range(300)])
+    for i, j in enumerate(jobs): db.execute("INSERT INTO cron_jobs VALUES ('s', ?, NULL, ?, NULL, ?, 'main', 'agentTurn', ?, '{}', ?, 0)", (j["id"], j["name"], int(j.pop("on", True)), json.dumps(j, ensure_ascii=False), i))
+    db.execute("COMMIT")
+    for step in more: db.execute(step) if not step.startswith("PRAGMA") else None
+    if wal: return db
+    db.close()
+
+def job(i, words, **more): return {"id": f"id-{i}", "name": f"Job {i}", "enabled": True, "schedule": {"kind": "every", "everyMs": 60_000 * (i % 50 + 6)}, "payload": {"kind": "agentTurn", "message": words}, **more}
+
+def test_the_jobs_of_openclaw_are_read_out_of_its_database_and_nothing_else_is():
+    a = Arrival(); h = a.h; old = a.top + "/claw"; path = old + "/state/openclaw.sqlite"
+    def fresh(): shutil.rmtree(old, ignore_errors=True); profiles.write(old, {"openclaw.json": "{agents: {defaults: {userTimezone: 'Europe/Oslo'}}}", "workspace/SOUL.md": "Be kind.\n"})
+    def told():
+        settings = a.report(old, "kim")[1].get("state/openclaw.sqlite", {}); said = a.run(old, "kim", "--all", "--preview"); assert "nobody may" not in said
+        return {n.split("(")[-1].rstrip(")"): fate for n, (fate, _) in settings.items()}
+    try:
+        # As the real program made it, and then one that comes once, one that is off, and one that is over.
+        fresh(); os.makedirs(old + "/state"); db = sqlite3.connect(path); db.executescript(open(LAYOUT).read()); db.close(); assert told() == {"The week": "changed"}, a.run(old, "kim", "--all", "--preview")
+        os.remove(path); jobs = [job(1, "Look at the mail"), {**job(2, "The dentist"), "schedule": {"kind": "at", "at": "2036-06-01T07:00:00.000Z"}}, {**job(3, "x"), "on": False}, {**job(4, "y"), "schedule": {"kind": "at", "at": "2026-01-01T07:00:00Z"}}, {**job(5, "Lights"), "schedule": {"kind": "at", "atMs": 2_100_000_000_000}}]
+        jobs_file(path, jobs); before = tree(old); assert told() == {"Job 1": "taken", "Job 2": "taken", "Job 3": "left", "Job 4": "left", "Job 5": "taken"}; a.run(old, "kim", yes=True); due = planned(h, "kim")
+        when = lambda n: datetime.datetime.fromtimestamp(due[n]["at"] / 1000, datetime.timezone.utc); assert when("routine 2").strftime("%F %H") in ("2036-06-01 07", "2036-06-01 08") and when("routine 3").strftime("%F") == "2036-07-18" and all(d["paused"] for d in due.values()) and due["routine 1"]["again"] == "every 7 minutes", due
+        assert tree(old) == before and "Nothing in" in a.run(old, "kim"); nothing_leaked(a)
+        # Every way in which SQLite lays out the same: small and large pages, long rows, holes, pages kept free, and what is only in the log so far.
+        chance = random.Random(7)
+        for page in (512, 1024, 4096, 65536):
+            for wal in (False, True):
+                fresh(); jobs = [job(i, "w" * chance.choice((1, 40, 400, 460, 3000, 20_000)) + str(i)) for i in range(chance.choice((1, 25)))]
+                db = jobs_file(path, jobs, page, wal, ("PRAGMA auto_vacuum=FULL", "DELETE FROM talk WHERE id % 3 = 0", "DELETE FROM cron_jobs WHERE job_id = 'id-7'", "ALTER TABLE cron_jobs ADD COLUMN later TEXT", "UPDATE cron_jobs SET name = name WHERE 1"))
+                assert set(told()) == {j["name"] for j in jobs if j["name"] != "Job 7"}, (page, wal)
+                if wal:
+                    # What was written after that and never finished isn't there, and what a cut leaves over isn't either.
+                    db.execute("BEGIN"); db.execute("DELETE FROM cron_jobs"); assert set(told()) == {j["name"] for j in jobs if j["name"] != "Job 7"}; db.execute("COMMIT"); assert told() == {}
+                    kept = {f: open(f, "rb").read() for f in (path, path + "-wal")}; db.close()
+                    for how in (lambda b: b[:-page // 2], lambda b: b[:-1] + bytes([b[-1] ^ 1])):
+                        shutil.rmtree(old + "/state"); os.makedirs(old + "/state")
+                        for f, b in kept.items(): open(f, "wb").write(b if f == path else how(b))
+                        assert set(told()) == {j["name"] for j in jobs if j["name"] != "Job 7"}, (page, "cut, or another byte")
+        # Damage and nonsense end with the way to do it by hand, and never with anything else.
+        fresh(); jobs_file(path, [job(i, "w" * 700) for i in range(9)], 1024); good = open(path, "rb").read(); hint = 0
+        for i in range(60):
+            b = bytearray(good); [b.__setitem__(chance.randrange(len(b)) if i % 2 else chance.randrange(3000), chance.randrange(256)) for _ in range(chance.choice((1, 5, 60)))]
+            open(path, "wb").write(b[:chance.randrange(len(b))] if i % 7 == 0 else b); said = a.run(old, "kim2", "--all", "--preview"); hint += "openclaw automations list --all --json" in said
+        assert hint > 15, hint
+        for b in (b"", b"SQLite format 3\0", b"x" * 5000): open(path, "wb").write(b); assert "openclaw automations list --all --json" in a.run(old, "kim2", "--all", "--preview")
+        open(path, "wb").write(good); open(path + "-journal", "wb").write(b"\xd9\xd5\x05\xf9"); assert "in the middle of something" in a.run(old, "kim2", "--all", "--preview")
     finally: a.close()

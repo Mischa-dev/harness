@@ -21,7 +21,7 @@ def once_there(what, seconds=20):
         seen = what()
         if seen: return seen
         time.sleep(0.1)
-    raise TimeoutError("it never came")
+    raise TimeoutError(f"it never came: {what()!r}")
 
 def last_words(asked):
     for m in reversed(asked.messages):
@@ -31,7 +31,7 @@ def last_words(asked):
 def test_reminders_come_after_a_kill_and_after_their_time_has_passed_and_the_owner_sees_how_they_went():
     # One is due while it runs, one after a kill, and one while nothing runs at all.
     first, at = soon(8); second, at2 = soon(68)
-    plans = [dict(key="tea", text="make tea", at=first), dict(key="gas", text="turn off the gas", at=second), dict(key="gone", text="look at the sky", at=second, tell="owner"),
+    plans = [dict(key="tea", text="make tea", at=first), dict(key="gas", text="turn off the gas", at=second), dict(key="gone", text="look at the sky", at=second, to="owner"),
              dict(key="rent", text="send the rent", repeat="0 9 1 * *"), dict(key="club", text="the club meets", repeat="0 19 * * mon#1")]
     def brain(a):
         if "remember all" in last_words(a) and a.messages[-1]["role"] == "user": return {"calls": [("remind", p) for p in plans]}
@@ -52,7 +52,8 @@ def test_reminders_come_after_a_kill_and_after_their_time_has_passed_and_the_own
         # Killed again, and its time passes while nobody is there.
         c.close(); h.kill(); time.sleep(max(0, at2 - time.time()) + 1); seen = len(h.provider.asked)
         c = h.start(); c.send(to="ada")
-        while not all(any(w in str(l.get("said")) for l in c.seen) for w in ("turn off the gas", "look at the sky")): c.until("said")
+        # What was due may be said before anybody listens, so the log is asked.
+        once_there(lambda: all(w in h.run("log", "ada").stdout for w in ("It is time: turn off the gas", "it was time for gone")))
         gone = once_there(lambda: (lambda g: g if len(g) == 3 and all(x["ended"] for x in g.values()) else None)({g["key"]: g for g in show(h, show="reminders", of="ada")["gone"]}))
         assert gone["gone"]["how"] == "sent" and gone["gas"]["how"] == "done", gone
         c.close(); h.kill(); c = h.start(); time.sleep(1); log = h.run("log", "ada").stdout
@@ -91,9 +92,9 @@ def test_routines_from_another_program_come_paused_and_at_their_time():
     try:
         old = os.path.dirname(h.path) + "/old"; os.makedirs(old + "/cron"); open(old + "/SOUL.md", "w").write("You are Hal.")
         jobs = [{"prompt": "Send the rent", "schedule_display": "0 9 1 * *", "enabled": True}, {"prompt": "never", "enabled": False}, {"payload": {"message": "Look at\nthe mail"}, "schedule": {"kind": "every", "everyMs": 1800000}},
-                {"prompt": "In June", "schedule": {"kind": "at", "at": "2036-06-01T09:00:00Z"}}, {"prompt": "News", "schedule": {"kind": "cron", "expr": "30 7 * * 1-5", "tz": "Europe/Oslo"}}]
+                {"prompt": "Nine times", "schedule": {"kind": "every", "everyMs": 3600000}, "repeat": {"times": 9}}, {"prompt": "News", "schedule": {"kind": "cron", "expr": "30 7 * * 1-5", "tz": "Europe/Oslo"}}]
         open(old + "/cron/jobs.json", "w").write(json.dumps({"jobs": jobs}))
-        out = h.run("import", old, "hal", stdin="yes\n"); assert out.returncode == 0 and "4 things by the clock. 1 of them can't come along" in out.stdout and "In June (stays behind)" in out.stdout and "In June" in out.stdout.split("has no line here")[1], out
+        out = h.run("import", old, "hal", stdin="yes\n"); assert out.returncode == 0 and "4 things by the clock. 1 of them can't come along" in out.stdout and "Nine times (stays behind)" in out.stdout and "Nine times" in out.stdout.split("has no line here")[1], out
         found = planned(h, "hal"); assert sorted(found) == ["routine 1", "routine 2", "routine 4"] and all(d["paused"] for d in found.values()), found
         assert found["routine 1"]["again"] == "by the cron line 0 9 1 * *" and found["routine 2"]["again"] == "every 30 minutes" and found["routine 2"]["text"] == "Look at\nthe mail", found
         assert "zone Europe/Oslo" in open(h.path + "/agents/hal/settings").read().splitlines() and "1 routine stays behind" in out.stdout, out

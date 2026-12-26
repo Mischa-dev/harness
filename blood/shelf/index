@@ -6,8 +6,8 @@ package witness
   about Looks whether what was done outside is really there, once
   api 1
   asks key bookings, read *
-  size 8192
-  sum d6558739de1dc6b2f1c80c2b1f9bfdfa52a9e95c918ac453476b6b8f0c9fd4c1
+  size 8704
+  sum 3747b70be674e87672d28981797b3a62183c2205b7bb29ea4ab3d3afd55fb227
 package coder
   version 1.0.0
   kind part
@@ -15,7 +15,7 @@ package coder
   api 1
   asks tools checks look find write edit move run git code remember recall more skill, a model, the conversation, the whole turn
   size 14336
-  sum 6022740199ee42041fe57ffd28795124fa51c6da12b28b9486188a50f20e8c26
+  sum ae601f7364619f6c41e1d752049cf58284360692e1714d6e1545fab6cc05eb59
 package crew
   version 1.0.0
   kind part
@@ -23,7 +23,7 @@ package crew
   api 1
   asks tools *, a model, the conversation, the whole turn
   size 9728
-  sum 6e03c27ee5cf24c0201e3570496b67561e601b6f7bfeb86b099767c67008d986
+  sum 7b2c4d2eed04af735f0ffb4a409a049c91bd7d3ce0ac5956d56adf4597d7796d
 package reader
   version 1.0.0
   kind part
@@ -31,15 +31,23 @@ package reader
   api 1
   asks tools code look find write edit move run recall more remember forget, a model, the conversation, the whole turn
   size 8192
-  sum 6045952fa33aac7186072acd3deb5513bbe6afcbd005ed5ac3ed4340b4dce474
+  sum e4afab5b58b70621df9557733316550bdfe4ac89493182b823b0546f16609b21
 package calendar
   version 1.0.0
   kind part
   about Looks into your calendar
   api 1
   asks key calendar, read calendar.google.com, read outlook.office365.com, read outlook.live.com
-  size 15872
-  sum d1af137b67140837389d24756860f89e1edcfb94ca7fe9806f3e2df15bf9de4b
+  size 22016
+  sum 01a2256997288e3c0fe1e07db1e94ad6740a3ad58bc8c2cc9c7298dcf16866cb
+package followup
+  version 1.0.0
+  kind part
+  about Comes back to what somebody hasn't answered
+  api 1
+  asks tools remind cancel, the conversation, stands at arrive turn
+  size 11776
+  sum 8b24ed4be3bb0d2ed803e345fac19d2e596da5e21cb0d7a08c1a1a348a1f246c
 package goals
   version 1.0.0
   kind part
@@ -47,7 +55,7 @@ package goals
   api 1
   asks stands at turn
   size 12288
-  sum 27ebed5ef898777a54487838e1fc8a13387031ef600e5cb73f4836bb2d679579
+  sum 3bac1ad4cc1833ab7b719e3a67176177cde9799b3c3623d523cd1c768d8cbb0f
 package search
   version 1.0.0
   kind part
@@ -55,7 +63,15 @@ package search
   api 1
   asks key search, read api.search.brave.com
   size 7680
-  sum 07223571cf5f327318a65faf0c37d8504a57bb81fd9ca079b3ad42e56df27c7f
+  sum 7e7446180486a645593a6284d6bfd964b026cadadfeda501ee0097c98a364c83
+package urgent
+  version 1.0.0
+  kind part
+  about Lets only what you call urgent through in quiet hours, and shows what waits
+  api 1
+  asks tools cancel, the conversation, stands at call
+  size 7168
+  sum 395f00267524c961c4a85bc25b6dd333dbc193aa3e19c42eb112af81697321fa
 package meeting
   version 1.0.0
   kind skill
@@ -77,6 +93,76 @@ package plan
   api 1
   size 3584
   sum 9990e913fa511a057da109df1d875902d77dcbb4219412f28ae4b2d1287b47e8
+package jobs
+  version 1.0.0
+  kind part
+  about Shows you the jobs of the pack `execution`, and stops them
+  api 1
+  asks tools *
+  size 5632
+  sum 9db2c69106d2025e979e24590ab0ce380b7f559e41e33ebfde0364e447542240
+package corrections
+  version 1.0.0
+  kind part
+  about Keeps what you correct as notes, and asks before someone else's words become one
+  api 1
+  asks tools remember forget, the conversation, stands at result arrive turn settle
+  size 13824
+  sum 52787206b7b3384be8f5cfef738ace13719e87d5116432426db18acb58defec9
+package learning
+  version 1.0.0
+  kind part
+  about Learns ways of working from finished work, tries them out, and keeps those you say yes to
+  api 1
+  asks tools delegate write, a model, the conversation, stands at result arrive settle turn
+  size 32768
+  sum 54edbcd71d79371923420461b7c9e82c76d12c8b9c42c464f5f1a519075b1107
+package mailroom
+  version 1.0.0
+  kind part
+  about Asks you before a mail goes out, with who gets it and what it says
+  api 1
+  asks stands at call
+  size 7680
+  sum 619febc8d512ae6aad3ae2df202ef74245ec83205ec43ffbc4cebbaf2ff7200c
+package documents
+  version 1.0.0
+  kind skill
+  about how to read, change and make Word documents (.docx), spreadsheets (.xlsx, .csv) and read a PDF
+  api 1
+  size 79872
+  sum 16f6496b68bde14ffb4a8e294ecef75fa37f8772d5573fc22951ecfa3eac67d9
+package colleague
+  version 1.0.0
+  kind part
+  about Writes to an agent of somebody else
+  api 1
+  asks key colleague, write *
+  size 9216
+  sum 52f54802bd45eb2e7ba90e6aa7200c291fcf3fb669c7ea69d6facac0cbb5b87c
+package browser
+  version 1.0.0
+  kind part
+  about Shows you what the browser wants to send, and asks you
+  api 1
+  asks tools *, stands at call
+  size 9216
+  sum 455d7d8e742c765707fea9f04c030d9015cab4080b1f395568deb532abae9776
+package cited
+  version 1.0.0
+  kind part
+  about Has the library check an answer that names sources, before you get it
+  api 1
+  asks tools *, stands at settle
+  size 7168
+  sum cb6c261a67da5577f0a40ad56f6479a1e0c6bc0ac7a4b8c61783e91aa3faa4d4
+package media
+  version 1.0.0
+  kind skill
+  about Resize, crop, turn and convert pictures, and convert, cut and join recordings, in your work area.
+  api 1
+  size 10240
+  sum 1477f7846fa4d1df3d2fedd39f4717696d29f5a5262934a36fdb790113017a30
 package coding
   version 1.0.0
   kind check
@@ -98,3 +184,27 @@ package research
   api 1
   size 10752
   sum c8636cc56fc8fbebcf6435c6747e19faca6a6a2dd7909e759657deb1e82bd852
+package corrections
+  version 1.0.1
+  kind part
+  about Keeps what you correct as notes, and asks before someone else's words become one
+  api 1
+  asks tools remember forget, the conversation, stands at result arrive turn settle
+  size 14848
+  sum 58e3d4c71abac182c07d360f89529b83596d5d094b0d0749ac9ae12e4a71cc45
+package learning
+  version 1.0.1
+  kind part
+  about Learns ways of working from finished work, tries them out, and keeps those you say yes to
+  api 1
+  asks tools delegate write, a model, the conversation, stands at result arrive settle turn
+  size 32768
+  sum bb5e5949fb28ac1eaf0a2cb955da41ffd46e125fa0f0ea94c9efe435f6179ccb
+package board
+  version 1.0.0
+  kind part
+  about The board of your crews: what they do, and what needs your yes
+  api 1
+  asks tools say
+  size 5120
+  sum e454e89c4dbba3c8bbad3d371668fd913b246e5f26ffbe971a462f36dd111c5d

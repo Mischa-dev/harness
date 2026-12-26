@@ -1,0 +1,239 @@
+/// Reads one table of a SQLite file, and nothing else in it. It only looks: it takes no lock, repairs nothing, and gives up at
+/// whatever it doesn't know. The format is https://sqlite.org/fileformat2.html, of which this is the part for tables with a rowid.
+///
+/// What was written last can still be in the file with `-wal` at its end, so that is read too, as far as it was finished.
+namespace harness.moving
+
+pub enum Cell { Null, Number(i64), Text(str), Other }
+
+/// Why it can't be read, for a person.
+pub struct NoTable { why: str }
+
+/// More than these is no list of routines.
+const MOST_PAGES: u64 = 20_000
+const MOST_ROWS: u64 = 5_000
+const MOST_WAL: u64 = 67_108_864
+/// Pages below pages. A real one with a million rows has four.
+const TALLEST: u64 = 12
+
+struct Pages {
+    path: str
+    size: u64
+    /// What of a page counts. Some keep a few bytes at its end for something else.
+    used: u64
+    count: u64
+    /// Newer pages, by their number.
+    newer: Map<u64, Vec<u8>>
+    seen: u64 = 0
+}
+
+priv fn no(why: str) -> NoTable { NoTable { why: why.clone() } }
+priv fn u16_at(b: Vec<u8>, at: u64) -> u64 fails { NoTable } { if at + 2 > b.len() { fail no("it is damaged") }; b[at].to_u64() << 8 | b[at + 1].to_u64() }
+priv fn u32_at(b: Vec<u8>, at: u64) -> u64 fails { NoTable } { u16_at(b, at)? << 16 | u16_at(b, at + 2)? }
+
+/// A number of one to nine bytes, and where the next thing begins.
+priv fn varint(b: Vec<u8>, at: u64) -> (u64, u64) fails { NoTable } {
+    let n: u64 = 0
+    for i in 0..9u64 {
+        if at + i >= b.len() { fail no("it is damaged") }
+        let c = b[at + i].to_u64()
+        if i == 8 { return (n << 8 | c, at + 9) }
+        n = n << 7 | c & 127
+        if c < 128 { return (n, at + i + 1) }
+    }
+    (n, at + 9)
+}
+
+/// The rows of `table`, each with a cell for every one of `columns`.
+pub fn rows_of(path: str, table: str, columns: Vec<str>) -> Vec<Vec<Cell>> needs { std.sys.Fs } fails { NoTable } {
+    // One that was in the middle of something when it stopped is only right after SQLite put it in order.
+    let left: Option<Vec<u8>> = try std.sys.Fs.read("$path-journal")
+    if !(left ?? []).is_empty() { fail no("whoever writes it was in the middle of something. Stop that program in its own way first") }
+    let before = written_at(path)?
+    let head = piece(path, 0, 100)?
+    if std.text.from_utf8_lossy(head[..15]) != "SQLite format 3" || u32_at(head, 56)? > 1 { fail no("it isn't in a form that is known here") }
+    let size = u16_at(head, 16)?
+    if size == 1 { size = 65_536 }
+    let spare = head[20].to_u64()
+    if size < 512 || size & (size - 1) != 0 || spare > size - 480 { fail no("it is damaged") }
+    let whole = (std.sys.Fs.lstat(path) catch { _ => fail no("it can't be read") }).len
+    let p = Pages { path: path.clone(), size, used: size - spare, count: whole / size, newer: Map.new<u64, Vec<u8>>() }
+    p.take_newer("$path-wal")?
+
+    let root: u64 = 0
+    let places: Vec<Option<u64>> = []
+    for row in p.below(1)? {
+        if row.len() < 5 || !(row[0] is .Text("table")) || !is_text(row[1], table) { continue }
+        let (.Number(at), .Text(sql)) = (row[3].clone(), row[4].clone()) else { fail no("it is damaged") }
+        if sql.upper().contains("WITHOUT ROWID") || at < 2 { fail no("its table is of a kind that is not known here") }
+        root = at.to_u64()
+        let names = names_in(sql)
+        for c in columns { places.push(names.find_index({ n => n == c })) }
+    }
+    if root == 0 { fail no("it has no table `$table`") }
+    let out: Vec<Vec<Cell>> = []
+    for row in p.below(root)? {
+        let cells: Vec<Cell> = []
+        for at in places { cells.push(if at is .Some(i) && i < row.len() { row[i].clone() } else { .Null }) }
+        out.push(cells)
+    }
+    if written_at(path)? != before { fail no("it was written to while it was read. Stop that program first") }
+    out
+}
+
+priv fn is_text(c: Cell, word: str) -> bool { if c is .Text(t) { t == word } else { false } }
+
+/// Changes whenever somebody writes to either of the two files.
+priv fn written_at(path: str) -> str needs { std.sys.Fs } fails { NoTable } {
+    let out = ""
+    for f in [path.clone(), "$path-wal"] { let s = std.sys.Fs.lstat(f) catch { _ => { out.push("-"); continue } }; if !(s.kind is .File) { fail no("it isn't a plain file") }; out.push("${s.len} ${s.modified.ns} ") }
+    out
+}
+
+/// The names of the columns in `CREATE TABLE x (a TEXT, b INT DEFAULT (1, 2), PRIMARY KEY (a))`.
+fn names_in(sql: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let (deep, word, quote): (i64, str, str) = (0, "", "")
+    for c in "$sql,".chars() {
+        if quote != "" { if std.text.from_scalar(c) == quote { quote = "" } else if deep == 1 { word.push(std.text.from_scalar(c)) }; continue }
+        if c == '"' || c == '`' || c == '\'' { quote = std.text.from_scalar(c); continue }
+        if c == '(' { deep += 1; if deep == 1 { word = "" }; continue }
+        if (c == ',' && deep == 1) || (c == ')' && deep == 1) {
+            let first = word.trim()
+            let name = first[..first.find(" ") ?? first.len()].clone()
+            if name != "" && !["PRIMARY", "UNIQUE", "CHECK", "FOREIGN", "CONSTRAINT"].any({ w => w == name.upper() }) { out.push(name) }
+            word = ""
+        }
+        if c == ')' { deep -= 1; continue }
+        if deep == 1 && c != ',' { word.push(if c == '\n' || c == '\t' || c == '\r' { " " } else { std.text.from_scalar(c) }) }
+    }
+    out
+}
+
+/// Pages that were finished in the log beside the file. One that was cut off, or is from before, ends it.
+priv fn Pages.take_newer(mut p: Pages, path: str) needs { std.sys.Fs } fails { NoTable } {
+    let s = std.sys.Fs.lstat(path) catch { _ => return }
+    if s.len < 32 { return }
+    if s.len > MOST_WAL { fail no("so much of it isn't in its place yet that it isn't read. Stop that program first") }
+    let w = std.sys.Fs.read(path) catch { _ => fail no("the file with `-wal` can't be read") }
+    let kind = u32_at(w, 0)?
+    if kind & 0xffff_fffe != 0x377f_0682 || u32_at(w, 4)? != 3_007_000 || u32_at(w, 8)? != p.size { fail no("the file with `-wal` isn't in a form that is known here") }
+    let big = kind & 1 == 1
+    let sum = summed(w, 0, 24, big, (0, 0))
+    if sum.0 != u32_at(w, 24)? || sum.1 != u32_at(w, 28)? { return }
+    let (at, waits): (u64, Vec<(u64, u64)>) = (32, [])
+    while at + 24 + p.size <= w.len() {
+        if u32_at(w, at + 8)? != u32_at(w, 16)? || u32_at(w, at + 12)? != u32_at(w, 20)? { break }
+        sum = summed(w, at + 24, p.size, big, summed(w, at, 8, big, sum))
+        if sum.0 != u32_at(w, at + 16)? || sum.1 != u32_at(w, at + 20)? { break }
+        waits.push((u32_at(w, at)?, at + 24))
+        let after = u32_at(w, at + 4)?
+        if after > 0 {
+            for (n, from) in waits { p.newer.insert(n, w.view_range(from, from + p.size).to_vec()) }
+            waits.clear()
+            p.count = after
+        }
+        at += 24 + p.size
+    }
+}
+
+priv fn summed(b: Vec<u8>, from: u64, long: u64, big: bool, start: (u64, u64)) -> (u64, u64) {
+    let (x, y) = start
+    let i = from
+    while i + 8 <= from + long {
+        x = x + word_at(b, i, big) + y & 0xffff_ffff
+        y = y + word_at(b, i + 4, big) + x & 0xffff_ffff
+        i += 8
+    }
+    (x, y)
+}
+
+priv fn word_at(b: Vec<u8>, at: u64, big: bool) -> u64 {
+    let (c, d, e, f) = (b[at].to_u64(), b[at + 1].to_u64(), b[at + 2].to_u64(), b[at + 3].to_u64())
+    if big { c << 24 | d << 16 | e << 8 | f } else { f << 24 | e << 16 | d << 8 | c }
+}
+
+priv fn Pages.page(mut p: Pages, n: u64) -> Vec<u8> needs { std.sys.Fs } fails { NoTable } {
+    p.seen += 1
+    if n == 0 || n > p.count || p.seen > MOST_PAGES { fail no("it is damaged, or much larger than a list of routines") }
+    if p.newer.lookup(n) is .Some(b) { return b.clone() }
+    piece(p.path, (n - 1) * p.size, p.size)?
+}
+
+priv fn piece(path: str, at: u64, long: u64) -> Vec<u8> needs { std.sys.Fs } fails { NoTable } {
+    let fd = std.sys.Fs.open(path, .Read) catch { _ => fail no("it can't be opened") }
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.read_exact_at(fd, at, long) catch { _ => fail no("it is shorter than it says") }
+}
+
+/// All rows below this page, in their order.
+priv fn Pages.below(mut p: Pages, root: u64) -> Vec<Vec<Cell>> needs { std.sys.Fs } fails { NoTable } {
+    let out: Vec<Vec<Cell>> = []
+    let todo: Vec<(u64, u64)> = [(root, 0)]
+    while !todo.is_empty() {
+        let .Some((n, deep)) = todo.try_pop() else { break }
+        let b = p.page(n)?
+        // The first page begins with what the file says about itself.
+        let top = if n == 1 { 100u64 } else { 0u64 }
+        let (kind, cells) = (b[top], u16_at(b, top + 3)?)
+        if kind == 5 && deep < TALLEST {
+            let next: Vec<(u64, u64)> = [(u32_at(b, top + 8)?, deep + 1)]
+            let i = cells
+            while i > 0 { i -= 1; next.push((u32_at(b, u16_at(b, top + 12 + i * 2)?)?, deep + 1)) }
+            todo.append_move(next)
+        } else if kind == 13 {
+            for i in 0..cells {
+                if out.len() >= MOST_ROWS { fail no("it has more rows than a list of routines") }
+                out.push(p.row(b, u16_at(b, top + 8 + i * 2)?)?)
+            }
+        } else { fail no("it is damaged") }
+    }
+    out
+}
+
+priv fn Pages.row(mut p: Pages, page: Vec<u8>, at: u64) -> Vec<Cell> needs { std.sys.Fs } fails { NoTable } {
+    let (long, next) = varint(page, at)?
+    let (_, from) = varint(page, next)?
+    if long > FILE_AT_MOST { fail no("one of its rows is larger than 1 MB") }
+    // What doesn't fit goes on in a chain of pages.
+    let least = (p.used - 12) * 32 / 255 - 23
+    let some = least + (long - std.num.min<u64>(long, least)) % (p.used - 4)
+    let here = if long <= p.used - 35 { long } else if some <= p.used - 35 { some } else { least }
+    if from + here > p.used { fail no("it is damaged") }
+    let b = page.view_range(from, from + here).to_vec()
+    if here < long {
+        let more = u32_at(page, from + here)?
+        while b.len() < long {
+            let q = p.page(more)?
+            more = u32_at(q, 0)?
+            for x in q.view_range(4, 4 + std.num.min<u64>(p.used - 4, long - b.len())) { b.push(x) }
+        }
+    }
+    cells_of(b)?
+}
+
+priv fn cells_of(b: Vec<u8>) -> Vec<Cell> fails { NoTable } {
+    let (head, at) = varint(b, 0)?
+    let (body, out): (u64, Vec<Cell>) = (head, [])
+    while at < head {
+        let (kind, next) = varint(b, at)?
+        at = next
+        let long = match kind { 0 | 8 | 9 | 10 | 11 => 0, 1 | 2 | 3 | 4 => kind, 5 => 6, 6 | 7 => 8, _ => (kind - 12) / 2 }
+        if long > b.len() || body + long > b.len() { fail no("it is damaged") }
+        out.push(match kind {
+            0 => .Null
+            8 => .Number(0)
+            9 => .Number(1)
+            1 | 2 | 3 | 4 | 5 | 6 => {
+                // The first bit says whether it is below zero.
+                let n = if b[body] >= 128 { std.u64.MAX } else { 0u64 }
+                for i in 0..long { n = n << 8 | b[body + i].to_u64() }
+                .Number(if b[body] >= 128 && long > 0 { -1 - (std.u64.MAX - n).to_i64() } else { n.to_i64() })
+            }
+            _ if kind >= 13 && kind & 1 == 1 => .Text(std.text.from_utf8_lossy(b.view_range(body, body + long)))
+            _ => .Other
+        })
+        body += long
+    }
+    out
+}

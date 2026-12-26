@@ -461,6 +461,14 @@ test "what there is to do isn't taken for who hears it" {
     }
 }
 
+test "what a tool says that did something is put into words of our own" {
+    for (said, told) in [("Booked as number 12.", "booked as number 12"), ("Message", ""), ("Saved!", "saved"), ("Item #7 has been scheduled", "item 7 has been scheduled"), ("4711", ""), ("the number is 4711", ""),
+        ("sent 1 2", ""), ("sent 1234567890123", ""), ("order item 7", ""), ("booked, now pay", ""), ("sent to 7", ""), ("", ""), ("sent\nas 7", ""), ("sent  7", ""), ("booked as number 7 booked as number 7 it is booked as it is now", ""), ("ＳＥＮＴ", "")] {
+        assert (harness.agent.done_word(harness.policy.Output { text: said.clone(), outside: true }) ?? "") == told
+    }
+    assert harness.agent.done_word(harness.policy.Output { text: "sent" }) is .None
+}
+
 test "a tool from outside that only says it is done needs no reader, and anything more does" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
         Lab.arrive(owner("1", "send it"))
@@ -659,6 +667,21 @@ test "a reader that says nothing isn't taken for one that found nothing" {
         let _ = live()?
         let all = Lab.asked()
         assert text_of(all[all.len() - 1].messages[0]).contains("The reader couldn't read this")
+    }
+}
+
+test "what has to hold for a message counts once, however often the message comes" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        for _ in 0..3 { Lab.arrive(.Required { lines: ["tests run true"] }); Lab.arrive(owner("1", "hello")) }
+        let _ = live()?
+        Lab.arrive(.Required { lines: ["tests run true"] })
+        Lab.arrive(owner("1", "hello"))
+        let _ = live()?
+        let asked: u64 = 0
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } { harness.agent.each_of("a", 0) { _, e => if e.event is .Required { .. } { asked += 1 } }? }
+        assert asked == 1
     }
 }
 

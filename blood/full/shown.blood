@@ -44,7 +44,9 @@ priv fn shown(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, what: st
     if what == "usage" {
         let all: Vec<Used> = []
         let names = if of == "" { harness.host.agents_in(root)? } else { [of.clone()].to_vec() }
-        for name in names { used_by(root, name, mut all)? }
+        // Someone who is one of many of a kind, such as `writer:j7`, spends the money of that kind.
+        let lives = harness.store.Shelf.names(std.u32.MAX.to_u64())?
+        for name in names { used_by(root, name, lives, mut all)? }
         f.list("rows", [u.line() for u in all])
         return
     }
@@ -152,7 +154,7 @@ priv fn carries(home: harness.home.Home, me: harness.home.Agent, known: Shared<M
     f.list("jobs", jobs)
     f.list("commands", commands)
     f.list("waiting", waiting)
-    f.list("skills", all_quoted(harness.skills.all_in("${harness.host.home_of(home.root, me.name)}/skills").map { k => k.name.clone() }))
+    f.list("skills", all_quoted(harness.skills.all_in("${harness.host.home_of(home.root, me.name)}/skills", if me.came == "" { "" } else { "${me.came}/skills" }).map { k => k.name.clone() }))
     f.list("programs", all_quoted(me.programs))
     f.list("servers", all_quoted(me.servers))
     f.text("files", me.policy.root)
@@ -341,15 +343,14 @@ priv fn has_all(text: str, words: Vec<str>) -> bool {
 struct Used { name: str, day: i64, model: str, calls: u64, use: harness.core.Usage, cost: i64 }
 
 /// Adds up a life and those of its workers.
-priv fn used_by(root: str, name: str, mut all: Vec<Used>)
+priv fn used_by(root: str, name: str, known: Vec<str>, mut all: Vec<Used>)
     needs { harness.store.Shelf, std.sys.Fs, std.sys.Clock } fails { harness.settings.Problem, std.sys.IoError, harness.agent.Unreadable } {
     // One with a mistake in its settings has spent money too, and is no reason not to show what the others did.
     let zone: Option<i64> = try { harness.home.Home.read(root)?.agent(name, now())?.rules.offset.to_i64() * 60_000 }
     let offset = zone ?? 0
     let from = all.len()
-    let lives: Vec<str> = [name.clone()]
-    for n in 1..=(harness.agent.peek(name)? ?? harness.core.State {}).hired { lives.push("$name/$n") }
-    for one in lives {
+    for one in known {
+        if one != name && !one.starts_with("$name:") && !one.starts_with("$name/") { continue }
         let model = ""
         harness.agent.each_of(one, 0) { _, e =>
             let day = (e.at + offset) / harness.core.DAY

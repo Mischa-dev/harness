@@ -187,7 +187,7 @@ priv fn pack_thing(root: str, book: Book, into: Shelf, mut stocks: Vec<Stock>, t
         let _ = put_on(into, mut q, files, "0.0.1")?
         return q
     }
-    if t.kind == "part" && t.mark() != c.mark { fail wrong("its files aren't those that came from the shelf") }
+    if t.kind == "part" && !harness.parts.alike(c.mark, t.mark()) { fail wrong("its files aren't those that came from the shelf") }
     let s = book.shelf(c.shelf) ?? { fail wrong("you don't have its shelf ${c.shelf} any more") }
     let q = find(stock_in(root, s, mut stocks)?.all, t.name, c.version) ?? { fail wrong("its shelf has ${c.version.text()} no more") }
     let files = files_in(take(s, q)?, true)?
@@ -245,7 +245,7 @@ fn bring_in(root: str, from: str) -> u8 needs { Machine } fails { Wrong, std.sys
                     let _ = compared(root, name, [p.clone()])?
                     if !(book.shelf(name) is .Some(s) && find(said_by(root, s, mut stocks), p.name, v) is .Some(q) && q.sum == p.sum) { name = "" }
                 }
-                if now is .Some(t) && (if p.kind == "part" { let mark = part_in(folder, p.name)?.mark; t.mark() == mark && (mark_in(root, agent, p.name) ?? "").starts_with(mark) } else { t.note != "" && t.lines == marks_of("$folder/${p.name}")? }) { continue }
+                if now is .Some(t) && (if p.kind == "part" { let mark = part_in(folder, p.name)?.mark; t.mark() == mark && harness.parts.alike(mark_in(root, agent, p.name) ?? "", mark) } else { t.note != "" && t.lines == marks_of("$folder/${p.name}")? }) { continue }
                 if now is .Some(t) && p.kind != "part" && t.note == "" { wrong = no("$agent has a ${p.kind} ${p.name} already."); continue }
                 did += 1
                 let how = bring(root, name, p, folder, agent)?

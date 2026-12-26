@@ -40,10 +40,10 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 | Two stalls of 660 | cause found and closed | `docs/journal.md`, `make storm` | |
 | Benchmark project | frozen protocol, a pilot of 24 open tasks with four contestants: no difference can be shown yet | `../agent-bench/`, `../agent-bench/published/pilot/` | the held-out run, about $5, on a quiet machine |
 | Everyday gaps | clock changes, laptops that sleep, service, backup | `core/next.blood`, `host/alarm.blood`, `lab/everyday` | importers |
-| Program size | a helper wins it back | `lab/size` | review and merge |
-| Registry | a helper builds it | `lab/shelf` | review and merge |
-| Packs | assistant, communication, office, research with a browser, protocols | `packs/*/test*`, `packs/*/tests/` | voice, developer, execution, memory and learning, personal are being built. Operations, teams, embedded and the profiles aren't begun |
-| Graphical application | a helper builds it | `lab/desk` | review and merge |
+| Program size | all size budgets hold again, none was raised. The build rewrites what the compiler puts out, in 400 lines that nobody has proved | `docs/size.md`, `tools/small-clang` | test the rewriting against the plain build |
+| Registry | works from a folder or Git, with pins and rollback. A reviewer broke it in nine places | `shelves/`, `docs/design/shelf.md`, `reviews/shelf.py` | repairs in `lab/fix-shelf` |
+| Packs | assistant, communication, office, research, protocols, learning, voice, developer, execution, and an agent inside another program | `packs/*/tests/`, `examples/embedded/` | operations and teams are being built, then the profiles |
+| Graphical application | works, and showed a consent question without its rights when attacked | `desk/`, `docs/desk.md`, `reviews/desk.py` | repairs in `lab/fix-desk` |
 | Two-reference gate | not run against phase one yet | | after the size branch |
 
 ## Decisions
@@ -59,6 +59,8 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 
 ## Failures worth remembering
 
+- Whatever a program shows before somebody says yes has to be read whole. The desk looked for the end of a question in what had arrived so far, and a part could put that end wherever it liked.
+- A record of consent belongs to one agent and one exact thing. One file for all agents let an update say "stays the same" to somebody who had agreed to less.
 - A turn without anything that had to hold was judged by what had to hold for the one before. A test of the whole program found it, and no search did, because the search always had a `must`.
 
 - `programs FOLDER` was said to reach `run` and never did. A pack that needed a browser found it.

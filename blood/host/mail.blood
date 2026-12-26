@@ -83,6 +83,6 @@ fn report(name: str, s: harness.core.State) needs { Office, harness.store.Shelf,
     words = harness.core.unsealed(words)
     if s.parts.goal is .Some(g) && !(g.last is .Open) { words.push("\n\n${g.told(g.subject)}") }
     let text = if s.paused is .Some(why) { "It stopped before it was done, because $why. Its last words: $words" } else if words == "" { "It ended without a word." } else { words }
-    let _ = harness.agent.send(name[..at].clone(), .Returned { worker, text, cost: s.budget.total + s.budget.reserved })?
+    let _ = harness.agent.send(name[..at].clone(), .Returned { worker, text, cost: s.budget.total + s.budget.reserved }, s.parts.outside)?
     Office.ring(name[..at].clone(), false)
 }

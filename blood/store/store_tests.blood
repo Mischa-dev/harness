@@ -294,6 +294,59 @@ test "states move out of files that are mostly old ones" {
     }
 }
 
+/// Fills files with states of "a" until there are `files` of them.
+fn fill(mut s: Store, files: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let big = std.bytes.Bytes.zeroed(1_000_000)
+    let first = s.states.len()
+    let key = s.key_of("a")
+    while s.states.len() < first + files {
+        let .Some(p) = s.find(key)? else { return }
+        s.keep_state(key, p.head, big)?
+    }
+}
+
+test "whoever is removed leaves no old state in a file that others still need" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        using(F) { mut s =>
+            for n in ["a", "b"] { let _ = s.born(n, 0)?; let .Some(p) = s.find(s.key_of(n))? else { return }; s.keep_state(s.key_of(n), p.head, std.bytes.of_str("the secret of $n"))? }
+            // So much of "b" that nobody moves it.
+            let .Some(b) = s.find(s.key_of("b"))? else { return }
+            s.keep_state(s.key_of("b"), b.head, std.bytes.Bytes.zeroed(40_000_000))?
+            fill(mut s, 2)?
+            // The files between are nobody's any more, and go.
+            for _ in 0..3u64 { s.save()?; s.tidy()?; while s.squeeze(2)? {} }
+            assert s.states.len() == 2
+            s.remove(s.key_of("a"))?
+        }?
+        let bytes: Vec<u8> = std.sys.Fs.read("$F/1.state")?
+        let text = std.text.from_utf8_lossy(bytes)
+        assert !text.contains("the secret of a")
+    }
+}
+
+test "few agents don't keep many states that are nobody's" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        using(F) { mut s =>
+            for n in ["a", "b"] { let _ = s.born(n, 0)?; let .Some(p) = s.find(s.key_of(n))? else { return }; s.keep_state(s.key_of(n), p.head, std.bytes.of_str("state of $n"))? }
+            let .Some(p) = s.find(s.key_of("a"))? else { return }
+            for i in 0..20_000u64 {
+                s.keep_state(s.key_of("a"), p.head, std.bytes.of_str("the state $i of someone who talks a lot".repeat(20)))?
+                if i % 1_000 == 999 { s.save()?; s.tidy()?; while s.squeeze(64)? {} }
+            }
+            s.save()?
+            for _ in 0..2u64 { s.tidy()?; while s.squeeze(64)? {} }
+            assert s.states.len() <= 2
+        }?
+        let sizes = 0u64
+        for e in std.sys.Fs.list(F)? { if e.name.ends_with(".state") { sizes += std.sys.Fs.stat("$F/${e.name}")?.len } }
+        assert sizes <= 5_000_000
+        using(F) { mut s =>
+            let .Some(p) = s.find(s.key_of("b"))? else { assert false; return }
+            assert (s.state_at(s.key_of("b"), p.state)? is .Some(_))
+        }?
+    }
+}
+
 /// Slots are written, and then the machine stops: the header says nothing about them.
 fn tidying_that_stops(mut s: Store, at: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
     let t = s.begin_tidying()

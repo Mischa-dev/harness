@@ -12,6 +12,15 @@ pub fn look_at(folder: str) -> Shared<Mutex<Store>> needs { std.sys.Fs } fails {
 
 pub fn put_away(move store: Shared<Mutex<Store>>) needs { std.sys.Fs } { store.release_with { move m => m.into_inner().close() } }
 
+/// Up to `room` names of those whose time came before `until`, for whoever only looks.
+pub fn late_in(store: Shared<Mutex<Store>>, until: u64, room: u64) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    store.with_mutex({ mut s =>
+        let names: Vec<str> = []
+        for key in s.due(until, room)? { let name = s.name_of(key)?; if name != "" { names.push(name) } }
+        s.lives.those(names)
+    })
+}
+
 /// An agent as it is taken off the shelf.
 pub struct Kept {
     pub last: Last

@@ -23,7 +23,10 @@ fn Hands.look(h: Hands, path: str, from: Option<i64>, lines: Option<i64>, bare: 
     let file = open_file(folder, place.name)?
     defer std.os.close_quiet(move file)
     if bare { return as_it_is(file, from, lines)? }
-    a_page(file, within_reach(from, 1, 1_000_000_000), within_reach(lines, 400, 2_000))?
+    // Several are often read at once, and one that only says "pine.md" could be any of them. With this line a small model got 32 of
+    // 40 questions about papers right that contradict each other, and 16 without.
+    let text = a_page(file, within_reach(from, 1, 1_000_000_000), within_reach(lines, 400, 2_000))?
+    if text.starts_with(NOT_TEXT) { text } else { "[${harness.small.swap(path, "\n", " ")}]\n$text" }
 }
 
 priv fn Hands.listing(h: Hands, folder: std.os.DirFd, path: str) -> str needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno } {

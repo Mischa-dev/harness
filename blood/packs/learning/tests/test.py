@@ -288,7 +288,7 @@ def test_from_hermes_over_two_channels_to_a_way_that_survives_a_restart(o):
     for path, text_ in HERMES.items(): os.makedirs(os.path.dirname(f"{old}/{path}"), exist_ok=True); open(f"{old}/{path}", "w").write(text_)
     report = o.h.run("import", old, "hal", stdin="yes\n"); assert report.returncode == 0, report.stderr
     # What comes along is listed. Of what stays behind it says the kinds, and doesn't name the server, the channel and the plugin.
-    for w in ("Pays invoices on Fridays.", "1 skill: letters", "0 18 * * 1-5: Count the till", "2 routines stay", "Keys, conversations and MCP servers aren't taken along"): assert w in report.stdout, (w, report.stdout)
+    for w in ("Pays invoices on Fridays.", "1 skill: letters", "0 18 * * 1-5: Count the till", "2 routines stay", ".env: OPENROUTER_API_KEY", "mcp_servers.bank.command", "Left behind:"): assert w in report.stdout, (w, report.stdout)
     assert "sk-or-never" not in report.stdout and not subprocess.run(["grep", "-rl", "sk-or-never", o.h.path], capture_output=True, text=True).stdout
     # The second channel is a chat, whose account is the owner's.
     os.makedirs(o.h.path + "/channels/pigeon", exist_ok=True); open(o.h.path + "/people", "a").write("person owner\naccount pigeon:7\n"); o.h.stop()

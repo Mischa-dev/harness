@@ -192,6 +192,13 @@ def signin():
     print(f"  The window is closed. What you signed in to stays with {a.agent}'s browser, and you can end it at the site itself or with setup.py remove.")
 
 
+def tidy(home, agent):
+    """What is empty belongs to nobody, whichever pack made it. So the last one to go takes it along."""
+    at = home + "/servers"
+    if os.path.isfile(at) and json.load(open(at)) == {"servers": []}: os.remove(at)
+    for d in (home + "/parts", f"{home}/agents/{agent}/checks", f"{home}/agents/{agent}/skills"):
+        if os.path.isdir(d) and not os.path.islink(d) and not os.listdir(d): os.rmdir(d)
+
 def remove():
     s, where = state(), f"{HOME}/research/{a.agent}"
     if not os.path.isdir(where): raise SystemExit(f"{a.agent} has nothing of this.")
@@ -219,6 +226,7 @@ def remove():
     else:
         os.remove(STATE); os.rmdir(HOME + "/research")
         if s.get("made parts") and os.path.isdir(HOME + "/parts") and not os.listdir(HOME + "/parts"): os.rmdir(HOME + "/parts")
+    tidy(HOME, a.agent)
     print("\nNow: harness restart. What it already read is still in its conversation: `harness remove` erases that too. A sign-in lasts at the site until you end it there.")
 
 

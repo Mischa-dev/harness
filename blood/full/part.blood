@@ -5,7 +5,7 @@ namespace harness.full
 const PART_USAGE: str = """
 harness part                       the parts there are, and who has them
 harness part new NAME [--js, --python, --node or --rust]   write a first part to start from
-harness part check PART            look for mistakes in one
+harness part check PART            look for mistakes in one. --write puts what it needs beside it, for an agent in Git
 harness part test PART             run its tests: tests.json in its folder, or NAME.tests.json beside a script
 harness part try PART NAME [INPUT] run one of its tools, commands or routines here, without an agent
 harness part add PART [AGENT]      see what it may do, and agree
@@ -42,6 +42,10 @@ pub fn part_program() -> u8 needs { Machine } {
             "settings" => { set_command(root, args[1..].to_vec())?; 0 }
             "check-home" => if check(root)? { 0 } else { 1 }
             "review" if given == 2 => { review(root, args[1])?; 0 }
+            // `harness-agent` asks these.
+            "would" if given == 3 => { would(root, args[1], args[2])?; 0 }
+            "tell" if given == 3 => { if args[2] == "away" { ensure_running(root)?; let _ = tell_harness(root, "{\"change\":\"away\",\"of\":${std.json.encode(args[1])}}")? } else if args[2] != "new" { ring(root, args[1]) } else if answers(socket_of(root)) { let _ = tell_harness(root, "{\"new\":[${std.json.encode(args[1])}]}")? }; 0 }
+            "fetch" if given == 3 => { fetch_to(args[1], args[2])?; 0 }
             "new" if given == 3 && !args[2].starts_with("--") => unpack(root, args[1], args[2])?
             _ => part_command(root, args)?
         }
@@ -61,8 +65,8 @@ priv fn verify(root: str, agent: str, part: str, tool: str) needs { Machine, har
     let home = harness.home.Home.read(root)?
     let case = std.json.Value.parse("{\"tool\":${std.json.encode(tool)},\"input\":${std.text.from_utf8_lossy(input)}}") catch { _ => fail oops("that isn't JSON") }
     for line in home.agent(agent, now())?.parts { if line.name == part && !line.mark.starts_with("off") {
-        let p = part_here(root, part)?
-        if line.mark != "any" && !line.mark.split(" ").contains(p.agreed) { fail oops("the part `$part` isn't what you agreed to any more") }
+        let p = part_in(home, if line.at.file.ends_with("/from") { home.agent(agent, now())?.came } else { root.clone() }, part)?
+        if line.mark != "any" && !line.mark.split(" ").any({ m => harness.parts.agrees(m, p.agreed) }) { fail oops("the part `$part` isn't what you agreed to any more") }
         p.config = "{${line.config}}"
         p.agent = agent.clone()
         say("${p.trial(case, now()) catch { harness.parts.Broken { why, .. } => fail oops(why) }}\n")
@@ -90,6 +94,13 @@ fn part_command(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.s
                 say("${p.says() catch { b => fail broken(args[1], b) }}\n")
             }
             "check" if given == 2 => { show_part(read_part(root, copies, args[1], false)?); say("\nNothing is wrong with it.\n") }
+            // For whoever gives it to others as part of an agent.
+            "check" if given == 3 && args[2] == "--write" => {
+                let p = read_part(root, copies, args[1], false)?
+                let file = says_file(args[1])
+                harness.line.put(file, "${p.says() catch { b => fail broken(args[1], b) }}\n")?
+                say("$file is written. It belongs beside the part, wherever that goes.\n")
+            }
             "test" if given == 2 => return test_part(root, copies, args[1])?
             "try" if given == 3 || given == 4 => return try_part(root, copies, args[1], args[2], if given == 4 { args[3] } else { "" })?
             // `harness-shelf` adds a note where it came from, and goes `back` with it to one that was there before.
@@ -108,7 +119,7 @@ fn part_command(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.s
                 let name = agent_in(root, args, 2)?
                 let p = part_here(root, args[1])?
                 let old = switch(root, name, args[1], p.agreed)?
-                if old == "off ${p.agreed}" { say("${p.name} is on for $name.\n"); ring(root, name) }
+                if old.starts_with("off ") && harness.parts.agrees(old[4..], p.agreed) { say("${p.name} is on for $name.\n"); ring(root, name) }
                 else if old.starts_with("off") { add_part(root, copies, args[1], name, "")? } else { say("It is on already.\n") }
             }
             "remove" if given == 2 => {
@@ -127,7 +138,7 @@ priv fn switch(root: str, agent: str, part: str, agreed: str) -> str needs { std
     let lock = harness.line.alone(root)?
     defer std.sys.Fs.close_quiet(move lock)
     let old = mark_in(root, agent, part) ?? { fail oops("$agent has no part called $part.") }
-    let new = if agreed == "" { if old.starts_with("off") { old.clone() } else { "off $old" } } else if old == "off $agreed" { agreed.clone() } else { old.clone() }
+    let new = if agreed == "" { if old.starts_with("off") { old.clone() } else { "off $old" } } else if old.starts_with("off ") && harness.parts.agrees(old[4..], agreed) { agreed.clone() } else { old.clone() }
     if new != old { mark_as(root, agent, part, new)? }
     old
 }
@@ -179,7 +190,7 @@ priv fn name_in(path: str) -> str {
     if last.ends_with(".js") { last[..last.len() - 3].clone() } else { last.clone() }
 }
 
-priv fn broken(path: str, b: harness.parts.Broken) -> Oops needs { std.sys.Fs } {
+fn broken(path: str, b: harness.parts.Broken) -> Oops needs { std.sys.Fs } {
     let what = if b.line > 0 { "$path:${b.line}: ${plain(b.why)}" } else { "$path: ${plain(b.why)}" }
     // An example straight from the repository, or a part whose author forgot it.
     for (missing, file) in [("No module named 'harness_part'", "python/harness_part.py"), ("harness-part.mjs", "node/harness-part.mjs")] {
@@ -231,9 +242,14 @@ priv fn read_part(root: str, copies: str, path: str, trust: bool) -> harness.par
 }
 
 priv fn part_here(root: str, name: str) -> harness.parts.Part needs { Machine, harness.parts.Programs } fails { std.sys.IoError, Oops, harness.settings.Problem } {
-    let place = place_of(root, name)
+    part_in(harness.home.Home.read(root)?, root, name)?
+}
+
+/// The one that lies in `at`, which is the home or a definition.
+priv fn part_in(home: harness.home.Home, at: str, name: str) -> harness.parts.Part needs { Machine, harness.parts.Programs } fails { std.sys.IoError, Oops, harness.settings.Problem } {
+    let place = place_of(at, name)
     if !harness.parts.is_name(name) || !std.sys.Fs.exists(place)? { fail oops("There is no part called ${plain(name)} here. `harness part` shows those there are.") }
-    let fence = fence_of(harness.home.Home.read(root)?)
+    let fence = fence_of(home)
     try {
         let found = harness.parts.Found.at(place, true)?
         harness.parts.Part.of(name, found, found.mark()?, fence, "")?
@@ -293,9 +309,10 @@ priv fn new_part(name: str, language: str) needs { Machine } fails { std.sys.IoE
     say("$start is a part that works. Next:\n\n$build  harness part test $start\n  harness part try $start greet '{\"who\":\"Bo\"}'\n  harness part add $start\n")
 }
 
-/// Waits for a yes, and for nothing like it.
-priv fn agreed(question: str) needs { std.sys.Stdio } fails { std.sys.IoError, Oops } {
-    say("\n$question Type yes: ")
+/// Waits for a yes, and for nothing like it. Whoever reads this and is no person, such as `harness desk`, says what the question has to end
+/// with, because words of a part can look like the end of one.
+fn agreed(question: str) needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, Oops } {
+    say("\n$question Type yes: ${std.sys.Env.var("HARNESS_ASKS") ?? ""}")
     let typed = std.bytes.Bytes.new()
     loop {
         // What comes after this line may be the answer to the next question, of another program.
@@ -312,13 +329,13 @@ priv fn agreed(question: str) needs { std.sys.Stdio } fails { std.sys.IoError, O
 /// that is there and with the new one, because their owner said yes to both. So whatever ends this in the middle, everyone has one of them, and whole.
 fn land(root: str, copies: str, p: harness.parts.Part, came: str, who: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError, Oops } {
     let place = "$root/parts/${p.name}"
-    let (old, here, has) = (noted(root, p.name), mark_here(root, p.name), state_of(root, p.name)?)
+    let (old, here, has) = (noted(root, p.name), mark_here(root, p.name), harness.small.swap(state_of(root, p.name)?, "\n", " "))
     let from = if came == "" { harness.parts.agreed_here(old, here).from.clone() } else { came.clone() }
     // The very same files from somewhere else don't change where others have theirs from: that decides who gets what they set for it.
-    for b in old { if b.mark != "" && p.agreed.starts_with(b.mark) && !is_same_place(b.from, from) && harness.host.agents_in(root)?.any({ a => !who.contains(a) && (mark_in(root, a, p.name) ?? "").contains(p.agreed) }) { from = b.from.clone() } }
+    for b in old { if harness.parts.alike(b.mark, p.agreed) && !is_same_place(b.from, from) && harness.host.agents_in(root)?.any({ a => !who.contains(a) && has_mark(mark_in(root, a, p.name) ?? "", p.agreed) }) { from = b.from.clone() } }
     let all: Vec<harness.parts.Agreed> = [harness.parts.Agreed { mark: p.agreed.clone(), from, lines: lines_of(p) }]
     // What nobody has any more is forgotten.
-    for b in old { if b.mark != "" && !p.agreed.starts_with(b.mark) && (here != "" && b.mark.starts_with(here) || has.contains(b.mark)) { all.push(b.clone()) } }
+    for b in old { if !harness.parts.alike(b.mark, p.agreed) && has_mark(has, b.mark) { all.push(b.clone()) } }
     std.sys.Fs.make_dir_all("$root/parts")?
     std.sys.Fs.write_atomic("$place.agreed", std.bytes.of_str(harness.parts.agreed_text(all)))?
     if came != "" {
@@ -346,7 +363,7 @@ priv fn mend(root: str, part: str) needs { std.sys.Fs } fails { std.sys.IoError,
         let all = (mark_in(root, a, part) ?? "").split(" ")
         let off = if all[0] == "off" { "off " } else { "" }
         if off != "" && all.len() == 2 || all.len() < 2 { continue }
-        for m in all { if here != "" && m.starts_with(here) { mark_as(root, a, part, "$off$m")? } }
+        for m in all { if harness.parts.alike(m, here) { mark_as(root, a, part, "$off$m")? } }
     }
 }
 
@@ -370,9 +387,12 @@ priv fn noted(root: str, part: str) -> Vec<harness.parts.Agreed> needs { std.sys
 
 /// What was agreed for this agent, or nothing.
 priv fn agreed_for(root: str, agent: str, part: str, all: Vec<harness.parts.Agreed>) -> harness.parts.Agreed needs { std.sys.Fs } {
-    for m in (mark_in(root, agent, part) ?? "").split(" ") { for a in all { if a.mark != "" && m.starts_with(a.mark) { return a.clone() } } }
+    for m in (mark_in(root, agent, part) ?? "").split(" ") { for a in all { if harness.parts.alike(m, a.mark) { return a.clone() } } }
     harness.parts.Agreed {}
 }
+
+/// Whether one of these marks, with spaces between them, is about the same as this one.
+priv fn has_mark(all: str, mark: str) -> bool { all.split(" ").any({ m => harness.parts.alike(m, mark) }) }
 
 /// Whether both came from the same place. On a shelf that is the shelf, and not the version.
 priv fn is_same_place(a: str, b: str) -> bool { a == b || a.starts_with("shelf ") && b.starts_with("shelf ${a.split(" ")[1]} ") }
@@ -419,8 +439,15 @@ priv fn land_alone(root: str, copies: str, p: harness.parts.Part, came: str, who
     land(root, copies, p, came, who)?
 }
 
+/// An archive, for `harness-agent`, which has no network.
+priv fn fetch_to(url: str, file: str) needs { Machine } fails { std.sys.IoError, Oops } {
+    let got = harness.page.fetch(url, .{}, harness.page.Setup.of([])) catch { harness.page.NotThere { why } => fail oops(why) }
+    if got.status != 200 { fail oops("${plain(url)} answers with status ${got.status}.") }
+    std.sys.Fs.write(file, got.body.view_of().to_vec())?
+}
+
 /// The mark of what is here now, or empty.
-priv fn mark_here(root: str, part: str) -> str needs { std.sys.Fs } {
+fn mark_here(root: str, part: str) -> str needs { std.sys.Fs } {
     let mark: Result<str, harness.parts.Broken> = try { harness.parts.Found.at(place_of(root, part), true)?.mark()? }
     mark.ok() ?? ""
 }
@@ -437,7 +464,7 @@ priv fn update_part(root: str, copies: str, name: str, from: str, note: str, bac
     if p.name != name { fail oops("$from is a part called ${p.name}, and not $name.") }
     let came = if from == "" { "" } else { came_from(from, note)? }
     // Going back gives nothing to an agent that nobody agreed to it for.
-    let who = [a.clone() for a in harness.host.agents_in(root)? if mark_in(root, a, name) is .Some(m) && !m.starts_with("off") && m != "any" && m != p.agreed && !(back && m == "")]
+    let who = [a.clone() for a in harness.host.agents_in(root)? if mark_in(root, a, name) is .Some(m) && !m.starts_with("off") && m != "any" && !harness.parts.agrees(m, p.agreed) && !(back && m == "")]
     if who.is_empty() && was == p.mark && (note == "" || note == now.from) { say("$name is up to date.\n"); return }
     // It is held against what each of them has a yes for, or if nobody has it, against what is here.
     let had = [agreed_for(root, a, name, old).lines.clone() for a in who]
