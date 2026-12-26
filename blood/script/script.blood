@@ -85,6 +85,7 @@ pub fn load(source: str, tools: Vec<str>, limits: Limits, early: str) -> Loaded 
                 let id: u32 = if v is .Object(at) { at } else { 0 }
                 if v is .Object(_) && s.m.heap.kind(v) is .Some(.Function) {
                     s.m.logs = []
+                    s.m.make_ready()
                     return Loaded { m: move s.m, does: id }
                 }
                 s.failed(.Stop("the script gave back no function"))
