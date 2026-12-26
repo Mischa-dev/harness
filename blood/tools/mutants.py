@@ -311,12 +311,18 @@ def run_real(root, name):
         tests.append("proof/test.py"); (bin / "harness-prove").unlink()
         made = subprocess.run(["make", "-s", "bin/small/harness-prove", "OUT=bin/small"], cwd=root, capture_output=True, text=True)
         if not (bin / "harness-prove").exists(): return "doesn't compile: " + (made.stdout + made.stderr)[-600:]
-    for t in tests:
-        try: done = subprocess.run([sys.executable, t], cwd=root, env={**os.environ, "HARNESS_BIN": str(bin)}, capture_output=True, text=True, timeout=900)
-        except subprocess.TimeoutExpired: return "NO ANSWER in 900 s, which says nothing"
-        if done.returncode:
-            failed = [l[6:150] for l in done.stdout.splitlines() if l.startswith("FAIL")]
-            return "caught: " + failed[0] if failed else "NO ANSWER, only this: " + (done.stdout + done.stderr)[-600:]
+    def play(*words): return subprocess.run([sys.executable, *words], cwd=root, env={**os.environ, "HARNESS_BIN": str(bin)}, capture_output=True, text=True, timeout=900)
+    try:
+        for t in tests:
+            done = play(t)
+            if not done.returncode: continue
+            failed = [l[6:] for l in done.stdout.splitlines() if l.startswith("FAIL")]
+            if not failed: return "NO ANSWER, only this: " + (done.stdout + done.stderr)[-600:]
+            # They wait for seconds, so on a busy machine one may fail for nothing. It has noticed something if it fails alone, too.
+            for name in failed:
+                again = play(t, *name.split())
+                if again.returncode: return f"caught: {name}: " + " ".join(again.stdout.split("\n", 1)[-1].split())[:150]
+    except subprocess.TimeoutExpired: return "NO ANSWER in 900 s, which says nothing"
     return "NOT CAUGHT"
 
 
