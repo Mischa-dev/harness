@@ -2105,6 +2105,6 @@ def main(tests, words):
         for (name, _), job in [(t, pool.submit(t[1])) for t in tests]:
             try: job.result(); print("ok  ", name, flush=True)
             except Exception: failed += 1; print("FAIL", name); traceback.print_exc(limit=-3)
-    print(f"{len(tests) - failed} of {len(tests)} passed"); sys.exit(failed > 0)
+    print(f"{len(tests) - failed} of {len(tests)} passed"); sys.exit(failed > 0 or not tests)
 
 if __name__ == "__main__": main(globals().copy(), sys.argv[1:])

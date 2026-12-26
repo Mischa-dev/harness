@@ -188,9 +188,11 @@ def test_it_goes_again_to_the_byte():
     with_(run, hires=[hire(f"Write price.py\n{UNIT}", "price.py")], does={"price.py": writes(price_py=PRICE)})
 
 if __name__ == "__main__":
-    bad = 0
+    bad = ran = 0
     for name, test in list(globals().items()):
-        if not name.startswith("test_") or not all(w in name for w in sys.argv[1:]): continue
+        if not name.startswith("test_") or not all(w in name for w in " ".join(sys.argv[1:]).split()): continue
+        ran += 1
         try: test(); print("ok   ", name[5:].replace("_", " "), flush=True)
         except Exception: bad += 1; print("FAILS", name[5:].replace("_", " "), flush=True); traceback.print_exc()
-    sys.exit(bool(bad))
+    if not ran: print("No test has these words in its name.")
+    sys.exit(bool(bad) or not ran)

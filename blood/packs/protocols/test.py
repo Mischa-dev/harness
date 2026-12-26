@@ -282,7 +282,7 @@ def test_real_the_library_for_editors():
 
 if __name__ == "__main__":
     if not REAL: print("     not run: the libraries of others, since PROTOCOLS_REAL isn't set")
-    tests = [(n[5:].replace("_", " "), f) for n, f in list(globals().items()) if n.startswith("test_") and (REAL or not n.startswith("test_real")) and all(w in n for w in sys.argv[1:])]; failed = 0
+    tests = [(n[5:].replace("_", " "), f) for n, f in list(globals().items()) if n.startswith("test_") and (REAL or not n.startswith("test_real")) and all(w in n for w in " ".join(sys.argv[1:]).split())]; failed = 0
     for name, f in tests:
         try: f(); print("ok  ", name, flush=True)
         except Exception: failed += 1; print("FAIL", name); traceback.print_exc(limit=-3)

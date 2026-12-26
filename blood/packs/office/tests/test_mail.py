@@ -172,17 +172,20 @@ def real_an_account_that_is_gone(d):
     open(d.path + "/password", "w").write("withdrawn"); got = d.read("search"), d.write("send", **MAIL); assert all("doesn't take the password" in g for g in got), got; assert not d.server.went()
 
 if __name__ == "__main__":
+    ran = 0
     bad, words = 0, sys.argv[1:]; folder = os.environ.get("OFFICE_REAL")
     if folder:
         for name, test in list(globals().items()):
             if not name.startswith("real_") or not all(w in name for w in words): continue
+            ran += 1
             d = RealDesk(folder)
             try: test(d); print("ok    with Dovecot:", name[5:].replace("_", " "))
             except Exception: bad += 1; print("FAILS", name); traceback.print_exc()
             finally: d.close()
     else: print("      no real mail server, since OFFICE_REAL isn't set")
     for name, test in list(globals().items()):
-        if not name.startswith("test_") or sys.argv[1:] and not all(w in name for w in sys.argv[1:]): continue
+        if not name.startswith("test_") or sys.argv[1:] and not all(w in name for w in " ".join(sys.argv[1:]).split()): continue
+        ran += 1
         try:
             if test.__code__.co_argcount:
                 d = Desk()
@@ -191,4 +194,5 @@ if __name__ == "__main__":
             else: test()
             print("ok   ", name[5:].replace("_", " "))
         except Exception: bad += 1; print("FAILS", name); traceback.print_exc()
-    sys.exit(bool(bad))
+    if not ran: print("No test has these words in its name.")
+    sys.exit(bool(bad) or not ran)

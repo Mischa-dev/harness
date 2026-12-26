@@ -28,13 +28,15 @@ BREAKS = [
     ("the lines in the settings stay", "teams.py", "else ours(t))", "else t)", "somebody_changed"),
 ]
 if __name__ == "__main__":
-    bad = 0
+    bad = ran = 0
     for what, part, old, new, test in BREAKS:
-        if not all(w in what for w in sys.argv[1:]): continue
+        if not all(w in what for w in " ".join(sys.argv[1:]).split()): continue
+        ran += 1
         with tempfile.TemporaryDirectory(prefix="teams-control-") as d:
             shutil.copytree(PACK, d, dirs_exist_ok=True, ignore=shutil.ignore_patterns("tests", "__pycache__")); at = f"{d}/{part}"; text = open(at).read(); assert text.count(old) == 1, (what, text.count(old)); open(at, "w").write(text.replace(old, new))
             out = subprocess.run([sys.executable, HERE + "/test.py", test], env={**os.environ, "TEAMS_PACK": d}, capture_output=True, text=True, timeout=300)
             # It has to fail in what the test looks at, and not because the broken file can't be read.
             seen = "FAILS" in out.stdout and ("AssertionError" in out.stderr or "TimeoutError" in out.stderr) and "SyntaxError" not in out.stderr; bad += not seen
             print("noticed    " if seen else "NOT NOTICED", what, flush=True)
-    sys.exit(bool(bad))
+    if not ran: print("No test has these words in its name.")
+    sys.exit(bool(bad) or not ran)

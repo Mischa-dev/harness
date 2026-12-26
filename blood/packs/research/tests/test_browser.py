@@ -236,12 +236,13 @@ def test_at_rest_there_is_nothing():
 
 def main():
     if not chromium(): print("no Chromium here, so the browser isn't tested"); return 0
-    words = " ".join(sys.argv[1:]); failed = 0
+    words = " ".join(sys.argv[1:]); failed = ran = 0
     for name, f in [(n[5:].replace("_", " "), f) for n, f in globals().items() if n.startswith("test_")]:
         if words not in name: continue
+        ran += 1
         begin = time.monotonic()
         try: f(); print(f"ok    {name}  {time.monotonic() - begin:.1f}s", flush=True)
         except Exception: failed += 1; print("FAIL ", name); traceback.print_exc(); sys.stderr.flush()
-    return 1 if failed else 0
+    return 1 if failed or not ran else 0
 
 if __name__ == "__main__": sys.exit(main())

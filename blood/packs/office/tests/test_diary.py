@@ -183,6 +183,7 @@ print(json.dumps(sorted(out)))"""
     assert ours == lib, (sorted(set(ours) - set(lib)), sorted(set(lib) - set(ours))); say(f"sees the same {len(ours)} times as the library recurring_ical_events")
 
 if __name__ == "__main__":
+    ran = 0
     bad, words = 0, sys.argv[1:]
     def run(name, what, f):
         global bad
@@ -190,6 +191,7 @@ if __name__ == "__main__":
         except Exception: bad += 1; print("FAILS", name); traceback.print_exc()
     for name, test in list(globals().items()):
         if not name.startswith("test_") or not all(w in name for w in words): continue
+        ran += 1
         s = standins.Calendar()
         def one():
             test(Diary(s.url + s.path), s); assert not s.complaints, s.complaints
@@ -202,4 +204,5 @@ if __name__ == "__main__":
             try: run(kind, "with " + kind, lambda: real_everything(None, s, kind))
             finally: s.close()
     else: print("      no real calendar servers, since OFFICE_REAL isn't set")
-    sys.exit(bool(bad))
+    if not ran: print("No test has these words in its name.")
+    sys.exit(bool(bad) or not ran)

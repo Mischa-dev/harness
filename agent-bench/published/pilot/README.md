@@ -37,6 +37,7 @@ These tasks are open and were looked at, so later runs of them are for developme
 `raw.jsonl` ends with `d8b70cbc4390ffa60d705ca0188e1217a98df3aee515684c4484930c1b117375`. Every line has the digest of the one before.
 
 ```sh
-cp -r published/pilot results/pilot
-./bench report pilot && ./bench verify pilot
+python3 published/check.py pilot
 ```
+
+It takes the benchmark as it was then from `bench.tar.gz` (commit `8445e7a`), makes the report again, judges all 96 runs again and compares. The benchmark of today can't do that, because the protocol was changed after this run.

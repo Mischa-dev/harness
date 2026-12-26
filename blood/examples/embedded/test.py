@@ -153,4 +153,4 @@ if __name__ == "__main__":
     for n, f in all_:
         try: f(); print("ok  ", n, flush=True)
         except Exception: bad += 1; print("FAIL", n, flush=True); traceback.print_exc()
-    print(f"{len(all_) - bad} of {len(all_)} passed"); sys.exit(bool(bad))
+    print(f"{len(all_) - bad} of {len(all_)} passed"); sys.exit(bool(bad) or not all_)
