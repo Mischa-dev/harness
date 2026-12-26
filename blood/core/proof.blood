@@ -345,7 +345,7 @@ pub fn Goal.told(g: Goal, subject: str) -> str {
     let out = "$SEAL: ${if g.last is .Verified { "" } else { "not " }}verified."
     for w in g.wants {
         let known = w.known(subject)
-        let how = match known { .Passed => if w.outside { "held when it was asked" } else { "holds" }, .Failed => "fails", .Unclear => "couldn't be checked", .Open => "wasn't checked on the work as it is now", .Waits => "is for you to say: " }
+        let how = match known { .Passed => if w.outside { "holds as of when it was asked" } else { "holds" }, .Failed => "fails", .Unclear => "couldn't be checked", .Open => "wasn't checked on the work as it is now", .Waits => "is for you to say: " }
         out.push(" `${w.name}` $how")
         if known is .Waits { out.push(w.said) }
         if w.tests > 0 && known == w.outcome { out.push(" (${w.tests} test${if w.tests == 1 { "" } else { "s" }})") }
