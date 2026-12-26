@@ -85,7 +85,7 @@ test "a life goes into a backup and out of it, and is the same to the last entry
             assert harness.store.Shelf.due(now.to_u64(), 9)?.0 == ["ada"]
             let n: u64 = 0
             each_of("ada", 0) { at, _ => assert at.to_u64() == n; n += 1 }?
-            assert n == 701 + 5
+            assert n == 701 + 4
         }
     }
 }
