@@ -68,7 +68,7 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 
 ## Failures worth remembering
 
-- Two tests were called flaky for days. One had found that `harness stop` says "Stopped." a moment before the files are closed, so that somebody who copies the home right then gets it half closed. The other one didn't allow for the minute that a program waits which was killed five times in a row. **"Flaky under load" is a name for something that nobody has looked at.**
+- Two tests were called flaky for days. One had found that `harness stop` says "Stopped." a moment before the files are closed, so that somebody who copies the home right then gets it half closed. The other one kills everything at any moment, and sometimes letters never came again. We first wrote here that it only didn't allow for the minute a program waits after five deaths, and gave it more time. That was wrong, and more time didn't help: `harness` looked after `harness-beside` only when an agent woke, and with the channel dead no letter could wake one. **"Flaky under load" is a name for something that nobody has looked at.**
 
 - A rule was changed on purpose and only its new test was run. The old one, which said the stricter rule, was red for half a day in a branch that was called finished. After a change to a package all its tests are run.
 

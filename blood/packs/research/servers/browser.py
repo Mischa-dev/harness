@@ -206,7 +206,9 @@ class Browser:
         for x in [x for x in self.later if x[0] <= now or self.known(x[1])]: self.later.remove(x); self.judge(x[1])
         if now - self.checked > 2:
             self.checked = now
-            if self.chrome.memory() > self.set.memory: self.stop(False); raise No(f"the page wanted more memory than the {self.set.memory:.0f} MB that the owner allows, so the browser was closed. Nothing was sent")
+            if self.chrome.memory() > self.set.memory:
+                if self.going: raise Gone()   # Not even we know then whether it went.
+                self.stop(False); raise No(f"the page wanted more memory than the {self.set.memory:.0f} MB that the owner allows, so the browser was closed. Nothing was sent")
 
     def until(self, done, seconds):
         end = time.monotonic() + seconds
@@ -287,7 +289,10 @@ class Browser:
     def paused(self, p):
         if self.going and p["requestId"] == self.going["request"] and ("responseStatusCode" in p or "responseErrorReason" in p):
             self.going["status"], self.going["error"] = p.get("responseStatusCode", 0), p.get("responseErrorReason", "")
-            if any(h["name"].lower() == "x-gate" for h in p.get("responseHeaders") or []): self.going["error"], self.going["status"] = "unreached", 0
+            gate = next((h["value"] for h in p.get("responseHeaders") or [] if h["name"].lower() == "x-gate"), "")
+            if gate: self.going["error"], self.going["status"] = gate, 0
+            # It has its answer, and where that leads to may need another line.
+            self.gate.end()
             return self.tell("Fetch.continueRequest", requestId=p["requestId"])
         q = p["request"]
         # Whether a form asks for an address, and whose frame it is for, is said by the page's own process, and may come a moment later.
@@ -311,6 +316,7 @@ class Browser:
         if self.files and kind.startswith("multipart/"): a.unseen = True
         a.headers = " ".join(str(v) for v in q["headers"].values())
         what = forms.decide(a, self.set.sites, self.set.others, self.acting, [t[1] for t in self.typed], self.asked)
+        if what == "go" and self.going: self.going["others"].append(p); return   # They could take the only line there is.
         if what == "go": self.asked.add((forms.split(url) or ("", ""))[1]); return self.tell("Fetch.continueRequest", requestId=p["requestId"])
         if what == "hold" and a.unseen and not self.files: what = "unseen"
         if top:
@@ -337,13 +343,19 @@ class Browser:
     def release(self, mark):
         """The only line in here that lets something out. Whether it went is found out, or it is said that nobody knows."""
         h = self.held.pop(mark); site = h.site; self.drop(); self.acting = True; before = self.gate.unreached
-        self.journal.note(mark, "going"); self.yes.pop(mark, None); self.going = {"request": h.request, "status": None, "error": ""}
+        self.journal.note(mark, "going"); self.yes.pop(mark, None); self.going = {"request": h.request, "status": None, "error": "", "others": []}; self.gate.begin(h.asked.method, h.asked.url)
         try:
             try: self.ask("Fetch.continueRequest", requestId=h.request, interceptResponse=True)
             except No: self.journal.note(mark, "nothing"); return f"The page has given up on it meanwhile, so nothing was sent. Do the steps again, up to the click."
-            self.until(lambda: self.going["status"] is not None, PATIENCE); status, error = self.going["status"], self.going["error"]
+            # A browser that still waits could send it again later, when nobody looks any more.
+            if not self.until(lambda: self.going["status"] is not None, PATIENCE): self.journal.note(mark, "unknown"); self.stop(False); return f"It was sent to {site}, and no answer came for {PATIENCE} seconds. {UNKNOWN}. The browser was closed."
+            status, error = self.going["status"], self.going["error"]
         except (Gone, Slow): self.journal.note(mark, "unknown"); self.stop(False); return f"The browser ended while it was sending. {UNKNOWN}."
-        finally: self.going = None
+        finally:
+            others = self.going["others"] if self.going else []; self.going = None
+            if self.gate:
+                self.gate.end()
+                for p in others: self.judge(p)
         if error == "unreached" or error in ("NameNotResolved", "AddressUnreachable", "ConnectionRefused", "InternetDisconnected") or error and self.gate.unreached > before: self.journal.note(mark, "nothing"); return f"{site} can't be reached, so nothing was sent."
         if not status: self.journal.note(mark, "unknown"); return f"It was sent to {site}, and no answer came. {UNKNOWN}."
         self.journal.note(mark, "answered", status); self.settle()

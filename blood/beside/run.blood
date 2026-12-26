@@ -104,6 +104,9 @@ priv fn Yard.tell(mut y: Yard) needs { Machine } {
 /// Starts [[run]] and starts it again if it breaks, so that `harness` has nothing to look after.
 fn mind(root: str) -> u8 needs { Machine } fails { std.sys.IoError } {
     let wait: u64 = 1
+    // Never locked by this one. `harness` watches it, and hears of it when whoever has it open ends.
+    let held = std.sys.Fs.open("$root/beside/.run/lock", .ReadWriteCreate)?
+    defer std.sys.Fs.close_quiet(move held)
     loop {
         let from = std.sys.Clock.now()
         let command = std.sys.command(std.sys.Fs.resolve("/proc/self/exe")?)

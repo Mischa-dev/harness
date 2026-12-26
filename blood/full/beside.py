@@ -406,6 +406,21 @@ def _strike(p, end, rng, stop):
         n += 1
     return n
 
+def test_whoever_looks_after_them_is_missed_while_everybody_rests():
+    """The harness only looked when an agent woke, and nobody woke, because the messages that would have done it had nobody to bring them."""
+    p = Place(lambda a: say("got " + re.findall(r"one|again|round \d", a.last)[-1]))
+    try:
+        p.h.start().close(); l = p.loft(); p.people(PEOPLE); p.until("loft", "runs"); l.write("sam", "one"); l.got("one"); time.sleep(1.5)
+        for n, which in enumerate((("harness-beside child",), ("harness-beside run",), ("harness-beside child", "harness-beside run"), ("harness-beside run", "harness-beside child"))):
+            for w in which: [os.kill(x, signal.SIGKILL) for x in p.pids(w)]
+            time.sleep(0.5); l.write("sam", f"round {n}"); l.got(f"round {n}", 30); _eventually(lambda: len(p.pids("harness-beside child")) == len(p.pids("harness-beside run")) == 1, 30); time.sleep(1.5)
+        # The harness still rests afterwards.
+        spent = lambda: sum(map(int, open(f"/proc/{p.h.host.pid}/stat").read().rsplit(")", 1)[1].split()[11:13])); a = spent(); time.sleep(3); assert spent() - a <= 1
+        # And one that was only just added is watched as well.
+        p.part("remove", "loft"); _eventually(lambda: not p.pids("harness-beside child"), 30); old = l.inn; l = p.loft(); l.inn += old; p.until("loft", "runs"); l.write("sam", "one"); l.got("one", 30); time.sleep(1.5)
+        [os.kill(x, signal.SIGKILL) for w in ("harness-beside child", "harness-beside run") for x in p.pids(w)]; l.write("sam", "again"); l.got("again", 30)
+    finally: p.close()
+
 def test_nothing_is_lost_when_any_of_it_is_killed_at_any_moment():
     seed = int(os.environ.get("SEED", time.time())); rng = random.Random(seed); print("seed", seed); seconds = float(os.environ.get("STRIKE", 25))
     p = Place(lambda a: say("got " + " ".join(sorted(set(re.findall(r"n\d+n", a.last))))))
@@ -415,7 +430,8 @@ def test_nothing_is_lost_when_any_of_it_is_killed_at_any_moment():
         p.h.edit("agents/ada/settings", lambda s: "model quill\n" + s); l.trouble = 0.2
         stop = threading.Event(); kills = []; t = threading.Thread(target=lambda: kills.append(_strike(p, time.time() + seconds, rng, stop))); t.start(); n = 0
         while t.is_alive(): n += 1; l.write("sam", f"letter n{n}n"); time.sleep(rng.uniform(0.1, 0.6))
-        l.trouble = 0; want = {f"n{i}n" for i in range(1, n + 1)}; said = lambda: {w for x in list(l.out) for w in re.findall(r"n\d+n", x["text"])}
+        # A model that didn't answer twelve times is asked again after eight minutes, or when its owner writes. They can only if the channel is back.
+        l.trouble = 0; n += 1; l.write("sam", f"letter n{n}n"); want = {f"n{i}n" for i in range(1, n + 1)}; said = lambda: {w for x in list(l.out) for w in re.findall(r"n\d+n", x["text"])}
         # What was killed five times in a row is started again after a minute, and what runs in it has a pause of its own.
         _eventually(lambda: said() == want, 200, lambda: f"seed {seed}: {sorted(want - said())} never came back. {p.h.run('status').stdout} {p.h.run('log', 'ada', '15').stdout[-1500:]} {p.part('log', 'loft')[-700:]} {p.part('log', 'quill')[-500:]}")
         # Each letter is in her life once, and Loft has each answer once. It dropped what it had already.

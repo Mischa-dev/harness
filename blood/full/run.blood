@@ -32,7 +32,16 @@ layer Broker.Of(root: str): Broker needs { std.os.Libc, std.sys.Fs, std.sys.Proc
             // It ends well when nobody is left to look after, and then only a change begins it anew.
             let over = again
             if !all.is_empty() { let Option.Some(end) = all[0].try_wait()? else { return .Ok(()) }; over = again && end is .Code(0) }
-            if !over && names_beside(root) { renew("harness-beside", root, mut all)? }
+            if !over && names_beside(root) {
+                // It is there before the first one is, so that `House` can watch it.
+                let run = "$root/beside/.run"
+                if !std.sys.Fs.exists("$run/lock")? {
+                    std.sys.Fs.make_dir_all("$root/beside")?
+                    if !std.sys.Fs.exists(run)? { std.sys.Fs.create_dir_mode(run, 0o700)? }
+                    std.sys.Fs.close_quiet(std.sys.Fs.open("$run/lock", .ReadWriteCreate)?)
+                }
+                renew("harness-beside", root, mut all)?
+            }
         } }
     }
 

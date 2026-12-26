@@ -1,4 +1,5 @@
-/// Notices that the home was erased or moved. People do that, and a harness without a home would go on in the background
+/// Notices that whoever looks after what stays beside this program has ended, and that the home was erased or moved.
+/// People do that, and a harness without a home would go on in the background
 /// for ever: nobody could reach it, or stop it with a command.
 namespace harness.host
 
@@ -13,8 +14,11 @@ const CHANGED: u32 = 0x4
 /// A folder has another name.
 const MOVED: u32 = 0x800
 
+/// Somebody who could write in a file has let go of it. The kernel sees to that however a program ends.
+const LET_GO: u32 = 0x8
+
 /// Watches a home by a file in it that stays for as long as there is one.
-linear struct Watch { fd: std.os.Fd, file: str }
+linear struct Watch { fd: std.os.Fd, raw: i32, file: str }
 
 /// A machine that has no more of these does without.
 fn Watch.open(file: str) -> Option<Watch> needs { Watcher } {
@@ -26,7 +30,15 @@ fn Watch.open(file: str) -> Option<Watch> needs { Watcher } {
             let _ = Watcher.inotify_add_watch(raw, at, what)
         }
     }
-    .Some(Watch { fd: std.os.from_raw(raw), file: file.clone() })
+    .Some(Watch { fd: std.os.from_raw(raw), raw, file: file.clone() })
+}
+
+/// What whoever looks after that holds open.
+fn held_in(home: str) -> str { "$home/beside/.run/lock" }
+
+/// Also tells when a program ends that holds this file open. Asking again for the same one changes nothing, and one that isn't there is left out.
+fn Watch.also(w: Watch, path: str) needs { Watcher } {
+    provide { std.mem.Arena } { if (try std.ffi.CStr.from_str(path)) is .Ok(at) { let _ = Watcher.inotify_add_watch(w.raw, at, LET_GO) } }
 }
 
 /// Something happened. Is it gone?

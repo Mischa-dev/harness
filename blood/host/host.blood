@@ -155,7 +155,11 @@ pub fn House.open(socket: str) -> House
     std.sys.Poll.register_fd(mut poller, alarm.timer.borrow(), .{ raw: ALARM }, std.sys.Interest.of(.Readable))?
     let gone = Watch.open("$socket.lock")
     errdefer close_watch(move gone)
-    if gone is .Some(w) { std.sys.Poll.register_fd(mut poller, w.fd.borrow(), .{ raw: GONE }, std.sys.Interest.of(.Readable))? }
+    if gone is .Some(w) {
+        std.sys.Poll.register_fd(mut poller, w.fd.borrow(), .{ raw: GONE }, std.sys.Interest.of(.Readable))?
+        // Before anyone is started, so that nobody ends unseen.
+        w.also(held_in(socket[..socket.rfind("/") ?? 0]))
+    }
     let bell = poller.waker(.{ raw: BELL })?
     House { board: Shared.new_mutex<Board>(Board.new()), bell, poller, listener, alarm, gone, socket: socket.clone(), lock }
 }
@@ -175,10 +179,10 @@ pub fn House.close(move h: House) needs { std.sys.Fs, std.sys.Net, std.sys.Poll 
 /// Runs every agent in `root` until a client says to quit or `root` is gone. At most `at_once` are awake together and
 /// the rest wait their turn, so a busy moment costs time and not memory.
 pub fn House.serve(mut h: House, root: str, at_once: u64)
-    needs { Office, Staff, Timers, harness.store.Shelf, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, std.os.Libc, harness.wire.Responses }
+    needs { Office, Staff, Timers, Watcher, harness.store.Shelf, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, std.os.Libc, harness.wire.Responses }
     fails { std.sys.IoError } {
     let _ = Office.add_all(agents_in(root)?, true)
-    attend(at_once, mut h.poller, h.listener, mut h.alarm, h.gone, h.socket)?
+    attend(at_once, mut h.poller, h.listener, mut h.alarm, h.gone, h.socket, root)?
 }
 
 /// A thread living an agent.
@@ -191,8 +195,8 @@ linear struct Life {
 const SETTLED: u64 = 1_000_000_000
 
 /// The watching thread's loop.
-fn attend(at_once: u64, mut poller: std.sys.Poller, listener: std.os.Fd, mut alarm: Alarm, gone: Option<Watch>, socket: str)
-    needs { Office, Staff, Timers, harness.store.Shelf, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, std.os.Libc, harness.wire.Responses }
+fn attend(at_once: u64, mut poller: std.sys.Poller, listener: std.os.Fd, mut alarm: Alarm, gone: Option<Watch>, socket: str, root: str)
+    needs { Office, Staff, Timers, Watcher, harness.store.Shelf, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, std.os.Libc, harness.wire.Responses }
     fails { std.sys.IoError } {
     let calls = Calls.new()
     defer calls.close()
@@ -205,6 +209,8 @@ fn attend(at_once: u64, mut poller: std.sys.Poller, listener: std.os.Fd, mut ala
     }
     // Starting reads a lot, too. After an agent with 3,000 long answers it was 8 MB that stayed until somebody talked.
     let used = true
+    let held = held_in(root)
+    if gone is .Some(w) { w.also(held) }
     loop {
         // A wait inside a scope wakes once a second to see if it was cancelled, so there is only a
         // scope while someone is awake.
@@ -215,6 +221,8 @@ fn attend(at_once: u64, mut poller: std.sys.Poller, listener: std.os.Fd, mut ala
                 let now = std.sys.Clock.wall().ns / 1_000_000
                 let work = Office.work(now, at_once.saturating_sub(lives.len()))
                 for desk in work.ended {
+                    // Somebody may just have asked for the first one that stays.
+                    if desk == WONDERS && gone is .Some(w) { w.also(held) }
                     let .Some(i) = lives.find_index { l => l.desk == desk } else { continue }
                     let .Some(l) = lives.try_remove(i) else { continue }
                     let Life { task, .. } = move l
@@ -289,6 +297,9 @@ fn Guests.make_room(mut g: Guests, now: i64) {
     }
 }
 
+/// What a client asks when it added something that stays, and what this one asks itself when it may have ended. 0 is no client.
+const FALLEN: str = "{\"change\":\"beside\",\"ended\":true}"
+
 /// Waits until something happens, or for `patience`, and hears everyone out. False when one says to
 /// quit, or the home is gone.
 fn Guests.attend(mut g: Guests, mut poller: std.sys.Poller, listener: std.os.Fd, mut alarm: Alarm, gone: Option<Watch>, patience: Option<u64>, mut calls: Calls) -> bool
@@ -304,7 +315,7 @@ fn Guests.attend(mut g: Guests, mut poller: std.sys.Poller, listener: std.os.Fd,
             continue
         }
         if e.token.raw == ALARM { alarm.hush(); continue }
-        if e.token.raw == GONE { if gone is .Some(w) && w.is_gone() { return false }; continue }
+        if e.token.raw == GONE { if gone is .Some(w) && w.is_gone() { return false }; if (try std.json.Value.parse(FALLEN)) is .Ok(v) { let _ = Office.wonder(0, v) }; continue }
         if e.token.raw > CALLS { calls.hear(e.token.raw); continue }
         let .Some(i) = g.clients.find_index { c => c.token == e.token.raw } else { continue }
         if e.readable || e.hangup || e.error { if !g.clients[i].hear(mut g.piece) { return false } }

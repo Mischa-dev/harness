@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The browser's server by itself, with a real Chromium and the sites of sites.py: test_browser.py [WORDS of a test's name].
 CHROMIUM names the program, if it isn't in the usual places."""
-import base64, glob, json, os, re, shutil, signal, subprocess, sys, tempfile, time, traceback
+import base64, glob, hashlib, http.server, json, os, re, shutil, signal, socket, ssl, subprocess, sys, tempfile, threading, time, traceback
 HERE = os.path.dirname(os.path.abspath(__file__)); PACK = os.path.dirname(HERE); sys.path[:0] = [HERE, PACK + "/servers"]; sys.dont_write_bytecode = True
 import sites
 
@@ -12,9 +12,9 @@ def see(): return "see /opt/pw-browsers\n" if chromium().startswith("/opt/pw-bro
 
 class Agent:
     """Whoever uses the server, as the harness does."""
-    def __init__(self, web, allowed=("shop", "table", "club", "lists", "app", "evil"), more="", place=None):
+    def __init__(self, web, allowed=("shop", "table", "club", "lists", "app", "evil"), more="", place=None, program=""):
         self.web = web; self.place = place or tempfile.mkdtemp(prefix="browser-"); self.own = place is None; os.makedirs(self.place + "/work", exist_ok=True)
-        with open(self.place + "/settings", "w") as f: f.write(f"program {chromium()}\n{see()}no_sandbox {'yes' if os.getuid() == 0 else 'no'}\nwork {self.place}/work\n" + "".join(f"site {web.at(a.split()[0], '')} private {' '.join(a.split()[1:])}\n" for a in allowed) + more)
+        with open(self.place + "/settings", "w") as f: f.write(f"program {program or chromium()}\n{see()}no_sandbox {'yes' if os.getuid() == 0 else 'no'}\nwork {self.place}/work\n" + "".join(f"site {web.at(a.split()[0], '')} private {' '.join(a.split()[1:])}\n" for a in allowed) + more)
         self.n = 0; self.start()
     def start(self): self.p = subprocess.Popen([sys.executable, "-B", PACK + "/servers/browser.py", self.place], stdin=subprocess.PIPE, stdout=subprocess.PIPE); self.raw("initialize", protocolVersion="2025-06-18")
     def write(self, method, **params): self.n += 1; self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params}).encode() + b"\n"); self.p.stdin.flush()
@@ -183,15 +183,59 @@ def test_pages_that_break_the_browser():
     w = web()
     with Agent(w, more="memory 900\n") as a:
         a.go("evil", "/hangs"); said = a.do("click Hang"); has(said, "doesn't answer any more"); has(a.go("shop"), "Done."); has(a.look(), "Teapot")
-        a.go("evil", "/eats"); said = a.do("click Eat", "wait 15"); assert "more memory than the 900 MB" in said or "crashed" in said or "broke down" in said, said; has(a.go("shop"), "Done.")
+        said = a.go("evil", "/eats") + a.do("click Eat", "wait 15"); assert "more memory than the 900 MB" in said or "crashed" in said or "broke down" in said, said; has(a.go("shop"), "Done.")
         # All of the browser is shot, as the system does when memory is short.
         pid = int(subprocess.run(["pgrep", "-P", str(a.p.pid)], capture_output=True, text=True).stdout.split()[0]); os.kill(pid, signal.SIGKILL); time.sleep(0.5); said = a.do("click Teapot"); assert "no page is open" in said or "broke down" in said, said; has(a.go("shop"), "Done.")
 
 def test_an_answer_that_got_lost():
     w = web(); w.lost = True; fill = ("fill Name = Sam", "fill Phone = 020123456", "choose Time = 18:00", "click Friday, March 6", "click Book the table")
     with Agent(w) as a:
-        a.go("table"); mark = a.mark(a.do(*fill)); said = a.use("send", what=mark); has(said, "Nobody knows whether it went out"); assert len(w.bookings) == 1
+        a.go("table"); mark = a.mark(a.do(*fill)); said = a.use("send", what=mark); has(said, "Nobody knows whether it went out"); assert len(w.bookings) == 1, w.seen
         w.lost = False; said = a.do("go " + w.at("table"), *fill); has(said, "THE SAME MAY HAVE GONE OUT BEFORE", "NOTHING WAS SENT YET"); assert a.mark(said) == mark and a.look(of=mark).startswith("EXACTLY THIS MAY HAVE GONE OUT ALREADY"); assert len(w.bookings) == 1
+
+class Safe(http.server.ThreadingHTTPServer):
+    """A shop as nearly all are: with TLS, on lines that stay open. It takes an order, and then the line breaks. `after` is what becomes of the shop."""
+    daemon_threads = True
+    def __init__(self, folder, after=""):
+        me = self; self.orders, self.after, self.calls = [], after, 0
+        class H(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+            def log_message(self, *_): pass
+            def give(self, body, status=200, **more):
+                raw = body.encode(); self.send_response(status); self.send_header("content-type", "text/html"); self.send_header("content-length", str(len(raw)))
+                for k, v in more.items(): self.send_header(k, v)
+                self.end_headers(); self.wfile.write(raw)
+            def do_GET(self):
+                me.calls += 1; self.give("<title>Shop</title><h1>Shop</h1><p id=n></p><form method=post action=/order><button>Order</button></form><script>setInterval(() => fetch('/n').then((r) => r.text()).then((t) => document.getElementById('n').textContent = 'Seen ' + t.length), 700)</script>" if self.path == "/" else "<h1>Thank you</h1>" if self.path == "/thanks" else "n")
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("content-length") or 0)); me.orders.append(self.path)
+                if me.after == "fine": return self.give("", 303, location="/thanks", connection="close")
+                if me.after == "gone": me.socket.close()
+                self.close_connection = True; self.connection.shutdown(socket.SHUT_RDWR)
+        super().__init__(("127.0.0.1", 0), H); c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(folder + "/cert", folder + "/key"); c.set_alpn_protocols(["http/1.1"]); self.socket = c.wrap_socket(self.socket, server_side=True)
+        threading.Thread(target=self.run, daemon=True).start()
+    def run(self):
+        try: self.serve_forever()
+        except (OSError, ValueError): pass
+    def handle_error(self, *_): pass
+    def at(self, site, path="/"): return f"https://{site}.localhost:{self.server_port}{path}"
+
+def test_an_order_goes_once_also_when_the_browser_would_send_it_again():
+    """Every Chromium sends a form again by itself when the line breaks before the answer, and says nothing about it."""
+    at = tempfile.mkdtemp()
+    try:
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", at + "/key", "-out", at + "/cert", "-days", "2", "-subj", "/CN=localhost"], check=True, capture_output=True)
+        pub = subprocess.run("openssl x509 -in cert -pubkey -noout | openssl pkey -pubin -outform der", shell=True, cwd=at, check=True, capture_output=True).stdout; os.mkdir(at + "/bin")
+        with open(at + "/bin/chromium", "w") as f: f.write(f'#!/bin/sh\nexec {chromium()} --ignore-certificate-errors-spki-list={base64.b64encode(hashlib.sha256(pub).digest()).decode()} "$@"\n')
+        os.chmod(at + "/bin/chromium", 0o755)
+        for after, words in (("", "no answer came"), ("gone", "no answer came"), ("fine", "took it (its answer is 303)")):
+            w = Safe(at, after)
+            with Agent(w, allowed=("shop",), more=f"see {os.path.dirname(os.path.realpath(chromium()))}\n", program=at + "/bin/chromium") as a:
+                has(a.go("shop"), "Done."); has(a.look(), "# Shop"); said = a.use("send", what=a.mark(a.do("click Order"))); assert len(w.orders) == 1, (after, w.orders, said); has(said, words)
+                if after == "fine": has(a.look(), "Thank you")
+                if after == "": has(a.go("shop"), "Done."); has(a.look(), "# Shop")
+            w.shutdown()
+    finally: shutil.rmtree(at)
 
 def test_killed_in_the_middle_of_sending():
     w = web(); w.slow = 3; w.carts.append({"thing": "0", "many": "1"}); place = tempfile.mkdtemp(); fill = ("fill Name = Sam", "fill Street = Rua 1", "click Order and pay")

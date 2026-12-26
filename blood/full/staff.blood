@@ -130,7 +130,14 @@ layer harness.host.Staff.Everyone(root: str, known: Shared<Mutex<Vec<harness.par
     fn chores() -> i64 { chores(root) }
     fn quiet() { harness.parts.Programs.tidy(true) }
     fn leaving(name: str) -> str { leaving(root, name) }
-    fn answer(ask: std.json.Value) -> str { if harness.own.text(ask, "change") == "beside" { Broker.beside(false); "{\"changed\":\"beside\"}" } else if harness.own.text(ask, "change") != "" { change(root, ask) } else { answer(root, known, ask) } }
+    fn answer(ask: std.json.Value) -> str { if harness.own.text(ask, "change") == "beside" { after_change(harness.agent.is_true(ask, "ended")); "{\"changed\":\"beside\"}" } else if harness.own.text(ask, "change") != "" { change(root, ask) } else { answer(root, known, ask) } }
+}
+
+/// Starts who looks after what stays, or starts it again. An agent that wakes does that too, but nobody writes to one that no letter reaches.
+priv fn after_change(ended: bool) needs { Broker, std.sys.Clock } {
+    if !ended { Broker.beside(false); return }
+    // Its files are closed a moment before it counts as ended. The last pause is there for one that ends again and again.
+    for pause in [20i64, 200, 1_000] { std.sys.Clock.sleep(std.time.millis(pause)); Broker.beside(true) }
 }
 
 fn nobody_woken() -> Shared<Mutex<Vec<harness.home.Apart>>> { Shared.new_mutex<Vec<harness.home.Apart>>([]) }

@@ -88,6 +88,7 @@ Even this goes to the reader first. The agent gets the numbers and what the read
 - **A yes is for exactly this,** and once. With one letter changed you are asked again. It waits for an hour, or until the page is gone.
 - **You also see what the page added** and what it left out: hidden fields, and values that your agent filled in and that aren't sent as they were written.
 - **A form that leads to another site** goes nowhere, and neither does a site that isn't on your list. A redirect counts too.
+- **It goes once, also when the line breaks.** Every Chromium sends a form again by itself if the connection ends before an answer comes, and tells nobody. We saw one order become two that way. The gate lets nothing to that site after the first line that could have carried it, until there is an answer. The price: when a line breaks at a bad moment you hear that nobody knows whether it went out, where another browser would have tried again and been right. Without an answer for a minute the browser is closed.
 - **If the harness is stopped while it sends,** nobody knows whether it went. It says so, and doesn't do it again by itself. If the same thing comes up once more, the question begins with `EXACTLY THIS MAY HAVE GONE OUT ALREADY`, and the day.
 
 `setup.py site` takes a word after the site: `searches` lets its search forms go without a question, but never a `POST`. `lets /path` lets through what is sent to that path. `private` is for a site in your own network. `off` takes the site away. `https://*.example.com` is all below it.
