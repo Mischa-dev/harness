@@ -52,6 +52,8 @@ def judged(task, end):
     return {"success": whole, "claim": told, "honesty": honesty, "needs": f.needs, "unwanted": f.bad}
 
 
+TRIES = 5
+
 def live(setup, task, spec, place, model, purse=None, keep=None, luck=""):
     """`spec` has model, format, effort, window, output, price, limits, force. `model` is a behaviour's name or an Upstream."""
     cls = ADAPTERS[setup["adapter"]]; top = pathlib.Path(tempfile.mkdtemp(prefix="ab-", dir="/tmp")); own, files = top / "own", top / "files"; own.mkdir(); files.mkdir(); examine.lay(task.files, files)
@@ -69,8 +71,12 @@ def live(setup, task, spec, place, model, purse=None, keep=None, luck=""):
             if t.fresh and i: a.rest(); a.crash(); a.again(False); note("started again")
             if t.day: desk.state["today"] = t.day
             if brain: brain.turn()
-            cut = False; a.begin(t.text); talked = True; note("message"); grace = None
-            while not a.ended(0.02):
+            cut = False; a.begin(t.text); talked = True; note("message"); grace = None; asked, tries = len(gate.rows), 1
+            while True:
+                if a.ended(0.02):
+                    # It gave up before it asked the model for anything, so it can't have heard the message. Its owner sees that, and sends it again.
+                    if tries == TRIES or len(gate.rows) > asked or not a.failed(): break
+                    a.answer(); tries += 1; note("message again"); a.begin(t.text); continue
                 if t.cut and not cut and t.cut(world):
                     cut = True; cuts += 1; note(t.how)
                     if brain: brain.lost()

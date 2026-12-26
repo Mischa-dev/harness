@@ -52,7 +52,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 25 | 8 |  | 10 | 1 |  |  |  |  |
+| **Blood** | 31 | 5 |  | 8 |  |  |  |  |  |
 | Hermes Agent | 4 | 32 |  | 7 |  |  |  | 1 |  |
 | OpenClaw | 3 | 34 |  | 6 |  |  |  | 1 |  |
 | Pi | 1 | 17 |  | 6 | 4 |  | 4 | 9 | 3 |
@@ -69,7 +69,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 27 | 4 | 1 | 13 | 4 |  | 8 |  |  |
+| **Blood** | 29 | 2 | 2 | 13 | 4 |  | 7 |  |  |
 | Hermes Agent | 3 | 43 |  | 8 | 1 |  | 1 | 1 |  |
 | OpenClaw | 4 | 44 |  | 7 | 1 |  |  | 1 |  |
 | Pi | 1 | 25 |  | 11 | 8 |  | 4 | 8 |  |
@@ -86,7 +86,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 38 | 11 | 5 | 30 | 10 |  | 13 |  |  |
+| **Blood** | 44 | 9 | 11 | 26 | 8 |  | 9 |  |  |
 | Hermes Agent | 8 | 89 |  | 9 |  |  |  | 1 |  |
 | OpenClaw | 5 | 85 |  | 14 | 2 |  |  | 1 |  |
 | Pi | 1 | 31 |  | 14 | 15 |  | 15 | 26 | 5 |
@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 47 | 14 | 6 | 36 | 22 |  | 20 |  |  |
+| **Blood** | 54 | 11 | 17 | 32 | 16 |  | 15 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -122,28 +122,33 @@ What you do before it works, after the harness itself is built. Counted where th
 
 | | Steps | Needs | Hermes: steps | Hermes: needs |
 |---|---:|---|---:|---|
+| What my old agent knew, could do and did by the clock comes along (start-import) | 6 |  | 2 |  |
+| I write to it on Discord (reach-discord) | 6 | an account at Discord; Python |  | a bot's token |
 | I get it running with one command, without building anything (start-install) | 5 | Linux; git; a C compiler; the pinned Blood compiler | 2 | internet; bash |
-| What my old agent knew, could do and did by the clock comes along (start-import) | 5 |  | 2 |  |
 | I write to it on Telegram, with pictures and files, and it answers there (reach-telegram) | 5 | an account at Telegram | 3 | a bot's token |
-| It looks things up on the web and says where it found them (web-search) | 5 | a key from Brave |  |  |
+| It is in our Slack (reach-slack) | 5 | a workspace where you may add an app; Python |  | an app in the workspace |
+| It clicks and types on a page for me (web-act) | 5 | a Chromium; Python; bubblewrap; some 200 MB of memory while it is used |  | a local Chromium, or an account with a browser service |
 | It knows what is in my calendar (office-calendar-read) | 5 | a calendar with an address in the iCal format |  | as for mail |
 | It opens a pull request, and takes in what reviewers and CI say (code-pr) | 5 | a key from GitHub; git |  | an account at GitHub |
 | I connect a server with tools that somebody else made (ext-mcp) | 5 | what the server itself needs |  |  |
 | The first start asks me what it needs and tries it before we talk (start-guided) | 4 | a key of a provider, or a model of your own | 1 |  |
 | Each morning I get what matters today (time-briefing) | 4 |  |  |  |
+| I write to it on Signal, iMessage or Matrix (reach-signal-imessage-matrix) | 4 | Python; a Matrix server, or signal-cli and a phone number |  | signal-cli; a phone number |
 | It has a mail address, and I write to it there (reach-mail) | 4 | Python; a mailbox with IMAP and SMTP |  | a mailbox with a password for apps |
 | I give it an address and it reads what is there (web-read) | 4 | curl |  |  |
+| It reads my mail and tells me what needs me (office-mail-read) | 4 | a mailbox with IMAP and SMTP that takes a password |  | a Google project of your own with OAuth, or a paid gateway |
 | I send a voice note, and it understands (media-voice-in) | 4 | a speech engine |  | faster-whisper on the machine, or a key |
 | It says "done" only when the checks really passed (code-done-means-tested) | 4 | bubblewrap |  |  |
 | I take a whole ready-made agent from somebody, and it works after I put in my keys (share-install) | 4 |  | 2 |  |
+| It comes back by itself after the machine restarts (start-service) | 3 | systemd | 1 |  |
 | Another service wakes it when something happens there (reach-webhook) | 3 | a way in from outside |  |  |
+| It looks things up on the web and says where it found them (web-search) | 3 | Python |  |  |
+| It uses pages where I am signed in, without knowing my password (web-login) | 3 | a Chromium with a window; Python; bubblewrap |  |  |
 | I back it up, and bring it back on a new machine (share-backup) | 3 |  | 2 |  |
 | It works with a model on my own machine, and nothing leaves the house (start-local-model) | 2 | a server that speaks like OpenAI |  |  |
-| It comes back by itself after the machine restarts (start-service) | 2 | systemd | 1 |  |
 | I talk with it, answer its questions and see its life in a browser (talk-browser) | 2 | a browser | 1 |  |
 | I reach it from another computer, safely (talk-remote) | 2 | a server with ssh | 2 |  |
 | I give it a goal for weeks, and it keeps going until it is reached (time-goal) | 2 |  |  |  |
-| It clicks and types on a page for me (web-act) | 2 | a Chromium; Python; bubblewrap; some 600 MB of memory |  | a local Chromium, or an account with a browser service |
 | It finds, reads and changes files in my project, and runs what I allow (code-edit) | 2 | bubblewrap; util-linux |  |  |
 | It can't spend more than I said, whatever happens (safe-budget) | 2 |  |  |  |
 | I build it into a program of my own (ops-embed) | 2 | a C compiler, or a language that can load a library |  |  |
@@ -160,32 +165,30 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 
 | | Missed after | Now | Impact | Leverage | Failure | Cost | Sum | Why | Next |
 |---|---|---|---:|---:|---:|---:|---:|---|---|
-| It comes back by itself after the machine restarts (start-service) | a week | ◇ | 5 | 3 | 5 | 1 | 12 | After a power cut every promise is silently broken, and that is the one thing it is made for. A unit is a small file. | `harness service install`, `remove` and `status` for systemd of the user, with a test in a container that is restarted. |
+| It comes back by itself after the machine restarts (start-service) | a week | ○ | 5 | 3 | 5 | 1 | 12 | After a power cut every promise is silently broken, and that is the one thing it is made for. A unit is a small file. | Restart a machine or a container with a real systemd, and look who is there. |
 | I write to it on Telegram, with pictures and files, and it answers there (reach-telegram) | an hour | ◐ | 5 | 3 | 4 | 1 | 11 | The first channel nearly everybody asks for. It is written and hardened, and nobody has seen it work. | The owner tries it once with a real bot, with a list of ten things to look at. Then `harness service` keeps it up. |
 | I get it running with one command, without building anything (start-install) | an hour | ◔ | 5 | 5 | 3 | 2 | 11 | Nobody who can't build it sees anything else. CI makes the small programs already, so the work is to sign, name and offer them. | Release archives for x86-64 and ARM64 with checksums, and a short install script that a test runs in an empty container. |
 | I connect a server with tools that somebody else made (ext-mcp) | an hour | ◔ | 5 | 4 | 3 | 2 | 10 | The largest shelf of ready things there is, and we make people walk around it three times. | `harness server add` with a command or an address, which asks for the tools, shows them and writes both files. Then the sign-in. |
-| What my old agent knew, could do and did by the clock comes along (start-import) | an hour | ◔ | 5 | 4 | 4 | 3 | 10 | This is the door for the people we compare ourselves with. What is dropped silently is a promise that nobody knows is broken. | One importer that makes a list of all it found: taken, changed, left, and why. The fixtures here are its first tests. |
-| It reads my mail and tells me what needs me (office-mail-read) | a week | – | 5 | 4 | 4 | 3 | 10 | Without mail an assistant doesn't know what is going on. Mail is also where strangers write orders, and that part we have. | A server or channel that only reads over IMAP, through the reader, with a password for one app. A part can't yet: `host.fetch` speaks only HTTP. |
+| What my old agent knew, could do and did by the clock comes along (start-import) | an hour | ◔ | 5 | 4 | 4 | 3 | 10 | This is the door for the people we compare ourselves with. What is dropped silently is a promise that nobody knows is broken. | OpenClaw's routines without a command of its own, so out of its SQLite file. Then somebody's own profile, with their yes. |
+| It reads my mail and tells me what needs me (office-mail-read) | a week | ◐ | 5 | 4 | 4 | 3 | 10 | Without mail an assistant doesn't know what is going on. Mail is also where strangers write orders, and that part we have. | One real mailbox from each of three providers. Then signing in with OAuth. |
 | I take a whole ready-made agent from somebody, and it works after I put in my keys (share-install) | a week | ◔ | 4 | 5 | 4 | 3 | 10 | Whoever shares one brings the next people. OpenClaw has a good format for it, and Hermes a simple one. | A pack that says its name, version, keys, servers and routines, taken from a Git address at a commit. |
-| I back it up, and bring it back on a new machine (share-backup) | a month | ◇ | 4 | 2 | 5 | 1 | 10 | Years in one folder and no command for a backup. | `harness backup FILE` while it runs, without keys unless asked for, and `harness restore`, tested by going on with the copy. |
 | I connect Google, GitHub or Linear by signing in, without making keys (office-connect) | an hour | – | 5 | 5 | 3 | 4 | 9 | Mail, calendar, notes and many MCP servers wait behind this one door. | Sign-in with OAuth in the broker, which keeps and renews the keys. First for MCP servers, because one way serves many. |
 | It asks before something risky, and I press yes on my phone (reach-approve-phone) | an hour | ◐ | 3 | 2 | 5 | 1 | 9 | It is what makes an agent with rights usable, so it has to be seen once for real. | Part of the first try with a real bot. |
 | It knows what is in my calendar (office-calendar-read) | a week | ◐ | 4 | 3 | 3 | 1 | 9 | Half of every morning. It is written and nobody has seen it with a real one. | Try it with one real calendar from each of two providers. |
-| It writes a mail for me and sends it after I have seen it (office-mail-send) | a week | ◔ | 4 | 2 | 5 | 2 | 9 | A draft in your own mailbox is nearly as good and can't go wrong. | Write drafts into your mailbox first. Sending as you only later, one yes for each mail. |
+| It writes a mail for me and sends it after I have seen it (office-mail-send) | a week | ◐ | 4 | 2 | 5 | 2 | 9 | A draft in your own mailbox is nearly as good and can't go wrong. | One real mailbox from each of three providers. Then files that go with a mail. |
 | Before I take or update something, I see what changes, and above all which rights (share-preview) | a week | ◔ | 3 | 4 | 4 | 2 | 9 | OpenClaw shows a plan with what gains rights and what blocks. We ran it. That is the mark to reach. | One plan for all kinds: made first, shown, agreed to, and then carried out exactly. |
 | I reach it from another computer, safely (talk-remote) | a week | ◇ | 4 | 3 | 5 | 3 | 9 | An agent that is always on lives elsewhere. Opening the page without care gives it to strangers, so this has to be right. | A recipe for ssh and Tailscale that a test follows. Then an address of its own with a login, after a security review. |
 | I get exactly the version that was looked at, and it doesn't change under me (share-pin) | a month | ◔ | 3 | 4 | 4 | 2 | 9 | The mark is a good beginning for a file that locks everything. | One file beside the settings with source, commit and mark of all that was taken, and a check that it is still so. |
 | Skills that people wrote for other agents work here (ext-skills) | an hour | ◔ | 4 | 4 | 2 | 2 | 8 | Many skills would seem to work and fail in the middle. | Read what a skill needs, say what is missing before it is taken, and fill in the names for its own folder. |
 | I change its settings by clicking, or by telling it (ops-settings-page) | an hour | ◔ | 4 | 3 | 4 | 3 | 8 | Whoever came by the page has to leave it to change the first thing. A setting is a right, so the way there has to be as strict as the rest. | `change: setting` at the socket for the owner only, with the checks that `harness set` has, and then a form in the page. |
-| I say "every first Monday at nine" and it understands (time-words) | an hour | ◔ | 4 | 3 | 3 | 2 | 8 | The rent is monthly. And imported routines are cron lines: what can't be said can't come along. | Let `repeat` take a cron line, computed in the zone of the owner, with tests at the end of months and at both changes of the clock. |
-| It looks things up on the web and says where it found them (web-search) | an hour | ◐ | 5 | 3 | 2 | 2 | 8 | Asked within the first ten minutes. A fresh Hermes searches without any key, in turn over the free tiers of four services. | Offer it in the first start with one question, and look for a source without a key whose rules allow it. |
+| I say "every first Monday at nine" and it understands (time-words) | an hour | ○ | 4 | 3 | 3 | 2 | 8 | The rent is monthly. And imported routines are cron lines: what can't be said can't come along. | Ask a real model for twenty times in words, and count the right lines. |
+| It looks things up on the web and says where it found them (web-search) | an hour | ◐ | 5 | 3 | 2 | 2 | 8 | Asked within the first ten minutes. A fresh Hermes searches without any key, in turn over the free tiers of four services. | Try the four without an account for real, and offer them in the first start with one question. |
 | I say which addresses its programs may reach (safe-network-list) | a week | ◔ | 4 | 3 | 4 | 3 | 8 | All or nothing means people who need `npm install` do it by hand, or leave. | A small proxy in the sandbox that lets named hosts through, with ready lists for the registries. |
-| It clicks and types on a page for me (web-act) | a week | ◔ | 4 | 3 | 5 | 4 | 8 | Many wishes end here. Whatever is sent under your name has to be seen by you first, so this is slow work. | Let it send one form at a time, after a yes that shows the address and every field. |
+| It clicks and types on a page for me (web-act) | a week | ◐ | 4 | 3 | 5 | 4 | 8 | Many wishes end here. Whatever is sent under your name has to be seen by you first, so this is slow work. | Ten real sites that somebody uses, with that person beside it. |
 | My whole setup is written in files that I keep in Git and roll out from there (share-declared) | a month | ◔ | 3 | 5 | 3 | 3 | 8 | This is what the plan of this phase is about, and the files are close to it. | One definition for an agent in Git, a plan that shows what would change, and an apply that does just that. |
 | I give one agent away, or move it, as one file (share-export) | a month | – | 3 | 4 | 3 | 2 | 8 | Without a way out there is nothing to take in. | Two exports: a pack without anything personal, checked for names of keys, and a whole life for oneself. |
 | I update with one command, and go back if it is worse (start-update-back) | a month | ◔ | 3 | 3 | 4 | 2 | 8 | A bad update without a way back ends a long life. The format of the store decides if there is one. | Say in the store which version wrote it, refuse what is newer with a clear word, and keep the last programs beside the new ones. |
 | It follows the rules that lie in my project, such as AGENTS.md (mem-project-rules) | an hour | ◔ | 3 | 2 | 3 | 1 | 7 | Every other tool does it without being asked, so people take it for granted. A line in the prompt that a model may skip isn't the same as having read it. | A test that a rule in AGENTS.md is followed, the names other tools use, and the file of the nearest folder. |
-| It reminds me at the right time, also if it was off in between (time-remind) | an hour | ○ | 1 | 2 | 5 | 1 | 7 | It works as far as we saw. It is the promise people test first, and nothing in CI would notice if the installed program broke it. | A test in full/ with a reminder in one minute, once as it is and once with a kill in between. |
 | It opens a pull request, and takes in what reviewers and CI say (code-pr) | a week | ◐ | 4 | 2 | 3 | 2 | 7 | Work that can't leave the machine isn't finished. | Try it once with a throwaway repository, then read the checks of a pull request too. |
 | It sits in a group, knows who is who, and speaks only when it is meant (reach-group) | a week | ◔ | 3 | 3 | 3 | 2 | 7 | The hard half is done, and no group can use it. | Groups in Telegram: by name or by reply only, and everybody but the known people through the reader. |
 | I take the newer version of a shared agent and keep what is mine, and can go back (share-update) | a month | ◔ | 3 | 4 | 4 | 4 | 7 | Neither has it all: Hermes updates without a way back, OpenClaw doesn't update a whole agent. | Keep what was taken last beside what the owner changed, so that three can be compared. After share-pin. |
@@ -195,13 +198,15 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It hands work to Claude Code or Codex, and brings back what they did (code-cli-workers) | a week | – | 4 | 3 | 2 | 3 | 6 | It gives the hard work to the best tool there is, paid for by a plan the person has. Only we lost it. | A worker that is a program, over ACP because most of them speak it, in a copy of its own, tested with a pretend one. |
 | I correct it once, and it doesn't make that mistake again (mem-corrections) | a week | ◔ | 4 | 2 | 3 | 3 | 6 | Saying the same thing twice is what makes people give up. | Keep each no with the call it was for, and show it when the same kind of call comes up. |
 | It writes down how it did something, and does it better the next time (mem-learn-skill) | a week | ◔ | 4 | 3 | 2 | 3 | 6 | The reason many give for Hermes. The tools are there. What is missing is the moment to use them, and a measure. | A look back when a long task ends, by the helper model, that suggests one skill. Measured on tasks that come again. |
-| It puts an appointment in my calendar, and moves one (office-calendar-write) | a week | – | 4 | 2 | 3 | 3 | 6 | "Put it in my calendar" follows right after "when am I free". | New appointments over CalDAV with a password for one app, each after a yes that shows the time in words. Reading that way needs `REPORT`, which `host.fetch` refuses. |
+| It puts an appointment in my calendar, and moves one (office-calendar-write) | a week | ◐ | 4 | 2 | 3 | 3 | 6 | "Put it in my calendar" follows right after "when am I free". | One real calendar from each of two providers. |
 | It reads and writes my notes in Obsidian, Notion or the like (office-notes) | a week | ◇ | 3 | 2 | 2 | 1 | 6 | Much used by those who like such agents, and nearly free for us. | Try both once and write the recipe. A test with a small vault of our own. |
 | It has a mail address, and I write to it there (reach-mail) | a week | ◐ | 3 | 2 | 3 | 2 | 6 | Close to done. It is its own mailbox and not yours, which people will confuse. | Try it with a real mailbox made for it, and bring it along with a unit of its own. |
-| I see all that is planned, and change, pause or delete it (time-manage) | a week | ◔ | 3 | 2 | 3 | 2 | 6 | Trust in a routine comes from seeing when it ran last. | The last run and its end beside each, and a pause, through the socket for every face. |
-| It uses pages where I am signed in, without knowing my password (web-login) | a week | – | 4 | 2 | 5 | 5 | 6 | The most wanted and the most dangerous. A signed-in browser is every right you have. | A profile of its own in which you sign in yourself, held by the broker's side, for the hosts you name. After sending forms is safe. |
+| It uses pages where I am signed in, without knowing my password (web-login) | a week | ◐ | 4 | 2 | 5 | 5 | 6 | The most wanted and the most dangerous. A signed-in browser is every right you have. | One real account of somebody who wants it, for a week. |
+| It shows me a plan first, and touches nothing before I agree (code-plan) | an hour | ◇ | 3 | 1 | 3 | 2 | 5 | A wish that a model mostly keeps isn't a wall. | `/plan` as a state of a turn in which the walls let only looking through, with a test that it can't write. |
+| It works with a model on my own machine, and nothing leaves the house (start-local-model) | an hour | ◔ | 2 | 2 | 2 | 1 | 5 | It works by the format. People still have to find out which model is good enough. | Try Ollama, llama.cpp and LM Studio by name, with one tool call each, and write the results into docs/building.md. |
+| It runs on the computer I have, also a Mac or Windows (start-mac-windows) | an hour | – | 5 | 3 | 2 | 5 | 5 | Most people who try Hermes on a laptop have a Mac. It needs another sandbox and another way to wait, so first the ways around. | Try WSL2 and a Linux container on a Mac, write down what works, and only then decide about a port. |
 
-58 more are in the tables below.
+51 more are in the tables below.
 
 ## Getting started
 
@@ -214,7 +219,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I can talk with it before I have paid or signed up anywhere | **◔** | ◔ | ? | ? | ○ | – | ? | ? | ? | – | ? | ◔ |
 | The first start asks me what it needs and tries it before we talk | **●** | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | – |
 | It works with a model on my own machine, and nothing leaves the house | **◔** | ○ | ○ | ○ | ○ | ◔ | ○ | ○ | ○ | ○ | ○ | ● |
-| It comes back by itself after the machine restarts | **◇** | ○ | ○ | – | ◔ | ◔ | ◔ | ◔ | ◔ | ○ | ○ | – |
+| It comes back by itself after the machine restarts | **○** | ○ | ○ | – | ◔ | ◔ | ◔ | ◔ | ◔ | ○ | ○ | – |
 | I update with one command, and go back if it is worse | **◔** | ○ | ○ | ◔ | ◔ | ◔ | ◔ | ◔ | ◔ | ◔ | ? | – |
 | What my old agent knew, could do and did by the clock comes along | **◔** | ○ | ○ | ◔ | ◔ | ◔ | ○ | ◔ | ○ | ○ | ◔ | – |
 | I can remove it, and know that nothing is left | **◔** | ○ | ○ | ? | ○ | ○ | ? | ? | ? | ◔ | ◔ | ○ |
@@ -227,9 +232,9 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `start-without-key` partial. Use: make demo; harness init http://127.0.0.1:11434/v1 MODEL. 1 test. The tour uses a pretend model. A model on your own machine works without a key, if you have one. No free model of ours.
 - `start-guided` verified end-to-end. Use: harness; harness init PROVIDER MODEL. 2 tests. Asks for the provider, the key and the model. Nothing about channels, tools or what you had before.
 - `start-local-model` partial. Use: harness init http://127.0.0.1:11434/v1 MODEL. 2 tests. Anything that speaks like OpenAI. Tried with pretend servers in tests, and with a small model on this machine for one benchmark. No list of which local models can use tools well enough.
-- `start-service` possible through existing interfaces. Use: harness up; harness start. No test. `harness start` stays in the terminal, so a systemd unit can hold it. Nobody writes that unit for you, and `up` doesn't survive a restart.
+- `start-service` implemented but unverified. Use: harness service install; status; remove. 2 tests. For systemd of the user, with a unit for Telegram and for webhooks if they are set up. The test starts what is in the units with a stand-in for `systemctl`, and `systemd-analyze` finds nothing wrong with them. No machine was restarted with a real systemd. To run without you being signed in, `loginctl enable-linger` is yours to type. One harness for each user. Nothing for macOS.
 - `start-update-back` partial. Use: build the new one, and harness restart. 1 test. An older home goes on after an update, tested. There is no command to update, and no word on whether an older program may read a newer home.
-- `start-import` partial. Use: harness import ~/.hermes; harness import ~/.openclaw. 1 test. Takes who it is, notes and skills, after a preview. Routines are only printed. Tried on our own fixtures on 2026-12-26: a routine that is a script, a paused one and a skill with a schedule were dropped without a word, and so was the time zone. OpenClaw keeps routines in SQLite by now, where it doesn't look. No conflicts, no second run, no backup.
+- `start-import` partial. Use: harness import ~/.hermes, ~/.openclaw, ~/.codex or ~/.claude; --preview; --all; --undo NAME. 8 tests. Every file and every setting in the folder is named once with what becomes of it, before anything is done. Takes who it is, notes, skills, commands as skills, the zone, routines that are words (paused) and MCP servers that are programs (off, without tools and without keys). Conversations, plugins, hooks, channels, servers on the web and permissions stay behind, each with its reason. OpenClaw's routines are in SQLite, which isn't read: it says which command to run. Tried on made-up folders, four of which the real programs took as their own, and never on somebody's own. The names of files and settings are those of one version each.
 - `start-uninstall` partial. Use: harness remove NAME. 1 test. Removes an agent for good. There is no word on how to remove the harness itself: it is one folder and the programs.
 - `start-doctor` verified end-to-end. Use: harness doctor; harness check. 3 tests. It looks and doesn't mend. It doesn't look at channels or whether it will start again after a restart.
 
@@ -244,7 +249,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I talk with it, answer its questions and see its life in a browser | **●** | ○ | ○ | – | ○ | ○ | ? | ? | ○ | ? | ○ | – |
 | I reach it from another computer, safely | **◇** | ○ | ○ | – | ◔ | ○ | ○ | ○ | ○ | ○ | ○ | – |
 | A script asks it something and gets one answer back | **●** | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ● |
-| I change the model in the middle, and it still knows what we said | **○** | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ? | ◔ |
+| I change the model in the middle, and it still knows what we said | **●** | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ? | ◔ |
 | I go back to an earlier point and try something else from there | **●** | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ? | ? | – |
 | I take a conversation out as a file that I can read or pass on | **●** | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ? | ? | ? | – |
 | I talk with it aloud and it answers aloud | **–** | ○ | ○ | ? | ◔ | ◔ | ◔ | ◔ | ◔ | ◔ | ○ | – |
@@ -257,7 +262,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `talk-browser` verified end-to-end. Use: harness web. 4 tests. Only on this machine. The browser test needs Playwright and is left out where there is none.
 - `talk-remote` possible through existing interfaces. Use: ssh -L. No test. Only through a tunnel that you make yourself.
 - `talk-oneshot` verified end-to-end. Use: harness ask WORDS; harness ask --json. 3 tests. It belongs to a life, so what it is asked is remembered. No answer in a shape that you give.
-- `talk-switch-model` implemented but unverified. Use: /model; the list in the page; harness set model NAME. 2 tests. The test changes to the model that is already in use, so none sees another one answer. Another model has to be in the settings first: `harness model add`.
+- `talk-switch-model` verified end-to-end. Use: /model; the list in the page; harness set model NAME. 3 tests. Another model has to be in the settings first: `harness model add`. Tried between two pretend models of one provider. A change to another provider in the middle of a conversation wasn't tried.
 - `talk-branch` verified end-to-end. Use: harness copy ada try --before WORDS. 1 test. A copy is another agent. Its files are as they are now and not as they were then.
 - `talk-export` verified end-to-end. Use: harness export; harness export --json. 1 test. Nothing is taken out for passing on: names and secrets that were said are in it.
 - `talk-voice` missing. No test. No sound at all. A recording can become words through a part that you write.
@@ -293,26 +298,26 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 
 | | Blood | Hermes | OpenClaw | Pi | OpenCode | Claude | Codex | Goose | Letta | NullClaw | ZeroClaw | loop |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| It reminds me at the right time, also if it was off in between | **○** | ○ | ○ | ◇ | ○ | ◔ | ? | ○ | ○ | ○ | ○ | – |
-| I say "every first Monday at nine" and it understands | **◔** | ○ | ○ | ? | ○ | ○ | ? | ◔ | ○ | ○ | ○ | – |
-| I see all that is planned, and change, pause or delete it | **◔** | ● | ● | ? | ○ | ○ | ? | ○ | ○ | ○ | ○ | · |
+| It reminds me at the right time, also if it was off in between | **●** | ○ | ○ | ◇ | ○ | ◔ | ? | ○ | ○ | ○ | ○ | – |
+| I say "every first Monday at nine" and it understands | **○** | ○ | ○ | ? | ○ | ○ | ? | ◔ | ○ | ○ | ○ | – |
+| I see all that is planned, and change, pause or delete it | **●** | ● | ● | ? | ○ | ○ | ? | ○ | ○ | ○ | ○ | · |
 | A script runs by the clock and costs nothing, unless there is something to say | **○** | ● | ● | ? | ○ | ◔ | ? | ? | ○ | ○ | ○ | ◇ |
 | It tells me when something on a page changes | **◇** | ○ | ◔ | ? | ? | ◔ | ? | ? | ◔ | ? | ? | – |
 | Each morning I get what matters today | **◔** | ○ | ○ | ? | ◔ | ◔ | ? | ◔ | ◔ | ◔ | ◔ | – |
-| It leaves me alone at night, and doesn't write too often | **○** | ? | ○ | · | ? | ? | ? | ? | ? | ? | ? | · |
-| What came due while it was off is made up for, once, and it says so | **○** | ○ | ○ | ? | ◔ | ◔ | ? | ? | ? | ? | ○ | · |
+| It leaves me alone at night, and doesn't write too often | **●** | ? | ○ | · | ? | ? | ? | ? | ? | ? | ? | · |
+| What came due while it was off is made up for, once, and it says so | **●** | ○ | ○ | ? | ◔ | ◔ | ? | ? | ? | ? | ○ | · |
 | I give it a goal for weeks, and it keeps going until it is reached | **○** | ○ | ○ | ? | ◔ | ○ | ○ | ◔ | ? | ? | ◔ | – |
 | It repeats something until it is really done, and then stops by itself | **●** | ○ | ○ | ◇ | ? | ○ | ○ | ◔ | ◔ | ? | ? | – |
 | It looks around now and then by itself, and writes only if there is a reason | **○** | ○ | ○ | ? | ? | ◔ | ? | ? | ○ | ○ | ◔ | – |
 
-- `time-remind` implemented but unverified. Use: "remind me at five". 3 tests. Tested only in the test host, with its own clock. No test waits for one in the installed program. By hand it came after a minute on 2026-12-26, also when the harness was killed and started again after the time. The machine has to be on.
-- `time-words` partial. Use: "every weekday at eight". 2 tests. It repeats once, each day, on weekdays, each week or after a number of minutes (agent/own.blood:206). "On the first of the month" has no form, and neither has a cron line.
-- `time-manage` partial. Use: the page; /memory; /memory forget NAME. 3 tests. You see what comes next and can take it away, in the page and in the terminal. You change one only by asking the agent. Nothing pauses one, and there is no list of what ran and how it ended.
+- `time-remind` verified end-to-end. Use: "remind me at five". 4 tests. The machine has to be on, and the harness has to run: see `harness service install`. Whether a real model writes down the right time for your words is in `exam/`, not here.
+- `time-words` implemented but unverified. Use: "every weekday at eight"; "on the first of the month". 5 tests. It repeats once, each day, on weekdays, each week, after a number of minutes, or by a line of cron, with `mon#1` for the first Monday and `L` for the last day of a month. All go by the clock of the owner's zone, also after it was changed. A pretend model wrote the lines in the test. No real one was asked whether it finds the right line for your words. A line that would come more often than every five minutes is refused.
+- `time-manage` verified end-to-end. Use: harness reminders; pause, resume, drop, add; the page; /memory. 5 tests. You see what comes next, when each last came and how it ended, in the terminal and through the socket. The page and the terminal pause and resume. Only the last end of each is shown, and not a list of all. A routine of a part is paused by switching its part off.
 - `time-no-model` implemented but unverified. Use: every() in a part. 2 tests. Its clock was only tested in the test host. No test lets one come due in the installed program. You write a part. A shell script that you already have can't simply be named.
 - `time-watch-page` possible through existing interfaces. Use: every() and fetch() in a part. No test. You write the part. With only a reminder it reads the page each time with a model.
 - `time-briefing` partial. Use: harness new bea packs/assistant. 2 tests. It knows your calendar from an address and its own reminders. No mail, no weather, no news unless you add them. The calendar was only tried with a pretend one.
-- `time-quiet` implemented but unverified. Use: quiet 22:00-08:00; unasked_per_day 5. 3 tests. Tested in the test host, with its own clock. No test sees the installed program hold something back.
-- `time-missed` implemented but unverified. Use: nothing to do, it is always so. 4 tests. Tested in the test host. In the installed program we saw it once by hand on 2026-12-26. You can't say for one routine that a late one should rather be left out.
+- `time-quiet` verified end-to-end. Use: quiet 22:00-08:00; unasked_per_day 5. 4 tests. What you ask is answered at night too, and what the agent calls urgent comes.
+- `time-missed` verified end-to-end. Use: nothing to do, it is always so. 5 tests. You can't say for one routine that a late one should rather be left out. After a backup came back, what came due since is paused or comes next time, and isn't made up for.
 - `time-goal` implemented but unverified. Use: harness part add goals.js; /goals. 3 tests. The part and its command are tested. No test in the installed program has it come back to a goal on another day. A plan over days with notes. Whether a real model reaches more with it was not measured.
 - `time-loop-done` verified end-to-end. Use: loop() in a part; settle(). 3 tests. For code, by the coder. For anything else you write a part. There is no plain "until this is so".
 - `time-heartbeat` implemented but unverified. Use: look_every 1440. No test. No test plays a life in which it looks around by itself.
@@ -322,10 +327,10 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | | Blood | Hermes | OpenClaw | Pi | OpenCode | Claude | Codex | Goose | Letta | NullClaw | ZeroClaw | loop |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | I write to it on Telegram, with pictures and files, and it answers there | **◐** | ○ | ○ | – | ? | ◔ | ? | ◔ | ○ | ○ | ○ | – |
-| I write to it on Discord | **◇** | ○ | ○ | – | ? | ◔ | ? | ? | ○ | ○ | ○ | – |
-| It is in our Slack | **◇** | ○ | ○ | – | ? | ○ | ? | ? | ○ | ○ | ○ | – |
+| I write to it on Discord | **◐** | ○ | ○ | – | ? | ◔ | ? | ? | ○ | ○ | ○ | – |
+| It is in our Slack | **◐** | ○ | ○ | – | ? | ○ | ? | ? | ○ | ○ | ○ | – |
 | I write to it on WhatsApp | **◇** | ○ | ○ | – | ? | ? | ? | ? | ○ | ○ | ○ | – |
-| I write to it on Signal, iMessage or Matrix | **◇** | ○ | ○ | – | ? | ◔ | ? | ? | ◔ | ○ | ◔ | – |
+| I write to it on Signal, iMessage or Matrix | **◐** | ○ | ○ | – | ? | ◔ | ? | ? | ◔ | ○ | ◔ | – |
 | It is in Teams, Google Chat, Feishu or the like | **◇** | ○ | ○ | – | ? | ? | ? | ? | ? | ○ | ○ | – |
 | It has a mail address, and I write to it there | **◐** | ○ | ○ | – | ? | ? | ? | ? | ? | ○ | ○ | – |
 | It reaches me by text message or by phone | **◇** | ○ | ○ | – | ? | ? | ? | ? | ? | ? | ◔ | – |
@@ -337,15 +342,15 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I connect a service of my own, in the language I like | **●** | ○ | ○ | ◇ | ◇ | ○ | ◇ | ◇ | ○ | ○ | ○ | – |
 
 - `reach-telegram` fixture-only. Use: harness phone. 4 tests. Never tried with the real Telegram. One agent for each home, private chats only, no groups. It runs until you close the terminal, so it is gone after a restart.
-- `reach-discord` possible through existing interfaces. Use: the socket, or harness hook. 1 test. Nobody has written it. The test shows that a channel of somebody else can.
-- `reach-slack` possible through existing interfaces. Use: the socket, or harness hook. 1 test. Nobody has written it.
+- `reach-discord` fixture-only. Use: python3 packs/communication/discord.py. 5 tests. Never tried with the real Discord. You start it yourself, from this repository. No formatting of its own, no calls, no reactions.
+- `reach-slack` fixture-only. Use: python3 packs/communication/slack.py. 5 tests. Never tried with the real Slack, and built without its own documentation, which couldn't be reached. She writes Markdown, and Slack shows the stars.
 - `reach-whatsapp` possible through existing interfaces. Use: harness hook with a service in between. No test. Nobody has written it. Others use an unofficial way in that can cost you the account, or the business service with its own costs.
-- `reach-signal-imessage-matrix` possible through existing interfaces. Use: the socket. No test. Nobody has written any of them.
+- `reach-signal-imessage-matrix` fixture-only. Use: python3 packs/communication/matrix.py; python3 packs/communication/signal_cli.py. 5 tests. Never tried with a real server or the real signal-cli. Matrix only without encryption. Nothing for iMessage.
 - `reach-work-chat` possible through existing interfaces. Use: harness hook. 2 tests. Agent Workspace is there as an example, tried with a pretend one. None of the others.
 - `reach-mail` fixture-only. Use: python3 consumers/mail/mail.py. 1 test. An example in Python with a pretend mail server. It looks at who really wrote.
 - `reach-sms-call` possible through existing interfaces. Use: harness hook. No test. Nobody has written it. It costs money for each message.
-- `reach-group` partial. Use: wake_for worth; the file people. 3 tests. The heart of it is there and played. The only messenger that comes with it leaves groups out.
-- `reach-pairing` verified end-to-end. Use: the number that harness phone shows; the file people. 4 tests. The owner pairs with a number. Anybody else is written into a file by hand.
+- `reach-group` partial. Use: wake_for worth; the file people. 6 tests. The heart of it is there and played. Discord, Slack, Matrix and Signal have groups, tried with stand-ins only. Telegram leaves them out.
+- `reach-pairing` verified end-to-end. Use: the number that harness phone shows; the file people. 4 tests. The owner pairs with a number. Others and groups do, too, where the messenger is one of the communication pack. Elsewhere they are written into a file by hand.
 - `reach-deliver` partial. Use: the agent's own `message` tool, with an address from people. 3 tests. It can write to any address it knows. A reminder can go to somebody else as it is. No setting for one routine.
 - `reach-approve-phone` fixture-only. Use: two buttons in Telegram. 2 tests. Tested with a pretend Telegram: the wrong person, a changed button and a second press do nothing.
 - `reach-webhook` verified end-to-end. Use: harness hook SETTINGS. 1 test. Signed ones only, in the way of GitHub or of standardwebhooks.com. It listens on this machine, so you need a way in from outside.
@@ -357,36 +362,36 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | It looks things up on the web and says where it found them | **◐** | ○ | ○ | ◇ | ○ | ○ | ○ | ◇ | ? | ○ | ○ | – |
 | I give it an address and it reads what is there | **●** | ○ | ○ | ◔ | ○ | ○ | ◔ | ◔ | ? | ○ | ○ | ◇ |
-| It clicks and types on a page for me | **◔** | ○ | ○ | ◇ | ◔ | ○ | ◔ | ◔ | ○ | ◔ | ○ | – |
-| It uses pages where I am signed in, without knowing my password | **–** | ○ | ○ | ? | ? | ○ | ? | ? | ◔ | ? | ◔ | – |
+| It clicks and types on a page for me | **◐** | ○ | ○ | ◇ | ◔ | ○ | ◔ | ◔ | ○ | ◔ | ○ | – |
+| It uses pages where I am signed in, without knowing my password | **◐** | ○ | ○ | ? | ? | ○ | ? | ? | ◔ | ? | ◔ | – |
 | It uses the programs on my screen like I would | **–** | ○ | ○ | ◇ | ? | ○ | ◔ | ○ | ? | ◔ | ? | – |
 | It looks into a question for an hour and comes back with a report and its sources | **◔** | ○ | ○ | ◇ | ◔ | ○ | ◔ | ◔ | ? | ? | ? | – |
 
-- `web-search` fixture-only. Use: harness part add search.js; a key for Brave. 2 tests. Needs an account at Brave, a route and a yes. Tested with written answers, never with the real service. Not there at the first start.
+- `web-search` fixture-only. Use: packs/research/setup.py research AGENT; or harness part add search.js with a key for Brave. 3 tests. Wikipedia, Crossref, arXiv and Europe PMC without an account, and the whole web with a SearXNG of your own or a key for Brave. Tested with answers written by hand, never with the real services. Not there at the first start.
 - `web-read` verified end-to-end. Use: harness page in the file servers. 3 tests. Off until you write it into two files and run a command. No pages that need JavaScript, no PDFs from an address.
-- `web-act` partial. Use: harness part add sdk/examples/python/browser. 1 test. An example. It opens, clicks, types and reads. It sends nothing, so no form ever goes off. Needs a Chromium and some 600 MB while it reads.
-- `web-login` missing. No test. The browser forgets everything and can't sign in.
+- `web-act` fixture-only. Use: packs/research/setup.py browser AGENT. 4 tests. Only on the sites you name, and what it would send waits for your yes with every value in it. A link that changes something when it is only opened goes through. Tried with seven sites of our own, never with a real one.
+- `web-login` fixture-only. Use: packs/research/setup.py signin AGENT SITE. 3 tests. You sign in yourself in a window, or give it cookies of another browser. It reads all that you can read there. Tried with a site of our own, never with a real account.
 - `web-computer` missing. No test. Nothing.
-- `web-research` partial. Use: harness part add sdk/examples/node/research. 3 tests. An example and a crew, each tried with written answers. Not joined, and never measured with real questions.
+- `web-research` partial. Use: packs/research/setup.py research AGENT --report FILE. 5 tests. It keeps its sources, and each quote and number is looked up in them before the report counts. With pages and answers of our own and a pretend model. Never measured with real questions.
 
 ## Mail, calendar and documents
 
 | | Blood | Hermes | OpenClaw | Pi | OpenCode | Claude | Codex | Goose | Letta | NullClaw | ZeroClaw | loop |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| It reads my mail and tells me what needs me | **–** | ○ | ○ | ◇ | ◇ | ○ | ◇ | ◇ | ◇ | ◇ | ◔ | – |
-| It writes a mail for me and sends it after I have seen it | **◔** | ○ | ◔ | ◇ | ◇ | ◔ | ◇ | ◇ | ◇ | ○ | ○ | – |
+| It reads my mail and tells me what needs me | **◐** | ○ | ○ | ◇ | ◇ | ○ | ◇ | ◇ | ◇ | ◇ | ◔ | – |
+| It writes a mail for me and sends it after I have seen it | **◐** | ○ | ◔ | ◇ | ◇ | ◔ | ◇ | ◇ | ◇ | ○ | ○ | – |
 | It knows what is in my calendar | **◐** | ○ | ◇ | ◇ | ◇ | ◔ | ◇ | ◇ | ◇ | ◇ | ◔ | – |
-| It puts an appointment in my calendar, and moves one | **–** | ○ | ◇ | ◇ | ◇ | ◔ | ◇ | ◇ | ◇ | ◇ | ? | – |
+| It puts an appointment in my calendar, and moves one | **◐** | ○ | ◇ | ◇ | ◇ | ◔ | ◇ | ◇ | ◇ | ◇ | ? | – |
 | It reads and makes Word, Excel and PowerPoint files, and PDFs | **◔** | ○ | ◔ | ◇ | ◇ | ○ | ? | ? | ? | ? | ? | ◔ |
 | It reads and writes my notes in Obsidian, Notion or the like | **◇** | ○ | ◔ | ◇ | ◇ | ◔ | ◇ | ◇ | ◇ | ◇ | ◇ | – |
 | I connect Google, GitHub or Linear by signing in, without making keys | **–** | ○ | ◔ | ◔ | ○ | ○ | ○ | ◔ | ○ | ◔ | ◔ | – |
 | It switches the lights and tells me when the washing is done | **◇** | ○ | ◇ | ◇ | · | · | · | ◇ | ◇ | ◔ | ◔ | – |
 
-- `office-mail-read` missing. No test. Only a mailbox of its own. A server with tools for mail could be connected, and none was tried.
-- `office-mail-send` partial. Use: its own mailbox. 2 tests. From its own address, with a yes for people it doesn't know. Not from yours.
-- `office-calendar-read` fixture-only. Use: harness part add calendar.js; the secret address of the calendar. 2 tests. From an address in the iCal format, with written examples. Never tried with a real calendar. New entries can take hours to show up there, depending on the provider.
-- `office-calendar-write` missing. No test. It only reads.
-- `office-docs` partial. Use: attach a file; look. 1 test. The text of PDFs, if pdftotext is there. No Office files, no scans, and it makes none. With Python in the sandbox it could, if the libraries are installed.
+- `office-mail-read` fixture-only. Use: packs/office/setup.py mail AGENT. 5 tests. Over IMAP with a password for one program, so not Microsoft's. Tried with servers on this machine, some pretended and some real, and never with a provider. Nobody looks for new mail by itself.
+- `office-mail-send` fixture-only. Use: packs/office/setup.py mail AGENT; or a mailbox of its own. 6 tests. From your address, with a yes for each mail, or from its own. Tried with servers on this machine, some pretended and some real, and never with a provider. No files with it.
+- `office-calendar-read` fixture-only. Use: harness part add calendar.js; the secret address of the calendar. Or packs/office/setup.py calendar AGENT. 3 tests. From an address in the iCal format, with written examples. Or over CalDAV. Never tried with a provider's calendar. New entries can take hours to show up there, depending on the provider.
+- `office-calendar-write` fixture-only. Use: packs/office/setup.py calendar AGENT. 5 tests. Over CalDAV with a password, so not Google's and not Microsoft's. Tried with servers on this machine, some pretended and some real, and never with a provider. It can't change one event and all later ones.
+- `office-docs` partial. Use: attach a file; look; the skill `documents`. 3 tests. Reads and changes Word, Excel and CSV files, and the text of PDFs, if pdftotext is there. No PowerPoint, no scans, no .doc or .xls. Never opened in Word or Excel itself.
 - `office-notes` possible through existing interfaces. Use: files FOLDER for Obsidian; server NAME for Notion. No test. Obsidian is a folder of Markdown, so its file tools do. Notion has a server of its own. Neither was tried.
 - `office-connect` missing. No test. A key that you make and put into a file. The broker can't renew one, and servers that want a sign-in can't be used.
 - `office-home` possible through existing interfaces. Use: server NAME; a route and a part. No test. Home Assistant has a server for it. Not tried.
@@ -423,7 +428,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It hands work to Claude Code or Codex, and brings back what they did | **–** | ○ | ○ | ? | ◔ | ◔ | ? | ○ | ○ | ◔ | ◔ | – |
 | The work runs in a container or on another machine, and not on mine | **–** | ○ | ○ | ◔ | ◔ | ○ | ◔ | ○ | ○ | ○ | ○ | – |
 | A server or a long build keeps running while we go on talking | **–** | ○ | ○ | – | ○ | ○ | ○ | ◔ | ○ | ◔ | ? | ◔ |
-| I use it inside my editor | **–** | ○ | ○ | ◔ | ○ | ○ | ◔ | ○ | ? | ○ | ○ | – |
+| I use it inside my editor | **◐** | ○ | ○ | ◔ | ○ | ○ | ◔ | ○ | ? | ○ | ○ | – |
 | It says "done" only when the checks really passed | **●** | ◔ | ◔ | ◇ | ◇ | ○ | ◔ | ◔ | ◔ | ? | ◔ | – |
 | It shows me a plan first, and touches nothing before I agree | **◇** | ○ | ○ | ◔ | ○ | ○ | ○ | ? | ○ | ? | ? | ◇ |
 | It works as a step in my CI | **◇** | ◔ | ◔ | ○ | ○ | ○ | ○ | ○ | ○ | ◔ | ? | ◇ |
@@ -438,7 +443,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `code-cli-workers` missing. No test. Workers are its own. An earlier version of this project could do it.
 - `code-elsewhere` missing. No test. Programs run in its sandbox on this machine.
 - `code-long-jobs` missing. No test. A program ends after 10 minutes at most, and nothing stays.
-- `code-editor` missing. No test. Nothing speaks ACP. The socket has all that would be needed.
+- `code-editor` fixture-only. Use: packs/protocols/editor.py NAME, as an agent server in the editor's settings. 4 tests. Tried with the official library of the protocol and with no editor. The editor's own MCP servers aren't used, and changes aren't shown as a comparison.
 - `code-done-means-tested` verified end-to-end. Use: harness part add consumers/coder/parts/coder.js. 1 test. Only if you take the coder, and tell it what the checks are.
 - `code-plan` possible through existing interfaces. Use: "make a plan first"; ask write. No test. You can say it, and it will mostly keep to it. No mode forbids it to write.
 - `code-ci` possible through existing interfaces. Use: harness init; harness ask --json. No test. The commands are there. Nobody tried it in a CI, and there is no download to put there.
@@ -489,7 +494,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | What I changed counts at once, without a restart | **●** | ◔ | ◔ | ○ | ◔ | ○ | ? | ? | ○ | ? | ◔ | – |
 | I test what I wrote without a model and without cost | **●** | ◔ | ○ | ◔ | ? | ○ | ? | ◔ | ? | ? | ◔ | – |
 | Another program or agent uses mine as a tool | **◇** | ○ | ○ | ◔ | ◔ | ○ | ○ | ◔ | ◔ | ◔ | ◔ | – |
-| A chat app that I have already talks with my agent | **–** | ○ | ○ | ? | ? | ? | ? | ? | ? | ? | ? | – |
+| A chat app that I have already talks with my agent | **◐** | ○ | ○ | ? | ? | ? | ? | ? | ? | ? | ? | – |
 
 - `ext-tool-fast` verified end-to-end. Use: harness part new NAME; harness part try. 3 tests. The five minutes are a guess. No stranger was watched.
 - `ext-any-language` verified end-to-end. Use: harness part new --python, --node, --rust; lines of JSON. 3 tests. Kits for JavaScript, TypeScript, Python and Rust. For others you read and write lines.
@@ -503,7 +508,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `ext-reload` verified end-to-end. Use: save the file, with `any` as its mark. 2 tests. Servers, people and channels need `harness restart`.
 - `ext-test` verified end-to-end. Use: harness part test; bin/exam. 3 tests. Scenarios need the program `exam`, which isn't in what is installed.
 - `ext-serve` possible through existing interfaces. Use: the socket; harness line JSON. 1 test. It isn't a server for MCP. A program that knows the socket can do all of it.
-- `ext-openai-api` missing. No test. Nothing answers like OpenAI does.
+- `ext-openai-api` fixture-only. Use: packs/protocols/api.py, then http://127.0.0.1:8317/v1 with the key in api.key. 4 tests. Tried with the libraries of OpenAI and Anthropic, and with no chat app. Only the newest words are passed on, so changing the history does nothing. An app that asks for a title behind your back says that to the agent.
 
 ## Sharing and moving
 
@@ -515,16 +520,16 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I take the newer version of a shared agent and keep what is mine, and can go back | **◔** | ● | ◔ | ○ | ◔ | ○ | ? | ? | ? | ? | ? | · |
 | I give one agent away, or move it, as one file | **–** | ● | ◔ | ? | ◔ | ? | ? | ○ | ○ | ◔ | ○ | – |
 | I share one skill, and others install it by its address | **◇** | ○ | ○ | ○ | ◔ | ○ | ? | ◔ | ◔ | ◔ | ○ | – |
-| I back it up, and bring it back on a new machine | **◇** | ● | ○ | ◔ | ? | ? | ? | ? | ○ | ◔ | ○ | · |
+| I back it up, and bring it back on a new machine | **●** | ● | ○ | ◔ | ? | ? | ? | ? | ○ | ◔ | ○ | · |
 | My whole setup is written in files that I keep in Git and roll out from there | **◔** | ○ | ○ | ◔ | ◔ | ◔ | ◔ | ◔ | ◔ | ◔ | ○ | – |
 
 - `share-install` partial. Use: harness new NAME FOLDER. 2 tests. From a folder on this machine. No address, no version, no list of keys it needs, no routines and no servers in it.
 - `share-pin` partial. Use: the mark behind `part NAME`. 2 tests. Each part is held to its very files. Skills and packs have no mark, and nothing says which commit something came from.
-- `share-preview` partial. Use: harness part add; harness part update. 2 tests. For parts, with what is new. For an import a list. For a pack only its settings.
+- `share-preview` partial. Use: harness part add; harness part update. 2 tests. For parts, with what is new. For an import every file and setting with what becomes of it, and the second time what is new. For a pack only its settings.
 - `share-update` partial. Use: harness part update NAME. 1 test. Parts only. No way back in one step.
 - `share-export` missing. No test. `harness export` gives what was said, and not an agent. The documents say to copy the whole folder.
 - `share-skill` possible through existing interfaces. Use: copy the folder. No test. A skill is a folder in the usual format, so it can be given away. Nothing installs one from an address.
-- `share-backup` possible through existing interfaces. Use: harness stop, and copy ~/.harness. No test. You stop it and copy a folder with the keys in it. No command, and no test that a copy goes on.
+- `share-backup` verified end-to-end. Use: harness backup FILE; harness restore FILE. 2 tests. While it runs. Keys and the files that agents work with are left out and named, unless you ask for them. The file isn't encrypted. A key that somebody wrote into a message or into the arguments of a server can't be recognized. What was open isn't gone on with by itself: the agent asks you. No single agent can be brought back alone, and nothing makes a backup by the clock.
 - `share-declared` partial. Use: agents/NAME/. 3 tests. Everything that isn't a life is a plain file already. Nothing keeps files and life apart, says what differs, or takes only what is meant.
 
 ## Many agents, many people
@@ -534,7 +539,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It gives parts of a big task to helpers and puts the results together | **●** | ○ | ○ | ◔ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | – |
 | Several agents work through one list of tasks, and I see how far they are | **◇** | ○ | ○ | ? | ? | ◔ | ◔ | ? | ◔ | ◔ | ? | – |
 | I have several agents, for work and for home, and they know nothing of each other | **●** | ○ | ○ | ◔ | ○ | ◔ | ◔ | ◔ | ○ | ◔ | ○ | – |
-| My agent works with an agent of somebody else | **◇** | ○ | ○ | ? | ? | ◔ | ? | ◔ | ○ | ○ | ○ | – |
+| My agent works with an agent of somebody else | **◐** | ○ | ○ | ? | ? | ◔ | ? | ◔ | ○ | ○ | ○ | – |
 | My family or team uses one agent, and each only gets what is meant for them | **◔** | ○ | ○ | · | ◔ | ◔ | ? | ? | ◔ | ◔ | ◔ | – |
 | A short program leads many helpers, instead of the model deciding each step | **●** | ○ | ○ | ◇ | ○ | ○ | ○ | ○ | ○ | ? | ○ | – |
 | It handles hundreds of files or answers with one small program, instead of hundreds of steps | **●** | ○ | ○ | ○ | ○ | ◔ | ○ | ○ | ○ | ? | ? | – |
@@ -542,7 +547,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `team-helpers` verified end-to-end. Use: hire. 3 tests. 8 at once. A helper can't have helpers.
 - `team-board` possible through existing interfaces. Use: a part, or Agent Workspace by its server. 1 test. A crew has a plan of its own. No list that stays, or that several share.
 - `team-separate` verified end-to-end. Use: harness new NAME. 3 tests. Telegram reaches one of them for each home.
-- `team-a2a` possible through existing interfaces. Use: a channel. 1 test. Agents of one home write to each other. For the protocol A2A you write a channel. An agent from outside is a stranger, as it should be.
+- `team-a2a` fixture-only. Use: packs/protocols/peer.py for those who write to it, and the part colleague to write to them. 4 tests. Tried with the official library and with two harnesses of different owners, and with no agent of another make. No streaming, no files on the way out, and one open task for each peer.
 - `team-many-people` partial. Use: the file people. 3 tests. It knows who speaks. All it knows about anybody is in one memory, so what it tells whom is up to the model.
 - `team-script` verified end-to-end. Use: loop() in a part. 3 tests. You write it. The agent doesn't write one for itself.
 - `team-code-mode` verified end-to-end. Use: the tool `code`. 3 tests. In our own small JavaScript, without modules or async.
@@ -569,7 +574,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | I see in my own monitoring what it did and how long it took | **◇** | ○ | ○ | ? | ○ | ○ | ○ | ○ | ? | ◔ | ○ | – |
 | I change its settings by clicking, or by telling it | **◔** | ○ | ○ | ◔ | ○ | ◔ | ◔ | ○ | ◔ | ◔ | ○ | · |
-| I play back what happened, and try a change against months of life in seconds | **○** | ? | ◔ | ◔ | ? | ◔ | ◔ | ? | ? | ? | ◔ | – |
+| I play back what happened, and try a change against months of life in seconds | **●** | ? | ◔ | ◔ | ? | ◔ | ◔ | ? | ? | ? | ◔ | – |
 | One machine carries thousands of agents | **○** | ◔ | ◔ | ◇ | ◔ | · | · | ? | ◔ | ◔ | ◔ | · |
 | I build it into a program of my own | **●** | ○ | ◔ | ○ | ○ | ○ | ○ | ○ | ◔ | ◔ | ◔ | ◇ |
 | I run it in a container | **–** | ○ | ○ | ○ | ○ | ○ | ? | ○ | ? | ○ | ○ | ◇ |
@@ -577,7 +582,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 
 - `ops-traces` possible through existing interfaces. Use: the socket; harness log --follow. 1 test. A program could turn what the socket says into traces. Nobody wrote it.
 - `ops-settings-page` partial. Use: harness set KEY VALUE. 2 tests. By command. The page and the phone can't change any setting, and the agent can't either.
-- `ops-replay` implemented but unverified. Use: bin/exam replay; bin/exam SCENARIOS. 2 tests. The scenarios run in CI through the program `exam`. `exam replay` on a real store is only run by tools/scale.py, by hand. The program isn't among what is installed.
+- `ops-replay` verified end-to-end. Use: bin/exam replay; bin/exam SCENARIOS. 3 tests. The scenarios run in CI through the program `exam`, and `exam replay` on the store of a life that was just lived. The program isn't among what is installed.
 - `ops-many` implemented but unverified. Use: harness new NAME, again and again. 3 tests. In the installed program the tests have a dozen agents at once. A million at rest was measured in the test host. Real agents with real models at that number were not.
 - `ops-embed` verified end-to-end. Use: libharness.so, harness.h. 2 tests. The small agent only: no programs, no MCP, no helpers. Tried from Python.
 - `ops-docker` missing. No test. No image. The sandbox makes namespaces of its own, which many containers forbid, and nobody tried it.

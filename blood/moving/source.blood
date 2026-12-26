@@ -1,0 +1,124 @@
+/// What is in the folder of another program, and which program that is.
+namespace harness.moving
+
+@derive(Copy, Eq)
+pub enum Shape { File, Link, Odd }
+
+pub struct Entry { pub path: str, pub shape: Shape }
+
+/// More than this is somebody's whole disk, and not a profile.
+const MOST: u64 = 200_000
+const DEEP: u64 = 40
+/// How much of one file is taken along.
+pub const FILE_AT_MOST: u64 = 1_048_576
+
+/// All that is in `root` but for the folders themselves, by name. Links are named and not followed.
+fn walk(root: str) -> (Vec<Entry>, bool) needs { std.sys.Fs } {
+    let (out, more): (Vec<Entry>, bool) = ([], false)
+    walk_in(root, "", DEEP, mut out, mut more)
+    harness.small.sort(mut out) { a, b => a.path < b.path }
+    (out, more)
+}
+
+priv fn walk_in(root: str, below: str, deep: u64, mut out: Vec<Entry>, mut more: bool) needs { std.sys.Fs } {
+    let here = std.sys.Fs.list_lossless(if below == "" { root.clone() } else { "$root/$below" }) catch { _ => { if below != "" { out.push(Entry { path: "$below/", shape: .Odd }) }; return } }
+    for e in here.entries {
+        if out.len() >= MOST { more = true; return }
+        let path = if below == "" { e.name.clone() } else { "$below/${e.name}" }
+        match e.kind {
+            .Dir => if deep == 0 { more = true } else { walk_in(root, path, deep - 1, mut out, mut more) }
+            .File => out.push(Entry { path, shape: .File })
+            .Symlink => out.push(Entry { path, shape: .Link })
+            .Other => out.push(Entry { path, shape: .Odd })
+        }
+    }
+    // A name that isn't text can't be written down as one, so it is told and left.
+    for i in here.invalid { out.push(Entry { path: "${if below == "" { "" } else { "$below/" }}${std.text.from_utf8_lossy(i)}", shape: .Odd }) }
+}
+
+/// Another program, and where in the folder its things are: those of its agent, and its own.
+pub struct Kind { pub name: str, work: str, own: str }
+
+fn kind_of(all: Vec<Entry>, told: str) -> Option<Kind> {
+    let hermes = Kind { name: "Hermes", work: "", own: "" }
+    let claw = Kind { name: "OpenClaw", work: if holds(all, "openclaw.json") || holds(all, "workspace/") { "workspace/" } else { "" }, own: "" }
+    let codex = Kind { name: "Codex", work: "", own: if holds(all, "config.toml") || holds(all, "prompts/") || holds(all, "skills/") || holds(all, "auth.json") { "" } else { ".codex/" } }
+    let claude = Kind { name: "Claude Code", work: "", own: if !holds(all, ".claude/") && (holds(all, "settings.json") || holds(all, "projects/") || holds(all, "commands/") || holds(all, "agents/") || holds(all, "skills/") || holds(all, "plugins/")) { "" } else { ".claude/" } }
+    match told {
+        "hermes" => return .Some(hermes)
+        "openclaw" => return .Some(claw)
+        "codex" => return .Some(codex)
+        "claude" => return .Some(claude)
+        _ => {}
+    }
+    if holds(all, "config.toml") && !holds(all, "config.yaml") { return .Some(codex) }
+    if holds(all, "openclaw.json") || holds(all, "workspace/") && !holds(all, "config.yaml") && !holds(all, "memories/") { return .Some(claw) }
+    if holds(all, "config.yaml") || holds(all, "memories/") || holds(all, "cron/jobs.json") || holds(all, "SOUL.md") && !holds(all, "IDENTITY.md") && !holds(all, "AGENTS.md") && !holds(all, "USER.md") { return .Some(hermes) }
+    if holds(all, "SOUL.md") || holds(all, "IDENTITY.md") { return .Some(claw) }
+    if holds(all, "CLAUDE.md") || holds(all, ".claude/") || holds(all, ".mcp.json") || holds(all, "settings.json") { return .Some(claude) }
+    if holds(all, ".codex/") || holds(all, "AGENTS.md") { return .Some(codex) }
+    .None
+}
+
+priv fn holds(all: Vec<Entry>, p: str) -> bool { all.any({ e => e.path == p || p.ends_with("/") && e.path.starts_with(p) }) }
+
+/// One line of a table.
+struct Rule { names: Vec<Vec<str>>, act: str, why: str, together: bool }
+
+fn rules(table: str, kind: Kind) -> Vec<Rule> {
+    let out: Vec<Rule> = []
+    for l in table.lines() {
+        let cells = [c.clone() for c in l.split(" | ")]
+        if cells.len() < 2 { continue }
+        let why = if cells.len() > 2 { cells[2].trim().clone() } else { "" }
+        let names: Vec<Vec<str>> = []
+        for n in cells[0].split(" ") { names.push([s.clone() for s in (if n.starts_with("W/") { "${kind.work}${n[2..]}" } else if n.starts_with("D/") { "${kind.own}${n[2..]}" } else { n.clone() }).split("/")]) }
+        let act = cells[1].trim()
+        let act = if act.ends_with(" |") { act[..act.len() - 2].clone() } else { act.clone() }
+        out.push(Rule { names, act: act.clone(), why: if why.starts_with("=") { why[1..].clone() } else { why.clone() }, together: why.starts_with("=") })
+    }
+    out
+}
+
+/// `*` in a name stands for anything.
+fn fits(name: str, word: str) -> bool {
+    let star: Option<u64> = try name.find("*")
+    let .Some(at) = star else { return name == word }
+    if !word.starts_with(name[..at]) { return false }
+    let rest = name[at + 1..].clone()
+    if rest == "" { return true }
+    for i in at..word.len() + 1 { if word.is_char_boundary(i) && fits(rest, word[i..].clone()) { return true } }
+    false
+}
+
+/// The rule for a file, and the folder that the rule is about if it is about one.
+fn rule_for(all: Vec<Rule>, path: str) -> Option<(u64, u64, str)> {
+    let words = [w.clone() for w in path.split("/")]
+    for r in 0..all.len() {
+        for n in 0..all[r].names.len() {
+            let name = all[r].names[n]
+            let folder = name[name.len() - 1] == ""
+            let many = if folder { name.len() - 1 } else { name.len() }
+            if folder && words.len() <= many || !folder && words.len() != many { continue }
+            let yes = true
+            for i in 0..many { if !fits(name[i], words[i]) { yes = false; break } }
+            if yes { return .Some((r, n, if folder && many == 0 { "./" } else if folder { "${std.text.join(words[0..many].to_vec(), "/")}/" } else { "" })) }
+        }
+    }
+    .None
+}
+
+/// The rule for a setting, which is named from the top.
+fn rule_of(all: Vec<Rule>, path: Vec<str>) -> Option<u64> {
+    for r in 0..all.len() {
+        for n in all[r].names {
+            let whole = n[0].ends_with("!")
+            let words = [w.clone() for w in (if whole { n[0][..n[0].len() - 1].clone() } else { n[0].clone() }).split(".")]
+            if words.len() > path.len() || whole && words.len() != path.len() { continue }
+            let yes = true
+            for i in 0..words.len() { if !fits(words[i], path[i]) { yes = false; break } }
+            if yes { return .Some(r) }
+        }
+    }
+    .None
+}

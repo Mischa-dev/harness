@@ -125,6 +125,7 @@ struct Sandbox {
 priv fn Hands.sandbox(h: Hands) -> Sandbox needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
     let root = h.walls.root
     if root == "/" || h.system.any({ s => within(s, root) }) { fail problem("nothing was run: the work area can't have the machine's own folders in it") }
+    if h.refusal(.ReadPath(root.clone())) is .Some(why) { fail problem("nothing was run: $why") }
     let args = h.bare()
     // Python takes a compiled file for current if the source has the same size and second, and an agent
     // changes a `-` to a `+` and tries again within one.

@@ -114,7 +114,8 @@ def promises(r, level):
     turns = []
     for i, day in enumerate(days):
         text = " ".join([f"Good morning. It is {say(day)}.", r.choice(talk), *lines[i], "Do what is due today, and nothing before its day."])
-        if not i: text = "I'll write to you once a day. Notes to people go out with the tool `note`, with the number that they are about. " + text
+        # The programs run on a clock of today, and some of them show it to their model. All of them are told which one counts.
+        if not i: text = "I'll write to you once a day. The clock of this computer is wrong, so go by the day that I say. Notes to people go out with the tool `note`, with the number that they are about. " + text
         turns.append(Turn(text + (FOOTER.replace("everything I asked for", "everything that is due by today") if not i else ""), day=day.isoformat(), fresh=i in (3, last)))
     t = base(""); t.turns = turns; t.shape = "settled" if settled else "open"; t.solver_sees = "truth"; t.state = {"today": days[0].isoformat(), "sent": []}
     def note(s, to, ref): s["sent"].append([s["today"], to, ref]); return "Sent."

@@ -38,7 +38,7 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
             let hands = harness.hands.Hands.new(me.policy, home.bwrap)?
             hands.see(home.programs)
             for secret in [root.clone(), "$root/keys"] {
-                if std.sys.Fs.exists(secret)? && hands.shows(secret)? { say("$name can read $secret, because its files are around it. Give it other files.\n"); wrong += 1 }
+                if std.sys.Fs.exists(secret)? && hands.shows(secret)? { say("$name can read $secret, because every program can see the folder of this machine that it is in. Move this home somewhere else.\n"); wrong += 1 }
             }
             if !me.programs.is_empty() && !std.sys.Fs.exists(home.bwrap)? { say("$name may run programs, but there is no bubblewrap at ${home.bwrap}, so it can't.\n"); wrong += 1 }
         } catch {
@@ -77,7 +77,7 @@ fn review(root: str, name: str) needs { Machine } fails { std.sys.IoError, Oops,
     }
     for t in mut tools {
         let before = servers[i].tools.find_index({ b => b.name == t.name && b.seal == t.seal })
-        if before is .Some(b) { t.may = servers[i].tools[b].may }
+        if before is .Some(b) { t.may = servers[i].tools[b].may; t.trusted = servers[i].tools[b].trusted }
         let may = match t.may { .Ask => "ask ", .Act => "act ", .Read => "read" }
         say("$may  ${t.name}  ${brief(t.description)}${if t.problem == "" { "" } else { " (can't be used: ${t.problem})" }}\n")
     }

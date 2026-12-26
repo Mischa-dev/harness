@@ -28,7 +28,7 @@ test "accounts belong to people, and nobody else is anyone" {
 
 test "a mistake in it names its line" {
     provide { std.sys.MemFs } {
-        for (text, line) in [("account t:1\n", 1u64), ("person\n", 1), ("person Bo\napprove yes\n", 2), ("person Bo\naccount agent:ada\n", 2), ("person Bo\naccount t:a b\n", 2), ("person owner\napprove maybe\n", 2), ("stranger 1\n", 1), ("team a b\n", 1), ("team agent\n", 1), ("strangers -1\n", 1)] {
+        for (text, line) in [("account t:1\n", 1u64), ("person\n", 1), ("person Bo\napprove yes\n", 2), ("person Bo\naccount agent:ada\n", 2), ("person Bo\naccount t:a b\n", 2), ("person Bo\naccount t:a/b\n", 2), ("person owner\napprove maybe\n", 2), ("stranger 1\n", 1), ("team a b\n", 1), ("team agent\n", 1), ("strangers -1\n", 1)] {
             let got: Result<People, harness.settings.Problem> = try { people(text) catch { std.sys.IoError { .. } => People {}, _ => ? } }
             assert got is .Err(p) && p.line == line
         }
@@ -42,6 +42,9 @@ test "words only leave for people the owner knows, or with a yes" {
         for to in ["owner", "worker:1", "agent:bo", "agent:bo#owner", "team:task", "owner#telegram:1", "owner#mail:me@example.com", "telegram:1", "telegram:2", "nobody", "clerk:bo"] { assert reach("/h", to) is .None }
         // What is for the owner doesn't go to someone else who is known.
         for to in ["telegram:3", "owner#telegram:3", "owner#telegram:2", "mail:eve@example.com"] { assert reach("/h", to) is .Some(.Ask(_)) }
+        // A thread is as well known as the place it is in, and no more than that.
+        for to in ["telegram:2/7", "telegram:1/7", "owner#telegram:1/7"] { assert reach("/h", to) is .None }
+        for to in ["telegram:3/7", "telegram:22/7", "telegram:3/telegram:1", "owner#telegram:2/7"] { assert reach("/h", to) is .Some(.Ask(_)) || channel_of(to) == "" }
         // If nobody can tell who is known, nobody is.
         let broken: Option<People> = try people("person\n")
         assert broken is .None && reach("/h", "telegram:2") is .Some(.Ask(_))
@@ -49,8 +52,10 @@ test "words only leave for people the owner knows, or with a yes" {
 }
 
 test "an address is a channel and a few plain letters" {
-    for (address, channel) in [("telegram:-5", "telegram"), ("mail:a.b+c@example.com", "mail"), ("agent:ada", ""), ("worker:1", ""), ("workspace:x", "workspace"), ("owner", ""), ("../x:1", ""), ("t:", ""), ("t:a\nb", ""), ("t:a/b", ""), ("t:[x]", "")] {
+    for (address, channel) in [("telegram:-5", "telegram"), ("mail:a.b+c@example.com", "mail"), ("agent:ada", ""), ("worker:1", ""), ("workspace:x", "workspace"), ("owner", ""), ("../x:1", ""), ("t:", ""), ("t:a\nb", ""), ("t:[x]", ""), ("t:a/b", "t"), ("t:a/", ""), ("t:/b", ""), ("t:a/b/c", ""), ("t:a/../b", "")] {
         assert channel_of(address) == channel
     }
+    // Somebody writes from an account, and never from a thread.
+    assert is_account("t:a") && !is_account("t:a/b") && !is_account("agent:ada")
     assert account_in("owner#t:1") == "t:1" && account_in("owner") == "" && account_in("agent:a#t:1") == ""
 }

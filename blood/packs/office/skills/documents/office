@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Reads and changes documents and spreadsheets.
+
+  office read FILE [SHEET | A1:C9 | 'My sheet'!A1:C9]    .docx, .xlsx or .csv, with formulas
+  office set FILE.xlsx A1=12 B2='=SUM(A1:A9)' "'My sheet'!C3=some words" D4=2026-05-31 E5=   (the last empties it)
+  office set FILE.csv B2=12
+  office make FILE.xlsx    from CSV that you give it as input, with formulas where a cell begins with =
+  office make FILE.docx    from text that you give it as input: # headings, - and 1. lists, | tables |, **bold**
+  office replace FILE.docx OLD NEW [--all]
+  office add FILE.docx [--after N]    puts text that you give it as input behind paragraph N, or at the end
+  office cut FILE.docx N              takes paragraph N out
+  office check FILE.xlsx              works out every formula, and says where it comes to something else. Changes nothing
+
+With --to OTHER the change goes into another file, and the first one stays as it is. Text can also come with --text WORDS.
+A value that has to stay text, such as 0123 or =x, is given as A1:="0123", with := in place of =."""
+import csv, datetime as dt, io, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__))); sys.dont_write_bytecode = True; sys.setrecursionlimit(8000)
+from package import No, all_named
+import formulas
+from formulas import Bad, Unknown, column, letters
+MOST = 14_000
+
+def place(text, book=None):
+    m = re.fullmatch(r"(?:('(?:[^']|'')+'|[^!']+)!)?(\$?[A-Za-z]{1,3}\$?[1-9]\d{0,6})(?::(\$?[A-Za-z]{1,3}\$?[1-9]\d{0,6}))?", text)
+    if not m: return None
+    at = lambda w: (lambda c: (column(c[1]), int(c[2])))(re.fullmatch(formulas.CELL, w)); a = at(m[2]); b = at(m[3]) if m[3] else a
+    return (m[1][1:-1].replace("''", "'") if m[1] and m[1][0] == "'" else m[1]), (min(a[0], b[0]), min(a[1], b[1])), (max(a[0], b[0]), max(a[1], b[1]))
+
+def name(sheet, at): return (f"'{sheet}'!" if sheet and not re.fullmatch(r"\w+", sheet) else f"{sheet}!" if sheet else "") + f"{letters(at[0])}{at[1]}"
+
+def value(text, words=False):
+    if words: return text[1:-1] if len(text) > 1 and text[0] == text[-1] == '"' else text
+    if text == "": return None
+    if re.fullmatch(r"-?(0|[1-9]\d*)", text) and len(text) < 16: return int(text)
+    if re.fullmatch(r"-?(0|[1-9]\d*)\.\d+([eE][+-]?\d+)?", text): return float(text)
+    if text in ("TRUE", "FALSE"): return text == "TRUE"
+    if m := re.fullmatch(r"(\d{4}-\d\d-\d\d)(?:[ T](\d\d:\d\d))?", text):
+        try: return dt.datetime.fromisoformat(m[1] + " " + (m[2] or "00:00"))
+        except ValueError: pass
+    return text
+
+def shown(v, day=False):
+    if v is None: return ""
+    if isinstance(v, bool): return "TRUE" if v else "FALSE"
+    if day and isinstance(v, (int, float)) and 61 <= v < 2_958_466: d = formulas.EPOCH + dt.timedelta(seconds=round(v * 86400)); return d.strftime("%Y-%m-%d" if d.time() == dt.time() else "%Y-%m-%d %H:%M")
+    return f"{v:.15g}" if isinstance(v, float) else str(v)
+
+def say(lines):
+    size = 0
+    for i, l in enumerate(lines):
+        size += len(l.encode()) + 1
+        if size > MOST: print(f"[{len(lines) - i} more lines. Ask for a part of it, such as A200:F400]"); return
+        print(l)
+
+def grid(rows, first, notes=()):
+    """Each cell with its own name, since that is what a change needs."""
+    return [f"{first[1] + i}: " + " | ".join(r) for i, r in enumerate(rows) if any(r)]
+
+def read(path, what=None):
+    kind = path.lower().rsplit(".", 1)[-1]
+    if kind == "docx":
+        from words import Letter
+        out, more = Letter(path).read()
+        if what and (m := re.fullmatch(r"(\d+)-(\d+)", what)): out = out[int(m[1]) - 1:int(m[2])]
+        say([*(f"[It has {m}]" for m in more), *out]); return
+    if kind in ("csv", "tsv", "txt"):
+        t = Table(path); p = what and place(what); a, b = (p[1], p[2]) if p else ((1, 1), (1 << 14, len(t.rows)))
+        print(f"{len(t.rows)} rows, with `{t.gap}` between the cells. The columns are A, B, C and so on."); say(grid([r[a[0] - 1:b[0]] for r in t.cells()[a[1] - 1:b[1]]], a)); return
+    from sheets import Book
+    book = Book(path); p = what and place(what); one = p[0] if p else what
+    if one and book.sheet(one) is None: raise No(f"there is no sheet {one}. They are: {', '.join(n for n, *_ in book.sheets)}")
+    out = []
+    for sheet, _, state in book.sheets:
+        if one and sheet != book.sheet(one) or p and not p[0] and sheet != book.sheets[0][0]: continue
+        cells, far = book.cells[sheet], book.far[sheet]; a, b = (p[1], p[2]) if p else ((1, 1), far); out.append(f"Sheet {sheet}, A1:{letters(far[0])}{far[1]}{', hidden' if state else ''}:")
+        for r in range(a[1], min(b[1], far[1]) + 1):
+            row = []
+            for c in range(a[0], min(b[0], far[0]) + 1):
+                x = cells.get((c, r))
+                if x is None or x.value is None and x.formula is None and not x.odd: continue
+                day = (x.node.getAttribute("s") or "0") in {str(d) for d in book.dates}; v = shown(x.value, day).replace("\n", "\\n")
+                row.append(f"{letters(c)}{r} {v}" + (f" (={formulas.filed(x.formula, True)})" if x.formula else " (a formula over many cells)" if x.odd else "") if x.value is not None else f"{letters(c)}{r} NOT WORKED OUT (={formulas.filed(x.formula or '', True)})")
+            if row: out.append("  " + " | ".join(row))
+    say(out)
+
+class Table:
+    """A .csv. Rows that nobody changes stay as they were, letter by letter."""
+    def __init__(self, path):
+        try: raw = open(path, "rb").read()
+        except FileNotFoundError: raise No(f"there is no {path}")
+        self.mark = raw.startswith(b"\xef\xbb\xbf"); raw = raw[3 * self.mark:]
+        try: text, self.code = raw.decode("utf-8"), "utf-8"
+        except UnicodeDecodeError: text, self.code = raw.decode("cp1252", "replace"), "cp1252"
+        head = re.sub(r'"[^"]*"', "", text[:20_000]); self.gap = "\t" if path.lower().endswith(".tsv") else max(",;\t", key=lambda g: min([l.count(g) for l in head.splitlines()[:20] if l.strip()] or [0]) * 1000 + head.count(g)); self.end = "\r\n" if "\r\n" in text else "\n"
+        # A row ends at the end of a line that isn't within quotes.
+        self.rows, now = [], ""
+        for l in text.splitlines(True) if "\x0b" not in text and "\x0c" not in text and "\u2028" not in text and "\x85" not in text else re.findall(r"[^\n]*\n|[^\n]+$", text):
+            now += l
+            if now.count('"') % 2 == 0: self.rows.append(now); now = ""
+        if now: self.rows.append(now)
+    def cut(self, row): return next(csv.reader(io.StringIO(row, newline=""), delimiter=self.gap), [])
+    def cells(self): return [self.cut(r) for r in self.rows]
+    def put(self, at, words):
+        while len(self.rows) < at[1]:
+            if self.rows and not self.rows[-1].endswith("\n"): self.rows[-1] += self.end
+            self.rows.append(self.end)
+        row = self.cut(self.rows[at[1] - 1]); row += [""] * (at[0] - len(row)); row[at[0] - 1] = words; out = io.StringIO(newline=""); csv.writer(out, delimiter=self.gap, lineterminator=self.end).writerow(row); self.rows[at[1] - 1] = out.getvalue()
+    def save(self, path):
+        try: raw = "".join(self.rows).encode(self.code)
+        except UnicodeEncodeError: raw = "".join(self.rows).encode("utf-8"); print("It was in an old kind of letters that doesn't have all of these, so it is in UTF-8 now.")
+        write(path, (b"\xef\xbb\xbf" if self.mark else b"") + raw)
+
+def whole(text):
+    if not re.fullmatch(r"[1-9]\d{0,6}", text): raise No("say which paragraph, by its number")
+    return int(text)
+
+def write(path, raw):
+    tmp = os.path.join(os.path.dirname(os.path.abspath(path)), f".office-{os.getpid()}")
+    with open(tmp, "wb") as f: f.write(raw)
+    if os.path.exists(path): os.chmod(tmp, os.stat(path).st_mode & 0o777)
+    os.replace(tmp, path)
+
+def change(book, sets, path):
+    """Puts the cells, works out what rests on them, and says what became of it."""
+    doubts, before = book.doubts(), {}
+    for sheet, at, v in sets:
+        if sheet and book.sheet(sheet) is None: raise No(f"there is no sheet {sheet}. They are: {', '.join(n for n, *_ in book.sheets)}")
+    changed = []
+    for sheet, at, v in sets: sheet = book.sheet(sheet) if sheet else book.sheets[0][0]; book.put(sheet, at, v); changed.append((sheet, *at))
+    done, not_ = book.save(path, changed, doubts); many = len(book.sheets) > 1; say_name = lambda k: name(k[0] if many else "", k[1:])
+    print(f"{len(sets)} cells set in {path}.")
+    moved = [f"  {say_name(k)}: {shown(v)}" + (f", was {shown(old)}" if old is not None and shown(old) != shown(v) else "") for k, old, v in done if old is None or shown(old) != shown(v)]
+    if moved: print("Worked out anew:"); say(moved)
+    if not_:
+        print("NOT WORKED OUT, and so without a value in the file until a spreadsheet program opens it:"); say([f"  {say_name(k)}: {'I do not know ' if re.fullmatch(r'[A-Z.0-9_]+', why) else ''}{why}" for k, why in not_])
+
+def go(args):
+    opts, rest = {}, []
+    while args:
+        a = args.pop(0)
+        if a == "--all": opts["all"] = True
+        elif a in ("--to", "--after", "--text"):
+            if not args: raise No(f"{a} needs something behind it")
+            opts[a[2:]] = args.pop(0)
+        else: rest.append(a)
+    if len(rest) < 2: print(__doc__); return 2
+    what, path, *rest = rest; to, kind = opts.get("to", path), path.lower().rsplit(".", 1)[-1]; given = lambda: opts["text"] if "text" in opts else sys.stdin.read()
+    if what == "read": read(path, rest[0] if rest else None)
+    elif what == "set":
+        if not rest: raise No("say what to set, such as A1=12")
+        sets = []
+        for r in rest:
+            m = re.match(r"((?:'(?:[^']|'')+'!|[^!='\"]+!)?\$?[A-Za-z]{1,3}\$?[1-9]\d{0,6})(:?=)(.*)$", r, re.S); p = m and place(m[1])
+            if not p: raise No(f"`{r[:60]}` doesn't say which cell. It looks like A1=12")
+            sets.append((p[0], p[1], value(m[3], m[2] == ":="), m[2] == ":="))
+        if kind in ("csv", "tsv"):
+            t = Table(path)
+            for _, at, v, _ in sets: t.put(at, v.strftime("%Y-%m-%d") if isinstance(v, dt.datetime) and v.time() == dt.time() else shown(v))
+            t.save(to); print(f"{len(sets)} cells set in {to}.")
+            if any(isinstance(v, str) and v[:1] in "=+-@" and v for _, _, v, _ in sets): print("A .csv has no formulas. A spreadsheet program will take what begins with = + - or @ for one, and nothing here has worked it out.")
+        else:
+            from sheets import Book
+            if any(words and isinstance(v, str) and v.startswith("=") for *_, v, words in sets): raise No("a text that begins with = can't be set here")
+            change(Book(path), [s[:3] for s in sets], to)
+    elif what == "make":
+        if os.path.exists(path): raise No(f"there is a {path} already. Change that one, or take another name")
+        if kind == "docx":
+            from words import Letter
+            l = Letter(); n = l.add(given()); l.save(path); print(f"{path} has {n} paragraphs.")
+        elif kind == "xlsx":
+            from sheets import Book
+            from package import Package
+            text = given(); rows = list(csv.reader(io.StringIO(text))); write_new(path)
+            try: change(Book(path), [(None, (c + 1, r + 1), value(v)) for r, row in enumerate(rows) for c, v in enumerate(row) if v != ""], path)
+            except BaseException: os.remove(path); raise
+        elif kind == "csv": write(path, given().encode()); print(f"{path} is there.")
+        else: raise No("I make .docx, .xlsx and .csv")
+    elif what in ("replace", "add", "cut"):
+        from words import Letter
+        l = Letter(path)
+        if what == "replace":
+            if len(rest) != 2: raise No("say the old words and the new ones")
+            n = l.replace(*rest, "all" in opts); did = f"Changed in {n} place{'s' * (n > 1)}, in {to}."
+        elif what == "add": did = f"{l.add(given(), whole(opts['after']) if 'after' in opts else None)} paragraphs added to {to}."
+        else: did = f"Out of {to}: {l.cut(whole(rest[0] if rest else ''))[:300]}"
+        l.save(to); print(did)
+        if s := l.stale(): print(f"NOT BROUGHT UP TO DATE: {', '.join(s)}. A table of contents or a number of a page may be wrong until a program for documents updates it (in Word: select all, then F9).")
+    elif what == "check":
+        from sheets import Book
+        book = Book(path); wrong = book.doubts(); all_ = book.formulas(); not_ = [(k, v) for k in all_ if isinstance(v := book.work(k), Unknown)]; stale = [k for k in all_ if book.cells[k[0]][k[1:]].old is None]
+        print(f"{len(all_)} formulas: {len(all_) - len(wrong) - len(not_) - len(set(stale) - {k for k, _ in not_})} as the file says, {len(wrong)} otherwise, {len(not_)} that I can't work out, {len(stale)} without a value in the file.")
+        say([f"  {name(k[0], k[1:])}: the file says {shown(book.cells[k[0]][k[1:]].old)}, and I get {shown(book.work(k))}" for k in sorted(wrong)] + [f"  {name(k[0], k[1:])}: not worked out here ({v})" for k, v in not_])
+    else: raise No(f"I can't `{what}`. See: office --help")
+
+def write_new(path):
+    from package import Package
+    import zipfile
+    M, R = "http://schemas.openxmlformats.org/spreadsheetml/2006/main", "http://schemas.openxmlformats.org/officeDocument/2006/relationships"; H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'; K = "application/vnd.openxmlformats-officedocument.spreadsheetml."
+    Package(parts={
+        "[Content_Types].xml": f'{H}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="{K}sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="{K}worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="{K}styles+xml"/></Types>',
+        "_rels/.rels": f'{H}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{R}/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+        "xl/_rels/workbook.xml.rels": f'{H}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="{R}/styles" Target="styles.xml"/></Relationships>',
+        "xl/workbook.xml": f'{H}<workbook xmlns="{M}" xmlns:r="{R}"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        "xl/worksheets/sheet1.xml": f'{H}<worksheet xmlns="{M}"><sheetData/></worksheet>',
+        "xl/styles.xml": f'{H}<styleSheet xmlns="{M}"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs></styleSheet>',
+    }).save(path)
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2 or sys.argv[1] in ("--help", "-h", "help"): print(__doc__); sys.exit(0)
+    try: sys.exit(go(sys.argv[1:]) or 0)
+    except No as e: sys.exit("It didn't work, and nothing was changed: " + str(e))
+    except (IsADirectoryError, PermissionError) as e: sys.exit(f"It didn't work, and nothing was changed: {e.strerror}: {e.filename}")

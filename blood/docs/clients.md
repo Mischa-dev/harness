@@ -79,7 +79,7 @@ What comes back always has `"from"`: the name of the agent or worker, or `""` if
 | `{"heard":"hello","by":"you","outside":false,"key":"mine 17"}` | She takes this message in. It may be yours, or come from another client, a channel or another agent. For `outside` it is the text itself, which she never sees |
 | `{"thinking":"model-id"}` | This model is asked now |
 | `{"words":"Hel"}` | More of a reply, as it is written. Several in a row belong together |
-| `{"said":"Hello."}` | A whole reply. The `words` before it are the same text, so show only one of the two. Some come without `words`. With `"files":[{"path":"/…","name":"report.pdf","type":"application/pdf","size":48211}]` she hands something over. Copy it if you want to keep it: `forget` and `harness remove` take it away |
+| `{"said":"Hello.","key":"3-reply"}` | A whole reply. The `words` before it are the same text, so show only one of the two. Some come without `words`. If the harness was killed it may not know whether this was heard, and says it once more with the same `key`, so pass over one that you had. With `"files":[{"path":"/…","name":"report.pdf","type":"application/pdf","size":48211}]` she hands something over. Copy it if you want to keep it: `forget` and `harness remove` take it away |
 | `{"proof":"verified","work":"27fc…","found":"[Checked by …"}` | Her work was checked. The same words are in what she says next, unless it is `failed` and she goes on with it |
 | `{"calling":"look","call":7,"with":"{\"path\":\".\"}"}` | A tool is used. `with` is JSON as text, as the model wrote it |
 | `{"called":"look","call":7,"failed":false,"outside":false,"gave":"a.txt"}` | It is done. `gave` has the first 500 bytes. With `outside` it is what a stranger wrote |
@@ -149,6 +149,7 @@ A text over 4,000 bytes has `"cut":true`. **`entry`** with `"n":N` gives the `th
 | `"change":"accept","why":"only a draft"` | Take her last work as it is, although it wasn't verified. What was found stays as it is |
 | `"change":"allow","call":7` | Say yes to call 7, which waits for one, and never be asked for the same tool with the same arguments again. With `"any":true` for every call of this tool. It becomes an `allow` line in her settings |
 | `"change":"copy","to":"bea"` | A new agent with her life so far, or with `"before":N` the part before thing number N. `harness copy` gets the folder ready first, so use that. What was wiped is gone from the copy too |
+| `"change":"rename","to":"bea"` | Another name for her, with all she knows. It waits up to 10 seconds until she rests. Whoever watches `ada` has to watch `bea` from then on |
 | `"change":"begin","notes":[{"key":"tea","text":"likes it green"}]` | A new agent that knows this much. `harness import` uses it, and gets the folder ready first |
 
 Nothing else of what she may do, spend and reach can be changed here. That is in her settings, which are files of yours.

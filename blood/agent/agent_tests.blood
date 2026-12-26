@@ -86,6 +86,13 @@ test "a letter is taken once, whenever the crash comes" {
             assert harness.store.Shelf.due(std.u64.MAX / 65_536, 5)?.0 == ["a"]
             let again = Agent.open("a")?
             assert again.letters()? == [heard(2)]
+            // What belongs together is one letter, and all of it is there or nothing. One alone has the bytes it always had.
+            let old = std.buf.new<u8>()
+            bind.Pack.pack(heard(3), mut old)
+            assert letter([heard(3)]).view_of() == old.view_of() && unpack_events(old.view_of()) == [heard(3)]
+            assert harness.store.Shelf.leave_all(["a"], 9, letter([heard(3), .Halted, heard(4)]))? == 1
+            assert harness.store.Shelf.letters(again.last.head.key, again.took)?.len() == 1
+            assert again.letters()? == [heard(3), .Halted, heard(4)]
         }
     }
 }
@@ -105,7 +112,7 @@ test "an agent from before there was a store moves in with all of its life" {
                 log.append(b)?
             }
         }
-        std.sys.Fs.write("/old/mail/1-2.mail", letter(heard(99)).view_of().to_vec())?
+        std.sys.Fs.write("/old/mail/1-2.mail", letter([heard(99)]).view_of().to_vec())?
         let store = harness.store.take_out("/s")?
         defer harness.store.put_away(move store)
         provide { harness.store.Shelf.Open(store) } {

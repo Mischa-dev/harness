@@ -112,7 +112,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             if s.calls[i].job() != 0 { s.hold_for_job(i, until); return }
             let held = Call { phase: .Held { until }, reply_to: s.answers_to(), ..s.calls[i].clone() }
             s.set_phase(call, .Done {
-                text: "This needs the owner's yes ($why), so it hasn't run. They have been asked. You'll hear what happens.",
+                text: "This needs the owner's yes (${unshown(why)}), so it hasn't run. They have been asked. You'll hear what happens.",
                 failed: false,
             })
             s.aside.push(held)
@@ -130,9 +130,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
         }
 
         .Planned { due } => {
-            s.drop_due(due.key)
-            // Nothing goes by what the clock was before, and this goes by what it is.
-            if !s.goes_by_clock() { s.parts.clock = .None }
+            s.room_for(due.key)
             s.due.push(due.clone())
         }
         .Fired { key, next } => s.fire(key, next)
@@ -140,8 +138,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
         .Clocked { offset } => s.set_clock(offset)
         .Suspended { key, yes } => s.suspend(key, yes)
         .Laid { due } => {
-            s.drop_due(due.key)
-            if !s.goes_by_clock() { s.parts.clock = .None }
+            s.room_for(due.key)
             s.parts.paused.push(due.clone())
         }
         .Noted { key, text } => {

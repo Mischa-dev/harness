@@ -32,7 +32,7 @@ Without such a line nothing is checked, nothing is claimed, and it costs nothing
 | `should …` | the same, but it is only told, and decides nothing |
 | `aside NAMES` | folders and files of these names aren't part of the work, such as `aside build`. `.git`, `target`, `__pycache__` and `.pytest_cache` never are |
 
-Files in `agents/ada/checks/tests/` are laid over the copy that the check `tests` runs on. An agent can't reach them. So it can change its own tests as it likes, and yours still count.
+Files in `agents/ada/checks/tests/` are laid over the copy that the check `tests` runs on. An agent can't reach them. So it can change its own tests as it likes, and yours still count. If you put a link there, the check gets the file that it leads to, as it is then.
 
 A check says what it found with its end: 0 for yes, 77 for "I can't tell", anything else for no. What it writes to `.evidence`, such as pictures, is kept for you, and `harness proof ada` says where.
 
@@ -54,6 +54,7 @@ cp -r checks/coding agents/ada/checks/code
 | [page](../checks/page/.page.py) | somebody with a mouse and a keyboard gets through the page in a real browser, and it still knows everything after it was loaded again and its server started again. Pictures are kept for you |
 | [actions](../checks/actions/witness.js) | what was sent is really there at the service, once, with the right words and at the right moment. It is a part |
 | [research](../checks/research/.research.py) | each source was really opened, each quote is in it, and each number follows from its data |
+| [cited](../packs/research/README.md#the-check) | the same for an agent with the library of the pack `research`, which kept what each source said. `setup.py research AGENT --report FILE` writes its line |
 
 Each says at its top how it is used and what it can't tell. `python3 checks/test.py` shows each of them refusing work that only looks right: code whose own tests pass while it is broken, a booking whose answer got lost and that was made twice, a button that is there and can't be seen, a report whose average is wrong.
 
@@ -113,3 +114,10 @@ What isn't proved: that a check is a good one, that the work does what you meant
 ## What it costs
 
 `harness-prove` does the looking. It is a program of its own that is started for agents with a `must` and for nobody else. At rest nothing runs. A turn that changes files costs one pass over the files to take the digest, two more and a copy at its end, and your checks.
+
+## What it is worth
+
+The word is as good as the check. We took a function out of 42 real libraries, with the tests that would show it, and let a cheap model repair them. Held to half of those tests, 82% of the other half passed too, against 74% without any check. That costs 1.4 times as much.
+Held only to the tests that were still there, nothing changed. "Verified" stood on work that was right in 58 of 76 turns with the first kind of check and in 20 of 40 with the second. "Failed" was right each time. The [journal](journal.md#what-a-check-is-worth-with-a-real-model-26-december-2026) has it all.
+
+So write a check that would fail today. One that passes already tells you only that nothing else broke.

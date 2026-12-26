@@ -1257,16 +1257,21 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "implemented but unverified",
     "path": [
-     "full/run.blood"
+     "full/run.blood",
+     "full/service.blood"
     ],
-    "interface": "harness up; harness start",
-    "test": [],
-    "limits": "`harness start` stays in the terminal, so a systemd unit can hold it. Nobody writes that unit for you, and `up` doesn't survive a restart.",
+    "interface": "harness service install; status; remove",
+    "test": [
+     "full/everyday.py::test_it_comes_back_after_the_machine_was_off",
+     "full/service_tests.blood::a unit has the paths as systemd reads them, and nothing of the owner's surroundings but the path"
+    ],
+    "limits": "For systemd of the user, with a unit for Telegram and for webhooks if they are set up. The test starts what is in the units with a stand-in for `systemctl`, and `systemd-analyze` finds nothing wrong with them. No machine was restarted with a real systemd. To run without you being signed in, `loginctl enable-linger` is yours to type. One harness for each user. Nothing for macOS.",
     "setup": [
-     "write a unit for systemd",
-     "switch it on"
+     "harness service install",
+     "type yes",
+     "loginctl enable-linger"
     ],
     "needs": [
      "systemd"
@@ -1400,7 +1405,7 @@
     "score": 12,
     "why": "After a power cut every promise is silently broken, and that is the one thing it is made for. A unit is a small file."
    },
-   "next": "`harness service install`, `remove` and `status` for systemd of the user, with a test in a container that is restarted."
+   "next": "Restart a machine or a container with a real systemd, and look who is there."
   },
   {
    "id": "start-update-back",
@@ -1560,20 +1565,29 @@
    "ours": {
     "status": "partial",
     "path": [
-     "full/move.blood",
+     "moving/",
+     "full/import.blood",
      "docs/moving.md"
     ],
-    "interface": "harness import ~/.hermes; harness import ~/.openclaw",
+    "interface": "harness import ~/.hermes, ~/.openclaw, ~/.codex or ~/.claude; --preview; --all; --undo NAME",
     "test": [
+     "full/arriving.py::test_a_profile_of_hermes_moves_and_nothing_of_it_goes_unmentioned",
+     "full/arriving.py::test_profiles_that_the_other_programs_took_as_their_own_are_told_in_full",
+     "full/arriving.py::test_an_import_again_brings_only_what_is_new_and_an_undo_only_what_nobody_changed",
+     "full/arriving.py::test_an_import_that_was_cut_off_brings_the_rest_and_nothing_twice",
+     "full/arriving.py::test_openclaw_codex_and_claude_code_are_told_in_full_too",
+     "full/arriving.py::test_a_folder_that_means_harm_gets_nowhere",
+     "full/everyday.py::test_routines_from_another_program_come_paused_and_at_their_time",
      "full/e2e.py::test_an_agent_can_come_from_another_program"
     ],
-    "limits": "Takes who it is, notes and skills, after a preview. Routines are only printed. Tried on our own fixtures on 2026-12-26: a routine that is a script, a paused one and a skill with a schedule were dropped without a word, and so was the time zone. OpenClaw keeps routines in SQLite by now, where it doesn't look. No conflicts, no second run, no backup.",
+    "limits": "Every file and every setting in the folder is named once with what becomes of it, before anything is done. Takes who it is, notes, skills, commands as skills, the zone, routines that are words (paused) and MCP servers that are programs (off, without tools and without keys). Conversations, plugins, hooks, channels, servers on the web and permissions stay behind, each with its reason. OpenClaw's routines are in SQLite, which isn't read: it says which command to run. Tried on made-up folders, four of which the real programs took as their own, and never on somebody's own. The names of files and settings are those of one version each.",
     "setup": [
-     "harness import ~/.hermes",
-     "read the preview",
-     "type yes",
-     "tell it which routines you still want",
-     "connect channels and servers again by hand"
+     "harness import ~/.hermes --preview",
+     "read what becomes of each",
+     "harness import ~/.hermes, and type yes",
+     "harness reminders NAME resume KEY for what should come",
+     "harness servers NAME for the servers you want",
+     "connect channels again by hand"
     ],
     "needs": []
    },
@@ -1705,7 +1719,7 @@
     "score": 10,
     "why": "This is the door for the people we compare ourselves with. What is dropped silently is a promise that nobody knows is broken."
    },
-   "next": "One importer that makes a list of all it found: taken, changed, left, and why. The fixtures here are its first tests."
+   "next": "OpenClaw's routines without a command of its own, so out of its SQLite file. Then somebody's own profile, with their yes."
   },
   {
    "id": "start-uninstall",
@@ -3056,7 +3070,7 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "chat/",
      "web/script.blood",
@@ -3064,10 +3078,11 @@
     ],
     "interface": "/model; the list in the page; harness set model NAME",
     "test": [
+     "full/everyday.py::test_another_model_takes_over_in_the_middle_of_a_conversation",
      "full/e2e.py::test_all_a_face_can_see_and_change",
      "full/e2e.py::test_a_model_that_reasons_gets_its_reasoning_back"
     ],
-    "limits": "The test changes to the model that is already in use, so none sees another one answer. Another model has to be in the settings first: `harness model add`."
+    "limits": "Another model has to be in the settings first: `harness model add`. Tried between two pretend models of one provider. A change to another provider in the middle of a conversation wasn't tried."
    },
    "competitors": {
     "hermes": {
@@ -3180,7 +3195,7 @@
     "score": 3,
     "why": "It is where people look for it. Only the proof is thin."
    },
-   "next": "Let the test change to a second pretend model, and see who is asked."
+   "next": "The same change between two providers with different formats."
   },
   {
    "id": "talk-branch",
@@ -5152,7 +5167,7 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "core/",
      "store/",
@@ -5160,11 +5175,12 @@
     ],
     "interface": "\"remind me at five\"",
     "test": [
+     "full/everyday.py::test_reminders_come_after_a_kill_and_after_their_time_has_passed_and_the_owner_sees_how_they_went",
      "agent/live_tests.blood::a reminder survives a restart and wakes the agent on time",
      "store/store_tests.blood::everyone is woken once, in the order of their times, however many there are",
      "exam/scenarios/late-reminder.scenario"
     ],
-    "limits": "Tested only in the test host, with its own clock. No test waits for one in the installed program. By hand it came after a minute on 2026-12-26, also when the harness was killed and started again after the time. The machine has to be on."
+    "limits": "The machine has to be on, and the harness has to run: see `harness service install`. Whether a real model writes down the right time for your words is in `exam/`, not here."
    },
    "competitors": {
     "hermes": {
@@ -5289,7 +5305,7 @@
     "score": 7,
     "why": "It works as far as we saw. It is the promise people test first, and nothing in CI would notice if the installed program broke it."
    },
-   "next": "A test in full/ with a reminder in one minute, once as it is and once with a kill in between."
+   "next": "Keep it."
   },
   {
    "id": "time-words",
@@ -5305,17 +5321,21 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "implemented but unverified",
     "path": [
      "agent/",
-     "core/"
+     "core/",
+     "core/cron.blood"
     ],
-    "interface": "\"every weekday at eight\"",
+    "interface": "\"every weekday at eight\"; \"on the first of the month\"",
     "test": [
+     "full/everyday.py::test_reminders_come_after_a_kill_and_after_their_time_has_passed_and_the_owner_sees_how_they_went",
+     "core/cron_tests.blood::a line of cron comes when it says",
+     "core/cron_tests.blood::eight in the morning stays eight in the morning when the clocks are changed",
      "agent/live_tests.blood::the same thing at the same time is planned once",
      "exam/scenarios/quiet-week.scenario"
     ],
-    "limits": "It repeats once, each day, on weekdays, each week or after a number of minutes (agent/own.blood:206). \"On the first of the month\" has no form, and neither has a cron line."
+    "limits": "It repeats once, each day, on weekdays, each week, after a number of minutes, or by a line of cron, with `mon#1` for the first Monday and `L` for the last day of a month. All go by the clock of the owner's zone, also after it was changed. A pretend model wrote the lines in the test. No real one was asked whether it finds the right line for your words. A line that would come more often than every five minutes is refused."
    },
    "competitors": {
     "hermes": {
@@ -5429,7 +5449,7 @@
     "score": 8,
     "why": "The rent is monthly. And imported routines are cron lines: what can't be said can't come along."
    },
-   "next": "Let `repeat` take a cron line, computed in the zone of the owner, with tests at the end of months and at both changes of the clock."
+   "next": "Ask a real model for twenty times in words, and count the right lines."
   },
   {
    "id": "time-manage",
@@ -5445,20 +5465,23 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "verified end-to-end",
     "path": [
      "web/",
      "chat/",
      "agent/",
-     "docs/clients.md"
+     "docs/clients.md",
+     "full/reminders.blood"
     ],
-    "interface": "the page; /memory; /memory forget NAME",
+    "interface": "harness reminders; pause, resume, drop, add; the page; /memory",
     "test": [
+     "full/everyday.py::test_reminders_come_after_a_kill_and_after_their_time_has_passed_and_the_owner_sees_how_they_went",
+     "full/everyday.py::test_the_owner_pauses_a_reminder_and_brings_it_back",
      "full/e2e.py::test_all_a_face_can_see_and_change",
      "full/e2e.py::test_the_page_in_a_browser",
      "full/e2e.py::test_the_commands_to_look_at_a_life"
     ],
-    "limits": "You see what comes next and can take it away, in the page and in the terminal. You change one only by asking the agent. Nothing pauses one, and there is no list of what ran and how it ended."
+    "limits": "You see what comes next, when each last came and how it ended, in the terminal and through the socket. The page and the terminal pause and resume. Only the last end of each is shown, and not a list of all. A routine of a part is paused by switching its part off."
    },
    "competitors": {
     "hermes": {
@@ -5573,7 +5596,7 @@
     "score": 6,
     "why": "Trust in a routine comes from seeing when it ran last."
    },
-   "next": "The last run and its end beside each, and a pause, through the socket for every face."
+   "next": "A list of all runs of one, from the log."
   },
   {
    "id": "time-no-model",
@@ -6023,17 +6046,18 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "core/"
     ],
     "interface": "quiet 22:00-08:00; unasked_per_day 5",
     "test": [
+     "full/everyday.py::test_the_night_is_quiet_in_the_zone_of_the_owner",
      "agent/live_tests.blood::words nobody asked for are kept for the morning, as one message",
      "core/apply_tests.blood::what nobody asked for waits out the night, and past the allowance until morning",
      "exam/scenarios/night.scenario"
     ],
-    "limits": "Tested in the test host, with its own clock. No test sees the installed program hold something back."
+    "limits": "What you ask is answered at night too, and what the agent calls urgent comes."
    },
    "competitors": {
     "hermes": {
@@ -6146,7 +6170,7 @@
     "score": 4,
     "why": "Built, and rare elsewhere: OpenClaw has hours for its looking around, and for the others nothing was found."
    },
-   "next": "The same kind of test in full/ with a quiet time that is now."
+   "next": "Keep it."
   },
   {
    "id": "time-missed",
@@ -6162,7 +6186,7 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "store/",
      "core/",
@@ -6170,12 +6194,13 @@
     ],
     "interface": "nothing to do, it is always so",
     "test": [
+     "full/everyday.py::test_reminders_come_after_a_kill_and_after_their_time_has_passed_and_the_owner_sees_how_they_went",
      "agent/live_tests.blood::a reminder survives a restart and wakes the agent on time",
      "store/store_tests.blood::everyone is woken once, in the order of their times, however many there are",
      "exam/scenarios/late-reminder.scenario",
      "exam/scenarios/mail-in-an-outage.scenario"
     ],
-    "limits": "Tested in the test host. In the installed program we saw it once by hand on 2026-12-26. You can't say for one routine that a late one should rather be left out."
+    "limits": "You can't say for one routine that a late one should rather be left out. After a backup came back, what came due since is paused or comes next time, and isn't made up for."
    },
    "competitors": {
     "hermes": {
@@ -6286,7 +6311,7 @@
     "score": 5,
     "why": "As time-remind."
    },
-   "next": "The test with a kill in between, see time-remind."
+   "next": "A word in `remind` for what is no use when it is late."
   },
   {
    "id": "time-goal",
@@ -6881,16 +6906,33 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "fixture-only",
     "path": [
-     "channel/channel.blood",
-     "docs/channels.md"
+     "packs/communication/discord.py",
+     "packs/communication/gateway.py",
+     "docs/messengers.md"
     ],
-    "interface": "the socket, or harness hook",
+    "interface": "python3 packs/communication/discord.py",
     "test": [
-     "full/channels.py::test_a_service_of_your_own_brings_people"
+     "packs/communication/test.py::test_a_number_makes_an_account_yours",
+     "packs/communication/test.py::test_only_the_owner_allows_things",
+     "packs/communication/test.py::test_killed_before_each_step_of_a_delivery",
+     "packs/communication/test.py::test_the_service_has_a_bad_day",
+     "packs/communication/test.py::test_discord_when_it_goes_silent_or_says_no"
     ],
-    "limits": "Nobody has written it. The test shows that a channel of somebody else can."
+    "limits": "Never tried with the real Discord. You start it yourself, from this repository. No formatting of its own, no calls, no reactions.",
+    "setup": [
+     "make an application and a bot at Discord",
+     "python3 packs/communication/discord.py setup",
+     "give its token",
+     "put the bot on a server",
+     "start it",
+     "send the number to the bot"
+    ],
+    "needs": [
+     "an account at Discord",
+     "Python"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -7007,7 +7049,7 @@
     "score": 4,
     "why": "The second messenger Hermes users name. It needs a connection that stays open, and groups."
    },
-   "next": "One kit for channels in Python, taken from the mail and teammate examples, then Discord as its first user, with a pretend server."
+   "next": "Try it with the real Discord, on a server made for that."
   },
   {
    "id": "reach-slack",
@@ -7021,16 +7063,32 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "fixture-only",
     "path": [
-     "channel/channel.blood",
-     "docs/channels.md"
+     "packs/communication/slack.py",
+     "packs/communication/gateway.py",
+     "docs/messengers.md"
     ],
-    "interface": "the socket, or harness hook",
+    "interface": "python3 packs/communication/slack.py",
     "test": [
-     "full/channels.py::test_a_service_of_your_own_brings_people"
+     "packs/communication/test.py::test_a_number_makes_an_account_yours",
+     "packs/communication/test.py::test_only_the_owner_allows_things",
+     "packs/communication/test.py::test_killed_before_each_step_of_a_delivery",
+     "packs/communication/test.py::test_the_service_has_a_bad_day",
+     "packs/communication/test.py::test_slack_only_forgets_what_is_on_disk"
     ],
-    "limits": "Nobody has written it."
+    "limits": "Never tried with the real Slack, and built without its own documentation, which couldn't be reached. She writes Markdown, and Slack shows the stars.",
+    "setup": [
+     "make an app from the manifest in the docs",
+     "install it and copy two tokens",
+     "python3 packs/communication/slack.py setup",
+     "start it",
+     "send the number to the bot"
+    ],
+    "needs": [
+     "a workspace where you may add an app",
+     "Python"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -7150,7 +7208,7 @@
     "score": 4,
     "why": "Work means many people, so it needs the same groups that Discord does."
    },
-   "next": "After Discord, with the same kit."
+   "next": "Try it with the real Slack, in a workspace made for that, and read its documentation."
   },
   {
    "id": "reach-whatsapp",
@@ -7300,13 +7358,31 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "fixture-only",
     "path": [
-     "docs/channels.md"
+     "packs/communication/matrix.py",
+     "packs/communication/signal_cli.py",
+     "docs/messengers.md"
     ],
-    "interface": "the socket",
-    "test": [],
-    "limits": "Nobody has written any of them."
+    "interface": "python3 packs/communication/matrix.py; python3 packs/communication/signal_cli.py",
+    "test": [
+     "packs/communication/test.py::test_a_number_makes_an_account_yours",
+     "packs/communication/test.py::test_only_the_owner_allows_things",
+     "packs/communication/test.py::test_killed_before_each_step_of_a_delivery",
+     "packs/communication/test.py::test_the_service_has_a_bad_day",
+     "packs/communication/test.py::test_matrix_rooms_and_the_login"
+    ],
+    "limits": "Never tried with a real server or the real signal-cli. Matrix only without encryption. Nothing for iMessage.",
+    "setup": [
+     "make an account for it, or install signal-cli with a number of its own",
+     "setup",
+     "start it",
+     "send the number to it"
+    ],
+    "needs": [
+     "Python",
+     "a Matrix server, or signal-cli and a phone number"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -7863,15 +7939,19 @@
     "path": [
      "host/",
      "core/",
-     "exam/scenarios/busy-group-chat.scenario"
+     "exam/scenarios/busy-group-chat.scenario",
+     "packs/communication/gateway.py"
     ],
     "interface": "wake_for worth; the file people",
     "test": [
      "exam/scenarios/busy-group-chat.scenario",
      "agent/live_tests.blood::talk wakes the agent only if a cheaper model finds it worth that, and is seen later either way",
-     "consumers/test.py::test_a_teammate_leaves_what_it_has_nothing_to_say_to"
+     "consumers/test.py::test_a_teammate_leaves_what_it_has_nothing_to_say_to",
+     "packs/communication/test.py::test_a_group_with_two_who_are_known_and_a_stranger",
+     "packs/communication/test.py::test_an_answer_stays_in_its_thread",
+     "packs/communication/test.py::test_words_that_give_orders"
     ],
-    "limits": "The heart of it is there and played. The only messenger that comes with it leaves groups out."
+    "limits": "The heart of it is there and played. Discord, Slack, Matrix and Signal have groups, tried with stand-ins only. Telegram leaves them out."
    },
    "competitors": {
     "hermes": {
@@ -8011,7 +8091,7 @@
      "full/channels.py::test_the_walls_around_an_account",
      "full/channels.py::test_words_from_elsewhere_have_the_trust_the_owner_gave"
     ],
-    "limits": "The owner pairs with a number. Anybody else is written into a file by hand."
+    "limits": "The owner pairs with a number. Others and groups do, too, where the messenger is one of the communication pack. Elsewhere they are written into a file by hand."
    },
    "competitors": {
     "hermes": {
@@ -8700,23 +8780,24 @@
    "ours": {
     "status": "fixture-only",
     "path": [
+     "packs/research/servers/find.py",
+     "packs/research/README.md",
      "packs/assistant/parts/search.js"
     ],
-    "interface": "harness part add search.js; a key for Brave",
+    "interface": "packs/research/setup.py research AGENT; or harness part add search.js with a key for Brave",
     "test": [
+     "packs/research/tests/test.py::test_finding_opening_and_a_list_for_latex",
      "packs/assistant/parts/search.tests.json::finds",
      "packs/assistant/parts/search.tests.json::says when it finds nothing"
     ],
-    "limits": "Needs an account at Brave, a route and a yes. Tested with written answers, never with the real service. Not there at the first start.",
+    "limits": "Wikipedia, Crossref, arXiv and Europe PMC without an account, and the whole web with a SearXNG of your own or a key for Brave. Tested with answers written by hand, never with the real services. Not there at the first start.",
     "setup": [
-     "make an account at Brave",
-     "put its key into a file",
-     "write a route into broker.settings",
-     "harness part add search.js",
-     "read what it asks for and type yes"
+     "packs/research/setup.py research AGENT",
+     "read what the part asks for and type yes",
+     "harness restart"
     ],
     "needs": [
-     "a key from Brave"
+     "Python"
     ]
    },
    "competitors": {
@@ -8831,7 +8912,7 @@
     "score": 8,
     "why": "Asked within the first ten minutes. A fresh Hermes searches without any key, in turn over the free tiers of four services."
    },
-   "next": "Offer it in the first start with one question, and look for a source without a key whose rules allow it."
+   "next": "Try the four without an account for real, and offer them in the first start with one question."
   },
   {
    "id": "web-read",
@@ -8997,24 +9078,32 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "fixture-only",
     "path": [
+     "packs/research/servers/browser.py",
+     "packs/research/README.md",
      "sdk/examples/python/browser"
     ],
-    "interface": "harness part add sdk/examples/python/browser",
+    "interface": "packs/research/setup.py browser AGENT",
     "test": [
+     "packs/research/tests/test.py::test_book_a_table_for_four_on_friday",
+     "packs/research/tests/test.py::test_a_no_and_a_yes_for_another_thing",
+     "packs/research/tests/test.py::test_the_harness_is_killed_in_the_middle_of_sending",
      "sdk/tests/browser.py"
     ],
-    "limits": "An example. It opens, clicks, types and reads. It sends nothing, so no form ever goes off. Needs a Chromium and some 600 MB while it reads.",
+    "limits": "Only on the sites you name, and what it would send waits for your yes with every value in it. A link that changes something when it is only opened goes through. Tried with seven sites of our own, never with a real one.",
     "setup": [
-     "harness part add sdk/examples/python/browser",
-     "type yes"
+     "install a Chromium",
+     "packs/research/setup.py browser AGENT",
+     "packs/research/setup.py site AGENT SITE",
+     "read what the part asks for and type yes",
+     "harness restart"
     ],
     "needs": [
      "a Chromium",
      "Python",
      "bubblewrap",
-     "some 600 MB of memory"
+     "some 200 MB of memory while it is used"
     ]
    },
    "competitors": {
@@ -9138,7 +9227,7 @@
     "score": 8,
     "why": "Many wishes end here. Whatever is sent under your name has to be seen by you first, so this is slow work."
    },
-   "next": "Let it send one form at a time, after a yes that shows the address and every field."
+   "next": "Ten real sites that somebody uses, with that person beside it."
   },
   {
    "id": "web-login",
@@ -9153,13 +9242,28 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "fixture-only",
     "path": [
-     "docs/limits.md"
+     "packs/research/setup.py",
+     "packs/research/README.md"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "The browser forgets everything and can't sign in."
+    "interface": "packs/research/setup.py signin AGENT SITE",
+    "test": [
+     "packs/research/tests/test.py::test_the_owner_signs_in_in_a_window",
+     "packs/research/tests/test.py::test_a_file_goes_up_and_a_picture_comes_down",
+     "packs/research/tests/test_browser.py::test_the_agent_never_types_a_password_and_the_owners_session_stays"
+    ],
+    "limits": "You sign in yourself in a window, or give it cookies of another browser. It reads all that you can read there. Tried with a site of our own, never with a real account.",
+    "setup": [
+     "packs/research/setup.py browser AGENT",
+     "packs/research/setup.py site AGENT SITE",
+     "packs/research/setup.py signin AGENT SITE"
+    ],
+    "needs": [
+     "a Chromium with a window",
+     "Python",
+     "bubblewrap"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -9269,7 +9373,7 @@
     "score": 6,
     "why": "The most wanted and the most dangerous. A signed-in browser is every right you have."
    },
-   "next": "A profile of its own in which you sign in yourself, held by the broker's side, for the hosts you name. After sending forms is safe."
+   "next": "One real account of somebody who wants it, for a week."
   },
   {
    "id": "web-computer",
@@ -9417,16 +9521,19 @@
    "ours": {
     "status": "partial",
     "path": [
+     "packs/research/",
      "sdk/examples/node/research",
      "consumers/crew/"
     ],
-    "interface": "harness part add sdk/examples/node/research",
+    "interface": "packs/research/setup.py research AGENT --report FILE",
     "test": [
+     "packs/research/tests/test.py::test_a_report_is_checked_before_it_counts",
+     "packs/research/tests/test.py::test_an_answer_with_sources_is_checked_too",
      "full/e2e.py::test_every_example_and_every_sdk",
      "consumers/test.py::test_a_crew_works_at_the_same_time_and_in_order",
      "consumers/test.py::test_a_crew_sends_back_what_does_not_hold"
     ],
-    "limits": "An example and a crew, each tried with written answers. Not joined, and never measured with real questions."
+    "limits": "It keeps its sources, and each quote and number is looked up in them before the report counts. With pages and answers of our own and a pretend model. Never measured with real questions."
    },
    "competitors": {
     "hermes": {
@@ -9537,7 +9644,7 @@
     "score": 4,
     "why": "All the pieces are there. Whether what comes out is good is unknown."
    },
-   "next": "Join both, then judge ten real questions with a person or a stronger model."
+   "next": "Judge ten real questions with a person or a stronger model."
   },
   {
    "id": "office-mail-read",
@@ -9552,14 +9659,29 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "fixture-only",
     "path": [
-     "consumers/mail/",
-     "docs/capabilities.md"
+     "packs/office/servers/mail.py",
+     "packs/office/README.md"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "Only a mailbox of its own. A server with tools for mail could be connected, and none was tried."
+    "interface": "packs/office/setup.py mail AGENT",
+    "test": [
+     "packs/office/tests/test.py::test_a_mail_that_gives_orders_gets_nothing_done",
+     "packs/office/tests/test.py::test_a_mail_that_came_twice",
+     "packs/office/tests/test.py::test_what_comes_with_a_mail",
+     "packs/office/tests/test.py::test_an_account_that_was_taken_away",
+     "packs/office/tests/test_mail.py::test_searches_and_reads"
+    ],
+    "limits": "Over IMAP with a password for one program, so not Microsoft's. Tried with servers on this machine, some pretended and some real, and never with a provider. Nobody looks for new mail by itself.",
+    "setup": [
+     "make a password for one program at your provider",
+     "packs/office/setup.py mail AGENT",
+     "type yes",
+     "harness restart"
+    ],
+    "needs": [
+     "a mailbox with IMAP and SMTP that takes a password"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -9683,7 +9805,7 @@
     "score": 10,
     "why": "Without mail an assistant doesn't know what is going on. Mail is also where strangers write orders, and that part we have."
    },
-   "next": "A server or channel that only reads over IMAP, through the reader, with a password for one app. A part can't yet: `host.fetch` speaks only HTTP."
+   "next": "One real mailbox from each of three providers. Then signing in with OAuth."
   },
   {
    "id": "office-mail-send",
@@ -9698,16 +9820,22 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "fixture-only",
     "path": [
+     "packs/office/servers/mail.py",
+     "packs/office/parts/mailroom.js",
      "consumers/mail/mail.py"
     ],
-    "interface": "its own mailbox",
+    "interface": "packs/office/setup.py mail AGENT; or a mailbox of its own",
     "test": [
-     "consumers/test.py::test_a_mailbox_knows_who_wrote_and_who_only_says_so",
-     "full/channels.py::test_words_to_someone_the_owner_does_not_know_need_a_yes"
+     "packs/office/tests/test.py::test_sending_is_asked_in_words_and_happens_once",
+     "packs/office/tests/test.py::test_a_yes_is_for_these_words_alone",
+     "packs/office/tests/test.py::test_an_answer_that_got_lost_is_looked_up_and_nothing_goes_twice",
+     "packs/office/tests/test.py::test_a_harness_that_is_killed_while_it_sends",
+     "packs/office/tests/test.py::test_a_draft_is_put_there_without_a_question",
+     "consumers/test.py::test_a_mailbox_knows_who_wrote_and_who_only_says_so"
     ],
-    "limits": "From its own address, with a yes for people it doesn't know. Not from yours."
+    "limits": "From your address, with a yes for each mail, or from its own. Tried with servers on this machine, some pretended and some real, and never with a provider. No files with it."
    },
    "competitors": {
     "hermes": {
@@ -9819,7 +9947,7 @@
     "score": 9,
     "why": "A draft in your own mailbox is nearly as good and can't go wrong."
    },
-   "next": "Write drafts into your mailbox first. Sending as you only later, one yes for each mail."
+   "next": "One real mailbox from each of three providers. Then files that go with a mail."
   },
   {
    "id": "office-calendar-read",
@@ -9836,14 +9964,16 @@
    "ours": {
     "status": "fixture-only",
     "path": [
-     "packs/assistant/parts/calendar.js"
+     "packs/assistant/parts/calendar.js",
+     "packs/office/diary/main.py"
     ],
-    "interface": "harness part add calendar.js; the secret address of the calendar",
+    "interface": "harness part add calendar.js; the secret address of the calendar. Or packs/office/setup.py calendar AGENT",
     "test": [
      "packs/assistant/parts/calendar.tests.json::a week with everything in it",
-     "packs/assistant/parts/calendar.tests.json::another provider"
+     "packs/assistant/parts/calendar.tests.json::another provider",
+     "packs/office/tests/test.py::test_an_event_with_orders_in_it"
     ],
-    "limits": "From an address in the iCal format, with written examples. Never tried with a real calendar. New entries can take hours to show up there, depending on the provider.",
+    "limits": "From an address in the iCal format, with written examples. Or over CalDAV. Never tried with a provider's calendar. New entries can take hours to show up there, depending on the provider.",
     "setup": [
      "find the secret address of your calendar",
      "put it into a file",
@@ -9985,13 +10115,20 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "fixture-only",
     "path": [
-     "docs/capabilities.md"
+     "packs/office/diary/main.py",
+     "packs/office/README.md"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "It only reads."
+    "interface": "packs/office/setup.py calendar AGENT",
+    "test": [
+     "packs/office/tests/test.py::test_a_question_about_the_calendar_has_the_owners_time_in_words",
+     "packs/office/tests/test.py::test_one_occurrence_is_cancelled",
+     "packs/office/tests/test.py::test_two_changes_at_once",
+     "packs/office/tests/test.py::test_a_change_of_the_calendar_whose_answer_got_lost",
+     "packs/office/tests/test_diary.py::test_a_meeting_keeps_its_hour_when_the_clocks_change"
+    ],
+    "limits": "Over CalDAV with a password, so not Google's and not Microsoft's. Tried with servers on this machine, some pretended and some real, and never with a provider. It can't change one event and all later ones."
    },
    "competitors": {
     "hermes": {
@@ -10101,7 +10238,7 @@
     "score": 6,
     "why": "\"Put it in my calendar\" follows right after \"when am I free\"."
    },
-   "next": "New appointments over CalDAV with a password for one app, each after a yes that shows the time in words. Reading that way needs `REPORT`, which `host.fetch` refuses."
+   "next": "One real calendar from each of two providers."
   },
   {
    "id": "office-docs",
@@ -10118,14 +10255,17 @@
    "ours": {
     "status": "partial",
     "path": [
+     "packs/office/skills/documents/",
      "hands/",
      "docs/limits.md"
     ],
-    "interface": "attach a file; look",
+    "interface": "attach a file; look; the skill `documents`",
     "test": [
+     "packs/office/tests/test.py::test_documents_in_the_sandbox",
+     "packs/office/tests/test_documents.py::test_the_same_numbers_as_libreoffice",
      "hands/attached_tests.blood::a PDF is read in a sandbox of its own"
     ],
-    "limits": "The text of PDFs, if pdftotext is there. No Office files, no scans, and it makes none. With Python in the sandbox it could, if the libraries are installed."
+    "limits": "Reads and changes Word, Excel and CSV files, and the text of PDFs, if pdftotext is there. No PowerPoint, no scans, no .doc or .xls. Never opened in Word or Excel itself."
    },
    "competitors": {
     "hermes": {
@@ -10238,7 +10378,7 @@
     "score": 3,
     "why": "A skill with known libraries does this elsewhere, and can here."
    },
-   "next": "One skill for each kind with tested scripts, and a folder with the libraries that `programs` names."
+   "next": "PowerPoint in the same way, and a look at the results in Word and Excel."
   },
   {
    "id": "office-notes",
@@ -12946,13 +13086,19 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "fixture-only",
     "path": [
-     "docs/clients.md"
+     "packs/protocols/editor.py",
+     "packs/protocols/README.md"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "Nothing speaks ACP. The socket has all that would be needed."
+    "interface": "packs/protocols/editor.py NAME, as an agent server in the editor's settings",
+    "test": [
+     "packs/protocols/test.py::test_an_editor_talks_with_an_agent",
+     "packs/protocols/test.py::test_an_editor_asks_before_a_risky_call",
+     "packs/protocols/test.py::test_an_editor_stops_it",
+     "packs/protocols/test.py::test_real_the_library_for_editors"
+    ],
+    "limits": "Tried with the official library of the protocol and with no editor. The editor's own MCP servers aren't used, and changes aren't shown as a comparison."
    },
    "competitors": {
     "hermes": {
@@ -13066,7 +13212,7 @@
     "score": 5,
     "why": "One bridge opens several editors, and the same words are needed for workers from outside."
    },
-   "next": "A bridge from ACP to the socket in one file, tested with the official kit."
+   "next": "Try it in Zed and in JetBrains, on a machine that has them."
   },
   {
    "id": "code-done-means-tested",
@@ -16873,14 +17019,19 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "fixture-only",
     "path": [
-     "docs/clients.md",
-     "net/"
+     "packs/protocols/api.py",
+     "packs/protocols/README.md"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "Nothing answers like OpenAI does."
+    "interface": "packs/protocols/api.py, then http://127.0.0.1:8317/v1 with the key in api.key",
+    "test": [
+     "packs/protocols/test.py::test_programs_that_expect_a_model",
+     "packs/protocols/test.py::test_a_question_and_a_picture_through_the_api",
+     "packs/protocols/test.py::test_real_the_library_of_openai",
+     "packs/protocols/test.py::test_real_the_library_of_anthropic"
+    ],
+    "limits": "Tried with the libraries of OpenAI and Anthropic, and with no chat app. Only the newest words are passed on, so changing the history does nothing. An app that asks for a title behind your back says that to the agent."
    },
    "competitors": {
     "hermes": {
@@ -16990,7 +17141,7 @@
     "score": 4,
     "why": "Many faces at once for one small program. The apps send a whole conversation each time, and ours has one life, so it needs a decision."
    },
-   "next": "One small program in front of the socket that passes on only the last message."
+   "next": "Try it with two chat apps, and find out how to tell a request for a title."
   },
   {
    "id": "share-install",
@@ -17305,14 +17456,14 @@
     "status": "partial",
     "path": [
      "full/part.blood",
-     "full/move.blood"
+     "full/import.blood"
     ],
     "interface": "harness part add; harness part update",
     "test": [
      "full/e2e.py::test_a_part_from_the_first_file_to_the_last",
-     "full/e2e.py::test_an_agent_can_come_from_another_program"
+     "full/arriving.py::test_a_profile_of_hermes_moves_and_nothing_of_it_goes_unmentioned"
     ],
-    "limits": "For parts, with what is new. For an import a list. For a pack only its settings."
+    "limits": "For parts, with what is new. For an import every file and setting with what becomes of it, and the second time what is new. For a pack only its settings."
    },
    "competitors": {
     "hermes": {
@@ -17848,18 +17999,23 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "verified end-to-end",
     "path": [
      "docs/moving.md",
-     "store/"
+     "store/",
+     "full/backup.blood",
+     "agent/revive.blood"
     ],
-    "interface": "harness stop, and copy ~/.harness",
-    "test": [],
-    "limits": "You stop it and copy a folder with the keys in it. No command, and no test that a copy goes on.",
+    "interface": "harness backup FILE; harness restore FILE",
+    "test": [
+     "full/everyday.py::test_a_backup_brings_everyone_back_and_nothing_happens_twice",
+     "full/everyday.py::test_a_backup_with_keys_and_files_is_a_whole_home_somewhere_else"
+    ],
+    "limits": "While it runs. Keys and the files that agents work with are left out and named, unless you ask for them. The file isn't encrypted. A key that somebody wrote into a message or into the arguments of a server can't be recognized. What was open isn't gone on with by itself: the agent asks you. No single agent can be brought back alone, and nothing makes a backup by the clock.",
     "setup": [
-     "harness stop",
-     "copy ~/.harness",
-     "harness up"
+     "harness backup FILE",
+     "harness restore FILE on the other machine",
+     "harness key"
     ],
     "needs": []
    },
@@ -17982,7 +18138,7 @@
     "score": 10,
     "why": "Years in one folder and no command for a backup."
    },
-   "next": "`harness backup FILE` while it runs, without keys unless asked for, and `harness restore`, tested by going on with the copy."
+   "next": "One agent out of a backup."
   },
   {
    "id": "share-declared",
@@ -18558,16 +18714,20 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "fixture-only",
     "path": [
-     "hook/",
-     "docs/channels.md"
+     "packs/protocols/peer.py",
+     "packs/protocols/parts/colleague.js",
+     "packs/protocols/README.md"
     ],
-    "interface": "a channel",
+    "interface": "packs/protocols/peer.py for those who write to it, and the part colleague to write to them",
     "test": [
-     "full/e2e.py::test_agents_write_to_each_other"
+     "packs/protocols/test.py::test_two_agents_of_different_owners_talk",
+     "packs/protocols/test.py::test_an_agent_of_a_stranger_goes_to_the_reader",
+     "packs/protocols/test.py::test_an_agent_of_somebody_else_writes",
+     "packs/protocols/test.py::test_real_the_library_of_a2a"
     ],
-    "limits": "Agents of one home write to each other. For the protocol A2A you write a channel. An agent from outside is a stranger, as it should be."
+    "limits": "Tried with the official library and with two harnesses of different owners, and with no agent of another make. No streaming, no files on the way out, and one open task for each peer."
    },
    "competitors": {
     "hermes": {
@@ -18680,7 +18840,7 @@
     "score": 1,
     "why": "More talked about than used, as far as we could find."
    },
-   "next": "Leave it, and look again in half a year."
+   "next": "Try it with an agent of another make."
   },
   {
    "id": "team-many-people",
@@ -20084,17 +20244,18 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "exam/",
      "log/"
     ],
     "interface": "bin/exam replay; bin/exam SCENARIOS",
     "test": [
+     "full/everyday.py::test_the_exam_can_replay_a_real_life",
      "exam/exam_tests.blood::months of life replays to the same state",
      "exam/exam_tests.blood::the same seed and the same answers give the same log, byte for byte"
     ],
-    "limits": "The scenarios run in CI through the program `exam`. `exam replay` on a real store is only run by tools/scale.py, by hand. The program isn't among what is installed."
+    "limits": "The scenarios run in CI through the program `exam`, and `exam replay` on the store of a life that was just lived. The program isn't among what is installed."
    },
    "competitors": {
     "hermes": {
@@ -20205,7 +20366,7 @@
     "score": 4,
     "why": "Close to done, and we found it nowhere else."
    },
-   "next": "A test in full/ that plays back the store of a life that was just lived. Bring `exam` along in the release for developers."
+   "next": "Bring `exam` along in the release for developers."
   },
   {
    "id": "ops-many",

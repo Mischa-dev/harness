@@ -60,7 +60,7 @@ fn hire(boss: str, w: harness.core.Worker) needs { harness.store.Shelf, std.sys.
     let must = [l.trim()[5..].trim().clone() for l in w.task.split("\n") if is_must(l)]
     let first: Vec<harness.core.Event> = if must.is_empty() { Vec.new() } else { [.Required { lines: must }] }
     first.push(task)
-    let _ = harness.store.Shelf.born("$boss/${w.n}", now, [], [harness.agent.letter(e) for e in first])?
+    let _ = harness.store.Shelf.born("$boss/${w.n}", now, [], [harness.agent.letter(first)])?
 }
 
 /// `must NAME run PROGRAM` and its like, and not a sentence that begins that way.

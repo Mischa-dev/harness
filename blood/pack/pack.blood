@@ -1,0 +1,182 @@
+/// One content, one digest, one `.tar`.
+///
+/// What a stranger packed is read as a whole before anything of it is written anywhere. The reader makes each header again from
+/// what it understood and compares all 512 bytes. So links, devices, owners, dates, long names of other programs and whatever else a
+/// `tar` can say has no reader here that could be wrong: it is only ever another header than the one we would have written.
+namespace harness.pack
+
+pub const MOST_FILES: u64 = 5_000
+pub const MOST_BYTES: u64 = 67_108_864
+pub const MOST_PATH: u64 = 240
+const BLOCK: u64 = 512
+/// Files, each with its header and filled up, and the end.
+pub const MOST_TAR: u64 = MOST_BYTES + MOST_FILES * 2 * BLOCK + 2 * BLOCK
+
+pub struct File {
+    /// From the top, with `/` between folders.
+    pub path: str
+    /// It is a program.
+    pub runs: bool = false
+    pub bytes: Vec<u8>
+}
+
+/// Why it can't be taken. A name in it is a stranger's, and has to be shown as such.
+@derive(Eq, Show)
+pub struct Refused { pub why: str }
+
+priv fn refused(why: str) -> Refused { Refused { why: why.clone() } }
+
+/// Whether a file may be called that: no way out of its folder, nothing that looks like something else, and nothing that a disk without capital
+/// letters or another system would take for another name.
+pub fn is_path(path: str) -> bool {
+    if path == "" || path.len() > MOST_PATH { return false }
+    for i in 0..path.len() {
+        let c = path.byte(i)
+        let plain = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || std.bytes.find_byte_opt(std.bytes.of_str(" -_.+,()@=/"), c) is .Some(_)
+        if !plain { return false }
+    }
+    path.split("/").all({ p => p != "" && p != "." && p != ".." && p.lower() != ".git" && p == p.trim() })
+}
+
+/// Puts files in the order that they have in a digest and in a `.tar`: that of the bytes of their paths.
+pub fn sort(mut files: Vec<File>) { harness.small.sort(mut files) { a, b => a.path < b.path } }
+
+/// Whether these can be shared, in this order. Everything that is packed, unpacked or gets a digest goes through here.
+pub fn judge(files: [File]) fails { Refused } {
+    if files.len == 0 { fail refused("there are no files in it") }
+    if files.len > MOST_FILES { fail refused("it has more than $MOST_FILES files") }
+    let bytes: u64 = 0
+    let taken = Set.new<str>()
+    let folders = Set.new<str>()
+    let last = ""
+    for f in files {
+        if !is_path(f.path) { fail refused("`${f.path}` can't be the name of a file in it. A name has letters, digits, blanks and - _ . + , ( ) @ =, and at most $MOST_PATH of them") }
+        if split(f.path) is .None { fail refused("`${f.path}` is too long for a name") }
+        if f.path <= last { fail refused("`${f.path}` is in the wrong place, or there twice") }
+        last = f.path.clone()
+        bytes += f.bytes.len()
+        if bytes > MOST_BYTES { fail refused("it has more than 64 MB in it") }
+        let small = f.path.lower()
+        let _ = taken.insert(small.clone())
+        loop {
+            small = small[..small.rfind("/") ?? 0].clone()
+            // Those around it are known then too.
+            if small == "" || !folders.insert(small.clone()) { break }
+        }
+    }
+    // `Read.me` beside `read.me`, and a file that is a folder for another.
+    if taken.len() < files.len { fail refused("two of its files have the same name but for capital letters") }
+    for n in folders.items_view() { if taken.contains(n) { fail refused("`$n` is a file in it and a folder too") } }
+}
+
+/// Tells this content from any other. The lengths go in front, so no two sets of files give the same text.
+pub fn digest(files: [File]) -> str {
+    let h = std.crypto.Sha256.new()
+    for f in files {
+        h.update(std.bytes.of_str("${if f.runs { "program" } else { "file" }} ${f.path.len()} ${f.bytes.len()}\n${f.path}\n"))
+        h.update(f.bytes)
+    }
+    std.enc.hex_str(h.finish())
+}
+
+/// The one archive that belongs to these files. `tar tf` lists it.
+pub fn tar(files: [File]) -> std.bytes.Bytes fails { Refused } {
+    judge(files)?
+    let out = std.bytes.Bytes.new()
+    for f in files {
+        out.push_bytes(header(f.path, f.runs, f.bytes.len()).view_of())
+        out.push_bytes(f.bytes)
+        out.resize(whole(out.len()), 0)
+    }
+    out.resize(out.len() + 2 * BLOCK, 0)
+    out
+}
+
+/// What is in it, or why it isn't one of ours.
+pub fn untar(tar: [u8]) -> Vec<File> fails { Refused } {
+    if tar.len > MOST_TAR { fail refused("it is larger than 64 MB") }
+    let files: Vec<File> = []
+    let (at, bytes): (u64, u64) = (0, 0)
+    loop {
+        if tar.len - at < 2 * BLOCK { fail refused("its end is missing") }
+        if tar[at] == 0 {
+            if tar.len - at != 2 * BLOCK || !is_empty(tar[at..tar.len]) { fail refused("something comes after its end") }
+            break
+        }
+        let h: [u8] = tar[at..at + BLOCK]
+        let size = number_at(h) ?? { fail refused(ODD) }
+        bytes += size
+        if bytes > MOST_BYTES || files.len() == MOST_FILES { fail refused("it has more than $MOST_FILES files or 64 MB in it") }
+        let folder = text_at(h, 345, 155)
+        let path = if folder == "" { text_at(h, 0, 100) } else { "$folder/${text_at(h, 0, 100)}" }
+        let runs = h[104] == '7'
+        if !is_path(path) || split(path) is .None || header(path, runs, size).view_of() != h { fail refused(ODD) }
+        let end = whole(at + BLOCK + size)
+        if end > tar.len || !is_empty(tar[at + BLOCK + size..end]) { fail refused("its end is missing") }
+        files.push(File { path, runs, bytes: tar[at + BLOCK..at + BLOCK + size].to_vec() })
+        at = end
+    }
+    judge(files)?
+    files
+}
+
+priv const ODD: str = "it has something else in it than plain files as `harness part publish` packs them: a link, a device, an owner, a date or a name that leads elsewhere"
+
+priv fn whole(n: u64) -> u64 { (n + BLOCK - 1) / BLOCK * BLOCK }
+
+priv fn is_empty(b: [u8]) -> bool { for i in 0..b.len { if b[i] != 0 { return false } }; true }
+
+/// Where a long path is cut, since there is room for 100 letters and for 155 before them. 0 is not at all.
+priv fn split(path: str) -> Option<u64> {
+    if path.len() <= 100 { return .Some(0) }
+    for i in path.len() - 101..std.num.min<u64>(path.len(), 156) { if path.byte(i) == '/' && i > 0 { return .Some(i) } }
+    .None
+}
+
+priv fn header(path: str, runs: bool, size: u64) -> std.bytes.Bytes {
+    let cut = split(path) ?? 0
+    let h = std.bytes.Bytes.new()
+    field(mut h, if cut == 0 { path } else { path[cut + 1..] }, 100)
+    field(mut h, if runs { "0000755" } else { "0000644" }, 108)
+    field(mut h, "0000000", 116)
+    field(mut h, "0000000", 124)
+    field(mut h, octal(size, 11), 136)
+    field(mut h, "00000000000", 148)
+    field(mut h, "        0", 257)
+    field(mut h, "ustar", 263)
+    field(mut h, "00", 345)
+    field(mut h, path[..cut], BLOCK)
+    let sum: u64 = 0
+    for i in 0..BLOCK { sum += h.view_of()[i].to_u64() }
+    // The sum counts its own place as blanks.
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(h.view_of()[..148])
+    out.push_str("${octal(sum, 6)}\0")
+    out.push_bytes(h.view_of()[155..BLOCK])
+    out
+}
+
+priv fn field(mut h: std.bytes.Bytes, text: str, end: u64) { h.push_str(text); h.resize(end, 0) }
+
+priv fn octal(n: u64, digits: u64) -> str {
+    let out = ""
+    let i = digits
+    while i > 0 { i -= 1; out.push("${(n >> (i * 3)) & 7}") }
+    out
+}
+
+/// The size in a header.
+priv fn number_at(h: [u8]) -> Option<u64> {
+    let n: u64 = 0
+    for i in 124..135u64 {
+        if h[i] < '0' || h[i] > '7' { return .None }
+        n = n * 8 + (h[i] - '0').to_u64()
+    }
+    .Some(n)
+}
+
+priv fn text_at(h: [u8], at: u64, wide: u64) -> str {
+    let end = at
+    while end < at + wide && h[end] != 0 { end += 1 }
+    std.text.from_utf8_lossy(h[at..end])
+}

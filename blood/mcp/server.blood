@@ -43,6 +43,8 @@ pub struct Tool {
     pub parameters: str
     /// Why it can't be used. Empty if it can.
     pub problem: str = ""
+    /// What this one says is only its server's own words, though others of the same server pass on what strangers wrote.
+    pub trusted: bool = false
 }
 
 @derive(Eq)
@@ -109,7 +111,7 @@ priv fn read_tool(v: std.json.Value) -> Tool {
         name: harness.own.text(v, "name"), seal: harness.own.text(v, "seal"),
         may: match harness.own.text(v, "may") { "read" => .Read, "act" => .Act, _ => .Ask },
         description: harness.own.text(v, "description"), parameters: parameters.encode(),
-        problem: unsupported(parameters) ?? "",
+        problem: unsupported(parameters) ?? "", trusted: is_true(v, "trusted"),
     }
 }
 
@@ -132,6 +134,7 @@ pub fn write_servers(servers: Vec<Server>) -> str {
             if j > 0 { out.push(",") }
             out.push("\n {\"name\":${std.json.encode(t.name)},\"may\":\"$may\",\"seal\":${std.json.encode(t.seal)},")
             out.push("\"description\":${std.json.encode(t.description)},\"parameters\":${t.parameters}")
+            if t.trusted { out.push(",\"trusted\":true") }
             if t.problem != "" { out.push(",\"problem\":${std.json.encode(t.problem)}") }
             out.push("}")
         }

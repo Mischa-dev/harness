@@ -10,6 +10,7 @@ A home is a folder, `~/.harness` unless `HARNESS_HOME` names another. Everything
 - [`servers`](#servers): MCP servers
 - `people` and `channels/`: [channels.md](channels.md)
 - `agents/NAME/agent.md`: who the agent is, in plain words. It isn't a list of settings
+- `agents/NAME/life`: the name of its life in `store/`, which the harness writes. Without it that is NAME. In a copy of the folder that you made by hand, delete it
 - `agents/NAME/skills/`: [building.md](building.md#3-teach-her)
 
 ## `settings`
@@ -59,7 +60,7 @@ An empty file is fine.
 
 | | If it isn't there | |
 | --- | --- | --- |
-| `files /full/path` | `files` beside this file | the folder it works in |
+| `files /full/path` | `files` beside this file | the folder it works in. This home can't be in there, and nothing that a link in the home leads to. Then the agent doesn't begin, because it could give itself rights |
 | `run git` | | a program it may start, in a sandbox without a network. `run *` is all but shells |
 | `git yes` | `no` | whether it can look at the history of its folder, commit, change branches and merge them, and give workers copies of their own |
 | `send_files yes` | `no` | whether it can hand over files. An agent that a channel reaches always can |
@@ -160,6 +161,8 @@ JSON, since `harness servers NAME` writes what it learns into it. A change needs
 | `name` | what `server NAME` in an agent's settings means |
 | `program`, `args`, `folder` | a program on this machine, by its full path |
 | `env` | variables it gets. `"NAME": "value"` as written, and `"NAME": ""` from your own environment. A list such as `["HOME", "MODE=quiet"]` says the same. Agents never see the values |
+| `seconds` | how long one use of a tool may take, at most 600. 60 if you say nothing. After that the program is ended, and the agent hears that it may or may not have happened |
+| `trusted` | `true` for a server whose words are only its own, and never those of a web page, a mail or anyone else: they reach the agent as they are, and no reader is paid. `false` if you say nothing. One entry of `tools` can have it too, for a tool that says only the server's own words where the others don't |
 | `idle` | minutes after which a program that nobody uses is ended. 5 if you say nothing, 0 for never |
 | `url` | a server on the web: a route of the broker, or `http://` on this machine |
 | `tools` | what `harness servers NAME` found. Change `"may"` to `read`, `act` or `ask` |

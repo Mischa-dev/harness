@@ -27,10 +27,11 @@ harness key                   give the provider another key
 harness part                  parts: what others or you add to an agent
 harness servers NAME          ask an MCP server for its tools, so you can allow them
 harness new NAME [PACK]       another agent, from the folder PACK if you give one
-harness import FOLDER [NAME]  make an agent from one of Hermes or OpenClaw: ~/.hermes or ~/.openclaw
+harness import FOLDER [NAME]  an agent from Hermes, OpenClaw, Codex or Claude Code. --preview only looks
 harness copy NAME NEW         try something out on a copy, --before WORDS to go back to before you said them
 harness backup FILE           all that they are and know in one file, without the keys, while they go on
 harness restore FILE          a home from it. What came due since then doesn't come all at once
+harness rename NAME NEW       call it something else. It remembers everything
 harness remove NAME           erase its life for good: all it ever heard, said and noted
 
 harness check                 look for mistakes in the settings
@@ -52,6 +53,9 @@ pub const VERSION: str = "0.1.0"
 /// What the program `chat` does. It is one of its own, so that a harness nobody sits at has none of it.
 const FACE: str = " chat ask log usage memory export model key new doctor talk "
 
+/// And what `harness-shelf` does.
+const SHELF: str = " shelf search pin unpin rollback diff audit doctor export import publish "
+
 pub fn main() -> u8 {
     provide { Machine, harness.hands.Files } {
         harness.hands.keep_files_here()
@@ -62,15 +66,16 @@ pub fn main() -> u8 {
         let command = if args.is_empty() { "" } else { args[0].clone() }
         let given = args.len()
         try {
-            // These two run in a process of their own and never look at the home, so they are where the most of them is already.
+            // These run in a process of their own and never look at the home, so they are where the most of them is already.
             if command == "hook" { become("webhook", args.clone())? }
             if command == "--version" || command == "-V" || command == "version" { say("harness $VERSION\n"); return 0 }
-            if command == "page" || command == "restore" { become("harness-part", args.clone())? }
+            if command == "page" { become("harness-part", args.clone())? }
+            if command == "restore" || command == "import" { become("harness-keep", args.clone())? }
             let made = std.sys.Fs.exists("$root/settings")?
             if command == "" { command = if std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) { "chat" } else { "status" } }
             if command == "completion" || command == "init" || command == "help" && given == 2 { become("chat", args.clone())? }
             // Whoever writes a part needs no agent for it.
-            if command == "part" && given > 1 && (match args[1] { "new" | "check" | "test" | "try" => true, _ => false }) { return part(args)? }
+            if command == "part" && given > 1 && (match args[1] { "new" | "check" | "test" | "try" | "publish" => true, _ => false }) { return part(root, args)? }
             if !made && !command.ends_with("help") && command != "-h" {
                 if command == "chat" && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) { become("chat", ["welcome"])? }
                 say("There is no harness here yet. Make one with\n\n  harness init PROVIDER MODEL\n\nPROVIDER is anthropic, openai, or the address of something that speaks like OpenAI. The key is read from\nstandard input. Without MODEL it lists what the provider has. Or type `harness` in a terminal, and it asks.\n")
@@ -90,16 +95,16 @@ pub fn main() -> u8 {
                 "phone" => { ensure_running(root)?; become("telegram", args[1..].to_vec())? }
                 "tell" if given == 3 => tell(root, args[1], args[2])?
                 "servers" if given == 2 => become("harness-part", ["review", args[1].clone()])?
-                "part" => return part(args)?
+                "part" => return part(root, args)?
                 // `harness part set` is another one, and both end up in the same program.
                 "set" => { let more: Vec<str> = ["settings"]; for a in args[1..] { more.push(a.clone()) }; become("harness-part", more)? }
-                "copy" | "reminders" | "backup" | "service" | "restart" => become("harness-part", args.clone())?
-                "import" if given == 2 || given == 3 => become("harness-part", args.clone())?
+                "copy" | "reminders" | "backup" | "service" | "restart" => become("harness-keep", args.clone())?
                 "proof" => become("harness-prove", args.clone())?
                 "check" if given == 1 => become("harness-part", ["check-home"])?
                 "up" if given == 1 => ensure_running(root)?
                 "start" if given == 1 => start(root)?
-                "remove" if given == 2 => become("harness-part", ["remove-agent", args[1].clone()])?
+                "remove" if given == 2 => become("harness-keep", args.clone())?
+                "rename" if given == 3 => become("harness-keep", args.clone())?
                 "stop" if given == 1 => stop(root)?
                 "help" | "--help" | "-h" => say(USAGE)
                 _ => {
@@ -120,8 +125,11 @@ pub fn main() -> u8 {
 }
 
 /// Everything about parts that an owner does by hand is a program of its own. See `part.blood`.
-priv fn part(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
-    let command = std.sys.command(beside("harness-part")?)
+priv fn part(root: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let word = if args.len() > 1 { args[1].clone() } else { "" }
+    // Whoever has no shelf never starts what is for shelves, but for the words that are about nothing else.
+    let shelf = SHELF.contains(" $word ") || " add show update remove ".contains(" $word ") && std.sys.Fs.exists("$root/shelf")?
+    let command = std.sys.command(beside(if shelf { "harness-shelf" } else { "harness-part" })?)
     for a in args[1..] { std.sys.arg(mut command, a) }
     let child = std.sys.spawn_io(command, .{ stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true })?
     defer std.sys.IoChild.abort(move child)
@@ -170,7 +178,10 @@ priv fn line(root: str, text: str) -> u8 needs { Machine } fails { std.sys.IoErr
             // The same layers as in `start`, so that this is the same code there and not a second copy.
             let known = no_parts_yet()
             defer Shared.release_mutex(move known)
-            let out = provide { harness.parts.Programs.Sandbox(root.clone()) } { provide { harness.store.Shelf.Open(store) } { answer(root, known, ask) } }
+            let out = provide { harness.parts.Programs.Sandbox(root.clone()) } { provide { harness.store.Shelf.Open(store) } {
+                if folder == harness.host.store_of(root) { let _ = harness.host.learn(root, harness.host.agents_in(root)?, true) }
+                answer(root, known, ask)
+            } }
             say("$out\n")
             return if out.starts_with("{\"trouble\"") { 1 } else { 0 }
         }

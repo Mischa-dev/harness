@@ -1,0 +1,40 @@
+/// Notices that the home was erased or moved. People do that, and a harness without a home would go on in the background
+/// for ever: nobody could reach it, or stop it with a command.
+namespace harness.host
+
+/// The kernel's word that something happened to a file.
+pub extern service Watcher {
+    priv fn inotify_init1(flags: i32) -> i32 = "inotify_init1";
+    priv fn inotify_add_watch(fd: i32, path: std.ffi.CStr, what: u32) -> i32 = "inotify_add_watch";
+}
+
+/// A file has fewer names than before, or other rights. That it is gone is only said once nobody has it open.
+const CHANGED: u32 = 0x4
+/// A folder has another name.
+const MOVED: u32 = 0x800
+
+/// Watches a home by a file in it that stays for as long as there is one.
+linear struct Watch { fd: std.os.Fd, file: str }
+
+/// A machine that has no more of these does without.
+fn Watch.open(file: str) -> Option<Watch> needs { Watcher } {
+    let raw = Watcher.inotify_init1(ALONE)
+    if raw < 0 { return .None }
+    for (path, what) in [(file.clone(), CHANGED), (file[..file.rfind("/") ?? 0].clone(), MOVED)] {
+        provide { std.mem.Arena } {
+            let at = std.ffi.CStr.from_str(path) catch { _ => continue }
+            let _ = Watcher.inotify_add_watch(raw, at, what)
+        }
+    }
+    .Some(Watch { fd: std.os.from_raw(raw), file: file.clone() })
+}
+
+/// Something happened. Is it gone?
+fn Watch.is_gone(w: Watch) -> bool needs { std.sys.Fs } {
+    let said = std.bytes.Bytes.new()
+    let _ = try std.sys.Fs.read_some(w.fd, mut said)
+    let there: Result<bool, std.sys.IoError> = try std.sys.Fs.exists(w.file)
+    there == .Ok(false)
+}
+
+fn close_watch(move w: Option<Watch>) needs { std.sys.Fs } { match move w { .Some(x) => { let Watch { fd, .. } = move x; std.sys.Fs.close_quiet(move fd) }, .None => {} } }

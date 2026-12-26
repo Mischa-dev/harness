@@ -98,8 +98,8 @@ pub struct Checked { pub outcome: harness.core.Outcome, pub tests: u64, pub said
 /// that the agent knows. `least` is how many tests have to run, if it says how many did.
 pub fn Hands.check(h: Hands, copy: str, command: Vec<str>, least: u64, seconds: u64) -> Checked
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } {
-    // The copy is nobody's, so nothing in it has to be kept from being changed.
-    let there = Hands { walls: harness.policy.Policy { root: copy.clone(), protected_paths: [], only_change: .None, ..h.walls.clone() }, skills: "", ..h.clone() }
+    // The copy is nobody's, so nothing in it has to be kept from being changed, and it lies among the harness's own things.
+    let there = Hands { walls: harness.policy.Policy { root: copy.clone(), apart: [], protected_paths: [], only_change: .None, ..h.walls.clone() }, skills: "", ..h.clone() }
     // What the owner forbids, a check can't do either.
     if there.refusal(.RunCommand { program: command[0].clone(), args: command[1..].to_vec() }) is .Some(why) { return unclear(why) }
     if !there.finds(command[0]) { return unclear("There is no program `${command[0]}` here, so nothing was checked.") }
@@ -196,7 +196,8 @@ priv fn most_telling(said: str) -> str {
     "...${text[from..]}"
 }
 
-/// Lays the owner's files over a copy. They win, so whoever did the work can't have changed what judges it.
+/// Lays the owner's files over a copy. They win, so whoever did the work can't have changed what judges it. A link of the owner's
+/// to a file stands for what is in that file now, which may be something that grows while the agent works.
 pub fn lay_over(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     for e in std.sys.Fs.list(from)? {
         let (a, b) = ("$from/${e.name}", "$to/${e.name}")
@@ -208,7 +209,7 @@ pub fn lay_over(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError
             lay_over(a, b)?
         } else {
             if there is .Some(_) { std.sys.Fs.remove_tree(b)? }
-            let _ = std.sys.Fs.copy_file_with(a, b, std.sys.CopyOptions {})?
+            let _ = std.sys.Fs.copy_file_with(if e.kind is .Symlink { std.sys.Fs.resolve(a)? } else { a }, b, std.sys.CopyOptions {})?
         }
     }
 }

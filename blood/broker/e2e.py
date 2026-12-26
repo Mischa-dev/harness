@@ -393,7 +393,7 @@ class Ported(Case):
         self.assertEqual(b.call(method="GET", body=None).status, 200)
         self.assertEqual(p.requests[0].get("content-length"), [])
 
-        for i, method in enumerate(["PUT", "PATCH", "DELETE"]):
+        for i, method in enumerate(["PUT", "PATCH", "DELETE", "REPORT"]):
             self.assertEqual(b.call(method=method).status, 200)
             self.assertTrue(p.requests[i + 1].line.startswith(method + " /"), p.requests[i + 1].line)
 

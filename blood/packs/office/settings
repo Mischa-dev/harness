@@ -1,0 +1,3 @@
+# The program that reads and changes documents. It runs in the sandbox, without a network.
+run /skills/documents/office
+# `setup.py mail` and `setup.py calendar` add the rest: server mail, server post, and the part `diary`.
