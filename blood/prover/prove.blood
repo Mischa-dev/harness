@@ -74,7 +74,7 @@ priv fn unpacked<T: bind.Pack>(line: [u8]) -> T fails { Cannot } {
     bind.Pack.unpack(bytes, mut r) catch { _ => fail wrong }
 }
 
-priv fn write_down(e: harness.core.Event) needs { std.sys.Stdio } { std.sys.Stdio.write_out("${std.enc.base64_str(harness.agent.letter(e).view_of(), .Standard)}\n") ?? () }
+priv fn write_down(e: harness.core.Event) needs { std.sys.Stdio } { std.sys.Stdio.write_out("${std.enc.base64_str(harness.agent.letter([e.clone()]).view_of(), .Standard)}\n") ?? () }
 
 /// What is never part of the work: the history, and what tools make for themselves. It isn't in the copies either, so
 /// nothing can hide in there and change what a check finds.

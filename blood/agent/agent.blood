@@ -165,7 +165,7 @@ fn Agent.letters(mut a: Agent) -> Vec<harness.core.Event> needs { harness.store.
     let out: Vec<harness.core.Event> = []
     for l in harness.store.Shelf.letters(a.last.head.key, a.took)? {
         a.took = l.0
-        if unpack_event(l.1.view_of()) is .Some(e) { out.push(e) }
+        out.append_move(unpack_events(l.1.view_of()))
     }
     out
 }
@@ -173,21 +173,25 @@ fn Agent.letters(mut a: Agent) -> Vec<harness.core.Event> needs { harness.store.
 /// Sends something to an agent. Once this returns, it will arrive, and only once. False if there is no
 /// such agent.
 pub fn send(to: str, event: harness.core.Event) -> bool needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
-    harness.store.Shelf.leave(to, std.num.max<i64>(std.sys.Clock.wall().ns / 1_000_000, 1).to_u64(), letter(event))?
+    harness.store.Shelf.leave(to, std.num.max<i64>(std.sys.Clock.wall().ns / 1_000_000, 1).to_u64(), letter([event.clone()]))?
 }
 
-pub fn letter(event: harness.core.Event) -> std.bytes.Bytes {
+/// What belongs together goes into one letter, one after the other, so that nobody ever gets half of it.
+pub fn letter(events: [harness.core.Event]) -> std.bytes.Bytes {
     let out = std.buf.new<u8>()
-    bind.Pack.pack(event, mut out)
+    for e in events { bind.Pack.pack(e, mut out) }
     let b = std.bytes.Bytes.new()
     b.push_bytes(out.view_of())
     b
 }
 
-pub fn unpack_event(bytes: [u8]) -> Option<harness.core.Event> {
-    let r: Option<bind.Reader> = try bind.reader_with_limit(bytes, bytes.len())
-    let .Some(r) = r else { return .None }
-    try bind.Pack.unpack(bytes, mut r)
+pub fn unpack_events(bytes: [u8]) -> Vec<harness.core.Event> {
+    let out: Vec<harness.core.Event> = []
+    try {
+        let r = bind.reader_with_limit(bytes, bytes.len())?
+        while r.at < bytes.len() { out.push(bind.Pack.unpack(bytes, mut r)?) }
+    } catch { _ => {} }
+    out
 }
 
 /// How many things have happened to `name`.

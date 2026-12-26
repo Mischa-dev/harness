@@ -149,9 +149,8 @@ fn Client.obey(mut c: Client, line: str) -> bool needs { Office, std.sys.Clock }
     let key = "${std.sys.Clock.wall().ns}-${c.token}-${c.sent}"
     if names_in(ask, "to") is .Some(names) {
         if ask.get_view("files") is .Some(_) { c.say("", "{\"trouble\":\"files go to one agent at a time\"}"); return true }
-        let count: u64 = 0
-        for e in harness.agent.events_in(ask, key) { count = Office.post(names, e) }
-        c.say("", "{\"sent\":$count}")
+        let all = harness.agent.events_in(ask, key)
+        c.say("", "{\"sent\":${if all.is_empty() { 0 } else { Office.post(names, all) }}}")
         return true
     }
     let gone = harness.own.text(ask, "remove")

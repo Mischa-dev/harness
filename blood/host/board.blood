@@ -178,8 +178,8 @@ pub shareable service Office {
     fn add(name: str)
     /// Takes in many with one flush. Answers how many are new.
     fn add_all(names: [str]) -> u64
-    /// The same letter for each of them. It is on disk when this returns. Answers how many there are.
-    fn post(names: [str], event: harness.core.Event) -> u64
+    /// The same letter for each of them. It is on disk when this returns, all of it or nothing. Answers how many there are.
+    fn post(names: [str], events: [harness.core.Event]) -> u64
     /// Keeps what a client sends along. When something is wrong with it, the second is what.
     /// Who may reach the agents from elsewhere.
     fn people() -> People fails { harness.settings.Problem }
@@ -415,10 +415,10 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
     }
     fn add(name: str) { let _ = take_all(root, board, [name.clone()]) }
     fn add_all(names: [str]) -> u64 { take_all(root, board, names) }
-    fn post(names: [str], event: harness.core.Event) -> u64 {
+    fn post(names: [str], events: [harness.core.Event]) -> u64 {
         let now = std.num.max<i64>(std.sys.Clock.wall().ns / 1_000_000, 1).to_u64()
-        let count = harness.store.Shelf.leave_all(names, now, harness.agent.letter(event)) catch { _ => 0 }
-        board.with_mutex { mut b => if !b.places.is_empty() { for n in names { b.letter_for(n, is_urgent(event), event is .Halted) } } }
+        let count = harness.store.Shelf.leave_all(names, now, harness.agent.letter(events)) catch { _ => 0 }
+        board.with_mutex { mut b => if !b.places.is_empty() { for n in names { b.letter_for(n, events.any({ e => is_urgent(e) }), events.any({ e => e is .Halted })) } } }
         bell.wake()
         count
     }
