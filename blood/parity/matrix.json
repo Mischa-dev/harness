@@ -6101,6 +6101,7 @@
     "interface": "quiet 22:00-08:00; unasked_per_day 5; the part urgent",
     "test": [
      "full/everyday.py::test_the_night_is_quiet_in_the_zone_of_the_owner",
+     "full/channels.py::test_the_owner_s_own_account_is_no_way_around_the_night",
      "agent/live_tests.blood::words nobody asked for are kept for the morning, as one message",
      "core/apply_tests.blood::what nobody asked for waits out the night, and past the allowance until morning",
      "exam/scenarios/night.scenario",
