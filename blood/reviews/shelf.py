@@ -104,6 +104,17 @@ def test_a_new_yes_after_a_kill_leaves_only_the_new_mark():
         out = s.part("update", "dice", yes="yes\n"); assert len(s.mark("ada", "dice").split()) == 1, (out, s.mark("ada", "dice"))
     finally: s.close()
 
+def test_an_old_package_isnt_taken_for_a_new_version():
+    s = _Shelves()
+    try:
+        s.write("dice.js", _script(says="old")); s.part("publish", "dice.js", "--to", "tools"); s.write("dice.js", _script(says="mended")); s.part("publish", "dice.js", "--to", "tools")
+        s.part("shelf", "add", "tools"); s.part("add", "dice@1.0.0", yes="yes\n"); s.part("update", "dice", yes="yes\n"); assert "mended" in s.read("parts/dice.js")
+        # The files of 1.0.0 with their own sum, under another number. `package` inside still says 1.0.0.
+        index = open(s.there + "/tools/index").read(); at = index.index("package dice"); one = index[at:index.index("package dice", at + 5)]
+        open(s.there + "/tools/index", "a").write(one.replace("version 1.0.0", "version 1.0.2")); shutil.copy(s.there + "/tools/dice-1.0.0.tar", s.there + "/tools/dice-1.0.2.tar")
+        out = subprocess.run([BIN + "/harness", "part", "update", "dice"], env=s.h.env, cwd=s.there, input="yes\n", capture_output=True, text=True); assert "mended" in s.read("parts/dice.js"), out
+    finally: s.close()
+
 if __name__ == "__main__":
     import e2e
     e2e.main({n: f for n, f in globals().items() if getattr(f, "__module__", "") == "__main__"}, sys.argv[1:])
