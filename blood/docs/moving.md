@@ -39,9 +39,31 @@ Nothing is taken over by itself. The earlier versions stay as they are, and both
 | Conversations from before | Not carried over |
 | `phone/` of an earlier version of this one | `harness phone` moves it to `channels/telegram/` and `people` by itself |
 
+## A backup
+
+`harness backup FILE` puts all that your agents know and are into one file, while they go on. `harness restore FILE` makes a home from it, here or on another machine.
+
+It has the settings, who they are, skills, parts, channels, the files of conversations, and every life with all that ever happened in it. `tar tf FILE` lists it. Only you can read the file. It is written beside its place, read again from start to end, and only then gets its name, so a backup that was cut off never takes the place of a good one. A file with that name that isn't a backup stays as it is.
+
+What isn't in it is named each time:
+
+- **Keys and secrets**: all in `keys/`, what `key_file` and `secret_file` name, what a channel keeps for nobody else to read, and the values in `env` in `servers`. `--with-keys` takes them, and then whoever has the file can use them. A secret that somebody wrote anywhere else, such as in `args` or in a message to an agent, is in it. Nothing can recognize those.
+- **`files/`**, where agents work, as it can be large and is often a repository of its own. `--with-files` takes it. A folder elsewhere that `files` in the settings names never is.
+- What `/undo` keeps, messages that were just on their way to a channel, logs, links, and anything in the home that isn't the harness's.
+
+`restore` reads all of the file before it touches anything. If one byte is wrong it says so and changes nothing. It refuses while the harness runs and where there is a home already. With `--replace` the old one is put aside, and its new name is shown. You take it away yourself.
+
+The world went on since the backup, and nobody who comes back knows how. So nothing that was open goes on by itself:
+
+- What an agent was in the middle of ends there: a turn, a payment that waited for your yes, workers, letters it hadn't opened. `restore` lists it, the agent has it as a note, and it is told to ask you before it does any of it again. Of a stranger's messages you only see how many.
+- What comes again, such as every morning at eight, comes next time. What should have come once since then is paused, and `harness reminders` shows it. What you had paused stays so.
+- Agents know nothing of what happened after the backup. If the old home still runs somewhere, stop it, or both do what is planned.
+
+For a backup every night, `cron` or a timer of systemd can call it with the same name each time. The harness has none of its own.
+
 ## To another machine
 
-A life is the folder `store/` and her own folder in `agents/`, with `kept/` in it, where the files of her conversations are. Stop the harness, copy the whole home, and start it there. Without `kept/` she goes on, and is told that a picture isn't there any more. There is no command that takes one agent out of a home.
+`harness backup FILE --with-keys --with-files`, and `harness restore FILE` there. Or stop the harness and copy the home as it is. A life is the folder `store/` and her own folder in `agents/`, with `kept/` in it, where the files of her conversations are. Without `kept/` she goes on, and is told that a picture isn't there any more. There is no command that takes one agent out of a home.
 
 ## From the Rust runtime in particular
 

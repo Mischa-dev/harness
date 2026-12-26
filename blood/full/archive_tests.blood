@@ -1,0 +1,49 @@
+namespace harness.full
+
+priv fn packed(items: Vec<(str, str)>) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write("/a", [])?
+    let p = Pack { path: "/a", sum: .new() }
+    for (path, text) in items { p.add(path, 0o640, text == "", std.bytes.of_str(text))? }
+    p.seal()?
+    std.sys.Fs.read("/a")?
+}
+
+priv fn unpacked() -> str needs { std.sys.Fs } {
+    let out = ""
+    try { each_item("/a") { i => out.push("${i.path} ${i.mode} ${i.folder} ${std.text.from_utf8_lossy(i.bytes.view_of())}|") }? } catch { Oops { .. } => { return "damaged" }, _ => { return "no file" } }
+    out
+}
+
+test "what goes in comes out" {
+    provide { std.sys.MemFs } {
+        let deep = "home/${"very-long/".repeat(20)}ü.txt"
+        let bytes = packed([("home/a", ""), ("home/a/b", "x".repeat(512)), (deep.clone(), "y"), ("home/e", "ü\n")])?
+        assert bytes.len() % 512 == 0
+        assert unpacked() == "home/a 416 true |home/a/b 416 false ${"x".repeat(512)}|$deep 416 false y|home/e 416 false ü\n|"
+    }
+}
+
+test "any byte that changed and any end that is missing is noticed" {
+    provide { std.sys.MemFs } {
+        let bytes = packed([("home/a", "some words"), ("home/b", "more")])?
+        // All but the two empty blocks at the end, which say nothing.
+        for i in 0..bytes.len() - 1_024 {
+            let broken = bytes.clone()
+            broken[i] = broken[i] ^ 1
+            std.sys.Fs.write("/a", broken)?
+            // The rest of the block with the sum in it isn't looked at.
+            if unpacked() != "damaged" { assert i >= bytes.len() - 1_024 - 512 + 65 || i >= bytes.len() - 2_048 && i < bytes.len() - 1_536 }
+        }
+        for n in [0u64, 100, 511, 512, 600, 1_024, 2_048, 2_560, 3_000] {
+            let short: Vec<u8> = bytes[..n].to_vec()
+            std.sys.Fs.write("/a", short)?
+            assert unpacked() == "damaged"
+        }
+    }
+}
+
+test "nothing gets out of the folder" {
+    provide { std.sys.MemFs } {
+        for path in ["/etc/x", "home/../x", "..", "home//x", "./x", "home/."] { let _ = packed([(path.clone(), "x")])?; assert unpacked() == "damaged" }
+    }
+}

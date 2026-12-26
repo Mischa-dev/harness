@@ -204,6 +204,11 @@ MUTANTS = [
     ("cron comes every minute", "cron.blood", "    for k in 1..5u64 { if c.minutes & (c.minutes >> k) != 0 { return .None } }\n", ""),
     ("a pause makes up for what was missed", "next.blood", "let at = if !yes && d.at <= s.at", "let at = if false"),
     ("a pause survives being called off", "next.blood", "    s.parts.paused.retain { d => d.key != key }\n", ""),
+    ("what came due since the backup comes at once", "agent/revive.blood", "        out.push(.Planned { due: d.clone() })\n        out.push(.Suspended { key: d.key.clone(), yes: true })\n", "        out.push(.Planned { due: d.clone() })\n"),
+    ("a life from a backup goes on with what it had begun", "agent/revive.blood", "    out.push(.Parted { from: \"\" })\n", ""),
+    ("a life from a backup hears a stranger's words", "agent/revive.blood", "if trust == .Outside { outside += 1 }", "if false { outside += 1 }"),
+    ("a damaged backup is taken", "full/archive.blood", ".trim() != std.enc.hex_str(sum.finish())", ".len() != 65"),
+    ("a backup can write anywhere", "full/archive.blood", " || !is_inside(name)", ""),
 ]
 
 

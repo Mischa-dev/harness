@@ -28,6 +28,8 @@ harness servers NAME          ask an MCP server for its tools, so you can allow 
 harness new NAME [PACK]       another agent, from the folder PACK if you give one
 harness import FOLDER [NAME]  make an agent from one of Hermes or OpenClaw: ~/.hermes or ~/.openclaw
 harness copy NAME NEW         try something out on a copy, --before WORDS to go back to before you said them
+harness backup FILE           all that they are and know in one file, without the keys, while they go on
+harness restore FILE          a home from it. What came due since then doesn't come all at once
 harness remove NAME           erase its life for good: all it ever heard, said and noted
 
 harness check                 look for mistakes in the settings
@@ -61,7 +63,7 @@ pub fn main() -> u8 {
             // These two run in a process of their own and never look at the home, so they are where the most of them is already.
             if command == "hook" { become("webhook", args.clone())? }
             if command == "--version" || command == "-V" || command == "version" { say("harness $VERSION\n"); return 0 }
-            if command == "page" { become("harness-part", args.clone())? }
+            if command == "page" || command == "restore" { become("harness-part", args.clone())? }
             let made = std.sys.Fs.exists("$root/settings")?
             if command == "" { command = if std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) { "chat" } else { "status" } }
             if command == "completion" || command == "init" || command == "help" && given == 2 { become("chat", args.clone())? }
@@ -87,7 +89,7 @@ pub fn main() -> u8 {
                 "part" => return part(args)?
                 // `harness part set` is another one, and both end up in the same program.
                 "set" => { let more: Vec<str> = ["settings"]; for a in args[1..] { more.push(a.clone()) }; become("harness-part", more)? }
-                "copy" | "reminders" => become("harness-part", args.clone())?
+                "copy" | "reminders" | "backup" => become("harness-part", args.clone())?
                 "import" if given == 2 || given == 3 => become("harness-part", args.clone())?
                 "proof" => become("harness-prove", args.clone())?
                 "check" if given == 1 => become("harness-part", ["check-home"])?

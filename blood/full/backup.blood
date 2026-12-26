@@ -1,0 +1,268 @@
+/// `harness backup FILE` and `harness restore FILE`: all of a home in one file, taken while it runs, and a home made from it.
+///
+/// `tar tf FILE` lists what is in it: `home/` has the files, and `lives/` what the store has, one life after the other. The store
+/// itself isn't in it, because it changes under whoever copies it.
+namespace harness.full
+
+const BACKUP: str = """
+harness backup FILE [--with-keys] [--with-files]   all that your agents know and are, in one file, while they go on
+harness restore FILE [--replace]                   a home from it. --replace puts the one that is there aside
+"""
+
+/// What of a home is taken. Anything else in there is somebody else's, or made again.
+const WHOLE_HOME: [str; 7] = ["settings", "broker.settings", "servers", "people", "agents", "parts", "channels"]
+/// So many bytes of a life are one thing in the backup.
+const CHUNK: u64 = 4_194_304
+
+/// A backup that is being made.
+struct Bag {
+    pack: Pack
+    root: str
+    keys: bool
+    files: bool
+    /// Files that hold a secret, by their full path.
+    secret: Vec<str>
+    /// What isn't in it, and why, each a line.
+    left: Vec<str> = []
+    left_keys: Vec<str> = []
+}
+
+fn backup_command(root: str, given: Vec<str>) needs { Machine } fails { std.sys.IoError, Oops } {
+    let args = given.clone()
+    let keys = take_flag(mut args, "--with-keys")
+    let files = take_flag(mut args, "--with-files")
+    if args.len() != 1 || args[0].starts_with("-") { fail oops(BACKUP.trim()) }
+    let to = args[0].clone()
+    // One of yesterday may be replaced by one of today, and nothing else is.
+    if std.sys.Fs.exists(to)? && !is_backup(to) { fail oops("$to is there and isn't a backup, so it stays as it is.") }
+    let draft = "$to.part-${std.sys.Clock.wall().ns}"
+    harness.line.put_secret(draft, "")?
+    errdefer { let _ = try std.sys.Fs.remove(draft) }
+    let bag = Bag { pack: Pack { path: draft.clone(), sum: .new() }, root: root.clone(), keys, files, secret: secrets_of(root) }
+    let agents = harness.host.agents_in(root)?
+    bag.pack.add("about", 0o600, false, std.bytes.of_str("{\"harness_backup\":1,\"made\":${now()},\"program\":\"$VERSION\",\"agents\":${std.json.encode(agents)},\"keys\":$keys,\"files\":$files}\n"))?
+    // Lives first: a file that one of them speaks of is there before it does.
+    let stores: Vec<str> = [harness.host.store_of(root)]
+    for a in agents { let own = harness.host.store_with(root, a)?; if !stores.contains(own) { stores.push(own) } }
+    let lives: u64 = 0
+    for s in stores { bag.lives(s, mut lives)? }
+    for name in WHOLE_HOME { if std.sys.Fs.exists("$root/$name")? { bag.take(name)? } }
+    // The store is in it as lives. What starts with `harness.` is there while it runs, and what starts with a dot isn't finished.
+    for e in std.sys.Fs.list(root)? { if e.name != "store" && e.name != "keys" && !e.name.starts_with("harness.") && !e.name.starts_with(".") && !WHOLE_HOME.any({ n => n == e.name }) { bag.left.push("$root/${e.name}, which isn't the harness's") } }
+    if std.sys.Fs.exists("$root/keys")? { if keys { bag.take("keys")? } else { bag.left_keys.append_move([p[root.len() + 1..].clone() for p in files_below("$root/keys")?]) } }
+    for s in bag.secret { if !s.starts_with("$root/") { bag.left.push("$s, a key outside of $root") } }
+    bag.pack.add("left-out", 0o600, false, std.bytes.of_str(std.text.join(bag.left_keys, "\n")))?
+    bag.pack.seal()?
+    let size = bag.pack.size
+    // Read again from the start, since one that is broken helps nobody.
+    each_item(draft) { _ => }?
+    std.sys.Fs.rename(draft, to)?
+    say("${count_of(agents.len(), "agent")} in $to, ${size_of(size)}, and read again to be sure.\n")
+    if keys { say("The keys are in it. Whoever has this file can use them.\n") }
+    if !bag.left_keys.is_empty() { say("Left out, as they are keys (--with-keys takes them):\n"); for l in bag.left_keys { say("  ${plain(l)}\n") } }
+    if !bag.left.is_empty() { say("Left out:\n"); for l in bag.left { say("  ${plain(l)}\n") } }
+}
+
+fn take_flag(mut args: Vec<str>, name: str) -> bool {
+    let before = args.len()
+    args.retain { a => a != name }
+    args.len() < before
+}
+
+priv fn is_backup(path: str) -> bool needs { std.sys.Fs } {
+    let first: Option<std.bytes.Bytes> = try std.sys.Fs.read_regular_bounded(path, std.i64.MAX.to_u64())
+    first is .Some(b) && b.len() > BLOCK && std.text.from_utf8_lossy(b.view_of()[..6]) == "about\0" && std.text.from_utf8_lossy(b.view_of()[BLOCK..std.num.min<u64>(b.len(), BLOCK + 20)]).starts_with("{\"harness_backup\":")
+}
+
+priv fn size_of(n: u64) -> str { if n < 10_000 { "$n bytes" } else if n < 10_000_000 { "${n / 1_000} KB" } else { "${n / 1_000_000} MB" } }
+
+/// The files that settings name as holding a key or a secret.
+fn secrets_of(root: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let folders: Vec<str> = [root.clone()]
+    for e in std.sys.Fs.list("$root/channels") catch { _ => [] } { folders.push("$root/channels/${e.name}") }
+    for f in folders { for name in ["broker.settings", "settings"] {
+        let read: Option<Vec<u8>> = try std.sys.Fs.read("$f/$name")
+        for l in std.text.from_utf8_lossy(read ?? []).lines() {
+            for word in ["key_file ", "secret_file "] { if l.trim().starts_with(word) { let p = l.trim()[word.len()..].trim(); out.push(if p.starts_with("/") { p.clone() } else { "$f/$p" }) } }
+        }
+    } }
+    out
+}
+
+priv fn files_below(folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = []
+    for e in std.sys.Fs.list(folder)? { if e.kind is .Dir { out.append_move(files_below("$folder/${e.name}")?) } else { out.push("$folder/${e.name}") } }
+    out
+}
+
+/// Takes this file or folder, with all that is in it and should be.
+priv fn Bag.take(mut b: Bag, path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let full = "${b.root}/$path"
+    let is = std.sys.Fs.stat(full)?
+    let words = path.split("/")
+    let name = words[words.len() - 1].clone()
+    match std.sys.Fs.lstat(full)?.kind {
+        .Dir => {
+            b.pack.add("home/$path", is.mode.to_u32() & 0o777, true, [])?
+            // What an agent's folder has besides who it is: its work, what was changed there, its own store, and messages on their way.
+            if words.len() == 3 && words[0] == "agents" {
+                if name == "files" && !b.files { let all = files_below(full)?; if !all.is_empty() { b.left.push("${count_of(all.len(), "file")} that ${words[1]} works with, in $full (--with-files takes them)") }; return }
+                if name == "back" || name == "store" || name == "out" || name == "mail" { return }
+            }
+            for e in std.sys.Fs.list(full)? { b.take("$path/${e.name}")? }
+        }
+        .File => {
+            if name.ends_with(".log") || name.ends_with(".lock") || name.starts_with(".draft-") { return }
+            // Whatever a channel keeps for nobody else to read is one too, such as the number for pairing.
+            if !b.keys && (b.secret.contains(full) || words[0] == "channels" && is.mode & 0o077 == 0) { b.left_keys.push(path.clone()); return }
+            let bytes = std.sys.Fs.read(full)?
+            if path == "servers" && !b.keys { b.pack.add("home/servers", is.mode.to_u32() & 0o777, false, std.bytes.of_str(b.without_values(std.text.from_utf8_lossy(bytes))))?; return }
+            b.pack.add("home/$path", is.mode.to_u32() & 0o777, false, bytes)?
+            if words.len() == 3 && words[0] == "agents" && name == "settings" {
+                for l in std.text.from_utf8_lossy(bytes).lines() { if l.trim().starts_with("files ") { b.left.push("What ${words[1]} works with in ${l.trim()[6..].trim()}") } }
+            }
+        }
+        .Symlink => b.left.push("The link $full")
+        _ => {}
+    }
+}
+
+/// The list of MCP servers may have a key right in it, as the value of a variable.
+priv fn Bag.without_values(mut b: Bag, text: str) -> str {
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(text)
+    let .Some(v) = parsed else { return text.clone() }
+    for s in harness.parts.items(v, "servers") {
+        let found = false
+        if s.get_view("env") is .Some(.Object { keys, values }) { for i in 0..keys.len() { found = found || values.get(i).as_str() != .Some("") } }
+        for e in harness.parts.strings(s, "env") { found = found || e.contains("=") }
+        if found { b.left_keys.push("the values in `env` of the server ${harness.own.text(s, "name")}, in servers") }
+    }
+    "${std.json.encode(emptied(v, false))}\n"
+}
+
+/// The same without what `env` says about each name.
+priv fn emptied(v: std.json.Value, is_env: bool) -> std.json.Value {
+    match v {
+        .Object { keys, values } => {
+            let (k, all) = (std.buf.new<str>(), std.buf.new<std.json.Value>())
+            for i in 0..keys.len() { k.push(keys.get(i).clone()); all.push(if is_env { .Str { value: "" } } else { emptied(values.get(i), keys.get(i) == "env") }) }
+            .Object { keys: k, values: all }
+        }
+        .List { items } => {
+            let all = std.buf.new<std.json.Value>()
+            for i in 0..items.len() { all.push(emptied(items.get(i), is_env)) }
+            .List { items: all }
+        }
+        .Str { value } if is_env => .Str { value: value[..value.find("=") ?? value.len()].clone() }
+        other => other.clone()
+    }
+}
+
+/// Every life in this store: a line about whose it is, then its records and its letters.
+priv fn Bag.lives(mut b: Bag, folder: str, mut n: u64) needs { std.sys.Fs } fails { std.sys.IoError, Oops } {
+    if !std.sys.Fs.exists("$folder/table")? { return }
+    let store = harness.store.look_at(folder) catch { harness.store.Corrupt { at } => fail oops("The store is damaged at $at, so there is no backup of it."), e => fail e }
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } {
+        let names = harness.store.Shelf.names(std.u32.MAX.to_u64())?
+        names.sort()
+        for name in names {
+            let .Some(s) = harness.agent.save_life(name)? else { continue }
+            n += 1
+            let at = "lives/$n"
+            b.pack.add("$at/who", 0o600, false, std.bytes.of_str("{\"name\":${std.json.encode(name)},\"store\":${std.json.encode(folder[b.root.len() + 1..])}}"))?
+            let (body, piece) = (std.bytes.Bytes.new(), 0u64)
+            for p in s.life {
+                framed(mut body, p.before, p.body.view_of())
+                if body.len() >= CHUNK { piece += 1; b.pack.add("$at/life-$piece", 0o600, false, body)?; body.clear() }
+            }
+            if body.len() > 0 { b.pack.add("$at/life-${piece + 1}", 0o600, false, body)?; body.clear() }
+            for l in s.letters { framed(mut body, 0, l.view_of()) }
+            if body.len() > 0 { b.pack.add("$at/letters", 0o600, false, body)? }
+        }
+    }
+}
+
+priv fn framed(mut out: std.bytes.Bytes, before: u32, body: [u8]) { out.push_u32_le(before); out.push_u32_le(body.len.to_u32()); out.push_bytes(body) }
+
+priv fn unframed(bytes: std.bytes.Bytes) -> Vec<harness.store.Past> fails { Oops } {
+    let out: Vec<harness.store.Past> = []
+    let at: u64 = 0
+    while at < bytes.len() {
+        if at + 8 > bytes.len() { fail oops(DAMAGED) }
+        let long = std.bytes.load_u32_le(bytes.view_of(), at + 4).to_u64()
+        if at + 8 + long > bytes.len() { fail oops(DAMAGED) }
+        let body = std.bytes.Bytes.new()
+        body.push_bytes(bytes.view_of()[at + 8..at + 8 + long])
+        out.push(.{ before: std.bytes.load_u32_le(bytes.view_of(), at), body })
+        at += 8 + long
+    }
+    out
+}
+
+fn restore_command(root: str, given: Vec<str>) needs { Machine } fails { std.sys.IoError, Oops } {
+    let args = given.clone()
+    let replace = take_flag(mut args, "--replace")
+    if args.len() != 1 || args[0].starts_with("-") { fail oops(BACKUP.trim()) }
+    let from = args[0].clone()
+    if answers(socket_of(root)) { fail oops("The harness is running. Stop it first: harness stop") }
+    // All of it once, before anything is touched.
+    let about: Option<std.json.Value> = .None
+    each_item(from) { i => if i.path == "about" { about = try std.json.Value.parse(std.text.from_utf8_lossy(i.bytes.view_of())) } }?
+    let .Some(about) = about else { fail oops(DAMAGED) }
+    if harness.own.number(about, "harness_backup") != .Some(1) { fail oops("This backup is from a newer version of this program. Nothing was changed.") }
+    let made = harness.own.number(about, "made") ?? 0
+    let there = std.sys.Fs.exists(root)? && !std.sys.Fs.list(root)?.is_empty()
+    if there && !replace { fail oops("There is something in $root already. `harness restore FILE --replace` puts it aside, and takes nothing away.") }
+
+    // It is made beside the old one and gets its name when it is whole.
+    let new = "$root.new-${now()}"
+    std.sys.Fs.create_dir_mode(new, harness.line.PRIVATE)?
+    errdefer { let _ = try std.sys.Fs.remove_tree(new) }
+    let (lives, missing): (Vec<(harness.agent.Saved, str)>, Vec<str>) = ([], [])
+    each_item(from) { i =>
+        if i.path.starts_with("home/") { put_back("$new/${i.path[5..]}", i)? } else if i.path == "left-out" { missing = [l.clone() for l in std.text.from_utf8_lossy(i.bytes.view_of()).lines() if l != ""] } else if i.path.ends_with("/who") {
+            let v: Option<std.json.Value> = try std.json.Value.parse(std.text.from_utf8_lossy(i.bytes.view_of()))
+            let v = v ?? { fail oops(DAMAGED) }
+            lives.push((harness.agent.Saved { name: harness.own.text(v, "name"), life: [], letters: [] }, harness.own.text(v, "store")))
+        } else if i.path.starts_with("lives/") {
+            let last = lives.len()
+            if last == 0 { fail oops(DAMAGED) }
+            for p in unframed(i.bytes)? { if i.path.ends_with("/letters") { lives[last - 1].0.letters.push(p.body.clone()) } else { lives[last - 1].0.life.push(.{ before: p.before, body: p.body.clone() }) } }
+        }
+    }?
+    let open: Vec<(str, Vec<str>)> = []
+    for (saved, store) in lives { let found = bring_back(new, saved, store, made)?; if !found.is_empty() { open.push((saved.name.clone(), found)) } }
+    let aside = "$root.before-${now()}"
+    if there { std.sys.Fs.rename(root, aside)? } else if std.sys.Fs.exists(root)? { std.sys.Fs.remove_tree(root)? }
+    std.sys.Fs.rename(new, root)?
+
+    say("${count_of(harness.host.agents_in(root)?.len(), "agent")} from ${harness.core.clock_text(made)} UTC in $root.\n")
+    if there { say("What was there before is in $aside.\n") }
+    for (name, found) in open { say("\n${plain(name)} doesn't go on by itself with what was open then, as it may have been done since. It knows, and asks you:\n"); for l in found { say("  ${plain(l)}\n") } }
+    if !missing.is_empty() { say("\nThese keys weren't in it. Put them back in $root, with only you able to read them. `harness key` asks for the one of the model:\n"); for m in missing { say("  ${plain(m)}\n") } }
+    say("\nIf the home this came from still runs somewhere, stop it there. Two of them would both do what is planned.\nStart it with `harness up`, and see what is planned with `harness reminders`.\n")
+}
+
+priv fn put_back(path: str, i: Item) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if i.folder { std.sys.Fs.create_dir_mode(path, i.mode | 0o700)?; return }
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, i.mode | 0o600)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, i.bytes.view_of())?
+    std.sys.Fs.sync(fd, .Ordered)?
+}
+
+/// Gives somebody their life back, in the store where they had it.
+priv fn bring_back(root: str, saved: harness.agent.Saved, folder: str, made: i64) -> Vec<str> needs { Machine } fails { std.sys.IoError, Oops } {
+    let boss = harness.core.kind_of(harness.core.boss_of(saved.name))
+    if !harness.core.is_agent(harness.core.boss_of(saved.name)) || folder != "store" && folder != "agents/$boss/store" { fail oops(DAMAGED) }
+    // One with a mistake in its settings has no clock here, and comes back all the same.
+    let offset: i32 = try { harness.home.Home.read(root)?.agent(harness.core.boss_of(saved.name), now())?.rules.offset } catch { _ => 0 }
+    std.sys.Fs.make_dir_all("$root/$folder")?
+    let store = harness.store.take_out("$root/$folder") catch { harness.store.Busy {} => fail oops("The new store can't be written. Nothing was changed."), harness.store.Corrupt { .. } => fail oops("The new store can't be written. Nothing was changed."), e => fail e }
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } {
+        harness.agent.revive(saved, made, now(), offset) catch { harness.agent.Unreadable {} => fail oops("The life of ${plain(saved.name)} is from a newer version of this program. Nothing was changed."), e => fail e } ?? { fail oops(DAMAGED) }
+    }
+}
