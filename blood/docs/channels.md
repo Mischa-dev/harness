@@ -153,7 +153,7 @@ The program is started with these, and with nothing of the owner's environment:
 ← {"key":"41","kept":"pigeon:7 41"}          it is on disk, and the other side may forget it
 ← {"key":"41","dropped":"pigeon:7 41"}       nobody reads this account
 ← {"key":"41","trouble":"why"}               it will never be taken. Go on with the next one
-← {"key":"41","trouble":"why","later":true}  bring it again in a while
+← {"key":"41","trouble":"why","later":true}  bring it again in a while, such as when the owner's settings have a mistake
 → {"by":"pigeon:7","key":"42","answer":12,"yes":true}
 ← {"key":"42","question":12,"open":true}     bring it again until it isn't open
 → {"by":"pigeon:7","key":"43","stop":true}   or `resume`
@@ -181,7 +181,7 @@ The program is started with these, and with nothing of the owner's environment:
 - Up to 32 come at once, or 1 MB of them, and the next when you said what came of those.
 - If something waits and you say nothing for 10 minutes, you are started again. `later` counts as saying something.
 
-**What isn't in this list is refused**, with `trouble` and why: other words, fields that nobody knows, a field twice, another channel's name, agents that people don't reach there. More than 20 lines a second wait, after 200 at once.
+**What isn't in this list is refused**, with `trouble` and why: other words, fields that nobody knows, a field twice, another channel's name, agents that people don't reach there. More than 20 lines a second wait, after 200 at once, and each 256 KB of a line count as one more. A line has at most 200,000 things in it, counted by its commas and brackets.
 
 ## One in Python
 

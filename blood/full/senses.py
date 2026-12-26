@@ -106,6 +106,15 @@ def test_whoever_asks_once_hears_what_went_wrong_and_what_it_waits_for():
             assert (os.path.exists(f"{h.path}/../{name}/settings") != bool(code)) and ("There is something in" in out.stderr) == bool(code), out
     finally: h.close()
 
+def test_an_answer_without_an_end_is_no_reason_to_make_the_talk_shorter():
+    first = []
+    def brain(a):
+        if first: return say("I heard it all" if "END OF IT" in said_now(a) and "the middle" in said_now(a) else "SOMETHING IS MISSING")
+        first.append(1); return say("la " * 6_000_000)
+    h = Home(brain)
+    try: assert "I heard it all" in h.start().ask("word " * 3000 + "the middle " + "word " * 3000 + "END OF IT")
+    finally: h.close()
+
 def test_the_agent_can_look_at_pictures_and_forget_them():
     def brain(a):
         if "forget" in said_now(a): return say("gone") if any("have these words" in d for d in done(a)) else call("forget", words="zebra")

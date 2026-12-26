@@ -11,7 +11,7 @@ BREAKS = [
     ("anything may be urgent", "parts/urgent.js", "if (!all.some(w => has(args.text, w)))", "if (false)", "says_what_is_urgent"),
     ("a piece of a word is enough", "parts/urgent.js", "return t.includes(` ${w.replace(/[^a-z0-9\\u00c0-\\uffff]+/g, \" \").trim()} `)", "return t.includes(w)", "says_what_is_urgent"),
     ("what was brought at once comes once more", "parts/urgent.js", 'host.call("cancel", { key: HELD, sure: true }); return w.text', "return w.text", "says_what_is_urgent"),
-    ("a goal is never looked at again", "parts/goals.js", "g.look <= host.now() + 3600000", "false", "a_goal_comes"),
+    ("a goal is never looked at again", "parts/goals.js", '<= day(host.now(), host.look("me").offset)', '< ""', "a_goal_comes"),
     ("no quiet hours", "settings", "quiet 22:00-07:30", "quiet 22:00-22:01", "waits_for_the_morning"),
 ]
 if __name__ == "__main__":

@@ -1053,3 +1053,19 @@ The test for this was written to fail, and said that the part did what it should
 it is 2.2 MB, but then an agent waits while another one asks its model. It was the same at the end of phase one.
 
 **A new agent** costs 11,605 instructions instead of 12,329, and 11,694 in the baseline, since what an empty one is made of is written out once.
+
+## A plan, a box and an answer without an end
+
+**A plan first is a part and not a prompt.** Asked to plan before it changes anything, a model mostly does. `plan-first` is 40 lines that stand before each call and let through what is known to only look. A tool that comes later is refused until somebody names it, which is the right way around to be wrong. It needed nothing new in the harness.
+
+**In a container the sandbox needs less than people say.** What one finds on the web for bubblewrap in Docker is `--privileged` or `CAP_SYS_ADMIN`. Tried one by one, it needs five more system calls and a `/proc` that isn't covered up, and runs with no capability at all on a system that can't be written. A test takes the exceptions away and sees that a program is then refused, and not run without a sandbox.
+
+**A new home comes into being beside its place.** That is why an installation that is cut off leaves nothing. It is also why `~/.harness` itself can't be a volume, because a folder can't be put in the place of a mount. The volume is the folder above.
+
+**Ten holes in what we had just called done.** A second reviewer took the packaged channels and models apart. While an agent's settings had a mistake, every letter was told that it would never be taken, so the channel threw it away. A package called `main` took the owner's key `main` with it when it was removed. A line of 16 MB took 1.5 GB. An update that was cut off between two renames left a channel that nobody could start. We had a test for that one: it killed the program at each rename, by a count that `strace` keeps for each kind of call and not for all of them, so it never stood where it hurts.
+
+**Two words in a sentence of our own.** A provider that says "prompt is too long" gets a shorter conversation. We called an answer without an end "too long" as well, in our own words, and so a broken model made the agent forget. Now it is a broken answer, and another model is asked if there is one. Deciding by words is only safe for words that aren't ours.
+
+**The packs for every day, looked at by somebody who wants to break them.** 37 holes in what assistant, learning and teams promise. The worst: after an owner said no to a note, the next one under that key was kept without asking, also one with a stranger's words in it. A goal set in the evening for "tomorrow" came a day late. The bridge to a board set a task to done that somebody else had by then. Five attacks got nowhere.
+
+Two of its points were in the harness itself. An agent that writes to `telegram:7` and not to `owner` reached the owner at night, uncounted, because an address is a person like any other. Now it is told who that is. And "forget these words" looked for them as they are said. In what a part keeps, and in what a tool was called with, they stand as JSON writes them: a quote has a backslash before it, and a model may write `\u00fc` for a letter. There they stayed. Both had been true since phase one, and a search for the words by hand never found them, because we searched for words without a quote.

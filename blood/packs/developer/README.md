@@ -13,10 +13,11 @@ harness new dev packs/developer                       # or use an agent that you
 packs/developer/setup.py worktree dev ~/code/shop     # a copy, on the branch dev/work
 packs/developer/setup.py code dev                     # the language servers that you have
 packs/developer/setup.py check dev --tests "python3 -m unittest" --old-tests tests
+packs/developer/setup.py plan dev                     # a plan before it changes anything, when you want one
 harness restart
 ```
 
-Only the first two lines are needed. `harness new` also names the parts `developer` and `forge`. Leave both to `setup.py`, which gives them to the agent with what they need.
+Only the first two lines are needed. `harness new` also names the parts `developer`, `forge` and `plan-first`. Leave them to `setup.py`, which gives them to the agent with what they need.
 
 When it is done:
 
@@ -49,6 +50,14 @@ After an `edit` or `write` the agent is also told of errors that the language se
 For you, in the chat: `/checkpoints`, `/checkpoints 3`, `/back 3`, `/review` and `/review main...dev/work`. `/review` asks a model that knows nothing but the diff. What it finds has to stand in the diff. That says that the line exists, and not that the finding is right.
 
 The test runner knows unittest, pytest, `node --test`, jest, vitest, mocha, go, cargo, maven, gradle, phpunit, rspec, rake and make. For rake and make it can only count, and shows the end of what they said instead of a file and a line.
+
+## A plan first
+
+`plan: add a login` gets you a plan. Until you say `go`, the harness refuses every tool that could change something, for the agent and for its workers, scripts and parts. So it isn't up to the model to keep to it. `go, but keep the old name` is a yes as well, and `go through it again` isn't. `/plan` does it for all that follows, and `/plan off` ends it.
+
+Meanwhile it reads, looks at the history, asks the language server, sends workers to read, and writes to you. It can't run programs, not even your tests. If you have a tool of your own that only looks, name it: `harness part set plan-first also "dev__code, dev__checkpoint, dev__preview, shop__prices" dev`.
+
+It works for any agent: `harness part add packs/developer/parts/plan-first.js NAME`.
 
 ## Its work only counts when your tests hold
 

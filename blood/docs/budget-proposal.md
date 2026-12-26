@@ -2,7 +2,7 @@
 
 **Nothing in here is decided.** Nobody who works on this raises a budget. The limits in `tools/gate/budgets.json` are the ones from the end of phase one, or the first and provisional ones of programs that came later. `blood-gate` stays red until each row is answered: raise it, cut something, or live with red.
 
-Measured on 26 December 2026 with `python3 tools/gate.py --exact`, as the programs are shipped, against the fixed baseline `fbd3f19` and the end of phase one `42abb6d`. 47 of 50 counted limits hold.
+Measured on 26 December 2026 with `python3 tools/gate.py --exact`, as the programs are shipped, against the fixed baseline `fbd3f19` and the end of phase one `42abb6d`. 53 of 56 counted limits hold.
 
 | | Phase one | Now | Limit | Asked for |
 | --- | --- | --- | --- | --- |

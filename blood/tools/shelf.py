@@ -18,6 +18,7 @@ CHECKS = {
 # packs/developer has a setup.py that gives it to an agent. One of its parts gets its host from there, and a part and a skill have one name.
 APART = HERE / "packs/developer"
 THINGS = [(p, []) for p in sorted([*HERE.glob("packs/*/parts/*.js"), *HERE.glob("consumers/*/parts/*.js"), HERE / "checks/actions/witness.js", *HERE.glob("packs/*/skills/*")]) if APART not in p.parents]
+THINGS += [(APART / "parts/plan-first.js", [])]
 THINGS += [(HERE / "checks" / n, ["--kind", "check", "--about", about]) for n, about in CHECKS.items()]
 
 def shelf(tmp, *args):

@@ -76,6 +76,12 @@ def running():
     except OSError: return True
     finally: f.close()
 
+def awake():
+    h = link()
+    try: h.ask(show="agents")
+    except OSError: raise Wrong("the harness has to run for this, because the lives of the jobs are in its log. harness start") from None
+    return h
+
 def erase(lives, work):
     """Lives of jobs, and what the harness keeps to take back what they changed."""
     h, left = link(), []
@@ -96,8 +102,7 @@ def remove(work=False):
     b = board(); lives = [r["name"] for r in b.db.execute("select name from lives")]; agent, settings = v["agent"], f"{HOME}/agents/{v['agent']}/settings"
     clocks = v.get("clocks", [])
     if lives or clocks:
-        try: h = link(); h.ask(show="agents")
-        except OSError: raise Wrong("the harness has to run for this, because the lives of the jobs are in its log. harness start") from None
+        h = awake()
         for l in b.lives(): h.stop(l["name"])
         for c in clocks:
             try: h.ask(change="forget", of=agent, key="crew " + c)
@@ -148,9 +153,9 @@ def flow(c):
 def event(name, data, id_, only=None):
     """Starts every crew that waits for this event. The same id starts each a single time."""
     b, out = board(), []
-    for c in runner.crews(HOME):
+    for c in runner.crews(HOME, lambda e: b.notice(f"The event {name} ({id_[:80]}) came, and a crew can't be read: {e}.")):
         if not c.on or c.on["event"] != name or only and c.name not in only: continue
-        if any(str(at(data, k)) != v for k, v in c.on["if"].items()): continue
+        if any((x if isinstance(x := at(data, k), str) else json.dumps(x)) != v for k, v in c.on["if"].items()): continue
         given = {k: at(data, p) for k, p in c.on["gives"].items()}
         try: runner.fitting(HOME, c); out.append((c.name, *b.start(c, {k: v if isinstance(v, str) else json.dumps(v) for k, v in given.items() if v is not None}, source=f"the event {name}", once=f"event {name} {id_} {c.name}", outside=True)))
         except Wrong as e: b.notice(f"The event {name} ({id_[:80]}) didn't start {c.name}, because {e}."); out.append((c.name, 0, False))
@@ -229,7 +234,7 @@ def main(argv):
         text = sys.stdin.read(); data = json.loads(text or "{}"); import hashlib
         for c, run, new in event(rest[0], data, a.id or hashlib.sha256(text.encode()).hexdigest()) or [("", 0, False)]: print(f"{c}: " + (f"run {run}" + ("" if new else ", which was there already") if run else "it didn't start. The board says why") if c else f"No crew waits for {rest[0]}.")
     elif what == "clear":
-        b = board(); left = erase(b.clear(float(rest[0]) if rest else 30), a.with_work); print("Cleared." + (" Still there, because jobs made it:\n  " + "\n  ".join(left) if left else ""))
+        b = board(); awake(); left = b.clear(float(rest[0]) if rest else 30, lambda lives: erase(lives, a.with_work)); print("Cleared." + (" Still there, because jobs made it:\n  " + "\n  ".join(left) if left else ""))
     elif what == "run": carry(a.at_once, not a.terminal_only)
     elif what == "hook" and rest: board().close(); import hook; hook.serve(HOME, int(rest[0]), event)
     elif what == "workspace": board().close(); import workspace; workspace.serve(HOME)

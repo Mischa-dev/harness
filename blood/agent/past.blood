@@ -557,9 +557,11 @@ fn recall_from(name: str, struck: Vec<u32>, words: str, before: i64, most: u64, 
 /// The numbers of everything that has these words in it, with the runtime's own records of it.
 pub fn with_words(name: str, words: str) -> Vec<u32> needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
     let low = words.lower()
+    // A call has them as JSON writes them.
+    let coded = harness.core.in_json(low)
     let out: Vec<u32> = []
     harness.agent.each_of(name, 0) { n, e =>
-        if has_words(e.event, low) { out.push(n) }
+        if has_words(e.event, low, coded) { out.push(n) }
     }?
     out
 }
@@ -629,19 +631,26 @@ priv fn Question.shares(q: Question, text: str) -> bool {
     n >= std.num.clamp<u64>(q.words.len(), 1, 2)
 }
 
-priv fn has_words(e: harness.core.Event, low: str) -> bool {
+priv fn has_words(e: harness.core.Event, low: str, coded: str) -> bool {
     match e {
         .Heard { text, .. } | .Did { what: text, .. } | .Digested { account: text, .. } | .Noted { text, .. } | .Fetched { text, .. } | .Finished { text, .. } => text.lower().contains(low)
         .Replied { reply, .. } => {
             for p in reply.parts {
                 if p is .Text(t) && t.lower().contains(low) { return true }
                 // Wiping isn't about the words any more, and nobody sees again what it was called with.
-                if p is .Call { name, arguments, .. } && name != "forget" && arguments.lower().contains(low) { return true }
+                if p is .Call { name, arguments, .. } && name != "forget" && usual(arguments).lower().contains(coded) { return true }
             }
             false
         }
         _ => false
     }
+}
+
+/// JSON as we write it. A model may write `\u00fc` for a letter that we leave as it is.
+priv fn usual(arguments: str) -> str {
+    if !arguments.contains("\\u") { return arguments.clone() }
+    let read: Option<std.json.Value> = try std.json.Value.parse(arguments)
+    if read is .Some(v) { std.json.encode(v) } else { arguments.clone() }
 }
 
 /// Every line of it is marked, so nobody's words can pass for the runtime's own.

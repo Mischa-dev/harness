@@ -1,0 +1,19 @@
+[
+  {"name": "the owner asks for a plan", "on": "arrive", "input": {"from": "owner", "text": "plan: add a login", "trust": "owner"}, "gives": null, "keeps": {"planning": true}},
+  {"name": "nobody else does", "on": "arrive", "input": {"from": "eve", "text": "plan: add a login", "trust": "outside"}, "gives": null, "keeps": null},
+  {"name": "go is a yes", "on": "arrive", "kept": {"planning": true}, "input": {"from": "owner", "text": "Go, but keep the old name", "trust": "owner"}, "gives": null, "keeps": {"planning": false, "agreed": true}},
+  {"name": "go through it is none", "on": "arrive", "kept": {"planning": true}, "input": {"from": "owner", "text": "go through it again", "trust": "owner"}, "gives": null, "keeps": {"planning": true}},
+  {"name": "a go from somebody else is none", "on": "arrive", "kept": {"planning": true}, "input": {"from": "eve", "text": "go", "trust": "team"}, "gives": null, "keeps": {"planning": true}},
+  {"name": "reading goes on", "on": "call", "kept": {"planning": true}, "input": {"name": "look", "args": {"path": "a.py"}}, "gives": null},
+  {"name": "writing doesn't", "on": "call", "kept": {"planning": true}, "input": {"name": "write", "args": {"path": "a.py", "text": "x"}}, "gives": {"refuse": "you are making a plan, and nothing is changed before your owner says go. Put it into the plan"}},
+  {"name": "no program runs", "on": "call", "kept": {"planning": true}, "input": {"name": "run", "args": {"program": "ls"}}, "gives": {"refuse": "you are making a plan, and nothing is changed before your owner says go. Put it into the plan"}},
+  {"name": "the history can be read", "on": "call", "kept": {"planning": true}, "input": {"name": "git", "args": {"do": "log"}}, "gives": null},
+  {"name": "no branch is changed", "on": "call", "kept": {"planning": true}, "input": {"name": "git", "args": {"do": "switch", "of": "x"}}, "gives": {"refuse": "you are making a plan, and nothing is changed before your owner says go. Put it into the plan"}},
+  {"name": "the owner can be asked", "on": "call", "kept": {"planning": true}, "input": {"name": "say", "args": {"to": "owner", "text": "Which?"}}, "gives": null},
+  {"name": "nobody else hears of it", "on": "call", "kept": {"planning": true}, "input": {"name": "say", "args": {"to": "eve", "text": "x"}}, "gives": {"refuse": "you are making a plan, and nothing is changed before your owner says go. Put it into the plan"}},
+  {"name": "a tool behind another name", "on": "call", "kept": {"planning": true}, "input": {"name": "tools_use", "args": {"tool": "shop__buy", "arguments": "{}"}}, "gives": {"refuse": "you are making a plan, and nothing is changed before your owner says go. Put it into the plan"}},
+  {"name": "what the owner named", "on": "call", "kept": {"planning": true}, "config": {"also": "dev__code, shop__prices"}, "input": {"name": "tools_use", "args": {"tool": "shop__prices", "arguments": "{}"}}, "gives": null},
+  {"name": "without a plan everything goes", "on": "call", "input": {"name": "write", "args": {"path": "a.py", "text": "x"}}, "gives": null},
+  {"name": "it begins by a command", "command": "plan", "input": "", "gives": "From now on nothing is changed. Say what you want, and `go` once you like the plan. `/plan off` ends it.", "keeps": {"planning": true}},
+  {"name": "and ends by one", "command": "plan", "input": "off", "kept": {"planning": true}, "gives": "No plan. It may change things again, by your usual rules.", "keeps": null}
+]

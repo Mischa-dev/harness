@@ -192,6 +192,7 @@ stress: all
 # One page with every result, from the files in docs/. It measures nothing.
 report:
 	@python3 tools/report.py
+	@python3 tools/report.py --phase
 
 # The system as it was before the scaling work, to compare with. It is built from its own commit.
 baseline:
