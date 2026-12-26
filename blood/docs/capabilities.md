@@ -75,7 +75,7 @@ This comes from reading their code and documents, not from trying every feature.
 
 1. A browser that signs in and fills in forms for you. The one there is opens, clicks, types and reads.
 2. Reading your own mail, and writing into your calendar.
-3. Voice, unless you add a part with a speech engine. [Channels](channels.md#voice) shows one.
+3. Voice calls. Voice notes, both ways, need [a pack](../packs/voice/README.md) and a speech engine of yours or a service.
 4. Learning by itself from what you said no to.
 5. For coding: coding CLIs as workers, and `git push` to other places than GitHub.
 6. Changing settings in the browser.
